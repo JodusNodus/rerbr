@@ -12,6 +12,8 @@
 //! settled, not only road-material ones as for a converted level. The collision keeps the band's road and ground ids;
 //! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
+use crate::bridge::Bridge;
+use crate::deck;
 use crate::detail;
 use crate::road;
 use crate::trees::TreePlacement;
@@ -42,6 +44,10 @@ const UV_PERIOD: f64 = 4.;
 /// Flat colours of the road and the ground, until textures come.
 const ROAD_COLOUR: [f32; 4] = [0.32, 0.32, 0.33, 1.];
 const GROUND_COLOUR: [f32; 4] = [0.30, 0.38, 0.20, 1.];
+/// A bridge's slab and parapets: weathered stone.
+const DECK_COLOUR: [f32; 4] = [0.42, 0.40, 0.37, 1.];
+/// A drawn ground corner this far over the open ground (`Input::bare`) is under a bridge's causeway: it is opened.
+const CAUSEWAY: f64 = 0.02;
 
 /// The ground's colour by ring (near ground, vista, far ring): the tile's side and the metres per pixel.
 fn rings(near: f64) -> [(f64, f64); 3] {
@@ -67,6 +73,10 @@ pub struct Input<'a> {
     pub finish: f64,
     /// Terrain height at (x, y), `None` outside the data.
     pub ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
+    /// The bridges: `ground` holds each as a causeway (the collision), drawn instead as a slab with parapets over
+    /// `bare`, the ground without them (the valley under the deck), which is also what trees stand on. Both or neither.
+    pub bridges: &'a [Bridge],
+    pub bare: Option<&'a (dyn Fn(f64, f64) -> Option<f64> + Sync)>,
     /// Coarser terrain over a wider box for the vista, `None` for none.
     pub far_ground: Option<&'a (dyn Fn(f64, f64) -> Option<f64> + Sync)>,
     /// The ground's colour from imagery, `None` for flat green; and the credit line it owes.
@@ -770,7 +780,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         None => UV_PERIOD,
     };
     let ribbon = ribbon(&line, &grid, road_period);
+    // Bridges: slabs and parapets; the parapets join the collision.
+    let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
+    let walls: Vec<Triangle> = decks.iter().flat_map(|d| d.collision.iter().copied()).collect();
+    let deck_drawn: Vec<Triangle> = decks.iter().flat_map(|d| d.drawn.iter().copied()).collect();
     drop(grid);
+    let collision: Vec<&Triangle> = collision.into_iter().chain(&walls).collect();
     let (vista, far_ring) = match input.far_ground {
         Some(far) if options.vista_half_width > options.ground_half_width => {
             let reach = options.vista_half_width;
@@ -811,11 +826,34 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         _ => None,
     };
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
+    // Under a bridge the drawn ground is the valley, not the causeway the collision holds.
+    let open = |triangles: &[Triangle]| -> Option<Vec<Triangle>> {
+        let bare = input.bare.filter(|_| !input.bridges.is_empty())?;
+        let mut out = triangles.to_vec();
+        for t in &mut out {
+            let mut opened = false;
+            for p in &mut t.pos {
+                if let (Some(g), Some(b)) = ((input.ground)(p[0], p[1]), bare(p[0], p[1])) {
+                    if g - b > CAUSEWAY {
+                        p[2] = b;
+                        opened = true;
+                    }
+                }
+            }
+            if opened {
+                let n = t.normal().map(|v| v as f32);
+                t.normal = [if n[2] < 0. { n.map(|v| -v) } else { n }; 3];
+            }
+        }
+        Some(out)
+    };
+    let (road_open, ground_open, coarse_open) = (open(&road), open(&ground), open(&coarse));
     let drawn = [
         (0, 0, ribbon.iter()),
-        (1, 0, road.iter()),
-        (1, 0, ground.iter()),
-        (1, 0, coarse.iter()),
+        (1, 0, road_open.as_deref().unwrap_or(&road).iter()),
+        (1, 0, ground_open.as_deref().unwrap_or(&ground).iter()),
+        (1, 0, coarse_open.as_deref().unwrap_or(&coarse).iter()),
+        (2, 0, deck_drawn.iter()),
         (1, 1, vista.iter()),
         (1, 2, far_ring.iter()),
     ];
@@ -849,7 +887,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     }
     let mut drawn_triangles = 0;
     let mut road_tint = None;
-    for (m, colour) in [ROAD_COLOUR, GROUND_COLOUR].into_iter().enumerate() {
+    let colours = [ROAD_COLOUR, GROUND_COLOUR, DECK_COLOUR];
+    for (m, colour) in colours.into_iter().enumerate().take(if deck_drawn.is_empty() { 2 } else { 3 }) {
         let (file, transparent) = match (m, input.road_texture) {
             (0, Some(dir)) => {
                 let measured =
@@ -912,7 +951,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let (mut trees, mut tree_triangles) = (0, 0);
     if let Some((placements, models)) = input.trees {
         let draw = Corridor::new(&line, options.ground_half_width, 100.);
-        let placed = models.place(placements, input.ground);
+        let placed = models.place(placements, input.bare.unwrap_or(input.ground));
         let written = shared_trees::write(
             &placed,
             &draw,
@@ -1065,6 +1104,8 @@ mod tests {
             start: 60.,
             finish,
             ground,
+            bridges: &[],
+            bare: None,
             far_ground: None,
             ground_image: None,
             trees: None,
@@ -1144,6 +1185,34 @@ mod tests {
         assert!(build(&input, &options).is_err());
         assert!(build(&input, &Options { replace: true, ..options }).is_ok());
         let _ = std::fs::remove_dir_all(report.folder.parent().unwrap());
+    }
+
+    #[test]
+    fn a_bridge_is_a_causeway_to_the_car_and_a_deck_with_parapets_to_the_eye() {
+        use crate::bridge;
+        // The plane with a stream across both straights: 4 m deep, 20 m wide, 100 m along.
+        let valley = |x: f64, y: f64| plane(x, y).map(|z| z - (4. - (x - X0 - 100.).abs() * 0.4).max(0.));
+        let bridges = bridge::find(&hairpin(), &valley);
+        // The hairpin's two straights, 24 m apart, both cross it.
+        assert_eq!(bridges.len(), 2, "{bridges:?}");
+        let raised = |x: f64, y: f64| valley(x, y).map(|g| bridge::height(&bridges, x, y, g));
+        let run = |name: &str, with: bool| {
+            let options = options(name);
+            let mut i = input(&raised);
+            if with {
+                i.bridges = &bridges;
+                i.bare = Some(&valley);
+            }
+            let report = build(&i, &options).unwrap();
+            let materials = std::fs::read_to_string(report.folder.join("materials.ini")).unwrap();
+            let _ = std::fs::remove_dir_all(&options.out);
+            (report, materials)
+        };
+        let ((with, with_materials), (without, without_materials)) = (run("deck-on", true), run("deck-off", false));
+        // The parapets add collision faces; the deck its own material and faces; nothing else changes the ground's.
+        assert!(with.collision_triangles > without.collision_triangles + 100);
+        assert!(with.drawn_triangles > without.drawn_triangles);
+        assert!(with_materials.contains("[tm\\2]") && !without_materials.contains("[tm\\2]"));
     }
 
     #[test]

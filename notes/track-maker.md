@@ -66,7 +66,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   matches SPW's ArcGIS GeometryServer to 1 mm at four points across Belgium), `pmtiles` (v3 by byte range), `dem`
   (Terrarium WebP tiles cached as `<cache>/dem/<z>/<x>/<y>.webp`; the Python reference's 264.41 and 270.94 m
   reproduced), `route` (repeats and reversals dropped, plan smoothed), `profile` (the line moved onto the road bench),
-  `bridge` (decks over the dips of removed bridges), `build`, `cli`.
+  `bridge` (decks over the dips of removed bridges, measured in the point cloud), `deck` (slab and parapets), `build`, `cli`.
 - Route: the rally-maps line repeats points and doubles back 1.6-3.3 m at five places in km 7.8-8.8 (turns of
   150-174°); `route::clean` drops them. Not the cause of the rough road: smoothing it changed no probe figure.
 - Road: the line runs off the road bench in places (on a cut's bank), so the re-mesher's band, grown outward from
@@ -80,9 +80,22 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   none is found, gaps past 10 m taking the route (else a junction's flat ground led it 8 m off, held 160 m through
   the 11.5 km hairpin: car off the road). Road found at 98 %.
 - Bridges: the terrain is bare earth, so a bridge is a dip (3.7 m over 21 m at 2.7 km, 4.2 m over 23 m at 9.4 km;
-  OSM bridge ways 916773019, 342138355). `bridge` raises dips over 2 m under a chord up to 30 m to the chord, the
-  road's width plus 0.5 m, 1:1 sides; the 1.7 km valley (3 m, 10 % down, 8 % up over 60 m) is left alone. A
-  causeway, not a bridge: the stream is filled under the deck.
+  OSM bridge ways 916773019, 342138355). `bridge::find` raises dips over 2 m under a chord up to 30 m to the chord, the
+  road's width plus 0.5 m, 1:1 sides; the 1.7 km valley (3 m, 10 % down, 8 % up over 60 m) is left alone. That
+  causeway is the collision and the road's surface. Drawn (`deck`, `build`): the causeway's ground faces are opened to
+  the bare valley (`Input::bare`: vertices over it by more than 2 cm), a slab (0.6 m, 10 cm under the deck) and
+  parapets (0.9 m over the deck, 0.35 m thick) are added in a flat stone material; the parapets are collision too (on
+  the ground surface id), so the car cannot leave the deck sideways; trees stand on the bare ground. `--lidar DIR`
+  (`bridge::refine`) gives the deck its measured extent, height and width: LiDAR class 10 returns, a run of stations
+  with 12+ returns per metre; Chevron's 2.7 km deck is 33 m long (detected dip: 20 m), flat at 226.91 +-3 cm, water
+  (class 9, beside the deck only) 3.7 m under; 9.4 km: 31 m, flat 196.25, water 191.6 (4.6 m under). Widths 11-15 m
+  by the 5th-95th percentile of the returns either side of the line: both sit at a junction (the road there is 9 m
+  wide in the fit, the orthophoto shows 10-13 m of deck with verges). Ends rise from the ground at 3 % to the flat
+  height. Evidence for the form: onboard video 9.4 km (2024): masonry parapet with coping on both sides, green steel
+  railing along part; the cloud has no parapet returns above the road (class 10 is the whole structure), so the
+  0.9 m is the video's estimate. Water is not drawn (a flat patch limited to the causeway's footprint would end
+  abruptly where the real stream goes on). Wheel-track probe over the 60 m of each span, before to after (creases p99
+  both tracks, steps p99 0.1 mm both): 2.7 km 0.42/0.39 to 0.45/0.47 deg, 9.4 km 0.47/0.49 to 0.50/0.49 deg.
 - Ground: 1 m cells within 15 m of the line, 4 m beyond (collision to 60 m, drawn to 150 m; coarse cells beside fine
   ones are fans on the fine lattice, no crack). Every ground face the band touches is settled onto it. Drawn: the
   road a ribbon of its own (a section a metre, 5 columns over the measured width, 2 cm over the collision), all else
@@ -251,8 +264,8 @@ viewpoint shots (`preview::viewpoints`).
 - Assets: no game or community assets may be used; trees are CC0 Poly Haven models kept outside git (not yet props or buildings).
 - Ground colour: flat green; the 2023 orthophoto (25 cm) or a classification of it should colour the ground and the
   vista. Trees and buildings: canopy height needs SPW's point cloud or MNH (custom download only).
-- Bridges as decks (open below, a parapet) rather than causeways; smaller bridges and culverts (under 2 m) are
-  driven as dips.
+- Bridges: a texture on the slab and parapets (stone, green railing), water under them, an arch's shape; smaller
+  bridges and culverts (under 2 m) are driven as dips.
 - Width over 7 m where the bench is wider than the road (junctions, hairpin apexes, verges as flat as the road):
   check against the orthophoto.
 - OSM is ODbL: credit it; share-alike applies only if derived data is distributed.

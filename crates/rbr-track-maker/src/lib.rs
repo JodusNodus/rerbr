@@ -12,11 +12,13 @@
 //! - `route`: a traced route cleaned of repeats and reversals, smoothed;
 //! - `profile`: the road found in the terrain, the line moved onto it with its width;
 //! - `bridge`: decks over the dips a bare-earth terrain leaves where bridges were;
+//! - `deck`: a bridge's slab and parapets, drawn open underneath, the parapets colliding;
 //! - `build`: one stretch of road and its ground to a BTB stage folder;
 //! - `cli`: the `rbr-track-maker` executable.
 pub mod bridge;
 pub mod build;
 pub mod cli;
+pub mod deck;
 pub mod dem;
 pub mod detail;
 pub mod geo;

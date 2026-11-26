@@ -2,6 +2,8 @@
 //! climbs out (4 m over 24 m at Chevron's 9.4 km, OSM's bridge way 342138355). Along the line the ground is the
 //! road's height every [`STEP`]; a dip deeper than [`DEPTH`] under a straight chord no longer than [`SPAN`] is a
 //! bridge, and the ground across it is raised to the chord, the road's width wide, with 1:1 sides down to the ground.
+//! That causeway is what collides. With the point cloud (`refine`) the deck takes its real extent, height and width,
+//! and `deck` draws it open underneath, with parapets that collide too.
 
 use rbr_btb_writer::road::{project, Line};
 
@@ -17,6 +19,18 @@ const SEAT: f64 = 0.05;
 /// The deck reaches this far past the road's edge before its sides fall, metres.
 const SHOULDER: f64 = 0.5;
 
+/// Return counts per metre of the line that make a station of the deck in the point cloud (6.8 points/m² over a deck
+/// 5 m wide or more is 30 and more; a verge or a side wall edge gives a few).
+const DENSE: usize = 12;
+/// The point cloud's deck is searched this far past the detected one, metres, and its width may exceed the road's
+/// (a side road joins at Chevron's 2.7 km, the deck there is wider than the road) by at most this, metres.
+const REACH: f64 = 25.;
+const WIDEST: f64 = 2.5;
+/// The deck rises from the ground at its ends this fast to the measured height, metres per metre.
+const RAMP: f64 = 0.03;
+/// No deck is narrower than this, half width in metres.
+const MIN_HALF: f64 = 2.5;
+
 /// A deck: its middle line with the deck's height as `z`, and its half width.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bridge {
@@ -24,6 +38,67 @@ pub struct Bridge {
     pub half: f64,
     /// The deck's greatest height over the ground, metres.
     pub depth: f64,
+}
+
+/// The measured bridge: its deck line and half width as `find` has them, from the class 10 returns `points` (easting,
+/// northing, height) near `bridge` on `line`: the run of stations with a deck's density around the detected one, its
+/// median height flat (decks are, to 3 cm at Chevron's two), reached from the ground at either end on a gentle
+/// ramp, and its width the returns' 5th to 95th percentile either side of the line (the deck's middle line is shifted to their middle). `None` when the returns show no
+/// deck there.
+pub fn refine(
+    bridge: &Bridge,
+    line: &Line,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    points: &[[f64; 3]],
+) -> Option<Bridge> {
+    let (a, b) = bridge.along(line);
+    let (lo, hi) = ((a.min(b) - REACH).max(0.), (a.max(b) + REACH).min(line.length()));
+    let reach = bridge.half + WIDEST + 4.;
+    let count = (hi - lo).ceil() as usize + 1;
+    let mut stations: Vec<Vec<(f64, f64)>> = vec![Vec::new(); count];
+    for p in points {
+        let (s, d) = project(line, [p[0], p[1], 0.]);
+        if s < lo || s > hi || d > reach {
+            continue;
+        }
+        let (c, t) = line.sample(s);
+        let side = if t[0] * (p[1] - c[1]) - t[1] * (p[0] - c[0]) >= 0. { d } else { -d };
+        stations[((s - lo) as usize).min(count - 1)].push((side, p[2]));
+    }
+    let dense = |k: usize| stations[k].len() >= DENSE;
+    let middle = (((a + b) / 2. - lo) as usize).min(count - 1);
+    let seed = (0..count).filter(|&k| dense(k)).min_by_key(|&k| k.abs_diff(middle))?;
+    let (mut first, mut last) = (seed, seed);
+    // A run of dense stations, one thin station bridged.
+    while first > 0 && (dense(first - 1) || (first > 1 && dense(first - 2))) {
+        first -= 1;
+    }
+    while last + 1 < count && (dense(last + 1) || (last + 2 < count && dense(last + 2))) {
+        last += 1;
+    }
+    let (first, last) = ((first..=last).find(|&k| dense(k))?, (first..=last).rev().find(|&k| dense(k))?);
+    let (s0, s1) = (lo + first as f64, lo + last as f64 + 1.);
+    let mut side: Vec<f64> = stations[first..=last].iter().flatten().map(|p| p.0).collect();
+    let mut z: Vec<f64> = stations[first..=last].iter().flatten().map(|p| p.1).collect();
+    side.sort_by(f64::total_cmp);
+    z.sort_by(f64::total_cmp);
+    let pick = |v: &[f64], q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
+    let (left, right) = (pick(&side, 0.95), pick(&side, 0.05));
+    let (shift, half) = ((left + right) / 2., ((left - right) / 2.).clamp(MIN_HALF, bridge.half + WIDEST));
+    let flat = pick(&z, 0.5);
+    let count = ((s1 - s0) / STEP).ceil() as usize;
+    let at = |i: usize| s0 + (s1 - s0) * i as f64 / count as f64;
+    let ends = [at(0), at(count)].map(|s| line.sample(s).0).map(|p| ground(p[0], p[1]));
+    let mut deck = Vec::with_capacity(count + 1);
+    for i in 0..=count {
+        let (p, t) = line.sample(at(i));
+        let p = [p[0] - t[1] * shift, p[1] + t[0] * shift];
+        let rise = |end: Option<f64>, from: f64| end.map_or(flat, |g| g + RAMP * from);
+        let z = flat.min(rise(ends[0], at(i) - s0)).min(rise(ends[1], s1 - at(i)));
+        deck.push([p[0], p[1], z]);
+    }
+    let depth = deck.iter().map(|p| p[2] - ground(p[0], p[1]).unwrap_or(p[2])).fold(0., f64::max);
+    Some(Bridge { deck: Line::new(deck, vec![2. * half; count + 1]), half, depth: depth.max(bridge.depth) })
 }
 
 impl Bridge {
@@ -121,6 +196,31 @@ mod tests {
         assert!((height(&bridges, 50., 2., stream(50., 2.).unwrap()) - 100.).abs() < 1e-6);
         assert!((height(&bridges, 50., 5., stream(50., 5.).unwrap()) - 98.).abs() < 1e-6);
         assert_eq!(height(&bridges, 50., 20., 96.), 96.);
+    }
+
+    #[test]
+    fn the_point_cloud_gives_the_deck_its_extent_height_and_width() {
+        let line = straight();
+        let found = find(&line, &stream);
+        // Returns every 0.25 m over x 35..65 and y -3..5 at 100.2: a deck 30 m long, 8 m wide, 3 m off the line.
+        let mut points = Vec::new();
+        for i in 0..120 {
+            for j in 0..32 {
+                points.push([35. + f64::from(i) * 0.25, -3. + f64::from(j) * 0.25, 100.2]);
+            }
+        }
+        let b = refine(&found[0], &line, &stream, &points).expect("a deck");
+        let (from, to) = b.along(&line);
+        assert!((from - 35.).abs() <= 1.5 && (to - 65.).abs() <= 1.5, "{from}..{to}");
+        assert!((b.half - 3.6).abs() < 0.3, "{}", b.half);
+        // Flat at the measured height in the middle, on the ground at both ends, rising 3 % a metre from it.
+        let z = |s: f64| b.deck.sample(b.deck.length() * s).0[2];
+        assert!((z(0.5) - 100.2).abs() < 1e-3 && (z(0.) - 100.).abs() < 0.2 && (z(1.) - 100.).abs() < 0.2);
+        assert!(z(0.02) < z(0.1) && z(0.1) < 100.2 + 1e-9);
+        // The deck's middle line is shifted to the returns' middle, 1 m left of the line (y = +1).
+        assert!((b.deck.points[b.deck.points.len() / 2][1] - 1.).abs() < 0.3);
+        // No returns, no deck.
+        assert!(refine(&found[0], &line, &stream, &[]).is_none());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{bridge, dem::Dem, geo, ortho, profile, route, trees, treeset};
+use crate::{bridge, dem::Dem, geo, lidar, ortho, profile, route, trees, treeset};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -20,7 +20,9 @@ Belgian Lambert 2008 (EPSG:3812). The route's repeated points and reversals are 
 --smooth M (a Gaussian's sigma, default 2 m), every metre. The line is then moved onto the road the terrain shows (the
 flat bench across it) with the bench's width (`profile`), unless --no-fit; --width is the width where none is found
 (default 4.5 m). A dip in the road under 30 m long and over 2 m deep (a bridge the bare-earth terrain lacks) is
-raised to a straight deck (`bridge`). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line
+raised to a straight deck (`bridge`); with --lidar DIR (SPW's .laz tiles) the deck takes the point cloud's class 10 extent,
+height and width, and is drawn as a slab over the open valley with parapets (the collision stays the raised deck, with the
+parapets). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line
 (default 10000, 0 for none; the renderer draws to 10 km), from the terrain at zoom 13: 16-32 m cells to 3 km, coarser
 beyond, all fallen by the earth's curve. The ground is coloured from SPW's 2023 summer orthophotos
 (CC BY 4.0; 0.5 m per pixel near, 4 m in the vista, 16 m past 3 km, fetched and kept in DIR/ortho) unless --ortho off, which leaves it
@@ -262,13 +264,24 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         fitted
     };
     let bridges = bridge::find(&line, &ground);
+    let bridges = match &a.lidar {
+        Some(dir) => measure(bridges, &line, &ground, dir)?,
+        None => bridges,
+    };
     for b in &bridges {
         let (s0, s1) = b.along(&line);
-        eprintln!("bridge at route {:.0}-{:.0} m, deck up to {:.1} m over the ground", lo + s0, lo + s1, b.depth);
+        eprintln!(
+            "bridge at route {:.0}-{:.0} m, deck up to {:.1} m over the ground, {:.1} m wide",
+            lo + s0,
+            lo + s1,
+            b.depth,
+            2. * b.half
+        );
     }
-    let ground = |x: f64, y: f64| ground(x, y).map(|g| bridge::height(&bridges, x, y, g));
     let road = line.clone();
-    let ground = profile::level(&road, &ground);
+    let raised = |x: f64, y: f64| ground(x, y).map(|g| bridge::height(&bridges, x, y, g));
+    let (raised, bare) = (profile::level(&road, &raised), profile::level(&road, &ground));
+    let ground = raised;
 
     let stem = route.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "route".into());
     let name = a.name.unwrap_or_else(|| format!("TM_{stem}"));
@@ -303,6 +316,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         start: from - lo,
         finish: to - lo,
         ground: &ground,
+        bridges: &bridges,
+        bare: Some(&bare),
         far_ground: far.is_some().then_some(&far_ground),
         ground_image: a.ortho.unwrap_or(true).then_some((&image as build::GroundImage, ortho::CREDIT)),
         road_texture: a.road_texture.as_deref(),
@@ -326,15 +341,47 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     Ok(())
 }
 
-fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
-    let a = parse(args)?;
-    let route = a.route.ok_or("--route required")?;
-    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
-    let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
-    let (half, road_half) = (a.half_width.unwrap_or(150.), a.road_half_width.unwrap_or(4.5));
-    let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
-    let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
-    let mut tiles: Vec<PathBuf> = std::fs::read_dir(&dir)
+/// The bridges as the class 10 returns in `dir` show them (`bridge::refine`); one the cloud does not show stays as found.
+fn measure(
+    bridges: Vec<bridge::Bridge>,
+    line: &Line,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    dir: &Path,
+) -> Result<Vec<bridge::Bridge>, String> {
+    let tiles = laz_tiles(dir)?;
+    let mut out = Vec::new();
+    for b in bridges {
+        let margin = 45. + b.half;
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in &b.deck.points {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k] - margin);
+                hi[k] = hi[k].max(p[k] + margin);
+            }
+        }
+        let area = [lo[0], lo[1], hi[0], hi[1]];
+        let mut points = Vec::new();
+        for tile in &tiles {
+            let t = lidar::bounds(tile)?;
+            if t[0] < area[2] && t[2] > area[0] && t[1] < area[3] && t[3] > area[1] {
+                let found = lidar::read(tile, area, |p| p.class == lidar::BRIDGE)?;
+                points.extend(found.iter().map(|p| [p.e, p.n, f64::from(p.z)]));
+            }
+        }
+        match bridge::refine(&b, line, ground, &points) {
+            Some(r) => out.push(r),
+            None => {
+                eprintln!("no deck in the point cloud near the bridge at {:.0} m; as found", b.along(line).0);
+                out.push(b);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The `.laz` and `.las` files of `dir`, sorted.
+fn laz_tiles(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut tiles: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|f| f.ok().map(|f| f.path()))
         .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("laz") || e.eq_ignore_ascii_case("las")))
@@ -343,6 +390,18 @@ fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     if tiles.is_empty() {
         return Err(format!("no .laz tiles in {}", dir.display()));
     }
+    Ok(tiles)
+}
+
+fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let a = parse(args)?;
+    let route = a.route.ok_or("--route required")?;
+    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
+    let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
+    let (half, road_half) = (a.half_width.unwrap_or(150.), a.road_half_width.unwrap_or(4.5));
+    let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
+    let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
+    let tiles = laz_tiles(&dir)?;
     let trees =
         trees::place(&tiles, &line, half, road_half, a.shrub_reach.unwrap_or(40.), None, &|m| eprintln!("{m}"))?;
     eprintln!("{}", summary(&trees, &line, half));
