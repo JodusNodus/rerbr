@@ -27,6 +27,12 @@ pub const CROWN_FRACTION: f32 = 0.3;
 pub const BROADLEAF_GROUND_SHARE: f32 = 0.25;
 /// Trees whose crown disc has more than this share of its returns on buildings (class 1) or water (class 9) are dropped.
 pub const BUILT_SHARE: f32 = 0.3;
+/// A crown's drawn radius is that of the disc of equal area to its region times this: the regions tile the canopy, discs do not.
+pub const CROWN_GROW: f64 = 1.15;
+/// Fill trees (canopy no crown reaches): crown radius as a share of height for each kind, and the spacing in crown radii.
+const FILL_CONIFER: f64 = 0.12;
+const FILL_BROADLEAF: f64 = 0.2;
+const FILL_SPACING: f64 = 1.9;
 /// CHM cell (m).
 pub const CELL: f64 = 0.5;
 /// Ground cell (m).
@@ -70,7 +76,7 @@ fn window_radius(h: f32) -> f32 {
 }
 
 /// A grid of `nx` x `ny` cells of `cell` metres whose south-west corner is `(e0, n0)`; row 0 is the south.
-pub(crate) struct Grid {
+pub struct Grid {
     pub e0: f64,
     pub n0: f64,
     pub cell: f64,
@@ -203,6 +209,61 @@ pub fn detect(
     core: [f64; 4],
     fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
 ) -> Vec<TreePlacement> {
+    detect_with_canopy(points, core, fallback).0
+}
+
+/// The canopy height model of a block: its grid and heights (m above ground, 0 where no class-4 return).
+pub struct Canopy {
+    pub grid: Grid,
+    pub chm: Vec<f32>,
+}
+
+impl Canopy {
+    /// Share of the pixels in `core` that are at least [`MIN_HEIGHT`] high, and the share of those within one of
+    /// `trees`' crown discs.
+    pub fn cover(&self, core: [f64; 4], trees: &[TreePlacement]) -> (f64, f64) {
+        let g = &self.grid;
+        let mut covered = vec![false; self.chm.len()];
+        for t in trees.iter().filter(|t| t.kind != Kind::Shrub) {
+            let r = (t.crown_radius / g.cell).ceil() as isize + 1;
+            let Some(c) = g.index(t.e, t.n) else { continue };
+            let (cx, cy) = ((c % g.nx) as isize, (c / g.nx) as isize);
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    let (u, v) = (cx + dx, cy + dy);
+                    if u < 0 || v < 0 || u as usize >= g.nx || v as usize >= g.ny {
+                        continue;
+                    }
+                    let i = v as usize * g.nx + u as usize;
+                    let (e, n) = g.centre(i);
+                    if (e - t.e).hypot(n - t.n) <= t.crown_radius {
+                        covered[i] = true;
+                    }
+                }
+            }
+        }
+        let (mut inside, mut canopy, mut both) = (0usize, 0usize, 0usize);
+        for i in 0..self.chm.len() {
+            let (e, n) = g.centre(i);
+            if e < core[0] || e >= core[2] || n < core[1] || n >= core[3] {
+                continue;
+            }
+            inside += 1;
+            if self.chm[i] >= MIN_HEIGHT {
+                canopy += 1;
+                both += usize::from(covered[i]);
+            }
+        }
+        (canopy as f64 / inside.max(1) as f64, both as f64 / canopy.max(1) as f64)
+    }
+}
+
+/// [`detect`] and the canopy height model it worked on.
+pub fn detect_with_canopy(
+    points: &[Point],
+    core: [f64; 4],
+    fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
+) -> (Vec<TreePlacement>, Option<Canopy>) {
     let area = [core[0] - MARGIN, core[1] - MARGIN, core[2] + MARGIN, core[3] + MARGIN];
     let ground = Ground::new(points, area);
     let ground_at = |e: f64, n: f64| match &ground {
@@ -210,7 +271,7 @@ pub fn detect(
         None => fallback.and_then(|f| f(e, n)),
     };
     if ground.is_none() && fallback.is_none() {
-        return Vec::new();
+        return (Vec::new(), None);
     }
     let grid = Grid::new(area, CELL);
     let (nx, ny) = (grid.nx, grid.ny);
@@ -331,15 +392,8 @@ pub fn detect(
         }
         area_px.get_mut(&t).expect("tree").0 += 1;
     }
-    let mut out = Vec::new();
-    for &t in &trees {
-        let (e, n) = grid.centre(t);
-        if e < core[0] || e >= core[2] || n < core[1] || n >= core[3] {
-            continue;
-        }
-        let Some(g) = ground_at(e, n) else { continue };
-        let radius = (area_px[&t].0 as f64 * CELL * CELL / std::f64::consts::PI).sqrt().max(CELL);
-        // Returns inside the crown's disc.
+    // The kind of what stands at pixel `t` within `radius`: by the ground share of its returns; `None` over a roof or water.
+    let kind_at = |t: usize, radius: f64| -> Option<Kind> {
         let r = (radius / CELL).ceil() as isize;
         let (tx, ty) = ((t % nx) as isize, (t / nx) as isize);
         let (mut ground_n, mut veg_n, mut built_n) = (0u32, 0u32, 0u32);
@@ -360,6 +414,45 @@ pub fn detect(
                 built_n += u32::from(built_count[j]);
             }
         }
+        // A crown over a roof or water is a misclassified building or a bank, not a tree to plant.
+        if built_n as f32 > BUILT_SHARE * (ground_n + veg_n + built_n) as f32 {
+            return None;
+        }
+        let share = ground_n as f32 / (ground_n + veg_n).max(1) as f32;
+        Some(if share >= BROADLEAF_GROUND_SHARE { Kind::Broadleaf } else { Kind::Conifer })
+    };
+    let in_core = |e: f64, n: f64| e >= core[0] && e < core[2] && n >= core[1] && n < core[3];
+    // `covered`: the pixels under a placed crown, trees of the margin included so that fills stop at the block's edge.
+    let mut covered = vec![false; nx * ny];
+    let cover = |covered: &mut [bool], e: f64, n: f64, radius: f64| {
+        let Some(c) = grid.index(e, n) else { return };
+        let r = (radius / CELL).ceil() as isize + 1;
+        let (cx, cy) = ((c % nx) as isize, (c / nx) as isize);
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let (u, v) = (cx + dx, cy + dy);
+                if u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny {
+                    let i = v as usize * nx + u as usize;
+                    let (pe, pn) = grid.centre(i);
+                    if (pe - e).hypot(pn - n) <= radius {
+                        covered[i] = true;
+                    }
+                }
+            }
+        }
+    };
+    let mut out = Vec::new();
+    for &t in &trees {
+        let (e, n) = grid.centre(t);
+        let Some(g) = ground_at(e, n) else { continue };
+        let radius = (area_px[&t].0 as f64 * CELL * CELL / std::f64::consts::PI).sqrt().max(CELL);
+        let Some(kind) = kind_at(t, radius) else { continue };
+        let radius = radius * CROWN_GROW;
+        cover(&mut covered, e, n, radius);
+        if !in_core(e, n) {
+            continue;
+        }
+        let (tx, ty) = ((t % nx) as isize, (t / nx) as isize);
         // The smoothing rounds a cone's tip off: the height is the highest raw cell within a metre of the top.
         let peak = (-2..=2isize)
             .flat_map(|dy| (-2..=2isize).map(move |dx| (dx, dy)))
@@ -368,15 +461,30 @@ pub fn detect(
                 (u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny).then(|| raw[v as usize * nx + u as usize])
             })
             .fold(chm[t], f32::max);
-        // A crown over a roof or water is a misclassified building or a bank, not a tree to plant.
-        if built_n as f32 > BUILT_SHARE * (ground_n + veg_n + built_n) as f32 {
-            continue;
-        }
-        let share = ground_n as f32 / (ground_n + veg_n).max(1) as f32;
-        let kind = if share >= BROADLEAF_GROUND_SHARE { Kind::Broadleaf } else { Kind::Conifer };
         out.push(TreePlacement { e, n, ground_z: g, height: f64::from(peak), crown_radius: radius, kind });
     }
-    out
+    // Fill: where the canopy is closed but no crown reaches (the crowns are discs, the regions are not, and a tree under
+    // taller ones has no top of its own), a tree of the canopy's height there, tallest first, spaced by its crown.
+    let mut gaps: Vec<usize> = (0..chm.len())
+        .filter(|&i| chm[i] >= MIN_HEIGHT && !covered[i] && in_core(grid.centre(i).0, grid.centre(i).1))
+        .collect();
+    gaps.sort_by(|&a, &b| chm[b].total_cmp(&chm[a]).then(a.cmp(&b)));
+    for i in gaps {
+        if covered[i] {
+            continue;
+        }
+        let (e, n) = grid.centre(i);
+        let h = f64::from(chm[i]);
+        let Some(kind) = kind_at(i, 2.) else { continue };
+        let Some(g) = ground_at(e, n) else { continue };
+        let radius = match kind {
+            Kind::Conifer => (FILL_CONIFER * h).clamp(1.5, 2.8),
+            _ => (FILL_BROADLEAF * h).clamp(2., 4.),
+        };
+        cover(&mut covered, e, n, radius * FILL_SPACING);
+        out.push(TreePlacement { e, n, ground_z: g, height: h, crown_radius: radius, kind });
+    }
+    (out, Some(Canopy { grid, chm }))
 }
 
 /// Distance from `(e, n)` to the polyline `line`.
@@ -552,7 +660,15 @@ pub fn place(
 ) -> Result<Vec<TreePlacement>, String> {
     let mut all = Vec::new();
     each_block(tiles, line, half_width, log, |points, block| {
-        all.extend(detect(points, block, fallback));
+        let (found, canopy) = detect_with_canopy(points, block, fallback);
+        if let Some(c) = canopy {
+            let (canopy, covered) = c.cover(block, &found);
+            log(&format!(
+                "block {:.0} {:.0}: canopy {:.0} %, {:.0} % of it under placed crowns, {} trees",
+                block[0], block[1], canopy * 100., covered * 100., found.len()
+            ));
+        }
+        all.extend(found);
         if shrub_reach > 0. {
             all.extend(shrubs::detect(points, block, MARGIN, fallback));
         }
