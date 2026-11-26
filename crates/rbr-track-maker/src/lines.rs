@@ -51,7 +51,16 @@ fn cross(a: P, b: P) -> P {
 
 /// A frustum from `a` (radius `ra`) to `b` (`rb`) of `sides` faces, plus caps when `capped`.
 #[allow(clippy::too_many_arguments)]
-fn tube(out: &mut Vec<Triangle>, a: P, b: P, ra: f64, rb: f64, sides: usize, capped: bool, material: Option<u32>) {
+pub(crate) fn tube(
+    out: &mut Vec<Triangle>,
+    a: P,
+    b: P,
+    ra: f64,
+    rb: f64,
+    sides: usize,
+    capped: bool,
+    material: Option<u32>,
+) {
     let axis = unit(sub(b, a));
     let helper = if axis[2].abs() > 0.9 { [1., 0., 0.] } else { [0., 0., 1.] };
     let u = unit(cross(axis, helper));

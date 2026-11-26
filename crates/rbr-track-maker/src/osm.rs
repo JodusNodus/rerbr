@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 /// The credit line the licence asks for.
-pub const CREDIT: &str = "Building footprints: © OpenStreetMap contributors (ODbL)";
+pub const CREDIT: &str = "Buildings, walls and fences: © OpenStreetMap contributors (ODbL)";
 
 const OVERPASS: &str = "https://overpass-api.de/api/interpreter";
 /// Side of a request's square, metres.
@@ -59,9 +59,15 @@ fn download(_query: &str) -> Result<String, String> {
     Err("fetching is not built in (feature `fetch`)".into())
 }
 
-/// The buildings of the squares within `reach` metres of `line`, from the cache or else Overpass. Returns them and the
-/// number of multipolygon relations skipped (more than one outer ring).
-pub fn fetch(cache: &Path, line: &[[f64; 2]], reach: f64) -> Result<(Vec<Footprint>, usize), String> {
+/// The answers of the 1 km squares within `reach` metres of `line`, from `<cache>/osm/<prefix>_<E>_<N>.json` or else
+/// Overpass (`query` of the square's box widened by `reach`).
+fn squares(
+    cache: &Path,
+    line: &[[f64; 2]],
+    reach: f64,
+    prefix: &str,
+    query: impl Fn(f64, f64, f64, f64) -> String,
+) -> Result<Vec<String>, String> {
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for p in line {
         for k in 0..2 {
@@ -69,7 +75,7 @@ pub fn fetch(cache: &Path, line: &[[f64; 2]], reach: f64) -> Result<(Vec<Footpri
             hi[k] = hi[k].max(p[k]);
         }
     }
-    let (mut seen, mut out, mut skipped) = (HashSet::new(), Vec::new(), 0);
+    let mut out = Vec::new();
     let mut e = (lo[0] / TILE).floor() * TILE;
     while e <= hi[0] {
         let mut n = (lo[1] / TILE).floor() * TILE;
@@ -78,8 +84,8 @@ pub fn fetch(cache: &Path, line: &[[f64; 2]], reach: f64) -> Result<(Vec<Footpri
                 .iter()
                 .any(|p| p[0] > e - reach && p[0] < e + TILE + reach && p[1] > n - reach && p[1] < n + TILE + reach);
             if near {
-                let path = cache.join("osm").join(format!("buildings_{e}_{n}.json"));
-                let text = match std::fs::read_to_string(&path) {
+                let path = cache.join("osm").join(format!("{prefix}_{e}_{n}.json"));
+                out.push(match std::fs::read_to_string(&path) {
                     Ok(t) => t,
                     Err(_) => {
                         let text = download(&query(e - reach, n - reach, e + TILE + reach, n + TILE + reach))?;
@@ -89,24 +95,108 @@ pub fn fetch(cache: &Path, line: &[[f64; 2]], reach: f64) -> Result<(Vec<Footpri
                         std::fs::rename(&tmp, &path).map_err(|x| format!("cache {}: {x}", path.display()))?;
                         text
                     }
-                };
-                let (found, s) = parse(&text, &mut seen)?;
-                out.extend(found);
-                skipped += s;
+                });
             }
             n += TILE;
         }
         e += TILE;
     }
+    Ok(out)
+}
+
+/// The buildings of the squares within `reach` metres of `line`, from the cache or else Overpass. Returns them and the
+/// number of multipolygon relations skipped (more than one outer ring).
+pub fn fetch(cache: &Path, line: &[[f64; 2]], reach: f64) -> Result<(Vec<Footprint>, usize), String> {
+    let (mut seen, mut out, mut skipped) = (HashSet::new(), Vec::new(), 0);
+    for text in squares(cache, line, reach, "buildings", query)? {
+        let (found, s) = parse(&text, &mut seen)?;
+        out.extend(found);
+        skipped += s;
+    }
     Ok((out, skipped))
+}
+
+/// What a barrier way is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Barrier {
+    Wall,
+    RetainingWall,
+    CityWall,
+    Fence,
+    Hedge,
+    GuardRail,
+}
+
+/// A barrier way in the stage frame, as mapped (open or closed), with its tagged height in metres.
+#[derive(Clone, Debug)]
+pub struct Way {
+    pub id: i64,
+    pub kind: Barrier,
+    pub line: Vec<[f64; 2]>,
+    pub height: Option<f64>,
+}
+
+/// How far (m) beyond the route the barrier squares reach.
+pub const BARRIER_REACH: f64 = 120.;
+
+/// The barrier ways within [`BARRIER_REACH`] of `line` (one file per square, `barriers_<E>_<N>.json`).
+pub fn fetch_barriers(cache: &Path, line: &[[f64; 2]]) -> Result<Vec<Way>, String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for text in squares(cache, line, BARRIER_REACH, "barriers", barrier_query)? {
+        out.extend(parse_barriers(&text, &mut seen)?);
+    }
+    Ok(out)
+}
+
+fn bbox_of(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
+    let corners = [[e0, n0], [e0, n1], [e1, n0], [e1, n1]].map(|[e, n]| geo::from_lambert(e, n));
+    let range = |k: usize| corners.iter().map(|c| c[k]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+    let (lon, lat) = (range(0), range(1));
+    format!("{:.6},{:.6},{:.6},{:.6}", lat.0, lon.0, lat.1, lon.1)
+}
+
+fn barrier_query(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
+    let bbox = bbox_of(e0, n0, e1, n1);
+    format!(
+        "[out:json][timeout:120];way[\"barrier\"~\"^(wall|retaining_wall|city_wall|fence|hedge|guard_rail)$\"]({bbox});out geom;"
+    )
+}
+
+pub fn parse_barriers(text: &str, seen: &mut HashSet<i64>) -> Result<Vec<Way>, String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("overpass json: {e}"))?;
+    let mut out = Vec::new();
+    for el in json["elements"].as_array().ok_or("overpass: no elements")? {
+        let id = el["id"].as_i64().unwrap_or(0);
+        let kind = match el["tags"]["barrier"].as_str() {
+            Some("wall") => Barrier::Wall,
+            Some("retaining_wall") => Barrier::RetainingWall,
+            Some("city_wall") => Barrier::CityWall,
+            Some("fence") => Barrier::Fence,
+            Some("hedge") => Barrier::Hedge,
+            Some("guard_rail") => Barrier::GuardRail,
+            _ => continue,
+        };
+        if el["type"] != "way" || !seen.insert(id) {
+            continue;
+        }
+        let line: Vec<[f64; 2]> = el["geometry"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some(geo::to_lambert(p["lon"].as_f64()?, p["lat"].as_f64()?)))
+            .collect();
+        let height = el["tags"]["height"].as_str().and_then(|v| v.trim_end_matches(" m").trim().parse::<f64>().ok());
+        if line.len() >= 2 {
+            out.push(Way { id, kind, line, height });
+        }
+    }
+    Ok(out)
 }
 
 /// The Overpass query for the buildings in the stage-frame box.
 fn query(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
-    let corners = [[e0, n0], [e0, n1], [e1, n0], [e1, n1]].map(|[e, n]| geo::from_lambert(e, n));
-    let range = |k: usize| corners.iter().map(|c| c[k]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
-    let (lon, lat) = (range(0), range(1));
-    let bbox = format!("{:.6},{:.6},{:.6},{:.6}", lat.0, lon.0, lat.1, lon.1);
+    let bbox = bbox_of(e0, n0, e1, n1);
     format!("[out:json][timeout:120];(way[\"building\"]({bbox});relation[\"building\"]({bbox}););out geom;")
 }
 

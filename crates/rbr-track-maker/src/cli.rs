@@ -1,6 +1,8 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{bridge, buildings, dem::Dem, geo, lidar, ortho, osm, paved, poles, profile, route, trees, treeset};
+use crate::{
+    barriers, bridge, buildings, dem::Dem, geo, lidar, ortho, osm, paved, poles, profile, route, trees, treeset,
+};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -10,7 +12,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]]
+         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -35,7 +37,7 @@ ortho's median road colour x0.65 (damp), its edges ragged and fading into the ve
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
-writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks.
+writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide.
 
   rbr-track-maker poles --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
@@ -113,6 +115,7 @@ struct BuildArgs {
     paved_width: Option<bool>,
     paved_dump: Option<PathBuf>,
     buildings: Option<String>,
+    barriers: Option<String>,
     building_reach: Option<f64>,
 }
 
@@ -164,6 +167,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--road-texture" => a.road_texture = Some(value.into()),
             "--ground-detail" => a.ground_detail = Some(value.into()),
             "--buildings" => a.buildings = Some(value),
+            "--barriers" => a.barriers = Some(value),
             "--building-reach" => a.building_reach = Some(number(&value)?),
             "--near-res" => a.near_res = Some(number(&value)?),
             _ => return Err(format!("unknown option {flag}; see --help")),
@@ -392,6 +396,37 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(other) => return Err(format!("--buildings: osm, osm+lidar or off, not {other}")),
     };
+    let barrier_ways = match a.barriers.as_deref() {
+        None | Some("off") => None,
+        Some("osm") => {
+            let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
+            let mut ways = osm::fetch_barriers(&cache, &plan)?;
+            ways.retain(|w| w.line.iter().any(|p| trees::distance_to(&plan, p[0], p[1]) <= osm::BARRIER_REACH));
+            let count = |k: osm::Barrier| ways.iter().filter(|w| w.kind == k).count();
+            let near = |w: &osm::Way| w.line.iter().any(|p| trees::distance_to(&plan, p[0], p[1]) <= 15.);
+            eprintln!(
+                "barriers: {} OSM ways within {:.0} m ({} near the road): {} walls, {} retaining, {} city walls, {} fences, {} hedges, {} guard rails",
+                ways.len(),
+                osm::BARRIER_REACH,
+                ways.iter().filter(|w| near(w)).count(),
+                count(osm::Barrier::Wall),
+                count(osm::Barrier::RetainingWall),
+                count(osm::Barrier::CityWall),
+                count(osm::Barrier::Fence),
+                count(osm::Barrier::Hedge),
+                count(osm::Barrier::GuardRail)
+            );
+            let dropped = barriers::drop_shrubs(&mut placements, &mut ways);
+            let wanted = |e: f64, n: f64| {
+                let d = trees::distance_to(&plan, e, n);
+                (3. ..=60.).contains(&d)
+            };
+            let filled = barriers::fill_hedges(&mut placements, &ways, &bare, &wanted);
+            eprintln!("barriers: {dropped} shrubs on walls and fences dropped, {filled} shrubs filled along hedges");
+            Some(ways)
+        }
+        Some(other) => return Err(format!("--barriers: osm or off, not {other}")),
+    };
     let input = Input {
         line,
         paved,
@@ -408,6 +443,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
         poles: overhead.as_ref(),
         buildings: building_set.as_ref(),
+        barriers: barrier_ways.as_deref(),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),
