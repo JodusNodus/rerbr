@@ -3,7 +3,8 @@
 //! every [`STATION`] the terrain is sampled; the road is the flat bench (cross-slope under [`FLAT`]) nearest the
 //! offset tracked so far; its middle and width are smoothed along the road and the line moved onto it.
 
-use rbr_btb_writer::road::Line;
+use crate::route;
+use rbr_btb_writer::road::{project, Line};
 
 /// Stations along the line, metres.
 const STATION: f64 = 2.;
@@ -19,6 +20,14 @@ const NARROWEST: f64 = 2.5;
 const WIDEST: f64 = 9.;
 /// The offset moves at most this far between stations when tracked, metres.
 const TRACK: f64 = 1.5;
+/// The road's middle lies at most this far from the traced line, metres (Chevron's route lies within 4.4 m of OSM's
+/// roads). Without it the tracked offset drifts with a junction's flat ground and never comes back (8 m off for 160 m
+/// at Chevron's 11.5 km hairpin).
+const LEASH: f64 = 4.5;
+/// Where no road is found, the tracked offset returns this far towards the line a station, and a gap's stations
+/// further than [`HOLD`] from a found one take the fallback.
+const RETURN: f64 = 0.5;
+const HOLD: usize = 5;
 /// Smoothing along the road: a running median over this many stations, then a Gaussian of this sigma, metres.
 const MEDIAN: usize = 5;
 const SIGMA: f64 = 6.;
@@ -92,18 +101,22 @@ pub fn stations(line: &Line, ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<St
                     ground(p[0] + normal[0] * t, p[1] + normal[1] * t)
                 })
                 .collect();
-            match bench(&z, prior).filter(|(middle, _)| (middle - prior).abs() <= TRACK * 3.) {
+            match bench(&z, prior).filter(|(middle, _)| (middle - prior).abs() <= TRACK * 3. && middle.abs() <= LEASH) {
                 Some((middle, width)) => {
                     prior = prior + (middle - prior).clamp(-TRACK, TRACK);
                     Station { s, offset: Some(middle), width: Some(width) }
                 }
-                None => Station { s, offset: None, width: None },
+                None => {
+                    prior -= prior.clamp(-RETURN, RETURN);
+                    Station { s, offset: None, width: None }
+                }
             }
         })
         .collect()
 }
 
-/// A station value smoothed along the road: missing ones filled from their neighbours, a running median, then a Gaussian.
+/// A station value smoothed along the road: missing ones filled from their neighbours (the fallback past [`HOLD`]
+/// from both), a running median, then a Gaussian.
 fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
     let n = values.len();
     let known: Vec<usize> = (0..n).filter(|&i| values[i].is_some()).collect();
@@ -116,13 +129,14 @@ fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
                 let k = known.partition_point(|&j| j < i);
                 let (before, after) = (k.checked_sub(1).map(|k| known[k]), known.get(k).copied());
                 match (before, after) {
-                    (Some(a), Some(b)) => {
+                    _ if before.is_none_or(|a| i - a > HOLD) && after.is_none_or(|b| b - i > HOLD) => fallback,
+                    (Some(a), Some(b)) if b - a <= 2 * HOLD + 1 => {
                         let f = (i - a) as f64 / (b - a) as f64;
                         values[a].unwrap() * (1. - f) + values[b].unwrap() * f
                     }
-                    (Some(a), None) => values[a].unwrap(),
-                    (None, Some(b)) => values[b].unwrap(),
-                    (None, None) => fallback,
+                    (Some(a), _) if i - a <= HOLD => values[a].unwrap(),
+                    (_, Some(b)) => values[b].unwrap(),
+                    _ => fallback,
                 }
             })
         })
@@ -151,24 +165,49 @@ fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
         .collect()
 }
 
+/// The inside of a bend keeps the moved line within this share of the bend's radius (further, the points would pass
+/// the bend's centre and the line fold back on itself: a 178° turn at Chevron's 1.7 km).
+const INSIDE: f64 = 0.75;
+/// The bend's radius is taken from the heading change over this far either side, metres.
+const BEND: f64 = 4.;
+
 /// `line` moved onto the road the stations found, with its measured width (`fallback` where none was found), and the
-/// share of stations that found it.
+/// share of stations that found it. The moved line is cleaned of any reversal and lightly smoothed (`route`).
 pub fn fit(line: &Line, ground: &dyn Fn(f64, f64) -> Option<f64>, fallback: f64) -> (Line, f64) {
     let found = stations(line, ground);
     let offsets = smoothed(&found.iter().map(|s| s.offset).collect::<Vec<_>>(), 0.);
     let widths = smoothed(&found.iter().map(|s| s.width).collect::<Vec<_>>(), fallback);
     let share = found.iter().filter(|s| s.offset.is_some()).count() as f64 / found.len().max(1) as f64;
     let length = line.length();
+    let heading = |s: f64| {
+        let (a, b) = (line.sample((s - 1.).max(0.)).0, line.sample((s + 1.).min(length)).0);
+        (b[1] - a[1]).atan2(b[0] - a[0])
+    };
     let (mut points, mut width) = (Vec::with_capacity(found.len()), Vec::with_capacity(found.len()));
     for (k, station) in found.iter().enumerate() {
         let (p, _) = line.sample(station.s);
         let (a, b) = (line.sample((station.s - 2.5).max(0.)).0, line.sample((station.s + 2.5).min(length)).0);
         let d = [b[0] - a[0], b[1] - a[1]];
         let l = d[0].hypot(d[1]).max(1e-9);
-        points.push([p[0] - d[1] / l * offsets[k], p[1] + d[0] / l * offsets[k], 0.]);
+        // Signed curvature, positive turning left (towards the offsets' positive side).
+        let (s0, s1) = ((station.s - BEND).max(0.), (station.s + BEND).min(length));
+        let turn = (heading(s1) - heading(s0) + std::f64::consts::PI).rem_euclid(2. * std::f64::consts::PI)
+            - std::f64::consts::PI;
+        let curvature = turn / (s1 - s0).max(1e-9);
+        let offset = if curvature > 1e-6 {
+            offsets[k].min(INSIDE / curvature)
+        } else if curvature < -1e-6 {
+            offsets[k].max(-INSIDE / -curvature)
+        } else {
+            offsets[k]
+        };
+        points.push([p[0] - d[1] / l * offset, p[1] + d[0] / l * offset]);
         width.push(widths[k]);
     }
-    (Line::new(points, width), share)
+    let moved = Line::new(points.iter().map(|p| [p[0], p[1], 0.]).collect(), width);
+    let plan = route::smooth(&route::clean(&points), 1., 1.);
+    let width = plan.iter().map(|p| moved.width_at(project(&moved, [p[0], p[1], 0.]).0)).collect();
+    (Line::new(plan.iter().map(|p| [p[0], p[1], 0.]).collect(), width), share)
 }
 
 #[cfg(test)]
@@ -197,6 +236,49 @@ mod tests {
             assert!((p[1] - 3.).abs() < 0.3, "{p:?}");
             assert!((w - 5.).abs() < 0.6, "{w}");
         }
+    }
+
+    #[test]
+    fn a_bench_inside_a_hairpin_does_not_fold_the_line() {
+        // A hairpin of radius 6 m about (0, 6); the bench lies 9 m to the inside (past the centre).
+        let mut points: Vec<[f64; 3]> = (0..=20).map(|i| [-40. + f64::from(i) * 2., 0., 0.]).collect();
+        points.extend((1..=18).map(|k| f64::from(k * 10).to_radians()).map(|a| [6. * a.sin(), 6. - 6. * a.cos(), 0.]));
+        points.extend((1..=20).map(|i| [-f64::from(i) * 2., 12., 0.]));
+        let line = Line::new(points, vec![4.; 59]);
+        let inside = |x: f64, y: f64| {
+            let d = (x.min(0.).powi(2) + (y - 6.).powi(2)).sqrt();
+            Some(if x > 0. {
+                0.4 * (6. - (x.powi(2) + (y - 6.).powi(2)).sqrt() - 9.).abs()
+            } else {
+                0.4 * (d - 0.).abs()
+            })
+        };
+        let (fitted, _) = fit(&line, &inside, 4.);
+        for w in fitted.points.windows(3) {
+            let (u, v) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [w[2][0] - w[1][0], w[2][1] - w[1][1]]);
+            let turn = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).abs().to_degrees();
+            assert!(turn < 100., "a {turn:.0}° turn at {:?}", w[1]);
+        }
+    }
+
+    #[test]
+    fn a_side_road_at_a_junction_does_not_lead_the_line_away() {
+        // The road on the line to x = 40; a junction flat from y = -9 to 2.5 to x = 60; then only a side road at
+        // y -9..-5 is flat (the road on the line lost in a steep stretch the terrain does not resolve).
+        let ground = |x: f64, y: f64| {
+            let flat = if x < 40. {
+                (-2.5..=2.5).contains(&y)
+            } else if x < 60. {
+                (-9. ..=2.5).contains(&y)
+            } else {
+                (-9. ..=-5.).contains(&y)
+            };
+            Some(if flat { 100. } else { 100. + 0.4 * (y + 7.).abs() })
+        };
+        let line = Line::new((0..=50).map(|i| [f64::from(i) * 4., 0., 0.]).collect(), vec![4.; 51]);
+        let (fitted, _) = fit(&line, &ground, 4.);
+        assert!(fitted.points.iter().all(|p| p[1].abs() <= LEASH), "{:?}", fitted.points);
+        assert!(fitted.points.iter().filter(|p| p[0] > 100.).all(|p| p[1].abs() < 0.1), "{:?}", fitted.points);
     }
 
     #[test]
