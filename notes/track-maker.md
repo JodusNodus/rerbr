@@ -120,7 +120,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   the band and two on the bank rises over the band's side, 1-2 cm above it at 0.75 m from the line (top surface
   alternating face, band, face every 2.5 m; creases 7-12° between lattice faces, 0.5 m/m terrain slope). `keep_under_band`
   (`build.rs`, after the settling) lowers a kept face's unsettled corners (all three where under half its weight is
-  free) until none of 13x13 test points is above the band. km 11.3-12.0 (-0.75/+0.75 m): creases p99 7.7/5.8° to
+  free) until none of the 91 test points (a 12-division barycentric grid) is above the band. km 11.3-12.0 (-0.75/+0.75 m): creases p99 7.7/5.8° to
   1.1/1.2°, over 1° 194/120 to 27/24 per km, lag-1 -0.34/-0.44 to -0.26/-0.17, steps p99 4.1/1.4 to 0.3/0.3 mm; none
   over 4°. Stacked rises (8.9/5.4 to 9.3/5.7 %): the kept faces lie just under the band along the narrow shelf, the
   top surface is the band. Controls unchanged: km 3-4 p99 0.58/0.71 to 0.57/0.64°, km 7.8-8.8 1.40/1.40°; cells the same
