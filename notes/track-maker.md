@@ -66,7 +66,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   matches SPW's ArcGIS GeometryServer to 1 mm at four points across Belgium), `pmtiles` (v3 by byte range), `dem`
   (Terrarium WebP tiles cached as `<cache>/dem/<z>/<x>/<y>.webp`; the Python reference's 264.41 and 270.94 m
   reproduced), `route` (repeats and reversals dropped, plan smoothed), `profile` (the line moved onto the road bench),
-  `build`, `cli`.
+  `bridge` (decks over the dips of removed bridges), `build`, `cli`.
 - Route: the rally-maps line repeats points and doubles back 1.6-3.3 m at five places in km 7.8-8.8 (turns of
   150-174°); `route::clean` drops them. Not the cause of the rough road: smoothing it changed no probe figure.
 - Road: the line runs off the road bench in places (on a cut's bank), so the re-mesher's band, grown outward from
@@ -74,6 +74,15 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   samples the terrain across the line every 2 m (±10 m, 0.25 m), takes the flat run (cross-slope ≤ 0.12 over 1 m,
   2.5-9 m wide) nearest the tracked offset, smooths offsets and widths (median of 5, Gaussian 6 m) and moves the
   line onto it: road found at 98-99 % of stations, widths 3.1-9.0 m (9 is the cap: junctions, hairpin apexes).
+- Fit on the whole stage (13.5 km): the moved line is held within 0.75 of a bend's radius on its inside (else it
+  passes the centre: a 178° fold at 1.7 km, the autopilot circled there), cleaned and smoothed again; the road's
+  middle within 4.5 m of the route (it lies within 4.4 m of OSM), the tracked offset returning 0.5 m a station where
+  none is found, gaps past 10 m taking the route (else a junction's flat ground led it 8 m off, held 160 m through
+  the 11.5 km hairpin: car off the road). Road found at 98 %.
+- Bridges: the terrain is bare earth, so a bridge is a dip (3.7 m over 21 m at 2.7 km, 4.2 m over 23 m at 9.4 km;
+  OSM bridge ways 916773019, 342138355). `bridge` raises dips over 2 m under a chord up to 30 m to the chord, the
+  road's width plus 0.5 m, 1:1 sides; the 1.7 km valley (3 m, 10 % down, 8 % up over 60 m) is left alone. A
+  causeway, not a bridge: the stream is filled under the deck.
 - Ground: 1 m cells within 15 m of the line, 4 m beyond (collision to 60 m, drawn to 150 m; coarse cells beside fine
   ones are fans on the fine lattice, no crack). Every ground face the band touches is settled onto it. Drawn: the
   road a ribbon of its own (a section a metre, 5 columns over the measured width, 2 cm over the collision), all else
@@ -88,6 +97,10 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
 - Drive: headless autopilot (`--btb 41 --surface tarmac`) on km 7.8-8.8 finishes in 64.83 s (71.95 s before the
   fit), 0.2-0.4 m above the driveline; widest 2.6 m off at the last hairpin (full lock). Launcher id 1321535,
   `tracks/TM_chevron_hairpins`.
+- Whole stage (km 0.06-13.55): collision 992 k faces, 235 cells, fullest 44 085 corners; creases p99 2.1/1.6°, over
+  1° 48/43 per km, steps p99 0.5/0.4 mm, stacked about 1 %. Lag-1 -0.44/-0.47: a sawtooth at -0.4 to -0.5 in every
+  km but km 8 (-0.02/-0.19), hidden before by the bridge dips. Autopilot finishes in 867.7 s; 3-4 m wide at full lock
+  in the 2.64 and 8.82 km hairpins (driveline radius 6-7 m).
 - Ortho (`--ortho on|off`, default on; `ortho`): the export is fetched per ground tile, near 128 m tiles at 0.5 m/px and
   vista 512 m at 4 m/px, each with an 8 px margin (272 and 144 px, so straddling faces and filtering stay inside the
   picture), cached as PNG in `<cache>/ortho/<m/px>/<E0>_<N0>_<side>.png`, one material and DXT1 texture per tile,
@@ -96,6 +109,8 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   images (28 near, 144 vista; 4.1 + 7.4 MB), 176 textures, 1.7 s cached; drawn and collision faces as without it.
 - Shots: road on the real cutting with clean edges; the valley in the distance; the ground one flat green and
   the near ground's grass ends at the vista.
+- Shots with ortho (km 7.8-8.8, at 400/2400/3600): forest, fields and the photo's roads where the model has them, no
+  tile seams seen; the forest is a picture on bare-earth hills (no trees), the renderer's grass still grows on it.
 
 ## Pipeline
 
@@ -116,6 +131,10 @@ viewpoint shots (`preview::viewpoints`).
 - Assets: no game or community assets may be used; an owned tree/prop set is needed (2-3 conifers, broadleaf, billboards).
 - Ground colour: flat green; the 2023 orthophoto (25 cm) or a classification of it should colour the ground and the
   vista. Trees and buildings: canopy height needs SPW's point cloud or MNH (custom download only).
+- The wheel tracks' sawtooth (lag-1 about -0.45 on most of the stage, not km 8): find its source (lattice
+  diagonals on grades, the band's settling) and whether it is felt.
+- Bridges as decks (open below, a parapet) rather than causeways; smaller bridges and culverts (under 2 m) are
+  driven as dips.
 - Width over 7 m where the bench is wider than the road (junctions, hairpin apexes, verges as flat as the road):
   check against the orthophoto.
 - OSM is ODbL: credit it; share-alike applies only if derived data is distributed.

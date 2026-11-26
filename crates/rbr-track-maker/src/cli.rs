@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{dem::Dem, geo, ortho, profile, route};
+use crate::{bridge, dem::Dem, geo, ortho, profile, route};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -18,9 +18,11 @@ FROM and 40 m after TO. The terrain is Mapterhorn's (Wallonia: SPW MNT 2021-2022
 Belgian Lambert 2008 (EPSG:3812). The route's repeated points and reversals are dropped and its plan smoothed over
 --smooth M (a Gaussian's sigma, default 2 m), every metre. The line is then moved onto the road the terrain shows (the
 flat bench across it) with the bench's width (`profile`), unless --no-fit; --width is the width where none is found
-(default 4.5 m). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line (default 3000, 0 for
-none), from the terrain at zoom 13. The ground is coloured from SPW's 2023 summer orthophotos (CC BY 4.0; 0.5 m per
-pixel near, 4 m in the vista, fetched and kept in DIR/ortho) unless --ortho off, which leaves it flat green. Output defaults to the player's tracks
+(default 4.5 m). A dip in the road under 30 m long and over 2 m deep (a bridge the bare-earth terrain lacks) is
+raised to a straight deck (`bridge`). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line
+(default 3000, 0 for none), from the terrain at zoom 13. The ground is coloured from SPW's 2023 summer orthophotos
+(CC BY 4.0; 0.5 m per pixel near, 4 m in the vista, fetched and kept in DIR/ortho) unless --ortho off, which leaves it
+flat green. Output defaults to the player's tracks
 folder; --out DIR writes DIR/<name> (default TM_<route file stem>).";
 
 /// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
@@ -207,6 +209,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         eprintln!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
         fitted
     };
+    let bridges = bridge::find(&line, &ground);
+    for b in &bridges {
+        let (s0, s1) = b.along(&line);
+        eprintln!("bridge at route {:.0}-{:.0} m, deck up to {:.1} m over the ground", lo + s0, lo + s1, b.depth);
+    }
+    let ground = |x: f64, y: f64| ground(x, y).map(|g| bridge::height(&bridges, x, y, g));
 
     let stem = route.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "route".into());
     let name = a.name.unwrap_or_else(|| format!("TM_{stem}"));
