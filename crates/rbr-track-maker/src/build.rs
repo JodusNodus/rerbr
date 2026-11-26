@@ -850,8 +850,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         drawn_triangles += builder.triangles.len();
     }
     drop(tiles);
-    // Trees stand on the stage's ground (bridges and the fit included), as cards only: the models are too heavy to
-    // instance.
+    // Trees stand on the stage's ground (bridges and the fit included): light near models and cards beyond.
     let (mut trees, mut tree_triangles) = (0, 0);
     if let Some((placements, models)) = input.trees {
         let draw = Corridor::new(&line, options.ground_half_width, 100.);
@@ -873,7 +872,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         )?;
         (trees, tree_triangles) = (written.placed, written.card_triangles);
         drawn_triangles += tree_triangles;
-        control.say(&format!("{trees} of {} trees drawn as cards ({tree_triangles} triangles)", placements.len()));
+        control.say(&format!("{trees} of {} trees drawn as cards ({tree_triangles} triangles) and, near, as models ({} triangles stored)",
+            placements.len(),
+            written.model_triangles
+        ));
     }
     control.say(&format!("{drawn_triangles} drawn triangles"));
 

@@ -169,6 +169,17 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   nothing over the outer 5 % with a ragged edge that wanders along the road (Transparent material, whole-turn sines so it tiles). km 7.8-8.8: much of
   the road lies under canopy, only bare patches count: [0.277 0.325 0.344] -> [0.18 0.21 0.22], a little blue. Shots at 400/2400: believable worn dark asphalt
   with cracks, edges breaking into the verge; one dominant crack repeats every ~4.5 m. No normal map, no per-section tint.
+- Near tree models (`treemodel`, 2026-11-26): within the writer's model range (40 m for these) each tree is a ~4.2 k
+  triangle instanced model, the cards beyond. Solid parts (bark, trunks, dead branches) merge and thin by vertex-grid
+  clustering to <= 1800 triangles in one flat colour (0.7 of the bark textures' mean); cut-out foliage (twigs of 4
+  triangles, 0.8 M for fir a; 30 k leaves for the broadleaf) becomes <= 600 voxels, each a pair of crossed quads (4
+  triangles) sharing a 32 px tile of the voxel's foliage rendered from outside (`trees::render`, 2x supersampled) in a
+  1024 px atlas. Made in 0.5-3.9 s a model, cached as `<cache>/trees/<folder>__<node>.near` keyed by `NEAR_VERSION`,
+  the constants and the cards' key; the colour grade applies to the tile atlas and trunk colour too. km 7.8-8.8 (2640
+  trees): at most 105 within 40 m of one driveline point (all directions; 20 in an 80 degree forward cone), so about
+  0.44 M model triangles; the viewer's frame statistics 1.72 M (at 400) and 2.61 M (at 2400) triangles against 0.56 M
+  cards only at 2400: the renderer culls placements by their visibility cell, not each by distance. Near mean colour
+  within 10 % of the cards' and the same grade; trunks are flat, bark relief is lost.
 
 ## Pipeline
 

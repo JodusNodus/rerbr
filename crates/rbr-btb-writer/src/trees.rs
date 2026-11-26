@@ -103,12 +103,12 @@ pub struct Placed<'a> {
 }
 
 /// A part's texture lookup: its colour, with the alpha of the albedo or, where that has none, of the cut-out map.
-struct Sampler {
+pub struct Sampler {
     albedo: Image,
     cut: Option<Image>,
 }
 impl Sampler {
-    fn new(part: &SourcePart) -> Self {
+    pub fn new(part: &SourcePart) -> Self {
         let albedo = part.albedo.clone().unwrap_or((1, 1, vec![90, 110, 60, 255]));
         let opaque = albedo.2.chunks_exact(4).all(|t| t[3] == 255);
         let cut = part.cut.clone().filter(|n| opaque && n.2.chunks_exact(4).any(|t| t[3] < 128));
@@ -120,6 +120,10 @@ impl Sampler {
         let y = ((wrap(uv[1]) * image.1 as f32) as usize).min(image.1 as usize - 1);
         let at = (y * image.0 as usize + x) * 4;
         [image.2[at], image.2[at + 1], image.2[at + 2], image.2[at + 3]]
+    }
+    /// Whether the part has a cut-out (alpha in its albedo or in its cut-out map).
+    pub fn cut_out(&self) -> bool {
+        self.cut.is_some() || self.albedo.2.chunks_exact(4).any(|t| t[3] != 255)
     }
     /// The albedo as [`render`] draws it: `brightness` on the colour, the cut-out in the alpha.
     fn image(&self, brightness: f32) -> Image {
@@ -145,8 +149,8 @@ impl Sampler {
 
 /// Renders `parts` from the side `azimuth` radians about the vertical: orthographic, over `-radius..radius` across and
 /// `low..high` up, the nearest texel at or over half alpha. `size` square, RGBA with coverage in alpha.
-fn render(
-    parts: &[(&SourcePart, Sampler)],
+pub fn render(
+    parts: &[(&SourcePart, &Sampler)],
     azimuth: f32,
     (radius, low, high): (f32, f32, f32),
     brightness: f32,
@@ -213,6 +217,7 @@ fn render(
 /// mipmapped edge does not darken. `extent` is the box's `(radius, low, high)`.
 pub fn bake(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32) -> Image {
     let samplers: Vec<_> = parts.iter().map(|p| (p, Sampler::new(p))).collect();
+    let samplers: Vec<_> = samplers.iter().map(|(p, s)| (*p, s)).collect();
     let (width, size) = (VIEW * CARDS as u32, VIEW * SUPERSAMPLE);
     let mut rgba = vec![0u8; (width * VIEW * 4) as usize];
     let (mut sum, mut covered) = ([0u64; 3], 0u64);
