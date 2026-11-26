@@ -113,6 +113,16 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   -0.39/-0.34 on the whole, -0.0 to -0.2 in every km (km 11 included since `keep_under_band`, below). Autopilot (`--car 2 --top-speed 25`) finishes in 904.0 s with the level (867.7 s before, its top
   speed not recorded); widest 4.7 m off at the 2.64 km hairpin (3-4 m before), full lock there and at 8.82 km
   (driveline radius 6-7 m).
+- Driveline corners (2026-11-26): the traced route turns junctions and hairpin apexes as corners of 1-2 m radius (probe's
+  "driveline turns" 38° at 2637.0 m, 67° at 2639.3, 51° at 8808.2, 38° at 12700.1: over the ortho, a Y-junction mouth,
+  a hairpin apex and a 90° crossing; not the fit, which keeps the line on the road). `route::limit_curvature` (after
+  the fit's smoothing; `profile::TIGHTEST` 5 m, `KEEP` 2 m) relaxes points on tighter bends but moves none more than
+  KEEP from the fitted line. Uncapped, it cut 4-7 m through the trees at the 2.64 km junction (the road band follows
+  the line), autopilot 899.6 s, widest off 1.3 m, no turn over 38°. Capped (probe turns, autopilot finish, widest off
+  at 2.64/8.82/12.7 km): baseline 38/67/51/38°, 903.7 s, 4.5/2.6/0.9 m; KEEP 1.5: 67° at 2637, 48° at
+  8803, 902.2 s, 3.7/1.4/1.1; KEEP 2: 75° at 2637, 48° at 8803, 901.4 s, 3.3/1.2/1.2; KEEP 3: 59°, 41°, 901.5 s,
+  2.9/1.1/1.1. Creases p99 0.85-0.90° throughout. The 2.64 km kink stays (the junction's mouth is a corner within
+  the cap); 8.82 km is rounded to 48°. Off-road cut is the price of a smoother line there.
 - km 11 bumps (11.57-11.63, 11.72-11.78, 11.87-11.92 km): not drains but a narrow shelf on a steep side hill (DTM across
   the line at 11.57: flat to +1.5 m on the right, then -15 cm per 0.5 m; a bank rising +3, +8, +15 cm per 0.5 m on the
   left). The band's sampling stops at the first 0.2 m/m step across, so it is 2-4 columns (+-1 m) wide there, and

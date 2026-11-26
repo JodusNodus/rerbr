@@ -169,6 +169,12 @@ fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
 /// The inside of a bend keeps the moved line within this share of the bend's radius (further, the points would pass
 /// the bend's centre and the line fold back on itself: a 178° turn at Chevron's 1.7 km).
 const INSIDE: f64 = 0.75;
+/// No bend of the fitted line is tighter than this radius, metres (a junction's corner or a hairpin's apex traced as a
+/// corner of 1-2 m radius is rounded to what a car turns).
+const TIGHTEST: f64 = 5.;
+/// ...but no point of it moves further than this from the fitted line, metres: the drawn road and the collision band follow
+/// the line, and rounding a junction's mouth further cut 4-7 m through the trees.
+const KEEP: f64 = 2.;
 /// The bend's radius is taken from the heading change over this far either side, metres.
 const BEND: f64 = 4.;
 
@@ -206,7 +212,7 @@ pub fn fit(line: &Line, ground: &dyn Fn(f64, f64) -> Option<f64>, fallback: f64)
         width.push(widths[k]);
     }
     let moved = Line::new(points.iter().map(|p| [p[0], p[1], 0.]).collect(), width);
-    let plan = route::smooth(&route::clean(&points), 1., 1.);
+    let plan = route::limit_curvature(&route::smooth(&route::clean(&points), 1., 1.), TIGHTEST, KEEP);
     let width = plan.iter().map(|p| moved.width_at(project(&moved, [p[0], p[1], 0.]).0)).collect();
     (Line::new(plan.iter().map(|p| [p[0], p[1], 0.]).collect(), width), share)
 }
