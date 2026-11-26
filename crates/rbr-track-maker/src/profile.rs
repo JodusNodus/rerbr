@@ -139,11 +139,12 @@ fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
     (0..n)
         .map(|i| {
             let (mut sw, mut sv) = (0., 0.);
-            for m in i.saturating_sub(span)..=(i + span).min(n - 1) {
+            let lo = i.saturating_sub(span);
+            for (m, v) in median.iter().enumerate().take((i + span).min(n - 1) + 1).skip(lo) {
                 let x = (m as f64 - i as f64) * STATION;
                 let g = (-0.5 * (x / SIGMA).powi(2)).exp();
                 sw += g;
-                sv += g * median[m];
+                sv += g * v;
             }
             sv / sw
         })

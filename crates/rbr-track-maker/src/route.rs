@@ -60,11 +60,11 @@ pub fn smooth(points: &[[f64; 2]], step: f64, sigma: f64) -> Vec<[f64; 2]> {
             // Near an end the window shrinks symmetrically, so the ends stay where they are.
             let reach = span.min(i).min(n - 1 - i);
             let (mut w, mut sum) = (0., [0.; 2]);
-            for m in i - reach..=i + reach {
+            for (m, p) in even.iter().enumerate().take(i + reach + 1).skip(i - reach) {
                 let x = (m as f64 - i as f64) * spacing;
                 let g = (-0.5 * (x / sigma).powi(2)).exp();
                 w += g;
-                sum = [sum[0] + g * even[m][0], sum[1] + g * even[m][1]];
+                sum = [sum[0] + g * p[0], sum[1] + g * p[1]];
             }
             [sum[0] / w, sum[1] / w]
         })

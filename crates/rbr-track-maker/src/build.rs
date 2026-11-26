@@ -65,6 +65,8 @@ pub struct Options {
     pub ground_half_width: f64,
     /// Half width of the 1 m ground that is also collision, metres.
     pub collision_half_width: f64,
+    /// Half width of the 1 m ground (the rest is 4 m), metres; the road band needs it under itself (default 15).
+    pub fine_half_width: f64,
     /// Half width of the draw-only vista around the line, metres; 0 for none.
     pub vista_half_width: f64,
     /// RBR surface ids of the road and of the ground.
@@ -82,6 +84,7 @@ impl Options {
             control: Control::new(|_| {}, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))),
             ground_half_width: 150.,
             collision_half_width: 60.,
+            fine_half_width: 15.,
             vista_half_width: 0.,
             road_surface: 37,
             ground_surface: 113,
@@ -183,8 +186,10 @@ impl Lattice<'_> {
     }
 }
 
-/// The ground's triangles, clockwise seen from above (the BTB mesh's winding): `(fine, coarse)`, each cell left out
-/// where a corner has no terrain. A coarse cell beside a fine one is a fan from its middle over a boundary that has the
+/// The ground's triangles, clockwise seen from above (the BTB mesh's winding): `(collision, drawn only)`, each cell
+/// left out where a corner has no terrain. Cells are 1 m within `fine_half_width` of the line, [`COARSE`] beyond;
+/// those within `collision_half_width` are collision. (1 m cells out to 60 m put 21 k faces in one BTB collision cell
+/// at the Chevron hairpins, near the 65 536-corner limit.) A coarse cell beside a fine one is a fan from its middle over a boundary that has the
 /// fine lattice's points on that side, so the two meet without a crack. Planar UVs in world metres over [`UV_PERIOD`]
 /// about `anchor`.
 fn ground_triangles(
@@ -192,10 +197,12 @@ fn ground_triangles(
     ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
     half_width: f64,
     collision_half_width: f64,
+    fine_half_width: f64,
     surface: u8,
     anchor: [f64; 2],
 ) -> (Vec<Triangle>, Vec<Triangle>) {
-    let fine: HashSet<_> = cells(line, collision_half_width, COARSE).into_iter().collect();
+    let fine: HashSet<_> = cells(line, fine_half_width.min(collision_half_width), COARSE).into_iter().collect();
+    let collides: HashSet<_> = cells(line, collision_half_width, COARSE).into_iter().collect();
     let mut lattice = Lattice { ground, heights: HashMap::new() };
     let (mut near, mut far) = (Vec::new(), Vec::new());
     for (ci, cj) in cells(line, half_width, COARSE) {
@@ -219,6 +226,7 @@ fn ground_triangles(
             ((-1, 0), (0, COARSE), (0, -1)),
         ];
         let touching = |(d, ..): &((i64, i64), _, _)| fine.contains(&(ci + d.0, cj + d.1));
+        let out = if collides.contains(&(ci, cj)) { &mut near } else { &mut far };
         if fine.contains(&(ci, cj)) {
             for a in 0..COARSE {
                 for b in 0..COARSE {
@@ -227,7 +235,7 @@ fn ground_triangles(
                     else {
                         continue;
                     };
-                    near.extend([triangle([p00, p01, p10]), triangle([p10, p01, p11])]);
+                    out.extend([triangle([p00, p01, p10]), triangle([p10, p01, p11])]);
                 }
             }
         } else if !sides.iter().any(touching) {
@@ -236,7 +244,7 @@ fn ground_triangles(
             else {
                 continue;
             };
-            far.extend([triangle([p00, p01, p10]), triangle([p10, p01, p11])]);
+            out.extend([triangle([p00, p01, p10]), triangle([p10, p01, p11])]);
         } else {
             let mut ring = Vec::new();
             for side in &sides {
@@ -250,7 +258,7 @@ fn ground_triangles(
             else {
                 continue;
             };
-            far.extend((0..points.len()).map(|k| triangle([middle, points[(k + 1) % points.len()], points[k]])));
+            out.extend((0..points.len()).map(|k| triangle([middle, points[(k + 1) % points.len()], points[k]])));
         }
     }
     (near, far)
@@ -489,6 +497,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         input.ground,
         options.ground_half_width,
         options.collision_half_width,
+        options.fine_half_width,
         options.ground_surface,
         anchor,
     );
@@ -499,7 +508,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
 
     // The road: the band over the fine ground, its faces on the road where the line's width reaches and on the ground
     // beyond; the ground faces it covers go and those it touches settle onto it.
-    control.say(&format!("{} fine and {} coarse ground triangles; re-meshing the road", fine.len(), coarse.len()));
+    control.say(&format!(
+        "{} collision and {} drawn-only ground triangles; re-meshing the road",
+        fine.len(),
+        coarse.len()
+    ));
     let surface = remesh::build(&line, &Grid::new(fine.iter().collect(), 4.));
     let side = Roadside::new(&line);
     let mut ground: Vec<Triangle> = Vec::with_capacity(fine.len());
@@ -639,6 +652,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "source": input.source, "origin": origin, "physics": physics, "length_m": length,
         "start_m": start, "finish_m": finish, "ground_half_width_m": options.ground_half_width,
         "collision_half_width_m": options.collision_half_width,
+        "fine_half_width_m": options.fine_half_width,
         "vista_half_width_m": options.vista_half_width,
         "road_surface": options.road_surface, "ground_surface": options.ground_surface,
         "drawn_triangles": drawn_triangles, "vista_triangles": vista.len(), "collision_triangles": collision_triangles,
@@ -765,7 +779,7 @@ mod tests {
                 (p[0] - q[0]).hypot(p[1] - q[1]) <= 90. + 6.
             })
         };
-        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 113, [X0, Y0]);
+        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
         assert!(!fine.is_empty() && !coarse.is_empty());
         assert!(fine.iter().chain(&coarse).flat_map(|t| t.pos).all(near));
         // Winding clockwise from above, normals up.
@@ -776,7 +790,7 @@ mod tests {
                 .then(|| plane(x, y))
                 .flatten()
         };
-        let (holed, _) = ground_triangles(&line, &hole, 90., 30., 113, [X0, Y0]);
+        let (holed, _) = ground_triangles(&line, &hole, 90., 30., 30., 113, [X0, Y0]);
         assert!(holed.len() < fine.len());
         let missing = |t: &Triangle| {
             t.pos.iter().any(|p| (X0 + 100. ..X0 + 120.).contains(&p[0]) && (Y0 + 10. ..Y0 + 20.).contains(&p[1]))
@@ -809,7 +823,7 @@ mod tests {
         for p in &mut line.points {
             p[2] = plane(p[0], p[1]).unwrap();
         }
-        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 113, [X0, Y0]);
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
         let grid = Grid::new(fine.iter().collect(), 4.);
         let triangles = ribbon(&line, &grid);
         assert!(triangles.len() > 600 * 4 * 2 - 100);
@@ -835,7 +849,7 @@ mod tests {
     #[test]
     fn the_fine_and_coarse_ground_leave_no_open_edge_but_the_outer_one() {
         let line = hairpin();
-        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 113, [X0, Y0]);
+        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
         let mut edges = HashMap::<[(i64, i64); 2], usize>::new();
         let key = |p: [f64; 3]| (p[0].round() as i64, p[1].round() as i64);
         for t in fine.iter().chain(&coarse) {
