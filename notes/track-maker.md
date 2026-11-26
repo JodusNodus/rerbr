@@ -60,6 +60,22 @@ ditch, smoothed height, added roughness), `terrain` (fine near the road, coarse 
 `ReRbrLayer` materials, surface ids, grass map), `trees` (canopy height minus terrain), `buildings` (OSM footprints
 plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
 
+## State (2026-11-26)
+
+- `crates/rbr-track-maker` (`rbr-track-maker build --route R --from KM --to KM --cache DIR`): `geo` (EPSG:3812,
+  matches SPW's ArcGIS GeometryServer to 1 mm at four points across Belgium), `pmtiles` (v3 by byte range), `dem`
+  (Terrarium WebP tiles cached as `<cache>/dem/<z>/<x>/<y>.webp`; the Python reference's two pixels 264.41 and
+  270.94 m reproduced), `build` (1 m ground grid within 60 m of the line, 4 m to 150 m, `remesh` road band, road ids
+  within half the width else ground, every ground face touching the band settled onto it; flat grey and green), `cli`.
+- First slice, Chevron km 7.8-8.8 (the Xhierfomont hairpins), width 4.5 m: built in 5 s (about 30 z17 tiles);
+  199 k collision triangles (14.6 k road), 218 k drawn; largest collision cell 63 627/65 536 vertices (the hairpins
+  fill one 300 m tile). Headless autopilot (`--btb 41 --surface tarmac`) finishes in 71.95 s, within about 1 m of the
+  line but for the last hairpin (steering at full lock, 2.9 m wide at 4-5 m/s), 0.1-0.4 m above the driveline
+  throughout. Launcher id 1321535 under the player's `tracks/TM_chevron_hairpins`.
+- Seen in the chase shots: the road and grass right on the terrain; road edges a sawtooth (faces classed one by one);
+  the hairpin apex reads wider than 4.5 m (faces within half a width of either leg); nothing past 150 m (empty
+  horizon); no trees or objects.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and
@@ -77,5 +93,6 @@ viewpoint shots (`preview::viewpoints`).
 
 - Road roughness: LiDAR does not resolve bumps under about 0.5 m, so the spectrum is a tuned parameter.
 - Assets: no game or community assets may be used; an owned tree/prop set is needed (2-3 conifers, broadleaf, billboards).
-- Wallonia open LiDAR (2021-22, 0.5 m DTM/DSM) and orthophotos: exact products and terms not verified.
+- Collision cells near the vertex limit where the road folds (hairpins): split tiles or narrow the fine ground there.
+- Road width is a constant; edges a sawtooth; no vista, trees or objects; the drawn ground cracks at the 1 m/4 m seam.
 - OSM is ODbL: credit it; share-alike applies only if derived data is distributed.

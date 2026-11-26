@@ -1,0 +1,27 @@
+[package]
+name = "rbr-track-maker"
+version = "0.1.0"
+edition = "2021"
+description = "Real-world stages as BTB stages (planned, experimental): open terrain, imagery and roads, baked and refined into a stage"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "rbr_track_maker"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rbr-track-maker"
+path = "src/main.rs"
+
+[features]
+default = ["fetch"]
+# Downloading sources over HTTP. Without it the crate builds stages from what is already in a project's cache.
+fetch = ["dep:ureq"]
+
+[dependencies]
+rbr-btb = { path = "../rbr-btb" }
+rbr-btb-writer = { path = "../rbr-btb-writer" }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+image-webp = "0.2"
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }

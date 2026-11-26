@@ -1,0 +1,224 @@
+//! Command dispatch of the `rbr-track-maker` executable.
+use crate::build::{self, Input, Options};
+use crate::{dem::Dem, geo};
+use rbr_btb_writer::{control::Control, road::Line};
+use std::path::{Path, PathBuf};
+use std::sync::{atomic::AtomicBool, Arc};
+
+const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (experimental)
+
+Usage:
+  rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace]
+         [--width M] [--zoom Z] [--terrain URL] [--title TITLE]
+
+build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
+stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
+FROM and 40 m after TO. The terrain is Mapterhorn's (Wallonia: SPW MNT 2021-2022, CC BY 4.0), read by byte range from
+--terrain (default the archive that covers eastern Belgium) at zoom Z (default 17) and kept in DIR/dem. The frame is
+Belgian Lambert 2008 (EPSG:3812). --width is the road's width (default 4.5 m). Output defaults to the player's tracks
+folder; --out DIR writes DIR/<name> (default TM_<route file stem>).";
+
+/// Mapterhorn's z13-18 archive of zoom-6 tile 33/21 (5.6-11.3 E, 48.9-52.5 N).
+const TERRAIN: &str = "https://download.mapterhorn.com/6-33-21.pmtiles";
+
+pub fn main_entry(args: impl IntoIterator<Item = String>) {
+    if let Err(error) = run(args) {
+        eprintln!("rbr-track-maker: {error}");
+        std::process::exit(1);
+    }
+}
+
+pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let mut args = args.into_iter();
+    match args.next().as_deref() {
+        None | Some("help" | "-h" | "--help") => {
+            println!("{HELP}");
+            Ok(())
+        }
+        Some("build") => build_command(args),
+        Some(other) => Err(format!("unknown command {other}; see --help")),
+    }
+}
+
+#[derive(Default)]
+struct BuildArgs {
+    route: Option<PathBuf>,
+    from: Option<f64>,
+    to: Option<f64>,
+    cache: Option<PathBuf>,
+    name: Option<String>,
+    out: Option<PathBuf>,
+    replace: bool,
+    width: Option<f64>,
+    zoom: Option<u8>,
+    terrain: Option<String>,
+    title: Option<String>,
+}
+
+fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
+    let mut a = BuildArgs::default();
+    let mut args = args.into_iter();
+    while let Some(flag) = args.next() {
+        if flag == "--replace" {
+            a.replace = true;
+            continue;
+        }
+        let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
+        let number = |v: &str| v.parse::<f64>().map_err(|_| format!("{flag}: not a number: {v}"));
+        match flag.as_str() {
+            "--route" => a.route = Some(value.into()),
+            "--from" => a.from = Some(number(&value)?),
+            "--to" => a.to = Some(number(&value)?),
+            "--cache" => a.cache = Some(value.into()),
+            "--name" => a.name = Some(value),
+            "--out" => a.out = Some(value.into()),
+            "--width" => a.width = Some(number(&value)?),
+            "--zoom" => a.zoom = Some(value.parse().map_err(|_| format!("--zoom: not a zoom: {value}"))?),
+            "--terrain" => a.terrain = Some(value),
+            "--title" => a.title = Some(value),
+            _ => return Err(format!("unknown option {flag}; see --help")),
+        }
+    }
+    Ok(a)
+}
+
+/// The first LineString's points of a GeoJSON file, `[lon, lat]` degrees.
+pub fn route_points(text: &str) -> Result<Vec<[f64; 2]>, String> {
+    let json: serde_json::Value = serde_json::from_str(text.trim().trim_matches('\'')).map_err(|e| e.to_string())?;
+    let geometries = match json["type"].as_str() {
+        Some("FeatureCollection") => json["features"].as_array().cloned().unwrap_or_default(),
+        Some("Feature") => vec![json.clone()],
+        _ => vec![serde_json::json!({ "geometry": json })],
+    };
+    let line = geometries
+        .iter()
+        .map(|f| &f["geometry"])
+        .find(|g| g["type"] == "LineString")
+        .ok_or("no LineString in the route")?;
+    line["coordinates"]
+        .as_array()
+        .ok_or("LineString without coordinates")?
+        .iter()
+        .map(|p| match (p[0].as_f64(), p[1].as_f64()) {
+            (Some(lon), Some(lat)) => Ok([lon, lat]),
+            _ => Err(format!("bad coordinate {p}")),
+        })
+        .collect()
+}
+
+/// The part of `line` between arc lengths `from` and `to`, its ends interpolated.
+fn cut(line: &Line, from: f64, to: f64) -> Line {
+    let mut points = vec![line.sample(from).0];
+    let mut width = vec![line.width_at(from)];
+    for i in 0..line.points.len() {
+        if line.at[i] > from && line.at[i] < to {
+            points.push(line.points[i]);
+            width.push(line.width[i]);
+        }
+    }
+    points.push(line.sample(to).0);
+    width.push(line.width_at(to));
+    Line::new(points, width)
+}
+
+fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let a = parse(args)?;
+    let route = a.route.ok_or("--route required")?;
+    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
+    let cache = a.cache.ok_or("--cache required")?;
+    let (width, zoom) = (a.width.unwrap_or(4.5), a.zoom.unwrap_or(17));
+    if !(to_km > from_km && from_km >= 0.) {
+        return Err("--from must be at least 0 and before --to".into());
+    }
+    let text = std::fs::read_to_string(&route).map_err(|e| format!("{}: {e}", route.display()))?;
+    let wgs = route_points(&text)?;
+    let projected: Vec<[f64; 3]> =
+        wgs.iter().map(|&[lon, lat]| geo::to_lambert(lon, lat)).map(|[e, n]| [e, n, 0.]).collect();
+    let full = Line::new(projected, vec![width; wgs.len()]);
+    let (from, to) = (from_km * 1000., to_km * 1000.);
+    if to > full.length() {
+        return Err(format!("--to {to_km} km is past the route's end ({:.3} km)", full.length() / 1000.));
+    }
+    // The stage keeps 50 m before the start and 40 m after the finish (`Course`); a little more so it is not cut short.
+    let (lo, hi) = ((from - 60.).max(0.), (to + 50.).min(full.length()));
+    let line = cut(&full, lo, hi);
+
+    // The terrain over the line's box and the modelled ground around it.
+    let options = Options::new(PathBuf::new(), String::new());
+    let margin = options.ground_half_width + 50.;
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in &line.points {
+        for k in 0..2 {
+            min[k] = min[k].min(p[k] - margin);
+            max[k] = max[k].max(p[k] + margin);
+        }
+    }
+    let corners =
+        [[min[0], min[1]], [min[0], max[1]], [max[0], min[1]], [max[0], max[1]]].map(|[e, n]| geo::from_lambert(e, n));
+    let lon = corners.iter().map(|c| c[0]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+    let lat = corners.iter().map(|c| c[1]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+    let terrain = a.terrain.unwrap_or_else(|| TERRAIN.into());
+    eprintln!("terrain {terrain} z{zoom}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
+    let dem = assemble(&terrain, zoom, lon, lat, &cache.join("dem"))?;
+    let ground = |x: f64, y: f64| dem.height(x, y);
+
+    let stem = route.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "route".into());
+    let name = a.name.unwrap_or_else(|| format!("TM_{stem}"));
+    let out = a.out.or_else(rbr_btb::player::tracks).ok_or("--out required without a player folder")?;
+    let middle = wgs[wgs.len() / 2];
+    let input = Input {
+        line,
+        start: from - lo,
+        finish: to - lo,
+        ground: &ground,
+        title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
+        source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
+        country: Some("BE"),
+        place: Some([middle[1], middle[0]]),
+    };
+    let control = Control::new(|line: &str| eprintln!("{line}"), Arc::new(AtomicBool::new(false)));
+    let options = Options { replace: a.replace, control, ..Options::new(out, name) };
+    let report = build::build(&input, &options)?;
+    println!("{report:?}");
+    Ok(())
+}
+
+#[cfg(feature = "fetch")]
+fn assemble(url: &str, zoom: u8, lon: (f64, f64), lat: (f64, f64), cache: &Path) -> Result<Dem, String> {
+    use crate::pmtiles::{Archive, HttpSource};
+    let archive = std::cell::OnceCell::new();
+    let fetch = |z: u8, x: u32, y: u32| {
+        if archive.get().is_none() {
+            let _ = archive.set(Archive::open(HttpSource::new(url))?);
+        }
+        archive.get().expect("set above").tile(z, x, y)
+    };
+    Dem::assemble(zoom, lon.0, lat.0, lon.1, lat.1, cache, Some(&fetch))
+}
+
+#[cfg(not(feature = "fetch"))]
+fn assemble(_url: &str, zoom: u8, lon: (f64, f64), lat: (f64, f64), cache: &Path) -> Result<Dem, String> {
+    Dem::assemble(zoom, lon.0, lat.0, lon.1, lat.1, cache, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_console_copy_of_a_feature_collection_reads_its_line() {
+        let text = r#"'{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[1,2]}},{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[5.7,50.3],[5.8,50.4]]}}]}'"#;
+        assert_eq!(route_points(text).unwrap(), vec![[5.7, 50.3], [5.8, 50.4]]);
+        assert!(route_points(r#"{"type":"Point","coordinates":[1,2]}"#).is_err());
+    }
+
+    #[test]
+    fn a_cut_keeps_the_stretch_with_interpolated_ends() {
+        let line = Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![4.; 11]);
+        let part = cut(&line, 15., 42.);
+        assert_eq!(part.points.first().unwrap()[0], 15.);
+        assert_eq!(part.points.last().unwrap()[0], 42.);
+        assert!((part.length() - 27.).abs() < 1e-9);
+        assert_eq!(part.points.len(), 5);
+    }
+}
