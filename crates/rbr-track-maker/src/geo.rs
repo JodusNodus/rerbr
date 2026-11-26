@@ -120,6 +120,21 @@ mod tests {
         }
     }
 
+    /// SPW's ArcGIS geometry service (`Utilities/Geometry/GeometryServer/project`, inSR 4326, outSR 3812), 2026-11-26.
+    #[test]
+    fn lambert_matches_spw_geometry_service() {
+        let reference = [
+            ([5.779_302_1, 50.404_931_1], [750_271.613_800, 622_525.462_806]),
+            ([5.731_471_3, 50.382_266_4], [746_918.651_498, 619_940.983_966]),
+            ([2.6, 51.0], [525_850.347_484, 689_216.196_394]),
+            ([6.3, 49.6], [789_616.800_234, 533_863.849_860]),
+        ];
+        for ([lon, lat], expected) in reference {
+            let [e, n] = to_lambert(lon, lat);
+            assert!((e - expected[0]).abs() < 0.001 && (n - expected[1]).abs() < 0.001, "{lon} {lat}: {e} {n}");
+        }
+    }
+
     #[test]
     fn web_mercator_tiles_match_reference_points() {
         assert_eq!(tile_xy(0.0, 0.0, 0), [0.5, 0.5]);
