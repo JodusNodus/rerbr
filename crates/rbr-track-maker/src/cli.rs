@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{dem::Dem, geo};
+use crate::{dem::Dem, geo, profile, route};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -8,14 +8,17 @@ use std::sync::{atomic::AtomicBool, Arc};
 const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (experimental)
 
 Usage:
-  rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace]
-         [--width M] [--zoom Z] [--terrain URL] [--title TITLE]
+  rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
+         [--width M] [--smooth M] [--zoom Z] [--terrain URL] [--title TITLE]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
 FROM and 40 m after TO. The terrain is Mapterhorn's (Wallonia: SPW MNT 2021-2022, CC BY 4.0), read by byte range from
 --terrain (default the archive that covers eastern Belgium) at zoom Z (default 17) and kept in DIR/dem. The frame is
-Belgian Lambert 2008 (EPSG:3812). --width is the road's width (default 4.5 m). Output defaults to the player's tracks
+Belgian Lambert 2008 (EPSG:3812). The route's repeated points and reversals are dropped and its plan smoothed over
+--smooth M (a Gaussian's sigma, default 2 m), every metre. The line is then moved onto the road the terrain shows (the
+flat bench across it) with the bench's width (`profile`), unless --no-fit; --width is the width where none is found
+(default 4.5 m). Output defaults to the player's tracks
 folder; --out DIR writes DIR/<name> (default TM_<route file stem>).";
 
 /// Mapterhorn's z13-18 archive of zoom-6 tile 33/21 (5.6-11.3 E, 48.9-52.5 N).
@@ -49,7 +52,9 @@ struct BuildArgs {
     name: Option<String>,
     out: Option<PathBuf>,
     replace: bool,
+    no_fit: bool,
     width: Option<f64>,
+    smooth: Option<f64>,
     zoom: Option<u8>,
     terrain: Option<String>,
     title: Option<String>,
@@ -59,8 +64,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
     let mut a = BuildArgs::default();
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
-        if flag == "--replace" {
-            a.replace = true;
+        if flag == "--replace" || flag == "--no-fit" {
+            *(if flag == "--replace" { &mut a.replace } else { &mut a.no_fit }) = true;
             continue;
         }
         let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -73,6 +78,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--name" => a.name = Some(value),
             "--out" => a.out = Some(value.into()),
             "--width" => a.width = Some(number(&value)?),
+            "--smooth" => a.smooth = Some(number(&value)?),
             "--zoom" => a.zoom = Some(value.parse().map_err(|_| format!("--zoom: not a zoom: {value}"))?),
             "--terrain" => a.terrain = Some(value),
             "--title" => a.title = Some(value),
@@ -132,9 +138,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     }
     let text = std::fs::read_to_string(&route).map_err(|e| format!("{}: {e}", route.display()))?;
     let wgs = route_points(&text)?;
-    let projected: Vec<[f64; 3]> =
-        wgs.iter().map(|&[lon, lat]| geo::to_lambert(lon, lat)).map(|[e, n]| [e, n, 0.]).collect();
-    let full = Line::new(projected, vec![width; wgs.len()]);
+    let projected: Vec<[f64; 2]> = wgs.iter().map(|&[lon, lat]| geo::to_lambert(lon, lat)).collect();
+    let plan = route::smooth(&route::clean(&projected), 1., a.smooth.unwrap_or(2.));
+    let full = Line::new(plan.iter().map(|&[e, n]| [e, n, 0.]).collect(), vec![width; plan.len()]);
     let (from, to) = (from_km * 1000., to_km * 1000.);
     if to > full.length() {
         return Err(format!("--to {to_km} km is past the route's end ({:.3} km)", full.length() / 1000.));
@@ -161,6 +167,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     eprintln!("terrain {terrain} z{zoom}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
     let dem = assemble(&terrain, zoom, lon, lat, &cache.join("dem"))?;
     let ground = |x: f64, y: f64| dem.height(x, y);
+    let line = if a.no_fit {
+        line
+    } else {
+        let (fitted, share) = profile::fit(&line, &ground, width);
+        let widths =
+            (fitted.width.iter().copied().fold(f64::MAX, f64::min), fitted.width.iter().copied().fold(0., f64::max));
+        eprintln!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
+        fitted
+    };
 
     let stem = route.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "route".into());
     let name = a.name.unwrap_or_else(|| format!("TM_{stem}"));
