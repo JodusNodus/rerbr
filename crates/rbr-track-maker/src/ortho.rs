@@ -112,7 +112,7 @@ pub fn despeckle(width: u32, height: u32, rgba: &mut [u8], per_pixel: f64, max_a
             let mut blob = vec![(x0, y0)];
             seen[(y0 * w + x0) as usize] = true;
             let mut next = 0;
-            while next < blob.len() && blob.len() <= limit {
+            while next < blob.len() {
                 let (x, y) = blob[next];
                 next += 1;
                 for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] {
@@ -127,8 +127,8 @@ pub fn despeckle(width: u32, height: u32, rgba: &mut [u8], per_pixel: f64, max_a
                     }
                 }
             }
-            if blob.len() > limit || next < blob.len() {
-                // Too big: leave it (its flood may be unfinished, the rest is seen and skipped).
+            if blob.len() > limit {
+                // Too big (a roof): leave it; flooded whole, so no part of it starts a smaller blob later.
                 continue;
             }
             // The mean of the ring two pixels out that is not itself in the blob or bright.
@@ -205,7 +205,10 @@ mod tests {
         }
         despeckle(w, h, &mut rgba, 0.5, 12.);
         assert_eq!(&rgba[((5 * w + 5) * 4) as usize..][..3], &[60, 90, 40]);
-        assert_eq!(&rgba[((8 * w + 28) * 4) as usize..][..3], &[250, 250, 250]);
+        // Every pixel of the roof stays, the far corner of the flood included.
+        for (x, y) in [(28, 8), (35, 15), (20, 4)] {
+            assert_eq!(&rgba[((y * w + x) * 4) as usize..][..3], &[250, 250, 250]);
+        }
     }
 
     use super::*;
