@@ -573,6 +573,37 @@ fn image_rect(ring: usize) -> (f64, f64) {
 const SETTINGS_INI: &str =
     "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n";
 
+/// Test points on a ground face's side, per side.
+const UNDER: usize = 12;
+
+/// A ground face the band only touches has its corners on the band settled and the others on the terrain, so where
+/// the terrain climbs from the band's edge (a bank beside a narrow road) its plane rises over the band's side, and
+/// settled corners alone can leave a few mm over a band that bends between them: 1-2 cm of face stands above the
+/// road, in the wheel tracks. The face's unsettled corners (all of them where most weight is on settled ones) come down
+/// until no point of it is above the band.
+fn keep_under_band(t: &mut Triangle, settled: [bool; 3], band: &Grid) {
+    for i in 0..=UNDER {
+        for j in 0..=UNDER - i {
+            let w = [(UNDER - i - j) as f64, i as f64, j as f64].map(|v| v / UNDER as f64);
+            let at = |k: usize| (0..3).map(|c| w[c] * t.pos[c][k]).sum::<f64>();
+            let Some((height, _)) = band.ground(at(0), at(1), at(2)).filter(|(h, _)| (h - at(2)).abs() <= 0.25) else {
+                continue;
+            };
+            let above = at(2) - height;
+            let free: f64 = (0..3).filter(|&c| !settled[c]).map(|c| w[c]).sum();
+            if above > 0. {
+                for (p, &on) in t.pos.iter_mut().zip(&settled) {
+                    if free < 0.5 {
+                        p[2] -= above;
+                    } else if !on {
+                        p[2] -= above / free;
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
     let control = &options.control;
     let Course { mut line, start, finish, from, origin } = Course::new(&input.line, input.start, input.finish, false);
@@ -606,18 +637,23 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     ));
     let surface = remesh::build(&line, &Grid::new(fine.iter().collect(), 4.));
     let side = Roadside::new(&line);
+    let band = Grid::new(surface.triangles.iter().collect(), 4.);
     let mut ground: Vec<Triangle> = Vec::with_capacity(fine.len());
     for mut t in fine.drain(..) {
         if surface.replaces(&t) {
             continue;
         }
-        for p in &mut t.pos {
+        let mut settled = [false; 3];
+        for (p, on) in t.pos.iter_mut().zip(&mut settled) {
             if let Some(z) = surface.settled(*p) {
                 p[2] = z;
+                *on = true;
             }
         }
+        keep_under_band(&mut t, settled, &band);
         ground.push(t);
     }
+    drop(band);
     let road: Vec<Triangle> = surface
         .triangles
         .iter()
@@ -1021,6 +1057,21 @@ mod tests {
             .map(|k| line.sample(k as f64 / 2.).0)
             .map(|q| (p[0] - q[0]).hypot(p[1] - q[1]))
             .fold(f64::MAX, f64::min)
+    }
+
+    #[test]
+    fn a_face_beside_the_band_stays_under_it() {
+        let flat = |pos| Triangle { pos, uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
+        let band = [flat([[0., 0., 0.], [4., 0., 0.], [0., 4., 0.]]), flat([[4., 0., 0.], [4., 4., 0.], [0., 4., 0.]])];
+        let grid = Grid::new(band.iter().collect(), 4.);
+        // A bank: one corner settled on the band, two on the terrain 8 cm up outside it.
+        let mut face = flat([[1., 1., 0.], [-1., 1., 0.08], [1., -1., 0.08]]);
+        keep_under_band(&mut face, [true, false, false], &grid);
+        assert!(face.pos[1][2] < 0.08 && face.pos[2][2] < 0.08 && face.pos[0][2] <= 0.);
+        for (u, v) in [(0.25, 0.25), (0.1, 0.4), (0.4, 0.1)] {
+            let z: f64 = (0..3).map(|c| [1. - u - v, u, v][c] * face.pos[c][2]).sum();
+            assert!(z <= 1e-9, "{z}");
+        }
     }
 
     #[test]

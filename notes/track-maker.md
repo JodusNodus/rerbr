@@ -110,11 +110,21 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   -0.17/-0.26 to 0.06/0.01, p99 2.0/1.5° to 1.4°, steps unchanged (0.6-0.7 mm).
 - Whole stage (km 0.06-13.55): collision 992 k faces, 235 cells, fullest 39 792 corners (44 085 before the level);
   creases p99 1.55/1.14°, over 1° 20/13 per km (48/43), steps p99 0.4/0.3 mm, stacked 0.7/0.3 % (about 1 %). Lag-1
-  -0.39/-0.34 on the whole, -0.0 to -0.2 in every km but 11: km 11.57-11.63, 11.72-11.78 and 11.87-11.92 carry 1 cm
-  bumps over 0.25 m (creases 7-11°, a ground face's corner sticking 1-2 cm through a wide band section), whose
-  variance sets the whole stage's figure. Autopilot (`--car 2 --top-speed 25`) finishes in 904.0 s with the level (867.7 s before, its top
+  -0.39/-0.34 on the whole, -0.0 to -0.2 in every km (km 11 included since `keep_under_band`, below). Autopilot (`--car 2 --top-speed 25`) finishes in 904.0 s with the level (867.7 s before, its top
   speed not recorded); widest 4.7 m off at the 2.64 km hairpin (3-4 m before), full lock there and at 8.82 km
   (driveline radius 6-7 m).
+- km 11 bumps (11.57-11.63, 11.72-11.78, 11.87-11.92 km): not drains but a narrow shelf on a steep side hill (DTM across
+  the line at 11.57: flat to +1.5 m on the right, then -15 cm per 0.5 m; a bank rising +3, +8, +15 cm per 0.5 m on the
+  left). The band's sampling stops at the first 0.2 m/m step across, so it is 2-4 columns (+-1 m) wide there, and
+  the 1 m ground faces it only touches keep their unsettled corners on the terrain: a face with one corner settled on
+  the band and two on the bank rises over the band's side, 1-2 cm above it at 0.75 m from the line (top surface
+  alternating face, band, face every 2.5 m; creases 7-12° between lattice faces, 0.5 m/m terrain slope). `keep_under_band`
+  (`build.rs`, after the settling) lowers a kept face's unsettled corners (all three where under half its weight is
+  free) until none of the 91 test points (a 12-division barycentric grid) is above the band. km 11.3-12.0 (-0.75/+0.75 m): creases p99 7.7/5.8° to
+  1.1/1.2°, over 1° 194/120 to 27/24 per km, lag-1 -0.34/-0.44 to -0.26/-0.17, steps p99 4.1/1.4 to 0.3/0.3 mm; none
+  over 4°. Stacked rises (8.9/5.4 to 9.3/5.7 %): the kept faces lie just under the band along the narrow shelf, the
+  top surface is the band. Controls unchanged: km 3-4 p99 0.58/0.71 to 0.57/0.64°, km 7.8-8.8 1.40/1.40°; cells the same
+  (47 538 corners fullest in km 11.3-12.0).
 - Ortho (`--ortho on|off`, default on; `ortho`): the export is fetched per ground tile, near 128 m tiles at 0.5 m/px and
   vista 512 m at 4 m/px, each with an 8 px margin (272 and 144 px, so straddling faces and filtering stay inside the
   picture), cached as PNG in `<cache>/ortho/<m/px>/<E0>_<N0>_<side>.png`, one material and DXT1 texture per tile,
@@ -185,8 +195,6 @@ viewpoint shots (`preview::viewpoints`).
 - Assets: no game or community assets may be used; trees are CC0 Poly Haven models kept outside git (not yet props or buildings).
 - Ground colour: flat green; the 2023 orthophoto (25 cm) or a classification of it should colour the ground and the
   vista. Trees and buildings: canopy height needs SPW's point cloud or MNH (custom download only).
-- The 1 cm bumps at km 11.57-11.63, 11.72-11.78 and 11.87-11.92 (ground faces through the band, creases 7-11°): find
-  out whether they are drains in the terrain or the band's edge there.
 - Bridges as decks (open below, a parapet) rather than causeways; smaller bridges and culverts (under 2 m) are
   driven as dips.
 - Width over 7 m where the bench is wider than the road (junctions, hairpin apexes, verges as flat as the road):
