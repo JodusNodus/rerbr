@@ -93,6 +93,197 @@ pub fn texture(dir: &Path, target: [f32; 3]) -> Result<Vec<u8>, String> {
     Ok(rbr_btb_writer::textures::encode(true, w, h, rgba))
 }
 
+/// Periods of the road's width one long texture runs over, along the road: the photo's shifts and the overlays below
+/// repeat only after this many (about 40 m of a 5 m road).
+pub const LONG: u32 = 8;
+/// Texels across the long texture, and per period along it.
+const SIDE: u32 = 512;
+
+/// splitmix64, the overlays' only source of randomness: a texture is a function of its inputs.
+fn hash(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+/// A hash in 0..1 of a seed and a lattice point.
+fn rnd(seed: u64, a: i64, b: i64) -> f64 {
+    (hash(seed ^ hash(a as u64) ^ hash((b as u64).wrapping_mul(0x1234_5679))) >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// Value noise in 0..1, periodic over `pu` cells in x and `pv` in y.
+fn noise(seed: u64, x: f64, y: f64, pu: i64, pv: i64) -> f64 {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (smooth(0., 1., x - x0), smooth(0., 1., y - y0));
+    let at = |i: i64, j: i64| rnd(seed, i.rem_euclid(pu), j.rem_euclid(pv));
+    let (i, j) = (x0 as i64, y0 as i64);
+    let top = at(i, j) * (1. - fx) + at(i + 1, j) * fx;
+    let bottom = at(i, j + 1) * (1. - fx) + at(i + 1, j + 1) * fx;
+    top * (1. - fy) + bottom * fy
+}
+
+/// The photo at `SIDE` squared (box filter of the 1k source, as is when smaller).
+fn base(rgba: &[u8], w: u32, h: u32) -> Vec<[f64; 3]> {
+    let (fx, fy) = ((w / SIDE).max(1), (h / SIDE).max(1));
+    let mut out = Vec::with_capacity((SIDE * SIDE) as usize);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let mut c = [0.; 3];
+            for (dx, dy) in (0..fx).flat_map(|dx| (0..fy).map(move |dy| (dx, dy))) {
+                let (sx, sy) = (((x * fx + dx) % w) as usize, ((y * fy + dy) % h) as usize);
+                (0..3).for_each(|k| c[k] += f64::from(rgba[(sy * w as usize + sx) * 4 + k]) / 255.);
+            }
+            out.push(c.map(|v| v / f64::from(fx * fy)));
+        }
+    }
+    out
+}
+
+/// A leaf-litter colour (dull, damp): the brown, ochre and rust of beech and oak on a wet road.
+fn leaf(r: f64) -> [f64; 3] {
+    const PALETTE: [[f64; 3]; 5] =
+        [[0.20, 0.12, 0.06], [0.28, 0.18, 0.07], [0.33, 0.25, 0.09], [0.16, 0.11, 0.07], [0.38, 0.22, 0.08]];
+    PALETTE[((r * 5.) as usize).min(4)]
+}
+
+/// The road's long texture: the photo in `dir` in [`LONG`] periods, each blended from two shifted copies of it (no
+/// seam, no repeat within the texture), `target` the mean colour, then along the road darker wheel tracks that wander,
+/// tar patches and joints, mottling, and at the edges `litter` (0..1) of leaves and dirt; the edges ragged and
+/// transparent as in [`texture`]. Its height is [`LONG`] times its width and the road's width runs once across.
+/// A DXT5 `.dds`.
+pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32) -> Result<Vec<u8>, String> {
+    let file = find_diffuse(dir)?;
+    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let (w, h, mut rgba) =
+        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+    soften_cracks(&mut rgba);
+    let photo = base(&rgba, w, h);
+    let mean: [f64; 3] = [0, 1, 2].map(|k| photo.iter().map(|c| c[k]).sum::<f64>() / photo.len() as f64);
+    let gain: [f64; 3] = [0, 1, 2].map(|k| (f64::from(target[k]) / mean[k].max(1e-3)).clamp(0.25, 3.));
+    let long = i64::from(LONG);
+    let shifts: Vec<(u32, u32)> = (0..LONG)
+        .map(|k| {
+            ((rnd(1, i64::from(k), 0) * f64::from(SIDE)) as u32, (rnd(2, i64::from(k), 0) * f64::from(SIDE)) as u32)
+        })
+        .collect();
+    let sample =
+        |k: usize, x: u32, y: u32| photo[(((y + shifts[k].1) % SIDE) * SIDE + (x + shifts[k].0) % SIDE) as usize];
+    // Tar patches: centre (u, v in periods), half sizes, a seed for the ragged outline; joints: v, slant, length.
+    let patches: Vec<[f64; 5]> = (0..6)
+        .map(|i| {
+            let r = |j| rnd(3, i, j);
+            [0.15 + 0.7 * r(0), r(1) * long as f64, 0.06 + 0.12 * r(2), 0.08 + 0.3 * r(3), r(4) * 100.]
+        })
+        .collect();
+    let joints: Vec<[f64; 3]> =
+        (0..7).map(|i| [rnd(4, i, 0) * long as f64, (rnd(4, i, 1) - 0.5) * 0.05, 0.3 + 0.6 * rnd(4, i, 2)]).collect();
+    let litter = f64::from(litter.clamp(0., 1.));
+    let mut out = vec![0u8; (SIDE * SIDE * LONG * 4) as usize];
+    for y in 0..SIDE * LONG {
+        let (k, row) = ((y / SIDE) as usize, y % SIDE);
+        let wb = smooth(0., 1., f64::from(row) / f64::from(SIDE));
+        let norm = 1. / (wb * wb + (1. - wb) * (1. - wb)).sqrt();
+        let v = (f64::from(y) + 0.5) / f64::from(SIDE); // periods along the road
+        let t = v / f64::from(LONG);
+        for x in 0..SIDE {
+            let u = (f64::from(x) + 0.5) / f64::from(SIDE);
+            let (a, b) = (sample(k, x, row), sample((k + 1) % LONG as usize, x, row));
+            let mut c: [f64; 3] =
+                std::array::from_fn(|i| mean[i] + ((1. - wb) * (a[i] - mean[i]) + wb * (b[i] - mean[i])) * norm);
+            // Mottling, in light and dark runs along the road.
+            let mottle =
+                noise(5, u * 3., v * 1.5, 3, long * 3 / 2) * 0.6 + noise(6, u * 9., v * 5., 9, long * 5) * 0.4 - 0.5;
+            let mut shade = 1. + 0.22 * mottle;
+            // Wheel tracks, wandering a little; the middle strip between them a little lighter.
+            for (side, centre) in [0.30, 0.70].into_iter().enumerate() {
+                let phase = side as f64 * 1.9;
+                let c0 = centre
+                    + 0.022 * (TAU * 3. * t + phase).sin()
+                    + 0.014 * (TAU * 8. * t + 2. * phase + 1.).sin()
+                    + 0.02 * (noise(7 + side as u64, v * 2., 0., long * 2, 1) - 0.5);
+                let d = (u - c0) / 0.085;
+                shade *= 1. - 0.24 * (-d * d).exp() * (0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6));
+            }
+            shade *= 1. + 0.05 * (-((u - 0.5) / 0.1).powi(2)).exp();
+            // Tar patches and joints: smoother, darker, with a crisp ragged outline.
+            let mut smoothing = 0.;
+            for p in &patches {
+                let du = (u - p[0]) / p[2];
+                let dv = (v - p[1] + long as f64 / 2.).rem_euclid(long as f64) - long as f64 / 2.;
+                let r = du * du + (dv / p[3]).powi(2);
+                let r = r * (1. + 0.5 * (noise(p[4] as u64, u * 14., v * 14., 14, long * 14) - 0.5));
+                if r < 1. {
+                    shade *= if r > 0.82 { 0.80 } else { 0.9 };
+                    smoothing = 0.55;
+                }
+            }
+            for j in &joints {
+                let dv =
+                    (v - j[0] - j[1] * (u - 0.5) * 10. + long as f64 / 2.).rem_euclid(long as f64) - long as f64 / 2.;
+                if (u - 0.5).abs() < j[2] * 0.5 && dv.abs() < 0.006 {
+                    shade *= 0.82;
+                }
+            }
+            for i in 0..3 {
+                c[i] = (mean[i] + (c[i] - mean[i]) * (1. - smoothing)) * shade * gain[i];
+            }
+            // The edges: darker, warmer, ragged and transparent.
+            let side = usize::from(u > 0.5);
+            let e = u.min(1. - u) + wander(side, v);
+            let worn = 1. - smooth(0.02, 0.15, e);
+            let alpha = smooth(0.0, 0.05, e);
+            for i in 0..3 {
+                c[i] = c[i] * (1. - 0.45 * worn) + [0.10, 0.09, 0.05][i] * 0.5 * worn;
+            }
+            // Leaves, in 16-texel cells, thick at the edges and scattered over the road.
+            if litter > 0. {
+                let (cx, cy) = (i64::from(x / 16), i64::from(y / 16));
+                let lx = f64::from(x % 16) - 7.5 + 6. * (rnd(10, cx, cy) - 0.5);
+                let ly = f64::from(y % 16) - 7.5 + 6. * (rnd(11, cx, cy) - 0.5);
+                let near = 0.25 * (-e / 0.3).exp() * noise(12, u * 4., v * 3., 4, long * 3);
+                let density = litter * (1.2 * (-e / 0.10).exp() + 0.06 + near);
+                let size = 3.5 + 4. * rnd(13, cx, cy);
+                let tilt = rnd(14, cx, cy) * TAU;
+                let (ax, ay) = (lx * tilt.cos() + ly * tilt.sin(), -lx * tilt.sin() + ly * tilt.cos());
+                if rnd(15, cx, cy) < density && (ax / size).powi(2) + (ay / (size * 0.55)).powi(2) < 1. {
+                    let l = leaf(rnd(16, cx, cy));
+                    let shade = 0.8 + 0.4 * rnd(17, cx + 7, cy);
+                    for i in 0..3 {
+                        c[i] = c[i] * 0.2 + l[i] * shade * 0.8;
+                    }
+                }
+            }
+            let o = ((y * SIDE + x) * 4) as usize;
+            (0..3).for_each(|i| out[o + i] = (c[i].clamp(0., 1.) * 255.).round() as u8);
+            out[o + 3] = (alpha * 255.).round() as u8;
+        }
+    }
+    Ok(rbr_btb_writer::textures::encode(true, SIDE, SIDE * LONG, out))
+}
+
+/// The paint's texture, for road markings: a 64 x 512 strip, the line across, 4 m along it, worn and speckled to bare
+/// tarmac, soft at its sides; tiles along. A DXT5 `.dds`.
+pub fn paint() -> Vec<u8> {
+    const W: u32 = 64;
+    const H: u32 = 512;
+    let mut rgba = vec![0u8; (W * H * 4) as usize];
+    for y in 0..H {
+        for x in 0..W {
+            let (u, v) = ((f64::from(x) + 0.5) / f64::from(W), (f64::from(y) + 0.5) / f64::from(H));
+            let across = smooth(0., 0.14, u.min(1. - u));
+            let blot = noise(21, u * 3., v * 10., 3, 10) * 0.6 + noise(22, u * 12., v * 40., 12, 40) * 0.4;
+            let speck = noise(23, u * 24., v * 128., 24, 128);
+            let alpha = across * smooth(0.28, 0.5, blot) * (1. - 0.6 * smooth(0.7, 0.85, speck)) * 0.85;
+            let tone = 0.62 + 0.2 * noise(24, u * 6., v * 20., 6, 20);
+            let o = ((y * W + x) * 4) as usize;
+            rgba[o..o + 3].copy_from_slice(&[(tone * 255.) as u8, (tone * 252.) as u8, (tone * 238.) as u8]);
+            rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round() as u8;
+        }
+    }
+    rbr_btb_writer::textures::encode(true, W, H, rgba)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +308,19 @@ mod tests {
         for side in 0..2 {
             assert!((wander(side, 0.) - wander(side, 1.)).abs() < 1e-9);
         }
+    }
+}
+
+#[cfg(test)]
+mod scratch {
+    #[test]
+    #[ignore]
+    fn dump() {
+        let dir = std::path::Path::new("/home/thomas/rerbr-tracks/assets/polyhaven/asphalt_02");
+        for (n, l) in [("a", 0.1f32), ("b", 0.9)] {
+            std::fs::write(format!("/tmp/rl/tex_{n}.dds"), super::texture_long(dir, [0.37, 0.38, 0.38], l).unwrap())
+                .unwrap();
+        }
+        std::fs::write("/tmp/rl/paint.dds", super::paint()).unwrap();
     }
 }
