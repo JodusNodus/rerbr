@@ -23,7 +23,7 @@ pub struct Deck {
     pub collision: Vec<Triangle>,
 }
 
-type P = [f64; 3];
+pub(crate) type P = [f64; 3];
 
 fn sub(a: P, b: P) -> P {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -35,7 +35,7 @@ fn cross(u: P, v: P) -> P {
 
 /// A quad `a b c d` (in order round it) as two triangles in the mesh's winding for a face seen from `outward`: clockwise,
 /// that is a normal from the cross product pointing away from the viewer. UVs: `uv` of the corners.
-fn quad(corners: [P; 4], uv: [[f32; 2]; 4], outward: P, material: Option<u32>) -> [Triangle; 2] {
+pub(crate) fn quad(corners: [P; 4], uv: [[f32; 2]; 4], outward: P, material: Option<u32>) -> [Triangle; 2] {
     let n = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
     let flip = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] > 0.;
     let l = (outward[0].powi(2) + outward[1].powi(2) + outward[2].powi(2)).sqrt().max(1e-12);

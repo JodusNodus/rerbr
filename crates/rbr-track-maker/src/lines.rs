@@ -1,0 +1,279 @@
+//! Overhead lines drawn: utility poles with their wires (a catenary per span, three wires) and lattice pylons with the
+//! LiDAR's high-voltage wires. Poles near the road and a pylon's legs are collision too; wires are drawn only.
+use crate::deck::{quad, P};
+use crate::poles::{self, Pole, Pylon, Set};
+use rbr_btb_writer::geometry::Triangle;
+
+/// Poles within this many metres of the driveline collide.
+pub const COLLIDE_REACH: f64 = 15.;
+/// A pole stands at least this far (m) outside the road's paved strip.
+pub const ROAD_CLEARANCE: f64 = 0.5;
+/// A low-voltage wire's sag is `span² / SAG`, at most [`MAX_SAG`] metres.
+const SAG: f64 = 1800.;
+const MAX_SAG: f64 = 3.;
+/// Radii (m): pole at its foot and top, low-voltage wire, high-voltage wire.
+const FOOT: f64 = 0.17;
+const TOP: f64 = 0.11;
+const WIRE: f64 = 0.02;
+const HV_WIRE: f64 = 0.04;
+/// The wires hang this far (m) under the pole's top and this far to either side of it.
+const DROP: f64 = 0.3;
+const OFFSET: f64 = 0.7;
+
+/// The drawn faces by material (pole, steel, wire) and the collision faces.
+#[derive(Default)]
+pub struct Drawn {
+    pub pole: Vec<Triangle>,
+    pub steel: Vec<Triangle>,
+    pub wire: Vec<Triangle>,
+    pub collision: Vec<Triangle>,
+}
+
+fn add(a: P, b: P) -> P {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn sub(a: P, b: P) -> P {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn scale(a: P, k: f64) -> P {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+
+fn unit(a: P) -> P {
+    scale(a, 1. / (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1e-12))
+}
+
+fn cross(a: P, b: P) -> P {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// A frustum from `a` (radius `ra`) to `b` (`rb`) of `sides` faces, plus caps when `capped`.
+fn tube(out: &mut Vec<Triangle>, a: P, b: P, ra: f64, rb: f64, sides: usize, capped: bool, material: Option<u32>) {
+    let axis = unit(sub(b, a));
+    let helper = if axis[2].abs() > 0.9 { [1., 0., 0.] } else { [0., 0., 1.] };
+    let u = unit(cross(axis, helper));
+    let v = cross(axis, u);
+    let around = |k: usize, r: f64, c: P| {
+        let t = std::f64::consts::TAU * k as f64 / sides as f64;
+        add(c, add(scale(u, r * t.cos()), scale(v, r * t.sin())))
+    };
+    let uv = [[0.; 2]; 4];
+    for k in 0..sides {
+        let mid = std::f64::consts::TAU * (k as f64 + 0.5) / sides as f64;
+        let outward = add(scale(u, mid.cos()), scale(v, mid.sin()));
+        out.extend(quad([around(k, ra, a), around(k + 1, ra, a), around(k + 1, rb, b), around(k, rb, b)], uv, outward, material));
+    }
+    if capped {
+        for (c, r, outward) in [(a, ra, scale(axis, -1.)), (b, rb, axis)] {
+            for k in 0..sides {
+                let corners = [c, around(k, r, c), around(k + 1, r, c), c];
+                out.extend(quad(corners, uv, outward, material).into_iter().take(1));
+            }
+        }
+    }
+}
+
+/// The wire from `a` to `b` hanging `sag` metres in the middle, as a chain of tubes (every 10 m, three at the least).
+fn catenary(out: &mut Vec<Triangle>, a: P, b: P, sag: f64, radius: f64) {
+    let length = ((b[0] - a[0]).hypot(b[1] - a[1])).max(1.);
+    let steps = ((length / 10.).ceil() as usize).max(3);
+    let at = |i: usize| {
+        let t = i as f64 / steps as f64;
+        [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t - 4. * sag * t * (1. - t)]
+    };
+    for i in 0..steps {
+        tube(out, at(i), at(i + 1), radius, radius, 3, false, None);
+    }
+}
+
+fn pole_faces(out: &mut Vec<Triangle>, foot: P, height: f64, capped: bool, material: Option<u32>) {
+    tube(out, foot, add(foot, [0., 0., height]), FOOT, TOP, 8, capped, material);
+}
+
+/// Poles, spans and pylons of `set` on `ground` (the stage's, EPSG:3812 frame). `clear(e, n)` is the distance of a point
+/// outside the paved strip from it (negative inside) and `reach(e, n)` the distance to the driveline: a pole closer than
+/// [`ROAD_CLEARANCE`] is dropped, one within [`COLLIDE_REACH`] collides on surface `wall`.
+pub fn build(
+    set: &Set,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    clear: &dyn Fn(f64, f64) -> f64,
+    reach: &dyn Fn(f64, f64) -> f64,
+    wall: u32,
+) -> Drawn {
+    let mut out = Drawn::default();
+    let poles: Vec<(Pole, f64)> = set
+        .poles
+        .iter()
+        .filter(|p| clear(p.e, p.n) >= ROAD_CLEARANCE)
+        .filter_map(|p| ground(p.e, p.n).map(|z| (*p, z)))
+        .collect();
+    let only: Vec<Pole> = poles.iter().map(|p| p.0).collect();
+    let spans = poles::link(&only);
+    let top = |i: usize| [poles[i].0.e, poles[i].0.n, poles[i].1 + poles[i].0.height];
+    // The line's direction at each pole: along its spans, or across the road where it stands alone.
+    let mut tangent = vec![[0.; 2]; poles.len()];
+    let mut linked = vec![false; poles.len()];
+    for [i, j] in &spans {
+        let d = sub(top(*j), top(*i));
+        let l = d[0].hypot(d[1]).max(1e-9);
+        let d = [d[0] / l, d[1] / l];
+        for (k, sign) in [(*i, 1.), (*j, -1.)] {
+            tangent[k] = if linked[k] { [tangent[k][0] + d[0] * sign, tangent[k][1] + d[1] * sign] } else { [d[0] * sign, d[1] * sign] };
+            linked[k] = true;
+        }
+    }
+    for (i, (pole, z)) in poles.iter().enumerate() {
+        let foot = [pole.e, pole.n, z - 0.2];
+        pole_faces(&mut out.pole, foot, pole.height + 0.2, false, None);
+        if reach(pole.e, pole.n) <= COLLIDE_REACH {
+            pole_faces(&mut out.collision, foot, pole.height + 0.2, true, Some(wall));
+        }
+        let t = if tangent[i][0].hypot(tangent[i][1]) > 1e-6 { tangent[i] } else { [1., 0.] };
+        let l = t[0].hypot(t[1]);
+        let side = [-t[1] / l, t[0] / l, 0.];
+        let arm = [pole.e, pole.n, z + pole.height - DROP];
+        tube(&mut out.pole, sub(arm, scale(side, OFFSET + 0.2)), add(arm, scale(side, OFFSET + 0.2)), 0.05, 0.05, 4, false, None);
+    }
+    let attach = |i: usize, k: usize| {
+        let t = tangent[i];
+        let l = t[0].hypot(t[1]);
+        let l = if l > 1e-6 { l } else { 1. };
+        let side = [-t[1] / l, t[0] / l, 0.];
+        let p = top(i);
+        match k {
+            0 => p,
+            1 => add(sub(p, [0., 0., DROP]), scale(side, OFFSET)),
+            _ => sub(sub(p, [0., 0., DROP]), scale(side, OFFSET)),
+        }
+    };
+    for [i, j] in &spans {
+        let length = (poles[*i].0.e - poles[*j].0.e).hypot(poles[*i].0.n - poles[*j].0.n);
+        for k in 0..3 {
+            catenary(&mut out.wire, attach(*i, k), attach(*j, k), (length * length / SAG).min(MAX_SAG), WIRE);
+        }
+    }
+    for pylon in &set.pylons {
+        pylon_faces(&mut out, pylon, ground, reach, wall);
+    }
+    for wire in &set.wires {
+        let points: Vec<P> =
+            wire.iter().filter_map(|p| ground(p[0], p[1]).map(|z| [p[0], p[1], z + p[2]])).collect();
+        for w in points.windows(2) {
+            tube(&mut out.wire, w[0], w[1], HV_WIRE, HV_WIRE, 3, false, None);
+        }
+    }
+    out
+}
+
+/// The half width of the tower's legs at height `h` (m).
+fn shaft(pylon: &Pylon, h: f64) -> f64 {
+    let up = pylon.height;
+    (pylon.base * (1. - 0.6 * (h / (0.5 * up)).min(1.)) - (h - 0.5 * up).max(0.) * pylon.base * 0.5 / up).max(1.)
+}
+
+/// A lattice tower: four legs, a frame and crossed braces every panel, cross-arms.
+fn pylon_faces(out: &mut Drawn, pylon: &Pylon, ground: &dyn Fn(f64, f64) -> Option<f64>, reach: &dyn Fn(f64, f64) -> f64, wall: u32) {
+    let Some(base) = ground(pylon.e, pylon.n) else { return };
+    let (a, s) = ([pylon.axis[0], pylon.axis[1], 0.], [-pylon.axis[1], pylon.axis[0], 0.]);
+    let panels = (pylon.height / 8.).ceil().max(2.) as usize;
+    let level = |k: usize| pylon.height * k as f64 / panels as f64;
+    let corner = |h: f64, cu: f64, cv: f64| {
+        let w = shaft(pylon, h);
+        let (e, n) = (pylon.e + (a[0] * cu + s[0] * cv) * w, pylon.n + (a[1] * cu + s[1] * cv) * w);
+        [e, n, if h == 0. { ground(e, n).unwrap_or(base) - 0.3 } else { base + h }]
+    };
+    let signs = [(1., 1.), (1., -1.), (-1., -1.), (-1., 1.)];
+    let near = signs.iter().any(|&(u, v)| {
+        let c = corner(0., u, v);
+        reach(c[0], c[1]) <= COLLIDE_REACH
+    });
+    let steel = &mut out.steel;
+    for k in 0..panels {
+        let (h0, h1) = (level(k), level(k + 1));
+        let r = if k == 0 { 0.3 } else { 0.22 };
+        for (i, &(u, v)) in signs.iter().enumerate() {
+            let (p0, p1) = (corner(h0, u, v), corner(h1, u, v));
+            tube(steel, p0, p1, r, r * 0.9, 4, false, None);
+            if near && k < 3 {
+                tube(&mut out.collision, p0, p1, r, r * 0.9, 4, true, Some(wall));
+            }
+            // Braces on the face between this corner and the next, crossed.
+            let (u2, v2) = signs[(i + 1) % 4];
+            let (q0, q1) = (corner(h0, u2, v2), corner(h1, u2, v2));
+            tube(steel, p0, q1, 0.08, 0.08, 3, false, None);
+            tube(steel, q0, p1, 0.08, 0.08, 3, false, None);
+            tube(steel, p1, q1, 0.1, 0.1, 3, false, None);
+        }
+    }
+    for &(h, half) in &pylon.arms {
+        let w = shaft(pylon, h);
+        for u in [-1., 1.] {
+            let c = [pylon.e + a[0] * w * u, pylon.n + a[1] * w * u, base + h];
+            tube(steel, sub(c, scale(s, half)), add(c, scale(s, half)), 0.16, 0.1, 4, false, None);
+            for v in [-1., 1.] {
+                let root = [c[0] + s[0] * w * v, c[1] + s[1] * w * v, base + h - 3.];
+                tube(steel, root, add(c, scale(s, half * v)), 0.08, 0.08, 3, false, None);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat(_: f64, _: f64) -> Option<f64> {
+        Some(100.)
+    }
+
+    fn set() -> Set {
+        let poles = (0..4).map(|i| Pole { e: f64::from(i) * 35., n: 10., height: 8. }).collect();
+        Set { poles, ..Set::default() }
+    }
+
+    #[test]
+    fn poles_in_a_line_get_three_wires_a_span_and_the_near_ones_collide() {
+        let reach = |_: f64, n: f64| n.abs() + 10.;
+        let drawn = build(&set(), &flat, &|_, _| 5., &reach, 113);
+        // Four poles of 16 faces, a cross-arm each; three spans of three wires of four tubes of six faces.
+        assert_eq!(drawn.pole.len(), 4 * (16 + 8));
+        assert_eq!(drawn.wire.len(), 3 * 3 * 4 * 6);
+        assert!(drawn.collision.iter().all(|t| t.material == Some(113)));
+        assert!(drawn.collision.is_empty());
+        let near = build(&set(), &flat, &|_, _| 5., &|_, _| 5., 113);
+        assert_eq!(near.collision.len(), 4 * (16 + 16));
+        // A wire sags in the middle of a span and hangs from the poles' tops.
+        let low = drawn.wire.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MAX, f64::min);
+        assert!(low < 107.8 - 0.5 && low > 105., "{low}");
+    }
+
+    #[test]
+    fn a_pole_on_the_road_is_dropped() {
+        let drawn = build(&set(), &flat, &|e, _| if e < 40. { 0. } else { 5. }, &|_, _| 5., 113);
+        assert_eq!(drawn.pole.len(), 2 * (16 + 8));
+        assert!(drawn.wire.len() == 3 * 4 * 6);
+    }
+
+    #[test]
+    fn every_face_looks_outward() {
+        let drawn = build(&set(), &flat, &|_, _| 5., &|_, _| 5., 113);
+        for t in drawn.pole.iter().chain(&drawn.collision) {
+            let (c, n) = (t.normal(), t.normal[0].map(f64::from));
+            assert!(c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < -0.99, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn a_pylon_has_legs_arms_and_collision_when_near() {
+        let pylon = Pylon { e: 0., n: 0., height: 50., axis: [1., 0.], base: 7., arms: vec![(35., 19.), (50., 11.)] };
+        let set = Set { pylons: vec![pylon], ..Set::default() };
+        let far = build(&set, &flat, &|_, _| 50., &|_, _| 50., 113);
+        assert!(far.collision.is_empty() && far.steel.len() > 400 && far.steel.len() < 3000, "{}", far.steel.len());
+        let near = build(&set, &flat, &|_, _| 50., &|_, _| 8., 113);
+        assert!(!near.collision.is_empty());
+        let wide = far.steel.iter().flat_map(|t| t.pos).map(|p| p[1].abs()).fold(0., f64::max);
+        assert!((wide - 19.).abs() < 1., "{wide}");
+    }
+}

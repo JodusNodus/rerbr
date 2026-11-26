@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{bridge, dem::Dem, geo, lidar, ortho, paved, profile, route, trees, treeset};
+use crate::{bridge, dem::Dem, geo, lidar, ortho, paved, poles, profile, route, trees, treeset};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -10,7 +10,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR] [--road-texture DIR]
+         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -37,6 +37,7 @@ LiDAR's ground returns show (darker in intensity than the verge): its width and 
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
 writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>).
 
+  rbr-track-maker poles --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
          [--road-half-width M] [--shrub-reach M] [--smooth M]
 
@@ -44,7 +45,11 @@ trees finds the trees within --half-width M (default 150) of the route's FROM..T
 (*.laz in DIR, EPSG:3812) and writes them as JSON: crown centre e, n (EPSG:3812), ground_z, height, crown_radius and
 kind (conifer or broadleaf) each. Trees whose centre is within --road-half-width + 1 m (default 4.5 + 1) of the route
 are dropped. Heights are above the tiles' own ground points. Shrubs (kind shrub: bushes, hedges and scrub of 0.5-3 m
-from the returns under the trees' 3 m) are found within --shrub-reach M (default 40, 0 for none) of the route. A summary goes to stderr.";
+from the returns under the trees' 3 m) are found within --shrub-reach M (default 40, 0 for none) of the route. A summary goes to stderr.
+
+poles finds utility poles (columns of unclassified returns), high-voltage pylons and their wires (class 15) within
+--half-width M (default 300) of the route and writes them as JSON; `build --poles FILE` draws poles with three wires a span,
+pylons and wires, and gives the poles within 15 m of the road collision. Poles on the paved strip are dropped.";
 
 /// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
 const VISTA_ZOOM: u8 = 13;
@@ -73,6 +78,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some("build") => build_command(args),
         Some("trees") => trees_command(args),
+        Some("poles") => poles_command(args),
         Some(other) => Err(format!("unknown command {other}; see --help")),
     }
 }
@@ -99,6 +105,7 @@ struct BuildArgs {
     ortho: Option<bool>,
     title: Option<String>,
     trees: Option<PathBuf>,
+    poles: Option<PathBuf>,
     tree_models: Option<PathBuf>,
     road_texture: Option<PathBuf>,
     ground_detail: Option<PathBuf>,
@@ -150,6 +157,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             }
             "--title" => a.title = Some(value),
             "--trees" => a.trees = Some(value.into()),
+            "--poles" => a.poles = Some(value.into()),
             "--tree-models" => a.tree_models = Some(value.into()),
             "--road-texture" => a.road_texture = Some(value.into()),
             "--ground-detail" => a.ground_detail = Some(value.into()),
@@ -352,6 +360,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         None => Vec::new(),
     };
+    let overhead = match &a.poles {
+        Some(file) => {
+            let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            Some(poles::from_json(&text)?)
+        }
+        None => None,
+    };
     let input = Input {
         line,
         paved,
@@ -366,6 +381,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         road_texture: a.road_texture.as_deref(),
         ground_detail: a.ground_detail.as_deref(),
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
+        poles: overhead.as_ref(),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),
@@ -458,6 +474,26 @@ fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let doc = serde_json::json!({ "crs": "EPSG:3812", "trees": json });
     std::fs::write(&out, serde_json::to_string(&doc).map_err(|e| e.to_string())?)
         .map_err(|e| format!("{}: {e}", out.display()))
+}
+
+fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let a = parse(args)?;
+    let route = a.route.ok_or("--route required")?;
+    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
+    let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
+    let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
+    let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
+    let set = poles::place(&laz_tiles(&dir)?, &line, a.half_width.unwrap_or(300.), None, &|m| eprintln!("{m}"))?;
+    let spans = poles::link(&set.poles);
+    eprintln!(
+        "{} poles in {} spans, {} pylons, {} high-voltage wires",
+        set.poles.len(),
+        spans.len(),
+        set.pylons.len(),
+        set.wires.len()
+    );
+    let json = serde_json::to_string(&poles::to_json(&set)).map_err(|e| e.to_string())?;
+    std::fs::write(&out, json).map_err(|e| format!("{}: {e}", out.display()))
 }
 
 fn round(v: f64, decimals: i32) -> f64 {

@@ -10,6 +10,7 @@ pub const GROUND: u8 = 2;
 pub const WATER: u8 = 9;
 pub const BRIDGE: u8 = 10;
 pub const HIGH_VEGETATION: u8 = 4;
+pub const POWER_LINE: u8 = 15;
 
 /// One return: Belgian Lambert 2008 easting and northing, height in metres, SPW class, return intensity.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -14,6 +14,8 @@
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
 use crate::bridge::Bridge;
 use crate::deck;
+use crate::lines;
+use crate::poles;
 use crate::detail;
 use crate::road;
 use crate::trees::TreePlacement;
@@ -94,6 +96,8 @@ pub struct Input<'a> {
     pub ground_grade: Option<fn(&mut [u8])>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
+    /// Utility poles, pylons and their wires from the LiDAR, `None` for none.
+    pub poles: Option<&'a poles::Set>,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -691,6 +695,28 @@ fn keep_under_band(t: &mut Triangle, settled: [bool; 3], band: &Grid) {
     }
 }
 
+const POLE_COLOUR: [f32; 4] = [0.40, 0.36, 0.32, 1.];
+const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
+const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];
+/// Poles, pylons and wires are drawn out to this distance (m).
+const OVERHEAD_REACH: f64 = 600.;
+
+/// The poles and pylons on the stage's ground, off the paved strip (`road`'s widths about `shift`'s middles).
+fn overhead(set: &poles::Set, input: &Input, road: &Line, shift: &Line, wall: u32) -> lines::Drawn {
+    let nearest = |e: f64, n: f64| {
+        road.points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| ((p[0] - e).hypot(p[1] - n), i))
+            .fold((f64::MAX, 0), |a, b| if b.0 < a.0 { b } else { a })
+    };
+    let clear = |e: f64, n: f64| {
+        let (d, i) = nearest(e, n);
+        d - road.width[i] / 2. - shift.width[i].abs()
+    };
+    lines::build(set, input.bare.unwrap_or(input.ground), &clear, &|e, n| nearest(e, n).0, wall)
+}
+
 fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
     let control = &options.control;
     let Course { mut line, start, finish, from, origin } = Course::new(&input.line, input.start, input.finish, false);
@@ -817,7 +843,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let ribbon = ribbon(&road_line, &shift_line, &grid, road_period);
     // Bridges: slabs and parapets; the parapets join the collision.
     let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
-    let walls: Vec<Triangle> = decks.iter().flat_map(|d| d.collision.iter().copied()).collect();
+    let overhead = input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id));
+    let walls: Vec<Triangle> = decks
+        .iter()
+        .flat_map(|d| d.collision.iter().copied())
+        .chain(overhead.iter().flat_map(|o| o.collision.iter().copied()))
+        .collect();
     let deck_drawn: Vec<Triangle> = decks.iter().flat_map(|d| d.drawn.iter().copied()).collect();
     drop(grid);
     let collision: Vec<&Triangle> = collision.into_iter().chain(&walls).collect();
@@ -1012,6 +1043,41 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             written.model_triangles
         ));
     }
+    if let Some(o) = &overhead {
+        let size = rings(options.near_per_pixel)[0].0;
+        let pieces = [
+            ("pole", POLE_COLOUR, &o.pole, 1),
+            ("steel", STEEL_COLOUR, &o.steel, 1),
+            ("wire", WIRE_COLOUR, &o.wire, 0),
+        ];
+        for (name, colour, triangles, shadow) in pieces {
+            let mut cells = BTreeMap::<(i64, i64), Builder>::new();
+            for t in triangles {
+                let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
+                cells.entry((cell(0), cell(1))).or_default().add(t, None, origin, true);
+            }
+            if cells.is_empty() {
+                continue;
+            }
+            let name = format!("tm\\{name}");
+            let texture = bank.put(textures::flat(colour), "dds")?;
+            materials::section(&mut sections, &name, &texture, false);
+            names.push(name.clone());
+            let entries = format!("LODIn=0\nLODOut={OVERHEAD_REACH}\nVisible=1\nShadowCaster={shadow}\nCollisionModel=-1\n");
+            for builder in cells.values() {
+                mesh(&mut objects, builder, &name, "identity", &entries)?;
+                drawn_triangles += builder.triangles.len();
+            }
+        }
+        control.say(&format!(
+            "{} poles, {} pylons, {} high-voltage wires: {} triangles, {} collision",
+            input.poles.map_or(0, |s| s.poles.len()),
+            input.poles.map_or(0, |s| s.pylons.len()),
+            input.poles.map_or(0, |s| s.wires.len()),
+            o.pole.len() + o.steel.len() + o.wire.len(),
+            o.collision.len()
+        ));
+    }
     control.say(&format!("{drawn_triangles} drawn triangles"));
 
     let (collision_triangles, ids, maps) =
@@ -1148,6 +1214,7 @@ mod tests {
             far_ground: None,
             ground_image: None,
             trees: None,
+            poles: None,
             road_texture: None,
             ground_detail: None,
             ground_grade: None,

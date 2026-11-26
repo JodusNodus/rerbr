@@ -1,0 +1,430 @@
+//! Utility poles and high-voltage pylons from the point cloud.
+//!
+//! SPW's class 15 (power line) holds only the high-voltage lines, their wires and towers (Chevron: one double-circuit
+//! pylon beside the road at about 0.9 km, 3 300 returns); the low-voltage poles and their wires are class 0 and 1
+//! (`notes/track-maker.md`).
+//! - Pole: a column of class 0 or 1 returns, at least [`MIN_RETURNS`] within [`COLUMN`] m of each other, whose highest
+//!   is at least [`MIN_TOP`] m over the ground and which span [`MIN_SPAN`] m of height, standing alone: no more than
+//!   [`CROWD`] other non-ground returns above 2.5 m within [`ISOLATION`] m (a tree or a bush has hundreds) and few
+//!   building returns within [`ROOF_REACH`] m. A pole is 2-10 returns; its drawn height is the top return plus 0.3 m,
+//!   at least [`LEAST_HEIGHT`] m.
+//! - Lines: [`link`] joins poles into chains whose spans are at most [`MAX_SPAN`] m (greedy shortest first, two
+//!   neighbours at most, no cycle, no sharp turn); the wire between two poles is the build's catenary.
+//! - Pylon: a dense column of class 15 returns ([`PYLON_RETURNS`] within 8 m, spanning 20 m of height); its width at
+//!   each height and its cross-arms are read from the returns around it; the wires are chains of class 15 clusters
+//!   along the line's axis from the pylon on.
+use crate::lidar::{self, Point};
+use crate::trees::{distance_to, each_block, Ground, MARGIN};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+pub const MIN_RETURNS: usize = 2;
+/// Radius (m) in which the returns of one pole lie.
+pub const COLUMN: f64 = 0.75;
+pub const MIN_TOP: f32 = 5.5;
+pub const MIN_SPAN: f32 = 1.5;
+const LOW: f32 = 2.5;
+const HIGH: f32 = 16.5;
+pub const ISOLATION: f64 = 3.;
+pub const CROWD: usize = 3;
+pub const ROOF_REACH: f64 = 5.;
+const ROOF_RETURNS: usize = 2;
+pub const LEAST_HEIGHT: f64 = 7.5;
+pub const MAX_SPAN: f64 = 90.;
+/// Cosine of the sharpest turn a line takes at a pole (100 degrees between the two spans).
+const TURN: f64 = -0.17;
+pub const PYLON_RETURNS: usize = 120;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pole {
+    pub e: f64,
+    pub n: f64,
+    /// Height of the top over the ground (m).
+    pub height: f64,
+}
+
+/// A lattice tower: its centre and axis (the line's unit direction), the half width of its legs at the ground, a
+/// quarter and half way up, and its cross-arms as `(height, half length)`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pylon {
+    pub e: f64,
+    pub n: f64,
+    pub height: f64,
+    pub axis: [f64; 2],
+    pub base: f64,
+    pub arms: Vec<(f64, f64)>,
+}
+
+/// A high-voltage wire: points `[e, n, height over the ground]`.
+pub type Wire = Vec<[f64; 3]>;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Set {
+    pub poles: Vec<Pole>,
+    pub pylons: Vec<Pylon>,
+    pub wires: Vec<Wire>,
+}
+
+type Cells = HashMap<(i64, i64), Vec<usize>>;
+
+fn cells(points: &[(f64, f64)]) -> Cells {
+    let mut map: Cells = HashMap::new();
+    for (i, p) in points.iter().enumerate() {
+        map.entry((p.0.floor() as i64, p.1.floor() as i64)).or_default().push(i);
+    }
+    map
+}
+
+/// The indices of `points` within `r` of `(e, n)`.
+fn within<'a>(map: &'a Cells, points: &'a [(f64, f64)], e: f64, n: f64, r: f64) -> impl Iterator<Item = usize> + 'a {
+    let k = r.ceil() as i64;
+    let (ce, cn) = (e.floor() as i64, n.floor() as i64);
+    (-k..=k)
+        .flat_map(move |dx| (-k..=k).map(move |dy| (ce + dx, cn + dy)))
+        .filter_map(|c| map.get(&c))
+        .flatten()
+        .copied()
+        .filter(move |&i| (points[i].0 - e).hypot(points[i].1 - n) <= r)
+}
+
+/// The poles whose columns lie in `core` among `points` (which should reach [`MARGIN`] m beyond it) and the class 15
+/// returns in `core` as `(e, n, height over the ground)`.
+pub fn detect(
+    points: &[Point],
+    core: [f64; 4],
+    fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
+) -> (Vec<Pole>, Vec<[f64; 3]>) {
+    let area = [core[0] - MARGIN, core[1] - MARGIN, core[2] + MARGIN, core[3] + MARGIN];
+    let ground = Ground::new(points, area);
+    let ground_at = |e: f64, n: f64| match &ground {
+        Some(g) => Some(g.height(e, n)),
+        None => fallback.and_then(|f| f(e, n)),
+    };
+    let in_core = |p: &Point| p.e >= core[0] && p.e < core[2] && p.n >= core[1] && p.n < core[3];
+    // The non-ground returns above 2.5 m: (position, height, class).
+    let (mut xy, mut hc, mut hv) = (Vec::new(), Vec::new(), Vec::new());
+    for p in points {
+        let Some(g) = ground_at(p.e, p.n) else { continue };
+        let h = p.z - g as f32;
+        if p.class == lidar::POWER_LINE {
+            if in_core(p) {
+                hv.push([p.e, p.n, f64::from(h)]);
+            }
+        } else if matches!(p.class, lidar::UNCLASSIFIED | lidar::OFF_GROUND | lidar::HIGH_VEGETATION) && (LOW..=HIGH).contains(&h)
+        {
+            xy.push((p.e, p.n));
+            hc.push((h, p.class));
+        }
+    }
+    let map = cells(&xy);
+    let mut used = vec![false; xy.len()];
+    let mut order: Vec<usize> = (0..xy.len()).filter(|&i| hc[i].1 != lidar::HIGH_VEGETATION).collect();
+    order.sort_by(|&a, &b| xy[a].0.total_cmp(&xy[b].0).then(xy[a].1.total_cmp(&xy[b].1)));
+    let mut poles = Vec::new();
+    for i in order {
+        if used[i] {
+            continue;
+        }
+        let column: Vec<usize> = within(&map, &xy, xy[i].0, xy[i].1, COLUMN)
+            .filter(|&j| hc[j].1 != lidar::HIGH_VEGETATION && !used[j])
+            .collect();
+        let count = column.len() as f64;
+        let e = column.iter().map(|&j| xy[j].0).sum::<f64>() / count;
+        let n = column.iter().map(|&j| xy[j].1).sum::<f64>() / count;
+        if e < core[0] || e >= core[2] || n < core[1] || n >= core[3] || column.len() < MIN_RETURNS {
+            continue;
+        }
+        let top = column.iter().map(|&j| hc[j].0).fold(f32::MIN, f32::max);
+        let low = column.iter().map(|&j| hc[j].0).fold(f32::MAX, f32::min);
+        if top < MIN_TOP || top - low < MIN_SPAN {
+            continue;
+        }
+        let others = |r: f64| within(&map, &xy, e, n, r).filter(|j| !column.contains(j));
+        if others(ISOLATION).count() > CROWD
+            || others(ROOF_REACH).filter(|&j| hc[j].1 == lidar::OFF_GROUND).count() > ROOF_RETURNS
+        {
+            continue;
+        }
+        for &j in &column {
+            used[j] = true;
+        }
+        if ground_at(e, n).is_none() {
+            continue;
+        }
+        poles.push(Pole { e, n, height: (f64::from(top) + 0.3).max(LEAST_HEIGHT) });
+    }
+    (poles, hv)
+}
+
+/// The spans of the lines the `poles` form, as index pairs: shortest first, at most two to a pole, none closing a
+/// ring or turning sharply.
+pub fn link(poles: &[Pole]) -> Vec<[usize; 2]> {
+    let mut edges = Vec::new();
+    for i in 0..poles.len() {
+        for j in i + 1..poles.len() {
+            let d = (poles[i].e - poles[j].e).hypot(poles[i].n - poles[j].n);
+            if d <= MAX_SPAN {
+                edges.push((d, i, j));
+            }
+        }
+    }
+    edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut root: Vec<usize> = (0..poles.len()).collect();
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); poles.len()];
+    let dir = |a: usize, b: usize| {
+        let (x, y) = (poles[b].e - poles[a].e, poles[b].n - poles[a].n);
+        let l = x.hypot(y).max(1e-9);
+        [x / l, y / l]
+    };
+    let mut out = Vec::new();
+    for (_, i, j) in edges {
+        if next[i].len() >= 2 || next[j].len() >= 2 || find(&mut root, i) == find(&mut root, j) {
+            continue;
+        }
+        let straight = |a: usize, b: usize| {
+            next[a].iter().all(|&k| {
+                let (u, v) = (dir(a, b), dir(a, k));
+                u[0] * v[0] + u[1] * v[1] <= TURN
+            })
+        };
+        if !straight(i, j) || !straight(j, i) {
+            continue;
+        }
+        next[i].push(j);
+        next[j].push(i);
+        let (a, b) = (find(&mut root, i), find(&mut root, j));
+        root[a] = b;
+        out.push([i, j]);
+    }
+    out
+}
+
+/// Pylons and their wires from the class 15 returns `hv` (`[e, n, height]`).
+pub fn pylons(hv: &[[f64; 3]]) -> (Vec<Pylon>, Vec<Wire>) {
+    let xy: Vec<(f64, f64)> = hv.iter().map(|p| (p[0], p[1])).collect();
+    let map = cells(&xy);
+    let mut seeds: Vec<(usize, usize)> = (0..hv.len())
+        .filter_map(|i| {
+            let near: Vec<usize> = within(&map, &xy, xy[i].0, xy[i].1, 8.).collect();
+            let (lo, hi) = near.iter().fold((f64::MAX, f64::MIN), |a, &j| (a.0.min(hv[j][2]), a.1.max(hv[j][2])));
+            (near.len() >= PYLON_RETURNS && hi - lo >= 20.).then_some((near.len(), i))
+        })
+        .collect();
+    seeds.sort_by(|a, b| b.cmp(a));
+    let mut centres: Vec<[f64; 2]> = Vec::new();
+    for (_, i) in seeds {
+        if centres.iter().all(|c| (c[0] - xy[i].0).hypot(c[1] - xy[i].1) > 30.) {
+            let mut near: Vec<usize> = within(&map, &xy, xy[i].0, xy[i].1, 8.).collect();
+            let median = |k: usize, near: &mut Vec<usize>| {
+                near.sort_by(|&a, &b| xy_k(&xy, a, k).total_cmp(&xy_k(&xy, b, k)));
+                xy_k(&xy, near[near.len() / 2], k)
+            };
+            centres.push([median(0, &mut near), median(1, &mut near)]);
+        }
+    }
+    let (mut towers, mut wires) = (Vec::new(), Vec::new());
+    for c in &centres {
+        let around: Vec<usize> = within(&map, &xy, c[0], c[1], 160.).collect();
+        let dist = |i: usize| (xy[i].0 - c[0]).hypot(xy[i].1 - c[1]);
+        let mine = |i: usize| centres.iter().all(|o| (xy[i].0 - o[0]).hypot(xy[i].1 - o[1]) >= dist(i) - 1e-9);
+        let far: Vec<usize> = around.iter().copied().filter(|&i| dist(i) > 20. && mine(i)).collect();
+        // The line's axis: the long axis of the wires' returns.
+        let (mx, my) = far.iter().fold((0., 0.), |a, &i| (a.0 + xy[i].0, a.1 + xy[i].1));
+        let count = far.len().max(1) as f64;
+        let (mx, my) = (mx / count, my / count);
+        let (mut sxx, mut sxy, mut syy) = (0., 0., 0.);
+        for &i in &far {
+            let (x, y) = (xy[i].0 - mx, xy[i].1 - my);
+            (sxx, sxy, syy) = (sxx + x * x, sxy + x * y, syy + y * y);
+        }
+        let angle = if far.len() >= 10 { 0.5 * (2. * sxy).atan2(sxx - syy) } else { 0. };
+        let axis = [angle.cos(), angle.sin()];
+        let side = [-axis[1], axis[0]];
+        let local = |i: usize| ((xy[i].0 - c[0]) * axis[0] + (xy[i].1 - c[1]) * axis[1], (xy[i].0 - c[0]) * side[0] + (xy[i].1 - c[1]) * side[1]);
+        // The tower: its returns within 15 m, per 5 m of height, the 90th percentile of their offsets.
+        let body: Vec<usize> = around.iter().copied().filter(|&i| dist(i) <= 15.).collect();
+        let height = body.iter().map(|&i| hv[i][2]).fold(0., f64::max);
+        let mut half: Vec<(f64, f64)> = Vec::new();
+        for b in 0..(height / 5.).ceil() as usize {
+            let mut w: Vec<f64> = body
+                .iter()
+                .filter(|&&i| (hv[i][2] / 5.).floor() as usize == b)
+                .map(|&i| {
+                    let (u, v) = local(i);
+                    u.abs().max(v.abs())
+                })
+                .collect();
+            if w.len() >= 5 {
+                w.sort_by(f64::total_cmp);
+                half.push((b as f64 * 5. + 2.5, w[w.len() * 9 / 10]));
+            }
+        }
+        if half.is_empty() {
+            continue;
+        }
+        let base = half.iter().filter(|h| h.0 < 10.).map(|h| h.1).fold(0., f64::max).clamp(2., 9.);
+        let shaft = |h: f64| (base * (1. - 0.6 * (h / (0.5 * height)).min(1.)) - (h - 0.5 * height).max(0.) * base * 0.5 / height).max(1.);
+        let arms: Vec<(f64, f64)> =
+            half.iter().filter(|h| h.1 > 6. && h.1 > 1.6 * shaft(h.0) && h.0 > 0.4 * height).copied().collect();
+        towers.push(Pylon { e: c[0], n: c[1], height, axis, base, arms });
+        // Wires: along the axis each way, bins of 6 m, clusters by offset then height, chained.
+        for sign in [1., -1.] {
+            let mut chains: Vec<(Vec<[f64; 3]>, bool)> = Vec::new();
+            for bin in 0..30 {
+                let u0 = 15. + 6. * f64::from(bin);
+                let mut sel: Vec<(f64, f64, f64)> = far
+                    .iter()
+                    .filter_map(|&i| {
+                        let (u, v) = local(i);
+                        let u = u * sign;
+                        (u >= u0 && u < u0 + 6. && v.abs() < 40.).then_some((v, hv[i][2], u))
+                    })
+                    .collect();
+                sel.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut samples: Vec<[f64; 3]> = Vec::new();
+                let mut groups: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+                for p in sel {
+                    match groups.last_mut() {
+                        Some(g) if p.0 - g.last().expect("group").0 <= 1.0 => g.push(p),
+                        _ => groups.push(vec![p]),
+                    }
+                }
+                for mut g in groups {
+                    g.sort_by(|a, b| a.1.total_cmp(&b.1));
+                    let mut parts: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+                    for p in g {
+                        match parts.last_mut() {
+                            Some(q) if p.1 - q.last().expect("part").1 <= 1.5 => q.push(p),
+                            _ => parts.push(vec![p]),
+                        }
+                    }
+                    for q in parts.into_iter().filter(|q| q.len() >= 2) {
+                        let m = q.len() as f64;
+                        samples.push([
+                            q.iter().map(|p| p.0).sum::<f64>() / m,
+                            q.iter().map(|p| p.1).sum::<f64>() / m,
+                            q.iter().map(|p| p.2).sum::<f64>() / m,
+                        ]);
+                    }
+                }
+                let mut taken = vec![false; samples.len()];
+                for (chain, active) in chains.iter_mut().filter(|c| c.1) {
+                    let tail = *chain.last().expect("chain");
+                    let best = samples
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, s)| !taken[*j] && (s[0] - tail[0]).abs() < 2. && (s[1] - tail[1]).abs() < 3.)
+                        .min_by(|a, b| {
+                            let d = |s: &[f64; 3]| (s[0] - tail[0]).abs() + (s[1] - tail[1]).abs();
+                            d(a.1).total_cmp(&d(b.1))
+                        });
+                    match best {
+                        Some((j, s)) => {
+                            taken[j] = true;
+                            chain.push(*s);
+                        }
+                        None => *active = false,
+                    }
+                }
+                for (_, s) in samples.iter().enumerate().filter(|(j, _)| !taken[*j]) {
+                    chains.push((vec![*s], true));
+                }
+            }
+            for (chain, _) in chains.into_iter().filter(|c| c.0.len() >= 4) {
+                let first = chain[0];
+                let mut points = vec![[0., first[0], first[1] + 0.5, 0.]];
+                points.extend(chain.iter().map(|s| [s[2], s[0], s[1], 0.]));
+                wires.push(
+                    points
+                        .iter()
+                        .map(|p| {
+                            [c[0] + axis[0] * p[0] * sign + side[0] * p[1], c[1] + axis[1] * p[0] * sign + side[1] * p[1], p[2]]
+                        })
+                        .collect(),
+                );
+            }
+        }
+    }
+    (towers, wires)
+}
+
+fn xy_k(xy: &[(f64, f64)], i: usize, k: usize) -> f64 {
+    if k == 0 {
+        xy[i].0
+    } else {
+        xy[i].1
+    }
+}
+
+/// The poles, pylons and wires within `half_width` of `line` (EPSG:3812) from the LAZ `tiles`.
+pub fn place(
+    tiles: &[PathBuf],
+    line: &[[f64; 2]],
+    half_width: f64,
+    fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
+    log: &dyn Fn(&str),
+) -> Result<Set, String> {
+    let (mut poles, mut hv) = (Vec::new(), Vec::new());
+    each_block(tiles, line, half_width, log, |points, block| {
+        let (p, h) = detect(points, block, fallback);
+        poles.extend(p);
+        hv.extend(h);
+    })?;
+    poles.retain(|p| distance_to(line, p.e, p.n) <= half_width);
+    let (pylons, wires) = pylons(&hv);
+    Ok(Set { poles, pylons, wires })
+}
+
+/// The set as the JSON `poles` writes.
+pub fn to_json(set: &Set) -> serde_json::Value {
+    let r = |v: f64| (v * 100.).round() / 100.;
+    serde_json::json!({
+        "crs": "EPSG:3812",
+        "spans": link(&set.poles),
+        "poles": set.poles.iter().map(|p| serde_json::json!({ "e": r(p.e), "n": r(p.n), "height": r(p.height) })).collect::<Vec<_>>(),
+        "pylons": set.pylons.iter().map(|p| serde_json::json!({
+            "e": r(p.e), "n": r(p.n), "height": r(p.height), "axis": p.axis, "base": r(p.base),
+            "arms": p.arms.iter().map(|a| [r(a.0), r(a.1)]).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+        "wires": set.wires.iter().map(|w| w.iter().map(|p| [r(p[0]), r(p[1]), r(p[2])]).collect::<Vec<_>>()).collect::<Vec<_>>(),
+    })
+}
+
+/// The set from the JSON `poles` writes.
+pub fn from_json(text: &str) -> Result<Set, String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let num = |v: &serde_json::Value, k: &str| v[k].as_f64().ok_or_else(|| format!("no {k} in {v}"));
+    let list = |k: &str| json[k].as_array().ok_or_else(|| format!("no {k} array"));
+    let pair = |v: &serde_json::Value| -> Result<(f64, f64), String> {
+        Ok((v[0].as_f64().ok_or("bad pair")?, v[1].as_f64().ok_or("bad pair")?))
+    };
+    let poles = list("poles")?
+        .iter()
+        .map(|p| Ok(Pole { e: num(p, "e")?, n: num(p, "n")?, height: num(p, "height")? }))
+        .collect::<Result<_, String>>()?;
+    let pylons = list("pylons")?
+        .iter()
+        .map(|p| {
+            let axis = pair(&p["axis"])?;
+            let arms = p["arms"].as_array().ok_or("no arms")?.iter().map(pair).collect::<Result<_, _>>()?;
+            Ok(Pylon { e: num(p, "e")?, n: num(p, "n")?, height: num(p, "height")?, axis: [axis.0, axis.1], base: num(p, "base")?, arms })
+        })
+        .collect::<Result<_, String>>()?;
+    let wires = list("wires")?
+        .iter()
+        .map(|w| {
+            w.as_array()
+                .ok_or("bad wire")?
+                .iter()
+                .map(|p| Ok([p[0].as_f64().ok_or("bad point")?, p[1].as_f64().ok_or("bad point")?, p[2].as_f64().ok_or("bad point")?]))
+                .collect::<Result<Wire, String>>()
+        })
+        .collect::<Result<_, String>>()?;
+    Ok(Set { poles, pylons, wires })
+}

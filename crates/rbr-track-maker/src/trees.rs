@@ -95,7 +95,7 @@ impl Grid {
 }
 
 /// The ground from class-2 points: cell means, holes filled by averaging their neighbours, bilinear.
-pub(crate) struct Ground {
+pub struct Ground {
     grid: Grid,
     z: Vec<f32>,
 }
@@ -473,18 +473,16 @@ pub fn off_road(trees: Vec<TreePlacement>, line: &[[f64; 2]], road_half_width: f
 /// A shrub's centre lies this many metres inside the road's half width at the least (3 m for 4.5).
 pub const SHRUB_CLEARANCE: f64 = 1.5;
 
-/// The trees within `half_width` of `line` (EPSG:3812 points) from the LAZ `tiles`, off the road (see [`off_road`]).
-/// The corridor is processed in 250 m blocks, reading a tile when a block first needs it and dropping it once none
-/// after does. Shrubs (`shrubs`) are kept within `shrub_reach` of the line, none for 0. Heights are above the tiles' own ground; `fallback` is used in blocks without any.
-pub fn place(
+/// Calls `each(points, block)` for each 250 m block within `half_width` of `line` (EPSG:3812 points) with the LAZ
+/// `tiles`' points within [`MARGIN`] of the block that lie near the line. A tile is read when a block first needs it and
+/// dropped once none after does.
+pub fn each_block(
     tiles: &[PathBuf],
     line: &[[f64; 2]],
     half_width: f64,
-    road_half_width: f64,
-    shrub_reach: f64,
-    fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
     log: &dyn Fn(&str),
-) -> Result<Vec<TreePlacement>, String> {
+    mut each: impl FnMut(&[Point], [f64; 4]),
+) -> Result<(), String> {
     let extents: Vec<[f64; 4]> = tiles.iter().map(|t| lidar::bounds(t)).collect::<Result<_, _>>()?;
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for p in line {
@@ -513,7 +511,6 @@ pub fn place(
     let corridor = Corridor::new(line, half_width + MARGIN + 5., 5.);
     let near = |p: &Point| corridor.contains(p.e, p.n);
     let mut loaded: Vec<Option<Vec<Point>>> = vec![None; tiles.len()];
-    let mut all = Vec::new();
     for (k, block) in blocks.iter().enumerate() {
         let mut points = Vec::new();
         for (t, extent) in extents.iter().enumerate() {
@@ -532,16 +529,34 @@ pub fn place(
             let area = [block[0] - MARGIN, block[1] - MARGIN, block[2] + MARGIN, block[3] + MARGIN];
             points.extend(tile.iter().filter(|p| p.e >= area[0] && p.e < area[2] && p.n >= area[1] && p.n < area[3]));
         }
-        all.extend(detect(&points, *block, fallback));
-        if shrub_reach > 0. {
-            all.extend(shrubs::detect(&points, *block, MARGIN, fallback));
-        }
+        each(&points, *block);
         for (t, extent) in extents.iter().enumerate() {
             if !blocks[k + 1..].iter().any(|b| touches(extent, b)) {
                 loaded[t] = None;
             }
         }
     }
+    Ok(())
+}
+
+/// The trees within `half_width` of `line` (EPSG:3812 points) from the LAZ `tiles`, off the road (see [`off_road`]).
+/// Shrubs (`shrubs`) are kept within `shrub_reach` of the line, none for 0. Heights are above the tiles' own ground; `fallback` is used in blocks without any.
+pub fn place(
+    tiles: &[PathBuf],
+    line: &[[f64; 2]],
+    half_width: f64,
+    road_half_width: f64,
+    shrub_reach: f64,
+    fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
+    log: &dyn Fn(&str),
+) -> Result<Vec<TreePlacement>, String> {
+    let mut all = Vec::new();
+    each_block(tiles, line, half_width, log, |points, block| {
+        all.extend(detect(points, block, fallback));
+        if shrub_reach > 0. {
+            all.extend(shrubs::detect(points, block, MARGIN, fallback));
+        }
+    })?;
     all.retain(|t| distance_to(line, t.e, t.n) <= if t.kind == Kind::Shrub { shrub_reach } else { half_width });
     Ok(off_road(all, line, road_half_width))
 }
