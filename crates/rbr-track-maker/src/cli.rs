@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{dem::Dem, geo};
+use crate::{dem::Dem, geo, profile, route};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -8,15 +8,22 @@ use std::sync::{atomic::AtomicBool, Arc};
 const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (experimental)
 
 Usage:
-  rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace]
-         [--width M] [--zoom Z] [--terrain URL] [--title TITLE]
+  rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
+         [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--title TITLE]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
 FROM and 40 m after TO. The terrain is Mapterhorn's (Wallonia: SPW MNT 2021-2022, CC BY 4.0), read by byte range from
 --terrain (default the archive that covers eastern Belgium) at zoom Z (default 17) and kept in DIR/dem. The frame is
-Belgian Lambert 2008 (EPSG:3812). --width is the road's width (default 4.5 m). Output defaults to the player's tracks
+Belgian Lambert 2008 (EPSG:3812). The route's repeated points and reversals are dropped and its plan smoothed over
+--smooth M (a Gaussian's sigma, default 2 m), every metre. The line is then moved onto the road the terrain shows (the
+flat bench across it) with the bench's width (`profile`), unless --no-fit; --width is the width where none is found
+(default 4.5 m). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line (default 3000, 0 for
+none), from the terrain at zoom 13. Output defaults to the player's tracks
 folder; --out DIR writes DIR/<name> (default TM_<route file stem>).";
+
+/// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
+const VISTA_ZOOM: u8 = 13;
 
 /// Mapterhorn's z13-18 archive of zoom-6 tile 33/21 (5.6-11.3 E, 48.9-52.5 N).
 const TERRAIN: &str = "https://download.mapterhorn.com/6-33-21.pmtiles";
@@ -49,8 +56,11 @@ struct BuildArgs {
     name: Option<String>,
     out: Option<PathBuf>,
     replace: bool,
+    no_fit: bool,
     width: Option<f64>,
+    smooth: Option<f64>,
     zoom: Option<u8>,
+    vista: Option<f64>,
     terrain: Option<String>,
     title: Option<String>,
 }
@@ -59,8 +69,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
     let mut a = BuildArgs::default();
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
-        if flag == "--replace" {
-            a.replace = true;
+        if flag == "--replace" || flag == "--no-fit" {
+            *(if flag == "--replace" { &mut a.replace } else { &mut a.no_fit }) = true;
             continue;
         }
         let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -73,7 +83,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--name" => a.name = Some(value),
             "--out" => a.out = Some(value.into()),
             "--width" => a.width = Some(number(&value)?),
+            "--smooth" => a.smooth = Some(number(&value)?),
             "--zoom" => a.zoom = Some(value.parse().map_err(|_| format!("--zoom: not a zoom: {value}"))?),
+            "--vista" => a.vista = Some(number(&value)?),
             "--terrain" => a.terrain = Some(value),
             "--title" => a.title = Some(value),
             _ => return Err(format!("unknown option {flag}; see --help")),
@@ -106,6 +118,21 @@ pub fn route_points(text: &str) -> Result<Vec<[f64; 2]>, String> {
         .collect()
 }
 
+/// The longitude and latitude ranges of the box about `line`'s points grown by `margin` metres.
+fn bounds(line: &Line, margin: f64) -> ((f64, f64), (f64, f64)) {
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in &line.points {
+        for k in 0..2 {
+            min[k] = min[k].min(p[k] - margin);
+            max[k] = max[k].max(p[k] + margin);
+        }
+    }
+    let corners =
+        [[min[0], min[1]], [min[0], max[1]], [max[0], min[1]], [max[0], max[1]]].map(|[e, n]| geo::from_lambert(e, n));
+    let range = |k: usize| corners.iter().map(|c| c[k]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+    (range(0), range(1))
+}
+
 /// The part of `line` between arc lengths `from` and `to`, its ends interpolated.
 fn cut(line: &Line, from: f64, to: f64) -> Line {
     let mut points = vec![line.sample(from).0];
@@ -132,9 +159,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     }
     let text = std::fs::read_to_string(&route).map_err(|e| format!("{}: {e}", route.display()))?;
     let wgs = route_points(&text)?;
-    let projected: Vec<[f64; 3]> =
-        wgs.iter().map(|&[lon, lat]| geo::to_lambert(lon, lat)).map(|[e, n]| [e, n, 0.]).collect();
-    let full = Line::new(projected, vec![width; wgs.len()]);
+    let projected: Vec<[f64; 2]> = wgs.iter().map(|&[lon, lat]| geo::to_lambert(lon, lat)).collect();
+    let plan = route::smooth(&route::clean(&projected), 1., a.smooth.unwrap_or(2.));
+    let full = Line::new(plan.iter().map(|&[e, n]| [e, n, 0.]).collect(), vec![width; plan.len()]);
     let (from, to) = (from_km * 1000., to_km * 1000.);
     if to > full.length() {
         return Err(format!("--to {to_km} km is past the route's end ({:.3} km)", full.length() / 1000.));
@@ -145,22 +172,32 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
 
     // The terrain over the line's box and the modelled ground around it.
     let options = Options::new(PathBuf::new(), String::new());
-    let margin = options.ground_half_width + 50.;
-    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
-    for p in &line.points {
-        for k in 0..2 {
-            min[k] = min[k].min(p[k] - margin);
-            max[k] = max[k].max(p[k] + margin);
-        }
-    }
-    let corners =
-        [[min[0], min[1]], [min[0], max[1]], [max[0], min[1]], [max[0], max[1]]].map(|[e, n]| geo::from_lambert(e, n));
-    let lon = corners.iter().map(|c| c[0]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
-    let lat = corners.iter().map(|c| c[1]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+    let (lon, lat) = bounds(&line, options.ground_half_width + 50.);
     let terrain = a.terrain.unwrap_or_else(|| TERRAIN.into());
     eprintln!("terrain {terrain} z{zoom}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
     let dem = assemble(&terrain, zoom, lon, lat, &cache.join("dem"))?;
     let ground = |x: f64, y: f64| dem.height(x, y);
+    let vista = a.vista.unwrap_or(3000.);
+    if vista < 0. {
+        return Err("--vista must be 0 or more".into());
+    }
+    let far = if vista > options.ground_half_width {
+        let (lon, lat) = bounds(&line, vista + 50.);
+        eprintln!("vista z{VISTA_ZOOM}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
+        Some(assemble(&terrain, VISTA_ZOOM, lon, lat, &cache.join("dem"))?)
+    } else {
+        None
+    };
+    let far_ground = |x: f64, y: f64| far.as_ref().and_then(|d| d.height(x, y));
+    let line = if a.no_fit {
+        line
+    } else {
+        let (fitted, share) = profile::fit(&line, &ground, width);
+        let widths =
+            (fitted.width.iter().copied().fold(f64::MAX, f64::min), fitted.width.iter().copied().fold(0., f64::max));
+        eprintln!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
+        fitted
+    };
 
     let stem = route.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "route".into());
     let name = a.name.unwrap_or_else(|| format!("TM_{stem}"));
@@ -171,13 +208,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         start: from - lo,
         finish: to - lo,
         ground: &ground,
+        far_ground: far.is_some().then_some(&far_ground),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),
         place: Some([middle[1], middle[0]]),
     };
     let control = Control::new(|line: &str| eprintln!("{line}"), Arc::new(AtomicBool::new(false)));
-    let options = Options { replace: a.replace, control, ..Options::new(out, name) };
+    let options = Options { replace: a.replace, control, vista_half_width: vista, ..Options::new(out, name) };
     let report = build::build(&input, &options)?;
     println!("{report:?}");
     Ok(())

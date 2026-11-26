@@ -1,0 +1,211 @@
+//! The road found in the terrain: a traced route runs a few metres off the road in places (on the bank of a cut or
+//! the slope below a fill), and the band the re-mesher grows from it then stops at the first break. Across the line
+//! every [`STATION`] the terrain is sampled; the road is the flat bench (cross-slope under [`FLAT`]) nearest the
+//! offset tracked so far; its middle and width are smoothed along the road and the line moved onto it.
+
+use rbr_btb_writer::road::Line;
+
+/// Stations along the line, metres.
+const STATION: f64 = 2.;
+/// Cross-sections reach this far either side, sampled every [`ACROSS`], metres.
+const REACH: f64 = 10.;
+const ACROSS: f64 = 0.25;
+/// Cross-slope measured over this baseline, metres.
+const BASE: f64 = 1.;
+/// Road: cross-slope at most this.
+const FLAT: f64 = 0.12;
+/// A bench is a road between these widths, metres.
+const NARROWEST: f64 = 2.5;
+const WIDEST: f64 = 9.;
+/// The offset moves at most this far between stations when tracked, metres.
+const TRACK: f64 = 1.5;
+/// Smoothing along the road: a running median over this many stations, then a Gaussian of this sigma, metres.
+const MEDIAN: usize = 5;
+const SIGMA: f64 = 6.;
+
+/// The road at a station: its middle's offset from the line (to the left of travel) and its width, if found.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Station {
+    pub s: f64,
+    pub offset: Option<f64>,
+    pub width: Option<f64>,
+}
+
+/// The flat run of a cross-section `z` (heights every [`ACROSS`] from `-REACH`) that holds or lies nearest `prior`:
+/// `(middle, width)` offsets in metres.
+fn bench(z: &[Option<f64>], prior: f64) -> Option<(f64, f64)> {
+    let half = (BASE / ACROSS / 2.).round() as usize;
+    let at = |i: usize| -REACH + i as f64 * ACROSS;
+    let flat: Vec<bool> = (0..z.len())
+        .map(|i| match (i.checked_sub(half).and_then(|a| z[a]), z.get(i + half).copied().flatten()) {
+            (Some(a), Some(b)) => ((b - a) / BASE).abs() <= FLAT,
+            _ => false,
+        })
+        .collect();
+    let mut best: Option<(f64, f64, f64)> = None;
+    let mut i = 0;
+    while i < flat.len() {
+        if !flat[i] {
+            i += 1;
+            continue;
+        }
+        let j = (i..flat.len()).find(|&j| !flat[j]).unwrap_or(flat.len());
+        let (lo, hi) = (at(i), at(j - 1));
+        let width = hi - lo + ACROSS;
+        if width >= NARROWEST {
+            let distance = if (lo..=hi).contains(&prior) { 0. } else { (lo - prior).abs().min((hi - prior).abs()) };
+            if best.is_none_or(|b| distance < b.0) {
+                best = Some((distance, (lo + hi) / 2., width.min(WIDEST)));
+            }
+        }
+        i = j;
+    }
+    // A run wider than a road (a field, a car park) keeps its part about the prior.
+    best.map(
+        |(_, middle, width)| {
+            if width >= WIDEST && (middle - prior).abs() > WIDEST / 2. {
+                (prior, WIDEST)
+            } else {
+                (middle, width)
+            }
+        },
+    )
+}
+
+/// The road along `line` on `ground`: a station every [`STATION`], each tracked from the last one found.
+pub fn stations(line: &Line, ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<Station> {
+    let length = line.length();
+    let count = (length / STATION).ceil() as usize;
+    let samples = (2. * REACH / ACROSS).round() as usize + 1;
+    let mut prior = 0.;
+    (0..=count)
+        .map(|k| {
+            let s = (k as f64 * STATION).min(length);
+            let (p, _) = line.sample(s);
+            let (a, b) = (line.sample((s - 2.5).max(0.)).0, line.sample((s + 2.5).min(length)).0);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let l = d[0].hypot(d[1]).max(1e-9);
+            let normal = [-d[1] / l, d[0] / l];
+            let z: Vec<Option<f64>> = (0..samples)
+                .map(|i| {
+                    let t = -REACH + i as f64 * ACROSS;
+                    ground(p[0] + normal[0] * t, p[1] + normal[1] * t)
+                })
+                .collect();
+            match bench(&z, prior).filter(|(middle, _)| (middle - prior).abs() <= TRACK * 3.) {
+                Some((middle, width)) => {
+                    prior = prior + (middle - prior).clamp(-TRACK, TRACK);
+                    Station { s, offset: Some(middle), width: Some(width) }
+                }
+                None => Station { s, offset: None, width: None },
+            }
+        })
+        .collect()
+}
+
+/// A station value smoothed along the road: missing ones filled from their neighbours, a running median, then a Gaussian.
+fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
+    let n = values.len();
+    let known: Vec<usize> = (0..n).filter(|&i| values[i].is_some()).collect();
+    if known.is_empty() {
+        return vec![fallback; n];
+    }
+    let filled: Vec<f64> = (0..n)
+        .map(|i| {
+            values[i].unwrap_or_else(|| {
+                let k = known.partition_point(|&j| j < i);
+                let (before, after) = (k.checked_sub(1).map(|k| known[k]), known.get(k).copied());
+                match (before, after) {
+                    (Some(a), Some(b)) => {
+                        let f = (i - a) as f64 / (b - a) as f64;
+                        values[a].unwrap() * (1. - f) + values[b].unwrap() * f
+                    }
+                    (Some(a), None) => values[a].unwrap(),
+                    (None, Some(b)) => values[b].unwrap(),
+                    (None, None) => fallback,
+                }
+            })
+        })
+        .collect();
+    let r = MEDIAN / 2;
+    let median: Vec<f64> = (0..n)
+        .map(|i| {
+            let mut w: Vec<f64> = filled[i.saturating_sub(r)..=(i + r).min(n - 1)].to_vec();
+            w.sort_by(f64::total_cmp);
+            w[w.len() / 2]
+        })
+        .collect();
+    let span = (3. * SIGMA / STATION).ceil() as usize;
+    (0..n)
+        .map(|i| {
+            let (mut sw, mut sv) = (0., 0.);
+            let lo = i.saturating_sub(span);
+            for (m, v) in median.iter().enumerate().take((i + span).min(n - 1) + 1).skip(lo) {
+                let x = (m as f64 - i as f64) * STATION;
+                let g = (-0.5 * (x / SIGMA).powi(2)).exp();
+                sw += g;
+                sv += g * v;
+            }
+            sv / sw
+        })
+        .collect()
+}
+
+/// `line` moved onto the road the stations found, with its measured width (`fallback` where none was found), and the
+/// share of stations that found it.
+pub fn fit(line: &Line, ground: &dyn Fn(f64, f64) -> Option<f64>, fallback: f64) -> (Line, f64) {
+    let found = stations(line, ground);
+    let offsets = smoothed(&found.iter().map(|s| s.offset).collect::<Vec<_>>(), 0.);
+    let widths = smoothed(&found.iter().map(|s| s.width).collect::<Vec<_>>(), fallback);
+    let share = found.iter().filter(|s| s.offset.is_some()).count() as f64 / found.len().max(1) as f64;
+    let length = line.length();
+    let (mut points, mut width) = (Vec::with_capacity(found.len()), Vec::with_capacity(found.len()));
+    for (k, station) in found.iter().enumerate() {
+        let (p, _) = line.sample(station.s);
+        let (a, b) = (line.sample((station.s - 2.5).max(0.)).0, line.sample((station.s + 2.5).min(length)).0);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l = d[0].hypot(d[1]).max(1e-9);
+        points.push([p[0] - d[1] / l * offsets[k], p[1] + d[0] / l * offsets[k], 0.]);
+        width.push(widths[k]);
+    }
+    (Line::new(points, width), share)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A road 5 m wide cut into a 30 % slope, its middle 3 m left of a straight line along x.
+    fn cut(x: f64, y: f64) -> Option<f64> {
+        let _ = x;
+        let (lo, hi) = (0.5, 5.5);
+        Some(if y < lo {
+            100. + 0.3 * (y - lo)
+        } else if y > hi {
+            100. + 0.3 * (y - hi)
+        } else {
+            100. + 0.02 * (y - 3.)
+        })
+    }
+
+    #[test]
+    fn the_line_moves_onto_the_bench() {
+        let line = Line::new((0..=50).map(|i| [f64::from(i) * 4., 0., 0.]).collect(), vec![4.; 51]);
+        let (fitted, share) = fit(&line, &cut, 4.);
+        assert!(share > 0.95, "{share}");
+        for (p, w) in fitted.points.iter().zip(&fitted.width) {
+            assert!((p[1] - 3.).abs() < 0.3, "{p:?}");
+            assert!((w - 5.).abs() < 0.6, "{w}");
+        }
+    }
+
+    #[test]
+    fn no_bench_keeps_the_line_and_the_fallback_width() {
+        let slope = |_x: f64, y: f64| Some(0.4 * y);
+        let line = Line::new((0..=10).map(|i| [f64::from(i) * 4., 0., 0.]).collect(), vec![4.; 11]);
+        let (fitted, share) = fit(&line, &slope, 4.5);
+        assert_eq!(share, 0.);
+        assert!(fitted.points.iter().all(|p| p[1].abs() < 1e-9));
+        assert!(fitted.width.iter().all(|w| (w - 4.5).abs() < 1e-9));
+    }
+}
