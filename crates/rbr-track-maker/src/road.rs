@@ -20,7 +20,7 @@ pub fn median(values: &[[f32; 3]]) -> Option<[f32; 3]> {
 }
 
 /// The texture's source file in `dir`: the first `.jpg` or `.png` with `diff` in its name.
-fn find_diffuse(dir: &Path) -> Result<std::path::PathBuf, String> {
+pub(crate) fn find_diffuse(dir: &Path) -> Result<std::path::PathBuf, String> {
     let mut found: Vec<_> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))

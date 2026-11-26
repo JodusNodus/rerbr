@@ -134,6 +134,18 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   planar UVs (row 0 north; the driveline lies on the road in the image, north up, not mirrored). Tiles on world multiples
   of their side. The service caps at 4096 px, answers PNG24, about 1.4 s per image, fetched in series. km 7.8-8.8: 172
   images (28 near, 144 vista; 4.1 + 7.4 MB), 176 textures, 1.7 s cached; drawn and collision faces as without it.
+- Near ground detail (`--ground-detail DIR` with CC0 Poly Haven `grass_ground`, `rock_ground_02`; `--near-res M`; `detail`): the near
+  tiles' material is a ReRbr layer material on UV set 1 (`ReRbrLayerUv`, ortho as `ReRbrLayerDiffuse`, grass then rock as grey luminance
+  gains of mean 0.5 x magic 2, strength 1.4). Per face: flat tiles the grass (2.5 m) on world (x, y); past 30-50 deg slope the rock (1.5 m)
+  takes over per vertex weight and tiles on the vertical plane facing the face (along the contour, height), so a bank is not the photo
+  stretched down it (and the renderer's bank/ground detail, skipped for layer materials, no longer paints its crinkle). Same
+  triangles (full stage 1 617 582), Textures.zip 30.4 to 31.8 MB. Shots at 1500/9460: bank grainy rock, flat ground mottled; the colour
+  stays the photo's (the pale chalk banks are pale in the ortho). `--near-res 0.25` (native): km 7.8-8.8 Textures.zip 14.6 to 18.4 MB
+  (whole stage about +50 MB), only a little crisper in shots, not default.
+- White blotches in the fields are white bale wrap in the ortho (round, 1-2 m, with a dark shadow; found in tiles such as
+  749564_621436), stretched over slopes; they stay with grass, wet and lighting off, so they are in the diffuse. `ortho::despeckle`
+  (bright, nearly colourless components up to 12 m2 take their surroundings' mean; roofs stay) removes them in every build. Dark
+  smears that remain are tree and hedge shadows baked in the photo.
 - Horizon (`--vista`, default 10 km): the renderer's far plane is 10 km (`coords::FAR`), so the ring stops there, not at
   15 km. Far ring: 2.85-10 km, 80 m cells (92.9 k triangles at km 7.8-8.8, finest of 64/80/96/128/160/256 within 100 k),
   tiles of 2048 m coloured at 16 m/px (144 px, 96 images, 4.9 MB PNG cache, +1.4 MB Textures.zip), `LODOut` 12 000

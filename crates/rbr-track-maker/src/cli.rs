@@ -9,7 +9,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
-         [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--title TITLE]
+         [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--near-res M] [--title TITLE]
          [--trees FILE.json --tree-models DIR] [--road-texture DIR]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
@@ -29,7 +29,7 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
-ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --out DIR writes DIR/<name> (default TM_<route file stem>).
+ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>).
 
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
          [--road-half-width M] [--smooth M]
@@ -93,6 +93,8 @@ struct BuildArgs {
     trees: Option<PathBuf>,
     tree_models: Option<PathBuf>,
     road_texture: Option<PathBuf>,
+    ground_detail: Option<PathBuf>,
+    near_res: Option<f64>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
@@ -131,6 +133,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--trees" => a.trees = Some(value.into()),
             "--tree-models" => a.tree_models = Some(value.into()),
             "--road-texture" => a.road_texture = Some(value.into()),
+            "--ground-detail" => a.ground_detail = Some(value.into()),
+            "--near-res" => a.near_res = Some(number(&value)?),
             _ => return Err(format!("unknown option {flag}; see --help")),
         }
     }
@@ -271,6 +275,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     {
         Ok((w, h, mut rgba)) => {
             ortho::fill_blank(&mut rgba);
+            ortho::despeckle(w, h, &mut rgba, side / f64::from(pixels), 12.);
             Some((w, h, rgba))
         }
         Err(error) => {
@@ -298,6 +303,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         far_ground: far.is_some().then_some(&far_ground),
         ground_image: a.ortho.unwrap_or(true).then_some((&image as build::GroundImage, ortho::CREDIT)),
         road_texture: a.road_texture.as_deref(),
+        ground_detail: a.ground_detail.as_deref(),
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
@@ -305,7 +311,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         place: Some([middle[1], middle[0]]),
     };
     let control = Control::new(|line: &str| eprintln!("{line}"), Arc::new(AtomicBool::new(false)));
-    let options = Options { replace: a.replace, control, vista_half_width: vista, ..Options::new(out, name) };
+    let options = Options {
+        replace: a.replace,
+        control,
+        vista_half_width: vista,
+        near_per_pixel: a.near_res.unwrap_or(0.5),
+        ..Options::new(out, name)
+    };
     let report = build::build(&input, &options)?;
     println!("{report:?}");
     Ok(())

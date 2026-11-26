@@ -18,6 +18,7 @@ pub mod bridge;
 pub mod build;
 pub mod cli;
 pub mod dem;
+pub mod detail;
 pub mod geo;
 pub mod gltf;
 pub mod lidar;

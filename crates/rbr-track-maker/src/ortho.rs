@@ -92,6 +92,76 @@ pub fn fill_blank(rgba: &mut [u8]) {
     }
 }
 
+/// Bright specks of at most `max_area` m^2 (white bale wrap, a car, a skylight: pixels with every channel over
+/// [`SPECK`] and little colour) take the mean of the pixels around them: stretched over a slope or seen along the
+/// ground they were white blotches. `per_pixel` is the image's metres per pixel; bigger bright areas (roofs) stay.
+pub fn despeckle(width: u32, height: u32, rgba: &mut [u8], per_pixel: f64, max_area: f64) {
+    const SPECK: u8 = 195;
+    let (w, h) = (width as i64, height as i64);
+    let bright = |rgba: &[u8], x: i64, y: i64| {
+        let p = &rgba[((y * w + x) * 4) as usize..][..3];
+        p.iter().all(|&c| c >= SPECK) && p.iter().max().unwrap() - p.iter().min().unwrap() < 45
+    };
+    let limit = (max_area / (per_pixel * per_pixel)).max(1.) as usize;
+    let mut seen = vec![false; (w * h) as usize];
+    for y0 in 0..h {
+        for x0 in 0..w {
+            if seen[(y0 * w + x0) as usize] || !bright(rgba, x0, y0) {
+                continue;
+            }
+            let mut blob = vec![(x0, y0)];
+            seen[(y0 * w + x0) as usize] = true;
+            let mut next = 0;
+            while next < blob.len() && blob.len() <= limit {
+                let (x, y) = blob[next];
+                next += 1;
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if (0..w).contains(&nx)
+                        && (0..h).contains(&ny)
+                        && !seen[(ny * w + nx) as usize]
+                        && bright(rgba, nx, ny)
+                    {
+                        seen[(ny * w + nx) as usize] = true;
+                        blob.push((nx, ny));
+                    }
+                }
+            }
+            if blob.len() > limit || next < blob.len() {
+                // Too big: leave it (its flood may be unfinished, the rest is seen and skipped).
+                continue;
+            }
+            // The mean of the ring two pixels out that is not itself in the blob or bright.
+            let mut sum = [0u32; 3];
+            let mut n = 0;
+            let inside: std::collections::HashSet<_> = blob.iter().copied().collect();
+            for &(x, y) in &blob {
+                for dy in -3..=3 {
+                    for dx in -3..=3 {
+                        let (nx, ny) = (x + dx, y + dy);
+                        if (0..w).contains(&nx)
+                            && (0..h).contains(&ny)
+                            && !inside.contains(&(nx, ny))
+                            && !bright(rgba, nx, ny)
+                        {
+                            let p = &rgba[((ny * w + nx) * 4) as usize..];
+                            (0..3).for_each(|k| sum[k] += u32::from(p[k]));
+                            n += 1;
+                        }
+                    }
+                }
+            }
+            if n == 0 {
+                continue;
+            }
+            let mean = sum.map(|v| (v / n) as u8);
+            for &(x, y) in &blob {
+                rgba[((y * w + x) * 4) as usize..][..3].copy_from_slice(&mean);
+            }
+        }
+    }
+}
+
 /// The image of the rectangle, from the cache or else fetched (and cached through a temporary file). Whole metres
 /// only, so the cache names are exact.
 pub fn load(cache: &Path, e0: f64, n0: f64, side: f64, pixels: u32) -> Result<Image, String> {
@@ -120,6 +190,24 @@ pub fn load(cache: &Path, e0: f64, n0: f64, side: f64, pixels: u32) -> Result<Im
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_small_white_speck_takes_its_surroundings_and_a_roof_stays() {
+        let (w, h) = (40u32, 20u32);
+        let mut rgba: Vec<u8> = [60u8, 90, 40, 255].repeat((w * h) as usize);
+        let set = |rgba: &mut Vec<u8>, x: u32, y: u32| rgba[((y * w + x) * 4) as usize..][..3].fill(250);
+        for (x, y) in [(5, 5), (6, 5), (5, 6), (6, 6)] {
+            set(&mut rgba, x, y);
+        }
+        for y in 4..16 {
+            for x in 20..36 {
+                set(&mut rgba, x, y);
+            }
+        }
+        despeckle(w, h, &mut rgba, 0.5, 12.);
+        assert_eq!(&rgba[((5 * w + 5) * 4) as usize..][..3], &[60, 90, 40]);
+        assert_eq!(&rgba[((8 * w + 28) * 4) as usize..][..3], &[250, 250, 250]);
+    }
+
     use super::*;
 
     #[test]

@@ -12,6 +12,7 @@
 //! settled, not only road-material ones as for a converted level. The collision keeps the band's road and ground ids;
 //! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
+use crate::detail;
 use crate::road;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
@@ -43,11 +44,15 @@ const ROAD_COLOUR: [f32; 4] = [0.32, 0.32, 0.33, 1.];
 const GROUND_COLOUR: [f32; 4] = [0.30, 0.38, 0.20, 1.];
 
 /// The ground's colour by ring (near ground, vista, far ring): the tile's side and the metres per pixel.
-const RINGS: [(f64, f64); 3] = [(SCENERY_CELL, 0.5), (SCENERY_CELL * 4., 4.), (SCENERY_CELL * 16., 16.)];
+fn rings(near: f64) -> [(f64, f64); 3] {
+    [(SCENERY_CELL, near), (SCENERY_CELL * 4., 4.), (SCENERY_CELL * 16., 16.)]
+}
 const RING_LETTER: [char; 3] = ['n', 'v', 'f'];
 /// Pixels of each ground image beyond its tile on every side, so faces that straddle a tile's edge and the filtering
 /// at it still find the picture.
 const IMAGE_MARGIN: u32 = 8;
+/// Metres after which the detail layers' coordinates repeat together (grass 2.5 m, rock 1.5 m).
+const DETAIL_PERIOD: f64 = 15.;
 
 /// The picture of a square of ground: `(E0, N0)` its south-west corner, its side in metres and its pixels per side;
 /// width, height and RGBA rows from the north, `None` for none.
@@ -71,6 +76,9 @@ pub struct Input<'a> {
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
+    /// A folder with `grass_ground` and `rock_ground_02` (Poly Haven, CC0): their detail is drawn over the near
+    /// ground's picture, the rock on steep faces (needs `ground_image`); `None` for the picture alone.
+    pub ground_detail: Option<&'a Path>,
     pub title: String,
     /// What it was made from, for the provenance file.
     pub source: String,
@@ -95,6 +103,8 @@ pub struct Options {
     /// RBR surface ids of the road and of the ground.
     pub road_surface: u8,
     pub ground_surface: u8,
+    /// Metres per pixel of the near ground's pictures (0.5; the ortho's own is 0.25).
+    pub near_per_pixel: f64,
 }
 
 impl Options {
@@ -111,6 +121,7 @@ impl Options {
             vista_half_width: 0.,
             road_surface: 37,
             ground_surface: 113,
+            near_per_pixel: 0.5,
         }
     }
 }
@@ -567,16 +578,16 @@ fn far_triangles(
 
 /// The side in metres of the picture of a ground tile of `ring` and its margin: the tile grown by [`IMAGE_MARGIN`]
 /// pixels.
-fn image_rect(ring: usize) -> (f64, f64) {
-    let (tile, per_pixel) = RINGS[ring];
+fn image_rect(ring: usize, near: f64) -> (f64, f64) {
+    let (tile, per_pixel) = rings(near)[ring];
     let margin = f64::from(IMAGE_MARGIN) * per_pixel;
     (tile + 2. * margin, margin)
 }
 
 /// The road's colour in the imagery: along `line` every 10 m the mean of the 2 m square on the centre (the pixels
 /// under the road, rows from the north), the median per 100 m, then the median of those; `None` without pictures.
-fn road_colour(line: &Line, image: GroundImage) -> Option<[f32; 3]> {
-    let (size, (side, margin)) = (RINGS[0].0, image_rect(0));
+fn road_colour(line: &Line, image: GroundImage, near: f64) -> Option<[f32; 3]> {
+    let (size, (side, margin)) = (SCENERY_CELL, image_rect(0, near));
     let mut tiles = HashMap::<(i64, i64), Option<(u32, u32, Vec<u8>)>>::new();
     let mut chunks: Vec<Vec<[f32; 3]>> = Vec::new();
     let mut s = 0.;
@@ -585,11 +596,10 @@ fn road_colour(line: &Line, image: GroundImage) -> Option<[f32; 3]> {
         let cell = [0, 1].map(|k| (p[k] / size).floor() as i64);
         let (corner, top) =
             ([cell[0] as f64 * size - margin, cell[1] as f64 * size - margin], (cell[1] + 1) as f64 * size + margin);
-        let picture =
-            tiles.entry((cell[0], cell[1])).or_insert_with(|| image(corner, side, (side / RINGS[0].1) as u32));
+        let picture = tiles.entry((cell[0], cell[1])).or_insert_with(|| image(corner, side, (side / near) as u32));
         if let Some((w, h, rgba)) = picture {
             let (px, py) = ((p[0] - corner[0]) / side * f64::from(*w), (top - p[1]) / side * f64::from(*h));
-            let r = (1. / RINGS[0].1) as i64;
+            let r = (1. / near) as i64;
             let mut sum = [0f32; 3];
             let mut n = 0;
             for y in py as i64 - r..py as i64 + r {
@@ -796,6 +806,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // With ground images the tiles lie on world multiples of their side, so neighbouring pictures meet.
     let aligned = if input.ground_image.is_some() { [0., 0.] } else { origin };
     let mut tiles = BTreeMap::<(usize, usize, (i64, i64)), Builder>::new();
+    let detail = match (input.ground_detail, input.ground_image) {
+        (Some(dir), Some(_)) => Some(detail::load(dir)?),
+        _ => None,
+    };
+    let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
     let drawn = [
         (0, 0, ribbon.iter()),
         (1, 0, road.iter()),
@@ -805,18 +820,31 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (1, 2, far_ring.iter()),
     ];
     for (material, ring, triangles) in drawn {
-        let size = RINGS[ring].0;
+        let size = rings(options.near_per_pixel)[ring].0;
         for t in triangles {
             let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
             let cell = (cell(0), cell(1));
             let mut t = *t;
+            let mut corners = None;
+            if material == 1 && ring == 0 && detail.is_some() {
+                corners = Some(detail::corners(&t, detail_origin));
+            }
             if material == 1 && input.ground_image.is_some() {
                 // Planar over the tile's picture, row 0 north.
-                let (side, margin) = image_rect(ring);
+                let (side, margin) = image_rect(ring, options.near_per_pixel);
                 let (e0, n1) = (cell.0 as f64 * size - margin, (cell.1 + 1) as f64 * size + margin);
                 t.uv = t.pos.map(|p| [((p[0] - e0) / side) as f32, ((n1 - p[1]) / side) as f32]);
             }
-            tiles.entry((ring, material, cell)).or_default().add(&t, None, origin, true);
+            tiles
+                .entry((ring, material, cell))
+                .or_insert_with(|| {
+                    if corners.is_some() {
+                        Builder::shaded(DETAIL_PERIOD as f32)
+                    } else {
+                        Builder::default()
+                    }
+                })
+                .add(&t, corners.as_ref(), origin, true);
         }
     }
     let mut drawn_triangles = 0;
@@ -824,7 +852,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for (m, colour) in [ROAD_COLOUR, GROUND_COLOUR].into_iter().enumerate() {
         let (file, transparent) = match (m, input.road_texture) {
             (0, Some(dir)) => {
-                let measured = input.ground_image.and_then(|(image, _)| road_colour(&line, image));
+                let measured =
+                    input.ground_image.and_then(|(image, _)| road_colour(&line, image, options.near_per_pixel));
                 let seen = measured.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
                 let target = seen.map(|c| c * road::DAMP);
                 control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));
@@ -838,20 +867,34 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         materials::section(&mut sections, &name, &texture, transparent);
         names.push(name);
     }
+    let detail_names = match &detail {
+        Some(d) => Some(d.put(&mut bank)?),
+        None => None,
+    };
     let mut ground_images = 0;
     for ((ring, material, cell), builder) in &tiles {
         control.check()?;
         let mut name = &names[*material];
         let own;
         if let (1, Some((image, _))) = (material, input.ground_image) {
-            let size = RINGS[*ring].0;
-            let (side, margin) = image_rect(*ring);
-            let pixels = (side / RINGS[*ring].1) as u32;
+            let size = rings(options.near_per_pixel)[*ring].0;
+            let (side, margin) = image_rect(*ring, options.near_per_pixel);
+            let pixels = (side / rings(options.near_per_pixel)[*ring].1) as u32;
             let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
             if let Some((w, h, rgba)) = image(corner, side, pixels) {
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
                 own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
-                materials::section(&mut sections, &own, &texture, false);
+                let layers = match (&detail_names, *ring) {
+                    (Some(names), 0) => Some(detail::layers(&texture, names)),
+                    _ => None,
+                };
+                materials::section_with(
+                    &mut sections,
+                    &own,
+                    &texture,
+                    false,
+                    &materials::Extras { layers, ..Default::default() },
+                );
                 names.push(own.clone());
                 name = &own;
                 ground_images += 1;
@@ -1026,6 +1069,7 @@ mod tests {
             ground_image: None,
             trees: None,
             road_texture: None,
+            ground_detail: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
