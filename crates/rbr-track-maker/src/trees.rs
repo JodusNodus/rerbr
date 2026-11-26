@@ -457,10 +457,21 @@ impl Corridor {
     }
 }
 
-/// Drops the trees whose crown centre lies within `road_half_width + 1` m of the line.
+/// Drops the trees whose crown centre lies within `road_half_width + 1` m of the line, and the shrubs (hedges and scrub
+/// grow at the road's edge) within [`SHRUB_CLEARANCE`] m.
 pub fn off_road(trees: Vec<TreePlacement>, line: &[[f64; 2]], road_half_width: f64) -> Vec<TreePlacement> {
-    trees.into_iter().filter(|t| distance_to(line, t.e, t.n) > road_half_width + 1.).collect()
+    trees
+        .into_iter()
+        .filter(|t| {
+            let clearance =
+                if t.kind == Kind::Shrub { road_half_width - SHRUB_CLEARANCE } else { road_half_width + 1. };
+            distance_to(line, t.e, t.n) > clearance
+        })
+        .collect()
 }
+
+/// A shrub's centre lies this many metres inside the road's half width at the least (3 m for 4.5).
+pub const SHRUB_CLEARANCE: f64 = 1.5;
 
 /// The trees within `half_width` of `line` (EPSG:3812 points) from the LAZ `tiles`, off the road (see [`off_road`]).
 /// The corridor is processed in 250 m blocks, reading a tile when a block first needs it and dropping it once none
@@ -659,5 +670,9 @@ mod tests {
         let line = [[0., 0.], [100., 0.]];
         let kept = off_road(vec![tree(50., 0.), tree(50., 5.), tree(50., 5.6), tree(150., 0.)], &line, 4.5);
         assert_eq!(kept.iter().map(|t| (t.e, t.n)).collect::<Vec<_>>(), vec![(50., 5.6), (150., 0.)]);
+        // A hedge grows closer: shrubs are dropped within 3 m of the line, not 5.5.
+        let shrub = |n| TreePlacement { kind: Kind::Shrub, ..tree(50., n) };
+        let kept = off_road(vec![shrub(2.5), shrub(3.5), shrub(5.)], &line, 4.5);
+        assert_eq!(kept.iter().map(|t| t.n).collect::<Vec<_>>(), vec![3.5, 5.]);
     }
 }

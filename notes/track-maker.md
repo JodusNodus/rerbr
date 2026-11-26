@@ -218,6 +218,22 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   km 7.8-8.8 +18 k drawn (319 k -> 337 k); whole stage +249 k (1.625 M -> 1.874 M); frame statistics per view +4 k (400, 2400) to +71 k (full stage,
   at 6000). Shots (400, 2400 km stage, 400/3000/6000 full): scrub on the cut banks and verge, willow-like, dark olive; the video's understory
   is denser (hedge wall under the crowns). Unverified: cars on the verge, hedge walls in villages (whole stage), the game's own lighting.
+- Dense bushes and hedges (2026-11-26): `shrub_02`'s cards were one thin willow sapling (a few % of the card's texels), read as twiggy weeds.
+  `treeset::bushy` rebuilds each view of the atlas as 7 overlapping copies of the other views (mirrored, 0.7-0.85 scale, shifted +-85 texels,
+  back to front) and dilates the foliage 2 texels (colour x0.8): a leafy mass, same 8 triangles. Compared in shots on km 7.8-8.8: plain cards,
+  bushy `shrub_02` (chosen: dense olive-brown mass like the video's scrub), `fir_sapling` a-c (CC0, downloaded, not used: dark conifer saplings,
+  the verge there is deciduous; bushy copies of them became flat green boxes). Hedges: the elongation rule (axis ratio > 4 in a 3 m disc)
+  dropped every narrow clipped hedge. Evidence (km 3.3-5.8 and the village at 4.0, LiDAR beside the SPW ortho): class 0/4 returns at 0.5-3 m
+  on a hedge row number 60-160 in the 3 m disc (11-34 a metre, 1.5-1.9 m tall, 1 m wide, 40-60 % first-of-many returns), the strays on
+  elongated seeds (flight-line dots, wire, fence runs) 0-15 (the histogram over 1500 seeds is bimodal: peak at 5-10, hedges 125-160, a thin
+  valley between); classes do not tell them apart (hedges are class 0 or 4, walls of yards class 4 too), nor does the return number. Rule:
+  an elongated seed with >= 30 returns in the disc is a hedge, placed on the mean of the returns within 1.5 m, 0.9 m apart from any shrub
+  (the 1 m grid makes it about a metre), height the highest return, radius 0.9-1.5 from the width (3.46 sigma across). Wider hedges (> 2 m, most
+  road hedges) were never dropped: their seeds pass the ratio. Shrubs also keep 3 m from the line (trees 5.5): road hedges stand at 3-4 m
+  (`SHRUB_CLEARANCE`). Counts: km 7.8-8.8 2240 -> 2534 shrubs, km 2.8-4.0 (fields) 3417 -> 4069; seeds are limited by the returns, not the spacing
+  (spacing 1.4 gave the same count, >= 2 returns +29 % with no visible change). Drawn triangles do not change by more than +0.2 k to +4 k a view
+  (frame statistics 1.73 M at 400, 2.61 M at 2400, 4.36 M at 3400; 8.6-10.7 ms drawn only), the bushy cards are the same 8 triangles.
+  Not done: near models for shrubs (the model path needs one 600-voxel model per bush at thousands of bushes: not cheap).
 
 ## Pipeline
 
