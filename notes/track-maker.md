@@ -269,7 +269,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   the whole tree, so the bole was too long; a tree is now enlarged by `(1 - start) / (1 - base)` and sunk until its top is at the LiDAR height,
   the foliage starting at 0.3 of the tree (broadleaf) or 0.12 (conifer, `CROWN_START`); width follows the crown as before, range now
   0.5-1.5. Whole stage 1 908 974 drawn triangles (as before); frame statistics, TM_chevron to this build: 1.55 M to 1.56 M (400), 2.18 to
-  2.28 M (2400), 1.25 to 1.25 M (5000), 1.80 to 2.21 M (8400, the hedge and shrub trees of staging too), drawn only 1.3-1.5 to 1.9-2.4 ms
+  2.28 M (2400), 1.25 to 1.25 M (5000), 1.80 to 2.21 M (8400; TM_chevron was built from an older tree set), drawn only 1.3-1.5 to 1.9-2.4 ms
   (draws 1145 to 1606 at 400: more materials). Shots: yellow, orange and olive broadleaves, spruce and pine stands, crowns to
   mid-height; the video's forest is still denser and duller (the render's sun is bright, the video's sky overcast).
 
