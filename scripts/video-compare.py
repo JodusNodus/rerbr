@@ -119,6 +119,8 @@ def main():
     ap.add_argument("--pitch", type=float, default=16.5, help="camera tilt up from the road's slope (deg)")
     ap.add_argument("--fov", type=float, default=100, help="horizontal FOV (deg)")
     ap.add_argument("--clock", default="14:00")
+    ap.add_argument("--enhance", default="all", help="the viewer's --enhance (lighting); the sky, clouds and weather\n"
+                    "only draw under it (default all; '' for none)")
     ap.add_argument("--viewer-arg", action="append", default=[],
                     help="passed to the viewer, repeatable (e.g. --viewer-arg=--clouds --viewer-arg=heavy); renders are\n"
                     "cached by name in --out, so use a fresh --out when changing it")
@@ -156,7 +158,7 @@ def main():
         for o in offs:
             s = min(max(d + o, 0), smax)
             rf = a.out / "work" / f"r{name}{o:+.0f}.png"
-            render(a.viewer, stage, camera(D, s, a.height, a.pitch), a.fov, rf, a.clock, a.viewer_arg)
+            render(a.viewer, stage, camera(D, s, a.height, a.pitch), a.fov, rf, a.clock, (["--enhance", a.enhance] if a.enhance else []) + a.viewer_arg)
             scores[o] = float((sv * signature(rf)).sum())
         best = max(scores, key=scores.get)
         rf = a.out / "work" / f"r{name}{best:+.0f}.png"
@@ -167,7 +169,7 @@ def main():
 
     with ThreadPoolExecutor(a.jobs) as ex:
         results = list(ex.map(one, ds))
-    json.dump({"stage": str(stage), "height": a.height, "pitch": a.pitch, "fov": a.fov, "clock": a.clock, "viewer_args": a.viewer_arg,
+    json.dump({"stage": str(stage), "height": a.height, "pitch": a.pitch, "fov": a.fov, "clock": a.clock, "enhance": a.enhance, "viewer_args": a.viewer_arg,
                "frames": [r for r, _ in results]}, open(a.out / "compare.json", "w"), indent=1)
     if not a.no_contact:
         per, cols, cw = 16, 4, 400
