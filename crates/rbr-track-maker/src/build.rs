@@ -1126,11 +1126,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let name = format!("tm\\r{k}");
             let light = materials::Extras { light: Some([gain as f32; 2]), ..Default::default() };
             materials::section_with(&mut sections, &name, &by_level[&key.1], true, &light);
+            names.push(name.clone());
             extra_names.insert(ROAD_VARIANT + k, name);
         }
         if !marks.is_empty() {
             let texture = bank.put(road::paint(), "dds")?;
             materials::section_with(&mut sections, "tm\\paint", &texture, true, &materials::Extras::default());
+            names.push("tm\\paint".to_owned());
             extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
         }
     }

@@ -143,7 +143,7 @@ fn base(rgba: &[u8], w: u32, h: u32) -> Vec<[f64; 3]> {
 /// A leaf-litter colour (dull, damp): the brown, ochre and rust of beech and oak on a wet road.
 fn leaf(r: f64) -> [f64; 3] {
     const PALETTE: [[f64; 3]; 5] =
-        [[0.20, 0.12, 0.06], [0.28, 0.18, 0.07], [0.33, 0.25, 0.09], [0.16, 0.11, 0.07], [0.38, 0.22, 0.08]];
+        [[0.15, 0.11, 0.07], [0.20, 0.15, 0.08], [0.25, 0.19, 0.09], [0.12, 0.09, 0.06], [0.27, 0.17, 0.08]];
     PALETTE[((r * 5.) as usize).min(4)]
 }
 
@@ -241,8 +241,8 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32) -> Result<Vec<u8>
                 let (cx, cy) = (i64::from(x / 16), i64::from(y / 16));
                 let lx = f64::from(x % 16) - 7.5 + 6. * (rnd(10, cx, cy) - 0.5);
                 let ly = f64::from(y % 16) - 7.5 + 6. * (rnd(11, cx, cy) - 0.5);
-                let near = 0.25 * (-e / 0.3).exp() * noise(12, u * 4., v * 3., 4, long * 3);
-                let density = litter * (1.2 * (-e / 0.10).exp() + 0.06 + near);
+                let near = 0.12 * (-e / 0.3).exp() * noise(12, u * 4., v * 3., 4, long * 3);
+                let density = litter * (1.2 * (-e / 0.10).exp() + 0.015 + near);
                 let size = 3.5 + 4. * rnd(13, cx, cy);
                 let tilt = rnd(14, cx, cy) * TAU;
                 let (ax, ay) = (lx * tilt.cos() + ly * tilt.sin(), -lx * tilt.sin() + ly * tilt.cos());
@@ -274,8 +274,8 @@ pub fn paint() -> Vec<u8> {
             let across = smooth(0., 0.14, u.min(1. - u));
             let blot = noise(21, u * 3., v * 10., 3, 10) * 0.6 + noise(22, u * 12., v * 40., 12, 40) * 0.4;
             let speck = noise(23, u * 24., v * 128., 24, 128);
-            let alpha = across * smooth(0.28, 0.5, blot) * (1. - 0.6 * smooth(0.7, 0.85, speck)) * 0.85;
-            let tone = 0.62 + 0.2 * noise(24, u * 6., v * 20., 6, 20);
+            let alpha = across * smooth(0.38, 0.62, blot) * (1. - 0.7 * smooth(0.6, 0.8, speck)) * 0.75;
+            let tone = 0.48 + 0.16 * noise(24, u * 6., v * 20., 6, 20);
             let o = ((y * W + x) * 4) as usize;
             rgba[o..o + 3].copy_from_slice(&[(tone * 255.) as u8, (tone * 252.) as u8, (tone * 238.) as u8]);
             rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round() as u8;
@@ -308,19 +308,5 @@ mod tests {
         for side in 0..2 {
             assert!((wander(side, 0.) - wander(side, 1.)).abs() < 1e-9);
         }
-    }
-}
-
-#[cfg(test)]
-mod scratch {
-    #[test]
-    #[ignore]
-    fn dump() {
-        let dir = std::path::Path::new("/home/thomas/rerbr-tracks/assets/polyhaven/asphalt_02");
-        for (n, l) in [("a", 0.1f32), ("b", 0.9)] {
-            std::fs::write(format!("/tmp/rl/tex_{n}.dds"), super::texture_long(dir, [0.37, 0.38, 0.38], l).unwrap())
-                .unwrap();
-        }
-        std::fs::write("/tmp/rl/paint.dds", super::paint()).unwrap();
     }
 }
