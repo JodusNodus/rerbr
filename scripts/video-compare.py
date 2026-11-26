@@ -52,11 +52,11 @@ def camera(D, s, height, pitch):
     return [x, z + height, y, *f]
 
 
-def render(viewer, stage, cam, fov, out, clock):
+def render(viewer, stage, cam, fov, out, clock, extra=()):
     if out.exists():
         return
     cmd = [str(viewer), f"{stage}/track-1_M", "--camera", ",".join(f"{v:.3f}" for v in cam), "--size", f"{W}x{H}",
-           "--fov", f"{fov:g}", "--clock", clock, "--no-hud", "--screenshot", str(out)]
+           "--fov", f"{fov:g}", "--clock", clock, "--no-hud", "--screenshot", str(out), *extra]
     r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=900)
     if r.returncode or not out.exists():
         sys.exit(f"viewer failed for {out.name}: {r.stderr[-400:]}")
@@ -119,6 +119,9 @@ def main():
     ap.add_argument("--pitch", type=float, default=16.5, help="camera tilt up from the road's slope (deg)")
     ap.add_argument("--fov", type=float, default=100, help="horizontal FOV (deg)")
     ap.add_argument("--clock", default="14:00")
+    ap.add_argument("--viewer-arg", action="append", default=[],
+                    help="passed to the viewer, repeatable (e.g. --viewer-arg=--clouds --viewer-arg=heavy); renders are\n"
+                    "cached by name in --out, so use a fresh --out when changing it")
     ap.add_argument("--viewer", type=Path, default=ROOT / "target/release/viewer")
     ap.add_argument("--no-contact", action="store_true")
     a = ap.parse_args()
@@ -153,7 +156,7 @@ def main():
         for o in offs:
             s = min(max(d + o, 0), smax)
             rf = a.out / "work" / f"r{name}{o:+.0f}.png"
-            render(a.viewer, stage, camera(D, s, a.height, a.pitch), a.fov, rf, a.clock)
+            render(a.viewer, stage, camera(D, s, a.height, a.pitch), a.fov, rf, a.clock, a.viewer_arg)
             scores[o] = float((sv * signature(rf)).sum())
         best = max(scores, key=scores.get)
         rf = a.out / "work" / f"r{name}{best:+.0f}.png"
@@ -164,7 +167,7 @@ def main():
 
     with ThreadPoolExecutor(a.jobs) as ex:
         results = list(ex.map(one, ds))
-    json.dump({"stage": str(stage), "height": a.height, "pitch": a.pitch, "fov": a.fov, "clock": a.clock,
+    json.dump({"stage": str(stage), "height": a.height, "pitch": a.pitch, "fov": a.fov, "clock": a.clock, "viewer_args": a.viewer_arg,
                "frames": [r for r, _ in results]}, open(a.out / "compare.json", "w"), indent=1)
     if not a.no_contact:
         per, cols, cw = 16, 4, 400
