@@ -1,10 +1,10 @@
 //! Walls, fences and guard rails beside the road from OpenStreetMap (`osm::fetch_barriers`), which the LiDAR cannot
 //! tell from a hedge (`notes/track-maker.md`): a stone wall, a wire fence and a bush row are all class 0 returns.
-//! - Walls (`wall`, `retaining_wall`, `city_wall`) are extruded strips, their height OSM's `height`, else the median of
+//! - Walls (`wall`, `retaining_wall`, `city_wall`) are extruded strips, their height OSM's `height`, else the lower quartile of
 //!   the shrubs they replace (the hedge-like returns on them), else [`WALL`] / [`RETAINING`] / [`CITY`] metres.
 //! - Fences are posts every [`FENCE_STEP`] m and three wires; guard rails are posts every 4 m and a W-beam at 0.55-0.85 m.
 //! - Hedges are not drawn: shrubs are filled along them where the LiDAR's have gaps.
-//! - Anything within [`CLEARANCE`] m of the paved strip is left out; walls and guard rails within
+//! - Anything within [`CLEARANCE`] m of the paved strip is moved out of it (up to [`SNAP`] m in) or left out; walls and guard rails within
 //!   [`COLLIDE_REACH`] m of the driveline collide; posts and wires never.
 use crate::deck::{quad, P};
 use crate::lines::tube;
@@ -16,12 +16,14 @@ use std::collections::HashMap;
 pub use crate::lines::COLLIDE_REACH;
 /// A barrier stands at least this far (m) outside the road's paved strip.
 pub const CLEARANCE: f64 = 0.3;
+/// ... and one mapped up to this far (m) inside the strip is moved out to it.
+const SNAP: f64 = 2.;
 /// Default heights (m) when neither OSM nor the shrubs say.
 const WALL: f64 = 1.2;
 const RETAINING: f64 = 1.5;
 const CITY: f64 = 2.;
 /// Shrubs this close (m) to a wall or fence are the barrier's own returns.
-pub const SHRUB_REACH: f64 = 1.;
+pub const SHRUB_REACH: f64 = 2.5;
 const FENCE_STEP: f64 = 2.5;
 const RAIL_STEP: f64 = 2.;
 const WIRES: [f64; 3] = [0.45, 0.8, 1.15];
@@ -83,7 +85,7 @@ pub fn drop_shrubs(placements: &mut Vec<TreePlacement>, ways: &mut [Way]) -> usi
         let w = &mut ways[i];
         if w.height.is_none() && w.kind != Barrier::Fence && heights.len() >= 3 {
             heights.sort_by(f64::total_cmp);
-            w.height = Some(heights[heights.len() / 2].clamp(0.8, 2.5));
+            w.height = Some(heights[heights.len() / 4].clamp(0.8, 2.));
         }
     }
     before - placements.len()
@@ -185,6 +187,25 @@ fn post(out: &mut Vec<Triangle>, p: P, height: f64, radius: f64) {
     tube(out, [p[0], p[1], p[2] - 0.15], [p[0], p[1], p[2] + height], radius, radius * 0.8, 4, false, None);
 }
 
+/// A point mapped on the paved strip's edge, or a little inside it (the fitted road and OSM disagree by a metre or
+/// two), is moved out to [`CLEARANCE`]; one deeper in is dropped.
+fn settle(p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64) -> Option<[f64; 2]> {
+    let c = clear(p[0], p[1]);
+    if c >= CLEARANCE {
+        return Some(p);
+    }
+    if c < -SNAP {
+        return None;
+    }
+    let g = [clear(p[0] + 0.5, p[1]) - clear(p[0] - 0.5, p[1]), clear(p[0], p[1] + 0.5) - clear(p[0], p[1] - 0.5)];
+    let l = g[0].hypot(g[1]);
+    if l < 1e-6 {
+        return None;
+    }
+    let k = (CLEARANCE - c) / l;
+    Some([p[0] + g[0] * k, p[1] + g[1] * k])
+}
+
 /// The barriers of `ways` on `ground`: `clear(e, n)` is a point's distance outside the paved strip, `reach(e, n)` its
 /// distance to the driveline; collision faces carry surface `wall`.
 pub fn build(
@@ -203,7 +224,10 @@ pub fn build(
         };
         let points: Vec<Option<P>> = stations(&w.line, step)
             .into_iter()
-            .map(|p| ground(p[0], p[1]).filter(|_| clear(p[0], p[1]) >= CLEARANCE).map(|z| [p[0], p[1], z]))
+            .map(|p| {
+                let p = settle(p, clear)?;
+                ground(p[0], p[1]).map(|z| [p[0], p[1], z])
+            })
             .collect();
         let near = |a: P, b: P| reach((a[0] + b[0]) / 2., (a[1] + b[1]) / 2.) <= COLLIDE_REACH;
         for (i, p) in points.iter().enumerate() {

@@ -716,7 +716,7 @@ fn keep_under_band(t: &mut Triangle, settled: [bool; 3], band: &Grid) {
 const POLE_COLOUR: [f32; 4] = [0.40, 0.36, 0.32, 1.];
 const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
 /// Walls: the buildings' grey-brown schist.
-const STONE_COLOUR: [f32; 4] = [0.46, 0.43, 0.38, 1.];
+const STONE_COLOUR: [f32; 4] = [0.62, 0.59, 0.54, 1.];
 /// Walls, fences and guard rails are drawn within this distance (m) of the driveline.
 const BARRIER_DRAW: f64 = 150.;
 const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];

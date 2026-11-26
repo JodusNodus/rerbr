@@ -309,6 +309,16 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   (draws 1145 to 1606 at 400: more materials). Shots: yellow, orange and olive broadleaves, spruce and pine stands, crowns to
   mid-height; the video's forest is still denser and duller (the render's sun is bright, the video's sky overcast).
 
+- Barriers (`osm::fetch_barriers`, `barriers`; `build --barriers osm`, 2026-11-26): OSM `barrier=wall|retaining_wall|city_wall|fence|hedge|guard_rail`
+  ways within 120 m of the route, one Overpass query per 1 km square kept as `<cache>/osm/barriers_<E>_<N>.json` (buildings' files untouched).
+  Chevron's OSM holds almost none: 31 ways (3 walls, 9 fences, 19 hedges, 0 guard rails), 8 within 15 m: the cemetery wall at 0.2-0.3 km (3
+  ways, 2-4 m from the line, left out of the fitted strip by up to 2 m: points up to 2 m inside the strip are moved out to 0.3 m, deeper ones
+  dropped) and one fence at 12.45 km; the video's wire fences and the 8.5 km guard rail are not mapped. Walls are strips (OSM `height`, else
+  the lower quartile of the shrubs they replace, 0.8-2 m, else 1.2 m; retaining 1.5, city 2), fences posts every 2.5 m with three ribbons, guard
+  rails posts and a 0.3 m beam at 0.55 m; walls and guard rails within 15 m collide (ground id), posts and wires not. Shrubs within 2.5 m of a
+  wall or fence way are dropped (177 on Chevron; 1 m left the hedge standing: the fit puts walls 1-2 m off), a shrub every 1.2 m is added along
+  hedge ways 3-60 m from the line where none stands (265). Whole stage: +7.8 k drawn triangles (1.9363 M), probe and autopilot unchanged
+  (finish 901.632 s, creases p99 0.88/0.85 deg). Walls are one flat stone colour, unlit-looking from the road; no texture yet.
 - Buildings (`osm`, `buildings`; `build --buildings osm|osm+lidar --lidar DIR [--building-reach M]`, 2026-11-26): OSM ways and
   single-outer relations tagged `building` from Overpass (GET, User-Agent `rerbr-track-maker`, 1 km squares of the stage frame within the
   reach, default 200 m = the ground's reach; kept as `<cache>/osm/buildings_<E>_<N>.json`, retried on 502; ODbL credit in the
