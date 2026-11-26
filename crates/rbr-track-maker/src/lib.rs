@@ -25,6 +25,7 @@ pub mod geo;
 pub mod gltf;
 pub mod lidar;
 pub mod ortho;
+pub mod paved;
 pub mod pmtiles;
 pub mod profile;
 pub mod road;

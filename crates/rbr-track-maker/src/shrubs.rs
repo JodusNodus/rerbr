@@ -251,6 +251,7 @@ mod tests {
                     n: ORIGIN[1] + f64::from(j) + 0.5,
                     z: 300.,
                     class: lidar::GROUND,
+                    intensity: 0,
                 });
             }
         }
@@ -262,6 +263,7 @@ mod tests {
                     n: n + r * a.sin(),
                     z: 300. + 0.6 + 1.4 * f64::from(k % 5) as f32 / 5.,
                     class: lidar::UNCLASSIFIED,
+                    intensity: 0,
                 });
             }
         }
@@ -272,6 +274,7 @@ mod tests {
                     n: ORIGIN[1] + 70.,
                     z: 301.1,
                     class: lidar::UNCLASSIFIED,
+                    intensity: 0,
                 });
             }
         }
@@ -282,6 +285,7 @@ mod tests {
                     n: ORIGIN[1] + 25.5,
                     z: 306.,
                     class: lidar::OFF_GROUND,
+                    intensity: 0,
                 });
             }
         }

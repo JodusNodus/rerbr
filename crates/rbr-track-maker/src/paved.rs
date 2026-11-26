@@ -1,0 +1,263 @@
+//! The paved strip found in the point cloud: asphalt returns are darker than grass in the laser's intensity.
+use crate::lidar;
+use rbr_btb_writer::road::Line;
+use std::collections::HashMap;
+
+const CELL: f64 = 4.;
+/// Cross-sections reach this far either side, binned every [`ACROSS`], metres.
+pub const REACH: f64 = 8.;
+pub const ACROSS: f64 = 0.25;
+
+/// Ground returns (class 2) near a line: easting, northing, intensity, in 4 m cells.
+pub struct Cloud {
+    cells: HashMap<(i64, i64), Vec<[f64; 3]>>,
+}
+
+impl Cloud {
+    pub fn load(tiles: &[std::path::PathBuf], line: &Line, margin: f64) -> Result<Cloud, String> {
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in &line.points {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k] - margin);
+                hi[k] = hi[k].max(p[k] + margin);
+            }
+        }
+        let area = [lo[0], lo[1], hi[0], hi[1]];
+        let mut cells: HashMap<(i64, i64), Vec<[f64; 3]>> = HashMap::new();
+        for tile in tiles {
+            let t = lidar::bounds(tile)?;
+            if t[0] < area[2] && t[2] > area[0] && t[1] < area[3] && t[3] > area[1] {
+                for p in lidar::read(tile, area, |p| p.class == lidar::GROUND)? {
+                    let c = ((p.e / CELL).floor() as i64, (p.n / CELL).floor() as i64);
+                    cells.entry(c).or_default().push([p.e, p.n, f64::from(p.intensity)]);
+                }
+            }
+        }
+        Ok(Cloud { cells })
+    }
+
+    /// The returns within `along` of `s` on `line` and `REACH` across it, as (offset left of travel, intensity).
+    pub fn section(&self, line: &Line, s: f64, along: f64) -> Vec<(f64, f64)> {
+        let (p, t) = line.sample(s);
+        let l = t[0].hypot(t[1]).max(1e-9);
+        let (d, n) = ([t[0] / l, t[1] / l], [-t[1] / l, t[0] / l]);
+        let r = along.hypot(REACH);
+        let mut out = Vec::new();
+        for i in ((p[0] - r) / CELL).floor() as i64..=((p[0] + r) / CELL).floor() as i64 {
+            for j in ((p[1] - r) / CELL).floor() as i64..=((p[1] + r) / CELL).floor() as i64 {
+                for q in self.cells.get(&(i, j)).into_iter().flatten() {
+                    let v = [q[0] - p[0], q[1] - p[1]];
+                    let (a, x) = (v[0] * d[0] + v[1] * d[1], v[0] * n[0] + v[1] * n[1]);
+                    if a.abs() <= along && x.abs() <= REACH {
+                        out.push((x, q[2]));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+use crate::profile::{smoothed, STATION};
+/// A section pools the returns this far along either side of its station, metres.
+const ALONG: f64 = 3.;
+/// Each bin takes the returns within this far either side of its centre, metres.
+const BIN: f64 = 0.375;
+const MIN_RETURNS: usize = 3;
+/// The strip needs this much intensity contrast against the verge, in the laser's units (asphalt about 800-950, grass
+/// 1100-1250 at Chevron; both move a few hundred between flights).
+const CONTRAST: f64 = 180.;
+/// The asphalt level is this quantile of the bins within [`CORE`] of the line; the verge's the [`VERGE`] quantile of all.
+const CORE: f64 = 2.5;
+const ASPHALT: f64 = 0.25;
+const VERGE: f64 = 0.85;
+/// The strip is narrower than this at least and may skip this many missing or bright bins.
+const NARROWEST: f64 = 1.5;
+const GAP: usize = 2;
+/// The strip is no wider than this, metres.
+const WIDEST: f64 = 9.;
+
+/// The paved strip at a station: its edges' offsets from the line (left of travel positive), if found.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
+    pub s: f64,
+    pub edges: Option<(f64, f64)>,
+}
+
+fn quantile(values: &mut [f64], q: f64) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values[((values.len() - 1) as f64 * q).round() as usize]
+}
+
+/// The paved strip of one cross-section of `(offset, intensity)` returns: the run of bins darker than half way between
+/// the asphalt's level (near the line) and the verge's, nearest the line.
+pub fn strip(section: &[(f64, f64)]) -> Option<(f64, f64)> {
+    let count = (2. * REACH / ACROSS).round() as usize + 1;
+    let at = |i: usize| -REACH + i as f64 * ACROSS;
+    let level: Vec<Option<f64>> = (0..count)
+        .map(|i| {
+            let mut v: Vec<f64> = section.iter().filter(|p| (p.0 - at(i)).abs() <= BIN).map(|p| p.1).collect();
+            (v.len() >= MIN_RETURNS).then(|| quantile(&mut v, 0.5))
+        })
+        .collect();
+    let mut core: Vec<f64> = (0..count).filter(|&i| at(i).abs() <= CORE).filter_map(|i| level[i]).collect();
+    let mut all: Vec<f64> = level.iter().flatten().copied().collect();
+    if core.len() < 4 || all.len() < count / 2 {
+        return None;
+    }
+    let (asphalt, verge) = (quantile(&mut core, ASPHALT), quantile(&mut all, VERGE));
+    if verge - asphalt < CONTRAST {
+        return None;
+    }
+    let threshold = (asphalt + verge) / 2.;
+    // Runs of dark bins, bridging up to GAP bins that are bright; a run must hold a bin with returns.
+    let mut best: Option<(f64, f64, f64)> = None;
+    let mut i = 0;
+    while i < count {
+        if level[i].is_none_or(|v| v >= threshold) {
+            i += 1;
+            continue;
+        }
+        let (mut j, mut gap) = (i, 0);
+        let mut last = i;
+        while j + 1 < count && gap <= GAP {
+            j += 1;
+            if level[j].is_some_and(|v| v < threshold) {
+                last = j;
+                gap = 0;
+            } else {
+                gap += 1;
+            }
+        }
+        let (lo, hi) = (at(i) - ACROSS / 2., at(last) + ACROSS / 2.);
+        let width = hi - lo;
+        if width >= NARROWEST {
+            let distance = if (lo..=hi).contains(&0.) { 0. } else { lo.abs().min(hi.abs()) };
+            if best.is_none_or(|b| distance < b.0) {
+                best = Some((distance, lo, hi));
+            }
+        }
+        i = last + 1;
+    }
+    best.filter(|b| b.2 - b.1 <= WIDEST).map(|b| (b.1, b.2))
+}
+
+/// The paved strip along `line` at every [`STATION`], from the ground returns of `cloud`.
+pub fn along(cloud: &Cloud, line: &Line) -> Vec<Strip> {
+    let length = line.length();
+    let count = (length / STATION).ceil() as usize;
+    (0..=count)
+        .map(|k| {
+            let s = (k as f64 * STATION).min(length);
+            Strip { s, edges: strip(&cloud.section(line, s, ALONG)) }
+        })
+        .collect()
+}
+
+/// The strips' edges are smoothed along the road: a running median over this many stations, then a Gaussian of this
+/// sigma, metres.
+const MEDIAN: usize = 11;
+const SIGMA: f64 = 4.;
+/// The driveline's wheel tracks (0.75 m either side) stay on the road: it reaches this far each side of the line, and
+/// is at least [`NARROWEST_ROAD`] wide, so a car always fits.
+const WHEELS: f64 = 1.;
+pub const NARROWEST_ROAD: f64 = 2.8;
+
+/// The road's two edges at each station (offsets right and left of the line, negative then positive), smoothed along
+/// the road; where none were found the edges' medians over the whole stretch.
+pub fn extents(strips: &[Strip]) -> [Vec<f64>; 2] {
+    let side = |k: usize| -> Vec<f64> {
+        let found: Vec<Option<f64>> = strips.iter().map(|s| s.edges.map(|e| [e.0, e.1][k])).collect();
+        let mut known: Vec<f64> = found.iter().flatten().copied().collect();
+        let fallback = if known.is_empty() { [-2.25, 2.25][k] } else { quantile(&mut known, 0.5) };
+        smoothed(&found, fallback, MEDIAN, SIGMA)
+    };
+    let (mut right, mut left) = (side(0), side(1));
+    for (lo, hi) in right.iter_mut().zip(&mut left) {
+        (*lo, *hi) = (lo.min(-WHEELS), hi.max(WHEELS));
+        let grow = ((NARROWEST_ROAD - (*hi - *lo)) / 2.).max(0.);
+        (*lo, *hi) = (*lo - grow, *hi + grow);
+    }
+    [right, left]
+}
+
+/// `extents` (one per station) at each of the line's points, by arc length.
+pub fn at_points(line: &Line, extents: &[Vec<f64>; 2]) -> [Vec<f64>; 2] {
+    let at = |s: f64, k: usize| {
+        let x = (s / STATION).clamp(0., (extents[k].len() - 1) as f64);
+        let (i, f) = (x.floor() as usize, x.fract());
+        extents[k][i] * (1. - f) + extents[k][(i + 1).min(extents[k].len() - 1)] * f
+    };
+    [0, 1].map(|k| line.at.iter().map(|&s| at(s, k)).collect())
+}
+
+/// A CSV of the strips, `s,x,y,tx,ty,right,left` (offsets blank where none), for overlays on the imagery.
+pub fn dump(line: &Line, strips: &[Strip], out: &std::path::Path) -> Result<(), String> {
+    let mut text = String::new();
+    for st in strips {
+        let (p, t) = line.sample(st.s);
+        let (l, r) = st.edges.unzip();
+        let cell = |v: Option<f64>| v.map_or(String::new(), |v| format!("{v:.3}"));
+        text.push_str(&format!(
+            "{:.0},{:.2},{:.2},{:.4},{:.4},{},{}\n",
+            st.s,
+            p[0],
+            p[1],
+            t[0],
+            t[1],
+            cell(l),
+            cell(r)
+        ));
+    }
+    std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns every 0.2 m across and 0.5 m along a 100 m straight line along x: asphalt (intensity 850) from `lo` to
+    /// `hi`, grass (1150) elsewhere.
+    fn cloud(lo: f64, hi: f64) -> Cloud {
+        let mut cells: HashMap<(i64, i64), Vec<[f64; 3]>> = HashMap::new();
+        for i in 0..200 {
+            for j in -50..=50 {
+                let (e, n) = (f64::from(i) * 0.5, f64::from(j) * 0.2 + 0.01);
+                let intensity = if (lo..=hi).contains(&n) { 850. } else { 1150. };
+                cells
+                    .entry(((e / CELL).floor() as i64, (n / CELL).floor() as i64))
+                    .or_default()
+                    .push([e, n, intensity]);
+            }
+        }
+        Cloud { cells }
+    }
+
+    fn straight() -> Line {
+        Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 101])
+    }
+
+    #[test]
+    fn the_strip_is_the_dark_run_about_the_line_with_its_offset() {
+        let strips = along(&cloud(-1., 3.), &straight());
+        for s in strips.iter().filter(|s| (10. ..=90.).contains(&s.s)) {
+            let (lo, hi) = s.edges.expect("found");
+            assert!((lo + 1.).abs() < 0.4 && (hi - 3.).abs() < 0.4, "{lo} {hi} at {}", s.s);
+        }
+    }
+
+    #[test]
+    fn no_contrast_finds_no_strip_and_extents_hold_a_car() {
+        let strips = along(&cloud(100., 101.), &straight());
+        assert!(strips.iter().all(|s| s.edges.is_none()));
+        let [lo, hi] = extents(&strips);
+        assert!(lo.iter().zip(&hi).all(|(l, h)| h - l >= NARROWEST_ROAD && *l <= -WHEELS && *h >= WHEELS));
+    }
+
+    #[test]
+    fn a_narrow_strip_is_widened_to_fit_a_car_and_the_wheel_tracks() {
+        let strips: Vec<Strip> = (0..50).map(|k| Strip { s: f64::from(k) * 2., edges: Some((0.2, 1.5)) }).collect();
+        let [lo, hi] = extents(&strips);
+        assert!(lo.iter().zip(&hi).all(|(l, h)| *l <= -WHEELS + 1e-9 && *h >= 1.5 - 1e-9 && h - l >= NARROWEST_ROAD));
+    }
+}

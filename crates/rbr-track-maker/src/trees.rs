@@ -602,10 +602,10 @@ mod tests {
             let g = slope(e);
             match top {
                 Some(y) if !(see_through && rng.next() < 0.8) => {
-                    points.push(Point { e, n, z: (g + y) as f32, class: lidar::HIGH_VEGETATION })
+                    points.push(Point { e, n, z: (g + y) as f32, class: lidar::HIGH_VEGETATION, intensity: 0 })
                 }
-                Some(_) => points.push(Point { e, n, z: g as f32, class: lidar::GROUND }),
-                None => points.push(Point { e, n, z: g as f32, class: lidar::GROUND }),
+                Some(_) => points.push(Point { e, n, z: g as f32, class: lidar::GROUND, intensity: 0 }),
+                None => points.push(Point { e, n, z: g as f32, class: lidar::GROUND, intensity: 0 }),
             }
         }
         points
