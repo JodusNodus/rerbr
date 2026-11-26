@@ -76,6 +76,11 @@ impl Builder {
         }
     }
 
+    /// The vertices' positions, in the mesh's axes.
+    pub fn positions(&self) -> &[[f32; 3]] {
+        &self.positions
+    }
+
     /// The mesh as a `.x`; a shaded one carries the layers' coordinates as UV set 1 and its weights as sets 2 and 3.
     pub fn bytes(&self, material: &str) -> Vec<u8> {
         let period = self.period;
@@ -113,6 +118,13 @@ pub fn mesh(
         return Ok(());
     }
     objects.add(&builder.bytes(material), xform, entries)
+}
+
+/// Writes `(geometry, material, objectlist entries)` meshes in order, placed by the `.xform` entry `xform` the caller has
+/// put (`identity` is always there), deflated on every core; the meshes without triangles are left out.
+pub fn meshes(objects: &mut Objects, batch: Vec<(Builder, String, String)>, xform: &str) -> Result<(), String> {
+    let batch: Vec<_> = batch.into_iter().filter(|(b, ..)| !b.triangles.is_empty()).collect();
+    objects.add_all(&batch, xform, |(builder, material, entries)| (builder.bytes(material), entries.clone()))
 }
 
 /// The stage's course: the source line cut to the stretch the stage keeps, its timing in that stretch's arc length, and

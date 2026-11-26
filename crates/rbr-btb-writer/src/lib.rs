@@ -14,3 +14,4 @@ pub mod road;
 pub mod stage;
 pub mod surfaces;
 pub mod textures;
+pub mod trees;

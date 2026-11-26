@@ -121,7 +121,7 @@ physics lives: [physics-map.md](physics-map.md).
 | [`rbr-btb`](../crates/rbr-btb) | BTB stages (experimental): their folders, meshes, the stage files built from them, and their scene | [btb.md](../notes/btb.md) |
 | [`rbr-ac-tracks`](../crates/rbr-ac-tracks) | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import interface (the launcher's Add) | [assetto.md](../notes/assetto.md) |
 | [`rbr-track-maker`](../crates/rbr-track-maker) | real-world stages as BTB stages (experimental): Lambert 2008, Mapterhorn terrain by byte range, one road stretch and its ground built on the shared writer | [track-maker.md](../notes/track-maker.md) |
-| [`rbr-btb-writer`](../crates/rbr-btb-writer) | the BTB stage writing the converters share: textures, meshes, road, pacenotes, collision checks, preparation | [btb.md](../notes/btb.md) |
+| [`rbr-btb-writer`](../crates/rbr-btb-writer) | the BTB stage writing the converters share: textures, meshes, road, pacenotes, trees (cards and instanced models), collision checks, preparation | [btb.md](../notes/btb.md) |
 | [`rbr-standalone`](../crates/rbr-standalone) | the physics process: `--live` steps the car for the viewer, `--boot` checks a recording | [physics.md](../notes/physics.md) |
 | [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) | [engine-model.md](../notes/engine-model.md) |
 | [`rbr-tyre`](../crates/rbr-tyre) | tyre models in place of NGP's sliding model of the contact patch: in development, not released (`--physics experimental-brush` only) | [tyre-model.md](../notes/tyre-model.md) |

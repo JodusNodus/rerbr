@@ -1,0 +1,538 @@
+//! Trees for any front end: a tree is a mesh in the unit space `x, z` in -1..1 and `y` up, given as parts
+//! ([`SourcePart`]), placed by position, size, width and turn ([`Placed`]). Each tree within the draw corridor is drawn as
+//! [`CARDS`] crossed vertical cards, each the tree rendered from one side ([`bake`]), and out to [`model_range`] as the
+//! mesh itself, instanced: one `.xform` of placements for each model and one object for each of its parts ([`write`]).
+use crate::assembly::{self, Builder};
+use crate::bank::TextureZip;
+use crate::control::Control;
+use crate::corridor::Corridor;
+use crate::geometry::{bounds, lod_padding, scenery_tile, Triangle};
+use crate::materials;
+use crate::objects::Objects;
+use crate::textures::{self, Image};
+use std::collections::BTreeMap;
+
+/// Vertical cards drawn for each tree, at equal angles about its axis.
+pub const CARDS: usize = 4;
+/// Side of a card's picture, texels; the cards sit side by side in one texture.
+const VIEW: u32 = 256;
+/// The picture is rendered this many times as large across and averaged down.
+const SUPERSAMPLE: u32 = 2;
+
+/// The least and most metres from a tree within which it is drawn as its whole mesh, the cards beyond: the range at
+/// which its card is as fine as the screen ([`card_range`]) within these. Full models are 3 to 10 k triangles a tree.
+pub const TREE_MODEL_RANGE: (f64, f64) = (40., 100.);
+
+/// The distance from which a tree's card, `VIEW` texels across its width, is no coarser than the screen: 1080 pixels over
+/// a 60 degree view are 935 pixels a metre at 1 m, and a card has `VIEW / span` texels a metre.
+pub fn card_range(span: f64) -> f64 {
+    935. * span / f64::from(VIEW)
+}
+
+/// The metres from `proto` within which it is drawn as its mesh ([`card_range`] within [`TREE_MODEL_RANGE`]).
+pub fn model_range(proto: &Prototype) -> f64 {
+    card_range(proto.span).clamp(TREE_MODEL_RANGE.0, TREE_MODEL_RANGE.1).round()
+}
+
+/// One draw of a tree's mesh, in the unit space (`x, z` in -1..1, `y` up), with its textures.
+#[derive(Debug, Clone)]
+pub struct SourcePart {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u16>,
+    /// The colour; a part without one is drawn a leaf green.
+    pub albedo: Option<Image>,
+    /// A map whose alpha is the cut-out where the albedo has none (Roure's pines keep theirs in the normal map).
+    pub cut: Option<Image>,
+}
+
+/// A tree's cards: the picture, the box of its geometry and its size.
+#[derive(Debug)]
+pub struct Prototype {
+    /// [`CARDS`] views side by side, each [`VIEW`] square.
+    pub atlas: Image,
+    /// Half width of the card in the unit mesh, and its lowest and highest points.
+    pub radius: f32,
+    pub low: f32,
+    pub high: f32,
+    /// Metres of a unit of the mesh across and up, at a `size` of 1.
+    pub width: f64,
+    pub height: f64,
+    /// The tree's width in metres at a `size` of 1.
+    pub span: f64,
+    /// The mesh itself, one model for each of its parts.
+    pub parts: Vec<ModelPart>,
+}
+
+/// One part of a tree's mesh, in the unit mesh's space (`x, z` in -1..1, `y` up), with its own texture.
+#[derive(Debug)]
+pub struct ModelPart {
+    /// The albedo with the lighting's gain on it and the cut-out's alpha ([`Sampler::image`]).
+    pub texture: Image,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u16>,
+}
+
+/// One placed tree, in the stage's frame: `x` east, `y` north, `z` up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed<'a> {
+    /// Which model: the key [`write`]'s loader is asked for.
+    pub model: &'a str,
+    pub position: [f64; 3],
+    /// Multiplies the tree's metres.
+    pub size: f64,
+    /// Multiplies its width only.
+    pub width: f64,
+    /// Turn about the vertical, radians: the first card lies along `(cos, -sin)` of it in `x, y`.
+    pub angle: f64,
+}
+
+/// A part's texture lookup: its colour, with the alpha of the albedo or, where that has none, of the cut-out map.
+struct Sampler {
+    albedo: Image,
+    cut: Option<Image>,
+}
+impl Sampler {
+    fn new(part: &SourcePart) -> Self {
+        let albedo = part.albedo.clone().unwrap_or((1, 1, vec![90, 110, 60, 255]));
+        let opaque = albedo.2.chunks_exact(4).all(|t| t[3] == 255);
+        let cut = part.cut.clone().filter(|n| opaque && n.2.chunks_exact(4).any(|t| t[3] < 128));
+        Self { albedo, cut }
+    }
+    fn texel(image: &Image, uv: [f32; 2]) -> [u8; 4] {
+        let wrap = |v: f32| v - v.floor();
+        let x = ((wrap(uv[0]) * image.0 as f32) as usize).min(image.0 as usize - 1);
+        let y = ((wrap(uv[1]) * image.1 as f32) as usize).min(image.1 as usize - 1);
+        let at = (y * image.0 as usize + x) * 4;
+        [image.2[at], image.2[at + 1], image.2[at + 2], image.2[at + 3]]
+    }
+    /// The albedo as [`render`] draws it: `brightness` on the colour, the cut-out in the alpha.
+    fn image(&self, brightness: f32) -> Image {
+        let (width, height, texels) = &self.albedo;
+        let mut rgba = texels.clone();
+        for (at, t) in rgba.chunks_exact_mut(4).enumerate() {
+            if let Some(cut) = &self.cut {
+                let (x, y) = ((at % *width as usize) as f32, (at / *width as usize) as f32);
+                t[3] = Self::texel(cut, [(x + 0.5) / *width as f32, (y + 0.5) / *height as f32])[3];
+            }
+            (0..3).for_each(|k| t[k] = (f32::from(t[k]) * brightness).min(255.) as u8);
+        }
+        (*width, *height, rgba)
+    }
+    fn sample(&self, uv: [f32; 2]) -> [u8; 4] {
+        let mut t = Self::texel(&self.albedo, uv);
+        if let Some(cut) = &self.cut {
+            t[3] = Self::texel(cut, uv)[3];
+        }
+        t
+    }
+}
+
+/// Renders `parts` from the side `azimuth` radians about the vertical: orthographic, over `-radius..radius` across and
+/// `low..high` up, the nearest texel at or over half alpha. `size` square, RGBA with coverage in alpha.
+fn render(
+    parts: &[(&SourcePart, Sampler)],
+    azimuth: f32,
+    (radius, low, high): (f32, f32, f32),
+    brightness: f32,
+    size: u32,
+) -> Vec<[u8; 4]> {
+    let n = size as usize;
+    let (c, s) = (azimuth.cos(), azimuth.sin());
+    let mut depth = vec![f32::NEG_INFINITY; n * n];
+    let mut colour = vec![[0u8; 4]; n * n];
+    for (part, sampler) in parts {
+        // Pixel position, depth towards the viewer and UV of each vertex.
+        let project: Vec<_> = part
+            .positions
+            .iter()
+            .zip(&part.uvs)
+            .map(|(p, uv)| {
+                let x = (p[0] * c + p[2] * s + radius) / (2. * radius) * n as f32;
+                let y = (high - p[1]) / (high - low) * n as f32;
+                (x, y, -p[0] * s + p[2] * c, *uv)
+            })
+            .collect();
+        for tri in part.indices.chunks_exact(3) {
+            let [a, b, d] = [tri[0], tri[1], tri[2]].map(|i| project[i as usize]);
+            let area = (b.0 - a.0) * (d.1 - a.1) - (b.1 - a.1) * (d.0 - a.0);
+            if area.abs() < 1e-9 {
+                continue;
+            }
+            let lo = |f: fn(f32, f32) -> f32, k: usize| {
+                let v = |p: &(f32, f32, f32, [f32; 2])| if k == 0 { p.0 } else { p.1 };
+                f(f(v(&a), v(&b)), v(&d))
+            };
+            let (x0, x1) =
+                ((lo(f32::min, 0).floor().max(0.)) as usize, (lo(f32::max, 0).ceil().max(0.) as usize).min(n));
+            let (y0, y1) =
+                ((lo(f32::min, 1).floor().max(0.)) as usize, (lo(f32::max, 1).ceil().max(0.) as usize).min(n));
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let w0 = ((b.0 - px) * (d.1 - py) - (b.1 - py) * (d.0 - px)) / area;
+                    let w1 = ((d.0 - px) * (a.1 - py) - (d.1 - py) * (a.0 - px)) / area;
+                    let w2 = 1. - w0 - w1;
+                    if w0 < 0. || w1 < 0. || w2 < 0. {
+                        continue;
+                    }
+                    let z = w0 * a.2 + w1 * b.2 + w2 * d.2;
+                    if z <= depth[y * n + x] {
+                        continue;
+                    }
+                    let uv = [0, 1].map(|k| w0 * a.3[k] + w1 * b.3[k] + w2 * d.3[k]);
+                    let texel = sampler.sample(uv);
+                    if texel[3] >= 128 {
+                        depth[y * n + x] = z;
+                        let [r, g, b] = [0, 1, 2].map(|k| (f32::from(texel[k]) * brightness).min(255.) as u8);
+                        colour[y * n + x] = [r, g, b, 255];
+                    }
+                }
+            }
+        }
+    }
+    colour
+}
+
+/// The atlas of [`CARDS`] views of `parts`, [`VIEW`] square each, with the colour of empty texels the tree's mean so a
+/// mipmapped edge does not darken. `extent` is the box's `(radius, low, high)`.
+pub fn bake(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32) -> Image {
+    let samplers: Vec<_> = parts.iter().map(|p| (p, Sampler::new(p))).collect();
+    let (width, size) = (VIEW * CARDS as u32, VIEW * SUPERSAMPLE);
+    let mut rgba = vec![0u8; (width * VIEW * 4) as usize];
+    let (mut sum, mut covered) = ([0u64; 3], 0u64);
+    for view in 0..CARDS {
+        let azimuth = std::f32::consts::PI * view as f32 / CARDS as f32;
+        let big = render(&samplers, azimuth, extent, brightness, size);
+        for y in 0..VIEW {
+            for x in 0..VIEW {
+                let (mut rgb, mut count) = ([0u32; 3], 0u32);
+                for (dy, dx) in (0..SUPERSAMPLE).flat_map(|dy| (0..SUPERSAMPLE).map(move |dx| (dy, dx))) {
+                    let t = big[((y * SUPERSAMPLE + dy) * size + x * SUPERSAMPLE + dx) as usize];
+                    if t[3] != 0 {
+                        count += 1;
+                        (0..3).for_each(|k| rgb[k] += u32::from(t[k]));
+                    }
+                }
+                if count == 0 {
+                    continue;
+                }
+                let at = ((y * width + view as u32 * VIEW + x) * 4) as usize;
+                (0..3).for_each(|k| {
+                    rgba[at + k] = (rgb[k] / count) as u8;
+                    sum[k] += u64::from(rgba[at + k]);
+                });
+                rgba[at + 3] = (count * 255 / (SUPERSAMPLE * SUPERSAMPLE)) as u8;
+                covered += 1;
+            }
+        }
+    }
+    let mean = sum.map(|s| (s / covered.max(1)) as u8);
+    for t in rgba.chunks_exact_mut(4).filter(|t| t[3] == 0) {
+        t[..3].copy_from_slice(&mean);
+    }
+    (width, VIEW, rgba)
+}
+
+/// The cards and models of a tree of `parts`, `width` by `height` metres at a `size` of 1, its textures lit by
+/// `brightness` (relative to a gain of 0.3). `None` where the mesh has no extent.
+pub fn prototype(parts: &[SourcePart], width: f64, height: f64, brightness: f32) -> Option<Prototype> {
+    let points = parts.iter().flat_map(|p| p.positions.iter());
+    let (mut radius, mut low, mut high, mut x, mut z) =
+        (0f32, f32::MAX, f32::MIN, [f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
+    for p in points {
+        radius = radius.max(p[0].abs()).max(p[2].abs());
+        (low, high) = (low.min(p[1]), high.max(p[1]));
+        (x, z) = ([x[0].min(p[0]), x[1].max(p[0])], [z[0].min(p[2]), z[1].max(p[2])]);
+    }
+    if !(radius > 0. && high > low) {
+        return None;
+    }
+    let atlas = bake(parts, (radius, low, high), brightness);
+    let model = parts
+        .iter()
+        .map(|p| ModelPart {
+            texture: Sampler::new(p).image(brightness),
+            positions: p.positions.clone(),
+            normals: p.normals.clone(),
+            uvs: p.uvs.clone(),
+            indices: p.indices.clone(),
+        })
+        .collect();
+    // `width` and `height` are the tree's box: the mesh's is the box of its points.
+    let across = f64::from((x[1] - x[0]).max(z[1] - z[0]));
+    Some(Prototype {
+        atlas,
+        radius,
+        low,
+        high,
+        width: width / across,
+        height: height / f64::from(high - low),
+        span: width,
+        parts: model,
+    })
+}
+
+/// The four crossed cards of `tree` ([`CARDS`] of them, two triangles each) as triangles in the world frame.
+pub fn card_triangles(tree: &Placed, proto: &Prototype) -> Vec<Triangle> {
+    let [x, y, height] = tree.position;
+    let metres = tree.size * proto.height;
+    let half = f64::from(proto.radius) * proto.width * tree.size * tree.width;
+    let (low, high) = (height + f64::from(proto.low) * metres, height + f64::from(proto.high) * metres);
+    let mut out = Vec::new();
+    for card in 0..CARDS {
+        let turn = tree.angle + std::f64::consts::PI * card as f64 / CARDS as f64;
+        let (dx, dy) = (turn.cos() * half, turn.sin() * half);
+        let (u0, u1) = (card as f32 / CARDS as f32, (card + 1) as f32 / CARDS as f32);
+        let corner = |side: f64, z: f64, u: f32, v: f32| ([x + side * dx, y - side * dy, z], [u, v]);
+        let [a, b, c, d] =
+            [corner(-1., low, u0, 1.), corner(1., low, u1, 1.), corner(1., high, u1, 0.), corner(-1., high, u0, 0.)];
+        for [p, q, r] in [[a, b, c], [a, c, d]] {
+            let up = [0., 0., 1.];
+            out.push(Triangle { pos: [p.0, q.0, r.0], uv: [p.1, q.1, r.1], normal: [up; 3], material: None });
+        }
+    }
+    out
+}
+
+/// The part's mesh in metres at a `size` of 1, in the frame of the stage's meshes: the card's `x, z` across and `y` up
+/// are `proto.width` and `proto.height` metres to the unit mesh (see [`tree_placement`]).
+pub fn model_part(proto: &Prototype, part: &ModelPart) -> Builder {
+    let mut builder = Builder::default();
+    let world =
+        |p: [f32; 3]| [f64::from(p[0]) * proto.width, -f64::from(p[2]) * proto.width, f64::from(p[1]) * proto.height];
+    for face in part.indices.chunks_exact(3) {
+        // The winding is reversed as the KN5 meshes' is.
+        let at = [face[0], face[2], face[1]].map(|i| i as usize);
+        let t = Triangle {
+            pos: at.map(|i| world(part.positions[i])),
+            uv: at.map(|i| part.uvs[i]),
+            normal: at.map(|i| {
+                let n = part.normals[i];
+                [n[0], -n[2], n[1]]
+            }),
+            material: None,
+        };
+        builder.add(&t, None, [0.; 2], true);
+    }
+    builder
+}
+
+/// `tree`'s `.xform` matrix for [`model_part`]'s meshes: size, width and turn about the vertical, and its position
+/// less the stage's `origin`, as the cards of [`card_triangles`] are placed.
+pub fn tree_placement(tree: &Placed, origin: [f64; 2]) -> [f32; 16] {
+    let (across, up) = (tree.size * tree.width, tree.size);
+    let (sin, cos) = tree.angle.sin_cos();
+    let [x, y, height] = tree.position;
+    [
+        across * cos,
+        0.,
+        -across * sin,
+        0.,
+        0.,
+        up,
+        0.,
+        0.,
+        across * sin,
+        0.,
+        across * cos,
+        0.,
+        x - origin[0],
+        height,
+        y - origin[1],
+        1.,
+    ]
+    .map(|v| v as f32)
+}
+
+/// Where [`write`] puts what it makes.
+pub struct Output<'a> {
+    pub objects: &'a mut Objects,
+    pub textures: &'a mut TextureZip,
+    /// The `materials.ini` text, and the section names for `materials.ini`'s list.
+    pub materials: &'a mut String,
+    pub names: &'a mut Vec<String>,
+}
+
+/// What [`write`] drew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Written {
+    /// Trees placed, within the corridor and with a model that loaded.
+    pub placed: usize,
+    /// Card triangles written.
+    pub card_triangles: usize,
+    /// Model triangles written (once for each model).
+    pub model_triangles: usize,
+}
+
+/// The trees of `trees` inside the draw corridor `draw`: each is the crossed cards of its model's [`Prototype`] (from
+/// [`model_range`] out) and its whole mesh drawn instanced, one `.xform` of placements for each model and one object
+/// for each of its parts, out to that range. `load` makes a model's prototype from its key, once; a model it fails for
+/// is reported to `control` and its trees are left out. Materials are named `<prefix>\tree_<n>` (cards) and
+/// `<prefix>\tree_<n>_<part>`. `lod` is the far distance of the cards.
+#[allow(clippy::too_many_arguments)]
+pub fn write(
+    trees: &[Placed],
+    draw: &Corridor,
+    origin: [f64; 2],
+    lod: f64,
+    prefix: &str,
+    control: &Control,
+    mut load: impl FnMut(&str) -> Result<Prototype, String>,
+    out: Output,
+) -> Result<Written, String> {
+    let Output { objects, textures: bank, materials, names } = out;
+    // Each model's cards and the material drawn with them, and its parts' materials; `None` for a model that cannot be
+    // made.
+    type Made = Option<(Prototype, String, Vec<String>)>;
+    let mut prototypes = BTreeMap::<&str, Made>::new();
+    let mut builders = BTreeMap::<((i64, i64), String), Builder>::new();
+    let mut placements = BTreeMap::<&str, Vec<[f32; 16]>>::new();
+    let mut placed = 0;
+    for tree in trees {
+        if !draw.contains(&[tree.position]) {
+            continue;
+        }
+        if !prototypes.contains_key(tree.model) {
+            let made = load(tree.model).and_then(|p| {
+                let (w, h, rgba) = p.atlas.clone();
+                let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
+                let name = format!("{prefix}\\tree_{}", prototypes.len());
+                materials::section(materials, &name, &texture, true);
+                names.push(name.clone());
+                let mut parts = Vec::new();
+                for (i, part) in p.parts.iter().enumerate() {
+                    let (w, h, rgba) = part.texture.clone();
+                    let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
+                    let name = format!("{prefix}\\tree_{}_{i}", prototypes.len());
+                    materials::section(materials, &name, &texture, true);
+                    names.push(name.clone());
+                    parts.push(name);
+                }
+                Ok((p, name, parts))
+            });
+            if let Err(e) = &made {
+                control.say(&format!("tree {} is not drawn: {e}", tree.model));
+            }
+            prototypes.insert(tree.model, made.ok());
+        }
+        let Some((proto, material, _)) = &prototypes[tree.model] else { continue };
+        let centre = Triangle { pos: [tree.position; 3], uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
+        let builder = builders.entry((scenery_tile(&centre, origin), material.clone())).or_default();
+        for t in card_triangles(tree, proto) {
+            builder.add(&t, None, origin, true);
+        }
+        placements.entry(tree.model).or_default().push(tree_placement(tree, origin));
+        placed += 1;
+    }
+    // The models: one object for each part of each tree file, all placed by the file's `.xform`.
+    let mut model_triangles = 0;
+    for (n, (model, matrices)) in placements.iter().enumerate() {
+        let Some((proto, _, parts)) = &prototypes[model] else { continue };
+        let xform = format!("tree_{n}");
+        objects.put(
+            &format!("Objects/{xform}.xform"),
+            &matrices.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+        )?;
+        let entries = format!(
+            "ReRbrInstanced=1\nLODIn=0\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
+            model_range(proto)
+        );
+        let batch: Vec<_> = proto
+            .parts
+            .iter()
+            .zip(parts)
+            .map(|(part, material)| (model_part(proto, part), material.clone(), entries.clone()))
+            .collect();
+        model_triangles += batch.iter().map(|(b, ..)| b.triangles.len()).sum::<usize>();
+        assembly::meshes(objects, batch, &xform)?;
+    }
+    // Each model's cards start where its meshes end.
+    let range_of: BTreeMap<&str, f64> =
+        prototypes.values().flatten().map(|(proto, material, _)| (material.as_str(), model_range(proto))).collect();
+    let builders: Vec<_> =
+        builders.into_iter().map(|((_, material), b)| (range_of[material.as_str()] as f32, material, b)).collect();
+    let lod = lod as f32;
+    let boxes: Vec<_> =
+        builders.iter().map(|(range, _, b)| (bounds(b.positions()), (range.to_bits(), lod.to_bits()))).collect();
+    let mut cards = 0;
+    let mut batch = Vec::new();
+    for ((range, material, b), pad) in builders.into_iter().zip(lod_padding(&boxes)) {
+        cards += b.triangles.len();
+        let entries = format!(
+            "LODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
+            (range - pad).max(0.),
+            f64::from(lod) + f64::from(pad)
+        );
+        batch.push((b, material, entries));
+    }
+    assembly::meshes(objects, batch, "identity")?;
+    Ok(Written { placed, card_triangles: cards, model_triangles })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_meshs_card_is_drawn_where_the_geometry_is() {
+        // A quad in the x-y plane over the left half of the box, opaque red.
+        let part = SourcePart {
+            positions: vec![[-1., 0., 0.], [0., 0., 0.], [0., 1., 0.], [-1., 1., 0.]],
+            normals: vec![[0., 1., 0.]; 4],
+            uvs: vec![[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            albedo: Some((1, 1, vec![200, 10, 10, 255])),
+            cut: None,
+        };
+        let (width, height, rgba) = bake(&[part], (1., 0., 1.), 1.);
+        assert_eq!((width, height), (VIEW * CARDS as u32, VIEW));
+        let at = |x: u32, y: u32| &rgba[((y * width + x) * 4) as usize..][..4];
+        // The front view (azimuth 0) sees the quad on the left; the right is empty.
+        assert_eq!(at(VIEW / 4, VIEW / 2), [200, 10, 10, 255]);
+        assert_eq!(at(VIEW * 3 / 4, VIEW / 2)[3], 0);
+    }
+
+    #[test]
+    fn a_placed_tree_model_is_the_model_where_its_cards_stand() {
+        // A quad across the unit mesh's x-y plane, as wide as the card (`radius` 1) and as high.
+        let part = ModelPart {
+            texture: (1, 1, vec![255; 4]),
+            positions: vec![[-1., 0., 0.], [1., 0., 0.], [1., 1., 0.], [-1., 1., 0.]],
+            normals: vec![[0., 0., 1.]; 4],
+            uvs: vec![[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+        };
+        let proto = Prototype {
+            atlas: (1, 1, vec![255; 4]),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 2.5,
+            height: 7.,
+            span: 5.,
+            parts: vec![part],
+        };
+        let tree = Placed { model: "a", position: [30., 41., 12.], size: 1.4, width: 0.8, angle: 0.7 };
+        let origin = [-100., 50.];
+        let m = tree_placement(&tree, origin);
+        let model = model_part(&proto, &proto.parts[0]);
+        assert_eq!(model.triangles.len(), 2);
+        // The cards' first card is the quad: its corners, in the stage's frame, are the model's placed.
+        let mut card = Builder::default();
+        for t in card_triangles(&tree, &proto).iter().take(2) {
+            card.add(t, None, origin, true);
+        }
+        let placed: Vec<[f32; 3]> = model.positions().iter().map(|&p| rbr_btb::scene::place_point(&m, p)).collect();
+        assert_eq!(card.positions().len(), placed.len());
+        for p in card.positions() {
+            assert!(placed.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-3)), "{p:?} in {placed:?}");
+        }
+        // The model's height is the tree's: `height` metres a unit of the mesh, times `size`.
+        let top = placed.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        assert!((f64::from(top) - (12. + 7. * 1.4)).abs() < 1e-3);
+    }
+}
