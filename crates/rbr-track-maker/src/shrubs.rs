@@ -162,6 +162,7 @@ pub fn detect(
             height,
             crown_radius: (0.6 + 0.45 * height).clamp(0.9, 1.8),
             kind: Kind::Shrub,
+            fill: false,
         });
     }
     // Hedges: the line seeds on the returns' mean, kept [`HEDGE_SPACING`] m from any shrub placed.
@@ -186,6 +187,7 @@ pub fn detect(
             height,
             crown_radius: (0.5 * width + 0.4).clamp(0.9, 1.5),
             kind: Kind::Shrub,
+            fill: false,
         });
     }
     out

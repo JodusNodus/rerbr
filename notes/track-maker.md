@@ -333,6 +333,24 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   (draws 1145 to 1606 at 400: more materials). Shots: yellow, orange and olive broadleaves, spruce and pine stands, crowns to
   mid-height; the video's forest is still denser and duller (the render's sun is bright, the video's sky overcast).
 
+- Forest density and darkness (2026-11-27; km 7.5-11.75, 15 blocks of 250 m with canopy >= 50 %): the CHM (class 4 >= 3 m) covers 80-90 % of a forest block and the
+  old crowns (disc of equal area to the watershed region) only 62 % of that canopy (96 stems a ha a block, 80 over the corridor): discs do not tile regions.
+  `trees::detect` now draws crowns 1.15x the equal-area radius (`CROWN_GROW`) and fills the canopy no crown reaches (`fill: true` in the json, `Canopy::cover`
+  logs `block ...: canopy %, % under crowns` per block): tallest uncovered CHM pixel first, a tree of that pixel's height, radius 0.2 h (broadleaf, 2-4 m) or
+  0.12 h (conifer, 1.5-2.8 m), spacing 1.9 radii, kind by the same ground share within 2 m, none on a crown's lower flank (CHM under 0.4 of the tree it climbs to) or
+  over a roof. Result: 90 % of the canopy under crowns, 224 stems a ha per forest block (up to 500 in the densest), whole stage 16 387 -> 39 910 trees
+  (27 k fills; 99 a ha over the corridor against 40). Spruce plantations are not separated (a conifer's window is the broadleaf's; fills give the density,
+  not regular rows). Not done: understory trees found under crowns from the lower class-4 returns.
+  Cause of the bright forest: not the card atlases' brightness 1 alone: the renderer's sun roughly doubles an albedo, and the tints were light (orange and
+  yellow at 1.05-1.1, litter at 1.25 of the photo's luminance: the banks showed cream). Fix in the build only: tints olive/yellow/brown 0.48-0.78 gains,
+  weights 5:2:1:1, conifers x0.34-0.42, shrubs x0.38-0.44; a darker twin (`SHADE`, x0.55-0.6; `!dark` prototypes) for fill trees and trees with 14 or more trees
+  in the 3 x 3 cells of 10 m about them (`stand_density`): twice the tree materials; `ortho::november` litter [0.92 0.82 0.5] x luma (lift 1.15) and a soil term
+  (warm, mid-bright pixels to litter x0.55). Non-sky luma of the render against the video at 7750/9000: 81/88 against 51/56 before the grade of shade, the open 8500: 93 against 99.
+  Grassy banks beyond km 10 stay mint (they are green in the ortho, not litter).
+- Triangles of the dense forest: near models are only drawn within `NEAR_REACH` 20 m of the line (fill trees 6 m; `Models::place`'s `near`, a cards-only twin `<key>~cards`),
+  beyond only cards (the renderer counts every instance of a visible cell, and the corridor holds trees to 150 m). Whole stage 1 946 k -> 2 133 k drawn
+  (cards 604 k); frame statistics (TM_chevron -> now): 400 1.56 -> 1.63 M, 7750 4.30 -> 4.77 M, 8500 3.02 -> 3.61 M, 9750 2.26 -> 1.72 M, 10250 2.42 -> 1.53 M,
+  11000 2.56 -> 1.08 M; drawn only 3.39 / 4.34 / 4.26 / 3.68 / 3.07 ms (400, 7700, 8450, 9700, 10700) against 2.78 / 4.19 / 3.31 / 3.42 / 3.03.
 - Barriers (`osm::fetch_barriers`, `barriers`; `build --barriers osm`, 2026-11-26): OSM `barrier=wall|retaining_wall|city_wall|fence|hedge|guard_rail`
   ways within 120 m of the route, one Overpass query per 1 km square kept as `<cache>/osm/barriers_<E>_<N>.json` (buildings' files untouched).
   Chevron's OSM holds almost none: 31 ways (3 walls, 9 fences, 19 hedges, 0 guard rails), 8 within 15 m: the cemetery wall at 0.2-0.3 km (3
