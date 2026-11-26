@@ -94,5 +94,5 @@ viewpoint shots (`preview::viewpoints`).
 - Road roughness: LiDAR does not resolve bumps under about 0.5 m, so the spectrum is a tuned parameter.
 - Assets: no game or community assets may be used; an owned tree/prop set is needed (2-3 conifers, broadleaf, billboards).
 - Collision cells near the vertex limit where the road folds (hairpins): split tiles or narrow the fine ground there.
-- Road width is a constant; edges a sawtooth; no vista, trees or objects; the drawn ground cracks at the 1 m/4 m seam.
+- Road width is a constant; no trees or objects. Drawn picture (2026-11-26, km 7.8-8.8): the road is a ribbon of its own (section per metre, 5 columns, heights from the collision surface + 2 cm); every band and ground face is ground material; coarse cells beside fine ones are fans on the fine lattice (no seam crack); draw-only vista to `--vista` (3000 m, z13 terrain, 16-32 m cells by a 150 k triangle budget, 0.6 m under the near ground). Collision unchanged at 197 920 triangles.
 - OSM is ODbL: credit it; share-alike applies only if derived data is distributed.

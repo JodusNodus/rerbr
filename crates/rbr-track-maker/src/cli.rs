@@ -9,7 +9,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
-         [--width M] [--smooth M] [--zoom Z] [--terrain URL] [--title TITLE]
+         [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--title TITLE]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -18,8 +18,12 @@ FROM and 40 m after TO. The terrain is Mapterhorn's (Wallonia: SPW MNT 2021-2022
 Belgian Lambert 2008 (EPSG:3812). The route's repeated points and reversals are dropped and its plan smoothed over
 --smooth M (a Gaussian's sigma, default 2 m), every metre. The line is then moved onto the road the terrain shows (the
 flat bench across it) with the bench's width (`profile`), unless --no-fit; --width is the width where none is found
-(default 4.5 m). Output defaults to the player's tracks
+(default 4.5 m). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line (default 3000, 0 for
+none), from the terrain at zoom 13. Output defaults to the player's tracks
 folder; --out DIR writes DIR/<name> (default TM_<route file stem>).";
+
+/// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
+const VISTA_ZOOM: u8 = 13;
 
 /// Mapterhorn's z13-18 archive of zoom-6 tile 33/21 (5.6-11.3 E, 48.9-52.5 N).
 const TERRAIN: &str = "https://download.mapterhorn.com/6-33-21.pmtiles";
@@ -56,6 +60,7 @@ struct BuildArgs {
     width: Option<f64>,
     smooth: Option<f64>,
     zoom: Option<u8>,
+    vista: Option<f64>,
     terrain: Option<String>,
     title: Option<String>,
 }
@@ -80,6 +85,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--width" => a.width = Some(number(&value)?),
             "--smooth" => a.smooth = Some(number(&value)?),
             "--zoom" => a.zoom = Some(value.parse().map_err(|_| format!("--zoom: not a zoom: {value}"))?),
+            "--vista" => a.vista = Some(number(&value)?),
             "--terrain" => a.terrain = Some(value),
             "--title" => a.title = Some(value),
             _ => return Err(format!("unknown option {flag}; see --help")),
@@ -110,6 +116,21 @@ pub fn route_points(text: &str) -> Result<Vec<[f64; 2]>, String> {
             _ => Err(format!("bad coordinate {p}")),
         })
         .collect()
+}
+
+/// The longitude and latitude ranges of the box about `line`'s points grown by `margin` metres.
+fn bounds(line: &Line, margin: f64) -> ((f64, f64), (f64, f64)) {
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in &line.points {
+        for k in 0..2 {
+            min[k] = min[k].min(p[k] - margin);
+            max[k] = max[k].max(p[k] + margin);
+        }
+    }
+    let corners =
+        [[min[0], min[1]], [min[0], max[1]], [max[0], min[1]], [max[0], max[1]]].map(|[e, n]| geo::from_lambert(e, n));
+    let range = |k: usize| corners.iter().map(|c| c[k]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+    (range(0), range(1))
 }
 
 /// The part of `line` between arc lengths `from` and `to`, its ends interpolated.
@@ -151,22 +172,23 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
 
     // The terrain over the line's box and the modelled ground around it.
     let options = Options::new(PathBuf::new(), String::new());
-    let margin = options.ground_half_width + 50.;
-    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
-    for p in &line.points {
-        for k in 0..2 {
-            min[k] = min[k].min(p[k] - margin);
-            max[k] = max[k].max(p[k] + margin);
-        }
-    }
-    let corners =
-        [[min[0], min[1]], [min[0], max[1]], [max[0], min[1]], [max[0], max[1]]].map(|[e, n]| geo::from_lambert(e, n));
-    let lon = corners.iter().map(|c| c[0]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
-    let lat = corners.iter().map(|c| c[1]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+    let (lon, lat) = bounds(&line, options.ground_half_width + 50.);
     let terrain = a.terrain.unwrap_or_else(|| TERRAIN.into());
     eprintln!("terrain {terrain} z{zoom}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
     let dem = assemble(&terrain, zoom, lon, lat, &cache.join("dem"))?;
     let ground = |x: f64, y: f64| dem.height(x, y);
+    let vista = a.vista.unwrap_or(3000.);
+    if vista < 0. {
+        return Err("--vista must be 0 or more".into());
+    }
+    let far = if vista > options.ground_half_width {
+        let (lon, lat) = bounds(&line, vista + 50.);
+        eprintln!("vista z{VISTA_ZOOM}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
+        Some(assemble(&terrain, VISTA_ZOOM, lon, lat, &cache.join("dem"))?)
+    } else {
+        None
+    };
+    let far_ground = |x: f64, y: f64| far.as_ref().and_then(|d| d.height(x, y));
     let line = if a.no_fit {
         line
     } else {
@@ -186,13 +208,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         start: from - lo,
         finish: to - lo,
         ground: &ground,
+        far_ground: far.is_some().then_some(&far_ground),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),
         place: Some([middle[1], middle[0]]),
     };
     let control = Control::new(|line: &str| eprintln!("{line}"), Arc::new(AtomicBool::new(false)));
-    let options = Options { replace: a.replace, control, ..Options::new(out, name) };
+    let options = Options { replace: a.replace, control, vista_half_width: vista, ..Options::new(out, name) };
     let report = build::build(&input, &options)?;
     println!("{report:?}");
     Ok(())

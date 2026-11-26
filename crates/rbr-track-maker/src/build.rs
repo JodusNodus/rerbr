@@ -4,11 +4,14 @@
 //! origin).
 //!
 //! The ground is a regular lattice sampled from the terrain: 1 m cells within the collision corridor, 4 m cells out to
-//! the ground's half width. The two resolutions meet in small cracks (T junctions on the corridor's edge), in the drawn
-//! ground only: collision is the fine cells alone. The road is `remesh::build` over the fine ground: its faces replace
+//! the ground's half width; a coarse cell beside fine ones is a fan on the fine lattice, so the two meet without a
+//! crack. Beyond, an optional draw-only vista of coarser cells runs out to `vista_half_width`. Collision is the fine
+//! cells alone. The road is `remesh::build` over the fine ground: its faces replace
 //! the ground faces they cover (`Surface::replaces`) and the ground faces they only touch have their corners settled
 //! onto it (`Surface::settled`), so no step is left at the band's edge. The terrain is natural, so every kept face is
-//! settled, not only road-material ones as for a converted level.
+//! settled, not only road-material ones as for a converted level. The collision keeps the band's road and ground ids;
+//! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
+//! of its own (sections every metre, heights from the collision surface), so its edge is straight.
 use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Course};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
@@ -43,6 +46,8 @@ pub struct Input<'a> {
     pub finish: f64,
     /// Terrain height at (x, y), `None` outside the data.
     pub ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
+    /// Coarser terrain over a wider box for the vista, `None` for none.
+    pub far_ground: Option<&'a (dyn Fn(f64, f64) -> Option<f64> + Sync)>,
     pub title: String,
     /// What it was made from, for the provenance file.
     pub source: String,
@@ -60,6 +65,8 @@ pub struct Options {
     pub ground_half_width: f64,
     /// Half width of the 1 m ground that is also collision, metres.
     pub collision_half_width: f64,
+    /// Half width of the draw-only vista around the line, metres; 0 for none.
+    pub vista_half_width: f64,
     /// RBR surface ids of the road and of the ground.
     pub road_surface: u8,
     pub ground_surface: u8,
@@ -75,6 +82,7 @@ impl Options {
             control: Control::new(|_| {}, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))),
             ground_half_width: 150.,
             collision_half_width: 60.,
+            vista_half_width: 0.,
             road_surface: 37,
             ground_surface: 113,
         }
@@ -87,6 +95,8 @@ pub struct Report {
     pub length: f64,
     pub physics: &'static str,
     pub drawn_triangles: usize,
+    /// Of the drawn triangles, those of the vista.
+    pub vista_triangles: usize,
     pub collision_triangles: usize,
     pub max_cell_vertices: usize,
 }
@@ -121,17 +131,17 @@ pub fn build(input: &Input, options: &Options) -> Result<Report, String> {
     Ok(Report { folder, ..report })
 }
 
-/// The coarse lattice cells whose centre lies within `radius` of `line`, in order.
-fn cells(line: &Line, radius: f64) -> Vec<(i64, i64)> {
-    let reach = (radius / COARSE as f64).ceil() as i64;
+/// The lattice cells of `size` metres whose centre lies within `radius` of `line`, in order.
+fn cells(line: &Line, radius: f64, size: i64) -> Vec<(i64, i64)> {
+    let reach = (radius / size as f64).ceil() as i64;
     let mut set = HashSet::new();
     let mut s = 0.0_f64;
     loop {
         let p = line.sample(s.min(line.length())).0;
-        let (ci, cj) = ((p[0] / COARSE as f64).floor() as i64, (p[1] / COARSE as f64).floor() as i64);
+        let (ci, cj) = ((p[0] / size as f64).floor() as i64, (p[1] / size as f64).floor() as i64);
         for i in ci - reach..=ci + reach {
             for j in cj - reach..=cj + reach {
-                let centre = |c: i64| (c as f64 + 0.5) * COARSE as f64;
+                let centre = |c: i64| (c as f64 + 0.5) * size as f64;
                 if (centre(i) - p[0]).hypot(centre(j) - p[1]) <= radius {
                     set.insert((i, j));
                 }
@@ -140,7 +150,7 @@ fn cells(line: &Line, radius: f64) -> Vec<(i64, i64)> {
         if s >= line.length() {
             break;
         }
-        s += COARSE as f64 * 0.5;
+        s += size as f64 * 0.5;
     }
     let mut cells: Vec<_> = set.into_iter().collect();
     cells.sort_unstable();
@@ -174,7 +184,9 @@ impl Lattice<'_> {
 }
 
 /// The ground's triangles, clockwise seen from above (the BTB mesh's winding): `(fine, coarse)`, each cell left out
-/// where a corner has no terrain. Planar UVs in world metres over [`UV_PERIOD`] about `anchor`.
+/// where a corner has no terrain. A coarse cell beside a fine one is a fan from its middle over a boundary that has the
+/// fine lattice's points on that side, so the two meet without a crack. Planar UVs in world metres over [`UV_PERIOD`]
+/// about `anchor`.
 fn ground_triangles(
     line: &Line,
     ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
@@ -183,35 +195,62 @@ fn ground_triangles(
     surface: u8,
     anchor: [f64; 2],
 ) -> (Vec<Triangle>, Vec<Triangle>) {
-    let fine: HashSet<_> = cells(line, collision_half_width).into_iter().collect();
-    let all = cells(line, half_width);
+    let fine: HashSet<_> = cells(line, collision_half_width, COARSE).into_iter().collect();
     let mut lattice = Lattice { ground, heights: HashMap::new() };
     let (mut near, mut far) = (Vec::new(), Vec::new());
-    for (ci, cj) in all {
-        let (step, out) = if fine.contains(&(ci, cj)) { (1, &mut near) } else { (COARSE, &mut far) };
-        for a in 0..COARSE / step {
-            for b in 0..COARSE / step {
-                let (i0, j0) = (ci * COARSE + a * step, cj * COARSE + b * step);
-                let corner = |lattice: &mut Lattice, di: i64, dj: i64| {
-                    let (i, j) = (i0 + di * step, j0 + dj * step);
-                    let z = lattice.height(i, j)?;
-                    let uv = [((i as f64 - anchor[0]) / UV_PERIOD) as f32, ((j as f64 - anchor[1]) / UV_PERIOD) as f32];
-                    Some(([i as f64, j as f64, z], uv, lattice.normal(i, j, step)))
-                };
-                let [Some(p00), Some(p01), Some(p10), Some(p11)] =
-                    [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(di, dj)| corner(&mut lattice, di, dj))
-                else {
-                    continue;
-                };
-                for c in [[p00, p01, p10], [p10, p01, p11]] {
-                    out.push(Triangle {
-                        pos: c.map(|v| v.0),
-                        uv: c.map(|v| v.1),
-                        normal: c.map(|v| v.2),
-                        material: Some(u32::from(surface)),
-                    });
+    for (ci, cj) in cells(line, half_width, COARSE) {
+        let corner = |lattice: &mut Lattice, i: i64, j: i64, step: i64| {
+            let z = lattice.height(i, j)?;
+            let uv = [((i as f64 - anchor[0]) / UV_PERIOD) as f32, ((j as f64 - anchor[1]) / UV_PERIOD) as f32];
+            Some(([i as f64, j as f64, z], uv, lattice.normal(i, j, step)))
+        };
+        let triangle = |c: [([f64; 3], [f32; 2], [f32; 3]); 3]| Triangle {
+            pos: c.map(|v| v.0),
+            uv: c.map(|v| v.1),
+            normal: c.map(|v| v.2),
+            material: Some(u32::from(surface)),
+        };
+        let (i0, j0) = (ci * COARSE, cj * COARSE);
+        // The sides (bottom, right, top, left) that meet a fine cell, as points ccw from the cell's corners.
+        let sides = [
+            ((0, -1), (0, 0), (1, 0)),
+            ((1, 0), (COARSE, 0), (0, 1)),
+            ((0, 1), (COARSE, COARSE), (-1, 0)),
+            ((-1, 0), (0, COARSE), (0, -1)),
+        ];
+        let touching = |(d, ..): &((i64, i64), _, _)| fine.contains(&(ci + d.0, cj + d.1));
+        if fine.contains(&(ci, cj)) {
+            for a in 0..COARSE {
+                for b in 0..COARSE {
+                    let [Some(p00), Some(p01), Some(p10), Some(p11)] = [(0, 0), (0, 1), (1, 0), (1, 1)]
+                        .map(|(di, dj)| corner(&mut lattice, i0 + a + di, j0 + b + dj, 1))
+                    else {
+                        continue;
+                    };
+                    near.extend([triangle([p00, p01, p10]), triangle([p10, p01, p11])]);
                 }
             }
+        } else if !sides.iter().any(touching) {
+            let [Some(p00), Some(p01), Some(p10), Some(p11)] = [(0, 0), (0, 1), (1, 0), (1, 1)]
+                .map(|(di, dj)| corner(&mut lattice, i0 + di * COARSE, j0 + dj * COARSE, COARSE))
+            else {
+                continue;
+            };
+            far.extend([triangle([p00, p01, p10]), triangle([p10, p01, p11])]);
+        } else {
+            let mut ring = Vec::new();
+            for side in &sides {
+                let (_, (si, sj), (di, dj)) = *side;
+                let stride = if touching(side) { 1 } else { COARSE };
+                ring.extend((0..COARSE).step_by(stride as usize).map(|t| (i0 + si + t * di, j0 + sj + t * dj)));
+            }
+            let step = |&(i, j): &(i64, i64)| if i % COARSE == 0 && j % COARSE == 0 { COARSE } else { 1 };
+            let points: Option<Vec<_>> = ring.iter().map(|p| corner(&mut lattice, p.0, p.1, step(p))).collect();
+            let (Some(points), Some(middle)) = (points, corner(&mut lattice, i0 + COARSE / 2, j0 + COARSE / 2, COARSE))
+            else {
+                continue;
+            };
+            far.extend((0..points.len()).map(|k| triangle([middle, points[(k + 1) % points.len()], points[k]])));
         }
     }
     (near, far)
@@ -264,6 +303,171 @@ impl<'a> Roadside<'a> {
         }
         best.0 <= best.1 * 0.5
     }
+}
+
+/// Columns across the road ribbon (four intervals) and the metres between its sections.
+const RIBBON_COLUMNS: usize = 5;
+const RIBBON_STEP: f64 = 1.;
+/// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
+const RIBBON_LIFT: f64 = 0.02;
+/// How much of the local radius the inner half width may take, as `remesh` has it.
+const INSIDE: f64 = 0.75;
+
+/// The road drawn as a strip of its own: a section every metre along `line` (z on the collision surface), its width
+/// the line's, each vertex on the surface `grid` under it plus [`RIBBON_LIFT`]. UVs: u over the width, v along over
+/// [`UV_PERIOD`], wrapped every 64 periods per triangle so `f32` stays precise. Clockwise, normals up.
+fn ribbon(line: &Line, grid: &Grid) -> Vec<Triangle> {
+    let length = line.length();
+    let n = (length / RIBBON_STEP).floor() as usize + 1;
+    let at = |i: usize| (i as f64 * RIBBON_STEP).min(length);
+    let heading: Vec<f64> = (0..n)
+        .map(|i| {
+            let (a, b) = (line.sample((at(i) - 1.).max(0.)).0, line.sample((at(i) + 1.).min(length)).0);
+            (b[1] - a[1]).atan2(b[0] - a[0])
+        })
+        .collect();
+    // Curvature, positive turning left, so an inner side stays within its radius over the next few sections.
+    let curvature: Vec<f64> = (0..n)
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(1), (i + 1).min(n - 1));
+            let turn = (heading[b] - heading[a] + std::f64::consts::PI).rem_euclid(2. * std::f64::consts::PI)
+                - std::f64::consts::PI;
+            turn / (at(b) - at(a)).max(1e-9)
+        })
+        .collect();
+    let mut rows = Vec::with_capacity(n);
+    for i in 0..n {
+        let s = at(i);
+        let (centre, half) = (line.sample(s).0, line.width_at(s) / 2.);
+        let normal = [-heading[i].sin(), heading[i].cos()];
+        let (mut left, mut right) = (half, half);
+        for &c in &curvature[i.saturating_sub(4)..=(i + 4).min(n - 1)] {
+            if c > 0. {
+                left = left.min(INSIDE / c);
+            } else if c < 0. {
+                right = right.min(INSIDE / -c);
+            }
+        }
+        // Heights outward from the centre, each within reach of the one before; a gap keeps the last height.
+        let middle = RIBBON_COLUMNS / 2;
+        let mut row = [([0.; 3], [0.; 3]); RIBBON_COLUMNS];
+        let mut at_column = |c: usize, z: f64| {
+            let reach = (c as f64 - middle as f64).abs() / middle as f64;
+            let offset = if c < middle { -right * reach } else { left * reach };
+            let p = [centre[0] + normal[0] * offset, centre[1] + normal[1] * offset];
+            let found = grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 0.6);
+            let up = found.map_or([0., 0., 1.], |(_, t)| {
+                let v = t.normal().map(|v| v as f32);
+                if v[2] < 0. {
+                    v.map(|c| -c)
+                } else {
+                    v
+                }
+            });
+            let z = found.map_or(z, |(h, _)| h);
+            row[c] = ([p[0], p[1], z + RIBBON_LIFT], up);
+            z
+        };
+        let z = at_column(middle, centre[2]);
+        (middle + 1..RIBBON_COLUMNS).fold(z, |z, c| at_column(c, z));
+        (0..middle).rev().fold(z, |z, c| at_column(c, z));
+        rows.push((s, row));
+    }
+    let mut out = Vec::with_capacity((n - 1) * (RIBBON_COLUMNS - 1) * 2);
+    for pair in rows.windows(2) {
+        for j in 0..RIBBON_COLUMNS - 1 {
+            let vertex = |k: usize, c: usize| {
+                let (s, row) = &pair[k];
+                (row[c].0, [c as f32 / (RIBBON_COLUMNS - 1) as f32, (s / UV_PERIOD) as f32], row[c].1)
+            };
+            let (p00, p01, p10, p11) = (vertex(0, j), vertex(0, j + 1), vertex(1, j), vertex(1, j + 1));
+            for c in [[p00, p01, p10], [p10, p01, p11]] {
+                let wrap = (c.iter().map(|v| v.1[1]).fold(f32::MAX, f32::min) / 64.).floor() * 64.;
+                out.push(Triangle {
+                    pos: c.map(|v| v.0),
+                    uv: c.map(|v| [v.1[0], v.1[1] - wrap]),
+                    normal: c.map(|v| v.2),
+                    material: None,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Triangle budget of the vista and the cell sizes it may use, finest first.
+const VISTA_BUDGET: usize = 150_000;
+const VISTA_CELLS: [i64; 4] = [16, 20, 24, 32];
+/// Metres the vista lies under the near ground where they overlap, and the width over which it blends onto it.
+const VISTA_SINK: f64 = 0.6;
+const VISTA_BLEND: f64 = 50.;
+
+/// The vista: coarse terrain from `half_width` out to `vista_half_width` about `line`, drawn only. The cell size is
+/// the finest of [`VISTA_CELLS`] within [`VISTA_BUDGET`] triangles (the coarsest if none is). Within [`VISTA_BLEND`]
+/// of the near ground the heights take the near ground's, less [`VISTA_SINK`], and the ring starts one cell inside it,
+/// so no gap shows. Returns the triangles and the cell size.
+fn vista_triangles(
+    line: &Line,
+    near: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    far: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    half_width: f64,
+    vista_half_width: f64,
+    surface: u8,
+    anchor: [f64; 2],
+) -> (Vec<Triangle>, i64) {
+    let ring = |size: i64| {
+        let inside: HashSet<_> = cells(line, (half_width - size as f64).max(0.), size).into_iter().collect();
+        let mut all = cells(line, vista_half_width, size);
+        all.retain(|c| !inside.contains(c));
+        all
+    };
+    let mut chosen = (ring(VISTA_CELLS[0]), VISTA_CELLS[0]);
+    for &size in &VISTA_CELLS[1..] {
+        if chosen.0.len() * 2 <= VISTA_BUDGET {
+            break;
+        }
+        chosen = (ring(size), size);
+    }
+    let (cells, size) = chosen;
+    let samples: Vec<[f64; 2]> = (0..=(line.length() / 16.).ceil() as usize)
+        .map(|k| {
+            let p = line.sample((k as f64 * 16.).min(line.length())).0;
+            [p[0], p[1]]
+        })
+        .collect();
+    let blended = |x: f64, y: f64| {
+        let z = far(x, y)?;
+        let d = samples.iter().map(|p| (p[0] - x).hypot(p[1] - y)).fold(f64::MAX, f64::min);
+        let w = ((half_width + VISTA_BLEND - d) / VISTA_BLEND).clamp(0., 1.);
+        Some(match near(x, y) {
+            Some(n) if w > 0. => z + w * (n - z - VISTA_SINK),
+            _ => z,
+        })
+    };
+    let mut lattice = Lattice { ground: &blended, heights: HashMap::new() };
+    let mut out = Vec::new();
+    for (ci, cj) in cells {
+        let corner = |lattice: &mut Lattice, di: i64, dj: i64| {
+            let (i, j) = ((ci + di) * size, (cj + dj) * size);
+            let z = lattice.height(i, j)?;
+            let uv = [((i as f64 - anchor[0]) / UV_PERIOD) as f32, ((j as f64 - anchor[1]) / UV_PERIOD) as f32];
+            Some(([i as f64, j as f64, z], uv, lattice.normal(i, j, size)))
+        };
+        let [Some(p00), Some(p01), Some(p10), Some(p11)] =
+            [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(di, dj)| corner(&mut lattice, di, dj))
+        else {
+            continue;
+        };
+        for c in [[p00, p01, p10], [p10, p01, p11]] {
+            out.push(Triangle {
+                pos: c.map(|v| v.0),
+                uv: c.map(|v| v.1),
+                normal: c.map(|v| v.2),
+                material: Some(u32::from(surface)),
+            });
+        }
+    }
+    (out, size)
 }
 
 /// The settings: the sun and the renderer's own air, north the stage's +z.
@@ -343,22 +547,45 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let (z, _) = ground_near(&grid, p).ok_or("no ground under the start position")?;
         ([p[0], p[1], z], tangent)
     };
+    let ribbon = ribbon(&line, &grid);
     drop(grid);
+    let vista = match input.far_ground {
+        Some(far) if options.vista_half_width > options.ground_half_width => {
+            let (triangles, size) = vista_triangles(
+                &line,
+                input.ground,
+                far,
+                options.ground_half_width,
+                options.vista_half_width,
+                options.ground_surface,
+                anchor,
+            );
+            control.say(&format!("{} vista triangles on {size} m cells", triangles.len()));
+            triangles
+        }
+        _ => Vec::new(),
+    };
+    control.check()?;
 
     let mut objects = Objects::new(&folder.join("Objects.zip"), "tm")?;
     let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
     let (mut sections, mut names) = (String::new(), Vec::new());
 
-    // Drawn: the road and the ground (the fine ground too, then the coarse), by material and scenery cell.
-    let mut tiles = BTreeMap::<(usize, (i64, i64)), Builder>::new();
-    let drawn = [(0, road.iter()), (1, ground.iter()), (1, coarse.iter())];
-    for (material, triangles) in drawn {
+    // Drawn: the road ribbon (material 0), every band and ground face and the vista (material 1; the vista in tiles
+    // of its own, as big), by scenery cell. Collision keeps the band's road ids.
+    let mut tiles = BTreeMap::<(bool, usize, (i64, i64)), Builder>::new();
+    let drawn = [
+        (0, false, ribbon.iter()),
+        (1, false, road.iter()),
+        (1, false, ground.iter()),
+        (1, false, coarse.iter()),
+        (1, true, vista.iter()),
+    ];
+    for (material, far, triangles) in drawn {
+        let size = if far { SCENERY_CELL * 4. } else { SCENERY_CELL };
         for t in triangles {
-            let cell =
-                |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / SCENERY_CELL).floor() as i64;
-            // A road face that fell off the road's width is ground to the eye as it is to the wheels.
-            let material = if material == 0 && t.material != Some(road_id) { 1 } else { material };
-            tiles.entry((material, (cell(0), cell(1)))).or_default().add(t, None, origin, true);
+            let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / size).floor() as i64;
+            tiles.entry((far, material, (cell(0), cell(1)))).or_default().add(t, None, origin, true);
         }
     }
     let mut drawn_triangles = 0;
@@ -368,7 +595,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         materials::section(&mut sections, &name, &texture, false);
         names.push(name);
     }
-    for ((material, _), builder) in &tiles {
+    for ((_, material, _), builder) in &tiles {
         control.check()?;
         let entries = format!("LODIn=0\nLODOut={FAR_REACH}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
         mesh(&mut objects, builder, &names[*material], "identity", &entries)?;
@@ -412,8 +639,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "source": input.source, "origin": origin, "physics": physics, "length_m": length,
         "start_m": start, "finish_m": finish, "ground_half_width_m": options.ground_half_width,
         "collision_half_width_m": options.collision_half_width,
+        "vista_half_width_m": options.vista_half_width,
         "road_surface": options.road_surface, "ground_surface": options.ground_surface,
-        "drawn_triangles": drawn_triangles, "collision_triangles": collision_triangles,
+        "drawn_triangles": drawn_triangles, "vista_triangles": vista.len(), "collision_triangles": collision_triangles,
         "road_triangles": road.len(), "textures": textures, "pacenotes": called.len(),
         "missing_ground_points": missing,
     });
@@ -426,6 +654,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         length,
         physics,
         drawn_triangles,
+        vista_triangles: vista.len(),
         collision_triangles,
         max_cell_vertices: stats.max_vertices,
     })
@@ -485,6 +714,7 @@ mod tests {
             start: 60.,
             finish,
             ground,
+            far_ground: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
@@ -563,5 +793,95 @@ mod tests {
         assert!(build(&input(&none), &options).is_err());
         assert!(!options.out.join(&options.name).exists());
         let _ = std::fs::remove_dir_all(&options.out);
+    }
+
+    /// The distance from `p` to the nearest point of `line` sampled every half metre.
+    fn distance_to(line: &Line, p: [f64; 3]) -> f64 {
+        (0..=(line.length() * 2.) as usize)
+            .map(|k| line.sample(k as f64 / 2.).0)
+            .map(|q| (p[0] - q[0]).hypot(p[1] - q[1]))
+            .fold(f64::MAX, f64::min)
+    }
+
+    #[test]
+    fn the_ribbon_lies_within_the_width_two_centimetres_over_the_surface() {
+        let mut line = hairpin();
+        for p in &mut line.points {
+            p[2] = plane(p[0], p[1]).unwrap();
+        }
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 113, [X0, Y0]);
+        let grid = Grid::new(fine.iter().collect(), 4.);
+        let triangles = ribbon(&line, &grid);
+        assert!(triangles.len() > 600 * 4 * 2 - 100);
+        for t in &triangles {
+            assert!(t.normal()[2] < 0. && t.normal.iter().all(|n| n[2] > 0.9));
+            for (p, uv) in t.pos.iter().zip(t.uv) {
+                assert!(distance_to(&line, *p) <= 2.5 + 1e-6, "{p:?}");
+                let lift = p[2] - plane(p[0], p[1]).unwrap();
+                assert!((lift - 0.02).abs() < 1e-3, "{lift}");
+                assert!((-1e-6..=1. + 1e-6).contains(&uv[0]) && uv[1] < 64. + 150.);
+            }
+        }
+        // The hairpin's centre line is 12 m round: a 30 m wide road there keeps its inner side within 0.75 of that.
+        let wide = Line::new(line.points.clone(), vec![30.; line.points.len()]);
+        let triangles = ribbon(&wide, &grid);
+        assert!(triangles.iter().all(|t| t.normal()[2] < 0.), "a section turned over");
+        let centre = [X0 + (600. - std::f64::consts::PI * RADIUS) / 2., Y0 + RADIUS];
+        let inner = triangles.iter().flat_map(|t| t.pos).map(|p| (p[0] - centre[0]).hypot(p[1] - centre[1]));
+        let inner = inner.fold(f64::MAX, f64::min);
+        assert!(inner >= RADIUS * 0.25 - 0.1, "{inner}");
+    }
+
+    #[test]
+    fn the_fine_and_coarse_ground_leave_no_open_edge_but_the_outer_one() {
+        let line = hairpin();
+        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 113, [X0, Y0]);
+        let mut edges = HashMap::<[(i64, i64); 2], usize>::new();
+        let key = |p: [f64; 3]| (p[0].round() as i64, p[1].round() as i64);
+        for t in fine.iter().chain(&coarse) {
+            for k in 0..3 {
+                let (a, b) = (key(t.pos[k]), key(t.pos[(k + 1) % 3]));
+                *edges.entry(if a < b { [a, b] } else { [b, a] }).or_default() += 1;
+            }
+        }
+        let open: Vec<_> = edges.iter().filter(|(_, n)| **n == 1).map(|(e, _)| *e).collect();
+        assert!(!open.is_empty());
+        for [a, b] in open {
+            let mid = [(a.0 + b.0) as f64 / 2., (a.1 + b.1) as f64 / 2., 0.];
+            assert!(distance_to(&line, mid) > 80., "open edge {a:?}-{b:?} at {} m", distance_to(&line, mid));
+        }
+    }
+
+    #[test]
+    fn the_vista_is_drawn_only_outside_the_ground_and_off_when_zero() {
+        let line = hairpin();
+        let (vista, size) = vista_triangles(&line, &plane, &plane, 90., 400., 113, [X0, Y0]);
+        assert!(vista.len() > 1000 && VISTA_CELLS.contains(&size));
+        // Every vertex lies within the vista, and none well inside the ground; those inside lie under the near ground.
+        for p in vista.iter().flat_map(|t| t.pos) {
+            let d = distance_to(&line, p);
+            assert!(d <= 400. + 2. * size as f64, "{d}");
+            assert!(d >= 90. - 2. * size as f64, "{d}");
+            let under = plane(p[0], p[1]).unwrap() - p[2];
+            if d <= 85. {
+                assert!((under - VISTA_SINK).abs() < 1e-6, "{under}");
+            }
+        }
+        assert!(vista.iter().all(|t| t.normal()[2] < 0.));
+        // In the build: draw-only (collision unchanged), absent at 0.
+        let far = |x: f64, y: f64| plane(x, y);
+        let build_with = |name: &str, vista_half_width: f64| {
+            let options = Options { vista_half_width, ..options(name) };
+            let mut i = input(&plane);
+            i.far_ground = Some(&far);
+            let report = build(&i, &options).unwrap();
+            let _ = std::fs::remove_dir_all(&options.out);
+            report
+        };
+        let (with, without) = (build_with("vista-on", 400.), build_with("vista-off", 0.));
+        assert_eq!(without.vista_triangles, 0);
+        assert!(with.vista_triangles > 1000);
+        assert_eq!(with.collision_triangles, without.collision_triangles);
+        assert_eq!(with.drawn_triangles - without.drawn_triangles, with.vista_triangles);
     }
 }
