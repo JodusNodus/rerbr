@@ -17,6 +17,7 @@ pub mod build;
 pub mod cli;
 pub mod dem;
 pub mod geo;
+pub mod gltf;
 pub mod lidar;
 pub mod ortho;
 pub mod pmtiles;
