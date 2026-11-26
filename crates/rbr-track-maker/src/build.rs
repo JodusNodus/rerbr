@@ -675,6 +675,9 @@ fn road_colour(line: &Line, image: GroundImage, near: f64) -> Option<[f32; 3]> {
 }
 
 /// The settings: the sun and the renderer's own air, north the stage's +z.
+/// The Good weather's row of map 41's `TrackSettings.ini`: the grey, cool, cloud-covered one (Belgian autumn), where the
+/// default row is a clear blue day. A dry row under heavy cloud does not exist; the launcher's Custom Overcast is it.
+const GOOD_WEATHER: &str = "41O_M_norain_lightcloud";
 const SETTINGS_INI: &str =
     "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n";
 
@@ -1150,7 +1153,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         place: input.place,
         circuit: false,
     };
-    write("track.ini", info.ini())?;
+    write("track.ini", format!("{}weather_good={GOOD_WEATHER}\n", info.ini()))?;
     write("settings.ini", SETTINGS_INI.into())?;
     let at: Vec<f64> = (0..line.points.len()).map(|i| i as f64 * 2.5).collect();
     write("driveline.ini", ini::driveline_ini(&line.points, &at, origin, false))?;
@@ -1363,6 +1366,7 @@ mod tests {
         assert!(notes.contains("type=21\nflag=0\ndistance=50.0000"), "{notes}");
         assert!(notes.contains("type=22\nflag=0\ndistance="));
         assert!(read("track.ini").contains("countrycode=BE\n"));
+        assert!(read("track.ini").contains("weather_good=41O_M_norain_lightcloud\n"));
         // A second build only replaces with `replace`.
         assert!(build(&input, &options).is_err());
         assert!(build(&input, &Options { replace: true, ..options }).is_ok());

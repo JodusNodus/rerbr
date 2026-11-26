@@ -390,6 +390,15 @@ viewpoint shots (`preview::viewpoints`).
   (7) the field colour fades to pale beige or white in the distance (1.25-1.75, 5.5-6.25, 13.5 km) where the video's
   pasture is saturated green; (8) bends, grade and the horizon's hills agree well where checked (1.0, 3.0, 7.0,
   8.25, 9.0, 12.0 km).
+- Sky and weather (2026-11-26): the viewer's `--clouds`, `--sky` and the physical sky act only under `--enhance all` (lighting);
+  without it `--clouds heavy` changes nothing visible (`scene.rs` sets the cloud cover, but `video-compare.py` renders passed no
+  `--enhance`, hence the flat blue frames: `--viewer-arg=--enhance --viewer-arg=all` is needed). A BTB stage has no weather of its
+  own: its weather rows are map 41's, picked by `track.ini` `weather_good`/`weather_bad` (`notes/btb.md`), else `41M_crisp_clear`.
+  The build writes `weather_good=41O_M_norain_lightcloud` (grey, darker, cool; broken cloud, blue holes). Closest to the video is
+  the launcher's Custom Overcast (`--clouds heavy`, no rain, no fog; mean sky 175-189 against the video's 166-178, no blue); no
+  dry heavycloud row exists (`lightfog_heavycloud` is a 1 km white-out), so a stage default of full overcast needs a
+  `[ReRbrAir]` clouds key in rbr-btb and the renderer. `[ReRbrAir]` `mist` has no effect under overcast; `exposure` moves little.
+  Renders: `~/rerbr-tracks/spa-chevron/bake/shots-sky/`.
 
 ## Open
 
