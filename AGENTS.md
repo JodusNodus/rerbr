@@ -50,6 +50,7 @@ same paths.
 | `crates/rbr-ac-tracks` | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import the launcher's Add calls |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
+| `crates/rbr-track-maker` | Real-world stages as BTB stages (experimental): open terrain (Mapterhorn PMTiles), the route, one road stretch and its ground on the shared BTB writer |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP); `ports.csv` lists them |
 | `crates/rbr-engine` | Engine models in place of NGP's torque formula, the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) |
 | `crates/rbr-tyre` | Tyre models in place of NGP's sliding model of the contact patch (brush-v1 on hard surfaces, loose-v1 on soil, to standstill): in development, not released, only `--physics experimental-brush` |
