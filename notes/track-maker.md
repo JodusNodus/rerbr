@@ -264,6 +264,27 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   (spacing 1.4 gave the same count, >= 2 returns +29 % with no visible change). Drawn triangles do not change by more than +0.2 k to +4 k a view
   (frame statistics 1.73 M at 400, 2.61 M at 2400, 4.36 M at 3400; 8.6-10.7 ms drawn only), the bushy cards are the same 8 triangles.
   Not done: near models for shrubs (the model path needs one 600-voxel model per bush at thousands of bushes: not cheap).
+- Overhead lines (`poles`, `lines`; `rbr-track-maker poles --route R --from KM --to KM --lidar DIR --out F.json`, `build --poles F.json`;
+  2026-11-26): class 15 holds only the high-voltage line (Chevron: one double-circuit pylon beside the road at route 0.9 km, 3 280
+  returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles
+  and their wires are NOT in the cloud (wires never; poles are 2-10 class 0 returns up a 0.3 m column, a few class 1). Pole = >= 2 class 0/1
+  returns within 0.75 m spanning 1.5 m with the top >= 5.5 m, no more than 3 other non-ground returns above 2.5 m within 3 m (a tree
+  has hundreds) and <= 2 class 1 within 5 m (roofs); drawn height top + 0.3 m, at least 7.5 m. Whole stage 111 poles in 57 spans (3 m to 5 km
+  most, stretches at 4.4-5.2 km every 37 m 4-5 m off the road, matching the ortho's pole shadows; none inside forest or the first 0.4 km
+  where the video's lines run behind walls and trees, so recall is below the video's), 1 pylon. `poles::link`: greedy shortest first,
+  spans <= 90 m, two neighbours, no ring, no turn sharper than 100 deg. Pylon wires: class 15 returns clustered per 10 m along the
+  line's axis (offset, then height) and chained (>= 4 clusters); drawn as thin triangular tubes.
+  Drawn (`lines`, `build::overhead`): pole = 8-sided tapered cylinder (17 -> 11 cm) in a wood grey with a cross-arm, three wires a span
+  (sag span^2/1800 m, at most 3, 3-sided tubes 7 cm, 4+ pieces), the pylon as four tapering legs, a frame and crossed braces per 8 m
+  panel and cross-arms (steel material), HV wires 12 cm; all within 600 m of the stretch. A pole closer than 0.5 m to the paved strip is
+  dropped. Poles within 15 m of the driveline and a pylon's lower legs near the road are collision (ground surface id); wires never.
+  Whole stage: 4 658 triangles of 1.917 M drawn (352 collision), probe creases 0.88/0.85 deg unchanged. Thin wires dash in a still frame
+  (no MSAA; the game's TAA should close them, unverified); 7 cm is the compromise.
+  Hedge or fence or wall (shrubs): the cemetery wall at 0.25 km (right, 1.5-2 m, flat top) is class 0 like hedges, short-axis spread 0.3 m
+  like hedges, mean height 2.0 (1.7-2.3) against 1.0-1.5 for road hedges but tall hedges overlap, intensity 790 against 700 (weak): no
+  LiDAR-only rule separates it; OSM `barrier=wall|fence|hedge` would (not fetched). A wire fence (km 0.45, 10 seeds) is low and flat: 31
+  returns averaging 0.6 m, spread 0.07; hedges average 1.0-3 m (97 % of 572 seeds in km 0.06-0.7): hedge seeds need a mean of 0.8 m
+  (`HEDGE_MIN_MEAN`), dropping 15.
 - Look against the video (2026-11-26; sheets `bake/compare-look/` against `bake/compare/`, same camera). Cause of the teal, frosty banks: the
   ortho itself. SPW's 2023 summer photo is blue-green where it is shaded (near tiles, pixels under luminance 70, 30 % of all: blue over red
   1.3-1.7 against 0.9 in the sun; canopy seen from above is the same dark green-teal), and the bank is that photo draped down; not the
