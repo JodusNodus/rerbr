@@ -66,13 +66,13 @@ pub struct Options {
 }
 
 impl Options {
-    /// Defaults: 150 m of ground either side, 60 m of it collision, tarmac (37) road on grass (113).
+    /// Defaults: no replacing, messages discarded and never cancelled, 150 m of ground either side, 60 m of it collision, tarmac (37) road on grass (113).
     pub fn new(out: PathBuf, name: String) -> Self {
         Self {
             out,
             name,
             replace: false,
-            control: Control::default(),
+            control: Control::new(|_| {}, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))),
             ground_half_width: 150.,
             collision_half_width: 60.,
             road_surface: 37,
