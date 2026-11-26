@@ -456,12 +456,12 @@ driveline points (`scripts/btb-shots.py`), against the previous build's stage.
   6.4 km); cut-outs (grass, trees) keep `--lod`. Scene pass at two Sa Calobra views 2.31/1.81 ms to 2.33/1.81 ms.
 - CSP trees: `extension/*.ini` `[TREES]` `LIST_<n>` names a file in `extension/trees` of `tree:` lines (`pos`, `size`,
   `width`; `configure: size variance`/`angle variance` set ranges for those that follow) of `.bin` files, each a zip of
-  `tree.ini` (`HEIGHT`, `WIDTH`, `[SHADING] BRIGHTNESS`, LOD meshes), `.mesh` files (format in `crates/rbr-ac-tracks/src/assetto/trees.rs`,
+  `tree.ini` (`HEIGHT`, `WIDTH`, `[SHADING] BRIGHTNESS`, LOD meshes), `.mesh` files (format in `crates/rbr-ac-tracks/src/assetto/trees.rs`; the cards, models and their writing are generic and live in `crates/rbr-btb-writer/src/trees.rs`,
   unit mesh `x, z` in -1..1, `y` 0..1) and textures. Three of the 15 source tracks have lists: Mulholland (16,961 trees
   of 3,000 to 4,500 triangles, bushes 700), Roure (4,132 trees, oaks of 10,000 triangles) and St Laurent (1,593 conifers
   of 8,000). Until 2026-11-23 ReRBR expanded every placement, so a stage could not take them as meshes (see "CSP tree
   models, instanced" below). Each tree within the
-  draw corridor is four crossed cards textured with its LOD 0 rendered from four sides (`trees::bake`, 256 px each,
+  draw corridor is four crossed cards textured with its LOD 0 rendered from four sides (`rbr_btb_writer::trees::bake`, 256 px each,
   alpha from the albedo or, as Roure's pines, the normal map), 8 triangles: Mulholland 16,647 trees 133 k triangles,
   Roure 3,399 and 27 k, St Laurent 1,593 and 13 k. Size is `HEIGHT` and `WIDTH` over the unit mesh's box times `size`;
   that `WIDTH` is a full width fits the oak (35 m for 41 m) and the conifer (16 m for 31 m) but is not confirmed
