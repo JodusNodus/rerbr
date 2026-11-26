@@ -155,10 +155,15 @@ viewpoint shots (`preview::viewpoints`).
 ## Reference video
 
 - The organiser's onboard drive-through (720p, 1070 s) is kept locally with an alignment of video time to route
-  distance (`scripts/video-frames.py` extracts frames by distance). Made from 26 landmark anchors (OSM features and
-  turns matched on contact sheets): about +-50 m near good anchors, +-100-150 m in the 1 km+ gaps (4.6-6.5 km and
-  9.4-11.4 km are weakest). Overlay icons (ANTI-CUT at 1.3, 2.9, 3.5, 4.6, 7.5 and 7.9 km) are listed in its
-  `markings.json`. Nothing from the video is committed.
+  distance (`scripts/video-frames.py` extracts frames by distance). `scripts/video-align.py` makes it: the camera's yaw
+  (phase correlation of the central horizon window; FOV about 100 deg) is matched to the driveline's heading by a
+  Viterbi over time and distance, with the 26 landmark anchors as soft constraints. Route distance and driveline s
+  agree to 1-2 m at the start and drift to about 37 m by 12.9 km (route 0 = driveline 0; stage d = s - 50). Evidence:
+  heading residual 6-11 deg rms over 20-900 s against 19-59 deg for the landmark map; leave-one-out on the
+  original anchors median 25 m, max 39 m (one anchor, 4578, is probably wrong by 270 m); variants move it at most 10-50 m
+  from 1 km on. About +-30 m from 2 to 12 km, +-60-90 m in 0-2 km and the last km. The car stands at the line until
+  about 25 s. Overlay icons (ANTI-CUT at 1.4, 3.0, 3.5, 4.8, 7.5 and 7.8 km) are in its `markings.json`. Nothing from the
+  video is committed.
 
 ## Open
 

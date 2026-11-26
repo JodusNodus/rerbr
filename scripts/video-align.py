@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Align a reference onboard video to a stage by matching the camera's turning to the driveline's heading.
+
+    python3 -I scripts/video-align.py yaw VIDEO CACHE.npy
+    python3 -I scripts/video-align.py align REFERENCE_DIR CACHE.npy DRIVELINE.ini ORIGIN_X ORIGIN_Y [--out FILE]
+
+yaw:   per-frame horizontal shift (px) of the horizon band (phase correlation, numpy only; ffmpeg decodes).
+align: Viterbi over (time, driveline distance): the camera's heading change per 0.5 s must equal the driveline's heading
+       change over the distance covered; a log-speed prior (and standing in the first 30 s), soft high/medium landmark
+       anchors (alignment-landmarks.json, sigma 25/100 m) and a tube around its map bound the path. --loo drops each
+       anchor in turn. Writes the map in route distance (Lambert 2008 polyline of the route geojson), like the landmark map.
+Local data only: nothing from the video is committed.
+"""
+import argparse, json, re, subprocess, sys
+from pathlib import Path
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+from scipy.spatial import cKDTree
+
+# the central window of the 1280x720 frame (x 400-880, y 320-560: horizon, far trees, no overlays, little of the
+# expansion flow of the near roadside, which swamps the yaw at the edges), at half size
+W, H = 240, 120
+
+
+def yaw(video, cache):
+    cmd = ["ffmpeg", "-v", "error", "-i", video, "-vf", f"crop=480:240:400:320,scale={W}:{H},format=gray",
+           "-f", "rawvideo", "-"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=10**8)
+    win = np.outer(np.hanning(H), np.hanning(W)).astype(np.float32)
+    prev, out = None, []
+    while len(b := p.stdout.read(W * H)) == W * H:
+        f = np.frombuffer(b, np.uint8).reshape(H, W).astype(np.float32)
+        F = np.fft.rfft2((f - f.mean()) * win)
+        if prev is not None:
+            R = prev * np.conj(F)
+            R /= np.abs(R) + 1e-3 * np.abs(R).mean() + 1e-9
+            c = np.fft.fftshift(np.fft.irfft2(R, s=(H, W)))
+            iy, ix = np.unravel_index(np.argmax(c), c.shape)
+            dx = ix - W // 2
+            if 0 < ix < W - 1:  # parabolic sub-pixel peak
+                l, z, r = c[iy, ix - 1], c[iy, ix], c[iy, ix + 1]
+                dx += 0.5 * (l - r) / (l + r - 2 * z - 1e-12)
+            out.append((dx, iy - H // 2, c[iy, ix]))
+        prev = F
+    np.save(cache, np.array(out))
+
+
+def lambert08(lon, lat):
+    a, f = 6378137.0, 1 / 298.257222101
+    e = np.sqrt(2 * f - f * f)
+    p1, p2, p0, l0 = map(np.radians, (49.833333333, 51.166666667, 50.797815, 4.359215833))
+    m = lambda p: np.cos(p) / np.sqrt(1 - e * e * np.sin(p) ** 2)
+    t = lambda p: np.tan(np.pi / 4 - p / 2) / ((1 - e * np.sin(p)) / (1 + e * np.sin(p))) ** (e / 2)
+    n = (np.log(m(p1)) - np.log(m(p2))) / (np.log(t(p1)) - np.log(t(p2)))
+    F = m(p1) / (n * t(p1) ** n)
+    r0, r = a * F * t(p0) ** n, a * F * t(np.radians(lat)) ** n
+    th = n * (np.radians(lon) - l0)
+    return 649328 + r * np.sin(th), 665262 + r0 - r * np.cos(th)
+
+
+_job = None
+_anchors = None
+
+
+def _run(i):
+    return _job(_anchors[i])
+
+
+def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.0, 100.0), fixed=None):
+    global _anchors
+    ref = Path(ref)
+    old = json.load(open(ref / "alignment-landmarks.json"))
+    # driveline
+    D = np.array([[float(v) for v in m.group(1).split(",")] for l in open(driveline) if (m := re.match(r"K\d+=(.*)", l))])
+    ds = D[:, 6]
+    # route polyline (local metres), arc length, and its projection onto the driveline (route s -> driveline s)
+    g = json.load(open(ref.parent / "sources/route-rally-maps.geojson"))
+    c = np.array(g["features"][0]["geometry"]["coordinates"])
+    x, y = lambert08(c[:, 0], c[:, 1])
+    P = np.c_[x - origin[0], y - origin[1]]
+    rs = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))])
+    dist, idx = cKDTree(D[:, :2]).query(P)
+    route2dl = np.maximum.accumulate(gaussian_filter1d(ds[idx], 3))
+    # dl -> route: invert on the part where the route follows the driveline
+    ok = dist < 8
+    dl2route = lambda s: np.interp(s, route2dl[ok], rs[ok])
+    # heading on a 1 m grid (driveline smoothed over ~5 m), radians, unwrapped
+    G = np.arange(0, ds[-1] + 1e-9, 1.0)
+    px, py = (gaussian_filter1d(D[:, k], 2) for k in (0, 1))
+    psi = np.unwrap(np.arctan2(np.gradient(np.interp(G, ds, py)), np.gradient(np.interp(G, ds, px))))
+    # camera heading, 0.5 s grid
+    sh = np.load(cache)
+    fps, t0, t1, dt = 30.0, 9.5, 1012.0, 0.5
+    T = np.arange(t0, t1 + 1e-9, dt)
+    dx = sh[:, 0]
+    k, bias = -0.16, 0.0  # deg/px and px/frame, refitted after each pass (first guess from the hairpins at 7.5-8.0 km)
+
+    def theta(k, bias):
+        cum = np.concatenate([[0], np.cumsum(dx - bias)]) * k
+        return np.interp(T, np.arange(len(cum)) / fps, np.radians(cum))
+
+    # tube: the landmark map, in driveline distance
+    mt = np.array(old["map"])
+    centre = np.interp(np.interp(T, mt[:, 0], mt[:, 1]), rs, route2dl)
+
+    # soft anchors: (time index, driveline distance, sigma m); high 25 m, medium 60 m, low none
+    SIG = {"high": sig[0], "medium": sig[1]}
+    anchors = [(int(round((a["t"] - t0) / dt)), float(np.interp(a["s"], rs, route2dl)), SIG[a["confidence"]], a)
+               for a in old["anchors"] if a["confidence"] in SIG and t0 < a["t"] <= t1]  # not the start icon: the car may wait
+    _anchors = anchors
+
+    def viterbi(th, tube, v0, wv, skip=None):
+        dth = np.diff(th)
+        n = len(G)
+        cost = np.full(n, np.inf)
+        j0 = G < 150  # the car starts near the line (route 0, stage start at driveline 50)
+        cost[j0] = 0
+        back = np.zeros((len(dth), n), np.int16)
+        dd = np.arange(0, 13)  # 0..12 m per 0.5 s = 0..24 m/s; standing only in the first 30 s (waiting at the line)
+        prior = np.r_[0.0, wv * np.log(dd[1:] / dt / v0) ** 2]
+        for i, d in enumerate(dth):
+            new = np.full(n, np.inf)
+            arg = np.zeros(n, np.int16)
+            for a in dd:
+                if a == 0 and i >= 60:
+                    continue
+                e = d - (psi[a:] - psi[:len(psi) - a])
+                step = cost[:len(cost) - a] + np.log1p((e / np.radians(2.5)) ** 2) + prior[a]
+                m = step < new[a:]
+                new[a:][m] = step[m]
+                arg[a:][m] = a
+            new[np.abs(G - centre[i + 1]) > tube] = np.inf
+            for ai, ad, sg, a in anchors:
+                if ai == i + 1 and a is not skip:
+                    new += 2 * ((G - ad) / sg) ** 2
+            cost, back[i] = new, arg
+        j = int(np.argmin(np.where(np.abs(G - centre[-1]) < 150, cost, np.inf)))
+        path = [j]
+        for i in range(len(dth) - 1, -1, -1):
+            j -= int(back[i, j])
+            path.append(j)
+        return G[np.array(path[::-1])]
+
+    path = None
+    for it, tube in enumerate(tubes if fixed is None else []):
+        path = viterbi(theta(k, bias), tube, 13.5, wv)
+        # refit scale and bias: heading change over 5 s windows vs driveline change along the path
+        w = int(5 / dt)
+        cumx = np.interp(T, np.arange(len(dx) + 1) / fps, np.concatenate([[0], np.cumsum(dx)]))
+        A = np.c_[cumx[w:] - cumx[:-w], np.full(len(T) - w, 5 * fps)]
+        b = np.degrees(psi[path.astype(int)][w:] - psi[path.astype(int)][:-w])
+        sol = np.linalg.lstsq(A, b, rcond=None)[0]
+        k, kb = sol
+        bias = -kb / k if k else 0.0
+        print(f"pass {it}: k={k:.4f} deg/px (FOV~{abs(k) * W:.0f} deg over {W} px), bias={bias:.3f} px/frame", file=sys.stderr)
+    if fixed:
+        k, bias = fixed
+    path = viterbi(theta(k, bias), tubes[-1], 13.5, wv)
+    path = np.maximum.accumulate(gaussian_filter1d(path, 2))
+    route_s = dl2route(path)
+    # heading residual over 5 s windows by km: camera heading change minus driveline heading change on the path
+    w = int(5 / dt)
+    thv, thd = theta(k, bias), np.interp(path, G, psi)
+    r = np.degrees((thv[w:] - thv[:-w]) - (thd[w:] - thd[:-w]))
+    c = np.degrees(thd[w:] - thd[:-w])
+    km = (path[w:] // 1000).astype(int)
+    print("heading residual by km: km rms_residual_deg rms_driveline_change_deg", file=sys.stderr)
+    for q in range(km.max() + 1):
+        if (km == q).any():
+            print(f"  {q:2d} {np.sqrt(np.mean(r[km == q] ** 2)):5.1f} {np.sqrt(np.mean(c[km == q] ** 2)):5.1f}", file=sys.stderr)
+    if loo:
+        # leave-one-out: drop each high/medium anchor (k and bias stay fixed), read the path at its time
+        import multiprocessing as mp
+        global _job
+        _job = lambda an: float(np.interp(an[3]["t"], T, dl2route(viterbi(theta(k, bias), tubes[-1], 13.5, wv, an[3]))))
+        with mp.get_context("fork").Pool(8) as pool:
+            got = pool.map(_run, range(len(anchors)))
+        e = np.array([g - an[3]["s"] for g, an in zip(got, anchors)])
+        for conf in ("high", "medium"):
+            ee = np.array([x for x, an in zip(e, anchors) if an[3]["confidence"] == conf])
+            print(f"LOO {conf}: n={len(ee)} median|err|={np.median(abs(ee)):.0f} m max={abs(ee).max():.0f} m", file=sys.stderr)
+        for g, an in zip(got, anchors):
+            print(f"  LOO t={an[3]['t']:7.1f} anchor {an[3]['s']:7.0f} predicted {g:7.0f} diff {g - an[3]['s']:+5.0f} ({an[3]['confidence']})", file=sys.stderr)
+    res = {"t": T, "dl": path, "route": route_s}
+    # leave-one-out style check against the landmark anchors
+    rows = []
+    for a in old["anchors"]:
+        if a["t"] < t0 or a["t"] > t1:
+            continue
+        r = float(np.interp(a["t"], T, route_s))
+        rows.append((a["confidence"], a["t"], a["s"], r - a["s"]))
+    for conf in ("high", "medium", "low"):
+        e = np.array([r[3] for r in rows if r[0] == conf])
+        if len(e):
+            print(f"{conf}: n={len(e)} median|err|={np.median(abs(e)):.0f} m max={abs(e).max():.0f} m mean={e.mean():.0f}", file=sys.stderr)
+    for r in rows:
+        print(f"  t={r[1]:7.1f} anchor {r[2]:7.0f} new {r[2] + r[3]:7.0f} diff {r[3]:+5.0f} ({r[0]})", file=sys.stderr)
+    v = np.diff(route_s) / dt
+    print(f"speed m/s: min {v.min():.1f} p5 {np.percentile(v, 5):.1f} median {np.median(v):.1f} p95 {np.percentile(v, 95):.1f} max {v.max():.1f}", file=sys.stderr)
+    tt = np.arange(0, 1013)
+    m = [[float(t), round(float(np.interp(t, T, route_s)), 1)] for t in tt]
+    json.dump({"video": old["video"], "route": old["route"],
+               "method": "scripts/video-align.py: camera yaw (phase correlation) matched to driveline heading, Viterbi",
+               "map": m}, open(out, "w"), indent=1)
+    np.savez(Path(cache).with_suffix(".path.npz"), **res)
+
+
+ap = argparse.ArgumentParser()
+sp = ap.add_subparsers(dest="cmd", required=True)
+a = sp.add_parser("yaw"); a.add_argument("video"); a.add_argument("cache")
+b = sp.add_parser("align"); b.add_argument("ref"); b.add_argument("cache"); b.add_argument("driveline")
+b.add_argument("ox", type=float); b.add_argument("oy", type=float); b.add_argument("--out", default="/tmp/alignment-new.json")
+b.add_argument("--wv", type=float, default=0.5, help="weight of the log-speed prior")
+b.add_argument("--sig", default="25,100", help="anchor sigma in m: high,medium")
+b.add_argument("--fixed", help="K,BIAS: skip the refit (deg/px, px/frame)")
+b.add_argument("--loo", action="store_true")
+b.add_argument("--tubes", default="300,150", help="tube half-widths in m around the landmark map, one per fit pass")
+o = ap.parse_args()
+if o.cmd == "yaw":
+    yaw(o.video, o.cache)
+else:
+    align(o.ref, o.cache, o.driveline, (o.ox, o.oy), o.out, [float(v) for v in o.tubes.split(',')], o.loo, o.wv, [float(v) for v in o.sig.split(',')],
+          [float(v) for v in o.fixed.split(',')] if o.fixed else None)
