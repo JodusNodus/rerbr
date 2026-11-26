@@ -187,30 +187,23 @@ pub fn collision_meshes(
     let triangles = col.values().map(|b| b.triangles.len()).sum();
     let ids: BTreeSet<u8> = col.keys().map(|(_, id)| *id).collect();
     let maps = ini::collision_surfaces(&ids, bank, sections, names, weathers)?;
-    for ((_, id), builder) in &col {
-        mesh(objects, builder, &ini::collision_material(*id), "identity", ini::COLLISION_ENTRIES)?;
-    }
+    let batch: Vec<_> = col.into_iter().filter(|(_, b)| !b.triangles.is_empty()).collect();
+    objects.add_all(&batch, "identity", |((_, id), builder)| {
+        (builder.bytes(&ini::collision_material(*id)), ini::COLLISION_ENTRIES.to_owned())
+    })?;
     Ok((triangles, ids, maps))
 }
 
 /// The timing keys of `pacenotes.ini` as `(tag, flags, distance)`: start, finish and the result marker 15 m past the
-/// finish, and the splits (`splits` are arc lengths on the source line, `from` where the stage's line begins on it, as
-/// in [`Course`]; a
-/// circuit's are from its lap line). A circuit's start, finish and end keys lie far past the lap so the 1.02 timekeeper
-/// never fires them.
-pub fn timing_keys(
-    (start, finish, from): (f64, f64, f64),
-    line_length: f64,
-    splits: &[f64],
-    circuit: bool,
-) -> Vec<(u32, u32, f64)> {
+/// finish (within `line_length`), and the splits, all arc lengths on the stage's line. A circuit's start, finish and end
+/// keys lie far past the lap so the 1.02 timekeeper never fires them.
+pub fn timing_keys(start: f64, finish: f64, line_length: f64, splits: &[f64], circuit: bool) -> Vec<(u32, u32, f64)> {
     let far = rbr_btb::circuit::FAR;
     let mut keys = if circuit {
         vec![(0x15, 0, far), (0x16, 0, far + 10.), (0x18, 0, far + 20.)]
     } else {
-        let end = (finish + 15.).min(line_length);
-        vec![(0x15, 0, start), (0x16, 0, finish), (0x18, 0, end)]
+        vec![(0x15, 0, start), (0x16, 0, finish), (0x18, 0, (finish + 15.).min(line_length))]
     };
-    keys.extend(splits.iter().map(|s| (0x17, 0, if circuit { *s } else { s - from })));
+    keys.extend(splits.iter().map(|s| (0x17, 0, *s)));
     keys
 }

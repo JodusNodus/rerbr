@@ -397,7 +397,8 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let at: Vec<f64> =
         (0..line.points.len()).map(|i| if input.circuit { line.at[i] } else { i as f64 * 2.5 }).collect();
     write("driveline.ini", ini::driveline_ini(&line.points, &at, origin, input.circuit))?;
-    let mut notes = timing_keys((start, finish, from), line.length(), &input.splits, input.circuit);
+    let splits: Vec<f64> = input.splits.iter().map(|s| if input.circuit { *s } else { s - from }).collect();
+    let mut notes = timing_keys(start, finish, line.length(), &splits, input.circuit);
     let called = if input.circuit {
         Vec::new()
     } else if input.calls.is_empty() {
