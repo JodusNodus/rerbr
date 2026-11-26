@@ -10,7 +10,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--title TITLE]
-         [--trees FILE.json --tree-models DIR]
+         [--trees FILE.json --tree-models DIR] [--road-texture DIR]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -28,7 +28,8 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 (fir_tree_01 a, b, c for conifers, tree_small_02 for broadleaves) read from --tree-models DIR (`DIR/<model>/<model>_1k.gltf`
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
-folder; --out DIR writes DIR/<name> (default TM_<route file stem>).
+folder. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
+ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --out DIR writes DIR/<name> (default TM_<route file stem>).
 
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
          [--road-half-width M] [--smooth M]
@@ -91,6 +92,7 @@ struct BuildArgs {
     title: Option<String>,
     trees: Option<PathBuf>,
     tree_models: Option<PathBuf>,
+    road_texture: Option<PathBuf>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
@@ -128,6 +130,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--title" => a.title = Some(value),
             "--trees" => a.trees = Some(value.into()),
             "--tree-models" => a.tree_models = Some(value.into()),
+            "--road-texture" => a.road_texture = Some(value.into()),
             _ => return Err(format!("unknown option {flag}; see --help")),
         }
     }
@@ -294,6 +297,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         ground: &ground,
         far_ground: far.is_some().then_some(&far_ground),
         ground_image: a.ortho.unwrap_or(true).then_some((&image as build::GroundImage, ortho::CREDIT)),
+        road_texture: a.road_texture.as_deref(),
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),

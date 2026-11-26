@@ -12,6 +12,7 @@
 //! settled, not only road-material ones as for a converted level. The collision keeps the band's road and ground ids;
 //! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
+use crate::road;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
 use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Course};
@@ -67,6 +68,9 @@ pub struct Input<'a> {
     pub ground_image: Option<(GroundImage<'a>, &'a str)>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
+    /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
+    /// `ground_image`; else a grey); `None` for the flat colour.
+    pub road_texture: Option<&'a Path>,
     pub title: String,
     /// What it was made from, for the provenance file.
     pub source: String,
@@ -348,8 +352,8 @@ const INSIDE: f64 = 0.75;
 
 /// The road drawn as a strip of its own: a section every metre along `line` (z on the collision surface), its width
 /// the line's, each vertex on the surface `grid` under it plus [`RIBBON_LIFT`]. UVs: u over the width, v along over
-/// [`UV_PERIOD`], wrapped every 64 periods per triangle so `f32` stays precise. Clockwise, normals up.
-fn ribbon(line: &Line, grid: &Grid) -> Vec<Triangle> {
+/// `period` metres, wrapped every 64 periods per triangle so `f32` stays precise. Clockwise, normals up.
+fn ribbon(line: &Line, grid: &Grid, period: f64) -> Vec<Triangle> {
     let length = line.length();
     let n = (length / RIBBON_STEP).floor() as usize + 1;
     let at = |i: usize| (i as f64 * RIBBON_STEP).min(length);
@@ -411,7 +415,7 @@ fn ribbon(line: &Line, grid: &Grid) -> Vec<Triangle> {
         for j in 0..RIBBON_COLUMNS - 1 {
             let vertex = |k: usize, c: usize| {
                 let (s, row) = &pair[k];
-                (row[c].0, [c as f32 / (RIBBON_COLUMNS - 1) as f32, (s / UV_PERIOD) as f32], row[c].1)
+                (row[c].0, [c as f32 / (RIBBON_COLUMNS - 1) as f32, (s / period) as f32], row[c].1)
             };
             let (p00, p01, p10, p11) = (vertex(0, j), vertex(0, j + 1), vertex(1, j), vertex(1, j + 1));
             for c in [[p00, p01, p10], [p10, p01, p11]] {
@@ -569,6 +573,50 @@ fn image_rect(ring: usize) -> (f64, f64) {
     (tile + 2. * margin, margin)
 }
 
+/// The road's colour in the imagery: along `line` every 10 m the mean of the 2 m square on the centre (the pixels
+/// under the road, rows from the north), the median per 100 m, then the median of those; `None` without pictures.
+fn road_colour(line: &Line, image: GroundImage) -> Option<[f32; 3]> {
+    let (size, (side, margin)) = (RINGS[0].0, image_rect(0));
+    let mut tiles = HashMap::<(i64, i64), Option<(u32, u32, Vec<u8>)>>::new();
+    let mut chunks: Vec<Vec<[f32; 3]>> = Vec::new();
+    let mut s = 0.;
+    while s < line.length() {
+        let p = line.sample(s).0;
+        let cell = [0, 1].map(|k| (p[k] / size).floor() as i64);
+        let (corner, top) =
+            ([cell[0] as f64 * size - margin, cell[1] as f64 * size - margin], (cell[1] + 1) as f64 * size + margin);
+        let picture =
+            tiles.entry((cell[0], cell[1])).or_insert_with(|| image(corner, side, (side / RINGS[0].1) as u32));
+        if let Some((w, h, rgba)) = picture {
+            let (px, py) = ((p[0] - corner[0]) / side * f64::from(*w), (top - p[1]) / side * f64::from(*h));
+            let r = (1. / RINGS[0].1) as i64;
+            let mut sum = [0f32; 3];
+            let mut n = 0;
+            for y in py as i64 - r..py as i64 + r {
+                for x in px as i64 - r..px as i64 + r {
+                    if (0..i64::from(*w)).contains(&x) && (0..i64::from(*h)).contains(&y) {
+                        let at = ((y as u32 * *w + x as u32) * 4) as usize;
+                        for k in 0..3 {
+                            sum[k] += f32::from(rgba[at + k]) / 255.;
+                        }
+                        n += 1;
+                    }
+                }
+            }
+            let mean = sum.map(|c| c / n.max(1) as f32);
+            // Only bare, grey road counts: under the canopy or on the verge the pixels are green or dark.
+            let (hi, lo) = (mean.iter().copied().fold(0., f32::max), mean.iter().copied().fold(1., f32::min));
+            if n > 0 && hi - lo < 0.07 && mean[1] - mean[0].max(mean[2]) < 0.02 && hi > 0.2 {
+                let chunk = (s / 100.) as usize;
+                chunks.resize(chunks.len().max(chunk + 1), Vec::new());
+                chunks[chunk].push(mean);
+            }
+        }
+        s += 10.;
+    }
+    road::median(&chunks.iter().filter_map(|c| road::median(c)).collect::<Vec<_>>())
+}
+
 /// The settings: the sun and the renderer's own air, north the stage's +z.
 const SETTINGS_INI: &str =
     "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n";
@@ -687,7 +735,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let (z, _) = ground_near(&grid, p).ok_or("no ground under the start position")?;
         ([p[0], p[1], z], tangent)
     };
-    let ribbon = ribbon(&line, &grid);
+    // The road's texture repeats once per its median width, so the photo keeps its proportions.
+    let road_period = match input.road_texture {
+        Some(_) => {
+            let mut widths: Vec<f64> = line.width.clone();
+            widths.sort_by(f64::total_cmp);
+            widths.get(widths.len() / 2).copied().unwrap_or(UV_PERIOD).clamp(3., 7.)
+        }
+        None => UV_PERIOD,
+    };
+    let ribbon = ribbon(&line, &grid, road_period);
     drop(grid);
     let (vista, far_ring) = match input.far_ground {
         Some(far) if options.vista_half_width > options.ground_half_width => {
@@ -748,10 +805,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
     }
     let mut drawn_triangles = 0;
+    let mut road_tint = None;
     for (m, colour) in [ROAD_COLOUR, GROUND_COLOUR].into_iter().enumerate() {
-        let texture = bank.put(textures::flat(colour), "dds")?;
+        let (file, transparent) = match (m, input.road_texture) {
+            (0, Some(dir)) => {
+                let measured = input.ground_image.and_then(|(image, _)| road_colour(&line, image));
+                let seen = measured.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
+                let target = seen.map(|c| c * road::DAMP);
+                control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));
+                road_tint = Some(target);
+                (road::texture(dir, target)?, true)
+            }
+            _ => (textures::flat(colour), false),
+        };
+        let texture = bank.put(file, "dds")?;
         let name = format!("tm\\{m}");
-        materials::section(&mut sections, &name, &texture, false);
+        materials::section(&mut sections, &name, &texture, transparent);
         names.push(name);
     }
     let mut ground_images = 0;
@@ -846,7 +915,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
     write("pacenotes.ini", ini::pacenotes_ini(&mut notes))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
-    let provenance = serde_json::json!({
+    let mut provenance = serde_json::json!({
         "source": input.source, "origin": origin, "physics": physics, "length_m": length,
         "start_m": start, "finish_m": finish, "ground_half_width_m": options.ground_half_width,
         "collision_half_width_m": options.collision_half_width,
@@ -860,6 +929,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "trees": trees, "tree_card_triangles": tree_triangles,
         "tree_credit": (trees > 0).then_some(treeset::CREDIT),
     });
+    if let Some(tint) = road_tint {
+        provenance["road_texture_tint"] = serde_json::json!(tint);
+    }
     ini::write_provenance(folder, BUILD_FILE, &provenance)?;
     control.say("validating BTB collision cells");
     let stats = check_cells(folder)?;
@@ -936,6 +1008,7 @@ mod tests {
             far_ground: None,
             ground_image: None,
             trees: None,
+            road_texture: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
@@ -1082,7 +1155,7 @@ mod tests {
         }
         let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
         let grid = Grid::new(fine.iter().collect(), 4.);
-        let triangles = ribbon(&line, &grid);
+        let triangles = ribbon(&line, &grid, UV_PERIOD);
         assert!(triangles.len() > 600 * 4 * 2 - 100);
         for t in &triangles {
             assert!(t.normal()[2] < 0. && t.normal.iter().all(|n| n[2] > 0.9));
@@ -1095,7 +1168,7 @@ mod tests {
         }
         // The hairpin's centre line is 12 m round: a 30 m wide road there keeps its inner side within 0.75 of that.
         let wide = Line::new(line.points.clone(), vec![30.; line.points.len()]);
-        let triangles = ribbon(&wide, &grid);
+        let triangles = ribbon(&wide, &grid, UV_PERIOD);
         assert!(triangles.iter().all(|t| t.normal()[2] < 0.), "a section turned over");
         let centre = [X0 + (600. - std::f64::consts::PI * RADIUS) / 2., Y0 + RADIUS];
         let inner = triangles.iter().flat_map(|t| t.pos).map(|p| (p[0] - centre[0]).hypot(p[1] - centre[1]));
