@@ -162,6 +162,50 @@ pub fn despeckle(width: u32, height: u32, rgba: &mut [u8], per_pixel: f64, max_a
     }
 }
 
+/// The grass green a dry pixel goes to, as multiples of its luminance (R, G, B), at [`GREEN_LEVEL`] of it.
+const PASTURE: [f32; 3] = [0.71, 1.15, 0.40];
+const GREEN_LEVEL: f32 = 0.8;
+/// The leaf-litter brown a cool pixel goes to, as multiples of its luminance (they weigh 1), the darkest lifted by
+/// [`LITTER_LIFT`] (shade is darker in the photo than the litter is in November light).
+const LITTER: [f32; 3] = [1.25, 0.95, 0.62];
+const LITTER_LIFT: f32 = 1.7;
+
+fn ramp(x: f32, a: f32, b: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// The summer photo (2023, a dry summer: straw-coloured pastures and stubble, shade and canopy blue-green) as the stage's
+/// November: straw pixels (red near green, green over blue, mid to bright, not brown soil or grey) go to pasture green,
+/// shaded and canopy pixels (dark, bluer than a leaf) to leaf-litter brown, each by how much it is one; greys (roads,
+/// roofs) stay.
+pub fn november(rgba: &mut [u8]) {
+    for p in rgba.chunks_exact_mut(4) {
+        let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+        let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        if hi < 1. {
+            continue;
+        }
+        let chroma = (hi - lo) / hi;
+        // Straw: R/G 0.9-1.1 (soil is redder, grass lower), yellow (G over B by 6-12 %), light enough to be sunlit.
+        let straw = ramp(c[0] / c[1].max(1.), 0.88, 0.95)
+            * (1. - ramp(c[0] / c[1].max(1.), 1.08, 1.18))
+            * ramp(c[1] / c[2].max(1.), 1.05, 1.12)
+            * ramp(luma, 85., 120.);
+        // Cool: bluer than red, with some colour, not sunlit (canopy, shade, a grey-green verge).
+        let shade = ramp(c[2] / c[0].max(1.), 1.0, 1.2) * ramp(chroma, 0.06, 0.16) * (1. - ramp(luma, 110., 170.));
+        let mut out = c;
+        let mix = |out: &mut [f32; 3], target: [f32; 3], w: f32| {
+            (0..3).for_each(|k| out[k] += (target[k] - out[k]) * w);
+        };
+        mix(&mut out, PASTURE.map(|m| m * luma * GREEN_LEVEL), straw);
+        let lift = 1. + (LITTER_LIFT - 1.) * (1. - ramp(luma, 60., 150.));
+        mix(&mut out, LITTER.map(|m| m * luma * lift), shade * 0.75);
+        (0..3).for_each(|k| p[k] = out[k].round().clamp(0., 255.) as u8);
+    }
+}
+
 /// The image of the rectangle, from the cache or else fetched (and cached through a temporary file). Whole metres
 /// only, so the cache names are exact.
 pub fn load(cache: &Path, e0: f64, n0: f64, side: f64, pixels: u32) -> Result<Image, String> {
@@ -212,6 +256,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn straw_goes_green_shade_goes_brown_and_greys_stay() {
+        let mut px = [170u8, 161, 150, 255, 30, 42, 42, 255, 120, 120, 118, 255, 110, 130, 60, 255].to_vec();
+        november(&mut px);
+        // Straw: green over red over blue.
+        assert!(px[1] > px[0] && px[0] > px[2] && px[1] < 161 + 20, "{:?}", &px[..3]);
+        // Shade: red over blue now.
+        assert!(px[4] > px[6], "{:?}", &px[4..7]);
+        assert_eq!(&px[8..11], &[120, 120, 118]);
+        assert_eq!(&px[12..15], &[110, 130, 60]);
+    }
 
     #[test]
     fn the_export_asks_for_the_rectangle_in_the_stage_frame() {

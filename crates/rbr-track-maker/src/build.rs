@@ -81,6 +81,8 @@ pub struct Input<'a> {
     pub far_ground: Option<&'a (dyn Fn(f64, f64) -> Option<f64> + Sync)>,
     /// The ground's colour from imagery, `None` for flat green; and the credit line it owes.
     pub ground_image: Option<(GroundImage<'a>, &'a str)>,
+    /// A grade over each ground tile's picture, after the road's colour was read from the plain imagery.
+    pub ground_grade: Option<fn(&mut [u8])>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
@@ -920,7 +922,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let (side, margin) = image_rect(*ring, options.near_per_pixel);
             let pixels = (side / rings(options.near_per_pixel)[*ring].1) as u32;
             let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
-            if let Some((w, h, rgba)) = image(corner, side, pixels) {
+            if let Some((w, h, mut rgba)) = image(corner, side, pixels) {
+                if let Some(grade) = input.ground_grade {
+                    grade(&mut rgba);
+                }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
                 own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
                 let layers = match (&detail_names, *ring) {
@@ -1111,6 +1116,7 @@ mod tests {
             trees: None,
             road_texture: None,
             ground_detail: None,
+            ground_grade: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),

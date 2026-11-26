@@ -320,6 +320,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         bare: Some(&bare),
         far_ground: far.is_some().then_some(&far_ground),
         ground_image: a.ortho.unwrap_or(true).then_some((&image as build::GroundImage, ortho::CREDIT)),
+        ground_grade: Some(ortho::november),
         road_texture: a.road_texture.as_deref(),
         ground_detail: a.ground_detail.as_deref(),
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
