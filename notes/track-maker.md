@@ -152,6 +152,14 @@ a crest, a junction and a fast kink feel right against onboard footage. Checks: 
 holes, vertical acceleration along the line, driveline against the ortho road, pacenote sanity, frame time, fixed
 viewpoint shots (`preview::viewpoints`).
 
+## Reference video
+
+- The organiser's onboard drive-through (720p, 1070 s) is kept locally with an alignment of video time to route
+  distance (`scripts/video-frames.py` extracts frames by distance). Made from 26 landmark anchors (OSM features and
+  turns matched on contact sheets): about +-50 m near good anchors, +-100-150 m in the 1 km+ gaps (4.6-6.5 km and
+  9.4-11.4 km are weakest). Overlay icons (ANTI-CUT at 1.3, 2.9, 3.5, 4.6, 7.5 and 7.9 km) are listed in its
+  `markings.json`. Nothing from the video is committed.
+
 ## Open
 
 - Road roughness: LiDAR does not resolve bumps under about 0.5 m, so the spectrum is a tuned parameter.
