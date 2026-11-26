@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{bridge, dem::Dem, geo, lidar, ortho, profile, route, trees, treeset};
+use crate::{bridge, buildings, dem::Dem, geo, lidar, ortho, osm, profile, route, trees, treeset};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -10,7 +10,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR] [--road-texture DIR]
+         [--trees FILE.json --tree-models DIR] [--road-texture DIR] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -31,7 +31,7 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
-ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>).
+ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks.
 
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
          [--road-half-width M] [--shrub-reach M] [--smooth M]
@@ -99,6 +99,8 @@ struct BuildArgs {
     road_texture: Option<PathBuf>,
     ground_detail: Option<PathBuf>,
     near_res: Option<f64>,
+    buildings: Option<String>,
+    building_reach: Option<f64>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
@@ -139,6 +141,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--tree-models" => a.tree_models = Some(value.into()),
             "--road-texture" => a.road_texture = Some(value.into()),
             "--ground-detail" => a.ground_detail = Some(value.into()),
+            "--buildings" => a.buildings = Some(value),
+            "--building-reach" => a.building_reach = Some(number(&value)?),
             "--near-res" => a.near_res = Some(number(&value)?),
             _ => return Err(format!("unknown option {flag}; see --help")),
         }
@@ -304,12 +308,33 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         (Some(_), None) => return Err("--trees needs --tree-models DIR".into()),
         _ => None,
     };
-    let placements = match &a.trees {
+    let mut placements = match &a.trees {
         Some(file) => {
             let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
             treeset::read_placements(&text)?
         }
         None => Vec::new(),
+    };
+    let building_set = match a.buildings.as_deref() {
+        None | Some("off") => None,
+        Some(mode @ ("osm" | "osm+lidar")) => {
+            let dir = a.lidar.as_deref().ok_or("--buildings needs --lidar DIR")?;
+            let set = make_buildings(
+                &line,
+                &bare,
+                &image,
+                &cache,
+                dir,
+                a.building_reach.unwrap_or(200.),
+                a.near_res.unwrap_or(0.5),
+                mode == "osm+lidar",
+            )?;
+            let before = placements.len();
+            placements.retain(|t| !buildings::covers(&set.footprints, t.e, t.n, 1.5));
+            eprintln!("{} trees and shrubs inside a footprint dropped", before - placements.len());
+            Some(set)
+        }
+        Some(other) => return Err(format!("--buildings: osm, osm+lidar or off, not {other}")),
     };
     let input = Input {
         line,
@@ -324,6 +349,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         road_texture: a.road_texture.as_deref(),
         ground_detail: a.ground_detail.as_deref(),
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
+        buildings: building_set.as_ref(),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),
@@ -340,6 +366,60 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let report = build::build(&input, &options)?;
     println!("{report:?}");
     Ok(())
+}
+
+/// OSM's buildings within `reach` of the line with the point cloud's heights and roofs and the imagery's roof colour.
+#[allow(clippy::too_many_arguments)]
+fn make_buildings(
+    line: &Line,
+    ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    image: build::GroundImage,
+    cache: &Path,
+    lidar_dir: &Path,
+    reach: f64,
+    near: f64,
+    from_lidar: bool,
+) -> Result<buildings::Set, String> {
+    let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
+    let (mut footprints, skipped) = osm::fetch(cache, &plan, reach)?;
+    footprints.retain(|f| {
+        let (lo, hi) = f.ring.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
+            ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
+        });
+        trees::distance_to(&plan, (lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.) <= reach
+    });
+    eprintln!("buildings: {} OSM footprints within {reach:.0} m ({skipped} multipolygons skipped)", footprints.len());
+    let tiles = laz_tiles(lidar_dir)?;
+    let cloud = buildings::read_cloud(&tiles, &plan, reach, &footprints, &|m| eprintln!("{m}"))?;
+    eprintln!("buildings: {} class 1 returns kept", cloud.roof_points());
+    let extra = buildings::lidar_only(&cloud, &footprints, ground);
+    eprintln!(
+        "buildings: {} class 1 clusters beyond 3 m of every OSM footprint (rectangles{})",
+        extra.len(),
+        if from_lidar { ", drawn" } else { ", not drawn" }
+    );
+    if from_lidar {
+        footprints.extend(extra);
+    }
+    let tiles = std::cell::RefCell::new(std::collections::HashMap::<(i64, i64), Option<(u32, u32, Vec<u8>)>>::new());
+    let colour = |ring: &[[f64; 2]]| {
+        let c = ring.iter().fold([0.; 2], |c, p| [c[0] + p[0] / ring.len() as f64, c[1] + p[1] / ring.len() as f64]);
+        let (corner, side, pixels) = build::near_tile(near, c[0], c[1]);
+        let key = (corner[0] as i64, corner[1] as i64);
+        let mut tiles = tiles.borrow_mut();
+        if tiles.len() > 16 {
+            tiles.clear();
+        }
+        let picture = tiles.entry(key).or_insert_with(|| image(corner, side, pixels));
+        picture.as_ref().and_then(|(w, h, rgba)| buildings::mean_colour(ring, (*w, *h, rgba), corner, side))
+    };
+    let context = buildings::Context { line, ground, colour: &colour };
+    let set = buildings::make(&footprints, &cloud, &context);
+    eprintln!(
+        "buildings: {} OSM and {} LiDAR-only drawn ({} gabled, {} flat, {} of default height, {} colliding); {} dropped for the road, {} without ground; ground offset (class 2 - stage) median {:+.2} m; {} triangles",
+        set.osm, set.lidar_only, set.gabled, set.flat, set.defaulted, set.colliding, set.dropped_near_road, set.no_ground, set.ground_offset, set.drawn.len()
+    );
+    Ok(set)
 }
 
 /// The bridges as the class 10 returns in `dir` show them (`bridge::refine`); one the cloud does not show stays as found.

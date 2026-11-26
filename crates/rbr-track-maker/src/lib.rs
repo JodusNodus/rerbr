@@ -12,11 +12,13 @@
 //! - `route`: a traced route cleaned of repeats and reversals, smoothed;
 //! - `profile`: the road found in the terrain, the line moved onto it with its width;
 //! - `bridge`: decks over the dips a bare-earth terrain leaves where bridges were;
+//! - `osm`, `buildings`: OSM footprints (Overpass, cached) given heights and roofs from the LiDAR, drawn as walls and a roof;
 //! - `deck`: a bridge's slab and parapets, drawn open underneath, the parapets colliding;
 //! - `build`: one stretch of road and its ground to a BTB stage folder;
 //! - `cli`: the `rbr-track-maker` executable.
 pub mod bridge;
 pub mod build;
+pub mod buildings;
 pub mod cli;
 pub mod deck;
 pub mod dem;
@@ -25,6 +27,7 @@ pub mod geo;
 pub mod gltf;
 pub mod lidar;
 pub mod ortho;
+pub mod osm;
 pub mod pmtiles;
 pub mod profile;
 pub mod road;

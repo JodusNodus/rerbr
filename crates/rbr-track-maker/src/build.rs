@@ -13,6 +13,7 @@
 //! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
 use crate::bridge::Bridge;
+use crate::buildings;
 use crate::deck;
 use crate::detail;
 use crate::road;
@@ -60,6 +61,14 @@ const IMAGE_MARGIN: u32 = 8;
 /// Metres after which the detail layers' coordinates repeat together (grass 2.5 m, rock 1.5 m).
 const DETAIL_PERIOD: f64 = 15.;
 
+/// The ground picture the near ring holds for the point `(e, n)`: its south-west corner, side in metres and pixels.
+pub fn near_tile(near: f64, e: f64, n: f64) -> ([f64; 2], f64, u32) {
+    let size = SCENERY_CELL;
+    let (side, margin) = image_rect(0, near);
+    let corner = [(e / size).floor() * size - margin, (n / size).floor() * size - margin];
+    (corner, side, (side / near) as u32)
+}
+
 /// The picture of a square of ground: `(E0, N0)` its south-west corner, its side in metres and its pixels per side;
 /// width, height and RGBA rows from the north, `None` for none.
 pub type GroundImage<'a> = &'a (dyn Fn([f64; 2], f64, u32) -> Option<(u32, u32, Vec<u8>)> + Sync);
@@ -85,6 +94,8 @@ pub struct Input<'a> {
     pub ground_grade: Option<fn(&mut [u8])>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
+    /// Buildings (walls and roofs) beside the road, `None` for none.
+    pub buildings: Option<&'a buildings::Set>,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -154,6 +165,9 @@ pub struct Report {
     /// Trees drawn (within the draw corridor, on terrain) and the triangles of their cards.
     pub trees: usize,
     pub tree_triangles: usize,
+    /// Buildings drawn and their triangles.
+    pub buildings: usize,
+    pub building_triangles: usize,
 }
 
 /// Writes the stage to `options.out/options.name` through a staging folder: a failed or cancelled build leaves nothing,
@@ -784,7 +798,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let ribbon = ribbon(&line, &grid, road_period);
     // Bridges: slabs and parapets; the parapets join the collision.
     let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
-    let walls: Vec<Triangle> = decks.iter().flat_map(|d| d.collision.iter().copied()).collect();
+    let mut walls: Vec<Triangle> = decks.iter().flat_map(|d| d.collision.iter().copied()).collect();
+    if let Some(set) = input.buildings {
+        walls.extend(set.collision.iter().map(|t| Triangle { material: Some(ground_id), ..*t }));
+    }
     let deck_drawn: Vec<Triangle> = decks.iter().flat_map(|d| d.drawn.iter().copied()).collect();
     drop(grid);
     let collision: Vec<&Triangle> = collision.into_iter().chain(&walls).collect();
@@ -979,6 +996,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             written.model_triangles
         ));
     }
+    let (mut building_count, mut building_triangles) = (0, 0);
+    if let Some(set) = input.buildings.filter(|s| !s.drawn.is_empty()) {
+        building_count = set.osm + set.lidar_only;
+        building_triangles = write_buildings(set, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
+        drawn_triangles += building_triangles;
+        control.say(&format!(
+            "{building_count} buildings ({} from LiDAR only; {} gabled, {} flat, {} of default height, {} colliding): {building_triangles} triangles",
+            set.lidar_only, set.gabled, set.flat, set.defaulted, set.colliding
+        ));
+    }
     control.say(&format!("{drawn_triangles} drawn triangles"));
 
     let (collision_triangles, ids, maps) =
@@ -997,6 +1024,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     if trees > 0 {
         comment = format!("{comment}; {}", treeset::CREDIT);
+    }
+    if building_count > 0 {
+        comment = format!("{comment}; {}", crate::osm::CREDIT);
     }
     let info = ini::TrackInfo {
         name: &input.title,
@@ -1032,6 +1062,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "ground_image_credit": input.ground_image.map(|(_, credit)| credit),
         "trees": trees, "tree_card_triangles": tree_triangles,
         "tree_credit": (trees > 0).then_some(treeset::CREDIT),
+        "buildings": building_count, "building_triangles": building_triangles,
+        "building_credit": (building_count > 0).then_some(crate::osm::CREDIT),
     });
     if let Some(tint) = road_tint {
         provenance["road_texture_tint"] = serde_json::json!(tint);
@@ -1052,7 +1084,38 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ground_images,
         trees,
         tree_triangles,
+        buildings: building_count,
+        building_triangles,
     })
+}
+
+/// The buildings' meshes, one per scenery cell, on a palette texture: the triangles written.
+fn write_buildings(
+    set: &buildings::Set,
+    origin: [f64; 2],
+    objects: &mut Objects,
+    bank: &mut TextureZip,
+    sections: &mut String,
+    names: &mut Vec<String>,
+) -> Result<usize, String> {
+    let (w, h, rgba) = buildings::palette();
+    let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
+    let name = "tm\\buildings".to_owned();
+    materials::section(sections, &name, &texture, false);
+    names.push(name.clone());
+    let mut cells = BTreeMap::<(i64, i64), Builder>::new();
+    for t in &set.drawn {
+        let cell =
+            |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / SCENERY_CELL).floor() as i64;
+        cells.entry((cell(0), cell(1))).or_default().add(t, None, origin, true);
+    }
+    let entries = format!("LODIn=0\nLODOut={TREE_LOD}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
+    let mut triangles = 0;
+    for builder in cells.values() {
+        mesh(objects, builder, &name, "identity", &entries)?;
+        triangles += builder.triangles.len();
+    }
+    Ok(triangles)
 }
 
 #[cfg(test)]
@@ -1114,6 +1177,7 @@ mod tests {
             far_ground: None,
             ground_image: None,
             trees: None,
+            buildings: None,
             road_texture: None,
             ground_detail: None,
             ground_grade: None,
