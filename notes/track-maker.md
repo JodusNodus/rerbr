@@ -284,8 +284,7 @@ viewpoint shots (`preview::viewpoints`).
   guard rails (poles on 0.9, 2.25, 4.5-6.5, 12.75-13.25 km; houses at 4.0, 7.0, 12.75 km; barrier at 8.5 km);
   (7) the field colour fades to pale beige or white in the distance (1.25-1.75, 5.5-6.25, 13.5 km) where the video's
   pasture is saturated green; (8) bends, grade and the horizon's hills agree well where checked (1.0, 3.0, 7.0,
-  8.25, 9.0, 12.0 km); (9) video road shows centre lines only from about 8 km: the render's dashes start at 5.0 km
-  and at 1.5 km.
+  8.25, 9.0, 12.0 km).
 
 ## Open
 
