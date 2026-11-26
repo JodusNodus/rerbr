@@ -665,6 +665,8 @@ mod tests {
             bridge: false,
             tunnel: false,
             layer: 0,
+            service: None,
+            access: None,
         }
     }
 
@@ -719,6 +721,22 @@ mod tests {
         for st in out.iter().filter(|s| (56. ..=64.).contains(&s.s)) {
             assert!(st.edges.unwrap().1 <= 3.4 + 1e-9, "{:?}", st);
         }
+    }
+
+    #[test]
+    fn driveways_and_private_ways_are_no_side_roads() {
+        let mut h = way(1, vec![[0., 0.], [10., 0.]]);
+        assert!(drivable(&h));
+        h.service = Some("driveway".into());
+        assert!(!drivable(&h));
+        h.service = None;
+        h.access = Some("private".into());
+        assert!(!drivable(&h));
+        h.access = Some("destination".into());
+        h.class = "track".into();
+        assert!(!drivable(&h), "a track needs a paved surface");
+        h.surface = Some("asphalt".into());
+        assert!(drivable(&h));
     }
 
     #[test]
