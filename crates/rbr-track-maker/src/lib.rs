@@ -30,6 +30,7 @@ pub mod lidar;
 pub mod lines;
 pub mod ortho;
 pub mod osm;
+pub mod osmroads;
 pub mod paved;
 pub mod pmtiles;
 pub mod poles;

@@ -149,6 +149,72 @@ pub fn fetch_barriers(cache: &Path, line: &[[f64; 2]]) -> Result<Vec<Way>, Strin
     Ok(out)
 }
 
+/// An OSM `highway` way in the stage frame with the tags that matter for a stage road.
+#[derive(Clone, Debug)]
+pub struct Highway {
+    pub id: i64,
+    pub line: Vec<[f64; 2]>,
+    /// The `highway` tag (`tertiary`, `track`, `service`...).
+    pub class: String,
+    /// `width` in metres, as tagged.
+    pub width: Option<f64>,
+    pub surface: Option<String>,
+    pub bridge: bool,
+    pub tunnel: bool,
+    pub layer: i32,
+}
+
+/// How far (m) beyond the route the highway squares reach.
+pub const HIGHWAY_REACH: f64 = 80.;
+
+/// The highway ways within [`HIGHWAY_REACH`] of `line` (one file per square, `highways_<E>_<N>.json`).
+pub fn fetch_highways(cache: &Path, line: &[[f64; 2]]) -> Result<Vec<Highway>, String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for text in squares(cache, line, HIGHWAY_REACH, "highways", highway_query)? {
+        out.extend(parse_highways(&text, &mut seen)?);
+    }
+    Ok(out)
+}
+
+fn highway_query(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
+    let bbox = bbox_of(e0, n0, e1, n1);
+    format!("[out:json][timeout:120];way[\"highway\"]({bbox});out geom;")
+}
+
+pub fn parse_highways(text: &str, seen: &mut HashSet<i64>) -> Result<Vec<Highway>, String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("overpass json: {e}"))?;
+    let mut out = Vec::new();
+    for el in json["elements"].as_array().ok_or("overpass: no elements")? {
+        let id = el["id"].as_i64().unwrap_or(0);
+        let tags = &el["tags"];
+        let Some(class) = tags["highway"].as_str() else { continue };
+        if el["type"] != "way" || !seen.insert(id) {
+            continue;
+        }
+        let line: Vec<[f64; 2]> = el["geometry"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some(geo::to_lambert(p["lon"].as_f64()?, p["lat"].as_f64()?)))
+            .collect();
+        let yes = |k: &str| tags[k].as_str().is_some_and(|v| v != "no");
+        if line.len() >= 2 {
+            out.push(Highway {
+                id,
+                line,
+                class: class.to_owned(),
+                width: tags["width"].as_str().and_then(|v| v.trim_end_matches(" m").trim().parse().ok()),
+                surface: tags["surface"].as_str().map(str::to_owned),
+                bridge: yes("bridge"),
+                tunnel: yes("tunnel"),
+                layer: tags["layer"].as_str().and_then(|v| v.parse().ok()).unwrap_or(0),
+            });
+        }
+    }
+    Ok(out)
+}
+
 fn bbox_of(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
     let corners = [[e0, n0], [e0, n1], [e1, n0], [e1, n1]].map(|[e, n]| geo::from_lambert(e, n));
     let range = |k: usize| corners.iter().map(|c| c[k]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));

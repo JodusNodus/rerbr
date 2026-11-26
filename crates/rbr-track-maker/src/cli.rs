@@ -1,7 +1,8 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
 use crate::{
-    barriers, bridge, buildings, dem::Dem, geo, lidar, ortho, osm, paved, poles, profile, route, trees, treeset,
+    barriers, bridge, buildings, dem::Dem, geo, lidar, ortho, osm, osmroads, paved, poles, profile, route, trees,
+    treeset,
 };
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
@@ -81,6 +82,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("build") => build_command(args),
         Some("trees") => trees_command(args),
         Some("poles") => poles_command(args),
+        Some("osm-check") => osm_check_command(args),
         Some(other) => Err(format!("unknown command {other}; see --help")),
     }
 }
@@ -610,6 +612,30 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     );
     let json = serde_json::to_string(&poles::to_json(&set)).map_err(|e| e.to_string())?;
     std::fs::write(&out, json).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// `osm-check`: the fitted line against OSM's highways and the LiDAR's paved strip every 5 m, as CSV and a summary.
+fn osm_check_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let a = parse(args)?;
+    let route = a.route.ok_or("--route required")?;
+    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
+    let (cache, dir, out) =
+        (a.cache.ok_or("--cache required")?, a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out DIR required")?);
+    let (wgs, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
+    let _ = wgs;
+    let (lo, hi) = ((from_km * 1000. - 60.).max(0.), (to_km * 1000. + 50.).min(full.length()));
+    let raw = cut(&full, lo, hi);
+    let (lon, lat) = bounds(&raw, 120.);
+    let terrain = a.terrain.unwrap_or_else(|| TERRAIN.into());
+    let dem = assemble(&terrain, a.zoom.unwrap_or(17), lon, lat, &cache.join("dem"))?;
+    let ground = |x: f64, y: f64| dem.height(x, y);
+    let (fitted, _) = profile::fit(&raw, &ground, 4.5);
+    let plan: Vec<[f64; 2]> = fitted.points.iter().map(|p| [p[0], p[1]]).collect();
+    let ways = osm::fetch_highways(&cache, &plan)?;
+    let cloud = paved::Cloud::load(&laz_tiles(&dir)?, &fitted, 12.)?;
+    let strips = paved::along(&cloud, &fitted);
+    std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    osmroads::report(&raw, &fitted, &ways, &strips, lo, &out)
 }
 
 fn round(v: f64, decimals: i32) -> f64 {
