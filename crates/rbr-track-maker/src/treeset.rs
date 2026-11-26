@@ -32,6 +32,20 @@ const BAKE_VERSION: u32 = 1;
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
 const BRIGHTNESS: f32 = 1.;
 
+/// The cards' colour per kind, a gain on each channel of the baked atlas: the models are photographed in full light and
+/// summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green, broadleaf
+/// dull olive to brown).
+pub const GRADE_CONIFER: [f32; 3] = [0.42, 0.50, 0.46];
+pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
+
+/// `atlas` with each colour channel times `gain` (alpha kept).
+pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
+    for texel in p.atlas.2.chunks_exact_mut(4) {
+        (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * gain[k]).round().min(255.) as u8);
+    }
+    p
+}
+
 /// One model's size and where its cards came from.
 #[derive(Debug, Clone)]
 struct Entry {
@@ -231,9 +245,11 @@ impl Models {
     /// Loads (or bakes) every model under `assets`, caching in `cache`.
     pub fn load(assets: &Path, cache: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
         let mut models = Self { entries: Vec::new(), prototypes: HashMap::new() };
-        for (kind, keys) in [(Kind::Conifer, &CONIFERS[..]), (Kind::Broadleaf, &BROADLEAVES[..])] {
+        for (kind, keys, gain) in
+            [(Kind::Conifer, &CONIFERS[..], GRADE_CONIFER), (Kind::Broadleaf, &BROADLEAVES[..], GRADE_BROADLEAF)]
+        {
             for key in keys {
-                models.add(kind, key, load_prototype(assets, cache, key, log)?);
+                models.add(kind, key, graded(load_prototype(assets, cache, key, log)?, gain));
             }
         }
         Ok(models)
@@ -325,6 +341,21 @@ pub(crate) fn synthetic() -> Models {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grade_darkens_the_colour_and_keeps_the_cut_out() {
+        let p = Prototype {
+            atlas: (1, 1, vec![200, 100, 50, 7]),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 1.,
+            height: 1.,
+            span: 1.,
+            parts: Vec::new(),
+        };
+        assert_eq!(graded(p, [0.5, 1., 0.]).atlas.2, vec![100, 100, 0, 7]);
+    }
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
         TreePlacement { e, n, ground_z: 0., height, crown_radius, kind }
