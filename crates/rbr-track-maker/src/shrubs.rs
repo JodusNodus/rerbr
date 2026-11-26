@@ -9,7 +9,9 @@
 //!   branches, which the tree is drawn with).
 //! - Seeds: cells whose disc of [`DISC`] m holds at least [`MIN_RETURNS`] returns, densest first, at least [`SPACING`] m
 //!   apart. Not where a building (class 1) or water (class 9) return lies within [`BUILT_REACH`] m, nor where the
-//!   returns lie along a line (fence, wall, cable: [`MAX_ELONGATION`]).
+//!   returns lie along a line ([`MAX_ELONGATION`]) too thin to be a hedge (fence, cable, a flight line's stray returns:
+//!   under [`HEDGE_RETURNS`] in the disc). A dense line is a hedge: shrubs on the returns' mean [`HEDGE_SPACING`] m
+//!   apart, which overlap into a row.
 //! - Size: height the highest evidence within 1.5 m, radius from it. No randomness: the same points give the same shrubs.
 use crate::lidar::{self, Point};
 use crate::trees::{Grid, Ground, Kind, TreePlacement};
@@ -31,6 +33,13 @@ const BUILT_REACH: f64 = 3.;
 /// Ratio of the long to the short axis of the returns within [`LINE_DISC`] m above which they are a line.
 const MAX_ELONGATION: f64 = 4.;
 const LINE_DISC: f64 = 3.;
+/// A line is a hedge, not a fence, wire or a flight line's stray returns, when [`LINE_DISC`] m around holds this many
+/// returns (a clipped hedge gives 60-160 there, the strays 5-15: `notes/track-maker.md`).
+pub const HEDGE_RETURNS: usize = 30;
+/// Least distance (m) between the shrubs of a hedge: they overlap into a row.
+pub const HEDGE_SPACING: f64 = 0.9;
+/// A hedge shrub sits on the mean of the returns within this many metres of its seed.
+const HEDGE_SNAP: f64 = 1.5;
 const CELL: f64 = 1.;
 
 struct Evidence {
@@ -120,11 +129,11 @@ pub fn detect(
         .collect();
     seeds.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut out: Vec<TreePlacement> = Vec::new();
-    let mut taken = vec![false; nx * ny];
-    let spacing = (SPACING / CELL).ceil() as isize;
-    for (_, i) in seeds {
+    let mut placed = SpatialIndex::default();
+    let mut hedges: Vec<(u32, usize)> = Vec::new();
+    for (count, i) in seeds {
         let (e, n) = grid.centre(i);
-        if e < core[0] || e >= core[2] || n < core[1] || n >= core[3] || taken[i] {
+        if e < core[0] || e >= core[2] || n < core[1] || n >= core[3] || placed.any_within(e, n, SPACING) {
             continue;
         }
         let reach = (BUILT_REACH / CELL).ceil() as isize;
@@ -133,12 +142,13 @@ pub fn detect(
         }
         let around = within(e, n, LINE_DISC);
         if elongation(&around) > MAX_ELONGATION {
+            if around.len() >= HEDGE_RETURNS {
+                hedges.push((count, i));
+            }
             continue;
         }
         let Some(g) = ground_at(e, n) else { continue };
-        for j in near(i, spacing - 1) {
-            taken[j] = true;
-        }
+        placed.insert(e, n);
         let top = within(e, n, 1.5).iter().map(|p| p.h).fold(MIN_HEIGHT, f32::max);
         let height = f64::from(top).clamp(0.6, f64::from(MAX_HEIGHT));
         out.push(TreePlacement {
@@ -150,13 +160,67 @@ pub fn detect(
             kind: Kind::Shrub,
         });
     }
+    // Hedges: the line seeds on the returns' mean, kept [`HEDGE_SPACING`] m from any shrub placed.
+    for (_, i) in hedges {
+        let (e, n) = grid.centre(i);
+        let near_seed = within(e, n, HEDGE_SNAP);
+        let k = near_seed.len() as f64;
+        let (e, n) = (near_seed.iter().map(|p| p.e).sum::<f64>() / k, near_seed.iter().map(|p| p.n).sum::<f64>() / k);
+        if e < core[0] || e >= core[2] || n < core[1] || n >= core[3] || placed.any_within(e, n, HEDGE_SPACING) {
+            continue;
+        }
+        let Some(g) = ground_at(e, n) else { continue };
+        placed.insert(e, n);
+        let top = near_seed.iter().map(|p| p.h).fold(MIN_HEIGHT, f32::max);
+        let height = f64::from(top).clamp(0.8, f64::from(MAX_HEIGHT));
+        // Half the hedge's width (3.46 standard deviations across it) and a margin.
+        let width = 3.46 * short_spread(&within(e, n, LINE_DISC));
+        out.push(TreePlacement {
+            e,
+            n,
+            ground_z: g,
+            height,
+            crown_radius: (0.5 * width + 0.4).clamp(0.9, 1.5),
+            kind: Kind::Shrub,
+        });
+    }
     out
 }
 
-/// Long axis over short axis of the returns' spread (2 for fewer than four returns: no verdict).
+/// Points on a 2 m hash grid, for the nearest-neighbour test.
+#[derive(Default)]
+struct SpatialIndex(std::collections::HashMap<(i64, i64), Vec<[f64; 2]>>);
+
+impl SpatialIndex {
+    const CELL: f64 = 2.;
+    fn key(e: f64, n: f64) -> (i64, i64) {
+        ((e / Self::CELL).floor() as i64, (n / Self::CELL).floor() as i64)
+    }
+    fn insert(&mut self, e: f64, n: f64) {
+        self.0.entry(Self::key(e, n)).or_default().push([e, n]);
+    }
+    fn any_within(&self, e: f64, n: f64, r: f64) -> bool {
+        let ((x0, y0), (x1, y1)) = (Self::key(e - r, n - r), Self::key(e + r, n + r));
+        (x0..=x1)
+            .flat_map(|x| (y0..=y1).map(move |y| (x, y)))
+            .any(|k| self.0.get(&k).is_some_and(|v| v.iter().any(|p| (p[0] - e).hypot(p[1] - n) < r)))
+    }
+}
+
+/// The standard deviation (m) of the returns across their long axis, 0 for fewer than four.
+fn short_spread(points: &[&Evidence]) -> f64 {
+    axes(points).map_or(0., |(_, short)| short)
+}
+
+/// Long axis over short axis of the returns' spread (1 for fewer than four returns: no verdict).
 fn elongation(points: &[&Evidence]) -> f64 {
+    axes(points).map_or(1., |(long, short)| long / short.max(1e-3))
+}
+
+/// The standard deviations (m) of the returns along their long and short axes.
+fn axes(points: &[&Evidence]) -> Option<(f64, f64)> {
     if points.len() < 4 {
-        return 1.;
+        return None;
     }
     let n = points.len() as f64;
     let (me, mn) = (points.iter().map(|p| p.e).sum::<f64>() / n, points.iter().map(|p| p.n).sum::<f64>() / n);
@@ -167,8 +231,8 @@ fn elongation(points: &[&Evidence]) -> f64 {
     }
     let half = (see + snn) / 2.;
     let spread = ((see - snn) / 2.).hypot(sen);
-    let (long, short) = (half + spread, (half - spread).max(1e-9));
-    (long / short).sqrt()
+    let (long, short) = (half + spread, (half - spread).max(0.));
+    Some(((long / n).sqrt(), (short / n).sqrt()))
 }
 
 #[cfg(test)]
@@ -239,6 +303,37 @@ mod tests {
             assert!((s.height - 1.7).abs() < 0.4 && (s.ground_z - 300.).abs() < 0.1, "{s:?}");
         }
         assert!(detect(&cloud(None, true, false), core(), 15., None).is_empty());
+    }
+
+    /// A clipped hedge (0.6 m wide, 1.5 m tall, 10 returns a metre) and a thin run of strays (one a metre).
+    fn lines(hedge: bool, strays: bool) -> Vec<Point> {
+        let mut points = cloud(None, false, false);
+        let at = |e: f64, n: f64, z: f32| Point { e, n, z: 300. + z, class: lidar::UNCLASSIFIED };
+        if hedge {
+            for k in 0..300 {
+                let (t, w) = (f64::from(k) * 0.1, f64::from(k * 7 % 11) / 11. - 0.5);
+                points.push(at(ORIGIN[0] + 20. + t, ORIGIN[1] + 40. + 0.6 * w, 0.8 + 0.7 * (k % 4) as f32 / 3.));
+            }
+        }
+        if strays {
+            points.extend((0..40).map(|k| at(ORIGIN[0] + 20. + f64::from(k), ORIGIN[1] + 70., 0.9)));
+        }
+        points
+    }
+
+    #[test]
+    fn a_dense_line_is_a_hedge_of_overlapping_shrubs_and_a_thin_one_is_dropped() {
+        let hedge = detect(&lines(true, true), core(), 15., None);
+        // About 30 m of hedge, a shrub about every metre; none on the strays, nothing off the line.
+        assert!((22..=34).contains(&hedge.len()), "{}", hedge.len());
+        assert!(hedge.iter().all(|s| (s.n - (ORIGIN[1] + 40.)).abs() < 2.5), "{hedge:?}");
+        // The core of the line is a row of shrubs about a metre apart.
+        let row = hedge
+            .iter()
+            .filter(|s| (s.n - (ORIGIN[1] + 40.)).abs() < 0.5 && (25.0..45.0).contains(&(s.e - ORIGIN[0])))
+            .count();
+        assert!(row >= 15, "{row}");
+        assert!(detect(&lines(false, true), core(), 15., None).is_empty());
     }
 
     #[test]

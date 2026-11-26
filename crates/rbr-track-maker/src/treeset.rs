@@ -23,8 +23,8 @@ Cilliers";
 pub const CONIFERS: [&str; 3] =
     ["fir_tree_01/fir_tree_01_a_LOD0", "fir_tree_01/fir_tree_01_b_LOD0", "fir_tree_01/fir_tree_01_c_LOD0"];
 pub const BROADLEAVES: [&str; 1] = ["tree_small_02/tree_small_02_LOD0"];
-/// Shrubs, drawn as cards only (a few hundred to thousands of triangles a model, a stage has thousands of them); a model
-/// folder missing from the assets is skipped, and the shrubs go undrawn.
+/// Shrubs, drawn as cards only (a few hundred to thousands of triangles a model, a stage has thousands of them) made
+/// bushy ([`bushy`]); a model folder missing from the assets is skipped, and the shrubs go undrawn.
 pub const SHRUBS: [&str; 4] =
     ["shrub_02/shrub_02_a", "shrub_02/shrub_02_b", "shrub_02/shrub_02_c", "shrub_02/shrub_02_d"];
 
@@ -57,6 +57,94 @@ pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
         (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * gain[k]).round().min(255.) as u8);
     }
     p
+}
+
+/// Drawn over `image` (RGBA, `CARDS` views of `VIEW` side by side): a bush of overlapping copies of each view, the foliage
+/// widened until it is a mass instead of twigs.
+fn bushy(image: &Image) -> Image {
+    let (w, h, src) = image;
+    let (view, cards) = (shared::VIEW as usize, shared::CARDS);
+    let mut out = vec![0u8; src.len()];
+    // (view offset, mirror, scale, shift in texels), back to front.
+    const COPIES: [(usize, bool, f32, i32); 7] = [
+        (1, true, 0.85, -50),
+        (2, false, 0.85, 55),
+        (3, true, 0.75, 0),
+        (1, false, 0.8, -85),
+        (2, true, 0.8, 85),
+        (3, false, 0.7, -30),
+        (0, false, 0.75, 35),
+    ];
+    for v in 0..cards {
+        for (offset, mirror, scale, shift) in COPIES {
+            let from = (v + offset) % cards;
+            for y in 0..view {
+                // Scaled about the bottom centre.
+                let sy = view as f32 - (view - y) as f32 / scale;
+                if sy < 0. {
+                    continue;
+                }
+                for x in 0..view {
+                    let sx = (view as f32 / 2.) + ((x as i32 - shift) as f32 - view as f32 / 2.) / scale;
+                    if sx < 0. || sx >= view as f32 {
+                        continue;
+                    }
+                    let sx = if mirror { view - 1 - sx as usize } else { sx as usize };
+                    let a = ((sy as usize) * *w as usize + from * view + sx) * 4;
+                    if src[a + 3] < 128 {
+                        continue;
+                    }
+                    let d = (y * *w as usize + v * view + x) * 4;
+                    out[d..d + 4].copy_from_slice(&src[a..a + 4]);
+                    out[d + 3] = 255;
+                }
+            }
+        }
+    }
+    // Dilate the foliage: a clear texel beside foliage takes its colour, a little darker (shade inside the bush).
+    let radius = 2i32;
+    let copy = out.clone();
+    for v in 0..cards {
+        for y in 0..view as i32 {
+            for x in 0..view as i32 {
+                let d = (y as usize * *w as usize + v * view + x as usize) * 4;
+                if copy[d + 3] != 0 {
+                    continue;
+                }
+                let mut best = None;
+                'search: for r in 1..=radius {
+                    for (dy, dx) in (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (dy, dx))) {
+                        let (u, t) = (x + dx, y + dy);
+                        if u < 0 || t < 0 || u >= view as i32 || t >= view as i32 {
+                            continue;
+                        }
+                        let a = (t as usize * *w as usize + v * view + u as usize) * 4;
+                        if copy[a + 3] != 0 {
+                            best = Some(a);
+                            break 'search;
+                        }
+                    }
+                }
+                if let Some(a) = best {
+                    for k in 0..3 {
+                        out[d + k] = (f32::from(copy[a + k]) * 0.8) as u8;
+                    }
+                    out[d + 3] = 255;
+                }
+            }
+        }
+    }
+    // Empty texels take the mean colour so a mipmapped edge does not darken.
+    let (mut sum, mut n) = ([0u64; 3], 0u64);
+    for t in out.chunks_exact(4).filter(|t| t[3] != 0) {
+        (0..3).for_each(|k| sum[k] += u64::from(t[k]));
+        n += 1;
+    }
+    let mean = sum.map(|s| (s / n.max(1)) as u8);
+    for t in out.chunks_exact_mut(4).filter(|t| t[3] == 0) {
+        t[..3].copy_from_slice(&mean);
+    }
+    (*w, *h, out)
 }
 
 /// One model's size and where its cards came from.
@@ -313,7 +401,9 @@ impl Models {
         }
         for key in SHRUBS {
             if assets.join(key.split('/').next().unwrap_or_default()).is_dir() {
-                models.add(Kind::Shrub, key, graded(load(assets, cache, key, false, log)?, GRADE_SHRUB));
+                let mut p = graded(load(assets, cache, key, false, log)?, GRADE_SHRUB);
+                p.atlas = bushy(&p.atlas);
+                models.add(Kind::Shrub, key, p);
             }
         }
         Ok(models)
@@ -424,6 +514,28 @@ mod tests {
             parts: Vec::new(),
         };
         assert_eq!(graded(p, [0.5, 1., 0.]).atlas.2, vec![100, 100, 0, 7]);
+    }
+
+    #[test]
+    fn a_bushy_card_fills_the_twigs_in_and_keeps_the_background_clear() {
+        // One view of a single thin stem: 4 texels wide of 256.
+        let (view, cards) = (shared::VIEW as usize, shared::CARDS);
+        let mut rgba = vec![0u8; view * cards * view * 4];
+        for y in 0..view {
+            for card in 0..cards {
+                for x in 126..130 {
+                    let at = (y * view * cards + card * view + x) * 4;
+                    rgba[at..at + 4].copy_from_slice(&[40, 120, 30, 255]);
+                }
+            }
+        }
+        let coverage = |image: &Image| image.2.chunks_exact(4).filter(|t| t[3] == 255).count();
+        let before = (view as u32 * cards as u32, view as u32, rgba);
+        let after = bushy(&before);
+        assert!(coverage(&after) > 4 * coverage(&before), "{} -> {}", coverage(&before), coverage(&after));
+        // The top corners stay clear, and every texel's colour is defined (the mean fills the empty ones).
+        assert_eq!(after.2[3], 0);
+        assert_eq!(after.2.len(), before.2.len());
     }
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
