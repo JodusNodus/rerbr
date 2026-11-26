@@ -78,8 +78,8 @@ const RELAX_PASSES: usize = 2000;
 /// `points` (an even spacing of about a metre) with no bend tighter than `radius` metres: a traced road turns a junction
 /// or a hairpin's apex as a corner of a metre or two (Chevron: 38-67° in 2.5 m at 2.64, 8.82 and 12.7 km), which no car
 /// drives and the road band folds at. Points on a tighter bend, and `ARM` either side, move halfway to the middle of
-/// their neighbours until none is left; the ends and the straights stay.
-pub fn limit_curvature(points: &[[f64; 2]], radius: f64) -> Vec<[f64; 2]> {
+/// their neighbours until none is left, none ending more than `cap` metres from where it began (the line stays on the road: a corner that cannot be rounded within the cap stays tighter); the ends and the straights stay.
+pub fn limit_curvature(points: &[[f64; 2]], radius: f64, cap: f64) -> Vec<[f64; 2]> {
     let mut p = points.to_vec();
     let n = p.len();
     if n < 2 * ARM + 1 {
@@ -108,6 +108,11 @@ pub fn limit_curvature(points: &[[f64; 2]], radius: f64) -> Vec<[f64; 2]> {
             for k in 0..2 {
                 p[i][k] = 0.5 * old[i][k] + 0.25 * (old[i - 1][k] + old[i + 1][k]);
             }
+            let d = [p[i][0] - points[i][0], p[i][1] - points[i][1]];
+            let l = d[0].hypot(d[1]);
+            if l > cap {
+                p[i] = [points[i][0] + d[0] * cap / l, points[i][1] + d[1] * cap / l];
+            }
         }
     }
     p
@@ -122,7 +127,7 @@ mod tests {
         // A right angle at (20, 0) on a metre spacing, then a bend of radius 20 m.
         let mut line: Vec<[f64; 2]> = (0..=20).map(|i| [f64::from(i), 0.]).collect();
         line.extend((1..=20).map(|i| [20., f64::from(i)]));
-        let out = limit_curvature(&line, 5.);
+        let out = limit_curvature(&line, 5., 50.);
         let r = |p: &[[f64; 2]], i: usize| {
             let (a, b, c) = (p[i - 2], p[i], p[i + 2]);
             let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -133,7 +138,7 @@ mod tests {
         assert_eq!((out[0], *out.last().unwrap()), (line[0], *line.last().unwrap()));
         let arc: Vec<[f64; 2]> =
             (0..=40).map(|i| f64::from(i) / 20.).map(|a| [20. * a.sin(), 20. - 20. * a.cos()]).collect();
-        assert_eq!(limit_curvature(&arc, 5.), arc);
+        assert_eq!(limit_curvature(&arc, 5., 50.), arc);
     }
 
     #[test]
