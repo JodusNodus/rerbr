@@ -374,6 +374,34 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   Not done: courtyards (relation inner rings), hip roofs, eave overhang, chimneys, hay bales as such, buildings past
   the ground's 150-200 m (vista terrain differs from the DEM there by up to a metre: the plinth covers some).
 
+- OSM roads (`--osm-roads guide|off`, default off; `osm::fetch_highways`, `osmroads`, `sideroads`, `osm-check`, 2026-11-27): every `highway` way within 80 m
+  of the route (one Overpass query per 1 km square, `<cache>/osm/highways_<E>_<N>.json`; Chevron 513 ways, 2.5 MB all). `osm-check` matches the line to
+  the way it follows (within 10 m and 30 deg, sticky) every 5 m: raw route against OSM |off| p50 0.61 / p90 1.78 m, fitted line 0.66 / 2.38 (max 4.9),
+  LiDAR paved middle against the fitted line 0.62 / 2.37, OSM against the paved middle 0.32 / 1.37 (n 2201): OSM follows the asphalt better than the
+  bench fit does, and the fit is the part that sits off both. Over the ortho (`scripts/osm-overlay.py`, `bake/shots-osm-roads/`) the fitted line lies on
+  the road at 2640, 6835, 7490, 9410 and 13075 m and OSM 1-3 m beside it (in trees at 7490); OSM is closer only at 3805 m (fit on the road's edge,
+  1.5 m off), so the line is never moved onto OSM. Not adopted: (b) junction corners: at 2.64 km OSM is the same Y (two nodes 17 m apart, the traced
+  tip overshoots into the south-west arm's mouth, which is tarmac), at 8.81 km OSM's corner is a two-segment step 3-5 m off the road, at 12.7 km its
+  residential way runs through a building. Adopted behind the flag: (a) the paved strips (`assist`): a strip whose middle is over 2.5 m from the way
+  mapped there is dropped (177 on the whole stage; canopy and yards), a station without one takes the way's centre line smoothed over five stations
+  at the median width (1437 filled: found 81 % to 99 %, paved width p10/p50/p90 3.9/5.4/7.2 to 4.0/5.3/6.6 m); (c) across a side road's mouth each edge on
+  its side is held to the line between the edges before and after it (+0.4 m; 39 stations, half the side road's width + 3 m either side). (d) Tags:
+  OSM's two bridge ways (916773019 at 2680-2705 m, 342138355 at 9450-9475 m, layer 1) match our decks (2674-2708, 9444-9475 m); all 18 followed ways with
+  a surface say asphalt or paved (no gravel stretch drawn as tarmac), none has `width` (paved p50 by class: secondary 6.2, tertiary 5.2, residential 6.5,
+  unclassified 4.8, paved-tagged unclassified 3.2 m).
+  Side roads (`osmroads::stubs`, `side_roads`, `sideroads::build`): a drivable way (not `service=driveway|parking_aisle`, not private, `track` only
+  when paved) that comes within 12 m of the line, leaves it (3.5 m within 25 m of its foot) at over 30 deg and does not run back along it is a stub of
+  45 m after the stage road's paved edge (OSM ways are cut at junction nodes, so the arm is found from the node nearest the line, even when the traced
+  tip overshoots it). Width: the OSM tag, else the median of the point cloud's strips beyond the mouth (3 or more found; at most the class's usual
+  width + 1.5 m: yards inflate it), else secondary 6 / tertiary 5 / unclassified, residential 4.5 / service 3.5 / track 3 m; middle offset
+  clamped to 1 m. Drawn as the road ribbon on the stage's collision surface (2 cm over, the first metre sunk under the stage ribbon; 1.5 m wider each
+  side at the mouth over 8 m, narrowing by half over the last 10 m); collision: the same strip on the road surface id 1 cm over the surface in its middle
+  columns and on it at the edges (no step), starting at the stage road's edge; trees and shrubs within half the width + 1.5 m are dropped; none within
+  8 m of a bridge deck. Chevron: 17 stubs (3 residential, 2 secondary, 2 tertiary, 2 track, 8 unclassified). Probe and drive, whole stage (base
+  to guide): creases p99 0.88/0.85 to 0.89/0.85 deg, steps p99 0.2 mm both, stacked 0.79/0.33 to 0.85/0.36 % (the stubs' overlap, before the collision
+  began at the edge), autopilot 901.63 to 901.58 s, widest off 3.3 to 3.4 m at 2.646 km. Unverified: the stubs' far ends (cut, narrowed, no
+  fade), look in the game, the side roads' ortho colour (tan photo road next to grey ribbon), OSM outside Wallonia.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and

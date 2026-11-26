@@ -13,7 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--osm-roads guide|off]
+         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--osm-roads guide|paved|sideroads|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -38,7 +38,7 @@ ortho's median road colour x0.65 (damp), its edges ragged and fading into the ve
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
-writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide. --osm-roads guide (default off; kept as DIR/osm/highways_*.json) uses OSM's highway ways as a guide: a LiDAR paved strip whose middle lies over 2.5 m from the mapped way is dropped, a station without one takes the way's centre line, the paved edge is held across side-road mouths, and short stubs (45 m) of the drivable side roads at junctions are drawn as road ribbons with the road surface in the collision (width from the OSM tag, the LiDAR strips or the class); the fitted line is never moved.
+writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide. --osm-roads guide (default off; `paved` does only the strips' part, `sideroads` only the stubs; kept as DIR/osm/highways_*.json) uses OSM's highway ways as a guide: a LiDAR paved strip whose middle lies over 2.5 m from the mapped way is dropped, a station without one takes the way's centre line, the paved edge is held across side-road mouths, and short stubs (45 m) of the drivable side roads at junctions are drawn as road ribbons with the road surface in the collision (width from the OSM tag, the LiDAR strips or the class); the fitted line is never moved.
 
   rbr-track-maker osm-check --route ROUTE.geojson --from KM --to KM --cache DIR --out DIR [--lidar DIR]
 
@@ -303,19 +303,25 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     let guide = match a.osm_roads.as_deref() {
         None | Some("off") => None,
-        Some("guide") => {
+        Some("guide" | "paved" | "sideroads") => {
             let g = osmroads::Guide::new(&cache, &line)?;
             eprintln!("osm roads: {} highway ways near, {} side-road stubs at junctions", g.ways.len(), g.stubs.len());
             Some(g)
         }
-        Some(other) => return Err(format!("--osm-roads: guide or off, not {other}")),
+        Some(other) => return Err(format!("--osm-roads: guide, paved, sideroads or off, not {other}")),
+    };
+    // `guide` does both; `paved` only the strips' prior and mouth clamp, `sideroads` only the stubs.
+    let (use_strips, use_stubs) = match a.osm_roads.as_deref() {
+        Some("paved") => (true, false),
+        Some("sideroads") => (false, true),
+        _ => (true, true),
     };
     let mut side_roads: Vec<osmroads::SideRoad> = Vec::new();
     let paved = match (a.paved_width.unwrap_or(a.lidar.is_some()), &a.lidar) {
         (true, Some(dir)) => {
             let cloud = paved::Cloud::load(&laz_tiles(dir)?, &line, 12.)?;
             let mut strips = paved::along(&cloud, &line);
-            if let Some(g) = &guide {
+            if let Some(g) = guide.as_ref().filter(|_| use_strips) {
                 let (assisted, done) = osmroads::assist(&strips, &g.samples, &g.ways, &g.stubs);
                 eprintln!(
                     "osm roads: {} strips dropped (middle over 2.5 m from OSM), {} stations filled from OSM, {} edges held across side-road mouths",
@@ -338,7 +344,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 q(0.1),
                 q(0.9)
             );
-            if let Some(g) = &guide {
+            if let Some(g) = guide.as_ref().filter(|_| use_stubs) {
                 let edge = |s: f64, side: f64| {
                     let i = line.at.partition_point(|&a| a < s).min(line.at.len() - 1);
                     if side > 0. {
@@ -357,7 +363,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         (true, None) => return Err("--paved-width lidar needs --lidar DIR".into()),
         _ => None,
     };
-    if let (Some(g), true) = (&guide, side_roads.is_empty() && paved.is_none()) {
+    if let (Some(g), true) = (guide.as_ref().filter(|_| use_stubs), side_roads.is_empty() && paved.is_none()) {
         let edge = |s: f64, _: f64| line.width_at(s) / 2.;
         side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, None);
     }
