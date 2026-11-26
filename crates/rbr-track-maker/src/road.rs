@@ -45,6 +45,25 @@ fn wander(side: usize, v: f64) -> f64 {
     TERMS.iter().enumerate().map(|(i, (k, a))| a * (TAU * k * v + (i + 2 * side * 3 + 1) as f64 * 1.7).sin()).sum()
 }
 
+/// Texels darker than [`CRACK_FLOOR`] of the mean brightness keep a quarter of the difference: the photo's long
+/// crack runs along v, so tiled along the road it would be one endless line in a wheel track.
+const CRACK_FLOOR: f64 = 0.75;
+
+fn soften_cracks(rgba: &mut [u8]) {
+    let luma = |t: &[u8]| (0.2126 * f64::from(t[0]) + 0.7152 * f64::from(t[1]) + 0.0722 * f64::from(t[2])) / 255.;
+    let mean = rgba.chunks_exact(4).map(luma).sum::<f64>() / (rgba.len() / 4).max(1) as f64;
+    let floor = CRACK_FLOOR * mean;
+    for t in rgba.chunks_exact_mut(4) {
+        let l = luma(t);
+        if l < floor {
+            let gain = (floor - (floor - l) * 0.25) / l.max(1e-3);
+            for c in &mut t[..3] {
+                *c = (f64::from(*c) * gain).round().min(255.) as u8;
+            }
+        }
+    }
+}
+
 /// The road's texture from the photo in `dir`, its mean colour moved to `target` (sRGB 0..1), the texture's width the
 /// road's: each edge (the outer 15 %) darkens and breaks up into the verge, as alpha. A DXT5 `.dds`.
 pub fn texture(dir: &Path, target: [f32; 3]) -> Result<Vec<u8>, String> {
@@ -52,6 +71,7 @@ pub fn texture(dir: &Path, target: [f32; 3]) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (w, h, mut rgba) =
         rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+    soften_cracks(&mut rgba);
     let texels = (w * h) as f64;
     let mean = [0, 1, 2].map(|k| rgba.chunks_exact(4).map(|t| f64::from(t[k])).sum::<f64>() / texels / 255.);
     let gain = [0, 1, 2].map(|k| (f64::from(target[k]) / mean[k].max(1e-3)).clamp(0.25, 3.));
@@ -81,6 +101,15 @@ mod tests {
     fn median_is_per_channel() {
         assert_eq!(median(&[[1., 5., 3.], [2., 1., 3.], [9., 2., 3.]]), Some([2., 2., 3.]));
         assert_eq!(median(&[]), None);
+    }
+
+    #[test]
+    fn a_crack_is_lifted_towards_the_mean() {
+        let mut rgba = [[100u8, 100, 100, 255]; 9].concat();
+        rgba[..3].copy_from_slice(&[20, 20, 20]);
+        soften_cracks(&mut rgba);
+        assert!((50..62).contains(&rgba[0]), "{}", rgba[0]);
+        assert_eq!(&rgba[4..8], &[100, 100, 100, 255]);
     }
 
     #[test]

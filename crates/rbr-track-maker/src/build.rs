@@ -687,6 +687,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let side = Roadside::new(&line);
     let band = Grid::new(surface.triangles.iter().collect(), 4.);
     let mut ground: Vec<Triangle> = Vec::with_capacity(fine.len());
+    // A corner comes down by the most any face on it needs, in every face on it, so the ground keeps no cracks.
+    let corner = |p: &[f64; 3]| [p[0], p[1]].map(|v| (v * 1000.).round() as i64);
+    let mut drops: HashMap<[i64; 2], f64> = HashMap::new();
     for mut t in fine.drain(..) {
         if surface.replaces(&t) {
             continue;
@@ -698,10 +701,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 *on = true;
             }
         }
-        keep_under_band(&mut t, settled, &band);
+        let mut under = t;
+        keep_under_band(&mut under, settled, &band);
+        for (p, q) in t.pos.iter().zip(&under.pos) {
+            if q[2] < p[2] {
+                let d = drops.entry(corner(p)).or_insert(0.);
+                *d = d.max(p[2] - q[2]);
+            }
+        }
         ground.push(t);
     }
     drop(band);
+    for p in ground.iter_mut().flat_map(|t| t.pos.iter_mut()) {
+        if let Some(d) = drops.get(&corner(p)) {
+            p[2] -= d;
+        }
+    }
     let road: Vec<Triangle> = surface
         .triangles
         .iter()

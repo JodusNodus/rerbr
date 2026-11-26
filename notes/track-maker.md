@@ -124,7 +124,10 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   1.1/1.2°, over 1° 194/120 to 27/24 per km, lag-1 -0.34/-0.44 to -0.26/-0.17, steps p99 4.1/1.4 to 0.3/0.3 mm; none
   over 4°. Stacked rises (8.9/5.4 to 9.3/5.7 %): the kept faces lie just under the band along the narrow shelf, the
   top surface is the band. Controls unchanged: km 3-4 p99 0.58/0.71 to 0.57/0.64°, km 7.8-8.8 1.40/1.40°; cells the same
-  (47 538 corners fullest in km 11.3-12.0).
+  (47 538 corners fullest in km 11.3-12.0). A corner comes down by the most any face on it needs, in every face on it:
+  lowered per face, neighbours kept their corner and the ground cracked open in thin lines along the road's edge.
+  Whole stage with it: creases p99 0.88/0.86°, over 1° 9/8 per km, lag-1 -0.10/-0.09, steps p99 0.2/0.2 mm, stacked
+  0.8/0.4 %.
 - Ortho (`--ortho on|off`, default on; `ortho`): the export is fetched per ground tile, near 128 m tiles at 0.5 m/px and
   vista 512 m at 4 m/px, each with an 8 px margin (272 and 144 px, so straddling faces and filtering stay inside the
   picture), cached as PNG in `<cache>/ortho/<m/px>/<E0>_<N0>_<side>.png`, one material and DXT1 texture per tile,
@@ -168,7 +171,9 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   (chroma < 0.07, not green) in a 2 m square on the line every 10 m, median per 100 m, then of those. Edges (outer 15 %) darken and warm, alpha fades them to
   nothing over the outer 5 % with a ragged edge that wanders along the road (Transparent material, whole-turn sines so it tiles). km 7.8-8.8: much of
   the road lies under canopy, only bare patches count: [0.277 0.325 0.344] -> [0.18 0.21 0.22], a little blue. Shots at 400/2400: believable worn dark asphalt
-  with cracks, edges breaking into the verge; one dominant crack repeats every ~4.5 m. No normal map, no per-section tint.
+  with cracks, edges breaking into the verge; the photo's long crack runs along v, so it tiled into one endless line in a wheel track: texels
+  under 0.75 of the mean brightness keep a quarter of the difference (`soften_cracks`), the crack now a faint wear line.
+  Whole stage: the open road measures [0.565 0.577 0.591] -> [0.37 0.38 0.38], lighter than the forest km. No normal map, no per-section tint.
 - Near tree models (`treemodel`, 2026-11-26): within the writer's model range (40 m for these) each tree is a ~4.2 k
   triangle instanced model, the cards beyond. Solid parts (bark, trunks, dead branches) merge and thin by vertex-grid
   clustering to <= 1800 triangles in one flat colour (0.7 of the bark textures' mean); cut-out foliage (twigs of 4
