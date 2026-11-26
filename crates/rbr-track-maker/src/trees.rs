@@ -390,6 +390,69 @@ pub fn distance_to(line: &[[f64; 2]], e: f64, n: f64) -> f64 {
     }
 }
 
+/// The cells of a grid within `reach` of a line, for a quick test of the points a corridor keeps. A cell is in when its
+/// middle lies within `reach` plus half its diagonal of a point of the line sampled at the cell's size: it keeps every
+/// point within `reach` and some a cell further.
+pub struct Corridor {
+    origin: [f64; 2],
+    cell: f64,
+    columns: usize,
+    rows: usize,
+    inside: Vec<bool>,
+}
+
+impl Corridor {
+    pub fn new(line: &[[f64; 2]], reach: f64, cell: f64) -> Self {
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in line {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k] - reach - cell);
+                hi[k] = hi[k].max(p[k] + reach + cell);
+            }
+        }
+        let size = |k: usize| (((hi[k] - lo[k]) / cell).ceil() as usize).max(1);
+        let (columns, rows) = if line.is_empty() { (0, 0) } else { (size(0), size(1)) };
+        let mut inside = vec![false; columns * rows];
+        let radius = reach + cell * std::f64::consts::FRAC_1_SQRT_2 + cell / 2.;
+        // The line sampled every half cell, each sample marking the cells about it.
+        let mut samples = Vec::new();
+        for w in line.windows(2) {
+            let steps = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / (cell / 2.)).ceil().max(1.) as usize;
+            samples.extend((0..steps).map(|i| {
+                let f = i as f64 / steps as f64;
+                [w[0][0] + (w[1][0] - w[0][0]) * f, w[0][1] + (w[1][1] - w[0][1]) * f]
+            }));
+        }
+        samples.extend(line.last().copied());
+        let span = (radius / cell).ceil() as isize;
+        for p in samples {
+            let (c, r) = (((p[0] - lo[0]) / cell) as isize, ((p[1] - lo[1]) / cell) as isize);
+            for dr in -span..=span {
+                for dc in -span..=span {
+                    let (cc, rr) = (c + dc, r + dr);
+                    if cc < 0 || rr < 0 || cc as usize >= columns || rr as usize >= rows {
+                        continue;
+                    }
+                    let middle = [lo[0] + (cc as f64 + 0.5) * cell, lo[1] + (rr as f64 + 0.5) * cell];
+                    if (middle[0] - p[0]).hypot(middle[1] - p[1]) <= radius {
+                        inside[rr as usize * columns + cc as usize] = true;
+                    }
+                }
+            }
+        }
+        Self { origin: lo, cell, columns, rows, inside }
+    }
+
+    pub fn contains(&self, e: f64, n: f64) -> bool {
+        let (c, r) = ((e - self.origin[0]) / self.cell, (n - self.origin[1]) / self.cell);
+        c >= 0.
+            && r >= 0.
+            && (c as usize) < self.columns
+            && (r as usize) < self.rows
+            && self.inside[r as usize * self.columns + c as usize]
+    }
+}
+
 /// Drops the trees whose crown centre lies within `road_half_width + 1` m of the line.
 pub fn off_road(trees: Vec<TreePlacement>, line: &[[f64; 2]], road_half_width: f64) -> Vec<TreePlacement> {
     trees.into_iter().filter(|t| distance_to(line, t.e, t.n) > road_half_width + 1.).collect()
@@ -431,7 +494,8 @@ pub fn place(
         t[0] < b[2] + MARGIN && t[2] >= b[0] - MARGIN && t[1] < b[3] + MARGIN && t[3] >= b[1] - MARGIN
     };
     // Only points near the line are kept in memory.
-    let near = |p: &Point| distance_to(line, p.e, p.n) <= half_width + MARGIN + 5.;
+    let corridor = Corridor::new(line, half_width + MARGIN + 5., 5.);
+    let near = |p: &Point| corridor.contains(p.e, p.n);
     let mut loaded: Vec<Option<Vec<Point>>> = vec![None; tiles.len()];
     let mut all = Vec::new();
     for (k, block) in blocks.iter().enumerate() {
@@ -466,6 +530,22 @@ pub fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_corridor_keeps_every_point_within_reach_and_none_far_off() {
+        let line = [[0., 0.], [100., 0.], [100., 80.]];
+        let corridor = Corridor::new(&line, 20., 5.);
+        for i in 0..2000 {
+            let (e, n) = (-60. + (i % 50) as f64 * 4.4, -60. + (i / 50) as f64 * 5.3);
+            let d = distance_to(&line, e, n);
+            if d <= 20. {
+                assert!(corridor.contains(e, n), "({e}, {n}) at {d:.1} m");
+            }
+            if d > 20. + 5. * 2f64.sqrt() + 2.5 {
+                assert!(!corridor.contains(e, n), "({e}, {n}) at {d:.1} m");
+            }
+        }
+    }
 
     /// A tiny deterministic generator in [0, 1).
     struct Rng(u64);
