@@ -1,0 +1,408 @@
+//! Real trees for a stage: the LiDAR placements (`trees`) drawn as crossed cards baked from CC0 Poly Haven models
+//! (`gltf`) through the writer's shared tree path (`rbr_btb_writer::trees`). The models' meshes are millions of triangles,
+//! so only their cards are drawn ([`prototype_cards`]); the bake is slow and cached on disk.
+//!
+//! A conifer is one of `fir_tree_01`'s three trees, a broadleaf is `tree_small_02`. Which one, its turn and a little
+//! width come from a hash of the placement's position; its height is the LiDAR's and its width the crown's, held within
+//! [`WIDTH_RANGE`] of the model's own.
+use crate::gltf::{Gltf, Primitive};
+use crate::trees::{Kind, TreePlacement};
+use rbr_btb_writer::textures::Image;
+use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// The credit the models owe: Poly Haven's CC0 models and the people named in each folder's `SOURCE.json`.
+pub const CREDIT: &str =
+    "Trees: Poly Haven (CC0): fir_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02 by Rico Cilliers";
+
+/// Models by kind, each `<folder>/<node>` of the assets directory (`<folder>/<folder>_1k.gltf`).
+pub const CONIFERS: [&str; 3] =
+    ["fir_tree_01/fir_tree_01_a_LOD0", "fir_tree_01/fir_tree_01_b_LOD0", "fir_tree_01/fir_tree_01_c_LOD0"];
+pub const BROADLEAVES: [&str; 1] = ["tree_small_02/tree_small_02_LOD0"];
+
+/// A tree's width as a multiple of its model's at the same height: the crown's, kept within this.
+pub const WIDTH_RANGE: (f64, f64) = (0.7, 1.4);
+/// The most a hash changes a tree's width, either way.
+const WIDTH_JITTER: f64 = 0.05;
+/// Vertices in a part: indices are 16 bits.
+const CHUNK: usize = 65_535;
+/// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
+const BAKE_VERSION: u32 = 1;
+/// The textures are photographs: no brightening, as for the writer's gain of 0.3.
+const BRIGHTNESS: f32 = 1.;
+
+/// One model's size and where its cards came from.
+#[derive(Debug, Clone)]
+struct Entry {
+    key: String,
+    kind: Kind,
+    /// Metres tall and wide at a size of 1.
+    height: f64,
+    span: f64,
+}
+
+/// The models a stage's trees are drawn from.
+pub struct Models {
+    entries: Vec<Entry>,
+    prototypes: HashMap<String, Prototype>,
+}
+
+/// Fits the unit space to a node: `x, z` over `-1..1` about its axis (the node's origin), `y` over `0..1` from its lowest
+/// point. Returns `(parts, width, height)`, the box in metres (its width the mesh's wider side).
+pub fn source_parts(gltf: &Gltf, node: &str) -> Result<(Vec<SourcePart>, f64, f64), String> {
+    let primitives = gltf.primitives(node)?;
+    let points = || primitives.iter().flat_map(|p| p.positions.iter());
+    let radius = points().fold(0f32, |r, p| r.max(p[0].abs()).max(p[2].abs()));
+    let (low, high) = points().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+    if !(radius > 0. && high > low) {
+        return Err(format!("{node} has no extent"));
+    }
+    let (mut x, mut z) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
+    for p in points() {
+        (x, z) = ([x[0].min(p[0]), x[1].max(p[0])], [z[0].min(p[2]), z[1].max(p[2])]);
+    }
+    let height = high - low;
+    let to_unit = |p: &[f32; 3]| [p[0] / radius, (p[1] - low) / height, p[2] / radius];
+    let mut parts = Vec::new();
+    for p in &primitives {
+        let material = &gltf.materials[p.material];
+        for chunk in chunks(p) {
+            parts.push(SourcePart {
+                positions: chunk.positions.iter().map(to_unit).collect(),
+                normals: chunk.normals,
+                uvs: chunk.uvs,
+                indices: chunk.indices,
+                albedo: material.albedo.clone(),
+                cut: material.cut.clone(),
+            });
+        }
+    }
+    let width = f64::from((x[1] - x[0]).max(z[1] - z[0]));
+    Ok((parts, width, f64::from(height)))
+}
+
+/// The primitive's triangles in meshes of at most [`CHUNK`] vertices, each with its own vertices and 16-bit indices.
+fn chunks(p: &Primitive) -> Vec<Chunk> {
+    let mut out = Vec::new();
+    let mut at = HashMap::<u32, u16>::new();
+    let mut current = Chunk::default();
+    for tri in p.indices.chunks_exact(3) {
+        let new = tri.iter().filter(|i| !at.contains_key(i)).count();
+        if current.positions.len() + new > CHUNK {
+            out.push(std::mem::take(&mut current));
+            at.clear();
+        }
+        for &i in tri {
+            let n = *at.entry(i).or_insert_with(|| {
+                current.positions.push(p.positions[i as usize]);
+                current.normals.push(p.normals[i as usize]);
+                current.uvs.push(p.uvs[i as usize]);
+                (current.positions.len() - 1) as u16
+            });
+            current.indices.push(n);
+        }
+    }
+    if !current.indices.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+#[derive(Default)]
+struct Chunk {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    indices: Vec<u16>,
+}
+
+fn stamp(path: &Path) -> Result<String, String> {
+    let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    Ok(format!("{}:{}", m.len(), modified.map_or(0, |d| d.as_nanos())))
+}
+
+/// What a cached bake of `key` must match: the glTF and its buffer's size and time and the bake's constants.
+fn cache_key(gltf: &Path) -> Result<String, String> {
+    // The buffer is `<asset>.bin` beside `<asset>_1k.gltf`; any `.bin` there counts.
+    let bins: Vec<String> = std::fs::read_dir(gltf.parent().unwrap_or(Path::new(".")))
+        .map_err(|e| e.to_string())?
+        .filter_map(|f| f.ok().map(|f| f.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "bin"))
+        .map(|p| stamp(&p))
+        .collect::<Result<_, _>>()?;
+    Ok(format!(
+        "v{BAKE_VERSION} view{} ss{} cards{} bright{BRIGHTNESS} gltf{} bin{}",
+        shared::VIEW,
+        shared::SUPERSAMPLE,
+        shared::CARDS,
+        stamp(gltf)?,
+        bins.join(",")
+    ))
+}
+
+fn cache_paths(cache: &Path, key: &str) -> (PathBuf, PathBuf) {
+    let stem = key.replace('/', "__");
+    (cache.join(format!("{stem}.png")), cache.join(format!("{stem}.json")))
+}
+
+fn save(cache: &Path, key: &str, stamp: &str, p: &Prototype) -> Result<(), String> {
+    std::fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
+    let (png_path, json_path) = cache_paths(cache, key);
+    let (w, h, rgba) = &p.atlas;
+    let file = std::fs::File::create(&png_path).map_err(|e| format!("{}: {e}", png_path.display()))?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), *w, *h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .and_then(|mut w| w.write_image_data(rgba))
+        .map_err(|e| format!("{}: {e}", png_path.display()))?;
+    let json = serde_json::json!({ "stamp": stamp, "radius": p.radius, "low": p.low, "high": p.high,
+        "width": p.width, "height": p.height, "span": p.span });
+    std::fs::write(&json_path, json.to_string()).map_err(|e| format!("{}: {e}", json_path.display()))
+}
+
+/// The cached cards of `key` if they were baked from the same files and constants.
+fn restore(cache: &Path, key: &str, stamp: &str) -> Option<Prototype> {
+    let (png_path, json_path) = cache_paths(cache, key);
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(json_path).ok()?).ok()?;
+    if json["stamp"] != stamp {
+        return None;
+    }
+    let (w, h, rgba) = crate::gltf::decode_rgba_png(&png_path).ok()?;
+    let f = |k: &str| json[k].as_f64();
+    Some(Prototype {
+        atlas: (w, h, rgba) as Image,
+        radius: f("radius")? as f32,
+        low: f("low")? as f32,
+        high: f("high")? as f32,
+        width: f("width")?,
+        height: f("height")?,
+        span: f("span")?,
+        parts: Vec::new(),
+    })
+}
+
+/// The cards of model `key` (`<folder>/<node>`) from `assets`, from `cache` when they are there, else baked and saved.
+pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<Prototype, String> {
+    let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
+    let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
+    let stamp = cache_key(&path)?;
+    if let Some(p) = restore(cache, key, &stamp) {
+        log(&format!("tree model {key}: cards from the cache"));
+        return Ok(p);
+    }
+    let started = std::time::Instant::now();
+    let gltf = Gltf::open(&path)?;
+    let (parts, width, height) = source_parts(&gltf, node)?;
+    let triangles: usize = parts.iter().map(|p| p.indices.len() / 3).sum();
+    log(&format!("tree model {key}: baking {triangles} triangles in {} parts", parts.len()));
+    let p = shared::prototype_cards(&parts, width, height, BRIGHTNESS).ok_or_else(|| format!("{key} has no extent"))?;
+    log(&format!("tree model {key}: baked in {:.1} s", started.elapsed().as_secs_f64()));
+    save(cache, key, &stamp, &p)?;
+    Ok(p)
+}
+
+/// A splitmix64 step: the same position always gives the same bits.
+fn hash(e: f64, n: f64) -> u64 {
+    let mut z = ((e * 100.).round() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ ((n * 100.).round() as i64 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// The model, size, width and turn of the tree at `t`, from the `(height, span)` of each candidate model: `variant` is
+/// the hashed pick among them.
+fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
+    let h = hash(t.e, t.n);
+    let unit = |shift: u32| ((h >> shift) & 0xFFFF) as f64 / 65_536.;
+    let variant = (h % models.len() as u64) as usize;
+    let (height, span) = models[variant];
+    let size = t.height / height;
+    let width = (2. * t.crown_radius / (span * size)).clamp(WIDTH_RANGE.0, WIDTH_RANGE.1)
+        * (1. + WIDTH_JITTER * (2. * unit(24) - 1.));
+    (variant, size, width, unit(8) * std::f64::consts::TAU)
+}
+
+impl Models {
+    /// Loads (or bakes) every model under `assets`, caching in `cache`.
+    pub fn load(assets: &Path, cache: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
+        let mut models = Self { entries: Vec::new(), prototypes: HashMap::new() };
+        for (kind, keys) in [(Kind::Conifer, &CONIFERS[..]), (Kind::Broadleaf, &BROADLEAVES[..])] {
+            for key in keys {
+                models.add(kind, key, load_prototype(assets, cache, key, log)?);
+            }
+        }
+        Ok(models)
+    }
+
+    pub fn add(&mut self, kind: Kind, key: &str, p: Prototype) {
+        self.entries.push(Entry {
+            key: key.to_owned(),
+            kind,
+            height: p.height * f64::from(p.high - p.low),
+            span: p.span,
+        });
+        self.prototypes.insert(key.to_owned(), p);
+    }
+
+    pub fn prototype(&self, key: &str) -> Option<&Prototype> {
+        self.prototypes.get(key)
+    }
+
+    /// `trees` as placed trees on `ground`, in the stage's frame; those it has no height for are dropped. A kind with no
+    /// model is dropped too.
+    pub fn place(&self, trees: &[TreePlacement], ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<Placed<'_>> {
+        let by_kind = |kind| self.entries.iter().filter(move |e| e.kind == kind).collect::<Vec<_>>();
+        let (conifers, broadleaves) = (by_kind(Kind::Conifer), by_kind(Kind::Broadleaf));
+        trees
+            .iter()
+            .filter_map(|t| {
+                let candidates = if t.kind == Kind::Conifer { &conifers } else { &broadleaves };
+                if candidates.is_empty() {
+                    return None;
+                }
+                let z = ground(t.e, t.n)?;
+                let dims: Vec<_> = candidates.iter().map(|e| (e.height, e.span)).collect();
+                let (variant, size, width, angle) = choose(t, &dims);
+                Some(Placed { model: &candidates[variant].key, position: [t.e, t.n, z], size, width, angle })
+            })
+            .collect()
+    }
+}
+
+/// The placements in `rbr-track-maker trees`' JSON.
+pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    json["trees"]
+        .as_array()
+        .ok_or("no trees array")?
+        .iter()
+        .map(|t| {
+            let f = |k: &str| t[k].as_f64().ok_or_else(|| format!("tree without {k}: {t}"));
+            let kind = match t["kind"].as_str() {
+                Some("conifer") => Kind::Conifer,
+                Some("broadleaf") => Kind::Broadleaf,
+                other => return Err(format!("tree kind {other:?}")),
+            };
+            Ok(TreePlacement {
+                e: f("e")?,
+                n: f("n")?,
+                ground_z: f("ground_z")?,
+                height: f("height")?,
+                crown_radius: f("crown_radius")?,
+                kind,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+fn quad(x: f32) -> SourcePart {
+    SourcePart {
+        positions: vec![[-x, 0., 0.], [x, 0., 0.], [x, 1., 0.], [-x, 1., 0.]],
+        normals: vec![[0., 0., 1.]; 4],
+        uvs: vec![[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        albedo: Some((1, 1, vec![20, 120, 20, 255])),
+        cut: None,
+    }
+}
+
+/// Two tiny models (a conifer and a broadleaf, 18 m tall, 6 m wide) for tests.
+#[cfg(test)]
+pub(crate) fn synthetic() -> Models {
+    let mut models = Models { entries: Vec::new(), prototypes: HashMap::new() };
+    let p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
+    models.add(Kind::Conifer, "synthetic/conifer", p.clone());
+    models.add(Kind::Broadleaf, "synthetic/broadleaf", p);
+    models
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
+        TreePlacement { e, n, ground_z: 0., height, crown_radius, kind }
+    }
+
+    #[test]
+    fn a_tree_is_the_lidar_height_and_a_crown_width_within_the_models_range() {
+        let models = [(18., 6.)];
+        // 24 m tall: size 24/18; the model's width there is 8 m. A crown of 4 m radius (8 m) is the model's own.
+        let (_, size, width, _) = choose(&tree(10., 20., 24., 4., Kind::Conifer), &models);
+        assert!((size - 24. / 18.).abs() < 1e-12);
+        assert!((width - 1.).abs() <= WIDTH_JITTER + 1e-12);
+        // A thin crown and a wide one are held to the range, less or plus the jitter.
+        let (.., thin, _) = choose(&tree(10., 20., 24., 0.5, Kind::Conifer), &models);
+        let (.., wide, _) = choose(&tree(10., 20., 24., 40., Kind::Conifer), &models);
+        assert!(
+            thin >= WIDTH_RANGE.0 * (1. - WIDTH_JITTER) - 1e-12 && thin <= WIDTH_RANGE.0 * (1. + WIDTH_JITTER) + 1e-12
+        );
+        assert!(
+            wide >= WIDTH_RANGE.1 * (1. - WIDTH_JITTER) - 1e-12 && wide <= WIDTH_RANGE.1 * (1. + WIDTH_JITTER) + 1e-12
+        );
+    }
+
+    #[test]
+    fn the_variant_and_turn_come_from_the_position_alone_and_cover_the_models() {
+        let models = [(10., 4.), (12., 5.), (14., 6.)];
+        let at = |e: f64, n: f64| choose(&tree(e, n, 15., 3., Kind::Conifer), &models);
+        assert_eq!(at(5., 6.), at(5., 6.));
+        let mut seen = [0; 3];
+        for i in 0..300 {
+            let (v, _, _, angle) = at(f64::from(i) * 3.7, f64::from(i % 17) * 5.3);
+            seen[v] += 1;
+            assert!((0. ..std::f64::consts::TAU).contains(&angle));
+        }
+        assert!(seen.iter().all(|&n| n > 50), "{seen:?}");
+    }
+
+    #[test]
+    fn placing_takes_the_models_by_kind_and_the_height_from_the_ground_closure() {
+        let models = synthetic();
+        let trees = [
+            tree(0., 0., 18., 3., Kind::Conifer),
+            tree(1., 1., 9., 2., Kind::Broadleaf),
+            tree(2., 2., 9., 2., Kind::Broadleaf),
+        ];
+        let placed = models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e));
+        assert_eq!(placed.len(), 2);
+        assert_eq!((placed[0].model, placed[0].position[2], placed[0].size), ("synthetic/conifer", 100., 1.));
+        assert_eq!((placed[1].model, placed[1].position[2], placed[1].size), ("synthetic/broadleaf", 101., 0.5));
+        assert!(models.prototype("synthetic/conifer").unwrap().cards_only());
+    }
+
+    #[test]
+    fn a_primitive_splits_into_meshes_of_at_most_65535_vertices_keeping_every_triangle() {
+        // 30 000 disjoint triangles: 90 000 vertices.
+        let n = 30_000u32;
+        let p = Primitive {
+            positions: (0..n * 3).map(|i| [i as f32, 0., 0.]).collect(),
+            normals: vec![[0., 1., 0.]; (n * 3) as usize],
+            uvs: vec![[0.; 2]; (n * 3) as usize],
+            indices: (0..n * 3).collect(),
+            material: 0,
+        };
+        let parts = chunks(&p);
+        assert_eq!(parts.len(), 2);
+        assert!(parts.iter().all(|c| c.positions.len() <= CHUNK));
+        assert_eq!(parts.iter().map(|c| c.indices.len() / 3).sum::<usize>(), n as usize);
+        // A triangle keeps its vertices: the last triangle's first corner is vertex 89 997 of the source.
+        let last = parts.last().unwrap();
+        let first = last.indices[last.indices.len() - 3] as usize;
+        assert_eq!(last.positions[first][0], (n * 3 - 3) as f32);
+    }
+
+    #[test]
+    fn placements_read_from_the_trees_command_json() {
+        let text = r#"{"crs":"EPSG:3812","trees":[{"e":1.5,"n":2.5,"ground_z":3.0,"height":20.0,"crown_radius":2.5,"kind":"conifer"}]}"#;
+        let t = read_placements(text).unwrap();
+        assert_eq!((t.len(), t[0].e, t[0].kind), (1, 1.5, Kind::Conifer));
+        assert!(read_placements(r#"{"trees":[{"kind":"palm"}]}"#).is_err());
+    }
+}

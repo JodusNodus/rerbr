@@ -2650,6 +2650,8 @@ dependencies = [
  "rbr-btb-writer",
  "serde_json",
  "ureq",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
