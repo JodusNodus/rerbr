@@ -16,20 +16,29 @@ use std::path::{Path, PathBuf};
 
 /// The credit the models owe: Poly Haven's CC0 models and the people named in each folder's `SOURCE.json`.
 pub const CREDIT: &str =
-    "Trees: Poly Haven (CC0): fir_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02 and shrub_02 by Rico \
-Cilliers";
+    "Trees: Poly Haven (CC0): fir_tree_01 and pine_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02, \
+jacaranda_tree and shrub_02 by Rico Cilliers (and Rob Tuytel, guidance)";
 
 /// Models by kind, each `<folder>/<node>` of the assets directory (`<folder>/<folder>_1k.gltf`).
-pub const CONIFERS: [&str; 3] =
-    ["fir_tree_01/fir_tree_01_a_LOD0", "fir_tree_01/fir_tree_01_b_LOD0", "fir_tree_01/fir_tree_01_c_LOD0"];
-pub const BROADLEAVES: [&str; 1] = ["tree_small_02/tree_small_02_LOD0"];
+pub const CONIFERS: [&str; 6] = [
+    "fir_tree_01/fir_tree_01_a_LOD0",
+    "fir_tree_01/fir_tree_01_b_LOD0",
+    "fir_tree_01/fir_tree_01_c_LOD0",
+    "pine_tree_01/pine_tree_01_a_LOD0",
+    "pine_tree_01/pine_tree_01_b_LOD0",
+    "pine_tree_01/pine_tree_01_c_LOD0",
+];
+pub const BROADLEAVES: [&str; 2] = ["tree_small_02/tree_small_02_LOD0", "jacaranda_tree/jacaranda_tree_LOD0"];
 /// Shrubs, drawn as cards only (a few hundred to thousands of triangles a model, a stage has thousands of them) made
 /// bushy ([`bushy`]); a model folder missing from the assets is skipped, and the shrubs go undrawn.
 pub const SHRUBS: [&str; 4] =
     ["shrub_02/shrub_02_a", "shrub_02/shrub_02_b", "shrub_02/shrub_02_c", "shrub_02/shrub_02_d"];
 
 /// A tree's width as a multiple of its model's at the same height: the crown's, kept within this.
-pub const WIDTH_RANGE: (f64, f64) = (0.7, 1.4);
+pub const WIDTH_RANGE: (f64, f64) = (0.5, 1.5);
+/// How far up a conifer's and a broadleaf's crown starts, as a share of the tree's height: the video's spruce stands are
+/// dark to the ground, its beeches and oaks clear a bole of about a third.
+pub const CROWN_START: (f64, f64) = (0.12, 0.3);
 /// A shrub's: bushes are wider than their model.
 pub const SHRUB_WIDTH_RANGE: (f64, f64) = (0.8, 2.);
 /// The most a hash changes a tree's width, either way.
@@ -37,7 +46,7 @@ const WIDTH_JITTER: f64 = 0.05;
 /// Vertices in a part: indices are 16 bits.
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
-const BAKE_VERSION: u32 = 1;
+const BAKE_VERSION: u32 = 2;
 /// Bump when the near model's method changes (its constants are in the key).
 const NEAR_VERSION: u32 = 2;
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
@@ -49,6 +58,54 @@ const BRIGHTNESS: f32 = 1.;
 pub const GRADE_CONIFER: [f32; 3] = [0.42, 0.50, 0.46];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
 pub const GRADE_SHRUB: [f32; 3] = [0.55, 0.62, 0.45];
+
+/// A broadleaf's autumn: a gain on its leaves (texels at least as green as red in the photo), bark (the rest) set to a grey
+/// brown at `bark` of its luminance, and a share `keep` of the leaf texels left (a nearly bare crown keeps few).
+pub struct Tint {
+    pub name: &'static str,
+    pub gain: [f32; 3],
+    pub bark: f32,
+    pub keep: f32,
+    /// Relative share among the tints.
+    pub weight: u32,
+}
+
+/// Chevron's November (the organiser's video): dull olive, yellow, orange-brown, and crowns nearly bare.
+pub const TINTS: [Tint; 4] = [
+    Tint { name: "olive", gain: [0.66, 0.62, 0.50], bark: 0.7, keep: 1., weight: 3 },
+    Tint { name: "yellow", gain: [1.1, 1.0, 0.55], bark: 0.7, keep: 1., weight: 3 },
+    Tint { name: "brown", gain: [1.05, 0.62, 0.5], bark: 0.7, keep: 1., weight: 3 },
+    Tint { name: "bare", gain: [1.0, 0.85, 0.6], bark: 0.8, keep: 0.22, weight: 1 },
+];
+
+/// Whether the texel at `(x, y)` of a texture stays: the same hash always gives the same blobs (3 texels across).
+fn kept(x: usize, y: usize, keep: f32) -> bool {
+    let h = hash((x / 3) as f64, (y / 3) as f64);
+    ((h >> 20) & 0xFFFF) as f32 / 65_536. < keep
+}
+
+/// `p` in a [`Tint`].
+pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
+    for (w, _, rgba) in textures {
+        // A cut-out picture thins; a solid one (a trunk's flat colour) does not.
+        let thin = tint.keep < 1. && rgba.chunks_exact(4).any(|t| t[3] == 0);
+        for (i, texel) in rgba.chunks_exact_mut(4).enumerate() {
+            let leaf = texel[1] >= texel[0];
+            if leaf && thin && texel[3] != 0 && !kept(i % *w as usize, i / *w as usize, tint.keep) {
+                texel[3] = 0;
+            }
+            if leaf {
+                (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * tint.gain[k]).round().min(255.) as u8);
+            } else {
+                let luma = 0.2126 * f32::from(texel[0]) + 0.7152 * f32::from(texel[1]) + 0.0722 * f32::from(texel[2]);
+                let grey = [1.05, 0.95, 0.85].map(|m| (luma * tint.bark * m).round().min(255.) as u8);
+                texel[..3].copy_from_slice(&grey);
+            }
+        }
+    }
+    p
+}
 
 /// `atlas` with each colour channel times `gain` (alpha kept).
 pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
@@ -151,6 +208,10 @@ fn bushy(image: &Image) -> Image {
 #[derive(Debug, Clone)]
 struct Entry {
     key: String,
+    /// The model without its tint: entries of one base differ only in colour.
+    base: String,
+    /// How far up the model (0..1 of its height) its foliage starts.
+    crown_base: f64,
     kind: Kind,
     /// Metres tall and wide at a size of 1.
     height: f64,
@@ -262,7 +323,7 @@ fn cache_paths(cache: &Path, key: &str) -> (PathBuf, PathBuf) {
     (cache.join(format!("{stem}.png")), cache.join(format!("{stem}.json")))
 }
 
-fn save(cache: &Path, key: &str, stamp: &str, p: &Prototype) -> Result<(), String> {
+fn save(cache: &Path, key: &str, stamp: &str, p: &Prototype, crown_base: f64) -> Result<(), String> {
     std::fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let (png_path, json_path) = cache_paths(cache, key);
     let (w, h, rgba) = &p.atlas;
@@ -275,12 +336,12 @@ fn save(cache: &Path, key: &str, stamp: &str, p: &Prototype) -> Result<(), Strin
         .and_then(|mut w| w.write_image_data(rgba))
         .map_err(|e| format!("{}: {e}", png_path.display()))?;
     let json = serde_json::json!({ "stamp": stamp, "radius": p.radius, "low": p.low, "high": p.high,
-        "width": p.width, "height": p.height, "span": p.span });
+        "width": p.width, "height": p.height, "span": p.span, "crown_base": crown_base });
     std::fs::write(&json_path, json.to_string()).map_err(|e| format!("{}: {e}", json_path.display()))
 }
 
 /// The cached cards of `key` if they were baked from the same files and constants.
-fn restore(cache: &Path, key: &str, stamp: &str) -> Option<Prototype> {
+fn restore(cache: &Path, key: &str, stamp: &str) -> Option<(Prototype, f64)> {
     let (png_path, json_path) = cache_paths(cache, key);
     let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(json_path).ok()?).ok()?;
     if json["stamp"] != stamp {
@@ -288,7 +349,7 @@ fn restore(cache: &Path, key: &str, stamp: &str) -> Option<Prototype> {
     }
     let (w, h, rgba) = crate::gltf::decode_rgba_png(&png_path).ok()?;
     let f = |k: &str| json[k].as_f64();
-    Some(Prototype {
+    let prototype = Prototype {
         atlas: (w, h, rgba) as Image,
         radius: f("radius")? as f32,
         low: f("low")? as f32,
@@ -297,7 +358,19 @@ fn restore(cache: &Path, key: &str, stamp: &str) -> Option<Prototype> {
         height: f("height")?,
         span: f("span")?,
         parts: Vec::new(),
-    })
+    };
+    Some((prototype, f("crown_base")?))
+}
+
+/// How far up the unit mesh its foliage starts: the 2nd percentile of the cut-out parts' vertex heights (0 without any).
+fn crown_base(parts: &[SourcePart]) -> f64 {
+    let mut ys: Vec<f32> =
+        parts.iter().filter(|p| p.cut.is_some()).flat_map(|p| p.positions.iter().map(|v| v[1])).collect();
+    if ys.is_empty() {
+        return 0.;
+    }
+    let k = ys.len() / 50;
+    f64::from(*ys.select_nth_unstable_by(k, f32::total_cmp).1)
 }
 
 /// What a cached near model must match: the cards' key and the near model's constants.
@@ -316,12 +389,18 @@ fn near_path(cache: &Path, key: &str) -> PathBuf {
 
 /// Model `key` (`<folder>/<node>`) from `assets`: its cards and its near model, each from `cache` when it is there, else
 /// made from the glTF and saved.
-pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<Prototype, String> {
+pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<(Prototype, f64), String> {
     load(assets, cache, key, true, log)
 }
 
 /// The same with `with_near` false: the cards alone (no near model is made or read).
-fn load(assets: &Path, cache: &Path, key: &str, with_near: bool, log: &dyn Fn(&str)) -> Result<Prototype, String> {
+fn load(
+    assets: &Path,
+    cache: &Path,
+    key: &str,
+    with_near: bool,
+    log: &dyn Fn(&str),
+) -> Result<(Prototype, f64), String> {
     let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
     let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
     let stamp = cache_key(&path)?;
@@ -332,23 +411,24 @@ fn load(assets: &Path, cache: &Path, key: &str, with_near: bool, log: &dyn Fn(&s
     } else {
         Some(Vec::new())
     };
-    if let (Some(mut p), Some(near)) = (cards.clone(), near.clone()) {
+    if let (Some((mut p, crown)), Some(near)) = (cards.clone(), near.clone()) {
         log(&format!("tree model {key}: cards{} from the cache", if with_near { " and near model" } else { "" }));
         p.parts = near;
-        return Ok(p);
+        return Ok((p, crown));
     }
     let started = std::time::Instant::now();
     let gltf = Gltf::open(&path)?;
     let (parts, width, height) = source_parts(&gltf, node)?;
     let triangles: usize = parts.iter().map(|p| p.indices.len() / 3).sum();
     log(&format!("tree model {key}: {triangles} triangles in {} parts", parts.len()));
-    let mut p = match cards {
+    let (mut p, crown) = match cards {
         Some(p) => p,
         None => {
             let p = shared::prototype_cards(&parts, width, height, BRIGHTNESS)
                 .ok_or_else(|| format!("{key} has no extent"))?;
-            save(cache, key, &stamp, &p)?;
-            p
+            let crown = crown_base(&parts);
+            save(cache, key, &stamp, &p, crown)?;
+            (p, crown)
         }
     };
     p.parts = match near {
@@ -361,8 +441,11 @@ fn load(assets: &Path, cache: &Path, key: &str, with_near: bool, log: &dyn Fn(&s
             near
         }
     };
-    log(&format!("tree model {key}: made in {:.1} s", started.elapsed().as_secs_f64()));
-    Ok(p)
+    log(&format!(
+        "tree model {key}: made in {:.1} s, foliage from {crown:.2} of its height",
+        started.elapsed().as_secs_f64()
+    ));
+    Ok((p, crown))
 }
 
 /// A splitmix64 step: the same position always gives the same bits.
@@ -389,29 +472,38 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
 }
 
 impl Models {
-    /// Loads (or bakes) every model under `assets`, caching in `cache`.
+    /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped.
     pub fn load(assets: &Path, cache: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
         let mut models = Self { entries: Vec::new(), prototypes: HashMap::new() };
-        for (kind, keys, gain) in
-            [(Kind::Conifer, &CONIFERS[..], GRADE_CONIFER), (Kind::Broadleaf, &BROADLEAVES[..], GRADE_BROADLEAF)]
-        {
-            for key in keys {
-                models.add(kind, key, graded(load_prototype(assets, cache, key, log)?, gain));
+        let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
+        for key in CONIFERS.iter().filter(|k| present(k)) {
+            let (p, crown) = load_prototype(assets, cache, key, log)?;
+            models.add_with(Kind::Conifer, key, key, crown, graded(p, GRADE_CONIFER));
+        }
+        for key in BROADLEAVES.iter().filter(|k| present(k)) {
+            let (p, crown) = load_prototype(assets, cache, key, log)?;
+            for tint in &TINTS {
+                models.add_with(Kind::Broadleaf, &format!("{key}#{}", tint.name), key, crown, tinted(p.clone(), tint));
             }
         }
-        for key in SHRUBS {
-            if assets.join(key.split('/').next().unwrap_or_default()).is_dir() {
-                let mut p = graded(load(assets, cache, key, false, log)?, GRADE_SHRUB);
-                p.atlas = bushy(&p.atlas);
-                models.add(Kind::Shrub, key, p);
-            }
+        for key in SHRUBS.iter().filter(|k| present(k)) {
+            let (p, _) = load(assets, cache, key, false, log)?;
+            let mut p = graded(p, GRADE_SHRUB);
+            p.atlas = bushy(&p.atlas);
+            models.add(Kind::Shrub, key, p);
         }
         Ok(models)
     }
 
     pub fn add(&mut self, kind: Kind, key: &str, p: Prototype) {
+        self.add_with(kind, key, key, 0., p);
+    }
+
+    fn add_with(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype) {
         self.entries.push(Entry {
             key: key.to_owned(),
+            base: base.to_owned(),
+            crown_base,
             kind,
             height: p.height * f64::from(p.high - p.low),
             span: p.span,
@@ -426,7 +518,17 @@ impl Models {
     /// `trees` as placed trees on `ground`, in the stage's frame; those it has no height for are dropped. A kind with no
     /// model is dropped too.
     pub fn place(&self, trees: &[TreePlacement], ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<Placed<'_>> {
-        let by_kind = |kind| self.entries.iter().filter(move |e| e.kind == kind).collect::<Vec<_>>();
+        // Per kind, the models (each a group of entries that differ in tint only).
+        let by_kind = |kind| {
+            let mut groups: Vec<Vec<&Entry>> = Vec::new();
+            for e in self.entries.iter().filter(move |e| e.kind == kind) {
+                match groups.iter_mut().find(|g| g[0].base == e.base) {
+                    Some(g) => g.push(e),
+                    None => groups.push(vec![e]),
+                }
+            }
+            groups
+        };
         let (conifers, broadleaves, shrubs) = (by_kind(Kind::Conifer), by_kind(Kind::Broadleaf), by_kind(Kind::Shrub));
         trees
             .iter()
@@ -440,12 +542,60 @@ impl Models {
                     return None;
                 }
                 let z = ground(t.e, t.n)?;
-                let dims: Vec<_> = candidates.iter().map(|e| (e.height, e.span)).collect();
+                let dims: Vec<_> = candidates.iter().map(|g| (g[0].height, g[0].span)).collect();
                 let (variant, size, width, angle) = choose(t, &dims);
-                Some(Placed { model: &candidates[variant].key, position: [t.e, t.n, z], size, width, angle })
+                let group = &candidates[variant];
+                let entry = group[tint_index(t, group.len())];
+                // The trunk below the crown is as long as the model's, scaled to the LiDAR height: sunk, with the
+                // model enlarged to keep its top at that height, the crown starts at the kind's own share of it.
+                let (size, sink) = crown_fit(t, entry, size);
+                let width = width / (size / (t.height / entry.height)).max(1e-6);
+                Some(Placed { model: &entry.key, position: [t.e, t.n, z - sink], size, width, angle })
             })
             .collect()
     }
+}
+
+/// How far up a tree (0..1 of its height) its crown should start: a spruce's reaches near the ground, a broadleaf stands
+/// on a bole.
+fn crown_start(kind: Kind) -> f64 {
+    match kind {
+        Kind::Conifer => CROWN_START.0,
+        Kind::Broadleaf => CROWN_START.1,
+        Kind::Shrub => 0.,
+    }
+}
+
+/// `(size, sink)`: the model's scale to the tree's height `t.height` with its foliage lowered to [`crown_start`]: the
+/// model scaled up by `(1 - start) / (1 - base)` and sunk until its top is at the height, so the bole below the foliage
+/// is shorter and the crown larger. Unchanged where the model's foliage starts at or under that already.
+fn crown_fit(t: &TreePlacement, e: &Entry, size: f64) -> (f64, f64) {
+    let (start, base) = (crown_start(t.kind), e.crown_base);
+    if base <= start || base >= 1. {
+        return (size, 0.);
+    }
+    let size = size * (1. - start) / (1. - base);
+    (size, size * e.height - t.height)
+}
+
+/// Which of a group's `n` tints the tree at `t` has: weighted by [`TINTS`], mostly shared with its neighbours (a stand of
+/// one colour, 40 m cells) and a few its own. One entry: that one.
+fn tint_index(t: &TreePlacement, n: usize) -> usize {
+    if n != TINTS.len() {
+        return 0;
+    }
+    let own = hash(t.e, t.n);
+    let cell = hash((t.e / 40.).floor() * 40., (t.n / 40.).floor() * 40.);
+    let bits = if (own >> 40) & 0xFF < 150 { cell } else { own };
+    let total: u32 = TINTS.iter().map(|x| x.weight).sum();
+    let mut pick = ((bits >> 8) % u64::from(total)) as u32;
+    for (i, tint) in TINTS.iter().enumerate() {
+        if pick < tint.weight {
+            return i;
+        }
+        pick -= tint.weight;
+    }
+    0
 }
 
 /// The placements in `rbr-track-maker trees`' JSON.
@@ -536,6 +686,72 @@ mod tests {
         // The top corners stay clear, and every texel's colour is defined (the mean fills the empty ones).
         assert_eq!(after.2[3], 0);
         assert_eq!(after.2.len(), before.2.len());
+    }
+
+    fn proto(rgba: Vec<u8>) -> Prototype {
+        Prototype {
+            atlas: (rgba.len() as u32 / 4, 1, rgba),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 1.,
+            height: 1.,
+            span: 1.,
+            parts: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_tint_colours_leaves_greys_bark_and_a_bare_one_thins_the_leaves_only() {
+        // A leaf, a bark texel and a clear one, 400 times over.
+        let rgba: Vec<u8> = [[60, 100, 40, 255], [100, 80, 60, 255], [0, 0, 0, 0]].concat().repeat(400);
+        let yellow = tinted(proto(rgba.clone()), &TINTS[1]);
+        assert!(yellow.atlas.2[0] > 60 && yellow.atlas.2[2] < 40, "{:?}", &yellow.atlas.2[..3]);
+        let bark = &yellow.atlas.2[4..7];
+        assert!(bark[0] >= bark[1] && bark[1] >= bark[2] && bark[0] < 100, "{bark:?}");
+        assert_eq!(yellow.atlas.2[11], 0);
+        let bare = tinted(proto(rgba), &TINTS[3]);
+        let leaves = bare.atlas.2.chunks_exact(12).filter(|t| t[3] == 255).count();
+        let barks = bare.atlas.2.chunks_exact(12).filter(|t| t[7] == 255).count();
+        assert!(leaves > 20 && leaves < 200, "{leaves}");
+        assert_eq!(barks, 400);
+    }
+
+    #[test]
+    fn a_crown_that_starts_too_high_is_lowered_by_sinking_the_enlarged_model() {
+        let e = |crown_base| Entry {
+            key: "m".into(),
+            base: "m".into(),
+            crown_base,
+            kind: Kind::Broadleaf,
+            height: 10.,
+            span: 5.,
+        };
+        let t = tree(0., 0., 30., 3., Kind::Broadleaf);
+        // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 30 m.
+        let (size, sink) = crown_fit(&t, &e(0.5), 3.);
+        assert!((size - 4.2).abs() < 1e-9 && (sink - (4.2 * 10. - 30.)).abs() < 1e-9);
+        // The foliage then starts at 0.3 of the tree: (0.5 * 42 - 12) / 30.
+        assert!(((0.5 * size * 10. - sink) / 30. - 0.3).abs() < 1e-9);
+        // Already low: untouched.
+        assert_eq!(crown_fit(&t, &e(0.2), 3.), (3., 0.));
+    }
+
+    #[test]
+    fn tints_follow_their_weights_and_neighbours_share_one() {
+        let mut seen = [0; 4];
+        for i in 0..4000 {
+            seen[tint_index(&tree(f64::from(i) * 13.7, f64::from(i % 31) * 41.3, 20., 3., Kind::Broadleaf), 4)] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 150) && seen[0] > seen[3] * 2, "{seen:?}");
+        assert_eq!(tint_index(&tree(1., 2., 20., 3., Kind::Broadleaf), 1), 0);
+        let same = (0..20)
+            .filter(|i| {
+                tint_index(&tree(405. + f64::from(*i), 805., 20., 3., Kind::Broadleaf), 4)
+                    == tint_index(&tree(420., 810., 20., 3., Kind::Broadleaf), 4)
+            })
+            .count();
+        assert!(same >= 10, "{same}");
     }
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
