@@ -312,7 +312,7 @@ mod tests {
     /// A clipped hedge (0.6 m wide, 1.5 m tall, 10 returns a metre) and a thin run of strays (one a metre).
     fn lines(hedge: bool, strays: bool) -> Vec<Point> {
         let mut points = cloud(None, false, false);
-        let at = |e: f64, n: f64, z: f32| Point { e, n, z: 300. + z, class: lidar::UNCLASSIFIED };
+        let at = |e: f64, n: f64, z: f32| Point { e, n, z: 300. + z, class: lidar::UNCLASSIFIED, intensity: 0 };
         if hedge {
             for k in 0..300 {
                 let (t, w) = (f64::from(k) * 0.1, f64::from(k * 7 % 11) / 11. - 0.5);
