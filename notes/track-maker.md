@@ -211,7 +211,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   with cracks, edges breaking into the verge; the photo's long crack runs along v, so it tiled into one endless line in a wheel track: texels
   under 0.75 of the mean brightness keep a quarter of the difference (`soften_cracks`), the crack now a faint wear line.
   Whole stage: the open road measures [0.565 0.577 0.591] -> [0.37 0.38 0.38], lighter than the forest km. No normal map, no per-section tint.
-- Paved width (`paved`, `--paved-width lidar|off`, default off, needs `--lidar`; off is byte-identical in content): the bench `profile` measures is
+- Paved width (`paved`, `--paved-width lidar|off`, the default with `--lidar`, off for the bench width; off is byte-identical in content): the bench `profile` measures is
   4.7/7.5/9.0 m (p10/median/p90) with verges; asphalt is darker than grass in the LiDAR's class-2 intensity (about 800-950 against 1100-1250, a few
   hundred moving between flights; `lidar::Point::intensity`). Per station (2 m): returns within 3 m along and 8 m across, median per 0.75 m window every
   0.25 m, asphalt level the 25th percentile within 2.5 m of the line, verge the 85th of all, threshold half way, contrast at least 180; the strip is the

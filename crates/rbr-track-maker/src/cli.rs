@@ -32,7 +32,7 @@ with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no defau
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
 ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey.
---paved-width lidar (needs --lidar; default off) draws the road and sets its collision's road surface over the paved strip the
+--paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
 writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>).
@@ -277,7 +277,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         eprintln!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
         fitted
     };
-    let paved = match (a.paved_width.unwrap_or(false), &a.lidar) {
+    let paved = match (a.paved_width.unwrap_or(a.lidar.is_some()), &a.lidar) {
         (true, Some(dir)) => {
             let cloud = paved::Cloud::load(&laz_tiles(dir)?, &line, 12.)?;
             let strips = paved::along(&cloud, &line);
