@@ -21,7 +21,7 @@ use crate::poles;
 use crate::road;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
-use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Course};
+use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Corners, Course};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
 use rbr_btb_writer::corridor::{ground_near, Corridor};
@@ -962,6 +962,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             if material == 1 && ring == 0 && detail.is_some() {
                 corners = Some(detail::corners(&t, detail_origin));
             }
+            // A bridge deck's stone tiles over its own faces' metres.
+            if material == 2 && input.ground_detail.is_some() {
+                corners = Some(Corners { uv: t.uv.map(|uv| uv.map(|v| v * UV_PERIOD as f32)), weights: [[0; 3]; 3] });
+            }
             if material == 1 && input.ground_image.is_some() {
                 // Planar over the tile's picture, row 0 north.
                 let (side, margin) = image_rect(ring, options.near_per_pixel);
@@ -983,6 +987,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let mut drawn_triangles = 0;
     let mut road_tint = None;
     let colours = [ROAD_COLOUR, GROUND_COLOUR, DECK_COLOUR];
+    let mut deck_layers = None;
     for (m, colour) in colours.into_iter().enumerate().take(if deck_drawn.is_empty() { 2 } else { 3 }) {
         let (file, transparent) = match (m, input.road_texture) {
             (0, Some(dir)) => {
@@ -998,7 +1003,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         };
         let texture = bank.put(file, "dds")?;
         let name = format!("tm\\{m}");
-        materials::section(&mut sections, &name, &texture, transparent);
+        if m == 2 {
+            if let Some(dir) = input.ground_detail {
+                deck_layers =
+                    Some(detail::surfaces(dir, &mut bank, &texture, buildings::SURFACES.map(|(_, f, s)| (f, s)))?);
+            }
+        }
+        let extras = materials::Extras { layers: deck_layers.take(), ..Default::default() };
+        materials::section_with(&mut sections, &name, &texture, transparent, &extras);
         names.push(name);
     }
     let detail_names = match &detail {
@@ -1112,7 +1124,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let (mut building_count, mut building_triangles) = (0, 0);
     if let Some(set) = input.buildings.filter(|s| !s.drawn.is_empty()) {
         building_count = set.osm + set.lidar_only;
-        building_triangles = write_buildings(set, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
+        building_triangles =
+            write_buildings(set, input.ground_detail, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
         drawn_triangles += building_triangles;
         control.say(&format!(
             "{building_count} buildings ({} from LiDAR only; {} gabled, {} flat, {} of default height, {} colliding): {building_triangles} triangles",
@@ -1205,6 +1218,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
 /// The buildings' meshes, one per scenery cell, on a palette texture: the triangles written.
 fn write_buildings(
     set: &buildings::Set,
+    photos: Option<&Path>,
     origin: [f64; 2],
     objects: &mut Objects,
     bank: &mut TextureZip,
@@ -1214,13 +1228,23 @@ fn write_buildings(
     let (w, h, rgba) = buildings::palette();
     let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
     let name = "tm\\buildings".to_owned();
-    materials::section(sections, &name, &texture, false);
+    let layers = match photos {
+        Some(dir) => {
+            Some(detail::surfaces(dir, bank, &texture, buildings::SURFACES.map(|(_, folder, m)| (folder, m)))?)
+        }
+        None => None,
+    };
+    let shaded = layers.is_some();
+    materials::section_with(sections, &name, &texture, false, &materials::Extras { layers, ..Default::default() });
     names.push(name.clone());
     let mut cells = BTreeMap::<(i64, i64), Builder>::new();
-    for t in &set.drawn {
+    for (t, corners) in set.drawn.iter().zip(&set.layers) {
         let cell =
             |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / SCENERY_CELL).floor() as i64;
-        cells.entry((cell(0), cell(1))).or_default().add(t, None, origin, true);
+        cells
+            .entry((cell(0), cell(1)))
+            .or_insert_with(|| if shaded { Builder::shaded(DETAIL_PERIOD as f32) } else { Builder::default() })
+            .add(t, shaded.then_some(corners), origin, true);
     }
     let entries = format!("LODIn=0\nLODOut={TREE_LOD}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
     let mut triangles = 0;

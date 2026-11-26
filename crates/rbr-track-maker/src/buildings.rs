@@ -12,6 +12,7 @@ use crate::deck::quad;
 use crate::lidar;
 use crate::osm::{area, Footprint};
 use crate::trees::{distance_to, Corridor};
+use rbr_btb_writer::assembly::Corners;
 use rbr_btb_writer::geometry::Triangle;
 use rbr_btb_writer::road::Line;
 use std::collections::{HashMap, HashSet};
@@ -24,6 +25,8 @@ type V = [f64; 2];
 const PLINTH: f64 = 0.5;
 /// Buildings with a point this near the line (plus half its width) collide.
 pub const COLLIDE_WITHIN: f64 = 30.;
+/// Houses with a point this near the line get windows, metres.
+const WINDOWS_WITHIN: f64 = 150.;
 /// Clearance kept between a footprint and the road's edge, metres: a footprint closer is a mismatch of OSM and the
 /// road and is dropped.
 const CLEARANCE: f64 = 1.0;
@@ -255,6 +258,7 @@ pub fn lidar_only(cloud: &Cloud, footprints: &[Footprint], ground: &dyn Fn(f64, 
             levels: None,
             height: None,
             roof_shape: None,
+            class: None,
             from_lidar: true,
         });
     }
@@ -390,11 +394,69 @@ fn roof_face(pos: [P; 3], uv: [f32; 2]) -> Option<Triangle> {
     Some(Triangle { pos, uv: [uv; 3], normal: [n.map(|v| v as f32); 3], material: None })
 }
 
-/// What a building became.
+/// The photo a surface tiles (the layers of the buildings' material, in this order) and the metres it repeats over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Surface {
+    Stone,
+    Brick,
+    Slate,
+    Metal,
+}
+
+pub const SURFACES: [(Surface, &str, f32); 4] = [
+    (Surface::Stone, "rustic_stone_wall_02", 2.5),
+    (Surface::Brick, "red_brick_03", 1.5),
+    (Surface::Slate, "roof_slates_02", 1.5),
+    (Surface::Metal, "corrugated_iron", 3.),
+];
+
+impl Surface {
+    /// Vertex weights of the second to fourth layers (the first is what is left).
+    fn weights(self) -> [u8; 3] {
+        match self {
+            Surface::Stone => [0, 0, 0],
+            Surface::Brick => [255, 0, 0],
+            Surface::Slate => [0, 255, 0],
+            Surface::Metal => [0, 0, 255],
+        }
+    }
+}
+
+/// Sheds and barns, not houses: by OSM's `building` value, else by size (`yes` is most of them: under 20 m2 or over
+/// 350 m2 is a shed, a barn or a hall); a cluster the point cloud shows is a shed.
+fn is_shed(f: &Footprint) -> bool {
+    if f.from_lidar {
+        return true;
+    }
+    match f.class.as_deref() {
+        Some(
+            "shed" | "barn" | "farm_auxiliary" | "stable" | "industrial" | "greenhouse" | "garage" | "garages"
+            | "carport" | "hangar" | "riding_hall" | "warehouse" | "service" | "cowshed" | "silo" | "roof"
+            | "storage_tank" | "bunker",
+        ) => true,
+        Some(
+            "house" | "detached" | "residential" | "semidetached_house" | "terrace" | "bungalow" | "apartments"
+            | "farm" | "church" | "chapel" | "castle",
+        ) => false,
+        _ => !(20.0..=350.).contains(&area(&f.ring)),
+    }
+}
+
+/// What a building became: its faces, and each face's layer coordinates and weights.
 pub struct Mesh {
     pub walls: Vec<Triangle>,
     pub roof: Vec<Triangle>,
+    pub wall_layers: Vec<Corners>,
+    pub roof_layers: Vec<Corners>,
+    /// Window frames and panes, drawn only.
+    pub windows: Vec<Triangle>,
+    pub window_layers: Vec<Corners>,
     pub centre: V,
+}
+
+/// The layer corners of a quad's two triangles from the layer coordinates of its four corners.
+fn quad_layers(corners: [P; 4], uv: [[f32; 2]; 4], outward: P, surface: Surface) -> [Corners; 2] {
+    quad(corners, uv, outward, None).map(|t| Corners { uv: t.uv, weights: [surface.weights(); 3] })
 }
 
 /// The walls and roof of `ring` under `shape`; `None` when the ground is missing under it.
@@ -404,8 +466,13 @@ fn mesh(
     ground: &dyn Fn(f64, f64) -> Option<f64>,
     uv_wall: [f32; 2],
     uv_roof: [f32; 2],
+    surfaces: (Surface, Surface),
+    with_windows: bool,
 ) -> Option<Mesh> {
+    let mut windows = Vec::new();
+    let mut window_layers = Vec::new();
     let mut walls = Vec::new();
+    let mut wall_layers = Vec::new();
     let n = ring.len();
     for i in 0..n {
         let (a, b) = (ring[i], ring[(i + 1) % n]);
@@ -430,11 +497,53 @@ fn mesh(
                 ground(p[0], p[1]).map(|g| ([p[0], p[1], g - PLINTH], [p[0], p[1], shape.z(p)]))
             })
             .collect();
-        for w in rows?.windows(2) {
-            walls.extend(quad([w[0].0, w[0].1, w[1].1, w[1].0], [uv_wall; 4], out, None));
+        let rows = rows?;
+        for (k, w) in rows.windows(2).enumerate() {
+            let corners = [w[0].0, w[0].1, w[1].1, w[1].0];
+            walls.extend(quad(corners, [uv_wall; 4], out, None));
+            // Metres along the wall and up, the height from a multiple of 30 m so every photo's period divides it.
+            let (s0, s1) = (len * ts[k], len * ts[k + 1]);
+            let base = 30. * (w[0].0[2] / 30.).floor();
+            let up = |p: P| (p[2] - base) as f32;
+            let uv =
+                [[s0 as f32, up(w[0].0)], [s0 as f32, up(w[0].1)], [s1 as f32, up(w[1].1)], [s1 as f32, up(w[1].0)]];
+            wall_layers.extend(quad_layers(corners, uv, out, surfaces.0));
+        }
+        if with_windows && len >= 4.5 {
+            let n_win = ((len - 1.5) / WINDOW_PITCH).floor() as usize;
+            let first = (len - (n_win as f64 - 1.) * WINDOW_PITCH) / 2.;
+            let dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+            let nrm = [out[0] / len, out[1] / len];
+            for i in 0..n_win {
+                let s = first + WINDOW_PITCH * i as f64;
+                let c = [a[0] + dir[0] * s, a[1] + dir[1] * s];
+                let Some(g) = ground(c[0], c[1]) else { continue };
+                // Rows of floors while the eave (the roof over this point) clears the pane's top.
+                let mut bottom = g + SILL;
+                while bottom + FRAME.1 + 0.3 < shape.z(c) {
+                    for (half, height, lift, swatch_uv) in [
+                        (FRAME.0 / 2., FRAME.1, 0., SWATCH_FRAME),
+                        (FRAME.0 / 2. - 0.1, FRAME.1 - 0.2, 0.1, SWATCH_GLASS),
+                    ] {
+                        let off = 0.03 + lift * 0.1;
+                        let at =
+                            |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * off, c[1] + dir[1] * t + nrm[1] * off, z];
+                        let (z0, z1) = (bottom + lift, bottom + lift + height);
+                        let q = [at(-half, z0), at(-half, z1), at(half, z1), at(half, z0)];
+                        let uv = [swatch(swatch_uv); 4];
+                        windows.extend(quad(q, uv, out, None));
+                        window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
+                    }
+                    bottom += FLOOR;
+                }
+            }
         }
     }
     let mut roof = Vec::new();
+    let mut roof_layers = Vec::new();
+    // The roof's photo runs along the ridge and down the slope.
+    let along = [shape.n[1], -shape.n[0]];
+    let slope = (1. + shape.k * shape.k).sqrt();
     for t in triangulate(ring) {
         let tri = t.map(|i| ring[i]);
         let pieces: Vec<Vec<V>> = if shape.k > 0. {
@@ -446,12 +555,27 @@ fn mesh(
         for poly in pieces.into_iter().filter(|p| p.len() >= 3) {
             for i in 1..poly.len() - 1 {
                 let pos = [poly[0], poly[i], poly[i + 1]].map(|p| [p[0], p[1], shape.z(p)]);
-                roof.extend(roof_face(pos, uv_roof));
+                if let Some(face) = roof_face(pos, uv_roof) {
+                    let at = |p: P| {
+                        let (x, y) = (p[0] - shape.centre[0], p[1] - shape.centre[1]);
+                        [(x * along[0] + y * along[1]) as f32, (shape.d([p[0], p[1]]) * slope) as f32]
+                    };
+                    roof_layers.push(Corners { uv: face.pos.map(at), weights: [surfaces.1.weights(); 3] });
+                    roof.push(face);
+                }
             }
         }
     }
     let (lo, hi) = bbox(ring);
-    Some(Mesh { walls, roof, centre: [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.] })
+    Some(Mesh {
+        walls,
+        roof,
+        wall_layers,
+        roof_layers,
+        windows,
+        window_layers,
+        centre: [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.],
+    })
 }
 
 /// Roof colours: 6 tints (rows) of 16 lightnesses (columns) from 30 to 195, then the 24 wall colours, in 16 px swatches
@@ -460,6 +584,14 @@ pub const SWATCH: u32 = 16;
 const TINTS: [[f32; 3]; 6] =
     [[1., 1., 1.], [0.94, 0.98, 1.08], [1.4, 0.88, 0.72], [1.2, 0.96, 0.78], [0.88, 1.08, 0.92], [1.08, 1.0, 0.9]];
 const WALL_BASE: usize = 6 * 16;
+/// Swatches after the wall colours: window frames and panes.
+const SWATCH_FRAME: usize = WALL_BASE + 24;
+const SWATCH_GLASS: usize = WALL_BASE + 25;
+/// Windows on houses: one row per floor, a pane every 3 m; frame width and height, sill height, floor height, metres.
+const WINDOW_PITCH: f64 = 3.;
+const FRAME: (f64, f64) = (1., 1.4);
+const SILL: f64 = 0.9;
+const FLOOR: f64 = 2.8;
 
 fn lightness(column: usize) -> f32 {
     30. + column as f32 * 11.
@@ -502,6 +634,10 @@ pub fn palette() -> (u32, u32, Vec<u8>) {
             TINTS[i / 16].map(|t| (lightness(i % 16) * t).clamp(0., 255.) as u8)
         } else if i < WALL_BASE + WALLS.len() {
             WALLS[i - WALL_BASE]
+        } else if i == SWATCH_FRAME {
+            [190, 190, 184]
+        } else if i == SWATCH_GLASS {
+            [36, 40, 46]
         } else {
             [128; 3]
         };
@@ -544,6 +680,8 @@ fn roof_swatch(colour: Option<[u8; 3]>) -> usize {
 #[derive(Default)]
 pub struct Set {
     pub drawn: Vec<Triangle>,
+    /// The layer coordinates and weights of each of `drawn`.
+    pub layers: Vec<Corners>,
     pub collision: Vec<Triangle>,
     pub footprints: Vec<Vec<V>>,
     pub osm: usize,
@@ -649,7 +787,16 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         // A cluster OSM lacks is often a stack of bales or a shed: its walls take the colour seen from above.
         let uv_wall = if f.from_lidar { swatch(tone(colour, 1.)) } else { swatch(WALL_BASE + wall) };
         let uv_roof = swatch(roof_swatch(colour));
-        let Some(m) = mesh(&f.ring, &shape, ctx.ground, uv_wall, uv_roof) else {
+        let surfaces = if is_shed(f) {
+            (Surface::Metal, Surface::Metal)
+        } else if wall == 15 {
+            (Surface::Brick, Surface::Slate)
+        } else {
+            (Surface::Stone, Surface::Slate)
+        };
+        let Some(m) =
+            mesh(&f.ring, &shape, ctx.ground, uv_wall, uv_roof, surfaces, !is_shed(f) && nearest.0 <= WINDOWS_WITHIN)
+        else {
             set.no_ground += 1;
             continue;
         };
@@ -669,6 +816,8 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             set.collision.extend(m.walls.iter().chain(&m.roof).copied());
         }
         set.drawn.extend(m.walls.iter().chain(&m.roof).copied());
+        set.drawn.extend(m.windows.iter().copied());
+        set.layers.extend(m.wall_layers.iter().chain(&m.roof_layers).chain(&m.window_layers).copied());
         set.footprints.push(f.ring.clone());
     }
     if !offsets.is_empty() {
@@ -724,7 +873,7 @@ mod tests {
     }
 
     fn footprint(ring: Vec<V>) -> Footprint {
-        Footprint { id: 5, ring, levels: None, height: None, roof_shape: None, from_lidar: false }
+        Footprint { id: 5, ring, levels: None, height: None, roof_shape: None, class: None, from_lidar: false }
     }
 
     #[test]
@@ -746,7 +895,8 @@ mod tests {
         assert!(!defaulted);
         assert!((shape.k - 0.4).abs() < 0.02 && (shape.top - 308.).abs() < 0.1, "{shape:?}");
         assert!(shape.n[1].abs() > 0.99, "ridge along east: {shape:?}");
-        let m = mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2]).unwrap();
+        let m =
+            mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), true).unwrap();
         // Wall tops reach the ridge at the gable ends and the eaves (306) along the long sides.
         let top = m.walls.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
         assert!((top - 308.).abs() < 0.1, "{top}");
@@ -767,6 +917,19 @@ mod tests {
             let (c, n) = (t.normal(), t.normal[0].map(f64::from));
             assert!(c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < 0., "{t:?}");
         }
+    }
+
+    #[test]
+    fn sheds_and_houses_are_told_apart_by_tag_then_size() {
+        let with = |class: Option<&str>, w: f64| Footprint {
+            class: class.map(str::to_owned),
+            ..footprint(rect(0., 0., w, 8.))
+        };
+        assert!(is_shed(&with(Some("farm_auxiliary"), 10.)));
+        assert!(!is_shed(&with(Some("house"), 40.)));
+        assert!(!is_shed(&with(None, 12.)));
+        assert!(is_shed(&with(None, 2.)));
+        assert!(is_shed(&with(None, 50.)));
     }
 
     #[test]

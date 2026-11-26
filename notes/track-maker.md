@@ -336,7 +336,16 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   footprints, 293 drawn (14 dropped for the road), 60 clusters of which 59 drawn, 352 buildings (210 gabled, 142 flat, 14 of default
   height), 110 colliding, 14 776 triangles (1 908 974 to 1 922 646 drawn); 138 trees and shrubs dropped; collision cells largest
   38 673 corners. Autopilot (`--car 2 --top-speed 25`) finishes in 901.4 s as before; probe creases p99 0.88/0.85 deg as before.
-  Not done: courtyards (relation inner rings), hip roofs, eave overhang, windows, chimneys, hay bales as such, buildings past
+  Look (2026-11-26, `--ground-detail DIR` also supplies it): the palette stays the colour; four CC0 Poly Haven photos (`rustic_stone_wall_02`
+  Amal Kumar, `red_brick_03` Rob Tuytel, `roof_slates_02` Rob Tuytel, `corrugated_iron` J. van Heerden/D. Savva; 1k) are `ReRbrLayerUv`
+  luminance gains (detail.rs `surfaces`) chosen per vertex by weights: houses stone walls (brick on the palette's brick colour) and slate
+  roof, sheds metal on both. Walls tile in metres along and up (2.5 m stone, 1.5 m brick), roofs along the ridge and down the slope.
+  Shed = OSM `shed/barn/farm_auxiliary/stable/industrial/garage...`, `yes` under 20 or over 350 m2, every LiDAR cluster; house = the
+  house tags, or `yes` of 20-350 m2. Windows (houses within 150 m of the line): a 1.0 x 1.4 m white frame with a dark pane every 3 m of
+  a wall 4.5 m+ long, a row per 2.8 m floor while the roof's eave clears it (drawn only, +10 k triangles: buildings 24 904, stage 1 937 970
+  drawn). Bridge decks use the stone layer (slab and parapets; coping not modelled, no railing: the video frames do not show it clearly).
+  Textures.zip 54.9 to 57.7 MB. Compared in the onboard frames at 7.0 and 12.7 km: stone and slate read, windows are small dark panes.
+  Not done: courtyards (relation inner rings), hip roofs, eave overhang, chimneys, hay bales as such, buildings past
   the ground's 150-200 m (vista terrain differs from the DEM there by up to a metre: the plinth covers some).
 
 ## Pipeline
@@ -403,7 +412,7 @@ viewpoint shots (`preview::viewpoints`).
 ## Open
 
 - Road roughness: LiDAR does not resolve bumps under about 0.5 m, so the spectrum is a tuned parameter.
-- Assets: no game or community assets may be used; trees are CC0 Poly Haven models kept outside git; buildings are flat colours from a palette (no textures yet).
+- Assets: no game or community assets may be used; trees are CC0 Poly Haven models kept outside git; buildings and decks tile CC0 photos as layers over a palette colour.
 - Ground colour: flat green; the 2023 orthophoto (25 cm) or a classification of it should colour the ground and the
   vista. Trees and buildings: canopy height needs SPW's point cloud or MNH (custom download only).
 - Bridges: a texture on the slab and parapets (stone, green railing), water under them, an arch's shape; smaller

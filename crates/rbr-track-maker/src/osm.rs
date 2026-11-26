@@ -20,6 +20,8 @@ pub struct Footprint {
     pub levels: Option<f64>,
     pub height: Option<f64>,
     pub roof_shape: Option<String>,
+    /// The `building` tag's value (`yes`, `house`, `shed`...).
+    pub class: Option<String>,
     /// Made from the point cloud, not from OSM.
     pub from_lidar: bool,
 }
@@ -157,6 +159,7 @@ pub fn parse(text: &str, seen: &mut HashSet<(char, i64)>) -> Result<(Vec<Footpri
                 levels: number("building:levels"),
                 height: number("height"),
                 roof_shape: tags["roof:shape"].as_str().map(str::to_owned),
+                class: tags["building"].as_str().map(str::to_owned),
                 from_lidar: false,
             });
         }

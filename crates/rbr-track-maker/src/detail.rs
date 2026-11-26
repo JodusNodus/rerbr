@@ -29,7 +29,7 @@ pub struct Names {
 }
 
 /// The photo's luminance over its mean as a grey of mean 0.5 (the layer's magic of 2 restores 1), a DXT1.
-fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
     let file = crate::road::find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (w, h, mut rgba) =
@@ -69,6 +69,25 @@ pub fn layers(diffuse: &str, names: &Names) -> Layers {
         uv: true,
         blend: None,
     }
+}
+
+/// Four photos from folders under `dir` (each tiling over its metres) as the layers of a material over `diffuse`,
+/// their gains stored in `bank`: buildings and bridge decks.
+pub fn surfaces(dir: &Path, bank: &mut TextureZip, diffuse: &str, photos: [(&str, f32); 4]) -> Result<Layers, String> {
+    let mut names = Vec::new();
+    for (folder, _) in photos {
+        names.push(bank.put(gain_texture(&dir.join(folder))?, "dds")?);
+    }
+    Ok(Layers {
+        diffuse: diffuse.to_owned(),
+        mask: String::new(),
+        details: [names[0].clone(), names[1].clone(), names[2].clone(), names[3].clone()],
+        scale: photos.map(|(_, m)| [1. / m; 2]),
+        magic: 2.,
+        world: None,
+        uv: true,
+        blend: None,
+    })
 }
 
 /// The share of rock on a face of that slope's cosine.
