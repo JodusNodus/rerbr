@@ -33,6 +33,7 @@ pub const CROWN_GROW: f64 = 1.15;
 const FILL_CONIFER: f64 = 0.12;
 const FILL_BROADLEAF: f64 = 0.2;
 const FILL_SPACING: f64 = 1.9;
+const FILL_FLANK: f32 = 0.4;
 /// CHM cell (m).
 pub const CELL: f64 = 0.5;
 /// Ground cell (m).
@@ -245,13 +246,13 @@ impl Canopy {
             }
         }
         let (mut inside, mut canopy, mut both) = (0usize, 0usize, 0usize);
-        for i in 0..self.chm.len() {
+        for (i, &height) in self.chm.iter().enumerate() {
             let (e, n) = g.centre(i);
             if e < core[0] || e >= core[2] || n < core[1] || n >= core[3] {
                 continue;
             }
             inside += 1;
-            if self.chm[i] >= MIN_HEIGHT {
+            if height >= MIN_HEIGHT {
                 canopy += 1;
                 both += usize::from(covered[i]);
             }
@@ -472,7 +473,9 @@ pub fn detect_with_canopy(
         .collect();
     gaps.sort_by(|&a, &b| chm[b].total_cmp(&chm[a]).then(a.cmp(&b)));
     for i in gaps {
-        if covered[i] {
+        // The lower flank of a crown (under [`FILL_FLANK`] of the tree it climbs to) is that tree, not another.
+        let flank = owner.get(&label[i]).is_some_and(|&t| chm[i] < FILL_FLANK * chm[t]);
+        if covered[i] || flank {
             continue;
         }
         let (e, n) = grid.centre(i);
@@ -667,7 +670,11 @@ pub fn place(
             let (canopy, covered) = c.cover(block, &found);
             log(&format!(
                 "block {:.0} {:.0}: canopy {:.0} %, {:.0} % of it under placed crowns, {} trees",
-                block[0], block[1], canopy * 100., covered * 100., found.len()
+                block[0],
+                block[1],
+                canopy * 100.,
+                covered * 100.,
+                found.len()
             ));
         }
         all.extend(found);
@@ -799,7 +806,15 @@ mod tests {
 
     #[test]
     fn trees_on_the_road_are_dropped() {
-        let tree = |e, n| TreePlacement { e, n, ground_z: 0., height: 20., crown_radius: 3., kind: Kind::Conifer, fill: false };
+        let tree = |e, n| TreePlacement {
+            e,
+            n,
+            ground_z: 0.,
+            height: 20.,
+            crown_radius: 3.,
+            kind: Kind::Conifer,
+            fill: false,
+        };
         let line = [[0., 0.], [100., 0.]];
         let kept = off_road(vec![tree(50., 0.), tree(50., 5.), tree(50., 5.6), tree(150., 0.)], &line, 4.5);
         assert_eq!(kept.iter().map(|t| (t.e, t.n)).collect::<Vec<_>>(), vec![(50., 5.6), (150., 0.)]);

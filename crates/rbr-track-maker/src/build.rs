@@ -724,8 +724,8 @@ const STONE_COLOUR: [f32; 4] = [0.62, 0.59, 0.54, 1.];
 const BARRIER_DRAW: f64 = 150.;
 const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];
 /// Trees are drawn as near models only within this many metres of the line, fill trees (`trees::detect`) within the second.
-const NEAR_REACH: f64 = 28.;
-const NEAR_FILL_REACH: f64 = 12.;
+const NEAR_REACH: f64 = 20.;
+const NEAR_FILL_REACH: f64 = 6.;
 /// Poles, pylons and wires are drawn out to this distance (m).
 const OVERHEAD_REACH: f64 = 600.;
 

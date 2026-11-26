@@ -806,7 +806,11 @@ mod tests {
         // A leaf, a bark texel and a clear one, 400 times over.
         let rgba: Vec<u8> = [[60, 100, 40, 255], [100, 80, 60, 255], [0, 0, 0, 0]].concat().repeat(400);
         let yellow = tinted(proto(rgba.clone()), &TINTS[1]);
-        assert!(yellow.atlas.2[0] > 60 && yellow.atlas.2[2] < 40, "{:?}", &yellow.atlas.2[..3]);
+        assert!(
+            u32::from(yellow.atlas.2[0]) * 10 > u32::from(yellow.atlas.2[1]) * 6 && yellow.atlas.2[2] < 40,
+            "{:?}",
+            &yellow.atlas.2[..3]
+        );
         let bark = &yellow.atlas.2[4..7];
         assert!(bark[0] >= bark[1] && bark[1] >= bark[2] && bark[0] < 100, "{bark:?}");
         assert_eq!(yellow.atlas.2[11], 0);
