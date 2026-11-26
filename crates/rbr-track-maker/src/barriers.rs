@@ -1,0 +1,304 @@
+//! Walls, fences and guard rails beside the road from OpenStreetMap (`osm::fetch_barriers`), which the LiDAR cannot
+//! tell from a hedge (`notes/track-maker.md`): a stone wall, a wire fence and a bush row are all class 0 returns.
+//! - Walls (`wall`, `retaining_wall`, `city_wall`) are extruded strips, their height OSM's `height`, else the median of
+//!   the shrubs they replace (the hedge-like returns on them), else [`WALL`] / [`RETAINING`] / [`CITY`] metres.
+//! - Fences are posts every [`FENCE_STEP`] m and three wires; guard rails are posts every 4 m and a W-beam at 0.55-0.85 m.
+//! - Hedges are not drawn: shrubs are filled along them where the LiDAR's have gaps.
+//! - Anything within [`CLEARANCE`] m of the paved strip is left out; walls and guard rails within
+//!   [`COLLIDE_REACH`] m of the driveline collide; posts and wires never.
+use crate::deck::{quad, P};
+use crate::lines::tube;
+use crate::osm::{Barrier, Way};
+use crate::trees::{Kind, TreePlacement};
+use rbr_btb_writer::geometry::Triangle;
+use std::collections::HashMap;
+
+pub use crate::lines::COLLIDE_REACH;
+/// A barrier stands at least this far (m) outside the road's paved strip.
+pub const CLEARANCE: f64 = 0.3;
+/// Default heights (m) when neither OSM nor the shrubs say.
+const WALL: f64 = 1.2;
+const RETAINING: f64 = 1.5;
+const CITY: f64 = 2.;
+/// Shrubs this close (m) to a wall or fence are the barrier's own returns.
+pub const SHRUB_REACH: f64 = 1.;
+const FENCE_STEP: f64 = 2.5;
+const RAIL_STEP: f64 = 2.;
+const WIRES: [f64; 3] = [0.45, 0.8, 1.15];
+
+/// The drawn faces by material and the collision faces.
+#[derive(Default)]
+pub struct Drawn {
+    pub stone: Vec<Triangle>,
+    pub post: Vec<Triangle>,
+    pub steel: Vec<Triangle>,
+    pub collision: Vec<Triangle>,
+}
+
+type Segments = HashMap<(i64, i64), Vec<(usize, [f64; 2], [f64; 2])>>;
+
+fn segments(ways: &[Way], keep: impl Fn(Barrier) -> bool) -> Segments {
+    let mut cells: Segments = HashMap::new();
+    let cell = |v: f64| (v / 4.).floor() as i64;
+    for (i, w) in ways.iter().enumerate().filter(|(_, w)| keep(w.kind)) {
+        for s in w.line.windows(2) {
+            for x in cell(s[0][0].min(s[1][0]) - SHRUB_REACH)..=cell(s[0][0].max(s[1][0]) + SHRUB_REACH) {
+                for y in cell(s[0][1].min(s[1][1]) - SHRUB_REACH)..=cell(s[0][1].max(s[1][1]) + SHRUB_REACH) {
+                    cells.entry((x, y)).or_default().push((i, s[0], s[1]));
+                }
+            }
+        }
+    }
+    cells
+}
+
+fn distance(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+    let l2 = d[0] * d[0] + d[1] * d[1];
+    let t = if l2 > 0. { ((q[0] * d[0] + q[1] * d[1]) / l2).clamp(0., 1.) } else { 0. };
+    (q[0] - t * d[0]).hypot(q[1] - t * d[1])
+}
+
+/// Drops the shrubs within [`SHRUB_REACH`] of a wall or fence and gives each wall without a tagged height the median
+/// height of those it lost (3 or more, between 0.8 and 2.5 m). Returns how many went.
+pub fn drop_shrubs(placements: &mut Vec<TreePlacement>, ways: &mut [Way]) -> usize {
+    let cells = segments(ways, |k| k != Barrier::Hedge && k != Barrier::GuardRail);
+    let mut lost: HashMap<usize, Vec<f64>> = HashMap::new();
+    let before = placements.len();
+    placements.retain(|t| {
+        if t.kind != Kind::Shrub {
+            return true;
+        }
+        let hit = cells
+            .get(&((t.e / 4.).floor() as i64, (t.n / 4.).floor() as i64))
+            .into_iter()
+            .flatten()
+            .find(|(_, a, b)| distance([t.e, t.n], *a, *b) <= SHRUB_REACH);
+        if let Some((i, ..)) = hit {
+            lost.entry(*i).or_default().push(t.height);
+        }
+        hit.is_none()
+    });
+    for (i, mut heights) in lost {
+        let w = &mut ways[i];
+        if w.height.is_none() && w.kind != Barrier::Fence && heights.len() >= 3 {
+            heights.sort_by(f64::total_cmp);
+            w.height = Some(heights[heights.len() / 2].clamp(0.8, 2.5));
+        }
+    }
+    before - placements.len()
+}
+
+/// Adds a shrub every 1.2 m along each hedge way where `wanted(e, n)` and no shrub stands within 1.2 m. Returns how many.
+pub fn fill_hedges(
+    placements: &mut Vec<TreePlacement>,
+    ways: &[Way],
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    wanted: &dyn Fn(f64, f64) -> bool,
+) -> usize {
+    const GAP: f64 = 1.2;
+    let cell = |v: f64| (v / 2.).floor() as i64;
+    let mut grid: HashMap<(i64, i64), Vec<[f64; 2]>> = HashMap::new();
+    for t in placements.iter().filter(|t| t.kind == Kind::Shrub) {
+        grid.entry((cell(t.e), cell(t.n))).or_default().push([t.e, t.n]);
+    }
+    let taken = |grid: &HashMap<(i64, i64), Vec<[f64; 2]>>, p: [f64; 2]| {
+        (cell(p[0]) - 1..=cell(p[0]) + 1).any(|x| {
+            (cell(p[1]) - 1..=cell(p[1]) + 1)
+                .any(|y| grid.get(&(x, y)).into_iter().flatten().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < GAP * 0.8))
+        })
+    };
+    let mut added = 0;
+    for w in ways.iter().filter(|w| w.kind == Barrier::Hedge) {
+        for p in stations(&w.line, GAP) {
+            if !wanted(p[0], p[1]) || taken(&grid, p) {
+                continue;
+            }
+            let Some(z) = ground(p[0], p[1]) else { continue };
+            placements.push(TreePlacement {
+                e: p[0],
+                n: p[1],
+                ground_z: z,
+                height: 1.4,
+                crown_radius: 0.9,
+                kind: Kind::Shrub,
+            });
+            grid.entry((cell(p[0]), cell(p[1]))).or_default().push(p);
+            added += 1;
+        }
+    }
+    added
+}
+
+/// Points along `line` every `step` metres or a little less, both ends included.
+fn stations(line: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    let len = |k: usize| (line[k + 1][0] - line[k][0]).hypot(line[k + 1][1] - line[k][1]);
+    let length: f64 = (0..line.len() - 1).map(len).sum();
+    let n = ((length / step).ceil() as usize).max(1);
+    let (mut out, mut walked, mut k) = (Vec::with_capacity(n + 1), 0., 0);
+    for i in 0..=n {
+        let target = length * i as f64 / n as f64;
+        while k + 2 < line.len() && walked + len(k) < target {
+            walked += len(k);
+            k += 1;
+        }
+        let (a, b) = (line[k], line[k + 1]);
+        let t = ((target - walked) / len(k).max(1e-9)).clamp(0., 1.);
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+    out
+}
+
+const UV: [[f32; 2]; 4] = [[0.5, 0.5]; 4];
+
+/// A box along `a` to `b` (feet and tops at its two ends), `half` m to each side: both sides and the top.
+fn prism(out: &mut Vec<Triangle>, a: [f64; 2], b: [f64; 2], feet: [f64; 2], tops: [f64; 2], half: f64, m: Option<u32>) {
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    let at = |p: [f64; 2], s: f64, z: f64| [p[0] + n[0] * half * s, p[1] + n[1] * half * s, z];
+    for s in [1., -1.] {
+        out.extend(quad(
+            [at(a, s, feet[0]), at(b, s, feet[1]), at(b, s, tops[1]), at(a, s, tops[0])],
+            UV,
+            [n[0] * s, n[1] * s, 0.],
+            m,
+        ));
+    }
+    out.extend(quad(
+        [at(a, 1., tops[0]), at(b, 1., tops[1]), at(b, -1., tops[1]), at(a, -1., tops[0])],
+        UV,
+        [0., 0., 1.],
+        m,
+    ));
+}
+
+/// A thin upright band from `a` to `b` between heights `lo` and `hi` over the ground, seen from both sides.
+fn ribbon(out: &mut Vec<Triangle>, a: P, b: P, lo: f64, hi: f64) {
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l, 0.];
+    let corners = [[a[0], a[1], a[2] + lo], [b[0], b[1], b[2] + lo], [b[0], b[1], b[2] + hi], [a[0], a[1], a[2] + hi]];
+    out.extend(quad(corners, UV, n, None));
+    out.extend(quad(corners, UV, n.map(|v| -v), None));
+}
+
+fn post(out: &mut Vec<Triangle>, p: P, height: f64, radius: f64) {
+    tube(out, [p[0], p[1], p[2] - 0.15], [p[0], p[1], p[2] + height], radius, radius * 0.8, 4, false, None);
+}
+
+/// The barriers of `ways` on `ground`: `clear(e, n)` is a point's distance outside the paved strip, `reach(e, n)` its
+/// distance to the driveline; collision faces carry surface `wall`.
+pub fn build(
+    ways: &[Way],
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    clear: &dyn Fn(f64, f64) -> f64,
+    reach: &dyn Fn(f64, f64) -> f64,
+    wall: u32,
+) -> Drawn {
+    let mut out = Drawn::default();
+    for w in ways {
+        let step = match w.kind {
+            Barrier::Hedge => continue,
+            Barrier::Fence => FENCE_STEP,
+            _ => RAIL_STEP,
+        };
+        let points: Vec<Option<P>> = stations(&w.line, step)
+            .into_iter()
+            .map(|p| ground(p[0], p[1]).filter(|_| clear(p[0], p[1]) >= CLEARANCE).map(|z| [p[0], p[1], z]))
+            .collect();
+        let near = |a: P, b: P| reach((a[0] + b[0]) / 2., (a[1] + b[1]) / 2.) <= COLLIDE_REACH;
+        for (i, p) in points.iter().enumerate() {
+            match (w.kind, p) {
+                (Barrier::Fence, Some(p)) => post(&mut out.post, *p, WIRES[2] + 0.1, 0.04),
+                (Barrier::GuardRail, Some(p)) if i % 2 == 0 => post(&mut out.post, *p, 0.8, 0.05),
+                _ => {}
+            }
+        }
+        for s in points.windows(2) {
+            let (Some(a), Some(b)) = (s[0], s[1]) else { continue };
+            let (a2, b2) = ([a[0], a[1]], [b[0], b[1]]);
+            match w.kind {
+                Barrier::Fence => {
+                    for h in WIRES {
+                        ribbon(&mut out.steel, a, b, h, h + 0.03);
+                    }
+                }
+                Barrier::GuardRail => {
+                    ribbon(&mut out.steel, a, b, 0.55, 0.85);
+                    if near(a, b) {
+                        let (feet, tops) = ([a[2] - 0.1, b[2] - 0.1], [a[2] + 0.9, b[2] + 0.9]);
+                        prism(&mut out.collision, a2, b2, feet, tops, 0.15, Some(wall));
+                    }
+                }
+                kind => {
+                    let (default, drop, half) = match kind {
+                        Barrier::RetainingWall => (RETAINING, 0.8, 0.25),
+                        Barrier::CityWall => (CITY, 0.3, 0.4),
+                        _ => (WALL, 0.3, 0.2),
+                    };
+                    let h = w.height.unwrap_or(default);
+                    let (feet, tops) = ([a[2] - drop, b[2] - drop], [a[2] + h, b[2] + h]);
+                    prism(&mut out.stone, a2, b2, feet, tops, half, None);
+                    if near(a, b) {
+                        prism(&mut out.collision, a2, b2, feet, tops, half, Some(wall));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn way(kind: Barrier, line: &[[f64; 2]]) -> Way {
+        Way { id: 1, kind, line: line.to_vec(), height: None }
+    }
+
+    fn flat(_: f64, _: f64) -> Option<f64> {
+        Some(10.)
+    }
+
+    fn shrub(e: f64, n: f64, height: f64) -> TreePlacement {
+        TreePlacement { e, n, ground_z: 10., height, crown_radius: 1., kind: Kind::Shrub }
+    }
+
+    #[test]
+    fn shrubs_on_a_wall_go_and_give_it_their_height_those_on_a_hedge_stay() {
+        let mut ways = vec![way(Barrier::Wall, &[[0., 0.], [20., 0.]]), way(Barrier::Hedge, &[[0., 10.], [20., 10.]])];
+        let mut placements: Vec<_> = (0..5).map(|i| shrub(f64::from(i) * 4. + 1., 0.5, 1.9)).collect();
+        placements.extend((0..5).map(|i| shrub(f64::from(i) * 4. + 1., 10.4, 1.4)));
+        placements.push(shrub(5., 3., 1.));
+        assert_eq!(drop_shrubs(&mut placements, &mut ways), 5);
+        assert_eq!(placements.len(), 6);
+        assert_eq!(ways[0].height, Some(1.9));
+    }
+
+    #[test]
+    fn a_hedge_is_filled_only_where_it_has_gaps() {
+        let ways = vec![way(Barrier::Hedge, &[[0., 0.], [12., 0.]])];
+        let mut placements = vec![shrub(6., 0., 1.)];
+        let added = fill_hedges(&mut placements, &ways, &flat, &|_, _| true);
+        assert!((7..=11).contains(&added), "{added}");
+        assert_eq!(fill_hedges(&mut placements, &ways, &flat, &|_, _| false), 0);
+    }
+
+    #[test]
+    fn walls_fences_and_rails_are_drawn_off_the_road_and_collide_when_near() {
+        let ways = vec![
+            way(Barrier::Wall, &[[0., 0.], [20., 0.]]),
+            way(Barrier::Fence, &[[0., 5.], [20., 5.]]),
+            way(Barrier::GuardRail, &[[0., 8.], [20., 8.]]),
+        ];
+        let near = build(&ways, &flat, &|_, _| 5., &|_, _| 5., 7);
+        assert_eq!(near.stone.len(), 6 * 10);
+        assert!(!near.post.is_empty() && !near.steel.is_empty());
+        assert!(near.collision.iter().all(|t| t.material == Some(7)));
+        assert_eq!(near.collision.len(), 6 * 10 + 6 * 10);
+        let far = build(&ways, &flat, &|_, _| 5., &|_, _| 50., 7);
+        assert!(far.collision.is_empty());
+        let road = build(&ways, &flat, &|_, n| if n < 6. { 0. } else { 5. }, &|_, _| 50., 7);
+        assert!(road.stone.is_empty() && road.post.len() < near.post.len());
+    }
+}

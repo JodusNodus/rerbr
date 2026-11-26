@@ -12,11 +12,13 @@
 //! settled, not only road-material ones as for a converted level. The collision keeps the band's road and ground ids;
 //! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
+use crate::barriers;
 use crate::bridge::Bridge;
 use crate::buildings;
 use crate::deck;
 use crate::detail;
 use crate::lines;
+use crate::osm;
 use crate::poles;
 use crate::road;
 use crate::trees::TreePlacement;
@@ -109,6 +111,8 @@ pub struct Input<'a> {
     pub poles: Option<&'a poles::Set>,
     /// Buildings (walls and roofs) beside the road, `None` for none.
     pub buildings: Option<&'a buildings::Set>,
+    /// OSM walls, fences and guard rails beside the road, `None` for none.
+    pub barriers: Option<&'a [osm::Way]>,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -711,33 +715,83 @@ fn keep_under_band(t: &mut Triangle, settled: [bool; 3], band: &Grid) {
 
 const POLE_COLOUR: [f32; 4] = [0.40, 0.36, 0.32, 1.];
 const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
+/// Walls: the buildings' grey-brown schist.
+const STONE_COLOUR: [f32; 4] = [0.46, 0.43, 0.38, 1.];
+/// Walls, fences and guard rails are drawn within this distance (m) of the driveline.
+const BARRIER_DRAW: f64 = 150.;
 const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];
 /// Poles, pylons and wires are drawn out to this distance (m).
 const OVERHEAD_REACH: f64 = 600.;
 
-/// The poles and pylons on the stage's ground, off the paved strip (`road`'s widths about `shift`'s middles).
+/// The distance from `(e, n)` to the nearest point of `road` and that point's index.
+fn nearest(road: &Line, e: f64, n: f64) -> (f64, usize) {
+    road.points.iter().enumerate().map(|(i, p)| ((p[0] - e).hypot(p[1] - n), i)).fold((f64::MAX, 0), |a, b| {
+        if b.0 < a.0 {
+            b
+        } else {
+            a
+        }
+    })
+}
+
+/// How far `(e, n)` lies outside the paved strip (`road`'s widths about `shift`'s middles), negative inside.
+fn clearance(road: &Line, shift: &Line, e: f64, n: f64) -> f64 {
+    let (d, i) = nearest(road, e, n);
+    d - road.width[i] / 2. - shift.width[i].abs()
+}
+
+/// The poles and pylons on the stage's ground, off the paved strip.
 fn overhead(set: &poles::Set, input: &Input, road: &Line, shift: &Line, wall: u32) -> lines::Drawn {
-    let nearest = |e: f64, n: f64| {
-        road.points.iter().enumerate().map(|(i, p)| ((p[0] - e).hypot(p[1] - n), i)).fold((f64::MAX, 0), |a, b| {
-            if b.0 < a.0 {
-                b
-            } else {
-                a
-            }
-        })
-    };
-    let clear = |e: f64, n: f64| {
-        let (d, i) = nearest(e, n);
-        d - road.width[i] / 2. - shift.width[i].abs()
-    };
     // Only what stands within `OVERHEAD_REACH` of the stretch built (a poles file may cover more).
-    let near = |e: f64, n: f64| nearest(e, n).0 <= OVERHEAD_REACH;
+    let near = |e: f64, n: f64| nearest(road, e, n).0 <= OVERHEAD_REACH;
     let set = poles::Set {
         poles: set.poles.iter().filter(|p| near(p.e, p.n)).copied().collect(),
         pylons: set.pylons.iter().filter(|p| near(p.e, p.n)).cloned().collect(),
         wires: set.wires.iter().filter(|w| w.iter().any(|p| near(p[0], p[1]))).cloned().collect(),
     };
-    lines::build(&set, input.bare.unwrap_or(input.ground), &clear, &|e, n| nearest(e, n).0, wall)
+    lines::build(
+        &set,
+        input.bare.unwrap_or(input.ground),
+        &|e, n| clearance(road, shift, e, n),
+        &|e, n| nearest(road, e, n).0,
+        wall,
+    )
+}
+
+/// One mesh per near-ground cell for each of `pieces` (name, flat colour, triangles, shadow caster): the triangles written.
+#[allow(clippy::too_many_arguments)]
+fn write_flat(
+    pieces: &[(&str, [f32; 4], &[Triangle], u8)],
+    reach: f64,
+    size: f64,
+    aligned: [f64; 2],
+    origin: [f64; 2],
+    objects: &mut Objects,
+    bank: &mut TextureZip,
+    sections: &mut String,
+    names: &mut Vec<String>,
+) -> Result<usize, String> {
+    let mut written = 0;
+    for &(name, colour, triangles, shadow) in pieces {
+        let mut cells = BTreeMap::<(i64, i64), Builder>::new();
+        for t in triangles {
+            let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
+            cells.entry((cell(0), cell(1))).or_default().add(t, None, origin, true);
+        }
+        if cells.is_empty() {
+            continue;
+        }
+        let name = format!("tm\\{name}");
+        let texture = bank.put(textures::flat(colour), "dds")?;
+        materials::section(sections, &name, &texture, false);
+        names.push(name.clone());
+        let entries = format!("LODIn=0\nLODOut={reach}\nVisible=1\nShadowCaster={shadow}\nCollisionModel=-1\n");
+        for builder in cells.values() {
+            mesh(objects, builder, &name, "identity", &entries)?;
+            written += builder.triangles.len();
+        }
+    }
+    Ok(written)
 }
 
 fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
@@ -867,10 +921,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // Bridges: slabs and parapets; the parapets join the collision.
     let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
     let overhead = input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id));
+    let fences = input.barriers.map(|ways| {
+        let near = |e: f64, n: f64| nearest(&road_line, e, n).0 <= BARRIER_DRAW;
+        let ways: Vec<osm::Way> = ways.iter().filter(|w| w.line.iter().any(|p| near(p[0], p[1]))).cloned().collect();
+        barriers::build(
+            &ways,
+            input.bare.unwrap_or(input.ground),
+            &|e, n| clearance(&road_line, &shift_line, e, n),
+            &|e, n| nearest(&road_line, e, n).0,
+            ground_id,
+        )
+    });
     let mut walls: Vec<Triangle> = decks
         .iter()
         .flat_map(|d| d.collision.iter().copied())
         .chain(overhead.iter().flat_map(|o| o.collision.iter().copied()))
+        .chain(fences.iter().flat_map(|f| f.collision.iter().copied()))
         .collect();
     if let Some(set) = input.buildings {
         walls.extend(set.collision.iter().map(|t| Triangle { material: Some(ground_id), ..*t }));
@@ -1069,34 +1135,24 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             written.model_triangles
         ));
     }
+    let size = rings(options.near_per_pixel)[0].0;
     if let Some(o) = &overhead {
-        let size = rings(options.near_per_pixel)[0].0;
         let pieces = [
-            ("pole", POLE_COLOUR, &o.pole, 1),
-            ("steel", STEEL_COLOUR, &o.steel, 1),
-            ("wire", WIRE_COLOUR, &o.wire, 0),
+            ("pole", POLE_COLOUR, &o.pole[..], 1),
+            ("steel", STEEL_COLOUR, &o.steel[..], 1),
+            ("wire", WIRE_COLOUR, &o.wire[..], 0),
         ];
-        for (name, colour, triangles, shadow) in pieces {
-            let mut cells = BTreeMap::<(i64, i64), Builder>::new();
-            for t in triangles {
-                let cell =
-                    |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
-                cells.entry((cell(0), cell(1))).or_default().add(t, None, origin, true);
-            }
-            if cells.is_empty() {
-                continue;
-            }
-            let name = format!("tm\\{name}");
-            let texture = bank.put(textures::flat(colour), "dds")?;
-            materials::section(&mut sections, &name, &texture, false);
-            names.push(name.clone());
-            let entries =
-                format!("LODIn=0\nLODOut={OVERHEAD_REACH}\nVisible=1\nShadowCaster={shadow}\nCollisionModel=-1\n");
-            for builder in cells.values() {
-                mesh(&mut objects, builder, &name, "identity", &entries)?;
-                drawn_triangles += builder.triangles.len();
-            }
-        }
+        drawn_triangles += write_flat(
+            &pieces,
+            OVERHEAD_REACH,
+            size,
+            aligned,
+            origin,
+            &mut objects,
+            &mut bank,
+            &mut sections,
+            &mut names,
+        )?;
         control.say(&format!(
             "{} poles, {} pylons, {} high-voltage wires: {} triangles, {} collision",
             input.poles.map_or(0, |s| s.poles.len()),
@@ -1104,6 +1160,30 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             input.poles.map_or(0, |s| s.wires.len()),
             o.pole.len() + o.steel.len() + o.wire.len(),
             o.collision.len()
+        ));
+    }
+    if let Some(f) = &fences {
+        let pieces = [
+            ("bstone", STONE_COLOUR, &f.stone[..], 1),
+            ("bpost", POLE_COLOUR, &f.post[..], 1),
+            ("bsteel", STEEL_COLOUR, &f.steel[..], 0),
+        ];
+        let n = write_flat(
+            &pieces,
+            BARRIER_DRAW + 100.,
+            size,
+            aligned,
+            origin,
+            &mut objects,
+            &mut bank,
+            &mut sections,
+            &mut names,
+        )?;
+        drawn_triangles += n;
+        control.say(&format!(
+            "{} walls, fences and guard rails: {n} triangles, {} collision",
+            input.barriers.map_or(0, <[osm::Way]>::len),
+            f.collision.len()
         ));
     }
     let (mut building_count, mut building_triangles) = (0, 0);
@@ -1135,7 +1215,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if trees > 0 {
         comment = format!("{comment}; {}", treeset::CREDIT);
     }
-    if building_count > 0 {
+    if building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty()) {
         comment = format!("{comment}; {}", crate::osm::CREDIT);
     }
     let info = ini::TrackInfo {
@@ -1173,7 +1253,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "trees": trees, "tree_card_triangles": tree_triangles,
         "tree_credit": (trees > 0).then_some(treeset::CREDIT),
         "buildings": building_count, "building_triangles": building_triangles,
-        "building_credit": (building_count > 0).then_some(crate::osm::CREDIT),
+        "building_credit": (building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty())).then_some(crate::osm::CREDIT),
     });
     if let Some(tint) = road_tint {
         provenance["road_texture_tint"] = serde_json::json!(tint);
@@ -1290,6 +1370,7 @@ mod tests {
             trees: None,
             poles: None,
             buildings: None,
+            barriers: None,
             road_texture: None,
             ground_detail: None,
             ground_grade: None,
