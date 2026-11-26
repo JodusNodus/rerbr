@@ -166,9 +166,12 @@ pub fn despeckle(width: u32, height: u32, rgba: &mut [u8], per_pixel: f64, max_a
 const PASTURE: [f32; 3] = [0.71, 1.15, 0.40];
 const GREEN_LEVEL: f32 = 0.8;
 /// The leaf-litter brown a cool pixel goes to, as multiples of its luminance (they weigh 1), the darkest lifted by
-/// [`LITTER_LIFT`] (shade is darker in the photo than the litter is in November light).
-const LITTER: [f32; 3] = [1.25, 0.95, 0.62];
-const LITTER_LIFT: f32 = 1.7;
+/// [`LITTER_LIFT`] (shade is darker in the photo than the litter is in November light). The renderer's sun roughly doubles
+/// an albedo (a litter of 0.5 luminance showed as cream on the banks), so the litter is dark: the video's is dark brown and olive.
+const LITTER: [f32; 3] = [0.92, 0.82, 0.50];
+const LITTER_LIFT: f32 = 1.15;
+/// Bare brown soil (banks, cuttings: sunlit tan in the summer photo) goes towards leaf litter and darker by this factor.
+const SOIL_DARKEN: f32 = 0.55;
 /// The warm grey gravel a pale pixel goes towards, as multiples of its luminance.
 const GRAVEL: [f32; 3] = [1.06, 1.0, 0.88];
 
@@ -204,6 +207,12 @@ pub fn november(rgba: &mut [u8]) {
         mix(&mut out, PASTURE.map(|m| m * luma * GREEN_LEVEL), straw);
         let lift = 1. + (LITTER_LIFT - 1.) * (1. - ramp(luma, 60., 150.));
         mix(&mut out, LITTER.map(|m| m * luma * lift), shade * 0.75);
+        // Soil: warm (R/G 1.05-1.5), some colour, not dark: the November bank is damp leaf litter, darker.
+        let soil = ramp(c[0] / c[1].max(1.), 1.04, 1.14)
+            * (1. - ramp(c[0] / c[1].max(1.), 1.5, 1.8))
+            * ramp(chroma, 0.15, 0.28)
+            * ramp(luma, 55., 95.);
+        mix(&mut out, LITTER.map(|m| m * luma * SOIL_DARKEN), soil * 0.6);
         // Pale, colourless pixels (the road's shoulder, gravel, yards, concrete: sunlit and dry in the photo, 150-190, a
         // cool cast) are damped like the road is, and warmed towards gravel.
         let pale = (1. - ramp(chroma, 0.05, 0.16)) * ramp(luma, 95., 140.);

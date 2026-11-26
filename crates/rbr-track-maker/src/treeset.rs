@@ -55,9 +55,14 @@ const BRIGHTNESS: f32 = 1.;
 /// The cards' colour per kind, a gain on each channel of the baked atlas: the models are photographed in full light and
 /// summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green, broadleaf
 /// dull olive to brown).
-pub const GRADE_CONIFER: [f32; 3] = [0.42, 0.50, 0.46];
+pub const GRADE_CONIFER: [f32; 3] = [0.34, 0.42, 0.38];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
-pub const GRADE_SHRUB: [f32; 3] = [0.55, 0.62, 0.45];
+pub const GRADE_SHRUB: [f32; 3] = [0.38, 0.44, 0.30];
+
+/// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
+/// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
+pub const SHADE: [f32; 3] = [0.55, 0.58, 0.60];
+pub const SHADED_NEIGHBOURS: usize = 14;
 
 /// A broadleaf's autumn: a gain on its leaves (texels at least as green as red in the photo), bark (the rest) set to a grey
 /// brown at `bark` of its luminance, and a share `keep` of the leaf texels left (a nearly bare crown keeps few).
@@ -72,10 +77,10 @@ pub struct Tint {
 
 /// Chevron's November (the organiser's video): dull olive, yellow, orange-brown, and crowns nearly bare.
 pub const TINTS: [Tint; 4] = [
-    Tint { name: "olive", gain: [0.66, 0.62, 0.50], bark: 0.7, keep: 1., weight: 3 },
-    Tint { name: "yellow", gain: [1.1, 1.0, 0.55], bark: 0.7, keep: 1., weight: 3 },
-    Tint { name: "brown", gain: [1.05, 0.62, 0.5], bark: 0.7, keep: 1., weight: 3 },
-    Tint { name: "bare", gain: [1.0, 0.85, 0.6], bark: 0.8, keep: 0.22, weight: 1 },
+    Tint { name: "olive", gain: [0.48, 0.50, 0.38], bark: 0.55, keep: 1., weight: 5 },
+    Tint { name: "yellow", gain: [0.78, 0.76, 0.42], bark: 0.55, keep: 1., weight: 2 },
+    Tint { name: "brown", gain: [0.72, 0.52, 0.40], bark: 0.55, keep: 1., weight: 1 },
+    Tint { name: "bare", gain: [0.8, 0.7, 0.5], bark: 0.6, keep: 0.22, weight: 1 },
 ];
 
 /// Whether the texel at `(x, y)` of a texture stays: the same hash always gives the same blobs (3 texels across).
@@ -258,6 +263,8 @@ fn load_shrub(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Res
 #[derive(Debug, Clone)]
 struct Entry {
     key: String,
+    /// The shaded variant ([`SHADE`]): trees inside a stand.
+    dark: bool,
     /// The same cards without the near model: the key of its cards-only twin in `prototypes`.
     cards: String,
     /// The model without its tint: entries of one base differ only in colour.
@@ -548,11 +555,20 @@ impl Models {
         self.add_with(kind, key, key, 0., p);
     }
 
+    /// Adds `p` and, for a tree, its darker twin for trees in the shade of a stand.
     fn add_with(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype) {
+        if kind != Kind::Shrub {
+            self.add_one(kind, &format!("{key}!dark"), base, crown_base, graded(p.clone(), SHADE), true);
+        }
+        self.add_one(kind, key, base, crown_base, p, false);
+    }
+
+    fn add_one(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype, dark: bool) {
         let cards = format!("{key}~cards");
         self.prototypes.insert(cards.clone(), Prototype { parts: Vec::new(), ..p.clone() });
         self.entries.push(Entry {
             key: key.to_owned(),
+            dark,
             cards,
             base: base.to_owned(),
             crown_base,
@@ -578,9 +594,9 @@ impl Models {
         near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
     ) -> Vec<Placed<'_>> {
         // Per kind, the models (each a group of entries that differ in tint only).
-        let by_kind = |kind| {
+        let by_kind = |kind, dark| {
             let mut groups: Vec<Vec<&Entry>> = Vec::new();
-            for e in self.entries.iter().filter(move |e| e.kind == kind) {
+            for e in self.entries.iter().filter(move |e| e.kind == kind && e.dark == dark) {
                 match groups.iter_mut().find(|g| g[0].base == e.base) {
                     Some(g) => g.push(e),
                     None => groups.push(vec![e]),
@@ -588,14 +604,24 @@ impl Models {
             }
             groups
         };
-        let (conifers, broadleaves, shrubs) = (by_kind(Kind::Conifer), by_kind(Kind::Broadleaf), by_kind(Kind::Shrub));
+        let [conifers, broadleaves, dark_conifers, dark_broadleaves, shrubs] = [
+            by_kind(Kind::Conifer, false),
+            by_kind(Kind::Broadleaf, false),
+            by_kind(Kind::Conifer, true),
+            by_kind(Kind::Broadleaf, true),
+            by_kind(Kind::Shrub, false),
+        ];
+        let density = stand_density(trees);
         trees
             .iter()
             .filter_map(|t| {
-                let candidates = match t.kind {
-                    Kind::Conifer => &conifers,
-                    Kind::Broadleaf => &broadleaves,
-                    Kind::Shrub => &shrubs,
+                let shaded = t.kind != Kind::Shrub && (t.fill || density(t) >= SHADED_NEIGHBOURS);
+                let candidates = match (t.kind, shaded) {
+                    (Kind::Conifer, false) => &conifers,
+                    (Kind::Conifer, true) => &dark_conifers,
+                    (Kind::Broadleaf, false) => &broadleaves,
+                    (Kind::Broadleaf, true) => &dark_broadleaves,
+                    (Kind::Shrub, _) => &shrubs,
                 };
                 if candidates.is_empty() {
                     return None;
@@ -614,6 +640,19 @@ impl Models {
                 Some(Placed { model, position, size, width, angle })
             })
             .collect()
+    }
+}
+
+/// Trees (not shrubs) in the 3 x 3 cells of 10 m about a tree, itself included: the stand's density where it stands.
+fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
+    let cell = |v: f64| (v / 10.).floor() as i64;
+    let mut count: HashMap<(i64, i64), usize> = HashMap::new();
+    for t in trees.iter().filter(|t| t.kind != Kind::Shrub) {
+        *count.entry((cell(t.e), cell(t.n))).or_default() += 1;
+    }
+    move |t| {
+        let (x, y) = (cell(t.e), cell(t.n));
+        (x - 1..=x + 1).flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j))).filter_map(|c| count.get(&c)).sum()
     }
 }
 
@@ -782,6 +821,8 @@ mod tests {
     fn a_crown_that_starts_too_high_is_lowered_by_sinking_the_enlarged_model() {
         let e = |crown_base| Entry {
             key: "m".into(),
+            dark: false,
+            cards: "m~cards".into(),
             base: "m".into(),
             crown_base,
             kind: Kind::Broadleaf,
