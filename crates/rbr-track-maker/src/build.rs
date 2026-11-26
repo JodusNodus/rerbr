@@ -1119,9 +1119,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let mut by_level = HashMap::<usize, String>::new();
         for (k, key) in variants.keys().enumerate() {
             let (gain, litter) = look::Look::values(*key);
-            if !by_level.contains_key(&key.1) {
-                let file = road::texture_long(dir, target, litter as f32)?;
-                by_level.insert(key.1, bank.put(file, "dds")?);
+            if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
+                slot.insert(bank.put(road::texture_long(dir, target, litter as f32)?, "dds")?);
             }
             let name = format!("tm\\r{k}");
             let light = materials::Extras { light: Some([gain as f32; 2]), ..Default::default() };

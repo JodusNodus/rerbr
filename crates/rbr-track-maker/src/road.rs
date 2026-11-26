@@ -309,4 +309,14 @@ mod tests {
             assert!((wander(side, 0.) - wander(side, 1.)).abs() < 1e-9);
         }
     }
+
+    #[test]
+    fn the_noise_tiles_in_both_directions() {
+        for (x, y) in [(0.3, 0.7), (2.5, 4.1)] {
+            let a = noise(7, x, y, 3, 5);
+            assert!((a - noise(7, x + 3., y, 3, 5)).abs() < 1e-12);
+            assert!((a - noise(7, x, y + 5., 3, 5)).abs() < 1e-12);
+            assert!((0. ..=1.).contains(&a));
+        }
+    }
 }
