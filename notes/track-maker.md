@@ -112,8 +112,9 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   creases p99 1.55/1.14°, over 1° 20/13 per km (48/43), steps p99 0.4/0.3 mm, stacked 0.7/0.3 % (about 1 %). Lag-1
   -0.39/-0.34 on the whole, -0.0 to -0.2 in every km but 11: km 11.57-11.63, 11.72-11.78 and 11.87-11.92 carry 1 cm
   bumps over 0.25 m (creases 7-11°, a ground face's corner sticking 1-2 cm through a wide band section), whose
-  variance sets the whole stage's figure. Autopilot finishes in 867.7 s before the level; 3-4 m wide at full lock in
-  the 2.64 and 8.82 km hairpins (driveline radius 6-7 m).
+  variance sets the whole stage's figure. Autopilot (`--car 2 --top-speed 25`) finishes in 904.0 s with the level (867.7 s before, its top
+  speed not recorded); widest 4.7 m off at the 2.64 km hairpin (3-4 m before), full lock there and at 8.82 km
+  (driveline radius 6-7 m).
 - Ortho (`--ortho on|off`, default on; `ortho`): the export is fetched per ground tile, near 128 m tiles at 0.5 m/px and
   vista 512 m at 4 m/px, each with an 8 px margin (272 and 144 px, so straddling faces and filtering stay inside the
   picture), cached as PNG in `<cache>/ortho/<m/px>/<E0>_<N0>_<side>.png`, one material and DXT1 texture per tile,
