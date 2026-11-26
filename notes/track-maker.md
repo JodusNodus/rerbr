@@ -249,6 +249,29 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   (spacing 1.4 gave the same count, >= 2 returns +29 % with no visible change). Drawn triangles do not change by more than +0.2 k to +4 k a view
   (frame statistics 1.73 M at 400, 2.61 M at 2400, 4.36 M at 3400; 8.6-10.7 ms drawn only), the bushy cards are the same 8 triangles.
   Not done: near models for shrubs (the model path needs one 600-voxel model per bush at thousands of bushes: not cheap).
+- Look against the video (2026-11-26; sheets `bake/compare-look/` against `bake/compare/`, same camera). Cause of the teal, frosty banks: the
+  ortho itself. SPW's 2023 summer photo is blue-green where it is shaded (near tiles, pixels under luminance 70, 30 % of all: blue over red
+  1.3-1.7 against 0.9 in the sun; canopy seen from above is the same dark green-teal), and the bank is that photo draped down; not the
+  detail layer (a build without `--ground-detail` is as teal), not the renderer (`--no-relight`, `--reflections off`, `--weather damp`,
+  `--wear worn` and heavy clouds leave it unchanged). Cause of the pale fields: also the ortho, a dry summer: straw and stubble pastures
+  (a share of 18 % of near pixels is beige, R/G 0.93-1.1, G/B > 1.08), the 16 m/px far images are dark green (mean 65/78/71), not pale.
+  `ortho::november` (after the road's colour is read, `Input::ground_grade`, so asphalt keeps its colour; every ring): straw goes to
+  pasture green, cool pixels (B/R over 1, some colour, not sunlit) to leaf-litter brown, the darkest lifted 1.7x. Triangles unchanged.
+  Banks read brown and tan, fields green; not done: a hue-faithful litter (banks are the draped photo, smooth), the pale road-edge strip
+  (a light, low-chroma verge pixel of the 25 cm photo) and the grey-white far hills (the far photo's forest plus the renderer's air).
+- Tree variety: models now `fir_tree_01` a-c and `pine_tree_01` a-c (conifers), `tree_small_02` and `jacaranda_tree` (broadleaves), all
+  Poly Haven CC0, kept in `rerbr-tracks/assets/polyhaven` with SOURCE.json (`island_tree_02/03` were tried and dropped: 2.6-3.4 m models
+  enlarged 8-10x show flat trunks and giant leaves; Poly Haven has no birch). Broadleaves come in four pre-graded prototypes per model
+  (`TINTS`: olive, yellow, orange-brown and a bare one that keeps 22 % of the leaf texels; weights 3:3:3:1; bark set to grey-brown): per-tree
+  tint needs one material per variant (no per-instance colour in the writer), so km 7.8-8.8 Textures.zip 16 to 33 MB and the whole stage
+  33 to 51 MB (Objects.zip +2). A stand shares a colour: 60 % of trees take their 40 m cell's tint, the rest their own. Crown base: the models'
+  foliage starts at 0.2-0.54 of their height (`crown_base` in the cache json, 2nd percentile of the cut-out vertices) while the LiDAR height is
+  the whole tree, so the bole was too long; a tree is now enlarged by `(1 - start) / (1 - base)` and sunk until its top is at the LiDAR height,
+  the foliage starting at 0.3 of the tree (broadleaf) or 0.12 (conifer, `CROWN_START`); width follows the crown as before, range now
+  0.5-1.5. Whole stage 1 908 974 drawn triangles (as before); frame statistics, TM_chevron to this build: 1.55 M to 1.56 M (400), 2.18 to
+  2.28 M (2400), 1.25 to 1.25 M (5000), 1.80 to 2.21 M (8400, the hedge and shrub trees of staging too), drawn only 1.3-1.5 to 1.9-2.4 ms
+  (draws 1145 to 1606 at 400: more materials). Shots: yellow, orange and olive broadleaves, spruce and pine stands, crowns to
+  mid-height; the video's forest is still denser and duller (the render's sun is bright, the video's sky overcast).
 
 ## Pipeline
 
