@@ -543,7 +543,7 @@ mod tests {
         assert!(detect(&cloud(&spec), core(), None).is_empty());
     }
 
-    /// A roof: the ground points inside the box become class 1, 6 m up.
+    /// A roof: the ground points inside the box become class 1, 6 m up (a see-through crown over it returns from the roof).
     fn roof(mut points: Vec<Point>, [e0, n0, e1, n1]: [f64; 4]) -> Vec<Point> {
         for p in &mut points {
             if p.class == lidar::GROUND && p.e >= e0 && p.e < e1 && p.n >= n0 && p.n < n1 {
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn a_crown_over_a_roof_is_not_planted_but_one_beside_it_is() {
         let spec =
-            [(ORIGIN[0] + 30., ORIGIN[1] + 30., 20., 3.5, false), (ORIGIN[0] + 70., ORIGIN[1] + 70., 20., 3.5, false)];
+            [(ORIGIN[0] + 30., ORIGIN[1] + 30., 20., 3.5, false), (ORIGIN[0] + 70., ORIGIN[1] + 70., 20., 5., true)];
         let building = [ORIGIN[0] + 60., ORIGIN[1] + 60., ORIGIN[0] + 80., ORIGIN[1] + 80.];
         let trees = detect(&roof(cloud(&spec), building), core(), None);
         assert_eq!(trees.len(), 1, "{trees:?}");
