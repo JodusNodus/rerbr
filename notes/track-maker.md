@@ -88,6 +88,12 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
 - Drive: headless autopilot (`--btb 41 --surface tarmac`) on km 7.8-8.8 finishes in 64.83 s (71.95 s before the
   fit), 0.2-0.4 m above the driveline; widest 2.6 m off at the last hairpin (full lock). Launcher id 1321535,
   `tracks/TM_chevron_hairpins`.
+- Ortho (`--ortho on|off`, default on; `ortho`): the export is fetched per ground tile, near 128 m tiles at 0.5 m/px and
+  vista 512 m at 4 m/px, each with an 8 px margin (272 and 144 px, so straddling faces and filtering stay inside the
+  picture), cached as PNG in `<cache>/ortho/<m/px>/<E0>_<N0>_<side>.png`, one material and DXT1 texture per tile,
+  planar UVs (row 0 north; the driveline lies on the road in the image, north up, not mirrored). Tiles on world multiples
+  of their side. The service caps at 4096 px, answers PNG24, about 1.4 s per image, fetched in series. km 7.8-8.8: 172
+  images (28 near, 144 vista; 4.1 + 7.4 MB), 176 textures, 1.7 s cached; drawn and collision faces as without it.
 - Shots: road on the real cutting with clean edges; the valley in the distance; the ground one flat green and
   the near ground's grass ends at the vista.
 
