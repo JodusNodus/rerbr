@@ -30,7 +30,7 @@ pub const CONIFERS: [&str; 6] = [
 ];
 pub const BROADLEAVES: [&str; 2] = ["tree_small_02/tree_small_02_LOD0", "jacaranda_tree/jacaranda_tree_LOD0"];
 /// Shrubs, drawn as cards only (a few hundred to thousands of triangles a model, a stage has thousands of them) made
-/// bushy ([`bushy`]); a model folder missing from the assets is skipped, and the shrubs go undrawn.
+/// bushy ([`bushy`], [`SHRUB_VIEW`] texels a card); a model folder missing from the assets is skipped, and the shrubs go undrawn.
 pub const SHRUBS: [&str; 4] =
     ["shrub_02/shrub_02_a", "shrub_02/shrub_02_b", "shrub_02/shrub_02_c", "shrub_02/shrub_02_d"];
 
@@ -116,92 +116,142 @@ pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
     p
 }
 
-/// Drawn over `image` (RGBA, `CARDS` views of `VIEW` side by side): a bush of overlapping copies of each view, the foliage
-/// widened until it is a mass instead of twigs.
-fn bushy(image: &Image) -> Image {
-    let (w, h, src) = image;
-    let (view, cards) = (shared::VIEW as usize, shared::CARDS);
-    let mut out = vec![0u8; src.len()];
-    // (view offset, mirror, scale, shift in texels), back to front.
-    const COPIES: [(usize, bool, f32, i32); 7] = [
-        (1, true, 0.85, -50),
-        (2, false, 0.85, 55),
-        (3, true, 0.75, 0),
-        (1, false, 0.8, -85),
-        (2, true, 0.8, 85),
-        (3, false, 0.7, -30),
-        (0, false, 0.75, 35),
-    ];
+/// Side (texels) of a shrub card's picture: shrubs stand 2-10 m from the camera at the road, a card 2-3 m wide.
+pub const SHRUB_VIEW: u32 = 512;
+/// A shrub's views are composed this many times as large across, then averaged down.
+const SHRUB_SUPERSAMPLE: u32 = 2;
+/// Bump when the shrub atlas' method changes.
+const SHRUB_VERSION: u32 = 4;
+/// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
+/// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
+const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
+    (0.60, 0.4, &[-0.25, 0.25]),
+    (0.45, 0.4, &[-0.55, 0., 0.55]),
+    (0.30, 0.4, &[-0.75, -0.4, 0., 0.4, 0.75]),
+    (0.15, 0.4, &[-0.85, -0.6, -0.3, 0., 0.3, 0.6, 0.85]),
+    (0.0, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
+];
+
+/// The atlas of a bush from `views` ([`shrub_views`]: `CARDS` square pictures of `SHRUB_VIEW * SHRUB_SUPERSAMPLE` texels, RGBA
+/// with a cut-out alpha): each card a dome of small mirrored copies of the views, the foliage widened until it is a mass
+/// instead of twigs, then averaged down. Empty texels take the mean colour so a mipmapped edge does not darken.
+fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3]) -> Image {
+    let (view, cards) = (SHRUB_VIEW as usize, shared::CARDS);
+    let big = view * SHRUB_SUPERSAMPLE as usize;
+    let mut atlas = vec![0u8; view * cards * view * 4];
+    let (mut sum, mut covered) = ([0u64; 3], 0u64);
     for v in 0..cards {
-        for (offset, mirror, scale, shift) in COPIES {
-            let from = (v + offset) % cards;
-            for y in 0..view {
-                // Scaled about the bottom centre.
-                let sy = view as f32 - (view - y) as f32 / scale;
-                if sy < 0. {
-                    continue;
-                }
-                for x in 0..view {
-                    let sx = (view as f32 / 2.) + ((x as i32 - shift) as f32 - view as f32 / 2.) / scale;
-                    if sx < 0. || sx >= view as f32 {
+        let mut out = vec![[0u8; 4]; big * big];
+        let mut n = 0;
+        for (lift, share, centres) in SHRUB_ROWS {
+            for &centre in centres {
+                let from = &views[(v + n) % cards];
+                let mirror = n % 2 == 1;
+                n += 1;
+                let y_foot = big as f32 * (1. - lift);
+                for y in 0..big {
+                    // Scaled about the copy's foot centre.
+                    let sy = big as f32 - (y_foot - y as f32) / share;
+                    if sy < 0. || sy >= big as f32 {
                         continue;
                     }
-                    let sx = if mirror { view - 1 - sx as usize } else { sx as usize };
-                    let a = ((sy as usize) * *w as usize + from * view + sx) * 4;
-                    if src[a + 3] < 128 {
-                        continue;
-                    }
-                    let d = (y * *w as usize + v * view + x) * 4;
-                    out[d..d + 4].copy_from_slice(&src[a..a + 4]);
-                    out[d + 3] = 255;
-                }
-            }
-        }
-    }
-    // Dilate the foliage: a clear texel beside foliage takes its colour, a little darker (shade inside the bush).
-    let radius = 2i32;
-    let copy = out.clone();
-    for v in 0..cards {
-        for y in 0..view as i32 {
-            for x in 0..view as i32 {
-                let d = (y as usize * *w as usize + v * view + x as usize) * 4;
-                if copy[d + 3] != 0 {
-                    continue;
-                }
-                let mut best = None;
-                'search: for r in 1..=radius {
-                    for (dy, dx) in (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (dy, dx))) {
-                        let (u, t) = (x + dx, y + dy);
-                        if u < 0 || t < 0 || u >= view as i32 || t >= view as i32 {
+                    for x in 0..big {
+                        let sx = big as f32 / 2. + (x as f32 - big as f32 / 2. * (1. + centre)) / share;
+                        if sx < 0. || sx >= big as f32 {
                             continue;
                         }
-                        let a = (t as usize * *w as usize + v * view + u as usize) * 4;
-                        if copy[a + 3] != 0 {
-                            best = Some(a);
-                            break 'search;
+                        let sx = if mirror { big - 1 - sx as usize } else { sx as usize };
+                        let t = from[sy as usize * big + sx];
+                        if t[3] >= 128 {
+                            out[y * big + x] = t;
                         }
                     }
                 }
-                if let Some(a) = best {
-                    for k in 0..3 {
-                        out[d + k] = (f32::from(copy[a + k]) * 0.8) as u8;
-                    }
-                    out[d + 3] = 255;
+            }
+        }
+        // Dilate the foliage: a clear texel beside foliage takes its colour, a little darker (shade inside the bush).
+        let radius = 3i32;
+        let copy = out.clone();
+        for y in 0..big as i32 {
+            for x in 0..big as i32 {
+                if copy[y as usize * big + x as usize][3] != 0 {
+                    continue;
+                }
+                let near = (-radius..=radius).flat_map(|dy| (-radius..=radius).map(move |dx| (dy, dx))).find_map(
+                    |(dy, dx)| {
+                        let (u, t) = (x + dx, y + dy);
+                        let in_view = (0..big as i32).contains(&u) && (0..big as i32).contains(&t);
+                        in_view.then(|| copy[t as usize * big + u as usize]).filter(|c| c[3] != 0)
+                    },
+                );
+                if let Some(c) = near {
+                    out[y as usize * big + x as usize] = [
+                        (f32::from(c[0]) * 0.8) as u8,
+                        (f32::from(c[1]) * 0.8) as u8,
+                        (f32::from(c[2]) * 0.8) as u8,
+                        255,
+                    ];
                 }
             }
         }
+        for y in 0..view {
+            for x in 0..view {
+                let (mut rgb, mut count) = ([0u32; 3], 0u32);
+                for (dy, dx) in (0..2).flat_map(|dy| (0..2).map(move |dx| (dy, dx))) {
+                    let t = out[(y * 2 + dy) * big + x * 2 + dx];
+                    if t[3] != 0 {
+                        count += 1;
+                        (0..3).for_each(|k| rgb[k] += u32::from(t[k]));
+                    }
+                }
+                if count == 0 {
+                    continue;
+                }
+                let at = (y * view * cards + v * view + x) * 4;
+                (0..3).for_each(|k| {
+                    atlas[at + k] = ((rgb[k] / count) as f32 * gain[k]).round().min(255.) as u8;
+                    sum[k] += u64::from(atlas[at + k]);
+                });
+                atlas[at + 3] = (count * 255 / 4) as u8;
+                covered += 1;
+            }
+        }
     }
-    // Empty texels take the mean colour so a mipmapped edge does not darken.
-    let (mut sum, mut n) = ([0u64; 3], 0u64);
-    for t in out.chunks_exact(4).filter(|t| t[3] != 0) {
-        (0..3).for_each(|k| sum[k] += u64::from(t[k]));
-        n += 1;
-    }
-    let mean = sum.map(|s| (s / n.max(1)) as u8);
-    for t in out.chunks_exact_mut(4).filter(|t| t[3] == 0) {
+    let mean = sum.map(|s| (s / covered.max(1)) as u8);
+    for t in atlas.chunks_exact_mut(4).filter(|t| t[3] == 0) {
         t[..3].copy_from_slice(&mean);
     }
-    (*w, *h, out)
+    ((view * cards) as u32, SHRUB_VIEW, atlas)
+}
+
+/// The `CARDS` views of `parts` the bush is made of, each `SHRUB_VIEW * SHRUB_SUPERSAMPLE` square, in the box of `p`.
+fn shrub_views(parts: &[SourcePart], p: &Prototype) -> Vec<Vec<[u8; 4]>> {
+    let samplers: Vec<_> = parts.iter().map(|part| (part, shared::Sampler::new(part))).collect();
+    let samplers: Vec<_> = samplers.iter().map(|(part, s)| (*part, s)).collect();
+    (0..shared::CARDS)
+        .map(|v| {
+            let azimuth = std::f32::consts::PI * v as f32 / shared::CARDS as f32;
+            shared::render(&samplers, azimuth, (p.radius, p.low, p.high), BRIGHTNESS, SHRUB_VIEW * SHRUB_SUPERSAMPLE)
+        })
+        .collect()
+}
+
+/// Shrub model `key`: its cards' box from [`load`], the picture a [`bushy`] one at [`SHRUB_VIEW`] in the shrub grade, cached.
+fn load_shrub(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<Prototype, String> {
+    let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
+    let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
+    let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{GRADE_SHRUB:?}", cache_key(&path)?);
+    let bush_key = format!("{key}#bush");
+    if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
+        return Ok(p);
+    }
+    let started = std::time::Instant::now();
+    let (mut p, crown) = load(assets, cache, key, false, log)?;
+    let (parts, _, _) = source_parts(&Gltf::open(&path)?, node)?;
+    p.atlas = bushy(&shrub_views(&parts, &p), GRADE_SHRUB);
+    save(cache, &bush_key, &stamp, &p, crown)?;
+    log(&format!("shrub {key}: bush atlas in {:.1} s", started.elapsed().as_secs_f64()));
+    Ok(p)
 }
 
 /// One model's size and where its cards came from.
@@ -487,10 +537,7 @@ impl Models {
             }
         }
         for key in SHRUBS.iter().filter(|k| present(k)) {
-            let (p, _) = load(assets, cache, key, false, log)?;
-            let mut p = graded(p, GRADE_SHRUB);
-            p.atlas = bushy(&p.atlas);
-            models.add(Kind::Shrub, key, p);
+            models.add(Kind::Shrub, key, load_shrub(assets, cache, key, log)?);
         }
         Ok(models)
     }
@@ -668,24 +715,23 @@ mod tests {
 
     #[test]
     fn a_bushy_card_fills_the_twigs_in_and_keeps_the_background_clear() {
-        // One view of a single thin stem: 4 texels wide of 256.
-        let (view, cards) = (shared::VIEW as usize, shared::CARDS);
-        let mut rgba = vec![0u8; view * cards * view * 4];
-        for y in 0..view {
-            for card in 0..cards {
-                for x in 126..130 {
-                    let at = (y * view * cards + card * view + x) * 4;
-                    rgba[at..at + 4].copy_from_slice(&[40, 120, 30, 255]);
-                }
+        // Every view a single thin stem, 4 texels wide of the supersampled view.
+        let (view, cards) = (SHRUB_VIEW as usize, shared::CARDS);
+        let big = view * SHRUB_SUPERSAMPLE as usize;
+        let mut one = vec![[0u8; 4]; big * big];
+        for y in 0..big {
+            for x in big / 2 - 2..big / 2 + 2 {
+                one[y * big + x] = [40, 120, 30, 255];
             }
         }
-        let coverage = |image: &Image| image.2.chunks_exact(4).filter(|t| t[3] == 255).count();
-        let before = (view as u32 * cards as u32, view as u32, rgba);
-        let after = bushy(&before);
-        assert!(coverage(&after) > 4 * coverage(&before), "{} -> {}", coverage(&before), coverage(&after));
-        // The top corners stay clear, and every texel's colour is defined (the mean fills the empty ones).
+        let views = vec![one.clone(); cards];
+        let after = bushy(&views, [1.; 3]);
+        let stems = one.iter().filter(|t| t[3] != 0).count() / 4;
+        let coverage = after.2.chunks_exact(4).filter(|t| t[3] != 0).count() / cards;
+        assert!(coverage > 8 * stems, "{stems} -> {coverage}");
+        // The top corners stay clear, and the atlas is the views side by side.
         assert_eq!(after.2[3], 0);
-        assert_eq!(after.2.len(), before.2.len());
+        assert_eq!((after.0, after.1), ((view * cards) as u32, view as u32));
     }
 
     fn proto(rgba: Vec<u8>) -> Prototype {

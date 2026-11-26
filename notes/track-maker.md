@@ -264,6 +264,14 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   (spacing 1.4 gave the same count, >= 2 returns +29 % with no visible change). Drawn triangles do not change by more than +0.2 k to +4 k a view
   (frame statistics 1.73 M at 400, 2.61 M at 2400, 4.36 M at 3400; 8.6-10.7 ms drawn only), the bushy cards are the same 8 triangles.
   Not done: near models for shrubs (the model path needs one 600-voxel model per bush at thousands of bushes: not cheap).
+- Near shrubs (2026-11-26): beside the road (3 m clearance) a card is 2-3 m wide and fills the view at 2-5 m: the 256-texel views of
+  a willow sapling made flat blocky leaves several cm long. Fix (`treeset::bushy`, `SHRUB_VIEW`): the shrub atlas is rendered from the
+  glTF at 512 texels a view (2x supersampled, cached as `<key>#bush`) and each card is a dome of 26 small mirrored copies (0.4 of the
+  card, five rows), dilated 3 texels: leaves read half the size against the bush and twice as sharp, still 8 triangles a shrub. Shots (video-compare
+  750, 3500 m): fine olive-green foliage, no card planes visible, far look unchanged (8000, 8500). Whole stage 1 914 162 drawn triangles
+  (unchanged), frame statistics within 0.3 % of before at 400-8500; atlas 2048x512 a model, 4 MB. Per-shrub size checked: height is the
+  highest return, width 2 radius from the returns' width, clamped 0.8-2x the model's 1.56 m: no extra scale. Not done: a top card
+  (the cards have no horizontal surface; hedges seen from above read as stacked planes), near models (the voxel path costs a model a bush).
 - Overhead lines (`poles`, `lines`; `rbr-track-maker poles --route R --from KM --to KM --lidar DIR --out F.json`, `build --poles F.json`;
   2026-11-26): class 15 holds only the high-voltage line (Chevron: one double-circuit pylon beside the road at route 0.9 km, 3 280
   returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles
