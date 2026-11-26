@@ -211,6 +211,21 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   with cracks, edges breaking into the verge; the photo's long crack runs along v, so it tiled into one endless line in a wheel track: texels
   under 0.75 of the mean brightness keep a quarter of the difference (`soften_cracks`), the crack now a faint wear line.
   Whole stage: the open road measures [0.565 0.577 0.591] -> [0.37 0.38 0.38], lighter than the forest km. No normal map, no per-section tint.
+- Paved width (`paved`, `--paved-width lidar|off`, default off, needs `--lidar`; off is byte-identical in content): the bench `profile` measures is
+  4.7/7.5/9.0 m (p10/median/p90) with verges; asphalt is darker than grass in the LiDAR's class-2 intensity (about 800-950 against 1100-1250, a few
+  hundred moving between flights; `lidar::Point::intensity`). Per station (2 m): returns within 3 m along and 8 m across, median per 0.75 m window every
+  0.25 m, asphalt level the 25th percentile within 2.5 m of the line, verge the 85th of all, threshold half way, contrast at least 180; the strip is the
+  run of darker bins (gaps up to 2) holding or nearest the line, 1.5-9 m. Found at 81 % of stations (the rest: canopy, no contrast); paved width
+  3.5/5.25/7.25 m raw, smoothed along the road (median 11 stations, sigma 4 m) 3.8/5.4/7.2 m. Over the ortho (`bake/paved/sheet*.png`, edges red/blue, line
+  yellow) the edges follow the grey strip's edges on open road (1.2, 2.0, 4.5, 6.0 km), over-reach at junction mouths and yards (1.8, 5.4 km) and are
+  unreliable under canopy (8.0, 9.6 km). The strip's middle lies -2.0/-0.25/+1.3 m (p10/median/p90, raw) from the fitted line, over 1 m off at 30 % of
+  stations: the bench's middle is not the asphalt's. So the drawn ribbon and the road-material faces of the collision centre on the strip (`build::Paved`:
+  width and middle offset per line point; `ribbon` and `Roadside` take the offset), at least 2.8 m wide and reaching 1 m either side of the driveline
+  (wheel tracks stay on the road surface). The fit, the band, `level`, the bridges and the driveline are unchanged. Whole stage with it: autopilot 901.6 s
+  (901.4), widest 3.3 m off at 2.65 km as before, probe creases p99 0.88/0.85 deg, steps p99 0.2 mm, unchanged. Video compare
+  (`bake/compare-pw` against `bake/compare`): the road narrows to the photographed strip, the white ortho stripe beside the road (4.5 km) is gone. The
+  video's "3-3.5 m of worn grey" is the dark middle of a 4.5-5 m strip with pale edges, which the ortho also shows. Not done: the ortho as a second
+  source (grey, not green) where the LiDAR finds no contrast; moving the driveline onto the strip's middle.
 - Near tree models (`treemodel`, 2026-11-26): within the writer's model range (40 m for these) each tree is a ~4.2 k
   triangle instanced model, the cards beyond. Solid parts (bark, trunks, dead branches) merge and thin by vertex-grid
   clustering to <= 1800 triangles in one flat colour (0.7 of the bark textures' mean); cut-out foliage (twigs of 4
