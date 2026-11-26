@@ -185,6 +185,16 @@ fn ramp(x: f32, a: f32, b: f32) -> f32 {
 /// shaded and canopy pixels (dark, bluer than a leaf) to leaf-litter brown, each by how much it is one; greys (roads,
 /// roofs) stay.
 pub fn november(rgba: &mut [u8]) {
+    grade(rgba, true);
+}
+
+/// [`november`] for the vista and far ring: straw to pasture and pale gravel damped, but shade and soil kept, since from
+/// afar the photo's dark canopy is the forest itself, not the floor under it (litter there bleached whole hillsides).
+pub fn november_far(rgba: &mut [u8]) {
+    grade(rgba, false);
+}
+
+fn grade(rgba: &mut [u8], near: bool) {
     for p in rgba.chunks_exact_mut(4) {
         let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
         let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -206,13 +216,17 @@ pub fn november(rgba: &mut [u8]) {
         };
         mix(&mut out, PASTURE.map(|m| m * luma * GREEN_LEVEL), straw);
         let lift = 1. + (LITTER_LIFT - 1.) * (1. - ramp(luma, 60., 150.));
-        mix(&mut out, LITTER.map(|m| m * luma * lift), shade * 0.75);
+        if near {
+            mix(&mut out, LITTER.map(|m| m * luma * lift), shade * 0.75);
+        }
         // Soil: warm (R/G 1.05-1.5), some colour, not dark: the November bank is damp leaf litter, darker.
         let soil = ramp(c[0] / c[1].max(1.), 1.04, 1.14)
             * (1. - ramp(c[0] / c[1].max(1.), 1.5, 1.8))
             * ramp(chroma, 0.15, 0.28)
             * ramp(luma, 55., 95.);
-        mix(&mut out, LITTER.map(|m| m * luma * SOIL_DARKEN), soil * 0.6);
+        if near {
+            mix(&mut out, LITTER.map(|m| m * luma * SOIL_DARKEN), soil * 0.6);
+        }
         // Pale, colourless pixels (the road's shoulder, gravel, yards, concrete: sunlit and dry in the photo, 150-190, a
         // cool cast) are damped like the road is, and warmed towards gravel.
         let pale = (1. - ramp(chroma, 0.05, 0.16)) * ramp(luma, 95., 140.);

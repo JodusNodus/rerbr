@@ -107,6 +107,8 @@ pub struct Input<'a> {
     pub ground_image: Option<(GroundImage<'a>, &'a str)>,
     /// A grade over each ground tile's picture, after the road's colour was read from the plain imagery.
     pub ground_grade: Option<fn(&mut [u8])>,
+    /// The grade for the vista and far ring (`ground_grade` when `None`).
+    pub far_grade: Option<fn(&mut [u8])>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
     /// Utility poles, pylons and their wires from the LiDAR, `None` for none.
@@ -1104,7 +1106,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let pixels = (side / rings(options.near_per_pixel)[*ring].1) as u32;
             let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
             if let Some((w, h, mut rgba)) = image(corner, side, pixels) {
-                if let Some(grade) = input.ground_grade {
+                let grade = if *ring > 0 { input.far_grade.or(input.ground_grade) } else { input.ground_grade };
+                if let Some(grade) = grade {
                     grade(&mut rgba);
                 }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
@@ -1421,6 +1424,7 @@ mod tests {
             road_texture: None,
             ground_detail: None,
             ground_grade: None,
+            far_grade: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
