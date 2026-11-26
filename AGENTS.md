@@ -29,6 +29,7 @@ same paths.
 | BTB stages (experimental) | `notes/btb.md` |
 | Assetto Corsa tracks converted to BTB stages (experimental) | `notes/assetto.md` |
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
+| Real-world stages from LiDAR, orthophotos and OSM, baked and refined (planned) | `notes/track-maker.md` |
 | Renderer and visual systems | `notes/renderer.md` |
 | Sound | `notes/sound.md` |
 | Gameplay: control payload, race flow, timing, options, weather, season, saves | `notes/gameplay.md` |
