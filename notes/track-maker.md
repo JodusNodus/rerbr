@@ -269,8 +269,8 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles
   and their wires are NOT in the cloud (wires never; poles are 2-10 class 0 returns up a 0.3 m column, a few class 1). Pole = >= 2 class 0/1
   returns within 0.75 m spanning 1.5 m with the top >= 5.5 m, no more than 3 other non-ground returns above 2.5 m within 3 m (a tree
-  has hundreds) and <= 2 class 1 within 5 m (roofs); drawn height top + 0.3 m, at least 7.5 m. Whole stage 111 poles in 57 spans (3 m to 5 km
-  most, stretches at 4.4-5.2 km every 37 m 4-5 m off the road, matching the ortho's pole shadows; none inside forest or the first 0.4 km
+  has hundreds) and <= 2 class 1 within 5 m (roofs); drawn height top + 0.3 m, at least 7.5 m. Whole stage 111 poles in 57 spans (mostly the
+  stretches at 4.4-5.2 km every 37 m 4-5 m off the road, matching the ortho's pole shadows; none inside forest or the first 0.4 km
   where the video's lines run behind walls and trees, so recall is below the video's), 1 pylon. `poles::link`: greedy shortest first,
   spans <= 90 m, two neighbours, no ring, no turn sharper than 100 deg. Pylon wires: class 15 returns clustered per 10 m along the
   line's axis (offset, then height) and chained (>= 4 clusters); drawn as thin triangular tubes.
