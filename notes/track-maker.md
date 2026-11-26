@@ -260,6 +260,33 @@ viewpoint shots (`preview::viewpoints`).
   about 25 s. Overlay icons (ANTI-CUT at 1.4, 3.0, 3.5, 4.8, 7.5 and 7.8 km) are in its `markings.json`. Nothing from the
   video is committed.
 
+### Video against the build (`scripts/video-compare.py`)
+
+- `bash -c 'source scripts/dev-env.sh; python3 -I scripts/video-compare.py TM_chevron REFERENCE/alignment.json'` renders
+  the stage with the viewer's fixed `--camera` (x, up, north = driveline x, z, y; stage name `<folder>/track-1_M`) at each
+  distance (route distance taken as driveline s) and stacks it under the video frame (rows 0-647: the banner starts at
+  648); 55 sheets of Chevron take 40 s. Eye 1.2 m over the driveline (assumed in-car height; the video gives no
+  separate height: the road looks about 1.8 times wider in the render at the same row, which is width and height
+  together), heading and slope of the driveline plus 16.5 deg up (the video's horizon sits at y 520-555 of 720 on
+  flat road), horizontal FOV 100 deg (video-align.py). `--search M` renders offsets and picks by correlation of blurred
+  gradient magnitude: unreliable (peaks 0.1-0.25, flat, shifts with the metric, a skyline-profile metric chose other
+  offsets) because the real trees and hedges are not ours; use plain mode and read offsets by eye (bends, poles).
+- Differences, Chevron 2024 video against the build (all stretches): (1) the road is wider and lighter in the render
+  at every distance (video: 3 to 3.5 m of worn grey, verges and mud edges; build 4.5 m, uniform); (2) hedges and
+  roadside rows are missing in the open stretches (0.25-0.75, 3.75-5.0, 5.5-7.0, 12.0-13.5 km: hedges, fences,
+  stone walls at 0.25 km, a verge strip), so the road runs through bare green fields with sparse single trees;
+  (3) wooded stretches (1.5-2.0, 7.5-11.75 km): the render's tall, thin, bright-green flat-coloured crowns with bare
+  trunks and no understory against dark dense forest with undergrowth, conifer blocks and leaf litter (video
+  canopy is autumn yellow, brown, dark green); (4) cut banks and slopes are smooth steep mounds with a blue-green
+  cast and a frost-like sheen (1.5-2.5, 8.0-9.0, 9.75-11.5 km), the video's are rough, brown or wooded, banks that rise
+  from the road edge; (5) sky and light: blue sky with a sun disc (12.5-13.5 km) against overcast grey with no
+  shadows, so the whole render is brighter and colder; (6) no power lines, poles, houses, fences, signs or
+  guard rails (poles on 0.9, 2.25, 4.5-6.5, 12.75-13.25 km; houses at 4.0, 7.0, 12.75 km; barrier at 8.5 km);
+  (7) the field colour fades to pale beige or white in the distance (1.25-1.75, 5.5-6.25, 13.5 km) where the video's
+  pasture is saturated green; (8) bends, grade and the horizon's hills agree well where checked (1.0, 3.0, 7.0,
+  8.25, 9.0, 12.0 km); (9) video road shows centre lines only from about 8 km: the render's dashes start at 5.0 km
+  and at 1.5 km.
+
 ## Open
 
 - Road roughness: LiDAR does not resolve bumps under about 0.5 m, so the spectrum is a tuned parameter.
