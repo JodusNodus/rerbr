@@ -303,6 +303,22 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   pasture green, cool pixels (B/R over 1, some colour, not sunlit) to leaf-litter brown, the darkest lifted 1.7x. Triangles unchanged.
   Banks read brown and tan, fields green; not done: a hue-faithful litter (banks are the draped photo, smooth), the pale road-edge strip
   (a light, low-chroma verge pixel of the 25 cm photo) and the grey-white far hills (the far photo's forest plus the renderer's air).
+- Cross-section against the LiDAR (2026-11-26; 637 stations every 20 m with a paved strip and class-2 cover, `bake/shots-verges/xsections.png`;
+  a scratch dump, not committed): the built collision (terrain z17 through `profile::level`) follows the real road. Over the strip, mean |dz| to the
+  LiDAR 2.3 cm median (p90 5.2; the point cloud's own noise is 2.3 cm rms in 0.25 m bins), the terrain alone 2.0. Crown (middle over the strip's
+  edges) median 4.6 cm real, 4.4 built; crossfall |%| median 2.64 real, 2.32 built, signed regression built = 0.84 x real (the terrain alone 0.92),
+  rms difference 1.9 points (terrain against LiDAR 1.5): `level`'s 8 m smoothing takes about 15 % off crossfall that changes within 16 m, no
+  systematic loss (mean -0.13 points). Edge drop to the verge median 6.5 cm real, 4.2 built; within 2 m outside the strip |dz| 6.0 cm (terrain 4.3). Ditches
+  (10 cm or more under the edge, rising 5 cm after): 19 % of edges in the LiDAR, 7 % built (the z17 terrain, 0.95 m pixels, blurs 10-20 cm ditches);
+  the deep ones (30-70 cm, km 3, 7.6, 10.8) and banks are there. Nothing changed in the collision. Verges are `ground_surface` 113 = `Grass_Soft_Dry`
+  (class grass, mu about 0.63 against tarmac 1.26 and gravel 0.79, `notes/ngp.md`): soft and slow, right for a wet Ardennes verge; gravel yards and
+  tracks are grass too (no gravel id beyond the strip).
+- Pale verges (2026-11-26): the ortho. Ablation on km 0.8-1.4 at the same camera: without `--ortho` no pale strip; without `--road-texture` or
+  `--ground-detail` it stays. The photo's shoulder is sunlit gravel beside the strip: pixels 1-2 m past the paved edge luma 150-190, chroma under
+  0.05, a cool cast (188/188/187, 175/176/180), 13 % pale (luma over 150, chroma under 0.2) in the first 0.5 m against 4 % 2 m out, 35 % on the road
+  itself; the road gets x 0.65 and a dark edge, the shoulder nothing, and `november` left it (shade needs luma under 170, straw a yellow cast).
+  Yards and drives in front of houses are the same pixels. Fix: `ortho::november` damps pale colourless pixels by the road's factor
+  (`road::DAMP`, `pale` weight from chroma under 0.05-0.16 and luma 95-140) and warms them towards gravel. Not the road texture's alpha edge, not the detail's gain.
 - Tree variety: models now `fir_tree_01` a-c and `pine_tree_01` a-c (conifers), `tree_small_02` and `jacaranda_tree` (broadleaves), all
   Poly Haven CC0, kept in `rerbr-tracks/assets/polyhaven` with SOURCE.json (`island_tree_02/03` were tried and dropped: 2.6-3.4 m models
   enlarged 8-10x show flat trunks and giant leaves; Poly Haven has no birch). Broadleaves come in four pre-graded prototypes per model
