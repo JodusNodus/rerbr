@@ -148,16 +148,21 @@ pub struct Stub {
 }
 
 /// A way within this far of the line at its nearest sample touches it, metres.
-const TOUCH: f64 = 7.;
+const TOUCH: f64 = 12.;
 /// Stubs run this far from the junction's foot, metres, and are at least [`SHORTEST`] long.
 pub const STUB_LENGTH: f64 = 45.;
+/// The way is followed this far from the foot, so that a stub still has [`STUB_LENGTH`] after the paved edge.
+const WALK: f64 = 70.;
 const SHORTEST: f64 = 15.;
 /// A way meeting the line at under this angle runs along it, degrees.
 const ALONG: f64 = 30.;
+/// A way has left the stage road once it is this far from the line, reached within [`LEAVE_WITHIN`] metres of its foot.
+const LEAVE: f64 = 3.5;
+const LEAVE_WITHIN: isize = 25;
 
 /// The side roads of `ways` that meet `line` (the fitted stage line): where a drivable way comes within [`TOUCH`] of it at
-/// more than [`ALONG`] degrees and is not a way the line follows there (`followed`: the line's samples every 2 m).
-pub fn stubs(line: &Line, ways: &[Highway], followed: &[Sample]) -> Vec<Stub> {
+/// more than [`ALONG`] degrees and leaves it (not a way the line runs along).
+pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
     let mut out = Vec::new();
     for (i, w) in ways.iter().enumerate() {
         if !drivable(w) {
@@ -178,26 +183,29 @@ pub fn stubs(line: &Line, ways: &[Highway], followed: &[Sample]) -> Vec<Stub> {
             let k0 = (k..end).min_by(|&a, &b| near[a].1.total_cmp(&near[b].1)).unwrap();
             k = end;
             let s = near[k0].0;
-            // The line follows this way near the junction: the road itself, not a side road.
-            let band = followed.iter().filter(|f| (f.s - s).abs() <= 12.);
-            if band.into_iter().any(|f| f.way == Some(i)) {
-                continue;
-            }
+            let near_line = |q: &[f64; 2]| rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).1;
             let (p, t) = line.sample(s);
             let tangent = [t[0] / t[0].hypot(t[1]).max(1e-9), t[1] / t[0].hypot(t[1]).max(1e-9)];
             for dir in [1isize, -1] {
                 let at = |n: isize| k0.checked_add_signed(dir * n).filter(|&j| j < pts.len());
-                let (Some(a), Some(b)) = (at(0), at(12)) else { continue };
-                let d = [pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]];
-                let cos = ((d[0] * tangent[0] + d[1] * tangent[1]) / d[0].hypot(d[1]).max(1e-9)).abs().min(1.);
-                let away = near[b].1 - near[a].1;
-                if away < 5. || cos.acos().to_degrees() <= ALONG {
+                // Out from the foot to where the way leaves the road (LEAVE m from the line), then on while it keeps leaving.
+                let Some(leave) = (0..=LEAVE_WITHIN).find(|&n| at(n).is_some_and(|j| near[j].1 >= LEAVE)) else {
+                    continue;
+                };
+                let (Some(l0), Some(l1)) = (at(leave), at(leave + 4)) else { continue };
+                let d = [pts[l1][0] - pts[l0][0], pts[l1][1] - pts[l0][1]];
+                let t_there = line.sample(near[l0].0).1;
+                let cos = ((d[0] * t_there[0] + d[1] * t_there[1])
+                    / d[0].hypot(d[1]).max(1e-9)
+                    / t_there[0].hypot(t_there[1]).max(1e-9))
+                .abs()
+                .min(1.);
+                if cos.acos().to_degrees() <= ALONG {
                     continue;
                 }
-                // Out from the foot while it keeps leaving the line.
-                let mut points = vec![pts[a]];
-                let mut far = near[a].1;
-                for n in 1..=STUB_LENGTH as isize {
+                let mut points = vec![pts[k0]];
+                let mut far = near[k0].1;
+                for n in 1..=WALK as isize {
                     let Some(j) = at(n) else { break };
                     if near[j].1 + 1. < far {
                         break;
@@ -205,9 +213,12 @@ pub fn stubs(line: &Line, ways: &[Highway], followed: &[Sample]) -> Vec<Stub> {
                     far = far.max(near[j].1);
                     points.push(pts[j]);
                 }
-                if (points.len() as f64) < SHORTEST {
+                // A stub the line itself runs along (the road bent back beside it) is no side road.
+                let running = points.len() > 20 && points[points.len() - 20..].iter().any(|q| near_line(q) < 4.);
+                if (points.len() as f64) < SHORTEST || running {
                     continue;
                 }
+                let b = l1;
                 let side = tangent[0] * (pts[b][1] - p[1]) - tangent[1] * (pts[b][0] - p[0]);
                 out.push(Stub { s, side: if side >= 0. { 1. } else { -1. }, way: i, points });
             }
@@ -294,6 +305,110 @@ pub fn assist(strips: &[Strip], samples: &[Sample], ways: &[Highway], stubs: &[S
     (out, done)
 }
 
+/// OSM's highways near the stage line, matched along it, and the side roads meeting it.
+pub struct Guide {
+    pub ways: Vec<Highway>,
+    /// The line's samples every [`crate::profile::STATION`], one per paved strip.
+    pub samples: Vec<Sample>,
+    pub stubs: Vec<Stub>,
+}
+
+impl Guide {
+    pub fn new(cache: &std::path::Path, line: &Line) -> Result<Guide, String> {
+        let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
+        let ways = crate::osm::fetch_highways(cache, &plan)?;
+        let samples = along(line, &ways, crate::profile::STATION);
+        let stubs = stubs(line, &ways);
+        Ok(Guide { ways, samples, stubs })
+    }
+}
+
+/// A side road to draw: its centre line every metre from the stage road's edge outwards, its paved width and the offset of
+/// the paved middle from the centre line (left of travel positive).
+#[derive(Clone, Debug)]
+pub struct SideRoad {
+    pub way: i64,
+    pub class: String,
+    pub points: Vec<[f64; 2]>,
+    pub width: f64,
+    pub shift: f64,
+}
+
+/// Widest and narrowest a side road is drawn, metres, and the most its paved middle lies off OSM's centre line.
+const SIDE_WIDTHS: (f64, f64) = (2.5, 7.);
+const SIDE_SHIFT: f64 = 1.5;
+/// The point cloud's strips count only where the road has left the stage road's mouth, metres from the stub's start.
+const SIDE_CLEAR: f64 = 8.;
+
+/// The stubs as side roads. Each starts where its way leaves the stage road's paved edge (`edge(s, side)`: the offset of the
+/// edge from the line, positive), joined to the foot of the junction by a straight piece when the foot lies outside it.
+/// Width: OSM's `width` tag, else the median of the point cloud's strips beyond the mouth (3 or more found), else what the
+/// way's class usually is; the middle's offset likewise (clamped to 1.5 m). Stubs that start within 4 m of one already kept
+/// on the same side, going the same way, are dropped (two ways mapped over one road).
+pub fn side_roads(
+    line: &Line,
+    ways: &[Highway],
+    stubs: &[Stub],
+    edge: &dyn Fn(f64, f64) -> f64,
+    cloud: Option<&crate::paved::Cloud>,
+) -> Vec<SideRoad> {
+    let mut out: Vec<SideRoad> = Vec::new();
+    let mut starts: Vec<([f64; 2], [f64; 2], f64)> = Vec::new();
+    for st in stubs {
+        let way = &ways[st.way];
+        let reach = edge(st.s, st.side);
+        let from = |q: &[f64; 2]| rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).1;
+        // The first point at or beyond the paved edge; the foot's straight run back to it when the foot is outside.
+        let first = st.points.iter().position(|q| from(q) >= reach - 0.6).unwrap_or(0);
+        let mut points: Vec<[f64; 2]> = Vec::new();
+        if from(&st.points[0]) > reach + 0.2 {
+            let (p, t) = line.sample(st.s);
+            let l = t[0].hypot(t[1]).max(1e-9);
+            let n = [-t[1] / l, t[0] / l];
+            let e = [p[0] + n[0] * st.side * reach, p[1] + n[1] * st.side * reach];
+            let g = st.points[0];
+            let len = (g[0] - e[0]).hypot(g[1] - e[1]);
+            for k in 0..(len.floor() as usize) {
+                let f = k as f64 / len;
+                points.push([e[0] + (g[0] - e[0]) * f, e[1] + (g[1] - e[1]) * f]);
+            }
+        }
+        points.extend_from_slice(&st.points[first..]);
+        points.truncate(STUB_LENGTH as usize + 1);
+        if points.len() < 12 {
+            continue;
+        }
+        let dir = {
+            let (a, b) = (points[0], points[11]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        };
+        if starts.iter().any(|(q, d, side)| {
+            *side == st.side
+                && (q[0] - points[0][0]).hypot(q[1] - points[0][1]) < 4.
+                && d[0] * dir[0] + d[1] * dir[1] > 0.9
+        }) {
+            continue;
+        }
+        starts.push((points[0], dir, st.side));
+        let tag = way.width;
+        let (mut width, mut shift) = (default_width(way), 0.);
+        if let Some(cloud) = cloud {
+            let centre = Line::new(points.iter().map(|p| [p[0], p[1], 0.]).collect(), vec![4.; points.len()]);
+            let strips = crate::paved::along(cloud, &centre);
+            let found: Vec<(f64, f64)> = strips.iter().filter(|t| t.s >= SIDE_CLEAR).filter_map(|t| t.edges).collect();
+            if found.len() >= 3 {
+                let widths: Vec<f64> = found.iter().map(|e| e.1 - e.0).collect();
+                let middles: Vec<f64> = found.iter().map(|e| (e.0 + e.1) / 2.).collect();
+                width = quantile(&widths, 0.5).clamp(SIDE_WIDTHS.0, SIDE_WIDTHS.1);
+                shift = quantile(&middles, 0.5).clamp(-SIDE_SHIFT, SIDE_SHIFT);
+            }
+        }
+        out.push(SideRoad { way: way.id, class: way.class.clone(), points, width: tag.unwrap_or(width), shift });
+    }
+    out
+}
+
 /// The distribution of `values` as `n, p10, p50, p90, p99` of their magnitude and the signed median.
 fn describe(name: &str, values: &[f64]) -> String {
     let abs: Vec<f64> = values.iter().map(|v| v.abs()).collect();
@@ -326,7 +441,7 @@ pub fn report(
     let mut rows = Vec::new();
     for (k, f) in fit.iter().enumerate() {
         let r = rough.get(k).and_then(|r| r.offset);
-        let strip = strips.get(strips.partition_point(|t| t.s < f.s).min(strips.len() - 1));
+        let strip = strips.get(strips.partition_point(|t| t.s < f.s).min(strips.len().saturating_sub(1)));
         let (pr, pl) = strip.and_then(|t| t.edges).unzip();
         let mid = pr.zip(pl).map(|(a, b)| (a + b) / 2.);
         let c = |v: Option<f64>| v.map_or(String::new(), |v| format!("{v:.2}"));
@@ -438,8 +553,9 @@ pub fn report(
             let e = followed.entry(i).or_insert((r.0, r.0, 0, Vec::new()));
             e.1 = r.0;
             e.2 += 1;
-            if let Some(m) =
-                strips.get(strips.partition_point(|t| t.s < f.s).min(strips.len() - 1)).and_then(|t| t.edges)
+            if let Some(m) = strips
+                .get(strips.partition_point(|t| t.s < f.s).min(strips.len().saturating_sub(1)))
+                .and_then(|t| t.edges)
             {
                 e.3.push(m.1 - m.0);
             }
@@ -473,8 +589,9 @@ pub fn report(
             let key = format!("{} / {}", ways[i].class, ways[i].surface.as_deref().unwrap_or("-"));
             let e = by.entry(key).or_default();
             e.0 += 1;
-            if let Some(m) =
-                strips.get(strips.partition_point(|t| t.s < f.s).min(strips.len() - 1)).and_then(|t| t.edges)
+            if let Some(m) = strips
+                .get(strips.partition_point(|t| t.s < f.s).min(strips.len().saturating_sub(1)))
+                .and_then(|t| t.edges)
             {
                 e.1.push(m.1 - m.0);
             }
@@ -491,7 +608,7 @@ pub fn report(
             quantile(w, 0.9)
         );
     }
-    let found = stubs(fitted, ways, &along(fitted, ways, 2.));
+    let found = stubs(fitted, ways);
     let mut text = String::new();
     for st in &found {
         let pts: Vec<String> = st.points.iter().map(|p| format!("{:.2} {:.2}", p[0], p[1])).collect();

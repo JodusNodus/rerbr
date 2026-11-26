@@ -1,0 +1,94 @@
+//! Side roads at junctions (`--osm-roads guide`): short stubs of the roads OSM maps where they meet the stage road, drawn
+//! as road ribbons on the stage's ground and given the road surface in the collision, so a car running wide into a mouth
+//! drives on tarmac, not on a photograph of it.
+use crate::build::{ribbon, RIBBON_LIFT};
+use crate::osmroads::SideRoad;
+use rbr_btb_writer::geometry::{Grid, Triangle};
+use rbr_btb_writer::road::Line;
+
+/// The collision strip lies this far over the surface in its middle columns and on it at the edges, so a wheel meets no
+/// step: the drawn ribbon's 2 cm would be one.
+const LIFT: f64 = 0.01;
+/// The first metre of a stub is sunk under the stage road's own ribbon, so the two never z-fight.
+const SINK: f64 = 1.;
+
+/// Each side grows by [`FLARE`] metres at the mouth, back to nothing over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow
+/// by the share [`TAPER`] (the stub ends where OSM's data and the stage's ground do, not where the road does).
+const FLARE: f64 = 0.8;
+const FLARE_LENGTH: f64 = 6.;
+const TAPER_LENGTH: f64 = 10.;
+const TAPER: f64 = 0.5;
+
+/// A side road's drawn ribbon and its collision strip (road surface `road_id`).
+#[derive(Default)]
+pub struct Drawn {
+    pub drawn: Vec<Triangle>,
+    pub collision: Vec<Triangle>,
+}
+
+/// The ribbons of `roads` on the surface `grid` (which holds the stage's ground, road and walls), `period` metres a texture
+/// repeat. A stub ends where the surface does. `line` is the stage line, for the surface's height at each start.
+pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id: u32) -> Drawn {
+    let mut out = Drawn::default();
+    for r in roads {
+        let start = r.points[0];
+        let hint = {
+            let (_, i) = crate::build::nearest(line, start[0], start[1]);
+            line.points[i][2]
+        };
+        let mut z = hint;
+        let mut points = Vec::with_capacity(r.points.len());
+        for p in &r.points {
+            match grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 1.5) {
+                Some((h, _)) => {
+                    z = h;
+                    points.push([p[0], p[1], h]);
+                }
+                None => break,
+            }
+        }
+        if points.len() < 6 {
+            continue;
+        }
+        // Wider at the mouth, where the real road flares into the stage road, and narrowing to the stub's end.
+        let n = points.len();
+        let width = (0..n)
+            .map(|i| {
+                let from_start = i as f64;
+                let to_end = (n - 1 - i) as f64;
+                let flare = FLARE * (1. - from_start / FLARE_LENGTH).max(0.);
+                let t = (1. - to_end / TAPER_LENGTH).max(0.);
+                (r.width + 2. * flare) * (1. - TAPER * t * t * (3. - 2. * t))
+            })
+            .collect();
+        let centre = Line::new(points, width);
+        let shift = Line { width: vec![r.shift; centre.points.len()], ..centre.clone() };
+        let mut triangles = ribbon(&centre, &shift, grid, period);
+        let d = {
+            let (a, b) = (centre.points[0], centre.points[1]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        };
+        let behind = |p: &[f64; 3]| (p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1] < SINK;
+        for t in &mut triangles {
+            for p in &mut t.pos {
+                if behind(p) {
+                    p[2] -= RIBBON_LIFT;
+                }
+            }
+        }
+        for t in &triangles {
+            let mut c = *t;
+            for (p, uv) in c.pos.iter_mut().zip(&t.uv) {
+                let edge = uv[0] <= 1e-4 || uv[0] >= 1. - 1e-4;
+                // Back to the surface under the vertex, then up by LIFT unless on an edge or in the sunk start.
+                let surface = grid.ground(p[0], p[1], p[2]).map_or(p[2] - RIBBON_LIFT, |(h, _)| h);
+                p[2] = surface + if edge || behind(p) { 0. } else { LIFT };
+            }
+            c.material = Some(road_id);
+            out.collision.push(c);
+        }
+        out.drawn.extend(triangles);
+    }
+    out
+}

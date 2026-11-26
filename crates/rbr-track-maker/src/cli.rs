@@ -13,7 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm]
+         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--osm-roads guide|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -118,6 +118,7 @@ struct BuildArgs {
     paved_dump: Option<PathBuf>,
     buildings: Option<String>,
     barriers: Option<String>,
+    osm_roads: Option<String>,
     building_reach: Option<f64>,
 }
 
@@ -170,6 +171,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--ground-detail" => a.ground_detail = Some(value.into()),
             "--buildings" => a.buildings = Some(value),
             "--barriers" => a.barriers = Some(value),
+            "--osm-roads" => a.osm_roads = Some(value),
             "--building-reach" => a.building_reach = Some(number(&value)?),
             "--near-res" => a.near_res = Some(number(&value)?),
             _ => return Err(format!("unknown option {flag}; see --help")),
@@ -295,10 +297,28 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         eprintln!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
         fitted
     };
+    let guide = match a.osm_roads.as_deref() {
+        None | Some("off") => None,
+        Some("guide") => {
+            let g = osmroads::Guide::new(&cache, &line)?;
+            eprintln!("osm roads: {} highway ways near, {} side-road stubs at junctions", g.ways.len(), g.stubs.len());
+            Some(g)
+        }
+        Some(other) => return Err(format!("--osm-roads: guide or off, not {other}")),
+    };
+    let mut side_roads: Vec<osmroads::SideRoad> = Vec::new();
     let paved = match (a.paved_width.unwrap_or(a.lidar.is_some()), &a.lidar) {
         (true, Some(dir)) => {
             let cloud = paved::Cloud::load(&laz_tiles(dir)?, &line, 12.)?;
-            let strips = paved::along(&cloud, &line);
+            let mut strips = paved::along(&cloud, &line);
+            if let Some(g) = &guide {
+                let (assisted, done) = osmroads::assist(&strips, &g.samples, &g.ways, &g.stubs);
+                eprintln!(
+                    "osm roads: {} strips dropped (middle over 2.5 m from OSM), {} stations filled from OSM, {} edges held across side-road mouths",
+                    done.rejected, done.filled, done.clamped
+                );
+                strips = assisted;
+            }
             if let Some(out) = &a.paved_dump {
                 paved::dump(&line, &strips, out)?;
             }
@@ -314,6 +334,17 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 q(0.1),
                 q(0.9)
             );
+            if let Some(g) = &guide {
+                let edge = |s: f64, side: f64| {
+                    let i = line.at.partition_point(|&a| a < s).min(line.at.len() - 1);
+                    if side > 0. {
+                        hi[i]
+                    } else {
+                        -lo[i]
+                    }
+                };
+                side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, Some(&cloud));
+            }
             Some(build::Paved {
                 width: lo.iter().zip(&hi).map(|(l, h)| h - l).collect(),
                 shift: lo.iter().zip(&hi).map(|(l, h)| (l + h) / 2.).collect(),
@@ -322,6 +353,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         (true, None) => return Err("--paved-width lidar needs --lidar DIR".into()),
         _ => None,
     };
+    if let (Some(g), true) = (&guide, side_roads.is_empty() && paved.is_none()) {
+        let edge = |s: f64, _: f64| line.width_at(s) / 2.;
+        side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, None);
+    }
     let bridges = bridge::find(&line, &ground);
     let bridges = match &a.lidar {
         Some(dir) => measure(bridges, &line, &ground, dir)?,
@@ -335,6 +370,34 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             lo + s1,
             b.depth,
             2. * b.half
+        );
+    }
+    // Side roads off the bridges' decks; none where the deck's causeway would carry them.
+    let before = side_roads.len();
+    side_roads.retain(|r| {
+        let s = rbr_btb_writer::road::project(&line, [r.points[0][0], r.points[0][1], 0.]).0;
+        !bridges.iter().any(|b| {
+            let (s0, s1) = b.along(&line);
+            s > s0 - 8. && s < s1 + 8.
+        })
+    });
+    for r in &side_roads {
+        let s = rbr_btb_writer::road::project(&line, [r.points[0][0], r.points[0][1], 0.]).0;
+        eprintln!(
+            "osm roads: side road at route {:.0} m: way {} {}, {:.1} m wide (shift {:+.1}), {} m long",
+            lo + s,
+            r.way,
+            r.class,
+            r.width,
+            r.shift,
+            r.points.len()
+        );
+    }
+    if guide.is_some() {
+        eprintln!(
+            "osm roads: {} side roads drawn ({} at bridges dropped)",
+            side_roads.len(),
+            before - side_roads.len()
         );
     }
     let road = line.clone();
@@ -398,6 +461,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(other) => return Err(format!("--buildings: osm, osm+lidar or off, not {other}")),
     };
+    if !side_roads.is_empty() {
+        let before = placements.len();
+        placements.retain(|t| side_roads.iter().all(|r| trees::distance_to(&r.points, t.e, t.n) > r.width / 2. + 1.5));
+        eprintln!("{} trees and shrubs on side roads dropped", before - placements.len());
+    }
     let barrier_ways = match a.barriers.as_deref() {
         None | Some("off") => None,
         Some("osm") => {
@@ -446,6 +514,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         poles: overhead.as_ref(),
         buildings: building_set.as_ref(),
         barriers: barrier_ways.as_deref(),
+        side_roads: &side_roads,
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),
@@ -619,8 +688,7 @@ fn osm_check_command(args: impl IntoIterator<Item = String>) -> Result<(), Strin
     let a = parse(args)?;
     let route = a.route.ok_or("--route required")?;
     let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
-    let (cache, dir, out) =
-        (a.cache.ok_or("--cache required")?, a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out DIR required")?);
+    let (cache, dir, out) = (a.cache.ok_or("--cache required")?, a.lidar, a.out.ok_or("--out DIR required")?);
     let (wgs, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
     let _ = wgs;
     let (lo, hi) = ((from_km * 1000. - 60.).max(0.), (to_km * 1000. + 50.).min(full.length()));
@@ -632,8 +700,10 @@ fn osm_check_command(args: impl IntoIterator<Item = String>) -> Result<(), Strin
     let (fitted, _) = profile::fit(&raw, &ground, 4.5);
     let plan: Vec<[f64; 2]> = fitted.points.iter().map(|p| [p[0], p[1]]).collect();
     let ways = osm::fetch_highways(&cache, &plan)?;
-    let cloud = paved::Cloud::load(&laz_tiles(&dir)?, &fitted, 12.)?;
-    let strips = paved::along(&cloud, &fitted);
+    let strips = match &dir {
+        Some(dir) => paved::along(&paved::Cloud::load(&laz_tiles(dir)?, &fitted, 12.)?, &fitted),
+        None => Vec::new(),
+    };
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     osmroads::report(&raw, &fitted, &ways, &strips, lo, &out)
 }

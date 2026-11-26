@@ -19,8 +19,10 @@ use crate::deck;
 use crate::detail;
 use crate::lines;
 use crate::osm;
+use crate::osmroads::SideRoad;
 use crate::poles;
 use crate::road;
+use crate::sideroads;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
 use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Corners, Course};
@@ -113,6 +115,8 @@ pub struct Input<'a> {
     pub buildings: Option<&'a buildings::Set>,
     /// OSM walls, fences and guard rails beside the road, `None` for none.
     pub barriers: Option<&'a [osm::Way]>,
+    /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
+    pub side_roads: &'a [SideRoad],
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -405,7 +409,7 @@ impl<'a> Roadside<'a> {
 const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
-const RIBBON_LIFT: f64 = 0.02;
+pub(crate) const RIBBON_LIFT: f64 = 0.02;
 /// How much of the local radius the inner half width may take, as `remesh` has it.
 const INSIDE: f64 = 0.75;
 
@@ -413,7 +417,7 @@ const INSIDE: f64 = 0.75;
 /// the line's about a middle `shift` (a line's `width`) from it, each vertex on the surface `grid` under it plus
 /// [`RIBBON_LIFT`]. UVs: u over the width, v along over
 /// `period` metres, wrapped every 64 periods per triangle so `f32` stays precise. Clockwise, normals up.
-fn ribbon(line: &Line, shift: &Line, grid: &Grid, period: f64) -> Vec<Triangle> {
+pub(crate) fn ribbon(line: &Line, shift: &Line, grid: &Grid, period: f64) -> Vec<Triangle> {
     let length = line.length();
     let n = (length / RIBBON_STEP).floor() as usize + 1;
     let at = |i: usize| (i as f64 * RIBBON_STEP).min(length);
@@ -727,7 +731,7 @@ const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];
 const OVERHEAD_REACH: f64 = 600.;
 
 /// The distance from `(e, n)` to the nearest point of `road` and that point's index.
-fn nearest(road: &Line, e: f64, n: f64) -> (f64, usize) {
+pub(crate) fn nearest(road: &Line, e: f64, n: f64) -> (f64, usize) {
     road.points.iter().enumerate().map(|(i, p)| ((p[0] - e).hypot(p[1] - n), i)).fold((f64::MAX, 0), |a, b| {
         if b.0 < a.0 {
             b
@@ -920,7 +924,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     let (road_line, shift_line) =
         (Line { width: paved_width, ..line.clone() }, Line { width: paved_shift, ..line.clone() });
-    let ribbon = ribbon(&road_line, &shift_line, &grid, road_period);
+    let mut ribbon = ribbon(&road_line, &shift_line, &grid, road_period);
+    let stubs = sideroads::build(input.side_roads, &line, &grid, road_period, road_id);
+    ribbon.extend(stubs.drawn.iter().copied());
     // Bridges: slabs and parapets; the parapets join the collision.
     let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
     let overhead = input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id));
@@ -940,6 +946,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .flat_map(|d| d.collision.iter().copied())
         .chain(overhead.iter().flat_map(|o| o.collision.iter().copied()))
         .chain(fences.iter().flat_map(|f| f.collision.iter().copied()))
+        .chain(stubs.collision.iter().copied())
         .collect();
     if let Some(set) = input.buildings {
         walls.extend(set.collision.iter().map(|t| Triangle { material: Some(ground_id), ..*t }));
@@ -1398,6 +1405,7 @@ mod tests {
             poles: None,
             buildings: None,
             barriers: None,
+            side_roads: &[],
             road_texture: None,
             ground_detail: None,
             ground_grade: None,
