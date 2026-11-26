@@ -257,6 +257,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         eprintln!("bridge at route {:.0}-{:.0} m, deck up to {:.1} m over the ground", lo + s0, lo + s1, b.depth);
     }
     let ground = |x: f64, y: f64| ground(x, y).map(|g| bridge::height(&bridges, x, y, g));
+    let road = line.clone();
+    let ground = profile::level(&road, &ground);
 
     let stem = route.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "route".into());
     let name = a.name.unwrap_or_else(|| format!("TM_{stem}"));

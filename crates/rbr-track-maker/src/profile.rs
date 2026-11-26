@@ -5,6 +5,7 @@
 
 use crate::route;
 use rbr_btb_writer::road::{project, Line};
+use std::collections::HashMap;
 
 /// Stations along the line, metres.
 const STATION: f64 = 2.;
@@ -210,6 +211,82 @@ pub fn fit(line: &Line, ground: &dyn Fn(f64, f64) -> Option<f64>, fallback: f64)
     (Line::new(plan.iter().map(|p| [p[0], p[1], 0.]).collect(), width), share)
 }
 
+/// The road's cross-section is smoothed along the line with this Gaussian sigma, metres.
+const LEVEL_SIGMA: f64 = 8.;
+/// Samples along a strip, metres apart.
+const LEVEL_STEP: f64 = 1.;
+/// The smoothing holds to this far past the road's edge, then fades out over as far again, metres.
+const FADE: f64 = 2.;
+const BIN: f64 = 8.;
+
+/// `ground` with the road's cross-section smoothed along it. The terrain's cross-slope wobbles by a few millimetres a
+/// metre along the road (the survey), and the re-mesher's band, a strip of quads between sections, folds each
+/// twisted quad along its diagonal and undoes the fold at the next section: creases of 0.2° each undone by the next
+/// (the wheel tracks' lag-1 correlation -0.45, about 40 creases a km over 1°). A point at offset `d` from the line
+/// keeps the terrain's height on the line at its station and takes the Gaussian average, along the line, of the
+/// terrain at `d` over that on the line: the long profile (crests, dips) is the terrain's, the cross-section its
+/// own smoothed. Bridges and anything else sharp are the caller's: apply this after them.
+pub fn level<'a>(
+    line: &'a Line,
+    ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
+) -> impl Fn(f64, f64) -> Option<f64> + Sync + 'a {
+    let bin = |v: f64| (v / BIN).floor() as i64;
+    let mut bins: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, w) in line.points.windows(2).enumerate() {
+        for x in bin(w[0][0].min(w[1][0]))..=bin(w[0][0].max(w[1][0])) {
+            for y in bin(w[0][1].min(w[1][1]))..=bin(w[0][1].max(w[1][1])) {
+                bins.entry((x, y)).or_default().push(i);
+            }
+        }
+    }
+    let span = (3. * LEVEL_SIGMA / LEVEL_STEP).round() as i64;
+    move |x: f64, y: f64| {
+        let h = ground(x, y)?;
+        // The nearest segment: its distance, the station, the width and the signed offset (left of travel positive).
+        let mut best = (f64::MAX, 0., 0., 0.);
+        for bx in bin(x) - 1..=bin(x) + 1 {
+            for by in bin(y) - 1..=bin(y) + 1 {
+                for &i in bins.get(&(bx, by)).into_iter().flatten() {
+                    let (a, b) = (line.points[i], line.points[i + 1]);
+                    let v = [b[0] - a[0], b[1] - a[1]];
+                    let den = v[0] * v[0] + v[1] * v[1];
+                    let t = if den > 1e-9 { (((x - a[0]) * v[0] + (y - a[1]) * v[1]) / den).clamp(0., 1.) } else { 0. };
+                    let r = [x - a[0] - t * v[0], y - a[1] - t * v[1]];
+                    let d = r[0].hypot(r[1]);
+                    if d < best.0 {
+                        let side = if v[0] * r[1] - v[1] * r[0] >= 0. { d } else { -d };
+                        best = (d, line.at[i] + t * (line.at[i + 1] - line.at[i]), line.width[i], side);
+                    }
+                }
+            }
+        }
+        let (d, s, width, offset) = best;
+        let fade = (1. - (d - width / 2. - FADE).max(0.) / FADE).clamp(0., 1.);
+        if d == f64::MAX || fade == 0. {
+            return Some(h);
+        }
+        let (centre, _) = line.sample(s);
+        let Some(z0) = ground(centre[0], centre[1]) else { return Some(h) };
+        let (mut sum, mut weight) = (0., 0.);
+        for k in -span..=span {
+            let at = s + k as f64 * LEVEL_STEP;
+            if !(0. ..=line.length()).contains(&at) {
+                continue;
+            }
+            let (p, t) = line.sample(at);
+            let l = t[0].hypot(t[1]).max(1e-9);
+            let (Some(z), Some(zc)) = (ground(p[0] - t[1] / l * offset, p[1] + t[0] / l * offset), ground(p[0], p[1]))
+            else {
+                continue;
+            };
+            let w = (-0.5 * (k as f64 * LEVEL_STEP / LEVEL_SIGMA).powi(2)).exp();
+            sum += w * (z - zc);
+            weight += w;
+        }
+        Some(if weight > 0. { h + fade * (z0 + sum / weight - h) } else { h })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,5 +366,21 @@ mod tests {
         assert_eq!(share, 0.);
         assert!(fitted.points.iter().all(|p| p[1].abs() < 1e-9));
         assert!(fitted.width.iter().all(|w| (w - 4.5).abs() < 1e-9));
+    }
+
+    #[test]
+    fn the_cross_section_is_smoothed_along_the_road_and_the_long_profile_is_not() {
+        // A road along x on a 10 % grade with a 4 % cross-slope whose size wobbles over 3 m; a crest at x = 100.
+        let wobble = |x: f64, y: f64| {
+            Some(100. + 0.1 * x - 0.002 * (x - 100.).powi(2) / 10. + (0.04 + 0.01 * (x * 2.1).sin()) * y)
+        };
+        let line = Line::new((0..=60).map(|i| [f64::from(i) * 4., 0., 0.]).collect(), vec![4.; 61]);
+        let level = level(&line, &wobble);
+        let (centre, edge, far) = (level(100., 0.).unwrap(), level(100.7, 1.8).unwrap(), level(100.7, 12.).unwrap());
+        assert!((centre - wobble(100., 0.).unwrap()).abs() < 1e-9, "the line's own height stays");
+        let straight = |x: f64| 100. + 0.1 * x - 0.002 * (x - 100.).powi(2) / 10. + 0.04 * 1.8;
+        assert!((edge - straight(100.7)).abs() < 2e-3, "{edge} against {}", straight(100.7));
+        assert!((wobble(100.7, 1.8).unwrap() - straight(100.7)).abs() > 5e-3, "the terrain wobbles");
+        assert_eq!(far, wobble(100.7, 12.).unwrap(), "beyond the fade it is the terrain's");
     }
 }

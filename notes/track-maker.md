@@ -97,10 +97,24 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
 - Drive: headless autopilot (`--btb 41 --surface tarmac`) on km 7.8-8.8 finishes in 64.83 s (71.95 s before the
   fit), 0.2-0.4 m above the driveline; widest 2.6 m off at the last hairpin (full lock). Launcher id 1321535,
   `tracks/TM_chevron_hairpins`.
-- Whole stage (km 0.06-13.55): collision 992 k faces, 235 cells, fullest 44 085 corners; creases p99 2.1/1.6°, over
-  1° 48/43 per km, steps p99 0.5/0.4 mm, stacked about 1 %. Lag-1 -0.44/-0.47: a sawtooth at -0.4 to -0.5 in every
-  km but km 8 (-0.02/-0.19), hidden before by the bridge dips. Autopilot finishes in 867.7 s; 3-4 m wide at full lock
-  in the 2.64 and 8.82 km hairpins (driveline radius 6-7 m).
+- Sawtooth (lag-1 about -0.45 on the wheel tracks, km 8 excepted): the band's strips are quads whose cross-slope
+  wobbles by a few mm a metre along the road in the terrain; each twisted quad folds along its diagonal and the next
+  section undoes it (pairs of creases 0.3 m apart every 1.2-1.5 m, +/- 0.2°, slope back after each pair: km 3-4, a
+  10 % grade; km 8, straight with a constant cross-slope, has none). The probe's lag-1 is blind to amplitude, so it
+  stays at -0.4 while the twist halves. `profile::level` (after the bridges) keeps the terrain's height on the line at
+  each station and takes, at offset d, the Gaussian average (sigma 8 m, 1 m steps) along the line of the terrain at d
+  over that on the line, in the road's half width plus 2 m, fading out over 2 m more: the long profile (crests, dips)
+  is the terrain's, the cross-section smooth. A smoothed strip (sigma 2-8 m, line or quadratic fit), a smoothed line
+  height and a smoothed profile alone did not (lag-1 -0.3 to -0.5, or flattened crests). km 3-4: lag-1 -0.47/-0.29 to
+  -0.09/-0.03, creases p99 1.4/2.4° to 0.6/0.7°, over 1° 48/69 to 1/6 per km, stacked 0.6/1.9 % to 0.1/0.1 %; km 7.8-8.8:
+  -0.17/-0.26 to 0.06/0.01, p99 2.0/1.5° to 1.4°, steps unchanged (0.6-0.7 mm).
+- Whole stage (km 0.06-13.55): collision 992 k faces, 235 cells, fullest 39 792 corners (44 085 before the level);
+  creases p99 1.55/1.14°, over 1° 20/13 per km (48/43), steps p99 0.4/0.3 mm, stacked 0.7/0.3 % (about 1 %). Lag-1
+  -0.39/-0.34 on the whole, -0.0 to -0.2 in every km but 11: km 11.57-11.63, 11.72-11.78 and 11.87-11.92 carry 1 cm
+  bumps over 0.25 m (creases 7-11°, a ground face's corner sticking 1-2 cm through a wide band section), whose
+  variance sets the whole stage's figure. Autopilot (`--car 2 --top-speed 25`) finishes in 904.0 s with the level (867.7 s before, its top
+  speed not recorded); widest 4.7 m off at the 2.64 km hairpin (3-4 m before), full lock there and at 8.82 km
+  (driveline radius 6-7 m).
 - Ortho (`--ortho on|off`, default on; `ortho`): the export is fetched per ground tile, near 128 m tiles at 0.5 m/px and
   vista 512 m at 4 m/px, each with an 8 px margin (272 and 144 px, so straddling faces and filtering stay inside the
   picture), cached as PNG in `<cache>/ortho/<m/px>/<E0>_<N0>_<side>.png`, one material and DXT1 texture per tile,
@@ -166,8 +180,8 @@ viewpoint shots (`preview::viewpoints`).
 - Assets: no game or community assets may be used; trees are CC0 Poly Haven models kept outside git (not yet props or buildings).
 - Ground colour: flat green; the 2023 orthophoto (25 cm) or a classification of it should colour the ground and the
   vista. Trees and buildings: canopy height needs SPW's point cloud or MNH (custom download only).
-- The wheel tracks' sawtooth (lag-1 about -0.45 on most of the stage, not km 8): find its source (lattice
-  diagonals on grades, the band's settling) and whether it is felt.
+- The 1 cm bumps at km 11.57-11.63, 11.72-11.78 and 11.87-11.92 (ground faces through the band, creases 7-11°): find
+  out whether they are drains in the terrain or the band's edge there.
 - Bridges as decks (open below, a parapet) rather than causeways; smaller bridges and culverts (under 2 m) are
   driven as dips.
 - Width over 7 m where the bench is wider than the road (junctions, hairpin apexes, verges as flat as the road):
