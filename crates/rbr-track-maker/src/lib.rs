@@ -24,5 +24,6 @@ pub mod ortho;
 pub mod pmtiles;
 pub mod profile;
 pub mod route;
+pub mod treemodel;
 pub mod trees;
 pub mod treeset;

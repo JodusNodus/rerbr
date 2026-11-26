@@ -1,11 +1,13 @@
 //! Real trees for a stage: the LiDAR placements (`trees`) drawn as crossed cards baked from CC0 Poly Haven models
-//! (`gltf`) through the writer's shared tree path (`rbr_btb_writer::trees`). The models' meshes are millions of triangles,
-//! so only their cards are drawn ([`prototype_cards`]); the bake is slow and cached on disk.
+//! (`gltf`) through the writer's shared tree path (`rbr_btb_writer::trees`). The models' meshes are millions of triangles:
+//! the cards are baked from them ([`prototype_cards`]) and within the model range a light near model drawn instead
+//! (`treemodel`: thinned trunk, foliage as textured quads); both are slow to make and cached on disk.
 //!
 //! A conifer is one of `fir_tree_01`'s three trees, a broadleaf is `tree_small_02`. Which one, its turn and a little
 //! width come from a hash of the placement's position; its height is the LiDAR's and its width the crown's, held within
 //! [`WIDTH_RANGE`] of the model's own.
 use crate::gltf::{Gltf, Primitive};
+use crate::treemodel;
 use crate::trees::{Kind, TreePlacement};
 use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
@@ -29,6 +31,8 @@ const WIDTH_JITTER: f64 = 0.05;
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
 const BAKE_VERSION: u32 = 1;
+/// Bump when the near model's method changes (its constants are in the key).
+const NEAR_VERSION: u32 = 2;
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
 const BRIGHTNESS: f32 = 1.;
 
@@ -40,7 +44,8 @@ pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
 
 /// `atlas` with each colour channel times `gain` (alpha kept).
 pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
-    for texel in p.atlas.2.chunks_exact_mut(4) {
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
+    for texel in textures.flat_map(|t| t.2.chunks_exact_mut(4)) {
         (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * gain[k]).round().min(255.) as u8);
     }
     p
@@ -199,23 +204,59 @@ fn restore(cache: &Path, key: &str, stamp: &str) -> Option<Prototype> {
     })
 }
 
-/// The cards of model `key` (`<folder>/<node>`) from `assets`, from `cache` when they are there, else baked and saved.
+/// What a cached near model must match: the cards' key and the near model's constants.
+fn near_key(cards: &str) -> String {
+    format!(
+        "near{NEAR_VERSION} clusters{} trunk{} tile{} {cards}",
+        treemodel::FOLIAGE_CLUSTERS,
+        treemodel::TRUNK_TRIANGLES,
+        shared::VIEW
+    )
+}
+
+fn near_path(cache: &Path, key: &str) -> PathBuf {
+    cache.join(format!("{}.near", key.replace('/', "__")))
+}
+
+/// Model `key` (`<folder>/<node>`) from `assets`: its cards and its near model, each from `cache` when it is there, else
+/// made from the glTF and saved.
 pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<Prototype, String> {
     let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
     let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
     let stamp = cache_key(&path)?;
-    if let Some(p) = restore(cache, key, &stamp) {
-        log(&format!("tree model {key}: cards from the cache"));
+    let near_stamp = near_key(&stamp);
+    let cards = restore(cache, key, &stamp);
+    let near = std::fs::read(near_path(cache, key)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b));
+    if let (Some(mut p), Some(near)) = (cards.clone(), near.clone()) {
+        log(&format!("tree model {key}: cards and near model from the cache"));
+        p.parts = near;
         return Ok(p);
     }
     let started = std::time::Instant::now();
     let gltf = Gltf::open(&path)?;
     let (parts, width, height) = source_parts(&gltf, node)?;
     let triangles: usize = parts.iter().map(|p| p.indices.len() / 3).sum();
-    log(&format!("tree model {key}: baking {triangles} triangles in {} parts", parts.len()));
-    let p = shared::prototype_cards(&parts, width, height, BRIGHTNESS).ok_or_else(|| format!("{key} has no extent"))?;
-    log(&format!("tree model {key}: baked in {:.1} s", started.elapsed().as_secs_f64()));
-    save(cache, key, &stamp, &p)?;
+    log(&format!("tree model {key}: {triangles} triangles in {} parts", parts.len()));
+    let mut p = match cards {
+        Some(p) => p,
+        None => {
+            let p = shared::prototype_cards(&parts, width, height, BRIGHTNESS)
+                .ok_or_else(|| format!("{key} has no extent"))?;
+            save(cache, key, &stamp, &p)?;
+            p
+        }
+    };
+    p.parts = match near {
+        Some(near) => near,
+        None => {
+            let near = treemodel::reduce(&parts, width, height);
+            std::fs::write(near_path(cache, key), treemodel::to_bytes(&near_stamp, &near))
+                .map_err(|e| format!("{key}: {e}"))?;
+            log(&format!("tree model {key}: near model {} triangles", treemodel::triangles(&near)));
+            near
+        }
+    };
+    log(&format!("tree model {key}: made in {:.1} s", started.elapsed().as_secs_f64()));
     Ok(p)
 }
 
