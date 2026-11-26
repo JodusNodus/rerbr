@@ -15,9 +15,9 @@ use std::collections::BTreeMap;
 /// Vertical cards drawn for each tree, at equal angles about its axis.
 pub const CARDS: usize = 4;
 /// Side of a card's picture, texels; the cards sit side by side in one texture.
-const VIEW: u32 = 256;
+pub const VIEW: u32 = 256;
 /// The picture is rendered this many times as large across and averaged down.
-const SUPERSAMPLE: u32 = 2;
+pub const SUPERSAMPLE: u32 = 2;
 
 /// The least and most metres from a tree within which it is drawn as its whole mesh, the cards beyond: the range at
 /// which its card is as fine as the screen ([`card_range`]) within these. Full models are 3 to 10 k triangles a tree.
@@ -29,8 +29,12 @@ pub fn card_range(span: f64) -> f64 {
     935. * span / f64::from(VIEW)
 }
 
-/// The metres from `proto` within which it is drawn as its mesh ([`card_range`] within [`TREE_MODEL_RANGE`]).
+/// The metres from `proto` within which it is drawn as its mesh ([`card_range`] within [`TREE_MODEL_RANGE`]); 0 for a
+/// cards-only tree ([`Prototype::cards_only`]), whose cards are drawn from the start.
 pub fn model_range(proto: &Prototype) -> f64 {
+    if proto.cards_only() {
+        return 0.;
+    }
     card_range(proto.span).clamp(TREE_MODEL_RANGE.0, TREE_MODEL_RANGE.1).round()
 }
 
@@ -61,8 +65,16 @@ pub struct Prototype {
     pub height: f64,
     /// The tree's width in metres at a `size` of 1.
     pub span: f64,
-    /// The mesh itself, one model for each of its parts.
+    /// The mesh itself, one model for each of its parts; none for a cards-only tree.
     pub parts: Vec<ModelPart>,
+}
+
+impl Prototype {
+    /// Whether the tree is drawn as its cards alone ([`prototype_cards`]: no mesh to instance, as for meshes of millions
+    /// of triangles).
+    pub fn cards_only(&self) -> bool {
+        self.parts.is_empty()
+    }
 }
 
 /// One part of a tree's mesh, in the unit mesh's space (`x, z` in -1..1, `y` up), with its own texture.
@@ -240,6 +252,15 @@ pub fn bake(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32) -> I
 /// The cards and models of a tree of `parts`, `width` by `height` metres at a `size` of 1, its textures lit by
 /// `brightness` (relative to a gain of 0.3). `None` where the mesh has no extent.
 pub fn prototype(parts: &[SourcePart], width: f64, height: f64, brightness: f32) -> Option<Prototype> {
+    make(parts, width, height, brightness, true)
+}
+
+/// [`prototype`] without the mesh: the tree is drawn as its cards at every distance ([`Prototype::cards_only`]).
+pub fn prototype_cards(parts: &[SourcePart], width: f64, height: f64, brightness: f32) -> Option<Prototype> {
+    make(parts, width, height, brightness, false)
+}
+
+fn make(parts: &[SourcePart], width: f64, height: f64, brightness: f32, with_model: bool) -> Option<Prototype> {
     let points = parts.iter().flat_map(|p| p.positions.iter());
     let (mut radius, mut low, mut high, mut x, mut z) =
         (0f32, f32::MAX, f32::MIN, [f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
@@ -254,6 +275,7 @@ pub fn prototype(parts: &[SourcePart], width: f64, height: f64, brightness: f32)
     let atlas = bake(parts, (radius, low, high), brightness);
     let model = parts
         .iter()
+        .filter(|_| with_model)
         .map(|p| ModelPart {
             texture: Sampler::new(p).image(brightness),
             positions: p.positions.clone(),
@@ -432,6 +454,9 @@ pub fn write(
     let mut model_triangles = 0;
     for (n, (model, matrices)) in placements.iter().enumerate() {
         let Some((proto, _, parts)) = &prototypes[model] else { continue };
+        if proto.cards_only() {
+            continue;
+        }
         let xform = format!("tree_{n}");
         objects.put(
             &format!("Objects/{xform}.xform"),
@@ -494,6 +519,23 @@ mod tests {
         // The front view (azimuth 0) sees the quad on the left; the right is empty.
         assert_eq!(at(VIEW / 4, VIEW / 2), [200, 10, 10, 255]);
         assert_eq!(at(VIEW * 3 / 4, VIEW / 2)[3], 0);
+    }
+
+    #[test]
+    fn a_cards_only_prototype_keeps_no_mesh_and_its_cards_start_at_zero() {
+        let part = SourcePart {
+            positions: vec![[-1., 0., 0.], [1., 0., 0.], [1., 1., 0.], [-1., 1., 0.]],
+            normals: vec![[0., 0., 1.]; 4],
+            uvs: vec![[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            albedo: Some((1, 1, vec![10, 200, 10, 255])),
+            cut: None,
+        };
+        let full = prototype(&[part.clone()], 6., 9., 1.).unwrap();
+        let cards = prototype_cards(&[part], 6., 9., 1.).unwrap();
+        assert!(!full.cards_only() && model_range(&full) >= TREE_MODEL_RANGE.0);
+        assert!(cards.cards_only() && model_range(&cards) == 0.);
+        assert_eq!((cards.width, cards.height, cards.span, cards.atlas.2), (full.width, full.height, full.span, full.atlas.2));
     }
 
     #[test]
