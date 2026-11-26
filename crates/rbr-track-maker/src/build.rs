@@ -64,10 +64,19 @@ const DETAIL_PERIOD: f64 = 15.;
 /// width, height and RGBA rows from the north, `None` for none.
 pub type GroundImage<'a> = &'a (dyn Fn([f64; 2], f64, u32) -> Option<(u32, u32, Vec<u8>)> + Sync);
 
+/// The paved strip along the line: width and middle offset at each of its points.
+pub struct Paved {
+    pub width: Vec<f64>,
+    pub shift: Vec<f64>,
+}
+
 /// What a stage is made from.
 pub struct Input<'a> {
     /// The road's centre line in the stage frame with its width per point; z is ignored (taken from `ground`).
     pub line: Line,
+    /// The paved strip where the drawn road and the road surface of the collision lie, per point of `line`: its width
+    /// and the offset of its middle from the line (left of travel positive); `None` for `line`'s width, centred.
+    pub paved: Option<Paved>,
     /// Arc lengths on `line` of the start and finish (the stage keeps 50 m before and 40 m after, [`Course`]).
     pub start: f64,
     pub finish: f64,
@@ -317,13 +326,15 @@ fn ground_triangles(
 /// Segments of a line binned in plan, to ask how far a point is from the road and how wide the road is there.
 struct Roadside<'a> {
     line: &'a Line,
+    /// The road's middle's offset from the line, left positive, as a line's `width`.
+    shift: &'a Line,
     bins: HashMap<(i64, i64), Vec<usize>>,
 }
 
 impl<'a> Roadside<'a> {
     const BIN: f64 = 8.;
 
-    fn new(line: &'a Line) -> Self {
+    fn new(line: &'a Line, shift: &'a Line) -> Self {
         let bin = |v: f64| (v / Self::BIN).floor() as i64;
         let mut bins: HashMap<_, Vec<usize>> = HashMap::new();
         for (i, w) in line.points.windows(2).enumerate() {
@@ -333,14 +344,14 @@ impl<'a> Roadside<'a> {
                 }
             }
         }
-        Self { line, bins }
+        Self { line, shift, bins }
     }
 
     /// Whether `p` lies on the road: within half the width of the segment nearest to it.
     fn on_road(&self, p: [f64; 2]) -> bool {
         let bin = |v: f64| (v / Self::BIN).floor() as i64;
         let (bx, by) = (bin(p[0]), bin(p[1]));
-        let mut best = (f64::MAX, 0.);
+        let mut best = (f64::MAX, 0., 0.);
         for x in bx - 1..=bx + 1 {
             for y in by - 1..=by + 1 {
                 for &i in self.bins.get(&(x, y)).into_iter().flatten() {
@@ -352,14 +363,17 @@ impl<'a> Roadside<'a> {
                     } else {
                         0.
                     };
-                    let d = (p[0] - a[0] - t * v[0]).hypot(p[1] - a[1] - t * v[1]);
+                    let r = [p[0] - a[0] - t * v[0], p[1] - a[1] - t * v[1]];
+                    let d = r[0].hypot(r[1]);
                     if d < best.0 {
-                        best = (d, self.line.width[i] * (1. - t) + self.line.width[i + 1] * t);
+                        let side = if v[0] * r[1] - v[1] * r[0] >= 0. { d } else { -d };
+                        let lerp = |w: &[f64]| w[i] * (1. - t) + w[i + 1] * t;
+                        best = (d, lerp(&self.line.width), side - lerp(&self.shift.width));
                     }
                 }
             }
         }
-        best.0 <= best.1 * 0.5
+        best.2.abs() <= best.1 * 0.5
     }
 }
 
@@ -372,9 +386,10 @@ const RIBBON_LIFT: f64 = 0.02;
 const INSIDE: f64 = 0.75;
 
 /// The road drawn as a strip of its own: a section every metre along `line` (z on the collision surface), its width
-/// the line's, each vertex on the surface `grid` under it plus [`RIBBON_LIFT`]. UVs: u over the width, v along over
+/// the line's about a middle `shift` (a line's `width`) from it, each vertex on the surface `grid` under it plus
+/// [`RIBBON_LIFT`]. UVs: u over the width, v along over
 /// `period` metres, wrapped every 64 periods per triangle so `f32` stays precise. Clockwise, normals up.
-fn ribbon(line: &Line, grid: &Grid, period: f64) -> Vec<Triangle> {
+fn ribbon(line: &Line, shift: &Line, grid: &Grid, period: f64) -> Vec<Triangle> {
     let length = line.length();
     let n = (length / RIBBON_STEP).floor() as usize + 1;
     let at = |i: usize| (i as f64 * RIBBON_STEP).min(length);
@@ -396,9 +411,9 @@ fn ribbon(line: &Line, grid: &Grid, period: f64) -> Vec<Triangle> {
     let mut rows = Vec::with_capacity(n);
     for i in 0..n {
         let s = at(i);
-        let (centre, half) = (line.sample(s).0, line.width_at(s) / 2.);
+        let (centre, half, shifted) = (line.sample(s).0, line.width_at(s) / 2., shift.width_at(s));
         let normal = [-heading[i].sin(), heading[i].cos()];
-        let (mut left, mut right) = (half, half);
+        let (mut left, mut right) = (half + shifted, half - shifted);
         for &c in &curvature[i.saturating_sub(4)..=(i + 4).min(n - 1)] {
             if c > 0. {
                 left = left.min(INSIDE / c);
@@ -410,8 +425,10 @@ fn ribbon(line: &Line, grid: &Grid, period: f64) -> Vec<Triangle> {
         let middle = RIBBON_COLUMNS / 2;
         let mut row = [([0.; 3], [0.; 3]); RIBBON_COLUMNS];
         let mut at_column = |c: usize, z: f64| {
+            // Columns are evenly spread each side of the road's middle (the line's where there is no shift).
             let reach = (c as f64 - middle as f64).abs() / middle as f64;
-            let offset = if c < middle { -right * reach } else { left * reach };
+            let offset = shifted
+                + if c < middle { -(right + shifted).max(0.) * reach } else { (left - shifted).max(0.) * reach };
             let p = [centre[0] + normal[0] * offset, centre[1] + normal[1] * offset];
             let found = grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 0.6);
             let up = found.map_or([0., 0., 1.], |(_, t)| {
@@ -680,6 +697,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .ok_or_else(|| format!("no terrain under the line at {:.0} m", line.at[i] + from))?;
     }
     let anchor = origin.map(|v| (v / UV_PERIOD).round() * UV_PERIOD);
+    // The paved strip's width and middle at the course's points (the same resampling as the line's own).
+    let (paved_width, paved_shift) = match &input.paved {
+        Some(p) => {
+            let resample = |v: &[f64]| {
+                Course::new(&Line::new(input.line.points.clone(), v.to_vec()), input.start, input.finish, false)
+                    .line
+                    .width
+            };
+            (resample(&p.width), resample(&p.shift))
+        }
+        None => (line.width.clone(), vec![0.; line.points.len()]),
+    };
     let (road_id, ground_id) = (u32::from(options.road_surface), u32::from(options.ground_surface));
 
     let (mut fine, coarse) = ground_triangles(
@@ -704,7 +733,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         coarse.len()
     ));
     let surface = remesh::build(&line, &Grid::new(fine.iter().collect(), 4.));
-    let side = Roadside::new(&line);
+    let (road_line, shift_line) =
+        (Line { width: paved_width.clone(), ..line.clone() }, Line { width: paved_shift.clone(), ..line.clone() });
+    let side = Roadside::new(&road_line, &shift_line);
     let band = Grid::new(surface.triangles.iter().collect(), 4.);
     let mut ground: Vec<Triangle> = Vec::with_capacity(fine.len());
     // A corner comes down by the most any face on it needs, in every face on it, so the ground keeps no cracks.
@@ -773,13 +804,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // The road's texture repeats once per its median width, so the photo keeps its proportions.
     let road_period = match input.road_texture {
         Some(_) => {
-            let mut widths: Vec<f64> = line.width.clone();
+            let mut widths = paved_width.clone();
             widths.sort_by(f64::total_cmp);
             widths.get(widths.len() / 2).copied().unwrap_or(UV_PERIOD).clamp(3., 7.)
         }
         None => UV_PERIOD,
     };
-    let ribbon = ribbon(&line, &grid, road_period);
+    let (road_line, shift_line) =
+        (Line { width: paved_width, ..line.clone() }, Line { width: paved_shift, ..line.clone() });
+    let ribbon = ribbon(&road_line, &shift_line, &grid, road_period);
     // Bridges: slabs and parapets; the parapets join the collision.
     let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
     let walls: Vec<Triangle> = decks.iter().flat_map(|d| d.collision.iter().copied()).collect();
@@ -1101,6 +1134,7 @@ mod tests {
         let finish = line.length() - 60.;
         Input {
             line,
+            paved: None,
             start: 60.,
             finish,
             ground,
@@ -1285,7 +1319,7 @@ mod tests {
         }
         let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
         let grid = Grid::new(fine.iter().collect(), 4.);
-        let triangles = ribbon(&line, &grid, UV_PERIOD);
+        let triangles = ribbon(&line, &Line { width: vec![0.; line.points.len()], ..line.clone() }, &grid, UV_PERIOD);
         assert!(triangles.len() > 600 * 4 * 2 - 100);
         for t in &triangles {
             assert!(t.normal()[2] < 0. && t.normal.iter().all(|n| n[2] > 0.9));
@@ -1298,12 +1332,28 @@ mod tests {
         }
         // The hairpin's centre line is 12 m round: a 30 m wide road there keeps its inner side within 0.75 of that.
         let wide = Line::new(line.points.clone(), vec![30.; line.points.len()]);
-        let triangles = ribbon(&wide, &grid, UV_PERIOD);
+        let triangles = ribbon(&wide, &Line { width: vec![0.; wide.points.len()], ..wide.clone() }, &grid, UV_PERIOD);
         assert!(triangles.iter().all(|t| t.normal()[2] < 0.), "a section turned over");
         let centre = [X0 + (600. - std::f64::consts::PI * RADIUS) / 2., Y0 + RADIUS];
         let inner = triangles.iter().flat_map(|t| t.pos).map(|p| (p[0] - centre[0]).hypot(p[1] - centre[1]));
         let inner = inner.fold(f64::MAX, f64::min);
         assert!(inner >= RADIUS * 0.25 - 0.1, "{inner}");
+    }
+
+    #[test]
+    fn a_shifted_road_lies_about_its_middle_in_the_ribbon_and_on_the_collision() {
+        let line = Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![2.; 41]);
+        let shift = Line { width: vec![1.5; 41], ..line.clone() };
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
+        let triangles = ribbon(&line, &shift, &Grid::new(fine.iter().collect(), 4.), UV_PERIOD);
+        let across: Vec<f64> =
+            triangles.iter().flat_map(|t| t.pos).filter(|p| (10. ..70.).contains(&p[0])).map(|p| p[1]).collect();
+        let (lo, hi) =
+            (across.iter().copied().fold(f64::MAX, f64::min), across.iter().copied().fold(f64::MIN, f64::max));
+        assert!((lo - 0.5).abs() < 1e-6 && (hi - 2.5).abs() < 1e-6, "{lo} {hi}");
+        let side = Roadside::new(&line, &shift);
+        assert!(side.on_road([40., 2.4]) && side.on_road([40., 0.6]));
+        assert!(!side.on_road([40., 0.4]) && !side.on_road([40., 2.6]) && !side.on_road([40., -0.5]));
     }
 
     #[test]

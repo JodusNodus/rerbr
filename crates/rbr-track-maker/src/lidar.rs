@@ -11,13 +11,14 @@ pub const WATER: u8 = 9;
 pub const BRIDGE: u8 = 10;
 pub const HIGH_VEGETATION: u8 = 4;
 
-/// One return: Belgian Lambert 2008 easting and northing, height in metres, SPW class.
+/// One return: Belgian Lambert 2008 easting and northing, height in metres, SPW class, return intensity.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
     pub e: f64,
     pub n: f64,
     pub z: f32,
     pub class: u8,
+    pub intensity: u16,
 }
 
 /// A tile's extent, `[e0, n0, e1, n1]`, from its header.
@@ -36,7 +37,7 @@ pub fn read(path: &Path, area: [f64; 4], keep: impl Fn(&Point) -> bool) -> Resul
         if p.x < area[0] || p.x >= area[2] || p.y < area[1] || p.y >= area[3] {
             continue;
         }
-        let p = Point { e: p.x, n: p.y, z: p.z as f32, class: u8::from(p.classification) };
+        let p = Point { e: p.x, n: p.y, z: p.z as f32, class: u8::from(p.classification), intensity: p.intensity };
         if keep(&p) {
             out.push(p);
         }

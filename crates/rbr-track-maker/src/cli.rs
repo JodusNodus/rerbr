@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{bridge, dem::Dem, geo, lidar, ortho, profile, route, trees, treeset};
+use crate::{bridge, dem::Dem, geo, lidar, ortho, paved, profile, route, trees, treeset};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -9,7 +9,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
-         [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--near-res M] [--title TITLE]
+         [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
          [--trees FILE.json --tree-models DIR] [--road-texture DIR]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
@@ -31,7 +31,11 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
-ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>).
+ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey.
+--paved-width lidar (needs --lidar; default off) draws the road and sets its collision's road surface over the paved strip the
+LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
+2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
+writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>).
 
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
          [--road-half-width M] [--shrub-reach M] [--smooth M]
@@ -99,6 +103,8 @@ struct BuildArgs {
     road_texture: Option<PathBuf>,
     ground_detail: Option<PathBuf>,
     near_res: Option<f64>,
+    paved_width: Option<bool>,
+    paved_dump: Option<PathBuf>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
@@ -118,6 +124,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--cache" => a.cache = Some(value.into()),
             "--name" => a.name = Some(value),
             "--lidar" => a.lidar = Some(value.into()),
+            "--paved-width" => {
+                a.paved_width = Some(match value.as_str() {
+                    "lidar" => true,
+                    "off" => false,
+                    _ => return Err(format!("--paved-width: lidar or off, not {value}")),
+                })
+            }
+            "--paved-dump" => a.paved_dump = Some(value.into()),
             "--half-width" => a.half_width = Some(number(&value)?),
             "--road-half-width" => a.road_half_width = Some(number(&value)?),
             "--shrub-reach" => a.shrub_reach = Some(number(&value)?),
@@ -263,6 +277,33 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         eprintln!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
         fitted
     };
+    let paved = match (a.paved_width.unwrap_or(false), &a.lidar) {
+        (true, Some(dir)) => {
+            let cloud = paved::Cloud::load(&laz_tiles(dir)?, &line, 12.)?;
+            let strips = paved::along(&cloud, &line);
+            if let Some(out) = &a.paved_dump {
+                paved::dump(&line, &strips, out)?;
+            }
+            let found = strips.iter().filter(|s| s.edges.is_some()).count();
+            let [lo, hi] = paved::at_points(&line, &paved::extents(&strips));
+            let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
+            widths.sort_by(f64::total_cmp);
+            let q = |f: f64| widths[((widths.len() - 1) as f64 * f) as usize];
+            eprintln!(
+                "paved strip found at {:.0} % of stations, width {:.1} m (p10 {:.1}, p90 {:.1})",
+                100. * found as f64 / strips.len().max(1) as f64,
+                q(0.5),
+                q(0.1),
+                q(0.9)
+            );
+            Some(build::Paved {
+                width: lo.iter().zip(&hi).map(|(l, h)| h - l).collect(),
+                shift: lo.iter().zip(&hi).map(|(l, h)| (l + h) / 2.).collect(),
+            })
+        }
+        (true, None) => return Err("--paved-width lidar needs --lidar DIR".into()),
+        _ => None,
+    };
     let bridges = bridge::find(&line, &ground);
     let bridges = match &a.lidar {
         Some(dir) => measure(bridges, &line, &ground, dir)?,
@@ -313,6 +354,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     let input = Input {
         line,
+        paved,
         start: from - lo,
         finish: to - lo,
         ground: &ground,

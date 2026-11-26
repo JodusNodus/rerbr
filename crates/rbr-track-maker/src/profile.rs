@@ -8,7 +8,7 @@ use rbr_btb_writer::road::{project, Line};
 use std::collections::HashMap;
 
 /// Stations along the line, metres.
-const STATION: f64 = 2.;
+pub(crate) const STATION: f64 = 2.;
 /// Cross-sections reach this far either side, sampled every [`ACROSS`], metres.
 const REACH: f64 = 10.;
 const ACROSS: f64 = 0.25;
@@ -28,7 +28,7 @@ const LEASH: f64 = 4.5;
 /// Where no road is found, the tracked offset returns this far towards the line a station, and a gap's stations
 /// further than [`HOLD`] from a found one take the fallback.
 const RETURN: f64 = 0.5;
-const HOLD: usize = 5;
+pub(crate) const HOLD: usize = 5;
 /// Smoothing along the road: a running median over this many stations, then a Gaussian of this sigma, metres.
 const MEDIAN: usize = 5;
 const SIGMA: f64 = 6.;
@@ -118,7 +118,7 @@ pub fn stations(line: &Line, ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<St
 
 /// A station value smoothed along the road: missing ones filled from their neighbours (the fallback past [`HOLD`]
 /// from both), a running median, then a Gaussian.
-fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
+pub(crate) fn smoothed(values: &[Option<f64>], fallback: f64, median: usize, sigma: f64) -> Vec<f64> {
     let n = values.len();
     let known: Vec<usize> = (0..n).filter(|&i| values[i].is_some()).collect();
     if known.is_empty() {
@@ -142,7 +142,7 @@ fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
             })
         })
         .collect();
-    let r = MEDIAN / 2;
+    let r = median / 2;
     let median: Vec<f64> = (0..n)
         .map(|i| {
             let mut w: Vec<f64> = filled[i.saturating_sub(r)..=(i + r).min(n - 1)].to_vec();
@@ -150,14 +150,14 @@ fn smoothed(values: &[Option<f64>], fallback: f64) -> Vec<f64> {
             w[w.len() / 2]
         })
         .collect();
-    let span = (3. * SIGMA / STATION).ceil() as usize;
+    let span = (3. * sigma / STATION).ceil() as usize;
     (0..n)
         .map(|i| {
             let (mut sw, mut sv) = (0., 0.);
             let lo = i.saturating_sub(span);
             for (m, v) in median.iter().enumerate().take((i + span).min(n - 1) + 1).skip(lo) {
                 let x = (m as f64 - i as f64) * STATION;
-                let g = (-0.5 * (x / SIGMA).powi(2)).exp();
+                let g = (-0.5 * (x / sigma).powi(2)).exp();
                 sw += g;
                 sv += g * v;
             }
@@ -182,8 +182,8 @@ const BEND: f64 = 4.;
 /// share of stations that found it. The moved line is cleaned of any reversal and lightly smoothed (`route`).
 pub fn fit(line: &Line, ground: &dyn Fn(f64, f64) -> Option<f64>, fallback: f64) -> (Line, f64) {
     let found = stations(line, ground);
-    let offsets = smoothed(&found.iter().map(|s| s.offset).collect::<Vec<_>>(), 0.);
-    let widths = smoothed(&found.iter().map(|s| s.width).collect::<Vec<_>>(), fallback);
+    let offsets = smoothed(&found.iter().map(|s| s.offset).collect::<Vec<_>>(), 0., MEDIAN, SIGMA);
+    let widths = smoothed(&found.iter().map(|s| s.width).collect::<Vec<_>>(), fallback, MEDIAN, SIGMA);
     let share = found.iter().filter(|s| s.offset.is_some()).count() as f64 / found.len().max(1) as f64;
     let length = line.length();
     let heading = |s: f64| {
