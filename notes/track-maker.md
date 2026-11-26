@@ -96,6 +96,8 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   0.9 m is the video's estimate. Water is not drawn (a flat patch limited to the causeway's footprint would end
   abruptly where the real stream goes on). Wheel-track probe over the 60 m of each span, before to after (creases p99
   both tracks, steps p99 0.1 mm both): 2.7 km 0.42/0.39 to 0.45/0.47 deg, 9.4 km 0.47/0.49 to 0.50/0.49 deg.
+  Whole stage with decks, shrubs and the hairpin cap: autopilot (`--car 2 --top-speed 25`) finishes in 901.4 s, both
+  spans crossed 0.2 m off the line; probe creases p99 0.88/0.85 deg.
 - Ground: 1 m cells within 15 m of the line, 4 m beyond (collision to 60 m, drawn to 150 m; coarse cells beside fine
   ones are fans on the fine lattice, no crack). Every ground face the band touches is settled onto it. Drawn: the
   road a ribbon of its own (a section a metre, 5 columns over the measured width, 2 cm over the collision), all else
