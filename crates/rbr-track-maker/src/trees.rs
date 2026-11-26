@@ -25,7 +25,7 @@ pub const CROWN_FRACTION: f32 = 0.3;
 /// At or above this share of ground returns inside the crown the tree is a broadleaf.
 pub const BROADLEAF_GROUND_SHARE: f32 = 0.25;
 /// Trees whose crown disc has more than this share of its returns on buildings (class 1) or water (class 9) are dropped.
-pub const BUILT_SHARE: f32 = 0.25;
+pub const BUILT_SHARE: f32 = 0.3;
 /// CHM cell (m).
 pub const CELL: f64 = 0.5;
 /// Ground cell (m).
@@ -541,6 +541,28 @@ mod tests {
     fn bushes_under_the_minimum_height_are_not_trees() {
         let spec = [(ORIGIN[0] + 50., ORIGIN[1] + 50., 2.5, 2., false)];
         assert!(detect(&cloud(&spec), core(), None).is_empty());
+    }
+
+    /// A roof: the ground points inside the box become class 1, 6 m up.
+    fn roof(mut points: Vec<Point>, [e0, n0, e1, n1]: [f64; 4]) -> Vec<Point> {
+        for p in &mut points {
+            if p.class == lidar::GROUND && p.e >= e0 && p.e < e1 && p.n >= n0 && p.n < n1 {
+                *p = Point { class: lidar::OFF_GROUND, z: p.z + 6., ..*p };
+            }
+        }
+        points
+    }
+
+    #[test]
+    fn a_crown_over_a_roof_is_not_planted_but_one_beside_it_is() {
+        let spec =
+            [(ORIGIN[0] + 30., ORIGIN[1] + 30., 20., 3.5, false), (ORIGIN[0] + 70., ORIGIN[1] + 70., 20., 3.5, false)];
+        let building = [ORIGIN[0] + 60., ORIGIN[1] + 60., ORIGIN[0] + 80., ORIGIN[1] + 80.];
+        let trees = detect(&roof(cloud(&spec), building), core(), None);
+        assert_eq!(trees.len(), 1, "{trees:?}");
+        assert!((trees[0].e - (ORIGIN[0] + 30.)).abs() < 0.5);
+        let bare = detect(&roof(cloud(&spec[..0]), building), core(), None);
+        assert!(bare.is_empty(), "a roof alone is no tree: {bare:?}");
     }
 
     #[test]
