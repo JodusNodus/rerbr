@@ -37,6 +37,12 @@ created), a third front end on `rbr-btb-writer` beside `rbr-ac-tracks` and `rbr-
   licences not checked. The "dernière campagne" service is under SPW's web-service terms, not CC BY.
 - OSM (Overpass, the main server gave 502, kumi mirror worked): 1262 highway ways in the area, every village named;
   6 of about 309 public-road ways carry `width`, about half lack `surface`: width comes from LiDAR and ortho.
+- Route (2026-11-26): the 2024 line extracted from rally-maps' Leaflet map (DevTools, `L.Polyline.toGeoJSON`), kept
+  in the project's `sources/` only. 5790 points (median 2.2 m apart), 13 597 m against the official 13.67 km. It
+  passes Moulin de Rahier at 2.7 km, Rahier's edge at 3.9 km and the Xhierfomont hairpins at 8-9 km, and finishes
+  north of Chession. It lies on OSM roads within 0.6 m (median), 4.4 m at most: tertiary, unclassified and secondary
+  roads, about 150 m on an OSM `track`. Heights along it (DTM): 346 m start, 361 m high (5.5 km), 191 m low (8.8 km),
+  272 m finish, steepest 16.9 % up (11.6 km) and 14.2 % down (1.9 km).
 - Credit lines: "Service public de Wallonie (SPW) - <dataset> (<date>)", "© OpenStreetMap contributors", Mapterhorn.
 
 ## Project folder
