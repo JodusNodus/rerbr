@@ -723,6 +723,9 @@ const STONE_COLOUR: [f32; 4] = [0.62, 0.59, 0.54, 1.];
 /// Walls, fences and guard rails are drawn within this distance (m) of the driveline.
 const BARRIER_DRAW: f64 = 150.;
 const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];
+/// Trees are drawn as near models only within this many metres of the line, fill trees (`trees::detect`) within the second.
+const NEAR_REACH: f64 = 28.;
+const NEAR_FILL_REACH: f64 = 12.;
 /// Poles, pylons and wires are drawn out to this distance (m).
 const OVERHEAD_REACH: f64 = 600.;
 
@@ -1127,7 +1130,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let (mut trees, mut tree_triangles) = (0, 0);
     if let Some((placements, models)) = input.trees {
         let draw = Corridor::new(&line, options.ground_half_width, 100.);
-        let placed = models.place(placements, input.bare.unwrap_or(input.ground));
+        // Near models only close to the road: beyond [`NEAR_REACH`] (fill trees: [`NEAR_FILL_REACH`]) no camera comes within
+        // their range, and the renderer counts every instance of a visible cell.
+        let (near, near_fill) = (Corridor::new(&line, NEAR_REACH, 5.), Corridor::new(&line, NEAR_FILL_REACH, 5.));
+        let placed = models.place(placements, input.bare.unwrap_or(input.ground), &|t, p| {
+            if t.fill {
+                near_fill.contains(&[p])
+            } else {
+                near.contains(&[p])
+            }
+        });
         let written = shared_trees::write(
             &placed,
             &draw,
@@ -1424,6 +1436,7 @@ mod tests {
                     height: 15.,
                     crown_radius: 2.,
                     kind: if i % 2 == 0 { crate::trees::Kind::Conifer } else { crate::trees::Kind::Broadleaf },
+                    fill: false,
                 }
             })
             .collect();

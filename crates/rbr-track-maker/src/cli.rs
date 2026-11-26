@@ -583,8 +583,12 @@ fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let json: Vec<serde_json::Value> = trees
         .iter()
         .map(|t| {
-            serde_json::json!({ "e": round(t.e, 2), "n": round(t.n, 2), "ground_z": round(t.ground_z, 2),
-                "height": round(t.height, 1), "crown_radius": round(t.crown_radius, 1), "kind": t.kind.name() })
+            let mut tree = serde_json::json!({ "e": round(t.e, 2), "n": round(t.n, 2), "ground_z": round(t.ground_z, 2),
+                "height": round(t.height, 1), "crown_radius": round(t.crown_radius, 1), "kind": t.kind.name() });
+            if t.fill {
+                tree["fill"] = true.into();
+            }
+            tree
         })
         .collect();
     let doc = serde_json::json!({ "crs": "EPSG:3812", "trees": json });

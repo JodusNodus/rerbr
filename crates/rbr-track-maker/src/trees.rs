@@ -68,6 +68,8 @@ pub struct TreePlacement {
     pub height: f64,
     pub crown_radius: f64,
     pub kind: Kind,
+    /// A tree the fill added where the canopy had none ([`detect`]): drawn as a near model only close to the road.
+    pub fill: bool,
 }
 
 /// Window radius (m) of a top of height `h` (Popescu & Wynne 2004).
@@ -461,7 +463,7 @@ pub fn detect_with_canopy(
                 (u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny).then(|| raw[v as usize * nx + u as usize])
             })
             .fold(chm[t], f32::max);
-        out.push(TreePlacement { e, n, ground_z: g, height: f64::from(peak), crown_radius: radius, kind });
+        out.push(TreePlacement { e, n, ground_z: g, height: f64::from(peak), crown_radius: radius, kind, fill: false });
     }
     // Fill: where the canopy is closed but no crown reaches (the crowns are discs, the regions are not, and a tree under
     // taller ones has no top of its own), a tree of the canopy's height there, tallest first, spaced by its crown.
@@ -482,7 +484,7 @@ pub fn detect_with_canopy(
             _ => (FILL_BROADLEAF * h).clamp(2., 4.),
         };
         cover(&mut covered, e, n, radius * FILL_SPACING);
-        out.push(TreePlacement { e, n, ground_z: g, height: h, crown_radius: radius, kind });
+        out.push(TreePlacement { e, n, ground_z: g, height: h, crown_radius: radius, kind, fill: true });
     }
     (out, Some(Canopy { grid, chm }))
 }
@@ -797,7 +799,7 @@ mod tests {
 
     #[test]
     fn trees_on_the_road_are_dropped() {
-        let tree = |e, n| TreePlacement { e, n, ground_z: 0., height: 20., crown_radius: 3., kind: Kind::Conifer };
+        let tree = |e, n| TreePlacement { e, n, ground_z: 0., height: 20., crown_radius: 3., kind: Kind::Conifer, fill: false };
         let line = [[0., 0.], [100., 0.]];
         let kept = off_road(vec![tree(50., 0.), tree(50., 5.), tree(50., 5.6), tree(150., 0.)], &line, 4.5);
         assert_eq!(kept.iter().map(|t| (t.e, t.n)).collect::<Vec<_>>(), vec![(50., 5.6), (150., 0.)]);

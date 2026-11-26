@@ -258,6 +258,8 @@ fn load_shrub(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Res
 #[derive(Debug, Clone)]
 struct Entry {
     key: String,
+    /// The same cards without the near model: the key of its cards-only twin in `prototypes`.
+    cards: String,
     /// The model without its tint: entries of one base differ only in colour.
     base: String,
     /// How far up the model (0..1 of its height) its foliage starts.
@@ -547,8 +549,11 @@ impl Models {
     }
 
     fn add_with(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype) {
+        let cards = format!("{key}~cards");
+        self.prototypes.insert(cards.clone(), Prototype { parts: Vec::new(), ..p.clone() });
         self.entries.push(Entry {
             key: key.to_owned(),
+            cards,
             base: base.to_owned(),
             crown_base,
             kind,
@@ -564,7 +569,14 @@ impl Models {
 
     /// `trees` as placed trees on `ground`, in the stage's frame; those it has no height for are dropped. A kind with no
     /// model is dropped too.
-    pub fn place(&self, trees: &[TreePlacement], ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<Placed<'_>> {
+    /// `near(tree, position)` says whether a tree (never a shrub, which has none) is drawn as a near model within the
+    /// writer's range; where it is not, only as cards.
+    pub fn place(
+        &self,
+        trees: &[TreePlacement],
+        ground: &dyn Fn(f64, f64) -> Option<f64>,
+        near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
+    ) -> Vec<Placed<'_>> {
         // Per kind, the models (each a group of entries that differ in tint only).
         let by_kind = |kind| {
             let mut groups: Vec<Vec<&Entry>> = Vec::new();
@@ -597,7 +609,9 @@ impl Models {
                 // model enlarged to keep its top at that height, the crown starts at the kind's own share of it.
                 let (size, sink) = crown_fit(t, entry, size);
                 let width = width / (size / (t.height / entry.height)).max(1e-6);
-                Some(Placed { model: &entry.key, position: [t.e, t.n, z - sink], size, width, angle })
+                let position = [t.e, t.n, z - sink];
+                let model = if near(t, position) { &entry.key } else { &entry.cards };
+                Some(Placed { model, position, size, width, angle })
             })
             .collect()
     }
@@ -667,6 +681,7 @@ pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
                 height: f("height")?,
                 crown_radius: f("crown_radius")?,
                 kind,
+                fill: t["fill"].as_bool().unwrap_or(false),
             })
         })
         .collect()
@@ -801,7 +816,7 @@ mod tests {
     }
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 0., height, crown_radius, kind }
+        TreePlacement { e, n, ground_z: 0., height, crown_radius, kind, fill: false }
     }
 
     #[test]
@@ -844,7 +859,7 @@ mod tests {
             tree(1., 1., 9., 2., Kind::Broadleaf),
             tree(2., 2., 9., 2., Kind::Broadleaf),
         ];
-        let placed = models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e));
+        let placed = models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e), &|_, _| true);
         assert_eq!(placed.len(), 2);
         assert_eq!((placed[0].model, placed[0].position[2], placed[0].size), ("synthetic/conifer", 100., 1.));
         assert_eq!((placed[1].model, placed[1].position[2], placed[1].size), ("synthetic/broadleaf", 101., 0.5));
