@@ -64,17 +64,32 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
 
 - `crates/rbr-track-maker` (`rbr-track-maker build --route R --from KM --to KM --cache DIR`): `geo` (EPSG:3812,
   matches SPW's ArcGIS GeometryServer to 1 mm at four points across Belgium), `pmtiles` (v3 by byte range), `dem`
-  (Terrarium WebP tiles cached as `<cache>/dem/<z>/<x>/<y>.webp`; the Python reference's two pixels 264.41 and
-  270.94 m reproduced), `build` (1 m ground grid within 60 m of the line, 4 m to 150 m, `remesh` road band, road ids
-  within half the width else ground, every ground face touching the band settled onto it; flat grey and green), `cli`.
-- First slice, Chevron km 7.8-8.8 (the Xhierfomont hairpins), width 4.5 m: built in 5 s (about 30 z17 tiles);
-  199 k collision triangles (14.6 k road), 218 k drawn; largest collision cell 63 627/65 536 vertices (the hairpins
-  fill one 300 m tile). Headless autopilot (`--btb 41 --surface tarmac`) finishes in 71.95 s, within about 1 m of the
-  line but for the last hairpin (steering at full lock, 2.9 m wide at 4-5 m/s), 0.1-0.4 m above the driveline
-  throughout. Launcher id 1321535 under the player's `tracks/TM_chevron_hairpins`.
-- Seen in the chase shots: the road and grass right on the terrain; road edges a sawtooth (faces classed one by one);
-  the hairpin apex reads wider than 4.5 m (faces within half a width of either leg); nothing past 150 m (empty
-  horizon); no trees or objects.
+  (Terrarium WebP tiles cached as `<cache>/dem/<z>/<x>/<y>.webp`; the Python reference's 264.41 and 270.94 m
+  reproduced), `route` (repeats and reversals dropped, plan smoothed), `profile` (the line moved onto the road bench),
+  `build`, `cli`.
+- Route: the rally-maps line repeats points and doubles back 1.6-3.3 m at five places in km 7.8-8.8 (turns of
+  150-174°); `route::clean` drops them. Not the cause of the rough road: smoothing it changed no probe figure.
+- Road: the line runs off the road bench in places (on a cut's bank), so the re-mesher's band, grown outward from
+  it, stopped at the first break: band 7.3 m wide on average, 12 % of wheel samples on raw 1 m ground. `profile`
+  samples the terrain across the line every 2 m (±10 m, 0.25 m), takes the flat run (cross-slope ≤ 0.12 over 1 m,
+  2.5-9 m wide) nearest the tracked offset, smooths offsets and widths (median of 5, Gaussian 6 m) and moves the
+  line onto it: road found at 98-99 % of stations, widths 3.1-9.0 m (9 is the cap: junctions, hairpin apexes).
+- Ground: 1 m cells within 15 m of the line, 4 m beyond (collision to 60 m, drawn to 150 m; coarse cells beside fine
+  ones are fans on the fine lattice, no crack). Every ground face the band touches is settled onto it. Drawn: the
+  road a ribbon of its own (a section a metre, 5 columns over the measured width, 2 cm over the collision), all else
+  ground material; vista (draw-only, `--vista`, default 3000 m) from z13 terrain in 16-32 m cells (150 k budget).
+- Probe (`rbr-ac-tracks probe`, wheel tracks ±0.75 m), km 7.8-8.8: before the fit creases p99 29-31°, over 1°
+  300-500/km, lag-1 -0.6/-0.7, steps p99 8-9 mm, stacked 6-12 %; with it 1.3°, 31-33/km, -0.11/-0.18, 0.4-0.5 mm,
+  0.07-0.17 %. Converted AC stages for reference (Glava Zete, Gabiria): about 1°, 43-49/km, -0.05/-0.14, 0.2-0.4 mm,
+  0-0.35 %. km 7.0-9.0: p99 1.0-1.2°, 17-29/km.
+- Cells: BTB collision cells come from a kd-tree over all collision faces (`rbr_btb::col`), not from the writer's
+  meshes, so splitting meshes cannot help. 1 m ground to 60 m put 63 033 corners in the hairpins' cell; 1 m only to
+  15 m gives 41 391 (km 7.8-8.8) and 43 575 (km 7.0-9.0), collision 198 k -> 73 k faces.
+- Drive: headless autopilot (`--btb 41 --surface tarmac`) on km 7.8-8.8 finishes in 64.83 s (71.95 s before the
+  fit), 0.2-0.4 m above the driveline; widest 2.6 m off at the last hairpin (full lock). Launcher id 1321535,
+  `tracks/TM_chevron_hairpins`.
+- Shots: road on the real cutting with clean edges; the valley in the distance; the ground one flat green and
+  the near ground's grass ends at the vista.
 
 ## Pipeline
 
@@ -93,6 +108,8 @@ viewpoint shots (`preview::viewpoints`).
 
 - Road roughness: LiDAR does not resolve bumps under about 0.5 m, so the spectrum is a tuned parameter.
 - Assets: no game or community assets may be used; an owned tree/prop set is needed (2-3 conifers, broadleaf, billboards).
-- Collision cells near the vertex limit where the road folds (hairpins): split tiles or narrow the fine ground there.
-- Road width is a constant; no trees or objects. Drawn picture (2026-11-26, km 7.8-8.8): the road is a ribbon of its own (section per metre, 5 columns, heights from the collision surface + 2 cm); every band and ground face is ground material; coarse cells beside fine ones are fans on the fine lattice (no seam crack); draw-only vista to `--vista` (3000 m, z13 terrain, 16-32 m cells by a 150 k triangle budget, 0.6 m under the near ground). Collision unchanged at 197 920 triangles.
+- Ground colour: flat green; the 2023 orthophoto (25 cm) or a classification of it should colour the ground and the
+  vista. Trees and buildings: canopy height needs SPW's point cloud or MNH (custom download only).
+- Width over 7 m where the bench is wider than the road (junctions, hairpin apexes, verges as flat as the road):
+  check against the orthophoto.
 - OSM is ODbL: credit it; share-alike applies only if derived data is distributed.
