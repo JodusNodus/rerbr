@@ -14,9 +14,9 @@
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
 use crate::bridge::Bridge;
 use crate::deck;
+use crate::detail;
 use crate::lines;
 use crate::poles;
-use crate::detail;
 use crate::road;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
@@ -704,17 +704,26 @@ const OVERHEAD_REACH: f64 = 600.;
 /// The poles and pylons on the stage's ground, off the paved strip (`road`'s widths about `shift`'s middles).
 fn overhead(set: &poles::Set, input: &Input, road: &Line, shift: &Line, wall: u32) -> lines::Drawn {
     let nearest = |e: f64, n: f64| {
-        road.points
-            .iter()
-            .enumerate()
-            .map(|(i, p)| ((p[0] - e).hypot(p[1] - n), i))
-            .fold((f64::MAX, 0), |a, b| if b.0 < a.0 { b } else { a })
+        road.points.iter().enumerate().map(|(i, p)| ((p[0] - e).hypot(p[1] - n), i)).fold((f64::MAX, 0), |a, b| {
+            if b.0 < a.0 {
+                b
+            } else {
+                a
+            }
+        })
     };
     let clear = |e: f64, n: f64| {
         let (d, i) = nearest(e, n);
         d - road.width[i] / 2. - shift.width[i].abs()
     };
-    lines::build(set, input.bare.unwrap_or(input.ground), &clear, &|e, n| nearest(e, n).0, wall)
+    // Only what stands within `OVERHEAD_REACH` of the stretch built (a poles file may cover more).
+    let near = |e: f64, n: f64| nearest(e, n).0 <= OVERHEAD_REACH;
+    let set = poles::Set {
+        poles: set.poles.iter().filter(|p| near(p.e, p.n)).copied().collect(),
+        pylons: set.pylons.iter().filter(|p| near(p.e, p.n)).cloned().collect(),
+        wires: set.wires.iter().filter(|w| w.iter().any(|p| near(p[0], p[1]))).cloned().collect(),
+    };
+    lines::build(&set, input.bare.unwrap_or(input.ground), &clear, &|e, n| nearest(e, n).0, wall)
 }
 
 fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
@@ -1053,7 +1062,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         for (name, colour, triangles, shadow) in pieces {
             let mut cells = BTreeMap::<(i64, i64), Builder>::new();
             for t in triangles {
-                let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
+                let cell =
+                    |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
                 cells.entry((cell(0), cell(1))).or_default().add(t, None, origin, true);
             }
             if cells.is_empty() {
@@ -1063,7 +1073,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let texture = bank.put(textures::flat(colour), "dds")?;
             materials::section(&mut sections, &name, &texture, false);
             names.push(name.clone());
-            let entries = format!("LODIn=0\nLODOut={OVERHEAD_REACH}\nVisible=1\nShadowCaster={shadow}\nCollisionModel=-1\n");
+            let entries =
+                format!("LODIn=0\nLODOut={OVERHEAD_REACH}\nVisible=1\nShadowCaster={shadow}\nCollisionModel=-1\n");
             for builder in cells.values() {
                 mesh(&mut objects, builder, &name, "identity", &entries)?;
                 drawn_triangles += builder.triangles.len();

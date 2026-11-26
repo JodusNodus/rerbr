@@ -14,8 +14,8 @@ const MAX_SAG: f64 = 3.;
 /// Radii (m): pole at its foot and top, low-voltage wire, high-voltage wire.
 const FOOT: f64 = 0.17;
 const TOP: f64 = 0.11;
-const WIRE: f64 = 0.02;
-const HV_WIRE: f64 = 0.04;
+const WIRE: f64 = 0.035;
+const HV_WIRE: f64 = 0.06;
 /// The wires hang this far (m) under the pole's top and this far to either side of it.
 const DROP: f64 = 0.3;
 const OFFSET: f64 = 0.7;
@@ -50,6 +50,7 @@ fn cross(a: P, b: P) -> P {
 }
 
 /// A frustum from `a` (radius `ra`) to `b` (`rb`) of `sides` faces, plus caps when `capped`.
+#[allow(clippy::too_many_arguments)]
 fn tube(out: &mut Vec<Triangle>, a: P, b: P, ra: f64, rb: f64, sides: usize, capped: bool, material: Option<u32>) {
     let axis = unit(sub(b, a));
     let helper = if axis[2].abs() > 0.9 { [1., 0., 0.] } else { [0., 0., 1.] };
@@ -63,7 +64,12 @@ fn tube(out: &mut Vec<Triangle>, a: P, b: P, ra: f64, rb: f64, sides: usize, cap
     for k in 0..sides {
         let mid = std::f64::consts::TAU * (k as f64 + 0.5) / sides as f64;
         let outward = add(scale(u, mid.cos()), scale(v, mid.sin()));
-        out.extend(quad([around(k, ra, a), around(k + 1, ra, a), around(k + 1, rb, b), around(k, rb, b)], uv, outward, material));
+        out.extend(quad(
+            [around(k, ra, a), around(k + 1, ra, a), around(k + 1, rb, b), around(k, rb, b)],
+            uv,
+            outward,
+            material,
+        ));
     }
     if capped {
         for (c, r, outward) in [(a, ra, scale(axis, -1.)), (b, rb, axis)] {
@@ -120,7 +126,11 @@ pub fn build(
         let l = d[0].hypot(d[1]).max(1e-9);
         let d = [d[0] / l, d[1] / l];
         for (k, sign) in [(*i, 1.), (*j, -1.)] {
-            tangent[k] = if linked[k] { [tangent[k][0] + d[0] * sign, tangent[k][1] + d[1] * sign] } else { [d[0] * sign, d[1] * sign] };
+            tangent[k] = if linked[k] {
+                [tangent[k][0] + d[0] * sign, tangent[k][1] + d[1] * sign]
+            } else {
+                [d[0] * sign, d[1] * sign]
+            };
             linked[k] = true;
         }
     }
@@ -134,7 +144,16 @@ pub fn build(
         let l = t[0].hypot(t[1]);
         let side = [-t[1] / l, t[0] / l, 0.];
         let arm = [pole.e, pole.n, z + pole.height - DROP];
-        tube(&mut out.pole, sub(arm, scale(side, OFFSET + 0.2)), add(arm, scale(side, OFFSET + 0.2)), 0.05, 0.05, 4, false, None);
+        tube(
+            &mut out.pole,
+            sub(arm, scale(side, OFFSET + 0.2)),
+            add(arm, scale(side, OFFSET + 0.2)),
+            0.05,
+            0.05,
+            4,
+            false,
+            None,
+        );
     }
     let attach = |i: usize, k: usize| {
         let t = tangent[i];
@@ -158,8 +177,7 @@ pub fn build(
         pylon_faces(&mut out, pylon, ground, reach, wall);
     }
     for wire in &set.wires {
-        let points: Vec<P> =
-            wire.iter().filter_map(|p| ground(p[0], p[1]).map(|z| [p[0], p[1], z + p[2]])).collect();
+        let points: Vec<P> = wire.iter().filter_map(|p| ground(p[0], p[1]).map(|z| [p[0], p[1], z + p[2]])).collect();
         for w in points.windows(2) {
             tube(&mut out.wire, w[0], w[1], HV_WIRE, HV_WIRE, 3, false, None);
         }
@@ -174,7 +192,13 @@ fn shaft(pylon: &Pylon, h: f64) -> f64 {
 }
 
 /// A lattice tower: four legs, a frame and crossed braces every panel, cross-arms.
-fn pylon_faces(out: &mut Drawn, pylon: &Pylon, ground: &dyn Fn(f64, f64) -> Option<f64>, reach: &dyn Fn(f64, f64) -> f64, wall: u32) {
+fn pylon_faces(
+    out: &mut Drawn,
+    pylon: &Pylon,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    reach: &dyn Fn(f64, f64) -> f64,
+    wall: u32,
+) {
     let Some(base) = ground(pylon.e, pylon.n) else { return };
     let (a, s) = ([pylon.axis[0], pylon.axis[1], 0.], [-pylon.axis[1], pylon.axis[0], 0.]);
     let panels = (pylon.height / 8.).ceil().max(2.) as usize;

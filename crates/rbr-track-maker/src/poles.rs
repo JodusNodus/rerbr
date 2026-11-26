@@ -12,7 +12,7 @@
 //!   neighbours at most, no cycle, no sharp turn); the wire between two poles is the build's catenary.
 //! - Pylon: a dense column of class 15 returns ([`PYLON_RETURNS`] within 8 m, spanning 20 m of height); its width at
 //!   each height and its cross-arms are read from the returns around it; the wires are chains of class 15 clusters
-//!   along the line's axis from the pylon on.
+//!   along the line's axis from the pylon on (clusters of returns per 10 m, a chain of at least four is a wire).
 use crate::lidar::{self, Point};
 use crate::trees::{distance_to, each_block, Ground, MARGIN};
 use std::collections::HashMap;
@@ -34,6 +34,8 @@ pub const MAX_SPAN: f64 = 90.;
 /// Cosine of the sharpest turn a line takes at a pole (100 degrees between the two spans).
 const TURN: f64 = -0.17;
 pub const PYLON_RETURNS: usize = 120;
+/// Length (m) of the stretches of a high-voltage line whose returns are clustered into wires.
+const BIN: f64 = 10.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pole {
@@ -110,7 +112,8 @@ pub fn detect(
             if in_core(p) {
                 hv.push([p.e, p.n, f64::from(h)]);
             }
-        } else if matches!(p.class, lidar::UNCLASSIFIED | lidar::OFF_GROUND | lidar::HIGH_VEGETATION) && (LOW..=HIGH).contains(&h)
+        } else if matches!(p.class, lidar::UNCLASSIFIED | lidar::OFF_GROUND | lidar::HIGH_VEGETATION)
+            && (LOW..=HIGH).contains(&h)
         {
             xy.push((p.e, p.n));
             hc.push((h, p.class));
@@ -247,7 +250,12 @@ pub fn pylons(hv: &[[f64; 3]]) -> (Vec<Pylon>, Vec<Wire>) {
         let angle = if far.len() >= 10 { 0.5 * (2. * sxy).atan2(sxx - syy) } else { 0. };
         let axis = [angle.cos(), angle.sin()];
         let side = [-axis[1], axis[0]];
-        let local = |i: usize| ((xy[i].0 - c[0]) * axis[0] + (xy[i].1 - c[1]) * axis[1], (xy[i].0 - c[0]) * side[0] + (xy[i].1 - c[1]) * side[1]);
+        let local = |i: usize| {
+            (
+                (xy[i].0 - c[0]) * axis[0] + (xy[i].1 - c[1]) * axis[1],
+                (xy[i].0 - c[0]) * side[0] + (xy[i].1 - c[1]) * side[1],
+            )
+        };
         // The tower: its returns within 15 m, per 5 m of height, the 90th percentile of their offsets.
         let body: Vec<usize> = around.iter().copied().filter(|&i| dist(i) <= 15.).collect();
         let height = body.iter().map(|&i| hv[i][2]).fold(0., f64::max);
@@ -270,21 +278,24 @@ pub fn pylons(hv: &[[f64; 3]]) -> (Vec<Pylon>, Vec<Wire>) {
             continue;
         }
         let base = half.iter().filter(|h| h.0 < 10.).map(|h| h.1).fold(0., f64::max).clamp(2., 9.);
-        let shaft = |h: f64| (base * (1. - 0.6 * (h / (0.5 * height)).min(1.)) - (h - 0.5 * height).max(0.) * base * 0.5 / height).max(1.);
+        let shaft = |h: f64| {
+            (base * (1. - 0.6 * (h / (0.5 * height)).min(1.)) - (h - 0.5 * height).max(0.) * base * 0.5 / height)
+                .max(1.)
+        };
         let arms: Vec<(f64, f64)> =
             half.iter().filter(|h| h.1 > 6. && h.1 > 1.6 * shaft(h.0) && h.0 > 0.4 * height).copied().collect();
         towers.push(Pylon { e: c[0], n: c[1], height, axis, base, arms });
         // Wires: along the axis each way, bins of 6 m, clusters by offset then height, chained.
         for sign in [1., -1.] {
             let mut chains: Vec<(Vec<[f64; 3]>, bool)> = Vec::new();
-            for bin in 0..30 {
-                let u0 = 15. + 6. * f64::from(bin);
+            for bin in 0..17 {
+                let u0 = 15. + BIN * f64::from(bin);
                 let mut sel: Vec<(f64, f64, f64)> = far
                     .iter()
                     .filter_map(|&i| {
                         let (u, v) = local(i);
                         let u = u * sign;
-                        (u >= u0 && u < u0 + 6. && v.abs() < 40.).then_some((v, hv[i][2], u))
+                        (u >= u0 && u < u0 + BIN && v.abs() < 40.).then_some((v, hv[i][2], u))
                     })
                     .collect();
                 sel.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -305,7 +316,7 @@ pub fn pylons(hv: &[[f64; 3]]) -> (Vec<Pylon>, Vec<Wire>) {
                             _ => parts.push(vec![p]),
                         }
                     }
-                    for q in parts.into_iter().filter(|q| q.len() >= 2) {
+                    for q in parts {
                         let m = q.len() as f64;
                         samples.push([
                             q.iter().map(|p| p.0).sum::<f64>() / m,
@@ -320,7 +331,7 @@ pub fn pylons(hv: &[[f64; 3]]) -> (Vec<Pylon>, Vec<Wire>) {
                     let best = samples
                         .iter()
                         .enumerate()
-                        .filter(|(j, s)| !taken[*j] && (s[0] - tail[0]).abs() < 2. && (s[1] - tail[1]).abs() < 3.)
+                        .filter(|(j, s)| !taken[*j] && (s[0] - tail[0]).abs() < 2. && (s[1] - tail[1]).abs() < 3.5)
                         .min_by(|a, b| {
                             let d = |s: &[f64; 3]| (s[0] - tail[0]).abs() + (s[1] - tail[1]).abs();
                             d(a.1).total_cmp(&d(b.1))
@@ -345,7 +356,11 @@ pub fn pylons(hv: &[[f64; 3]]) -> (Vec<Pylon>, Vec<Wire>) {
                     points
                         .iter()
                         .map(|p| {
-                            [c[0] + axis[0] * p[0] * sign + side[0] * p[1], c[1] + axis[1] * p[0] * sign + side[1] * p[1], p[2]]
+                            [
+                                c[0] + axis[0] * p[0] * sign + side[0] * p[1],
+                                c[1] + axis[1] * p[0] * sign + side[1] * p[1],
+                                p[2],
+                            ]
                         })
                         .collect(),
                 );
@@ -413,7 +428,14 @@ pub fn from_json(text: &str) -> Result<Set, String> {
         .map(|p| {
             let axis = pair(&p["axis"])?;
             let arms = p["arms"].as_array().ok_or("no arms")?.iter().map(pair).collect::<Result<_, _>>()?;
-            Ok(Pylon { e: num(p, "e")?, n: num(p, "n")?, height: num(p, "height")?, axis: [axis.0, axis.1], base: num(p, "base")?, arms })
+            Ok(Pylon {
+                e: num(p, "e")?,
+                n: num(p, "n")?,
+                height: num(p, "height")?,
+                axis: [axis.0, axis.1],
+                base: num(p, "base")?,
+                arms,
+            })
         })
         .collect::<Result<_, String>>()?;
     let wires = list("wires")?
@@ -422,9 +444,104 @@ pub fn from_json(text: &str) -> Result<Set, String> {
             w.as_array()
                 .ok_or("bad wire")?
                 .iter()
-                .map(|p| Ok([p[0].as_f64().ok_or("bad point")?, p[1].as_f64().ok_or("bad point")?, p[2].as_f64().ok_or("bad point")?]))
+                .map(|p| {
+                    Ok([
+                        p[0].as_f64().ok_or("bad point")?,
+                        p[1].as_f64().ok_or("bad point")?,
+                        p[2].as_f64().ok_or("bad point")?,
+                    ])
+                })
                 .collect::<Result<Wire, String>>()
         })
         .collect::<Result<_, String>>()?;
     Ok(Set { poles, pylons, wires })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ORIGIN: [f64; 2] = [250_000., 120_000.];
+
+    fn point(e: f64, n: f64, h: f32, class: u8) -> Point {
+        Point { e: ORIGIN[0] + e, n: ORIGIN[1] + n, z: 300. + h, class, intensity: 0 }
+    }
+
+    fn ground() -> Vec<Point> {
+        (0..100)
+            .flat_map(|i| (0..100).map(move |j| point(f64::from(i) + 0.5, f64::from(j) + 0.5, 0., lidar::GROUND)))
+            .collect()
+    }
+
+    fn core() -> [f64; 4] {
+        [ORIGIN[0] + 10., ORIGIN[1] + 10., ORIGIN[0] + 90., ORIGIN[1] + 90.]
+    }
+
+    #[test]
+    fn a_thin_column_is_a_pole_and_a_crown_or_a_roof_edge_is_not() {
+        let mut points = ground();
+        // A pole: four returns up a 0.3 m column, top at 8.1 m. A tree: 300 returns of a crown. A pole at a roof.
+        for (k, h) in [3.1, 5.0, 7.2, 8.1].into_iter().enumerate() {
+            points.push(point(30. + 0.1 * k as f64, 30., h, lidar::UNCLASSIFIED));
+        }
+        for k in 0..300 {
+            let (a, r) = (f64::from(k) * 2.4, 0.3 + 2. * f64::from(k % 9) / 9.);
+            points.push(point(60. + r * a.cos(), 60. + r * a.sin(), 4. + (k % 7) as f32, lidar::HIGH_VEGETATION));
+        }
+        for (k, h) in [3.1, 5.0, 7.2, 8.1].into_iter().enumerate() {
+            points.push(point(70. + 0.1 * k as f64, 30., h, lidar::UNCLASSIFIED));
+        }
+        points.extend((0..20).map(|k| point(72. + f64::from(k) * 0.2, 31., 7., lidar::OFF_GROUND)));
+        // A low column (a post) is no pole.
+        points.extend([1.0, 1.6].map(|h| point(40., 70., h, lidar::UNCLASSIFIED)));
+        let (poles, hv) = detect(&points, core(), None);
+        assert!(hv.is_empty());
+        assert_eq!(poles.len(), 1, "{poles:?}");
+        assert!((poles[0].e - ORIGIN[0] - 30.15).abs() < 0.2 && (poles[0].height - 8.4).abs() < 0.1, "{poles:?}");
+    }
+
+    fn pole(e: f64, n: f64) -> Pole {
+        Pole { e, n, height: 8. }
+    }
+
+    #[test]
+    fn poles_join_into_lines_by_their_spans() {
+        let poles = [pole(0., 0.), pole(36., 2.), pole(73., 0.), pole(110., 3.), pole(400., 0.), pole(36., 40.)];
+        let spans = link(&poles);
+        // The four in a row are three spans; the pole of 400 m is alone; the one 38 m beside the second would turn
+        // the line sharply there (or give it three neighbours), so it joins no line through it.
+        assert_eq!(spans.iter().filter(|s| s.iter().all(|&i| i < 4)).count(), 3, "{spans:?}");
+        assert!(spans.iter().all(|s| !s.contains(&4)));
+        assert!(spans.iter().filter(|s| s.contains(&5)).count() <= 1);
+    }
+
+    #[test]
+    fn a_dense_class_15_column_with_wires_is_a_pylon_with_wires() {
+        let mut hv = Vec::new();
+        // A tower 40 m high, 6 m wide at the foot, with returns every metre up it, and two wires along x at 30 and 28 m.
+        for h in 0..40 {
+            for k in 0..5 {
+                let w = 6. - 0.1 * f64::from(h);
+                hv.push([f64::from(k) - 2., w * if k % 2 == 0 { 1. } else { -1. }, f64::from(h)]);
+            }
+        }
+        for x in (-150_i32..150).filter(|x| x.abs() > 20) {
+            hv.push([f64::from(x), 0., 30. - 0.0005 * f64::from(x * x) / 10.]);
+            hv.push([f64::from(x), 4., 28.]);
+        }
+        let (pylons, wires) = pylons(&hv);
+        assert_eq!(pylons.len(), 1);
+        assert!((pylons[0].height - 39.).abs() < 1.5 && pylons[0].axis[0].abs() > 0.99, "{pylons:?}");
+        assert!(wires.len() >= 2, "{}", wires.len());
+    }
+
+    #[test]
+    fn the_json_round_trips() {
+        let set = Set {
+            poles: vec![pole(1.5, 2.5)],
+            pylons: vec![Pylon { e: 1., n: 2., height: 50., axis: [0.6, 0.8], base: 7., arms: vec![(35., 19.)] }],
+            wires: vec![vec![[1., 2., 3.], [4., 5., 6.]]],
+        };
+        assert_eq!(from_json(&to_json(&set).to_string()).unwrap(), set);
+    }
 }

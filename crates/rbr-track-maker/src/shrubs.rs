@@ -36,6 +36,9 @@ const LINE_DISC: f64 = 3.;
 /// A line is a hedge, not a fence, wire or a flight line's stray returns, when [`LINE_DISC`] m around holds this many
 /// returns (a clipped hedge gives 60-160 there, the strays 5-15: `notes/track-maker.md`).
 pub const HEDGE_RETURNS: usize = 30;
+/// ... and a hedge's returns average at least this height (m): a wire fence's lie under it (Chevron km 0.45: a roadside
+/// fence of 31 returns averaging 0.6 m with a spread of 0.07 m; hedges average 1.0-3 m, 97 % of 572 seeds in the first 0.7 km).
+pub const HEDGE_MIN_MEAN: f32 = 0.8;
 /// Least distance (m) between the shrubs of a hedge: they overlap into a row.
 pub const HEDGE_SPACING: f64 = 0.9;
 /// A hedge shrub sits on the mean of the returns within this many metres of its seed.
@@ -142,7 +145,8 @@ pub fn detect(
         }
         let around = within(e, n, LINE_DISC);
         if elongation(&around) > MAX_ELONGATION {
-            if around.len() >= HEDGE_RETURNS {
+            let mean = around.iter().map(|p| p.h).sum::<f32>() / around.len().max(1) as f32;
+            if around.len() >= HEDGE_RETURNS && mean >= HEDGE_MIN_MEAN {
                 hedges.push((count, i));
             }
             continue;
