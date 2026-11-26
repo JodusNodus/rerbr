@@ -2,12 +2,12 @@
 //! physics/driveline files use `(x,z,y)`, matching the BTB loader's axis swap.
 use crate::assetto::{ai, csp, kn5, material, multilayer, trees};
 use kn5::Matrix;
-use rbr_btb::circuit::FAR;
 use rbr_btb::scene::Grass;
 use rbr_btb_writer::{
+    assembly,
     control::Control,
     corridor::{ground_near, Corridor},
-    geometry::{Grid, Triangle, COLLISION_TILE, FAR_REACH, SCENERY_CELL},
+    geometry::{Grid, Triangle, FAR_REACH, SCENERY_CELL},
     ini, materials,
     mesh::{self as xwrite, XMesh},
     objects::Objects,
@@ -448,11 +448,6 @@ impl Builder {
             material,
         })
     }
-}
-
-fn tile(t: &Triangle) -> (i64, i64) {
-    let c = |k: usize| ((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / COLLISION_TILE).floor() as i64;
-    (c(0), c(1))
 }
 
 /// A mesh wider than this half extent is drawn alone and ReRBR adds its radius to the range itself.
@@ -1222,19 +1217,7 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         collision = adjusted;
     }
     let ground = Grid::new(collision.iter().collect(), 4.);
-    let mut missing = 0;
-    let mut along = Vec::new();
-    for (i, p) in line.points.iter_mut().enumerate() {
-        match ground_near(&ground, *p) {
-            Some((z, t)) => {
-                p[2] = z;
-                if let (Some(id), Some(next)) = (t.material, line.at.get(i + 1)) {
-                    along.push((id as u8, next - line.at[i]));
-                }
-            }
-            None => missing += 1,
-        }
-    }
+    let (missing, along) = assembly::snap_to_ground(&mut line, &ground);
     let physics = rbr_btb_writer::surfaces::physics(along);
     if missing > line.points.len() / 100 {
         return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()));
@@ -1253,24 +1236,17 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         spawn_position.source, spawn_position.before_start
     ));
     drop(ground);
-    let mut col_builders = BTreeMap::<((i64, i64), u8), Builder>::new();
-    for t in &collision {
-        col_builders.entry((tile(t), t.material.unwrap_or(37) as u8)).or_default().add(t, origin, false);
-    }
-    let collision_triangles = col_builders.values().map(|b| b.triangles.len()).sum();
-    let ids = col_builders.keys().map(|(_, id)| *id).collect::<BTreeSet<_>>();
-    let maps = ini::collision_surfaces(&ids, &mut bank.files, &mut materials, &mut names, |id| {
-        if id == 117 {
-            [id; 3]
-        } else {
-            rbr_btb_writer::surfaces::weathers(id)
-        }
-    })?;
-    let batch = col_builders
-        .into_iter()
-        .map(|((_, id), b)| (b, ini::collision_material(id), ini::COLLISION_ENTRIES.to_owned()))
-        .collect();
-    meshes(&mut objects, batch, "identity")?;
+    let collision: Vec<&Triangle> = collision.iter().collect();
+    let weathers = |id| if id == 117 { [id; 3] } else { rbr_btb_writer::surfaces::weathers(id) };
+    let (collision_triangles, ids, maps) = assembly::collision_meshes(
+        &collision,
+        origin,
+        &mut objects,
+        &mut bank.files,
+        &mut materials,
+        &mut names,
+        weathers,
+    )?;
     let texture_count = bank.files.count;
     let missing_textures = bank.missing.len();
     let simplified = bank.simplified.clone();
@@ -1320,12 +1296,8 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     write("driveline.ini", ini::driveline_ini(&line.points, &line.at, origin, input.circuit))?;
     // The result marker must be within the car's braking run after the finish.
     // A circuit's start, finish and end keys lie far past the lap so the 1.02 timekeeper never fires them.
-    let mut notes = if input.circuit {
-        vec![(0x15, 0, FAR), (0x16, 0, FAR + 10.), (0x18, 0, FAR + 20.)]
-    } else {
-        vec![(0x15, 0, start), (0x16, 0, finish), (0x18, 0, (finish + 15.).min(line.length()))]
-    };
-    notes.extend(input.splits.iter().map(|s| (0x17, 0, *s - from)));
+    let splits: Vec<f64> = input.splits.iter().map(|s| s - from).collect();
+    let mut notes = assembly::timing_keys(start, finish, line.length(), &splits, input.circuit);
     let called = pacenotes::notes(&line.points, &line.at, start, finish);
     notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
     write("pacenotes.ini", ini::pacenotes_ini(&mut notes))?;

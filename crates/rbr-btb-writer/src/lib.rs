@@ -1,3 +1,4 @@
+pub mod assembly;
 pub mod bank;
 pub mod control;
 pub mod corridor;
