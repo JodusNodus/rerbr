@@ -8,6 +8,7 @@
 //! - `lidar`, `trees`: SPW's point cloud read by tile; the trees (tops, crowns, kinds) found in it;
 //! - `gltf`, `treeset`: Poly Haven tree models read and baked to cards, the placements drawn with them;
 //! - `ortho`: SPW orthophotos fetched, cached and decoded, the ground's colour;
+//! - `road`: the road's asphalt texture, tinted to the imagery, its edges worn;
 //! - `route`: a traced route cleaned of repeats and reversals, smoothed;
 //! - `profile`: the road found in the terrain, the line moved onto it with its width;
 //! - `bridge`: decks over the dips a bare-earth terrain leaves where bridges were;
@@ -23,6 +24,7 @@ pub mod lidar;
 pub mod ortho;
 pub mod pmtiles;
 pub mod profile;
+pub mod road;
 pub mod route;
 pub mod trees;
 pub mod treeset;

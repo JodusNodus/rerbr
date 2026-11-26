@@ -152,6 +152,13 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   model, turn and +-5 % width hashed from its position; height the LiDAR's, width the crown's within 0.7-1.4 of the
   model's; it stands on the stage's `ground` (bridges and fit included). Checked only on synthetic placements (208 along
   km 7.8-8.8: all drawn, 1664 triangles); no real LiDAR tile yet. Photographs unlit (brightness 1): look unverified in the game.
+- Road texture (`road`, `--road-texture DIR`; without it the flat grey, output byte-identical): CC0 Poly Haven `asphalt_02` 1k diffuse (grey, cracked; kept
+  local in `rerbr-tracks/assets/polyhaven/asphalt_02` with SOURCE.json). The ribbon's u runs once over its width, v every median road width (3-7 m) so the photo keeps
+  its proportions. The texture's mean is set per channel to the ortho's road colour x 0.65 (damp November; ortho is summer and sunlit): grey-only pixels
+  (chroma < 0.07, not green) in a 2 m square on the line every 10 m, median per 100 m, then of those. Edges (outer 15 %) darken and warm, alpha fades them to
+  nothing over the outer 5 % with a ragged edge that wanders along the road (Transparent material, whole-turn sines so it tiles). km 7.8-8.8: much of
+  the road lies under canopy, only bare patches count: [0.277 0.325 0.344] -> [0.18 0.21 0.22], a little blue. Shots at 400/2400: believable worn dark asphalt
+  with cracks, edges breaking into the verge; one dominant crack repeats every ~4.5 m. No normal map, no per-section tint.
 
 ## Pipeline
 
