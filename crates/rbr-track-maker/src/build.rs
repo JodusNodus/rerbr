@@ -41,9 +41,9 @@ const UV_PERIOD: f64 = 4.;
 const ROAD_COLOUR: [f32; 4] = [0.32, 0.32, 0.33, 1.];
 const GROUND_COLOUR: [f32; 4] = [0.30, 0.38, 0.20, 1.];
 
-/// Metres per pixel of the ground's colour: near ground (128 m tiles) and vista (512 m tiles).
-const NEAR_METRES_PER_PIXEL: f64 = 0.5;
-const VISTA_METRES_PER_PIXEL: f64 = 4.;
+/// The ground's colour by ring (near ground, vista, far ring): the tile's side and the metres per pixel.
+const RINGS: [(f64, f64); 3] = [(SCENERY_CELL, 0.5), (SCENERY_CELL * 4., 4.), (SCENERY_CELL * 16., 16.)];
+const RING_LETTER: [char; 3] = ['n', 'v', 'f'];
 /// Pixels of each ground image beyond its tile on every side, so faces that straddle a tile's edge and the filtering
 /// at it still find the picture.
 const IMAGE_MARGIN: u32 = 8;
@@ -86,7 +86,7 @@ pub struct Options {
     pub collision_half_width: f64,
     /// Half width of the 1 m ground (the rest is 4 m), metres; the road band needs it under itself (default 15).
     pub fine_half_width: f64,
-    /// Half width of the draw-only vista around the line, metres; 0 for none.
+    /// Reach of the draw-only vista around the line, metres; 0 for none. Past [`VISTA_REACH`] a coarser far ring.
     pub vista_half_width: f64,
     /// RBR surface ids of the road and of the ground.
     pub road_surface: u8,
@@ -117,8 +117,9 @@ pub struct Report {
     pub length: f64,
     pub physics: &'static str,
     pub drawn_triangles: usize,
-    /// Of the drawn triangles, those of the vista.
+    /// Of the drawn triangles, those of the vista and of the far ring.
     pub vista_triangles: usize,
+    pub far_triangles: usize,
     pub collision_triangles: usize,
     pub max_cell_vertices: usize,
     /// Ground tiles that got an image of their own.
@@ -427,56 +428,71 @@ fn ribbon(line: &Line, grid: &Grid) -> Vec<Triangle> {
     out
 }
 
-/// Triangle budget of the vista and the cell sizes it may use, finest first.
+/// Metres from the line to which the vista runs; the far ring takes over, overlapping it by [`FAR_OVERLAP`].
+pub const VISTA_REACH: f64 = 3000.;
+/// Triangle budgets and cell sizes of the vista and of the far ring, finest first.
 const VISTA_BUDGET: usize = 150_000;
 const VISTA_CELLS: [i64; 4] = [16, 20, 24, 32];
+const FAR_BUDGET: usize = 100_000;
+const FAR_CELLS: [i64; 6] = [64, 80, 96, 128, 160, 256];
 /// Metres the vista lies under the near ground where they overlap, and the width over which it blends onto it.
 const VISTA_SINK: f64 = 0.6;
 const VISTA_BLEND: f64 = 50.;
+/// The far ring starts this far inside the vista's edge and lies [`FAR_SINK`] metres under the terrain there, rising
+/// to it over [`FAR_RISE`] metres: the coarse cells, which can lie well above the fine ones, stay under the vista and
+/// the vista's edge hides no gap.
+const FAR_OVERLAP: f64 = 150.;
+const FAR_SINK: f64 = 12.;
+const FAR_RISE: f64 = 200.;
+/// The earth's radius, metres: the ground falls away by d^2 / 2R at distance d (draw-only, the horizon's curve).
+const EARTH_RADIUS: f64 = 6_371_000.;
 
-/// The vista: coarse terrain from `half_width` out to `vista_half_width` about `line`, drawn only. The cell size is
-/// the finest of [`VISTA_CELLS`] within [`VISTA_BUDGET`] triangles (the coarsest if none is). Within [`VISTA_BLEND`]
-/// of the near ground the heights take the near ground's, less [`VISTA_SINK`], and the ring starts one cell inside it,
-/// so no gap shows. Returns the triangles and the cell size.
-fn vista_triangles(
+/// Metres the earth's surface lies under the tangent plane at `d` metres.
+fn curvature(d: f64) -> f64 {
+    d * d / (2. * EARTH_RADIUS)
+}
+
+/// Points along `line` every 16 m, for distances to it.
+fn line_samples(line: &Line) -> Vec<[f64; 2]> {
+    (0..=(line.length() / 16.).ceil() as usize)
+        .map(|k| {
+            let p = line.sample((k as f64 * 16.).min(line.length())).0;
+            [p[0], p[1]]
+        })
+        .collect()
+}
+
+fn distance_to(samples: &[[f64; 2]], x: f64, y: f64) -> f64 {
+    samples.iter().map(|p| (p[0] - x).hypot(p[1] - y)).fold(f64::MAX, f64::min)
+}
+
+/// A drawn-only ring of coarse terrain from `inner` to `outer` metres about `line`: cells of the finest of `sizes`
+/// within `budget` triangles (the coarsest if none is), each two triangles on `ground`'s lattice, left out where a
+/// corner has no terrain. The ring starts one cell inside `inner`. Returns the triangles and the cell size.
+fn ring_triangles(
     line: &Line,
-    near: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
-    far: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
-    half_width: f64,
-    vista_half_width: f64,
+    ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    inner: f64,
+    outer: f64,
+    (sizes, budget): (&[i64], usize),
     surface: u8,
     anchor: [f64; 2],
 ) -> (Vec<Triangle>, i64) {
     let ring = |size: i64| {
-        let inside: HashSet<_> = cells(line, (half_width - size as f64).max(0.), size).into_iter().collect();
-        let mut all = cells(line, vista_half_width, size);
+        let inside: HashSet<_> = cells(line, (inner - size as f64).max(0.), size).into_iter().collect();
+        let mut all = cells(line, outer, size);
         all.retain(|c| !inside.contains(c));
         all
     };
-    let mut chosen = (ring(VISTA_CELLS[0]), VISTA_CELLS[0]);
-    for &size in &VISTA_CELLS[1..] {
-        if chosen.0.len() * 2 <= VISTA_BUDGET {
+    let mut chosen = (ring(sizes[0]), sizes[0]);
+    for &size in &sizes[1..] {
+        if chosen.0.len() * 2 <= budget {
             break;
         }
         chosen = (ring(size), size);
     }
     let (cells, size) = chosen;
-    let samples: Vec<[f64; 2]> = (0..=(line.length() / 16.).ceil() as usize)
-        .map(|k| {
-            let p = line.sample((k as f64 * 16.).min(line.length())).0;
-            [p[0], p[1]]
-        })
-        .collect();
-    let blended = |x: f64, y: f64| {
-        let z = far(x, y)?;
-        let d = samples.iter().map(|p| (p[0] - x).hypot(p[1] - y)).fold(f64::MAX, f64::min);
-        let w = ((half_width + VISTA_BLEND - d) / VISTA_BLEND).clamp(0., 1.);
-        Some(match near(x, y) {
-            Some(n) if w > 0. => z + w * (n - z - VISTA_SINK),
-            _ => z,
-        })
-    };
-    let mut lattice = Lattice { ground: &blended, heights: HashMap::new() };
+    let mut lattice = Lattice { ground, heights: HashMap::new() };
     let mut out = Vec::new();
     for (ci, cj) in cells {
         let corner = |lattice: &mut Lattice, di: i64, dj: i64| {
@@ -502,10 +518,53 @@ fn vista_triangles(
     (out, size)
 }
 
-/// The side in metres of the picture of a ground tile and its margin: the tile grown by [`IMAGE_MARGIN`] pixels.
-fn image_rect(far: bool) -> (f64, f64) {
-    let (tile, per_pixel) =
-        if far { (SCENERY_CELL * 4., VISTA_METRES_PER_PIXEL) } else { (SCENERY_CELL, NEAR_METRES_PER_PIXEL) };
+/// The vista: coarse terrain from `half_width` out to `vista_half_width` about `line`, drawn only, fallen by the
+/// earth's curve. Within [`VISTA_BLEND`] of the near ground the heights take the near ground's, less [`VISTA_SINK`],
+/// and the ring starts one cell inside it, so no gap shows.
+fn vista_triangles(
+    line: &Line,
+    near: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    far: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    half_width: f64,
+    vista_half_width: f64,
+    surface: u8,
+    anchor: [f64; 2],
+) -> (Vec<Triangle>, i64) {
+    let samples = line_samples(line);
+    let blended = |x: f64, y: f64| {
+        let z = far(x, y)?;
+        let d = distance_to(&samples, x, y);
+        let w = ((half_width + VISTA_BLEND - d) / VISTA_BLEND).clamp(0., 1.);
+        Some(match near(x, y) {
+            Some(n) if w > 0. => z + w * (n - z - VISTA_SINK),
+            _ => z - curvature(d),
+        })
+    };
+    ring_triangles(line, &blended, half_width, vista_half_width, (&VISTA_CELLS, VISTA_BUDGET), surface, anchor)
+}
+
+/// The far ring: from [`VISTA_REACH`] (less [`FAR_OVERLAP`]) out to `outer` metres, coarse cells, fallen by the earth's
+/// curve and, under the vista's edge, sunk by up to [`FAR_SINK`].
+fn far_triangles(
+    line: &Line,
+    far: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    outer: f64,
+    surface: u8,
+    anchor: [f64; 2],
+) -> (Vec<Triangle>, i64) {
+    let samples = line_samples(line);
+    let dropped = |x: f64, y: f64| {
+        let d = distance_to(&samples, x, y);
+        let sink = FAR_SINK * ((VISTA_REACH + FAR_RISE - d) / FAR_RISE).clamp(0., 1.);
+        Some(far(x, y)? - curvature(d) - sink)
+    };
+    ring_triangles(line, &dropped, VISTA_REACH - FAR_OVERLAP, outer, (&FAR_CELLS, FAR_BUDGET), surface, anchor)
+}
+
+/// The side in metres of the picture of a ground tile of `ring` and its margin: the tile grown by [`IMAGE_MARGIN`]
+/// pixels.
+fn image_rect(ring: usize) -> (f64, f64) {
+    let (tile, per_pixel) = RINGS[ring];
     let margin = f64::from(IMAGE_MARGIN) * per_pixel;
     (tile + 2. * margin, margin)
 }
@@ -594,21 +653,29 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     let ribbon = ribbon(&line, &grid);
     drop(grid);
-    let vista = match input.far_ground {
+    let (vista, far_ring) = match input.far_ground {
         Some(far) if options.vista_half_width > options.ground_half_width => {
+            let reach = options.vista_half_width;
             let (triangles, size) = vista_triangles(
                 &line,
                 input.ground,
                 far,
                 options.ground_half_width,
-                options.vista_half_width,
+                reach.min(VISTA_REACH),
                 options.ground_surface,
                 anchor,
             );
             control.say(&format!("{} vista triangles on {size} m cells", triangles.len()));
-            triangles
+            let ring = if reach > VISTA_REACH {
+                let (ring, size) = far_triangles(&line, far, reach, options.ground_surface, anchor);
+                control.say(&format!("{} far triangles on {size} m cells", ring.len()));
+                ring
+            } else {
+                Vec::new()
+            };
+            (triangles, ring)
         }
-        _ => Vec::new(),
+        _ => (Vec::new(), Vec::new()),
     };
     control.check()?;
 
@@ -620,27 +687,28 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // of its own, as big), by scenery cell. Collision keeps the band's road ids.
     // With ground images the tiles lie on world multiples of their side, so neighbouring pictures meet.
     let aligned = if input.ground_image.is_some() { [0., 0.] } else { origin };
-    let mut tiles = BTreeMap::<(bool, usize, (i64, i64)), Builder>::new();
+    let mut tiles = BTreeMap::<(usize, usize, (i64, i64)), Builder>::new();
     let drawn = [
-        (0, false, ribbon.iter()),
-        (1, false, road.iter()),
-        (1, false, ground.iter()),
-        (1, false, coarse.iter()),
-        (1, true, vista.iter()),
+        (0, 0, ribbon.iter()),
+        (1, 0, road.iter()),
+        (1, 0, ground.iter()),
+        (1, 0, coarse.iter()),
+        (1, 1, vista.iter()),
+        (1, 2, far_ring.iter()),
     ];
-    for (material, far, triangles) in drawn {
-        let size = if far { SCENERY_CELL * 4. } else { SCENERY_CELL };
+    for (material, ring, triangles) in drawn {
+        let size = RINGS[ring].0;
         for t in triangles {
             let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
             let cell = (cell(0), cell(1));
             let mut t = *t;
             if material == 1 && input.ground_image.is_some() {
                 // Planar over the tile's picture, row 0 north.
-                let (side, margin) = image_rect(far);
+                let (side, margin) = image_rect(ring);
                 let (e0, n1) = (cell.0 as f64 * size - margin, (cell.1 + 1) as f64 * size + margin);
                 t.uv = t.pos.map(|p| [((p[0] - e0) / side) as f32, ((n1 - p[1]) / side) as f32]);
             }
-            tiles.entry((far, material, cell)).or_default().add(&t, None, origin, true);
+            tiles.entry((ring, material, cell)).or_default().add(&t, None, origin, true);
         }
     }
     let mut drawn_triangles = 0;
@@ -651,25 +719,28 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         names.push(name);
     }
     let mut ground_images = 0;
-    for ((far, material, cell), builder) in &tiles {
+    for ((ring, material, cell), builder) in &tiles {
         control.check()?;
         let mut name = &names[*material];
         let own;
         if let (1, Some((image, _))) = (material, input.ground_image) {
-            let size = if *far { SCENERY_CELL * 4. } else { SCENERY_CELL };
-            let (side, margin) = image_rect(*far);
-            let pixels = (side / if *far { VISTA_METRES_PER_PIXEL } else { NEAR_METRES_PER_PIXEL }) as u32;
+            let size = RINGS[*ring].0;
+            let (side, margin) = image_rect(*ring);
+            let pixels = (side / RINGS[*ring].1) as u32;
             let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
             if let Some((w, h, rgba)) = image(corner, side, pixels) {
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
-                own = format!("tm\\g{}_{}_{}", if *far { 'v' } else { 'n' }, cell.0, cell.1);
+                own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
                 materials::section(&mut sections, &own, &texture, false);
                 names.push(own.clone());
                 name = &own;
                 ground_images += 1;
             }
         }
-        let entries = format!("LODIn=0\nLODOut={FAR_REACH}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
+        // The far ring's tiles are 2 km: they reach past the far plane (the renderer clips them there), so their range,
+        // counted from the tile's centre, must too; and they cast no shadow.
+        let (reach, shadow) = if *ring == 2 { (FAR_REACH + SCENERY_CELL * 16., 0) } else { (FAR_REACH, 1) };
+        let entries = format!("LODIn=0\nLODOut={reach}\nVisible=1\nShadowCaster={shadow}\nCollisionModel=-1\n");
         mesh(&mut objects, builder, name, "identity", &entries)?;
         drawn_triangles += builder.triangles.len();
     }
@@ -746,7 +817,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "fine_half_width_m": options.fine_half_width,
         "vista_half_width_m": options.vista_half_width,
         "road_surface": options.road_surface, "ground_surface": options.ground_surface,
-        "drawn_triangles": drawn_triangles, "vista_triangles": vista.len(), "collision_triangles": collision_triangles,
+        "drawn_triangles": drawn_triangles, "vista_triangles": vista.len(), "far_triangles": far_ring.len(), "collision_triangles": collision_triangles,
         "road_triangles": road.len(), "textures": textures, "pacenotes": called.len(),
         "missing_ground_points": missing, "ground_images": ground_images,
         "ground_image_credit": input.ground_image.map(|(_, credit)| credit),
@@ -763,6 +834,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         physics,
         drawn_triangles,
         vista_triangles: vista.len(),
+        far_triangles: far_ring.len(),
         collision_triangles,
         max_cell_vertices: stats.max_vertices,
         ground_images,
@@ -1058,11 +1130,15 @@ mod tests {
         assert_eq!(coloured.collision_triangles, flat.collision_triangles);
         assert_eq!(coloured.vista_triangles, flat.vista_triangles);
         assert!(coloured.ground_images > 4 && comment.contains("ground colour: credit line"));
-        // Near tiles: 128 m + 2 x 4 m at 0.5 m per pixel; vista: 512 m + 2 x 32 m at 4 m, on multiples of the tile.
+        // Near tiles: 128 m + 2 x 4 m at 0.5 m per pixel; vista: 512 m + 2 x 32 m at 4 m; far: 2048 m + 2 x 128 m at 16 m,
+        // on multiples of the tile.
         for (corner, side, pixels) in asked.lock().unwrap().iter() {
-            let (tile, margin) = if *pixels == 144 { (512., 32.) } else { (128., 4.) };
+            let (tile, margin) = match (*pixels, *side) {
+                (272, _) => (128., 4.),
+                (144, s) if s < 1000. => (512., 32.),
+                _ => (2048., 128.),
+            };
             assert_eq!(*side, tile + 2. * margin);
-            assert!((*pixels == 272 && tile == 128.) || *pixels == 144);
             assert!(((corner[0] + margin) % tile).abs() < 1e-9 && ((corner[1] + margin) % tile).abs() < 1e-9);
         }
     }

@@ -70,6 +70,28 @@ fn download(_url: &str) -> Result<Vec<u8>, String> {
     Err("fetching is not built in (feature `fetch`)".into())
 }
 
+/// Pixels the service leaves blank where it has no imagery (pure white or black) take the average of the rest, or a
+/// grass green if there is none, when they are over 2 % of the image: a far ring's edge fades to a flat colour close to
+/// its neighbours, not to white or black. Alpha 0 counts as blank too.
+pub fn fill_blank(rgba: &mut [u8]) {
+    let blank = |p: &[u8]| p[3] == 0 || p[..3] == [255; 3] || p[..3] == [0; 3];
+    let (mut sum, mut kept, mut count) = ([0u64; 3], 0u64, 0u64);
+    for p in rgba.chunks_exact(4) {
+        count += 1;
+        if !blank(p) {
+            kept += 1;
+            (0..3).for_each(|k| sum[k] += u64::from(p[k]));
+        }
+    }
+    if (count - kept) * 50 <= count {
+        return;
+    }
+    let mean = if kept > 0 { sum.map(|v| (v / kept) as u8) } else { [77, 97, 51] };
+    for p in rgba.chunks_exact_mut(4).filter(|p| blank(p)) {
+        p.copy_from_slice(&[mean[0], mean[1], mean[2], 255]);
+    }
+}
+
 /// The image of the rectangle, from the cache or else fetched (and cached through a temporary file). Whole metres
 /// only, so the cache names are exact.
 pub fn load(cache: &Path, e0: f64, n0: f64, side: f64, pixels: u32) -> Result<Image, String> {
@@ -135,6 +157,21 @@ mod tests {
         assert_eq!(decode(&png_bytes(true)).unwrap(), (2, 2, [1, 2, 3, 255, 4, 5, 6, 255].repeat(2)));
         assert_eq!(decode(&png_bytes(false)).unwrap(), (2, 2, [1, 2, 3, 9, 4, 5, 6, 9].repeat(2)));
         assert!(decode(b"nope").is_err());
+    }
+
+    #[test]
+    fn blank_pixels_take_the_average_of_the_rest_only_when_many() {
+        let mut image = [[10, 20, 30, 255].repeat(6), [255, 255, 255, 255].repeat(4)].concat();
+        fill_blank(&mut image);
+        assert!(image.chunks(4).all(|p| p == [10, 20, 30, 255]));
+        let mut mostly: Vec<u8> = [10, 20, 30, 255].repeat(99);
+        mostly.extend([0, 0, 0, 255]);
+        let before = mostly.clone();
+        fill_blank(&mut mostly);
+        assert_eq!(mostly, before);
+        let mut none = [0, 0, 0, 255].repeat(4);
+        fill_blank(&mut none);
+        assert_eq!(&none[..4], &[77, 97, 51, 255]);
     }
 
     #[test]

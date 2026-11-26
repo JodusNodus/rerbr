@@ -21,8 +21,9 @@ Belgian Lambert 2008 (EPSG:3812). The route's repeated points and reversals are 
 flat bench across it) with the bench's width (`profile`), unless --no-fit; --width is the width where none is found
 (default 4.5 m). A dip in the road under 30 m long and over 2 m deep (a bridge the bare-earth terrain lacks) is
 raised to a straight deck (`bridge`). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line
-(default 3000, 0 for none), from the terrain at zoom 13. The ground is coloured from SPW's 2023 summer orthophotos
-(CC BY 4.0; 0.5 m per pixel near, 4 m in the vista, fetched and kept in DIR/ortho) unless --ortho off, which leaves it
+(default 10000, 0 for none; the renderer draws to 10 km), from the terrain at zoom 13: 16-32 m cells to 3 km, coarser
+beyond, all fallen by the earth's curve. The ground is coloured from SPW's 2023 summer orthophotos
+(CC BY 4.0; 0.5 m per pixel near, 4 m in the vista, 16 m past 3 km, fetched and kept in DIR/ortho) unless --ortho off, which leaves it
 flat green. --trees FILE.json (the output of `trees`) draws those trees as crossed cards of CC0 Poly Haven models
 (fir_tree_01 a, b, c for conifers, tree_small_02 for broadleaves) read from --tree-models DIR (`DIR/<model>/<model>_1k.gltf`
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
@@ -40,8 +41,13 @@ are dropped. Heights are above the tiles' own ground points. A summary goes to s
 /// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
 const VISTA_ZOOM: u8 = 13;
 
-/// Mapterhorn's z13-18 archive of zoom-6 tile 33/21 (5.6-11.3 E, 48.9-52.5 N).
+/// The default reach of the vista and the far ring, metres: the renderer's far plane (`coords::FAR`) is 10 km.
+const VISTA_DEFAULT: f64 = 10_000.;
+
+/// Mapterhorn's z13-18 archives, one per zoom-6 tile (33/21: 5.6-11.3 E, 48.9-52.5 N); a tile's archive is the one of
+/// its zoom-6 ancestor, so a far ring crossing 5.625 E (6-32-21) finds its tiles.
 const TERRAIN: &str = "https://download.mapterhorn.com/6-33-21.pmtiles";
+const TERRAIN_DIR: &str = "https://download.mapterhorn.com/";
 
 pub fn main_entry(args: impl IntoIterator<Item = String>) {
     if let Err(error) = run(args) {
@@ -224,7 +230,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     eprintln!("terrain {terrain} z{zoom}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
     let dem = assemble(&terrain, zoom, lon, lat, &cache.join("dem"))?;
     let ground = |x: f64, y: f64| dem.height(x, y);
-    let vista = a.vista.unwrap_or(3000.);
+    let vista = a.vista.unwrap_or(VISTA_DEFAULT);
     if vista < 0. {
         return Err("--vista must be 0 or more".into());
     }
@@ -258,7 +264,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let middle = wgs[wgs.len() / 2];
     let image = |corner: [f64; 2], side: f64, pixels: u32| match ortho::load(&cache, corner[0], corner[1], side, pixels)
     {
-        Ok(image) => Some(image),
+        Ok((w, h, mut rgba)) => {
+            ortho::fill_blank(&mut rgba);
+            Some((w, h, rgba))
+        }
         Err(error) => {
             eprintln!("ortho {:.0},{:.0}: {error}; flat ground there", corner[0], corner[1]);
             None
@@ -357,12 +366,19 @@ fn summary(trees: &[trees::TreePlacement], line: &[[f64; 2]], half: f64) -> Stri
 #[cfg(feature = "fetch")]
 fn assemble(url: &str, zoom: u8, lon: (f64, f64), lat: (f64, f64), cache: &Path) -> Result<Dem, String> {
     use crate::pmtiles::{Archive, HttpSource};
-    let archive = std::cell::OnceCell::new();
+    let archives = std::cell::RefCell::new(std::collections::HashMap::new());
     let fetch = |z: u8, x: u32, y: u32| {
-        if archive.get().is_none() {
-            let _ = archive.set(Archive::open(HttpSource::new(url))?);
+        let url = if url == TERRAIN && z >= 6 {
+            format!("{TERRAIN_DIR}6-{}-{}.pmtiles", x >> (z - 6), y >> (z - 6))
+        } else {
+            url.to_owned()
+        };
+        let mut archives = archives.borrow_mut();
+        if !archives.contains_key(&url) {
+            let opened = Archive::open(HttpSource::new(url.clone()))?;
+            archives.insert(url.clone(), opened);
         }
-        archive.get().expect("set above").tile(z, x, y)
+        archives[&url].tile(z, x, y)
     };
     Dem::assemble(zoom, lon.0, lat.0, lon.1, lat.1, cache, Some(&fetch))
 }
