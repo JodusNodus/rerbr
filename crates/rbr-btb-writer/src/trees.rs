@@ -52,7 +52,7 @@ pub struct SourcePart {
 }
 
 /// A tree's cards: the picture, the box of its geometry and its size.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Prototype {
     /// [`CARDS`] views side by side, each [`VIEW`] square.
     pub atlas: Image,
@@ -78,7 +78,7 @@ impl Prototype {
 }
 
 /// One part of a tree's mesh, in the unit mesh's space (`x, z` in -1..1, `y` up), with its own texture.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ModelPart {
     /// The albedo with the lighting's gain on it and the cut-out's alpha ([`Sampler::image`]).
     pub texture: Image,

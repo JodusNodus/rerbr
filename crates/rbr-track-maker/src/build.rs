@@ -15,12 +15,14 @@
 use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Course};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
-use rbr_btb_writer::corridor::ground_near;
+use rbr_btb_writer::corridor::{ground_near, Corridor};
 use rbr_btb_writer::geometry::{Grid, Triangle, FAR_REACH, SCENERY_CELL};
 use rbr_btb_writer::objects::Objects;
 use rbr_btb_writer::road::Line;
 use rbr_btb_writer::stage::{check_cells, check_distances, publish, Destination};
-use rbr_btb_writer::{ini, materials, pacenotes, remesh, surfaces, textures};
+use rbr_btb_writer::{ini, materials, pacenotes, remesh, surfaces, textures, trees as shared_trees};
+use crate::treeset::{self, Models};
+use crate::trees::TreePlacement;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -31,6 +33,8 @@ pub const BUILD_FILE: &str = "tm-build.json";
 const GRID_BEHIND: f64 = 3.7;
 /// The lattice's coarse cell, metres; a fine cell is 1 m (the lattice itself).
 const COARSE: i64 = 4;
+/// Metres to which a tree's cards are drawn.
+const TREE_LOD: f64 = 1500.;
 /// Metres a texture repeats: the drawn UVs are the world's metres over this.
 const UV_PERIOD: f64 = 4.;
 /// Flat colours of the road and the ground, until textures come.
@@ -61,6 +65,8 @@ pub struct Input<'a> {
     pub far_ground: Option<&'a (dyn Fn(f64, f64) -> Option<f64> + Sync)>,
     /// The ground's colour from imagery, `None` for flat green; and the credit line it owes.
     pub ground_image: Option<(GroundImage<'a>, &'a str)>,
+    /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
+    pub trees: Option<(&'a [TreePlacement], &'a Models)>,
     pub title: String,
     /// What it was made from, for the provenance file.
     pub source: String,
@@ -117,6 +123,9 @@ pub struct Report {
     pub max_cell_vertices: usize,
     /// Ground tiles that got an image of their own.
     pub ground_images: usize,
+    /// Trees drawn (within the draw corridor, on terrain) and the triangles of their cards.
+    pub trees: usize,
+    pub tree_triangles: usize,
 }
 
 /// Writes the stage to `options.out/options.name` through a staging folder: a failed or cancelled build leaves nothing,
@@ -665,6 +674,31 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         drawn_triangles += builder.triangles.len();
     }
     drop(tiles);
+    // Trees stand on the stage's ground (bridges and the fit included), as cards only: the models are too heavy to
+    // instance.
+    let (mut trees, mut tree_triangles) = (0, 0);
+    if let Some((placements, models)) = input.trees {
+        let draw = Corridor::new(&line, options.ground_half_width, 100.);
+        let placed = models.place(placements, input.ground);
+        let written = shared_trees::write(
+            &placed,
+            &draw,
+            origin,
+            TREE_LOD,
+            "tm",
+            control,
+            |key| models.prototype(key).cloned().ok_or_else(|| format!("no model {key}")),
+            shared_trees::Output {
+                objects: &mut objects,
+                textures: &mut bank,
+                materials: &mut sections,
+                names: &mut names,
+            },
+        )?;
+        (trees, tree_triangles) = (written.placed, written.card_triangles);
+        drawn_triangles += tree_triangles;
+        control.say(&format!("{trees} of {} trees drawn as cards ({tree_triangles} triangles)", placements.len()));
+    }
     control.say(&format!("{drawn_triangles} drawn triangles"));
 
     let (collision_triangles, ids, maps) =
@@ -677,10 +711,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     write("materials.ini", ini::materials_ini(&names, &sections))?;
     write("mat.ini", ini::mat_ini(ids.len(), &maps))?;
     let length = input.finish - input.start;
-    let comment = match input.ground_image {
+    let mut comment = match input.ground_image {
         Some((_, credit)) => format!("Built locally from {}; ground colour: {credit}", input.source),
         None => format!("Built locally from {}", input.source),
     };
+    if trees > 0 {
+        comment = format!("{comment}; {}", treeset::CREDIT);
+    }
     let info = ini::TrackInfo {
         name: &input.title,
         physics,
@@ -713,6 +750,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "road_triangles": road.len(), "textures": textures, "pacenotes": called.len(),
         "missing_ground_points": missing, "ground_images": ground_images,
         "ground_image_credit": input.ground_image.map(|(_, credit)| credit),
+        "trees": trees, "tree_card_triangles": tree_triangles,
+        "tree_credit": (trees > 0).then_some(treeset::CREDIT),
     });
     ini::write_provenance(folder, BUILD_FILE, &provenance)?;
     control.say("validating BTB collision cells");
@@ -727,6 +766,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         collision_triangles,
         max_cell_vertices: stats.max_vertices,
         ground_images,
+        trees,
+        tree_triangles,
     })
 }
 
@@ -786,11 +827,47 @@ mod tests {
             ground,
             far_ground: None,
             ground_image: None,
+            trees: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
             place: Some([50.4, 5.75]),
         }
+    }
+
+    #[test]
+    fn trees_are_drawn_as_cards_only_on_the_stage_ground() {
+        let options = options("trees");
+        let models = treeset::synthetic();
+        let line = hairpin();
+        // A tree every 25 m, 25 m to the left of the line, a conifer or a broadleaf, 15 m tall; three far outside.
+        let mut placements: Vec<TreePlacement> = (0..(line.length() / 25.) as usize)
+            .map(|i| {
+                let (p, _) = line.sample(i as f64 * 25.);
+                TreePlacement {
+                    e: p[0] + 25.,
+                    n: p[1],
+                    ground_z: 0.,
+                    height: 15.,
+                    crown_radius: 2.,
+                    kind: if i % 2 == 0 { crate::trees::Kind::Conifer } else { crate::trees::Kind::Broadleaf },
+                }
+            })
+            .collect();
+        let first = placements[0];
+        placements.extend((0..3).map(|i| TreePlacement { e: 90_000. + f64::from(i), ..first }));
+        let input = Input { trees: Some((&placements, &models)), ..input(&plane) };
+        let report = build(&input, &options).unwrap();
+        assert!(report.trees >= 10 && report.trees <= placements.len() - 3, "{}", report.trees);
+        assert_eq!(report.tree_triangles, report.trees * 8);
+        let provenance: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(report.folder.join(BUILD_FILE)).unwrap()).unwrap();
+        assert_eq!(provenance["trees"], report.trees);
+        assert!(provenance["tree_credit"].as_str().unwrap().contains("Poly Haven"));
+        // Cards only: no instanced placements are written.
+        let objects = std::fs::read(report.folder.join("Objects.zip")).unwrap();
+        assert!(!objects.windows(5).any(|w| w == b"tree_"), "a tree model or placement was written");
+        let _ = std::fs::remove_dir_all(report.folder.parent().unwrap());
     }
 
     #[test]

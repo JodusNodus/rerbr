@@ -217,6 +217,19 @@ pub fn decode_alpha(path: &Path) -> Result<Image, String> {
     Ok((info.width, info.height, rgba))
 }
 
+/// An 8-bit RGBA PNG's texels (the cache's atlas).
+pub fn decode_rgba_png(path: &Path) -> Result<Image, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|e| e.to_string())?;
+    let mut data = vec![0; reader.output_buffer_size().ok_or("png: size")?];
+    let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return Err(format!("{}: not 8-bit RGBA", path.display()));
+    }
+    data.truncate(info.buffer_size());
+    Ok((info.width, info.height, data))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

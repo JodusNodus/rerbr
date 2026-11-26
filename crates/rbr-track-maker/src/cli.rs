@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{bridge, dem::Dem, geo, ortho, profile, route, trees};
+use crate::{bridge, dem::Dem, geo, ortho, profile, route, treeset, trees};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -10,6 +10,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--title TITLE]
+         [--trees FILE.json --tree-models DIR]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -22,7 +23,10 @@ flat bench across it) with the bench's width (`profile`), unless --no-fit; --wid
 raised to a straight deck (`bridge`). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line
 (default 3000, 0 for none), from the terrain at zoom 13. The ground is coloured from SPW's 2023 summer orthophotos
 (CC BY 4.0; 0.5 m per pixel near, 4 m in the vista, fetched and kept in DIR/ortho) unless --ortho off, which leaves it
-flat green. Output defaults to the player's tracks
+flat green. --trees FILE.json (the output of `trees`) draws those trees as crossed cards of CC0 Poly Haven models
+(fir_tree_01 a, b, c for conifers, tree_small_02 for broadleaves) read from --tree-models DIR (`DIR/<model>/<model>_1k.gltf`
+with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
+ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder; --out DIR writes DIR/<name> (default TM_<route file stem>).
 
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
@@ -79,6 +83,8 @@ struct BuildArgs {
     terrain: Option<String>,
     ortho: Option<bool>,
     title: Option<String>,
+    trees: Option<PathBuf>,
+    tree_models: Option<PathBuf>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
@@ -114,6 +120,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
                 })
             }
             "--title" => a.title = Some(value),
+            "--trees" => a.trees = Some(value.into()),
+            "--tree-models" => a.tree_models = Some(value.into()),
             _ => return Err(format!("unknown option {flag}; see --help")),
         }
     }
@@ -256,6 +264,18 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             None
         }
     };
+    let models = match (&a.trees, &a.tree_models) {
+        (Some(_), Some(dir)) => Some(treeset::Models::load(dir, &cache.join("trees"), &|m| eprintln!("{m}"))?),
+        (Some(_), None) => return Err("--trees needs --tree-models DIR".into()),
+        _ => None,
+    };
+    let placements = match &a.trees {
+        Some(file) => {
+            let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            treeset::read_placements(&text)?
+        }
+        None => Vec::new(),
+    };
     let input = Input {
         line,
         start: from - lo,
@@ -263,6 +283,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         ground: &ground,
         far_ground: far.is_some().then_some(&far_ground),
         ground_image: a.ortho.unwrap_or(true).then_some((&image as build::GroundImage, ortho::CREDIT)),
+        trees: models.as_ref().map(|m| (placements.as_slice(), m)),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),
