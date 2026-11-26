@@ -385,7 +385,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   residential way runs through a building. Adopted behind the flag: (a) the paved strips (`assist`): a strip whose middle is over 2.5 m from the way
   mapped there is dropped (177 on the whole stage; canopy and yards), a station without one takes the way's centre line smoothed over five stations
   at the median width (1437 filled: found 81 % to 99 %, paved width p10/p50/p90 3.9/5.4/7.2 to 4.0/5.3/6.6 m); (c) across a side road's mouth each edge on
-  its side is held to the line between the edges before and after it (+0.4 m; 39 stations, half the side road's width + 3 m either side). (d) Tags:
+  its side is held to the line between the edges before and after it (+0.4 m; 36 stations, half the side road's width + 3 m either side). (d) Tags:
   OSM's two bridge ways (916773019 at 2680-2705 m, 342138355 at 9450-9475 m, layer 1) match our decks (2674-2708, 9444-9475 m); all 18 followed ways with
   a surface say asphalt or paved (no gravel stretch drawn as tarmac), none has `width` (paved p50 by class: secondary 6.2, tertiary 5.2, residential 6.5,
   unclassified 4.8, paved-tagged unclassified 3.2 m).
@@ -397,9 +397,8 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   clamped to 1 m. Drawn as the road ribbon on the stage's collision surface (2 cm over, the first metre sunk under the stage ribbon; 1.5 m wider each
   side at the mouth over 8 m, narrowing by half over the last 10 m); collision: the same strip on the road surface id 1 cm over the surface in its middle
   columns and on it at the edges (no step), starting at the stage road's edge; trees and shrubs within half the width + 1.5 m are dropped; none within
-  8 m of a bridge deck. Chevron: 17 stubs (3 residential, 2 secondary, 2 tertiary, 2 track, 8 unclassified). Probe and drive, whole stage (base
-  to guide): creases p99 0.88/0.85 to 0.89/0.85 deg, steps p99 0.2 mm both, stacked 0.79/0.33 to 0.85/0.36 % (the stubs' overlap, before the collision
-  began at the edge), autopilot 901.63 to 901.58 s, widest off 3.3 to 3.4 m at 2.646 km. Unverified: the stubs' far ends (cut, narrowed, no
+  8 m of a bridge deck. Chevron: 17 stubs (3 residential, 2 secondary, 2 tertiary, 2 track, 8 unclassified). Probe and drive, whole stage (base to guide): creases p99 0.88/0.85 to 0.88/0.85 deg, steps p99 0.2 mm both, stacked 0.79/0.33 to 0.79/0.34 %, autopilot 901.63 to
+  901.56 s, widest off 3.3 to 3.4 m at 2.646 km (sampled every 500 steps). `--osm-roads paved` and `sideroads` do the two parts apart. Unverified: the stubs' far ends (cut, narrowed, no
   fade), look in the game, the side roads' ortho colour (tan photo road next to grey ribbon), OSM outside Wallonia.
 
 ## Pipeline
