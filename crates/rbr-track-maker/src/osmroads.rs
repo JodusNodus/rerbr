@@ -100,6 +100,11 @@ pub fn quantile(values: &[f64], q: f64) -> f64 {
 
 /// Whether a way is a road a car drives (the classes whose side roads are drawn): a track only with a paved surface.
 pub fn drivable(h: &Highway) -> bool {
+    let closed = matches!(h.access.as_deref(), Some("private" | "no" | "customers" | "delivery"))
+        || matches!(h.service.as_deref(), Some("parking_aisle" | "driveway" | "drive-through" | "emergency_access"));
+    if closed {
+        return false;
+    }
     match h.class.as_str() {
         "motorway" | "trunk" | "primary" | "secondary" | "tertiary" | "unclassified" | "residential"
         | "living_street" | "service" => true,

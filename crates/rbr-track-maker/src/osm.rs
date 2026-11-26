@@ -162,6 +162,9 @@ pub struct Highway {
     pub bridge: bool,
     pub tunnel: bool,
     pub layer: i32,
+    /// `service` (`parking_aisle`, `driveway`...) and `access` (`private`, `no`...) as tagged.
+    pub service: Option<String>,
+    pub access: Option<String>,
 }
 
 /// How far (m) beyond the route the highway squares reach.
@@ -209,6 +212,8 @@ pub fn parse_highways(text: &str, seen: &mut HashSet<i64>) -> Result<Vec<Highway
                 bridge: yes("bridge"),
                 tunnel: yes("tunnel"),
                 layer: tags["layer"].as_str().and_then(|v| v.parse().ok()).unwrap_or(0),
+                service: tags["service"].as_str().map(str::to_owned),
+                access: tags["access"].as_str().map(str::to_owned),
             });
         }
     }
