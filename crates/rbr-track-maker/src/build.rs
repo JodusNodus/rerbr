@@ -1073,6 +1073,22 @@ mod tests {
     }
 
     #[test]
+    fn the_far_ring_starts_under_the_vista_and_falls_with_the_earth() {
+        let line = hairpin();
+        let (ring, size) = far_triangles(&line, &plane, 6000., 113, [X0, Y0]);
+        assert!(ring.len() > 1000 && FAR_CELLS.contains(&size));
+        let samples = line_samples(&line);
+        for p in ring.iter().flat_map(|t| t.pos) {
+            let d = super::distance_to(&samples, p[0], p[1]);
+            assert!(d >= VISTA_REACH - FAR_OVERLAP - 2. * size as f64 && d <= 6000. + 2. * size as f64, "{d}");
+            let sink = FAR_SINK * ((VISTA_REACH + FAR_RISE - d) / FAR_RISE).clamp(0., 1.);
+            let under = plane(p[0], p[1]).unwrap() - p[2];
+            assert!((under - curvature(d) - sink).abs() < 1e-6, "{under}");
+        }
+        assert!((curvature(15_000.) - 17.66).abs() < 0.01);
+    }
+
+    #[test]
     fn the_vista_is_drawn_only_outside_the_ground_and_off_when_zero() {
         let line = hairpin();
         let (vista, size) = vista_triangles(&line, &plane, &plane, 90., 400., 113, [X0, Y0]);

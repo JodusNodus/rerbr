@@ -86,7 +86,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
 - Ground: 1 m cells within 15 m of the line, 4 m beyond (collision to 60 m, drawn to 150 m; coarse cells beside fine
   ones are fans on the fine lattice, no crack). Every ground face the band touches is settled onto it. Drawn: the
   road a ribbon of its own (a section a metre, 5 columns over the measured width, 2 cm over the collision), all else
-  ground material; vista (draw-only, `--vista`, default 3000 m) from z13 terrain in 16-32 m cells (150 k budget).
+  ground material; vista (draw-only, 150 m to 3 km) from z13 terrain in 16-32 m cells (150 k budget); far ring 2.85 km to `--vista` (default 10 000 m) from the same z13 in 64-256 m cells (100 k budget).
 - Probe (`rbr-ac-tracks probe`, wheel tracks ±0.75 m), km 7.8-8.8: before the fit creases p99 29-31°, over 1°
   300-500/km, lag-1 -0.6/-0.7, steps p99 8-9 mm, stacked 6-12 %; with it 1.3°, 31-33/km, -0.11/-0.18, 0.4-0.5 mm,
   0.07-0.17 %. Converted AC stages for reference (Glava Zete, Gabiria): about 1°, 43-49/km, -0.05/-0.14, 0.2-0.4 mm,
@@ -107,6 +107,19 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   planar UVs (row 0 north; the driveline lies on the road in the image, north up, not mirrored). Tiles on world multiples
   of their side. The service caps at 4096 px, answers PNG24, about 1.4 s per image, fetched in series. km 7.8-8.8: 172
   images (28 near, 144 vista; 4.1 + 7.4 MB), 176 textures, 1.7 s cached; drawn and collision faces as without it.
+- Horizon (`--vista`, default 10 km): the renderer's far plane is 10 km (`coords::FAR`), so the ring stops there, not at
+  15 km. Far ring: 2.85-10 km, 80 m cells (92.9 k triangles at km 7.8-8.8, finest of 64/80/96/128/160/256 within 100 k),
+  tiles of 2048 m coloured at 16 m/px (144 px, 96 images, 4.9 MB PNG cache, +1.4 MB Textures.zip), `LODOut` 12 000
+  (range counts from the tile's centre; the far plane clips), no shadow caster. Seam: the ring starts 150 m inside the
+  vista and lies 12 m under the terrain there, rising over 200 m, so the coarse cells stay under the vista's edge (no
+  crack seen). Curvature d^2/2R from the nearest line point on vista and ring (0.7 m at 3 km, 7.9 m at 10 km). Terrain
+  z13 over the 10 km box (7x7 tiles, 4.4 MB); the z13-18 archive is per zoom-6 tile, so tiles west of 5.625 E come from
+  `6-32-21.pmtiles` (fetch picks the archive by tile; this stage's box just fits 6-33-21). Blank ortho (pure white or
+  black over 2 % of an image) takes the image's average; SPW answers within Wallonia, which covers the 10 km ring here
+  (outside it unchecked). Numbers km 7.8-8.8: drawn 302 k (vista 108 k, far 93 k; 209 k before), 268 ground images, first
+  build 64 s (DEM and 96 far images), warm 2.1 s. No haze: `mist=0`; the renderer's air is the sky's, the ring's end
+  shows as the hills' own colour against the sky. Shots at 400/2400/3600: far hills fill the valley gap and add ridges at
+  the skyline, no seam or hole seen from the road (a view from above unchecked).
 - Shots: road on the real cutting with clean edges; the valley in the distance; the ground one flat green and
   the near ground's grass ends at the vista.
 - Shots with ortho (km 7.8-8.8, at 400/2400/3600): forest, fields and the photo's roads where the model has them, no
