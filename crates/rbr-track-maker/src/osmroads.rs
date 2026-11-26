@@ -130,7 +130,7 @@ pub fn dense(poly: &[[f64; 2]]) -> Vec<[f64; 2]> {
             let t = k as f64 / len;
             out.push([w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]);
         }
-        if len - n as f64 > 1e-6 && len - n as f64 > 0.01 {
+        if len - n as f64 > 0.01 {
             out.push(w[1]);
         }
     }
@@ -255,12 +255,12 @@ pub fn assist(strips: &[Strip], samples: &[Sample], ways: &[Highway], stubs: &[S
     let raw: Vec<Option<f64>> = (0..n).map(|i| samples.get(i).and_then(|s| s.offset)).collect();
     let osm: Vec<Option<f64>> = (0..n)
         .map(|i| {
-            let mut near: Vec<f64> = raw[i.saturating_sub(2)..=(i + 2).min(n - 1)].iter().flatten().copied().collect();
-            (near.len() >= 3).then(|| quantile(&mut near, 0.5))
+            let near: Vec<f64> = raw[i.saturating_sub(2)..=(i + 2).min(n - 1)].iter().flatten().copied().collect();
+            (near.len() >= 3).then(|| quantile(&near, 0.5))
         })
         .collect();
-    let mut widths: Vec<f64> = strips.iter().filter_map(|s| s.edges.map(|e| e.1 - e.0)).collect();
-    let usual = if widths.is_empty() { 5. } else { quantile(&mut widths, 0.5) };
+    let widths: Vec<f64> = strips.iter().filter_map(|s| s.edges.map(|e| e.1 - e.0)).collect();
+    let usual = if widths.is_empty() { 5. } else { quantile(&widths, 0.5) };
     let mut out: Vec<Strip> = strips.to_vec();
     for (i, st) in out.iter_mut().enumerate() {
         let Some(o) = osm[i].filter(|o| o.abs() <= PRIOR_REACH) else { continue };
@@ -334,16 +334,18 @@ pub struct SideRoad {
     pub shift: f64,
 }
 
-/// Widest and narrowest a side road is drawn, metres, and the most its paved middle lies off OSM's centre line.
-const SIDE_WIDTHS: (f64, f64) = (2.5, 7.);
-const SIDE_SHIFT: f64 = 1.5;
+/// Narrowest a side road is drawn, metres, and the most its paved middle lies off OSM's centre line.
+const SIDE_NARROWEST: f64 = 2.5;
+const SIDE_SHIFT: f64 = 1.;
+/// ...and no wider than the class's usual width plus this: the strips beside a yard or a car park measure the yard.
+const SIDE_SLACK: f64 = 1.5;
 /// The point cloud's strips count only where the road has left the stage road's mouth, metres from the stub's start.
 const SIDE_CLEAR: f64 = 8.;
 
 /// The stubs as side roads. Each starts where its way leaves the stage road's paved edge (`edge(s, side)`: the offset of the
 /// edge from the line, positive), joined to the foot of the junction by a straight piece when the foot lies outside it.
 /// Width: OSM's `width` tag, else the median of the point cloud's strips beyond the mouth (3 or more found), else what the
-/// way's class usually is; the middle's offset likewise (clamped to 1.5 m). Stubs that start within 4 m of one already kept
+/// way's class usually is; the middle's offset likewise (clamped to 1 m). Stubs that start within 4 m of one already kept
 /// on the same side, going the same way, are dropped (two ways mapped over one road).
 pub fn side_roads(
     line: &Line,
@@ -400,7 +402,7 @@ pub fn side_roads(
             if found.len() >= 3 {
                 let widths: Vec<f64> = found.iter().map(|e| e.1 - e.0).collect();
                 let middles: Vec<f64> = found.iter().map(|e| (e.0 + e.1) / 2.).collect();
-                width = quantile(&widths, 0.5).clamp(SIDE_WIDTHS.0, SIDE_WIDTHS.1);
+                width = quantile(&widths, 0.5).min(default_width(way) + SIDE_SLACK).max(SIDE_NARROWEST);
                 shift = quantile(&middles, 0.5).clamp(-SIDE_SHIFT, SIDE_SHIFT);
             }
         }
@@ -408,6 +410,10 @@ pub fn side_roads(
     }
     out
 }
+
+/// A station of the report: route metre, OSM offset of the fitted line, of the raw route, the paved strip's middle.
+type Row = (f64, Option<f64>, Option<f64>, Option<f64>);
+type Pick<'a> = &'a dyn Fn(&Row) -> Option<f64>;
 
 /// The distribution of `values` as `n, p10, p50, p90, p99` of their magnitude and the signed median.
 fn describe(name: &str, values: &[f64]) -> String {
@@ -488,15 +494,13 @@ pub fn report(
     }
     std::fs::write(w("ways.csv"), text).map_err(|e| e.to_string())?;
 
-    let matched = |f: &dyn Fn(&(f64, Option<f64>, Option<f64>, Option<f64>)) -> Option<f64>| -> Vec<f64> {
-        rows.iter().filter_map(|r| f(r)).collect()
-    };
+    let matched = |f: Pick| -> Vec<f64> { rows.iter().filter_map(f).collect() };
     eprintln!("{} stations every 5 m, {} OSM highway ways near", rows.len(), ways.len());
     let share = |v: &[f64]| 100. * v.len() as f64 / rows.len().max(1) as f64;
-    let fit_osm = matched(&|r| r.1);
-    let raw_osm = matched(&|r| r.2);
-    let paved = matched(&|r| r.3);
-    let diff = matched(&|r| r.1.zip(r.3).map(|(o, p)| o - p));
+    let fit_osm = matched(&|r: &Row| r.1);
+    let raw_osm = matched(&|r: &Row| r.2);
+    let paved = matched(&|r: &Row| r.3);
+    let diff = matched(&|r: &Row| r.1.zip(r.3).map(|(o, p)| o - p));
     eprintln!(
         "matched to OSM: fitted {:.0} %, raw route {:.0} %; paved strip found {:.0} %",
         share(&fit_osm),
@@ -508,14 +512,12 @@ pub fn report(
     eprintln!("{}", describe("paved middle vs fit", &paved));
     eprintln!("{}", describe("OSM vs paved middle", &diff));
     eprintln!("per km: fit-OSM |p50| / |p90|, paved-fit |p50|, OSM-paved |p50| / |p90|, OSM share");
-    let km = |r: &(f64, Option<f64>, Option<f64>, Option<f64>)| (r.0 / 1000.).floor() as i64;
+    let km = |r: &Row| (r.0 / 1000.).floor() as i64;
     let (first, last) = (km(&rows[0]), km(rows.last().unwrap()));
     for k in first..=last {
-        let of = |f: &dyn Fn(&(f64, Option<f64>, Option<f64>, Option<f64>)) -> Option<f64>| -> Vec<f64> {
-            rows.iter().filter(|r| km(r) == k).filter_map(|r| f(r)).map(f64::abs).collect()
-        };
+        let of = |f: Pick| -> Vec<f64> { rows.iter().filter(|r| km(r) == k).filter_map(f).map(f64::abs).collect() };
         let total = rows.iter().filter(|r| km(r) == k).count().max(1);
-        let (a, b, c) = (of(&|r| r.1), of(&|r| r.3), of(&|r| r.1.zip(r.3).map(|(o, p)| o - p)));
+        let (a, b, c) = (of(&|r: &Row| r.1), of(&|r: &Row| r.3), of(&|r: &Row| r.1.zip(r.3).map(|(o, p)| o - p)));
         eprintln!(
             "  km {k:>2}: {:.2} / {:.2}, {:.2}, {:.2} / {:.2}, {:.0} %",
             quantile(&a, 0.5),
@@ -658,6 +660,59 @@ mod tests {
             bridge: false,
             tunnel: false,
             layer: 0,
+        }
+    }
+
+    fn strip(s: f64, edges: Option<(f64, f64)>) -> Strip {
+        Strip { s, edges }
+    }
+
+    #[test]
+    fn a_junction_gives_one_stub_a_crossing_two_and_a_parallel_way_none() {
+        let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 101]);
+        let tee = way(1, vec![[50., 0.], [50., 60.]]);
+        let cross = way(2, vec![[20., -60.], [20., 60.]]);
+        let parallel = way(3, vec![[0., 6.], [100., 6.]]);
+        let found = stubs(&line, &[tee, cross, parallel]);
+        assert_eq!(found.len(), 3, "{found:?}");
+        let tee = found.iter().find(|s| s.way == 0).unwrap();
+        assert_eq!((tee.side, (tee.s - 50.).abs() < 1.5), (1., true));
+        assert!(tee.points.len() >= 45 && tee.points.last().unwrap()[1] > 40.);
+        let sides: Vec<f64> = found.iter().filter(|s| s.way == 1).map(|s| s.side).collect();
+        assert!(sides.contains(&1.) && sides.contains(&-1.));
+        assert!(found.iter().all(|s| s.way != 2), "a way along the line is no side road");
+    }
+
+    #[test]
+    fn osm_fills_a_missing_strip_drops_a_far_one_and_holds_the_edge_across_a_mouth() {
+        let n = 51;
+        let samples: Vec<Sample> = (0..n)
+            .map(|i| Sample {
+                s: i as f64 * 2.,
+                at: [i as f64 * 2., 0.],
+                tangent: [1., 0.],
+                way: Some(0),
+                offset: Some(0.5),
+            })
+            .collect();
+        let ways = [way(1, vec![[0., 0.5], [100., 0.5]])];
+        let mut strips: Vec<Strip> = (0..n).map(|i| strip(i as f64 * 2., Some((-2., 3.)))).collect();
+        strips[10].edges = None;
+        strips[20].edges = Some((3., 8.)); // middle 5.5, 5 m from OSM
+        let (out, done) = assist(&strips, &samples, &ways, &[]);
+        assert_eq!((done.rejected, done.filled), (1, 2));
+        let (lo, hi) = out[10].edges.unwrap();
+        assert!(((lo + hi) / 2. - 0.5).abs() < 1e-9 && (hi - lo - 5.).abs() < 1e-9, "{lo} {hi}");
+        // A side road on the left at s = 60 and a yard spilling the edge to 7 m over s 56..64.
+        let mut spill = strips.clone();
+        for st in spill.iter_mut().filter(|s| (56. ..=64.).contains(&s.s)) {
+            st.edges = Some((-2., 7.));
+        }
+        let stub = Stub { s: 60., side: 1., way: 0, points: vec![[60., 0.]; 20] };
+        let (out, done) = assist(&spill, &samples, &ways, &[stub]);
+        assert!(done.clamped >= 4);
+        for st in out.iter().filter(|s| (56. ..=64.).contains(&s.s)) {
+            assert!(st.edges.unwrap().1 <= 3.4 + 1e-9, "{:?}", st);
         }
     }
 

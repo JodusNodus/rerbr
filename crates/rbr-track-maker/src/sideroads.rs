@@ -9,13 +9,15 @@ use rbr_btb_writer::road::Line;
 /// The collision strip lies this far over the surface in its middle columns and on it at the edges, so a wheel meets no
 /// step: the drawn ribbon's 2 cm would be one.
 const LIFT: f64 = 0.01;
+/// The stub starts this far inside the stage road's paved edge (`osmroads::side_roads`); its collision starts at the edge.
+const OVERLAP: f64 = 0.6;
 /// The first metre of a stub is sunk under the stage road's own ribbon, so the two never z-fight.
 const SINK: f64 = 1.;
 
 /// Each side grows by [`FLARE`] metres at the mouth, back to nothing over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow
 /// by the share [`TAPER`] (the stub ends where OSM's data and the stage's ground do, not where the road does).
-const FLARE: f64 = 0.8;
-const FLARE_LENGTH: f64 = 6.;
+const FLARE: f64 = 1.5;
+const FLARE_LENGTH: f64 = 8.;
 const TAPER_LENGTH: f64 = 10.;
 const TAPER: f64 = 0.5;
 
@@ -78,6 +80,11 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             }
         }
         for t in &triangles {
+            // The collision starts at the stage road's edge: the first stretch lies under the road's own surface.
+            let along = t.pos.iter().map(|p| (p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1]).sum::<f64>() / 3.;
+            if along < OVERLAP {
+                continue;
+            }
             let mut c = *t;
             for (p, uv) in c.pos.iter_mut().zip(&t.uv) {
                 let edge = uv[0] <= 1e-4 || uv[0] >= 1. - 1e-4;

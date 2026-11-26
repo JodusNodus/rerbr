@@ -1606,6 +1606,50 @@ mod tests {
     }
 
     #[test]
+    fn a_side_road_lies_on_the_surface_with_the_road_id_and_no_step_at_its_edges() {
+        let mut line = hairpin();
+        for p in &mut line.points {
+            p[2] = plane(p[0], p[1]).unwrap();
+        }
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
+        let grid = Grid::new(fine.iter().collect(), 4.);
+        // A 4 m wide side road leaving the first straight northwards from its edge at x = X0 + 100.
+        let points: Vec<[f64; 2]> = (0..=45).map(|k| [X0 + 100., Y0 + 2.5 + f64::from(k)]).collect();
+        let road = crate::osmroads::SideRoad { way: 1, class: "residential".into(), points, width: 4., shift: 0. };
+        let drawn = crate::sideroads::build(&[road], &line, &grid, UV_PERIOD, 7);
+        assert!(
+            drawn.drawn.len() > 80
+                && drawn.collision.len() + 4 >= drawn.drawn.len()
+                && drawn.collision.len() < drawn.drawn.len()
+        );
+        assert!(drawn.collision.iter().all(|t| t.material == Some(7)));
+        for t in &drawn.collision {
+            for p in &t.pos {
+                let lift = p[2] - plane(p[0], p[1]).unwrap();
+                assert!((-1e-6..=0.0101).contains(&lift), "the strip is 0-1 cm over the surface: {lift}");
+            }
+        }
+        // Drawn: 2 cm over the surface beyond the sunk first metre, which lies at the surface.
+        for t in &drawn.drawn {
+            for p in t.pos {
+                let lift = p[2] - plane(p[0], p[1]).unwrap();
+                assert!(lift > -1e-6 && lift < 0.0201, "{lift}");
+                if p[1] > Y0 + 2.5 + 1.5 {
+                    assert!((lift - 0.02).abs() < 1e-3, "{lift}");
+                }
+            }
+        }
+        // It narrows towards its end and flares at its mouth.
+        let width_at = |y: f64| {
+            let xs: Vec<f64> =
+                drawn.drawn.iter().flat_map(|t| t.pos).filter(|p| (p[1] - y).abs() < 0.01).map(|p| p[0]).collect();
+            xs.iter().copied().fold(f64::MIN, f64::max) - xs.iter().copied().fold(f64::MAX, f64::min)
+        };
+        let (mouth, middle, end) = (width_at(Y0 + 3.5), width_at(Y0 + 25.5), width_at(Y0 + 47.5));
+        assert!(mouth > middle + 0.5 && end < middle - 0.5 && (middle - 4.).abs() < 0.05, "{mouth} {middle} {end}");
+    }
+
+    #[test]
     fn a_shifted_road_lies_about_its_middle_in_the_ribbon_and_on_the_collision() {
         let line = Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![2.; 41]);
         let shift = Line { width: vec![1.5; 41], ..line.clone() };
