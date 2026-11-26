@@ -16,6 +16,29 @@ created), a third front end on `rbr-btb-writer` beside `rbr-ac-tracks` and `rbr-
 - A Python step is allowed for classifiers. It only writes masks into the bake; the Rust build reads masks and runs no ML.
 - Network fetching sits behind a feature or binary: the core crate has no network dependency.
 
+## Sources (verified 2026-11-26, Chevron)
+
+- Stage: Spa Rally 2024 SS13/SS15 Chevron, 13.67 km, start just past Chevron's square, through Chession, the Lienne
+  valley and Rahier to the Xhierfomont hairpins (sparally.com, L'Avenir). Area about lon 5.72-5.79, lat 50.37-50.42
+  (Nominatim). The 2025 edition is a different 14.35 km route (Oufny, Neuville, Moulin de Rahier). The exact line is
+  not verified: rally-maps.com refuses automated fetches and its data is theirs.
+- Terrain: SPW "Relief de la Wallonie - MNT 2021-2022", 0.5 m, ground points only, CC BY 4.0. SPW serves it only as
+  GeoTIFF per province (tens of GB) or rendered MapServer images (no raw values, no WCS/ImageServer). Mapterhorn
+  republishes it (source `bewallonie`, CC-BY 4.0) as Terrarium WebP PMTiles with HTTP range support: Chevron is in
+  `https://download.mapterhorn.com/6-33-21.pmtiles` (z13-18). A 1 km box at z17 (0.38 m px, 6x6 tiles of 512) fetched
+  in 7 s; heights 200.7-359.2 m; the hillshade shows road cuts, ditches, field edges and buildings, and a cross-section
+  shows a 3-4 m road bench with its ditch about 0.35 m deep.
+- Point cloud: SPW "Nuage de points LIDAR 2021-2022", LAZ, EPSG:3812, 6.8 pts/m², 500 m tiles, CC BY 4.0, own classes
+  (0 unclassified incl. cars, 1 off-ground/buildings, 2 ground, 4 high vegetation, 9 water, 10 bridge, 15 power line).
+  Download only as province zips (Liège 222.5 GB); the server ignores Range (a range request streams the whole file).
+  Per-area: the geoportal's custom download (emailed within 48 h). Needed for intensity and canopy; not for the terrain.
+- Orthophotos: SPW "Orthophotos 2023 Été", 25 cm, 27 May-25 June 2023, CC BY 4.0. `IMAGERIE/ORTHO_2023_ETE/MapServer/export`
+  returns a 4000 px JPEG for a 1 km box (bboxSR 4326, imageSR 3812). Campaigns 2024, 2025 spring and summer exist too,
+  licences not checked. The "dernière campagne" service is under SPW's web-service terms, not CC BY.
+- OSM (Overpass, the main server gave 502, kumi mirror worked): 1262 highway ways in the area, every village named;
+  6 of about 309 public-road ways carry `width`, about half lack `surface`: width comes from LiDAR and ortho.
+- Credit lines: "Service public de Wallonie (SPW) - <dataset> (<date>)", "© OpenStreetMap contributors", Mapterhorn.
+
 ## Project folder
 
 `stage.json` (name, CRS, waypoints, bbox, sources with hashes and licences), `sources/` (LAZ, DTM, ortho, OSM),
