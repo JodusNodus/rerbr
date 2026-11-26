@@ -16,15 +16,22 @@ use std::path::{Path, PathBuf};
 
 /// The credit the models owe: Poly Haven's CC0 models and the people named in each folder's `SOURCE.json`.
 pub const CREDIT: &str =
-    "Trees: Poly Haven (CC0): fir_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02 by Rico Cilliers";
+    "Trees: Poly Haven (CC0): fir_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02 and shrub_02 by Rico \
+Cilliers";
 
 /// Models by kind, each `<folder>/<node>` of the assets directory (`<folder>/<folder>_1k.gltf`).
 pub const CONIFERS: [&str; 3] =
     ["fir_tree_01/fir_tree_01_a_LOD0", "fir_tree_01/fir_tree_01_b_LOD0", "fir_tree_01/fir_tree_01_c_LOD0"];
 pub const BROADLEAVES: [&str; 1] = ["tree_small_02/tree_small_02_LOD0"];
+/// Shrubs, drawn as cards only (a few hundred to thousands of triangles a model, a stage has thousands of them); a model
+/// folder missing from the assets is skipped, and the shrubs go undrawn.
+pub const SHRUBS: [&str; 4] =
+    ["shrub_02/shrub_02_a", "shrub_02/shrub_02_b", "shrub_02/shrub_02_c", "shrub_02/shrub_02_d"];
 
 /// A tree's width as a multiple of its model's at the same height: the crown's, kept within this.
 pub const WIDTH_RANGE: (f64, f64) = (0.7, 1.4);
+/// A shrub's: bushes are wider than their model.
+pub const SHRUB_WIDTH_RANGE: (f64, f64) = (0.8, 2.);
 /// The most a hash changes a tree's width, either way.
 const WIDTH_JITTER: f64 = 0.05;
 /// Vertices in a part: indices are 16 bits.
@@ -41,6 +48,7 @@ const BRIGHTNESS: f32 = 1.;
 /// dull olive to brown).
 pub const GRADE_CONIFER: [f32; 3] = [0.42, 0.50, 0.46];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
+pub const GRADE_SHRUB: [f32; 3] = [0.55, 0.62, 0.45];
 
 /// `atlas` with each colour channel times `gain` (alpha kept).
 pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
@@ -221,14 +229,23 @@ fn near_path(cache: &Path, key: &str) -> PathBuf {
 /// Model `key` (`<folder>/<node>`) from `assets`: its cards and its near model, each from `cache` when it is there, else
 /// made from the glTF and saved.
 pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<Prototype, String> {
+    load(assets, cache, key, true, log)
+}
+
+/// The same with `with_near` false: the cards alone (no near model is made or read).
+fn load(assets: &Path, cache: &Path, key: &str, with_near: bool, log: &dyn Fn(&str)) -> Result<Prototype, String> {
     let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
     let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
     let stamp = cache_key(&path)?;
     let near_stamp = near_key(&stamp);
     let cards = restore(cache, key, &stamp);
-    let near = std::fs::read(near_path(cache, key)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b));
+    let near = if with_near {
+        std::fs::read(near_path(cache, key)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
+    } else {
+        Some(Vec::new())
+    };
     if let (Some(mut p), Some(near)) = (cards.clone(), near.clone()) {
-        log(&format!("tree model {key}: cards and near model from the cache"));
+        log(&format!("tree model {key}: cards{} from the cache", if with_near { " and near model" } else { "" }));
         p.parts = near;
         return Ok(p);
     }
@@ -277,8 +294,9 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
     let variant = (h % models.len() as u64) as usize;
     let (height, span) = models[variant];
     let size = t.height / height;
-    let width = (2. * t.crown_radius / (span * size)).clamp(WIDTH_RANGE.0, WIDTH_RANGE.1)
-        * (1. + WIDTH_JITTER * (2. * unit(24) - 1.));
+    let range = if t.kind == Kind::Shrub { SHRUB_WIDTH_RANGE } else { WIDTH_RANGE };
+    let width =
+        (2. * t.crown_radius / (span * size)).clamp(range.0, range.1) * (1. + WIDTH_JITTER * (2. * unit(24) - 1.));
     (variant, size, width, unit(8) * std::f64::consts::TAU)
 }
 
@@ -291,6 +309,11 @@ impl Models {
         {
             for key in keys {
                 models.add(kind, key, graded(load_prototype(assets, cache, key, log)?, gain));
+            }
+        }
+        for key in SHRUBS {
+            if assets.join(key.split('/').next().unwrap_or_default()).is_dir() {
+                models.add(Kind::Shrub, key, graded(load(assets, cache, key, false, log)?, GRADE_SHRUB));
             }
         }
         Ok(models)
@@ -314,11 +337,15 @@ impl Models {
     /// model is dropped too.
     pub fn place(&self, trees: &[TreePlacement], ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<Placed<'_>> {
         let by_kind = |kind| self.entries.iter().filter(move |e| e.kind == kind).collect::<Vec<_>>();
-        let (conifers, broadleaves) = (by_kind(Kind::Conifer), by_kind(Kind::Broadleaf));
+        let (conifers, broadleaves, shrubs) = (by_kind(Kind::Conifer), by_kind(Kind::Broadleaf), by_kind(Kind::Shrub));
         trees
             .iter()
             .filter_map(|t| {
-                let candidates = if t.kind == Kind::Conifer { &conifers } else { &broadleaves };
+                let candidates = match t.kind {
+                    Kind::Conifer => &conifers,
+                    Kind::Broadleaf => &broadleaves,
+                    Kind::Shrub => &shrubs,
+                };
                 if candidates.is_empty() {
                     return None;
                 }
@@ -343,6 +370,7 @@ pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
             let kind = match t["kind"].as_str() {
                 Some("conifer") => Kind::Conifer,
                 Some("broadleaf") => Kind::Broadleaf,
+                Some("shrub") => Kind::Shrub,
                 other => return Err(format!("tree kind {other:?}")),
             };
             Ok(TreePlacement {

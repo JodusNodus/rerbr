@@ -207,6 +207,17 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   0.44 M model triangles; the viewer's frame statistics 1.72 M (at 400) and 2.61 M (at 2400) triangles against 0.56 M
   cards only at 2400: the renderer culls placements by their visibility cell, not each by distance. Near mean colour
   within 10 % of the cards' and the same grade; trunks are flat, bark relief is lost.
+- Undergrowth (`shrubs`, 2026-11-26; `trees` also writes kind `shrub` within `--shrub-reach` M, default 40, 0 for none): SPW's
+  class 4 starts about 2 m above ground (verge samples at route 3.0-12 km: 0-0.5 % of class 4 under 2 m, ~2-5 % at 2-4 m),
+  the 0.3-2.5 m returns are class 0 (unclassified): 0.1-0.6 per m² at 0.5-2.5 m beside the road, 25-65 % single returns (not
+  a discriminator), class 0 also holds cars, fences and wire at the road. Shrub = a seed on a 1 m grid whose 2 m disc holds >= 3 returns
+  (class 0 at 0.5-3 m; class 4 under 3 m only where none reaches 3.5 m within a metre), densest first, 2 m apart; dropped near
+  class 1/9 returns (3 m) and where the returns in 3 m run along a line (axis ratio > 4: fences, walls). Height the highest return within 1.5 m.
+  km 7.8-8.8: 2240 shrubs in 40 m (688 at >= 5 returns, too sparse beside the video's wall of scrub); whole stage 31 048. Drawn as cards only
+  (CC0 Poly Haven `shrub_02` a-d, willow-like, 1-2 m; `shrub_03/04` are 0.2-0.4 m sprigs, rejected), 8 triangles each, width 0.8-2x the model's:
+  km 7.8-8.8 +18 k drawn (319 k -> 337 k); whole stage +249 k (1.625 M -> 1.874 M); frame statistics per view +4 k (400, 2400) to +71 k (full stage,
+  at 6000). Shots (400, 2400 km stage, 400/3000/6000 full): scrub on the cut banks and verge, willow-like, dark olive; the video's understory
+  is denser (hedge wall under the crowns). Unverified: cars on the verge, hedge walls in villages (whole stage), the game's own lighting.
 
 ## Pipeline
 

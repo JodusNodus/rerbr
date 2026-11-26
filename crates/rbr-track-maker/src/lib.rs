@@ -27,6 +27,7 @@ pub mod pmtiles;
 pub mod profile;
 pub mod road;
 pub mod route;
+pub mod shrubs;
 pub mod treemodel;
 pub mod trees;
 pub mod treeset;

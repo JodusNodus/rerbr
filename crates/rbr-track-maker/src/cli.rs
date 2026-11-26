@@ -32,12 +32,13 @@ folder. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) 
 ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>).
 
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
-         [--road-half-width M] [--smooth M]
+         [--road-half-width M] [--shrub-reach M] [--smooth M]
 
 trees finds the trees within --half-width M (default 150) of the route's FROM..TO stretch in SPW's LiDAR tiles
 (*.laz in DIR, EPSG:3812) and writes them as JSON: crown centre e, n (EPSG:3812), ground_z, height, crown_radius and
 kind (conifer or broadleaf) each. Trees whose centre is within --road-half-width + 1 m (default 4.5 + 1) of the route
-are dropped. Heights are above the tiles' own ground points. A summary goes to stderr.";
+are dropped. Heights are above the tiles' own ground points. Shrubs (kind shrub: bushes, hedges and scrub of 0.5-3 m
+from the returns under the trees' 3 m) are found within --shrub-reach M (default 40, 0 for none) of the route. A summary goes to stderr.";
 
 /// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
 const VISTA_ZOOM: u8 = 13;
@@ -75,6 +76,7 @@ struct BuildArgs {
     lidar: Option<PathBuf>,
     half_width: Option<f64>,
     road_half_width: Option<f64>,
+    shrub_reach: Option<f64>,
     route: Option<PathBuf>,
     from: Option<f64>,
     to: Option<f64>,
@@ -116,6 +118,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--lidar" => a.lidar = Some(value.into()),
             "--half-width" => a.half_width = Some(number(&value)?),
             "--road-half-width" => a.road_half_width = Some(number(&value)?),
+            "--shrub-reach" => a.shrub_reach = Some(number(&value)?),
             "--out" => a.out = Some(value.into()),
             "--width" => a.width = Some(number(&value)?),
             "--smooth" => a.smooth = Some(number(&value)?),
@@ -340,7 +343,8 @@ fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     if tiles.is_empty() {
         return Err(format!("no .laz tiles in {}", dir.display()));
     }
-    let trees = trees::place(&tiles, &line, half, road_half, None, &|m| eprintln!("{m}"))?;
+    let trees =
+        trees::place(&tiles, &line, half, road_half, a.shrub_reach.unwrap_or(40.), None, &|m| eprintln!("{m}"))?;
     eprintln!("{}", summary(&trees, &line, half));
     let json: Vec<serde_json::Value> = trees
         .iter()
@@ -363,15 +367,19 @@ fn round(v: f64, decimals: i32) -> f64 {
 fn summary(trees: &[trees::TreePlacement], line: &[[f64; 2]], half: f64) -> String {
     let length: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
     let hectares = length * 2. * half / 10_000.;
+    let count = |k| trees.iter().filter(|t| t.kind == k).count();
+    let shrubs = count(trees::Kind::Shrub);
+    let trees: Vec<_> = trees.iter().filter(|t| t.kind != trees::Kind::Shrub).collect();
     let mut heights: Vec<f64> = trees.iter().map(|t| t.height).collect();
     heights.sort_by(f64::total_cmp);
     let pct = |p: f64| heights.get(((heights.len() as f64 - 1.) * p).round() as usize).copied().unwrap_or(0.);
     let count = |k| trees.iter().filter(|t| t.kind == k).count();
     format!(
-        "{} trees ({} conifer, {} broadleaf), {:.0} per ha over {:.1} ha; height p10 {:.1} p50 {:.1} p90 {:.1} max {:.1} m",
+        "{} trees ({} conifer, {} broadleaf) and {} shrubs, {:.0} per ha over {:.1} ha; height p10 {:.1} p50 {:.1} p90 {:.1} max {:.1} m",
         trees.len(),
         count(trees::Kind::Conifer),
         count(trees::Kind::Broadleaf),
+        shrubs,
         trees.len() as f64 / hectares.max(1e-9),
         hectares,
         pct(0.1),

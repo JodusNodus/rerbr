@@ -16,6 +16,7 @@
 //!   leaf-off: a deciduous crown lets pulses through, a conifer's returns come from the crown. Threshold
 //!   [`BROADLEAF_GROUND_SHARE`].
 use crate::lidar::{self, Point};
+use crate::shrubs;
 use std::path::PathBuf;
 
 /// Trees under this height (m) are not placed.
@@ -32,12 +33,14 @@ pub const CELL: f64 = 0.5;
 const GROUND_CELL: f64 = 2.;
 /// Size of the blocks a corridor is processed in (m) and the margin read around each.
 const BLOCK: f64 = 250.;
-const MARGIN: f64 = 15.;
+pub const MARGIN: f64 = 15.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Conifer,
     Broadleaf,
+    /// Low vegetation of 0.5-3 m (`shrubs`).
+    Shrub,
 }
 
 impl Kind {
@@ -45,6 +48,7 @@ impl Kind {
         match self {
             Kind::Conifer => "conifer",
             Kind::Broadleaf => "broadleaf",
+            Kind::Shrub => "shrub",
         }
     }
 }
@@ -66,38 +70,38 @@ fn window_radius(h: f32) -> f32 {
 }
 
 /// A grid of `nx` x `ny` cells of `cell` metres whose south-west corner is `(e0, n0)`; row 0 is the south.
-struct Grid {
-    e0: f64,
-    n0: f64,
-    cell: f64,
-    nx: usize,
-    ny: usize,
+pub(crate) struct Grid {
+    pub e0: f64,
+    pub n0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub ny: usize,
 }
 
 impl Grid {
-    fn new(area: [f64; 4], cell: f64) -> Grid {
+    pub fn new(area: [f64; 4], cell: f64) -> Grid {
         let nx = ((area[2] - area[0]) / cell).ceil() as usize;
         let ny = ((area[3] - area[1]) / cell).ceil() as usize;
         Grid { e0: area[0], n0: area[1], cell, nx, ny }
     }
-    fn index(&self, e: f64, n: f64) -> Option<usize> {
+    pub fn index(&self, e: f64, n: f64) -> Option<usize> {
         let (x, y) = ((e - self.e0) / self.cell, (n - self.n0) / self.cell);
         (x >= 0. && y >= 0. && (x as usize) < self.nx && (y as usize) < self.ny)
             .then(|| y as usize * self.nx + x as usize)
     }
-    fn centre(&self, i: usize) -> (f64, f64) {
+    pub fn centre(&self, i: usize) -> (f64, f64) {
         (self.e0 + ((i % self.nx) as f64 + 0.5) * self.cell, self.n0 + ((i / self.nx) as f64 + 0.5) * self.cell)
     }
 }
 
 /// The ground from class-2 points: cell means, holes filled by averaging their neighbours, bilinear.
-struct Ground {
+pub(crate) struct Ground {
     grid: Grid,
     z: Vec<f32>,
 }
 
 impl Ground {
-    fn new(points: &[Point], area: [f64; 4]) -> Option<Ground> {
+    pub fn new(points: &[Point], area: [f64; 4]) -> Option<Ground> {
         let grid = Grid::new(area, GROUND_CELL);
         let mut sum = vec![0f32; grid.nx * grid.ny];
         let mut count = vec![0u32; grid.nx * grid.ny];
@@ -138,7 +142,7 @@ impl Ground {
         Some(Ground { grid, z })
     }
 
-    fn height(&self, e: f64, n: f64) -> f64 {
+    pub fn height(&self, e: f64, n: f64) -> f64 {
         let g = &self.grid;
         let x = ((e - g.e0) / g.cell - 0.5).clamp(0., (g.nx - 1) as f64);
         let y = ((n - g.n0) / g.cell - 0.5).clamp(0., (g.ny - 1) as f64);
@@ -460,12 +464,13 @@ pub fn off_road(trees: Vec<TreePlacement>, line: &[[f64; 2]], road_half_width: f
 
 /// The trees within `half_width` of `line` (EPSG:3812 points) from the LAZ `tiles`, off the road (see [`off_road`]).
 /// The corridor is processed in 250 m blocks, reading a tile when a block first needs it and dropping it once none
-/// after does. Heights are above the tiles' own ground; `fallback` is used in blocks without any.
+/// after does. Shrubs (`shrubs`) are kept within `shrub_reach` of the line, none for 0. Heights are above the tiles' own ground; `fallback` is used in blocks without any.
 pub fn place(
     tiles: &[PathBuf],
     line: &[[f64; 2]],
     half_width: f64,
     road_half_width: f64,
+    shrub_reach: f64,
     fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
     log: &dyn Fn(&str),
 ) -> Result<Vec<TreePlacement>, String> {
@@ -517,13 +522,16 @@ pub fn place(
             points.extend(tile.iter().filter(|p| p.e >= area[0] && p.e < area[2] && p.n >= area[1] && p.n < area[3]));
         }
         all.extend(detect(&points, *block, fallback));
+        if shrub_reach > 0. {
+            all.extend(shrubs::detect(&points, *block, MARGIN, fallback));
+        }
         for (t, extent) in extents.iter().enumerate() {
             if !blocks[k + 1..].iter().any(|b| touches(extent, b)) {
                 loaded[t] = None;
             }
         }
     }
-    all.retain(|t| distance_to(line, t.e, t.n) <= half_width);
+    all.retain(|t| distance_to(line, t.e, t.n) <= if t.kind == Kind::Shrub { shrub_reach } else { half_width });
     Ok(off_road(all, line, road_half_width))
 }
 
