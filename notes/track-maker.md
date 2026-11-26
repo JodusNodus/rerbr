@@ -309,6 +309,28 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   (draws 1145 to 1606 at 400: more materials). Shots: yellow, orange and olive broadleaves, spruce and pine stands, crowns to
   mid-height; the video's forest is still denser and duller (the render's sun is bright, the video's sky overcast).
 
+- Buildings (`osm`, `buildings`; `build --buildings osm|osm+lidar --lidar DIR [--building-reach M]`, 2026-11-26): OSM ways and
+  single-outer relations tagged `building` from Overpass (GET, User-Agent `rerbr-track-maker`, 1 km squares of the stage frame within the
+  reach, default 200 m = the ground's reach; kept as `<cache>/osm/buildings_<E>_<N>.json`, retried on 502; ODbL credit in the
+  stage's comment and `tm-build.json`). Heights and roofs from the class 1 returns inside each footprint (kept within the reach
+  of the line; class 2 near the footprints only for a ground check): the stage's ground is the LiDAR's (median class 2 minus
+  stage ground +0.00 m over 352 buildings). Roof fit per footprint: `z = top - k|d - c|` over each axis of the least rectangle (ridge
+  offset c searched +-0.25 of the half width), gabled when its residual is under 0.6 of a flat roof's, slope 0.12-1.6 and
+  ridge over eaves 0.8 m; else flat at the median. Under 6 returns or 0.15 per m2: OSM `height`/`building:levels`/`roof:shape`, else
+  3 m (under 60 m2) or 5.2 m, gabled when long. Walls: feet 0.5 m under the bare ground at every point (3 m steps),
+  tops on the roof (gable ends peak). Drawn in one palette texture (6 roof tints x 16 lightnesses, 24 wall colours; roof from the
+  ortho's mean inside the footprint, 0.75 x lightness, half chroma: snapping the sky-tinted blue-grey of metal roofs to an RGB cube
+  gave teal and navy), one mesh per 128 m cell, LOD to 1500 m. Walls and roofs of buildings with a point within 30 m of the
+  line collide (ground surface id). A footprint within half the road's width + 1 m of the line is dropped (OSM and the fitted road disagree).
+  `osm+lidar` adds rectangles for class 1 clusters beyond 3 m of every footprint (1 m cells with 3+ returns, 2.2-25 m over
+  ground, 16+ cells, filling 0.55 of their least rectangle; walls take the colour seen from above): these are mostly sheds
+  and silage-bale stacks. Trees and shrubs within 1.5 m of a footprint are dropped at build time. Whole stage (0.06-13.55 km): 306 OSM
+  footprints, 293 drawn (14 dropped for the road), 60 clusters of which 59 drawn, 352 buildings (210 gabled, 142 flat, 14 of default
+  height), 110 colliding, 14 776 triangles (1 908 974 to 1 922 646 drawn); 138 trees and shrubs dropped; collision cells largest
+  38 673 corners. Autopilot (`--car 2 --top-speed 25`) finishes in 901.4 s as before; probe creases p99 0.88/0.85 deg as before.
+  Not done: courtyards (relation inner rings), hip roofs, eave overhang, windows, chimneys, hay bales as such, buildings past
+  the ground's 150-200 m (vista terrain differs from the DEM there by up to a metre: the plinth covers some).
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and
@@ -364,7 +386,7 @@ viewpoint shots (`preview::viewpoints`).
 ## Open
 
 - Road roughness: LiDAR does not resolve bumps under about 0.5 m, so the spectrum is a tuned parameter.
-- Assets: no game or community assets may be used; trees are CC0 Poly Haven models kept outside git (not yet props or buildings).
+- Assets: no game or community assets may be used; trees are CC0 Poly Haven models kept outside git; buildings are flat colours from a palette (no textures yet).
 - Ground colour: flat green; the 2023 orthophoto (25 cm) or a classification of it should colour the ground and the
   vista. Trees and buildings: canopy height needs SPW's point cloud or MNH (custom download only).
 - Bridges: a texture on the slab and parapets (stone, green railing), water under them, an arch's shape; smaller
