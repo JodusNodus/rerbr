@@ -1,0 +1,165 @@
+//! SPW "Orthophotos 2023 Été" (25 cm, CC BY 4.0) as the colour of the drawn ground. The service's ArcGIS MapServer
+//! exports any rectangle in EPSG:3812, the stage's own frame, so a cell's world rectangle is exactly the export's
+//! bbox. Images are cached as PNG under `<cache>/ortho/<metres per pixel>/<E0>_<N0>_<side>.png`; a cached image is
+//! never fetched again.
+use std::path::{Path, PathBuf};
+
+/// The credit line the licence asks for.
+pub const CREDIT: &str = "Service public de Wallonie (SPW) - Orthophotos 2023 Été (2024-01-26)";
+
+const EXPORT: &str = "https://geoservices.wallonie.be/arcgis/rest/services/IMAGERIE/ORTHO_2023_ETE/MapServer/export";
+
+/// The service refuses sizes over 4096 px.
+const MAX_PIXELS: u32 = 4096;
+
+/// A decoded image: width, height, RGBA rows from the top (north).
+pub type Image = (u32, u32, Vec<u8>);
+
+/// The export request of the square of `side` metres with south-west corner `(e0, n0)` at `pixels` per side.
+pub fn export_url(e0: f64, n0: f64, side: f64, pixels: u32) -> String {
+    format!(
+        "{EXPORT}?bbox={e0},{n0},{},{}&bboxSR=3812&imageSR=3812&size={pixels},{pixels}&format=png24&f=image",
+        e0 + side,
+        n0 + side
+    )
+}
+
+/// Where the image of that rectangle is cached.
+pub fn cache_path(cache: &Path, e0: f64, n0: f64, side: f64, pixels: u32) -> PathBuf {
+    let size = side / f64::from(pixels);
+    cache.join("ortho").join(format!("{size}")).join(format!("{e0}_{n0}_{side}.png"))
+}
+
+/// PNG bytes (RGB or RGBA, 8 bit) as RGBA.
+pub fn decode(bytes: &[u8]) -> Result<Image, String> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|e| format!("png: {e}"))?;
+    let mut data = vec![0; reader.output_buffer_size().ok_or("png: too large")?];
+    let info = reader.next_frame(&mut data).map_err(|e| format!("png: {e}"))?;
+    if info.bit_depth != png::BitDepth::Eight {
+        return Err("png: not 8 bit".into());
+    }
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => data[..info.buffer_size()].to_vec(),
+        png::ColorType::Rgb => {
+            data[..info.buffer_size()].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
+        }
+        other => return Err(format!("png: unexpected colour type {other:?}")),
+    };
+    Ok((info.width, info.height, rgba))
+}
+
+#[cfg(feature = "fetch")]
+fn download(url: &str) -> Result<Vec<u8>, String> {
+    let mut response = ureq::get(url)
+        .header("User-Agent", "rerbr-track-maker")
+        .call()
+        .map_err(|e| format!("ortho request failed: {e}"))?;
+    let bytes = response.body_mut().read_to_vec().map_err(|e| format!("read ortho body: {e}"))?;
+    // An error page is JSON or HTML, not a PNG.
+    if !bytes.starts_with(b"\x89PNG") {
+        return Err(format!(
+            "ortho export returned no image: {}",
+            String::from_utf8_lossy(&bytes[..bytes.len().min(200)])
+        ));
+    }
+    Ok(bytes)
+}
+
+#[cfg(not(feature = "fetch"))]
+fn download(_url: &str) -> Result<Vec<u8>, String> {
+    Err("fetching is not built in (feature `fetch`)".into())
+}
+
+/// The image of the rectangle, from the cache or else fetched (and cached through a temporary file). Whole metres
+/// only, so the cache names are exact.
+pub fn load(cache: &Path, e0: f64, n0: f64, side: f64, pixels: u32) -> Result<Image, String> {
+    if pixels == 0 || pixels > MAX_PIXELS || side <= 0. || [e0, n0, side].iter().any(|v| v.fract() != 0.) {
+        return Err(format!("ortho: bad rectangle {e0},{n0} side {side} at {pixels} px"));
+    }
+    let path = cache_path(cache, e0, n0, side, pixels);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            let bytes = download(&export_url(e0, n0, side, pixels))?;
+            let parent = path.parent().ok_or("ortho cache path has no parent")?;
+            std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+            let temporary = path.with_extension(format!("png.{}.tmp", std::process::id()));
+            std::fs::write(&temporary, &bytes).map_err(|e| format!("write {}: {e}", temporary.display()))?;
+            std::fs::rename(&temporary, &path).map_err(|e| format!("cache {}: {e}", path.display()))?;
+            bytes
+        }
+    };
+    let image = decode(&bytes)?;
+    if image.0 != pixels || image.1 != pixels {
+        return Err(format!("ortho: {} is {}x{}, expected {pixels}", path.display(), image.0, image.1));
+    }
+    Ok(image)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_export_asks_for_the_rectangle_in_the_stage_frame() {
+        let url = export_url(250_000., 100_128., 128., 256);
+        assert!(url.contains("bbox=250000,100128,250128,100256&bboxSR=3812&imageSR=3812&size=256,256&format=png24"));
+    }
+
+    #[test]
+    fn the_cache_path_names_the_resolution_corner_and_side() {
+        let path = cache_path(Path::new("/c"), 250_000., 100_128., 128., 256);
+        assert_eq!(path, Path::new("/c/ortho/0.5/250000_100128_128.png"));
+        assert_eq!(cache_path(Path::new("/c"), 0., 0., 512., 128), Path::new("/c/ortho/4/0_0_512.png"));
+    }
+
+    fn png_bytes(rgb: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, 2, 2);
+        encoder.set_color(if rgb { png::ColorType::Rgb } else { png::ColorType::Rgba });
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(if rgb {
+                &[1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6][..]
+            } else {
+                &[1, 2, 3, 9, 4, 5, 6, 9, 1, 2, 3, 9, 4, 5, 6, 9][..]
+            })
+            .unwrap();
+        writer.finish().unwrap();
+        out
+    }
+
+    #[test]
+    fn a_png_decodes_to_rgba() {
+        assert_eq!(decode(&png_bytes(true)).unwrap(), (2, 2, [1, 2, 3, 255, 4, 5, 6, 255].repeat(2)));
+        assert_eq!(decode(&png_bytes(false)).unwrap(), (2, 2, [1, 2, 3, 9, 4, 5, 6, 9].repeat(2)));
+        assert!(decode(b"nope").is_err());
+    }
+
+    #[test]
+    fn a_cached_image_loads_offline_and_a_wrong_size_is_refused() {
+        let dir = std::env::temp_dir().join(format!("rbr-ortho-{}", std::process::id()));
+        let path = cache_path(&dir, 1., 2., 4., 2);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, png_bytes(true)).unwrap();
+        assert_eq!(load(&dir, 1., 2., 4., 2).unwrap().2.len(), 16);
+        let wrong = cache_path(&dir, 1., 2., 4., 4);
+        std::fs::create_dir_all(wrong.parent().unwrap()).unwrap();
+        std::fs::write(wrong, png_bytes(true)).unwrap();
+        assert!(load(&dir, 1., 2., 4., 4).is_err());
+        assert!(load(&dir, 1.5, 2., 4., 2).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "network: SPW's service"]
+    fn the_service_returns_a_png_of_the_asked_size() {
+        let dir = std::env::temp_dir().join(format!("rbr-ortho-net-{}", std::process::id()));
+        let [e, n] = crate::geo::to_lambert(5.75, 50.4);
+        let (e, n) = ((e / 128.).floor() * 128., (n / 128.).floor() * 128.);
+        let image = load(&dir, e, n, 128., 256).unwrap();
+        assert_eq!((image.0, image.1), (256, 256));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

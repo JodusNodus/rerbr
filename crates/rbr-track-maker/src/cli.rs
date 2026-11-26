@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{dem::Dem, geo, profile, route};
+use crate::{dem::Dem, geo, ortho, profile, route};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -9,7 +9,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
-         [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--title TITLE]
+         [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--title TITLE]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -19,7 +19,8 @@ Belgian Lambert 2008 (EPSG:3812). The route's repeated points and reversals are 
 --smooth M (a Gaussian's sigma, default 2 m), every metre. The line is then moved onto the road the terrain shows (the
 flat bench across it) with the bench's width (`profile`), unless --no-fit; --width is the width where none is found
 (default 4.5 m). Beyond the 150 m of ground a draw-only vista runs out to --vista M from the line (default 3000, 0 for
-none), from the terrain at zoom 13. Output defaults to the player's tracks
+none), from the terrain at zoom 13. The ground is coloured from SPW's 2023 summer orthophotos (CC BY 4.0; 0.5 m per
+pixel near, 4 m in the vista, fetched and kept in DIR/ortho) unless --ortho off, which leaves it flat green. Output defaults to the player's tracks
 folder; --out DIR writes DIR/<name> (default TM_<route file stem>).";
 
 /// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
@@ -62,6 +63,7 @@ struct BuildArgs {
     zoom: Option<u8>,
     vista: Option<f64>,
     terrain: Option<String>,
+    ortho: Option<bool>,
     title: Option<String>,
 }
 
@@ -87,6 +89,13 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--zoom" => a.zoom = Some(value.parse().map_err(|_| format!("--zoom: not a zoom: {value}"))?),
             "--vista" => a.vista = Some(number(&value)?),
             "--terrain" => a.terrain = Some(value),
+            "--ortho" => {
+                a.ortho = Some(match value.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(format!("--ortho: on or off, not {value}")),
+                })
+            }
             "--title" => a.title = Some(value),
             _ => return Err(format!("unknown option {flag}; see --help")),
         }
@@ -203,12 +212,21 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let name = a.name.unwrap_or_else(|| format!("TM_{stem}"));
     let out = a.out.or_else(rbr_btb::player::tracks).ok_or("--out required without a player folder")?;
     let middle = wgs[wgs.len() / 2];
+    let image = |corner: [f64; 2], side: f64, pixels: u32| match ortho::load(&cache, corner[0], corner[1], side, pixels)
+    {
+        Ok(image) => Some(image),
+        Err(error) => {
+            eprintln!("ortho {:.0},{:.0}: {error}; flat ground there", corner[0], corner[1]);
+            None
+        }
+    };
     let input = Input {
         line,
         start: from - lo,
         finish: to - lo,
         ground: &ground,
         far_ground: far.is_some().then_some(&far_ground),
+        ground_image: a.ortho.unwrap_or(true).then_some((&image as build::GroundImage, ortho::CREDIT)),
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),

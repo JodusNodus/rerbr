@@ -37,6 +37,17 @@ const UV_PERIOD: f64 = 4.;
 const ROAD_COLOUR: [f32; 4] = [0.32, 0.32, 0.33, 1.];
 const GROUND_COLOUR: [f32; 4] = [0.30, 0.38, 0.20, 1.];
 
+/// Metres per pixel of the ground's colour: near ground (128 m tiles) and vista (512 m tiles).
+const NEAR_METRES_PER_PIXEL: f64 = 0.5;
+const VISTA_METRES_PER_PIXEL: f64 = 4.;
+/// Pixels of each ground image beyond its tile on every side, so faces that straddle a tile's edge and the filtering
+/// at it still find the picture.
+const IMAGE_MARGIN: u32 = 8;
+
+/// The picture of a square of ground: `(E0, N0)` its south-west corner, its side in metres and its pixels per side;
+/// width, height and RGBA rows from the north, `None` for none.
+pub type GroundImage<'a> = &'a (dyn Fn([f64; 2], f64, u32) -> Option<(u32, u32, Vec<u8>)> + Sync);
+
 /// What a stage is made from.
 pub struct Input<'a> {
     /// The road's centre line in the stage frame with its width per point; z is ignored (taken from `ground`).
@@ -48,6 +59,8 @@ pub struct Input<'a> {
     pub ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
     /// Coarser terrain over a wider box for the vista, `None` for none.
     pub far_ground: Option<&'a (dyn Fn(f64, f64) -> Option<f64> + Sync)>,
+    /// The ground's colour from imagery, `None` for flat green; and the credit line it owes.
+    pub ground_image: Option<(GroundImage<'a>, &'a str)>,
     pub title: String,
     /// What it was made from, for the provenance file.
     pub source: String,
@@ -102,6 +115,8 @@ pub struct Report {
     pub vista_triangles: usize,
     pub collision_triangles: usize,
     pub max_cell_vertices: usize,
+    /// Ground tiles that got an image of their own.
+    pub ground_images: usize,
 }
 
 /// Writes the stage to `options.out/options.name` through a staging folder: a failed or cancelled build leaves nothing,
@@ -478,6 +493,14 @@ fn vista_triangles(
     (out, size)
 }
 
+/// The side in metres of the picture of a ground tile and its margin: the tile grown by [`IMAGE_MARGIN`] pixels.
+fn image_rect(far: bool) -> (f64, f64) {
+    let (tile, per_pixel) =
+        if far { (SCENERY_CELL * 4., VISTA_METRES_PER_PIXEL) } else { (SCENERY_CELL, NEAR_METRES_PER_PIXEL) };
+    let margin = f64::from(IMAGE_MARGIN) * per_pixel;
+    (tile + 2. * margin, margin)
+}
+
 /// The settings: the sun and the renderer's own air, north the stage's +z.
 const SETTINGS_INI: &str =
     "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n";
@@ -586,6 +609,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
 
     // Drawn: the road ribbon (material 0), every band and ground face and the vista (material 1; the vista in tiles
     // of its own, as big), by scenery cell. Collision keeps the band's road ids.
+    // With ground images the tiles lie on world multiples of their side, so neighbouring pictures meet.
+    let aligned = if input.ground_image.is_some() { [0., 0.] } else { origin };
     let mut tiles = BTreeMap::<(bool, usize, (i64, i64)), Builder>::new();
     let drawn = [
         (0, false, ribbon.iter()),
@@ -597,8 +622,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for (material, far, triangles) in drawn {
         let size = if far { SCENERY_CELL * 4. } else { SCENERY_CELL };
         for t in triangles {
-            let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / size).floor() as i64;
-            tiles.entry((far, material, (cell(0), cell(1)))).or_default().add(t, None, origin, true);
+            let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
+            let cell = (cell(0), cell(1));
+            let mut t = *t;
+            if material == 1 && input.ground_image.is_some() {
+                // Planar over the tile's picture, row 0 north.
+                let (side, margin) = image_rect(far);
+                let (e0, n1) = (cell.0 as f64 * size - margin, (cell.1 + 1) as f64 * size + margin);
+                t.uv = t.pos.map(|p| [((p[0] - e0) / side) as f32, ((n1 - p[1]) / side) as f32]);
+            }
+            tiles.entry((far, material, cell)).or_default().add(&t, None, origin, true);
         }
     }
     let mut drawn_triangles = 0;
@@ -608,10 +641,27 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         materials::section(&mut sections, &name, &texture, false);
         names.push(name);
     }
-    for ((_, material, _), builder) in &tiles {
+    let mut ground_images = 0;
+    for ((far, material, cell), builder) in &tiles {
         control.check()?;
+        let mut name = &names[*material];
+        let own;
+        if let (1, Some((image, _))) = (material, input.ground_image) {
+            let size = if *far { SCENERY_CELL * 4. } else { SCENERY_CELL };
+            let (side, margin) = image_rect(*far);
+            let pixels = (side / if *far { VISTA_METRES_PER_PIXEL } else { NEAR_METRES_PER_PIXEL }) as u32;
+            let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
+            if let Some((w, h, rgba)) = image(corner, side, pixels) {
+                let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
+                own = format!("tm\\g{}_{}_{}", if *far { 'v' } else { 'n' }, cell.0, cell.1);
+                materials::section(&mut sections, &own, &texture, false);
+                names.push(own.clone());
+                name = &own;
+                ground_images += 1;
+            }
+        }
         let entries = format!("LODIn=0\nLODOut={FAR_REACH}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
-        mesh(&mut objects, builder, &names[*material], "identity", &entries)?;
+        mesh(&mut objects, builder, name, "identity", &entries)?;
         drawn_triangles += builder.triangles.len();
     }
     drop(tiles);
@@ -627,13 +677,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     write("materials.ini", ini::materials_ini(&names, &sections))?;
     write("mat.ini", ini::mat_ini(ids.len(), &maps))?;
     let length = input.finish - input.start;
+    let comment = match input.ground_image {
+        Some((_, credit)) => format!("Built locally from {}; ground colour: {credit}", input.source),
+        None => format!("Built locally from {}", input.source),
+    };
     let info = ini::TrackInfo {
         name: &input.title,
         physics,
         author: "OpenStreetMap contributors, SPW",
         version: "rbr-track-maker local build",
         length_km: length / 1000.,
-        comment: &format!("Built locally from {}", input.source),
+        comment: &comment,
         splashscreen: None,
         country: input.country,
         place: input.place,
@@ -657,7 +711,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "road_surface": options.road_surface, "ground_surface": options.ground_surface,
         "drawn_triangles": drawn_triangles, "vista_triangles": vista.len(), "collision_triangles": collision_triangles,
         "road_triangles": road.len(), "textures": textures, "pacenotes": called.len(),
-        "missing_ground_points": missing,
+        "missing_ground_points": missing, "ground_images": ground_images,
+        "ground_image_credit": input.ground_image.map(|(_, credit)| credit),
     });
     ini::write_provenance(folder, BUILD_FILE, &provenance)?;
     control.say("validating BTB collision cells");
@@ -671,6 +726,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         vista_triangles: vista.len(),
         collision_triangles,
         max_cell_vertices: stats.max_vertices,
+        ground_images,
     })
 }
 
@@ -729,6 +785,7 @@ mod tests {
             finish,
             ground,
             far_ground: None,
+            ground_image: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
@@ -897,5 +954,39 @@ mod tests {
         assert!(with.vista_triangles > 1000);
         assert_eq!(with.collision_triangles, without.collision_triangles);
         assert_eq!(with.drawn_triangles - without.drawn_triangles, with.vista_triangles);
+    }
+
+    #[test]
+    fn a_ground_image_gives_each_tile_its_own_texture_and_leaves_collision_alone() {
+        let asked = std::sync::Mutex::new(Vec::new());
+        let image = |corner: [f64; 2], side: f64, pixels: u32| {
+            asked.lock().unwrap().push((corner, side, pixels));
+            Some((pixels, pixels, vec![90; (pixels * pixels * 4) as usize]))
+        };
+        let far = |x: f64, y: f64| plane(x, y);
+        let run = |name: &str, with: bool| {
+            let options = Options { vista_half_width: 400., ..options(name) };
+            let mut i = input(&plane);
+            i.far_ground = Some(&far);
+            if with {
+                i.ground_image = Some((&image, "credit line"));
+            }
+            let report = build(&i, &options).unwrap();
+            let comment = std::fs::read_to_string(report.folder.join("track.ini")).unwrap();
+            let _ = std::fs::remove_dir_all(&options.out);
+            (report, comment)
+        };
+        let ((flat, _), (coloured, comment)) = (run("ortho-off", false), run("ortho-on", true));
+        assert_eq!(flat.ground_images, 0);
+        assert_eq!(coloured.collision_triangles, flat.collision_triangles);
+        assert_eq!(coloured.vista_triangles, flat.vista_triangles);
+        assert!(coloured.ground_images > 4 && comment.contains("ground colour: credit line"));
+        // Near tiles: 128 m + 2 x 4 m at 0.5 m per pixel; vista: 512 m + 2 x 32 m at 4 m, on multiples of the tile.
+        for (corner, side, pixels) in asked.lock().unwrap().iter() {
+            let (tile, margin) = if *pixels == 144 { (512., 32.) } else { (128., 4.) };
+            assert_eq!(*side, tile + 2. * margin);
+            assert!((*pixels == 272 && tile == 128.) || *pixels == 144);
+            assert!(((corner[0] + margin) % tile).abs() < 1e-9 && ((corner[1] + margin) % tile).abs() < 1e-9);
+        }
     }
 }
