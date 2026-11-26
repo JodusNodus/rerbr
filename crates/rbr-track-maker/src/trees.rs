@@ -1,0 +1,542 @@
+//! Trees from the point cloud: a canopy height model, its tops, their crowns and kinds.
+//!
+//! - Ground: the block's own class-2 points, the mean of each 2 m cell, holes filled from their neighbours, sampled
+//!   bilinearly. Where a block has none, the caller's fallback ground (the terrain model) is used.
+//! - Canopy height model (CHM) on a 0.5 m grid: the highest class-4 point of a cell minus the ground, closed over
+//!   1 m (leaf-off crowns are full of holes) and smoothed by two binomial passes.
+//! - Tops: local maxima of the CHM at least [`MIN_HEIGHT`] high that are the highest within a window growing with their
+//!   height, diameter 2.51503 + 0.00901 h² metres (variable window filter, Popescu & Wynne 2004, "Seeing the trees in
+//!   the forest", Photogrammetric Engineering & Remote Sensing 70(5); their coefficients for pine).
+//! - Crown: the pixels that climb (steepest ascent, a watershed of the inverted CHM) to the top, or to a local maximum
+//!   the window rejected in its favour, at least [`CROWN_FRACTION`] of the top's height, within twice the window's
+//!   radius; the radius is that of the disc of equal area.
+//! - Kind: the share of the returns within the crown's disc that are ground (class 2, against class 4). The flights are
+//!   leaf-off: a deciduous crown lets pulses through, a conifer's returns come from the crown. Threshold
+//!   [`BROADLEAF_GROUND_SHARE`].
+use crate::lidar::{self, Point};
+use std::path::PathBuf;
+
+/// Trees under this height (m) are not placed.
+pub const MIN_HEIGHT: f32 = 3.;
+/// A crown pixel is at least this share of the top's height.
+pub const CROWN_FRACTION: f32 = 0.3;
+/// At or above this share of ground returns inside the crown the tree is a broadleaf.
+pub const BROADLEAF_GROUND_SHARE: f32 = 0.25;
+/// CHM cell (m).
+pub const CELL: f64 = 0.5;
+/// Ground cell (m).
+const GROUND_CELL: f64 = 2.;
+/// Size of the blocks a corridor is processed in (m) and the margin read around each.
+const BLOCK: f64 = 250.;
+const MARGIN: f64 = 15.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Conifer,
+    Broadleaf,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Conifer => "conifer",
+            Kind::Broadleaf => "broadleaf",
+        }
+    }
+}
+
+/// One tree: crown centre (EPSG:3812), ground height there, tree height above it, crown radius.
+#[derive(Clone, Copy, Debug)]
+pub struct TreePlacement {
+    pub e: f64,
+    pub n: f64,
+    pub ground_z: f64,
+    pub height: f64,
+    pub crown_radius: f64,
+    pub kind: Kind,
+}
+
+/// Window radius (m) of a top of height `h` (Popescu & Wynne 2004).
+fn window_radius(h: f32) -> f32 {
+    (2.51503 + 0.00901 * h * h) / 2.
+}
+
+/// A grid of `nx` x `ny` cells of `cell` metres whose south-west corner is `(e0, n0)`; row 0 is the south.
+struct Grid {
+    e0: f64,
+    n0: f64,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+}
+
+impl Grid {
+    fn new(area: [f64; 4], cell: f64) -> Grid {
+        let nx = ((area[2] - area[0]) / cell).ceil() as usize;
+        let ny = ((area[3] - area[1]) / cell).ceil() as usize;
+        Grid { e0: area[0], n0: area[1], cell, nx, ny }
+    }
+    fn index(&self, e: f64, n: f64) -> Option<usize> {
+        let (x, y) = ((e - self.e0) / self.cell, (n - self.n0) / self.cell);
+        (x >= 0. && y >= 0. && (x as usize) < self.nx && (y as usize) < self.ny)
+            .then(|| y as usize * self.nx + x as usize)
+    }
+    fn centre(&self, i: usize) -> (f64, f64) {
+        (self.e0 + ((i % self.nx) as f64 + 0.5) * self.cell, self.n0 + ((i / self.nx) as f64 + 0.5) * self.cell)
+    }
+}
+
+/// The ground from class-2 points: cell means, holes filled by averaging their neighbours, bilinear.
+struct Ground {
+    grid: Grid,
+    z: Vec<f32>,
+}
+
+impl Ground {
+    fn new(points: &[Point], area: [f64; 4]) -> Option<Ground> {
+        let grid = Grid::new(area, GROUND_CELL);
+        let mut sum = vec![0f32; grid.nx * grid.ny];
+        let mut count = vec![0u32; grid.nx * grid.ny];
+        for p in points.iter().filter(|p| p.class == lidar::GROUND) {
+            if let Some(i) = grid.index(p.e, p.n) {
+                sum[i] += p.z;
+                count[i] += 1;
+            }
+        }
+        if count.iter().all(|&c| c == 0) {
+            return None;
+        }
+        let mut z: Vec<f32> =
+            sum.iter().zip(&count).map(|(&s, &c)| if c > 0 { s / c as f32 } else { f32::NAN }).collect();
+        while z.iter().any(|v| v.is_nan()) {
+            let old = z.clone();
+            for i in 0..z.len() {
+                if !old[i].is_nan() {
+                    continue;
+                }
+                let (x, y) = ((i % grid.nx) as isize, (i / grid.nx) as isize);
+                let (mut s, mut c) = (0., 0);
+                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                    let (u, v) = (x + dx, y + dy);
+                    if u >= 0 && v >= 0 && (u as usize) < grid.nx && (v as usize) < grid.ny {
+                        let w = old[v as usize * grid.nx + u as usize];
+                        if !w.is_nan() {
+                            s += w;
+                            c += 1;
+                        }
+                    }
+                }
+                if c > 0 {
+                    z[i] = s / c as f32;
+                }
+            }
+        }
+        Some(Ground { grid, z })
+    }
+
+    fn height(&self, e: f64, n: f64) -> f64 {
+        let g = &self.grid;
+        let x = ((e - g.e0) / g.cell - 0.5).clamp(0., (g.nx - 1) as f64);
+        let y = ((n - g.n0) / g.cell - 0.5).clamp(0., (g.ny - 1) as f64);
+        let (x0, y0) = (x.floor() as usize, y.floor() as usize);
+        let (x1, y1) = ((x0 + 1).min(g.nx - 1), (y0 + 1).min(g.ny - 1));
+        let (fx, fy) = (x - x0 as f64, y - y0 as f64);
+        let at = |x: usize, y: usize| f64::from(self.z[y * g.nx + x]);
+        (at(x0, y0) * (1. - fx) + at(x1, y0) * fx) * (1. - fy) + (at(x0, y1) * (1. - fx) + at(x1, y1) * fx) * fy
+    }
+}
+
+/// Separable running maximum (`max`) or minimum over `±r` cells.
+fn filter(v: &[f32], nx: usize, ny: usize, r: usize, max: bool) -> Vec<f32> {
+    let pick = |a: f32, b: f32| if max { a.max(b) } else { a.min(b) };
+    let mut tmp = v.to_vec();
+    for y in 0..ny {
+        for x in 0..nx {
+            let mut m = v[y * nx + x];
+            for u in x.saturating_sub(r)..=(x + r).min(nx - 1) {
+                m = pick(m, v[y * nx + u]);
+            }
+            tmp[y * nx + x] = m;
+        }
+    }
+    let mut out = tmp.clone();
+    for y in 0..ny {
+        for x in 0..nx {
+            let mut m = tmp[y * nx + x];
+            for w in y.saturating_sub(r)..=(y + r).min(ny - 1) {
+                m = pick(m, tmp[w * nx + x]);
+            }
+            out[y * nx + x] = m;
+        }
+    }
+    out
+}
+
+/// One [1 2 1] pass along each axis.
+fn binomial(v: &[f32], nx: usize, ny: usize) -> Vec<f32> {
+    let pass = |src: &[f32], step: usize, len: usize, lines: usize, stride: usize| {
+        let mut out = src.to_vec();
+        for l in 0..lines {
+            for k in 0..len {
+                let at = |k: usize| src[l * stride + k.min(len - 1) * step];
+                out[l * stride + k * step] = (at(k.saturating_sub(1)) + 2. * at(k) + at(k + 1)) / 4.;
+            }
+        }
+        out
+    };
+    let rows = pass(v, 1, nx, ny, nx);
+    pass(&rows, nx, ny, nx, 1)
+}
+
+/// The trees whose tops lie in `core` (`[e0, n0, e1, n1]`) from `points`, which should reach [`MARGIN`] metres
+/// beyond it so that crowns at its edge are whole. `fallback` is the ground where the points have none.
+pub fn detect(
+    points: &[Point],
+    core: [f64; 4],
+    fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
+) -> Vec<TreePlacement> {
+    let area = [core[0] - MARGIN, core[1] - MARGIN, core[2] + MARGIN, core[3] + MARGIN];
+    let ground = Ground::new(points, area);
+    let ground_at = |e: f64, n: f64| match &ground {
+        Some(g) => Some(g.height(e, n)),
+        None => fallback.and_then(|f| f(e, n)),
+    };
+    if ground.is_none() && fallback.is_none() {
+        return Vec::new();
+    }
+    let grid = Grid::new(area, CELL);
+    let (nx, ny) = (grid.nx, grid.ny);
+    let mut top = vec![f32::NAN; nx * ny];
+    let (mut ground_count, mut veg_count) = (vec![0u16; nx * ny], vec![0u16; nx * ny]);
+    for p in points {
+        let Some(i) = grid.index(p.e, p.n) else { continue };
+        match p.class {
+            lidar::GROUND => ground_count[i] = ground_count[i].saturating_add(1),
+            lidar::HIGH_VEGETATION => {
+                veg_count[i] = veg_count[i].saturating_add(1);
+                if top[i].is_nan() || p.z > top[i] {
+                    top[i] = p.z;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut chm = vec![0f32; nx * ny];
+    for i in 0..chm.len() {
+        if !top[i].is_nan() {
+            let (e, n) = grid.centre(i);
+            chm[i] = ground_at(e, n).map_or(0., |g| (f64::from(top[i]) - g).max(0.) as f32);
+        }
+    }
+    let closed = filter(&filter(&chm, nx, ny, 2, true), nx, ny, 2, false);
+    let raw: Vec<f32> = closed.iter().zip(&chm).map(|(&c, &r)| c.max(r)).collect();
+    let chm = binomial(&binomial(&raw, nx, ny), nx, ny);
+
+    // Seeds: 3x3 maxima (ties to the lower index), then the variable window.
+    let neighbours = |i: usize| {
+        let (x, y) = ((i % nx) as isize, (i / nx) as isize);
+        (-1..=1isize)
+            .flat_map(move |dy| (-1..=1isize).map(move |dx| (x + dx, y + dy)))
+            .filter(move |&(u, v)| (u, v) != (x, y) && u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny)
+            .map(move |(u, v)| v as usize * nx + u as usize)
+    };
+    // Steepest ascent to a seed; `label[i]` is the seed index.
+    let higher = |a: usize, b: usize| chm[a] > chm[b] || (chm[a] == chm[b] && a < b);
+    let mut label = vec![usize::MAX; nx * ny];
+    let mut seeds = Vec::new();
+    for (i, &h) in chm.iter().enumerate() {
+        if h >= MIN_HEIGHT && !neighbours(i).any(|j| higher(j, i)) {
+            seeds.push(i);
+        }
+    }
+    for i in 0..chm.len() {
+        if chm[i] < MIN_HEIGHT * CROWN_FRACTION {
+            continue;
+        }
+        let mut at = i;
+        loop {
+            if label[at] != usize::MAX {
+                break;
+            }
+            match neighbours(at).filter(|&j| higher(j, at)).max_by(|&a, &b| chm[a].total_cmp(&chm[b])) {
+                Some(j) => at = j,
+                None => {
+                    label[at] = at;
+                    break;
+                }
+            }
+        }
+        label[i] = label[at];
+    }
+    // Window filter, tallest seed first, so a rejected seed's dominator is already resolved.
+    seeds.sort_by(|&a, &b| chm[b].total_cmp(&chm[a]).then(a.cmp(&b)));
+    let mut owner = std::collections::HashMap::new();
+    let mut trees = Vec::new();
+    for &s in &seeds {
+        let h = chm[s];
+        let r = (window_radius(h) as f64 / CELL).ceil() as isize;
+        let (sx, sy) = ((s % nx) as isize, (s / nx) as isize);
+        let mut dominator = None;
+        'scan: for dy in -r..=r {
+            for dx in -r..=r {
+                let (u, v) = (sx + dx, sy + dy);
+                if (dx * dx + dy * dy) as f64 > (r * r) as f64 || u < 0 || v < 0 || u as usize >= nx || v as usize >= ny
+                {
+                    continue;
+                }
+                let j = v as usize * nx + u as usize;
+                if j != s && higher(j, s) {
+                    dominator = Some(j);
+                    break 'scan;
+                }
+            }
+        }
+        match dominator {
+            Some(j) => {
+                let parent = label[j];
+                let root = owner.get(&parent).copied().unwrap_or(parent);
+                owner.insert(s, root);
+            }
+            None => {
+                owner.insert(s, s);
+                trees.push(s);
+            }
+        }
+    }
+    // Crown pixels per tree.
+    let mut area_px: std::collections::HashMap<usize, (usize, u32, u32)> =
+        trees.iter().map(|&t| (t, (0, 0, 0))).collect();
+    for i in 0..chm.len() {
+        let l = label[i];
+        if l == usize::MAX {
+            continue;
+        }
+        let Some(&t) = owner.get(&l) else { continue };
+        if chm[i] < CROWN_FRACTION * chm[t] {
+            continue;
+        }
+        let (dx, dy) = ((i % nx) as f64 - (t % nx) as f64, (i / nx) as f64 - (t / nx) as f64);
+        if (dx * dx + dy * dy).sqrt() * CELL > 2. * f64::from(window_radius(chm[t])) {
+            continue;
+        }
+        area_px.get_mut(&t).expect("tree").0 += 1;
+    }
+    let mut out = Vec::new();
+    for &t in &trees {
+        let (e, n) = grid.centre(t);
+        if e < core[0] || e >= core[2] || n < core[1] || n >= core[3] {
+            continue;
+        }
+        let Some(g) = ground_at(e, n) else { continue };
+        let radius = (area_px[&t].0 as f64 * CELL * CELL / std::f64::consts::PI).sqrt().max(CELL);
+        // Returns inside the crown's disc.
+        let r = (radius / CELL).ceil() as isize;
+        let (tx, ty) = ((t % nx) as isize, (t / nx) as isize);
+        let (mut ground_n, mut veg_n) = (0u32, 0u32);
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let (u, v) = (tx + dx, ty + dy);
+                if ((dx * dx + dy * dy) as f64).sqrt() * CELL > radius
+                    || u < 0
+                    || v < 0
+                    || u as usize >= nx
+                    || v as usize >= ny
+                {
+                    continue;
+                }
+                let j = v as usize * nx + u as usize;
+                ground_n += u32::from(ground_count[j]);
+                veg_n += u32::from(veg_count[j]);
+            }
+        }
+        // The smoothing rounds a cone's tip off: the height is the highest raw cell within a metre of the top.
+        let peak = (-2..=2isize)
+            .flat_map(|dy| (-2..=2isize).map(move |dx| (dx, dy)))
+            .filter_map(|(dx, dy)| {
+                let (u, v) = (tx + dx, ty + dy);
+                (u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny).then(|| raw[v as usize * nx + u as usize])
+            })
+            .fold(chm[t], f32::max);
+        let share = ground_n as f32 / (ground_n + veg_n).max(1) as f32;
+        let kind = if share >= BROADLEAF_GROUND_SHARE { Kind::Broadleaf } else { Kind::Conifer };
+        out.push(TreePlacement { e, n, ground_z: g, height: f64::from(peak), crown_radius: radius, kind });
+    }
+    out
+}
+
+/// Distance from `(e, n)` to the polyline `line`.
+pub fn distance_to(line: &[[f64; 2]], e: f64, n: f64) -> f64 {
+    let segment = |a: [f64; 2], b: [f64; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0. { (((e - a[0]) * dx + (n - a[1]) * dy) / len2).clamp(0., 1.) } else { 0. };
+        ((e - a[0] - t * dx).powi(2) + (n - a[1] - t * dy).powi(2)).sqrt()
+    };
+    match line {
+        [] => f64::INFINITY,
+        [p] => segment(*p, *p),
+        _ => line.windows(2).map(|w| segment(w[0], w[1])).fold(f64::INFINITY, f64::min),
+    }
+}
+
+/// Drops the trees whose crown centre lies within `road_half_width + 1` m of the line.
+pub fn off_road(trees: Vec<TreePlacement>, line: &[[f64; 2]], road_half_width: f64) -> Vec<TreePlacement> {
+    trees.into_iter().filter(|t| distance_to(line, t.e, t.n) > road_half_width + 1.).collect()
+}
+
+/// The trees within `half_width` of `line` (EPSG:3812 points) from the LAZ `tiles`, off the road (see [`off_road`]).
+/// The corridor is processed in 250 m blocks, reading a tile when a block first needs it and dropping it once none
+/// after does. Heights are above the tiles' own ground; `fallback` is used in blocks without any.
+pub fn place(
+    tiles: &[PathBuf],
+    line: &[[f64; 2]],
+    half_width: f64,
+    road_half_width: f64,
+    fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
+    log: &dyn Fn(&str),
+) -> Result<Vec<TreePlacement>, String> {
+    let extents: Vec<[f64; 4]> = tiles.iter().map(|t| lidar::bounds(t)).collect::<Result<_, _>>()?;
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in line {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k] - half_width);
+            hi[k] = hi[k].max(p[k] + half_width);
+        }
+    }
+    let reach = half_width + BLOCK * std::f64::consts::FRAC_1_SQRT_2;
+    let mut blocks = Vec::new();
+    let mut e = (lo[0] / BLOCK).floor() * BLOCK;
+    while e < hi[0] {
+        let mut n = (lo[1] / BLOCK).floor() * BLOCK;
+        while n < hi[1] {
+            if distance_to(line, e + BLOCK / 2., n + BLOCK / 2.) <= reach {
+                blocks.push([e, n, e + BLOCK, n + BLOCK]);
+            }
+            n += BLOCK;
+        }
+        e += BLOCK;
+    }
+    let touches = |t: &[f64; 4], b: &[f64; 4]| {
+        t[0] < b[2] + MARGIN && t[2] >= b[0] - MARGIN && t[1] < b[3] + MARGIN && t[3] >= b[1] - MARGIN
+    };
+    // Only points near the line are kept in memory.
+    let near = |p: &Point| distance_to(line, p.e, p.n) <= half_width + MARGIN + 5.;
+    let mut loaded: Vec<Option<Vec<Point>>> = vec![None; tiles.len()];
+    let mut all = Vec::new();
+    for (k, block) in blocks.iter().enumerate() {
+        let mut points = Vec::new();
+        for (t, extent) in extents.iter().enumerate() {
+            if !touches(extent, block) {
+                continue;
+            }
+            if loaded[t].is_none() {
+                log(&format!("reading {}", tiles[t].display()));
+                loaded[t] = Some(lidar::read(
+                    &tiles[t],
+                    [extent[0] - 1., extent[1] - 1., extent[2] + 1., extent[3] + 1.],
+                    near,
+                )?);
+            }
+            let tile = loaded[t].as_ref().expect("loaded");
+            let area = [block[0] - MARGIN, block[1] - MARGIN, block[2] + MARGIN, block[3] + MARGIN];
+            points.extend(tile.iter().filter(|p| p.e >= area[0] && p.e < area[2] && p.n >= area[1] && p.n < area[3]));
+        }
+        all.extend(detect(&points, *block, fallback));
+        for (t, extent) in extents.iter().enumerate() {
+            if !blocks[k + 1..].iter().any(|b| touches(extent, b)) {
+                loaded[t] = None;
+            }
+        }
+    }
+    all.retain(|t| distance_to(line, t.e, t.n) <= half_width);
+    Ok(off_road(all, line, road_half_width))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tiny deterministic generator in [0, 1).
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> f64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+
+    const ORIGIN: [f64; 2] = [250_000., 120_000.];
+
+    /// A 100 m square: sloping ground (class 2, 6.8 pts/m²) and trees (class 4) as cones/ellipsoids. A conifer's
+    /// pulses stop in the crown (ground points only outside it); a broadleaf's mostly pass: only a fifth of the
+    /// pulses inside its crown are returned from it.
+    fn cloud(trees: &[(f64, f64, f64, f64, bool)]) -> Vec<Point> {
+        let mut rng = Rng(7);
+        let slope = |e: f64| 300. + (e - ORIGIN[0]) * 0.05;
+        let mut points = Vec::new();
+        for _ in 0..(100. * 100. * 6.8) as usize {
+            let (e, n) = (ORIGIN[0] + rng.next() * 100., ORIGIN[1] + rng.next() * 100.);
+            let mut top: Option<f64> = None;
+            let mut see_through = false;
+            for &(te, tn, h, r, broadleaf) in trees {
+                let d = ((e - te).powi(2) + (n - tn).powi(2)).sqrt();
+                if d < r {
+                    let y =
+                        if broadleaf { h * 0.55 + h * 0.45 * (1. - (d / r).powi(2)).sqrt() } else { h * (1. - d / r) };
+                    if y > 1. && top.is_none_or(|t| y > t) {
+                        top = Some(y);
+                        see_through = broadleaf;
+                    }
+                }
+            }
+            let g = slope(e);
+            match top {
+                Some(y) if !(see_through && rng.next() < 0.8) => {
+                    points.push(Point { e, n, z: (g + y) as f32, class: lidar::HIGH_VEGETATION })
+                }
+                Some(_) => points.push(Point { e, n, z: g as f32, class: lidar::GROUND }),
+                None => points.push(Point { e, n, z: g as f32, class: lidar::GROUND }),
+            }
+        }
+        points
+    }
+
+    fn core() -> [f64; 4] {
+        [ORIGIN[0] + 10., ORIGIN[1] + 10., ORIGIN[0] + 90., ORIGIN[1] + 90.]
+    }
+
+    #[test]
+    fn two_conifers_and_a_see_through_broadleaf_are_recovered() {
+        let spec = [
+            (ORIGIN[0] + 30., ORIGIN[1] + 30., 25., 3.5, false),
+            (ORIGIN[0] + 70., ORIGIN[1] + 40., 18., 3., false),
+            (ORIGIN[0] + 50., ORIGIN[1] + 70., 20., 6., true),
+        ];
+        let trees = detect(&cloud(&spec), core(), None);
+        assert_eq!(trees.len(), 3, "{trees:?}");
+        for &(e, n, h, _, broadleaf) in &spec {
+            let t = trees
+                .iter()
+                .find(|t| (t.e - e).hypot(t.n - n) < 0.5)
+                .unwrap_or_else(|| panic!("no tree at {e} {n}: {trees:?}"));
+            assert!((t.height - h).abs() < 1., "height {} for {h}", t.height);
+            assert_eq!(t.kind, if broadleaf { Kind::Broadleaf } else { Kind::Conifer }, "{t:?}");
+            assert!((t.ground_z - (300. + (t.e - ORIGIN[0]) * 0.05)).abs() < 0.3, "ground {}", t.ground_z);
+            assert!(t.crown_radius > 1. && t.crown_radius < 8., "{t:?}");
+        }
+    }
+
+    #[test]
+    fn bushes_under_the_minimum_height_are_not_trees() {
+        let spec = [(ORIGIN[0] + 50., ORIGIN[1] + 50., 2.5, 2., false)];
+        assert!(detect(&cloud(&spec), core(), None).is_empty());
+    }
+
+    #[test]
+    fn trees_on_the_road_are_dropped() {
+        let tree = |e, n| TreePlacement { e, n, ground_z: 0., height: 20., crown_radius: 3., kind: Kind::Conifer };
+        let line = [[0., 0.], [100., 0.]];
+        let kept = off_road(vec![tree(50., 0.), tree(50., 5.), tree(50., 5.6), tree(150., 0.)], &line, 4.5);
+        assert_eq!(kept.iter().map(|t| (t.e, t.n)).collect::<Vec<_>>(), vec![(50., 5.6), (150., 0.)]);
+    }
+}

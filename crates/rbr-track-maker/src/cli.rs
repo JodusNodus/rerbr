@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{bridge, dem::Dem, geo, ortho, profile, route};
+use crate::{bridge, dem::Dem, geo, ortho, profile, route, trees};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -23,7 +23,15 @@ raised to a straight deck (`bridge`). Beyond the 150 m of ground a draw-only vis
 (default 3000, 0 for none), from the terrain at zoom 13. The ground is coloured from SPW's 2023 summer orthophotos
 (CC BY 4.0; 0.5 m per pixel near, 4 m in the vista, fetched and kept in DIR/ortho) unless --ortho off, which leaves it
 flat green. Output defaults to the player's tracks
-folder; --out DIR writes DIR/<name> (default TM_<route file stem>).";
+folder; --out DIR writes DIR/<name> (default TM_<route file stem>).
+
+  rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
+         [--road-half-width M] [--smooth M]
+
+trees finds the trees within --half-width M (default 150) of the route's FROM..TO stretch in SPW's LiDAR tiles
+(*.laz in DIR, EPSG:3812) and writes them as JSON: crown centre e, n (EPSG:3812), ground_z, height, crown_radius and
+kind (conifer or broadleaf) each. Trees whose centre is within --road-half-width + 1 m (default 4.5 + 1) of the route
+are dropped. Heights are above the tiles' own ground points. A summary goes to stderr.";
 
 /// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
 const VISTA_ZOOM: u8 = 13;
@@ -46,12 +54,16 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             Ok(())
         }
         Some("build") => build_command(args),
+        Some("trees") => trees_command(args),
         Some(other) => Err(format!("unknown command {other}; see --help")),
     }
 }
 
 #[derive(Default)]
 struct BuildArgs {
+    lidar: Option<PathBuf>,
+    half_width: Option<f64>,
+    road_half_width: Option<f64>,
     route: Option<PathBuf>,
     from: Option<f64>,
     to: Option<f64>,
@@ -85,6 +97,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--to" => a.to = Some(number(&value)?),
             "--cache" => a.cache = Some(value.into()),
             "--name" => a.name = Some(value),
+            "--lidar" => a.lidar = Some(value.into()),
+            "--half-width" => a.half_width = Some(number(&value)?),
+            "--road-half-width" => a.road_half_width = Some(number(&value)?),
             "--out" => a.out = Some(value.into()),
             "--width" => a.width = Some(number(&value)?),
             "--smooth" => a.smooth = Some(number(&value)?),
@@ -159,24 +174,37 @@ fn cut(line: &Line, from: f64, to: f64) -> Line {
     Line::new(points, width)
 }
 
+/// The route file's line in the stage frame (cleaned, smoothed over `smooth` m, every metre, `width` wide) with its
+/// WGS84 points, after checking that `from_km..to_km` lies on it.
+fn read_route(
+    route: &Path,
+    from_km: f64,
+    to_km: f64,
+    width: f64,
+    smooth: f64,
+) -> Result<(Vec<[f64; 2]>, Line), String> {
+    if !(to_km > from_km && from_km >= 0.) {
+        return Err("--from must be at least 0 and before --to".into());
+    }
+    let text = std::fs::read_to_string(route).map_err(|e| format!("{}: {e}", route.display()))?;
+    let wgs = route_points(&text)?;
+    let projected: Vec<[f64; 2]> = wgs.iter().map(|&[lon, lat]| geo::to_lambert(lon, lat)).collect();
+    let plan = route::smooth(&route::clean(&projected), 1., smooth);
+    let full = Line::new(plan.iter().map(|&[e, n]| [e, n, 0.]).collect(), vec![width; plan.len()]);
+    if to_km * 1000. > full.length() {
+        return Err(format!("--to {to_km} km is past the route's end ({:.3} km)", full.length() / 1000.));
+    }
+    Ok((wgs, full))
+}
+
 fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let a = parse(args)?;
     let route = a.route.ok_or("--route required")?;
     let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
     let cache = a.cache.ok_or("--cache required")?;
     let (width, zoom) = (a.width.unwrap_or(4.5), a.zoom.unwrap_or(17));
-    if !(to_km > from_km && from_km >= 0.) {
-        return Err("--from must be at least 0 and before --to".into());
-    }
-    let text = std::fs::read_to_string(&route).map_err(|e| format!("{}: {e}", route.display()))?;
-    let wgs = route_points(&text)?;
-    let projected: Vec<[f64; 2]> = wgs.iter().map(|&[lon, lat]| geo::to_lambert(lon, lat)).collect();
-    let plan = route::smooth(&route::clean(&projected), 1., a.smooth.unwrap_or(2.));
-    let full = Line::new(plan.iter().map(|&[e, n]| [e, n, 0.]).collect(), vec![width; plan.len()]);
+    let (wgs, full) = read_route(&route, from_km, to_km, width, a.smooth.unwrap_or(2.))?;
     let (from, to) = (from_km * 1000., to_km * 1000.);
-    if to > full.length() {
-        return Err(format!("--to {to_km} km is past the route's end ({:.3} km)", full.length() / 1000.));
-    }
     // The stage keeps 50 m before the start and 40 m after the finish (`Course`); a little more so it is not cut short.
     let (lo, hi) = ((from - 60.).max(0.), (to + 50.).min(full.length()));
     let line = cut(&full, lo, hi);
@@ -245,6 +273,64 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let report = build::build(&input, &options)?;
     println!("{report:?}");
     Ok(())
+}
+
+fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let a = parse(args)?;
+    let route = a.route.ok_or("--route required")?;
+    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
+    let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
+    let (half, road_half) = (a.half_width.unwrap_or(150.), a.road_half_width.unwrap_or(4.5));
+    let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
+    let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
+    let mut tiles: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|f| f.ok().map(|f| f.path()))
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("laz") || e.eq_ignore_ascii_case("las")))
+        .collect();
+    tiles.sort();
+    if tiles.is_empty() {
+        return Err(format!("no .laz tiles in {}", dir.display()));
+    }
+    let trees = trees::place(&tiles, &line, half, road_half, None, &|m| eprintln!("{m}"))?;
+    eprintln!("{}", summary(&trees, &line, half));
+    let json: Vec<serde_json::Value> = trees
+        .iter()
+        .map(|t| {
+            serde_json::json!({ "e": round(t.e, 2), "n": round(t.n, 2), "ground_z": round(t.ground_z, 2),
+                "height": round(t.height, 1), "crown_radius": round(t.crown_radius, 1), "kind": t.kind.name() })
+        })
+        .collect();
+    let doc = serde_json::json!({ "crs": "EPSG:3812", "trees": json });
+    std::fs::write(&out, serde_json::to_string(&doc).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("{}: {e}", out.display()))
+}
+
+fn round(v: f64, decimals: i32) -> f64 {
+    let k = 10f64.powi(decimals);
+    (v * k).round() / k
+}
+
+/// Count per kind, height percentiles and stems per hectare over the corridor (its length times its width).
+fn summary(trees: &[trees::TreePlacement], line: &[[f64; 2]], half: f64) -> String {
+    let length: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    let hectares = length * 2. * half / 10_000.;
+    let mut heights: Vec<f64> = trees.iter().map(|t| t.height).collect();
+    heights.sort_by(f64::total_cmp);
+    let pct = |p: f64| heights.get(((heights.len() as f64 - 1.) * p).round() as usize).copied().unwrap_or(0.);
+    let count = |k| trees.iter().filter(|t| t.kind == k).count();
+    format!(
+        "{} trees ({} conifer, {} broadleaf), {:.0} per ha over {:.1} ha; height p10 {:.1} p50 {:.1} p90 {:.1} max {:.1} m",
+        trees.len(),
+        count(trees::Kind::Conifer),
+        count(trees::Kind::Broadleaf),
+        trees.len() as f64 / hectares.max(1e-9),
+        hectares,
+        pct(0.1),
+        pct(0.5),
+        pct(0.9),
+        pct(1.)
+    )
 }
 
 #[cfg(feature = "fetch")]

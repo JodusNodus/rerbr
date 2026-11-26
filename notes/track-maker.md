@@ -111,6 +111,10 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   the near ground's grass ends at the vista.
 - Shots with ortho (km 7.8-8.8, at 400/2400/3600): forest, fields and the photo's roads where the model has them, no
   tile seams seen; the forest is a picture on bare-earth hills (no trees), the renderer's grass still grows on it.
+- Trees (`lidar`, `trees`; `rbr-track-maker trees --route R --from KM --to KM --lidar DIR --out F.json`): CHM on 0.5 m
+  (class-4 maximum minus the tile's own class-2 ground, 2 m cells, holes filled), tops by Popescu-Wynne variable window,
+  crowns by steepest ascent, kind by the share of ground returns in the crown (>= 0.25: broadleaf; provisional, chosen
+  on a synthetic cloud, not yet on real tiles). Synthetic cones recovered within 0.5 m and 1 m; no real tile run yet.
 
 ## Pipeline
 

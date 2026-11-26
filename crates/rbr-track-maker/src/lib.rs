@@ -5,6 +5,7 @@
 //! - `geo`: WGS84 and the stage's frame, Belgian Lambert 2008 (EPSG:3812);
 //! - `pmtiles`: PMTiles v3 archives read by byte range (Mapterhorn's terrain);
 //! - `dem`: Terrarium terrain tiles decoded and sampled;
+//! - `lidar`, `trees`: SPW's point cloud read by tile; the trees (tops, crowns, kinds) found in it;
 //! - `ortho`: SPW orthophotos fetched, cached and decoded, the ground's colour;
 //! - `route`: a traced route cleaned of repeats and reversals, smoothed;
 //! - `profile`: the road found in the terrain, the line moved onto it with its width;
@@ -16,7 +17,9 @@ pub mod build;
 pub mod cli;
 pub mod dem;
 pub mod geo;
+pub mod lidar;
 pub mod ortho;
 pub mod pmtiles;
 pub mod profile;
 pub mod route;
+pub mod trees;
