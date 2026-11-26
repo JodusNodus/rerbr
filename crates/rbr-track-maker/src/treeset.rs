@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The credit the models owe: Poly Haven's CC0 models and the people named in each folder's `SOURCE.json`.
-pub const CREDIT: &str = "Trees: Poly Haven (CC0): fir_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02 by Rico Cilliers";
+pub const CREDIT: &str =
+    "Trees: Poly Haven (CC0): fir_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02 by Rico Cilliers";
 
 /// Models by kind, each `<folder>/<node>` of the assets directory (`<folder>/<folder>_1k.gltf`).
 pub const CONIFERS: [&str; 3] =
@@ -239,7 +240,12 @@ impl Models {
     }
 
     pub fn add(&mut self, kind: Kind, key: &str, p: Prototype) {
-        self.entries.push(Entry { key: key.to_owned(), kind, height: p.height * f64::from(p.high - p.low), span: p.span });
+        self.entries.push(Entry {
+            key: key.to_owned(),
+            kind,
+            height: p.height * f64::from(p.high - p.low),
+            span: p.span,
+        });
         self.prototypes.insert(key.to_owned(), p);
     }
 
@@ -249,11 +255,7 @@ impl Models {
 
     /// `trees` as placed trees on `ground`, in the stage's frame; those it has no height for are dropped. A kind with no
     /// model is dropped too.
-    pub fn place(
-        &self,
-        trees: &[TreePlacement],
-        ground: &dyn Fn(f64, f64) -> Option<f64>,
-    ) -> Vec<Placed<'_>> {
+    pub fn place(&self, trees: &[TreePlacement], ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<Placed<'_>> {
         let by_kind = |kind| self.entries.iter().filter(move |e| e.kind == kind).collect::<Vec<_>>();
         let (conifers, broadleaves) = (by_kind(Kind::Conifer), by_kind(Kind::Broadleaf));
         trees
@@ -338,8 +340,12 @@ mod tests {
         // A thin crown and a wide one are held to the range, less or plus the jitter.
         let (.., thin, _) = choose(&tree(10., 20., 24., 0.5, Kind::Conifer), &models);
         let (.., wide, _) = choose(&tree(10., 20., 24., 40., Kind::Conifer), &models);
-        assert!(thin >= WIDTH_RANGE.0 * (1. - WIDTH_JITTER) - 1e-12 && thin <= WIDTH_RANGE.0 * (1. + WIDTH_JITTER) + 1e-12);
-        assert!(wide >= WIDTH_RANGE.1 * (1. - WIDTH_JITTER) - 1e-12 && wide <= WIDTH_RANGE.1 * (1. + WIDTH_JITTER) + 1e-12);
+        assert!(
+            thin >= WIDTH_RANGE.0 * (1. - WIDTH_JITTER) - 1e-12 && thin <= WIDTH_RANGE.0 * (1. + WIDTH_JITTER) + 1e-12
+        );
+        assert!(
+            wide >= WIDTH_RANGE.1 * (1. - WIDTH_JITTER) - 1e-12 && wide <= WIDTH_RANGE.1 * (1. + WIDTH_JITTER) + 1e-12
+        );
     }
 
     #[test]

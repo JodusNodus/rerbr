@@ -12,6 +12,8 @@
 //! settled, not only road-material ones as for a converted level. The collision keeps the band's road and ground ids;
 //! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
+use crate::trees::TreePlacement;
+use crate::treeset::{self, Models};
 use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Course};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
@@ -21,8 +23,6 @@ use rbr_btb_writer::objects::Objects;
 use rbr_btb_writer::road::Line;
 use rbr_btb_writer::stage::{check_cells, check_distances, publish, Destination};
 use rbr_btb_writer::{ini, materials, pacenotes, remesh, surfaces, textures, trees as shared_trees};
-use crate::treeset::{self, Models};
-use crate::trees::TreePlacement;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 

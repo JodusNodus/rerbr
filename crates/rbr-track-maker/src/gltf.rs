@@ -177,7 +177,9 @@ impl Gltf {
                 Some(i) => self.accessor(i as usize)?.1.into_iter().map(|v| v as u32).collect(),
                 None => (0..n as u32).collect(),
             };
-            let triple = |v: &[f64]| -> Vec<[f32; 3]> { v.chunks_exact(3).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32]).collect() };
+            let triple = |v: &[f64]| -> Vec<[f32; 3]> {
+                v.chunks_exact(3).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32]).collect()
+            };
             out.push(Primitive {
                 positions: triple(&positions),
                 normals: triple(&normals),
@@ -196,8 +198,8 @@ impl Gltf {
 /// A JPEG's RGBA texels, opaque.
 pub fn decode_jpeg(path: &Path) -> Result<Image, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let options = zune_core::options::DecoderOptions::default()
-        .jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);
+    let options =
+        zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(bytes), options);
     let pixels = decoder.decode().map_err(|e| format!("{}: {e:?}", path.display()))?;
     let (w, h) = decoder.dimensions().ok_or_else(|| format!("{}: no size", path.display()))?;

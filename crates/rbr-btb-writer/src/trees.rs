@@ -531,11 +531,14 @@ mod tests {
             albedo: Some((1, 1, vec![10, 200, 10, 255])),
             cut: None,
         };
-        let full = prototype(&[part.clone()], 6., 9., 1.).unwrap();
+        let full = prototype(std::slice::from_ref(&part), 6., 9., 1.).unwrap();
         let cards = prototype_cards(&[part], 6., 9., 1.).unwrap();
         assert!(!full.cards_only() && model_range(&full) >= TREE_MODEL_RANGE.0);
         assert!(cards.cards_only() && model_range(&cards) == 0.);
-        assert_eq!((cards.width, cards.height, cards.span, cards.atlas.2), (full.width, full.height, full.span, full.atlas.2));
+        assert_eq!(
+            (cards.width, cards.height, cards.span, cards.atlas.2),
+            (full.width, full.height, full.span, full.atlas.2)
+        );
     }
 
     #[test]

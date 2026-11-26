@@ -1,6 +1,6 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
-use crate::{bridge, dem::Dem, geo, ortho, profile, route, treeset, trees};
+use crate::{bridge, dem::Dem, geo, ortho, profile, route, trees, treeset};
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};

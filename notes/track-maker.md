@@ -116,6 +116,16 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   crowns by steepest ascent, kind by the share of ground returns in the crown (>= 0.25: broadleaf; provisional, chosen
   on a synthetic cloud, not yet on real tiles); no tree where over 0.3 of the crown disc's returns are class 1 or 9. Synthetic cones recovered within 0.5 m and 1 m; no real tile run yet.
 
+- Real trees (`gltf`, `treeset`; `build --trees F.json --tree-models DIR`, both required together): the placements as
+  crossed cards (8 triangles a tree) baked from CC0 Poly Haven models (`fir_tree_01` a/b/c nodes for conifers,
+  `tree_small_02` for broadleaves; credit in the stage's comment and `tm-build.json`) through the writer's shared
+  `trees::write` with cards-only prototypes (`prototype_cards`: no mesh, cards from 0 m; the models are 0.5-4.2 M
+  triangles). Cut-outs come from `textures/<material>_alpha_1k.png` (the glTF's JPEGs have no alpha). Bake of all four:
+  5.5 s, cached as `<cache>/trees/<folder>__<node>.png` + json keyed by file sizes, times and bake constants. Per tree:
+  model, turn and +-5 % width hashed from its position; height the LiDAR's, width the crown's within 0.7-1.4 of the
+  model's; it stands on the stage's `ground` (bridges and fit included). Checked only on synthetic placements (208 along
+  km 7.8-8.8: all drawn, 1664 triangles); no real LiDAR tile yet. Photographs unlit (brightness 1): look unverified in the game.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and
@@ -132,7 +142,7 @@ viewpoint shots (`preview::viewpoints`).
 ## Open
 
 - Road roughness: LiDAR does not resolve bumps under about 0.5 m, so the spectrum is a tuned parameter.
-- Assets: no game or community assets may be used; an owned tree/prop set is needed (2-3 conifers, broadleaf, billboards).
+- Assets: no game or community assets may be used; trees are CC0 Poly Haven models kept outside git (not yet props or buildings).
 - Ground colour: flat green; the 2023 orthophoto (25 cm) or a classification of it should colour the ground and the
   vista. Trees and buildings: canopy height needs SPW's point cloud or MNH (custom download only).
 - The wheel tracks' sawtooth (lag-1 about -0.45 on most of the stage, not km 8): find its source (lattice
