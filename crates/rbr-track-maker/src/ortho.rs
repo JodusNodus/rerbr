@@ -169,6 +169,8 @@ const GREEN_LEVEL: f32 = 0.8;
 /// [`LITTER_LIFT`] (shade is darker in the photo than the litter is in November light).
 const LITTER: [f32; 3] = [1.25, 0.95, 0.62];
 const LITTER_LIFT: f32 = 1.7;
+/// The warm grey gravel a pale pixel goes towards, as multiples of its luminance.
+const GRAVEL: [f32; 3] = [1.06, 1.0, 0.88];
 
 fn ramp(x: f32, a: f32, b: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
@@ -202,6 +204,11 @@ pub fn november(rgba: &mut [u8]) {
         mix(&mut out, PASTURE.map(|m| m * luma * GREEN_LEVEL), straw);
         let lift = 1. + (LITTER_LIFT - 1.) * (1. - ramp(luma, 60., 150.));
         mix(&mut out, LITTER.map(|m| m * luma * lift), shade * 0.75);
+        // Pale, colourless pixels (the road's shoulder, gravel, yards, concrete: sunlit and dry in the photo, 150-190, a
+        // cool cast) are damped like the road is, and warmed towards gravel.
+        let pale = (1. - ramp(chroma, 0.05, 0.16)) * ramp(luma, 95., 140.);
+        mix(&mut out, GRAVEL.map(|m| m * luma), pale * 0.5);
+        (0..3).for_each(|k| out[k] *= 1. - (1. - crate::road::DAMP) * pale);
         (0..3).for_each(|k| p[k] = out[k].round().clamp(0., 255.) as u8);
     }
 }
@@ -265,7 +272,14 @@ mod tests {
         assert!(px[1] > px[0] && px[0] > px[2] && px[1] < 161 + 20, "{:?}", &px[..3]);
         // Shade: red over blue now.
         assert!(px[4] > px[6], "{:?}", &px[4..7]);
-        assert_eq!(&px[8..11], &[120, 120, 118]);
+        // A pale grey (a gravel shoulder, 188) is damped by the road's factor and warmed; a mid grey is a little less.
+        let mut pale = [188u8, 188, 187, 255, 120, 120, 118, 255];
+        november(&mut pale);
+        assert!((120..128).contains(&pale[0]) && pale[0] > pale[2], "{:?}", &pale[..3]);
+        assert!((90..110).contains(&pale[4]), "{:?}", &pale[4..7]);
+        let mut dark = [60u8, 60, 60, 255];
+        november(&mut dark);
+        assert_eq!(&dark[..3], &[60, 60, 60]);
         assert_eq!(&px[12..15], &[110, 130, 60]);
     }
 
