@@ -10,6 +10,8 @@
 //! - Crown: the pixels that climb (steepest ascent, a watershed of the inverted CHM) to the top, or to a local maximum
 //!   the window rejected in its favour, at least [`CROWN_FRACTION`] of the top's height, within twice the window's
 //!   radius; the radius is that of the disc of equal area.
+//! - Not placed: crowns whose disc is over [`BUILT_SHARE`] building (class 1) or water (class 9) returns. No randomness
+//!   anywhere: the same points give the same trees; any per-tree variation downstream should hash the position.
 //! - Kind: the share of the returns within the crown's disc that are ground (class 2, against class 4). The flights are
 //!   leaf-off: a deciduous crown lets pulses through, a conifer's returns come from the crown. Threshold
 //!   [`BROADLEAF_GROUND_SHARE`].
@@ -22,6 +24,8 @@ pub const MIN_HEIGHT: f32 = 3.;
 pub const CROWN_FRACTION: f32 = 0.3;
 /// At or above this share of ground returns inside the crown the tree is a broadleaf.
 pub const BROADLEAF_GROUND_SHARE: f32 = 0.25;
+/// Trees whose crown disc has more than this share of its returns on buildings (class 1) or water (class 9) are dropped.
+pub const BUILT_SHARE: f32 = 0.25;
 /// CHM cell (m).
 pub const CELL: f64 = 0.5;
 /// Ground cell (m).
@@ -207,11 +211,13 @@ pub fn detect(
     let grid = Grid::new(area, CELL);
     let (nx, ny) = (grid.nx, grid.ny);
     let mut top = vec![f32::NAN; nx * ny];
-    let (mut ground_count, mut veg_count) = (vec![0u16; nx * ny], vec![0u16; nx * ny]);
+    let (mut ground_count, mut veg_count, mut built_count) =
+        (vec![0u16; nx * ny], vec![0u16; nx * ny], vec![0u16; nx * ny]);
     for p in points {
         let Some(i) = grid.index(p.e, p.n) else { continue };
         match p.class {
             lidar::GROUND => ground_count[i] = ground_count[i].saturating_add(1),
+            lidar::OFF_GROUND | lidar::WATER => built_count[i] = built_count[i].saturating_add(1),
             lidar::HIGH_VEGETATION => {
                 veg_count[i] = veg_count[i].saturating_add(1);
                 if top[i].is_nan() || p.z > top[i] {
@@ -332,7 +338,7 @@ pub fn detect(
         // Returns inside the crown's disc.
         let r = (radius / CELL).ceil() as isize;
         let (tx, ty) = ((t % nx) as isize, (t / nx) as isize);
-        let (mut ground_n, mut veg_n) = (0u32, 0u32);
+        let (mut ground_n, mut veg_n, mut built_n) = (0u32, 0u32, 0u32);
         for dy in -r..=r {
             for dx in -r..=r {
                 let (u, v) = (tx + dx, ty + dy);
@@ -347,6 +353,7 @@ pub fn detect(
                 let j = v as usize * nx + u as usize;
                 ground_n += u32::from(ground_count[j]);
                 veg_n += u32::from(veg_count[j]);
+                built_n += u32::from(built_count[j]);
             }
         }
         // The smoothing rounds a cone's tip off: the height is the highest raw cell within a metre of the top.
@@ -357,6 +364,10 @@ pub fn detect(
                 (u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny).then(|| raw[v as usize * nx + u as usize])
             })
             .fold(chm[t], f32::max);
+        // A crown over a roof or water is a misclassified building or a bank, not a tree to plant.
+        if built_n as f32 > BUILT_SHARE * (ground_n + veg_n + built_n) as f32 {
+            continue;
+        }
         let share = ground_n as f32 / (ground_n + veg_n).max(1) as f32;
         let kind = if share >= BROADLEAF_GROUND_SHARE { Kind::Broadleaf } else { Kind::Conifer };
         out.push(TreePlacement { e, n, ground_z: g, height: f64::from(peak), crown_radius: radius, kind });

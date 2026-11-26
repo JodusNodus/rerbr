@@ -5,7 +5,9 @@
 use std::path::Path;
 
 pub const UNCLASSIFIED: u8 = 0;
+pub const OFF_GROUND: u8 = 1;
 pub const GROUND: u8 = 2;
+pub const WATER: u8 = 9;
 pub const HIGH_VEGETATION: u8 = 4;
 
 /// One return: Belgian Lambert 2008 easting and northing, height in metres, SPW class.
