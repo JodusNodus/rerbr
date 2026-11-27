@@ -734,6 +734,12 @@ fn mesh(
 pub const SWATCH: u32 = 16;
 const TINTS: [[f32; 3]; 6] =
     [[1., 1., 1.], [1., 1., 0.97], [1.4, 0.88, 0.72], [1.2, 0.96, 0.78], [0.88, 1.08, 0.92], [1.08, 1.0, 0.9]];
+/// The hue each tint row is matched by in the photo ([`tone`]): slate reads as a cool blue-grey from the air, drawn neutral.
+const PHOTO_TINTS: [[f32; 3]; 6] = {
+    let mut t = TINTS;
+    t[SLATE_TINT] = [0.94, 0.98, 1.08];
+    t
+};
 const WALL_BASE: usize = 6 * 16;
 /// Swatches after the wall colours: window frames and panes.
 const SWATCH_FRAME: usize = WALL_BASE + 24;
@@ -874,7 +880,7 @@ fn tone(colour: Option<[u8; 3]>, gain: f32) -> usize {
     let ratio = c.map(|v| 1. + (v / luma - 1.) * 0.5);
     let tint = (0..TINTS.len())
         .min_by(|&a, &b| {
-            let d = |t: usize| (0..3).map(|k| (TINTS[t][k] - ratio[k]).powi(2)).sum::<f32>();
+            let d = |t: usize| (0..3).map(|k| (PHOTO_TINTS[t][k] - ratio[k]).powi(2)).sum::<f32>();
             d(a).total_cmp(&d(b))
         })
         .unwrap_or(0);
