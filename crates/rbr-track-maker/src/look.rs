@@ -3,11 +3,13 @@
 //! ```json
 //! { "tint": [1.05, 1.0, 0.9],
 //!   "sections": [{ "from": 0, "to": 250, "gain": 0.45, "litter": 0.1 }],
-//!   "markings": [{ "kind": "edge", "from": 9650, "to": 11350 }, { "kind": "centre", "from": 10650, "to": 11350 }] }
+//!   "markings": [{ "kind": "edge", "from": 9650, "to": 11350, "side": "right", "width": 0.13 },
+//!                { "kind": "centre", "from": 10650, "to": 11350, "style": "solid" }] }
 //! ```
 //! `tint` multiplies the road texture's colour; a section's `gain` is the light the road takes there (`ReRbrLight`,
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
-//! drawn over the road, edge lines and a dashed centre line. Drawn only: no collision, no surface ids.
+//! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
+//! centre line (`style` dashed, the default, or solid); `width` in metres overrides the line's width. Drawn only: no collision, no surface ids.
 use rbr_btb_writer::geometry::{Grid, Triangle};
 use rbr_btb_writer::road::Line;
 use serde_json::Value;
@@ -26,6 +28,12 @@ pub struct Marking {
     pub centre: bool,
     pub from: f64,
     pub to: f64,
+    /// Edge lines: the sides painted, +1 left, -1 right, as seen driving forward.
+    pub sides: Vec<f64>,
+    /// Centre line: one unbroken strip instead of dashes.
+    pub solid: bool,
+    /// Line width in metres, the default of its kind where none.
+    pub width: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -75,7 +83,18 @@ impl Look {
                 Some("edge") => false,
                 other => return Err(format!("marking kind centre or edge, not {other:?}")),
             };
-            look.markings.push(Marking { centre, from, to });
+            let sides = match v.get("side").and_then(Value::as_str) {
+                None | Some("both") => vec![-1., 1.],
+                Some("left") => vec![1.],
+                Some("right") => vec![-1.],
+                other => return Err(format!("marking side left, right or both, not {other:?}")),
+            };
+            let solid = match v.get("style").and_then(Value::as_str) {
+                None | Some("dashed") => false,
+                Some("solid") => true,
+                other => return Err(format!("marking style dashed or solid, not {other:?}")),
+            };
+            look.markings.push(Marking { centre, from, to, sides, solid, width: number(v, "width") });
         }
         Ok(look)
     }
@@ -163,14 +182,20 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
             continue;
         }
         if m.centre {
-            let mut s = a;
-            while s + DASH.1 <= b {
-                strip(&mut out, (s, s + DASH.1), CENTRE_WIDTH, &|s| shift.width_along(s), line, grid);
-                s += DASH.0;
+            let width = m.width.unwrap_or(CENTRE_WIDTH);
+            let centre = |s| shift.width_along(s);
+            if m.solid {
+                strip(&mut out, (a, b), width, &centre, line, grid);
+            } else {
+                let mut s = a;
+                while s + DASH.1 <= b {
+                    strip(&mut out, (s, s + DASH.1), width, &centre, line, grid);
+                    s += DASH.0;
+                }
             }
         } else {
             // Runs of road wide enough, a side at a time.
-            for side in [-1., 1.] {
+            for &side in &m.sides {
                 let mut run: Option<f64> = None;
                 let mut s = a;
                 while s <= b + STEP {
@@ -179,7 +204,7 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
                         (true, None) => run = Some(s),
                         (false, Some(from)) => {
                             let offset = |s: f64| shift.width_along(s) + side * (line.width_along(s) / 2. - EDGE_INSET);
-                            strip(&mut out, (from, s - STEP), EDGE_WIDTH, &offset, line, grid);
+                            strip(&mut out, (from, s - STEP), m.width.unwrap_or(EDGE_WIDTH), &offset, line, grid);
                             run = None;
                         }
                         _ => {}
@@ -211,6 +236,15 @@ mod tests {
         assert_eq!(c, (25, 0));
         assert!((Look::values(a).0 - 0.52).abs() < 1e-9);
         assert!(Look::parse(r#"{"markings":[{"kind":"zebra","from":0,"to":1}]}"#).is_err());
+        assert!(Look::parse(r#"{"markings":[{"kind":"edge","side":"up","from":0,"to":1}]}"#).is_err());
+        assert!(Look::parse(r#"{"markings":[{"kind":"centre","style":"wavy","from":0,"to":1}]}"#).is_err());
+        let m = Look::parse(
+            r#"{"markings":[{"kind":"edge","side":"left","from":0,"to":1,"width":0.08},{"kind":"centre","style":"solid","from":0,"to":1}]}"#,
+        )
+        .unwrap()
+        .markings;
+        assert_eq!((m[0].sides.clone(), m[0].width, m[1].solid), (vec![1.], Some(0.08), true));
+        assert_eq!(look.markings[0].sides, [-1., 1.]);
         assert!(Look::parse(r#"{"sections":[{"from":5,"to":1}]}"#).is_err());
     }
 
@@ -227,15 +261,26 @@ mod tests {
         let look = Look {
             tint: [1.; 3],
             sections: vec![],
-            markings: vec![Marking { centre: true, from: 10., to: 40. }, Marking { centre: false, from: 50., to: 60. }],
+            markings: vec![
+                Marking { centre: true, from: 10., to: 40., sides: vec![], solid: false, width: None },
+                Marking { centre: false, from: 50., to: 60., sides: vec![-1., 1.], solid: false, width: None },
+                Marking { centre: true, from: 70., to: 80., sides: vec![], solid: true, width: None },
+                Marking { centre: false, from: 90., to: 100., sides: vec![1.], solid: false, width: Some(0.08) },
+            ],
         };
         let triangles = paint(&look, &|r| r, &line, &shift, &grid);
         let centre: Vec<_> =
             triangles.iter().filter(|t| t.pos.iter().all(|p| p[1].abs() < 0.1 && p[0] < 45.)).collect();
         // Dashes at 10, 16, 22, 28, 34: five of 4 sections, 2 triangles each.
         assert_eq!(centre.len(), 5 * 4 * 2);
-        let edges: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| p[0] >= 49.9)).collect();
+        let edges: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| (49.9..=61.).contains(&p[0]))).collect();
         assert!(!edges.is_empty() && edges.iter().all(|t| t.pos.iter().all(|p| (p[1].abs() - 2.15).abs() < 0.1)));
+        // A solid centre line is one strip: 20 sections of 0.5 m, 2 triangles each.
+        let solid: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| (70. ..=80.).contains(&p[0]))).collect();
+        assert_eq!(solid.len(), 20 * 2);
+        // A left edge line only, 8 cm wide, on +y.
+        let left: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| p[0] >= 89.9)).collect();
+        assert!(!left.is_empty() && left.iter().all(|t| t.pos.iter().all(|p| (p[1] - 2.15).abs() < 0.05)));
         for t in &triangles {
             assert!(t.normal()[2] < 0. && t.pos.iter().all(|p| (p[2] - LIFT).abs() < 1e-9));
         }
