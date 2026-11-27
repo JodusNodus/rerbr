@@ -432,6 +432,9 @@ impl<'a> Roadside<'a> {
 /// Columns across the road ribbon (four intervals) and the metres between its sections.
 /// Material numbers (before they get names) of a road look's variants and its paint.
 const ROAD_VARIANT: usize = 10;
+/// The road's albedo on top of [`road::DAMP`]: the darker near ground (`ortho` near grade) raised the exposure and the road
+/// read 1.46x the video's luma (1.26 before). Road luma ratio over compare-10 (49 frames): median 1.04, IQR 0.94-1.16 (0.7: 1.14).
+const ROAD_GAIN: f32 = 0.62;
 const ROAD_PAINT: usize = 9;
 /// The gutters' materials, one per light gain.
 const GUTTER_VARIANT: usize = 100;
@@ -1289,7 +1292,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     input.ground_image.and_then(|(image, _)| road_colour(&line, image, options.near_per_pixel));
                 let seen = measured.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
                 let tint = look.map_or([1.; 3], |l| l.0.tint);
-                let target = [0, 1, 2].map(|k| seen[k] * road::DAMP * tint[k]);
+                let target = [0, 1, 2].map(|k| seen[k] * road::DAMP * ROAD_GAIN * tint[k]);
                 control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));
                 road_tint = Some(target);
                 match look {
