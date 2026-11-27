@@ -64,11 +64,12 @@ impl Crowns {
         Crowns { cells }
     }
 
-    /// Paints the litter into the `w` x `h` picture of the square `side` metres from `corner` (rows from the north).
-    pub fn paint(&self, rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64) {
+    /// The crowns' coverage of the `w` x `h` picture of the square `side` metres from `corner` (rows from the north), 1
+    /// under a crown and 0 beyond it, each crown taken `grow` metres wider; `None` when no crown reaches it.
+    pub fn weights(&self, w: u32, h: u32, corner: [f64; 2], side: f64, grow: f64) -> Option<Vec<f32>> {
         let per_pixel = side / f64::from(w);
         let top = corner[1] + side;
-        let reach = 12.;
+        let reach = 12. + grow;
         let (x0, y0) = (((corner[0] - reach) / CELL).floor() as i64, ((corner[1] - reach) / CELL).floor() as i64);
         let (x1, y1) = (((corner[0] + side + reach) / CELL).floor() as i64, ((top + reach) / CELL).floor() as i64);
         let mut weight = vec![0f32; (w * h) as usize];
@@ -76,6 +77,7 @@ impl Crowns {
         for cx in x0..=x1 {
             for cy in y0..=y1 {
                 for &(c, r) in self.cells.get(&(cx, cy)).into_iter().flatten() {
+                    let r = r + grow;
                     let out = r * OUTER;
                     let (px0, px1) =
                         (((c[0] - out - corner[0]) / per_pixel).floor(), ((c[0] + out - corner[0]) / per_pixel).ceil());
@@ -101,9 +103,12 @@ impl Crowns {
                 }
             }
         }
-        if !any {
-            return;
-        }
+        any.then_some(weight)
+    }
+
+    /// Paints the litter into the `w` x `h` picture of the square `side` metres from `corner` (rows from the north).
+    pub fn paint(&self, rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64) {
+        let Some(weight) = self.weights(w, h, corner, side, 0.) else { return };
         for (p, &k) in rgba.chunks_exact_mut(4).zip(&weight) {
             if k <= 0. {
                 continue;

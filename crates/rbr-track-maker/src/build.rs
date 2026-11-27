@@ -1471,7 +1471,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     if let Some(crowns) = &crowns {
                         crowns.paint(&mut rgba, w, h, corner, side);
                     }
-                    bank::paint(&mut rgba, w, corner, side, input.ground);
+                    let wood = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::GROW));
+                    bank::paint(&mut rgba, w, corner, side, input.ground, wood.as_deref());
                     verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
                 }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
