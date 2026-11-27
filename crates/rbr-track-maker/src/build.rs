@@ -1782,6 +1782,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let cx = crate::grass::Context {
             ground,
             blocked: &blocked,
+            clear: &|e, n| clearance(&road_line, &shift_line, e, n),
             rough: &|e, n| crate::grass::near(&rough, 2., [e, n], 1),
             mown: &|e, n| crate::grass::near(&built, 8., [e, n], 1),
         };

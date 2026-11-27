@@ -18,6 +18,8 @@ const STEP: f64 = 0.9;
 const KEEP: f64 = 0.2;
 const KEEP_ROUGH: f64 = 0.6;
 const KEEP_MOWN: f64 = 0.05;
+/// Metres a tuft's or a strip's card keeps off the paved edge.
+const CLEAR: f64 = 0.15;
 /// The far distance (m) the cards are drawn to: a tuft is a few cm of blade a texel.
 pub const LOD: f64 = 80.;
 /// The far distance (m) the strips are drawn to.
@@ -170,6 +172,9 @@ pub struct Context<'a> {
     pub ground: &'a dyn Fn(f64, f64) -> Option<f64>,
     /// Where nothing may stand: buildings, yards, drives and tracks, side-road stubs, walls.
     pub blocked: &'a dyn Fn(f64, f64) -> bool,
+    /// Metres from the stage road's paved edge, negative on it (the nearest of the road anywhere, so the inside of a tight
+    /// bend and the road's other leg count too).
+    pub clear: &'a dyn Fn(f64, f64) -> f64,
     /// Rough (fence, hedge, shrubs) and mown (buildings near) ground.
     pub rough: &'a dyn Fn(f64, f64) -> bool,
     pub mown: &'a dyn Fn(f64, f64) -> bool,
@@ -210,10 +215,6 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             if unit(h, 16) >= keep {
                 continue;
             }
-            if (cx.blocked)(e, n) {
-                continue;
-            }
-            let Some(z) = (cx.ground)(e, n) else { continue };
             let roll = unit(h, 32);
             let (model, height) = match roll {
                 r if r < 0.58 => (0, 0.35 + unit(h, 40) * 0.4),
@@ -228,6 +229,15 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
                 height
             };
             let width = (0.7 + unit(h, 48) * 0.6) * (0.6 + height);
+            // The crossed cards turn freely, so a tuft reaches half its width every way: one reaching the road moves out
+            // until it clears it, and is dropped where it still does not (the inside of a tight bend).
+            let reach = width / 2. + CLEAR;
+            let out_by = (reach - (cx.clear)(e, n)).max(0.);
+            let (e, n) = (e + st.normal[0] * sign * out_by, n + st.normal[1] * sign * out_by);
+            if (cx.clear)(e, n) < reach - 1e-6 || (cx.blocked)(e, n) {
+                continue;
+            }
+            let Some(z) = (cx.ground)(e, n) else { continue };
             out.push(Tuft {
                 model,
                 position: [e, n, z - 0.03],
@@ -406,7 +416,9 @@ pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
                 } else {
                     STRIP_KEEP
                 };
-                if unit(h, 40) >= keep || [a, mid, b].iter().any(|p| (cx.blocked)(p[0], p[1])) {
+                if unit(h, 40) >= keep
+                    || [a, mid, b].iter().any(|p| (cx.blocked)(p[0], p[1]) || (cx.clear)(p[0], p[1]) < CLEAR)
+                {
                     continue;
                 }
                 let Some(z) = (cx.ground)(mid[0], mid[1]) else { continue };
@@ -481,13 +493,19 @@ mod tests {
         let ground = |_: f64, _: f64| Some(0.);
         let open = |_: f64, _: f64| false;
         let blocked = |_: f64, n: f64| n < 0.;
-        let cx = Context { ground: &ground, blocked: &blocked, rough: &open, mown: &open };
+        let clear = |_: f64, n: f64| n.abs() - 3.;
+        let cx = Context { ground: &ground, blocked: &blocked, clear: &clear, rough: &open, mown: &open };
         let tufts = place(&stations, &cx);
         assert!(tufts.len() > 20, "{}", tufts.len());
         for t in &tufts {
             let off = t.position[1];
             assert!((3.6 - 1e-9..=6. + 1e-9).contains(&off), "{off}");
+            // No card reaches the road, however it turns.
+            assert!(off - 3. >= t.width / 2. + CLEAR - 1e-9, "{off} {}", t.width);
         }
+        // A road everywhere (the inside of a hairpin) takes none.
+        let paved = |_: f64, _: f64| -1.;
+        assert!(place(&stations, &Context { clear: &paved, ..cx }).is_empty());
         let all = place(&stations, &Context { blocked: &open, ..cx });
         assert!(all.len() > tufts.len());
         assert_eq!(place(&stations, &cx), tufts);
@@ -503,7 +521,8 @@ mod tests {
         }
         let ground = |_: f64, _: f64| Some(0.);
         let open = |_: f64, _: f64| false;
-        let cx = Context { ground: &ground, blocked: &open, rough: &open, mown: &open };
+        let clear = |_: f64, n: f64| n.abs() - 3.;
+        let cx = Context { ground: &ground, blocked: &open, clear: &clear, rough: &open, mown: &open };
         let strips = strips(&stations, &cx);
         assert!(strips.len() > 100, "{}", strips.len());
         for s in &strips {
