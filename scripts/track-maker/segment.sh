@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
 # One stretch of TM_chevron, built as a piece and compared with the onboard video, for matching a spot with hand edits.
 #
-#   scripts/track-maker/segment.sh FROM_KM TO_KM [EDITS.json] [--label NAME] [--step M] [--at "M M ..."] [--jobs N]
+#   scripts/track-maker/segment.sh FROM_KM TO_KM [EDITS.json|DIR ...] [--label NAME] [--step M] [--at "S S ..."] [--jobs N]
+#                                  [--name STAGE] [--no-lidar]
 #
-# 1. piece-builds the stage between FROM_KM and TO_KM (route km) with the full flag set into TM_seg (the player's tracks
-#    folder; never TM_chevron), applying EDITS.json when given;
-# 2. writes a shifted copy of reference/alignment.json (route values minus (FROM_KM * 1000 - 60): the piece's driveline
-#    starts 60 m before FROM) into a temporary folder;
-# 3. renders video-compare sheets (video above, render below) every --step m (default 50) or at the route distances of
-#    --at, into ~/rerbr-tracks/spa-chevron/segments/<from>-<to>[-<label>]/ as rNNNNN.png (NNNNN = route metres);
-# 4. prints the paths, the build's edits and warning lines and the time each step took.
+# ONE DISTANCE: every distance here (sheet names, --at, the hand lists, the labels, `rbr-track-maker where`) is the driveline's
+# s of the FULL stage (TM_chevron's driveline.ini), not the route polyline's metres, which fall up to ~37 m short of it. FROM_KM
+# and TO_KM are route kilometres (the piece build's --from/--to); the default sheets run over their s.
 #
-# Needs RBR_DATA (scripts/dev-env.sh loads dev.env), ffmpeg, and release builds of rbr-track-maker and the viewer
+# 1. piece-builds the stage between FROM_KM and TO_KM with the full flag set into STAGE (default TM_seg; the player's tracks
+#    folder; never TM_chevron) with --full-stage TM_chevron, so the hand lists (fences, guard rails, gutters, props, road look)
+#    land where the full build puts them, and applies the edits files (several, or a directory of *.json, merged by file name);
+#    --name gives parallel workers a stage each;
+# 2. converts reference/alignment.json (route metres) to the piece's driveline s (`rbr-track-maker where --alignment`);
+# 3. renders video-compare sheets (video above, render below) every --step m (default 50) or at the s of --at, into
+#    ~/rerbr-tracks/spa-chevron/segments/<from>-<to>[-<label>]/ as rNNNNN.png (NNNNN = driveline s of the full stage);
+# 4. beside each sheet: rNNNNN.json (camera pose, s, route metre, the projected shapes) and rNNNNN-labels.png, the render with the
+#    generated buildings' footprints and ids, the edits' entries with their index and the generated trees within 60 m;
+#    objects.json (the build's buildings and trees, for `locate --what`);
+# 5. prints the paths, the build's edits and warning lines and the time each step took.
+#
+# Needs RBR_DATA (scripts/dev-env.sh loads dev.env), ffmpeg, python3 with PIL, and release builds of rbr-track-maker and the viewer
 # (built here when missing). The sheets are local data: nothing here is committed.
 set -euo pipefail
 
@@ -19,24 +28,31 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 P=${RBR_POLYHAVEN:-$HOME/rerbr-tracks/assets/polyhaven}
 T=${RBR_CHEVRON:-$HOME/rerbr-tracks/spa-chevron}
 TRACKS=${RBR_TRACKS:-$HOME/.local/share/rerbr/tracks}
+FULL=${RBR_FULL_STAGE:-$TRACKS/TM_chevron}
 NAME=TM_seg
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [[ $# -ge 2 ]] || usage
 FROM=$1; TO=$2; shift 2
-EDITS=""; LABEL=""; STEP=50; AT=""; JOBS=4
+EDITS=(); LABEL=""; STEP=50; AT=""; JOBS=4; LIDAR=1
 while [[ $# -gt 0 ]]; do
     case $1 in
         --label) LABEL=$2; shift 2 ;;
         --step) STEP=$2; shift 2 ;;
         --at) AT=$2; shift 2 ;;
         --jobs) JOBS=$2; shift 2 ;;
+        --name) NAME=$2; shift 2 ;;
+        --no-lidar) LIDAR=0; shift ;;
         -*) usage ;;
-        *) EDITS=$1; shift ;;
+        *) EDITS+=("$1"); shift ;;
     esac
 done
-if [[ -n $EDITS && ! -f $EDITS ]]; then echo "segment.sh: no edits file $EDITS" >&2; exit 1; fi
+[[ $NAME != TM_chevron ]] || { echo "segment.sh: never build into TM_chevron" >&2; exit 1; }
+for e in "${EDITS[@]}"; do
+    [[ -e $e ]] || { echo "segment.sh: no edits file or folder $e" >&2; exit 1; }
+done
+[[ -f $FULL/driveline.ini ]] || { echo "segment.sh: no full stage at $FULL (RBR_FULL_STAGE)" >&2; exit 1; }
 
 # shellcheck source=../dev-env.sh
 source "$ROOT/scripts/dev-env.sh"
@@ -45,61 +61,71 @@ source "$ROOT/scripts/dev-env.sh"
 BIN=$ROOT/target/release/rbr-track-maker
 VIEWER=$ROOT/target/release/viewer
 if [[ ! -x $BIN || ! -x $VIEWER ]]; then
-    (cd "$ROOT" && cargo build --release -p rbr-track-maker -p rbr-render --bin viewer)
+    (cd "$ROOT" && cargo build --release -p rbr-track-maker && cargo build --release -p rbr-render --bin viewer)
 fi
 
-# Route metres of the piece's first driveline point; the piece's driveline s = route s - OFFSET.
-OFFSET=$(python3 -I -c "print(float('$FROM') * 1000 - 60)")
+ROUTE=$T/sources/route-rally-maps.geojson
 OUT=$T/segments/$FROM-$TO${LABEL:+-$LABEL}
 SHIFT=$(mktemp -d "${TMPDIR:-/tmp}/segment.XXXXXX")
 trap 'rm -rf "$SHIFT"' EXIT
 mkdir -p "$OUT/work"
 
 LOG=$OUT/build.log
+EDIT_ARGS=()
+for e in "${EDITS[@]}"; do EDIT_ARGS+=(--edits "$e"); done
 t0=$(date +%s)
-"$BIN" build --route "$T/sources/route-rally-maps.geojson" --cache "$T/cache" --replace --name "$NAME" \
-    --from "$FROM" --to "$TO" \
+"$BIN" build --route "$ROUTE" --cache "$T/cache" --replace --name "$NAME" \
+    --from "$FROM" --to "$TO" --full-stage "$FULL" --objects "$OUT/objects.json" \
     --trees "$T/bake/trees-understorey-full.json" --tree-models "$P" --road-texture "$P/asphalt_02" \
     --ground-detail "$P" --lidar "$T/sources/lidar" --poles "$T/bake/poles-full.json" --buildings osm+lidar \
     --barriers osm --osm-roads guide --road-look "$T/bake/road-look.json" --props "$T/bake/props-full.json" \
     --guardrails "$T/bake/guardrails-chevron.json" --fences "$T/bake/fences-chevron.json" \
-    --gutters "$T/bake/gutters-chevron.json" --yards osm ${EDITS:+--edits "$EDITS"} >"$LOG" 2>&1 ||
+    --gutters "$T/bake/gutters-chevron.json" --yards osm "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
     { tail -20 "$LOG" >&2; echo "segment.sh: the build failed (log $LOG)" >&2; exit 1; }
 t1=$(date +%s)
 
-# The shifted alignment, with the video beside it (video-compare reads it next to the alignment file).
-ln -s "$T/reference/chevron-2024-onboard-720p.mp4" "$SHIFT/chevron-2024-onboard-720p.mp4"
-python3 -I - "$T/reference/alignment.json" "$SHIFT/alignment.json" "$OFFSET" <<'PY'
-import json, sys
-src, dst, off = sys.argv[1], sys.argv[2], float(sys.argv[3])
-a = json.load(open(src))
-a["map"] = [[t, round(s - off, 2)] for t, s in a["map"]]
-json.dump(a, open(dst, "w"))
-PY
+# The piece's driveline s 0 is OFFSET on the full stage's driveline: a sheet at full s is at s - OFFSET in the piece.
+STAGE=$TRACKS/$NAME
+OFFSET=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['s_offset'])" "$STAGE/tm-build.json")
 
-# The sheets' distances, in the piece's driveline s (route s - OFFSET).
+# The alignment (video second to route metres) as driveline s of the piece, with the video beside it.
+ln -s "$T/reference/chevron-2024-onboard-720p.mp4" "$SHIFT/chevron-2024-onboard-720p.mp4"
+"$BIN" where --stage "$FULL" --route "$ROUTE" --alignment "$T/reference/alignment.json" --out "$SHIFT/alignment.json" \
+    --shift "$OFFSET" >/dev/null
+
+# The sheets' distances, in the full stage's s.
 if [[ -z $AT ]]; then
+    S0=$("$BIN" where --stage "$FULL" --route "$ROUTE" --route-m "$(python3 -I -c "print(float('$FROM') * 1000)")" --json |
+        python3 -I -c "import json,sys; print(json.load(sys.stdin)['s'])")
+    S1=$("$BIN" where --stage "$FULL" --route "$ROUTE" --route-m "$(python3 -I -c "print(float('$TO') * 1000)")" --json |
+        python3 -I -c "import json,sys; print(json.load(sys.stdin)['s'])")
     AT=$(python3 -I -c "
-a, b, step = float('$FROM') * 1000, float('$TO') * 1000, float('$STEP')
-print(' '.join(f'{x:g}' for x in [a + i * step for i in range(int((b - a) // step) + 1)]))")
+a, b, step = float('$S0'), float('$S1'), float('$STEP')
+print(' '.join(f'{x:g}' for x in [round(a / step) * step + i * step for i in range(int((b - a) // step) + 1)]))")
 fi
 SHIFTED=$(python3 -I -c "print(' '.join(f'{float(x) - $OFFSET:g}' for x in '$AT'.split()))")
 
-rm -f "$OUT"/work/r*.png "$OUT"/d*.png "$OUT"/r*.png
+rm -f "$OUT"/work/r*.png "$OUT"/d*.png "$OUT"/r*.png "$OUT"/r*.json
 # shellcheck disable=SC2086
-python3 -I "$ROOT/scripts/video-compare.py" "$TRACKS/$NAME" "$SHIFT/alignment.json" --out "$OUT" --at $SHIFTED \
+python3 -I "$ROOT/scripts/video-compare.py" "$STAGE" "$SHIFT/alignment.json" --out "$OUT" --at $SHIFTED \
     --jobs "$JOBS" --no-contact --viewer "$VIEWER" --viewer-arg=--clouds --viewer-arg=heavy >/dev/null
 t2=$(date +%s)
 
-# Name the sheets by route metres.
-for f in "$OUT"/d*.png; do
-    s=${f##*/d}; s=${s%.png}
-    printf -v r '%05d' "$(python3 -I -c "print(round(float('$((10#$s))') + $OFFSET))")"
-    mv "$f" "$OUT/r$r.png"
+# Name the sheets by the full stage's s; write each one's pose JSON and the labelled render beside it.
+LIDAR_ARG=(); [[ $LIDAR == 1 ]] && LIDAR_ARG=(--lidar "$T/sources/lidar")
+for s in $AT; do
+    local_s=$(python3 -I -c "print(f'{float('$s') - $OFFSET:g}')")
+    piece=$(printf '%05d' "$(python3 -I -c "print(int(float('$local_s')))")")
+    printf -v r '%05d' "$(python3 -I -c "print(round(float('$s')))")"
+    mv "$OUT/d$piece.png" "$OUT/r$r.png"
+    "$BIN" labels --stage "$STAGE" --s "$s" --out "$OUT/r$r.json" --objects "$OUT/objects.json" --route "$ROUTE" \
+        "${LIDAR_ARG[@]}" "${EDIT_ARGS[@]}" || continue
+    python3 -I "$ROOT/scripts/track-maker/label-sheet.py" "$OUT/work/r$piece+0.png" "$OUT/r$r.json" "$OUT/r$r-labels.png"
 done
+t3=$(date +%s)
 
-echo "stage:   $TRACKS/$NAME"
-echo "sheets:  $OUT/rNNNNN.png (route metres; video above, render below)"
+echo "stage:   $STAGE (piece s 0 = full stage s $OFFSET)"
+echo "sheets:  $OUT/rNNNNN.png (full-stage driveline s; video above, render below), rNNNNN-labels.png, rNNNNN.json"
 echo "log:     $LOG"
-echo "time:    build $((t1 - t0)) s, sheets $((t2 - t1)) s"
-grep -E '^(edits|warning)|edits v2|matched nothing|not drawn' "$LOG" || echo "(no edits or warning lines)"
+echo "time:    build $((t1 - t0)) s, sheets $((t2 - t1)) s, labels $((t3 - t2)) s"
+grep -E '^(edits|warning)|edits v2|matched nothing|not drawn|both' "$LOG" || echo "(no edits or warning lines)"
