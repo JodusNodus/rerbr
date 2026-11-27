@@ -363,6 +363,19 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   face lifts the pale albedo further (not fixable here). Fix: `bank::paint` (after litter, before verge) takes pixels on slopes 7-20 deg (heights from
   the stage ground at 1 m, +-1 m about the pixel) to dark grass (0.9/1.0/0.6 x luma held in 34-58, 0.9 strength). Route 250 m bank now dark green; flat
   verge strips beside gutters stay pale (widening the verge paint to 2.5 m changed nothing visible, reverted). Shots: `bake/shots-banks/`.
+- Near ground darkened (2026-11-27; `ortho::grade`'s last near step, `DARK_GREEN`, `DARK_OTHER`, `BLUE`): measured, not by eye. Ground = rows 580-647 of the
+  `video-compare` sheets (about 10 m ahead and less), outside the road corridor (+-4.5 m from the driveline, projected), not the banner or logo, no sky
+  (scripts kept in `bake/shots-ground-grade/`, CSV there). Before (49 valid frames, whole stage, `compare` at s = route m): render luma 72 against the video's 41,
+  ratio median 1.71 (IQR 1.32-2.10, 6 % within +-15 %). Split by colour: non-green ground rendered 94-123 against 25-37 (3x), green 53-77 against 27-54 (1.6x):
+  the grey-beige of stubble, shoulders and margins (ortho class "grey > 100", 23 % of near pixels, graded luma 84; "yellowish" 7 %, 87) was untouched by the
+  classes, and graded green (luma 65) is still 1.6x the video. The renderer does not pass albedo through: render luma = about 30 + 0.7 x albedo luma on ground-only
+  stages, and the exposure that follows the view's centre lifts everything when the ground goes dark (a global x0.5 of the albedo moved the ground 122 -> 77, x0.25
+  -> 46; sky 154 -> 195 when the ground was darkened hard on a ground-only stage), so the albedo goes far under the video's luma. Rule: luma l -> 8 + 0.27 l for green
+  pixels, 4 + 0.10 l for the rest (never under min(l, 14), never above l), by `green` weight, and B x0.75 (dark albedo under grey ambient reads blue). Far and vista unchanged;
+  litter, bank and verge paints come after and are unchanged. After: ratio median 1.31 (IQR 1.09-1.51), 35 % within +-15 %, 49 % within +-30 %, render luma 56; hue
+  R/G 0.97, B/G 0.65 against the video's 0.95/0.66 (before 0.93/0.67). Left: frames where the render's ground is models and paints, not the grade (km 7.5-11.7 understorey
+  shrubs, bright mint verge strips beside the road at 10.5, steep banks at 5.75; ratios 1.6-3.4). Cost: exposure lifts the sky +4 % (192 -> 200 against the video's 182)
+  and the road strip +16 % (96 -> 111 against 76); the road's look is not retuned. A ground-only build mislead the tuning (no models in the meter), calibrate on full pieces.
 - Pale verges (2026-11-26): the ortho. Ablation on km 0.8-1.4 at the same camera: without `--ortho` no pale strip; without `--road-texture` or
   `--ground-detail` it stays. The photo's shoulder is sunlit gravel beside the strip: pixels 1-2 m past the paved edge luma 150-190, chroma under
   0.05, a cool cast (188/188/187, 175/176/180), 13 % pale (luma over 150, chroma under 0.2) in the first 0.5 m against 4 % 2 m out, 35 % on the road
