@@ -86,9 +86,9 @@ SPECIES = {
         "bark": ("jolcham_oak_bark_01", (0.62, 0.58, 0.55), 0.8),
         "twig": (58, 48, 40),
         "leaf": "oak",
-        "palette": [(128, 84, 36), (150, 100, 40), (104, 74, 36), (140, 90, 46)],
+        "palette": [(112, 90, 42), (130, 104, 46), (98, 80, 40), (126, 88, 44)],
         "spray": (0.95, 0.95),
-        "full": 0.86,
+        "full": 0.6,
     },
     "beech": {
         "kind": "broadleaf",
@@ -104,9 +104,9 @@ SPECIES = {
         "bark": ("bark_platanus", (0.78, 0.76, 0.74), 0.9),
         "twig": (70, 56, 46),
         "leaf": "beech",
-        "palette": [(166, 94, 36), (184, 112, 44), (140, 84, 38), (172, 104, 48)],
+        "palette": [(150, 110, 48), (164, 124, 52), (138, 96, 44), (150, 102, 48)],
         "spray": (0.85, 0.85),
-        "full": 0.9,
+        "full": 0.65,
     },
     "ash": {
         "kind": "broadleaf",
@@ -122,9 +122,9 @@ SPECIES = {
         "bark": ("bark_brown_02", (0.7, 0.68, 0.64), 0.85),
         "twig": (74, 70, 62),
         "leaf": "ash",
-        "palette": [(150, 150, 72), (166, 158, 74), (132, 134, 66)],
+        "palette": [(140, 140, 68), (152, 146, 70), (124, 126, 62)],
         "spray": (0.95, 0.95),
-        "full": 0.7,
+        "full": 0.5,
     },
     "birch": {
         "kind": "broadleaf",
@@ -141,7 +141,7 @@ SPECIES = {
         "birch_bark": True,
         "twig": (74, 52, 56),
         "leaf": "birch",
-        "palette": [(196, 164, 48), (180, 154, 52), (206, 176, 58)],
+        "palette": [(186, 160, 52), (170, 150, 54), (192, 168, 62)],
         "spray": (0.6, 0.65),
         "full": 0.82,
     },
@@ -159,7 +159,7 @@ SPECIES = {
         "bark": ("bark_brown_01", (0.62, 0.58, 0.55), 0.8),
         "twig": (54, 46, 40),
         "leaf": "hawthorn",
-        "palette": [(122, 96, 44), (146, 120, 50), (108, 84, 40)],
+        "palette": [(116, 98, 46), (134, 112, 50), (104, 88, 44)],
         "spray": (0.5, 0.5),
         "full": 0.5,
     },
@@ -177,7 +177,7 @@ SPECIES = {
         "bark": ("bark_willow_02", (0.78, 0.7, 0.62), 0.8),
         "twig": (82, 62, 46),
         "leaf": "hazel",
-        "palette": [(168, 140, 56), (150, 126, 52), (184, 154, 62)],
+        "palette": [(150, 130, 56), (138, 120, 54), (160, 140, 62)],
         "spray": (0.7, 0.7),
         "full": 0.6,
     },
@@ -417,6 +417,8 @@ def leaf_outline(kind, n=28):
         w = 0.17 * np.sin(np.pi * t ** 0.9) ** 0.85
     elif kind == "hawthorn":
         w = 0.4 * np.sin(np.pi * t ** 0.8) ** 0.8 * (0.62 + 0.38 * np.cos(2 * np.pi * 2.5 * t + 0.4))
+    elif kind == "blackthorn":
+        w = 0.3 * np.sin(np.pi * t ** 0.8) ** 0.9 * (1 + 0.07 * np.cos(2 * np.pi * 9 * t))
     elif kind == "hazel":
         w = 0.5 * np.sin(np.pi * t ** 0.65) ** 0.85 * (1 + 0.08 * np.cos(2 * np.pi * 7 * t))
     else:
@@ -481,9 +483,10 @@ def spray(kind, palette, rng, row_dark):
                 draw_leaf(d, "ash", base, cx, y, S * 0.3 * (1 - 0.1 * k), side * math.radians(62) + rng.normal(0, 0.15), rng, S)
         draw_leaf(d, "ash", base, cx, S * 0.2, S * 0.2, 0.0, rng, S)
     else:
-        stem_c = {"oak": (74, 56, 40), "beech": (80, 62, 46), "birch": (86, 62, 60), "hawthorn": (70, 56, 44), "hazel": (88, 68, 50)}[kind]
-        L = {"oak": 0.44, "beech": 0.4, "birch": 0.34, "hawthorn": 0.3, "hazel": 0.4}[kind] * S
-        n = {"oak": 9, "beech": 11, "birch": 14, "hawthorn": 12, "hazel": 8}[kind]
+        stem_c = {"oak": (74, 56, 40), "beech": (80, 62, 46), "birch": (86, 62, 60), "hawthorn": (70, 56, 44), "hazel": (88, 68, 50),
+                  "blackthorn": (50, 42, 40)}[kind]
+        L = {"oak": 0.44, "beech": 0.4, "birch": 0.34, "hawthorn": 0.3, "hazel": 0.4, "blackthorn": 0.26}[kind] * S
+        n = {"oak": 9, "beech": 11, "birch": 14, "hawthorn": 12, "hazel": 8, "blackthorn": 14}[kind]
         # The stem wanders up; leaves alternate along it.
         x, y = cx, S * 0.99
         pts = [(x, y)]
@@ -501,6 +504,11 @@ def spray(kind, palette, rng, row_dark):
             ang = side * math.radians(rng.uniform(32, 72))
             draw_leaf(d, kind, base, px, py, L * rng.uniform(0.7, 1.05) * (1.05 - 0.4 * f), ang, rng, S)
         draw_leaf(d, kind, base, pts[-1][0], pts[-1][1], L * 0.8, rng.normal(0, 0.2), rng, S)
+        if kind == "blackthorn":
+            for k in range(5):  # sloes
+                hx, hy = cx + rng.normal(0, S * 0.14), S * rng.uniform(0.2, 0.7)
+                r = S * 0.016
+                d.ellipse([hx - r, hy - r, hx + r, hy + r], fill=(38, 40, 58))
         if kind == "hawthorn":
             for k in range(4):  # a few red haws on the spray
                 hx, hy = cx + rng.normal(0, S * 0.14), S * rng.uniform(0.2, 0.7)
@@ -547,7 +555,7 @@ def twig_spray(tw, rng, row_dark, kind):
 
 def atlas(species, palette_pick, rng, jitter):
     """The 4 x 4 foliage atlas: rows 0-1 leaf sprays lit and shaded, rows 2-3 twig sprays lit and shaded."""
-    sp = SPECIES[species]
+    sp = SPECIES.get(species) or HEDGE_SPECIES[species]
     pal = [tuple(int(max(0, min(255, c * jitter[k]))) for k, c in enumerate(col)) for col in [sp["palette"][palette_pick % len(sp["palette"])]] * 1]
     A = Image.new("RGBA", (TILE * 4, TILE * 4), (0, 0, 0, 0))
     seeds = [int(rng.integers(1 << 30)) for _ in range(4)]
@@ -663,7 +671,7 @@ def build_tree(species, form, state, seed_name, sources, out_dir, source_info):
                     d = unit(b.pts[k] - b.pts[k - 1])
                     anc.append((b.pts[k], d))
     leaf_share = {"full": full, "half": full * 0.45, "bare": 0.0 if species != "beech" else 0.04}[state]
-    twig_share = {"full": 0.0, "half": 0.45, "bare": 0.75}[state]
+    twig_share = {"full": 0.25, "half": 0.45, "bare": 0.75}[state]
     if conifer:
         leaf_share, twig_share = 1.0, 0.0
     cells = 1.4
@@ -688,7 +696,7 @@ def build_tree(species, form, state, seed_name, sources, out_dir, source_info):
         if state == "half":
             has_leaf = patch < 0.5 and rng.random() < 0.85
         else:
-            has_leaf = r < leaf_share
+            has_leaf = r < leaf_share * 0.7
         if has_leaf:
             ww = spray_w * rng.uniform(0.8, 1.15)
             ll = spray_l * rng.uniform(0.8, 1.15)
@@ -775,6 +783,146 @@ def write_gltf(out_dir, model, parts, material_names, node=None):
     json.dump(g, open(os.path.join(out_dir, f"{model}_1k.gltf"), "w"), indent=1)
 
 
+
+# ---------------------------------------------------------------------------------------------------------------
+# Hedge sections: a row of stems along x (length L), twigs and leaf clusters like a tree's, trimmed to a box with
+# rounded top (a farm hedge cut each year) or left to grow (taller, wider, uneven, a few stems standing out).
+# ---------------------------------------------------------------------------------------------------------------
+HEDGE_SPECIES = {
+    "hawthorn": {"leaf": "hawthorn", "palette": SPECIES["hawthorn"]["palette"], "twig": (54, 46, 40),
+                 "bark": ("bark_brown_01", (0.62, 0.58, 0.55), 0.8), "spray": (0.3, 0.3), "full": 0.7},
+    "blackthorn": {"leaf": "blackthorn", "palette": [(96, 92, 46), (112, 100, 48), (84, 80, 44)], "twig": (36, 32, 32),
+                   "bark": ("bark_brown_02", (0.4, 0.38, 0.37), 0.7), "spray": (0.28, 0.28), "full": 0.6},
+    "hazel": {"leaf": "hazel", "palette": SPECIES["hazel"]["palette"], "twig": (82, 62, 46),
+              "bark": ("bark_willow_02", (0.78, 0.7, 0.62), 0.8), "spray": (0.36, 0.36), "full": 0.7},
+    "beech": {"leaf": "beech", "palette": SPECIES["beech"]["palette"], "twig": (70, 56, 46),
+              "bark": ("bark_platanus", (0.78, 0.76, 0.74), 0.9), "spray": (0.3, 0.3), "full": 1.0},
+}
+
+
+def build_hedge(sp_name, maint, state, length, height, name, sources, out_dir, source_info):
+    rng = np.random.default_rng(zlib.crc32(name.encode()))
+    sp = HEDGE_SPECIES[sp_name]
+    trimmed = maint == "trimmed"
+    depth = (0.9 + 0.25 * height) if trimmed else (1.6 + 0.5 * height)
+    n = int(length / (0.26 if trimmed else 0.34)) + 1
+    bark, twig, leaves = Mesh(), Mesh(), Mesh()
+    branches = []
+    # Height along the section: even when trimmed, uneven when not.
+    ph = rng.uniform(0, 6.28)
+    def top_at(x):
+        return height * (1.0 if trimmed else 1.0 + 0.2 * math.sin(x * 0.9 + ph) + 0.1 * math.sin(x * 2.3 + 2 * ph))
+    def clip(pts):
+        out = np.array(pts)
+        if trimmed:
+            out[:, 1] = np.minimum(out[:, 1], [top_at(x) for x in out[:, 0]])
+            half = depth / 2
+            out[:, 2] = np.clip(out[:, 2], -half, half)
+            # a rounded top: points near the top are pulled in
+            k = np.clip((out[:, 1] - (height - 0.3)) / 0.3, 0, 1)
+            out[:, 2] *= (1 - 0.4 * k)
+        return out
+    for i in range(n):
+        x = -length / 2 + length * (i + rng.uniform(0.1, 0.9)) / n
+        z = rng.normal(0, depth * 0.18)
+        h = top_at(x) * rng.uniform(0.82, 1.08) * (1.0 if trimmed or rng.random() > 0.08 else 1.35)
+        lean = math.radians(rng.uniform(4, 22 if trimmed else 30))
+        az = rng.uniform(0, 6.28)
+        d = unit(np.array([math.sin(lean) * math.cos(az), math.cos(lean), math.sin(lean) * math.sin(az)]))
+        pts = path(rng, [x, 0.0, z], d, h, 6, 0.1, 0.03)
+        r0 = (0.016 if trimmed else 0.024) * rng.uniform(0.8, 1.4)
+        stem = Branch(clip(pts), r0 * np.linspace(1.0, 0.25, len(pts)), 1, d)
+        branches.append(stem)
+        for b in range(9 if trimmed else 8):
+            s = 0.08 + 0.88 * (b + rng.random() * 0.8) / 9
+            k = min(int(s * 6), 5)
+            p0 = stem.pts[k]
+            ang = math.radians(rng.uniform(28, 60))
+            tang = unit(stem.pts[k + 1] - stem.pts[k])
+            dd = rotate(rotate(tang, perp(tang), ang), tang, rng.uniform(0, 6.28))
+            ln = h * rng.uniform(0.28, 0.5) * (1.1 - 0.5 * s)
+            pb = path(rng, p0, dd, ln, 4, 0.22, 0.02)
+            br = Branch(clip(pb), r0 * 0.5 * np.linspace(1.0, 0.2, len(pb)), 2, dd)
+            branches.append(br)
+            for c in range(4):
+                kk = 1 + c % 3
+                t0 = br.pts[min(kk, len(br.pts) - 1)]
+                tg = unit(br.pts[min(kk + 1, len(br.pts) - 1)] - br.pts[kk])
+                d3 = rotate(rotate(tg, perp(tg), math.radians(rng.uniform(30, 60))), tg, rng.uniform(0, 6.28))
+                p3 = path(rng, t0, d3, ln * 0.45, 3, 0.26, 0.0)
+                branches.append(Branch(clip(p3), r0 * 0.25 * np.linspace(1.0, 0.3, len(p3)), 3, d3))
+    for b in branches:
+        thin = b.level >= 2 or float(b.radii[0]) < 0.02
+        tube(twig if thin else bark, b.pts, b.radii, tile=0.5)
+    centre = (0.0, height * 0.55, 0.0)
+    ww, ll = sp["spray"]
+    leaf_share = {"full": sp["full"], "half": sp["full"] * 0.4, "bare": 0.0 if sp_name != "beech" else 0.1}[state]
+    if trimmed and sp_name == "beech":  # a trimmed beech hedge holds its copper leaves all winter
+        leaf_share = {"full": 0.95, "half": 0.7, "bare": 0.45}[state]
+    twig_share = {"full": 0.2, "half": 0.4, "bare": 0.7}[state]
+    for b in branches:
+        if b.level < 2:
+            continue
+        for k in range(1 if b.level == 3 else len(b.pts) - 1, len(b.pts)):
+            p, d = b.pts[k], unit(b.pts[k] - b.pts[k - 1])
+            dist = abs(p[2]) / (depth / 2)
+            row = 0 if dist > 0.55 or rng.random() < 0.2 else 1
+            col = int(rng.integers(4))
+            box = (col / 4, row / 4, (col + 1) / 4, (row + 1) / 4)
+            patch = cellnoise(p, 1.0, hash_seed(name))
+            has_leaf = (patch < 0.5 and rng.random() < 0.9) if state == "half" else rng.random() < leaf_share * 0.8
+            if has_leaf:
+                card(leaves, p, d + rng.normal(0, 0.3, 3), rng.uniform(0, 6.28), ww * rng.uniform(0.8, 1.2),
+                     ll * rng.uniform(0.8, 1.2), box, centre, rng)
+            elif rng.random() < twig_share:
+                row = 2 if dist > 0.55 else 3
+                card(leaves, p, d + rng.normal(0, 0.3, 3), rng.uniform(0, 6.28), ww, ll,
+                     (col / 4, row / 4, (col + 1) / 4, (row + 1) / 4), centre, rng)
+    tex = os.path.join(out_dir, "textures")
+    os.makedirs(tex, exist_ok=True)
+    bname, btint, bgain = sp["bark"]
+    bark_texture(sources, bname, btint, bgain, False, rng).save(os.path.join(tex, f"{name}_bark_diff_1k.jpg"), quality=90)
+    t = Image.new("RGB", (32, 32))
+    t.putdata([tuple(int(max(0, min(255, c + rng.normal(0, 4)))) for c in sp["twig"]) for _ in range(32 * 32)])
+    t.save(os.path.join(tex, f"{name}_twig_diff_1k.jpg"), quality=92)
+    at = atlas(sp_name, int(rng.integers(len(sp["palette"]))), rng, [rng.uniform(0.94, 1.06) for _ in range(3)])
+    Image.fromarray(bleed(at)).save(os.path.join(tex, f"{name}_leaves_diff_1k.jpg"), quality=92)
+    Image.fromarray(np.asarray(at)[..., 3]).save(os.path.join(tex, f"{name}_leaves_alpha_1k.png"))
+    write_gltf(out_dir, name, [(f"{name}_bark", bark), (f"{name}_twig", twig), (f"{name}_leaves", leaves)], [])
+    info = dict(model=name, species=sp_name, maintenance=maint, state=state, length_m=length, height_m=height,
+                depth_m=round(depth, 2), triangles=bark.triangles() + twig.triangles() + leaves.triangles(),
+                cards=leaves.triangles() // 2, generator="scripts/track-maker/species-trees.py", sources=source_info)
+    json.dump(info, open(os.path.join(out_dir, "SOURCE.json"), "w"), indent=1)
+    return info
+
+
+# (species, maintenance, states, heights by form): a farm's hawthorn and blackthorn hedges, hazel boundaries, beech
+# in the villages.
+HEDGES = [
+    ("hawthorn", "trimmed", ("full", "half", "bare"), 1.6),
+    ("hawthorn", "overgrown", ("full", "half", "bare"), 2.6),
+    ("blackthorn", "trimmed", ("half", "bare"), 1.5),
+    ("blackthorn", "overgrown", ("half", "bare"), 2.4),
+    ("hazel", "overgrown", ("full", "half", "bare"), 2.8),
+    ("beech", "trimmed", ("full", "half"), 1.9),
+]
+HEDGE_LENGTHS = (3.0, 5.0)
+
+
+def make_hedges(out, sources, src):
+    infos = []
+    for sp, maint, states, height in HEDGES:
+        for state in states:
+            for length in HEDGE_LENGTHS:
+                name = f"hedge_{sp}_{maint}_{state}_{int(length)}m"
+                d = os.path.join(out, name)
+                os.makedirs(d, exist_ok=True)
+                info = build_hedge(sp, maint, state, length, height, name, sources, d, src.get(HEDGE_SPECIES[sp]["bark"][0]))
+                infos.append(info)
+                print(name, info["triangles"], "triangles", info["cards"], "cards", flush=True)
+    json.dump(infos, open(os.path.join(out, "hedges.json"), "w"), indent=1)
+    return infos
+
 # ---------------------------------------------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------------------------------------------
@@ -808,6 +956,8 @@ def main():
     ap.add_argument("--hedges", action="store_true")
     a = ap.parse_args()
     only = set(a.only.split(",")) if a.only else None
+    if a.hedges and not a.only:
+        only = {"none"}
     src = {s["asset"]: s for s in json.load(open(os.path.join(a.sources, "SOURCES.json")))}
     infos = []
     for sp, form, state, c in plan(only):
@@ -817,10 +967,10 @@ def main():
         info = build_tree(sp, form, state, name, a.sources, d, src.get(SPECIES[sp]["bark"][0]))
         infos.append(info)
         print(name, info["triangles"], "triangles", info["cards"], "cards", flush=True)
+    if infos:
+        json.dump(infos, open(os.path.join(a.out, "species.json"), "w"), indent=1)
     if a.hedges:
-        import hedges
-        hedges.make(a, src, infos)
-    json.dump(infos, open(os.path.join(a.out, "species.json"), "w"), indent=1)
+        make_hedges(a.out, a.sources, src)
 
 
 if __name__ == "__main__":
