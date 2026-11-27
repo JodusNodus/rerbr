@@ -314,6 +314,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   pasture green, cool pixels (B/R over 1, some colour, not sunlit) to leaf-litter brown, the darkest lifted 1.7x. Triangles unchanged.
   Banks read brown and tan, fields green; not done: a hue-faithful litter (banks are the draped photo, smooth), the pale road-edge strip
   (a light, low-chroma verge pixel of the 25 cm photo) and the grey-white far hills (the far photo's forest plus the renderer's air).
+- Pale far hills (2026-11-27, km 1.5, `TM_chevron` 3.2 km piece): cause is the renderer's haze, not the far photo or its material. Far forest mean RGB: video 55/63/67, render 113/114/107; photo 65/78/71 (16 m/px). A test build with the far-ring photo x0.6 darker moved the render's hills only 123/130/127 -> 118/122/120 (about 11 % of the photo's change survives; the rest is fog colour 150/152/153). Fix is in the renderer's distance haze (out of scope for the build side); the build's far grade is unchanged.
 - Cross-section against the LiDAR (2026-11-26; 637 stations every 20 m with a paved strip and class-2 cover, `bake/shots-verges/xsections.png`;
   a scratch dump, not committed): the built collision (terrain z17 through `profile::level`) follows the real road. Over the strip, mean |dz| to the
   LiDAR 2.3 cm median (p90 5.2; the point cloud's own noise is 2.3 cm rms in 0.25 m bins), the terrain alone 2.0. Crown (middle over the strip's
