@@ -42,9 +42,8 @@ pub struct ShrubSet {
     bracken: &'static [&'static str],
     shag: &'static [(&'static str, &'static str)],
     neat: &'static [&'static str],
-    /// The gain of the leaf classes (plain, shag, neat) and of the bracken.
-    grade: [f32; 3],
-    grade_bracken: [f32; 3],
+    /// The gain on a model's atlas by its tag (`bracken` and the leaf classes) and its key.
+    grade: fn(&str, &str) -> [f32; 3],
 }
 
 const POLYHAVEN_SHRUBS: ShrubSet = ShrubSet {
@@ -60,16 +59,20 @@ const POLYHAVEN_SHRUBS: ShrubSet = ShrubSet {
         (SHRUBS[3], "shagbare"),
     ],
     neat: &[SHRUBS[0], SHRUBS[1], SHRUBS[3]],
-    grade: GRADE_SHRUB,
-    grade_bracken: GRADE_BRACKEN,
+    grade: |_, tag| if tag == "bracken" { GRADE_BRACKEN } else { GRADE_SHRUB },
 };
 
 /// Quixel Megascans plants (Fab; photoscanned, Fab Standard License, local only) as the shrubs, `<folder>/<node>` in the
-/// `--fab` folder: a downy willow (airy leaf, a 1-2 m shrub) for the understorey and hedges, a boxwood (dense, dark) for hedges
-/// and the trimmed ones, dead shrubs (bare twigs) for the low brown litter and the bare hedges.
+/// `--fab` folder: a downy willow (airy leaf, a 1-2 m shrub) for the understorey, the low brown litter and the hedges, a
+/// boxwood (dense, small leaf) for the trimmed hedges and some shaggy ones, dead shrubs (bare twigs) for the bare hedges.
 pub const FAB_SHRUBS: ShrubSet = ShrubSet {
-    plain: &["downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF", "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG", "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI", "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarH"],
-    bracken: &["dead_shrubs_vdknafgha_ue_mid/SM_vdknafgha_VarG", "dead_shrubs_vdknafgha_ue_mid/SM_vdknafgha_VarC"],
+    plain: &[
+        "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF",
+        "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG",
+        "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI",
+        "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarH",
+    ],
+    bracken: &["downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI", "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF"],
     shag: &[
         ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF", "shag"),
         ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG", "shag"),
@@ -81,9 +84,18 @@ pub const FAB_SHRUBS: ShrubSet = ShrubSet {
         ("dead_shrubs_vdknafgha_ue_mid/SM_vdknafgha_VarG", "shagbare"),
         ("dead_shrubs_vdknafgha_ue_mid/SM_vdknafgha_VarE", "shagbare"),
     ],
-    neat: &["boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarA", "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarD", "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarE", "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarG"],
-    grade: GRADE_SHRUB,
-    grade_bracken: GRADE_BRACKEN,
+    neat: &[
+        "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarA",
+        "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarD",
+        "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarE",
+        "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarG",
+    ],
+    grade: |key, tag| match (key.split('_').next(), tag) {
+        (Some("boxwood"), _) => GRADE_BOXWOOD,
+        (Some("dead"), _) => GRADE_DEAD,
+        (_, "bracken") => GRADE_BRACKEN,
+        _ => GRADE_WILLOW,
+    },
 };
 
 /// A tree's width as a multiple of its model's at the same height: the crown's, kept within this.
@@ -166,6 +178,13 @@ pub const GRADE_BROADLEAF: [f32; 3] = lit([0.24, 0.22, 0.11]);
 pub const GRADE_SHRUB: [f32; 3] = lit([0.07, 0.085, 0.055]);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
 pub const GRADE_BRACKEN: [f32; 3] = lit([0.08, 0.075, 0.045]);
+/// Boxwood's leaf is a saturated, dark green photographed in full light: this gain (not [`lit`]'s, which keeps the hue) brings its
+/// atlas to the other shrubs' value and saturation (luma 16, saturation 0.45-0.5 of the 8-bit texels).
+const GRADE_BOXWOOD: [f32; 3] = [0.28, 0.2, 0.4];
+/// The willow's leaf is greener than shrub_02's: red and blue up to its mean colour.
+const GRADE_WILLOW: [f32; 3] = [GRADE_SHRUB[0] * 1.2, GRADE_SHRUB[1], GRADE_SHRUB[2] * 1.1];
+/// The dead shrubs' twigs are a bright orange brown: darker, so a bare hedge is not a blond tuft.
+const GRADE_DEAD: [f32; 3] = [GRADE_SHRUB[0] * 0.5, GRADE_SHRUB[1] * 0.7, GRADE_SHRUB[2] * 0.6];
 pub const BRACKEN_BELOW: f64 = 1.5;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them
 /// (3 of 4 read as an orange mass under the spruce, km 7.4-8.0, where the video's verge is green and grey).
@@ -1082,17 +1101,15 @@ impl Models {
     /// The shrubs of `set` from the folders of `dir`; one whose folder is missing is skipped.
     fn add_shrubs(&mut self, dir: &Path, set: &ShrubSet, cache: &Path, log: &dyn Fn(&str)) -> Result<(), String> {
         let present = |key: &str| dir.join(key.split('/').next().unwrap_or_default()).is_dir();
-        let classes: [(Vec<(&str, &str)>, [f32; 3]); 4] = [
-            (set.plain.iter().map(|&k| (k, "")).collect(), set.grade),
-            (set.bracken.iter().map(|&k| (k, "bracken")).collect(), set.grade_bracken),
-            (set.shag.to_vec(), set.grade),
-            (set.neat.iter().map(|&k| (k, "neat")).collect(), set.grade),
+        let classes: [Vec<(&str, &str)>; 4] = [
+            set.plain.iter().map(|&k| (k, "")).collect(),
+            set.bracken.iter().map(|&k| (k, "bracken")).collect(),
+            set.shag.to_vec(),
+            set.neat.iter().map(|&k| (k, "neat")).collect(),
         ];
-        for (models, grade) in classes {
-            for (key, tag) in models.into_iter().filter(|(k, _)| present(k)) {
-                let name = if tag.is_empty() { key.to_owned() } else { format!("{key}#{tag}") };
-                self.add(Kind::Shrub, &name, load_shrub(dir, cache, key, grade, tag, log)?);
-            }
+        for (key, tag) in classes.into_iter().flatten().filter(|(k, _)| present(k)) {
+            let name = if tag.is_empty() { key.to_owned() } else { format!("{key}#{tag}") };
+            self.add(Kind::Shrub, &name, load_shrub(dir, cache, key, (set.grade)(key, tag), tag, log)?);
         }
         Ok(())
     }
@@ -1664,6 +1681,35 @@ mod tests {
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
         TreePlacement { e, n, ground_z: 0., height, crown_radius, kind, fill: false }
+    }
+
+    #[test]
+    fn a_model_is_poly_havens_1k_gltf_or_a_quixel_plants_non_unreal_export() {
+        let dir = crate::gltf::tests::temp_dir("model-file");
+        let touch = |p: &str| {
+            std::fs::create_dir_all(dir.join(p).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(p), "{}").unwrap();
+        };
+        touch("tree/tree_1k.gltf");
+        touch("plant/standard/x_tier_2_nonUE.gltf");
+        touch("plant/x_tier_2.gltf");
+        assert_eq!(model_file(&dir, "tree/node").unwrap(), (dir.join("tree/tree_1k.gltf"), false));
+        assert_eq!(model_file(&dir, "plant/node").unwrap(), (dir.join("plant/standard/x_tier_2_nonUE.gltf"), true));
+        assert!(model_file(&dir, "none/node").is_err() && model_file(&dir, "plain").is_err());
+        assert_eq!(node_of("plant/SM_Var"), "SM_Var");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_fab_shrubs_name_each_class_and_every_model_has_a_grade() {
+        for set in [&POLYHAVEN_SHRUBS, &FAB_SHRUBS] {
+            assert!(!set.plain.is_empty() && !set.bracken.is_empty() && !set.shag.is_empty() && !set.neat.is_empty());
+            let keys = set.plain.iter().chain(set.bracken).chain(set.neat).chain(set.shag.iter().map(|(k, _)| k));
+            for key in keys {
+                assert!(key.contains('/') && (set.grade)(key, "").iter().all(|g| *g > 0.));
+            }
+            assert!(set.shag.iter().all(|(_, tag)| shag(tag).is_some()));
+        }
     }
 
     #[test]
