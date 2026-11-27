@@ -777,6 +777,16 @@ viewpoint shots (`preview::viewpoints`).
   about 25 s. Overlay icons (ANTI-CUT at 1.4, 3.0, 3.5, 4.8, 7.5 and 7.8 km) are in its `markings.json`. Nothing from the
   video is committed.
 
+- Alignment v3 (2026-11-27, branch track-maker/video-align-3): `scripts/video-align.py` got `--hand FILE` (hand-confirmed landmarks:
+  video second, driveline s, sigma, as soft anchors), `--where BIN STAGE` (route metres written as `rbr-track-maker where` has them) and the
+  tube default 800/800 (v2's; 300/150 gave other optima). Found: v2's route metres were the polyline's arc, `where` (segment.sh,
+  `where --alignment`) is up to 15 m longer by 13 km, so the sheets showed the camera that far ahead; `video-compare.py` plain mode and
+  `locate --t` read the map value as driveline s, which the route falls 45 m short of at 13.3 km (use `alignment-dl.json`, the map converted by
+  `where --alignment`). Four landmarks (s 2500, 4150, 6900, 12700) pin it to 5-10 m near them; leave-one-out on them 0 to +19 m; elsewhere
+  the yaw-only +-30 m of v2 stays (0-2 km, forests worse). `rbr-track-maker dsm --lidar DIR --centre E,N --reach M --cell M --out FILE`
+  dumps the LiDAR surface raster (f32 + json) for scripts. Image evidence tried and dropped: ground flow (windscreen marks), skyline vs
+  LiDAR horizon, PICC pole columns, render strips by eye. Numbers and the rebuild command are in `reference/README.md` (local).
+
 ### Video against the build (`scripts/video-compare.py`)
 
 - `bash -c 'source scripts/dev-env.sh; python3 -I scripts/video-compare.py TM_chevron REFERENCE/alignment.json'` renders
