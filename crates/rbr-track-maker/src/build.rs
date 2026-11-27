@@ -1427,6 +1427,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let fences = input.barriers.map(|ways| {
         let near = |e: f64, n: f64| nearest(&road_line, e, n).0 <= BARRIER_DRAW;
         let ways: Vec<osm::Way> = ways.iter().filter(|w| w.line.iter().any(|p| near(p[0], p[1]))).cloned().collect();
+        let ways = match input.edits {
+            Some(a) => crate::edits::clip_ways(ways, a.edits),
+            None => ways,
+        };
         barriers::build(
             &ways,
             input.bare.unwrap_or(input.ground),
@@ -1448,6 +1452,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .map(|yellow| {
             let ways: Vec<osm::Way> =
                 listed.iter().filter(|(r, _)| r.yellow == yellow).map(|(_, w)| w.clone()).collect();
+            let ways = match input.edits {
+                Some(a) => crate::edits::clip_ways(ways, a.edits),
+                None => ways,
+            };
             barriers::build(
                 &ways,
                 input.bare.unwrap_or(input.ground),
@@ -1465,6 +1473,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         from,
         &|e, n| clearance(&road_line, &shift_line, e, n),
     );
+    let fence_lines: Vec<_> = fence_lines
+        .into_iter()
+        .flat_map(|(f, l)| match input.edits {
+            Some(a) => crate::edits::clip_line(&l, a.edits, rbr_stage_edits::Class::Fences)
+                .into_iter()
+                .map(|l| (f, l))
+                .collect(),
+            None => vec![(f, l)],
+        })
+        .collect();
     let at_stub = |p: [f64; 2]| {
         input
             .side_roads
