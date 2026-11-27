@@ -60,7 +60,7 @@ const BRIGHTNESS: f32 = 1.;
 /// The cards' colour per kind, a gain on each channel of the baked atlas: the models are photographed in full light and
 /// summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green, broadleaf
 /// dull olive to brown).
-pub const GRADE_CONIFER: [f32; 3] = [0.09, 0.11, 0.05];
+pub const GRADE_CONIFER: [f32; 3] = [0.09, 0.11, 0.03];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.24, 0.22, 0.11];
 pub const GRADE_SHRUB: [f32; 3] = [0.08, 0.08, 0.04];
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
@@ -92,11 +92,11 @@ pub struct Tint {
 /// leafed, 40 bare twigs; of the full ones 40 % olive, 40 % yellow, 20 % orange-brown): dull olive, yellow, orange-brown,
 /// half-leafed and bare crowns.
 pub const TINTS: [Tint; 5] = [
-    Tint { name: "olive", gain: [0.1535, 0.136, 0.0455], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
-    Tint { name: "yellow", gain: [0.251, 0.207, 0.0455], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
-    Tint { name: "brown", gain: [0.241, 0.146, 0.0455], bark: 0.45, keep: 1., twigs: 0., weight: 2 },
-    Tint { name: "half", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.45, twigs: 0.6, weight: 2 },
-    Tint { name: "bare", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
+    Tint { name: "olive", gain: [0.1719, 0.1523, 0.016], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "yellow", gain: [0.2811, 0.2318, 0.016], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "brown", gain: [0.2699, 0.1635, 0.016], bark: 0.45, keep: 1., twigs: 0., weight: 2 },
+    Tint { name: "half", gain: [0.2587, 0.1982, 0.016], bark: 0.4, keep: 0.45, twigs: 0.6, weight: 2 },
+    Tint { name: "bare", gain: [0.2587, 0.1982, 0.016], bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
 ];
 
 /// The bark's (and twigs') hue as multiples of its luminance: warm, low in blue, since the renderer's overcast in-scatter
