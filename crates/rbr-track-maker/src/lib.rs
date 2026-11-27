@@ -50,6 +50,7 @@ pub mod road;
 pub mod rock;
 pub mod route;
 pub mod shrubs;
+pub mod species;
 pub mod sideroads;
 pub mod treemodel;
 pub mod trees;

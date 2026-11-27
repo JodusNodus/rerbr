@@ -2,7 +2,7 @@
 use crate::build::{self, Input, Options};
 use crate::{
     barriers, bridge, buildings, dem::Dem, ditch, geo, lidar, ortho, osm, osmroads, paved, poles, profile, props,
-    route, trees, treeset, understorey, yards,
+    route, species, trees, treeset, understorey, yards,
 };
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--props osm|FILE.json] [--edits FILE.json] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
+         [--trees FILE.json --tree-models DIR [--species DIR]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--props osm|FILE.json] [--edits FILE.json] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -115,6 +115,7 @@ struct BuildArgs {
     trees: Option<PathBuf>,
     poles: Option<PathBuf>,
     tree_models: Option<PathBuf>,
+    species: Option<PathBuf>,
     road_texture: Option<PathBuf>,
     road_look: Option<PathBuf>,
     gutters: Option<PathBuf>,
@@ -187,6 +188,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--trees" => a.trees = Some(value.into()),
             "--poles" => a.poles = Some(value.into()),
             "--tree-models" => a.tree_models = Some(value.into()),
+            "--species" => a.species = Some(value.into()),
             "--road-texture" => a.road_texture = Some(value.into()),
             "--road-look" => a.road_look = Some(value.into()),
             "--gutters" => a.gutters = Some(value.into()),
@@ -523,7 +525,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
     };
     let models = match (&a.trees, &a.tree_models) {
-        (Some(_), Some(dir)) => Some(treeset::Models::load(dir, &cache.join("trees"), &|m| eprintln!("{m}"))?),
+        (Some(_), Some(dir)) => {
+            let mut models = treeset::Models::load(dir, &cache.join("trees"), &|m| eprintln!("{m}"))?;
+            if let Some(species) = &a.species {
+                let set = species::Set::load(species, &cache.join("trees"), &|m| eprintln!("{m}"))?;
+                eprintln!("species: {} models from {}", set.len(), species.display());
+                models.use_species(set);
+            }
+            Some(models)
+        }
         (Some(_), None) => return Err("--trees needs --tree-models DIR".into()),
         _ => None,
     };

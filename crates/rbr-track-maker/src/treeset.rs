@@ -450,6 +450,8 @@ struct Entry {
 pub struct Models {
     entries: Vec<Entry>,
     prototypes: HashMap<String, Prototype>,
+    /// `--species`: the trees (not the shrubs) are drawn from these instead.
+    species: Option<crate::species::Set>,
 }
 
 /// Fits the unit space to a node: `x, z` over `-1..1` about its axis (the node's origin), `y` over `0..1` from its lowest
@@ -677,7 +679,7 @@ fn load(
 }
 
 /// A splitmix64 step: the same position always gives the same bits.
-fn hash(e: f64, n: f64) -> u64 {
+pub(crate) fn hash(e: f64, n: f64) -> u64 {
     let mut z = ((e * 100.).round() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ ((n * 100.).round() as i64 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -722,7 +724,7 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
 impl Models {
     /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped.
     pub fn load(assets: &Path, cache: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
-        let mut models = Self { entries: Vec::new(), prototypes: HashMap::new() };
+        let mut models = Self { entries: Vec::new(), prototypes: HashMap::new(), species: None };
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
             let (p, crown) = load_prototype(assets, cache, key, log)?;
@@ -776,7 +778,12 @@ impl Models {
     }
 
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
-        self.prototypes.get(key)
+        self.prototypes.get(key).or_else(|| self.species.as_ref()?.prototype(key))
+    }
+
+    /// Draws the trees (not the shrubs) from `set`.
+    pub fn use_species(&mut self, set: crate::species::Set) {
+        self.species = Some(set);
     }
 
     /// `trees` as placed trees on `ground`, in the stage's frame; those it has no height for are dropped. A kind with no
@@ -817,6 +824,9 @@ impl Models {
                 let grown = TreePlacement { height: grown_shrub(t), ..*t };
                 let t = &grown;
                 let shaded = t.kind != Kind::Shrub && (t.fill || density(t) >= SHADED_NEIGHBOURS);
+                if let Some(set) = self.species.as_ref().filter(|_| t.kind != Kind::Shrub) {
+                    return set.place(t, ground(t.e, t.n)?, density(t), shaded, near);
+                }
                 let candidates = match (t.kind, shaded) {
                     (Kind::Conifer, false) => &conifers,
                     (Kind::Conifer, true) => &dark_conifers,
@@ -950,7 +960,7 @@ fn quad(x: f32) -> SourcePart {
 /// Two tiny models (a conifer and a broadleaf, 18 m tall, 6 m wide) for tests.
 #[cfg(test)]
 pub(crate) fn synthetic() -> Models {
-    let mut models = Models { entries: Vec::new(), prototypes: HashMap::new() };
+    let mut models = Models { entries: Vec::new(), prototypes: HashMap::new(), species: None };
     let p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
     models.add(Kind::Conifer, "synthetic/conifer", p.clone());
     models.add(Kind::Broadleaf, "synthetic/broadleaf", p);
