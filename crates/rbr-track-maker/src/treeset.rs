@@ -99,6 +99,11 @@ pub const TINTS: [Tint; 5] = [
     Tint { name: "bare", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
 ];
 
+/// The bark's (and twigs') hue as multiples of its luminance: warm, low in blue, since the renderer's overcast in-scatter
+/// adds blue (crown B/G +0.11-0.14 over the video) and the grey bark (1.05/0.95/0.85) read lilac in the bare crowns of
+/// compare-12; 1.1/0.95/0.7 read tan (piece km 11.2-12.1), this sits between.
+const BARK_HUE: [f32; 3] = [1.08, 0.95, 0.75];
+
 /// Share of a crown's bark texels (a view's, above its lowest leaf) that start a system of twigs at a `twigs` of 1.
 const TWIG_SEEDS: f32 = 0.028;
 /// A twig's first length as a share of a view's side, each fork's as a share of its parent's, and the forks in a system.
@@ -214,7 +219,7 @@ pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
                 (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * tint.gain[k]).round().min(255.) as u8);
             } else {
                 let luma = 0.2126 * f32::from(texel[0]) + 0.7152 * f32::from(texel[1]) + 0.0722 * f32::from(texel[2]);
-                let grey = [1.05, 0.95, 0.85].map(|m| (luma * tint.bark * m).round().min(255.) as u8);
+                let grey = BARK_HUE.map(|m| (luma * tint.bark * m).round().min(255.) as u8);
                 texel[..3].copy_from_slice(&grey);
             }
         }
