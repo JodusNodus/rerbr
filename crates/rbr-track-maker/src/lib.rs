@@ -60,6 +60,7 @@ pub mod route;
 pub mod shrubs;
 pub mod species;
 pub mod sideroads;
+pub mod tracks;
 pub mod treemodel;
 pub mod trees;
 pub mod treeset;

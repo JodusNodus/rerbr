@@ -102,7 +102,8 @@ pub fn quantile(values: &[f64], q: f64) -> f64 {
 pub fn drivable(h: &Highway) -> bool {
     let closed = matches!(h.access.as_deref(), Some("private" | "no" | "customers" | "delivery"))
         || matches!(h.service.as_deref(), Some("parking_aisle" | "driveway" | "drive-through" | "emergency_access"));
-    if closed {
+    // An unpaved way is a track to draw (`tracks`), not a road ribbon.
+    if closed || h.surface.as_deref().is_some_and(|s| crate::yards::tagged(s).is_some()) {
         return false;
     }
     match h.class.as_str() {
@@ -674,6 +675,7 @@ mod tests {
             class: "tertiary".into(),
             width: None,
             surface: None,
+            tracktype: None,
             bridge: false,
             tunnel: false,
             layer: 0,

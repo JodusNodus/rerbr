@@ -151,6 +151,7 @@ mod tests {
             class: class.into(),
             width: None,
             surface: surface.map(str::to_owned),
+            tracktype: None,
             bridge: false,
             tunnel: false,
             layer: 0,

@@ -25,6 +25,8 @@ const TAPER: f64 = 0.5;
 #[derive(Default)]
 pub struct Drawn {
     pub drawn: Vec<Triangle>,
+    /// The drawn triangles by road: its start (E, N) and the triangles, for the road look's materials.
+    pub by_road: Vec<([f64; 2], Vec<Triangle>)>,
     pub collision: Vec<Triangle>,
 }
 
@@ -106,7 +108,8 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             c.material = Some(road_id);
             out.collision.push(c);
         }
-        out.drawn.extend(triangles);
+        out.drawn.extend(triangles.iter().copied());
+        out.by_road.push((start, triangles));
     }
     out
 }

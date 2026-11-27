@@ -227,6 +227,8 @@ pub struct Highway {
     /// `width` in metres, as tagged.
     pub width: Option<f64>,
     pub surface: Option<String>,
+    /// `tracktype` (`grade1` paved to `grade5` grass) as tagged.
+    pub tracktype: Option<String>,
     pub bridge: bool,
     pub tunnel: bool,
     pub layer: i32,
@@ -277,6 +279,7 @@ pub fn parse_highways(text: &str, seen: &mut HashSet<i64>) -> Result<Vec<Highway
                 class: class.to_owned(),
                 width: tags["width"].as_str().and_then(|v| v.trim_end_matches(" m").trim().parse().ok()),
                 surface: tags["surface"].as_str().map(str::to_owned),
+                tracktype: tags["tracktype"].as_str().map(str::to_owned),
                 bridge: yes("bridge"),
                 tunnel: yes("tunnel"),
                 layer: tags["layer"].as_str().and_then(|v| v.parse().ok()).unwrap_or(0),

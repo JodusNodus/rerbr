@@ -2,7 +2,7 @@
 use crate::build::{self, Input, Options};
 use crate::{
     barriers, bridge, buildings, dem::Dem, ditch, geo, lidar, ortho, osm, osmroads, paved, pavement, poles, profile,
-    props, route, species, trees, treeset, understorey, yards,
+    props, route, species, tracks, trees, treeset, understorey, yards,
 };
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
@@ -445,6 +445,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let edge = |s: f64, _: f64| line.width_at(s) / 2.;
         side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, None);
     }
+    let mut tracks: Vec<tracks::Track> = Vec::new();
     let yards = match a.yards.as_deref() {
         None | Some("off") => None,
         Some("osm") => {
@@ -458,6 +459,27 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 y.areas,
                 yards::REACH
             );
+            if a.ground_detail.is_some() {
+                let skip: Vec<i64> = side_roads.iter().map(|r| r.way).collect();
+                tracks = tracks::select(&ways, &skip, &line);
+                for t in &tracks {
+                    let s = rbr_btb_writer::road::project(&line, [t.points[0][0], t.points[0][1], 0.]).0;
+                    eprintln!(
+                        "tracks: way {} {:?} at route {:.0} m, {:.1} m wide, {} m long",
+                        t.way,
+                        t.kind,
+                        lo + s,
+                        t.width,
+                        t.points.len()
+                    );
+                }
+                let metres: usize = tracks.iter().map(|t| t.points.len()).sum();
+                eprintln!(
+                    "tracks: {} unpaved runs, {metres} m, drawn within {} m of the road",
+                    tracks.len(),
+                    tracks::REACH
+                );
+            }
             Some(y)
         }
         Some(other) => return Err(format!("--yards: osm or off, not {other}")),
@@ -712,6 +734,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         placements.retain(|t| side_roads.iter().all(|r| trees::distance_to(&r.points, t.e, t.n) > r.width / 2. + 1.5));
         eprintln!("{} trees and shrubs on side roads dropped", before - placements.len());
     }
+    if !tracks.is_empty() {
+        let before = placements.len();
+        placements.retain(|t| tracks.iter().all(|r| trees::distance_to(&r.points, t.e, t.n) > r.width / 2. + 1.));
+        eprintln!("{} trees and shrubs on tracks dropped", before - placements.len());
+    }
     let barrier_ways = match a.barriers.as_deref() {
         None | Some("off") => None,
         Some(source @ ("osm" | "osm+picc")) => {
@@ -917,6 +944,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         model_props: model_library.as_ref().map(|m| (m, model_placed.as_slice())),
         side_roads: &side_roads,
         yards: yards.as_ref(),
+        tracks: &tracks,
         verge_grass,
         title: a.title.unwrap_or_else(|| format!("{stem} {from_km:.2}-{to_km:.2} km")),
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
