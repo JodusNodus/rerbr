@@ -1,6 +1,6 @@
 //! Low vegetation on the verge: tufts of long grass, dead straw-coloured stalks and a few weed clumps (nettles, dock)
 //! standing 0.6-3 m outside the paved edge, as the video's verges have them (the photo's verge is painted flat, see
-//! [`crate::verge`]). Each tuft is the crossed cards of the tree writer (a crossed pair, 4 triangles, no collision) with a procedural
+//! [`crate::verge`]). Long [`strips`] of blades make the continuous band between them. Each tuft is the crossed cards of the tree writer (a crossed pair, 4 triangles, no collision) with a procedural
 //! atlas drawn here: no game or third-party picture is used. A tuft is a hash of its grid cell, so a stage builds the
 //! same twice. Denser and taller beside what the line says is rough (shrubs and hedges, fences, walls), sparse where
 //! buildings stand near (mown), none on yards, drives, side-road stubs and buildings.
@@ -15,11 +15,13 @@ const TO: f64 = 3.;
 /// Metres along the line between candidate tufts on a side.
 const STEP: f64 = 0.9;
 /// Share of the candidates kept in the open, beside rough ground and among buildings.
-const KEEP: f64 = 0.45;
-const KEEP_ROUGH: f64 = 0.9;
-const KEEP_MOWN: f64 = 0.1;
+const KEEP: f64 = 0.2;
+const KEEP_ROUGH: f64 = 0.6;
+const KEEP_MOWN: f64 = 0.05;
 /// The far distance (m) the cards are drawn to: a tuft is a few cm of blade a texel.
 pub const LOD: f64 = 80.;
+/// The far distance (m) the strips are drawn to.
+pub const STRIP_LOD: f64 = 100.;
 /// Cards of a tuft (a crossed pair, 4 triangles) and the side of a card's picture, texels (the cards sit side by side).
 const CARDS: usize = 2;
 const VIEW: u32 = 256;
@@ -244,6 +246,191 @@ pub fn placed(t: &Tuft) -> Placed<'static> {
     Placed { model: KEYS[t.model], position: t.position, size: t.height, width: t.width / t.height, angle: t.angle }
 }
 
+// ---- Strips: the continuous rough band ----
+
+/// The strips' models' keys, in the order of [`strip_models`].
+pub const STRIP_KEYS: [&str; 2] = ["sgreen", "sstraw"];
+/// The strips' atlas side (one square view stretched across a card about [`STRIP_STRETCH`] times as long as high).
+const STRIP_VIEW: u32 = 512;
+const STRIP_SS: u32 = 3;
+const STRIP_STRETCH: f32 = 6.;
+const STRIP_BLADES: usize = 800;
+/// The rows of strips: metres outside the paved edge (from, to) and heights (low, high). Near rows are low.
+const ROWS: [((f64, f64), (f64, f64)); 3] =
+    [((0.8, 1.2), (0.3, 0.5)), ((1.4, 1.9), (0.4, 0.65)), ((2.1, 2.6), (0.5, 0.8))];
+/// Strip lengths (m) and the gaps between them: mostly short, one in eight a long break.
+const STRIP_LENGTH: (f64, f64) = (2.5, 4.);
+const GAP: (f64, f64) = (0., 0.5);
+const BREAK: (f64, f64) = (3., 8.);
+const BREAK_SHARE: f64 = 0.12;
+/// Share of the strips kept in the open and beside rough or mown ground.
+const STRIP_KEEP: f64 = 0.9;
+const STRIP_KEEP_MOWN: f64 = 0.12;
+
+/// One strip of blades: a card `length` metres along `angle` (the direction as the card writer turns, see
+/// [`strip_placed`]) and `height` high, standing at `position`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Strip {
+    pub model: usize,
+    pub position: [f64; 3],
+    pub length: f64,
+    pub height: f64,
+    pub angle: f64,
+}
+
+/// A strip atlas: blades (and a share of dead stalks) across a square view that is stretched about five times
+/// across, so that a blade is a few millimetres wide and leans little. `main` is the blades' palette and `other` the mix.
+fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
+    let big = (STRIP_VIEW * STRIP_SS) as usize;
+    let mut canvas = vec![[0f32; 4]; big * big];
+    let side = big as f32;
+    let mut rng = Rng(0x2545_F491_4F6C_DD1D ^ (seed << 8));
+    for _ in 0..STRIP_BLADES {
+        let palette = if rng.next() < share { main } else { other };
+        let (dark, light) = palette[(rng.next() * palette.len() as f32) as usize % palette.len()];
+        let base = [rng.range(0.02, 0.98) * side, side * rng.range(0.99, 1.0)];
+        // Dead stalks are tall and thin, blades shorter and ragged against the top.
+        let stalk = rng.next() < 0.15;
+        let length = side * if stalk { rng.range(0.8, 1.0) } else { rng.range(0.4, 0.9) };
+        let lean = rng.range(-0.12, 0.12) * length / STRIP_STRETCH;
+        let bend = rng.range(-0.2, 0.2) * length / STRIP_STRETCH;
+        let half = rng.range(0.6, 1.3) * STRIP_SS as f32 * if stalk { 0.6 } else { 1. };
+        let steps = (length / 1.5) as usize;
+        for k in 0..=steps {
+            let t = k as f32 / steps as f32;
+            let x = base[0] + lean * t + bend * t * t;
+            let y = base[1] - length * t;
+            let r = (half * (1. - t * 0.85)).max(1.);
+            let colour: Vec<f32> = (0..3).map(|i| (dark[i] + (light[i] - dark[i]) * t.sqrt()) * GAIN * 0.8).collect();
+            for dy in -2i32..=2 {
+                for dx in -(r as i32)..=(r as i32) {
+                    let (px, py) = ((x as i32 + dx), (y as i32 + dy));
+                    if (0..big as i32).contains(&px) && (0..big as i32).contains(&py) {
+                        canvas[py as usize * big + px as usize] = [colour[0], colour[1], colour[2], 1.];
+                    }
+                }
+            }
+        }
+    }
+    let (w, ss) = (STRIP_VIEW as usize, STRIP_SS as usize);
+    let mut rgba = vec![0u8; w * w * 4];
+    let (mut mean, mut covered) = ([0f32; 3], 0f32);
+    for y in 0..w {
+        for x in 0..w {
+            let mut s = [0f32; 4];
+            for sy in 0..ss {
+                for sx in 0..ss {
+                    let p = canvas[(y * ss + sy) * big + x * ss + sx];
+                    for i in 0..4 {
+                        s[i] += p[i];
+                    }
+                }
+            }
+            let a = s[3] / (ss * ss) as f32;
+            if a > 0. {
+                let at = (y * w + x) * 4;
+                for i in 0..3 {
+                    rgba[at + i] = (s[i] / s[3]).round().clamp(0., 255.) as u8;
+                    mean[i] += s[i] / s[3];
+                }
+                covered += 1.;
+                rgba[at + 3] = (a * 1.6).min(1.).mul_add(255., 0.).round() as u8;
+            }
+        }
+    }
+    let fill = mean.map(|v| (v / covered.max(1.)).round() as u8);
+    for p in rgba.chunks_exact_mut(4).filter(|p| p[3] == 0) {
+        p[..3].copy_from_slice(&fill);
+    }
+    (w as u32, w as u32, rgba)
+}
+
+/// The prototype of strip model `key`: one card, a metre across and high at a size of 1 and `width` 0.5 (see [`strip_placed`]).
+pub fn strip_prototype(key: &str) -> Prototype {
+    let atlas =
+        if key == "sgreen" { strip_atlas(GREEN, STRAW, 0.92, 0x31) } else { strip_atlas(STRAW, GREEN, 0.5, 0x47) };
+    Prototype { atlas, radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: Vec::new() }
+}
+
+/// The strips along the stations' two edges: three staggered rows a side at their own offsets and heights, with breaks.
+pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
+    let mut out = Vec::new();
+    for (side, sign) in [(0usize, 1.), (1, -1.)] {
+        for (row, &((near, far), (low, high))) in ROWS.iter().enumerate() {
+            let salt = 0x5712_1000 + (side * 4 + row) as u64;
+            let mut i = 0usize;
+            while i < stations.len() {
+                let h = hash(i as i64, salt as i64, salt);
+                let length = STRIP_LENGTH.0 + unit(h, 0) * (STRIP_LENGTH.1 - STRIP_LENGTH.0);
+                let span = ((length / 0.5).round() as usize).max(1);
+                let gap = if unit(h, 16) < BREAK_SHARE { BREAK } else { GAP };
+                let step = span + ((gap.0 + unit(h, 24) * (gap.1 - gap.0)) / 0.5).round() as usize;
+                let last = (i + span).min(stations.len() - 1);
+                let run = &stations[i..=last];
+                i += step.max(1);
+                if run.len() < 2 || run.iter().any(|st| !st.paint[side]) {
+                    continue;
+                }
+                let offset = near + unit(h, 32) * (far - near);
+                let at = |st: &Station| {
+                    let extent = if side == 0 { st.left } else { st.right };
+                    let t = sign * (extent + offset);
+                    [st.centre[0] + st.normal[0] * t, st.centre[1] + st.normal[1] * t]
+                };
+                let (a, b) = (at(&run[0]), at(&run[run.len() - 1]));
+                let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
+                let chord = (b[0] - a[0]).hypot(b[1] - a[1]);
+                if chord < 0.8 {
+                    continue;
+                }
+                let (rough, mown) = ((cx.rough)(mid[0], mid[1]), (cx.mown)(mid[0], mid[1]));
+                let keep = if mown {
+                    STRIP_KEEP_MOWN
+                } else if rough {
+                    1.
+                } else {
+                    STRIP_KEEP
+                };
+                if unit(h, 40) >= keep || [a, mid, b].iter().any(|p| (cx.blocked)(p[0], p[1])) {
+                    continue;
+                }
+                let Some(z) = (cx.ground)(mid[0], mid[1]) else { continue };
+                if (cx.ground)(a[0], a[1]).is_none() || (cx.ground)(b[0], b[1]).is_none() {
+                    continue;
+                }
+                let height = (low + unit(h, 48) * (high - low))
+                    * if rough {
+                        1.3
+                    } else if mown {
+                        0.5
+                    } else {
+                        1.
+                    };
+                out.push(Strip {
+                    model: usize::from(unit(h, 8) >= 0.75),
+                    position: [mid[0], mid[1], z - 0.08],
+                    length: chord,
+                    height,
+                    // The card writer's card runs along (cos, -sin) of its turn.
+                    angle: -(b[1] - a[1]).atan2(b[0] - a[0]),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// A strip as the tree writer's placement of its model: half the card is `size * width`, and it is `size` high.
+pub fn strip_placed(s: &Strip) -> Placed<'static> {
+    Placed {
+        model: STRIP_KEYS[s.model],
+        position: s.position,
+        size: s.height,
+        width: s.length / 2. / s.height,
+        angle: s.angle,
+    }
+}
+
 /// The cells of 2 m holding any of `points`, for the test of whether a place is within about 2-3 m of one.
 pub fn cells(points: impl Iterator<Item = [f64; 2]>, size: f64) -> HashSet<(i64, i64)> {
     points.map(|p| ((p[0] / size).floor() as i64, (p[1] / size).floor() as i64)).collect()
@@ -273,8 +460,9 @@ mod tests {
 
     #[test]
     fn tufts_stand_outside_the_edge_and_not_where_blocked() {
-        let stations: Vec<Station> =
-            (0..400).map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3., paint: [true; 2] }).collect();
+        let stations: Vec<Station> = (0..400)
+            .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3., paint: [true; 2] })
+            .collect();
         let ground = |_: f64, _: f64| Some(0.);
         let open = |_: f64, _: f64| false;
         let blocked = |_: f64, n: f64| n < 0.;
@@ -288,5 +476,32 @@ mod tests {
         let all = place(&stations, &Context { blocked: &open, ..cx });
         assert!(all.len() > tufts.len());
         assert_eq!(place(&stations, &cx), tufts);
+    }
+
+    #[test]
+    fn strips_stand_in_rows_outside_the_edge_and_skip_gutters() {
+        let mut stations: Vec<Station> = (0..800)
+            .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3., paint: [true; 2] })
+            .collect();
+        for st in &mut stations[200..400] {
+            st.paint[0] = false;
+        }
+        let ground = |_: f64, _: f64| Some(0.);
+        let open = |_: f64, _: f64| false;
+        let cx = Context { ground: &ground, blocked: &open, rough: &open, mown: &open };
+        let strips = strips(&stations, &cx);
+        assert!(strips.len() > 100, "{}", strips.len());
+        for s in &strips {
+            let off = s.position[1].abs();
+            assert!((3.8 - 1e-9..=5.6 + 1e-9).contains(&off), "{off}");
+            assert!(s.length > 0.8 && s.length < 4.1 && s.height >= 0.3);
+            // The left side (positive normal) has none along the gutter's arc 100-200 m.
+            assert!(!(s.position[1] > 0. && (101.0..199.0).contains(&s.position[0])), "{:?}", s.position);
+        }
+        // One card, two triangles, along the road.
+        let placed = strip_placed(&strips[0]);
+        let proto = strip_prototype(placed.model);
+        let tris = rbr_btb_writer::trees::card_triangles(&placed, &proto);
+        assert_eq!(tris.len(), 2);
     }
 }

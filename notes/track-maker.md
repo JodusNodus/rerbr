@@ -293,7 +293,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   hedge shrubs are 0.9 m apart with 0.9-1.5 m radius, so overlap is not the cause; the flat-topped cards remove the lumpy skyline. Still
   8 triangles a shrub. Shots: `bake/shots-hedges/hedge-route{6000,6250}-{before,after}.jpg`. Not done: hedge strips along the axis,
   a height gain only on hedges (shrub kind carries no hedge flag), collision.
-- Verge grass (`--verge-grass on|off`, default off; `grass.rs`, 2026-11-27): the video's 0.5-3 m strip beside the asphalt carries tufts of long
+- Verge grass (`--verge-grass on|off`, default on from the strips below; `grass.rs`, 2026-11-27): the video's 0.5-3 m strip beside the asphalt carries tufts of long
   grass, dead straw stalks and weed clumps (km 1.25, 4.75, 6.0, 12.35); ours was painted ground only. Tufts 0.6-3 m outside the paved edge
   (`verge::stations`, both sides), a candidate every 0.5 m, kept 45 % in the open, 90 % within 2-3 m of a shrub, hand fence or OSM barrier
   (rough, x1.35 taller), 10 % within 8-16 m of a building footprint (mown, x0.5); none on yard/drive surfaces, footprints, side-road stubs
@@ -304,6 +304,17 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   435 k); the budget +5 % of 2.29 M allows about 1 tuft a metre a side. Shots `bake/shots-verge-grass/`: tufts stand on the verge and read as
   rough grass at 1-4 m; they are sparse against the video's continuous strip (the budget), and the pale lit ground between them is the photo's.
   Unverified: the game's own lighting, shadow cost of cards (the tree writer casts shadows).
+- Verge strips (default on since 2026-11-27; `--verge-grass off` drops tufts and strips; `grass::strips`): the tufts were too sparse, so a
+  continuous band stands between them: per side three staggered rows of long vertical cards (one card, 2 triangles; `card_count`: a single
+  square atlas is one card) 0.8-1.2, 1.4-1.9 and 2.1-2.6 m outside the paved edge, 2.5-4 m long (chord of the stations), 0.3-0.5, 0.4-0.65 and
+  0.5-0.8 m high (x1.3 beside rough ground, x0.5 and 12 % kept among buildings), a break of 3-8 m after one strip in eight, 90 % kept in the open;
+  same skips as the tufts (`blocked`, gutters: no strip if any station of it has `paint` false). Atlas: 512 px square of 800 procedural blades
+  and 15 % stalks, stretched about 6x across the card (blades 3-7 mm wide), green (92 % green) or straw (50 %) model, 0.8 of the tufts' gain
+  (the first shots were too yellow against the video). Tufts cut to keep 0.2 open, 0.6 rough, 0.05 mown. LOD 100 m (tufts 80 m). No collision.
+  Whole stage: 17 112 strips (34 224 triangles) + 12 504 tufts (50 016) = 84 k, drawn 2 387 114 against 2 295 802 without grass (+91 k incl.
+  the other changes of the branch: none; all of it is grass, 4 % more). Shots `bake/shots-verge-strips/` (`after_dNNNNN`, driveline s = route m - 10
+  on the full stage; `before_piece_*` are the tufts-only piece at 4.4-6.4 km). Reads as a continuous rough band at 1-10 m beside the road
+  (1240, 5990, 12340); hedges hide it at 4740 and the village 12740. Unverified: the game's lighting, shadow cost, texture aliasing at 50-100 m.
 - Overhead lines (`poles`, `lines`; `rbr-track-maker poles --route R --from KM --to KM --lidar DIR --out F.json`, `build --poles F.json`;
   2026-11-26): class 15 holds only the high-voltage line (Chevron: one double-circuit pylon beside the road at route 0.9 km, 3 280
   returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles
