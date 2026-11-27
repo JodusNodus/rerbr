@@ -1,7 +1,7 @@
-//! The edit mode (`viewer STAGE --edit FILE`): a free camera over a track-maker stage, with props and removal discs
-//! placed on the ground under the cursor into an edits file (`rbr_stage_edits`), which `rbr-track-maker build --edits`
-//! applies. Presentation only: it reads the stage's collision mesh and writes the edits file, never the stage or the
-//! physics state.
+//! The edit mode (`viewer STAGE --edit FILE`): a free camera over a track-maker stage, with props, removal discs and
+//! ground polygons (patches, covers) placed on the ground under the cursor into an edits file (`rbr_stage_edits`),
+//! which `rbr-track-maker build --edits` applies. Presentation only: it reads the stage's collision mesh and writes the
+//! edits file, never the stage or the physics state.
 //!
 //! [`geo`] is the pure geometry (frames, rays, pixels), [`state`] the edits with their undo, [`bake`] the Bake button's
 //! background run, [`ui`] the side panel and the overlay. This module holds the editor: the tools' state, the pointer
@@ -20,7 +20,7 @@ use glam::{Mat4, Vec2, Vec3};
 use rbr_formats::data::Data;
 use rbr_render::camera::{FreeFly, Lens};
 use rbr_render::stage_probe::StageProbe;
-use rbr_stage_edits::{Class, Edits, Kind, Prop, Remove};
+use rbr_stage_edits::{polygon_contains, Class, CoverKind, Edits, Ground, Kind, Prop, Remove};
 use state::{Doc, Item, TURN};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -42,6 +42,15 @@ pub enum Tool {
     Select,
     Prop,
     Disc,
+    Patch,
+    Cover,
+}
+
+/// A polygon being drawn: the tool it is for and its corners so far (map metres).
+#[derive(Clone, Debug)]
+struct Draft {
+    tool: Tool,
+    points: Vec<[f64; 2]>,
 }
 
 /// The camera of the frame last drawn, for picking and the overlay.
@@ -68,6 +77,16 @@ pub struct Editor {
     yaw_offset: f64,
     disc_radius: f64,
     disc_classes: Vec<Class>,
+    /// The ground of the next patch the Patch tool draws.
+    patch_ground: Ground,
+    /// The kind, density and height of the next cover the Cover tool draws.
+    cover_kind: CoverKind,
+    cover_density: f64,
+    cover_height: Option<[f64; 2]>,
+    /// The polygon being drawn, if any.
+    draft: Option<Draft>,
+    /// Whether a panel field changed last frame (a slider drag is one undo step).
+    field_active: bool,
     /// Ground heights (viewer y) by map position in millimetres, in memory only.
     ground: HashMap<(i64, i64), Option<f32>>,
     status: String,
@@ -85,8 +104,8 @@ pub struct Editor {
     panel: egui::Rect,
     /// The ground under the pointer.
     hover: Option<Vec3>,
-    /// A marker held by the pointer, and where the press began.
-    drag: Option<(Item, Vec2, bool)>,
+    /// An item held by the pointer, the vertex of a polygon it holds (whole without), and where the press began.
+    drag: Option<(Item, Option<usize>, Vec2, bool)>,
     events: Vec<egui::Event>,
     fly: Option<FreeFly>,
     scale: f32,
@@ -162,6 +181,12 @@ impl Editor {
             yaw_offset: 0.0,
             disc_radius: 3.0,
             disc_classes: Class::all(),
+            patch_ground: Ground::default(),
+            cover_kind: CoverKind::Bracken,
+            cover_density: 1.0,
+            cover_height: None,
+            draft: None,
+            field_active: false,
             ground: HashMap::new(),
             status: String::new(),
             saved: 0,
@@ -262,11 +287,19 @@ impl Editor {
         }
         match self.tool {
             Tool::Select => {
-                self.selected = self.nearest(at);
-                self.drag = self.selected.map(|item| (item, at, false));
+                if let Some((item, vertex)) = self.nearest_vertex(at) {
+                    // A corner of a patch or a cover: the drag moves it.
+                    self.selected = Some(item);
+                    self.drag = Some((item, Some(vertex), at, false));
+                } else {
+                    self.selected =
+                        self.nearest(at).or_else(|| self.cursor_map().and_then(|(e, n)| self.polygon_at(e, n)));
+                    self.drag = self.selected.map(|item| (item, None, at, false));
+                }
             }
             Tool::Prop => self.place_prop(),
             Tool::Disc => self.place_disc(),
+            Tool::Patch | Tool::Cover => self.draw_click(at),
         }
     }
 
@@ -292,7 +325,62 @@ impl Editor {
         self.selected = Some(self.doc.add_remove(Remove { e, n, r: self.disc_radius, what }));
     }
 
-    /// A key went down; whether the editor took it (Ctrl+Z, Ctrl+Y, Ctrl+S, Delete, Q and E).
+    /// Switches tool, dropping the polygon being drawn.
+    fn set_tool(&mut self, tool: Tool) {
+        if self.tool != tool {
+            self.tool = tool;
+            self.draft = None;
+        }
+    }
+
+    /// A click of the Patch or Cover tool: a corner of the polygon being drawn, or its close on the first corner.
+    fn draw_click(&mut self, at: Vec2) {
+        let Some(hit) = self.hover else { return };
+        let (e, n) = self.frame.map_of(hit);
+        let first = self.draft.as_ref().filter(|d| d.points.len() >= 3).map(|d| d.points[0]);
+        let close = first.is_some_and(|p| self.screen_of(p[0], p[1]).is_some_and(|s| s.distance(at) <= PICK_RADIUS));
+        if self.draft.is_none() {
+            self.draft = Some(Draft { tool: self.tool, points: vec![[e, n]] });
+        } else if close {
+            self.finish_draft();
+        } else if self.draft.as_ref().is_some_and(|d| d.points.len() < 256) {
+            self.draft.as_mut().unwrap().points.push([e, n]);
+        }
+    }
+
+    /// Closes the polygon being drawn (three corners at least) into a patch or a cover, and selects it.
+    fn finish_draft(&mut self) {
+        let Some(draft) = self.draft.take() else { return };
+        if draft.points.len() < 3 {
+            self.draft = Some(draft);
+            return;
+        }
+        self.selected = Some(match draft.tool {
+            Tool::Patch => self.doc.add_patch(draft.points, self.patch_ground),
+            Tool::Cover => self.doc.add_cover(draft.points, self.cover_kind, self.cover_density, self.cover_height),
+            _ => return,
+        });
+    }
+
+    /// Drops the polygon being drawn.
+    fn cancel_draft(&mut self) {
+        self.draft = None;
+    }
+
+    /// Notes a panel field's frame (`prior` is the edits before the widgets ran): the first changed frame of a press
+    /// checkpoints, the rest of the drag only moves the revision, so a slider drag is one undo step.
+    fn field_changed(&mut self, changed: bool, prior: Edits) {
+        if changed {
+            if !self.field_active {
+                self.doc.checkpoint_prior(prior);
+            }
+            self.field_active = true;
+        } else {
+            self.field_active = false;
+        }
+    }
+
+    /// A key went down; whether the editor took it (Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+D, Delete, Q, E, Enter and Esc).
     pub fn key(&mut self, code: KeyCode, ctrl: bool) -> bool {
         match (code, ctrl) {
             (KeyCode::KeyZ, true) => self.undo(),
@@ -300,6 +388,20 @@ impl Editor {
             (KeyCode::KeyS, true) => self.save(),
             (KeyCode::KeyD, true) => self.duplicate(),
             (KeyCode::Tab, false) => self.folded = !self.folded,
+            (KeyCode::Enter, _) => {
+                if self.draft.is_some() {
+                    self.finish_draft();
+                } else {
+                    return false;
+                }
+            }
+            (KeyCode::Escape, false) => {
+                if self.draft.is_some() {
+                    self.cancel_draft();
+                } else {
+                    return false;
+                }
+            }
             (KeyCode::Delete | KeyCode::Backspace, false) => {
                 if let Some(item) = self.selected.take() {
                     self.doc.delete(item);
@@ -375,6 +477,39 @@ impl Editor {
         Some(Vec3::new(x, self.ground_y(e, n), z))
     }
 
+    /// The overlay point of the map position (e, n) on its ground, if on screen.
+    fn screen_of(&mut self, e: f64, n: f64) -> Option<Vec2> {
+        let view = self.view?;
+        let (x, z) = self.frame.local(e, n);
+        let y = self.ground_y(e, n);
+        geo::project(view.view_projection, view.size, Vec3::new(x, y + 0.3, z)).map(|(at, _)| at)
+    }
+
+    /// The corner of a patch or a cover nearest the point `at` (points), within the picking radius.
+    fn nearest_vertex(&mut self, at: Vec2) -> Option<(Item, usize)> {
+        let view = self.view?;
+        let mut best: Option<(Item, usize, f32)> = None;
+        for item in self.doc.items().collect::<Vec<_>>() {
+            let Some(points) = self.doc.polygon(item).map(|p| p.to_vec()) else { continue };
+            for (vertex, p) in points.iter().enumerate() {
+                let (x, z) = self.frame.local(p[0], p[1]);
+                let y = self.ground_y(p[0], p[1]);
+                if let Some((on, _)) = geo::project(view.view_projection, view.size, Vec3::new(x, y + 0.3, z)) {
+                    let d = on.distance(at);
+                    if d <= PICK_RADIUS && best.is_none_or(|(_, _, b)| d < b) {
+                        best = Some((item, vertex, d));
+                    }
+                }
+            }
+        }
+        best.map(|(item, vertex, _)| (item, vertex))
+    }
+
+    /// The topmost patch or cover holding the map position (e, n), if any.
+    fn polygon_at(&self, e: f64, n: f64) -> Option<Item> {
+        self.doc.items().filter(|&item| self.doc.polygon(item).is_some_and(|p| polygon_contains(p, e, n))).last()
+    }
+
     /// The marker nearest the point `at` (points), within the picking radius.
     fn nearest(&mut self, at: Vec2) -> Option<Item> {
         let view = self.view?;
@@ -399,14 +534,17 @@ impl Editor {
                 self.hover = geo::pick(probe, view.view_projection, geo::ndc(at, view.size));
             }
         }
-        if let (Some((item, from, moving)), Some(at), Some(hit)) = (self.drag, self.pointer, self.hover) {
+        if let (Some((item, vertex, from, moving)), Some(at), Some(hit)) = (self.drag, self.pointer, self.hover) {
             if moving || at.distance(from) >= DRAG_START {
                 if !moving {
                     self.doc.checkpoint();
-                    self.drag = Some((item, from, true));
+                    self.drag = Some((item, vertex, from, true));
                 }
                 let (e, n) = self.frame.map_of(hit);
-                self.doc.move_to(item, e, n);
+                match vertex {
+                    Some(vi) => self.doc.move_vertex(item, vi, e, n),
+                    None => self.doc.move_to(item, e, n),
+                }
             }
         }
         if self.doc.revision != self.seen {
