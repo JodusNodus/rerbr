@@ -31,6 +31,7 @@ pub mod geo;
 pub mod gutters;
 pub mod gltf;
 pub mod grass;
+pub mod leaffall;
 pub mod lidar;
 pub mod lines;
 pub mod litter;
