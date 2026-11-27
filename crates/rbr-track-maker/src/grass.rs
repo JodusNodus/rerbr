@@ -48,12 +48,12 @@ fn unit(h: u64, shift: u32) -> f64 {
 type Palette = &'static [([f32; 3], [f32; 3])];
 
 const GREEN: Palette =
-    &[([38., 52., 22.], [96., 112., 52.]), ([48., 60., 24.], [112., 118., 56.]), ([56., 62., 28.], [128., 120., 60.])];
+    &[([36., 52., 28.], [84., 112., 56.]), ([42., 56., 30.], [92., 116., 58.]), ([48., 58., 32.], [102., 116., 62.])];
 const STRAW: Palette = &[
-    ([70., 56., 30.], [168., 142., 82.]),
-    ([84., 62., 34.], [150., 118., 70.]),
-    ([56., 56., 28.], [120., 118., 60.]),
-    ([60., 46., 28.], [118., 92., 56.]),
+    ([64., 54., 34.], [130., 114., 76.]),
+    ([72., 56., 38.], [118., 96., 68.]),
+    ([54., 56., 32.], [100., 106., 62.]),
+    ([56., 46., 32.], [100., 82., 58.]),
 ];
 const WEED: Palette = &[([30., 50., 22.], [70., 104., 44.]), ([36., 56., 24.], [88., 116., 50.])];
 
@@ -87,7 +87,7 @@ fn draw_view(rng: &mut Rng, palette: Palette, blades: usize, leaves: bool) -> Ve
         let lean = (base[0] / side - 0.5) * 2. * spread + rng.range(-0.1, 0.1);
         let length = side * rng.range(0.45, 0.97) * if leaves { 0.8 } else { 1. };
         let bend = rng.range(-0.25, 0.25) * length;
-        let width = if leaves { rng.range(0.010, 0.016) } else { rng.range(0.0045, 0.008) } * side;
+        let width = if leaves { rng.range(0.010, 0.016) } else { rng.range(0.003, 0.0055) } * side;
         let steps = (length / 1.5) as usize;
         for k in 0..=steps {
             let t = k as f32 / steps as f32;
@@ -217,9 +217,9 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             }
             let roll = unit(h, 32);
             let (model, height) = match roll {
-                r if r < 0.58 => (0, 0.35 + unit(h, 40) * 0.4),
-                r if r < 0.88 => (1, 0.4 + unit(h, 40) * 0.5),
-                _ => (2, 0.55 + unit(h, 40) * 0.5),
+                r if r < 0.78 => (0, 0.25 + unit(h, 40) * 0.3),
+                r if r < 0.9 => (1, 0.3 + unit(h, 40) * 0.35),
+                _ => (2, 0.4 + unit(h, 40) * 0.35),
             };
             let height = if rough {
                 height * 1.35
@@ -267,7 +267,7 @@ const STRIP_STRETCH: f32 = 6.;
 const STRIP_BLADES: usize = 800;
 /// The rows of strips: metres outside the paved edge (from, to) and heights (low, high). Near rows are low.
 const ROWS: [((f64, f64), (f64, f64)); 3] =
-    [((0.8, 1.2), (0.28, 0.42)), ((1.4, 1.9), (0.32, 0.5)), ((2.1, 2.6), (0.36, 0.58))];
+    [((0.8, 1.2), (0.22, 0.34)), ((1.4, 1.9), (0.26, 0.4)), ((2.1, 2.6), (0.3, 0.46))];
 /// Strip lengths (m) and the gaps between them: mostly short, one in eight a long break.
 const STRIP_LENGTH: (f64, f64) = (1.8, 4.);
 const GAP: (f64, f64) = (-1., 0.);
@@ -316,7 +316,7 @@ fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
         let length = length.min(side * 0.98);
         let lean = rng.range(-0.12, 0.12) * length / STRIP_STRETCH;
         let bend = rng.range(-0.2, 0.2) * length / STRIP_STRETCH;
-        let half = rng.range(0.6, 1.3) * STRIP_SS as f32 * if stalk { 0.6 } else { 1. };
+        let half = rng.range(0.5, 1.0) * STRIP_SS as f32 * if stalk { 0.6 } else { 1. };
         let steps = (length / 1.5) as usize;
         for k in 0..=steps {
             let t = k as f32 / steps as f32;
@@ -370,7 +370,7 @@ fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
 /// The prototype of strip model `key`: one card, a metre across and high at a size of 1 and `width` 0.5 (see [`strip_placed`]).
 pub fn strip_prototype(key: &str) -> Prototype {
     let atlas =
-        if key == "sgreen" { strip_atlas(GREEN, STRAW, 0.92, 0x31) } else { strip_atlas(STRAW, GREEN, 0.5, 0x47) };
+        if key == "sgreen" { strip_atlas(GREEN, STRAW, 0.95, 0x31) } else { strip_atlas(STRAW, GREEN, 0.5, 0x47) };
     Prototype { atlas, radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: Vec::new() }
 }
 
@@ -434,7 +434,7 @@ pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
                         1.
                     };
                 out.push(Strip {
-                    model: usize::from(unit(h, 8) >= 0.82),
+                    model: usize::from(unit(h, 8) >= 0.9),
                     position: [mid[0], mid[1], z - 0.08],
                     length: chord,
                     height,
@@ -528,7 +528,7 @@ mod tests {
         for s in &strips {
             let off = s.position[1].abs();
             assert!((3.5 - 1e-9..=5.9 + 1e-9).contains(&off), "{off}");
-            assert!(s.length > 0.8 && s.length < 4.2 && s.height >= 0.28);
+            assert!(s.length > 0.8 && s.length < 4.2 && s.height >= 0.22);
             // The left side (positive normal) has none along the gutter's arc 100-200 m.
             assert!(!(s.position[1] > 0. && (101.0..199.0).contains(&s.position[0])), "{:?}", s.position);
         }
