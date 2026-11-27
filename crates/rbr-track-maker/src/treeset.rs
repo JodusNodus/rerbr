@@ -82,27 +82,125 @@ pub struct Tint {
     pub gain: [f32; 3],
     pub bark: f32,
     pub keep: f32,
+    /// How many of the crown's bark texels start a system of twigs on the cards ([`TWIG_SEEDS`] times this).
+    pub twigs: f32,
     /// Relative share among the tints.
     pub weight: u32,
 }
 
-/// Chevron's November (the organiser's video): dull olive, yellow, orange-brown, and crowns nearly bare.
+/// Chevron's November (the organiser's video, 48 frames over the route: of 100 broadleaf crowns about 50 are full, 10 half
+/// leafed, 40 bare twigs; of the full ones 40 % olive, 40 % yellow, 20 % orange-brown): dull olive, yellow, orange-brown,
+/// half-leafed and bare crowns.
 pub const TINTS: [Tint; 5] = [
-    Tint { name: "olive", gain: [0.1535, 0.136, 0.0455], bark: 0.45, keep: 1., weight: 2 },
-    Tint { name: "yellow", gain: [0.251, 0.207, 0.0455], bark: 0.45, keep: 1., weight: 3 },
-    Tint { name: "brown", gain: [0.241, 0.146, 0.0455], bark: 0.45, keep: 1., weight: 3 },
-    Tint { name: "half", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.5, weight: 2 },
-    Tint { name: "bare", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.12, weight: 2 },
+    Tint { name: "olive", gain: [0.1535, 0.136, 0.0455], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "yellow", gain: [0.251, 0.207, 0.0455], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "brown", gain: [0.241, 0.146, 0.0455], bark: 0.45, keep: 1., twigs: 0., weight: 2 },
+    Tint { name: "half", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.45, twigs: 0.6, weight: 2 },
+    Tint { name: "bare", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
 ];
 
-/// Whether the texel at `(x, y)` of a texture stays: the same hash always gives the same blobs (3 texels across).
+/// Share of a crown's bark texels (a view's, above its lowest leaf) that start a system of twigs at a `twigs` of 1.
+const TWIG_SEEDS: f32 = 0.028;
+/// A twig's first length as a share of a view's side, each fork's as a share of its parent's, and the forks in a system.
+const TWIG_FIRST: f32 = 0.09;
+const TWIG_TAPER: f32 = 0.72;
+const TWIG_DEPTH: u32 = 4;
+/// A twig's colour in the photo's own terms: `bark` times it is the grey brown the card shows.
+const TWIG_RAW: [u8; 3] = [96, 86, 76];
+
+/// Whether the texel at `(x, y)` of a texture stays: the same hash always gives the same blobs (3 texels across), in tufts
+/// (12 texels across) that are fuller or barer than the rest, so a half-leafed crown keeps leaves in clusters.
 fn kept(x: usize, y: usize, keep: f32) -> bool {
-    let h = hash((x / 3) as f64, (y / 3) as f64);
-    ((h >> 20) & 0xFFFF) as f32 / 65_536. < keep
+    let unit = |h: u64| ((h >> 20) & 0xFFFF) as f32 / 65_536.;
+    let tuft = 2. * unit(hash((x / 12) as f64 + 0.5, (y / 12) as f64 + 0.5));
+    unit(hash((x / 3) as f64, (y / 3) as f64)) < keep * tuft
+}
+
+/// Fine twigs grown on the cards of `rgba` (`views` pictures `view` square, side by side, `w` texels across), for a
+/// leafless look: from a share of the bark texels in the crown (rows above the view's lowest leaf), forking branches that
+/// lean up and out and stay within the leaves' outline (so the crown keeps its shape), drawn in [`TWIG_RAW`].
+fn grow_twigs(rgba: &mut [u8], w: usize, view: usize, share: f32) {
+    let h = rgba.len() / 4 / w;
+    let covered = |rgba: &[u8], x: usize, y: usize| rgba[(y * w + x) * 4 + 3] != 0;
+    // The outline: covered within 4 texels (a box).
+    let mut near = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            if covered(rgba, x, y) {
+                for yy in y.saturating_sub(4)..(y + 5).min(h) {
+                    near[yy * w + x.saturating_sub(4)..yy * w + (x + 5).min(w)].fill(true);
+                }
+            }
+        }
+    }
+    let unit = |a: f64, b: f64| ((hash(a, b) >> 24) & 0xFFFF) as f32 / 65_536.;
+    let mut segments = Vec::new();
+    for v in 0..w / view {
+        let (x0, x1) = (v * view, (v + 1) * view);
+        let leaf = |x: usize, y: usize| {
+            let t = &rgba[(y * w + x) * 4..][..4];
+            t[3] != 0 && t[1] >= t[0]
+        };
+        let Some(lowest) = (0..view).rev().find(|&y| (x0..x1).any(|x| leaf(x, y))) else { continue };
+        for y in 0..lowest {
+            for x in x0..x1 {
+                let t = &rgba[(y * w + x) * 4..][..4];
+                if t[3] == 0 || t[1] >= t[0] || unit(x as f64, y as f64 + 0.5) >= share * TWIG_SEEDS {
+                    continue;
+                }
+                let u = |salt: f64| unit(x as f64 + salt, y as f64 - 0.25);
+                segments.push((
+                    x0,
+                    x1,
+                    x as f32,
+                    y as f32,
+                    (u(0.1) - 0.5) * 2.,
+                    TWIG_FIRST * view as f32 * (0.7 + 0.6 * u(0.2)),
+                    0,
+                    u(0.3),
+                ));
+            }
+        }
+    }
+    let mut at = 0;
+    while at < segments.len() {
+        let (x0, x1, mut x, mut y, angle, length, depth, salt) = segments[at];
+        at += 1;
+        // Up from the angle's vertical: straight as it goes, stopping at the outline.
+        let (dx, dy) = (angle.sin(), -angle.cos());
+        let mut t = 0.;
+        while t < length {
+            let (px, py) = (x as usize, y as usize);
+            if !(x0..x1).contains(&px) || py >= h || !near[py * w + px] {
+                break;
+            }
+            for (qx, qy) in [(px, py), (px + 1, py)].into_iter().take(if depth == 0 { 2 } else { 1 }) {
+                if (x0..x1).contains(&qx) {
+                    rgba[(qy * w + qx) * 4..][..4].copy_from_slice(&[TWIG_RAW[0], TWIG_RAW[1], TWIG_RAW[2], 255]);
+                }
+            }
+            x += dx * 0.7;
+            y += dy * 0.7;
+            t += 0.7;
+        }
+        if depth + 1 < TWIG_DEPTH {
+            for (k, side) in [-1f32, 1.].into_iter().enumerate() {
+                let fork = unit(f64::from(x) * 3. + k as f64, f64::from(y) * 3. + f64::from(salt));
+                if fork < 0.75 {
+                    let turn = side * (0.35 + 0.5 * fork);
+                    segments.push((x0, x1, x, y, angle * 0.6 + turn, length * TWIG_TAPER, depth + 1, fork));
+                }
+            }
+        }
+    }
 }
 
 /// `p` in a [`Tint`].
 pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
+    let (w, h, _) = p.atlas;
+    if tint.twigs > 0. && h >= 64 && w % h == 0 {
+        grow_twigs(&mut p.atlas.2, w as usize, h as usize, tint.twigs);
+    }
     let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
     for (w, _, rgba) in textures {
         // A cut-out picture thins; a solid one (a trunk's flat colour) does not.
@@ -911,8 +1009,43 @@ mod tests {
         let bare = tinted(proto(rgba), &TINTS[4]);
         let leaves = bare.atlas.2.chunks_exact(12).filter(|t| t[3] == 255).count();
         let barks = bare.atlas.2.chunks_exact(12).filter(|t| t[7] == 255).count();
-        assert!(leaves > 20 && leaves < 200, "{leaves}");
+        assert!(leaves > 2 && leaves < 60, "{leaves}");
         assert_eq!(barks, 400);
+    }
+
+    #[test]
+    fn twigs_grow_inside_the_leaves_outline_from_bark_and_leave_the_clear_texels_clear() {
+        // One 128 texel view: a leaf disc with a bark column up its middle.
+        let n = 128usize;
+        let mut rgba = vec![0u8; n * n * 4];
+        for y in 0..n {
+            for x in 0..n {
+                let (dx, dy) = (x as f32 - 64., y as f32 - 50.);
+                let t = &mut rgba[(y * n + x) * 4..][..4];
+                if dx * dx + dy * dy < 40. * 40. {
+                    t.copy_from_slice(&[60, 100, 40, 255]);
+                }
+                if (62..68).contains(&x) && y < 90 {
+                    t.copy_from_slice(&[100, 80, 60, 255]);
+                }
+            }
+        }
+        let mut twiggy = rgba.clone();
+        grow_twigs(&mut twiggy, n, n, 1.);
+        let barks = |v: &[u8]| v.chunks_exact(4).filter(|t| t[3] != 0 && t[1] < t[0]).count();
+        assert!(barks(&twiggy) > barks(&rgba) + 150, "{} {}", barks(&twiggy), barks(&rgba));
+        // Nothing outside the outline (4 texels beyond the leaves) is drawn.
+        for y in 0..n {
+            for x in 0..n {
+                let (dx, dy) = (x as f32 - 64., y as f32 - 50.);
+                if dx * dx + dy * dy > 48. * 48. && !(57..73).contains(&x) {
+                    assert_eq!(twiggy[(y * n + x) * 4 + 3], 0, "{x} {y}");
+                }
+            }
+        }
+        let mut again = rgba.clone();
+        grow_twigs(&mut again, n, n, 1.);
+        assert_eq!(again, twiggy);
     }
 
     #[test]
@@ -943,7 +1076,10 @@ mod tests {
         for i in 0..4000 {
             seen[tint_index(&tree(f64::from(i) * 13.7, f64::from(i % 31) * 41.3, 20., 3., Kind::Broadleaf), 5)] += 1;
         }
-        assert!(seen.iter().all(|&n| n > 150) && seen[1] + seen[2] > seen[0] + seen[4] + seen[3], "{seen:?}");
+        // The survey's shares: half full, a tenth half-leafed, four tenths bare.
+        let share = |n: usize| n as f64 / 4000.;
+        assert!((0.4..0.6).contains(&share(seen[0] + seen[1] + seen[2])), "{seen:?}");
+        assert!((0.04..0.17).contains(&share(seen[3])) && (0.3..0.5).contains(&share(seen[4])), "{seen:?}");
         assert_eq!(tint_index(&tree(1., 2., 20., 3., Kind::Broadleaf), 1), 0);
         let same = (0..20)
             .filter(|i| {
