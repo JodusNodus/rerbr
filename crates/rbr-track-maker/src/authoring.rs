@@ -66,7 +66,12 @@ impl Driveline {
         if rows.len() < 2 {
             return Err("driveline.ini: no points".into());
         }
-        Ok(Driveline { rows, origin, offset: build["s_offset"].as_f64().unwrap_or(0.), list_offset: list_offset(&build) })
+        Ok(Driveline {
+            rows,
+            origin,
+            offset: build["s_offset"].as_f64().unwrap_or(0.),
+            list_offset: list_offset(&build),
+        })
     }
 
     /// From rows already read (tests).
@@ -163,7 +168,11 @@ impl Route {
     pub fn point(&self, m: f64) -> [f64; 2] {
         let i = self.at.partition_point(|&a| a < m).clamp(1, self.points.len() - 1);
         let (a, b) = (self.points[i - 1], self.points[i]);
-        let t = if self.at[i] > self.at[i - 1] { ((m - self.at[i - 1]) / (self.at[i] - self.at[i - 1])).clamp(0., 1.) } else { 0. };
+        let t = if self.at[i] > self.at[i - 1] {
+            ((m - self.at[i - 1]) / (self.at[i] - self.at[i - 1])).clamp(0., 1.)
+        } else {
+            0.
+        };
         [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
     }
 
@@ -264,7 +273,8 @@ made on a piece). The route polyline's metres fall short of s, by about 21 m at 
 
 pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let mut args = args.into_iter();
-    let (mut stage, mut route, mut alignment, mut out) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
+    let (mut stage, mut route, mut alignment, mut out) =
+        (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
     let (mut s, mut m, mut lateral, mut shift, mut json) = (None::<f64>, None::<f64>, 0., 0., false);
     let num = |v: Option<String>, what: &str| -> Result<f64, String> {
         v.ok_or(format!("{what} needs a value"))?.parse::<f64>().map_err(|e| format!("{what}: {e}"))
@@ -291,11 +301,11 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let line = Driveline::load(&stage)?;
     let route = route.as_deref().map(read_route).transpose()?;
     if let Some(input) = alignment {
-        let (route, out) = (route.ok_or("where: --alignment needs --route")?, out.ok_or("where: --alignment needs --out")?);
-        let mut doc: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(&input).map_err(|e| format!("{}: {e}", input.display()))?,
-        )
-        .map_err(|e| format!("{}: {e}", input.display()))?;
+        let (route, out) =
+            (route.ok_or("where: --alignment needs --route")?, out.ok_or("where: --alignment needs --out")?);
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&input).map_err(|e| format!("{}: {e}", input.display()))?)
+                .map_err(|e| format!("{}: {e}", input.display()))?;
         let range = line.range();
         let (mut converted, mut outside) = (Vec::new(), 0);
         for r in doc["map"].as_array().ok_or("alignment: no map")? {
@@ -303,14 +313,22 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             // Entries past the stage's ends keep their route metres as an s that is out of range anyway.
             let s = s_of(&line, &route, d).unwrap_or_else(|| {
                 outside += 1;
-                if d < range[0] { range[0] - 1000. } else { range[1] + 1000. }
+                if d < range[0] {
+                    range[0] - 1000.
+                } else {
+                    range[1] + 1000.
+                }
             });
             converted.push(serde_json::json!([t, ((s - shift) * 100.).round() / 100.]));
         }
         doc["map"] = converted.into();
         doc["distance"] = "driveline s of the full stage".into();
-        std::fs::write(&out, serde_json::to_string(&doc).expect("json")).map_err(|e| format!("{}: {e}", out.display()))?;
-        println!("{} rows converted ({outside} outside the stage), shift {shift}", doc["map"].as_array().map_or(0, Vec::len));
+        std::fs::write(&out, serde_json::to_string(&doc).expect("json"))
+            .map_err(|e| format!("{}: {e}", out.display()))?;
+        println!(
+            "{} rows converted ({outside} outside the stage), shift {shift}",
+            doc["map"].as_array().map_or(0, Vec::len)
+        );
         return Ok(());
     }
     let s = match (s, m) {
@@ -391,19 +409,23 @@ mod tests {
         let l = line();
         let (s, d) = l.project(1002., 2030., [100., 200.]).unwrap();
         assert!((s - 130.).abs() < 1e-9 && (d - 2.).abs() < 1e-9);
-        assert!(l.project(1002., 2030., [160., 200.]).is_none() || l.project(1002., 2030., [160., 200.]).unwrap().1 > 2.);
+        assert!(
+            l.project(1002., 2030., [160., 200.]).is_none() || l.project(1002., 2030., [160., 200.]).unwrap().1 > 2.
+        );
     }
 
     #[test]
     fn route_metres_and_s_convert_both_ways() {
         // The same ground as the driveline: route metre = s, found within the windows.
         let l = Driveline::new(line().rows, [1000., 2000.], 0.);
-        let pts: Vec<[f64; 2]> = (0..=100).map(|i| {
-            let m = f64::from(i);
-            let s = m;
-            let (x, y) = if s <= 50. { (0., s) } else { (s - 50., 50.) };
-            [1000. + x, 2000. + y]
-        }).collect();
+        let pts: Vec<[f64; 2]> = (0..=100)
+            .map(|i| {
+                let m = f64::from(i);
+                let s = m;
+                let (x, y) = if s <= 50. { (0., s) } else { (s - 50., 50.) };
+                [1000. + x, 2000. + y]
+            })
+            .collect();
         let route = Route::new(pts);
         // Route points are not 1 m apart in the plan, so metres here are the polyline's own arc.
         let s = 50.;

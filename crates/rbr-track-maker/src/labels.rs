@@ -37,8 +37,9 @@ pub struct Objects {
 
 impl Objects {
     pub fn load(path: &Path) -> Result<Objects, String> {
-        let v: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let v: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
         let pt = |p: &Value| Some([p[0].as_f64()?, p[1].as_f64()?]);
         let buildings = v["buildings"]
             .as_array()
@@ -99,7 +100,13 @@ impl Ground {
     pub fn new(line: &Driveline, objects: &Objects) -> Ground {
         let mut pts: Vec<[f64; 3]> = line.points().collect();
         pts.extend(objects.trees.iter().map(|t| [t.e, t.n, t.z]));
-        pts.extend(objects.buildings.iter().filter(|b| b.z0.is_finite()).flat_map(|b| b.ring.iter().map(|p| [p[0], p[1], b.z0])));
+        pts.extend(
+            objects
+                .buildings
+                .iter()
+                .filter(|b| b.z0.is_finite())
+                .flat_map(|b| b.ring.iter().map(|p| [p[0], p[1], b.z0])),
+        );
         Ground { pts }
     }
 
@@ -215,10 +222,12 @@ pub fn building_shapes(objects: &Objects) -> Vec<Shape> {
 }
 
 fn disc(c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
-    (0..16).map(|k| {
-        let a = f64::from(k) * std::f64::consts::TAU / 16.;
-        [c[0] + r * a.sin(), c[1] + r * a.cos()]
-    }).collect()
+    (0..16)
+        .map(|k| {
+            let a = f64::from(k) * std::f64::consts::TAU / 16.;
+            [c[0] + r * a.sin(), c[1] + r * a.cos()]
+        })
+        .collect()
 }
 
 /// Shapes of the edits' entries, each labelled `list[index]` (plus the kind where useful).
@@ -242,7 +251,13 @@ pub fn edit_shapes(e: &ed::Edits) -> Vec<Shape> {
         if let Some(to) = b.to {
             pts = vec![[b.e, b.n], to];
         }
-        add("building_edit", format!("building_edits[{i}]{}", if b.remove { " remove" } else { "" }), disc([b.e, b.n], 1.), true, 3.);
+        add(
+            "building_edit",
+            format!("building_edits[{i}]{}", if b.remove { " remove" } else { "" }),
+            disc([b.e, b.n], 1.),
+            true,
+            3.,
+        );
         if pts.len() == 2 {
             add("building_edit", format!("building_edits[{i}] to"), pts, false, 3.);
         }
@@ -257,7 +272,13 @@ pub fn edit_shapes(e: &ed::Edits) -> Vec<Shape> {
         add("building_add", format!("building_adds[{i}]"), ring, true, b.style.eave.unwrap_or(5.6));
     }
     for (i, t) in e.tree_edits.iter().enumerate() {
-        add("tree_edit", format!("tree_edits[{i}]{}", if t.remove { " remove" } else { "" }), disc([t.e, t.n], 0.8), true, t.height.unwrap_or(6.));
+        add(
+            "tree_edit",
+            format!("tree_edits[{i}]{}", if t.remove { " remove" } else { "" }),
+            disc([t.e, t.n], 0.8),
+            true,
+            t.height.unwrap_or(6.),
+        );
     }
     for (i, t) in e.tree_adds.iter().enumerate() {
         add("tree_add", format!("tree_adds[{i}]"), disc([t.e, t.n], t.size().1.min(3.)), true, t.size().0);
@@ -287,8 +308,10 @@ pub fn tree_marks(cam: &Camera, surface: Option<&Surface>, objects: &Objects, re
             let p = [t.e, t.n, t.z + t.height / 2.];
             let (px, depth) = cam.pixel(p)?;
             let on = px[0] >= 0. && px[1] >= 0. && px[0] < cam.size[0] && px[1] < cam.size[1];
-            on.then(|| json!({"pixel": px, "depth": depth, "label": Objects::tree_name(t), "kind": t.kind,
-                "hidden": surface.is_some_and(|s| occluded(cam, s, p, 2.))}))
+            on.then(|| {
+                json!({"pixel": px, "depth": depth, "label": Objects::tree_name(t), "kind": t.kind,
+                "hidden": surface.is_some_and(|s| occluded(cam, s, p, 2.))})
+            })
         })
         .collect()
 }
@@ -303,7 +326,13 @@ pub fn what(cam: &Camera, objects: &Objects, pixel: [f64; 2], hit: Option<[f64; 
         for b in &objects.buildings {
             let z0 = if b.z0.is_finite() { b.z0 } else { f64::MIN };
             if p[2] >= z0 && p[2] <= b.z1 && crate::yards::inside(&b.ring, [p[0], p[1]]) {
-                return format!("building {} (ray enters its prism at {t:.1} m, e {:.1} n {:.1} z {:.1})", Objects::building_name(b), p[0], p[1], p[2]);
+                return format!(
+                    "building {} (ray enters its prism at {t:.1} m, e {:.1} n {:.1} z {:.1})",
+                    Objects::building_name(b),
+                    p[0],
+                    p[1],
+                    p[2]
+                );
             }
         }
         t += 0.25;
@@ -329,7 +358,8 @@ pub fn what(cam: &Camera, objects: &Objects, pixel: [f64; 2], hit: Option<[f64; 
                 parts.push(format!("building {} {dd:.1} m from the hit", Objects::building_name(b)));
             }
             if let Some((t, dd)) = t {
-                parts.push(format!("{} {:.0} m at e {:.1} n {:.1}, {dd:.1} m from the hit", t.kind, t.height, t.e, t.n));
+                parts
+                    .push(format!("{} {:.0} m at e {:.1} n {:.1}, {dd:.1} m from the hit", t.kind, t.height, t.e, t.n));
             }
             parts.join("; ")
         }
@@ -347,7 +377,8 @@ for scripts/track-maker/label-sheet.py.";
 
 pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let mut args = args.into_iter();
-    let (mut stage, mut out, mut objects, mut lidar, mut route) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
+    let (mut stage, mut out, mut objects, mut lidar, mut route) =
+        (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
     let (mut edits, mut s) = (Vec::<PathBuf>::new(), None::<f64>);
     let mut lens = Lens { height: 1.2, pitch: 16.5, fov: 100., size: [1280., 720.] };
     let mut reach = 60.;
@@ -379,7 +410,8 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             other => return Err(format!("labels: unknown argument {other}; see labels --help")),
         }
     }
-    let (stage, out, s) = (stage.ok_or("labels: --stage DIR")?, out.ok_or("labels: --out FILE")?, s.ok_or("labels: --s M")?);
+    let (stage, out, s) =
+        (stage.ok_or("labels: --stage DIR")?, out.ok_or("labels: --out FILE")?, s.ok_or("labels: --s M")?);
     let line = Driveline::load(&stage)?;
     let objs = match &objects {
         Some(p) => Objects::load(p)?,
@@ -420,14 +452,28 @@ mod tests {
     use super::*;
 
     fn cam() -> Camera {
-        Camera::new([100., 200.], [0., 0., 10.], 0., 0., &Lens { height: 1.2, pitch: 0., fov: 90., size: [1000., 600.] })
+        Camera::new(
+            [100., 200.],
+            [0., 0., 10.],
+            0.,
+            0.,
+            &Lens { height: 1.2, pitch: 0., fov: 90., size: [1000., 600.] },
+        )
     }
 
     #[test]
     fn a_known_point_lands_on_its_pixel() {
         // Level, heading north, 90 degrees across 1000 px: f = 500. A point 20 m ahead and 4 m right, 12.2 m up (1 m over the eye at 11.2) is at x = 500 + 500 x 4 / 20 = 600, y = 300 - 500 x 1 / 20 = 275.
         let c = cam();
-        let shape = Shape { kind: "prop", label: "props[0]".into(), points: vec![[104., 220.]], closed: false, lo: 0., hi: 1., z: Some(11.2) };
+        let shape = Shape {
+            kind: "prop",
+            label: "props[0]".into(),
+            points: vec![[104., 220.]],
+            closed: false,
+            lo: 0.,
+            hi: 1.,
+            z: Some(11.2),
+        };
         let ground = Ground { pts: vec![[104., 220., 11.2]] };
         let v = project(&c, None, &ground, &[shape]);
         let p = &v[0]["at"]["pixel"];
@@ -448,14 +494,23 @@ mod tests {
     fn what_names_the_prism_the_ray_enters_above_the_horizon() {
         let c = cam();
         let objects = Objects {
-            buildings: vec![Building { id: 4242, lidar: false, ring: vec![[98., 218.], [102., 218.], [102., 224.], [98., 224.]], z0: 8., z1: 16. }],
+            buildings: vec![Building {
+                id: 4242,
+                lidar: false,
+                ring: vec![[98., 218.], [102., 218.], [102., 224.], [98., 224.]],
+                z0: 8.,
+                z1: 16.,
+            }],
             trees: vec![],
         };
         // The centre ray is level at 11.2 m: it enters the 8-16 m prism 18 m ahead, though it never meets the ground.
         let w = what(&c, &objects, [500., 300.], None, 100.);
         assert!(w.contains("osm 4242") && w.contains("18."), "{w}");
         // A ray that passes beside it names the nearest tree to the ground hit.
-        let objects = Objects { buildings: vec![], trees: vec![Tree { e: 110., n: 230., z: 10., height: 12., kind: "broadleaf".into() }] };
+        let objects = Objects {
+            buildings: vec![],
+            trees: vec![Tree { e: 110., n: 230., z: 10., height: 12., kind: "broadleaf".into() }],
+        };
         assert!(what(&c, &objects, [900., 300.], Some([109., 229.]), 100.).contains("broadleaf 12 m"));
     }
 }

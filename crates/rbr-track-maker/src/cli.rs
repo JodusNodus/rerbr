@@ -787,9 +787,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let p = line.points[0];
             let (s, off) = full.project(p[0], p[1], [f64::MIN, f64::MAX]).ok_or("--full-stage: no driveline")?;
             if off > 5. {
-                eprintln!("warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline");
+                eprintln!(
+                    "warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline"
+                );
             }
-            eprintln!("full stage: this piece's line starts at the driveline's s {s:.1} m (lists {:+.0} m)", full.list_offset);
+            eprintln!(
+                "full stage: this piece's line starts at the driveline's s {s:.1} m (lists {:+.0} m)",
+                full.list_offset
+            );
             Some((s, full.list_offset))
         }
         None => None,
@@ -828,9 +833,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let rails = match &a.guardrails {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let mut rails =
-                barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            rails.iter_mut().for_each(|r| (r.from, r.to) = (r.from - list_lo.unwrap_or(0.), r.to - list_lo.unwrap_or(0.)));
+            let mut rails = barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            rails
+                .iter_mut()
+                .for_each(|r| (r.from, r.to) = (r.from - list_lo.unwrap_or(0.), r.to - list_lo.unwrap_or(0.)));
             rails
         }
         None => Vec::new(),
@@ -838,9 +844,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let fences = match &a.fences {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let mut fences =
-                barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            fences.iter_mut().for_each(|f| (f.from, f.to) = (f.from - list_lo.unwrap_or(0.), f.to - list_lo.unwrap_or(0.)));
+            let mut fences = barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            fences
+                .iter_mut()
+                .for_each(|f| (f.from, f.to) = (f.from - list_lo.unwrap_or(0.), f.to - list_lo.unwrap_or(0.)));
             fences
         }
         None => Vec::new(),

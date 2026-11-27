@@ -1291,7 +1291,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let mut count = 0;
         for t in ground.iter_mut().chain(road.iter_mut()).filter(|t| t.material == Some(ground_id)) {
             let c = [0, 1].map(|k| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.);
-            if let Some(id) = crate::edits::patch_surface(a.edits, c).filter(|_| nearest(&road_line, c[0], c[1]).0 <= yards::REACH) {
+            if let Some(id) =
+                crate::edits::patch_surface(a.edits, c).filter(|_| nearest(&road_line, c[0], c[1]).0 <= yards::REACH)
+            {
                 t.material = Some(u32::from(id));
                 count += 1;
             }
@@ -1433,7 +1435,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         )
     });
     let cover = input.edits.map_or_else(Default::default, |a| {
-        crate::edits::patch_cover(a.edits, input.bare.unwrap_or(input.ground), &|e, n| clearance(&road_line, &shift_line, e, n))
+        crate::edits::patch_cover(a.edits, input.bare.unwrap_or(input.ground), &|e, n| {
+            clearance(&road_line, &shift_line, e, n)
+        })
     });
     let no_props = props::Input::default();
     let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty());
@@ -2215,7 +2219,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         });
         let v = &applied.v2;
         let e = applied.edits;
-        if !v.is_empty() || !(e.hedges.is_empty() && e.patches.is_empty() && e.fences.is_empty() && e.walls.is_empty()) {
+        if !v.is_empty() || !(e.hedges.is_empty() && e.patches.is_empty() && e.fences.is_empty() && e.walls.is_empty())
+        {
             provenance["edits"]["v2"] = serde_json::json!({
                 "buildings": {"removed": v.buildings_removed, "edited": v.buildings_edited, "added": v.buildings_added},
                 "trees": {"removed": v.trees_removed, "edited": v.trees_edited, "added": v.trees_added},

@@ -232,16 +232,7 @@ pub fn pasture_with(
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
         for p in posts.iter().flatten() {
-            tube(
-                &mut out.post,
-                [p[0], p[1], p[2] - 0.15],
-                [p[0], p[1], p[2] + height],
-                radius,
-                radius,
-                4,
-                true,
-                None,
-            );
+            tube(&mut out.post, [p[0], p[1], p[2] - 0.15], [p[0], p[1], p[2] + height], radius, radius, 4, true, None);
             if reach(p[0], p[1]) <= COLLIDE_REACH {
                 let (a, b) = ([p[0] - half, p[1]], [p[0] + half, p[1]]);
                 prism(&mut out.collision, a, b, [p[2] - 0.1; 2], [p[2] + height; 2], half, Some(wall));
@@ -252,14 +243,32 @@ pub fn pasture_with(
             match infill {
                 Infill::Wires => {
                     for h in wires {
-                        tube(&mut out.steel, [a[0], a[1], a[2] + h], [b[0], b[1], b[2] + h], 0.006, 0.006, 3, false, None);
+                        tube(
+                            &mut out.steel,
+                            [a[0], a[1], a[2] + h],
+                            [b[0], b[1], b[2] + h],
+                            0.006,
+                            0.006,
+                            3,
+                            false,
+                            None,
+                        );
                     }
                 }
                 Infill::Mesh => {
                     let rows = ((height - 0.1) / MESH_STEP).floor() as usize;
                     for k in 0..=rows {
                         let h = 0.1 + k as f64 * MESH_STEP;
-                        tube(&mut out.steel, [a[0], a[1], a[2] + h], [b[0], b[1], b[2] + h], 0.004, 0.004, 3, false, None);
+                        tube(
+                            &mut out.steel,
+                            [a[0], a[1], a[2] + h],
+                            [b[0], b[1], b[2] + h],
+                            0.004,
+                            0.004,
+                            3,
+                            false,
+                            None,
+                        );
                     }
                 }
                 Infill::Pickets => {
@@ -268,7 +277,10 @@ pub fn pasture_with(
                     for k in 1..count {
                         let t = k as f64 * l / count as f64;
                         let z = a[2] + (b[2] - a[2]) * t / l;
-                        let (c0, c1) = ([a[0] + d[0] * (t - 0.035), a[1] + d[1] * (t - 0.035)], [a[0] + d[0] * (t + 0.035), a[1] + d[1] * (t + 0.035)]);
+                        let (c0, c1) = (
+                            [a[0] + d[0] * (t - 0.035), a[1] + d[1] * (t - 0.035)],
+                            [a[0] + d[0] * (t + 0.035), a[1] + d[1] * (t + 0.035)],
+                        );
                         ribbon(&mut out.post, [c0[0], c0[1], z], [c1[0], c1[1], z], 0., height * 0.95);
                     }
                     for h in [0.25, height - 0.3] {

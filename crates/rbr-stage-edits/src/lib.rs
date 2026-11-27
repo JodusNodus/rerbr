@@ -526,6 +526,9 @@ impl Remove {
     }
 }
 
+/// An entry seen while merging: what it is, the points that identify it, the tolerance and its OSM way.
+type Seen = (&'static str, Vec<[f64; 2]>, f64, Option<i64>);
+
 impl Edits {
     pub fn new(stage: &str) -> Edits {
         Edits { version: VERSION, stage: stage.to_owned(), ..Edits::default() }
@@ -596,7 +599,7 @@ impl Edits {
         let mut out = Edits::new("");
         let mut warnings = Vec::new();
         // The entries so far, by kind: (file, a name, points that identify it, tolerance).
-        let mut seen: Vec<(String, &'static str, Vec<[f64; 2]>, f64, Option<i64>)> = Vec::new();
+        let mut seen: Vec<(String, Seen)> = Vec::new();
         for (file, e) in parts {
             if out.stage.is_empty() {
                 out.stage = e.stage.clone();
@@ -604,7 +607,7 @@ impl Edits {
             if out.bake.is_empty() {
                 out.bake = e.bake.clone();
             }
-            let mut mine: Vec<(&'static str, Vec<[f64; 2]>, f64, Option<i64>)> = Vec::new();
+            let mut mine: Vec<Seen> = Vec::new();
             let ends = |l: &[[f64; 2]]| vec![l[0], l[l.len() - 1]];
             mine.extend(e.props.iter().map(|p| ("prop", vec![[p.e, p.n]], 0.3, None)));
             mine.extend(
@@ -633,7 +636,7 @@ impl Edits {
                 e.patches.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("patch", ends(&p.polygon), 1., None)),
             );
             for (name, pts, tol, osm) in &mine {
-                for (other, oname, opts, otol, oosm) in &seen {
+                for (other, (oname, opts, otol, oosm)) in &seen {
                     let same = *other != file
                         && oname == name
                         && match (osm, oosm) {
@@ -654,7 +657,7 @@ impl Edits {
                     }
                 }
             }
-            seen.extend(mine.into_iter().map(|(n, p, t, o)| (file.clone(), n, p, t, o)));
+            seen.extend(mine.into_iter().map(|m| (file.clone(), m)));
             out.props.extend(e.props);
             out.remove.extend(e.remove);
             out.building_edits.extend(e.building_edits);
@@ -900,7 +903,7 @@ mod tests {
             r#"{"version": 1, "props": [{"kind": "bollard", "e": 3.1, "n": 4}], "fences": [{"line": [[0, 0.2], [9, 0]]}]}"#,
         );
         write("notes.txt", "not json");
-        let (edits, warnings) = Edits::load_many(&[dir.clone()]).unwrap();
+        let (edits, warnings) = Edits::load_many(std::slice::from_ref(&dir)).unwrap();
         // a, then b, then c: the first building edit is a's.
         assert_eq!((edits.building_edits.len(), edits.building_edits[0].style.roof), (3, Some(Roof::Slate)));
         assert_eq!((edits.props.len(), edits.fences.len(), edits.tree_adds.len()), (2, 2, 1));

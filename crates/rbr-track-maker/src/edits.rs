@@ -11,11 +11,11 @@
 //! - bales: a row lies across it, a pyramid's bales point along it.
 use crate::buildings::min_rect;
 use crate::osm::{Barrier, Footprint, Furniture, Way};
-use rbr_btb_writer::assembly::Corners;
-use rbr_btb_writer::geometry::Triangle;
 use crate::propmodel;
 use crate::props::{self, Bales, Kind, Sign, Spec};
 use crate::trees::{Kind as TreeKind, TreePlacement};
+use rbr_btb_writer::assembly::Corners;
+use rbr_btb_writer::geometry::Triangle;
 use rbr_stage_edits as ed;
 use std::collections::HashMap;
 
@@ -423,7 +423,14 @@ pub fn hand_barriers(
             ed::FenceType::Mesh => (false, Infill::Mesh),
             ed::FenceType::Picket => (false, Infill::Pickets),
         };
-        let d = barriers::pasture_with(&[f.line.clone()], (concrete, f.height.clamp(0.3, 4.), infill), ground, reach, &skip, wall);
+        let d = barriers::pasture_with(
+            std::slice::from_ref(&f.line),
+            (concrete, f.height.clamp(0.3, 4.), infill),
+            ground,
+            reach,
+            &skip,
+            wall,
+        );
         if concrete {
             out.concrete_posts.extend(d.post);
         } else {
@@ -460,10 +467,10 @@ pub fn hand_barriers(
 /// The look of a ground patch's drawn cover (linear RGB), by ground kind.
 pub fn patch_colour(g: ed::Ground) -> [f32; 4] {
     match g {
-        ed::Ground::Gravel => [0.36, 0.33, 0.29, 1.],
-        ed::Ground::Dirt => [0.17, 0.12, 0.08, 1.],
-        ed::Ground::Lawn => [0.07, 0.17, 0.04, 1.],
-        ed::Ground::Pasture => [0.12, 0.2, 0.05, 1.],
+        ed::Ground::Gravel => [0.30, 0.27, 0.23, 1.],
+        ed::Ground::Dirt => [0.12, 0.08, 0.05, 1.],
+        ed::Ground::Lawn => [0.07, 0.11, 0.035, 1.],
+        ed::Ground::Pasture => [0.10, 0.13, 0.045, 1.],
     }
 }
 
@@ -509,10 +516,16 @@ pub fn patch_cover(
 
 /// The loose surface id the patches give the ground at `p` (the last patch wins), `None` where none does.
 pub fn patch_surface(edits: &ed::Edits, p: [f64; 2]) -> Option<u8> {
-    edits.patches.iter().rev().filter(|q| q.ground.loose() && q.contains(p[0], p[1])).map(|q| match q.ground {
-        ed::Ground::Dirt => crate::yards::DIRT,
-        _ => crate::yards::GRAVEL,
-    }).next()
+    edits
+        .patches
+        .iter()
+        .rev()
+        .filter(|q| q.ground.loose() && q.contains(p[0], p[1]))
+        .map(|q| match q.ground {
+            ed::Ground::Dirt => crate::yards::DIRT,
+            _ => crate::yards::GRAVEL,
+        })
+        .next()
 }
 
 /// A line per placed prop whose footprint lies within [`NEAR`] m of the paved strip or on it, by `clear` (the distance
