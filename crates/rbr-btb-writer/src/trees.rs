@@ -22,9 +22,12 @@ pub const VIEW: u32 = 256;
 pub struct CardStyle {
     pub view: u32,
     pub relief: bool,
+    /// Texels a view is high where a tree is taller than wide: its width follows the card's shape (at most `view`), so a
+    /// spruce gets as many texels a metre up as across; 0 keeps the view square.
+    pub tall: u32,
 }
 impl CardStyle {
-    pub const DEFAULT: Self = Self { view: VIEW, relief: false };
+    pub const DEFAULT: Self = Self { view: VIEW, relief: false, tall: 0 };
 }
 
 /// The picture is rendered this many times as large across and averaged down.
@@ -46,7 +49,9 @@ pub fn model_range(proto: &Prototype) -> f64 {
     if proto.cards_only() {
         return 0.;
     }
-    card_range(proto.span, proto.atlas.1).clamp(TREE_MODEL_RANGE.0, TREE_MODEL_RANGE.1).round()
+    card_range(proto.span, proto.atlas.0 / card_count(proto) as u32)
+        .clamp(TREE_MODEL_RANGE.0, TREE_MODEL_RANGE.1)
+        .round()
 }
 
 /// One draw of a tree's mesh, in the unit space (`x, z` in -1..1, `y` up), with its textures.
@@ -174,14 +179,25 @@ pub fn render(
 pub fn render_depth(
     parts: &[(&SourcePart, &Sampler)],
     azimuth: f32,
-    (radius, low, high): (f32, f32, f32),
+    extent: (f32, f32, f32),
     brightness: f32,
     size: u32,
 ) -> (Vec<[u8; 4]>, Vec<f32>) {
-    let n = size as usize;
+    render_depth_rect(parts, azimuth, extent, brightness, (size, size))
+}
+
+/// [`render_depth`] into a picture `width` by `height` texels.
+pub fn render_depth_rect(
+    parts: &[(&SourcePart, &Sampler)],
+    azimuth: f32,
+    (radius, low, high): (f32, f32, f32),
+    brightness: f32,
+    (width, height): (u32, u32),
+) -> (Vec<[u8; 4]>, Vec<f32>) {
+    let (n, m) = (width as usize, height as usize);
     let (c, s) = (azimuth.cos(), azimuth.sin());
-    let mut depth = vec![f32::NEG_INFINITY; n * n];
-    let mut colour = vec![[0u8; 4]; n * n];
+    let mut depth = vec![f32::NEG_INFINITY; n * m];
+    let mut colour = vec![[0u8; 4]; n * m];
     for (part, sampler) in parts {
         // Pixel position, depth towards the viewer and UV of each vertex.
         let project: Vec<_> = part
@@ -190,7 +206,7 @@ pub fn render_depth(
             .zip(&part.uvs)
             .map(|(p, uv)| {
                 let x = (p[0] * c + p[2] * s + radius) / (2. * radius) * n as f32;
-                let y = (high - p[1]) / (high - low) * n as f32;
+                let y = (high - p[1]) / (high - low) * m as f32;
                 (x, y, -p[0] * s + p[2] * c, *uv)
             })
             .collect();
@@ -207,7 +223,7 @@ pub fn render_depth(
             let (x0, x1) =
                 ((lo(f32::min, 0).floor().max(0.)) as usize, (lo(f32::max, 0).ceil().max(0.) as usize).min(n));
             let (y0, y1) =
-                ((lo(f32::min, 1).floor().max(0.)) as usize, (lo(f32::max, 1).ceil().max(0.) as usize).min(n));
+                ((lo(f32::min, 1).floor().max(0.)) as usize, (lo(f32::max, 1).ceil().max(0.) as usize).min(m));
             for y in y0..y1 {
                 for x in x0..x1 {
                     let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -237,11 +253,12 @@ pub fn render_depth(
 
 /// Mean of `v` over the covered texels (`cover` 1) within `r` texels either way, the sums of `v` and of `cover` taken
 /// along rows then columns with running totals.
-fn box_mean(v: &[f32], cover: &[f32], n: usize, r: usize) -> Vec<f32> {
+fn box_mean(v: &[f32], cover: &[f32], (w, h): (usize, usize), r: usize) -> Vec<f32> {
     let pass = |a: &[f32], b: &[f32], across: bool| {
-        let (mut oa, mut ob) = (vec![0f32; n * n], vec![0f32; n * n]);
-        for line in 0..n {
-            let at = |i: usize| if across { line * n + i } else { i * n + line };
+        let (mut oa, mut ob) = (vec![0f32; w * h], vec![0f32; w * h]);
+        let (lines, n) = if across { (h, w) } else { (w, h) };
+        for line in 0..lines {
+            let at = |i: usize| if across { line * w + i } else { i * w + line };
             let (mut sa, mut sb) = (0f32, 0f32);
             for i in 0..n + r {
                 if i < n {
@@ -271,17 +288,22 @@ fn box_mean(v: &[f32], cover: &[f32], n: usize, r: usize) -> Vec<f32> {
 /// the rim and on what stands out, at two scales (clusters, leaves). The shading is scaled so the view's mean colour is
 /// what it was: the colour grade does not move.
 pub fn relief(colour: &mut [[u8; 4]], depth: &[f32], size: u32, radius: f32) {
-    let n = size as usize;
+    relief_rect(colour, depth, (size, size), radius);
+}
+
+/// [`relief`] for a picture `width` by `height` texels, `2 * radius` of the unit mesh across: the scales follow the width.
+pub fn relief_rect(colour: &mut [[u8; 4]], depth: &[f32], (width, height): (u32, u32), radius: f32) {
+    let (n, dims) = (width as usize, (width as usize, height as usize));
     let cover: Vec<f32> = colour.iter().map(|t| f32::from(t[3] != 0)).collect();
     let z: Vec<f32> = depth.iter().map(|d| if d.is_finite() { *d } else { 0. }).collect();
     // Texels across the radius: how deep a hollow is, at most, in the picture's units.
     let reach = n as f32 / 2.;
     let scales = [(n / 40, 0.4), (n / 128, 0.25)];
-    let mut shade = vec![1f32; n * n];
+    let mut shade = vec![1f32; colour.len()];
     for (r, weight) in scales {
-        let around = box_mean(&z, &cover, n, r.max(1));
-        let covered_share = box_mean(&cover, &vec![1.; n * n], n, r.max(1));
-        for i in 0..n * n {
+        let around = box_mean(&z, &cover, dims, r.max(1));
+        let covered_share = box_mean(&cover, &vec![1.; colour.len()], dims, r.max(1));
+        for i in 0..colour.len() {
             if cover[i] > 0. {
                 let hollow = ((around[i] - z[i]) * reach / radius / r.max(1) as f32).clamp(-1., 1.);
                 // Edge texels, with empty sky around, are lit.
@@ -310,23 +332,33 @@ pub fn bake(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32) -> I
 
 /// [`bake`] at `style`'s view size, shaded by [`relief`] when it asks.
 pub fn bake_styled(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32, style: CardStyle) -> Image {
-    let side = style.view;
+    bake_rect(parts, extent, brightness, style, (style.view, style.view))
+}
+
+/// [`bake_styled`] with views `side.0` by `side.1` texels.
+fn bake_rect(
+    parts: &[SourcePart],
+    extent: (f32, f32, f32),
+    brightness: f32,
+    style: CardStyle,
+    (side, rows): (u32, u32),
+) -> Image {
     let samplers: Vec<_> = parts.iter().map(|p| (p, Sampler::new(p))).collect();
     let samplers: Vec<_> = samplers.iter().map(|(p, s)| (*p, s)).collect();
-    let (width, size) = (side * CARDS as u32, side * SUPERSAMPLE);
-    let mut rgba = vec![0u8; (width * side * 4) as usize];
+    let (width, size) = (side * CARDS as u32, (side * SUPERSAMPLE, rows * SUPERSAMPLE));
+    let mut rgba = vec![0u8; (width * rows * 4) as usize];
     let (mut sum, mut covered) = ([0u64; 3], 0u64);
     for view in 0..CARDS {
         let azimuth = std::f32::consts::PI * view as f32 / CARDS as f32;
-        let (mut big, depth) = render_depth(&samplers, azimuth, extent, brightness, size);
+        let (mut big, depth) = render_depth_rect(&samplers, azimuth, extent, brightness, size);
         if style.relief {
-            relief(&mut big, &depth, size, extent.0);
+            relief_rect(&mut big, &depth, size, extent.0);
         }
-        for y in 0..side {
+        for y in 0..rows {
             for x in 0..side {
                 let (mut rgb, mut count) = ([0u32; 3], 0u32);
                 for (dy, dx) in (0..SUPERSAMPLE).flat_map(|dy| (0..SUPERSAMPLE).map(move |dx| (dy, dx))) {
-                    let t = big[((y * SUPERSAMPLE + dy) * size + x * SUPERSAMPLE + dx) as usize];
+                    let t = big[((y * SUPERSAMPLE + dy) * size.0 + x * SUPERSAMPLE + dx) as usize];
                     if t[3] != 0 {
                         count += 1;
                         (0..3).for_each(|k| rgb[k] += u32::from(t[k]));
@@ -349,7 +381,7 @@ pub fn bake_styled(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f3
     for t in rgba.chunks_exact_mut(4).filter(|t| t[3] == 0) {
         t[..3].copy_from_slice(&mean);
     }
-    (width, side, rgba)
+    (width, rows, rgba)
 }
 
 /// The cards and models of a tree of `parts`, `width` by `height` metres at a `size` of 1, its textures lit by
@@ -394,7 +426,16 @@ fn make(
     if !(radius > 0. && high > low) {
         return None;
     }
-    let atlas = bake_styled(parts, (radius, low, high), brightness, style);
+    // The card is `2 * radius` unit-mesh widths across and the whole height up.
+    let across = f64::from((x[1] - x[0]).max(z[1] - z[0]));
+    let card = (2. * f64::from(radius) * width / across, height);
+    let views = if style.tall > 0 && card.1 > card.0 {
+        let wide = (f64::from(style.tall) * card.0 / card.1 / 8.).round() as u32 * 8;
+        (wide.clamp(8, style.view), style.tall)
+    } else {
+        (style.view, style.view)
+    };
+    let atlas = bake_rect(parts, (radius, low, high), brightness, style, views);
     let model = parts
         .iter()
         .filter(|_| with_model)
@@ -407,7 +448,6 @@ fn make(
         })
         .collect();
     // `width` and `height` are the tree's box: the mesh's is the box of its points.
-    let across = f64::from((x[1] - x[0]).max(z[1] - z[0]));
     Some(Prototype {
         atlas,
         radius,
@@ -667,7 +707,7 @@ mod tests {
             albedo: Some((1, 1, vec![200, 10, 10, 255])),
             cut: None,
         };
-        let style = CardStyle { view: 2 * VIEW, relief: true };
+        let style = CardStyle { view: 2 * VIEW, relief: true, tall: 0 };
         let (default, fine) = (
             prototype(std::slice::from_ref(&part), 40., 20., 1.).unwrap(),
             prototype_styled(&[part], 40., 20., 1., true, style).unwrap(),
@@ -675,6 +715,29 @@ mod tests {
         assert_eq!((default.atlas.0, default.atlas.1), (VIEW * CARDS as u32, VIEW));
         assert_eq!((fine.atlas.0, fine.atlas.1), (2 * VIEW * CARDS as u32, 2 * VIEW));
         assert_eq!((model_range(&default), model_range(&fine)), (100., 73.));
+    }
+
+    #[test]
+    fn a_tall_style_bakes_a_tall_tree_into_views_of_its_own_shape() {
+        // A 4 by 16 m box: views a quarter as wide as high; a wide one stays square.
+        let part = |half: f32| SourcePart {
+            positions: vec![[-half, 0., 0.], [half, 0., 0.], [half, 1., 0.], [-half, 1., 0.]],
+            normals: vec![[0., 1., 0.]; 4],
+            uvs: vec![[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            albedo: Some((1, 1, vec![200, 10, 10, 255])),
+            cut: None,
+        };
+        let style = CardStyle { view: 512, relief: true, tall: 256 };
+        let slim = prototype_styled(&[part(1.)], 4., 16., 1., false, style).unwrap();
+        assert_eq!((slim.atlas.0, slim.atlas.1), (64 * CARDS as u32, 256));
+        let wide = prototype_styled(&[part(1.)], 16., 4., 1., false, style).unwrap();
+        assert_eq!((wide.atlas.0, wide.atlas.1), (512 * CARDS as u32, 512));
+        assert_eq!(slim.atlas.2.len(), (slim.atlas.0 * slim.atlas.1 * 4) as usize);
+        assert_eq!(
+            card_triangles(&Placed { model: "t", position: [0.; 3], size: 1., width: 1., angle: 0. }, &slim).len(),
+            8
+        );
     }
 
     #[test]
