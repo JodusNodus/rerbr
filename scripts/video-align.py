@@ -9,7 +9,7 @@ align: Viterbi over (time, driveline distance): the camera's heading change per 
        change over the distance covered; a log-speed prior (and standing in the first 30 s), soft high/medium landmark
        anchors (alignment-landmarks.json, sigma 25/100 m) and a tube around its map (default +-800 m, as v2) bound the
        path. --loo drops each anchor in turn. --hand FILE adds hand-confirmed landmarks (video second, driveline s, sigma:
-       alignment-hand.json). Writes the map in route distance: the Lambert 2008 polyline's arc, or with --where BIN STAGE
+       alignment-hand.json; --bias M fits them at s + M, see there; --holdout FILE prints the error at landmarks kept out of the fit). Writes the map in route distance: the Lambert 2008 polyline's arc, or with --where BIN STAGE
        as `rbr-track-maker where` has it, which is what segment.sh and `where --alignment` convert back to driveline s (the
        polyline arc falls up to 15 m short of it by 13 km, so a map written in it shows up to 15 m ahead on the sheets).
 Local data only: nothing from the video is committed.
@@ -79,7 +79,7 @@ def where_route(binary, stage, route, ds):
     return lambda s: np.interp(s, g, np.maximum.accumulate(np.array(r)))
 
 
-def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.0, 100.0), fixed=None, hand=None, where=None):
+def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.0, 100.0), fixed=None, hand=None, where=None, holdout=None, bias_m=0.0):
     global _anchors
     ref = Path(ref)
     old = json.load(open(ref / "alignment-landmarks.json"))
@@ -121,7 +121,7 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
     anchors = [(int(round((a["t"] - t0) / dt)), float(np.interp(a["s"], rs, route2dl)), SIG[a["confidence"]], a)
                for a in old["anchors"] if a["confidence"] in SIG and t0 < a["t"] <= t1]  # not the start icon: the car may wait
     if hand:  # hand-confirmed landmarks in driveline s: {"anchors": [{"t": video s, "s": driveline s, "sigma": m, "label": ...}]}
-        anchors += [(int(round((a["t"] - t0) / dt)), float(a["s"]), float(a["sigma"]), {**a, "confidence": "hand"})
+        anchors += [(int(round((a["t"] - t0) / dt)), float(a["s"]) + bias_m, float(a["sigma"]), {**a, "confidence": "hand"})
                     for a in json.load(open(hand))["anchors"]]
     _anchors = anchors
 
@@ -172,7 +172,7 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
     if fixed:
         k, bias = fixed
     path = viterbi(theta(k, bias), tubes[-1], 13.5, wv)
-    path = np.maximum.accumulate(gaussian_filter1d(path, 2))
+    path = np.maximum.accumulate(gaussian_filter1d(path, 2)) - bias_m  # the hand anchors were fitted at s + bias_m
     if where:
         dl2route = where_route(where[0], where[1], str(ref.parent / "sources/route-rally-maps.geojson"), ds)
     route_s = dl2route(path)
@@ -190,7 +190,7 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
         # leave-one-out: drop each high/medium anchor (k and bias stay fixed), read the path at its time
         import multiprocessing as mp
         global _job
-        _job = lambda an: float(np.interp(an[3]["t"], T, (lambda p: p if an[3]["confidence"] == "hand" else dl2route(p))(
+        _job = lambda an: float(np.interp(an[3]["t"], T, (lambda p: p - bias_m if an[3]["confidence"] == "hand" else dl2route(p))(
             viterbi(theta(k, bias), tubes[-1], 13.5, wv, an[3]))))
         with mp.get_context("fork").Pool(8) as pool:
             got = pool.map(_run, range(len(anchors)))
@@ -214,6 +214,9 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
             print(f"{conf}: n={len(e)} median|err|={np.median(abs(e)):.0f} m max={abs(e).max():.0f} m mean={e.mean():.0f}", file=sys.stderr)
     for r in rows:
         print(f"  t={r[1]:7.1f} anchor {r[2]:7.0f} new {r[2] + r[3]:7.0f} diff {r[3]:+5.0f} ({r[0]})", file=sys.stderr)
+    if holdout:  # landmarks kept out of the fit: the path's driveline s at their time against theirs
+        for a in json.load(open(holdout))["anchors"]:
+            print(f"  HOLDOUT t={a['t']:7.1f} landmark {a['s']:7.0f} path {np.interp(a['t'], T, path):7.0f} diff {np.interp(a['t'], T, path) - a['s']:+5.0f} ({a.get('label', '')[:40]})", file=sys.stderr)
     v = np.diff(route_s) / dt
     print(f"speed m/s: min {v.min():.1f} p5 {np.percentile(v, 5):.1f} median {np.median(v):.1f} p95 {np.percentile(v, 95):.1f} max {v.max():.1f}", file=sys.stderr)
     tt = np.arange(0, 1013)
@@ -234,6 +237,9 @@ b.add_argument("--sig", default="25,100", help="anchor sigma in m: high,medium")
 b.add_argument("--fixed", help="K,BIAS: skip the refit (deg/px, px/frame)")
 b.add_argument("--loo", action="store_true")
 b.add_argument("--hand", help="alignment-hand.json: hand-confirmed landmarks (t, driveline s, sigma) added as soft anchors")
+b.add_argument("--holdout", help="alignment-holdout.json: landmarks left out of the fit, their error against the path is printed")
+b.add_argument("--bias", type=float, default=0.0, help="m: the matched path runs this far ahead of the hand landmarks everywhere "
+               "(an unknown start position carries through the Viterbi); anchors are fitted at s + BIAS and the path written minus it")
 b.add_argument("--where", nargs=2, metavar=("BIN", "STAGE"), help="rbr-track-maker binary and built stage: write the route metres "
                "as its `where` has them (what segment.sh converts back)")
 b.add_argument("--tubes", default="800,800", help="tube half-widths in m around the landmark map, one per fit pass")
@@ -242,4 +248,4 @@ if o.cmd == "yaw":
     yaw(o.video, o.cache)
 else:
     align(o.ref, o.cache, o.driveline, (o.ox, o.oy), o.out, [float(v) for v in o.tubes.split(',')], o.loo, o.wv, [float(v) for v in o.sig.split(',')],
-          [float(v) for v in o.fixed.split(',')] if o.fixed else None, o.hand, o.where)
+          [float(v) for v in o.fixed.split(',')] if o.fixed else None, o.hand, o.where, o.holdout, o.bias)
