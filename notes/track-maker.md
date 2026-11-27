@@ -358,6 +358,16 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   the deep ones (30-70 cm, km 3, 7.6, 10.8) and banks are there. Nothing changed in the collision. Verges are `ground_surface` 113 = `Grass_Soft_Dry`
   (class grass, mu about 0.63 against tarmac 1.26 and gravel 0.79, `notes/ngp.md`): soft and slow, right for a wet Ardennes verge; gravel yards and
   tracks are grass too (no gravel id beyond the strip).
+- Verge cut (`--verge-cut off` to skip, default on with `--lidar`; `ditch.rs`, 2026-11-27): the near ground takes the LiDAR's class 2 returns past the paved edge, 0-7 m: bins 1 m along x
+  0.25 m across, each the median of its returns (>= 2) over `bare` (terrain through `profile::level`) less the stretch's datum offset (median over the strip, +-4 m); cut = bin
+  difference by bilinear sampling over valid bins only, zero on the strip and for 0.7 m past its edge, up over 0.5 m, held to 5 m, faded to 7 m, zero where bins are empty (hedges, walls,
+  drive mouths), faded in over 2 m from a side-road stub; added to both `ground` and `bare` (trees and hedges stand on the cut; no cut under a bridge deck). The 1 m collision cells
+  within 11 m of the line split into four 0.5 m cells where the ground's edge middles or centre lie over 5 cm off the 1 m faces (`build::SPLIT`; an edge shared with an unsplit cell stays straight, no crack).
+  Why 0.7 m: with the cut from 0.25 m, ground faces kept across the band's edge lay under the wheel tracks where the road is narrow (stacked 0.80/0.37 % to 0.92/0.55 %, steps 1/km): zero near the edge keeps the probe's.
+  Whole stage 0.06-13.55 km: collision triangles 933 656 to 1 307 017 (+40 %), drawn 2 389 354 to 2 762 715, fullest cell 38 769 to 55 389 of 65 536 (the cut roughly doubles near-road triangles on ditch-heavy stretches, e.g. km 2.8-3.5 61 k to 91 k; a stage with more hairpins or ditches than Chevron needs a larger `SPLIT`), probe -0.75/+0.75: creases p99 0.74/0.74 deg (0.88/0.85), median 0.09 (0.11), steps over 2 mm 0/km, stacked 0.80/0.37 % (0.79/0.34); drive finish 901.71 s (901.58).
+  Cross-section (556 edges every 20 m, bins 0.25 m, the built collision against class 2; scratch script, not committed): edge drop median real 4.2 cm, built 3.4 to 3.6; ditches (>= 10 cm under the edge,
+  rising 5 cm after, within 3 m) real 30.9 %, built 9.9 to 14.7 %; |dz| within 2 m outside the strip median 5.0 to 3.8 cm (p90 13.2 to 9.2). Not reached: the first 0.7 m past the edge (the edge drop) and
+  ditches under 0.5 m wide or closer to the edge than 0.7 m; the cut runs 1 m bins along, so ditch ends are rounded. Shots `bake/shots-ditches/` look the same (ditches are low in the video's view).
 - Yards (`--yards osm|off`, default off; `yards.rs`, `osm::fetch_areas`, 2026-11-27): the ground triangles (collision and the band's verge faces
   with the ground id, never the road's) take a loose surface id by centroid, no geometry added, so creases and steps are the same: tracks
   (`highway=track`, within half the tagged or default 3.5 m width of the way) `Dirt_Hard_Dry` 133 (mu 0.84, 9 mm), `service` ways (drives, 3 m)

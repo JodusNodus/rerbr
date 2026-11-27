@@ -166,6 +166,8 @@ pub struct Options {
     pub collision_half_width: f64,
     /// Half width of the 1 m ground (the rest is 4 m), metres; the road band needs it under itself (default 15).
     pub fine_half_width: f64,
+    /// Half width of the ground whose 1 m cells split in four where the terrain bends (a ditch); 0 for never.
+    pub detail_half_width: f64,
     /// Reach of the draw-only vista around the line, metres; 0 for none. Past [`VISTA_REACH`] a coarser far ring.
     pub vista_half_width: f64,
     /// RBR surface ids of the road and of the ground.
@@ -186,6 +188,7 @@ impl Options {
             ground_half_width: 150.,
             collision_half_width: 60.,
             fine_half_width: 15.,
+            detail_half_width: 0.,
             vista_half_width: 0.,
             road_surface: 37,
             ground_surface: 113,
@@ -271,56 +274,111 @@ fn cells(line: &Line, radius: f64, size: i64) -> Vec<(i64, i64)> {
     cells
 }
 
-/// The terrain sampled at whole metres, each point once.
+/// The terrain sampled at whole and half metres, each point once; the points are named in half metres.
 struct Lattice<'a> {
     ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
     heights: HashMap<(i64, i64), Option<f64>>,
 }
 
 impl Lattice<'_> {
-    fn height(&mut self, i: i64, j: i64) -> Option<f64> {
-        *self.heights.entry((i, j)).or_insert_with(|| (self.ground)(i as f64, j as f64))
+    /// The height at `(x2 / 2, y2 / 2)` metres.
+    fn height2(&mut self, x2: i64, y2: i64) -> Option<f64> {
+        *self.heights.entry((x2, y2)).or_insert_with(|| (self.ground)(x2 as f64 / 2., y2 as f64 / 2.))
     }
 
-    /// The upward unit normal at `(i, j)` from the heights `step` metres either side (one-sided at a missing one).
+    fn height(&mut self, i: i64, j: i64) -> Option<f64> {
+        self.height2(2 * i, 2 * j)
+    }
+
     fn normal(&mut self, i: i64, j: i64, step: i64) -> [f32; 3] {
-        let centre = self.height(i, j);
-        let mut slope = |di: i64, dj: i64| match (self.height(i - di, j - dj), centre, self.height(i + di, j + dj)) {
-            (Some(a), _, Some(b)) => (b - a) / (2 * step) as f64,
-            (Some(a), Some(c), None) => (c - a) / step as f64,
-            (None, Some(c), Some(b)) => (b - c) / step as f64,
-            _ => 0.,
-        };
-        let (dx, dy) = (slope(step, 0), slope(0, step));
+        self.normal2(2 * i, 2 * j, 2 * step)
+    }
+
+    /// The upward unit normal at `(x2, y2)` from the heights `step2` half metres either side (one-sided at a missing one).
+    fn normal2(&mut self, x2: i64, y2: i64, step2: i64) -> [f32; 3] {
+        let centre = self.height2(x2, y2);
+        let step = step2 as f64 / 2.;
+        let mut slope =
+            |di: i64, dj: i64| match (self.height2(x2 - di, y2 - dj), centre, self.height2(x2 + di, y2 + dj)) {
+                (Some(a), _, Some(b)) => (b - a) / (2. * step),
+                (Some(a), Some(c), None) => (c - a) / step,
+                (None, Some(c), Some(b)) => (b - c) / step,
+                _ => 0.,
+            };
+        let (dx, dy) = (slope(step2, 0), slope(0, step2));
         let l = (dx * dx + dy * dy + 1.).sqrt();
         [(-dx / l) as f32, (-dy / l) as f32, (1. / l) as f32]
     }
 }
+
+/// A fine cell is split into 0.5 m ones where the terrain at its edges' middles and its centre lies this far (metres)
+/// off the flat faces of the 1 m cell.
+const SPLIT: f64 = 0.05;
 
 /// The ground's triangles, clockwise seen from above (the BTB mesh's winding): `(collision, drawn only)`, each cell
 /// left out where a corner has no terrain. Cells are 1 m within `fine_half_width` of the line, [`COARSE`] beyond;
 /// those within `collision_half_width` are collision. (1 m cells out to 60 m put 21 k faces in one BTB collision cell
 /// at the Chevron hairpins, near the 65 536-corner limit.) A coarse cell beside a fine one is a fan from its middle over a boundary that has the
 /// fine lattice's points on that side, so the two meet without a crack. Planar UVs in world metres over [`UV_PERIOD`]
-/// about `anchor`.
+/// about `anchor`. Within `detail_half_width` of the line a fine cell whose terrain bends off its flat faces by over
+/// [`SPLIT`] is four cells of 0.5 m (a ditch the 1 m lattice would step over); an edge it shares with a cell that is not
+/// split stays straight, so no crack opens.
+#[allow(clippy::too_many_arguments)]
 fn ground_triangles(
     line: &Line,
     ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
     half_width: f64,
     collision_half_width: f64,
     fine_half_width: f64,
+    detail_half_width: f64,
     surface: u8,
     anchor: [f64; 2],
 ) -> (Vec<Triangle>, Vec<Triangle>) {
     let fine: HashSet<_> = cells(line, fine_half_width.min(collision_half_width), COARSE).into_iter().collect();
     let collides: HashSet<_> = cells(line, collision_half_width, COARSE).into_iter().collect();
     let mut lattice = Lattice { ground, heights: HashMap::new() };
+    // The cells to split (1 m cells by their lower corner), found before any is drawn so a split cell knows its neighbours.
+    let mut split: HashSet<(i64, i64)> = HashSet::new();
+    if detail_half_width > 0. {
+        for (i, j) in cells(line, detail_half_width, 1) {
+            if !fine.contains(&(i.div_euclid(COARSE), j.div_euclid(COARSE))) {
+                continue;
+            }
+            let (x, y) = (2 * i, 2 * j);
+            let mut h = |dx: i64, dy: i64| lattice.height2(x + dx, y + dy);
+            let [Some(h00), Some(h01), Some(h10), Some(h11)] = [(0, 0), (0, 2), (2, 0), (2, 2)].map(|(a, b)| h(a, b))
+            else {
+                continue;
+            };
+            // Flat faces: the diagonal runs from (1, 0) to (0, 1) as drawn below.
+            let flat = [
+                (1, 0, (h00 + h10) / 2.),
+                (0, 1, (h00 + h01) / 2.),
+                (2, 1, (h10 + h11) / 2.),
+                (1, 2, (h01 + h11) / 2.),
+                (1, 1, (h10 + h01) / 2.),
+            ];
+            if flat.iter().any(|&(dx, dy, z)| h(dx, dy).is_some_and(|v| (v - z).abs() > SPLIT)) {
+                split.insert((i, j));
+            }
+        }
+    }
     let (mut near, mut far) = (Vec::new(), Vec::new());
     for (ci, cj) in cells(line, half_width, COARSE) {
         let corner = |lattice: &mut Lattice, i: i64, j: i64, step: i64| {
             let z = lattice.height(i, j)?;
             let uv = [((i as f64 - anchor[0]) / UV_PERIOD) as f32, ((j as f64 - anchor[1]) / UV_PERIOD) as f32];
             Some(([i as f64, j as f64, z], uv, lattice.normal(i, j, step)))
+        };
+        // The same at half metres, on an edge of a split cell: straight where the neighbour is not split.
+        let half = |lattice: &mut Lattice, x2: i64, y2: i64, straight: Option<[(i64, i64); 2]>| {
+            let z = match straight {
+                Some([a, b]) => (lattice.height2(a.0, a.1)? + lattice.height2(b.0, b.1)?) / 2.,
+                None => lattice.height2(x2, y2)?,
+            };
+            let (x, y) = (x2 as f64 / 2., y2 as f64 / 2.);
+            let uv = [((x - anchor[0]) / UV_PERIOD) as f32, ((y - anchor[1]) / UV_PERIOD) as f32];
+            Some(([x, y, z], uv, lattice.normal2(x2, y2, 1)))
         };
         let triangle = |c: [([f64; 3], [f32; 2], [f32; 3]); 3]| Triangle {
             pos: c.map(|v| v.0),
@@ -341,6 +399,37 @@ fn ground_triangles(
         if fine.contains(&(ci, cj)) {
             for a in 0..COARSE {
                 for b in 0..COARSE {
+                    let (i, j) = (i0 + a, j0 + b);
+                    if split.contains(&(i, j)) {
+                        // Nine points, a middle on each edge straight where the neighbour across it is whole.
+                        let whole = |d: (i64, i64)| !split.contains(&(i + d.0, j + d.1));
+                        let mut points = Vec::with_capacity(9);
+                        for (dy, dx) in (0..3).flat_map(|dy| (0..3).map(move |dx| (dy, dx))) {
+                            let (x2, y2) = (2 * i + dx, 2 * j + dy);
+                            let straight = match (dx, dy) {
+                                (1, 0) if whole((0, -1)) => Some([(x2 - 1, y2), (x2 + 1, y2)]),
+                                (1, 2) if whole((0, 1)) => Some([(x2 - 1, y2), (x2 + 1, y2)]),
+                                (0, 1) if whole((-1, 0)) => Some([(x2, y2 - 1), (x2, y2 + 1)]),
+                                (2, 1) if whole((1, 0)) => Some([(x2, y2 - 1), (x2, y2 + 1)]),
+                                _ => None,
+                            };
+                            points.push(if dx % 2 == 0 && dy % 2 == 0 {
+                                corner(&mut lattice, i + dx / 2, j + dy / 2, 1)
+                            } else {
+                                half(&mut lattice, x2, y2, straight)
+                            });
+                        }
+                        let at = |dx: usize, dy: usize| points[dy * 3 + dx];
+                        for (sx, sy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                            let [Some(p00), Some(p01), Some(p10), Some(p11)] =
+                                [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(dx, dy)| at(sx + dx, sy + dy))
+                            else {
+                                continue;
+                            };
+                            out.extend([triangle([p00, p01, p10]), triangle([p10, p01, p11])]);
+                        }
+                        continue;
+                    }
                     let [Some(p00), Some(p01), Some(p10), Some(p11)] = [(0, 0), (0, 1), (1, 0), (1, 1)]
                         .map(|(di, dj)| corner(&mut lattice, i0 + a + di, j0 + b + dj, 1))
                     else {
@@ -941,6 +1030,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         options.ground_half_width,
         options.collision_half_width,
         options.fine_half_width,
+        options.detail_half_width,
         options.ground_surface,
         anchor,
     );
@@ -2030,7 +2120,7 @@ mod tests {
                 (p[0] - q[0]).hypot(p[1] - q[1]) <= 90. + 6.
             })
         };
-        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
+        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
         assert!(!fine.is_empty() && !coarse.is_empty());
         assert!(fine.iter().chain(&coarse).flat_map(|t| t.pos).all(near));
         // Winding clockwise from above, normals up.
@@ -2041,7 +2131,7 @@ mod tests {
                 .then(|| plane(x, y))
                 .flatten()
         };
-        let (holed, _) = ground_triangles(&line, &hole, 90., 30., 30., 113, [X0, Y0]);
+        let (holed, _) = ground_triangles(&line, &hole, 90., 30., 30., 0., 113, [X0, Y0]);
         assert!(holed.len() < fine.len());
         let missing = |t: &Triangle| {
             t.pos.iter().any(|p| (X0 + 100. ..X0 + 120.).contains(&p[0]) && (Y0 + 10. ..Y0 + 20.).contains(&p[1]))
@@ -2089,7 +2179,7 @@ mod tests {
         for p in &mut line.points {
             p[2] = plane(p[0], p[1]).unwrap();
         }
-        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
         let grid = Grid::new(fine.iter().collect(), 4.);
         let triangles = ribbon(&line, &Line { width: vec![0.; line.points.len()], ..line.clone() }, &grid, UV_PERIOD);
         assert!(triangles.len() > 600 * 4 * 2 - 100);
@@ -2118,7 +2208,7 @@ mod tests {
         for p in &mut line.points {
             p[2] = plane(p[0], p[1]).unwrap();
         }
-        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
         let grid = Grid::new(fine.iter().collect(), 4.);
         // A 4 m wide side road leaving the first straight northwards from its edge at x = X0 + 100.
         let points: Vec<[f64; 2]> = (0..=45).map(|k| [X0 + 100., Y0 + 2.5 + f64::from(k)]).collect();
@@ -2160,7 +2250,7 @@ mod tests {
     fn a_shifted_road_lies_about_its_middle_in_the_ribbon_and_on_the_collision() {
         let line = Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![2.; 41]);
         let shift = Line { width: vec![1.5; 41], ..line.clone() };
-        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
         let triangles = ribbon(&line, &shift, &Grid::new(fine.iter().collect(), 4.), UV_PERIOD);
         let across: Vec<f64> =
             triangles.iter().flat_map(|t| t.pos).filter(|p| (10. ..70.).contains(&p[0])).map(|p| p[1]).collect();
@@ -2175,7 +2265,7 @@ mod tests {
     #[test]
     fn the_fine_and_coarse_ground_leave_no_open_edge_but_the_outer_one() {
         let line = hairpin();
-        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 113, [X0, Y0]);
+        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
         let mut edges = HashMap::<[(i64, i64); 2], usize>::new();
         let key = |p: [f64; 3]| (p[0].round() as i64, p[1].round() as i64);
         for t in fine.iter().chain(&coarse) {

@@ -8,9 +8,9 @@ const CELL: f64 = 4.;
 pub const REACH: f64 = 8.;
 pub const ACROSS: f64 = 0.25;
 
-/// Ground returns (class 2) near a line: easting, northing, intensity, in 4 m cells.
+/// Ground returns (class 2) near a line: easting, northing, intensity, height, in 4 m cells.
 pub struct Cloud {
-    cells: HashMap<(i64, i64), Vec<[f64; 3]>>,
+    cells: HashMap<(i64, i64), Vec<[f64; 4]>>,
 }
 
 impl Cloud {
@@ -23,17 +23,31 @@ impl Cloud {
             }
         }
         let area = [lo[0], lo[1], hi[0], hi[1]];
-        let mut cells: HashMap<(i64, i64), Vec<[f64; 3]>> = HashMap::new();
+        let mut cells: HashMap<(i64, i64), Vec<[f64; 4]>> = HashMap::new();
         for tile in tiles {
             let t = lidar::bounds(tile)?;
             if t[0] < area[2] && t[2] > area[0] && t[1] < area[3] && t[3] > area[1] {
                 for p in lidar::read(tile, area, |p| p.class == lidar::GROUND)? {
                     let c = ((p.e / CELL).floor() as i64, (p.n / CELL).floor() as i64);
-                    cells.entry(c).or_default().push([p.e, p.n, f64::from(p.intensity)]);
+                    cells.entry(c).or_default().push([p.e, p.n, f64::from(p.intensity), f64::from(p.z)]);
                 }
             }
         }
         Ok(Cloud { cells })
+    }
+
+    #[cfg(test)]
+    pub fn from_points(points: impl IntoIterator<Item = [f64; 4]>) -> Cloud {
+        let mut cells: HashMap<(i64, i64), Vec<[f64; 4]>> = HashMap::new();
+        for p in points {
+            cells.entry(((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64)).or_default().push(p);
+        }
+        Cloud { cells }
+    }
+
+    /// Every return, as `[easting, northing, intensity, height]`.
+    pub fn each(&self) -> impl Iterator<Item = &[f64; 4]> {
+        self.cells.values().flatten()
     }
 
     /// The returns within `along` of `s` on `line` and `REACH` across it, as (offset left of travel, intensity).
@@ -219,7 +233,7 @@ mod tests {
     /// Returns every 0.2 m across and 0.5 m along a 100 m straight line along x: asphalt (intensity 850) from `lo` to
     /// `hi`, grass (1150) elsewhere.
     fn cloud(lo: f64, hi: f64) -> Cloud {
-        let mut cells: HashMap<(i64, i64), Vec<[f64; 3]>> = HashMap::new();
+        let mut cells: HashMap<(i64, i64), Vec<[f64; 4]>> = HashMap::new();
         for i in 0..200 {
             for j in -50..=50 {
                 let (e, n) = (f64::from(i) * 0.5, f64::from(j) * 0.2 + 0.01);
@@ -227,7 +241,7 @@ mod tests {
                 cells
                     .entry(((e / CELL).floor() as i64, (n / CELL).floor() as i64))
                     .or_default()
-                    .push([e, n, intensity]);
+                    .push([e, n, intensity, 0.]);
             }
         }
         Cloud { cells }
