@@ -20,8 +20,19 @@ use crate::trees::{Grid, Ground, Kind, TreePlacement};
 pub const MAX_HEIGHT: f32 = 3.;
 /// Returns under this height (m) above the ground are the ground's.
 pub const MIN_HEIGHT: f32 = 0.5;
-/// A class-4 return counts only if no class-4 return this high lies within a metre.
+/// A tree's return: class-4 returns this high within [`UNDER_REACH`] cells make a cell "under a crown".
 const TREE_HEIGHT: f32 = 3.5;
+/// Under a crown the low returns count from this height (m) above the ground.
+const UNDER_MIN_HEIGHT: f32 = 0.3;
+const UNDER_REACH: isize = 2;
+/// A wood: this share of the cells within this many cells (1 m) are under a crown.
+const WOOD_SHARE: f32 = 0.5;
+const WOOD_REACH: usize = 5;
+/// A wood's understorey (`fill`) is kept within this many metres of the line: deeper in it hides behind the trunks and
+/// costs triangles all the same.
+pub const UNDERSTOREY_REACH: f64 = 28.;
+/// Under a crown, class-4 returns count up to this height (m) only: above it they are the crown's lowest branches.
+const UNDER_MAX_HEIGHT: f32 = 2.6;
 /// The seed's disc radius (m) in which returns are counted.
 const DISC: f64 = 2.;
 /// Returns in the disc for a shrub (about 0.25 per m²).
@@ -79,7 +90,7 @@ pub fn detect(
         let Some(g) = ground_at(p.e, p.n) else { continue };
         let h = p.z - g as f32;
         match p.class {
-            lidar::UNCLASSIFIED if (MIN_HEIGHT..=MAX_HEIGHT).contains(&h) => {
+            lidar::UNCLASSIFIED if (UNDER_MIN_HEIGHT..=MAX_HEIGHT).contains(&h) => {
                 low.push((i, Evidence { e: p.e, n: p.n, h }))
             }
             lidar::HIGH_VEGETATION => {
@@ -98,9 +109,21 @@ pub fn detect(
             .filter(move |&(u, v)| u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny)
             .map(move |(u, v)| v as usize * nx + u as usize)
     };
+    // In a wood the returns of 0.3-3 m under the crowns are the understorey (brambles, bracken, saplings, holly), class 0
+    // or 4. Elsewhere class 4 is kept only where no crown stands within a metre (else they are its branches) and class 0
+    // from 0.5 m.
+    let wood = wood_cells(&tall, nx, ny);
+    let under = |i: usize| near(i, UNDER_REACH).any(|j| tall[j] >= TREE_HEIGHT);
     let mut evidence: Vec<(usize, Evidence)> = low
         .into_iter()
-        .chain(class4.into_iter().filter(|(i, _)| !near(*i, 1).any(|j| tall[j] >= TREE_HEIGHT)))
+        .filter(|(i, p)| p.h >= MIN_HEIGHT || (wood[*i] && under(*i)))
+        .chain(class4.into_iter().filter(|(i, p)| {
+            if wood[*i] {
+                p.h <= UNDER_MAX_HEIGHT
+            } else {
+                !near(*i, 1).any(|j| tall[j] >= TREE_HEIGHT)
+            }
+        }))
         .collect();
     // Evidence by cell: `start[i]..start[i + 1]` indexes `sorted`.
     evidence.sort_by_key(|(i, _)| *i);
@@ -162,7 +185,8 @@ pub fn detect(
             height,
             crown_radius: (0.6 + 0.45 * height).clamp(0.9, 1.8),
             kind: Kind::Shrub,
-            fill: false,
+            // `fill` marks the understorey of a wood (drawn in bracken brown when low, `treeset`).
+            fill: wood[i],
         });
     }
     // Hedges: the line seeds on the returns' mean, kept [`HEDGE_SPACING`] m from any shrub placed.
@@ -191,6 +215,32 @@ pub fn detect(
         });
     }
     out
+}
+
+/// Cells of a wood: at least [`WOOD_SHARE`] of the cells within [`WOOD_REACH`] of them lie under a crown ([`TREE_HEIGHT`]).
+fn wood_cells(tall: &[f32], nx: usize, ny: usize) -> Vec<bool> {
+    // Summed-area table of the crown cells.
+    let w = nx + 1;
+    let mut sum = vec![0u32; w * (ny + 1)];
+    for y in 0..ny {
+        for x in 0..nx {
+            sum[(y + 1) * w + x + 1] =
+                u32::from(tall[y * nx + x] >= TREE_HEIGHT) + sum[y * w + x + 1] + sum[(y + 1) * w + x] - sum[y * w + x];
+        }
+    }
+    (0..nx * ny)
+        .map(|i| {
+            let (x, y) = (i % nx, i / nx);
+            let (x0, y0, x1, y1) = (
+                x.saturating_sub(WOOD_REACH),
+                y.saturating_sub(WOOD_REACH),
+                (x + WOOD_REACH + 1).min(nx),
+                (y + WOOD_REACH + 1).min(ny),
+            );
+            let crowns = sum[y1 * w + x1] + sum[y0 * w + x0] - sum[y0 * w + x1] - sum[y1 * w + x0];
+            crowns as f32 >= WOOD_SHARE * ((x1 - x0) * (y1 - y0)) as f32
+        })
+        .collect()
 }
 
 /// Points on a 2 m hash grid, for the nearest-neighbour test.
@@ -350,5 +400,33 @@ mod tests {
     fn a_bush_beside_a_roof_is_dropped() {
         let bush = [ORIGIN[0] + 76., ORIGIN[1] + 26.];
         assert!(detect(&cloud(Some(bush), false, true), core(), 15., None).is_empty());
+    }
+
+    /// A 14 m square of canopy (class 4 at 12 m) over bramble returns of 0.4 m and sapling returns (class 4, 1.8 m).
+    fn wood(canopy: bool) -> Vec<Point> {
+        let mut points = cloud(None, false, false);
+        let at = |e: f64, n: f64, z: f32, class: u8| Point { e, n, z: 300. + z, class, intensity: 0 };
+        for i in 0..28 {
+            for j in 0..28 {
+                let (e, n) = (ORIGIN[0] + 30. + f64::from(i) * 0.5, ORIGIN[1] + 30. + f64::from(j) * 0.5);
+                if canopy {
+                    points.push(at(e, n, 12., lidar::HIGH_VEGETATION));
+                }
+                if i % 3 == 0 && j % 3 == 0 {
+                    points.push(at(e + 0.1, n + 0.1, 0.4, lidar::UNCLASSIFIED));
+                    points.push(at(e + 0.2, n, 1.8, lidar::HIGH_VEGETATION));
+                }
+            }
+        }
+        points
+    }
+
+    #[test]
+    fn under_a_canopy_the_low_returns_are_understorey_and_in_the_open_they_are_not() {
+        let under = detect(&wood(true), core(), 15., None);
+        assert!(under.iter().filter(|s| s.fill).count() >= 10 && under.iter().all(|s| s.height > 1.5), "{under:?}");
+        // The same low returns without crowns over them: no wood, so no understorey (class 0 under 0.5 m is the ground's).
+        let open = detect(&wood(false), core(), 15., None);
+        assert!(open.iter().all(|s| !s.fill), "{open:?}");
     }
 }

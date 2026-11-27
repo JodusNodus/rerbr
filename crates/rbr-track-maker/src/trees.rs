@@ -682,7 +682,14 @@ pub fn place(
             all.extend(shrubs::detect(points, block, MARGIN, fallback));
         }
     })?;
-    all.retain(|t| distance_to(line, t.e, t.n) <= if t.kind == Kind::Shrub { shrub_reach } else { half_width });
+    all.retain(|t| {
+        let reach = match (t.kind, t.fill) {
+            (Kind::Shrub, true) => shrub_reach.min(shrubs::UNDERSTOREY_REACH),
+            (Kind::Shrub, false) => shrub_reach,
+            _ => half_width,
+        };
+        distance_to(line, t.e, t.n) <= reach
+    });
     Ok(off_road(all, line, road_half_width))
 }
 

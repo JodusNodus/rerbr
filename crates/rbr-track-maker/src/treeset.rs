@@ -63,6 +63,12 @@ const BRIGHTNESS: f32 = 1.;
 pub const GRADE_CONIFER: [f32; 3] = [0.24, 0.31, 0.26];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
 pub const GRADE_SHRUB: [f32; 3] = [0.22, 0.25, 0.17];
+/// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
+pub const GRADE_BRACKEN: [f32; 3] = [0.34, 0.25, 0.15];
+pub const BRACKEN_BELOW: f64 = 1.5;
+/// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them.
+const BRACKEN_MODELS: [usize; 2] = [0, 2];
+const BRACKEN_SHARE: u64 = 3;
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
 /// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
@@ -286,18 +292,25 @@ fn shrub_views(parts: &[SourcePart], p: &Prototype) -> Vec<Vec<[u8; 4]>> {
 }
 
 /// Shrub model `key`: its cards' box from [`load`], the picture a [`bushy`] one at [`SHRUB_VIEW`] in the shrub grade, cached.
-fn load_shrub(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<Prototype, String> {
+fn load_shrub(
+    assets: &Path,
+    cache: &Path,
+    key: &str,
+    grade: [f32; 3],
+    tag: &str,
+    log: &dyn Fn(&str),
+) -> Result<Prototype, String> {
     let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
     let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
-    let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{GRADE_SHRUB:?}", cache_key(&path)?);
-    let bush_key = format!("{key}#bush");
+    let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{grade:?}", cache_key(&path)?);
+    let bush_key = format!("{key}#bush{tag}");
     if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
         return Ok(p);
     }
     let started = std::time::Instant::now();
     let (mut p, crown) = load(assets, cache, key, false, log)?;
     let (parts, _, _) = source_parts(&Gltf::open(&path)?, node)?;
-    p.atlas = bushy(&shrub_views(&parts, &p), GRADE_SHRUB);
+    p.atlas = bushy(&shrub_views(&parts, &p), grade);
     save(cache, &bush_key, &stamp, &p, crown)?;
     log(&format!("shrub {key}: bush atlas in {:.1} s", started.elapsed().as_secs_f64()));
     Ok(p)
@@ -598,7 +611,14 @@ impl Models {
             }
         }
         for key in SHRUBS.iter().filter(|k| present(k)) {
-            models.add(Kind::Shrub, key, load_shrub(assets, cache, key, log)?);
+            models.add(Kind::Shrub, key, load_shrub(assets, cache, key, GRADE_SHRUB, "", log)?);
+        }
+        for key in BRACKEN_MODELS.iter().filter_map(|&i| SHRUBS.get(i)).filter(|k| present(k)) {
+            models.add(
+                Kind::Shrub,
+                &format!("{key}#bracken"),
+                load_shrub(assets, cache, key, GRADE_BRACKEN, "bracken", log)?,
+            );
         }
         Ok(models)
     }
@@ -656,13 +676,16 @@ impl Models {
             }
             groups
         };
-        let [conifers, broadleaves, dark_conifers, dark_broadleaves, shrubs] = [
+        let [conifers, broadleaves, dark_conifers, dark_broadleaves, all_shrubs] = [
             by_kind(Kind::Conifer, false),
             by_kind(Kind::Broadleaf, false),
             by_kind(Kind::Conifer, true),
             by_kind(Kind::Broadleaf, true),
             by_kind(Kind::Shrub, false),
         ];
+        let bracken = |g: &Vec<&Entry>| g[0].key.ends_with("#bracken");
+        let shrubs: Vec<_> = all_shrubs.iter().filter(|g| !bracken(g)).cloned().collect();
+        let low_shrubs: Vec<_> = all_shrubs.iter().filter(|g| bracken(g)).cloned().collect();
         let density = stand_density(trees);
         trees
             .iter()
@@ -675,6 +698,14 @@ impl Models {
                     (Kind::Conifer, true) => &dark_conifers,
                     (Kind::Broadleaf, false) => &broadleaves,
                     (Kind::Broadleaf, true) => &dark_broadleaves,
+                    // The floor of a wood: low understorey is mostly bracken brown.
+                    (Kind::Shrub, _) if t.fill && t.height < BRACKEN_BELOW && !low_shrubs.is_empty() => {
+                        if (hash(t.e, t.n) >> 52) % 4 < BRACKEN_SHARE {
+                            &low_shrubs
+                        } else {
+                            &shrubs
+                        }
+                    }
                     (Kind::Shrub, _) => &shrubs,
                 };
                 if candidates.is_empty() {

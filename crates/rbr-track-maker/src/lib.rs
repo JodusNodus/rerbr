@@ -45,5 +45,6 @@ pub mod sideroads;
 pub mod treemodel;
 pub mod trees;
 pub mod treeset;
+pub mod understorey;
 pub mod verge;
 pub mod yards;

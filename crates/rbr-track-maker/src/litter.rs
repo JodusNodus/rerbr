@@ -28,26 +28,38 @@ pub struct Crowns {
     cells: HashMap<(i64, i64), Vec<Crown>>,
 }
 
+/// The trees in woods: those with more than [`NEIGHBOURS`] others within [`STAND`] metres (shrubs are not trees here).
+pub fn wood_trees(trees: &[TreePlacement]) -> Vec<&TreePlacement> {
+    let key = |e: f64, n: f64| ((e / CELL).floor() as i64, (n / CELL).floor() as i64);
+    let mut all = HashMap::<(i64, i64), Vec<&TreePlacement>>::new();
+    for t in trees.iter().filter(|t| t.kind != Kind::Shrub && t.crown_radius > 0.) {
+        all.entry(key(t.e, t.n)).or_default().push(t);
+    }
+    let mut wood = Vec::new();
+    for (&(cx, cy), cell) in &all {
+        for &t in cell {
+            let near = (cx - 1..=cx + 1)
+                .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
+                .flat_map(|k| all.get(&k).into_iter().flatten())
+                .filter(|o| (o.e - t.e).hypot(o.n - t.n) <= STAND)
+                .count();
+            // `near` counts the tree itself.
+            if near > NEIGHBOURS {
+                wood.push(t);
+            }
+        }
+    }
+    wood
+}
+
 impl Crowns {
     pub fn new(trees: &[TreePlacement]) -> Crowns {
-        let key = |e: f64, n: f64| ((e / CELL).floor() as i64, (n / CELL).floor() as i64);
-        let mut all = HashMap::<(i64, i64), Vec<Crown>>::new();
-        for t in trees.iter().filter(|t| t.kind != Kind::Shrub && t.crown_radius > 0.) {
-            all.entry(key(t.e, t.n)).or_default().push(([t.e, t.n], t.crown_radius));
-        }
         let mut cells = HashMap::<(i64, i64), Vec<Crown>>::new();
-        for (&(cx, cy), crowns) in &all {
-            for &(c, r) in crowns {
-                let near = (cx - 1..=cx + 1)
-                    .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
-                    .flat_map(|k| all.get(&k).into_iter().flatten())
-                    .filter(|(o, _)| (o[0] - c[0]).hypot(o[1] - c[1]) <= STAND)
-                    .count();
-                // `near` counts the tree itself.
-                if near > NEIGHBOURS {
-                    cells.entry((cx, cy)).or_default().push((c, r));
-                }
-            }
+        for t in wood_trees(trees) {
+            cells
+                .entry(((t.e / CELL).floor() as i64, (t.n / CELL).floor() as i64))
+                .or_default()
+                .push(([t.e, t.n], t.crown_radius));
         }
         Crowns { cells }
     }
