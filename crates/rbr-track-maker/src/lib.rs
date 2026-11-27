@@ -11,6 +11,7 @@
 //! - `road`: the road's asphalt texture, tinted to the imagery, its edges worn;
 //! - `route`: a traced route cleaned of repeats and reversals, smoothed;
 //! - `profile`: the road found in the terrain, the line moved onto it with its width;
+//! - `rock`: the cuttings' rock faces found in the LiDAR's ground returns (painted slate and moss, rock detail);
 //! - `ditch`: the verge cut from the LiDAR's ground returns (ditches, the edge drop);
 //! - `bridge`: decks over the dips a bare-earth terrain leaves where bridges were;
 //! - `osm`, `buildings`: OSM footprints (Overpass, cached) given heights and roofs from the LiDAR, drawn as walls and a roof;
@@ -45,6 +46,7 @@ pub mod poles;
 pub mod profile;
 pub mod props;
 pub mod road;
+pub mod rock;
 pub mod route;
 pub mod shrubs;
 pub mod sideroads;

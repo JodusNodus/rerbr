@@ -122,6 +122,9 @@ struct BuildArgs {
     near_res: Option<f64>,
     paved_width: Option<bool>,
     paved_dump: Option<PathBuf>,
+    rock: Option<String>,
+    rock_bare: Option<String>,
+    rock_dump: Option<PathBuf>,
     buildings: Option<String>,
     barriers: Option<String>,
     props: Option<String>,
@@ -160,6 +163,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
                 })
             }
             "--paved-dump" => a.paved_dump = Some(value.into()),
+            "--rock" => a.rock = Some(value),
+            "--rock-bare" => a.rock_bare = Some(value),
+            "--rock-dump" => a.rock_dump = Some(value.into()),
             "--half-width" => a.half_width = Some(number(&value)?),
             "--road-half-width" => a.road_half_width = Some(number(&value)?),
             "--shrub-reach" => a.shrub_reach = Some(number(&value)?),
@@ -451,6 +457,26 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let raised = |x: f64, y: f64| ground(x, y).map(|g| bridge::height(&bridges, x, y, g));
     let (raised, bare) = (profile::level(&road, &raised), profile::level(&road, &ground));
     // The verge cut from the LiDAR's ground returns; under a bridge's deck (the two grounds differ) there is none.
+    // Rock faces in the cuttings, from the same returns (opt-in, `--rock on`: the painted face still reads as a smooth pale
+    // wall; `--rock-dump FILE` writes the stations and stops).
+    let rock = match &cut_input {
+        Some((cloud, edges)) if a.rock.as_deref() == Some("on") => {
+            let rock = crate::rock::Rock::new(&road, edges.clone(), cloud);
+            if let Some(out) = &a.rock_dump {
+                let mut text = String::from("route,side,top,steep,face\n");
+                for k in 0..rock.stations() {
+                    for (side, name) in ["left", "right"].into_iter().enumerate() {
+                        let (top, steep, face) = rock.section(side, k);
+                        text += &format!("{},{name},{top:.2},{steep:.2},{}\n", lo + k as f64, u8::from(face));
+                    }
+                }
+                std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))?;
+                return Ok(());
+            }
+            Some(rock)
+        }
+        _ => None,
+    };
     let cut = match &cut_input {
         Some((cloud, edges)) if a.verge_cut.as_deref() != Some("off") => {
             let cut = ditch::Ditch::new(&road, edges.clone(), cloud, &bare);
@@ -591,6 +617,20 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(other) => return Err(format!("--barriers: osm or off, not {other}")),
     };
+    // Faces the survey of the video shows bare (`--rock-bare 9640-9710,...`, route metres): no shrubs on them, nor trees on
+    // their steep middle. Elsewhere the vegetation stays and the rock is painted under it.
+    if let (Some(rock), Some(list)) = (&rock, &a.rock_bare) {
+        let bare: Vec<(f64, f64)> = list
+            .split(',')
+            .filter_map(|r| r.split_once('-').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?))))
+            .collect();
+        let before = placements.len();
+        placements.retain(|t| {
+            let limit = if t.kind == trees::Kind::Shrub { 0.05 } else { 0.8 };
+            rock.at(t.e, t.n).is_none_or(|(s, w)| w < limit || !bare.iter().any(|&(x, y)| (x..=y).contains(&(lo + s))))
+        });
+        eprintln!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
+    }
     let road_look = match (&a.road_look, &a.road_texture) {
         (Some(path), Some(_)) => Some(crate::look::Look::load(path)?),
         (Some(_), None) => return Err("--road-look needs --road-texture".into()),
@@ -649,6 +689,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         road_look: road_look.as_ref().map(|l| (l, from)),
         gutters: gutters.as_deref().map(|g| (g, from)),
         ground_detail: a.ground_detail.as_deref(),
+        rock: rock.as_ref(),
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
         poles: overhead.as_ref(),
         buildings: building_set.as_ref(),

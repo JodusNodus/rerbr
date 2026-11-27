@@ -27,6 +27,7 @@ use crate::osmroads::SideRoad;
 use crate::poles;
 use crate::props;
 use crate::road;
+use crate::rock;
 use crate::sideroads;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
@@ -148,6 +149,8 @@ pub struct Input<'a> {
     /// A folder with `grass_ground` and `rock_ground_02` (Poly Haven, CC0): their detail is drawn over the near
     /// ground's picture, the rock on steep faces (needs `ground_image`); `None` for the picture alone.
     pub ground_detail: Option<&'a Path>,
+    /// Rock faces in the cuttings (`rock`): painted slate and moss in the near ground's picture, the rock detail over them.
+    pub rock: Option<&'a crate::rock::Rock<'a>>,
     pub title: String,
     /// What it was made from, for the provenance file.
     pub source: String,
@@ -1375,7 +1378,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let mut t = *t;
             let mut corners = None;
             if material == 1 && ring == 0 && detail.is_some() {
-                corners = Some(detail::corners(&t, detail_origin));
+                let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
+                let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
+                corners = Some(detail::corners(&t, detail_origin, rock));
             }
             // A bridge deck's stone tiles over its own faces' metres.
             if material == 2 && input.ground_detail.is_some() {
@@ -1501,6 +1506,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     }
                     let wood = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::GROW));
                     bank::paint(&mut rgba, w, corner, side, input.ground, wood.as_deref());
+                    if let Some(rock) = input.rock {
+                        rock::paint(&mut rgba, w, corner, side, rock, input.ground);
+                    }
                     verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
                     leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
                 }
@@ -2044,6 +2052,7 @@ mod tests {
             road_look: None,
             gutters: None,
             ground_detail: None,
+            rock: None,
             ground_grade: None,
             far_grade: None,
             title: "Test".into(),
