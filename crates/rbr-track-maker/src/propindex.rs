@@ -2,8 +2,8 @@
 //! folders for glTF and GLB models that carry a `SOURCE.json` (an asset's own, or the nearest folder above it), measures
 //! each, and writes an [`rbr_stage_edits::Index`]. Only CC0 and CC-BY models are taken, and only those that load.
 //!
-//! Ids are `<source>/<asset>[/<sub>]` from the folder names: `polyhaven/barrel_03`, `kenney/car-kit/tractor`,
-//! `opengameart/farm-animals-quaternius/cow`. Poly Haven's `lo/` copies stand in for the heavy 1k originals.
+//! Ids are `<source>/<asset>[/<sub>]` from the folder names: `polyhaven/barrel_03`,
+//! Poly Haven's `lo/` copies stand in for the heavy 1k originals.
 use crate::propmodel;
 use rbr_stage_edits::{Index, Model, VERSION};
 use serde_json::Value;
@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 /// Folders never entered: sources, texture maps, previews, tools.
 const SKIP_DIRS: &[&str] =
     &["src", "textures", "previews", "previews-online", "rbr-vanilla-previews", "tools", "wikimedia"];
+
+/// Sources whose models are taken: photoscans only. Kenney, OpenGameArt and other stylised or cartoon packs are left out
+/// (their folders may stay in the library; they are listed as skipped).
+const SOURCES: &[&str] = &["polyhaven"];
 
 /// Poly Haven assets that are trees, shrubs or kits of pieces: the tree set places the first, the second are not props.
 const NOT_PROPS: &[(&str, &str)] = &[
@@ -24,56 +28,12 @@ const NOT_PROPS: &[(&str, &str)] = &[
     ("shrub_", "a shrub (placed by --trees)"),
     ("modular_", "a kit of modular pieces, not a prop"),
     ("tree_thin", "a tree (placed by --trees)"),
-    ("electricity-pole", "a stub of a pole in Kenney's cartoon proportions, wrong for Belgian poles"),
     ("road-straight", "a road tile, not a prop"),
     (
         "lampposttrachcanbench",
         "one scene of a bench, bins, a lamp post and a control box; splitting scenes is not supported",
     ),
 ];
-
-/// Metres per model unit of the Kenney packs, whose units are tile-sized (a cone of 0.09 units, a lamp of 0.7): by id
-/// prefix, for what [`REAL_SIZE`] does not name. Chosen so fences, signs, lamps and rocks come out at plausible sizes.
-const PACK_UNIT: &[(&str, f64)] = &[
-    ("kenney/city-kit-roads/", 6.),
-    ("kenney/city-kit-suburban/", 4.),
-    ("kenney/fantasy-town-kit/", 2.),
-    ("kenney/nature-kit/", 3.),
-    ("kenney/survival-kit/", 3.),
-];
-
-/// Real sizes (metres) of the models whose own units are off, or that are best sized by what they are: the longest of
-/// the box's three sides (`longest`) or its height (`height`). Everything else keeps its own unit (1 unit = 1 m).
-const REAL_SIZE: &[(&str, Axis, f64)] = &[
-    ("opengameart/farm-animals-quaternius/cow", Axis::Longest, 2.4),
-    ("opengameart/farm-animals-quaternius/sheep", Axis::Longest, 1.2),
-    // A rectangular straw bale, 5 x 4.5 x 9 units.
-    ("opengameart/hay-bale-mish7913/hay_bale", Axis::Longest, 1.1),
-    ("opengameart/lp-mailbox-braveo/lp_mailbox", Axis::Height, 1.3),
-    ("opengameart/free-low-poly-vehicles-rgsdev/hatchback", Axis::Longest, 3.9),
-    ("opengameart/free-low-poly-vehicles-rgsdev/sedan", Axis::Longest, 4.6),
-    ("opengameart/free-low-poly-vehicles-rgsdev/van", Axis::Longest, 5.2),
-    ("opengameart/free-low-poly-vehicles-rgsdev/pickup", Axis::Longest, 5.3),
-    ("opengameart/free-low-poly-vehicles-rgsdev/bus", Axis::Longest, 11.),
-    ("opengameart/free-low-poly-vehicles-rgsdev/truck_with_trailer", Axis::Longest, 14.),
-    // Kenney's cars are chunky cartoons (a sedan 1 : 0.6 : 0.5): the length is a little under real so the height is not.
-    ("kenney/car-kit/hatchback-sports", Axis::Longest, 3.6),
-    ("kenney/car-kit/sedan", Axis::Longest, 4.),
-    ("kenney/car-kit/van", Axis::Longest, 4.8),
-    ("kenney/car-kit/delivery", Axis::Longest, 5.),
-    ("kenney/car-kit/truck", Axis::Longest, 6.),
-    ("kenney/car-kit/tractor", Axis::Longest, 3.2),
-    ("kenney/car-kit/cone", Axis::Height, 0.7),
-    ("kenney/city-kit-roads/construction-cone", Axis::Height, 0.7),
-    ("kenney/nature-kit/log_stack", Axis::Longest, 2.5),
-    ("kenney/nature-kit/log_stacklarge", Axis::Longest, 3.5),
-];
-
-#[derive(Clone, Copy)]
-enum Axis {
-    Longest,
-    Height,
-}
 
 /// A source's SOURCE.json: what the index keeps of it.
 #[derive(Clone, Debug)]
@@ -241,7 +201,6 @@ fn name_of(assets: &Path, file: &Path) -> String {
     };
     match folders.len() {
         0..=2 => humanise(&asset),
-        _ if folders[0] == "kenney" => format!("{} ({})", humanise(&asset), humanise(&folders[1])),
         _ => humanise(&asset),
     }
 }
@@ -298,38 +257,13 @@ pub fn category_of(id: &str, source_categories: &[String]) -> &'static str {
     }
 }
 
-/// The scale that makes a model of `raw` size (metres at unit 1) its real size, 1 for most.
-fn unit_of(id: &str, raw: [f64; 3]) -> f64 {
-    let by_pack = PACK_UNIT.iter().find(|(prefix, _)| id.starts_with(prefix)).map_or(1., |p| p.1);
-    REAL_SIZE
-        .iter()
-        .find(|(k, ..)| *k == id)
-        .map(|&(_, axis, metres)| {
-            let measured = match axis {
-                Axis::Longest => raw[0].max(raw[1]).max(raw[2]),
-                Axis::Height => raw[2],
-            };
-            // Four decimals, so the index reads as numbers a person set.
-            ((metres / measured.max(1e-9)) * 10_000.).round() / 10_000.
-        })
-        .unwrap_or(by_pack)
-}
-
 fn short_licence(licence: &str) -> String {
     licence.split(" (").next().unwrap_or(licence).trim().to_owned()
 }
 
 fn credit_of(source: &Source) -> String {
     let who = if source.authors.is_empty() { "unknown author".to_owned() } else { source.authors.join(", ") };
-    let site = if source.url.contains("polyhaven") {
-        "Poly Haven"
-    } else if source.url.contains("kenney") {
-        "Kenney"
-    } else if source.url.contains("opengameart") {
-        "OpenGameArt"
-    } else {
-        ""
-    };
+    let site = if source.url.contains("polyhaven") { "Poly Haven" } else { "" };
     let licence = short_licence(&source.licence);
     if site.is_empty() {
         format!("{who} ({licence})")
@@ -352,6 +286,10 @@ pub fn scan(assets: &Path, index_folder: &Path) -> Result<Scan, String> {
     let mut models: Vec<Model> = Vec::new();
     for Found { file, source } in found {
         let id = id_of(assets, &file);
+        if !SOURCES.contains(&id.split('/').next().unwrap_or("")) {
+            skipped.push(format!("{id}: source is not on the allowlist (photoscans only)"));
+            continue;
+        }
         let asset = id.rsplit('/').next().unwrap_or(&id).to_owned();
         if let Some((_, why)) = NOT_PROPS.iter().find(|(p, _)| asset.starts_with(p)) {
             skipped.push(format!("{id}: {why}"));
@@ -372,8 +310,9 @@ pub fn scan(assets: &Path, index_folder: &Path) -> Result<Scan, String> {
                 continue;
             }
         };
-        let unit = unit_of(&id, raw.size);
-        let size = raw.size.map(|v| (v * unit * 1000.).round() / 1000.);
+        // Poly Haven models are in metres.
+        let unit = 1.;
+        let size = raw.size.map(|v| (v * 1000.).round() / 1000.);
         let path = file.strip_prefix(index_folder).map_or_else(|_| file.clone(), Path::to_path_buf);
         let collides = size[0].max(size[1]) >= 0.3 && size[2] >= 0.25 && !id.contains("branches");
         models.push(Model {
@@ -461,10 +400,13 @@ mod tests {
         source(&root.join("polyhaven/park_bench"), "CC0 1.0 (Poly Haven)");
         model(&root.join("polyhaven/park_bench/park_bench_1k.glb"));
         model(&root.join("polyhaven/park_bench/lo/park_bench_lo.glb"));
-        // A pack: one SOURCE.json above its assets; the id carries the pack and the asset.
+        // A pack: one SOURCE.json above its assets, the asset's folder under it (a Poly Haven-style source here).
+        source(&root.join("polyhaven/pack"), "CC0 1.0 (Poly Haven)");
+        model(&root.join("polyhaven/pack/selected/sedan/sedan.glb"));
+        model(&root.join("polyhaven/pack/selected/traffic_cone/traffic_cone.glb"));
+        // Stylised packs are not on the source allowlist.
         source(&root.join("kenney/car-kit"), "CC0 1.0 (Kenney)");
-        model(&root.join("kenney/car-kit/selected/sedan/sedan.glb"));
-        model(&root.join("kenney/car-kit/selected/cone/cone.glb"));
+        model(&root.join("kenney/car-kit/selected/tractor/tractor.glb"));
         // Left out: a tree, a share-alike asset, a file that does not parse, a model without any SOURCE.json.
         source(&root.join("polyhaven/fir_tree_02"), "CC0 1.0 (Poly Haven)");
         model(&root.join("polyhaven/fir_tree_02/fir_tree_02_1k.glb"));
@@ -478,7 +420,7 @@ mod tests {
 
         let scan = scan(&root, &root).unwrap();
         let ids: Vec<&str> = scan.index.models.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["kenney/car-kit/cone", "kenney/car-kit/sedan", "polyhaven/park_bench"]);
+        assert_eq!(ids, ["polyhaven/pack/sedan", "polyhaven/pack/traffic_cone", "polyhaven/park_bench"]);
         let bench = scan.index.get("polyhaven/park_bench").unwrap();
         assert_eq!(bench.path, "polyhaven/park_bench/lo/park_bench_lo.glb");
         assert_eq!((bench.category.as_str(), bench.name.as_str()), ("furniture", "Park bench"));
@@ -486,13 +428,19 @@ mod tests {
         assert!(
             bench.credit.contains("A. Artist") && bench.credit.contains("Poly Haven") && bench.licence == "CC0 1.0"
         );
-        assert_eq!(scan.index.get("kenney/car-kit/sedan").unwrap().category, "vehicles");
-        assert_eq!(scan.index.get("kenney/car-kit/cone").unwrap().category, "roadworks");
+        assert_eq!(scan.index.get("polyhaven/pack/sedan").unwrap().category, "vehicles");
+        assert_eq!(scan.index.get("polyhaven/pack/traffic_cone").unwrap().category, "roadworks");
         let why = scan.skipped.join("\n");
-        for expected in ["fir_tree_02: a tree", "sa_rock: licence", "broken: ", "stray.glb: no SOURCE.json"] {
+        for expected in [
+            "fir_tree_02: a tree",
+            "sa_rock: licence",
+            "broken: ",
+            "stray.glb: no SOURCE.json",
+            "kenney/car-kit/tractor: source is not on the allowlist",
+        ] {
             assert!(why.contains(expected), "{expected} in\n{why}");
         }
-        assert_eq!(scan.skipped.len(), 4);
+        assert_eq!(scan.skipped.len(), 5);
         // The index survives its own JSON.
         let text = serde_json::to_string(&scan.index).unwrap();
         assert_eq!(Index::from_json(&text).unwrap(), scan.index);
@@ -500,12 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn real_sizes_fix_odd_units_and_names_are_readable() {
-        // A cow 9.2 units long becomes 2.4 m.
-        let unit = unit_of("opengameart/farm-animals-quaternius/cow", [1., 9.2, 5.]);
-        assert!((9.2 * unit - 2.4).abs() < 1e-3);
-        assert_eq!(unit_of("polyhaven/barrel_03", [1.; 3]), 1.);
-        assert_eq!(unit_of("kenney/nature-kit/fence_planks", [1.; 3]), 3.);
+    fn names_are_readable() {
         assert_eq!(humanise("log_stackLarge"), "Log stack large");
         assert_eq!(
             id_of(Path::new("/a"), Path::new("/a/polyhaven/Barrel_01/lo/Barrel_01_lo.gltf")),

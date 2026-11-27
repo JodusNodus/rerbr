@@ -8,7 +8,8 @@
 //!
 //! Placement. `yaw` is the compass heading the front faces, degrees clockwise from north: at 0 the front looks north
 //! (+n) and the model's right is east (+e); at 90 the front looks east and its right is south. The foot rests on the
-//! lowest ground under its box (corners and centre), so on a slope the high side is buried, never floating.
+//! mean ground under its box (corners and centre), a few centimetres sunk ([`SINK`]), so on a slope a car's high side wheels
+//! are partly buried and its low side hover by as much.
 //!
 //! Textures. A material with a colour map keeps it (its `baseColorFactor` multiplied in, alpha kept only for `MASK` and
 //! `BLEND`), capped at 1024 texels. A material with only a `baseColorFactor` and a model with `COLOR_0` get a palette:
@@ -339,7 +340,11 @@ fn corners(size: [f64; 3], e: f64, n: f64, yaw: f64, scale: f64) -> [[f64; 2]; 4
         .map(|(sx, sy)| [e + r[0] * hx * sx + f[0] * hy * sy, n + r[1] * hx * sx + f[1] * hy * sy])
 }
 
-/// The height a model stands at: the lowest ground under its box's corners and centre.
+/// How far under the mean ground a model stands, metres: on a slope the wheels of a car sink a little into the high side
+/// and hover over the low one by about as much (the lowest corner alone buries the high side).
+const SINK: f64 = 0.05;
+
+/// The height a model stands at: the mean ground under its box's corners and centre, less [`SINK`].
 pub fn footing(
     size: [f64; 3],
     e: f64,
@@ -348,11 +353,11 @@ pub fn footing(
     scale: f64,
     ground: &dyn Fn(f64, f64) -> Option<f64>,
 ) -> Option<f64> {
-    let mut low = ground(e, n)?;
+    let mut sum = ground(e, n)?;
     for c in corners(size, e, n, yaw, scale) {
-        low = low.min(ground(c[0], c[1])?);
+        sum += ground(c[0], c[1])?;
     }
-    Some(low)
+    Some(sum / 5. - SINK)
 }
 
 fn unit_vector(v: [f64; 3]) -> [f64; 3] {
@@ -574,26 +579,26 @@ mod tests {
             let d = draw(&models, &[at(100., 200., yaw)], &ctx);
             let (apex, base) = apex_and_right(&d);
             // The apex is 1 m ahead of the box's middle and 1 m up; the base corner 1 m behind and to the right.
-            assert!(near(apex, [front[0], front[1], 51.]), "yaw {yaw}: {apex:?}");
-            assert!(near(base, [right[0], right[1], 50.]), "yaw {yaw}: {base:?}");
+            assert!(near(apex, [front[0], front[1], 51. - SINK]), "yaw {yaw}: {apex:?}");
+            assert!(near(base, [right[0], right[1], 50. - SINK]), "yaw {yaw}: {base:?}");
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn the_foot_rests_on_the_lowest_ground_and_the_box_collides_only_off_the_paved_strip() {
+    fn the_foot_rests_on_the_mean_ground_and_the_box_collides_only_off_the_paved_strip() {
         let dir = temp_dir("collide");
         let models = library(&dir, None, "{}", true, 1.);
         let slope = |e: f64, _: f64| Some(50. + 0.1 * (e - 100.));
         let off = |_: f64, _: f64| 5.;
         let d = draw(&models, &[at(100., 200., 0.)], &flat_context(&off, &slope));
-        // Corners lie at e = 99 and 101: the lowest ground is 49.9.
-        assert!((d.pieces[0].triangles[0].pos[0][2] - 49.9).abs() < 1e-9);
+        // Corners lie at e = 99 and 101, the ground 49.9 and 50.1: the mean 50, less the sink.
+        assert!((d.pieces[0].triangles[0].pos[0][2] - (50. - SINK)).abs() < 1e-9);
         // 10 collision triangles of a closed prism (four sides, a top), all on the wall surface, 1 m high and 0.1 below the foot.
         assert_eq!(d.collision.len(), 10);
         assert!(d.collision.iter().all(|t| t.material == Some(7)));
         let top = d.collision.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
-        assert!((top - 50.9).abs() < 1e-9);
+        assert!((top - (51. - SINK)).abs() < 1e-9);
         // Half the box on the paved strip: drawn, no collision. Far from the road: the same.
         let half = |e: f64, _: f64| e - 100.;
         let d = draw(&models, &[at(100., 200., 0.)], &flat_context(&half, &slope));
