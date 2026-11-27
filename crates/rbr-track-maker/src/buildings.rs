@@ -535,6 +535,7 @@ fn mesh(
     with_windows: bool,
     gate: bool,
     surround: bool,
+    frame: usize,
     grain: f32,
 ) -> Option<Mesh> {
     let mut windows = Vec::new();
@@ -609,9 +610,10 @@ fn mesh(
                         break;
                     }
                     let (inner, fill) = if ground_door { (SWATCH_DOOR, 0.15) } else { (SWATCH_GLASS, 0.1) };
-                    let mut parts = vec![(half, tall, 0., SWATCH_FRAME), (half - 0.1, tall - fill - 0.1, fill, inner)];
+                    let leaf = if ground_door { SWATCH_FRAME_BROWN } else { frame };
+                    let mut parts = vec![(half, tall, 0., leaf), (half - 0.1, tall - fill - 0.1, fill, inner)];
                     if surround && !ground_door {
-                        // Red brick round the opening, as the schist houses have.
+                        // Pale stone round the opening, as the schist houses have.
                         parts.insert(0, (half + SURROUND, tall + 2. * SURROUND, -SURROUND, SWATCH_SURROUND));
                     }
                     for (half, height, lift, swatch_uv) in parts {
@@ -637,7 +639,7 @@ fn mesh(
                     }
                     for (w, o, z0, z1) in bars {
                         let q = [at(-w, o, z0), at(-w, o, z1), at(w, o, z1), at(w, o, z0)];
-                        windows.extend(quad(q, [swatch(SWATCH_FRAME); 4], out, None));
+                        windows.extend(quad(q, [swatch(frame); 4], out, None));
                         window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
                     }
                     if !ground_door {
@@ -646,7 +648,7 @@ fn mesh(
                         let at = |s: f64, o: f64, z: f64| {
                             [c[0] + dir[0] * s + nrm[0] * o, c[1] + dir[1] * s + nrm[1] * o, z]
                         };
-                        let uv = [swatch(SWATCH_FRAME); 4];
+                        let uv = [swatch(frame); 4];
                         let front = [at(-l, r, bottom - t), at(-l, r, bottom), at(l, r, bottom), at(l, r, bottom - t)];
                         let top = [at(-l, 0.02, bottom), at(-l, r, bottom), at(l, r, bottom), at(l, 0.02, bottom)];
                         for (q, outward) in [(front, out), (top, [0., 0., 1.])] {
@@ -749,24 +751,27 @@ const SWATCH_DOOR: usize = WALL_BASE + 26;
 const SHED_BASE: usize = WALL_BASE + 27;
 /// A shed's gate leaf, after the cladding colours.
 const SWATCH_GATE: usize = SHED_BASE + 6;
-/// Brick round windows of stone houses.
+/// Pale stone round windows of stone houses.
 const SWATCH_SURROUND: usize = SHED_BASE + 7;
+/// Dark grey and dark brown window frames, after the white one ([`SWATCH_FRAME`]); the brown is the doors' too.
+const SWATCH_FRAME_GREY: usize = SHED_BASE + 8;
+const SWATCH_FRAME_BROWN: usize = SHED_BASE + 9;
 /// How far the brick reaches past a window frame on each side (m).
 const SURROUND: f64 = 0.18;
 /// Swatches for the colours hand edits ask for (`Set::extra`), after the fixed ones.
-const EXTRA_BASE: usize = SHED_BASE + 8;
+const EXTRA_BASE: usize = SHED_BASE + 10;
 const TERRACOTTA: [u8; 3] = [158, 82, 58];
 /// A shed's gate: width and height (m).
 const GATE: (f64, f64) = (3.6, 3.2);
-const SHEDS: [[u8; 3]; 6] = [[44, 58, 46], [78, 80, 80], [64, 50, 40], [124, 120, 108], [54, 56, 58], [62, 72, 64]];
-/// Their cumulative shares of 256: green 25 %, grey 20 %, brown 15 %, cream 10 %, dark grey 20 %, grey-green 10 %.
-const SHED_SHARES: [u32; 6] = [64, 115, 154, 180, 232, 256];
+const SHEDS: [[u8; 3]; 6] = [[52, 58, 54], [78, 80, 80], [64, 50, 40], [124, 120, 108], [54, 56, 58], [66, 72, 68]];
+/// Their cumulative shares of 256: muted green 10 %, grey 35 %, brown 8 %, cream 12 %, dark grey 25 %, grey-green 10 %.
+const SHED_SHARES: [u32; 6] = [26, 115, 136, 166, 230, 256];
 /// Roof swatch columns (lightness 30 + 11 per column) of houses' slate and sheds' fibre-cement; the render comes out
 /// about 2.2 times the swatch under the stage's light, the video's slate is luma 45-75.
 const SLATE_COLUMN: usize = 0;
 /// The cool grey-blue tint row of [`TINTS`] slate uses.
 const SLATE_TINT: usize = 1;
-const CEMENT_COLUMN: usize = 1;
+const CEMENT_COLUMN: usize = 0;
 /// Wall colours (indices of [`WALLS`]) that are rendered or painted plaster, not stone: the photo is stretched [`RENDER_GRAIN`] times.
 const RENDER: [usize; 5] = [9, 12, 18, 19, 23];
 const RENDER_GRAIN: f32 = 0.04;
@@ -799,9 +804,9 @@ const WALLS: [[u8; 3]; 24] = [
     [112, 106, 98],
     [140, 134, 124],
     [98, 94, 88],
-    [130, 110, 90],
-    [118, 98, 80],
-    [145, 122, 98],
+    [122, 114, 104],
+    [108, 100, 92],
+    [138, 128, 114],
     [104, 98, 90],
     [92, 88, 82],
     [190, 180, 160],
@@ -809,15 +814,15 @@ const WALLS: [[u8; 3]; 24] = [
     [108, 104, 100],
     [150, 140, 128],
     [128, 118, 104],
-    [122, 106, 86],
+    [116, 108, 96],
     [140, 82, 66],
     [120, 112, 100],
     [135, 128, 116],
     [150, 150, 146],
     [170, 168, 162],
     [152, 150, 140],
-    [120, 104, 88],
-    [134, 116, 96],
+    [114, 106, 98],
+    [126, 118, 106],
     [142, 142, 138],
 ];
 
@@ -851,7 +856,11 @@ pub fn palette_with(extra: &[[u8; 3]]) -> (u32, u32, Vec<u8>) {
         } else if i == SWATCH_GATE {
             [46, 48, 50]
         } else if i == SWATCH_SURROUND {
-            [112, 62, 50]
+            [140u8, 134, 124].map(|v| (f32::from(v) * STONE_GAIN) as u8)
+        } else if i == SWATCH_FRAME_GREY {
+            [58, 60, 62]
+        } else if i == SWATCH_FRAME_BROWN {
+            [64, 48, 36]
         } else if i >= EXTRA_BASE && i - EXTRA_BASE < extra.len() {
             extra[i - EXTRA_BASE]
         } else {
@@ -1104,8 +1113,14 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         };
         let close = nearest.0 <= WINDOWS_WITHIN;
         let gate = !house && !f.from_lidar;
-        // Two stone houses in five have brick round their windows.
+        // Two stone houses in five have pale stone round their windows.
         let brick = surfaces.0 == Surface::Stone && !RENDER.contains(&wall) && pick / 3 % 5 < 2;
+        // Frames: white in half of the houses, dark grey in three in ten, dark brown the rest.
+        let frame = match pick / 15 % 10 {
+            0..=4 => SWATCH_FRAME,
+            5..=7 => SWATCH_FRAME_GREY,
+            _ => SWATCH_FRAME_BROWN,
+        };
         let grain = if RENDER.contains(&wall) && surfaces.0 == Surface::Stone { RENDER_GRAIN } else { 1. };
         let Some(m) = mesh(
             &f.ring,
@@ -1117,6 +1132,7 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             house && close,
             gate && close,
             brick && close,
+            frame,
             grain,
         ) else {
             set.no_ground += 1;
@@ -1227,6 +1243,7 @@ mod tests {
             false,
             false,
             false,
+            SWATCH_FRAME,
             1.,
         )
         .unwrap();
@@ -1261,6 +1278,7 @@ mod tests {
             true,
             false,
             true,
+            SWATCH_FRAME,
             1.,
         )
         .unwrap();
