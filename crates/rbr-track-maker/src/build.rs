@@ -1373,23 +1373,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         None => Vec::new(),
     };
     let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
+    // The drawn-only ground carries the far part of the side roads and the unpaved tracks.
+    let draw_tracks = input.ground_detail.is_some() && !input.tracks.is_empty();
+    let far_grid = (!input.side_roads.is_empty() || draw_tracks)
+        .then(|| Grid::new(collision.iter().copied().chain(&coarse).collect(), 4.));
     // Side-road stubs: drawn apart from the ribbon (the look keys the ribbon by section index), with the road's material.
-    let far_grid;
-    let stubs = if input.side_roads.is_empty() {
-        sideroads::Drawn::default()
-    } else {
-        // The drawn-only ground carries the far part of the roads.
-        far_grid = Grid::new(collision.iter().copied().chain(&coarse).collect(), 4.);
-        sideroads::build(input.side_roads, &line, &far_grid, road_period, road_id)
+    let stubs = match &far_grid {
+        Some(g) if !input.side_roads.is_empty() => sideroads::build(input.side_roads, &line, g, road_period, road_id),
+        _ => sideroads::Drawn::default(),
     };
     // Unpaved tracks: drawn only, on the same ground.
-    let (track_ruts, track_gravel) = match input.ground_detail.filter(|_| !input.tracks.is_empty()) {
-        Some(_) => {
-            let grid = Grid::new(collision.iter().copied().chain(&coarse).collect(), 4.);
+    let (track_ruts, track_gravel) = match &far_grid {
+        Some(g) if draw_tracks => {
             let hint = |e: f64, n: f64| input.bare.unwrap_or(input.ground)(e, n);
-            crate::tracks::build(input.tracks, &grid, &hint)
+            crate::tracks::build(input.tracks, g, &hint)
         }
-        None => (Vec::new(), Vec::new()),
+        _ => (Vec::new(), Vec::new()),
     };
     if !input.tracks.is_empty() {
         control.say(&format!(
