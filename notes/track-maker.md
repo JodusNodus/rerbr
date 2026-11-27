@@ -211,6 +211,17 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   with cracks, edges breaking into the verge; the photo's long crack runs along v, so it tiled into one endless line in a wheel track: texels
   under 0.75 of the mean brightness keep a quarter of the difference (`soften_cracks`), the crack now a faint wear line.
   Whole stage: the open road measures [0.565 0.577 0.591] -> [0.37 0.38 0.38], lighter than the forest km. No normal map, no per-section tint.
+- Road look (`look`, `--road-look FILE.json` with `--road-texture`; without it nothing changes): video measurement (55 frames, 250 m apart, box rows 590-640 x cols 520-760,
+  median luma): video road 0.286 (RGB 0.31/0.28/0.24, warm), the old render about 1.5x lighter (0.43 at the same boxes, neutral). The JSON, by route metres, holds `tint` (x on the texture
+  colour, [1.08 1.0 0.88] warms it to the video), `sections` (`gain` = `ReRbrLight` a,d of that stretch's road materials, `litter` 0..1) and `markings` (`edge`, `centre`). Gains came from
+  two passes of video/render luma per 250 m (3-tap median, exponent 2.2: luma goes as gain^0.5): after pass 2 render 0.320 vs video 0.286 (ratio median 1.06, p10-p90 0.92-1.45; the high tail
+  is boxes with verge or shadow); gains 0.12-0.84. The long texture (`road::texture_long`, 512 x 4096 = 8 periods, ~40 m before it repeats; two leaf levels, 0.1 open and 0.9 forest, so
+  two textures; ribbon split by 4 %-gain steps into one material each, ~18) is `asphalt_02` blended from shifted copies per period (no seam), plus wandering darker wheel tracks, 6 tar patches,
+  7 joints, mottling, leaves along the edges. Source is Poly Haven only (the original stages' tarmac textures, `ho_road01_a` etc. in `Maps/*_textures.rbz`, were looked at: gravelly with a green
+  middle strip, not used). Paint (`road::paint`, `look::paint`): 13 cm edge lines 0.35 m inside the paved edge on roads at least 3.6 m wide, 12 cm dashed centre line (2 m dash, 4 m gap), 4 cm
+  over the collision, drawn only. Found in the frames (route m, +-30): edge line right 9650-11350 (9750, 10000, 10250, 10500, 11000, 11250), dashed centre 10650-11350 (10750, 11000, 11250);
+  a centre line at the 8750 stop junction and a gravel-edge line at 250 not drawn. Not done: junction-mouth gravel/mud, a normal map, wetness; the paint blends over what lies under it if the
+  renderer draws it before the ribbon (looked right in shots). The extra materials must be pushed to `names`, else `materials.ini` omits them and the meshes vanish.
 - Paved width (`paved`, `--paved-width lidar|off`, the default with `--lidar`, off for the bench width; off is byte-identical in content): the bench `profile` measures is
   4.7/7.5/9.0 m (p10/median/p90) with verges; asphalt is darker than grass in the LiDAR's class-2 intensity (about 800-950 against 1100-1250, a few
   hundred moving between flights; `lidar::Point::intensity`). Per station (2 m): returns within 3 m along and 8 m across, median per 0.75 m window every
