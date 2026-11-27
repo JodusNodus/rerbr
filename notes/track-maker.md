@@ -732,6 +732,10 @@ The verge tufts' `GAIN` went from 0.25 to 0.3. Pieces 7.4-8.0 and 1.8-2.4 (`segm
 saturation 0.47; ground 0.26-0.29. The auto-exposure takes back part of any gain: LIGHT 2 to 2.6 moved foliage value only
 0.23 to 0.25. The rest of the saturation gap is in the baked textures, not the gains.
 
+### Village houses under our lighting (`buildings`, 2026-11-27)
+
+Houses against Crequy's (AC_crequy_2025, `--clouds heavy`, `video-compare.py` on the converted stage): render luma of Crequy's walls and roofs 47-76, ours (stone 70-75 at `STONE_GAIN` 0.48, slate 90) were already level, so the gains moved little: `STONE_GAIN` 0.6, `RENDER_GAIN` 0.9; slate went from blue-violet to neutral (tint row 1 [1, 1, 0.97], was [0.94, 0.98, 1.08]), window glass [44, 44, 42] (was blue). Two walls' olive/green render colours (20, 23) greyed. Windows gain two glazing bars (a cross, frame colour) and a pale lintel, doors a lintel: +2 804 triangles in piece 6.5-7.3 km (6 973 to 9 777, 57 buildings; about +50 per house, roughly +15 k over the stage's 40 k, not measured on the full build). The stone, brick, slate and corrugated photos were already the layers' textures. Per-building material and colour is already in edits v2 (`walls`, `roof`, `colour`). Sheets `segments/6.5-7.3-{before,after,after2}`. Not done: per-building edits for the video's houses, textured barn cladding (sheds' walls are flat swatches on the corrugated layer), shutters, porches.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and

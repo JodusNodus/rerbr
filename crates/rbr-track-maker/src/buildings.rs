@@ -11,11 +11,11 @@
 use crate::deck::quad;
 use crate::lidar;
 use crate::osm::{area, Footprint};
-use rbr_stage_edits as ed;
 use crate::trees::{distance_to, Corridor};
 use rbr_btb_writer::assembly::Corners;
 use rbr_btb_writer::geometry::Triangle;
 use rbr_btb_writer::road::Line;
+use rbr_stage_edits as ed;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -624,6 +624,22 @@ fn mesh(
                         windows.extend(quad(q, uv, out, None));
                         window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
                     }
+                    // A lintel of pale stone over the opening, and on windows two glazing bars (a cross) in the frame's colour.
+                    let at =
+                        |s: f64, o: f64, z: f64| [c[0] + dir[0] * s + nrm[0] * o, c[1] + dir[1] * s + nrm[1] * o, z];
+                    let top = bottom + tall;
+                    let mut bars = vec![(half + 0.12, 0.03, top + 0.02, top + 0.2)];
+                    if !ground_door {
+                        let (z0, z1) = (bottom + 0.1, top - 0.1);
+                        let rail = z0 + (z1 - z0) * 0.6;
+                        bars.push((0.025, 0.06, z0, z1));
+                        bars.push((half - 0.1, 0.06, rail - 0.025, rail + 0.025));
+                    }
+                    for (w, o, z0, z1) in bars {
+                        let q = [at(-w, o, z0), at(-w, o, z1), at(w, o, z1), at(w, o, z0)];
+                        windows.extend(quad(q, [swatch(SWATCH_FRAME); 4], out, None));
+                        window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
+                    }
                     if !ground_door {
                         // The sill: its front and top, in the frame's colour.
                         let (l, t, r) = (SILL_BOX.0 / 2., SILL_BOX.1, SILL_BOX.2);
@@ -717,7 +733,7 @@ fn mesh(
 /// of a 16 x 16 grid.
 pub const SWATCH: u32 = 16;
 const TINTS: [[f32; 3]; 6] =
-    [[1., 1., 1.], [0.94, 0.98, 1.08], [1.4, 0.88, 0.72], [1.2, 0.96, 0.78], [0.88, 1.08, 0.92], [1.08, 1.0, 0.9]];
+    [[1., 1., 1.], [1., 1., 0.97], [1.4, 0.88, 0.72], [1.2, 0.96, 0.78], [0.88, 1.08, 0.92], [1.08, 1.0, 0.9]];
 const WALL_BASE: usize = 6 * 16;
 /// Swatches after the wall colours: window frames and panes.
 const SWATCH_FRAME: usize = WALL_BASE + 24;
@@ -748,10 +764,11 @@ const CEMENT_COLUMN: usize = 1;
 /// Wall colours (indices of [`WALLS`]) that are rendered or painted plaster, not stone: the photo is stretched [`RENDER_GRAIN`] times.
 const RENDER: [usize; 5] = [9, 12, 18, 19, 23];
 const RENDER_GRAIN: f32 = 0.04;
-/// The stone colours are this much darker than their entries: the video's schist is luma 76 (render 98 at 0.62).
-const STONE_GAIN: f32 = 0.48;
-/// Rendered or painted walls: the render's pale colours are this much darker (the video's grey render is luma 60-65).
-const RENDER_GAIN: f32 = 0.7;
+/// The stone colours are this much darker than their entries (the render's luma against our reference, AC Crequy 2025's
+/// houses, under `--clouds heavy`: stone 70-75 at 0.48, Crequy's walls and roofs 60-76, so 0.6 for the schist's texture).
+const STONE_GAIN: f32 = 0.6;
+/// Rendered or painted walls: the render's pale colours are this much darker.
+const RENDER_GAIN: f32 = 0.9;
 /// A roof's eaves reach this far (m) past the walls.
 const EAVE: f64 = 0.3;
 /// A chimney's side, its rise over the ridge and the ridge's least length for one (m).
@@ -792,10 +809,10 @@ const WALLS: [[u8; 3]; 24] = [
     [135, 128, 116],
     [150, 150, 146],
     [170, 168, 162],
-    [150, 152, 134],
+    [152, 150, 140],
     [120, 104, 88],
     [134, 116, 96],
-    [140, 146, 140],
+    [142, 142, 138],
 ];
 
 /// The palette image: width, height, RGBA.
@@ -820,7 +837,7 @@ pub fn palette_with(extra: &[[u8; 3]]) -> (u32, u32, Vec<u8>) {
         } else if i == SWATCH_FRAME {
             [190, 190, 184]
         } else if i == SWATCH_GLASS {
-            [36, 40, 46]
+            [44, 44, 42]
         } else if i == SWATCH_DOOR {
             [58, 44, 34]
         } else if i >= SHED_BASE && i < SHED_BASE + SHEDS.len() {
@@ -942,8 +959,7 @@ fn styled(s: &ed::Style, base: Look, extra: &mut Vec<[u8; 3]>) -> Look {
         }
         Some(ed::Walls::Render) => {
             wall = RENDER[0];
-            (house, uv_wall, surfaces.0) =
-                (true, extra_swatch(extra, rgb.unwrap_or([200, 190, 170])), Surface::Stone);
+            (house, uv_wall, surfaces.0) = (true, extra_swatch(extra, rgb.unwrap_or([200, 190, 170])), Surface::Stone);
         }
         Some(ed::Walls::Brick) => {
             wall = 15;
@@ -1079,9 +1095,18 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         // Two stone houses in five have brick round their windows.
         let brick = surfaces.0 == Surface::Stone && !RENDER.contains(&wall) && pick / 3 % 5 < 2;
         let grain = if RENDER.contains(&wall) && surfaces.0 == Surface::Stone { RENDER_GRAIN } else { 1. };
-        let Some(m) =
-            mesh(&f.ring, &shape, ctx.ground, uv_wall, uv_roof, surfaces, house && close, gate && close, brick && close, grain)
-        else {
+        let Some(m) = mesh(
+            &f.ring,
+            &shape,
+            ctx.ground,
+            uv_wall,
+            uv_roof,
+            surfaces,
+            house && close,
+            gate && close,
+            brick && close,
+            grain,
+        ) else {
             set.no_ground += 1;
             continue;
         };
@@ -1180,8 +1205,19 @@ mod tests {
         assert!(!defaulted);
         assert!((shape.k - 0.4).abs() < 0.02 && (shape.top - 308.).abs() < 0.1, "{shape:?}");
         assert!(shape.n[1].abs() > 0.99, "ridge along east: {shape:?}");
-        let m =
-            mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), false, false, false, 1.).unwrap();
+        let m = mesh(
+            &f.ring,
+            &shape,
+            &ctx.ground,
+            [0.1, 0.1],
+            [0.2, 0.2],
+            (Surface::Stone, Surface::Slate),
+            false,
+            false,
+            false,
+            1.,
+        )
+        .unwrap();
         // Wall tops reach the ridge at the gable ends and the eaves (306) along the long sides.
         let top = m.walls.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
         assert!((top - 308.).abs() < 0.1, "{top}");
@@ -1203,8 +1239,19 @@ mod tests {
             assert!(c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < 0., "{t:?}");
         }
         // Close up the roof reaches past the walls, a chimney stands on the ridge and a door and sills are added.
-        let near = mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), true, false, true, 1.)
-            .unwrap();
+        let near = mesh(
+            &f.ring,
+            &shape,
+            &ctx.ground,
+            [0.1, 0.1],
+            [0.2, 0.2],
+            (Surface::Stone, Surface::Slate),
+            true,
+            false,
+            true,
+            1.,
+        )
+        .unwrap();
         let reach = |m: &Mesh| m.roof.iter().flat_map(|t| t.pos).map(|p| p[1].abs()).fold(0., f64::max);
         assert!((reach(&near) - reach(&m) - EAVE).abs() < 0.05, "{} {}", reach(&near), reach(&m));
         assert!(near.roof.len() > m.roof.len());
