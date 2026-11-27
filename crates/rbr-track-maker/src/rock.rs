@@ -198,7 +198,7 @@ fn faces(heights: &[f32], stations: usize, across: usize) -> Vec<f32> {
 }
 
 /// A value noise (0 to 1) at a point, smooth over `period` metres.
-fn noise(x: f64, y: f64, period: f64, seed: u32) -> f32 {
+pub(crate) fn noise(x: f64, y: f64, period: f64, seed: u32) -> f32 {
     let hash = |i: i64, j: i64| {
         let mut h = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (j as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
         h ^= u64::from(seed).wrapping_mul(0x1656_67B1_9E37_79F9);
@@ -219,11 +219,11 @@ fn noise(x: f64, y: f64, period: f64, seed: u32) -> f32 {
 
 /// Slate and moss as hues over luminance: one hue per pixel, blended by a smooth low-frequency mask, never a hue per band
 /// (DXT keeps two endpoints per 4 x 4 block and its 5-6-5 grid turns dark steps of mixed hue into purple and green).
-const SLATE: [f32; 3] = [1.0, 0.97, 0.84];
-const MOSS: [f32; 3] = [0.9, 1.0, 0.78];
+const SLATE: [f32; 3] = [1.05, 0.98, 0.72];
+const MOSS: [f32; 3] = [0.92, 1.0, 0.68];
 /// The luminance (of 255) over the noise, gentle steps: the video's 11100 face reads 25-75, dark grey-olive; the render's
 /// floor over a dark paint is about 60 (`notes/track-maker.md`, the banks in the woods).
-const LUMA: (f32, f32) = (24., 42.);
+const LUMA: (f32, f32) = (12., 24.);
 /// The strata: bands of this many metres in height, dipping this many metres of height per metre along the road.
 const BAND: f64 = 0.55;
 const DIP: f64 = 0.9;

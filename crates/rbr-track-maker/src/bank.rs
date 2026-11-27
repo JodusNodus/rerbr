@@ -8,14 +8,24 @@
 //! own mottle stays.
 const SLOPE: (f64, f64) = (7., 20.);
 const GRASS: [f32; 3] = [0.9, 1.0, 0.3];
-const EARTH: [f32; 3] = [1.12, 0.92, 0.3];
+const EARTH: [f32; 3] = [1.0, 0.95, 0.35];
 /// Luminance (of 255) a bright pixel levels off at: `max * tanh(luma / max)`, never below [`FLOOR`].
-const LUMA: f32 = 24.;
 const LUMA_WOOD: f32 = 15.;
 const FLOOR: f32 = 6.;
-const STRENGTH: f32 = 0.9;
+/// Under the woods the bank is a floor of leaf litter and fern, not the photo's canopy: its luminance (of 255) is
+/// [`WOOD_LUMA`] times a three-scale noise (litter flecks 0.2 m, drifts 0.6 m, mounds 1.8 m, world-space so the tiles
+/// agree) over [`WOOD_MOTTLE`], with fern and moss patches (5 m noise) of [`FERN`] hue where the litter is [`EARTH`], and
+/// the photo's own shade adds a little. Open banks (pasture) keep the grass hue with a grass mottle of [`GRASS_MOTTLE`].
+const WOOD_LUMA: f32 = 8.;
+const WOOD_MOTTLE: (f32, f32) = (0.35, 1.6);
+const FERN: [f32; 3] = [0.9, 1.03, 0.45];
+const GRASS_MOTTLE: (f32, f32) = (0.6, 1.0);
+const OPEN_LUMA: f32 = 18.;
+const STRENGTH: f32 = 1.0;
 /// Metres the crowns are taken wider for the banks: a cut's face lies under the edge of the trees on its top.
 pub const GROW: f64 = 4.;
+
+use crate::rock::noise;
 
 fn smooth(t: f64) -> f32 {
     let t = t.clamp(0., 1.) as f32;
@@ -64,10 +74,18 @@ pub fn paint(
         let q = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
         let k = wood.map_or(0., |m| m[idx]);
         let luma = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
-        let top = LUMA + (LUMA_WOOD - LUMA) * k;
+        let top = OPEN_LUMA + (LUMA_WOOD - OPEN_LUMA) * k;
         let luma = (top * (luma / top).tanh()).max(FLOOR);
+        // Mottle: the photo's luminance (compressed to 0..1 of `top`) a little, the world noise mostly.
+        let t = 0.3 * noise(x, y, 1.8, 11) + 0.4 * noise(x, y, 0.6, 12) + 0.3 * noise(x, y, 0.2, 13);
+        let t = ((t - 0.5) * 2.2 + 0.5).clamp(0., 1.);
+        let fern = smooth(f64::from(noise(x, y, 5., 14) - 0.45) / 0.2);
+        let wood_luma = WOOD_LUMA * (WOOD_MOTTLE.0 + (WOOD_MOTTLE.1 - WOOD_MOTTLE.0) * t) * (0.75 + 0.25 * luma / top);
+        let open_luma = luma * (GRASS_MOTTLE.0 + (GRASS_MOTTLE.1 - GRASS_MOTTLE.0) * t);
+        let luma = open_luma + (wood_luma - open_luma) * k;
         for i in 0..3 {
-            let hue = GRASS[i] + (EARTH[i] - GRASS[i]) * k;
+            let wood_hue = EARTH[i] + (FERN[i] - EARTH[i]) * fern;
+            let hue = GRASS[i] + (wood_hue - GRASS[i]) * k;
             p[i] = (q[i] + (hue * luma - q[i]) * weight).round().clamp(0., 255.) as u8;
         }
     }
@@ -98,8 +116,10 @@ mod tests {
         paint(&mut shade, 40, [0., 0.], 40., &ground, Some(&[1.; 40 * 40]));
         let at = 30 * 4;
         assert!(open[at + 1] > open[at], "{:?}", &open[at..at + 3]);
-        assert!(wooded[at] > wooded[at + 1] && wooded[at + 1] > wooded[at + 2], "{:?}", &wooded[at..at + 3]);
-        assert!(wooded[at + 1] < open[at + 1]);
+        // Litter is warm on the whole (fern patches may run green); the bank is darker than the open one.
+        let mean = |px: &[u8], c: usize| (30..38).map(|e| f32::from(px[e * 4 + c])).sum::<f32>() / 8.;
+        assert!(mean(&wooded, 0) > 1.7 * mean(&wooded, 2), "{:?}", &wooded[at..at + 3]);
+        assert!(mean(&wooded, 1) < mean(&open, 1));
         assert!(shade[at + 1] <= 12, "{}", shade[at + 1]);
     }
 }

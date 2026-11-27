@@ -106,6 +106,26 @@ impl Crowns {
         any.then_some(weight)
     }
 
+    /// The crowns' coverage at a point (1 under a crown, 0 beyond), each crown taken `grow` metres wider.
+    pub fn coverage(&self, e: f64, n: f64, grow: f64) -> f32 {
+        let reach = 12. + grow;
+        let (x0, y0) = (((e - reach) / CELL).floor() as i64, ((n - reach) / CELL).floor() as i64);
+        let (x1, y1) = (((e + reach) / CELL).floor() as i64, ((n + reach) / CELL).floor() as i64);
+        let mut best = 0f32;
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                for &(c, r) in self.cells.get(&(cx, cy)).into_iter().flatten() {
+                    let d = (e - c[0]).hypot(n - c[1]) / (r + grow);
+                    if d < OUTER {
+                        let t = ((d - INNER) / (OUTER - INNER)).clamp(0., 1.) as f32;
+                        best = best.max(1. - t * t * (3. - 2. * t));
+                    }
+                }
+            }
+        }
+        best
+    }
+
     /// Paints the litter into the `w` x `h` picture of the square `side` metres from `corner` (rows from the north).
     pub fn paint(&self, rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64) {
         let Some(weight) = self.weights(w, h, corner, side, 0.) else { return };
