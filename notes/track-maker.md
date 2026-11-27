@@ -519,3 +519,4 @@ viewpoint shots (`preview::viewpoints`).
 - Width over 7 m where the bench is wider than the road (junctions, hairpin apexes, verges as flat as the road):
   check against the orthophoto.
 - OSM is ODbL: credit it; share-alike applies only if derived data is distributed.
+- Haze keys under `--clouds heavy` (2026-11-27): `aerosol`, `fog_color` and `sky_tint` have no effect there (`skylight::sky_uniform` takes them only on clear days; overcast uses `GREY_AIR`; renders identical at `aerosol=0.2 fog_color=0.3,0.4,0.45`, `sky_tint=0.5`); only `exposure`/`saturation`/`grade` act, globally (`exposure=0.85 saturation=1.3`: far 105/111/106 to 96/104/98, road 48/43/37 to 45/40/32). Darker far hills need a renderer change (a stage haze override on overcast), so `SETTINGS_INI` stays.
