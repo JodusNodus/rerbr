@@ -87,7 +87,8 @@ fn side_card(parts: &[shared::SourcePart], p: &Prototype) -> (u32, u32, Vec<u8>)
     let samplers: Vec<_> = parts.iter().map(Sampler::new).collect();
     let pairs: Vec<_> = parts.iter().zip(&samplers).collect();
     let size = CARD * SUPERSAMPLE;
-    let big = shared::render(&pairs, 0., (p.radius, p.low, p.high), 1., size);
+    let (mut big, depth) = shared::render_depth(&pairs, 0., (p.radius, p.low, p.high), 1., size);
+    shared::relief(&mut big, &depth, size, p.radius);
     let mut rgba = vec![0u8; (CARD * CARD * 4) as usize];
     let (mut sum, mut covered) = ([0u64; 3], 0u64);
     for y in 0..CARD {
@@ -132,7 +133,8 @@ impl HedgeSet {
             let Some(species) = Species::parse(text("species")?) else { continue };
             let gltf = Gltf::open(&dir.join(name).join(format!("{name}_1k.gltf")))?;
             let (parts, width, height) = treeset::source_parts(&gltf, &format!("{name}_LOD0"))?;
-            let mut p = shared::prototype_cards(&parts, width, height, 1.).ok_or_else(|| format!("{name}: no extent"))?;
+            let mut p = shared::prototype_styled(&parts, width, height, 1., false, treeset::CARD_STYLE)
+                .ok_or_else(|| format!("{name}: no extent"))?;
             p.atlas = side_card(&parts, &p);
             let cards = treeset::graded(p.clone(), GRADE);
             p.parts = treemodel::reduce(&parts, width, height);
