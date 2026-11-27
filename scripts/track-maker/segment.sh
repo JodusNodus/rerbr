@@ -80,7 +80,7 @@ t0=$(date +%s)
     --ground-detail "$P" --lidar "$T/sources/lidar" --poles "$T/bake/poles-full.json" --buildings osm+lidar \
     --barriers osm --osm-roads guide --road-look "$T/bake/road-look.json" --props "$T/bake/props-full.json" \
     --guardrails "$T/bake/guardrails-chevron.json" --fences "$T/bake/fences-chevron.json" \
-    --gutters "$T/bake/gutters-chevron.json" --yards osm "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
+    --gutters "$T/bake/gutters-chevron.json" --yards osm ${RBR_BUILD_ARGS:-} "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
     { tail -20 "$LOG" >&2; echo "segment.sh: the build failed (log $LOG)" >&2; exit 1; }
 t1=$(date +%s)
 
@@ -108,7 +108,7 @@ SHIFTED=$(python3 -I -c "print(' '.join(f'{float(x) - $OFFSET:g}' for x in '$AT'
 rm -f "$OUT"/work/r*.png "$OUT"/d*.png "$OUT"/r*.png "$OUT"/r*.json
 # shellcheck disable=SC2086
 python3 -I "$ROOT/scripts/video-compare.py" "$STAGE" "$SHIFT/alignment.json" --out "$OUT" --at $SHIFTED \
-    --jobs "$JOBS" --no-contact --viewer "$VIEWER" --viewer-arg=--clouds --viewer-arg=heavy >/dev/null
+    --jobs "$JOBS" ${RBR_VC_ARGS:-} --no-contact --viewer "$VIEWER" --viewer-arg=--clouds --viewer-arg=heavy >/dev/null
 t2=$(date +%s)
 
 # Name the sheets by the full stage's s; write each one's pose JSON and the labelled render beside it.
