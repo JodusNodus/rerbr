@@ -45,6 +45,20 @@ fn wander(side: usize, v: f64) -> f64 {
     TERMS.iter().enumerate().map(|(i, (k, a))| a * (TAU * k * v + (i + 2 * side * 3 + 1) as f64 * 1.7).sin()).sum()
 }
 
+/// The edge of a road that has a raised edge (`pavement`): the distance from it moves in and out by bites a few
+/// decimetres long up to [`BITE`] of the width, speckled finer, and `chips` (0-1) is how much loose pale chippings show
+/// there. `u` and `v` are the texture's (periods along), `e` the plain distance from the edge, `long` the periods the
+/// texture runs over (the noise tiles over it).
+fn broken_edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
+    const BITE: f64 = 0.03;
+    let s = side as u64 * 7;
+    let bite = BITE * smooth(0.55, 0.9, noise(21 + s, v * 7., side as f64 * 3.7, long * 7, 5));
+    let speckle = noise(23 + s, u * 70., v * 70., 70, long * 70) - 0.5;
+    let shifted = e - bite + 0.012 * speckle;
+    let chips = (1. - smooth(0.0, 0.07, shifted)) * smooth(0.45, 0.75, noise(24 + s, u * 90., v * 90., 90, long * 90));
+    (shifted, chips)
+}
+
 /// Texels darker than [`CRACK_FLOOR`] of the mean brightness keep a quarter of the difference: the photo's long
 /// crack runs along v, so tiled along the road it would be one endless line in a wheel track.
 const CRACK_FLOOR: f64 = 0.75;
@@ -66,7 +80,7 @@ fn soften_cracks(rgba: &mut [u8]) {
 
 /// The road's texture from the photo in `dir`, its mean colour moved to `target` (sRGB 0..1), the texture's width the
 /// road's: each edge (the outer 15 %) darkens and breaks up into the verge, as alpha. A DXT5 `.dds`.
-pub fn texture(dir: &Path, target: [f32; 3]) -> Result<Vec<u8>, String> {
+pub fn texture(dir: &Path, target: [f32; 3], edged: bool) -> Result<Vec<u8>, String> {
     let file = find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (w, h, mut rgba) =
@@ -80,12 +94,14 @@ pub fn texture(dir: &Path, target: [f32; 3]) -> Result<Vec<u8>, String> {
         let (u, v) = ((x + 0.5) / f64::from(w), (y + 0.5) / f64::from(h));
         let side = usize::from(u > 0.5);
         let e = u.min(1. - u) + wander(side, v);
+        let (e, chips) = if edged { broken_edge(side, u, v, e, 1) } else { (e, 0.) };
         let worn = 1. - smooth(0.02, 0.15, e);
-        let alpha = smooth(0.0, 0.05, e);
+        let alpha = smooth(0.0, if edged { 0.02 } else { 0.05 }, e);
         for k in 0..3 {
             // Darker towards the verge, and a little warmer: dirt and moss over the tar.
             let c = f64::from(t[k]) / 255. * gain[k];
             let c = c * (1. - 0.45 * worn) + [0.10, 0.09, 0.05][k] * 0.5 * worn;
+            let c = c * (1. + 0.4 * chips);
             t[k] = (c.clamp(0., 1.) * 255.).round() as u8;
         }
         t[3] = (alpha * 255.).round() as u8;
@@ -152,7 +168,7 @@ fn leaf(r: f64) -> [f64; 3] {
 /// tar patches and joints, mottling, and at the edges `litter` (0..1) of leaves and dirt; the edges ragged and
 /// transparent as in [`texture`]. Its height is [`LONG`] times its width and the road's width runs once across.
 /// A DXT5 `.dds`.
-pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32) -> Result<Vec<u8>, String> {
+pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> Result<Vec<u8>, String> {
     let file = find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (w, h, mut rgba) =
@@ -231,10 +247,12 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32) -> Result<Vec<u8>
             // The edges: darker, warmer, ragged and transparent.
             let side = usize::from(u > 0.5);
             let e = u.min(1. - u) + wander(side, v);
+            let (e, chips) = if edged { broken_edge(side, u, v, e, long) } else { (e, 0.) };
             let worn = 1. - smooth(0.02, 0.15, e);
-            let alpha = smooth(0.0, 0.05, e);
+            let alpha = smooth(0.0, if edged { 0.02 } else { 0.05 }, e);
             for i in 0..3 {
                 c[i] = c[i] * (1. - 0.45 * worn) + [0.10, 0.09, 0.05][i] * 0.5 * worn;
+                c[i] *= 1. + 0.4 * chips;
             }
             // Leaves, in 16-texel cells, thick at the edges and scattered over the road.
             if litter > 0. {

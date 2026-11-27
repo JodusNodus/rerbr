@@ -1,0 +1,447 @@
+//! The asphalt's own surface: a raised edge and unevenness. The re-mesher's even columns (a metre apart) carry neither a
+//! chamfer a hand wide nor a swell a few metres long, so the band takes this module's [`Layout`](remesh::Layout): its
+//! columns lie on the paved edge (the strip's last column on the asphalt, the chamfer's foot a hand outside it) and a
+//! relief is added to the smoothed heights.
+//!
+//! The edge: a chamfer of [`WIDTH`] metres dropping `drop` metres to the verge, the drop the LiDAR's verge returns
+//! show where they are found, [`DROP`] elsewhere, clamped to [`DROP_MIN`]-[`DROP_MAX`]; no deeper than the verge
+//! already lies (a ditch or the terrain's own fall is not dropped twice), none beside a gutter or a side road's
+//! mouth, on a bridge. Its width and its lowest crumbles vary with the map position.
+//!
+//! The unevenness: a field over the map (octaves of value noise, amplitudes growing with the square root of their cell,
+//! so the power falls as the square of the frequency as ISO 8608's roads do) scaled so that its index along a straight
+//! path (`IRI`, `rbr_btb_writer::iri`) is the one asked for; on the strip, fading out over a metre past the chamfer;
+//! plus a shallow sag in each lane (the ruts, carried by the interior columns).
+use rbr_btb_writer::remesh::{Layout, COLUMNS, SIDE};
+
+/// The chamfer's width is `WIDTH.0 + WIDTH.1 * drop` plus up to `WIDTH_NOISE` either way and `CRUMBLE_WIDTH` where it
+/// crumbles, metres, within these bounds.
+const WIDTH: (f64, f64) = (0.08, 1.2);
+const WIDTH_NOISE: f64 = 0.04;
+const CRUMBLE_WIDTH: f64 = 0.05;
+const WIDTH_BOUNDS: (f64, f64) = (0.08, 0.24);
+/// The real median drop from the paved edge to the verge (LiDAR, Chevron), and the bounds a measured one is held to.
+pub const DROP: f64 = 0.065;
+pub const DROP_MIN: f64 = 0.03;
+pub const DROP_MAX: f64 = 0.10;
+/// Where the edge crumbles the asphalt's top edge sinks by up to this, metres.
+const CRUMBLE: f64 = 0.012;
+/// The verge's relief fades out from this far past the edge over [`FADE`] metres, as the verge cut (`ditch`) comes in.
+const FADE_FROM: f64 = 0.7;
+const FADE: f64 = 0.5;
+/// Ground this much higher than the edge, at the foot or just past it, is a bank: no chamfer (none at all above it,
+/// fading in from level), metres.
+const RISES: f64 = 0.03;
+/// The chamfer lies at least this far from the driveline (the wheel tracks' 0.75 m and a tyre's half width), fading in
+/// over [`WHEELS_FADE`] more, metres.
+const WHEELS: f64 = 1.;
+const WHEELS_FADE: f64 = 0.4;
+/// The band follows ground rising up to 0.3 m a column within this far of the driveline, metres.
+const NEAR_BAND: f64 = 1.8;
+/// The roughness fades out over this far past the chamfer's foot, metres.
+const ROUGH_FADE: f64 = 1.;
+/// The lane's sag: the interior columns sink by up to this, metres.
+const RUT: f64 = 0.008;
+/// The unevenness's octaves: cell sizes in metres (the amplitude of each goes with its square root).
+const CELLS: [f64; 4] = [1.6, 3.2, 6.4, 12.8];
+/// Where the edge and the roughness fade out around a bridge, a side road's mouth or a gutter, metres.
+const TAPER: f64 = 4.;
+/// Chord tolerance of the written faces on this road, metres (the band's own is 2 mm everywhere).
+const TOLERANCE: f64 = 0.0035;
+/// Columns beyond the chamfer's foot, as shares of the way to the band's edge.
+const OUTSIDE: [f64; 4] = [0.12, 0.28, 0.55, 1.];
+
+/// The unevenness asked for by default, m/km: an old minor road's.
+pub const ROUGH: f64 = 2.0;
+
+/// What the build asks of the asphalt.
+pub struct Spec {
+    /// The raised edge (off: the verge as the terrain gives it).
+    pub edge: bool,
+    /// The index of the unevenness alone, m/km, or none.
+    pub rough: Option<f64>,
+    /// The measured drop at each point of the line, left then right, metres (NaN where none was found).
+    pub drop: Option<[Vec<f64>; 2]>,
+}
+
+/// A hash of a lattice point, -1 to 1.
+fn hash(ix: i64, iy: i64, seed: u64) -> f64 {
+    let mut h =
+        (ix as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (iy as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ seed;
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 31;
+    (h >> 11) as f64 / (1u64 << 52) as f64 - 1.
+}
+
+/// Value noise of cell size `cell` at a map point, -1 to 1, the lattice turned by `turn` radians.
+fn noise(x: f64, y: f64, cell: f64, seed: u64, turn: f64) -> f64 {
+    let (s, c) = turn.sin_cos();
+    let (u, v) = ((x * c - y * s) / cell, (x * s + y * c) / cell);
+    let (iu, iv) = (u.floor(), v.floor());
+    let (fu, fv) = (u - iu, v - iv);
+    let smooth = |t: f64| t * t * (3. - 2. * t);
+    let (fu, fv) = (smooth(fu), smooth(fv));
+    let at = |i: f64, j: f64| hash(iu as i64 + i as i64, iv as i64 + j as i64, seed);
+    let top = at(0., 0.) * (1. - fu) + at(1., 0.) * fu;
+    let bottom = at(0., 1.) * (1. - fu) + at(1., 1.) * fu;
+    top * (1. - fv) + bottom * fv
+}
+
+/// The unevenness field: metres over a map point.
+#[derive(Clone, Copy, Debug)]
+pub struct Rough {
+    amplitude: f64,
+}
+
+impl Rough {
+    fn unit(x: f64, y: f64) -> f64 {
+        CELLS
+            .iter()
+            .enumerate()
+            .map(|(k, &cell)| {
+                (cell / CELLS[0]).sqrt() * noise(x, y, cell, 0x51ED + k as u64 * 7919, 0.5 + k as f64 * 0.9)
+            })
+            .sum()
+    }
+
+    /// The field whose index along a 3 km straight path (`rbr_btb_writer::iri`) is `iri` m/km.
+    pub fn new(iri: f64) -> Rough {
+        let (step, count) = (0.05, 60_000);
+        let heading = 0.65f64;
+        let profile: Vec<f64> = (0..count)
+            .map(|i| {
+                let d = i as f64 * step;
+                Self::unit(120_000. + d * heading.cos(), 80_000. + d * heading.sin())
+            })
+            .collect();
+        let unit = rbr_btb_writer::iri::iri(&profile, step);
+        Rough { amplitude: if unit > 0. { iri / unit } else { 0. } }
+    }
+
+    pub fn at(&self, x: f64, y: f64) -> f64 {
+        self.amplitude * Self::unit(x, y)
+    }
+}
+
+/// The asphalt along the course's line.
+pub struct Pavement {
+    at: Vec<f64>,
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    lo: Vec<f64>,
+    hi: Vec<f64>,
+    /// Drop to the verge at each point, left then right.
+    drop: [Vec<f64>; 2],
+    edge: bool,
+    rough: Option<Rough>,
+    /// Arc length ranges where neither edge nor roughness lies (bridges, side-road mouths).
+    quiet: Vec<[f64; 2]>,
+    /// Arc length ranges per side (left, right) where the edge is flush (gutters).
+    flush: [Vec<[f64; 2]>; 2],
+}
+
+fn lerp(at: &[f64], v: &[f64], s: f64) -> f64 {
+    let i = at.partition_point(|&a| a <= s).clamp(1, at.len().max(2) - 1);
+    let t = ((s - at[i - 1]) / (at[i] - at[i - 1]).max(1e-9)).clamp(0., 1.);
+    v[i - 1] * (1. - t) + v[i] * t
+}
+
+/// 1 away from the ranges, 0 inside them, rising over [`TAPER`] metres.
+fn clear(ranges: &[[f64; 2]], s: f64) -> f64 {
+    ranges.iter().map(|r| ((r[0] - s).max(s - r[1]).max(0.) / TAPER).min(1.)).fold(1., f64::min)
+}
+
+impl Pavement {
+    /// The asphalt of `spec` on a course whose line has points `plan` at arc lengths `at`, the paved strip's width
+    /// and middle offset (left positive) at them. `drop` are the spec's drops at the same points.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        spec: &Spec,
+        at: &[f64],
+        plan: Vec<[f64; 2]>,
+        width: &[f64],
+        shift: &[f64],
+        drop: Option<[Vec<f64>; 2]>,
+        quiet: Vec<[f64; 2]>,
+        flush: [Vec<[f64; 2]>; 2],
+    ) -> Self {
+        // A running median over 7 points (the strips' edges are only known to a quarter metre), none found: the median.
+        let held = |v: &[f64]| -> Vec<f64> {
+            (0..v.len())
+                .map(|i| {
+                    let mut w: Vec<f64> = v[i.saturating_sub(3)..=(i + 3).min(v.len() - 1)]
+                        .iter()
+                        .copied()
+                        .filter(|d| !d.is_nan())
+                        .collect();
+                    w.sort_by(f64::total_cmp);
+                    w.get(w.len() / 2).map_or(DROP, |d| d.clamp(DROP_MIN, DROP_MAX))
+                })
+                .collect()
+        };
+        let drop = match drop {
+            Some([l, r]) => [held(&l), held(&r)],
+            None => [vec![DROP; at.len()], vec![DROP; at.len()]],
+        };
+        Pavement {
+            at: at.to_vec(),
+            xs: plan.iter().map(|p| p[0]).collect(),
+            ys: plan.iter().map(|p| p[1]).collect(),
+            lo: shift.iter().zip(width).map(|(s, w)| s - w / 2.).collect(),
+            hi: shift.iter().zip(width).map(|(s, w)| s + w / 2.).collect(),
+            drop,
+            edge: spec.edge,
+            rough: spec.rough.map(Rough::new),
+            quiet,
+            flush,
+        }
+    }
+
+    /// The chamfer's drop and width on a side (0 left, 1 right) at arc length `s`, and how much of the asphalt's top
+    /// edge crumbles (0-1).
+    fn chamfer(&self, side: usize, s: f64) -> (f64, f64, f64) {
+        if !self.edge {
+            return (0., WIDTH.0 + 0.07, 0.);
+        }
+        let p = [lerp(&self.at, &self.xs, s), lerp(&self.at, &self.ys, s)];
+        let drop = lerp(&self.at, &self.drop[side], s) * clear(&self.quiet, s) * clear(&self.flush[side], s);
+        let n = noise(p[0], p[1], 3.1, 0xC0FFEE + side as u64, 0.3);
+        let crumble =
+            ((noise(p[0], p[1], 2.4, 0xBADC0DE + side as u64, 1.1) - 0.3) / 0.7).clamp(0., 1.) * clear(&self.quiet, s);
+        let width = (WIDTH.0 + WIDTH.1 * drop + WIDTH_NOISE * n + CRUMBLE_WIDTH * crumble)
+            .clamp(WIDTH_BOUNDS.0, WIDTH_BOUNDS.1);
+        (drop, width, crumble)
+    }
+
+    /// The paved strip's edges (right, left offsets) at `s`.
+    pub fn edges(&self, s: f64) -> (f64, f64) {
+        (lerp(&self.at, &self.lo, s), lerp(&self.at, &self.hi, s))
+    }
+
+    /// The same, the inside of a bend held back to where the band reaches.
+    fn strip(&self, s: f64, left: f64, right: f64) -> (f64, f64) {
+        let (lo, hi) = self.edges(s);
+        (lo.max(-0.8 * right).min(-0.6), hi.min(0.8 * left).max(0.6))
+    }
+
+    /// The chamfer's width each side (right, left) at `s`: the ribbon's edge columns lie this far outside the strip.
+    pub fn widths(&self, s: f64) -> [f64; 2] {
+        [self.chamfer(1, s).1, self.chamfer(0, s).1]
+    }
+
+    /// Metres past the strip's edge that count as the road's (a face on the chamfer keeps the road's surface id).
+    pub fn margin(&self) -> f64 {
+        WIDTH_BOUNDS.1
+    }
+}
+
+impl Layout for Pavement {
+    fn offsets(&self, s: f64, left: f64, right: f64) -> [f64; COLUMNS] {
+        let (lo, hi) = self.strip(s, left, right);
+        let [wr, wl] = self.widths(s);
+        let mut o = [0.; COLUMNS];
+        for (side, (edge, wide, reach)) in [(hi, wl, left), (-lo, wr, right)].into_iter().enumerate() {
+            let sign = if side == 0 { 1. } else { -1. };
+            let foot = edge + wide;
+            let span = (reach - foot).max(0.3);
+            let mut put = |k: usize, v: f64| {
+                o[(SIDE as i64 + sign as i64 * k as i64) as usize] = sign * v;
+            };
+            put(1, edge / 2.);
+            put(2, edge);
+            put(3, foot);
+            for (k, f) in OUTSIDE.iter().enumerate() {
+                put(4 + k, foot + span * f);
+            }
+        }
+        o
+    }
+
+    fn relief(
+        &self,
+        s: f64,
+        plan: &[[f64; 2]; COLUMNS],
+        offsets: &[f64; COLUMNS],
+        heights: &[Option<f64>; COLUMNS],
+    ) -> [f64; COLUMNS] {
+        let mut out = [0.; COLUMNS];
+        let quiet = clear(&self.quiet, s);
+        let rough = |j: usize, fade: f64| self.rough.map_or(0., |r| r.at(plan[j][0], plan[j][1]) * quiet * fade);
+        // The lane's sag at the interior columns (and a share at the centre's neighbours is not needed: it is the interior's).
+        let sag = |j: usize| {
+            if self.rough.is_none() {
+                return 0.;
+            }
+            let n = noise(plan[j][0], plan[j][1], 9., 0x5A6 + j as u64, 0.7);
+            -RUT * quiet * (0.5 + 0.5 * n).clamp(0., 1.)
+        };
+        for (j, o) in out.iter_mut().enumerate().take(SIDE + 4).skip(SIDE - 3) {
+            *o = rough(j, 1.);
+        }
+        out[SIDE - 1] += sag(SIDE - 1);
+        out[SIDE + 1] += sag(SIDE + 1);
+        for side in 0..2 {
+            let k = |n: usize| if side == 0 { SIDE + n } else { SIDE - n };
+            let (edge, foot) = (k(2), k(3));
+            let (drop, _, crumble) = self.chamfer(side, s);
+            let (Some(he), Some(hf)) = (heights[edge], heights[foot]) else { continue };
+            // Ground that rises past the edge (a bank, a hedge row) has no verge to fall to: no chamfer there.
+            // The chamfer fades out as the ground past the edge climbs from level to [`RISES`] over it (a switch would
+            // step the surface from one section to the next).
+            let rise = [foot, k(4)].iter().filter_map(|&j| heights[j]).fold(f64::MIN, f64::max) - he;
+            // ...and as the edge comes within reach of the wheel tracks (0.75 m out, a tyre's half width more): where the
+            // band is narrow, on the inside of a tight bend, the chamfer would lie under a wheel.
+            let apart = ((offsets[edge].abs() - WHEELS) / WHEELS_FADE).clamp(0., 1.);
+            let keep = (1. - rise / RISES).clamp(0., 1.) * apart;
+            let crumble = crumble * keep;
+            let delta = keep * (he - drop - hf).min(0.);
+            out[edge] -= CRUMBLE * crumble;
+            out[foot] += delta;
+            let reach = offsets[foot].abs();
+            for n in 4..=7 {
+                let j = k(n);
+                let beyond = offsets[j].abs() - reach;
+                let fade = (1. - (beyond + (reach - offsets[edge].abs() - FADE_FROM)) / FADE).clamp(0., 1.);
+                out[j] = delta * fade + rough(j, (1. - beyond / ROUGH_FADE).clamp(0., 1.));
+            }
+        }
+        out
+    }
+
+    fn allowance(&self, width: f64, offset: f64) -> f64 {
+        // The chamfer's two columns lie a hand apart and fall by more than the level's slope allows over so little; and
+        // within reach of the wheel tracks the band keeps going up a bank (it would else end under a wheel).
+        let level = 0.15 * width + 0.05;
+        if width < 0.3 || offset < NEAR_BAND {
+            level.max(0.3)
+        } else {
+            level
+        }
+    }
+
+    fn tolerance(&self) -> f64 {
+        TOLERANCE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn straight(edge: bool, rough: Option<f64>) -> Pavement {
+        let at: Vec<f64> = (0..=100).map(|i| f64::from(i) * 2.).collect();
+        let plan: Vec<[f64; 2]> = at.iter().map(|&s| [1000. + s, 500.]).collect();
+        let spec = Spec { edge, rough, drop: None };
+        Pavement::new(&spec, &at, plan, &vec![5.; 101], &vec![0.5; 101], None, Vec::new(), [Vec::new(), Vec::new()])
+    }
+
+    #[test]
+    fn the_roughness_is_the_same_at_a_place_every_time_and_has_the_index_asked() {
+        let (a, b) = (Rough::new(3.), Rough::new(3.));
+        assert_eq!(a.at(1234.5, 678.9), b.at(1234.5, 678.9));
+        assert_eq!(Rough::new(3.).at(1234.5, 678.9), a.at(1234.5, 678.9));
+        // Another straight path over the same field reads about the same.
+        let profile: Vec<f64> =
+            (0..40_000).map(|i| a.at(5000. + f64::from(i) * 0.05 * 0.8, 9000. + f64::from(i) * 0.05 * 0.6)).collect();
+        let iri = rbr_btb_writer::iri::iri(&profile, 0.05);
+        assert!((iri / 3. - 1.).abs() < 0.3, "{iri}");
+        let twice = Rough::new(6.);
+        assert!((twice.at(77., 88.) / a.at(77., 88.) - 2.).abs() < 0.05);
+    }
+
+    #[test]
+    fn the_columns_lie_on_the_edge_a_chamfer_outside_it_and_ascend() {
+        let p = straight(true, None);
+        let o = p.offsets(100., 7., 7.);
+        assert_eq!(o[SIDE], 0.);
+        assert!((o[SIDE + 2] - 3.).abs() < 1e-9 && (o[SIDE - 2] + 2.).abs() < 1e-9);
+        let [wr, wl] = p.widths(100.);
+        assert!((o[SIDE + 3] - 3. - wl).abs() < 1e-9 && (o[SIDE - 3] + 2. + wr).abs() < 1e-9);
+        assert!(o.windows(2).all(|w| w[1] > w[0]), "{o:?}");
+        assert_eq!(o[COLUMNS - 1], 7.);
+    }
+
+    #[test]
+    fn the_chamfer_is_short_steep_and_never_a_wall_and_dropped_once() {
+        let p = straight(true, None);
+        for s in (0..200).map(f64::from) {
+            let (drop, width, _) = p.chamfer(0, s);
+            assert!((DROP_MIN..=DROP_MAX).contains(&drop), "{drop}");
+            assert!((0.08..=0.24).contains(&width), "{width}");
+            assert!(drop / width < 0.85, "{drop} over {width}: a step");
+        }
+        let o = p.offsets(100., 7., 7.);
+        let plan = [[0.; 2]; COLUMNS];
+        // The verge already 5 cm under the edge at the foot: only 1.5 cm more; 9 cm under: none.
+        let mut h = [Some(100.); COLUMNS];
+        h[SIDE + 3] = Some(99.95);
+        let r = p.relief(100., &plan, &o, &h);
+        let drop = p.chamfer(0, 100.).0;
+        assert!((r[SIDE + 3] - (-(drop - 0.05))).abs() < 1e-9, "{}", r[SIDE + 3]);
+        h[SIDE + 3] = Some(99.91);
+        assert_eq!(p.relief(100., &plan, &o, &h)[SIDE + 3], 0.);
+        // The verge keeps its fall to 0.7 m past the edge, where the verge cut takes over, and is the terrain's by 1.2 m.
+        assert!(r[SIDE + 4].abs() <= r[SIDE + 3].abs() && r[SIDE + 4] != 0. && r[SIDE + 5] == 0. && r[SIDE + 6] == 0.);
+    }
+
+    #[test]
+    fn no_chamfer_lies_under_a_wheel_track_and_a_bank_has_none() {
+        let p = straight(true, None);
+        let plan = [[1100., 500.]; COLUMNS];
+        // The band only reaches 1.2 m left (inside a tight bend): the edge is 0.96 m out, within a tyre of the track.
+        let o = p.offsets(100., 1.2, 7.);
+        let r = p.relief(100., &plan, &o, &[Some(10.); COLUMNS]);
+        assert_eq!(r[SIDE + 3], 0., "{r:?}");
+        assert!(p.relief(100., &plan, &p.offsets(100., 7., 7.), &[Some(10.); COLUMNS])[SIDE + 3] < -0.02);
+        // Ground 4 cm over the edge at the foot is a bank: nothing is dropped from it.
+        let o = p.offsets(100., 7., 7.);
+        let mut h = [Some(10.); COLUMNS];
+        h[SIDE + 3] = Some(10.04);
+        assert_eq!(p.relief(100., &plan, &o, &h)[SIDE + 3], 0.);
+        // Half way up the fade the drop is half what it would be on level ground.
+        h[SIDE + 3] = Some(10.015);
+        let half = p.relief(100., &plan, &o, &h)[SIDE + 3];
+        h[SIDE + 3] = Some(10.);
+        let level = p.relief(100., &plan, &o, &h)[SIDE + 3];
+        assert!(half < 0. && half > level, "{half} {level}");
+    }
+
+    #[test]
+    fn a_flush_stretch_or_a_quiet_one_keeps_the_terrain() {
+        let at: Vec<f64> = (0..=100).map(|i| f64::from(i) * 2.).collect();
+        let plan: Vec<[f64; 2]> = at.iter().map(|&s| [1000. + s, 500.]).collect();
+        let spec = Spec { edge: true, rough: Some(3.), drop: None };
+        let p = Pavement::new(
+            &spec,
+            &at,
+            plan,
+            &vec![5.; 101],
+            &vec![0.; 101],
+            None,
+            vec![[50., 70.]],
+            [vec![[120., 140.]], Vec::new()],
+        );
+        assert_eq!(p.chamfer(0, 130.).0, 0.);
+        assert!(p.chamfer(1, 130.).0 > 0.03, "the other side keeps its edge");
+        assert_eq!(p.chamfer(0, 60.).0, 0.);
+        let o = p.offsets(60., 7., 7.);
+        let plan = [[1060., 500.]; COLUMNS];
+        let r = p.relief(60., &plan, &o, &[Some(10.); COLUMNS]);
+        assert!(r.iter().all(|v| *v == 0.), "{r:?}");
+    }
+
+    #[test]
+    fn edge_off_keeps_the_heights_and_roughness_off_keeps_them_flat() {
+        let p = straight(false, None);
+        let o = p.offsets(100., 7., 7.);
+        let plan = [[1100., 500.]; COLUMNS];
+        let r = p.relief(100., &plan, &o, &[Some(10.); COLUMNS]);
+        assert!(r.iter().all(|v| *v == 0.), "{r:?}");
+        let rough = straight(false, Some(3.));
+        let r = rough.relief(100., &plan, &o, &[Some(10.); COLUMNS]);
+        assert!(r[SIDE] != 0. && r[SIDE + 7] == 0.);
+    }
+}
