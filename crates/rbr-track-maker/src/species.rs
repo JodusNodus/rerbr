@@ -11,8 +11,11 @@ use std::path::Path;
 
 /// Gain on the broadleaf and conifer cards (the generator's colours are natural; the stage is November under cloud, see
 /// `treeset::GRADE_BROADLEAF`).
-pub const GRADE_BROADLEAF: [f32; 3] = [0.48, 0.47, 0.38];
+pub const GRADE_BROADLEAF: [f32; 3] = [0.4, 0.42, 0.34];
 pub const GRADE_CONIFER: [f32; 3] = [0.22, 0.22, 0.17];
+/// The extra gain of the trees in a stand (the `SHADE` twin; the species' lit crown tops are brighter than the Poly Haven trees', so
+/// the open trees take a lower grade and the wood its former brightness).
+const SHADE: [f32; 3] = [0.88, 0.86, 0.85];
 /// Trees with at least this many neighbours (`stand_density`) stand in a wood: the tall narrow forms.
 const WOOD_NEIGHBOURS: usize = 6;
 /// The most a crown's width departs from the model's at the tree's height.
@@ -107,7 +110,8 @@ impl Set {
             let w = p.atlas.0 as usize;
             crate::crown::bleed(&mut p.atlas.2, w, treeset::BLEED);
             let wood = text("form")? == "forest";
-            set.add(&key, true, species, wood, state, treeset::graded(p.clone(), treeset::SHADE));
+            let shade = if species == Species::Spruce { treeset::SHADE } else { SHADE };
+            set.add(&key, true, species, wood, state, treeset::graded(p.clone(), shade));
             set.add(&key, false, species, wood, state, p);
         }
         Ok(set)

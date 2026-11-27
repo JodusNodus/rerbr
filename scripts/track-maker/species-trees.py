@@ -401,7 +401,7 @@ def grow(rng, sp, form):
 # ---------------------------------------------------------------------------------------------------------------
 
 TILE = 256
-SPRAY_SCALE = 0.8  # broadleaf clusters: smaller sprays leave gaps (a mass of 1 m cards read as one flat shape at 40 m)
+SPRAY_SCALE = 0.9  # broadleaf clusters: smaller sprays leave gaps (a mass of 1 m cards read as one flat shape at 40 m)
 SS = 3
 
 
@@ -559,9 +559,9 @@ def atlas(species, palette_pick, rng, jitter):
     sp = SPECIES.get(species) or HEDGE_SPECIES[species]
     # One colour a column (a cluster in the crown reads as its own tone): the palette's entries, lit and shaded to differ.
     COLUMN_LIGHT = (1.0, 0.82, 1.14, 0.94)
-    # Desaturated by a quarter: November foliage in the video is olive and grey-green, not leaf-chart colours.
+    # Desaturated to 60 % and pulled to green: November foliage in the video is olive and grey-green, not leaf-chart colours (tan and yellow read as autumn lollipops at 100 m).
     grey = lambda col: sum(col) / 3.0
-    mute = lambda col: tuple(grey(col) + (c - grey(col)) * 0.75 for c in col)
+    mute = lambda col: tuple((grey(col) + (c - grey(col)) * 0.6) * g for c, g in zip(col, (0.93, 1.0, 1.06)))
     pals = [[tuple(int(max(0, min(255, c * jitter[k] * COLUMN_LIGHT[col]))) for k, c in enumerate(mute(
         sp["palette"][(palette_pick + col) % len(sp["palette"])])))] for col in range(4)]
     A = Image.new("RGBA", (TILE * 4, TILE * 4), (0, 0, 0, 0))
