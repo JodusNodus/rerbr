@@ -18,6 +18,7 @@ use crate::bridge::Bridge;
 use crate::buildings;
 use crate::deck;
 use crate::detail;
+use crate::leaffall;
 use crate::lines;
 use crate::litter;
 use crate::look;
@@ -1501,6 +1502,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     let wood = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::GROW));
                     bank::paint(&mut rgba, w, corner, side, input.ground, wood.as_deref());
                     verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
+                    leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
                 }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
                 own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
