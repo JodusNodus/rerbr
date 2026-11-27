@@ -1353,7 +1353,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
     // Side-road stubs: drawn apart from the ribbon (the look keys the ribbon by section index), with the road's material.
-    let stubs = sideroads::build(input.side_roads, &line, &grid, road_period, road_id);
+    let far_grid;
+    let stubs = if input.side_roads.is_empty() {
+        sideroads::Drawn::default()
+    } else {
+        // The drawn-only ground carries the far part of the roads.
+        far_grid = Grid::new(collision.iter().copied().chain(&coarse).collect(), 4.);
+        sideroads::build(input.side_roads, &line, &far_grid, road_period, road_id)
+    };
     // Gutters: light concrete beside the paved edge, the road's surface id in the collision.
     let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
     let gutters = input
@@ -2575,7 +2582,7 @@ mod tests {
         let grid = Grid::new(fine.iter().collect(), 4.);
         // A 4 m wide side road leaving the first straight northwards from its edge at x = X0 + 100.
         let points: Vec<[f64; 2]> = (0..=45).map(|k| [X0 + 100., Y0 + 2.5 + f64::from(k)]).collect();
-        let road = crate::osmroads::SideRoad { way: 1, class: "residential".into(), points, width: 4., shift: 0. };
+        let road = crate::osmroads::SideRoad { way: 1, class: "residential".into(), points, width: 4., shift: 0., solid: 46 };
         let drawn = crate::sideroads::build(&[road], &line, &grid, UV_PERIOD, 7);
         assert!(
             drawn.drawn.len() > 80

@@ -154,10 +154,12 @@ pub struct Stub {
 
 /// A way within this far of the line at its nearest sample touches it, metres.
 const TOUCH: f64 = 12.;
-/// Stubs run this far from the junction's foot, metres, and are at least [`SHORTEST`] long.
+/// Stubs carry collision this far from the stage road's edge, metres.
 pub const STUB_LENGTH: f64 = 45.;
-/// The way is followed this far from the foot, so that a stub still has [`STUB_LENGTH`] after the paved edge.
-const WALK: f64 = 70.;
+/// Side roads are drawn this far along the way (the build stops them where the drawn ground ends, 150 m from the line).
+pub const DRAWN_LENGTH: f64 = 170.;
+/// The way is followed this far from the foot, so that a side road still has [`DRAWN_LENGTH`] after the paved edge.
+const WALK: f64 = 190.;
 const SHORTEST: f64 = 15.;
 /// A way meeting the line at under this angle runs along it, degrees.
 const ALONG: f64 = 30.;
@@ -219,7 +221,8 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                     points.push(pts[j]);
                 }
                 // A stub the line itself runs along (the road bent back beside it) is no side road.
-                let running = points.len() > 20 && points[points.len() - 20..].iter().any(|q| near_line(q) < 4.);
+                let head = &points[..points.len().min(70)];
+                let running = head.len() > 20 && head[head.len() - 20..].iter().any(|q| near_line(q) < 4.);
                 if (points.len() as f64) < SHORTEST || running {
                     continue;
                 }
@@ -337,6 +340,8 @@ pub struct SideRoad {
     pub points: Vec<[f64; 2]>,
     pub width: f64,
     pub shift: f64,
+    /// Points from the start that carry collision ([`STUB_LENGTH`]); the rest is drawn only.
+    pub solid: usize,
 }
 
 /// Narrowest a side road is drawn, metres, and the most its paved middle lies off OSM's centre line.
@@ -381,7 +386,7 @@ pub fn side_roads(
             }
         }
         points.extend_from_slice(&st.points[first..]);
-        points.truncate(STUB_LENGTH as usize + 1);
+        points.truncate(DRAWN_LENGTH as usize + 1);
         if points.len() < 12 {
             continue;
         }
@@ -411,7 +416,14 @@ pub fn side_roads(
                 shift = quantile(&middles, 0.5).clamp(-SIDE_SHIFT, SIDE_SHIFT);
             }
         }
-        out.push(SideRoad { way: way.id, class: way.class.clone(), points, width: tag.unwrap_or(width), shift });
+        out.push(SideRoad {
+            way: way.id,
+            class: way.class.clone(),
+            points,
+            width: tag.unwrap_or(width),
+            shift,
+            solid: STUB_LENGTH as usize + 1,
+        });
     }
     out
 }
