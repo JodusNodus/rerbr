@@ -41,6 +41,11 @@ pub const WIDTH_RANGE: (f64, f64) = (0.5, 1.5);
 pub const CROWN_START: (f64, f64) = (0.12, 0.3);
 /// A shrub's: bushes are wider than their model.
 pub const SHRUB_WIDTH_RANGE: (f64, f64) = (0.8, 2.);
+/// A shrub is drawn this much taller than its highest return, at most [`SHRUB_MAX_HEIGHT`]: leaf-off flights miss the twigs
+/// of a hedge's top (Chevron route 6.0 km: returns to 1.4-1.8 m, the video's hedge 2.3 m; at 6.25 km the returns reach 2.7-3 m,
+/// the video's 2.8).
+pub const SHRUB_HEIGHT_GAIN: f64 = 1.3;
+pub const SHRUB_MAX_HEIGHT: f64 = 3.2;
 /// The most a hash changes a tree's width, either way.
 const WIDTH_JITTER: f64 = 0.05;
 /// Vertices in a part: indices are 16 bits.
@@ -57,7 +62,7 @@ const BRIGHTNESS: f32 = 1.;
 /// dull olive to brown).
 pub const GRADE_CONIFER: [f32; 3] = [0.34, 0.42, 0.38];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
-pub const GRADE_SHRUB: [f32; 3] = [0.38, 0.44, 0.30];
+pub const GRADE_SHRUB: [f32; 3] = [0.22, 0.25, 0.17];
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
 /// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
@@ -126,16 +131,53 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 4;
+const SHRUB_VERSION: u32 = 5;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
-    (0.60, 0.4, &[-0.25, 0.25]),
-    (0.45, 0.4, &[-0.55, 0., 0.55]),
-    (0.30, 0.4, &[-0.75, -0.4, 0., 0.4, 0.75]),
-    (0.15, 0.4, &[-0.85, -0.6, -0.3, 0., 0.3, 0.6, 0.85]),
+    (0.40, 0.4, &[-0.7, -0.25, 0.25, 0.7]),
+    (0.30, 0.4, &[-0.8, -0.4, 0., 0.4, 0.8]),
+    (0.20, 0.4, &[-0.85, -0.55, -0.25, 0.1, 0.4, 0.7, 0.9]),
+    (0.10, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
     (0.0, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
 ];
+/// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
+/// share of the card's height (the foliage fills the lower 0.8 of it), width in texels of the supersampled picture.
+const TWIGS: usize = 45;
+const TWIG_LENGTH: (f32, f32) = (0.05, 0.15);
+const TWIG_WIDTH: i32 = 5;
+/// The twigs' colour on the card (a dark grey brown, after the shrub grade).
+const TWIG: [f32; 3] = [26., 23., 20.];
+
+/// Draws [`TWIGS`] thin stems on `out` (`big` texels square) from the top of the foliage of the columns a hash picks, up
+/// and leaning, each with a fork half way; card `v` of the atlas gives its own set.
+fn twigs(out: &mut [[u8; 4]], big: usize, v: usize, gain: [f32; 3]) {
+    let colour = [0, 1, 2].map(|k| (TWIG[k] / gain[k]).min(255.) as u8);
+    let unit = |salt: u64, i: usize| (hash(i as f64, (v as u64 * 8 + salt) as f64) >> 24 & 0xFFFF) as f32 / 65_536.;
+    for i in 0..TWIGS {
+        let x0 = ((0.04 + 0.92 * unit(0, i)) * big as f32) as usize;
+        let Some(top) = (0..big).find(|&y| out[y * big + x0][3] != 0) else { continue };
+        let length = (TWIG_LENGTH.0 + (TWIG_LENGTH.1 - TWIG_LENGTH.0) * unit(1, i)) * big as f32;
+        let lean = (unit(2, i) - 0.5) * 0.7;
+        let stem = |out: &mut [[u8; 4]], from: (f32, f32), len: f32, lean: f32| {
+            for t in 0..len as i32 {
+                let (x, y) = (from.0 + lean * t as f32, from.1 - t as f32);
+                // Thinner towards the tip.
+                let w = 1 + (TWIG_WIDTH - 1) * (len as i32 - t) / len.max(1.) as i32;
+                for dx in -(w / 2)..=(w / 2) {
+                    let (u, r) = ((x as i32 + dx), y as i32);
+                    if (0..big as i32).contains(&u) && (0..big as i32).contains(&r) {
+                        out[r as usize * big + u as usize] = [colour[0], colour[1], colour[2], 255];
+                    }
+                }
+            }
+        };
+        let base = (x0 as f32, top as f32 + 0.02 * big as f32);
+        stem(out, base, length + 0.02 * big as f32, lean);
+        let mid = (base.0 + lean * length * 0.5, base.1 - length * 0.5);
+        stem(out, mid, length * 0.45, lean + (unit(3, i) - 0.5) * 1.2);
+    }
+}
 
 /// The atlas of a bush from `views` ([`shrub_views`]: `CARDS` square pictures of `SHRUB_VIEW * SHRUB_SUPERSAMPLE` texels, RGBA
 /// with a cut-out alpha): each card a dome of small mirrored copies of the views, the foliage widened until it is a mass
@@ -199,6 +241,7 @@ fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3]) -> Image {
                 }
             }
         }
+        twigs(&mut out, big, v, gain);
         for y in 0..view {
             for x in 0..view {
                 let (mut rgb, mut count) = ([0u32; 3], 0u32);
@@ -516,6 +559,14 @@ fn hash(e: f64, n: f64) -> u64 {
     z ^ (z >> 31)
 }
 
+fn grown_shrub(t: &TreePlacement) -> f64 {
+    if t.kind == Kind::Shrub {
+        (t.height * SHRUB_HEIGHT_GAIN).min(SHRUB_MAX_HEIGHT.max(t.height))
+    } else {
+        t.height
+    }
+}
+
 /// The model, size, width and turn of the tree at `t`, from the `(height, span)` of each candidate model: `variant` is
 /// the hashed pick among them.
 fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
@@ -615,6 +666,8 @@ impl Models {
         trees
             .iter()
             .filter_map(|t| {
+                let grown = TreePlacement { height: grown_shrub(t), ..*t };
+                let t = &grown;
                 let shaded = t.kind != Kind::Shrub && (t.fill || density(t) >= SHADED_NEIGHBOURS);
                 let candidates = match (t.kind, shaded) {
                     (Kind::Conifer, false) => &conifers,
