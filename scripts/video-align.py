@@ -7,8 +7,11 @@
 yaw:   per-frame horizontal shift (px) of the horizon band (phase correlation, numpy only; ffmpeg decodes).
 align: Viterbi over (time, driveline distance): the camera's heading change per 0.5 s must equal the driveline's heading
        change over the distance covered; a log-speed prior (and standing in the first 30 s), soft high/medium landmark
-       anchors (alignment-landmarks.json, sigma 25/100 m) and a tube around its map bound the path. --loo drops each
-       anchor in turn. Writes the map in route distance (Lambert 2008 polyline of the route geojson), like the landmark map.
+       anchors (alignment-landmarks.json, sigma 25/100 m) and a tube around its map (default +-800 m, as v2) bound the
+       path. --loo drops each anchor in turn. --hand FILE adds hand-confirmed landmarks (video second, driveline s, sigma:
+       alignment-hand.json). Writes the map in route distance: the Lambert 2008 polyline's arc, or with --where BIN STAGE
+       as `rbr-track-maker where` has it, which is what segment.sh and `where --alignment` convert back to driveline s (the
+       polyline arc falls up to 15 m short of it by 13 km, so a map written in it shows up to 15 m ahead on the sheets).
 Local data only: nothing from the video is committed.
 """
 import argparse, json, re, subprocess, sys
@@ -66,7 +69,17 @@ def _run(i):
     return _job(_anchors[i])
 
 
-def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.0, 100.0), fixed=None):
+def where_route(binary, stage, route, ds):
+    """Driveline s -> route metres as `rbr-track-maker where` has them, every 10 m. segment.sh and `where --alignment` read an
+    alignment.json through this, so writing it this way makes them return the matched driveline s (the polyline arc used for
+    the landmark map falls up to 15 m short of it by 13 km)."""
+    g = np.arange(0, ds[-1], 10.0)
+    r = [json.loads(subprocess.run([binary, "where", "--stage", stage, "--route", route, "--s", str(v), "--json"],
+                                   capture_output=True, text=True, check=True).stdout)["route_m"] for v in g]
+    return lambda s: np.interp(s, g, np.maximum.accumulate(np.array(r)))
+
+
+def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.0, 100.0), fixed=None, hand=None, where=None):
     global _anchors
     ref = Path(ref)
     old = json.load(open(ref / "alignment-landmarks.json"))
@@ -107,6 +120,9 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
     SIG = {"high": sig[0], "medium": sig[1]}
     anchors = [(int(round((a["t"] - t0) / dt)), float(np.interp(a["s"], rs, route2dl)), SIG[a["confidence"]], a)
                for a in old["anchors"] if a["confidence"] in SIG and t0 < a["t"] <= t1]  # not the start icon: the car may wait
+    if hand:  # hand-confirmed landmarks in driveline s: {"anchors": [{"t": video s, "s": driveline s, "sigma": m, "label": ...}]}
+        anchors += [(int(round((a["t"] - t0) / dt)), float(a["s"]), float(a["sigma"]), {**a, "confidence": "hand"})
+                    for a in json.load(open(hand))["anchors"]]
     _anchors = anchors
 
     def viterbi(th, tube, v0, wv, skip=None):
@@ -157,6 +173,8 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
         k, bias = fixed
     path = viterbi(theta(k, bias), tubes[-1], 13.5, wv)
     path = np.maximum.accumulate(gaussian_filter1d(path, 2))
+    if where:
+        dl2route = where_route(where[0], where[1], str(ref.parent / "sources/route-rally-maps.geojson"), ds)
     route_s = dl2route(path)
     # heading residual over 5 s windows by km: camera heading change minus driveline heading change on the path
     w = int(5 / dt)
@@ -172,11 +190,12 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
         # leave-one-out: drop each high/medium anchor (k and bias stay fixed), read the path at its time
         import multiprocessing as mp
         global _job
-        _job = lambda an: float(np.interp(an[3]["t"], T, dl2route(viterbi(theta(k, bias), tubes[-1], 13.5, wv, an[3]))))
+        _job = lambda an: float(np.interp(an[3]["t"], T, (lambda p: p if an[3]["confidence"] == "hand" else dl2route(p))(
+            viterbi(theta(k, bias), tubes[-1], 13.5, wv, an[3]))))
         with mp.get_context("fork").Pool(8) as pool:
             got = pool.map(_run, range(len(anchors)))
         e = np.array([g - an[3]["s"] for g, an in zip(got, anchors)])
-        for conf in ("high", "medium"):
+        for conf in ("high", "medium", "hand"):
             ee = np.array([x for x, an in zip(e, anchors) if an[3]["confidence"] == conf])
             print(f"LOO {conf}: n={len(ee)} median|err|={np.median(abs(ee)):.0f} m max={abs(ee).max():.0f} m", file=sys.stderr)
         for g, an in zip(got, anchors):
@@ -214,10 +233,13 @@ b.add_argument("--wv", type=float, default=0.5, help="weight of the log-speed pr
 b.add_argument("--sig", default="25,100", help="anchor sigma in m: high,medium")
 b.add_argument("--fixed", help="K,BIAS: skip the refit (deg/px, px/frame)")
 b.add_argument("--loo", action="store_true")
-b.add_argument("--tubes", default="300,150", help="tube half-widths in m around the landmark map, one per fit pass")
+b.add_argument("--hand", help="alignment-hand.json: hand-confirmed landmarks (t, driveline s, sigma) added as soft anchors")
+b.add_argument("--where", nargs=2, metavar=("BIN", "STAGE"), help="rbr-track-maker binary and built stage: write the route metres "
+               "as its `where` has them (what segment.sh converts back)")
+b.add_argument("--tubes", default="800,800", help="tube half-widths in m around the landmark map, one per fit pass")
 o = ap.parse_args()
 if o.cmd == "yaw":
     yaw(o.video, o.cache)
 else:
     align(o.ref, o.cache, o.driveline, (o.ox, o.oy), o.out, [float(v) for v in o.tubes.split(',')], o.loo, o.wv, [float(v) for v in o.sig.split(',')],
-          [float(v) for v in o.fixed.split(',')] if o.fixed else None)
+          [float(v) for v in o.fixed.split(',')] if o.fixed else None, o.hand, o.where)
