@@ -29,6 +29,7 @@ use crate::sideroads;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
 use crate::verge;
+use crate::yards;
 use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Corners, Course};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
@@ -131,6 +132,8 @@ pub struct Input<'a> {
     pub side_roads: &'a [SideRoad],
     /// Gravel yards, farm drives and dirt tracks (`yards`): their ground triangles take a loose surface id.
     pub yards: Option<&'a crate::yards::Yards>,
+    /// Tufts of long grass, dead stalks and weeds on the verge (`grass`): cards, no collision.
+    pub verge_grass: bool,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -843,6 +846,11 @@ fn street_props(
     )
 }
 
+/// The building footprints of the stage, none without buildings.
+fn footprints_of<'a>(input: &'a Input) -> &'a [Vec<[f64; 2]>] {
+    input.buildings.map_or(&[][..], |b| &b.footprints[..])
+}
+
 /// The poles and pylons on the stage's ground, off the paved strip.
 fn overhead(set: &poles::Set, input: &Input, road: &Line, shift: &Line, wall: u32) -> lines::Drawn {
     // Only what stands within `OVERHEAD_REACH` of the stretch built (a poles file may cover more).
@@ -1395,6 +1403,68 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             written.model_triangles
         ));
     }
+    if input.verge_grass {
+        let rough_points = input
+            .trees
+            .into_iter()
+            .flat_map(|(t, _)| t.iter().filter(|t| t.kind == crate::trees::Kind::Shrub).map(|t| [t.e, t.n]))
+            .chain(fence_lines.iter().flat_map(|(_, l)| l.iter().copied()))
+            .chain(input.barriers.into_iter().flatten().flat_map(|w| w.line.iter().copied()));
+        let rough = crate::grass::cells(rough_points, 2.);
+        let built = crate::grass::cells(footprints_of(input).iter().flatten().copied(), 8.);
+        let stub_near = |e: f64, n: f64| {
+            input.side_roads.iter().any(|r| {
+                (r.points.iter().map(|q| (q[0] - e).hypot(q[1] - n)).fold(f64::MAX, f64::min)) < r.width + 8.
+                    && yards::distance(&r.points, [e, n]) < r.width / 2. + 2.
+            })
+        };
+        let walls: Vec<&Vec<[f64; 2]>> = input
+            .barriers
+            .into_iter()
+            .flatten()
+            .filter(|w| !matches!(w.kind, osm::Barrier::Hedge))
+            .map(|w| &w.line)
+            .collect();
+        let blocked = |e: f64, n: f64| {
+            input.yards.is_some_and(|y| y.surface([e, n]).is_some())
+                || footprints_of(input).iter().any(|f| yards::inside(f, [e, n]))
+                || stub_near(e, n)
+                || walls.iter().any(|l| yards::distance(l, [e, n]) < 1.)
+        };
+        let ground = input.bare.unwrap_or(input.ground);
+        let tufts = crate::grass::place(
+            &verge::stations(&road_line, &shift_line),
+            &crate::grass::Context {
+                ground,
+                blocked: &blocked,
+                rough: &|e, n| crate::grass::near(&rough, 2., [e, n], 1),
+                mown: &|e, n| crate::grass::near(&built, 8., [e, n], 1),
+            },
+        );
+        let placed: Vec<_> = tufts.iter().map(crate::grass::placed).collect();
+        let written = shared_trees::write(
+            &placed,
+            &Corridor::new(&line, 10., 5.),
+            origin,
+            crate::grass::LOD,
+            "tmg",
+            control,
+            |key| Ok(crate::grass::prototype(key)),
+            shared_trees::Output {
+                objects: &mut objects,
+                textures: &mut bank,
+                materials: &mut sections,
+                names: &mut names,
+            },
+        )?;
+        drawn_triangles += written.card_triangles;
+        control.say(&format!(
+            "verge grass: {} tufts drawn as cards out to {} m ({} triangles)",
+            written.placed,
+            crate::grass::LOD,
+            written.card_triangles
+        ));
+    }
     let size = rings(options.near_per_pixel)[0].0;
     if let Some(o) = &overhead {
         let pieces = [
@@ -1772,6 +1842,7 @@ mod tests {
             props: None,
             side_roads: &[],
             yards: None,
+            verge_grass: false,
             road_texture: None,
             road_look: None,
             ground_detail: None,

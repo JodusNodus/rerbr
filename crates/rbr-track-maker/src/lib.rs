@@ -26,6 +26,7 @@ pub mod dem;
 pub mod detail;
 pub mod geo;
 pub mod gltf;
+pub mod grass;
 pub mod lidar;
 pub mod lines;
 pub mod litter;

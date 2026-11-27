@@ -293,6 +293,17 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   hedge shrubs are 0.9 m apart with 0.9-1.5 m radius, so overlap is not the cause; the flat-topped cards remove the lumpy skyline. Still
   8 triangles a shrub. Shots: `bake/shots-hedges/hedge-route{6000,6250}-{before,after}.jpg`. Not done: hedge strips along the axis,
   a height gain only on hedges (shrub kind carries no hedge flag), collision.
+- Verge grass (`--verge-grass on|off`, default off; `grass.rs`, 2026-11-27): the video's 0.5-3 m strip beside the asphalt carries tufts of long
+  grass, dead straw stalks and weed clumps (km 1.25, 4.75, 6.0, 12.35); ours was painted ground only. Tufts 0.6-3 m outside the paved edge
+  (`verge::stations`, both sides), a candidate every 0.5 m, kept 45 % in the open, 90 % within 2-3 m of a shrub, hand fence or OSM barrier
+  (rough, x1.35 taller), 10 % within 8-16 m of a building footprint (mown, x0.5); none on yard/drive surfaces, footprints, side-road stubs
+  (half width + 2 m) or within 1 m of OSM walls and fences. Mix 58 % green-olive, 30 % straw/brown, 12 % weed leaves; 0.35-0.9 m tall (x gain). Texture:
+  procedural blades drawn in `grass::atlas` (no game or Poly Haven picture; Poly Haven's `shrub_03/04`, `grass_ground` were not used), gain x0.5
+  for the dull wet light. Drawn by the tree writer as a crossed pair (`rbr_btb_writer::trees::card_count`: an atlas of two square views is a pair,
+  4 triangles; trees keep four), no collision, `LODOut` 80 m. Cost: 0.8 tufts a metre of road side, 7.7 k triangles on km 5.4-6.6 (1.8 % of the piece's
+  435 k); the budget +5 % of 2.29 M allows about 1 tuft a metre a side. Shots `bake/shots-verge-grass/`: tufts stand on the verge and read as
+  rough grass at 1-4 m; they are sparse against the video's continuous strip (the budget), and the pale lit ground between them is the photo's.
+  Unverified: the game's own lighting, shadow cost of cards (the tree writer casts shadows).
 - Overhead lines (`poles`, `lines`; `rbr-track-maker poles --route R --from KM --to KM --lidar DIR --out F.json`, `build --poles F.json`;
   2026-11-26): class 15 holds only the high-voltage line (Chevron: one double-circuit pylon beside the road at route 0.9 km, 3 280
   returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles
