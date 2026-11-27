@@ -179,6 +179,18 @@ const GRASS_LEVEL: f32 = 0.6;
 /// The warm grey gravel a pale pixel goes towards, as multiples of its luminance.
 const GRAVEL: [f32; 3] = [1.06, 1.0, 0.88];
 
+/// The near ground's last step, the albedo that makes the render match the video. Against `compare-7` at the same camera (ground
+/// within 10 m, outside the road) the render's luma was 2.0 times the video's (non-green ground 94-123 against 25-37, green
+/// 53-77 against 27-54): the November overcast ground is dark, and the renderer lifts a dark albedo (ambient and the
+/// exposure that follows the centre of the view, `render = about 30 + 0.7 x albedo`), so the albedo goes much lower than the
+/// video's luma. Luminance `l` becomes `a + b l` (never under `FLOOR`, never above `l`): grass green by [`DARK_GREEN`], every
+/// other pixel (stubble, shoulders, yards, field margins: the grey-beige that passed the classes above) by [`DARK_OTHER`],
+/// by how green it is. The blue is cut by [`BLUE`] (a dark albedo under the renderer's grey ambient reads blue).
+const DARK_GREEN: (f32, f32) = (8., 0.27);
+const DARK_OTHER: (f32, f32) = (4., 0.10);
+const DARK_FLOOR: f32 = 14.;
+const BLUE: f32 = 0.75;
+
 fn ramp(x: f32, a: f32, b: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
@@ -240,6 +252,15 @@ fn grade(rgba: &mut [u8], near: bool) {
         let pale = (1. - ramp(chroma, 0.05, 0.16)) * ramp(luma, 95., 140.);
         mix(&mut out, GRAVEL.map(|m| m * luma), pale * 0.5);
         (0..3).for_each(|k| out[k] *= 1. - (1. - crate::road::DAMP) * pale);
+        if near {
+            let l = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+            let green = ramp(out[1] / out[0].max(1.), 1.0, 1.1) * ramp(out[1] / out[2].max(1.), 1.1, 1.3);
+            let curve = |(a, b): (f32, f32)| (a + b * l).max(l.min(DARK_FLOOR));
+            let target = curve(DARK_GREEN) * green + curve(DARK_OTHER) * (1. - green);
+            let k = (target / l.max(1.)).min(1.);
+            (0..3).for_each(|i| out[i] *= k);
+            out[2] *= BLUE;
+        }
         (0..3).for_each(|k| p[k] = out[k].round().clamp(0., 255.) as u8);
     }
 }
@@ -303,17 +324,22 @@ mod tests {
         assert!(px[1] > px[0] && px[0] > px[2] && px[1] < 161 + 20, "{:?}", &px[..3]);
         // Shade: red over blue now.
         assert!(px[4] > px[6], "{:?}", &px[4..7]);
-        // A pale grey (a gravel shoulder, 188) is damped by the road's factor and warmed; a mid grey is a little less.
+        // A pale grey (a gravel shoulder, 188) is damped by the road's factor, warmed, and darkened with the rest of the near
+        // ground; a mid grey is darker still in proportion.
         let mut pale = [188u8, 188, 187, 255, 120, 120, 118, 255];
         november(&mut pale);
-        assert!((120..128).contains(&pale[0]) && pale[0] > pale[2], "{:?}", &pale[..3]);
-        assert!((90..110).contains(&pale[4]), "{:?}", &pale[4..7]);
+        assert!((10..24).contains(&pale[0]) && pale[0] > pale[2], "{:?}", &pale[..3]);
+        assert!((10..24).contains(&pale[4]), "{:?}", &pale[4..7]);
         let mut dark = [60u8, 60, 60, 255];
         november(&mut dark);
-        assert_eq!(&dark[..3], &[60, 60, 60]);
+        assert!(dark[0] < 60 && dark[0] == dark[1] && dark[2] < dark[1], "{:?}", &dark[..3]);
         // Green grass goes darker and less blue (November pasture under overcast).
         let g = &px[12..15];
         assert!(g[1] < 100 && g[1] > g[0] && f32::from(g[1]) / f32::from(g[2]) > 1.8, "{g:?}");
+        // Grey-beige stubble (150/140/125) goes darker than green grass of the same luma.
+        let mut stubble = [150u8, 140, 125, 255, 105, 135, 90, 255];
+        november(&mut stubble);
+        assert!(stubble[1] < 40 && stubble[1] < stubble[5] + 2, "{:?} {:?}", &stubble[..3], &stubble[4..7]);
     }
 
     #[test]
