@@ -120,6 +120,8 @@ pub struct Input<'a> {
     pub buildings: Option<&'a buildings::Set>,
     /// OSM walls, fences and guard rails beside the road, `None` for none.
     pub barriers: Option<&'a [osm::Way]>,
+    /// Guard rails listed by route metres (`barriers::rails_from_json`).
+    pub rails: &'a [barriers::Rail],
     /// Signs, furniture and chevron boards, `None` for none.
     pub props: Option<&'a props::Input>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
@@ -735,6 +737,8 @@ fn keep_under_band(t: &mut Triangle, settled: [bool; 3], band: &Grid) {
 
 const POLE_COLOUR: [f32; 4] = [0.40, 0.36, 0.32, 1.];
 const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
+/// Guard rails the video shows painted yellow (a dull, weathered yellow).
+const YELLOW_RAIL_COLOUR: [f32; 4] = [0.72, 0.62, 0.30, 1.];
 /// Walls: the buildings' grey-brown schist.
 const STONE_COLOUR: [f32; 4] = [0.62, 0.59, 0.54, 1.];
 /// Walls, fences and guard rails are drawn within this distance (m) of the driveline.
@@ -1038,12 +1042,34 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ground_id,
         )
     });
+    // Hand-listed rails: one `barriers::build` for the yellow ones and one for the grey.
+    let listed = barriers::rail_ways(
+        input.rails,
+        &line.points.iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>(),
+        &line.at,
+        from,
+        &|e, n| clearance(&road_line, &shift_line, e, n),
+    );
+    let listed_rails: Vec<barriers::Drawn> = [false, true]
+        .into_iter()
+        .map(|yellow| {
+            let ways: Vec<osm::Way> = listed.iter().filter(|(r, _)| r.yellow == yellow).map(|(_, w)| w.clone()).collect();
+            barriers::build(
+                &ways,
+                input.bare.unwrap_or(input.ground),
+                &|e, n| clearance(&road_line, &shift_line, e, n),
+                &|e, n| nearest(&road_line, e, n).0,
+                ground_id,
+            )
+        })
+        .collect();
     let street = input.props.map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id));
     let mut walls: Vec<Triangle> = decks
         .iter()
         .flat_map(|d| d.collision.iter().copied())
         .chain(overhead.iter().flat_map(|o| o.collision.iter().copied()))
         .chain(fences.iter().flat_map(|f| f.collision.iter().copied()))
+        .chain(listed_rails.iter().flat_map(|f| f.collision.iter().copied()))
         .chain(street.iter().flat_map(|p| p.collision.iter().copied()))
         .chain(stubs.collision.iter().copied())
         .collect();
@@ -1355,6 +1381,32 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             f.collision.len()
         ));
     }
+    if !listed.is_empty() {
+        let (grey, yellow) = (&listed_rails[0], &listed_rails[1]);
+        let pieces = [
+            ("rpost", POLE_COLOUR, &[&grey.post[..], &yellow.post[..]].concat()[..], 1),
+            ("rgrey", STEEL_COLOUR, &grey.steel[..], 0),
+            ("ryellow", YELLOW_RAIL_COLOUR, &yellow.steel[..], 0),
+        ];
+        let n = write_flat(
+            &pieces,
+            BARRIER_DRAW + 100.,
+            size,
+            aligned,
+            origin,
+            &mut objects,
+            &mut bank,
+            &mut sections,
+            &mut names,
+        )?;
+        drawn_triangles += n;
+        control.say(&format!(
+            "{} listed guard rails ({} yellow): {n} triangles, {} collision",
+            listed.len(),
+            listed.iter().filter(|(r, _)| r.yellow).count(),
+            grey.collision.len() + yellow.collision.len()
+        ));
+    }
     if let Some(p) = &street {
         let pieces = [
             ("pwhite", PROP_WHITE, &p.white[..], 0),
@@ -1582,6 +1634,7 @@ mod tests {
             poles: None,
             buildings: None,
             barriers: None,
+            rails: &[],
             props: None,
             side_roads: &[],
             road_texture: None,
