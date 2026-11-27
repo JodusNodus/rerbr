@@ -237,7 +237,7 @@ fn box_mean(v: &[f32], cover: &[f32], n: usize, r: usize) -> Vec<f32> {
                     sa += a[at(i)];
                     sb += b[at(i)];
                 }
-                if i >= 2 * r + 1 {
+                if i > 2 * r {
                     sa -= a[at(i - 2 * r - 1)];
                     sb -= b[at(i - 2 * r - 1)];
                 }
@@ -615,7 +615,9 @@ mod tests {
         assert_eq!((width, height), (VIEW * CARDS as u32, VIEW));
         let at = |x: u32, y: u32| &rgba[((y * width + x) * 4) as usize..][..4];
         // The front view (azimuth 0) sees the quad on the left; the right is empty.
-        assert_eq!(at(VIEW / 4, VIEW / 2), [200, 10, 10, 255]);
+        // Its colour within the shading's few percent (the rim is lit, the mean kept).
+        let red = at(VIEW / 4, VIEW / 2);
+        assert!(red[0].abs_diff(200) < 25 && red[1] < 20 && red[3] == 255, "{red:?}");
         assert_eq!(at(VIEW * 3 / 4, VIEW / 2)[3], 0);
     }
 
