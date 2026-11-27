@@ -1,8 +1,8 @@
 //! Command dispatch of the `rbr-track-maker` executable.
 use crate::build::{self, Input, Options};
 use crate::{
-    barriers, bridge, buildings, dem::Dem, geo, lidar, ortho, osm, osmroads, paved, poles, profile, props, route,
-    trees, treeset, understorey, yards,
+    barriers, bridge, buildings, dem::Dem, ditch, geo, lidar, ortho, osm, osmroads, paved, poles, profile, props,
+    route, trees, treeset, understorey, yards,
 };
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ ortho's median road colour x0.65 (damp), its edges ragged and fading into the ve
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
-writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide. --props osm|FILE.json draws OSM's roadside nodes (village boards, give way, stop, benches, waste baskets, post boxes, bollards; Overpass, kept as DIR/osm/furniture_*.json) as signs and furniture, lamp heads on the --poles poles among 4+ buildings and, from the file's chevrons list (objects with s, the route distance in m, and turn, left or right), red and white chevron boards on the outside of those bends; all 1 m or more off the paved strip, posts and boxes within 15 m of the road collide. --guardrails FILE.json draws guard rails (W-beam on posts, yellow where marked) from a hand list `{\"guardrails\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"yellow\":true}]}` read off the video, 1.2 m outside the paved strip, colliding within 15 m of the road. --fences FILE.json draws pasture fences (posts every 3.5 m, 1.2 m high, three wires) from a hand list `{\"fences\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"posts\":\"wood|concrete\"}]}` read off the video, 1.2 m outside the paved strip, none within 6 m of a side road's stub; posts within 15 m of the road collide, wires never. --osm-roads guide (default off; `paved` does only the strips' part, `sideroads` only the stubs; kept as DIR/osm/highways_*.json) uses OSM's highway ways as a guide: a LiDAR paved strip whose middle lies over 2.5 m from the mapped way is dropped, a station without one takes the way's centre line, the paved edge is held across side-road mouths, and short stubs (45 m) of the drivable side roads at junctions are drawn as road ribbons with the road surface in the collision (width from the OSM tag, the LiDAR strips or the class); the fitted line is never moved. --yards osm (default off) gives the collision under OSM's `highway=track` (dirt, 133) and `service` ways (gravel, 17; the `surface` tag decides, paved ones none), and under farmyards and areas tagged with an unpaved surface (gravel or as tagged; Overpass, kept as DIR/osm/yards_*.json), within 40 m of the road, a loose surface id by each ground triangle's centroid; no geometry is added. --understorey off drops the understorey shrubs seeded under the woods' crowns (on by default with --trees; `understorey`). --verge-grass off drops the verge grass (on by default): three staggered rows of long strips of blades 0.8-2.6 m outside the paved edge (2 triangles each, to 100 m) and tufts of long grass, dead stalks and weeds (`grass`, 4 triangles each, to 80 m), denser by hedges, fences and shrubs, sparse and short among buildings, none on yards, drives, side-road stubs, buildings, walls and gutters.
+writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide. --props osm|FILE.json draws OSM's roadside nodes (village boards, give way, stop, benches, waste baskets, post boxes, bollards; Overpass, kept as DIR/osm/furniture_*.json) as signs and furniture, lamp heads on the --poles poles among 4+ buildings and, from the file's chevrons list (objects with s, the route distance in m, and turn, left or right), red and white chevron boards on the outside of those bends; all 1 m or more off the paved strip, posts and boxes within 15 m of the road collide. --guardrails FILE.json draws guard rails (W-beam on posts, yellow where marked) from a hand list `{\"guardrails\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"yellow\":true}]}` read off the video, 1.2 m outside the paved strip, colliding within 15 m of the road. --fences FILE.json draws pasture fences (posts every 3.5 m, 1.2 m high, three wires) from a hand list `{\"fences\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"posts\":\"wood|concrete\"}]}` read off the video, 1.2 m outside the paved strip, none within 6 m of a side road's stub; posts within 15 m of the road collide, wires never. --osm-roads guide (default off; `paved` does only the strips' part, `sideroads` only the stubs; kept as DIR/osm/highways_*.json) uses OSM's highway ways as a guide: a LiDAR paved strip whose middle lies over 2.5 m from the mapped way is dropped, a station without one takes the way's centre line, the paved edge is held across side-road mouths, and short stubs (45 m) of the drivable side roads at junctions are drawn as road ribbons with the road surface in the collision (width from the OSM tag, the LiDAR strips or the class); the fitted line is never moved. --yards osm (default off) gives the collision under OSM's `highway=track` (dirt, 133) and `service` ways (gravel, 17; the `surface` tag decides, paved ones none), and under farmyards and areas tagged with an unpaved surface (gravel or as tagged; Overpass, kept as DIR/osm/yards_*.json), within 40 m of the road, a loose surface id by each ground triangle's centroid; no geometry is added. --understorey off drops the understorey shrubs seeded under the woods' crowns (on by default with --trees; `understorey`). --verge-cut off (default on with --lidar) leaves the verge as the terrain gives it, not cut to the LiDAR's ground returns (ditches, the drop at the paved edge; collision cells split to 0.5 m where it bends). --verge-grass off drops the verge grass (on by default): three staggered rows of long strips of blades 0.8-2.6 m outside the paved edge (2 triangles each, to 100 m) and tufts of long grass, dead stalks and weeds (`grass`, 4 triangles each, to 80 m), denser by hedges, fences and shrubs, sparse and short among buildings, none on yards, drives, side-road stubs, buildings, walls and gutters.
 
   rbr-track-maker osm-check --route ROUTE.geojson --from KM --to KM --cache DIR --out DIR [--lidar DIR]
 
@@ -131,6 +131,7 @@ struct BuildArgs {
     yards: Option<String>,
     understorey: Option<String>,
     verge_grass: Option<String>,
+    verge_cut: Option<String>,
     building_reach: Option<f64>,
 }
 
@@ -192,6 +193,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--yards" => a.yards = Some(value),
             "--understorey" => a.understorey = Some(value),
             "--verge-grass" => a.verge_grass = Some(value),
+            "--verge-cut" => a.verge_cut = Some(value),
             "--building-reach" => a.building_reach = Some(number(&value)?),
             "--near-res" => a.near_res = Some(number(&value)?),
             _ => return Err(format!("unknown option {flag}; see --help")),
@@ -333,6 +335,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         _ => (true, true),
     };
     let mut side_roads: Vec<osmroads::SideRoad> = Vec::new();
+    let mut cut_input = None;
     let paved = match (a.paved_width.unwrap_or(a.lidar.is_some()), &a.lidar) {
         (true, Some(dir)) => {
             let cloud = paved::Cloud::load(&laz_tiles(dir)?, &line, 12.)?;
@@ -371,6 +374,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 };
                 side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, Some(&cloud));
             }
+            cut_input = Some((cloud, [lo.clone(), hi.clone()]));
             Some(build::Paved {
                 width: lo.iter().zip(&hi).map(|(l, h)| h - l).collect(),
                 shift: lo.iter().zip(&hi).map(|(l, h)| (l + h) / 2.).collect(),
@@ -446,7 +450,33 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let road = line.clone();
     let raised = |x: f64, y: f64| ground(x, y).map(|g| bridge::height(&bridges, x, y, g));
     let (raised, bare) = (profile::level(&road, &raised), profile::level(&road, &ground));
-    let ground = raised;
+    // The verge cut from the LiDAR's ground returns; under a bridge's deck (the two grounds differ) there is none.
+    let cut = match &cut_input {
+        Some((cloud, edges)) if a.verge_cut.as_deref() != Some("off") => {
+            let cut = ditch::Ditch::new(&road, edges.clone(), cloud, &bare);
+            eprintln!("verge cut from the LiDAR's ground returns, {} m past the paved edge", ditch::REACH);
+            Some(cut)
+        }
+        _ => None,
+    };
+    let with_cut = |base: &(dyn Fn(f64, f64) -> Option<f64> + Sync), x: f64, y: f64, deck: bool| {
+        let z = base(x, y)?;
+        Some(match &cut {
+            Some(c) if !deck || bare(x, y).is_some_and(|b| (z - b).abs() <= 0.02) => {
+                let cut = c.at(x, y);
+                // A side road's stub rides on the ground: the cut fades in over 2 m from its edge.
+                let gate =
+                    |r: &osmroads::SideRoad| ((trees::distance_to(&r.points, x, y) - r.width / 2.) / 2.).clamp(0., 1.);
+                z + if cut == 0. { 0. } else { cut * side_roads.iter().map(gate).fold(1., f64::min) }
+            }
+            _ => z,
+        })
+    };
+    let verge_cut = cut.is_some();
+    let has_bridges = !bridges.is_empty();
+    let (bare_cut, ground_cut) =
+        (|x: f64, y: f64| with_cut(&bare, x, y, false), |x: f64, y: f64| with_cut(&raised, x, y, has_bridges));
+    let (bare, ground) = (bare_cut, ground_cut);
 
     let stem = route.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "route".into());
     let name = a.name.unwrap_or_else(|| format!("TM_{stem}"));
@@ -636,6 +666,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         control,
         vista_half_width: vista,
         near_per_pixel: a.near_res.unwrap_or(0.5),
+        detail_half_width: if verge_cut { ditch::DETAIL } else { 0. },
         ..Options::new(out, name)
     };
     let report = build::build(&input, &options)?;
