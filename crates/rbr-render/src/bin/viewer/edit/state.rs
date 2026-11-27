@@ -131,6 +131,7 @@ pub fn name(kind: &Kind) -> &'static str {
         Kind::Bollard => "bollard",
         Kind::PostBox => "post box",
         Kind::WasteBasket => "waste basket",
+        Kind::Model { .. } => "model",
     }
 }
 

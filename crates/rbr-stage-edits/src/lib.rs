@@ -79,6 +79,16 @@ pub enum Kind {
     Bollard,
     PostBox,
     WasteBasket,
+    /// A model from the props library ([`Index`]), by its id, scaled by `scale` over the index's own size.
+    Model {
+        id: String,
+        #[serde(default = "default_scale")]
+        scale: f64,
+    },
+}
+
+fn default_scale() -> f64 {
+    1.
 }
 
 fn default_logs() -> u8 {
@@ -200,6 +210,70 @@ impl Edits {
     }
 }
 
+/// The props library: the models a stage's edits can place, from local asset folders (never committed). The index file
+/// sits in the library's folder; `path`s are relative to it. `rbr-track-maker props-index` writes it; the viewer's edit mode
+/// lists it; the build draws the models it names.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Index {
+    pub version: u32,
+    pub models: Vec<Model>,
+}
+
+/// One model of the library.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Model {
+    /// Stable id the edits refer to, e.g. `polyhaven/park_bench_01`.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Grouping in the editor's palette (e.g. `furniture`, `farm`, `vehicles`, `nature`, `roadworks`, `rally`).
+    pub category: String,
+    /// The model file (glTF or GLB), relative to the index's folder.
+    pub path: String,
+    /// Metres per model unit, so that `scale` 1 in an edit gives the real size.
+    #[serde(default = "default_scale")]
+    pub unit: f64,
+    /// The scaled model's box (metres): width across its front, depth along its front, height. The overlay draws it and
+    /// the build's collider is it.
+    pub size: [f64; 3],
+    /// Whether it collides near the road (a bench does, a tuft of flowers does not).
+    #[serde(default = "default_true")]
+    pub collides: bool,
+    pub licence: String,
+    /// The credit line the stage carries (authors, source).
+    pub credit: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Index {
+    pub fn get(&self, id: &str) -> Option<&Model> {
+        self.models.iter().find(|m| m.id == id)
+    }
+
+    pub fn from_json(text: &str) -> Result<Index, String> {
+        let index: Index = serde_json::from_str(text).map_err(|e| format!("props index: {e}"))?;
+        if index.version != VERSION {
+            return Err(format!("props index: version {} (this build reads {VERSION})", index.version));
+        }
+        Ok(index)
+    }
+
+    pub fn load(path: &Path) -> Result<Index, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Index::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// The model file of `model` for an index loaded from `index_path`.
+    pub fn file(index_path: &Path, model: &Model) -> std::path::PathBuf {
+        index_path.parent().unwrap_or(Path::new(".")).join(&model.path)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +304,27 @@ mod tests {
         assert!(edits.drops(Class::Trees, 1., 1.));
         assert!(!edits.drops(Class::Trees, 2., 1.));
         assert!(!edits.drops(Class::Shrubs, 0., 0.));
+    }
+
+    #[test]
+    fn a_model_prop_and_an_index_read() {
+        let edits = Edits::from_json(
+            r#"{"version": 1, "props": [{"kind": "model", "e": 1, "n": 2, "yaw": 10, "id": "polyhaven/park_bench_01"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(edits.props[0].kind, Kind::Model { id: "polyhaven/park_bench_01".into(), scale: 1. });
+        let index = Index::from_json(
+            r#"{"version": 1, "models": [{"id": "polyhaven/park_bench_01", "name": "Park bench", "category": "furniture",
+            "path": "polyhaven/park_bench_01/lo/park_bench_01.gltf", "size": [1.8, 0.7, 0.9], "licence": "CC0 1.0",
+            "credit": "Poly Haven"}]}"#,
+        )
+        .unwrap();
+        let bench = index.get("polyhaven/park_bench_01").unwrap();
+        assert!(bench.collides && bench.unit == 1.);
+        assert_eq!(
+            Index::file(Path::new("/lib/props-index.json"), bench),
+            Path::new("/lib/polyhaven/park_bench_01/lo/park_bench_01.gltf")
+        );
     }
 
     #[test]
