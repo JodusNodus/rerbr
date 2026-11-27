@@ -15,7 +15,18 @@ use std::collections::BTreeMap;
 /// Vertical cards drawn for each tree, at equal angles about its axis.
 pub const CARDS: usize = 4;
 /// Side of a card's picture, texels; the cards sit side by side in one texture.
-pub const VIEW: u32 = 512;
+pub const VIEW: u32 = 256;
+/// How a tree's cards are baked: the side of a view and whether [`relief`] shades it. [`CardStyle::DEFAULT`] is what
+/// [`prototype`] makes; a caller that wants finer cards asks with [`prototype_styled`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardStyle {
+    pub view: u32,
+    pub relief: bool,
+}
+impl CardStyle {
+    pub const DEFAULT: Self = Self { view: VIEW, relief: false };
+}
+
 /// The picture is rendered this many times as large across and averaged down.
 pub const SUPERSAMPLE: u32 = 2;
 
@@ -23,10 +34,10 @@ pub const SUPERSAMPLE: u32 = 2;
 /// which its card is as fine as the screen ([`card_range`]) within these. Full models are 3 to 10 k triangles a tree.
 pub const TREE_MODEL_RANGE: (f64, f64) = (40., 100.);
 
-/// The distance from which a tree's card, `VIEW` texels across its width, is no coarser than the screen: 1080 pixels over
-/// a 60 degree view are 935 pixels a metre at 1 m, and a card has `VIEW / span` texels a metre.
-pub fn card_range(span: f64) -> f64 {
-    935. * span / f64::from(VIEW)
+/// The distance from which a tree's card, `view` texels across its width, is no coarser than the screen: 1080 pixels over
+/// a 60 degree view are 935 pixels a metre at 1 m, and a card has `view / span` texels a metre.
+pub fn card_range(span: f64, view: u32) -> f64 {
+    935. * span / f64::from(view)
 }
 
 /// The metres from `proto` within which it is drawn as its mesh ([`card_range`] within [`TREE_MODEL_RANGE`]); 0 for a
@@ -35,7 +46,7 @@ pub fn model_range(proto: &Prototype) -> f64 {
     if proto.cards_only() {
         return 0.;
     }
-    card_range(proto.span).clamp(TREE_MODEL_RANGE.0, TREE_MODEL_RANGE.1).round()
+    card_range(proto.span, proto.atlas.1).clamp(TREE_MODEL_RANGE.0, TREE_MODEL_RANGE.1).round()
 }
 
 /// One draw of a tree's mesh, in the unit space (`x, z` in -1..1, `y` up), with its textures.
@@ -294,17 +305,25 @@ pub fn relief(colour: &mut [[u8; 4]], depth: &[f32], size: u32, radius: f32) {
 /// The atlas of [`CARDS`] views of `parts`, [`VIEW`] square each, with the colour of empty texels the tree's mean so a
 /// mipmapped edge does not darken. `extent` is the box's `(radius, low, high)`.
 pub fn bake(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32) -> Image {
+    bake_styled(parts, extent, brightness, CardStyle::DEFAULT)
+}
+
+/// [`bake`] at `style`'s view size, shaded by [`relief`] when it asks.
+pub fn bake_styled(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32, style: CardStyle) -> Image {
+    let side = style.view;
     let samplers: Vec<_> = parts.iter().map(|p| (p, Sampler::new(p))).collect();
     let samplers: Vec<_> = samplers.iter().map(|(p, s)| (*p, s)).collect();
-    let (width, size) = (VIEW * CARDS as u32, VIEW * SUPERSAMPLE);
-    let mut rgba = vec![0u8; (width * VIEW * 4) as usize];
+    let (width, size) = (side * CARDS as u32, side * SUPERSAMPLE);
+    let mut rgba = vec![0u8; (width * side * 4) as usize];
     let (mut sum, mut covered) = ([0u64; 3], 0u64);
     for view in 0..CARDS {
         let azimuth = std::f32::consts::PI * view as f32 / CARDS as f32;
         let (mut big, depth) = render_depth(&samplers, azimuth, extent, brightness, size);
-        relief(&mut big, &depth, size, extent.0);
-        for y in 0..VIEW {
-            for x in 0..VIEW {
+        if style.relief {
+            relief(&mut big, &depth, size, extent.0);
+        }
+        for y in 0..side {
+            for x in 0..side {
                 let (mut rgb, mut count) = ([0u32; 3], 0u32);
                 for (dy, dx) in (0..SUPERSAMPLE).flat_map(|dy| (0..SUPERSAMPLE).map(move |dx| (dy, dx))) {
                     let t = big[((y * SUPERSAMPLE + dy) * size + x * SUPERSAMPLE + dx) as usize];
@@ -316,7 +335,7 @@ pub fn bake(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32) -> I
                 if count == 0 {
                     continue;
                 }
-                let at = ((y * width + view as u32 * VIEW + x) * 4) as usize;
+                let at = ((y * width + view as u32 * side + x) * 4) as usize;
                 (0..3).for_each(|k| {
                     rgba[at + k] = (rgb[k] / count) as u8;
                     sum[k] += u64::from(rgba[at + k]);
@@ -330,21 +349,40 @@ pub fn bake(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32) -> I
     for t in rgba.chunks_exact_mut(4).filter(|t| t[3] == 0) {
         t[..3].copy_from_slice(&mean);
     }
-    (width, VIEW, rgba)
+    (width, side, rgba)
 }
 
 /// The cards and models of a tree of `parts`, `width` by `height` metres at a `size` of 1, its textures lit by
 /// `brightness` (relative to a gain of 0.3). `None` where the mesh has no extent.
 pub fn prototype(parts: &[SourcePart], width: f64, height: f64, brightness: f32) -> Option<Prototype> {
-    make(parts, width, height, brightness, true)
+    make(parts, width, height, brightness, true, CardStyle::DEFAULT)
 }
 
 /// [`prototype`] without the mesh: the tree is drawn as its cards at every distance ([`Prototype::cards_only`]).
 pub fn prototype_cards(parts: &[SourcePart], width: f64, height: f64, brightness: f32) -> Option<Prototype> {
-    make(parts, width, height, brightness, false)
+    make(parts, width, height, brightness, false, CardStyle::DEFAULT)
 }
 
-fn make(parts: &[SourcePart], width: f64, height: f64, brightness: f32, with_model: bool) -> Option<Prototype> {
+/// [`prototype`] (`with_model`) or [`prototype_cards`] baked at `style`.
+pub fn prototype_styled(
+    parts: &[SourcePart],
+    width: f64,
+    height: f64,
+    brightness: f32,
+    with_model: bool,
+    style: CardStyle,
+) -> Option<Prototype> {
+    make(parts, width, height, brightness, with_model, style)
+}
+
+fn make(
+    parts: &[SourcePart],
+    width: f64,
+    height: f64,
+    brightness: f32,
+    with_model: bool,
+    style: CardStyle,
+) -> Option<Prototype> {
     let points = parts.iter().flat_map(|p| p.positions.iter());
     let (mut radius, mut low, mut high, mut x, mut z) =
         (0f32, f32::MAX, f32::MIN, [f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
@@ -356,7 +394,7 @@ fn make(parts: &[SourcePart], width: f64, height: f64, brightness: f32, with_mod
     if !(radius > 0. && high > low) {
         return None;
     }
-    let atlas = bake(parts, (radius, low, high), brightness);
+    let atlas = bake_styled(parts, (radius, low, high), brightness, style);
     let model = parts
         .iter()
         .filter(|_| with_model)
@@ -615,10 +653,28 @@ mod tests {
         assert_eq!((width, height), (VIEW * CARDS as u32, VIEW));
         let at = |x: u32, y: u32| &rgba[((y * width + x) * 4) as usize..][..4];
         // The front view (azimuth 0) sees the quad on the left; the right is empty.
-        // Its colour within the shading's few percent (the rim is lit, the mean kept).
-        let red = at(VIEW / 4, VIEW / 2);
-        assert!(red[0].abs_diff(200) < 25 && red[1] < 20 && red[3] == 255, "{red:?}");
+        assert_eq!(at(VIEW / 4, VIEW / 2), [200, 10, 10, 255]);
         assert_eq!(at(VIEW * 3 / 4, VIEW / 2)[3], 0);
+    }
+
+    #[test]
+    fn a_finer_style_bakes_finer_cards_with_a_nearer_model_range() {
+        let part = SourcePart {
+            positions: vec![[-1., 0., 0.], [1., 0., 0.], [1., 1., 0.], [-1., 1., 0.]],
+            normals: vec![[0., 1., 0.]; 4],
+            uvs: vec![[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            albedo: Some((1, 1, vec![200, 10, 10, 255])),
+            cut: None,
+        };
+        let style = CardStyle { view: 2 * VIEW, relief: true };
+        let (default, fine) = (
+            prototype(std::slice::from_ref(&part), 40., 20., 1.).unwrap(),
+            prototype_styled(&[part], 40., 20., 1., true, style).unwrap(),
+        );
+        assert_eq!((default.atlas.0, default.atlas.1), (VIEW * CARDS as u32, VIEW));
+        assert_eq!((fine.atlas.0, fine.atlas.1), (2 * VIEW * CARDS as u32, 2 * VIEW));
+        assert_eq!((model_range(&default), model_range(&fine)), (100., 73.));
     }
 
     #[test]
