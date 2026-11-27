@@ -171,7 +171,7 @@ const GREEN_LEVEL: f32 = 0.8;
 const LITTER: [f32; 3] = [0.92, 0.82, 0.50];
 const LITTER_LIFT: f32 = 1.15;
 /// Bare brown soil (banks, cuttings: sunlit tan in the summer photo) goes towards leaf litter and darker by this factor.
-const SOIL_DARKEN: f32 = 0.55;
+const SOIL_DARKEN: f32 = 0.4;
 /// Green grass (the summer photo's: bright, a blue cast, about 0.86/1.06/0.82 of its luminance at 94/116/89) goes to the
 /// video's November pasture under overcast (44/57/30: 0.84/1.09/0.57) at [`GRASS_LEVEL`] of its luminance.
 const GRASS: [f32; 3] = [0.84, 1.09, 0.57];
@@ -208,7 +208,40 @@ pub fn november(rgba: &mut [u8]) {
 /// kept, since from afar the photo's dark canopy is the forest itself, not the floor under it (litter there bleached whole
 /// hillsides).
 pub fn november_far(rgba: &mut [u8]) {
+    // The forest is read off the photo before the grade (it is dark and teal there, the fields are not).
+    let forest: Vec<(f32, f32)> = rgba.chunks_exact(4).map(forest_weights).collect();
     grade(rgba, false);
+    for (p, &(wood, conifer)) in rgba.chunks_exact_mut(4).zip(&forest) {
+        if wood <= 0. {
+            continue;
+        }
+        let l = 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]);
+        let target = |hue: [f32; 3], luma: f32| hue.map(|h| h * luma);
+        let broad = target(FOREST, FOREST_LUMA.0 + FOREST_LUMA.1 * l);
+        let dark = target(CONIFER, CONIFER_LUMA.0 + CONIFER_LUMA.1 * l);
+        for k in 0..3 {
+            let t = broad[k] + (dark[k] - broad[k]) * conifer;
+            p[k] = (f32::from(p[k]) + (t - f32::from(p[k])) * wood * FOREST_STRENGTH).round().clamp(0., 255.) as u8;
+        }
+    }
+}
+
+/// Far woods, November: the summer photo's forest (dark, green-teal: luminance under 65-90, green over red by 1.05-1.2, blue not under red) as
+/// the video's dark mixed forest, a warm brown-green (the renderer's haze adds the blue back), conifer (under 45) darker
+/// and cooler. Luminance `a + b l` of the graded pixel's, so the photo's mottle stays; the share of the way is
+/// [`FOREST_STRENGTH`].
+const FOREST: [f32; 3] = [1.12, 1.0, 0.55];
+const CONIFER: [f32; 3] = [0.9, 1.0, 0.72];
+const FOREST_LUMA: (f32, f32) = (5., 0.45);
+const CONIFER_LUMA: (f32, f32) = (3., 0.3);
+const FOREST_STRENGTH: f32 = 0.9;
+
+/// How much a photo pixel is forest, and how much of that conifer (0 to 1 each).
+fn forest_weights(p: &[u8]) -> (f32, f32) {
+    let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+    let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let wood = (1. - ramp(luma, 65., 90.)) * ramp(c[1] / c[0].max(1.), 1.05, 1.2) * ramp(c[2] / c[0].max(1.), 0.95, 1.1);
+    (wood, 1. - ramp(luma, 35., 50.))
 }
 
 fn grade(rgba: &mut [u8], near: bool) {
@@ -246,7 +279,7 @@ fn grade(rgba: &mut [u8], near: bool) {
             * ramp(chroma, 0.15, 0.28)
             * ramp(luma, 55., 95.);
         if near {
-            mix(&mut out, LITTER.map(|m| m * luma * SOIL_DARKEN), soil * 0.6);
+            mix(&mut out, LITTER.map(|m| m * luma * SOIL_DARKEN), soil * 0.85);
         }
         // Pale, colourless pixels (the road's shoulder, gravel, yards, concrete: sunlit and dry in the photo, 150-190, a
         // cool cast) are damped like the road is, and warmed towards gravel.

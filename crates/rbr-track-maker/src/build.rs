@@ -156,6 +156,9 @@ pub struct Input<'a> {
     /// A folder with `grass_ground` and `rock_ground_02` (Poly Haven, CC0): their detail is drawn over the near
     /// ground's picture, the rock on steep faces (needs `ground_image`); `None` for the picture alone.
     pub ground_detail: Option<&'a Path>,
+    /// A folder with `forest_leaves_02` and `rock_face_04` (Poly Haven, CC0): leaf litter under the woods and a rock face
+    /// texture on the LiDAR's rock faces, over `ground_detail`'s layers.
+    pub woods_detail: Option<&'a Path>,
     /// Rock faces in the cuttings (`rock`): painted slate and moss in the near ground's picture, the rock detail over them.
     pub rock: Option<&'a crate::rock::Rock<'a>>,
     pub title: String,
@@ -1485,8 +1488,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // With ground images the tiles lie on world multiples of their side, so neighbouring pictures meet.
     let aligned = if input.ground_image.is_some() { [0., 0.] } else { origin };
     let mut tiles = BTreeMap::<(usize, usize, (i64, i64)), Builder>::new();
+    // Leaf litter under the woods' crowns (the photo shows their canopy, not the floor).
+    let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
     let detail = match (input.ground_detail, input.ground_image) {
-        (Some(dir), Some(_)) => Some(detail::load(dir)?),
+        (Some(dir), Some(_)) => Some(detail::load(dir, input.woods_detail)?),
         _ => None,
     };
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
@@ -1539,7 +1544,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             if material == 1 && ring == 0 && detail.is_some() {
                 let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
                 let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
-                corners = Some(detail::corners(&t, detail_origin, rock));
+                let litter = if detail.as_ref().is_some_and(|d| d.has_litter()) {
+                    crowns.as_ref().map_or(0., |c| f64::from(c.coverage(at(0), at(1), bank::GROW)))
+                } else {
+                    0.
+                };
+                corners = Some(detail::corners(&t, detail_origin, rock, litter));
             }
             // A bridge deck's stone tiles over its own faces' metres.
             if material == 2 && input.ground_detail.is_some() {
@@ -1643,8 +1653,6 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for run in input.gutters.map_or(&[][..], |g| g.0) {
         verge::mute(&mut verge_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
     }
-    // Leaf litter under the woods' crowns (the photo shows their canopy, not the floor).
-    let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
     for ((ring, material, cell), builder) in &tiles {
         control.check()?;
         let mut name = extra_names.get(material).unwrap_or_else(|| &names[*material]);
@@ -2322,6 +2330,7 @@ mod tests {
             gutters: None,
             pavement: None,
             ground_detail: None,
+            woods_detail: None,
             rock: None,
             ground_grade: None,
             far_grade: None,

@@ -11,6 +11,9 @@ use std::path::Path;
 /// The photos' folders under the detail folder, and the metres each tiles over.
 const GRASS: (&str, f64) = ("grass_ground", 2.5);
 const ROCK: (&str, f64) = ("rock_ground_02", 1.5);
+/// The woods' extra photos (`--woods-detail`): leaf litter and moss under the crowns, slate faces on the LiDAR's rock.
+const LITTER: (&str, f64) = ("forest_leaves_02", 1.25);
+const FACE: (&str, f64) = ("rock_face_04", 1.5);
 /// How much of the photo's deviation from its mean the gain keeps (the picture's own colour carries the rest).
 const STRENGTH: f32 = 1.4;
 /// The faces' slope, degrees, between which the rock takes over from the grass.
@@ -20,12 +23,14 @@ const BANK: (f64, f64) = (30., 50.);
 pub struct Detail {
     grass: Vec<u8>,
     rock: Vec<u8>,
+    woods: Option<(Vec<u8>, Vec<u8>)>,
 }
 
 /// Their names in the stage's textures.
 pub struct Names {
     grass: String,
     rock: String,
+    woods: Option<(String, String)>,
 }
 
 /// The photo's luminance over its mean as a grey of mean 0.5 (the layer's magic of 2 restores 1), a DXT1.
@@ -45,25 +50,41 @@ pub(crate) fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
     Ok(rbr_btb_writer::textures::encode(false, w, h, rgba))
 }
 
-/// The detail textures from the folders under `dir`.
-pub fn load(dir: &Path) -> Result<Detail, String> {
-    Ok(Detail { grass: gain_texture(&dir.join(GRASS.0))?, rock: gain_texture(&dir.join(ROCK.0))? })
+/// The detail textures from the folders under `dir`, and the woods' from `woods`.
+pub fn load(dir: &Path, woods: Option<&Path>) -> Result<Detail, String> {
+    let woods = match woods {
+        Some(w) => Some((gain_texture(&w.join(LITTER.0))?, gain_texture(&w.join(FACE.0))?)),
+        None => None,
+    };
+    Ok(Detail { grass: gain_texture(&dir.join(GRASS.0))?, rock: gain_texture(&dir.join(ROCK.0))?, woods })
 }
 
 impl Detail {
     pub fn put(&self, bank: &mut TextureZip) -> Result<Names, String> {
-        Ok(Names { grass: bank.put(self.grass.clone(), "dds")?, rock: bank.put(self.rock.clone(), "dds")? })
+        let woods = match &self.woods {
+            Some((litter, face)) => Some((bank.put(litter.clone(), "dds")?, bank.put(face.clone(), "dds")?)),
+            None => None,
+        };
+        Ok(Names { grass: bank.put(self.grass.clone(), "dds")?, rock: bank.put(self.rock.clone(), "dds")?, woods })
+    }
+
+    /// Whether the woods' photos are loaded (litter weights are asked for only then).
+    pub fn has_litter(&self) -> bool {
+        self.woods.is_some()
     }
 }
 
 /// The ground material's layers over its picture `diffuse`: the grass, then the rock (the rest repeat it, weight 0).
 pub fn layers(diffuse: &str, names: &Names) -> Layers {
     let rate = |m: f64| [(1. / m) as f32; 2];
+    // Without the woods' photos the third and fourth layers repeat the rock (weight 0).
+    let (litter, face) = names.woods.clone().unwrap_or_else(|| (names.rock.clone(), names.rock.clone()));
+    let (litter_m, face_m) = if names.woods.is_some() { (LITTER.1, FACE.1) } else { (ROCK.1, ROCK.1) };
     Layers {
         diffuse: diffuse.to_owned(),
         mask: String::new(),
-        details: [names.grass.clone(), names.rock.clone(), names.rock.clone(), names.rock.clone()],
-        scale: [rate(GRASS.1), rate(ROCK.1), rate(ROCK.1), rate(ROCK.1)],
+        details: [names.grass.clone(), names.rock.clone(), litter, face],
+        scale: [rate(GRASS.1), rate(ROCK.1), rate(litter_m), rate(face_m)],
         magic: 2.,
         world: None,
         uv: true,
@@ -102,11 +123,15 @@ fn rock_share(cos: f64) -> f64 {
 const ROCK_MIN: f64 = 20.;
 
 /// The face's layer coordinates (metres about `origin`, a multiple of the period) and weights; `rock` (0 to 1) is
-/// the share of rock the LiDAR's faces ask for.
-pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64) -> Corners {
+/// the share of rock the LiDAR's faces ask for, `litter` (0 to 1) the woods' crowns' coverage. The weights chain
+/// `mix(mix(mix(grass, rock, R), litter, G), face, B)`: the litter takes the woods' steep soil banks from the rock
+/// ground, and a LiDAR rock face (slate texture) takes its place over both.
+pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64) -> Corners {
     let n = t.normal();
     let slope = n[2].abs().clamp(0., 1.).acos().to_degrees();
-    let share = rock_share(n[2]).max(if slope >= ROCK_MIN { rock } else { 0. });
+    let face = if slope >= ROCK_MIN { rock } else { 0. };
+    let share = rock_share(n[2]).max(face);
+    let litter = litter * (1. - face);
     // A steep face: the vertical plane facing it most (x or y), else the ground plane.
     let steep = share > 0.;
     let across_x = n[0].abs() > n[1].abs();
@@ -118,7 +143,8 @@ pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64) -> Corners {
             (true, false) => [x as f32, p[2] as f32],
         }
     });
-    Corners { uv, weights: [[(share * 255.).round() as u8, 0, 0]; 3] }
+    let w = |v: f64| (v * 255.).round() as u8;
+    Corners { uv, weights: [[w(share * (1. - face)), w(litter), w(face)]; 3] }
 }
 
 #[cfg(test)]
@@ -143,7 +169,7 @@ mod tests {
             normal: [[0., 0., 1.]; 3],
             material: None,
         };
-        let c = corners(&flat, [0., 0.], 0.);
+        let c = corners(&flat, [0., 0.], 0., 0.);
         assert_eq!(c.uv[1], [11., 20.]);
         assert_eq!(c.weights[0], [0, 0, 0]);
         let wall = Triangle {
@@ -152,7 +178,7 @@ mod tests {
             normal: [[1., 0., 0.]; 3],
             material: None,
         };
-        let c = corners(&wall, [0., 0.], 0.);
+        let c = corners(&wall, [0., 0.], 0., 0.);
         assert_eq!(c.uv[2], [20., 6.]);
         assert_eq!(c.weights[0][0], 255);
     }
