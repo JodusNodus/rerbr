@@ -4,6 +4,7 @@ pub mod control;
 pub mod corridor;
 pub mod geometry;
 pub mod ini;
+pub mod iri;
 pub mod materials;
 pub mod mesh;
 pub mod objects;
