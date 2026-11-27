@@ -1833,8 +1833,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let (near, near_fill) = (Corridor::new(&line, NEAR_REACH, 5.), Corridor::new(&line, NEAR_FILL_REACH, 5.));
         let bare_near = std::cell::Cell::new(0);
         let edge = Corridor::new(&line, treeset::EDGE_REACH, 5.);
-        let thinned: Vec<TreePlacement> =
-            placements.iter().filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t)).copied().collect();
+        let thinned: Vec<TreePlacement> = placements
+            .iter()
+            .filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t))
+            .copied()
+            .collect();
         let mut placed = models.place(
             &thinned,
             input.bare.unwrap_or(input.ground),
@@ -1857,7 +1860,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             treeset::edge_narrow(p);
             edge_cards += 1;
         }
-        control.say(&format!("forest edge: {edge_cards} card trees narrowed, {} understorey shrubs left out", placements.len() - thinned.len()));
+        control.say(&format!(
+            "forest edge: {edge_cards} card trees narrowed, {} understorey shrubs left out",
+            placements.len() - thinned.len()
+        ));
         control.say(&format!(
             "near models: {} of {} placed trees; {} more drawn as cards, their model reaching into the road's clear zone",
             placed.iter().filter(|p| !p.model.ends_with("~cards")).count(),
