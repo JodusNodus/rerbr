@@ -10,6 +10,7 @@
 //! - a log stack: its cut ends face that way, the stack runs across it;
 //! - bales: a row lies across it, a pyramid's bales point along it.
 use crate::osm::Furniture;
+use crate::propmodel;
 use crate::props::{self, Bales, Kind, Sign, Spec};
 use crate::trees::{Kind as TreeKind, TreePlacement};
 use rbr_stage_edits as ed;
@@ -82,6 +83,20 @@ pub fn specs(edits: &ed::Edits) -> Vec<Spec> {
         .props
         .iter()
         .filter_map(|p| Some(Spec { kind: kind(&p.kind)?, e: p.e, n: p.n, face: Some(face(p.yaw)), exact: true }))
+        .collect()
+}
+
+/// The placed library models (`propmodel` draws them, exactly where they are put).
+pub fn models(edits: &ed::Edits) -> Vec<propmodel::Placed> {
+    edits
+        .props
+        .iter()
+        .filter_map(|p| match &p.kind {
+            ed::Kind::Model { id, scale } => {
+                Some(propmodel::Placed { id: id.clone(), e: p.e, n: p.n, yaw: p.yaw, scale: *scale })
+            }
+            _ => None,
+        })
         .collect()
 }
 
@@ -180,5 +195,22 @@ mod tests {
         let w = warnings(&specs, &|_, n| n);
         assert_eq!(w.len(), 2);
         assert!(w[0].contains("on the paved strip") && w[1].contains("m from"));
+    }
+
+    #[test]
+    fn library_models_go_to_propmodel_not_the_procedural_props() {
+        let mut edits = ed::Edits::new("TM_test");
+        edits.props.push(ed::Prop {
+            e: 1.,
+            n: 2.,
+            yaw: 30.,
+            kind: ed::Kind::Model { id: "polyhaven/x".into(), scale: 1.5 },
+        });
+        edits.props.push(ed::Prop { e: 0., n: 0., yaw: 0., kind: ed::Kind::Marker });
+        assert_eq!(specs(&edits).len(), 1);
+        assert_eq!(
+            models(&edits),
+            [propmodel::Placed { id: "polyhaven/x".into(), e: 1., n: 2., yaw: 30., scale: 1.5 }]
+        );
     }
 }

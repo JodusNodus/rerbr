@@ -45,6 +45,8 @@ pub mod paved;
 pub mod pmtiles;
 pub mod poles;
 pub mod profile;
+pub mod propindex;
+pub mod propmodel;
 pub mod props;
 pub mod road;
 pub mod rock;
