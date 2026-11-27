@@ -7,6 +7,23 @@ use rbr_stage_edits::{Class, Edits, Kind, Prop, Remove};
 pub enum Item {
     Prop(usize),
     Remove(usize),
+    /// The version 2 entries (the file's `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`).
+    /// The editor shows, selects, moves, copies and deletes them; their fields are the file's to edit.
+    Building(usize),
+    BuildingAdd(usize),
+    Tree(usize),
+    TreeAdd(usize),
+    Hedge(usize),
+    Patch(usize),
+}
+
+fn shift(p: &mut [f64; 2], (de, dn): (f64, f64)) {
+    (p[0], p[1]) = (p[0] + de, p[1] + dn);
+}
+
+fn centroid(points: &[[f64; 2]]) -> Option<(f64, f64)> {
+    let n = points.len() as f64;
+    (n > 0.).then(|| (points.iter().map(|p| p[0]).sum::<f64>() / n, points.iter().map(|p| p[1]).sum::<f64>() / n))
 }
 
 /// The degrees Q and E turn by.
@@ -72,7 +89,31 @@ impl Doc {
 
     /// Adds a copy of `item` moved by `(de, dn)` map metres; its item.
     pub fn duplicate(&mut self, item: Item, (de, dn): (f64, f64)) -> Option<Item> {
+        let by = (de, dn);
+        macro_rules! copy {
+            ($list:ident, $variant:path) => {{
+                let entry = self
+                    .edits
+                    .$list
+                    .get(match item {
+                        $variant(i) => i,
+                        _ => unreachable!(),
+                    })?
+                    .clone();
+                self.checkpoint();
+                self.edits.$list.push(entry);
+                let item = $variant(self.edits.$list.len() - 1);
+                self.shift(item, by);
+                Some(item)
+            }};
+        }
         match item {
+            Item::Building(_) => copy!(building_edits, Item::Building),
+            Item::BuildingAdd(_) => copy!(building_adds, Item::BuildingAdd),
+            Item::Tree(_) => copy!(tree_edits, Item::Tree),
+            Item::TreeAdd(_) => copy!(tree_adds, Item::TreeAdd),
+            Item::Hedge(_) => copy!(hedges, Item::Hedge),
+            Item::Patch(_) => copy!(patches, Item::Patch),
             Item::Prop(i) => {
                 let mut prop = self.edits.props.get(i)?.clone();
                 (prop.e, prop.n) = (prop.e + de, prop.n + dn);
@@ -86,23 +127,67 @@ impl Doc {
         }
     }
 
-    /// Moves `item` to the map position (e, n), without a checkpoint (a drag's later moves).
+    /// Moves `item` to the map position (e, n), without a checkpoint (a drag's later moves). A hedge or a patch moves
+    /// whole, its first point (a patch's centre) at the position; a building override's `to` moves with it.
     pub fn move_to(&mut self, item: Item, e: f64, n: f64) {
         match item {
-            Item::Prop(i) => self.edits.props.get_mut(i).map(|p| (p.e, p.n) = (e, n)),
-            Item::Remove(i) => self.edits.remove.get_mut(i).map(|r| (r.e, r.n) = (e, n)),
-        };
+            Item::Prop(i) => _ = self.edits.props.get_mut(i).map(|p| (p.e, p.n) = (e, n)),
+            Item::Remove(i) => _ = self.edits.remove.get_mut(i).map(|r| (r.e, r.n) = (e, n)),
+            _ => {
+                if let Some((pe, pn)) = self.position(item) {
+                    self.shift(item, (e - pe, n - pn));
+                }
+            }
+        }
         self.revision += 1;
     }
 
-    /// Turns a prop by `degrees` (a disc has no heading).
-    pub fn turn(&mut self, item: Item, degrees: f64) {
-        if let Item::Prop(i) = item {
-            if i < self.edits.props.len() {
-                self.checkpoint();
-                let prop = &mut self.edits.props[i];
-                prop.yaw = (prop.yaw + degrees).rem_euclid(360.0);
+    /// Moves every coordinate of a version 2 `item` by `(de, dn)`.
+    fn shift(&mut self, item: Item, by: (f64, f64)) {
+        let at = |e: &mut f64, n: &mut f64| (*e, *n) = (*e + by.0, *n + by.1);
+        let edits = &mut self.edits;
+        match item {
+            Item::Building(i) => {
+                if let Some(b) = edits.building_edits.get_mut(i) {
+                    at(&mut b.e, &mut b.n);
+                    b.to.iter_mut().for_each(|p| shift(p, by));
+                }
             }
+            Item::BuildingAdd(i) => _ = edits.building_adds.get_mut(i).map(|b| at(&mut b.e, &mut b.n)),
+            Item::Tree(i) => {
+                if let Some(t) = edits.tree_edits.get_mut(i) {
+                    at(&mut t.e, &mut t.n);
+                    t.to.iter_mut().for_each(|p| shift(p, by));
+                }
+            }
+            Item::TreeAdd(i) => _ = edits.tree_adds.get_mut(i).map(|t| at(&mut t.e, &mut t.n)),
+            Item::Hedge(i) => _ = edits.hedges.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
+            Item::Patch(i) => _ = edits.patches.get_mut(i).map(|h| h.polygon.iter_mut().for_each(|p| shift(p, by))),
+            Item::Prop(_) | Item::Remove(_) => {}
+        }
+    }
+
+    /// Turns a prop or a building by `degrees` (the rest have no heading; a building override without a `yaw` starts at 0).
+    pub fn turn(&mut self, item: Item, degrees: f64) {
+        let ok = match item {
+            Item::Prop(i) => i < self.edits.props.len(),
+            Item::BuildingAdd(i) => i < self.edits.building_adds.len(),
+            Item::Building(i) => i < self.edits.building_edits.len(),
+            _ => false,
+        };
+        if !ok {
+            return;
+        }
+        self.checkpoint();
+        let turned = |yaw: f64| (yaw + degrees).rem_euclid(360.0);
+        match item {
+            Item::Prop(i) => self.edits.props[i].yaw = turned(self.edits.props[i].yaw),
+            Item::BuildingAdd(i) => self.edits.building_adds[i].yaw = turned(self.edits.building_adds[i].yaw),
+            Item::Building(i) => {
+                let b = &mut self.edits.building_edits[i];
+                b.yaw = Some(turned(b.yaw.unwrap_or(0.)));
+            }
+            _ => {}
         }
     }
 
@@ -111,6 +196,12 @@ impl Doc {
         match item {
             Item::Prop(i) if i < self.edits.props.len() => _ = self.edits.props.remove(i),
             Item::Remove(i) if i < self.edits.remove.len() => _ = self.edits.remove.remove(i),
+            Item::Building(i) if i < self.edits.building_edits.len() => _ = self.edits.building_edits.remove(i),
+            Item::BuildingAdd(i) if i < self.edits.building_adds.len() => _ = self.edits.building_adds.remove(i),
+            Item::Tree(i) if i < self.edits.tree_edits.len() => _ = self.edits.tree_edits.remove(i),
+            Item::TreeAdd(i) if i < self.edits.tree_adds.len() => _ = self.edits.tree_adds.remove(i),
+            Item::Hedge(i) if i < self.edits.hedges.len() => _ = self.edits.hedges.remove(i),
+            Item::Patch(i) if i < self.edits.patches.len() => _ = self.edits.patches.remove(i),
             _ => {}
         }
     }
@@ -120,6 +211,12 @@ impl Doc {
         match item {
             Item::Prop(i) => self.edits.props.get(i).map(|p| (p.e, p.n)),
             Item::Remove(i) => self.edits.remove.get(i).map(|r| (r.e, r.n)),
+            Item::Building(i) => self.edits.building_edits.get(i).map(|b| (b.e, b.n)),
+            Item::BuildingAdd(i) => self.edits.building_adds.get(i).map(|b| (b.e, b.n)),
+            Item::Tree(i) => self.edits.tree_edits.get(i).map(|t| (t.e, t.n)),
+            Item::TreeAdd(i) => self.edits.tree_adds.get(i).map(|t| (t.e, t.n)),
+            Item::Hedge(i) => self.edits.hedges.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
+            Item::Patch(i) => self.edits.patches.get(i).and_then(|p| centroid(&p.polygon)),
         }
     }
 
@@ -130,7 +227,16 @@ impl Doc {
 
     /// Every item, props first.
     pub fn items(&self) -> impl Iterator<Item = Item> {
-        (0..self.edits.props.len()).map(Item::Prop).chain((0..self.edits.remove.len()).map(Item::Remove))
+        let e = &self.edits;
+        (0..e.props.len())
+            .map(Item::Prop)
+            .chain((0..e.remove.len()).map(Item::Remove))
+            .chain((0..e.building_edits.len()).map(Item::Building))
+            .chain((0..e.building_adds.len()).map(Item::BuildingAdd))
+            .chain((0..e.tree_edits.len()).map(Item::Tree))
+            .chain((0..e.tree_adds.len()).map(Item::TreeAdd))
+            .chain((0..e.hedges.len()).map(Item::Hedge))
+            .chain((0..e.patches.len()).map(Item::Patch))
     }
 }
 
@@ -217,6 +323,44 @@ mod tests {
         }
         assert!(doc.undo());
         assert_eq!(doc.position(item), Some((1.0, 2.0)));
+    }
+
+    #[test]
+    fn version_2_entries_select_move_copy_delete_and_undo_and_survive_a_save() {
+        let edits = Edits::from_json(
+            r#"{"version": 2,
+            "building_edits": [{"e": 1, "n": 2, "to": [11, 12], "roof": "metal"}],
+            "building_adds": [{"e": 5, "n": 5, "yaw": 350}],
+            "tree_edits": [{"e": 3, "n": 3, "species": "oak"}],
+            "tree_adds": [{"e": 4, "n": 4, "kind": "conifer"}],
+            "hedges": [{"line": [[0, 0], [10, 0]], "type": "beech"}],
+            "patches": [{"polygon": [[0, 0], [4, 0], [4, 4], [0, 4]], "ground": "lawn"}]}"#,
+        )
+        .unwrap();
+        let mut doc = Doc::new(edits);
+        assert_eq!(doc.items().count(), 6);
+        doc.checkpoint();
+        doc.move_to(Item::Building(0), 2., 3.);
+        assert_eq!(doc.edits.building_edits[0].to, Some([12., 13.]));
+        doc.move_to(Item::Hedge(0), 100., 50.);
+        assert_eq!(doc.edits.hedges[0].line, [[100., 50.], [110., 50.]]);
+        doc.move_to(Item::Patch(0), 12., 12.);
+        assert_eq!(doc.position(Item::Patch(0)), Some((12., 12.)));
+        doc.turn(Item::BuildingAdd(0), 15.);
+        assert_eq!(doc.edits.building_adds[0].yaw, 5.);
+        doc.turn(Item::Tree(0), 15.);
+        let copy = doc.duplicate(Item::Hedge(0), (0., 2.)).unwrap();
+        assert_eq!((copy, doc.edits.hedges.len(), doc.edits.hedges[1].kind.as_str()), (Item::Hedge(1), 2, "beech"));
+        assert_eq!(doc.edits.hedges[1].line[0], [100., 52.]);
+        doc.delete(Item::TreeAdd(0));
+        doc.delete(Item::Tree(0));
+        assert!(!doc.has(Item::Tree(0)) && doc.items().count() == 5);
+        // Saved and loaded again, nothing is dropped.
+        let back = Edits::from_json(&doc.edits.to_json()).unwrap();
+        assert_eq!(back, doc.edits);
+        while doc.undo() {}
+        assert_eq!(doc.edits.building_edits[0].to, Some([11., 12.]));
+        assert_eq!((doc.edits.tree_adds.len(), doc.edits.hedges.len()), (1, 1));
     }
 
     #[test]

@@ -79,6 +79,30 @@ fn describe(editor: &Editor, item: Item) -> String {
             let r = &edits.remove[i];
             format!("remove {} r{:.1}  {:.1}, {:.1}", classes(&r.what), r.r, r.e, r.n)
         }
+        Item::Building(i) => {
+            let b = &edits.building_edits[i];
+            format!("building {}  {:.1}, {:.1}", if b.remove { "removal" } else { "edit" }, b.e, b.n)
+        }
+        Item::BuildingAdd(i) => {
+            let b = &edits.building_adds[i];
+            format!("new building {:.1}, {:.1}  {:.0}°", b.e, b.n, b.yaw)
+        }
+        Item::Tree(i) => {
+            let t = &edits.tree_edits[i];
+            format!("tree {}  {:.1}, {:.1}", if t.remove { "removal" } else { "edit" }, t.e, t.n)
+        }
+        Item::TreeAdd(i) => {
+            let t = &edits.tree_adds[i];
+            format!("new {:?} {:.1}, {:.1}", t.kind, t.e, t.n).to_lowercase()
+        }
+        Item::Hedge(i) => {
+            let h = &edits.hedges[i];
+            format!("hedge {} {} points", if h.kind.is_empty() { "-" } else { h.kind.as_str() }, h.line.len())
+        }
+        Item::Patch(i) => {
+            let p = &edits.patches[i];
+            format!("patch {:?} {} points", p.ground, p.polygon.len()).to_lowercase()
+        }
     }
 }
 
@@ -301,6 +325,7 @@ impl Editor {
                         if selected { SELECTED } else { REMOVE },
                     );
                 }
+                _ => self.draw_v2(painter, item, selected),
             }
         }
         let Some(hit) = self.hover.filter(|_| self.pointer.is_some()) else { return };
@@ -317,6 +342,103 @@ impl Editor {
                 self.draw_disc(painter, (e, n), self.disc_radius, &self.disc_classes.clone(), colour);
             }
             Tool::Select => {}
+        }
+    }
+
+    /// A polyline on the ground (map points), each stretch cut every 3 m to follow it; closed joins the ends.
+    fn draw_ground_line(&mut self, painter: &Painter, points: &[[f64; 2]], closed: bool, stroke: Stroke) {
+        let count = if closed { points.len() } else { points.len().saturating_sub(1) };
+        let mut line: Vec<Option<Pos2>> = Vec::new();
+        for k in 0..count {
+            let (a, b) = (points[k], points[(k + 1) % points.len()]);
+            let parts = ((b[0] - a[0]).hypot(b[1] - a[1]) / 3.0).ceil().max(1.0) as usize;
+            for j in 0..=parts {
+                let t = j as f64 / parts as f64;
+                let (pe, pn) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+                let (x, z) = self.frame.local(pe, pn);
+                let y = self.ground_y(pe, pn) + 0.2;
+                line.push(self.screen(Vec3::new(x, y, z)).map(|(p, _)| p));
+            }
+        }
+        for pair in line.windows(2) {
+            if let [Some(a), Some(b)] = pair {
+                painter.line_segment([*a, *b], stroke);
+            }
+        }
+    }
+
+    /// A marker dot with a label at a map position.
+    fn draw_dot(&mut self, painter: &Painter, (e, n): (f64, f64), colour: Color32, text: &str) {
+        let (x, z) = self.frame.local(e, n);
+        let p = Vec3::new(x, self.ground_y(e, n) + 0.3, z);
+        if let Some((at, _)) = self.screen(p) {
+            painter.circle_filled(at, 4.0, colour);
+            if self.view.is_some_and(|v| p.distance(v.eye) < LABELLED * 2.0) {
+                painter.text(at + egui::vec2(6.0, -4.0), Align2::LEFT_BOTTOM, text, FontId::proportional(11.0), colour);
+            }
+        }
+    }
+
+    /// The version 2 entries as overlay markers: a building's outline (or a dot where an override looks for one), a
+    /// tree's dot, a hedge's line, a patch's polygon.
+    fn draw_v2(&mut self, painter: &Painter, item: Item, selected: bool) {
+        let pick = |colour: Color32| if selected { SELECTED } else { colour };
+        let stroke = |colour: Color32| Stroke::new(2.0, pick(colour));
+        let (green, orange, blue) =
+            (Color32::from_rgb(70, 200, 90), Color32::from_rgb(255, 150, 40), Color32::from_rgb(90, 160, 255));
+        let rect = |e: f64, n: f64, yaw: f64, [w, d]: [f64; 2]| -> Vec<[f64; 2]> {
+            corners(yaw, d, w).iter().map(|c| [e + f64::from(c.x), n + f64::from(c.y)]).collect()
+        };
+        match item {
+            Item::Building(i) => {
+                let b = self.doc.edits.building_edits[i].clone();
+                let colour = if b.remove { REMOVE } else { orange };
+                let label = if b.remove { "remove building" } else { "building" };
+                self.draw_dot(painter, (b.e, b.n), pick(colour), label);
+                if let (Some(to), true) = (b.to, !b.remove) {
+                    self.draw_ground_line(painter, &[[b.e, b.n], to], false, stroke(colour));
+                }
+                if let Some(size) = b.size {
+                    let c = b.to.unwrap_or([b.e, b.n]);
+                    self.draw_ground_line(painter, &rect(c[0], c[1], b.yaw.unwrap_or(0.0), size), true, stroke(colour));
+                }
+            }
+            Item::BuildingAdd(i) => {
+                let b = self.doc.edits.building_adds[i].clone();
+                let outline = rect(b.e, b.n, b.yaw, b.size.unwrap_or([10.0, 8.0]));
+                self.draw_ground_line(painter, &outline, true, stroke(green));
+                self.draw_dot(painter, (b.e, b.n), pick(green), "new building");
+            }
+            Item::Tree(i) => {
+                let t = self.doc.edits.tree_edits[i].clone();
+                let label = match (&t.species, t.remove) {
+                    (_, true) => "remove tree".to_owned(),
+                    (Some(s), _) => format!("tree: {s}"),
+                    _ => "tree".to_owned(),
+                };
+                self.draw_dot(painter, (t.e, t.n), pick(if t.remove { REMOVE } else { orange }), &label);
+            }
+            Item::TreeAdd(i) => {
+                let t = self.doc.edits.tree_adds[i].clone();
+                let label =
+                    format!("new {:?}{}", t.kind, t.species.as_deref().map_or(String::new(), |s| format!(": {s}")));
+                self.draw_dot(painter, (t.e, t.n), pick(green), &label.to_lowercase());
+            }
+            Item::Hedge(i) => {
+                let h = self.doc.edits.hedges[i].clone();
+                self.draw_ground_line(painter, &h.line, false, Stroke::new(3.0, pick(green)));
+                if let Some(p) = h.line.first() {
+                    self.draw_dot(painter, (p[0], p[1]), pick(green), &format!("hedge {}", h.kind));
+                }
+            }
+            Item::Patch(i) => {
+                let p = self.doc.edits.patches[i].clone();
+                self.draw_ground_line(painter, &p.polygon, true, stroke(blue));
+                if let Some(c) = self.doc.position(item) {
+                    self.draw_dot(painter, c, pick(blue), &format!("{:?}", p.ground).to_lowercase());
+                }
+            }
+            Item::Prop(_) | Item::Remove(_) => {}
         }
     }
 
