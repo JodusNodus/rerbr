@@ -51,8 +51,11 @@ const TOLERANCE: f64 = 0.0035;
 /// Columns beyond the chamfer's foot, as shares of the way to the band's edge.
 const OUTSIDE: [f64; 4] = [0.12, 0.28, 0.55, 1.];
 
+/// The band's smoothing along each column (LiDAR noise of the lanes), the Gaussian's sigma, metres.
+const ALONG: f64 = 4.;
+
 /// The unevenness asked for by default, m/km: an old minor road's.
-pub const ROUGH: f64 = 2.0;
+pub const ROUGH: f64 = 1.0;
 
 /// What the build asks of the asphalt.
 pub struct Spec {
@@ -239,6 +242,9 @@ impl Pavement {
 }
 
 impl Layout for Pavement {
+    fn sigma(&self) -> f64 {
+        ALONG
+    }
     fn offsets(&self, s: f64, left: f64, right: f64) -> [f64; COLUMNS] {
         let (lo, hi) = self.strip(s, left, right);
         let [wr, wl] = self.widths(s);

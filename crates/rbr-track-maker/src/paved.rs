@@ -168,10 +168,14 @@ pub fn along(cloud: &Cloud, line: &Line) -> Vec<Strip> {
         .collect()
 }
 
-/// The strips' edges are smoothed along the road: a running median over this many stations, then a Gaussian of this
-/// sigma, metres.
-const MEDIAN: usize = 11;
-const SIGMA: f64 = 4.;
+/// The road's width and its middle's offset from the line are smoothed apart, each by a running median over this many
+/// stations and then a Gaussian of this sigma, metres: the width over tens of metres (the lane's edges run as smooth
+/// curves, not station to station), the middle (the line off the road's middle) a little shorter. Real changes (a mouth,
+/// a step of a lane) pass as the same ramps over the sigma.
+const MEDIAN_WIDTH: usize = 31;
+const SIGMA_WIDTH: f64 = 15.;
+const MEDIAN_MIDDLE: usize = 21;
+const SIGMA_MIDDLE: f64 = 8.;
 /// The driveline's wheel tracks (0.75 m either side) stay on the road: it reaches this far each side of the line, and
 /// is at least [`NARROWEST_ROAD`] wide, so a car always fits.
 const WHEELS: f64 = 1.;
@@ -181,13 +185,16 @@ pub const NARROWEST_ROAD: f64 = 2.8;
 /// the road; where none were found the edges' medians over the whole stretch.
 pub fn extents(strips: &[Strip]) -> [Vec<f64>; 2] {
     let trimmed = trim_bulges(strips);
-    let side = |k: usize| -> Vec<f64> {
-        let found: Vec<Option<f64>> = trimmed.iter().map(|e| e[k]).collect();
+    let series = |f: &dyn Fn(f64, f64) -> f64, median: usize, sigma: f64, default: f64| {
+        let found: Vec<Option<f64>> = trimmed.iter().map(|e| e[0].zip(e[1]).map(|(r, l)| f(r, l))).collect();
         let mut known: Vec<f64> = found.iter().flatten().copied().collect();
-        let fallback = if known.is_empty() { [-2.25, 2.25][k] } else { quantile(&mut known, 0.5) };
-        smoothed(&found, fallback, MEDIAN, SIGMA)
+        let fallback = if known.is_empty() { default } else { quantile(&mut known, 0.5) };
+        smoothed(&found, fallback, median, sigma)
     };
-    let (mut right, mut left) = (side(0), side(1));
+    let width = series(&|r, l| l - r, MEDIAN_WIDTH, SIGMA_WIDTH, 4.5);
+    let middle = series(&|r, l| (l + r) / 2., MEDIAN_MIDDLE, SIGMA_MIDDLE, 0.);
+    let (mut right, mut left): (Vec<f64>, Vec<f64>) =
+        width.iter().zip(&middle).map(|(w, m)| (m - w / 2., m + w / 2.)).unzip();
     for (lo, hi) in right.iter_mut().zip(&mut left) {
         (*lo, *hi) = (lo.min(-WHEELS), hi.max(WHEELS));
         let grow = ((NARROWEST_ROAD - (*hi - *lo)) / 2.).max(0.);

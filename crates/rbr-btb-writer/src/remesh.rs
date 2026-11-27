@@ -126,6 +126,10 @@ pub trait Layout: Sync {
     fn allowance(&self, width: f64, _offset: f64) -> f64 {
         ACROSS_SLOPE * width + STEP_UP
     }
+    /// The Gaussian sigma of the smoothing along each column, metres.
+    fn sigma(&self) -> f64 {
+        SIGMA
+    }
     /// How far the written faces' chords may lie from the heights, metres.
     fn tolerance(&self) -> f64 {
         TOL_HEIGHT
@@ -240,7 +244,8 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
     let missing = raw.iter().flatten().filter(|r| r.is_none()).count();
 
     // Each column smoothed along the road.
-    let span = (3.0 * SIGMA / FINE).ceil() as usize;
+    let sigma = layout.map_or(SIGMA, |l| l.sigma());
+    let span = (3.0 * sigma / FINE).ceil() as usize;
     let mut heights = vec![[None; COLUMNS]; n];
     for i in 0..n {
         for j in 0..COLUMNS {
@@ -251,7 +256,7 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
             for m in i.saturating_sub(span)..=(i + span).min(n - 1) {
                 let Some((z, ..)) = raw[m][j] else { continue };
                 let x = sections[m].s - sections[i].s;
-                let w = (-0.5 * (x / SIGMA).powi(2)).exp();
+                let w = (-0.5 * (x / sigma).powi(2)).exp();
                 sw += w;
                 sx += w * x;
                 sxx += w * x * x;
