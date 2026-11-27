@@ -516,6 +516,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("off") => {}
         Some(other) => return Err(format!("--understorey: on or off, not {other}")),
     }
+    {
+        let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
+        let (kept, lone, bank) = crate::shrubs::tidy(std::mem::take(&mut placements), &plan, &bare);
+        eprintln!("shrubs: {lone} lone low shrubs in the open and {bank} fill shrubs on steep banks dropped");
+        placements = kept;
+    }
     let verge_grass = match a.verge_grass.as_deref() {
         None | Some("on") => true,
         Some("off") => false,
