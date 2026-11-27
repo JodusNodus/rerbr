@@ -57,6 +57,7 @@ pub mod props;
 pub mod road;
 pub mod rock;
 pub mod route;
+pub mod clearing;
 pub mod shrubs;
 pub mod species;
 pub mod sideroads;
