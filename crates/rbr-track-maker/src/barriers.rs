@@ -189,10 +189,10 @@ fn post(out: &mut Vec<Triangle>, p: P, height: f64, radius: f64) {
 }
 
 /// A point mapped on the paved strip's edge, or a little inside it (the fitted road and OSM disagree by a metre or
-/// two), is moved out to [`CLEARANCE`]; one deeper in is dropped.
-fn settle(p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64) -> Option<[f64; 2]> {
+/// two), is moved out to `min` m outside it; one deeper in is dropped.
+pub(crate) fn settle(p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64, min: f64) -> Option<[f64; 2]> {
     let c = clear(p[0], p[1]);
-    if c >= CLEARANCE {
+    if c >= min {
         return Some(p);
     }
     if c < -SNAP {
@@ -203,7 +203,7 @@ fn settle(p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64) -> Option<[f64; 2]> {
     if l < 1e-6 {
         return None;
     }
-    let k = (CLEARANCE - c) / l;
+    let k = (min - c) / l;
     Some([p[0] + g[0] * k, p[1] + g[1] * k])
 }
 
@@ -226,7 +226,7 @@ pub fn build(
         let points: Vec<Option<P>> = stations(&w.line, step)
             .into_iter()
             .map(|p| {
-                let p = settle(p, clear)?;
+                let p = settle(p, clear, CLEARANCE)?;
                 ground(p[0], p[1]).map(|z| [p[0], p[1], z])
             })
             .collect();

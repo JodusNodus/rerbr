@@ -35,6 +35,7 @@ pub mod paved;
 pub mod pmtiles;
 pub mod poles;
 pub mod profile;
+pub mod props;
 pub mod road;
 pub mod route;
 pub mod shrubs;
