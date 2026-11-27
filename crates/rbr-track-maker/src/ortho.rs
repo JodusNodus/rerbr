@@ -224,17 +224,67 @@ pub fn november_far(rgba: &mut [u8]) {
             p[k] = (f32::from(p[k]) + (t - f32::from(p[k])) * wood * FOREST_STRENGTH).round().clamp(0., 255.) as u8;
         }
     }
+    far_pasture_and_contrast(rgba);
+}
+
+/// Far pastures darker and greener ([`FAR_PASTURE`]), then the local contrast of the luminance raised by an unsharp mask of
+/// [`CONTRAST_RADIUS`] pixels and gain [`CONTRAST_GAIN`]: at 4 m/px the photo's woods, hedge lines and field edges are a few
+/// luminance steps, which the renderer's haze and ambient lift leave flat.
+fn far_pasture_and_contrast(rgba: &mut [u8]) {
+    let side = (rgba.len() as f64 / 4.).sqrt() as usize;
+    if side * side * 4 != rgba.len() {
+        return;
+    }
+    for p in rgba.chunks_exact_mut(4) {
+        let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+        let green = ramp(c[1] / c[0].max(1.), 1.0, 1.1) * ramp(c[1] / c[2].max(1.), 1.1, 1.3);
+        let w = green * FAR_PASTURE.0;
+        for k in 0..3 {
+            p[k] = (c[k] * (1. - w * (1. - FAR_PASTURE.1[k]))).round().clamp(0., 255.) as u8;
+        }
+    }
+    let luma: Vec<f32> = rgba
+        .chunks_exact(4)
+        .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
+        .collect();
+    let blur = box_blur(&luma, side, CONTRAST_RADIUS);
+    for ((p, &l), &b) in rgba.chunks_exact_mut(4).zip(&luma).zip(&blur) {
+        let gain = ((l + CONTRAST_GAIN * (l - b)) / l.max(1.)).clamp(0.5, 1.8);
+        (0..3).for_each(|k| p[k] = (f32::from(p[k]) * gain).round().clamp(0., 255.) as u8);
+    }
+}
+
+/// How far the far pastures go (strength, per-channel factor at full), and the unsharp mask.
+const FAR_PASTURE: (f32, [f32; 3]) = (1., [0.6, 0.72, 0.5]);
+const CONTRAST_RADIUS: usize = 4;
+const CONTRAST_GAIN: f32 = 1.4;
+
+/// Separable box blur of a square plane, edges clamped.
+fn box_blur(src: &[f32], side: usize, r: usize) -> Vec<f32> {
+    let pass = |src: &[f32], horizontal: bool| -> Vec<f32> {
+        let at = |line: usize, i: usize| if horizontal { line * side + i } else { i * side + line };
+        let mut out = vec![0.; src.len()];
+        for line in 0..side {
+            for i in 0..side {
+                let (lo, hi) = (i.saturating_sub(r), (i + r).min(side - 1));
+                let sum: f32 = (lo..=hi).map(|j| src[at(line, j)]).sum();
+                out[at(line, i)] = sum / (hi - lo + 1) as f32;
+            }
+        }
+        out
+    };
+    pass(&pass(src, true), false)
 }
 
 /// Far woods, November: the summer photo's forest (dark, green-teal: luminance under 65-90, green over red by 1.05-1.2, blue not under red) as
 /// the video's dark mixed forest, a warm brown-green (the renderer's haze adds the blue back), conifer (under 45) darker
 /// and cooler. Luminance `a + b l` of the graded pixel's, so the photo's mottle stays; the share of the way is
 /// [`FOREST_STRENGTH`].
-const FOREST: [f32; 3] = [1.12, 1.0, 0.55];
-const CONIFER: [f32; 3] = [0.9, 1.0, 0.72];
-const FOREST_LUMA: (f32, f32) = (5., 0.45);
-const CONIFER_LUMA: (f32, f32) = (3., 0.3);
-const FOREST_STRENGTH: f32 = 0.9;
+const FOREST: [f32; 3] = [1.2, 1.0, 0.45];
+const CONIFER: [f32; 3] = [0.85, 1.0, 0.85];
+const FOREST_LUMA: (f32, f32) = (2., 0.28);
+const CONIFER_LUMA: (f32, f32) = (1., 0.18);
+const FOREST_STRENGTH: f32 = 1.0;
 
 /// How much a photo pixel is forest, and how much of that conifer (0 to 1 each).
 fn forest_weights(p: &[u8]) -> (f32, f32) {
