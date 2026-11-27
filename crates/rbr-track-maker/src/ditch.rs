@@ -32,22 +32,22 @@ const BIN: f64 = 16.;
 const INSIDE: f64 = 0.3;
 
 /// Segments of the line binned in plan.
-struct Frame<'a> {
+pub(crate) struct Frame<'a> {
     line: &'a Line,
     bins: HashMap<(i64, i64), Vec<usize>>,
 }
 
 /// Where a point lies by the line: arc length, signed offset (left of travel positive), and the segment with the
 /// share along it.
-struct Place {
-    s: f64,
-    offset: f64,
-    segment: usize,
-    t: f64,
+pub(crate) struct Place {
+    pub s: f64,
+    pub offset: f64,
+    pub segment: usize,
+    pub t: f64,
 }
 
 impl<'a> Frame<'a> {
-    fn new(line: &'a Line) -> Self {
+    pub(crate) fn new(line: &'a Line) -> Self {
         let bin = |v: f64| (v / BIN).floor() as i64;
         let mut bins: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
         for (i, w) in line.points.windows(2).enumerate() {
@@ -60,7 +60,7 @@ impl<'a> Frame<'a> {
         Frame { line, bins }
     }
 
-    fn locate(&self, x: f64, y: f64) -> Option<Place> {
+    pub(crate) fn locate(&self, x: f64, y: f64) -> Option<Place> {
         let bin = |v: f64| (v / BIN).floor() as i64;
         let (mut best, mut found) = (f64::MAX, None);
         for bx in bin(x) - 1..=bin(x) + 1 {
@@ -100,7 +100,7 @@ pub struct Ditch<'a> {
     cells: [Vec<f32>; 2],
 }
 
-fn median(values: &mut [f32]) -> f32 {
+pub(crate) fn median(values: &mut [f32]) -> f32 {
     values.sort_by(f32::total_cmp);
     values[values.len() / 2]
 }

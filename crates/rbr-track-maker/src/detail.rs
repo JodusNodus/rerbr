@@ -97,10 +97,16 @@ fn rock_share(cos: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
-/// The face's layer coordinates (metres about `origin`, a multiple of the period) and weights.
-pub fn corners(t: &Triangle, origin: [f64; 2]) -> Corners {
+/// A face the LiDAR shows as rock takes the rock whatever its slope here (the terrain is smoother than the cutting)
+/// once it is at least this steep, degrees.
+const ROCK_MIN: f64 = 20.;
+
+/// The face's layer coordinates (metres about `origin`, a multiple of the period) and weights; `rock` (0 to 1) is
+/// the share of rock the LiDAR's faces ask for.
+pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64) -> Corners {
     let n = t.normal();
-    let share = rock_share(n[2]);
+    let slope = n[2].abs().clamp(0., 1.).acos().to_degrees();
+    let share = rock_share(n[2]).max(if slope >= ROCK_MIN { rock } else { 0. });
     // A steep face: the vertical plane facing it most (x or y), else the ground plane.
     let steep = share > 0.;
     let across_x = n[0].abs() > n[1].abs();
@@ -137,7 +143,7 @@ mod tests {
             normal: [[0., 0., 1.]; 3],
             material: None,
         };
-        let c = corners(&flat, [0., 0.]);
+        let c = corners(&flat, [0., 0.], 0.);
         assert_eq!(c.uv[1], [11., 20.]);
         assert_eq!(c.weights[0], [0, 0, 0]);
         let wall = Triangle {
@@ -146,7 +152,7 @@ mod tests {
             normal: [[1., 0., 0.]; 3],
             material: None,
         };
-        let c = corners(&wall, [0., 0.]);
+        let c = corners(&wall, [0., 0.], 0.);
         assert_eq!(c.uv[2], [20., 6.]);
         assert_eq!(c.weights[0][0], 255);
     }
