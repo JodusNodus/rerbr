@@ -172,6 +172,10 @@ const LITTER: [f32; 3] = [0.92, 0.82, 0.50];
 const LITTER_LIFT: f32 = 1.15;
 /// Bare brown soil (banks, cuttings: sunlit tan in the summer photo) goes towards leaf litter and darker by this factor.
 const SOIL_DARKEN: f32 = 0.55;
+/// Green grass (the summer photo's: bright, a blue cast, about 0.86/1.06/0.82 of its luminance at 94/116/89) goes to the
+/// video's November pasture under overcast (44/57/30: 0.84/1.09/0.57) at [`GRASS_LEVEL`] of its luminance.
+const GRASS: [f32; 3] = [0.84, 1.09, 0.57];
+const GRASS_LEVEL: f32 = 0.6;
 /// The warm grey gravel a pale pixel goes towards, as multiples of its luminance.
 const GRAVEL: [f32; 3] = [1.06, 1.0, 0.88];
 
@@ -215,6 +219,10 @@ fn grade(rgba: &mut [u8], near: bool) {
             (0..3).for_each(|k| out[k] += (target[k] - out[k]) * w);
         };
         mix(&mut out, PASTURE.map(|m| m * luma * GREEN_LEVEL), straw);
+        // Grass: green over red and blue, after the straw went green (the straw's pasture joins it).
+        let green = ramp(out[1] / out[0].max(1.), 1.04, 1.12) * ramp(out[1] / out[2].max(1.), 1.1, 1.25);
+        let out_luma = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+        mix(&mut out, GRASS.map(|m| m * out_luma * GRASS_LEVEL), green);
         let lift = 1. + (LITTER_LIFT - 1.) * (1. - ramp(luma, 60., 150.));
         if near {
             mix(&mut out, LITTER.map(|m| m * luma * lift), shade * 0.75);
@@ -288,7 +296,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn straw_goes_green_shade_goes_brown_and_greys_stay() {
+    fn straw_goes_green_grass_darker_shade_brown_and_greys_stay() {
         let mut px = [170u8, 161, 150, 255, 30, 42, 42, 255, 120, 120, 118, 255, 110, 130, 60, 255].to_vec();
         november(&mut px);
         // Straw: green over red over blue.
@@ -303,7 +311,9 @@ mod tests {
         let mut dark = [60u8, 60, 60, 255];
         november(&mut dark);
         assert_eq!(&dark[..3], &[60, 60, 60]);
-        assert_eq!(&px[12..15], &[110, 130, 60]);
+        // Green grass goes darker and less blue (November pasture under overcast).
+        let g = &px[12..15];
+        assert!(g[1] < 100 && g[1] > g[0] && f32::from(g[1]) / f32::from(g[2]) > 1.8, "{g:?}");
     }
 
     #[test]
