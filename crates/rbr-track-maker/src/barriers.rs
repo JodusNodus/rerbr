@@ -83,6 +83,32 @@ pub fn rails_from_json(text: &str) -> Result<Vec<Rail>, String> {
         .collect()
 }
 
+/// The stations of the driveline (`points` with `at` its distance, `start` the route metre of `at` 0) between route metres `from`
+/// and `to`, each stepped out sideways (right of travel when `right`) until it is `min` m outside the paved strip.
+fn side_line(
+    (from, to, right): (f64, f64, bool),
+    points: &[[f64; 2]],
+    at: &[f64],
+    start: f64,
+    clear: &dyn Fn(f64, f64) -> f64,
+    min: f64,
+) -> Vec<[f64; 2]> {
+    (1..points.len().saturating_sub(1))
+        .filter(|&i| (from..=to).contains(&(at[i] + start)))
+        .filter_map(|i| {
+            let (a, b) = (points[i - 1], points[i + 1]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let (t, side) = ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], if right { -1. } else { 1. });
+            let out = [-t[1] * side, t[0] * side];
+            let p = points[i];
+            (0..48)
+                .map(|k| f64::from(k) * 0.25)
+                .find(|k| clear(p[0] + out[0] * k, p[1] + out[1] * k) >= min)
+                .map(|k| [p[0] + out[0] * k, p[1] + out[1] * k])
+        })
+        .collect()
+}
+
 /// The rails as guard rail ways: each station of the driveline (`points` with `at` its distance, `from` the route metre of
 /// `at` 0) between a rail's ends is stepped out sideways until it is [`RAIL_CLEARANCE`] m outside the paved strip.
 pub fn rail_ways(
@@ -95,24 +121,112 @@ pub fn rail_ways(
     rails
         .iter()
         .map(|r| {
-            let line = (1..points.len().saturating_sub(1))
-                .filter(|&i| (r.from..=r.to).contains(&(at[i] + from)))
-                .filter_map(|i| {
-                    let (a, b) = (points[i - 1], points[i + 1]);
-                    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
-                    let (t, side) = ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], if r.right { -1. } else { 1. });
-                    let out = [-t[1] * side, t[0] * side];
-                    let p = points[i];
-                    (0..48)
-                        .map(|k| f64::from(k) * 0.25)
-                        .find(|k| clear(p[0] + out[0] * k, p[1] + out[1] * k) >= RAIL_CLEARANCE)
-                        .map(|k| [p[0] + out[0] * k, p[1] + out[1] * k])
-                })
-                .collect();
+            let line = side_line((r.from, r.to, r.right), points, at, from, clear, RAIL_CLEARANCE);
             (*r, Way { id: 0, kind: Barrier::GuardRail, line, height: None })
         })
         .filter(|(_, w)| w.line.len() >= 2)
         .collect()
+}
+
+/// A pasture fence read off the video (`--fences`): route metres `from` to `to` on one side of the travel direction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fence {
+    pub from: f64,
+    pub to: f64,
+    pub right: bool,
+    pub concrete: bool,
+}
+
+/// A hand-listed fence stands at least this far (m) outside the paved strip.
+pub const FENCE_CLEARANCE: f64 = 1.2;
+/// Posts stand about this far (m) apart, none within [`SIDE_ROAD_GAP`] m of a side road's stub.
+pub const POST_STEP: f64 = 3.5;
+pub const SIDE_ROAD_GAP: f64 = 6.;
+const POST_HEIGHT: f64 = 1.2;
+const PASTURE_WIRES: [f64; 3] = [0.4, 0.75, 1.1];
+
+/// The fences of `{"fences":[{"from":M,"to":M,"side":"left|right","posts":"wood|concrete"}]}`.
+pub fn fences_from_json(text: &str) -> Result<Vec<Fence>, String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    json["fences"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let right = match f["side"].as_str() {
+                Some("right") => true,
+                Some("left") => false,
+                _ => return Err(format!("fence {f}: side must be left or right")),
+            };
+            let concrete = match f["posts"].as_str() {
+                None | Some("wood") => false,
+                Some("concrete") => true,
+                _ => return Err(format!("fence {f}: posts must be wood or concrete")),
+            };
+            match (f["from"].as_f64(), f["to"].as_f64()) {
+                (Some(from), Some(to)) if to > from => Ok(Fence { from, to, right, concrete }),
+                _ => Err(format!("fence {f}: needs from < to in route metres")),
+            }
+        })
+        .collect()
+}
+
+/// Each fence's line along the driveline ([`FENCE_CLEARANCE`] m outside the paved strip), as [`rail_ways`] steps rails.
+pub fn fence_lines(
+    fences: &[Fence],
+    points: &[[f64; 2]],
+    at: &[f64],
+    from: f64,
+    clear: &dyn Fn(f64, f64) -> f64,
+) -> Vec<(Fence, Vec<[f64; 2]>)> {
+    fences
+        .iter()
+        .map(|f| (*f, side_line((f.from, f.to, f.right), points, at, from, clear, FENCE_CLEARANCE)))
+        .filter(|(_, l)| l.len() >= 2)
+        .collect()
+}
+
+/// Post-and-wire fences along `lines`: a post every [`POST_STEP`] m (none where `skip` says so) and three wires between
+/// neighbouring posts, in `post` and `steel`; posts within [`COLLIDE_REACH`] m of the driveline (`reach`) collide, wires never.
+pub fn pasture(
+    lines: &[Vec<[f64; 2]>],
+    concrete: bool,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    reach: &dyn Fn(f64, f64) -> f64,
+    skip: &dyn Fn([f64; 2]) -> bool,
+    wall: u32,
+) -> Drawn {
+    let (radius, half) = if concrete { (0.071, 0.05) } else { (0.064, 0.045) };
+    let mut out = Drawn::default();
+    for line in lines {
+        let posts: Vec<Option<P>> = stations(line, POST_STEP)
+            .into_iter()
+            .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
+            .collect();
+        for p in posts.iter().flatten() {
+            tube(
+                &mut out.post,
+                [p[0], p[1], p[2] - 0.15],
+                [p[0], p[1], p[2] + POST_HEIGHT],
+                radius,
+                radius,
+                4,
+                true,
+                None,
+            );
+            if reach(p[0], p[1]) <= COLLIDE_REACH {
+                let (a, b) = ([p[0] - half, p[1]], [p[0] + half, p[1]]);
+                prism(&mut out.collision, a, b, [p[2] - 0.1; 2], [p[2] + POST_HEIGHT; 2], half, Some(wall));
+            }
+        }
+        for s in posts.windows(2) {
+            let (Some(a), Some(b)) = (s[0], s[1]) else { continue };
+            for h in PASTURE_WIRES {
+                tube(&mut out.steel, [a[0], a[1], a[2] + h], [b[0], b[1], b[2] + h], 0.006, 0.006, 3, false, None);
+            }
+        }
+    }
+    out
 }
 
 type Segments = HashMap<(i64, i64), Vec<(usize, [f64; 2], [f64; 2])>>;
@@ -518,6 +632,33 @@ mod tests {
         let line = &ways[0].1.line;
         assert!(line.iter().all(|p| p[1] < -4.1 && p[1] > -4.5), "{line:?}");
         assert_eq!((line.first().unwrap()[0], line.last().unwrap()[0]), (10., 30.));
+    }
+
+    #[test]
+    fn a_fence_list_reads_and_posts_stand_every_3_5_m_off_the_strip_skipping_side_roads() {
+        let fences = fences_from_json(
+            r#"{"fences":[{"from":10,"to":40,"side":"left","posts":"concrete"},{"from":0,"to":9,"side":"right"}]}"#,
+        )
+        .unwrap();
+        assert!(fences[0].concrete && !fences[0].right && !fences[1].concrete && fences[1].right);
+        assert!(fences_from_json(r#"{"fences":[{"from":1,"to":9,"side":"left","posts":"steel"}]}"#).is_err());
+        assert!(fences_from_json(r#"{"fences":[{"from":9,"to":3,"side":"left"}]}"#).is_err());
+        let points: Vec<[f64; 2]> = (0..50).map(|i| [f64::from(i), 0.]).collect();
+        let at: Vec<f64> = (0..50).map(f64::from).collect();
+        let clear = |_: f64, n: f64| n.abs() - 3.;
+        let lines = fence_lines(&fences, &points, &at, 0., &clear);
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].1.iter().all(|p| p[1] > 4.1 && p[1] < 4.5), "{:?}", lines[0].1);
+        let line = vec![lines[0].1.clone()];
+        let all = pasture(&line, true, &flat, &|_, _| 5., &|_| false, 7);
+        let xs = stations(&line[0], POST_STEP);
+        assert!(xs.windows(2).all(|w| (w[1][0] - w[0][0]) > 3. && (w[1][0] - w[0][0]) <= POST_STEP + 1e-9));
+        assert_eq!(all.post.len(), xs.len() * 16, "a capped 4-sided post is 16 faces");
+        assert_eq!(all.steel.len(), (xs.len() - 1) * 3 * 6);
+        assert_eq!(all.collision.len(), xs.len() * 6);
+        let gap = pasture(&line, true, &flat, &|_, _| 50., &|p| (p[0] - 25.).abs() < SIDE_ROAD_GAP, 7);
+        assert!(gap.collision.is_empty());
+        assert!(gap.post.len() < all.post.len() && gap.steel.len() < all.steel.len());
     }
 
     #[test]
