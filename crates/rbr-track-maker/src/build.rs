@@ -25,6 +25,7 @@ use crate::look;
 use crate::osm;
 use crate::osmroads::SideRoad;
 use crate::poles;
+use crate::propmodel;
 use crate::props;
 use crate::road;
 use crate::rock;
@@ -131,6 +132,8 @@ pub struct Input<'a> {
     pub fences: &'a [barriers::Fence],
     /// Signs, furniture and chevron boards, `None` for none.
     pub props: Option<&'a props::Input>,
+    /// Library models to place (`propmodel`): the library and where each stands. Temporary test hook (`--model-test`).
+    pub model_props: Option<(&'a propmodel::Models, &'a [propmodel::Placed])>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
     pub side_roads: &'a [SideRoad],
     /// Gravel yards, farm drives and dirt tracks (`yards`): their ground triangles take a loose surface id.
@@ -1286,6 +1289,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         })
         .collect();
     let street = input.props.map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id));
+    let model_props = input.model_props.map(|(models, placed)| {
+        let near: Vec<propmodel::Placed> =
+            placed.iter().filter(|p| nearest(&road_line, p.e, p.n).0 <= propmodel::DRAW_REACH).cloned().collect();
+        propmodel::draw(
+            models,
+            &near,
+            &propmodel::Context {
+                ground: input.bare.unwrap_or(input.ground),
+                clear: &|e, n| clearance(&road_line, &shift_line, e, n),
+                reach: &|e, n| nearest(&road_line, e, n).0,
+                wall: ground_id,
+            },
+        )
+    });
     let mut walls: Vec<Triangle> = decks
         .iter()
         .flat_map(|d| d.collision.iter().copied())
@@ -1294,6 +1311,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .chain(listed_rails.iter().flat_map(|f| f.collision.iter().copied()))
         .chain(pasture.iter().flat_map(|f| f.collision.iter().copied()))
         .chain(street.iter().flat_map(|p| p.collision.iter().copied()))
+        .chain(model_props.iter().flat_map(|p| p.collision.iter().copied()))
         .chain(stubs.collision.iter().copied())
         .chain(gutters.collision.iter().copied())
         .collect();
@@ -1788,6 +1806,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             pasture[0].collision.len() + pasture[1].collision.len()
         ));
     }
+    if let Some(m) = &model_props {
+        let n = propmodel::write(&m.pieces, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
+        drawn_triangles += n;
+        for (id, why) in &m.skipped {
+            control.say(&format!("library model {id} left out: {why}"));
+        }
+        control.say(&format!("library models: {} placed: {n} triangles, {} collision", m.placed, m.collision.len()));
+    }
     if let Some(p) = &street {
         let pieces = [
             ("pwhite", PROP_WHITE, &p.white[..], 0),
@@ -1908,6 +1934,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "buildings": building_count, "building_triangles": building_triangles,
         "building_credit": (building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty())).then_some(crate::osm::CREDIT),
     });
+    if let Some(m) = model_props.as_ref().filter(|m| !m.credits.is_empty()) {
+        provenance["prop_credits"] = serde_json::json!(m
+            .credits
+            .iter()
+            .map(|c| serde_json::json!({"id": c.id, "licence": c.licence, "credit": c.credit, "url": c.url}))
+            .collect::<Vec<_>>());
+    }
     if let Some(tint) = road_tint {
         provenance["road_texture_tint"] = serde_json::json!(tint);
     }
@@ -2072,6 +2105,7 @@ mod tests {
             rails: &[],
             fences: &[],
             props: None,
+            model_props: None,
             side_roads: &[],
             yards: None,
             verge_grass: false,

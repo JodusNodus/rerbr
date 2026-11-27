@@ -40,6 +40,10 @@ LiDAR's ground returns show (darker in intensity than the verge): its width and 
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
 writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide. --props osm|FILE.json draws OSM's roadside nodes (village boards, give way, stop, benches, waste baskets, post boxes, bollards; Overpass, kept as DIR/osm/furniture_*.json) as signs and furniture, lamp heads on the --poles poles among 4+ buildings and, from the file's chevrons list (objects with s, the route distance in m, and turn, left or right), red and white chevron boards on the outside of those bends, and from its signs, markers, lamps and logs lists warning, regulatory and direction signs, white marker posts, lamp posts and log stacks at route distances; all 1 m or more off the paved strip, posts and boxes within 15 m of the road collide. --guardrails FILE.json draws guard rails (W-beam on posts, yellow where marked) from a hand list `{\"guardrails\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"yellow\":true}]}` read off the video, 1.2 m outside the paved strip, colliding within 15 m of the road. --fences FILE.json draws pasture fences (posts every 3.5 m, 1.2 m high, three wires) from a hand list `{\"fences\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"posts\":\"wood|concrete\"}]}` read off the video, 1.2 m outside the paved strip, none within 6 m of a side road's stub; posts within 15 m of the road collide, wires never. --osm-roads guide (default off; `paved` does only the strips' part, `sideroads` only the stubs; kept as DIR/osm/highways_*.json) uses OSM's highway ways as a guide: a LiDAR paved strip whose middle lies over 2.5 m from the mapped way is dropped, a station without one takes the way's centre line, the paved edge is held across side-road mouths, and short stubs (45 m) of the drivable side roads at junctions are drawn as road ribbons with the road surface in the collision (width from the OSM tag, the LiDAR strips or the class); the fitted line is never moved. --yards osm (default off) gives the collision under OSM's `highway=track` (dirt, 133) and `service` ways (gravel, 17; the `surface` tag decides, paved ones none), and under farmyards and areas tagged with an unpaved surface (gravel or as tagged; Overpass, kept as DIR/osm/yards_*.json), within 40 m of the road, a loose surface id by each ground triangle's centroid; no geometry is added. --understorey off drops the understorey shrubs seeded under the woods' crowns (on by default with --trees; `understorey`). --verge-cut off (default on with --lidar) leaves the verge as the terrain gives it, not cut to the LiDAR's ground returns (ditches, the drop at the paved edge; collision cells split to 0.5 m where it bends). --verge-grass off drops the verge grass (on by default): three staggered rows of long strips of blades 0.8-2.6 m outside the paved edge (2 triangles each, to 100 m) and tufts of long grass, dead stalks and weeds (`grass`, 4 triangles each, to 80 m), denser by hedges, fences and shrubs, sparse and short among buildings, none on yards, drives, side-road stubs, buildings, walls and gutters.
 
+  rbr-track-maker props-index --assets DIR [--out DIR/props-index.json]
+
+props-index scans DIR (the props library: Poly Haven, Kenney and OpenGameArt folders with a SOURCE.json each) for glTF and GLB models under CC0 or CC-BY and writes their index (ids, names, categories, unit, measured size, credits) for the editor and `build`; what it leaves out is listed on stderr.
+
   rbr-track-maker osm-check --route ROUTE.geojson --from KM --to KM --cache DIR --out DIR [--lidar DIR]
 
 osm-check writes the fitted line's offset to OSM's highway centre line (and the raw route's, and the LiDAR paved strip's middle) every 5 m as DIR/offsets.csv with ways.csv, fitted.csv and stubs.csv for scripts/osm-overlay.py, and prints the distributions, the places where they disagree and OSM's bridge, width and surface tags along the route.
@@ -87,6 +91,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("trees") => trees_command(args),
         Some("poles") => poles_command(args),
         Some("osm-check") => osm_check_command(args),
+        Some("props-index") => crate::propindex::command(args),
         Some(other) => Err(format!("unknown command {other}; see --help")),
     }
 }
@@ -115,6 +120,7 @@ struct BuildArgs {
     trees: Option<PathBuf>,
     poles: Option<PathBuf>,
     tree_models: Option<PathBuf>,
+    model_test: Option<PathBuf>,
     road_texture: Option<PathBuf>,
     road_look: Option<PathBuf>,
     gutters: Option<PathBuf>,
@@ -186,6 +192,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--trees" => a.trees = Some(value.into()),
             "--poles" => a.poles = Some(value.into()),
             "--tree-models" => a.tree_models = Some(value.into()),
+            "--model-test" => a.model_test = Some(value.into()),
             "--road-texture" => a.road_texture = Some(value.into()),
             "--road-look" => a.road_look = Some(value.into()),
             "--gutters" => a.gutters = Some(value.into()),
@@ -525,6 +532,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         (Some(_), None) => return Err("--trees needs --tree-models DIR".into()),
         _ => None,
     };
+    let model_test =
+        a.model_test.as_deref().map(|f| crate::propmodel::load_test(f, a.tree_models.as_deref())).transpose()?;
     let mut placements = match &a.trees {
         Some(file) => {
             let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -697,6 +706,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         rails: &rails,
         fences: &fences,
         props: props_input.as_ref(),
+        model_props: model_test.as_ref().map(|(m, p)| (m, p.as_slice())),
         side_roads: &side_roads,
         yards: yards.as_ref(),
         verge_grass,
