@@ -695,7 +695,14 @@ s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edit
 - Opt-in (`trees::CardStyle`, `prototype_styled`; the shared default stays VIEW 256, no relief, so the Assetto converter is unchanged; `model_range` follows the atlas's view): `treeset::CARD_STYLE` is view 512 (views rendered at 1024, `SUPERSAMPLE` 2); the atlas of a tree is 2048x512. The bake key carries `VIEW`, so old bakes are not reused (`BAKE_VERSION` 3, `SHRUB_VERSION` 8); the card range (`card_range`) halves, so near models now end at 40 m for most trees (was up to 73 m for big ones): fewer model triangles, cards as fine as before at their range.
 - `trees::relief` shades each baked view from its depth: a texel behind the foliage around it (box mean of depth at n/40 and n/128 texels) is darker, rims and protruding clusters lighter; the shading is normalised so the view's mean colour is unchanged (the November grade does not move). Used by the tree cards, the hedge side card and the shrub views.
 - Piece 11.0-11.6: Textures.zip 87 -> 121 MB, build 29 -> 73 s (warm cache), tree cache dir 55 -> 57 MB; no OOM under an 8 GB cap. Sheets `segments/{7.4-8.0,1.8-2.4,11.0-11.6}-veg-{base,a}`.
-- Not done: near models closer/denser (the 40 m minimum is `TREE_MODEL_RANGE`; 4.1 k triangles each, the stage was at 2.96M of ~3.1M); distant conifer cards still show vertical streaks.
+- Not done: near models closer/denser (the 40 m minimum is `TREE_MODEL_RANGE`; 4.1 k triangles each, the stage was at 2.96M of ~3.1M); distant conifer cards' streaks: fixed below (tall views).
+
+### Tall views for conifers (2026-11-27)
+
+- Cause of the vertical streaks: a card's view was square (512 texels) but a spruce card is 7 m wide and 19 m tall, so the tree was squeezed 2.7x vertically into the texture (27 texels a metre up, 72 across): the whorls' tiers (~0.6 m) were under-resolved and magnified vertically into streaks. The bake itself (alpha, relief) was clean; looked at the atlas PNG and at crops.
+- `trees::CardStyle::tall` (opt-in; the shared default and the Assetto converter keep square views): a view is `tall` texels high and as wide as the card's shape asks (at most `view`, multiple of 8, never making the atlas read as 1 or 2 square cards). `treeset::CARD_STYLE` has `tall: 768`: fir 288x768, pine ~336x768 a view, ~40 texels a metre both ways. `relief` scales follow the view width (`relief_rect`), `model_range` the view width, `crown_fill` the four views' width. `BAKE_VERSION` 4.
+- Textures.zip of piece 7.4-8.0: 117.0 -> 106.1 MB (the conifer atlases are 1152x768 against 2048x512). Sheets `segments/{7.4-8.0,4.0-5.0}-{base1,tall1}`, `7.4-8.0-tall2`.
+- Not done: variation of height/tilt within stands (heights come from the LiDAR, width jitters already; `Placed` has no tilt).
 
 ### Lighting: our renderer, not the video's exposure (2026-11-27)
 
