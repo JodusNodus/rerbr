@@ -60,13 +60,13 @@ const BRIGHTNESS: f32 = 1.;
 /// The cards' colour per kind, a gain on each channel of the baked atlas: the models are photographed in full light and
 /// summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green, broadleaf
 /// dull olive to brown).
-pub const GRADE_CONIFER: [f32; 3] = [0.34, 0.42, 0.38];
+pub const GRADE_CONIFER: [f32; 3] = [0.24, 0.31, 0.26];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
 pub const GRADE_SHRUB: [f32; 3] = [0.22, 0.25, 0.17];
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
 /// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
-pub const SHADE: [f32; 3] = [0.55, 0.58, 0.60];
+pub const SHADE: [f32; 3] = [0.48, 0.50, 0.52];
 pub const SHADED_NEIGHBOURS: usize = 14;
 
 /// A broadleaf's autumn: a gain on its leaves (texels at least as green as red in the photo), bark (the rest) set to a grey
@@ -81,11 +81,12 @@ pub struct Tint {
 }
 
 /// Chevron's November (the organiser's video): dull olive, yellow, orange-brown, and crowns nearly bare.
-pub const TINTS: [Tint; 4] = [
-    Tint { name: "olive", gain: [0.48, 0.50, 0.38], bark: 0.55, keep: 1., weight: 5 },
-    Tint { name: "yellow", gain: [0.78, 0.76, 0.42], bark: 0.55, keep: 1., weight: 2 },
-    Tint { name: "brown", gain: [0.72, 0.52, 0.40], bark: 0.55, keep: 1., weight: 1 },
-    Tint { name: "bare", gain: [0.8, 0.7, 0.5], bark: 0.6, keep: 0.22, weight: 1 },
+pub const TINTS: [Tint; 5] = [
+    Tint { name: "olive", gain: [0.40, 0.38, 0.27], bark: 0.45, keep: 1., weight: 2 },
+    Tint { name: "yellow", gain: [0.66, 0.60, 0.27], bark: 0.45, keep: 1., weight: 3 },
+    Tint { name: "brown", gain: [0.64, 0.42, 0.27], bark: 0.45, keep: 1., weight: 3 },
+    Tint { name: "half", gain: [0.62, 0.50, 0.28], bark: 0.4, keep: 0.5, weight: 2 },
+    Tint { name: "bare", gain: [0.62, 0.50, 0.28], bark: 0.4, keep: 0.12, weight: 2 },
 ];
 
 /// Whether the texel at `(x, y)` of a texture stays: the same hash always gives the same blobs (3 texels across).
@@ -867,7 +868,7 @@ mod tests {
         let bark = &yellow.atlas.2[4..7];
         assert!(bark[0] >= bark[1] && bark[1] >= bark[2] && bark[0] < 100, "{bark:?}");
         assert_eq!(yellow.atlas.2[11], 0);
-        let bare = tinted(proto(rgba), &TINTS[3]);
+        let bare = tinted(proto(rgba), &TINTS[4]);
         let leaves = bare.atlas.2.chunks_exact(12).filter(|t| t[3] == 255).count();
         let barks = bare.atlas.2.chunks_exact(12).filter(|t| t[7] == 255).count();
         assert!(leaves > 20 && leaves < 200, "{leaves}");
