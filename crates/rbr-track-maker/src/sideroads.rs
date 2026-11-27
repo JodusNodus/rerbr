@@ -13,6 +13,8 @@ const LIFT: f64 = 0.01;
 const OVERLAP: f64 = 0.6;
 /// The first metre of a stub is sunk under the stage road's own ribbon, so the two never z-fight.
 const SINK: f64 = 1.;
+/// A branch lies this far under the road it leaves where the two overlap, metres.
+const BRANCH_DROP: f64 = 0.008;
 
 /// Each side grows by [`FLARE`] metres at the mouth, back to nothing over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow
 /// by the share [`TAPER`] (the stub ends where OSM's data and the stage's ground do, not where the road does).
@@ -34,26 +36,37 @@ pub struct Drawn {
 /// texture repeat. A road ends where the surface does; only its first `solid` points collide. `line` is the stage line, for the surface's height at each start.
 pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id: u32) -> Drawn {
     let mut out = Drawn::default();
+    let mut built: Vec<[f64; 3]> = Vec::new();
     for r in roads {
         let start = r.points[0];
-        let hint = {
+        // The height to start from: the stage line's beside a mouth; a branch takes the nearest point of the roads built.
+        let hint = if r.branch {
+            let near = |p: &[f64; 3]| (p[0] - start[0]).hypot(p[1] - start[1]);
+            built.iter().min_by(|a, b| near(a).total_cmp(&near(b))).map_or(0., |p| p[2])
+        } else {
             let (_, i) = crate::build::nearest(line, start[0], start[1]);
             line.points[i][2]
         };
         let mut z = hint;
         let mut points = Vec::with_capacity(r.points.len());
+        // A road that runs out of ground ends at the drawn world's edge, not in the middle of a field: no narrowing.
+        let mut ended = false;
         for p in &r.points {
             match grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 1.5) {
                 Some((h, _)) => {
                     z = h;
                     points.push([p[0], p[1], h]);
                 }
-                None => break,
+                None => {
+                    ended = true;
+                    break;
+                }
             }
         }
         if points.len() < 6 {
             continue;
         }
+        built.extend(points.iter().step_by(4));
         // Wider at the mouth, where the real road flares into the stage road, and narrowing to the stub's end.
         let n = points.len();
         let width = (0..n)
@@ -61,7 +74,7 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
                 let from_start = i as f64;
                 let to_end = (n - 1 - i) as f64;
                 let flare = FLARE * (1. - from_start / FLARE_LENGTH).max(0.);
-                let t = (1. - to_end / TAPER_LENGTH).max(0.);
+                let t = if r.open || ended { 0. } else { (1. - to_end / TAPER_LENGTH).max(0.) };
                 (r.width + 2. * flare) * (1. - TAPER * t * t * (3. - 2. * t))
             })
             .collect();
@@ -78,6 +91,10 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             for p in &mut t.pos {
                 if behind(p) {
                     p[2] -= RIBBON_LIFT;
+                    continue;
+                }
+                if r.branch {
+                    p[2] -= BRANCH_DROP;
                 }
             }
         }

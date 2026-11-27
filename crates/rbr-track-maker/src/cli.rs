@@ -411,7 +411,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             }
             let found = strips.iter().filter(|s| s.edges.is_some()).count();
             let [lo, hi] = paved::at_points(&line, &paved::extents(&strips));
-            eprintln!("paved edges' second difference over 2 m stations, rms {:.4} m", paved::wobble(&paved::extents(&strips)));
+            eprintln!(
+                "paved edges' second difference over 2 m stations, rms {:.4} m",
+                paved::wobble(&paved::extents(&strips))
+            );
             let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
             widths.sort_by(f64::total_cmp);
             let q = |f: f64| widths[((widths.len() - 1) as f64 * f) as usize];
@@ -523,9 +526,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     }
     if guide.is_some() {
         eprintln!(
-            "osm roads: {} side roads drawn ({} at bridges dropped)",
+            "osm roads: {} side roads drawn ({} branches, {} driveways; {} at bridges dropped), {} m",
             side_roads.len(),
-            before - side_roads.len()
+            side_roads.iter().filter(|r| r.branch).count(),
+            side_roads.iter().filter(|r| r.class == "service" && !r.branch && r.solid == 0).count(),
+            before - side_roads.len(),
+            side_roads.iter().map(|r| r.points.len()).sum::<usize>()
         );
     }
     let road = line.clone();

@@ -1219,9 +1219,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 [a.min(z) - 3., a.max(z) + 3.]
             })
             .collect();
-        quiet.extend(input.side_roads.iter().map(|r| {
-            let s = rbr_btb_writer::road::project(&line, [r.points[0][0], r.points[0][1], 0.]).0;
-            [s - r.width / 2. - 2., s + r.width / 2. + 2.]
+        quiet.extend(input.side_roads.iter().filter(|r| !r.branch).map(|r| {
+            // The mouth along the stage road: the first stretch's feet on the line (an oblique road covers more of it), a
+            // half width and the flare either side.
+            let feet = r.points.iter().take(12).map(|p| rbr_btb_writer::road::project(&line, [p[0], p[1], 0.]).0);
+            let (lo, hi) = feet.fold((f64::MAX, f64::MIN), |(lo, hi), s| (lo.min(s), hi.max(s)));
+            [lo - r.width / 2. - 2., hi + r.width / 2. + 2.]
         }));
         let mut flush = [Vec::new(), Vec::new()];
         for run in input.gutters.map(|g| g.0).unwrap_or_default() {
@@ -2716,8 +2719,16 @@ mod tests {
         let grid = Grid::new(fine.iter().collect(), 4.);
         // A 4 m wide side road leaving the first straight northwards from its edge at x = X0 + 100.
         let points: Vec<[f64; 2]> = (0..=45).map(|k| [X0 + 100., Y0 + 2.5 + f64::from(k)]).collect();
-        let road =
-            crate::osmroads::SideRoad { way: 1, class: "residential".into(), points, width: 4., shift: 0., solid: 46 };
+        let road = crate::osmroads::SideRoad {
+            way: 1,
+            class: "residential".into(),
+            points,
+            width: 4.,
+            shift: 0.,
+            solid: 46,
+            branch: false,
+            open: false,
+        };
         let drawn = crate::sideroads::build(&[road], &line, &grid, UV_PERIOD, 7);
         assert!(
             drawn.drawn.len() > 80
