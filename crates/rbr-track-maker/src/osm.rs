@@ -286,6 +286,71 @@ pub fn parse_highways(text: &str, seen: &mut HashSet<i64>) -> Result<Vec<Highway
     Ok(out)
 }
 
+/// A yard or unpaved area in the stage frame, counter-clockwise, with the surface id it gives (`yards`).
+#[derive(Clone, Debug)]
+pub struct Area {
+    pub id: i64,
+    pub ring: Vec<[f64; 2]>,
+    pub surface: u8,
+}
+
+/// How far (m) beyond the route the yard squares reach.
+pub const YARD_REACH: f64 = 40.;
+
+/// The farmyards and unpaved areas within [`YARD_REACH`] of `line` (one file per square, `yards_<E>_<N>.json`).
+pub fn fetch_areas(cache: &Path, line: &[[f64; 2]]) -> Result<Vec<Area>, String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for text in squares(cache, line, YARD_REACH, "yards", yard_query)? {
+        out.extend(parse_areas(&text, &mut seen)?);
+    }
+    Ok(out)
+}
+
+const UNPAVED: &str = "^(gravel|fine_gravel|pebblestone|compacted|dirt|ground|unpaved|earth|mud|sand)$";
+
+fn yard_query(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
+    let bbox = bbox_of(e0, n0, e1, n1);
+    format!(
+        "[out:json][timeout:120];(way[\"landuse\"=\"farmyard\"]({bbox});relation[\"landuse\"=\"farmyard\"]({bbox});way[\"surface\"~\"{UNPAVED}\"][!\"highway\"][!\"building\"]({bbox}););out geom;"
+    )
+}
+
+/// The areas of an Overpass answer not seen yet: farmyards (gravel) and closed ways with an unpaved `surface` tag, as
+/// a relation only with a single outer ring. Under 20 m² they are dropped.
+pub fn parse_areas(text: &str, seen: &mut HashSet<(char, i64)>) -> Result<Vec<Area>, String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("overpass json: {e}"))?;
+    let mut out = Vec::new();
+    for el in json["elements"].as_array().ok_or("overpass: no elements")? {
+        let (kind, id) =
+            (el["type"].as_str().unwrap_or("?").chars().next().unwrap_or('?'), el["id"].as_i64().unwrap_or(0));
+        let tags = &el["tags"];
+        let surface = tags["surface"]
+            .as_str()
+            .and_then(crate::yards::tagged)
+            .or_else(|| (tags["landuse"] == "farmyard").then_some(crate::yards::GRAVEL));
+        let Some(surface) = surface else { continue };
+        if !seen.insert((kind, id)) {
+            continue;
+        }
+        let ring = if kind == 'w' {
+            ring_of(&el["geometry"])
+        } else {
+            let outer: Vec<_> =
+                el["members"].as_array().into_iter().flatten().filter(|m| m["role"] == "outer").collect();
+            if let [only] = outer.as_slice() {
+                ring_of(&only["geometry"])
+            } else {
+                None
+            }
+        };
+        if let Some(ring) = ring.filter(|r| area(r) >= 20.) {
+            out.push(Area { id, ring, surface });
+        }
+    }
+    Ok(out)
+}
+
 fn bbox_of(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
     let corners = [[e0, n0], [e0, n1], [e1, n0], [e1, n1]].map(|[e, n]| geo::from_lambert(e, n));
     let range = |k: usize| corners.iter().map(|c| c[k]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
@@ -397,6 +462,22 @@ pub fn parse(text: &str, seen: &mut HashSet<(char, i64)>) -> Result<(Vec<Footpri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn farmyards_and_unpaved_areas_give_surfaces() {
+        let ring = r#""geometry":[{"lat":50.4,"lon":5.7},{"lat":50.4,"lon":5.70014},{"lat":50.40009,"lon":5.70014},{"lat":50.40009,"lon":5.7},{"lat":50.4,"lon":5.7}]"#;
+        let el = |id: i64, tags: &str| format!(r#"{{"type":"way","id":{id},"tags":{{{tags}}},{ring}}}"#);
+        let text = format!(
+            r#"{{"elements":[{},{},{},{}]}}"#,
+            el(1, r#""landuse":"farmyard""#),
+            el(2, r#""surface":"dirt""#),
+            el(3, r#""surface":"asphalt""#),
+            el(1, r#""landuse":"farmyard""#)
+        );
+        let found = parse_areas(&text, &mut HashSet::new()).unwrap();
+        let ids: Vec<_> = found.iter().map(|a| (a.id, a.surface)).collect();
+        assert_eq!(ids, [(1, crate::yards::GRAVEL), (2, crate::yards::DIRT)]);
+    }
 
     #[test]
     fn ways_and_single_outer_relations_become_counter_clockwise_rings() {
