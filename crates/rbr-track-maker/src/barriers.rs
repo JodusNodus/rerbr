@@ -2,7 +2,7 @@
 //! tell from a hedge (`notes/track-maker.md`): a stone wall, a wire fence and a bush row are all class 0 returns.
 //! - Walls (`wall`, `retaining_wall`, `city_wall`) are extruded strips, their height OSM's `height`, else the lower quartile of
 //!   the shrubs they replace (the hedge-like returns on them), else [`WALL`] / [`RETAINING`] / [`CITY`] metres.
-//! - Fences are posts every [`FENCE_STEP`] m and three wires; guard rails are posts every 4 m and a W-beam at 0.55-0.85 m.
+//! - Fences are thin posts every [`FENCE_STEP`] m and two wires; guard rails are posts every 4 m and a W-beam at 0.55-0.85 m.
 //! - Hedges are not drawn: shrubs are filled along them where the LiDAR's have gaps.
 //! - Anything within [`CLEARANCE`] m of the paved strip is moved out of it (up to [`SNAP`] m in) or left out; walls and guard rails within
 //!   [`COLLIDE_REACH`] m of the driveline collide; posts and wires never.
@@ -25,9 +25,11 @@ const RETAINING: f64 = 1.5;
 const CITY: f64 = 2.;
 /// Shrubs this close (m) to a wall or fence are the barrier's own returns.
 pub const SHRUB_REACH: f64 = 2.5;
-const FENCE_STEP: f64 = 2.5;
+/// Survey and OSM fences are field fences: thin posts far apart (the video's electric and sheep wire, posts 5-8 m apart) and two wires.
+const FENCE_STEP: f64 = 5.;
+const FENCE_POST: f64 = 0.025;
+const FENCE_WIRES: [f64; 2] = [0.55, 1.0];
 const RAIL_STEP: f64 = 2.;
-const WIRES: [f64; 3] = [0.45, 0.8, 1.15];
 /// A fence wire's ribbon height (m): 3 cm read as white rails from the road (PICC's fences, km 4.3-4.9), the video's are
 /// thin wire on wooden posts, as the pasture fences' 6 mm.
 const WIRE: f64 = 0.008;
@@ -47,6 +49,8 @@ pub struct Drawn {
     pub stone_layers: Vec<Corners>,
     pub post: Vec<Triangle>,
     pub steel: Vec<Triangle>,
+    /// Fence wires: dark and thin, apart from the rails' steel.
+    pub wire: Vec<Triangle>,
     pub collision: Vec<Triangle>,
 }
 
@@ -588,7 +592,7 @@ pub fn build(
         let near = |a: P, b: P| reach((a[0] + b[0]) / 2., (a[1] + b[1]) / 2.) <= COLLIDE_REACH;
         for (i, p) in points.iter().enumerate() {
             match (w.kind, p) {
-                (Barrier::Fence, Some(p)) => post(&mut out.post, *p, WIRES[2] + 0.1, 0.04),
+                (Barrier::Fence, Some(p)) => post(&mut out.post, *p, FENCE_WIRES[1] + 0.1, FENCE_POST),
                 (Barrier::GuardRail, Some(p)) if i % 2 == 0 => post(&mut out.post, *p, 0.8, 0.05),
                 _ => {}
             }
@@ -599,8 +603,8 @@ pub fn build(
             let (a2, b2) = ([a[0], a[1]], [b[0], b[1]]);
             match w.kind {
                 Barrier::Fence => {
-                    for h in WIRES {
-                        ribbon(&mut out.steel, a, b, h, h + WIRE);
+                    for h in FENCE_WIRES {
+                        ribbon(&mut out.wire, a, b, h, h + WIRE);
                     }
                 }
                 Barrier::GuardRail => {

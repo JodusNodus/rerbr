@@ -933,7 +933,7 @@ const POLE_COLOUR: [f32; 4] = [0.40, 0.36, 0.32, 1.];
 /// Utility poles: dark weathered wood (the video's read about luma 95 under overcast; POLE_COLOUR rendered pale beige).
 const UTILITY_POLE_COLOUR: [f32; 4] = [0.20, 0.18, 0.16, 1.];
 /// Pasture fence posts: weathered grey-brown wood (the video's are dark, the poles' colour read as new timber).
-const FENCE_POST_COLOUR: [f32; 4] = [0.24, 0.22, 0.2, 1.];
+const FENCE_POST_COLOUR: [f32; 4] = [0.15, 0.135, 0.12, 1.];
 /// Concrete poles: weathered grey (the video's read luma 90 at 12.75 km).
 const CONCRETE_POLE_COLOUR: [f32; 4] = [0.22, 0.22, 0.21, 1.];
 const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
@@ -1978,7 +1978,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
     }
     if let Some(f) = &fences {
-        let pieces = [("bpost", FENCE_POST_COLOUR, &f.post[..], 1), ("bsteel", STEEL_COLOUR, &f.steel[..], 0)];
+        let pieces = [("bpost", FENCE_POST_COLOUR, &f.post[..], 1), ("bsteel", STEEL_COLOUR, &f.steel[..], 0), ("bwire", WIRE_COLOUR, &f.wire[..], 0)];
         let mut n = write_flat(
             &pieces,
             BARRIER_DRAW + 100.,
