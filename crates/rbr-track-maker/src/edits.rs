@@ -128,6 +128,53 @@ pub fn models(edits: &ed::Edits) -> Vec<propmodel::Placed> {
         .collect()
 }
 
+/// The pieces of `line` outside the discs that drop `class` (a vertex every [`CLIP_STEP`] m or less is tested; pieces of one point go).
+pub fn clip_line(line: &[[f64; 2]], edits: &ed::Edits, class: ed::Class) -> Vec<Vec<[f64; 2]>> {
+    if !edits.remove.iter().any(|r| r.what.contains(&class)) {
+        return vec![line.to_vec()];
+    }
+    let mut pieces: Vec<Vec<[f64; 2]>> = vec![Vec::new()];
+    let mut push = |p: [f64; 2]| {
+        if edits.drops(class, p[0], p[1]) {
+            if !pieces.last().is_some_and(Vec::is_empty) {
+                pieces.push(Vec::new());
+            }
+        } else {
+            pieces.last_mut().unwrap().push(p);
+        }
+    };
+    for (i, s) in line.iter().enumerate() {
+        if let Some(a) = i.checked_sub(1).map(|j| line[j]) {
+            let k = ((s[0] - a[0]).hypot(s[1] - a[1]) / CLIP_STEP).ceil().max(1.) as usize;
+            for j in 1..k {
+                let t = j as f64 / k as f64;
+                push([a[0] + (s[0] - a[0]) * t, a[1] + (s[1] - a[1]) * t]);
+            }
+        }
+        push(*s);
+    }
+    pieces.retain(|p| p.len() >= 2);
+    pieces
+}
+
+/// [`clip_line`]'s test spacing, metres.
+const CLIP_STEP: f64 = 0.25;
+
+/// The ways with their lines cut by the discs of their kind's class (fence, wall, guard rail); hedges stay whole.
+pub fn clip_ways(ways: Vec<Way>, edits: &ed::Edits) -> Vec<Way> {
+    ways.into_iter()
+        .flat_map(|w| {
+            let class = match w.kind {
+                Barrier::Fence => ed::Class::Fences,
+                Barrier::Wall | Barrier::RetainingWall | Barrier::CityWall => ed::Class::Walls,
+                Barrier::GuardRail => ed::Class::Guardrails,
+                Barrier::Hedge => return vec![w],
+            };
+            clip_line(&w.line, edits, class).into_iter().map(|line| Way { line, ..w.clone() }).collect()
+        })
+        .collect()
+}
+
 /// Drops the trees and the shrubs the discs cover; returns how many of each.
 pub fn drop_trees(placements: &mut Vec<TreePlacement>, edits: &ed::Edits) -> (usize, usize) {
     let (mut trees, mut shrubs) = (0, 0);
@@ -721,6 +768,26 @@ mod tests {
             (look.walls, look.roof, look.pitch, look.eave),
             (Some(ed::Walls::Brick), Some(ed::Roof::Slate), Some(35.), Some(5.6))
         );
+    }
+
+    #[test]
+    fn discs_cut_fence_wall_and_rail_lines_by_class() {
+        let mut edits = ed::Edits::new("t");
+        edits.remove.push(ed::Remove { e: 10., n: 0., r: 2., what: vec![ed::Class::Walls] });
+        edits.remove.push(ed::Remove { e: 0., n: 0., r: 5., what: vec![ed::Class::Trees] });
+        let line = [[0., 0.], [20., 0.]];
+        let walls = clip_line(&line, &edits, ed::Class::Walls);
+        assert_eq!(walls.len(), 2);
+        assert!((walls[0].last().unwrap()[0] - 8.).abs() < 0.3 && (walls[1][0][0] - 12.).abs() < 0.3);
+        assert_eq!(clip_line(&line, &edits, ed::Class::Fences), vec![line.to_vec()]);
+        let way = |kind| Way { id: 1, kind, line: line.to_vec(), height: None, half: None };
+        let out = clip_ways(vec![way(Barrier::Wall), way(Barrier::Fence), way(Barrier::Hedge)], &edits);
+        assert_eq!(
+            out.iter().map(|w| w.kind).collect::<Vec<_>>(),
+            [Barrier::Wall, Barrier::Wall, Barrier::Fence, Barrier::Hedge]
+        );
+        edits.remove[0].r = 30.;
+        assert!(clip_line(&line, &edits, ed::Class::Walls).is_empty());
     }
 
     #[test]

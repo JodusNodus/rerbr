@@ -276,6 +276,9 @@ pub fn classes(what: &[Class]) -> String {
         Class::Shrubs => "shrubs",
         Class::Grass => "grass",
         Class::Props => "props",
+        Class::Fences => "fences",
+        Class::Walls => "walls",
+        Class::Guardrails => "guardrails",
     };
     if what.len() == Class::all().len() {
         return "all".to_owned();
