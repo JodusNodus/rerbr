@@ -121,8 +121,8 @@ pub trait Layout: Sync {
         offsets: &[f64; COLUMNS],
         heights: &[Option<f64>; COLUMNS],
     ) -> [f64; COLUMNS];
-    /// How far a column `width` metres from its neighbour, `offset` metres from the driveline, may rise or fall from it
-    /// and still be the same surface.
+    /// How far a column `width` metres from its inner neighbour, which lies `offset` metres from the driveline, may rise
+    /// or fall from it and still be the same surface.
     fn allowance(&self, width: f64, _offset: f64) -> f64 {
         ACROSS_SLOPE * width + STEP_UP
     }
@@ -209,8 +209,9 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
             let (mut z, mut j) = (centre.map(|c| c.0), SIDE as i64 + outward);
             while let (Some(last), true) = (z, (0..COLUMNS as i64).contains(&j)) {
                 let width = (sec.offsets[j as usize] - sec.offsets[(j - outward) as usize]).abs();
-                let allow = layout
-                    .map_or(ACROSS_SLOPE * width + STEP_UP, |l| l.allowance(width, sec.offsets[j as usize].abs()));
+                let allow = layout.map_or(ACROSS_SLOPE * width + STEP_UP, |l| {
+                    l.allowance(width, sec.offsets[(j - outward) as usize].abs())
+                });
                 let hit = sample(j as usize, last, allow);
                 raw[i][j as usize] = hit;
                 z = hit.map(|h| h.0);
