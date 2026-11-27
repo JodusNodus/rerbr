@@ -189,6 +189,10 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
     let stride = ((STEP / 0.5).round() as usize).max(1);
     for (i, st) in stations.iter().enumerate().step_by(stride) {
         for (side, sign, extent) in [(0u64, 1., st.left), (1, -1., st.right)] {
+            // Beside a village gutter the verge is kerb and pavement, no rough grass.
+            if !st.paint[side as usize] {
+                continue;
+            }
             let h = hash(i as i64, side as i64, 0xA11CE);
             let t = extent + FROM + unit(h, 0) * (TO - FROM);
             let off = sign * t;
@@ -270,7 +274,7 @@ mod tests {
     #[test]
     fn tufts_stand_outside_the_edge_and_not_where_blocked() {
         let stations: Vec<Station> =
-            (0..400).map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3. }).collect();
+            (0..400).map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3., paint: [true; 2] }).collect();
         let ground = |_: f64, _: f64| Some(0.);
         let open = |_: f64, _: f64| false;
         let blocked = |_: f64, n: f64| n < 0.;

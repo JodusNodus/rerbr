@@ -1470,8 +1470,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 || walls.iter().any(|l| yards::distance(l, [e, n]) < 1.)
         };
         let ground = input.bare.unwrap_or(input.ground);
+        let mut grass_stations = verge::stations(&road_line, &shift_line);
+        for run in input.gutters.map_or(&[][..], |g| g.0) {
+            verge::mute(&mut grass_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
+        }
         let tufts = crate::grass::place(
-            &verge::stations(&road_line, &shift_line),
+            &grass_stations,
             &crate::grass::Context {
                 ground,
                 blocked: &blocked,
