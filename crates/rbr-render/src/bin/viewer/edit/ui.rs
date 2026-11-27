@@ -103,6 +103,14 @@ fn describe(editor: &Editor, item: Item) -> String {
             let p = &edits.patches[i];
             format!("patch {:?} {} points", p.ground, p.polygon.len()).to_lowercase()
         }
+        Item::Fence(i) => {
+            let f = &edits.fences[i];
+            format!("fence {:?} {:.1} m {} points", f.kind, f.height, f.line.len()).to_lowercase()
+        }
+        Item::Wall(i) => {
+            let w = &edits.walls[i];
+            format!("wall {:?} {:.1} m {} points", w.kind, w.height, w.line.len()).to_lowercase()
+        }
     }
 }
 
@@ -436,6 +444,20 @@ impl Editor {
                 self.draw_ground_line(painter, &p.polygon, true, stroke(blue));
                 if let Some(c) = self.doc.position(item) {
                     self.draw_dot(painter, c, pick(blue), &format!("{:?}", p.ground).to_lowercase());
+                }
+            }
+            Item::Fence(i) => {
+                let f = self.doc.edits.fences[i].clone();
+                self.draw_ground_line(painter, &f.line, false, Stroke::new(3.0, pick(orange)));
+                if let Some(p) = f.line.first() {
+                    self.draw_dot(painter, (p[0], p[1]), pick(orange), &format!("fence {:?}", f.kind).to_lowercase());
+                }
+            }
+            Item::Wall(i) => {
+                let w = self.doc.edits.walls[i].clone();
+                self.draw_ground_line(painter, &w.line, false, Stroke::new(4.0, pick(blue)));
+                if let Some(p) = w.line.first() {
+                    self.draw_dot(painter, (p[0], p[1]), pick(blue), &format!("wall {:?}", w.kind).to_lowercase());
                 }
             }
             Item::Prop(_) | Item::Remove(_) => {}

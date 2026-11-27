@@ -7,7 +7,7 @@ use rbr_stage_edits::{Class, Edits, Kind, Prop, Remove};
 pub enum Item {
     Prop(usize),
     Remove(usize),
-    /// The version 2 entries (the file's `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`).
+    /// The version 2 entries (the file's `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`, `fences`, `walls`).
     /// The editor shows, selects, moves, copies and deletes them; their fields are the file's to edit.
     Building(usize),
     BuildingAdd(usize),
@@ -15,6 +15,8 @@ pub enum Item {
     TreeAdd(usize),
     Hedge(usize),
     Patch(usize),
+    Fence(usize),
+    Wall(usize),
 }
 
 fn shift(p: &mut [f64; 2], (de, dn): (f64, f64)) {
@@ -114,6 +116,8 @@ impl Doc {
             Item::TreeAdd(_) => copy!(tree_adds, Item::TreeAdd),
             Item::Hedge(_) => copy!(hedges, Item::Hedge),
             Item::Patch(_) => copy!(patches, Item::Patch),
+            Item::Fence(_) => copy!(fences, Item::Fence),
+            Item::Wall(_) => copy!(walls, Item::Wall),
             Item::Prop(i) => {
                 let mut prop = self.edits.props.get(i)?.clone();
                 (prop.e, prop.n) = (prop.e + de, prop.n + dn);
@@ -163,6 +167,8 @@ impl Doc {
             Item::TreeAdd(i) => _ = edits.tree_adds.get_mut(i).map(|t| at(&mut t.e, &mut t.n)),
             Item::Hedge(i) => _ = edits.hedges.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
             Item::Patch(i) => _ = edits.patches.get_mut(i).map(|h| h.polygon.iter_mut().for_each(|p| shift(p, by))),
+            Item::Fence(i) => _ = edits.fences.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
+            Item::Wall(i) => _ = edits.walls.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
             Item::Prop(_) | Item::Remove(_) => {}
         }
     }
@@ -202,6 +208,8 @@ impl Doc {
             Item::TreeAdd(i) if i < self.edits.tree_adds.len() => _ = self.edits.tree_adds.remove(i),
             Item::Hedge(i) if i < self.edits.hedges.len() => _ = self.edits.hedges.remove(i),
             Item::Patch(i) if i < self.edits.patches.len() => _ = self.edits.patches.remove(i),
+            Item::Fence(i) if i < self.edits.fences.len() => _ = self.edits.fences.remove(i),
+            Item::Wall(i) if i < self.edits.walls.len() => _ = self.edits.walls.remove(i),
             _ => {}
         }
     }
@@ -217,6 +225,8 @@ impl Doc {
             Item::TreeAdd(i) => self.edits.tree_adds.get(i).map(|t| (t.e, t.n)),
             Item::Hedge(i) => self.edits.hedges.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
             Item::Patch(i) => self.edits.patches.get(i).and_then(|p| centroid(&p.polygon)),
+            Item::Fence(i) => self.edits.fences.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
+            Item::Wall(i) => self.edits.walls.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
         }
     }
 
@@ -237,6 +247,8 @@ impl Doc {
             .chain((0..e.tree_adds.len()).map(Item::TreeAdd))
             .chain((0..e.hedges.len()).map(Item::Hedge))
             .chain((0..e.patches.len()).map(Item::Patch))
+            .chain((0..e.fences.len()).map(Item::Fence))
+            .chain((0..e.walls.len()).map(Item::Wall))
     }
 }
 
@@ -361,6 +373,34 @@ mod tests {
         while doc.undo() {}
         assert_eq!(doc.edits.building_edits[0].to, Some([11., 12.]));
         assert_eq!((doc.edits.tree_adds.len(), doc.edits.hedges.len()), (1, 1));
+    }
+
+    #[test]
+    fn fences_and_walls_select_move_copy_delete_and_undo_and_survive_a_save() {
+        let edits = Edits::from_json(
+            r#"{"version": 2,
+            "fences": [{"line": [[0, 0], [10, 0]], "type": "mesh", "height": 1.8}],
+            "walls": [{"line": [[0, 5], [15, 5]], "type": "concrete", "height": 1.8, "thickness": 0.6}],
+            "patches": [{"polygon": [[0, 0], [4, 0], [4, 4]], "ground": "dirt"}]}"#,
+        )
+        .unwrap();
+        let mut doc = Doc::new(edits);
+        assert_eq!(doc.items().collect::<Vec<_>>(), [Item::Patch(0), Item::Fence(0), Item::Wall(0)]);
+        doc.checkpoint();
+        doc.move_to(Item::Fence(0), 20., 30.);
+        assert_eq!(doc.edits.fences[0].line, [[20., 30.], [30., 30.]]);
+        doc.move_to(Item::Wall(0), 1., 1.);
+        assert_eq!(doc.position(Item::Wall(0)), Some((1., 1.)));
+        let copy = doc.duplicate(Item::Wall(0), (0., 3.)).unwrap();
+        assert_eq!((copy, doc.edits.walls[1].line[0], doc.edits.walls[1].thickness), (Item::Wall(1), [1., 4.], 0.6));
+        let back = Edits::from_json(&doc.edits.to_json()).unwrap();
+        assert_eq!(back, doc.edits);
+        doc.delete(Item::Fence(0));
+        assert!(!doc.has(Item::Fence(0)));
+        assert!(doc.undo());
+        assert!(doc.has(Item::Fence(0)));
+        while doc.undo() {}
+        assert_eq!((doc.edits.fences[0].line[0], doc.edits.walls.len(), doc.edits.walls[0].line[0]), ([0., 0.], 1, [0., 5.]));
     }
 
     #[test]
