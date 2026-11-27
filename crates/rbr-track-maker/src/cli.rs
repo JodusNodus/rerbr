@@ -786,10 +786,16 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some(other) => return Err(format!("--barriers: osm, osm+picc or off, not {other}")),
     };
     {
-        let (kept, shrunk, dropped) = crate::shrubs::clear_verge(std::mem::take(&mut placements), &line);
+        // The paved edge from the line: half the strip's width and its offset (as the build's `clearance`).
+        let half: Vec<f64> = match &paved {
+            Some(p) => p.width.iter().zip(&p.shift).map(|(w, s)| w / 2. + s.abs()).collect(),
+            None => line.width.iter().map(|w| w / 2.).collect(),
+        };
+        let (kept, c) = crate::clearing::clear(std::mem::take(&mut placements), &line, &half);
         eprintln!(
-            "shrubs: {shrunk} narrowed and {dropped} dropped to keep their cards {} m off the paved edge",
-            crate::shrubs::VERGE_GAP
+            "verge: shrubs {} narrowed, {} moved out or back, {} cut low, {} dropped to keep their cards {} m off the paved edge; trees {} crowns cut, {} moved, {} dropped",
+            c.shrubs_trimmed, c.shrubs_moved, c.shrubs_lowered, c.shrubs_dropped, crate::clearing::SHRUB_GAP,
+            c.trees_trimmed, c.trees_moved, c.trees_dropped
         );
         placements = kept;
     }

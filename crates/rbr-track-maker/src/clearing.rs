@@ -1,0 +1,263 @@
+//! A clear verge: nothing of a shrub, hedge, understorey bush or tree crown low enough to hide the road lies over the asphalt.
+//!
+//! The paved edge is the line's half width plus the paved strip's offset ([`crate::build`]'s `clearance`). Shrubs keep their
+//! card [`SHRUB_GAP`] m off it: the crown is cut back, and where it cannot be, the shrub moves out (a row of hedge shrubs lines
+//! up into a face parallel to the road); one that would move more than [`SHRUB_MOVE`] m goes. On the inside of a bend
+//! ([`BEND_RADIUS`]) the first [`SIGHT_ZONE`] m carry only cover under [`LOW_HEIGHT`]: a taller shrub moves back, or is cut low.
+//! Trees keep the trunk [`TRUNK_GAP`] m off the edge and a crown that starts under [`HIGH_CROWN`] m keeps [`GAP`] m too (cut
+//! or moved back); a broadleaf whose crown starts higher may overhang.
+use crate::trees::{Kind, TreePlacement};
+use rbr_btb_writer::road::Line;
+use std::collections::HashMap;
+
+/// Metres between the paved edge and the nearest card or low crown.
+pub const GAP: f64 = 0.5;
+/// A shrub's card keeps this far (m): the video's verge strip, 0.5-2 m of grass, before the hedge's face.
+pub const SHRUB_GAP: f64 = 1.;
+/// A trunk stands at least this far (m) off the paved edge.
+pub const TRUNK_GAP: f64 = 1.;
+/// A shrub's card is at least 2 x this wide whatever the crown ([`crate::treeset::SHRUB_WIDTH_RANGE`] of the model).
+const SHRUB_MIN_RADIUS: f64 = 0.65;
+/// Radius (m) of a shrub that had to move out: its row stays a thin hedge.
+const SHRUB_MOVED_RADIUS: f64 = 0.8;
+/// Most a shrub moves (m) before it is dropped; a tree's.
+const SHRUB_MOVE: f64 = 2.5;
+const TREE_MOVE: f64 = 3.;
+/// The card is a little wider than its crown (jitter, turn).
+const CARD_SLACK: f64 = 1.05;
+/// Crowns this high (m) over the road may overhang.
+pub const HIGH_CROWN: f64 = 4.;
+/// A bend whose line's radius is under this (m) is a bend for sightlines; its inside carries only low cover in the first
+/// [`SIGHT_ZONE`] m from the edge.
+pub const BEND_RADIUS: f64 = 60.;
+pub const SIGHT_ZONE: f64 = 2.;
+/// Shrubs' highest return (m) there: grown by the build's gains it stays under about 1.2 m drawn.
+pub const LOW_HEIGHT: f64 = 0.9;
+/// Arc (m) over which the line's turn is measured.
+const BEND_ARC: f64 = 30.;
+
+/// What [`clear`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub shrubs_trimmed: usize,
+    pub shrubs_moved: usize,
+    pub shrubs_lowered: usize,
+    pub shrubs_dropped: usize,
+    pub trees_trimmed: usize,
+    pub trees_moved: usize,
+    pub trees_dropped: usize,
+}
+
+/// Signed turn of the line (radians, left positive) over [`BEND_ARC`] m about each point, as a radius (m, infinite when straight).
+fn bend_radii(line: &Line) -> Vec<(f64, f64)> {
+    let n = line.points.len();
+    (0..n)
+        .map(|i| {
+            let a = line.at.partition_point(|&s| s < line.at[i] - BEND_ARC / 2.).min(i);
+            let b = (line.at.partition_point(|&s| s <= line.at[i] + BEND_ARC / 2.).saturating_sub(1)).max(i);
+            if a == i || b == i {
+                return (f64::INFINITY, 1.);
+            }
+            let heading = |p: [f64; 3], q: [f64; 3]| (q[1] - p[1]).atan2(q[0] - p[0]);
+            let mut turn = heading(line.points[i], line.points[b]) - heading(line.points[a], line.points[i]);
+            turn = (turn + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            let arc = line.at[b] - line.at[a];
+            (if turn.abs() < 1e-9 { f64::INFINITY } else { arc / turn.abs() }, turn.signum())
+        })
+        .collect()
+}
+
+/// Cuts every shrub and tree of `placements` back from the paved edge as the module says: `half[i]` is the paved edge's
+/// distance (m) from `line`'s point `i`.
+pub fn clear(placements: Vec<TreePlacement>, line: &Line, half: &[f64]) -> (Vec<TreePlacement>, Counts) {
+    const CELL_SIZE: f64 = 8.;
+    let cell = |v: f64| (v / CELL_SIZE).floor() as i64;
+    let mut segments = HashMap::<(i64, i64), Vec<usize>>::new();
+    for (i, w) in line.points.windows(2).enumerate() {
+        for x in cell(w[0][0].min(w[1][0]))..=cell(w[0][0].max(w[1][0])) {
+            for y in cell(w[0][1].min(w[1][1]))..=cell(w[0][1].max(w[1][1])) {
+                segments.entry((x, y)).or_default().push(i);
+            }
+        }
+    }
+    let bends = bend_radii(line);
+    let mut counts = Counts::default();
+    let kept = placements
+        .into_iter()
+        .filter_map(|mut t| {
+            let (x, y) = (cell(t.e), cell(t.n));
+            // The nearest segment within the cells around (a tree further than one cell is clear of any road).
+            let nearest = (x - 1..=x + 1)
+                .flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j)))
+                .filter_map(|c| segments.get(&c))
+                .flatten()
+                .map(|&i| {
+                    let (a, b) = (line.points[i], line.points[i + 1]);
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let len2 = dx * dx + dy * dy;
+                    let u = if len2 > 0. { (((t.e - a[0]) * dx + (t.n - a[1]) * dy) / len2).clamp(0., 1.) } else { 0. };
+                    let (ox, oy) = (t.e - a[0] - u * dx, t.n - a[1] - u * dy);
+                    let edge = half[i] + u * (half[i + 1] - half[i]);
+                    let left = if dx * oy - dy * ox >= 0. { 1. } else { -1. };
+                    (ox.hypot(oy), edge, [ox, oy], left, if u < 0.5 { i } else { i + 1 })
+                })
+                .min_by(|p, q| p.0.total_cmp(&q.0));
+            let Some((d, edge, [ox, oy], left, at)) = nearest else { return Some(t) };
+            let c = d - edge;
+            // Moves the placement out so that its clearance is `to`.
+            let out = |t: &mut TreePlacement, to: f64| {
+                let by = to - c;
+                let unit = if d > 1e-6 { [ox / d, oy / d] } else { [0., 1.] };
+                t.e += unit[0] * by;
+                t.n += unit[1] * by;
+            };
+            if t.kind == Kind::Shrub {
+                let mut to = c;
+                if c - SHRUB_GAP < SHRUB_MIN_RADIUS * CARD_SLACK {
+                    to = SHRUB_MOVED_RADIUS * CARD_SLACK + SHRUB_GAP;
+                    if to - c > SHRUB_MOVE {
+                        counts.shrubs_dropped += 1;
+                        return None;
+                    }
+                    t.crown_radius = t.crown_radius.min(SHRUB_MOVED_RADIUS);
+                    counts.shrubs_moved += 1;
+                } else if t.crown_radius.max(SHRUB_MIN_RADIUS) * CARD_SLACK > c - SHRUB_GAP {
+                    t.crown_radius = (c - SHRUB_GAP) / CARD_SLACK;
+                    counts.shrubs_trimmed += 1;
+                }
+                let (radius, turn) = bends[at];
+                let inside = radius < BEND_RADIUS && turn * left > 0.;
+                if inside && t.height > LOW_HEIGHT {
+                    let near = to - t.crown_radius.max(SHRUB_MIN_RADIUS) * CARD_SLACK;
+                    if near < SIGHT_ZONE {
+                        let back = SIGHT_ZONE - near;
+                        if back <= 1.5 {
+                            to += back;
+                            counts.shrubs_moved += 1;
+                        } else {
+                            t.height = LOW_HEIGHT;
+                            counts.shrubs_lowered += 1;
+                        }
+                    }
+                }
+                if to != c {
+                    out(&mut t, to);
+                }
+                return Some(t);
+            }
+            let gain = if t.kind == Kind::Broadleaf && !t.fill { crate::treeset::FIELD_CROWN_GAIN } else { 1. };
+            let start =
+                if t.kind == Kind::Broadleaf { crate::treeset::CROWN_START.1 } else { crate::treeset::CROWN_START.0 };
+            if t.kind == Kind::Broadleaf && t.height * start >= HIGH_CROWN {
+                if c < TRUNK_GAP {
+                    if TRUNK_GAP - c > TREE_MOVE {
+                        counts.trees_dropped += 1;
+                        return None;
+                    }
+                    out(&mut t, TRUNK_GAP);
+                    counts.trees_moved += 1;
+                }
+                return Some(t);
+            }
+            // The narrowest the model draws the crown: half its natural span at the tree's height.
+            let floor = t.height * if t.kind == Kind::Broadleaf { 0.2 } else { 0.1 };
+            let drawn = (t.crown_radius * gain).max(floor) * CARD_SLACK;
+            if c - GAP >= drawn && c >= TRUNK_GAP {
+                return Some(t);
+            }
+            let narrowest = floor.max(0.7) * CARD_SLACK;
+            if c - GAP >= narrowest && c >= TRUNK_GAP {
+                t.crown_radius = (c - GAP) / CARD_SLACK / gain;
+                counts.trees_trimmed += 1;
+                return Some(t);
+            }
+            let to = (narrowest + GAP).max(TRUNK_GAP);
+            if to - c > TREE_MOVE {
+                counts.trees_dropped += 1;
+                return None;
+            }
+            out(&mut t, to);
+            t.crown_radius = t.crown_radius.min(narrowest / CARD_SLACK / gain);
+            counts.trees_moved += 1;
+            Some(t)
+        })
+        .collect();
+    (kept, counts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn placed(n: f64, kind: Kind, height: f64, radius: f64) -> TreePlacement {
+        TreePlacement { e: 50., n, ground_z: 0., height, crown_radius: radius, kind, fill: false }
+    }
+    fn straight() -> (Line, Vec<f64>) {
+        (Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]), vec![2.5; 11])
+    }
+
+    #[test]
+    fn a_shrub_is_cut_back_moved_or_dropped_by_its_room() {
+        let (line, half) = straight();
+        let input = vec![
+            placed(8., Kind::Shrub, 2., 1.5),
+            placed(5., Kind::Shrub, 2., 1.5),
+            placed(3., Kind::Shrub, 2., 1.5),
+            placed(-2., Kind::Shrub, 2., 1.5),
+            placed(-0.5, Kind::Shrub, 2., 1.5),
+        ];
+        let (kept, c) = clear(input, &line, &half);
+        assert_eq!((c.shrubs_trimmed, c.shrubs_moved, c.shrubs_dropped), (1, 2, 1), "{kept:?}");
+        assert_eq!(kept.len(), 4);
+        for t in &kept {
+            let edge = t.n.abs() - 2.5;
+            assert!(edge - t.crown_radius.max(SHRUB_MIN_RADIUS) * CARD_SLACK >= SHRUB_GAP - 1e-9, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn a_low_crown_leaves_the_road_and_a_high_one_may_overhang() {
+        let (line, half) = straight();
+        let input = vec![
+            placed(5., Kind::Conifer, 10., 2.5),
+            placed(5., Kind::Broadleaf, 20., 4.),
+            placed(4., Kind::Broadleaf, 8., 3.),
+        ];
+        let (kept, c) = clear(input, &line, &half);
+        assert_eq!(kept.len(), 3);
+        assert_eq!((c.trees_trimmed, c.trees_moved, c.trees_dropped), (1, 1, 0), "{c:?} {kept:?}");
+        assert!(kept[1].n == 5. && kept[1].crown_radius == 4.);
+        assert!(kept[0].n - 2.5 >= TRUNK_GAP);
+    }
+
+    #[test]
+    fn tall_cover_is_set_back_on_the_inside_of_a_bend_only() {
+        // A left bend of radius 30 m (a circle about (0, 30) from (0, 0)).
+        let points: Vec<[f64; 3]> = (0..=40)
+            .map(|i| {
+                let a = f64::from(i) * 2.5 / 30.;
+                [30. * a.sin(), 30. * (1. - a.cos()), 0.]
+            })
+            .collect();
+        let line = Line::new(points, vec![5.; 41]);
+        let half = vec![2.5; 41];
+        let at = |r: f64| {
+            let a = 1.5;
+            let p = [r * f64::sin(a), 30. - r * f64::cos(a)];
+            TreePlacement {
+                e: p[0],
+                n: p[1],
+                ground_z: 0.,
+                height: 2.,
+                crown_radius: 0.7,
+                kind: Kind::Shrub,
+                fill: false,
+            }
+        };
+        let (kept, c) = clear(vec![at(30. - 5.), at(30. + 5.)], &line, &half);
+        assert_eq!(c.shrubs_moved + c.shrubs_lowered, 1, "{c:?}");
+        let outer = at(30. + 5.);
+        assert!((kept[1].e, kept[1].n, kept[1].height) == (outer.e, outer.n, 2.), "{kept:?}");
+        assert!(kept[0].n != at(30. - 5.).n, "{kept:?}");
+    }
+}
