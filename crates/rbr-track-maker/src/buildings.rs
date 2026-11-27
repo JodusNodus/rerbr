@@ -899,6 +899,8 @@ pub struct Set {
     pub osm: usize,
     pub lidar_only: usize,
     pub dropped_near_road: usize,
+    /// The ids of those footprints (OSM ids), with their distance past the road's half width (m).
+    pub dropped_ids: Vec<(i64, f64)>,
     pub no_ground: usize,
     pub gabled: usize,
     pub flat: usize,
@@ -912,6 +914,8 @@ pub struct Set {
 
 pub struct Context<'a> {
     pub line: &'a Line,
+    /// The paved edge's distance from each of `line`'s points (m).
+    pub half: &'a [f64],
     pub ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
     /// Mean imagery colour inside a ring, `None` where there is none.
     pub colour: &'a dyn Fn(&[V]) -> Option<[u8; 3]>,
@@ -1031,7 +1035,7 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             for (i, q) in ctx.line.points.iter().enumerate() {
                 let d = (q[0] - p[0]).hypot(q[1] - p[1]);
                 if d < best {
-                    (best, half) = (d, ctx.line.width[i] / 2.);
+                    (best, half) = (d, ctx.half.get(i).copied().unwrap_or(ctx.line.width[i] / 2.));
                 }
             }
             (best, half)
@@ -1052,8 +1056,10 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         }
         let nearest =
             samples.iter().map(|&p| near(p)).fold((f64::MAX, 0.), |a, b| if b.0 - b.1 < a.0 - a.1 { b } else { a });
-        if nearest.0 - nearest.1 < CLEARANCE {
+        // A hand-styled building stays: someone placed it against the video.
+        if nearest.0 - nearest.1 < CLEARANCE && !ctx.styles.contains_key(&f.id) {
             set.dropped_near_road += 1;
+            set.dropped_ids.push((f.id, nearest.0 - nearest.1));
             continue;
         }
         // Ground offset: class 2 near the footprint against the stage's ground.
@@ -1197,7 +1203,7 @@ mod tests {
         let f = footprint(rect(1000., 2000., 20., 10.));
         let ground = |_: f64, _: f64| Some(300.);
         let line = Line::new((0..=20).map(|i| [1000. + f64::from(i), 1900., 0.]).collect(), vec![4.5; 21]);
-        let ctx = Context { line: &line, ground: &ground, colour: &|_| None, styles: &HashMap::new() };
+        let ctx = Context { line: &line, half: &[], ground: &ground, colour: &|_| None, styles: &HashMap::new() };
         // Points over 1000..1020 x 2000..2010 only.
         let mut cloud = Cloud::default();
         for (e, n) in (0..200)
@@ -1316,7 +1322,7 @@ mod tests {
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 101]);
         let f = footprint(rect(30., 20., 10., 6.));
         let top = |styles: &HashMap<i64, ed::Style>| {
-            let ctx = Context { line: &line, ground: &ground, colour: &|_| None, styles };
+            let ctx = Context { line: &line, half: &[], ground: &ground, colour: &|_| None, styles };
             let set = make(std::slice::from_ref(&f), &Cloud::default(), &ctx);
             let z = set.drawn.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
             (z, set)
@@ -1353,7 +1359,13 @@ mod tests {
     fn a_flat_roof_stays_flat_and_footprints_beside_the_road_are_dropped() {
         let ground = |_: f64, _: f64| Some(100.);
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 101]);
-        let ctx = Context { line: &line, ground: &ground, colour: &|_| Some([200, 60, 40]), styles: &HashMap::new() };
+        let ctx = Context {
+            line: &line,
+            half: &[],
+            ground: &ground,
+            colour: &|_| Some([200, 60, 40]),
+            styles: &HashMap::new(),
+        };
         let mut cloud = Cloud::default();
         for i in 0..100 {
             for j in 0..100 {

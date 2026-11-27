@@ -718,6 +718,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let dir = a.lidar.as_deref().ok_or("--buildings needs --lidar DIR")?;
             let set = make_buildings(
                 &line,
+                &paved_half(paved.as_ref(), &line),
                 &bare,
                 &image,
                 &cache,
@@ -793,11 +794,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     {
         // The paved edge from the line: half the strip's width and its offset (as the build's `clearance`).
-        let half: Vec<f64> = match &paved {
-            Some(p) => p.width.iter().zip(&p.shift).map(|(w, s)| w / 2. + s.abs()).collect(),
-            None => line.width.iter().map(|w| w / 2.).collect(),
-        };
-        let (kept, c) = crate::clearing::clear(std::mem::take(&mut placements), &line, &half);
+        let (kept, c) = crate::clearing::clear(std::mem::take(&mut placements), &line, &paved_half(paved.as_ref(), &line));
         eprintln!(
             "verge: shrubs {} narrowed, {} moved out or back, {} cut low, {} dropped to keep their cards {} m off the paved edge; trees {} crowns cut, {} moved, {} dropped",
             c.shrubs_trimmed, c.shrubs_moved, c.shrubs_lowered, c.shrubs_dropped, crate::clearing::SHRUB_GAP,
@@ -978,10 +975,20 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     Ok(())
 }
 
+/// The paved edge's distance from each line point, metres: half the LiDAR strip's width and its offset (the farther edge), or
+/// half the line's width without a strip.
+fn paved_half(paved: Option<&build::Paved>, line: &Line) -> Vec<f64> {
+    match paved {
+        Some(p) => p.width.iter().zip(&p.shift).map(|(w, s)| w / 2. + s.abs()).collect(),
+        None => line.width.iter().map(|w| w / 2.).collect(),
+    }
+}
+
 /// OSM's buildings within `reach` of the line with the point cloud's heights and roofs and the imagery's roof colour.
 #[allow(clippy::too_many_arguments)]
 fn make_buildings(
     line: &Line,
+    half: &[f64],
     ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
     image: build::GroundImage,
     cache: &Path,
@@ -1028,7 +1035,7 @@ fn make_buildings(
         let picture = tiles.entry(key).or_insert_with(|| image(corner, side, pixels));
         picture.as_ref().and_then(|(w, h, rgba)| buildings::mean_colour(ring, (*w, *h, rgba), corner, side))
     };
-    let context = buildings::Context { line, ground, colour: &colour, styles: &styles };
+    let context = buildings::Context { line, half, ground, colour: &colour, styles: &styles };
     let set = buildings::make(&footprints, &cloud, &context);
     dump.extend(crate::authoring::building_objects(&footprints, &set));
     for f in footprints.iter().filter(|f| f.id <= crate::edits::ADDED_ID) {
@@ -1044,6 +1051,9 @@ fn make_buildings(
         "buildings: {} OSM and {} LiDAR-only drawn ({} gabled, {} flat, {} of default height, {} colliding); {} dropped for the road, {} without ground; ground offset (class 2 - stage) median {:+.2} m; {} triangles",
         set.osm, set.lidar_only, set.gabled, set.flat, set.defaulted, set.colliding, set.dropped_near_road, set.no_ground, set.ground_offset, set.drawn.len()
     );
+    for (id, d) in &set.dropped_ids {
+        eprintln!("buildings: {id} dropped, {d:+.1} m from the road's half width");
+    }
     Ok(set)
 }
 

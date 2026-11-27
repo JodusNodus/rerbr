@@ -742,6 +742,11 @@ Road colour against the video (sweep of 2026-11-27, 27 frames, road box below th
 brighter, which is our renderer's exposure, not a colour to fix. The verge's orange share (28 % against 4 %) comes from the
 shrubs and hedges, not the road or the grass.
 
+Buildings near the road are checked against the paved edge (`cli::paved_half`, the LiDAR strip's half width plus its
+offset, as `clearing` uses), not the line's nominal width (up to 9 m in villages, where yards and gravel aprons count): on
+6.5-7.3 the nominal width dropped 6 houses, among them both stone houses at s 7000 on the left and one with a hand edit;
+the paved edge drops 1. A hand-styled building is never dropped. The build log lists each dropped id.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and
