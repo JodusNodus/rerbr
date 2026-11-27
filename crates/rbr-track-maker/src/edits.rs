@@ -285,7 +285,7 @@ pub fn reshape(ring: &[[f64; 2]], to: Option<[f64; 2]>, yaw: Option<f64>, size: 
 }
 
 /// The distance from `(e, n)` to a footprint: 0 inside it, else to its nearest edge.
-fn footprint_distance(ring: &[[f64; 2]], e: f64, n: f64) -> f64 {
+pub(crate) fn footprint_distance(ring: &[[f64; 2]], e: f64, n: f64) -> f64 {
     if crate::yards::inside(ring, [e, n]) {
         return 0.;
     }

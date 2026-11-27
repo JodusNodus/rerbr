@@ -134,6 +134,8 @@ pub struct Input<'a> {
     pub props: Option<&'a props::Input>,
     /// Hand edits: props placed, and generated trees, shrubs, grass and props dropped (`edits`), `None` for none.
     pub edits: Option<&'a crate::edits::Applied<'a>>,
+    /// The full stage's driveline s of this piece's driveline s 0 (`--full-stage`), `None` for a stage that is its own.
+    pub s_offset: Option<f64>,
     /// Library models to place (`propmodel`, the edits' model props): the library and where each stands.
     pub model_props: Option<(&'a propmodel::Models, &'a [propmodel::Placed])>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
@@ -2227,6 +2229,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             });
         }
     }
+    if let Some(s) = input.s_offset {
+        provenance["s_offset"] = serde_json::json!(s);
+    }
     if let Some(m) = model_props.as_ref().filter(|m| !m.credits.is_empty()) {
         provenance["prop_credits"] = serde_json::json!(m
             .credits
@@ -2399,6 +2404,7 @@ mod tests {
             fences: &[],
             props: None,
             edits: None,
+            s_offset: None,
             model_props: None,
             side_roads: &[],
             yards: None,

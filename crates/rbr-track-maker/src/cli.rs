@@ -45,6 +45,11 @@ writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven
 
 locate turns a video pixel into a map position (a ray from the driveline camera over the LiDAR surface) and a map point into a pixel; `locate --help` has the rest.
 
+  rbr-track-maker where --stage DIR [--route ROUTE.geojson] (--s M | --route-m M) [--lateral L]
+  rbr-track-maker labels --stage DIR --s M --out FILE.json [--objects FILE] [--edits FILE|DIR ...] [--lidar DIR] [--route FILE]
+
+where gives the map position and heading at a driveline s of the full stage (the one authoring distance) and converts route metres; labels projects a sheet's building ids, edits entries and trees; see `where --help`, `labels --help`. `build --full-stage DIR` makes a piece build read the hand lists (guard rails, fences, gutters, props, road look) in that full stage's driveline s, as the full build does; `build --objects FILE` writes the generated buildings (ids, rings, heights) and trees for labels and `locate --what`. --edits may repeat or name a directory: the *.json files merge in file-name order, a warning names entries two files both address.
+
   rbr-track-maker props-index --assets DIR [--out DIR/props-index.json]
 
 props-index scans DIR (the props library: Poly Haven, Kenney and OpenGameArt folders with a SOURCE.json each) for glTF and GLB models under CC0 or CC-BY and writes their index (ids, names, categories, unit, measured size, credits) for the editor and `build`; what it leaves out is listed on stderr.
@@ -98,6 +103,8 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("osm-check") => osm_check_command(args),
         Some("props-index") => crate::propindex::command(args),
         Some("locate") => crate::locate::command(args),
+        Some("where") => crate::authoring::command(args),
+        Some("labels") => crate::labels::command(args),
         Some(other) => Err(format!("unknown command {other}; see --help")),
     }
 }
@@ -143,6 +150,8 @@ struct BuildArgs {
     barriers: Option<String>,
     props: Option<String>,
     edits: Vec<PathBuf>,
+    full_stage: Option<PathBuf>,
+    objects: Option<PathBuf>,
     guardrails: Option<PathBuf>,
     fences: Option<PathBuf>,
     osm_roads: Option<String>,
@@ -214,6 +223,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--barriers" => a.barriers = Some(value),
             "--props" => a.props = Some(value),
             "--edits" => a.edits.push(value.into()),
+            "--full-stage" => a.full_stage = Some(value.into()),
+            "--objects" => a.objects = Some(value.into()),
             "--guardrails" => a.guardrails = Some(value.into()),
             "--fences" => a.fences = Some(value.into()),
             "--osm-roads" => a.osm_roads = Some(value),
@@ -306,6 +317,12 @@ fn read_route(
         return Err(format!("--to {to_km} km is past the route's end ({:.3} km)", full.length() / 1000.));
     }
     Ok((wgs, full))
+}
+
+/// The route file's polyline as the build uses it (cleaned, smoothed over 2 m, every metre), in map metres.
+pub(crate) fn route_polyline(route: &Path) -> Result<Vec<[f64; 2]>, String> {
+    let (_, full) = read_route(route, 0., 0.001, 4.5, 2.)?;
+    Ok(full.points.iter().map(|p| [p[0], p[1]]).collect())
 }
 
 fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
@@ -653,6 +670,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             Some((files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", "), merged))
         }
     };
+    let mut building_dump = Vec::new();
     let building_set = match a.buildings.as_deref() {
         None | Some("off") => None,
         Some(mode @ ("osm" | "osm+lidar")) => {
@@ -668,6 +686,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 mode == "osm+lidar",
                 edits.as_ref().map(|(_, e)| e),
                 &mut v2,
+                &mut building_dump,
             )?;
             let before = placements.len();
             placements.retain(|t| !buildings::covers(&set.footprints, t.e, t.n, 1.5));
@@ -735,6 +754,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     for w in &v2.warnings {
         eprintln!("{w}");
     }
+    if let Some(file) = &a.objects {
+        crate::authoring::write_objects(file, building_dump, &placements)?;
+    }
     let applied = edits.as_ref().map(|(path, e)| crate::edits::Applied {
         edits: e,
         file: path.clone(),
@@ -756,6 +778,24 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         (Some(_), None) => return Err("--road-look needs --road-texture".into()),
         _ => None,
     };
+    // With --full-stage the hand lists' distances are the full stage's driveline s (`authoring`): this piece's first point
+    // lies at `s_lo` on it. Without, a piece reads them as arc length of its own cut line (`from`'s route metres for the
+    // gutters and the road look), as before.
+    let s_lo = match &a.full_stage {
+        Some(dir) => {
+            let full = crate::authoring::Driveline::load(dir)?;
+            let p = line.points[0];
+            let (s, off) = full.project(p[0], p[1], [f64::MIN, f64::MAX]).ok_or("--full-stage: no driveline")?;
+            if off > 5. {
+                eprintln!("warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline");
+            }
+            eprintln!("full stage: this piece's line starts at the driveline's s {s:.1} m");
+            Some(s)
+        }
+        None => None,
+    };
+    let route_start = s_lo.map_or(from, |s| s + (from - lo));
+    let s_offset = s_lo.map(|s| s + (from - lo - 50.).max(0.));
     let gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
     let props_input = match a.props.as_deref() {
         None | Some("off") => None,
@@ -768,6 +808,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 let text = std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?;
                 let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{source}: {e}"))?;
                 hand = props::parse(&json)?;
+                if let Some(s) = s_lo {
+                    hand.chevrons.iter_mut().for_each(|c| c.0 -= s);
+                    hand.listed.iter_mut().for_each(|l| l.s -= s);
+                }
             }
             eprintln!(
                 "props: {} OSM nodes within {:.0} m, {} chevron boards and {} other items listed",
@@ -782,14 +826,20 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let rails = match &a.guardrails {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?
+            let mut rails =
+                barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            rails.iter_mut().for_each(|r| (r.from, r.to) = (r.from - s_lo.unwrap_or(0.), r.to - s_lo.unwrap_or(0.)));
+            rails
         }
         None => Vec::new(),
     };
     let fences = match &a.fences {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?
+            let mut fences =
+                barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            fences.iter_mut().for_each(|f| (f.from, f.to) = (f.from - s_lo.unwrap_or(0.), f.to - s_lo.unwrap_or(0.)));
+            fences
         }
         None => Vec::new(),
     };
@@ -806,8 +856,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         ground_grade: Some(ortho::november),
         far_grade: Some(ortho::november_far),
         road_texture: a.road_texture.as_deref(),
-        road_look: road_look.as_ref().map(|l| (l, from)),
-        gutters: gutters.as_deref().map(|g| (g, from)),
+        road_look: road_look.as_ref().map(|l| (l, route_start)),
+        gutters: gutters.as_deref().map(|g| (g, route_start)),
         pavement: pavement_spec.as_ref(),
         ground_detail: a.ground_detail.as_deref(),
         woods_detail: a.woods_detail.as_deref(),
@@ -820,6 +870,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         fences: &fences,
         props: props_input.as_ref(),
         edits: applied.as_ref(),
+        s_offset,
         model_props: model_library.as_ref().map(|m| (m, model_placed.as_slice())),
         side_roads: &side_roads,
         yards: yards.as_ref(),
@@ -856,6 +907,7 @@ fn make_buildings(
     from_lidar: bool,
     edits: Option<&rbr_stage_edits::Edits>,
     counts: &mut crate::edits::Counts,
+    dump: &mut Vec<serde_json::Value>,
 ) -> Result<buildings::Set, String> {
     let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
     let (mut footprints, skipped) = osm::fetch(cache, &plan, reach)?;
@@ -894,6 +946,7 @@ fn make_buildings(
     };
     let context = buildings::Context { line, ground, colour: &colour, styles: &styles };
     let set = buildings::make(&footprints, &cloud, &context);
+    dump.extend(crate::authoring::building_objects(&footprints, &set));
     for f in footprints.iter().filter(|f| f.id <= crate::edits::ADDED_ID) {
         if !set.footprints.contains(&f.ring) {
             let c = f.ring.iter().fold([0.; 2], |c, p| [c[0] + p[0] / 4., c[1] + p[1] / 4.]);
