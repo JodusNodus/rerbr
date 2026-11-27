@@ -35,6 +35,69 @@ pub const BROADLEAVES: [&str; 2] = ["tree_small_02/tree_small_02_LOD0", "jacaran
 pub const SHRUBS: [&str; 4] =
     ["shrub_02/shrub_02_a", "shrub_02/shrub_02_b", "shrub_02/shrub_02_c", "shrub_02/shrub_02_d"];
 
+/// The shrub models of a stage and what each is drawn as: the plain understorey and lone shrubs, the low brown ones, the shaggy
+/// hedges (model, tag of [`shag`]) and the trimmed ones. `--fab` swaps the set. Each class has its grade ([`lit`]).
+pub struct ShrubSet {
+    plain: &'static [&'static str],
+    bracken: &'static [&'static str],
+    shag: &'static [(&'static str, &'static str)],
+    neat: &'static [&'static str],
+    /// The gain on a model's atlas by its tag (`bracken` and the leaf classes) and its key.
+    grade: fn(&str, &str) -> [f32; 3],
+}
+
+const POLYHAVEN_SHRUBS: ShrubSet = ShrubSet {
+    plain: &SHRUBS,
+    bracken: &[SHRUBS[0], SHRUBS[2]],
+    shag: &[
+        (SHRUBS[0], "shag"),
+        (SHRUBS[1], "shag"),
+        (SHRUBS[3], "shag"),
+        (SHRUBS[1], "shagyellow"),
+        (SHRUBS[2], "shagbrown"),
+        (SHRUBS[0], "shagbare"),
+        (SHRUBS[3], "shagbare"),
+    ],
+    neat: &[SHRUBS[0], SHRUBS[1], SHRUBS[3]],
+    grade: |_, tag| if tag == "bracken" { GRADE_BRACKEN } else { GRADE_SHRUB },
+};
+
+/// Quixel Megascans plants (Fab; photoscanned, Fab Standard License, local only) as the shrubs, `<folder>/<node>` in the
+/// `--fab` folder: a downy willow (airy leaf, a 1-2 m shrub) for the understorey, the low brown litter and the hedges, a
+/// boxwood (dense, small leaf) for the trimmed hedges and some shaggy ones, dead shrubs (bare twigs) for the bare hedges.
+pub const FAB_SHRUBS: ShrubSet = ShrubSet {
+    plain: &[
+        "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF",
+        "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG",
+        "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI",
+        "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarH",
+    ],
+    bracken: &["downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI", "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF"],
+    shag: &[
+        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF", "shag"),
+        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG", "shag"),
+        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI", "shag"),
+        ("boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarD", "shag"),
+        ("boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarE", "shag"),
+        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG", "shagyellow"),
+        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarH", "shagbrown"),
+        ("dead_shrubs_vdknafgha_ue_mid/SM_vdknafgha_VarG", "shagbare"),
+        ("dead_shrubs_vdknafgha_ue_mid/SM_vdknafgha_VarE", "shagbare"),
+    ],
+    neat: &[
+        "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarA",
+        "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarD",
+        "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarE",
+        "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarG",
+    ],
+    grade: |key, tag| match (key.split('_').next(), tag) {
+        (Some("boxwood"), _) => GRADE_BOXWOOD,
+        (Some("dead"), _) => GRADE_DEAD,
+        (_, "bracken") => GRADE_BRACKEN,
+        _ => GRADE_WILLOW,
+    },
+};
+
 /// A tree's width as a multiple of its model's at the same height: the crown's, kept within this.
 pub const WIDTH_RANGE: (f64, f64) = (0.5, 1.5);
 /// How far up a conifer's and a broadleaf's crown starts, as a share of the tree's height: the video's spruce stands are
@@ -115,17 +178,19 @@ pub const GRADE_BROADLEAF: [f32; 3] = lit([0.24, 0.22, 0.11]);
 pub const GRADE_SHRUB: [f32; 3] = lit([0.07, 0.085, 0.055]);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
 pub const GRADE_BRACKEN: [f32; 3] = lit([0.08, 0.075, 0.045]);
+/// Boxwood's leaf is a saturated, dark green photographed in full light: this gain (not [`lit`]'s, which keeps the hue) brings its
+/// atlas to the other shrubs' value and saturation (luma 16, saturation 0.45-0.5 of the 8-bit texels).
+const GRADE_BOXWOOD: [f32; 3] = [0.28, 0.2, 0.4];
+/// The willow's leaf is greener than shrub_02's: red and blue up to its mean colour.
+const GRADE_WILLOW: [f32; 3] = [GRADE_SHRUB[0] * 1.2, GRADE_SHRUB[1], GRADE_SHRUB[2] * 1.1];
+/// The dead shrubs' twigs are a bright orange brown: darker, so a bare hedge is not a blond tuft.
+const GRADE_DEAD: [f32; 3] = [GRADE_SHRUB[0] * 0.5, GRADE_SHRUB[1] * 0.7, GRADE_SHRUB[2] * 0.6];
 pub const BRACKEN_BELOW: f64 = 1.5;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them
 /// (3 of 4 read as an orange mass under the spruce, km 7.4-8.0, where the video's verge is green and grey).
-const BRACKEN_MODELS: [usize; 2] = [0, 2];
 const BRACKEN_SHARE: u64 = 1;
-/// The shaggy hedge atlases (`SHRUBS` index, tag), and the tags' weights: a hedge's colour is its 12 m stretch's, mostly.
-const SHAG_MODELS: [(usize, &str); 7] =
-    [(0, "shag"), (1, "shag"), (3, "shag"), (1, "shagyellow"), (2, "shagbrown"), (0, "shagbare"), (3, "shagbare")];
+/// The tags' weights of the shaggy hedge atlases: a hedge's colour is its 12 m stretch's, mostly.
 const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 9), ("shagbrown", 1), ("shagyellow", 2), ("shagbare", 1)];
-/// The trimmed hedges' atlases (`SHRUBS` index, tag `neat`): a clipped block of leaf, dark green.
-const NEAT_MODELS: [usize; 3] = [0, 1, 3];
 /// A trimmed hedge (within [`NEAT_REACH`] m of a building) is cut level: its height runs smoothly between these along the
 /// hedge (noise over [`NEAT_RUN`] m), never over its returns' own (the video's village hedges are 1.2-1.5 m; each shrub's own
 /// LiDAR height gave stepped tops and 2-3 m walls in front of the houses, sweep of 2026-11-27 at s 7000 and 13000).
@@ -604,8 +669,7 @@ fn load_shrub(
     tag: &str,
     log: &dyn Fn(&str),
 ) -> Result<Prototype, String> {
-    let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
-    let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
+    let (path, posed) = model_file(assets, key)?;
     let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{grade:?} {tag}", cache_key(&path)?);
     let bush_key = format!("{key}#bush{tag}");
     if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
@@ -613,7 +677,7 @@ fn load_shrub(
     }
     let started = std::time::Instant::now();
     let (mut p, crown) = load(assets, cache, key, false, log)?;
-    let (parts, _, _) = source_parts(&Gltf::open(&path)?, node)?;
+    let (parts, _, _) = source_parts(&Gltf::open(&path)?, node_of(key), posed)?;
     let rows: &Rows = match tag {
         "bracken" => &BRACKEN_ROWS,
         "neat" => &NEAT_ROWS,
@@ -682,10 +746,31 @@ fn crown_fill(p: &Prototype) -> f64 {
     (sum / views as f64).clamp(0.25, 1.)
 }
 
+/// The glTF of model `key` (`<folder>/<node>`) under `assets` and whether its nodes carry the pose ([`Gltf::primitives_posed`]):
+/// Poly Haven's `<folder>/<folder>_1k.gltf`, else a Quixel Megascans plant's `<folder>/standard/*_nonUE.gltf` (the export
+/// without Unreal's conventions: Y up once its node turns the Z-up centimetre mesh).
+fn model_file(assets: &Path, key: &str) -> Result<(PathBuf, bool), String> {
+    let (folder, _) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
+    let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
+    if path.exists() {
+        return Ok((path, false));
+    }
+    let quixel = std::fs::read_dir(assets.join(folder).join("standard"))
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f.ok().map(|f| f.path()))
+        .find(|p| p.to_string_lossy().ends_with("_nonUE.gltf"));
+    quixel.map(|p| (p, true)).ok_or_else(|| format!("model {key}: no {}", path.display()))
+}
+
+fn node_of(key: &str) -> &str {
+    key.split_once('/').map_or(key, |(_, node)| node)
+}
+
 /// Fits the unit space to a node: `x, z` over `-1..1` about its axis (the node's origin), `y` over `0..1` from its lowest
 /// point. Returns `(parts, width, height)`, the box in metres (its width the mesh's wider side).
-pub fn source_parts(gltf: &Gltf, node: &str) -> Result<(Vec<SourcePart>, f64, f64), String> {
-    let primitives = gltf.primitives(node)?;
+pub fn source_parts(gltf: &Gltf, node: &str, posed: bool) -> Result<(Vec<SourcePart>, f64, f64), String> {
+    let primitives = if posed { gltf.primitives_posed(node)? } else { gltf.primitives(node)? };
     let points = || primitives.iter().flat_map(|p| p.positions.iter());
     let radius = points().fold(0f32, |r, p| r.max(p[0].abs()).max(p[2].abs()));
     let (low, high) = points().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
@@ -759,9 +844,13 @@ fn stamp(path: &Path) -> Result<String, String> {
 
 /// What a cached bake of `key` must match: the glTF and its buffer's size and time and the bake's constants.
 fn cache_key(gltf: &Path) -> Result<String, String> {
-    // The buffer is `<asset>.bin` beside `<asset>_1k.gltf`; any `.bin` there counts.
-    let bins: Vec<String> = std::fs::read_dir(gltf.parent().unwrap_or(Path::new(".")))
-        .map_err(|e| e.to_string())?
+    // The buffer is `<asset>.bin` beside `<asset>_1k.gltf` (a Quixel plant's one folder up from its `standard/`); any `.bin`
+    // there counts.
+    let beside = gltf.parent().unwrap_or(Path::new("."));
+    let folders = std::iter::once(beside).chain(beside.parent().filter(|_| beside.ends_with("standard")));
+    let bins: Vec<String> = folders
+        .flat_map(std::fs::read_dir)
+        .flatten()
         .filter_map(|f| f.ok().map(|f| f.path()))
         .filter(|p| p.extension().is_some_and(|e| e == "bin"))
         .map(|p| stamp(&p))
@@ -860,8 +949,7 @@ fn load(
     with_near: bool,
     log: &dyn Fn(&str),
 ) -> Result<(Prototype, f64), String> {
-    let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
-    let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
+    let (path, posed) = model_file(assets, key)?;
     let stamp = cache_key(&path)?;
     let near_stamp = near_key(&stamp);
     let cards = restore(cache, key, &stamp);
@@ -877,7 +965,7 @@ fn load(
     }
     let started = std::time::Instant::now();
     let gltf = Gltf::open(&path)?;
-    let (parts, width, height) = source_parts(&gltf, node)?;
+    let (parts, width, height) = source_parts(&gltf, node_of(key), posed)?;
     let triangles: usize = parts.iter().map(|p| p.indices.len() / 3).sum();
     log(&format!("tree model {key}: {triangles} triangles in {} parts", parts.len()));
     let (mut p, crown) = match cards {
@@ -980,8 +1068,10 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
 }
 
 impl Models {
-    /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped.
-    pub fn load(assets: &Path, cache: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
+    /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped. With
+    /// `fab` (a folder of Quixel Megascans plants, [`FAB_SHRUBS`]) the shrubs come from it instead of `assets`' shrub_02.
+    pub fn load(assets: &Path, cache: &Path, fab: Option<&Path>, log: &dyn Fn(&str)) -> Result<Self, String> {
+        let (shrub_dir, shrubs) = fab.map_or((assets, &POLYHAVEN_SHRUBS), |dir| (dir, &FAB_SHRUBS));
         let mut models = Self {
             entries: Vec::new(),
             prototypes: HashMap::new(),
@@ -1004,24 +1094,24 @@ impl Models {
                 models.add_with(Kind::Broadleaf, &format!("{key}#{}", tint.name), key, crown, tinted(p.clone(), tint));
             }
         }
-        for key in SHRUBS.iter().filter(|k| present(k)) {
-            models.add(Kind::Shrub, key, load_shrub(assets, cache, key, GRADE_SHRUB, "", log)?);
-        }
-        for key in BRACKEN_MODELS.iter().filter_map(|&i| SHRUBS.get(i)).filter(|k| present(k)) {
-            models.add(
-                Kind::Shrub,
-                &format!("{key}#bracken"),
-                load_shrub(assets, cache, key, GRADE_BRACKEN, "bracken", log)?,
-            );
-        }
-        for (i, tag) in SHAG_MODELS {
-            let Some(key) = SHRUBS.get(i).filter(|k| present(k)) else { continue };
-            models.add(Kind::Shrub, &format!("{key}#{tag}"), load_shrub(assets, cache, key, GRADE_SHRUB, tag, log)?);
-        }
-        for key in NEAT_MODELS.iter().filter_map(|&i| SHRUBS.get(i)).filter(|k| present(k)) {
-            models.add(Kind::Shrub, &format!("{key}#neat"), load_shrub(assets, cache, key, GRADE_SHRUB, "neat", log)?);
-        }
+        models.add_shrubs(shrub_dir, shrubs, cache, log)?;
         Ok(models)
+    }
+
+    /// The shrubs of `set` from the folders of `dir`; one whose folder is missing is skipped.
+    fn add_shrubs(&mut self, dir: &Path, set: &ShrubSet, cache: &Path, log: &dyn Fn(&str)) -> Result<(), String> {
+        let present = |key: &str| dir.join(key.split('/').next().unwrap_or_default()).is_dir();
+        let classes: [Vec<(&str, &str)>; 4] = [
+            set.plain.iter().map(|&k| (k, "")).collect(),
+            set.bracken.iter().map(|&k| (k, "bracken")).collect(),
+            set.shag.to_vec(),
+            set.neat.iter().map(|&k| (k, "neat")).collect(),
+        ];
+        for (key, tag) in classes.into_iter().flatten().filter(|(k, _)| present(k)) {
+            let name = if tag.is_empty() { key.to_owned() } else { format!("{key}#{tag}") };
+            self.add(Kind::Shrub, &name, load_shrub(dir, cache, key, (set.grade)(key, tag), tag, log)?);
+        }
+        Ok(())
     }
 
     pub fn add(&mut self, kind: Kind, key: &str, p: Prototype) {
@@ -1605,6 +1695,35 @@ mod tests {
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
         TreePlacement { e, n, ground_z: 0., height, crown_radius, kind, fill: false, cover: Default::default() }
+    }
+
+    #[test]
+    fn a_model_is_poly_havens_1k_gltf_or_a_quixel_plants_non_unreal_export() {
+        let dir = crate::gltf::tests::temp_dir("model-file");
+        let touch = |p: &str| {
+            std::fs::create_dir_all(dir.join(p).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(p), "{}").unwrap();
+        };
+        touch("tree/tree_1k.gltf");
+        touch("plant/standard/x_tier_2_nonUE.gltf");
+        touch("plant/x_tier_2.gltf");
+        assert_eq!(model_file(&dir, "tree/node").unwrap(), (dir.join("tree/tree_1k.gltf"), false));
+        assert_eq!(model_file(&dir, "plant/node").unwrap(), (dir.join("plant/standard/x_tier_2_nonUE.gltf"), true));
+        assert!(model_file(&dir, "none/node").is_err() && model_file(&dir, "plain").is_err());
+        assert_eq!(node_of("plant/SM_Var"), "SM_Var");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_fab_shrubs_name_each_class_and_every_model_has_a_grade() {
+        for set in [&POLYHAVEN_SHRUBS, &FAB_SHRUBS] {
+            assert!(!set.plain.is_empty() && !set.bracken.is_empty() && !set.shag.is_empty() && !set.neat.is_empty());
+            let keys = set.plain.iter().chain(set.bracken).chain(set.neat).chain(set.shag.iter().map(|(k, _)| k));
+            for key in keys {
+                assert!(key.contains('/') && (set.grade)(key, "").iter().all(|g| *g > 0.));
+            }
+            assert!(set.shag.iter().all(|(_, tag)| shag(tag).is_some()));
+        }
     }
 
     #[test]
