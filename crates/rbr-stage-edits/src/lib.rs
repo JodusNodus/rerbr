@@ -2,14 +2,47 @@
 //! sources (never in the stage folder, which a rebuild replaces). The viewer's edit mode writes it; `rbr-track-maker build
 //! --edits FILE` applies it, so the build stays the only way into the stage.
 //!
+//! # Format
+//!
+//! Version 1 has `props` and `remove`; version 2 (this build's, written by [`Edits::save`]) adds the sections below, and a
+//! version 1 file reads as a version 2 file with them empty. All positions are map metres `(e, n)`. The build applies, in
+//! this order: the generated objects, the `remove` discs and the entries' removals, the overrides, the additions.
+//!
+//! Addressing a generated object is by position, never by id: an override names a class and a point and matches the
+//! nearest generated object of that class within `radius` metres (buildings 4, trees and shrubs 1.5; a point inside a
+//! building's footprint matches it first). A building may also be named by its OSM way id (`osm`). An entry that matches
+//! nothing prints a warning line (`edits: ... matched nothing`).
+//!
+//! - `building_edits`: `{e, n, osm?, radius?, remove?, to?: [e, n], yaw?, size?: [w, d], eave?, storeys?, roof?, pitch?,
+//!   walls?, colour?}`. `to` moves the building's centre; `yaw` is the compass heading (degrees clockwise from north) its
+//!   `w` side runs along; `size` replaces the footprint by a `w` x `d` rectangle (metres); `eave` is the wall height to the
+//!   eaves over the highest ground at the walls, `storeys` the same in floors of 2.8 m (`eave` wins); `roof` is `slate`,
+//!   `terracotta`, `fibre_cement` or `metal`; `pitch` the roof's slope in degrees (0 is flat); `walls` is `stone`, `render`,
+//!   `brick` or `cladding`; `colour` (`"#rrggbb"`) the colour of `render` or `cladding` walls. Unnamed fields keep what the
+//!   build made (OSM tags, LiDAR roof fit).
+//! - `building_adds`: `{e, n, yaw?, size?: [w, d], eave?, storeys?, roof?, pitch?, walls?, colour?}`: a new building drawn by
+//!   the same code (defaults: 10 x 8 m, 2 storeys, slate, 35 degrees, stone). It collides within 30 m of the road.
+//! - `tree_edits`: `{e, n, class?: "tree" | "shrub", radius?, remove?, to?: [e, n], kind?, species?, height?, crown?}`;
+//!   `kind` is `conifer`, `broadleaf` or `shrub`, `height` and `crown` (crown radius) metres. `species` is free text the
+//!   build keeps for the species work and does not draw.
+//! - `tree_adds`: `{e, n, kind?, species?, height?, crown?}` (defaults by kind).
+//! - `hedges`: `{line: [[e, n], ...], type?, height?, width?, trimmed?}`: drops the generated shrubs within `width`
+//!   metres of the line, then stands a shrub every 1.2 m (0.9 trimmed) along it, `height` tall (default 1.8) and `width` wide
+//!   (default 1.2). `type` (hawthorn, beech, ...) is kept as text. `trimmed` makes the shrubs even.
+//! - `patches`: `{polygon: [[e, n], ...], ground: "lawn" | "pasture" | "gravel"}`: drops the verge grass and the shrubs
+//!   inside; the ground kind is kept as text.
+//!
 //! Positions are map metres (`e`, `n`) in the stage's projected frame (EPSG:3812 for the Belgian stages), not route
 //! distances or stage-local metres, so an edit stays where it was put when the route, the origin or the generated objects
 //! change. Heights are not stored: the build settles every prop on its ground.
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// The file's format version.
-pub const VERSION: u32 = 1;
+/// The file's format version (1 is read too: it has no `building_edits` and the rest).
+pub const VERSION: u32 = 2;
+
+/// The props index file's format version.
+pub const INDEX_VERSION: u32 = 1;
 
 /// A stage's edits.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -25,6 +58,253 @@ pub struct Edits {
     pub props: Vec<Prop>,
     #[serde(default)]
     pub remove: Vec<Remove>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub building_edits: Vec<BuildingEdit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub building_adds: Vec<BuildingAdd>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tree_edits: Vec<TreeEdit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tree_adds: Vec<TreeAdd>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hedges: Vec<Hedge>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patches: Vec<Patch>,
+}
+
+/// How far an override's point may be from a generated building, metres.
+pub const BUILDING_RADIUS: f64 = 4.;
+/// And from a tree or a shrub.
+pub const TREE_RADIUS: f64 = 1.5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Roof {
+    Slate,
+    Terracotta,
+    FibreCement,
+    Metal,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Walls {
+    Stone,
+    Render,
+    Brick,
+    Cladding,
+}
+
+/// What a building looks like; every field is optional (an override keeps what it leaves out; an addition takes defaults).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Style {
+    /// Wall height to the eaves over the highest ground at the walls, metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eave: Option<f64>,
+    /// Floors of 2.8 m, when `eave` is not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storeys: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roof: Option<Roof>,
+    /// Roof slope, degrees; 0 is flat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walls: Option<Walls>,
+    /// `"#rrggbb"`, for render and cladding walls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+impl Style {
+    pub fn is_empty(&self) -> bool {
+        *self == Style::default()
+    }
+
+    /// The wall colour as RGB.
+    pub fn rgb(&self) -> Option<[u8; 3]> {
+        let c = self.colour.as_deref()?.strip_prefix('#')?;
+        let v = u32::from_str_radix(c, 16).ok().filter(|_| c.len() == 6)?;
+        Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+    }
+}
+
+/// An override of a generated building, found by `(e, n)` (within `radius`, default [`BUILDING_RADIUS`]) or by its OSM way
+/// id.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BuildingEdit {
+    pub e: f64,
+    pub n: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osm: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove: bool,
+    /// The new centre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<[f64; 2]>,
+    /// Compass heading (degrees clockwise from north) of the `w` side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw: Option<f64>,
+    /// `[w, d]` metres: the footprint becomes this rectangle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f64; 2]>,
+    #[serde(flatten)]
+    pub style: Style,
+}
+
+/// A new building: the centre `(e, n)`, the heading of its `w` side, its size `[w, d]` (default 10 x 8).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BuildingAdd {
+    pub e: f64,
+    pub n: f64,
+    #[serde(default)]
+    pub yaw: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f64; 2]>,
+    #[serde(flatten)]
+    pub style: Style,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TreeKind {
+    Conifer,
+    #[default]
+    Broadleaf,
+    Shrub,
+}
+
+/// What an override looks for: trees (conifers and broadleaves) or shrubs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TreeClass {
+    #[default]
+    Tree,
+    Shrub,
+}
+
+/// An override of a generated tree or shrub, found by `(e, n)` and `class` within `radius` (default [`TREE_RADIUS`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TreeEdit {
+    pub e: f64,
+    pub n: f64,
+    #[serde(default)]
+    pub class: TreeClass,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<TreeKind>,
+    /// Free text kept for the species work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub species: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    /// Crown radius, metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crown: Option<f64>,
+}
+
+/// A new tree or shrub; height and crown default by kind.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TreeAdd {
+    pub e: f64,
+    pub n: f64,
+    #[serde(default)]
+    pub kind: TreeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub species: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crown: Option<f64>,
+}
+
+impl TreeAdd {
+    /// Height and crown radius, metres, the entry's or the kind's default.
+    pub fn size(&self) -> (f64, f64) {
+        let (h, c) = match self.kind {
+            TreeKind::Conifer => (18., 2.5),
+            TreeKind::Broadleaf => (12., 4.),
+            TreeKind::Shrub => (1.8, 0.9),
+        };
+        (self.height.unwrap_or(h), self.crown.unwrap_or(c))
+    }
+}
+
+fn default_hedge_height() -> f64 {
+    1.8
+}
+
+fn default_hedge_width() -> f64 {
+    1.2
+}
+
+/// A hedge along a polyline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hedge {
+    pub line: Vec<[f64; 2]>,
+    /// Free text (hawthorn, beech, ...).
+    #[serde(default, rename = "type", skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    #[serde(default = "default_hedge_height")]
+    pub height: f64,
+    #[serde(default = "default_hedge_width")]
+    pub width: f64,
+    #[serde(default)]
+    pub trimmed: bool,
+}
+
+impl Hedge {
+    /// Whether `(e, n)` lies within the hedge's width of its line.
+    pub fn covers(&self, e: f64, n: f64) -> bool {
+        self.line.windows(2).any(|s| segment_distance(s[0], s[1], [e, n]) <= self.width)
+            || (self.line.len() == 1 && (self.line[0][0] - e).hypot(self.line[0][1] - n) <= self.width)
+    }
+}
+
+/// The distance from `p` to the segment `a`-`b`.
+pub fn segment_distance(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
+    let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+    let l2 = d[0] * d[0] + d[1] * d[1];
+    let t = if l2 > 0. { ((q[0] * d[0] + q[1] * d[1]) / l2).clamp(0., 1.) } else { 0. };
+    (q[0] - t * d[0]).hypot(q[1] - t * d[1])
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ground {
+    #[default]
+    Lawn,
+    Pasture,
+    Gravel,
+}
+
+/// A ground patch: the verge grass and the shrubs inside the polygon are dropped.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Patch {
+    pub polygon: Vec<[f64; 2]>,
+    #[serde(default)]
+    pub ground: Ground,
+}
+
+impl Patch {
+    pub fn contains(&self, e: f64, n: f64) -> bool {
+        let p = &self.polygon;
+        let mut inside = false;
+        for i in 0..p.len() {
+            let (a, b) = (p[i], p[(i + 1) % p.len()]);
+            if (a[1] > n) != (b[1] > n) && e < a[0] + (n - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                inside = !inside;
+            }
+        }
+        inside
+    }
 }
 
 /// A placed prop: what, where, and the compass heading its front faces (degrees clockwise from north; a sign's plate
@@ -180,21 +460,23 @@ impl Edits {
         Edits { version: VERSION, stage: stage.to_owned(), ..Edits::default() }
     }
 
-    /// Whether any disc drops an object of `class` at `(e, n)`.
+    /// Whether any disc drops an object of `class` at `(e, n)`, or a patch drops the grass or shrub there.
     pub fn drops(&self, class: Class, e: f64, n: f64) -> bool {
         self.remove.iter().any(|r| r.drops(class, e, n))
+            || (matches!(class, Class::Grass | Class::Shrubs) && self.patches.iter().any(|p| p.contains(e, n)))
     }
 
     pub fn from_json(text: &str) -> Result<Edits, String> {
         let edits: Edits = serde_json::from_str(text).map_err(|e| format!("edits: {e}"))?;
-        if edits.version != VERSION {
-            return Err(format!("edits: version {} (this build reads {VERSION})", edits.version));
+        if !(1..=VERSION).contains(&edits.version) {
+            return Err(format!("edits: version {} (this build reads 1 to {VERSION})", edits.version));
         }
-        Ok(edits)
+        Ok(Edits { version: VERSION, ..edits })
     }
 
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).expect("edits serialise")
+        let versioned = Edits { version: VERSION, ..self.clone() };
+        serde_json::to_string_pretty(&versioned).expect("edits serialise")
     }
 
     pub fn load(path: &Path) -> Result<Edits, String> {
@@ -257,8 +539,8 @@ impl Index {
 
     pub fn from_json(text: &str) -> Result<Index, String> {
         let index: Index = serde_json::from_str(text).map_err(|e| format!("props index: {e}"))?;
-        if index.version != VERSION {
-            return Err(format!("props index: version {} (this build reads {VERSION})", index.version));
+        if index.version != INDEX_VERSION {
+            return Err(format!("props index: version {} (this build reads {INDEX_VERSION})", index.version));
         }
         Ok(index)
     }
@@ -328,8 +610,72 @@ mod tests {
     }
 
     #[test]
+    fn a_version_1_file_reads_as_version_2_and_keeps_its_content() {
+        let v1 =
+            r#"{"version": 1, "props": [{"kind": "marker", "e": 3, "n": 4}], "remove": [{"e": 1, "n": 2, "r": 3}]}"#;
+        let edits = Edits::from_json(v1).unwrap();
+        assert_eq!(edits.version, VERSION);
+        assert_eq!((edits.props.len(), edits.remove.len()), (1, 1));
+        assert!(edits.building_edits.is_empty() && edits.hedges.is_empty());
+        // An empty v2 file writes none of the new sections.
+        let text = Edits::new("x").to_json();
+        assert!(!text.contains("building") && !text.contains("hedges") && !text.contains("patches"));
+    }
+
+    #[test]
+    fn the_version_2_entries_round_trip_with_their_defaults() {
+        let text = r##"{
+            "version": 2,
+            "building_edits": [
+                {"e": 1, "n": 2, "osm": 77, "to": [5, 6], "yaw": 30, "size": [9, 7], "eave": 5.5, "roof": "terracotta",
+                 "pitch": 40, "walls": "render", "colour": "#c8b89a"},
+                {"e": 3, "n": 4, "remove": true}
+            ],
+            "building_adds": [{"e": 7, "n": 8, "yaw": 90, "storeys": 2, "walls": "cladding", "colour": "#405040"}],
+            "tree_edits": [{"e": 1, "n": 1, "kind": "conifer", "species": "Picea abies", "height": 20, "crown": 2.5},
+                           {"e": 2, "n": 2, "class": "shrub", "remove": true}],
+            "tree_adds": [{"e": 9, "n": 9, "kind": "shrub"}, {"e": 8, "n": 8}],
+            "hedges": [{"line": [[0, 0], [10, 0]], "type": "beech", "trimmed": true}],
+            "patches": [{"polygon": [[0, 0], [10, 0], [10, 10], [0, 10]], "ground": "gravel"}]
+        }"##;
+        let edits = Edits::from_json(text).unwrap();
+        let b = &edits.building_edits[0];
+        assert_eq!(
+            (b.osm, b.to, b.size, b.style.roof, b.style.walls),
+            (Some(77), Some([5., 6.]), Some([9., 7.]), Some(Roof::Terracotta), Some(Walls::Render))
+        );
+        assert_eq!(b.style.rgb(), Some([0xc8, 0xb8, 0x9a]));
+        assert!(edits.building_edits[1].remove && edits.building_edits[1].style.is_empty());
+        assert_eq!(edits.building_adds[0].style.walls, Some(Walls::Cladding));
+        assert_eq!(edits.tree_edits[0].kind, Some(TreeKind::Conifer));
+        assert_eq!(edits.tree_edits[1].class, TreeClass::Shrub);
+        assert_eq!(edits.tree_adds[0].size(), (1.8, 0.9));
+        assert_eq!(edits.tree_adds[1].size(), (12., 4.));
+        assert_eq!((edits.hedges[0].height, edits.hedges[0].width, edits.hedges[0].kind.as_str()), (1.8, 1.2, "beech"));
+        assert_eq!(edits.patches[0].ground, Ground::Gravel);
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+    }
+
+    #[test]
+    fn hedges_cover_their_width_and_patches_drop_grass_and_shrubs_only() {
+        let mut edits = Edits::new("t");
+        edits.hedges.push(Hedge {
+            line: vec![[0., 0.], [10., 0.]],
+            kind: String::new(),
+            height: 1.8,
+            width: 1.2,
+            trimmed: false,
+        });
+        assert!(edits.hedges[0].covers(5., 1.) && !edits.hedges[0].covers(5., 1.5) && !edits.hedges[0].covers(12., 0.));
+        edits.patches.push(Patch { polygon: vec![[0., 0.], [10., 0.], [10., 10.], [0., 10.]], ground: Ground::Lawn });
+        assert!(edits.drops(Class::Grass, 5., 5.) && edits.drops(Class::Shrubs, 5., 5.));
+        assert!(!edits.drops(Class::Trees, 5., 5.) && !edits.drops(Class::Grass, 11., 5.));
+    }
+
+    #[test]
     fn another_version_is_refused() {
-        assert!(Edits::from_json(r#"{"version": 2}"#).is_err());
+        assert!(Edits::from_json(r#"{"version": 3}"#).is_err());
+        assert!(Edits::from_json(r#"{"version": 0}"#).is_err());
         assert!(Edits::from_json(r#"{"version": 1, "props": [{"kind": "rocket", "e": 0, "n": 0}]}"#).is_err());
     }
 }

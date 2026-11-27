@@ -527,7 +527,7 @@ mod tests {
             credit: "Test".into(),
             url: String::new(),
         };
-        Models::new(Index { version: rbr_stage_edits::VERSION, models: vec![model] }, &dir.join("props-index.json"))
+        Models::new(Index { version: rbr_stage_edits::INDEX_VERSION, models: vec![model] }, &dir.join("props-index.json"))
     }
 
     fn at(e: f64, n: f64, yaw: f64) -> Placed {

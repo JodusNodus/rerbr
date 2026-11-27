@@ -1943,6 +1943,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             grass_dropped,
             street.as_ref().map_or(0, |p| p.dropped)
         ));
+        let v = &applied.v2;
+        if !v.is_empty() {
+            control.say(&format!(
+                "edits v2: buildings {} removed, {} edited, {} added; trees {} removed, {} edited, {} added; \
+                 hedges: {} shrubs dropped, {} stood; {} entries matched nothing",
+                v.buildings_removed,
+                v.buildings_edited,
+                v.buildings_added,
+                v.trees_removed,
+                v.trees_edited,
+                v.trees_added,
+                v.hedge_dropped,
+                v.hedge_shrubs,
+                v.warnings.len()
+            ));
+        }
     }
     let (mut building_count, mut building_triangles) = (0, 0);
     if let Some(set) = input.buildings.filter(|s| !s.drawn.is_empty()) {
@@ -2022,6 +2038,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 "props": street.as_ref().map_or(0, |p| p.dropped),
             },
         });
+        let v = &applied.v2;
+        if !v.is_empty() {
+            provenance["edits"]["v2"] = serde_json::json!({
+                "buildings": {"removed": v.buildings_removed, "edited": v.buildings_edited, "added": v.buildings_added},
+                "trees": {"removed": v.trees_removed, "edited": v.trees_edited, "added": v.trees_added},
+                "hedges": {
+                    "count": applied.edits.hedges.len(), "shrubs_dropped": v.hedge_dropped, "shrubs": v.hedge_shrubs,
+                },
+                "patches": applied.edits.patches.len(),
+                "warnings": v.warnings,
+            });
+        }
     }
     if let Some(m) = model_props.as_ref().filter(|m| !m.credits.is_empty()) {
         provenance["prop_credits"] = serde_json::json!(m
@@ -2067,7 +2095,7 @@ fn write_buildings(
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<usize, String> {
-    let (w, h, rgba) = buildings::palette();
+    let (w, h, rgba) = buildings::palette_with(&set.extra);
     write_photo_layers(
         "buildings",
         textures::encode(false, w, h, rgba),

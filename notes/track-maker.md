@@ -624,6 +624,31 @@ grass, props}}` only with the flag (without it the piece build 9.5-9.9 km is byt
 Evidence (piece 9.5-9.9 km, 15 props, 4 discs): 15 of 15 placed, dropped 7 trees, 21 shrubs, 12 grass strips and tufts, 4 props (a disc of 400 m over the
 road: the 4 generated, none of the edits' own); renders show the log stack's cut ends to the road and the lamp post's arm over it.
 
+### Edits version 2, `locate`, `segment.sh` (2026-11-27)
+
+Format (`rbr_stage_edits` crate docs have every field): version 2 adds `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`; a version 1 file
+reads as a 2 (new sections empty), `save` writes 2, an empty file writes none of the sections. Generated objects are addressed by position, not id: class and `(e, n)`, the
+nearest within `radius` (building 4 m, a point inside a footprint first; tree or shrub 1.5 m, `class` tree or shrub), or a building by OSM way `osm`; no match prints
+`edits: ... matched nothing`. Order: generated, removals (discs, entries, shrubs under hedges), overrides, additions. Buildings: `edits::apply_buildings` at the footprints (after
+the LiDAR-only ones are added, before `buildings::make`): `to`, `yaw` (compass heading of the `w` side), `size [w, d]` (the footprint becomes that rectangle), `remove`; the look
+goes through `Context.styles` by footprint id (`eave` or `storeys` x 2.8 m over the highest ground at the walls, `pitch` degrees with the ridge kept along the long side, `roof`
+slate/terracotta/fibre_cement/metal, `walls` stone/render/brick/cladding, `colour` `#rrggbb` for render and cladding; colours go to palette swatches after the shed ones,
+`Set.extra`, `palette_with`); an added building is a footprint with id -1,000,000 - k and defaults 10 x 8 m, 2 storeys, slate, 35 degrees, stone; colliders by the 30 m rule, a
+warning if one is dropped near the road. Trees: `edits::apply_trees` on the placements in `cli.rs` after the discs and before `treeset` (kind, `species` kept as text and not
+drawn, `height`, `crown`, `to`, `remove`; adds take kind defaults, ground from the stage's ground); a hedge drops shrubs within `width` of its line and stands `TreePlacement`
+shrubs every 1.2 m (0.9 trimmed) of `height` and crown `width / 2` (`trimmed` only makes them denser and even: treeset's trimming stays its own, near buildings); a patch drops verge
+grass and shrubs inside (its ground kind is text). `tm-build.json` `edits.v2` has counts and warnings; build line `edits v2: ...`. Without `--edits` a piece build 1.2-1.8 km is
+byte-identical to staging (`diff -r`); with an empty version 2 file only `tm-build.json`'s `edits` key differs.
+`rbr-track-maker locate --stage DIR --lidar DIR (--s M | --d M | --t SEC --alignment FILE) (--pixel X,Y | --map E,N[,Z])`: the camera on the driveline at that distance, 1.3 m up (the
+compare sheets use 1.2: `--height`), pitch 16.5 up, horizontal FOV 100, 1280x720, `--yaw` offset (alignment.json has none); the ray marches a 0.5 m grid of the highest LiDAR
+return (not power lines), hit e, n, z, distance; no LiDAR: the road plane. `--map` gives the pixel. Linear lens: the frames have barrel distortion (edges), grazing rays
+(pixels near the horizon) give no range. Landmarks (pole bases and building corners in frames, pixel by eye, error to the LiDAR pole or OSM vertex): s 2500 pole 0.5 m at the
+alignment's s; s 6900 two house corners 2.0 and 0.9 m; s 4150 H-pole 3.7 m only at s - 15 m (15.8 m at 0); s 12700 shed corner 1.7 m only at s + 10 m: the alignment is 10-15 m
+off at those spots, the lens and ray cast about 1-2 m.
+`scripts/track-maker/segment.sh FROM_KM TO_KM [EDITS] [--label L --step M --at "M..."]`: piece build into TM_seg (full flag set), shifted alignment copy (route - (from x 1000 - 60)),
+`video-compare.py` sheets at every 50 m into `spa-chevron/segments/<from>-<to>[-label]/rNNNNN.png` (named by route metres; the labels on the sheets show the piece's driveline
+s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edits live in `rerbr-tracks`, never in git.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and

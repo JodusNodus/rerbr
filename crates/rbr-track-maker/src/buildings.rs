@@ -11,6 +11,7 @@
 use crate::deck::quad;
 use crate::lidar;
 use crate::osm::{area, Footprint};
+use rbr_stage_edits as ed;
 use crate::trees::{distance_to, Corridor};
 use rbr_btb_writer::assembly::Corners;
 use rbr_btb_writer::geometry::Triangle;
@@ -151,7 +152,7 @@ fn hull(points: &[V]) -> Vec<V> {
 }
 
 /// The least-area oriented rectangle round `points`: centre, unit long axis and half extents (long, short).
-fn min_rect(points: &[V]) -> Option<(V, V, [f64; 2])> {
+pub(crate) fn min_rect(points: &[V]) -> Option<(V, V, [f64; 2])> {
     let h = hull(points);
     let mut best: Option<(f64, V, V, [f64; 2])> = None;
     for i in 0..h.len() {
@@ -730,6 +731,9 @@ const SWATCH_GATE: usize = SHED_BASE + 6;
 const SWATCH_SURROUND: usize = SHED_BASE + 7;
 /// How far the brick reaches past a window frame on each side (m).
 const SURROUND: f64 = 0.18;
+/// Swatches for the colours hand edits ask for (`Set::extra`), after the fixed ones.
+const EXTRA_BASE: usize = SHED_BASE + 8;
+const TERRACOTTA: [u8; 3] = [158, 82, 58];
 /// A shed's gate: width and height (m).
 const GATE: (f64, f64) = (3.6, 3.2);
 const SHEDS: [[u8; 3]; 6] = [[44, 58, 46], [78, 80, 80], [64, 50, 40], [124, 120, 108], [54, 56, 58], [62, 72, 64]];
@@ -796,6 +800,11 @@ const WALLS: [[u8; 3]; 24] = [
 
 /// The palette image: width, height, RGBA.
 pub fn palette() -> (u32, u32, Vec<u8>) {
+    palette_with(&[])
+}
+
+/// The palette image with `extra` (a set's [`Set::extra`]) in the swatches after the fixed ones.
+pub fn palette_with(extra: &[[u8; 3]]) -> (u32, u32, Vec<u8>) {
     let side = 16 * SWATCH;
     let mut rgba = vec![255u8; (side * side * 4) as usize];
     for i in 0..256usize {
@@ -820,6 +829,8 @@ pub fn palette() -> (u32, u32, Vec<u8>) {
             [46, 48, 50]
         } else if i == SWATCH_SURROUND {
             [112, 62, 50]
+        } else if i >= EXTRA_BASE && i - EXTRA_BASE < extra.len() {
+            extra[i - EXTRA_BASE]
         } else {
             [128; 3]
         };
@@ -872,6 +883,8 @@ pub struct Set {
     pub colliding: usize,
     /// Median of (class 2 ground minus the stage's ground) over the buildings with ground points, metres.
     pub ground_offset: f64,
+    /// Colours hand edits asked for, in the palette's swatches from [`EXTRA_BASE`] (see [`palette_with`]).
+    pub extra: Vec<[u8; 3]>,
 }
 
 pub struct Context<'a> {
@@ -879,6 +892,76 @@ pub struct Context<'a> {
     pub ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
     /// Mean imagery colour inside a ring, `None` where there is none.
     pub colour: &'a dyn Fn(&[V]) -> Option<[u8; 3]>,
+    /// Hand-edited looks by footprint id (`edits::apply_buildings`); empty for none.
+    pub styles: &'a HashMap<i64, ed::Style>,
+}
+
+fn extra_swatch(extra: &mut Vec<[u8; 3]>, c: [u8; 3]) -> [f32; 2] {
+    let i = extra.iter().position(|&x| x == c).unwrap_or_else(|| {
+        extra.push(c);
+        extra.len() - 1
+    });
+    swatch((EXTRA_BASE + i).min(255))
+}
+
+/// The roof of `shape` over `ring` with a hand-edited eave height and pitch (the ridge keeps its place; a flat roof gets its
+/// ridge along the long side).
+fn restyle(shape: Shape, ring: &[V], ground: &dyn Fn(f64, f64) -> Option<f64>, s: &ed::Style) -> Shape {
+    let g_max = ring.iter().filter_map(|p| ground(p[0], p[1])).fold(f64::MIN, f64::max);
+    let reach = |sh: &Shape| ring.iter().map(|p| sh.d(*p).abs()).fold(0., f64::max);
+    let eave = match (s.eave, s.storeys) {
+        (Some(e), _) => g_max + e,
+        (None, Some(n)) => g_max + n * FLOOR,
+        _ => shape.top - shape.k * reach(&shape),
+    };
+    let mut out = shape;
+    if let Some(p) = s.pitch {
+        out.k = p.clamp(0., 70.).to_radians().tan();
+        if out.k > 0. && shape.k == 0. {
+            if let Some((c, u, _)) = min_rect(ring) {
+                out = Shape { centre: c, n: [-u[1], u[0]], c: 0., ..out };
+            }
+        }
+    }
+    out.top = eave + out.k * reach(&out);
+    out
+}
+
+type Look = (usize, bool, [f32; 2], [f32; 2], (Surface, Surface));
+
+/// The wall pick, house flag, wall and roof swatches and surfaces with a hand-edited style's choices in place of `base`'s.
+fn styled(s: &ed::Style, base: Look, extra: &mut Vec<[u8; 3]>) -> Look {
+    let (mut wall, mut house, mut uv_wall, mut uv_roof, mut surfaces) = base;
+    let rgb = s.rgb();
+    match s.walls {
+        Some(ed::Walls::Stone) => {
+            if RENDER.contains(&wall) || wall == 15 {
+                wall = 0;
+            }
+            (house, uv_wall, surfaces.0) = (true, swatch(WALL_BASE + wall), Surface::Stone);
+        }
+        Some(ed::Walls::Render) => {
+            wall = RENDER[0];
+            (house, uv_wall, surfaces.0) =
+                (true, extra_swatch(extra, rgb.unwrap_or([200, 190, 170])), Surface::Stone);
+        }
+        Some(ed::Walls::Brick) => {
+            wall = 15;
+            (house, uv_wall, surfaces.0) = (true, swatch(WALL_BASE + 15), Surface::Brick);
+        }
+        Some(ed::Walls::Cladding) => {
+            (house, uv_wall, surfaces.0) = (false, extra_swatch(extra, rgb.unwrap_or([70, 80, 70])), Surface::Metal);
+        }
+        None => {}
+    }
+    match s.roof {
+        Some(ed::Roof::Slate) => (uv_roof, surfaces.1) = (swatch(SLATE_TINT * 16 + SLATE_COLUMN), Surface::Slate),
+        Some(ed::Roof::Terracotta) => (uv_roof, surfaces.1) = (extra_swatch(extra, TERRACOTTA), Surface::Slate),
+        Some(ed::Roof::FibreCement) => (uv_roof, surfaces.1) = (swatch(CEMENT_COLUMN), Surface::Metal),
+        Some(ed::Roof::Metal) => (uv_roof, surfaces.1) = (swatch(SHED_BASE + 1), Surface::Metal),
+        None => {}
+    }
+    (wall, house, uv_wall, uv_roof, surfaces)
 }
 
 /// Wall and roof heights from the cloud for one footprint.
@@ -960,6 +1043,10 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         offsets.push(offset);
         let offset = if offset.abs() < 1. { offset } else { 0. };
         let (shape, defaulted) = shape_of(f, cloud, ctx, offset);
+        let style = ctx.styles.get(&f.id);
+        let shape = style
+            .filter(|s| s.eave.is_some() || s.storeys.is_some() || s.pitch.is_some())
+            .map_or(shape, |s| restyle(shape, &f.ring, ctx.ground, s));
         let wall = (f.id.unsigned_abs().wrapping_mul(2_654_435_761) >> 8) as usize % WALLS.len();
         // The imagery is sunlit and sky-tinted, so it does not choose the colour: slate for houses, fibre-cement for
         // sheds, and sheds' cladding from a hash of the id (green, grey, brown, cream).
@@ -982,6 +1069,10 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             (Surface::Brick, Surface::Slate)
         } else {
             (Surface::Stone, Surface::Slate)
+        };
+        let (wall, house, uv_wall, uv_roof, surfaces) = match style {
+            Some(s) => styled(s, (wall, house, uv_wall, uv_roof, surfaces), &mut set.extra),
+            None => (wall, house, uv_wall, uv_roof, surfaces),
         };
         let close = nearest.0 <= WINDOWS_WITHIN;
         let gate = !house && !f.from_lidar;
@@ -1075,7 +1166,7 @@ mod tests {
         let f = footprint(rect(1000., 2000., 20., 10.));
         let ground = |_: f64, _: f64| Some(300.);
         let line = Line::new((0..=20).map(|i| [1000. + f64::from(i), 1900., 0.]).collect(), vec![4.5; 21]);
-        let ctx = Context { line: &line, ground: &ground, colour: &|_| None };
+        let ctx = Context { line: &line, ground: &ground, colour: &|_| None, styles: &HashMap::new() };
         // Points over 1000..1020 x 2000..2010 only.
         let mut cloud = Cloud::default();
         for (e, n) in (0..200)
@@ -1167,10 +1258,49 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_style_sets_the_eave_the_pitch_and_the_colours() {
+        let ground = |_: f64, _: f64| Some(100.);
+        let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 101]);
+        let f = footprint(rect(30., 20., 10., 6.));
+        let top = |styles: &HashMap<i64, ed::Style>| {
+            let ctx = Context { line: &line, ground: &ground, colour: &|_| None, styles };
+            let set = make(std::slice::from_ref(&f), &Cloud::default(), &ctx);
+            let z = set.drawn.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
+            (z, set)
+        };
+        let (plain, base) = top(&HashMap::new());
+        assert!(base.extra.is_empty());
+        let style = ed::Style {
+            eave: Some(6.),
+            roof: Some(ed::Roof::Terracotta),
+            pitch: Some(45.),
+            walls: Some(ed::Walls::Cladding),
+            colour: Some("#304050".into()),
+            ..ed::Style::default()
+        };
+        let (styled, set) = top(&HashMap::from([(5, style.clone())]));
+        // 6 m eaves over the ground, a 45 degree roof over half the 6 m width (the ridge runs along the long side), the
+        // chimney's rise left out: the ridge is near 100 + 6 + 3 = 109.
+        assert!(styled > plain && (styled - 109.).abs() < 1.5, "{plain} {styled}");
+        assert_eq!(set.extra, [[0x30, 0x40, 0x50], TERRACOTTA]);
+        let (_, _, rgba) = palette_with(&set.extra);
+        let at = |i: usize| {
+            let o = ((((i / 16) as u32 * SWATCH) * 16 * SWATCH + (i % 16) as u32 * SWATCH) * 4) as usize;
+            [rgba[o], rgba[o + 1], rgba[o + 2]]
+        };
+        assert_eq!(at(EXTRA_BASE), [0x30, 0x40, 0x50]);
+        assert_eq!(palette().2, palette_with(&[]).2);
+        // Storeys: three floors of 2.8 m.
+        let by_storeys = ed::Style { storeys: Some(3.), pitch: Some(0.), ..ed::Style::default() };
+        let (flat, _) = top(&HashMap::from([(5, by_storeys)]));
+        assert!((flat - 108.4).abs() < 0.5, "{flat}");
+    }
+
+    #[test]
     fn a_flat_roof_stays_flat_and_footprints_beside_the_road_are_dropped() {
         let ground = |_: f64, _: f64| Some(100.);
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 101]);
-        let ctx = Context { line: &line, ground: &ground, colour: &|_| Some([200, 60, 40]) };
+        let ctx = Context { line: &line, ground: &ground, colour: &|_| Some([200, 60, 40]), styles: &HashMap::new() };
         let mut cloud = Cloud::default();
         for i in 0..100 {
             for j in 0..100 {

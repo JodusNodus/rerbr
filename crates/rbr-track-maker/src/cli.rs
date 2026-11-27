@@ -41,6 +41,10 @@ LiDAR's ground returns show (darker in intensity than the verge): its width and 
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
 writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide. --props osm|FILE.json draws OSM's roadside nodes (village boards, give way, stop, benches, waste baskets, post boxes, bollards; Overpass, kept as DIR/osm/furniture_*.json) as signs and furniture, lamp heads on the --poles poles among 4+ buildings and, from the file's chevrons list (objects with s, the route distance in m, and turn, left or right), red and white chevron boards on the outside of those bends, and from its signs, markers, lamps and logs lists warning, regulatory and direction signs, white marker posts, lamp posts and log stacks at route distances; all 1 m or more off the paved strip, posts and boxes within 15 m of the road collide. --edits FILE.json applies a hand-edits file (`rbr_stage_edits`, written by the viewer's edit mode): its props are placed exactly at their map position (e, n; yaw = the compass heading the front faces, degrees clockwise from north), settled on the ground, with no move off the paved strip (a warning line for each within 0.5 m of it) and the collision of the same kind of generated prop; its library model props (kind `model`, an id of the props index: --props-index FILE, else `$RBR_PROPS_INDEX`, else `props-index.json` beside --tree-models DIR) are drawn the same way, a box collider within 15 m of the driveline; its removal discs drop the generated trees, shrubs (LiDAR, understorey, hedge fill), verge grass strips and tufts, and props (OSM furniture, chevrons, listed signs, lamps, logs, bales, pole lamp heads) whose centre lies inside. Without it the stage is unchanged. --guardrails FILE.json draws guard rails (W-beam on posts, yellow where marked) from a hand list `{\"guardrails\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"yellow\":true}]}` read off the video, 1.2 m outside the paved strip, colliding within 15 m of the road. --fences FILE.json draws pasture fences (posts every 3.5 m, 1.2 m high, three wires) from a hand list `{\"fences\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"posts\":\"wood|concrete\"}]}` read off the video, 1.2 m outside the paved strip, none within 6 m of a side road's stub; posts within 15 m of the road collide, wires never. --osm-roads guide (default off; `paved` does only the strips' part, `sideroads` only the stubs; kept as DIR/osm/highways_*.json) uses OSM's highway ways as a guide: a LiDAR paved strip whose middle lies over 2.5 m from the mapped way is dropped, a station without one takes the way's centre line, the paved edge is held across side-road mouths, and short stubs (45 m) of the drivable side roads at junctions are drawn as road ribbons with the road surface in the collision (width from the OSM tag, the LiDAR strips or the class); the fitted line is never moved. --yards osm (default off) gives the collision under OSM's `highway=track` (dirt, 133) and `service` ways (gravel, 17; the `surface` tag decides, paved ones none), and under farmyards and areas tagged with an unpaved surface (gravel or as tagged; Overpass, kept as DIR/osm/yards_*.json), within 40 m of the road, a loose surface id by each ground triangle's centroid; no geometry is added. --understorey off drops the understorey shrubs seeded under the woods' crowns (on by default with --trees; `understorey`). --verge-cut off (default on with --lidar) leaves the verge as the terrain gives it, not cut to the LiDAR's ground returns (ditches, the drop at the paved edge; collision cells split to 0.5 m where it bends). --verge-grass off drops the verge grass (on by default): three staggered rows of long strips of blades 0.8-2.6 m outside the paved edge (2 triangles each, to 100 m) and tufts of long grass, dead stalks and weeds (`grass`, 4 triangles each, to 80 m), denser by hedges, fences and shrubs, sparse and short among buildings, none on yards, drives, side-road stubs, buildings, walls and gutters.
 
+  rbr-track-maker locate --stage DIR (--s M | --d M | --t SEC --alignment FILE) (--pixel X,Y | --map E,N[,Z]) [--lidar DIR]
+
+locate turns a video pixel into a map position (a ray from the driveline camera over the LiDAR surface) and a map point into a pixel; `locate --help` has the rest.
+
   rbr-track-maker props-index --assets DIR [--out DIR/props-index.json]
 
 props-index scans DIR (the props library: Poly Haven, Kenney and OpenGameArt folders with a SOURCE.json each) for glTF and GLB models under CC0 or CC-BY and writes their index (ids, names, categories, unit, measured size, credits) for the editor and `build`; what it leaves out is listed on stderr.
@@ -93,6 +97,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("poles") => poles_command(args),
         Some("osm-check") => osm_check_command(args),
         Some("props-index") => crate::propindex::command(args),
+        Some("locate") => crate::locate::command(args),
         Some(other) => Err(format!("unknown command {other}; see --help")),
     }
 }
@@ -580,6 +585,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         None => None,
     };
+    let edits = match &a.edits {
+        Some(path) => Some((path, rbr_stage_edits::Edits::load(path)?)),
+        None => None,
+    };
+    let mut v2 = crate::edits::Counts::default();
     let building_set = match a.buildings.as_deref() {
         None | Some("off") => None,
         Some(mode @ ("osm" | "osm+lidar")) => {
@@ -593,6 +603,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 a.building_reach.unwrap_or(200.),
                 a.near_res.unwrap_or(0.5),
                 mode == "osm+lidar",
+                edits.as_ref().map(|(_, e)| e),
+                &mut v2,
             )?;
             let before = placements.len();
             placements.retain(|t| !buildings::covers(&set.footprints, t.e, t.n, 1.5));
@@ -652,19 +664,20 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         eprintln!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
     }
     // Hand edits: trees and shrubs inside a removal disc go (the grass, props and the placed props are the build's).
-    let edits = match &a.edits {
-        Some(path) => Some((path, rbr_stage_edits::Edits::load(path)?)),
-        None => None,
-    };
     let (mut trees_dropped, mut shrubs_dropped) = (0, 0);
     if let Some((_, e)) = &edits {
         (trees_dropped, shrubs_dropped) = crate::edits::drop_trees(&mut placements, e);
+        crate::edits::apply_trees(&mut placements, e, &|e, n| bare(e, n), &mut v2);
+    }
+    for w in &v2.warnings {
+        eprintln!("{w}");
     }
     let applied = edits.as_ref().map(|(path, e)| crate::edits::Applied {
         edits: e,
         file: path.display().to_string(),
         trees: trees_dropped,
         shrubs: shrubs_dropped,
+        v2,
     });
     // The edits' library models, from the props index (only read when there are some).
     let model_placed = edits.as_ref().map(|(_, e)| crate::edits::models(e)).unwrap_or_default();
@@ -776,6 +789,8 @@ fn make_buildings(
     reach: f64,
     near: f64,
     from_lidar: bool,
+    edits: Option<&rbr_stage_edits::Edits>,
+    counts: &mut crate::edits::Counts,
 ) -> Result<buildings::Set, String> {
     let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
     let (mut footprints, skipped) = osm::fetch(cache, &plan, reach)?;
@@ -798,6 +813,8 @@ fn make_buildings(
     if from_lidar {
         footprints.extend(extra);
     }
+    // Hand edits at the footprints: removed, moved and restyled buildings, added ones.
+    let styles = edits.map(|e| crate::edits::apply_buildings(&mut footprints, e, counts)).unwrap_or_default();
     let tiles = std::cell::RefCell::new(std::collections::HashMap::<(i64, i64), Option<(u32, u32, Vec<u8>)>>::new());
     let colour = |ring: &[[f64; 2]]| {
         let c = ring.iter().fold([0.; 2], |c, p| [c[0] + p[0] / ring.len() as f64, c[1] + p[1] / ring.len() as f64]);
@@ -810,8 +827,17 @@ fn make_buildings(
         let picture = tiles.entry(key).or_insert_with(|| image(corner, side, pixels));
         picture.as_ref().and_then(|(w, h, rgba)| buildings::mean_colour(ring, (*w, *h, rgba), corner, side))
     };
-    let context = buildings::Context { line, ground, colour: &colour };
+    let context = buildings::Context { line, ground, colour: &colour, styles: &styles };
     let set = buildings::make(&footprints, &cloud, &context);
+    for f in footprints.iter().filter(|f| f.id <= crate::edits::ADDED_ID) {
+        if !set.footprints.contains(&f.ring) {
+            let c = f.ring.iter().fold([0.; 2], |c, p| [c[0] + p[0] / 4., c[1] + p[1] / 4.]);
+            counts.warnings.push(format!(
+                "edits: added building at {:.1}, {:.1} not drawn (too near the road, or no ground)",
+                c[0], c[1]
+            ));
+        }
+    }
     eprintln!(
         "buildings: {} OSM and {} LiDAR-only drawn ({} gabled, {} flat, {} of default height, {} colliding); {} dropped for the road, {} without ground; ground offset (class 2 - stage) median {:+.2} m; {} triangles",
         set.osm, set.lidar_only, set.gabled, set.flat, set.defaulted, set.colliding, set.dropped_near_road, set.no_ground, set.ground_offset, set.drawn.len()

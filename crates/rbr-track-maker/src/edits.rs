@@ -9,11 +9,13 @@
 //! - a lamp post: the arm and lamp head reach along it (towards the road);
 //! - a log stack: its cut ends face that way, the stack runs across it;
 //! - bales: a row lies across it, a pyramid's bales point along it.
-use crate::osm::Furniture;
+use crate::buildings::min_rect;
+use crate::osm::{Footprint, Furniture};
 use crate::propmodel;
 use crate::props::{self, Bales, Kind, Sign, Spec};
 use crate::trees::{Kind as TreeKind, TreePlacement};
 use rbr_stage_edits as ed;
+use std::collections::HashMap;
 
 /// A placed prop's footprint within this many metres of the paved strip (or on it) is reported.
 pub const NEAR: f64 = 0.5;
@@ -25,6 +27,30 @@ pub struct Applied<'a> {
     /// Trees and shrubs dropped by the discs (before the build).
     pub trees: usize,
     pub shrubs: usize,
+    /// What version 2 entries did to the trees and shrubs, and to the buildings.
+    pub v2: Counts,
+}
+
+/// What the version 2 entries did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Counts {
+    pub buildings_removed: usize,
+    pub buildings_edited: usize,
+    pub buildings_added: usize,
+    pub trees_removed: usize,
+    pub trees_edited: usize,
+    pub trees_added: usize,
+    /// Generated shrubs dropped under hedges, and shrubs the hedges stand.
+    pub hedge_dropped: usize,
+    pub hedge_shrubs: usize,
+    /// Entries that matched nothing, one warning line each (printed by the build).
+    pub warnings: Vec<String>,
+}
+
+impl Counts {
+    pub fn is_empty(&self) -> bool {
+        *self == Counts::default()
+    }
 }
 
 /// The unit direction a front at compass `yaw` (degrees clockwise from north) looks along, as (east, north).
@@ -114,6 +140,242 @@ pub fn drop_trees(placements: &mut Vec<TreePlacement>, edits: &ed::Edits) -> (us
     (trees, shrubs)
 }
 
+fn tree_kind(k: ed::TreeKind) -> TreeKind {
+    match k {
+        ed::TreeKind::Conifer => TreeKind::Conifer,
+        ed::TreeKind::Broadleaf => TreeKind::Broadleaf,
+        ed::TreeKind::Shrub => TreeKind::Shrub,
+    }
+}
+
+/// The nearest placement of `class` within `radius` of `(e, n)`.
+fn nearest_tree(placements: &[TreePlacement], class: ed::TreeClass, e: f64, n: f64, radius: f64) -> Option<usize> {
+    placements
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| (t.kind == TreeKind::Shrub) == (class == ed::TreeClass::Shrub))
+        .map(|(i, t)| (i, (t.e - e).hypot(t.n - n)))
+        .filter(|&(_, d)| d <= radius)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// Applies the version 2 tree entries to the placements (after the discs): removals (entries and the shrubs under hedges),
+/// then overrides, then additions (trees, then hedges' shrubs). `ground` gives an added tree's ground height.
+pub fn apply_trees(
+    placements: &mut Vec<TreePlacement>,
+    edits: &ed::Edits,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    counts: &mut Counts,
+) {
+    let name = |c: ed::TreeClass| if c == ed::TreeClass::Shrub { "shrub" } else { "tree" };
+    let mut gone = vec![false; placements.len()];
+    let mut matched = Vec::new();
+    for t in &edits.tree_edits {
+        let r = t.radius.unwrap_or(ed::TREE_RADIUS);
+        match nearest_tree(placements, t.class, t.e, t.n, r) {
+            Some(i) if t.remove => {
+                if !std::mem::replace(&mut gone[i], true) {
+                    counts.trees_removed += 1;
+                }
+            }
+            Some(i) => matched.push((i, t)),
+            None => counts.warnings.push(format!(
+                "edits: {} {} at {:.1}, {:.1} matched nothing within {r} m",
+                name(t.class),
+                if t.remove { "removal" } else { "override" },
+                t.e,
+                t.n
+            )),
+        }
+    }
+    for h in &edits.hedges {
+        for (i, t) in placements.iter().enumerate() {
+            if t.kind == TreeKind::Shrub && !gone[i] && h.covers(t.e, t.n) {
+                gone[i] = true;
+                counts.hedge_dropped += 1;
+            }
+        }
+    }
+    for (i, t) in matched.into_iter().filter(|(i, _)| !gone[*i]) {
+        let p = &mut placements[i];
+        if let Some(k) = t.kind {
+            p.kind = tree_kind(k);
+        }
+        p.height = t.height.unwrap_or(p.height);
+        p.crown_radius = t.crown.unwrap_or(p.crown_radius);
+        if let Some([e, n]) = t.to {
+            (p.e, p.n) = (e, n);
+            p.ground_z = ground(e, n).unwrap_or(p.ground_z);
+        }
+        counts.trees_edited += 1;
+    }
+    let mut at = 0;
+    placements.retain(|_| {
+        at += 1;
+        !gone[at - 1]
+    });
+    for t in &edits.tree_adds {
+        let (height, crown_radius) = t.size();
+        let Some(ground_z) = ground(t.e, t.n) else {
+            counts.warnings.push(format!("edits: tree at {:.1}, {:.1} has no ground under it", t.e, t.n));
+            continue;
+        };
+        placements.push(TreePlacement {
+            e: t.e,
+            n: t.n,
+            ground_z,
+            height,
+            crown_radius,
+            kind: tree_kind(t.kind),
+            fill: false,
+        });
+        counts.trees_added += 1;
+    }
+    for h in &edits.hedges {
+        if h.line.len() < 2 {
+            counts.warnings.push("edits: a hedge needs a line of two points or more".into());
+            continue;
+        }
+        let step = if h.trimmed { 0.9 } else { 1.2 };
+        for p in crate::barriers::stations(&h.line, step) {
+            let Some(ground_z) = ground(p[0], p[1]) else { continue };
+            placements.push(TreePlacement {
+                e: p[0],
+                n: p[1],
+                ground_z,
+                height: h.height,
+                crown_radius: (h.width / 2.).max(0.4),
+                kind: TreeKind::Shrub,
+                fill: false,
+            });
+            counts.hedge_shrubs += 1;
+        }
+    }
+}
+
+/// The compass heading (degrees clockwise from north) of a unit vector `(e, n)`.
+fn heading(u: [f64; 2]) -> f64 {
+    u[0].atan2(u[1]).to_degrees()
+}
+
+/// The ring a building edit leaves: moved to `to`, turned to `yaw` (the heading of its long side, or of the `w` side of a
+/// new `size` rectangle `[w, d]`). A footprint given a `size` becomes a rectangle.
+pub fn reshape(ring: &[[f64; 2]], to: Option<[f64; 2]>, yaw: Option<f64>, size: Option<[f64; 2]>) -> Vec<[f64; 2]> {
+    let (c, u, _) = min_rect(ring).unwrap_or_else(|| ([ring[0][0], ring[0][1]], [1., 0.], [1., 1.]));
+    let to = to.unwrap_or(c);
+    let turn = yaw.map_or(0., |y| (y - heading(u)).to_radians());
+    if let Some([w, d]) = size {
+        let a = yaw.map_or(heading(u), |y| y).to_radians();
+        let (u, v) = ([a.sin(), a.cos()], [-a.cos(), a.sin()]);
+        let h = [w / 2., d / 2.];
+        return [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+            .iter()
+            .map(|&(x, y)| [to[0] + u[0] * x * h[0] + v[0] * y * h[1], to[1] + u[1] * x * h[0] + v[1] * y * h[1]])
+            .collect();
+    }
+    ring.iter()
+        .map(|p| {
+            let (x, y) = (p[0] - c[0], p[1] - c[1]);
+            [to[0] + x * turn.cos() + y * turn.sin(), to[1] - x * turn.sin() + y * turn.cos()]
+        })
+        .collect()
+}
+
+/// The distance from `(e, n)` to a footprint: 0 inside it, else to its nearest edge.
+fn footprint_distance(ring: &[[f64; 2]], e: f64, n: f64) -> f64 {
+    if crate::yards::inside(ring, [e, n]) {
+        return 0.;
+    }
+    (0..ring.len()).map(|i| ed::segment_distance(ring[i], ring[(i + 1) % ring.len()], [e, n])).fold(f64::MAX, f64::min)
+}
+
+/// The id of footprint `i` of the list a building entry names: its OSM way id when given, else the nearest within `radius`.
+fn building_for(footprints: &[Footprint], b: &ed::BuildingEdit) -> Option<usize> {
+    if let Some(id) = b.osm {
+        return footprints.iter().position(|f| f.id == id);
+    }
+    let radius = b.radius.unwrap_or(ed::BUILDING_RADIUS);
+    footprints
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (i, footprint_distance(&f.ring, b.e, b.n)))
+        .filter(|&(_, d)| d <= radius)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// The id of the first added building (below any OSM or LiDAR-only id).
+pub const ADDED_ID: i64 = -1_000_000;
+
+/// Applies the building entries to the footprints (removals, overrides, additions) and returns the looks by footprint id.
+pub fn apply_buildings(
+    footprints: &mut Vec<Footprint>,
+    edits: &ed::Edits,
+    counts: &mut Counts,
+) -> HashMap<i64, ed::Style> {
+    let mut styles = HashMap::new();
+    let mut gone = vec![false; footprints.len()];
+    let mut overrides = Vec::new();
+    for b in &edits.building_edits {
+        match building_for(footprints, b) {
+            Some(i) if b.remove => {
+                if !std::mem::replace(&mut gone[i], true) {
+                    counts.buildings_removed += 1;
+                }
+            }
+            Some(i) => overrides.push((i, b)),
+            None => counts.warnings.push(format!(
+                "edits: building {} at {:.1}, {:.1} matched nothing{}",
+                if b.remove { "removal" } else { "override" },
+                b.e,
+                b.n,
+                b.osm.map_or(format!(" within {} m", b.radius.unwrap_or(ed::BUILDING_RADIUS)), |id| format!(
+                    " (OSM way {id})"
+                ))
+            )),
+        }
+    }
+    for (i, b) in overrides.into_iter().filter(|(i, _)| !gone[*i]) {
+        let f = &mut footprints[i];
+        if b.to.is_some() || b.yaw.is_some() || b.size.is_some() {
+            f.ring = reshape(&f.ring, b.to, b.yaw, b.size);
+        }
+        if !b.style.is_empty() {
+            styles.insert(f.id, b.style.clone());
+        }
+        counts.buildings_edited += 1;
+    }
+    let mut at = 0;
+    footprints.retain(|_| {
+        at += 1;
+        !gone[at - 1]
+    });
+    for (k, b) in edits.building_adds.iter().enumerate() {
+        let id = ADDED_ID - k as i64;
+        let [w, d] = b.size.unwrap_or([10., 8.]);
+        let style = ed::Style {
+            eave: b.style.eave.or_else(|| b.style.storeys.is_none().then_some(2. * 2.8)),
+            roof: Some(b.style.roof.unwrap_or(ed::Roof::Slate)),
+            pitch: Some(b.style.pitch.unwrap_or(35.)),
+            walls: Some(b.style.walls.unwrap_or(ed::Walls::Stone)),
+            ..b.style.clone()
+        };
+        styles.insert(id, style);
+        footprints.push(Footprint {
+            id,
+            ring: reshape(&[[0., 0.], [1., 0.], [1., 1.], [0., 1.]], Some([b.e, b.n]), Some(b.yaw), Some([w, d])),
+            levels: None,
+            height: None,
+            roof_shape: None,
+            class: Some("house".into()),
+            from_lidar: false,
+        });
+        counts.buildings_added += 1;
+    }
+    styles
+}
+
 /// A line per placed prop whose footprint lies within [`NEAR`] m of the paved strip or on it, by `clear` (the distance
 /// outside the strip).
 pub fn warnings(specs: &[Spec], clear: &dyn Fn(f64, f64) -> f64) -> Vec<String> {
@@ -195,6 +457,118 @@ mod tests {
         let w = warnings(&specs, &|_, n| n);
         assert_eq!(w.len(), 2);
         assert!(w[0].contains("on the paved strip") && w[1].contains("m from"));
+    }
+
+    fn placement(e: f64, n: f64, kind: TreeKind) -> TreePlacement {
+        TreePlacement { e, n, ground_z: 0., height: 5., crown_radius: 1., kind, fill: false }
+    }
+
+    #[test]
+    fn tree_entries_match_by_class_and_position_and_apply_in_order() {
+        let mut placements = vec![
+            placement(0., 0., TreeKind::Conifer),
+            placement(0.5, 0., TreeKind::Shrub),
+            placement(10., 0., TreeKind::Broadleaf),
+            placement(20., 0., TreeKind::Broadleaf),
+            placement(30., 0., TreeKind::Shrub),
+        ];
+        let edits = ed::Edits::from_json(
+            r#"{"version": 2,
+            "tree_edits": [
+              {"e": 0.2, "n": 0, "kind": "broadleaf", "species": "oak", "height": 20, "crown": 5},
+              {"e": 10, "n": 1, "remove": true},
+              {"e": 20, "n": 3, "kind": "conifer"},
+              {"e": 0, "n": 0, "class": "shrub", "to": [1, 1]}],
+            "tree_adds": [{"e": 5, "n": 5, "kind": "conifer"}],
+            "hedges": [{"line": [[28, 0], [36, 0]], "height": 2.0, "width": 1.0}]}"#,
+        )
+        .unwrap();
+        let mut counts = Counts::default();
+        apply_trees(&mut placements, &edits, &|_, _| Some(7.), &mut counts);
+        // The conifer became a 20 m broadleaf; the shrub beside it moved; the broadleaf at 10 is gone; the one at 20 is 3 m
+        // from its entry (outside 1.5 m): a warning. The shrub at 30 went under the hedge.
+        assert_eq!((counts.trees_removed, counts.trees_edited, counts.trees_added), (1, 2, 1));
+        assert_eq!(counts.hedge_dropped, 1);
+        assert_eq!(counts.warnings.len(), 1);
+        assert!(counts.warnings[0].contains("matched nothing"));
+        let first = &placements[0];
+        assert_eq!((first.kind, first.height, first.crown_radius), (TreeKind::Broadleaf, 20., 5.));
+        assert_eq!((placements[1].e, placements[1].n, placements[1].ground_z), (1., 1., 7.));
+        assert!(placements.iter().all(|t| t.e != 10.));
+        let hedge: Vec<_> = placements.iter().filter(|t| t.height == 2. && t.kind == TreeKind::Shrub).collect();
+        assert_eq!(counts.hedge_shrubs, hedge.len());
+        assert!(
+            hedge.len() >= 7 && hedge.iter().all(|t| t.crown_radius == 0.5 && t.n == 0. && (28. ..=36.).contains(&t.e))
+        );
+        let added = placements.iter().find(|t| t.e == 5.).unwrap();
+        assert_eq!((added.kind, added.height, added.ground_z), (TreeKind::Conifer, 18., 7.));
+    }
+
+    fn footprint(id: i64, x: f64, y: f64, w: f64, d: f64) -> Footprint {
+        Footprint {
+            id,
+            ring: vec![[x, y], [x + w, y], [x + w, y + d], [x, y + d]],
+            levels: None,
+            height: None,
+            roof_shape: None,
+            class: None,
+            from_lidar: false,
+        }
+    }
+
+    #[test]
+    fn a_building_is_reshaped_moved_turned_and_sized() {
+        let ring = footprint(1, 0., 0., 10., 6.).ring;
+        let moved = reshape(&ring, Some([100., 200.]), None, None);
+        let c = moved.iter().fold([0.; 2], |c, p| [c[0] + p[0] / 4., c[1] + p[1] / 4.]);
+        assert!((c[0] - 100.).abs() < 1e-9 && (c[1] - 200.).abs() < 1e-9);
+        assert!((moved[1][0] - moved[0][0] - 10.).abs() < 1e-9);
+        // The long side runs east (heading 90); turned to heading 0 it runs north.
+        let turned = reshape(&ring, None, Some(0.), None);
+        assert!((turned[1][0] - turned[0][0]).abs() < 1e-9 && (turned[1][1] - turned[0][1]).hypot(0.) > 9.9);
+        // A size makes a rectangle whose `w` side runs along the yaw.
+        let sized = reshape(&ring, Some([0., 0.]), Some(90.), Some([12., 4.]));
+        assert!((sized[1][0] - sized[0][0] - 12.).abs() < 1e-9 && (sized[1][1] - sized[0][1]).abs() < 1e-9);
+        assert!((ring_area(&sized) - 48.).abs() < 1e-9);
+    }
+
+    fn ring_area(r: &[[f64; 2]]) -> f64 {
+        crate::osm::area(r)
+    }
+
+    #[test]
+    fn building_entries_match_by_position_or_osm_id_and_add_in_order() {
+        let mut fps =
+            vec![footprint(11, 0., 0., 10., 6.), footprint(12, 50., 0., 8., 8.), footprint(-1, 90., 0., 5., 5.)];
+        let edits = ed::Edits::from_json(
+            r##"{"version": 2,
+            "building_edits": [
+              {"e": 5, "n": 3, "to": [5, 40], "roof": "terracotta", "pitch": 30},
+              {"e": 62, "n": 4, "remove": true},
+              {"e": 200, "n": 0, "remove": true},
+              {"e": 0, "n": 0, "osm": 12, "walls": "render", "colour": "#aabbcc"},
+              {"e": 0, "n": 0, "osm": 999, "remove": true}],
+            "building_adds": [{"e": 30, "n": 30, "yaw": 90, "size": [12, 6], "walls": "brick"}]}"##,
+        )
+        .unwrap();
+        let mut counts = Counts::default();
+        let styles = apply_buildings(&mut fps, &edits, &mut counts);
+        // 62, 4 is 4 m from the second footprint's edge (x = 58): inside the radius, so it is removed, and the OSM-id entry
+        // for it finds nothing left to style (its override matched before the removal, then skipped).
+        assert_eq!((counts.buildings_removed, counts.buildings_edited, counts.buildings_added), (1, 1, 1));
+        assert_eq!(counts.warnings.len(), 2);
+        assert_eq!(fps.len(), 3);
+        assert_eq!(fps[0].ring[0][1], 37.);
+        assert_eq!(styles[&11].roof, Some(ed::Roof::Terracotta));
+        assert!(!styles.contains_key(&12));
+        let added = fps.last().unwrap();
+        assert_eq!(added.id, ADDED_ID);
+        assert!((ring_area(&added.ring) - 72.).abs() < 1e-9);
+        let look = &styles[&ADDED_ID];
+        assert_eq!(
+            (look.walls, look.roof, look.pitch, look.eave),
+            (Some(ed::Walls::Brick), Some(ed::Roof::Slate), Some(35.), Some(5.6))
+        );
     }
 
     #[test]
