@@ -972,7 +972,9 @@ impl Models {
                 let neat_hedge = t.kind == Kind::Shrub && !t.fill && neat(t);
                 let mut grown = TreePlacement { height: grown_shrub(t), ..*t };
                 if t.kind == Kind::Shrub && !t.fill {
-                    grown.height *= hedge_shape(t, neat_hedge)?;
+                    // The swing never takes a hedge over its evidence's own growth: the highest return is already the
+                    // top of a thick hedge, and the +25 % stretches stood 3.5-4.4 m against the video's 2-3 m.
+                    grown.height = (grown.height * hedge_shape(t, neat_hedge)?).min(t.height * SHRUB_HEIGHT_GAIN);
                     if neat_hedge {
                         grown.height = grown.height.min(NEAT_MAX.max(t.height));
                     }

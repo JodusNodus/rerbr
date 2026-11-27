@@ -637,6 +637,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(other) => return Err(format!("--barriers: osm or off, not {other}")),
     };
+    {
+        let (kept, shrunk, dropped) = crate::shrubs::clear_verge(std::mem::take(&mut placements), &line);
+        eprintln!(
+            "shrubs: {shrunk} narrowed and {dropped} dropped to keep their cards {} m off the paved edge",
+            crate::shrubs::VERGE_GAP
+        );
+        placements = kept;
+    }
     // Faces the survey of the video shows bare (`--rock-bare 9640-9710,...`, route metres): no shrubs on them, nor trees on
     // their steep middle. Elsewhere the vegetation stays and the rock is painted under it.
     if let (Some(rock), Some(list)) = (&rock, &a.rock_bare) {

@@ -15,6 +15,7 @@
 //! - Size: height the highest evidence within 1.5 m, radius from it. No randomness: the same points give the same shrubs.
 use crate::lidar::{self, Point};
 use crate::trees::{Grid, Ground, Kind, TreePlacement};
+use rbr_btb_writer::road::Line;
 
 /// Evidence reaches this far (m) above the ground; trees begin where it ends.
 pub const MAX_HEIGHT: f32 = 3.;
@@ -276,6 +277,68 @@ pub fn tidy(
     (kept, lone, bank)
 }
 
+/// A shrub's card reaches no nearer than this many metres to the paved edge: the video's verges are mown strips 1-3 m
+/// wide, and a card as wide as its crown (up to 3.6 m) set 3-4 m off the line, as the LiDAR's hedges are, lay over the
+/// asphalt and put the camera inside the hedge (Chevron km 10.6, 11.2, 12.7-12.95).
+pub const VERGE_GAP: f64 = 1.;
+/// Smallest crown radius (m) a shrub shrunk by [`VERGE_GAP`] keeps; narrower, it goes.
+pub const MIN_RADIUS: f64 = 0.5;
+
+/// `placements` with each shrub's crown radius cut so that its card stays [`VERGE_GAP`] m off the paved edge (half the
+/// `line`'s width either side of it), and the shrubs that would be narrower than [`MIN_RADIUS`] dropped; how many of
+/// each. Trees keep their rule ([`crate::trees::off_road`]).
+pub fn clear_verge(placements: Vec<TreePlacement>, line: &Line) -> (Vec<TreePlacement>, usize, usize) {
+    const CELL_SIZE: f64 = 8.;
+    let cell = |v: f64| (v / CELL_SIZE).floor() as i64;
+    let mut segments = std::collections::HashMap::<(i64, i64), Vec<usize>>::new();
+    for (i, w) in line.points.windows(2).enumerate() {
+        let (x0, x1) = (cell(w[0][0].min(w[1][0])), cell(w[0][0].max(w[1][0])));
+        let (y0, y1) = (cell(w[0][1].min(w[1][1])), cell(w[0][1].max(w[1][1])));
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                segments.entry((x, y)).or_default().push(i);
+            }
+        }
+    }
+    let (mut shrunk, mut dropped) = (0, 0);
+    let kept = placements
+        .into_iter()
+        .filter_map(|mut t| {
+            if t.kind != Kind::Shrub {
+                return Some(t);
+            }
+            let (x, y) = (cell(t.e), cell(t.n));
+            // The nearest segment within the cells around (a shrub further than one cell is clear of any road).
+            let nearest = (x - 1..=x + 1)
+                .flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j)))
+                .filter_map(|c| segments.get(&c))
+                .flatten()
+                .map(|&i| {
+                    let (a, b) = (line.points[i], line.points[i + 1]);
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let len2 = dx * dx + dy * dy;
+                    let u = if len2 > 0. { (((t.e - a[0]) * dx + (t.n - a[1]) * dy) / len2).clamp(0., 1.) } else { 0. };
+                    let d = (t.e - a[0] - u * dx).hypot(t.n - a[1] - u * dy);
+                    (d, line.width[i] + u * (line.width[i + 1] - line.width[i]))
+                })
+                .min_by(|p, q| p.0.total_cmp(&q.0));
+            let Some((d, width)) = nearest else { return Some(t) };
+            let room = d - width / 2. - VERGE_GAP;
+            if room >= t.crown_radius {
+                return Some(t);
+            }
+            if room < MIN_RADIUS {
+                dropped += 1;
+                return None;
+            }
+            t.crown_radius = room;
+            shrunk += 1;
+            Some(t)
+        })
+        .collect();
+    (kept, shrunk, dropped)
+}
+
 /// Cells of a wood: at least [`WOOD_SHARE`] of the cells within [`WOOD_REACH`] of them lie under a crown ([`TREE_HEIGHT`]).
 fn wood_cells(tall: &[f32], nx: usize, ny: usize) -> Vec<bool> {
     // Summed-area table of the crown cells.
@@ -516,5 +579,25 @@ mod tests {
         assert_eq!((lone, bank), (1, 1), "{kept:?}");
         assert_eq!(kept.len(), 5);
         assert!(kept.iter().all(|t| !(t.e == 10. && t.n == 20.) && !(t.e == 70. && t.n == 7.)));
+    }
+
+    #[test]
+    fn clear_verge_shrinks_a_shrub_near_the_asphalt_and_drops_one_on_it() {
+        let shrub = |n: f64, radius: f64| TreePlacement {
+            e: 50.,
+            n,
+            ground_z: 0.,
+            height: 2.,
+            crown_radius: radius,
+            kind: Kind::Shrub,
+            fill: false,
+        };
+        // A 5 m road: the paved edge at 2.5 m, the card's near edge at 3.5 m or beyond.
+        let line = Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]);
+        let input = vec![shrub(3., 1.5), shrub(5., 1.5), shrub(8., 1.5), shrub(-4.5, 1.5)];
+        let (kept, shrunk, dropped) = clear_verge(input, &line);
+        assert_eq!((shrunk, dropped, kept.len()), (1, 1, 3), "{kept:?}");
+        assert!(kept.iter().all(|t| t.n.abs() - 3.5 >= t.crown_radius - 1e-9));
+        assert!((kept[2].crown_radius - 1.).abs() < 1e-9);
     }
 }
