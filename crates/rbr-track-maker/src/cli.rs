@@ -45,6 +45,10 @@ writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven
 
 locate turns a video pixel into a map position (a ray from the driveline camera over the LiDAR surface) and a map point into a pixel; `locate --help` has the rest.
 
+  rbr-track-maker dsm --lidar DIR --centre E,N --reach M --cell M --out FILE
+
+dsm writes the LiDAR surface of a square as a raw f32 raster with a JSON header, for scripts (`dsm --help`).
+
   rbr-track-maker where --stage DIR [--route ROUTE.geojson] (--s M | --route-m M) [--lateral L]
   rbr-track-maker labels --stage DIR --s M --out FILE.json [--objects FILE] [--edits FILE|DIR ...] [--lidar DIR] [--route FILE]
 
@@ -111,6 +115,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("osm-check") => osm_check_command(args),
         Some("props-index") => crate::propindex::command(args),
         Some("locate") => crate::locate::command(args),
+        Some("dsm") => crate::locate::dsm_command(args),
         Some("where") => crate::authoring::command(args),
         Some("labels") => crate::labels::command(args),
         Some(other) => Err(format!("unknown command {other}; see --help")),

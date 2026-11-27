@@ -112,6 +112,7 @@ pub fn camera_at(origin: [f64; 2], d: &[[f64; 7]], s: f64, yaw_offset: f64, lens
 
 /// The highest LiDAR return per 0.5 m cell near the eye.
 pub struct Surface {
+    cell: f64,
     e0: f64,
     n0: f64,
     w: usize,
@@ -121,9 +122,14 @@ pub struct Surface {
 
 impl Surface {
     pub fn read(dir: &Path, centre: [f64; 2], reach: f64) -> Result<Surface, String> {
+        Self::read_cell(dir, centre, reach, CELL)
+    }
+
+    /// The same with the height grid's cell size given (`dsm` writes a coarse one for a whole stage).
+    pub fn read_cell(dir: &Path, centre: [f64; 2], reach: f64, cell: f64) -> Result<Surface, String> {
         let area = [centre[0] - reach, centre[1] - reach, centre[0] + reach, centre[1] + reach];
-        let (w, h) = (((area[2] - area[0]) / CELL) as usize + 1, ((area[3] - area[1]) / CELL) as usize + 1);
-        let mut s = Surface { e0: area[0], n0: area[1], w, h, z: vec![f32::NAN; w * h] };
+        let (w, h) = (((area[2] - area[0]) / cell) as usize + 1, ((area[3] - area[1]) / cell) as usize + 1);
+        let mut s = Surface { cell, e0: area[0], n0: area[1], w, h, z: vec![f32::NAN; w * h] };
         let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -147,7 +153,7 @@ impl Surface {
     }
 
     fn index(&self, e: f64, n: f64) -> Option<usize> {
-        let (x, y) = ((e - self.e0) / CELL, (n - self.n0) / CELL);
+        let (x, y) = ((e - self.e0) / self.cell, (n - self.n0) / self.cell);
         (x >= 0. && y >= 0. && (x as usize) < self.w && (y as usize) < self.h).then(|| y as usize * self.w + x as usize)
     }
 
@@ -409,6 +415,46 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     Ok(())
 }
 
+const DSM_HELP: &str = "rbr-track-maker dsm --lidar DIR --centre E,N --reach M --cell M --out FILE
+
+Writes the LiDAR surface (the highest return per cell, every class but power lines, holes filled) of the square of half-side
+REACH around the map point CENTRE as FILE (little-endian f32, row-major from the south-west corner, rows running north, NaN
+where nothing reaches) and FILE.json (`e0`, `n0`, `w`, `h`, `cell`), for scripts/video-align.py's skyline matching.";
+
+/// `rbr-track-maker dsm`: the LiDAR surface raster of an area, for scripts.
+pub fn dsm_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let mut args = args.into_iter();
+    let (mut lidar_dir, mut centre, mut reach, mut cell, mut out) = (None::<PathBuf>, None::<Vec<f64>>, None::<f64>, None::<f64>, None::<PathBuf>);
+    let num = |v: Option<String>| v.ok_or("a value is missing".to_string())?.parse::<f64>().map_err(|e| e.to_string());
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--help" | "-h" => {
+                println!("{DSM_HELP}");
+                return Ok(());
+            }
+            "--lidar" => lidar_dir = args.next().map(PathBuf::from),
+            "--centre" => {
+                centre = Some(
+                    args.next().ok_or("--centre needs E,N")?.split(',').map(|x| x.trim().parse::<f64>().map_err(|e| e.to_string())).collect::<Result<_, _>>()?,
+                )
+            }
+            "--reach" => reach = Some(num(args.next())?),
+            "--cell" => cell = Some(num(args.next())?),
+            "--out" => out = args.next().map(PathBuf::from),
+            other => return Err(format!("dsm: unknown argument {other}; see dsm --help")),
+        }
+    }
+    let (dir, out) = (lidar_dir.ok_or("dsm: --lidar DIR")?, out.ok_or("dsm: --out FILE")?);
+    let c = centre.filter(|c| c.len() == 2).ok_or("dsm: --centre E,N")?;
+    let (reach, cell) = (reach.ok_or("dsm: --reach M")?, cell.ok_or("dsm: --cell M")?);
+    let s = Surface::read_cell(&dir, [c[0], c[1]], reach, cell)?;
+    let bytes: Vec<u8> = s.z.iter().flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    let header = serde_json::json!({"e0": s.e0, "n0": s.n0, "w": s.w, "h": s.h, "cell": s.cell});
+    let meta = PathBuf::from(format!("{}.json", out.display()));
+    std::fs::write(&meta, header.to_string()).map_err(|e| format!("{}: {e}", meta.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,7 +489,7 @@ mod tests {
 
     #[test]
     fn a_surface_step_is_hit_before_the_plane() {
-        let mut s = Surface { e0: -10., n0: -10., w: 40, h: 80, z: vec![0.; 40 * 80] };
+        let mut s = Surface { cell: CELL, e0: -10., n0: -10., w: 40, h: 80, z: vec![0.; 40 * 80] };
         for y in 0..80 {
             for x in 0..40 {
                 // A 3 m wall from n = 4 m on.
