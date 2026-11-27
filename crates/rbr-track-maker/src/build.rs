@@ -2035,11 +2035,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
     }
     if let Some(f) = &fences {
-        let pieces = [
-            ("bpost", FENCE_POST_COLOUR, &f.post[..], 1),
-            ("bsteel", STEEL_COLOUR, &f.steel[..], 0),
-            ("bwire", WIRE_COLOUR, &f.wire[..], 0),
-        ];
+        let pieces = [("bpost", FENCE_POST_COLOUR, &f.post[..], 1), ("bsteel", STEEL_COLOUR, &f.steel[..], 0), ("bwire", WIRE_COLOUR, &f.wire[..], 0)];
         let mut n = write_flat(
             &pieces,
             BARRIER_DRAW + 100.,
