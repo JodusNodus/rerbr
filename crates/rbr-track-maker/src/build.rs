@@ -508,9 +508,15 @@ impl<'a> Roadside<'a> {
 
     /// Whether `p` lies on the road: within half the width of the segment nearest to it, plus `margin`.
     fn on_road(&self, p: [f64; 2], margin: f64) -> bool {
+        self.probe(p).map_or(margin >= 0., |(clearance, _)| clearance <= margin)
+    }
+
+    /// How far `p` lies outside the paved strip of the segment nearest to it (negative inside) and the road's height
+    /// there; `None` where no segment is within a bin.
+    fn probe(&self, p: [f64; 2]) -> Option<(f64, f64)> {
         let bin = |v: f64| (v / Self::BIN).floor() as i64;
         let (bx, by) = (bin(p[0]), bin(p[1]));
-        let mut best = (f64::MAX, 0., 0.);
+        let mut best = (f64::MAX, 0., 0., 0.);
         for x in bx - 1..=bx + 1 {
             for y in by - 1..=by + 1 {
                 for &i in self.bins.get(&(x, y)).into_iter().flatten() {
@@ -527,12 +533,13 @@ impl<'a> Roadside<'a> {
                     if d < best.0 {
                         let side = if v[0] * r[1] - v[1] * r[0] >= 0. { d } else { -d };
                         let lerp = |w: &[f64]| w[i] * (1. - t) + w[i + 1] * t;
-                        best = (d, lerp(&self.line.width), side - lerp(&self.shift.width));
+                        let z = self.line.points[i][2] * (1. - t) + self.line.points[i + 1][2] * t;
+                        best = (d, lerp(&self.line.width), side - lerp(&self.shift.width), z);
                     }
                 }
             }
         }
-        best.2.abs() <= best.1 * 0.5 + margin
+        (best.0 < f64::MAX).then(|| (best.2.abs() - best.1 * 0.5, best.3))
     }
 }
 
@@ -1824,6 +1831,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // Near models only close to the road: beyond [`NEAR_REACH`] (fill trees: [`NEAR_FILL_REACH`]) no camera comes within
         // their range, and the renderer counts every instance of a visible cell.
         let (near, near_fill) = (Corridor::new(&line, NEAR_REACH, 5.), Corridor::new(&line, NEAR_FILL_REACH, 5.));
+        let bare_near = std::cell::Cell::new(0);
         let placed = models.place(
             placements,
             input.bare.unwrap_or(input.ground),
@@ -1834,8 +1842,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     near.contains(&[p])
                 }
             },
+            &|vertices| {
+                let blocked = crate::clearing::blocks(vertices, |p| side.probe(p));
+                bare_near.set(bare_near.get() + usize::from(blocked));
+                blocked
+            },
             &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
         );
+        control.say(&format!(
+            "near models: {} trees drawn as cards, their model reaching into the road's clear zone",
+            bare_near.get()
+        ));
         let written = shared_trees::write(
             &placed,
             &draw,
