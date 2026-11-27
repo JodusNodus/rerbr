@@ -1021,12 +1021,14 @@ impl Models {
     /// `trees` as placed trees on `ground`, in the stage's frame; those it has no height for are dropped. A kind with no
     /// model is dropped too.
     /// `near(tree, position)` says whether a tree (never a shrub, which has none) is drawn as a near model within the
-    /// writer's range; where it is not, only as cards. `neat(shrub)` says whether a hedge is a trimmed one (among buildings).
+    /// writer's range; where it is not, only as cards. `blocks(vertices)` says whether a near model's vertices (stage frame) reach
+    /// into what the road keeps clear: that tree is drawn as cards. `neat(shrub)` says whether a hedge is a trimmed one (among buildings).
     pub fn place(
         &self,
         trees: &[TreePlacement],
         ground: &dyn Fn(f64, f64) -> Option<f64>,
         near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
+        blocks: &dyn Fn(&[[f64; 3]]) -> bool,
         neat: &dyn Fn(&TreePlacement) -> bool,
     ) -> Vec<Placed<'_>> {
         // Per kind, the models (each a group of entries that differ in tint only).
@@ -1135,11 +1137,33 @@ impl Models {
                 let (size, sink) = crown_fit(t, entry, size);
                 let width = width / (size / (t.height / entry.height)).max(1e-6);
                 let position = [t.e, t.n, z - sink];
-                let model = if near(t, position) { &entry.key } else { &entry.cards };
-                Some(Placed { model, position, size, width, angle })
+                let mut placed = Placed { model: &entry.key, position, size, width, angle };
+                if !near(t, position) || self.prototype(&entry.key).is_some_and(|p| blocks(&vertices(&placed, p))) {
+                    placed.model = &entry.cards;
+                }
+                Some(placed)
             })
             .collect()
     }
+}
+
+/// The vertices of `proto`'s near model as `tree` stands, in the stage's frame (`x` east, `y` north, `z` up), as
+/// [`shared::tree_placement`] turns and scales them.
+pub fn vertices(tree: &Placed, proto: &Prototype) -> Vec<[f64; 3]> {
+    let (across, (sin, cos)) = (tree.size * tree.width * proto.width, tree.angle.sin_cos());
+    proto
+        .parts
+        .iter()
+        .flat_map(|part| &part.positions)
+        .map(|p| {
+            let (x, y) = (f64::from(p[0]), -f64::from(p[2]));
+            [
+                tree.position[0] + across * (cos * x + sin * y),
+                tree.position[1] + across * (cos * y - sin * x),
+                tree.position[2] + tree.size * proto.height * f64::from(p[1]),
+            ]
+        })
+        .collect()
 }
 
 /// Trees (not shrubs) in the 3 x 3 cells of 10 m about a tree, itself included: the stand's density where it stands.
@@ -1503,6 +1527,39 @@ mod tests {
     }
 
     #[test]
+    fn a_model_that_reaches_into_the_clear_zone_is_drawn_as_cards() {
+        let mut p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
+        p.parts = vec![shared::ModelPart {
+            texture: (1, 1, vec![0; 4]),
+            positions: vec![[1., 0.5, 0.]],
+            normals: vec![[0., 1., 0.]],
+            uvs: vec![[0., 0.]],
+            indices: Vec::new(),
+        }];
+        // A quarter turn takes the unit mesh's east to south (the first card lies along (cos, -sin)).
+        let stands =
+            Placed { model: "m", position: [10., 20., 100.], size: 2., width: 1., angle: std::f64::consts::FRAC_PI_2 };
+        let [e, n, z] = vertices(&stands, &p)[0];
+        let across = 2. * p.width;
+        assert!((e - 10.).abs() < 1e-9 && (n - (20. - across)).abs() < 1e-9, "{e} {n}");
+        assert!((z - (100. + 2. * p.height * 0.5)).abs() < 1e-9);
+        let mut models = Models {
+            entries: Vec::new(),
+            prototypes: HashMap::new(),
+            fills: HashMap::new(),
+            species: None,
+            hedges: None,
+        };
+        models.add(Kind::Broadleaf, "m/broadleaf", p);
+        let trees = [tree(1., 1., 9., 2., Kind::Broadleaf)];
+        let model = |blocked: bool| {
+            models.place(&trees, &|_, _| Some(100.), &|_, _| true, &|_| blocked, &|_| false)[0].model.to_string()
+        };
+        assert!(model(false).ends_with("m/broadleaf") || model(false).ends_with("!dark"));
+        assert!(model(true).ends_with("~cards"));
+    }
+
+    #[test]
     fn placing_takes_the_models_by_kind_and_the_height_from_the_ground_closure() {
         let models = synthetic();
         let trees = [
@@ -1510,7 +1567,7 @@ mod tests {
             tree(1., 1., 9., 2., Kind::Broadleaf),
             tree(2., 2., 9., 2., Kind::Broadleaf),
         ];
-        let placed = models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e), &|_, _| true, &|_| false);
+        let placed = models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e), &|_, _| true, &|_| false, &|_| false);
         assert_eq!(placed.len(), 2);
         assert_eq!((placed[0].model, placed[0].position[2], placed[0].size), ("synthetic/conifer", 100., 1.));
         assert_eq!((placed[1].model, placed[1].position[2], placed[1].size), ("synthetic/broadleaf", 101., 0.5));

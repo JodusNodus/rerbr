@@ -36,6 +36,23 @@ pub const LOW_HEIGHT: f64 = 0.9;
 /// Arc (m) over which the line's turn is measured.
 const BEND_ARC: f64 = 30.;
 
+/// A near tree model keeps nothing of itself between these heights (m) over the road's surface, over the asphalt or within
+/// [`BLOCK_SIDE`] m of its edge: eye height and the first reach of a bough, where the driver's view is.
+pub const BLOCK_LOW: f64 = 0.3;
+pub const BLOCK_HIGH: f64 = 4.;
+pub const BLOCK_SIDE: f64 = 1.;
+
+/// Whether any of `vertices` (a near model in the stage's frame, `x, y, z` with `z` up) is in the zone [`BLOCK_LOW`] to
+/// [`BLOCK_HIGH`] over the road and over the asphalt or within [`BLOCK_SIDE`] of it. `probe(x, y)` is the point's clearance
+/// beyond the paved edge and the road's height there, as `build`'s `Roadside::probe`. The height is the road's, so a tree on
+/// a bank above or below it is measured against the road, not its own ground.
+pub fn blocks(vertices: &[[f64; 3]], probe: impl Fn([f64; 2]) -> Option<(f64, f64)>) -> bool {
+    vertices.iter().any(|v| {
+        probe([v[0], v[1]])
+            .is_some_and(|(beyond, z)| beyond < BLOCK_SIDE && (BLOCK_LOW..=BLOCK_HIGH).contains(&(v[2] - z)))
+    })
+}
+
 /// What [`clear`] did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -194,6 +211,19 @@ mod tests {
     }
     fn straight() -> (Line, Vec<f64>) {
         (Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]), vec![2.5; 11])
+    }
+
+    #[test]
+    fn a_model_vertex_in_the_zone_over_the_road_blocks_the_tree() {
+        // A road along x with its edge at y = 2.5 on both sides, 100 m up a bank to the left (y > 0 rises).
+        let probe = |p: [f64; 2]| Some((p[1].abs() - 2.5, 100.));
+        assert!(blocks(&[[0., 0., 101.5]], probe), "over the asphalt at 1.5 m");
+        assert!(blocks(&[[0., 3., 101.5]], probe), "0.5 m off the edge");
+        assert!(!blocks(&[[0., 3.6, 101.5]], probe), "1.1 m off the edge");
+        assert!(!blocks(&[[0., 0., 100.2]], probe), "under 0.3 m");
+        assert!(!blocks(&[[0., 0., 104.5]], probe), "over 4 m");
+        assert!(!blocks(&[[0., 0., 98.]], probe), "below the road");
+        assert!(!blocks(&[[0., 0., 101.5]], |_| None), "no road near");
     }
 
     #[test]
