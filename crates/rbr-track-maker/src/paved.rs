@@ -180,8 +180,9 @@ pub const NARROWEST_ROAD: f64 = 2.8;
 /// The road's two edges at each station (offsets right and left of the line, negative then positive), smoothed along
 /// the road; where none were found the edges' medians over the whole stretch.
 pub fn extents(strips: &[Strip]) -> [Vec<f64>; 2] {
+    let trimmed = trim_bulges(strips);
     let side = |k: usize| -> Vec<f64> {
-        let found: Vec<Option<f64>> = strips.iter().map(|s| s.edges.map(|e| [e.0, e.1][k])).collect();
+        let found: Vec<Option<f64>> = trimmed.iter().map(|e| e[k]).collect();
         let mut known: Vec<f64> = found.iter().flatten().copied().collect();
         let fallback = if known.is_empty() { [-2.25, 2.25][k] } else { quantile(&mut known, 0.5) };
         smoothed(&found, fallback, MEDIAN, SIGMA)
@@ -193,6 +194,44 @@ pub fn extents(strips: &[Strip]) -> [Vec<f64>; 2] {
         (*lo, *hi) = (*lo - grow, *hi + grow);
     }
     [right, left]
+}
+
+/// A station's strip may be this much wider (m) than the running median of the widths about it ([`BULGE_REACH`]
+/// stations each side) before the edge that strayed takes its own running median: the strip then took a shoulder, a
+/// drive or a landing for asphalt over a few tens of metres (Chevron km 3.0: 7.5 m for 70 m on a 4.2 m lane), which
+/// the short median of [`extents`] keeps.
+const BULGE: f64 = 1.;
+const BULGE_REACH: usize = 50;
+
+/// The strips' edges `[right, left]`; where a station's width bulges past the running median by more than [`BULGE`],
+/// the edge farther from its own running median takes that median. A running median keeps real changes of width (a
+/// step stays a step), and the two edges moving together (the line off the road's middle) are no bulge.
+fn trim_bulges(strips: &[Strip]) -> Vec<[Option<f64>; 2]> {
+    let median_about = |values: &[Option<f64>], i: usize| {
+        let mut w: Vec<f64> = values[i.saturating_sub(BULGE_REACH)..=(i + BULGE_REACH).min(values.len() - 1)]
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        (!w.is_empty()).then(|| quantile(&mut w, 0.5))
+    };
+    let edge = |k: usize| strips.iter().map(|s| s.edges.map(|e| [e.0, e.1][k])).collect::<Vec<_>>();
+    let (right, left) = (edge(0), edge(1));
+    let width: Vec<Option<f64>> = strips.iter().map(|s| s.edges.map(|(lo, hi)| hi - lo)).collect();
+    (0..strips.len())
+        .map(|i| {
+            let mut e = [right[i], left[i]];
+            if let (Some(w), Some(usual)) = (width[i], median_about(&width, i)) {
+                if w - usual > BULGE {
+                    let about = [median_about(&right, i), median_about(&left, i)];
+                    let off = |k: usize| e[k].zip(about[k]).map_or(0., |(v, m)| (v - m).abs());
+                    let stray = usize::from(off(1) > off(0));
+                    e[stray] = about[stray];
+                }
+            }
+            e
+        })
+        .collect()
 }
 
 /// `extents` (one per station) at each of the line's points, by arc length.
@@ -273,5 +312,31 @@ mod tests {
         let strips: Vec<Strip> = (0..50).map(|k| Strip { s: f64::from(k) * 2., edges: Some((0.2, 1.5)) }).collect();
         let [lo, hi] = extents(&strips);
         assert!(lo.iter().zip(&hi).all(|(l, h)| *l <= -WHEELS + 1e-9 && *h >= 1.5 - 1e-9 && h - l >= NARROWEST_ROAD));
+    }
+
+    #[test]
+    fn a_bulge_of_some_tens_of_metres_is_trimmed_and_a_step_or_a_drift_kept() {
+        // 4 m about the line; a 70 m bulge to 7.5 m on the left at 200-270 m; from 400 m 6 m wide; from 600 m both
+        // edges 2 m to the left (the line off the road's middle).
+        let strips: Vec<Strip> = (0..400)
+            .map(|k| {
+                let s = f64::from(k) * 2.;
+                let edges = match s {
+                    s if (200.0..270.0).contains(&s) => (-2., 5.5),
+                    s if s < 400. => (-2., 2.),
+                    s if s < 600. => (-3., 3.),
+                    _ => (-1., 5.),
+                };
+                Strip { s, edges: Some(edges) }
+            })
+            .collect();
+        let [lo, hi] = extents(&strips);
+        let at = |s: f64| ((s / 2.) as usize, lo[(s / 2.) as usize], hi[(s / 2.) as usize]);
+        let (_, l, h) = at(236.);
+        assert!((l + 2.).abs() < 1e-6 && (h - 2.).abs() < 1e-6, "{l} {h}");
+        let (_, l, h) = at(500.);
+        assert!((l + 3.).abs() < 1e-6 && (h - 3.).abs() < 1e-6, "{l} {h}");
+        let (_, l, h) = at(700.);
+        assert!((l + 1.).abs() < 1e-6 && (h - 5.).abs() < 1e-6, "{l} {h}");
     }
 }
