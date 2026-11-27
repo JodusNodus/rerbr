@@ -28,6 +28,13 @@ const LIMIT: f64 = 1.;
 const DATUM_WINDOW: usize = 4;
 const DATUM_MIN: usize = 12;
 const BIN: f64 = 16.;
+/// A bin more than this far (metres) over the median of the bins [`SPIKE_WINDOW`] stations either side, at the same distance
+/// from the edge, is a shrub or hedge the classifier took for ground (a block 2-4 m long, flat topped, 0.5-0.9 m up, edges
+/// a metre wide) and takes that median. Banks run along the road and pass.
+const SPIKE: f32 = 0.25;
+const SPIKE_WINDOW: usize = 4;
+/// At least this many valid bins in the window for the test.
+const SPIKE_MIN: usize = 5;
 /// Returns on the strip start this far inside the edge, metres.
 const INSIDE: f64 = 0.3;
 
@@ -105,6 +112,27 @@ pub(crate) fn median(values: &mut [f32]) -> f32 {
     values[values.len() / 2]
 }
 
+/// Bins of `cells` (`stations x across`) that stand over [`SPIKE`] above their neighbours along the road take the neighbours' median.
+fn despike(cells: &mut [f32], stations: usize, across: usize) {
+    let before = cells.to_vec();
+    for k in 0..stations {
+        let (a, b) = (k.saturating_sub(SPIKE_WINDOW), (k + SPIKE_WINDOW + 1).min(stations));
+        for j in 0..across {
+            let v = before[k * across + j];
+            if v.is_nan() {
+                continue;
+            }
+            let mut window: Vec<f32> = (a..b).map(|i| before[i * across + j]).filter(|v| !v.is_nan()).collect();
+            if window.len() >= SPIKE_MIN {
+                let m = median(&mut window);
+                if v - m > SPIKE {
+                    cells[k * across + j] = m;
+                }
+            }
+        }
+    }
+}
+
 impl<'a> Ditch<'a> {
     /// The cut along `line` whose paved strip lies `edges` (right, left offsets at its points), from the returns of
     /// `cloud` over `base`, the terrain the stage is built on.
@@ -167,6 +195,9 @@ impl<'a> Ditch<'a> {
             let (side, rest) = (index / (stations * across), index % (stations * across));
             let mut values: Vec<f32> = group.iter().map(|p| p.1).collect();
             cells[side][rest] = median(&mut values) - datum[rest / across];
+        }
+        for side in &mut cells {
+            despike(side, stations, across);
         }
         ditch.cells = cells;
         ditch
@@ -265,5 +296,30 @@ mod tests {
         assert_eq!(ditch.at(30., -4.4), 0., "the right side has no ditch");
         // No returns past x = 50: no cut.
         assert_eq!(ditch.at(58., 4.4), 0.);
+    }
+
+    #[test]
+    fn a_short_lump_in_the_returns_is_not_cut_but_a_long_bank_is() {
+        let line = Line::new((0..=30).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![5.; 31]);
+        let edges = [vec![-2.5; 31], vec![2.5; 31]];
+        let flat = |_: f64, _: f64| Some(100.);
+        let raise = |from: f64, to: f64| {
+            Cloud::from_points(
+                (0..200)
+                    .flat_map(|i| {
+                        (-40..40).map(move |j| [f64::from(i) * 0.25, f64::from(j) * 0.25 + 0.01, 1000., 100.])
+                    })
+                    .map(|mut p| {
+                        if (4. ..6.).contains(&p[1]) && (from..to).contains(&p[0]) {
+                            p[3] += 0.7;
+                        }
+                        p
+                    }),
+            )
+        };
+        let lump = Ditch::new(&line, edges.clone(), &raise(20., 23.), &flat);
+        assert!(lump.at(21.5, 5.).abs() < 0.03, "{}", lump.at(21.5, 5.));
+        let bank = Ditch::new(&line, edges, &raise(10., 40.), &flat);
+        assert!((bank.at(25., 5.) - 0.7).abs() < 0.03, "{}", bank.at(25., 5.));
     }
 }
