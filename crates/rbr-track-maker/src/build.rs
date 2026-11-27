@@ -2115,7 +2115,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty()) {
         comment = format!("{comment}; {}", crate::osm::CREDIT);
     }
-    if let Some(credit) = input.poles.and_then(|s| s.credit.as_ref()) {
+    // The survey's credit, for its poles or its fences and walls (`picc::barrier_ways` gives them negative ids).
+    let survey_credit = input.poles.and_then(|s| s.credit.clone()).or_else(|| {
+        input.barriers.is_some_and(|b| b.iter().any(|w| w.id < 0)).then(|| crate::picc::CREDIT.to_string())
+    });
+    if let Some(credit) = &survey_credit {
         comment = format!("{comment}; {credit}");
     }
     let info = ini::TrackInfo {
@@ -2155,8 +2159,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "buildings": building_count, "building_triangles": building_triangles,
         "building_credit": (building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty())).then_some(crate::osm::CREDIT),
     });
-    if let Some(credit) = input.poles.and_then(|s| s.credit.as_ref()) {
-        provenance["pole_credit"] = credit.as_str().into();
+    if let Some(credit) = survey_credit {
+        provenance["survey_credit"] = credit.into();
     }
     if let Some(applied) = input.edits {
         provenance["edits"] = serde_json::json!({

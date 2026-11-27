@@ -7,6 +7,7 @@
 //! (`HAI` hedge, `RAB` row of trees) and 32 relief lines (`TAH` and `TAB` bank top and foot, `FOB` ditch bottom).
 //! `notes/track-maker.md` has the counts and how they line up with the LiDAR and the video.
 
+use crate::osm::{Barrier, Way};
 use std::path::Path;
 
 /// One feature: its class code and its geometry (one point, or the paths of a polyline).
@@ -118,6 +119,26 @@ pub fn to_json(p: &Picc) -> serde_json::Value {
 
 pub const CREDIT: &str = "PICC © SPW (CC BY 4.0)";
 
+/// A surveyed line this close (m, its middle vertex) to a mapped barrier of the same kind is that barrier.
+const SAME_AS: f64 = 2.;
+
+/// The survey's fences and walls as barrier ways (`--barriers osm+picc`), those with a point within `reach` of `near`
+/// (a point's distance to the route) and none `osm` already maps (same kind within [`SAME_AS`] m). Their ids are
+/// negative, from -1, so they never meet an OSM way's.
+pub fn barrier_ways(picc: &Picc, osm: &[Way], near: &dyn Fn(f64, f64) -> f64, reach: f64) -> Vec<Way> {
+    let mapped =
+        |kind: Barrier, p: [f64; 2]| osm.iter().any(|w| w.kind == kind && crate::yards::distance(&w.line, p) < SAME_AS);
+    [(Barrier::Fence, &picc.fences), (Barrier::Wall, &picc.walls)]
+        .into_iter()
+        .flat_map(|(kind, lines)| lines.iter().map(move |line| (kind, line)))
+        .filter(|(kind, line)| {
+            line.len() >= 2 && line.iter().any(|p| near(p[0], p[1]) <= reach) && !mapped(*kind, line[line.len() / 2])
+        })
+        .enumerate()
+        .map(|(i, (kind, line))| Way { id: -1 - i as i64, kind, line: line.clone(), height: None })
+        .collect()
+}
+
 /// The pasture fences beside the route as `--fences` runs: `(from, to, side)` in route metres, `side` +1 left, -1 right.
 /// A fence vertex counts within `[least, most]` m of the route's `line` (one point a metre, so an index is a distance);
 /// samples every 2 m along each fence join into a run when at most 12 m apart on one side; runs under 10 m are dropped
@@ -206,5 +227,20 @@ mod tests {
         assert!(!picc.poles.is_empty() && !picc.fences.is_empty() && !picc.bank_tops.is_empty());
         let all = picc.poles.iter().chain(&picc.trees).chain(picc.hedges.iter().flatten());
         assert!(all.into_iter().all(|p| (3e5..9e5).contains(&p[0]) && (3e5..9e5).contains(&p[1])), "EPSG:3812 metres");
+    }
+
+    #[test]
+    fn surveyed_fences_and_walls_join_the_mapped_ones_near_the_route() {
+        let picc = Picc {
+            fences: vec![vec![[0., 5.], [20., 5.]], vec![[0., 300.], [20., 300.]], vec![[0., -6.], [20., -6.]]],
+            walls: vec![vec![[0., 9.], [10., 9.]]],
+            ..Picc::default()
+        };
+        let osm = vec![Way { id: 7, kind: Barrier::Fence, line: vec![[0., -5.], [20., -5.]], height: None }];
+        let near = |_: f64, n: f64| n.abs();
+        let ways = barrier_ways(&picc, &osm, &near, 120.);
+        // The far fence and the one OSM maps a metre away are left out.
+        assert_eq!(ways.len(), 2, "{ways:?}");
+        assert_eq!((ways[0].kind, ways[0].id, ways[1].kind, ways[1].id), (Barrier::Fence, -1, Barrier::Wall, -2));
     }
 }
