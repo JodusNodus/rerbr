@@ -125,7 +125,7 @@ pub fn rail_ways(
         .iter()
         .map(|r| {
             let line = side_line((r.from, r.to, r.right), points, at, from, clear, RAIL_CLEARANCE);
-            (*r, Way { id: 0, kind: Barrier::GuardRail, line, height: None })
+            (*r, Way { id: 0, kind: Barrier::GuardRail, line, height: None, half: None })
         })
         .filter(|(_, w)| w.line.len() >= 2)
         .collect()
@@ -199,7 +199,35 @@ pub fn pasture(
     skip: &dyn Fn([f64; 2]) -> bool,
     wall: u32,
 ) -> Drawn {
+    pasture_with(lines, (concrete, POST_HEIGHT, Infill::Wires), ground, reach, skip, wall)
+}
+
+/// What fills a fence between its posts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Infill {
+    /// Three wires.
+    Wires,
+    /// Wire mesh: a wire every [`MESH_STEP`] m.
+    Mesh,
+    /// Upright wooden pickets and two rails.
+    Pickets,
+}
+
+const MESH_STEP: f64 = 0.12;
+const PICKET_STEP: f64 = 0.14;
+
+/// [`pasture`] with the posts' material `(concrete, height, infill)` chosen: the picket fence's slats go to `post`, the mesh's wires
+/// to `steel`.
+pub fn pasture_with(
+    lines: &[Vec<[f64; 2]>],
+    (concrete, height, infill): (bool, f64, Infill),
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    reach: &dyn Fn(f64, f64) -> f64,
+    skip: &dyn Fn([f64; 2]) -> bool,
+    wall: u32,
+) -> Drawn {
     let (radius, half) = if concrete { (0.071, 0.05) } else { (0.064, 0.045) };
+    let wires = if height == POST_HEIGHT { PASTURE_WIRES } else { PASTURE_WIRES.map(|w| w * height / POST_HEIGHT) };
     let mut out = Drawn::default();
     for line in lines {
         let posts: Vec<Option<P>> = stations(line, POST_STEP)
@@ -207,25 +235,61 @@ pub fn pasture(
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
         for p in posts.iter().flatten() {
-            tube(
-                &mut out.post,
-                [p[0], p[1], p[2] - 0.15],
-                [p[0], p[1], p[2] + POST_HEIGHT],
-                radius,
-                radius,
-                4,
-                true,
-                None,
-            );
+            tube(&mut out.post, [p[0], p[1], p[2] - 0.15], [p[0], p[1], p[2] + height], radius, radius, 4, true, None);
             if reach(p[0], p[1]) <= COLLIDE_REACH {
                 let (a, b) = ([p[0] - half, p[1]], [p[0] + half, p[1]]);
-                prism(&mut out.collision, a, b, [p[2] - 0.1; 2], [p[2] + POST_HEIGHT; 2], half, Some(wall));
+                prism(&mut out.collision, a, b, [p[2] - 0.1; 2], [p[2] + height; 2], half, Some(wall));
             }
         }
         for s in posts.windows(2) {
             let (Some(a), Some(b)) = (s[0], s[1]) else { continue };
-            for h in PASTURE_WIRES {
-                tube(&mut out.steel, [a[0], a[1], a[2] + h], [b[0], b[1], b[2] + h], 0.006, 0.006, 3, false, None);
+            match infill {
+                Infill::Wires => {
+                    for h in wires {
+                        tube(
+                            &mut out.steel,
+                            [a[0], a[1], a[2] + h],
+                            [b[0], b[1], b[2] + h],
+                            0.006,
+                            0.006,
+                            3,
+                            false,
+                            None,
+                        );
+                    }
+                }
+                Infill::Mesh => {
+                    let rows = ((height - 0.1) / MESH_STEP).floor() as usize;
+                    for k in 0..=rows {
+                        let h = 0.1 + k as f64 * MESH_STEP;
+                        tube(
+                            &mut out.steel,
+                            [a[0], a[1], a[2] + h],
+                            [b[0], b[1], b[2] + h],
+                            0.004,
+                            0.004,
+                            3,
+                            false,
+                            None,
+                        );
+                    }
+                }
+                Infill::Pickets => {
+                    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+                    let (d, count) = ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], (l / PICKET_STEP).floor() as usize);
+                    for k in 1..count {
+                        let t = k as f64 * l / count as f64;
+                        let z = a[2] + (b[2] - a[2]) * t / l;
+                        let (c0, c1) = (
+                            [a[0] + d[0] * (t - 0.035), a[1] + d[1] * (t - 0.035)],
+                            [a[0] + d[0] * (t + 0.035), a[1] + d[1] * (t + 0.035)],
+                        );
+                        ribbon(&mut out.post, [c0[0], c0[1], z], [c1[0], c1[1], z], 0., height * 0.95);
+                    }
+                    for h in [0.25, height - 0.3] {
+                        ribbon(&mut out.post, a, b, h, h + 0.07);
+                    }
+                }
             }
         }
     }
@@ -552,6 +616,7 @@ pub fn build(
                         Barrier::CityWall => (CITY, 0.3, 0.4),
                         _ => (WALL, 0.3, 0.2),
                     };
+                    let half = w.half.unwrap_or(half);
                     let h = w.height.unwrap_or(default);
                     let (feet, tops) = ([a[2] - drop, b[2] - drop], [a[2] + h, b[2] + h]);
                     let s = [walked, walked + (b2[0] - a2[0]).hypot(b2[1] - a2[1])];
@@ -585,7 +650,7 @@ mod tests {
     use super::*;
 
     fn way(kind: Barrier, line: &[[f64; 2]]) -> Way {
-        Way { id: 1, kind, line: line.to_vec(), height: None }
+        Way { id: 1, kind, line: line.to_vec(), height: None, half: None }
     }
 
     fn flat(_: f64, _: f64) -> Option<f64> {
