@@ -647,6 +647,7 @@ trees and shrubs (every source: LiDAR, understorey, hedge fill, barrier shrubs) 
 the result; grass strips and tufts by their centre; generated props (OSM nodes, chevrons, listed signs, lamps, logs, bales, pole lamp heads) before the
 edits' own are added. Build lines: counts placed per kind and dropped per class; `tm-build.json` gains `"edits": {"file", "props", "removed": {trees, shrubs,
 grass, props}}` only with the flag (without it the piece build 9.5-9.9 km is byte-identical, sha256 of every file).
+Line removal (2026-11-27, `edits::clip_line`): a `remove` disc whose `what` lists `fences`, `walls` or `guardrails` (not in the default `what`, so old files are unchanged) cuts the generated OSM/PICC ways and the `--fences`/`--guardrails` lists where they pass through it (tested every 0.25 m, pieces under 2 points go); example `{"e": 1000, "n": 2000, "r": 12, "what": ["walls"]}`; hedges and the edits' own fences and walls are not cut.
 Evidence (piece 9.5-9.9 km, 15 props, 4 discs): 15 of 15 placed, dropped 7 trees, 21 shrubs, 12 grass strips and tufts, 4 props (a disc of 400 m over the
 road: the 4 generated, none of the edits' own); renders show the log stack's cut ends to the road and the lamp post's arm over it.
 

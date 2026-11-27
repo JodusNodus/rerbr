@@ -511,6 +511,12 @@ pub enum Class {
     Grass,
     /// Generated props (OSM furniture, listed signs, poles' lamps), not the ones these edits place.
     Props,
+    /// Generated fences (OSM, PICC, the `--fences` list): the line is cut where it crosses the disc. Not in [`Class::all`].
+    Fences,
+    /// Generated walls (OSM, PICC), cut the same way. Not in [`Class::all`].
+    Walls,
+    /// Generated guard rails (OSM, the `--guardrails` list), cut the same way. Not in [`Class::all`].
+    Guardrails,
 }
 
 impl Class {
@@ -774,6 +780,9 @@ mod tests {
         assert!(edits.drops(Class::Trees, 1., 1.));
         assert!(!edits.drops(Class::Trees, 2., 1.));
         assert!(!edits.drops(Class::Shrubs, 0., 0.));
+        edits.remove.push(Remove { e: 50., n: 0., r: 2., what: vec![Class::Walls] });
+        assert!(edits.drops(Class::Walls, 50., 1.) && !edits.drops(Class::Fences, 50., 1.));
+        assert!(!edits.drops(Class::Walls, 1., 1.));
     }
 
     #[test]
