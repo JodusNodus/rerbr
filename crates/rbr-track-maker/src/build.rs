@@ -741,6 +741,8 @@ fn keep_under_band(t: &mut Triangle, settled: [bool; 3], band: &Grid) {
 }
 
 const POLE_COLOUR: [f32; 4] = [0.40, 0.36, 0.32, 1.];
+/// Pasture fence posts: weathered grey-brown wood (the video's are dark, the poles' colour read as new timber).
+const FENCE_POST_COLOUR: [f32; 4] = [0.24, 0.22, 0.2, 1.];
 const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
 /// Guard rails the video shows painted yellow (a dull, weathered yellow).
 const YELLOW_RAIL_COLOUR: [f32; 4] = [0.72, 0.62, 0.30, 1.];
@@ -1481,7 +1483,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     }
     if !fence_lines.is_empty() {
         let pieces = [
-            ("fwood", POLE_COLOUR, &pasture[0].post[..], 1),
+            ("fwood", FENCE_POST_COLOUR, &pasture[0].post[..], 1),
             ("fconcrete", CONCRETE_POST_COLOUR, &pasture[1].post[..], 1),
             ("fwire", WIRE_COLOUR, &[&pasture[0].steel[..], &pasture[1].steel[..]].concat()[..], 0),
         ];
