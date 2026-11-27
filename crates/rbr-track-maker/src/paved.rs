@@ -234,6 +234,12 @@ fn trim_bulges(strips: &[Strip]) -> Vec<[Option<f64>; 2]> {
         .collect()
 }
 
+/// The root mean square of both edges' second differences over the stations (m): how much the edge lines wobble.
+pub fn wobble(extents: &[Vec<f64>; 2]) -> f64 {
+    let d: Vec<f64> = extents.iter().flat_map(|e| e.windows(3).map(|w| w[0] - 2. * w[1] + w[2])).collect();
+    (d.iter().map(|v| v * v).sum::<f64>() / d.len().max(1) as f64).sqrt()
+}
+
 /// `extents` (one per station) at each of the line's points, by arc length.
 pub fn at_points(line: &Line, extents: &[Vec<f64>; 2]) -> [Vec<f64>; 2] {
     let at = |s: f64, k: usize| {

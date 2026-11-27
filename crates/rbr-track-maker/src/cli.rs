@@ -394,6 +394,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             }
             let found = strips.iter().filter(|s| s.edges.is_some()).count();
             let [lo, hi] = paved::at_points(&line, &paved::extents(&strips));
+            eprintln!("paved edges' second difference over 2 m stations, rms {:.4} m", paved::wobble(&paved::extents(&strips)));
             let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
             widths.sort_by(f64::total_cmp);
             let q = |f: f64| widths[((widths.len() - 1) as f64 * f) as usize];
