@@ -278,6 +278,7 @@ pub fn apply_trees(
             crown_radius,
             kind: tree_kind(t.kind),
             fill: false,
+            cover: Default::default(),
         });
         counts.trees_added += 1;
     }
@@ -297,6 +298,7 @@ pub fn apply_trees(
                 crown_radius: (h.width / 2.).max(0.4),
                 kind: TreeKind::Shrub,
                 fill: false,
+                cover: Default::default(),
             });
             counts.hedge_shrubs += 1;
         }
@@ -631,7 +633,7 @@ mod tests {
 
     #[test]
     fn discs_drop_trees_and_shrubs_by_class() {
-        let at = |e, n, kind| TreePlacement { e, n, ground_z: 0., height: 5., crown_radius: 1., kind, fill: false };
+        let at = |e, n, kind| TreePlacement { e, n, ground_z: 0., height: 5., crown_radius: 1., kind, fill: false, cover: Default::default() };
         let mut placements = vec![
             at(0., 0., TreeKind::Conifer),
             at(1., 0., TreeKind::Shrub),
@@ -659,7 +661,7 @@ mod tests {
     }
 
     fn placement(e: f64, n: f64, kind: TreeKind) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 0., height: 5., crown_radius: 1., kind, fill: false }
+        TreePlacement { e, n, ground_z: 0., height: 5., crown_radius: 1., kind, fill: false, cover: Default::default() }
     }
 
     #[test]

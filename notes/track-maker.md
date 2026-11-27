@@ -710,6 +710,19 @@ s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edit
   pilot's hedge there (only its label shows); 587 ground triangles take the gravel id. Unverified: the look in the game, a piece's items against the full build's points to the decimetre.
 - Viewer edit mode loads, saves, marks (polylines), selects, moves, copies, deletes and undoes `fences` and `walls` (`Item::Fence`, `Item::Wall`); no field UI.
 
+### Ground cover (`covers` edits, `cover.rs`, 2026-11-27)
+
+Format: `{"polygon": [[e, n], ...], "kind": "bracken" | "bramble" | "scrub", "density"?: 0..1 (1), "height"?: [lo, hi]}` in `covers`. Behaviour: after the other edits (`cli.rs`), `cover::seed`
+puts shrub cards on a jittered grid inside the polygon (understorey's hash; step 1.4 / 1.6 / 1.9 m, heights 0.5-0.95 / 0.7-1.3 / 1.0-2.0 m), `TreePlacement.cover` carries the kind;
+`treeset` draws them at their own height (no growth, no hedge swing): bracken in the bracken-brown atlas (`GRADE_BRACKEN`), bramble in the bare/brown shag atlases, scrub in the olive/yellow ones.
+They go through `clearing::clear` like every shrub (1.5 m from the line, cards 1 m off the paved edge). Cards only, 8 triangles each, no collision. Without `covers` the build is unchanged
+(piece 1.2-1.8 km, `diff -r` against the staging binary: identical). Cost: 8.2 triangles a shrub (piece 7.9-8.2: 690 shrubs, +5638 drawn). Chevron's `bake/edits/cover.json` (local): 16 entries,
+about 4 080 shrubs, about 33 k triangles (whole stage was 2.94 M). Evidence: survey of the whole stage at 100 m (video above, render below), an entry only where the video shows bracken, bramble or scrub
+on a bank or verge and the render is bare earth or grass (banks 8000-8260, 8370-8560, 8570-8760, 9570-9740, 11170-11340, 12170-12260 left; verge bands 2760-2960, 4380-4560, 6040-6140);
+before/after sheets `segments/cover-compare/`. Seen: the bare bank at 8000-8100 right and the 12200 left cut are carpeted; on steep banks the cards read as rows. Not done: viewer edit tool (the
+viewer ignores `covers`), colour per kind from the video (bracken is brown, the video's ferns are green-grey), 13000 left (the video is 40 m ahead there, no effect seen), pasture verge entries
+at 440-540 (dropped, rank grass not scrub). Alignment is +-30 m, so polygons follow the LiDAR bank, not the frame.
+
 ### Tree cards at 512 texels with crown relief (2026-11-27)
 
 - Opt-in (`trees::CardStyle`, `prototype_styled`; the shared default stays VIEW 256, no relief, so the Assetto converter is unchanged; `model_range` follows the atlas's view): `treeset::CARD_STYLE` is view 512 (views rendered at 1024, `SUPERSAMPLE` 2); the atlas of a tree is 2048x512. The bake key carries `VIEW`, so old bakes are not reused (`BAKE_VERSION` 3, `SHRUB_VERSION` 8); the card range (`card_range`) halves, so near models now end at 40 m for most trees (was up to 73 m for big ones): fewer model triangles, cards as fine as before at their range.

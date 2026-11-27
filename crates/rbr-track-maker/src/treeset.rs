@@ -9,7 +9,7 @@
 use crate::crown;
 use crate::gltf::{Gltf, Primitive};
 use crate::treemodel;
-use crate::trees::{Kind, TreePlacement};
+use crate::trees::{Cover, Kind, TreePlacement};
 use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
 use std::collections::HashMap;
@@ -1120,6 +1120,12 @@ impl Models {
             })
             .filter(|(_, g)| !g.is_empty())
             .collect();
+        // Bramble is bare and brown, scrub olive and yellow: the hedge looks of those tints.
+        let tinted = |tags: &[&str]| -> Vec<_> {
+            all_shrubs.iter().filter(|g| tags.iter().any(|t| g[0].key.ends_with(&format!("#{t}")))).cloned().collect()
+        };
+        let (brambles, scrubs) = (tinted(&["shagbrown", "shagbare"]), tinted(&["shag", "shagyellow"]));
+        let cover_looks = |c: Cover| if c == Cover::Bramble { &brambles } else { &scrubs };
         let low_shrubs: Vec<_> = all_shrubs.iter().filter(|g| bracken(g)).cloned().collect();
         let density = stand_density(trees);
         trees
@@ -1127,7 +1133,10 @@ impl Models {
             .filter_map(|t| {
                 let neat_hedge = t.kind == Kind::Shrub && !t.fill && neat(t);
                 let mut grown = TreePlacement { height: grown_shrub(t), ..*t };
-                if t.kind == Kind::Shrub && !t.fill {
+                if t.cover != Cover::None {
+                    // Hand-placed ground cover is drawn at its own height.
+                    grown.height = t.height;
+                } else if t.kind == Kind::Shrub && !t.fill {
                     // The swing never takes a hedge over its evidence's own growth: the highest return is already the
                     // top of a thick hedge, and the +25 % stretches stood 3.5-4.4 m against the video's 2-3 m.
                     grown.height = (grown.height * hedge_shape(t, neat_hedge)?).min(t.height * SHRUB_HEIGHT_GAIN);
@@ -1152,6 +1161,8 @@ impl Models {
                     (Kind::Shrub, _) if t.fill && t.height < BRACKEN_BELOW && !low_shrubs.is_empty() => {
                         if (hash(t.e, t.n) >> 52) % 4 < BRACKEN_SHARE { &low_shrubs } else { &shrubs }
                     }
+                    (Kind::Shrub, _) if t.cover == Cover::Bracken && !low_shrubs.is_empty() => &low_shrubs,
+                    (Kind::Shrub, _) if t.cover != Cover::None && !cover_looks(t.cover).is_empty() => cover_looks(t.cover),
                     (Kind::Shrub, _) if neat_hedge && !neats.is_empty() => &neats,
                     (Kind::Shrub, _) if !t.fill && !neat_hedge && !shags.is_empty() => {
                         // A stretch of hedge is mostly one look: its 12 m cell's, one in three its own.
@@ -1340,6 +1351,7 @@ pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
                 crown_radius: f("crown_radius")?,
                 kind,
                 fill: t["fill"].as_bool().unwrap_or(false),
+                cover: Default::default(),
             })
         })
         .collect()
@@ -1404,6 +1416,7 @@ mod tests {
             crown_radius: 1.,
             kind: Kind::Shrub,
             fill,
+            cover: Default::default(),
         };
         assert_eq!(grown_shrub(&shrub(0.8, false)), 0.8);
         assert!((grown_shrub(&shrub(1.5, false)) - 1.5 * SHRUB_HEIGHT_GAIN).abs() < 1e-9);
@@ -1534,6 +1547,7 @@ mod tests {
             crown_radius: 1.,
             kind: Kind::Shrub,
             fill: false,
+            cover: Default::default(),
         };
         let shapes: Vec<Option<f64>> = (0..400).map(|i| hedge_shape(&hedge(i), false)).collect();
         let gaps = shapes.iter().filter(|s| s.is_none()).count();
@@ -1590,7 +1604,7 @@ mod tests {
     }
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 0., height, crown_radius, kind, fill: false }
+        TreePlacement { e, n, ground_z: 0., height, crown_radius, kind, fill: false, cover: Default::default() }
     }
 
     #[test]

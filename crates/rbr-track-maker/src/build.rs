@@ -2590,6 +2590,7 @@ mod tests {
                     crown_radius: 2.,
                     kind: if i % 2 == 0 { crate::trees::Kind::Conifer } else { crate::trees::Kind::Broadleaf },
                     fill: false,
+                    cover: Default::default(),
                 }
             })
             .collect();
