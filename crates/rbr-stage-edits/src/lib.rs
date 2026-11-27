@@ -987,7 +987,10 @@ mod tests {
             {"polygon": [[0, 0], [10, 0], [10, 10], [0, 10]], "kind": "bracken"},
             {"polygon": [[0, 0], [4, 0], [4, 4]], "kind": "scrub", "density": 0.5, "height": [1, 2]}]}"#;
         let edits = Edits::from_json(text).unwrap();
-        assert_eq!((edits.covers[0].kind, edits.covers[0].density, edits.covers[0].height), (CoverKind::Bracken, 1., None));
+        assert_eq!(
+            (edits.covers[0].kind, edits.covers[0].density, edits.covers[0].height),
+            (CoverKind::Bracken, 1., None)
+        );
         assert_eq!((edits.covers[1].density, edits.covers[1].height), (0.5, Some([1., 2.])));
         assert!(edits.covers[0].contains(5., 5.) && !edits.covers[0].contains(11., 5.));
         assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
