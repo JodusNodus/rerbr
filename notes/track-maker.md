@@ -687,6 +687,13 @@ s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edit
   pilot's hedge there (only its label shows); 587 ground triangles take the gravel id. Unverified: the look in the game, a piece's items against the full build's points to the decimetre.
 - Viewer edit mode loads, saves, marks (polylines), selects, moves, copies, deletes and undoes `fences` and `walls` (`Item::Fence`, `Item::Wall`); no field UI.
 
+### Tree cards at 512 texels with crown relief (2026-11-27)
+
+- Opt-in (`trees::CardStyle`, `prototype_styled`; the shared default stays VIEW 256, no relief, so the Assetto converter is unchanged; `model_range` follows the atlas's view): `treeset::CARD_STYLE` is view 512 (views rendered at 1024, `SUPERSAMPLE` 2); the atlas of a tree is 2048x512. The bake key carries `VIEW`, so old bakes are not reused (`BAKE_VERSION` 3, `SHRUB_VERSION` 8); the card range (`card_range`) halves, so near models now end at 40 m for most trees (was up to 73 m for big ones): fewer model triangles, cards as fine as before at their range.
+- `trees::relief` shades each baked view from its depth: a texel behind the foliage around it (box mean of depth at n/40 and n/128 texels) is darker, rims and protruding clusters lighter; the shading is normalised so the view's mean colour is unchanged (the November grade does not move). Used by the tree cards, the hedge side card and the shrub views.
+- Piece 11.0-11.6: Textures.zip 87 -> 121 MB, build 29 -> 73 s (warm cache), tree cache dir 55 -> 57 MB; no OOM under an 8 GB cap. Sheets `segments/{7.4-8.0,1.8-2.4,11.0-11.6}-veg-{base,a}`.
+- Not done: near models closer/denser (the 40 m minimum is `TREE_MODEL_RANGE`; 4.1 k triangles each, the stage was at 2.96M of ~3.1M); distant conifer cards still show vertical streaks.
+
 ### Lighting: our renderer, not the video's exposure (2026-11-27)
 
 The foliage and near-ground colours were matched to the video, whose camera exposes for the sky: under our lighting the woods
