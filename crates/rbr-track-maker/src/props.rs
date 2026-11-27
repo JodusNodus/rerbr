@@ -32,6 +32,8 @@ pub struct Spec {
     pub n: f64,
     /// The direction the front looks along, else back along the road.
     pub face: Option<[f64; 2]>,
+    /// Stands exactly at `(e, n)`, not moved off the paved strip nor dropped for being on it (a hand-placed prop, `edits`).
+    pub exact: bool,
 }
 
 /// What `--props` asks for: the mapped nodes, the chevron boards as `(route distance m, the driver turns right)` and the
@@ -210,7 +212,11 @@ pub struct Drawn {
     pub collision: Vec<Triangle>,
     /// The props placed, and the lamps.
     pub placed: Vec<Kind>,
+    /// The hand-placed ones among them ([`Spec::exact`]).
+    pub placed_exact: Vec<Kind>,
     pub lamps: usize,
+    /// Generated props and lamp poles the edits' discs dropped.
+    pub dropped: usize,
 }
 
 /// What the props stand on: `ground(e, n)` the height, `clear` the distance outside the paved strip, `reach` the distance to
@@ -225,7 +231,7 @@ pub struct Context<'a> {
 
 /// The specs of the mapped nodes.
 pub fn specs(nodes: &[Node]) -> Vec<Spec> {
-    nodes.iter().map(|n| Spec { kind: Kind::Furniture(n.kind), e: n.e, n: n.n, face: None }).collect()
+    nodes.iter().map(|n| Spec { kind: Kind::Furniture(n.kind), e: n.e, n: n.n, face: None, exact: false }).collect()
 }
 
 fn lift(p: P, d: [f64; 2], k: f64, z: f64) -> P {
@@ -529,6 +535,56 @@ fn bales(
     }
 }
 
+/// Half extents (across the front, along it) of a prop's footprint on the ground, metres.
+fn half_extent(kind: Kind) -> [f64; 2] {
+    match kind {
+        Kind::Furniture(Furniture::Bench) => [0.8, 0.25],
+        Kind::Furniture(Furniture::WasteBasket | Furniture::PostBox) => [0.2, 0.2],
+        Kind::Furniture(Furniture::Bollard) => [0.08, 0.08],
+        Kind::Furniture(_) | Kind::Sign(_) | Kind::LampPost => [0.1, 0.1],
+        Kind::Chevron(_) => [0.4, 0.1],
+        Kind::Marker => [0.07, 0.05],
+        Kind::Logs(len) => [f64::from(len) / 2., 1.25],
+        Kind::Bales(b) => {
+            let across = bale_slots(b).iter().map(|s| s.0.abs()).fold(0., f64::max);
+            [across + BALE / 2., BALE / 2.]
+        }
+    }
+}
+
+/// The centre, corners and edge middles of a spec's footprint (its front towards `face`, else east).
+pub fn footprint(s: &Spec) -> Vec<[f64; 2]> {
+    let f = s.face.unwrap_or([1., 0.]);
+    let r = [-f[1], f[0]];
+    let h = half_extent(s.kind);
+    let mut out = Vec::with_capacity(9);
+    for sx in [-1., 0., 1.] {
+        for sy in [-1., 0., 1.] {
+            out.push([s.e + r[0] * h[0] * sx + f[0] * h[1] * sy, s.n + r[1] * h[0] * sx + f[1] * h[1] * sy]);
+        }
+    }
+    out
+}
+
+/// A short name of a prop's kind, for messages.
+pub fn name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Furniture(Furniture::CityLimit) => "village board",
+        Kind::Furniture(Furniture::GiveWay) => "give way sign",
+        Kind::Furniture(Furniture::Stop) => "stop sign",
+        Kind::Furniture(Furniture::Bench) => "bench",
+        Kind::Furniture(Furniture::WasteBasket) => "waste basket",
+        Kind::Furniture(Furniture::PostBox) => "post box",
+        Kind::Furniture(Furniture::Bollard) => "bollard",
+        Kind::Chevron(_) => "chevron",
+        Kind::Sign(_) => "sign",
+        Kind::Marker => "marker post",
+        Kind::LampPost => "lamp post",
+        Kind::Logs(_) => "log stack",
+        Kind::Bales(_) => "bale stack",
+    }
+}
+
 /// `p` moved out of the paved strip to [`CLEARANCE`] m (the distance field is not a true one: a few steps), `None` when it
 /// is too deep in or does not get there.
 fn out_of_road(mut p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64) -> Option<[f64; 2]> {
@@ -545,7 +601,7 @@ fn out_of_road(mut p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64) -> Option<[f64;
 pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: &Context) -> Drawn {
     let mut d = Drawn::default();
     for s in specs {
-        let Some(q) = out_of_road([s.e, s.n], ctx.clear) else { continue };
+        let Some(q) = (if s.exact { Some([s.e, s.n]) } else { out_of_road([s.e, s.n], ctx.clear) }) else { continue };
         let Some(z) = (ctx.ground)(q[0], q[1]) else { continue };
         // The front looks at the driver; the viewer's right is then the driver's right.
         let f = s.face.unwrap_or_else(|| {
@@ -556,6 +612,9 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
         let p = [q[0], q[1], z];
         let wall = ((ctx.reach)(q[0], q[1]) <= crate::lines::COLLIDE_REACH).then_some(ctx.wall);
         d.placed.push(s.kind);
+        if s.exact {
+            d.placed_exact.push(s.kind);
+        }
         match s.kind {
             Kind::Furniture(k) => furniture(&mut d, k, p, r, f, wall),
             Kind::Chevron(right) => chevron(&mut d, p, r, f, right, wall),
@@ -612,7 +671,7 @@ mod tests {
     }
 
     fn spec(kind: Furniture, e: f64, n: f64) -> Spec {
-        Spec { kind: Kind::Furniture(kind), e, n, face: None }
+        Spec { kind: Kind::Furniture(kind), e, n, face: None, exact: false }
     }
 
     #[test]
@@ -663,8 +722,11 @@ mod tests {
         assert!(parse(&serde_json::json!({"lamps": [{"s": 1.}]})).is_err());
         let clear = |_: f64, n: f64| n - 3.;
         let near = |_: f64, n: f64| n;
-        let specs: Vec<Spec> =
-            input.listed.iter().map(|l| Spec { kind: l.kind, e: 0., n: 8., face: Some([0., -1.]) }).collect();
+        let specs: Vec<Spec> = input
+            .listed
+            .iter()
+            .map(|l| Spec { kind: l.kind, e: 0., n: 8., face: Some([0., -1.]), exact: false })
+            .collect();
         let d = build(&specs, &[], &[], &context(&clear, &near));
         assert!(!d.red.is_empty() && !d.blue.is_empty() && !d.black.is_empty() && !d.end.is_empty());
         assert!(!d.log.is_empty() && !d.collision.is_empty());
@@ -680,8 +742,12 @@ mod tests {
     fn a_chevron_has_two_posts_a_plate_and_an_arrow() {
         let clear = |_: f64, n: f64| n - 3.;
         let near = |_: f64, n: f64| n;
-        let d =
-            build(&[Spec { kind: Kind::Chevron(true), e: 0., n: 5., face: None }], &[], &[], &context(&clear, &near));
+        let d = build(
+            &[Spec { kind: Kind::Chevron(true), e: 0., n: 5., face: None, exact: false }],
+            &[],
+            &[],
+            &context(&clear, &near),
+        );
         assert_eq!(d.red.len(), 2);
         assert_eq!(d.white.len(), 2 + 2 * 2);
         assert!(!d.collision.is_empty());

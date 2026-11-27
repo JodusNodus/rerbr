@@ -131,6 +131,8 @@ pub struct Input<'a> {
     pub fences: &'a [barriers::Fence],
     /// Signs, furniture and chevron boards, `None` for none.
     pub props: Option<&'a props::Input>,
+    /// Hand edits: props placed, and generated trees, shrubs, grass and props dropped (`edits`), `None` for none.
+    pub edits: Option<&'a crate::edits::Applied<'a>>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
     pub side_roads: &'a [SideRoad],
     /// Gravel yards, farm drives and dirt tracks (`yards`): their ground triangles take a loose surface id.
@@ -940,7 +942,13 @@ fn street_props(
         let back = line.points[(0..=i).rev().find(|&j| (line.at[i] - line.at[j]) >= 20.).unwrap_or(0)];
         let d = [back[0] - e, back[1] - n];
         let l = d[0].hypot(d[1]).max(1e-9);
-        specs.push(props::Spec { kind: props::Kind::Chevron(right), e, n, face: Some([d[0] / l, d[1] / l]) });
+        specs.push(props::Spec {
+            kind: props::Kind::Chevron(right),
+            e,
+            n,
+            face: Some([d[0] / l, d[1] / l]),
+            exact: false,
+        });
     }
     for l in &pi.listed {
         let Some(i) = (0..line.points.len())
@@ -967,15 +975,27 @@ fn street_props(
             props::Kind::Logs(_) | props::Kind::Bales(_) | props::Kind::LampPost => Some([-out[0], -out[1]]),
             _ => None,
         };
-        specs.push(props::Spec { kind: l.kind, e: p[0] + out[0] * k, n: p[1] + out[1] * k, face });
+        specs.push(props::Spec { kind: l.kind, e: p[0] + out[0] * k, n: p[1] + out[1] * k, face, exact: false });
     }
     let near = |e: f64, n: f64| nearest(road, e, n).0 <= BARRIER_DRAW;
-    let lamp_poles: Vec<poles::Pole> =
-        input.poles.map_or_else(Vec::new, |s| s.poles.iter().filter(|p| near(p.e, p.n)).copied().collect());
+    let mut lamp_poles: Vec<poles::Pole> = input
+        .poles
+        .filter(|_| input.props.is_some())
+        .map_or_else(Vec::new, |s| s.poles.iter().filter(|p| near(p.e, p.n)).copied().collect());
+    // The edits' discs drop generated props (not the ones placed below), and a pole's lamp head with the pole's place.
+    let mut dropped = 0;
+    if let Some(applied) = input.edits {
+        let gone = |e: f64, n: f64| applied.edits.drops(rbr_stage_edits::Class::Props, e, n);
+        let before = specs.len() + lamp_poles.len();
+        specs.retain(|s| !gone(s.e, s.n));
+        lamp_poles.retain(|p| !gone(p.e, p.n));
+        dropped = before - specs.len() - lamp_poles.len();
+        specs.extend(crate::edits::specs(applied.edits));
+    }
     let footprints = input.buildings.map_or(&[][..], |b| &b.footprints[..]);
     let reach = |e: f64, n: f64| nearest(road, e, n).0;
     let travel = |e: f64, n: f64| tangent(nearest(road, e, n).1);
-    props::build(
+    let mut drawn = props::build(
         &specs,
         &lamp_poles,
         footprints,
@@ -986,7 +1006,9 @@ fn street_props(
             travel: &travel,
             wall,
         },
-    )
+    );
+    drawn.dropped = dropped;
+    drawn
 }
 
 /// The building footprints of the stage, none without buildings.
@@ -1285,7 +1307,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             )
         })
         .collect();
-    let street = input.props.map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id));
+    let no_props = props::Input::default();
+    let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty());
+    let street = input
+        .props
+        .or(hand_placed.then_some(&no_props))
+        .map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id));
+    let (mut grass_dropped, mut edit_props) = (0, 0);
+    if let (Some(applied), Some(p)) = (input.edits, &street) {
+        let placed = crate::edits::specs(applied.edits);
+        for w in crate::edits::warnings(&placed, &|e, n| clearance(&road_line, &shift_line, e, n)) {
+            control.say(&w);
+        }
+        edit_props = p.placed_exact.len();
+    }
     let mut walls: Vec<Triangle> = decks
         .iter()
         .flat_map(|d| d.collision.iter().copied())
@@ -1625,7 +1660,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             rough: &|e, n| crate::grass::near(&rough, 2., [e, n], 1),
             mown: &|e, n| crate::grass::near(&built, 8., [e, n], 1),
         };
-        let tufts = crate::grass::place(&grass_stations, &cx);
+        let mut tufts = crate::grass::place(&grass_stations, &cx);
+        let gone = |e: f64, n: f64| input.edits.is_some_and(|a| a.edits.drops(rbr_stage_edits::Class::Grass, e, n));
+        let before = tufts.len();
+        tufts.retain(|t| !gone(t.position[0], t.position[1]));
+        grass_dropped += before - tufts.len();
         let placed: Vec<_> = tufts.iter().map(crate::grass::placed).collect();
         let written = shared_trees::write(
             &placed,
@@ -1649,7 +1688,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             crate::grass::LOD,
             written.card_triangles
         ));
-        let strips = crate::grass::strips(&grass_stations, &cx);
+        let mut strips = crate::grass::strips(&grass_stations, &cx);
+        let before = strips.len();
+        strips.retain(|t| !gone(t.position[0], t.position[1]));
+        grass_dropped += before - strips.len();
         let placed: Vec<_> = strips.iter().map(crate::grass::strip_placed).collect();
         let written = shared_trees::write(
             &placed,
@@ -1837,6 +1879,34 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             p.placed.iter().map(|k| if let props::Kind::Bales(b) = k { usize::from(b.count) } else { 0 }).sum::<usize>(),
             p.collision.len()
         ));
+        if let Some(applied) = input.edits {
+            let placed = |f: &dyn Fn(&props::Kind) -> bool| p.placed_exact.iter().filter(|k| f(k)).count();
+            let furniture = |k: osm::Furniture| placed(&|x| *x == props::Kind::Furniture(k));
+            control.say(&format!(
+                "edits: {} of {} props placed ({} signs, {} chevrons, {} markers, {} lamp posts, {} log stacks, {} bale stacks, {} benches, {} bollards, {} post boxes, {} baskets)",
+                edit_props,
+                applied.edits.props.len(),
+                placed(&|x| matches!(x, props::Kind::Sign(_))),
+                placed(&|x| matches!(x, props::Kind::Chevron(_))),
+                placed(&|x| matches!(x, props::Kind::Marker)),
+                placed(&|x| matches!(x, props::Kind::LampPost)),
+                placed(&|x| matches!(x, props::Kind::Logs(_))),
+                placed(&|x| matches!(x, props::Kind::Bales(_))),
+                furniture(osm::Furniture::Bench),
+                furniture(osm::Furniture::Bollard),
+                furniture(osm::Furniture::PostBox),
+                furniture(osm::Furniture::WasteBasket),
+            ));
+        }
+    }
+    if let Some(applied) = input.edits {
+        control.say(&format!(
+            "edits: dropped {} trees, {} shrubs, {} grass strips and tufts, {} props",
+            applied.trees,
+            applied.shrubs,
+            grass_dropped,
+            street.as_ref().map_or(0, |p| p.dropped)
+        ));
     }
     let (mut building_count, mut building_triangles) = (0, 0);
     if let Some(set) = input.buildings.filter(|s| !s.drawn.is_empty()) {
@@ -1908,6 +1978,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "buildings": building_count, "building_triangles": building_triangles,
         "building_credit": (building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty())).then_some(crate::osm::CREDIT),
     });
+    if let Some(applied) = input.edits {
+        provenance["edits"] = serde_json::json!({
+            "file": applied.file, "props": edit_props,
+            "removed": {
+                "trees": applied.trees, "shrubs": applied.shrubs, "grass": grass_dropped,
+                "props": street.as_ref().map_or(0, |p| p.dropped),
+            },
+        });
+    }
     if let Some(tint) = road_tint {
         provenance["road_texture_tint"] = serde_json::json!(tint);
     }
@@ -2072,6 +2151,7 @@ mod tests {
             rails: &[],
             fences: &[],
             props: None,
+            edits: None,
             side_roads: &[],
             yards: None,
             verge_grass: false,

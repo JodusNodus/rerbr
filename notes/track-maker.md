@@ -592,6 +592,23 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   901.56 s, widest off 3.3 to 3.4 m at 2.646 km (sampled every 500 steps). `--osm-roads paved` and `sideroads` do the two parts apart. Unverified: the stubs' far ends (cut, narrowed, no
   fade), look in the game, the side roads' ortho colour (tan photo road next to grey ribbon), OSM outside Wallonia.
 
+### Edits (`--edits FILE.json`)
+
+`rbr_stage_edits::Edits` (written by the viewer's edit mode) is applied by the build (`edits.rs`; the build stays the only way into the stage). Positions are
+map metres (e, n), the frame of the route, `TreePlacement` and `props::Spec`; the stage's physics frame is (e - origin[0], n - origin[1]). Placed props
+(`props::Spec { exact: true }`) stand exactly at (e, n), settled on the ground, with no move off the paved strip and none dropped for standing on it; a warning
+line names each whose footprint (centre, corners, edge middles) is within 0.5 m of the strip or on it. Collision as the same kind of generated prop (within 15 m
+of the road). Mapping: sign shape warning/diamond/round/rect to Triangle/Diamond/Round/Rect, plate to Tint, symbol bar/bend/none to Bar/Slash/None; chevron
+`right`, marker, lamp to LampPost, logs `len` (1-12), bales, bench/bollard/post_box/waste_basket to Furniture. `yaw` (degrees clockwise from north) is the
+compass heading the front faces, so `face = [sin yaw, cos yaw]` (east, north): signs, chevrons, markers and furniture look along it; a lamp post's arm and head
+reach along it; a log stack's cut ends face it; a bale row lies across it, a pyramid's bales point along it. Removal discs (centre inside the radius):
+trees and shrubs (every source: LiDAR, understorey, hedge fill, barrier shrubs) in `cli.rs` after the last tree filter, so the verge grass's roughness sees
+the result; grass strips and tufts by their centre; generated props (OSM nodes, chevrons, listed signs, lamps, logs, bales, pole lamp heads) before the
+edits' own are added. Build lines: counts placed per kind and dropped per class; `tm-build.json` gains `"edits": {"file", "props", "removed": {trees, shrubs,
+grass, props}}` only with the flag (without it the piece build 9.5-9.9 km is byte-identical, sha256 of every file).
+Evidence (piece 9.5-9.9 km, 15 props, 4 discs): 15 of 15 placed, dropped 7 trees, 21 shrubs, 12 grass strips and tufts, 4 props (a disc of 400 m over the
+road: the 4 generated, none of the edits' own); renders show the log stack's cut ends to the road and the lamp post's arm over it.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and
