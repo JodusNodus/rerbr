@@ -64,7 +64,7 @@ pub const GRADE_CONIFER: [f32; 3] = [0.24, 0.31, 0.26];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
 pub const GRADE_SHRUB: [f32; 3] = [0.22, 0.25, 0.17];
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
-pub const GRADE_BRACKEN: [f32; 3] = [0.34, 0.25, 0.15];
+pub const GRADE_BRACKEN: [f32; 3] = [0.26, 0.2, 0.13];
 pub const BRACKEN_BELOW: f64 = 1.5;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them.
 const BRACKEN_MODELS: [usize; 2] = [0, 2];
@@ -148,6 +148,14 @@ const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
     (0.10, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
     (0.0, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
 ];
+/// Bracken's rows: a low, rounded clump (narrower rows up top) rather than the hedge's flat-topped mass.
+type Rows = [(f32, f32, &'static [f32])];
+const BRACKEN_ROWS: [(f32, f32, &[f32]); 4] = [
+    (0.30, 0.4, &[-0.2, 0.2]),
+    (0.20, 0.4, &[-0.5, -0.15, 0.15, 0.5]),
+    (0.10, 0.4, &[-0.75, -0.45, -0.15, 0.15, 0.45, 0.75]),
+    (0.0, 0.4, &[-0.9, -0.6, -0.3, 0., 0.3, 0.6, 0.9]),
+];
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
 /// share of the card's height (the foliage fills the lower 0.8 of it), width in texels of the supersampled picture.
 const TWIGS: usize = 45;
@@ -189,7 +197,7 @@ fn twigs(out: &mut [[u8; 4]], big: usize, v: usize, gain: [f32; 3]) {
 /// The atlas of a bush from `views` ([`shrub_views`]: `CARDS` square pictures of `SHRUB_VIEW * SHRUB_SUPERSAMPLE` texels, RGBA
 /// with a cut-out alpha): each card a dome of small mirrored copies of the views, the foliage widened until it is a mass
 /// instead of twigs, then averaged down. Empty texels take the mean colour so a mipmapped edge does not darken.
-fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3]) -> Image {
+fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows) -> Image {
     let (view, cards) = (SHRUB_VIEW as usize, shared::CARDS);
     let big = view * SHRUB_SUPERSAMPLE as usize;
     let mut atlas = vec![0u8; view * cards * view * 4];
@@ -197,7 +205,7 @@ fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3]) -> Image {
     for v in 0..cards {
         let mut out = vec![[0u8; 4]; big * big];
         let mut n = 0;
-        for (lift, share, centres) in SHRUB_ROWS {
+        for &(lift, share, centres) in rows {
             for &centre in centres {
                 let from = &views[(v + n) % cards];
                 let mirror = n % 2 == 1;
@@ -302,7 +310,7 @@ fn load_shrub(
 ) -> Result<Prototype, String> {
     let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
     let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
-    let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{grade:?}", cache_key(&path)?);
+    let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{grade:?} {tag}", cache_key(&path)?);
     let bush_key = format!("{key}#bush{tag}");
     if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
         return Ok(p);
@@ -310,7 +318,8 @@ fn load_shrub(
     let started = std::time::Instant::now();
     let (mut p, crown) = load(assets, cache, key, false, log)?;
     let (parts, _, _) = source_parts(&Gltf::open(&path)?, node)?;
-    p.atlas = bushy(&shrub_views(&parts, &p), grade);
+    let rows: &Rows = if tag == "bracken" { &BRACKEN_ROWS } else { &SHRUB_ROWS };
+    p.atlas = bushy(&shrub_views(&parts, &p), grade, rows);
     save(cache, &bush_key, &stamp, &p, crown)?;
     log(&format!("shrub {key}: bush atlas in {:.1} s", started.elapsed().as_secs_f64()));
     Ok(p)
@@ -864,7 +873,7 @@ mod tests {
             }
         }
         let views = vec![one.clone(); cards];
-        let after = bushy(&views, [1.; 3]);
+        let after = bushy(&views, [1.; 3], &SHRUB_ROWS);
         let stems = one.iter().filter(|t| t[3] != 0).count() / 4;
         let coverage = after.2.chunks_exact(4).filter(|t| t[3] != 0).count() / cards;
         assert!(coverage > 8 * stems, "{stems} -> {coverage}");
