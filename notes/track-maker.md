@@ -283,6 +283,16 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   (unchanged), frame statistics within 0.3 % of before at 400-8500; atlas 2048x512 a model, 4 MB. Per-shrub size checked: height is the
   highest return, width 2 radius from the returns' width, clamped 0.8-2x the model's 1.56 m: no extra scale. Not done: a top card
   (the cards have no horizontal surface; hedges seen from above read as stacked planes), near models (the voxel path costs a model a bush).
+- Hedge shape (2026-11-27, Chevron route 5.5-6.5 km against the video): the video's roadside hedges are 2-3 m dark walls with a ragged top
+  of bare twigs; ours were bright olive, rounded and read as separate bushes. Heights: shrubs near the road (trees JSON, 10 m of the
+  line) have median 1.4-1.6 m, p95 1.8 at route 6.0 km (video 2.3 m by the pixel scale at 9 m, f 537 px) but p75 2.7 / p95 3.0 at
+  6.25 km (video 2.8): leaf-off returns miss the twigs of the top, so the highest return under-reads where the hedge is thin. Cards
+  carry the height exactly (no scale loss). Fix: `treeset::SHRUB_HEIGHT_GAIN` 1.3 at placement (cap 3.2; the JSON is unchanged),
+  `GRADE_SHRUB` x0.58 (near black-green), the atlas dome (`SHRUB_ROWS`) flattened into a box-like mass with foliage to 0.8 of the card
+  and 45 dark twigs a card (`twigs`, 5-15 % of the height, forked, 0.1 m wide) standing out of the top; `SHRUB_VERSION` 5. Gaps:
+  hedge shrubs are 0.9 m apart with 0.9-1.5 m radius, so overlap is not the cause; the flat-topped cards remove the lumpy skyline. Still
+  8 triangles a shrub. Shots: `bake/shots-hedges/hedge-route{6000,6250}-{before,after}.jpg`. Not done: hedge strips along the axis,
+  a height gain only on hedges (shrub kind carries no hedge flag), collision.
 - Overhead lines (`poles`, `lines`; `rbr-track-maker poles --route R --from KM --to KM --lidar DIR --out F.json`, `build --poles F.json`;
   2026-11-26): class 15 holds only the high-voltage line (Chevron: one double-circuit pylon beside the road at route 0.9 km, 3 280
   returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles
