@@ -10,7 +10,9 @@
 //! - a log stack: its cut ends face that way, the stack runs across it;
 //! - bales: a row lies across it, a pyramid's bales point along it.
 use crate::buildings::min_rect;
-use crate::osm::{Footprint, Furniture};
+use crate::osm::{Barrier, Footprint, Furniture, Way};
+use rbr_btb_writer::assembly::Corners;
+use rbr_btb_writer::geometry::Triangle;
 use crate::propmodel;
 use crate::props::{self, Bales, Kind, Sign, Spec};
 use crate::trees::{Kind as TreeKind, TreePlacement};
@@ -376,6 +378,143 @@ pub fn apply_buildings(
     styles
 }
 
+/// The edits' hand-drawn fences and walls: wood and concrete posts, wires (steel), pickets (wood), wall faces by material, and
+/// the collision of the posts and walls within [`crate::barriers::COLLIDE_REACH`] of the driveline (wires and pickets never).
+#[derive(Default)]
+pub struct Hand {
+    pub wood: Vec<Triangle>,
+    pub concrete_posts: Vec<Triangle>,
+    pub wire: Vec<Triangle>,
+    /// Stone photo faces and their photo coordinates (`drystone`, `mortared_stone`).
+    pub stone: Vec<Triangle>,
+    pub stone_layers: Vec<Corners>,
+    /// Flat faces: concrete walls and rendered walls.
+    pub concrete: Vec<Triangle>,
+    pub render: Vec<Triangle>,
+    pub collision: Vec<Triangle>,
+    pub fences: usize,
+    pub walls: usize,
+}
+
+impl Hand {
+    pub fn is_empty(&self) -> bool {
+        self.fences == 0 && self.walls == 0
+    }
+}
+
+/// Draws the edits' fences and walls on `ground`. `clear(e, n)` is the distance outside the paved strip (walls keep
+/// [`crate::barriers::CLEARANCE`] from it, a fence post inside it is left out), `reach` the distance to the driveline, `skip` where a
+/// fence has no post (side road stubs); collision faces carry surface `wall`.
+pub fn hand_barriers(
+    edits: &ed::Edits,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    clear: &dyn Fn(f64, f64) -> f64,
+    reach: &dyn Fn(f64, f64) -> f64,
+    skip: &dyn Fn([f64; 2]) -> bool,
+    wall: u32,
+) -> Hand {
+    use crate::barriers::{self, Infill};
+    let mut out = Hand::default();
+    let skip = |p: [f64; 2]| skip(p) || clear(p[0], p[1]) < barriers::CLEARANCE;
+    for f in edits.fences.iter().filter(|f| f.line.len() >= 2) {
+        let (concrete, infill) = match f.kind {
+            ed::FenceType::WoodPostWire => (false, Infill::Wires),
+            ed::FenceType::ConcretePostWire => (true, Infill::Wires),
+            ed::FenceType::Mesh => (false, Infill::Mesh),
+            ed::FenceType::Picket => (false, Infill::Pickets),
+        };
+        let d = barriers::pasture_with(&[f.line.clone()], (concrete, f.height.clamp(0.3, 4.), infill), ground, reach, &skip, wall);
+        if concrete {
+            out.concrete_posts.extend(d.post);
+        } else {
+            out.wood.extend(d.post);
+        }
+        out.wire.extend(d.steel);
+        out.collision.extend(d.collision);
+        out.fences += 1;
+    }
+    for w in edits.walls.iter().filter(|w| w.line.len() >= 2) {
+        let way = Way {
+            id: 0,
+            kind: Barrier::Wall,
+            line: w.line.clone(),
+            height: Some(w.height.clamp(0.2, 6.)),
+            half: Some((w.thickness / 2.).clamp(0.05, 1.5)),
+        };
+        let d = barriers::build(&[way], ground, clear, reach, wall);
+        match w.kind {
+            ed::WallType::Drystone | ed::WallType::MortaredStone => {
+                out.stone.extend(d.stone);
+                out.stone_layers.extend(d.stone_layers);
+            }
+            ed::WallType::Concrete => out.concrete.extend(d.stone),
+            ed::WallType::Rendered => out.render.extend(d.stone),
+        }
+        out.collision.extend(d.collision);
+        out.wood.extend(d.post);
+        out.walls += 1;
+    }
+    out
+}
+
+/// The look of a ground patch's drawn cover (linear RGB), by ground kind.
+pub fn patch_colour(g: ed::Ground) -> [f32; 4] {
+    match g {
+        ed::Ground::Gravel => [0.36, 0.33, 0.29, 1.],
+        ed::Ground::Dirt => [0.17, 0.12, 0.08, 1.],
+        ed::Ground::Lawn => [0.07, 0.17, 0.04, 1.],
+        ed::Ground::Pasture => [0.12, 0.2, 0.05, 1.],
+    }
+}
+
+/// The drawn cover of the patches: 0.5 m cells (coarser for a very large polygon) whose centre is inside, 3 cm over `ground`,
+/// none on the paved strip (`clear` under 0.2 m). One list per ground kind, in the order gravel, dirt, lawn, pasture.
+pub fn patch_cover(
+    edits: &ed::Edits,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    clear: &dyn Fn(f64, f64) -> f64,
+) -> [Vec<Triangle>; 4] {
+    let mut out: [Vec<Triangle>; 4] = Default::default();
+    for p in edits.patches.iter().filter(|p| p.polygon.len() >= 3) {
+        let (lo, hi) = p.polygon.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| {
+            (std::array::from_fn(|k| lo[k].min(q[k])), std::array::from_fn(|k| hi[k].max(q[k])))
+        });
+        let step = 0.5_f64.max(((hi[0] - lo[0]) * (hi[1] - lo[1]) / 40_000.).sqrt());
+        let list = &mut out[match p.ground {
+            ed::Ground::Gravel => 0,
+            ed::Ground::Dirt => 1,
+            ed::Ground::Lawn => 2,
+            ed::Ground::Pasture => 3,
+        }];
+        let (nx, ny) = (((hi[0] - lo[0]) / step).ceil() as usize, ((hi[1] - lo[1]) / step).ceil() as usize);
+        for i in 0..nx {
+            for j in 0..ny {
+                let (x0, y0) = (lo[0] + i as f64 * step, lo[1] + j as f64 * step);
+                let c = [x0 + step / 2., y0 + step / 2.];
+                if !p.contains(c[0], c[1]) || clear(c[0], c[1]) < 0.2 {
+                    continue;
+                }
+                let corner = |x: f64, y: f64| ground(x, y).map(|z| [x, y, z + 0.03]);
+                let (Some(a), Some(b), Some(c2), Some(d)) =
+                    (corner(x0, y0 + step), corner(x0 + step, y0 + step), corner(x0 + step, y0), corner(x0, y0))
+                else {
+                    continue;
+                };
+                list.extend(crate::deck::quad([a, b, c2, d], [[0.5, 0.5]; 4], [0., 0., 1.], None));
+            }
+        }
+    }
+    out
+}
+
+/// The loose surface id the patches give the ground at `p` (the last patch wins), `None` where none does.
+pub fn patch_surface(edits: &ed::Edits, p: [f64; 2]) -> Option<u8> {
+    edits.patches.iter().rev().filter(|q| q.ground.loose() && q.contains(p[0], p[1])).map(|q| match q.ground {
+        ed::Ground::Dirt => crate::yards::DIRT,
+        _ => crate::yards::GRAVEL,
+    }).next()
+}
+
 /// A line per placed prop whose footprint lies within [`NEAR`] m of the paved strip or on it, by `clear` (the distance
 /// outside the strip).
 pub fn warnings(specs: &[Spec], clear: &dyn Fn(f64, f64) -> f64) -> Vec<String> {
@@ -569,6 +708,53 @@ mod tests {
             (look.walls, look.roof, look.pitch, look.eave),
             (Some(ed::Walls::Brick), Some(ed::Roof::Slate), Some(35.), Some(5.6))
         );
+    }
+
+    #[test]
+    fn hand_fences_and_walls_draw_and_collide_by_the_road_rule() {
+        let edits = ed::Edits::from_json(
+            r#"{"version": 2,
+            "fences": [{"line": [[0, 5], [20, 5]]}, {"line": [[0, 40], [20, 40]], "type": "picket", "height": 1.0},
+                       {"line": [[0, 6], [10, 6]], "type": "mesh", "height": 1.8}],
+            "walls": [{"line": [[0, 8], [15, 8]], "type": "concrete", "height": 1.8, "thickness": 0.6},
+                      {"line": [[0, 60], [15, 60]], "type": "drystone"}]}"#,
+        )
+        .unwrap();
+        let ground = |_: f64, _: f64| Some(10.);
+        // The road runs along n = 0: the driveline is `n` away, the strip's edge 2 m closer.
+        let hand = hand_barriers(&edits, &ground, &|_, n| n - 2., &|_, n| n, &|_| false, 7);
+        assert_eq!((hand.fences, hand.walls), (3, 2));
+        assert!(!hand.wood.is_empty() && !hand.wire.is_empty() && !hand.concrete.is_empty() && !hand.stone.is_empty());
+        assert!(hand.concrete_posts.is_empty() && hand.render.is_empty());
+        assert_eq!(hand.stone.len(), hand.stone_layers.len());
+        // Collision: the posts and the concrete wall within 15 m of the road, not the far fence or the far wall.
+        assert!(hand.collision.iter().all(|t| t.material == Some(7) && t.pos.iter().all(|p| p[1] < 16.)));
+        let near = hand.collision.iter().filter(|t| t.pos.iter().all(|p| (p[1] - 8.).abs() < 0.4)).count();
+        assert!(near >= 10, "{near}");
+        // The wall is 0.6 m thick: its faces stand 0.3 m either side of the line.
+        assert!(hand.concrete.iter().any(|t| t.pos.iter().all(|p| (p[1] - 8.3).abs() < 1e-9 || p[2] > 11.7)));
+        // A post inside the strip's clearance is left out.
+        let inside = hand_barriers(&edits, &ground, &|_, n| n - 6., &|_, n| n, &|_| false, 7);
+        assert!(inside.wood.len() < hand.wood.len());
+    }
+
+    #[test]
+    fn patches_cover_their_polygon_off_the_strip_and_loose_ones_name_a_surface() {
+        let edits = ed::Edits::from_json(
+            r#"{"version": 2, "patches": [
+                {"polygon": [[0, 2], [10, 2], [10, 12], [0, 12]], "ground": "gravel"},
+                {"polygon": [[20, 2], [30, 2], [30, 12], [20, 12]], "ground": "lawn"},
+                {"polygon": [[5, 5], [7, 5], [7, 7], [5, 7]], "ground": "dirt"}]}"#,
+        )
+        .unwrap();
+        let cover = patch_cover(&edits, &|_, _| Some(3.), &|_, n| n - 4.);
+        // Gravel: cells (0.5 m) of the 10 x 10 polygon with n over 4: 20 x 16 cells, two triangles each.
+        assert_eq!((cover[0].len(), cover[2].len(), cover[3].len()), (20 * 16 * 2, 20 * 16 * 2, 0));
+        assert!(cover[0].iter().all(|t| t.pos.iter().all(|p| (p[2] - 3.03).abs() < 1e-9 && p[1] >= 4. - 0.5)));
+        assert_eq!(patch_surface(&edits, [1., 3.]), Some(crate::yards::GRAVEL));
+        assert_eq!(patch_surface(&edits, [6., 6.]), Some(crate::yards::DIRT));
+        assert_eq!(patch_surface(&edits, [25., 5.]), None);
+        assert_eq!(patch_surface(&edits, [50., 5.]), None);
     }
 
     #[test]

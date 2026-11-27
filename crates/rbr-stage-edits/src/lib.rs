@@ -29,14 +29,22 @@
 //! - `hedges`: `{line: [[e, n], ...], type?, height?, width?, trimmed?}`: drops the generated shrubs within `width`
 //!   metres of the line, then stands a shrub every 1.2 m (0.9 trimmed) along it, `height` tall (default 1.8) and `width` wide
 //!   (default 1.2). `type` (hawthorn, beech, ...) is kept as text. `trimmed` makes the shrubs even.
-//! - `patches`: `{polygon: [[e, n], ...], ground: "lawn" | "pasture" | "gravel"}`: drops the verge grass and the shrubs
-//!   inside; the ground kind is kept as text.
+//! - `patches`: `{polygon: [[e, n], ...], ground: "lawn" | "pasture" | "gravel" | "dirt"}`: drops the verge grass and the
+//!   shrubs inside and draws the ground: `gravel` and `dirt` a tan or brown cover and the loose surface id of the yards
+//!   (`--yards`) under it, `lawn` and `pasture` a green tint (the surface stays the ground's).
+//! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket", height?}`: a post
+//!   fence along the polyline (default wood posts and wire, 1.2 m); posts within 15 m of the road collide, wires never.
+//! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
+//!   a wall drawn like the OSM walls (default drystone, 1.2 m high, 0.4 m thick); within 15 m of the road it collides.
+//!
+//! Several files merge ([`Edits::load_many`]): in the order of their names, entries of all files side by side, and a
+//! warning for each pair of entries that address the same thing.
 //!
 //! Positions are map metres (`e`, `n`) in the stage's projected frame (EPSG:3812 for the Belgian stages), not route
 //! distances or stage-local metres, so an edit stays where it was put when the route, the origin or the generated objects
 //! change. Heights are not stored: the build settles every prop on its ground.
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The file's format version (1 is read too: it has no `building_edits` and the rest).
 pub const VERSION: u32 = 2;
@@ -70,6 +78,10 @@ pub struct Edits {
     pub hedges: Vec<Hedge>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patches: Vec<Patch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fences: Vec<Fence>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub walls: Vec<Wall>,
 }
 
 /// How far an override's point may be from a generated building, metres.
@@ -283,9 +295,17 @@ pub enum Ground {
     Lawn,
     Pasture,
     Gravel,
+    Dirt,
 }
 
-/// A ground patch: the verge grass and the shrubs inside the polygon are dropped.
+impl Ground {
+    /// Whether the patch gives the ground a loose surface (the yards' gravel or dirt id) and not only a look.
+    pub fn loose(self) -> bool {
+        matches!(self, Ground::Gravel | Ground::Dirt)
+    }
+}
+
+/// A ground patch: the verge grass and the shrubs inside the polygon are dropped and the ground is drawn as `ground`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
     pub polygon: Vec<[f64; 2]>,
@@ -305,6 +325,57 @@ impl Patch {
         }
         inside
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FenceType {
+    #[default]
+    WoodPostWire,
+    ConcretePostWire,
+    Mesh,
+    Picket,
+}
+
+fn default_fence_height() -> f64 {
+    1.2
+}
+
+/// A fence along a polyline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fence {
+    pub line: Vec<[f64; 2]>,
+    #[serde(default, rename = "type")]
+    pub kind: FenceType,
+    #[serde(default = "default_fence_height")]
+    pub height: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WallType {
+    #[default]
+    Drystone,
+    MortaredStone,
+    Concrete,
+    Rendered,
+}
+
+fn default_wall_thickness() -> f64 {
+    0.4
+}
+
+/// A wall along a polyline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Wall {
+    pub line: Vec<[f64; 2]>,
+    #[serde(default, rename = "type")]
+    pub kind: WallType,
+    #[serde(default = "default_fence_height")]
+    pub height: f64,
+    /// Metres.
+    #[serde(default = "default_wall_thickness")]
+    pub thickness: f64,
 }
 
 /// A placed prop: what, where, and the compass heading its front faces (degrees clockwise from north; a sign's plate
@@ -482,6 +553,120 @@ impl Edits {
     pub fn load(path: &Path) -> Result<Edits, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Edits::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// The files `paths` name: a directory stands for its `*.json` files; all sorted by file name (then path), so the merge
+    /// order is fixed.
+    pub fn files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+        let mut files = Vec::new();
+        for p in paths {
+            if p.is_dir() {
+                let read = std::fs::read_dir(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                files.extend(
+                    read.filter_map(|e| e.ok().map(|e| e.path()))
+                        .filter(|f| f.is_file() && f.extension().is_some_and(|x| x == "json")),
+                );
+            } else {
+                files.push(p.clone());
+            }
+        }
+        files.sort_by(|a, b| a.file_name().cmp(&b.file_name()).then_with(|| a.cmp(b)));
+        files.dedup();
+        Ok(files)
+    }
+
+    /// The merge of the files `paths` name (see [`Edits::files`]) and the warnings for conflicting entries.
+    pub fn load_many(paths: &[PathBuf]) -> Result<(Edits, Vec<String>), String> {
+        let parts = Edits::files(paths)?
+            .iter()
+            .map(|f| {
+                Ok((
+                    f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into()),
+                    Edits::load(f)?,
+                ))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Edits::merge(parts))
+    }
+
+    /// Entries of all `parts` (name, edits) side by side in the order given. Entries of two parts that address the same thing
+    /// (a building by OSM way or within [`BUILDING_RADIUS`], a tree within [`TREE_RADIUS`] of one of the same class, props
+    /// and additions within 0.3 m, lines and polygons with the same ends) each give a warning naming the files.
+    pub fn merge(parts: Vec<(String, Edits)>) -> (Edits, Vec<String>) {
+        let mut out = Edits::new("");
+        let mut warnings = Vec::new();
+        // The entries so far, by kind: (file, a name, points that identify it, tolerance).
+        let mut seen: Vec<(String, &'static str, Vec<[f64; 2]>, f64, Option<i64>)> = Vec::new();
+        for (file, e) in parts {
+            if out.stage.is_empty() {
+                out.stage = e.stage.clone();
+            }
+            if out.bake.is_empty() {
+                out.bake = e.bake.clone();
+            }
+            let mut mine: Vec<(&'static str, Vec<[f64; 2]>, f64, Option<i64>)> = Vec::new();
+            let ends = |l: &[[f64; 2]]| vec![l[0], l[l.len() - 1]];
+            mine.extend(e.props.iter().map(|p| ("prop", vec![[p.e, p.n]], 0.3, None)));
+            mine.extend(
+                e.building_edits
+                    .iter()
+                    .map(|b| ("building edit", vec![[b.e, b.n]], b.radius.unwrap_or(BUILDING_RADIUS), b.osm)),
+            );
+            mine.extend(e.building_adds.iter().map(|b| ("building add", vec![[b.e, b.n]], 0.3, None)));
+            mine.extend(e.tree_edits.iter().map(|t| {
+                (
+                    if t.class == TreeClass::Shrub { "shrub edit" } else { "tree edit" },
+                    vec![[t.e, t.n]],
+                    t.radius.unwrap_or(TREE_RADIUS),
+                    None,
+                )
+            }));
+            mine.extend(e.tree_adds.iter().map(|t| ("tree add", vec![[t.e, t.n]], 0.3, None)));
+            for (name, lines) in [
+                ("hedge", e.hedges.iter().map(|h| &h.line).collect::<Vec<_>>()),
+                ("fence", e.fences.iter().map(|h| &h.line).collect()),
+                ("wall", e.walls.iter().map(|h| &h.line).collect()),
+            ] {
+                mine.extend(lines.into_iter().filter(|l| !l.is_empty()).map(|l| (name, ends(l), 1., None)));
+            }
+            mine.extend(
+                e.patches.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("patch", ends(&p.polygon), 1., None)),
+            );
+            for (name, pts, tol, osm) in &mine {
+                for (other, oname, opts, otol, oosm) in &seen {
+                    let same = *other != file
+                        && oname == name
+                        && match (osm, oosm) {
+                            (Some(a), Some(b)) => a == b,
+                            _ => {
+                                pts.len() == opts.len()
+                                    && pts
+                                        .iter()
+                                        .zip(opts)
+                                        .all(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) <= tol.max(*otol))
+                            }
+                        };
+                    if same {
+                        warnings.push(format!(
+                            "edits: {name} at {:.1}, {:.1} is in both {other} and {file} (both apply, {file} last)",
+                            pts[0][0], pts[0][1]
+                        ));
+                    }
+                }
+            }
+            seen.extend(mine.into_iter().map(|(n, p, t, o)| (file.clone(), n, p, t, o)));
+            out.props.extend(e.props);
+            out.remove.extend(e.remove);
+            out.building_edits.extend(e.building_edits);
+            out.building_adds.extend(e.building_adds);
+            out.tree_edits.extend(e.tree_edits);
+            out.tree_adds.extend(e.tree_adds);
+            out.hedges.extend(e.hedges);
+            out.patches.extend(e.patches);
+            out.fences.extend(e.fences);
+            out.walls.extend(e.walls);
+        }
+        (out, warnings)
     }
 
     /// Writes the file through a temporary one beside it, so a crash never leaves it half written.
@@ -670,6 +855,65 @@ mod tests {
         edits.patches.push(Patch { polygon: vec![[0., 0.], [10., 0.], [10., 10.], [0., 10.]], ground: Ground::Lawn });
         assert!(edits.drops(Class::Grass, 5., 5.) && edits.drops(Class::Shrubs, 5., 5.));
         assert!(!edits.drops(Class::Trees, 5., 5.) && !edits.drops(Class::Grass, 11., 5.));
+    }
+
+    #[test]
+    fn fences_walls_and_loose_patches_round_trip_with_their_defaults() {
+        let text = r#"{"version": 2,
+            "fences": [{"line": [[0, 0], [10, 0]]}, {"line": [[0, 5], [10, 5]], "type": "mesh", "height": 1.8},
+                       {"line": [[0, 9], [4, 9]], "type": "concrete_post_wire"}, {"line": [[0, 2], [4, 2]], "type": "picket"}],
+            "walls": [{"line": [[0, 0], [15, 0]]}, {"line": [[0, 1], [15, 1]], "type": "concrete", "height": 1.8, "thickness": 0.6}],
+            "patches": [{"polygon": [[0, 0], [5, 0], [5, 5]], "ground": "dirt"}]}"#;
+        let edits = Edits::from_json(text).unwrap();
+        assert_eq!((edits.fences[0].kind, edits.fences[0].height), (FenceType::WoodPostWire, 1.2));
+        assert_eq!((edits.fences[1].kind, edits.fences[1].height), (FenceType::Mesh, 1.8));
+        assert_eq!(edits.fences[2].kind, FenceType::ConcretePostWire);
+        assert_eq!(edits.fences[3].kind, FenceType::Picket);
+        assert_eq!(
+            (edits.walls[0].kind, edits.walls[0].height, edits.walls[0].thickness),
+            (WallType::Drystone, 1.2, 0.4)
+        );
+        assert_eq!((edits.walls[1].kind, edits.walls[1].thickness), (WallType::Concrete, 0.6));
+        assert!(edits.patches[0].ground.loose() && !Ground::Lawn.loose() && !Ground::Pasture.loose());
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+        assert!(Edits::from_json(r#"{"version": 2, "walls": [{"line": [], "type": "glass"}]}"#).is_err());
+        // Files without them still read, and an empty file writes neither section.
+        assert!(!Edits::new("x").to_json().contains("fences") && !Edits::new("x").to_json().contains("walls"));
+    }
+
+    #[test]
+    fn several_files_merge_in_name_order_and_conflicts_warn() {
+        let dir = std::env::temp_dir().join(format!("rbr-edits-merge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        write(
+            "b.json",
+            r#"{"version": 2, "building_edits": [{"e": 100.5, "n": 200, "roof": "metal"}], "tree_adds": [{"e": 1, "n": 1}]}"#,
+        );
+        write(
+            "a.json",
+            r#"{"version": 2, "building_edits": [{"e": 100, "n": 200, "roof": "slate"}, {"e": 500, "n": 5, "osm": 7}],
+            "props": [{"kind": "marker", "e": 3, "n": 4}], "fences": [{"line": [[0, 0], [9, 0]]}]}"#,
+        );
+        write(
+            "c.json",
+            r#"{"version": 1, "props": [{"kind": "bollard", "e": 3.1, "n": 4}], "fences": [{"line": [[0, 0.2], [9, 0]]}]}"#,
+        );
+        write("notes.txt", "not json");
+        let (edits, warnings) = Edits::load_many(&[dir.clone()]).unwrap();
+        // a, then b, then c: the first building edit is a's.
+        assert_eq!((edits.building_edits.len(), edits.building_edits[0].style.roof), (3, Some(Roof::Slate)));
+        assert_eq!((edits.props.len(), edits.fences.len(), edits.tree_adds.len()), (2, 2, 1));
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("building edit") && w.contains("a.json") && w.contains("b.json")));
+        assert!(warnings.iter().any(|w| w.contains("fence") && w.contains("c.json")));
+        assert!(warnings.iter().any(|w| w.contains("prop")));
+        // The same files named one by one, in another order, merge the same way.
+        let (again, _) =
+            Edits::load_many(&[dir.join("c.json"), dir.join("a.json"), dir.join("b.json"), dir.join("a.json")])
+                .unwrap();
+        assert_eq!(again, edits);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

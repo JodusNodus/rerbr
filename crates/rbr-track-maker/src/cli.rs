@@ -13,7 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR [--species DIR]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--props osm|FILE.json] [--edits FILE.json [--props-index FILE.json]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
+         [--trees FILE.json --tree-models DIR [--species DIR]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -142,7 +142,7 @@ struct BuildArgs {
     buildings: Option<String>,
     barriers: Option<String>,
     props: Option<String>,
-    edits: Option<PathBuf>,
+    edits: Vec<PathBuf>,
     guardrails: Option<PathBuf>,
     fences: Option<PathBuf>,
     osm_roads: Option<String>,
@@ -213,7 +213,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--buildings" => a.buildings = Some(value),
             "--barriers" => a.barriers = Some(value),
             "--props" => a.props = Some(value),
-            "--edits" => a.edits = Some(value.into()),
+            "--edits" => a.edits.push(value.into()),
             "--guardrails" => a.guardrails = Some(value.into()),
             "--fences" => a.fences = Some(value.into()),
             "--osm-roads" => a.osm_roads = Some(value),
@@ -643,11 +643,16 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         None => None,
     };
-    let edits = match &a.edits {
-        Some(path) => Some((path, rbr_stage_edits::Edits::load(path)?)),
-        None => None,
-    };
     let mut v2 = crate::edits::Counts::default();
+    let edits = match a.edits.is_empty() {
+        true => None,
+        false => {
+            let files = rbr_stage_edits::Edits::files(&a.edits)?;
+            let (merged, warnings) = rbr_stage_edits::Edits::load_many(&a.edits)?;
+            v2.warnings.extend(warnings);
+            Some((files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", "), merged))
+        }
+    };
     let building_set = match a.buildings.as_deref() {
         None | Some("off") => None,
         Some(mode @ ("osm" | "osm+lidar")) => {
@@ -732,7 +737,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     }
     let applied = edits.as_ref().map(|(path, e)| crate::edits::Applied {
         edits: e,
-        file: path.display().to_string(),
+        file: path.clone(),
         trees: trees_dropped,
         shrubs: shrubs_dropped,
         v2,

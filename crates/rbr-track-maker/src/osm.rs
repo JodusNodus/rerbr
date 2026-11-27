@@ -134,6 +134,8 @@ pub struct Way {
     pub kind: Barrier,
     pub line: Vec<[f64; 2]>,
     pub height: Option<f64>,
+    /// Half the thickness of a wall, metres, where it is not the default.
+    pub half: Option<f64>,
 }
 
 /// How far (m) beyond the route the barrier squares reach.
@@ -390,7 +392,7 @@ pub fn parse_barriers(text: &str, seen: &mut HashSet<i64>) -> Result<Vec<Way>, S
             .collect();
         let height = el["tags"]["height"].as_str().and_then(|v| v.trim_end_matches(" m").trim().parse::<f64>().ok());
         if line.len() >= 2 {
-            out.push(Way { id, kind, line, height });
+            out.push(Way { id, kind, line, height, half: None });
         }
     }
     Ok(out)
