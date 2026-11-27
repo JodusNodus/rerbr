@@ -5,6 +5,7 @@
 //! Two ways in. [`Gltf::primitives`] reads one node's mesh in its own local space (the tree models: a node's own transform
 //! is ignored, the buffer is read by byte range so one node's mesh is read without the others'). [`Gltf::scene`] flattens
 //! the default scene: every mesh node's primitives with the transforms of its parents applied (TRS or matrix).
+//! [`Gltf::primitives_posed`] is the first with the node's own transform applied (Quixel Megascans plants).
 //!
 //! Only what these files use is read: `KHR_texture_transform` offset and scale (not rotation) on the colour map, one
 //! `texCoord` per material, `baseColorFactor`, `COLOR_0`, normalised or float attributes, 8-, 16- and 32-bit indices,
@@ -115,6 +116,21 @@ fn normal_matrix(m: &Mat) -> ([[f64; 3]; 3], f64) {
     // The cofactor matrix over the determinant is the inverse transpose.
     let inv = if det.abs() < 1e-18 { 0. } else { 1. / det };
     (std::array::from_fn(|r| std::array::from_fn(|c| cof(r, c) * inv)), det)
+}
+
+/// `p` moved by `m`: positions and normals transformed (a mirroring transform flips the winding back).
+fn pose(p: &mut ScenePrimitive, m: &Mat) {
+    let (normal, det) = normal_matrix(m);
+    p.positions.iter_mut().for_each(|v| *v = transform_point(m, *v));
+    p.normals.iter_mut().for_each(|n| {
+        let v = n.map(f64::from);
+        let t: [f64; 3] = std::array::from_fn(|r| normal[r][0] * v[0] + normal[r][1] * v[1] + normal[r][2] * v[2]);
+        let l = t.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
+        *n = t.map(|x| (x / l) as f32);
+    });
+    if det < 0. {
+        p.indices.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+    }
 }
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
@@ -272,15 +288,29 @@ impl Gltf {
 
     /// The primitives of the node named `name`, in the node's own space.
     pub fn primitives(&self, name: &str) -> Result<Vec<Primitive>, String> {
+        self.node_primitives(name, false)
+    }
+
+    /// The same with the node's own transform applied (a Quixel plant's node scales its centimetre mesh to metres and turns
+    /// it from Z up to Y up).
+    pub fn primitives_posed(&self, name: &str) -> Result<Vec<Primitive>, String> {
+        self.node_primitives(name, true)
+    }
+
+    fn node_primitives(&self, name: &str, posed: bool) -> Result<Vec<Primitive>, String> {
         let node = self.json["nodes"]
             .as_array()
             .into_iter()
             .flatten()
             .find(|n| n["name"] == name)
             .ok_or_else(|| format!("glTF: no node {name}"))?;
+        let local = local_matrix(node);
         self.mesh_primitives(node)?
             .into_iter()
-            .map(|p| {
+            .map(|mut p| {
+                if posed {
+                    pose(&mut p, &local);
+                }
                 let material = p.material.ok_or("glTF: no material")?;
                 Ok(Primitive { positions: p.positions, normals: p.normals, uvs: p.uvs, indices: p.indices, material })
             })
@@ -375,19 +405,8 @@ impl Gltf {
         if node.get("mesh").is_some() {
             // A skinned mesh is placed by its joints, not its node: read in its bind pose.
             let m = if node.get("skin").is_some() { IDENTITY } else { world };
-            let (normal, det) = normal_matrix(&m);
             for mut p in self.mesh_primitives(node)? {
-                p.positions.iter_mut().for_each(|v| *v = transform_point(&m, *v));
-                p.normals.iter_mut().for_each(|n| {
-                    let v = n.map(f64::from);
-                    let t: [f64; 3] =
-                        std::array::from_fn(|r| normal[r][0] * v[0] + normal[r][1] * v[1] + normal[r][2] * v[2]);
-                    let l = t.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
-                    *n = t.map(|x| (x / l) as f32);
-                });
-                if det < 0. {
-                    p.indices.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
-                }
+                pose(&mut p, &m);
                 out.push(p);
             }
         }
@@ -643,6 +662,24 @@ pub(crate) mod tests {
         let p = Gltf::open(&file).unwrap().scene().unwrap().remove(0);
         assert_eq!(p.positions[1], [-1., 0., 0.]);
         assert_eq!(p.indices, [0, 2, 1]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_nodes_pose_is_applied_to_its_primitives_only_where_asked() {
+        let dir = temp_dir("posed");
+        let file = dir.join("t.glb");
+        // A Quixel plant's node: centimetres to metres (scale 0.01) and Z up to Y up (90 degrees about X: (x, y, z) -> (x, -z, y)).
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let nodes = format!(r#"[{{"name":"plant","scale":[0.01,0.01,0.01],"rotation":[{h},0,0,{h}],"mesh":0}}]"#);
+        let tri = [[0., 0., -100.], [100., 0., 0.], [0., 100., 0.]];
+        std::fs::write(&file, triangle_glb(tri, None, "{}", &nodes)).unwrap();
+        let gltf = Gltf::open(&file).unwrap();
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-5);
+        let posed = gltf.primitives_posed("plant").unwrap().remove(0);
+        assert!(near(posed.positions[0], [0., 1., 0.]), "{:?}", posed.positions[0]);
+        assert!(near(posed.positions[2], [0., 0., 1.]), "{:?}", posed.positions[2]);
+        assert_eq!(gltf.primitives("plant").unwrap()[0].positions[0], [0., 0., -100.]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
