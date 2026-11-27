@@ -22,6 +22,7 @@ use crate::look;
 use crate::osm;
 use crate::osmroads::SideRoad;
 use crate::poles;
+use crate::props;
 use crate::road;
 use crate::sideroads;
 use crate::trees::TreePlacement;
@@ -118,6 +119,8 @@ pub struct Input<'a> {
     pub buildings: Option<&'a buildings::Set>,
     /// OSM walls, fences and guard rails beside the road, `None` for none.
     pub barriers: Option<&'a [osm::Way]>,
+    /// Signs, furniture and chevron boards, `None` for none.
+    pub props: Option<&'a props::Input>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
     pub side_roads: &'a [SideRoad],
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
@@ -759,6 +762,73 @@ fn clearance(road: &Line, shift: &Line, e: f64, n: f64) -> f64 {
     d - road.width[i] / 2. - shift.width[i].abs()
 }
 
+const PROP_WHITE: [f32; 4] = [0.9, 0.9, 0.87, 1.];
+const PROP_RED: [f32; 4] = [0.72, 0.08, 0.08, 1.];
+/// Signs, furniture and chevron boards are drawn within this distance (m).
+const PROP_DRAW: f64 = 400.;
+
+/// The signs, furniture, chevron boards and lamps (`props`) of the stretch: chevrons stand on the outside of the bend at their
+/// route distance, facing the driver 20 m back along the line.
+fn street_props(
+    pi: &props::Input,
+    input: &Input,
+    line: &Line,
+    from: f64,
+    road: &Line,
+    shift: &Line,
+    wall: u32,
+) -> props::Drawn {
+    let clear = |e: f64, n: f64| clearance(road, shift, e, n);
+    let tangent = |i: usize| {
+        let (a, b) = (line.points[i.saturating_sub(1)], line.points[(i + 1).min(line.points.len() - 1)]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+    };
+    let mut specs = props::specs(&pi.nodes);
+    specs.retain(|s| nearest(road, s.e, s.n).0 <= BARRIER_DRAW);
+    for &(s, right) in &pi.chevrons {
+        let Some(i) = (0..line.points.len())
+            .filter(|&i| (line.at[i] + from - s).abs() < 2.5)
+            .min_by(|&a, &b| (line.at[a] + from - s).abs().total_cmp(&(line.at[b] + from - s).abs()))
+        else {
+            continue;
+        };
+        let t = tangent(i);
+        // The outside of a right-hand bend is the left.
+        let out = if right { [-t[1], t[0]] } else { [t[1], -t[0]] };
+        let p = line.points[i];
+        let Some(k) = (0..48)
+            .map(|k| f64::from(k) * 0.25)
+            .find(|k| clear(p[0] + out[0] * k, p[1] + out[1] * k) >= props::CLEARANCE + 0.3)
+        else {
+            continue;
+        };
+        let (e, n) = (p[0] + out[0] * k, p[1] + out[1] * k);
+        let back = line.points[(0..=i).rev().find(|&j| (line.at[i] - line.at[j]) >= 20.).unwrap_or(0)];
+        let d = [back[0] - e, back[1] - n];
+        let l = d[0].hypot(d[1]).max(1e-9);
+        specs.push(props::Spec { kind: props::Kind::Chevron(right), e, n, face: Some([d[0] / l, d[1] / l]) });
+    }
+    let near = |e: f64, n: f64| nearest(road, e, n).0 <= BARRIER_DRAW;
+    let lamp_poles: Vec<poles::Pole> =
+        input.poles.map_or_else(Vec::new, |s| s.poles.iter().filter(|p| near(p.e, p.n)).copied().collect());
+    let footprints = input.buildings.map_or(&[][..], |b| &b.footprints[..]);
+    let reach = |e: f64, n: f64| nearest(road, e, n).0;
+    let travel = |e: f64, n: f64| tangent(nearest(road, e, n).1);
+    props::build(
+        &specs,
+        &lamp_poles,
+        footprints,
+        &props::Context {
+            ground: input.bare.unwrap_or(input.ground),
+            clear: &clear,
+            reach: &reach,
+            travel: &travel,
+            wall,
+        },
+    )
+}
+
 /// The poles and pylons on the stage's ground, off the paved strip.
 fn overhead(set: &poles::Set, input: &Input, road: &Line, shift: &Line, wall: u32) -> lines::Drawn {
     // Only what stands within `OVERHEAD_REACH` of the stretch built (a poles file may cover more).
@@ -967,11 +1037,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ground_id,
         )
     });
+    let street = input.props.map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id));
     let mut walls: Vec<Triangle> = decks
         .iter()
         .flat_map(|d| d.collision.iter().copied())
         .chain(overhead.iter().flat_map(|o| o.collision.iter().copied()))
         .chain(fences.iter().flat_map(|f| f.collision.iter().copied()))
+        .chain(street.iter().flat_map(|p| p.collision.iter().copied()))
         .chain(stubs.collision.iter().copied())
         .collect();
     if let Some(set) = input.buildings {
@@ -1277,6 +1349,33 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             f.collision.len()
         ));
     }
+    if let Some(p) = &street {
+        let pieces = [
+            ("pwhite", PROP_WHITE, &p.white[..], 0),
+            ("pred", PROP_RED, &p.red[..], 0),
+            ("pblack", WIRE_COLOUR, &p.black[..], 0),
+            ("psteel", STEEL_COLOUR, &p.steel[..], 0),
+            ("pwood", POLE_COLOUR, &p.wood[..], 0),
+        ];
+        let n =
+            write_flat(&pieces, PROP_DRAW, size, aligned, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
+        drawn_triangles += n;
+        let count = |f: &dyn Fn(&props::Kind) -> bool| p.placed.iter().filter(|k| f(k)).count();
+        let of = |k: osm::Furniture| count(&|x| *x == props::Kind::Furniture(k));
+        control.say(&format!(
+            "props: {} village boards, {} give way, {} stop, {} benches, {} baskets, {} post boxes, {} bollards, {} chevrons, {} lamps: {n} triangles, {} collision",
+            of(osm::Furniture::CityLimit),
+            of(osm::Furniture::GiveWay),
+            of(osm::Furniture::Stop),
+            of(osm::Furniture::Bench),
+            of(osm::Furniture::WasteBasket),
+            of(osm::Furniture::PostBox),
+            of(osm::Furniture::Bollard),
+            count(&|x| matches!(x, props::Kind::Chevron(_))),
+            p.lamps,
+            p.collision.len()
+        ));
+    }
     let (mut building_count, mut building_triangles) = (0, 0);
     if let Some(set) = input.buildings.filter(|s| !s.drawn.is_empty()) {
         building_count = set.osm + set.lidar_only;
@@ -1477,6 +1576,7 @@ mod tests {
             poles: None,
             buildings: None,
             barriers: None,
+            props: None,
             side_roads: &[],
             road_texture: None,
             road_look: None,

@@ -149,6 +149,72 @@ pub fn fetch_barriers(cache: &Path, line: &[[f64; 2]]) -> Result<Vec<Way>, Strin
     Ok(out)
 }
 
+/// A roadside object mapped as an OSM node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Furniture {
+    /// `traffic_sign=city_limit`: the village name board.
+    CityLimit,
+    GiveWay,
+    Stop,
+    Bench,
+    WasteBasket,
+    PostBox,
+    Bollard,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Node {
+    pub id: i64,
+    pub kind: Furniture,
+    pub e: f64,
+    pub n: f64,
+}
+
+/// How far (m) beyond the route the node squares reach.
+pub const NODE_REACH: f64 = 40.;
+
+/// The roadside nodes within [`NODE_REACH`] of `line` (one file per square, `furniture_<E>_<N>.json`).
+pub fn fetch_furniture(cache: &Path, line: &[[f64; 2]]) -> Result<Vec<Node>, String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for text in squares(cache, line, NODE_REACH, "furniture", furniture_query)? {
+        out.extend(parse_furniture(&text, &mut seen)?);
+    }
+    Ok(out)
+}
+
+fn furniture_query(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
+    let bbox = bbox_of(e0, n0, e1, n1);
+    format!(
+        "[out:json][timeout:120];node[~\"^(highway|traffic_sign|amenity|barrier)$\"~\"^(stop|give_way|city_limit|bench|waste_basket|post_box|bollard)$\"]({bbox});out body;"
+    )
+}
+
+pub fn parse_furniture(text: &str, seen: &mut HashSet<i64>) -> Result<Vec<Node>, String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("overpass json: {e}"))?;
+    let mut out = Vec::new();
+    for el in json["elements"].as_array().ok_or("overpass: no elements")? {
+        let id = el["id"].as_i64().unwrap_or(0);
+        let tag = |k: &str| el["tags"][k].as_str();
+        let kind = match (tag("highway"), tag("traffic_sign"), tag("amenity"), tag("barrier")) {
+            (Some("stop"), ..) => Furniture::Stop,
+            (Some("give_way"), ..) => Furniture::GiveWay,
+            (_, Some("city_limit"), ..) => Furniture::CityLimit,
+            (_, _, Some("bench"), _) => Furniture::Bench,
+            (_, _, Some("waste_basket"), _) => Furniture::WasteBasket,
+            (_, _, Some("post_box"), _) => Furniture::PostBox,
+            (.., Some("bollard")) => Furniture::Bollard,
+            _ => continue,
+        };
+        let (Some(lon), Some(lat)) = (el["lon"].as_f64(), el["lat"].as_f64()) else { continue };
+        if el["type"] == "node" && seen.insert(id) {
+            let [e, n] = geo::to_lambert(lon, lat);
+            out.push(Node { id, kind, e, n });
+        }
+    }
+    Ok(out)
+}
+
 /// An OSM `highway` way in the stage frame with the tags that matter for a stage road.
 #[derive(Clone, Debug)]
 pub struct Highway {

@@ -404,6 +404,22 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   Not done: courtyards (relation inner rings), hip roofs, eave overhang, chimneys, hay bales as such, buildings past
   the ground's 150-200 m (vista terrain differs from the DEM there by up to a metre: the plinth covers some).
 
+- Roadside props (`props`, `build --props osm|FILE.json`, `osm::fetch_furniture`, 2026-11-27): survey of the onboard video (136 frames, one per 100 m, plus
+  close-ups; `bake/props-survey/`): Chevron is sparse. Seen: small white village boards and give-way signs (blue plate), warning triangles (about 5), small
+  yellow signs, white marker posts, lamps on poles in villages (about 6: 0.1, 5.0, 6.6, 7.0, 12.9-13.3 km), a wooden bench, yellow-painted guard rails
+  (5.8, 8.5, 10.9 km; not in OSM), log stacks, and red/white chevron boards at only three places (about 7.86, 8.48 and 9.7 km; none at the other tight
+  bends checked: 1.7, 2.4, 3.9, 7.5, 8.2, 8.7, 11.5, 12.2, 12.6 km, so "every bend under 20 m" is wrong). No straw bales, tyre stacks or anti-cut furniture at
+  any of the six ANTI-CUT spots (only thin stakes near 4.85 km), so none is made. OSM nodes (one query per 1 km square within 40 m,
+  `<cache>/osm/furniture_<E>_<N>.json`): 15 within 40 m of the route: 8 `traffic_sign=city_limit`, 3 `give_way`, 1 `stop`, 2 benches; no `street_lamp`, post boxes
+  or bollards. Placed 6 boards, 1 give way, 1 stop, 2 benches (the rest stand on side-road mouths and are dropped). Drawn as flat-colour parts (no textures, no
+  game files): board 0.9 x 0.6 m with black rim on a 2.3 m post, red triangle or octagon on a 2.2 m post, back plate grey, bench box, chevron = red 0.8 x 0.5 m plate with
+  a white arrow on two posts. Chevrons come from `--props` JSON `{"chevrons":[{"s":ROUTE_M,"turn":"right"}]}` (read off the video; `bake/props-chevron.json`: 7860,
+  8470, 9715, all right turns), put on the outside, facing the driver 20 m back. Lamp heads (arm and box) go on LiDAR poles within 15 m of the road with 4+ buildings
+  within 35 m: only 2 (the poles file has none in most villages; the video's lamps are mostly not in it). Every prop is moved out to 1 m beyond the paved strip (the clearance
+  field is not a true distance: up to 8 settle steps, else dropped; one step left posts 1.1-1.9 m from the driveline and the autopilot lost 8 s hitting one). Posts, benches
+  and boxes within 15 m of the road collide on the ground surface id, boards do not. Whole stage: +262 triangles (2 136 876 drawn), 244 collision; probe creases p99
+  0.88/0.85, autopilot 901.56 s, widest off 3.4 m (unchanged). Compare shots `bake/shots-props/`: boards read as in the video at 2.0 and 2.3 km, chevron at 8.45 km
+  on the outside of the bend; the 9.7 km one is further ahead than the video's (about 15 m). Not done: warning triangles, speed signs, marker posts, yellow guard rails, log stacks.
 - OSM roads (`--osm-roads guide|off`, default off; `osm::fetch_highways`, `osmroads`, `sideroads`, `osm-check`, 2026-11-27): every `highway` way within 80 m
   of the route (one Overpass query per 1 km square, `<cache>/osm/highways_<E>_<N>.json`; Chevron 513 ways, 2.5 MB all). `osm-check` matches the line to
   the way it follows (within 10 m and 30 deg, sticky) every 5 m: raw route against OSM |off| p50 0.61 / p90 1.78 m, fitted line 0.66 / 2.38 (max 4.9),
