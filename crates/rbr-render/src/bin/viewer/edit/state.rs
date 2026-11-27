@@ -70,6 +70,22 @@ impl Doc {
         Item::Remove(self.edits.remove.len() - 1)
     }
 
+    /// Adds a copy of `item` moved by `(de, dn)` map metres; its item.
+    pub fn duplicate(&mut self, item: Item, (de, dn): (f64, f64)) -> Option<Item> {
+        match item {
+            Item::Prop(i) => {
+                let mut prop = self.edits.props.get(i)?.clone();
+                (prop.e, prop.n) = (prop.e + de, prop.n + dn);
+                Some(self.add_prop(prop))
+            }
+            Item::Remove(i) => {
+                let mut disc = self.edits.remove.get(i)?.clone();
+                (disc.e, disc.n) = (disc.e + de, disc.n + dn);
+                Some(self.add_remove(disc))
+            }
+        }
+    }
+
     /// Moves `item` to the map position (e, n), without a checkpoint (a drag's later moves).
     pub fn move_to(&mut self, item: Item, e: f64, n: f64) {
         match item {

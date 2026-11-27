@@ -62,6 +62,8 @@ pub struct Args {
     pub camera: Option<FreeFly>,
     /// `--edit FILE`: the edit mode (`crate::edit`) on a track-maker stage, the stage's edits in FILE.
     pub edit: Option<PathBuf>,
+    /// `--props-index FILE`: the props library's index the edit mode's palette lists (with `--edit`).
+    pub props_index: Option<PathBuf>,
     /// `--flyby AHEAD,SIDE,HEIGHT`: the screenshot's camera stands that far ahead of the car, to its right and above it
     /// (m) at each frame, looking at the car.
     pub flyby: Option<[f32; 3]>,
@@ -264,6 +266,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --save-replay FILE (with --live)  --replay FILE [ARGS...] (watches a replay, extras override)
   edit:       --edit FILE  (a track-maker stage folder's track-1_M: fly (WASD, Space/C, Shift, right-drag), place props and
               removal discs into FILE, the edits `rbr-track-maker build --edits` applies; --camera sets the start)
+              --props-index FILE  (with --edit: the props library's index, `rbr-track-maker props-index`, for Library model)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)
@@ -300,6 +303,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut video_span = None;
     let mut camera = None;
     let mut edit = None;
+    let mut props_index = None;
     let mut flyby = None;
     let mut at_periods = 1;
     let mut size = None;
@@ -465,6 +469,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
             "--edit" => edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
+            "--props-index" => props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
             "--flyby" => {
                 let value = args.next().ok_or("--flyby needs ahead,side,height")?;
                 let numbers = value.split(',').map(str::parse).collect::<Result<Vec<f32>, _>>();
@@ -809,6 +814,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let given = |flag: &str| live.as_ref().is_some_and(|c: &Vec<String>| c.iter().any(|a| a == flag));
     (ffb_options.tyres, ffb_options.levers, ffb_options.surface) =
         (given("--ffb-tyres"), given("--ffb-levers"), given("--ffb-surface"));
+    if props_index.is_some() && edit.is_none() {
+        return Err("--props-index needs --edit".to_owned());
+    }
     Ok(Args {
         stage,
         stage_place,
@@ -830,6 +838,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         video_span,
         camera,
         edit,
+        props_index,
         size,
         fov,
         chase_fov,

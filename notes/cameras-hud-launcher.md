@@ -78,8 +78,19 @@ hooks in `window/edit.rs`, `Overlay::set_events` for the panel's pointer.
   Ctrl+Y, Ctrl+S; autosave 0.8 s after a change. Bake runs the file's `bake` argv on a thread (the file is saved first)
   and says to restart the viewer; there is no field for the command, edit the file. `--camera` sets the start, else the
   stage start raised 40 m and tilted down.
+- Library models (`--props-index FILE`, with `--edit`; the `rbr_stage_edits::Index` that `rbr-track-maker props-index` writes;
+  a load error shows in the panel and is not fatal; `edit/library.rs`): Place prop > "library model" has a category
+  filter, a name/id search (every word, any case), a scrollable list (name, category, size), a scale slider 0.5-2 and
+  the chosen model's licence and credit. A click places `Kind::Model { id, scale }` facing the camera; nothing is
+  placed until a model is chosen. Overlay: the box (index size x scale, the prop's position taken as its centre in
+  plan) as a footprint rotated by yaw with corners probed for ground, vertical edges to the height, the front edge in
+  cyan (yaw 0 faces north, clockwise degrees), the name when near; an id the index lacks is a grey 1 m box
+  "missing: id"; a ghost box under the pointer for the chosen model.
+- Also: cursor map position (e, n) in the panel (no route-relative figure), Ctrl+D duplicates the selection 2 m to the
+  camera's right, a help line, Tab folds the panel (260 points wide). Dragging snaps to ground: edits store no height,
+  every frame probes it (`a_dragged_prop_stays_on_the_ground...`).
 - `--screenshot` with `--edit` draws the panel and the overlay into the picture (no pointer, so no ghost).
-- Not exercised without a display: the window's event path (`window/edit.rs`), the panel's clicks through egui, the
+- Not exercised without a display: the ghost box and the palette's clicks, the window's event path (`window/edit.rs`), the panel's clicks through egui, the
   Bake button on a real bake. The tools' logic is tested through `Editor`'s own methods.
 
 ## HUD

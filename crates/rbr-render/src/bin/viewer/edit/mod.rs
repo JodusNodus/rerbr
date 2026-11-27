@@ -10,6 +10,7 @@
 
 mod bake;
 mod geo;
+mod library;
 mod state;
 mod ui;
 
@@ -33,6 +34,8 @@ const AUTOSAVE: Duration = Duration::from_millis(800);
 const PICK_RADIUS: f32 = 18.0;
 /// Points the pointer moves before a press on a marker becomes a drag.
 const DRAG_START: f32 = 3.0;
+/// How far Ctrl+D puts the copy, metres.
+const DUPLICATE: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -73,6 +76,9 @@ pub struct Editor {
     seen: u64,
     changed_at: Option<Instant>,
     bake: bake::Bake,
+    library: library::Library,
+    /// The panel is folded away (Tab).
+    folded: bool,
     view: Option<View>,
     /// The pointer in points; whether the panel holds it; the panel's extent.
     pointer: Option<Vec2>,
@@ -138,6 +144,7 @@ impl Editor {
             eprintln!("viewer: --edit: no collision for {stage}; nothing can be picked");
         }
         let mut editor = Editor::new(file.clone(), name, Frame { origin }, edits, probe);
+        editor.library = library::Library::load(args.props_index.as_deref());
         editor.status = format!("{} edits loaded from {}", editor.doc.items().count(), file.display());
         Ok(Some(editor))
     }
@@ -161,6 +168,8 @@ impl Editor {
             seen: 0,
             changed_at: None,
             bake: bake::Bake::default(),
+            library: library::Library::load(None),
+            folded: false,
             view: None,
             pointer: None,
             panel: egui::Rect::NOTHING,
@@ -192,6 +201,11 @@ impl Editor {
     /// The camera a list click or a jump asks for, once.
     pub fn take_fly(&mut self) -> Option<FreeFly> {
         self.fly.take()
+    }
+
+    /// The map position under the pointer, if it is on the stage.
+    fn cursor_map(&self) -> Option<(f64, f64)> {
+        self.hover.map(|h| self.frame.map_of(h))
     }
 
     /// The events for egui (the panel's pointer), once.
@@ -256,9 +270,17 @@ impl Editor {
         }
     }
 
+    /// What a click places: the kind, a library model as the palette has it chosen (nothing until one is).
+    fn pending(&self) -> Option<Kind> {
+        match &self.kind {
+            Kind::Model { .. } => Some(Kind::Model { id: self.library.chosen.clone()?, scale: self.library.scale }),
+            kind => Some(kind.clone()),
+        }
+    }
+
     fn place_prop(&mut self) {
-        let (Some(hit), Some(view)) = (self.hover, self.view) else { return };
-        let prop = new_prop(&self.kind, hit, view.eye, &self.frame, self.yaw_offset);
+        let (Some(hit), Some(view), Some(kind)) = (self.hover, self.view, self.pending()) else { return };
+        let prop = new_prop(&kind, hit, view.eye, &self.frame, self.yaw_offset);
         self.yaw_offset = 0.0;
         self.selected = Some(self.doc.add_prop(prop));
     }
@@ -276,6 +298,8 @@ impl Editor {
             (KeyCode::KeyZ, true) => self.undo(),
             (KeyCode::KeyY, true) => self.redo(),
             (KeyCode::KeyS, true) => self.save(),
+            (KeyCode::KeyD, true) => self.duplicate(),
+            (KeyCode::Tab, false) => self.folded = !self.folded,
             (KeyCode::Delete | KeyCode::Backspace, false) => {
                 if let Some(item) = self.selected.take() {
                     self.doc.delete(item);
@@ -292,6 +316,14 @@ impl Editor {
             _ => return false,
         }
         true
+    }
+
+    /// Copies the selected item 2 m to the camera's right and selects the copy.
+    fn duplicate(&mut self) {
+        let (Some(item), Some(view)) = (self.selected, self.view) else { return };
+        let right = Vec2::new(view.forward.z, -view.forward.x).try_normalize().unwrap_or(Vec2::X);
+        let offset = (f64::from(right.x) * DUPLICATE, f64::from(right.y) * DUPLICATE);
+        self.selected = self.doc.duplicate(item, offset).or(self.selected);
     }
 
     fn undo(&mut self) {

@@ -1,6 +1,7 @@
 //! The edit mode's side panel and its overlay over the 3D view, painted with egui.
 
 use super::geo::{self, along};
+use super::library::corners;
 use super::state::{classes, name, Item};
 use super::{bake, Editor, Tool};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke};
@@ -8,7 +9,7 @@ use glam::Vec3;
 use rbr_stage_edits::{Class, Kind, Plate, Shape as SignShape, Symbol, Wrap};
 
 /// The panel's width, points.
-const PANEL: f32 = 290.0;
+const PANEL: f32 = 260.0;
 /// Edits farther than this are not drawn, metres.
 const FAR: f32 = 400.0;
 /// Edits nearer than this get their name, metres.
@@ -17,6 +18,10 @@ const LABELLED: f32 = 60.0;
 const RING: usize = 32;
 const SELECTED: Color32 = Color32::from_rgb(255, 220, 0);
 const REMOVE: Color32 = Color32::from_rgb(230, 40, 40);
+const FRONT: Color32 = Color32::from_rgb(60, 200, 255);
+const MISSING: Color32 = Color32::from_rgb(150, 150, 150);
+/// The controls, one line for the panel.
+const HELP: &str = "WASD fly, Space/C up/down, Shift fast, right-drag look. Click: tool. Q/E turn 15°, Del delete, Ctrl+D duplicate, Ctrl+Z/Y undo/redo, Ctrl+S save, Tab hides this panel.";
 
 fn plate_colour(plate: Plate) -> Color32 {
     match plate {
@@ -48,6 +53,7 @@ pub(super) fn kinds() -> Vec<Kind> {
         Kind::Bollard,
         Kind::PostBox,
         Kind::WasteBasket,
+        Kind::Model { id: String::new(), scale: 1.0 },
     ]
 }
 
@@ -63,7 +69,11 @@ fn describe(editor: &Editor, item: Item) -> String {
     match item {
         Item::Prop(i) => {
             let p = &edits.props[i];
-            format!("{} {:.1}, {:.1}  {:.0}°", name(&p.kind), p.e, p.n, p.yaw)
+            let what = match &p.kind {
+                Kind::Model { id, .. } => id.as_str(),
+                kind => name(kind),
+            };
+            format!("{what} {:.1}, {:.1}  {:.0}°", p.e, p.n, p.yaw)
         }
         Item::Remove(i) => {
             let r = &edits.remove[i];
@@ -81,11 +91,15 @@ impl Editor {
         let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("edit panel layer"));
         let root = egui::UiBuilder::new().layer_id(layer).max_rect(ctx.content_rect());
         let mut ui = egui::Ui::new(ctx.clone(), egui::Id::unique("edit root"), root);
-        let panel = egui::Panel::left(egui::IdSalt::new("edit panel"))
-            .exact_size(PANEL)
-            .resizable(false)
-            .show(&mut ui, |ui| self.panel(ui));
-        self.panel = panel.response.rect;
+        if self.folded {
+            self.panel = egui::Rect::NOTHING;
+        } else {
+            let panel = egui::Panel::left(egui::IdSalt::new("edit panel"))
+                .exact_size(PANEL)
+                .resizable(false)
+                .show(&mut ui, |ui| self.panel(ui));
+            self.panel = panel.response.rect;
+        }
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::unique("edit overlay")));
         self.overlay(&painter);
     }
@@ -94,6 +108,11 @@ impl Editor {
         ui.heading("Edit stage");
         let [e0, n0] = self.frame.origin;
         ui.label(format!("{}  origin {e0:.0}, {n0:.0}", self.stage));
+        ui.label(egui::RichText::new(HELP).size(9.5));
+        match self.cursor_map() {
+            Some((e, n)) => ui.monospace(format!("cursor e {e:.1}  n {n:.1}")),
+            None => ui.monospace("cursor -"),
+        };
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tool, Tool::Select, "Select");
             ui.selectable_value(&mut self.tool, Tool::Prop, "Place prop");
@@ -154,13 +173,17 @@ impl Editor {
 
     fn prop_options(&mut self, ui: &mut egui::Ui) {
         let current = std::mem::discriminant(&self.kind);
-        egui::ComboBox::from_label("kind").selected_text(name(&self.kind)).show_ui(ui, |ui| {
+        let label = |kind: &Kind| if matches!(kind, Kind::Model { .. }) { "library model" } else { name(kind) };
+        egui::ComboBox::from_label("kind").selected_text(label(&self.kind)).show_ui(ui, |ui| {
             for kind in kinds() {
-                if ui.selectable_label(std::mem::discriminant(&kind) == current, name(&kind)).clicked() {
+                if ui.selectable_label(std::mem::discriminant(&kind) == current, label(&kind)).clicked() {
                     self.kind = kind;
                 }
             }
         });
+        if matches!(self.kind, Kind::Model { .. }) {
+            self.model_options(ui);
+        }
         match &mut self.kind {
             Kind::Sign { shape, plate, symbol } => {
                 pick(ui, "shape", shape, &[SignShape::Warning, SignShape::Diamond, SignShape::Round, SignShape::Rect]);
@@ -170,6 +193,7 @@ impl Editor {
             Kind::Chevron { right } => {
                 ui.checkbox(right, "arrow to the right");
             }
+            Kind::Model { .. } => {}
             Kind::Logs { len } => _ = ui.add(egui::Slider::new(len, 1..=12).text("length m")),
             Kind::Bales { count, pyramid, wrap } => {
                 ui.add(egui::Slider::new(count, 1..=20).text("count"));
@@ -179,6 +203,56 @@ impl Editor {
             _ => {}
         }
         ui.label(format!("Facing the camera {:+.0}° (Q/E turn). Click places.", self.yaw_offset));
+    }
+
+    /// The library palette: filter, search, the list, the scale and the chosen model's licence.
+    fn model_options(&mut self, ui: &mut egui::Ui) {
+        let library = &mut self.library;
+        if let Some(error) = &library.error {
+            ui.colored_label(REMOVE, error);
+        } else if library.path.is_none() {
+            ui.label("No library: start the viewer with --props-index FILE.");
+        } else if library.index.models.is_empty() {
+            ui.label("The index lists no models.");
+        }
+        let categories: Vec<String> = library.categories().into_iter().map(str::to_owned).collect();
+        egui::ComboBox::from_label("category")
+            .selected_text(if library.category.is_empty() { "all" } else { library.category.as_str() })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut library.category, String::new(), "all");
+                for c in categories {
+                    ui.selectable_value(&mut library.category, c.clone(), c);
+                }
+            });
+        ui.add(egui::TextEdit::singleline(&mut library.search).hint_text("search name or id"));
+        let rows: Vec<(String, String)> = library
+            .matching()
+            .into_iter()
+            .map(|m| {
+                let [w, d, h] = m.size;
+                (m.id.clone(), format!("{}  {}  {w:.1}x{d:.1}x{h:.1} m", m.name, m.category))
+            })
+            .collect();
+        egui::ScrollArea::vertical().id_salt("library list").max_height(150.0).show_rows(
+            ui,
+            18.0,
+            rows.len(),
+            |ui, range| {
+                for (id, text) in &rows[range] {
+                    let on = library.chosen.as_deref() == Some(id);
+                    if ui.selectable_label(on, text).clicked() {
+                        library.chosen = Some(id.clone());
+                    }
+                }
+            },
+        );
+        ui.add(egui::Slider::new(&mut library.scale, 0.5..=2.0).text("scale"));
+        match library.chosen_model() {
+            Some(m) => {
+                ui.label(egui::RichText::new(format!("{}\n{}", m.licence, m.credit)).size(9.0));
+            }
+            None => _ = ui.label("Pick a model, then click the stage."),
+        }
     }
 
     fn bake_ui(&mut self, ui: &mut egui::Ui) {
@@ -233,8 +307,9 @@ impl Editor {
         match self.tool {
             Tool::Prop => {
                 let yaw = geo::heading(hit, view.eye) + self.yaw_offset;
+                let Some(kind) = self.pending() else { return };
                 let style = Style { colour: Color32::from_white_alpha(120), labelled: true };
-                self.draw_prop(painter, &self.kind.clone(), hit, yaw, style);
+                self.draw_prop(painter, &kind, hit, yaw, style);
             }
             Tool::Disc => {
                 let (e, n) = self.frame.map_of(hit);
@@ -282,7 +357,51 @@ impl Editor {
         }
     }
 
+    /// A library model's box: footprint on the ground, vertical edges, the front edge in its own colour.
+    fn draw_model(&mut self, painter: &Painter, id: &str, scale: f64, base: Vec3, yaw: f64, style: Style) {
+        let (size, listed) = self.library.size_of(id, scale);
+        let colour = if listed { style.colour } else { MISSING };
+        let (e, n) = self.frame.map_of(base);
+        let ring = corners(yaw, size[0], size[1]);
+        let height = size[2] as f32;
+        let ground: Vec<Vec3> = ring
+            .iter()
+            .map(|c| {
+                let (pe, pn) = (e + f64::from(c.x), n + f64::from(c.y));
+                let (x, z) = self.frame.local(pe, pn);
+                Vec3::new(x, self.ground_y(pe, pn) + 0.1, z)
+            })
+            .collect();
+        let tops: Vec<Vec3> = ground.iter().map(|g| *g + Vec3::Y * height).collect();
+        let line = |a: Vec3, b: Vec3, stroke: Stroke| {
+            if let (Some((a, _)), Some((b, _))) = (self.screen(a), self.screen(b)) {
+                painter.line_segment([a, b], stroke);
+            }
+        };
+        let ink = Stroke::new(1.5, colour);
+        let front = Stroke::new(3.0, if listed { FRONT } else { colour });
+        for k in 0..4 {
+            let next = (k + 1) % 4;
+            let stroke = if k == 0 { front } else { ink };
+            line(ground[k], ground[next], stroke);
+            line(tops[k], tops[next], stroke);
+            line(ground[k], tops[k], ink);
+        }
+        let Some((foot, _)) = self.screen(base) else { return };
+        let near = self.view.is_some_and(|v| base.distance(v.eye) < LABELLED);
+        if style.labelled || near || !listed {
+            let text = match self.library.index.get(id) {
+                Some(m) => m.name.clone(),
+                None => format!("missing: {id}"),
+            };
+            painter.text(foot + egui::vec2(6.0, 4.0), Align2::LEFT_TOP, text, FontId::proportional(11.0), colour);
+        }
+    }
+
     fn draw_prop(&mut self, painter: &Painter, kind: &Kind, base: Vec3, yaw: f64, style: Style) {
+        if let Kind::Model { id, scale } = kind {
+            return self.draw_model(painter, id, *scale, base, yaw, style);
+        }
         let Some((foot, depth)) = self.screen(base) else { return };
         let ppm = self.per_metre(depth);
         let colour = style.colour;

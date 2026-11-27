@@ -203,6 +203,105 @@ fn clicks_on_the_panel_go_to_egui_and_not_to_the_stage() {
     assert!(editor.hover.is_none());
 }
 
+/// An editor with the test library, a model chosen, and the tool on Place prop.
+fn model_editor(tag: &str) -> (Editor, Lens) {
+    let (mut editor, _, lens) = editor(tag);
+    editor.library = library::tests::library();
+    editor.library.chosen = Some("polyhaven/park_bench_01".into());
+    editor.library.scale = 1.5;
+    editor.tool = Tool::Prop;
+    editor.kind = Kind::Model { id: String::new(), scale: 1.0 };
+    (editor, lens)
+}
+
+#[test]
+fn a_click_places_the_chosen_library_model_at_the_scale_and_none_chosen_places_nothing() {
+    let (mut editor, lens) = model_editor("model");
+    editor.library.chosen = None;
+    click(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    assert!(editor.doc.edits.props.is_empty());
+    editor.library.chosen = Some("polyhaven/park_bench_01".into());
+    click(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    assert_eq!(editor.doc.edits.props[0].kind, Kind::Model { id: "polyhaven/park_bench_01".into(), scale: 1.5 });
+}
+
+#[test]
+fn ctrl_d_copies_the_selection_two_metres_to_the_cameras_right_and_selects_the_copy() {
+    let (mut editor, lens) = model_editor("duplicate");
+    click(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    let first = editor.doc.edits.props[0].clone();
+    // The camera looks north: its right is east.
+    assert!(editor.key(KeyCode::KeyD, true));
+    assert_eq!(editor.doc.edits.props.len(), 2);
+    let copy = &editor.doc.edits.props[1];
+    assert!((copy.e - first.e - 2.0).abs() < 1e-6 && (copy.n - first.n).abs() < 1e-6, "{copy:?}");
+    assert_eq!((copy.yaw, &copy.kind), (first.yaw, &first.kind));
+    assert_eq!(editor.selected, Some(Item::Prop(1)));
+    // Nothing selected copies nothing; a disc copies too.
+    editor.selected = None;
+    editor.key(KeyCode::KeyD, true);
+    assert_eq!(editor.doc.edits.props.len(), 2);
+    editor.tool = Tool::Disc;
+    click(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    editor.key(KeyCode::KeyD, true);
+    assert_eq!(editor.doc.edits.remove.len(), 2);
+    // One undo takes the copy back.
+    editor.key(KeyCode::KeyZ, true);
+    assert_eq!(editor.doc.edits.remove.len(), 1);
+}
+
+#[test]
+fn a_dragged_prop_stays_on_the_ground_because_no_height_is_stored() {
+    let (mut editor, lens) = model_editor("snap");
+    let now = Instant::now();
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    editor.tool = Tool::Select;
+    let at = editor.anchor(Item::Prop(0)).unwrap();
+    let marker = geo::project(editor.view.unwrap().view_projection, SIZE, at + Vec3::Y * 0.8).unwrap().0;
+    frame_at(&mut editor, &lens, marker, now);
+    editor.left_button(true);
+    frame_at(&mut editor, &lens, Vec2::new(700.0, 520.0), now);
+    editor.left_button(false);
+    let moved = editor.anchor(Item::Prop(0)).unwrap();
+    assert_ne!((moved.x, moved.z), (at.x, at.z));
+    assert!((moved.y - 2.0).abs() < 1e-3, "{moved}");
+}
+
+#[test]
+fn tab_folds_the_panel_and_the_cursor_reads_in_map_metres() {
+    let (mut editor, _, lens) = editor("fold");
+    assert!(editor.key(KeyCode::Tab, false) && editor.folded);
+    frame_at(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    let (e, n) = editor.cursor_map().unwrap();
+    let hit = editor.hover.unwrap();
+    assert_eq!((e, n), (748_000.0 + f64::from(hit.x), 621_000.0 + f64::from(hit.z)));
+    editor.key(KeyCode::Tab, false);
+    assert!(!editor.folded);
+}
+
+#[test]
+fn the_overlay_paints_library_models_listed_unlisted_and_with_no_index() {
+    let (mut editor, lens) = model_editor("model-paint");
+    let now = Instant::now();
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    editor.library.chosen = Some("nobody/nothing".into());
+    click(&mut editor, &lens, SIZE / 2.0 + Vec2::new(200.0, 0.0), now);
+    assert_eq!(editor.doc.edits.props.len(), 2);
+    let ctx = egui::Context::default();
+    for with_index in [true, false] {
+        if !with_index {
+            editor.library = library::Library::load(None);
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_pass(input, |ctx| editor.paint(ctx));
+        output.textures_delta.clear();
+        assert!(!output.shapes.is_empty());
+    }
+}
+
 #[test]
 fn the_overlay_paints_every_kind_without_a_view_or_with_one() {
     let (mut editor, _, lens) = editor("paint");
@@ -217,6 +316,8 @@ fn the_overlay_paints_every_kind_without_a_view_or_with_one() {
     run(&mut editor);
     let now = Instant::now();
     editor.tool = Tool::Prop;
+    editor.library = library::tests::library();
+    editor.library.chosen = Some("kenney/traffic_cone".into());
     for kind in ui::kinds() {
         editor.kind = kind;
         click(&mut editor, &lens, SIZE / 2.0 + Vec2::new(0.0, -10.0), now);
