@@ -28,6 +28,7 @@ pub mod deck;
 pub mod dem;
 pub mod detail;
 pub mod ditch;
+pub mod edits;
 pub mod geo;
 pub mod gutters;
 pub mod gltf;
