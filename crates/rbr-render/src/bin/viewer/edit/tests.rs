@@ -203,6 +203,137 @@ fn clicks_on_the_panel_go_to_egui_and_not_to_the_stage() {
     assert!(editor.hover.is_none());
 }
 
+/// Clicks the Cover tool's corners, four around the middle of the image.
+fn draw_cover(editor: &mut Editor, lens: &Lens, now: Instant) {
+    for d in [Vec2::new(-120.0, -80.0), Vec2::new(120.0, -80.0), Vec2::new(120.0, 80.0), Vec2::new(-120.0, 80.0)] {
+        click(editor, lens, SIZE / 2.0 + d, now);
+    }
+}
+
+#[test]
+fn the_cover_tool_draws_a_polygon_and_enter_finishes_it() {
+    let (mut editor, _, lens) = editor("cover");
+    editor.set_tool(Tool::Cover);
+    editor.cover_kind = CoverKind::Bramble;
+    editor.cover_density = 0.5;
+    editor.cover_height = Some([0.7, 1.3]);
+    draw_cover(&mut editor, &lens, Instant::now());
+    assert_eq!(editor.draft.as_ref().map(|d| d.points.len()), Some(4));
+    assert_eq!(editor.draft.as_ref().map(|d| d.tool), Some(Tool::Cover));
+    assert!(editor.key(KeyCode::Enter, false));
+    assert!(editor.draft.is_none());
+    let covers = &editor.doc.edits.covers;
+    assert_eq!(covers.len(), 1);
+    assert_eq!(covers[0].polygon.len(), 4);
+    assert_eq!((covers[0].kind, covers[0].density, covers[0].height), (CoverKind::Bramble, 0.5, Some([0.7, 1.3])));
+    assert_eq!(editor.selected, Some(Item::Cover(0)));
+    // Enter with no draft is not taken.
+    assert!(!editor.key(KeyCode::Enter, false));
+    // The saved file holds the track maker's shape.
+    editor.key(KeyCode::KeyS, true);
+    let path = editor.path.clone();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"kind\": \"bramble\""), "{text}");
+    assert!(text.contains("\"density\": 0.5"), "{text}");
+    assert!(Edits::from_json(&text).unwrap() == editor.doc.edits);
+}
+
+#[test]
+fn the_patch_tool_shares_the_polygon_flow_and_the_first_corner_closes() {
+    let (mut editor, _, lens) = editor("patch");
+    editor.set_tool(Tool::Patch);
+    editor.patch_ground = Ground::Gravel;
+    let now = Instant::now();
+    let corners = [Vec2::new(-100.0, -60.0), Vec2::new(100.0, -60.0), Vec2::new(0.0, 90.0)];
+    for c in corners {
+        click(&mut editor, &lens, SIZE / 2.0 + c, now);
+    }
+    assert_eq!(editor.draft.as_ref().map(|d| d.points.len()), Some(3));
+    // Esc drops the draft.
+    assert!(editor.key(KeyCode::Escape, false));
+    assert!(editor.draft.is_none() && editor.doc.edits.patches.is_empty());
+    assert!(!editor.key(KeyCode::Escape, false));
+    for c in corners {
+        click(&mut editor, &lens, SIZE / 2.0 + c, now);
+    }
+    // Clicking the first corner closes the ring.
+    click(&mut editor, &lens, SIZE / 2.0 + corners[0], now);
+    assert!(editor.draft.is_none());
+    assert_eq!(editor.doc.edits.patches.len(), 1);
+    assert_eq!(editor.doc.edits.patches[0].ground, Ground::Gravel);
+    assert_eq!(editor.doc.edits.patches[0].polygon.len(), 3);
+    assert_eq!(editor.selected, Some(Item::Patch(0)));
+}
+
+#[test]
+fn a_corner_drags_a_vertex_clicking_inside_selects_and_delete_removes() {
+    let (mut editor, _, lens) = editor("vertex");
+    editor.set_tool(Tool::Cover);
+    let now = Instant::now();
+    draw_cover(&mut editor, &lens, now);
+    editor.key(KeyCode::Enter, false);
+    editor.set_tool(Tool::Select);
+    editor.selected = None;
+    // The middle of the image is inside the polygon: it selects the cover.
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    assert_eq!(editor.selected, Some(Item::Cover(0)));
+    // Pressing a corner and moving the pointer drags that vertex.
+    let first = editor.doc.edits.covers[0].polygon[0];
+    let (x, z) = editor.frame.local(first[0], first[1]);
+    let at = geo::project(editor.view.unwrap().view_projection, SIZE, Vec3::new(x, 2.3, z)).unwrap().0;
+    frame_at(&mut editor, &lens, at, now);
+    editor.left_button(true);
+    let target = SIZE / 2.0 + Vec2::new(40.0, 60.0);
+    frame_at(&mut editor, &lens, target, now);
+    editor.left_button(false);
+    let moved = editor.doc.edits.covers[0].polygon[0];
+    assert_ne!(moved, first);
+    let expected = geo::pick(floor().as_ref(), lens.view_projection(SIZE.x / SIZE.y), geo::ndc(target, SIZE)).unwrap();
+    assert_eq!(editor.frame.map_of(expected), (moved[0], moved[1]));
+    // One undo takes the corner back.
+    editor.key(KeyCode::KeyZ, true);
+    assert_eq!(editor.doc.edits.covers[0].polygon[0], first);
+    // Delete removes the area.
+    editor.selected = Some(Item::Cover(0));
+    editor.key(KeyCode::Delete, false);
+    assert!(editor.doc.edits.covers.is_empty() && editor.selected.is_none());
+}
+
+#[test]
+fn files_without_covers_save_without_a_covers_section() {
+    let (mut editor, path, lens) = editor("no-covers");
+    editor.tool = Tool::Prop;
+    click(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    editor.key(KeyCode::KeyS, true);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("covers"), "{text}");
+    assert_eq!(Edits::load(&path).unwrap().props.len(), 1);
+}
+
+#[test]
+fn the_overlay_paints_patches_covers_corners_and_the_draft() {
+    let (mut editor, _, lens) = editor("area-paint");
+    editor.doc.add_patch(vec![[748_003.0, 620_995.0], [748_007.0, 620_995.0], [748_007.0, 620_999.0]], Ground::Dirt);
+    editor.doc.add_cover(
+        vec![[748_003.0, 621_001.0], [748_007.0, 621_001.0], [748_007.0, 621_005.0], [748_003.0, 621_005.0]],
+        CoverKind::Scrub,
+        0.5,
+        Some([1.0, 2.0]),
+    );
+    editor.selected = Some(Item::Cover(0));
+    editor.set_tool(Tool::Cover);
+    frame_at(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    editor.draft = Some(Draft { tool: Tool::Cover, points: vec![[748_010.0, 621_010.0]] });
+    let ctx = egui::Context::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+        ..Default::default()
+    };
+    let mut output = ctx.run_pass(input, |ctx| editor.paint(ctx));
+    output.textures_delta.clear();
+    assert!(!output.shapes.is_empty());
+}
+
 /// An editor with the test library, a model chosen, and the tool on Place prop.
 fn model_editor(tag: &str) -> (Editor, Lens) {
     let (mut editor, _, lens) = editor(tag);

@@ -708,7 +708,7 @@ s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edit
   building edit that the pilot's file also had: the merge warns). Whole stage with those edits (full 0.06-13.55 build, `prepare`, `probe`, headless autopilot `--car 2 --top-speed 25`): fullest
   cell 56 826 (as staging), creases p99 1.14/1.10 deg, steps over 2 mm 1/km, no surface 0 %, autopilot finish 901.31 s (staging 901.31), widest off 3.3 m. The wall at 7150 stands behind the
   pilot's hedge there (only its label shows); 587 ground triangles take the gravel id. Unverified: the look in the game, a piece's items against the full build's points to the decimetre.
-- Viewer edit mode loads, saves, marks (polylines), selects, moves, copies, deletes and undoes `fences` and `walls` (`Item::Fence`, `Item::Wall`); no field UI.
+- Viewer edit mode loads, saves, marks (polylines), selects, moves, copies, deletes and undoes `fences` and `walls` (`Item::Fence`, `Item::Wall`); no field UI except the patch and cover kinds below.
 
 ### Ground cover (`covers` edits, `cover.rs`, 2026-11-27)
 
@@ -719,8 +719,10 @@ They go through `clearing::clear` like every shrub (1.5 m from the line, cards 1
 (piece 1.2-1.8 km, `diff -r` against the staging binary: identical). Cost: 8.2 triangles a shrub (piece 7.9-8.2: 690 shrubs, +5638 drawn). Chevron's `bake/edits/cover.json` (local): 16 entries,
 about 4 080 shrubs, about 33 k triangles (whole stage was 2.94 M). Evidence: survey of the whole stage at 100 m (video above, render below), an entry only where the video shows bracken, bramble or scrub
 on a bank or verge and the render is bare earth or grass (banks 8000-8260, 8370-8560, 8570-8760, 9570-9740, 11170-11340, 12170-12260 left; verge bands 2760-2960, 4380-4560, 6040-6140);
-before/after sheets `segments/cover-compare/`. Seen: the bare bank at 8000-8100 right and the 12200 left cut are carpeted; on steep banks the cards read as rows. Not done: viewer edit tool (the
-viewer ignores `covers`), colour per kind from the video (bracken is brown, the video's ferns are green-grey), 13000 left (the video is 40 m ahead there, no effect seen), pasture verge entries
+before/after sheets `segments/cover-compare/`. Seen: the bare bank at 8000-8100 right and the 12200 left cut are carpeted; on steep banks the cards read as rows. Viewer edit tool (2026-11-27,
+`Item::Cover`, shared with patches): Cover and Patch tools draw the polygon (a click per corner, the first corner or Enter closes at 3+, Esc cancels), then the panel edits the kind, density
+and height (covers, tinted bracken-brown/bramble-mauve/scrub-olive) or the ground; corners drag, click inside selects, the rest (move whole, copy, delete, undo, save) is the entries' own path.
+Not done: colour per kind from the video (bracken is brown, the video's ferns are green-grey), 13000 left (the video is 40 m ahead there, no effect seen), pasture verge entries
 at 440-540 (dropped, rank grass not scrub). Alignment is +-30 m, so polygons follow the LiDAR bank, not the frame.
 
 ### Tree cards at 512 texels with crown relief (2026-11-27)
