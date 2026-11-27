@@ -272,7 +272,7 @@ const FINER: usize = 2;
 /// A crown's light by height (top, bottom) and its darkening inside ([`crown::shade`]).
 const CROWN_LIGHT: (f32, f32, f32) = (1.15, 0.8, 0.35);
 /// Texels the colour of a card's empty texels is carried out from the leaves ([`crown::bleed`]).
-const BLEED: usize = 6;
+pub const BLEED: usize = 6;
 
 /// `p`'s card with finer leaves (a broadleaf's) and a crown's light and shade, before its grade or tint.
 pub fn crowned(mut p: Prototype, fine: bool) -> Prototype {
