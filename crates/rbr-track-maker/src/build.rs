@@ -27,6 +27,7 @@ use crate::road;
 use crate::sideroads;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
+use crate::verge;
 use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Corners, Course};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
@@ -1222,6 +1223,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         None => None,
     };
     let mut ground_images = 0;
+    // The verge painted along the drawn road's edges (the near ring's photos only).
+    let verge_stations = input.road_texture.map(|_| verge::stations(&road_line, &shift_line)).unwrap_or_default();
     for ((ring, material, cell), builder) in &tiles {
         control.check()?;
         let mut name = extra_names.get(material).unwrap_or(&names[*material]);
@@ -1235,6 +1238,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let grade = if *ring > 0 { input.far_grade.or(input.ground_grade) } else { input.ground_grade };
                 if let Some(grade) = grade {
                     grade(&mut rgba);
+                }
+                if *ring == 0 {
+                    verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
                 }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
                 own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
