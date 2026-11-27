@@ -147,6 +147,8 @@ pub fn dense(poly: &[[f64; 2]]) -> Vec<[f64; 2]> {
 /// (left of travel +1, right -1), every metre from the foot of the junction outwards.
 #[derive(Clone, Debug)]
 pub struct Stub {
+    /// A paved driveway: drawn short, no collision.
+    pub drive: bool,
     pub s: f64,
     pub side: f64,
     pub way: usize,
@@ -157,11 +159,26 @@ pub struct Stub {
 const TOUCH: f64 = 12.;
 /// Stubs carry collision this far from the stage road's edge, metres.
 pub const STUB_LENGTH: f64 = 45.;
-/// Side roads are drawn this far along the way (the build stops them where the drawn ground ends, 150 m from the line).
-pub const DRAWN_LENGTH: f64 = 170.;
+/// Side roads are drawn out to this far from the stage line (the drawn ground ends 150 m from it), and at most [`DRAWN_LENGTH`]
+/// metres along the way.
+pub const DRAWN_REACH: f64 = 152.;
+pub const DRAWN_LENGTH: f64 = 260.;
 /// The way is followed this far from the foot, so that a side road still has [`DRAWN_LENGTH`] after the paved edge.
-const WALK: f64 = 190.;
+const WALK: f64 = 280.;
 const SHORTEST: f64 = 15.;
+/// A paved driveway is drawn this far from the stage road's edge, metres, and is 3 m wide unless tagged.
+const DRIVE_LENGTH: f64 = 40.;
+const DRIVE_WIDTH: f64 = 3.;
+const DRIVE_SHORTEST: f64 = 6.;
+
+/// Whether a way is a driveway to draw: a `service=driveway` whose `surface` tag says paved (an untagged one is gravel, as
+/// `yards` paints it; an unpaved one is a track, `tracks`). Private ones count: they are drawn, never driven.
+pub fn paved_drive(h: &Highway) -> bool {
+    h.class == "service"
+        && h.service.as_deref() == Some("driveway")
+        && h.access.as_deref() != Some("no")
+        && h.surface.as_deref().is_some_and(|s| crate::yards::tagged(s).is_none() && s != "grass")
+}
 /// A way meeting the line at under this angle runs along it, degrees.
 const ALONG: f64 = 30.;
 /// A way has left the stage road once it is this far from the line, reached within [`LEAVE_WITHIN`] metres of its foot.
@@ -173,7 +190,8 @@ const LEAVE_WITHIN: isize = 25;
 pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
     let mut out = Vec::new();
     for (i, w) in ways.iter().enumerate() {
-        if !drivable(w) {
+        let drive = !drivable(w) && paved_drive(w);
+        if !drivable(w) && !drive {
             continue;
         }
         let pts = dense(&w.line);
@@ -224,12 +242,12 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                 // A stub the line itself runs along (the road bent back beside it) is no side road.
                 let head = &points[..points.len().min(70)];
                 let running = head.len() > 20 && head[head.len() - 20..].iter().any(|q| near_line(q) < 4.);
-                if (points.len() as f64) < SHORTEST || running {
+                if (points.len() as f64) < if drive { DRIVE_SHORTEST } else { SHORTEST } || running {
                     continue;
                 }
                 let b = l1;
                 let side = tangent[0] * (pts[b][1] - p[1]) - tangent[1] * (pts[b][0] - p[0]);
-                out.push(Stub { s, side: if side >= 0. { 1. } else { -1. }, way: i, points });
+                out.push(Stub { drive, s, side: if side >= 0. { 1. } else { -1. }, way: i, points });
             }
         }
     }
@@ -343,6 +361,10 @@ pub struct SideRoad {
     pub shift: f64,
     /// Points from the start that carry collision ([`STUB_LENGTH`]); the rest is drawn only.
     pub solid: usize,
+    /// Branches off another side road, drawn a hair lower than it so the two never z-fight.
+    pub branch: bool,
+    /// Another road goes on from its far end (or the ground ends there): it is not narrowed.
+    pub open: bool,
 }
 
 /// Narrowest a side road is drawn, metres, and the most its paved middle lies off OSM's centre line.
@@ -387,12 +409,15 @@ pub fn side_roads(
             }
         }
         points.extend_from_slice(&st.points[first..]);
-        points.truncate(DRAWN_LENGTH as usize + 1);
-        if points.len() < 12 {
+        let reach = if st.drive { DRIVE_LENGTH } else { DRAWN_LENGTH };
+        let out_of_view = points.iter().position(|q| from(q) > DRAWN_REACH);
+        points.truncate(out_of_view.map_or(usize::MAX, |i| i + 1).min(reach as usize + 1));
+        let shortest = if st.drive { DRIVE_SHORTEST as usize } else { 12 };
+        if points.len() < shortest {
             continue;
         }
         let dir = {
-            let (a, b) = (points[0], points[11]);
+            let (a, b) = (points[0], points[shortest - 1]);
             let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
             [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
         };
@@ -405,8 +430,8 @@ pub fn side_roads(
         }
         starts.push((points[0], dir, st.side));
         let tag = way.width;
-        let (mut width, mut shift) = (default_width(way), 0.);
-        if let Some(cloud) = cloud {
+        let (mut width, mut shift) = (if st.drive { DRIVE_WIDTH } else { default_width(way) }, 0.);
+        if let Some(cloud) = cloud.filter(|_| !st.drive) {
             let centre = Line::new(points.iter().map(|p| [p[0], p[1], 0.]).collect(), vec![4.; points.len()]);
             let strips = crate::paved::along(cloud, &centre);
             let found: Vec<(f64, f64)> = strips.iter().filter(|t| t.s >= SIDE_CLEAR).filter_map(|t| t.edges).collect();
@@ -423,10 +448,100 @@ pub fn side_roads(
             points,
             width: tag.unwrap_or(width),
             shift,
-            solid: STUB_LENGTH as usize + 1,
+            solid: if st.drive { 0 } else { STUB_LENGTH as usize + 1 },
+            branch: false,
+            open: false,
         });
     }
-    out
+    let used: Vec<i64> = out.iter().map(|r| r.way).collect();
+    branches(line, ways, out, used)
+}
+
+/// A branch is a way whose node lies this near a road's centre line, metres.
+const JUNCTION: f64 = 1.5;
+/// Branches come at most this many roads deep.
+const DEPTH: usize = 3;
+
+/// `roads` and the roads that branch off them (and off each other, [`DEPTH`] deep): drivable ways with a vertex on a road's
+/// centre line past its mouth, each followed both ways from the node (not back along the road, not into the stage road's own
+/// stubs) out to [`DRAWN_REACH`] from `line`. Drawn only: no collision. A road another goes on from is marked `open`.
+fn branches(line: &Line, ways: &[Highway], mut all: Vec<SideRoad>, mut used: Vec<i64>) -> Vec<SideRoad> {
+    let from = |q: &[f64; 2]| rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).1;
+    let dense_ways: Vec<Option<Vec<[f64; 2]>>> =
+        ways.iter().map(|w| (drivable(w) && !w.bridge && !w.tunnel && w.layer == 0).then(|| dense(&w.line))).collect();
+    let mut parents = 0..all.len();
+    for _ in 0..DEPTH {
+        let start = all.len();
+        for p in parents.clone() {
+            let parent = all[p].clone();
+            for (w, pts) in ways.iter().zip(&dense_ways) {
+                let Some(pts) = pts else { continue };
+                if used.contains(&w.id) {
+                    continue;
+                }
+                // The way's point nearest the road's centre line, past the road's first stretch (the stage road's own mouth).
+                let near = |q: &[f64; 2]| {
+                    parent
+                        .points
+                        .iter()
+                        .enumerate()
+                        .skip(8)
+                        .map(|(i, c)| (i, (c[0] - q[0]).hypot(c[1] - q[1])))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                };
+                let Some((k0, (at, d))) = pts
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(k, q)| Some((k, near(q)?)))
+                    .min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
+                else {
+                    continue;
+                };
+                if d > JUNCTION {
+                    continue;
+                }
+                let mut made = false;
+                for dir in [1isize, -1] {
+                    let mut points = vec![pts[k0]];
+                    for n in 1..=WALK as isize {
+                        let Some(q) = k0.checked_add_signed(dir * n).and_then(|j| pts.get(j)) else { break };
+                        if n > 20 && from(q) < TOUCH + 2. {
+                            break;
+                        }
+                        points.push(*q);
+                        if from(q) > DRAWN_REACH {
+                            break;
+                        }
+                    }
+                    points.truncate(DRAWN_LENGTH as usize + 1);
+                    // Not back along the road it leaves, not into the stage road.
+                    let along = points
+                        .get(12)
+                        .is_some_and(|q| parent.points.iter().any(|c| (c[0] - q[0]).hypot(c[1] - q[1]) < 3.));
+                    if points.len() < 12 || along || from(&points[0]) < TOUCH + 2. {
+                        continue;
+                    }
+                    made = true;
+                    all.push(SideRoad {
+                        way: w.id,
+                        class: w.class.clone(),
+                        points,
+                        width: default_width(w),
+                        shift: 0.,
+                        solid: 0,
+                        branch: true,
+                        open: false,
+                    });
+                }
+                if made {
+                    used.push(w.id);
+                    all[p].open |= at + 12 >= parent.points.len();
+                }
+            }
+        }
+        parents = start..all.len();
+    }
+    all
 }
 
 /// A station of the report: route metre, OSM offset of the fitted line, of the raw route, the paved strip's middle.
@@ -705,6 +820,32 @@ mod tests {
     }
 
     #[test]
+    fn roads_crossing_a_side_road_branch_off_it_both_ways_and_a_paved_driveway_is_a_short_drawn_only_road() {
+        let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 101]);
+        let tee = way(1, vec![[50., 0.], [50., 100.]]);
+        let cross = way(2, vec![[-20., 40.], [120., 40.]]);
+        let mut drive = way(3, vec![[20., 0.], [20., 50.]]);
+        drive.class = "service".into();
+        drive.service = Some("driveway".into());
+        let ways = [tee, cross, drive];
+        assert!(!paved_drive(&ways[2]), "an untagged drive is gravel");
+        let mut ways = ways;
+        ways[2].surface = Some("asphalt".into());
+        let found = stubs(&line, &ways);
+        let roads = side_roads(&line, &ways, &found, &|_, _| 2., None);
+        let branches: Vec<_> = roads.iter().filter(|r| r.branch).collect();
+        assert_eq!(branches.len(), 2, "{roads:?}");
+        assert!(branches.iter().all(|r| r.solid == 0 && r.way == 2));
+        assert!(roads.iter().find(|r| r.way == 1).is_some_and(|r| r.solid > 0));
+        let drive = roads.iter().find(|r| r.way == 3).expect("the driveway");
+        assert!(
+            drive.solid == 0
+                && drive.points.len() <= DRIVE_LENGTH as usize + 1
+                && (drive.width - DRIVE_WIDTH).abs() < 1e-9
+        );
+    }
+
+    #[test]
     fn osm_fills_a_missing_strip_drops_a_far_one_and_holds_the_edge_across_a_mouth() {
         let n = 51;
         let samples: Vec<Sample> = (0..n)
@@ -729,7 +870,7 @@ mod tests {
         for st in spill.iter_mut().filter(|s| (56. ..=64.).contains(&s.s)) {
             st.edges = Some((-2., 7.));
         }
-        let stub = Stub { s: 60., side: 1., way: 0, points: vec![[60., 0.]; 20] };
+        let stub = Stub { drive: false, s: 60., side: 1., way: 0, points: vec![[60., 0.]; 20] };
         let (out, done) = assist(&spill, &samples, &ways, &[stub]);
         assert!(done.clamped >= 4);
         for st in out.iter().filter(|s| (56. ..=64.).contains(&s.s)) {
