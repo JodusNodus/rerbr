@@ -432,7 +432,8 @@ fn make(
     let views = if style.tall > 0 && card.1 > card.0 {
         let mut wide = ((f64::from(style.tall) * card.0 / card.1 / 8.).round() as u32 * 8).clamp(8, style.view);
         // An atlas one or two views wide and square reads as a single card or a pair ([`card_count`]).
-        if [1, 2].contains(&(wide * CARDS as u32 / style.tall.max(1))) && wide * CARDS as u32 % style.tall == 0 {
+        let atlas = wide * CARDS as u32;
+        if atlas.is_multiple_of(style.tall) && [1, 2].contains(&(atlas / style.tall)) {
             wide += 8;
         }
         (wide, style.tall)
