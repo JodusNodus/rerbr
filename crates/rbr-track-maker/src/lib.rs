@@ -43,6 +43,7 @@ pub mod ortho;
 pub mod osm;
 pub mod osmroads;
 pub mod paved;
+pub mod picc;
 pub mod pmtiles;
 pub mod poles;
 pub mod profile;

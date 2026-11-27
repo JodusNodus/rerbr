@@ -1031,6 +1031,7 @@ fn overhead(set: &poles::Set, input: &Input, road: &Line, shift: &Line, wall: u3
         poles: set.poles.iter().filter(|p| near(p.e, p.n)).copied().collect(),
         pylons: set.pylons.iter().filter(|p| near(p.e, p.n)).cloned().collect(),
         wires: set.wires.iter().filter(|w| w.iter().any(|p| near(p[0], p[1]))).cloned().collect(),
+        credit: None,
     };
     lines::build(
         &set,
@@ -1977,6 +1978,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty()) {
         comment = format!("{comment}; {}", crate::osm::CREDIT);
     }
+    if let Some(credit) = input.poles.and_then(|s| s.credit.as_ref()) {
+        comment = format!("{comment}; {credit}");
+    }
     let info = ini::TrackInfo {
         name: &input.title,
         physics,
@@ -2014,6 +2018,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "buildings": building_count, "building_triangles": building_triangles,
         "building_credit": (building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty())).then_some(crate::osm::CREDIT),
     });
+    if let Some(credit) = input.poles.and_then(|s| s.credit.as_ref()) {
+        provenance["pole_credit"] = credit.as_str().into();
+    }
     if let Some(applied) = input.edits {
         provenance["edits"] = serde_json::json!({
             "file": applied.file, "props": edit_props,

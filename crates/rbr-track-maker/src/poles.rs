@@ -36,6 +36,10 @@ const TURN: f64 = -0.17;
 pub const PYLON_RETURNS: usize = 120;
 /// Length (m) of the stretches of a high-voltage line whose returns are clustered into wires.
 const BIN: f64 = 10.;
+/// A surveyed pole within this distance (m) of a detected one is that pole.
+pub const ANCHOR_NEAR: f64 = 3.;
+const ANCHOR_REACH: f64 = 1.5;
+const ANCHOR_TOP: f32 = 4.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pole {
@@ -57,6 +61,13 @@ pub struct Pylon {
     pub arms: Vec<(f64, f64)>,
 }
 
+/// Surveyed pole positions to add where the returns found none, and the height for those with no return over them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Survey<'a> {
+    pub at: &'a [[f64; 2]],
+    pub bare: Option<f64>,
+}
+
 /// A high-voltage wire: points `[e, n, height over the ground]`.
 pub type Wire = Vec<[f64; 3]>;
 
@@ -65,6 +76,8 @@ pub struct Set {
     pub poles: Vec<Pole>,
     pub pylons: Vec<Pylon>,
     pub wires: Vec<Wire>,
+    /// The credit of the survey data some poles come from (`picc::CREDIT`), `None` for LiDAR alone.
+    pub credit: Option<String>,
 }
 
 type Cells = HashMap<(i64, i64), Vec<usize>>;
@@ -91,9 +104,15 @@ fn within<'a>(map: &'a Cells, points: &'a [(f64, f64)], e: f64, n: f64, r: f64) 
 
 /// The poles whose columns lie in `core` among `points` (which should reach [`MARGIN`] m beyond it) and the class 15
 /// returns in `core` as `(e, n, height over the ground)`.
+///
+/// `survey` are surveyed pole positions (PICC): one in `core` that no column found stands within [`ANCHOR_NEAR`] m
+/// of takes a pole of the tallest non-vegetation return within [`ANCHOR_REACH`] m of it, if that is at least
+/// [`ANCHOR_TOP`] m high (no isolation test: a surveyed pole may stand in a hedge); without such a return it is skipped,
+/// or, if `survey.bare` is a height, drawn that high (a thin pole the returns missed; a lamp or a post is drawn the same).
 pub fn detect(
     points: &[Point],
     core: [f64; 4],
+    survey: Survey,
     fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
 ) -> (Vec<Pole>, Vec<[f64; 3]>) {
     let area = [core[0] - MARGIN, core[1] - MARGIN, core[2] + MARGIN, core[3] + MARGIN];
@@ -155,6 +174,20 @@ pub fn detect(
             continue;
         }
         poles.push(Pole { e, n, height: (f64::from(top) + 0.3).max(LEAST_HEIGHT) });
+    }
+    let found = poles.len();
+    for a in survey.at.iter().filter(|a| a[0] >= core[0] && a[0] < core[2] && a[1] >= core[1] && a[1] < core[3]) {
+        if poles[..found].iter().any(|p| (p.e - a[0]).hypot(p.n - a[1]) <= ANCHOR_NEAR) {
+            continue;
+        }
+        let top = within(&map, &xy, a[0], a[1], ANCHOR_REACH)
+            .filter(|&j| hc[j].1 != lidar::HIGH_VEGETATION)
+            .map(|j| hc[j].0)
+            .fold(f32::MIN, f32::max);
+        let height = if top >= ANCHOR_TOP { Some((f64::from(top) + 0.3).max(LEAST_HEIGHT)) } else { survey.bare };
+        if let Some(height) = height.filter(|_| ground_at(a[0], a[1]).is_some()) {
+            poles.push(Pole { e: a[0], n: a[1], height });
+        }
     }
     (poles, hv)
 }
@@ -383,24 +416,25 @@ pub fn place(
     tiles: &[PathBuf],
     line: &[[f64; 2]],
     half_width: f64,
+    survey: Survey,
     fallback: Option<&dyn Fn(f64, f64) -> Option<f64>>,
     log: &dyn Fn(&str),
 ) -> Result<Set, String> {
     let (mut poles, mut hv) = (Vec::new(), Vec::new());
     each_block(tiles, line, half_width, log, |points, block| {
-        let (p, h) = detect(points, block, fallback);
+        let (p, h) = detect(points, block, survey, fallback);
         poles.extend(p);
         hv.extend(h);
     })?;
     poles.retain(|p| distance_to(line, p.e, p.n) <= half_width);
     let (pylons, wires) = pylons(&hv);
-    Ok(Set { poles, pylons, wires })
+    Ok(Set { poles, pylons, wires, credit: None })
 }
 
 /// The set as the JSON `poles` writes.
 pub fn to_json(set: &Set) -> serde_json::Value {
     let r = |v: f64| (v * 100.).round() / 100.;
-    serde_json::json!({
+    let mut json = serde_json::json!({
         "crs": "EPSG:3812",
         "spans": link(&set.poles),
         "poles": set.poles.iter().map(|p| serde_json::json!({ "e": r(p.e), "n": r(p.n), "height": r(p.height) })).collect::<Vec<_>>(),
@@ -408,7 +442,11 @@ pub fn to_json(set: &Set) -> serde_json::Value {
             "e": r(p.e), "n": r(p.n), "height": r(p.height), "axis": p.axis, "base": r(p.base),
             "arms": p.arms.iter().map(|a| [r(a.0), r(a.1)]).collect::<Vec<_>>() })).collect::<Vec<_>>(),
         "wires": set.wires.iter().map(|w| w.iter().map(|p| [r(p[0]), r(p[1]), r(p[2])]).collect::<Vec<_>>()).collect::<Vec<_>>(),
-    })
+    });
+    if let Some(credit) = &set.credit {
+        json["credit"] = credit.as_str().into();
+    }
+    json
 }
 
 /// The set from the JSON `poles` writes.
@@ -454,7 +492,7 @@ pub fn from_json(text: &str) -> Result<Set, String> {
                 .collect::<Result<Wire, String>>()
         })
         .collect::<Result<_, String>>()?;
-    Ok(Set { poles, pylons, wires })
+    Ok(Set { poles, pylons, wires, credit: json["credit"].as_str().map(str::to_string) })
 }
 
 #[cfg(test)]
@@ -494,10 +532,43 @@ mod tests {
         points.extend((0..20).map(|k| point(72. + f64::from(k) * 0.2, 31., 7., lidar::OFF_GROUND)));
         // A low column (a post) is no pole.
         points.extend([1.0, 1.6].map(|h| point(40., 70., h, lidar::UNCLASSIFIED)));
-        let (poles, hv) = detect(&points, core(), None);
+        let (poles, hv) = detect(&points, core(), Survey::default(), None);
         assert!(hv.is_empty());
         assert_eq!(poles.len(), 1, "{poles:?}");
         assert!((poles[0].e - ORIGIN[0] - 30.15).abs() < 0.2 && (poles[0].height - 8.4).abs() < 0.1, "{poles:?}");
+    }
+
+    #[test]
+    fn a_surveyed_pole_takes_the_return_over_it_and_not_a_crown() {
+        let mut points = ground();
+        // In a hedge: a column of 4 returns among 30 bushy ones (the isolation test fails), and a crown over another.
+        for (k, h) in [3.1, 5.0, 7.2, 8.1].into_iter().enumerate() {
+            points.push(point(30. + 0.1 * k as f64, 30., h, lidar::UNCLASSIFIED));
+        }
+        for k in 0..30 {
+            points.push(point(
+                30. + 1.5 * (f64::from(k) * 2.4).cos(),
+                30. + 1.5 * (f64::from(k) * 2.4).sin(),
+                3.0,
+                lidar::OFF_GROUND,
+            ));
+        }
+        for k in 0..30 {
+            points.push(point(60. + 0.2 * f64::from(k % 5), 60., 9. + f32::from(k as u8 % 3), lidar::HIGH_VEGETATION));
+        }
+        let anchors = [
+            [ORIGIN[0] + 30.1, ORIGIN[1] + 30.2],
+            [ORIGIN[0] + 60.2, ORIGIN[1] + 60.],
+            [ORIGIN[0] + 80., ORIGIN[1] + 80.],
+        ];
+        assert!(detect(&points, core(), Survey::default(), None).0.is_empty());
+        let poles = detect(&points, core(), Survey { at: &anchors, bare: None }, None).0;
+        assert_eq!(poles.len(), 1, "{poles:?}");
+        assert!((poles[0].e - anchors[0][0]).abs() < 1e-9 && (poles[0].height - 8.4).abs() < 0.1, "{poles:?}");
+        // With a bare height the one under the crown (high vegetation) and the one over nothing are drawn that high.
+        let bare = detect(&points, core(), Survey { at: &anchors, bare: Some(8.5) }, None).0;
+        assert_eq!(bare.len(), 3, "{bare:?}");
+        assert!(bare[1..].iter().all(|p| p.height == 8.5));
     }
 
     fn pole(e: f64, n: f64) -> Pole {
@@ -541,7 +612,9 @@ mod tests {
             poles: vec![pole(1.5, 2.5)],
             pylons: vec![Pylon { e: 1., n: 2., height: 50., axis: [0.6, 0.8], base: 7., arms: vec![(35., 19.)] }],
             wires: vec![vec![[1., 2., 3.], [4., 5., 6.]]],
+            credit: Some("PICC".into()),
         };
         assert_eq!(from_json(&to_json(&set).to_string()).unwrap(), set);
+        assert!(to_json(&Set { credit: None, ..set }).get("credit").is_none());
     }
 }
