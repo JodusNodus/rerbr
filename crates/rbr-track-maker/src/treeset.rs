@@ -45,6 +45,14 @@ pub const BROADLEAF_WIDTH_RANGE: (f64, f64) = (0.5, 2.2);
 /// the crown regions of a stand tile the canopy and a solitary tree's is the whole of its spread, where the video's oaks
 /// and ashes are 0.7-1 of their height across, ours 0.4 (Chevron 6.5 km: 20 m, radius 4-7).
 pub const FIELD_CROWN_GAIN: f64 = 1.25;
+/// A tall broadleaf (m) is a mature stand's: a bare bole to about half its height ([`TALL_START`]) in the video, so it takes
+/// a model whose own crown starts at [`TALL_BASE`] of its height or more (the broad jacaranda's starts at 0.2).
+pub const TALL_BROADLEAF: f64 = 20.;
+const TALL_BASE: f64 = 0.4;
+const TALL_START: f64 = 0.5;
+/// A near model whose trunk triangles' median edge at the tree's size is over this (m) is drawn as cards: the trunk's
+/// triangle count does not grow with the tree, so its limbs read as flat slabs.
+pub const COARSE_EDGE: f64 = 0.5;
 /// Trees this tall (m) take the broadest model (but for one in [`BIG_OTHER`]): a field oak is not a sapling model.
 pub const BIG_TREE: f64 = 9.;
 const BIG_OTHER: u64 = 5;
@@ -595,6 +603,9 @@ struct Entry {
     /// Metres tall and wide at a size of 1.
     height: f64,
     span: f64,
+    /// Median edge (m) of the near model's flat trunk triangles at a size of 1: they grow with the size, and a trunk of
+    /// edges over [`COARSE_EDGE`] m reads as slabs. Zero without a trunk part.
+    coarse: f64,
     /// The share of the card's width its foliage spans ([`crown_fill`]): 1 for a shrub.
     fill: f64,
 }
@@ -988,6 +999,7 @@ impl Models {
         let cards = format!("{key}~cards");
         self.prototypes.insert(cards.clone(), Prototype { parts: Vec::new(), ..p.clone() });
         self.entries.push(Entry {
+            coarse: trunk_edge(&p),
             key: key.to_owned(),
             dark,
             cards,
@@ -1130,10 +1142,22 @@ impl Models {
                     } else {
                         Vec::new()
                     };
-                let pool: Vec<_> =
-                    if broad.is_empty() { dims.clone() } else { broad.iter().map(|&i| dims[i]).collect() };
+                let mut allowed = if broad.is_empty() { (0..candidates.len()).collect() } else { broad };
+                if t.kind == Kind::Broadleaf && t.height >= TALL_BROADLEAF {
+                    let high: Vec<usize> =
+                        allowed.iter().copied().filter(|&i| candidates[i][0].crown_base >= TALL_BASE).collect();
+                    let high = if high.is_empty() {
+                        (0..candidates.len()).filter(|&i| candidates[i][0].crown_base >= TALL_BASE).collect()
+                    } else {
+                        high
+                    };
+                    if !high.is_empty() {
+                        allowed = high;
+                    }
+                }
+                let pool: Vec<_> = allowed.iter().map(|&i| dims[i]).collect();
                 let (variant, size, width, angle) = choose(t, &pool);
-                let variant = if broad.is_empty() { variant } else { broad[variant] };
+                let variant = allowed[variant];
                 let group = &candidates[variant];
                 let entry = group[tint_index(t, group.len())];
                 // The trunk below the crown is as long as the model's, scaled to the LiDAR height: sunk, with the
@@ -1142,13 +1166,37 @@ impl Models {
                 let width = width / (size / (t.height / entry.height)).max(1e-6);
                 let position = [t.e, t.n, z - sink];
                 let mut placed = Placed { model: &entry.key, position, size, width, angle };
-                if !near(t, position) || self.prototype(&entry.key).is_some_and(|p| blocks(&vertices(&placed, p))) {
+                if !near(t, position)
+                    || entry.coarse * size > COARSE_EDGE
+                    || self.prototype(&entry.key).is_some_and(|p| blocks(&vertices(&placed, p)))
+                {
                     placed.model = &entry.cards;
                 }
                 Some(placed)
             })
             .collect()
     }
+}
+
+/// Median edge (m, at a size of 1) of the flat trunk part's triangles of `proto`'s near model (the part with the 2 x 2
+/// texture [`treemodel`] gives its solids); zero where there is none.
+fn trunk_edge(proto: &Prototype) -> f64 {
+    let Some(part) = proto.parts.iter().find(|p| p.texture.0 == 2) else { return 0. };
+    let metres = |i: u16| {
+        let p = part.positions[usize::from(i)];
+        [f64::from(p[0]) * proto.width, f64::from(p[1]) * proto.height, f64::from(p[2]) * proto.width]
+    };
+    let mut edges: Vec<f64> = part
+        .indices
+        .chunks_exact(3)
+        .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+        .map(|(a, b)| {
+            let (a, b) = (metres(a), metres(b));
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        })
+        .collect();
+    edges.sort_by(f64::total_cmp);
+    edges.get(edges.len() / 2).copied().unwrap_or(0.)
 }
 
 /// The vertices of `proto`'s near model as `tree` stands, in the stage's frame (`x` east, `y` north, `z` up), as
@@ -1185,9 +1233,10 @@ fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
 
 /// How far up a tree (0..1 of its height) its crown should start: a spruce's reaches near the ground, a broadleaf stands
 /// on a bole.
-fn crown_start(kind: Kind) -> f64 {
-    match kind {
+fn crown_start(t: &TreePlacement) -> f64 {
+    match t.kind {
         Kind::Conifer => CROWN_START.0,
+        Kind::Broadleaf if t.height >= TALL_BROADLEAF => TALL_START,
         Kind::Broadleaf => CROWN_START.1,
         Kind::Shrub => 0.,
     }
@@ -1197,7 +1246,7 @@ fn crown_start(kind: Kind) -> f64 {
 /// model scaled up by `(1 - start) / (1 - base)` and sunk until its top is at the height, so the bole below the foliage
 /// is shorter and the crown larger. Unchanged where the model's foliage starts at or under that already.
 fn crown_fit(t: &TreePlacement, e: &Entry, size: f64) -> (f64, f64) {
-    let (start, base) = (crown_start(t.kind), e.crown_base);
+    let (start, base) = (crown_start(t), e.crown_base);
     if base <= start || base >= 1. {
         return (size, 0.);
     }
@@ -1455,6 +1504,7 @@ mod tests {
     fn a_crown_that_starts_too_high_is_lowered_by_sinking_the_enlarged_model() {
         let e = |crown_base| Entry {
             key: "m".into(),
+            coarse: 0.,
             dark: false,
             cards: "m~cards".into(),
             base: "m".into(),
@@ -1464,14 +1514,16 @@ mod tests {
             span: 5.,
             fill: 1.,
         };
-        let t = tree(0., 0., 30., 3., Kind::Broadleaf);
-        // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 30 m.
-        let (size, sink) = crown_fit(&t, &e(0.5), 3.);
-        assert!((size - 4.2).abs() < 1e-9 && (sink - (4.2 * 10. - 30.)).abs() < 1e-9);
-        // The foliage then starts at 0.3 of the tree: (0.5 * 42 - 12) / 30.
-        assert!(((0.5 * size * 10. - sink) / 30. - 0.3).abs() < 1e-9);
+        let t = tree(0., 0., 15., 3., Kind::Broadleaf);
+        // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 15 m.
+        let (size, sink) = crown_fit(&t, &e(0.5), 1.5);
+        assert!((size - 2.1).abs() < 1e-9 && (sink - (2.1 * 10. - 15.)).abs() < 1e-9);
+        // The foliage then starts at 0.3 of the tree: (0.5 * 21 - 6) / 15.
+        assert!(((0.5 * size * 10. - sink) / 15. - 0.3).abs() < 1e-9);
         // Already low: untouched.
-        assert_eq!(crown_fit(&t, &e(0.2), 3.), (3., 0.));
+        assert_eq!(crown_fit(&t, &e(0.2), 1.5), (1.5, 0.));
+        // A tall broadleaf keeps a model whose foliage starts at 0.44: no enlarging to 0.3.
+        assert_eq!(crown_fit(&tree(0., 0., 30., 3., Kind::Broadleaf), &e(0.44), 3.), (3., 0.));
     }
 
     #[test]
@@ -1561,6 +1613,23 @@ mod tests {
         };
         assert!(model(false).ends_with("m/broadleaf") || model(false).ends_with("!dark"));
         assert!(model(true).ends_with("~cards"));
+    }
+
+    #[test]
+    fn a_trunk_of_long_edges_is_coarse_at_size() {
+        let part = |x: f32| shared::ModelPart {
+            texture: (2, 2, vec![0; 16]),
+            positions: vec![[0., 0., 0.], [x, 0., 0.], [0., x, 0.]],
+            normals: vec![[0., 1., 0.]; 3],
+            uvs: vec![[0., 0.]; 3],
+            indices: vec![0, 1, 2],
+        };
+        let mut p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
+        assert_eq!(trunk_edge(&p), 0.);
+        (p.width, p.height) = (2., 4.);
+        p.parts = vec![part(0.5)];
+        // Edges of 1 m (x), 2 m (y) and the hypotenuse over both: the median is the 2 m one.
+        assert!((trunk_edge(&p) - 2.).abs() < 1e-6, "{}", trunk_edge(&p));
     }
 
     #[test]
