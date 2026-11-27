@@ -1911,7 +1911,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             control.say(&format!(
                 "edits: {} of {} props placed ({} signs, {} chevrons, {} markers, {} lamp posts, {} log stacks, {} bale stacks, {} benches, {} bollards, {} post boxes, {} baskets)",
                 edit_props,
-                applied.edits.props.len(),
+                applied.edits.props.iter().filter(|p| !matches!(p.kind, rbr_stage_edits::Kind::Model { .. })).count(),
                 placed(&|x| matches!(x, props::Kind::Sign(_))),
                 placed(&|x| matches!(x, props::Kind::Chevron(_))),
                 placed(&|x| matches!(x, props::Kind::Marker)),
