@@ -5,7 +5,7 @@
 //! Ids are `<source>/<asset>[/<sub>]` from the folder names: `polyhaven/barrel_03`,
 //! Poly Haven's `lo/` copies stand in for the heavy 1k originals.
 use crate::propmodel;
-use rbr_stage_edits::{Index, Model, VERSION};
+use rbr_stage_edits::{Index, Model, INDEX_VERSION as VERSION};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 

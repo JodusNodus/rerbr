@@ -574,6 +574,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         None => None,
     };
+    let edits = match &a.edits {
+        Some(path) => Some((path, rbr_stage_edits::Edits::load(path)?)),
+        None => None,
+    };
+    let mut v2 = crate::edits::Counts::default();
     let building_set = match a.buildings.as_deref() {
         None | Some("off") => None,
         Some(mode @ ("osm" | "osm+lidar")) => {
@@ -587,6 +592,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 a.building_reach.unwrap_or(200.),
                 a.near_res.unwrap_or(0.5),
                 mode == "osm+lidar",
+                edits.as_ref().map(|(_, e)| e),
+                &mut v2,
             )?;
             let before = placements.len();
             placements.retain(|t| !buildings::covers(&set.footprints, t.e, t.n, 1.5));
@@ -646,19 +653,20 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         eprintln!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
     }
     // Hand edits: trees and shrubs inside a removal disc go (the grass, props and the placed props are the build's).
-    let edits = match &a.edits {
-        Some(path) => Some((path, rbr_stage_edits::Edits::load(path)?)),
-        None => None,
-    };
     let (mut trees_dropped, mut shrubs_dropped) = (0, 0);
     if let Some((_, e)) = &edits {
         (trees_dropped, shrubs_dropped) = crate::edits::drop_trees(&mut placements, e);
+        crate::edits::apply_trees(&mut placements, e, &|e, n| bare(e, n), &mut v2);
+    }
+    for w in &v2.warnings {
+        eprintln!("{w}");
     }
     let applied = edits.as_ref().map(|(path, e)| crate::edits::Applied {
         edits: e,
         file: path.display().to_string(),
         trees: trees_dropped,
         shrubs: shrubs_dropped,
+        v2,
     });
     // The edits' library models, from the props index (only read when there are some).
     let model_placed = edits.as_ref().map(|(_, e)| crate::edits::models(e)).unwrap_or_default();
@@ -770,6 +778,8 @@ fn make_buildings(
     reach: f64,
     near: f64,
     from_lidar: bool,
+    edits: Option<&rbr_stage_edits::Edits>,
+    counts: &mut crate::edits::Counts,
 ) -> Result<buildings::Set, String> {
     let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
     let (mut footprints, skipped) = osm::fetch(cache, &plan, reach)?;
@@ -792,6 +802,8 @@ fn make_buildings(
     if from_lidar {
         footprints.extend(extra);
     }
+    // Hand edits at the footprints: removed, moved and restyled buildings, added ones.
+    let styles = edits.map(|e| crate::edits::apply_buildings(&mut footprints, e, counts)).unwrap_or_default();
     let tiles = std::cell::RefCell::new(std::collections::HashMap::<(i64, i64), Option<(u32, u32, Vec<u8>)>>::new());
     let colour = |ring: &[[f64; 2]]| {
         let c = ring.iter().fold([0.; 2], |c, p| [c[0] + p[0] / ring.len() as f64, c[1] + p[1] / ring.len() as f64]);
@@ -804,8 +816,17 @@ fn make_buildings(
         let picture = tiles.entry(key).or_insert_with(|| image(corner, side, pixels));
         picture.as_ref().and_then(|(w, h, rgba)| buildings::mean_colour(ring, (*w, *h, rgba), corner, side))
     };
-    let context = buildings::Context { line, ground, colour: &colour };
+    let context = buildings::Context { line, ground, colour: &colour, styles: &styles };
     let set = buildings::make(&footprints, &cloud, &context);
+    for f in footprints.iter().filter(|f| f.id <= crate::edits::ADDED_ID) {
+        if !set.footprints.contains(&f.ring) {
+            let c = f.ring.iter().fold([0.; 2], |c, p| [c[0] + p[0] / 4., c[1] + p[1] / 4.]);
+            counts.warnings.push(format!(
+                "edits: added building at {:.1}, {:.1} not drawn (too near the road, or no ground)",
+                c[0], c[1]
+            ));
+        }
+    }
     eprintln!(
         "buildings: {} OSM and {} LiDAR-only drawn ({} gabled, {} flat, {} of default height, {} colliding); {} dropped for the road, {} without ground; ground offset (class 2 - stage) median {:+.2} m; {} triangles",
         set.osm, set.lidar_only, set.gabled, set.flat, set.defaulted, set.colliding, set.dropped_near_road, set.no_ground, set.ground_offset, set.drawn.len()

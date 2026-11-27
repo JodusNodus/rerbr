@@ -326,7 +326,7 @@ pub fn fill_hedges(
 }
 
 /// Points along `line` every `step` metres or a little less, both ends included.
-fn stations(line: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+pub(crate) fn stations(line: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
     let len = |k: usize| (line[k + 1][0] - line[k][0]).hypot(line[k + 1][1] - line[k][1]);
     let length: f64 = (0..line.len() - 1).map(len).sum();
     let n = ((length / step).ceil() as usize).max(1);
