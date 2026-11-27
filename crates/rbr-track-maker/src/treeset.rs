@@ -69,15 +69,16 @@ const BRIGHTNESS: f32 = 1.;
 /// The cards' colour per kind, a gain on each channel of the baked atlas: the models are photographed in full light and
 /// summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green, broadleaf
 /// dull olive to brown).
-pub const GRADE_CONIFER: [f32; 3] = [0.09, 0.11, 0.03];
+pub const GRADE_CONIFER: [f32; 3] = [0.09, 0.11, 0.075];
 pub const GRADE_BROADLEAF: [f32; 3] = [0.24, 0.22, 0.11];
-pub const GRADE_SHRUB: [f32; 3] = [0.08, 0.08, 0.04];
+pub const GRADE_SHRUB: [f32; 3] = [0.08, 0.08, 0.055];
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
-pub const GRADE_BRACKEN: [f32; 3] = [0.09, 0.07, 0.02];
+pub const GRADE_BRACKEN: [f32; 3] = [0.085, 0.07, 0.04];
 pub const BRACKEN_BELOW: f64 = 1.5;
-/// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them.
+/// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them
+/// (3 of 4 read as an orange mass under the spruce, km 7.4-8.0, where the video's verge is green and grey).
 const BRACKEN_MODELS: [usize; 2] = [0, 2];
-const BRACKEN_SHARE: u64 = 3;
+const BRACKEN_SHARE: u64 = 1;
 /// The shaggy hedge atlases (`SHRUBS` index, tag), and the tags' weights: a hedge's colour is its 12 m stretch's, mostly.
 const SHAG_MODELS: [(usize, &str); 7] =
     [(0, "shag"), (1, "shag"), (3, "shag"), (1, "shagyellow"), (2, "shagbrown"), (0, "shagbare"), (3, "shagbare")];
@@ -106,13 +107,15 @@ pub struct Tint {
 
 /// Chevron's November (the organiser's video, 48 frames over the route: of 100 broadleaf crowns about 50 are full, 10 half
 /// leafed, 40 bare twigs; of the full ones 40 % olive, 40 % yellow, 20 % orange-brown): dull olive, yellow, orange-brown,
-/// half-leafed and bare crowns.
+/// half-leafed and bare crowns. Blue is 0.6 of the green gain (the photo's leaf is about half as blue as green, so the
+/// leaf keeps B/G 0.3): at 0.016 it was 0.05, and the crowns read twice as saturated and orange as the video's
+/// (26 sheets over the stage, tree region: saturation median 0.55 against 0.36, hue under 45 degrees 34 % against 17 %).
 pub const TINTS: [Tint; 5] = [
-    Tint { name: "olive", gain: [0.1719, 0.1523, 0.016], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
-    Tint { name: "yellow", gain: [0.2811, 0.2318, 0.016], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
-    Tint { name: "brown", gain: [0.2699, 0.1635, 0.016], bark: 0.45, keep: 1., twigs: 0., weight: 2 },
-    Tint { name: "half", gain: [0.2587, 0.1982, 0.016], bark: 0.4, keep: 0.45, twigs: 0.6, weight: 2 },
-    Tint { name: "bare", gain: [0.2587, 0.1982, 0.016], bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
+    Tint { name: "olive", gain: [0.158, 0.1523, 0.091], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "yellow", gain: [0.259, 0.2318, 0.139], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "brown", gain: [0.248, 0.1635, 0.098], bark: 0.45, keep: 1., twigs: 0., weight: 1 },
+    Tint { name: "half", gain: [0.238, 0.1982, 0.119], bark: 0.4, keep: 0.45, twigs: 0.6, weight: 2 },
+    Tint { name: "bare", gain: [0.238, 0.1982, 0.119], bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
 ];
 
 /// The bark's (and twigs') hue as multiples of its luminance: warm, low in blue, since the renderer's overcast in-scatter
