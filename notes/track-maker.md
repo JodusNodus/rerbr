@@ -419,7 +419,15 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   field is not a true distance: up to 8 settle steps, else dropped; one step left posts 1.1-1.9 m from the driveline and the autopilot lost 8 s hitting one). Posts, benches
   and boxes within 15 m of the road collide on the ground surface id, boards do not. Whole stage: +262 triangles (2 136 876 drawn), 244 collision; probe creases p99
   0.88/0.85, autopilot 901.56 s, widest off 3.4 m (unchanged). Compare shots `bake/shots-props/`: boards read as in the video at 2.0 and 2.3 km, chevron at 8.45 km
-  on the outside of the bend; the 9.7 km one is further ahead than the video's (about 15 m). Not done: warning triangles, speed signs, marker posts, yellow guard rails, log stacks.
+  on the outside of the bend; the 9.7 km one is further ahead than the video's (about 15 m). Not done: warning triangles, speed signs, marker posts, log stacks (guard rails: see the next entry).
+- Guard rails the OSM lacks (`build --guardrails FILE.json`, `barriers::Rail`, 2026-11-27): LiDAR detection does not work, so they are a hand list read off the onboard
+  video: `{"guardrails":[{"from":ROUTE_M,"to":ROUTE_M,"side":"left|right","yellow":true}]}` (`bake/guardrails-chevron.json`, local). Evidence against detection (class 0/2
+  returns of km 5.5-6.0 and 8.4-8.6 in route-aligned slices, ground = class 2): the cloud holds no thin line 0.4-0.9 m over the verge at either rail; the verge's grass is class 0 at
+  0-0.8 m and the rail's beam is lost in it; the only linear feature at 5.66-5.86 km is the road cut's top edge on the opposite (left) side, a false positive. Video (frames every 5-15 m
+  by `reference/alignment.json`; a rail shows 8-20 m ahead of its frame number): 5.66-5.795 km right, dull yellow/tan W-beam on posts (confirmed); 8.492-8.527 km left, outside the
+  right-hand bend, galvanised grey (confirmed); 10.9 km: none (rock face and a kerb at 10.85-10.93; the survey's "yellow rail" was wrong); possible short grey rails at the left edge at
+  about 10.45 and 10.55 km, too small to read, not listed. Each rail is the driveline's stations between its ends stepped out sideways until 1.2 m outside the paved strip, drawn with
+  `barriers::build` (posts every 4 m, beam 0.55-0.85 m, `YELLOW_RAIL_COLOUR` for yellow), colliding within 15 m of the road on the ground surface id.
 - OSM roads (`--osm-roads guide|off`, default off; `osm::fetch_highways`, `osmroads`, `sideroads`, `osm-check`, 2026-11-27): every `highway` way within 80 m
   of the route (one Overpass query per 1 km square, `<cache>/osm/highways_<E>_<N>.json`; Chevron 513 ways, 2.5 MB all). `osm-check` matches the line to
   the way it follows (within 10 m and 30 deg, sticky) every 5 m: raw route against OSM |off| p50 0.61 / p90 1.78 m, fitted line 0.66 / 2.38 (max 4.9),

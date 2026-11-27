@@ -37,6 +37,74 @@ pub struct Drawn {
     pub collision: Vec<Triangle>,
 }
 
+/// A guard rail read off the video (`--guardrails`): route metres `from` to `to` on one side of the travel direction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rail {
+    pub from: f64,
+    pub to: f64,
+    pub right: bool,
+    pub yellow: bool,
+}
+
+/// A hand-listed rail stands at least this far (m) outside the paved strip.
+pub const RAIL_CLEARANCE: f64 = 1.2;
+
+/// The rails of `{"guardrails":[{"from":M,"to":M,"side":"left|right","yellow":bool}]}`.
+pub fn rails_from_json(text: &str) -> Result<Vec<Rail>, String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    json["guardrails"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let (from, to) = (r["from"].as_f64(), r["to"].as_f64());
+            let right = match r["side"].as_str() {
+                Some("right") => true,
+                Some("left") => false,
+                _ => return Err(format!("guard rail {r}: side must be left or right")),
+            };
+            match (from, to) {
+                (Some(from), Some(to)) if to > from => {
+                    Ok(Rail { from, to, right, yellow: r["yellow"].as_bool().unwrap_or(false) })
+                }
+                _ => Err(format!("guard rail {r}: needs from < to in route metres")),
+            }
+        })
+        .collect()
+}
+
+/// The rails as guard rail ways: each station of the driveline (`points` with `at` its distance, `from` the route metre of
+/// `at` 0) between a rail's ends is stepped out sideways until it is [`RAIL_CLEARANCE`] m outside the paved strip.
+pub fn rail_ways(
+    rails: &[Rail],
+    points: &[[f64; 2]],
+    at: &[f64],
+    from: f64,
+    clear: &dyn Fn(f64, f64) -> f64,
+) -> Vec<(Rail, Way)> {
+    rails
+        .iter()
+        .map(|r| {
+            let line = (1..points.len().saturating_sub(1))
+                .filter(|&i| (r.from..=r.to).contains(&(at[i] + from)))
+                .filter_map(|i| {
+                    let (a, b) = (points[i - 1], points[i + 1]);
+                    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+                    let (t, side) = ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], if r.right { -1. } else { 1. });
+                    let out = [-t[1] * side, t[0] * side];
+                    let p = points[i];
+                    (0..48)
+                        .map(|k| f64::from(k) * 0.25)
+                        .find(|k| clear(p[0] + out[0] * k, p[1] + out[1] * k) >= RAIL_CLEARANCE)
+                        .map(|k| [p[0] + out[0] * k, p[1] + out[1] * k])
+                })
+                .collect();
+            (*r, Way { id: 0, kind: Barrier::GuardRail, line, height: None })
+        })
+        .filter(|(_, w)| w.line.len() >= 2)
+        .collect()
+}
+
 type Segments = HashMap<(i64, i64), Vec<(usize, [f64; 2], [f64; 2])>>;
 
 fn segments(ways: &[Way], keep: impl Fn(Barrier) -> bool) -> Segments {
@@ -307,6 +375,25 @@ mod tests {
         let added = fill_hedges(&mut placements, &ways, &flat, &|_, _| true);
         assert!((7..=11).contains(&added), "{added}");
         assert_eq!(fill_hedges(&mut placements, &ways, &flat, &|_, _| false), 0);
+    }
+
+    #[test]
+    fn a_rail_list_reads_and_a_rail_stands_off_the_strip_on_its_side() {
+        let rails = rails_from_json(r#"{"guardrails":[{"from":10,"to":30,"side":"right","yellow":true},{"from":0,"to":5,"side":"left"}]}"#)
+            .unwrap();
+        assert_eq!(rails.len(), 2);
+        assert!(rails[0].right && rails[0].yellow && !rails[1].yellow);
+        assert!(rails_from_json(r#"{"guardrails":[{"from":9,"to":3,"side":"left"}]}"#).is_err());
+        // A road along +e, strip 3 m either side of n = 0: right is -n.
+        let points: Vec<[f64; 2]> = (0..50).map(|i| [f64::from(i), 0.]).collect();
+        let at: Vec<f64> = (0..50).map(f64::from).collect();
+        let clear = |_: f64, n: f64| n.abs() - 3.;
+        let ways = rail_ways(&rails[..1], &points, &at, 100., &clear);
+        assert!(ways.is_empty(), "the rail is outside the stretch");
+        let ways = rail_ways(&rails[..1], &points, &at, 0., &clear);
+        let line = &ways[0].1.line;
+        assert!(line.iter().all(|p| p[1] < -4.1 && p[1] > -4.5), "{line:?}");
+        assert_eq!((line.first().unwrap()[0], line.last().unwrap()[0]), (10., 30.));
     }
 
     #[test]
