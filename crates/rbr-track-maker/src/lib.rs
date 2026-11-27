@@ -16,6 +16,7 @@
 //! - `deck`: a bridge's slab and parapets, drawn open underneath, the parapets colliding;
 //! - `build`: one stretch of road and its ground to a BTB stage folder;
 //! - `cli`: the `rbr-track-maker` executable.
+pub mod bank;
 pub mod barriers;
 pub mod bridge;
 pub mod build;
