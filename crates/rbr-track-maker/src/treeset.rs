@@ -96,7 +96,7 @@ const BRACKEN_SHARE: u64 = 1;
 /// The shaggy hedge atlases (`SHRUBS` index, tag), and the tags' weights: a hedge's colour is its 12 m stretch's, mostly.
 const SHAG_MODELS: [(usize, &str); 7] =
     [(0, "shag"), (1, "shag"), (3, "shag"), (1, "shagyellow"), (2, "shagbrown"), (0, "shagbare"), (3, "shagbare")];
-const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 4), ("shagbrown", 2), ("shagyellow", 2), ("shagbare", 2)];
+const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 5), ("shagbrown", 1), ("shagyellow", 2), ("shagbare", 2)];
 /// A trimmed hedge (within [`NEAT_REACH`] m of a building) stands at most this tall and keeps its height.
 const NEAT_MAX: f64 = 2.;
 pub const NEAT_REACH: f64 = 25.;
