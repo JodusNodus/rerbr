@@ -1,6 +1,7 @@
 //! Roadside props a driver reads the road by, drawn as flat-colour parts (no textures): village name boards, give-way and stop
 //! signs, benches, waste baskets, post boxes and bollards from OSM nodes (`osm::fetch_furniture`), red and white chevron boards
 //! from a short list read off the onboard video (`--props`), and lamp heads on the LiDAR's poles inside villages.
+//! Hand lists read off the video (`--props` file) add warning, regulatory and direction signs, marker posts, lamp posts and log stacks.
 //! The video shows no straw bales or anti-cut furniture, so none is made (`notes/track-maker.md`).
 //! A prop stands at least [`CLEARANCE`] m outside the paved strip (one mapped on the road is moved out, one deeper than 2 m
 //! in is dropped); its post, bench, box or basket collides on the ground surface id, a board does not (it is above a bumper).
@@ -30,11 +31,117 @@ pub struct Spec {
     pub face: Option<[f64; 2]>,
 }
 
-/// What `--props` asks for: the mapped nodes and the chevron boards as `(route distance m, the driver turns right)`.
+/// What `--props` asks for: the mapped nodes, the chevron boards as `(route distance m, the driver turns right)` and the
+/// hand-listed items.
 #[derive(Default)]
 pub struct Input {
     pub nodes: Vec<Node>,
     pub chevrons: Vec<(f64, bool)>,
+    pub listed: Vec<Listed>,
+}
+
+/// A hand-listed prop: at route distance `s` m, on the driver's right or left, `off` m beyond the paved strip (at least
+/// [`CLEARANCE`]), facing the driver (a log stack faces the road).
+#[derive(Clone, Copy, Debug)]
+pub struct Listed {
+    pub s: f64,
+    pub right: bool,
+    pub off: f64,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Triangle,
+    Diamond,
+    Round,
+    Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tint {
+    White,
+    Blue,
+    Yellow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Symbol {
+    None,
+    /// An upright bar and a dot (exclamation mark, a speed or weight figure).
+    Bar,
+    /// A diagonal stripe (a bend).
+    Slash,
+}
+
+/// A sign plate on a post.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sign {
+    pub shape: Shape,
+    pub tint: Tint,
+    pub symbol: Symbol,
+}
+
+fn item(v: &serde_json::Value, kind: Kind) -> Result<Listed, String> {
+    let s = v["s"].as_f64().ok_or("--props: an item needs \"s\"")?;
+    let right = match v["side"].as_str() {
+        Some("right") => true,
+        Some("left") => false,
+        _ => return Err(format!("--props: the item at {s} needs \"side\": \"left\" or \"right\"")),
+    };
+    Ok(Listed { s, right, off: v["off"].as_f64().unwrap_or(CLEARANCE).max(CLEARANCE), kind })
+}
+
+/// The chevrons and the other hand-listed items of a `--props` file (no nodes): `chevrons` (`s`, `turn`), `signs` (`s`, `side`, `off`,
+/// `kind` warning|diamond|round|rect, `plate` white|blue|yellow, `symbol` bend|bar|none), `markers` (`from`, `to`, `side`,
+/// `spacing`, `off`), `lamps` and `logs` (`len` m along the road).
+pub fn parse(json: &serde_json::Value) -> Result<Input, String> {
+    let list = |k: &str| json[k].as_array().into_iter().flatten();
+    let mut chevrons = Vec::new();
+    for c in list("chevrons") {
+        let s = c["s"].as_f64().ok_or("--props: a chevron needs \"s\"")?;
+        chevrons.push((s, c["turn"].as_str() == Some("right")));
+    }
+    let mut out = Vec::new();
+    for v in list("signs") {
+        let shape = match v["kind"].as_str() {
+            Some("warning") => Shape::Triangle,
+            Some("diamond") => Shape::Diamond,
+            Some("round") => Shape::Round,
+            _ => Shape::Rect,
+        };
+        let tint = match v["plate"].as_str() {
+            Some("blue") => Tint::Blue,
+            Some("yellow") => Tint::Yellow,
+            _ => Tint::White,
+        };
+        let symbol = match v["symbol"].as_str() {
+            Some("bend") => Symbol::Slash,
+            Some("none") => Symbol::None,
+            Some(_) => Symbol::Bar,
+            None if shape == Shape::Triangle || shape == Shape::Diamond => Symbol::Bar,
+            None => Symbol::None,
+        };
+        out.push(item(v, Kind::Sign(Sign { shape, tint, symbol }))?);
+    }
+    for v in list("markers") {
+        let (from, to) =
+            (v["from"].as_f64().ok_or("--props: a marker run needs \"from\"")?, v["to"].as_f64().unwrap_or(0.));
+        let step = v["spacing"].as_f64().unwrap_or(10.).max(2.);
+        let mut s = from;
+        while s <= to {
+            out.push(item(&serde_json::json!({"s": s, "side": v["side"], "off": v["off"]}), Kind::Marker)?);
+            s += step;
+        }
+    }
+    for v in list("lamps") {
+        out.push(item(v, Kind::LampPost)?);
+    }
+    for v in list("logs") {
+        let len = v["len"].as_f64().unwrap_or(4.).clamp(1., 12.).round() as u8;
+        out.push(item(v, Kind::Logs(len))?);
+    }
+    Ok(Input { nodes: Vec::new(), chevrons, listed: out })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +149,13 @@ pub enum Kind {
     Furniture(Furniture),
     /// A chevron board whose arrow points to the driver's right (`true`) or left.
     Chevron(bool),
+    Sign(Sign),
+    /// A white marker post 1 m tall with a black band and a reflector.
+    Marker,
+    /// A slim 6 m pole with a lamp head reaching over the road.
+    LampPost,
+    /// A stack of logs of this length (m) along the road, its cut ends towards the road.
+    Logs(u8),
 }
 
 /// The drawn faces by colour and the collision faces.
@@ -52,6 +166,11 @@ pub struct Drawn {
     pub black: Vec<Triangle>,
     pub steel: Vec<Triangle>,
     pub wood: Vec<Triangle>,
+    pub blue: Vec<Triangle>,
+    pub yellow: Vec<Triangle>,
+    /// Log bark, and the cut ends.
+    pub log: Vec<Triangle>,
+    pub end: Vec<Triangle>,
     pub collision: Vec<Triangle>,
     /// The props placed, and the lamps.
     pub placed: Vec<Kind>,
@@ -226,6 +345,100 @@ fn chevron(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], right: bool, wall: Opt
     }
 }
 
+const PLATE_HIGH: f64 = 2.1;
+
+/// A sign plate: the front is a rimmed shape (red for a triangle or round plate, black otherwise) filled white or in the
+/// plate's tint, with the symbol on it, over a grey back.
+fn sign(d: &mut Drawn, s: Sign, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>) {
+    let c = [0., PLATE_HIGH - 0.45];
+    let (half, red) = match s.shape {
+        Shape::Triangle => ([0.45, 0.4], true),
+        Shape::Diamond | Shape::Rect => ([0.4, 0.4], false),
+        Shape::Round => ([0.32, 0.32], true),
+    };
+    plate(d, p, r, f, [half[0], half[1] + 0.05], PLATE_HIGH, wall);
+    let pts = |scale: f64| -> Vec<[f64; 2]> {
+        match s.shape {
+            Shape::Triangle => centre(&[[-0.5, -0.29], [0.5, -0.29], [0., 0.58]], c, 0.9 * scale),
+            Shape::Diamond => centre(&[[0., 0.5], [0.5, 0.], [0., -0.5], [-0.5, 0.]], c, 0.85 * scale),
+            Shape::Round => centre(&ngon(12, 0.32), c, scale),
+            Shape::Rect => centre(&[[-0.35, -0.25], [0.35, -0.25], [0.35, 0.25], [-0.35, 0.25]], c, scale),
+        }
+    };
+    let white_fill = s.shape == Shape::Triangle || (s.shape == Shape::Round && s.tint == Tint::White);
+    // A blue round plate has a white rim.
+    let rim = if red && white_fill {
+        &mut d.red
+    } else if red {
+        &mut d.white
+    } else {
+        &mut d.black
+    };
+    poly(rim, p, r, f, &pts(1.), 0.05);
+    let tint = if white_fill { Tint::White } else { s.tint };
+    let fill = match tint {
+        Tint::White => &mut d.white,
+        Tint::Blue => &mut d.blue,
+        Tint::Yellow => &mut d.yellow,
+    };
+    poly(fill, p, r, f, &pts(if s.shape == Shape::Triangle { 0.62 } else { 0.8 }), 0.055);
+    let q = if s.shape == Shape::Triangle { [0., c[1] - 0.04] } else { c };
+    match s.symbol {
+        Symbol::None => {}
+        Symbol::Bar => {
+            board(&mut d.black, p, r, f, [q[0] - 0.03, q[0] + 0.03], [q[1] - 0.02, q[1] + 0.16], 0.06);
+            board(&mut d.black, p, r, f, [q[0] - 0.03, q[0] + 0.03], [q[1] - 0.11, q[1] - 0.05], 0.06);
+        }
+        Symbol::Slash => {
+            let a = [
+                [q[0] - 0.14, q[1] - 0.1],
+                [q[0] - 0.07, q[1] - 0.12],
+                [q[0] + 0.15, q[1] + 0.1],
+                [q[0] + 0.08, q[1] + 0.12],
+            ];
+            poly(&mut d.black, p, r, f, &a, 0.06);
+        }
+    }
+}
+
+fn marker(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>) {
+    cuboid(&mut d.white, p, r, f, [0.06, 0.04], 1.0, None);
+    board(&mut d.black, p, r, f, [-0.062, 0.062], [0.62, 0.76], 0.042);
+    board(&mut d.red, p, r, f, [-0.03, 0.03], [0.66, 0.72], 0.044);
+    if let Some(m) = wall {
+        cuboid(&mut d.collision, p, r, f, [0.07, 0.05], 1.0, Some(m));
+    }
+}
+
+/// A pole of 6 m with a 1.3 m arm towards `f` (the road) and a lamp head hanging at its end.
+fn lamp_post(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>) {
+    post(&mut d.steel, p, 6., 0.07, None);
+    if let Some(m) = wall {
+        post(&mut d.collision, p, 6., 0.1, Some(m));
+    }
+    let (a, b) = ([p[0], p[1], p[2] + 5.9], [p[0] + f[0] * 1.3, p[1] + f[1] * 1.3, p[2] + 6.05]);
+    tube(&mut d.steel, a, b, 0.04, 0.03, 4, false, None);
+    cuboid(&mut d.steel, [b[0], b[1], b[2] - 0.12], r, f, [0.13, 0.3], 0.1, None);
+}
+
+/// A log stack `len` m along the road, 2.5 m deep, 1.4 m high, its cut ends (rows of discs) on the face towards `f`.
+fn logs(d: &mut Drawn, len: u8, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>) {
+    let (half, depth) = (f64::from(len) / 2., 1.25);
+    // `cuboid`'s second half-extent runs along `f`.
+    cuboid(&mut d.log, p, r, f, [half, depth], 1.4, None);
+    if let Some(m) = wall {
+        cuboid(&mut d.collision, p, r, f, [half, depth], 1.4, Some(m));
+    }
+    let hex = ngon(6, 0.13);
+    let cols = (f64::from(len) / 0.3).floor() as i32;
+    for row in 0..4 {
+        for col in 0..cols {
+            let x = (f64::from(col) - f64::from(cols - 1) / 2.) * 0.3 + if row % 2 == 1 { 0.05 } else { -0.05 };
+            poly(&mut d.end, p, r, f, &centre(&hex, [x, 0.17 + f64::from(row) * 0.33], 1.), depth + 0.01);
+        }
+    }
+}
+
 /// `p` moved out of the paved strip to [`CLEARANCE`] m (the distance field is not a true one: a few steps), `None` when it
 /// is too deep in or does not get there.
 fn out_of_road(mut p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64) -> Option<[f64; 2]> {
@@ -256,6 +469,10 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
         match s.kind {
             Kind::Furniture(k) => furniture(&mut d, k, p, r, f, wall),
             Kind::Chevron(right) => chevron(&mut d, p, r, f, right, wall),
+            Kind::Sign(s) => sign(&mut d, s, p, r, f, wall),
+            Kind::Marker => marker(&mut d, p, r, f, wall),
+            Kind::LampPost => lamp_post(&mut d, p, r, f, wall),
+            Kind::Logs(len) => logs(&mut d, len, p, r, f, wall),
         }
     }
     let centroids: Vec<[f64; 2]> = footprints
@@ -338,6 +555,28 @@ mod tests {
         let houses: Vec<Vec<[f64; 2]>> = (0..BUILDINGS).map(|i| vec![[i as f64 * 5., 20.]]).collect();
         assert!(!build(&[], &[pole], &houses, &ctx).steel.is_empty());
         assert!(build(&[], &[pole], &houses[..BUILDINGS - 1], &ctx).steel.is_empty());
+    }
+
+    #[test]
+    fn the_hand_list_is_parsed_and_its_props_drawn() {
+        let json = serde_json::json!({
+            "chevrons": [{"s": 5., "turn": "right"}],
+            "signs": [{"s": 1., "side": "right", "kind": "warning", "symbol": "bend"}, {"s": 2., "side": "left", "kind": "round", "plate": "blue"}],
+            "markers": [{"from": 0., "to": 20., "side": "left", "spacing": 10.}],
+            "lamps": [{"s": 3., "side": "right", "off": 4.}],
+            "logs": [{"s": 4., "side": "left", "off": 8., "len": 5.}]
+        });
+        let input = parse(&json).unwrap();
+        assert_eq!((input.chevrons.len(), input.listed.len()), (1, 2 + 3 + 1 + 1));
+        assert!(parse(&serde_json::json!({"lamps": [{"s": 1.}]})).is_err());
+        let clear = |_: f64, n: f64| n - 3.;
+        let near = |_: f64, n: f64| n;
+        let specs: Vec<Spec> =
+            input.listed.iter().map(|l| Spec { kind: l.kind, e: 0., n: 8., face: Some([0., -1.]) }).collect();
+        let d = build(&specs, &[], &[], &context(&clear, &near));
+        assert!(!d.red.is_empty() && !d.blue.is_empty() && !d.black.is_empty() && !d.end.is_empty());
+        assert!(!d.log.is_empty() && !d.collision.is_empty());
+        assert!(d.collision.iter().all(|t| t.pos.iter().all(|p| p[1] >= 3.9)));
     }
 
     #[test]
