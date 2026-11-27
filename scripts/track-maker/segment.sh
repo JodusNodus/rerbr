@@ -66,8 +66,10 @@ source "$ROOT/scripts/dev-env.sh"
 
 BIN=$ROOT/target/release/rbr-track-maker
 VIEWER=$ROOT/target/release/viewer
-if [[ ! -x $BIN || ! -x $VIEWER ]]; then
-    (cd "$ROOT" && cargo build --release -p rbr-track-maker && cargo build --release -p rbr-render --bin viewer)
+# Always brought up to date (a no-op when current): a stale binary silently builds the old code. The viewer only when missing.
+(cd "$ROOT" && ${RBR_SCOPE:-} cargo build --release -j 6 -p rbr-track-maker)
+if [[ ! -x $VIEWER ]]; then
+    (cd "$ROOT" && ${RBR_SCOPE:-} cargo build --release -j 6 -p rbr-render --bin viewer)
 fi
 
 ROUTE=$("${STAGEPY[@]}" get route)
