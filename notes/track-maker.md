@@ -514,6 +514,19 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   and boxes within 15 m of the road collide on the ground surface id, boards do not. Whole stage: +262 triangles (2 136 876 drawn), 244 collision; probe creases p99
   0.88/0.85, autopilot 901.56 s, widest off 3.4 m (unchanged). Compare shots `bake/shots-props/`: boards read as in the video at 2.0 and 2.3 km, chevron at 8.45 km
   on the outside of the bend; the 9.7 km one is further ahead than the video's (about 15 m). Not done: warning triangles, speed signs, marker posts, log stacks (guard rails: see the next entry).
+- Roadside signs, marker posts, lamp posts and log stacks (`--props FILE.json` arrays `signs`, `markers`, `lamps`, `logs`, `props::parse`, `Listed`, 2026-11-27): second survey of
+  every 50 m frame (`reference/frames50`, 273 frames in 3x2 sheets), local list `bake/props-full.json` (never committed; keeps the `chevrons` array): 23 signs (5 red-rimmed warning
+  triangles at 125, 7365, 9120, 9465, 11420 m, 2 yellow diamonds, 3 small yellow plates, 7 small white plates, 3 blue plates, 3 round regulatory plates: 70 km/h at 8885, 7.5 t at 11470),
+  12 lamp posts (0.12-0.19, 5.0, 6.6-7.0, 12.9-13.2 km), 5 log stacks (0.07, 2.5, 11.9, 12.2 km), 3 more chevrons on the 9.6-9.8 km hairpin. Marker posts: only orange/white stakes at 4.3 km
+  could be read (one run of 4, low confidence); the video shows no clear Belgian delineator runs. Positions are read off 50 m frames (side, offset from the paved edge, route m about +-15 m
+  for far plates), the symbols are guesses. Entry format: `{"signs":[{"s","side","off","kind":"warning|diamond|round|rect","plate":"white|blue|yellow","symbol":"bend|bar|none"}],
+  "markers":[{"from","to","side","spacing","off"}],"lamps":[{"s","side","off"}],"logs":[{"s","side","off","len"}]}`. Drawn flat-colour: sign plate on a grey 2.1 m post (triangle: red rim, white face, black
+  bar or bend stripe; round: red-rimmed white or white-rimmed blue; diamond/rect: black rim), marker post 1 m white box with black band and red reflector, 6 m pole with a 1.3 m arm and
+  head, log stack (brown box 2.5 m deep, 1.4 m high, rows of tan hexagon ends on the road face). Every item stands at least 1 m (logs 2.55 m) off the paved strip by the stepping-out search
+  the chevrons use; posts, poles and logs within 15 m of the road collide. Whole stage: 6 boards + 1 give way + 1 stop + 2 benches + 6 chevrons + 2 lamp heads + 44 listed items,
+  2 226 prop triangles (was 262), 964 collision (was 244), 2 764 679 drawn in all, fullest cell 55 389, probe creases p99 0.74/0.74, autopilot 901.71 s (baseline 901.7), widest off 3.5 m.
+  Shots `bake/shots-signs/` (9.1 km triangle reads as in the video; at 6.6, 7.3 and 12.15 km the understorey and hedges hide the lamp, plate and logs: the shrubs are not cleared around props).
+  Not done: symbols (children, bump, junction are all a bar), speed figures, name boards' text, mailboxes, hand lamps may double a poles-file lamp head, logs 12.17 km lie behind hedge not on the verge.
 - Guard rails the OSM lacks (`build --guardrails FILE.json`, `barriers::Rail`, 2026-11-27): LiDAR detection does not work, so they are a hand list read off the onboard
   video: `{"guardrails":[{"from":ROUTE_M,"to":ROUTE_M,"side":"left|right","yellow":true}]}` (`bake/guardrails-chevron.json`, local). Evidence against detection (class 0/2
   returns of km 5.5-6.0 and 8.4-8.6 in route-aligned slices, ground = class 2): the cloud holds no thin line 0.4-0.9 m over the verge at either rail; the verge's grass is class 0 at

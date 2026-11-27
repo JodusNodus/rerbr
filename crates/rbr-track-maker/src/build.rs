@@ -880,6 +880,10 @@ fn clearance(road: &Line, shift: &Line, e: f64, n: f64) -> f64 {
 }
 
 const PROP_WHITE: [f32; 4] = [0.9, 0.9, 0.87, 1.];
+const PROP_BLUE: [f32; 4] = [0.05, 0.22, 0.6, 1.];
+const PROP_YELLOW: [f32; 4] = [0.92, 0.72, 0.08, 1.];
+const LOG_COLOUR: [f32; 4] = [0.26, 0.17, 0.1, 1.];
+const LOG_END_COLOUR: [f32; 4] = [0.62, 0.47, 0.28, 1.];
 const PROP_RED: [f32; 4] = [0.72, 0.08, 0.08, 1.];
 /// Signs, furniture and chevron boards are drawn within this distance (m).
 const PROP_DRAW: f64 = 400.;
@@ -925,6 +929,29 @@ fn street_props(
         let d = [back[0] - e, back[1] - n];
         let l = d[0].hypot(d[1]).max(1e-9);
         specs.push(props::Spec { kind: props::Kind::Chevron(right), e, n, face: Some([d[0] / l, d[1] / l]) });
+    }
+    for l in &pi.listed {
+        let Some(i) = (0..line.points.len())
+            .filter(|&i| (line.at[i] + from - l.s).abs() < 2.5)
+            .min_by(|&a, &b| (line.at[a] + from - l.s).abs().total_cmp(&(line.at[b] + from - l.s).abs()))
+        else {
+            continue;
+        };
+        let t = tangent(i);
+        let out = if l.right { [t[1], -t[0]] } else { [-t[1], t[0]] };
+        // A log stack is 2.5 m deep and stands wholly off the strip.
+        let want = if matches!(l.kind, props::Kind::Logs(_)) { l.off.max(props::CLEARANCE + 1.55) } else { l.off };
+        let p = line.points[i];
+        let Some(k) =
+            (0..80).map(|k| f64::from(k) * 0.25).find(|k| clear(p[0] + out[0] * k, p[1] + out[1] * k) >= want)
+        else {
+            continue;
+        };
+        let face = match l.kind {
+            props::Kind::Logs(_) | props::Kind::LampPost => Some([-out[0], -out[1]]),
+            _ => None,
+        };
+        specs.push(props::Spec { kind: l.kind, e: p[0] + out[0] * k, n: p[1] + out[1] * k, face });
     }
     let near = |e: f64, n: f64| nearest(road, e, n).0 <= BARRIER_DRAW;
     let lamp_poles: Vec<poles::Pole> =
@@ -1745,6 +1772,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("pblack", WIRE_COLOUR, &p.black[..], 0),
             ("psteel", STEEL_COLOUR, &p.steel[..], 0),
             ("pwood", POLE_COLOUR, &p.wood[..], 0),
+            ("pblue", PROP_BLUE, &p.blue[..], 0),
+            ("pyellow", PROP_YELLOW, &p.yellow[..], 0),
+            ("plog", LOG_COLOUR, &p.log[..], 0),
+            ("pend", LOG_END_COLOUR, &p.end[..], 0),
         ];
         let n =
             write_flat(&pieces, PROP_DRAW, size, aligned, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
@@ -1752,7 +1783,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let count = |f: &dyn Fn(&props::Kind) -> bool| p.placed.iter().filter(|k| f(k)).count();
         let of = |k: osm::Furniture| count(&|x| *x == props::Kind::Furniture(k));
         control.say(&format!(
-            "props: {} village boards, {} give way, {} stop, {} benches, {} baskets, {} post boxes, {} bollards, {} chevrons, {} lamps: {n} triangles, {} collision",
+            "props: {} village boards, {} give way, {} stop, {} benches, {} baskets, {} post boxes, {} bollards, {} chevrons, {} lamps, {} listed signs, {} marker posts, {} lamp posts, {} log stacks: {n} triangles, {} collision",
             of(osm::Furniture::CityLimit),
             of(osm::Furniture::GiveWay),
             of(osm::Furniture::Stop),
@@ -1762,6 +1793,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             of(osm::Furniture::Bollard),
             count(&|x| matches!(x, props::Kind::Chevron(_))),
             p.lamps,
+            count(&|x| matches!(x, props::Kind::Sign(_))),
+            count(&|x| matches!(x, props::Kind::Marker)),
+            count(&|x| matches!(x, props::Kind::LampPost)),
+            count(&|x| matches!(x, props::Kind::Logs(_))),
             p.collision.len()
         ));
     }
