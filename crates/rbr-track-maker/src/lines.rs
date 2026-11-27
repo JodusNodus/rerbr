@@ -11,11 +11,12 @@ pub const ROAD_CLEARANCE: f64 = 0.5;
 /// A low-voltage wire's sag is `span² / SAG`, at most [`MAX_SAG`] metres.
 const SAG: f64 = 1800.;
 const MAX_SAG: f64 = 3.;
-/// Radii (m): pole at its foot and top, low-voltage wire, high-voltage wire.
+/// Radii (m): pole at its foot and top, low-voltage wire (a 4 cm bundle: 7 cm read as black tubes overhead in the
+/// compare sheets, the video's are thin lines), high-voltage wire.
 const FOOT: f64 = 0.17;
 const TOP: f64 = 0.11;
-const WIRE: f64 = 0.035;
-const HV_WIRE: f64 = 0.06;
+const WIRE: f64 = 0.02;
+const HV_WIRE: f64 = 0.04;
 /// The wires hang this far (m) under the pole's top and this far to either side of it.
 const DROP: f64 = 0.3;
 const OFFSET: f64 = 0.7;
