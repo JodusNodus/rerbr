@@ -66,14 +66,26 @@ const NEAR_VERSION: u32 = 2;
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
 const BRIGHTNESS: f32 = 1.;
 
-/// The cards' colour per kind, a gain on each channel of the baked atlas: the models are photographed in full light and
-/// summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green, broadleaf
-/// dull olive to brown).
-pub const GRADE_CONIFER: [f32; 3] = [0.09, 0.11, 0.075];
-pub const GRADE_BROADLEAF: [f32; 3] = [0.24, 0.22, 0.11];
-pub const GRADE_SHRUB: [f32; 3] = [0.08, 0.08, 0.055];
+/// The renderer's light over the video's exposure: the gains below were matched to the video's colours, whose camera exposes for the
+/// sky and leaves the woods near black. Under our lighting a converted stage of the same country (AC Crequy 2025, heavy cloud) has
+/// its foliage at value 0.34 and saturation 0.26 where the video-matched gains gave 0.16 and 0.50: every gain is times [`LIGHT`],
+/// its colour (each channel's offset from their mean) times [`LEAF_SAT`], so the hues stay.
+const LIGHT: f32 = 2.6;
+const LEAF_SAT: f32 = 0.45;
+
+const fn lit(g: [f32; 3]) -> [f32; 3] {
+    let m = (g[0] + g[1] + g[2]) / 3.;
+    [LIGHT * (m + (g[0] - m) * LEAF_SAT), LIGHT * (m + (g[1] - m) * LEAF_SAT), LIGHT * (m + (g[2] - m) * LEAF_SAT)]
+}
+
+/// The cards' colour per kind, a gain on each channel of the baked atlas (before [`lit`]): the models are photographed in full
+/// light and summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green,
+/// broadleaf dull olive to brown).
+pub const GRADE_CONIFER: [f32; 3] = lit([0.09, 0.11, 0.075]);
+pub const GRADE_BROADLEAF: [f32; 3] = lit([0.24, 0.22, 0.11]);
+pub const GRADE_SHRUB: [f32; 3] = lit([0.08, 0.08, 0.055]);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
-pub const GRADE_BRACKEN: [f32; 3] = [0.085, 0.07, 0.04];
+pub const GRADE_BRACKEN: [f32; 3] = lit([0.085, 0.07, 0.04]);
 pub const BRACKEN_BELOW: f64 = 1.5;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them
 /// (3 of 4 read as an orange mass under the spruce, km 7.4-8.0, where the video's verge is green and grey).
@@ -89,7 +101,7 @@ pub const NEAT_REACH: f64 = 25.;
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
 /// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
-pub const SHADE: [f32; 3] = [0.498, 0.495, 0.493];
+pub const SHADE: [f32; 3] = [0.7, 0.7, 0.69];
 pub const SHADED_NEIGHBOURS: usize = 14;
 
 /// A broadleaf's autumn: a gain on its leaves (texels at least as green as red in the photo), bark (the rest) set to a grey
@@ -111,11 +123,11 @@ pub struct Tint {
 /// leaf keeps B/G 0.3): at 0.016 it was 0.05, and the crowns read twice as saturated and orange as the video's
 /// (26 sheets over the stage, tree region: saturation median 0.55 against 0.36, hue under 45 degrees 34 % against 17 %).
 pub const TINTS: [Tint; 5] = [
-    Tint { name: "olive", gain: [0.158, 0.1523, 0.091], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
-    Tint { name: "yellow", gain: [0.259, 0.2318, 0.139], bark: 0.45, keep: 1., twigs: 0., weight: 4 },
-    Tint { name: "brown", gain: [0.248, 0.1635, 0.098], bark: 0.45, keep: 1., twigs: 0., weight: 1 },
-    Tint { name: "half", gain: [0.238, 0.1982, 0.119], bark: 0.4, keep: 0.45, twigs: 0.6, weight: 2 },
-    Tint { name: "bare", gain: [0.238, 0.1982, 0.119], bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
+    Tint { name: "olive", gain: lit([0.158, 0.1523, 0.091]), bark: 0.45, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "yellow", gain: lit([0.259, 0.2318, 0.139]), bark: 0.45, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "brown", gain: lit([0.248, 0.1635, 0.098]), bark: 0.45, keep: 1., twigs: 0., weight: 1 },
+    Tint { name: "half", gain: lit([0.238, 0.1982, 0.119]), bark: 0.4, keep: 0.45, twigs: 0.6, weight: 2 },
+    Tint { name: "bare", gain: lit([0.238, 0.1982, 0.119]), bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
 ];
 
 /// The bark's (and twigs') hue as multiples of its luminance: warm, low in blue, since the renderer's overcast in-scatter

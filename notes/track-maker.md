@@ -694,6 +694,18 @@ s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edit
 - Piece 11.0-11.6: Textures.zip 87 -> 121 MB, build 29 -> 73 s (warm cache), tree cache dir 55 -> 57 MB; no OOM under an 8 GB cap. Sheets `segments/{7.4-8.0,1.8-2.4,11.0-11.6}-veg-{base,a}`.
 - Not done: near models closer/denser (the 40 m minimum is `TREE_MODEL_RANGE`; 4.1 k triangles each, the stage was at 2.96M of ~3.1M); distant conifer cards still show vertical streaks.
 
+### Lighting: our renderer, not the video's exposure (2026-11-27)
+
+The foliage and near-ground colours were matched to the video, whose camera exposes for the sky: under our lighting the woods
+read near black. The reference is now AC Crequy 2025 (northern France, same feel as the Ardennes), rendered by
+`video-compare.py` under `--clouds heavy`: foliage value 0.34, saturation 0.26; ground value 0.32. Before, TM_chevron gave
+foliage 0.16 / 0.50 and ground 0.23. `treeset::lit` multiplies every card grade and tint by `LIGHT` 2.6 and their colour
+(offset from the mean) by `LEAF_SAT` 0.45, so the video-tuned hues stay. `SHADE` (trees in closed stands) went from 0.5 to 0.7.
+The ortho near curve went from `DARK_GREEN` (8, 0.27) to (8, 0.46) and from `DARK_OTHER` (4, 0.10) to (6, 0.17), floor 18.
+The verge tufts' `GAIN` went from 0.25 to 0.3. Pieces 7.4-8.0 and 1.8-2.4 (`segments/*-light2`): foliage value 0.25,
+saturation 0.47; ground 0.26-0.29. The auto-exposure takes back part of any gain: LIGHT 2 to 2.6 moved foliage value only
+0.23 to 0.25. The rest of the saturation gap is in the baked textures, not the gains.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and
