@@ -123,6 +123,8 @@ pub struct Input<'a> {
     pub barriers: Option<&'a [osm::Way]>,
     /// Guard rails listed by route metres (`barriers::rails_from_json`).
     pub rails: &'a [barriers::Rail],
+    /// Pasture fences listed by route metres (`barriers::fences_from_json`).
+    pub fences: &'a [barriers::Fence],
     /// Signs, furniture and chevron boards, `None` for none.
     pub props: Option<&'a props::Input>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
@@ -746,6 +748,8 @@ const YELLOW_RAIL_COLOUR: [f32; 4] = [0.72, 0.62, 0.30, 1.];
 const STONE_COLOUR: [f32; 4] = [0.25, 0.24, 0.22, 1.];
 /// Walls, fences and guard rails are drawn within this distance (m) of the driveline.
 const BARRIER_DRAW: f64 = 150.;
+/// Concrete fence posts, light grey.
+const CONCRETE_POST_COLOUR: [f32; 4] = [0.66, 0.66, 0.64, 1.];
 const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];
 /// Trees are drawn as near models only within this many metres of the line, fill trees (`trees::detect`) within the second.
 const NEAR_REACH: f64 = 20.;
@@ -1087,6 +1091,35 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             )
         })
         .collect();
+    // Hand-listed pasture fences: wood posts and concrete posts apart; no post within a side road stub's reach.
+    let fence_lines = barriers::fence_lines(
+        input.fences,
+        &line.points.iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>(),
+        &line.at,
+        from,
+        &|e, n| clearance(&road_line, &shift_line, e, n),
+    );
+    let at_stub = |p: [f64; 2]| {
+        input
+            .side_roads
+            .iter()
+            .any(|r| r.points.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < barriers::SIDE_ROAD_GAP))
+    };
+    let pasture: Vec<barriers::Drawn> = [false, true]
+        .into_iter()
+        .map(|concrete| {
+            let lines: Vec<Vec<[f64; 2]>> =
+                fence_lines.iter().filter(|(f, _)| f.concrete == concrete).map(|(_, l)| l.clone()).collect();
+            barriers::pasture(
+                &lines,
+                concrete,
+                input.bare.unwrap_or(input.ground),
+                &|e, n| nearest(&road_line, e, n).0,
+                &at_stub,
+                ground_id,
+            )
+        })
+        .collect();
     let street = input.props.map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id));
     let mut walls: Vec<Triangle> = decks
         .iter()
@@ -1094,6 +1127,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .chain(overhead.iter().flat_map(|o| o.collision.iter().copied()))
         .chain(fences.iter().flat_map(|f| f.collision.iter().copied()))
         .chain(listed_rails.iter().flat_map(|f| f.collision.iter().copied()))
+        .chain(pasture.iter().flat_map(|f| f.collision.iter().copied()))
         .chain(street.iter().flat_map(|p| p.collision.iter().copied()))
         .chain(stubs.collision.iter().copied())
         .collect();
@@ -1445,6 +1479,34 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             grey.collision.len() + yellow.collision.len()
         ));
     }
+    if !fence_lines.is_empty() {
+        let pieces = [
+            ("fwood", POLE_COLOUR, &pasture[0].post[..], 1),
+            ("fconcrete", CONCRETE_POST_COLOUR, &pasture[1].post[..], 1),
+            ("fwire", WIRE_COLOUR, &[&pasture[0].steel[..], &pasture[1].steel[..]].concat()[..], 0),
+        ];
+        let n = write_flat(
+            &pieces,
+            BARRIER_DRAW + 100.,
+            size,
+            aligned,
+            origin,
+            &mut objects,
+            &mut bank,
+            &mut sections,
+            &mut names,
+        )?;
+        drawn_triangles += n;
+        let metres: f64 = fence_lines
+            .iter()
+            .map(|(_, l)| l.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum::<f64>())
+            .sum();
+        control.say(&format!(
+            "{} listed pasture fences ({metres:.0} m): {n} triangles, {} collision",
+            fence_lines.len(),
+            pasture[0].collision.len() + pasture[1].collision.len()
+        ));
+    }
     if let Some(p) = &street {
         let pieces = [
             ("pwhite", PROP_WHITE, &p.white[..], 0),
@@ -1704,6 +1766,7 @@ mod tests {
             buildings: None,
             barriers: None,
             rails: &[],
+            fences: &[],
             props: None,
             side_roads: &[],
             yards: None,

@@ -461,6 +461,13 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   right-hand bend, galvanised grey (confirmed); 10.9 km: none (rock face and a kerb at 10.85-10.93; the survey's "yellow rail" was wrong); possible short grey rails at the left edge at
   about 10.45 and 10.55 km, too small to read, not listed. Each rail is the driveline's stations between its ends stepped out sideways until 1.2 m outside the paved strip, drawn with
   `barriers::build` (posts every 4 m, beam 0.55-0.85 m, `YELLOW_RAIL_COLOUR` for yellow), colliding within 15 m of the road on the ground surface id.
+- Pasture fences the OSM lacks (`build --fences FILE.json`, `barriers::Fence`, `fence_lines`, `pasture`, 2026-11-27): a hand list like the guard rails,
+  `{"fences":[{"from":ROUTE_M,"to":ROUTE_M,"side":"left|right","posts":"wood|concrete"}]}` (`bake/fences-chevron.json`, local). Read off `reference/frames50` (273 frames, contact
+  sheets of 16, thumbnails only): 15 runs, 1250 m, all wood (no concrete seen), each the first to the last frame showing posts plus 25 m: left 0.175-0.325, 3.775-3.825, 4.425-4.525,
+  11.925-11.975, 12.425-12.525, 13.175-13.225 km; right 0.975-1.025, 4.825-4.925, 5.175-5.275, 5.825-5.925, 11.425-11.475, 12.325-12.425, 12.875-12.925, 13.025-13.075, 13.225-13.375 km.
+  Low confidence on the single-frame runs (thumbnails too small to be sure; the 12.35 and 0.25 km ones match the video in `bake/shots-fences/`). Line as the rails (1.2 m outside the paved strip,
+  `side_line`); posts every 3.5 m or a little less, 1.2 m, 0.09 m square (concrete 0.1 m, light grey), wires 1.2 cm at 0.4, 0.75 and 1.1 m; no post within 6 m of a side-road stub (and no wire to it);
+  posts within 15 m of the driveline collide on the ground id, wires never. Build: 15 fences 1213 m, 12088 triangles, 2184 collision, stage 2.178 M drawn; probe creases p99 0.88/0.85, autopilot finish 901.566 s (unchanged).
 - OSM roads (`--osm-roads guide|off`, default off; `osm::fetch_highways`, `osmroads`, `sideroads`, `osm-check`, 2026-11-27): every `highway` way within 80 m
   of the route (one Overpass query per 1 km square, `<cache>/osm/highways_<E>_<N>.json`; Chevron 513 ways, 2.5 MB all). `osm-check` matches the line to
   the way it follows (within 10 m and 30 deg, sticky) every 5 m: raw route against OSM |off| p50 0.61 / p90 1.78 m, fitted line 0.66 / 2.38 (max 4.9),
