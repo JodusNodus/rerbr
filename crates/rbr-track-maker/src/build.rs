@@ -126,6 +126,8 @@ pub struct Input<'a> {
     pub props: Option<&'a props::Input>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
     pub side_roads: &'a [SideRoad],
+    /// Gravel yards, farm drives and dirt tracks (`yards`): their ground triangles take a loose surface id.
+    pub yards: Option<&'a crate::yards::Yards>,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -967,7 +969,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             p[2] -= d;
         }
     }
-    let road: Vec<Triangle> = surface
+    let mut road: Vec<Triangle> = surface
         .triangles
         .iter()
         .map(|t| {
@@ -981,6 +983,26 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         })
         .collect();
     drop(surface);
+    if let Some(yards) = input.yards {
+        // Only the material changes, by the centroid: the ground's faces and seams stay as they were.
+        let (mut count, mut area) = ([0usize; 2], [0.; 2]);
+        for t in ground.iter_mut().chain(road.iter_mut()).filter(|t| t.material == Some(ground_id)) {
+            let c = [0, 1].map(|k| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.);
+            if let Some(id) = yards.surface(c) {
+                t.material = Some(u32::from(id));
+                let k = usize::from(id == crate::yards::DIRT);
+                count[k] += 1;
+                area[k] += ((t.pos[1][0] - t.pos[0][0]) * (t.pos[2][1] - t.pos[0][1])
+                    - (t.pos[2][0] - t.pos[0][0]) * (t.pos[1][1] - t.pos[0][1]))
+                    .abs()
+                    / 2.;
+            }
+        }
+        control.say(&format!(
+            "yards: {} gravel triangles ({:.0} m2), {} dirt ({:.0} m2)",
+            count[0], area[0], count[1], area[1]
+        ));
+    }
     if road.is_empty() {
         return Err("the road band found no ground to follow".into());
     }
@@ -1053,7 +1075,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let listed_rails: Vec<barriers::Drawn> = [false, true]
         .into_iter()
         .map(|yellow| {
-            let ways: Vec<osm::Way> = listed.iter().filter(|(r, _)| r.yellow == yellow).map(|(_, w)| w.clone()).collect();
+            let ways: Vec<osm::Way> =
+                listed.iter().filter(|(r, _)| r.yellow == yellow).map(|(_, w)| w.clone()).collect();
             barriers::build(
                 &ways,
                 input.bare.unwrap_or(input.ground),
@@ -1637,6 +1660,7 @@ mod tests {
             rails: &[],
             props: None,
             side_roads: &[],
+            yards: None,
             road_texture: None,
             road_look: None,
             ground_detail: None,

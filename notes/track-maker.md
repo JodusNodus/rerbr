@@ -325,6 +325,17 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   the deep ones (30-70 cm, km 3, 7.6, 10.8) and banks are there. Nothing changed in the collision. Verges are `ground_surface` 113 = `Grass_Soft_Dry`
   (class grass, mu about 0.63 against tarmac 1.26 and gravel 0.79, `notes/ngp.md`): soft and slow, right for a wet Ardennes verge; gravel yards and
   tracks are grass too (no gravel id beyond the strip).
+- Yards (`--yards osm|off`, default off; `yards.rs`, `osm::fetch_areas`, 2026-11-27): the ground triangles (collision and the band's verge faces
+  with the ground id, never the road's) take a loose surface id by centroid, no geometry added, so creases and steps are the same: tracks
+  (`highway=track`, within half the tagged or default 3.5 m width of the way) `Dirt_Hard_Dry` 133 (mu 0.84, 9 mm), `service` ways (drives, 3 m)
+  and farmyards and closed ways with an unpaved `surface` tag `Gravel_Fine_Shallow_Dry` 17 (mu 0.90 static, 0.75 kinetic, class 1; ids and mu from
+  `tyre-model.md` "The soil's depth"); a `surface` tag on the way decides (gravel/compacted 17, dirt/ground/mud 133, asphalt/paved none), bridges,
+  tunnels and paths give none. Ways come from the `highways_*` cache (no new query); areas are one query per 1 km square,
+  `<cache>/osm/yards_<E>_<N>.json`. Chevron 0.06-13.55 km: 38 strips and only 2 areas within 40 m of the road; 4356 gravel triangles (10172 m2)
+  and 3690 dirt (7614 m2). Junction mouths of tracks are covered by the track's strip (it starts at the OSM node on the road); the
+  drivable side roads keep their tarmac stubs. Probe unchanged (creases p99 0.88/0.85 deg, steps p99 0.2 mm), drive finish 901.57 s against 901.6.
+  The drawn ground is the same (the ortho shows the yards; checked at 2144, 9300, 9751 m). Not done: ortho-pixel yards, damp and wet ids
+  (the ids are the dry ones, as the verges' 113), a gravel detail layer. Farmyard polygons are all gravel, lawn inside them too.
 - Pale verges (2026-11-26): the ortho. Ablation on km 0.8-1.4 at the same camera: without `--ortho` no pale strip; without `--road-texture` or
   `--ground-detail` it stays. The photo's shoulder is sunlit gravel beside the strip: pixels 1-2 m past the paved edge luma 150-190, chroma under
   0.05, a cool cast (188/188/187, 175/176/180), 13 % pale (luma over 150, chroma under 0.2) in the first 0.5 m against 4 % 2 m out, 35 % on the road

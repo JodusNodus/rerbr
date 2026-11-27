@@ -379,8 +379,10 @@ mod tests {
 
     #[test]
     fn a_rail_list_reads_and_a_rail_stands_off_the_strip_on_its_side() {
-        let rails = rails_from_json(r#"{"guardrails":[{"from":10,"to":30,"side":"right","yellow":true},{"from":0,"to":5,"side":"left"}]}"#)
-            .unwrap();
+        let rails = rails_from_json(
+            r#"{"guardrails":[{"from":10,"to":30,"side":"right","yellow":true},{"from":0,"to":5,"side":"left"}]}"#,
+        )
+        .unwrap();
         assert_eq!(rails.len(), 2);
         assert!(rails[0].right && rails[0].yellow && !rails[1].yellow);
         assert!(rails_from_json(r#"{"guardrails":[{"from":9,"to":3,"side":"left"}]}"#).is_err());
