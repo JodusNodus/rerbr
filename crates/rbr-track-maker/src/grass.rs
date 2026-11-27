@@ -264,7 +264,8 @@ const GAP: (f64, f64) = (-1., 0.);
 const BREAK: (f64, f64) = (3., 8.);
 const BREAK_SHARE: f64 = 0.1;
 /// Share of the strips kept in the open and beside rough or mown ground.
-const STRIP_KEEP: f64 = 0.9;
+/// In open pasture the video's verge is short grass: strips there read as scattered dark wedges (v3 at 1.24 km), so few are kept.
+const STRIP_KEEP: f64 = 0.15;
 const STRIP_KEEP_MOWN: f64 = 0.12;
 
 /// One strip of blades: a card `length` metres along `angle` (the direction as the card writer turns, see
