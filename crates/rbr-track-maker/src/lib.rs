@@ -31,6 +31,7 @@ pub mod ditch;
 pub mod edits;
 pub mod geo;
 pub mod gutters;
+pub mod hedgeset;
 pub mod gltf;
 pub mod grass;
 pub mod leaffall;

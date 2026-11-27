@@ -452,6 +452,8 @@ pub struct Models {
     prototypes: HashMap<String, Prototype>,
     /// `--species`: the trees (not the shrubs) are drawn from these instead.
     species: Option<crate::species::Set>,
+    /// `crate::hedgeset`'s sections: their prototypes are drawn like any model's (placed by the caller).
+    hedges: Option<crate::hedgeset::HedgeSet>,
 }
 
 /// Fits the unit space to a node: `x, z` over `-1..1` about its axis (the node's origin), `y` over `0..1` from its lowest
@@ -724,7 +726,7 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
 impl Models {
     /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped.
     pub fn load(assets: &Path, cache: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
-        let mut models = Self { entries: Vec::new(), prototypes: HashMap::new(), species: None };
+        let mut models = Self { entries: Vec::new(), prototypes: HashMap::new(), species: None, hedges: None };
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
             let (p, crown) = load_prototype(assets, cache, key, log)?;
@@ -779,6 +781,15 @@ impl Models {
 
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
         self.prototypes.get(key).or_else(|| self.species.as_ref()?.prototype(key))
+            .or_else(|| self.hedges.as_ref()?.prototype(key))
+    }
+
+    pub fn use_hedges(&mut self, set: crate::hedgeset::HedgeSet) {
+        self.hedges = Some(set);
+    }
+
+    pub fn hedges(&self) -> Option<&crate::hedgeset::HedgeSet> {
+        self.hedges.as_ref()
     }
 
     /// Draws the trees (not the shrubs) from `set`.
@@ -960,7 +971,7 @@ fn quad(x: f32) -> SourcePart {
 /// Two tiny models (a conifer and a broadleaf, 18 m tall, 6 m wide) for tests.
 #[cfg(test)]
 pub(crate) fn synthetic() -> Models {
-    let mut models = Models { entries: Vec::new(), prototypes: HashMap::new(), species: None };
+    let mut models = Models { entries: Vec::new(), prototypes: HashMap::new(), species: None, hedges: None };
     let p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
     models.add(Kind::Conifer, "synthetic/conifer", p.clone());
     models.add(Kind::Broadleaf, "synthetic/broadleaf", p);

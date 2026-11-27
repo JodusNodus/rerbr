@@ -11,7 +11,7 @@ use std::path::Path;
 
 /// Gain on the broadleaf and conifer cards (the generator's colours are natural; the stage is November under cloud, see
 /// `treeset::GRADE_BROADLEAF`).
-pub const GRADE_BROADLEAF: [f32; 3] = [0.30, 0.28, 0.2];
+pub const GRADE_BROADLEAF: [f32; 3] = [0.27, 0.27, 0.2];
 pub const GRADE_CONIFER: [f32; 3] = [0.17, 0.17, 0.13];
 /// Trees with at least this many neighbours (`stand_density`) stand in a wood: the tall narrow forms.
 const WOOD_NEIGHBOURS: usize = 6;
@@ -135,6 +135,10 @@ impl Set {
     /// Models (with the shaded twins).
     pub fn len(&self) -> usize {
         self.models.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.models.is_empty()
     }
 
     /// The species of the tree at `t` and whether it stands in a wood. `neighbours` is the stand's density.

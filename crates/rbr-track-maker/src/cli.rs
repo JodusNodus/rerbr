@@ -33,7 +33,8 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 (fir_tree_01 a, b, c for conifers, tree_small_02 for broadleaves) read from --tree-models DIR (`DIR/<model>/<model>_1k.gltf`
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
-folder. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
+folder. --species DIR (with --trees) draws the trees from generated Ardennes species models instead (`scripts/track-maker/species-trees.py`;
+`DIR/species.json`), by LiDAR kind, height, crown and stand; shrubs are unchanged. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
 ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --road-look FILE (JSON by route metres: `tint`, `sections` with `gain` and `litter`, `markings` of kind edge or centre; see look.rs) makes the road a long texture (40 m before it repeats) with wheel tracks, tar patches, joints and leaf litter, a light gain per section, and paint over the marked stretches (drawn only). --gutters FILE (JSON `gutters`: `from`, `to` route metres, `side` left or right, `width`; see gutters.rs) draws concrete gutters beside the paved edge, flush with it, road surface in the collision, no verge paint there.
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
