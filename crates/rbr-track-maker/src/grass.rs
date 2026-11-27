@@ -58,7 +58,7 @@ const STRAW: Palette = &[
 const WEED: Palette = &[([30., 50., 22.], [70., 104., 44.]), ([36., 56., 24.], [88., 116., 50.])];
 
 /// The video's verge is dull and dark under cloud: the palettes' gain.
-const GAIN: f32 = 0.25;
+const GAIN: f32 = 0.3;
 
 /// A tiny xorshift for the blades' shapes.
 struct Rng(u64);
