@@ -28,6 +28,7 @@ pub mod geo;
 pub mod gltf;
 pub mod lidar;
 pub mod lines;
+pub mod look;
 pub mod ortho;
 pub mod osm;
 pub mod osmroads;

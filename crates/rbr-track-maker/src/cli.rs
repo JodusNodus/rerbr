@@ -13,7 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--osm-roads guide|paved|sideroads|off]
+         [--trees FILE.json --tree-models DIR] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm] [--osm-roads guide|paved|sideroads|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -34,7 +34,7 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
-ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey.
+ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --road-look FILE (JSON by route metres: `tint`, `sections` with `gain` and `litter`, `markings` of kind edge or centre; see look.rs) makes the road a long texture (40 m before it repeats) with wheel tracks, tar patches, joints and leaf litter, a light gain per section, and paint over the marked stretches (drawn only).
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
@@ -116,6 +116,7 @@ struct BuildArgs {
     poles: Option<PathBuf>,
     tree_models: Option<PathBuf>,
     road_texture: Option<PathBuf>,
+    road_look: Option<PathBuf>,
     ground_detail: Option<PathBuf>,
     near_res: Option<f64>,
     paved_width: Option<bool>,
@@ -172,6 +173,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--poles" => a.poles = Some(value.into()),
             "--tree-models" => a.tree_models = Some(value.into()),
             "--road-texture" => a.road_texture = Some(value.into()),
+            "--road-look" => a.road_look = Some(value.into()),
             "--ground-detail" => a.ground_detail = Some(value.into()),
             "--buildings" => a.buildings = Some(value),
             "--barriers" => a.barriers = Some(value),
@@ -507,6 +509,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(other) => return Err(format!("--barriers: osm or off, not {other}")),
     };
+    let road_look = match (&a.road_look, &a.road_texture) {
+        (Some(path), Some(_)) => Some(crate::look::Look::load(path)?),
+        (Some(_), None) => return Err("--road-look needs --road-texture".into()),
+        _ => None,
+    };
     let input = Input {
         line,
         paved,
@@ -520,6 +527,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         ground_grade: Some(ortho::november),
         far_grade: Some(ortho::november_far),
         road_texture: a.road_texture.as_deref(),
+        road_look: road_look.as_ref().map(|l| (l, from)),
         ground_detail: a.ground_detail.as_deref(),
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
         poles: overhead.as_ref(),

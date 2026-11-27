@@ -18,6 +18,7 @@ use crate::buildings;
 use crate::deck;
 use crate::detail;
 use crate::lines;
+use crate::look;
 use crate::osm;
 use crate::osmroads::SideRoad;
 use crate::poles;
@@ -122,6 +123,9 @@ pub struct Input<'a> {
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
+    /// The road's look from the video (needs `road_texture`) and the route metres of `start`: a long texture of wear and
+    /// leaves, a light gain per section, paint over the marked stretches.
+    pub road_look: Option<(&'a crate::look::Look, f64)>,
     /// A folder with `grass_ground` and `rock_ground_02` (Poly Haven, CC0): their detail is drawn over the near
     /// ground's picture, the rock on steep faces (needs `ground_image`); `None` for the picture alone.
     pub ground_detail: Option<&'a Path>,
@@ -408,6 +412,9 @@ impl<'a> Roadside<'a> {
 }
 
 /// Columns across the road ribbon (four intervals) and the metres between its sections.
+/// Material numbers (before they get names) of a road look's variants and its paint.
+const ROAD_VARIANT: usize = 10;
+const ROAD_PAINT: usize = 9;
 const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
@@ -929,9 +936,23 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     let (road_line, shift_line) =
         (Line { width: paved_width, ..line.clone() }, Line { width: paved_shift, ..line.clone() });
-    let mut ribbon = ribbon(&road_line, &shift_line, &grid, road_period);
+    let look = input.road_look.filter(|_| input.road_texture.is_some());
+    // The look's road texture spans road::LONG periods; the stubs share it.
+    let road_period = road_period * if look.is_some() { f64::from(road::LONG) } else { 1. };
+    let ribbon = ribbon(&road_line, &shift_line, &grid, road_period);
+    // The look's route metres on the course: its `from`, the route metre of the start line, and the course's start.
+    let to_arc = |route: f64| route - look.map_or(0., |l| l.1) + input.start - from;
+    // Each ribbon section's material: (light gain step, leaf level), a section being RIBBON_STEP long.
+    let per_section = (RIBBON_COLUMNS - 1) * 2;
+    let keys: Vec<(i32, usize)> = match look {
+        Some((l, route_from)) => (0..ribbon.len() / per_section)
+            .map(|i| l.variant(i as f64 * RIBBON_STEP + route_from - input.start + from))
+            .collect(),
+        None => Vec::new(),
+    };
+    let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
+    // Side-road stubs: drawn apart from the ribbon (the look keys the ribbon by section index), with the road's material.
     let stubs = sideroads::build(input.side_roads, &line, &grid, road_period, road_id);
-    ribbon.extend(stubs.drawn.iter().copied());
     // Bridges: slabs and parapets; the parapets join the collision.
     let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
     let overhead = input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id));
@@ -1021,15 +1042,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         Some(out)
     };
     let (road_open, ground_open, coarse_open) = (open(&road), open(&ground), open(&coarse));
-    let drawn = [
-        (0, 0, ribbon.iter()),
+    // The ribbon of a road look is split by section into its variants' materials (ROAD_VARIANT + index), the paint apart.
+    let mut variants = BTreeMap::<(i32, usize), Vec<Triangle>>::new();
+    for (i, chunk) in ribbon.chunks(per_section).enumerate().filter(|_| look.is_some()) {
+        variants.entry(keys[i.min(keys.len() - 1)]).or_default().extend_from_slice(chunk);
+    }
+    let mut drawn = vec![(0, 0, if look.is_some() { [].iter() } else { ribbon.iter() }), (0, 0, stubs.drawn.iter())];
+    drawn.extend(variants.values().enumerate().map(|(k, t)| (ROAD_VARIANT + k, 0, t.iter())));
+    drawn.extend([
+        (ROAD_PAINT, 0, marks.iter()),
         (1, 0, road_open.as_deref().unwrap_or(&road).iter()),
         (1, 0, ground_open.as_deref().unwrap_or(&ground).iter()),
         (1, 0, coarse_open.as_deref().unwrap_or(&coarse).iter()),
         (2, 0, deck_drawn.iter()),
         (1, 1, vista.iter()),
         (1, 2, far_ring.iter()),
-    ];
+    ]);
     for (material, ring, triangles) in drawn {
         let size = rings(options.near_per_pixel)[ring].0;
         for t in triangles {
@@ -1072,10 +1100,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let measured =
                     input.ground_image.and_then(|(image, _)| road_colour(&line, image, options.near_per_pixel));
                 let seen = measured.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
-                let target = seen.map(|c| c * road::DAMP);
+                let tint = look.map_or([1.; 3], |l| l.0.tint);
+                let target = [0, 1, 2].map(|k| seen[k] * road::DAMP * tint[k]);
                 control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));
                 road_tint = Some(target);
-                (road::texture(dir, target)?, true)
+                match look {
+                    Some(_) => (road::texture_long(dir, target, look::Look::values((0, 0)).1 as f32)?, true),
+                    None => (road::texture(dir, target)?, true),
+                }
             }
             _ => (textures::flat(colour), false),
         };
@@ -1091,6 +1123,28 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         materials::section_with(&mut sections, &name, &texture, transparent, &extras);
         names.push(name);
     }
+    // The look's materials: the road's variants (a light gain over one of two leaf levels' textures) and the paint.
+    let mut extra_names = HashMap::<usize, String>::new();
+    if let (Some((_, _)), Some(dir), Some(target)) = (look, input.road_texture, road_tint) {
+        let mut by_level = HashMap::<usize, String>::new();
+        for (k, key) in variants.keys().enumerate() {
+            let (gain, litter) = look::Look::values(*key);
+            if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
+                slot.insert(bank.put(road::texture_long(dir, target, litter as f32)?, "dds")?);
+            }
+            let name = format!("tm\\r{k}");
+            let light = materials::Extras { light: Some([gain as f32; 2]), ..Default::default() };
+            materials::section_with(&mut sections, &name, &by_level[&key.1], true, &light);
+            names.push(name.clone());
+            extra_names.insert(ROAD_VARIANT + k, name);
+        }
+        if !marks.is_empty() {
+            let texture = bank.put(road::paint(), "dds")?;
+            materials::section_with(&mut sections, "tm\\paint", &texture, true, &materials::Extras::default());
+            names.push("tm\\paint".to_owned());
+            extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
+        }
+    }
     let detail_names = match &detail {
         Some(d) => Some(d.put(&mut bank)?),
         None => None,
@@ -1098,7 +1152,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let mut ground_images = 0;
     for ((ring, material, cell), builder) in &tiles {
         control.check()?;
-        let mut name = &names[*material];
+        let mut name = extra_names.get(material).unwrap_or(&names[*material]);
         let own;
         if let (1, Some((image, _))) = (material, input.ground_image) {
             let size = rings(options.near_per_pixel)[*ring].0;
@@ -1296,6 +1350,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if let Some(tint) = road_tint {
         provenance["road_texture_tint"] = serde_json::json!(tint);
     }
+    if let Some((l, _)) = look {
+        provenance["road_look"] = serde_json::json!({"sections": l.sections.len(), "markings": l.markings.len(), "variants": variants.len(), "paint_triangles": marks.len()});
+    }
     ini::write_provenance(folder, BUILD_FILE, &provenance)?;
     control.say("validating BTB collision cells");
     let stats = check_cells(folder)?;
@@ -1422,6 +1479,7 @@ mod tests {
             barriers: None,
             side_roads: &[],
             road_texture: None,
+            road_look: None,
             ground_detail: None,
             ground_grade: None,
             far_grade: None,
