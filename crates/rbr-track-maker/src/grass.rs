@@ -257,12 +257,12 @@ const STRIP_STRETCH: f32 = 6.;
 const STRIP_BLADES: usize = 800;
 /// The rows of strips: metres outside the paved edge (from, to) and heights (low, high). Near rows are low.
 const ROWS: [((f64, f64), (f64, f64)); 3] =
-    [((0.8, 1.2), (0.3, 0.5)), ((1.4, 1.9), (0.4, 0.65)), ((2.1, 2.6), (0.5, 0.8))];
+    [((0.8, 1.2), (0.28, 0.42)), ((1.4, 1.9), (0.32, 0.5)), ((2.1, 2.6), (0.36, 0.58))];
 /// Strip lengths (m) and the gaps between them: mostly short, one in eight a long break.
-const STRIP_LENGTH: (f64, f64) = (2.5, 4.);
-const GAP: (f64, f64) = (0., 0.5);
+const STRIP_LENGTH: (f64, f64) = (1.8, 4.);
+const GAP: (f64, f64) = (-1., 0.);
 const BREAK: (f64, f64) = (3., 8.);
-const BREAK_SHARE: f64 = 0.12;
+const BREAK_SHARE: f64 = 0.1;
 /// Share of the strips kept in the open and beside rough or mown ground.
 const STRIP_KEEP: f64 = 0.9;
 const STRIP_KEEP_MOWN: f64 = 0.12;
@@ -285,13 +285,24 @@ fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
     let mut canvas = vec![[0f32; 4]; big * big];
     let side = big as f32;
     let mut rng = Rng(0x2545_F491_4F6C_DD1D ^ (seed << 8));
-    for _ in 0..STRIP_BLADES {
+    // Clumps: a few random bumps across the strip raise and lower the blades; the outer quarter fades in.
+    let bumps: Vec<(f32, f32, f32)> =
+        (0..6).map(|_| (rng.range(0., 1.), rng.range(0.05, 0.15), rng.range(0.5, 1.))).collect();
+    for _ in 0..STRIP_BLADES * 2 {
+        let x = rng.range(0.02, 0.98);
+        let edge = (x.min(1. - x) / 0.35).min(1.);
+        let ramp = 0.08 + 0.92 * edge;
+        if rng.next() > ramp.max(0.15) {
+            continue;
+        }
+        let clump = 0.45 + bumps.iter().map(|&(c, w, h)| h * (-((x - c) / w).powi(2)).exp()).sum::<f32>().min(0.55);
         let palette = if rng.next() < share { main } else { other };
         let (dark, light) = palette[(rng.next() * palette.len() as f32) as usize % palette.len()];
-        let base = [rng.range(0.02, 0.98) * side, side * rng.range(0.99, 1.0)];
-        // Dead stalks are tall and thin, blades shorter and ragged against the top.
-        let stalk = rng.next() < 0.15;
-        let length = side * if stalk { rng.range(0.8, 1.0) } else { rng.range(0.4, 0.9) };
+        let base = [x * side, side * rng.range(0.99, 1.0)];
+        // Dead stalks stand above the rest, blades are ragged against the top.
+        let stalk = rng.next() < 0.08;
+        let length = side * ramp * clump * if stalk { rng.range(0.9, 1.15) } else { rng.range(0.3, 1.0) };
+        let length = length.min(side * 0.98);
         let lean = rng.range(-0.12, 0.12) * length / STRIP_STRETCH;
         let bend = rng.range(-0.2, 0.2) * length / STRIP_STRETCH;
         let half = rng.range(0.6, 1.3) * STRIP_SS as f32 * if stalk { 0.6 } else { 1. };
@@ -301,7 +312,7 @@ fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
             let x = base[0] + lean * t + bend * t * t;
             let y = base[1] - length * t;
             let r = (half * (1. - t * 0.85)).max(1.);
-            let colour: Vec<f32> = (0..3).map(|i| (dark[i] + (light[i] - dark[i]) * t.sqrt()) * GAIN * 0.8).collect();
+            let colour: Vec<f32> = (0..3).map(|i| (dark[i] + (light[i] - dark[i]) * t.sqrt()) * GAIN * 0.62).collect();
             for dy in -2i32..=2 {
                 for dx in -(r as i32)..=(r as i32) {
                     let (px, py) = ((x as i32 + dx), (y as i32 + dy));
@@ -364,20 +375,23 @@ pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
                 let length = STRIP_LENGTH.0 + unit(h, 0) * (STRIP_LENGTH.1 - STRIP_LENGTH.0);
                 let span = ((length / 0.5).round() as usize).max(1);
                 let gap = if unit(h, 16) < BREAK_SHARE { BREAK } else { GAP };
-                let step = span + ((gap.0 + unit(h, 24) * (gap.1 - gap.0)) / 0.5).round() as usize;
+                let step =
+                    (span as isize + ((gap.0 + unit(h, 24) * (gap.1 - gap.0)) / 0.5).round() as isize).max(1) as usize;
                 let last = (i + span).min(stations.len() - 1);
                 let run = &stations[i..=last];
-                i += step.max(1);
+                i += step;
                 if run.len() < 2 || run.iter().any(|st| !st.paint[side]) {
                     continue;
                 }
                 let offset = near + unit(h, 32) * (far - near);
-                let at = |st: &Station| {
+                // Each end has its own offset, so the strip stands a little oblique to the road (up to about 0.6 m across).
+                let at = |st: &Station, offset: f64| {
                     let extent = if side == 0 { st.left } else { st.right };
                     let t = sign * (extent + offset);
                     [st.centre[0] + st.normal[0] * t, st.centre[1] + st.normal[1] * t]
                 };
-                let (a, b) = (at(&run[0]), at(&run[run.len() - 1]));
+                let (oa, ob) = (offset + (unit(h, 4) - 0.5) * 0.6, offset + (unit(h, 12) - 0.5) * 0.6);
+                let (a, b) = (at(&run[0], oa), at(&run[run.len() - 1], ob));
                 let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
                 let chord = (b[0] - a[0]).hypot(b[1] - a[1]);
                 if chord < 0.8 {
@@ -407,7 +421,7 @@ pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
                         1.
                     };
                 out.push(Strip {
-                    model: usize::from(unit(h, 8) >= 0.75),
+                    model: usize::from(unit(h, 8) >= 0.82),
                     position: [mid[0], mid[1], z - 0.08],
                     length: chord,
                     height,
@@ -493,8 +507,8 @@ mod tests {
         assert!(strips.len() > 100, "{}", strips.len());
         for s in &strips {
             let off = s.position[1].abs();
-            assert!((3.8 - 1e-9..=5.6 + 1e-9).contains(&off), "{off}");
-            assert!(s.length > 0.8 && s.length < 4.1 && s.height >= 0.3);
+            assert!((3.5 - 1e-9..=5.9 + 1e-9).contains(&off), "{off}");
+            assert!(s.length > 0.8 && s.length < 4.2 && s.height >= 0.28);
             // The left side (positive normal) has none along the gutter's arc 100-200 m.
             assert!(!(s.position[1] > 0. && (101.0..199.0).contains(&s.position[0])), "{:?}", s.position);
         }
