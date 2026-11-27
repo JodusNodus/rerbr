@@ -216,10 +216,7 @@ mod tests {
             "remove": [{"e": 10, "n": 20, "r": 3}, {"e": 0, "n": 0, "r": 1, "what": ["trees"]}]
         }"#;
         let edits = Edits::from_json(text).unwrap();
-        assert_eq!(
-            edits.props[0].kind,
-            Kind::Sign { shape: Shape::Round, plate: Plate::Blue, symbol: Symbol::Bar }
-        );
+        assert_eq!(edits.props[0].kind, Kind::Sign { shape: Shape::Round, plate: Plate::Blue, symbol: Symbol::Bar });
         assert_eq!(edits.props[1].kind, Kind::Bales { count: 6, pyramid: false, wrap: Wrap::Green });
         assert_eq!(edits.props[2].yaw, 0.);
         assert_eq!(edits.remove[0].what, Class::all());
