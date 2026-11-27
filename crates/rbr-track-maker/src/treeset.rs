@@ -112,7 +112,9 @@ const NEAT_MODELS: [usize; 3] = [0, 1, 3];
 /// LiDAR height gave stepped tops and 2-3 m walls in front of the houses, sweep of 2026-11-27 at s 7000 and 13000).
 const NEAT_HEIGHT: (f64, f64) = (1.2, 1.7);
 const NEAT_RUN: f64 = 25.;
-pub const NEAT_REACH: f64 = 25.;
+/// Only hedges this close to a house are trimmed (25 m boxed the roadside hedges on the banks at s 13000, sweep 4: the
+/// video has shaggy shrubs there; the trimmed ones at s 7000 stand within 10 m).
+pub const NEAT_REACH: f64 = 12.;
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
 /// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
