@@ -53,7 +53,8 @@ props-index scans DIR (the props library: Poly Haven, Kenney and OpenGameArt fol
 
 osm-check writes the fitted line's offset to OSM's highway centre line (and the raw route's, and the LiDAR paved strip's middle) every 5 m as DIR/offsets.csv with ways.csv, fitted.csv and stubs.csv for scripts/osm-overlay.py, and prints the distributions, the places where they disagree and OSM's bridge, width and surface tags along the route.
 
-  rbr-track-maker poles --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
+  rbr-track-maker poles --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M] [--picc DIR [--picc-bare M]]
+  rbr-track-maker picc --picc DIR --out FILE.json [--route ROUTE.geojson --to KM [--from KM]]
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
          [--road-half-width M] [--shrub-reach M] [--smooth M]
 
@@ -65,7 +66,10 @@ from the returns under the trees' 3 m) are found within --shrub-reach M (default
 
 poles finds utility poles (columns of unclassified returns), high-voltage pylons and their wires (class 15) within
 --half-width M (default 300) of the route and writes them as JSON; `build --poles FILE` draws poles with three wires a span,
-pylons and wires, and gives the poles within 15 m of the road collision. Poles on the paved strip are dropped.";
+pylons and wires, and gives the poles within 15 m of the road collision. Poles on the paved strip are dropped. poles --picc DIR
+(PICC layer files from scripts/picc-fetch.py, SPW, CC BY 4.0) adds the survey's poles that no column of returns gave, where a
+non-vegetation return at least 4 m high stands within 1.5 m of them (--picc-bare M: also those with none, M m high). picc writes DIR's poles, pylons, isolated trees, hedges, fences,
+walls and banks as one bake JSON (with --route, also `fence_runs` in the --fences list's form).";
 
 /// The zoom of the vista's terrain: 6 m pixels at Chevron, finer than its cells.
 const VISTA_ZOOM: u8 = 13;
@@ -95,6 +99,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("build") => build_command(args),
         Some("trees") => trees_command(args),
         Some("poles") => poles_command(args),
+        Some("picc") => picc_command(args),
         Some("osm-check") => osm_check_command(args),
         Some("props-index") => crate::propindex::command(args),
         Some("locate") => crate::locate::command(args),
@@ -125,6 +130,8 @@ struct BuildArgs {
     title: Option<String>,
     trees: Option<PathBuf>,
     poles: Option<PathBuf>,
+    picc: Option<PathBuf>,
+    picc_bare: Option<f64>,
     tree_models: Option<PathBuf>,
     props_index: Option<PathBuf>,
     species: Option<PathBuf>,
@@ -202,6 +209,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--title" => a.title = Some(value),
             "--trees" => a.trees = Some(value.into()),
             "--poles" => a.poles = Some(value.into()),
+            "--picc" => a.picc = Some(value.into()),
+            "--picc-bare" => a.picc_bare = Some(number(&value)?),
             "--tree-models" => a.tree_models = Some(value.into()),
             "--props-index" => a.props_index = Some(value.into()),
             "--species" => a.species = Some(value.into()),
@@ -1000,7 +1009,14 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
     let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
-    let set = poles::place(&laz_tiles(&dir)?, &line, a.half_width.unwrap_or(300.), None, &|m| eprintln!("{m}"))?;
+    // --picc DIR: the survey's poles stand where the columns found none (`poles::detect`).
+    let anchors = match &a.picc {
+        Some(dir) => crate::picc::read(dir)?.poles,
+        None => Vec::new(),
+    };
+    let mut set =
+        poles::place(&laz_tiles(&dir)?, &line, a.half_width.unwrap_or(300.), poles::Survey { at: &anchors, bare: a.picc_bare }, None, &|m| eprintln!("{m}"))?;
+    set.credit = (!anchors.is_empty()).then(|| crate::picc::CREDIT.to_string());
     let spans = poles::link(&set.poles);
     eprintln!(
         "{} poles in {} spans, {} pylons, {} high-voltage wires",
@@ -1011,6 +1027,38 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     );
     let json = serde_json::to_string(&poles::to_json(&set)).map_err(|e| e.to_string())?;
     std::fs::write(&out, json).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// `picc`: the PICC layers in `--picc DIR` as one bake JSON, and with `--route` the fences beside the line as `--fences` runs.
+fn picc_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let a = parse(args)?;
+    let (dir, out) = (a.picc.ok_or("--picc required")?, a.out.ok_or("--out required")?);
+    let data = crate::picc::read(&dir)?;
+    eprintln!(
+        "{} poles, {} pylons, {} trees, {} hedges, {} fences, {} walls, {} bank tops, {} bank feet",
+        data.poles.len(),
+        data.pylons.len(),
+        data.trees.len(),
+        data.hedges.len(),
+        data.fences.len(),
+        data.walls.len(),
+        data.bank_tops.len(),
+        data.bank_feet.len()
+    );
+    let mut json = crate::picc::to_json(&data);
+    if let Some(route) = a.route {
+        let to_km = a.to.ok_or("--to required with --route")?;
+        let (_, full) = read_route(&route, a.from.unwrap_or(0.), to_km, 4.5, a.smooth.unwrap_or(2.))?;
+        let line: Vec<[f64; 2]> = full.points.iter().map(|p| [p[0], p[1]]).collect();
+        let runs = crate::picc::fence_runs(&data.fences, &line, 3., 15.);
+        eprintln!("{} fence runs, {:.0} m", runs.len(), runs.iter().map(|r| r.1 - r.0).sum::<f64>());
+        json["fence_runs"] = runs
+            .iter()
+            .map(|r| serde_json::json!({ "from": r.0, "to": r.1, "side": if r.2 > 0 { "left" } else { "right" }, "posts": "wood" }))
+            .collect();
+    }
+    std::fs::write(&out, serde_json::to_string(&json).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("{}: {e}", out.display()))
 }
 
 /// `osm-check`: the fitted line against OSM's highways and the LiDAR's paved strip every 5 m, as CSV and a summary.
