@@ -1382,7 +1382,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .then(|| Grid::new(collision.iter().copied().chain(&coarse).collect(), 4.));
     // Side-road stubs: drawn apart from the ribbon (the look keys the ribbon by section index), with the road's material.
     let stubs = match &far_grid {
-        Some(g) if !input.side_roads.is_empty() => sideroads::build(input.side_roads, &line, g, road_period, road_id),
+        Some(g) if !input.side_roads.is_empty() => sideroads::build(input.side_roads, &road_line, g, road_period, road_id),
         _ => sideroads::Drawn::default(),
     };
     // Unpaved tracks: drawn only, on the same ground.

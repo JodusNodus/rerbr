@@ -14,6 +14,8 @@ const OVERLAP: f64 = 0.6;
 /// The first metre of a stub is sunk under the stage road's own ribbon, so the two never z-fight.
 const SINK: f64 = 1.;
 /// A branch lies this far under the road it leaves where the two overlap, metres.
+/// Most a flank runs back from the start to the stage road's edge, metres.
+const BACK: f64 = 8.;
 const BRANCH_DROP: f64 = 0.008;
 
 /// Each side grows by [`FLARE`] metres at the mouth, back to nothing over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow
@@ -48,10 +50,26 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             line.points[i][2]
         };
         let mut z = hint;
-        let mut points = Vec::with_capacity(r.points.len());
+        let heading = {
+            let (a, b) = (r.points[0], r.points[r.points.len().min(4) - 1]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        };
+        let half = r.width / 2. + FLARE + r.shift.abs();
+        // Rows behind the start, enough for each flank to reach the stage road's edge.
+        let back: Vec<[f64; 2]> = if r.branch {
+            Vec::new()
+        } else {
+            let run = [-half, 0., half].map(|o| flank_reach(start, heading, o, line)).into_iter().fold(0., f64::max);
+            (1..=run.ceil() as usize + 1)
+                .rev()
+                .map(|k| [start[0] - heading[0] * k as f64, start[1] - heading[1] * k as f64])
+                .collect()
+        };
+        let mut points = Vec::with_capacity(r.points.len() + back.len());
         // A road that runs out of ground ends at the drawn world's edge, not in the middle of a field: no narrowing.
         let mut ended = false;
-        for p in &r.points {
+        for p in back.iter().chain(&r.points) {
             match grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 1.5) {
                 Some((h, _)) => {
                     z = h;
@@ -63,7 +81,7 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
                 }
             }
         }
-        if points.len() < 6 {
+        if points.len() < 6 + back.len() {
             continue;
         }
         built.extend(points.iter().step_by(4));
@@ -71,7 +89,7 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
         let n = points.len();
         let width = (0..n)
             .map(|i| {
-                let from_start = i as f64;
+                let from_start = i.saturating_sub(back.len()) as f64;
                 let to_end = (n - 1 - i) as f64;
                 let flare = FLARE * (1. - from_start / FLARE_LENGTH).max(0.);
                 let t = if r.open || ended { 0. } else { (1. - to_end / TAPER_LENGTH).max(0.) };
@@ -81,6 +99,10 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
         let centre = Line::new(points, width);
         let shift = Line { width: vec![r.shift; centre.points.len()], ..centre.clone() };
         let mut triangles = ribbon(&centre, &shift, grid, period);
+        if !back.is_empty() {
+            clip_start(&mut triangles, start, heading, line, grid);
+        }
+        settle(&mut triangles, grid);
         let d = {
             let (a, b) = (centre.points[0], centre.points[1]);
             let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
@@ -107,7 +129,7 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
                     d(a).total_cmp(&d(b))
                 })
                 .unwrap_or(0);
-            if nearest >= r.solid {
+            if nearest >= r.solid + back.len() {
                 continue;
             }
             // The collision starts at the stage road's edge: the first stretch lies under the road's own surface.
@@ -129,4 +151,68 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
         out.by_road.push((start, triangles));
     }
     out
+}
+
+/// The run of an oblique mouth's flank at offset `o` (left of the way) back from its start along `d` until it meets the
+/// stage road's paved strip (inside it by [`OVERLAP`]), at most [`BACK`] metres: the side road's own edge goes on to the
+/// stage road's edge instead of ending in a square cut with a corner on the verge.
+fn flank_reach(start: [f64; 2], d: [f64; 2], o: f64, line: &Line) -> f64 {
+    let at = |k: f64| [start[0] - d[1] * o - d[0] * k, start[1] + d[0] * o - d[1] * k];
+    let inside = |q: [f64; 2]| {
+        let (s, dist) = rbr_btb_writer::road::project(line, [q[0], q[1], 0.]);
+        dist <= line.width_along(s) / 2. - OVERLAP
+    };
+    (0..=(BACK / 0.25) as usize).map(|k| k as f64 * 0.25).find(|&k| inside(at(k))).unwrap_or(BACK)
+}
+
+/// Vertices behind the start run no further back than their flank's meeting with the stage road's edge.
+fn clip_start(triangles: &mut [Triangle], start: [f64; 2], d: [f64; 2], line: &Line, grid: &Grid) {
+    for p in triangles.iter_mut().flat_map(|t| t.pos.iter_mut()) {
+        let (x, y) = (p[0] - start[0], p[1] - start[1]);
+        let (a, o) = (x * d[0] + y * d[1], -x * d[1] + y * d[0]);
+        let reach = flank_reach(start, d, o, line);
+        if -a > reach {
+            let q = [start[0] - d[1] * o - d[0] * reach, start[1] + d[0] * o - d[1] * reach];
+            let z = grid.ground(q[0], q[1], p[2]).map_or(p[2], |(h, _)| h + RIBBON_LIFT);
+            *p = [q[0], q[1], z];
+        }
+    }
+}
+
+/// Where the ground between a ribbon's vertices rises over the ribbon (a crease the five columns and the metre rows miss; at
+/// a mouth, 3-10 cm) it shows through as patches of ground: each vertex goes up by the most the ground stands over a
+/// triangle it belongs to, found on a lattice of points in each, the corners staying shared.
+fn settle(triangles: &mut [Triangle], grid: &Grid) {
+    const LATTICE: usize = 4;
+    let key = |p: &[f64; 3]| [p[0], p[1]].map(|v| (v * 1000.).round() as i64);
+    for _ in 0..2 {
+        let mut up: std::collections::HashMap<[i64; 2], f64> = std::collections::HashMap::new();
+        for t in triangles.iter() {
+            let mut over = 0f64;
+            for i in 0..=LATTICE {
+                for j in 0..=LATTICE - i {
+                    let w = [i, j, LATTICE - i - j].map(|v| v as f64 / LATTICE as f64);
+                    let p: [f64; 3] = std::array::from_fn(|k| (0..3).map(|c| t.pos[c][k] * w[c]).sum());
+                    let above = grid
+                        .hits(p[0], p[1])
+                        .into_iter()
+                        .filter(|(h, g)| g.normal()[2].abs() > 0.3 && (h - p[2]).abs() < 0.3)
+                        .map(|(h, _)| h - p[2])
+                        .fold(0., f64::max);
+                    over = over.max(above);
+                }
+            }
+            if over > 0. {
+                for p in &t.pos {
+                    let e = up.entry(key(p)).or_insert(0.);
+                    *e = e.max(over + 0.005);
+                }
+            }
+        }
+        for p in triangles.iter_mut().flat_map(|t| t.pos.iter_mut()) {
+            if let Some(d) = up.get(&key(p)) {
+                p[2] += d;
+            }
+        }
+    }
 }
