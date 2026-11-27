@@ -56,6 +56,24 @@ pub const COARSE_EDGE: f64 = 0.5;
 /// Trees this tall (m) take the broadest model (but for one in [`BIG_OTHER`]): a field oak is not a sapling model.
 pub const BIG_TREE: f64 = 9.;
 const BIG_OTHER: u64 = 5;
+/// The forest edge (trees within `EDGE_REACH` of the road drawn as cards): the crowns tile the canopy, so the edge read as one
+/// curtain. Each card is narrowed by a share in `EDGE_WIDTH` (its own, from its position) so sky and dark show between
+/// crowns, and `EDGE_THIN` of the understorey fill there is left out, so trunks show under the crowns.
+pub const EDGE_REACH: f64 = 16.;
+pub const EDGE_WIDTH: (f64, f64) = (0.62, 1.);
+pub const EDGE_THIN: f64 = 0.35;
+
+/// Whether the edge keeps the understorey fill shrub `t` (anything else is kept).
+pub fn edge_keeps(t: &TreePlacement) -> bool {
+    !(t.kind == Kind::Shrub && t.fill) || ((hash(t.e + 0.37, t.n) >> 40) as f64 / 16_777_216.) >= EDGE_THIN
+}
+
+/// A card tree of the forest edge narrowed ([`EDGE_WIDTH`]).
+pub fn edge_narrow(tree: &mut Placed) {
+    let share = (hash(tree.position[0], tree.position[1] + 0.61) >> 40) as f64 / 16_777_216.;
+    tree.width *= EDGE_WIDTH.0 + (EDGE_WIDTH.1 - EDGE_WIDTH.0) * share;
+}
+
 /// A shrub's: bushes are wider than their model.
 pub const SHRUB_WIDTH_RANGE: (f64, f64) = (0.8, 2.);
 /// A shrub is drawn this much taller than its highest return, at most [`SHRUB_MAX_HEIGHT`]: leaf-off flights miss the twigs
