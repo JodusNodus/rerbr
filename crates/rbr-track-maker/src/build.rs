@@ -547,6 +547,9 @@ const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
 pub(crate) const RIBBON_LIFT: f64 = 0.02;
+/// Points between two ribbon columns at which the surface is probed, and the most a column is lifted to clear it, metres.
+const RIBBON_PROBES: usize = 6;
+const RIBBON_MAX_LIFT: f64 = 0.1;
 /// How much of the local radius the inner half width may take, as `remesh` has it.
 const INSIDE: f64 = 0.75;
 
@@ -648,12 +651,31 @@ pub(crate) fn ribbon_with(
                 }
             });
             let z = found.map_or(z, |(h, _)| h);
-            row[c] = ([p[0], p[1], z + RIBBON_LIFT], up);
+            row[c] = ([p[0], p[1], z], up);
             z
         };
         let z = at_column(middle, centre[2]);
         (middle + 1..columns).fold(z, |z, c| at_column(c, z));
         (0..middle).rev().fold(z, |z, c| at_column(c, z));
+        // The collision band's columns lie closer than these, so its crown or a crease between two of them can rise over
+        // their chord and show through as a stripe (Chevron km 3.0, the line at the lane's edge): both are lifted by
+        // the most the surface rises over it.
+        let mut lift = vec![0f64; columns];
+        for c in 0..columns - 1 {
+            let (a, b) = (row[c].0, row[c + 1].0);
+            for k in 1..RIBBON_PROBES {
+                let t = k as f64 / RIBBON_PROBES as f64;
+                let chord = a[2] + (b[2] - a[2]) * t;
+                let above = grid
+                    .ground(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, chord)
+                    .filter(|(h, _)| (h - chord).abs() < 0.6)
+                    .map_or(0., |(h, _)| (h - chord).clamp(0., RIBBON_MAX_LIFT));
+                (lift[c], lift[c + 1]) = (lift[c].max(above), lift[c + 1].max(above));
+            }
+        }
+        for (v, lift) in row.iter_mut().zip(lift) {
+            v.0[2] += RIBBON_LIFT + lift;
+        }
         rows.push((s, row, us));
     }
     let mut out = Vec::with_capacity((n - 1) * (columns - 1) * 2);
