@@ -1850,7 +1850,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
         );
         control.say(&format!(
-            "near models: {} trees drawn as cards, their model reaching into the road's clear zone",
+            "near models: {} of {} placed trees; {} more drawn as cards, their model reaching into the road's clear zone",
+            placed.iter().filter(|p| !p.model.ends_with("~cards")).count(),
+            placed.len(),
             bare_near.get()
         ));
         let written = shared_trees::write(
