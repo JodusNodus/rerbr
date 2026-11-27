@@ -11,20 +11,26 @@ pub const ROAD_CLEARANCE: f64 = 0.5;
 /// A low-voltage wire's sag is `span² / SAG`, at most [`MAX_SAG`] metres.
 const SAG: f64 = 1800.;
 const MAX_SAG: f64 = 3.;
-/// Radii (m): pole at its foot and top, low-voltage wire (a 4 cm bundle: 7 cm read as black tubes overhead in the
+/// Radii (m): pole at its foot and top (a wooden low-voltage pole is 0.18-0.25 m across at the base), low-voltage wire (a 4 cm bundle: 7 cm read as black tubes overhead in the
 /// compare sheets, the video's are thin lines), high-voltage wire.
-const FOOT: f64 = 0.17;
-const TOP: f64 = 0.11;
-const WIRE: f64 = 0.02;
+const FOOT: f64 = 0.11;
+const TOP: f64 = 0.07;
+const WIRE: f64 = 0.016;
+/// A concrete pole's radii at its foot and top.
+const CONCRETE: (f64, f64) = (0.14, 0.09);
 const HV_WIRE: f64 = 0.04;
 /// The wires hang this far (m) under the pole's top and this far to either side of it.
 const DROP: f64 = 0.3;
 const OFFSET: f64 = 0.7;
+/// An insulator's radius and height (m), on the cross-arm under each outer wire.
+const INSULATOR: (f64, f64) = (0.035, 0.14);
 
 /// The drawn faces by material (pole, steel, wire) and the collision faces.
 #[derive(Default)]
 pub struct Drawn {
     pub pole: Vec<Triangle>,
+    /// Concrete poles: a quarter of them, grey and stouter.
+    pub concrete: Vec<Triangle>,
     pub steel: Vec<Triangle>,
     pub wire: Vec<Triangle>,
     pub collision: Vec<Triangle>,
@@ -104,8 +110,14 @@ fn catenary(out: &mut Vec<Triangle>, a: P, b: P, sag: f64, radius: f64) {
     }
 }
 
-fn pole_faces(out: &mut Vec<Triangle>, foot: P, height: f64, capped: bool, material: Option<u32>) {
-    tube(out, foot, add(foot, [0., 0., height]), FOOT, TOP, 8, capped, material);
+/// Whether the pole at this place is concrete (a hash of its coordinates).
+fn is_concrete(pole: &Pole) -> bool {
+    ((pole.e * 7.3 + pole.n * 13.1).abs() as u64).wrapping_mul(2_654_435_761) >> 7 & 3 == 0
+}
+
+fn pole_faces(out: &mut Vec<Triangle>, foot: P, height: f64, capped: bool, concrete: bool, material: Option<u32>) {
+    let (foot_r, top_r) = if concrete { (CONCRETE.0, CONCRETE.1) } else { (FOOT, TOP) };
+    tube(out, foot, add(foot, [0., 0., height]), foot_r, top_r, 8, capped, material);
 }
 
 /// Poles, spans and pylons of `set` on `ground` (the stage's, EPSG:3812 frame). `clear(e, n)` is the distance of a point
@@ -146,9 +158,17 @@ pub fn build(
     }
     for (i, (pole, z)) in poles.iter().enumerate() {
         let foot = [pole.e, pole.n, z - 0.2];
-        pole_faces(&mut out.pole, foot, pole.height + 0.2, false, None);
+        let concrete = is_concrete(pole);
+        pole_faces(
+            if concrete { &mut out.concrete } else { &mut out.pole },
+            foot,
+            pole.height + 0.2,
+            false,
+            concrete,
+            None,
+        );
         if reach(pole.e, pole.n) <= COLLIDE_REACH {
-            pole_faces(&mut out.collision, foot, pole.height + 0.2, true, Some(wall));
+            pole_faces(&mut out.collision, foot, pole.height + 0.2, true, concrete, Some(wall));
         }
         let t = if tangent[i][0].hypot(tangent[i][1]) > 1e-6 { tangent[i] } else { [1., 0.] };
         let l = t[0].hypot(t[1]);
@@ -158,12 +178,18 @@ pub fn build(
             &mut out.pole,
             sub(arm, scale(side, OFFSET + 0.2)),
             add(arm, scale(side, OFFSET + 0.2)),
-            0.05,
-            0.05,
+            0.04,
+            0.04,
             4,
             false,
             None,
         );
+        for k in [-1., 1.] {
+            let base = add(arm, scale(side, k * OFFSET));
+            tube(&mut out.steel, base, add(base, [0., 0., INSULATOR.1]), INSULATOR.0, INSULATOR.0 * 0.6, 6, true, None);
+        }
+        let head = [pole.e, pole.n, z + pole.height];
+        tube(&mut out.steel, head, add(head, [0., 0., INSULATOR.1]), INSULATOR.0, INSULATOR.0 * 0.6, 6, true, None);
     }
     let attach = |i: usize, k: usize| {
         let t = tangent[i];
@@ -172,9 +198,9 @@ pub fn build(
         let side = [-t[1] / l, t[0] / l, 0.];
         let p = top(i);
         match k {
-            0 => p,
-            1 => add(sub(p, [0., 0., DROP]), scale(side, OFFSET)),
-            _ => sub(sub(p, [0., 0., DROP]), scale(side, OFFSET)),
+            0 => add(p, [0., 0., INSULATOR.1]),
+            1 => add(sub(p, [0., 0., DROP - INSULATOR.1]), scale(side, OFFSET)),
+            _ => sub(sub(p, [0., 0., DROP - INSULATOR.1]), scale(side, OFFSET)),
         }
     };
     for [i, j] in &spans {
