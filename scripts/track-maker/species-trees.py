@@ -968,7 +968,11 @@ def main():
         infos.append(info)
         print(name, info["triangles"], "triangles", info["cards"], "cards", flush=True)
     if infos:
-        json.dump(infos, open(os.path.join(a.out, "species.json"), "w"), indent=1)
+        # --only adds to the list rather than replacing it.
+        path = os.path.join(a.out, "species.json")
+        old = json.load(open(path)) if os.path.exists(path) else []
+        names = {i["model"] for i in infos}
+        json.dump([i for i in old if i["model"] not in names] + infos, open(path, "w"), indent=1)
     if a.hedges:
         make_hedges(a.out, a.sources, src)
 
