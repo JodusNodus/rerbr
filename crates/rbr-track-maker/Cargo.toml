@@ -21,6 +21,7 @@ fetch = ["dep:ureq"]
 [dependencies]
 rbr-btb = { path = "../rbr-btb" }
 rbr-btb-writer = { path = "../rbr-btb-writer" }
+rbr-stage-edits = { path = "../rbr-stage-edits" }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 image-webp = "0.2"
 las = { version = "0.9", default-features = false, features = ["laz"] }

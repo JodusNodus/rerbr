@@ -39,6 +39,15 @@ pub const WIDTH_RANGE: (f64, f64) = (0.5, 1.5);
 /// How far up a conifer's and a broadleaf's crown starts, as a share of the tree's height: the video's spruce stands are
 /// dark to the ground, its beeches and oaks clear a bole of about a third.
 pub const CROWN_START: (f64, f64) = (0.12, 0.3);
+/// A broadleaf's, over the card's foliage ([`crown_fill`]): its crown is as wide as the LiDAR's, whatever the model.
+pub const BROADLEAF_WIDTH_RANGE: (f64, f64) = (0.5, 2.2);
+/// A broadleaf outside the woods (a field or hedgerow tree, not `fill`) is drawn this much wider than the LiDAR's crown:
+/// the crown regions of a stand tile the canopy and a solitary tree's is the whole of its spread, where the video's oaks
+/// and ashes are 0.7-1 of their height across, ours 0.4 (Chevron 6.5 km: 20 m, radius 4-7).
+pub const FIELD_CROWN_GAIN: f64 = 1.25;
+/// Trees this tall (m) take the broadest model (but for one in [`BIG_OTHER`]): a field oak is not a sapling model.
+pub const BIG_TREE: f64 = 9.;
+const BIG_OTHER: u64 = 5;
 /// A shrub's: bushes are wider than their model.
 pub const SHRUB_WIDTH_RANGE: (f64, f64) = (0.8, 2.);
 /// A shrub is drawn this much taller than its highest return, at most [`SHRUB_MAX_HEIGHT`]: leaf-off flights miss the twigs
@@ -69,6 +78,13 @@ pub const BRACKEN_BELOW: f64 = 1.5;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them.
 const BRACKEN_MODELS: [usize; 2] = [0, 2];
 const BRACKEN_SHARE: u64 = 3;
+/// The shaggy hedge atlases (`SHRUBS` index, tag), and the tags' weights: a hedge's colour is its 12 m stretch's, mostly.
+const SHAG_MODELS: [(usize, &str); 7] =
+    [(0, "shag"), (1, "shag"), (3, "shag"), (1, "shagyellow"), (2, "shagbrown"), (0, "shagbare"), (3, "shagbare")];
+const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 4), ("shagbrown", 2), ("shagyellow", 2), ("shagbare", 2)];
+/// A trimmed hedge (within [`NEAT_REACH`] m of a building) stands at most this tall and keeps its height.
+const NEAT_MAX: f64 = 2.;
+pub const NEAT_REACH: f64 = 25.;
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
 /// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
@@ -241,7 +257,7 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 5;
+const SHRUB_VERSION: u32 = 7;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
@@ -269,10 +285,10 @@ const TWIG: [f32; 3] = [26., 23., 20.];
 
 /// Draws [`TWIGS`] thin stems on `out` (`big` texels square) from the top of the foliage of the columns a hash picks, up
 /// and leaning, each with a fork half way; card `v` of the atlas gives its own set.
-fn twigs(out: &mut [[u8; 4]], big: usize, v: usize, gain: [f32; 3]) {
+fn twigs(out: &mut [[u8; 4]], big: usize, v: usize, gain: [f32; 3], count: usize) {
     let colour = [0, 1, 2].map(|k| (TWIG[k] / gain[k]).min(255.) as u8);
     let unit = |salt: u64, i: usize| (hash(i as f64, (v as u64 * 8 + salt) as f64) >> 24 & 0xFFFF) as f32 / 65_536.;
-    for i in 0..TWIGS {
+    for i in 0..count {
         let x0 = ((0.04 + 0.92 * unit(0, i)) * big as f32) as usize;
         let Some(top) = (0..big).find(|&y| out[y * big + x0][3] != 0) else { continue };
         let length = (TWIG_LENGTH.0 + (TWIG_LENGTH.1 - TWIG_LENGTH.0) * unit(1, i)) * big as f32;
@@ -297,10 +313,48 @@ fn twigs(out: &mut [[u8; 4]], big: usize, v: usize, gain: [f32; 3]) {
     }
 }
 
+/// How a hedge atlas differs from the trimmed box: copies of the view lifted unevenly with some missing (a ragged skyline and
+/// gaps, all the way down for a bare hedge), more twigs.
+#[derive(Clone, Copy)]
+struct Look {
+    /// The most a copy's lift moves either way (share of the card's height) and how much its size varies.
+    jitter: f32,
+    size: f32,
+    /// The share of the upper rows' copies left out, and of the lower rows' (a bare hedge shows its twigs).
+    gaps: f32,
+    low_gaps: f32,
+    twigs: usize,
+    /// The colour of the leaves (the texels at least as green as red) as a gain on each channel; stems keep the grade's.
+    tint: [f32; 3],
+}
+
+const BOX: Look = Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: TWIGS, tint: [1.; 3] };
+
+/// The shaggy hedges of November: the look and the colour (gain on each channel, luma kept) of a `#shag*` tag.
+fn shag(tag: &str) -> Option<Look> {
+    let ragged = Look { jitter: 0.16, size: 0.3, gaps: 0.12, low_gaps: 0., twigs: 45, tint: [1.; 3] };
+    let (look, tint) = match tag {
+        "shag" => (ragged, [1., 1., 1.]),
+        "shagyellow" => (ragged, [1.4, 1.2, 0.6]),
+        "shagbrown" => (ragged, [1.5, 0.95, 0.7]),
+        "shagbare" => (Look { gaps: 0.35, low_gaps: 0.55, twigs: 140, ..ragged }, [1.3, 1.05, 0.7]),
+        _ => return None,
+    };
+    // Luma of a typical leaf texel of the photo (R 0.85, G 1, B 0.5 of its green) is kept.
+    let luma = |t: [f32; 3]| 0.2126 * 0.85 * t[0] + 0.7152 * t[1] + 0.0722 * 0.5 * t[2];
+    let keep = luma([1.; 3]) / luma(tint);
+    Some(Look { tint: tint.map(|c| c * keep), ..look })
+}
+
 /// The atlas of a bush from `views` ([`shrub_views`]: `CARDS` square pictures of `SHRUB_VIEW * SHRUB_SUPERSAMPLE` texels, RGBA
 /// with a cut-out alpha): each card a dome of small mirrored copies of the views, the foliage widened until it is a mass
 /// instead of twigs, then averaged down. Empty texels take the mean colour so a mipmapped edge does not darken.
+#[cfg(test)]
 fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows) -> Image {
+    bushy_with(views, gain, rows, &BOX)
+}
+
+fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows, look: &Look) -> Image {
     let (view, cards) = (SHRUB_VIEW as usize, shared::CARDS);
     let big = view * SHRUB_SUPERSAMPLE as usize;
     let mut atlas = vec![0u8; view * cards * view * 4];
@@ -312,7 +366,14 @@ fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows) -> Image {
             for &centre in centres {
                 let from = &views[(v + n) % cards];
                 let mirror = n % 2 == 1;
+                let copy = (v * 64 + n) as f64;
+                let unit = |salt: f64| ((hash(copy, salt) >> 24) & 0xFFFF) as f32 / 65_536.;
                 n += 1;
+                if unit(1.) < if lift >= 0.2 { look.gaps } else { look.low_gaps } {
+                    continue;
+                }
+                let lift = lift + look.jitter * (unit(2.) - 0.5) * 2.;
+                let share = share * (1. + look.size * (unit(3.) - 0.5));
                 let y_foot = big as f32 * (1. - lift);
                 for y in 0..big {
                     // Scaled about the copy's foot centre.
@@ -359,7 +420,7 @@ fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows) -> Image {
                 }
             }
         }
-        twigs(&mut out, big, v, gain);
+        twigs(&mut out, big, v, gain, look.twigs);
         for y in 0..view {
             for x in 0..view {
                 let (mut rgb, mut count) = ([0u32; 3], 0u32);
@@ -374,8 +435,10 @@ fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows) -> Image {
                     continue;
                 }
                 let at = (y * view * cards + v * view + x) * 4;
+                let leaf = rgb[1] >= rgb[0];
                 (0..3).for_each(|k| {
-                    atlas[at + k] = ((rgb[k] / count) as f32 * gain[k]).round().min(255.) as u8;
+                    let tint = if leaf { look.tint[k] } else { 1. };
+                    atlas[at + k] = ((rgb[k] / count) as f32 * gain[k] * tint).round().min(255.) as u8;
                     sum[k] += u64::from(atlas[at + k]);
                 });
                 atlas[at + 3] = (count * 255 / 4) as u8;
@@ -422,7 +485,8 @@ fn load_shrub(
     let (mut p, crown) = load(assets, cache, key, false, log)?;
     let (parts, _, _) = source_parts(&Gltf::open(&path)?, node)?;
     let rows: &Rows = if tag == "bracken" { &BRACKEN_ROWS } else { &SHRUB_ROWS };
-    p.atlas = bushy(&shrub_views(&parts, &p), grade, rows);
+    let look = shag(tag).unwrap_or(BOX);
+    p.atlas = bushy_with(&shrub_views(&parts, &p), grade, rows, &look);
     save(cache, &bush_key, &stamp, &p, crown)?;
     log(&format!("shrub {key}: bush atlas in {:.1} s", started.elapsed().as_secs_f64()));
     Ok(p)
@@ -444,12 +508,35 @@ struct Entry {
     /// Metres tall and wide at a size of 1.
     height: f64,
     span: f64,
+    /// The share of the card's width its foliage spans ([`crown_fill`]): 1 for a shrub.
+    fill: f64,
 }
 
 /// The models a stage's trees are drawn from.
 pub struct Models {
     entries: Vec<Entry>,
     prototypes: HashMap<String, Prototype>,
+    /// [`crown_fill`] of each base model, measured on the first of its entries.
+    fills: HashMap<String, f64>,
+}
+
+/// The share of a card's width that the foliage of `p`'s views spans (columns with 3 or more covered texels, mean over the
+/// views): the card is the model's box, and a slim sapling fills half of it.
+fn crown_fill(p: &Prototype) -> f64 {
+    let (w, h, rgba) = (p.atlas.0 as usize, p.atlas.1 as usize, &p.atlas.2);
+    if h == 0 || w % h != 0 || rgba.len() < w * h * 4 {
+        return 1.;
+    }
+    let views = w / h;
+    let mut sum = 0.;
+    for v in 0..views {
+        let columns: Vec<usize> =
+            (0..h).filter(|&x| (0..h).filter(|&y| rgba[(y * w + v * h + x) * 4 + 3] != 0).count() >= 3).collect();
+        if let (Some(a), Some(b)) = (columns.first(), columns.last()) {
+            sum += (b - a + 1) as f64 / h as f64;
+        }
+    }
+    (sum / views as f64).clamp(0.25, 1.)
 }
 
 /// Fits the unit space to a node: `x, z` over `-1..1` about its axis (the node's origin), `y` over `0..1` from its lowest
@@ -705,6 +792,35 @@ fn grown_shrub(t: &TreePlacement) -> f64 {
     }
 }
 
+/// A smooth hash noise in 0..1 over the ground: a value at the corners of `cell`-metre squares, blended.
+fn noise(e: f64, n: f64, cell: f64, salt: f64) -> f64 {
+    let (x, y) = (e / cell, n / cell);
+    let (i, j) = (x.floor(), y.floor());
+    let smooth = |t: f64| t * t * (3. - 2. * t);
+    let (fx, fy) = (smooth(x - i), smooth(y - j));
+    let corner = |a: f64, b: f64| (hash((i + a) * 7. + salt, (j + b) * 7. + salt) >> 24 & 0xFFFF) as f64 / 65_536.;
+    (corner(0., 0.) * (1. - fx) + corner(1., 0.) * fx) * (1. - fy)
+        + (corner(0., 1.) * (1. - fx) + corner(1., 1.) * fx) * fy
+}
+
+/// The height factor of a hedge shrub, or `None` for a gap. A trimmed hedge among buildings is even (each shrub within 5 %).
+/// Elsewhere it is shaggy: its height swings 0.75-1.25 over 9 m stretches, a third of a stretch sags to 0.7, and each shrub
+/// differs by 10 %, so the skyline is uneven; where a 6 m noise is under [`HEDGE_GAP`] the hedge is open.
+fn hedge_shape(t: &TreePlacement, neat: bool) -> Option<f64> {
+    let own = ((hash(t.n, t.e) >> 20) & 0xFFFF) as f64 / 65_536.;
+    if neat {
+        return Some(0.95 + 0.1 * own);
+    }
+    if noise(t.e, t.n, 6., 3.) < HEDGE_GAP {
+        return None;
+    }
+    let swing = 0.75 + 0.5 * noise(t.e, t.n, 9., 1.);
+    let sag = if noise(t.e, t.n, 4., 2.) < 0.2 { 0.7 } else { 1. };
+    Some(swing * sag * (0.9 + 0.2 * own))
+}
+/// Hedge noise under this opens a gap (about 9 % of a hedge).
+const HEDGE_GAP: f64 = 0.17;
+
 /// The model, size, width and turn of the tree at `t`, from the `(height, span)` of each candidate model: `variant` is
 /// the hashed pick among them.
 fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
@@ -713,7 +829,11 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
     let variant = (h % models.len() as u64) as usize;
     let (height, span) = models[variant];
     let size = t.height / height;
-    let range = if t.kind == Kind::Shrub { SHRUB_WIDTH_RANGE } else { WIDTH_RANGE };
+    let range = match t.kind {
+        Kind::Shrub => SHRUB_WIDTH_RANGE,
+        Kind::Broadleaf => BROADLEAF_WIDTH_RANGE,
+        Kind::Conifer => WIDTH_RANGE,
+    };
     let width =
         (2. * t.crown_radius / (span * size)).clamp(range.0, range.1) * (1. + WIDTH_JITTER * (2. * unit(24) - 1.));
     (variant, size, width, unit(8) * std::f64::consts::TAU)
@@ -722,7 +842,7 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
 impl Models {
     /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped.
     pub fn load(assets: &Path, cache: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
-        let mut models = Self { entries: Vec::new(), prototypes: HashMap::new() };
+        let mut models = Self { entries: Vec::new(), prototypes: HashMap::new(), fills: HashMap::new() };
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
             let (p, crown) = load_prototype(assets, cache, key, log)?;
@@ -744,6 +864,10 @@ impl Models {
                 load_shrub(assets, cache, key, GRADE_BRACKEN, "bracken", log)?,
             );
         }
+        for (i, tag) in SHAG_MODELS {
+            let Some(key) = SHRUBS.get(i).filter(|k| present(k)) else { continue };
+            models.add(Kind::Shrub, &format!("{key}#{tag}"), load_shrub(assets, cache, key, GRADE_SHRUB, tag, log)?);
+        }
         Ok(models)
     }
 
@@ -760,6 +884,8 @@ impl Models {
     }
 
     fn add_one(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype, dark: bool) {
+        let fill =
+            if kind == Kind::Shrub { 1. } else { *self.fills.entry(base.to_owned()).or_insert_with(|| crown_fill(&p)) };
         let cards = format!("{key}~cards");
         self.prototypes.insert(cards.clone(), Prototype { parts: Vec::new(), ..p.clone() });
         self.entries.push(Entry {
@@ -771,6 +897,7 @@ impl Models {
             kind,
             height: p.height * f64::from(p.high - p.low),
             span: p.span,
+            fill,
         });
         self.prototypes.insert(key.to_owned(), p);
     }
@@ -782,12 +909,13 @@ impl Models {
     /// `trees` as placed trees on `ground`, in the stage's frame; those it has no height for are dropped. A kind with no
     /// model is dropped too.
     /// `near(tree, position)` says whether a tree (never a shrub, which has none) is drawn as a near model within the
-    /// writer's range; where it is not, only as cards.
+    /// writer's range; where it is not, only as cards. `neat(shrub)` says whether a hedge is a trimmed one (among buildings).
     pub fn place(
         &self,
         trees: &[TreePlacement],
         ground: &dyn Fn(f64, f64) -> Option<f64>,
         near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
+        neat: &dyn Fn(&TreePlacement) -> bool,
     ) -> Vec<Placed<'_>> {
         // Per kind, the models (each a group of entries that differ in tint only).
         let by_kind = |kind, dark| {
@@ -808,13 +936,31 @@ impl Models {
             by_kind(Kind::Shrub, false),
         ];
         let bracken = |g: &Vec<&Entry>| g[0].key.ends_with("#bracken");
-        let shrubs: Vec<_> = all_shrubs.iter().filter(|g| !bracken(g)).cloned().collect();
+        let shrubs: Vec<_> =
+            all_shrubs.iter().filter(|g| !bracken(g) && !g[0].key.contains("#shag")).cloned().collect();
+        let shags: Vec<(u64, Vec<_>)> = SHAG_WEIGHTS
+            .iter()
+            .map(|&(tag, weight)| {
+                let suffix = format!("#{tag}");
+                (weight, all_shrubs.iter().filter(|g| g[0].key.ends_with(&suffix)).cloned().collect::<Vec<_>>())
+            })
+            .filter(|(_, g)| !g.is_empty())
+            .collect();
         let low_shrubs: Vec<_> = all_shrubs.iter().filter(|g| bracken(g)).cloned().collect();
         let density = stand_density(trees);
         trees
             .iter()
             .filter_map(|t| {
-                let grown = TreePlacement { height: grown_shrub(t), ..*t };
+                let neat_hedge = t.kind == Kind::Shrub && !t.fill && neat(t);
+                let mut grown = TreePlacement { height: grown_shrub(t), ..*t };
+                if t.kind == Kind::Shrub && !t.fill {
+                    grown.height *= hedge_shape(t, neat_hedge)?;
+                    if neat_hedge {
+                        grown.height = grown.height.min(NEAT_MAX.max(t.height));
+                    }
+                } else if t.kind == Kind::Broadleaf && !t.fill {
+                    grown.crown_radius *= FIELD_CROWN_GAIN;
+                }
                 let t = &grown;
                 let shaded = t.kind != Kind::Shrub && (t.fill || density(t) >= SHADED_NEIGHBOURS);
                 let candidates = match (t.kind, shaded) {
@@ -830,14 +976,42 @@ impl Models {
                             &shrubs
                         }
                     }
+                    (Kind::Shrub, _) if !t.fill && !neat_hedge && !shags.is_empty() => {
+                        // A stretch of hedge is mostly one look: its 12 m cell's, one in three its own.
+                        let own = hash(t.e, t.n);
+                        let cell = hash((t.e / 12.).floor() * 12., (t.n / 12.).floor() * 12.);
+                        let bits = if (own >> 40).is_multiple_of(3) { own } else { cell };
+                        let total: u64 = shags.iter().map(|(w, _)| w).sum();
+                        let mut pick = (bits >> 8) % total;
+                        shags
+                            .iter()
+                            .find(|(w, _)| {
+                                let hit = pick < *w;
+                                pick = pick.saturating_sub(*w);
+                                hit
+                            })
+                            .map_or(&shrubs, |(_, g)| g)
+                    }
                     (Kind::Shrub, _) => &shrubs,
                 };
                 if candidates.is_empty() {
                     return None;
                 }
                 let z = ground(t.e, t.n)?;
-                let dims: Vec<_> = candidates.iter().map(|g| (g[0].height, g[0].span)).collect();
-                let (variant, size, width, angle) = choose(t, &dims);
+                // The crown's width is over the foliage of the card, not the card ([`crown_fill`]).
+                let dims: Vec<_> = candidates.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
+                // A tall broadleaf takes the broadest model ([`BIG_TREE`]), one in [`BIG_OTHER`] any.
+                let broad: Vec<usize> =
+                    if t.kind == Kind::Broadleaf && t.height >= BIG_TREE && !hash(t.n, t.e).is_multiple_of(BIG_OTHER) {
+                        let widest = candidates.iter().map(|g| g[0].span * g[0].fill).fold(0., f64::max);
+                        (0..candidates.len()).filter(|&i| dims[i].1 >= 0.8 * widest).collect()
+                    } else {
+                        Vec::new()
+                    };
+                let pool: Vec<_> =
+                    if broad.is_empty() { dims.clone() } else { broad.iter().map(|&i| dims[i]).collect() };
+                let (variant, size, width, angle) = choose(t, &pool);
+                let variant = if broad.is_empty() { variant } else { broad[variant] };
                 let group = &candidates[variant];
                 let entry = group[tint_index(t, group.len())];
                 // The trunk below the crown is as long as the model's, scaled to the LiDAR height: sunk, with the
@@ -950,7 +1124,7 @@ fn quad(x: f32) -> SourcePart {
 /// Two tiny models (a conifer and a broadleaf, 18 m tall, 6 m wide) for tests.
 #[cfg(test)]
 pub(crate) fn synthetic() -> Models {
-    let mut models = Models { entries: Vec::new(), prototypes: HashMap::new() };
+    let mut models = Models { entries: Vec::new(), prototypes: HashMap::new(), fills: HashMap::new() };
     let p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
     models.add(Kind::Conifer, "synthetic/conifer", p.clone());
     models.add(Kind::Broadleaf, "synthetic/broadleaf", p);
@@ -1083,6 +1257,34 @@ mod tests {
     }
 
     #[test]
+    fn a_slim_models_crown_fill_widens_its_card_and_hedges_vary_with_gaps_and_trimmed_ones_do_not() {
+        // Foliage over the middle 100 of 200 texels of a view: half the card.
+        let mut rgba = vec![0u8; 200 * 200 * 4];
+        for y in 0..200 {
+            for x in 50..150 {
+                rgba[(y * 200 + x) * 4 + 3] = 255;
+            }
+        }
+        let p = Prototype { atlas: (200, 200, rgba), ..synthetic().prototype("synthetic/conifer").unwrap().clone() };
+        assert!((crown_fill(&p) - 0.5).abs() < 0.01);
+        let hedge = |i: u32| TreePlacement {
+            e: 1000. + f64::from(i) * 0.9,
+            n: 2000.,
+            ground_z: 0.,
+            height: 1.5,
+            crown_radius: 1.,
+            kind: Kind::Shrub,
+            fill: false,
+        };
+        let shapes: Vec<Option<f64>> = (0..400).map(|i| hedge_shape(&hedge(i), false)).collect();
+        let gaps = shapes.iter().filter(|s| s.is_none()).count();
+        assert!((10..120).contains(&gaps), "{gaps} gaps in 400");
+        let (lo, hi) = shapes.iter().flatten().fold((9., 0.), |(l, h): (f64, f64), &s| (l.min(s), h.max(s)));
+        assert!(lo < 0.8 && hi > 1.1, "{lo} {hi}");
+        assert!((0..400).all(|i| hedge_shape(&hedge(i), true).is_some_and(|f| (0.95..=1.05).contains(&f))));
+    }
+
+    #[test]
     fn a_crown_that_starts_too_high_is_lowered_by_sinking_the_enlarged_model() {
         let e = |crown_base| Entry {
             key: "m".into(),
@@ -1093,6 +1295,7 @@ mod tests {
             kind: Kind::Broadleaf,
             height: 10.,
             span: 5.,
+            fill: 1.,
         };
         let t = tree(0., 0., 30., 3., Kind::Broadleaf);
         // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 30 m.
@@ -1168,7 +1371,7 @@ mod tests {
             tree(1., 1., 9., 2., Kind::Broadleaf),
             tree(2., 2., 9., 2., Kind::Broadleaf),
         ];
-        let placed = models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e), &|_, _| true);
+        let placed = models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e), &|_, _| true, &|_| false);
         assert_eq!(placed.len(), 2);
         assert_eq!((placed[0].model, placed[0].position[2], placed[0].size), ("synthetic/conifer", 100., 1.));
         assert_eq!((placed[1].model, placed[1].position[2], placed[1].size), ("synthetic/broadleaf", 101., 0.5));
