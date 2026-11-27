@@ -415,6 +415,18 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   Not done: courtyards (relation inner rings), hip roofs, eave overhang, chimneys, hay bales as such, buildings past
   the ground's 150-200 m (vista terrain differs from the DEM there by up to a metre: the plinth covers some).
 
+- Near structures (`barriers::block`, `buildings::{eaves,chimney}`, 2026-11-27): survey of `bake/compare-4` (structures within 30 m: 250 m cemetery wall with
+  stone gate pillars and iron gate, 1.75 km sheds and bales, 2.75 km white rendered house with porch, 3.25-3.75 km stone house and wall, 4.0 km dark rubble-stone terrace
+  with red brick quoins and a stone house with dormers, 6.75-7.0 km grey rendered house, stone house, chimneys, 9.25 km long building, 12.25-13.0 km rendered and stone
+  houses behind hedges). Render before: OSM walls were one flat tan colour with constant UV (plain box at 250 m); houses were light tan, no eaves, chimneys or doors.
+  Now: (1) walls tile `rustic_stone_wall_02` (their own `bwalls` material over a dark colour [0.25 0.24 0.22], metres along and up, `write_photo_layers`, shared
+  with the buildings), with a 0.1 m coping 0.06 m wider each side, piers every 8 m and a gate pillar with cap at each end of a wall of 6 m+ that no other wall meets;
+  (2) houses within 150 m of the line (`with_windows`): gabled roofs reach 0.3 m past the walls with an underside, a 0.55 m chimney on the ridge a quarter of its
+  length from one end, a sill under each window, one door (1.0 x 2.1 m) at the middle of the longest wall's ground row; stone wall colours x0.72 (video's schist is
+  dark), the five render colours (beige, white, grey) stretch the stone photo 25x so it reads as a mottled plaster; a gabled, house-sized (40-350 m2) LiDAR-only cluster
+  is a house, not a shed. Collision unchanged (walls' prisms; roofs' eaves not added to it). Whole stage 0.06-13.55 km: 2 165 190 drawn triangles (buildings 37 522, was 24 904;
+  barriers 9 080), 276 wall collision as before. Shots `bake/shots-structures/` (before-d*, after-d*): 250 m reads as the cemetery wall. Not done: the iron gate
+  and railing between pillars, stepped coping, brick quoins, rubble stone darker than the photo's, door steps and porches, hip roofs, dormers; sheds are still plain boxes.
 - Roadside props (`props`, `build --props osm|FILE.json`, `osm::fetch_furniture`, 2026-11-27): survey of the onboard video (136 frames, one per 100 m, plus
   close-ups; `bake/props-survey/`): Chevron is sparse. Seen: small white village boards and give-way signs (blue plate), warning triangles (about 5), small
   yellow signs, white marker posts, lamps on poles in villages (about 6: 0.1, 5.0, 6.6, 7.0, 12.9-13.3 km), a wooden bench, yellow-painted guard rails
