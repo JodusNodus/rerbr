@@ -18,6 +18,7 @@ use crate::buildings;
 use crate::deck;
 use crate::detail;
 use crate::lines;
+use crate::litter;
 use crate::look;
 use crate::osm;
 use crate::osmroads::SideRoad;
@@ -1274,6 +1275,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let mut ground_images = 0;
     // The verge painted along the drawn road's edges (the near ring's photos only).
     let verge_stations = input.road_texture.map(|_| verge::stations(&road_line, &shift_line)).unwrap_or_default();
+    // Leaf litter under the woods' crowns (the photo shows their canopy, not the floor).
+    let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
     for ((ring, material, cell), builder) in &tiles {
         control.check()?;
         let mut name = extra_names.get(material).unwrap_or(&names[*material]);
@@ -1289,6 +1292,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     grade(&mut rgba);
                 }
                 if *ring == 0 {
+                    if let Some(crowns) = &crowns {
+                        crowns.paint(&mut rgba, w, h, corner, side);
+                    }
                     verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
                 }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;

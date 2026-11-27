@@ -1,0 +1,141 @@
+//! Leaf litter painted into the near ground's photo under the trees' crowns. From above, the summer photo shows the
+//! canopy, not the floor under it, so a wood's floor came out as green as a pasture; the video's floors are brown litter
+//! (November). Each pixel within [`INNER`] of a crown's radius goes towards [`LITTER`] times its own (clamped)
+//! luminance, fading out to [`OUTER`] of it. Shrubs are left alone (hedges stand on the verge).
+use crate::trees::{Kind, TreePlacement};
+use std::collections::HashMap;
+
+/// Fractions of the crown radius: full litter within the first, none past the second.
+const INNER: f64 = 0.7;
+const OUTER: f64 = 1.15;
+/// The litter's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255).
+const LITTER: [f32; 3] = [1.12, 0.92, 0.6];
+const LUMA: (f32, f32) = (40., 72.);
+/// How much of the way to the litter a pixel goes under a crown.
+const STRENGTH: f32 = 0.85;
+/// Bucket size (m) of the crowns' index.
+const CELL: f64 = 32.;
+/// A tree is in a wood (gets litter) with this many other trees within [`STAND`] metres; a lone tree or a row in a
+/// pasture keeps its grass, as the video's do.
+const NEIGHBOURS: usize = 3;
+const STAND: f64 = 12.;
+
+/// A crown: its centre and radius.
+type Crown = ([f64; 2], f64);
+
+/// The crowns of the trees in woods, bucketed by [`CELL`].
+pub struct Crowns {
+    cells: HashMap<(i64, i64), Vec<Crown>>,
+}
+
+impl Crowns {
+    pub fn new(trees: &[TreePlacement]) -> Crowns {
+        let key = |e: f64, n: f64| ((e / CELL).floor() as i64, (n / CELL).floor() as i64);
+        let mut all = HashMap::<(i64, i64), Vec<Crown>>::new();
+        for t in trees.iter().filter(|t| t.kind != Kind::Shrub && t.crown_radius > 0.) {
+            all.entry(key(t.e, t.n)).or_default().push(([t.e, t.n], t.crown_radius));
+        }
+        let mut cells = HashMap::<(i64, i64), Vec<Crown>>::new();
+        for (&(cx, cy), crowns) in &all {
+            for &(c, r) in crowns {
+                let near = (cx - 1..=cx + 1)
+                    .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
+                    .flat_map(|k| all.get(&k).into_iter().flatten())
+                    .filter(|(o, _)| (o[0] - c[0]).hypot(o[1] - c[1]) <= STAND)
+                    .count();
+                // `near` counts the tree itself.
+                if near > NEIGHBOURS {
+                    cells.entry((cx, cy)).or_default().push((c, r));
+                }
+            }
+        }
+        Crowns { cells }
+    }
+
+    /// Paints the litter into the `w` x `h` picture of the square `side` metres from `corner` (rows from the north).
+    pub fn paint(&self, rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64) {
+        let per_pixel = side / f64::from(w);
+        let top = corner[1] + side;
+        let reach = 12.;
+        let (x0, y0) = (((corner[0] - reach) / CELL).floor() as i64, ((corner[1] - reach) / CELL).floor() as i64);
+        let (x1, y1) = (((corner[0] + side + reach) / CELL).floor() as i64, ((top + reach) / CELL).floor() as i64);
+        let mut weight = vec![0f32; (w * h) as usize];
+        let mut any = false;
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                for &(c, r) in self.cells.get(&(cx, cy)).into_iter().flatten() {
+                    let out = r * OUTER;
+                    let (px0, px1) =
+                        (((c[0] - out - corner[0]) / per_pixel).floor(), ((c[0] + out - corner[0]) / per_pixel).ceil());
+                    let (py0, py1) =
+                        (((top - c[1] - out) / per_pixel).floor(), ((top - c[1] + out) / per_pixel).ceil());
+                    for py in (py0.max(0.) as u32)..(py1.min(f64::from(h)) as u32) {
+                        for px in (px0.max(0.) as u32)..(px1.min(f64::from(w)) as u32) {
+                            let (e, n) = (
+                                corner[0] + (f64::from(px) + 0.5) * per_pixel,
+                                top - (f64::from(py) + 0.5) * per_pixel,
+                            );
+                            let d = (e - c[0]).hypot(n - c[1]) / r;
+                            if d >= OUTER {
+                                continue;
+                            }
+                            let t = ((d - INNER) / (OUTER - INNER)).clamp(0., 1.) as f32;
+                            let k = 1. - t * t * (3. - 2. * t);
+                            let at = (py * w + px) as usize;
+                            weight[at] = weight[at].max(k);
+                            any = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !any {
+            return;
+        }
+        for (p, &k) in rgba.chunks_exact_mut(4).zip(&weight) {
+            if k <= 0. {
+                continue;
+            }
+            let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+            let luma = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(LUMA.0, LUMA.1);
+            for i in 0..3 {
+                p[i] = (c[i] + (LITTER[i] * luma - c[i]) * k * STRENGTH).round().clamp(0., 255.) as u8;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(e: f64, n: f64, kind: Kind) -> TreePlacement {
+        TreePlacement { e, n, ground_z: 0., height: 15., crown_radius: 4., kind, fill: false }
+    }
+
+    #[test]
+    fn under_a_crown_goes_brown_beyond_it_and_under_shrubs_stays() {
+        let wood = [
+            tree(20., 80., Kind::Broadleaf),
+            tree(26., 80., Kind::Broadleaf),
+            tree(14., 80., Kind::Conifer),
+            tree(20., 86., Kind::Broadleaf),
+        ];
+        let mut all = wood.to_vec();
+        all.extend([tree(70., 30., Kind::Shrub), tree(80., 60., Kind::Broadleaf)]);
+        let crowns = Crowns::new(&all);
+        let (w, h) = (100, 100);
+        let mut rgba = [90u8, 120, 70, 255].repeat((w * h) as usize);
+        crowns.paint(&mut rgba, w, h, [0., 0.], 100.);
+        let px = |e: usize, n: usize| {
+            let at = (((100 - n - 1) * w as usize) + e) * 4;
+            [rgba[at], rgba[at + 1], rgba[at + 2]]
+        };
+        let under = px(20, 80);
+        assert!(under[0] > under[1] && under[1] > under[2], "{under:?}");
+        assert_eq!(px(20, 70), [90, 120, 70]);
+        // A lone tree keeps its grass.
+        assert_eq!(px(80, 60), [90, 120, 70]);
+        assert_eq!(px(70, 30), [90, 120, 70]);
+    }
+}
