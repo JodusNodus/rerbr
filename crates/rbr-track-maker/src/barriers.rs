@@ -10,6 +10,7 @@ use crate::deck::{quad, P};
 use crate::lines::tube;
 use crate::osm::{Barrier, Way};
 use crate::trees::{Kind, TreePlacement};
+use rbr_btb_writer::assembly::Corners;
 use rbr_btb_writer::geometry::Triangle;
 use std::collections::HashMap;
 
@@ -27,11 +28,20 @@ pub const SHRUB_REACH: f64 = 2.5;
 const FENCE_STEP: f64 = 2.5;
 const RAIL_STEP: f64 = 2.;
 const WIRES: [f64; 3] = [0.45, 0.8, 1.15];
+/// A wall's coping: this much (m) taller than the wall and wider each side; a gate pillar's width, rise over the wall and cap.
+const COPING: (f64, f64) = (0.1, 0.06);
+const PILLAR: (f64, f64, f64) = (0.6, 0.5, 0.12);
+/// A wall of at least this length (m) gets a pillar at each end that no other wall meets.
+const PILLAR_WALL: f64 = 6.;
+/// A wall's piers stand every this many stations ([`RAIL_STEP`] m apart).
+const PIER_EVERY: usize = 4;
 
 /// The drawn faces by material and the collision faces.
 #[derive(Default)]
 pub struct Drawn {
     pub stone: Vec<Triangle>,
+    /// The stone photo's coordinates (metres along and up) of each of `stone`.
+    pub stone_layers: Vec<Corners>,
     pub post: Vec<Triangle>,
     pub steel: Vec<Triangle>,
     pub collision: Vec<Triangle>,
@@ -252,6 +262,71 @@ fn ribbon(out: &mut Vec<Triangle>, a: P, b: P, lo: f64, hi: f64) {
     out.extend(quad(corners, UV, n.map(|v| -v), None));
 }
 
+/// A stone box between `a` and `b` (feet and tops at its ends, `s0` and `s1` metres along the wall for the photo), `half` m to each
+/// side, with ends when `ends`: its faces and their photo coordinates go to `out`. The photo's height origin is a multiple of 30 m.
+#[allow(clippy::too_many_arguments)]
+fn block(
+    out: &mut Drawn,
+    a: [f64; 2],
+    b: [f64; 2],
+    s: [f64; 2],
+    feet: [f64; 2],
+    tops: [f64; 2],
+    half: f64,
+    ends: bool,
+) {
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    let (d, n) = ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]);
+    let base = 30. * (feet[0].min(feet[1]) / 30.).floor();
+    let at = |p: [f64; 2], k: f64, z: f64| [p[0] + n[0] * half * k, p[1] + n[1] * half * k, z];
+    let up = |z: f64| (z - base) as f32;
+    let mut face = |corners: [P; 4], uv: [[f32; 2]; 4], outward: P| {
+        out.stone.extend(quad(corners, UV, outward, None));
+        out.stone_layers.extend(quad(corners, uv, outward, None).map(|t| Corners { uv: t.uv, weights: [[0; 3]; 3] }));
+    };
+    for k in [1., -1.] {
+        let uv = [
+            [s[0] as f32, up(feet[0])],
+            [s[1] as f32, up(feet[1])],
+            [s[1] as f32, up(tops[1])],
+            [s[0] as f32, up(tops[0])],
+        ];
+        face(
+            [at(a, k, feet[0]), at(b, k, feet[1]), at(b, k, tops[1]), at(a, k, tops[0])],
+            uv,
+            [n[0] * k, n[1] * k, 0.],
+        );
+    }
+    let w = (2. * half) as f32;
+    let uv = [[s[0] as f32, 0.], [s[1] as f32, 0.], [s[1] as f32, w], [s[0] as f32, w]];
+    face([at(a, 1., tops[0]), at(b, 1., tops[1]), at(b, -1., tops[1]), at(a, -1., tops[0])], uv, [0., 0., 1.]);
+    if ends {
+        for (p, z, k) in [(a, tops[0], -1.), (b, tops[1], 1.)] {
+            let f = if k < 0. { feet[0] } else { feet[1] };
+            let m = [p[0], p[1]];
+            let uv = [[0., up(f)], [w, up(f)], [w, up(z)], [0., up(z)]];
+            face([at(m, 1., f), at(m, -1., f), at(m, -1., z), at(m, 1., z)], uv, [d[0] * k, d[1] * k, 0.]);
+        }
+    }
+}
+
+/// A gate pillar at `p` (ground `z`) on a wall of height `h` running along `dir`, and its cap.
+fn pillar(out: &mut Drawn, p: [f64; 2], dir: [f64; 2], z: f64, h: f64, drop: f64) {
+    let along = |t: f64| [p[0] + dir[0] * t, p[1] + dir[1] * t];
+    let rise = h + PILLAR.1;
+    for (r, lo, hi) in [(PILLAR.0 / 2., -drop, rise), (PILLAR.0 / 2. + 0.07, rise, rise + PILLAR.2)] {
+        block(out, along(-r), along(r), [0., 2. * r], [z + lo; 2], [z + hi; 2], r, true);
+    }
+}
+
+/// A pier on a wall's face every [`PIER_EVERY`] stations: a column a little proud of the wall, with its own cap.
+fn pier(out: &mut Drawn, p: [f64; 2], dir: [f64; 2], z: f64, h: f64, drop: f64) {
+    let along = |t: f64| [p[0] + dir[0] * t, p[1] + dir[1] * t];
+    for (r, half, lo, hi) in [(0.25, 0.3, -drop, h + 0.1), (0.3, 0.35, h + 0.1, h + 0.18)] {
+        block(out, along(-r), along(r), [0., 2. * r], [z + lo; 2], [z + hi; 2], half, true);
+    }
+}
+
 fn post(out: &mut Vec<Triangle>, p: P, height: f64, radius: f64) {
     tube(out, [p[0], p[1], p[2] - 0.15], [p[0], p[1], p[2] + height], radius, radius * 0.8, 4, false, None);
 }
@@ -285,7 +360,14 @@ pub fn build(
     wall: u32,
 ) -> Drawn {
     let mut out = Drawn::default();
-    for w in ways {
+    let is_wall = |k: Barrier| matches!(k, Barrier::Wall | Barrier::RetainingWall | Barrier::CityWall);
+    let ends: Vec<(usize, [f64; 2])> = ways
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| is_wall(w.kind))
+        .flat_map(|(i, w)| w.line.first().into_iter().chain(w.line.last()).map(move |p| (i, *p)))
+        .collect();
+    for (wi, w) in ways.iter().enumerate() {
         let step = match w.kind {
             Barrier::Hedge => continue,
             Barrier::Fence => FENCE_STEP,
@@ -298,6 +380,30 @@ pub fn build(
                 ground(p[0], p[1]).map(|z| [p[0], p[1], z])
             })
             .collect();
+        if w.kind == Barrier::Wall && w.line.len() >= 2 {
+            let length: f64 = w.line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
+            let h = w.height.unwrap_or(WALL);
+            for (k, p) in [(0, points.first()), (1, points.last())] {
+                let Some(Some(p)) = p else { continue };
+                let q = if k == 0 { points[1] } else { points[points.len().saturating_sub(2)] };
+                let end = if k == 0 { w.line[0] } else { w.line[w.line.len() - 1] };
+                let met = ends.iter().any(|&(j, e)| j != wi && (e[0] - end[0]).hypot(e[1] - end[1]) < 0.5);
+                if length < PILLAR_WALL || met {
+                    continue;
+                }
+                let Some(q) = q else { continue };
+                let l = (q[0] - p[0]).hypot(q[1] - p[1]).max(1e-9);
+                pillar(&mut out, [p[0], p[1]], [(q[0] - p[0]) / l, (q[1] - p[1]) / l], p[2], h, 0.3);
+            }
+        }
+        if w.kind == Barrier::Wall {
+            let h = w.height.unwrap_or(WALL);
+            for i in (PIER_EVERY..points.len().saturating_sub(1)).step_by(PIER_EVERY) {
+                let (Some(p), Some(q)) = (points[i], points[i + 1]) else { continue };
+                let l = (q[0] - p[0]).hypot(q[1] - p[1]).max(1e-9);
+                pier(&mut out, [p[0], p[1]], [(q[0] - p[0]) / l, (q[1] - p[1]) / l], p[2], h, 0.3);
+            }
+        }
         let near = |a: P, b: P| reach((a[0] + b[0]) / 2., (a[1] + b[1]) / 2.) <= COLLIDE_REACH;
         for (i, p) in points.iter().enumerate() {
             match (w.kind, p) {
@@ -306,6 +412,7 @@ pub fn build(
                 _ => {}
             }
         }
+        let mut walked = 0.;
         for s in points.windows(2) {
             let (Some(a), Some(b)) = (s[0], s[1]) else { continue };
             let (a2, b2) = ([a[0], a[1]], [b[0], b[1]]);
@@ -330,7 +437,22 @@ pub fn build(
                     };
                     let h = w.height.unwrap_or(default);
                     let (feet, tops) = ([a[2] - drop, b[2] - drop], [a[2] + h, b[2] + h]);
-                    prism(&mut out.stone, a2, b2, feet, tops, half, None);
+                    let s = [walked, walked + (b2[0] - a2[0]).hypot(b2[1] - a2[1])];
+                    block(&mut out, a2, b2, s, feet, tops, half, false);
+                    if w.kind == Barrier::Wall {
+                        let cap = [a[2] + h - 0.02, b[2] + h - 0.02];
+                        block(
+                            &mut out,
+                            a2,
+                            b2,
+                            s,
+                            cap,
+                            [cap[0] + COPING.0 + 0.02, cap[1] + COPING.0 + 0.02],
+                            half + COPING.1,
+                            false,
+                        );
+                    }
+                    walked = s[1];
                     if near(a, b) {
                         prism(&mut out.collision, a2, b2, feet, tops, half, Some(wall));
                     }
@@ -406,7 +528,7 @@ mod tests {
             way(Barrier::GuardRail, &[[0., 8.], [20., 8.]]),
         ];
         let near = build(&ways, &flat, &|_, _| 5., &|_, _| 5., 7);
-        assert_eq!(near.stone.len(), 6 * 10);
+        assert_eq!(near.stone.len(), 12 * 10 + 2 * 20 + 20 * 2);
         assert!(!near.post.is_empty() && !near.steel.is_empty());
         assert!(near.collision.iter().all(|t| t.material == Some(7)));
         assert_eq!(near.collision.len(), 6 * 10 + 6 * 10);
