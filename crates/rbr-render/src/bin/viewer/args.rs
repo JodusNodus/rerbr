@@ -60,6 +60,8 @@ pub struct Args {
     /// `--video-span FROM,TO`: only the game seconds in `[FROM, TO]` are encoded (the render stops after TO).
     pub video_span: Option<(f32, f32)>,
     pub camera: Option<FreeFly>,
+    /// `--edit FILE`: the edit mode (`crate::edit`) on a track-maker stage, the stage's edits in FILE.
+    pub edit: Option<PathBuf>,
     /// `--flyby AHEAD,SIDE,HEIGHT`: the screenshot's camera stands that far ahead of the car, to its right and above it
     /// (m) at each frame, looking at the car.
     pub flyby: Option<[f32; 3]>,
@@ -260,6 +262,8 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --bindings INI  --ghost FILE  --save-ghost FILE  --best-ghost FILE  --ghost-weather WORDS
               --car-gearbox synchro|dog|sequential  --grind-sound WAV  --car-lock DEG
               --save-replay FILE (with --live)  --replay FILE [ARGS...] (watches a replay, extras override)
+  edit:       --edit FILE  (a track-maker stage folder's track-1_M: fly (WASD, Space/C, Shift, right-drag), place props and
+              removal discs into FILE, the edits `rbr-track-maker build --edits` applies; --camera sets the start)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)
@@ -295,6 +299,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut video_fps = 60.0;
     let mut video_span = None;
     let mut camera = None;
+    let mut edit = None;
     let mut flyby = None;
     let mut at_periods = 1;
     let mut size = None;
@@ -459,6 +464,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 };
                 camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
+            "--edit" => edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
             "--flyby" => {
                 let value = args.next().ok_or("--flyby needs ahead,side,height")?;
                 let numbers = value.split(',').map(str::parse).collect::<Result<Vec<f32>, _>>();
@@ -823,6 +829,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         video_fps,
         video_span,
         camera,
+        edit,
         size,
         fov,
         chase_fov,

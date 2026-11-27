@@ -57,6 +57,31 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
   the car's steering wheel out of it (each on by default), from the same two pages. The launcher's `hide_wheel` of before is read as `wheel = off` and no longer
   written; `viewer --hide-wheel` still hides the wheel whatever the file says.
 
+### Ours: the edit mode (`viewer <track folder>/track-1_M --edit FILE`)
+
+A free camera over a track-maker stage with no car and no physics, placing props and removal discs into an edits file
+(`rbr_stage_edits::Edits`; `rbr-track-maker build --edits FILE` applies it). Presentation only: it reads the stage's
+collision and writes FILE, never the stage or the physics. Code: `bin/viewer/edit/` (`geo` frames, rays and pixels;
+`state` the edits with undo; `bake` the background run; `ui` the egui panel and overlay; `mod` the tools), the window's
+hooks in `window/edit.rs`, `Overlay::set_events` for the panel's pointer.
+- Frames: map e = origin e + viewer x, n = origin n + viewer z (viewer world is x, up, north; physics is x, north, up);
+  the origin is `tm-build.json`'s `origin` (an error without it). Verified on TM_chevron: a camera 10 m over 41 driveline
+  points looking down picks the road within 0.0001 m in map metres, and the hit's height within 1.5 m of the driveline's
+  (`edit::tests::picking_below_a_camera_over_the_driveline_lands_on_the_road`, `--ignored`, needs RBR_DATA).
+- Picking: the ray is the renderer's own view-projection inverted in double precision, cast 1 km into the collision
+  built from the folder (`rbr_btb::col::build`, as the physics program prepares it). Ground heights of the edits come
+  from a vertical probe, cached in memory only (the file holds no heights).
+- Controls: WASD, Space and C, Shift (fast), right-drag looks (the free camera's, with the right button here). Left
+  click is the tool's: Select (click picks the nearest marker within 18 points, drag moves it as one undo step, Delete
+  removes, Q/E turn 15 degrees), Place prop (kind and its parameters; a prop's front faces the camera, Q/E turn it,
+  the offset resets per placement), Remove disc (radius 0.5-20 m and classes). The list flies to an entry. Ctrl+Z,
+  Ctrl+Y, Ctrl+S; autosave 0.8 s after a change. Bake runs the file's `bake` argv on a thread (the file is saved first)
+  and says to restart the viewer; there is no field for the command, edit the file. `--camera` sets the start, else the
+  stage start raised 40 m and tilted down.
+- `--screenshot` with `--edit` draws the panel and the overlay into the picture (no pointer, so no ghost).
+- Not exercised without a display: the window's event path (`window/edit.rs`), the panel's clicks through egui, the
+  Bake button on a real bake. The tools' logic is tested through `Editor`'s own methods.
+
 ## HUD
 
 Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `hud::stock`, parts in `hud::mod`

@@ -308,6 +308,8 @@ pub struct Overlay {
     hud: Box<dyn Hud>,
     /// The part of the target the HUD lays out in ([`Overlay::set_region`]), `None` all of it.
     region: Option<[u32; 4]>,
+    /// The input events the next pass takes (the viewer's edit mode panel; the HUD takes none).
+    events: Vec<egui::Event>,
 }
 
 impl Overlay {
@@ -323,6 +325,7 @@ impl Overlay {
             renderer: egui_wgpu::Renderer::new(device, format, Default::default()),
             hud,
             region: None,
+            events: Vec::new(),
         }
     }
 
@@ -335,6 +338,11 @@ impl Overlay {
     /// display's centre screen or a curved panel's middle, `crate::triple`), `None` all of them.
     pub fn set_region(&mut self, region: Option<[u32; 4]>) {
         self.region = region;
+    }
+
+    /// Gives the next pass these input events (pointer positions in points), for a panel that takes the pointer.
+    pub fn set_events(&mut self, events: Vec<egui::Event>) {
+        self.events = events;
     }
 
     /// Draws the HUD for `readout`, with the race's screens over it, over `target` (`size` pixels), keeping what is
@@ -366,6 +374,7 @@ impl Overlay {
         let region = Rect::from_min_size(Pos2::new(x as f32, y as f32), Vec2::new(width as f32, height as f32));
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_max(region.min / scale, region.max / scale)),
+            events: std::mem::take(&mut self.events),
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);

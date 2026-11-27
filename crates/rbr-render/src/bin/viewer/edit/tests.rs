@@ -1,0 +1,272 @@
+use super::*;
+use rbr_render::camera::FreeFly;
+
+fn floor() -> Arc<StageProbe> {
+    let (a, b, c, d) = (
+        Vec3::new(-100.0, -100.0, 2.0),
+        Vec3::new(100.0, -100.0, 2.0),
+        Vec3::new(100.0, 100.0, 2.0),
+        Vec3::new(-100.0, 100.0, 2.0),
+    );
+    Arc::new(StageProbe::from_triangles(&[[a, c, b], [a, d, c]]))
+}
+
+const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
+
+/// An editor over a floor at height 2 with the camera 10 m above (5, -3) looking down and north (an eighth of a turn
+/// off straight down), and its file in a fresh temporary folder.
+fn editor(tag: &str) -> (Editor, PathBuf, Lens) {
+    let dir = std::env::temp_dir().join(format!("rbr-edit-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("edits.json");
+    let _ = std::fs::remove_file(&path);
+    let frame = Frame { origin: [748_000.0, 621_000.0] };
+    let mut editor = Editor::new(path.clone(), "TM_test".into(), frame, Edits::new("TM_test"), Some(floor()));
+    let camera = FreeFly { position: Vec3::new(5.0, 12.0, -3.0), yaw: 0.0, pitch: -1.4 };
+    let lens = camera.lens(1.0);
+    editor.set_view(lens.view_projection(SIZE.x / SIZE.y), &lens, SIZE);
+    (editor, path, lens)
+}
+
+fn frame_at(editor: &mut Editor, lens: &Lens, pixel: Vec2, now: Instant) {
+    editor.pointer_moved(pixel);
+    editor.set_view(lens.view_projection(SIZE.x / SIZE.y), lens, SIZE);
+    editor.update(now);
+}
+
+fn click(editor: &mut Editor, lens: &Lens, pixel: Vec2, now: Instant) {
+    frame_at(editor, lens, pixel, now);
+    editor.left_button(true);
+    editor.left_button(false);
+}
+
+#[test]
+fn the_origin_is_read_from_the_stage_folder_and_a_missing_one_is_an_error() {
+    let dir = std::env::temp_dir().join(format!("rbr-edit-origin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let missing = read_origin(&dir.join("nothing")).unwrap_err();
+    assert!(missing.contains("tm-build.json"), "{missing}");
+    std::fs::write(dir.join("tm-build.json"), r#"{"origin": [748805.0, 621688.5], "other": 1}"#).unwrap();
+    assert_eq!(read_origin(&dir).unwrap(), [748_805.0, 621_688.5]);
+    std::fs::write(dir.join("tm-build.json"), "{}").unwrap();
+    assert!(read_origin(&dir).unwrap_err().contains("origin"));
+}
+
+#[test]
+fn a_new_prop_faces_the_camera() {
+    let frame = Frame { origin: [1000.0, 2000.0] };
+    let marker = Kind::Marker;
+    let at = |eye| new_prop(&marker, Vec3::new(10.0, 5.0, 20.0), eye, &frame, 0.0);
+    // The camera north of the prop: its front faces north; east of it: east.
+    assert_eq!(at(Vec3::new(10.0, 8.0, 50.0)).yaw, 0.0);
+    assert_eq!(at(Vec3::new(40.0, 8.0, 20.0)).yaw, 90.0);
+    assert_eq!(at(Vec3::new(10.0, 8.0, -5.0)).yaw, 180.0);
+    assert_eq!(at(Vec3::new(-20.0, 8.0, 20.0)).yaw, 270.0);
+    let prop = at(Vec3::new(10.0, 8.0, 50.0));
+    assert_eq!((prop.e, prop.n), (1010.0, 2020.0));
+    assert_eq!(new_prop(&marker, Vec3::ZERO, Vec3::new(0.0, 1.0, 9.0), &frame, -15.0).yaw, 345.0);
+}
+
+#[test]
+fn flying_to_a_marker_looks_at_it_from_behind_and_above() {
+    let target = Vec3::new(30.0, 4.0, 10.0);
+    let camera = fly_to(target, Vec3::new(0.0, -0.3, 1.0));
+    assert!(camera.position.y > target.y && camera.position.z < target.z);
+    let to = (target - camera.position).normalize();
+    assert!((camera.forward() - to).length() < 1e-4);
+}
+
+#[test]
+fn a_click_places_a_prop_on_the_ground_under_the_cursor_facing_the_camera() {
+    let (mut editor, _, lens) = editor("place");
+    editor.tool = Tool::Prop;
+    editor.kind = Kind::Chevron { right: false };
+    let now = Instant::now();
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    assert_eq!(editor.doc.edits.props.len(), 1);
+    let prop = &editor.doc.edits.props[0];
+    // Where the centre ray meets the floor, in map metres (origin plus viewer x and north).
+    let (hit, _) = {
+        let hit = geo::pick(floor().as_ref(), lens.view_projection(SIZE.x / SIZE.y), Vec2::ZERO).unwrap();
+        (hit, ())
+    };
+    assert!(
+        (prop.e - (748_000.0 + f64::from(hit.x))).abs() < 1e-6
+            && (prop.n - (621_000.0 + f64::from(hit.z))).abs() < 1e-6
+    );
+    assert!((hit.y - 2.0).abs() < 1e-3);
+    // The camera is south of the prop (it looks north): the front faces south.
+    assert!((prop.yaw - 180.0).abs() < 5.0, "{}", prop.yaw);
+    assert_eq!(prop.kind, Kind::Chevron { right: false });
+    assert_eq!(editor.selected, Some(Item::Prop(0)));
+}
+
+#[test]
+fn q_and_e_turn_the_pending_prop_and_the_selected_one() {
+    let (mut editor, _, lens) = editor("turn");
+    editor.tool = Tool::Prop;
+    editor.key(KeyCode::KeyE, false);
+    editor.key(KeyCode::KeyE, false);
+    click(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    let placed = editor.doc.edits.props[0].yaw;
+    editor.tool = Tool::Select;
+    editor.key(KeyCode::KeyQ, false);
+    assert_eq!(editor.doc.edits.props[0].yaw, (placed - 15.0).rem_euclid(360.0));
+    // The offset was spent by the placement.
+    assert_eq!(editor.yaw_offset, 0.0);
+    assert!(!editor.key(KeyCode::KeyW, false));
+}
+
+#[test]
+fn a_click_places_a_disc_with_the_radius_and_classes() {
+    let (mut editor, _, lens) = editor("disc");
+    editor.tool = Tool::Disc;
+    editor.disc_radius = 7.5;
+    editor.disc_classes = vec![Class::Trees, Class::Grass];
+    click(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    let disc = &editor.doc.edits.remove[0];
+    assert_eq!((disc.r, disc.what.clone()), (7.5, vec![Class::Trees, Class::Grass]));
+}
+
+#[test]
+fn select_picks_the_nearest_marker_drag_moves_it_and_delete_removes_it() {
+    let (mut editor, _, lens) = editor("select");
+    let now = Instant::now();
+    editor.tool = Tool::Prop;
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    click(&mut editor, &lens, SIZE / 2.0 + Vec2::new(300.0, 0.0), now);
+    assert_eq!(editor.doc.edits.props.len(), 2);
+    editor.tool = Tool::Select;
+    editor.selected = None;
+    let first = editor.doc.edits.props[0].clone();
+    // A click on the first marker (its glyph's middle is 0.8 m up) selects it, and one far from both selects nothing.
+    let view = editor.view.unwrap();
+    let marker = geo::project(
+        view.view_projection,
+        SIZE,
+        Vec3::new(editor.frame.local(first.e, first.n).0, 2.8, editor.frame.local(first.e, first.n).1),
+    )
+    .unwrap()
+    .0;
+    click(&mut editor, &lens, marker, now);
+    assert_eq!(editor.selected, Some(Item::Prop(0)));
+    click(&mut editor, &lens, Vec2::new(40.0, 40.0), now);
+    assert_eq!(editor.selected, None);
+    // A drag: press on the marker, move the pointer to another place, release.
+    frame_at(&mut editor, &lens, marker, now);
+    editor.left_button(true);
+    let target = Vec2::new(640.0, 500.0);
+    frame_at(&mut editor, &lens, target, now);
+    editor.left_button(false);
+    let moved = editor.doc.edits.props[0].clone();
+    assert!((moved.e, moved.n) != (first.e, first.n));
+    let expected = geo::pick(floor().as_ref(), lens.view_projection(SIZE.x / SIZE.y), geo::ndc(target, SIZE)).unwrap();
+    assert_eq!(editor.frame.map_of(expected), (moved.e, moved.n));
+    // The whole drag is one undo step.
+    editor.key(KeyCode::KeyZ, true);
+    assert_eq!(editor.doc.edits.props[0], first);
+    editor.key(KeyCode::KeyY, true);
+    assert_eq!(editor.doc.edits.props[0], moved);
+    // Delete removes the selected one.
+    editor.selected = Some(Item::Prop(0));
+    editor.key(KeyCode::Delete, false);
+    assert_eq!(editor.doc.edits.props.len(), 1);
+    assert_eq!(editor.selected, None);
+}
+
+#[test]
+fn a_change_is_written_shortly_after_and_save_writes_it_at_once() {
+    let (mut editor, path, lens) = editor("save");
+    let now = Instant::now();
+    editor.tool = Tool::Prop;
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    assert!(!path.exists());
+    frame_at(&mut editor, &lens, SIZE / 2.0, now + AUTOSAVE / 2);
+    assert!(!path.exists());
+    frame_at(&mut editor, &lens, SIZE / 2.0, now + AUTOSAVE * 2);
+    assert_eq!(Edits::load(&path).unwrap().props.len(), 1);
+    assert!(!editor.dirty());
+    editor.key(KeyCode::KeyZ, true);
+    assert!(editor.dirty());
+    editor.key(KeyCode::KeyS, true);
+    assert!(Edits::load(&path).unwrap().props.is_empty() && !editor.dirty());
+}
+
+#[test]
+fn clicks_on_the_panel_go_to_egui_and_not_to_the_stage() {
+    let (mut editor, _, lens) = editor("panel");
+    editor.tool = Tool::Prop;
+    editor.panel = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(290.0, 720.0));
+    click(&mut editor, &lens, Vec2::new(100.0, 360.0), Instant::now());
+    assert!(editor.doc.edits.props.is_empty());
+    assert!(editor.take_events().iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })));
+    assert!(editor.hover.is_none());
+}
+
+#[test]
+fn the_overlay_paints_every_kind_without_a_view_or_with_one() {
+    let (mut editor, _, lens) = editor("paint");
+    let ctx = egui::Context::default();
+    let run = |editor: &mut Editor| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+            ..Default::default()
+        };
+        ctx.run_pass(input, |ctx| editor.paint(ctx)).textures_delta.clear();
+    };
+    run(&mut editor);
+    let now = Instant::now();
+    editor.tool = Tool::Prop;
+    for kind in ui::kinds() {
+        editor.kind = kind;
+        click(&mut editor, &lens, SIZE / 2.0 + Vec2::new(0.0, -10.0), now);
+    }
+    editor.tool = Tool::Disc;
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    run(&mut editor);
+    assert!(editor.panel.width() > 100.0, "{:?}", editor.panel);
+    assert_eq!(editor.doc.edits.props.len(), ui::kinds().len());
+}
+
+/// The real stage (`RBR_DATA`, and TM_chevron under the launcher's tracks folder): a camera 10 m above driveline
+/// points looking straight down picks the road at the point, within 0.5 m in map coordinates.
+#[test]
+#[ignore = "needs the installed TM_chevron stage and RBR_DATA"]
+fn picking_below_a_camera_over_the_driveline_lands_on_the_road() {
+    let folder = std::env::var_os("HOME").map(PathBuf::from).unwrap().join(".local/share/rerbr/tracks/TM_chevron");
+    let stage = folder.join("track-1_M").display().to_string();
+    let data = Data::from_env().expect("RBR_DATA");
+    let probe = load_probe(&data, &stage).expect("the stage's collision");
+    let frame = Frame { origin: read_origin(&folder).unwrap() };
+    let text = std::fs::read_to_string(folder.join("driveline.ini")).unwrap();
+    let points: Vec<[f32; 3]> = text
+        .lines()
+        .filter(|l| l.starts_with('K'))
+        .filter_map(|l| {
+            let v: Vec<f32> = l.split_once('=')?.1.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+            Some([v[0], v[1], v[2]])
+        })
+        .collect();
+    assert!(points.len() > 1000);
+    let mut worst: f64 = 0.0;
+    for k in (0..points.len()).step_by(points.len() / 40) {
+        let [x, y, z] = points[k];
+        // The viewer's camera over the point: (x, z + h, y), looking straight down with north up the image.
+        let lens = Lens {
+            eye: Vec3::new(x, z + 10.0, y),
+            forward: -Vec3::Y,
+            up: Vec3::Z,
+            fov: 1.0,
+            near: rbr_render::coords::NEAR,
+        };
+        let vp = lens.view_projection(16.0 / 9.0);
+        let hit = geo::pick(&probe, vp, Vec2::ZERO).expect("the road under the camera");
+        let (e, n) = frame.map_of(hit);
+        let (te, tn) = (frame.origin[0] + f64::from(x), frame.origin[1] + f64::from(y));
+        let miss = (e - te).hypot(n - tn);
+        worst = worst.max(miss);
+        assert!(miss < 0.5, "point {k}: {miss} m off");
+        assert!((hit.y - z).abs() < 1.5, "point {k}: road at {} but the driveline at {z}", hit.y);
+    }
+    eprintln!("worst miss over the sampled driveline: {worst:.4} m");
+}

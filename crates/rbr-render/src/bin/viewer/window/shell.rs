@@ -2,6 +2,7 @@
 
 use crate::args::Args;
 use crate::draw::start_camera;
+use crate::edit::Editor;
 use crate::loading::{Loaded, Loading};
 use crate::screenshot::SIZE;
 use crate::triple::{self, Side};
@@ -26,9 +27,9 @@ use winit::window::{Fullscreen, Window, WindowId};
 use super::{App, Running, LOADING_FRAME};
 
 /// Opens the window, shows the loading screen while a thread loads what `args` name, then runs the drive in it.
-pub fn run_window(args: Args, data: Data, fmod_bank: Option<PathBuf>) -> Result<(), String> {
+pub fn run_window(args: Args, data: Data, fmod_bank: Option<PathBuf>, edit: Option<Editor>) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut viewer = Viewer { args: Arc::new(args), data, fmod_bank, phase: Phase::Opening, failed: None };
+    let mut viewer = Viewer { args: Arc::new(args), data, fmod_bank, edit, phase: Phase::Opening, failed: None };
     event_loop.run_app(&mut viewer).map_err(|e| e.to_string())?;
     viewer.failed.map_or(Ok(()), Err)
 }
@@ -39,6 +40,8 @@ struct Viewer {
     data: Data,
     /// The community car's FMOD bank, for the sound the load starts.
     fmod_bank: Option<PathBuf>,
+    /// The edit mode (`--edit`), handed to the app.
+    edit: Option<Editor>,
     phase: Phase,
     /// Why the window or the load failed.
     failed: Option<String>,
@@ -57,12 +60,15 @@ impl Viewer {
     }
 
     /// The loaded scene's drive, in the loading screen's window.
-    fn run(&self, shell: Shell, Loaded { scene, renderer, sound }: Loaded) -> App {
-        let args = &*self.args;
+    fn run(&mut self, shell: Shell, Loaded { scene, renderer, sound }: Loaded) -> App {
+        let args = Arc::clone(&self.args);
+        let args = &*args;
         let Shell { window, surface, config, stale, gpu, overlay, screens, sides, .. } = shell;
+        let edit = self.edit.take();
         let camera = start_camera(&scene.stage, scene.chase);
+        let camera = edit.as_ref().map_or(camera, |_| Editor::start(args.camera, camera));
         let running = Running { window, surface, config, stale, gpu, renderer, camera, overlay, screens, sides };
-        App::new(scene, args, sound, running, self.data.clone())
+        App::new(scene, args, sound, running, self.data.clone(), edit)
     }
 }
 

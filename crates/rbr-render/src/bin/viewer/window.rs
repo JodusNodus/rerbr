@@ -1,5 +1,6 @@
 //! The window: its event loop, and each frame of the drive or the free-fly camera.
 
+mod edit;
 mod feed;
 mod frame;
 mod input;
@@ -9,6 +10,7 @@ mod shell;
 pub use shell::run_window;
 
 use crate::args::{Args, QuitFrom};
+use crate::edit::Editor;
 use crate::latency::Latency;
 use crate::pacer::Pacer;
 use crate::scene::Scene;
@@ -188,6 +190,8 @@ pub struct App {
     went: Option<Instant>,
     /// When the live race was first seen over (`--quit-after end+S`).
     ended: Option<Instant>,
+    /// The edit mode (`--edit`): the stage's edits, placed with the pointer ([`edit`]).
+    edit: Option<Editor>,
     /// The live drive's pause menu, while it is open (the drive is paused).
     menu: Option<PauseMenu>,
     /// The school demo playing (a lesson's drive in the brief state): the replay's time and whether it ended.
@@ -204,7 +208,14 @@ pub struct App {
 }
 
 impl App {
-    fn new(scene: Scene, args: &Args, sound: Option<rbr_render::sound::Player>, running: Running, data: Data) -> App {
+    fn new(
+        scene: Scene,
+        args: &Args,
+        sound: Option<rbr_render::sound::Player>,
+        running: Running,
+        data: Data,
+        edit: Option<Editor>,
+    ) -> App {
         let view = scene.cameras.start_view(args.view);
         let ffb = args.ffb.clone();
         let replay = args.replay.is_some();
@@ -316,6 +327,7 @@ impl App {
             quit_after: args.quit_after,
             went: None,
             ended: None,
+            edit,
             menu: None,
             demo: None,
             results: None,
@@ -379,6 +391,9 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let events = perf_log::span("window events");
+        if self.edit_event(&event) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => {
                 self.finish_ghost();

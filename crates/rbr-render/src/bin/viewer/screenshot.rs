@@ -5,6 +5,7 @@ use crate::draw::{
     car_lens, demo_hint, dial_values, draw_demo, draw_particles, readout, scripted_camera, show_crew, start_camera,
     step_characters,
 };
+use crate::edit::Editor;
 use crate::scene::Scene;
 use crate::triple;
 use glam::Mat4;
@@ -33,7 +34,13 @@ use std::time::{Duration, Instant};
 /// Window and screenshot size, pixels.
 pub const SIZE: (u32, u32) = (1280, 720);
 
-pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> Result<(), Box<dyn Error>> {
+pub fn screenshot(
+    scene: &mut Scene,
+    args: &Args,
+    data: &Data,
+    path: &Path,
+    mut edit: Option<Editor>,
+) -> Result<(), Box<dyn Error>> {
     let Args { camera, fov, enhance, frames, time, .. } = *args;
     let view = scene.cameras.start_view(args.view);
     let menu = match (&scene.live, &args.pause_menu) {
@@ -152,6 +159,10 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
         let (views, centre) = triple::views(&lens, args.screens.as_ref(), screen);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let (view_projection, sky_view_projection) = views[centre];
+        if let Some(edit) = &mut edit {
+            let scale = size.1 as f32 / rbr_render::hud::REFERENCE_HEIGHT;
+            edit.set_view(view_projection, &lens, glam::Vec2::new(size.0 as f32, size.1 as f32) / scale);
+        }
         if let Some(characters) = &mut scene.characters {
             characters.apply(&mut renderer, &view_projections);
         }
@@ -226,6 +237,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
             if let Some(ride) = demo_ride {
                 demo_hint(ctx, ride);
             }
+            edit.iter_mut().for_each(|e| e.paint(ctx));
         };
         let pixels = match &args.screens {
             None => {

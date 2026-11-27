@@ -14,6 +14,7 @@ use rbr_render::hud::hud_page;
 use rbr_render::hud::pause::{self, Nav};
 use rbr_render::hud::results::{self as result_actions};
 use rbr_render::hud::school;
+use rbr_render::hud::REFERENCE_HEIGHT;
 use rbr_render::hud::{self as hud_overlay};
 use rbr_render::live::{self};
 use rbr_render::perf_log;
@@ -331,6 +332,9 @@ impl App {
             (None, Some(lens)) => lens,
             (None, None) => {
                 if self.scene.playback.is_none() {
+                    if let Some(fly) = self.edit.as_mut().and_then(|edit| edit.take_fly()) {
+                        running.camera = fly;
+                    }
                     running.camera.step(movement, speed * dt);
                 }
                 running.camera.lens(fov)
@@ -340,6 +344,10 @@ impl App {
         let (views, centre) = triple::views(&lens, running.screens.as_ref(), screen);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let view_projection = view_projections[centre];
+        if let Some(edit) = &mut self.edit {
+            let points = glam::Vec2::new(width as f32, height as f32) * (REFERENCE_HEIGHT / height.max(1) as f32);
+            edit.frame(view_projection, &lens, points, now);
+        }
         if let Some(characters) = &mut self.scene.characters {
             characters.apply(&mut running.renderer, &view_projections);
         }
@@ -429,10 +437,16 @@ impl App {
                 }
                 readout
             });
-        if readout.is_some() || self.menu.is_some() || self.results.is_some() || demo_ride.is_some() {
+        if readout.is_some()
+            || self.menu.is_some()
+            || self.results.is_some()
+            || demo_ride.is_some()
+            || self.edit.is_some()
+        {
             // Spanned, the HUD and the menus go on the centre screen, or a curved panel's middle.
             running.overlay.set_region(running.hud_region());
-            let (gpu, menu) = (&running.gpu, &self.menu);
+            let (gpu, menu, edit) = (&running.gpu, &self.menu, &mut self.edit);
+            running.overlay.set_events(edit.as_mut().map(|e| e.take_events()).unwrap_or_default());
             running.overlay.draw_with(&gpu.device, &gpu.queue, &mut encoder, &view, (width, height), |ctx, hud| {
                 readout.iter().for_each(|r| hud_overlay::paint_readout(ctx, hud, r));
                 menu.iter().for_each(|m| pause::paint(ctx, hud, m));
@@ -440,6 +454,7 @@ impl App {
                 if let Some(ride) = demo_ride {
                     demo_hint(ctx, ride);
                 }
+                edit.iter_mut().for_each(|e| e.paint(ctx));
             });
         }
         span.next("submit");

@@ -171,6 +171,7 @@
 
 mod args;
 mod draw;
+mod edit;
 mod latency;
 mod loading;
 mod pacer;
@@ -271,6 +272,7 @@ fn run() -> Result<(), String> {
             eprintln!("viewer: performance log in {}: {e}", dir.display());
         }
     }
+    let edit = edit::Editor::open(&args, &data)?;
     let result = match (&args.video, &args.screenshot) {
         (Some(path), _) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
@@ -278,9 +280,9 @@ fn run() -> Result<(), String> {
         }
         (None, Some(path)) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
-            screenshot::screenshot(&mut scene, &args, &data, path).map_err(|e| e.to_string())
+            screenshot::screenshot(&mut scene, &args, &data, path, edit).map_err(|e| e.to_string())
         }
-        (None, None) => window::run_window(args, data, fmod_bank),
+        (None, None) => window::run_window(args, data, fmod_bank, edit),
     };
     rbr_render::perf_log::finish();
     result
