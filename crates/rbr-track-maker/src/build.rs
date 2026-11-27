@@ -1897,6 +1897,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 furniture(osm::Furniture::PostBox),
                 furniture(osm::Furniture::WasteBasket),
             ));
+            for p in &applied.edits.props {
+                if let rbr_stage_edits::Kind::Model { id, .. } = &p.kind {
+                    control.say(&format!("edits: model props are not drawn yet ({id})"));
+                }
+            }
         }
     }
     if let Some(applied) = input.edits {

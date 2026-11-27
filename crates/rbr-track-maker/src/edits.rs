@@ -32,9 +32,10 @@ pub fn face(yaw: f64) -> [f64; 2] {
     [a.sin(), a.cos()]
 }
 
-pub fn kind(k: &ed::Kind) -> Kind {
+/// The procedural prop an edit's kind draws as; `None` for a library model (`propmodel` draws those).
+pub fn kind(k: &ed::Kind) -> Option<Kind> {
     use props::{Shape, Symbol, Tint, Wrap};
-    match *k {
+    Some(match *k {
         ed::Kind::Sign { shape, plate, symbol } => Kind::Sign(Sign {
             shape: match shape {
                 ed::Shape::Warning => Shape::Triangle,
@@ -71,15 +72,16 @@ pub fn kind(k: &ed::Kind) -> Kind {
         ed::Kind::Bollard => Kind::Furniture(Furniture::Bollard),
         ed::Kind::PostBox => Kind::Furniture(Furniture::PostBox),
         ed::Kind::WasteBasket => Kind::Furniture(Furniture::WasteBasket),
-    }
+        ed::Kind::Model { .. } => return None,
+    })
 }
 
-/// The placed props as specs that stand exactly where they are put.
+/// The placed procedural props as specs that stand exactly where they are put (library models are not among them).
 pub fn specs(edits: &ed::Edits) -> Vec<Spec> {
     edits
         .props
         .iter()
-        .map(|p| Spec { kind: kind(&p.kind), e: p.e, n: p.n, face: Some(face(p.yaw)), exact: true })
+        .filter_map(|p| Some(Spec { kind: kind(&p.kind)?, e: p.e, n: p.n, face: Some(face(p.yaw)), exact: true }))
         .collect()
 }
 
@@ -136,14 +138,19 @@ mod tests {
         let sign = ed::Kind::Sign { shape: ed::Shape::Warning, plate: ed::Plate::Yellow, symbol: ed::Symbol::Bend };
         assert_eq!(
             kind(&sign),
-            Kind::Sign(Sign { shape: props::Shape::Triangle, tint: props::Tint::Yellow, symbol: props::Symbol::Slash })
+            Some(Kind::Sign(Sign {
+                shape: props::Shape::Triangle,
+                tint: props::Tint::Yellow,
+                symbol: props::Symbol::Slash
+            }))
         );
-        assert_eq!(kind(&ed::Kind::Chevron { right: true }), Kind::Chevron(true));
-        assert_eq!(kind(&ed::Kind::Lamp), Kind::LampPost);
-        assert_eq!(kind(&ed::Kind::Logs { len: 5 }), Kind::Logs(5));
-        assert_eq!(kind(&ed::Kind::PostBox), Kind::Furniture(Furniture::PostBox));
+        assert_eq!(kind(&ed::Kind::Chevron { right: true }), Some(Kind::Chevron(true)));
+        assert_eq!(kind(&ed::Kind::Lamp), Some(Kind::LampPost));
+        assert_eq!(kind(&ed::Kind::Logs { len: 5 }), Some(Kind::Logs(5)));
+        assert_eq!(kind(&ed::Kind::PostBox), Some(Kind::Furniture(Furniture::PostBox)));
+        assert_eq!(kind(&ed::Kind::Model { id: "x".into(), scale: 1. }), None);
         let bales = ed::Kind::Bales { count: 6, pyramid: true, wrap: ed::Wrap::Straw };
-        assert_eq!(kind(&bales), Kind::Bales(Bales { count: 6, pyramid: true, wrap: props::Wrap::Straw }));
+        assert_eq!(kind(&bales), Some(Kind::Bales(Bales { count: 6, pyramid: true, wrap: props::Wrap::Straw })));
     }
 
     #[test]
