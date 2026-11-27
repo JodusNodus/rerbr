@@ -303,10 +303,13 @@ fn make(parts: &[SourcePart], width: f64, height: f64, brightness: f32, with_mod
     })
 }
 
-/// The cards a prototype is drawn with: [`CARDS`], or a crossed pair where its atlas is two square views side by side
-/// (small plants, drawn cheaper).
+/// The cards a prototype is drawn with: [`CARDS`], a crossed pair where its atlas is two square views side by side
+/// (small plants, drawn cheaper), or one card (2 triangles) where the atlas is a single square view (a strip of low
+/// growth along a verge, stretched across a long card).
 fn card_count(proto: &Prototype) -> usize {
-    if proto.atlas.1 > 0 && proto.atlas.0 == 2 * proto.atlas.1 {
+    if proto.atlas.1 > 0 && proto.atlas.0 == proto.atlas.1 {
+        1
+    } else if proto.atlas.1 > 0 && proto.atlas.0 == 2 * proto.atlas.1 {
         2
     } else {
         CARDS

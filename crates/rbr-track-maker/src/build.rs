@@ -1476,15 +1476,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         for run in input.gutters.map_or(&[][..], |g| g.0) {
             verge::mute(&mut grass_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
         }
-        let tufts = crate::grass::place(
-            &grass_stations,
-            &crate::grass::Context {
-                ground,
-                blocked: &blocked,
-                rough: &|e, n| crate::grass::near(&rough, 2., [e, n], 1),
-                mown: &|e, n| crate::grass::near(&built, 8., [e, n], 1),
-            },
-        );
+        let cx = crate::grass::Context {
+            ground,
+            blocked: &blocked,
+            rough: &|e, n| crate::grass::near(&rough, 2., [e, n], 1),
+            mown: &|e, n| crate::grass::near(&built, 8., [e, n], 1),
+        };
+        let tufts = crate::grass::place(&grass_stations, &cx);
         let placed: Vec<_> = tufts.iter().map(crate::grass::placed).collect();
         let written = shared_trees::write(
             &placed,
@@ -1506,6 +1504,30 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             "verge grass: {} tufts drawn as cards out to {} m ({} triangles)",
             written.placed,
             crate::grass::LOD,
+            written.card_triangles
+        ));
+        let strips = crate::grass::strips(&grass_stations, &cx);
+        let placed: Vec<_> = strips.iter().map(crate::grass::strip_placed).collect();
+        let written = shared_trees::write(
+            &placed,
+            &Corridor::new(&line, 10., 5.),
+            origin,
+            crate::grass::STRIP_LOD,
+            "tms",
+            control,
+            |key| Ok(crate::grass::strip_prototype(key)),
+            shared_trees::Output {
+                objects: &mut objects,
+                textures: &mut bank,
+                materials: &mut sections,
+                names: &mut names,
+            },
+        )?;
+        drawn_triangles += written.card_triangles;
+        control.say(&format!(
+            "verge strips: {} drawn as cards out to {} m ({} triangles)",
+            written.placed,
+            crate::grass::STRIP_LOD,
             written.card_triangles
         ));
     }
