@@ -134,6 +134,8 @@ pub struct Input<'a> {
     pub props: Option<&'a props::Input>,
     /// Hand edits: props placed, and generated trees, shrubs, grass and props dropped (`edits`), `None` for none.
     pub edits: Option<&'a crate::edits::Applied<'a>>,
+    /// The full stage's driveline s of this piece's driveline s 0 (`--full-stage`), `None` for a stage that is its own.
+    pub s_offset: Option<f64>,
     /// Library models to place (`propmodel`, the edits' model props): the library and where each stands.
     pub model_props: Option<(&'a propmodel::Models, &'a [propmodel::Placed])>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
@@ -1307,6 +1309,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             count[0], area[0], count[1], area[1]
         ));
     }
+    if let Some(a) = input.edits.filter(|a| a.edits.patches.iter().any(|p| p.ground.loose())) {
+        // A loose patch gives the ground triangles under it (within the yards' reach of the road) its surface id.
+        let mut count = 0;
+        for t in ground.iter_mut().chain(road.iter_mut()).filter(|t| t.material == Some(ground_id)) {
+            let c = [0, 1].map(|k| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.);
+            if let Some(id) =
+                crate::edits::patch_surface(a.edits, c).filter(|_| nearest(&road_line, c[0], c[1]).0 <= yards::REACH)
+            {
+                t.material = Some(u32::from(id));
+                count += 1;
+            }
+        }
+        control.say(&format!("edits: {count} ground triangles take a patch's gravel or dirt surface"));
+    }
     if road.is_empty() {
         return Err("the road band found no ground to follow".into());
     }
@@ -1430,6 +1446,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             )
         })
         .collect();
+    // The edits' fences and walls, and the drawn cover of their ground patches.
+    let hand = input.edits.map_or_else(crate::edits::Hand::default, |a| {
+        crate::edits::hand_barriers(
+            a.edits,
+            input.bare.unwrap_or(input.ground),
+            &|e, n| clearance(&road_line, &shift_line, e, n),
+            &|e, n| nearest(&road_line, e, n).0,
+            &at_stub,
+            ground_id,
+        )
+    });
+    let cover = input.edits.map_or_else(Default::default, |a| {
+        crate::edits::patch_cover(a.edits, input.bare.unwrap_or(input.ground), &|e, n| {
+            clearance(&road_line, &shift_line, e, n)
+        })
+    });
     let no_props = props::Input::default();
     let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty());
     let street = input
@@ -1465,6 +1497,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .chain(fences.iter().flat_map(|f| f.collision.iter().copied()))
         .chain(listed_rails.iter().flat_map(|f| f.collision.iter().copied()))
         .chain(pasture.iter().flat_map(|f| f.collision.iter().copied()))
+        .chain(hand.collision.iter().copied())
         .chain(street.iter().flat_map(|p| p.collision.iter().copied()))
         .chain(model_props.iter().flat_map(|p| p.collision.iter().copied()))
         .chain(stubs.collision.iter().copied())
@@ -1980,6 +2013,54 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             pasture[0].collision.len() + pasture[1].collision.len()
         ));
     }
+    if !hand.is_empty() || cover.iter().any(|c| !c.is_empty()) {
+        let [gravel, dirt, lawn, pasture_cover] = &cover;
+        let pieces = [
+            ("hwood", FENCE_POST_COLOUR, &hand.wood[..], 1),
+            ("hcpost", CONCRETE_POST_COLOUR, &hand.concrete_posts[..], 1),
+            ("hwire", WIRE_COLOUR, &hand.wire[..], 0),
+            ("hconcrete", CONCRETE_POST_COLOUR, &hand.concrete[..], 1),
+            ("hrender", [0.62, 0.58, 0.5, 1.], &hand.render[..], 1),
+            ("hgravel", crate::edits::patch_colour(rbr_stage_edits::Ground::Gravel), &gravel[..], 0),
+            ("hdirt", crate::edits::patch_colour(rbr_stage_edits::Ground::Dirt), &dirt[..], 0),
+            ("hlawn", crate::edits::patch_colour(rbr_stage_edits::Ground::Lawn), &lawn[..], 0),
+            ("hpasture", crate::edits::patch_colour(rbr_stage_edits::Ground::Pasture), &pasture_cover[..], 0),
+        ];
+        let mut n = write_flat(
+            &pieces,
+            BARRIER_DRAW + 100.,
+            size,
+            aligned,
+            origin,
+            &mut objects,
+            &mut bank,
+            &mut sections,
+            &mut names,
+        )?;
+        if !hand.stone.is_empty() {
+            n += write_photo_layers(
+                "hstone",
+                textures::flat(STONE_COLOUR),
+                &hand.stone,
+                &hand.stone_layers,
+                input.ground_detail,
+                BARRIER_DRAW + 100.,
+                origin,
+                &mut objects,
+                &mut bank,
+                &mut sections,
+                &mut names,
+            )?;
+        }
+        drawn_triangles += n;
+        control.say(&format!(
+            "edits: {} fences, {} walls, {} ground patches: {n} triangles, {} collision",
+            hand.fences,
+            hand.walls,
+            input.edits.map_or(0, |a| a.edits.patches.len()),
+            hand.collision.len()
+        ));
+    }
     if let Some(m) = &model_props {
         let n = propmodel::write(&m.pieces, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
         drawn_triangles += n;
@@ -2069,7 +2150,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         if !v.is_empty() {
             control.say(&format!(
                 "edits v2: buildings {} removed, {} edited, {} added; trees {} removed, {} edited, {} added; \
-                 hedges: {} shrubs dropped, {} stood; {} entries matched nothing",
+                 hedges: {} shrubs dropped, {} stood; {} edits warnings",
                 v.buildings_removed,
                 v.buildings_edited,
                 v.buildings_added,
@@ -2171,7 +2252,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             },
         });
         let v = &applied.v2;
-        if !v.is_empty() {
+        let e = applied.edits;
+        if !v.is_empty() || !(e.hedges.is_empty() && e.patches.is_empty() && e.fences.is_empty() && e.walls.is_empty())
+        {
             provenance["edits"]["v2"] = serde_json::json!({
                 "buildings": {"removed": v.buildings_removed, "edited": v.buildings_edited, "added": v.buildings_added},
                 "trees": {"removed": v.trees_removed, "edited": v.trees_edited, "added": v.trees_added},
@@ -2179,9 +2262,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     "count": applied.edits.hedges.len(), "shrubs_dropped": v.hedge_dropped, "shrubs": v.hedge_shrubs,
                 },
                 "patches": applied.edits.patches.len(),
+                "fences": applied.edits.fences.len(),
+                "walls": applied.edits.walls.len(),
                 "warnings": v.warnings,
             });
         }
+    }
+    if let Some(s) = input.s_offset {
+        provenance["s_offset"] = serde_json::json!(s);
     }
     if let Some(m) = model_props.as_ref().filter(|m| !m.credits.is_empty()) {
         provenance["prop_credits"] = serde_json::json!(m
@@ -2355,6 +2443,7 @@ mod tests {
             fences: &[],
             props: None,
             edits: None,
+            s_offset: None,
             model_props: None,
             side_roads: &[],
             yards: None,

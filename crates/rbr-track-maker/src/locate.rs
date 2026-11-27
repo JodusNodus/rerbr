@@ -249,12 +249,14 @@ pub fn alignment_s(json: &serde_json::Value, t: f64) -> Result<f64, String> {
 }
 
 pub const HELP: &str = "rbr-track-maker locate --stage DIR (--s M | --d M | --t SEC --alignment FILE) (--pixel X,Y... | --map E,N[,Z]...)
-    [--lidar DIR] [--yaw DEG] [--height M] [--pitch DEG] [--fov DEG] [--size WxH] [--reach M] [--json]
+    [--lidar DIR] [--what --objects FILE] [--yaw DEG] [--height M] [--pitch DEG] [--fov DEG] [--size WxH] [--reach M] [--json]
 
 Turns a video pixel into a map position (ray cast against the LiDAR surface) and back. DIR is a built stage folder
 (tm-build.json origin, driveline.ini). --s is a driveline s, --d a stage distance (s - 50), --t a video second through
 --alignment (reference/alignment.json). Defaults: eye 1.3 m over the road, pitch 16.5 up, horizontal FOV 100, size 1280x720,
-reach 150 m, yaw offset 0. Without --lidar the road plane is hit. --pixel and --map repeat.";
+reach 150 m, yaw offset 0. Without --lidar the road plane is hit. --pixel and --map repeat. --what (with --objects FILE, written by
+`build --objects`) also names the generated building whose footprint prism (footprint and height) the pixel's ray enters, which
+pixels above the horizon need as they have no ground hit, else the building and tree nearest the hit.";
 
 pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let mut args = args.into_iter();
@@ -262,6 +264,7 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (mut s, mut d, mut t) = (None::<f64>, None::<f64>, None::<f64>);
     let mut lens = Lens { height: 1.3, pitch: 16.5, fov: 100., size: [1280., 720.] };
     let (mut yaw, mut reach, mut json) = (0., 150., false);
+    let (mut what, mut objects) = (false, None::<PathBuf>);
     let (mut pixels, mut points) = (Vec::<[f64; 2]>::new(), Vec::<[f64; 3]>::new());
     let num = |v: Option<String>, what: &str| -> Result<f64, String> {
         v.ok_or(format!("{what} needs a value"))?.parse::<f64>().map_err(|e| format!("{what}: {e}"))
@@ -290,6 +293,8 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             "--fov" => lens.fov = num(args.next(), "--fov")?,
             "--reach" => reach = num(args.next(), "--reach")?,
             "--json" => json = true,
+            "--what" => what = true,
+            "--objects" => objects = args.next().map(PathBuf::from),
             "--size" => {
                 let v = args.next().ok_or("--size needs WxH")?;
                 let (w, h) = v.split_once('x').ok_or("--size is WxH")?;
@@ -341,8 +346,18 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         None => None,
     };
     let mut out = Vec::new();
+    let named = match (what, &objects) {
+        (true, Some(p)) => Some(crate::labels::Objects::load(p)?),
+        (true, None) => return Err("locate: --what needs --objects FILE (build --objects)".into()),
+        _ => None,
+    };
     for [x, y] in pixels {
-        match cast(&cam, surface.as_ref(), plane, x, y, reach) {
+        let hit = cast(&cam, surface.as_ref(), plane, x, y, reach);
+        let what = named.as_ref().map(|o| crate::labels::what(&cam, o, [x, y], hit.map(|h| [h.e, h.n]), reach));
+        if let (Some(w), false) = (&what, json) {
+            println!("pixel {x:.0},{y:.0} what: {w}");
+        }
+        match hit {
             Some(h) => {
                 if !json {
                     println!(
@@ -355,13 +370,13 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     );
                 }
                 out.push(serde_json::json!({"pixel": [x, y], "e": h.e, "n": h.n, "z": h.z, "dist": h.dist,
-                    "source": if h.lidar { "lidar" } else { "plane" }}));
+                    "source": if h.lidar { "lidar" } else { "plane" }, "what": what}));
             }
             None => {
                 if !json {
                     println!("pixel {x:.0},{y:.0} -> no hit within {reach} m");
                 }
-                out.push(serde_json::json!({"pixel": [x, y], "hit": false}));
+                out.push(serde_json::json!({"pixel": [x, y], "hit": false, "what": what}));
             }
         }
     }
