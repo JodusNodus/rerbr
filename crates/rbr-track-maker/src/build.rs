@@ -850,8 +850,12 @@ fn keep_under_band(t: &mut Triangle, settled: [bool; 3], band: &Grid) {
 }
 
 const POLE_COLOUR: [f32; 4] = [0.40, 0.36, 0.32, 1.];
+/// Utility poles: dark weathered wood (the video's read about luma 95 under overcast; POLE_COLOUR rendered pale beige).
+const UTILITY_POLE_COLOUR: [f32; 4] = [0.20, 0.18, 0.16, 1.];
 /// Pasture fence posts: weathered grey-brown wood (the video's are dark, the poles' colour read as new timber).
 const FENCE_POST_COLOUR: [f32; 4] = [0.24, 0.22, 0.2, 1.];
+/// Concrete poles: weathered grey (the video's read luma 90 at 12.75 km).
+const CONCRETE_POLE_COLOUR: [f32; 4] = [0.22, 0.22, 0.21, 1.];
 const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
 /// Guard rails the video shows painted yellow (a dull, weathered yellow).
 const YELLOW_RAIL_COLOUR: [f32; 4] = [0.72, 0.62, 0.30, 1.];
@@ -1719,7 +1723,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let size = rings(options.near_per_pixel)[0].0;
     if let Some(o) = &overhead {
         let pieces = [
-            ("pole", POLE_COLOUR, &o.pole[..], 1),
+            ("pole", UTILITY_POLE_COLOUR, &o.pole[..], 1),
+            ("cpole", CONCRETE_POLE_COLOUR, &o.concrete[..], 1),
             ("steel", STEEL_COLOUR, &o.steel[..], 1),
             ("wire", WIRE_COLOUR, &o.wire[..], 0),
         ];
@@ -1739,7 +1744,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             input.poles.map_or(0, |s| s.poles.len()),
             input.poles.map_or(0, |s| s.pylons.len()),
             input.poles.map_or(0, |s| s.wires.len()),
-            o.pole.len() + o.steel.len() + o.wire.len(),
+            o.pole.len() + o.concrete.len() + o.steel.len() + o.wire.len(),
             o.collision.len()
         ));
     }

@@ -532,6 +532,8 @@ fn mesh(
     uv_roof: [f32; 2],
     surfaces: (Surface, Surface),
     with_windows: bool,
+    gate: bool,
+    surround: bool,
     grain: f32,
 ) -> Option<Mesh> {
     let mut windows = Vec::new();
@@ -606,9 +608,12 @@ fn mesh(
                         break;
                     }
                     let (inner, fill) = if ground_door { (SWATCH_DOOR, 0.15) } else { (SWATCH_GLASS, 0.1) };
-                    for (half, height, lift, swatch_uv) in
-                        [(half, tall, 0., SWATCH_FRAME), (half - 0.1, tall - fill - 0.1, fill, inner)]
-                    {
+                    let mut parts = vec![(half, tall, 0., SWATCH_FRAME), (half - 0.1, tall - fill - 0.1, fill, inner)];
+                    if surround && !ground_door {
+                        // Red brick round the opening, as the schist houses have.
+                        parts.insert(0, (half + SURROUND, tall + 2. * SURROUND, -SURROUND, SWATCH_SURROUND));
+                    }
+                    for (half, height, lift, swatch_uv) in parts {
                         let off = 0.03 + lift * 0.1;
                         let at =
                             |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * off, c[1] + dir[1] * t + nrm[1] * off, z];
@@ -635,6 +640,22 @@ fn mesh(
                     floor += 1;
                 }
             }
+        }
+    }
+    if gate {
+        // A shed's gate: a dark leaf at the middle of the longest wall, when the eave clears it.
+        let (a, b) = (ring[door_wall], ring[(door_wall + 1) % n]);
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let c = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
+        if let Some(g) = ground(c[0], c[1]).filter(|g| len >= 6. && shape.z(c) > g + GATE.1 + 0.4) {
+            let dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+            let out = [b[1] - a[1], a[0] - b[0], 0.];
+            let nrm = [out[0] / len, out[1] / len];
+            let at = |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * 0.04, c[1] + dir[1] * t + nrm[1] * 0.04, z];
+            let half = GATE.0 / 2.;
+            let q = [at(-half, g), at(-half, g + GATE.1), at(half, g + GATE.1), at(half, g)];
+            windows.extend(quad(q, [swatch(SWATCH_GATE); 4], out, None));
+            window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
         }
     }
     let mut roof = Vec::new();
@@ -701,11 +722,32 @@ const WALL_BASE: usize = 6 * 16;
 const SWATCH_FRAME: usize = WALL_BASE + 24;
 const SWATCH_GLASS: usize = WALL_BASE + 25;
 const SWATCH_DOOR: usize = WALL_BASE + 26;
+/// Shed cladding colours (swatches after the door): dark green, grey, brown, cream, dark grey, grey-green.
+const SHED_BASE: usize = WALL_BASE + 27;
+/// A shed's gate leaf, after the cladding colours.
+const SWATCH_GATE: usize = SHED_BASE + 6;
+/// Brick round windows of stone houses.
+const SWATCH_SURROUND: usize = SHED_BASE + 7;
+/// How far the brick reaches past a window frame on each side (m).
+const SURROUND: f64 = 0.18;
+/// A shed's gate: width and height (m).
+const GATE: (f64, f64) = (3.6, 3.2);
+const SHEDS: [[u8; 3]; 6] = [[44, 58, 46], [78, 80, 80], [64, 50, 40], [124, 120, 108], [54, 56, 58], [62, 72, 64]];
+/// Their cumulative shares of 256: green 25 %, grey 20 %, brown 15 %, cream 10 %, dark grey 20 %, grey-green 10 %.
+const SHED_SHARES: [u32; 6] = [64, 115, 154, 180, 232, 256];
+/// Roof swatch columns (lightness 30 + 11 per column) of houses' slate and sheds' fibre-cement; the render comes out
+/// about 2.2 times the swatch under the stage's light, the video's slate is luma 45-75.
+const SLATE_COLUMN: usize = 0;
+/// The cool grey-blue tint row of [`TINTS`] slate uses.
+const SLATE_TINT: usize = 1;
+const CEMENT_COLUMN: usize = 1;
 /// Wall colours (indices of [`WALLS`]) that are rendered or painted plaster, not stone: the photo is stretched [`RENDER_GRAIN`] times.
 const RENDER: [usize; 5] = [9, 12, 18, 19, 23];
 const RENDER_GRAIN: f32 = 0.04;
-/// The stone colours are this much darker than their entries: the video's schist is dark under overcast.
-const STONE_GAIN: f32 = 0.72;
+/// The stone colours are this much darker than their entries: the video's schist is luma 76 (render 98 at 0.62).
+const STONE_GAIN: f32 = 0.48;
+/// Rendered or painted walls: the render's pale colours are this much darker (the video's grey render is luma 60-65).
+const RENDER_GAIN: f32 = 0.7;
 /// A roof's eaves reach this far (m) past the walls.
 const EAVE: f64 = 0.3;
 /// A chimney's side, its rise over the ridge and the ridge's least length for one (m).
@@ -762,7 +804,7 @@ pub fn palette() -> (u32, u32, Vec<u8>) {
         } else if i < WALL_BASE + WALLS.len() {
             let k = i - WALL_BASE;
             if RENDER.contains(&k) {
-                WALLS[k]
+                WALLS[k].map(|v| (f32::from(v) * RENDER_GAIN) as u8)
             } else {
                 WALLS[k].map(|v| (f32::from(v) * STONE_GAIN) as u8)
             }
@@ -772,6 +814,12 @@ pub fn palette() -> (u32, u32, Vec<u8>) {
             [36, 40, 46]
         } else if i == SWATCH_DOOR {
             [58, 44, 34]
+        } else if i >= SHED_BASE && i < SHED_BASE + SHEDS.len() {
+            SHEDS[i - SHED_BASE]
+        } else if i == SWATCH_GATE {
+            [46, 48, 50]
+        } else if i == SWATCH_SURROUND {
+            [112, 62, 50]
         } else {
             [128; 3]
         };
@@ -804,10 +852,6 @@ fn tone(colour: Option<[u8; 3]>, gain: f32) -> usize {
         .unwrap_or(0);
     let column = (((luma * gain - 30.) / 11.).round().clamp(0., 15.)) as usize;
     tint * 16 + column
-}
-
-fn roof_swatch(colour: Option<[u8; 3]>) -> usize {
-    tone(colour, 0.75)
 }
 
 /// The buildings made: drawn and colliding triangles in the stage frame (collision material left `None`).
@@ -917,12 +961,21 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         let offset = if offset.abs() < 1. { offset } else { 0. };
         let (shape, defaulted) = shape_of(f, cloud, ctx, offset);
         let wall = (f.id.unsigned_abs().wrapping_mul(2_654_435_761) >> 8) as usize % WALLS.len();
-        let colour = (ctx.colour)(&f.ring);
-        // A cluster OSM lacks is often a stack of bales or a shed: its walls take the colour seen from above.
-        // ... unless its roof is gabled and house-sized: a house OSM lacks.
+        // The imagery is sunlit and sky-tinted, so it does not choose the colour: slate for houses, fibre-cement for
+        // sheds, and sheds' cladding from a hash of the id (green, grey, brown, cream).
         let house = !is_shed(f) || (f.from_lidar && shape.k > 0. && (40.0..=350.).contains(&area(&f.ring)));
-        let uv_wall = if f.from_lidar && !house { swatch(tone(colour, 1.)) } else { swatch(WALL_BASE + wall) };
-        let uv_roof = swatch(roof_swatch(colour));
+        let pick = (f.id.unsigned_abs().wrapping_mul(40_503) >> 4) as u32 % 256;
+        let shed_wall = SHED_SHARES.iter().position(|&s| pick < s).unwrap_or(0);
+        let uv_wall = if house { swatch(WALL_BASE + wall) } else { swatch(SHED_BASE + shed_wall) };
+        let colour = (ctx.colour)(&f.ring);
+        let tile = house && colour.is_some_and(|c| f32::from(c[0]) > 1.3 * f32::from(c[2]).max(1.) && c[0] > 90);
+        let uv_roof = swatch(if tile {
+            tone(colour, 0.4)
+        } else if house {
+            SLATE_TINT * 16 + SLATE_COLUMN
+        } else {
+            CEMENT_COLUMN
+        });
         let surfaces = if !house {
             (Surface::Metal, Surface::Metal)
         } else if wall == 15 {
@@ -930,9 +983,13 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         } else {
             (Surface::Stone, Surface::Slate)
         };
+        let close = nearest.0 <= WINDOWS_WITHIN;
+        let gate = !house && !f.from_lidar;
+        // Two stone houses in five have brick round their windows.
+        let brick = surfaces.0 == Surface::Stone && !RENDER.contains(&wall) && pick / 3 % 5 < 2;
         let grain = if RENDER.contains(&wall) && surfaces.0 == Surface::Stone { RENDER_GRAIN } else { 1. };
         let Some(m) =
-            mesh(&f.ring, &shape, ctx.ground, uv_wall, uv_roof, surfaces, house && nearest.0 <= WINDOWS_WITHIN, grain)
+            mesh(&f.ring, &shape, ctx.ground, uv_wall, uv_roof, surfaces, house && close, gate && close, brick && close, grain)
         else {
             set.no_ground += 1;
             continue;
@@ -1033,7 +1090,7 @@ mod tests {
         assert!((shape.k - 0.4).abs() < 0.02 && (shape.top - 308.).abs() < 0.1, "{shape:?}");
         assert!(shape.n[1].abs() > 0.99, "ridge along east: {shape:?}");
         let m =
-            mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), false, 1.).unwrap();
+            mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), false, false, false, 1.).unwrap();
         // Wall tops reach the ridge at the gable ends and the eaves (306) along the long sides.
         let top = m.walls.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
         assert!((top - 308.).abs() < 0.1, "{top}");
@@ -1055,7 +1112,7 @@ mod tests {
             assert!(c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < 0., "{t:?}");
         }
         // Close up the roof reaches past the walls, a chimney stands on the ridge and a door and sills are added.
-        let near = mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), true, 1.)
+        let near = mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), true, false, true, 1.)
             .unwrap();
         let reach = |m: &Mesh| m.roof.iter().flat_map(|t| t.pos).map(|p| p[1].abs()).fold(0., f64::max);
         assert!((reach(&near) - reach(&m) - EAVE).abs() < 0.05, "{} {}", reach(&near), reach(&m));
@@ -1128,8 +1185,8 @@ mod tests {
         assert!(covers(&set.footprints, 35., 25., 1.) && !covers(&set.footprints, 45., 25., 1.));
         // The imagery's red snaps to a cube swatch.
         // Red-brown goes to the terracotta row; the sky-tinted grey to slate, darker than the photo.
-        assert_eq!(roof_swatch(Some([200, 60, 40])) / 16, 2);
-        let slate = roof_swatch(Some([93, 106, 122]));
+        assert_eq!(tone(Some([200, 60, 40]), 0.4) / 16, 2);
+        let slate = tone(Some([93, 106, 122]), 0.4);
         assert_eq!(slate / 16, 1);
         assert!(lightness(slate % 16) < 105.);
     }

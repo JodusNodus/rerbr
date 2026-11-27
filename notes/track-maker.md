@@ -513,6 +513,20 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   is a house, not a shed. Collision unchanged (walls' prisms; roofs' eaves not added to it). Whole stage 0.06-13.55 km: 2 165 190 drawn triangles (buildings 37 522, was 24 904;
   barriers 9 080), 276 wall collision as before. Shots `bake/shots-structures/` (before-d*, after-d*): 250 m reads as the cemetery wall. Not done: the iron gate
   and railing between pillars, stepped coping, brick quoins, rubble stone darker than the photo's, door steps and porches, hip roofs, dormers; sheds are still plain boxes.
+- Houses, sheds and poles against the video (`buildings`, `lines`, 2026-11-27): audit of `bake/compare-15` (15 building spots: 250, 1750, 2750, 3750, 4000, 4250, 6000, 6750, 7000,
+  9250, 12500, 12750 and the sheds at 1750, 7000, 12500; 10 pole spots: 4000, 6000, 6750, 7000, 12500, 12750 and four more). Causes: (1) roofs were pale blue-grey (luma 180 at 4000 against
+  the video's slate 57-72) because the colour was the sunlit, sky-tinted ortho mean x0.75 lightness; (2) sheds took a random house wall colour (tan) or the ortho's roof colour for
+  walls, with no gate; (3) stone walls rendered 98-116 against the video's 76; (4) poles were 0.34 m across at the foot (`FOOT` 0.17 was a radius), in `POLE_COLOUR`
+  [0.40 0.36 0.32] (the fence-post colour before it was darkened), no insulators, no concrete poles. Now: roofs of houses are the slate swatch (tint row 1, column 0), terracotta only
+  where the ortho is red (r > 1.3 b, r > 90), roofs of sheds a fibre-cement grey (column 1); render luma 71 against 60-72. Sheds' walls hash the id into six claddings
+  (dark green 25 %, grey 20 %, brown 15 %, cream 10 %, dark grey 20 %, grey-green 10 %, albedo 44-124, the render comes out about x1.2) on the corrugated layer, an OSM shed within 150 m has a dark
+  3.6 x 3.2 m gate in the middle of its longest wall (`GATE`). `STONE_GAIN` 0.72 -> 0.48 (render 84 against 76) and rendered colours x0.7 (`RENDER_GAIN`; the video's grey render is luma
+  60-65); two in five stone houses get a 0.18 m brick surround behind each window frame (`SURROUND`). Poles: radius 0.11 -> 0.07 m (0.22 m at the foot), cross-arm 0.04 m,
+  an insulator (radius 0.035, 0.14 m) under each outer wire and on the top, wires 0.016 m, wood `UTILITY_POLE_COLOUR` [0.20 0.18 0.16]; one pole in four (hash of its coordinates) is concrete
+  (0.28 m at the foot, 0.18 at the top, [0.22 0.22 0.21], `Drawn::concrete`, piece `cpole`). Pole collision follows the thinner shaft. Whole stage 0.06-13.55 km: buildings 38 918 triangles
+  (was 37 522), poles, pylon and wires 15 356 (insulators 6 k), probe creases p99 0.74/0.74 deg, steps p99 0.2 mm, over 2 mm 0/km, fullest cell 55 389, autopilot finish 901.7 s (all as before). Shots `bake/shots-buildings/` (before-/after-dNNNNN at 12 spots). Not done: dormers and roof windows, hip roofs, garden walls beyond the OSM ones, porches, farm
+  silos, per-building wall colour from the ortho (the sunlit imagery gave no usable colour for the overcast video), the video's grey rendered walls are still the stone photo
+  stretched; the sheds' haze in the distance (fog) is the viewer's. Unverified: the game's own lighting, the lilac cast of grey sheds (sky ambient on vertical faces).
 - Roadside props (`props`, `build --props osm|FILE.json`, `osm::fetch_furniture`, 2026-11-27): survey of the onboard video (136 frames, one per 100 m, plus
   close-ups; `bake/props-survey/`): Chevron is sparse. Seen: small white village boards and give-way signs (blue plate), warning triangles (about 5), small
   yellow signs, white marker posts, lamps on poles in villages (about 6: 0.1, 5.0, 6.6, 7.0, 12.9-13.3 km), a wooden bench, yellow-painted guard rails
