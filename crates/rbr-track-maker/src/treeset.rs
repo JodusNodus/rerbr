@@ -6,6 +6,7 @@
 //! A conifer is one of `fir_tree_01`'s three trees, a broadleaf is `tree_small_02`. Which one, its turn and a little
 //! width come from a hash of the placement's position; its height is the LiDAR's and its width the crown's, held within
 //! [`WIDTH_RANGE`] of the model's own.
+use crate::crown;
 use crate::gltf::{Gltf, Primitive};
 use crate::treemodel;
 use crate::trees::{Kind, TreePlacement};
@@ -158,11 +159,11 @@ pub struct Tint {
 /// leaf keeps B/G 0.3): at 0.016 it was 0.05, and the crowns read twice as saturated and orange as the video's
 /// (26 sheets over the stage, tree region: saturation median 0.55 against 0.36, hue under 45 degrees 34 % against 17 %).
 pub const TINTS: [Tint; 5] = [
-    Tint { name: "olive", gain: lit([0.158, 0.1523, 0.091]), bark: 0.45, keep: 1., twigs: 0., weight: 4 },
-    Tint { name: "yellow", gain: lit([0.259, 0.2318, 0.139]), bark: 0.45, keep: 1., twigs: 0., weight: 4 },
-    Tint { name: "brown", gain: lit([0.248, 0.1635, 0.098]), bark: 0.45, keep: 1., twigs: 0., weight: 1 },
-    Tint { name: "half", gain: lit([0.238, 0.1982, 0.119]), bark: 0.4, keep: 0.45, twigs: 0.6, weight: 2 },
-    Tint { name: "bare", gain: lit([0.238, 0.1982, 0.119]), bark: 0.4, keep: 0.04, twigs: 1., weight: 8 },
+    Tint { name: "olive", gain: lit([0.158, 0.1523, 0.091]), bark: 0.25, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "yellow", gain: lit([0.259, 0.2318, 0.139]), bark: 0.25, keep: 1., twigs: 0., weight: 4 },
+    Tint { name: "brown", gain: lit([0.248, 0.1635, 0.098]), bark: 0.25, keep: 1., twigs: 0., weight: 1 },
+    Tint { name: "half", gain: lit([0.238, 0.1982, 0.119]), bark: 0.25, keep: 0.45, twigs: 0.6, weight: 2 },
+    Tint { name: "bare", gain: lit([0.238, 0.1982, 0.119]), bark: 0.25, keep: 0.04, twigs: 1., weight: 8 },
 ];
 
 /// The bark's (and twigs') hue as multiples of its luminance: warm, low in blue, since the renderer's overcast in-scatter
@@ -266,6 +267,23 @@ fn grow_twigs(rgba: &mut [u8], w: usize, view: usize, share: f32) {
     }
 }
 
+/// Leaves of a broadleaf's card this many times finer than the model's own ([`crown::finer`]).
+const FINER: usize = 2;
+/// A crown's light by height (top, bottom) and its darkening inside ([`crown::shade`]).
+const CROWN_LIGHT: (f32, f32, f32) = (1.15, 0.8, 0.35);
+/// Texels the colour of a card's empty texels is carried out from the leaves ([`crown::bleed`]).
+const BLEED: usize = 6;
+
+/// `p`'s card with finer leaves (a broadleaf's) and a crown's light and shade, before its grade or tint.
+pub fn crowned(mut p: Prototype, fine: bool) -> Prototype {
+    let w = p.atlas.0 as usize;
+    if fine {
+        crown::finer(&mut p.atlas.2, w, FINER);
+    }
+    crown::shade(&mut p.atlas.2, w, CROWN_LIGHT.0, CROWN_LIGHT.1, CROWN_LIGHT.2);
+    p
+}
+
 /// `p` in a [`Tint`].
 pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
     let (w, h, _) = p.atlas;
@@ -290,6 +308,7 @@ pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
             }
         }
     }
+    crown::bleed(&mut p.atlas.2, w as usize, BLEED);
     p
 }
 
@@ -973,10 +992,14 @@ impl Models {
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
             let (p, crown) = load_prototype(assets, cache, key, log)?;
-            models.add_with(Kind::Conifer, key, key, crown, graded(p, GRADE_CONIFER));
+            let mut p = graded(crowned(p, false), GRADE_CONIFER);
+            let w = p.atlas.0 as usize;
+            crown::bleed(&mut p.atlas.2, w, BLEED);
+            models.add_with(Kind::Conifer, key, key, crown, p);
         }
         for key in BROADLEAVES.iter().filter(|k| present(k)) {
             let (p, crown) = load_prototype(assets, cache, key, log)?;
+            let p = crowned(p, true);
             for tint in &TINTS {
                 models.add_with(Kind::Broadleaf, &format!("{key}#{}", tint.name), key, crown, tinted(p.clone(), tint));
             }
