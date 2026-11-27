@@ -60,7 +60,7 @@ const WIDTH_JITTER: f64 = 0.05;
 /// Vertices in a part: indices are 16 bits.
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
-const BAKE_VERSION: u32 = 2;
+const BAKE_VERSION: u32 = 3;
 /// Bump when the near model's method changes (its constants are in the key).
 const NEAR_VERSION: u32 = 2;
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
@@ -260,7 +260,7 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 7;
+const SHRUB_VERSION: u32 = 8;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
@@ -463,7 +463,11 @@ fn shrub_views(parts: &[SourcePart], p: &Prototype) -> Vec<Vec<[u8; 4]>> {
     (0..shared::CARDS)
         .map(|v| {
             let azimuth = std::f32::consts::PI * v as f32 / shared::CARDS as f32;
-            shared::render(&samplers, azimuth, (p.radius, p.low, p.high), BRIGHTNESS, SHRUB_VIEW * SHRUB_SUPERSAMPLE)
+            let size = SHRUB_VIEW * SHRUB_SUPERSAMPLE;
+            let (mut view, depth) =
+                shared::render_depth(&samplers, azimuth, (p.radius, p.low, p.high), BRIGHTNESS, size);
+            shared::relief(&mut view, &depth, size, p.radius);
+            view
         })
         .collect()
 }

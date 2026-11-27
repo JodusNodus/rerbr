@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 /// Vertical cards drawn for each tree, at equal angles about its axis.
 pub const CARDS: usize = 4;
 /// Side of a card's picture, texels; the cards sit side by side in one texture.
-pub const VIEW: u32 = 256;
+pub const VIEW: u32 = 512;
 /// The picture is rendered this many times as large across and averaged down.
 pub const SUPERSAMPLE: u32 = 2;
 
@@ -152,10 +152,21 @@ impl Sampler {
 pub fn render(
     parts: &[(&SourcePart, &Sampler)],
     azimuth: f32,
-    (radius, low, high): (f32, f32, f32),
+    extent: (f32, f32, f32),
     brightness: f32,
     size: u32,
 ) -> Vec<[u8; 4]> {
+    render_depth(parts, azimuth, extent, brightness, size).0
+}
+
+/// [`render`] with the depth of each texel too, towards the viewer in the unit mesh (negative infinity where empty).
+pub fn render_depth(
+    parts: &[(&SourcePart, &Sampler)],
+    azimuth: f32,
+    (radius, low, high): (f32, f32, f32),
+    brightness: f32,
+    size: u32,
+) -> (Vec<[u8; 4]>, Vec<f32>) {
     let n = size as usize;
     let (c, s) = (azimuth.cos(), azimuth.sin());
     let mut depth = vec![f32::NEG_INFINITY; n * n];
@@ -210,7 +221,74 @@ pub fn render(
             }
         }
     }
-    colour
+    (colour, depth)
+}
+
+/// Mean of `v` over the covered texels (`cover` 1) within `r` texels either way, the sums of `v` and of `cover` taken
+/// along rows then columns with running totals.
+fn box_mean(v: &[f32], cover: &[f32], n: usize, r: usize) -> Vec<f32> {
+    let pass = |a: &[f32], b: &[f32], across: bool| {
+        let (mut oa, mut ob) = (vec![0f32; n * n], vec![0f32; n * n]);
+        for line in 0..n {
+            let at = |i: usize| if across { line * n + i } else { i * n + line };
+            let (mut sa, mut sb) = (0f32, 0f32);
+            for i in 0..n + r {
+                if i < n {
+                    sa += a[at(i)];
+                    sb += b[at(i)];
+                }
+                if i >= 2 * r + 1 {
+                    sa -= a[at(i - 2 * r - 1)];
+                    sb -= b[at(i - 2 * r - 1)];
+                }
+                if i >= r {
+                    oa[at(i - r)] = sa;
+                    ob[at(i - r)] = sb;
+                }
+            }
+        }
+        (oa, ob)
+    };
+    let weighted: Vec<f32> = v.iter().zip(cover).map(|(v, c)| v * c).collect();
+    let (a, b) = pass(&weighted, cover, true);
+    let (a, b) = pass(&a, &b, false);
+    a.iter().zip(&b).map(|(a, b)| if *b > 0. { a / b } else { 0. }).collect()
+}
+
+/// Light and shade inside the crown for a view of `size` texels across `2 * radius` of the unit mesh: a texel is darker
+/// the further it sits behind the foliage around it (the inside of the crown, the gaps between clusters) and lighter at
+/// the rim and on what stands out, at two scales (clusters, leaves). The shading is scaled so the view's mean colour is
+/// what it was: the colour grade does not move.
+pub fn relief(colour: &mut [[u8; 4]], depth: &[f32], size: u32, radius: f32) {
+    let n = size as usize;
+    let cover: Vec<f32> = colour.iter().map(|t| f32::from(t[3] != 0)).collect();
+    let z: Vec<f32> = depth.iter().map(|d| if d.is_finite() { *d } else { 0. }).collect();
+    // Texels across the radius: how deep a hollow is, at most, in the picture's units.
+    let reach = n as f32 / 2.;
+    let scales = [(n / 40, 0.4), (n / 128, 0.25)];
+    let mut shade = vec![1f32; n * n];
+    for (r, weight) in scales {
+        let around = box_mean(&z, &cover, n, r.max(1));
+        let covered_share = box_mean(&cover, &vec![1.; n * n], n, r.max(1));
+        for i in 0..n * n {
+            if cover[i] > 0. {
+                let hollow = ((around[i] - z[i]) * reach / radius / r.max(1) as f32).clamp(-1., 1.);
+                // Edge texels, with empty sky around, are lit.
+                shade[i] += weight * (-hollow.max(0.) + 0.5 * (1. - covered_share[i]).powi(2));
+            }
+        }
+    }
+    let (mut sum, mut count) = (0f64, 0f64);
+    for (s, c) in shade.iter().zip(&cover) {
+        sum += f64::from(*s * c);
+        count += f64::from(*c);
+    }
+    let norm = (count / sum.max(1e-9)) as f32;
+    for (t, s) in colour.iter_mut().zip(&shade) {
+        if t[3] != 0 {
+            (0..3).for_each(|k| t[k] = (f32::from(t[k]) * s * norm).min(255.) as u8);
+        }
+    }
 }
 
 /// The atlas of [`CARDS`] views of `parts`, [`VIEW`] square each, with the colour of empty texels the tree's mean so a
@@ -223,7 +301,8 @@ pub fn bake(parts: &[SourcePart], extent: (f32, f32, f32), brightness: f32) -> I
     let (mut sum, mut covered) = ([0u64; 3], 0u64);
     for view in 0..CARDS {
         let azimuth = std::f32::consts::PI * view as f32 / CARDS as f32;
-        let big = render(&samplers, azimuth, extent, brightness, size);
+        let (mut big, depth) = render_depth(&samplers, azimuth, extent, brightness, size);
+        relief(&mut big, &depth, size, extent.0);
         for y in 0..VIEW {
             for x in 0..VIEW {
                 let (mut rgb, mut count) = ([0u32; 3], 0u32);
