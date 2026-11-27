@@ -1,0 +1,288 @@
+//! Low vegetation on the verge: tufts of long grass, dead straw-coloured stalks and a few weed clumps (nettles, dock)
+//! standing 0.6-3 m outside the paved edge, as the video's verges have them (the photo's verge is painted flat, see
+//! [`crate::verge`]). Each tuft is the crossed cards of the tree writer (a crossed pair, 4 triangles, no collision) with a procedural
+//! atlas drawn here: no game or third-party picture is used. A tuft is a hash of its grid cell, so a stage builds the
+//! same twice. Denser and taller beside what the line says is rough (shrubs and hedges, fences, walls), sparse where
+//! buildings stand near (mown), none on yards, drives, side-road stubs and buildings.
+use crate::verge::Station;
+use rbr_btb_writer::textures::Image;
+use rbr_btb_writer::trees::{Placed, Prototype};
+use std::collections::HashSet;
+
+/// Metres of paved edge to the nearest and the farthest a tuft stands.
+const FROM: f64 = 0.6;
+const TO: f64 = 3.;
+/// Metres along the line between candidate tufts on a side.
+const STEP: f64 = 0.9;
+/// Share of the candidates kept in the open, beside rough ground and among buildings.
+const KEEP: f64 = 0.45;
+const KEEP_ROUGH: f64 = 0.9;
+const KEEP_MOWN: f64 = 0.1;
+/// The far distance (m) the cards are drawn to: a tuft is a few cm of blade a texel.
+pub const LOD: f64 = 80.;
+/// Cards of a tuft (a crossed pair, 4 triangles) and the side of a card's picture, texels (the cards sit side by side).
+const CARDS: usize = 2;
+const VIEW: u32 = 256;
+const SUPERSAMPLE: u32 = 4;
+const BLADES: usize = 70;
+/// The models' keys, in the order of [`models`].
+pub const KEYS: [&str; 3] = ["grass", "straw", "weed"];
+
+/// A splitmix64 step.
+fn hash(a: i64, b: i64, salt: u64) -> u64 {
+    let mut z = (a as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (b as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ salt;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+fn unit(h: u64, shift: u32) -> f64 {
+    ((h >> shift) & 0xFFFF) as f64 / 65535.
+}
+
+/// A blade or leaf colour (RGB) and its lighter tip's.
+type Palette = &'static [([f32; 3], [f32; 3])];
+
+const GREEN: Palette =
+    &[([38., 52., 22.], [96., 112., 52.]), ([48., 60., 24.], [112., 118., 56.]), ([56., 62., 28.], [128., 120., 60.])];
+const STRAW: Palette = &[
+    ([70., 56., 30.], [168., 142., 82.]),
+    ([84., 62., 34.], [150., 118., 70.]),
+    ([56., 56., 28.], [120., 118., 60.]),
+    ([60., 46., 28.], [118., 92., 56.]),
+];
+const WEED: Palette = &[([30., 50., 22.], [70., 104., 44.]), ([36., 56., 24.], [88., 116., 50.])];
+
+/// The video's verge is dull and dark under cloud: the palettes' gain.
+const GAIN: f32 = 0.5;
+
+/// A tiny xorshift for the blades' shapes.
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        ((self.0 >> 11) & 0xFFFFF) as f32 / 0xFFFFF as f32
+    }
+    fn range(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.next()
+    }
+}
+
+/// One view of `blades` blades (or, for `leaves`, broad toothed leaves on stalks) as premultiplied RGBA at the
+/// supersampled size, drawn by stamping discs along each curve.
+fn draw_view(rng: &mut Rng, palette: Palette, blades: usize, leaves: bool) -> Vec<[f32; 4]> {
+    let big = (VIEW * SUPERSAMPLE) as usize;
+    let mut canvas = vec![[0f32; 4]; big * big];
+    let side = big as f32;
+    for _ in 0..blades {
+        let (dark, light) = palette[(rng.next() * palette.len() as f32) as usize % palette.len()];
+        let base = [rng.range(0.12, 0.88) * side + rng.range(-0.05, 0.05) * side, side * rng.range(0.99, 1.0)];
+        let spread = if leaves { 0.35 } else { 0.28 };
+        let lean = (base[0] / side - 0.5) * 2. * spread + rng.range(-0.1, 0.1);
+        let length = side * rng.range(0.45, 0.97) * if leaves { 0.8 } else { 1. };
+        let bend = rng.range(-0.25, 0.25) * length;
+        let width = if leaves { rng.range(0.010, 0.016) } else { rng.range(0.0045, 0.008) } * side;
+        let steps = (length / 1.5) as usize;
+        for k in 0..=steps {
+            let t = k as f32 / steps as f32;
+            let x = base[0] + lean * length * t + bend * t * t;
+            let y = base[1] - length * t * (1. - 0.12 * t);
+            // A blade tapers to a point; a leaf swells in the middle and has a pointed tip.
+            let w = if leaves { width * (1. - (2. * t - 0.6).powi(2)).max(0.05) * 1.5 } else { width * (1. - t * 0.9) };
+            let colour: Vec<f32> = (0..3).map(|i| (dark[i] + (light[i] - dark[i]) * t.sqrt()) * GAIN).collect();
+            let r = w.max(1.2);
+            for dy in -(r as i32)..=(r as i32) {
+                for dx in -(r as i32)..=(r as i32) {
+                    if (dx * dx + dy * dy) as f32 > r * r {
+                        continue;
+                    }
+                    let (px, py) = ((x as i32 + dx) as usize, (y as i32 + dy) as usize);
+                    if px < big && py < big {
+                        // The later blade is on top.
+                        canvas[py * big + px] = [colour[0], colour[1], colour[2], 1.];
+                    }
+                }
+            }
+        }
+    }
+    canvas
+}
+
+/// The model `key`'s atlas: [`CARDS`] views side by side, premultiplied colour averaged down and the empty texels the
+/// mean colour (so that no dark fringe shows).
+fn atlas(key: &str) -> Image {
+    let (palette, blades, leaves, seed) = match key {
+        "grass" => (GREEN, BLADES, false, 0x51),
+        "straw" => (STRAW, BLADES * 3 / 4, false, 0x77),
+        _ => (WEED, 26, true, 0x99),
+    };
+    let big = (VIEW * SUPERSAMPLE) as usize;
+    let (w, h) = (VIEW as usize * CARDS, VIEW as usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    let mut mean = ([0f32; 3], 0f32);
+    for card in 0..CARDS {
+        let mut rng = Rng(0x2545_F491_4F6C_DD1D ^ (seed << 8) ^ ((card as u64 + 1) * 0x9E37_79B9));
+        let view = draw_view(&mut rng, palette, blades, leaves);
+        for y in 0..VIEW as usize {
+            for x in 0..VIEW as usize {
+                let mut s = [0f32; 4];
+                for sy in 0..SUPERSAMPLE as usize {
+                    for sx in 0..SUPERSAMPLE as usize {
+                        let p = view[(y * SUPERSAMPLE as usize + sy) * big + x * SUPERSAMPLE as usize + sx];
+                        for i in 0..4 {
+                            s[i] += p[i];
+                        }
+                    }
+                }
+                let a = s[3] / (SUPERSAMPLE * SUPERSAMPLE) as f32;
+                if a > 0. {
+                    let at = (y * w + card * VIEW as usize + x) * 4;
+                    for i in 0..3 {
+                        rgba[at + i] = (s[i] / s[3]).round().clamp(0., 255.) as u8;
+                        mean.0[i] += s[i] / s[3];
+                    }
+                    mean.1 += 1.;
+                    // Strengthen thin coverage a little: the mips would thin the blades out in the distance.
+                    rgba[at + 3] = (a * 1.6).min(1.).mul_add(255., 0.).round() as u8;
+                }
+            }
+        }
+    }
+    let fill = mean.0.map(|v| (v / mean.1.max(1.)).round() as u8);
+    for p in rgba.chunks_exact_mut(4).filter(|p| p[3] == 0) {
+        p[..3].copy_from_slice(&fill);
+    }
+    (w as u32, h as u32, rgba)
+}
+
+/// The prototype of `key` (cards only): a unit tall card of 1 m at a size of 1 and `radius` 1 across 0.5 m.
+pub fn prototype(key: &str) -> Prototype {
+    Prototype { atlas: atlas(key), radius: 1., low: 0., high: 1., width: 0.5, height: 1., span: 1., parts: Vec::new() }
+}
+
+/// What the placement knows about the stage.
+pub struct Context<'a> {
+    /// The stage's ground height, `None` off the terrain.
+    pub ground: &'a dyn Fn(f64, f64) -> Option<f64>,
+    /// Where nothing may stand: buildings, yards, drives and tracks, side-road stubs, walls.
+    pub blocked: &'a dyn Fn(f64, f64) -> bool,
+    /// Rough (fence, hedge, shrubs) and mown (buildings near) ground.
+    pub rough: &'a dyn Fn(f64, f64) -> bool,
+    pub mown: &'a dyn Fn(f64, f64) -> bool,
+}
+
+/// A tuft: its model (an index into [`KEYS`]), position, height and width in metres, and turn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tuft {
+    pub model: usize,
+    pub position: [f64; 3],
+    pub height: f64,
+    pub width: f64,
+    pub angle: f64,
+}
+
+/// The tufts along the stations' two edges.
+pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
+    let mut out = Vec::new();
+    let stride = ((STEP / 0.5).round() as usize).max(1);
+    for (i, st) in stations.iter().enumerate().step_by(stride) {
+        for (side, sign, extent) in [(0u64, 1., st.left), (1, -1., st.right)] {
+            let h = hash(i as i64, side as i64, 0xA11CE);
+            let t = extent + FROM + unit(h, 0) * (TO - FROM);
+            let off = sign * t;
+            let (e, n) = (st.centre[0] + st.normal[0] * off, st.centre[1] + st.normal[1] * off);
+            let (rough, mown) = ((cx.rough)(e, n), (cx.mown)(e, n));
+            let keep = if rough {
+                KEEP_ROUGH
+            } else if mown {
+                KEEP_MOWN
+            } else {
+                KEEP
+            };
+            if unit(h, 16) >= keep {
+                continue;
+            }
+            if (cx.blocked)(e, n) {
+                continue;
+            }
+            let Some(z) = (cx.ground)(e, n) else { continue };
+            let roll = unit(h, 32);
+            let (model, height) = match roll {
+                r if r < 0.58 => (0, 0.35 + unit(h, 40) * 0.4),
+                r if r < 0.88 => (1, 0.4 + unit(h, 40) * 0.5),
+                _ => (2, 0.55 + unit(h, 40) * 0.5),
+            };
+            let height = if rough {
+                height * 1.35
+            } else if mown {
+                height * 0.5
+            } else {
+                height
+            };
+            let width = (0.7 + unit(h, 48) * 0.6) * (0.6 + height);
+            out.push(Tuft {
+                model,
+                position: [e, n, z - 0.03],
+                height,
+                width,
+                angle: unit(h, 8) * std::f64::consts::TAU,
+            });
+        }
+    }
+    out
+}
+
+/// A tuft as the tree writer's placement of its model.
+pub fn placed(t: &Tuft) -> Placed<'static> {
+    // Half a card is `radius * proto.width * size * width` = 0.5 * height * width: the card is `width * height` across.
+    Placed { model: KEYS[t.model], position: t.position, size: t.height, width: t.width / t.height, angle: t.angle }
+}
+
+/// The cells of 2 m holding any of `points`, for the test of whether a place is within about 2-3 m of one.
+pub fn cells(points: impl Iterator<Item = [f64; 2]>, size: f64) -> HashSet<(i64, i64)> {
+    points.map(|p| ((p[0] / size).floor() as i64, (p[1] / size).floor() as i64)).collect()
+}
+
+/// Whether the cell of `p` or a neighbour (`size` metres cells) holds a point of `set`.
+pub fn near(set: &HashSet<(i64, i64)>, size: f64, p: [f64; 2], ring: i64) -> bool {
+    let (x, y) = ((p[0] / size).floor() as i64, (p[1] / size).floor() as i64);
+    (x - ring..=x + ring).any(|i| (y - ring..=y + ring).any(|j| set.contains(&(i, j))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_atlas_has_blades_and_clear_corners() {
+        for key in KEYS {
+            let (w, h, rgba) = atlas(key);
+            assert_eq!((w, h), (VIEW * CARDS as u32, VIEW));
+            let covered = rgba.chunks_exact(4).filter(|p| p[3] > 128).count();
+            assert!(covered > 3000 && covered < (w * h) as usize / 2, "{key}: {covered}");
+            // The top corner of the first view is empty: blades do not fill the card.
+            assert_eq!(rgba[3], 0);
+        }
+    }
+
+    #[test]
+    fn tufts_stand_outside_the_edge_and_not_where_blocked() {
+        let stations: Vec<Station> =
+            (0..400).map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3. }).collect();
+        let ground = |_: f64, _: f64| Some(0.);
+        let open = |_: f64, _: f64| false;
+        let blocked = |_: f64, n: f64| n < 0.;
+        let cx = Context { ground: &ground, blocked: &blocked, rough: &open, mown: &open };
+        let tufts = place(&stations, &cx);
+        assert!(tufts.len() > 20, "{}", tufts.len());
+        for t in &tufts {
+            let off = t.position[1];
+            assert!((3.6 - 1e-9..=6. + 1e-9).contains(&off), "{off}");
+        }
+        let all = place(&stations, &Context { blocked: &open, ..cx });
+        assert!(all.len() > tufts.len());
+        assert_eq!(place(&stations, &cx), tufts);
+    }
+}

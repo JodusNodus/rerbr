@@ -303,17 +303,28 @@ fn make(parts: &[SourcePart], width: f64, height: f64, brightness: f32, with_mod
     })
 }
 
-/// The four crossed cards of `tree` ([`CARDS`] of them, two triangles each) as triangles in the world frame.
+/// The cards a prototype is drawn with: [`CARDS`], or a crossed pair where its atlas is two square views side by side
+/// (small plants, drawn cheaper).
+fn card_count(proto: &Prototype) -> usize {
+    if proto.atlas.1 > 0 && proto.atlas.0 == 2 * proto.atlas.1 {
+        2
+    } else {
+        CARDS
+    }
+}
+
+/// The crossed cards of `tree` ([`CARDS`] of them, or a pair, two triangles each) as triangles in the world frame.
 pub fn card_triangles(tree: &Placed, proto: &Prototype) -> Vec<Triangle> {
     let [x, y, height] = tree.position;
     let metres = tree.size * proto.height;
     let half = f64::from(proto.radius) * proto.width * tree.size * tree.width;
     let (low, high) = (height + f64::from(proto.low) * metres, height + f64::from(proto.high) * metres);
     let mut out = Vec::new();
-    for card in 0..CARDS {
-        let turn = tree.angle + std::f64::consts::PI * card as f64 / CARDS as f64;
+    let cards = card_count(proto);
+    for card in 0..cards {
+        let turn = tree.angle + std::f64::consts::PI * card as f64 / cards as f64;
         let (dx, dy) = (turn.cos() * half, turn.sin() * half);
-        let (u0, u1) = (card as f32 / CARDS as f32, (card + 1) as f32 / CARDS as f32);
+        let (u0, u1) = (card as f32 / cards as f32, (card + 1) as f32 / cards as f32);
         let corner = |side: f64, z: f64, u: f32, v: f32| ([x + side * dx, y - side * dy, z], [u, v]);
         let [a, b, c, d] =
             [corner(-1., low, u0, 1.), corner(1., low, u1, 1.), corner(1., high, u1, 0.), corner(-1., high, u0, 0.)];
@@ -524,6 +535,23 @@ mod tests {
         // The front view (azimuth 0) sees the quad on the left; the right is empty.
         assert_eq!(at(VIEW / 4, VIEW / 2), [200, 10, 10, 255]);
         assert_eq!(at(VIEW * 3 / 4, VIEW / 2)[3], 0);
+    }
+
+    #[test]
+    fn an_atlas_of_two_square_views_is_a_crossed_pair() {
+        let proto = |w| Prototype {
+            atlas: (w, 256, Vec::new()),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 1.,
+            height: 1.,
+            span: 1.,
+            parts: Vec::new(),
+        };
+        let tree = Placed { model: "t", position: [0.; 3], size: 1., width: 1., angle: 0. };
+        assert_eq!(card_triangles(&tree, &proto(512)).len(), 4);
+        assert_eq!(card_triangles(&tree, &proto(1024)).len(), 8);
     }
 
     #[test]
