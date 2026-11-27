@@ -60,11 +60,11 @@ const WIDTH_JITTER: f64 = 0.05;
 /// Vertices in a part: indices are 16 bits.
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
-const BAKE_VERSION: u32 = 3;
+const BAKE_VERSION: u32 = 4;
 /// Bump when the near model's method changes (its constants are in the key).
 const NEAR_VERSION: u32 = 2;
 /// The cards are baked finer than the shared default and shaded by `relief` ([`shared::CardStyle`]).
-pub const CARD_STYLE: shared::CardStyle = shared::CardStyle { view: 512, relief: true };
+pub const CARD_STYLE: shared::CardStyle = shared::CardStyle { view: 512, relief: true, tall: 768 };
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
 const BRIGHTNESS: f32 = 1.;
 
@@ -549,16 +549,18 @@ pub struct Models {
 /// views): the card is the model's box, and a slim sapling fills half of it.
 fn crown_fill(p: &Prototype) -> f64 {
     let (w, h, rgba) = (p.atlas.0 as usize, p.atlas.1 as usize, &p.atlas.2);
-    if h == 0 || w % h != 0 || rgba.len() < w * h * 4 {
+    // Square views side by side, or the four of a tall tree's narrower ones.
+    let views = if h > 0 && w % h == 0 { w / h } else { shared::CARDS };
+    if h == 0 || w % views != 0 || rgba.len() < w * h * 4 {
         return 1.;
     }
-    let views = w / h;
+    let side = w / views;
     let mut sum = 0.;
     for v in 0..views {
         let columns: Vec<usize> =
-            (0..h).filter(|&x| (0..h).filter(|&y| rgba[(y * w + v * h + x) * 4 + 3] != 0).count() >= 3).collect();
+            (0..side).filter(|&x| (0..h).filter(|&y| rgba[(y * w + v * side + x) * 4 + 3] != 0).count() >= 3).collect();
         if let (Some(a), Some(b)) = (columns.first(), columns.last()) {
-            sum += (b - a + 1) as f64 / h as f64;
+            sum += (b - a + 1) as f64 / side as f64;
         }
     }
     (sum / views as f64).clamp(0.25, 1.)
@@ -649,8 +651,9 @@ fn cache_key(gltf: &Path) -> Result<String, String> {
         .map(|p| stamp(&p))
         .collect::<Result<_, _>>()?;
     Ok(format!(
-        "v{BAKE_VERSION} view{} ss{} cards{} bright{BRIGHTNESS} gltf{} bin{}",
+        "v{BAKE_VERSION} view{} tall{} ss{} cards{} bright{BRIGHTNESS} gltf{} bin{}",
         CARD_STYLE.view,
+        CARD_STYLE.tall,
         shared::SUPERSAMPLE,
         shared::CARDS,
         stamp(gltf)?,
