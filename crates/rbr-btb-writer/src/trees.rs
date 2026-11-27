@@ -430,8 +430,12 @@ fn make(
     let across = f64::from((x[1] - x[0]).max(z[1] - z[0]));
     let card = (2. * f64::from(radius) * width / across, height);
     let views = if style.tall > 0 && card.1 > card.0 {
-        let wide = (f64::from(style.tall) * card.0 / card.1 / 8.).round() as u32 * 8;
-        (wide.clamp(8, style.view), style.tall)
+        let mut wide = ((f64::from(style.tall) * card.0 / card.1 / 8.).round() as u32 * 8).clamp(8, style.view);
+        // An atlas one or two views wide and square reads as a single card or a pair ([`card_count`]).
+        if [1, 2].contains(&(wide * CARDS as u32 / style.tall.max(1))) && wide * CARDS as u32 % style.tall == 0 {
+            wide += 8;
+        }
+        (wide, style.tall)
     } else {
         (style.view, style.view)
     };
@@ -719,7 +723,7 @@ mod tests {
 
     #[test]
     fn a_tall_style_bakes_a_tall_tree_into_views_of_its_own_shape() {
-        // A 4 by 16 m box: views a quarter as wide as high; a wide one stays square.
+        // A 4 by 16 m box: views 72 texels wide (a quarter of the height, nudged off a square atlas); a wide box stays square.
         let part = |half: f32| SourcePart {
             positions: vec![[-half, 0., 0.], [half, 0., 0.], [half, 1., 0.], [-half, 1., 0.]],
             normals: vec![[0., 1., 0.]; 4],
@@ -730,7 +734,7 @@ mod tests {
         };
         let style = CardStyle { view: 512, relief: true, tall: 256 };
         let slim = prototype_styled(&[part(1.)], 4., 16., 1., false, style).unwrap();
-        assert_eq!((slim.atlas.0, slim.atlas.1), (64 * CARDS as u32, 256));
+        assert_eq!((slim.atlas.0, slim.atlas.1), (72 * CARDS as u32, 256));
         let wide = prototype_styled(&[part(1.)], 16., 4., 1., false, style).unwrap();
         assert_eq!((wide.atlas.0, wide.atlas.1), (512 * CARDS as u32, 512));
         assert_eq!(slim.atlas.2.len(), (slim.atlas.0 * slim.atlas.1 * 4) as usize);
