@@ -60,11 +60,11 @@ const BRIGHTNESS: f32 = 1.;
 /// The cards' colour per kind, a gain on each channel of the baked atlas: the models are photographed in full light and
 /// summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green, broadleaf
 /// dull olive to brown).
-pub const GRADE_CONIFER: [f32; 3] = [0.24, 0.31, 0.26];
-pub const GRADE_BROADLEAF: [f32; 3] = [0.66, 0.62, 0.50];
-pub const GRADE_SHRUB: [f32; 3] = [0.22, 0.25, 0.17];
+pub const GRADE_CONIFER: [f32; 3] = [0.09, 0.11, 0.05];
+pub const GRADE_BROADLEAF: [f32; 3] = [0.24, 0.22, 0.11];
+pub const GRADE_SHRUB: [f32; 3] = [0.08, 0.08, 0.04];
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
-pub const GRADE_BRACKEN: [f32; 3] = [0.26, 0.2, 0.13];
+pub const GRADE_BRACKEN: [f32; 3] = [0.09, 0.07, 0.02];
 pub const BRACKEN_BELOW: f64 = 1.5;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them.
 const BRACKEN_MODELS: [usize; 2] = [0, 2];
@@ -88,11 +88,11 @@ pub struct Tint {
 
 /// Chevron's November (the organiser's video): dull olive, yellow, orange-brown, and crowns nearly bare.
 pub const TINTS: [Tint; 5] = [
-    Tint { name: "olive", gain: [0.40, 0.38, 0.27], bark: 0.45, keep: 1., weight: 2 },
-    Tint { name: "yellow", gain: [0.66, 0.60, 0.27], bark: 0.45, keep: 1., weight: 3 },
-    Tint { name: "brown", gain: [0.64, 0.42, 0.27], bark: 0.45, keep: 1., weight: 3 },
-    Tint { name: "half", gain: [0.62, 0.50, 0.28], bark: 0.4, keep: 0.5, weight: 2 },
-    Tint { name: "bare", gain: [0.62, 0.50, 0.28], bark: 0.4, keep: 0.12, weight: 2 },
+    Tint { name: "olive", gain: [0.14, 0.14, 0.05], bark: 0.45, keep: 1., weight: 2 },
+    Tint { name: "yellow", gain: [0.24, 0.21, 0.05], bark: 0.45, keep: 1., weight: 3 },
+    Tint { name: "brown", gain: [0.23, 0.15, 0.05], bark: 0.45, keep: 1., weight: 3 },
+    Tint { name: "half", gain: [0.22, 0.18, 0.05], bark: 0.4, keep: 0.5, weight: 2 },
+    Tint { name: "bare", gain: [0.22, 0.18, 0.05], bark: 0.4, keep: 0.12, weight: 2 },
 ];
 
 /// Whether the texel at `(x, y)` of a texture stays: the same hash always gives the same blobs (3 texels across).

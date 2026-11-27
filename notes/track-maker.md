@@ -388,6 +388,15 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   R/G 0.97, B/G 0.65 against the video's 0.95/0.66 (before 0.93/0.67). Left: frames where the render's ground is models and paints, not the grade (km 7.5-11.7 understorey
   shrubs, bright mint verge strips beside the road at 10.5, steep banks at 5.75; ratios 1.6-3.4). Cost: exposure lifts the sky +4 % (192 -> 200 against the video's 182)
   and the road strip +16 % (96 -> 111 against 76); the road's look is not retuned. A ground-only build misled the tuning (no models in the meter), calibrate on full pieces.
+- Vegetation darkened (2026-11-27; `treeset` `GRADE_CONIFER/BROADLEAF/SHRUB/BRACKEN` and `TINTS` gains): measured on compare-10 (`bake/shots-veg-calibration/vmeasure.py`, CSVs
+  there; same camera, per class over the pixels that are sky in neither image): crowns = rows 60-440, roadside = rows 440-575 outside +-5.5 m of the driveline (shrubs,
+  hedges, far ground), verge = rows 560-647 between +-2.8 and +-5.5 m. Before (46/55/55 frames), render luma over video luma, median (IQR): crowns 1.51 (1.14-1.92),
+  roadside 1.47 (1.15-1.60), verge 1.24 (1.08-1.47). Albedo gains x0.65 -> 1.31/1.28/1.20, x0.36 -> 1.11/1.18/1.22, B channel a further x0.75 -> crowns 1.10
+  (0.86-1.57), roadside 1.18 (0.91-1.45), verge 1.27 (1.09-1.62; ground-driven, the exposure lift moves it, grass `GAIN` and cast did nothing measurable, left
+  as it was). Overall the gains are 0.37 x the old ones (x0.28 in B): the render does not pass albedo through, the exposure lifts the rest, each halving of albedo
+  gave about -8 render luma. Hue (render minus video, R/G, B/G): crowns -0.03/+0.05 before, -0.02/+0.11 after; roadside -0.03/+0.02 before, 0.01/0.07 after:
+  the blue is the in-scatter on the far crowns, not albedo (B gain 0.27 -> 0.05 moved B/G only 0.13 -> 0.11), so hue is not reached by the grades. Within +-15 %
+  only 31 %/27 %/27 % of the frames: the spread is the scene (trees not where the video's are), not the grade.
 - Pale verges (2026-11-26): the ortho. Ablation on km 0.8-1.4 at the same camera: without `--ortho` no pale strip; without `--road-texture` or
   `--ground-detail` it stays. The photo's shoulder is sunlit gravel beside the strip: pixels 1-2 m past the paved edge luma 150-190, chroma under
   0.05, a cool cast (188/188/187, 175/176/180), 13 % pale (luma over 150, chroma under 0.2) in the first 0.5 m against 4 % 2 m out, 35 % on the road
