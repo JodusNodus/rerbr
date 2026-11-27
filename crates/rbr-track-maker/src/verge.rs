@@ -22,6 +22,8 @@ pub struct Station {
     pub normal: [f64; 2],
     pub left: f64,
     pub right: f64,
+    /// Whether the verge is painted on the left and on the right (not beside a gutter, [`mute`]).
+    pub paint: [bool; 2],
 }
 
 /// The stations every [`STEP`] along `road` (width the paved strip's), its middle shifted by `shift`'s width to the left,
@@ -40,9 +42,19 @@ pub fn stations(road: &Line, shift: &Line) -> Vec<Station> {
                 normal: [-heading.sin(), heading.cos()],
                 left: half + shifted,
                 right: half - shifted,
+                paint: [true; 2],
             }
         })
         .collect()
+}
+
+/// Stops the verge on one side of `stations` from arc `a` to `b` (a gutter lies there).
+pub fn mute(stations: &mut [Station], left: bool, a: f64, b: f64) {
+    for (i, st) in stations.iter_mut().enumerate() {
+        if (a..=b).contains(&(i as f64 * STEP)) {
+            st.paint[usize::from(!left)] = false;
+        }
+    }
 }
 
 fn smooth(t: f64) -> f32 {
@@ -64,7 +76,8 @@ pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stati
         {
             continue;
         }
-        for (sign, extent) in [(1., st.left), (-1., st.right)] {
+        for (sign, extent, _) in [(1., st.left, st.paint[0]), (-1., st.right, st.paint[1])].into_iter().filter(|e| e.2)
+        {
             let mut t = extent - INSIDE;
             while t <= extent + OUTSIDE {
                 let off = sign * t;

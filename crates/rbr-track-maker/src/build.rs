@@ -135,6 +135,9 @@ pub struct Input<'a> {
     /// The road's look from the video (needs `road_texture`) and the route metres of `start`: a long texture of wear and
     /// leaves, a light gain per section, paint over the marked stretches.
     pub road_look: Option<(&'a crate::look::Look, f64)>,
+    /// Concrete gutters beside the paved edge by route metres (`gutters`) and the route metres of `start`'s run (as
+    /// `road_look`'s): drawn flush with the road, road surface in the collision, no verge paint beside them.
+    pub gutters: Option<(&'a [crate::gutters::Run], f64)>,
     /// A folder with `grass_ground` and `rock_ground_02` (Poly Haven, CC0): their detail is drawn over the near
     /// ground's picture, the rock on steep faces (needs `ground_image`); `None` for the picture alone.
     pub ground_detail: Option<&'a Path>,
@@ -424,6 +427,10 @@ impl<'a> Roadside<'a> {
 /// Material numbers (before they get names) of a road look's variants and its paint.
 const ROAD_VARIANT: usize = 10;
 const ROAD_PAINT: usize = 9;
+/// The gutters' materials, one per light gain.
+const GUTTER_VARIANT: usize = 100;
+/// The gutters' concrete against the road's colour.
+const CONCRETE: f32 = 1.2;
 const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
@@ -1051,6 +1058,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
     // Side-road stubs: drawn apart from the ribbon (the look keys the ribbon by section index), with the road's material.
     let stubs = sideroads::build(input.side_roads, &line, &grid, road_period, road_id);
+    // Gutters: light concrete beside the paved edge, the road's surface id in the collision.
+    let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
+    let gutters = input
+        .gutters
+        .map(|(runs, _)| crate::gutters::build(runs, &gutter_arc, &road_line, &shift_line, &grid, road_id))
+        .unwrap_or_default();
+    let mut gutter_variants = BTreeMap::<i32, Vec<Triangle>>::new();
+    for (route, triangles) in &gutters.pieces {
+        let gain = look.map_or(0, |(l, _)| l.variant(*route).0);
+        gutter_variants.entry(gain).or_default().extend_from_slice(triangles);
+    }
     // Bridges: slabs and parapets; the parapets join the collision.
     let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
     let overhead = input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id));
@@ -1096,6 +1114,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .chain(listed_rails.iter().flat_map(|f| f.collision.iter().copied()))
         .chain(street.iter().flat_map(|p| p.collision.iter().copied()))
         .chain(stubs.collision.iter().copied())
+        .chain(gutters.collision.iter().copied())
         .collect();
     if let Some(set) = input.buildings {
         walls.extend(set.collision.iter().map(|t| Triangle { material: Some(ground_id), ..*t }));
@@ -1172,6 +1191,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     }
     let mut drawn = vec![(0, 0, if look.is_some() { [].iter() } else { ribbon.iter() }), (0, 0, stubs.drawn.iter())];
     drawn.extend(variants.values().enumerate().map(|(k, t)| (ROAD_VARIANT + k, 0, t.iter())));
+    drawn.extend(gutter_variants.values().enumerate().map(|(k, t)| (GUTTER_VARIANT + k, 0, t.iter())));
     drawn.extend([
         (ROAD_PAINT, 0, marks.iter()),
         (1, 0, road_open.as_deref().unwrap_or(&road).iter()),
@@ -1268,18 +1288,36 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
         }
     }
+    if !gutter_variants.is_empty() {
+        let base = road_tint.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
+        let luma = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) * CONCRETE;
+        let texture = bank.put(textures::flat([luma, luma * 0.98, luma * 0.9, 1.]), "dds")?;
+        for (k, gain) in gutter_variants.keys().enumerate() {
+            let name = format!("tm\\g{k}");
+            let light = materials::Extras {
+                light: look.map(|_| [look::Look::values((*gain, 0)).0 as f32; 2]),
+                ..Default::default()
+            };
+            materials::section_with(&mut sections, &name, &texture, false, &light);
+            names.push(name.clone());
+            extra_names.insert(GUTTER_VARIANT + k, name);
+        }
+    }
     let detail_names = match &detail {
         Some(d) => Some(d.put(&mut bank)?),
         None => None,
     };
     let mut ground_images = 0;
     // The verge painted along the drawn road's edges (the near ring's photos only).
-    let verge_stations = input.road_texture.map(|_| verge::stations(&road_line, &shift_line)).unwrap_or_default();
+    let mut verge_stations = input.road_texture.map(|_| verge::stations(&road_line, &shift_line)).unwrap_or_default();
+    for run in input.gutters.map_or(&[][..], |g| g.0) {
+        verge::mute(&mut verge_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
+    }
     // Leaf litter under the woods' crowns (the photo shows their canopy, not the floor).
     let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
     for ((ring, material, cell), builder) in &tiles {
         control.check()?;
-        let mut name = extra_names.get(material).unwrap_or(&names[*material]);
+        let mut name = extra_names.get(material).unwrap_or_else(|| &names[*material]);
         let own;
         if let (1, Some((image, _))) = (material, input.ground_image) {
             let size = rings(options.near_per_pixel)[*ring].0;
@@ -1709,6 +1747,7 @@ mod tests {
             yards: None,
             road_texture: None,
             road_look: None,
+            gutters: None,
             ground_detail: None,
             ground_grade: None,
             far_grade: None,

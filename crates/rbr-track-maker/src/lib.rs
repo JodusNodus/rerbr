@@ -25,6 +25,7 @@ pub mod deck;
 pub mod dem;
 pub mod detail;
 pub mod geo;
+pub mod gutters;
 pub mod gltf;
 pub mod lidar;
 pub mod lines;
