@@ -142,6 +142,8 @@ pub struct Input<'a> {
     pub side_roads: &'a [SideRoad],
     /// Gravel yards, farm drives and dirt tracks (`yards`): their ground triangles take a loose surface id.
     pub yards: Option<&'a crate::yards::Yards>,
+    /// Unpaved ways drawn as ribbons (`tracks`; needs `ground_detail` for its photos).
+    pub tracks: &'a [crate::tracks::Track],
     /// Tufts of long grass, dead stalks and weeds on the verge (`grass`): cards, no collision.
     pub verge_grass: bool,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
@@ -543,6 +545,9 @@ const ROAD_GAIN: f32 = 0.62;
 const ROAD_PAINT: usize = 9;
 /// The gutters' materials, one per light gain.
 const GUTTER_VARIANT: usize = 100;
+/// The unpaved tracks' materials: wheel ruts and gravel.
+const TRACK_RUTS: usize = 200;
+const TRACK_GRAVEL: usize = 201;
 /// The gutters' concrete against the road's colour.
 const CONCRETE: f32 = 1.2;
 const RIBBON_COLUMNS: usize = 5;
@@ -1369,7 +1374,31 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
     // Side-road stubs: drawn apart from the ribbon (the look keys the ribbon by section index), with the road's material.
-    let stubs = sideroads::build(input.side_roads, &line, &grid, road_period, road_id);
+    let far_grid;
+    let stubs = if input.side_roads.is_empty() {
+        sideroads::Drawn::default()
+    } else {
+        // The drawn-only ground carries the far part of the roads.
+        far_grid = Grid::new(collision.iter().copied().chain(&coarse).collect(), 4.);
+        sideroads::build(input.side_roads, &line, &far_grid, road_period, road_id)
+    };
+    // Unpaved tracks: drawn only, on the same ground.
+    let (track_ruts, track_gravel) = match input.ground_detail.filter(|_| !input.tracks.is_empty()) {
+        Some(_) => {
+            let grid = Grid::new(collision.iter().copied().chain(&coarse).collect(), 4.);
+            let hint = |e: f64, n: f64| input.bare.unwrap_or(input.ground)(e, n);
+            crate::tracks::build(input.tracks, &grid, &hint)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    if !input.tracks.is_empty() {
+        control.say(&format!(
+            "tracks: {} drawn, {} rut and {} gravel triangles",
+            input.tracks.len(),
+            track_ruts.len(),
+            track_gravel.len()
+        ));
+    }
     // Gutters: light concrete beside the paved edge, the road's surface id in the collision.
     let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
     let gutters = input
@@ -1578,7 +1607,21 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for (i, chunk) in ribbon.chunks(per_section).enumerate().filter(|_| look.is_some()) {
         variants.entry(keys[i.min(keys.len() - 1)]).or_default().extend_from_slice(chunk);
     }
-    let mut drawn = vec![(0, 0, if look.is_some() { [].iter() } else { ribbon.iter() }), (0, 0, stubs.drawn.iter())];
+    // With a road look the side roads take the material of the stage road's section beside them (the base material
+    // has no light gain: it shows pale).
+    if let Some((l, route_from)) = look {
+        for (start, triangles) in &stubs.by_road {
+            let s = rbr_btb_writer::road::project(&line, [start[0], start[1], 0.]).0;
+            let key = l.variant(s + route_from - input.start + from);
+            variants.entry(key).or_default().extend_from_slice(triangles);
+        }
+    }
+    let mut drawn = vec![
+        (0, 0, if look.is_some() { [].iter() } else { ribbon.iter() }),
+        (0, 0, if look.is_some() { [].iter() } else { stubs.drawn.iter() }),
+        (TRACK_RUTS, 0, track_ruts.iter()),
+        (TRACK_GRAVEL, 0, track_gravel.iter()),
+    ];
     drawn.extend(variants.values().enumerate().map(|(k, t)| (ROAD_VARIANT + k, 0, t.iter())));
     drawn.extend(gutter_variants.values().enumerate().map(|(k, t)| (GUTTER_VARIANT + k, 0, t.iter())));
     drawn.extend([
@@ -1682,6 +1725,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             materials::section_with(&mut sections, "tm\\paint", &texture, true, &materials::Extras::default());
             names.push("tm\\paint".to_owned());
             extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
+        }
+    }
+    if let (Some(dir), false) = (input.ground_detail, track_ruts.is_empty() && track_gravel.is_empty()) {
+        let (ruts, gravel) = crate::tracks::textures(dir)?;
+        for (id, name, file) in [(TRACK_RUTS, "tm\\ruts", ruts), (TRACK_GRAVEL, "tm\\gravel", gravel)] {
+            let texture = bank.put(file, "dds")?;
+            materials::section_with(&mut sections, name, &texture, true, &materials::Extras::default());
+            names.push(name.to_owned());
+            extra_names.insert(id, name.to_owned());
         }
     }
     if !gutter_variants.is_empty() {
@@ -2447,6 +2499,7 @@ mod tests {
             model_props: None,
             side_roads: &[],
             yards: None,
+            tracks: &[],
             verge_grass: false,
             road_texture: None,
             road_look: None,
@@ -2664,7 +2717,8 @@ mod tests {
         let grid = Grid::new(fine.iter().collect(), 4.);
         // A 4 m wide side road leaving the first straight northwards from its edge at x = X0 + 100.
         let points: Vec<[f64; 2]> = (0..=45).map(|k| [X0 + 100., Y0 + 2.5 + f64::from(k)]).collect();
-        let road = crate::osmroads::SideRoad { way: 1, class: "residential".into(), points, width: 4., shift: 0. };
+        let road =
+            crate::osmroads::SideRoad { way: 1, class: "residential".into(), points, width: 4., shift: 0., solid: 46 };
         let drawn = crate::sideroads::build(&[road], &line, &grid, UV_PERIOD, 7);
         assert!(
             drawn.drawn.len() > 80

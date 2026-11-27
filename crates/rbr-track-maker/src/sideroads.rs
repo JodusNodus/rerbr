@@ -25,11 +25,13 @@ const TAPER: f64 = 0.5;
 #[derive(Default)]
 pub struct Drawn {
     pub drawn: Vec<Triangle>,
+    /// The drawn triangles by road: its start (E, N) and the triangles, for the road look's materials.
+    pub by_road: Vec<([f64; 2], Vec<Triangle>)>,
     pub collision: Vec<Triangle>,
 }
 
-/// The ribbons of `roads` on the surface `grid` (which holds the stage's ground, road and walls), `period` metres a texture
-/// repeat. A stub ends where the surface does. `line` is the stage line, for the surface's height at each start.
+/// The ribbons of `roads` on the surface `grid` (the stage's ground out to the drawn edge, and the road), `period` metres a
+/// texture repeat. A road ends where the surface does; only its first `solid` points collide. `line` is the stage line, for the surface's height at each start.
 pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id: u32) -> Drawn {
     let mut out = Drawn::default();
     for r in roads {
@@ -80,6 +82,17 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             }
         }
         for t in &triangles {
+            // Only the first stretch collides; the rest is drawn.
+            let mid = [0, 1].map(|k| t.pos.iter().map(|p| p[k]).sum::<f64>() / 3.);
+            let nearest = (0..centre.points.len())
+                .min_by(|&a, &b| {
+                    let d = |i: usize| (centre.points[i][0] - mid[0]).hypot(centre.points[i][1] - mid[1]);
+                    d(a).total_cmp(&d(b))
+                })
+                .unwrap_or(0);
+            if nearest >= r.solid {
+                continue;
+            }
             // The collision starts at the stage road's edge: the first stretch lies under the road's own surface.
             let along = t.pos.iter().map(|p| (p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1]).sum::<f64>() / 3.;
             if along < OVERLAP {
@@ -95,7 +108,8 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             c.material = Some(road_id);
             out.collision.push(c);
         }
-        out.drawn.extend(triangles);
+        out.drawn.extend(triangles.iter().copied());
+        out.by_road.push((start, triangles));
     }
     out
 }
