@@ -467,7 +467,7 @@ pub fn patch_colour(g: ed::Ground) -> [f32; 4] {
     }
 }
 
-/// The drawn cover of the patches: 0.5 m cells (coarser for a very large polygon) whose centre is inside, 3 cm over `ground`,
+/// The drawn cover of the patches: 0.5 m cells (1 m and coarser beyond 10 000 cells for a very large polygon) whose centre is inside, 3 cm over `ground`,
 /// none on the paved strip (`clear` under 0.2 m). One list per ground kind, in the order gravel, dirt, lawn, pasture.
 pub fn patch_cover(
     edits: &ed::Edits,
@@ -479,7 +479,7 @@ pub fn patch_cover(
         let (lo, hi) = p.polygon.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| {
             (std::array::from_fn(|k| lo[k].min(q[k])), std::array::from_fn(|k| hi[k].max(q[k])))
         });
-        let step = 0.5_f64.max(((hi[0] - lo[0]) * (hi[1] - lo[1]) / 40_000.).sqrt());
+        let step = 0.5_f64.max(((hi[0] - lo[0]) * (hi[1] - lo[1]) / 10_000.).sqrt());
         let list = &mut out[match p.ground {
             ed::Ground::Gravel => 0,
             ed::Ground::Dirt => 1,

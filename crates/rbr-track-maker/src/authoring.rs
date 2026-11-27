@@ -1,9 +1,10 @@
 //! One distance for authoring: the driveline's `s` of the full stage (`driveline.ini`, its third column from the right). The
-//! route polyline's metres (`--route`, the file's line smoothed every metre) are shorter or longer than it, by up to about 37 m
+//! route polyline's metres (`--route`, the file's line smoothed every metre) fall short of it, by up to about 37 m
 //! late in Chevron, because the fitted line the stage is built on cuts the bends. The hand lists (`--fences`, `--guardrails`,
-//! `--gutters`, `--props`, `--road-look`) are read by the full build as that fitted line's arc, which is the driveline's `s`
-//! (arc of the line resampled every 2.5 m, index x 2.5), not as route metres; a piece build reads them the same way once
-//! given `--full-stage DIR` (the piece's first point is projected on the full stage's driveline: `s_offset`).
+//! `--gutters`, `--props`, `--road-look`) are read by the full build as the arc of that fitted line from the start of its cut,
+//! not as route metres: that arc is the driveline's `s` plus [`list_offset`] (10 m for Chevron's `--from 0.06`: the driveline
+//! begins 10 m into the cut), up to ~37 m off the route polyline's metres late in the stage. A piece build reads them the same
+//! way once given `--full-stage DIR` (the piece's first point is projected on the full stage's driveline: `s_offset`).
 //!
 //! `rbr-track-maker where` converts: a driveline `s` to the map position and heading (and a lateral offset), route metres to `s`
 //! and back.
@@ -17,6 +18,26 @@ pub struct Driveline {
     origin: [f64; 2],
     /// Full-stage `s` of this driveline's `s` 0.
     pub offset: f64,
+    /// Metres the hand lists' distances run ahead of `s` in this stage's own build (see [`list_offset`]).
+    pub list_offset: f64,
+}
+
+/// The offset between a full build's driveline `s` and the distance its hand lists are read in. The lists are read as the arc
+/// of the fitted line cut at `max(from - 60, 0)`, and the stage's driveline starts `max(start - 50, 0)` m after that cut's
+/// start (`rbr_btb_writer::assembly::Course`: 50 m before the start line), `start` being `from - cut`: for `--from 0.06` the
+/// cut starts at 0, the start line is 60 m on and the driveline begins at 10 m, so a list value is `s + 10`. Read from the
+/// `source` text of `tm-build.json` (`... km 0.06-13.55; ...`); 0 when it does not say.
+pub fn list_offset(build: &serde_json::Value) -> f64 {
+    let from = build["source"]
+        .as_str()
+        .and_then(|t| t.split(" km ").nth(1))
+        .and_then(|t| t.split('-').next())
+        .and_then(|t| t.parse::<f64>().ok());
+    from.map_or(0., |km| {
+        let from = km * 1000.;
+        let cut = (from - 60.).max(0.);
+        (from - cut - 50.).max(0.)
+    })
 }
 
 /// A point of the driveline: map position, height, compass heading in degrees and the full-stage `s`.
@@ -45,12 +66,12 @@ impl Driveline {
         if rows.len() < 2 {
             return Err("driveline.ini: no points".into());
         }
-        Ok(Driveline { rows, origin, offset: build["s_offset"].as_f64().unwrap_or(0.) })
+        Ok(Driveline { rows, origin, offset: build["s_offset"].as_f64().unwrap_or(0.), list_offset: list_offset(&build) })
     }
 
     /// From rows already read (tests).
     pub fn new(rows: Vec<[f64; 7]>, origin: [f64; 2], offset: f64) -> Driveline {
-        Driveline { rows, origin, offset }
+        Driveline { rows, origin, offset, list_offset: 0. }
     }
 
     /// The full-stage `s` range this driveline covers.
@@ -165,21 +186,21 @@ impl Route {
     }
 }
 
-/// How far the route's metres may run ahead of the driveline's `s` (the fitted line is shorter), and behind it: the windows
-/// the conversions search.
+/// The route polyline's metres fall short of the driveline's `s` (the fitted line wanders, so it is longer: 21 m at 6.8 km,
+/// 30 m at 13.4 km), never ahead of it by much: a route metre is searched from `s - AHEAD` to `s + BEHIND`.
 const AHEAD: f64 = 80.;
 const BEHIND: f64 = 30.;
 
 /// The route metre of the driveline point at full-stage `s`.
 pub fn route_of(line: &Driveline, route: &Route, s: f64) -> Option<f64> {
     let p = line.pose(s);
-    route.project(p.e, p.n, [s - BEHIND, s + AHEAD])
+    route.project(p.e, p.n, [s - AHEAD, s + BEHIND])
 }
 
 /// The full-stage `s` of route metre `m`.
 pub fn s_of(line: &Driveline, route: &Route, m: f64) -> Option<f64> {
     let p = route.point(m);
-    line.project(p[0], p[1], [m - AHEAD, m + BEHIND]).map(|r| r.0)
+    line.project(p[0], p[1], [m - BEHIND, m + AHEAD]).map(|r| r.0)
 }
 
 /// Reads the route file's polyline (the build's: cleaned and smoothed, every metre).
@@ -239,7 +260,7 @@ place in a piece and in the full stage). Prints the map e, n, z (the driveline's
 metres to the right (negative: left); with --route also the route polyline's metre at that point. --route-m M gives the s of
 route metre M (the route polyline is the file's line, cleaned and smoothed as the build does). The second form rewrites an
 alignment.json's map (video second to route metres) as driveline s minus --shift (the piece's s_offset when the sheets are
-made on a piece). The route polyline's metres run up to about 37 m ahead of s late in the stage.";
+made on a piece). The route polyline's metres fall short of s, by about 21 m at 6.8 km and 30 m at 13.4 km.";
 
 pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let mut args = args.into_iter();
@@ -307,11 +328,12 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let p = line.pose_at(s, lateral);
     let route_m = route.as_ref().and_then(|r| route_of(&line, r, s));
     if json {
-        let v = serde_json::json!({"s": s, "route_m": route_m, "lateral": lateral, "e": p.e, "n": p.n, "z": p.z, "heading": p.heading});
+        let v = serde_json::json!({"s": s, "list_m": s + line.list_offset, "route_m": route_m, "lateral": lateral, "e": p.e, "n": p.n, "z": p.z, "heading": p.heading});
         println!("{}", serde_json::to_string_pretty(&v).expect("json"));
     } else {
         println!(
-            "s {s:.2}{} lateral {lateral:+.2} -> e {:.2} n {:.2} z {:.2} heading {:.1}",
+            "s {s:.2} (hand lists {:.2}){} lateral {lateral:+.2} -> e {:.2} n {:.2} z {:.2} heading {:.1}",
+            s + line.list_offset,
             route_m.map_or(String::new(), |m| format!(" (route {m:.2})")),
             p.e,
             p.n,
@@ -353,6 +375,18 @@ mod tests {
     }
 
     #[test]
+    fn the_lists_run_ahead_of_s_by_the_driveline_lead_in_of_the_full_build() {
+        let b = |t: &str| serde_json::json!({"source": t});
+        // --from 0.06: the cut starts at 0, the start line is 60 m on and the driveline begins 50 m before it, at 10.
+        assert_eq!(list_offset(&b("/r.geojson km 0.06-13.55; terrain x")), 10.);
+        // A piece from 6.5 km cuts at 6440, its start line at 60 and the driveline at 10 too.
+        assert_eq!(list_offset(&b("/r.geojson km 6.5-7.4; terrain x")), 10.);
+        // From 0.03 the cut starts at 0 and the start line at 30: the driveline begins at the cut.
+        assert_eq!(list_offset(&b("/r.geojson km 0.03-5; terrain x")), 0.);
+        assert_eq!(list_offset(&serde_json::json!({})), 0.);
+    }
+
+    #[test]
     fn a_point_projects_back_to_its_s_inside_the_window_only() {
         let l = line();
         let (s, d) = l.project(1002., 2030., [100., 200.]).unwrap();
@@ -361,21 +395,21 @@ mod tests {
     }
 
     #[test]
-    fn route_metres_and_s_convert_both_ways_where_the_route_is_longer() {
-        // The route cuts no corner but runs 20 m further before the same bend: route metre = s + 0.1 x s (a 10 % stretch).
-        let l = line();
-        let pts: Vec<[f64; 2]> = (0..=300).map(|i| {
+    fn route_metres_and_s_convert_both_ways() {
+        // The same ground as the driveline: route metre = s, found within the windows.
+        let l = Driveline::new(line().rows, [1000., 2000.], 0.);
+        let pts: Vec<[f64; 2]> = (0..=100).map(|i| {
             let m = f64::from(i);
-            let s = m / 1.1 - 0.; // the stage's s of this route metre, measured from s 0
+            let s = m;
             let (x, y) = if s <= 50. { (0., s) } else { (s - 50., 50.) };
             [1000. + x, 2000. + y]
         }).collect();
         let route = Route::new(pts);
         // Route points are not 1 m apart in the plan, so metres here are the polyline's own arc.
-        let s = 150.;
+        let s = 50.;
         let m = route_of(&l, &route, s).unwrap();
-        // Driveline s 150 is 50 m past its first row: plan arc 50, the route's arc there is 50 (the route's own metre).
-        assert!((route.point(m)[1] - 2050.).abs() < 1e-6 || (route.point(m)[0] - 1000.).abs() < 1e-6, "{m}");
+        // The route's metre at the bend is 50.
+        assert!((m - 50.).abs() < 0.1, "{m}");
         let back = s_of(&l, &route, m).unwrap();
         assert!((back - s).abs() < 0.05, "{back}");
     }

@@ -789,13 +789,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             if off > 5. {
                 eprintln!("warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline");
             }
-            eprintln!("full stage: this piece's line starts at the driveline's s {s:.1} m");
-            Some(s)
+            eprintln!("full stage: this piece's line starts at the driveline's s {s:.1} m (lists {:+.0} m)", full.list_offset);
+            Some((s, full.list_offset))
         }
         None => None,
     };
-    let route_start = s_lo.map_or(from, |s| s + (from - lo));
-    let s_offset = s_lo.map(|s| s + (from - lo - 50.).max(0.));
+    // A list value `v` is the full stage's s plus its list offset; the piece's cut line starts at s `s0` on it.
+    let list_lo = s_lo.map(|(s, list)| s + list);
+    let route_start = list_lo.map_or(from, |s| s + (from - lo));
+    let s_offset = s_lo.map(|(s, _)| s + (from - lo - 50.).max(0.));
     let gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
     let props_input = match a.props.as_deref() {
         None | Some("off") => None,
@@ -808,7 +810,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 let text = std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?;
                 let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{source}: {e}"))?;
                 hand = props::parse(&json)?;
-                if let Some(s) = s_lo {
+                if let Some(s) = list_lo {
                     hand.chevrons.iter_mut().for_each(|c| c.0 -= s);
                     hand.listed.iter_mut().for_each(|l| l.s -= s);
                 }
@@ -828,7 +830,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let mut rails =
                 barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            rails.iter_mut().for_each(|r| (r.from, r.to) = (r.from - s_lo.unwrap_or(0.), r.to - s_lo.unwrap_or(0.)));
+            rails.iter_mut().for_each(|r| (r.from, r.to) = (r.from - list_lo.unwrap_or(0.), r.to - list_lo.unwrap_or(0.)));
             rails
         }
         None => Vec::new(),
@@ -838,7 +840,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let mut fences =
                 barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            fences.iter_mut().for_each(|f| (f.from, f.to) = (f.from - s_lo.unwrap_or(0.), f.to - s_lo.unwrap_or(0.)));
+            fences.iter_mut().for_each(|f| (f.from, f.to) = (f.from - list_lo.unwrap_or(0.), f.to - list_lo.unwrap_or(0.)));
             fences
         }
         None => Vec::new(),
