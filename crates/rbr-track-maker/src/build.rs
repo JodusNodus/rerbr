@@ -1610,13 +1610,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // Near models only close to the road: beyond [`NEAR_REACH`] (fill trees: [`NEAR_FILL_REACH`]) no camera comes within
         // their range, and the renderer counts every instance of a visible cell.
         let (near, near_fill) = (Corridor::new(&line, NEAR_REACH, 5.), Corridor::new(&line, NEAR_FILL_REACH, 5.));
-        let placed = models.place(placements, input.bare.unwrap_or(input.ground), &|t, p| {
-            if t.fill {
-                near_fill.contains(&[p])
-            } else {
-                near.contains(&[p])
-            }
-        });
+        let placed = models.place(
+            placements,
+            input.bare.unwrap_or(input.ground),
+            &|t, p| {
+                if t.fill {
+                    near_fill.contains(&[p])
+                } else {
+                    near.contains(&[p])
+                }
+            },
+            &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
+        );
         let written = shared_trees::write(
             &placed,
             &draw,
