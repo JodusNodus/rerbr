@@ -887,6 +887,14 @@ const PROP_WHITE: [f32; 4] = [0.9, 0.9, 0.87, 1.];
 const PROP_BLUE: [f32; 4] = [0.05, 0.22, 0.6, 1.];
 const PROP_YELLOW: [f32; 4] = [0.92, 0.72, 0.08, 1.];
 const LOG_COLOUR: [f32; 4] = [0.26, 0.17, 0.1, 1.];
+/// Bales stand at least this far (m) off the paved strip (their centres, half a bale more).
+const BALE_CLEARANCE: f64 = 2.6;
+const BALE_COLOURS: [([f32; 4], [f32; 4]); 4] = [
+    ([0.82, 0.85, 0.82, 1.], [0.66, 0.69, 0.66, 1.]),
+    ([0.55, 0.68, 0.5, 1.], [0.42, 0.53, 0.38, 1.]),
+    ([0.07, 0.07, 0.08, 1.], [0.04, 0.04, 0.05, 1.]),
+    ([0.66, 0.55, 0.28, 1.], [0.5, 0.4, 0.2, 1.]),
+];
 const LOG_END_COLOUR: [f32; 4] = [0.62, 0.47, 0.28, 1.];
 const PROP_RED: [f32; 4] = [0.72, 0.08, 0.08, 1.];
 /// Signs, furniture and chevron boards are drawn within this distance (m).
@@ -944,7 +952,11 @@ fn street_props(
         let t = tangent(i);
         let out = if l.right { [t[1], -t[0]] } else { [-t[1], t[0]] };
         // A log stack is 2.5 m deep and stands wholly off the strip.
-        let want = if matches!(l.kind, props::Kind::Logs(_)) { l.off.max(props::CLEARANCE + 1.55) } else { l.off };
+        let want = match l.kind {
+            props::Kind::Logs(_) => l.off.max(props::CLEARANCE + 1.55),
+            props::Kind::Bales(_) => l.off.max(BALE_CLEARANCE),
+            _ => l.off,
+        };
         let p = line.points[i];
         let Some(k) =
             (0..80).map(|k| f64::from(k) * 0.25).find(|k| clear(p[0] + out[0] * k, p[1] + out[1] * k) >= want)
@@ -952,7 +964,7 @@ fn street_props(
             continue;
         };
         let face = match l.kind {
-            props::Kind::Logs(_) | props::Kind::LampPost => Some([-out[0], -out[1]]),
+            props::Kind::Logs(_) | props::Kind::Bales(_) | props::Kind::LampPost => Some([-out[0], -out[1]]),
             _ => None,
         };
         specs.push(props::Spec { kind: l.kind, e: p[0] + out[0] * k, n: p[1] + out[1] * k, face });
@@ -1788,13 +1800,26 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("plog", LOG_COLOUR, &p.log[..], 0),
             ("pend", LOG_END_COLOUR, &p.end[..], 0),
         ];
+        let bale_pieces: Vec<_> = ["bwhite", "bgreen", "bblack", "bstraw"]
+            .iter()
+            .enumerate()
+            .flat_map(|(i, name)| {
+                [
+                    (name.to_string(), BALE_COLOURS[i].0, &p.bale[i][..]),
+                    (format!("{name}end"), BALE_COLOURS[i].1, &p.bale_end[i][..]),
+                ]
+            })
+            .collect();
+        let bale_pieces: Vec<(&str, [f32; 4], &[_], u8)> =
+            bale_pieces.iter().map(|(n, c, t)| (n.as_str(), *c, *t, 0)).collect();
+        let pieces: Vec<_> = pieces.into_iter().chain(bale_pieces).collect();
         let n =
             write_flat(&pieces, PROP_DRAW, size, aligned, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
         drawn_triangles += n;
         let count = |f: &dyn Fn(&props::Kind) -> bool| p.placed.iter().filter(|k| f(k)).count();
         let of = |k: osm::Furniture| count(&|x| *x == props::Kind::Furniture(k));
         control.say(&format!(
-            "props: {} village boards, {} give way, {} stop, {} benches, {} baskets, {} post boxes, {} bollards, {} chevrons, {} lamps, {} listed signs, {} marker posts, {} lamp posts, {} log stacks: {n} triangles, {} collision",
+            "props: {} village boards, {} give way, {} stop, {} benches, {} baskets, {} post boxes, {} bollards, {} chevrons, {} lamps, {} listed signs, {} marker posts, {} lamp posts, {} log stacks, {} bale stacks ({} bales): {n} triangles, {} collision",
             of(osm::Furniture::CityLimit),
             of(osm::Furniture::GiveWay),
             of(osm::Furniture::Stop),
@@ -1808,6 +1833,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             count(&|x| matches!(x, props::Kind::Marker)),
             count(&|x| matches!(x, props::Kind::LampPost)),
             count(&|x| matches!(x, props::Kind::Logs(_))),
+            count(&|x| matches!(x, props::Kind::Bales(_))),
+            p.placed.iter().map(|k| if let props::Kind::Bales(b) = k { usize::from(b.count) } else { 0 }).sum::<usize>(),
             p.collision.len()
         ));
     }
