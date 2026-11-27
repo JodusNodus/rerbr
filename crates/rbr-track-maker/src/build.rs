@@ -595,7 +595,7 @@ pub(crate) fn ribbon_with(
     let mut rows = Vec::with_capacity(n);
     for i in 0..n {
         let s = at(i);
-        let (centre, half, shifted) = (line.sample(s).0, line.width_at(s) / 2., shift.width_at(s));
+        let (centre, half, shifted) = (line.sample(s).0, line.width_along(s) / 2., shift.width_along(s));
         let normal = [-heading[i].sin(), heading[i].cos()];
         let (mut left, mut right) = (half + shifted, half - shifted);
         // The band's own edges (the same line, interpolated, not the step of `width_at`) so the ribbon meets its chamfer.

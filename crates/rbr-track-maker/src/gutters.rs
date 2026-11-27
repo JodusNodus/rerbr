@@ -87,7 +87,7 @@ pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Lin
                     let (p, q) = (line.sample((s - 0.5).max(0.)).0, line.sample((s + 0.5).min(line.length())).0);
                     let heading = (q[1] - p[1]).atan2(q[0] - p[0]);
                     let normal = [-heading.sin(), heading.cos()];
-                    let edge = shift.width_at(s) + sign * line.width_at(s) / 2.;
+                    let edge = shift.width_along(s) + sign * line.width_along(s) / 2.;
                     let width = run.width * smooth(((s - a).min(b - s)) / TAPER);
                     let at = |o: f64| [c[0] + normal[0] * (edge + sign * o), c[1] + normal[1] * (edge + sign * o)];
                     let surface = |p: [f64; 2], z: f64| grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 0.6);

@@ -165,7 +165,7 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
         if m.centre {
             let mut s = a;
             while s + DASH.1 <= b {
-                strip(&mut out, (s, s + DASH.1), CENTRE_WIDTH, &|s| shift.width_at(s), line, grid);
+                strip(&mut out, (s, s + DASH.1), CENTRE_WIDTH, &|s| shift.width_along(s), line, grid);
                 s += DASH.0;
             }
         } else {
@@ -178,7 +178,7 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
                     match (wide, run) {
                         (true, None) => run = Some(s),
                         (false, Some(from)) => {
-                            let offset = |s: f64| shift.width_at(s) + side * (line.width_at(s) / 2. - EDGE_INSET);
+                            let offset = |s: f64| shift.width_along(s) + side * (line.width_along(s) / 2. - EDGE_INSET);
                             strip(&mut out, (from, s - STEP), EDGE_WIDTH, &offset, line, grid);
                             run = None;
                         }

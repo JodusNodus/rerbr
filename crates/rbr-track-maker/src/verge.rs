@@ -36,7 +36,7 @@ pub fn stations(road: &Line, shift: &Line) -> Vec<Station> {
             let s = (i as f64 * STEP).min(length);
             let (a, b) = (road.sample((s - 1.).max(0.)).0, road.sample((s + 1.).min(length)).0);
             let heading = (b[1] - a[1]).atan2(b[0] - a[0]);
-            let (centre, half, shifted) = (road.sample(s).0, road.width_at(s) / 2., shift.width_at(s));
+            let (centre, half, shifted) = (road.sample(s).0, road.width_along(s) / 2., shift.width_along(s));
             Station {
                 centre: [centre[0], centre[1]],
                 normal: [-heading.sin(), heading.cos()],
