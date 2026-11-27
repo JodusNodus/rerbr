@@ -123,6 +123,7 @@ struct BuildArgs {
     paved_width: Option<bool>,
     paved_dump: Option<PathBuf>,
     rock: Option<String>,
+    rock_bare: Option<String>,
     rock_dump: Option<PathBuf>,
     buildings: Option<String>,
     barriers: Option<String>,
@@ -163,6 +164,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             }
             "--paved-dump" => a.paved_dump = Some(value.into()),
             "--rock" => a.rock = Some(value),
+            "--rock-bare" => a.rock_bare = Some(value),
             "--rock-dump" => a.rock_dump = Some(value.into()),
             "--half-width" => a.half_width = Some(number(&value)?),
             "--road-half-width" => a.road_half_width = Some(number(&value)?),
@@ -608,16 +610,19 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(other) => return Err(format!("--barriers: osm or off, not {other}")),
     };
-    // A rock face is bare: shrubs do not grow on it, nor trees on its steep middle.
-    if let Some(rock) = &rock {
+    // Faces the survey of the video shows bare (`--rock-bare 9640-9710,...`, route metres): no shrubs on them, nor trees on
+    // their steep middle. Elsewhere the vegetation stays and the rock is painted under it.
+    if let (Some(rock), Some(list)) = (&rock, &a.rock_bare) {
+        let bare: Vec<(f64, f64)> = list
+            .split(',')
+            .filter_map(|r| r.split_once('-').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?))))
+            .collect();
         let before = placements.len();
         placements.retain(|t| {
             let limit = if t.kind == trees::Kind::Shrub { 0.05 } else { 0.8 };
-            rock.at(t.e, t.n).is_none_or(|(_, w)| w < limit)
+            rock.at(t.e, t.n).is_none_or(|(s, w)| w < limit || !bare.iter().any(|&(x, y)| (x..=y).contains(&(lo + s))))
         });
-        if before != placements.len() {
-            eprintln!("rock faces: {} shrubs and trees on the faces dropped", before - placements.len());
-        }
+        eprintln!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
     }
     let road_look = match (&a.road_look, &a.road_texture) {
         (Some(path), Some(_)) => Some(crate::look::Look::load(path)?),

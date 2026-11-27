@@ -217,17 +217,59 @@ fn noise(x: f64, y: f64, period: f64, seed: u32) -> f32 {
     top * (1. - fv) + bottom * fv
 }
 
-/// Slate and moss, as colours over luminance.
-const SLATE: [f32; 3] = [1.0, 0.95, 0.8];
-const MOSS: [f32; 3] = [0.88, 1.0, 0.7];
-/// The luminance (of 255) of the rock before the renderer's light, over the noise: the video's faces read 25-75 and
-/// the render's floor over a dark paint is about 60 (`notes/track-maker.md`, the banks in the woods).
-const LUMA: (f32, f32) = (6., 20.);
+/// Slate and moss as hues over luminance: one hue per pixel, blended by a smooth low-frequency mask, never a hue per band
+/// (DXT keeps two endpoints per 4 x 4 block and its 5-6-5 grid turns dark steps of mixed hue into purple and green).
+const SLATE: [f32; 3] = [1.0, 0.97, 0.84];
+const MOSS: [f32; 3] = [0.9, 1.0, 0.78];
+/// The luminance (of 255) over the noise, gentle steps: the video's 11100 face reads 25-75, dark grey-olive; the render's
+/// floor over a dark paint is about 60 (`notes/track-maker.md`, the banks in the woods).
+const LUMA: (f32, f32) = (24., 42.);
 /// The strata: bands of this many metres in height, dipping this many metres of height per metre along the road.
 const BAND: f64 = 0.55;
 const DIP: f64 = 0.9;
-const STRATA: f32 = 0.22;
+const STRATA: f32 = 0.12;
 const STRENGTH: f32 = 0.95;
+
+/// The colour of the DXT's 5-6-5 grid nearest to `luma x hue` in luminance and, weighted more, in hue: a dark pixel
+/// rounded channel by channel lands on a different hue (steps of 8 in red and blue, 4 in green), and the encoder's
+/// endpoints turn that into purple and green speckle.
+fn snap(luma: f32, hue: [f32; 3]) -> [f32; 3] {
+    let steps = [31., 63., 31.];
+    let level = |i: usize, k: f32| (k * 255. / steps[i]).round();
+    let target: [f32; 3] = [0, 1, 2].map(|i| hue[i] * luma);
+    let near: [f32; 3] = [0, 1, 2].map(|i| (target[i] * steps[i] / 255.).round());
+    let mut best = (f32::MAX, target);
+    for dr in -1..=1 {
+        for dg in -1..=1 {
+            for db in -1..=1 {
+                let c = [level(0, near[0] + dr as f32), level(1, near[1] + dg as f32), level(2, near[2] + db as f32)];
+                let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                if l < 1. {
+                    continue;
+                }
+                let chroma: f32 = [0, 1, 2].map(|i| (c[i] / l - hue[i]).abs()).iter().sum();
+                let cost = (l - luma).abs() + 60. * chroma;
+                if cost < best.0 {
+                    best = (cost, c);
+                }
+            }
+        }
+    }
+    best.1
+}
+
+/// The rock's colour at a point of the face (height `z`, `s` along the road).
+fn colour(x: f64, y: f64, z: f64, s: f64) -> [f32; 3] {
+    let moss = {
+        let m = noise(x, y, 4., 1) * 0.65 + noise(x, y, 1.6, 2) * 0.35;
+        let t = ((m - 0.35) / 0.3).clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let grain = noise(x, y, 1.6, 3) * 0.6 + noise(x, y, 0.6, 4) * 0.4;
+    let band = (std::f64::consts::TAU * (z + DIP * s) / BAND + 3. * f64::from(noise(x, y, 3., 5))).sin() as f32;
+    let luma = (LUMA.0 + (LUMA.1 - LUMA.0) * grain) * (1. + STRATA * band) * (1. - 0.2 * moss);
+    snap(luma, [0, 1, 2].map(|i| SLATE[i] + (MOSS[i] - SLATE[i]) * moss))
+}
 
 /// Paints the faces into the `w` pixel wide picture of the square `side` metres from `corner` (rows from the north):
 /// slate and moss mottled in noise, in bands of strata dipping along the road, over `ground`'s heights.
@@ -249,18 +291,10 @@ pub fn paint(
         let Some((s, weight)) = rock.at(x, y) else { continue };
         let Some(z) = ground(x, y) else { continue };
         let weight = weight.min(1.) * STRENGTH;
-        let moss = {
-            let m = noise(x, y, 2.5, 1) * 0.6 + noise(x, y, 0.7, 2) * 0.4;
-            let t = ((m - 0.5) / 0.3).clamp(0., 1.);
-            t * t * (3. - 2. * t)
-        };
-        let grain = noise(x, y, 1.4, 3) * 0.55 + noise(x, y, 0.45, 4) * 0.45;
-        let band = (std::f64::consts::TAU * (z + DIP * s) / BAND + 3. * f64::from(noise(x, y, 3., 5))).sin() as f32;
-        let luma = (LUMA.0 + (LUMA.1 - LUMA.0) * grain) * (1. + STRATA * band) * (1. - 0.3 * moss);
+        let c = colour(x, y, z, s);
         for i in 0..3 {
-            let hue = SLATE[i] + (MOSS[i] - SLATE[i]) * moss;
             let q = f32::from(p[i]);
-            p[i] = (q + (hue * luma - q) * weight).round().clamp(0., 255.) as u8;
+            p[i] = (q + (c[i] - q) * weight).round().clamp(0., 255.) as u8;
         }
     }
 }
@@ -318,5 +352,37 @@ mod tests {
         let v: Vec<f32> = (0..200).map(|i| noise(f64::from(i) * 0.37, f64::from(i) * 0.11, 1.4, 3)).collect();
         assert!(v.iter().all(|x| (0. ..=1.).contains(x)));
         assert!(v.iter().any(|&x| x > 0.7) && v.iter().any(|&x| x < 0.3));
+    }
+
+    #[test]
+    fn the_paint_keeps_one_hue_through_the_dxt_encoding() {
+        // 64 x 64 pixels of 0.25 m over a 3 m high face dipping along x: the colour straight, then through DXT.
+        let w = 64u32;
+        let mut rgba = Vec::new();
+        for i in 0..w * w {
+            let (x, y) = (50. + f64::from(i % w) * 0.25, 20. + f64::from(i / w) * 0.25);
+            let c = colour(x, y, (y - 20.) * 0.2, x - 50.);
+            rgba.extend([c[0], c[1], c[2]].map(|v| v.round() as u8));
+            rgba.push(255);
+        }
+        let dds = rbr_btb_writer::textures::encode(false, w, w, rgba.clone());
+        let (_, _, back) = rbr_btb_writer::textures::decode(&dds).unwrap();
+        // Hue spread: the standard deviation of R/G and B/G over pixels brighter than 8.
+        let spread = |px: &[u8]| {
+            let r: Vec<(f32, f32)> = px
+                .chunks_exact(4)
+                .filter(|t| t[1] > 8)
+                .map(|t| (f32::from(t[0]) / f32::from(t[1]), f32::from(t[2]) / f32::from(t[1])))
+                .collect();
+            let n = r.len() as f32;
+            let m = (r.iter().map(|v| v.0).sum::<f32>() / n, r.iter().map(|v| v.1).sum::<f32>() / n);
+            (
+                (r.iter().map(|v| (v.0 - m.0).powi(2)).sum::<f32>() / n).sqrt(),
+                (r.iter().map(|v| (v.1 - m.1).powi(2)).sum::<f32>() / n).sqrt(),
+            )
+        };
+        let (before, after) = (spread(&rgba), spread(&back));
+        eprintln!("hue spread before {before:?} after {after:?}");
+        assert!(after.0 < 0.1 && after.1 < 0.12, "{after:?}");
     }
 }
