@@ -542,6 +542,14 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   2 226 prop triangles (was 262), 964 collision (was 244), 2 764 679 drawn in all, fullest cell 55 389, probe creases p99 0.74/0.74, autopilot 901.71 s (baseline 901.7), widest off 3.5 m.
   Shots `bake/shots-signs/` (9.1 km triangle reads as in the video; at 6.6, 7.3 and 12.15 km the understorey and hedges hide the lamp, plate and logs: the shrubs are not cleared around props).
   Not done: symbols (children, bump, junction are all a bar), speed figures, name boards' text, mailboxes, hand lamps may double a poles-file lamp head, logs 12.17 km lie behind hedge not on the verge.
+- Round bale stacks (`--props` array `bales`: `s`, `side`, `off`, `count`, `layout` row|pyramid, `wrap` white|green|black|straw, `props::Bales`, 2026-11-27): survey of all 273 frames
+  (`reference/frames50`): only one stack of pale-green/white wrapped bales, right side at about 1.73-1.79 km (3-4 layers high, a long wall along the road starting about 12 m ahead of the
+  1750 frame, 4-8 m off the road); nothing else within 40 m of the road in the 0-12.95 km frames read at thumbnail size (13.0-13.6 km not looked at), no straw bales, no trailer. Listed
+  two pyramids (10 and 21 bales, `bake/props-full.json`, local; backup `props-full.bak.json`). A bale is a 1.2 m, 12-sided cylinder lying on its side (row: axes along the road;
+  pyramid: axes towards the road, each layer a bale fewer, 0.87 of a bale higher), flat wrap colour and darker end faces, 48 triangles, settled 5 cm into the ground under its own centre;
+  a box collider per bale (10 triangles) within 15 m of the road, centres at least 2.6 m off the strip. Whole stage: 31 bales add 1 488 triangles (2 226 to 3 714 prop) and 310
+  collision (964 to 1 274); fullest cell 55 389, probe creases p99 0.74/0.74. Shots `bake/shots-bales/` (1.73 km reads as a stack; the real one is lower and longer).
+  Not done: the real wall is 3 layers over about 40 m (a pyramid stands too tall and narrow), rectangular wrapped bales, fence posts and the hedge hiding the stack from the road.
 - Guard rails the OSM lacks (`build --guardrails FILE.json`, `barriers::Rail`, 2026-11-27): LiDAR detection does not work, so they are a hand list read off the onboard
   video: `{"guardrails":[{"from":ROUTE_M,"to":ROUTE_M,"side":"left|right","yellow":true}]}` (`bake/guardrails-chevron.json`, local). Evidence against detection (class 0/2
   returns of km 5.5-6.0 and 8.4-8.6 in route-aligned slices, ground = class 2): the cloud holds no thin line 0.4-0.9 m over the verge at either rail; the verge's grass is class 0 at

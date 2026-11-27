@@ -2,7 +2,8 @@
 //! signs, benches, waste baskets, post boxes and bollards from OSM nodes (`osm::fetch_furniture`), red and white chevron boards
 //! from a short list read off the onboard video (`--props`), and lamp heads on the LiDAR's poles inside villages.
 //! Hand lists read off the video (`--props` file) add warning, regulatory and direction signs, marker posts, lamp posts and log stacks.
-//! The video shows no straw bales or anti-cut furniture, so none is made (`notes/track-maker.md`).
+//! Round bales (silage in white, green or black wrap, or straw) stand in rows or pyramids; the video shows no anti-cut furniture,
+//! so none is made (`notes/track-maker.md`).
 //! A prop stands at least [`CLEARANCE`] m outside the paved strip (one mapped on the road is moved out, one deeper than 2 m
 //! in is dropped); its post, bench, box or basket collides on the ground surface id, a board does not (it is above a bumper).
 use crate::barriers::settle;
@@ -20,6 +21,8 @@ const VILLAGE: f64 = 35.;
 /// ... and it stands within this distance (m) of the road.
 const LAMP_REACH: f64 = 15.;
 const UV: [[f32; 2]; 4] = [[0.5, 0.5]; 4];
+/// A round bale's diameter and length (m).
+const BALE: f64 = 1.2;
 
 /// A prop to place.
 #[derive(Clone, Copy, Debug)]
@@ -94,7 +97,7 @@ fn item(v: &serde_json::Value, kind: Kind) -> Result<Listed, String> {
 
 /// The chevrons and the other hand-listed items of a `--props` file (no nodes): `chevrons` (`s`, `turn`), `signs` (`s`, `side`, `off`,
 /// `kind` warning|diamond|round|rect, `plate` white|blue|yellow, `symbol` bend|bar|none), `markers` (`from`, `to`, `side`,
-/// `spacing`, `off`), `lamps` and `logs` (`len` m along the road).
+/// `spacing`, `off`), `lamps`, `logs` (`len` m along the road) and `bales` (`count`, `layout` row|pyramid, `wrap` white|green|black|straw).
 pub fn parse(json: &serde_json::Value) -> Result<Input, String> {
     let list = |k: &str| json[k].as_array().into_iter().flatten();
     let mut chevrons = Vec::new();
@@ -137,6 +140,16 @@ pub fn parse(json: &serde_json::Value) -> Result<Input, String> {
     for v in list("lamps") {
         out.push(item(v, Kind::LampPost)?);
     }
+    for v in list("bales") {
+        let wrap = match v["wrap"].as_str() {
+            Some("green") => Wrap::Green,
+            Some("black") => Wrap::Black,
+            Some("straw") => Wrap::Straw,
+            _ => Wrap::White,
+        };
+        let count = v["count"].as_f64().unwrap_or(1.).clamp(1., 40.) as u8;
+        out.push(item(v, Kind::Bales(Bales { count, pyramid: v["layout"].as_str() == Some("pyramid"), wrap }))?);
+    }
     for v in list("logs") {
         let len = v["len"].as_f64().unwrap_or(4.).clamp(1., 12.).round() as u8;
         out.push(item(v, Kind::Logs(len))?);
@@ -156,6 +169,26 @@ pub enum Kind {
     LampPost,
     /// A stack of logs of this length (m) along the road, its cut ends towards the road.
     Logs(u8),
+    /// A stack of round bales.
+    Bales(Bales),
+}
+
+/// What wraps a round bale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrap {
+    White,
+    Green,
+    Black,
+    Straw,
+}
+
+/// A stack of 1.2 m round bales lying on their side: `count` of them in a row along the road or a pyramid (rows of one fewer
+/// each, axes towards the road).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bales {
+    pub count: u8,
+    pub pyramid: bool,
+    pub wrap: Wrap,
 }
 
 /// The drawn faces by colour and the collision faces.
@@ -171,6 +204,9 @@ pub struct Drawn {
     /// Log bark, and the cut ends.
     pub log: Vec<Triangle>,
     pub end: Vec<Triangle>,
+    /// Bale wrap by [`Wrap`] (white, green, black, straw), and the darker end faces.
+    pub bale: [Vec<Triangle>; 4],
+    pub bale_end: [Vec<Triangle>; 4],
     pub collision: Vec<Triangle>,
     /// The props placed, and the lamps.
     pub placed: Vec<Kind>,
@@ -439,6 +475,60 @@ fn logs(d: &mut Drawn, len: u8, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32
     }
 }
 
+/// The `(along r, layer)` of each bale of a row, or a pyramid (base row `n` with `n(n+1)/2 >= count`, the top
+/// rows filled last), with each one's layer.
+fn bale_slots(b: Bales) -> Vec<(f64, usize)> {
+    let count = usize::from(b.count);
+    if !b.pyramid {
+        return (0..count).map(|i| ((i as f64 - (count - 1) as f64 / 2.) * BALE, 0)).collect();
+    }
+    let base = (1..).find(|n| n * (n + 1) / 2 >= count).unwrap_or(1);
+    let mut slots = Vec::new();
+    for layer in 0..base {
+        let n = base - layer;
+        slots.extend((0..n).map(|i| ((i as f64 - (n - 1) as f64 / 2.) * BALE, layer)));
+    }
+    slots.truncate(count);
+    slots
+}
+
+/// A stack of round bales around `p`, each settled on the ground under it (a bale on top rests on the row below).
+fn bales(
+    d: &mut Drawn,
+    b: Bales,
+    p: P,
+    r: [f64; 2],
+    f: [f64; 2],
+    wall: Option<u32>,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+) {
+    let w = b.wrap as usize;
+    // A row lies along the road, a pyramid's bales point at it.
+    let axis = if b.pyramid { f } else { r };
+    let side = [-axis[1], axis[0]];
+    let rim = |c: P, k: usize| {
+        let t = std::f64::consts::TAU * k as f64 / 12.;
+        [c[0] + side[0] * BALE / 2. * t.cos(), c[1] + side[1] * BALE / 2. * t.cos(), c[2] + BALE / 2. * t.sin()]
+    };
+    for (x, layer) in bale_slots(b) {
+        let (e, n) = (p[0] + r[0] * x, p[1] + r[1] * x);
+        // The layer above sits in the notch of the two below: 0.87 of a bale higher.
+        let z = ground(e, n).unwrap_or(p[2]) - 0.05 + BALE / 2. + layer as f64 * BALE * 0.866;
+        let end = |k: f64| [e + axis[0] * k * BALE / 2., n + axis[1] * k * BALE / 2., z];
+        tube(&mut d.bale[w], end(-1.), end(1.), BALE / 2., BALE / 2., 12, false, None);
+        for k in [-1., 1.] {
+            let c = end(k);
+            for i in 0..12 {
+                let tri = quad([c, rim(c, i), rim(c, i + 1), c], UV, [axis[0] * k, axis[1] * k, 0.], None);
+                d.bale_end[w].push(tri[0]);
+            }
+        }
+        if let Some(m) = wall {
+            cuboid(&mut d.collision, [e, n, z - BALE / 2.], r, f, [BALE / 2., BALE / 2.], BALE, Some(m));
+        }
+    }
+}
+
 /// `p` moved out of the paved strip to [`CLEARANCE`] m (the distance field is not a true one: a few steps), `None` when it
 /// is too deep in or does not get there.
 fn out_of_road(mut p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64) -> Option<[f64; 2]> {
@@ -473,6 +563,7 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
             Kind::Marker => marker(&mut d, p, r, f, wall),
             Kind::LampPost => lamp_post(&mut d, p, r, f, wall),
             Kind::Logs(len) => logs(&mut d, len, p, r, f, wall),
+            Kind::Bales(b) => bales(&mut d, b, p, r, f, wall, ctx.ground),
         }
     }
     let centroids: Vec<[f64; 2]> = footprints
@@ -564,10 +655,11 @@ mod tests {
             "signs": [{"s": 1., "side": "right", "kind": "warning", "symbol": "bend"}, {"s": 2., "side": "left", "kind": "round", "plate": "blue"}],
             "markers": [{"from": 0., "to": 20., "side": "left", "spacing": 10.}],
             "lamps": [{"s": 3., "side": "right", "off": 4.}],
-            "logs": [{"s": 4., "side": "left", "off": 8., "len": 5.}]
+            "logs": [{"s": 4., "side": "left", "off": 8., "len": 5.}],
+            "bales": [{"s": 6., "side": "left", "off": 8., "count": 6, "layout": "pyramid", "wrap": "green"}, {"s": 7., "side": "right"}]
         });
         let input = parse(&json).unwrap();
-        assert_eq!((input.chevrons.len(), input.listed.len()), (1, 2 + 3 + 1 + 1));
+        assert_eq!((input.chevrons.len(), input.listed.len()), (1, 2 + 3 + 1 + 1 + 2));
         assert!(parse(&serde_json::json!({"lamps": [{"s": 1.}]})).is_err());
         let clear = |_: f64, n: f64| n - 3.;
         let near = |_: f64, n: f64| n;
@@ -577,6 +669,11 @@ mod tests {
         assert!(!d.red.is_empty() && !d.blue.is_empty() && !d.black.is_empty() && !d.end.is_empty());
         assert!(!d.log.is_empty() && !d.collision.is_empty());
         assert!(d.collision.iter().all(|t| t.pos.iter().all(|p| p[1] >= 3.9)));
+        // A pyramid of 6 (rows of 3, 2, 1) in green, a lone bale in white: 48 triangles each, a box (5 faces) each on the road side.
+        assert_eq!((d.bale[1].len(), d.bale_end[1].len()), (6 * 24, 6 * 24));
+        assert_eq!((d.bale[0].len(), d.bale_end[0].len()), (24, 24));
+        let top = d.bale[1].iter().flat_map(|t| t.pos).map(|p| p[2]).fold(0., f64::max);
+        assert!((top - (10. + 0.6 + 2. * 1.2 * 0.866 + 0.6 - 0.05)).abs() < 1e-6);
     }
 
     #[test]
