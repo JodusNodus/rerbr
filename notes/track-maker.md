@@ -346,6 +346,12 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   drivable side roads keep their tarmac stubs. Probe unchanged (creases p99 0.88/0.85 deg, steps p99 0.2 mm), drive finish 901.57 s against 901.6.
   The drawn ground is the same (the ortho shows the yards; checked at 2144, 9300, 9751 m). Not done: ortho-pixel yards, damp and wet ids
   (the ids are the dry ones, as the verges' 113), a gravel detail layer. Farmyard polygons are all gravel, lawn inside them too.
+- Pale banks (2026-11-27; TM_chevron km 0.06-0.8, 4.7-5.3, 10.2-10.8): roadside banks rendered whitish. Measured on route 250 m: the graded ground tile left of
+  the road is luma 100, neutral (102/102/94; p90 127) against 54 in the video (44/57/30); the grade only touches green, straw, cool and pale-in-band pixels, so
+  grey-beige stubble and shoulder photo pixels pass. Not the detail layer (`--ground-detail` off: still pale), not stretch; the renderer's sun on a tilted
+  face lifts the pale albedo further (not fixable here). Fix: `bank::paint` (after litter, before verge) takes pixels on slopes 7-20 deg (heights from
+  the stage ground at 1 m, +-1 m about the pixel) to dark grass (0.9/1.0/0.6 x luma held in 34-58, 0.9 strength). Route 250 m bank now dark green; flat
+  verge strips beside gutters stay pale (widening the verge paint to 2.5 m changed nothing visible, reverted). Shots: `bake/shots-banks/`.
 - Pale verges (2026-11-26): the ortho. Ablation on km 0.8-1.4 at the same camera: without `--ortho` no pale strip; without `--road-texture` or
   `--ground-detail` it stays. The photo's shoulder is sunlit gravel beside the strip: pixels 1-2 m past the paved edge luma 150-190, chroma under
   0.05, a cool cast (188/188/187, 175/176/180), 13 % pale (luma over 150, chroma under 0.2) in the first 0.5 m against 4 % 2 m out, 35 % on the road

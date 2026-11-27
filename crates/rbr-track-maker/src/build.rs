@@ -12,6 +12,7 @@
 //! settled, not only road-material ones as for a converted level. The collision keeps the band's road and ground ids;
 //! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
+use crate::bank;
 use crate::barriers;
 use crate::bridge::Bridge;
 use crate::buildings;
@@ -1369,6 +1370,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     if let Some(crowns) = &crowns {
                         crowns.paint(&mut rgba, w, h, corner, side);
                     }
+                    bank::paint(&mut rgba, w, corner, side, input.ground);
                     verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
                 }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
