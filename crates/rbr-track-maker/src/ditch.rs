@@ -178,6 +178,27 @@ impl<'a> Ditch<'a> {
         p.offset.abs() - (e[p.segment] * (1. - p.t) + e[p.segment + 1] * p.t).abs()
     }
 
+    /// How far under the terrain-matched level of the strip the verge's returns lie 0-0.5 m past the paved edge, on a
+    /// side (left true) over the 5 stations about arc length `s`, metres (positive: lower): the terrain's own fall over
+    /// that far is not in it. None where fewer than 6 of the 10 bins have returns.
+    pub fn edge_lower(&self, left: bool, s: f64) -> Option<f64> {
+        let side = usize::from(!left);
+        let k = (s / ALONG).round() as i64;
+        let (mut sum, mut n) = (0., 0);
+        for k in k - 2..=k + 2 {
+            for j in 0..2 {
+                if (0..self.stations as i64).contains(&k) {
+                    let v = self.cells[side][k as usize * self.across + j];
+                    if !v.is_nan() {
+                        sum -= f64::from(v);
+                        n += 1;
+                    }
+                }
+            }
+        }
+        (n >= 6).then(|| sum / f64::from(n))
+    }
+
     /// The cut at a point, metres (zero on the strip and beyond [`REACH`]).
     pub fn at(&self, x: f64, y: f64) -> f64 {
         let Some(place) = self.frame.locate(x, y) else { return 0. };

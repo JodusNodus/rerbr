@@ -17,8 +17,8 @@ use std::f64::consts::PI;
 /// Sampling step along the driveline, metres.
 const FINE: f64 = 0.25;
 /// Columns each side of the driveline; [`COLUMNS`] across with the centre.
-const SIDE: usize = 7;
-const COLUMNS: usize = 2 * SIDE + 1;
+pub const SIDE: usize = 7;
+pub const COLUMNS: usize = 2 * SIDE + 1;
 /// The band's half width, metres: the whole road wherever the driveline runs on it (the levels' AI road widths, 2.5 to
 /// 5 m, fall short of it).
 const HALF: f64 = 7.0;
@@ -106,8 +106,39 @@ fn inside(p: [f64; 2], a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<[f64; 3]
     (l0 >= eps && l1 >= eps && l2 >= eps).then_some([l0, l1, l2])
 }
 
+/// A caller's say over the band: where its columns lie and a relief added to the smoothed heights, for a road with
+/// an edge and unevenness of its own that the even columns could not carry.
+pub trait Layout: Sync {
+    /// The column offsets (along the section's left normal, ascending, the centre at `SIDE` on the driveline) of the
+    /// section at arc length `s`, the band reaching `left` and `right` metres either side at most.
+    fn offsets(&self, s: f64, left: f64, right: f64) -> [f64; COLUMNS];
+    /// Metres added to each column's smoothed height: `plan` are the columns' points, `offsets` their offsets,
+    /// `heights` the level's smoothed heights (none where the band found no surface).
+    fn relief(
+        &self,
+        s: f64,
+        plan: &[[f64; 2]; COLUMNS],
+        offsets: &[f64; COLUMNS],
+        heights: &[Option<f64>; COLUMNS],
+    ) -> [f64; COLUMNS];
+    /// How far a column `width` metres from its inner neighbour, which lies `offset` metres from the driveline, may rise
+    /// or fall from it and still be the same surface.
+    fn allowance(&self, width: f64, _offset: f64) -> f64 {
+        ACROSS_SLOPE * width + STEP_UP
+    }
+    /// How far the written faces' chords may lie from the heights, metres.
+    fn tolerance(&self) -> f64 {
+        TOL_HEIGHT
+    }
+}
+
 /// The re-meshed band along `line` over the level's collision `ground`.
 pub fn build(line: &Line, ground: &Grid) -> Surface {
+    build_with(line, ground, None)
+}
+
+/// [`build`] with a caller's [`Layout`] of the columns and their relief.
+pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Surface {
     let length = line.length();
     let n = (length / FINE).floor() as usize + 1;
     let mut sections = Vec::with_capacity(n);
@@ -142,6 +173,10 @@ pub fn build(line: &Line, ground: &Grid) -> Surface {
                 right = right.min(INSIDE / -c);
             }
         }
+        if let Some(layout) = layout {
+            sections[i].offsets = layout.offsets(sections[i].s, left, right);
+            continue;
+        }
         for (j, o) in sections[i].offsets.iter_mut().enumerate() {
             *o = if j < SIDE { -right * (SIDE - j) as f64 } else { left * (j - SIDE) as f64 } / SIDE as f64;
         }
@@ -174,7 +209,10 @@ pub fn build(line: &Line, ground: &Grid) -> Surface {
             let (mut z, mut j) = (centre.map(|c| c.0), SIDE as i64 + outward);
             while let (Some(last), true) = (z, (0..COLUMNS as i64).contains(&j)) {
                 let width = (sec.offsets[j as usize] - sec.offsets[(j - outward) as usize]).abs();
-                let hit = sample(j as usize, last, ACROSS_SLOPE * width + STEP_UP);
+                let allow = layout.map_or(ACROSS_SLOPE * width + STEP_UP, |l| {
+                    l.allowance(width, sec.offsets[(j - outward) as usize].abs())
+                });
+                let hit = sample(j as usize, last, allow);
                 raw[i][j as usize] = hit;
                 z = hit.map(|h| h.0);
                 j += outward;
@@ -225,6 +263,18 @@ pub fn build(line: &Line, ground: &Grid) -> Surface {
         }
     }
 
+    if let Some(layout) = layout {
+        for (i, row) in heights.iter_mut().enumerate() {
+            let sec = &sections[i];
+            let plan: [[f64; 2]; COLUMNS] = std::array::from_fn(|j| sec.point(j));
+            let relief = layout.relief(sec.s, &plan, &sec.offsets, row);
+            for (h, r) in row.iter_mut().zip(relief) {
+                *h = h.map(|z| z + r);
+            }
+        }
+    }
+    let tolerance = layout.map_or(TOL_HEIGHT, |l| l.tolerance());
+
     // Written sections: as far apart as the chords allow, and wherever the columns found change.
     let mask = |i: usize| raw[i].map(|r| r.is_some());
     let fits = |a: usize, c: usize| {
@@ -238,7 +288,7 @@ pub fn build(line: &Line, ground: &Grid) -> Surface {
                     (Some(za), Some(z), Some(zc)) => (za + (zc - za) * f - z).abs(),
                     _ => 0.0,
                 };
-                plan[0].hypot(plan[1]) <= TOL_PLAN && height <= TOL_HEIGHT
+                plan[0].hypot(plan[1]) <= TOL_PLAN && height <= tolerance
             })
         })
     };
@@ -438,6 +488,42 @@ mod tests {
     fn line() -> Line {
         let points: Vec<[f64; 3]> = (0..=40).map(|k| [k as f64 * 2.5, 0.0, 0.125 * k as f64]).collect();
         Line::new(points, vec![6.0; 41])
+    }
+
+    /// Columns half a metre apart from the centre out, a bump of 3 cm in the centre column, a tolerance of 1 mm.
+    struct Bump;
+
+    impl Layout for Bump {
+        fn offsets(&self, _: f64, _: f64, _: f64) -> [f64; COLUMNS] {
+            std::array::from_fn(|j| (j as f64 - SIDE as f64) * 0.5)
+        }
+        fn relief(
+            &self,
+            _: f64,
+            _: &[[f64; 2]; COLUMNS],
+            _: &[f64; COLUMNS],
+            _: &[Option<f64>; COLUMNS],
+        ) -> [f64; COLUMNS] {
+            std::array::from_fn(|j| if j == SIDE { 0.03 } else { 0.0 })
+        }
+        fn tolerance(&self) -> f64 {
+            0.001
+        }
+    }
+
+    #[test]
+    fn a_layout_sets_the_columns_and_adds_its_relief() {
+        let level = twisted();
+        let grid = Grid::new(level.iter().collect(), 4.0);
+        let surface = build_with(&line(), &grid, Some(&Bump));
+        let band = Grid::new(surface.triangles.iter().collect(), 4.0);
+        // The band is 7 m wide (columns every 0.5 m), the centre 3 cm over the level's slope, falling back by 1.5 m out.
+        for x in [20.3, 41.1] {
+            let (centre, side) = (band.ground(x, 0.0, 0.05 * x).unwrap().0, band.ground(x, 1.5, 0.05 * x).unwrap().0);
+            assert!((centre - 0.05 * x - 0.03).abs() < 0.002, "{centre}");
+            assert!((side - 0.05 * x).abs() < 0.002, "{side}");
+        }
+        assert!(band.ground(41.1, 3.4, 2.).is_some() && band.ground(41.1, 3.8, 2.).is_none());
     }
 
     #[test]

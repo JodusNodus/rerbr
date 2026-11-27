@@ -151,6 +151,8 @@ pub struct Input<'a> {
     /// Concrete gutters beside the paved edge by route metres (`gutters`) and the route metres of `start`'s run (as
     /// `road_look`'s): drawn flush with the road, road surface in the collision, no verge paint beside them.
     pub gutters: Option<(&'a [crate::gutters::Run], f64)>,
+    /// The asphalt's raised edge and unevenness (`pavement`); `None` leaves the road as the terrain gives it.
+    pub pavement: Option<&'a crate::pavement::Spec>,
     /// A folder with `grass_ground` and `rock_ground_02` (Poly Haven, CC0): their detail is drawn over the near
     /// ground's picture, the rock on steep faces (needs `ground_image`); `None` for the picture alone.
     pub ground_detail: Option<&'a Path>,
@@ -497,8 +499,8 @@ impl<'a> Roadside<'a> {
         Self { line, shift, bins }
     }
 
-    /// Whether `p` lies on the road: within half the width of the segment nearest to it.
-    fn on_road(&self, p: [f64; 2]) -> bool {
+    /// Whether `p` lies on the road: within half the width of the segment nearest to it, plus `margin`.
+    fn on_road(&self, p: [f64; 2], margin: f64) -> bool {
         let bin = |v: f64| (v / Self::BIN).floor() as i64;
         let (bx, by) = (bin(p[0]), bin(p[1]));
         let mut best = (f64::MAX, 0., 0.);
@@ -523,7 +525,7 @@ impl<'a> Roadside<'a> {
                 }
             }
         }
-        best.2.abs() <= best.1 * 0.5
+        best.2.abs() <= best.1 * 0.5 + margin
     }
 }
 
@@ -550,6 +552,22 @@ const INSIDE: f64 = 0.75;
 /// [`RIBBON_LIFT`]. UVs: u over the width, v along over
 /// `period` metres, wrapped every 64 periods per triangle so `f32` stays precise. Clockwise, normals up.
 pub(crate) fn ribbon(line: &Line, shift: &Line, grid: &Grid, period: f64) -> Vec<Triangle> {
+    ribbon_with(line, shift, grid, period, None)
+}
+
+/// Columns of a ribbon with the asphalt's edge: the chamfer's foot, the edge, a quarter in, the middle, and the same.
+const EDGED_COLUMNS: usize = 7;
+
+/// [`ribbon`], with `pavement`'s chamfer drawn: the outer columns lie at its foot and the next on the edge, so the
+/// ragged alpha edge runs over the chamfer's geometry, and u runs over the strip and its two chamfers.
+pub(crate) fn ribbon_with(
+    line: &Line,
+    shift: &Line,
+    grid: &Grid,
+    period: f64,
+    pavement: Option<&crate::pavement::Pavement>,
+) -> Vec<Triangle> {
+    let columns = if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS };
     let length = line.length();
     let n = (length / RIBBON_STEP).floor() as usize + 1;
     let at = |i: usize| (i as f64 * RIBBON_STEP).min(length);
@@ -574,6 +592,11 @@ pub(crate) fn ribbon(line: &Line, shift: &Line, grid: &Grid, period: f64) -> Vec
         let (centre, half, shifted) = (line.sample(s).0, line.width_at(s) / 2., shift.width_at(s));
         let normal = [-heading[i].sin(), heading[i].cos()];
         let (mut left, mut right) = (half + shifted, half - shifted);
+        // The band's own edges (the same line, interpolated, not the step of `width_at`) so the ribbon meets its chamfer.
+        if let Some(p) = pavement {
+            let (lo, hi) = p.edges(s);
+            (left, right) = (hi, -lo);
+        }
         for &c in &curvature[i.saturating_sub(4)..=(i + 4).min(n - 1)] {
             if c > 0. {
                 left = left.min(INSIDE / c);
@@ -581,14 +604,36 @@ pub(crate) fn ribbon(line: &Line, shift: &Line, grid: &Grid, period: f64) -> Vec
                 right = right.min(INSIDE / -c);
             }
         }
+        // Each column's offset from the line and its u.
+        let middle = columns / 2;
+        let (offsets, us): (Vec<f64>, Vec<f32>) = match pavement {
+            None => (0..columns)
+                .map(|c| {
+                    // Columns are evenly spread each side of the road's middle (the line's where there is no shift).
+                    let reach = (c as f64 - middle as f64).abs() / middle as f64;
+                    let offset = shifted
+                        + if c < middle {
+                            -(right + shifted).max(0.) * reach
+                        } else {
+                            (left - shifted).max(0.) * reach
+                        };
+                    (offset, c as f32 / (columns - 1) as f32)
+                })
+                .unzip(),
+            Some(pavement) => {
+                let [wr, wl] = pavement.widths(s);
+                let (lo, hi) = (-right, left);
+                let offsets =
+                    vec![lo - wr, lo, lo + (shifted - lo) / 2., shifted, shifted + (hi - shifted) / 2., hi, hi + wl];
+                let total = (offsets[6] - offsets[0]).max(1e-9);
+                let us = offsets.iter().map(|o| ((o - offsets[0]) / total) as f32).collect();
+                (offsets, us)
+            }
+        };
         // Heights outward from the centre, each within reach of the one before; a gap keeps the last height.
-        let middle = RIBBON_COLUMNS / 2;
-        let mut row = [([0.; 3], [0.; 3]); RIBBON_COLUMNS];
+        let mut row = vec![([0.; 3], [0.; 3]); columns];
         let mut at_column = |c: usize, z: f64| {
-            // Columns are evenly spread each side of the road's middle (the line's where there is no shift).
-            let reach = (c as f64 - middle as f64).abs() / middle as f64;
-            let offset = shifted
-                + if c < middle { -(right + shifted).max(0.) * reach } else { (left - shifted).max(0.) * reach };
+            let offset = offsets[c];
             let p = [centre[0] + normal[0] * offset, centre[1] + normal[1] * offset];
             let found = grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 0.6);
             let up = found.map_or([0., 0., 1.], |(_, t)| {
@@ -604,16 +649,16 @@ pub(crate) fn ribbon(line: &Line, shift: &Line, grid: &Grid, period: f64) -> Vec
             z
         };
         let z = at_column(middle, centre[2]);
-        (middle + 1..RIBBON_COLUMNS).fold(z, |z, c| at_column(c, z));
+        (middle + 1..columns).fold(z, |z, c| at_column(c, z));
         (0..middle).rev().fold(z, |z, c| at_column(c, z));
-        rows.push((s, row));
+        rows.push((s, row, us));
     }
-    let mut out = Vec::with_capacity((n - 1) * (RIBBON_COLUMNS - 1) * 2);
+    let mut out = Vec::with_capacity((n - 1) * (columns - 1) * 2);
     for pair in rows.windows(2) {
-        for j in 0..RIBBON_COLUMNS - 1 {
+        for j in 0..columns - 1 {
             let vertex = |k: usize, c: usize| {
-                let (s, row) = &pair[k];
-                (row[c].0, [c as f32 / (RIBBON_COLUMNS - 1) as f32, (s / period) as f32], row[c].1)
+                let (s, row, us) = &pair[k];
+                (row[c].0, [us[c], (s / period) as f32], row[c].1)
             };
             let (p00, p01, p10, p11) = (vertex(0, j), vertex(0, j + 1), vertex(1, j), vertex(1, j + 1));
             for c in [[p00, p01, p10], [p10, p01, p11]] {
@@ -1121,9 +1166,54 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         fine.len(),
         coarse.len()
     ));
-    let surface = remesh::build(&line, &Grid::new(fine.iter().collect(), 4.));
     let (road_line, shift_line) =
         (Line { width: paved_width.clone(), ..line.clone() }, Line { width: paved_shift.clone(), ..line.clone() });
+    let pavement = input.pavement.filter(|p| p.edge || p.rough.is_some()).map(|spec| {
+        let drop = spec.drop.as_ref().map(|d| {
+            let resample = |v: &[f64]| {
+                Course::new(&Line::new(input.line.points.clone(), v.to_vec()), input.start, input.finish, false)
+                    .line
+                    .width
+            };
+            [resample(&d[0]), resample(&d[1])]
+        });
+        // No edge and no unevenness on a bridge's deck, at a side road's mouth; none at a gutter's side.
+        let mut quiet: Vec<[f64; 2]> = input
+            .bridges
+            .iter()
+            .map(|b| {
+                let (a, z) = b.along(&line);
+                [a.min(z) - 3., a.max(z) + 3.]
+            })
+            .collect();
+        quiet.extend(input.side_roads.iter().map(|r| {
+            let s = rbr_btb_writer::road::project(&line, [r.points[0][0], r.points[0][1], 0.]).0;
+            [s - r.width / 2. - 2., s + r.width / 2. + 2.]
+        }));
+        let mut flush = [Vec::new(), Vec::new()];
+        for run in input.gutters.map(|g| g.0).unwrap_or_default() {
+            let arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
+            flush[usize::from(!run.left)].push([arc(run.from), arc(run.to)]);
+        }
+        crate::pavement::Pavement::new(
+            spec,
+            &line.at,
+            line.points.iter().map(|p| [p[0], p[1]]).collect(),
+            &paved_width,
+            &paved_shift,
+            drop,
+            quiet,
+            flush,
+        )
+    });
+    let margin = pavement.as_ref().map_or(0., |p| p.margin());
+    // The road texture's broken edge goes with the raised edge.
+    let edged = input.pavement.is_some_and(|p| p.edge);
+    let surface = remesh::build_with(
+        &line,
+        &Grid::new(fine.iter().collect(), 4.),
+        pavement.as_ref().map(|p| p as &dyn remesh::Layout),
+    );
     let side = Roadside::new(&road_line, &shift_line);
     let band = Grid::new(surface.triangles.iter().collect(), 4.);
     let mut ground: Vec<Triangle> = Vec::with_capacity(fine.len());
@@ -1163,7 +1253,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .map(|t| {
             let mut t = *t;
             let c = [0, 1].map(|k| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.);
-            t.material = Some(if side.on_road(c) { road_id } else { ground_id });
+            t.material = Some(if side.on_road(c, margin) { road_id } else { ground_id });
             let n = t.normal().map(|v| v as f32);
             t.normal = [if n[2] < 0. { n.map(|v| -v) } else { n }; 3];
             t.uv = t.pos.map(|p| [0, 1].map(|k| ((p[k] - anchor[k]) / UV_PERIOD) as f32));
@@ -1224,11 +1314,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let look = input.road_look.filter(|_| input.road_texture.is_some());
     // The look's road texture spans road::LONG periods; the stubs share it.
     let road_period = road_period * if look.is_some() { f64::from(road::LONG) } else { 1. };
-    let ribbon = ribbon(&road_line, &shift_line, &grid, road_period);
+    let ribbon = ribbon_with(&road_line, &shift_line, &grid, road_period, pavement.as_ref());
     // The look's route metres on the course: its `from`, the route metre of the start line, and the course's start.
     let to_arc = |route: f64| route - look.map_or(0., |l| l.1) + input.start - from;
     // Each ribbon section's material: (light gain step, leaf level), a section being RIBBON_STEP long.
-    let per_section = (RIBBON_COLUMNS - 1) * 2;
+    let per_section = (if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS } - 1) * 2;
     let keys: Vec<(i32, usize)> = match look {
         Some((l, route_from)) => (0..ribbon.len() / per_section)
             .map(|i| l.variant(i as f64 * RIBBON_STEP + route_from - input.start + from))
@@ -1488,8 +1578,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));
                 road_tint = Some(target);
                 match look {
-                    Some(_) => (road::texture_long(dir, target, look::Look::values((0, 0)).1 as f32)?, true),
-                    None => (road::texture(dir, target)?, true),
+                    Some(_) => (road::texture_long(dir, target, look::Look::values((0, 0)).1 as f32, edged)?, true),
+                    None => (road::texture(dir, target, edged)?, true),
                 }
             }
             _ => (textures::flat(colour), false),
@@ -1513,7 +1603,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         for (k, key) in variants.keys().enumerate() {
             let (gain, litter) = look::Look::values(*key);
             if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
-                slot.insert(bank.put(road::texture_long(dir, target, litter as f32)?, "dds")?);
+                slot.insert(bank.put(road::texture_long(dir, target, litter as f32, edged)?, "dds")?);
             }
             let name = format!("tm\\r{k}");
             let light = materials::Extras { light: Some([gain as f32; 2]), ..Default::default() };
@@ -2230,6 +2320,7 @@ mod tests {
             road_texture: None,
             road_look: None,
             gutters: None,
+            pavement: None,
             ground_detail: None,
             rock: None,
             ground_grade: None,
@@ -2487,8 +2578,8 @@ mod tests {
             (across.iter().copied().fold(f64::MAX, f64::min), across.iter().copied().fold(f64::MIN, f64::max));
         assert!((lo - 0.5).abs() < 1e-6 && (hi - 2.5).abs() < 1e-6, "{lo} {hi}");
         let side = Roadside::new(&line, &shift);
-        assert!(side.on_road([40., 2.4]) && side.on_road([40., 0.6]));
-        assert!(!side.on_road([40., 0.4]) && !side.on_road([40., 2.6]) && !side.on_road([40., -0.5]));
+        assert!(side.on_road([40., 2.4], 0.) && side.on_road([40., 0.6], 0.));
+        assert!(!side.on_road([40., 0.4], 0.) && !side.on_road([40., 2.6], 0.) && !side.on_road([40., -0.5], 0.));
     }
 
     #[test]
