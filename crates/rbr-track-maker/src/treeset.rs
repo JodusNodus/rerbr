@@ -15,7 +15,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The credit the models owe: Poly Haven's CC0 models and the people named in each folder's `SOURCE.json`.
-pub const CREDIT: &str = "Trees: Poly Haven (CC0): fir_tree_01 and pine_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02, \
+pub const CREDIT: &str =
+    "Trees: Poly Haven (CC0): fir_tree_01 and pine_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02, \
 jacaranda_tree and shrub_02 by Rico Cilliers (and Rob Tuytel, guidance)";
 
 /// Models by kind, each `<folder>/<node>` of the assets directory (`<folder>/<folder>_1k.gltf`).
