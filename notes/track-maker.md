@@ -52,6 +52,23 @@ created), a third front end on `rbr-btb-writer` beside `rbr-ac-tracks` and `rbr-
 `out/` (the BTB folder via `stage::publish`). Same sources plus overrides always give the same stage. Agents edit
 `overrides/` only, never `out/`.
 
+## A new stage (2026-11-27)
+
+A stage is a folder (Chevron: `~/rerbr-tracks/spa-chevron`, local data) with `stage.json` at its root: name (`TM_...`), title, route
+file, from/to km, the optional inputs (bake files, LiDAR and PICC folders, reference video and alignment) and the build options, all
+relative to the folder (`scripts/track-maker/stage.example.json` documents it). `scripts/track-maker/stage.py` turns it into the
+`build` flag list (one source: `stage-build.sh` and `segment.sh` both use it); an optional input whose file is missing is left out.
+Asset folders come from `RBR_POLYHAVEN` and `RBR_WOODS_DETAIL`.
+
+- `stage-new.sh [--dry] DIR ROUTE.geojson FROM TO TM_NAME`: layout, `stage.json`, `picc-fetch.py`, then `trees` and `poles --picc` once
+  `.laz` tiles are in `DIR/sources/lidar` (no LiDAR fetch tool: SPW's geoportal download, by hand). Prints what is left by hand
+  (reference video and alignment, the hand lists, options).
+- `stage-build.sh DIR [--piece FROM TO --name TM_piece] [--print] [flags]`: rebuilds the release binary, builds the stage or a piece
+  (with `--full-stage` when the full stage is installed), logs to `DIR/logs/`. `RBR_SCOPE` is a command prefix (memory cap).
+- `segment.sh FROM TO ...` takes the folder from `RBR_STAGE_DIR` (default the Chevron folder); edits files given to it replace the stage's own.
+- Verified: `--print` for Chevron has the same flag set as the hand-written full build; a piece build and a `segment.sh` run work.
+  `stage-new.sh` only as `--dry`. Chevron's `trees` file is a chain of variants (understorey, hedges) of the raw `trees` output, not reproduced by the script.
+
 ## Modules
 
 `project`, `crs` (WGS84, Belgian Lambert 2008 EPSG:3812, stage frame), `lidar` (LAZ classes, intensity), `dem`

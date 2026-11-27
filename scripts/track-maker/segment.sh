@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One stretch of TM_chevron, built as a piece and compared with the onboard video, for matching a spot with hand edits.
+# One stretch of a stage (default TM_chevron), built as a piece and compared with the onboard video, for matching a spot with hand edits.
 #
 #   scripts/track-maker/segment.sh FROM_KM TO_KM [EDITS.json|DIR ...] [--label NAME] [--step M] [--at "S S ..."] [--jobs N]
 #                                  [--name STAGE] [--no-lidar]
@@ -7,6 +7,9 @@
 # ONE DISTANCE: every distance here (sheet names, --at, the hand lists, the labels, `rbr-track-maker where`) is the driveline's
 # s of the FULL stage (TM_chevron's driveline.ini), not the route polyline's metres, which fall up to ~37 m short of it. FROM_KM
 # and TO_KM are route kilometres (the piece build's --from/--to); the default sheets run over their s.
+#
+# The stage is the folder RBR_STAGE_DIR (default ~/rerbr-tracks/spa-chevron) with its stage.json, which also gives the build flags
+# (stage.py, shared with stage-build.sh); the full stage is RBR_FULL_STAGE (default the tracks folder's stage of that name).
 #
 # 1. piece-builds the stage between FROM_KM and TO_KM with the full flag set into STAGE (default TM_seg; the player's tracks
 #    folder; never TM_chevron) with --full-stage TM_chevron, so the hand lists (fences, guard rails, gutters, props, road look)
@@ -26,9 +29,12 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 P=${RBR_POLYHAVEN:-$HOME/rerbr-tracks/assets/polyhaven}
-T=${RBR_CHEVRON:-$HOME/rerbr-tracks/spa-chevron}
+T=${RBR_STAGE_DIR:-$HOME/rerbr-tracks/spa-chevron}
 TRACKS=${RBR_TRACKS:-$HOME/.local/share/rerbr/tracks}
-FULL=${RBR_FULL_STAGE:-$TRACKS/TM_chevron}
+STAGEPY=(python3 -I "$ROOT/scripts/track-maker/stage.py" "$T")
+[[ -f $T/stage.json ]] || { echo "segment.sh: no $T/stage.json (RBR_STAGE_DIR)" >&2; exit 1; }
+FULLNAME=$("${STAGEPY[@]}" get name)
+FULL=${RBR_FULL_STAGE:-$TRACKS/$FULLNAME}
 NAME=TM_seg
 
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
@@ -48,7 +54,7 @@ while [[ $# -gt 0 ]]; do
         *) EDITS+=("$1"); shift ;;
     esac
 done
-[[ $NAME != TM_chevron ]] || { echo "segment.sh: never build into TM_chevron" >&2; exit 1; }
+[[ $NAME != "$FULLNAME" ]] || { echo "segment.sh: never build into the full stage $FULLNAME" >&2; exit 1; }
 for e in "${EDITS[@]}"; do
     [[ -e $e ]] || { echo "segment.sh: no edits file or folder $e" >&2; exit 1; }
 done
@@ -64,23 +70,19 @@ if [[ ! -x $BIN || ! -x $VIEWER ]]; then
     (cd "$ROOT" && cargo build --release -p rbr-track-maker && cargo build --release -p rbr-render --bin viewer)
 fi
 
-ROUTE=$T/sources/route-rally-maps.geojson
+ROUTE=$("${STAGEPY[@]}" get route)
+LIDAR_DIR=$("${STAGEPY[@]}" get lidar)
 OUT=$T/segments/$FROM-$TO${LABEL:+-$LABEL}
 SHIFT=$(mktemp -d "${TMPDIR:-/tmp}/segment.XXXXXX")
 trap 'rm -rf "$SHIFT"' EXIT
 mkdir -p "$OUT/work"
 
 LOG=$OUT/build.log
-EDIT_ARGS=()
-for e in "${EDITS[@]}"; do EDIT_ARGS+=(--edits "$e"); done
+EDIT_ARGS=(); NO_EDITS=()
+for e in "${EDITS[@]}"; do EDIT_ARGS+=(--edits "$e"); NO_EDITS=(--no-edits); done  # edits given here replace the stage's own
+mapfile -d '' FLAGS < <("${STAGEPY[@]}" flags --piece "$FROM" "$TO" --full-stage "$FULL" "${NO_EDITS[@]}")
 t0=$(date +%s)
-"$BIN" build --route "$ROUTE" --cache "$T/cache" --replace --name "$NAME" \
-    --from "$FROM" --to "$TO" --full-stage "$FULL" --objects "$OUT/objects.json" \
-    --trees "$T/bake/trees-understorey-full.json" --tree-models "$P" --road-texture "$P/clean_asphalt" \
-    --ground-detail "$P" --lidar "$T/sources/lidar" --poles "$T/bake/poles-full.json" --buildings osm+lidar \
-    --barriers osm --osm-roads guide --road-look "$T/bake/road-look.json" --props "$T/bake/props-full.json" \
-    --guardrails "$T/bake/guardrails-chevron.json" --fences "$T/bake/fences-chevron.json" \
-    --gutters "$T/bake/gutters-chevron.json" --yards osm ${RBR_BUILD_ARGS:-} "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
+"$BIN" build "${FLAGS[@]}" --name "$NAME" --objects "$OUT/objects.json" ${RBR_BUILD_ARGS:-} "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
     { tail -20 "$LOG" >&2; echo "segment.sh: the build failed (log $LOG)" >&2; exit 1; }
 t1=$(date +%s)
 
@@ -89,8 +91,9 @@ STAGE=$TRACKS/$NAME
 OFFSET=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['s_offset'])" "$STAGE/tm-build.json")
 
 # The alignment (video second to route metres) as driveline s of the piece, with the video beside it.
-ln -s "$T/reference/chevron-2024-onboard-720p.mp4" "$SHIFT/chevron-2024-onboard-720p.mp4"
-"$BIN" where --stage "$FULL" --route "$ROUTE" --alignment "$T/reference/alignment.json" --out "$SHIFT/alignment.json" \
+VIDEO=$("${STAGEPY[@]}" get video)
+ln -s "$VIDEO" "$SHIFT/$(basename "$VIDEO")"
+"$BIN" where --stage "$FULL" --route "$ROUTE" --alignment "$("${STAGEPY[@]}" get alignment)" --out "$SHIFT/alignment.json" \
     --shift "$OFFSET" >/dev/null
 
 # The sheets' distances, in the full stage's s.
@@ -112,7 +115,7 @@ python3 -I "$ROOT/scripts/video-compare.py" "$STAGE" "$SHIFT/alignment.json" --o
 t2=$(date +%s)
 
 # Name the sheets by the full stage's s; write each one's pose JSON and the labelled render beside it.
-LIDAR_ARG=(); [[ $LIDAR == 1 ]] && LIDAR_ARG=(--lidar "$T/sources/lidar")
+LIDAR_ARG=(); [[ $LIDAR == 1 ]] && LIDAR_ARG=(--lidar "$LIDAR_DIR")
 for s in $AT; do
     local_s=$(python3 -I -c "print(f'{float('$s') - $OFFSET:g}')")
     piece=$(printf '%05d' "$(python3 -I -c "print(int(float('$local_s')))")")

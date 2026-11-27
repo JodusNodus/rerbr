@@ -1,0 +1,36 @@
+{
+  "_doc": [
+    "A track-maker stage folder's stage.json (read by stage.py: stage-build.sh, segment.sh). Copy it to STAGE_DIR/stage.json.",
+    "Paths are relative to the folder; an optional input whose file is missing is left out of the build, with a note.",
+    "Not read by the build: keys starting with _, and reference (segment.sh's video and alignment).",
+    "Asset folders come from the environment: RBR_POLYHAVEN (tree models, ground detail, road texture; default ~/rerbr-tracks/assets/polyhaven),",
+    "RBR_WOODS_DETAIL (default ~/rerbr-tracks/assets/polyhaven-ground-look). Everything under options is `--key-with-dashes value` of `build`."
+  ],
+  "name": "TM_example",
+  "title": "Example stage (Spa Rally 2024)",
+  "route": "sources/route.geojson",
+  "from": 0.0,
+  "to": 5.0,
+  "cache": "cache",
+  "bake": {
+    "trees": "bake/trees.json",
+    "poles": "bake/poles.json",
+    "props": "bake/props.json",
+    "guardrails": "bake/guardrails.json",
+    "fences": "bake/fences.json",
+    "gutters": "bake/gutters.json",
+    "road_look": "bake/road-look.json",
+    "edits": ["bake/edits.json"]
+  },
+  "sources": {"lidar": "sources/lidar", "picc": "sources/picc"},
+  "reference": {"video": "reference/onboard.mp4", "alignment": "reference/alignment.json"},
+  "options": {
+    "road_texture": "clean_asphalt",
+    "ground_detail": true,
+    "woods_detail": true,
+    "buildings": "osm+lidar",
+    "barriers": "osm+picc",
+    "osm_roads": "guide",
+    "yards": "osm"
+  }
+}
