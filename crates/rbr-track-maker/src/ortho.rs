@@ -204,8 +204,9 @@ pub fn november(rgba: &mut [u8]) {
     grade(rgba, true);
 }
 
-/// [`november`] for the vista and far ring: straw to pasture and pale gravel damped, but shade and soil kept, since from
-/// afar the photo's dark canopy is the forest itself, not the floor under it (litter there bleached whole hillsides).
+/// [`november`] for the vista and far ring: straw to pasture, pale gravel damped and the dark albedo, but shade and soil
+/// kept, since from afar the photo's dark canopy is the forest itself, not the floor under it (litter there bleached whole
+/// hillsides).
 pub fn november_far(rgba: &mut [u8]) {
     grade(rgba, false);
 }
@@ -252,7 +253,9 @@ fn grade(rgba: &mut [u8], near: bool) {
         let pale = (1. - ramp(chroma, 0.05, 0.16)) * ramp(luma, 95., 140.);
         mix(&mut out, GRAVEL.map(|m| m * luma), pale * 0.5);
         (0..3).for_each(|k| out[k] *= 1. - (1. - crate::road::DAMP) * pale);
-        if near {
+        // The dark albedo for the far rings too: without it their fields read as a pale band under the horizon
+        // (piece km 3.8-4.8 against the video, weights 0, 0.6 and 1: 1 matched).
+        {
             let l = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
             let green = ramp(out[1] / out[0].max(1.), 1.0, 1.1) * ramp(out[1] / out[2].max(1.), 1.1, 1.3);
             let curve = |(a, b): (f32, f32)| (a + b * l).max(l.min(DARK_FLOOR));
