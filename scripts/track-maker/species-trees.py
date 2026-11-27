@@ -184,9 +184,9 @@ SPECIES = {
     "spruce": {
         "kind": "conifer",
         "forms": {
-            "field": dict(H=20.0, R=3.4, bole=0.04, env="conical", limbs=40, limb_angle=(95, 55), trunk=1.0, r0=0.24,
+            "field": dict(H=20.0, R=4.2, bole=0.04, env="conical", limbs=40, limb_angle=(95, 55), trunk=1.0, r0=0.24,
                           leaders=0, stems=1, wobble0=0.02),
-            "forest": dict(H=29.0, R=2.7, bole=0.1, env="conical", limbs=44, limb_angle=(92, 58), trunk=1.0, r0=0.22,
+            "forest": dict(H=29.0, R=3.5, bole=0.1, env="conical", limbs=44, limb_angle=(92, 58), trunk=1.0, r0=0.22,
                            leaders=0, stems=1, wobble0=0.02),
         },
         "lev": {2: levels(6, 0.5, (55, 85), 0.1, -0.1, 0.5),
@@ -196,7 +196,7 @@ SPECIES = {
         "twig": (46, 40, 34),
         "leaf": "spruce",
         "palette": [(34, 62, 38), (30, 54, 34), (40, 68, 40)],
-        "spray": (1.3, 1.4),
+        "spray": (1.0, 1.2),
         "full": 1.0,
     },
 }
@@ -684,11 +684,11 @@ def build_tree(species, form, state, seed_name, sources, out_dir, source_info):
         r = rng.random()
         row = 0 if (radial > 0.62 or rng.random() < 0.25) else 1
         col = int(rng.integers(4))
-        if conifer and rng.random() > 0.6:
+        if conifer and rng.random() > 0.7:
             continue
         if conifer:
             row = 0 if radial > 0.55 or p[1] > H * 0.55 else 1
-            axis = unit(d * np.array([1, 0.35, 1]) + np.array([0, -0.55, 0]))
+            axis = unit(d * np.array([1, 0.3, 1]) + np.array([0, -0.85, 0]))
             ww, ll = spray_w * rng.uniform(0.8, 1.1), spray_l * rng.uniform(0.8, 1.1)
             for roll in (rng.uniform(0, 3.14),):
                 card(leaves, p, axis, roll, ww, ll, (col / 4, row / 4, (col + 1) / 4, (row + 1) / 4), centre, rng)
