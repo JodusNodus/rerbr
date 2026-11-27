@@ -217,6 +217,65 @@ pub fn detect(
     out
 }
 
+/// A shrub standing alone in the open (no shrub within [`LONE_REACH`] m, not under a wood) and lower than this many
+/// metres is a tuft of rough grass or a bank's stray returns, not a bush: Chevron's open banks (route 4.5, 4.75, 12.5 km)
+/// carry such wedges where the video shows grass (the verge grass draws the tufts).
+pub const LONE_HEIGHT: f64 = 1.0;
+pub const LONE_REACH: f64 = 3.;
+/// A wood's understorey fill within [`BANK_REACH`] m of the line is not seeded on a cut bank steeper than this (rise over
+/// run across 3 m): the video's banks under the woods (route 9.75-11.0 km, right side) are bare leaf litter.
+pub const BANK_SLOPE: f64 = 0.6;
+pub const BANK_REACH: f64 = 10.;
+
+/// `placements` without the lone low shrubs in the open and the understorey fill on steep banks beside the line
+/// (`ground` is the terrain's height, `line` the route), and how many of each were dropped.
+pub fn tidy(
+    placements: Vec<TreePlacement>,
+    line: &[[f64; 2]],
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+) -> (Vec<TreePlacement>, usize, usize) {
+    let cell = |v: f64| (v / LONE_REACH).floor() as i64;
+    let mut grid = std::collections::HashMap::<(i64, i64), Vec<[f64; 2]>>::new();
+    for t in placements.iter().filter(|t| t.kind == Kind::Shrub) {
+        grid.entry((cell(t.e), cell(t.n))).or_default().push([t.e, t.n]);
+    }
+    let alone = |t: &TreePlacement| {
+        let (x, y) = (cell(t.e), cell(t.n));
+        !(x - 1..=x + 1).flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j))).filter_map(|c| grid.get(&c)).flatten().any(
+            |p| {
+                let d = (p[0] - t.e).hypot(p[1] - t.n);
+                d > 0. && d < LONE_REACH
+            },
+        )
+    };
+    let steep = |t: &TreePlacement| {
+        let slope = |dx: f64, dy: f64| match (ground(t.e + dx, t.n + dy), ground(t.e - dx, t.n - dy)) {
+            (Some(a), Some(b)) => ((a - b) / 3.).abs(),
+            _ => 0.,
+        };
+        slope(1.5, 0.).max(slope(0., 1.5)) > BANK_SLOPE
+    };
+    let (mut lone, mut bank) = (0, 0);
+    let kept = placements
+        .into_iter()
+        .filter(|t| {
+            if t.kind != Kind::Shrub {
+                return true;
+            }
+            if !t.fill && t.height < LONE_HEIGHT && alone(t) {
+                lone += 1;
+                return false;
+            }
+            if t.fill && crate::trees::distance_to(line, t.e, t.n) <= BANK_REACH && steep(t) {
+                bank += 1;
+                return false;
+            }
+            true
+        })
+        .collect();
+    (kept, lone, bank)
+}
+
 /// Cells of a wood: at least [`WOOD_SHARE`] of the cells within [`WOOD_REACH`] of them lie under a crown ([`TREE_HEIGHT`]).
 fn wood_cells(tall: &[f32], nx: usize, ny: usize) -> Vec<bool> {
     // Summed-area table of the crown cells.
@@ -428,5 +487,34 @@ mod tests {
         // The same low returns without crowns over them: no wood, so no understorey (class 0 under 0.5 m is the ground's).
         let open = detect(&wood(false), core(), 15., None);
         assert!(open.iter().all(|s| !s.fill), "{open:?}");
+    }
+
+    #[test]
+    fn tidy_drops_lone_low_shrubs_in_the_open_and_fill_on_steep_banks_beside_the_line() {
+        let shrub = |e: f64, n: f64, height: f64, fill: bool| TreePlacement {
+            e,
+            n,
+            ground_z: 0.,
+            height,
+            crown_radius: 1.,
+            kind: Kind::Shrub,
+            fill,
+        };
+        let line = [[0., 0.], [100., 0.]];
+        // Flat, except a bank rising 1 m a metre from 6 m north of the line.
+        let ground = |_e: f64, n: f64| Some((n - 6.).max(0.));
+        let input = vec![
+            shrub(10., 20., 0.7, false),
+            shrub(40., 20., 0.7, false),
+            shrub(41., 20., 1.4, false),
+            shrub(60., 20., 1.4, false),
+            shrub(70., 7., 1.0, true),
+            shrub(70., 3., 1.0, true),
+            shrub(70., 30., 1.0, true),
+        ];
+        let (kept, lone, bank) = tidy(input, &line, &ground);
+        assert_eq!((lone, bank), (1, 1), "{kept:?}");
+        assert_eq!(kept.len(), 5);
+        assert!(kept.iter().all(|t| !(t.e == 10. && t.n == 20.) && !(t.e == 70. && t.n == 7.)));
     }
 }

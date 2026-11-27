@@ -680,9 +680,21 @@ fn hash(e: f64, n: f64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// The growth of a shrub's height over its highest return: the whole [`SHRUB_HEIGHT_GAIN`] for the understorey fill (its
+/// sizes are set for it) and for hedges of [`GAIN_FULL`] m and over, none under [`GAIN_FROM`] m (low scrub: the video's 1 m
+/// banks at route 4.25 and 13.25 km read as 1.0-1.3 m in the LiDAR, a 1.3 gain made them 1.5-1.7 m walls).
+fn shrub_gain(t: &TreePlacement) -> f64 {
+    if t.fill {
+        return SHRUB_HEIGHT_GAIN;
+    }
+    1. + (SHRUB_HEIGHT_GAIN - 1.) * ((t.height - GAIN_FROM) / (GAIN_FULL - GAIN_FROM)).clamp(0., 1.)
+}
+const GAIN_FROM: f64 = 0.9;
+const GAIN_FULL: f64 = 1.5;
+
 fn grown_shrub(t: &TreePlacement) -> f64 {
     if t.kind == Kind::Shrub {
-        (t.height * SHRUB_HEIGHT_GAIN).min(SHRUB_MAX_HEIGHT.max(t.height))
+        (t.height * shrub_gain(t)).min(SHRUB_MAX_HEIGHT.max(t.height))
     } else {
         t.height
     }
@@ -943,6 +955,23 @@ pub(crate) fn synthetic() -> Models {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_scrub_keeps_its_height_and_tall_hedges_and_the_fill_grow() {
+        let shrub = |height: f64, fill: bool| TreePlacement {
+            e: 0.,
+            n: 0.,
+            ground_z: 0.,
+            height,
+            crown_radius: 1.,
+            kind: Kind::Shrub,
+            fill,
+        };
+        assert_eq!(grown_shrub(&shrub(0.8, false)), 0.8);
+        assert!((grown_shrub(&shrub(1.5, false)) - 1.5 * SHRUB_HEIGHT_GAIN).abs() < 1e-9);
+        assert!(grown_shrub(&shrub(1.2, false)) > 1.2 && grown_shrub(&shrub(1.2, false)) < 1.2 * SHRUB_HEIGHT_GAIN);
+        assert!((grown_shrub(&shrub(0.8, true)) - 0.8 * SHRUB_HEIGHT_GAIN).abs() < 1e-9);
+    }
 
     #[test]
     fn a_grade_darkens_the_colour_and_keeps_the_cut_out() {

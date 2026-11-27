@@ -293,6 +293,17 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   hedge shrubs are 0.9 m apart with 0.9-1.5 m radius, so overlap is not the cause; the flat-topped cards remove the lumpy skyline. Still
   8 triangles a shrub. Shots: `bake/shots-hedges/hedge-route{6000,6250}-{before,after}.jpg`. Not done: hedge strips along the axis,
   a height gain only on hedges (shrub kind carries no hedge flag), collision.
+- Roadside sightlines (2026-11-27; `shrubs::tidy`, `treeset::shrub_gain`; audit of the 54 compare-11 sheets, route 250-13500 m, 108 spot-sides within 15 m, by eye against the video):
+  open grass / low hedge / tall hedge / woods edge / bush clump matched 81 of 108 (75 %) before. Misses: 27, of which about 15 trace to the alignment (the LiDAR
+  and the render agree: e.g. route 4500 right, class 4 returns 1.6-3 m at 3-6 m, and the video shows that scrub 50 m later, frames 4550-4650) and 6 to
+  code: understorey fill (all shrubs of the woods at 8.75-11.0 km are `fill`, the LiDAR has none under the crowns) seeded on the cut banks, where the video
+  shows bare leaf litter (9.5, 9.75-11.0 km right); lone low shrubs on open grass (13.25 right, 4.5/4.75 left); a flat 1.3 height gain made 0.8-1.1 m scrub
+  (LiDAR p50 0.8 at 4.25 km left, video about 1 m) 1.5-1.7 m walls. OSM hedge fill (259 shrubs) and the trees kinds were not the cause at any audited spot.
+  Fix: `shrubs::tidy` after the understorey step drops fill shrubs within 10 m of the line on ground steeper than 0.6 (rise over 3 m): 2161 of the stage's
+  fill shrubs; and non-fill shrubs under 1.0 m with no shrub within 3 m: 127. `shrub_gain`: gain 1.0 under 0.9 m measured rising to 1.3 at 1.5 m (fill keeps
+  1.3). After: 87 of 108 (81 %); changed sheets are 9.0-11.75 km and 8.75, 13.25. Not fixed: tall hedge walls 1.5-2 m where the video shows 1 m scrub on
+  banks (4.25 left: LiDAR 0.9-2.4 m tops), hedges in villages that the LiDAR has and the video shows cut. Drawn triangles 2 743 811, fullest cell 55 389.
+  Shots `bake/shots-sight/` (video, before, after). Shrubs do not collide.
 - Verge grass (`--verge-grass on|off`, default on from the strips below; `grass.rs`, 2026-11-27): the video's 0.5-3 m strip beside the asphalt carries tufts of long
   grass, dead straw stalks and weed clumps (km 1.25, 4.75, 6.0, 12.35); ours was painted ground only. Tufts 0.6-3 m outside the paved edge
   (`verge::stations`, both sides), a candidate every 0.5 m, kept 45 % in the open, 90 % within 2-3 m of a shrub, hand fence or OSM barrier
