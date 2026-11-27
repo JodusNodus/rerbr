@@ -72,7 +72,7 @@ const BRACKEN_SHARE: u64 = 3;
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
 /// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
-pub const SHADE: [f32; 3] = [0.48, 0.50, 0.52];
+pub const SHADE: [f32; 3] = [0.498, 0.495, 0.493];
 pub const SHADED_NEIGHBOURS: usize = 14;
 
 /// A broadleaf's autumn: a gain on its leaves (texels at least as green as red in the photo), bark (the rest) set to a grey
@@ -88,11 +88,11 @@ pub struct Tint {
 
 /// Chevron's November (the organiser's video): dull olive, yellow, orange-brown, and crowns nearly bare.
 pub const TINTS: [Tint; 5] = [
-    Tint { name: "olive", gain: [0.14, 0.14, 0.05], bark: 0.45, keep: 1., weight: 2 },
-    Tint { name: "yellow", gain: [0.24, 0.21, 0.05], bark: 0.45, keep: 1., weight: 3 },
-    Tint { name: "brown", gain: [0.23, 0.15, 0.05], bark: 0.45, keep: 1., weight: 3 },
-    Tint { name: "half", gain: [0.22, 0.18, 0.05], bark: 0.4, keep: 0.5, weight: 2 },
-    Tint { name: "bare", gain: [0.22, 0.18, 0.05], bark: 0.4, keep: 0.12, weight: 2 },
+    Tint { name: "olive", gain: [0.1535, 0.136, 0.0455], bark: 0.45, keep: 1., weight: 2 },
+    Tint { name: "yellow", gain: [0.251, 0.207, 0.0455], bark: 0.45, keep: 1., weight: 3 },
+    Tint { name: "brown", gain: [0.241, 0.146, 0.0455], bark: 0.45, keep: 1., weight: 3 },
+    Tint { name: "half", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.5, weight: 2 },
+    Tint { name: "bare", gain: [0.231, 0.177, 0.0455], bark: 0.4, keep: 0.12, weight: 2 },
 ];
 
 /// Whether the texel at `(x, y)` of a texture stays: the same hash always gives the same blobs (3 texels across).
