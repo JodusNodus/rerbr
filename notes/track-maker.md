@@ -375,7 +375,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   litter, bank and verge paints come after and are unchanged. After: ratio median 1.31 (IQR 1.09-1.51), 35 % within +-15 %, 49 % within +-30 %, render luma 56; hue
   R/G 0.97, B/G 0.65 against the video's 0.95/0.66 (before 0.93/0.67). Left: frames where the render's ground is models and paints, not the grade (km 7.5-11.7 understorey
   shrubs, bright mint verge strips beside the road at 10.5, steep banks at 5.75; ratios 1.6-3.4). Cost: exposure lifts the sky +4 % (192 -> 200 against the video's 182)
-  and the road strip +16 % (96 -> 111 against 76); the road's look is not retuned. A ground-only build mislead the tuning (no models in the meter), calibrate on full pieces.
+  and the road strip +16 % (96 -> 111 against 76); the road's look is not retuned. A ground-only build misled the tuning (no models in the meter), calibrate on full pieces.
 - Pale verges (2026-11-26): the ortho. Ablation on km 0.8-1.4 at the same camera: without `--ortho` no pale strip; without `--road-texture` or
   `--ground-detail` it stays. The photo's shoulder is sunlit gravel beside the strip: pixels 1-2 m past the paved edge luma 150-190, chroma under
   0.05, a cool cast (188/188/187, 175/176/180), 13 % pale (luma over 150, chroma under 0.2) in the first 0.5 m against 4 % 2 m out, 35 % on the road
