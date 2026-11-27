@@ -899,16 +899,16 @@ mod tests {
 
     #[test]
     fn tints_follow_their_weights_and_neighbours_share_one() {
-        let mut seen = [0; 4];
+        let mut seen = [0; 5];
         for i in 0..4000 {
-            seen[tint_index(&tree(f64::from(i) * 13.7, f64::from(i % 31) * 41.3, 20., 3., Kind::Broadleaf), 4)] += 1;
+            seen[tint_index(&tree(f64::from(i) * 13.7, f64::from(i % 31) * 41.3, 20., 3., Kind::Broadleaf), 5)] += 1;
         }
-        assert!(seen.iter().all(|&n| n > 150) && seen[0] > seen[3] * 2, "{seen:?}");
+        assert!(seen.iter().all(|&n| n > 150) && seen[1] + seen[2] > seen[0] + seen[4] + seen[3], "{seen:?}");
         assert_eq!(tint_index(&tree(1., 2., 20., 3., Kind::Broadleaf), 1), 0);
         let same = (0..20)
             .filter(|i| {
-                tint_index(&tree(405. + f64::from(*i), 805., 20., 3., Kind::Broadleaf), 4)
-                    == tint_index(&tree(420., 810., 20., 3., Kind::Broadleaf), 4)
+                tint_index(&tree(405. + f64::from(*i), 805., 20., 3., Kind::Broadleaf), 5)
+                    == tint_index(&tree(420., 810., 20., 3., Kind::Broadleaf), 5)
             })
             .count();
         assert!(same >= 10, "{same}");
