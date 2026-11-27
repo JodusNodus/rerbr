@@ -160,6 +160,9 @@ impl Editor {
                     (Class::Shrubs, "shrubs"),
                     (Class::Grass, "grass"),
                     (Class::Props, "props"),
+                    (Class::Fences, "fences"),
+                    (Class::Walls, "walls"),
+                    (Class::Guardrails, "guardrails"),
                 ] {
                     let mut on = self.disc_classes.contains(&class);
                     if ui.checkbox(&mut on, label).changed() {
