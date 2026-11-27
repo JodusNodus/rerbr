@@ -649,6 +649,40 @@ off at those spots, the lens and ray cast about 1-2 m.
 `video-compare.py` sheets at every 50 m into `spa-chevron/segments/<from>-<to>[-label]/rNNNNN.png` (named by route metres; the labels on the sheets show the piece's driveline
 s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edits live in `rerbr-tracks`, never in git.
 
+### Authoring 2: one distance, labels, new edit kinds, several edits files (2026-11-27)
+
+- One distance = the driveline's `s` of the full stage (`driveline.ini`, index x 2.5). The route polyline's metres (`--route`, the file's line cleaned and smoothed every metre) fall short of it:
+  21 m at s 6800, 30 m at 13400 (the fitted line wanders; `where --route-m`). The full build does NOT read the hand lists (`--fences`, `--guardrails`, `--gutters`, `--props` `s`/`from`/`to`,
+  `--road-look`) in route metres: it reads them as the arc of the fitted line from the start of its cut (`line.at + Course.from`), which is s + 10 for Chevron's `--from 0.06` (the cut starts at 0,
+  the start line is 60 m on, the driveline begins 50 m before it, at arc 10; `authoring::list_offset` derives it from tm-build.json's `source`). `where` prints it as `hand lists` / `list_m`.
+  The full build is unchanged byte for byte (`diff -r` of a full 0.06-13.55 build against a build at the branch point, fresh cache copies, every hand list given; piece 1.2-1.8 too).
+- A piece build read the same lists as arc from the cut's start (an old fence run at 175-325 showed in every piece; gutters and the road look took raw route metres, so no two lists agreed).
+  `build --full-stage DIR` (segment.sh passes TM_chevron) projects the piece's first fitted point on the full stage's driveline (`s_lo`) and reads all lists as the full build does (rails, fences,
+  props shifted by `s_lo + list_offset`; the gutters' and road look's origin likewise); `tm-build.json` gets `s_offset`, the full s of the piece's s 0. A piece's fit differs a little from the
+  full fit, so an item stands on the piece's own line (decimetres at 6.5-7.4 km), not on the full build's exact points. Without the flag a piece reads them as before.
+- `rbr-track-maker where --stage DIR [--route F] (--s M | --route-m M) [--lateral L] [--json]`: map e, n, z (driveline), heading, route metre; L is + right; a piece stage takes the full s (its
+  `s_offset` is added). `where --alignment IN --out OUT --shift M` rewrites alignment.json (video second to route metres) as full s minus the shift (segment.sh: the piece's `s_offset`).
+- segment.sh: sheets named by the full s; beside each `rNNNNN.json` (camera eye, axes, lens, s, route metre, projected shapes) and `rNNNNN-labels.png` (the render with the generated buildings'
+  footprints at foot and roof, `osm N` / `lidar N` / `added N`, the edits' entries as `list[index]` by kind colour, the generated trees within 60 m as dots tagged kind letter and height; a shape
+  the LiDAR surface lies over on the ray is dimmed, there is no render depth); `objects.json` (`build --objects FILE`: buildings with ids, rings and drawn heights, trees as placed).
+  `--name STAGE` for parallel workers, several edits files or a folder, `--no-lidar` (labels take 4-10 s a sheet, mostly the LiDAR read). `rbr-track-maker labels` writes the JSON
+  (`labels::project`; test: a known point lands on its pixel), `scripts/track-maker/label-sheet.py` draws it. `locate --what --objects FILE` names the building whose footprint prism
+  (footprint, drawn height) the pixel's ray enters (pixels above the horizon have no ground hit), else the building and tree nearest the hit.
+- Edits v2 additions (version stays 2; old files read): `fences` `{line, type wood_post_wire|concrete_post_wire|mesh|picket, height 1.2}` by `barriers::pasture_with` (posts every 3.5 m, wires
+  scaled to the height, mesh a wire every 12 cm, picket slats every 14 cm and two rails; no post within 0.3 m of the strip or 6 m of a side road stub; posts within 15 m of the driveline collide
+  on the ground id, wires and slats never); `walls` `{line, type drystone|mortared_stone|concrete|rendered, height 1.2, thickness 0.4}` by `barriers::build` as an OSM wall (`Way.half`; piers, end
+  pillars and coping as OSM walls; 0.3 m off the strip; collision within 15 m); the stone types take the stone photo, concrete and rendered flat colours; `patches` ground
+  `gravel|dirt|lawn|pasture`: a cover of 0.5 m cells 3 cm over the ground (flat colour, drawn only, none on the strip) and, for gravel (id 17) and dirt (133) only, the yards' surface id on the
+  ground and road-band triangles under it within 40 m of the road (the `--yards` loop; a patch overrides a yard). Physics: a gravel or dirt patch is a loose surface under the tyres, nothing else changes;
+  lawn and pasture keep the ground's id and drop grass strips and shrubs as before.
+- Several files: `--edits` repeats or names a folder of `*.json`; merged in file-name order (`Edits::load_many`), entries side by side, a warning per pair of entries two files both address
+  (a building by OSM way or within 4 m, a tree within 1.5 m, props and adds within 0.3 m, lines and polygons with the same ends); applied in the order written, so the last file wins a field.
+- Demo 6.5-7.4 km (`segments/6.5-7.4-demo-a|b`: the pilot's file plus a mesh fence at 6820-6860 left, a 15 m concrete wall at 7150 left, a gravel yard at 6990 right, and a second file with one
+  building edit that the pilot's file also had: the merge warns). Whole stage with those edits (full 0.06-13.55 build, `prepare`, `probe`, headless autopilot `--car 2 --top-speed 25`): fullest
+  cell 56 826 (as staging), creases p99 1.14/1.10 deg, steps over 2 mm 1/km, no surface 0 %, autopilot finish 901.31 s (staging 901.31), widest off 3.3 m. The wall at 7150 stands behind the
+  pilot's hedge there (only its label shows); 587 ground triangles take the gravel id. Unverified: the look in the game, a piece's items against the full build's points to the decimetre.
+- Viewer edit mode loads, saves, marks (polylines), selects, moves, copies, deletes and undoes `fences` and `walls` (`Item::Fence`, `Item::Wall`); no field UI.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and

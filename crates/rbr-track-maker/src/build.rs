@@ -2126,7 +2126,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         if !v.is_empty() {
             control.say(&format!(
                 "edits v2: buildings {} removed, {} edited, {} added; trees {} removed, {} edited, {} added; \
-                 hedges: {} shrubs dropped, {} stood; {} entries matched nothing",
+                 hedges: {} shrubs dropped, {} stood; {} edits warnings",
                 v.buildings_removed,
                 v.buildings_edited,
                 v.buildings_added,
