@@ -2609,6 +2609,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-stage-edits"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-standalone"
 version = "0.1.0"
 dependencies = [
