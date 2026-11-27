@@ -742,7 +742,7 @@ const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
 /// Guard rails the video shows painted yellow (a dull, weathered yellow).
 const YELLOW_RAIL_COLOUR: [f32; 4] = [0.72, 0.62, 0.30, 1.];
 /// Walls: the buildings' grey-brown schist.
-const STONE_COLOUR: [f32; 4] = [0.62, 0.59, 0.54, 1.];
+const STONE_COLOUR: [f32; 4] = [0.25, 0.24, 0.22, 1.];
 /// Walls, fences and guard rails are drawn within this distance (m) of the driveline.
 const BARRIER_DRAW: f64 = 150.;
 const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];
@@ -1381,16 +1381,25 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
     }
     if let Some(f) = &fences {
-        let pieces = [
-            ("bstone", STONE_COLOUR, &f.stone[..], 1),
-            ("bpost", POLE_COLOUR, &f.post[..], 1),
-            ("bsteel", STEEL_COLOUR, &f.steel[..], 0),
-        ];
-        let n = write_flat(
+        let pieces = [("bpost", POLE_COLOUR, &f.post[..], 1), ("bsteel", STEEL_COLOUR, &f.steel[..], 0)];
+        let mut n = write_flat(
             &pieces,
             BARRIER_DRAW + 100.,
             size,
             aligned,
+            origin,
+            &mut objects,
+            &mut bank,
+            &mut sections,
+            &mut names,
+        )?;
+        n += write_photo_layers(
+            "bwalls",
+            textures::flat(STONE_COLOUR),
+            &f.stone,
+            &f.stone_layers,
+            input.ground_detail,
+            BARRIER_DRAW + 100.,
             origin,
             &mut objects,
             &mut bank,
@@ -1565,8 +1574,39 @@ fn write_buildings(
     names: &mut Vec<String>,
 ) -> Result<usize, String> {
     let (w, h, rgba) = buildings::palette();
-    let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
-    let name = "tm\\buildings".to_owned();
+    write_photo_layers(
+        "buildings",
+        textures::encode(false, w, h, rgba),
+        &set.drawn,
+        &set.layers,
+        photos,
+        TREE_LOD,
+        origin,
+        objects,
+        bank,
+        sections,
+        names,
+    )
+}
+
+/// Triangles with the buildings' photo layers (`buildings::SURFACES`) over a picture, one mesh per scenery cell: the triangles written.
+/// Without `photos` the picture alone.
+#[allow(clippy::too_many_arguments)]
+fn write_photo_layers(
+    label: &str,
+    picture: Vec<u8>,
+    drawn: &[Triangle],
+    corners: &[Corners],
+    photos: Option<&Path>,
+    reach: f64,
+    origin: [f64; 2],
+    objects: &mut Objects,
+    bank: &mut TextureZip,
+    sections: &mut String,
+    names: &mut Vec<String>,
+) -> Result<usize, String> {
+    let texture = bank.put(picture, "dds")?;
+    let name = format!("tm\\{label}");
     let layers = match photos {
         Some(dir) => {
             Some(detail::surfaces(dir, bank, &texture, buildings::SURFACES.map(|(_, folder, m)| (folder, m)))?)
@@ -1577,15 +1617,15 @@ fn write_buildings(
     materials::section_with(sections, &name, &texture, false, &materials::Extras { layers, ..Default::default() });
     names.push(name.clone());
     let mut cells = BTreeMap::<(i64, i64), Builder>::new();
-    for (t, corners) in set.drawn.iter().zip(&set.layers) {
+    for (t, corner) in drawn.iter().zip(corners) {
         let cell =
             |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / SCENERY_CELL).floor() as i64;
         cells
             .entry((cell(0), cell(1)))
             .or_insert_with(|| if shaded { Builder::shaded(DETAIL_PERIOD as f32) } else { Builder::default() })
-            .add(t, shaded.then_some(corners), origin, true);
+            .add(t, shaded.then_some(corner), origin, true);
     }
-    let entries = format!("LODIn=0\nLODOut={TREE_LOD}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
+    let entries = format!("LODIn=0\nLODOut={reach}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
     let mut triangles = 0;
     for builder in cells.values() {
         mesh(objects, builder, &name, "identity", &entries)?;
