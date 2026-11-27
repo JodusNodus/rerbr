@@ -32,6 +32,10 @@
 //! - `patches`: `{polygon: [[e, n], ...], ground: "lawn" | "pasture" | "gravel" | "dirt"}`: drops the verge grass and the
 //!   shrubs inside and draws the ground: `gravel` and `dirt` a tan or brown cover and the loose surface id of the yards
 //!   (`--yards`) under it, `lawn` and `pasture` a green tint (the surface stays the ground's).
+//! - `covers`: `{polygon: [[e, n], ...], kind: "bracken" | "bramble" | "scrub", density?, height?: [lo, hi]}`: low ground
+//!   cover on a bank or verge, seeded at build time as shrub cards inside the polygon (no collision), drawn as dead
+//!   bracken, bare bramble or leaf-off scrub; `density` 0..1 (default 1) thins it, `height` (metres) replaces the kind's
+//!   range. It keeps the shrubs' clearances from the line and the paved edge.
 //! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket", height?}`: a post
 //!   fence along the polyline (default wood posts and wire, 1.2 m); posts within 15 m of the road collide, wires never.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
@@ -78,6 +82,8 @@ pub struct Edits {
     pub hedges: Vec<Hedge>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patches: Vec<Patch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<Cover>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fences: Vec<Fence>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -315,15 +321,51 @@ pub struct Patch {
 
 impl Patch {
     pub fn contains(&self, e: f64, n: f64) -> bool {
-        let p = &self.polygon;
-        let mut inside = false;
-        for i in 0..p.len() {
-            let (a, b) = (p[i], p[(i + 1) % p.len()]);
-            if (a[1] > n) != (b[1] > n) && e < a[0] + (n - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
-                inside = !inside;
-            }
+        polygon_contains(&self.polygon, e, n)
+    }
+}
+
+/// Whether `(e, n)` is inside the polygon (even-odd rule).
+pub fn polygon_contains(p: &[[f64; 2]], e: f64, n: f64) -> bool {
+    let mut inside = false;
+    for i in 0..p.len() {
+        let (a, b) = (p[i], p[(i + 1) % p.len()]);
+        if (a[1] > n) != (b[1] > n) && e < a[0] + (n - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            inside = !inside;
         }
-        inside
+    }
+    inside
+}
+
+/// What grows on a [`Cover`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverKind {
+    Bracken,
+    Bramble,
+    Scrub,
+}
+
+fn default_density() -> f64 {
+    1.
+}
+
+/// Ground cover inside a polygon: shrub cards seeded by the build.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Cover {
+    pub polygon: Vec<[f64; 2]>,
+    pub kind: CoverKind,
+    /// The share of the kind's full seeding kept, 0..1.
+    #[serde(default = "default_density")]
+    pub density: f64,
+    /// Heights `[lo, hi]` (metres) in place of the kind's own range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<[f64; 2]>,
+}
+
+impl Cover {
+    pub fn contains(&self, e: f64, n: f64) -> bool {
+        polygon_contains(&self.polygon, e, n)
     }
 }
 
@@ -641,6 +683,9 @@ impl Edits {
             mine.extend(
                 e.patches.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("patch", ends(&p.polygon), 1., None)),
             );
+            mine.extend(
+                e.covers.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("cover", ends(&p.polygon), 1., None)),
+            );
             for (name, pts, tol, osm) in &mine {
                 for (other, (oname, opts, otol, oosm)) in &seen {
                     let same = *other != file
@@ -672,6 +717,7 @@ impl Edits {
             out.tree_adds.extend(e.tree_adds);
             out.hedges.extend(e.hedges);
             out.patches.extend(e.patches);
+            out.covers.extend(e.covers);
             out.fences.extend(e.fences);
             out.walls.extend(e.walls);
         }
@@ -933,5 +979,19 @@ mod tests {
         assert!(Edits::from_json(r#"{"version": 3}"#).is_err());
         assert!(Edits::from_json(r#"{"version": 0}"#).is_err());
         assert!(Edits::from_json(r#"{"version": 1, "props": [{"kind": "rocket", "e": 0, "n": 0}]}"#).is_err());
+    }
+
+    #[test]
+    fn covers_parse_with_defaults_and_merge() {
+        let text = r#"{"version": 2, "covers": [
+            {"polygon": [[0, 0], [10, 0], [10, 10], [0, 10]], "kind": "bracken"},
+            {"polygon": [[0, 0], [4, 0], [4, 4]], "kind": "scrub", "density": 0.5, "height": [1, 2]}]}"#;
+        let edits = Edits::from_json(text).unwrap();
+        assert_eq!((edits.covers[0].kind, edits.covers[0].density, edits.covers[0].height), (CoverKind::Bracken, 1., None));
+        assert_eq!((edits.covers[1].density, edits.covers[1].height), (0.5, Some([1., 2.])));
+        assert!(edits.covers[0].contains(5., 5.) && !edits.covers[0].contains(11., 5.));
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+        assert!(Edits::from_json(r#"{"version": 2, "covers": [{"polygon": [], "kind": "moss"}]}"#).is_err());
+        assert!(!Edits::new("x").to_json().contains("covers"));
     }
 }

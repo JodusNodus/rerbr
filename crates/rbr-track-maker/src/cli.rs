@@ -821,6 +821,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     if let Some((_, e)) = &edits {
         (trees_dropped, shrubs_dropped) = crate::edits::drop_trees(&mut placements, e);
         crate::edits::apply_trees(&mut placements, e, &|e, n| bare(e, n), &mut v2);
+        if !e.covers.is_empty() {
+            // Ground cover keeps the shrubs' clearances from the line and the paved edge.
+            let seeded = crate::cover::seed(&e.covers, &|e, n| bare(e, n));
+            let (kept, _) = crate::clearing::clear(seeded, &line, &paved_half(paved.as_ref(), &line));
+            eprintln!("edits: {} ground cover shrubs from {} entries", kept.len(), e.covers.len());
+            placements.extend(kept);
+        }
     }
     for w in &v2.warnings {
         eprintln!("{w}");

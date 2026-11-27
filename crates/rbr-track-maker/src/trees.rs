@@ -71,6 +71,18 @@ pub struct TreePlacement {
     pub kind: Kind,
     /// A tree the fill added where the canopy had none ([`detect`]): drawn as a near model only close to the road.
     pub fill: bool,
+    /// A hand-placed ground cover shrub (the edits' `cover`): drawn in the look of its kind, low and dense.
+    pub cover: Cover,
+}
+
+/// The look of a ground cover shrub; `None` for every shrub that is not one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cover {
+    #[default]
+    None,
+    Bracken,
+    Bramble,
+    Scrub,
 }
 
 /// Window radius (m) of a top of height `h` (Popescu & Wynne 2004).
@@ -464,7 +476,7 @@ pub fn detect_with_canopy(
                 (u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny).then(|| raw[v as usize * nx + u as usize])
             })
             .fold(chm[t], f32::max);
-        out.push(TreePlacement { e, n, ground_z: g, height: f64::from(peak), crown_radius: radius, kind, fill: false });
+        out.push(TreePlacement { e, n, ground_z: g, height: f64::from(peak), crown_radius: radius, kind, fill: false, cover: Default::default() });
     }
     // Fill: where the canopy is closed but no crown reaches (the crowns are discs, the regions are not, and a tree under
     // taller ones has no top of its own), a tree of the canopy's height there, tallest first, spaced by its crown.
@@ -487,7 +499,7 @@ pub fn detect_with_canopy(
             _ => (FILL_BROADLEAF * h).clamp(2., 4.),
         };
         cover(&mut covered, e, n, radius * FILL_SPACING);
-        out.push(TreePlacement { e, n, ground_z: g, height: h, crown_radius: radius, kind, fill: true });
+        out.push(TreePlacement { e, n, ground_z: g, height: h, crown_radius: radius, kind, fill: true, cover: Default::default() });
     }
     (out, Some(Canopy { grid, chm }))
 }
@@ -821,6 +833,7 @@ mod tests {
             crown_radius: 3.,
             kind: Kind::Conifer,
             fill: false,
+            cover: Default::default(),
         };
         let line = [[0., 0.], [100., 0.]];
         let kept = off_road(vec![tree(50., 0.), tree(50., 5.), tree(50., 5.6), tree(150., 0.)], &line, 4.5);

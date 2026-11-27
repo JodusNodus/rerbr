@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     fn placed(n: f64, kind: Kind, height: f64, radius: f64) -> TreePlacement {
-        TreePlacement { e: 50., n, ground_z: 0., height, crown_radius: radius, kind, fill: false }
+        TreePlacement { e: 50., n, ground_z: 0., height, crown_radius: radius, kind, fill: false, cover: Default::default() }
     }
     fn straight() -> (Line, Vec<f64>) {
         (Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]), vec![2.5; 11])
@@ -282,6 +282,7 @@ mod tests {
                 crown_radius: 0.7,
                 kind: Kind::Shrub,
                 fill: false,
+                cover: Default::default(),
             }
         };
         let (kept, c) = clear(vec![at(30. - 5.), at(30. + 5.)], &line, &half);

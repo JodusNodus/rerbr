@@ -388,6 +388,7 @@ pub fn fill_hedges(
                 crown_radius: 0.9,
                 kind: Kind::Shrub,
                 fill: false,
+                cover: Default::default(),
             });
             grid.entry((cell(p[0]), cell(p[1]))).or_default().push(p);
             added += 1;
@@ -662,7 +663,7 @@ mod tests {
     }
 
     fn shrub(e: f64, n: f64, height: f64) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 10., height, crown_radius: 1., kind: Kind::Shrub, fill: false }
+        TreePlacement { e, n, ground_z: 10., height, crown_radius: 1., kind: Kind::Shrub, fill: false, cover: Default::default() }
     }
 
     #[test]

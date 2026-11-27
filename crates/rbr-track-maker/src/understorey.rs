@@ -30,7 +30,7 @@ const SIZES: [Size; 3] =
     [(0.5, (0.5, 0.85), (0.9, 1.2)), (0.85, (0.95, 1.5), (1.0, 1.4)), (1., (1.6, 2.3), (1.1, 1.5))];
 
 /// A splitmix64 step on a grid cell.
-fn hash(i: i64, j: i64) -> u64 {
+pub(crate) fn hash(i: i64, j: i64) -> u64 {
     let mut z = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (j as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -144,6 +144,7 @@ pub fn fill(trees: &[TreePlacement], line: &[[f64; 2]]) -> Vec<TreePlacement> {
             crown_radius: r0 + (r1 - r0) * (1. - k),
             kind: Kind::Shrub,
             fill: true,
+            cover: Default::default(),
         });
     }
     out
@@ -154,7 +155,7 @@ mod tests {
     use super::*;
 
     fn tree(e: f64, n: f64) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 5., height: 15., crown_radius: 4., kind: Kind::Broadleaf, fill: false }
+        TreePlacement { e, n, ground_z: 5., height: 15., crown_radius: 4., kind: Kind::Broadleaf, fill: false, cover: Default::default() }
     }
 
     #[test]

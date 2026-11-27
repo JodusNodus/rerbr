@@ -147,7 +147,7 @@ mod tests {
     use super::*;
 
     fn tree(e: f64, n: f64, kind: Kind) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 0., height: 15., crown_radius: 4., kind, fill: false }
+        TreePlacement { e, n, ground_z: 0., height: 15., crown_radius: 4., kind, fill: false, cover: Default::default() }
     }
 
     #[test]
