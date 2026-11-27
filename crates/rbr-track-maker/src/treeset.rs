@@ -99,8 +99,11 @@ const SHAG_MODELS: [(usize, &str); 7] =
 const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 9), ("shagbrown", 1), ("shagyellow", 2), ("shagbare", 1)];
 /// The trimmed hedges' atlases (`SHRUBS` index, tag `neat`): a clipped block of leaf, dark green.
 const NEAT_MODELS: [usize; 3] = [0, 1, 3];
-/// A trimmed hedge (within [`NEAT_REACH`] m of a building) stands at most this tall and keeps its height.
-const NEAT_MAX: f64 = 2.;
+/// A trimmed hedge (within [`NEAT_REACH`] m of a building) is cut level: its height runs smoothly between these along the
+/// hedge (noise over [`NEAT_RUN`] m), never over its returns' own (the video's village hedges are 1.2-1.5 m; each shrub's own
+/// LiDAR height gave stepped tops and 2-3 m walls in front of the houses, sweep of 2026-11-27 at s 7000 and 13000).
+const NEAT_HEIGHT: (f64, f64) = (1.2, 1.7);
+const NEAT_RUN: f64 = 25.;
 pub const NEAT_REACH: f64 = 25.;
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
@@ -1072,7 +1075,8 @@ impl Models {
                     // top of a thick hedge, and the +25 % stretches stood 3.5-4.4 m against the video's 2-3 m.
                     grown.height = (grown.height * hedge_shape(t, neat_hedge)?).min(t.height * SHRUB_HEIGHT_GAIN);
                     if neat_hedge {
-                        grown.height = grown.height.min(NEAT_MAX.max(t.height));
+                        let level = NEAT_HEIGHT.0 + (NEAT_HEIGHT.1 - NEAT_HEIGHT.0) * noise(t.e, t.n, NEAT_RUN, 5.);
+                        grown.height = level.min(t.height.max(NEAT_HEIGHT.0));
                     }
                 } else if t.kind == Kind::Broadleaf && !t.fill {
                     grown.crown_radius *= FIELD_CROWN_GAIN;
