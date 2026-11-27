@@ -76,7 +76,7 @@ for e in "${EDITS[@]}"; do EDIT_ARGS+=(--edits "$e"); done
 t0=$(date +%s)
 "$BIN" build --route "$ROUTE" --cache "$T/cache" --replace --name "$NAME" \
     --from "$FROM" --to "$TO" --full-stage "$FULL" --objects "$OUT/objects.json" \
-    --trees "$T/bake/trees-understorey-full.json" --tree-models "$P" --road-texture "$P/asphalt_02" \
+    --trees "$T/bake/trees-understorey-full.json" --tree-models "$P" --road-texture "$P/clean_asphalt" \
     --ground-detail "$P" --lidar "$T/sources/lidar" --poles "$T/bake/poles-full.json" --buildings osm+lidar \
     --barriers osm --osm-roads guide --road-look "$T/bake/road-look.json" --props "$T/bake/props-full.json" \
     --guardrails "$T/bake/guardrails-chevron.json" --fences "$T/bake/fences-chevron.json" \

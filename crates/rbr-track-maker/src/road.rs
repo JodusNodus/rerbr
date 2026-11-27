@@ -210,7 +210,7 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> R
             // Mottling, in light and dark runs along the road.
             let mottle =
                 noise(5, u * 3., v * 1.5, 3, long * 3 / 2) * 0.6 + noise(6, u * 9., v * 5., 9, long * 5) * 0.4 - 0.5;
-            let mut shade = 1. + 0.22 * mottle;
+            let mut shade = 1. + 0.14 * mottle;
             // Wheel tracks, wandering a little; the middle strip between them a little lighter.
             for (side, centre) in [0.30, 0.70].into_iter().enumerate() {
                 let phase = side as f64 * 1.9;
@@ -230,7 +230,7 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> R
                 let r = du * du + (dv / p[3]).powi(2);
                 let r = r * (1. + 0.5 * (noise(p[4] as u64, u * 14., v * 14., 14, long * 14) - 0.5));
                 if r < 1. {
-                    shade *= if r > 0.82 { 0.80 } else { 0.9 };
+                    shade *= if r > 0.82 { 0.88 } else { 0.94 };
                     smoothing = 0.55;
                 }
             }
@@ -238,7 +238,7 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> R
                 let dv =
                     (v - j[0] - j[1] * (u - 0.5) * 10. + long as f64 / 2.).rem_euclid(long as f64) - long as f64 / 2.;
                 if (u - 0.5).abs() < j[2] * 0.5 && dv.abs() < 0.006 {
-                    shade *= 0.82;
+                    shade *= 0.9;
                 }
             }
             for i in 0..3 {
