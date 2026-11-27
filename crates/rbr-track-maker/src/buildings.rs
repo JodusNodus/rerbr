@@ -459,7 +459,71 @@ fn quad_layers(corners: [P; 4], uv: [[f32; 2]; 4], outward: P, surface: Surface)
     quad(corners, uv, outward, None).map(|t| Corners { uv: t.uv, weights: [surface.weights(); 3] })
 }
 
+/// `ring` (counter-clockwise) moved out [`EAVE`] m: each corner along the bisector of its two edges' normals.
+fn eaves(ring: &[V]) -> Vec<V> {
+    let n = ring.len();
+    let sign = if ring_area(ring) < 0. { -1. } else { 1. };
+    let normal = |a: V, b: V| {
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        [sign * (b[1] - a[1]) / l, -sign * (b[0] - a[0]) / l]
+    };
+    (0..n)
+        .map(|i| {
+            let (p, q, r) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+            let (u, v) = (normal(p, q), normal(q, r));
+            let k = EAVE / (1. + u[0] * v[0] + u[1] * v[1]).max(0.3);
+            [q[0] + (u[0] + v[0]) * k, q[1] + (u[1] + v[1]) * k]
+        })
+        .collect()
+}
+
+fn ring_area(ring: &[V]) -> f64 {
+    (0..ring.len())
+        .map(|i| {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum::<f64>()
+        / 2.
+}
+
+/// A chimney on the ridge a quarter of its length from one end (the end by the ring's first corner), in the wall's colour.
+fn chimney(ring: &[V], shape: &Shape, uv_wall: [f32; 2], out: &mut Vec<Triangle>, layers: &mut Vec<Corners>) {
+    let along = [shape.n[1], -shape.n[0]];
+    let t: Vec<f64> =
+        ring.iter().map(|p| (p[0] - shape.centre[0]) * along[0] + (p[1] - shape.centre[1]) * along[1]).collect();
+    let (lo, hi) = (t.iter().copied().fold(f64::MAX, f64::min), t.iter().copied().fold(f64::MIN, f64::max));
+    if hi - lo < CHIMNEY.2 {
+        return;
+    }
+    let at = if t[0] < (lo + hi) / 2. { lo + (hi - lo) * 0.25 } else { hi - (hi - lo) * 0.25 };
+    let c = [
+        shape.centre[0] + along[0] * at + shape.n[0] * shape.c,
+        shape.centre[1] + along[1] * at + shape.n[1] * shape.c,
+    ];
+    let (h, z0, z1) = (CHIMNEY.0 / 2., shape.top - 0.4, shape.top + CHIMNEY.1);
+    let corner =
+        |a: f64, b: f64, z: f64| [c[0] + along[0] * a + shape.n[0] * b, c[1] + along[1] * a + shape.n[1] * b, z];
+    for (oa, ob) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+        let (ta, tb) = (-ob * h, oa * h);
+        let (ca, cb) = (oa * h, ob * h);
+        let q = [
+            corner(ca - ta, cb - tb, z0),
+            corner(ca - ta, cb - tb, z1),
+            corner(ca + ta, cb + tb, z1),
+            corner(ca + ta, cb + tb, z0),
+        ];
+        let outward = [along[0] * oa + shape.n[0] * ob, along[1] * oa + shape.n[1] * ob, 0.];
+        out.extend(quad(q, [uv_wall; 4], outward, None));
+        layers.extend(quad_layers(q, [[0., 0.], [0., 1.], [0.6, 1.], [0.6, 0.]], outward, Surface::Stone));
+    }
+    let q = [corner(-h, -h, z1), corner(-h, h, z1), corner(h, h, z1), corner(h, -h, z1)];
+    out.extend(quad(q, [uv_wall; 4], [0., 0., 1.], None));
+    layers.extend(quad_layers(q, [[0.; 2]; 4], [0., 0., 1.], Surface::Stone));
+}
+
 /// The walls and roof of `ring` under `shape`; `None` when the ground is missing under it.
+#[allow(clippy::too_many_arguments)]
 fn mesh(
     ring: &[V],
     shape: &Shape,
@@ -468,12 +532,20 @@ fn mesh(
     uv_roof: [f32; 2],
     surfaces: (Surface, Surface),
     with_windows: bool,
+    grain: f32,
 ) -> Option<Mesh> {
     let mut windows = Vec::new();
     let mut window_layers = Vec::new();
     let mut walls = Vec::new();
     let mut wall_layers = Vec::new();
     let n = ring.len();
+    // The door goes on the longest wall.
+    let door_wall = (0..n)
+        .max_by(|&i, &j| {
+            let len = |i: usize| (ring[(i + 1) % n][0] - ring[i][0]).hypot(ring[(i + 1) % n][1] - ring[i][1]);
+            len(i).total_cmp(&len(j))
+        })
+        .unwrap_or(0);
     for i in 0..n {
         let (a, b) = (ring[i], ring[(i + 1) % n]);
         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -506,7 +578,8 @@ fn mesh(
             let base = 30. * (w[0].0[2] / 30.).floor();
             let up = |p: P| (p[2] - base) as f32;
             let uv =
-                [[s0 as f32, up(w[0].0)], [s0 as f32, up(w[0].1)], [s1 as f32, up(w[1].1)], [s1 as f32, up(w[1].0)]];
+                [[s0 as f32, up(w[0].0)], [s0 as f32, up(w[0].1)], [s1 as f32, up(w[1].1)], [s1 as f32, up(w[1].0)]]
+                    .map(|c| c.map(|v| v * grain));
             wall_layers.extend(quad_layers(corners, uv, out, surfaces.0));
         }
         if with_windows && len >= 4.5 {
@@ -514,17 +587,28 @@ fn mesh(
             let first = (len - (n_win as f64 - 1.) * WINDOW_PITCH) / 2.;
             let dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
             let nrm = [out[0] / len, out[1] / len];
-            for i in 0..n_win {
-                let s = first + WINDOW_PITCH * i as f64;
+            for i0 in 0..n_win {
+                let s = first + WINDOW_PITCH * i0 as f64;
                 let c = [a[0] + dir[0] * s, a[1] + dir[1] * s];
                 let Some(g) = ground(c[0], c[1]) else { continue };
-                // Rows of floors while the eave (the roof over this point) clears the pane's top.
-                let mut bottom = g + SILL;
-                while bottom + FRAME.1 + 0.3 < shape.z(c) {
-                    for (half, height, lift, swatch_uv) in [
-                        (FRAME.0 / 2., FRAME.1, 0., SWATCH_FRAME),
-                        (FRAME.0 / 2. - 0.1, FRAME.1 - 0.2, 0.1, SWATCH_GLASS),
-                    ] {
+                // Rows of floors while the eave (the roof over this point) clears the pane's top; the ground row of the
+                // door's wall has a door at its middle.
+                let door = i == door_wall && i0 == n_win / 2;
+                let mut floor = 0;
+                loop {
+                    let ground_door = door && floor == 0;
+                    let (bottom, tall, half) = if ground_door {
+                        (g, DOOR.1, DOOR.0 / 2.)
+                    } else {
+                        (g + SILL + FLOOR * floor as f64, FRAME.1, FRAME.0 / 2.)
+                    };
+                    if bottom + tall + 0.3 >= shape.z(c) {
+                        break;
+                    }
+                    let (inner, fill) = if ground_door { (SWATCH_DOOR, 0.15) } else { (SWATCH_GLASS, 0.1) };
+                    for (half, height, lift, swatch_uv) in
+                        [(half, tall, 0., SWATCH_FRAME), (half - 0.1, tall - fill - 0.1, fill, inner)]
+                    {
                         let off = 0.03 + lift * 0.1;
                         let at =
                             |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * off, c[1] + dir[1] * t + nrm[1] * off, z];
@@ -534,7 +618,21 @@ fn mesh(
                         windows.extend(quad(q, uv, out, None));
                         window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
                     }
-                    bottom += FLOOR;
+                    if !ground_door {
+                        // The sill: its front and top, in the frame's colour.
+                        let (l, t, r) = (SILL_BOX.0 / 2., SILL_BOX.1, SILL_BOX.2);
+                        let at = |s: f64, o: f64, z: f64| {
+                            [c[0] + dir[0] * s + nrm[0] * o, c[1] + dir[1] * s + nrm[1] * o, z]
+                        };
+                        let uv = [swatch(SWATCH_FRAME); 4];
+                        let front = [at(-l, r, bottom - t), at(-l, r, bottom), at(l, r, bottom), at(l, r, bottom - t)];
+                        let top = [at(-l, 0.02, bottom), at(-l, r, bottom), at(l, r, bottom), at(l, 0.02, bottom)];
+                        for (q, outward) in [(front, out), (top, [0., 0., 1.])] {
+                            windows.extend(quad(q, uv, outward, None));
+                            window_layers.extend(quad_layers(q, [[0.; 2]; 4], outward, Surface::Stone));
+                        }
+                    }
+                    floor += 1;
                 }
             }
         }
@@ -544,8 +642,20 @@ fn mesh(
     // The roof's photo runs along the ridge and down the slope.
     let along = [shape.n[1], -shape.n[0]];
     let slope = (1. + shape.k * shape.k).sqrt();
+    // Gabled roofs reach past the walls; the underside closes the gap in the walls' top.
+    let eave = if shape.k > 0. && with_windows { eaves(ring) } else { ring.to_vec() };
+    if eave != ring {
+        let outward = [0., 0., -1.];
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let top = |p: V| [p[0], p[1], shape.z(p)];
+            let q = [top(ring[i]), top(eave[i]), top(eave[j]), top(ring[j])];
+            roof.extend(quad(q, [uv_roof; 4], outward, None));
+            roof_layers.extend(quad_layers(q, [[0.; 2]; 4], outward, surfaces.1));
+        }
+    }
     for t in triangulate(ring) {
-        let tri = t.map(|i| ring[i]);
+        let tri = t.map(|i| eave[i]);
         let pieces: Vec<Vec<V>> = if shape.k > 0. {
             let d = |p: V| shape.d(p);
             vec![clip(&tri, &d, 1.), clip(&tri, &d, -1.)]
@@ -565,6 +675,9 @@ fn mesh(
                 }
             }
         }
+    }
+    if with_windows && shape.k > 0. {
+        chimney(ring, shape, uv_wall, &mut windows, &mut window_layers);
     }
     let (lo, hi) = bbox(ring);
     Some(Mesh {
@@ -587,6 +700,20 @@ const WALL_BASE: usize = 6 * 16;
 /// Swatches after the wall colours: window frames and panes.
 const SWATCH_FRAME: usize = WALL_BASE + 24;
 const SWATCH_GLASS: usize = WALL_BASE + 25;
+const SWATCH_DOOR: usize = WALL_BASE + 26;
+/// Wall colours (indices of [`WALLS`]) that are rendered or painted plaster, not stone: the photo is stretched [`RENDER_GRAIN`] times.
+const RENDER: [usize; 5] = [9, 12, 18, 19, 23];
+const RENDER_GRAIN: f32 = 0.04;
+/// The stone colours are this much darker than their entries: the video's schist is dark under overcast.
+const STONE_GAIN: f32 = 0.72;
+/// A roof's eaves reach this far (m) past the walls.
+const EAVE: f64 = 0.3;
+/// A chimney's side, its rise over the ridge and the ridge's least length for one (m).
+const CHIMNEY: (f64, f64, f64) = (0.55, 0.9, 6.);
+/// A door's width and height (m).
+const DOOR: (f64, f64) = (1.0, 2.1);
+/// A sill's length, thickness and reach out of the wall (m).
+const SILL_BOX: (f64, f64, f64) = (1.25, 0.1, 0.08);
 /// Windows on houses: one row per floor, a pane every 3 m; frame width and height, sill height, floor height, metres.
 const WINDOW_PITCH: f64 = 3.;
 const FRAME: (f64, f64) = (1., 1.4);
@@ -633,11 +760,18 @@ pub fn palette() -> (u32, u32, Vec<u8>) {
         let c = if i < WALL_BASE {
             TINTS[i / 16].map(|t| (lightness(i % 16) * t).clamp(0., 255.) as u8)
         } else if i < WALL_BASE + WALLS.len() {
-            WALLS[i - WALL_BASE]
+            let k = i - WALL_BASE;
+            if RENDER.contains(&k) {
+                WALLS[k]
+            } else {
+                WALLS[k].map(|v| (f32::from(v) * STONE_GAIN) as u8)
+            }
         } else if i == SWATCH_FRAME {
             [190, 190, 184]
         } else if i == SWATCH_GLASS {
             [36, 40, 46]
+        } else if i == SWATCH_DOOR {
+            [58, 44, 34]
         } else {
             [128; 3]
         };
@@ -785,17 +919,20 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         let wall = (f.id.unsigned_abs().wrapping_mul(2_654_435_761) >> 8) as usize % WALLS.len();
         let colour = (ctx.colour)(&f.ring);
         // A cluster OSM lacks is often a stack of bales or a shed: its walls take the colour seen from above.
-        let uv_wall = if f.from_lidar { swatch(tone(colour, 1.)) } else { swatch(WALL_BASE + wall) };
+        // ... unless its roof is gabled and house-sized: a house OSM lacks.
+        let house = !is_shed(f) || (f.from_lidar && shape.k > 0. && (40.0..=350.).contains(&area(&f.ring)));
+        let uv_wall = if f.from_lidar && !house { swatch(tone(colour, 1.)) } else { swatch(WALL_BASE + wall) };
         let uv_roof = swatch(roof_swatch(colour));
-        let surfaces = if is_shed(f) {
+        let surfaces = if !house {
             (Surface::Metal, Surface::Metal)
         } else if wall == 15 {
             (Surface::Brick, Surface::Slate)
         } else {
             (Surface::Stone, Surface::Slate)
         };
+        let grain = if RENDER.contains(&wall) && surfaces.0 == Surface::Stone { RENDER_GRAIN } else { 1. };
         let Some(m) =
-            mesh(&f.ring, &shape, ctx.ground, uv_wall, uv_roof, surfaces, !is_shed(f) && nearest.0 <= WINDOWS_WITHIN)
+            mesh(&f.ring, &shape, ctx.ground, uv_wall, uv_roof, surfaces, house && nearest.0 <= WINDOWS_WITHIN, grain)
         else {
             set.no_ground += 1;
             continue;
@@ -896,7 +1033,7 @@ mod tests {
         assert!((shape.k - 0.4).abs() < 0.02 && (shape.top - 308.).abs() < 0.1, "{shape:?}");
         assert!(shape.n[1].abs() > 0.99, "ridge along east: {shape:?}");
         let m =
-            mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), true).unwrap();
+            mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), false, 1.).unwrap();
         // Wall tops reach the ridge at the gable ends and the eaves (306) along the long sides.
         let top = m.walls.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
         assert!((top - 308.).abs() < 0.1, "{top}");
@@ -917,6 +1054,15 @@ mod tests {
             let (c, n) = (t.normal(), t.normal[0].map(f64::from));
             assert!(c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < 0., "{t:?}");
         }
+        // Close up the roof reaches past the walls, a chimney stands on the ridge and a door and sills are added.
+        let near = mesh(&f.ring, &shape, &ctx.ground, [0.1, 0.1], [0.2, 0.2], (Surface::Stone, Surface::Slate), true, 1.)
+            .unwrap();
+        let reach = |m: &Mesh| m.roof.iter().flat_map(|t| t.pos).map(|p| p[1].abs()).fold(0., f64::max);
+        assert!((reach(&near) - reach(&m) - EAVE).abs() < 0.05, "{} {}", reach(&near), reach(&m));
+        assert!(near.roof.len() > m.roof.len());
+        let top = near.windows.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
+        assert!((top - (308. + CHIMNEY.1)).abs() < 0.1, "{top}");
+        assert!(near.windows.iter().flat_map(|t| t.pos).any(|p| p[2] < 300.1 && p[2] > 299.9));
     }
 
     #[test]
