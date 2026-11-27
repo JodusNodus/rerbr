@@ -121,22 +121,44 @@ pub const CREDIT: &str = "PICC © SPW (CC BY 4.0)";
 
 /// A surveyed line this close (m, its middle vertex) to a mapped barrier of the same kind is that barrier.
 const SAME_AS: f64 = 2.;
+/// The surveyed lines are cut into points this far apart (m) before their stretches near the route are kept.
+const CUT: f64 = 2.;
 
-/// The survey's fences and walls as barrier ways (`--barriers osm+picc`), those with a point within `reach` of `near`
-/// (a point's distance to the route) and none `osm` already maps (same kind within [`SAME_AS`] m). Their ids are
-/// negative, from -1, so they never meet an OSM way's.
+/// The survey's fences and walls as barrier ways (`--barriers osm+picc`): each line's stretches within `reach` of the
+/// route (`near` a point's distance to it; a field fence running off across the pasture keeps only its end by the
+/// road), unless `osm` already maps it (same kind within [`SAME_AS`] m of the line's middle). Their ids are negative,
+/// from -1, so they never meet an OSM way's.
 pub fn barrier_ways(picc: &Picc, osm: &[Way], near: &dyn Fn(f64, f64) -> f64, reach: f64) -> Vec<Way> {
     let mapped =
         |kind: Barrier, p: [f64; 2]| osm.iter().any(|w| w.kind == kind && crate::yards::distance(&w.line, p) < SAME_AS);
-    [(Barrier::Fence, &picc.fences), (Barrier::Wall, &picc.walls)]
-        .into_iter()
-        .flat_map(|(kind, lines)| lines.iter().map(move |line| (kind, line)))
-        .filter(|(kind, line)| {
-            line.len() >= 2 && line.iter().any(|p| near(p[0], p[1]) <= reach) && !mapped(*kind, line[line.len() / 2])
-        })
-        .enumerate()
-        .map(|(i, (kind, line))| Way { id: -1 - i as i64, kind, line: line.clone(), height: None })
-        .collect()
+    let dense = |line: &[[f64; 2]]| -> Vec<[f64; 2]> {
+        let mut out = vec![line[0]];
+        for w in line.windows(2) {
+            let steps = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / CUT).ceil().max(1.) as usize;
+            out.extend((1..=steps).map(|k| {
+                let t = k as f64 / steps as f64;
+                [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]
+            }));
+        }
+        out
+    };
+    let mut ways = Vec::new();
+    for (kind, lines) in [(Barrier::Fence, &picc.fences), (Barrier::Wall, &picc.walls)] {
+        for line in lines.iter().filter(|l| l.len() >= 2 && !mapped(kind, l[l.len() / 2])) {
+            let points = dense(line);
+            let close: Vec<bool> = points.iter().map(|p| near(p[0], p[1]) <= reach).collect();
+            let mut i = 0;
+            while i < points.len() {
+                let j = (i..points.len()).find(|&j| !close[j]).unwrap_or(points.len());
+                if j - i >= 2 {
+                    let id = -1 - ways.len() as i64;
+                    ways.push(Way { id, kind, line: points[i..j].to_vec(), height: None });
+                }
+                i = j + 1;
+            }
+        }
+    }
+    ways
 }
 
 /// The pasture fences beside the route as `--fences` runs: `(from, to, side)` in route metres, `side` +1 left, -1 right.
@@ -232,15 +254,23 @@ mod tests {
     #[test]
     fn surveyed_fences_and_walls_join_the_mapped_ones_near_the_route() {
         let picc = Picc {
-            fences: vec![vec![[0., 5.], [20., 5.]], vec![[0., 300.], [20., 300.]], vec![[0., -6.], [20., -6.]]],
+            // Along the road, far off, one OSM maps, and one running off across the field from 4 m to 100 m out.
+            fences: vec![
+                vec![[0., 5.], [20., 5.]],
+                vec![[0., 300.], [20., 300.]],
+                vec![[0., -6.], [20., -6.]],
+                vec![[50., 4.], [50., 100.]],
+            ],
             walls: vec![vec![[0., 9.], [10., 9.]]],
             ..Picc::default()
         };
         let osm = vec![Way { id: 7, kind: Barrier::Fence, line: vec![[0., -5.], [20., -5.]], height: None }];
         let near = |_: f64, n: f64| n.abs();
-        let ways = barrier_ways(&picc, &osm, &near, 120.);
-        // The far fence and the one OSM maps a metre away are left out.
-        assert_eq!(ways.len(), 2, "{ways:?}");
-        assert_eq!((ways[0].kind, ways[0].id, ways[1].kind, ways[1].id), (Barrier::Fence, -1, Barrier::Wall, -2));
+        let ways = barrier_ways(&picc, &osm, &near, 30.);
+        assert_eq!(ways.len(), 3, "{ways:?}");
+        assert_eq!((ways[0].kind, ways[0].id, ways[2].kind, ways[2].id), (Barrier::Fence, -1, Barrier::Wall, -3));
+        // The field fence keeps its stretch within 30 m of the route.
+        let field = &ways[1].line;
+        assert!(field.iter().all(|p| p[1] <= 30. + 1e-9) && field.last().unwrap()[1] > 28., "{field:?}");
     }
 }

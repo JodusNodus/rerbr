@@ -28,6 +28,9 @@ pub const SHRUB_REACH: f64 = 2.5;
 const FENCE_STEP: f64 = 2.5;
 const RAIL_STEP: f64 = 2.;
 const WIRES: [f64; 3] = [0.45, 0.8, 1.15];
+/// A fence wire's ribbon height (m): 3 cm read as white rails from the road (PICC's fences, km 4.3-4.9), the video's are
+/// thin wire on wooden posts, as the pasture fences' 6 mm.
+const WIRE: f64 = 0.008;
 /// A wall's coping: this much (m) taller than the wall and wider each side; a gate pillar's width, rise over the wall and cap.
 const COPING: (f64, f64) = (0.1, 0.06);
 const PILLAR: (f64, f64, f64) = (0.6, 0.5, 0.12);
@@ -533,7 +536,7 @@ pub fn build(
             match w.kind {
                 Barrier::Fence => {
                     for h in WIRES {
-                        ribbon(&mut out.steel, a, b, h, h + 0.03);
+                        ribbon(&mut out.steel, a, b, h, h + WIRE);
                     }
                 }
                 Barrier::GuardRail => {
