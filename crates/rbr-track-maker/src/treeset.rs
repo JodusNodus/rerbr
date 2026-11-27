@@ -15,8 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The credit the models owe: Poly Haven's CC0 models and the people named in each folder's `SOURCE.json`.
-pub const CREDIT: &str =
-    "Trees: Poly Haven (CC0): fir_tree_01 and pine_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02, \
+pub const CREDIT: &str = "Trees: Poly Haven (CC0): fir_tree_01 and pine_tree_01 by Rico Cilliers and Rob Tuytel, tree_small_02, \
 jacaranda_tree and shrub_02 by Rico Cilliers (and Rob Tuytel, guidance)";
 
 /// Models by kind, each `<folder>/<node>` of the assets directory (`<folder>/<folder>_1k.gltf`).
@@ -85,9 +84,9 @@ const fn lit(g: [f32; 3]) -> [f32; 3] {
 /// broadleaf dull olive to brown).
 pub const GRADE_CONIFER: [f32; 3] = lit([0.09, 0.11, 0.075]);
 pub const GRADE_BROADLEAF: [f32; 3] = lit([0.24, 0.22, 0.11]);
-pub const GRADE_SHRUB: [f32; 3] = lit([0.08, 0.08, 0.055]);
+pub const GRADE_SHRUB: [f32; 3] = lit([0.07, 0.085, 0.055]);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
-pub const GRADE_BRACKEN: [f32; 3] = lit([0.085, 0.07, 0.04]);
+pub const GRADE_BRACKEN: [f32; 3] = lit([0.08, 0.075, 0.045]);
 pub const BRACKEN_BELOW: f64 = 1.5;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them
 /// (3 of 4 read as an orange mass under the spruce, km 7.4-8.0, where the video's verge is green and grey).
@@ -96,7 +95,9 @@ const BRACKEN_SHARE: u64 = 1;
 /// The shaggy hedge atlases (`SHRUBS` index, tag), and the tags' weights: a hedge's colour is its 12 m stretch's, mostly.
 const SHAG_MODELS: [(usize, &str); 7] =
     [(0, "shag"), (1, "shag"), (3, "shag"), (1, "shagyellow"), (2, "shagbrown"), (0, "shagbare"), (3, "shagbare")];
-const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 5), ("shagbrown", 1), ("shagyellow", 2), ("shagbare", 2)];
+const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 9), ("shagbrown", 1), ("shagyellow", 2), ("shagbare", 1)];
+/// The trimmed hedges' atlases (`SHRUBS` index, tag `neat`): a clipped block of leaf, dark green.
+const NEAT_MODELS: [usize; 3] = [0, 1, 3];
 /// A trimmed hedge (within [`NEAT_REACH`] m of a building) stands at most this tall and keeps its height.
 const NEAT_MAX: f64 = 2.;
 pub const NEAT_REACH: f64 = 25.;
@@ -274,7 +275,7 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 8;
+const SHRUB_VERSION: u32 = 11;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
@@ -292,6 +293,16 @@ const BRACKEN_ROWS: [(f32, f32, &[f32]); 4] = [
     (0.10, 0.4, &[-0.75, -0.45, -0.15, 0.15, 0.45, 0.75]),
     (0.0, 0.4, &[-0.9, -0.6, -0.3, 0., 0.3, 0.6, 0.9]),
 ];
+/// A trimmed hedge's rows: every row full across, so the block has no holes before it is clipped.
+const NEAT_ROWS: [(f32, f32, &[f32]); 5] = [
+    (0.40, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
+    (0.30, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
+    (0.20, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
+    (0.10, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
+    (0.0, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
+];
+/// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
+const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
 /// share of the card's height (the foliage fills the lower 0.8 of it), width in texels of the supersampled picture.
 const TWIGS: usize = 45;
@@ -343,18 +354,24 @@ struct Look {
     twigs: usize,
     /// The colour of the leaves (the texels at least as green as red) as a gain on each channel; stems keep the grade's.
     tint: [f32; 3],
+    /// A trimmed hedge: full rows clipped to a box with a flat top, every texel leaf, no twigs.
+    block: bool,
 }
 
-const BOX: Look = Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: TWIGS, tint: [1.; 3] };
+const BOX: Look = Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: TWIGS, tint: [1.; 3], block: false };
 
 /// The shaggy hedges of November: the look and the colour (gain on each channel, luma kept) of a `#shag*` tag.
 fn shag(tag: &str) -> Option<Look> {
-    let ragged = Look { jitter: 0.16, size: 0.3, gaps: 0.12, low_gaps: 0., twigs: 45, tint: [1.; 3] };
+    let ragged = Look { jitter: 0.16, size: 0.3, gaps: 0.12, low_gaps: 0., twigs: 45, tint: [1.; 3], block: false };
     let (look, tint) = match tag {
-        "shag" => (ragged, [1., 1., 1.]),
-        "shagyellow" => (ragged, [1.4, 1.2, 0.6]),
-        "shagbrown" => (ragged, [1.5, 0.95, 0.7]),
-        "shagbare" => (Look { gaps: 0.35, low_gaps: 0.55, twigs: 140, ..ragged }, [1.3, 1.05, 0.7]),
+        "shag" => (ragged, [0.9, 1.05, 0.9]),
+        "shagyellow" => (ragged, [1.2, 1.15, 0.7]),
+        "shagbrown" => (ragged, [1.4, 1.0, 0.75]),
+        "shagbare" => (Look { gaps: 0.35, low_gaps: 0.55, twigs: 140, ..ragged }, [1.2, 1.05, 0.75]),
+        "neat" => (
+            Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: 0, tint: [1.; 3], block: true },
+            [0.8, 0.9, 0.7],
+        ),
         _ => return None,
     };
     // Luma of a typical leaf texel of the photo (R 0.85, G 1, B 0.5 of its green) is kept.
@@ -437,6 +454,9 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows, look: &Look) 
                 }
             }
         }
+        if look.block {
+            squarely(&mut out, big);
+        }
         twigs(&mut out, big, v, gain, look.twigs);
         for y in 0..view {
             for x in 0..view {
@@ -452,7 +472,7 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows, look: &Look) 
                     continue;
                 }
                 let at = (y * view * cards + v * view + x) * 4;
-                let leaf = rgb[1] >= rgb[0];
+                let leaf = look.block || rgb[1] >= rgb[0];
                 (0..3).for_each(|k| {
                     let tint = if leaf { look.tint[k] } else { 1. };
                     atlas[at + k] = ((rgb[k] / count) as f32 * gain[k] * tint).round().min(255.) as u8;
@@ -468,6 +488,44 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows, look: &Look) 
         t[..3].copy_from_slice(&mean);
     }
     ((view * cards) as u32, SHRUB_VIEW, atlas)
+}
+
+/// Trims `out` (`big` texels square) to the hedge's box ([`NEAT_BOX`]): texels outside are cleared and holes inside take the
+/// colour of a foliage texel beside them (dimmed, a few passes), so the faces are solid leaf and the top is a straight edge.
+fn squarely(out: &mut [[u8; 4]], big: usize) {
+    let side = (NEAT_BOX.0 * big as f32) as usize;
+    let top = (NEAT_BOX.1 * big as f32) as usize;
+    let inside = |x: usize, y: usize| y >= top && x >= side && x < big - side;
+    for y in 0..big {
+        for x in (0..big).filter(|&x| !inside(x, y)) {
+            out[y * big + x] = [0; 4];
+        }
+    }
+    for _ in 0..8 {
+        let copy = out.to_vec();
+        let mut open = false;
+        for y in top..big {
+            for x in side..big - side {
+                if copy[y * big + x][3] != 0 {
+                    continue;
+                }
+                let near = (y.saturating_sub(3)..(y + 4).min(big))
+                    .flat_map(|v| (x.saturating_sub(3)..(x + 4).min(big)).map(move |u| (u, v)))
+                    .find(|&(u, v)| copy[v * big + u][3] != 0 && inside(u, v));
+                match near {
+                    Some((u, v)) => {
+                        let c = copy[v * big + u];
+                        let dim = |k: usize| (f32::from(c[k]) * 0.85) as u8;
+                        out[y * big + x] = [dim(0), dim(1), dim(2), 255];
+                    }
+                    None => open = true,
+                }
+            }
+        }
+        if !open {
+            break;
+        }
+    }
 }
 
 /// The `CARDS` views of `parts` the bush is made of, each `SHRUB_VIEW * SHRUB_SUPERSAMPLE` square, in the box of `p`.
@@ -505,7 +563,11 @@ fn load_shrub(
     let started = std::time::Instant::now();
     let (mut p, crown) = load(assets, cache, key, false, log)?;
     let (parts, _, _) = source_parts(&Gltf::open(&path)?, node)?;
-    let rows: &Rows = if tag == "bracken" { &BRACKEN_ROWS } else { &SHRUB_ROWS };
+    let rows: &Rows = match tag {
+        "bracken" => &BRACKEN_ROWS,
+        "neat" => &NEAT_ROWS,
+        _ => &SHRUB_ROWS,
+    };
     let look = shag(tag).unwrap_or(BOX);
     p.atlas = bushy_with(&shrub_views(&parts, &p), grade, rows, &look);
     save(cache, &bush_key, &stamp, &p, crown)?;
@@ -813,11 +875,7 @@ const GAIN_FROM: f64 = 0.9;
 const GAIN_FULL: f64 = 1.5;
 
 fn grown_shrub(t: &TreePlacement) -> f64 {
-    if t.kind == Kind::Shrub {
-        (t.height * shrub_gain(t)).min(SHRUB_MAX_HEIGHT.max(t.height))
-    } else {
-        t.height
-    }
+    if t.kind == Kind::Shrub { (t.height * shrub_gain(t)).min(SHRUB_MAX_HEIGHT.max(t.height)) } else { t.height }
 }
 
 /// A smooth hash noise in 0..1 over the ground: a value at the corners of `cell`-metre squares, blended.
@@ -870,7 +928,13 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
 impl Models {
     /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped.
     pub fn load(assets: &Path, cache: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
-        let mut models = Self { entries: Vec::new(), prototypes: HashMap::new(), fills: HashMap::new(), species: None, hedges: None };
+        let mut models = Self {
+            entries: Vec::new(),
+            prototypes: HashMap::new(),
+            fills: HashMap::new(),
+            species: None,
+            hedges: None,
+        };
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
             let (p, crown) = load_prototype(assets, cache, key, log)?;
@@ -895,6 +959,9 @@ impl Models {
         for (i, tag) in SHAG_MODELS {
             let Some(key) = SHRUBS.get(i).filter(|k| present(k)) else { continue };
             models.add(Kind::Shrub, &format!("{key}#{tag}"), load_shrub(assets, cache, key, GRADE_SHRUB, tag, log)?);
+        }
+        for key in NEAT_MODELS.iter().filter_map(|&i| SHRUBS.get(i)).filter(|k| present(k)) {
+            models.add(Kind::Shrub, &format!("{key}#neat"), load_shrub(assets, cache, key, GRADE_SHRUB, "neat", log)?);
         }
         Ok(models)
     }
@@ -931,7 +998,9 @@ impl Models {
     }
 
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
-        self.prototypes.get(key).or_else(|| self.species.as_ref()?.prototype(key))
+        self.prototypes
+            .get(key)
+            .or_else(|| self.species.as_ref()?.prototype(key))
             .or_else(|| self.hedges.as_ref()?.prototype(key))
     }
 
@@ -978,8 +1047,10 @@ impl Models {
             by_kind(Kind::Shrub, false),
         ];
         let bracken = |g: &Vec<&Entry>| g[0].key.ends_with("#bracken");
+        let neat_key = |g: &Vec<&Entry>| g[0].key.ends_with("#neat");
         let shrubs: Vec<_> =
-            all_shrubs.iter().filter(|g| !bracken(g) && !g[0].key.contains("#shag")).cloned().collect();
+            all_shrubs.iter().filter(|g| !bracken(g) && !g[0].key.contains("#shag") && !neat_key(g)).cloned().collect();
+        let neats: Vec<_> = all_shrubs.iter().filter(|g| neat_key(g)).cloned().collect();
         let shags: Vec<(u64, Vec<_>)> = SHAG_WEIGHTS
             .iter()
             .map(|&(tag, weight)| {
@@ -1017,12 +1088,9 @@ impl Models {
                     (Kind::Broadleaf, true) => &dark_broadleaves,
                     // The floor of a wood: low understorey is mostly bracken brown.
                     (Kind::Shrub, _) if t.fill && t.height < BRACKEN_BELOW && !low_shrubs.is_empty() => {
-                        if (hash(t.e, t.n) >> 52) % 4 < BRACKEN_SHARE {
-                            &low_shrubs
-                        } else {
-                            &shrubs
-                        }
+                        if (hash(t.e, t.n) >> 52) % 4 < BRACKEN_SHARE { &low_shrubs } else { &shrubs }
                     }
+                    (Kind::Shrub, _) if neat_hedge && !neats.is_empty() => &neats,
                     (Kind::Shrub, _) if !t.fill && !neat_hedge && !shags.is_empty() => {
                         // A stretch of hedge is mostly one look: its 12 m cell's, one in three its own.
                         let own = hash(t.e, t.n);
@@ -1171,7 +1239,8 @@ fn quad(x: f32) -> SourcePart {
 /// Two tiny models (a conifer and a broadleaf, 18 m tall, 6 m wide) for tests.
 #[cfg(test)]
 pub(crate) fn synthetic() -> Models {
-    let mut models = Models { entries: Vec::new(), prototypes: HashMap::new(), fills: HashMap::new(), species: None, hedges: None };
+    let mut models =
+        Models { entries: Vec::new(), prototypes: HashMap::new(), fills: HashMap::new(), species: None, hedges: None };
     let p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
     models.add(Kind::Conifer, "synthetic/conifer", p.clone());
     models.add(Kind::Broadleaf, "synthetic/broadleaf", p);
@@ -1180,6 +1249,28 @@ pub(crate) fn synthetic() -> Models {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_trimmed_hedge_is_a_solid_box_with_a_flat_top() {
+        let big = 64;
+        // Scattered foliage, some of it above and beside the box.
+        let mut out = vec![[0u8; 4]; big * big];
+        for i in (0..big * big).step_by(7) {
+            out[i] = [10, 40, 10, 255];
+        }
+        super::squarely(&mut out, big);
+        let (side, top) = ((super::NEAT_BOX.0 * big as f32) as usize, (super::NEAT_BOX.1 * big as f32) as usize);
+        for y in 0..big {
+            for x in 0..big {
+                let inside = y >= top && x >= side && x < big - side;
+                if !inside {
+                    assert_eq!(out[y * big + x][3], 0, "outside texel {x},{y}");
+                } else if y >= top + 4 {
+                    assert_ne!(out[y * big + x][3], 0, "hole at {x},{y}");
+                }
+            }
+        }
+    }
+
     use super::*;
 
     #[test]
