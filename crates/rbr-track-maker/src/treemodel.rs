@@ -896,6 +896,18 @@ mod tests {
     }
 
     #[test]
+    fn a_shrub_mesh_stays_within_its_budgets_and_keeps_every_index_in_range() {
+        let parts = reduce_with(&tree(), 2., 10., Method::SHRUB);
+        assert_eq!(parts.len(), 2);
+        assert!(triangles(&parts) <= SHRUB_TRUNK + SHRUB_FOLIAGE);
+        // 800 leaf triangles fit the foliage budget: kept whole, not grown.
+        let f = &parts[1];
+        assert_eq!(f.indices.len() / 3, 800);
+        assert!(f.indices.iter().all(|&i| (i as usize) < f.positions.len()));
+        assert!((f.positions[1][0] - f.positions[0][0] - 0.05).abs() < 1e-6);
+    }
+
+    #[test]
     fn the_cache_round_trips_and_a_stamp_guards_it() {
         let parts = reduce(&tree(), 2., 10.);
         let bytes = to_bytes("a", &parts);
