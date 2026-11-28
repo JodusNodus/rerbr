@@ -46,7 +46,10 @@ impl Cover {
             ((rect[2] - rect[0]) / TEXEL).ceil().max(1.) as usize,
             ((rect[3] - rect[1]) / TEXEL).ceil().max(1.) as usize,
         ];
-        Cover { corner: [rect[0], rect[1]], size, grass: vec![0; size[0] * size[1]],
+        Cover {
+            corner: [rect[0], rect[1]],
+            size,
+            grass: vec![0; size[0] * size[1]],
             seen: vec![0; size[0] * size[1]],
             blocked: vec![false; size[0] * size[1]],
         }
