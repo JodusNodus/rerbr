@@ -73,7 +73,9 @@ fn units(json: &serde_json::Value, folder: &str) -> Vec<(String, Option<String>)
         return autumn.into_iter().map(|n| (sanitize(&n), Some(n))).collect();
     }
     if folder == "five_birch_trees_pack_lowpoly_lods" {
-        return ["Birch", "Birch 2", "Birch 3", "Birch 4", "Birch 5"]
+        // The first tree's LOD0 meshes sit directly under `Birch`; the others' under the inner `Birch_N` groups
+        // (the `Birch N` groups also hold the far-apart LOD variants, which would shrink the bake to a streak).
+        return ["Birch", "Birch_2", "Birch_3", "Birch_4", "Birch_5"]
             .into_iter()
             .map(|n| (sanitize(n), Some(n.to_owned())))
             .collect();
