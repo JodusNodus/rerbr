@@ -2280,7 +2280,7 @@ fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) ->
 
 /// The tree-set's November desaturation: the showcase photos are shot in vivid summer colour, and a gain keeps
 /// their hue; this pulls each texel toward its luma, keeping `keep` of its colour. Only the tree-set path uses it.
-pub const TS_DESAT: f32 = 0.5;
+pub const TS_DESAT: f32 = 0.3;
 
 /// Pulls the texels of `p`'s atlas and near-model textures toward grey ([`TS_DESAT`]).
 fn desaturated(mut p: Prototype) -> Prototype {
