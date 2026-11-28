@@ -65,6 +65,7 @@ const PICC_REACH: f64 = 9.;
 const PICC_COS: f64 = 0.8660254037844386;
 const PICC_WEIGHT: f64 = 3.;
 const PICC_SIGMA: f64 = 0.5;
+const PICC_PRIMARY_WEIGHT: f64 = 100.;
 
 /// The cached orthophoto tiles (`<cache>/ortho/0.25/<E0>_<N0>_<side>.png`, the ground's), decoded when first sampled;
 /// where none covers a point, a 128 m tile is fetched on that grid.
@@ -272,7 +273,13 @@ fn edge_at(k: usize) -> f64 {
 
 /// The layers' combined score of each bin of the section at `s`, each in about -1..1 (asphalt-like positive), and
 /// which layers counted there (LiDAR, photo).
-pub fn scores(line: &Line, s: f64, cloud: &Cloud, canopy: Option<&Canopy>, photo: Option<&Ortho>) -> (Vec<f64>, [bool; 2]) {
+pub fn scores(
+    line: &Line,
+    s: f64,
+    cloud: &Cloud,
+    canopy: Option<&Canopy>,
+    photo: Option<&Ortho>,
+) -> (Vec<f64>, [bool; 2]) {
     let (p, t) = line.sample(s);
     let l = t[0].hypot(t[1]).max(1e-9);
     let (d, n) = ([t[0] / l, t[1] / l], [-t[1] / l, t[0] / l]);
@@ -377,6 +384,24 @@ pub struct Used {
     pub picc_pairs: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PiccCoverage {
+    pub s: f64,
+    pub crossings: usize,
+    pub pairs: usize,
+}
+
+pub fn picc_coverage(line: &Line, picc: &RoadEdges) -> Vec<PiccCoverage> {
+    let count = (line.length() / STATION).ceil() as usize;
+    (0..=count)
+        .map(|k| {
+            let s = (k as f64 * STATION).min(line.length());
+            let crossings = picc.crossings(line, s);
+            PiccCoverage { s, crossings: crossings.len(), pairs: edge_pairs(&crossings).len() }
+        })
+        .collect()
+}
+
 /// The paved strip along `line` at every [`STATION`]: the path of edge pairs that best fits each station's
 /// [`scores`] and `osm`'s centre line (samples at the same stations, if any).
 pub fn strips(
@@ -397,6 +422,29 @@ pub fn strips_with_edges(
     photo: Option<&Ortho>,
     osm: Option<&[Sample]>,
     picc: Option<&RoadEdges>,
+) -> (Vec<Strip>, Used) {
+    strips_with_mode(line, cloud, canopy, photo, osm, picc, false)
+}
+
+pub fn strips_picc_primary(
+    line: &Line,
+    cloud: &Cloud,
+    canopy: Option<&Canopy>,
+    photo: Option<&Ortho>,
+    osm: Option<&[Sample]>,
+    picc: &RoadEdges,
+) -> (Vec<Strip>, Used) {
+    strips_with_mode(line, cloud, canopy, photo, osm, Some(picc), true)
+}
+
+fn strips_with_mode(
+    line: &Line,
+    cloud: &Cloud,
+    canopy: Option<&Canopy>,
+    photo: Option<&Ortho>,
+    osm: Option<&[Sample]>,
+    picc: Option<&RoadEdges>,
+    picc_primary: bool,
 ) -> (Vec<Strip>, Used) {
     let length = line.length();
     let count = (length / STATION).ceil() as usize;
@@ -422,12 +470,10 @@ pub fn strips_with_edges(
         used.picc += usize::from(!station_hits.is_empty());
         used.picc_pairs += usize::from(!edges.is_empty());
     }
-    let path = best_path(&sections.iter().map(|s| s.0.clone()).collect::<Vec<_>>(), &pulls, &hits, &pairs);
-    let strips = stations
-        .iter()
-        .zip(path)
-        .map(|(&s, (lo, hi))| Strip { s, edges: Some((edge_at(lo), edge_at(hi))) })
-        .collect();
+    let path =
+        best_path(&sections.iter().map(|s| s.0.clone()).collect::<Vec<_>>(), &pulls, &hits, &pairs, picc_primary);
+    let strips =
+        stations.iter().zip(path).map(|(&s, (lo, hi))| Strip { s, edges: Some((edge_at(lo), edge_at(hi))) }).collect();
     (strips, used)
 }
 
@@ -438,6 +484,7 @@ fn best_path(
     pulls: &[Option<f64>],
     hits: &[Vec<f64>],
     pairs: &[Vec<(f64, f64)>],
+    picc_primary: bool,
 ) -> Vec<(usize, usize)> {
     let (narrow, wide) = ((NARROWEST / ACROSS).round() as usize, (WIDEST / ACROSS).round() as usize);
     let edges = BINS + 1;
@@ -466,11 +513,17 @@ fn best_path(
                 .min_by(f64::total_cmp)
                 .unwrap_or(0.)
         } else {
+            let weight = if picc_primary { PICC_PRIMARY_WEIGHT } else { PICC_WEIGHT };
             pairs[k]
                 .iter()
                 .map(|&(edge_lo, edge_hi)| {
                     let miss = (a - edge_lo).powi(2) + (b - edge_hi).powi(2);
-                    (PICC_WEIGHT * miss / PICC_SIGMA.powi(2)).min(CAP)
+                    let cost = weight * miss / PICC_SIGMA.powi(2);
+                    if picc_primary {
+                        cost
+                    } else {
+                        cost.min(CAP)
+                    }
                 })
                 .min_by(f64::total_cmp)
                 .unwrap_or(0.)
@@ -564,6 +617,24 @@ mod tests {
     }
 
     #[test]
+    fn picc_coverage_counts_paired_survey_edges_at_each_station() {
+        let surveyed = RoadEdges::new(&[vec![[0., -2.5], [240., -2.5]], vec![[0., 2.5], [240., 2.5]]]);
+        let coverage = picc_coverage(&straight(), &surveyed);
+        assert_eq!(coverage.len(), 121);
+        assert!(coverage.iter().all(|sample| sample.crossings == 2 && sample.pairs == 1));
+    }
+
+    #[test]
+    fn picc_primary_keeps_the_surveyed_edges_over_conflicting_lidar() {
+        let surveyed = RoadEdges::new(&[vec![[0., -1.], [240., -1.]], vec![[0., 4.], [240., 4.]]]);
+        let (strips, used) =
+            strips_picc_primary(&straight(), &cloud(|_, n| (-2.5..=2.5).contains(&n)), None, None, None, &surveyed);
+        assert!(used.picc_pairs > used.stations * 9 / 10);
+        let (lo, hi) = edges(&strips, 120.);
+        assert!((lo + 1.).abs() < 0.2 && (hi - 4.).abs() < 0.2, "{lo} {hi}");
+    }
+
+    #[test]
     fn the_strip_is_found_off_the_line() {
         let (strips, used) = strips(&straight(), &cloud(|_, n| (-0.5..=4.5).contains(&n)), None, None, None);
         assert!(used.lidar > used.stations * 9 / 10);
@@ -577,7 +648,13 @@ mod tests {
     fn a_short_yard_beside_the_road_is_not_taken_and_a_long_widening_is() {
         // A 5 m road about the line; a yard 4 m deeper on the right over 50-70 m; from 120 m on the road is 7 m wide.
         let paved = |e: f64, n: f64| {
-            let right = if (50. ..70.).contains(&e) { -6.5 } else if e >= 120. { -4.5 } else { -2.5 };
+            let right = if (50. ..70.).contains(&e) {
+                -6.5
+            } else if e >= 120. {
+                -4.5
+            } else {
+                -2.5
+            };
             (right..=2.5).contains(&n)
         };
         let (strips, _) = strips(&straight(), &cloud(paved), None, None, None);

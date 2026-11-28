@@ -13,6 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
+         [--road-source lidar|picc]
          [--trees FILE.json --tree-models DIR [--species DIR] [--fab DIR] [--tree-set FILE] [--near-detail]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M] [--building-detail]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
@@ -56,6 +57,7 @@ props-index scans DIR (the props library: Poly Haven folders with a SOURCE.json 
 
   rbr-track-maker osm-check --route ROUTE.geojson --from KM --to KM --cache DIR --out DIR [--lidar DIR]
   rbr-track-maker road-fit --route ROUTE.geojson --from KM --to KM --cache DIR --lidar DIR --out DIR [--picc DIR] [--osm-roads guide|paved|sideroads|off]
+  rbr-track-maker picc-road-check --route ROUTE.geojson --from KM --to KM --picc DIR --out FILE.csv
 
 osm-check writes the fitted line's offset to OSM's highway centre line (and the raw route's, and the LiDAR paved strip's middle) every 5 m as DIR/offsets.csv with ways.csv, fitted.csv and stubs.csv for scripts/osm-overlay.py, and prints the distributions, the places where they disagree and OSM's bridge, width and surface tags along the route.
 
@@ -111,6 +113,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("picc") => picc_command(args),
         Some("osm-check") => osm_check_command(args),
         Some("road-fit") => road_fit_command(args),
+        Some("picc-road-check") => picc_road_check_command(args),
         Some("props-index") => crate::propindex::command(args),
         Some("locate") => crate::locate::command(args),
         Some("where") => crate::authoring::command(args),
@@ -160,6 +163,7 @@ struct BuildArgs {
     surf_woods: Option<PathBuf>,
     near_res: Option<f64>,
     paved_width: Option<bool>,
+    road_source: Option<String>,
     paved_dump: Option<PathBuf>,
     rock: Option<String>,
     rock_bare: Option<String>,
@@ -223,6 +227,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
                     _ => return Err(format!("--paved-width: lidar or off, not {value}")),
                 })
             }
+            "--road-source" => a.road_source = Some(value),
             "--paved-dump" => a.paved_dump = Some(value.into()),
             "--rock" => a.rock = Some(value),
             "--rock-bare" => a.rock_bare = Some(value),
@@ -290,6 +295,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
 pub(crate) fn route_to_arc(route: &Line, fitted: &Line, s: f64) -> f64 {
     let p = route.sample(s.clamp(0., route.length())).0;
     rbr_btb_writer::road::project(fitted, [p[0], p[1], 0.]).0
+}
+
+fn fitted_to_route(route: &Line, fitted: &Line, s: f64) -> f64 {
+    let p = fitted.sample(s.clamp(0., fitted.length())).0;
+    rbr_btb_writer::road::project(route, [p[0], p[1], 0.]).0
 }
 
 /// Hand-list `from`/`to` from route metres (read off the video) to arcs of this cut's fitted line, dropping what the cut
@@ -467,10 +477,47 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     let mut side_roads: Vec<osmroads::SideRoad> = Vec::new();
     let mut cut_input = None;
-    let paved = match (a.paved_width.unwrap_or(a.lidar.is_some()), &a.lidar) {
-        (true, Some(dir)) => {
-            let cloud = paved::Cloud::load(&laz_tiles(dir)?, &line, 12.)?;
-            let mut strips = paved::along(&cloud, &line);
+    let road_source = a.road_source.as_deref().unwrap_or("lidar");
+    if !matches!(road_source, "lidar" | "picc") {
+        return Err(format!("--road-source: lidar or picc, not {road_source}"));
+    }
+    let pave = a.paved_width.unwrap_or(a.lidar.is_some() || road_source == "picc");
+    let paved = if pave {
+        let (cloud, mut strips) = match road_source {
+            "lidar" => {
+                let dir = a.lidar.as_deref().ok_or("--road-source lidar needs --lidar DIR")?;
+                let cloud = paved::Cloud::load(&laz_tiles(dir)?, &line, 12.)?;
+                let strips = paved::along(&cloud, &line);
+                (cloud, strips)
+            }
+            "picc" => {
+                let picc_dir = a.picc.as_deref().ok_or("--road-source picc needs --picc DIR")?;
+                let (cloud, canopy) = if let Some(dir) = a.lidar.as_deref() {
+                    let (cloud, canopy) = crate::roadfit::load(&laz_tiles(dir)?, &line, 12.)?;
+                    (cloud, Some(canopy))
+                } else {
+                    (paved::Cloud::empty(), None)
+                };
+                let photo = crate::roadfit::Ortho::new(&cache);
+                let source = crate::picc::road_edges(picc_dir)?;
+                let edges = crate::roadfit::RoadEdges::new(&source);
+                let osm = guide.as_ref().map(|g| g.samples.as_slice());
+                let (strips, used) =
+                    crate::roadfit::strips_picc_primary(&line, &cloud, canopy.as_ref(), Some(&photo), osm, &edges);
+                let mut strips = strips;
+                let mut clamped = 0;
+                if let Some(g) = guide.as_ref().filter(|_| use_stubs) {
+                    (strips, clamped) = osmroads::clamp_mouths(&strips, &g.ways, &g.stubs);
+                }
+                eprintln!(
+                    "PICC-primary road: {} lines; {} of {} stations paired; LiDAR {}, photo {}, OSM {}; {} side-road stations clamped",
+                    source.len(), used.picc_pairs, used.stations, used.lidar, used.photo, used.osm, clamped
+                );
+                (cloud, strips)
+            }
+            _ => unreachable!(),
+        };
+        if road_source == "lidar" {
             if let Some(g) = guide.as_ref().filter(|_| use_strips) {
                 let (assisted, done) = osmroads::assist(&strips, &g.samples, &g.ways, &g.stubs);
                 eprintln!(
@@ -479,45 +526,44 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 );
                 strips = assisted;
             }
-            if let Some(out) = &a.paved_dump {
-                paved::dump(&line, &strips, out)?;
-            }
-            let found = strips.iter().filter(|s| s.edges.is_some()).count();
-            let extents = paved::extents(&strips);
-            let [lo, hi] = paved::at_points(&line, &extents);
-            eprintln!(
-                "paved edges' second difference over 2 m stations, rms {:.4} m",
-                paved::wobble(&extents)
-            );
-            let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
-            widths.sort_by(f64::total_cmp);
-            let q = |f: f64| widths[((widths.len() - 1) as f64 * f) as usize];
-            eprintln!(
-                "paved strip found at {:.0} % of stations, width {:.1} m (p10 {:.1}, p90 {:.1})",
-                100. * found as f64 / strips.len().max(1) as f64,
-                q(0.5),
-                q(0.1),
-                q(0.9)
-            );
-            if let Some(g) = guide.as_ref().filter(|_| use_stubs) {
-                let edge = |s: f64, side: f64| {
-                    let i = line.at.partition_point(|&a| a < s).min(line.at.len() - 1);
-                    if side > 0. {
-                        hi[i]
-                    } else {
-                        -lo[i]
-                    }
-                };
-                side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, Some(&cloud));
-            }
-            cut_input = Some((cloud, [lo.clone(), hi.clone()]));
-            Some(build::Paved {
-                width: lo.iter().zip(&hi).map(|(l, h)| h - l).collect(),
-                shift: lo.iter().zip(&hi).map(|(l, h)| (l + h) / 2.).collect(),
-            })
         }
-        (true, None) => return Err("--paved-width lidar needs --lidar DIR".into()),
-        _ => None,
+        let found = strips.iter().filter(|s| s.edges.is_some()).count();
+        let extents = if road_source == "picc" { paved::extents_fitted(&strips) } else { paved::extents(&strips) };
+        let [lo, hi] = paved::at_points(&line, &extents);
+        eprintln!("paved edges' second difference over 2 m stations, rms {:.4} m", paved::wobble(&extents));
+        let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
+        widths.sort_by(f64::total_cmp);
+        let q = |f: f64| widths[((widths.len() - 1) as f64 * f) as usize];
+        eprintln!(
+            "paved strip found at {:.0} % of stations, width {:.1} m (p10 {:.1}, p90 {:.1})",
+            100. * found as f64 / strips.len().max(1) as f64,
+            q(0.5),
+            q(0.1),
+            q(0.9)
+        );
+        if let Some(out) = &a.paved_dump {
+            paved::dump(&line, &strips, out)?;
+        }
+        if let Some(g) = guide.as_ref().filter(|_| use_stubs) {
+            let edge = |s: f64, side: f64| {
+                let i = line.at.partition_point(|&a| a < s).min(line.at.len() - 1);
+                if side > 0. {
+                    hi[i]
+                } else {
+                    -lo[i]
+                }
+            };
+            side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, Some(&cloud));
+        }
+        if a.lidar.is_some() {
+            cut_input = Some((cloud, [lo.clone(), hi.clone()]));
+        }
+        Some(build::Paved {
+            width: lo.iter().zip(&hi).map(|(l, h)| h - l).collect(),
+            shift: lo.iter().zip(&hi).map(|(l, h)| (l + h) / 2.).collect(),
+        })
+    } else {
+        None
     };
     if let (Some(g), true) = (guide.as_ref().filter(|_| use_stubs), side_roads.is_empty() && paved.is_none()) {
         let edge = |s: f64, _: f64| line.width_at(s) / 2.;
@@ -1353,14 +1399,14 @@ fn osm_check_command(args: impl IntoIterator<Item = String>) -> Result<(), Strin
     osmroads::report(&raw, &fitted, &ways, &strips, lo, &out)
 }
 
-/// `road-fit`: the paved strip as the build finds it (LiDAR strips, with `--osm-roads guide`'s assist) against the joint
-/// fit (`crate::roadfit`), every station as DIR/road-fit.csv (`s,x,y,tx,ty,osm,cur_lo,cur_hi,new_lo,new_hi` and both
-/// after `paved::extents`), with a summary of how each sits against OSM. `--picc DIR` adds layer 20's surveyed road edges.
+/// `road-fit`: the current paved strip against a LiDAR/photo/OSM fit, or PICC-primary fit with `--road-source picc`;
+/// each station is written to DIR/road-fit.csv with current, fitted and extents edges and its route position.
 fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let a = parse(args)?;
     let route = a.route.ok_or("--route required")?;
     let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
-    let (cache, dir, out) = (a.cache.ok_or("--cache required")?, a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out DIR required")?);
+    let (cache, dir, out) =
+        (a.cache.ok_or("--cache required")?, a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out DIR required")?);
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
     let (lo, hi) = ((from_km * 1000. - 60.).max(0.), (to_km * 1000. + 50.).min(full.length()));
     let raw = cut(&full, lo, hi);
@@ -1379,18 +1425,39 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
         None | Some("sideroads" | "off") => current_strips,
         Some(other) => return Err(format!("--osm-roads: guide, paved, sideroads or off, not {other}")),
     };
+    let road_source = a.road_source.as_deref().unwrap_or("lidar");
+    if !matches!(road_source, "lidar" | "picc") {
+        return Err(format!("--road-source: lidar or picc, not {road_source}"));
+    }
     let photo = crate::roadfit::Ortho::new(&cache);
     let survey_lines = a.picc.as_deref().map(crate::picc::road_edges).transpose()?;
+    if road_source == "picc" && survey_lines.is_none() {
+        return Err("--road-source picc needs --picc DIR".into());
+    }
     let survey = survey_lines.as_deref().map(crate::roadfit::RoadEdges::new);
     let t = std::time::Instant::now();
-    let (joint, used) = crate::roadfit::strips_with_edges(
-        &line,
-        &cloud,
-        Some(&canopy),
-        Some(&photo),
-        Some(&guide.samples),
-        survey.as_ref(),
-    );
+    let (mut joint, used) = match (road_source, survey.as_ref()) {
+        ("picc", Some(survey)) => crate::roadfit::strips_picc_primary(
+            &line,
+            &cloud,
+            Some(&canopy),
+            Some(&photo),
+            Some(&guide.samples),
+            survey,
+        ),
+        ("picc", None) => return Err("--road-source picc needs --picc DIR".into()),
+        _ => crate::roadfit::strips_with_edges(
+            &line,
+            &cloud,
+            Some(&canopy),
+            Some(&photo),
+            Some(&guide.samples),
+            survey.as_ref(),
+        ),
+    };
+    if road_source == "picc" && matches!(a.osm_roads.as_deref(), Some("guide" | "sideroads")) {
+        (joint, _) = osmroads::clamp_mouths(&joint, &guide.ways, &guide.stubs);
+    }
     eprintln!(
         "road-fit: {} stations in {:.1} s; LiDAR counted at {}, photo {}, OSM {}, PICC edges at {} (paired {})",
         used.stations,
@@ -1401,7 +1468,9 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
         used.picc,
         used.picc_pairs
     );
-    let (ec, ej, ef) = (paved::extents(&current), paved::extents(&joint), paved::extents_fitted(&joint));
+    let ec = paved::extents(&current);
+    let ej = if road_source == "picc" { paved::extents_fitted(&joint) } else { paved::extents(&joint) };
+    let ef = paved::extents_fitted(&joint);
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let cell = |v: Option<f64>| v.map_or(String::new(), |v| format!("{v:.3}"));
     let mut text = String::from(
@@ -1420,7 +1489,7 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
         text.push_str(&format!(
             "{:.0},{:.0},{:.2},{:.2},{:.4},{:.4},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}\n",
             c.s,
-            c.s + lo,
+            lo + fitted_to_route(&raw, &line, c.s),
             p[0],
             p[1],
             tangent[0],
@@ -1454,6 +1523,65 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
             osmroads::quantile(&middles, 0.9)
         );
     }
+    Ok(())
+}
+
+fn picc_road_check_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let a = parse(args)?;
+    let route = a.route.ok_or("--route required")?;
+    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
+    let picc_dir = a.picc.ok_or("--picc required")?;
+    let out = a.out.ok_or("--out FILE.csv required")?;
+    let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
+    let lo = (from_km * 1000. - 60.).max(0.);
+    let hi = (to_km * 1000. + 50.).min(full.length());
+    let line = cut(&full, lo, hi);
+    let source = crate::picc::road_edges(&picc_dir)?;
+    let edges = crate::roadfit::RoadEdges::new(&source);
+    let coverage = crate::roadfit::picc_coverage(&line, &edges);
+    let paired = coverage.iter().filter(|sample| sample.pairs > 0).count();
+    let crossed = coverage.iter().filter(|sample| sample.crossings > 0).count();
+    let mut gap_start = None;
+    let mut max_gap: f64 = 0.;
+    for sample in &coverage {
+        if sample.pairs == 0 {
+            gap_start.get_or_insert(sample.s);
+        } else if let Some(start) = gap_start.take() {
+            max_gap = max_gap.max(sample.s - start);
+        }
+    }
+    if let Some(start) = gap_start {
+        max_gap = max_gap.max(line.length() - start);
+    }
+    let mut text = String::from("route_m,line_s,x,y,tx,ty,crossings,pairs\n");
+    for sample in &coverage {
+        let (p, t) = line.sample(sample.s);
+        text.push_str(&format!(
+            "{:.1},{:.1},{:.2},{:.2},{:.4},{:.4},{},{}\n",
+            lo + sample.s,
+            sample.s,
+            p[0],
+            p[1],
+            t[0],
+            t[1],
+            sample.crossings,
+            sample.pairs
+        ));
+    }
+    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))?;
+    eprintln!(
+        "PICC road edges: {} lines; {}/{} stations have crossings, {}/{} have plausible edge pairs ({:.1}%); longest pair-coverage gap {:.0} m",
+        source.len(),
+        crossed,
+        coverage.len(),
+        paired,
+        coverage.len(),
+        100. * paired as f64 / coverage.len().max(1) as f64,
+        max_gap
+    );
     Ok(())
 }
 

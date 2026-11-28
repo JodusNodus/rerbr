@@ -303,6 +303,15 @@ pub fn assist(strips: &[Strip], samples: &[Sample], ways: &[Highway], stubs: &[S
             done.filled += 1;
         }
     }
+    let (out, clamped) = clamp_mouths(&out, ways, stubs);
+    done.clamped = clamped;
+    (out, done)
+}
+
+pub fn clamp_mouths(strips: &[Strip], ways: &[Highway], stubs: &[Stub]) -> (Vec<Strip>, usize) {
+    let n = strips.len();
+    let mut out = strips.to_vec();
+    let mut clamped = 0;
     for stub in stubs {
         let half = ways[stub.way].width.unwrap_or_else(|| default_width(&ways[stub.way])) / 2. + MOUTH_MARGIN;
         let (a, b) = (stub.s - half, stub.s + half);
@@ -325,11 +334,11 @@ pub fn assist(strips: &[Strip], samples: &[Sample], ways: &[Highway], stubs: &[S
             };
             if (lo2, hi2) != (lo, hi) {
                 out[i].edges = Some((lo2, hi2));
-                done.clamped += 1;
+                clamped += 1;
             }
         }
     }
-    (out, done)
+    (out, clamped)
 }
 
 /// OSM's highways near the stage line, matched along it, and the side roads meeting it.

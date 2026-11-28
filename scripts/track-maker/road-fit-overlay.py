@@ -34,7 +34,7 @@ def read_tiles(ortho_dir):
     return tiles
 
 
-def draw_scene(rows, survey, tiles, station, half, scale, title, joint):
+def draw_scene(rows, survey, tiles, station, half, scale, title, candidate):
     centre = min(rows, key=lambda row: abs(float(row["route"]) - station))
     centre_x, centre_y = float(centre["x"]), float(centre["y"])
     size = round(2 * half * scale)
@@ -93,8 +93,8 @@ def draw_scene(rows, survey, tiles, station, half, scale, title, joint):
             if len(points) > 1:
                 draw.line(points, fill=colour, width=3)
 
-    if joint:
-        edge_path("fit_new_lo", "fit_new_hi", (75, 255, 75), (255, 220, 50))
+    if candidate:
+        edge_path("ext_new_lo", "ext_new_hi", (75, 255, 75), (255, 220, 50))
     else:
         edge_path("ext_cur_lo", "ext_cur_hi", (255, 55, 55), (70, 140, 255))
 
@@ -113,7 +113,7 @@ def draw_scene(rows, survey, tiles, station, half, scale, title, joint):
     draw.rectangle((0, 0, size, 42), fill=(0, 0, 0))
     draw.text((8, 5), title, fill=(255, 255, 255))
     legend_y = 25
-    edge_colours = ((75, 255, 75), (255, 220, 50)) if joint else ((255, 55, 55), (70, 140, 255))
+    edge_colours = ((75, 255, 75), (255, 220, 50)) if candidate else ((255, 55, 55), (70, 140, 255))
     for x, colour, label in (
         (8, edge_colours[0], "right edge"),
         (104, edge_colours[1], "left edge"),
@@ -147,7 +147,7 @@ def main():
     draw = ImageDraw.Draw(sheet)
     for index, station in enumerate(args.stations):
         y = index * panel_size
-        for column, title in enumerate((f"Current edges  |  route {station:.0f} m", f"Joint fit  |  route {station:.0f} m")):
+        for column, title in enumerate((f"Current edges  |  route {station:.0f} m", f"Candidate edges  |  route {station:.0f} m")):
             scene = draw_scene(rows, survey, tiles, station, args.half, args.scale, title, column == 1)
             sheet.paste(scene, (column * panel_size, y))
         draw.line((panel_size, y, panel_size, y + panel_size), fill=(255, 255, 255), width=2)

@@ -44,6 +44,7 @@ impl Cloud {
         self.cells.entry(((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64)).or_default().push(p);
     }
 
+    #[cfg(test)]
     pub(crate) fn from_points(points: impl IntoIterator<Item = [f64; 4]>) -> Cloud {
         let mut cloud = Cloud::empty();
         for p in points {
