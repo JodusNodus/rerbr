@@ -79,6 +79,7 @@ impl Cover {
     /// Takes the `w` x `h` RGBA picture (rows from the north) of the `side` metre square from `corner`, of which only the
     /// pixels whose centre lies in `own` (`xmin, ymin, xmax, ymax`: the tile without its margin) count; `wood`, where
     /// given, is the crowns' weight per pixel.
+    #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &mut self,
         rgba: &[u8],
