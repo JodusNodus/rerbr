@@ -2182,6 +2182,36 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .count();
             control.say(&format!("edits: {trimmed} shrubs trimmed by {} entries", a.edits.trims.len()));
         }
+        if input.near_mesh {
+            // A real mesh over the road is moved back, not swapped for cards; what stays cards in the near band is counted by rule.
+            let ground = input.bare.unwrap_or(input.ground);
+            let blocked = |vertices: &[[f64; 3]]| crate::clearing::blocks(vertices, |p| side.probe(p));
+            let away = |p: [f64; 2]| {
+                let (d, i) = nearest(&road_line, p[0], p[1]);
+                let q = road_line.points[i];
+                (d > 1e-6).then(|| [(p[0] - q[0]) / d, (p[1] - q[1]) / d])
+            };
+            let tally = |placed: &[shared_trees::Placed]| {
+                let mut by = [0usize; 3];
+                for p in placed {
+                    let in_band = clearance(&road_line, &shift_line, p.position[0], p.position[1]) <= treeset::ROADSIDE_BAND;
+                    match models.cards_because(p, &blocked).filter(|_| in_band) {
+                        Some(treeset::CardsBecause::CardsOnly) => by[0] += 1,
+                        Some(treeset::CardsBecause::Coarse) => by[1] += 1,
+                        Some(treeset::CardsBecause::Blocked) => by[2] += 1,
+                        None => {}
+                    }
+                }
+                by
+            };
+            let before = tally(&placed);
+            let moved: usize = placed.iter_mut().map(|p| usize::from(models.unblock(p, &away, ground, &blocked))).sum();
+            let after = tally(&placed);
+            control.say(&format!(
+                "near band ({} m): cards by rule [cards-only, coarse trunk, over the road] {before:?} -> {after:?}; {moved} trees moved back to keep their mesh",
+                treeset::ROADSIDE_BAND
+            ));
+        }
         let mut edge_cards = 0;
         for p in placed.iter_mut().filter(|p| p.model.ends_with("~cards") && edge.contains(&[p.position])) {
             treeset::edge_narrow(p);

@@ -881,6 +881,20 @@ pub fn crossed_pair(p: &Prototype) -> Prototype {
     p
 }
 
+/// Why a tree that has a near model is drawn as its cards twin ([`Models::cards_because`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardsBecause {
+    /// Its model is flagged cards-only (a scan too heavy for a near model).
+    CardsOnly,
+    /// Its trunk's triangles are coarse at its size ([`coarse_cards`]).
+    Coarse,
+    /// Its model reaches into what the road keeps clear ([`crate::clearing::blocks`]).
+    Blocked,
+}
+/// A blocked mesh tree moves away from the road in steps of [`UNBLOCK_STEP`] m, at most [`UNBLOCK_STEPS`] of them.
+const UNBLOCK_STEP: f64 = 0.5;
+const UNBLOCK_STEPS: usize = 4;
+
 /// The models a stage's trees are drawn from.
 pub struct Models {
     entries: Vec<Entry>,
@@ -1517,6 +1531,50 @@ impl Models {
         let p = self.prototype(key)?;
         let tree = self.entries.iter().any(|e| (e.key == key || e.cards == key) && e.kind != Kind::Shrub);
         Some(if tree { crossed_pair(p) } else { p.clone() })
+    }
+
+    /// The rule that draws the placed tree `p` as its cards twin although it stands where it could be a mesh (`None`: it
+    /// is not a tree's twin, or none of the three rules holds, i.e. it was out of the near range).
+    pub fn cards_because(&self, p: &Placed, blocks: &dyn Fn(&[[f64; 3]]) -> bool) -> Option<CardsBecause> {
+        let entry = self.entries.iter().find(|e| e.cards == p.model && e.kind != Kind::Shrub)?;
+        let proto = self.prototype(&entry.key)?;
+        if entry.cards_only || proto.cards_only() {
+            Some(CardsBecause::CardsOnly)
+        } else if coarse_cards(entry, p.size, proto) {
+            Some(CardsBecause::Coarse)
+        } else {
+            blocks(&vertices(&Placed { model: &entry.key, ..*p }, proto)).then_some(CardsBecause::Blocked)
+        }
+    }
+
+    /// A tree drawn as cards because its model reached over the road stands as its mesh again if moving its trunk away from
+    /// the road (`away(x, y)`: the plan's unit vector from the road, its ground `ground`) by up to
+    /// [`UNBLOCK_STEPS`] x [`UNBLOCK_STEP`] m clears it. Whether `p` was moved.
+    pub fn unblock<'a>(
+        &'a self,
+        p: &mut Placed<'a>,
+        away: &dyn Fn([f64; 2]) -> Option<[f64; 2]>,
+        ground: &dyn Fn(f64, f64) -> Option<f64>,
+        blocks: &dyn Fn(&[[f64; 3]]) -> bool,
+    ) -> bool {
+        if self.cards_because(p, blocks) != Some(CardsBecause::Blocked) {
+            return false;
+        }
+        let Some(entry) = self.entries.iter().find(|e| e.cards == p.model) else { return false };
+        let Some(proto) = self.prototype(&entry.key) else { return false };
+        let [x, y, z] = p.position;
+        let (Some(dir), Some(base)) = (away([x, y]), ground(x, y)) else { return false };
+        for step in 1..=UNBLOCK_STEPS {
+            let d = step as f64 * UNBLOCK_STEP;
+            let (x, y) = (x + dir[0] * d, y + dir[1] * d);
+            let Some(g) = ground(x, y) else { continue };
+            let moved = Placed { model: &entry.key, position: [x, y, g - (base - z)], ..*p };
+            if !blocks(&vertices(&moved, proto)) {
+                *p = moved;
+                return true;
+            }
+        }
+        false
     }
 
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
