@@ -1955,7 +1955,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 match look {
                     Some((l, _)) => {
                         let tune =
-                            road::Tune { tracks: l.surface.tracks, leaves: l.surface.leaves, grain: l.surface.grain };
+                            road::Tune {
+                tracks: l.surface.tracks,
+                leaves: l.surface.leaves,
+                grain: l.surface.grain,
+                contrast: l.surface.contrast,
+            };
                         (
                             road::texture_long_tuned(
                                 dir,
@@ -1987,7 +1992,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // The look's materials: the road's variants (a light gain over one of two leaf levels' textures) and the paint.
     let mut extra_names = HashMap::<usize, String>::new();
     if let (Some((l, route_from)), Some(dir), Some(target)) = (look, input.road_texture, road_tint) {
-        let tune = road::Tune { tracks: l.surface.tracks, leaves: l.surface.leaves, grain: l.surface.grain };
+        let tune = road::Tune {
+                tracks: l.surface.tracks,
+                leaves: l.surface.leaves,
+                grain: l.surface.grain,
+                contrast: l.surface.contrast,
+            };
         // The normal map (shared by every variant) and the dry sheen, both absent by default.
         let normal_tex = if l.finish.normal > 0. {
             Some(bank.put(road::normal_texture(l.finish.normal), "dds")?)
@@ -2014,7 +2024,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         if !marks.is_empty() {
             let texture = bank.put(road::paint(), "dds")?;
-            materials::section_with(&mut sections, "tm\\paint", &texture, true, &materials::Extras::default());
+            let light = materials::Extras { light: l.finish.paint.map(|g| [g as f32; 2]), ..Default::default() };
+            materials::section_with(&mut sections, "tm\\paint", &texture, true, &light);
             names.push("tm\\paint".to_owned());
             extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
         }

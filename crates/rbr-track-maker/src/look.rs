@@ -21,7 +21,7 @@
 //! - `damp` darkens damp patches (under trees, in hollows) and the wheel tracks there, as translucent overlays
 //!   over the ribbon (drawn only, under the paint);
 //! - `surface` tunes the asphalt itself: `tracks` scales the wheel tracks' darkness (1: as before), `leaves`
-//!   scales the leaves on it, `grain` (0: none) adds fine short-wave grain to the diffuse;
+//!   scales the leaves on it, `grain` (0: none) adds fine short-wave grain to the diffuse, `contrast` (0..1, default 1) keeps that share of the photo's own stones; `finish.paint` is the markings' light gain;
 //! - `finish` adds a normal map (`normal` 0: none) and the dry road sheen (`sheen`: roughness, absent: none) to the
 //!   road's materials. The sheen only shows on opaque draws (the ribbon's alpha edge keeps it translucent), so damp
 //!   roads are darkened in the diffuse; a per-pixel wetness needs renderer work.
@@ -68,11 +68,13 @@ pub struct Surface {
     pub leaves: f64,
     /// Fine short-wave grain in the diffuse (0: none).
     pub grain: f64,
+    /// How much of the photo's own texture is kept (1: all).
+    pub contrast: f64,
 }
 
 impl Default for Surface {
     fn default() -> Self {
-        Surface { tracks: 1., leaves: 1., grain: 0. }
+        Surface { tracks: 1., leaves: 1., grain: 0., contrast: 1. }
     }
 }
 
@@ -83,6 +85,8 @@ pub struct Finish {
     pub normal: f64,
     /// The dry road sheen's roughness (`ReRbrSheen`; `None`: none).
     pub sheen: Option<f64>,
+    /// The paint's light gain (`None`: unlit by the road's gains, full white).
+    pub paint: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -161,12 +165,14 @@ impl Look {
                 tracks: s.get("tracks").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 2.),
                 leaves: s.get("leaves").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 2.),
                 grain: s.get("grain").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
+                contrast: s.get("contrast").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 1.),
             };
         }
         if let Some(f) = json.get("finish") {
             look.finish = Finish {
                 normal: f.get("normal").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
                 sheen: f.get("sheen").and_then(Value::as_f64).map(|s| s.clamp(0.05, 1.)),
+                paint: f.get("paint").and_then(Value::as_f64).map(|s| s.clamp(0.02, 1.)),
             };
         }
         Ok(look)
@@ -436,8 +442,8 @@ mod tests {
         assert!(detail.has_detail());
         assert_eq!((detail.mouths, detail.damp.len()), (0.8, 1));
         assert_eq!(detail.damp[0], Damp { from: 0., to: 10., strength: 0.7 });
-        assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6 });
-        assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5) });
+        assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6, contrast: 1. });
+        assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5), paint: None });
         assert!(Look::parse(r#"{"damp":[{"from":5,"to":1}]}"#).is_err());
     }
 
