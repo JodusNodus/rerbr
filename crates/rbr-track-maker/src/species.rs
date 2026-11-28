@@ -17,7 +17,7 @@ pub const GRADE_CONIFER: [f32; 3] = [0.22, 0.22, 0.17];
 /// the open trees take a lower grade and the wood its former brightness).
 const SHADE: [f32; 3] = [0.88, 0.86, 0.85];
 /// Trees with at least this many neighbours (`stand_density`) stand in a wood: the tall narrow forms.
-const WOOD_NEIGHBOURS: usize = 6;
+pub(crate) const WOOD_NEIGHBOURS: usize = 6;
 /// The most a crown's width departs from the model's at the tree's height.
 const WIDTH_RANGE: (f64, f64) = (0.6, 1.5);
 const WIDTH_JITTER: f64 = 0.05;
