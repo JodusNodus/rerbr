@@ -454,8 +454,10 @@ mod tests {
         assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6, contrast: 1. });
         assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5), paint: None });
         assert!(Look::parse(r#"{"damp":[{"from":5,"to":1}]}"#).is_err());
-        let fixed = Look::parse(r#"{"albedo":[0.5,0.55,0.6],"surface":{"contrast":0.5},"finish":{"paint":0.3}}"#).unwrap();
-        assert_eq!((fixed.albedo, fixed.surface.contrast, fixed.finish.paint), (Some([0.5, 0.55, 0.6]), 0.5, Some(0.3)));
+        let fixed =
+            Look::parse(r#"{"albedo":[0.5,0.55,0.6],"surface":{"contrast":0.5},"finish":{"paint":0.3}}"#).unwrap();
+        let got = (fixed.albedo, fixed.surface.contrast, fixed.finish.paint);
+        assert_eq!(got, (Some([0.5, 0.55, 0.6]), 0.5, Some(0.3)));
         assert_eq!(look.albedo, None);
         assert!(Look::parse(r#"{"albedo":[0.5]}"#).is_err());
     }
