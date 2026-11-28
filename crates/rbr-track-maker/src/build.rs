@@ -1945,9 +1945,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for (m, colour) in colours.into_iter().enumerate().take(if deck_drawn.is_empty() { 2 } else { 3 }) {
         let (file, transparent) = match (m, input.road_texture) {
             (0, Some(dir)) => {
-                let measured =
-                    input.ground_image.and_then(|(image, _)| road_colour(&line, image, options.near_per_pixel));
-                let seen = measured.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
+                let seen = look
+                    .and_then(|(l, _)| l.albedo)
+                    .or_else(|| {
+                        input.ground_image.and_then(|(image, _)| road_colour(&line, image, options.near_per_pixel))
+                    })
+                    .unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
                 let tint = look.map_or([1.; 3], |l| l.0.tint);
                 let target = [0, 1, 2].map(|k| seen[k] * road::DAMP * ROAD_GAIN * tint[k]);
                 control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));

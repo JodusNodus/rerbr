@@ -10,7 +10,7 @@
 //!   "surface": { "tracks": 0.5, "leaves": 0.5, "grain": 0.6 },
 //!   "finish": { "normal": 1.0, "sheen": 0.5 } }
 //! ```
-//! `tint` multiplies the road texture's colour; a section's `gain` is the light the road takes there (`ReRbrLight`,
+//! `tint` multiplies the road texture's colour; `albedo` (3 numbers, optional) is the road's colour in the imagery taken in place of the one measured along the route (which differs between a piece and the stage, so the gains below would not carry over); a section's `gain` is the light the road takes there (`ReRbrLight`,
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
 //! centre line (`style` dashed, the default, or solid); `width` in metres overrides the line's width. Drawn only: no collision, no surface ids.
@@ -92,6 +92,8 @@ pub struct Finish {
 #[derive(Debug, Clone, Default)]
 pub struct Look {
     pub tint: [f32; 3],
+    /// The road's colour in the imagery, fixed (`None`: measured along the route, which differs from piece to piece).
+    pub albedo: Option<[f32; 3]>,
     pub sections: Vec<Section>,
     pub markings: Vec<Marking>,
     /// Dirt aprons at the side-road and track mouths (0: none), found at build time.
@@ -129,6 +131,13 @@ impl Look {
                 return Err("tint needs 3 numbers".into());
             }
             look.tint = [t[0] as f32, t[1] as f32, t[2] as f32];
+        }
+        if let Some(a) = json.get("albedo").and_then(Value::as_array) {
+            let a: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
+            if a.len() != 3 {
+                return Err("albedo needs 3 numbers".into());
+            }
+            look.albedo = Some([a[0] as f32, a[1] as f32, a[2] as f32].map(|c| c.clamp(0.05, 1.)));
         }
         for v in json.get("sections").and_then(Value::as_array).into_iter().flatten() {
             let (from, to) = range(v)?;
@@ -445,6 +454,10 @@ mod tests {
         assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6, contrast: 1. });
         assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5), paint: None });
         assert!(Look::parse(r#"{"damp":[{"from":5,"to":1}]}"#).is_err());
+        let fixed = Look::parse(r#"{"albedo":[0.5,0.55,0.6],"surface":{"contrast":0.5},"finish":{"paint":0.3}}"#).unwrap();
+        assert_eq!((fixed.albedo, fixed.surface.contrast, fixed.finish.paint), (Some([0.5, 0.55, 0.6]), 0.5, Some(0.3)));
+        assert_eq!(look.albedo, None);
+        assert!(Look::parse(r#"{"albedo":[0.5]}"#).is_err());
     }
 
     #[test]
@@ -459,6 +472,7 @@ mod tests {
         let shift = Line { width: vec![0.; 41], ..line.clone() };
         let look = Look {
             tint: [1.; 3],
+            albedo: None,
             sections: vec![],
             mouths: 0.,
             damp: vec![],
