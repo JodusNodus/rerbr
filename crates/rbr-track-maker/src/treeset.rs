@@ -2118,7 +2118,8 @@ impl TreeSet {
                 let name = bush_name(&key, &e.tag);
                 let bush_key = format!("{name}#ts{cls}");
                 let path = manifest_gltf(&self.base, &e.folder)?;
-                let stamp = format!("{} shrub{cls}{} upz{}", cache_key(&path)?, e.tag, e.up_z);
+                let grade = e.grade.unwrap_or_else(|| set.grade(&key, &e.tag));
+                let stamp = format!("{} shrub{cls}{} upz{} grade{grade:?}", cache_key(&path)?, e.tag, e.up_z);
                 if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
                     models.add(Kind::Shrub, &name, desaturated(p));
                     continue;
@@ -2148,7 +2149,6 @@ impl TreeSet {
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
                     .ok_or_else(|| format!("{} has no extent", path.display()))?;
                 let name = bush_name(&key, &e.tag);
-                let grade = e.grade.unwrap_or_else(|| set.grade(&key, &e.tag));
                 let p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, rows, look, log)?;
                 models.add(Kind::Shrub, &name, desaturated(p));
             }
