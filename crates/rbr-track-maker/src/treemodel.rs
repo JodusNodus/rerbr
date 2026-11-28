@@ -75,10 +75,11 @@ pub const DETAIL_TRUNK: usize = 3000;
 /// The detailed method's quads overlap, so crowns read solid where the card's are dense.
 /// (Each quad pictures a wider window than its footprint: every point of the crown is covered by several quads.)
 pub const DETAIL_REACH: f32 = 2.0;
-/// The mesh method's budgets: decimated solids with bark, decimated leaf cards with cut-outs (about 20 k triangles a
-/// prototype; low-poly showcase models keep most of their geometry, scans thin to this).
-pub const MESH_TRUNK: usize = 8000;
-pub const MESH_FOLIAGE: usize = 12000;
+/// The mesh method's budgets: decimated solids with bark, decimated leaf cards with cut-outs (about 45 k triangles a
+/// prototype; low-poly showcase models keep all of their geometry, scans thin to this; foliage capped so disjoint quads
+/// stay within 16-bit indices). Budgets lifted per the brief: performance doesn't matter, realism does.
+pub const MESH_TRUNK: usize = 15000;
+pub const MESH_FOLIAGE: usize = 30000;
 /// Side of a cluster's tile in the atlas, texels, and the border of it that is only filler against mip bleed.
 const TILE: u32 = 32;
 const BORDER: u32 = 2;
@@ -411,8 +412,12 @@ fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize) -> Optio
         let (col, row) = tiles[n];
         let mut used = HashMap::<u32, u16>::new();
         // Quads (two triangles) kept or dropped together where the count allows; the last odd triangle alone.
+        // Stops before 16-bit indices would overflow (disjoint quads: 2 vertices a triangle).
         let mut tri_at = 0;
         while tri_at < tris {
+            if positions.len() >= 60_000 {
+                break;
+            }
             let take = (tris - tri_at).min(2);
             let keep = fraction >= 1.
                 || (hash(((pi as u64) << 32) | (tri_at / 2) as u64) >> 16 & 0xFFFF) as f64 / 65_536. < fraction;

@@ -186,9 +186,9 @@ pub const SHRUB_HEIGHT_GAIN: f64 = 1.3;
 pub const SHRUB_MAX_HEIGHT: f64 = 3.2;
 /// The most a hash changes a tree's width, either way.
 const WIDTH_JITTER: f64 = 0.05;
-/// The mesh near models' range (`--near-mesh`): drawn out to 60 m, so fewer foreground trees are cards; the default
-/// 40 m minimum stands without the flag (the writer's [`shared::TREE_MODEL_RANGE`]).
-pub const MESH_RANGE: (f64, f64) = (60., 100.);
+/// The mesh near models' range (`--near-mesh`): drawn out to 100 m, so the foreground is models, not cards; the default
+/// 40 m minimum stands without the flag (the writer's [`shared::TREE_MODEL_RANGE`]). Budgets lifted per the brief.
+pub const MESH_RANGE: (f64, f64) = (100., 100.);
 /// Vertices in a part: indices are 16 bits.
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
