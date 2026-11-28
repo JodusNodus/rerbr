@@ -903,9 +903,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             Some(props::Input { nodes, ..hand })
         }
     };
-    // The props index opens whenever props are drawn (not only for the edits' model props): hand-listed log stacks
-    // and marker posts take the fit models when it has them, and the listed rails and wooden poles their textures.
-    // Without the index everything stays procedural and the build is byte-identical.
+    // The props index is the opt-in: it opens whenever props are drawn (not only for the edits' model props).
+    // Hand-listed log stacks and marker posts take the fit models when it has them, the listed rails and wooden
+    // poles their textures, and the `signs-be` folder beside the index its faces. Without the index everything
+    // stays procedural and the build is byte-identical. Edits model props still need the index: they fail hard.
     let model_placed = edits.as_ref().map(|(_, e)| crate::edits::models(e)).unwrap_or_default();
     let model_library = match model_placed.is_empty() && props_input.is_none() {
         true => None,
@@ -928,12 +929,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             }
         }
     };
-    // Belgian sign faces (`--sign-faces` DIR, else `$RBR_SIGNS_BE`, else `signs-be` beside `--tree-models`): without
-    // the folder the plates stay flat.
-    let faces_dir = a.sign_faces.clone().or_else(|| {
-        std::env::var_os("RBR_SIGNS_BE")
-            .map(PathBuf::from)
-            .or_else(|| a.tree_models.as_deref().and_then(Path::parent).map(|p| p.join("signs-be")))
+    // Belgian sign faces: explicit `--sign-faces` DIR or `$RBR_SIGNS_BE` always, else the `signs-be` folder beside
+    // the index (so faces stay off without the opt-in and the default build is byte-identical).
+    let faces_dir = a.sign_faces.clone().or_else(|| std::env::var_os("RBR_SIGNS_BE").map(PathBuf::from)).or_else(|| {
+        model_library.as_ref().and(
+            a.tree_models
+                .as_deref()
+                .and_then(Path::parent)
+                .map(|p| p.join("signs-be")),
+        )
     });
     let sign_faces = match faces_dir {
         None => None,
