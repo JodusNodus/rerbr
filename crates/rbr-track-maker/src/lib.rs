@@ -41,6 +41,7 @@ pub mod leaffall;
 pub mod lidar;
 pub mod lines;
 pub mod litter;
+pub mod meadow;
 pub mod locate;
 pub mod look;
 pub mod ortho;
