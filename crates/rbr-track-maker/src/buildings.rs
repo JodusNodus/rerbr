@@ -432,6 +432,163 @@ pub fn second_material(surface: Surface) -> bool {
     matches!(surface, Surface::Render | Surface::Timber)
 }
 
+/// House and barn styles for [`Context::detail`] (`--building-detail`): picked from the OSM tag, the footprint's
+/// size, the LiDAR's roof (form, wall height) and the ortho's roof colour, so villages read as schist farmhouses,
+/// brick houses, render and barns rather than one hash of wall colours. Hand edits ([`styled`]) still win.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Facade {
+    /// Dark schist or stone walls, pale stone surrounds, white or dark frames, small panes.
+    Schist,
+    /// Stone walls, red-brick surrounds.
+    StoneBrick,
+    /// Red-brick walls (terracotta roofs), white frames, no surrounds.
+    Brick,
+    /// White plastered walls, dark frames.
+    RenderWhite,
+    /// Cream plastered walls, dark frames.
+    RenderCream,
+    /// Slate courses hung on the walls, white frames.
+    SlateHung,
+    /// Boarded barn with an arched door and a small loft window.
+    TimberBarn,
+    /// Clad shed or garage with a rectangular gate.
+    MetalShed,
+}
+
+/// The extra facade detail `--building-detail` draws; `None` is the old look, byte for byte.
+pub struct Detail {
+    facade: Facade,
+    /// Wall colour index (stone, brick or render styles); sheds take `shed_wall` instead.
+    wall: usize,
+    /// Cladding swatch index for sheds (`None` keeps the old hash).
+    shed_wall: Option<usize>,
+    /// Window frame swatch.
+    frame: usize,
+    /// Surround swatch round windows and house doors (`None` for none).
+    surround: Option<usize>,
+    /// Window pane width and height, metres (schist farmhouses have small deep windows).
+    win: (f64, f64),
+    /// Shutter swatch beside ground-floor windows (`None` for none).
+    shutter: Option<usize>,
+    /// A small high loft window on a barn's longest wall.
+    loft: bool,
+    /// An arched barn door rather than the rectangular gate.
+    arched: bool,
+    /// One gabled dormer on the roof.
+    dormer: bool,
+}
+
+/// OSM barn classes: boarded, with an arched door under `--building-detail`.
+fn is_barn_class(class: Option<&str>) -> bool {
+    matches!(
+        class,
+        Some("barn" | "stable" | "cowshed" | "farm_auxiliary" | "riding_hall" | "silo" | "greenhouse")
+    )
+}
+
+/// OSM classes drawn as clad sheds or garages with a rectangular gate.
+fn is_metal_class(class: Option<&str>) -> bool {
+    matches!(
+        class,
+        Some(
+            "garage" | "garages" | "carport" | "hangar" | "warehouse" | "industrial" | "service"
+                | "storage_tank" | "bunker"
+        )
+    )
+}
+
+/// Dark schist wall colours (indices of [`WALLS`]).
+const SCHIST: [usize; 5] = [3, 7, 8, 11, 21];
+
+impl Detail {
+    /// Picks the style: barns by tag, brick by terracotta roofs, render for small cottages, slate-hung walls
+    /// on some slate-roofed houses, schist and red-surround stone otherwise; `pick` is the id hash the old
+    /// colours use, so neighbours still vary.
+    fn pick(f: &Footprint, house: bool, tile: bool, k: f64, wall_h: f64, pick: u32) -> Detail {
+        let area = area(&f.ring).abs();
+        if !house {
+            let facade = if is_barn_class(f.class.as_deref()) {
+                Facade::TimberBarn
+            } else if is_metal_class(f.class.as_deref()) || area > 350. {
+                Facade::MetalShed
+            } else if pick % 3 == 2 {
+                Facade::TimberBarn
+            } else {
+                Facade::MetalShed
+            };
+            return Detail {
+                facade,
+                wall: 0,
+                // Boarded barns take the brown boards, clad sheds the grey or dark grey.
+                shed_wall: Some(match facade {
+                    Facade::TimberBarn => 2,
+                    _ => [1, 4][pick as usize % 2],
+                }),
+                frame: SWATCH_FRAME,
+                surround: None,
+                win: (0.6, 0.8),
+                shutter: None,
+                loft: facade == Facade::TimberBarn,
+                arched: facade == Facade::TimberBarn,
+                dormer: false,
+            };
+        }
+        let facade = if tile {
+            Facade::Brick
+        } else if area < 60. || (area < 80. && wall_h < 3.4) {
+            [Facade::RenderWhite, Facade::RenderCream][pick as usize % 2]
+        } else {
+            match pick % 8 {
+                0 | 1 | 5 => Facade::Schist,
+                2 | 6 => Facade::StoneBrick,
+                3 => Facade::RenderWhite,
+                4 => Facade::RenderCream,
+                _ if k > 0. => Facade::SlateHung,
+                _ => Facade::Brick,
+            }
+        };
+        let tall = wall_h >= 7.;
+        let facade = match (facade, tall) {
+            // Tall farmhouses are stone, not render.
+            (Facade::RenderWhite | Facade::RenderCream, true) => Facade::Schist,
+            (f, _) => f,
+        };
+        let (wall, frame, surround, win, shutter) = match facade {
+            Facade::Schist => (
+                SCHIST[pick as usize % SCHIST.len()],
+                [SWATCH_FRAME, SWATCH_FRAME_GREY, SWATCH_FRAME_BROWN][pick as usize % 3],
+                Some(SWATCH_SURROUND),
+                (0.8, 1.15),
+                None,
+            ),
+            Facade::StoneBrick => (
+                SCHIST[(pick / 3) as usize % SCHIST.len()],
+                [SWATCH_FRAME, SWATCH_FRAME_BROWN][pick as usize % 2],
+                Some(SWATCH_SURROUND_RED),
+                (0.8, 1.15),
+                None,
+            ),
+            Facade::Brick => (15, SWATCH_FRAME, None, FRAME, Some(SWATCH_SHUTTER_GREEN)),
+            Facade::RenderWhite => (19, SWATCH_FRAME_BROWN, None, FRAME, Some(SWATCH_SHUTTER_GREEN)),
+            Facade::RenderCream => (9, SWATCH_FRAME_BROWN, None, FRAME, Some(SWATCH_SHUTTER_GREEN)),
+            Facade::SlateHung => (0, SWATCH_FRAME, None, (0.9, 1.25), None),
+            _ => (0, SWATCH_FRAME, None, FRAME, None),
+        };
+        Detail {
+            facade,
+            wall,
+            shed_wall: None,
+            frame,
+            surround,
+            win,
+            shutter,
+            loft: false,
+            arched: false,
+            dormer: k > 0. && pick.is_multiple_of(3),
+        }
+    }
+}
+
 /// Sheds and barns, not houses: by OSM's `building` value, else by size (`yes` is most of them: under 20 m2 or over
 /// 350 m2 is a shed, a barn or a hall); a cluster the point cloud shows is a shed.
 fn is_shed(f: &Footprint) -> bool {
@@ -498,7 +655,14 @@ fn ring_area(ring: &[V]) -> f64 {
 }
 
 /// A chimney on the ridge a quarter of its length from one end (the end by the ring's first corner), in the wall's colour.
-fn chimney(ring: &[V], shape: &Shape, uv_wall: [f32; 2], out: &mut Vec<Triangle>, layers: &mut Vec<Corners>) {
+fn chimney(
+    ring: &[V],
+    shape: &Shape,
+    uv_wall: [f32; 2],
+    out: &mut Vec<Triangle>,
+    layers: &mut Vec<Corners>,
+    pot: bool,
+) {
     let along = [shape.n[1], -shape.n[0]];
     let t: Vec<f64> =
         ring.iter().map(|p| (p[0] - shape.centre[0]) * along[0] + (p[1] - shape.centre[1]) * along[1]).collect();
@@ -530,9 +694,205 @@ fn chimney(ring: &[V], shape: &Shape, uv_wall: [f32; 2], out: &mut Vec<Triangle>
     let q = [corner(-h, -h, z1), corner(-h, h, z1), corner(h, h, z1), corner(h, -h, z1)];
     out.extend(quad(q, [uv_wall; 4], [0., 0., 1.], None));
     layers.extend(quad_layers(q, [[0.; 2]; 4], [0., 0., 1.], Surface::Stone));
+    if pot {
+        // A clay pot on the cap: four tapered sides, in the brick-red swatch.
+        let (pw, ph) = (0.16, 0.35);
+        for (oa, ob) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+            let side = |a: f64, top: bool| {
+                let w = if top { pw * 0.8 } else { pw };
+                let z = if top { z1 + ph } else { z1 };
+                corner(oa * w + -ob * a, ob * w + oa * a, z)
+            };
+            let q = [side(-pw, false), side(-pw, true), side(pw, true), side(pw, false)];
+            let outward = [along[0] * oa + shape.n[0] * ob, along[1] * oa + shape.n[1] * ob, 0.];
+            out.extend(quad(q, [swatch(SWATCH_SURROUND_RED); 4], outward, None));
+            layers.extend(quad_layers(q, [[0.; 2]; 4], outward, Surface::Stone));
+        }
+    }
+}
+
+/// A triangle with its winding set against `outward`, like [`quad`] does for quads.
+fn tri_outward(pos: [P; 3], uv: [f32; 2], outward: P) -> Triangle {
+    let mut n = cross3(sub(pos[1], pos[0]), sub(pos[2], pos[0]));
+    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
+    n = n.map(|v| v / l);
+    let flip = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] > 0.;
+    let pos = if flip { [pos[0], pos[2], pos[1]] } else { pos };
+    let l = (outward[0] * outward[0] + outward[1] * outward[1] + outward[2] * outward[2]).sqrt().max(1e-12);
+    Triangle {
+        pos,
+        uv: [uv; 3],
+        normal: [outward.map(|v| (v / l) as f32); 3],
+        material: None,
+    }
+}
+
+/// A stable hash of the footprint in 0..1 (same every build) for dormer sides and velux offsets.
+fn hash01(ring: &[V]) -> f64 {
+    ((ring[0][0] * 12.9898 + ring[0][1] * 78.233).sin() * 43758.5453).fract().abs()
+}
+
+/// Roof furniture for `--building-detail`: one gabled dormer tucked under the ridge (a third of the houses) and a
+/// roof window lying on each slope that fits one, as the video's velux show.
+#[allow(clippy::too_many_arguments)]
+fn roof_furniture(
+    ring: &[V],
+    shape: &Shape,
+    det: &Detail,
+    uv_wall: [f32; 2],
+    uv_roof: [f32; 2],
+    roof_surface: Surface,
+    roof: &mut Vec<Triangle>,
+    roof_layers: &mut Vec<Corners>,
+    windows: &mut Vec<Triangle>,
+    window_layers: &mut Vec<Corners>,
+) {
+    let along = [shape.n[1], -shape.n[0]];
+    let t_of = |p: V| (p[0] - shape.centre[0]) * along[0] + (p[1] - shape.centre[1]) * along[1];
+    let (t_lo, t_hi) =
+        ring.iter().map(|&p| t_of(p)).fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t), b.max(t)));
+    if t_hi - t_lo < 3. {
+        return;
+    }
+    let plan = |t: f64, dd: f64| {
+        [
+            shape.centre[0] + along[0] * t + shape.n[0] * (dd + shape.c),
+            shape.centre[1] + along[1] * t + shape.n[1] * (dd + shape.c),
+        ]
+    };
+    let h = hash01(ring);
+    let (mut dormer_t, mut dormer_s) = (f64::NAN, 0.);
+    if det.dormer {
+        dormer_s = if h < 0.5 { 1. } else { -1. };
+        let reach = ring.iter().map(|&p| dormer_s * shape.d(p)).fold(0., f64::max);
+        let q = reach * 0.55;
+        let t_d = ((t_lo + t_hi) / 2. + (h - 0.25) * (t_hi - t_lo - 2. * DORMER.0).max(0.))
+            .clamp(t_lo + DORMER.0 / 2. + 0.05, t_hi - DORMER.0 / 2. - 0.05);
+        let z_base = shape.top - shape.k * q - 0.2;
+        // The front stays under the ridge: shorter on shallow roofs.
+        let z_top = (z_base + DORMER.1).min(shape.top - 0.2);
+        if reach >= 3.2 && z_top - z_base >= 0.9 {
+            dormer_t = t_d;
+            let f0 = plan(t_d, dormer_s * q);
+            let outward = [shape.n[0] * dormer_s, shape.n[1] * dormer_s, 0.];
+            let at = |dt: f64, z: f64| {
+                [f0[0] + along[0] * dt + outward[0] * 0.03, f0[1] + along[1] * dt + outward[1] * 0.03, z]
+            };
+            let w = DORMER.0 / 2.;
+            let front = [at(-w, z_base), at(-w, z_top), at(w, z_top), at(w, z_base)];
+            windows.extend(quad(front, [swatch(det.frame); 4], outward, None));
+            window_layers.extend(quad_layers(front, [[0.; 2]; 4], outward, Surface::Stone));
+            let glass = [at(-w + 0.08, z_base + 0.08), at(-w + 0.08, z_top - 0.08), at(w - 0.08, z_top - 0.08), at(w - 0.08, z_base + 0.08)]
+                .map(|p| [p[0] + outward[0] * 0.02, p[1] + outward[1] * 0.02, p[2]]);
+            windows.extend(quad(glass, [swatch(SWATCH_GLASS); 4], outward, None));
+            window_layers.extend(quad_layers(glass, [[0.; 2]; 4], outward, Surface::Stone));
+            // Cheeks back upslope and a cap sloping down to the roof.
+            for side in [-1., 1.] {
+                let back = plan(t_d + side * w, dormer_s * (q - DORMER.2));
+                let zb = shape.z(back);
+                let fb = [f0[0] + along[0] * side * w, f0[1] + along[1] * side * w, z_base];
+                let ft = [fb[0], fb[1], z_top];
+                let bt = [back[0], back[1], zb.min(z_top) + 0.05];
+                let bb = [back[0], back[1], zb - 0.3];
+                let outward = [along[0] * side, along[1] * side, 0.];
+                windows.extend(quad([fb, ft, bt, bb], [uv_wall; 4], outward, None));
+                window_layers.extend(quad_layers([fb, ft, bt, bb], [[0.; 2]; 4], outward, Surface::Stone));
+            }
+            let back_c = plan(t_d, dormer_s * (q - DORMER.2));
+            let zb = shape.z(back_c).min(z_top) + 0.05;
+            let cap = [
+                [f0[0] + along[0] * w, f0[1] + along[1] * w, z_top],
+                [f0[0] - along[0] * w, f0[1] - along[1] * w, z_top],
+                [back_c[0] - along[0] * w, back_c[1] - along[1] * w, zb],
+                [back_c[0] + along[0] * w, back_c[1] + along[1] * w, zb],
+            ];
+            let outward = [dormer_s * shape.k * shape.n[0], dormer_s * shape.k * shape.n[1], 1.];
+            roof.extend(quad(cap, [uv_roof; 4], outward, None));
+            roof_layers.extend(quad_layers(cap, [[0.; 2]; 4], outward, roof_surface));
+        }
+    }
+    for s in [1., -1.] {
+        let reach = ring.iter().map(|&p| s * shape.d(p)).fold(0., f64::max);
+        if reach < 3.5 {
+            continue;
+        }
+        let mut t_v = t_lo + 1.2 + ((h * 7.13 + if s > 0. { 0.31 } else { 0.77 }) % 1.) * (t_hi - t_lo - 2.4).max(0.5);
+        if dormer_s == s && (t_v - dormer_t).abs() < 2. {
+            t_v += 2.2;
+            if t_v > t_hi - 1. {
+                continue;
+            }
+        }
+        let q = reach * 0.5;
+        let outward = [s * shape.k * shape.n[0], s * shape.k * shape.n[1], 1.];
+        let (a, b) = (VELUX.0 / 2., VELUX.1 / 2.);
+        for (da, db, lift, sw) in [(a, b, 0.03, det.frame), (a - 0.1, b - 0.1, 0.06, SWATCH_GLASS)] {
+            let corner = |sa: f64, sb: f64| {
+                let p = plan(t_v + sa * da, s * (q + sb * db));
+                [p[0], p[1], shape.z(p) + lift]
+            };
+            let qd = [corner(-1., -1.), corner(-1., 1.), corner(1., 1.), corner(1., -1.)];
+            windows.extend(quad(qd, [swatch(sw); 4], outward, None));
+            window_layers.extend(quad_layers(qd, [[0.; 2]; 4], outward, Surface::Stone));
+        }
+    }
+}
+
+/// Verge trim for `--building-detail`: bargeboards up each gable's rake to the peak and a fascia under each eave's
+/// edge, in the frame colour.
+fn verge_trim(ring: &[V], shape: &Shape, eave: &[V], frame: usize, out: &mut Vec<Triangle>, layers: &mut Vec<Corners>) {
+    let along = [shape.n[1], -shape.n[0]];
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if len < 1e-9 {
+            continue;
+        }
+        let nrm = [(b[1] - a[1]) / len, (a[0] - b[0]) / len];
+        let off = [nrm[0] * BARGE.1, nrm[1] * BARGE.1];
+        let uv = [swatch(frame); 4];
+        if (nrm[0] * along[0] + nrm[1] * along[1]).abs() > 0.5 {
+            // A gable end: boards from each wall top up the rake to the peak.
+            let (da, db) = (shape.d(a), shape.d(b));
+            let peak = if da * db < 0. {
+                let t = da / (da - db);
+                ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], shape.top)
+            } else if shape.z(a) > shape.z(b) {
+                (a, shape.z(a))
+            } else {
+                (b, shape.z(b))
+            };
+            for e in [a, b] {
+                let ze = shape.z(e);
+                let q = [
+                    [e[0] + off[0], e[1] + off[1], ze + 0.05],
+                    [peak.0[0] + off[0], peak.0[1] + off[1], peak.1 + 0.05],
+                    [peak.0[0] + off[0], peak.0[1] + off[1], peak.1 + 0.05 - BARGE.0],
+                    [e[0] + off[0], e[1] + off[1], ze + 0.05 - BARGE.0],
+                ];
+                out.extend(quad(q, uv, [nrm[0], nrm[1], 0.], None));
+                layers.extend(quad_layers(q, [[0.; 2]; 4], [nrm[0], nrm[1], 0.], Surface::Stone));
+            }
+        } else {
+            // An eave wall: a fascia under the overhang's edge.
+            let (ea, eb) = (eave[i], eave[(i + 1) % n]);
+            let za = shape.z(ea);
+            let zb = shape.z(eb);
+            let q = [
+                [ea[0] + off[0], ea[1] + off[1], za],
+                [eb[0] + off[0], eb[1] + off[1], zb],
+                [eb[0] + off[0], eb[1] + off[1], zb - FASCIA],
+                [ea[0] + off[0], ea[1] + off[1], za - FASCIA],
+            ];
+            out.extend(quad(q, uv, [nrm[0], nrm[1], 0.], None));
+            layers.extend(quad_layers(q, [[0.; 2]; 4], [nrm[0], nrm[1], 0.], Surface::Stone));
+        }
+    }
 }
 
 /// The walls and roof of `ring` under `shape`; `None` when the ground is missing under it.
+/// `det` ([`Detail`]) is the `--building-detail` look; `None` is the old look, byte for byte.
 #[allow(clippy::too_many_arguments)]
 fn mesh(
     ring: &[V],
@@ -546,11 +906,18 @@ fn mesh(
     surround: bool,
     frame: usize,
     grain: f32,
+    det: Option<&Detail>,
 ) -> Option<Mesh> {
     let mut windows = Vec::new();
     let mut window_layers = Vec::new();
     let mut walls = Vec::new();
     let mut wall_layers = Vec::new();
+    // The detail look's pane size, frame and surround; otherwise the old ones.
+    let (frame, surround_sw) = match det {
+        Some(d) => (d.frame, d.surround),
+        None => (frame, surround.then_some(SWATCH_SURROUND)),
+    };
+    let (win_w, win_h) = det.map_or(FRAME, |d| d.win);
     let n = ring.len();
     // The door goes on the longest wall.
     let door_wall = (0..n)
@@ -613,7 +980,7 @@ fn mesh(
                     let (bottom, tall, half) = if ground_door {
                         (g, DOOR.1, DOOR.0 / 2.)
                     } else {
-                        (g + SILL + FLOOR * floor as f64, FRAME.1, FRAME.0 / 2.)
+                        (g + SILL + FLOOR * floor as f64, win_h, win_w / 2.)
                     };
                     if bottom + tall + 0.3 >= shape.z(c) {
                         break;
@@ -621,9 +988,14 @@ fn mesh(
                     let (inner, fill) = if ground_door { (SWATCH_DOOR, 0.15) } else { (SWATCH_GLASS, 0.1) };
                     let leaf = if ground_door { SWATCH_FRAME_BROWN } else { frame };
                     let mut parts = vec![(half, tall, 0., leaf), (half - 0.1, tall - fill - 0.1, fill, inner)];
-                    if surround && !ground_door {
-                        // Pale stone round the opening, as the schist houses have.
-                        parts.insert(0, (half + SURROUND, tall + 2. * SURROUND, -SURROUND, SWATCH_SURROUND));
+                    if !ground_door {
+                        if let Some(sw) = surround_sw {
+                            // Stone or brick round the opening, coloured by the style.
+                            parts.insert(0, (half + SURROUND, tall + 2. * SURROUND, -SURROUND, sw));
+                        }
+                    } else if let Some(sw) = det.and_then(|d| d.surround) {
+                        // The house door gets the style's surround too.
+                        parts.insert(0, (half + SURROUND, tall + 2. * SURROUND, -SURROUND, sw));
                     }
                     for (half, height, lift, swatch_uv) in parts {
                         let off = 0.03 + lift * 0.1;
@@ -664,6 +1036,32 @@ fn mesh(
                             windows.extend(quad(q, uv, outward, None));
                             window_layers.extend(quad_layers(q, [[0.; 2]; 4], outward, Surface::Stone));
                         }
+                        if let Some(sh) = det.and_then(|d| d.shutter).filter(|_| floor == 0) {
+                            // Shutters each side of a ground-floor opening, where the wall has room.
+                            let w = 0.45;
+                            let z1 = bottom + tall;
+                            if s - half - w - 0.1 > 0. && s + half + w + 0.1 < len {
+                                for side in [-1., 1.] {
+                                    let (s0, s1) = (side * (half + 0.06), side * (half + 0.06 + w));
+                                    let q = [at(s0, 0.035, bottom), at(s0, 0.035, z1), at(s1, 0.035, z1), at(s1, 0.035, bottom)];
+                                    windows.extend(quad(q, [swatch(sh); 4], out, None));
+                                    window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
+                                }
+                            }
+                        }
+                    } else if det.is_some() {
+                        // A step slab before a house door, in the pale stone swatch.
+                        let at = |s: f64, o: f64, z: f64| {
+                            [c[0] + dir[0] * s + nrm[0] * o, c[1] + dir[1] * s + nrm[1] * o, z]
+                        };
+                        let uv = [swatch(SWATCH_SURROUND); 4];
+                        let w = half + 0.15;
+                        let slab = [at(-w, 0.03, g + 0.1), at(-w, 0.4, g + 0.1), at(w, 0.4, g + 0.1), at(w, 0.03, g + 0.1)];
+                        let face = [at(-w, 0.4, g - 0.1), at(-w, 0.4, g + 0.1), at(w, 0.4, g + 0.1), at(w, 0.4, g - 0.1)];
+                        for (q, outward) in [(slab, [0., 0., 1.]), (face, out)] {
+                            windows.extend(quad(q, uv, outward, None));
+                            window_layers.extend(quad_layers(q, [[0.; 2]; 4], outward, Surface::Stone));
+                        }
                     }
                     floor += 1;
                 }
@@ -679,11 +1077,58 @@ fn mesh(
             let dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
             let out = [b[1] - a[1], a[0] - b[0], 0.];
             let nrm = [out[0] / len, out[1] / len];
-            let at = |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * 0.04, c[1] + dir[1] * t + nrm[1] * 0.04, z];
-            let half = GATE.0 / 2.;
-            let q = [at(-half, g), at(-half, g + GATE.1), at(half, g + GATE.1), at(half, g)];
-            windows.extend(quad(q, [swatch(SWATCH_GATE); 4], out, None));
-            window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
+            let arched = det.is_some_and(|d| d.arched);
+            // An arched barn door (straight sides, a half-circle fan over half the width) where the
+            // barn is tall enough, else the rectangular leaf.
+            if arched && len >= 5. && shape.z(c) > g + ARCH.1 + 0.4 {
+                let half = ARCH.0 / 2.;
+                let at = |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * 0.04, c[1] + dir[1] * t + nrm[1] * 0.04, z];
+                let q = [at(-half, g), at(-half, g + ARCH.1), at(half, g + ARCH.1), at(half, g)];
+                windows.extend(quad(q, [swatch(SWATCH_GATE); 4], out, None));
+                window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
+                let centre = [c[0] + nrm[0] * 0.04, c[1] + nrm[1] * 0.04, g + ARCH.1];
+                let rim = |t: f64| {
+                    [centre[0] + dir[0] * half * t, centre[1] + dir[1] * half * t,
+                        centre[2] + half * (1. - t * t).sqrt().max(0.)]
+                };
+                let mut prev = rim(-1.);
+                for s in 1..=ARCH_SEGMENTS {
+                    let next = rim(-1. + 2. * s as f64 / ARCH_SEGMENTS as f64);
+                    let t = tri_outward([centre, prev, next], swatch(SWATCH_GATE), out);
+                    windows.push(t);
+                    window_layers.push(Corners { uv: [[0.; 2]; 3], weights: [Surface::Stone.weights(); 3] });
+                    prev = next;
+                }
+            } else {
+                let at = |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * 0.04, c[1] + dir[1] * t + nrm[1] * 0.04, z];
+                let half = GATE.0 / 2.;
+                let q = [at(-half, g), at(-half, g + GATE.1), at(half, g + GATE.1), at(half, g)];
+                windows.extend(quad(q, [swatch(SWATCH_GATE); 4], out, None));
+                window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
+            }
+        }
+    }
+    if gate && det.is_some_and(|d| d.loft) {
+        // A small high window on the barn's longest wall, for haylofts.
+        let (a, b) = (ring[door_wall], ring[(door_wall + 1) % n]);
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let c = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
+        if let Some(g) = ground(c[0], c[1]) {
+            let bottom = g + LOFT.1;
+            if len >= 5. && shape.z(c) > bottom + LOFT.0 + 0.4 {
+                let dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+                let out = [b[1] - a[1], a[0] - b[0], 0.];
+                let nrm = [out[0] / len, out[1] / len];
+                let half = LOFT.0 / 2.;
+                let frame = det.map_or(SWATCH_FRAME, |d| d.frame);
+                for (w, h, lift, sw) in [(half, LOFT.1, 0., frame), (half - 0.08, LOFT.1 - 0.16, 0.08, SWATCH_GLASS)] {
+                    let off = 0.03 + lift * 0.1;
+                    let at = |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * off, c[1] + dir[1] * t + nrm[1] * off, z];
+                    let q = [at(-w, bottom), at(-w, bottom + h), at(w, bottom + h), at(w, bottom)];
+                    windows.extend(quad(q, [swatch(sw); 4], out, None));
+                    window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
+                }
+            }
         }
     }
     let mut roof = Vec::new();
@@ -691,8 +1136,9 @@ fn mesh(
     // The roof's photo runs along the ridge and down the slope.
     let along = [shape.n[1], -shape.n[0]];
     let slope = (1. + shape.k * shape.k).sqrt();
-    // Gabled roofs reach past the walls; the underside closes the gap in the walls' top.
-    let eave = if shape.k > 0. && with_windows { eaves(ring) } else { ring.to_vec() };
+    // Gabled roofs reach past the walls; the underside closes the gap in the walls' top. With detail the overhang
+    // is drawn on every gabled roof, not just the near ones'.
+    let eave = if shape.k > 0. && (with_windows || det.is_some()) { eaves(ring) } else { ring.to_vec() };
     if eave != ring {
         let outward = [0., 0., -1.];
         for i in 0..n {
@@ -726,7 +1172,13 @@ fn mesh(
         }
     }
     if with_windows && shape.k > 0. {
-        chimney(ring, shape, uv_wall, &mut windows, &mut window_layers);
+        chimney(ring, shape, uv_wall, &mut windows, &mut window_layers, det.is_some());
+    }
+    if let Some(d) = det {
+        if with_windows && shape.k > 0. {
+            roof_furniture(ring, shape, d, uv_wall, uv_roof, surfaces.1, &mut roof, &mut roof_layers, &mut windows, &mut window_layers);
+            verge_trim(ring, shape, &eave, d.frame, &mut windows, &mut window_layers);
+        }
     }
     let (lo, hi) = bbox(ring);
     Some(Mesh {
@@ -765,6 +1217,11 @@ const SWATCH_SURROUND: usize = SHED_BASE + 7;
 /// Dark grey and dark brown window frames, after the white one ([`SWATCH_FRAME`]); the brown is the doors' too.
 const SWATCH_FRAME_GREY: usize = SHED_BASE + 8;
 const SWATCH_FRAME_BROWN: usize = SHED_BASE + 9;
+/// Red-brick surrounds of stone houses, green and red-brown shutters (`--building-detail` only, at the top of the
+/// grid so the default palette stays byte-identical; hand-edit colours must stay below them, see [`extra_swatch`]).
+const SWATCH_SURROUND_RED: usize = 250;
+const SWATCH_SHUTTER_GREEN: usize = 251;
+const SWATCH_SHUTTER_RED: usize = 252;
 /// How far the brick reaches past a window frame on each side (m).
 const SURROUND: f64 = 0.18;
 /// Swatches for the colours hand edits ask for (`Set::extra`), after the fixed ones.
@@ -772,6 +1229,18 @@ const EXTRA_BASE: usize = SHED_BASE + 10;
 const TERRACOTTA: [u8; 3] = [158, 82, 58];
 /// A shed's gate: width and height (m).
 const GATE: (f64, f64) = (3.6, 3.2);
+/// An arched barn door: width and straight-side height (m), the half circle over half the width; segments of the fan.
+const ARCH: (f64, f64) = (3.2, 2.4);
+const ARCH_SEGMENTS: usize = 6;
+/// A barn's loft window: width, and height of its bottom over the ground (m).
+const LOFT: (f64, f64) = (0.6, 2.2);
+/// A dormer's front width and height, its length back upslope (m).
+const DORMER: (f64, f64, f64) = (1.1, 1.3, 1.0);
+/// A roof window's width along the ridge and length down the slope (m).
+const VELUX: (f64, f64) = (0.9, 1.2);
+/// Verge trim: a bargeboard's drop under the rake and reach out of the gable, a fascia's drop under the eave (m).
+const BARGE: (f64, f64) = (0.14, 0.04);
+const FASCIA: f64 = 0.18;
 const SHEDS: [[u8; 3]; 6] = [[52, 58, 54], [78, 80, 80], [64, 50, 40], [124, 120, 108], [54, 56, 58], [66, 72, 68]];
 /// Their cumulative shares of 256: muted green 10 %, grey 35 %, brown 8 %, cream 12 %, dark grey 25 %, grey-green 10 %.
 const SHED_SHARES: [u32; 6] = [26, 115, 136, 166, 230, 256];
@@ -890,6 +1359,30 @@ fn swatch(i: usize) -> [f32; 2] {
     [((i % 16) as f32 + 0.5) / 16., ((i / 16) as f32 + 0.5) / 16.]
 }
 
+/// The detail swatches' colours: red-brick surrounds, green and red-brown shutters.
+const DETAIL_SWATCHES: [(usize, [u8; 3]); 3] = [
+    (SWATCH_SURROUND_RED, [148, 72, 50]),
+    (SWATCH_SHUTTER_GREEN, [64, 74, 60]),
+    (SWATCH_SHUTTER_RED, [116, 54, 44]),
+];
+
+/// The palette image with the `--building-detail` swatches filled in (over `extra`); without the flag the build
+/// uses [`palette_with`], so the default stage stays byte-identical.
+pub fn palette_with_detail(extra: &[[u8; 3]]) -> (u32, u32, Vec<u8>) {
+    let (w, h, mut rgba) = palette_with(extra);
+    let side = 16 * SWATCH;
+    for &(i, c) in &DETAIL_SWATCHES {
+        let (x0, y0) = ((i % 16) as u32 * SWATCH, (i / 16) as u32 * SWATCH);
+        for y in y0..y0 + SWATCH {
+            for x in x0..x0 + SWATCH {
+                let o = ((y * side + x) * 4) as usize;
+                rgba[o..o + 3].copy_from_slice(&c);
+            }
+        }
+    }
+    (w, h, rgba)
+}
+
 /// A roof colour from the imagery's mean: its lightness times `gain` (the photo is sunlit) and the nearest tint of the
 /// colour with half its chroma (slate and tile are duller than the sky their sheen picks up); slate if none.
 fn tone(colour: Option<[u8; 3]>, gain: f32) -> usize {
@@ -930,6 +1423,8 @@ pub struct Set {
     pub colliding: usize,
     /// Median of (class 2 ground minus the stage's ground) over the buildings with ground points, metres.
     pub ground_offset: f64,
+    /// `--building-detail` was on: facades by style with dormers and arches (see [`palette_with_detail`]).
+    pub detail: bool,
     /// Colours hand edits asked for, in the palette's swatches from [`EXTRA_BASE`] (see [`palette_with`]).
     pub extra: Vec<[u8; 3]>,
 }
@@ -943,6 +1438,9 @@ pub struct Context<'a> {
     pub colour: &'a dyn Fn(&[V]) -> Option<[u8; 3]>,
     /// Hand-edited looks by footprint id (`edits::apply_buildings`); empty for none.
     pub styles: &'a HashMap<i64, ed::Style>,
+    /// `--building-detail`: facades by style with arched barn doors, dormers, shutters and verge trim;
+    /// off is the old look, byte for byte.
+    pub detail: bool,
     /// The surf pack is on: rendered walls and boarded sheds get their own photos on a second material.
     pub surf: bool,
 }
@@ -952,6 +1450,10 @@ fn extra_swatch(extra: &mut Vec<[u8; 3]>, c: [u8; 3]) -> [f32; 2] {
         extra.push(c);
         extra.len() - 1
     });
+    debug_assert!(
+        EXTRA_BASE + i < SWATCH_SURROUND_RED,
+        "hand colours reach the detail swatches"
+    );
     swatch((EXTRA_BASE + i).min(255))
 }
 
@@ -1049,7 +1551,7 @@ fn shape_of(f: &Footprint, cloud: &Cloud, ctx: &Context, offset: f64) -> (Shape,
 /// The set from the footprints: heights and roofs from `cloud`, clearance from the road, colour from the imagery.
 pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
     let line2d: Vec<V> = ctx.line.points.iter().map(|p| [p[0], p[1]]).collect();
-    let mut set = Set::default();
+    let mut set = Set { detail: ctx.detail, ..Default::default() };
     let mut offsets = Vec::new();
     for f in footprints {
         // The road's edge: any ring point (every 2 m) nearer than the width's half plus the clearance drops it.
@@ -1099,15 +1601,38 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         let shape = style
             .filter(|s| s.eave.is_some() || s.storeys.is_some() || s.pitch.is_some())
             .map_or(shape, |s| restyle(shape, &f.ring, ctx.ground, s));
-        let wall = (f.id.unsigned_abs().wrapping_mul(2_654_435_761) >> 8) as usize % WALLS.len();
+        let mut wall = (f.id.unsigned_abs().wrapping_mul(2_654_435_761) >> 8) as usize % WALLS.len();
         // The imagery is sunlit and sky-tinted, so it does not choose the colour: slate for houses, fibre-cement for
         // sheds, and sheds' cladding from a hash of the id (green, grey, brown, cream).
         let house = !is_shed(f) || (f.from_lidar && shape.k > 0. && (40.0..=350.).contains(&area(&f.ring)));
         let pick = (f.id.unsigned_abs().wrapping_mul(40_503) >> 4) as u32 % 256;
-        let shed_wall = SHED_SHARES.iter().position(|&s| pick < s).unwrap_or(0);
-        let uv_wall = if house { swatch(WALL_BASE + wall) } else { swatch(SHED_BASE + shed_wall) };
+        let mut shed_wall = SHED_SHARES.iter().position(|&s| pick < s).unwrap_or(0);
         let colour = (ctx.colour)(&f.ring);
         let tile = house && colour.is_some_and(|c| f32::from(c[0]) > 1.3 * f32::from(c[2]).max(1.) && c[0] > 90);
+        // The detail style from the OSM tag, size, roof and eave height; hand edits still win below.
+        let det = ctx.detail.then(|| {
+            let cen = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
+            let reach = f.ring.iter().map(|p| shape.d(*p).abs()).fold(0., f64::max);
+            let g_c = (ctx.ground)(cen[0], cen[1]).unwrap_or(shape.top - shape.k * reach - 4.);
+            Detail::pick(f, house, tile, shape.k, shape.top - shape.k * reach - g_c, pick)
+        });
+        let slate_hung = det.as_ref().is_some_and(|d| d.facade == Facade::SlateHung);
+        let uv_wall = if slate_hung {
+            swatch(SLATE_TINT * 16 + 2)
+        } else if house {
+            swatch(WALL_BASE + wall)
+        } else {
+            swatch(SHED_BASE + shed_wall)
+        };
+        if let Some(d) = &det {
+            if house {
+                if d.facade != Facade::SlateHung {
+                    wall = d.wall;
+                }
+            } else if let Some(s) = d.shed_wall {
+                shed_wall = s;
+            }
+        }
         let uv_roof = swatch(if tile {
             tone(colour, 0.4)
         } else if house {
@@ -1117,6 +1642,8 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         });
         let surfaces = if !house {
             (Surface::Metal, Surface::Metal)
+        } else if slate_hung {
+            (Surface::Slate, Surface::Slate)
         } else if wall == 15 {
             (Surface::Brick, Surface::Slate)
         } else {
@@ -1143,7 +1670,8 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             surfaces
         };
         let close = nearest.0 <= WINDOWS_WITHIN;
-        let gate = !house && !f.from_lidar;
+        // With detail, LiDAR-only sheds get gates too (arched for barns).
+        let gate = !house && (!f.from_lidar || ctx.detail);
         // Two stone houses in five have pale stone round their windows.
         let brick = surfaces.0 == Surface::Stone && !RENDER.contains(&wall) && pick / 3 % 5 < 2;
         // Frames: white in half of the houses, dark grey in three in ten, dark brown the rest.
@@ -1165,6 +1693,7 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             brick && close,
             frame,
             grain,
+            det.as_ref(),
         ) else {
             set.no_ground += 1;
             continue;
@@ -1251,6 +1780,15 @@ mod tests {
         Footprint { id: 5, ring, levels: None, height: None, roof_shape: None, class: None, from_lidar: false }
     }
 
+    fn tagged(ring: Vec<V>, class: &str) -> Footprint {
+        Footprint { class: Some(class.into()), ..footprint(ring) }
+    }
+
+    /// A gabled house shape over `ring`: ridge along the long side, 0.4 slope, top 308 over ground 300.
+    fn house_shape() -> Shape {
+        Shape { centre: [1010., 2005.], n: [0., 1.], c: 0., k: 0.4, top: 308. }
+    }
+
     #[test]
     fn a_ridge_over_the_long_axis_is_found_and_the_walls_follow_the_roof() {
         let f = footprint(rect(1000., 2000., 20., 10.));
@@ -1263,6 +1801,7 @@ mod tests {
             colour: &|_| None,
             styles: &HashMap::new(),
             surf: false,
+            detail: false,
         };
         // Points over 1000..1020 x 2000..2010 only.
         let mut cloud = Cloud::default();
@@ -1289,6 +1828,7 @@ mod tests {
             false,
             SWATCH_FRAME,
             1.,
+            None,
         )
         .unwrap();
         // Wall tops reach the ridge at the gable ends and the eaves (306) along the long sides.
@@ -1324,6 +1864,7 @@ mod tests {
             true,
             SWATCH_FRAME,
             1.,
+            None,
         )
         .unwrap();
         let reach = |m: &Mesh| m.roof.iter().flat_map(|t| t.pos).map(|p| p[1].abs()).fold(0., f64::max);
@@ -1384,7 +1925,8 @@ mod tests {
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 101]);
         let f = footprint(rect(30., 20., 10., 6.));
         let top = |styles: &HashMap<i64, ed::Style>| {
-            let ctx = Context { line: &line, half: &[], ground: &ground, colour: &|_| None, styles, surf: false };
+            let ctx =
+                Context { line: &line, half: &[], ground: &ground, colour: &|_| None, styles, surf: false, detail: false };
             let set = make(std::slice::from_ref(&f), &Cloud::default(), &ctx);
             let z = set.drawn.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
             (z, set)
@@ -1428,6 +1970,7 @@ mod tests {
             colour: &|_| Some([200, 60, 40]),
             styles: &HashMap::new(),
             surf: false,
+            detail: false,
         };
         let mut cloud = Cloud::default();
         for i in 0..100 {
@@ -1447,5 +1990,189 @@ mod tests {
         let slate = tone(Some([93, 106, 122]), 0.4);
         assert_eq!(slate / 16, 1);
         assert!(lightness(slate % 16) < 105.);
+    }
+
+    #[test]
+    fn detail_picks_styles_from_tag_size_and_roof() {
+        // Barns board with an arched door and a loft; garages clad with a rectangular gate.
+        let barn = Detail::pick(&tagged(rect(0., 0., 14., 9.), "barn"), false, false, 0.5, 4., 3);
+        assert_eq!(barn.facade, Facade::TimberBarn);
+        assert!(barn.arched && barn.loft && !barn.dormer);
+        assert_eq!(barn.shed_wall, Some(2));
+        let garage = Detail::pick(&tagged(rect(0., 0., 8., 6.), "garage"), false, false, 0., 3., 3);
+        assert_eq!(garage.facade, Facade::MetalShed);
+        assert!(!garage.arched && !garage.loft);
+        // Terracotta roofs mean brick; small cottages render; slate roofs may hang slate.
+        let brick = Detail::pick(&footprint(rect(0., 0., 12., 8.)), true, true, 0.5, 5., 1);
+        assert_eq!((brick.facade, brick.shutter), (Facade::Brick, Some(SWATCH_SHUTTER_GREEN)));
+        assert_eq!((brick.win, brick.surround), (FRAME, None));
+        let cottage = Detail::pick(&footprint(rect(0., 0., 8., 6.)), true, false, 0.5, 3., 1);
+        assert!(matches!(cottage.facade, Facade::RenderWhite | Facade::RenderCream));
+        let hung = Detail::pick(&footprint(rect(0., 0., 14., 9.)), true, false, 0.6, 5., 7);
+        assert_eq!(hung.facade, Facade::SlateHung);
+        // Tall farmhouses stay stone, small panes and a surround on schist.
+        let tall = Detail::pick(&footprint(rect(0., 0., 14., 10.)), true, false, 0.6, 8., 1);
+        assert_eq!(tall.facade, Facade::Schist);
+        assert_eq!(tall.surround, Some(SWATCH_SURROUND));
+        assert!(tall.win.0 < FRAME.0);
+    }
+
+    #[test]
+    fn detail_adds_roof_furniture_verge_and_shutters() {
+        let ground = |_: f64, _: f64| Some(300.);
+        let f = footprint(rect(1000., 2000., 20., 10.));
+        let shape = house_shape();
+        let plain = mesh(
+            &f.ring,
+            &shape,
+            &ground,
+            [0.1, 0.1],
+            [0.2, 0.2],
+            (Surface::Stone, Surface::Slate),
+            true,
+            false,
+            true,
+            SWATCH_FRAME,
+            1.,
+            None,
+        )
+        .unwrap();
+        let schist = Detail {
+            facade: Facade::Schist,
+            wall: 3,
+            shed_wall: None,
+            frame: SWATCH_FRAME,
+            surround: Some(SWATCH_SURROUND),
+            win: (0.8, 1.15),
+            shutter: Some(SWATCH_SHUTTER_GREEN),
+            loft: false,
+            arched: false,
+            dormer: false,
+        };
+        let velux = mesh(
+            &f.ring,
+            &shape,
+            &ground,
+            [0.1, 0.1],
+            [0.2, 0.2],
+            (Surface::Stone, Surface::Slate),
+            true,
+            false,
+            true,
+            SWATCH_FRAME,
+            1.,
+            Some(&schist),
+        )
+        .unwrap();
+        // Shutters, velux and verge trim: more window triangles, the same walls (eaves both).
+        assert!(velux.windows.len() > plain.windows.len() + 8, "{} {}", plain.windows.len(), velux.windows.len());
+        assert_eq!(velux.walls.len(), plain.walls.len());
+        // Roof windows lie on the slopes: glass above the wall tops matches the roof's height.
+        let glass = swatch(SWATCH_GLASS);
+        let mut high = 0;
+        for t in velux.windows.iter().chain(&velux.roof) {
+            if t.uv.iter().all(|&u| u == glass) && t.pos.iter().all(|p| p[2] > 305.) {
+                assert!(
+                    t.pos.iter().all(|p| (p[2] - shape.z([p[0], p[1]])).abs() < 0.15),
+                    "{t:?}"
+                );
+                high += 1;
+            }
+        }
+        // Two slopes, a glass quad (two triangles) each.
+        assert_eq!(high, 4, "{high}");
+        // A dormer tucks under the ridge: glass above the eaves, cap on the roof.
+        let dormered = Detail { dormer: true, ..schist };
+        let dorm = mesh(
+            &f.ring,
+            &shape,
+            &ground,
+            [0.1, 0.1],
+            [0.2, 0.2],
+            (Surface::Stone, Surface::Slate),
+            true,
+            false,
+            true,
+            SWATCH_FRAME,
+            1.,
+            Some(&dormered),
+        )
+        .unwrap();
+        assert!(dorm.roof.len() > velux.roof.len(), "{} {}", dorm.roof.len(), velux.roof.len());
+        assert!(dorm.windows.iter().flat_map(|t| t.pos).all(|p| p[2] <= shape.top + CHIMNEY.1 + 0.4));
+        let fronts: Vec<_> = dorm
+            .windows
+            .iter()
+            .filter(|t| t.uv.iter().all(|&u| u == glass) && t.pos.iter().all(|p| p[2] > 306.4))
+            .collect();
+        assert!(!fronts.is_empty());
+    }
+
+    #[test]
+    fn detail_arches_barn_doors_and_lofts_them() {
+        let ground = |_: f64, _: f64| Some(300.);
+        let f = tagged(rect(0., 0., 12., 8.), "barn");
+        let shape = Shape { centre: [6., 4.], n: [0., 1.], c: 0., k: 0.5, top: 306. };
+        let det = Detail::pick(&f, false, false, 0.5, 5., 3);
+        assert!(det.arched);
+        let arched = mesh(
+            &f.ring,
+            &shape,
+            &ground,
+            [0.1, 0.1],
+            [0.2, 0.2],
+            (Surface::Metal, Surface::Metal),
+            false,
+            true,
+            false,
+            SWATCH_FRAME,
+            1.,
+            Some(&det),
+        )
+        .unwrap();
+        let plain = mesh(
+            &f.ring,
+            &shape,
+            &ground,
+            [0.1, 0.1],
+            [0.2, 0.2],
+            (Surface::Metal, Surface::Metal),
+            false,
+            true,
+            false,
+            SWATCH_FRAME,
+            1.,
+            None,
+        )
+        .unwrap();
+        // The fan (6) and the loft window (2 quads): more triangles, all over the walls' foot and under the eaves.
+        assert!(arched.windows.len() > plain.windows.len() + 8);
+        assert!(arched.windows.iter().flat_map(|t| t.pos).all(|p| p[2] >= 299.9 && p[2] <= shape.top));
+        // The arch's top clears the straight leaf: a vertex over the leaf's top.
+        let leaf_top = 300. + ARCH.1;
+        assert!(arched.windows.iter().flat_map(|t| t.pos).any(|p| p[2] > leaf_top + 0.5));
+    }
+
+    #[test]
+    fn the_detail_palette_only_fills_its_own_swatches() {
+        let (w, h, base) = palette_with(&[]);
+        let (w2, h2, rgba) = palette_with_detail(&[]);
+        assert_eq!((w, h), (w2, h2));
+        let (x, y) = (SWATCH_SURROUND_RED % 16 * SWATCH as usize, SWATCH_SURROUND_RED / 16 * SWATCH as usize);
+        let o = (y * w as usize + x) * 4;
+        assert_eq!(&rgba[o..o + 3], &[148, 72, 50]);
+        // Every other swatch is the default's: the default build stays byte-identical.
+        let mut changed = 0;
+        for i in 0..256usize {
+            if [SWATCH_SURROUND_RED, SWATCH_SHUTTER_GREEN, SWATCH_SHUTTER_RED].contains(&i) {
+                continue;
+            }
+            let (x, y) = (i % 16 * SWATCH as usize, i / 16 * SWATCH as usize);
+            let o = (y * w as usize + x) * 4;
+            if rgba[o..o + 3] != base[o..o + 3] {
+                changed += 1;
+            }
+        }
+        assert_eq!(changed, 0);
     }
 }
