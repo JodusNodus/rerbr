@@ -209,14 +209,55 @@ fn nearest_tree(placements: &[TreePlacement], class: ed::TreeClass, e: f64, n: f
         .map(|(i, _)| i)
 }
 
-/// Applies the version 2 tree entries to the placements (after the discs): removals (entries and the shrubs under hedges),
-/// then overrides, then additions (trees, then hedges' shrubs). `ground` gives an added tree's ground height.
+/// Applies the version 2 tree entries to the placements: additions first (trees, then hedges' shrubs), so that removals
+/// (discs apart, the caller runs those after this) and entries match every placed tree and shrub whatever its source;
+/// then the shrubs under hedges (not the ones just stood), then overrides. `ground` gives an added tree's ground height.
 pub fn apply_trees(
     placements: &mut Vec<TreePlacement>,
     edits: &ed::Edits,
     ground: &dyn Fn(f64, f64) -> Option<f64>,
     counts: &mut Counts,
 ) {
+    for t in &edits.tree_adds {
+        let (height, crown_radius) = t.size();
+        let Some(ground_z) = ground(t.e, t.n) else {
+            counts.warnings.push(format!("edits: tree at {:.1}, {:.1} has no ground under it", t.e, t.n));
+            continue;
+        };
+        placements.push(TreePlacement {
+            e: t.e,
+            n: t.n,
+            ground_z,
+            height,
+            crown_radius,
+            kind: tree_kind(t.kind),
+            fill: false,
+            cover: Default::default(),
+        });
+        counts.trees_added += 1;
+    }
+    let stood = placements.len();
+    for h in &edits.hedges {
+        if h.line.len() < 2 {
+            counts.warnings.push("edits: a hedge needs a line of two points or more".into());
+            continue;
+        }
+        let step = if h.trimmed { 0.9 } else { 1.2 };
+        for p in crate::barriers::stations(&h.line, step) {
+            let Some(ground_z) = ground(p[0], p[1]) else { continue };
+            placements.push(TreePlacement {
+                e: p[0],
+                n: p[1],
+                ground_z,
+                height: h.height,
+                crown_radius: (h.width / 2.).max(0.4),
+                kind: TreeKind::Shrub,
+                fill: false,
+                cover: Default::default(),
+            });
+            counts.hedge_shrubs += 1;
+        }
+    }
     let name = |c: ed::TreeClass| if c == ed::TreeClass::Shrub { "shrub" } else { "tree" };
     let mut gone = vec![false; placements.len()];
     let mut matched = Vec::new();
@@ -240,10 +281,12 @@ pub fn apply_trees(
     }
     for h in &edits.hedges {
         for (i, t) in placements.iter().enumerate() {
-            if t.kind == TreeKind::Shrub && !gone[i] && h.covers(t.e, t.n) {
-                gone[i] = true;
-                counts.hedge_dropped += 1;
+            // The shrubs this hedge stands are on its line too; only the ones already standing go.
+            if i >= stood || t.kind != TreeKind::Shrub || gone[i] || !h.covers(t.e, t.n) {
+                continue;
             }
+            gone[i] = true;
+            counts.hedge_dropped += 1;
         }
     }
     for (i, t) in matched.into_iter().filter(|(i, _)| !gone[*i]) {
@@ -264,45 +307,6 @@ pub fn apply_trees(
         at += 1;
         !gone[at - 1]
     });
-    for t in &edits.tree_adds {
-        let (height, crown_radius) = t.size();
-        let Some(ground_z) = ground(t.e, t.n) else {
-            counts.warnings.push(format!("edits: tree at {:.1}, {:.1} has no ground under it", t.e, t.n));
-            continue;
-        };
-        placements.push(TreePlacement {
-            e: t.e,
-            n: t.n,
-            ground_z,
-            height,
-            crown_radius,
-            kind: tree_kind(t.kind),
-            fill: false,
-            cover: Default::default(),
-        });
-        counts.trees_added += 1;
-    }
-    for h in &edits.hedges {
-        if h.line.len() < 2 {
-            counts.warnings.push("edits: a hedge needs a line of two points or more".into());
-            continue;
-        }
-        let step = if h.trimmed { 0.9 } else { 1.2 };
-        for p in crate::barriers::stations(&h.line, step) {
-            let Some(ground_z) = ground(p[0], p[1]) else { continue };
-            placements.push(TreePlacement {
-                e: p[0],
-                n: p[1],
-                ground_z,
-                height: h.height,
-                crown_radius: (h.width / 2.).max(0.4),
-                kind: TreeKind::Shrub,
-                fill: false,
-                cover: Default::default(),
-            });
-            counts.hedge_shrubs += 1;
-        }
-    }
 }
 
 /// The compass heading (degrees clockwise from north) of a unit vector `(e, n)`.
@@ -662,6 +666,41 @@ mod tests {
 
     fn placement(e: f64, n: f64, kind: TreeKind) -> TreePlacement {
         TreePlacement { e, n, ground_z: 0., height: 5., crown_radius: 1., kind, fill: false, cover: Default::default() }
+    }
+
+    #[test]
+    fn removals_match_added_trees_and_hedge_shrubs_and_discs_drop_adds() {
+        // A generated broadleaf, an added 9 m broadleaf ( Bug 1's tree) and a hedge: removals match the additions.
+        let mut placements = vec![placement(0., 0., TreeKind::Broadleaf)];
+        let edits = ed::Edits::from_json(
+            r#"{"version": 2,
+            "tree_edits": [
+              {"e": 100, "n": 100, "remove": true},
+              {"e": 200, "n": 0, "class": "shrub", "remove": true},
+              {"e": 300, "n": 300, "kind": "conifer"}],
+            "tree_adds": [
+              {"e": 100, "n": 100, "kind": "broadleaf", "height": 9, "crown": 3.5},
+              {"e": 300, "n": 300, "kind": "broadleaf"}],
+            "hedges": [{"line": [[198, 0], [208, 0]], "height": 2.0, "width": 1.0}]}"#,
+        )
+        .unwrap();
+        let mut counts = Counts::default();
+        apply_trees(&mut placements, &edits, &|_, _| Some(7.), &mut counts);
+        // The add at 100, 100 is removed by its entry (no "matched nothing" warning); the one at 300, 300 is now a
+        // conifer; a stood hedge shrub near 200, 0 is removed too.
+        assert_eq!((counts.trees_removed, counts.trees_edited, counts.trees_added), (2, 1, 2));
+        assert!(counts.warnings.is_empty(), "{:?}", counts.warnings);
+        assert!(placements.iter().all(|t| (t.e, t.n) != (100., 100.)));
+        assert_eq!(placements.iter().find(|t| t.e == 300.).map(|t| t.kind), Some(TreeKind::Conifer));
+        assert!(counts.hedge_shrubs > 5);
+        // A removal disc over the remaining add drops it (discs run after the entries).
+        let mut discs = ed::Edits::new("t");
+        discs.remove.push(ed::Remove { e: 300., n: 300., r: 6., what: vec![ed::Class::Trees] });
+        assert_eq!(drop_trees(&mut placements, &discs), (1, 0));
+        assert!(placements.iter().all(|t| t.e != 300.));
+        // The generated tree and the hedge row otherwise stand.
+        assert!(placements.iter().any(|t| t.e == 0.));
+        assert!(counts.hedge_shrubs > placements.iter().filter(|t| t.kind == TreeKind::Shrub).count());
     }
 
     #[test]

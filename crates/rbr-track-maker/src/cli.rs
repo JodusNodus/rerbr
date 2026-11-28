@@ -254,6 +254,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
     Ok(a)
 }
 
+/// The fitted arc under route metre `s`: the hand lists' distances are route metres (read off the video) while the build
+/// matches them against arcs of the fitted line, which cuts bends and falls short of the route. `route` is the route
+/// polyline (arc 0 at its start), `fitted` the fitted line of the cut being built.
+pub(crate) fn route_to_arc(route: &Line, fitted: &Line, s: f64) -> f64 {
+    let p = route.sample(s.clamp(0., route.length())).0;
+    rbr_btb_writer::road::project(fitted, [p[0], p[1], 0.]).0
+}
+
 /// The first LineString's points of a GeoJSON file, `[lon, lat]` degrees.
 pub fn route_points(text: &str) -> Result<Vec<[f64; 2]>, String> {
     let json: serde_json::Value = serde_json::from_str(text.trim().trim_matches('\'')).map_err(|e| e.to_string())?;
@@ -377,6 +385,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         eprintln!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
         fitted
     };
+    // The hand lists' distances are route metres (read off the video); the build places them as arcs of the fitted line,
+    // which cuts bends and falls short of the route (tens of metres late in the stage): the fitted arc under each route point.
+    let to_arc = |s: f64| route_to_arc(&full, &line, s);
     let guide = match a.osm_roads.as_deref() {
         None | Some("off") => None,
         Some("guide" | "paved" | "sideroads") => {
@@ -816,11 +827,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         });
         eprintln!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
     }
-    // Hand edits: trees and shrubs inside a removal disc go (the grass, props and the placed props are the build's).
+    // Hand edits: additions (trees, hedges' shrubs) first so the entries and the removal discs match every placed
+    // tree and shrub whatever its source; the ground cover is seeded after the discs, as before.
     let (mut trees_dropped, mut shrubs_dropped) = (0, 0);
     if let Some((_, e)) = &edits {
-        (trees_dropped, shrubs_dropped) = crate::edits::drop_trees(&mut placements, e);
         crate::edits::apply_trees(&mut placements, e, &|e, n| bare(e, n), &mut v2);
+        (trees_dropped, shrubs_dropped) = crate::edits::drop_trees(&mut placements, e);
         if !e.covers.is_empty() {
             // Ground cover keeps the shrubs' clearances from the line and the paved edge.
             let seeded = crate::cover::seed(&e.covers, &|e, n| bare(e, n));
@@ -893,10 +905,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 let text = std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?;
                 let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{source}: {e}"))?;
                 hand = props::parse(&json)?;
-                if let Some(s) = list_lo {
-                    hand.chevrons.iter_mut().for_each(|c| c.0 -= s);
-                    hand.listed.iter_mut().for_each(|l| l.s -= s);
-                }
+                // Route metres to arcs of this cut's fitted line (which the build matches against); keep what the cut covers.
+                hand.chevrons.retain(|c| (lo..=hi).contains(&c.0));
+                hand.listed.retain(|l| (lo..=hi).contains(&l.s));
+                hand.chevrons.iter_mut().for_each(|c| c.0 = to_arc(c.0));
+                hand.listed.iter_mut().for_each(|l| l.s = to_arc(l.s));
             }
             eprintln!(
                 "props: {} OSM nodes within {:.0} m, {} chevron boards and {} other items listed",
@@ -1309,5 +1322,19 @@ mod tests {
         assert_eq!(part.points.last().unwrap()[0], 42.);
         assert!((part.length() - 27.).abs() < 1e-9);
         assert_eq!(part.points.len(), 5);
+    }
+
+    #[test]
+    fn hand_list_distances_are_route_metres_on_the_fitted_line() {
+        let straight = Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]);
+        assert_eq!(route_to_arc(&straight, &straight, 42.), 42.);
+        assert_eq!(route_to_arc(&straight, &straight, 500.), 100.);
+        // A bend the fit cuts: the route runs over it, the fitted line under it.
+        let route = Line::new(vec![[0., 0., 0.], [50., 20., 0.], [100., 0., 0.]], vec![5.; 3]);
+        let fitted = Line::new(vec![[0., 0., 0.], [100., 0., 0.]], vec![5.; 2]);
+        assert!((route_to_arc(&route, &fitted, 0.)).abs() < 1e-9);
+        assert!((route_to_arc(&route, &fitted, route.length()) - 100.).abs() < 1e-9);
+        // The bend's middle (route ~54) sits over fitted ~50: the conversion shortens.
+        assert!((route_to_arc(&route, &fitted, route.length() / 2.) - 50.).abs() < 2.);
     }
 }
