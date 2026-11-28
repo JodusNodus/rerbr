@@ -230,7 +230,8 @@ pub struct Input<'a> {
     pub country: Option<&'static str>,
     /// Latitude and longitude of the venue, degrees.
     pub place: Option<[f64; 2]>,
-    /// Draw near tree models out to [`crate::treeset::MESH_RANGE`] (`--near-mesh`); else the writer's default range.
+    /// Draw trees by distance ([`crate::treeset`]'s `ROADSIDE_BAND`, `MESH_FULL`, `MESH_REDUCED`; `--near-mesh`); else the writer's
+    /// default range.
     pub near_mesh: bool,
 }
 
@@ -2154,7 +2155,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &thinned,
             input.bare.unwrap_or(input.ground),
             &|t, p| {
-                if t.fill {
+                if input.near_mesh {
+                    // `--near-mesh`: a mesh for every tree whose trunk is within the band of the paved edge, cards for the rest.
+                    clearance(&road_line, &shift_line, p[0], p[1]) <= treeset::ROADSIDE_BAND
+                } else if t.fill {
                     near_fill.contains(&[p])
                 } else {
                     near.contains(&[p])
@@ -2193,28 +2197,28 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             placed.len(),
             bare_near.get()
         ));
-        let range = if input.near_mesh { crate::treeset::MESH_RANGE } else { shared_trees::TREE_MODEL_RANGE };
-        let written = shared_trees::write_with_range(
-            &placed,
-            &draw,
-            origin,
-            TREE_LOD,
-            "tm",
-            control,
-            |key| models.prototype(key).cloned().ok_or_else(|| format!("no model {key}")),
-            shared_trees::Output {
-                objects: &mut objects,
-                textures: &mut bank,
-                materials: &mut sections,
-                names: &mut names,
-            },
-            range,
-        )?;
+        let load = |key: &str| {
+            let p = if input.near_mesh { models.banded_prototype(key) } else { models.prototype(key).cloned() };
+            p.ok_or_else(|| format!("no model {key}"))
+        };
+        let output = shared_trees::Output {
+            objects: &mut objects,
+            textures: &mut bank,
+            materials: &mut sections,
+            names: &mut names,
+        };
+        let written = if input.near_mesh {
+            shared_trees::write_banded(&placed, &draw, origin, TREE_LOD, "tm", control, load, output, treeset::MESH_BANDS)?
+        } else {
+            let range = shared_trees::TREE_MODEL_RANGE;
+            shared_trees::write_with_range(&placed, &draw, origin, TREE_LOD, "tm", control, load, output, range)?
+        };
         (trees, tree_triangles) = (written.placed, written.card_triangles);
         drawn_triangles += tree_triangles;
-        control.say(&format!("{trees} of {} trees drawn as cards ({tree_triangles} triangles) and, near, as models ({} triangles stored)",
+        control.say(&format!("{trees} of {} trees drawn as cards ({tree_triangles} triangles) and, near, as models ({} triangles stored, {} reduced)",
             placements.len(),
-            written.model_triangles
+            written.model_triangles,
+            written.reduced_triangles
         ));
     }
     if input.verge_grass {

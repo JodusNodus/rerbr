@@ -87,6 +87,25 @@ pub struct Prototype {
     pub span: f64,
     /// The mesh itself, one model for each of its parts; none for a cards-only tree.
     pub parts: Vec<ModelPart>,
+    /// What only a banded tree ([`write_banded`]) carries; [`Lod::default`] for the rest.
+    pub lod: Lod,
+}
+
+/// The extras of a tree drawn in distance bands ([`write_banded`]): the track-maker's opt-in, never set by the converters.
+#[derive(Debug, Clone, Default)]
+pub struct Lod {
+    /// Views in the atlas, side by side; 0 reads it off the atlas's shape ([`card_count`]).
+    pub cards: usize,
+    /// A reduced mesh drawn between [`Bands::full`] and [`Bands::reduced`]; none draws the cards from `full`.
+    pub reduced: Vec<ModelPart>,
+}
+
+/// Where a banded tree changes its drawing, metres from the tree: the whole mesh to `full`, its reduced mesh to
+/// `reduced`, the cards beyond (a tree with no mesh, [`Prototype::cards_only`], has its cards from 0).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bands {
+    pub full: f64,
+    pub reduced: f64,
 }
 
 impl Prototype {
@@ -466,6 +485,7 @@ fn make(
         height: height / f64::from(high - low),
         span: width,
         parts: model,
+        lod: Lod::default(),
     })
 }
 
@@ -473,7 +493,9 @@ fn make(
 /// (small plants, drawn cheaper), or one card (2 triangles) where the atlas is a single square view (a strip of low
 /// growth along a verge, stretched across a long card).
 fn card_count(proto: &Prototype) -> usize {
-    if proto.atlas.1 > 0 && proto.atlas.0 == proto.atlas.1 {
+    if proto.lod.cards > 0 {
+        proto.lod.cards
+    } else if proto.atlas.1 > 0 && proto.atlas.0 == proto.atlas.1 {
         1
     } else if proto.atlas.1 > 0 && proto.atlas.0 == 2 * proto.atlas.1 {
         2
@@ -573,6 +595,8 @@ pub struct Written {
     pub card_triangles: usize,
     /// Model triangles written (once for each model).
     pub model_triangles: usize,
+    /// Reduced-mesh triangles written (once for each model; only [`write_banded`] makes them).
+    pub reduced_triangles: usize,
 }
 
 /// The trees of `trees` inside the draw corridor `draw`: each is the crossed cards of its model's [`Prototype`] (from
@@ -589,14 +613,71 @@ pub fn write_with_range(
     lod: f64,
     prefix: &str,
     control: &Control,
-    mut load: impl FnMut(&str) -> Result<Prototype, String>,
+    load: impl FnMut(&str) -> Result<Prototype, String>,
     out: Output,
     range: (f64, f64),
+) -> Result<Written, String> {
+    write_in(trees, draw, origin, lod, prefix, control, load, out, Distances::Range(range))
+}
+
+/// [`write_with_range`] with every tree that has a mesh drawn in [`Bands`]: the whole mesh, then its [`Lod::reduced`]
+/// mesh, then its cards (the track-maker's opt-in).
+#[allow(clippy::too_many_arguments)]
+pub fn write_banded(
+    trees: &[Placed],
+    draw: &Corridor,
+    origin: [f64; 2],
+    lod: f64,
+    prefix: &str,
+    control: &Control,
+    load: impl FnMut(&str) -> Result<Prototype, String>,
+    out: Output,
+    bands: Bands,
+) -> Result<Written, String> {
+    write_in(trees, draw, origin, lod, prefix, control, load, out, Distances::Banded(bands))
+}
+
+/// How far each drawing of a tree reaches.
+#[derive(Clone, Copy)]
+enum Distances {
+    /// The mesh to [`model_range_in`] within the range, its cards beyond.
+    Range((f64, f64)),
+    Banded(Bands),
+}
+impl Distances {
+    /// The metres the whole mesh is drawn to.
+    fn full(self, proto: &Prototype) -> f64 {
+        match self {
+            Self::Range(range) => model_range_in(proto, range),
+            Self::Banded(_) if proto.cards_only() => 0.,
+            Self::Banded(b) => b.full,
+        }
+    }
+    /// The metres the cards start at.
+    fn cards(self, proto: &Prototype) -> f64 {
+        match self {
+            Self::Banded(b) if !proto.cards_only() && !proto.lod.reduced.is_empty() => b.reduced,
+            _ => self.full(proto),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_in(
+    trees: &[Placed],
+    draw: &Corridor,
+    origin: [f64; 2],
+    lod: f64,
+    prefix: &str,
+    control: &Control,
+    mut load: impl FnMut(&str) -> Result<Prototype, String>,
+    out: Output,
+    distances: Distances,
 ) -> Result<Written, String> {
     let Output { objects, textures: bank, materials, names } = out;
     // Each model's cards and the material drawn with them, and its parts' materials; `None` for a model that cannot be
     // made.
-    type Made = Option<(Prototype, String, Vec<String>)>;
+    type Made = Option<(Prototype, String, Vec<String>, Vec<String>)>;
     let mut prototypes = BTreeMap::<&str, Made>::new();
     let mut builders = BTreeMap::<((i64, i64), String), Builder>::new();
     let mut placements = BTreeMap::<&str, Vec<[f32; 16]>>::new();
@@ -621,14 +702,24 @@ pub fn write_with_range(
                     names.push(name.clone());
                     parts.push(name);
                 }
-                Ok((p, name, parts))
+                // The reduced mesh's textures are its own (its atlas tiles are fewer).
+                let mut reduced = Vec::new();
+                for (i, part) in p.lod.reduced.iter().enumerate() {
+                    let (w, h, rgba) = part.texture.clone();
+                    let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
+                    let name = format!("{prefix}\\tree_{}_r{i}", prototypes.len());
+                    materials::section(materials, &name, &texture, true);
+                    names.push(name.clone());
+                    reduced.push(name);
+                }
+                Ok((p, name, parts, reduced))
             });
             if let Err(e) = &made {
                 control.say(&format!("tree {} is not drawn: {e}", tree.model));
             }
             prototypes.insert(tree.model, made.ok());
         }
-        let Some((proto, material, _)) = &prototypes[tree.model] else { continue };
+        let Some((proto, material, ..)) = &prototypes[tree.model] else { continue };
         let centre = Triangle { pos: [tree.position; 3], uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
         let builder = builders.entry((scenery_tile(&centre, origin), material.clone())).or_default();
         for t in card_triangles(tree, proto) {
@@ -638,9 +729,9 @@ pub fn write_with_range(
         placed += 1;
     }
     // The models: one object for each part of each tree file, all placed by the file's `.xform`.
-    let mut model_triangles = 0;
+    let (mut model_triangles, mut reduced_triangles) = (0, 0);
     for (n, (model, matrices)) in placements.iter().enumerate() {
-        let Some((proto, _, parts)) = &prototypes[model] else { continue };
+        let Some((proto, _, parts, reduced_materials)) = &prototypes[model] else { continue };
         if proto.cards_only() {
             continue;
         }
@@ -651,7 +742,7 @@ pub fn write_with_range(
         )?;
         let entries = format!(
             "ReRbrInstanced=1\nLODIn=0\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
-            model_range_in(proto, range)
+            distances.full(proto)
         );
         let batch: Vec<_> = proto
             .parts
@@ -661,12 +752,29 @@ pub fn write_with_range(
             .collect();
         model_triangles += batch.iter().map(|(b, ..)| b.triangles.len()).sum::<usize>();
         assembly::meshes(objects, batch, &xform)?;
+        // The reduced mesh, from where the whole one ends to where the cards start, on the same placements; it uses the
+        // whole mesh's materials where its parts line up with them (the part count and order are the model's).
+        if let Distances::Banded(b) = distances {
+            let entries = format!(
+                "ReRbrInstanced=1\nLODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
+                b.full, b.reduced
+            );
+            let batch: Vec<_> = proto
+                .lod
+                .reduced
+                .iter()
+                .zip(reduced_materials)
+                .map(|(part, material)| (model_part(proto, part), material.clone(), entries.clone()))
+                .collect();
+            reduced_triangles += batch.iter().map(|(b, ..)| b.triangles.len()).sum::<usize>();
+            assembly::meshes(objects, batch, &xform)?;
+        }
     }
     // Each model's cards start where its meshes end.
     let range_of: BTreeMap<&str, f64> = prototypes
         .values()
         .flatten()
-        .map(|(proto, material, _)| (material.as_str(), model_range_in(proto, range)))
+        .map(|(proto, material, ..)| (material.as_str(), distances.cards(proto)))
         .collect();
     let builders: Vec<_> =
         builders.into_iter().map(|((_, material), b)| (range_of[material.as_str()] as f32, material, b)).collect();
@@ -685,7 +793,7 @@ pub fn write_with_range(
         batch.push((b, material, entries));
     }
     assembly::meshes(objects, batch, "identity")?;
-    Ok(Written { placed, card_triangles: cards, model_triangles })
+    Ok(Written { placed, card_triangles: cards, model_triangles, reduced_triangles })
 }
 
 /// [`write_with_range`] within [`TREE_MODEL_RANGE`]: the shared default, unchanged for the Assetto and DiRT converters.
@@ -780,6 +888,7 @@ mod tests {
             height: 1.,
             span: 1.,
             parts: Vec::new(),
+            lod: Lod::default(),
         };
         let tree = Placed { model: "t", position: [0.; 3], size: 1., width: 1., angle: 0. };
         assert_eq!(card_triangles(&tree, &proto(512)).len(), 4);
@@ -825,6 +934,7 @@ mod tests {
             height: 7.,
             span: 5.,
             parts: vec![part],
+            lod: Lod::default(),
         };
         let tree = Placed { model: "a", position: [30., 41., 12.], size: 1.4, width: 0.8, angle: 0.7 };
         let origin = [-100., 50.];

@@ -191,9 +191,14 @@ pub const SHRUB_HEIGHT_GAIN: f64 = 1.3;
 pub const SHRUB_MAX_HEIGHT: f64 = 3.2;
 /// The most a hash changes a tree's width, either way.
 const WIDTH_JITTER: f64 = 0.05;
-/// The mesh near models' range (`--near-mesh`): drawn out to 100 m, so the foreground is models, not cards; the default
-/// 40 m minimum stands without the flag (the writer's [`shared::TREE_MODEL_RANGE`]). Budgets lifted per the brief.
-pub const MESH_RANGE: (f64, f64) = (100., 100.);
+/// How trees are drawn by distance with `--near-mesh` (every distance below is metres): a tree whose trunk stands within
+/// [`ROADSIDE_BAND`] of the paved edge is its whole mesh to [`MESH_FULL`], a reduced mesh to [`MESH_REDUCED`] and two crossed
+/// cards beyond; every other tree is two crossed cards at every distance. Without the flag the writer's own range stands.
+pub const ROADSIDE_BAND: f64 = 40.;
+pub const MESH_FULL: f64 = 100.;
+pub const MESH_REDUCED: f64 = 300.;
+/// The distances as the writer takes them.
+pub const MESH_BANDS: shared::Bands = shared::Bands { full: MESH_FULL, reduced: MESH_REDUCED };
 /// Vertices in a part: indices are 16 bits.
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
@@ -414,7 +419,7 @@ pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
     if tint.twigs > 0. && h >= 64 && w % h == 0 {
         grow_twigs(&mut p.atlas.2, w as usize, h as usize, tint.twigs);
     }
-    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
     for (w, _, rgba) in textures {
         // A cut-out picture thins; a solid one (a trunk's flat colour) does not.
         let thin = tint.keep < 1. && rgba.chunks_exact(4).any(|t| t[3] == 0);
@@ -438,7 +443,7 @@ pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
 
 /// `atlas` with each colour channel times `gain` (alpha kept).
 pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
-    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
     for texel in textures.flat_map(|t| t.2.chunks_exact_mut(4)) {
         (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * gain[k]).round().min(255.) as u8);
     }
@@ -854,6 +859,28 @@ fn coarse_cards(entry: &Entry, size: f64, p: &Prototype) -> bool {
     entry.coarse * size > limit
 }
 
+/// `p` with its atlas cut to the views at 0 and 90 degrees (of the four 45 degrees apart), drawn as two crossed cards
+/// (4 triangles); its meshes stay. An atlas that is not four views side by side is kept as it is.
+pub fn crossed_pair(p: &Prototype) -> Prototype {
+    let (w, h, rgba) = &p.atlas;
+    let (w, h) = (*w as usize, *h as usize);
+    let square = w == h || w == 2 * h;
+    if p.lod.cards != 0 || square || w % shared::CARDS != 0 || rgba.len() != w * h * 4 {
+        return p.clone();
+    }
+    let side = w / shared::CARDS;
+    let mut out = Vec::with_capacity(2 * side * h * 4);
+    for y in 0..h {
+        for view in [0, 2] {
+            out.extend_from_slice(&rgba[(y * w + view * side) * 4..][..side * 4]);
+        }
+    }
+    let mut p = p.clone();
+    p.atlas = ((2 * side) as u32, h as u32, out);
+    p.lod.cards = 2;
+    p
+}
+
 /// The models a stage's trees are drawn from.
 pub struct Models {
     entries: Vec<Entry>,
@@ -1071,6 +1098,7 @@ fn restore(cache: &Path, key: &str, stamp: &str) -> Option<(Prototype, f64)> {
         height: f("height")?,
         span: f("span")?,
         parts: Vec::new(),
+        lod: Default::default(),
     };
     Some((prototype, f("crown_base")?))
 }
@@ -1128,6 +1156,22 @@ fn near_path(cache: &Path, key: &str, detail: bool, mesh: bool) -> PathBuf {
     })
 }
 
+/// The reduced mesh's version (`--near-mesh`): its own file beside the mesh near model's, so that one is never rewritten.
+const REDUCED_VERSION: u32 = 1;
+
+fn reduced_stamp(near_stamp: &str) -> String {
+    format!("reduced{REDUCED_VERSION} share{} {near_stamp}", treemodel::REDUCED_SHARE)
+}
+
+fn reduced_path(cache: &Path, key: &str) -> PathBuf {
+    cache.join(format!("{}.mesh.reduced", key.replace('/', "__")))
+}
+
+/// The cached reduced mesh of `key` for the mesh near model stamped `near_stamp`.
+fn read_reduced(cache: &Path, key: &str, near_stamp: &str) -> Option<Vec<shared::ModelPart>> {
+    treemodel::from_bytes(&reduced_stamp(near_stamp), &std::fs::read(reduced_path(cache, key)).ok()?)
+}
+
 /// Model `key` (`<folder>/<node>`) from `assets`: its cards and its near model, each from `cache` when it is there, else
 /// made from the glTF and saved. `detail` (`--near-detail`) bakes the bark-textured near model under its own key.
 pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<(Prototype, f64), String> {
@@ -1165,15 +1209,17 @@ fn load(
     } else {
         Some(Vec::new())
     };
-    if let (Some((mut p, crown)), Some(near)) = (cards.clone(), near.clone()) {
+    let reduced = if with_near && mesh { read_reduced(cache, key, &near_stamp) } else { Some(Vec::new()) };
+    if let (Some((mut p, crown)), Some(near), Some(reduced)) = (cards.clone(), near.clone(), reduced.clone()) {
         log(&format!("tree model {key}: cards{} from the cache", if with_near { " and near model" } else { "" }));
         p.parts = near;
+        p.lod.reduced = reduced;
         return Ok((p, crown));
     }
     let started = std::time::Instant::now();
     let gltf = Gltf::open(&path)?;
     let (parts, width, height) = source_parts(&gltf, node_of(key), posed)?;
-    bake(key, &stamp, &near_stamp, cache, &parts, width, height, cards, near, started, detail, mesh, log)
+    bake(key, &stamp, &near_stamp, cache, &parts, width, height, cards, near, reduced, started, detail, mesh, log)
 }
 
 /// Bakes a tree model from its unit-fit `parts` (a `source_parts` box `width` by `height` metres): its cards, and its
@@ -1190,6 +1236,7 @@ fn bake(
     height: f64,
     cards: Option<(Prototype, f64)>,
     near: Option<Vec<rbr_btb_writer::trees::ModelPart>>,
+    reduced: Option<Vec<rbr_btb_writer::trees::ModelPart>>,
     started: std::time::Instant,
     detail: bool,
     mesh: bool,
@@ -1221,6 +1268,18 @@ fn bake(
                 .map_err(|e| format!("{key}: {e}"))?;
             log(&format!("tree model {key}: near model {} triangles", treemodel::triangles(&near)));
             near
+        }
+    };
+    // The reduced mesh (`--near-mesh`, for the middle distance) is cached beside the near model; a cards-only entry has none.
+    p.lod.reduced = match reduced {
+        Some(reduced) => reduced,
+        None if p.parts.is_empty() => Vec::new(),
+        None => {
+            let reduced = treemodel::reduce_with(parts, width, height, treemodel::Method::REDUCED);
+            std::fs::write(reduced_path(cache, key), treemodel::to_bytes(&reduced_stamp(near_stamp), &reduced))
+                .map_err(|e| format!("{key}: {e}"))?;
+            log(&format!("tree model {key}: reduced model {} triangles", treemodel::triangles(&reduced)));
+            reduced
         }
     };
     log(&format!(
@@ -1450,6 +1509,14 @@ impl Models {
             cards_only,
         });
         self.prototypes.insert(key.to_owned(), p);
+    }
+
+    /// [`Models::prototype`] as the banded writer draws it (`--near-mesh`): a tree (not a shrub or a hedge) keeps two of its
+    /// four baked views, the first and the one a quarter turn on, as its crossed pair of cards ([`crossed_pair`]).
+    pub fn banded_prototype(&self, key: &str) -> Option<Prototype> {
+        let p = self.prototype(key)?;
+        let tree = self.entries.iter().any(|e| (e.key == key || e.cards == key) && e.kind != Kind::Shrub);
+        Some(if tree { crossed_pair(p) } else { p.clone() })
     }
 
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
@@ -2039,6 +2106,7 @@ impl TreeSet {
             let near = e.cards_only.then(Vec::new).or_else(|| {
                 std::fs::read(near_path(cache, &key, detail, mesh)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
             });
+            let reduced = if e.cards_only || !mesh { Some(Vec::new()) } else { read_reduced(cache, &key, &near_stamp) };
             let (p, crown) = bake(
                 &key,
                 &stamp,
@@ -2049,6 +2117,7 @@ impl TreeSet {
                 height,
                 restore(cache, &key, &stamp),
                 near,
+                reduced,
                 started,
                 detail,
                 mesh,
@@ -2269,7 +2338,7 @@ pub const TS_DESAT: f32 = 0.3;
 
 /// Pulls the texels of `p`'s atlas and near-model textures toward grey. Only the tree-set path uses it.
 fn desaturated(mut p: Prototype) -> Prototype {
-    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
     for (_, _, rgba) in textures {
         for texel in rgba.chunks_exact_mut(4) {
             if texel[3] == 0 {
