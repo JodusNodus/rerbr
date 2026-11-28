@@ -752,8 +752,8 @@ fn write_in(
             .collect();
         model_triangles += batch.iter().map(|(b, ..)| b.triangles.len()).sum::<usize>();
         assembly::meshes(objects, batch, &xform)?;
-        // The reduced mesh, from where the whole one ends to where the cards start, on the same placements; it uses the
-        // whole mesh's materials where its parts line up with them (the part count and order are the model's).
+        // The reduced mesh, from where the whole one ends to where the cards start, on the same placements, with its own
+        // materials (its atlas tiles are fewer).
         if let Distances::Banded(b) = distances {
             let entries = format!(
                 "ReRbrInstanced=1\nLODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
