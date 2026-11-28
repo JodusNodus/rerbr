@@ -163,12 +163,41 @@ fn leaf(r: f64) -> [f64; 3] {
     PALETTE[((r * 5.) as usize).min(4)]
 }
 
+/// How the long asphalt texture renders beyond its photo: wheel tracks, leaves and fine grain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tune {
+    /// The wheel tracks' darkness (1: as before, 0: none).
+    pub tracks: f64,
+    /// The leaves' density (1: as before, 0: none).
+    pub leaves: f64,
+    /// Fine short-wave grain in the diffuse (0: none).
+    pub grain: f64,
+}
+
+impl Default for Tune {
+    fn default() -> Self {
+        Tune { tracks: 1., leaves: 1., grain: 0. }
+    }
+}
+
 /// The road's long texture: the photo in `dir` in [`LONG`] periods, each blended from two shifted copies of it (no
 /// seam, no repeat within the texture), `target` the mean colour, then along the road darker wheel tracks that wander,
 /// tar patches and joints, mottling, and at the edges `litter` (0..1) of leaves and dirt; the edges ragged and
 /// transparent as in [`texture`]. Its height is [`LONG`] times its width and the road's width runs once across.
 /// A DXT5 `.dds`.
 pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> Result<Vec<u8>, String> {
+    texture_long_tuned(dir, target, litter, edged, &Tune::default())
+}
+
+/// [`texture_long`], with the wheel tracks, leaves and grain of `tune` (`Tune::default` is [`texture_long`], byte
+/// for byte).
+pub fn texture_long_tuned(
+    dir: &Path,
+    target: [f32; 3],
+    litter: f32,
+    edged: bool,
+    tune: &Tune,
+) -> Result<Vec<u8>, String> {
     let file = find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (w, h, mut rgba) =
@@ -219,7 +248,7 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> R
                     + 0.014 * (TAU * 8. * t + 2. * phase + 1.).sin()
                     + 0.02 * (noise(7 + side as u64, v * 2., 0., long * 2, 1) - 0.5);
                 let d = (u - c0) / 0.085;
-                shade *= 1. - 0.24 * (-d * d).exp() * (0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6));
+                shade *= 1. - 0.24 * tune.tracks * (-d * d).exp() * (0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6));
             }
             shade *= 1. + 0.05 * (-((u - 0.5) / 0.1).powi(2)).exp();
             // Tar patches and joints: smoother, darker, with a crisp ragged outline.
@@ -244,6 +273,17 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> R
             for i in 0..3 {
                 c[i] = (mean[i] + (c[i] - mean[i]) * (1. - smoothing)) * shade * gain[i];
             }
+            // Fine short-wave grain: the aggregate's speckle over a few texels (nothing at `grain` 0).
+            if tune.grain > 0. {
+                let g1 = noise(31, u * 128., v * 128., 128, long * 128) - 0.5;
+                let g2 = noise(32, u * 340., v * 340., 340, long * 340) - 0.5;
+                let agg = rnd(33, x as i64, y as i64);
+                let stones = if agg > 0.986 { 0.11 } else if agg < 0.014 { -0.09 } else { 0. };
+                let g = 1. + tune.grain * (0.45 * g1 + 0.3 * g2 + stones);
+                for v in c.iter_mut() {
+                    *v *= g;
+                }
+            }
             // The edges: darker, warmer, ragged and transparent.
             let side = usize::from(u > 0.5);
             let e = u.min(1. - u) + wander(side, v);
@@ -255,12 +295,12 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> R
                 c[i] *= 1. + 0.4 * chips;
             }
             // Leaves, in 16-texel cells, thick at the edges and scattered over the road.
-            if litter > 0. {
+            if litter > 0. && tune.leaves > 0. {
                 let (cx, cy) = (i64::from(x / 16), i64::from(y / 16));
                 let lx = f64::from(x % 16) - 7.5 + 6. * (rnd(10, cx, cy) - 0.5);
                 let ly = f64::from(y % 16) - 7.5 + 6. * (rnd(11, cx, cy) - 0.5);
                 let near = 0.12 * (-e / 0.3).exp() * noise(12, u * 4., v * 3., 4, long * 3);
-                let density = litter * (1.2 * (-e / 0.10).exp() + 0.015 + near);
+                let density = litter * tune.leaves * (1.2 * (-e / 0.10).exp() + 0.015 + near);
                 let size = 3.5 + 4. * rnd(13, cx, cy);
                 let tilt = rnd(14, cx, cy) * TAU;
                 let (ax, ay) = (lx * tilt.cos() + ly * tilt.sin(), -lx * tilt.sin() + ly * tilt.cos());
@@ -278,6 +318,102 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> R
         }
     }
     Ok(rbr_btb_writer::textures::encode(true, SIDE, SIDE * LONG, out))
+}
+
+/// A mouth's dirt apron: gravel or mud where a side road or an unpaved track meets the road, `W` texels across the
+/// road and `H` along [`crate::look::MOUTH_LENGTH`] metres. `side` +1 dries from the left, -1 from the right; the fan
+/// spreads from that edge over the middle and the wheel-carried streaks run on in the wheel tracks; `strength`
+/// (0..1) is the coverage, `seed` the mouth's own. A DXT5 `.dds`.
+pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8> {
+    const W: u32 = 96;
+    const H: u32 = 256;
+    let (mud, stone): ([f64; 3], f64) =
+        if gravel { ([0.44, 0.42, 0.37], 0.10) } else { ([0.33, 0.28, 0.21], 0.07) };
+    let mut rgba = vec![0u8; (W * H * 4) as usize];
+    for y in 0..H {
+        for x in 0..W {
+            let (u, v) = ((f64::from(x) + 0.5) / f64::from(W), (f64::from(y) + 0.5) / f64::from(H));
+            let d = if side > 0. { u } else { 1. - u };
+            let t = (v - 0.5) * 2.;
+            // The fan from the mouth's edge, and the wheel-carried streaks reaching further along.
+            let fan = (-d / 0.42).exp() * (-t * t / 0.6).exp();
+            let streaks = [0.30, 0.70]
+                .map(|c| (-((u - c) / 0.075).powi(2)).exp() * (-t * t / 1.4).exp())
+                .iter()
+                .sum::<f64>()
+                * 0.45;
+            let mottle = noise(seed, u * 7., v * 16., 7, 16) * 0.6 + noise(seed + 1, u * 23., v * 52., 23, 52) * 0.4;
+            let cover = strength * (fan * (0.35 + 0.65 * mottle) + streaks * (0.4 + 0.6 * mottle));
+            let alpha = (cover * 1.15).clamp(0., 1.);
+            // Stones: pale and dark speckle over the wash.
+            let agg = rnd(seed + 2, x as i64, y as i64);
+            let lift = if agg > 0.972 { stone } else if agg < 0.028 { -stone * 0.8 } else { 0. };
+            let o = ((y * W + x) * 4) as usize;
+            for (dst, m) in rgba[o..o + 3].iter_mut().zip(&mud) {
+                *dst = ((m + lift).clamp(0., 1.) * 255.).round() as u8;
+            }
+            rgba[o + 3] = (alpha * 255.).round() as u8;
+        }
+    }
+    rbr_btb_writer::textures::encode(true, W, H, rgba)
+}
+
+/// Damp patches darkening the road: a 64 x 512 strip, 4 m along it, tiling along; `level` 0..2 (light, medium,
+/// strong). Mottled blotches a metre or three long, heavier in the wheel tracks where standing water darkens them.
+/// A DXT5 `.dds`.
+pub fn damp_texture(level: usize) -> Vec<u8> {
+    const W: u32 = 64;
+    const H: u32 = 512;
+    const COVER: [f64; 3] = [0.38, 0.62, 0.85];
+    let cover = COVER[level.min(2)];
+    let mut rgba = vec![0u8; (W * H * 4) as usize];
+    for y in 0..H {
+        for x in 0..W {
+            let (u, v) = ((f64::from(x) + 0.5) / f64::from(W), (f64::from(y) + 0.5) / f64::from(H));
+            let blotch = noise(41, u * 3., v * 2., 3, 2) * 0.55 + noise(42, u * 9., v * 7., 9, 7) * 0.45;
+            let tracks = [0.30, 0.70]
+                .map(|c| (-((u - c) / 0.13).powi(2)).exp())
+                .iter()
+                .fold(0f64, |a, &b| a.max(b));
+            let weight = 0.45 + 0.55 * tracks;
+            let alpha = cover * weight * smooth(0.38, 0.62, blotch);
+            let o = ((y * W + x) * 4) as usize;
+            rgba[o..o + 3].copy_from_slice(&[12, 12, 14]);
+            rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round() as u8;
+        }
+    }
+    rbr_btb_writer::textures::encode(true, W, H, rgba)
+}
+
+/// The road's normal map: procedural aggregate relief at the long texture's own size ([`SIDE`] x [`SIDE`] * [`LONG`],
+/// read 1:1 over it), `strength` scaling the slopes. Red and green are x and y (z rebuilt by the shader); shared by
+/// every road variant. A DXT1 `.dds` (no alpha).
+pub fn normal_texture(strength: f64) -> Vec<u8> {
+    let (w, h) = (SIDE, SIDE * LONG);
+    let height = |x: i64, y: i64| {
+        let (u, v) = (x as f64 / f64::from(w), y as f64 / f64::from(w));
+        // Aggregate grain a few texels long, the same world scale both ways (v spans LONG widths).
+        noise(51, u * 170., v * 170., 170, 170 * i64::from(LONG)) * 0.65
+            + noise(52, u * 420., v * 420., 420, 420 * i64::from(LONG)) * 0.35
+    };
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let (dx, dy) = (
+                height(x as i64 + 1, y as i64) - height(x as i64 - 1, y as i64),
+                height(x as i64, y as i64 + 1) - height(x as i64, y as i64 - 1),
+            );
+            // Texels per metre across: the map spans the road's width once, about 5 m.
+            let slope = strength * 2.2;
+            let (nx, ny) = (-dx * slope, -dy * slope);
+            let o = ((y * w + x) * 4) as usize;
+            rgba[o] = ((nx * 0.5 + 0.5).clamp(0., 1.) * 255.).round() as u8;
+            rgba[o + 1] = ((ny * 0.5 + 0.5).clamp(0., 1.) * 255.).round() as u8;
+            rgba[o + 2] = 128;
+            rgba[o + 3] = 255;
+        }
+    }
+    rbr_btb_writer::textures::encode(false, w, h, rgba)
 }
 
 /// The paint's texture, for road markings: a 64 x 512 strip, the line across, 4 m along it, worn and speckled to bare
@@ -326,6 +462,42 @@ mod tests {
         for side in 0..2 {
             assert!((wander(side, 0.) - wander(side, 1.)).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn the_tune_defaults_reproduce_the_plain_texture() {
+        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0. });
+    }
+
+    #[test]
+    fn dirt_damp_and_normal_textures_have_the_sizes_and_alpha_claimed() {
+        for gravel in [false, true] {
+            let file = dirt_texture(gravel, 1., 0.8, 7);
+            let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
+            assert_eq!((w, h), (96, 256));
+            // Strongest at the mouth's own edge and middle, fading out.
+            let at = |x: u32, y: u32| rgba[((y * w + x) * 4 + 3) as usize];
+            assert!(at(4, 128) > at(91, 128) && at(4, 128) > at(4, 8));
+            assert!(at(91, 128) > 0, "wheel-carried streaks reach across");
+        }
+        for level in 0..3 {
+            let file = damp_texture(level);
+            let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
+            assert_eq!((w, h), (64, 512));
+            let mean: f64 =
+                rgba.chunks_exact(4).map(|t| f64::from(t[3])).sum::<f64>() / (rgba.len() / 4) as f64 / 255.;
+            assert!(mean > 0.05 && mean < 0.6, "level {level}: {mean}");
+        }
+        let file = normal_texture(1.);
+        let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
+        assert_eq!((w, h), (SIDE, SIDE * LONG));
+        // Nearly flat on average (128, 128), with relief either way.
+        let (mut lo, mut hi) = (255u8, 0u8);
+        for t in rgba.chunks_exact(4) {
+            lo = lo.min(t[0].min(t[1]));
+            hi = hi.max(t[0].max(t[1]));
+        }
+        assert!(lo < 110 && hi > 145, "{lo} {hi}");
     }
 
     #[test]
