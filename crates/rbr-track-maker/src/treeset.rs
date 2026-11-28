@@ -1589,27 +1589,7 @@ impl Models {
                 let z = ground(t.e, t.n)?;
                 // The crown's width is over the foliage of the card, not the card ([`crown_fill`]).
                 let dims: Vec<_> = candidates.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
-                // A tall broadleaf takes the broadest model ([`BIG_TREE`]), one in [`BIG_OTHER`] any.
-                let broad: Vec<usize> =
-                    if t.kind == Kind::Broadleaf && t.height >= BIG_TREE && !hash(t.n, t.e).is_multiple_of(BIG_OTHER) {
-                        let widest = candidates.iter().map(|g| g[0].span * g[0].fill).fold(0., f64::max);
-                        (0..candidates.len()).filter(|&i| dims[i].1 >= 0.8 * widest).collect()
-                    } else {
-                        Vec::new()
-                    };
-                let mut allowed = if broad.is_empty() { (0..candidates.len()).collect() } else { broad };
-                if t.kind == Kind::Broadleaf && t.height >= TALL_BROADLEAF {
-                    let high: Vec<usize> =
-                        allowed.iter().copied().filter(|&i| candidates[i][0].crown_base >= TALL_BASE).collect();
-                    let high = if high.is_empty() {
-                        (0..candidates.len()).filter(|&i| candidates[i][0].crown_base >= TALL_BASE).collect()
-                    } else {
-                        high
-                    };
-                    if !high.is_empty() {
-                        allowed = high;
-                    }
-                }
+                let allowed = narrow(t, candidates, &dims);
                 let pool: Vec<_> = allowed.iter().map(|&i| dims[i]).collect();
                 let (variant, size, width, angle) = choose(t, &pool);
                 let group = &candidates[allowed[variant]];
@@ -2189,10 +2169,15 @@ impl TreeSet {
             return None;
         }
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
-        let state = match tint_index(t, TINTS.len()) {
-            0..=2 => TreeState::Full,
-            3 => TreeState::Half,
-            _ => TreeState::Bare,
+        // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's.
+        let state = if t.kind == Kind::Conifer {
+            TreeState::Full
+        } else {
+            match tint_index(t, TINTS.len()) {
+                0..=2 => TreeState::Full,
+                3 => TreeState::Half,
+                _ => TreeState::Bare,
+            }
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
         let poplar = t.kind == Kind::Broadleaf
@@ -2221,7 +2206,7 @@ impl TreeSet {
         // One entry per family (the shaded twin in a stand): the manifest's models share each placement's 40 m
         // cell, like the default tints.
         let mut groups: Vec<Vec<&Entry>> = Vec::new();
-        let mut weights: Vec<u64> = Vec::new();
+        let mut picked: Vec<&TsTree> = Vec::new();
         for fam in &families {
             let stem = match &fam.node {
                 Some(node) => format!("ts:{}:{node}", fam.folder),
@@ -2231,7 +2216,7 @@ impl TreeSet {
                 models.entries.iter().filter(|e| e.base == stem && e.dark == shaded).collect();
             if !group.is_empty() {
                 groups.push(group);
-                weights.push(fam.weight);
+                picked.push(fam);
             }
         }
         if groups.is_empty() {
@@ -2239,7 +2224,9 @@ impl TreeSet {
         }
         let z = ground(t.e, t.n)?;
         let dims: Vec<_> = groups.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
-        let variant = shared_pick(t, &weights);
+        let allowed = narrow(t, &groups, &dims);
+        let weights: Vec<u64> = allowed.iter().map(|&i| picked[i].weight).collect();
+        let variant = allowed[shared_pick(t, &weights)];
         let (_, size, width, angle) = choose(t, &[dims[variant]]);
         Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models))
     }
@@ -2260,6 +2247,32 @@ fn scene_primitive(p: Primitive) -> ScenePrimitive {
         indices: p.indices,
         material: Some(p.material),
     }
+}
+
+/// The candidate pool narrowed for a tall broadleaf: it takes the broadest model ([`BIG_TREE`]), one in [`BIG_OTHER`]
+/// any, and over [`TALL_BROADLEAF`] m the models whose crown starts over [`TALL_BASE`]. Indices into `candidates`.
+fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) -> Vec<usize> {
+    // A tall broadleaf takes the broadest model ([`BIG_TREE`]), one in [`BIG_OTHER`] any.
+    let broad: Vec<usize> = if t.kind == Kind::Broadleaf && t.height >= BIG_TREE && !hash(t.n, t.e).is_multiple_of(BIG_OTHER) {
+        let widest = candidates.iter().map(|g| g[0].span * g[0].fill).fold(0., f64::max);
+        (0..candidates.len()).filter(|&i| dims[i].1 >= 0.8 * widest).collect()
+    } else {
+        Vec::new()
+    };
+    let mut allowed = if broad.is_empty() { (0..candidates.len()).collect() } else { broad };
+    if t.kind == Kind::Broadleaf && t.height >= TALL_BROADLEAF {
+        let high: Vec<usize> =
+            allowed.iter().copied().filter(|&i| candidates[i][0].crown_base >= TALL_BASE).collect();
+        let high = if high.is_empty() {
+            (0..candidates.len()).filter(|&i| candidates[i][0].crown_base >= TALL_BASE).collect()
+        } else {
+            high
+        };
+        if !high.is_empty() {
+            allowed = high;
+        }
+    }
+    allowed
 }
 
 /// A stand-shared weighted pick over `weights`, like [`tint_index`]: 60 % of the trees take their 40 m cell's draw,
