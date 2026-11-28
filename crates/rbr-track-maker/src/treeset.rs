@@ -1542,7 +1542,7 @@ impl Models {
             .iter()
             .filter_map(|t| {
                 // The last trim over the shrub wins; an empty list trims nothing.
-                let trim = trims.iter().filter(|x| x.polygon.len() >= 3 && x.contains(t.e, t.n)).last();
+                let trim = trims.iter().rfind(|x| x.polygon.len() >= 3 && x.contains(t.e, t.n));
                 let trim_neat = trim.is_some_and(|x| x.trimmed);
                 let neat_hedge = t.kind == Kind::Shrub && !t.fill && (neat(t) || trim_neat);
                 let mut grown = TreePlacement { height: grown_shrub(t), ..*t };
