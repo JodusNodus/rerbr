@@ -13,7 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR [--species DIR] [--fab DIR] [--tree-set FILE]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
+         [--trees FILE.json --tree-models DIR [--species DIR] [--fab DIR] [--tree-set FILE] [--near-detail]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -34,7 +34,7 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder. --species DIR (with --trees) draws the trees from generated Ardennes species models instead (`scripts/track-maker/species-trees.py`;
-`DIR/species.json`), by LiDAR kind, height, crown and stand; shrubs are unchanged. --fab DIR (with --trees) draws the shrubs and hedges from Quixel Megascans plants downloaded from Fab (`DIR/downy_willow_*`, `boxwood_*`, `dead_shrubs_*`; Fab Standard License, local use only) instead of Poly Haven's shrub_02; the trees are unchanged. --tree-set FILE (with --trees and --tree-models DIR) draws the trees and shrubs from a JSON manifest of role -> models (each `{\"path\": FOLDER, ...}` a glTF folder under the manifest's `asset_dir`, else --tree-models DIR): the roles it names (conifer, larch, broadleaf, bare, half, poplar trees; shrub, bracken, hedge, neat, fern, bramble, scrub shrubs) replace the Poly Haven lists, the fab set and the species models for those roles, every other role keeping the current models; without it the build is unchanged. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
+`DIR/species.json`), by LiDAR kind, height, crown and stand; shrubs are unchanged. --fab DIR (with --trees) draws the shrubs and hedges from Quixel Megascans plants downloaded from Fab (`DIR/downy_willow_*`, `boxwood_*`, `dead_shrubs_*`; Fab Standard License, local use only) instead of Poly Haven's shrub_02; the trees are unchanged. --tree-set FILE (with --trees and --tree-models DIR) draws the trees and shrubs from a JSON manifest of role -> models (each `{\"path\": FOLDER, ...}` a glTF folder under the manifest's `asset_dir`, else --tree-models DIR): the roles it names (conifer, larch, broadleaf, bare, half, poplar trees; shrub, bracken, hedge, neat, fern, bramble, scrub shrubs) replace the Poly Haven lists, the fab set and the species models for those roles, every other role keeping the current models; without it the build is unchanged. --near-detail (with --trees) draws the near tree models with the source's bark texture and denser shaded foliage quads instead of the flat-colour trunk and sparse quads (opt-in; without it the build is unchanged). --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
 ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --road-look FILE (JSON by route metres: `tint`, `sections` with `gain` and `litter`, `markings` of kind edge or centre; see look.rs) makes the road a long texture (40 m before it repeats) with wheel tracks, tar patches, joints and leaf litter, a light gain per section, and paint over the marked stretches (drawn only). Its damp detail (`mouths` dirt aprons at the side-road and track mouths, `damp` dark patches, `surface` wheel-track/leaf/grain tuning, `finish` normal map and dry sheen) is drawn texture and material only. --gutters FILE (JSON `gutters`: `from`, `to` route metres, `side` left or right, `width`; see gutters.rs) draws concrete gutters beside the paved edge, flush with it, road surface in the collision, no verge paint there.
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
@@ -48,7 +48,7 @@ locate turns a video pixel into a map position (a ray from the driveline camera 
   rbr-track-maker where --stage DIR [--route ROUTE.geojson] (--s M | --route-m M) [--lateral L]
   rbr-track-maker labels --stage DIR --s M --out FILE.json [--objects FILE] [--edits FILE|DIR ...] [--lidar DIR] [--route FILE]
 
-where gives the map position and heading at a driveline s of the full stage (the one authoring distance) and converts route metres; labels projects a sheet's building ids, edits entries and trees; see `where --help`, `labels --help`. `build --full-stage DIR` makes a piece build read the hand lists (guard rails, fences, gutters, props, road look) in that full stage's driveline s, as the full build does; `build --objects FILE` writes the generated buildings (ids, rings, heights) and trees for labels and `locate --what`. --edits may repeat or name a directory: the *.json files merge in file-name order, a warning names entries two files both address.
+where gives the map position and heading at a driveline s of the full stage (the one authoring distance) and converts route metres; labels projects a sheet's building ids, edits entries and trees; see `where --help`, `labels --help`. `build --full-stage DIR` makes a piece build take the full stage's driveline `s` for its sheets and labels (`tm-build.json` `s_offset`); the hand lists are route metres either way, converted on the piece's own line. `build --objects FILE` writes the generated buildings (ids, rings, heights) and trees for labels and `locate --what`. --edits may repeat or name a directory: the *.json files merge in file-name order, a warning names entries two files both address.
 
   rbr-track-maker props-index --assets DIR [--out DIR/props-index.json]
 
@@ -173,6 +173,7 @@ struct BuildArgs {
     yards: Option<String>,
     understorey: Option<String>,
     verge_grass: Option<String>,
+    near_detail: bool,
     verge_cut: Option<String>,
     road_rough: Option<String>,
     road_edge: Option<String>,
@@ -183,8 +184,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
     let mut a = BuildArgs::default();
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
-        if flag == "--replace" || flag == "--no-fit" {
-            *(if flag == "--replace" { &mut a.replace } else { &mut a.no_fit }) = true;
+        if flag == "--replace" || flag == "--no-fit" || flag == "--near-detail" {
+            *(if flag == "--replace" {
+                &mut a.replace
+            } else if flag == "--no-fit" {
+                &mut a.no_fit
+            } else {
+                &mut a.near_detail
+            }) = true;
             continue;
         }
         let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -270,6 +277,38 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
 pub(crate) fn route_to_arc(route: &Line, fitted: &Line, s: f64) -> f64 {
     let p = route.sample(s.clamp(0., route.length())).0;
     rbr_btb_writer::road::project(fitted, [p[0], p[1], 0.]).0
+}
+
+/// Hand-list `from`/`to` from route metres (read off the video) to arcs of this cut's fitted line, dropping what the cut
+/// does not cover: the guard rails, fences, gutters and the road look's sections, markings and damp (the props' own
+/// conversion is beside it). Every range goes through [`route_to_arc`].
+fn hand_lists_to_arc(
+    to_arc: &dyn Fn(f64) -> f64,
+    lo: f64,
+    hi: f64,
+    rails: &mut Vec<barriers::Rail>,
+    fences: &mut Vec<barriers::Fence>,
+    gutters: Option<&mut Vec<crate::gutters::Run>>,
+    look: Option<&mut crate::look::Look>,
+) {
+    let covers = |from: f64, to: f64| from <= hi && to >= lo;
+    let convert = |from: &mut f64, to: &mut f64| (*from, *to) = (to_arc(*from), to_arc(*to));
+    rails.retain(|r| covers(r.from, r.to));
+    rails.iter_mut().for_each(|r| convert(&mut r.from, &mut r.to));
+    fences.retain(|f| covers(f.from, f.to));
+    fences.iter_mut().for_each(|f| convert(&mut f.from, &mut f.to));
+    if let Some(g) = gutters {
+        g.retain(|g| covers(g.from, g.to));
+        g.iter_mut().for_each(|g| convert(&mut g.from, &mut g.to));
+    }
+    if let Some(l) = look {
+        l.sections.retain(|s| covers(s.from, s.to));
+        l.sections.iter_mut().for_each(|s| convert(&mut s.from, &mut s.to));
+        l.markings.retain(|m| covers(m.from, m.to));
+        l.markings.iter_mut().for_each(|m| convert(&mut m.from, &mut m.to));
+        l.damp.retain(|d| covers(d.from, d.to));
+        l.damp.iter_mut().for_each(|d| convert(&mut d.from, &mut d.to));
+    }
 }
 
 /// The first LineString's points of a GeoJSON file, `[lon, lat]` degrees.
@@ -682,7 +721,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 .map(|m| treeset::TreeSet::load(m, dir))
                 .transpose()?;
             let mut models =
-                treeset::Models::load(dir, &cache.join("trees"), a.fab.as_deref(), tree_set, &|m| eprintln!("{m}"))?;
+                treeset::Models::load(dir, &cache.join("trees"), a.fab.as_deref(), tree_set, a.near_detail, &|m| {
+                    eprintln!("{m}")
+                })?;
             if let Some(species) = &a.species {
                 let set = species::Set::load(species, &cache.join("trees"), &|m| eprintln!("{m}"))?;
                 eprintln!("species: {} models from {}", set.len(), species.display());
@@ -873,14 +914,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         v2,
     });
     // The edits' library models, from the props index (opened below, once the props are known).
-    let road_look = match (&a.road_look, &a.road_texture) {
+    let mut road_look = match (&a.road_look, &a.road_texture) {
         (Some(path), Some(_)) => Some(crate::look::Look::load(path)?),
         (Some(_), None) => return Err("--road-look needs --road-texture".into()),
         _ => None,
     };
-    // With --full-stage the hand lists' distances are the full stage's driveline s (`authoring`): this piece's first point
-    // lies at `s_lo` on it. Without, a piece reads them as arc length of its own cut line (`from`'s route metres for the
-    // gutters and the road look), as before.
+    // With --full-stage the piece takes the full stage's driveline `s` for its sheets and labels: this piece's first
+    // point lies at `s_lo` on it (`tm-build.json` `s_offset`). The hand lists are route metres either way, converted on
+    // the piece's own line below.
     let s_lo = match &a.full_stage {
         Some(dir) => {
             let full = crate::authoring::Driveline::load(dir)?;
@@ -891,19 +932,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     "warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline"
                 );
             }
-            eprintln!(
-                "full stage: this piece's line starts at the driveline's s {s:.1} m (lists {:+.0} m)",
-                full.list_offset
-            );
-            Some((s, full.list_offset))
+            eprintln!("full stage: this piece's line starts at the driveline's s {s:.1} m");
+            Some(s)
         }
         None => None,
     };
-    // A list value `v` is the full stage's s plus its list offset; the piece's cut line starts at s `s0` on it.
-    let list_lo = s_lo.map(|(s, list)| s + list);
-    let route_start = list_lo.map_or(from, |s| s + (from - lo));
-    let s_offset = s_lo.map(|(s, _)| s + (from - lo - 50.).max(0.));
-    let gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
+    // The hand lists' ranges on this cut (`input.start`): the build reads them as arcs from its start.
+    let list_origin = from - lo;
+    let s_offset = s_lo.map(|s| s + (from - lo - 50.).max(0.));
+    let mut gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
     let props_input = match a.props.as_deref() {
         None | Some("off") => None,
         Some(source) => {
@@ -975,28 +1012,22 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(_) => None,
     };
-    let rails = match &a.guardrails {
+    let mut rails = match &a.guardrails {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let mut rails = barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            rails
-                .iter_mut()
-                .for_each(|r| (r.from, r.to) = (r.from - list_lo.unwrap_or(0.), r.to - list_lo.unwrap_or(0.)));
-            rails
+            barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?
         }
         None => Vec::new(),
     };
-    let fences = match &a.fences {
+    let mut fences = match &a.fences {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let mut fences = barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            fences
-                .iter_mut()
-                .for_each(|f| (f.from, f.to) = (f.from - list_lo.unwrap_or(0.), f.to - list_lo.unwrap_or(0.)));
-            fences
+            barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?
         }
         None => Vec::new(),
     };
+    // Route metres to arcs of this cut's fitted line (which the build matches against); keep what the cut covers.
+    hand_lists_to_arc(&to_arc, lo, hi, &mut rails, &mut fences, gutters.as_mut(), road_look.as_mut());
     let input = Input {
         line,
         paved,
@@ -1010,8 +1041,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         ground_grade: Some(ortho::november),
         far_grade: Some(ortho::november_far),
         road_texture: a.road_texture.as_deref(),
-        road_look: road_look.as_ref().map(|l| (l, route_start)),
-        gutters: gutters.as_deref().map(|g| (g, route_start)),
+        road_look: road_look.as_ref().map(|l| (l, list_origin)),
+        gutters: gutters.as_deref().map(|g| (g, list_origin)),
         pavement: pavement_spec.as_ref(),
         ground_detail: a.ground_detail.as_deref(),
         woods_detail: a.woods_detail.as_deref(),
@@ -1394,5 +1425,62 @@ mod tests {
         assert!((route_to_arc(&route, &fitted, route.length()) - 100.).abs() < 1e-9);
         // The bend's middle (route ~54) sits over fitted ~50: the conversion shortens.
         assert!((route_to_arc(&route, &fitted, route.length() / 2.) - 50.).abs() < 2.);
+    }
+
+    /// Every hand list's `from`/`to` through [`hand_lists_to_arc`]: kept and shortened over the bend, dropped outside.
+    #[test]
+    fn every_hand_list_converts_from_route_metres_to_the_fitted_arc() {
+        // A bend the fit cuts: the route runs over it (about 108 m), the fitted line under it (100 m).
+        let route = Line::new(vec![[0., 0., 0.], [50., 20., 0.], [100., 0., 0.]], vec![5.; 3]);
+        let fitted = Line::new(vec![[0., 0., 0.], [100., 0., 0.]], vec![5.; 2]);
+        let to_arc = |s: f64| route_to_arc(&route, &fitted, s);
+        let (lo, hi) = (0., route.length());
+        let mut rails = barriers::rails_from_json(
+            r#"{"guardrails":[{"from":10,"to":40,"side":"right"},{"from":200,"to":300,"side":"left"}]}"#,
+        )
+        .unwrap();
+        let mut fences = barriers::fences_from_json(
+            r#"{"fences":[{"from":10,"to":40,"side":"left"},{"from":200,"to":300,"side":"right"}]}"#,
+        )
+        .unwrap();
+        let mut runs = crate::gutters::parse(
+            r#"{"gutters":[{"from":10,"to":40,"side":"left"},{"from":200,"to":300,"side":"right"}]}"#,
+        )
+        .unwrap();
+        let mut look = crate::look::Look::parse(
+            r#"{"sections":[{"from":10,"to":40,"gain":0.5}],"markings":[{"kind":"edge","from":10,"to":40}],"damp":[{"from":10,"to":40,"strength":0.5}]}"#,
+        )
+        .unwrap();
+        hand_lists_to_arc(&to_arc, lo, hi, &mut rails, &mut fences, Some(&mut runs), Some(&mut look));
+        // The far ranges do not reach this cut: dropped.
+        assert_eq!(rails.len(), 1);
+        assert_eq!(fences.len(), 1);
+        assert_eq!(runs.len(), 1);
+        assert_eq!((look.sections.len(), look.markings.len(), look.damp.len()), (1, 1, 1));
+        // Onto the fitted line: shorter than the route metres, in order, at the bend's shortening.
+        for (from, to) in [
+            (rails[0].from, rails[0].to),
+            (fences[0].from, fences[0].to),
+            (runs[0].from, runs[0].to),
+            (look.sections[0].from, look.sections[0].to),
+            (look.markings[0].from, look.markings[0].to),
+            (look.damp[0].from, look.damp[0].to),
+        ] {
+            assert!(from < to, "{from}..{to}");
+            assert!((from - to_arc(10.)).abs() < 1e-9 && (to - to_arc(40.)).abs() < 1e-9);
+            assert!(to - from < 30., "{from}..{to}");
+        }
+        // A straight cut is the identity.
+        let straight = Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]);
+        let to_arc = |s: f64| route_to_arc(&straight, &straight, s);
+        let mut rails = barriers::rails_from_json(r#"{"guardrails":[{"from":10,"to":40,"side":"right"}]}"#).unwrap();
+        let mut fences = barriers::fences_from_json(r#"{"fences":[{"from":10,"to":40,"side":"left"}]}"#).unwrap();
+        let mut runs = crate::gutters::parse(r#"{"gutters":[{"from":10,"to":40,"side":"left"}]}"#).unwrap();
+        let mut look = crate::look::Look::parse(r#"{"sections":[{"from":10,"to":40,"gain":0.5}]}"#).unwrap();
+        hand_lists_to_arc(&to_arc, 0., straight.length(), &mut rails, &mut fences, Some(&mut runs), Some(&mut look));
+        assert_eq!((rails[0].from, rails[0].to), (10., 40.));
+        assert_eq!((fences[0].from, fences[0].to), (10., 40.));
+        assert_eq!((runs[0].from, runs[0].to), (10., 40.));
+        assert_eq!((look.sections[0].from, look.sections[0].to), (10., 40.));
     }
 }

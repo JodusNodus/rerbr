@@ -266,6 +266,23 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   0.44 M model triangles; the viewer's frame statistics 1.72 M (at 400) and 2.61 M (at 2400) triangles against 0.56 M
   cards only at 2400: the renderer culls placements by their visibility cell, not each by distance. Near mean colour
   within 10 % of the cards' and the same grade; trunks are flat, bark relief is lost.
+- Detailed near models (`treemodel::Method::DETAILED`, `--near-detail`, 2026-11-28; tree-set oaks: bark 91 k, opaque
+  twigs 261 k, cut-out leaves 126 k triangles; spruce 1543: solid 72 k, cut 212 k): the solids thin per part (budget by
+  triangle share, floor 64) and keep their textures in one bark atlas (256 px tiles) instead of one flat lump, so twigs
+  stay twigs; the foliage is 900 voxels (was 600) as quads picturing a two-cell window over their footprint, each tile
+  shaded inside like the cards (`crown::shade` on one tile, mean kept). About 6.6 k triangles a model (3.0 k trunk, 3.6 k
+  foliage; bare oak 4.4 k, poplars 3.0 k), same 1024 px atlases plus one bark atlas; stored once per prototype and
+  instanced, drawn for placements within the 40 m model range that pass the kept over-the-road (`clearing::blocks`)
+  and coarse (`COARSE_EDGE`) checks. Piece km 7.5-8.8 (tree-set): stored 70 k -> 116 k triangles, near 5862 -> 5887
+  placed (finer trunks pass coarse; 43 -> 61 blocked by the bigger quads), cards 169 664 unchanged; drawn worst case
+  105 in range x 6.6 k ~ 0.7 M (was 0.44 M). Whole stage estimate x1.66 stored (~220 k). Opt-in: `--near-detail`
+  (also in stage.json options); default path byte-identical (piece 8.0-8.3 `diff -r` against the parent commit clean;
+  detail cache under `.detail.near` with its own key `near3`, default `near2` untouched). Sheets
+  `segments/7.5-8.8-near-{base,detail}/`, `segments/2.8-4.0-near-{base,detail}/` (built with a trimmed props file, the
+  shared one names an E9b sign code this branch lacks): close trunks read as bark with roots and branches instead of
+  flat olive slabs (r08000 woods, r03300 broadleaf at 10 m); crowns about as solid (sky holes unchanged), a touch darker;
+  far cards identical. Not done: a full-stage build (conditional on free memory), the 12400 open-field tree (needs a
+  12.x piece), crown holes from flat quad planes, black triangles top-left at s 3300 (pre-existing, both renders).
 - Undergrowth (`shrubs`, 2026-11-26; `trees` also writes kind `shrub` within `--shrub-reach` M, default 40, 0 for none): SPW's
   class 4 starts about 2 m above ground (verge samples at route 3.0-12 km: 0-0.5 % of class 4 under 2 m, ~2-5 % at 2-4 m),
   the 0.3-2.5 m returns are class 0 (unclassified): 0.1-0.6 per m² at 0.5-2.5 m beside the road, 25-65 % single returns (not
@@ -699,6 +716,7 @@ s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edit
   `--name STAGE` for parallel workers, several edits files or a folder, `--no-lidar` (labels take 4-10 s a sheet, mostly the LiDAR read). `rbr-track-maker labels` writes the JSON
   (`labels::project`; test: a known point lands on its pixel), `scripts/track-maker/label-sheet.py` draws it. `locate --what --objects FILE` names the building whose footprint prism
   (footprint, drawn height) the pixel's ray enters (pixels above the horizon have no ground hit), else the building and tree nearest the hit.
+- Route-metre hand lists, all of them (2026-11-28, `cli::hand_lists_to_arc`): the guard rails, fences, gutters and road look (sections, markings, damp) were still read as fitted arcs, so near the end they stood up to ~50 m behind the video (rail 8492-8527 at route ~8448, the 11295-11330 dashes 35 m early); only `--props` was converted. Every `from`/`to` now goes through `route_to_arc`, keeping what the cut covers; a piece converts them on its own line, `--full-stage` only sets `s_offset`. `where` prints the route metre as `hand lists` / `list_m` (`list_offset` gone). Pieces 8.3-8.7 (rail), 12.9-13.5 (fences, gutters) and 10.6-11.4 (markings) before/after (`segments/*-rm-{rail,fence,paint}-{before,after}`, `--name TM_rm`): the 8.5 km rail and the 11.3 km dashes stand at the video spot after; nothing else moves (objects.json and the sheets' poses identical, one driveline height -0.15 mm under a moved gutter, verge strips +-5).
 - Edits v2 additions (version stays 2; old files read): `fences` `{line, type wood_post_wire|concrete_post_wire|mesh|picket, height 1.2}` by `barriers::pasture_with` (posts every 3.5 m, wires
   scaled to the height, mesh a wire every 12 cm, picket slats every 14 cm and two rails; no post within 0.3 m of the strip or 6 m of a side road stub; posts within 15 m of the driveline collide
   on the ground id, wires and slats never); `walls` `{line, type drystone|mortared_stone|concrete|rendered, height 1.2, thickness 0.4}` by `barriers::build` as an OSM wall (`Way.half`; piers, end

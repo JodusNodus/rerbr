@@ -172,7 +172,7 @@ impl Look {
         Ok(look)
     }
 
-    /// The material key at route metres `route`: the light gain in steps and the leaf level (an index in [`LITTER_LEVELS`]).
+    /// The material key at fitted arc `route`: the light gain in steps and the leaf level (an index in [`LITTER_LEVELS`]).
     pub fn variant(&self, route: f64) -> (i32, usize) {
         let section = self.sections.iter().find(|s| (s.from..s.to).contains(&route));
         let (gain, litter) = section.map_or((1., LITTER), |s| (s.gain, s.litter));
@@ -337,8 +337,8 @@ pub fn dirt(
         .collect()
 }
 
-/// The damp patches of `look` over the road, in the course's arc lengths (`to_arc` maps route metres to them):
-/// full-width strips tiling the damp texture every [`DAMP_PERIOD`] metres. Returns each range's route metres with its
+/// The damp patches of `look` over the road, in the course's arc lengths (`to_arc` maps the damp ranges' arcs to them):
+/// full-width strips tiling the damp texture every [`DAMP_PERIOD`] metres. Returns each range's fitted arc with its
 /// triangles.
 pub fn damp(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid) -> Vec<(f64, Vec<Triangle>)> {
     let length = line.length();
@@ -356,7 +356,7 @@ pub fn damp(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line,
     out
 }
 
-/// The paint of `look`'s markings over the road, in the course's arc lengths: `to_arc` maps route metres to them.
+/// The paint of `look`'s markings over the road, in the course's arc lengths: `to_arc` maps the markings' arcs to them.
 /// `line` carries the paved width, `shift` the strip's middle's offset (as the ribbon's).
 pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid) -> Vec<Triangle> {
     let mut out = Vec::new();

@@ -4,16 +4,17 @@
 #   scripts/track-maker/segment.sh FROM_KM TO_KM [EDITS.json|DIR ...] [--label NAME] [--step M] [--at "S S ..."] [--jobs N]
 #                                  [--name STAGE] [--no-lidar]
 #
-# ONE DISTANCE: every distance here (sheet names, --at, the hand lists, the labels, `rbr-track-maker where`) is the driveline's
+# ONE DISTANCE: every sheet name, --at, label and `rbr-track-maker where` here is the driveline's
 # s of the FULL stage (TM_chevron's driveline.ini), not the route polyline's metres, which fall up to ~37 m short of it. FROM_KM
-# and TO_KM are route kilometres (the piece build's --from/--to); the default sheets run over their s.
+# and TO_KM are route kilometres (the piece build's --from/--to); the default sheets run over their s. The hand lists are
+# route metres (read off the video), converted to the fitted line by the build.
 #
 # The stage is the folder RBR_STAGE_DIR (default ~/rerbr-tracks/spa-chevron) with its stage.json, which also gives the build flags
 # (stage.py, shared with stage-build.sh); the full stage is RBR_FULL_STAGE (default the tracks folder's stage of that name).
 #
 # 1. piece-builds the stage between FROM_KM and TO_KM with the full flag set into STAGE (default TM_seg; the player's tracks
-#    folder; never TM_chevron) with --full-stage TM_chevron, so the hand lists (fences, guard rails, gutters, props, road look)
-#    land where the full build puts them, and applies the edits files (several, or a directory of *.json, merged by file name);
+#    folder; never TM_chevron) with --full-stage TM_chevron, so the piece takes the full stage's s and the hand lists
+#    (fences, guard rails, gutters, props, road look) land where the full build puts them, and applies the edits files (several, or a directory of *.json, merged by file name);
 #    --name gives parallel workers a stage each;
 # 2. converts reference/alignment.json (route metres) to the piece's driveline s (`rbr-track-maker where --alignment`);
 # 3. renders video-compare sheets (video above, render below) every --step m (default 50) or at the s of --at, into
