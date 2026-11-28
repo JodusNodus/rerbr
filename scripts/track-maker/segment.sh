@@ -12,9 +12,9 @@
 # the same camera (position, heading over +-10 m, height 1.2 m, pitch 16.5 deg up, fov 100 deg) taken from
 # the FULL stage's driveline (--camera-stage), and the same video frame (reference/alignment-dl.json maps
 # video seconds to driveline s; alignment.json's route metres fall up to ~37 m short of s and must not be
-# used for sheets). The piece's own driveline gives the same pose millimetres inside its ends, but its
-# heading window is clamped there, so sheets within ~10 m of the piece's ends can differ by degrees;
-# keep --at inside the piece or read the ends off the sweep.
+# used for sheets). The pose comes from the full stage throughout (even within 10 m of the piece's
+# ends, where the piece's own heading window would clamp); the render near the ends can still differ
+# where the piece's own fit or its missing context shows. Keep --at inside the piece regardless.
 #
 # The stage is the folder RBR_STAGE_DIR (default ~/rerbr-tracks/spa-chevron) with its stage.json, which also gives the build flags
 # (stage.py, shared with stage-build.sh); the full stage is RBR_FULL_STAGE (default the tracks folder's stage of that name).
@@ -26,8 +26,7 @@
 # 2. renders video-compare sheets (video above, render below) at the full-stage s of --at (default every
 #    --step m) into ~/rerbr-tracks/spa-chevron/segments/<from>-<to>[-<label>]/ as dNNNNN.png
 #    (NNNNN = full-stage driveline s): the camera comes from the full stage (--camera-stage), the video
-#    frame from alignment-dl.json, so the sheets match the full-stage sweep's sheets at the same s
-#    (interior of the piece; the outer ~10 m are piece-clamped);
+#    frame from alignment-dl.json, so the sheets match the full-stage sweep's sheets at the same s.
 # 3. beside each sheet: dNNNNN.json (camera pose, s, route metre, the projected shapes) and dNNNNN-labels.png, the render with the
 #    generated buildings' footprints and ids, the edits' entries with their index and the generated trees within 60 m;
 #    objects.json (the build's buildings and trees, for `locate --what`);

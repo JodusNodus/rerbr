@@ -136,9 +136,11 @@ def main():
                     "cached by name in --out, so use a fresh --out when changing it")
     ap.add_argument("--viewer", type=Path, default=ROOT / "target/release/viewer")
     ap.add_argument("--camera-stage", default=None,
-                    help="track folder whose driveline.ini gives the camera (default: STAGE); a piece build is"
-                    " rendered with STAGE=the piece and --camera-stage=the full stage, so the camera (position,"
-                    " heading over +-10 m, height, pitch, fov) is the full stage's at the same s")
+                    help="track folder whose driveline.ini gives the camera pose (default: STAGE); a piece build"
+                    " is rendered with STAGE=the piece and --camera-stage=the full stage, so the pose (map"
+                    " position, heading over +-10 m, slope) is the full stage's at the same s, translated into"
+                    " the piece's frame by the two tm-build.json origins (the forward vector needs none). This"
+                    " also fixes the piece ends, where the piece's own +-10 m heading window is clamped")
     ap.add_argument("--no-contact", action="store_true")
     a = ap.parse_args()
 
@@ -158,6 +160,12 @@ def main():
     if cstage != stage and not (cstage / "driveline.ini").exists():
         sys.exit(f"{a.camera_stage}: no driveline.ini for --camera-stage")
     Dc = driveline(cstage / "driveline.ini") if cstage != stage else D
+    # The camera is passed to the viewer in the RENDER stage's frame (its driveline's x, y). The two frames
+    # differ only by their tm-build.json origins, so translate the full stage's eye into the piece's frame.
+    def origin(p):
+        return json.load(open(Path(p) / "tm-build.json"))["origin"]
+    deye = [0.0, 0.0] if cstage == stage else [origin(cstage)[0] - origin(stage)[0],
+                                               origin(cstage)[1] - origin(stage)[1]]
     al_path = Path(a.alignment)
     al = json.load(open(al_path))
     if "route" in str(al.get("distance", "")).lower() and "driveline" not in str(al.get("distance", "")).lower():
@@ -181,7 +189,9 @@ def main():
         for o in offs:
             s = min(max(d + o, 0), smax)
             rf = a.out / "work" / f"r{name}{o:+.0f}.png"
-            render(a.viewer, stage, camera(Dc, s, a.height, a.pitch), a.fov, rf, a.clock, (["--enhance", a.enhance] if a.enhance else []) + a.viewer_arg)
+            cam = camera(Dc, s, a.height, a.pitch)
+            cam = [cam[0] + deye[0], cam[1], cam[2] + deye[1], *cam[3:]]
+            render(a.viewer, stage, cam, a.fov, rf, a.clock, (["--enhance", a.enhance] if a.enhance else []) + a.viewer_arg)
             scores[o] = float((sv * signature(rf)).sum())
         best = max(scores, key=scores.get)
         rf = a.out / "work" / f"r{name}{best:+.0f}.png"
