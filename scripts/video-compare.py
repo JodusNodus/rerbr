@@ -7,8 +7,7 @@
 
 STAGE      an installed track folder (path, or a name under the launcher's tracks/ folder, e.g. TM_chevron).
 ALIGNMENT  reference/alignment-dl.json (video second -> driveline s of the full stage); the video sits
-           next to it, and frames/sNNNNN.jpg (scripts/video-frames.py) are reused when present, else
-           ffmpeg extracts them. alignment.json (route metres) must NOT be passed here: the route falls
+           next to it and ffmpeg extracts each frame through this file. alignment.json (route metres) must NOT be passed here: the route falls
            up to ~37 m short of s late in the stage, so plain mode would put the camera ~22 m ahead of
            the video frame at 6.5 km. The dl file is `rbr-track-maker where --alignment` with --shift 0.
            A piece build is rendered with STAGE=the piece and --camera-stage=the full stage at the same s.
@@ -78,10 +77,8 @@ def time_at(m, s):
 def video_frame(al_path, al, s, out):
     if out.exists():
         return
-    frames = al_path.parent / "frames" / f"s{int(s):05d}.jpg"
-    if s == int(s) and frames.exists():
-        out.write_bytes(frames.read_bytes())
-        return
+    # Always from the video: a shared frames/ folder does not record which alignment made it (Chevron's
+    # predated alignment-dl.json and sat ~10 m off at 8.25 km).
     # Accurate seek: -ss after -i decodes forward to the exact frame. (-ss before -i gives the same
     # bytes with this ffmpeg, but after -i is exact by construction.)
     subprocess.run(["ffmpeg", "-v", "error", "-i",
