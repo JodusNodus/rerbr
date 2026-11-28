@@ -239,6 +239,32 @@ fn the_cover_tool_draws_a_polygon_and_enter_finishes_it() {
 }
 
 #[test]
+fn the_trim_tool_draws_a_polygon_and_enter_finishes_it() {
+    let (mut editor, _, lens) = editor("trim");
+    editor.set_tool(Tool::Trim);
+    editor.trim_max = 1.5;
+    editor.trim_min = Some(1.0);
+    editor.trim_trimmed = true;
+    draw_cover(&mut editor, &lens, Instant::now());
+    assert_eq!(editor.draft.as_ref().map(|d| d.points.len()), Some(4));
+    assert_eq!(editor.draft.as_ref().map(|d| d.tool), Some(Tool::Trim));
+    assert!(editor.key(KeyCode::Enter, false));
+    assert!(editor.draft.is_none());
+    let trims = &editor.doc.edits.trims;
+    assert_eq!(trims.len(), 1);
+    assert_eq!(trims[0].polygon.len(), 4);
+    assert_eq!((trims[0].max_height, trims[0].min_height, trims[0].trimmed), (1.5, Some(1.0), true));
+    assert_eq!(editor.selected, Some(Item::Trim(0)));
+    // The saved file holds the track maker's shape.
+    editor.key(KeyCode::KeyS, true);
+    let path = editor.path.clone();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"max_height\": 1.5"), "{text}");
+    assert!(text.contains("\"trimmed\": true"), "{text}");
+    assert_eq!(Edits::from_json(&text).unwrap(), editor.doc.edits);
+}
+
+#[test]
 fn the_patch_tool_shares_the_polygon_flow_and_the_first_corner_closes() {
     let (mut editor, _, lens) = editor("patch");
     editor.set_tool(Tool::Patch);
@@ -300,6 +326,17 @@ fn a_corner_drags_a_vertex_clicking_inside_selects_and_delete_removes() {
 }
 
 #[test]
+fn files_without_trims_save_without_a_trims_section() {
+    let (mut editor, path, lens) = editor("no-trims");
+    editor.tool = Tool::Prop;
+    click(&mut editor, &lens, SIZE / 2.0, Instant::now());
+    editor.key(KeyCode::KeyS, true);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("trims"), "{text}");
+    assert_eq!(Edits::load(&path).unwrap().props.len(), 1);
+}
+
+#[test]
 fn files_without_covers_save_without_a_covers_section() {
     let (mut editor, path, lens) = editor("no-covers");
     editor.tool = Tool::Prop;
@@ -319,6 +356,12 @@ fn the_overlay_paints_patches_covers_corners_and_the_draft() {
         CoverKind::Scrub,
         0.5,
         Some([1.0, 2.0]),
+    );
+    editor.doc.add_trim(
+        vec![[748_010.0, 621_010.0], [748_014.0, 621_010.0], [748_014.0, 621_014.0], [748_010.0, 621_014.0]],
+        1.5,
+        Some(1.0),
+        true,
     );
     editor.selected = Some(Item::Cover(0));
     editor.set_tool(Tool::Cover);

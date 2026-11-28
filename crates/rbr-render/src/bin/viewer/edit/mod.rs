@@ -44,6 +44,7 @@ pub enum Tool {
     Disc,
     Patch,
     Cover,
+    Trim,
 }
 
 /// A polygon being drawn: the tool it is for and its corners so far (map metres).
@@ -83,6 +84,10 @@ pub struct Editor {
     cover_kind: CoverKind,
     cover_density: f64,
     cover_height: Option<[f64; 2]>,
+    /// The maximum and minimum height and the trimmed look of the next trim the Trim tool draws.
+    trim_max: f64,
+    trim_min: Option<f64>,
+    trim_trimmed: bool,
     /// The polygon being drawn, if any.
     draft: Option<Draft>,
     /// Whether a panel field changed last frame (a slider drag is one undo step).
@@ -185,6 +190,9 @@ impl Editor {
             cover_kind: CoverKind::Bracken,
             cover_density: 1.0,
             cover_height: None,
+            trim_max: 1.5,
+            trim_min: None,
+            trim_trimmed: false,
             draft: None,
             field_active: false,
             ground: HashMap::new(),
@@ -299,7 +307,7 @@ impl Editor {
             }
             Tool::Prop => self.place_prop(),
             Tool::Disc => self.place_disc(),
-            Tool::Patch | Tool::Cover => self.draw_click(at),
+            Tool::Patch | Tool::Cover | Tool::Trim => self.draw_click(at),
         }
     }
 
@@ -333,7 +341,7 @@ impl Editor {
         }
     }
 
-    /// A click of the Patch or Cover tool: a corner of the polygon being drawn, or its close on the first corner.
+    /// A click of the Patch, Cover or Trim tool: a corner of the polygon being drawn, or its close on the first corner.
     fn draw_click(&mut self, at: Vec2) {
         let Some(hit) = self.hover else { return };
         let (e, n) = self.frame.map_of(hit);
@@ -348,7 +356,7 @@ impl Editor {
         }
     }
 
-    /// Closes the polygon being drawn (three corners at least) into a patch or a cover, and selects it.
+    /// Closes the polygon being drawn (three corners at least) into a patch, a cover or a trim, and selects it.
     fn finish_draft(&mut self) {
         let Some(draft) = self.draft.take() else { return };
         if draft.points.len() < 3 {
@@ -358,6 +366,7 @@ impl Editor {
         self.selected = Some(match draft.tool {
             Tool::Patch => self.doc.add_patch(draft.points, self.patch_ground),
             Tool::Cover => self.doc.add_cover(draft.points, self.cover_kind, self.cover_density, self.cover_height),
+            Tool::Trim => self.doc.add_trim(draft.points, self.trim_max, self.trim_min, self.trim_trimmed),
             _ => return,
         });
     }

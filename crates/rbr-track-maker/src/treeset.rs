@@ -13,6 +13,7 @@ use crate::treemodel;
 use crate::trees::{Cover, Kind, TreePlacement};
 use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
+use rbr_stage_edits::Trim;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -1468,6 +1469,8 @@ impl Models {
     /// `near(tree, position)` says whether a tree (never a shrub, which has none) is drawn as a near model within the
     /// writer's range; where it is not, only as cards. `blocks(vertices)` says whether a near model's vertices (stage frame) reach
     /// into what the road keeps clear: that tree is drawn as cards. `neat(shrub)` says whether a hedge is a trimmed one (among buildings).
+    /// `trims` (the edits' height trims) clamp every placed shrub's drawn height to the last trim over it, and a trimmed
+    /// one reads as a trimmed hedge; empty trims draw everything as before.
     pub fn place(
         &self,
         trees: &[TreePlacement],
@@ -1475,6 +1478,7 @@ impl Models {
         near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
         blocks: &dyn Fn(&[[f64; 3]]) -> bool,
         neat: &dyn Fn(&TreePlacement) -> bool,
+        trims: &[Trim],
     ) -> Vec<Placed<'_>> {
         // Per kind, the models (each a group of entries that differ in tint only).
         let by_kind = |kind, dark| {
@@ -1537,7 +1541,10 @@ impl Models {
         trees
             .iter()
             .filter_map(|t| {
-                let neat_hedge = t.kind == Kind::Shrub && !t.fill && neat(t);
+                // The last trim over the shrub wins; an empty list trims nothing.
+                let trim = trims.iter().rfind(|x| x.polygon.len() >= 3 && x.contains(t.e, t.n));
+                let trim_neat = trim.is_some_and(|x| x.trimmed);
+                let neat_hedge = t.kind == Kind::Shrub && !t.fill && (neat(t) || trim_neat);
                 let mut grown = TreePlacement { height: grown_shrub(t), ..*t };
                 if t.cover != Cover::None {
                     // Hand-placed ground cover is drawn at its own height.
@@ -1546,12 +1553,19 @@ impl Models {
                     // The swing never takes a hedge over its evidence's own growth: the highest return is already the
                     // top of a thick hedge, and the +25 % stretches stood 3.5-4.4 m against the video's 2-3 m.
                     grown.height = (grown.height * hedge_shape(t, neat_hedge)?).min(t.height * SHRUB_HEIGHT_GAIN);
-                    if neat_hedge {
+                    if neat_hedge && trim.is_none() {
                         let level = NEAT_HEIGHT.0 + (NEAT_HEIGHT.1 - NEAT_HEIGHT.0) * noise(t.e, t.n, NEAT_RUN, 5.);
                         grown.height = level.min(t.height.max(NEAT_HEIGHT.0));
                     }
                 } else if t.kind == Kind::Broadleaf && !t.fill {
                     grown.crown_radius *= FIELD_CROWN_GAIN;
+                }
+                // A trim clamps the drawn height after every other edit, whatever the shrub's source; trees stand as placed.
+                if let Some(x) = trim {
+                    if t.kind == Kind::Shrub {
+                        let [lo, hi] = x.range();
+                        grown.height = grown.height.clamp(lo, hi);
+                    }
                 }
                 let t = &grown;
                 let shaded = t.kind != Kind::Shrub && (t.fill || density(t) >= SHADED_NEIGHBOURS);
@@ -2815,7 +2829,9 @@ mod tests {
         models.add(Kind::Broadleaf, "m/broadleaf", p);
         let trees = [tree(1., 1., 9., 2., Kind::Broadleaf)];
         let model = |blocked: bool| {
-            models.place(&trees, &|_, _| Some(100.), &|_, _| true, &|_| blocked, &|_| false)[0].model.to_string()
+            models.place(&trees, &|_, _| Some(100.), &|_, _| true, &|_| blocked, &|_| false, &[])[0]
+                .model
+                .to_string()
         };
         assert!(model(false).ends_with("m/broadleaf") || model(false).ends_with("!dark"));
         assert!(model(true).ends_with("~cards"));
@@ -2846,11 +2862,90 @@ mod tests {
             tree(1., 1., 9., 2., Kind::Broadleaf),
             tree(2., 2., 9., 2., Kind::Broadleaf),
         ];
-        let placed = models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e), &|_, _| true, &|_| false, &|_| false);
+        let placed =
+            models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e), &|_, _| true, &|_| false, &|_| false, &[]);
         assert_eq!(placed.len(), 2);
         assert_eq!((placed[0].model, placed[0].position[2], placed[0].size), ("synthetic/conifer", 100., 1.));
         assert_eq!((placed[1].model, placed[1].position[2], placed[1].size), ("synthetic/broadleaf", 101., 0.5));
         assert!(models.prototype("synthetic/conifer").unwrap().cards_only());
+    }
+
+    #[test]
+    fn trims_clamp_a_shrubs_drawn_height_and_trimmed_ones_read_neat() {
+        let mut models = synthetic();
+        let p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
+        models.add(Kind::Shrub, "synthetic/shrub", p.clone());
+        models.add(Kind::Shrub, "synthetic/shrub#neat", p);
+        let drawn = |placed: &Placed<'_>| placed.size * models.prototype(placed.model).unwrap().height;
+        let ground = &|_, _| Some(100.);
+        let square = |e: f64, n: f64, r: f64| vec![[e - r, n - r], [e + r, n - r], [e + r, n + r], [e - r, n + r]];
+        // Shrub spots without a hedge gap (the untrimmed baseline keeps them).
+        let mut spots = (0..).map(|k| 3. + f64::from(k) * 11.).filter(|e| noise(*e, 0., 6., 3.) >= 0.3);
+        let (a, b, c) = (spots.next().unwrap(), spots.next().unwrap(), spots.next().unwrap());
+        // Two 3 m shrubs, a 12 m tree, a fill shrub and a cover shrub in the trim; one shrub and one tree out.
+        // The low shrub stands past them, in its own trim.
+        let (tree_in, tree_out, low) = ((a + b) / 2. + 1., c + 1., c + 5.);
+        let trees = vec![
+            tree(a, 0., 3., 1., Kind::Shrub),
+            tree(b, 0., 3., 1., Kind::Shrub),
+            tree(c, 0., 3., 1., Kind::Shrub),
+            tree(tree_in, 0., 12., 3., Kind::Broadleaf),
+            tree(tree_out, 0., 12., 3., Kind::Broadleaf),
+            TreePlacement { fill: true, ..tree(a + 2., 0., 3., 1., Kind::Shrub) },
+            TreePlacement { cover: Cover::Scrub, ..tree(a + 3., 0., 2., 1., Kind::Shrub) },
+            TreePlacement { ..tree(low, 0., 0.8, 1., Kind::Shrub) },
+        ];
+        let plain = models.place(&trees, ground, &|_, _| true, &|_| false, &|_| false, &[]);
+        fn at<'a>(placed: &'a [Placed<'a>], e: f64) -> &'a Placed<'a> {
+            placed.iter().find(|p| (p.position[0] - e).abs() < 1e-9).unwrap_or_else(|| panic!("no shrub at {e}"))
+        }
+        // Without trims the 3 m shrubs stand over a metre tall (their grown height, no gaps at these spots).
+        for e in [a, b, c] {
+            let q = at(&plain, e);
+            assert_eq!(q.model, "synthetic/shrub");
+            assert!(drawn(q) > 1.0, "{q:?}");
+        }
+        let mid = (a + b) / 2.;
+        let trims = vec![
+            Trim { polygon: square(mid, 0., (b - a) / 2. + 3.), max_height: 1., min_height: None, trimmed: true },
+            // The last trim over a shrub wins.
+            Trim { polygon: square(b, 0., 2.), max_height: 2., min_height: None, trimmed: true },
+            Trim { polygon: square(low, 0., 2.), max_height: 3., min_height: Some(1.2), trimmed: true },
+        ];
+        let placed = models.place(&trees, ground, &|_, _| true, &|_| false, &|_| false, &trims);
+        // The trimmed shrubs draw exactly at the clamp, as neat boxes; the second takes the later trim's 2 m.
+        assert_eq!(at(&placed, a).model, "synthetic/shrub#neat");
+        assert!((drawn(at(&placed, a)) - 1.).abs() < 1e-9, "{:?}", at(&placed, a));
+        assert_eq!(at(&placed, b).model, "synthetic/shrub#neat");
+        assert!((drawn(at(&placed, b)) - 2.).abs() < 1e-9, "{:?}", at(&placed, b));
+        // Outside every trim the shrub stands as before.
+        assert_eq!((at(&placed, c).model, drawn(at(&placed, c))), ("synthetic/shrub", drawn(at(&plain, c))));
+        // Trees stand as placed, in or out of a trim.
+        assert_eq!(
+            (at(&placed, tree_in).model, at(&placed, tree_in).size),
+            (at(&plain, tree_in).model, at(&plain, tree_in).size)
+        );
+        assert_eq!(
+            (at(&placed, tree_out).model, at(&placed, tree_out).size),
+            (at(&plain, tree_out).model, at(&plain, tree_out).size)
+        );
+        // The fill and the cover shrubs are clamped too (the fill keeps its plain look).
+        assert!((drawn(at(&placed, a + 2.)) - 1.).abs() < 1e-9, "{:?}", at(&placed, a + 2.));
+        assert_eq!(at(&placed, a + 2.).model, "synthetic/shrub");
+        assert!((drawn(at(&placed, a + 3.)) - 1.).abs() < 1e-9, "{:?}", at(&placed, a + 3.));
+        // A low shrub is lifted to the minimum.
+        assert!((drawn(at(&placed, low)) - 1.2).abs() < 1e-9, "{:?}", at(&placed, low));
+        // An untrimmed trim only caps the height: every shrub still standing there stays under it.
+        let loose =
+            vec![Trim { polygon: square(mid, 0., (b - a) / 2. + 3.), max_height: 1.5, min_height: None, trimmed: false }];
+        let capped = models.place(&trees, ground, &|_, _| true, &|_| false, &|_| false, &loose);
+        assert!(capped.iter().any(|q| q.model.starts_with("synthetic/shrub")));
+        for q in capped
+            .iter()
+            .filter(|q| q.model.starts_with("synthetic/shrub") && loose[0].contains(q.position[0], q.position[1]))
+        {
+            assert!(drawn(q) <= 1.5 + 1e-9, "{q:?}");
+        }
     }
 
     #[test]
