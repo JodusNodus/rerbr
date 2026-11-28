@@ -37,8 +37,7 @@ pub const SHRUBS: [&str; 4] =
     ["shrub_02/shrub_02_a", "shrub_02/shrub_02_b", "shrub_02/shrub_02_c", "shrub_02/shrub_02_d"];
 
 /// The shrub models of a stage and what each is drawn as: the plain understorey and lone shrubs, the low brown ones, the shaggy
-/// hedges (model, tag of [`shag`]) and the trimmed ones. `--fab` swaps the set, `--tree-set` its named classes. Each class has its
-/// grade ([`lit`]); a tree-set manifest may override grades per model.
+/// hedges (model, tag of [`shag`]) and the trimmed ones. `--fab` swaps the set, `--tree-set` its named classes.
 #[derive(Clone)]
 pub struct ShrubSet {
     plain: Vec<String>,
@@ -53,18 +52,8 @@ pub struct ShrubSet {
     /// empty keeps the shag-tag mapping (bramble the bare/brown ones, scrub the olive/yellow ones).
     pub cover_bramble: Vec<String>,
     pub cover_scrub: Vec<String>,
-    /// A per-model grade by its `key` (`key#tag` for a tagged one), replacing the fallback's.
-    grades: HashMap<String, [f32; 3]>,
-    /// The grade where `grades` names none: class and tag based.
-    fallback: fn(&str, &str) -> [f32; 3],
-}
-
-impl ShrubSet {
-    /// The grade of the `key` shrub in `tag` (its override, else the set's fallback).
-    fn grade(&self, key: &str, tag: &str) -> [f32; 3] {
-        let name = if tag.is_empty() { key.to_owned() } else { format!("{key}#{tag}") };
-        self.grades.get(&name).or_else(|| self.grades.get(key)).copied().unwrap_or((self.fallback)(key, tag))
-    }
+    /// The grade of the `key` shrub in `tag`.
+    grade: fn(&str, &str) -> [f32; 3],
 }
 
 fn polyhaven_shrubs() -> ShrubSet {
@@ -89,8 +78,7 @@ fn polyhaven_shrubs() -> ShrubSet {
         fern: Vec::new(),
         cover_bramble: Vec::new(),
         cover_scrub: Vec::new(),
-        grades: HashMap::new(),
-        fallback: |_, tag| if tag == "bracken" { GRADE_BRACKEN } else { GRADE_SHRUB },
+        grade: |_, tag| if tag == "bracken" { GRADE_BRACKEN } else { GRADE_SHRUB },
     }
 }
 
@@ -137,16 +125,15 @@ fn fab_shrubs() -> ShrubSet {
         .iter()
         .map(|s| s.to_string())
         .collect(),
-        fallback: |key, tag| match (key.split('_').next(), tag) {
+        fern: Vec::new(),
+        cover_bramble: Vec::new(),
+        cover_scrub: Vec::new(),
+        grade: |key, tag| match (key.split('_').next(), tag) {
             (Some("boxwood"), _) => GRADE_BOXWOOD,
             (Some("dead"), _) => GRADE_DEAD,
             (_, "bracken") => GRADE_BRACKEN,
             _ => GRADE_WILLOW,
         },
-        fern: Vec::new(),
-        cover_bramble: Vec::new(),
-        cover_scrub: Vec::new(),
-        grades: HashMap::new(),
     }
 }
 
@@ -230,9 +217,6 @@ pub const GRADE_BROADLEAF: [f32; 3] = lit([0.24, 0.22, 0.11]);
 pub const GRADE_SHRUB: [f32; 3] = lit([0.07, 0.085, 0.055]);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
 pub const GRADE_BRACKEN: [f32; 3] = lit([0.08, 0.075, 0.045]);
-/// Green-grey ferns of the understorey (the video's bracken and fern banks, not brown): brighter and greener than the
-/// shrubs, kept grey by [`LEAF_SAT`].
-pub const GRADE_FERN: [f32; 3] = lit([0.10, 0.13, 0.07]);
 /// Boxwood's leaf is a saturated, dark green photographed in full light: this gain (not [`lit`]'s, which keeps the hue) brings its
 /// atlas to the other shrubs' value and saturation (luma 16, saturation 0.45-0.5 of the 8-bit texels).
 const GRADE_BOXWOOD: [f32; 3] = [0.28, 0.2, 0.4];
@@ -732,6 +716,7 @@ fn shrub_views(parts: &[SourcePart], p: &Prototype) -> Vec<Vec<[u8; 4]>> {
 }
 
 /// Shrub model `key`: its cards' box from [`load`], the picture a [`bushy`] one at [`SHRUB_VIEW`] in the shrub grade, cached.
+/// Ferns are low clumps ([`BRACKEN_ROWS`]) without the hedge's twigs ([`FERN_LOOK`]).
 fn load_shrub(
     assets: &Path,
     cache: &Path,
@@ -740,30 +725,15 @@ fn load_shrub(
     tag: &str,
     log: &dyn Fn(&str),
 ) -> Result<Prototype, String> {
-    let rows: &Rows = match tag {
-        "bracken" => &BRACKEN_ROWS,
+    let rows: &[(f32, f32, &[f32])] = match tag {
+        "bracken" | "fern" => &BRACKEN_ROWS,
         "neat" => &NEAT_ROWS,
         _ => &SHRUB_ROWS,
     };
-    load_shrub_rows(assets, cache, key, grade, rows, &shag(tag).unwrap_or(BOX), tag, log)
-}
-
-/// The shrub model `key`'s cards in `grade`, composed of `rows` with `look`: ferns are low clumps without the hedge's
-/// twigs. `suffix` names the bake in the cache.
-#[allow(clippy::too_many_arguments)]
-fn load_shrub_rows(
-    assets: &Path,
-    cache: &Path,
-    key: &str,
-    grade: [f32; 3],
-    rows: &[(f32, f32, &[f32])],
-    look: &Look,
-    suffix: &str,
-    log: &dyn Fn(&str),
-) -> Result<Prototype, String> {
+    let look = if tag == "fern" { &FERN_LOOK } else { &shag(tag).unwrap_or(BOX) };
     let (path, posed) = model_file(assets, key)?;
-    let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{grade:?} {suffix}", cache_key(&path)?);
-    let bush_key = format!("{key}#bush{suffix}");
+    let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{grade:?} {tag}", cache_key(&path)?);
+    let bush_key = format!("{key}#bush{tag}");
     if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
         return Ok(p);
     }
@@ -895,7 +865,7 @@ fn crown_fill(p: &Prototype) -> f64 {
 /// Poly Haven's `<folder>/<folder>_1k.gltf`, else a Quixel Megascans plant's `<folder>/standard/*_nonUE.gltf` (the export
 /// without Unreal's conventions: Y up once its node turns the Z-up centimetre mesh).
 fn model_file(assets: &Path, key: &str) -> Result<(PathBuf, bool), String> {
-    let (folder, node) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
+    let (folder, _) = key.split_once('/').ok_or_else(|| format!("model {key}: <folder>/<node>"))?;
     let path = assets.join(folder).join(format!("{folder}_1k.gltf"));
     if path.exists() {
         return Ok((path, false));
@@ -905,22 +875,7 @@ fn model_file(assets: &Path, key: &str) -> Result<(PathBuf, bool), String> {
         .flatten()
         .filter_map(|f| f.ok().map(|f| f.path()))
         .find(|p| p.to_string_lossy().ends_with("_nonUE.gltf"));
-    if let Some(p) = quixel {
-        return Ok((p, true));
-    }
-    // A tree-set folder of one model (`scene.gltf` or `scene.glb`, the node `__scene__` or a named node): only tree-set
-    // keys reach here, the fixed sets match above.
-    for file in ["scene.gltf", "scene.glb"] {
-        let scene = assets.join(folder).join(file);
-        if !scene.is_file() {
-            continue;
-        }
-        let gltf = Gltf::open(&scene)?;
-        if node == "__scene__" || gltf.subtree(node).is_ok() || gltf.primitives(node).is_ok() {
-            return Ok((scene, false));
-        }
-    }
-    Err(format!("model {key}: no {}", path.display()))
+    quixel.map(|p| (p, true)).ok_or_else(|| format!("model {key}: no {}", path.display()))
 }
 
 fn node_of(key: &str) -> &str {
@@ -930,23 +885,9 @@ fn node_of(key: &str) -> &str {
 /// Fits the unit space to a node: `x, z` over `-1..1` about its axis (the node's origin), `y` over `0..1` from its lowest
 /// point. Returns `(parts, width, height)`, the box in metres (its width the mesh's wider side).
 pub fn source_parts(gltf: &Gltf, node: &str, posed: bool) -> Result<(Vec<SourcePart>, f64, f64), String> {
-    let primitives = if posed {
-        gltf.primitives_posed(node)?
-    } else if node == "__scene__" {
-        // A tree-set folder of one model: the whole scene.
-        return source_parts_prims(&gltf.scene()?, &gltf.materials).map_err(|e| format!("{node}: {e}"));
-    } else {
-        match gltf.primitives(node) {
-            Ok(p) => p,
-            // A tree-set node of a showcase pack: a group of meshes, not one mesh.
-            Err(_) => {
-                return source_parts_prims(&gltf.subtree(node)?, &gltf.materials)
-                    .map_err(|e| format!("{node}: {e}"));
-            }
-        }
-    };
-    let prims: Vec<ScenePrimitive> = primitives.into_iter().map(scene_primitive).collect();
-    source_parts_prims(&prims, &gltf.materials).map_err(|e| format!("{node}: {e}"))
+    let primitives =
+        if posed { gltf.primitives_posed(node)? } else { gltf.primitives(node)? }.into_iter().map(scene_primitive).collect::<Vec<_>>();
+    source_parts_prims(&primitives, &gltf.materials).map_err(|e| format!("{node}: {e}"))
 }
 
 /// [`source_parts`] of already-loaded primitives (a tree pack's subtree, in its own space): the same unit fit, the same
@@ -988,7 +929,6 @@ fn source_parts_prims(
     Ok((parts, width, f64::from(height)))
 }
 
-/// The primitive's triangles in meshes of at most [`CHUNK`] vertices, each with its own vertices and 16-bit indices.
 /// The primitive's triangles in meshes of at most [`CHUNK`] vertices, each with its own vertices and 16-bit indices.
 fn chunks(
     positions: &[[f32; 3]],
@@ -1334,10 +1274,8 @@ impl Models {
         Ok(models)
     }
 
-    /// The shrubs of `set` from the folders of `dir`; one whose folder is missing is skipped. Ferns are composed as
-    /// low clumps ([`BRACKEN_ROWS`]) under their plain name, so they join both the plain pool and the low-fill fern pool.
-    /// The shrubs of `set`'s `classes` from the folders of `dir`; one whose folder is missing is skipped. An empty
-    /// class list loads every class (the fixed sets).
+    /// The shrubs of `set`'s `classes` from the folders of `dir` (empty loads every class); one whose folder is missing
+    /// is skipped. Ferns are low clumps for the low-fill fern pool, not the plain pool.
     fn add_shrubs(
         &mut self,
         dir: &Path,
@@ -1366,14 +1304,10 @@ impl Models {
         };
         for (key, tag) in plain.into_iter().chain(bracken).chain(shag).chain(neat).filter(|(k, _)| present(k)) {
             let name = bush_name(&key, &tag);
-            self.add(Kind::Shrub, &name, load_shrub(dir, cache, &key, set.grade(&key, &tag), &tag, log)?);
+            self.add(Kind::Shrub, &name, load_shrub(dir, cache, &key, (set.grade)(&key, &tag), &tag, log)?);
         }
         for key in set.fern.iter().filter(|k| wanted(ShrubClass::Fern) && present(k)) {
-            self.add(
-                Kind::Shrub,
-                key,
-                load_shrub_rows(dir, cache, key, set.grade(key, "fern"), &BRACKEN_ROWS, &FERN_LOOK, "fern", log)?,
-            );
+            self.add(Kind::Shrub, key, load_shrub(dir, cache, key, (set.grade)(key, "fern"), "fern", log)?);
         }
         Ok(())
     }
@@ -1616,8 +1550,7 @@ impl Models {
     }
 }
 
-/// A poplar entry fits `t`: an open slender broadleaf standing alone or with one neighbour (a lone tree or a row's
-/// end) — never in a stand or wood, whose density is three or more within 30 m.
+/// A poplar entry fits `t`: an open slender broadleaf with two neighbours at most — never in a stand or wood.
 fn poplar_for(t: &TreePlacement, open: bool, density: usize) -> bool {
     t.kind == Kind::Broadleaf
         && open
@@ -1625,8 +1558,7 @@ fn poplar_for(t: &TreePlacement, open: bool, density: usize) -> bool {
         && t.crown_radius / t.height.max(1e-6) < POPLAR_ASPECT
 }
 
-/// A leaf state of a November crown: full, half-leafed or bare twigs. A tree-set broadleaf or poplar entry is drawn
-/// only for placements of its state.
+/// A leaf state of a November crown. A tree-set broadleaf or poplar entry is drawn only for its state.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TreeState {
     Full,
@@ -1645,6 +1577,9 @@ impl TreeState {
     }
 }
 
+/// One manifest entry's shared fields: its folder and node, grade and Z-up flag.
+type EntryHead = (String, Option<String>, Option<[f32; 3]>, bool);
+
 /// A shrub class of [`ShrubSet`]: which build list a `--tree-set` manifest role fills.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ShrubClass {
@@ -1655,28 +1590,23 @@ enum ShrubClass {
     Fern,
 }
 
-/// One tree of a `--tree-set` manifest: a glTF model for one role (conifer, larch, broadleaf, bare, half or poplar).
+/// One tree of a `--tree-set` manifest: a glTF model for one role.
 struct TsTree {
     folder: String,
     node: Option<String>,
     kind: Kind,
     state: TreeState,
-    /// A poplar entry: open slender broadleaf placements prefer it. A larch entry: a share of conifer placements.
+    /// A poplar entry: open slender placements prefer it. A larch entry: a share of conifer placements.
     poplar: bool,
     larch: bool,
-    /// Which stands it fits (`None`: any): `true` the woods (fill or dense), `false` the open.
-    wood: Option<bool>,
-    min_h: f64,
-    max_h: f64,
     weight: u64,
     grade: Option<[f32; 3]>,
-    /// The mesh is authored Z-up (a showcase pack): rotate `(x, y, z) -> (x, z, -y)` at load.
+    /// The mesh is authored Z-up: rotate `(x, y, z) -> (x, z, -y)` at load.
     up_z: bool,
     cards_only: bool,
 }
 
-/// One shrub of a manifest: composed like the set's own shrubs, in `class` (a hedge, bramble or scrub entry carries its
-/// shag `tag`).
+/// One shrub of a manifest: composed like the set's own shrubs, in `class`.
 struct TsShrub {
     folder: String,
     node: Option<String>,
@@ -1686,34 +1616,30 @@ struct TsShrub {
     up_z: bool,
 }
 
-/// an opt-in model set (`--tree-set FILE`): a JSON manifest of role -> models, replacing the fixed Poly Haven lists,
-/// the fab shrub set and the species set for the roles it names. Every other role keeps the current models, and without
-/// the flag the build is unchanged.
+/// An opt-in model set (`--tree-set FILE`): a JSON manifest of role -> models, replacing the fixed lists for the
+/// roles it names. Without the flag the build is unchanged.
 pub struct TreeSet {
-    /// The folder manifest entries resolve under (its `asset_dir`, else the tree-models folder).
+    /// The folder manifest entries resolve under (`asset_dir`, else the tree-models folder).
     base: PathBuf,
     trees: Vec<TsTree>,
     plain: Vec<TsShrub>,
     bracken: Vec<TsShrub>,
-    /// Hedge, bramble and scrub entries: all are composed in their shag tag.
+    /// Hedge, bramble and scrub entries, composed in their shag tag.
     hedge: Vec<TsShrub>,
     neat: Vec<TsShrub>,
     fern: Vec<TsShrub>,
     bramble: Vec<TsShrub>,
     scrub: Vec<TsShrub>,
-    /// Per-tag hedge weights, replacing [`SHAG_WEIGHTS`] where given.
-    tag_weights: Option<Vec<(String, u64)>>,
     /// The share of conifer placements drawn as larch.
     larch_share: f64,
-    /// One CC-BY credit line per model folder, in manifest order, deduplicated.
+    /// One CC-BY credit line per model folder, in manifest order.
     credits: Vec<String>,
 }
 
 /// A tree-set manifest: role -> models. See [`TreeSet::load`].
 impl TreeSet {
-    /// Reads a `--tree-set FILE` manifest: role -> `[{path, node?, weight?, state?, wood?, min_h?, max_h?, grade?,
-    /// up?, cards_only?}]`. Trees resolve under `asset_dir` (beside the manifest) or `tree_models`; every named folder
-    /// must exist and carry its `license.txt` credit.
+    /// Reads a `--tree-set FILE` manifest (role -> models): trees resolve under `asset_dir` (beside the manifest) or
+    /// `tree_models`; every named folder must exist and carry its `license.txt` credit.
     pub fn load(manifest: &Path, tree_models: &Path) -> Result<Self, String> {
         let name = manifest.display().to_string();
         let text = std::fs::read_to_string(manifest).map_err(|e| format!("{name}: {e}"))?;
@@ -1737,7 +1663,6 @@ impl TreeSet {
             fern: Vec::new(),
             bramble: Vec::new(),
             scrub: Vec::new(),
-            tag_weights: None,
             larch_share: 0.15,
             credits: Vec::new(),
         };
@@ -1785,40 +1710,13 @@ impl TreeSet {
                 }
             }
         }
-        if let Some(weights) = obj.get("tag_weights") {
-            let mut tags = Vec::new();
-            for (tag, weight) in weights.as_object().ok_or_else(|| format!("{name}: tag_weights is not an object"))? {
-                let weight =
-                    weight.as_u64().ok_or_else(|| format!("{name}: tag_weights {tag} is not a positive integer"))?;
-                if weight == 0 {
-                    return Err(format!("{name}: tag_weights {tag} is zero"));
-                }
-                tags.push((tag.clone(), weight));
-            }
-            set.tag_weights = Some(tags);
-        }
         if let Some(share) = obj.get("larch_share") {
             set.larch_share =
                 share.as_f64().ok_or_else(|| format!("{name}: larch_share is not a number"))?.clamp(0., 1.);
         }
-        let known = [
-            "asset_dir",
-            "larch_share",
-            "tag_weights",
-            "conifer",
-            "larch",
-            "broadleaf",
-            "bare",
-            "half",
-            "poplar",
-            "shrub",
-            "bracken",
-            "hedge",
-            "neat",
-            "fern",
-            "bramble",
-            "scrub",
-        ];
+        let mut known = vec!["asset_dir", "larch_share"];
+        known.extend(tree_roles.iter().map(|r| r.0));
+        known.extend(shrub_roles.iter().map(|r| r.0));
         for key in obj.keys() {
             if !known.contains(&key.as_str()) {
                 return Err(format!("{name}: unknown role {key}"));
@@ -1827,8 +1725,38 @@ impl TreeSet {
         Ok(set)
     }
 
-    /// One tree of a manifest role: `path` and `node` name the model (the whole scene where `node` is none), `state`
-    /// its leaf state, `wood` the stands it fits (`None`: any).
+    /// One entry's shared fields (`path`, `node`, `grade`, `up`). Records the folder's credit.
+    fn entry_head(
+        &mut self,
+        name: &str,
+        role: &str,
+        o: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<EntryHead, String> {
+        let folder = o
+            .get("path")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| format!("{name}: {role} entry without path"))?;
+        let grade = o
+            .get("grade")
+            .map(|v| {
+                let g = v.as_array().ok_or_else(|| format!("{name}: {role} {folder}: grade is not a triple"))?;
+                if g.len() != 3 || g.iter().any(|c| c.as_f64().is_none()) {
+                    return Err(format!("{name}: {role} {folder}: grade is not a triple"));
+                }
+                Ok([g[0].as_f64().unwrap_or(0.) as f32, g[1].as_f64().unwrap_or(0.) as f32, g[2].as_f64().unwrap_or(0.)
+                    as f32])
+            })
+            .transpose()?;
+        let node = o.get("node").map(|v| v.as_str().ok_or_else(|| format!("{name}: {role} {folder}: node is not a string"))).transpose()?.map(str::to_owned);
+        let up_z = o.get("up").map(|v| v.as_str()).unwrap_or(Some("y"));
+        if !matches!(up_z, Some("y") | Some("z")) {
+            return Err(format!("{name}: {role} {folder}: up is neither y nor z"));
+        }
+        self.credit(name, role, folder)?;
+        Ok((folder.to_owned(), node, grade, up_z == Some("z")))
+    }
+
+    /// One tree of a manifest role: [`entry_head`], plus `state`.
     #[allow(clippy::too_many_arguments)]
     fn parse_tree(
         &mut self,
@@ -1840,16 +1768,8 @@ impl TreeSet {
         poplar: bool,
         larch: bool,
     ) -> Result<TsTree, String> {
-        let number = |field: &str| {
-            e.get(field)
-                .map(|v| v.as_f64().ok_or_else(|| format!("{name}: {role} entry's {field} is not a number")))
-                .transpose()
-        };
         let o = e.as_object().ok_or_else(|| format!("{name}: {role} entry is not an object"))?;
-        let folder = o
-            .get("path")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| format!("{name}: {role} entry without path"))?;
+        let (folder, node, grade, up_z) = self.entry_head(name, role, o)?;
         let state = o
             .get("state")
             .map(|v| {
@@ -1859,52 +1779,16 @@ impl TreeSet {
             })
             .transpose()?
             .unwrap_or(default);
-        let grade = o
-            .get("grade")
-            .map(|v| {
-                let g = v.as_array().ok_or_else(|| format!("{name}: {role} {folder}: grade is not a triple"))?;
-                if g.len() != 3 || g.iter().any(|c| c.as_f64().is_none()) {
-                    return Err(format!("{name}: {role} {folder}: grade is not a triple"));
-                }
-                Ok([g[0].as_f64().unwrap_or(0.) as f32, g[1].as_f64().unwrap_or(0.) as f32, g[2].as_f64().unwrap_or(0.)
-                    as f32])
-            })
-            .transpose()?;
-        let min_h = number("min_h")?.unwrap_or(0.);
-        let max_h = number("max_h")?.unwrap_or(f64::MAX);
-        if min_h > max_h {
-            return Err(format!("{name}: {role} {folder}: min_h over max_h"));
-        }
         for key in o.keys() {
-            if !["path", "node", "weight", "state", "wood", "min_h", "max_h", "grade", "up", "cards_only"]
-                .contains(&key.as_str())
-            {
+            if !["path", "node", "weight", "state", "grade", "up", "cards_only"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
         let weight = o.get("weight").map(|v| v.as_u64()).unwrap_or(Some(1)).filter(|w| *w > 0).ok_or_else(|| {
             format!("{name}: {role} {folder}: weight is not a positive integer")
         })?;
-        let up_z = o.get("up").map(|v| v.as_str()).unwrap_or(Some("y"));
-        if !matches!(up_z, Some("y") | Some("z")) {
-            return Err(format!("{name}: {role} {folder}: up is neither y nor z"));
-        }
-        self.credit(name, role, folder)?;
-        Ok(TsTree {
-            folder: folder.to_owned(),
-            node: o.get("node").map(|v| v.as_str().ok_or_else(|| format!("{name}: {role} {folder}: node is not a string"))).transpose()?.map(str::to_owned),
-            kind,
-            state,
-            poplar,
-            larch,
-            wood: o.get("wood").map(|v| v.as_bool().ok_or_else(|| format!("{name}: {role} {folder}: wood is not a bool"))).transpose()?,
-            min_h,
-            max_h,
-            weight,
-            grade,
-            up_z: up_z == Some("z"),
-            cards_only: o.get("cards_only").map(|v| v.as_bool()).unwrap_or(Some(false)).ok_or_else(|| format!("{name}: {role} {folder}: cards_only is not a bool"))?,
-        })
+        let cards_only = o.get("cards_only").map(|v| v.as_bool()).unwrap_or(Some(false)).ok_or_else(|| format!("{name}: {role} {folder}: cards_only is not a bool"))?;
+        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only })
     }
 
     fn parse_shrub(
@@ -1916,42 +1800,17 @@ impl TreeSet {
         default_tag: &str,
     ) -> Result<TsShrub, String> {
         let o = e.as_object().ok_or_else(|| format!("{name}: {role} entry is not an object"))?;
-        let folder = o
-            .get("path")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| format!("{name}: {role} entry without path"))?;
-        let grade = o
-            .get("grade")
-            .map(|v| {
-                let g = v.as_array().ok_or_else(|| format!("{name}: {role} {folder}: grade is not a triple"))?;
-                if g.len() != 3 || g.iter().any(|c| c.as_f64().is_none()) {
-                    return Err(format!("{name}: {role} {folder}: grade is not a triple"));
-                }
-                Ok([g[0].as_f64().unwrap_or(0.) as f32, g[1].as_f64().unwrap_or(0.) as f32, g[2].as_f64().unwrap_or(0.)
-                    as f32])
-            })
-            .transpose()?;
+        let (folder, node, grade, up_z) = self.entry_head(name, role, o)?;
         for key in o.keys() {
             if !["path", "node", "tag", "grade", "up"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
-        let up_z = o.get("up").map(|v| v.as_str()).unwrap_or(Some("y"));
-        if !matches!(up_z, Some("y") | Some("z")) {
-            return Err(format!("{name}: {role} {folder}: up is neither y nor z"));
-        }
-        self.credit(name, role, folder)?;
-        Ok(TsShrub {
-            folder: folder.to_owned(),
-            node: o.get("node").map(|v| v.as_str().ok_or_else(|| format!("{name}: {role} {folder}: node is not a string"))).transpose()?.map(str::to_owned),
-            tag: o.get("tag").map(|v| v.as_str().ok_or_else(|| format!("{name}: {role} {folder}: tag is not a string"))).transpose()?.unwrap_or(default_tag).to_owned(),
-            class,
-            grade,
-            up_z: up_z == Some("z"),
-        })
+        let tag = o.get("tag").map(|v| v.as_str().ok_or_else(|| format!("{name}: {role} {folder}: tag is not a string"))).transpose()?.unwrap_or(default_tag).to_owned();
+        Ok(TsShrub { folder, node, tag, class, grade, up_z })
     }
 
-    /// The `folder`'s CC-BY credit line from its `license.txt`: the folder must exist and name its licence.
+    /// The `folder`'s CC-BY credit line from its `license.txt`.
     fn credit(&mut self, name: &str, role: &str, folder: &str) -> Result<String, String> {
         let dir = self.base.join(folder);
         if !dir.is_dir() {
@@ -1970,9 +1829,7 @@ impl TreeSet {
         Ok(line.to_owned())
     }
 
-    /// The shrub classes with the manifest's roles filled in over `base` (a role it does not name keeps `base`'s
-    /// models): hedge entries join bramble and scrub entries in the shag class, and the manifest's grades and tag
-    /// weights replace the base's for its entries.
+    /// The shrub classes with the manifest's roles filled in over `base` (unnamed roles keep `base`'s models).
     fn shrubs(&self, base: &ShrubSet) -> ShrubSet {
         let key = |e: &TsShrub| match &e.node {
             Some(node) => format!("{}/{}", e.folder, node),
@@ -1999,28 +1856,16 @@ impl TreeSet {
         if !hedge.is_empty() || !bramble.is_empty() || !scrub.is_empty() {
             set.shag = hedge.iter().chain(&bramble).chain(&scrub).cloned().collect();
         }
-        if let Some(weights) = &self.tag_weights {
-            set.shag_weights = weights.clone();
-        }
         if !self.bramble.is_empty() {
             set.cover_bramble = self.bramble.iter().map(|e| bush_name(&key(e), &e.tag)).collect();
         }
         if !self.scrub.is_empty() {
             set.cover_scrub = self.scrub.iter().map(|e| bush_name(&key(e), &e.tag)).collect();
         }
-        for e in self.plain.iter().chain(&self.bracken).chain(&self.hedge).chain(&self.neat).chain(&self.fern).chain(&self.bramble).chain(&self.scrub) {
-            if let Some(grade) = e.grade {
-            set.grades.insert(bush_name(&key(e), &e.tag), grade);
-            }
-        }
-        // Ferns read grey-green in November: the manifest grades only where it names a colour.
-        for e in &self.fern {
-            set.grades.entry(bush_name(&key(e), &e.tag)).or_insert(GRADE_FERN);
-        }
         set
     }
 
-    /// The shrub classes the manifest names (their models load from its asset folder, not the shrub folder).
+    /// The shrub classes the manifest names (loaded from its asset folder, not the shrub folder).
     fn overridden(&self) -> Vec<ShrubClass> {
         let mut classes = Vec::new();
         if !self.plain.is_empty() {
@@ -2046,35 +1891,49 @@ impl TreeSet {
         &self.credits
     }
 
-    /// Loads (or bakes) every tree entry into `models`, caching in `cache`: its cards twin always, its near model
-    /// unless `cards_only` (a scan too heavy for the near range).
+    /// The unit-fit parts of the manifest's `folder`/`node` (the whole scene where `node` is none). A named mesh loads
+    /// as one, else its subtree; `up_z` meshes are authored Z-up.
+    fn ts_prims(
+        &self,
+        folder: &str,
+        node: &Option<String>,
+        up_z: bool,
+    ) -> Result<(PathBuf, Vec<SourcePart>, f64, f64), String> {
+        let path = manifest_gltf(&self.base, folder)?;
+        let gltf = Gltf::open(&path)?;
+        let mut prims = match node {
+            Some(n) => match gltf.primitives(n) {
+                Ok(p) => p.into_iter().map(scene_primitive).collect(),
+                Err(_) => gltf.subtree(n)?,
+            },
+            None => gltf.scene()?,
+        };
+        recenter(&mut prims);
+        if up_z {
+            for p in &mut prims {
+                for v in &mut p.positions {
+                    *v = [v[0], v[2], -v[1]];
+                }
+                for n in &mut p.normals {
+                    *n = [n[0], n[2], -n[1]];
+                }
+            }
+        }
+        let (parts, width, height) =
+            source_parts_prims(&prims, &gltf.materials).map_err(|err| format!("{}: {err}", path.display()))?;
+        Ok((path, parts, width, height))
+    }
+
+    /// Loads (or bakes) every tree entry into `models`: its cards twin always, its near model unless `cards_only`.
     fn load_into(&self, models: &mut Models, cache: &Path, log: &dyn Fn(&str)) -> Result<(), String> {
         for e in &self.trees {
             let key = match &e.node {
                 Some(node) => format!("ts:{}:{node}", e.folder),
                 None => format!("ts:{}:scene", e.folder),
             };
-            let path = manifest_gltf(&self.base, &e.folder)?;
-            let stamp = format!("{} {:?} near{} upz{}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
             let started = std::time::Instant::now();
-            let gltf = Gltf::open(&path)?;
-            let mut prims = match &e.node {
-                Some(node) => gltf.subtree(node)?,
-                None => gltf.scene()?,
-            };
-            recenter(&mut prims);
-            if e.up_z {
-                for p in &mut prims {
-                    for v in &mut p.positions {
-                        *v = [v[0], v[2], -v[1]];
-                    }
-                    for n in &mut p.normals {
-                        *n = [n[0], n[2], -n[1]];
-                    }
-                }
-            }
-            let (parts, width, height) =
-                source_parts_prims(&prims, &gltf.materials).map_err(|err| format!("{}: {err}", path.display()))?;
+            let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z)?;
+            let stamp = format!("{} {:?} near{} upz{}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
             let near_stamp = near_key(&stamp);
             // A cards-only entry keeps no near model: its parts stay empty, as a shrub's.
             let near = e.cards_only.then(Vec::new).or_else(|| {
@@ -2108,9 +1967,7 @@ impl TreeSet {
         Ok(())
     }
 
-    /// Loads (or bakes) every shrub entry into `models`, caching in `cache`: composed like the set's own shrubs — plain
-    /// and shag tags in shrub rows, bracken and fern tags and the fern class in bracken rows, the neat tag level — in the
-    /// manifest's grades, or the set's where it names none.
+    /// Loads (or bakes) every shrub entry into `models`: composed like the set's own shrubs, in the manifest's grades.
     fn load_shrubs_into(
         &self,
         models: &mut Models,
@@ -2143,35 +2000,14 @@ impl TreeSet {
                 let look = if class == ShrubClass::Fern { &TS_FERN_LOOK } else { &shag(&e.tag).unwrap_or(BOX) };
                 let name = bush_name(&key, &e.tag);
                 let bush_key = format!("{name}#ts{cls}");
-                let path = manifest_gltf(&self.base, &e.folder)?;
-                let grade = e.grade.unwrap_or_else(|| set.grade(&key, &e.tag));
+                let started = std::time::Instant::now();
+                let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z)?;
+                let grade = e.grade.unwrap_or_else(|| (set.grade)(&key, &e.tag));
                 let stamp = format!("{} shrub{cls}{} upz{} grade{grade:?}", cache_key(&path)?, e.tag, e.up_z);
                 if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
                     models.add(Kind::Shrub, &name, desaturated(p));
                     continue;
                 }
-                let started = std::time::Instant::now();
-                let gltf = Gltf::open(&path)?;
-                let mut prims = match &e.node {
-                    Some(node) => match gltf.primitives(node) {
-                        Ok(p) => p.into_iter().map(scene_primitive).collect(),
-                        Err(_) => gltf.subtree(node)?,
-                    },
-                    None => gltf.scene()?,
-                };
-                recenter(&mut prims);
-                if e.up_z {
-                    for p in &mut prims {
-                        for v in &mut p.positions {
-                            *v = [v[0], v[2], -v[1]];
-                        }
-                        for n in &mut p.normals {
-                            *n = [n[0], n[2], -n[1]];
-                        }
-                    }
-                }
-                let (parts, width, height) = source_parts_prims(&prims, &gltf.materials)
-                    .map_err(|err| format!("{}: {err}", path.display()))?;
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
                     .ok_or_else(|| format!("{} has no extent", path.display()))?;
                 let name = bush_name(&key, &e.tag);
@@ -2182,9 +2018,8 @@ impl TreeSet {
         Ok(())
     }
 
-    /// The placed tree of `t` from the manifest's entries (`None`: no entry covers it, keep the current models). A
-    /// conifer placement takes a larch entry for the manifest's `larch_share`; a broadleaf one takes the entries of its
-    /// leaf state, poplars preferring the poplar entries, each family within its height and stand.
+    /// The placed tree of `t` from the manifest's entries (`None`: no entry covers it). Conifers take a larch entry for
+    /// `larch_share`; broadleaves take their leaf state's entries, poplars preferring the poplar ones.
     #[allow(clippy::too_many_arguments)]
     fn place<'a>(
         &self,
@@ -2218,13 +2053,7 @@ impl TreeSet {
             .trees
             .iter()
             .filter(|e| {
-                e.kind == t.kind
-                    && e.state == state
-                    && e.larch == larch
-                    && e.poplar == poplar
-                    && e.wood.is_none_or(|w| w == wood)
-                    && t.height >= e.min_h
-                    && t.height <= e.max_h
+                e.kind == t.kind && e.state == state && e.larch == larch && e.poplar == poplar
             })
             .collect();
         if families.is_empty() {
@@ -2306,7 +2135,7 @@ fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) ->
 /// their hue; this pulls each texel toward its luma, keeping `keep` of its colour. Only the tree-set path uses it.
 pub const TS_DESAT: f32 = 0.3;
 
-/// Pulls the texels of `p`'s atlas and near-model textures toward grey ([`TS_DESAT`]).
+/// Pulls the texels of `p`'s atlas and near-model textures toward grey. Only the tree-set path uses it.
 fn desaturated(mut p: Prototype) -> Prototype {
     let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
     for (_, _, rgba) in textures {
@@ -2323,8 +2152,8 @@ fn desaturated(mut p: Prototype) -> Prototype {
     p
 }
 
-/// A stand-shared weighted pick over `weights`, like [`tint_index`]: 60 % of the trees take their 40 m cell's draw,
-/// the rest their own. An empty total picks the first.
+/// A stand-shared weighted pick over `weights`, like [`tint_index`]: 60 % of the trees take their 40 m cell's draw.
+/// An empty total picks the first.
 fn shared_pick(t: &TreePlacement, weights: &[u64]) -> usize {
     let own = hash(t.e, t.n);
     let cell = hash((t.e / 40.).floor() * 40., (t.n / 40.).floor() * 40.);
@@ -2341,8 +2170,7 @@ fn shared_pick(t: &TreePlacement, weights: &[u64]) -> usize {
 }
 
 /// The glTF file of `folder` under `base`: `folder_1k.gltf` (Poly Haven), `standard/*_nonUE.gltf` (Quixel) or
-/// `scene.gltf` (a plain folder, as the showcase packs ship). The last only triggers where the first two miss, so the
-/// fixed sets bake as before.
+/// `scene.gltf`/`scene.glb` (a plain folder, as the showcase packs ship).
 fn manifest_gltf(base: &Path, folder: &str) -> Result<PathBuf, String> {
     let dir = base.join(folder);
     let first = dir.join(format!("{folder}_1k.gltf"));
@@ -2370,8 +2198,7 @@ fn manifest_gltf(base: &Path, folder: &str) -> Result<PathBuf, String> {
     Err(format!("{}: no glTF file", dir.display()))
 }
 
-/// Recentres `prims` (a showcase pack's subtree) on its own bounding box in x and z, keeping y: the pack lays its trees
-/// out over tens of metres, and the tree bake fits the unit space about the origin. True where it moved.
+/// Recentres `prims` on its bounding box in x and z, keeping y. True where it moved.
 fn recenter(prims: &mut [ScenePrimitive]) -> bool {
     let (mut x, mut z) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
     for p in prims.iter() {
@@ -2811,7 +2638,7 @@ mod tests {
             assert!(!set.plain.is_empty() && !set.bracken.is_empty() && !set.shag.is_empty() && !set.neat.is_empty());
             let keys = set.plain.iter().chain(set.bracken.iter()).chain(set.neat.iter()).chain(set.shag.iter().map(|(k, _)| k));
             for key in keys {
-                assert!(key.contains('/') && set.grade(key, "").iter().all(|g| *g > 0.));
+                assert!(key.contains('/') && (set.grade)(key, "").iter().all(|g| *g > 0.));
             }
             assert!(set.shag.iter().all(|(_, tag)| shag(tag).is_some()));
         }
