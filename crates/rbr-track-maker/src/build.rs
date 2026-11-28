@@ -89,6 +89,54 @@ pub fn near_tile(near: f64, e: f64, n: f64) -> ([f64; 2], f64, u32) {
 pub type GroundImage<'a> = &'a (dyn Fn([f64; 2], f64, u32) -> Option<(u32, u32, Vec<u8>)> + Sync);
 
 /// The paved strip along the line: width and middle offset at each of its points.
+/// A converted stage's colour grade (`[ReRbrAir]` of `settings.ini`): `saturation` and `exposure` scale the
+/// post pass's own, `sun_tint` tints the sun's direct light at unit luminance, and `grade` is a 32 x 256 RGBA PNG
+/// (x green, y blue * 16 + red) the composite samples as its 3D look-up table. Absent keys leave the frame as
+/// it was; without the option the stage's files are byte-identical.
+pub struct Air {
+    pub saturation: Option<f32>,
+    pub exposure: Option<f32>,
+    pub sun_tint: Option<[f32; 3]>,
+    pub grade: Option<Vec<u8>>,
+}
+
+impl Air {
+    /// The `[ReRbrAir]` section's grade lines, each absent key left out (`grade` the file's name in
+    /// `Textures.zip`). Without the option the settings stay the fixed string.
+    fn settings(&self, grade: Option<&str>) -> String {
+        let mut ini = SETTINGS_INI.to_string();
+        if let Some(saturation) = self.saturation {
+            ini += &format!("saturation={saturation}\n");
+        }
+        if let Some(exposure) = self.exposure {
+            ini += &format!("exposure={exposure}\n");
+        }
+        if let Some([r, g, b]) = self.sun_tint {
+            ini += &format!("sun_tint={r}, {g}, {b}\n");
+        }
+        if let Some(grade) = grade {
+            ini += &format!("grade={grade}\n");
+        }
+        ini
+    }
+}
+
+/// The look-up table's PNG checked (32 x 256 RGBA8, what the composite reads) and stored in the texture bank:
+/// the file's name for `settings.ini`.
+fn grade_texture(bank: &mut TextureZip, bytes: &[u8]) -> Result<String, String> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|e| format!("grade: {e}"))?;
+    let (w, h) = (reader.info().width, reader.info().height);
+    if (w, h) != (32, 256) {
+        return Err(format!("grade: {w} x {h}, need 32 x 256"));
+    }
+    if reader.info().color_type != png::ColorType::Rgba || reader.info().bit_depth != png::BitDepth::Eight {
+        return Err("grade: need an 8-bit RGBA PNG".into());
+    }
+    let mut check = vec![0u8; 32 * 256 * 4];
+    reader.next_frame(&mut check).map_err(|e| format!("grade: {e}"))?;
+    bank.put(bytes.to_vec(), "png")
+}
+
 pub struct Paved {
     pub width: Vec<f64>,
     pub shift: Vec<f64>,
@@ -118,6 +166,9 @@ pub struct Input<'a> {
     pub ground_grade: Option<fn(&mut [u8])>,
     /// The grade for the vista and far ring (`ground_grade` when `None`).
     pub far_grade: Option<fn(&mut [u8])>,
+    /// A converted stage's colour grade, written into `settings.ini`'s `[ReRbrAir]` (`Air::settings`).
+    /// Without it the stage's files are byte-identical.
+    pub air: Option<Air>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
     /// Utility poles, pylons and their wires from the LiDAR, `None` for none.
@@ -2637,6 +2688,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
 
     let (collision_triangles, ids, maps) =
         collision_meshes(&collision, origin, &mut objects, &mut bank, &mut sections, &mut names, surfaces::weathers)?;
+    // The grade's look-up table last, so the other textures keep their names with or without it.
+    let grade = input.air.as_ref().and_then(|a| a.grade.as_ref()).map(|g| grade_texture(&mut bank, g)).transpose()?;
     let textures = bank.count;
     bank.finish()?;
 
@@ -2680,7 +2733,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         circuit: false,
     };
     write("track.ini", format!("{}weather_good={GOOD_WEATHER}\n", info.ini()))?;
-    write("settings.ini", SETTINGS_INI.into())?;
+    let settings = match input.air.as_ref() {
+        Some(air) => air.settings(grade.as_deref()),
+        None => SETTINGS_INI.into(),
+    };
+    write("settings.ini", settings)?;
     let at: Vec<f64> = (0..line.points.len()).map(|i| i as f64 * 2.5).collect();
     write("driveline.ini", ini::driveline_ini(&line.points, &at, origin, false))?;
     let mut notes = timing_keys(start, finish, line.length(), &[], false);
@@ -2967,6 +3024,7 @@ mod tests {
             rock: None,
             ground_grade: None,
             far_grade: None,
+            air: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
@@ -3341,6 +3399,75 @@ mod tests {
         assert!(with.vista_triangles > 1000);
         assert_eq!(with.collision_triangles, without.collision_triangles);
         assert_eq!(with.drawn_triangles - without.drawn_triangles, with.vista_triangles);
+    }
+
+    #[test]
+    fn no_air_keeps_the_fixed_settings() {
+        let air = Air { saturation: None, exposure: None, sun_tint: None, grade: None };
+        assert_eq!(air.settings(None), SETTINGS_INI);
+        // The empty option writes the same file.
+        let options = options("air-none");
+        let report = build(&input(&plane), &options).unwrap();
+        let settings = std::fs::read_to_string(report.folder.join("settings.ini")).unwrap();
+        assert_eq!(settings, SETTINGS_INI);
+        let _ = std::fs::remove_dir_all(&options.out);
+    }
+
+    /// A 32 x 256 RGBA PNG of mid grey for the grade tests.
+    fn lut_png() -> Vec<u8> {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 32, 256);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&vec![128u8; 32 * 256 * 4]).unwrap();
+        png
+    }
+
+    #[test]
+    fn air_settings_carries_its_keys() {
+        let air =
+            Air { saturation: Some(0.82), exposure: Some(0.9), sun_tint: Some([1., 0.97, 0.92]), grade: None };
+        assert_eq!(
+            air.settings(None),
+            format!("{SETTINGS_INI}saturation=0.82\nexposure=0.9\nsun_tint=1, 0.97, 0.92\n")
+        );
+        assert!(air.settings(Some("ac_00000.png")).ends_with("sun_tint=1, 0.97, 0.92\ngrade=ac_00000.png\n"));
+    }
+
+    #[test]
+    fn air_grade_rejects_a_wrong_size_png() {
+        let dir = std::env::temp_dir().join(format!("rbr-track-maker-grade-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut bank = TextureZip::new(&dir.join("Textures.zip")).unwrap();
+        assert_eq!(bank.put(lut_png(), "png").map(|_| ()), Ok(()));
+        let mut small = Vec::new();
+        let mut encoder = png::Encoder::new(&mut small, 16, 16);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&vec![0u8; 16 * 16 * 4]).unwrap();
+        assert!(grade_texture(&mut bank, &small).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_air_grade_writes_its_settings_and_lut() {
+        let options = options("air");
+        let mut i = input(&plane);
+        i.air = Some(Air {
+            saturation: Some(0.82),
+            exposure: Some(0.9),
+            sun_tint: None,
+            grade: Some(lut_png()),
+        });
+        let report = build(&i, &options).unwrap();
+        let settings = std::fs::read_to_string(report.folder.join("settings.ini")).unwrap();
+        assert!(settings.contains("saturation=0.82\nexposure=0.9\n"), "{settings}");
+        let grade = settings.lines().find_map(|l| l.strip_prefix("grade=")).unwrap().to_string();
+        assert!(grade.ends_with(".png"), "{settings}");
+        let zip = std::fs::read(report.folder.join("Textures.zip")).unwrap();
+        assert!(zip.windows(grade.len()).any(|w| w == grade.as_bytes()), "no LUT in Textures.zip");
+        let _ = std::fs::remove_dir_all(&options.out);
     }
 
     #[test]
