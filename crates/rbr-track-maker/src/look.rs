@@ -4,12 +4,27 @@
 //! { "tint": [1.05, 1.0, 0.9],
 //!   "sections": [{ "from": 0, "to": 250, "gain": 0.45, "litter": 0.1 }],
 //!   "markings": [{ "kind": "edge", "from": 9650, "to": 11350, "side": "right", "width": 0.13 },
-//!                { "kind": "centre", "from": 10650, "to": 11350, "style": "solid" }] }
+//!                { "kind": "centre", "from": 10650, "to": 11350, "style": "solid" }],
+//!   "mouths": 0.8,
+//!   "damp": [{ "from": 7400, "to": 8800, "strength": 0.5 }],
+//!   "surface": { "tracks": 0.5, "leaves": 0.5, "grain": 0.6 },
+//!   "finish": { "normal": 1.0, "sheen": 0.5 } }
 //! ```
 //! `tint` multiplies the road texture's colour; a section's `gain` is the light the road takes there (`ReRbrLight`,
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
 //! centre line (`style` dashed, the default, or solid); `width` in metres overrides the line's width. Drawn only: no collision, no surface ids.
+//!
+//! The damp November detail (all absent: the road as before, byte for byte):
+//! - `mouths` (0..1) draws gravel, mud and wheel-carried dirt where the side roads and unpaved tracks meet the road,
+//!   found at build time from their geometry (drawn only, over the ribbon, under the paint);
+//! - `damp` darkens damp patches (under trees, in hollows) and the wheel tracks there, as translucent overlays
+//!   over the ribbon (drawn only, under the paint);
+//! - `surface` tunes the asphalt itself: `tracks` scales the wheel tracks' darkness (1: as before), `leaves`
+//!   scales the leaves on it, `grain` (0: none) adds fine short-wave grain to the diffuse;
+//! - `finish` adds a normal map (`normal` 0: none) and the dry road sheen (`sheen`: roughness, absent: none) to the
+//!   road's materials. The sheen only shows on opaque draws (the ribbon's alpha edge keeps it translucent), so damp
+//!   roads are darkened in the diffuse; a per-pixel wetness needs renderer work.
 use rbr_btb_writer::geometry::{Grid, Triangle};
 use rbr_btb_writer::road::Line;
 use serde_json::Value;
@@ -36,11 +51,51 @@ pub struct Marking {
     pub width: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Damp {
+    pub from: f64,
+    pub to: f64,
+    /// How dark the patch goes (0..1, the overlay's coverage).
+    pub strength: f64,
+}
+
+/// How the asphalt itself renders: wheel tracks, leaves and fine grain.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Surface {
+    /// The wheel tracks' darkness (1: as before, 0: none).
+    pub tracks: f64,
+    /// The leaves' density (1: as before, 0: none).
+    pub leaves: f64,
+    /// Fine short-wave grain in the diffuse (0: none).
+    pub grain: f64,
+}
+
+impl Default for Surface {
+    fn default() -> Self {
+        Surface { tracks: 1., leaves: 1., grain: 0. }
+    }
+}
+
+/// The road materials' finish: a normal map and the dry road sheen.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Finish {
+    /// The normal map's strength (0: no normal map).
+    pub normal: f64,
+    /// The dry road sheen's roughness (`ReRbrSheen`; `None`: none).
+    pub sheen: Option<f64>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Look {
     pub tint: [f32; 3],
     pub sections: Vec<Section>,
     pub markings: Vec<Marking>,
+    /// Dirt aprons at the side-road and track mouths (0: none), found at build time.
+    pub mouths: f64,
+    /// Damp patches by route metres.
+    pub damp: Vec<Damp>,
+    pub surface: Surface,
+    pub finish: Finish,
 }
 
 /// Leaves where no section says.
@@ -96,6 +151,24 @@ impl Look {
             };
             look.markings.push(Marking { centre, from, to, sides, solid, width: number(v, "width") });
         }
+        look.mouths = json.get("mouths").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.);
+        for v in json.get("damp").and_then(Value::as_array).into_iter().flatten() {
+            let (from, to) = range(v)?;
+            look.damp.push(Damp { from, to, strength: number(v, "strength").unwrap_or(0.5).clamp(0., 1.) });
+        }
+        if let Some(s) = json.get("surface") {
+            look.surface = Surface {
+                tracks: s.get("tracks").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 2.),
+                leaves: s.get("leaves").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 2.),
+                grain: s.get("grain").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
+            };
+        }
+        if let Some(f) = json.get("finish") {
+            look.finish = Finish {
+                normal: f.get("normal").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
+                sheen: f.get("sheen").and_then(Value::as_f64).map(|s| s.clamp(0.05, 1.)),
+            };
+        }
         Ok(look)
     }
 
@@ -111,7 +184,29 @@ impl Look {
     pub fn values(key: (i32, usize)) -> (f64, f64) {
         (f64::from(key.0) * GAIN_STEP, LITTER_LEVELS[key.1])
     }
+
+    /// Whether any damp-November detail is asked for (all absent: the road as before, byte for byte).
+    pub fn has_detail(&self) -> bool {
+        self.mouths > 0. || !self.damp.is_empty() || self.surface != Surface::default() || self.finish != Finish::default()
+    }
 }
+
+/// A dirt apron where a side road or an unpaved track meets the stage road: the course arc of the mouth's middle,
+/// the side (+1 left, -1 right, as seen driving forward) and whether its dirt is gravel (else mud).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mouth {
+    pub arc: f64,
+    pub side: f64,
+    pub gravel: bool,
+}
+
+/// How far a mouth's dirt reaches along the road either way, and the lifts of the dirt and damp covers over the
+/// collision surface (the ribbon's 2 cm, the paint's 4 cm: dirt and damp lie between, paint on top).
+pub const MOUTH_LENGTH: f64 = 11.;
+pub const DIRT_LIFT: f64 = 0.03;
+pub const DAMP_LIFT: f64 = 0.035;
+/// The damp texture's metres per tile along the road.
+pub const DAMP_PERIOD: f64 = 4.;
 
 /// Metres the paint lies over the collision surface: the ribbon's 2 cm and 2 cm more.
 const LIFT: f64 = 0.04;
@@ -169,6 +264,96 @@ fn strip(
             out.push(Triangle { pos: c.map(|v| v.0), uv: c.map(|v| v.1), normal: c.map(|v| v.2), material: None });
         }
     }
+}
+
+/// A full-width cover over the road from arc `a` to `b` of the course (dirt, damp): like [`strip`] but the whole
+/// paved width, at `lift` over the surface, `v` of arc `s` along its texture. `line` carries the paved width, `shift`
+/// the strip's middle's offset (as the ribbon's).
+fn cover(
+    out: &mut Vec<Triangle>,
+    (a, b): (f64, f64),
+    line: &Line,
+    shift: &Line,
+    grid: &Grid,
+    lift: f64,
+    v_of: &dyn Fn(f64) -> f32,
+) {
+    type Vertex = ([f64; 3], [f32; 2], [f32; 3]);
+    let n = ((b - a) / STEP).ceil().max(1.) as usize;
+    let rows: Vec<[Vertex; 2]> = (0..=n)
+        .map(|i| {
+            let s = (a + (b - a) * i as f64 / n as f64).clamp(0., line.length());
+            let (c, _) = line.sample(s);
+            let (p, q) = (line.sample((s - 0.5).max(0.)).0, line.sample((s + 0.5).min(line.length())).0);
+            let heading = (q[1] - p[1]).atan2(q[0] - p[0]);
+            let normal = [-heading.sin(), heading.cos()];
+            let (middle, half) = (shift.width_along(s), line.width_along(s) / 2.);
+            [0., 1.].map(|u| {
+                let o = middle + (u - 0.5) * 2. * half;
+                let (x, y) = (c[0] + normal[0] * o, c[1] + normal[1] * o);
+                let found = grid.ground(x, y, c[2]).filter(|(h, _)| (h - c[2]).abs() < 0.6);
+                let up = found.map_or([0., 0., 1.], |(_, t)| {
+                    let v = t.normal().map(|v| v as f32);
+                    if v[2] < 0. {
+                        v.map(|c| -c)
+                    } else {
+                        v
+                    }
+                });
+                ([x, y, found.map_or(c[2], |(h, _)| h) + lift], [u as f32, v_of(s)], up)
+            })
+        })
+        .collect();
+    for pair in rows.windows(2) {
+        let vertex = |k: usize, c: usize| (pair[k][c].0, pair[k][c].1, pair[k][c].2);
+        let (p00, p01, p10, p11) = (vertex(0, 0), vertex(0, 1), vertex(1, 0), vertex(1, 1));
+        for c in [[p00, p01, p10], [p10, p01, p11]] {
+            out.push(Triangle { pos: c.map(|v| v.0), uv: c.map(|v| v.1), normal: c.map(|v| v.2), material: None });
+        }
+    }
+}
+
+/// The dirt aprons of `mouths` over the road, in the course's arc lengths: a full-width strip [`MOUTH_LENGTH`] long
+/// about each mouth, its texture's v running 0..1 over it (the fan and the wheel-carried streaks are baked per mouth).
+/// Returns each mouth with its triangles.
+pub fn dirt(
+    mouths: &[Mouth],
+    line: &Line,
+    shift: &Line,
+    grid: &Grid,
+) -> Vec<(Mouth, Vec<Triangle>)> {
+    let length = line.length();
+    mouths
+        .iter()
+        .filter_map(|m| {
+            let (a, b) = ((m.arc - MOUTH_LENGTH / 2.).max(0.), (m.arc + MOUTH_LENGTH / 2.).min(length));
+            if b <= a {
+                return None;
+            }
+            let mut triangles = Vec::new();
+            cover(&mut triangles, (a, b), line, shift, grid, DIRT_LIFT, &|s| ((s - a) / (b - a).max(1e-9)) as f32);
+            Some((m.clone(), triangles))
+        })
+        .collect()
+}
+
+/// The damp patches of `look` over the road, in the course's arc lengths (`to_arc` maps route metres to them):
+/// full-width strips tiling the damp texture every [`DAMP_PERIOD`] metres. Returns each range's route metres with its
+/// triangles.
+pub fn damp(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid) -> Vec<(f64, Vec<Triangle>)> {
+    let length = line.length();
+    let mut out = Vec::new();
+    for d in &look.damp {
+        let (a, b) = (to_arc(d.from).max(0.), to_arc(d.to).min(length));
+        if b <= a {
+            continue;
+        }
+        let v0 = (a / DAMP_PERIOD).floor();
+        let mut triangles = Vec::new();
+        cover(&mut triangles, (a, b), line, shift, grid, DAMP_LIFT, &|s| (s / DAMP_PERIOD - v0) as f32);
+        out.push((d.from, triangles));
+    }
+    out
 }
 
 /// The paint of `look`'s markings over the road, in the course's arc lengths: `to_arc` maps route metres to them.
@@ -246,6 +431,14 @@ mod tests {
         assert_eq!((m[0].sides.clone(), m[0].width, m[1].solid), (vec![1.], Some(0.08), true));
         assert_eq!(look.markings[0].sides, [-1., 1.]);
         assert!(Look::parse(r#"{"sections":[{"from":5,"to":1}]}"#).is_err());
+        assert!(!look.has_detail());
+        let detail = Look::parse(r#"{"mouths":0.8,"damp":[{"from":0,"to":10,"strength":0.7}],"surface":{"tracks":0.5,"leaves":0.5,"grain":0.6},"finish":{"normal":1.0,"sheen":0.5}}"#).unwrap();
+        assert!(detail.has_detail());
+        assert_eq!((detail.mouths, detail.damp.len()), (0.8, 1));
+        assert_eq!(detail.damp[0], Damp { from: 0., to: 10., strength: 0.7 });
+        assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6 });
+        assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5) });
+        assert!(Look::parse(r#"{"damp":[{"from":5,"to":1}]}"#).is_err());
     }
 
     #[test]
@@ -261,6 +454,10 @@ mod tests {
         let look = Look {
             tint: [1.; 3],
             sections: vec![],
+            mouths: 0.,
+            damp: vec![],
+            surface: Surface::default(),
+            finish: Finish::default(),
             markings: vec![
                 Marking { centre: true, from: 10., to: 40., sides: vec![], solid: false, width: None },
                 Marking { centre: false, from: 50., to: 60., sides: vec![-1., 1.], solid: false, width: None },
@@ -284,5 +481,38 @@ mod tests {
         for t in &triangles {
             assert!(t.normal()[2] < 0. && t.pos.iter().all(|p| (p[2] - LIFT).abs() < 1e-9));
         }
+    }
+
+    #[test]
+    fn dirt_and_damp_cover_the_road_full_width_under_the_paint() {
+        let flat = |pos| Triangle { pos, uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
+        let floor = [
+            flat([[-10., -10., 0.], [200., -10., 0.], [-10., 10., 0.]]),
+            flat([[200., -10., 0.], [200., 10., 0.], [-10., 10., 0.]]),
+        ];
+        let grid = Grid::new(floor.iter().collect(), 4.);
+        let line = Line::new((0..=40).map(|i| [f64::from(i) * 2.5, 0., 0.]).collect(), vec![5.; 41]);
+        let shift = Line { width: vec![0.; 41], ..line.clone() };
+        let mouths = vec![Mouth { arc: 50., side: 1., gravel: false }];
+        let aprons = dirt(&mouths, &line, &shift, &grid);
+        assert_eq!(aprons.len(), 1);
+        // 11 m at 0.5 m sections: 22 rows, 2 triangles each, full paved width.
+        assert_eq!(aprons[0].1.len(), 22 * 2);
+        for t in &aprons[0].1 {
+            assert!(t.pos.iter().all(|p| (p[2] - DIRT_LIFT).abs() < 1e-9 && p[1].abs() <= 2.51));
+            assert!(t.uv.iter().all(|uv| (0. ..=1.).contains(&uv[0]) && (0. ..=1.).contains(&uv[1])));
+        }
+        let look = Look {
+            damp: vec![Damp { from: 10., to: 20., strength: 0.6 }],
+            ..Look::default()
+        };
+        let patches = damp(&look, &|r| r, &line, &shift, &grid);
+        assert_eq!(patches.len(), 1);
+        assert_eq!(patches[0].1.len(), 20 * 2);
+        for t in &patches[0].1 {
+            assert!(t.pos.iter().all(|p| (p[2] - DAMP_LIFT).abs() < 1e-9));
+            assert!(t.uv.iter().all(|uv| (0. ..=1.).contains(&uv[0])));
+        }
+        assert!(DIRT_LIFT < DAMP_LIFT && DAMP_LIFT < LIFT);
     }
 }

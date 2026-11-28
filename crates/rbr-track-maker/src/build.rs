@@ -571,6 +571,9 @@ const ROAD_VARIANT: usize = 10;
 /// read 1.46x the video's luma (1.26 before). Road luma ratio over compare-10 (49 frames): median 1.04, IQR 0.94-1.16 (0.7: 1.14).
 const ROAD_GAIN: f32 = 0.62;
 const ROAD_PAINT: usize = 9;
+/// The dirt aprons' materials, one per mouth (its own baked fan), and the damp patches' (one per strength and gain).
+const DIRT_VARIANT: usize = 300;
+const DAMP_VARIANT: usize = 400;
 /// The gutters' materials, one per light gain.
 const GUTTER_VARIANT: usize = 100;
 /// The unpaved tracks' materials: wheel ruts and gravel.
@@ -1438,6 +1441,77 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         None => Vec::new(),
     };
     let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
+    // Dirt aprons where the side roads (not branches) and the unpaved tracks meet the road: their starts on the
+    // road line and the side they leave to, found from the geometry (drawn only, under the paint).
+    let mouths: Vec<look::Mouth> = match look {
+        Some((l, _)) if l.mouths > 0. => {
+            let side_of = |s: f64, points: &[[f64; 2]]| -> Option<f64> {
+                let k = 4.min(points.len() - 1);
+                let d = [points[k][0] - points[0][0], points[k][1] - points[0][1]];
+                if d[0].hypot(d[1]) < 1e-6 {
+                    return None;
+                }
+                let (p, q) =
+                    (road_line.sample((s - 1.).max(0.)).0, road_line.sample((s + 1.).min(road_line.length())).0);
+                let h = [q[0] - p[0], q[1] - p[1]];
+                let len = h[0].hypot(h[1]).max(1e-9);
+                let dot = d[0] * -h[1] / len + d[1] * h[0] / len;
+                Some(dot.signum())
+            };
+            let mut mouths: Vec<look::Mouth> = input
+                .side_roads
+                .iter()
+                .filter(|r| !r.branch)
+                .filter_map(|r| {
+                    let (s, _) =
+                        rbr_btb_writer::road::project(&road_line, [r.points[0][0], r.points[0][1], 0.]);
+                    side_of(s, &r.points).map(|side| (s, side, false))
+                })
+                .chain(input.tracks.iter().filter_map(|t| {
+                    let (s, _) =
+                        rbr_btb_writer::road::project(&road_line, [t.points[0][0], t.points[0][1], 0.]);
+                    side_of(s, &t.points)
+                        .map(|side| (s, side, t.kind == crate::tracks::Kind::Gravel))
+                }))
+                .map(|(s, side, gravel)| look::Mouth { arc: s, side, gravel })
+                .collect();
+            mouths.sort_by(|a, b| a.arc.total_cmp(&b.arc));
+            // One apron per mouth: neighbours within 3 m share one's dirt, gravel winning over mud.
+            let mut kept: Vec<look::Mouth> = Vec::with_capacity(mouths.len());
+            for m in mouths {
+                match kept.last() {
+                    Some(k) if m.arc - k.arc <= 3. => {
+                        if m.gravel && !k.gravel {
+                            *kept.last_mut().expect("last") = m;
+                        }
+                    }
+                    _ => kept.push(m),
+                }
+            }
+            kept
+        }
+        _ => Vec::new(),
+    };
+    let aprons = if mouths.is_empty() { Vec::new() } else { look::dirt(&mouths, &road_line, &shift_line, &grid) };
+    // Damp patches darkening the road under trees and in hollows (drawn only, under the paint).
+    let damps = match look {
+        Some((l, _)) if !l.damp.is_empty() => look::damp(l, &to_arc, &road_line, &shift_line, &grid),
+        _ => Vec::new(),
+    };
+    if !aprons.is_empty() {
+        control.say(&format!(
+            "road dirt: {} aprons ({} gravel) at side-road and track mouths",
+            aprons.len(),
+            aprons.iter().filter(|(m, _)| m.gravel).count()
+        ));
+    }
+    if !damps.is_empty() {
+        control.say(&format!(
+            "road damp: {} patches, {} triangles",
+            damps.len(),
+            damps.iter().map(|(_, t)| t.len()).sum::<usize>()
+        ));
+    }
     // The drawn-only ground carries the far part of the side roads and the unpaved tracks.
     let draw_tracks = input.ground_detail.is_some() && !input.tracks.is_empty();
     let far_grid = (!input.side_roads.is_empty() || draw_tracks)
@@ -1718,6 +1792,21 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     ];
     drawn.extend(variants.values().enumerate().map(|(k, t)| (ROAD_VARIANT + k, 0, t.iter())));
     drawn.extend(gutter_variants.values().enumerate().map(|(k, t)| (GUTTER_VARIANT + k, 0, t.iter())));
+    drawn.extend(aprons.iter().enumerate().map(|(k, (_, t))| (DIRT_VARIANT + k, 0, t.iter())));
+    // Damp patches share three strength levels' textures; each gain of the look has its own material.
+    let mut damp_groups: Vec<((usize, f64), Vec<Triangle>)> = Vec::new();
+    if let Some((l, _)) = look {
+        for (route, triangles) in &damps {
+            let strength = l.damp.iter().find(|d| d.from == *route).map_or(0.5, |d| d.strength);
+            let level = if strength < 0.45 { 0 } else if strength < 0.7 { 1 } else { 2 };
+            let gain = look::Look::values(l.variant(*route)).0;
+            match damp_groups.iter_mut().find(|((lv, g), _)| *lv == level && *g == gain) {
+                Some((_, t)) => t.extend_from_slice(triangles),
+                None => damp_groups.push(((level, gain), triangles.clone())),
+            }
+        }
+    }
+    drawn.extend(damp_groups.iter().enumerate().map(|(k, (_, t))| (DAMP_VARIANT + k, 0, t.iter())));
     drawn.extend([
         (ROAD_PAINT, 0, marks.iter()),
         (1, 0, road_open.as_deref().unwrap_or(&road).iter()),
@@ -1781,7 +1870,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));
                 road_tint = Some(target);
                 match look {
-                    Some(_) => (road::texture_long(dir, target, look::Look::values((0, 0)).1 as f32, edged)?, true),
+                    Some((l, _)) => {
+                        let tune =
+                            road::Tune { tracks: l.surface.tracks, leaves: l.surface.leaves, grain: l.surface.grain };
+                        (
+                            road::texture_long_tuned(
+                                dir,
+                                target,
+                                look::Look::values((0, 0)).1 as f32,
+                                edged,
+                                &tune,
+                            )?,
+                            true,
+                        )
+                    }
                     None => (road::texture(dir, target, edged)?, true),
                 }
             }
@@ -1801,15 +1903,28 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     }
     // The look's materials: the road's variants (a light gain over one of two leaf levels' textures) and the paint.
     let mut extra_names = HashMap::<usize, String>::new();
-    if let (Some((_, _)), Some(dir), Some(target)) = (look, input.road_texture, road_tint) {
+    if let (Some((l, route_from)), Some(dir), Some(target)) = (look, input.road_texture, road_tint) {
+        let tune = road::Tune { tracks: l.surface.tracks, leaves: l.surface.leaves, grain: l.surface.grain };
+        // The normal map (shared by every variant) and the dry sheen, both absent by default.
+        let normal_tex = if l.finish.normal > 0. {
+            Some(bank.put(road::normal_texture(l.finish.normal), "dds")?)
+        } else {
+            None
+        };
+        let sheen = l.finish.sheen.map(|s| s as f32);
         let mut by_level = HashMap::<usize, String>::new();
         for (k, key) in variants.keys().enumerate() {
             let (gain, litter) = look::Look::values(*key);
             if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
-                slot.insert(bank.put(road::texture_long(dir, target, litter as f32, edged)?, "dds")?);
+                slot.insert(bank.put(road::texture_long_tuned(dir, target, litter as f32, edged, &tune)?, "dds")?);
             }
             let name = format!("tm\\r{k}");
-            let light = materials::Extras { light: Some([gain as f32; 2]), ..Default::default() };
+            let light = materials::Extras {
+                light: Some([gain as f32; 2]),
+                normal: normal_tex.clone(),
+                sheen,
+                ..Default::default()
+            };
             materials::section_with(&mut sections, &name, &by_level[&key.1], true, &light);
             names.push(name.clone());
             extra_names.insert(ROAD_VARIANT + k, name);
@@ -1819,6 +1934,32 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             materials::section_with(&mut sections, "tm\\paint", &texture, true, &materials::Extras::default());
             names.push("tm\\paint".to_owned());
             extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
+        }
+        // The dirt aprons (one baked fan per mouth) and the damp patches (one texture per strength level).
+        let mouth_strength = l.mouths;
+        for (k, (mouth, _)) in aprons.iter().enumerate() {
+            let seed = (mouth.arc * 2.).round() as u64 * 7919 + k as u64 * 131;
+            let texture =
+                bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?;
+            let route = mouth.arc + route_from - input.start + from;
+            let name = format!("tm\\d{k}");
+            let gain = look::Look::values(l.variant(route)).0 as f32;
+            let light = materials::Extras { light: Some([gain; 2]), ..Default::default() };
+            materials::section_with(&mut sections, &name, &texture, true, &light);
+            names.push(name.clone());
+            extra_names.insert(DIRT_VARIANT + k, name);
+        }
+        let mut damp_tex = HashMap::<usize, String>::new();
+        for (k, ((level, gain), _)) in damp_groups.iter().enumerate() {
+            if let std::collections::hash_map::Entry::Vacant(slot) = damp_tex.entry(*level) {
+                slot.insert(bank.put(road::damp_texture(*level), "dds")?);
+            }
+            let name = format!("tm\\w{k}");
+            let light =
+                materials::Extras { light: Some([*gain as f32; 2]), ..Default::default() };
+            materials::section_with(&mut sections, &name, &damp_tex[level], true, &light);
+            names.push(name.clone());
+            extra_names.insert(DAMP_VARIANT + k, name);
         }
     }
     if let (Some(pack), false) = (input.photo_pack(), track_ruts.is_empty() && track_gravel.is_empty()) {
@@ -2586,6 +2727,19 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     }
     if let Some((l, _)) = look {
         provenance["road_look"] = serde_json::json!({"sections": l.sections.len(), "markings": l.markings.len(), "variants": variants.len(), "paint_triangles": marks.len()});
+        if l.has_detail() {
+            provenance["road_detail"] = serde_json::json!({
+                "mouths": aprons.len(),
+                "dirt_triangles": aprons.iter().map(|(_, t)| t.len()).sum::<usize>(),
+                "damp": damps.len(),
+                "damp_triangles": damps.iter().map(|(_, t)| t.len()).sum::<usize>(),
+                "tracks": l.surface.tracks,
+                "leaves": l.surface.leaves,
+                "grain": l.surface.grain,
+                "normal": l.finish.normal,
+                "sheen": l.finish.sheen,
+            });
+        }
     }
     ini::write_provenance(folder, BUILD_FILE, &provenance)?;
     control.say("validating BTB collision cells");
