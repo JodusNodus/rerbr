@@ -79,7 +79,21 @@ fn polyhaven_shrubs() -> ShrubSet {
         fern: Vec::new(),
         cover_bramble: Vec::new(),
         cover_scrub: Vec::new(),
-        grade: |_, tag| if tag == "bracken" { GRADE_BRACKEN } else { GRADE_SHRUB },
+        grade: |_, tag| match tag {
+            "bracken" => GRADE_BRACKEN,
+            "neat" => GRADE_NEAT,
+            _ => GRADE_SHRUB,
+        },
+    }
+}
+
+/// The base shrubs' grade for November under cloud: [`GRADE_SHRUB`] at 0.4: at 1 and 0.6 the plain bushes read pale and
+/// pink-speckled on banks (the renderer lifts a dark atlas); bracken and trimmed hedges keep their own.
+fn dark_grade(_: &str, tag: &str) -> [f32; 3] {
+    match tag {
+        "bracken" => GRADE_BRACKEN,
+        "neat" => GRADE_NEAT,
+        _ => GRADE_SHRUB.map(|g| g * 0.4),
     }
 }
 
@@ -227,6 +241,8 @@ const fn lit(g: [f32; 3]) -> [f32; 3] {
 pub const GRADE_CONIFER: [f32; 3] = lit([0.09, 0.11, 0.075]);
 pub const GRADE_BROADLEAF: [f32; 3] = lit([0.24, 0.22, 0.11]);
 pub const GRADE_SHRUB: [f32; 3] = lit([0.07, 0.085, 0.055]);
+/// Trimmed village hedges: darker and warmer than the shrub grade: at that gain the boxes render pale teal-grey (the dark atlas is lifted by the renderer), the video's are dark olive.
+pub const GRADE_NEAT: [f32; 3] = lit([0.05, 0.05, 0.024]);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
 pub const GRADE_BRACKEN: [f32; 3] = lit([0.08, 0.075, 0.045]);
 /// Boxwood's leaf is a saturated, dark green photographed in full light: this gain (not [`lit`]'s, which keeps the hue) brings its
@@ -450,7 +466,7 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 11;
+const SHRUB_VERSION: u32 = 12;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
@@ -648,6 +664,7 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &[(f32, f32, &[f32])
         }
         if look.block {
             squarely(&mut out, big);
+            rounded(&mut out, big);
         }
         twigs(&mut out, big, v, gain, look.twigs);
         for y in 0..view {
@@ -716,6 +733,41 @@ fn squarely(out: &mut [[u8; 4]], big: usize) {
         }
         if !open {
             break;
+        }
+    }
+}
+
+/// Softens the trimmed hedge's box after [`squarely`]: the top corners round off, the top edge wanders a few texels
+/// (the video's hedges are cut by hand, not a flat plank) and the faces get blotches of light and dark, so a row of boxes
+/// reads as foliage, not as one flat colour.
+fn rounded(out: &mut [[u8; 4]], big: usize) {
+    let side = (NEAT_BOX.0 * big as f32) as usize;
+    let top = (NEAT_BOX.1 * big as f32) as usize;
+    let radius = 0.16 * big as f32;
+    let hash = |a: usize, b: usize| {
+        let mut z = (a as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (b as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        ((z ^ (z >> 27)) >> 20 & 0xFFFF) as f32 / 65_536.
+    };
+    let block = (big / 40).max(2);
+    for y in top..big {
+        for x in side..big - side {
+            let p = &mut out[y * big + x];
+            if p[3] == 0 {
+                continue;
+            }
+            // Distance into the corner circle (centre `radius` in from the side and the top).
+            let dx = (side as f32 + radius - x as f32).max(x as f32 - (big - side) as f32 + radius + 1.).max(0.);
+            let dy = (top as f32 + radius - y as f32).max(0.);
+            let wander = (hash(x / (2 * block), 7) - 0.5) * 0.05 * big as f32;
+            if dx * dx + dy * dy > radius * radius || (y as f32) < top as f32 + wander {
+                *p = [0; 4];
+                continue;
+            }
+            let k = 0.82 + 0.36 * hash(x / block, y / block);
+            for c in &mut p[..3] {
+                *c = (f32::from(*c) * k).min(255.) as u8;
+            }
         }
     }
 }
@@ -1318,7 +1370,10 @@ impl Models {
         near_mesh: bool,
         log: &dyn Fn(&str),
     ) -> Result<Self, String> {
-        let base = fab.map_or_else(polyhaven_shrubs, |_| fab_shrubs());
+        let mut base = fab.map_or_else(polyhaven_shrubs, |_| fab_shrubs());
+        if fab.is_none() && tree_set.as_ref().is_some_and(|ts| ts.dark_base) {
+            base.grade = dark_grade;
+        }
         let shrubs = tree_set.as_ref().map_or_else(|| base.clone(), |ts| ts.shrubs(&base));
         // The manifest's shrub classes load from its asset folder, the rest from the shrub folder.
         let over = tree_set.as_ref().map_or_else(Vec::new, TreeSet::overridden);
@@ -1730,6 +1785,8 @@ pub struct TreeSet {
     fern: Vec<TsShrub>,
     bramble: Vec<TsShrub>,
     scrub: Vec<TsShrub>,
+    /// `"base_grade": "dark"`: the base set's shrubs (the ones the manifest does not name) take [`dark_grade`].
+    dark_base: bool,
     /// The share of conifer placements drawn as larch.
     larch_share: f64,
     /// One CC-BY credit line per model folder, in manifest order.
@@ -1763,6 +1820,7 @@ impl TreeSet {
             fern: Vec::new(),
             bramble: Vec::new(),
             scrub: Vec::new(),
+            dark_base: obj.get("base_grade").and_then(|v| v.as_str()) == Some("dark"),
             larch_share: 0.15,
             credits: Vec::new(),
         };
@@ -1814,7 +1872,7 @@ impl TreeSet {
             set.larch_share =
                 share.as_f64().ok_or_else(|| format!("{name}: larch_share is not a number"))?.clamp(0., 1.);
         }
-        let mut known = vec!["asset_dir", "larch_share"];
+        let mut known = vec!["asset_dir", "larch_share", "base_grade"];
         known.extend(tree_roles.iter().map(|r| r.0));
         known.extend(shrub_roles.iter().map(|r| r.0));
         for key in obj.keys() {
