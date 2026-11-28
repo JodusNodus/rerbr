@@ -7,7 +7,7 @@
 //! or [`LUMA_WOOD`]: a dark pixel stays dark (a floor would lift the shade under trees to a pale slab) and the photo's
 //! own mottle stays.
 const SLOPE: (f64, f64) = (7., 20.);
-const GRASS: [f32; 3] = [0.9, 1.0, 0.3];
+const GRASS: [f32; 3] = [1.0, 0.97, 0.7];
 const EARTH: [f32; 3] = [1.0, 0.95, 0.35];
 /// Luminance (of 255) a bright pixel levels off at: `max * tanh(luma / max)`, never below [`FLOOR`].
 const LUMA_WOOD: f32 = 15.;
@@ -20,7 +20,7 @@ const WOOD_LUMA: f32 = 8.;
 const WOOD_MOTTLE: (f32, f32) = (0.35, 1.6);
 const FERN: [f32; 3] = [0.9, 1.03, 0.45];
 const GRASS_MOTTLE: (f32, f32) = (0.6, 1.0);
-const OPEN_LUMA: f32 = 18.;
+const OPEN_LUMA: f32 = 10.;
 const STRENGTH: f32 = 1.0;
 /// Metres the crowns are taken wider for the banks: a cut's face lies under the edge of the trees on its top.
 pub const GROW: f64 = 4.;
