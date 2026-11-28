@@ -1071,6 +1071,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         source: format!("{} km {from_km}-{to_km}; terrain {terrain} z{zoom}; width {width} m", route.display()),
         country: Some("BE"),
         place: Some([middle[1], middle[0]]),
+        near_mesh: a.near_mesh,
     };
     let control = Control::new(|line: &str| eprintln!("{line}"), Arc::new(AtomicBool::new(false)));
     let options = Options {
