@@ -566,7 +566,7 @@ impl Detail {
                 [SWATCH_FRAME, SWATCH_FRAME_BROWN][pick as usize % 2],
                 Some(SWATCH_SURROUND_RED),
                 (0.8, 1.15),
-                None,
+                Some(SWATCH_SHUTTER_RED),
             ),
             Facade::Brick => (15, SWATCH_FRAME, None, FRAME, Some(SWATCH_SHUTTER_GREEN)),
             Facade::RenderWhite => (19, SWATCH_FRAME_BROWN, None, FRAME, Some(SWATCH_SHUTTER_GREEN)),
@@ -1359,11 +1359,12 @@ fn swatch(i: usize) -> [f32; 2] {
     [((i % 16) as f32 + 0.5) / 16., ((i / 16) as f32 + 0.5) / 16.]
 }
 
-/// The detail swatches' colours: red-brick surrounds, green and red-brown shutters.
+/// The detail swatches' colours: red-brick surrounds, green ground-floor shutters on brick and render houses,
+/// red-brown ones on red-surround stone houses (muted: the render roughly doubles the albedo under our light).
 const DETAIL_SWATCHES: [(usize, [u8; 3]); 3] = [
-    (SWATCH_SURROUND_RED, [148, 72, 50]),
+    (SWATCH_SURROUND_RED, [112, 58, 44]),
     (SWATCH_SHUTTER_GREEN, [64, 74, 60]),
-    (SWATCH_SHUTTER_RED, [116, 54, 44]),
+    (SWATCH_SHUTTER_RED, [110, 56, 44]),
 ];
 
 /// The palette image with the `--building-detail` swatches filled in (over `extra`); without the flag the build
@@ -2160,7 +2161,7 @@ mod tests {
         assert_eq!((w, h), (w2, h2));
         let (x, y) = (SWATCH_SURROUND_RED % 16 * SWATCH as usize, SWATCH_SURROUND_RED / 16 * SWATCH as usize);
         let o = (y * w as usize + x) * 4;
-        assert_eq!(&rgba[o..o + 3], &[148, 72, 50]);
+        assert_eq!(&rgba[o..o + 3], &[112, 58, 44]);
         // Every other swatch is the default's: the default build stays byte-identical.
         let mut changed = 0;
         for i in 0..256usize {
