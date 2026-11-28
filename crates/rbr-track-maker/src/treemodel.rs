@@ -45,7 +45,8 @@ pub const DETAIL_CLUSTERS: usize = 900;
 /// The detailed method's solid triangles, at most: bark and twigs keep their shape, not one lump.
 pub const DETAIL_TRUNK: usize = 3000;
 /// The detailed method's quads overlap, so crowns read solid where the card's are dense.
-pub const DETAIL_REACH: f32 = 1.6;
+/// (Each quad pictures a wider window than its footprint: every point of the crown is covered by several quads.)
+pub const DETAIL_REACH: f32 = 2.0;
 /// Side of a cluster's tile in the atlas, texels, and the border of it that is only filler against mip bleed.
 const TILE: u32 = 32;
 const BORDER: u32 = 2;
