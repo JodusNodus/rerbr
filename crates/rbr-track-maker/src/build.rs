@@ -2171,7 +2171,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &|t, p| {
                 if input.near_mesh {
                     // `--near-mesh`: a mesh for every tree whose trunk is within the band of the paved edge, cards for the rest.
-                    clearance(&road_line, &shift_line, p[0], p[1]) <= treeset::ROADSIDE_BAND
+                    let band = if t.kind == crate::trees::Kind::Shrub { treeset::SHRUB_BAND } else { treeset::ROADSIDE_BAND };
+                    clearance(&road_line, &shift_line, p[0], p[1]) <= band
                 } else if t.fill {
                     near_fill.contains(&[p])
                 } else {
@@ -2225,6 +2226,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             control.say(&format!(
                 "near band ({} m): cards by rule [cards-only, coarse trunk, over the road] {before:?} -> {after:?}; {moved} trees moved back to keep their mesh",
                 treeset::ROADSIDE_BAND
+            ));
+        }
+        if input.near_mesh {
+            let capable = |p: &shared_trees::Placed| {
+                models.prototype(p.model.trim_end_matches("~cards")).is_some_and(|q| q.lod.mesh_range > 0.)
+            };
+            let shrubs = placed.iter().filter(|p| capable(p)).count();
+            let meshes = placed.iter().filter(|p| capable(p) && !p.model.ends_with("~cards")).count();
+            control.say(&format!(
+                "near shrubs (band {} m, mesh to {} m): {meshes} of {shrubs} mesh-capable shrubs are meshes, the rest cards",
+                treeset::SHRUB_BAND,
+                treeset::SHRUB_MESH_RANGE
             ));
         }
         let mut edge_cards = 0;
