@@ -33,6 +33,11 @@ const SKIP: &[&str] = &[
     "wooden_gate",
 ];
 
+/// Folders whose meshes are authored Z-up (the birch pack's showcase parents rotate all but the first tree to
+/// Y-up; the first tree's parent is identity, so every tree bakes lying down without this). Units of these folders
+/// are rotated `(x, y, z) -> (x, z, -y)` after loading, a proper rotation mapping old +Z to new +Y.
+const ZUP_FOLDERS: &[&str] = &["five_birch_trees_pack_lowpoly_lods"];
+
 fn gltf_path(folder: &Path) -> Option<PathBuf> {
     let scene = folder.join("scene.gltf");
     if scene.exists() {
@@ -216,6 +221,16 @@ fn triage_unit(
     };
     if prims.is_empty() {
         return Err("no meshes".into());
+    }
+    if ZUP_FOLDERS.contains(&folder) {
+        for p in prims.iter_mut() {
+            for v in p.positions.iter_mut() {
+                *v = [v[0], v[2], -v[1]];
+            }
+            for n in p.normals.iter_mut() {
+                *n = [n[0], n[2], -n[1]];
+            }
+        }
     }
     let tris: usize = prims.iter().map(|p| p.indices.len() / 3).sum();
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
