@@ -1028,10 +1028,14 @@ fn street_props(
     road: &Line,
     shift: &Line,
     wall: u32,
-) -> (props::Drawn, Vec<propmodel::Placed>) {
+    // The drawn props, the library models standing in for listed ones, and a warning for each hand-listed one dropped
+    // (no line point, no room off the paved strip, no ground): the caller logs them, so a hand-listed sign never fails silently.
+) -> (props::Drawn, Vec<propmodel::Placed>, Vec<String>) {
     let library = input.model_props.map(|(models, _)| models);
     let mut substituted: Vec<propmodel::Placed> = Vec::new();
     let clear = |e: f64, n: f64| clearance(road, shift, e, n);
+    let ground = input.bare.unwrap_or(input.ground);
+    let mut warnings = Vec::new();
     let tangent = |i: usize| {
         let (a, b) = (line.points[i.saturating_sub(1)], line.points[(i + 1).min(line.points.len() - 1)]);
         let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
@@ -1044,6 +1048,9 @@ fn street_props(
             .filter(|&i| (line.at[i] + from - s).abs() < 2.5)
             .min_by(|&a, &b| (line.at[a] + from - s).abs().total_cmp(&(line.at[b] + from - s).abs()))
         else {
+            if (from - 2.5..=line.at[line.at.len() - 1] + from + 2.5).contains(&s) {
+                warnings.push(format!("props: chevron at s {s:.0} dropped: no line point within 2.5 m"));
+            }
             continue;
         };
         let t = tangent(i);
@@ -1054,9 +1061,14 @@ fn street_props(
             .map(|k| f64::from(k) * 0.25)
             .find(|k| clear(p[0] + out[0] * k, p[1] + out[1] * k) >= props::CLEARANCE + 0.3)
         else {
+            warnings.push(format!("props: chevron at s {s:.0} dropped: no room off the paved strip"));
             continue;
         };
         let (e, n) = (p[0] + out[0] * k, p[1] + out[1] * k);
+        if ground(e, n).is_none() {
+            warnings.push(format!("props: chevron at s {s:.0} dropped: no ground under {e:.1}, {n:.1}"));
+            continue;
+        }
         let back = line.points[(0..=i).rev().find(|&j| (line.at[i] - line.at[j]) >= 20.).unwrap_or(0)];
         let d = [back[0] - e, back[1] - n];
         let l = d[0].hypot(d[1]).max(1e-9);
@@ -1069,10 +1081,20 @@ fn street_props(
         });
     }
     for l in &pi.listed {
+        let what = format!(
+            "{} at s {:.0} ({} {} m off)",
+            props::name(l.kind),
+            l.s,
+            if l.right { "right" } else { "left" },
+            l.off
+        );
         let Some(i) = (0..line.points.len())
             .filter(|&i| (line.at[i] + from - l.s).abs() < 2.5)
             .min_by(|&a, &b| (line.at[a] + from - l.s).abs().total_cmp(&(line.at[b] + from - l.s).abs()))
         else {
+            if (from - 2.5..=line.at[line.at.len() - 1] + from + 2.5).contains(&l.s) {
+                warnings.push(format!("props: {what} dropped: no line point within 2.5 m"));
+            }
             continue;
         };
         let t = tangent(i);
@@ -1087,12 +1109,18 @@ fn street_props(
         let Some(k) =
             (0..80).map(|k| f64::from(k) * 0.25).find(|k| clear(p[0] + out[0] * k, p[1] + out[1] * k) >= want)
         else {
+            warnings.push(format!("props: {what} dropped: no room {want:.1} m off the paved strip"));
             continue;
         };
         let face = match l.kind {
             props::Kind::Logs(_) | props::Kind::Bales(_) | props::Kind::LampPost => Some([-out[0], -out[1]]),
             _ => None,
         };
+        let (e, n) = (p[0] + out[0] * k, p[1] + out[1] * k);
+        if ground(e, n).is_none() {
+            warnings.push(format!("props: {what} dropped: no ground under {e:.1}, {n:.1}"));
+            continue;
+        }
         // The fit library model stands in for a listed log stack or marker post when the index has it.
         let yaw = face.or_else(|| Some([-t[0], -t[1]])).map(|f| f[0].atan2(f[1]).to_degrees());
         let model = match l.kind {
@@ -1104,17 +1132,11 @@ fn street_props(
         };
         if let (Some((id, scale)), Some(yaw), Some(models)) = (model, yaw, library) {
             if models.index().get(id).is_some() {
-                substituted.push(propmodel::Placed {
-                    id: id.to_owned(),
-                    e: p[0] + out[0] * k,
-                    n: p[1] + out[1] * k,
-                    yaw,
-                    scale,
-                });
+                substituted.push(propmodel::Placed { id: id.to_owned(), e, n, yaw, scale });
                 continue;
             }
         }
-        specs.push(props::Spec { kind: l.kind, e: p[0] + out[0] * k, n: p[1] + out[1] * k, face, exact: false });
+        specs.push(props::Spec { kind: l.kind, e, n, face, exact: false });
     }
     let near = |e: f64, n: f64| nearest(road, e, n).0 <= BARRIER_DRAW;
     let mut lamp_poles: Vec<poles::Pole> = input
@@ -1148,7 +1170,7 @@ fn street_props(
         },
     );
     drawn.dropped = dropped;
-    (drawn, substituted)
+    (drawn, substituted, warnings)
 }
 
 /// The building footprints of the stage, none without buildings.
@@ -1662,7 +1684,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .props
         .or(hand_placed.then_some(&no_props))
         .map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id))
-        .map_or_else(|| (None, Vec::new()), |(d, s)| (Some(d), s));
+        .map_or_else(
+            || (None, Vec::new()),
+            |(d, s, warnings)| {
+                for w in &warnings {
+                    control.say(w);
+                }
+                (Some(d), s)
+            },
+        );
     let (mut grass_dropped, mut edit_props) = (0, 0);
     if let (Some(applied), Some(p)) = (input.edits, &street) {
         let placed = crate::edits::specs(applied.edits);
@@ -3201,6 +3231,46 @@ mod tests {
         let side = Roadside::new(&line, &shift);
         assert!(side.on_road([40., 2.4], 0.) && side.on_road([40., 0.6], 0.));
         assert!(!side.on_road([40., 0.4], 0.) && !side.on_road([40., 2.6], 0.) && !side.on_road([40., -0.5], 0.));
+    }
+
+    #[test]
+    fn hand_listed_signs_place_with_room_and_warn_without() {
+        use crate::props::{self, Kind, Listed, Shape, Sign, Symbol, Tint};
+        // A straight 600 m road along x, `from` 60 m on as the build passes it.
+        let line = Line::new((0..=60).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 61]);
+        let shift = || Line { width: vec![0.; 61], ..line.clone() };
+        let sign = |s: f64| Listed {
+            s,
+            right: true,
+            off: 3.,
+            kind: Kind::Sign(Sign { shape: Shape::Rect, tint: Tint::White, symbol: Symbol::None, code: None }),
+        };
+        let run = |listed: Vec<Listed>, road: &Line, ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync)| {
+            let pi = props::Input { nodes: Vec::new(), chevrons: Vec::new(), listed };
+            let full = input(ground);
+            street_props(&pi, &full, &line, 60., road, &shift(), 7)
+        };
+        let flat = |_: f64, _: f64| Some(10.);
+        let road = Line { width: vec![5.; 61], ..line.clone() };
+        // Room off the strip: placed, no warning.
+        let (drawn, _, warnings) = run(vec![sign(300.)], &road, &flat);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(drawn.placed, [sign(300.).kind]);
+        assert!(drawn.placed_exact.is_empty());
+        // A road 200 m wide: no room within the 20 m search, a warning naming the sign.
+        let wide = Line { width: vec![200.; 61], ..line.clone() };
+        let (drawn, _, warnings) = run(vec![sign(300.)], &wide, &flat);
+        assert!(drawn.placed.is_empty());
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("sign at s 300") && warnings[0].contains("no room"), "{}", warnings[0]);
+        // No ground under it: a warning too.
+        let (drawn, _, warnings) = run(vec![sign(300.)], &road, &|_: f64, _: f64| None);
+        assert!(drawn.placed.is_empty());
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("sign at s 300") && warnings[0].contains("no ground"), "{}", warnings[0]);
+        // Outside the piece's line: silent (normal scoping, not a drop).
+        let (drawn, _, warnings) = run(vec![sign(9_999.)], &road, &flat);
+        assert!(drawn.placed.is_empty() && warnings.is_empty());
     }
 
     #[test]

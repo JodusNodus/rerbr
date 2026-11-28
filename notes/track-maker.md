@@ -656,12 +656,13 @@ road: the 4 generated, none of the edits' own); renders show the log stack's cut
 Format (`rbr_stage_edits` crate docs have every field): version 2 adds `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`; a version 1 file
 reads as a 2 (new sections empty), `save` writes 2, an empty file writes none of the sections. Generated objects are addressed by position, not id: class and `(e, n)`, the
 nearest within `radius` (building 4 m, a point inside a footprint first; tree or shrub 1.5 m, `class` tree or shrub), or a building by OSM way `osm`; no match prints
-`edits: ... matched nothing`. Order: generated, removals (discs, entries, shrubs under hedges), overrides, additions. Buildings: `edits::apply_buildings` at the footprints (after
+`edits: ... matched nothing`. Order: additions (trees, hedges' shrubs) first so entries and discs match every placed tree and shrub whatever its source, then entries'
+removals and the shrubs under hedges, overrides, the removal discs over all of it (a disc over an addition or a hedge's shrubs drops them). Buildings: `edits::apply_buildings` at the footprints (after
 the LiDAR-only ones are added, before `buildings::make`): `to`, `yaw` (compass heading of the `w` side), `size [w, d]` (the footprint becomes that rectangle), `remove`; the look
 goes through `Context.styles` by footprint id (`eave` or `storeys` x 2.8 m over the highest ground at the walls, `pitch` degrees with the ridge kept along the long side, `roof`
 slate/terracotta/fibre_cement/metal, `walls` stone/render/brick/cladding, `colour` `#rrggbb` for render and cladding; colours go to palette swatches after the shed ones,
 `Set.extra`, `palette_with`); an added building is a footprint with id -1,000,000 - k and defaults 10 x 8 m, 2 storeys, slate, 35 degrees, stone; colliders by the 30 m rule, a
-warning if one is dropped near the road. Trees: `edits::apply_trees` on the placements in `cli.rs` after the discs and before `treeset` (kind, `species` kept as text and not
+warning if one is dropped near the road. Trees: `edits::apply_trees` on the placements in `cli.rs` before the discs and `treeset` (kind, `species` kept as text and not
 drawn, `height`, `crown`, `to`, `remove`; adds take kind defaults, ground from the stage's ground); a hedge drops shrubs within `width` of its line and stands `TreePlacement`
 shrubs every 1.2 m (0.9 trimmed) of `height` and crown `width / 2` (`trimmed` only makes them denser and even: treeset's trimming stays its own, near buildings); a patch drops verge
 grass and shrubs inside (its ground kind is text). `tm-build.json` `edits.v2` has counts and warnings; build line `edits v2: ...`. Without `--edits` a piece build 1.2-1.8 km is
@@ -679,13 +680,16 @@ s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edit
 ### Authoring 2: one distance, labels, new edit kinds, several edits files (2026-11-27)
 
 - One distance = the driveline's `s` of the full stage (`driveline.ini`, index x 2.5). The route polyline's metres (`--route`, the file's line cleaned and smoothed every metre) fall short of it:
-  21 m at s 6800, 30 m at 13400 (the fitted line wanders; `where --route-m`). The full build does NOT read the hand lists (`--fences`, `--guardrails`, `--gutters`, `--props` `s`/`from`/`to`,
-  `--road-look`) in route metres: it reads them as the arc of the fitted line from the start of its cut (`line.at + Course.from`), which is s + 10 for Chevron's `--from 0.06` (the cut starts at 0,
-  the start line is 60 m on, the driveline begins 50 m before it, at arc 10; `authoring::list_offset` derives it from tm-build.json's `source`). `where` prints it as `hand lists` / `list_m`.
+  21 m at s 6800, 45 m at 13400 (the fitted line wanders; `where --route-m`). The hand lists are route metres but the build read them as arcs of the fitted line from the start of its cut
+  (`line.at + Course.from`), which is s + 10 for Chevron's `--from 0.06` (the cut starts at 0,
+  the start line is 60 m on, the driveline begins 50 m before it, at arc 10; `authoring::list_offset` derives it from tm-build.json's `source`): late in the stage the items stood tens of metres
+  behind their video spot. `--props` (`chevrons`, the listed signs, lamps, logs, bales, markers) is now converted from route metres to the fitted arc under each route point
+  (`cli::route_to_arc`, on the piece's own line with `--full-stage`); the other lists still read as before, and a hand-listed chevron or sign that still fails to place prints
+  `props: ... dropped:` with the reason instead of vanishing silently. `where` prints the old s + 10 reading as `hand lists` / `list_m`.
   The full build is unchanged byte for byte (`diff -r` of a full 0.06-13.55 build against a build at the branch point, fresh cache copies, every hand list given; piece 1.2-1.8 too).
 - A piece build read the same lists as arc from the cut's start (an old fence run at 175-325 showed in every piece; gutters and the road look took raw route metres, so no two lists agreed).
-  `build --full-stage DIR` (segment.sh passes TM_chevron) projects the piece's first fitted point on the full stage's driveline (`s_lo`) and reads all lists as the full build does (rails, fences,
-  props shifted by `s_lo + list_offset`; the gutters' and road look's origin likewise); `tm-build.json` gets `s_offset`, the full s of the piece's s 0. A piece's fit differs a little from the
+  `build --full-stage DIR` (segment.sh passes TM_chevron) projects the piece's first fitted point on the full stage's driveline (`s_lo`) and reads all lists as the full build does (rails and fences
+  shifted by `s_lo + list_offset`, props converted from route metres on the piece's own line; the gutters' and road look's origin likewise); `tm-build.json` gets `s_offset`, the full s of the piece's s 0. A piece's fit differs a little from the
   full fit, so an item stands on the piece's own line (decimetres at 6.5-7.4 km), not on the full build's exact points. Without the flag a piece reads them as before.
 - `rbr-track-maker where --stage DIR [--route F] (--s M | --route-m M) [--lateral L] [--json]`: map e, n, z (driveline), heading, route metre; L is + right; a piece stage takes the full s (its
   `s_offset` is added). `where --alignment IN --out OUT --shift M` rewrites alignment.json (video second to route metres) as full s minus the shift (segment.sh: the piece's `s_offset`).
