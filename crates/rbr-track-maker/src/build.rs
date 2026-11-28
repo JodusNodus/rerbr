@@ -1421,11 +1421,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .map(|(s, side, gravel)| look::Mouth { arc: s, side, gravel })
                 .collect();
             mouths.sort_by(|a, b| a.arc.total_cmp(&b.arc));
-            // One apron per mouth: neighbours within 3 m share one's dirt.
+            // One apron per mouth: neighbours within 3 m share one's dirt, gravel winning over mud.
             let mut kept: Vec<look::Mouth> = Vec::with_capacity(mouths.len());
             for m in mouths {
-                if kept.last().is_none_or(|k: &look::Mouth| m.arc - k.arc > 3.) {
-                    kept.push(m);
+                match kept.last() {
+                    Some(k) if m.arc - k.arc <= 3. => {
+                        if m.gravel && !k.gravel {
+                            *kept.last_mut().expect("last") = m;
+                        }
+                    }
+                    _ => kept.push(m),
                 }
             }
             kept
@@ -1724,12 +1729,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     drawn.extend(gutter_variants.values().enumerate().map(|(k, t)| (GUTTER_VARIANT + k, 0, t.iter())));
     drawn.extend(aprons.iter().enumerate().map(|(k, (_, t))| (DIRT_VARIANT + k, 0, t.iter())));
     // Damp patches share three strength levels' textures; each gain of the look has its own material.
-    let mut damp_groups: Vec<((usize, i32), Vec<Triangle>)> = Vec::new();
+    let mut damp_groups: Vec<((usize, f64), Vec<Triangle>)> = Vec::new();
     if let Some((l, _)) = look {
         for (route, triangles) in &damps {
             let strength = l.damp.iter().find(|d| d.from == *route).map_or(0.5, |d| d.strength);
             let level = if strength < 0.45 { 0 } else if strength < 0.7 { 1 } else { 2 };
-            let gain = l.variant(*route).0;
+            let gain = look::Look::values(l.variant(*route)).0;
             match damp_groups.iter_mut().find(|((lv, g), _)| *lv == level && *g == gain) {
                 Some((_, t)) => t.extend_from_slice(triangles),
                 None => damp_groups.push(((level, gain), triangles.clone())),
@@ -1873,8 +1878,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?;
             let route = mouth.arc + route_from - input.start + from;
             let name = format!("tm\\d{k}");
-            let light =
-                materials::Extras { light: Some([l.variant(route).0 as f32; 2]), ..Default::default() };
+            let gain = look::Look::values(l.variant(route)).0 as f32;
+            let light = materials::Extras { light: Some([gain; 2]), ..Default::default() };
             materials::section_with(&mut sections, &name, &texture, true, &light);
             names.push(name.clone());
             extra_names.insert(DIRT_VARIANT + k, name);

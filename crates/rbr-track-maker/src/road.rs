@@ -328,7 +328,7 @@ pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8
     const W: u32 = 96;
     const H: u32 = 256;
     let (mud, stone): ([f64; 3], f64) =
-        if gravel { ([0.44, 0.42, 0.37], 0.10) } else { ([0.33, 0.28, 0.21], 0.07) };
+        if gravel { ([0.50, 0.47, 0.40], 0.10) } else { ([0.33, 0.28, 0.21], 0.07) };
     let mut rgba = vec![0u8; (W * H * 4) as usize];
     for y in 0..H {
         for x in 0..W {
@@ -336,15 +336,17 @@ pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8
             let d = if side > 0. { u } else { 1. - u };
             let t = (v - 0.5) * 2.;
             // The fan from the mouth's edge, and the wheel-carried streaks reaching further along.
-            let fan = (-d / 0.42).exp() * (-t * t / 0.6).exp();
+            let fan = (-d / 0.35).exp() * (-t * t / 0.6).exp();
             let streaks = [0.30, 0.70]
                 .map(|c| (-((u - c) / 0.075).powi(2)).exp() * (-t * t / 1.4).exp())
                 .iter()
                 .sum::<f64>()
-                * 0.45;
+                * 0.35;
             let mottle = noise(seed, u * 7., v * 16., 7, 16) * 0.6 + noise(seed + 1, u * 23., v * 52., 23, 52) * 0.4;
             let cover = strength * (fan * (0.35 + 0.65 * mottle) + streaks * (0.4 + 0.6 * mottle));
-            let alpha = (cover * 1.15).clamp(0., 1.);
+            // A floor under the wash: fully-clear texels would tip the material into an alpha-tested cutout
+            // (`scene::alpha`: partials must outnumber clears), whose dark texels would render opaque.
+            let alpha = (0.04 + 0.96 * (cover * 1.15).clamp(0., 1.)).clamp(0., 1.);
             // Stones: pale and dark speckle over the wash.
             let agg = rnd(seed + 2, x as i64, y as i64);
             let lift = if agg > 0.972 { stone } else if agg < 0.028 { -stone * 0.8 } else { 0. };
@@ -376,10 +378,12 @@ pub fn damp_texture(level: usize) -> Vec<u8> {
                 .iter()
                 .fold(0f64, |a, &b| a.max(b));
             let weight = 0.45 + 0.55 * tracks;
-            let alpha = cover * weight * smooth(0.38, 0.62, blotch);
+            // A floor of a few percent: the whole patch reads damp, and fully-clear texels would tip the material
+            // into an alpha-tested cutout whose dark texels render opaque black (see `dirt_texture`).
+            let alpha = (0.03 + 0.97 * cover * weight * smooth(0.38, 0.62, blotch)).clamp(0., 1.);
             let o = ((y * W + x) * 4) as usize;
             rgba[o..o + 3].copy_from_slice(&[12, 12, 14]);
-            rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round() as u8;
+            rgba[o + 3] = (alpha * 255.).round() as u8;
         }
     }
     rbr_btb_writer::textures::encode(true, W, H, rgba)
@@ -479,6 +483,15 @@ mod tests {
             let at = |x: u32, y: u32| rgba[((y * w + x) * 4 + 3) as usize];
             assert!(at(4, 128) > at(91, 128) && at(4, 128) > at(4, 8));
             assert!(at(91, 128) > 0, "wheel-carried streaks reach across");
+            let (mut clear, mut part) = (0, 0);
+            for t in rgba.chunks_exact(4) {
+                match t[3] {
+                    0..=5 => clear += 1,
+                    250..=255 => {}
+                    _ => part += 1,
+                }
+            }
+            assert!(part > clear, "{part} partial against {clear} clear");
         }
         for level in 0..3 {
             let file = damp_texture(level);
@@ -487,6 +500,16 @@ mod tests {
             let mean: f64 =
                 rgba.chunks_exact(4).map(|t| f64::from(t[3])).sum::<f64>() / (rgba.len() / 4) as f64 / 255.;
             assert!(mean > 0.05 && mean < 0.6, "level {level}: {mean}");
+            // Partial texels must outnumber fully-clear ones, else the material becomes an alpha-tested cutout.
+            let (mut clear, mut part) = (0, 0);
+            for t in rgba.chunks_exact(4) {
+                match t[3] {
+                    0..=5 => clear += 1,
+                    250..=255 => {}
+                    _ => part += 1,
+                }
+            }
+            assert!(part > clear, "level {level}: {part} partial against {clear} clear");
         }
         let file = normal_texture(1.);
         let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
