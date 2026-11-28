@@ -2174,15 +2174,13 @@ impl TreeSet {
             return None;
         }
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
-        // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's.
+        // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's:
+        // in the open they stand bare or half-leafed, in the woods they keep their autumn crowns (the video's November).
         let state = if t.kind == Kind::Conifer {
             TreeState::Full
         } else {
-            match tint_index(t, TINTS.len()) {
-                0..=2 => TreeState::Full,
-                3 => TreeState::Half,
-                _ => TreeState::Bare,
-            }
+            let weights: [u64; 3] = if wood { [7, 2, 1] } else { [2, 3, 4] };
+            [TreeState::Full, TreeState::Half, TreeState::Bare][shared_pick(t, &weights)]
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
         let poplar = t.kind == Kind::Broadleaf
