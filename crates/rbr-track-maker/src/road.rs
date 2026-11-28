@@ -172,11 +172,13 @@ pub struct Tune {
     pub leaves: f64,
     /// Fine short-wave grain in the diffuse (0: none).
     pub grain: f64,
+    /// How much of the photo's own texture (its light and dark stones) is kept (1: all, as before).
+    pub contrast: f64,
 }
 
 impl Default for Tune {
     fn default() -> Self {
-        Tune { tracks: 1., leaves: 1., grain: 0. }
+        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1. }
     }
 }
 
@@ -235,7 +237,7 @@ pub fn texture_long_tuned(
             let u = (f64::from(x) + 0.5) / f64::from(SIDE);
             let (a, b) = (sample(k, x, row), sample((k + 1) % LONG as usize, x, row));
             let mut c: [f64; 3] =
-                std::array::from_fn(|i| mean[i] + ((1. - wb) * (a[i] - mean[i]) + wb * (b[i] - mean[i])) * norm);
+                std::array::from_fn(|i| mean[i] + ((1. - wb) * (a[i] - mean[i]) + wb * (b[i] - mean[i])) * norm * tune.contrast);
             // Mottling, in light and dark runs along the road.
             let mottle =
                 noise(5, u * 3., v * 1.5, 3, long * 3 / 2) * 0.6 + noise(6, u * 9., v * 5., 9, long * 5) * 0.4 - 0.5;
@@ -470,7 +472,7 @@ mod tests {
 
     #[test]
     fn the_tune_defaults_reproduce_the_plain_texture() {
-        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0. });
+        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1. });
     }
 
     #[test]

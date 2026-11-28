@@ -10,7 +10,7 @@
 //!   "surface": { "tracks": 0.5, "leaves": 0.5, "grain": 0.6 },
 //!   "finish": { "normal": 1.0, "sheen": 0.5 } }
 //! ```
-//! `tint` multiplies the road texture's colour; a section's `gain` is the light the road takes there (`ReRbrLight`,
+//! `tint` multiplies the road texture's colour; `albedo` (3 numbers, optional) is the road's colour in the imagery taken in place of the one measured along the route (which differs between a piece and the stage, so the gains below would not carry over); a section's `gain` is the light the road takes there (`ReRbrLight`,
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
 //! centre line (`style` dashed, the default, or solid); `width` in metres overrides the line's width. Drawn only: no collision, no surface ids.
@@ -21,7 +21,7 @@
 //! - `damp` darkens damp patches (under trees, in hollows) and the wheel tracks there, as translucent overlays
 //!   over the ribbon (drawn only, under the paint);
 //! - `surface` tunes the asphalt itself: `tracks` scales the wheel tracks' darkness (1: as before), `leaves`
-//!   scales the leaves on it, `grain` (0: none) adds fine short-wave grain to the diffuse;
+//!   scales the leaves on it, `grain` (0: none) adds fine short-wave grain to the diffuse, `contrast` (0..1, default 1) keeps that share of the photo's own stones; `finish.paint` is the markings' light gain;
 //! - `finish` adds a normal map (`normal` 0: none) and the dry road sheen (`sheen`: roughness, absent: none) to the
 //!   road's materials. The sheen only shows on opaque draws (the ribbon's alpha edge keeps it translucent), so damp
 //!   roads are darkened in the diffuse; a per-pixel wetness needs renderer work.
@@ -68,11 +68,13 @@ pub struct Surface {
     pub leaves: f64,
     /// Fine short-wave grain in the diffuse (0: none).
     pub grain: f64,
+    /// How much of the photo's own texture is kept (1: all).
+    pub contrast: f64,
 }
 
 impl Default for Surface {
     fn default() -> Self {
-        Surface { tracks: 1., leaves: 1., grain: 0. }
+        Surface { tracks: 1., leaves: 1., grain: 0., contrast: 1. }
     }
 }
 
@@ -83,11 +85,15 @@ pub struct Finish {
     pub normal: f64,
     /// The dry road sheen's roughness (`ReRbrSheen`; `None`: none).
     pub sheen: Option<f64>,
+    /// The paint's light gain (`None`: unlit by the road's gains, full white).
+    pub paint: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Look {
     pub tint: [f32; 3],
+    /// The road's colour in the imagery, fixed (`None`: measured along the route, which differs from piece to piece).
+    pub albedo: Option<[f32; 3]>,
     pub sections: Vec<Section>,
     pub markings: Vec<Marking>,
     /// Dirt aprons at the side-road and track mouths (0: none), found at build time.
@@ -100,8 +106,8 @@ pub struct Look {
 
 /// Leaves where no section says.
 pub const LITTER: f64 = 0.1;
-/// The light gain's steps: sections within one step share a material.
-const GAIN_STEP: f64 = 0.04;
+/// The light gain's steps: sections within one step share a material (fine enough for gains of 0.1: a 0.04 step moved them by a fifth).
+const GAIN_STEP: f64 = 0.01;
 /// Leaf litter's two textures: bare roads and roads under trees.
 const LITTER_LEVELS: [f64; 2] = [0.1, 0.9];
 
@@ -126,9 +132,16 @@ impl Look {
             }
             look.tint = [t[0] as f32, t[1] as f32, t[2] as f32];
         }
+        if let Some(a) = json.get("albedo").and_then(Value::as_array) {
+            let a: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
+            if a.len() != 3 {
+                return Err("albedo needs 3 numbers".into());
+            }
+            look.albedo = Some([a[0] as f32, a[1] as f32, a[2] as f32].map(|c| c.clamp(0.05, 1.)));
+        }
         for v in json.get("sections").and_then(Value::as_array).into_iter().flatten() {
             let (from, to) = range(v)?;
-            let gain = number(v, "gain").unwrap_or(1.).clamp(0.1, 2.);
+            let gain = number(v, "gain").unwrap_or(1.).clamp(0.02, 2.);
             look.sections.push(Section { from, to, gain, litter: number(v, "litter").unwrap_or(LITTER).clamp(0., 1.) });
         }
         for v in json.get("markings").and_then(Value::as_array).into_iter().flatten() {
@@ -161,12 +174,14 @@ impl Look {
                 tracks: s.get("tracks").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 2.),
                 leaves: s.get("leaves").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 2.),
                 grain: s.get("grain").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
+                contrast: s.get("contrast").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 1.),
             };
         }
         if let Some(f) = json.get("finish") {
             look.finish = Finish {
                 normal: f.get("normal").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
                 sheen: f.get("sheen").and_then(Value::as_f64).map(|s| s.clamp(0.05, 1.)),
+                paint: f.get("paint").and_then(Value::as_f64).map(|s| s.clamp(0.02, 1.)),
             };
         }
         Ok(look)
@@ -416,10 +431,10 @@ mod tests {
         assert_eq!(look.tint, [1.1, 1., 0.9]);
         assert_eq!(look.markings.len(), 2);
         let (a, b, c) = (look.variant(50.), look.variant(150.), look.variant(300.));
-        assert_eq!(a, (13, 1));
-        assert_eq!(b, (13, 0));
-        assert_eq!(c, (25, 0));
-        assert!((Look::values(a).0 - 0.52).abs() < 1e-9);
+        assert_eq!(a, (50, 1));
+        assert_eq!(b, (52, 0));
+        assert_eq!(c, (100, 0));
+        assert!((Look::values(a).0 - 0.5).abs() < 1e-9);
         assert!(Look::parse(r#"{"markings":[{"kind":"zebra","from":0,"to":1}]}"#).is_err());
         assert!(Look::parse(r#"{"markings":[{"kind":"edge","side":"up","from":0,"to":1}]}"#).is_err());
         assert!(Look::parse(r#"{"markings":[{"kind":"centre","style":"wavy","from":0,"to":1}]}"#).is_err());
@@ -436,9 +451,13 @@ mod tests {
         assert!(detail.has_detail());
         assert_eq!((detail.mouths, detail.damp.len()), (0.8, 1));
         assert_eq!(detail.damp[0], Damp { from: 0., to: 10., strength: 0.7 });
-        assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6 });
-        assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5) });
+        assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6, contrast: 1. });
+        assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5), paint: None });
         assert!(Look::parse(r#"{"damp":[{"from":5,"to":1}]}"#).is_err());
+        let fixed = Look::parse(r#"{"albedo":[0.5,0.55,0.6],"surface":{"contrast":0.5},"finish":{"paint":0.3}}"#).unwrap();
+        assert_eq!((fixed.albedo, fixed.surface.contrast, fixed.finish.paint), (Some([0.5, 0.55, 0.6]), 0.5, Some(0.3)));
+        assert_eq!(look.albedo, None);
+        assert!(Look::parse(r#"{"albedo":[0.5]}"#).is_err());
     }
 
     #[test]
@@ -453,6 +472,7 @@ mod tests {
         let shift = Line { width: vec![0.; 41], ..line.clone() };
         let look = Look {
             tint: [1.; 3],
+            albedo: None,
             sections: vec![],
             mouths: 0.,
             damp: vec![],

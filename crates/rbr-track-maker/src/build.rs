@@ -1946,9 +1946,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for (m, colour) in colours.into_iter().enumerate().take(if deck_drawn.is_empty() { 2 } else { 3 }) {
         let (file, transparent) = match (m, input.road_texture) {
             (0, Some(dir)) => {
-                let measured =
-                    input.ground_image.and_then(|(image, _)| road_colour(&line, image, options.near_per_pixel));
-                let seen = measured.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
+                let seen = look
+                    .and_then(|(l, _)| l.albedo)
+                    .or_else(|| {
+                        input.ground_image.and_then(|(image, _)| road_colour(&line, image, options.near_per_pixel))
+                    })
+                    .unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
                 let tint = look.map_or([1.; 3], |l| l.0.tint);
                 let target = [0, 1, 2].map(|k| seen[k] * road::DAMP * ROAD_GAIN * tint[k]);
                 control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));
@@ -1956,7 +1959,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 match look {
                     Some((l, _)) => {
                         let tune =
-                            road::Tune { tracks: l.surface.tracks, leaves: l.surface.leaves, grain: l.surface.grain };
+                            road::Tune {
+                tracks: l.surface.tracks,
+                leaves: l.surface.leaves,
+                grain: l.surface.grain,
+                contrast: l.surface.contrast,
+            };
                         (
                             road::texture_long_tuned(
                                 dir,
@@ -1988,7 +1996,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // The look's materials: the road's variants (a light gain over one of two leaf levels' textures) and the paint.
     let mut extra_names = HashMap::<usize, String>::new();
     if let (Some((l, route_from)), Some(dir), Some(target)) = (look, input.road_texture, road_tint) {
-        let tune = road::Tune { tracks: l.surface.tracks, leaves: l.surface.leaves, grain: l.surface.grain };
+        let tune = road::Tune {
+                tracks: l.surface.tracks,
+                leaves: l.surface.leaves,
+                grain: l.surface.grain,
+                contrast: l.surface.contrast,
+            };
         // The normal map (shared by every variant) and the dry sheen, both absent by default.
         let normal_tex = if l.finish.normal > 0. {
             Some(bank.put(road::normal_texture(l.finish.normal), "dds")?)
@@ -2015,7 +2028,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         if !marks.is_empty() {
             let texture = bank.put(road::paint(), "dds")?;
-            materials::section_with(&mut sections, "tm\\paint", &texture, true, &materials::Extras::default());
+            let light = materials::Extras { light: l.finish.paint.map(|g| [g as f32; 2]), ..Default::default() };
+            materials::section_with(&mut sections, "tm\\paint", &texture, true, &light);
             names.push("tm\\paint".to_owned());
             extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
         }
