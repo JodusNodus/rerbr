@@ -759,6 +759,27 @@ Road colour against the video (sweep of 2026-11-27, 27 frames, road box below th
 brighter, which is our renderer's exposure, not a colour to fix. The verge's orange share (28 % against 4 %) comes from the
 shrubs and hedges, not the road or the grass.
 
+- Damp November road detail (2026-11-28, `look::{mouths,damp,surface,finish}`, `road::{Tune,dirt_texture,damp_texture,normal_texture}`;
+  branch track-maker/road-detail): the video's lanes are uniform fine mid-dark tarmac with dirt washed in at the side-road
+  and track mouths, damp blotches under the canopy and in hollows, darker wheel tracks there, and sparse leaves kept to the
+  edges; ours had uniform 0.24-dark wheel bands, leaves scattered over the full width at litter 0.9, and clean tarmac at every
+  mouth. Now, all behind new optional road-look fields (absent: piece 1.2-1.8 km `diff -r` identical): `mouths` (0..1) lays a
+  baked dirt fan per side-road/track mouth found from the geometry (11 m, mud or gravel by the track's kind, wheel-carried
+  streaks, under the paint); `damp` ranges lay translucent dark blotches weighted to the wheel tracks (drawn only, under the
+  paint); `surface` scales the tracks (0.5), the leaves (0.35) and adds fine aggregate grain (0.6) in the diffuse; `finish.normal`
+  puts a procedural normal map on the road variants (the road path already reads it: `ReRbrEffect=BTB_DiffuseBump` at the
+  diffuse's UV, no shader change). Chevron's `bake/road-look.json` (old copy `bake/road-look.pre-detail.json`) takes mouths 0.8,
+  damp 2400-2900/7400-8800/9600-10400 and surface 0.5/0.35/0.6 with normal 1.0. Sheets `segments/{2.4-3.0,7.4-8.8,9.8-11.0,12.2-13.2}-road-{before,after}`
+  (10+ spots incl. the 2637/8808/12700 mouths, woods, villages) with road-box crops: dirt reads at the mouths (2640 right,
+  12700 left gravel), tracks softer everywhere and darker in the damp, leaves sparse. Road-box median luma hardly moves
+  (the per-250 m gains are stale after the lighting change, out of scope). Cost: one DXT1 normal map (1.4 MB) and ~40 small
+  dirt/damp textures (~1.2 MB a stage). Two traps found: overlays took the gain step key for the gain (5x light, use
+  `Look::values`), and fully-clear texels tip a translucent material into alpha-tested cutout (`scene::alpha`: partials must
+  outnumber clears), whose dark texels render opaque black: dirt and damp carry an alpha floor (tested). Not done: the
+  `ReRbrSheen` dry sheen is parsed and written but the renderer only shades it on opaque draws (`stage/btb.rs`: the ribbon's
+  alpha edge keeps it translucent), so damp stays diffuse-only; a per-pixel wetness or a sheen on the ribbon needs renderer
+  work (or an opaque ribbon with a geometric edge). No 1024-wide diffuse (same conductance: procedural grain at 512 instead).
+
 Buildings near the road are checked against the paved edge (`cli::paved_half`, the LiDAR strip's half width plus its
 offset, as `clearing` uses), not the line's nominal width (up to 9 m in villages, where yards and gravel aprons count): on
 6.5-7.3 the nominal width dropped 6 houses, among them both stone houses at s 7000 on the left and one with a hand edit;
