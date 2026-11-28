@@ -396,12 +396,16 @@ fn roof_face(pos: [P; 3], uv: [f32; 2]) -> Option<Triangle> {
 }
 
 /// The photo a surface tiles (the layers of the buildings' material, in this order) and the metres it repeats over.
+/// `Render` and `Timber` only occur in the second buildings material (weathered render, timber boarding), whose
+/// first two layers they are; everywhere else the first material's stone, brick, slate and metal apply.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Surface {
     Stone,
     Brick,
     Slate,
     Metal,
+    Render,
+    Timber,
 }
 
 pub const SURFACES: [(Surface, &str, f32); 4] = [
@@ -415,12 +419,17 @@ impl Surface {
     /// Vertex weights of the second to fourth layers (the first is what is left).
     fn weights(self) -> [u8; 3] {
         match self {
-            Surface::Stone => [0, 0, 0],
-            Surface::Brick => [255, 0, 0],
+            Surface::Stone | Surface::Render => [0, 0, 0],
+            Surface::Brick | Surface::Timber => [255, 0, 0],
             Surface::Slate => [0, 255, 0],
             Surface::Metal => [0, 0, 255],
         }
     }
+}
+
+/// Whether a wall surface goes on the second buildings material (render, timber boarding) or the first.
+pub fn second_material(surface: Surface) -> bool {
+    matches!(surface, Surface::Render | Surface::Timber)
 }
 
 /// Sheds and barns, not houses: by OSM's `building` value, else by size (`yes` is most of them: under 20 m2 or over
@@ -903,6 +912,10 @@ pub struct Set {
     pub drawn: Vec<Triangle>,
     /// The layer coordinates and weights of each of `drawn`.
     pub layers: Vec<Corners>,
+    /// Rendered houses and boarded sheds, for the second buildings material; empty without the surf pack.
+    pub drawn2: Vec<Triangle>,
+    /// The layer coordinates and weights of each of `drawn2`.
+    pub layers2: Vec<Corners>,
     pub collision: Vec<Triangle>,
     pub footprints: Vec<Vec<V>>,
     pub osm: usize,
@@ -930,6 +943,8 @@ pub struct Context<'a> {
     pub colour: &'a dyn Fn(&[V]) -> Option<[u8; 3]>,
     /// Hand-edited looks by footprint id (`edits::apply_buildings`); empty for none.
     pub styles: &'a HashMap<i64, ed::Style>,
+    /// The surf pack is on: rendered walls and boarded sheds get their own photos on a second material.
+    pub surf: bool,
 }
 
 fn extra_swatch(extra: &mut Vec<[u8; 3]>, c: [u8; 3]) -> [f32; 2] {
@@ -1111,6 +1126,22 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             Some(s) => styled(s, (wall, house, uv_wall, uv_roof, surfaces), &mut set.extra),
             None => (wall, house, uv_wall, uv_roof, surfaces),
         };
+        // With the surf pack, rendered walls and boarded sheds take their own photos on the second material:
+        // plastered houses and cream sheds render, brown sheds and styled cladding board.
+        let surfaces = if ctx.surf {
+            let plastered = house && surfaces.0 == Surface::Stone && RENDER.contains(&wall);
+            let boards =
+                !house && shed_wall == 2 || style.is_some_and(|s| matches!(s.walls, Some(ed::Walls::Cladding)));
+            if plastered || (!house && shed_wall == 3) {
+                (Surface::Render, surfaces.1)
+            } else if boards {
+                (Surface::Timber, surfaces.1)
+            } else {
+                surfaces
+            }
+        } else {
+            surfaces
+        };
         let close = nearest.0 <= WINDOWS_WITHIN;
         let gate = !house && !f.from_lidar;
         // Two stone houses in five have pale stone round their windows.
@@ -1153,9 +1184,15 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             set.colliding += 1;
             set.collision.extend(m.walls.iter().chain(&m.roof).copied());
         }
-        set.drawn.extend(m.walls.iter().chain(&m.roof).copied());
-        set.drawn.extend(m.windows.iter().copied());
-        set.layers.extend(m.wall_layers.iter().chain(&m.roof_layers).chain(&m.window_layers).copied());
+        // Rendered and boarded walls go on the second buildings material (empty without the surf pack).
+        let (drawn, layers) = if second_material(surfaces.0) {
+            (&mut set.drawn2, &mut set.layers2)
+        } else {
+            (&mut set.drawn, &mut set.layers)
+        };
+        drawn.extend(m.walls.iter().chain(&m.roof).copied());
+        drawn.extend(m.windows.iter().copied());
+        layers.extend(m.wall_layers.iter().chain(&m.roof_layers).chain(&m.window_layers).copied());
         set.footprints.push(f.ring.clone());
     }
     if !offsets.is_empty() {
@@ -1219,7 +1256,14 @@ mod tests {
         let f = footprint(rect(1000., 2000., 20., 10.));
         let ground = |_: f64, _: f64| Some(300.);
         let line = Line::new((0..=20).map(|i| [1000. + f64::from(i), 1900., 0.]).collect(), vec![4.5; 21]);
-        let ctx = Context { line: &line, half: &[], ground: &ground, colour: &|_| None, styles: &HashMap::new() };
+        let ctx = Context {
+            line: &line,
+            half: &[],
+            ground: &ground,
+            colour: &|_| None,
+            styles: &HashMap::new(),
+            surf: false,
+        };
         // Points over 1000..1020 x 2000..2010 only.
         let mut cloud = Cloud::default();
         for (e, n) in (0..200)
@@ -1340,7 +1384,7 @@ mod tests {
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 101]);
         let f = footprint(rect(30., 20., 10., 6.));
         let top = |styles: &HashMap<i64, ed::Style>| {
-            let ctx = Context { line: &line, half: &[], ground: &ground, colour: &|_| None, styles };
+            let ctx = Context { line: &line, half: &[], ground: &ground, colour: &|_| None, styles, surf: false };
             let set = make(std::slice::from_ref(&f), &Cloud::default(), &ctx);
             let z = set.drawn.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
             (z, set)
@@ -1383,6 +1427,7 @@ mod tests {
             ground: &ground,
             colour: &|_| Some([200, 60, 40]),
             styles: &HashMap::new(),
+            surf: false,
         };
         let mut cloud = Cloud::default();
         for i in 0..100 {

@@ -6,7 +6,8 @@
 
 Paths in stage.json are relative to STAGE_DIR; an optional input whose file is missing is left out (a note on stderr).
 Asset folders come from the environment: RBR_POLYHAVEN (default ~/rerbr-tracks/assets/polyhaven; tree models, ground
-detail and the road texture's folder) and RBR_WOODS_DETAIL (default ~/rerbr-tracks/assets/polyhaven-ground-look).
+detail and the road texture's folder) and RBR_WOODS_DETAIL (default ~/rerbr-tracks/assets/polyhaven-ground-look),
+RBR_SURF_GROUND (default ~/rerbr-tracks/assets/surf-ground) and RBR_SURF_WOODS (default ~/rerbr-tracks/assets/surf-woods).
 """
 import json, os, sys
 
@@ -26,6 +27,8 @@ def path(d, rel):
 def flags(d, s, piece=None, no_edits=False, full_stage=None):
     polyhaven = os.environ.get("RBR_POLYHAVEN", f"{HOME}/rerbr-tracks/assets/polyhaven")
     woods = os.environ.get("RBR_WOODS_DETAIL", f"{HOME}/rerbr-tracks/assets/polyhaven-ground-look")
+    surf_ground = os.environ.get("RBR_SURF_GROUND", f"{HOME}/rerbr-tracks/assets/surf-ground")
+    surf_woods = os.environ.get("RBR_SURF_WOODS", f"{HOME}/rerbr-tracks/assets/surf-woods")
     out = ["--route", path(d, s["route"]), "--cache", path(d, s.get("cache", "cache")), "--name", s["name"], "--replace"]
     lo, hi = piece or (s["from"], s["to"])
     out += ["--from", str(lo), "--to", str(hi)]
@@ -61,6 +64,9 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
         elif key in ("ground_detail", "woods_detail"):
             if value:
                 out += [flag, polyhaven if key == "ground_detail" else woods]
+        elif key in ("surf_ground", "surf_woods"):
+            if value:
+                out += [flag, surf_ground if key == "surf_ground" else surf_woods]
         elif value is not False and value is not None:
             out += [flag] + ([] if value is True else [str(value)])
     return out

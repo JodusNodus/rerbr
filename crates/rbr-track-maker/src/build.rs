@@ -163,6 +163,12 @@ pub struct Input<'a> {
     /// A folder with `forest_leaves_02` and `rock_face_04` (Poly Haven, CC0): leaf litter under the woods and a rock face
     /// texture on the LiDAR's rock faces, over `ground_detail`'s layers.
     pub woods_detail: Option<&'a Path>,
+    /// The surf pack's November photos (`mud_grass`, `stone_rubble`, `slate_roof`, `render_plaster`,
+    /// `timber_boards`, `gravel`; needs `ground_detail`): overrides its photos slot by slot, rendered houses and
+    /// boarded sheds on a second material; `None` for the base pack alone.
+    pub surf_ground: Option<&'a Path>,
+    /// The surf pack's woods photos (`leaf_litter`, `rock_schist`; needs `woods_detail`).
+    pub surf_woods: Option<&'a Path>,
     /// Rock faces in the cuttings (`rock`): painted slate and moss in the near ground's picture, the rock detail over them.
     pub rock: Option<&'a crate::rock::Rock<'a>>,
     pub title: String,
@@ -171,6 +177,19 @@ pub struct Input<'a> {
     pub country: Option<&'static str>,
     /// Latitude and longitude of the venue, degrees.
     pub place: Option<[f64; 2]>,
+}
+
+impl<'a> Input<'a> {
+    /// The photo folders the build reads: the base packs (`ground_detail`, `woods_detail`) overridden slot by
+    /// slot by the surf packs (`surf_ground`, `surf_woods`); `None` without `ground_detail`.
+    pub fn photo_pack(&self) -> Option<detail::Pack<'a>> {
+        Some(detail::Pack {
+            ground: self.ground_detail?,
+            woods: self.woods_detail,
+            surf_ground: self.surf_ground,
+            surf_woods: self.surf_woods,
+        })
+    }
 }
 
 pub struct Options {
@@ -1604,8 +1623,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let mut tiles = BTreeMap::<(usize, usize, (i64, i64)), Builder>::new();
     // Leaf litter under the woods' crowns (the photo shows their canopy, not the floor).
     let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
-    let detail = match (input.ground_detail, input.ground_image) {
-        (Some(dir), Some(_)) => Some(detail::load(dir, input.woods_detail)?),
+    let detail = match (input.photo_pack(), input.ground_image) {
+        (Some(pack), Some(_)) => Some(detail::load_pack(&pack)?),
         _ => None,
     };
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
@@ -1725,9 +1744,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let texture = bank.put(file, "dds")?;
         let name = format!("tm\\{m}");
         if m == 2 {
-            if let Some(dir) = input.ground_detail {
-                deck_layers =
-                    Some(detail::surfaces(dir, &mut bank, &texture, buildings::SURFACES.map(|(_, f, s)| (f, s)))?);
+            if let Some(pack) = input.photo_pack() {
+                let houses = pack.houses();
+                deck_layers = Some(detail::surfaces_at(&mut bank, &texture, &houses)?);
             }
         }
         let extras = materials::Extras { layers: deck_layers.take(), ..Default::default() };
@@ -1756,8 +1775,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
         }
     }
-    if let (Some(dir), false) = (input.ground_detail, track_ruts.is_empty() && track_gravel.is_empty()) {
-        let (ruts, gravel) = crate::tracks::textures(dir)?;
+    if let (Some(pack), false) = (input.photo_pack(), track_ruts.is_empty() && track_gravel.is_empty()) {
+        let (ruts, gravel) = match pack.surf_ground {
+            Some(_) => {
+                crate::tracks::textures_in(&pack.grass_photo(), &pack.rock_photo(), pack.gravel_photo().as_deref())?
+            }
+            None => crate::tracks::textures(pack.ground)?,
+        };
         for (id, name, file) in [(TRACK_RUTS, "tm\\ruts", ruts), (TRACK_GRAVEL, "tm\\gravel", gravel)] {
             let texture = bank.put(file, "dds")?;
             materials::section_with(&mut sections, name, &texture, true, &materials::Extras::default());
@@ -2047,12 +2071,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &mut sections,
             &mut names,
         )?;
-        n += write_photo_layers(
+        let walls;
+        let walls = match input.photo_pack() {
+            Some(pack) => {
+                walls = pack.walls();
+                Some(&walls[..])
+            }
+            None => None,
+        };
+        n += write_photo_layers_at(
             "bwalls",
             textures::flat(STONE_COLOUR),
             &f.stone,
             &f.stone_layers,
-            input.ground_detail,
+            walls,
             BARRIER_DRAW + 100.,
             origin,
             &mut objects,
@@ -2146,12 +2178,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &mut names,
         )?;
         if !hand.stone.is_empty() {
-            n += write_photo_layers(
+            let hwalls;
+            let hwalls = match input.photo_pack() {
+                Some(pack) => {
+                    hwalls = pack.walls();
+                    Some(&hwalls[..])
+                }
+                None => None,
+            };
+            n += write_photo_layers_at(
                 "hstone",
                 textures::flat(STONE_COLOUR),
                 &hand.stone,
                 &hand.stone_layers,
-                input.ground_detail,
+                hwalls,
                 BARRIER_DRAW + 100.,
                 origin,
                 &mut objects,
@@ -2272,10 +2312,19 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
     }
     let (mut building_count, mut building_triangles) = (0, 0);
-    if let Some(set) = input.buildings.filter(|s| !s.drawn.is_empty()) {
+    if let Some(set) = input.buildings.filter(|s| !s.drawn.is_empty() || !s.drawn2.is_empty()) {
         building_count = set.osm + set.lidar_only;
+        let (houses, houses2);
+        let (houses, houses2) = match input.photo_pack() {
+            Some(pack) => {
+                houses = pack.houses();
+                houses2 = pack.houses2();
+                (Some(&houses[..]), houses2.as_ref().map(|h| &h[..]))
+            }
+            None => (None, None),
+        };
         building_triangles =
-            write_buildings(set, input.ground_detail, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
+            write_buildings(set, houses, houses2, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
         drawn_triangles += building_triangles;
         control.say(&format!(
             "{building_count} buildings ({} from LiDAR only; {} gabled, {} flat, {} of default height, {} colliding): {building_triangles} triangles",
@@ -2422,10 +2471,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     })
 }
 
-/// The buildings' meshes, one per scenery cell, on a palette texture: the triangles written.
+/// The buildings' meshes, one per scenery cell, on a palette texture: the triangles written. Rendered houses and
+/// boarded sheds (`drawn2`, empty without the surf pack) go on a second material sharing the palette texture.
+#[allow(clippy::too_many_arguments)]
 fn write_buildings(
     set: &buildings::Set,
-    photos: Option<&Path>,
+    houses: Option<&[(std::path::PathBuf, f32)]>,
+    houses2: Option<&[(std::path::PathBuf, f32)]>,
     origin: [f64; 2],
     objects: &mut Objects,
     bank: &mut TextureZip,
@@ -2433,30 +2485,47 @@ fn write_buildings(
     names: &mut Vec<String>,
 ) -> Result<usize, String> {
     let (w, h, rgba) = buildings::palette_with(&set.extra);
-    write_photo_layers(
+    let mut n = write_photo_layers_at(
         "buildings",
         textures::encode(false, w, h, rgba),
         &set.drawn,
         &set.layers,
-        photos,
+        houses,
         TREE_LOD,
         origin,
         objects,
         bank,
         sections,
         names,
-    )
+    )?;
+    if !set.drawn2.is_empty() {
+        let (w, h, rgba) = buildings::palette_with(&set.extra);
+        n += write_photo_layers_at(
+            "buildings2",
+            textures::encode(false, w, h, rgba),
+            &set.drawn2,
+            &set.layers2,
+            houses2,
+            TREE_LOD,
+            origin,
+            objects,
+            bank,
+            sections,
+            names,
+        )?;
+    }
+    Ok(n)
 }
 
-/// Triangles with the buildings' photo layers (`buildings::SURFACES`) over a picture, one mesh per scenery cell: the triangles written.
-/// Without `photos` the picture alone.
+/// Triangles with photo layers from resolved photo folders over a picture, one mesh per scenery cell: the triangles
+/// written. Without `photos` the picture alone.
 #[allow(clippy::too_many_arguments)]
-fn write_photo_layers(
+fn write_photo_layers_at(
     label: &str,
     picture: Vec<u8>,
     drawn: &[Triangle],
     corners: &[Corners],
-    photos: Option<&Path>,
+    photos: Option<&[(std::path::PathBuf, f32)]>,
     reach: f64,
     origin: [f64; 2],
     objects: &mut Objects,
@@ -2467,9 +2536,7 @@ fn write_photo_layers(
     let texture = bank.put(picture, "dds")?;
     let name = format!("tm\\{label}");
     let layers = match photos {
-        Some(dir) => {
-            Some(detail::surfaces(dir, bank, &texture, buildings::SURFACES.map(|(_, folder, m)| (folder, m)))?)
-        }
+        Some(photos) => Some(detail::surfaces_at(bank, &texture, photos)?),
         None => None,
     };
     let shaded = layers.is_some();
@@ -2572,6 +2639,8 @@ mod tests {
             pavement: None,
             ground_detail: None,
             woods_detail: None,
+            surf_ground: None,
+            surf_woods: None,
             rock: None,
             ground_grade: None,
             far_grade: None,
