@@ -1306,6 +1306,14 @@ not ported.
   face's: the Clio Rally3's switch panel over its strip 56 to 35 of 255). Left: the display reflected at the strip's
   edge (lit texels at the Fresnel of 60 degrees, physical; a viewing cone on the backlight changed nothing, its
   display is not backlit at 18:30).
+- The pane's veil bounded (ours, 2026-11-28, user: the windscreen went "too opaque, too white"; `veil`, `VEIL_MOST`,
+  `VEIL_REACH` in `glass.wgsl`): the dust's sun scatter goes as the sun on the pane, not the view, so facing a low sun
+  past shaded trees it hid the road (BMW M3 E36, Chevron 7.7 h, sun 25 degrees: the haze region's mean 66 to 94 of
+  255, the dust's sun term 20 of it, scratches and the cabin's reflection about 1). The pane's own light (dust,
+  specks, spots, scratches; not the cabin's reflection) now eases toward 0.4 of the view behind it through the glass,
+  taken over 5 taps 4 % of the screen's height apart: `most (1 - exp(-l / most))`. A cap on the sky's light instead
+  did nothing at 0.008 (the shaded view is far darker than the sky's light). Cockpit shots RMSE 0.5 % at most (golden
+  532 Clio: its milky film over the forest gone), the scratch arcs faint.
 - Dials in the reflection at night (2026-10-30, `backlit` in `shader.wgsl`): the windscreen sees the dash some 75
   degrees off its faces, and the flat dials of the meshes showed whole and at their full backlight (Audi quattro A2,
   Helette 22:30: the gauge cluster mirrored over the road). In a mirror's pass a backlit texel shows what a recessed

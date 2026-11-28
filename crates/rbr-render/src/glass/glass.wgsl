@@ -901,6 +901,12 @@ const DUST_SWEPT: f32 = 0.55;
 // The side windows' dust against the windscreen's, and the most the slant lengthens the light's way through it.
 const DUST_SIDE: f32 = 0.5;
 const DUST_SLANT: f32 = 2.5;
+// The most light the pane's dust, specks, spots and scratches add, of the view behind the glass (ours): their light
+// goes as the sun's on the pane, and facing a low sun past dark trees it veiled the view grey-white (BMW M3 E36,
+// Chevron, 2026-11-28). Below it they add as they are, toward it they ease off (`veil`); `VEIL_REACH` the share of
+// the screen's height the view behind is taken over.
+const VEIL_MOST: f32 = 0.4;
+const VEIL_REACH: f32 = 0.04;
 const SPECK_CELL: f32 = 0.008;
 // A cell's chance of a speck and its radius, metres (road dust: at 1.2 mm and one cell in eight they read as orange
 // flecks a few pixels wide on a side window), and the light it scatters toward the eye besides its forward glow, of
@@ -1101,12 +1107,30 @@ fn pane(in: Out, per_pixel: mat2x2<f32>) -> vec4<f32> {
         light += sun_light * henyey_greenstein(cos_t, 0.7) * SPOT_LIGHT * residue + sky * 0.02 * residue;
         through *= 1.0 - 0.08 * residue;
     }
+    light = veil(light, in.position.xy, through);
     // The cabin reflected in the inner face, and in the outer seen through it and its texture twice (a sun strip
     // keeps only the inner face's), `CABIN_REFLECTED` of it.
     if (in.seed == 0.0) {
         light += fresnel * (1.0 + through * tint * tint) * reflected(in.world) * CABIN_REFLECTED;
     }
     return vec4<f32>(light, 1.0 - through) * glass;
+}
+
+// The pane's own light `light` at the pixel `pixel`, eased toward `VEIL_MOST` of the view behind it as seen through
+// the glass (`through` of the frame about the pixel, `VEIL_REACH` of the screen's height around, so the veil does not
+// follow the view's detail), its hue kept: `most (1 - exp(-l / most))` of its luminance `l`, as it is while small.
+fn veil(light: vec3<f32>, pixel: vec2<f32>, through: f32) -> vec3<f32> {
+    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let l = dot(light, luma);
+    let uv = pixel * frame.screen.zw;
+    let reach = vec2<f32>(frame.screen.y * frame.screen.z, 1.0) * VEIL_REACH;
+    var behind = textureSampleLevel(scene, scene_sampler, uv, 0.0).rgb;
+    behind += textureSampleLevel(scene, scene_sampler, uv + reach, 0.0).rgb;
+    behind += textureSampleLevel(scene, scene_sampler, uv - reach, 0.0).rgb;
+    behind += textureSampleLevel(scene, scene_sampler, uv + vec2<f32>(reach.x, -reach.y), 0.0).rgb;
+    behind += textureSampleLevel(scene, scene_sampler, uv + vec2<f32>(-reach.x, reach.y), 0.0).rgb;
+    let most = VEIL_MOST * max(dot(behind, luma) * 0.2 * through, 1e-5);
+    return light * (most * (1.0 - exp(-l / most)) / max(l, 1e-6));
 }
 
 // The windscreen's mirror image at `world` on its pane (the image drawn reflected across the pane's mean plane, which
