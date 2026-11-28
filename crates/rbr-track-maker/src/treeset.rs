@@ -259,6 +259,13 @@ pub const GRADE_BARE_TREE: [f32; 3] = lit([0.25, 0.23, 0.19]);
 /// A conifer this tall (m) is mature: it takes the broadest tree-set family (an open broad tree, not a
 /// plantation column). Shorter ones keep the narrow nursery spruces (young plantations read right).
 pub const MATURE_CONIFER: f64 = 12.;
+/// The share of fill conifers a tree-set build draws as broadleaves.
+pub const FILL_CONIFER_BROAD: f64 = 0.4;
+/// A tree-set conifer's crown radius is at least this share of its height (a Norway spruce is 0.25-0.4 as wide as tall).
+pub const CONIFER_ASPECT: f64 = 0.2;
+/// The tree-set conifers' width range, in multiples of the model's own: wider than [`WIDTH_RANGE`], so a narrow column model
+/// can fill the crown it stands for.
+const TS_CONIFER_WIDTH: (f64, f64) = (0.7, 2.6);
 /// An open broadleaf placement (not fill, outside a wood) is a poplar's where its crown is this slender or slimmer
 /// (crown radius over height): the Lombardy and black poplar columns along the fields.
 pub const POPLAR_ASPECT: f64 = 0.22;
@@ -1287,6 +1294,11 @@ const HEDGE_GAP: f64 = 0.17;
 /// The model, size, width and turn of the tree at `t`, from the `(height, span)` of each candidate model: `variant` is
 /// the hashed pick among them.
 fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
+    choose_within(t, models, WIDTH_RANGE)
+}
+
+/// [`choose`] with the conifers' width held within `conifer` instead of [`WIDTH_RANGE`].
+fn choose_within(t: &TreePlacement, models: &[(f64, f64)], conifer: (f64, f64)) -> (usize, f64, f64, f64) {
     let h = hash(t.e, t.n);
     let unit = |shift: u32| ((h >> shift) & 0xFFFF) as f64 / 65_536.;
     let variant = (h % models.len() as u64) as usize;
@@ -1295,7 +1307,7 @@ fn choose(t: &TreePlacement, models: &[(f64, f64)]) -> (usize, f64, f64, f64) {
     let range = match t.kind {
         Kind::Shrub => SHRUB_WIDTH_RANGE,
         Kind::Broadleaf => BROADLEAF_WIDTH_RANGE,
-        Kind::Conifer => WIDTH_RANGE,
+        Kind::Conifer => conifer,
     };
     let width =
         (2. * t.crown_radius / (span * size)).clamp(range.0, range.1) * (1. + WIDTH_JITTER * (2. * unit(24) - 1.));
@@ -1704,6 +1716,8 @@ struct TsTree {
     /// The mesh is authored Z-up: rotate `(x, y, z) -> (x, z, -y)` at load.
     up_z: bool,
     cards_only: bool,
+    /// How much of its colour the texels keep after the grade (default [`TS_DESAT`]); November leaves are saturated.
+    sat: f32,
 }
 
 /// One shrub of a manifest: composed like the set's own shrubs, in `class`.
@@ -1880,7 +1894,7 @@ impl TreeSet {
             .transpose()?
             .unwrap_or(default);
         for key in o.keys() {
-            if !["path", "node", "weight", "state", "grade", "up", "cards_only"].contains(&key.as_str()) {
+            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
@@ -1888,7 +1902,14 @@ impl TreeSet {
             format!("{name}: {role} {folder}: weight is not a positive integer")
         })?;
         let cards_only = o.get("cards_only").map(|v| v.as_bool()).unwrap_or(Some(false)).ok_or_else(|| format!("{name}: {role} {folder}: cards_only is not a bool"))?;
-        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only })
+        let sat = match o.get("sat") {
+            None => TS_DESAT,
+            Some(v) => v
+                .as_f64()
+                .filter(|s| (0. ..=1.).contains(s))
+                .ok_or_else(|| format!("{name}: {role} {folder}: sat is not a number from 0 to 1"))? as f32,
+        };
+        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat })
     }
 
     fn parse_shrub(
@@ -2062,7 +2083,7 @@ impl TreeSet {
             let mut p = graded(crowned(p, e.kind == Kind::Broadleaf), grade);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);
-            let p = desaturated(p);
+            let p = desaturated(p, e.sat);
             log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
             models.add_treeset(e.kind, &key, crown, p, e.cards_only);
         }
@@ -2123,14 +2144,14 @@ impl TreeSet {
                 let grade = e.grade.unwrap_or_else(|| (set.grade)(&key, &e.tag));
                 let stamp = format!("{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE}", cache_key(&path)?, e.tag, e.up_z);
                 if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
-                    models.add(Kind::Shrub, &name, desaturated(p));
+                    models.add(Kind::Shrub, &name, desaturated(p, TS_DESAT));
                     continue;
                 }
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
                     .ok_or_else(|| format!("{} has no extent", path.display()))?;
                 let name = bush_name(&key, &e.tag);
                 let p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, &look, log)?;
-                models.add(Kind::Shrub, &name, desaturated(p));
+                models.add(Kind::Shrub, &name, desaturated(p, TS_DESAT));
             }
         }
         Ok(())
@@ -2152,6 +2173,15 @@ impl TreeSet {
         if t.kind == Kind::Shrub || self.trees.is_empty() {
             return None;
         }
+        // A fill conifer (canopy no crown reaches) is a guess from leaf-off returns under a closed canopy; the video's
+        // woods are mostly broadleaves among the spruce, so a hashed share of them is drawn as broadleaves.
+        let reclassed;
+        let t = if t.kind == Kind::Conifer && t.fill && (hash(t.n, t.e) >> 32) % 100 < (FILL_CONIFER_BROAD * 100.) as u64 {
+            reclassed = TreePlacement { kind: Kind::Broadleaf, crown_radius: (0.2 * t.height).clamp(2., 4.), ..*t };
+            &reclassed
+        } else {
+            t
+        };
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
         // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's:
         // the video's November is about half full crowns, the rest half-leafed and bare twigs, in the open and in the
@@ -2211,11 +2241,20 @@ impl TreeSet {
             }
         }
         let z = ground(t.e, t.n)?;
+        // The LiDAR crown of a conifer under a closed canopy is a sliver of the real crown (a 25 m spruce comes out
+        // 5 m across and draws as a cypress column): the drawn crown is at least `CONIFER_ASPECT` of the height.
+        let widened;
+        let t = if t.kind == Kind::Conifer && t.crown_radius < CONIFER_ASPECT * t.height {
+            widened = TreePlacement { crown_radius: CONIFER_ASPECT * t.height, ..*t };
+            &widened
+        } else {
+            t
+        };
         let dims: Vec<_> = groups.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
         let allowed = narrow(t, &groups, &dims);
         let weights: Vec<u64> = allowed.iter().map(|&i| picked[i].weight).collect();
         let variant = allowed[shared_pick(t, &weights)];
-        let (_, size, width, angle) = choose(t, &[dims[variant]]);
+        let (_, size, width, angle) = choose_within(t, &[dims[variant]], TS_CONIFER_WIDTH);
         Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models))
     }
 }
@@ -2268,7 +2307,7 @@ fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) ->
 pub const TS_DESAT: f32 = 0.3;
 
 /// Pulls the texels of `p`'s atlas and near-model textures toward grey. Only the tree-set path uses it.
-fn desaturated(mut p: Prototype) -> Prototype {
+fn desaturated(mut p: Prototype, keep: f32) -> Prototype {
     let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
     for (_, _, rgba) in textures {
         for texel in rgba.chunks_exact_mut(4) {
@@ -2277,7 +2316,7 @@ fn desaturated(mut p: Prototype) -> Prototype {
             }
             let m = 0.2126 * f32::from(texel[0]) + 0.7152 * f32::from(texel[1]) + 0.0722 * f32::from(texel[2]);
             (0..3).for_each(|k| {
-                texel[k] = (m + (f32::from(texel[k]) - m) * TS_DESAT).round().clamp(0., 255.) as u8;
+                texel[k] = (m + (f32::from(texel[k]) - m) * keep).round().clamp(0., 255.) as u8;
             });
         }
     }
@@ -3088,7 +3127,7 @@ mod tests {
         let ground = |_: f64, _: f64| Some(100.);
         // A placement whose larch roll misses: mature, open or in a stand, it takes the broad family.
         let mut e = 100.;
-        while (hash(e, 200.) >> 40) % 100 < 20 {
+        while (hash(e, 200.) >> 40) % 100 < 20 || (hash(200., e) >> 32) % 100 < 40 {
             e += 0.37;
         }
         for (height, fill, density) in [(24., false, 11), (24., false, 1), (24., true, 18), (13., false, 3)] {
@@ -3105,6 +3144,28 @@ mod tests {
         let placed = set.place(&t, &models, 11, false, &near, &blocks, &ground).unwrap();
         assert_eq!(placed.model, "ts:larch:scene");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_share_of_fill_conifers_are_drawn_as_broadleaves() {
+        let dir = std::env::temp_dir().join("rbr-treeset-reclass");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (set, models) = treeset_models(&dir);
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        let mut broad = [0; 2];
+        for i in 0..200 {
+            for (k, fill) in [false, true].into_iter().enumerate() {
+                let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 24., 1.5, Kind::Conifer);
+                t.fill = fill;
+                let placed = set.place(&t, &models, 18, false, &near, &blocks, &ground).unwrap();
+                // The synthetic set's broadleaves are `bfull`, `bbare` and `bhalf`.
+                broad[k] += usize::from(placed.model.starts_with("ts:b") && placed.model != "ts:broad:scene");
+            }
+        }
+        assert_eq!(broad[0], 0);
+        assert!(broad[1] > 40 && broad[1] < 120, "{broad:?}");
     }
 
     #[test]
