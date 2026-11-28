@@ -7,6 +7,7 @@
 //! `~/rerbr-tracks/assets/sketchfab`). Folders not named bake as whole scenes; the multi-tree packs bake per tree
 //! (the gravel pack's autumn variants, the birch and maple packs' LOD0 trees). Props and ground scans are skipped.
 use rbr_btb_writer::trees::{self as shared, SourcePart};
+use rbr_btb_writer::textures::Image;
 use rbr_track_maker::{gltf::Gltf, treeset};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -56,13 +57,18 @@ fn sanitize(name: &str) -> String {
 
 /// The bake units of a folder: (unit name, subtree node or None for the whole scene).
 fn units(json: &serde_json::Value, folder: &str) -> Vec<(String, Option<String>)> {
-    let all: Vec<String> = json["nodes"]
+    // Group nodes (with children); mesh-level nodes of a pack bake only one part of a tree.
+    let groups: Vec<String> = json["nodes"]
         .as_array()
         .map_or(Vec::new(), |nodes| {
-            nodes.iter().filter_map(|n| n["name"].as_str().map(str::to_owned)).collect()
+            nodes
+                .iter()
+                .filter(|n| n.get("children").is_some_and(|c| c.as_array().is_some_and(|c| !c.is_empty())))
+                .filter_map(|n| n["name"].as_str().map(str::to_owned))
+                .collect()
         });
     if folder == "gravel_rally_tree_pack_27_trees_3_seasons" {
-        let mut autumn: Vec<String> = all.into_iter().filter(|n| n.contains("(autumn)")).collect();
+        let mut autumn: Vec<String> = groups.into_iter().filter(|n| n.contains("(autumn)")).collect();
         autumn.sort();
         return autumn.into_iter().map(|n| (sanitize(&n), Some(n))).collect();
     }
@@ -74,7 +80,7 @@ fn units(json: &serde_json::Value, folder: &str) -> Vec<(String, Option<String>)
     }
     if folder == "maple_trees_pack_lowpoly_game_ready_lods" {
         let mut lod0: Vec<String> =
-            all.into_iter().filter(|n| n.contains("_LOD0") && !n.contains("Billboard")).collect();
+            groups.into_iter().filter(|n| n.contains("_LOD0") && !n.contains("Billboard")).collect();
         lod0.sort();
         return lod0.into_iter().map(|n| (sanitize(&n), Some(n))).collect();
     }
@@ -122,6 +128,9 @@ struct SourcePartAlike {
     uvs: Vec<[f32; 2]>,
     indices: Vec<u16>,
 }
+
+/// Albedos over this many texels a side are quartered for the triage bake (see above).
+const ALBEDO_MAX: u32 = 2048;
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
@@ -199,7 +208,7 @@ fn triage_unit(
     node: Option<&str>,
     out: &Path,
 ) -> Result<serde_json::Value, String> {
-    let prims = match node {
+    let mut prims = match node {
         Some(n) => gltf.subtree(n)?,
         None => gltf.scene()?,
     };
@@ -216,15 +225,53 @@ fn triage_unit(
             }
         }
     }
+    // Recentre x/z on the unit's own bbox centre: showcase packs lay their trees apart, so a tree far from its
+    // group origin would bake as a streak in the corner of its card. Trees standing at the origin already keep
+    // their axis. (The tree-set loader must do the same for pack units.)
+    let (cx, cz) = ((lo[0] + hi[0]) / 2., (lo[2] + hi[2]) / 2.);
+    for p in prims.iter_mut() {
+        for v in &mut p.positions {
+            v[0] -= cx;
+            v[2] -= cz;
+        }
+    }
     let height = hi[1] - lo[1];
     let width = (hi[0] - lo[0]).max(hi[2] - lo[2]);
-    // Materials actually used, with their alpha story.
+    // Materials actually used, with their alpha story. Giant scan albedos (over [`ALBEDO_MAX`] a side) are
+    // box-downscaled for the bake: each 65 k-vertex chunk clones its material's image, so an 8K photo costs
+    // gigabytes transiently. Triage judges season and alpha, not full texel detail; the stage path is untouched.
     let mut mats = Vec::new();
     let mut used: Vec<usize> = prims.iter().filter_map(|p| p.material).collect();
     used.sort();
     used.dedup();
-    for m in used {
+    let mut downsized: HashMap<usize, Image> = HashMap::new();
+    for &m in &used {
         let mat = &gltf.materials[m];
+        let small = mat.albedo.as_ref().and_then(|(w, h, rgba)| {
+            if (*w).max(*h) <= ALBEDO_MAX {
+                return None;
+            }
+            let (sw, sh) = ((*w).div_ceil(4), (*h).div_ceil(4));
+            let mut out = vec![0u8; (sw * sh * 4) as usize];
+            for y in 0..sh {
+                for x in 0..sw {
+                    let mut sum = [0u32; 4];
+                    for dy in 0..4 {
+                        for dx in 0..4 {
+                            let t = &rgba[((((y * 4 + dy).min(h - 1)) * w + (x * 4 + dx).min(w - 1)) * 4) as usize..][..4];
+                            (0..4).for_each(|k| sum[k] += u32::from(t[k]));
+                        }
+                    }
+                    let at = ((y * sw + x) * 4) as usize;
+                    (0..4).for_each(|k| out[at + k] = (sum[k] / 16) as u8);
+                }
+            }
+            Some((sw, sh, out))
+        });
+        let downscaled = small.is_some();
+        if let Some(small) = small {
+            downsized.insert(m, small);
+        }
         let alpha_share = mat.albedo.as_ref().map(|(_, _, rgba)| {
             let total = rgba.len() / 4;
             if total == 0 {
@@ -237,7 +284,7 @@ fn triage_unit(
         mats.push(serde_json::json!({
             "name": mat.name, "alphaMode": alpha_mode,
             "albedo": albedo_dims, "cutout_share": alpha_share,
-            "cut_map": mat.cut.is_some(),
+            "cut_map": mat.cut.is_some(), "downscaled": downscaled,
         }));
     }
     // Image files: present, format by magic bytes, size.
@@ -269,31 +316,38 @@ fn triage_unit(
     let khr = raw_has(json, "KHR_texture_transform");
     let missing = images.iter().filter(|i| i["status"] == "MISSING").count();
     // The stage's own card bake: unit-space fit like `treeset::source_parts`, no grade.
-    let parts: Vec<SourcePart> = prims
-        .iter()
-        .flat_map(|p| {
-            let get = |i: u32| {
-                let i = i as usize;
-                (
-                    p.positions[i],
-                    p.normals.get(i).copied().unwrap_or([0., 0., 1.]),
-                    p.uvs.get(i).copied().unwrap_or([0., 0.]),
-                )
-            };
-            let (albedo, cut) = p.material.map_or((None, None), |m| {
-                let material = &gltf.materials[m];
-                (material.albedo.clone(), material.cut.clone())
-            });
-            chunk(&p.indices, &get).into_iter().map(move |c| SourcePart {
+    // (A plain loop: the nested `flat_map().collect()` first used here reserved a gigabyte on a bad size hint.)
+    let mut parts: Vec<SourcePart> = Vec::new();
+    for p in &prims {
+        let get = |i: u32| {
+            let i = i as usize;
+            (
+                p.positions[i],
+                p.normals.get(i).copied().unwrap_or([0., 0., 1.]),
+                p.uvs.get(i).copied().unwrap_or([0., 0.]),
+            )
+        };
+        let mut albedo: Option<Image> = None;
+        let mut cut: Option<Image> = None;
+        if let Some(m) = p.material {
+            if let Some(small) = downsized.get(&m) {
+                albedo = Some(small.clone());
+            } else {
+                albedo = gltf.materials[m].albedo.clone();
+                cut = gltf.materials[m].cut.clone();
+            }
+        }
+        for c in chunk(&p.indices, &get) {
+            parts.push(SourcePart {
                 positions: c.positions,
                 normals: c.normals,
                 uvs: c.uvs,
                 indices: c.indices,
                 albedo: albedo.clone(),
                 cut: cut.clone(),
-            })
-        })
-        .collect();
+            });
+        }
+    }
     // Fit to the unit space about the origin (the stage's fit).
     let radius = parts
         .iter()
