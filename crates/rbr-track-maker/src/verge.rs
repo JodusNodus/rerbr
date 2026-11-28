@@ -13,7 +13,7 @@ const LUMA: (f32, f32) = (40., 70.);
 /// How much of the way to the verge colour a pixel goes at the edge.
 const STRENGTH: f32 = 0.8;
 /// Metres between the stations along the line.
-const STEP: f64 = 0.5;
+pub const STEP: f64 = 0.5;
 
 /// One station: the centre, the unit normal to the left, and the paved strip's extent to the left and right of the centre.
 #[derive(Clone, Copy, Debug)]

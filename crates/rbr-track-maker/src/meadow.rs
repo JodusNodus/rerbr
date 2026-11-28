@@ -37,6 +37,8 @@ pub struct Cover {
     seen: Vec<u8>,
     /// Texels under or beside the paved strip, which take no grass whatever their picture shows.
     blocked: Vec<bool>,
+    /// Pixels a texel needs counted (the rest are the strip's): 1, or 2 with the land classes (half of the texel's four).
+    least: u8,
 }
 
 impl Cover {
@@ -52,6 +54,7 @@ impl Cover {
             grass: vec![0; size[0] * size[1]],
             seen: vec![0; size[0] * size[1]],
             blocked: vec![false; size[0] * size[1]],
+            least: 1,
         }
     }
 
@@ -89,6 +92,7 @@ impl Cover {
         side: f64,
         own: [f64; 4],
         wood: Option<&[f32]>,
+        classes: Option<(&crate::landclass::Map, &crate::landclass::Strip)>,
     ) {
         let per_pixel = side / f64::from(w);
         let top = corner[1] + side;
@@ -107,10 +111,24 @@ impl Cover {
                     continue;
                 }
                 let i = (py * w + px) as usize;
-                let grass =
-                    grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && wood.is_none_or(|wood| wood[i] < WOODS);
                 let at = ty * self.size[0] + tx;
-                let grass = grass && !self.blocked[at];
+                let grass = wood.is_none_or(|wood| wood[i] < WOODS);
+                let grass = match classes {
+                    // From the land classes: meadow, lawn, crop and the verge grow grass. A pixel on the strip is not
+                    // counted, so a texel the strip half covers is judged on its verge half.
+                    Some((map, strip)) => {
+                        if strip.level(e, n) == 3 {
+                            continue;
+                        }
+                        grass && map.grows(e, n)
+                    }
+                    None => {
+                        grass && grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && !self.blocked[at]
+                    }
+                };
+                if classes.is_some() {
+                    self.least = 2;
+                }
                 self.seen[at] = self.seen[at].saturating_add(1);
                 self.grass[at] = self.grass[at].saturating_add(u8::from(grass));
             }
@@ -120,7 +138,7 @@ impl Cover {
     /// The map as an 8-bit greyscale PNG (255 where most of a texel's pixels were grass), row 0 at the south edge.
     pub fn png(&self) -> Result<Vec<u8>, String> {
         let texels: Vec<u8> =
-            self.grass.iter().zip(&self.seen).map(|(&g, &s)| if s > 0 && 2 * g >= s { 255 } else { 0 }).collect();
+            self.grass.iter().zip(&self.seen).map(|(&g, &s)| if s >= self.least && 2 * g >= s { 255 } else { 0 }).collect();
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, self.size[0] as u32, self.size[1] as u32);
         encoder.set_color(png::ColorType::Grayscale);

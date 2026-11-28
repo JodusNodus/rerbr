@@ -191,6 +191,7 @@ struct BuildArgs {
     air_sun_tint: Option<String>,
     air_grade: Option<PathBuf>,
     grass_fx: Option<String>,
+    ground_class: Option<PathBuf>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
@@ -293,6 +294,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--air-sun-tint" => a.air_sun_tint = Some(value),
             "--air-grade" => a.air_grade = Some(value.into()),
             "--grass-fx" => a.grass_fx = Some(value),
+            "--ground-class" => a.ground_class = Some(value.into()),
             _ => return Err(format!("unknown option {flag}; see --help")),
         }
     }
@@ -618,6 +620,16 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             Some(y)
         }
         Some(other) => return Err(format!("--yards: osm or off, not {other}")),
+    };
+    let landuse = match (&a.ground_class, a.ground_detail.is_some()) {
+        (Some(_), true) => {
+            let stage: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
+            let land = osm::fetch_landuse(&cache, &stage, 140.)?;
+            eprintln!("landuse: {} zones within 140 m of the road", land.rings().count());
+            Some(land)
+        }
+        (Some(_), false) => return Err("--ground-class needs --ground-detail".into()),
+        _ => None,
     };
     let bridges = bridge::find(&line, &ground);
     let bridges = match &a.lidar {
@@ -1120,6 +1132,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         far_grade: Some(ortho::november_far),
         air,
         grass_fx: a.grass_fx.as_deref(),
+        ground_class: a.ground_class.as_deref(),
+        landuse: landuse.as_ref(),
         road_texture: a.road_texture.as_deref(),
         road_look: road_look.as_ref().map(|l| (l, list_origin)),
         gutters: gutters.as_deref().map(|g| (g, list_origin)),
