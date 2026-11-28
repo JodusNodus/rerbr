@@ -88,7 +88,6 @@ pub fn near_tile(near: f64, e: f64, n: f64) -> ([f64; 2], f64, u32) {
 /// width, height and RGBA rows from the north, `None` for none.
 pub type GroundImage<'a> = &'a (dyn Fn([f64; 2], f64, u32) -> Option<(u32, u32, Vec<u8>)> + Sync);
 
-/// The paved strip along the line: width and middle offset at each of its points.
 /// A converted stage's colour grade (`[ReRbrAir]` of `settings.ini`): `saturation` and `exposure` scale the
 /// post pass's own, `sun_tint` tints the sun's direct light at unit luminance, and `grade` is a 32 x 256 RGBA PNG
 /// (x green, y blue * 16 + red) the composite samples as its 3D look-up table. Absent keys leave the frame as
@@ -137,6 +136,7 @@ fn grade_texture(bank: &mut TextureZip, bytes: &[u8]) -> Result<String, String> 
     bank.put(bytes.to_vec(), "png")
 }
 
+/// The paved strip along the line: width and middle offset at each of its points.
 pub struct Paved {
     pub width: Vec<f64>,
     pub shift: Vec<f64>,
