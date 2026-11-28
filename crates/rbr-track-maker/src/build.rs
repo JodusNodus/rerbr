@@ -231,6 +231,8 @@ pub struct Input<'a> {
     pub country: Option<&'static str>,
     /// Latitude and longitude of the venue, degrees.
     pub place: Option<[f64; 2]>,
+    /// Draw near tree models out to [`crate::treeset::MESH_RANGE`] (`--near-mesh`); else the writer's default range.
+    pub near_mesh: bool,
 }
 
 impl<'a> Input<'a> {
@@ -2181,7 +2183,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             placed.len(),
             bare_near.get()
         ));
-        let written = shared_trees::write(
+        let range = if input.near_mesh { crate::treeset::MESH_RANGE } else { shared_trees::TREE_MODEL_RANGE };
+        let written = shared_trees::write_with_range(
             &placed,
             &draw,
             origin,
@@ -2195,6 +2198,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 materials: &mut sections,
                 names: &mut names,
             },
+            range,
         )?;
         (trees, tree_triangles) = (written.placed, written.card_triangles);
         drawn_triangles += tree_triangles;
@@ -2863,10 +2867,17 @@ fn write_buildings(
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<usize, String> {
-    let (w, h, rgba) = buildings::palette_with(&set.extra);
+    // The detail look fills its own swatches; without it the palette is the old one, byte for byte.
+    let picture = if set.detail {
+        let (w, h, rgba) = buildings::palette_with_detail(&set.extra);
+        textures::encode(false, w, h, rgba)
+    } else {
+        let (w, h, rgba) = buildings::palette_with(&set.extra);
+        textures::encode(false, w, h, rgba)
+    };
     let mut n = write_photo_layers_at(
         "buildings",
-        textures::encode(false, w, h, rgba),
+        picture.clone(),
         &set.drawn,
         &set.layers,
         houses,
@@ -2878,10 +2889,9 @@ fn write_buildings(
         names,
     )?;
     if !set.drawn2.is_empty() {
-        let (w, h, rgba) = buildings::palette_with(&set.extra);
         n += write_photo_layers_at(
             "buildings2",
-            textures::encode(false, w, h, rgba),
+            picture,
             &set.drawn2,
             &set.layers2,
             houses2,
@@ -3029,6 +3039,7 @@ mod tests {
             source: "a synthetic plane".into(),
             country: Some("BE"),
             place: Some([50.4, 5.75]),
+            near_mesh: false,
         }
     }
 
