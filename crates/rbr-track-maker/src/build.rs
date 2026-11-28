@@ -2810,10 +2810,17 @@ fn write_buildings(
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<usize, String> {
-    let (w, h, rgba) = buildings::palette_with(&set.extra);
+    // The detail look fills its own swatches; without it the palette is the old one, byte for byte.
+    let picture = if set.detail {
+        let (w, h, rgba) = buildings::palette_with_detail(&set.extra);
+        textures::encode(false, w, h, rgba)
+    } else {
+        let (w, h, rgba) = buildings::palette_with(&set.extra);
+        textures::encode(false, w, h, rgba)
+    };
     let mut n = write_photo_layers_at(
         "buildings",
-        textures::encode(false, w, h, rgba),
+        picture.clone(),
         &set.drawn,
         &set.layers,
         houses,
@@ -2825,10 +2832,9 @@ fn write_buildings(
         names,
     )?;
     if !set.drawn2.is_empty() {
-        let (w, h, rgba) = buildings::palette_with(&set.extra);
         n += write_photo_layers_at(
             "buildings2",
-            textures::encode(false, w, h, rgba),
+            picture,
             &set.drawn2,
             &set.layers2,
             houses2,
