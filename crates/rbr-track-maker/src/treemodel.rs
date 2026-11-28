@@ -2,9 +2,37 @@
 //! parts (trunk, branches) merged and thinned by vertex clustering into one flat-coloured part, the cut-out foliage
 //! (twigs, leaves) replaced by [`FOLIAGE_CLUSTERS`] pairs of crossed quads, each textured with the foliage of its voxel
 //! rendered from outside ([`rbr_btb_writer::trees::render`]) into one atlas.
+//!
+//! The detailed method ([`Method::DETAILED`], behind `--near-detail`) keeps the source's shape and bark: the solids are
+//! thinned per part and keep their textures in one bark atlas instead of one flat colour, and the foliage is more,
+//! larger quads with an inner shade like the cards' ([`crate::crown::shade`]).
 use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{render, ModelPart, Sampler, SourcePart};
 use std::collections::{HashMap, HashSet};
+
+/// How a near model is built: the classic flat-colour trunk and sparse quads, or the detailed bark-textured one.
+#[derive(Clone, Copy)]
+pub struct Method {
+    /// Voxels of foliage that get a pair of crossed quads (4 triangles) each.
+    pub clusters: usize,
+    /// Triangles the merged solid parts are thinned to, at most.
+    pub trunk_triangles: usize,
+    /// A foliage quad's half-size as a multiple of its voxel, so twigs cut by a voxel's face are mostly drawn.
+    pub reach: f32,
+    /// The solids keep their bark textures (one atlas) instead of one flat colour.
+    pub bark: bool,
+    /// The foliage tiles' inner shade (0 none): darker where the tile is dense, the tile's mean kept.
+    pub shade: f32,
+}
+
+impl Method {
+    /// The flat-colour trunk and sparse quads: the default, byte-identical without `--near-detail`.
+    pub const CLASSIC: Self =
+        Self { clusters: FOLIAGE_CLUSTERS, trunk_triangles: TRUNK_TRIANGLES, reach: REACH, bark: false, shade: 0. };
+    /// Bark texture and denser overlapping quads with an inner shade.
+    pub const DETAILED: Self =
+        Self { clusters: DETAIL_CLUSTERS, trunk_triangles: DETAIL_TRUNK, reach: DETAIL_REACH, bark: true, shade: 0.35 };
+}
 
 /// Voxels of foliage that get a pair of crossed quads (4 triangles) each.
 pub const FOLIAGE_CLUSTERS: usize = 600;
@@ -12,6 +40,13 @@ pub const FOLIAGE_CLUSTERS: usize = 600;
 pub const TRUNK_TRIANGLES: usize = 1800;
 /// The trunk's flat colour as a fraction of the bark textures' mean.
 const TRUNK_SHADE: f64 = 0.7;
+/// The detailed method's foliage voxels ([`Method::DETAILED`]).
+pub const DETAIL_CLUSTERS: usize = 900;
+/// The detailed method's solid triangles, at most: bark and twigs keep their shape, not one lump.
+pub const DETAIL_TRUNK: usize = 3000;
+/// The detailed method's quads overlap, so crowns read solid where the card's are dense.
+/// (Each quad pictures a wider window than its footprint: every point of the crown is covered by several quads.)
+pub const DETAIL_REACH: f32 = 2.0;
 /// Side of a cluster's tile in the atlas, texels, and the border of it that is only filler against mip bleed.
 const TILE: u32 = 32;
 const BORDER: u32 = 2;
@@ -31,8 +66,14 @@ pub fn triangles(parts: &[ModelPart]) -> usize {
     parts.iter().map(|p| p.indices.len() / 3).sum()
 }
 
-/// The near model of `parts` (the unit mesh of a tree `width` by `height` metres): the thinned solids, then the foliage.
+/// The near model of `parts` (the unit mesh of a tree `width` by `height` metres) by the classic method: the thinned
+/// solids, then the foliage.
 pub fn reduce(parts: &[SourcePart], width: f64, height: f64) -> Vec<ModelPart> {
+    reduce_with(parts, width, height, Method::CLASSIC)
+}
+
+/// The near model by `method` ([`Method::DETAILED`] behind `--near-detail`).
+pub fn reduce_with(parts: &[SourcePart], width: f64, height: f64, method: Method) -> Vec<ModelPart> {
     let samplers: Vec<Sampler> = parts.iter().map(Sampler::new).collect();
     let points = || parts.iter().flat_map(|p| p.positions.iter());
     let (mut x, mut z, mut y) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
@@ -45,10 +86,14 @@ pub fn reduce(parts: &[SourcePart], width: f64, height: f64) -> Vec<ModelPart> {
     let solid: Vec<usize> = (0..parts.len()).filter(|&i| !samplers[i].cut_out()).collect();
     let foliage: Vec<usize> = (0..parts.len()).filter(|&i| samplers[i].cut_out()).collect();
     let mut out = Vec::new();
-    if let Some(p) = trunk(parts, &solid, scale) {
+    if method.bark {
+        if let Some(p) = trunk_textured(parts, &solid, scale, method.trunk_triangles) {
+            out.push(p);
+        }
+    } else if let Some(p) = trunk(parts, &solid, scale) {
         out.push(p);
     }
-    if let Some(p) = foliage_quads(parts, &samplers, &foliage, scale) {
+    if let Some(p) = foliage_quads(parts, &samplers, &foliage, scale, method) {
         out.push(p);
     }
     out
@@ -165,6 +210,143 @@ fn trunk(parts: &[SourcePart], solid: &[usize], scale: V3) -> Option<ModelPart> 
     })
 }
 
+/// Side of one bark tile in the detailed trunk's atlas (texels): each solid part's texture downscaled into one.
+const BARK_TILE: u32 = 256;
+/// Tiles across one atlas row.
+const BARK_COLUMNS: u32 = 4;
+/// The fewest triangles one solid part keeps in the detailed trunk: bark and twigs both keep their shape.
+const PART_FLOOR: usize = 64;
+
+/// The solid parts as one mesh of about `budget` triangles with the source's shape and bark: each part thinned by
+/// vertex clustering on its own (the budget shared by triangle count, so twigs do not coarsen the trunk), its texture
+/// downscaled into one atlas tile whose UVs the merged vertices take. Twigs stay twigs instead of joining one flat lump.
+fn trunk_textured(parts: &[SourcePart], solid: &[usize], scale: V3, budget: usize) -> Option<ModelPart> {
+    if solid.is_empty() {
+        return None;
+    }
+    let total: usize = solid.iter().map(|&pi| parts[pi].indices.len() / 3).sum();
+    // One part's share of the budget, clustered on its own: positions and normals averaged, the merged vertex taking
+    // the first source vertex's UV (averaged UVs smear across a wrap, bark is noise so the slide does not read).
+    let cluster_part = |pi: usize, share: usize| {
+        let cluster = |cell: f32| {
+            let mut ids = HashMap::<[i32; 3], u32>::new();
+            let mut sums: Vec<(V3, V3, [f32; 2], u32)> = Vec::new();
+            let mut seen = HashSet::<[u32; 3]>::new();
+            let mut tris = Vec::new();
+            let id: Vec<u32> = parts[pi]
+                .positions
+                .iter()
+                .zip(&parts[pi].normals)
+                .zip(&parts[pi].uvs)
+                .map(|((p, n), uv)| {
+                    let m = metres(*p, scale);
+                    let id = *ids.entry(cell_of(m, cell)).or_insert_with(|| {
+                        sums.push(([0.; 3], [0.; 3], *uv, 0));
+                        (sums.len() - 1) as u32
+                    });
+                    let s = &mut sums[id as usize];
+                    (0..3).for_each(|k| {
+                        s.0[k] += m[k];
+                        s.1[k] += n[k];
+                    });
+                    s.3 += 1;
+                    id
+                })
+                .collect();
+            for t in parts[pi].indices.chunks_exact(3) {
+                let tri = [id[t[0] as usize], id[t[1] as usize], id[t[2] as usize]];
+                if tri[0] == tri[1] || tri[1] == tri[2] || tri[0] == tri[2] {
+                    continue;
+                }
+                let mut key = tri;
+                key.sort_unstable();
+                if seen.insert(key) {
+                    tris.push(tri);
+                }
+            }
+            (sums, tris)
+        };
+        let (mut lo, mut hi) = (0.005f32, 8.);
+        for _ in 0..14 {
+            let mid = (lo * hi).sqrt();
+            if cluster(mid).1.len() > share {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        cluster(hi)
+    };
+    // One part's tile, so UVs remap into it below.
+    let (atlas, tiles) = bark_atlas(parts, solid);
+    let cols = (tiles.len() as u32).clamp(1, BARK_COLUMNS);
+    let rows = (tiles.len() as u32).div_ceil(cols).max(1);
+    let (mut positions, mut normals, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (n, &pi) in solid.iter().enumerate() {
+        let share = (budget * (parts[pi].indices.len() / 3) / total.max(1)).max(PART_FLOOR).min(budget);
+        let (sums, tris) = cluster_part(pi, share);
+        let (col, row) = tiles[n];
+        let mut used = HashMap::<u32, u16>::new();
+        for tri in tris {
+            for id in tri {
+                let v = *used.entry(id).or_insert_with(|| {
+                    let (p, n, uv, count) = sums[id as usize];
+                    let c = count as f32;
+                    let len = n.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+                    positions.push([p[0] / c / scale[0], p[1] / c / scale[1], p[2] / c / scale[2]]);
+                    normals.push(n.map(|v| v / len));
+                    uvs.push([(col as f32 + uv[0]) / cols as f32, (row as f32 + uv[1]) / rows as f32]);
+                    (positions.len() - 1) as u16
+                });
+                indices.push(v);
+            }
+        }
+    }
+    if indices.is_empty() {
+        return None;
+    }
+    Some(ModelPart { texture: (atlas.0, atlas.1, atlas.2), positions, normals, uvs, indices })
+}
+
+/// One bark tile's origin, in tiles.
+type Tile = (u32, u32);
+
+/// The `solid` parts' albedos downscaled into tiles of one atlas, in `solid`'s order: every part keeps its bark.
+/// Returns the atlas and one tile origin per part.
+fn bark_atlas(parts: &[SourcePart], solid: &[usize]) -> ((u32, u32, Vec<u8>), Vec<Tile>) {
+    let cols = (solid.len() as u32).clamp(1, BARK_COLUMNS);
+    let rows = (solid.len() as u32).div_ceil(cols).max(1);
+    let (w, h) = (cols * BARK_TILE, rows * BARK_TILE);
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    let mut tiles = Vec::new();
+    for (n, &pi) in solid.iter().enumerate() {
+        let (tw, th, texels) =
+            &parts[pi].albedo.clone().unwrap_or((1, 1, vec![90, 70, 50, 255]));
+        let (tw, th) = (*tw as usize, *th as usize);
+        let (col, row) = (n as u32 % cols, n as u32 / cols);
+        tiles.push((col, row));
+        // Box downscale (or nearest up where the texture is smaller than the tile).
+        for y in 0..BARK_TILE as usize {
+            for x in 0..BARK_TILE as usize {
+                let xa = x * tw / BARK_TILE as usize;
+                let ya = y * th / BARK_TILE as usize;
+                let (x1, y1) = (((x + 1) * tw / BARK_TILE as usize).max(xa + 1), ((y + 1) * th / BARK_TILE as usize).max(ya + 1));
+                let (mut sum, mut count) = ([0u32; 4], 0u32);
+                for yy in ya..y1.min(th) {
+                    for xx in xa..x1.min(tw) {
+                        let t = &texels[(yy * tw + xx) * 4..][..4];
+                        (0..4).for_each(|k| sum[k] += u32::from(t[k]));
+                        count += 1;
+                    }
+                }
+                let at = (((row * BARK_TILE) as usize + y) * w as usize + (col * BARK_TILE) as usize + x) * 4;
+                (0..4).for_each(|k| rgba[at + k] = (sum[k] / count.max(1)) as u8);
+            }
+        }
+    }
+    ((w, h, rgba), tiles)
+}
+
 /// One cluster: its mean position, its triangles' source triangles and their centre.
 struct Cluster {
     centre: V3,
@@ -180,8 +362,8 @@ fn hash(n: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// The foliage parts in voxels: the smallest cell that leaves no more than [`FOLIAGE_CLUSTERS`] of them.
-fn voxels(parts: &[SourcePart], foliage: &[usize], scale: V3) -> (Vec<Cluster>, f32) {
+/// The foliage parts in voxels: the smallest cell that leaves no more than `method`'s clusters of them.
+fn voxels(parts: &[SourcePart], foliage: &[usize], scale: V3, method: Method) -> (Vec<Cluster>, f32) {
     let centres: Vec<(V3, usize, usize)> = foliage
         .iter()
         .flat_map(|&pi| parts[pi].indices.chunks_exact(3).enumerate().map(move |(t, tri)| (pi, t * 3, tri)))
@@ -191,7 +373,7 @@ fn voxels(parts: &[SourcePart], foliage: &[usize], scale: V3) -> (Vec<Cluster>, 
     let (mut lo, mut hi) = (0.01f32, 40.);
     for _ in 0..16 {
         let mid = (lo * hi).sqrt();
-        if count(mid) > FOLIAGE_CLUSTERS {
+        if count(mid) > method.clusters {
             lo = mid;
         } else {
             hi = mid;
@@ -285,16 +467,55 @@ fn view(
     tile
 }
 
-fn foliage_quads(parts: &[SourcePart], samplers: &[Sampler], foliage: &[usize], scale: V3) -> Option<ModelPart> {
+/// A foliage tile's inner shade, like the cards' ([`crate::crown::shade`]) on one tile: darker where the tile is
+/// dense, the tile's mean kept, so the near foliage and the cards meet in tone. Only covered texels change.
+fn shade_tile(tile: &mut [[u8; 4]], shade: f32) {
+    let side = TILE as usize;
+    let cover: Vec<f32> = tile.iter().map(|t| f32::from(t[3]) / 255.).collect();
+    // The density about each texel: the covered share of a 7x7 box.
+    let mut density = vec![0f32; side * side];
+    for y in 0..side {
+        for x in 0..side {
+            let (mut n, mut count) = (0u32, 0u32);
+            for yy in y.saturating_sub(3)..(y + 4).min(side) {
+                for xx in x.saturating_sub(3)..(x + 4).min(side) {
+                    count += 1;
+                    n += u32::from(cover[yy * side + xx] > 0.);
+                }
+            }
+            density[y * side + x] = n as f32 / count as f32;
+        }
+    }
+    let gain: Vec<f32> = density.iter().map(|d| 1. - shade * d * d).collect();
+    let (mut sum, mut weight) = (0f64, 0f64);
+    for (g, c) in gain.iter().zip(&cover) {
+        sum += f64::from(g * c);
+        weight += f64::from(*c);
+    }
+    let norm = (weight / sum.max(1e-9)) as f32;
+    for (t, g) in tile.iter_mut().zip(&gain) {
+        if t[3] != 0 {
+            (0..3).for_each(|k| t[k] = (f32::from(t[k]) * g * norm).round().min(255.) as u8);
+        }
+    }
+}
+
+fn foliage_quads(
+    parts: &[SourcePart],
+    samplers: &[Sampler],
+    foliage: &[usize],
+    scale: V3,
+    method: Method,
+) -> Option<ModelPart> {
     if foliage.is_empty() {
         return None;
     }
-    let (clusters, cell) = voxels(parts, foliage, scale);
+    let (clusters, cell) = voxels(parts, foliage, scale, method);
     let rows = (clusters.len() as u32).div_ceil(COLUMNS).next_power_of_two();
     let (width, height) = (COLUMNS * TILE, rows * TILE);
     let mut atlas = vec![0u8; (width * height * 4) as usize];
     let (mut positions, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new());
-    let half = cell * 0.5 * REACH;
+    let half = cell * 0.5 * method.reach;
     for (n, cluster) in clusters.iter().enumerate() {
         let (col, row) = (n as u32 % COLUMNS, n as u32 / COLUMNS);
         let c = cluster.centre;
@@ -305,7 +526,10 @@ fn foliage_quads(parts: &[SourcePart], samplers: &[Sampler], foliage: &[usize], 
             let a = (hash(n as u64) & 0xFFFF) as f32 / 65_536. * std::f32::consts::TAU;
             [a.cos(), a.sin()]
         };
-        let tile = view(cluster, dir, half, parts, samplers, scale);
+        let mut tile = view(cluster, dir, half, parts, samplers, scale);
+        if method.shade > 0. {
+            shade_tile(&mut tile, method.shade);
+        }
         for y in 0..TILE {
             let at = (((row * TILE + y) * width + col * TILE) * 4) as usize;
             for (x, t) in tile[(y * TILE) as usize..((y + 1) * TILE) as usize].iter().enumerate() {
@@ -444,6 +668,23 @@ mod tests {
         // The foliage: crossed quads, never more than the clusters, every index in range, a lit tile somewhere.
         let f = &parts[1];
         assert!(f.indices.len() / 12 <= FOLIAGE_CLUSTERS && f.indices.len() >= 12);
+        assert!(f.indices.iter().all(|&i| (i as usize) < f.positions.len()));
+        assert!(f.texture.2.chunks_exact(4).any(|t| t[3] > 200 && t[1] > t[0]));
+    }
+
+    #[test]
+    fn the_detailed_tree_keeps_bark_and_denser_shaded_quads() {
+        let parts = reduce_with(&tree(), 2., 10., Method::DETAILED);
+        assert_eq!(parts.len(), 2);
+        // The trunk is a bark atlas, not a flat colour: the pole's orange bark, with UVs into it.
+        let t = &parts[0];
+        assert!(t.texture.0 >= 256 && t.texture.1 >= 256, "{:?}", (t.texture.0, t.texture.1));
+        assert!(t.texture.2.chunks_exact(4).any(|t| t[0] > 90 && t[0] > t[2] && t[3] == 255));
+        assert!(t.uvs.iter().any(|uv| uv[0] != 0.5 || uv[1] != 0.5));
+        assert!(t.indices.len() / 3 <= DETAIL_TRUNK);
+        // The foliage: more quads than the classic count allows, all in range.
+        let f = &parts[1];
+        assert!(f.indices.len() / 12 <= DETAIL_CLUSTERS);
         assert!(f.indices.iter().all(|&i| (i as usize) < f.positions.len()));
         assert!(f.texture.2.chunks_exact(4).any(|t| t[3] > 200 && t[1] > t[0]));
     }
