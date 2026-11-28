@@ -2641,6 +2641,7 @@ mod tests {
             height: 1.,
             span: 1.,
             parts: Vec::new(),
+            lod: Default::default(),
         };
         assert_eq!(graded(p, [0.5, 1., 0.]).atlas.2, vec![100, 100, 0, 7]);
     }
@@ -2676,6 +2677,7 @@ mod tests {
             height: 1.,
             span: 1.,
             parts: Vec::new(),
+            lod: Default::default(),
         }
     }
 
@@ -3059,7 +3061,7 @@ mod tests {
             cards_only: false,
         };
         let proto =
-            |w: u32| Prototype { atlas: (2, 2, vec![0; 16]), radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: vec![trunk(w)] };
+            |w: u32| Prototype { atlas: (2, 2, vec![0; 16]), radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: vec![trunk(w)], lod: Default::default() };
         // The petiolate at size 0.9 (edge 0.61): past the slab edge, inside its textured limit.
         let petiolate = entry("ts:petiolate_oak_tree:scene");
         assert!(!coarse_cards(&petiolate, 0.9, &proto(256)));
@@ -3133,6 +3135,7 @@ mod tests {
             height,
             span,
             parts: Vec::new(),
+            lod: Default::default(),
         };
         models.add(Kind::Conifer, "ts:broad:scene", proto(17.4, 8.4));
         models.add(Kind::Conifer, "ts:narrow:scene", proto(19.1, 5.8));
@@ -3197,5 +3200,32 @@ mod tests {
         // Weights [4, 2, 4]: about 40 % full, 20 % half, 40 % bare.
         assert!(counts[0] < 150 && counts[2] > 90, "{counts:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_crossed_pair_keeps_the_views_at_0_and_90_degrees_of_four() {
+        // Four views of 3 texels by 2, each a different red; one the pair's atlas keeps are the first and third.
+        let rgba: Vec<u8> = (0..2)
+            .flat_map(|_| (0..4).flat_map(|v| (0..3).flat_map(move |_| [10 * (v + 1) as u8, 0, 0, 255])))
+            .collect();
+        let p = Prototype {
+            atlas: (12, 2, rgba),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 1.,
+            height: 1.,
+            span: 1.,
+            parts: Vec::new(),
+            lod: Default::default(),
+        };
+        let pair = super::crossed_pair(&p);
+        assert_eq!((pair.atlas.0, pair.atlas.1, pair.lod.cards), (6, 2, 2));
+        let reds: Vec<u8> = pair.atlas.2.chunks_exact(4).take(6).map(|t| t[0]).collect();
+        assert_eq!(reds, [10, 10, 10, 30, 30, 30]);
+        // A square or pair atlas (a shrub) and an already cut one stay as they are.
+        let shrub = Prototype { atlas: (4, 2, vec![0; 32]), ..p.clone() };
+        assert_eq!(super::crossed_pair(&shrub).atlas, shrub.atlas);
+        assert_eq!(super::crossed_pair(&pair).atlas, pair.atlas);
     }
 }

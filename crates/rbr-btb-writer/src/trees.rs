@@ -955,4 +955,122 @@ mod tests {
         let top = placed.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
         assert!((f64::from(top) - (12. + 7. * 1.4)).abs() < 1e-3);
     }
+
+    /// A one-quad tree of 6 by 9 m with a mesh (`mesh`) and, where `reduced`, a reduced mesh of its own texture.
+    fn quad_tree(mesh: bool, reduced: bool, cards: usize) -> Prototype {
+        let part = |colour: u8| ModelPart {
+            texture: (2, 2, vec![colour; 16]),
+            positions: vec![[-1., 0., 0.], [1., 0., 0.], [1., 1., 0.], [-1., 1., 0.]],
+            normals: vec![[0., 0., 1.]; 4],
+            uvs: vec![[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+        };
+        Prototype {
+            atlas: (cards as u32 * 24, 32, vec![200; cards * 24 * 32 * 4]),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 3.,
+            height: 9.,
+            span: 6.,
+            parts: if mesh { vec![part(90)] } else { Vec::new() },
+            lod: Lod {
+                cards: if cards == 2 { 2 } else { 0 },
+                reduced: if reduced { vec![part(60)] } else { Vec::new() },
+            },
+        }
+    }
+
+    /// Writes three trees of two models (`a` with a mesh, `b` cards only) with `go`; the `objectlist.ini`, the materials and
+    /// an FNV-1a of both archives.
+    fn written(name: &str, go: impl FnOnce(&[Placed], &Corridor, Output) -> Written) -> (String, String, u64, Written) {
+        let dir = std::env::temp_dir().join(format!("rbr-trees-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = crate::road::Line::new(vec![[0., 0., 0.], [0., 100., 0.]], vec![4., 4.]);
+        let draw = Corridor::new(&line, 150., 10.);
+        let tree = |model, y| Placed { model, position: [10., y, 0.], size: 1., width: 1., angle: 0.3 };
+        let trees = [tree("a", 10.), tree("b", 30.), tree("a", 60.)];
+        let mut objects = Objects::new(&dir.join("Objects.zip"), "t").unwrap();
+        let mut bank = TextureZip::new(&dir.join("Textures.zip")).unwrap();
+        let (mut sections, mut names) = (String::new(), Vec::new());
+        let result = go(
+            &trees,
+            &draw,
+            Output { objects: &mut objects, textures: &mut bank, materials: &mut sections, names: &mut names },
+        );
+        let ini = objects.finish().unwrap();
+        bank.finish().unwrap();
+        let hash = ["Objects.zip", "Textures.zip"]
+            .iter()
+            .flat_map(|f| std::fs::read(dir.join(f)).unwrap())
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+        std::fs::remove_dir_all(&dir).ok();
+        (ini, sections, hash, result)
+    }
+
+    fn load(banded: bool) -> impl FnMut(&str) -> Result<Prototype, String> {
+        move |key| match key {
+            "a" => Ok(quad_tree(true, banded, if banded { 2 } else { 4 })),
+            "b" => Ok(quad_tree(false, false, if banded { 2 } else { 4 })),
+            _ => Err("none".into()),
+        }
+    }
+
+    #[test]
+    fn the_converters_path_is_the_ranged_path_and_its_output_is_pinned() {
+        let go = |range: Option<(f64, f64)>| {
+            written("plain", |trees, draw, out| {
+                let control = Control::default();
+                match range {
+                    None => write(trees, draw, [0.; 2], 400., "tm", &control, load(false), out),
+                    Some(r) => write_with_range(trees, draw, [0.; 2], 400., "tm", &control, load(false), out, r),
+                }
+                .unwrap()
+            })
+        };
+        let (plain, ranged) = (go(None), go(Some(TREE_MODEL_RANGE)));
+        assert_eq!((&plain.0, &plain.1, plain.2), (&ranged.0, &ranged.1, ranged.2));
+        // Four cards (8 triangles) each; the meshes of `a` once, nothing reduced. The hash was taken on the code before
+        // the banded path existed (the Assetto and DiRT converters call `write`).
+        assert_eq!((plain.3.card_triangles, plain.3.model_triangles, plain.3.reduced_triangles), (24, 2, 0));
+        assert!(plain.0.contains("LODIn=0\nLODOut=100\n"), "{}", plain.0);
+        assert_eq!(plain.2, PINNED_PLAIN_HASH);
+    }
+
+    /// The hash of [`the_converters_path_is_the_ranged_path_and_its_output_is_pinned`], from the base commit.
+    const PINNED_PLAIN_HASH: u64 = 4_065_378_519_170_572_879;
+
+    #[test]
+    fn a_banded_tree_is_mesh_reduced_mesh_then_two_cards_and_a_cards_only_tree_is_cards_throughout() {
+        let (ini, _, _, w) = written("banded", |trees, draw, out| {
+            let bands = Bands { full: 100., reduced: 300. };
+            write_banded(trees, draw, [0.; 2], 800., "tm", &Control::default(), load(true), out, bands).unwrap()
+        });
+        // Three trees of two cards (4 triangles); the mesh and the reduced mesh of `a` once each.
+        assert_eq!((w.card_triangles, w.model_triangles, w.reduced_triangles), (12, 2, 2));
+        assert!(ini.contains("ReRbrInstanced=1\nLODIn=0\nLODOut=100\n"), "{ini}");
+        assert!(ini.contains("ReRbrInstanced=1\nLODIn=100\nLODOut=300\n"), "{ini}");
+        // The cards of the tree with a mesh begin where the reduced mesh ends (less the merged cells' padding), the cards-only
+        // tree's at 0.
+        let starts: Vec<f64> =
+            ini.lines().filter_map(|l| l.strip_prefix("LODIn=")).map(|v| v.parse().unwrap()).collect();
+        assert_eq!(starts.len(), 4);
+        assert!(starts[2] > 250. && starts[2] < 300. && starts[3] == 0., "{starts:?}");
+    }
+
+    #[test]
+    fn a_banded_tree_without_a_reduced_mesh_draws_its_cards_from_the_whole_mesh_s_end() {
+        let near = quad_tree(true, false, 2);
+        let bands = Bands { full: 100., reduced: 300. };
+        let distances = Distances::Banded(bands);
+        assert_eq!((distances.full(&near), distances.cards(&near)), (100., 100.));
+        let reduced = quad_tree(true, true, 2);
+        assert_eq!((distances.full(&reduced), distances.cards(&reduced)), (100., 300.));
+        let cards = quad_tree(false, false, 2);
+        assert_eq!((distances.full(&cards), distances.cards(&cards)), (0., 0.));
+        assert_eq!(
+            card_triangles(&Placed { model: "t", position: [0.; 3], size: 1., width: 1., angle: 0. }, &reduced).len(),
+            4
+        );
+    }
 }

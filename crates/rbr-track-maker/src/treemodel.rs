@@ -867,6 +867,20 @@ mod tests {
     }
 
     #[test]
+    fn the_reduced_mesh_keeps_a_share_of_the_triangles_and_grows_the_quads_it_keeps() {
+        let (full, reduced) =
+            (reduce_with(&tree(), 2., 10., Method::MESH), reduce_with(&tree(), 2., 10., Method::REDUCED));
+        assert_eq!(reduced.len(), full.len());
+        let (all, kept) = (triangles(&full), triangles(&reduced));
+        assert!(kept > 0 && (kept as f32) < 0.3 * all as f32, "{kept} of {all}");
+        // The foliage's quads are 0.05 across in the source; the kept ones are bigger, every index in range.
+        let f = reduced.last().unwrap();
+        assert!(f.indices.iter().all(|&i| (i as usize) < f.positions.len()));
+        let width = f.positions[1][0] - f.positions[0][0];
+        assert!(width > 0.05 * 1.5, "{width}");
+    }
+
+    #[test]
     fn the_cache_round_trips_and_a_stamp_guards_it() {
         let parts = reduce(&tree(), 2., 10.);
         let bytes = to_bytes("a", &parts);
