@@ -141,7 +141,7 @@ impl Look {
         }
         for v in json.get("sections").and_then(Value::as_array).into_iter().flatten() {
             let (from, to) = range(v)?;
-            let gain = number(v, "gain").unwrap_or(1.).clamp(0.1, 2.);
+            let gain = number(v, "gain").unwrap_or(1.).clamp(0.02, 2.);
             look.sections.push(Section { from, to, gain, litter: number(v, "litter").unwrap_or(LITTER).clamp(0., 1.) });
         }
         for v in json.get("markings").and_then(Value::as_array).into_iter().flatten() {
