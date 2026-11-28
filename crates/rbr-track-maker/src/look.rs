@@ -513,6 +513,6 @@ mod tests {
             assert!(t.pos.iter().all(|p| (p[2] - DAMP_LIFT).abs() < 1e-9));
             assert!(t.uv.iter().all(|uv| (0. ..=1.).contains(&uv[0])));
         }
-        assert!(DIRT_LIFT < DAMP_LIFT && DAMP_LIFT < LIFT);
+        const { assert!(DIRT_LIFT < DAMP_LIFT && DAMP_LIFT < LIFT) };
     }
 }
