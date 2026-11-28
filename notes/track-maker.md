@@ -851,9 +851,9 @@ viewpoint shots (`preview::viewpoints`).
 
 ### Video against the build (`scripts/video-compare.py`)
 
-- `bash -c 'source scripts/dev-env.sh; python3 -I scripts/video-compare.py TM_chevron REFERENCE/alignment.json'` renders
-  the stage with the viewer's fixed `--camera` (x, up, north = driveline x, z, y; stage name `<folder>/track-1_M`) at each
-  distance (route distance taken as driveline s) and stacks it under the video frame (rows 0-647: the banner starts at
+- `bash -c 'source scripts/dev-env.sh; python3 -I scripts/video-compare.py TM_chevron REFERENCE/alignment-dl.json'` renders
+  the stage with the viewer's fixed `--camera` (x, up, north = driveline x, z, y in the stage's frame; stage name `<folder>/track-1_M`) at each
+  driveline s (alignment-dl.json maps video seconds to s; alignment.json's route metres fall ~37 m short of s and must not be used) and stacks it under the video frame (rows 0-647: the banner starts at
   648); 55 sheets of Chevron take 40 s. Eye 1.2 m over the driveline (assumed in-car height; the video gives no
   separate height: the road looks about 1.8 times wider in the render at the same row, which is width and height
   together), heading and slope of the driveline plus 16.5 deg up (the video's horizon sits at y 520-555 of 720 on
@@ -874,6 +874,8 @@ viewpoint shots (`preview::viewpoints`).
   (7) the field colour fades to pale beige or white in the distance (1.25-1.75, 5.5-6.25, 13.5 km) where the video's
   pasture is saturated green; (8) bends, grade and the horizon's hills agree well where checked (1.0, 3.0, 7.0,
   8.25, 9.0, 12.0 km).
+- Compare tooling fixed (2026-11-28, branch track-maker/compare-tooling): piece sheets and sweeps share one distance (full-stage driveline s, sheets dNNNNN), the camera (the full driveline's pose via `--camera-stage`, translated into the piece's frame by the tm-build.json origins) and the video frame (alignment-dl.json). Causes found: the sweep read alignment.json route metres as s (camera ~22 m ahead of the video at 6.5 km); piece sheets were named rNNNNN for full s while the burned-in labels showed piece-local s, so r06450 (= s 6450) was compared with d06500 (= s 6500) and r00950 with d01000 (50 m apart in s, hence the pylon); the piece's own +-10 m heading window clamped within 10 m of its ends (up to ~4 deg off); ffmpeg `-ss` before vs after `-i` is byte-identical here, not the cause. Proof (piece TM_cmp 6.4-6.8 with the stage's flags, s 6450/6550/6650/6750/6800 vs installed TM_chevron, `segments/cmp-{piece,full}`, `segments/cmp-proof-contact.jpg`, looked at): video frames byte-identical 5/5; render structure correlation 0.80-0.98 with road, houses, wires and lamp at the same pixels; the rest is foliage/cloud content from the piece's own fit and missing far context (e.g. a tree mass at d06800 left). Rule: judge a piece sheet only against the sweep sheet with the same dNNNNN.
+- Sweep scores (2026-11-28, `scripts/track-maker/sweep-score.py`, numpy+PIL only: non-sky luma/saturation medians, sky luma, vegetation-band hue TV, gradient-magnitude TV on downscaled grey, projected +-2.8 m road-corridor colour, overall mean; `scores.csv` + `summary.txt` per folder, `--against OLD` prints the per-spot delta table and writes `deltas.csv`, flagging overall regressions over +0.05): sweep-6/7/8 overall median 0.256/0.314/0.305, hue TV 0.25/0.60/0.63, road |dRGB| 13.7/25.7/18.0; 7-vs-6 13 regressions (woods 7.5-12 km), 8-vs-7 3 (1000, 4500, 6500). Local `scripts/sweep.sh` (backed up as `sweep.sh.bak-20261128`) uses alignment-dl.json and scores `--against` the previous sweep (guarded: skipped where `sweep-score.py` is absent, until this branch merges).
 - Sky and weather (2026-11-26): the viewer's `--clouds`, `--sky` and the physical sky act only under `--enhance all` (lighting);
   without it `--clouds heavy` changes nothing visible (`scene.rs` sets the cloud cover, but `video-compare.py` renders passed no
   `--enhance`, hence the flat blue frames: `--viewer-arg=--enhance --viewer-arg=all` is needed). A BTB stage has no weather of its
