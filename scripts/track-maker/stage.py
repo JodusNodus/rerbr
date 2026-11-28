@@ -58,6 +58,8 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
         if key in src and present(src[key], key):
             out += ["--" + key, path(d, src[key])]
     for key, value in s.get("options", {}).items():
+        if key == "air":
+            continue  # the object below: one --air-<key> flag each
         flag = "--" + key.replace("_", "-")
         if key == "road_texture":
             out += [flag, os.path.join(polyhaven, value)]
@@ -69,6 +71,16 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
                 out += [flag, surf_ground if key == "surf_ground" else surf_woods]
         elif value is not False and value is not None:
             out += [flag] + ([] if value is True else [str(value)])
+    air = s.get("options", {}).get("air")
+    if isinstance(air, dict):
+        for key, value in air.items():
+            if key == "grade":
+                if present(path(d, value), "grade"):
+                    out += ["--air-grade", path(d, value)]
+            else:
+                out += ["--air-" + key.replace("_", "-"), str(value)]
+    elif air is not None:
+        sys.exit("stage.py: options.air must be an object of [ReRbrAir] keys")
     return out
 
 
