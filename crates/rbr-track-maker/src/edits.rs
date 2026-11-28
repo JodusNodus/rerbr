@@ -82,6 +82,7 @@ pub fn kind(k: &ed::Kind) -> Option<Kind> {
                 ed::Symbol::Bend => Symbol::Slash,
                 ed::Symbol::None => Symbol::None,
             },
+            code: None,
         }),
         ed::Kind::Chevron { right } => Kind::Chevron(right),
         ed::Kind::Marker => Kind::Marker,
@@ -497,7 +498,7 @@ pub fn hand_barriers(
             height: Some(w.height.clamp(0.2, 6.)),
             half: Some((w.thickness / 2.).clamp(0.05, 1.5)),
         };
-        let d = barriers::build(&[way], ground, clear, reach, wall);
+        let d = barriers::build(&[way], ground, clear, reach, wall, false);
         match w.kind {
             ed::WallType::Drystone | ed::WallType::MortaredStone => {
                 out.stone.extend(d.stone);
@@ -619,7 +620,8 @@ mod tests {
             Some(Kind::Sign(Sign {
                 shape: props::Shape::Triangle,
                 tint: props::Tint::Yellow,
-                symbol: props::Symbol::Slash
+                symbol: props::Symbol::Slash,
+                code: None,
             }))
         );
         assert_eq!(kind(&ed::Kind::Chevron { right: true }), Some(Kind::Chevron(true)));

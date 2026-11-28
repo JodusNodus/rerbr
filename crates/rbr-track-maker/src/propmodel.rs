@@ -292,6 +292,7 @@ pub struct Context<'a> {
 }
 
 /// The triangles that share a texture, in the stage's frame.
+#[derive(Clone, Debug)]
 pub struct Piece {
     /// `<model id>#<part>`: the same for every instance.
     pub key: String,

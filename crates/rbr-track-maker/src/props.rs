@@ -11,6 +11,8 @@ use crate::deck::{quad, P};
 use crate::lines::tube;
 use crate::osm::{Furniture, Node};
 use crate::poles::Pole;
+use crate::propmodel;
+use crate::signfaces::SignFaces;
 use rbr_btb_writer::geometry::Triangle;
 
 /// A prop stands at least this far (m) outside the paved strip.
@@ -55,6 +57,19 @@ pub struct Listed {
     pub kind: Kind,
 }
 
+/// Library models standing in for procedural parts when the props index has them (the opt-in): ids and the scale
+/// a listed item takes.
+pub mod library {
+    /// Log stacks (the hand lists' `logs`).
+    pub const LOGS: &str = "sketchfab/log_pile_game_ready_2k_pbr";
+    /// The model's length (m), for the scale of a listed stack.
+    pub const LOGS_LEN: f64 = 2.6;
+    /// Marker posts (the hand lists' `markers`).
+    pub const MARKER: &str = "sketchfab/traffic__delineator__post_02";
+    /// The model is 1.55 m with its base: this scale makes a 1 m post.
+    pub const MARKER_SCALE: f64 = 0.65;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     Triangle,
@@ -79,12 +94,53 @@ pub enum Symbol {
     Slash,
 }
 
+/// A Belgian sign face from `signs-be/` (`--sign-faces`): the SVG's code. The plate keeps its procedural shape and
+/// gains the rasterised face in place of the flat colours; without the faces (or without a code) it stays flat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SignCode {
+    A1a,
+    A1b,
+    A3,
+    B1,
+    B5,
+    B9,
+    C43_70,
+}
+
+impl SignCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SignCode::A1a => "A1a",
+            SignCode::A1b => "A1b",
+            SignCode::A3 => "A3",
+            SignCode::B1 => "B1",
+            SignCode::B5 => "B5",
+            SignCode::B9 => "B9",
+            SignCode::C43_70 => "C43_70",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<SignCode> {
+        Some(match text {
+            "A1a" => SignCode::A1a,
+            "A1b" => SignCode::A1b,
+            "A3" => SignCode::A3,
+            "B1" => SignCode::B1,
+            "B5" => SignCode::B5,
+            "B9" => SignCode::B9,
+            "C43_70" => SignCode::C43_70,
+            _ => return None,
+        })
+    }
+}
+
 /// A sign plate on a post.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sign {
     pub shape: Shape,
     pub tint: Tint,
     pub symbol: Symbol,
+    pub code: Option<SignCode>,
 }
 
 fn item(v: &serde_json::Value, kind: Kind) -> Result<Listed, String> {
@@ -127,7 +183,11 @@ pub fn parse(json: &serde_json::Value) -> Result<Input, String> {
             None if shape == Shape::Triangle || shape == Shape::Diamond => Symbol::Bar,
             None => Symbol::None,
         };
-        out.push(item(v, Kind::Sign(Sign { shape, tint, symbol }))?);
+        let code = v["code"].as_str().and_then(SignCode::parse);
+        if v.get("code").is_some() && code.is_none() {
+            return Err(format!("--props: unknown sign code {:?}", v["code"]));
+        }
+        out.push(item(v, Kind::Sign(Sign { shape, tint, symbol, code }))?);
     }
     for v in list("markers") {
         let (from, to) =
@@ -217,6 +277,8 @@ pub struct Drawn {
     pub lamps: usize,
     /// Generated props and lamp poles the edits' discs dropped.
     pub dropped: usize,
+    /// Sign faces by code (`--sign-faces`): one textured piece each, drawn instead of the flat plate.
+    pub pieces: Vec<propmodel::Piece>,
 }
 
 /// What the props stand on: `ground(e, n)` the height, `clear` the distance outside the paved strip, `reach` the distance to
@@ -227,6 +289,8 @@ pub struct Context<'a> {
     pub reach: &'a dyn Fn(f64, f64) -> f64,
     pub travel: &'a dyn Fn(f64, f64) -> [f64; 2],
     pub wall: u32,
+    /// Belgian sign faces (`--sign-faces`), `None` for flat plates.
+    pub faces: Option<&'a SignFaces>,
 }
 
 /// The specs of the mapped nodes.
@@ -313,7 +377,7 @@ fn plate(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], half: [f64; 2], high: f6
     board(&mut d.steel, p, ry, back, [-half[0], half[0]], [high - 2. * half[1], high], 0.045);
 }
 
-fn furniture(d: &mut Drawn, kind: Furniture, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>) {
+fn furniture(d: &mut Drawn, kind: Furniture, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) {
     match kind {
         Furniture::CityLimit => {
             let h = [0.45, 0.3];
@@ -325,14 +389,22 @@ fn furniture(d: &mut Drawn, kind: Furniture, p: P, r: [f64; 2], f: [f64; 2], wal
         Furniture::GiveWay => {
             plate(d, p, r, f, [0.45, 0.4], 2.2, wall);
             let tri = |s: f64, y: f64| centre(&[[-0.5, 0.29], [0.5, 0.29], [0., -0.58]], [0., y], s);
-            poly(&mut d.red, p, r, f, &tri(0.9, 1.9), 0.05);
-            poly(&mut d.white, p, r, f, &tri(0.5, 1.95), 0.055);
+            if let Some((code, texture)) = face_of(ctx, Some(SignCode::B1)) {
+                face_poly(d, (code, &texture), p, r, f, &tri(0.9, 1.9), [-0.45, 1.378, 0.45, 2.161]);
+            } else {
+                poly(&mut d.red, p, r, f, &tri(0.9, 1.9), 0.05);
+                poly(&mut d.white, p, r, f, &tri(0.5, 1.95), 0.055);
+            }
         }
         Furniture::Stop => {
             plate(d, p, r, f, [0.4, 0.4], 2.2, wall);
             let oct = ngon(8, 0.45);
-            poly(&mut d.red, p, r, f, &centre(&oct, [0., 1.8], 1.), 0.05);
-            board(&mut d.white, p, r, f, [-0.28, 0.28], [1.75, 1.85], 0.055);
+            if let Some((code, texture)) = face_of(ctx, Some(SignCode::B5)) {
+                face_poly(d, (code, &texture), p, r, f, &centre(&oct, [0., 1.8], 1.), [-0.45, 1.35, 0.45, 2.25]);
+            } else {
+                poly(&mut d.red, p, r, f, &centre(&oct, [0., 1.8], 1.), 0.05);
+                board(&mut d.white, p, r, f, [-0.28, 0.28], [1.75, 1.85], 0.055);
+            }
         }
         Furniture::Bench => {
             cuboid(&mut d.wood, p, r, f, [0.8, 0.22], 0.45, None);
@@ -389,9 +461,56 @@ fn chevron(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], right: bool, wall: Opt
 
 const PLATE_HIGH: f64 = 2.1;
 
+/// The plate's textured face: `pts` (viewer right, up) with the rasterised SVG, `bbox` the plate's box mapping to the
+/// face's square (u right, v = 0 at the top). The SVG carries its own rim and symbol, so the flat plate stays unpainted.
+fn face_poly(
+    d: &mut Drawn,
+    face: (SignCode, &crate::signfaces::Face),
+    p: P,
+    r: [f64; 2],
+    f: [f64; 2],
+    pts: &[[f64; 2]],
+    bbox: [f64; 4],
+) {
+    let (code, texture) = face;
+    let key = format!("signface_{}", code.as_str());
+    let piece = match d.pieces.iter_mut().find(|q| q.key == key) {
+        Some(q) => q,
+        None => {
+            d.pieces.push(propmodel::Piece {
+                key: key.clone(),
+                texture: texture.clone(),
+                alpha: true,
+                triangles: Vec::new(),
+            });
+            d.pieces.last_mut().unwrap()
+        }
+    };
+    let [x0, y0, x1, y1] = bbox;
+    let at = |q: [f64; 2]| {
+        let base = lift(p, f, 0.05, q[1]);
+        let pos = [base[0] + r[0] * q[0], base[1] + r[1] * q[0], base[2]];
+        let uv = [((q[0] - x0) / (x1 - x0)) as f32, ((y1 - q[1]) / (y1 - y0)) as f32];
+        (pos, uv)
+    };
+    let normal = [f[0] as f32, f[1] as f32, 0.];
+    for i in 1..pts.len() - 1 {
+        let [(a, au), (b, bu), (c, cu)] = [at(pts[0]), at(pts[i]), at(pts[i + 1])];
+        piece.triangles.push(Triangle { pos: [a, b, c], uv: [au, bu, cu], normal: [normal; 3], material: None });
+    }
+}
+
+/// The face for `code` (`--sign-faces`), `None` without the flag or the file.
+fn face_of(ctx: &Context, code: Option<SignCode>) -> Option<(SignCode, crate::signfaces::Face)> {
+    let faces = ctx.faces?;
+    let code = code?;
+    Some((code, faces.get(code)?))
+}
+
 /// A sign plate: the front is a rimmed shape (red for a triangle or round plate, black otherwise) filled white or in the
-/// plate's tint, with the symbol on it, over a grey back.
-fn sign(d: &mut Drawn, s: Sign, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>) {
+/// plate's tint, with the symbol on it, over a grey back. With a `--sign-faces` face the plate keeps its back and post
+/// and the shape carries the rasterised SVG instead.
+fn sign(d: &mut Drawn, s: Sign, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) {
     let c = [0., PLATE_HIGH - 0.45];
     let (half, red) = match s.shape {
         Shape::Triangle => ([0.45, 0.4], true),
@@ -407,6 +526,11 @@ fn sign(d: &mut Drawn, s: Sign, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32
             Shape::Rect => centre(&[[-0.35, -0.25], [0.35, -0.25], [0.35, 0.25], [-0.35, 0.25]], c, scale),
         }
     };
+    if let Some((code, texture)) = face_of(ctx, s.code) {
+        let bbox = [-half[0], PLATE_HIGH - 2. * (half[1] + 0.05), half[0], PLATE_HIGH];
+        face_poly(d, (code, &texture), p, r, f, &pts(1.), bbox);
+        return;
+    }
     let white_fill = s.shape == Shape::Triangle || (s.shape == Shape::Round && s.tint == Tint::White);
     // A blue round plate has a white rim.
     let rim = if red && white_fill {
@@ -616,9 +740,9 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
             d.placed_exact.push(s.kind);
         }
         match s.kind {
-            Kind::Furniture(k) => furniture(&mut d, k, p, r, f, wall),
+            Kind::Furniture(k) => furniture(&mut d, k, p, r, f, wall, ctx),
             Kind::Chevron(right) => chevron(&mut d, p, r, f, right, wall),
-            Kind::Sign(s) => sign(&mut d, s, p, r, f, wall),
+            Kind::Sign(s) => sign(&mut d, s, p, r, f, wall, ctx),
             Kind::Marker => marker(&mut d, p, r, f, wall),
             Kind::LampPost => lamp_post(&mut d, p, r, f, wall),
             Kind::Logs(len) => logs(&mut d, len, p, r, f, wall),
@@ -667,7 +791,7 @@ mod tests {
     }
 
     fn context<'a>(clear: &'a dyn Fn(f64, f64) -> f64, reach: &'a dyn Fn(f64, f64) -> f64) -> Context<'a> {
-        Context { ground: &flat, clear, reach, travel: &|_, _| [1., 0.], wall: 7 }
+        Context { ground: &flat, clear, reach, travel: &|_, _| [1., 0.], wall: 7, faces: None }
     }
 
     fn spec(kind: Furniture, e: f64, n: f64) -> Spec {

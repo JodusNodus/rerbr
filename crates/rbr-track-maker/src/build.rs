@@ -138,6 +138,8 @@ pub struct Input<'a> {
     pub s_offset: Option<f64>,
     /// Library models to place (`propmodel`, the edits' model props): the library and where each stands.
     pub model_props: Option<(&'a propmodel::Models, &'a [propmodel::Placed])>,
+    /// Belgian sign faces (`signfaces`, `--sign-faces`), `None` for flat plates.
+    pub sign_faces: Option<&'a crate::signfaces::SignFaces>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
     pub side_roads: &'a [SideRoad],
     /// Gravel yards, farm drives and dirt tracks (`yards`): their ground triangles take a loose surface id.
@@ -994,7 +996,8 @@ const PROP_RED: [f32; 4] = [0.72, 0.08, 0.08, 1.];
 const PROP_DRAW: f64 = 400.;
 
 /// The signs, furniture, chevron boards and lamps (`props`) of the stretch: chevrons stand on the outside of the bend at their
-/// route distance, facing the driver 20 m back along the line.
+/// route distance, facing the driver 20 m back along the line. Listed log stacks and marker posts become the fit
+/// library models when the props index has them (the opt-in); the returned placements join the edits' model props.
 fn street_props(
     pi: &props::Input,
     input: &Input,
@@ -1003,7 +1006,9 @@ fn street_props(
     road: &Line,
     shift: &Line,
     wall: u32,
-) -> props::Drawn {
+) -> (props::Drawn, Vec<propmodel::Placed>) {
+    let library = input.model_props.map(|(models, _)| models);
+    let mut substituted: Vec<propmodel::Placed> = Vec::new();
     let clear = |e: f64, n: f64| clearance(road, shift, e, n);
     let tangent = |i: usize| {
         let (a, b) = (line.points[i.saturating_sub(1)], line.points[(i + 1).min(line.points.len() - 1)]);
@@ -1066,6 +1071,27 @@ fn street_props(
             props::Kind::Logs(_) | props::Kind::Bales(_) | props::Kind::LampPost => Some([-out[0], -out[1]]),
             _ => None,
         };
+        // The fit library model stands in for a listed log stack or marker post when the index has it.
+        let yaw = face.or_else(|| Some([-t[0], -t[1]])).map(|f| f[0].atan2(f[1]).to_degrees());
+        let model = match l.kind {
+            props::Kind::Logs(len) => {
+                Some((props::library::LOGS, (f64::from(len) / props::library::LOGS_LEN).clamp(1., 2.)))
+            }
+            props::Kind::Marker => Some((props::library::MARKER, props::library::MARKER_SCALE)),
+            _ => None,
+        };
+        if let (Some((id, scale)), Some(yaw), Some(models)) = (model, yaw, library) {
+            if models.index().get(id).is_some() {
+                substituted.push(propmodel::Placed {
+                    id: id.to_owned(),
+                    e: p[0] + out[0] * k,
+                    n: p[1] + out[1] * k,
+                    yaw,
+                    scale,
+                });
+                continue;
+            }
+        }
         specs.push(props::Spec { kind: l.kind, e: p[0] + out[0] * k, n: p[1] + out[1] * k, face, exact: false });
     }
     let near = |e: f64, n: f64| nearest(road, e, n).0 <= BARRIER_DRAW;
@@ -1096,10 +1122,11 @@ fn street_props(
             reach: &reach,
             travel: &travel,
             wall,
+            faces: input.sign_faces,
         },
     );
     drawn.dropped = dropped;
-    drawn
+    (drawn, substituted)
 }
 
 /// The building footprints of the stage, none without buildings.
@@ -1107,8 +1134,16 @@ fn footprints_of<'a>(input: &'a Input) -> &'a [Vec<[f64; 2]>] {
     input.buildings.map_or(&[][..], |b| &b.footprints[..])
 }
 
-/// The poles and pylons on the stage's ground, off the paved strip.
-fn overhead(set: &poles::Set, input: &Input, road: &Line, shift: &Line, wall: u32) -> lines::Drawn {
+/// The poles and pylons on the stage's ground, off the paved strip. With `textured_poles` the wooden poles' shafts
+/// and cross-arms carry UVs into the pole atlas instead of a flat colour.
+fn overhead(
+    set: &poles::Set,
+    input: &Input,
+    road: &Line,
+    shift: &Line,
+    wall: u32,
+    textured_poles: bool,
+) -> lines::Drawn {
     // Only what stands within `OVERHEAD_REACH` of the stretch built (a poles file may cover more).
     let near = |e: f64, n: f64| nearest(road, e, n).0 <= OVERHEAD_REACH;
     let set = poles::Set {
@@ -1123,6 +1158,7 @@ fn overhead(set: &poles::Set, input: &Input, road: &Line, shift: &Line, wall: u3
         &|e, n| clearance(road, shift, e, n),
         &|e, n| nearest(road, e, n).0,
         wall,
+        textured_poles,
     )
 }
 
@@ -1423,7 +1459,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     }
     // Bridges: slabs and parapets; the parapets join the collision.
     let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
-    let overhead = input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id));
+    // The props library, when open, textures the listed guard rails and the wooden poles (the opt-in): without it
+    // (or without the asset) the lines stay flat and the build is byte-identical.
+    let has_model = |id: &str| input.model_props.map(|(models, _)| models.index().get(id).is_some()).unwrap_or(false);
+    let overhead =
+        input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id, has_model(lines::POLE_MODEL)));
     let fences = input.barriers.map(|ways| {
         let near = |e: f64, n: f64| nearest(&road_line, e, n).0 <= BARRIER_DRAW;
         let ways: Vec<osm::Way> = ways.iter().filter(|w| w.line.iter().any(|p| near(p[0], p[1]))).cloned().collect();
@@ -1437,6 +1477,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &|e, n| clearance(&road_line, &shift_line, e, n),
             &|e, n| nearest(&road_line, e, n).0,
             ground_id,
+            false,
         )
     });
     // Hand-listed rails: one `barriers::build` for the yellow ones and one for the grey.
@@ -1456,12 +1497,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 Some(a) => crate::edits::clip_ways(ways, a.edits),
                 None => ways,
             };
+            // Only the grey rails take the galvanised texture; yellow paint stays flat.
             barriers::build(
                 &ways,
                 input.bare.unwrap_or(input.ground),
                 &|e, n| clearance(&road_line, &shift_line, e, n),
                 &|e, n| nearest(&road_line, e, n).0,
                 ground_id,
+                !yellow && has_model(barriers::RAIL_MODEL),
             )
         })
         .collect();
@@ -1522,10 +1565,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     });
     let no_props = props::Input::default();
     let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty());
-    let street = input
+    let (street, substituted): (Option<props::Drawn>, Vec<propmodel::Placed>) = input
         .props
         .or(hand_placed.then_some(&no_props))
-        .map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id));
+        .map(|pi| street_props(pi, input, &line, from, &road_line, &shift_line, ground_id))
+        .map_or_else(|| (None, Vec::new()), |(d, s)| (Some(d), s));
     let (mut grass_dropped, mut edit_props) = (0, 0);
     if let (Some(applied), Some(p)) = (input.edits, &street) {
         let placed = crate::edits::specs(applied.edits);
@@ -1535,8 +1579,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         edit_props = p.placed_exact.len();
     }
     let model_props = input.model_props.map(|(models, placed)| {
+        let mut all: Vec<propmodel::Placed> = placed.to_vec();
+        all.extend(substituted.clone());
         let near: Vec<propmodel::Placed> =
-            placed.iter().filter(|p| nearest(&road_line, p.e, p.n).0 <= propmodel::DRAW_REACH).cloned().collect();
+            all.iter().filter(|p| nearest(&road_line, p.e, p.n).0 <= propmodel::DRAW_REACH).cloned().collect();
         propmodel::draw(
             models,
             &near,
@@ -2035,7 +2081,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
     }
     if let Some(f) = &fences {
-        let pieces = [("bpost", FENCE_POST_COLOUR, &f.post[..], 1), ("bsteel", STEEL_COLOUR, &f.steel[..], 0), ("bwire", WIRE_COLOUR, &f.wire[..], 0)];
+        let pieces = [
+            ("bpost", FENCE_POST_COLOUR, &f.post[..], 1),
+            ("bsteel", STEEL_COLOUR, &f.steel[..], 0),
+            ("bwire", WIRE_COLOUR, &f.wire[..], 0),
+        ];
         let mut n = write_flat(
             &pieces,
             BARRIER_DRAW + 100.,
@@ -2176,6 +2226,86 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             control.say(&format!("library model {id} left out: {why}"));
         }
         control.say(&format!("library models: {} placed: {n} triangles, {} collision", m.placed, m.collision.len()));
+    }
+    // The listed rails' and wooden poles' textures from the Sketchfab models, and the sign faces (`--sign-faces`):
+    // textured pieces beside the library models (the geometry is unchanged, so without them nothing changes).
+    let mut tex_pieces: Vec<propmodel::Piece> = Vec::new();
+    let mut tex_credits: Vec<propmodel::Credit> = Vec::new();
+    if let Some((models, _)) = input.model_props {
+        // A subrect of a baked atlas texture (v = 0 at the top) as its own image.
+        let crop = |id: &str, rect: [f32; 4]| -> Option<rbr_btb_writer::textures::Image> {
+            let (w, h, rgba) = models.get(id).ok()?.parts.first()?.texture.clone();
+            let (x0, x1) = ((rect[0] * w as f32) as usize, ((rect[2] * w as f32).ceil() as usize).min(w as usize));
+            let (y0, y1) = ((rect[1] * h as f32) as usize, ((rect[3] * h as f32).ceil() as usize).min(h as usize));
+            if x1 <= x0 || y1 <= y0 {
+                return None;
+            }
+            let mut out = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+            for y in y0..y1 {
+                out.extend_from_slice(&rgba[(y * w as usize + x0) * 4..(y * w as usize + x1) * 4]);
+            }
+            Some((x1 as u32 - x0 as u32, y1 as u32 - y0 as u32, out))
+        };
+        let credit = |id: &str| -> Option<propmodel::Credit> {
+            let m = models.index().get(id)?;
+            Some(propmodel::Credit {
+                id: m.id.clone(),
+                licence: m.licence.clone(),
+                credit: m.credit.clone(),
+                url: m.url.clone(),
+            })
+        };
+        let grey = &listed_rails[0];
+        for (key, tris, rect) in [
+            ("rail_steel", &grey.beam_uv, barriers::RAIL_STEEL_UV),
+            ("rail_wood", &grey.post_uv, barriers::RAIL_WOOD_UV),
+        ] {
+            if tris.is_empty() {
+                continue;
+            }
+            match (crop(barriers::RAIL_MODEL, rect), credit(barriers::RAIL_MODEL)) {
+                (Some(texture), Some(c)) => {
+                    tex_pieces.push(propmodel::Piece {
+                        key: key.into(),
+                        texture,
+                        alpha: false,
+                        triangles: tris.clone(),
+                    });
+                    if !tex_credits.iter().any(|e| e.id == c.id) {
+                        tex_credits.push(c);
+                    }
+                }
+                _ => control.say("warning: the guard rail texture did not bake"),
+            }
+        }
+        if let Some(o) = &overhead {
+            if !o.pole_uv.is_empty() {
+                match (crop(lines::POLE_MODEL, lines::POLE_WOOD_UV), credit(lines::POLE_MODEL)) {
+                    (Some(texture), Some(c)) => {
+                        tex_pieces.push(propmodel::Piece {
+                            key: "pole_wood".into(),
+                            texture,
+                            alpha: false,
+                            triangles: o.pole_uv.clone(),
+                        });
+                        tex_credits.push(c);
+                    }
+                    _ => control.say("warning: the pole texture did not bake"),
+                }
+            }
+        }
+    }
+    if let Some(p) = &street {
+        tex_pieces.extend(p.pieces.clone());
+    }
+    let mut face_codes: Vec<String> =
+        tex_pieces.iter().filter_map(|p| p.key.strip_prefix("signface_").map(str::to_owned)).collect();
+    face_codes.sort();
+    face_codes.dedup();
+    if !tex_pieces.is_empty() {
+        let n = propmodel::write(&tex_pieces, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
+        drawn_triangles += n;
+        control.say(&format!("rail, pole and sign textures: {n} triangles"));
     }
     if let Some(p) = &street {
         let pieces = [
@@ -2379,12 +2509,19 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if let Some(s) = input.s_offset {
         provenance["s_offset"] = serde_json::json!(s);
     }
-    if let Some(m) = model_props.as_ref().filter(|m| !m.credits.is_empty()) {
-        provenance["prop_credits"] = serde_json::json!(m
-            .credits
+    let mut all_credits: Vec<&propmodel::Credit> =
+        model_props.as_ref().map_or_else(Vec::new, |m| m.credits.iter().collect());
+    all_credits.extend(tex_credits.iter());
+    all_credits.sort_by(|a, b| a.id.cmp(&b.id));
+    all_credits.dedup_by(|a, b| a.id == b.id);
+    if !all_credits.is_empty() {
+        provenance["prop_credits"] = serde_json::json!(all_credits
             .iter()
             .map(|c| serde_json::json!({"id": c.id, "licence": c.licence, "credit": c.credit, "url": c.url}))
             .collect::<Vec<_>>());
+    }
+    if !face_codes.is_empty() {
+        provenance["sign_faces"] = serde_json::json!(face_codes);
     }
     if let Some(tint) = road_tint {
         provenance["road_texture_tint"] = serde_json::json!(tint);
@@ -2553,6 +2690,7 @@ mod tests {
             edits: None,
             s_offset: None,
             model_props: None,
+            sign_faces: None,
             side_roads: &[],
             yards: None,
             tracks: &[],
