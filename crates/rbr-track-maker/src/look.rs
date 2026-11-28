@@ -106,8 +106,8 @@ pub struct Look {
 
 /// Leaves where no section says.
 pub const LITTER: f64 = 0.1;
-/// The light gain's steps: sections within one step share a material.
-const GAIN_STEP: f64 = 0.04;
+/// The light gain's steps: sections within one step share a material (fine enough for gains of 0.1: a 0.04 step moved them by a fifth).
+const GAIN_STEP: f64 = 0.01;
 /// Leaf litter's two textures: bare roads and roads under trees.
 const LITTER_LEVELS: [f64; 2] = [0.1, 0.9];
 
@@ -431,10 +431,10 @@ mod tests {
         assert_eq!(look.tint, [1.1, 1., 0.9]);
         assert_eq!(look.markings.len(), 2);
         let (a, b, c) = (look.variant(50.), look.variant(150.), look.variant(300.));
-        assert_eq!(a, (13, 1));
-        assert_eq!(b, (13, 0));
-        assert_eq!(c, (25, 0));
-        assert!((Look::values(a).0 - 0.52).abs() < 1e-9);
+        assert_eq!(a, (50, 1));
+        assert_eq!(b, (52, 0));
+        assert_eq!(c, (100, 0));
+        assert!((Look::values(a).0 - 0.5).abs() < 1e-9);
         assert!(Look::parse(r#"{"markings":[{"kind":"zebra","from":0,"to":1}]}"#).is_err());
         assert!(Look::parse(r#"{"markings":[{"kind":"edge","side":"up","from":0,"to":1}]}"#).is_err());
         assert!(Look::parse(r#"{"markings":[{"kind":"centre","style":"wavy","from":0,"to":1}]}"#).is_err());
