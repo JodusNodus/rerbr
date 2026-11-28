@@ -68,8 +68,8 @@ fn smooth(t: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
-/// The gutters of `runs` beside `line` (the paved width) and its middle's `shift`, on the surface `grid`. `to_arc` maps route
-/// metres to the line's arc lengths; `road_id` is the collision's surface.
+/// The gutters of `runs` beside `line` (the paved width) and its middle's `shift`, on the surface `grid`. `to_arc` maps the
+/// runs' arcs (of the cut's fitted line, converted from route metres) to the line's arc lengths; `road_id` is the collision's surface.
 pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid, road_id: u32) -> Drawn {
     let mut out = Drawn::default();
     for run in runs {

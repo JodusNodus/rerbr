@@ -126,9 +126,9 @@ pub struct Input<'a> {
     pub buildings: Option<&'a buildings::Set>,
     /// OSM walls, fences and guard rails beside the road, `None` for none.
     pub barriers: Option<&'a [osm::Way]>,
-    /// Guard rails listed by route metres (`barriers::rails_from_json`).
+    /// Guard rails of the hand list, as arcs of the cut's fitted line (converted from route metres in `cli`).
     pub rails: &'a [barriers::Rail],
-    /// Pasture fences listed by route metres (`barriers::fences_from_json`).
+    /// Pasture fences of the hand list, as arcs of the cut's fitted line (converted from route metres in `cli`).
     pub fences: &'a [barriers::Fence],
     /// Signs, furniture and chevron boards, `None` for none.
     pub props: Option<&'a props::Input>,
@@ -151,11 +151,12 @@ pub struct Input<'a> {
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
-    /// The road's look from the video (needs `road_texture`) and the route metres of `start`: a long texture of wear and
-    /// leaves, a light gain per section, paint over the marked stretches.
+    /// The road's look from the video (needs `road_texture`) with the offset that maps its ranges onto the course
+    /// (`input.start`, which `cli` also passes as the look's origin after converting its route metres to fitted arcs):
+    /// a long texture of wear and leaves, a light gain per section, paint over the marked stretches.
     pub road_look: Option<(&'a crate::look::Look, f64)>,
-    /// Concrete gutters beside the paved edge by route metres (`gutters`) and the route metres of `start`'s run (as
-    /// `road_look`'s): drawn flush with the road, road surface in the collision, no verge paint beside them.
+    /// Concrete gutters beside the paved edge (as `road_look`'s ranges and origin): drawn flush with the road, road
+    /// surface in the collision, no verge paint beside them.
     pub gutters: Option<(&'a [crate::gutters::Run], f64)>,
     /// The asphalt's raised edge and unevenness (`pavement`); `None` leaves the road as the terrain gives it.
     pub pavement: Option<&'a crate::pavement::Spec>,
@@ -1452,7 +1453,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // The look's road texture spans road::LONG periods; the stubs share it.
     let road_period = road_period * if look.is_some() { f64::from(road::LONG) } else { 1. };
     let ribbon = ribbon_with(&road_line, &shift_line, &grid, road_period, pavement.as_ref());
-    // The look's route metres on the course: its `from`, the route metre of the start line, and the course's start.
+    // The look's ranges on the course: its origin, the build's start and the course's start.
     let to_arc = |route: f64| route - look.map_or(0., |l| l.1) + input.start - from;
     // Each ribbon section's material: (light gain step, leaf level), a section being RIBBON_STEP long.
     let per_section = (if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS } - 1) * 2;

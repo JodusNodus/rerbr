@@ -104,7 +104,7 @@ pub fn rails_from_json(text: &str) -> Result<Vec<Rail>, String> {
         .collect()
 }
 
-/// The stations of the driveline (`points` with `at` its distance, `start` the route metre of `at` 0) between route metres `from`
+/// The stations of the driveline (`points` with `at` its distance, `start` the fitted arc of `at` 0) between fitted arcs `from`
 /// and `to`, each stepped out sideways (right of travel when `right`) until it is `min` m outside the paved strip.
 fn side_line(
     (from, to, right): (f64, f64, bool),
@@ -130,7 +130,7 @@ fn side_line(
         .collect()
 }
 
-/// The rails as guard rail ways: each station of the driveline (`points` with `at` its distance, `from` the route metre of
+/// The rails as guard rail ways: each station of the driveline (`points` with `at` its distance, `from` the fitted arc of
 /// `at` 0) between a rail's ends is stepped out sideways until it is [`RAIL_CLEARANCE`] m outside the paved strip.
 pub fn rail_ways(
     rails: &[Rail],
