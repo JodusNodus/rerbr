@@ -6,7 +6,7 @@ use super::state::{classes, name, Item};
 use super::{bake, Editor, Tool};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke};
 use glam::Vec3;
-use rbr_stage_edits::{Class, Kind, Plate, Shape as SignShape, Symbol, Wrap};
+use rbr_stage_edits::{Class, CoverKind, Ground, Kind, Plate, Shape as SignShape, Symbol, Wrap};
 
 /// The panel's width, points.
 const PANEL: f32 = 260.0;
@@ -17,6 +17,7 @@ const LABELLED: f32 = 60.0;
 /// Points on a removal disc's ring.
 const RING: usize = 32;
 const SELECTED: Color32 = Color32::from_rgb(255, 220, 0);
+const DRAFT: Color32 = Color32::from_rgb(255, 255, 255);
 const REMOVE: Color32 = Color32::from_rgb(230, 40, 40);
 const FRONT: Color32 = Color32::from_rgb(60, 200, 255);
 const MISSING: Color32 = Color32::from_rgb(150, 150, 150);
@@ -63,6 +64,24 @@ fn pick<T: Copy + PartialEq + std::fmt::Debug>(ui: &mut egui::Ui, label: &str, v
     });
 }
 
+/// The height range a new custom height starts from: the kind's own seeding range (`cover::seed`).
+fn default_height(kind: CoverKind) -> [f64; 2] {
+    match kind {
+        CoverKind::Bracken => [0.5, 0.95],
+        CoverKind::Bramble => [0.7, 1.3],
+        CoverKind::Scrub => [1.0, 2.0],
+    }
+}
+
+/// The outline tint of a cover kind: dead bracken brown, bare bramble mauve, leaf-off scrub olive.
+fn cover_colour(kind: CoverKind) -> Color32 {
+    match kind {
+        CoverKind::Bracken => Color32::from_rgb(200, 140, 60),
+        CoverKind::Bramble => Color32::from_rgb(170, 130, 170),
+        CoverKind::Scrub => Color32::from_rgb(120, 170, 70),
+    }
+}
+
 /// One edit's line in the list.
 fn describe(editor: &Editor, item: Item) -> String {
     let edits = &editor.doc.edits;
@@ -102,6 +121,14 @@ fn describe(editor: &Editor, item: Item) -> String {
         Item::Patch(i) => {
             let p = &edits.patches[i];
             format!("patch {:?} {} points", p.ground, p.polygon.len()).to_lowercase()
+        }
+        Item::Cover(i) => {
+            let c = &edits.covers[i];
+            let mut text = format!("cover {:?} d{:.2} {} points", c.kind, c.density, c.polygon.len()).to_lowercase();
+            if let Some([lo, hi]) = c.height {
+                text += &format!(" h{lo:.1}-{hi:.1}");
+            }
+            text
         }
         Item::Fence(i) => {
             let f = &edits.fences[i];
@@ -146,13 +173,36 @@ impl Editor {
             None => ui.monospace("cursor -"),
         };
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.tool, Tool::Select, "Select");
-            ui.selectable_value(&mut self.tool, Tool::Prop, "Place prop");
-            ui.selectable_value(&mut self.tool, Tool::Disc, "Remove disc");
+            for (tool, label) in [
+                (Tool::Select, "Select"),
+                (Tool::Prop, "Place prop"),
+                (Tool::Disc, "Remove disc"),
+                (Tool::Patch, "Patch"),
+                (Tool::Cover, "Cover"),
+            ] {
+                if ui.selectable_label(self.tool == tool, label).clicked() {
+                    self.set_tool(tool);
+                }
+            }
         });
         match self.tool {
-            Tool::Select => _ = ui.label("Click a marker; drag moves it; Delete removes; Q/E turn 15°."),
+            Tool::Select => {
+                _ = ui.label("Click a marker or an area; drag moves, a corner drags; Delete removes; Q/E turn 15°.");
+            }
             Tool::Prop => self.prop_options(ui),
+            Tool::Patch => {
+                pick(
+                    ui,
+                    "ground",
+                    &mut self.patch_ground,
+                    &[Ground::Lawn, Ground::Pasture, Ground::Gravel, Ground::Dirt],
+                );
+                self.draft_ui(ui);
+            }
+            Tool::Cover => {
+                self.cover_defaults(ui);
+                self.draft_ui(ui);
+            }
             Tool::Disc => {
                 ui.add(egui::Slider::new(&mut self.disc_radius, 0.5..=20.0).text("radius m"));
                 for (class, label) in [
@@ -175,6 +225,7 @@ impl Editor {
                 ui.label("Click to place the disc.");
             }
         }
+        self.selection_fields(ui);
         ui.separator();
         ui.horizontal(|ui| {
             if ui.add_enabled(self.doc.can_undo(), egui::Button::new("Undo")).clicked() {
@@ -290,6 +341,90 @@ impl Editor {
         }
     }
 
+    /// The Patch and Cover tools' shared drawing help: the corners so far, Finish and Cancel.
+    fn draft_ui(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            "Click the ground for each corner; click the first corner or press Enter to finish (3 corners at least); Esc cancels.",
+        );
+        let corners = self.draft.as_ref().map_or(0, |d| d.points.len());
+        if corners > 0 {
+            ui.horizontal(|ui| {
+                ui.label(format!("{corners} corners"));
+                if ui.button("Finish").clicked() {
+                    self.finish_draft();
+                }
+                if ui.button("Cancel").clicked() {
+                    self.cancel_draft();
+                }
+            });
+        }
+    }
+
+    /// The Cover tool's defaults for the next cover drawn.
+    fn cover_defaults(&mut self, ui: &mut egui::Ui) {
+        pick(ui, "kind", &mut self.cover_kind, &[CoverKind::Bracken, CoverKind::Bramble, CoverKind::Scrub]);
+        ui.add(egui::Slider::new(&mut self.cover_density, 0.0..=1.0).text("density"));
+        let mut custom = self.cover_height.is_some();
+        let mut ends = self.cover_height.unwrap_or_else(|| default_height(self.cover_kind));
+        Self::height_ui(ui, &mut custom, &mut ends);
+        self.cover_height = custom.then_some(ends);
+    }
+
+    /// The height range widgets: a checkbox for the file's optional `[lo, hi]`, then the two ends.
+    /// Returns whether anything changed.
+    fn height_ui(ui: &mut egui::Ui, custom: &mut bool, ends: &mut [f64; 2]) -> bool {
+        let mut changed = ui.checkbox(custom, "custom height").changed();
+        if *custom {
+            let (mut lo, mut hi) = (ends[0], ends[1]);
+            changed |= ui.add(egui::Slider::new(&mut lo, 0.0..=3.0).text("low m")).changed();
+            changed |= ui.add(egui::Slider::new(&mut hi, 0.0..=3.0).text("high m")).changed();
+            if hi < lo {
+                hi = lo;
+            }
+            (ends[0], ends[1]) = (lo, hi);
+        }
+        changed
+    }
+
+    /// The selected patch's or cover's fields, with one undo step per press.
+    fn selection_fields(&mut self, ui: &mut egui::Ui) {
+        match self.selected {
+            Some(Item::Patch(i)) => {
+                let Some(ground) = self.doc.edits.patches.get(i).map(|p| p.ground) else { return };
+                let prior = self.doc.edits.clone();
+                let mut value = ground;
+                pick(ui, "ground", &mut value, &[Ground::Lawn, Ground::Pasture, Ground::Gravel, Ground::Dirt]);
+                let changed = value != ground;
+                if changed {
+                    self.doc.edits.patches[i].ground = value;
+                }
+                self.field_changed(changed, prior);
+            }
+            Some(Item::Cover(i)) => {
+                let Some(cover) = self.doc.edits.covers.get(i).cloned() else { return };
+                let prior = self.doc.edits.clone();
+                let mut kind = cover.kind;
+                let mut density = cover.density;
+                let mut custom = cover.height.is_some();
+                let mut ends = cover.height.unwrap_or_else(|| default_height(kind));
+                pick(ui, "kind", &mut kind, &[CoverKind::Bracken, CoverKind::Bramble, CoverKind::Scrub]);
+                let mut changed = kind != cover.kind;
+                changed |= ui.add(egui::Slider::new(&mut density, 0.0..=1.0).text("density")).changed();
+                changed |= Self::height_ui(ui, &mut custom, &mut ends);
+                if changed {
+                    if let Some(c) = self.doc.edits.covers.get_mut(i) {
+                        c.kind = kind;
+                        c.density = (density * 100.0).round() / 100.0;
+                        c.height =
+                            custom.then(|| [(ends[0] * 100.0).round() / 100.0, (ends[1] * 100.0).round() / 100.0]);
+                    }
+                }
+                self.field_changed(changed, prior);
+            }
+            _ => self.field_active = false,
+        }
+    }
+
     fn bake_ui(&mut self, ui: &mut egui::Ui) {
         if self.doc.edits.bake.is_empty() {
             ui.label("No bake command: set \"bake\": [program, args...] in the file.");
@@ -339,6 +474,25 @@ impl Editor {
                 _ => self.draw_v2(painter, item, selected),
             }
         }
+        if let Some(selected) = self.selected {
+            if let Some(points) = self.doc.polygon(selected).map(|p| p.to_vec()) {
+                for p in &points {
+                    self.draw_dot(painter, (p[0], p[1]), SELECTED, "");
+                }
+            }
+        }
+        if let Some(draft) = self.draft.clone() {
+            let mut line = draft.points.clone();
+            if let Some((e, n)) = self.cursor_map() {
+                line.push([e, n]);
+            }
+            if line.len() >= 2 {
+                self.draw_ground_line(painter, &line, false, Stroke::new(2.0, DRAFT));
+            }
+            for p in &draft.points {
+                self.draw_dot(painter, (p[0], p[1]), DRAFT, "");
+            }
+        }
         let Some(hit) = self.hover.filter(|_| self.pointer.is_some()) else { return };
         match self.tool {
             Tool::Prop => {
@@ -352,7 +506,7 @@ impl Editor {
                 let colour = REMOVE.gamma_multiply(0.6);
                 self.draw_disc(painter, (e, n), self.disc_radius, &self.disc_classes.clone(), colour);
             }
-            Tool::Select => {}
+            Tool::Patch | Tool::Cover | Tool::Select => {}
         }
     }
 
@@ -391,7 +545,7 @@ impl Editor {
     }
 
     /// The version 2 entries as overlay markers: a building's outline (or a dot where an override looks for one), a
-    /// tree's dot, a hedge's line, a patch's polygon.
+    /// tree's dot, a hedge's line, a patch's or cover's polygon.
     fn draw_v2(&mut self, painter: &Painter, item: Item, selected: bool) {
         let pick = |colour: Color32| if selected { SELECTED } else { colour };
         let stroke = |colour: Color32| Stroke::new(2.0, pick(colour));
@@ -447,6 +601,18 @@ impl Editor {
                 self.draw_ground_line(painter, &p.polygon, true, stroke(blue));
                 if let Some(c) = self.doc.position(item) {
                     self.draw_dot(painter, c, pick(blue), &format!("{:?}", p.ground).to_lowercase());
+                }
+            }
+            Item::Cover(i) => {
+                let c = self.doc.edits.covers[i].clone();
+                let colour = cover_colour(c.kind);
+                self.draw_ground_line(painter, &c.polygon, true, stroke(colour));
+                if let Some(at) = self.doc.position(item) {
+                    let mut text = format!("cover {:?}", c.kind).to_lowercase();
+                    if let Some([lo, hi]) = c.height {
+                        text += &format!(" {lo:.1}-{hi:.1}");
+                    }
+                    self.draw_dot(painter, at, pick(colour), &text);
                 }
             }
             Item::Fence(i) => {

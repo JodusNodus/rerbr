@@ -1,13 +1,13 @@
 //! The edits being made: the file's content with undo and redo, and the operations on it, pure.
 
-use rbr_stage_edits::{Class, Edits, Kind, Prop, Remove};
+use rbr_stage_edits::{Class, Cover, CoverKind, Edits, Ground, Kind, Patch, Prop, Remove};
 
 /// One edit: an index into the props or the removal discs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Prop(usize),
     Remove(usize),
-    /// The version 2 entries (the file's `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`, `fences`, `walls`).
+    /// The version 2 entries (the file's `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`, `covers`, `fences`, `walls`).
     /// The editor shows, selects, moves, copies and deletes them; their fields are the file's to edit.
     Building(usize),
     BuildingAdd(usize),
@@ -15,6 +15,7 @@ pub enum Item {
     TreeAdd(usize),
     Hedge(usize),
     Patch(usize),
+    Cover(usize),
     Fence(usize),
     Wall(usize),
 }
@@ -89,6 +90,35 @@ impl Doc {
         Item::Remove(self.edits.remove.len() - 1)
     }
 
+    /// Places a ground patch; its item.
+    pub fn add_patch(&mut self, polygon: Vec<[f64; 2]>, ground: Ground) -> Item {
+        self.checkpoint();
+        self.edits.patches.push(Patch { polygon, ground });
+        Item::Patch(self.edits.patches.len() - 1)
+    }
+
+    /// Places a ground cover area; its item.
+    pub fn add_cover(
+        &mut self,
+        polygon: Vec<[f64; 2]>,
+        kind: CoverKind,
+        density: f64,
+        height: Option<[f64; 2]>,
+    ) -> Item {
+        self.checkpoint();
+        self.edits.covers.push(Cover { polygon, kind, density, height });
+        Item::Cover(self.edits.covers.len() - 1)
+    }
+
+    /// Records `prior` (the edits before a change the panel just made in place, which egui reports only after) for
+    /// [`Doc::undo`]. Panel fields snapshot the edits before drawing their widgets and pass the snapshot here on the
+    /// first changed frame, so a slider drag is one undo step back to the pre-drag state.
+    pub fn checkpoint_prior(&mut self, prior: Edits) {
+        self.undo.push(prior);
+        self.redo.clear();
+        self.revision += 1;
+    }
+
     /// Adds a copy of `item` moved by `(de, dn)` map metres; its item.
     pub fn duplicate(&mut self, item: Item, (de, dn): (f64, f64)) -> Option<Item> {
         let by = (de, dn);
@@ -116,6 +146,7 @@ impl Doc {
             Item::TreeAdd(_) => copy!(tree_adds, Item::TreeAdd),
             Item::Hedge(_) => copy!(hedges, Item::Hedge),
             Item::Patch(_) => copy!(patches, Item::Patch),
+            Item::Cover(_) => copy!(covers, Item::Cover),
             Item::Fence(_) => copy!(fences, Item::Fence),
             Item::Wall(_) => copy!(walls, Item::Wall),
             Item::Prop(i) => {
@@ -131,8 +162,30 @@ impl Doc {
         }
     }
 
-    /// Moves `item` to the map position (e, n), without a checkpoint (a drag's later moves). A hedge or a patch moves
-    /// whole, its first point (a patch's centre) at the position; a building override's `to` moves with it.
+    /// The polygon points of a patch or a cover, if `item` is one.
+    pub fn polygon(&self, item: Item) -> Option<&[[f64; 2]]> {
+        match item {
+            Item::Patch(i) => self.edits.patches.get(i).map(|p| p.polygon.as_slice()),
+            Item::Cover(i) => self.edits.covers.get(i).map(|c| c.polygon.as_slice()),
+            _ => None,
+        }
+    }
+
+    /// Moves one vertex of a patch or a cover to the map position (e, n), without a checkpoint (a drag's later moves).
+    pub fn move_vertex(&mut self, item: Item, vertex: usize, e: f64, n: f64) {
+        let points = match item {
+            Item::Patch(i) => self.edits.patches.get_mut(i).map(|p| &mut p.polygon),
+            Item::Cover(i) => self.edits.covers.get_mut(i).map(|c| &mut c.polygon),
+            _ => None,
+        };
+        if let Some(p) = points.and_then(|points| points.get_mut(vertex)) {
+            *p = [e, n];
+        }
+        self.revision += 1;
+    }
+
+    /// Moves `item` to the map position (e, n), without a checkpoint (a drag's later moves). A hedge, a patch or a cover
+    /// moves whole, its first point (a patch or cover's centre) at the position; a building override's `to` moves with it.
     pub fn move_to(&mut self, item: Item, e: f64, n: f64) {
         match item {
             Item::Prop(i) => _ = self.edits.props.get_mut(i).map(|p| (p.e, p.n) = (e, n)),
@@ -167,6 +220,7 @@ impl Doc {
             Item::TreeAdd(i) => _ = edits.tree_adds.get_mut(i).map(|t| at(&mut t.e, &mut t.n)),
             Item::Hedge(i) => _ = edits.hedges.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
             Item::Patch(i) => _ = edits.patches.get_mut(i).map(|h| h.polygon.iter_mut().for_each(|p| shift(p, by))),
+            Item::Cover(i) => _ = edits.covers.get_mut(i).map(|h| h.polygon.iter_mut().for_each(|p| shift(p, by))),
             Item::Fence(i) => _ = edits.fences.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
             Item::Wall(i) => _ = edits.walls.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
             Item::Prop(_) | Item::Remove(_) => {}
@@ -208,6 +262,7 @@ impl Doc {
             Item::TreeAdd(i) if i < self.edits.tree_adds.len() => _ = self.edits.tree_adds.remove(i),
             Item::Hedge(i) if i < self.edits.hedges.len() => _ = self.edits.hedges.remove(i),
             Item::Patch(i) if i < self.edits.patches.len() => _ = self.edits.patches.remove(i),
+            Item::Cover(i) if i < self.edits.covers.len() => _ = self.edits.covers.remove(i),
             Item::Fence(i) if i < self.edits.fences.len() => _ = self.edits.fences.remove(i),
             Item::Wall(i) if i < self.edits.walls.len() => _ = self.edits.walls.remove(i),
             _ => {}
@@ -225,6 +280,7 @@ impl Doc {
             Item::TreeAdd(i) => self.edits.tree_adds.get(i).map(|t| (t.e, t.n)),
             Item::Hedge(i) => self.edits.hedges.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
             Item::Patch(i) => self.edits.patches.get(i).and_then(|p| centroid(&p.polygon)),
+            Item::Cover(i) => self.edits.covers.get(i).and_then(|c| centroid(&c.polygon)),
             Item::Fence(i) => self.edits.fences.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
             Item::Wall(i) => self.edits.walls.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
         }
@@ -247,6 +303,7 @@ impl Doc {
             .chain((0..e.tree_adds.len()).map(Item::TreeAdd))
             .chain((0..e.hedges.len()).map(Item::Hedge))
             .chain((0..e.patches.len()).map(Item::Patch))
+            .chain((0..e.covers.len()).map(Item::Cover))
             .chain((0..e.fences.len()).map(Item::Fence))
             .chain((0..e.walls.len()).map(Item::Wall))
     }
@@ -403,7 +460,78 @@ mod tests {
         assert!(doc.undo());
         assert!(doc.has(Item::Fence(0)));
         while doc.undo() {}
-        assert_eq!((doc.edits.fences[0].line[0], doc.edits.walls.len(), doc.edits.walls[0].line[0]), ([0., 0.], 1, [0., 5.]));
+        assert_eq!(
+            (doc.edits.fences[0].line[0], doc.edits.walls.len(), doc.edits.walls[0].line[0]),
+            ([0., 0.], 1, [0., 5.])
+        );
+    }
+
+    #[test]
+    fn covers_add_move_vertex_copy_delete_and_undo_and_survive_a_save() {
+        let mut doc = Doc::new(Edits::new("TM_test"));
+        let cover = doc.add_cover(vec![[0., 0.], [10., 0.], [10., 10.], [0., 10.]], CoverKind::Bracken, 1., None);
+        assert_eq!((cover, doc.edits.covers.len()), (Item::Cover(0), 1));
+        assert_eq!(doc.position(cover), Some((5., 5.)));
+        assert_eq!(doc.polygon(cover).unwrap().len(), 4);
+        // One vertex moves; the rest stay.
+        doc.checkpoint();
+        doc.move_vertex(cover, 2, 12., 8.);
+        assert_eq!(doc.polygon(cover).unwrap()[2], [12., 8.]);
+        assert_eq!(doc.polygon(cover).unwrap()[0], [0., 0.]);
+        // Whole moves keep the shape.
+        doc.move_to(cover, 15., 15.);
+        assert_eq!(doc.position(cover), Some((15., 15.)));
+        assert_eq!(doc.polygon(cover).unwrap()[2], [21.5, 18.5]);
+        // A copy keeps the kind, density and height.
+        doc.edits.covers[0].density = 0.5;
+        doc.edits.covers[0].height = Some([1., 2.]);
+        let copy = doc.duplicate(cover, (0., 4.)).unwrap();
+        assert_eq!(copy, Item::Cover(1));
+        assert_eq!(
+            (doc.edits.covers[1].kind, doc.edits.covers[1].density, doc.edits.covers[1].height),
+            (CoverKind::Bracken, 0.5, Some([1., 2.]))
+        );
+        assert_eq!(doc.edits.covers[1].polygon[0], [9.5, 14.5]);
+        // Saved and loaded again, the cover reads as the track maker writes it.
+        let back = Edits::from_json(&doc.edits.to_json()).unwrap();
+        assert_eq!(back, doc.edits);
+        assert!(back.to_json().contains("\"kind\": \"bracken\""));
+        doc.delete(cover);
+        // The copy shifts down to index 0.
+        assert_eq!(doc.items().collect::<Vec<_>>(), [Item::Cover(0)]);
+        assert_eq!(doc.edits.covers[0].density, 0.5);
+        while doc.undo() {}
+        assert!(doc.edits.covers.is_empty());
+    }
+
+    #[test]
+    fn a_patch_and_a_cover_share_the_polygon_helpers() {
+        let mut doc = Doc::new(Edits::new("TM_test"));
+        let patch = doc.add_patch(vec![[0., 0.], [4., 0.], [4., 4.]], Ground::Dirt);
+        let cover = doc.add_cover(vec![[0., 0.], [4., 0.], [4., 4.]], CoverKind::Scrub, 0.5, Some([1., 2.]));
+        assert_eq!(doc.items().collect::<Vec<_>>(), [patch, cover]);
+        assert_eq!(doc.polygon(patch).unwrap().len(), 3);
+        assert!(doc.polygon(Item::Prop(0)).is_none());
+        doc.move_vertex(patch, 9, 1., 1.);
+        assert_eq!(doc.polygon(patch).unwrap().len(), 3);
+        doc.delete(patch);
+        assert_eq!(doc.items().collect::<Vec<_>>(), [Item::Cover(0)]);
+    }
+
+    #[test]
+    fn panel_fields_undo_to_the_state_before_the_first_change() {
+        let mut doc = Doc::new(Edits::new("TM_test"));
+        let cover = doc.add_cover(vec![[0., 0.], [4., 0.], [4., 4.]], CoverKind::Bracken, 1., None);
+        // The panel snapshots the edits before its widgets, then reports the first changed frame.
+        let prior = doc.edits.clone();
+        doc.edits.covers[0].density = 0.9;
+        doc.checkpoint_prior(prior);
+        // The rest of the drag changes in place, without another checkpoint.
+        doc.edits.covers[0].density = 0.5;
+        doc.revision += 1;
+        assert!(doc.undo());
+        assert_eq!(doc.position(cover), Some((8. / 3., 4. / 3.)));
+        assert_eq!((doc.edits.covers[0].kind, doc.edits.covers[0].density), (CoverKind::Bracken, 1.));
     }
 
     #[test]
