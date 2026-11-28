@@ -356,6 +356,61 @@ pub fn parse_areas(text: &str, seen: &mut HashSet<(char, i64)>) -> Result<Vec<Ar
     Ok(out)
 }
 
+/// Land use around the near ground as rings with a zone code of `landclass` (1 lawn, 2 meadow, 3 farmland, 4 yard),
+/// biggest first.
+pub struct Landuse(Vec<(Vec<[f64; 2]>, u8)>);
+
+impl Landuse {
+    pub fn rings(&self) -> impl Iterator<Item = (&[[f64; 2]], u8)> {
+        self.0.iter().map(|(r, z)| (r.as_slice(), *z))
+    }
+}
+
+/// The zone of an element's tags, `None` for the land use the picture tells better (woods, water, roads).
+fn zone_of(tags: &serde_json::Value) -> Option<u8> {
+    let tag = |k: &str| tags[k].as_str().unwrap_or("");
+    match (tag("landuse"), tag("natural"), tag("leisure")) {
+        ("farmyard", _, _) => Some(4),
+        ("residential" | "village_green" | "recreation_ground" | "cemetery" | "allotments", _, _) => Some(1),
+        (_, _, "garden" | "park" | "playground" | "pitch") => Some(1),
+        ("meadow" | "grass" | "orchard" | "greenfield", _, _) => Some(2),
+        (_, "grassland" | "heath" | "scrub" | "wetland", _) => Some(2),
+        ("farmland", _, _) => Some(3),
+        _ => None,
+    }
+}
+
+/// Land use within `reach` metres of `line` (`landuse_<E>_<N>.json` per square).
+pub fn fetch_landuse(cache: &Path, line: &[[f64; 2]], reach: f64) -> Result<Landuse, String> {
+    let query = |e0: f64, n0: f64, e1: f64, n1: f64| {
+        let b = bbox_of(e0, n0, e1, n1);
+        format!(
+            "[out:json][timeout:180];(way[\"landuse\"~\"^(farmyard|residential|village_green|recreation_ground|cemetery|allotments|meadow|grass|orchard|greenfield|farmland)$\"]({b});relation[\"landuse\"~\"^(farmyard|residential|village_green|recreation_ground|cemetery|allotments|meadow|grass|orchard|greenfield|farmland)$\"]({b});way[\"leisure\"~\"^(garden|park|playground|pitch)$\"]({b});way[\"natural\"~\"^(grassland|heath|scrub|wetland)$\"]({b}););out geom;"
+        )
+    };
+    let mut seen = HashSet::new();
+    let mut out: Vec<(Vec<[f64; 2]>, u8)> = Vec::new();
+    for text in squares(cache, line, reach, "landuse", query)? {
+        let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("overpass json: {e}"))?;
+        for el in json["elements"].as_array().ok_or("overpass: no elements")? {
+            let kind = el["type"].as_str().unwrap_or("?").chars().next().unwrap_or('?');
+            let Some(zone) = zone_of(&el["tags"]) else { continue };
+            if !seen.insert((kind, el["id"].as_i64().unwrap_or(0))) {
+                continue;
+            }
+            if kind == 'w' {
+                out.extend(ring_of(&el["geometry"]).map(|r| (r, zone)));
+            } else {
+                for m in el["members"].as_array().into_iter().flatten().filter(|m| m["role"] == "outer") {
+                    out.extend(ring_of(&m["geometry"]).map(|r| (r, zone)));
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| area(&b.0).total_cmp(&area(&a.0)));
+    Ok(Landuse(out))
+}
+
 fn bbox_of(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
     let corners = [[e0, n0], [e0, n1], [e1, n0], [e1, n1]].map(|[e, n]| geo::from_lambert(e, n));
     let range = |k: usize| corners.iter().map(|c| c[k]).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));

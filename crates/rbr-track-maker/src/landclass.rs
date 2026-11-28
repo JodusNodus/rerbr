@@ -1,0 +1,436 @@
+//! The near ground's land classes (`--ground-class DIR`): meadow, crop or stubble, ploughed soil, lawn and yard, one
+//! byte a metre over the near tiles, from OSM land use (lawn, meadow, farmland, farmyard) where it speaks, else from the
+//! orthophoto's colour averaged over a few metres (the picture is a classifier here, not the look). Each class is a
+//! tiling photo of the pack (`detail`) the near ground blends per vertex; the orthophoto keeps its low-frequency
+//! colour ([`soften`]). The woods' floor, banks and rock faces stay the slope and canopy weights `detail` has; the GPU
+//! grass's cover map takes its grass from the classes (`meadow`).
+use std::collections::HashMap;
+
+/// Metres a class texel covers, the near tile's side in texels.
+pub const TEXEL: f64 = 1.;
+const SIDE: usize = 128;
+/// The open ground's classes, in the order of [`Class`] as an index.
+pub const OPEN: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Class {
+    Meadow = 0,
+    Crop = 1,
+    Plough = 2,
+    Lawn = 3,
+    Yard = 4,
+}
+
+const CLASSES: [Class; OPEN] = [Class::Meadow, Class::Crop, Class::Plough, Class::Lawn, Class::Yard];
+/// Texels with no class (under the paved strip and its margin): the verge classes' own, taken as meadow.
+const NONE: u8 = 255;
+
+/// What the OSM zone under a texel says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Zone {
+    Lawn = 1,
+    Meadow = 2,
+    Farm = 3,
+    Yard = 4,
+    /// A hand patch of bare soil.
+    Soil = 5,
+}
+
+/// The class of ground this colour (raw orthophoto, summer, display RGB averaged over a few metres) is.
+pub fn from_colour([r, g, b]: [f32; 3]) -> Class {
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    let sat = (most - least) / most.max(1.);
+    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if sat < 0.09 && (80. ..210.).contains(&luma) {
+        Class::Yard
+    } else if g >= r * 1.04 && g >= b * 1.12 {
+        Class::Meadow
+    } else if r >= g * 1.03 && luma < 140. {
+        Class::Plough
+    } else {
+        Class::Crop
+    }
+}
+
+/// The class a texel takes from its zone and its picture.
+fn decide(zone: Option<Zone>, colour: Class) -> Class {
+    match (zone, colour) {
+        (Some(Zone::Yard), _) => Class::Yard,
+        (Some(Zone::Soil), _) => Class::Plough,
+        (Some(Zone::Lawn), Class::Yard) => Class::Yard,
+        (Some(Zone::Lawn), _) => Class::Lawn,
+        (Some(Zone::Meadow), Class::Yard) => Class::Meadow,
+        (Some(Zone::Meadow), _) => Class::Meadow,
+        (Some(Zone::Farm), Class::Yard) => Class::Crop,
+        _ => colour,
+    }
+}
+
+struct Tile {
+    colour: Vec<u8>,
+    zone: Vec<u8>,
+    class: Vec<u8>,
+}
+
+/// The class map over the near tiles (cells of [`SIDE`] metres on world multiples).
+pub struct Map {
+    tiles: HashMap<(i64, i64), Tile>,
+}
+
+impl Map {
+    pub fn new() -> Map {
+        Map { tiles: HashMap::new() }
+    }
+
+    /// Adds the near tile `cell` from its picture (`w` x `h` RGBA rows from the north over the `side` metres square at
+    /// `corner`, the tile plus its margin). Pixels whose centre `blocked` says are the paved strip's are left out.
+    pub fn add(
+        &mut self,
+        cell: (i64, i64),
+        rgba: &[u8],
+        w: u32,
+        corner: [f64; 2],
+        side: f64,
+        blocked: &dyn Fn(f64, f64) -> bool,
+    ) {
+        let per_pixel = side / f64::from(w);
+        let origin = [cell.0 as f64 * SIDE as f64, cell.1 as f64 * SIDE as f64];
+        // The picture's mean colour per texel over the tile and a margin of 3 texels, excluding shade and the strip.
+        let reach = 3i64;
+        let n = SIDE as i64 + 2 * reach;
+        let mut sum = vec![[0f32; 4]; (n * n) as usize];
+        for py in 0..(rgba.len() / 4 / w as usize) {
+            let north = corner[1] + side - (py as f64 + 0.5) * per_pixel;
+            let ty = ((north - origin[1]) / TEXEL).floor() as i64 + reach;
+            if !(0..n).contains(&ty) {
+                continue;
+            }
+            for px in 0..w as usize {
+                let east = corner[0] + (px as f64 + 0.5) * per_pixel;
+                let tx = ((east - origin[0]) / TEXEL).floor() as i64 + reach;
+                if !(0..n).contains(&tx) {
+                    continue;
+                }
+                let i = (py * w as usize + px) * 4;
+                let c = [f32::from(rgba[i]), f32::from(rgba[i + 1]), f32::from(rgba[i + 2])];
+                let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                if luma < 45. || blocked(east, north) {
+                    continue;
+                }
+                let s = &mut sum[(ty * n + tx) as usize];
+                for k in 0..3 {
+                    s[k] += c[k];
+                }
+                s[3] += 1.;
+            }
+        }
+        let tile = self.tiles.entry(cell).or_insert_with(|| Tile {
+            colour: vec![NONE; SIDE * SIDE],
+            zone: vec![0; SIDE * SIDE],
+            class: vec![NONE; SIDE * SIDE],
+        });
+        for ty in 0..SIDE as i64 {
+            for tx in 0..SIDE as i64 {
+                // Window of 7 x 7 texels, a few metres.
+                let mut acc = [0f32; 4];
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
+                        let s = sum[((ty + reach + dy) * n + tx + reach + dx) as usize];
+                        for k in 0..4 {
+                            acc[k] += s[k];
+                        }
+                    }
+                }
+                if acc[3] >= 8. {
+                    let colour = from_colour([acc[0] / acc[3], acc[1] / acc[3], acc[2] / acc[3]]);
+                    tile.colour[(ty as usize) * SIDE + tx as usize] = colour as u8;
+                }
+            }
+        }
+    }
+
+    /// Paints OSM `zones` (biggest first, so the smallest wins) over the tiles they cross.
+    pub fn zones<'a>(&mut self, rings: impl Iterator<Item = (&'a [[f64; 2]], u8)>) {
+        for (ring, zone) in rings {
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in ring {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            let (cx0, cx1) = ((lo[0] / SIDE as f64).floor() as i64, (hi[0] / SIDE as f64).floor() as i64);
+            let (cy0, cy1) = ((lo[1] / SIDE as f64).floor() as i64, (hi[1] / SIDE as f64).floor() as i64);
+            for cy in cy0..=cy1 {
+                for cx in cx0..=cx1 {
+                    let Some(tile) = self.tiles.get_mut(&(cx, cy)) else { continue };
+                    let origin = [cx as f64 * SIDE as f64, cy as f64 * SIDE as f64];
+                    for ty in 0..SIDE {
+                        let y = origin[1] + (ty as f64 + 0.5) * TEXEL;
+                        if y < lo[1] || y > hi[1] {
+                            continue;
+                        }
+                        // Crossings of the ring with this row.
+                        let mut xs: Vec<f64> = Vec::new();
+                        let mut j = ring.len() - 1;
+                        for i in 0..ring.len() {
+                            let (a, b) = (ring[i], ring[j]);
+                            if (a[1] > y) != (b[1] > y) {
+                                xs.push((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]);
+                            }
+                            j = i;
+                        }
+                        xs.sort_by(|a, b| a.total_cmp(b));
+                        for pair in xs.chunks_exact(2) {
+                            let t0 = ((pair[0] - origin[0]) / TEXEL - 0.5).ceil().max(0.) as usize;
+                            let t1 = (((pair[1] - origin[0]) / TEXEL - 0.5).floor() + 1.).clamp(0., SIDE as f64) as usize;
+                            for tx in t0..t1 {
+                                tile.zone[ty * SIDE + tx] = zone;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Settles every texel's class from its zone and its picture. `level` says how near the paved strip a point is
+    /// ([`Strip::level`]): within 0.6 m of its edge a texel has no class (the verge, which takes meadow's photo and
+    /// grass), within 2 m a yard the picture finds without OSM's say-so is the road's shoulder, so meadow.
+    pub fn settle(&mut self, level: &dyn Fn(f64, f64) -> u8) {
+        for (cell, tile) in &mut self.tiles {
+            let origin = [cell.0 as f64 * SIDE as f64, cell.1 as f64 * SIDE as f64];
+            for ty in 0..SIDE {
+                for tx in 0..SIDE {
+                    let at = ty * SIDE + tx;
+                    let (x, y) = (origin[0] + (tx as f64 + 0.5) * TEXEL, origin[1] + (ty as f64 + 0.5) * TEXEL);
+                    let zone = match tile.zone[at] {
+                        1 => Some(Zone::Lawn),
+                        2 => Some(Zone::Meadow),
+                        3 => Some(Zone::Farm),
+                        4 => Some(Zone::Yard),
+                        5 => Some(Zone::Soil),
+                        _ => None,
+                    };
+                    let colour = match tile.colour[at] {
+                        NONE => Class::Meadow,
+                        c => CLASSES[c as usize],
+                    };
+                    let near = level(x, y);
+                    let mut class = decide(zone, colour);
+                    if near >= 1 && class == Class::Yard && zone != Some(Zone::Yard) {
+                        class = Class::Meadow;
+                    }
+                    tile.class[at] = if near >= 2 { NONE } else { class as u8 };
+                }
+            }
+        }
+    }
+
+    /// The class at `(x, y)`, `None` where unclassed.
+    pub fn class(&self, x: f64, y: f64) -> Option<Class> {
+        let (tx, ty) = ((x / TEXEL).floor() as i64, (y / TEXEL).floor() as i64);
+        let tile = self.tiles.get(&(tx.div_euclid(SIDE as i64), ty.div_euclid(SIDE as i64)))?;
+        match tile.class[ty.rem_euclid(SIDE as i64) as usize * SIDE + tx.rem_euclid(SIDE as i64) as usize] {
+            NONE => None,
+            c => Some(CLASSES[c as usize]),
+        }
+    }
+
+    /// The classes' shares around `(x, y)` over a tent of 2 m: unclassed texels count as meadow, a point off the map as
+    /// meadow whole. Softens the borders to the width of the vertices' blend.
+    pub fn shares(&self, x: f64, y: f64) -> [f32; OPEN] {
+        let mut out = [0f32; OPEN];
+        let mut total = 0.;
+        for dy in -2i32..=2 {
+            for dx in -2i32..=2 {
+                let w = (3 - dx.abs()) as f32 * (3 - dy.abs()) as f32;
+                let (px, py) = (x + f64::from(dx) * TEXEL, y + f64::from(dy) * TEXEL);
+                let tx = (px / TEXEL).floor() as i64;
+                let ty = (py / TEXEL).floor() as i64;
+                if !self.tiles.contains_key(&(tx.div_euclid(SIDE as i64), ty.div_euclid(SIDE as i64))) {
+                    continue;
+                }
+                out[self.class(px, py).unwrap_or(Class::Meadow) as usize] += w;
+                total += w;
+            }
+        }
+        if total == 0. {
+            out[0] = 1.;
+        } else {
+            out.iter_mut().for_each(|v| *v /= total);
+        }
+        out
+    }
+
+    /// Whether `class` is where GPU grass grows at `(x, y)`: meadow, lawn and crop, and the verge (unclassed) beside the
+    /// strip.
+    pub fn grows(&self, x: f64, y: f64) -> bool {
+        match self.class(x, y) {
+            None => true,
+            Some(c) => matches!(c, Class::Meadow | Class::Lawn | Class::Crop),
+        }
+    }
+
+    /// The colour factors (RGB) the picture takes at `(x, y)` from its class: the summer photograph's pale lime meadow
+    /// goes to a November olive, the others a little less. Unclassed (the verge) is meadow.
+    pub fn tint(&self, x: f64, y: f64) -> [f32; 3] {
+        match self.class(x, y).unwrap_or(Class::Meadow) {
+            Class::Meadow => [0.84, 0.86, 0.72],
+            Class::Lawn => [0.9, 0.92, 0.78],
+            Class::Crop => [0.92, 0.9, 0.82],
+            Class::Plough => [0.92, 0.87, 0.82],
+            Class::Yard => [0.94, 0.93, 0.9],
+        }
+    }
+
+    /// The map as an RGB picture of the tile `cell` for inspection (one pixel a texel, row 0 north).
+    pub fn picture(&self, cell: (i64, i64)) -> Option<Vec<u8>> {
+        let tile = self.tiles.get(&cell)?;
+        let colours: [[u8; 3]; OPEN] = [[60, 160, 60], [220, 200, 90], [150, 90, 50], [130, 230, 130], [180, 180, 190]];
+        let mut out = Vec::with_capacity(SIDE * SIDE * 3);
+        for ty in (0..SIDE).rev() {
+            for tx in 0..SIDE {
+                match tile.class[ty * SIDE + tx] {
+                    NONE => out.extend([0u8, 0, 0]),
+                    c => out.extend(colours[c as usize]),
+                }
+            }
+        }
+        Some(out)
+    }
+}
+
+impl Default for Map {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+
+/// The ground within a margin of the paved strip, on a grid of 0.25 m: its edge band and its shoulder.
+pub struct Strip {
+    cells: HashMap<(i32, i32), u8>,
+}
+
+/// Grid of the strip's cells, metres.
+const GRID: f64 = 0.25;
+/// Metres from the strip's edge of its edge band and of its shoulder.
+const EDGE: f64 = 0.6;
+const SHOULDER: f64 = 2.;
+/// Within this of the paved edge a point is on the strip: no grass.
+const ON: f64 = 0.15;
+
+impl Strip {
+    pub fn new(stations: &[crate::verge::Station]) -> Strip {
+        let mut cells = HashMap::new();
+        for st in stations {
+            let mut t = -(st.right + SHOULDER);
+            while t <= st.left + SHOULDER {
+                let out = if t < -st.right { -st.right - t } else if t > st.left { t - st.left } else { 0. };
+                let level = if out <= ON { 3 } else if out <= EDGE { 2 } else { 1 };
+                // Along the road too, over the half step to either neighbour, so no gap opens between stations.
+                let mut a = -crate::verge::STEP / 2.;
+                while a <= crate::verge::STEP / 2. {
+                    let (e, n) = (
+                        st.centre[0] + st.normal[0] * t - st.normal[1] * a,
+                        st.centre[1] + st.normal[1] * t + st.normal[0] * a,
+                    );
+                    let key = ((e / GRID).floor() as i32, (n / GRID).floor() as i32);
+                    let v = cells.entry(key).or_insert(0u8);
+                    *v = (*v).max(level);
+                    a += GRID * 0.5;
+                }
+                t += GRID * 0.5;
+            }
+        }
+        Strip { cells }
+    }
+
+    /// 3 on the strip (to 0.15 m past its edge), 2 within 0.6 m of it, 1 within 2 m, else 0.
+    pub fn level(&self, x: f64, y: f64) -> u8 {
+        self.cells.get(&((x / GRID).floor() as i32, (y / GRID).floor() as i32)).copied().unwrap_or(0)
+    }
+}
+
+/// The picture's high frequency kept over open ground (the rest is the low-pass colour): the photos carry the detail.
+const KEEP: f32 = 0.3;
+
+/// Takes the `w` x `h` picture's detail down: each open pixel (`level` 0) becomes its colour's low pass over a radius of
+/// `radius` pixels (a box over the open pixels) plus [`KEEP`] of its own deviation; the shoulder and the strip's edge band
+/// (levels 1 and 2, where the photograph shows the road's pale gravel edge) take the mean of the open ground within three
+/// times the radius; the strip itself (3) stays.
+pub fn soften(rgba: &mut [u8], w: usize, h: usize, radius: usize, level: &dyn Fn(usize, usize) -> u8) {
+    // Box sums by integral images over open pixels.
+    let mut integral = vec![[0f32; 4]; (w + 1) * (h + 1)];
+    for y in 0..h {
+        let mut row = [0f32; 4];
+        for x in 0..w {
+            if level(x, y) == 0 {
+                let i = (y * w + x) * 4;
+                for k in 0..3 {
+                    row[k] += f32::from(rgba[i + k]);
+                }
+                row[3] += 1.;
+            }
+            let above = integral[y * (w + 1) + x + 1];
+            integral[(y + 1) * (w + 1) + x + 1] = [0, 1, 2, 3].map(|k| above[k] + row[k]);
+        }
+    }
+    let src = rgba.to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            let near = level(x, y);
+            if near >= 3 {
+                continue;
+            }
+            let (r, keep) = if near == 0 { (radius, KEEP) } else { (3 * radius, 0.) };
+            let (x0, x1, y0, y1) = (x.saturating_sub(r), (x + r + 1).min(w), y.saturating_sub(r), (y + r + 1).min(h));
+            let at = |yy: usize, xx: usize| integral[yy * (w + 1) + xx];
+            let s = [0, 1, 2, 3].map(|k| at(y1, x1)[k] - at(y0, x1)[k] - at(y1, x0)[k] + at(y0, x0)[k]);
+            if s[3] < 1. {
+                continue;
+            }
+            let i = (y * w + x) * 4;
+            for k in 0..3 {
+                let mean = s[k] / s[3];
+                rgba[i + k] = (mean + keep * (f32::from(src[i + k]) - mean)).clamp(0., 255.).round() as u8;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_name_their_class() {
+        assert_eq!(from_colour([80., 110., 60.]), Class::Meadow);
+        assert_eq!(from_colour([120., 90., 70.]), Class::Plough);
+        assert_eq!(from_colour([170., 150., 100.]), Class::Crop);
+        assert_eq!(from_colour([140., 140., 142.]), Class::Yard);
+    }
+
+    #[test]
+    fn a_zone_decides_between_classes_the_picture_cannot() {
+        assert_eq!(decide(Some(Zone::Lawn), Class::Plough), Class::Lawn);
+        assert_eq!(decide(Some(Zone::Meadow), Class::Plough), Class::Meadow);
+        assert_eq!(decide(Some(Zone::Farm), Class::Yard), Class::Crop);
+        assert_eq!(decide(Some(Zone::Yard), Class::Meadow), Class::Yard);
+        assert_eq!(decide(None, Class::Plough), Class::Plough);
+    }
+
+    #[test]
+    fn softening_keeps_the_mean_and_cuts_the_spread() {
+        let mut rgba = Vec::new();
+        for i in 0..64 {
+            let v = if i % 2 == 0 { 40u8 } else { 120 };
+            rgba.extend([v, v, v, 255]);
+        }
+        soften(&mut rgba, 8, 8, 2, &|_, _| 0);
+        let vals: Vec<u8> = rgba.chunks(4).map(|p| p[0]).collect();
+        assert!(vals.iter().all(|v| (55..105).contains(v)), "{vals:?}");
+    }
+}

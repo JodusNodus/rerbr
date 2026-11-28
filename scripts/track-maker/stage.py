@@ -29,6 +29,7 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
     woods = os.environ.get("RBR_WOODS_DETAIL", f"{HOME}/rerbr-tracks/assets/polyhaven-ground-look")
     surf_ground = os.environ.get("RBR_SURF_GROUND", f"{HOME}/rerbr-tracks/assets/surf-ground")
     surf_woods = os.environ.get("RBR_SURF_WOODS", f"{HOME}/rerbr-tracks/assets/surf-woods")
+    ground_class = os.environ.get("RBR_GROUND_CLASS", f"{HOME}/rerbr-tracks/assets/ground-class")
     out = ["--route", path(d, s["route"]), "--cache", path(d, s.get("cache", "cache")), "--name", s["name"], "--replace"]
     lo, hi = piece or (s["from"], s["to"])
     out += ["--from", str(lo), "--to", str(hi)]
@@ -66,6 +67,9 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
         elif key in ("ground_detail", "woods_detail"):
             if value:
                 out += [flag, polyhaven if key == "ground_detail" else woods]
+        elif key == "ground_class":
+            if value:
+                out += [flag, ground_class]
         elif key in ("surf_ground", "surf_woods"):
             if value:
                 out += [flag, surf_ground if key == "surf_ground" else surf_woods]

@@ -264,9 +264,178 @@ pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64) -> Corner
     Corners { uv, weights: [[w(share * (1. - face)), w(litter), w(face)]; 3] }
 }
 
+/// Like [`gain_texture`], with the gain's `strength` and the share `chroma` of the photo's colour variation it keeps
+/// (0: the luminance's gain on every channel): the land-class photos carry a little of their own mottling.
+pub(crate) fn class_gain(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u8>, String> {
+    let file = crate::road::find_diffuse(dir)?;
+    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let (w, h, mut rgba) =
+        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+    let n = (rgba.len() / 4).max(1) as f32;
+    let mut mean = [0f32; 3];
+    for t in rgba.chunks_exact(4) {
+        for k in 0..3 {
+            mean[k] += f32::from(t[k]) / n;
+        }
+    }
+    let mean_luma = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2];
+    for t in rgba.chunks_exact_mut(4) {
+        let luma = 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]);
+        let grey = 1. + strength * (luma / mean_luma.max(1.) - 1.);
+        for k in 0..3 {
+            let own = 1. + strength * (f32::from(t[k]) / mean[k].max(1.) - 1.);
+            let gain = grey + chroma * (own - grey);
+            t[k] = (gain * 0.5 * 255.).clamp(0., 255.).round() as u8;
+        }
+        t[3] = 255;
+    }
+    Ok(rbr_btb_writer::textures::encode(false, w, h, rgba))
+}
+
+/// The land-class photos (`--ground-class`): the pack's folder, the gain's strength and chroma, and the metres each tiles
+/// over (all divide the layers' period of 15 m), in the order of `landclass::Class`.
+const CLASS_PHOTOS: [(&str, f32, f32, f64); crate::landclass::OPEN] = [
+    ("meadow", 3.2, 0.7, 1.5),
+    ("crop", 2.4, 0.7, 1.5),
+    ("plough", 2.0, 0.5, 3.),
+    ("lawn", 3.2, 0.7, 1.25),
+    ("yard", 2.4, 0.6, 1.25),
+];
+/// Pool entries after the open classes: litter, rock, face.
+pub const POOL: usize = crate::landclass::OPEN + 3;
+
+/// The pool's textures by name and the metres each tiles over: the five land classes, then litter, rock and face.
+pub struct Pool {
+    pub names: [String; POOL],
+    pub metres: [f64; POOL],
+    /// Whether the litter and face photos are the woods', else they stand for the rock.
+    pub woods: bool,
+}
+
+impl Pool {
+    /// Stores the pack's photos in `bank` beside the base layers' `names`.
+    pub fn put(dir: &Path, names: &Names, bank: &mut TextureZip) -> Result<Pool, String> {
+        let mut list: Vec<String> = Vec::new();
+        let mut metres: Vec<f64> = Vec::new();
+        for (folder, strength, chroma, m) in CLASS_PHOTOS {
+            list.push(bank.put(class_gain(&dir.join(folder), strength, chroma)?, "dds")?);
+            metres.push(m);
+        }
+        let (litter, face) = names.woods.clone().unwrap_or_else(|| (names.rock.clone(), names.rock.clone()));
+        let woods = names.woods.is_some();
+        list.extend([litter, names.rock.clone(), face]);
+        metres.extend([if woods { LITTER.1 } else { ROCK.1 }, ROCK.1, if woods { FACE.1 } else { ROCK.1 }]);
+        Ok(Pool { names: list.try_into().map_err(|_| "pool")?, metres: metres.try_into().map_err(|_| "pool")?, woods })
+    }
+
+    /// The layers of a tile over `diffuse` whose four slots hold these pool entries.
+    pub fn layers(&self, diffuse: &str, slots: [usize; 4]) -> Layers {
+        Layers {
+            diffuse: diffuse.to_owned(),
+            mask: String::new(),
+            details: slots.map(|c| self.names[c].clone()),
+            scale: slots.map(|c| [(1. / self.metres[c]) as f32; 2]),
+            magic: 2.,
+            world: None,
+            uv: true,
+            blend: None,
+        }
+    }
+}
+
+/// A near ground triangle's layer coordinates and its corners' shares of the pool's entries.
+pub struct ClassCorners {
+    pub uv: [[f32; 2]; 3],
+    pub shares: [[f32; POOL]; 3],
+}
+
+/// The corners' coordinates (as [`corners`]) and pool shares: the slope's rock and the LiDAR face and the woods' litter
+/// as [`corners`] chains them, the rest split by the corners' land-class `open` shares.
+pub fn class_corners(
+    t: &Triangle,
+    origin: [f64; 2],
+    rock: f64,
+    litter: [f64; 3],
+    open: [[f32; crate::landclass::OPEN]; 3],
+) -> ClassCorners {
+    let uv = corners(t, origin, rock, 0.).uv;
+    let n = t.normal();
+    let slope = n[2].abs().clamp(0., 1.).acos().to_degrees();
+    let face = if slope >= ROCK_MIN { rock } else { 0. };
+    let share = rock_share(n[2]).max(face);
+    let shares = std::array::from_fn(|k| {
+        let w1 = litter[k] * (1. - face);
+        let w0 = share * (1. - face);
+        let p_litter = (1. - face) * w1;
+        let p_rock = (1. - face) * (1. - w1) * w0;
+        let p_open = ((1. - face) * (1. - w1) * (1. - w0)) as f32;
+        let mut p = [0f32; POOL];
+        for c in 0..crate::landclass::OPEN {
+            p[c] = p_open * open[k][c];
+        }
+        p[crate::landclass::OPEN] = p_litter as f32;
+        p[crate::landclass::OPEN + 1] = p_rock as f32;
+        p[crate::landclass::OPEN + 2] = face as f32;
+        p
+    });
+    ClassCorners { uv, shares }
+}
+
+/// The four pool entries a tile draws, from the sum of its corners' shares: litter, rock and face when they are over 3 %
+/// of it, then the land classes by share; unused slots repeat the first.
+pub fn slots(tally: &[f32; POOL]) -> [usize; 4] {
+    let total: f32 = tally.iter().sum::<f32>().max(1e-6);
+    let mut chosen: Vec<usize> = (crate::landclass::OPEN..POOL).filter(|&c| tally[c] > 0.03 * total).collect();
+    let mut open: Vec<usize> = (0..crate::landclass::OPEN).filter(|&c| tally[c] > 0.).collect();
+    open.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
+    // The structural classes keep their slot; a tile of many classes drops the smallest open ones.
+    chosen.truncate(3);
+    for c in open {
+        if chosen.len() < 4 {
+            chosen.push(c);
+        }
+    }
+    // The biggest class first (it takes what the others leave).
+    chosen.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
+    let first = chosen.first().copied().unwrap_or(0);
+    let mut out = [first; 4];
+    out[..chosen.len()].copy_from_slice(&chosen);
+    out
+}
+
+/// The vertex weights of `slots` for these corner `shares`: the classes not in a slot go to the first.
+pub fn class_weights(shares: &[f32; POOL], slots: [usize; 4]) -> [u8; 3] {
+    let mut q = [0f32; 4];
+    let mut used = [false; POOL];
+    for (i, &c) in slots.iter().enumerate() {
+        if !used[c] {
+            used[c] = true;
+            q[i] = shares[c];
+        }
+    }
+    q[0] += (1. - q.iter().sum::<f32>()).max(0.);
+    let rem = 1. - q[3];
+    let w1 = if rem > 1e-6 { q[2] / rem } else { 0. };
+    let rem2 = rem - q[2];
+    let w0 = if rem2 > 1e-6 { q[1] / rem2 } else { 0. };
+    [w0, w1, q[3]].map(|v| (v.clamp(0., 1.) * 255.).round() as u8)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slots_keep_structure_and_the_biggest_open_class() {
+        // meadow 5, plough 3, yard 1, lawn 0.5, rock 2 (litter 0)
+        let t = [5., 0., 3., 0.5, 1., 0., 2., 0.];
+        let s = slots(&t);
+        assert_eq!(s[0], 0);
+        assert!(s.contains(&6) && s.contains(&2));
+        // Weights sum back: the shares of the chosen slots plus the leftover to the first.
+        let w = class_weights(&[0.5, 0., 0.2, 0., 0., 0., 0.3, 0.], s);
+        assert!(w.iter().any(|&v| v > 0));
+    }
 
     #[test]
     fn rock_takes_over_on_steep_faces_only() {

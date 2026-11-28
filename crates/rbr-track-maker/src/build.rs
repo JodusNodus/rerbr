@@ -18,6 +18,7 @@ use crate::bridge::Bridge;
 use crate::buildings;
 use crate::deck;
 use crate::detail;
+use crate::landclass;
 use crate::leaffall;
 use crate::lines;
 use crate::litter;
@@ -172,6 +173,10 @@ pub struct Input<'a> {
     /// `ReRbrGrass=1`, a cover map and a November atlas go in the textures ([`crate::meadow`]) and the renderer's GPU grass
     /// grows on them. Without it the stage's files are byte-identical.
     pub grass_fx: Option<&'a str>,
+    /// The land-class photo pack (`--ground-class DIR`: `meadow`, `crop`, `plough`, `lawn`, `yard`; needs `ground_detail`) and
+    /// the OSM land use that names the classes where it speaks ([`crate::landclass`]). Without the pack nothing changes.
+    pub ground_class: Option<&'a Path>,
+    pub landuse: Option<&'a crate::osm::Landuse>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
     /// Utility poles, pylons and their wires from the LiDAR, `None` for none.
@@ -1306,6 +1311,55 @@ fn write_flat(
     Ok(written)
 }
 
+/// A hand patch kind's name, flat colour, triangles, pool photo and whether grass grows on it.
+type ClassPatch<'a> = (&'a str, [f32; 4], &'a [Triangle], usize, bool);
+
+/// One hand ground patch kind on its land class's photo: the flat `colour` under the pool's photo `class`, tiled on the
+/// world's metres, with GPU grass where it grows.
+#[allow(clippy::too_many_arguments)]
+fn write_class_patch(
+    pool: &detail::Pool,
+    (label, colour, triangles, class, grass): ClassPatch,
+    reach: f64,
+    (size, aligned, origin, detail_origin): (f64, [f64; 2], [f64; 2], [f64; 2]),
+    objects: &mut Objects,
+    bank: &mut TextureZip,
+    sections: &mut String,
+    names: &mut Vec<String>,
+) -> Result<usize, String> {
+    if triangles.is_empty() {
+        return Ok(0);
+    }
+    let texture = bank.put(textures::flat(colour), "dds")?;
+    let name = format!("tm\\{label}");
+    let extras = materials::Extras {
+        layers: Some(pool.layers(&texture, [class; 4])),
+        grass: if grass { rbr_btb::scene::Grass::Grows(0) } else { rbr_btb::scene::Grass::None },
+        ..Default::default()
+    };
+    materials::section_with(sections, &name, &texture, false, &extras);
+    names.push(name.clone());
+    let mut cells = BTreeMap::<(i64, i64), Builder>::new();
+    for t in triangles {
+        let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
+        let uv = t.pos.map(|p| [(p[0] - detail_origin[0]) as f32, (p[1] - detail_origin[1]) as f32]);
+        let corners = Corners { uv, weights: [[0; 3]; 3] };
+        cells.entry((cell(0), cell(1))).or_insert_with(|| Builder::shaded(DETAIL_PERIOD as f32)).add(
+            t,
+            Some(&corners),
+            origin,
+            true,
+        );
+    }
+    let entries = format!("LODIn=0\nLODOut={reach}\nVisible=1\nShadowCaster=0\nCollisionModel=-1\n");
+    let mut written = 0;
+    for builder in cells.values() {
+        mesh(objects, builder, &name, "identity", &entries)?;
+        written += builder.triangles.len();
+    }
+    Ok(written)
+}
+
 fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
     let control = &options.control;
     let Course { mut line, start, finish, from, origin } = Course::new(&input.line, input.start, input.finish, false);
@@ -1842,6 +1896,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         _ => None,
     };
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
+    // The land classes (`--ground-class`): the paved strip's neighbourhood, the class map and the pool of photos.
+    let class_strip = input
+        .ground_class
+        .filter(|_| detail.is_some() && input.ground_image.is_some())
+        .map(|_| landclass::Strip::new(&verge::stations(&road_line, &shift_line)));
     // Under a bridge the drawn ground is the valley, not the causeway the collision holds.
     let open = |triangles: &[Triangle]| -> Option<Vec<Triangle>> {
         let bare = input.bare.filter(|_| !input.bridges.is_empty())?;
@@ -1910,6 +1969,87 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (1, 1, vista.iter()),
         (1, 2, far_ring.iter()),
     ]);
+    let mut classes: Option<landclass::Map> = None;
+    let mut class_slots = HashMap::<(i64, i64), [usize; 4]>::new();
+    let class_corners = |t: &Triangle, map: &landclass::Map| {
+        let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
+        let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
+        let litter = t.pos.map(|p| match &crowns {
+            Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => f64::from(c.coverage(p[0], p[1], bank::GROW)),
+            _ => 0.,
+        });
+        let open = t.pos.map(|p| map.shares(p[0], p[1]));
+        detail::class_corners(t, detail_origin, rock, litter, open)
+    };
+    if let (Some(strip), Some((image, _))) = (&class_strip, input.ground_image) {
+        let size = rings(options.near_per_pixel)[0].0;
+        let (side, margin) = image_rect(0, options.near_per_pixel);
+        let pixels = (side / rings(options.near_per_pixel)[0].1) as u32;
+        let mut cells = std::collections::BTreeSet::new();
+        for (material, ring, triangles) in drawn.iter().map(|(m, r, it)| (*m, *r, it.clone())) {
+            if material == 1 && ring == 0 {
+                for t in triangles {
+                    let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
+                    cells.insert((cell(0), cell(1)));
+                }
+            }
+        }
+        let mut map = landclass::Map::new();
+        for cell in &cells {
+            let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
+            if let Some((w, _, rgba)) = image(corner, side, pixels) {
+                map.add(*cell, &rgba, w, corner, side, &|x, y| strip.level(x, y) >= 1);
+            }
+        }
+        if let Some(land) = input.landuse {
+            map.zones(land.rings());
+        }
+        // The hand ground patches name their ground: gravel is a yard, dirt bare soil, lawn and pasture grass.
+        if let Some(a) = input.edits {
+            let rings: Vec<(&[[f64; 2]], u8)> = a
+                .edits
+                .patches
+                .iter()
+                .filter(|p| p.polygon.len() >= 3)
+                .map(|p| {
+                    let zone = match p.ground {
+                        rbr_stage_edits::Ground::Gravel => 4,
+                        rbr_stage_edits::Ground::Dirt => 5,
+                        rbr_stage_edits::Ground::Lawn => 1,
+                        rbr_stage_edits::Ground::Pasture => 2,
+                    };
+                    (p.polygon.as_slice(), zone)
+                })
+                .collect();
+            map.zones(rings.into_iter());
+        }
+        map.settle(&|x, y| strip.level(x, y));
+        if let Ok(dir) = std::env::var("RBR_CLASS_DUMP") {
+            for cell in &cells {
+                if let Some(rgb) = map.picture(*cell) {
+                    let _ = std::fs::write(format!("{dir}/class_{}_{}.rgb", cell.0, cell.1), rgb);
+                }
+            }
+        }
+        // Each tile's four photos from the sum of its corners' shares.
+        let mut tallies = HashMap::<(i64, i64), [f32; detail::POOL]>::new();
+        for (material, ring, triangles) in drawn.iter().map(|(m, r, it)| (*m, *r, it.clone())) {
+            if material == 1 && ring == 0 {
+                for t in triangles {
+                    let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
+                    let c = class_corners(t, &map);
+                    let tally = tallies.entry((cell(0), cell(1))).or_insert([0.; detail::POOL]);
+                    for corner in &c.shares {
+                        for (v, s) in tally.iter_mut().zip(corner) {
+                            *v += s;
+                        }
+                    }
+                }
+            }
+        }
+        class_slots = tallies.into_iter().map(|(cell, tally)| (cell, detail::slots(&tally))).collect();
+        classes = Some(map);
+    }
     for (material, ring, triangles) in drawn {
         let size = rings(options.near_per_pixel)[ring].0;
         for t in triangles {
@@ -1925,7 +2065,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 } else {
                     0.
                 };
-                corners = Some(detail::corners(&t, detail_origin, rock, litter));
+                corners = Some(match (&classes, class_slots.get(&cell)) {
+                    (Some(map), Some(slots)) => {
+                        let c = class_corners(&t, map);
+                        Corners { uv: c.uv, weights: c.shares.map(|s| detail::class_weights(&s, *slots)) }
+                    }
+                    _ => detail::corners(&t, detail_origin, rock, litter),
+                });
             }
             // A bridge deck's stone tiles over its own faces' metres.
             if material == 2 && input.ground_detail.is_some() {
@@ -2103,6 +2249,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         Some(d) => Some(d.put(&mut bank)?),
         None => None,
     };
+    let pool = match (input.ground_class, &detail_names, &classes) {
+        (Some(dir), Some(names), Some(_)) => Some(detail::Pool::put(dir, names, &mut bank)?),
+        _ => None,
+    };
     let mut ground_images = 0;
     // The verge painted along the drawn road's edges (the near ring's photos only).
     let mut verge_stations = input.road_texture.map(|_| verge::stations(&road_line, &shift_line)).unwrap_or_default();
@@ -2144,6 +2294,26 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     grade(&mut rgba);
                 }
                 if *ring == 0 {
+                    if let Some(strip) = class_strip.as_ref().filter(|_| classes.is_some()) {
+                        // The picture keeps its low-frequency colour; the class photos carry the detail.
+                        let per_pixel = side / f64::from(w);
+                        landclass::soften(&mut rgba, w as usize, h as usize, 5, &|px, py| {
+                            let e = corner[0] + (px as f64 + 0.5) * per_pixel;
+                            let n = corner[1] + side - (py as f64 + 0.5) * per_pixel;
+                            strip.level(e, n)
+                        });
+                    }
+                    if let Some(map) = &classes {
+                        let per_pixel = side / f64::from(w);
+                        for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+                            let e = corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel;
+                            let n = corner[1] + side - ((i / w as usize) as f64 + 0.5) * per_pixel;
+                            let f = map.tint(e, n);
+                            for k in 0..3 {
+                                p[k] = (f32::from(p[k]) * f[k]).round().min(255.) as u8;
+                            }
+                        }
+                    }
                     if let Some(crowns) = &crowns {
                         crowns.paint(&mut rgba, w, h, corner, side);
                     }
@@ -2156,12 +2326,24 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
                     if let Some(meadow) = meadow.as_mut() {
                         let own = tile_square(*ring, options.near_per_pixel, *cell);
-                        meadow.paint(&rgba, w, h, corner, side, own, wood.as_deref());
+                        meadow.paint(
+                            &rgba,
+                            w,
+                            h,
+                            corner,
+                            side,
+                            own,
+                            wood.as_deref(),
+                            classes.as_ref().zip(class_strip.as_ref()),
+                        );
                     }
                 }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
                 own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
                 let layers = match (&detail_names, *ring) {
+                    (Some(_), 0) if pool.is_some() && class_slots.contains_key(cell) => {
+                        pool.as_ref().map(|p| p.layers(&texture, class_slots[cell]))
+                    }
                     (Some(names), 0) => Some(detail::layers(&texture, names)),
                     _ => None,
                 };
@@ -2557,6 +2739,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("hlawn", crate::edits::patch_colour(rbr_stage_edits::Ground::Lawn), &lawn[..], 0),
             ("hpasture", crate::edits::patch_colour(rbr_stage_edits::Ground::Pasture), &pasture_cover[..], 0),
         ];
+        // With the land-class photos the loose and grass patches take their class's photo (and, grass ones, GPU grass).
+        let class_patches: [ClassPatch; 4] = [
+            ("hgravel", [0.14, 0.13, 0.115, 1.], &gravel[..], 4, false),
+            ("hdirt", [0.075, 0.055, 0.04, 1.], &dirt[..], 2, false),
+            ("hlawn", [0.062, 0.082, 0.036, 1.], &lawn[..], 3, true),
+            ("hpasture", [0.07, 0.088, 0.038, 1.], &pasture_cover[..], 0, true),
+        ];
+        let pieces: Vec<_> = pieces
+            .into_iter()
+            .filter(|p| pool.is_none() || !class_patches.iter().any(|c| p.0 == c.0))
+            .collect();
         let mut n = write_flat(
             &pieces,
             BARRIER_DRAW + 100.,
@@ -2568,6 +2761,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &mut sections,
             &mut names,
         )?;
+        if let Some(pool) = &pool {
+            for (name, colour, triangles, class, grass) in class_patches {
+                n += write_class_patch(
+                    pool,
+                    (name, colour, triangles, class, grass),
+                    BARRIER_DRAW + 100.,
+                    (size, aligned, origin, detail_origin),
+                    &mut objects,
+                    &mut bank,
+                    &mut sections,
+                    &mut names,
+                )?;
+            }
+        }
         if !hand.stone.is_empty() {
             let hwalls;
             let hwalls = match input.photo_pack() {
@@ -3176,6 +3383,8 @@ mod tests {
             far_grade: None,
             air: None,
             grass_fx: None,
+            ground_class: None,
+            landuse: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
