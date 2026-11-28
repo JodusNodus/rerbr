@@ -539,8 +539,8 @@ impl Detail {
             [Facade::RenderWhite, Facade::RenderCream][pick as usize % 2]
         } else {
             match pick % 8 {
-                0 | 1 | 5 => Facade::Schist,
-                2 | 6 => Facade::StoneBrick,
+                0 | 1 | 5 | 6 => Facade::Schist,
+                2 => Facade::StoneBrick,
                 3 => Facade::RenderWhite,
                 4 => Facade::RenderCream,
                 _ if k > 0. => Facade::SlateHung,
@@ -1362,7 +1362,7 @@ fn swatch(i: usize) -> [f32; 2] {
 /// The detail swatches' colours: red-brick surrounds, green ground-floor shutters on brick and render houses,
 /// red-brown ones on red-surround stone houses (muted: the render roughly doubles the albedo under our light).
 const DETAIL_SWATCHES: [(usize, [u8; 3]); 3] = [
-    (SWATCH_SURROUND_RED, [112, 58, 44]),
+    (SWATCH_SURROUND_RED, [96, 50, 38]),
     (SWATCH_SHUTTER_GREEN, [64, 74, 60]),
     (SWATCH_SHUTTER_RED, [110, 56, 44]),
 ];
@@ -2161,7 +2161,7 @@ mod tests {
         assert_eq!((w, h), (w2, h2));
         let (x, y) = (SWATCH_SURROUND_RED % 16 * SWATCH as usize, SWATCH_SURROUND_RED / 16 * SWATCH as usize);
         let o = (y * w as usize + x) * 4;
-        assert_eq!(&rgba[o..o + 3], &[112, 58, 44]);
+        assert_eq!(&rgba[o..o + 3], &[96, 50, 38]);
         // Every other swatch is the default's: the default build stays byte-identical.
         let mut changed = 0;
         for i in 0..256usize {
