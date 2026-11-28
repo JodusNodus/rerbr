@@ -1434,8 +1434,10 @@ mod tests {
             r#"{"fences":[{"from":10,"to":40,"side":"left"},{"from":200,"to":300,"side":"right"}]}"#,
         )
         .unwrap();
-        let mut runs = crate::gutters::parse(r#"{"gutters":[{"from":10,"to":40,"side":"left"},{"from":200,"to":300,"side":"right"}]}"#)
-            .unwrap();
+        let mut runs = crate::gutters::parse(
+            r#"{"gutters":[{"from":10,"to":40,"side":"left"},{"from":200,"to":300,"side":"right"}]}"#,
+        )
+        .unwrap();
         let mut look = crate::look::Look::parse(
             r#"{"sections":[{"from":10,"to":40,"gain":0.5}],"markings":[{"kind":"edge","from":10,"to":40}],"damp":[{"from":10,"to":40,"strength":0.5}]}"#,
         )
@@ -1462,14 +1464,10 @@ mod tests {
         // A straight cut is the identity.
         let straight = Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]);
         let to_arc = |s: f64| route_to_arc(&straight, &straight, s);
-        let mut rails = barriers::rails_from_json(
-            r#"{"guardrails":[{"from":10,"to":40,"side":"right"}]}"#,
-        )
-        .unwrap();
+        let mut rails = barriers::rails_from_json(r#"{"guardrails":[{"from":10,"to":40,"side":"right"}]}"#).unwrap();
         let mut fences = barriers::fences_from_json(r#"{"fences":[{"from":10,"to":40,"side":"left"}]}"#).unwrap();
         let mut runs = crate::gutters::parse(r#"{"gutters":[{"from":10,"to":40,"side":"left"}]}"#).unwrap();
-        let mut look =
-            crate::look::Look::parse(r#"{"sections":[{"from":10,"to":40,"gain":0.5}]}"#).unwrap();
+        let mut look = crate::look::Look::parse(r#"{"sections":[{"from":10,"to":40,"gain":0.5}]}"#).unwrap();
         hand_lists_to_arc(&to_arc, 0., straight.length(), &mut rails, &mut fences, Some(&mut runs), Some(&mut look));
         assert_eq!((rails[0].from, rails[0].to), (10., 40.));
         assert_eq!((fences[0].from, fences[0].to), (10., 40.));

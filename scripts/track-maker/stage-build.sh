@@ -5,8 +5,8 @@
 #
 # Rebuilds the release binary first (cargo build --release -p rbr-track-maker), then runs `rbr-track-maker build` with the
 # flags stage.py makes of stage.json, into the player's tracks folder, logging to STAGE_DIR/logs/. --piece builds only that
-# route stretch under --name (never the stage's own name; the full stage's hand lists apply at its driveline s when it is built,
-# as segment.sh does). --print prints the command and stops. Extra flags come last and win. RBR_SCOPE, if set, is a command
+# route stretch under --name (never the stage's own name; the piece takes the full stage's driveline s when it is built
+# with --full-stage, as segment.sh does). --print prints the command and stops. Extra flags come last and win. RBR_SCOPE, if set, is a command
 # prefix for cargo and the build (for example "systemd-run --user --scope --quiet -p MemoryMax=10G --").
 set -euo pipefail
 
