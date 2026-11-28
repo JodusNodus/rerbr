@@ -461,11 +461,15 @@ const NEAT_ROWS: [(f32, f32, &[f32]); 5] = [
     (0.10, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
     (0.0, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
 ];
-/// The tree-set's rows: the same domes and clumps in smaller copies, so the showcase bushes' dense views leave
-/// transparent margins instead of filling the card edge to edge (a box silhouette). Only the tree-set path uses these.
-fn ts_rows(rows: &Rows) -> Vec<(f32, f32, &[f32])> {
-    rows.iter().map(|&(lift, _, centres)| (lift, 0.32, centres)).collect()
+/// The tree-set's rows: the same domes and clumps in smaller copies pulled toward the middle, so the showcase
+/// bushes' dense views leave transparent margins instead of filling the card edge to edge (a box silhouette).
+/// Only the tree-set path uses these.
+fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
+    rows.iter().map(|&(lift, _, centres)| (lift, 0.32, centres.iter().map(|c| c * 0.8).collect())).collect()
 }
+/// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
+/// change alone would restore the old bake.
+const TS_COMPOSE: u32 = 1;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -530,6 +534,8 @@ const FERN_LOOK: Look = Look { twigs: 0, ..BOX };
 /// a flat-topped wall), still without twigs. Only the tree-set path uses it.
 const TS_FERN_LOOK: Look =
     Look { jitter: 0.16, size: 0.3, gaps: 0.15, low_gaps: 0., twigs: 0, tint: [1.; 3], block: false };
+/// The tree-set's bracken litter: the same ragged clump with the hedge's bare twigs. Only the tree-set path uses it.
+const TS_BRACKEN_LOOK: Look = Look { twigs: 45, ..TS_FERN_LOOK };
 
 /// The shaggy hedges of November: the look and the colour (gain on each channel, luma kept) of a `#shag*` tag.
 fn shag(tag: &str) -> Option<Look> {
@@ -1984,6 +1990,9 @@ impl TreeSet {
             (&self.bramble, ShrubClass::Shag, "bramble"),
             (&self.scrub, ShrubClass::Shag, "scrub"),
         ];
+        // The shaggy hedges' ragged composition for the showcase bushes' dense views (plain entries are leafy
+        // bushes, not sparse twigs); base entries keep their own looks.
+        let plain_look = shag("shag").unwrap_or(BOX);
         for (entries, class, cls) in classes {
             for e in entries {
                 debug_assert_eq!(e.class, class);
@@ -1996,14 +2005,27 @@ impl TreeSet {
                     ShrubClass::Bracken | ShrubClass::Fern => &BRACKEN_ROWS,
                     ShrubClass::Neat => &NEAT_ROWS,
                 };
-                let rows = ts_rows(rows);
-                let look = if class == ShrubClass::Fern { &TS_FERN_LOOK } else { &shag(&e.tag).unwrap_or(BOX) };
+                let scaled = ts_rows(rows);
+                let rows: Vec<(f32, f32, &[f32])> =
+                    scaled.iter().map(|(lift, share, c)| (*lift, *share, c.as_slice())).collect();
+                // Showcase views are dense enough to refill small holes (the bleed fills them): gappy compositions
+                // leave copy-sized holes, like the set's own sparse views do. Trimmed boxes stay solid.
+                let mut look = match class {
+                    // Showcase bushes bake dense walls: leafy entries take the shaggy hedges' ragged composition.
+                    ShrubClass::Plain => plain_look,
+                    ShrubClass::Fern => TS_FERN_LOOK,
+                    ShrubClass::Bracken => TS_BRACKEN_LOOK,
+                    _ => shag(&e.tag).unwrap_or(BOX),
+                };
+                if !look.block {
+                    look.gaps = look.gaps.max(0.3);
+                }
                 let name = bush_name(&key, &e.tag);
                 let bush_key = format!("{name}#ts{cls}");
                 let started = std::time::Instant::now();
                 let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z)?;
                 let grade = e.grade.unwrap_or_else(|| (set.grade)(&key, &e.tag));
-                let stamp = format!("{} shrub{cls}{} upz{} grade{grade:?}", cache_key(&path)?, e.tag, e.up_z);
+                let stamp = format!("{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE}", cache_key(&path)?, e.tag, e.up_z);
                 if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
                     models.add(Kind::Shrub, &name, desaturated(p));
                     continue;
@@ -2011,7 +2033,7 @@ impl TreeSet {
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
                     .ok_or_else(|| format!("{} has no extent", path.display()))?;
                 let name = bush_name(&key, &e.tag);
-                let p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, look, log)?;
+                let p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, &look, log)?;
                 models.add(Kind::Shrub, &name, desaturated(p));
             }
         }
