@@ -163,7 +163,7 @@ fn atlas(key: &str) -> Image {
 
 /// The prototype of `key` (cards only): a unit tall card of 1 m at a size of 1 and `radius` 1 across 0.5 m.
 pub fn prototype(key: &str) -> Prototype {
-    Prototype { atlas: atlas(key), radius: 1., low: 0., high: 1., width: 0.5, height: 1., span: 1., parts: Vec::new() }
+    Prototype { atlas: atlas(key), radius: 1., low: 0., high: 1., width: 0.5, height: 1., span: 1., parts: Vec::new(), lod: Default::default() }
 }
 
 /// What the placement knows about the stage.
@@ -371,7 +371,7 @@ fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
 pub fn strip_prototype(key: &str) -> Prototype {
     let atlas =
         if key == "sgreen" { strip_atlas(GREEN, STRAW, 0.95, 0x31) } else { strip_atlas(STRAW, GREEN, 0.5, 0x47) };
-    Prototype { atlas, radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: Vec::new() }
+    Prototype { atlas, radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: Vec::new(), lod: Default::default() }
 }
 
 /// The strips along the stations' two edges: three staggered rows a side at their own offsets and heights, with breaks.

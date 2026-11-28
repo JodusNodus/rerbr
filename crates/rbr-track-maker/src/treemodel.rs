@@ -30,6 +30,9 @@ pub struct Method {
     pub shade: f32,
     /// Keep the source's foliage geometry (decimated to [`MESH_FOLIAGE`] triangles) instead of voxel quads.
     pub mesh: bool,
+    /// A reduced copy of the mesh method's model ([`Method::REDUCED`]): this share of the triangles the mesh method keeps,
+    /// the foliage quads that stay grown to cover the ones dropped. 0 is the full model.
+    pub share: f32,
 }
 
 impl Method {
@@ -41,6 +44,7 @@ impl Method {
         bark: false,
         shade: 0.,
         mesh: false,
+        share: 0.,
     };
     /// Bark texture and denser overlapping quads with an inner shade.
     pub const DETAILED: Self = Self {
@@ -50,6 +54,7 @@ impl Method {
         bark: true,
         shade: 0.35,
         mesh: false,
+        share: 0.,
     };
     /// The source's own geometry: decimated solids with bark, decimated leaf cards with their cut-outs.
     pub const MESH: Self = Self {
@@ -59,8 +64,16 @@ impl Method {
         bark: true,
         shade: 0.,
         mesh: true,
+        share: 0.,
     };
+    /// The mesh model at [`REDUCED_SHARE`] of its triangles, for the middle distance (100-300 m).
+    pub const REDUCED: Self = Self { share: REDUCED_SHARE, ..Self::MESH };
 }
+
+/// The reduced mesh keeps this share of the full mesh's triangles, per part kind (trunk, foliage).
+pub const REDUCED_SHARE: f32 = 0.12;
+/// The most a kept foliage quad grows (about its centre) to cover the dropped ones.
+const REDUCED_GROWTH: f32 = 2.2;
 
 /// Voxels of foliage that get a pair of crossed quads (4 triangles) each.
 pub const FOLIAGE_CLUSTERS: usize = 600;
@@ -120,14 +133,26 @@ pub fn reduce_with(parts: &[SourcePart], width: f64, height: f64, method: Method
     let foliage: Vec<usize> = (0..parts.len()).filter(|&i| samplers[i].cut_out()).collect();
     let mut out = Vec::new();
     if method.bark {
-        if let Some(p) = trunk_textured(parts, &solid, scale, method.trunk_triangles) {
+        let budget = if method.share > 0. {
+            let all: usize = solid.iter().map(|&i| parts[i].indices.len() / 3).sum();
+            (all.min(method.trunk_triangles) as f32 * method.share) as usize
+        } else {
+            method.trunk_triangles
+        };
+        if let Some(p) = trunk_textured(parts, &solid, scale, budget, method.share > 0.) {
             out.push(p);
         }
     } else if let Some(p) = trunk(parts, &solid, scale) {
         out.push(p);
     }
     if method.mesh {
-        if let Some(p) = mesh_foliage(parts, &foliage, MESH_FOLIAGE) {
+        let foliage_budget = if method.share > 0. {
+            let all: usize = foliage.iter().map(|&i| parts[i].indices.len() / 3).sum();
+            (all.min(MESH_FOLIAGE) as f32 * method.share) as usize
+        } else {
+            MESH_FOLIAGE
+        };
+        if let Some(p) = mesh_foliage(parts, &foliage, foliage_budget, method.share) {
             out.push(p);
         }
     } else if let Some(p) = foliage_quads(parts, &samplers, &foliage, scale, method) {
@@ -257,7 +282,13 @@ const PART_FLOOR: usize = 64;
 /// The solid parts as one mesh of about `budget` triangles with the source's shape and bark: each part thinned by
 /// vertex clustering on its own (the budget shared by triangle count, so twigs do not coarsen the trunk), its texture
 /// downscaled into one atlas tile whose UVs the merged vertices take. Twigs stay twigs instead of joining one flat lump.
-fn trunk_textured(parts: &[SourcePart], solid: &[usize], scale: V3, budget: usize) -> Option<ModelPart> {
+fn trunk_textured(
+    parts: &[SourcePart],
+    solid: &[usize],
+    scale: V3,
+    budget: usize,
+    reduced: bool,
+) -> Option<ModelPart> {
     if solid.is_empty() {
         return None;
     }
@@ -320,7 +351,11 @@ fn trunk_textured(parts: &[SourcePart], solid: &[usize], scale: V3, budget: usiz
     let rows = (tiles.len() as u32).div_ceil(cols).max(1);
     let (mut positions, mut normals, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (n, &pi) in solid.iter().enumerate() {
-        let share = (budget * (parts[pi].indices.len() / 3) / total.max(1)).max(PART_FLOOR).min(budget);
+        let mut share = (budget * (parts[pi].indices.len() / 3) / total.max(1)).max(PART_FLOOR).min(budget);
+        if reduced {
+            // A reduced trunk keeps the budget's share, not the floor of every twig part.
+            share = (budget * (parts[pi].indices.len() / 3) / total.max(1)).max(8);
+        }
         let (sums, tris) = cluster_part(pi, share);
         let (col, row) = tiles[n];
         let mut used = HashMap::<u32, u16>::new();
@@ -388,7 +423,7 @@ fn bark_atlas(parts: &[SourcePart], solid: &[usize]) -> ((u32, u32, Vec<u8>), Ve
 /// part keeps a hash share of its quads (two triangles kept or dropped together, so cards stay whole), with the part's
 /// texture downscaled into one atlas tile whose UVs the kept vertices take. Orientation, alpha cut-outs and normals are
 /// the source's own, so the crown reads as 3D from the moving camera instead of flat voxel pictures.
-fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize) -> Option<ModelPart> {
+fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize, reduced: f32) -> Option<ModelPart> {
     if foliage.is_empty() {
         return None;
     }
@@ -407,8 +442,11 @@ fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize) -> Optio
             continue;
         }
         // This part's share of the budget, keeping small parts whole.
-        let share = ((budget as u64 * tris as u64 / total.max(1) as u64) as usize).clamp(128, budget).min(tris);
+        let floor = if reduced > 0. { 8 } else { 128 };
+        let share = ((budget as u64 * tris as u64 / total.max(1) as u64) as usize).clamp(floor, budget.max(floor)).min(tris);
         let fraction = share as f64 / tris as f64;
+        // A reduced model's kept quads grow to cover the dropped ones.
+        let grow = if reduced > 0. { (1. / fraction as f32).sqrt().min(REDUCED_GROWTH) } else { 1. };
         let (col, row) = tiles[n];
         let mut used = HashMap::<u32, u16>::new();
         // Quads (two triangles) kept or dropped together where the count allows; the last odd triangle alone.
@@ -421,7 +459,29 @@ fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize) -> Optio
             let take = (tris - tri_at).min(2);
             let keep = fraction >= 1.
                 || (hash(((pi as u64) << 32) | (tri_at / 2) as u64) >> 16 & 0xFFFF) as f64 / 65_536. < fraction;
-            if keep {
+            if keep && grow > 1. {
+                // The quad's own vertices, grown about its centre.
+                let quad = &part.indices[tri_at * 3..(tri_at + take) * 3];
+                let mut own = HashMap::<u16, u16>::new();
+                let mut ids: Vec<u16> = quad.to_vec();
+                ids.sort_unstable();
+                ids.dedup();
+                let mut centre = [0f32; 3];
+                for &i in &ids {
+                    (0..3).for_each(|k| centre[k] += part.positions[i as usize][k] / ids.len() as f32);
+                }
+                for &i in quad {
+                    let v = *own.entry(i).or_insert_with(|| {
+                        let p = part.positions[i as usize];
+                        positions.push([0, 1, 2].map(|k| centre[k] + (p[k] - centre[k]) * grow));
+                        normals.push(part.normals[i as usize]);
+                        let uv = part.uvs[i as usize];
+                        uvs.push([(col as f32 + uv[0]) / cols as f32, (row as f32 + uv[1]) / rows as f32]);
+                        (positions.len() - 1) as u16
+                    });
+                    indices.push(v);
+                }
+            } else if keep {
                 for t in tri_at..tri_at + take {
                     for &i in &part.indices[t * 3..t * 3 + 3] {
                         let v = *used.entry(i as u32).or_insert_with(|| {
@@ -804,6 +864,20 @@ mod tests {
         let src = &tree()[0];
         assert!(f.positions.iter().all(|p| src.positions.contains(p)));
         assert!(f.texture.2.chunks_exact(4).any(|t| t[3] == 255));
+    }
+
+    #[test]
+    fn the_reduced_mesh_keeps_a_share_of_the_triangles_and_grows_the_quads_it_keeps() {
+        let (full, reduced) =
+            (reduce_with(&tree(), 2., 10., Method::MESH), reduce_with(&tree(), 2., 10., Method::REDUCED));
+        assert_eq!(reduced.len(), full.len());
+        let (all, kept) = (triangles(&full), triangles(&reduced));
+        assert!(kept > 0 && (kept as f32) < 0.3 * all as f32, "{kept} of {all}");
+        // The foliage's quads are 0.05 across in the source; the kept ones are bigger, every index in range.
+        let f = reduced.last().unwrap();
+        assert!(f.indices.iter().all(|&i| (i as usize) < f.positions.len()));
+        let width = f.positions[1][0] - f.positions[0][0];
+        assert!(width > 0.05 * 1.5, "{width}");
     }
 
     #[test]
