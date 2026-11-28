@@ -1,0 +1,607 @@
+//! The diagnostic road's paved strip fitted jointly from every layer: the LiDAR's ground returns (asphalt is
+//! darker in the laser's intensity, and flat across), the SPW orthophoto (asphalt is grey, the verge green; trusted only
+//! where the LiDAR sees no canopy over it) and OSM's centre line (a soft pull on the strip's middle). Every [`STATION`]
+//! each pair of edges across the line is scored by the layers, and one path of edges over the whole road is chosen
+//! (dynamic programming) that best agrees with them while its edges move little from station to station: a yard, a
+//! drive or a shoulder that reads as asphalt for a few tens of metres costs more to reach than it gains, where
+//! [`crate::paved::strip`]'s station-by-station dark run takes it (Chevron 3.8 km: the right edge 2-5 m into a yard).
+//! The result is the same [`Strip`]s [`crate::paved::extents`] smooths.
+use crate::lidar;
+use crate::ortho;
+use crate::osmroads::Sample;
+use crate::paved::{Cloud, Strip};
+use crate::profile::STATION;
+use rbr_btb_writer::road::Line;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// Cross-sections reach this far either side of the line, in bins of [`ACROSS`], metres.
+const REACH: f64 = 8.;
+const ACROSS: f64 = 0.25;
+const BINS: usize = (2. * REACH / ACROSS) as usize + 1;
+/// A section pools the LiDAR returns this far along either side of its station, and each bin those within [`BIN`] of
+/// its centre; a bin's level needs [`MIN_RETURNS`].
+const ALONG: f64 = 3.;
+const BIN: f64 = 0.375;
+const MIN_RETURNS: usize = 3;
+/// The intensity levels' spread (the [`HIGH`] quantile less the [`LOW`]) must reach this for the LiDAR to count at a
+/// station (asphalt about 800-950, grass 1100-1250 at Chevron).
+const CONTRAST: f64 = 180.;
+const LOW: f64 = 0.15;
+const HIGH: f64 = 0.85;
+/// The orthophoto is sampled every [`ORTHO_STEP`] along [`ORTHO_ALONG`] either side of the station; its asphalt
+/// scores must spread this far to count.
+const ORTHO_ALONG: f64 = 2.;
+const ORTHO_STEP: f64 = 0.5;
+const ORTHO_CONTRAST: f64 = 0.4;
+/// High-vegetation returns in a bin's metre square (and the next ones along) over which the photo shows canopy there.
+const CANOPY: u32 = 3;
+/// Weights of the layers' bin scores, each in -1..1 (asphalt-like positive): LiDAR intensity, photo, flatness.
+const W_LIDAR: f64 = 1.;
+const W_ORTHO: f64 = 0.8;
+const W_FLAT: f64 = 0.3;
+/// Cross-slope (over 1 m) up to which a bin is flat, and from which it is a bank (-1 x [`W_FLAT`]).
+const FLAT: f64 = 0.08;
+const BANK: f64 = 0.25;
+/// The strip is between these widths, metres.
+const NARROWEST: f64 = 2.5;
+const WIDEST: f64 = 9.;
+/// OSM's pull on the strip's middle: `OSM_WEIGHT` x (miss / `OSM_SIGMA`)^2, at most `CAP`; the width's towards
+/// [`USUAL_WIDTH`] and the middle's towards the line likewise.
+const OSM_WEIGHT: f64 = 2.;
+const OSM_SIGMA: f64 = 1.5;
+const USUAL_WIDTH: f64 = 5.2;
+const WIDTH_WEIGHT: f64 = 1.;
+const WIDTH_SIGMA: f64 = 1.5;
+const LINE_WEIGHT: f64 = 0.3;
+const LINE_SIGMA: f64 = 3.;
+const CAP: f64 = 6.;
+/// An edge moves at most [`STEP`] bins between stations, at a cost of [`MOVE`] x bins^2.
+const STEP: i64 = 3;
+const MOVE: f64 = 8.;
+const PICC_CELL: f64 = 20.;
+const PICC_REACH: f64 = 9.;
+const PICC_COS: f64 = 0.8660254037844386;
+const PICC_WEIGHT: f64 = 3.;
+const PICC_SIGMA: f64 = 0.5;
+
+/// The cached orthophoto tiles (`<cache>/ortho/0.25/<E0>_<N0>_<side>.png`, the ground's), decoded when first sampled;
+/// where none covers a point, a 128 m tile is fetched on that grid.
+pub struct Ortho {
+    cache: PathBuf,
+    tiles: Vec<([f64; 3], PathBuf)>,
+    decoded: RefCell<HashMap<PathBuf, Option<ortho::Image>>>,
+}
+
+const PIXEL: f64 = 0.25;
+const OWN_SIDE: f64 = 128.;
+
+impl Ortho {
+    pub fn new(cache: &Path) -> Ortho {
+        let dir = cache.join("ortho").join(format!("{PIXEL}"));
+        let mut tiles = Vec::new();
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let Some(stem) = path.file_name().and_then(|s| s.to_str()).and_then(|s| s.strip_suffix(".png")) else {
+                continue;
+            };
+            let v: Vec<f64> = stem.split('_').filter_map(|v| v.parse().ok()).collect();
+            if v.len() == 3 {
+                tiles.push(([v[0], v[1], v[2]], path));
+            }
+        }
+        Ortho { cache: cache.to_path_buf(), tiles, decoded: RefCell::new(HashMap::new()) }
+    }
+
+    /// The photo's colour at a point, if any tile has it.
+    pub fn at(&self, e: f64, n: f64) -> Option<[f64; 3]> {
+        let found = self
+            .tiles
+            .iter()
+            .find(|(t, _)| e >= t[0] && e < t[0] + t[2] && n >= t[1] && n < t[1] + t[2])
+            .map(|(t, p)| (*t, p.clone()));
+        let (tile, path) = found.unwrap_or_else(|| {
+            let t = [(e / OWN_SIDE).floor() * OWN_SIDE, (n / OWN_SIDE).floor() * OWN_SIDE, OWN_SIDE];
+            (t, ortho::cache_path(&self.cache, t[0], t[1], t[2], (OWN_SIDE / PIXEL) as u32))
+        });
+        let mut decoded = self.decoded.borrow_mut();
+        let image = decoded.entry(path.clone()).or_insert_with(|| {
+            let pixels = (tile[2] / PIXEL).round() as u32;
+            ortho::load(&self.cache, tile[0], tile[1], tile[2], pixels).ok()
+        });
+        let (w, h, rgba) = image.as_ref()?;
+        let x = ((e - tile[0]) / PIXEL).floor() as i64;
+        let y = ((tile[1] + tile[2] - n) / PIXEL).floor() as i64;
+        if x < 0 || y < 0 || x >= i64::from(*w) || y >= i64::from(*h) {
+            return None;
+        }
+        let i = ((y as usize) * (*w as usize) + x as usize) * 4;
+        (rgba[i + 3] > 0).then(|| [f64::from(rgba[i]), f64::from(rgba[i + 1]), f64::from(rgba[i + 2])])
+    }
+}
+
+/// How asphalt-like a photo colour is, -1..1: grey scores high, green and saturated low.
+pub fn asphalt(c: [f64; 3]) -> f64 {
+    let (max, min) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+    let saturation = if max > 1. { (max - min) / max } else { 0. };
+    let green = ((c[1] - (c[0] + c[2]) / 2.) / 255.).max(0.);
+    (1. - 3. * saturation - 6. * green).clamp(-1., 1.)
+}
+
+/// High-vegetation returns per metre square.
+pub struct Canopy {
+    cells: HashMap<(i64, i64), u32>,
+}
+
+impl Canopy {
+    fn at(&self, e: f64, n: f64) -> u32 {
+        self.cells.get(&(e.floor() as i64, n.floor() as i64)).copied().unwrap_or(0)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct EdgeSegment {
+    a: [f64; 2],
+    b: [f64; 2],
+}
+
+/// Spatial index of PICC's surveyed paved-road edges.
+pub struct RoadEdges {
+    segments: Vec<EdgeSegment>,
+    cells: HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl RoadEdges {
+    pub fn new(lines: &[Vec<[f64; 2]>]) -> RoadEdges {
+        let mut segments = Vec::new();
+        let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for line in lines {
+            for pair in line.windows(2) {
+                let index = segments.len();
+                let (a, b) = (pair[0], pair[1]);
+                segments.push(EdgeSegment { a, b });
+                let gx0 = (a[0].min(b[0]) / PICC_CELL).floor() as i64;
+                let gx1 = (a[0].max(b[0]) / PICC_CELL).floor() as i64;
+                let gy0 = (a[1].min(b[1]) / PICC_CELL).floor() as i64;
+                let gy1 = (a[1].max(b[1]) / PICC_CELL).floor() as i64;
+                for gx in gx0..=gx1 {
+                    for gy in gy0..=gy1 {
+                        cells.entry((gx, gy)).or_default().push(index);
+                    }
+                }
+            }
+        }
+        RoadEdges { segments, cells }
+    }
+
+    fn crossings(&self, line: &Line, s: f64) -> Vec<f64> {
+        let (p, tangent) = line.sample(s);
+        let len = tangent[0].hypot(tangent[1]).max(1e-9);
+        let (dx, dy) = (tangent[0] / len, tangent[1] / len);
+        let (nx, ny) = (-dy, dx);
+        let gx0 = ((p[0] - PICC_REACH) / PICC_CELL).floor() as i64;
+        let gx1 = ((p[0] + PICC_REACH) / PICC_CELL).floor() as i64;
+        let gy0 = ((p[1] - PICC_REACH) / PICC_CELL).floor() as i64;
+        let gy1 = ((p[1] + PICC_REACH) / PICC_CELL).floor() as i64;
+        let mut candidates = HashSet::new();
+        for gx in gx0..=gx1 {
+            for gy in gy0..=gy1 {
+                if let Some(indices) = self.cells.get(&(gx, gy)) {
+                    candidates.extend(indices.iter().copied());
+                }
+            }
+        }
+        let mut offsets = Vec::new();
+        for index in candidates {
+            let EdgeSegment { a, b } = self.segments[index];
+            let (sx, sy) = (b[0] - a[0], b[1] - a[1]);
+            let segment_len = sx.hypot(sy);
+            if segment_len < 1e-9 || ((sx * dx + sy * dy) / segment_len).abs() < PICC_COS {
+                continue;
+            }
+            let den = nx * sy - ny * sx;
+            if den.abs() < 1e-9 {
+                continue;
+            }
+            let (ax, ay) = (a[0] - p[0], a[1] - p[1]);
+            let offset = (ax * sy - ay * sx) / den;
+            let along = (ax * ny - ay * nx) / den;
+            if (0. ..=1.).contains(&along) && offset.abs() <= PICC_REACH {
+                offsets.push(offset);
+            }
+        }
+        offsets.sort_by(f64::total_cmp);
+        offsets.dedup_by(|a, b| (*a - *b).abs() < 0.15);
+        offsets
+    }
+}
+
+fn edge_pairs(hits: &[f64]) -> Vec<(f64, f64)> {
+    let mut pairs = Vec::new();
+    for (i, &lo) in hits.iter().enumerate() {
+        for &hi in &hits[i + 1..] {
+            let width = hi - lo;
+            if (NARROWEST..=WIDEST).contains(&width) {
+                pairs.push((lo, hi));
+            }
+        }
+    }
+    pairs
+}
+
+/// The ground returns (as [`Cloud`]) and the canopy over them near `line`, in one pass over the tiles.
+pub fn load(tiles: &[PathBuf], line: &Line, margin: f64) -> Result<(Cloud, Canopy), String> {
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in &line.points {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k] - margin);
+            hi[k] = hi[k].max(p[k] + margin);
+        }
+    }
+    let area = [lo[0], lo[1], hi[0], hi[1]];
+    let (mut ground, mut cells) = (Cloud::empty(), HashMap::new());
+    for tile in tiles {
+        let t = lidar::bounds(tile)?;
+        if t[0] < area[2] && t[2] > area[0] && t[1] < area[3] && t[3] > area[1] {
+            for p in lidar::read(tile, area, |p| p.class == lidar::GROUND || p.class == lidar::HIGH_VEGETATION)? {
+                if p.class == lidar::GROUND {
+                    ground.add([p.e, p.n, f64::from(p.intensity), f64::from(p.z)]);
+                } else {
+                    *cells.entry((p.e.floor() as i64, p.n.floor() as i64)).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    Ok((ground, Canopy { cells }))
+}
+
+fn quantile(values: &mut [f64], q: f64) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values[((values.len() - 1) as f64 * q).round() as usize]
+}
+
+/// A bin's offset from the line (left of travel positive), and an edge's (edges lie between bins: edge `k` is the
+/// right side of bin `k`'s left neighbour).
+fn bin_at(i: usize) -> f64 {
+    -REACH + i as f64 * ACROSS
+}
+fn edge_at(k: usize) -> f64 {
+    -REACH + (k as f64 - 0.5) * ACROSS
+}
+
+/// The layers' combined score of each bin of the section at `s`, each in about -1..1 (asphalt-like positive), and
+/// which layers counted there (LiDAR, photo).
+pub fn scores(line: &Line, s: f64, cloud: &Cloud, canopy: Option<&Canopy>, photo: Option<&Ortho>) -> (Vec<f64>, [bool; 2]) {
+    let (p, t) = line.sample(s);
+    let l = t[0].hypot(t[1]).max(1e-9);
+    let (d, n) = ([t[0] / l, t[1] / l], [-t[1] / l, t[0] / l]);
+    let at = |x: f64, a: f64| [p[0] + n[0] * x + d[0] * a, p[1] + n[1] * x + d[1] * a];
+    let section = cloud.section_z(line, s, ALONG);
+    let mut bins: [Vec<(f64, f64)>; BINS] = std::array::from_fn(|_| Vec::new());
+    for (offset, intensity, height) in section {
+        let center = (offset + REACH) / ACROSS;
+        let first = (center - BIN / ACROSS).ceil().max(0.) as usize;
+        let last = (center + BIN / ACROSS).floor().min((BINS - 1) as f64) as usize;
+        if first <= last {
+            for (i, values) in bins.iter_mut().enumerate().take(last + 1).skip(first) {
+                if (offset - bin_at(i)).abs() <= BIN {
+                    values.push((intensity, height));
+                }
+            }
+        }
+    }
+    let mut levels: Vec<Option<f64>> = Vec::with_capacity(BINS);
+    let mut heights: Vec<Option<f64>> = Vec::with_capacity(BINS);
+    for values in bins {
+        if values.len() < MIN_RETURNS {
+            levels.push(None);
+            heights.push(None);
+            continue;
+        }
+        let (mut v, mut z): (Vec<f64>, Vec<f64>) = values.into_iter().unzip();
+        levels.push(Some(quantile(&mut v, 0.5)));
+        heights.push(Some(quantile(&mut z, 0.5)));
+    }
+    let mut score = vec![0.; BINS];
+    let mut counted = [false; 2];
+    let mut all: Vec<f64> = levels.iter().flatten().copied().collect();
+    if all.len() >= BINS / 2 {
+        let (low, high) = (quantile(&mut all, LOW), quantile(&mut all, HIGH));
+        if high - low >= CONTRAST {
+            counted[0] = true;
+            let (mid, half) = ((low + high) / 2., (high - low) / 2.);
+            for (v, level) in score.iter_mut().zip(&levels) {
+                if let Some(level) = level {
+                    *v += W_LIDAR * ((mid - level) / half).clamp(-1., 1.);
+                }
+            }
+        }
+    }
+    // Flatness over a metre either side.
+    let half = (0.5 / ACROSS).round() as usize;
+    for i in half..BINS - half {
+        if let (Some(a), Some(b)) = (heights[i - half], heights[i + half]) {
+            let slope = (b - a).abs() / (2. * half as f64 * ACROSS);
+            score[i] -= W_FLAT * ((slope - FLAT) / (BANK - FLAT)).clamp(0., 1.);
+        }
+    }
+    if let Some(photo) = photo {
+        let steps = (ORTHO_ALONG / ORTHO_STEP).round() as i64;
+        let raw: Vec<Option<f64>> = (0..BINS)
+            .map(|i| {
+                let x = bin_at(i);
+                let shaded = canopy.is_some_and(|c| {
+                    (-1..=1).any(|k| {
+                        let q = at(x, f64::from(k));
+                        c.at(q[0], q[1]) >= CANOPY
+                    })
+                });
+                if shaded {
+                    return None;
+                }
+                let colours: Vec<f64> = (-steps..=steps)
+                    .filter_map(|k| {
+                        let q = at(x, k as f64 * ORTHO_STEP);
+                        photo.at(q[0], q[1]).map(asphalt)
+                    })
+                    .collect();
+                (!colours.is_empty()).then(|| colours.iter().sum::<f64>() / colours.len() as f64)
+            })
+            .collect();
+        let mut seen: Vec<f64> = raw.iter().flatten().copied().collect();
+        if seen.len() >= BINS / 4 {
+            let (low, high) = (quantile(&mut seen, LOW), quantile(&mut seen, HIGH));
+            if high - low >= ORTHO_CONTRAST {
+                counted[1] = true;
+                let (mid, half) = ((low + high) / 2., (high - low) / 2.);
+                for (v, r) in score.iter_mut().zip(&raw) {
+                    if let Some(r) = r {
+                        *v += W_ORTHO * ((r - mid) / half).clamp(-1., 1.);
+                    }
+                }
+            }
+        }
+    }
+    (score, counted)
+}
+
+/// What the fit used along the road: stations where the LiDAR, the photo and OSM counted.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Used {
+    pub stations: usize,
+    pub lidar: usize,
+    pub photo: usize,
+    pub osm: usize,
+    pub picc: usize,
+    pub picc_pairs: usize,
+}
+
+/// The paved strip along `line` at every [`STATION`]: the path of edge pairs that best fits each station's
+/// [`scores`] and `osm`'s centre line (samples at the same stations, if any).
+pub fn strips(
+    line: &Line,
+    cloud: &Cloud,
+    canopy: Option<&Canopy>,
+    photo: Option<&Ortho>,
+    osm: Option<&[Sample]>,
+) -> (Vec<Strip>, Used) {
+    strips_with_edges(line, cloud, canopy, photo, osm, None)
+}
+
+/// As [`strips`], with PICC road edges as a high-confidence boundary observation where the survey covers the road.
+pub fn strips_with_edges(
+    line: &Line,
+    cloud: &Cloud,
+    canopy: Option<&Canopy>,
+    photo: Option<&Ortho>,
+    osm: Option<&[Sample]>,
+    picc: Option<&RoadEdges>,
+) -> (Vec<Strip>, Used) {
+    let length = line.length();
+    let count = (length / STATION).ceil() as usize;
+    let stations: Vec<f64> = (0..=count).map(|k| (k as f64 * STATION).min(length)).collect();
+    let mut used = Used { stations: stations.len(), ..Used::default() };
+    let sections: Vec<(Vec<f64>, [bool; 2])> =
+        stations.iter().map(|&s| scores(line, s, cloud, canopy, photo)).collect();
+    let pulls: Vec<Option<f64>> = stations
+        .iter()
+        .map(|&s| {
+            osm.and_then(|o| {
+                let i = o.partition_point(|q| q.s < s - 1e-6).min(o.len().saturating_sub(1));
+                o.get(i).filter(|q| (q.s - s).abs() < STATION).and_then(|q| q.offset)
+            })
+        })
+        .collect();
+    let hits: Vec<Vec<f64>> = stations.iter().map(|&s| picc.map_or_else(Vec::new, |p| p.crossings(line, s))).collect();
+    let pairs: Vec<Vec<(f64, f64)>> = hits.iter().map(|h| edge_pairs(h)).collect();
+    for (((sec, pull), station_hits), edges) in sections.iter().zip(&pulls).zip(&hits).zip(&pairs) {
+        used.lidar += usize::from(sec.1[0]);
+        used.photo += usize::from(sec.1[1]);
+        used.osm += usize::from(pull.is_some());
+        used.picc += usize::from(!station_hits.is_empty());
+        used.picc_pairs += usize::from(!edges.is_empty());
+    }
+    let path = best_path(&sections.iter().map(|s| s.0.clone()).collect::<Vec<_>>(), &pulls, &hits, &pairs);
+    let strips = stations
+        .iter()
+        .zip(path)
+        .map(|(&s, (lo, hi))| Strip { s, edges: Some((edge_at(lo), edge_at(hi))) })
+        .collect();
+    (strips, used)
+}
+
+/// The edge pairs `(lo, hi)` (edge indices, the strip covering bins `lo..hi`) over the stations that maximise the
+/// stations' scores less the priors and the edges' moves.
+fn best_path(
+    scores: &[Vec<f64>],
+    pulls: &[Option<f64>],
+    hits: &[Vec<f64>],
+    pairs: &[Vec<(f64, f64)>],
+) -> Vec<(usize, usize)> {
+    let (narrow, wide) = ((NARROWEST / ACROSS).round() as usize, (WIDEST / ACROSS).round() as usize);
+    let edges = BINS + 1;
+    // States: (lo, width) flattened; invalid ones never reached.
+    let widths = wide - narrow + 1;
+    let index = |lo: usize, w: usize| lo * widths + (w - narrow);
+    let states = edges * widths;
+    let valid = |lo: usize, w: usize| lo + w < edges;
+    let unary = |k: usize, lo: usize, w: usize| {
+        let sum = &scores[k];
+        let gain: f64 = sum[lo..lo + w].iter().sum();
+        let (a, b) = (edge_at(lo), edge_at(lo + w));
+        let (middle, width) = ((a + b) / 2., b - a);
+        let mut cost = (WIDTH_WEIGHT * ((width - USUAL_WIDTH) / WIDTH_SIGMA).powi(2)).min(CAP)
+            + (LINE_WEIGHT * (middle / LINE_SIGMA).powi(2)).min(CAP);
+        if let Some(o) = pulls[k] {
+            cost += (OSM_WEIGHT * ((middle - o) / OSM_SIGMA).powi(2)).min(CAP);
+        }
+        let survey = if pairs[k].is_empty() {
+            hits[k]
+                .iter()
+                .map(|&edge| {
+                    let miss = (a - edge).abs().min((b - edge).abs());
+                    (PICC_WEIGHT * (miss / PICC_SIGMA).powi(2)).min(CAP)
+                })
+                .min_by(f64::total_cmp)
+                .unwrap_or(0.)
+        } else {
+            pairs[k]
+                .iter()
+                .map(|&(edge_lo, edge_hi)| {
+                    let miss = (a - edge_lo).powi(2) + (b - edge_hi).powi(2);
+                    (PICC_WEIGHT * miss / PICC_SIGMA.powi(2)).min(CAP)
+                })
+                .min_by(f64::total_cmp)
+                .unwrap_or(0.)
+        };
+        gain - cost - survey
+    };
+    let n = scores.len();
+    let mut value = vec![f64::NEG_INFINITY; states];
+    for lo in 0..edges {
+        for w in narrow..=wide {
+            if valid(lo, w) {
+                value[index(lo, w)] = unary(0, lo, w);
+            }
+        }
+    }
+    let mut back: Vec<Vec<u32>> = Vec::with_capacity(n);
+    back.push(vec![u32::MAX; states]);
+    for k in 1..n {
+        let mut next = vec![f64::NEG_INFINITY; states];
+        let mut from = vec![u32::MAX; states];
+        for lo in 0..edges {
+            for w in narrow..=wide {
+                if !valid(lo, w) {
+                    continue;
+                }
+                let hi = lo + w;
+                let mut best = (f64::NEG_INFINITY, u32::MAX);
+                for dlo in -STEP..=STEP {
+                    let plo = lo as i64 + dlo;
+                    if plo < 0 {
+                        continue;
+                    }
+                    for dhi in -STEP..=STEP {
+                        let phi = hi as i64 + dhi;
+                        let pw = phi - plo;
+                        if pw < narrow as i64 || pw > wide as i64 || phi >= edges as i64 {
+                            continue;
+                        }
+                        let i = index(plo as usize, pw as usize);
+                        let v = value[i] - MOVE * (dlo * dlo + dhi * dhi) as f64;
+                        if v > best.0 {
+                            best = (v, i as u32);
+                        }
+                    }
+                }
+                if best.1 != u32::MAX {
+                    let i = index(lo, w);
+                    next[i] = best.0 + unary(k, lo, w);
+                    from[i] = best.1;
+                }
+            }
+        }
+        value = next;
+        back.push(from);
+    }
+    let mut at = (0..states).max_by(|&a, &b| value[a].total_cmp(&value[b])).unwrap_or(0);
+    let mut path = vec![(0, 0); n];
+    for k in (0..n).rev() {
+        let (lo, w) = (at / widths, at % widths + narrow);
+        path[k] = (lo, lo + w);
+        if k > 0 {
+            at = back[k][at] as usize;
+        }
+    }
+    path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn straight() -> Line {
+        Line::new((0..=240).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 241])
+    }
+
+    /// Returns every 0.2 m across and 0.5 m along a 240 m straight line along x: asphalt (850) where `paved(x, y)`,
+    /// grass (1150) elsewhere, all flat.
+    fn cloud(paved: impl Fn(f64, f64) -> bool) -> Cloud {
+        let mut points = Vec::new();
+        for i in 0..480 {
+            for j in -50..=50 {
+                let (e, n) = (f64::from(i) * 0.5, f64::from(j) * 0.2 + 0.01);
+                points.push([e, n, if paved(e, n) { 850. } else { 1150. }, 100.]);
+            }
+        }
+        Cloud::from_points(points)
+    }
+
+    fn edges(strips: &[Strip], s: f64) -> (f64, f64) {
+        strips.iter().find(|t| (t.s - s).abs() < 1e-9).and_then(|t| t.edges).unwrap()
+    }
+
+    #[test]
+    fn the_strip_is_found_off_the_line() {
+        let (strips, used) = strips(&straight(), &cloud(|_, n| (-0.5..=4.5).contains(&n)), None, None, None);
+        assert!(used.lidar > used.stations * 9 / 10);
+        for s in [10., 60., 110.] {
+            let (lo, hi) = edges(&strips, s);
+            assert!((lo + 0.5).abs() < 0.3 && (hi - 4.5).abs() < 0.3, "{lo} {hi} at {s}");
+        }
+    }
+
+    #[test]
+    fn a_short_yard_beside_the_road_is_not_taken_and_a_long_widening_is() {
+        // A 5 m road about the line; a yard 4 m deeper on the right over 50-70 m; from 120 m on the road is 7 m wide.
+        let paved = |e: f64, n: f64| {
+            let right = if (50. ..70.).contains(&e) { -6.5 } else if e >= 120. { -4.5 } else { -2.5 };
+            (right..=2.5).contains(&n)
+        };
+        let (strips, _) = strips(&straight(), &cloud(paved), None, None, None);
+        let (lo, _) = edges(&strips, 60.);
+        assert!((lo + 2.5).abs() < 0.4, "the yard was taken: {lo}");
+        let (lo, _) = edges(&strips, 180.);
+        assert!((lo + 4.5).abs() < 0.4, "the widening was not: {lo}");
+    }
+
+    #[test]
+    fn without_evidence_osm_places_the_strip() {
+        let osm: Vec<Sample> = (0..=120)
+            .map(|k| Sample { s: f64::from(k) * 2., at: [0., 0.], tangent: [1., 0.], way: Some(0), offset: Some(1.5) })
+            .collect();
+        let (strips, used) = strips(&straight(), &cloud(|_, _| false), None, None, Some(&osm));
+        assert_eq!(used.lidar, 0);
+        let (lo, hi) = edges(&strips, 60.);
+        assert!(((lo + hi) / 2. - 1.5).abs() < 0.3 && ((hi - lo) - USUAL_WIDTH).abs() < 0.5, "{lo} {hi}");
+    }
+
+    #[test]
+    fn grey_scores_over_green() {
+        assert!(asphalt([120., 120., 118.]) > 0.8);
+        assert!(asphalt([90., 130., 60.]) < -0.5);
+        assert!(asphalt([40., 60., 30.]) < 0.);
+    }
+}

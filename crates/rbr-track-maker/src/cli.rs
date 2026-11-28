@@ -55,6 +55,7 @@ where gives the map position and heading at a driveline s of the full stage (the
 props-index scans DIR (the props library: Poly Haven folders with a SOURCE.json each, fitted Sketchfab folders with their license.txt) for glTF and GLB models under CC0 or CC-BY and writes their index (ids, names, categories, unit, measured size, credits) for the editor and `build`; what it leaves out is listed on stderr.
 
   rbr-track-maker osm-check --route ROUTE.geojson --from KM --to KM --cache DIR --out DIR [--lidar DIR]
+  rbr-track-maker road-fit --route ROUTE.geojson --from KM --to KM --cache DIR --lidar DIR --out DIR [--picc DIR] [--osm-roads guide|paved|sideroads|off]
 
 osm-check writes the fitted line's offset to OSM's highway centre line (and the raw route's, and the LiDAR paved strip's middle) every 5 m as DIR/offsets.csv with ways.csv, fitted.csv and stubs.csv for scripts/osm-overlay.py, and prints the distributions, the places where they disagree and OSM's bridge, width and surface tags along the route.
 
@@ -109,6 +110,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("poles") => poles_command(args),
         Some("picc") => picc_command(args),
         Some("osm-check") => osm_check_command(args),
+        Some("road-fit") => road_fit_command(args),
         Some("props-index") => crate::propindex::command(args),
         Some("locate") => crate::locate::command(args),
         Some("where") => crate::authoring::command(args),
@@ -481,10 +483,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 paved::dump(&line, &strips, out)?;
             }
             let found = strips.iter().filter(|s| s.edges.is_some()).count();
-            let [lo, hi] = paved::at_points(&line, &paved::extents(&strips));
+            let extents = paved::extents(&strips);
+            let [lo, hi] = paved::at_points(&line, &extents);
             eprintln!(
                 "paved edges' second difference over 2 m stations, rms {:.4} m",
-                paved::wobble(&paved::extents(&strips))
+                paved::wobble(&extents)
             );
             let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
             widths.sort_by(f64::total_cmp);
@@ -1348,6 +1351,110 @@ fn osm_check_command(args: impl IntoIterator<Item = String>) -> Result<(), Strin
     };
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     osmroads::report(&raw, &fitted, &ways, &strips, lo, &out)
+}
+
+/// `road-fit`: the paved strip as the build finds it (LiDAR strips, with `--osm-roads guide`'s assist) against the joint
+/// fit (`crate::roadfit`), every station as DIR/road-fit.csv (`s,x,y,tx,ty,osm,cur_lo,cur_hi,new_lo,new_hi` and both
+/// after `paved::extents`), with a summary of how each sits against OSM. `--picc DIR` adds layer 20's surveyed road edges.
+fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let a = parse(args)?;
+    let route = a.route.ok_or("--route required")?;
+    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
+    let (cache, dir, out) = (a.cache.ok_or("--cache required")?, a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out DIR required")?);
+    let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
+    let (lo, hi) = ((from_km * 1000. - 60.).max(0.), (to_km * 1000. + 50.).min(full.length()));
+    let raw = cut(&full, lo, hi);
+    let (lon, lat) = bounds(&raw, 120.);
+    let terrain = a.terrain.unwrap_or_else(|| TERRAIN.into());
+    let dem = assemble(&terrain, a.zoom.unwrap_or(17), lon, lat, &cache.join("dem"))?;
+    let ground = |x: f64, y: f64| dem.height(x, y);
+    let (line, _) = profile::fit(&raw, &ground, 4.5);
+    let guide = osmroads::Guide::new(&cache, &line)?;
+    let t = std::time::Instant::now();
+    let (cloud, canopy) = crate::roadfit::load(&laz_tiles(&dir)?, &line, 12.)?;
+    eprintln!("road-fit: LiDAR in {:.1} s", t.elapsed().as_secs_f64());
+    let current_strips = paved::along(&cloud, &line);
+    let current = match a.osm_roads.as_deref() {
+        Some("guide" | "paved") => osmroads::assist(&current_strips, &guide.samples, &guide.ways, &guide.stubs).0,
+        None | Some("sideroads" | "off") => current_strips,
+        Some(other) => return Err(format!("--osm-roads: guide, paved, sideroads or off, not {other}")),
+    };
+    let photo = crate::roadfit::Ortho::new(&cache);
+    let survey_lines = a.picc.as_deref().map(crate::picc::road_edges).transpose()?;
+    let survey = survey_lines.as_deref().map(crate::roadfit::RoadEdges::new);
+    let t = std::time::Instant::now();
+    let (joint, used) = crate::roadfit::strips_with_edges(
+        &line,
+        &cloud,
+        Some(&canopy),
+        Some(&photo),
+        Some(&guide.samples),
+        survey.as_ref(),
+    );
+    eprintln!(
+        "road-fit: {} stations in {:.1} s; LiDAR counted at {}, photo {}, OSM {}, PICC edges at {} (paired {})",
+        used.stations,
+        t.elapsed().as_secs_f64(),
+        used.lidar,
+        used.photo,
+        used.osm,
+        used.picc,
+        used.picc_pairs
+    );
+    let (ec, ej, ef) = (paved::extents(&current), paved::extents(&joint), paved::extents_fitted(&joint));
+    std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let cell = |v: Option<f64>| v.map_or(String::new(), |v| format!("{v:.3}"));
+    let mut text = String::from(
+        "s,route,x,y,tx,ty,osm,cur_lo,cur_hi,new_lo,new_hi,ext_cur_lo,ext_cur_hi,ext_new_lo,ext_new_hi,fit_new_lo,fit_new_hi\n",
+    );
+    let mut misses: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    for (k, (c, j)) in current.iter().zip(&joint).enumerate() {
+        let (p, tangent) = line.sample(c.s);
+        let osm = guide.samples.get(k).and_then(|q| q.offset);
+        let (cl, ch) = c.edges.unzip();
+        let (jl, jh) = j.edges.unzip();
+        if let Some(o) = osm {
+            misses[0].push(((ec[0][k] + ec[1][k]) / 2. - o).abs());
+            misses[1].push(((ef[0][k] + ef[1][k]) / 2. - o).abs());
+        }
+        text.push_str(&format!(
+            "{:.0},{:.0},{:.2},{:.2},{:.4},{:.4},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}\n",
+            c.s,
+            c.s + lo,
+            p[0],
+            p[1],
+            tangent[0],
+            tangent[1],
+            cell(osm),
+            cell(cl),
+            cell(ch),
+            cell(jl),
+            cell(jh),
+            ec[0][k],
+            ec[1][k],
+            ej[0][k],
+            ej[1][k],
+            ef[0][k],
+            ef[1][k]
+        ));
+    }
+    std::fs::write(out.join("road-fit.csv"), text).map_err(|e| format!("{}: {e}", out.display()))?;
+    for (name, (m, e)) in [("current", (&misses[0], &ec)), ("joint-fitted", (&misses[1], &ef))] {
+        let widths: Vec<f64> = e[0].iter().zip(&e[1]).map(|(l, h)| h - l).collect();
+        let middles: Vec<f64> = e[0].iter().zip(&e[1]).map(|(l, h)| ((l + h) / 2.).abs()).collect();
+        eprintln!(
+            "road-fit {name}: middle off OSM p50 {:.2} p90 {:.2} max {:.2} m; width p10 {:.1} p50 {:.1} p90 {:.1} m; middle off the line p50 {:.2} p90 {:.2} m",
+            osmroads::quantile(m, 0.5),
+            osmroads::quantile(m, 0.9),
+            osmroads::quantile(m, 1.),
+            osmroads::quantile(&widths, 0.1),
+            osmroads::quantile(&widths, 0.5),
+            osmroads::quantile(&widths, 0.9),
+            osmroads::quantile(&middles, 0.5),
+            osmroads::quantile(&middles, 0.9)
+        );
+    }
+    Ok(())
 }
 
 fn round(v: f64, decimals: i32) -> f64 {

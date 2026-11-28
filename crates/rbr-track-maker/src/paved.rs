@@ -36,13 +36,20 @@ impl Cloud {
         Ok(Cloud { cells })
     }
 
-    #[cfg(test)]
-    pub fn from_points(points: impl IntoIterator<Item = [f64; 4]>) -> Cloud {
-        let mut cells: HashMap<(i64, i64), Vec<[f64; 4]>> = HashMap::new();
+    pub(crate) fn empty() -> Cloud {
+        Cloud { cells: HashMap::new() }
+    }
+
+    pub(crate) fn add(&mut self, p: [f64; 4]) {
+        self.cells.entry(((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64)).or_default().push(p);
+    }
+
+    pub(crate) fn from_points(points: impl IntoIterator<Item = [f64; 4]>) -> Cloud {
+        let mut cloud = Cloud::empty();
         for p in points {
-            cells.entry(((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64)).or_default().push(p);
+            cloud.add(p);
         }
-        Cloud { cells }
+        cloud
     }
 
     /// Every return, as `[easting, northing, intensity, height]`.
@@ -52,6 +59,15 @@ impl Cloud {
 
     /// The returns within `along` of `s` on `line` and `REACH` across it, as (offset left of travel, intensity).
     pub fn section(&self, line: &Line, s: f64, along: f64) -> Vec<(f64, f64)> {
+        self.section_with(line, s, along, |x, q| (x, q[2]))
+    }
+
+    /// [`Cloud::section`] with each return's height: (offset left of travel, intensity, height).
+    pub fn section_z(&self, line: &Line, s: f64, along: f64) -> Vec<(f64, f64, f64)> {
+        self.section_with(line, s, along, |x, q| (x, q[2], q[3]))
+    }
+
+    fn section_with<T>(&self, line: &Line, s: f64, along: f64, mut map: impl FnMut(f64, &[f64; 4]) -> T) -> Vec<T> {
         let (p, t) = line.sample(s);
         let l = t[0].hypot(t[1]).max(1e-9);
         let (d, n) = ([t[0] / l, t[1] / l], [-t[1] / l, t[0] / l]);
@@ -63,7 +79,7 @@ impl Cloud {
                     let v = [q[0] - p[0], q[1] - p[1]];
                     let (a, x) = (v[0] * d[0] + v[1] * d[1], v[0] * n[0] + v[1] * n[1]);
                     if a.abs() <= along && x.abs() <= REACH {
-                        out.push((x, q[2]));
+                        out.push(map(x, q));
                     }
                 }
             }
@@ -184,6 +200,15 @@ pub const NARROWEST_ROAD: f64 = 2.8;
 /// The road's two edges at each station (offsets right and left of the line, negative then positive), smoothed along
 /// the road; where none were found the edges' medians over the whole stretch.
 pub fn extents(strips: &[Strip]) -> [Vec<f64>; 2] {
+    extents_with_line_clearance(strips, true)
+}
+
+/// The smoothed measured edges without widening them to include the route line.
+pub fn extents_fitted(strips: &[Strip]) -> [Vec<f64>; 2] {
+    extents_with_line_clearance(strips, false)
+}
+
+fn extents_with_line_clearance(strips: &[Strip], include_line: bool) -> [Vec<f64>; 2] {
     let trimmed = trim_bulges(strips);
     let series = |f: &dyn Fn(f64, f64) -> f64, median: usize, sigma: f64, default: f64| {
         let found: Vec<Option<f64>> = trimmed.iter().map(|e| e[0].zip(e[1]).map(|(r, l)| f(r, l))).collect();
@@ -196,7 +221,9 @@ pub fn extents(strips: &[Strip]) -> [Vec<f64>; 2] {
     let (mut right, mut left): (Vec<f64>, Vec<f64>) =
         width.iter().zip(&middle).map(|(w, m)| (m - w / 2., m + w / 2.)).unzip();
     for (lo, hi) in right.iter_mut().zip(&mut left) {
-        (*lo, *hi) = (lo.min(-WHEELS), hi.max(WHEELS));
+        if include_line {
+            (*lo, *hi) = (lo.min(-WHEELS), hi.max(WHEELS));
+        }
         let grow = ((NARROWEST_ROAD - (*hi - *lo)) / 2.).max(0.);
         (*lo, *hi) = (*lo - grow, *hi + grow);
     }

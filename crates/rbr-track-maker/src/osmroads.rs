@@ -52,11 +52,11 @@ pub struct Sample {
 /// The line's stations every `step` metres with the way each follows and its centre line's lateral offset.
 pub fn along(line: &Line, ways: &[Highway], step: f64) -> Vec<Sample> {
     let length = line.length();
-    let count = (length / step).floor() as usize;
+    let count = (length / step).ceil() as usize;
     let mut last: Option<usize> = None;
     (0..=count)
         .map(|k| {
-            let s = k as f64 * step;
+            let s = (k as f64 * step).min(length);
             let (p, t) = line.sample(s);
             let l = t[0].hypot(t[1]).max(1e-9);
             let (at, tangent) = ([p[0], p[1]], [t[0] / l, t[1] / l]);
