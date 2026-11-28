@@ -48,7 +48,7 @@ locate turns a video pixel into a map position (a ray from the driveline camera 
   rbr-track-maker where --stage DIR [--route ROUTE.geojson] (--s M | --route-m M) [--lateral L]
   rbr-track-maker labels --stage DIR --s M --out FILE.json [--objects FILE] [--edits FILE|DIR ...] [--lidar DIR] [--route FILE]
 
-where gives the map position and heading at a driveline s of the full stage (the one authoring distance) and converts route metres; labels projects a sheet's building ids, edits entries and trees; see `where --help`, `labels --help`. `build --full-stage DIR` makes a piece build read the hand lists (guard rails, fences, gutters, props, road look) in that full stage's driveline s, as the full build does; `build --objects FILE` writes the generated buildings (ids, rings, heights) and trees for labels and `locate --what`. --edits may repeat or name a directory: the *.json files merge in file-name order, a warning names entries two files both address.
+where gives the map position and heading at a driveline s of the full stage (the one authoring distance) and converts route metres; labels projects a sheet's building ids, edits entries and trees; see `where --help`, `labels --help`. `build --full-stage DIR` makes a piece build take the full stage's driveline `s` for its sheets and labels (`tm-build.json` `s_offset`); the hand lists are route metres either way, converted on the piece's own line. `build --objects FILE` writes the generated buildings (ids, rings, heights) and trees for labels and `locate --what`. --edits may repeat or name a directory: the *.json files merge in file-name order, a warning names entries two files both address.
 
   rbr-track-maker props-index --assets DIR [--out DIR/props-index.json]
 
@@ -270,6 +270,38 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
 pub(crate) fn route_to_arc(route: &Line, fitted: &Line, s: f64) -> f64 {
     let p = route.sample(s.clamp(0., route.length())).0;
     rbr_btb_writer::road::project(fitted, [p[0], p[1], 0.]).0
+}
+
+/// Hand-list `from`/`to` from route metres (read off the video) to arcs of this cut's fitted line, dropping what the cut
+/// does not cover: the guard rails, fences, gutters and the road look's sections, markings and damp (the props' own
+/// conversion is beside it). Every range goes through [`route_to_arc`].
+fn hand_lists_to_arc(
+    to_arc: &dyn Fn(f64) -> f64,
+    lo: f64,
+    hi: f64,
+    rails: &mut Vec<barriers::Rail>,
+    fences: &mut Vec<barriers::Fence>,
+    gutters: Option<&mut Vec<crate::gutters::Run>>,
+    look: Option<&mut crate::look::Look>,
+) {
+    let covers = |from: f64, to: f64| from <= hi && to >= lo;
+    let convert = |from: &mut f64, to: &mut f64| (*from, *to) = (to_arc(*from), to_arc(*to));
+    rails.retain(|r| covers(r.from, r.to));
+    rails.iter_mut().for_each(|r| convert(&mut r.from, &mut r.to));
+    fences.retain(|f| covers(f.from, f.to));
+    fences.iter_mut().for_each(|f| convert(&mut f.from, &mut f.to));
+    if let Some(g) = gutters {
+        g.retain(|g| covers(g.from, g.to));
+        g.iter_mut().for_each(|g| convert(&mut g.from, &mut g.to));
+    }
+    if let Some(l) = look {
+        l.sections.retain(|s| covers(s.from, s.to));
+        l.sections.iter_mut().for_each(|s| convert(&mut s.from, &mut s.to));
+        l.markings.retain(|m| covers(m.from, m.to));
+        l.markings.iter_mut().for_each(|m| convert(&mut m.from, &mut m.to));
+        l.damp.retain(|d| covers(d.from, d.to));
+        l.damp.iter_mut().for_each(|d| convert(&mut d.from, &mut d.to));
+    }
 }
 
 /// The first LineString's points of a GeoJSON file, `[lon, lat]` degrees.
@@ -873,14 +905,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         v2,
     });
     // The edits' library models, from the props index (opened below, once the props are known).
-    let road_look = match (&a.road_look, &a.road_texture) {
+    let mut road_look = match (&a.road_look, &a.road_texture) {
         (Some(path), Some(_)) => Some(crate::look::Look::load(path)?),
         (Some(_), None) => return Err("--road-look needs --road-texture".into()),
         _ => None,
     };
-    // With --full-stage the hand lists' distances are the full stage's driveline s (`authoring`): this piece's first point
-    // lies at `s_lo` on it. Without, a piece reads them as arc length of its own cut line (`from`'s route metres for the
-    // gutters and the road look), as before.
+    // With --full-stage the piece takes the full stage's driveline `s` for its sheets and labels: this piece's first
+    // point lies at `s_lo` on it (`tm-build.json` `s_offset`). The hand lists are route metres either way, converted on
+    // the piece's own line below.
     let s_lo = match &a.full_stage {
         Some(dir) => {
             let full = crate::authoring::Driveline::load(dir)?;
@@ -891,19 +923,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     "warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline"
                 );
             }
-            eprintln!(
-                "full stage: this piece's line starts at the driveline's s {s:.1} m (lists {:+.0} m)",
-                full.list_offset
-            );
-            Some((s, full.list_offset))
+            eprintln!("full stage: this piece's line starts at the driveline's s {s:.1} m");
+            Some(s)
         }
         None => None,
     };
-    // A list value `v` is the full stage's s plus its list offset; the piece's cut line starts at s `s0` on it.
-    let list_lo = s_lo.map(|(s, list)| s + list);
-    let route_start = list_lo.map_or(from, |s| s + (from - lo));
-    let s_offset = s_lo.map(|(s, _)| s + (from - lo - 50.).max(0.));
-    let gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
+    // The hand lists' ranges on this cut (`input.start`): the build reads them as arcs from its start.
+    let list_origin = from - lo;
+    let s_offset = s_lo.map(|s| s + (from - lo - 50.).max(0.));
+    let mut gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
     let props_input = match a.props.as_deref() {
         None | Some("off") => None,
         Some(source) => {
@@ -975,28 +1003,22 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(_) => None,
     };
-    let rails = match &a.guardrails {
+    let mut rails = match &a.guardrails {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let mut rails = barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            rails
-                .iter_mut()
-                .for_each(|r| (r.from, r.to) = (r.from - list_lo.unwrap_or(0.), r.to - list_lo.unwrap_or(0.)));
-            rails
+            barriers::rails_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?
         }
         None => Vec::new(),
     };
-    let fences = match &a.fences {
+    let mut fences = match &a.fences {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let mut fences = barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            fences
-                .iter_mut()
-                .for_each(|f| (f.from, f.to) = (f.from - list_lo.unwrap_or(0.), f.to - list_lo.unwrap_or(0.)));
-            fences
+            barriers::fences_from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?
         }
         None => Vec::new(),
     };
+    // Route metres to arcs of this cut's fitted line (which the build matches against); keep what the cut covers.
+    hand_lists_to_arc(&to_arc, lo, hi, &mut rails, &mut fences, gutters.as_mut(), road_look.as_mut());
     let input = Input {
         line,
         paved,
@@ -1010,8 +1032,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         ground_grade: Some(ortho::november),
         far_grade: Some(ortho::november_far),
         road_texture: a.road_texture.as_deref(),
-        road_look: road_look.as_ref().map(|l| (l, route_start)),
-        gutters: gutters.as_deref().map(|g| (g, route_start)),
+        road_look: road_look.as_ref().map(|l| (l, list_origin)),
+        gutters: gutters.as_deref().map(|g| (g, list_origin)),
         pavement: pavement_spec.as_ref(),
         ground_detail: a.ground_detail.as_deref(),
         woods_detail: a.woods_detail.as_deref(),
@@ -1394,5 +1416,62 @@ mod tests {
         assert!((route_to_arc(&route, &fitted, route.length()) - 100.).abs() < 1e-9);
         // The bend's middle (route ~54) sits over fitted ~50: the conversion shortens.
         assert!((route_to_arc(&route, &fitted, route.length() / 2.) - 50.).abs() < 2.);
+    }
+
+    /// Every hand list's `from`/`to` through [`hand_lists_to_arc`]: kept and shortened over the bend, dropped outside.
+    #[test]
+    fn every_hand_list_converts_from_route_metres_to_the_fitted_arc() {
+        // A bend the fit cuts: the route runs over it (about 108 m), the fitted line under it (100 m).
+        let route = Line::new(vec![[0., 0., 0.], [50., 20., 0.], [100., 0., 0.]], vec![5.; 3]);
+        let fitted = Line::new(vec![[0., 0., 0.], [100., 0., 0.]], vec![5.; 2]);
+        let to_arc = |s: f64| route_to_arc(&route, &fitted, s);
+        let (lo, hi) = (0., route.length());
+        let mut rails = barriers::rails_from_json(
+            r#"{"guardrails":[{"from":10,"to":40,"side":"right"},{"from":200,"to":300,"side":"left"}]}"#,
+        )
+        .unwrap();
+        let mut fences = barriers::fences_from_json(
+            r#"{"fences":[{"from":10,"to":40,"side":"left"},{"from":200,"to":300,"side":"right"}]}"#,
+        )
+        .unwrap();
+        let mut runs = crate::gutters::parse(
+            r#"{"gutters":[{"from":10,"to":40,"side":"left"},{"from":200,"to":300,"side":"right"}]}"#,
+        )
+        .unwrap();
+        let mut look = crate::look::Look::parse(
+            r#"{"sections":[{"from":10,"to":40,"gain":0.5}],"markings":[{"kind":"edge","from":10,"to":40}],"damp":[{"from":10,"to":40,"strength":0.5}]}"#,
+        )
+        .unwrap();
+        hand_lists_to_arc(&to_arc, lo, hi, &mut rails, &mut fences, Some(&mut runs), Some(&mut look));
+        // The far ranges do not reach this cut: dropped.
+        assert_eq!(rails.len(), 1);
+        assert_eq!(fences.len(), 1);
+        assert_eq!(runs.len(), 1);
+        assert_eq!((look.sections.len(), look.markings.len(), look.damp.len()), (1, 1, 1));
+        // Onto the fitted line: shorter than the route metres, in order, at the bend's shortening.
+        for (from, to) in [
+            (rails[0].from, rails[0].to),
+            (fences[0].from, fences[0].to),
+            (runs[0].from, runs[0].to),
+            (look.sections[0].from, look.sections[0].to),
+            (look.markings[0].from, look.markings[0].to),
+            (look.damp[0].from, look.damp[0].to),
+        ] {
+            assert!(from < to, "{from}..{to}");
+            assert!((from - to_arc(10.)).abs() < 1e-9 && (to - to_arc(40.)).abs() < 1e-9);
+            assert!(to - from < 30., "{from}..{to}");
+        }
+        // A straight cut is the identity.
+        let straight = Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]);
+        let to_arc = |s: f64| route_to_arc(&straight, &straight, s);
+        let mut rails = barriers::rails_from_json(r#"{"guardrails":[{"from":10,"to":40,"side":"right"}]}"#).unwrap();
+        let mut fences = barriers::fences_from_json(r#"{"fences":[{"from":10,"to":40,"side":"left"}]}"#).unwrap();
+        let mut runs = crate::gutters::parse(r#"{"gutters":[{"from":10,"to":40,"side":"left"}]}"#).unwrap();
+        let mut look = crate::look::Look::parse(r#"{"sections":[{"from":10,"to":40,"gain":0.5}]}"#).unwrap();
+        hand_lists_to_arc(&to_arc, 0., straight.length(), &mut rails, &mut fences, Some(&mut runs), Some(&mut look));
+        assert_eq!((rails[0].from, rails[0].to), (10., 40.));
+        assert_eq!((fences[0].from, fences[0].to), (10., 40.));
+        assert_eq!((runs[0].from, runs[0].to), (10., 40.));
+        assert_eq!((look.sections[0].from, look.sections[0].to), (10., 40.));
     }
 }
