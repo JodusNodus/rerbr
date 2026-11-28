@@ -2,7 +2,7 @@
 use crate::build::{self, Input, Options};
 use crate::{
     barriers, bridge, buildings, dem::Dem, ditch, geo, lidar, ortho, osm, osmroads, paved, pavement, poles, profile,
-    props, route, species, tracks, trees, treeset, understorey, yards,
+    props, route, signfaces::SignFaces, species, tracks, trees, treeset, understorey, yards,
 };
 use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR [--species DIR] [--fab DIR] [--tree-set FILE]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
+         [--trees FILE.json --tree-models DIR [--species DIR] [--fab DIR] [--tree-set FILE]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -39,7 +39,7 @@ ortho's median road colour x0.65 (damp), its edges ragged and fading into the ve
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
 2.8 m and reaching 1 m either side of the driveline; the terrain fit, the band and the driveline stay. --paved-dump FILE
-writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --woods-detail DIR (CC0 Poly Haven `forest_leaves_02` and `rock_face_04` in DIR, with --ground-detail) adds leaf litter on the woods' ground and banks and a rock face texture on --rock faces; --surf-ground DIR (with --ground-detail) and --surf-woods DIR (with --woods-detail) swap those packs' November photo materials in slot by slot (mud-grass, rubble and mossy stone, slate, render, timber, gravel; dense litter, schist), rendered houses and boarded sheds on a second material, the means kept; without them the build is unchanged; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide; `osm+picc` (with --picc DIR, scripts/picc-fetch.py's layers, SPW, CC BY 4.0) adds the PICC survey's fences and walls that OSM does not map, on their surveyed lines within 30 m of the line (drawn only; the shrubs on them stay). --props osm|FILE.json draws OSM's roadside nodes (village boards, give way, stop, benches, waste baskets, post boxes, bollards; Overpass, kept as DIR/osm/furniture_*.json) as signs and furniture, lamp heads on the --poles poles among 4+ buildings and, from the file's chevrons list (objects with s, the route distance in m, and turn, left or right), red and white chevron boards on the outside of those bends, and from its signs, markers, lamps and logs lists warning, regulatory and direction signs, white marker posts, lamp posts and log stacks at route distances; all 1 m or more off the paved strip, posts and boxes within 15 m of the road collide. --edits FILE.json applies a hand-edits file (`rbr_stage_edits`, written by the viewer's edit mode): its props are placed exactly at their map position (e, n; yaw = the compass heading the front faces, degrees clockwise from north), settled on the ground, with no move off the paved strip (a warning line for each within 0.5 m of it) and the collision of the same kind of generated prop; its library model props (kind `model`, an id of the props index: --props-index FILE, else `$RBR_PROPS_INDEX`, else `props-index.json` beside --tree-models DIR) are drawn the same way, a box collider within 15 m of the driveline; its removal discs drop the generated trees, shrubs (LiDAR, understorey, hedge fill), verge grass strips and tufts, and props (OSM furniture, chevrons, listed signs, lamps, logs, bales, pole lamp heads) whose centre lies inside. Without it the stage is unchanged. --guardrails FILE.json draws guard rails (W-beam on posts, yellow where marked) from a hand list `{\"guardrails\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"yellow\":true}]}` read off the video, 1.2 m outside the paved strip, colliding within 15 m of the road. --fences FILE.json draws pasture fences (posts every 3.5 m, 1.2 m high, three wires) from a hand list `{\"fences\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"posts\":\"wood|concrete\"}]}` read off the video, 1.2 m outside the paved strip, none within 6 m of a side road's stub; posts within 15 m of the road collide, wires never. --osm-roads guide (default off; `paved` does only the strips' part, `sideroads` only the stubs; kept as DIR/osm/highways_*.json) uses OSM's highway ways as a guide: a LiDAR paved strip whose middle lies over 2.5 m from the mapped way is dropped, a station without one takes the way's centre line, the paved edge is held across side-road mouths, and short stubs (45 m) of the drivable side roads at junctions are drawn as road ribbons with the road surface in the collision (width from the OSM tag, the LiDAR strips or the class); the fitted line is never moved. --yards osm (default off) gives the collision under OSM's `highway=track` (dirt, 133) and `service` ways (gravel, 17; the `surface` tag decides, paved ones none), and under farmyards and areas tagged with an unpaved surface (gravel or as tagged; Overpass, kept as DIR/osm/yards_*.json), within 40 m of the road, a loose surface id by each ground triangle's centroid; no geometry is added. --understorey off drops the understorey shrubs seeded under the woods' crowns (on by default with --trees; `understorey`). --verge-cut off (default on with --lidar) leaves the verge as the terrain gives it, not cut to the LiDAR's ground returns (ditches, the drop at the paved edge; collision cells split to 0.5 m where it bends). --road-edge off keeps the verge as the terrain gives it: on (the default) the asphalt's edge is raised (a chamfer 8-24 cm wide dropping 3-10 cm to the verge, the LiDAR's drop where it is found, 6.5 cm elsewhere, not twice where a ditch or gutter already falls; none at side roads or bridges; `pavement`). --road-rough IRI|off sets the asphalt's unevenness (swells of 1.6-13 m, the same each build at a map point) to that International Roughness Index in m/km (default 1.0; off: smooth; edge and roughness both off give the build without them, byte for byte). --verge-grass off drops the verge grass (on by default): three staggered rows of long strips of blades 0.8-2.6 m outside the paved edge (2 triangles each, to 100 m) and tufts of long grass, dead stalks and weeds (`grass`, 4 triangles each, to 80 m), denser by hedges, fences and shrubs, sparse and short among buildings, none on yards, drives, side-road stubs, buildings, walls and gutters.
+writes the strips' edges (CSV) for overlays. --ground-detail DIR (CC0 Poly Haven `grass_ground` and `rock_ground_02` in DIR) tiles their detail over the near ground's picture, rock on steep faces; --woods-detail DIR (CC0 Poly Haven `forest_leaves_02` and `rock_face_04` in DIR, with --ground-detail) adds leaf litter on the woods' ground and banks and a rock face texture on --rock faces; --surf-ground DIR (with --ground-detail) and --surf-woods DIR (with --woods-detail) swap those packs' November photo materials in slot by slot (mud-grass, rubble and mossy stone, slate, render, timber, gravel; dense litter, schist), rendered houses and boarded sheds on a second material, the means kept; without them the build is unchanged; --near-res M sets the near picture's metres per pixel (default 0.5, the ortho's own is 0.25). --out DIR writes DIR/<name> (default TM_<route file stem>). --buildings osm (needs --lidar DIR) draws OpenStreetMap's buildings (Overpass, ODbL, kept in DIR/osm of --cache) within --building-reach M (default 200) of the line as walls and a flat or gabled roof, their heights and roof forms from the LiDAR's class 1 returns, their roof colour from the ortho, in a palette texture; those within 30 m of the road collide; trees inside a footprint are dropped. `osm+lidar` adds rectangles for class 1 clusters OSM lacks. --barriers osm draws OSM walls, retaining and city walls, fences and guard rails within 120 m of the line (one Overpass query per 1 km square, kept as DIR/osm/barriers_*.json), drops the shrubs standing on a wall or fence (a wall without a tagged height takes the median of theirs) and fills shrubs along OSM hedges; walls and guard rails within 15 m of the road collide; `osm+picc` (with --picc DIR, scripts/picc-fetch.py's layers, SPW, CC BY 4.0) adds the PICC survey's fences and walls that OSM does not map, on their surveyed lines within 30 m of the line (drawn only; the shrubs on them stay). --props osm|FILE.json draws OSM's roadside nodes (village boards, give way, stop, benches, waste baskets, post boxes, bollards; Overpass, kept as DIR/osm/furniture_*.json) as signs and furniture, lamp heads on the --poles poles among 4+ buildings and, from the file's chevrons list (objects with s, the route distance in m, and turn, left or right), red and white chevron boards on the outside of those bends, and from its signs, markers, lamps and logs lists warning, regulatory and direction signs, white marker posts, lamp posts and log stacks at route distances; all 1 m or more off the paved strip, posts and boxes within 15 m of the road collide. With the props index open (see --edits), listed log stacks and marker posts become the fit library models and the listed rails and wooden poles their Sketchfab textures; --sign-faces DIR textures the plates with Belgian faces (its `code`, else flat). --edits FILE.json applies a hand-edits file (`rbr_stage_edits`, written by the viewer's edit mode): its props are placed exactly at their map position (e, n; yaw = the compass heading the front faces, degrees clockwise from north), settled on the ground, with no move off the paved strip (a warning line for each within 0.5 m of it) and the collision of the same kind of generated prop; its library model props (kind `model`, an id of the props index: --props-index FILE, else `$RBR_PROPS_INDEX`, else `props-index.json` beside --tree-models DIR) are drawn the same way, a box collider within 15 m of the driveline; its removal discs drop the generated trees, shrubs (LiDAR, understorey, hedge fill), verge grass strips and tufts, and props (OSM furniture, chevrons, listed signs, lamps, logs, bales, pole lamp heads) whose centre lies inside. Without it the stage is unchanged. --guardrails FILE.json draws guard rails (W-beam on posts, yellow where marked) from a hand list `{\"guardrails\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"yellow\":true}]}` read off the video, 1.2 m outside the paved strip, colliding within 15 m of the road. --fences FILE.json draws pasture fences (posts every 3.5 m, 1.2 m high, three wires) from a hand list `{\"fences\":[{\"from\":ROUTE_M,\"to\":ROUTE_M,\"side\":\"left|right\",\"posts\":\"wood|concrete\"}]}` read off the video, 1.2 m outside the paved strip, none within 6 m of a side road's stub; posts within 15 m of the road collide, wires never. --osm-roads guide (default off; `paved` does only the strips' part, `sideroads` only the stubs; kept as DIR/osm/highways_*.json) uses OSM's highway ways as a guide: a LiDAR paved strip whose middle lies over 2.5 m from the mapped way is dropped, a station without one takes the way's centre line, the paved edge is held across side-road mouths, and short stubs (45 m) of the drivable side roads at junctions are drawn as road ribbons with the road surface in the collision (width from the OSM tag, the LiDAR strips or the class); the fitted line is never moved. --yards osm (default off) gives the collision under OSM's `highway=track` (dirt, 133) and `service` ways (gravel, 17; the `surface` tag decides, paved ones none), and under farmyards and areas tagged with an unpaved surface (gravel or as tagged; Overpass, kept as DIR/osm/yards_*.json), within 40 m of the road, a loose surface id by each ground triangle's centroid; no geometry is added. --understorey off drops the understorey shrubs seeded under the woods' crowns (on by default with --trees; `understorey`). --verge-cut off (default on with --lidar) leaves the verge as the terrain gives it, not cut to the LiDAR's ground returns (ditches, the drop at the paved edge; collision cells split to 0.5 m where it bends). --road-edge off keeps the verge as the terrain gives it: on (the default) the asphalt's edge is raised (a chamfer 8-24 cm wide dropping 3-10 cm to the verge, the LiDAR's drop where it is found, 6.5 cm elsewhere, not twice where a ditch or gutter already falls; none at side roads or bridges; `pavement`). --road-rough IRI|off sets the asphalt's unevenness (swells of 1.6-13 m, the same each build at a map point) to that International Roughness Index in m/km (default 1.0; off: smooth; edge and roughness both off give the build without them, byte for byte). --verge-grass off drops the verge grass (on by default): three staggered rows of long strips of blades 0.8-2.6 m outside the paved edge (2 triangles each, to 100 m) and tufts of long grass, dead stalks and weeds (`grass`, 4 triangles each, to 80 m), denser by hedges, fences and shrubs, sparse and short among buildings, none on yards, drives, side-road stubs, buildings, walls and gutters.
 
   rbr-track-maker locate --stage DIR (--s M | --d M | --t SEC --alignment FILE) (--pixel X,Y | --map E,N[,Z]) [--lidar DIR]
 
@@ -52,7 +52,7 @@ where gives the map position and heading at a driveline s of the full stage (the
 
   rbr-track-maker props-index --assets DIR [--out DIR/props-index.json]
 
-props-index scans DIR (the props library: Poly Haven, Kenney and OpenGameArt folders with a SOURCE.json each) for glTF and GLB models under CC0 or CC-BY and writes their index (ids, names, categories, unit, measured size, credits) for the editor and `build`; what it leaves out is listed on stderr.
+props-index scans DIR (the props library: Poly Haven folders with a SOURCE.json each, fitted Sketchfab folders with their license.txt) for glTF and GLB models under CC0 or CC-BY and writes their index (ids, names, categories, unit, measured size, credits) for the editor and `build`; what it leaves out is listed on stderr.
 
   rbr-track-maker osm-check --route ROUTE.geojson --from KM --to KM --cache DIR --out DIR [--lidar DIR]
 
@@ -144,6 +144,7 @@ struct BuildArgs {
     picc_bare: Option<f64>,
     tree_models: Option<PathBuf>,
     props_index: Option<PathBuf>,
+    sign_faces: Option<PathBuf>,
     species: Option<PathBuf>,
     fab: Option<PathBuf>,
     tree_set: Option<PathBuf>,
@@ -229,6 +230,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--picc-bare" => a.picc_bare = Some(number(&value)?),
             "--tree-models" => a.tree_models = Some(value.into()),
             "--props-index" => a.props_index = Some(value.into()),
+            "--sign-faces" => a.sign_faces = Some(value.into()),
             "--species" => a.species = Some(value.into()),
             "--fab" => a.fab = Some(value.into()),
             "--tree-set" => a.tree_set = Some(value.into()),
@@ -809,7 +811,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     {
         // The paved edge from the line: half the strip's width and its offset (as the build's `clearance`).
-        let (kept, c) = crate::clearing::clear(std::mem::take(&mut placements), &line, &paved_half(paved.as_ref(), &line));
+        let (kept, c) =
+            crate::clearing::clear(std::mem::take(&mut placements), &line, &paved_half(paved.as_ref(), &line));
         eprintln!(
             "verge: shrubs {} narrowed, {} moved out or back, {} cut low, {} dropped to keep their cards {} m off the paved edge; trees {} crowns cut, {} moved, {} dropped",
             c.shrubs_trimmed, c.shrubs_moved, c.shrubs_lowered, c.shrubs_dropped, crate::clearing::SHRUB_GAP,
@@ -857,15 +860,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         shrubs: shrubs_dropped,
         v2,
     });
-    // The edits' library models, from the props index (only read when there are some).
-    let model_placed = edits.as_ref().map(|(_, e)| crate::edits::models(e)).unwrap_or_default();
-    let model_library = match model_placed.is_empty() {
-        true => None,
-        false => Some(crate::propmodel::Models::open(&crate::propmodel::index_path(
-            a.props_index.as_deref(),
-            a.tree_models.as_deref(),
-        )?)?),
-    };
+    // The edits' library models, from the props index (opened below, once the props are known).
     let road_look = match (&a.road_look, &a.road_texture) {
         (Some(path), Some(_)) => Some(crate::look::Look::load(path)?),
         (Some(_), None) => return Err("--road-look needs --road-texture".into()),
@@ -923,6 +918,50 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             Some(props::Input { nodes, ..hand })
         }
     };
+    // The props index is the opt-in: it opens whenever props are drawn (not only for the edits' model props).
+    // Hand-listed log stacks and marker posts take the fit models when it has them, the listed rails and wooden
+    // poles their textures, and the `signs-be` folder beside the index its faces. Without the index everything
+    // stays procedural and the build is byte-identical. Edits model props still need the index: they fail hard.
+    let model_placed = edits.as_ref().map(|(_, e)| crate::edits::models(e)).unwrap_or_default();
+    let model_library = match model_placed.is_empty() && props_input.is_none() {
+        true => None,
+        false => {
+            let path = crate::propmodel::index_path(a.props_index.as_deref(), a.tree_models.as_deref());
+            match (path, model_placed.is_empty()) {
+                (Ok(path), _) => match crate::propmodel::Models::open(&path) {
+                    Ok(models) => Some(models),
+                    Err(e) if model_placed.is_empty() => {
+                        eprintln!("warning: {e}; procedural props and lines");
+                        None
+                    }
+                    Err(e) => return Err(e),
+                },
+                (Err(e), false) => return Err(e),
+                (Err(e), true) => {
+                    eprintln!("warning: {e}; procedural props and lines");
+                    None
+                }
+            }
+        }
+    };
+    // Belgian sign faces: explicit `--sign-faces` DIR or `$RBR_SIGNS_BE` always, else the `signs-be` folder beside
+    // the index (so faces stay off without the opt-in and the default build is byte-identical).
+    let faces_dir = a.sign_faces.clone().or_else(|| std::env::var_os("RBR_SIGNS_BE").map(PathBuf::from)).or_else(|| {
+        model_library.as_ref().and(
+            a.tree_models
+                .as_deref()
+                .and_then(Path::parent)
+                .map(|p| p.join("signs-be")),
+        )
+    });
+    let sign_faces = match faces_dir {
+        None => None,
+        Some(dir) if dir.is_dir() => Some(SignFaces::load(&dir)?),
+        Some(dir) if a.sign_faces.is_some() => {
+            return Err(format!("{}: no sign faces (see notes/track-maker.md)", dir.display()));
+        }
+        Some(_) => None,
+    };
     let rails = match &a.guardrails {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -976,6 +1015,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         edits: applied.as_ref(),
         s_offset,
         model_props: model_library.as_ref().map(|m| (m, model_placed.as_slice())),
+        sign_faces: sign_faces.as_ref(),
         side_roads: &side_roads,
         yards: yards.as_ref(),
         tracks: &tracks,

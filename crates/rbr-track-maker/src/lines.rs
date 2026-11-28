@@ -34,7 +34,16 @@ pub struct Drawn {
     pub steel: Vec<Triangle>,
     pub wire: Vec<Triangle>,
     pub collision: Vec<Triangle>,
+    /// Wooden poles' shafts and cross-arms with UVs into the pole atlas ([`POLE_WOOD_UV`]), in place of `pole`
+    /// when the build textures the poles.
+    pub pole_uv: Vec<Triangle>,
 }
+
+/// Weathered creosote wood in the `utility_pole` atlas (its base colour map, v = 0 at the top): the wooden poles'
+/// UVs run in this subrect, v repeating every 2 m up the shaft.
+pub const POLE_WOOD_UV: [f32; 4] = [0.03, 0.25, 0.28, 0.75];
+/// The utility pole model's id in the props index (a texture source only; the poles stay procedural tubes).
+pub const POLE_MODEL: &str = "sketchfab/utility_pole_2048px2";
 
 fn add(a: P, b: P) -> P {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -56,7 +65,43 @@ fn cross(a: P, b: P) -> P {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-/// A frustum from `a` (radius `ra`) to `b` (`rb`) of `sides` faces, plus caps when `capped`.
+/// A frustum from `a` (radius `ra`) to `b` (`rb`) of `sides` faces, with UVs into `rect` (u around, v every 2 m up
+/// from `v0`), in place of [`tube`] for a textured wooden pole.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn tube_uv(out: &mut Vec<Triangle>, a: P, b: P, ra: f64, rb: f64, sides: usize, rect: [f32; 4], v0: f64) {
+    let axis = unit(sub(b, a));
+    let helper = if axis[2].abs() > 0.9 { [1., 0., 0.] } else { [0., 0., 1.] };
+    let u = unit(cross(axis, helper));
+    let v = cross(axis, u);
+    let around = |k: usize, r: f64, c: P| {
+        let t = std::f64::consts::TAU * k as f64 / sides as f64;
+        add(c, add(scale(u, r * t.cos()), scale(v, r * t.sin())))
+    };
+    let height = sub(b, a);
+    let len = height[0].hypot(height[1]).hypot(height[2]);
+    for k in 0..sides {
+        let mid = std::f64::consts::TAU * (k as f64 + 0.5) / sides as f64;
+        let quad_uv = [
+            [rect[0] + (rect[2] - rect[0]) * k as f32 / sides as f32, rect[1] + (rect[3] - rect[1]) * v0 as f32],
+            [rect[0] + (rect[2] - rect[0]) * (k + 1) as f32 / sides as f32, rect[1] + (rect[3] - rect[1]) * v0 as f32],
+            [
+                rect[0] + (rect[2] - rect[0]) * (k + 1) as f32 / sides as f32,
+                rect[1] + (rect[3] - rect[1]) * (v0 + len / 2.) as f32,
+            ],
+            [
+                rect[0] + (rect[2] - rect[0]) * k as f32 / sides as f32,
+                rect[1] + (rect[3] - rect[1]) * (v0 + len / 2.) as f32,
+            ],
+        ];
+        let outward = add(scale(u, mid.cos()), scale(v, mid.sin()));
+        out.extend(quad(
+            [around(k, ra, a), around(k + 1, ra, a), around(k + 1, rb, b), around(k, rb, b)],
+            quad_uv,
+            outward,
+            None,
+        ));
+    }
+}
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tube(
     out: &mut Vec<Triangle>,
@@ -122,13 +167,15 @@ fn pole_faces(out: &mut Vec<Triangle>, foot: P, height: f64, capped: bool, concr
 
 /// Poles, spans and pylons of `set` on `ground` (the stage's, EPSG:3812 frame). `clear(e, n)` is the distance of a point
 /// outside the paved strip from it (negative inside) and `reach(e, n)` the distance to the driveline: a pole closer than
-/// [`ROAD_CLEARANCE`] is dropped, one within [`COLLIDE_REACH`] collides on surface `wall`.
+/// [`ROAD_CLEARANCE`] is dropped, one within [`COLLIDE_REACH`] collides on surface `wall`. With `textured_poles` the
+/// wooden poles' shafts and cross-arms carry UVs into the pole atlas ([`Drawn::pole_uv`]) instead of flat `pole`.
 pub fn build(
     set: &Set,
     ground: &dyn Fn(f64, f64) -> Option<f64>,
     clear: &dyn Fn(f64, f64) -> f64,
     reach: &dyn Fn(f64, f64) -> f64,
     wall: u32,
+    textured_poles: bool,
 ) -> Drawn {
     let mut out = Drawn::default();
     let poles: Vec<(Pole, f64)> = set
@@ -159,14 +206,18 @@ pub fn build(
     for (i, (pole, z)) in poles.iter().enumerate() {
         let foot = [pole.e, pole.n, z - 0.2];
         let concrete = is_concrete(pole);
-        pole_faces(
-            if concrete { &mut out.concrete } else { &mut out.pole },
-            foot,
-            pole.height + 0.2,
-            false,
-            concrete,
-            None,
-        );
+        if textured_poles && !concrete {
+            tube_uv(&mut out.pole_uv, foot, add(foot, [0., 0., pole.height + 0.2]), FOOT, TOP, 8, POLE_WOOD_UV, 0.);
+        } else {
+            pole_faces(
+                if concrete { &mut out.concrete } else { &mut out.pole },
+                foot,
+                pole.height + 0.2,
+                false,
+                concrete,
+                None,
+            );
+        }
         if reach(pole.e, pole.n) <= COLLIDE_REACH {
             pole_faces(&mut out.collision, foot, pole.height + 0.2, true, concrete, Some(wall));
         }
@@ -174,16 +225,29 @@ pub fn build(
         let l = t[0].hypot(t[1]);
         let side = [-t[1] / l, t[0] / l, 0.];
         let arm = [pole.e, pole.n, z + pole.height - DROP];
-        tube(
-            &mut out.pole,
-            sub(arm, scale(side, OFFSET + 0.2)),
-            add(arm, scale(side, OFFSET + 0.2)),
-            0.04,
-            0.04,
-            4,
-            false,
-            None,
-        );
+        if textured_poles && !concrete {
+            tube_uv(
+                &mut out.pole_uv,
+                sub(arm, scale(side, OFFSET + 0.2)),
+                add(arm, scale(side, OFFSET + 0.2)),
+                0.04,
+                0.04,
+                4,
+                POLE_WOOD_UV,
+                (pole.height - DROP) / 2.,
+            );
+        } else {
+            tube(
+                &mut out.pole,
+                sub(arm, scale(side, OFFSET + 0.2)),
+                add(arm, scale(side, OFFSET + 0.2)),
+                0.04,
+                0.04,
+                4,
+                false,
+                None,
+            );
+        }
         for k in [-1., 1.] {
             let base = add(arm, scale(side, k * OFFSET));
             tube(&mut out.steel, base, add(base, [0., 0., INSULATOR.1]), INSULATOR.0, INSULATOR.0 * 0.6, 6, true, None);
@@ -296,13 +360,13 @@ mod tests {
     #[test]
     fn poles_in_a_line_get_three_wires_a_span_and_the_near_ones_collide() {
         let reach = |_: f64, n: f64| n.abs() + 10.;
-        let drawn = build(&set(), &flat, &|_, _| 5., &reach, 113);
+        let drawn = build(&set(), &flat, &|_, _| 5., &reach, 113, false);
         // Four poles of 16 faces, a cross-arm each; three spans of three wires of four tubes of six faces.
         assert_eq!(drawn.pole.len(), 4 * (16 + 8));
         assert_eq!(drawn.wire.len(), 3 * 3 * 4 * 6);
         assert!(drawn.collision.iter().all(|t| t.material == Some(113)));
         assert!(drawn.collision.is_empty());
-        let near = build(&set(), &flat, &|_, _| 5., &|_, _| 5., 113);
+        let near = build(&set(), &flat, &|_, _| 5., &|_, _| 5., 113, false);
         assert_eq!(near.collision.len(), 4 * (16 + 16));
         // A wire sags in the middle of a span and hangs from the poles' tops.
         let low = drawn.wire.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MAX, f64::min);
@@ -310,15 +374,28 @@ mod tests {
     }
 
     #[test]
+    fn textured_poles_carry_uvs_instead_of_flat_shafts_and_arms() {
+        let reach = |_: f64, n: f64| n.abs() + 10.;
+        let plain = build(&set(), &flat, &|_, _| 5., &reach, 113, false);
+        assert!(!plain.pole.is_empty() && plain.pole_uv.is_empty());
+        let tex = build(&set(), &flat, &|_, _| 5., &reach, 113, true);
+        assert!(tex.pole.is_empty() && tex.pole_uv.len() == plain.pole.len());
+        assert!(tex.pole_uv.iter().all(|t| t
+            .uv
+            .iter()
+            .all(|uv| POLE_WOOD_UV[0] <= uv[0] && uv[0] <= POLE_WOOD_UV[2] && uv[1] >= POLE_WOOD_UV[1])));
+    }
+
+    #[test]
     fn a_pole_on_the_road_is_dropped() {
-        let drawn = build(&set(), &flat, &|e, _| if e < 40. { 0. } else { 5. }, &|_, _| 5., 113);
+        let drawn = build(&set(), &flat, &|e, _| if e < 40. { 0. } else { 5. }, &|_, _| 5., 113, false);
         assert_eq!(drawn.pole.len(), 2 * (16 + 8));
         assert!(drawn.wire.len() == 3 * 4 * 6);
     }
 
     #[test]
     fn every_face_looks_outward() {
-        let drawn = build(&set(), &flat, &|_, _| 5., &|_, _| 5., 113);
+        let drawn = build(&set(), &flat, &|_, _| 5., &|_, _| 5., 113, false);
         for t in drawn.pole.iter().chain(&drawn.collision) {
             let (c, n) = (t.normal(), t.normal[0].map(f64::from));
             assert!(c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < -0.99, "{t:?}");
@@ -329,9 +406,9 @@ mod tests {
     fn a_pylon_has_legs_arms_and_collision_when_near() {
         let pylon = Pylon { e: 0., n: 0., height: 50., axis: [1., 0.], base: 7., arms: vec![(35., 19.), (50., 11.)] };
         let set = Set { pylons: vec![pylon], ..Set::default() };
-        let far = build(&set, &flat, &|_, _| 50., &|_, _| 50., 113);
+        let far = build(&set, &flat, &|_, _| 50., &|_, _| 50., 113, false);
         assert!(far.collision.is_empty() && far.steel.len() > 400 && far.steel.len() < 3000, "{}", far.steel.len());
-        let near = build(&set, &flat, &|_, _| 50., &|_, _| 8., 113);
+        let near = build(&set, &flat, &|_, _| 50., &|_, _| 8., 113, false);
         assert!(!near.collision.is_empty());
         let wide = far.steel.iter().flat_map(|t| t.pos).map(|p| p[1].abs()).fold(0., f64::max);
         assert!((wide - 19.).abs() < 1., "{wide}");

@@ -61,6 +61,7 @@ pub mod route;
 pub mod clearing;
 pub mod crown;
 pub mod shrubs;
+pub mod signfaces;
 pub mod species;
 pub mod sideroads;
 pub mod tracks;

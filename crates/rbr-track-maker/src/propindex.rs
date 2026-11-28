@@ -1,9 +1,11 @@
 //! The props library's index: `rbr-track-maker props-index --assets DIR --out DIR/props-index.json` scans the asset
-//! folders for glTF and GLB models that carry a `SOURCE.json` (an asset's own, or the nearest folder above it), measures
-//! each, and writes an [`rbr_stage_edits::Index`]. Only CC0 and CC-BY models are taken, and only those that load.
+//! folders for glTF and GLB models that carry a `SOURCE.json` (an asset's own, or the nearest folder above it; Sketchfab
+//! downloads carry their `license.txt` instead), measures each, and writes an [`rbr_stage_edits::Index`]. Only CC0 and
+//! CC-BY models are taken, and only those that load.
 //!
 //! Ids are `<source>/<asset>[/<sub>]` from the folder names: `polyhaven/barrel_03`,
-//! Poly Haven's `lo/` copies stand in for the heavy 1k originals.
+//! Poly Haven's `lo/` copies stand in for the heavy 1k originals. Sketchfab takes only the fitted models
+//! (`SKETCHFAB_FIT`, see `PROPS-TRIAGE.md`), a bare `scene` stem naming the asset's folder.
 use crate::propmodel;
 use rbr_stage_edits::{Index, Model, INDEX_VERSION as VERSION};
 use serde_json::Value;
@@ -13,9 +15,23 @@ use std::path::{Path, PathBuf};
 const SKIP_DIRS: &[&str] =
     &["src", "textures", "previews", "previews-online", "rbr-vanilla-previews", "tools", "wikimedia"];
 
-/// Sources whose models are taken: photoscans only. Kenney, OpenGameArt and other stylised or cartoon packs are left out
-/// (their folders may stay in the library; they are listed as skipped).
-const SOURCES: &[&str] = &["polyhaven"];
+/// Sources whose models are taken: photoscans only, plus the fitted Sketchfab models (an allowlist of those the
+/// stage uses; the rest of the folders may stay in the library and are listed as skipped). Kenney, OpenGameArt and
+/// other stylised or cartoon packs are left out.
+const SOURCES: &[&str] = &["polyhaven", "sketchfab"];
+
+/// The fitted Sketchfab models (see `PROPS-TRIAGE.md` in the assets): `(folder, metres per model unit, editor
+/// category)`. Anything else under `sketchfab/` is skipped: kits, whole-scene atlases and scans past saving.
+const SKETCHFAB_FIT: &[(&str, f64, &str)] = &[
+    ("log_pile_game_ready_2k_pbr", 1., "nature"),
+    ("stump_in_the_meadow_3", 1., "nature"),
+    ("hay_bales", 1., "farm"),
+    ("guardrail_and_terminal", 1., "roadworks"),
+    ("utility_pole_2048px2", 1., "furniture"),
+    ("traffic__delineator__post_02", 1., "roadworks"),
+    ("concrete_road_barrier_photoscanned", 1., "roadworks"),
+    ("milestone_marker_stone", 0.1, "roadworks"),
+];
 
 /// Poly Haven assets that are trees, shrubs or kits of pieces: the tree set places the first, the second are not props.
 const NOT_PROPS: &[(&str, &str)] = &[
@@ -61,6 +77,35 @@ pub fn accepted(licence: &str) -> bool {
 }
 
 fn read_source(dir: &Path) -> Option<Source> {
+    if let Some(source) = read_json_source(dir) {
+        return Some(source);
+    }
+    // Sketchfab downloads carry a `license.txt` (title, source URL, author, licence) instead of a SOURCE.json.
+    let text = std::fs::read_to_string(dir.join("license.txt")).ok()?;
+    if !text.contains("sketchfab.com") {
+        return None;
+    }
+    let field = |key: &str| -> String {
+        text.lines()
+            .filter_map(|l| l.trim_start_matches(['*', ' ']).strip_prefix(key))
+            .map(|v| v.trim().trim_start_matches(':').trim().to_owned())
+            .next()
+            .unwrap_or_default()
+    };
+    let url = field("source:");
+    let author = field("author:");
+    Some(Source {
+        licence: field("license type:"),
+        url,
+        authors: vec![author.split(" (").next().unwrap_or("").to_owned()]
+            .into_iter()
+            .filter(|a| !a.is_empty())
+            .collect(),
+        categories: Vec::new(),
+    })
+}
+
+fn read_json_source(dir: &Path) -> Option<Source> {
     let text = std::fs::read_to_string(dir.join("SOURCE.json")).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
     let strings = |key: &str| -> Vec<String> {
@@ -105,7 +150,7 @@ fn walk(dir: &Path, inherited: Option<&Source>, out: &mut Vec<Found>, notes: &mu
     for file in files {
         match source {
             Some(s) => out.push(Found { file, source: s.clone() }),
-            None => notes.push(format!("{}: no SOURCE.json", file.display())),
+            None => notes.push(format!("{}: no SOURCE.json or license.txt", file.display())),
         }
     }
     let mut dirs: Vec<PathBuf> =
@@ -142,7 +187,8 @@ fn stem_slug(file: &Path) -> String {
 }
 
 /// `<source>/<asset>[/<sub>]` from the file's folders under `assets`: the folders but `selected` and `lo`, then the file's
-/// stem when it says more than the last folder.
+/// stem when it says more than the last folder. A bare `scene` stem (Sketchfab downloads) says nothing: the id is the
+/// folders alone.
 fn id_of(assets: &Path, file: &Path) -> String {
     let rel = file.strip_prefix(assets).unwrap_or(file);
     let mut parts: Vec<String> = rel
@@ -153,7 +199,7 @@ fn id_of(assets: &Path, file: &Path) -> String {
         .filter(|c| c != "selected" && c != "lo")
         .collect();
     let stem = stem_slug(file);
-    if parts.last() != Some(&stem) {
+    if stem != "scene" && parts.last() != Some(&stem) {
         parts.push(stem);
     }
     parts.join("/")
@@ -195,6 +241,8 @@ fn name_of(assets: &Path, file: &Path) -> String {
         .collect();
     let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let stem = ["_1k", "_lo"].iter().find_map(|x| stem.strip_suffix(x)).unwrap_or(&stem).to_owned();
+    // A bare `scene` stem (Sketchfab downloads) names the asset's folder.
+    let stem = if stem == "scene" { folders.last().cloned().unwrap_or(stem) } else { stem };
     let asset = match folders.last() {
         Some(f) if slug(f) == slug(&stem) => f.clone(),
         _ => stem,
@@ -263,7 +311,13 @@ fn short_licence(licence: &str) -> String {
 
 fn credit_of(source: &Source) -> String {
     let who = if source.authors.is_empty() { "unknown author".to_owned() } else { source.authors.join(", ") };
-    let site = if source.url.contains("polyhaven") { "Poly Haven" } else { "" };
+    let site = if source.url.contains("polyhaven") {
+        "Poly Haven"
+    } else if source.url.contains("sketchfab") {
+        "Sketchfab"
+    } else {
+        ""
+    };
     let licence = short_licence(&source.licence);
     if site.is_empty() {
         format!("{who} ({licence})")
@@ -290,6 +344,14 @@ pub fn scan(assets: &Path, index_folder: &Path) -> Result<Scan, String> {
             skipped.push(format!("{id}: source is not on the allowlist (photoscans only)"));
             continue;
         }
+        // Sketchfab takes only the fitted models (PROPS-TRIAGE.md): the kits, atlases and heavy scans stay out.
+        let fit = id
+            .strip_prefix("sketchfab/")
+            .and_then(|asset| SKETCHFAB_FIT.iter().find(|(folder, _, _)| *folder == asset));
+        if id.starts_with("sketchfab/") && fit.is_none() {
+            skipped.push(format!("{id}: not a fitted prop (see PROPS-TRIAGE.md)"));
+            continue;
+        }
         let asset = id.rsplit('/').next().unwrap_or(&id).to_owned();
         if let Some((_, why)) = NOT_PROPS.iter().find(|(p, _)| asset.starts_with(p)) {
             skipped.push(format!("{id}: {why}"));
@@ -310,11 +372,16 @@ pub fn scan(assets: &Path, index_folder: &Path) -> Result<Scan, String> {
                 continue;
             }
         };
-        // Poly Haven models are in metres.
-        let unit = 1.;
-        let size = raw.size.map(|v| (v * 1000.).round() / 1000.);
+        // Poly Haven models are in metres; fitted Sketchfab models carry their own unit.
+        let unit = fit.map_or(1., |(_, unit, _)| *unit);
+        // The index's box is in metres (scaled), as the editor's overlay reads it.
+        let size = raw.size.map(|v| (v * unit * 1000.).round() / 1000.);
         let path = file.strip_prefix(index_folder).map_or_else(|_| file.clone(), Path::to_path_buf);
         let collides = size[0].max(size[1]) >= 0.3 && size[2] >= 0.25 && !id.contains("branches");
+        let mut source = source;
+        if let Some((_, _, category)) = fit {
+            source.categories = vec![(*category).to_owned()];
+        }
         models.push(Model {
             category: category_of(&id, &source.categories).to_owned(),
             name: name_of(assets, &file),
@@ -435,7 +502,7 @@ mod tests {
             "fir_tree_02: a tree",
             "sa_rock: licence",
             "broken: ",
-            "stray.glb: no SOURCE.json",
+            "stray.glb: no SOURCE.json or license.txt",
             "kenney/car-kit/tractor: source is not on the allowlist",
         ] {
             assert!(why.contains(expected), "{expected} in\n{why}");
@@ -454,5 +521,56 @@ mod tests {
             id_of(Path::new("/a"), Path::new("/a/polyhaven/Barrel_01/lo/Barrel_01_lo.gltf")),
             "polyhaven/barrel_01"
         );
+        // A bare Sketchfab `scene` stem names the asset's folder.
+        assert_eq!(
+            id_of(Path::new("/a"), Path::new("/a/sketchfab/log_pile_game_ready_2k_pbr/scene.gltf")),
+            "sketchfab/log_pile_game_ready_2k_pbr"
+        );
+    }
+
+    fn license(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(
+            dir.join("license.txt"),
+            "Model Information:\n* title:\tLog Pile\n* source:\thttps://sketchfab.com/3d-models/x\n\
+             * author:\tMeerschaum Digital (https://sketchfab.com/meerschaumdigital)\n\
+             Model License:\n* license type:\tCC-BY-4.0 (http://creativecommons.org/licenses/by/4.0)\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn sketchfab_takes_only_the_fitted_models_with_their_licence_and_unit() {
+        let root = temp_dir("sketchfab-index");
+        // A fitted asset with a lo copy, credited by its license.txt.
+        license(&root.join("sketchfab/log_pile_game_ready_2k_pbr"));
+        model(&root.join("sketchfab/log_pile_game_ready_2k_pbr/scene.gltf"));
+        model(&root.join("sketchfab/log_pile_game_ready_2k_pbr/lo/scene.gltf"));
+        // A fitted asset with its own unit (milestone, decimetres).
+        license(&root.join("sketchfab/milestone_marker_stone"));
+        model(&root.join("sketchfab/milestone_marker_stone/scene.gltf"));
+        // Not fitted: a kit the stage does not use, and an asset without any credit file.
+        license(&root.join("sketchfab/fence_pack_low_poly_game_ready"));
+        model(&root.join("sketchfab/fence_pack_low_poly_game_ready/scene.gltf"));
+        model(&root.join("sketchfab/stray/scene.gltf"));
+
+        let scan = scan(&root, &root).unwrap();
+        let ids: Vec<&str> = scan.index.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["sketchfab/log_pile_game_ready_2k_pbr", "sketchfab/milestone_marker_stone"]);
+        let pile = scan.index.get("sketchfab/log_pile_game_ready_2k_pbr").unwrap();
+        assert_eq!(pile.path, "sketchfab/log_pile_game_ready_2k_pbr/lo/scene.gltf");
+        assert_eq!(
+            (pile.unit, pile.category.as_str(), pile.name.as_str()),
+            (1., "nature", "Log pile game ready 2k pbr")
+        );
+        assert!(pile.credit.contains("Meerschaum Digital") && pile.credit.contains("Sketchfab"));
+        assert_eq!(pile.licence, "CC-BY-4.0");
+        assert_eq!(pile.url, "https://sketchfab.com/3d-models/x");
+        let stone = scan.index.get("sketchfab/milestone_marker_stone").unwrap();
+        assert_eq!((stone.unit, stone.size), (0.1, [0.2, 0., 0.3]));
+        let why = scan.skipped.join("\n");
+        assert!(why.contains("fence_pack_low_poly_game_ready: not a fitted prop"), "{why}");
+        assert!(why.contains("stray/scene.gltf: no SOURCE.json or license.txt"), "{why}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

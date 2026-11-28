@@ -52,7 +52,21 @@ pub struct Drawn {
     /// Fence wires: dark and thin, apart from the rails' steel.
     pub wire: Vec<Triangle>,
     pub collision: Vec<Triangle>,
+    /// A guard rail's beam and posts with UVs into the rail atlas ([`RAIL_STEEL_UV`], [`RAIL_WOOD_UV`]), in place of
+    /// `steel` and `post` when the build textures the listed rails.
+    pub beam_uv: Vec<Triangle>,
+    pub post_uv: Vec<Triangle>,
 }
+
+/// Tarnished galvanised steel in the `guardrail_and_terminal` atlas (its base colour map, v = 0 at the top): the beam's
+/// UVs run in this subrect, repeating every [`RAIL_REPEAT`] m along the rail.
+pub const RAIL_STEEL_UV: [f32; 4] = [0., 0.02, 1., 0.45];
+/// Weathered wood in the same atlas: the rail posts' UVs run in this subrect.
+pub const RAIL_WOOD_UV: [f32; 4] = [0., 0.68, 0.12, 0.78];
+/// The beam's texture repeats every this many metres (about the model's 4.3 m panel).
+const RAIL_REPEAT: f64 = 4.;
+/// The guard rail model's id in the props index (a texture source only; the rails stay procedural lines).
+pub const RAIL_MODEL: &str = "sketchfab/guardrail_and_terminal";
 
 /// A guard rail read off the video (`--guardrails`): route metres `from` to `to` on one side of the travel direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -448,6 +462,40 @@ fn ribbon(out: &mut Vec<Triangle>, a: P, b: P, lo: f64, hi: f64) {
     out.extend(quad(corners, UV, n.map(|v| -v), None));
 }
 
+/// A guard rail's beam from `a` to `b` between heights `lo` and `hi`, with UVs into [`RAIL_STEEL_UV`]: u runs in
+/// repeats of [`RAIL_REPEAT`] m from `walked`, v across the beam. `walked` gains the segment's length.
+fn ribbon_uv(out: &mut Vec<Triangle>, a: P, b: P, lo: f64, hi: f64, walked: &mut f64) {
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l, 0.];
+    let [u0, v0, u1, v1] = RAIL_STEEL_UV;
+    let u = |d: f64| u0 + (u1 - u0) * ((*walked + d) / RAIL_REPEAT) as f32;
+    let v = |z: f64| v0 + (v1 - v0) * ((z - lo) / (hi - lo)) as f32;
+    let corners = [[a[0], a[1], a[2] + lo], [b[0], b[1], b[2] + lo], [b[0], b[1], b[2] + hi], [a[0], a[1], a[2] + hi]];
+    let uvs = [[u(0.), v(lo)], [u(l), v(lo)], [u(l), v(hi)], [u(0.), v(hi)]];
+    out.extend(quad(corners, uvs, n, None));
+    out.extend(quad(corners, uvs, n.map(|v| -v), None));
+    *walked += l;
+}
+
+/// A guard rail's post at `p`: a 4-sided tapered shaft like [`post`] 0.8 m high, with UVs into [`RAIL_WOOD_UV`].
+fn post_uv(out: &mut Vec<Triangle>, p: P) {
+    let [u0, v0, u1, v1] = RAIL_WOOD_UV;
+    let n = 4;
+    for k in 0..n {
+        let corner = |s: usize, z: f64| {
+            let a = std::f64::consts::TAU * s as f64 / n as f64;
+            // The shaft tapers like `post`'s: 0.05 at the foot, 0.04 at the top.
+            let r = 0.05 - 0.01 * ((z + 0.15) / 0.95);
+            [p[0] + r * a.cos(), p[1] + r * a.sin(), p[2] + z]
+        };
+        let uv = |s: usize, z: f64| [u0 + (u1 - u0) * s as f32 / n as f32, v0 + (v1 - v0) * ((z + 0.15) / 0.95) as f32];
+        let c = [corner(k, -0.15), corner(k + 1, -0.15), corner(k + 1, 0.8), corner(k, 0.8)];
+        let u = [uv(k, -0.15), uv(k + 1, -0.15), uv(k + 1, 0.8), uv(k, 0.8)];
+        let a = std::f64::consts::TAU * (k as f64 + 0.5) / n as f64;
+        out.extend(quad(c, u, [a.cos(), a.sin(), 0.], None));
+    }
+}
+
 /// A stone box between `a` and `b` (feet and tops at its ends, `s0` and `s1` metres along the wall for the photo), `half` m to each
 /// side, with ends when `ends`: its faces and their photo coordinates go to `out`. The photo's height origin is a multiple of 30 m.
 #[allow(clippy::too_many_arguments)]
@@ -537,13 +585,15 @@ pub(crate) fn settle(p: [f64; 2], clear: &dyn Fn(f64, f64) -> f64, min: f64) -> 
 }
 
 /// The barriers of `ways` on `ground`: `clear(e, n)` is a point's distance outside the paved strip, `reach(e, n)` its
-/// distance to the driveline; collision faces carry surface `wall`.
+/// distance to the driveline; collision faces carry surface `wall`. With `textured_rails` a guard rail's beam and posts
+/// carry UVs into the rail atlas ([`Drawn::beam_uv`], [`Drawn::post_uv`]) instead of flat `steel` and `post`.
 pub fn build(
     ways: &[Way],
     ground: &dyn Fn(f64, f64) -> Option<f64>,
     clear: &dyn Fn(f64, f64) -> f64,
     reach: &dyn Fn(f64, f64) -> f64,
     wall: u32,
+    textured_rails: bool,
 ) -> Drawn {
     let mut out = Drawn::default();
     let is_wall = |k: Barrier| matches!(k, Barrier::Wall | Barrier::RetainingWall | Barrier::CityWall);
@@ -591,10 +641,17 @@ pub fn build(
             }
         }
         let near = |a: P, b: P| reach((a[0] + b[0]) / 2., (a[1] + b[1]) / 2.) <= COLLIDE_REACH;
+        let mut rail_walked = 0.;
         for (i, p) in points.iter().enumerate() {
             match (w.kind, p) {
                 (Barrier::Fence, Some(p)) => post(&mut out.post, *p, FENCE_WIRES[1] + 0.1, FENCE_POST),
-                (Barrier::GuardRail, Some(p)) if i % 2 == 0 => post(&mut out.post, *p, 0.8, 0.05),
+                (Barrier::GuardRail, Some(p)) if i % 2 == 0 => {
+                    if textured_rails {
+                        post_uv(&mut out.post_uv, *p);
+                    } else {
+                        post(&mut out.post, *p, 0.8, 0.05);
+                    }
+                }
                 _ => {}
             }
         }
@@ -609,7 +666,11 @@ pub fn build(
                     }
                 }
                 Barrier::GuardRail => {
-                    ribbon(&mut out.steel, a, b, 0.55, 0.85);
+                    if textured_rails {
+                        ribbon_uv(&mut out.beam_uv, a, b, 0.55, 0.85, &mut rail_walked);
+                    } else {
+                        ribbon(&mut out.steel, a, b, 0.55, 0.85);
+                    }
                     if near(a, b) {
                         let (feet, tops) = ([a[2] - 0.1, b[2] - 0.1], [a[2] + 0.9, b[2] + 0.9]);
                         prism(&mut out.collision, a2, b2, feet, tops, 0.15, Some(wall));
@@ -663,7 +724,16 @@ mod tests {
     }
 
     fn shrub(e: f64, n: f64, height: f64) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 10., height, crown_radius: 1., kind: Kind::Shrub, fill: false, cover: Default::default() }
+        TreePlacement {
+            e,
+            n,
+            ground_z: 10.,
+            height,
+            crown_radius: 1.,
+            kind: Kind::Shrub,
+            fill: false,
+            cover: Default::default(),
+        }
     }
 
     #[test]
@@ -741,14 +811,36 @@ mod tests {
             way(Barrier::Fence, &[[0., 5.], [20., 5.]]),
             way(Barrier::GuardRail, &[[0., 8.], [20., 8.]]),
         ];
-        let near = build(&ways, &flat, &|_, _| 5., &|_, _| 5., 7);
+        let near = build(&ways, &flat, &|_, _| 5., &|_, _| 5., 7, false);
         assert_eq!(near.stone.len(), 12 * 10 + 2 * 20 + 20 * 2);
         assert!(!near.post.is_empty() && !near.steel.is_empty());
         assert!(near.collision.iter().all(|t| t.material == Some(7)));
         assert_eq!(near.collision.len(), 6 * 10 + 6 * 10);
-        let far = build(&ways, &flat, &|_, _| 5., &|_, _| 50., 7);
+        let far = build(&ways, &flat, &|_, _| 5., &|_, _| 50., 7, false);
         assert!(far.collision.is_empty());
-        let road = build(&ways, &flat, &|_, n| if n < 6. { 0. } else { 5. }, &|_, _| 50., 7);
+        let road = build(&ways, &flat, &|_, n| if n < 6. { 0. } else { 5. }, &|_, _| 50., 7, false);
         assert!(road.stone.is_empty() && road.post.len() < near.post.len());
+    }
+
+    #[test]
+    fn textured_rails_carry_uvs_instead_of_flat_steel_and_posts() {
+        let ways = vec![way(Barrier::GuardRail, &[[0., 8.], [20., 8.]])];
+        let flat = |_: f64, _: f64| Some(10.);
+        let plain = build(&ways, &flat, &|_, _| 5., &|_, _| 50., 7, false);
+        assert!(!plain.steel.is_empty() && !plain.post.is_empty());
+        assert!(plain.beam_uv.is_empty() && plain.post_uv.is_empty());
+        let tex = build(&ways, &flat, &|_, _| 5., &|_, _| 50., 7, true);
+        assert!(tex.steel.is_empty() && tex.post.is_empty());
+        // The beam: two quads per 2 m section, u in repeats of 4 m, v in the steel subrect.
+        assert!(!tex.beam_uv.is_empty() && !tex.post_uv.is_empty());
+        assert!(tex.beam_uv.len() == plain.steel.len() && tex.post_uv.len() == plain.post.len());
+        assert!(tex.beam_uv.iter().all(|t| t
+            .uv
+            .iter()
+            .all(|uv| uv[0] >= RAIL_STEEL_UV[0] && RAIL_STEEL_UV[1] <= uv[1] && uv[1] <= RAIL_STEEL_UV[3])));
+        assert!(tex.post_uv.iter().all(|t| t.uv.iter().all(|uv| RAIL_WOOD_UV[0] <= uv[0]
+            && uv[0] <= RAIL_WOOD_UV[2]
+            && RAIL_WOOD_UV[1] <= uv[1]
+            && uv[1] <= RAIL_WOOD_UV[3])));
     }
 }
