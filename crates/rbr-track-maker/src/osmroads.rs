@@ -52,11 +52,11 @@ pub struct Sample {
 /// The line's stations every `step` metres with the way each follows and its centre line's lateral offset.
 pub fn along(line: &Line, ways: &[Highway], step: f64) -> Vec<Sample> {
     let length = line.length();
-    let count = (length / step).floor() as usize;
+    let count = (length / step).ceil() as usize;
     let mut last: Option<usize> = None;
     (0..=count)
         .map(|k| {
-            let s = k as f64 * step;
+            let s = (k as f64 * step).min(length);
             let (p, t) = line.sample(s);
             let l = t[0].hypot(t[1]).max(1e-9);
             let (at, tangent) = ([p[0], p[1]], [t[0] / l, t[1] / l]);
@@ -303,6 +303,15 @@ pub fn assist(strips: &[Strip], samples: &[Sample], ways: &[Highway], stubs: &[S
             done.filled += 1;
         }
     }
+    let (out, clamped) = clamp_mouths(&out, ways, stubs);
+    done.clamped = clamped;
+    (out, done)
+}
+
+pub fn clamp_mouths(strips: &[Strip], ways: &[Highway], stubs: &[Stub]) -> (Vec<Strip>, usize) {
+    let n = strips.len();
+    let mut out = strips.to_vec();
+    let mut clamped = 0;
     for stub in stubs {
         let half = ways[stub.way].width.unwrap_or_else(|| default_width(&ways[stub.way])) / 2. + MOUTH_MARGIN;
         let (a, b) = (stub.s - half, stub.s + half);
@@ -325,11 +334,11 @@ pub fn assist(strips: &[Strip], samples: &[Sample], ways: &[Highway], stubs: &[S
             };
             if (lo2, hi2) != (lo, hi) {
                 out[i].edges = Some((lo2, hi2));
-                done.clamped += 1;
+                clamped += 1;
             }
         }
     }
-    (out, done)
+    (out, clamped)
 }
 
 /// OSM's highways near the stage line, matched along it, and the side roads meeting it.

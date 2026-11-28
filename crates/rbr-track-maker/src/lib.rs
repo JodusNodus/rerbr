@@ -56,6 +56,7 @@ pub mod propindex;
 pub mod propmodel;
 pub mod props;
 pub mod road;
+pub mod roadfit;
 pub mod rock;
 pub mod route;
 pub mod clearing;

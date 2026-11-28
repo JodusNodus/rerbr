@@ -58,6 +58,36 @@ pub fn parse_layer(text: &str) -> Result<Vec<Feature>, String> {
         .collect()
 }
 
+/// The surveyed road boundaries (`VOB`, excluding sidewalk edges) from PICC layer 20.
+pub fn road_edges(dir: &Path) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    let file = dir.join("layer-20.json");
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    let pair = |v: &serde_json::Value| -> Option<[f64; 2]> { Some([v.get(0)?.as_f64()?, v.get(1)?.as_f64()?]) };
+    let features = json["features"].as_array().ok_or("no features array in PICC layer 20")?;
+    let mut lines = Vec::new();
+    for feature in features {
+        let attributes = &feature["attributes"];
+        if attributes["NATUR_CODE"].as_str() != Some("VOB") || attributes["TYPE_CODE"].as_str() == Some("BVT") {
+            continue;
+        }
+        if let Some(paths) = feature["geometry"]["paths"].as_array() {
+            for path in paths {
+                let points: Vec<[f64; 2]> = path
+                    .as_array()
+                    .ok_or("bad PICC road-edge path")?
+                    .iter()
+                    .map(|point| pair(point).ok_or("bad PICC road-edge vertex"))
+                    .collect::<Result<_, _>>()?;
+                if points.len() >= 2 {
+                    lines.push(points);
+                }
+            }
+        }
+    }
+    Ok(lines)
+}
+
 /// Everything in `dir`'s layer files (a missing file is an empty layer).
 pub fn read(dir: &Path) -> Result<Picc, String> {
     let layer = |id: u32| -> Result<Vec<Feature>, String> {
