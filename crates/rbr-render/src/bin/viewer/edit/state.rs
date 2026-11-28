@@ -1,13 +1,13 @@
 //! The edits being made: the file's content with undo and redo, and the operations on it, pure.
 
-use rbr_stage_edits::{Class, Cover, CoverKind, Edits, Ground, Kind, Patch, Prop, Remove};
+use rbr_stage_edits::{Class, Cover, CoverKind, Edits, Ground, Kind, Patch, Prop, Remove, Trim};
 
 /// One edit: an index into the props or the removal discs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Prop(usize),
     Remove(usize),
-    /// The version 2 entries (the file's `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`, `covers`, `fences`, `walls`).
+    /// The version 2 entries (the file's `building_edits`, `building_adds`, `tree_edits`, `tree_adds`, `hedges`, `patches`, `covers`, `trims`, `fences`, `walls`).
     /// The editor shows, selects, moves, copies and deletes them; their fields are the file's to edit.
     Building(usize),
     BuildingAdd(usize),
@@ -16,6 +16,7 @@ pub enum Item {
     Hedge(usize),
     Patch(usize),
     Cover(usize),
+    Trim(usize),
     Fence(usize),
     Wall(usize),
 }
@@ -110,6 +111,19 @@ impl Doc {
         Item::Cover(self.edits.covers.len() - 1)
     }
 
+    /// Places a height trim area; its item.
+    pub fn add_trim(
+        &mut self,
+        polygon: Vec<[f64; 2]>,
+        max_height: f64,
+        min_height: Option<f64>,
+        trimmed: bool,
+    ) -> Item {
+        self.checkpoint();
+        self.edits.trims.push(Trim { polygon, max_height, min_height, trimmed });
+        Item::Trim(self.edits.trims.len() - 1)
+    }
+
     /// Records `prior` (the edits before a change the panel just made in place, which egui reports only after) for
     /// [`Doc::undo`]. Panel fields snapshot the edits before drawing their widgets and pass the snapshot here on the
     /// first changed frame, so a slider drag is one undo step back to the pre-drag state.
@@ -147,6 +161,7 @@ impl Doc {
             Item::Hedge(_) => copy!(hedges, Item::Hedge),
             Item::Patch(_) => copy!(patches, Item::Patch),
             Item::Cover(_) => copy!(covers, Item::Cover),
+            Item::Trim(_) => copy!(trims, Item::Trim),
             Item::Fence(_) => copy!(fences, Item::Fence),
             Item::Wall(_) => copy!(walls, Item::Wall),
             Item::Prop(i) => {
@@ -162,20 +177,22 @@ impl Doc {
         }
     }
 
-    /// The polygon points of a patch or a cover, if `item` is one.
+    /// The polygon points of a patch, a cover or a trim, if `item` is one.
     pub fn polygon(&self, item: Item) -> Option<&[[f64; 2]]> {
         match item {
             Item::Patch(i) => self.edits.patches.get(i).map(|p| p.polygon.as_slice()),
             Item::Cover(i) => self.edits.covers.get(i).map(|c| c.polygon.as_slice()),
+            Item::Trim(i) => self.edits.trims.get(i).map(|t| t.polygon.as_slice()),
             _ => None,
         }
     }
 
-    /// Moves one vertex of a patch or a cover to the map position (e, n), without a checkpoint (a drag's later moves).
+    /// Moves one vertex of a patch, a cover or a trim to the map position (e, n), without a checkpoint (a drag's later moves).
     pub fn move_vertex(&mut self, item: Item, vertex: usize, e: f64, n: f64) {
         let points = match item {
             Item::Patch(i) => self.edits.patches.get_mut(i).map(|p| &mut p.polygon),
             Item::Cover(i) => self.edits.covers.get_mut(i).map(|c| &mut c.polygon),
+            Item::Trim(i) => self.edits.trims.get_mut(i).map(|t| &mut t.polygon),
             _ => None,
         };
         if let Some(p) = points.and_then(|points| points.get_mut(vertex)) {
@@ -184,8 +201,9 @@ impl Doc {
         self.revision += 1;
     }
 
-    /// Moves `item` to the map position (e, n), without a checkpoint (a drag's later moves). A hedge, a patch or a cover
-    /// moves whole, its first point (a patch or cover's centre) at the position; a building override's `to` moves with it.
+    /// Moves `item` to the map position (e, n), without a checkpoint (a drag's later moves). A hedge, a patch, a cover or a
+    /// trim moves whole, its first point (a patch's, a cover's or a trim's centre) at the position; a building override's `to`
+    /// moves with it.
     pub fn move_to(&mut self, item: Item, e: f64, n: f64) {
         match item {
             Item::Prop(i) => _ = self.edits.props.get_mut(i).map(|p| (p.e, p.n) = (e, n)),
@@ -221,6 +239,7 @@ impl Doc {
             Item::Hedge(i) => _ = edits.hedges.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
             Item::Patch(i) => _ = edits.patches.get_mut(i).map(|h| h.polygon.iter_mut().for_each(|p| shift(p, by))),
             Item::Cover(i) => _ = edits.covers.get_mut(i).map(|h| h.polygon.iter_mut().for_each(|p| shift(p, by))),
+            Item::Trim(i) => _ = edits.trims.get_mut(i).map(|h| h.polygon.iter_mut().for_each(|p| shift(p, by))),
             Item::Fence(i) => _ = edits.fences.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
             Item::Wall(i) => _ = edits.walls.get_mut(i).map(|h| h.line.iter_mut().for_each(|p| shift(p, by))),
             Item::Prop(_) | Item::Remove(_) => {}
@@ -263,6 +282,7 @@ impl Doc {
             Item::Hedge(i) if i < self.edits.hedges.len() => _ = self.edits.hedges.remove(i),
             Item::Patch(i) if i < self.edits.patches.len() => _ = self.edits.patches.remove(i),
             Item::Cover(i) if i < self.edits.covers.len() => _ = self.edits.covers.remove(i),
+            Item::Trim(i) if i < self.edits.trims.len() => _ = self.edits.trims.remove(i),
             Item::Fence(i) if i < self.edits.fences.len() => _ = self.edits.fences.remove(i),
             Item::Wall(i) if i < self.edits.walls.len() => _ = self.edits.walls.remove(i),
             _ => {}
@@ -281,6 +301,7 @@ impl Doc {
             Item::Hedge(i) => self.edits.hedges.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
             Item::Patch(i) => self.edits.patches.get(i).and_then(|p| centroid(&p.polygon)),
             Item::Cover(i) => self.edits.covers.get(i).and_then(|c| centroid(&c.polygon)),
+            Item::Trim(i) => self.edits.trims.get(i).and_then(|t| centroid(&t.polygon)),
             Item::Fence(i) => self.edits.fences.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
             Item::Wall(i) => self.edits.walls.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
         }
@@ -304,6 +325,7 @@ impl Doc {
             .chain((0..e.hedges.len()).map(Item::Hedge))
             .chain((0..e.patches.len()).map(Item::Patch))
             .chain((0..e.covers.len()).map(Item::Cover))
+            .chain((0..e.trims.len()).map(Item::Trim))
             .chain((0..e.fences.len()).map(Item::Fence))
             .chain((0..e.walls.len()).map(Item::Wall))
     }
@@ -502,6 +524,36 @@ mod tests {
         assert_eq!(doc.edits.covers[0].density, 0.5);
         while doc.undo() {}
         assert!(doc.edits.covers.is_empty());
+    }
+
+    #[test]
+    fn trims_add_move_vertex_copy_delete_and_undo_and_survive_a_save() {
+        let mut doc = Doc::new(Edits::new("TM_test"));
+        let trim = doc.add_trim(vec![[0., 0.], [10., 0.], [10., 10.], [0., 10.]], 1.5, None, false);
+        assert_eq!((trim, doc.edits.trims.len()), (Item::Trim(0), 1));
+        assert_eq!(doc.position(trim), Some((5., 5.)));
+        assert_eq!(doc.polygon(trim).unwrap().len(), 4);
+        doc.checkpoint();
+        doc.move_vertex(trim, 2, 12., 8.);
+        assert_eq!(doc.polygon(trim).unwrap()[2], [12., 8.]);
+        doc.move_to(trim, 15., 15.);
+        assert_eq!(doc.position(trim), Some((15., 15.)));
+        assert_eq!(doc.polygon(trim).unwrap()[2], [21.5, 18.5]);
+        doc.edits.trims[0].min_height = Some(1.);
+        doc.edits.trims[0].trimmed = true;
+        let copy = doc.duplicate(trim, (0., 4.)).unwrap();
+        assert_eq!(copy, Item::Trim(1));
+        assert_eq!(
+            (doc.edits.trims[1].max_height, doc.edits.trims[1].min_height, doc.edits.trims[1].trimmed),
+            (1.5, Some(1.), true)
+        );
+        let back = Edits::from_json(&doc.edits.to_json()).unwrap();
+        assert_eq!(back, doc.edits);
+        assert!(back.to_json().contains("\"max_height\": 1.5"));
+        doc.delete(trim);
+        assert_eq!(doc.items().collect::<Vec<_>>(), [Item::Trim(0)]);
+        while doc.undo() {}
+        assert!(doc.edits.trims.is_empty());
     }
 
     #[test]

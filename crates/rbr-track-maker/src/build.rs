@@ -2113,7 +2113,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 blocked
             },
             &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
+            input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
         );
+        if let Some(a) = input.edits.filter(|a| !a.edits.trims.is_empty()) {
+            let trimmed = thinned
+                .iter()
+                .filter(|t| {
+                    t.kind == crate::trees::Kind::Shrub
+                        && a.edits.trims.iter().any(|x| x.polygon.len() >= 3 && x.contains(t.e, t.n))
+                })
+                .count();
+            control.say(&format!("edits: {trimmed} shrubs trimmed by {} entries", a.edits.trims.len()));
+        }
         let mut edge_cards = 0;
         for p in placed.iter_mut().filter(|p| p.model.ends_with("~cards") && edge.contains(&[p.position])) {
             treeset::edge_narrow(p);

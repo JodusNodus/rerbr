@@ -36,6 +36,10 @@
 //!   cover on a bank or verge, seeded at build time as shrub cards inside the polygon (no collision), drawn as dead
 //!   bracken, bare bramble or leaf-off scrub; `density` 0..1 (default 1) thins it, `height` (metres) replaces the kind's
 //!   range. It keeps the shrubs' clearances from the line and the paved edge.
+//! - `trims`: `{polygon: [[e, n], ...], max_height, min_height?, trimmed?}`: every placed shrub (whatever its source)
+//!   whose centre is inside the polygon is drawn `max_height` tall at most (`min_height` at least, 0 without it);
+//!   `trimmed` draws it as a trimmed hedge (the `#neat` atlas). Trees are untouched. The build applies trims at draw
+//!   time, after every other edit, so they see everything the edits place.
 //! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket", height?}`: a post
 //!   fence along the polyline (default wood posts and wire, 1.2 m); posts within 15 m of the road collide, wires never.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
@@ -84,6 +88,8 @@ pub struct Edits {
     pub patches: Vec<Patch>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covers: Vec<Cover>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trims: Vec<Trim>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fences: Vec<Fence>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -366,6 +372,34 @@ pub struct Cover {
 impl Cover {
     pub fn contains(&self, e: f64, n: f64) -> bool {
         polygon_contains(&self.polygon, e, n)
+    }
+}
+
+/// A height trim over a polygon: every placed shrub whose centre is inside is drawn `max_height` tall at most
+/// (`min_height` at least, 0 without it), and `trimmed` draws it as a trimmed hedge (the `#neat` atlas). Trees are
+/// untouched.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Trim {
+    pub polygon: Vec<[f64; 2]>,
+    /// The drawn height at most (metres).
+    pub max_height: f64,
+    /// The drawn height at least (metres); none means 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_height: Option<f64>,
+    /// Whether the shrubs read as a trimmed hedge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trimmed: bool,
+}
+
+impl Trim {
+    pub fn contains(&self, e: f64, n: f64) -> bool {
+        polygon_contains(&self.polygon, e, n)
+    }
+
+    /// The drawn height's `[lo, hi]` (metres): the missing minimum is 0, the ends the right way round.
+    pub fn range(&self) -> [f64; 2] {
+        let (lo, hi) = (self.min_height.unwrap_or(0.), self.max_height);
+        if hi < lo { [hi, lo] } else { [lo, hi] }
     }
 }
 
@@ -686,6 +720,9 @@ impl Edits {
             mine.extend(
                 e.covers.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("cover", ends(&p.polygon), 1., None)),
             );
+            mine.extend(
+                e.trims.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("trim", ends(&p.polygon), 1., None)),
+            );
             for (name, pts, tol, osm) in &mine {
                 for (other, (oname, opts, otol, oosm)) in &seen {
                     let same = *other != file
@@ -718,6 +755,7 @@ impl Edits {
             out.hedges.extend(e.hedges);
             out.patches.extend(e.patches);
             out.covers.extend(e.covers);
+            out.trims.extend(e.trims);
             out.fences.extend(e.fences);
             out.walls.extend(e.walls);
         }
@@ -951,21 +989,25 @@ mod tests {
         write(
             "a.json",
             r#"{"version": 2, "building_edits": [{"e": 100, "n": 200, "roof": "slate"}, {"e": 500, "n": 5, "osm": 7}],
-            "props": [{"kind": "marker", "e": 3, "n": 4}], "fences": [{"line": [[0, 0], [9, 0]]}]}"#,
+            "props": [{"kind": "marker", "e": 3, "n": 4}], "fences": [{"line": [[0, 0], [9, 0]]}],
+            "trims": [{"polygon": [[0, 0], [9, 0], [9, 1]], "max_height": 1.5}]}"#,
         );
         write(
             "c.json",
-            r#"{"version": 1, "props": [{"kind": "bollard", "e": 3.1, "n": 4}], "fences": [{"line": [[0, 0.2], [9, 0]]}]}"#,
+            r#"{"version": 1, "props": [{"kind": "bollard", "e": 3.1, "n": 4}], "fences": [{"line": [[0, 0.2], [9, 0]]}],
+            "trims": [{"polygon": [[0, 0.2], [9, 0], [9, 1]], "max_height": 2.0}]}"#,
         );
         write("notes.txt", "not json");
         let (edits, warnings) = Edits::load_many(std::slice::from_ref(&dir)).unwrap();
         // a, then b, then c: the first building edit is a's.
         assert_eq!((edits.building_edits.len(), edits.building_edits[0].style.roof), (3, Some(Roof::Slate)));
         assert_eq!((edits.props.len(), edits.fences.len(), edits.tree_adds.len()), (2, 2, 1));
-        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert_eq!(edits.trims.len(), 2);
+        assert_eq!(warnings.len(), 4, "{warnings:?}");
         assert!(warnings.iter().any(|w| w.contains("building edit") && w.contains("a.json") && w.contains("b.json")));
         assert!(warnings.iter().any(|w| w.contains("fence") && w.contains("c.json")));
         assert!(warnings.iter().any(|w| w.contains("prop")));
+        assert!(warnings.iter().any(|w| w.contains("trim") && w.contains("a.json") && w.contains("c.json")));
         // The same files named one by one, in another order, merge the same way.
         let (again, _) =
             Edits::load_many(&[dir.join("c.json"), dir.join("a.json"), dir.join("b.json"), dir.join("a.json")])
@@ -979,6 +1021,28 @@ mod tests {
         assert!(Edits::from_json(r#"{"version": 3}"#).is_err());
         assert!(Edits::from_json(r#"{"version": 0}"#).is_err());
         assert!(Edits::from_json(r#"{"version": 1, "props": [{"kind": "rocket", "e": 0, "n": 0}]}"#).is_err());
+    }
+
+    #[test]
+    fn trims_parse_with_defaults_merge_and_clamp_the_drawn_height() {
+        let text = r#"{"version": 2, "trims": [
+            {"polygon": [[0, 0], [10, 0], [10, 10], [0, 10]], "max_height": 1.5, "trimmed": true},
+            {"polygon": [[0, 0], [4, 0], [4, 4]], "max_height": 2.0, "min_height": 1.0}]}"#;
+        let edits = Edits::from_json(text).unwrap();
+        assert_eq!((edits.trims[0].min_height, edits.trims[0].trimmed), (None, true));
+        assert_eq!(edits.trims[0].range(), [0., 1.5]);
+        assert_eq!((edits.trims[1].min_height, edits.trims[1].trimmed), (Some(1.), false));
+        assert_eq!(edits.trims[1].range(), [1., 2.]);
+        assert!(edits.trims[0].contains(5., 5.) && !edits.trims[0].contains(11., 5.));
+        // The ends the wrong way round still read.
+        let swapped = Edits::from_json(
+            r#"{"version": 2, "trims": [{"polygon": [[0, 0], [1, 0], [1, 1]], "max_height": 1.0, "min_height": 2.0}]}"#,
+        )
+        .unwrap();
+        assert_eq!(swapped.trims[0].range(), [1., 2.]);
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+        assert!(Edits::from_json(r#"{"version": 2, "trims": [{"polygon": [], "max_height": "tall"}]}"#).is_err());
+        assert!(!Edits::new("x").to_json().contains("trims"));
     }
 
     #[test]

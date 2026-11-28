@@ -19,6 +19,7 @@ const RING: usize = 32;
 const SELECTED: Color32 = Color32::from_rgb(255, 220, 0);
 const DRAFT: Color32 = Color32::from_rgb(255, 255, 255);
 const REMOVE: Color32 = Color32::from_rgb(230, 40, 40);
+const TRIM: Color32 = Color32::from_rgb(190, 220, 90);
 const FRONT: Color32 = Color32::from_rgb(60, 200, 255);
 const MISSING: Color32 = Color32::from_rgb(150, 150, 150);
 /// The controls, one line for the panel.
@@ -130,6 +131,17 @@ fn describe(editor: &Editor, item: Item) -> String {
             }
             text
         }
+        Item::Trim(i) => {
+            let t = &edits.trims[i];
+            let mut text = format!("trim max{:.1}", t.max_height);
+            if let Some(lo) = t.min_height {
+                text += &format!(" min{lo:.1}");
+            }
+            if t.trimmed {
+                text += " trimmed";
+            }
+            text + &format!(" {} points", t.polygon.len())
+        }
         Item::Fence(i) => {
             let f = &edits.fences[i];
             format!("fence {:?} {:.1} m {} points", f.kind, f.height, f.line.len()).to_lowercase()
@@ -179,6 +191,7 @@ impl Editor {
                 (Tool::Disc, "Remove disc"),
                 (Tool::Patch, "Patch"),
                 (Tool::Cover, "Cover"),
+                (Tool::Trim, "Trim"),
             ] {
                 if ui.selectable_label(self.tool == tool, label).clicked() {
                     self.set_tool(tool);
@@ -201,6 +214,10 @@ impl Editor {
             }
             Tool::Cover => {
                 self.cover_defaults(ui);
+                self.draft_ui(ui);
+            }
+            Tool::Trim => {
+                self.trim_defaults(ui);
                 self.draft_ui(ui);
             }
             Tool::Disc => {
@@ -341,7 +358,7 @@ impl Editor {
         }
     }
 
-    /// The Patch and Cover tools' shared drawing help: the corners so far, Finish and Cancel.
+    /// The Patch, Cover and Trim tools' shared drawing help: the corners so far, Finish and Cancel.
     fn draft_ui(&mut self, ui: &mut egui::Ui) {
         ui.label(
             "Click the ground for each corner; click the first corner or press Enter to finish (3 corners at least); Esc cancels.",
@@ -370,6 +387,20 @@ impl Editor {
         self.cover_height = custom.then_some(ends);
     }
 
+    /// The Trim tool's defaults for the next trim drawn: the maximum height, an optional minimum and the trimmed look.
+    fn trim_defaults(&mut self, ui: &mut egui::Ui) {
+        ui.add(egui::Slider::new(&mut self.trim_max, 0.0..=3.0).text("max m"));
+        let mut has_min = self.trim_min.is_some();
+        let mut min = self.trim_min.unwrap_or(self.trim_max / 2.);
+        if ui.checkbox(&mut has_min, "minimum").changed() {
+            self.trim_min = has_min.then_some((min * 100.).round() / 100.);
+        }
+        if has_min && ui.add(egui::Slider::new(&mut min, 0.0..=3.0).text("min m")).changed() {
+            self.trim_min = Some((min.min(self.trim_max) * 100.).round() / 100.);
+        }
+        ui.checkbox(&mut self.trim_trimmed, "trimmed");
+    }
+
     /// The height range widgets: a checkbox for the file's optional `[lo, hi]`, then the two ends.
     /// Returns whether anything changed.
     fn height_ui(ui: &mut egui::Ui, custom: &mut bool, ends: &mut [f64; 2]) -> bool {
@@ -386,9 +417,31 @@ impl Editor {
         changed
     }
 
-    /// The selected patch's or cover's fields, with one undo step per press.
+    /// The selected patch's, cover's or trim's fields, with one undo step per press.
     fn selection_fields(&mut self, ui: &mut egui::Ui) {
         match self.selected {
+            Some(Item::Trim(i)) => {
+                let Some(trim) = self.doc.edits.trims.get(i).cloned() else { return };
+                let prior = self.doc.edits.clone();
+                let mut max = trim.max_height;
+                let mut has_min = trim.min_height.is_some();
+                let mut min = trim.min_height.unwrap_or(max / 2.);
+                let mut trimmed = trim.trimmed;
+                let mut changed = ui.add(egui::Slider::new(&mut max, 0.0..=3.0).text("max m")).changed();
+                changed |= ui.checkbox(&mut has_min, "minimum").changed();
+                if has_min {
+                    changed |= ui.add(egui::Slider::new(&mut min, 0.0..=3.0).text("min m")).changed();
+                }
+                changed |= ui.checkbox(&mut trimmed, "trimmed").changed();
+                if changed {
+                    if let Some(t) = self.doc.edits.trims.get_mut(i) {
+                        t.max_height = (max * 100.).round() / 100.;
+                        t.min_height = has_min.then(|| ((min.min(max)) * 100.).round() / 100.);
+                        t.trimmed = trimmed;
+                    }
+                }
+                self.field_changed(changed, prior);
+            }
             Some(Item::Patch(i)) => {
                 let Some(ground) = self.doc.edits.patches.get(i).map(|p| p.ground) else { return };
                 let prior = self.doc.edits.clone();
@@ -506,7 +559,7 @@ impl Editor {
                 let colour = REMOVE.gamma_multiply(0.6);
                 self.draw_disc(painter, (e, n), self.disc_radius, &self.disc_classes.clone(), colour);
             }
-            Tool::Patch | Tool::Cover | Tool::Select => {}
+            Tool::Patch | Tool::Cover | Tool::Trim | Tool::Select => {}
         }
     }
 
@@ -613,6 +666,17 @@ impl Editor {
                         text += &format!(" {lo:.1}-{hi:.1}");
                     }
                     self.draw_dot(painter, at, pick(colour), &text);
+                }
+            }
+            Item::Trim(i) => {
+                let t = self.doc.edits.trims[i].clone();
+                self.draw_ground_line(painter, &t.polygon, true, stroke(TRIM));
+                if let Some(at) = self.doc.position(item) {
+                    let mut text = format!("trim max{:.1}", t.max_height);
+                    if t.trimmed {
+                        text += " T";
+                    }
+                    self.draw_dot(painter, at, pick(TRIM), &text);
                 }
             }
             Item::Fence(i) => {
