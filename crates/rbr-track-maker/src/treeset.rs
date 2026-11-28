@@ -1433,6 +1433,13 @@ impl Models {
         self.hedges = Some(set);
     }
 
+    /// The tree-set's CC-BY credit lines, where its models were drawn into the stage.
+    pub fn tree_credit(&self) -> Option<String> {
+        self.used_treeset.get().then(|| {
+            self.treeset.as_ref().map(|ts| ts.credits().join("; "))
+        }).flatten()
+    }
+
     pub fn hedges(&self) -> Option<&crate::hedgeset::HedgeSet> {
         self.hedges.as_ref()
     }
