@@ -260,7 +260,10 @@ pub const GRADE_BARE_TREE: [f32; 3] = lit([0.25, 0.23, 0.19]);
 /// plantation column). Shorter ones keep the narrow nursery spruces (young plantations read right).
 pub const MATURE_CONIFER: f64 = 12.;
 /// The share of fill conifers a tree-set build draws as broadleaves.
-pub const FILL_CONIFER_BROAD: f64 = 0.4;
+pub const FILL_CONIFER_BROAD: f64 = 0.6;
+/// The share of the other conifer placements drawn as broadleaves (the video's mixed woods and lines have fewer spruce than
+/// the LiDAR's leaf-off ground share says).
+pub const OPEN_CONIFER_BROAD: f64 = 0.2;
 /// A tree-set conifer's crown radius is at least this share of its height (a Norway spruce is 0.25-0.4 as wide as tall).
 pub const CONIFER_ASPECT: f64 = 0.2;
 /// The tree-set conifers' width range, in multiples of the model's own: wider than [`WIDTH_RANGE`], so a narrow column model
@@ -1416,9 +1419,9 @@ impl Models {
     }
 
     /// Adds `p` and, for a tree, its darker twin for trees in the shade of a stand.
-    fn add_treeset(&mut self, kind: Kind, key: &str, crown_base: f64, p: Prototype, cards_only: bool) {
+    fn add_treeset(&mut self, kind: Kind, key: &str, crown_base: f64, p: Prototype, cards_only: bool, shade: f32) {
         // The tree-set's models are one family each: the key is its own base.
-        self.add_one_cards(kind, &format!("{key}!dark"), key, crown_base, graded(p.clone(), SHADE), true, cards_only);
+        self.add_one_cards(kind, &format!("{key}!dark"), key, crown_base, graded(p.clone(), [shade, shade, shade * 0.99]), true, cards_only);
         self.add_one_cards(kind, key, key, crown_base, p, false, cards_only);
     }
     fn add_with(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype) {
@@ -1746,6 +1749,8 @@ pub struct TreeSet {
     scrub: Vec<TsShrub>,
     /// The share of conifer placements drawn as larch.
     larch_share: f64,
+    /// The gain of a tree inside a stand ([`SHADE`] by default): the manifest's `shade`, one number.
+    shade: f32,
     /// One CC-BY credit line per model folder, in manifest order.
     credits: Vec<String>,
 }
@@ -1778,6 +1783,7 @@ impl TreeSet {
             bramble: Vec::new(),
             scrub: Vec::new(),
             larch_share: 0.15,
+            shade: SHADE[0],
             credits: Vec::new(),
         };
         // (role, kind, default state, poplar, larch)
@@ -1828,7 +1834,13 @@ impl TreeSet {
             set.larch_share =
                 share.as_f64().ok_or_else(|| format!("{name}: larch_share is not a number"))?.clamp(0., 1.);
         }
-        let mut known = vec!["asset_dir", "larch_share"];
+        if let Some(shade) = obj.get("shade") {
+            set.shade = shade
+                .as_f64()
+                .filter(|s| (0.2..=1.5).contains(s))
+                .ok_or_else(|| format!("{name}: shade is not a number from 0.2 to 1.5"))? as f32;
+        }
+        let mut known = vec!["asset_dir", "larch_share", "shade"];
         known.extend(tree_roles.iter().map(|r| r.0));
         known.extend(shrub_roles.iter().map(|r| r.0));
         for key in obj.keys() {
@@ -2085,7 +2097,7 @@ impl TreeSet {
             crown::bleed(&mut p.atlas.2, w, BLEED);
             let p = desaturated(p, e.sat);
             log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
-            models.add_treeset(e.kind, &key, crown, p, e.cards_only);
+            models.add_treeset(e.kind, &key, crown, p, e.cards_only, self.shade);
         }
         Ok(())
     }
@@ -2176,8 +2188,10 @@ impl TreeSet {
         // A fill conifer (canopy no crown reaches) is a guess from leaf-off returns under a closed canopy; the video's
         // woods are mostly broadleaves among the spruce, so a hashed share of them is drawn as broadleaves.
         let reclassed;
-        let t = if t.kind == Kind::Conifer && t.fill && (hash(t.n, t.e) >> 32) % 100 < (FILL_CONIFER_BROAD * 100.) as u64 {
-            reclassed = TreePlacement { kind: Kind::Broadleaf, crown_radius: (0.2 * t.height).clamp(2., 4.), ..*t };
+        let broad = if t.fill { FILL_CONIFER_BROAD } else { OPEN_CONIFER_BROAD };
+        let t = if t.kind == Kind::Conifer && (hash(t.n, t.e) >> 32) % 100 < (broad * 100.) as u64 {
+            let radius = if t.fill { (0.2 * t.height).clamp(2., 4.) } else { t.crown_radius.clamp(2., 5.) };
+            reclassed = TreePlacement { kind: Kind::Broadleaf, crown_radius: radius, ..*t };
             &reclassed
         } else {
             t
@@ -3147,7 +3161,7 @@ mod tests {
     }
 
     #[test]
-    fn a_share_of_fill_conifers_are_drawn_as_broadleaves() {
+    fn a_share_of_conifers_are_drawn_as_broadleaves_more_of_the_fill() {
         let dir = std::env::temp_dir().join("rbr-treeset-reclass");
         let _ = std::fs::remove_dir_all(&dir);
         let (set, models) = treeset_models(&dir);
@@ -3164,8 +3178,9 @@ mod tests {
                 broad[k] += usize::from(placed.model.starts_with("ts:b") && placed.model != "ts:broad:scene");
             }
         }
-        assert_eq!(broad[0], 0);
-        assert!(broad[1] > 40 && broad[1] < 120, "{broad:?}");
+        // Placed (non-fill) conifers: about 20 %; fill: about 60 %.
+        assert!(broad[0] > 15 && broad[0] < 70, "{broad:?}");
+        assert!(broad[1] > 100 && broad[1] < 150, "{broad:?}");
     }
 
     #[test]
