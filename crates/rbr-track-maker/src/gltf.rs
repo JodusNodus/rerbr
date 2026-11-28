@@ -58,6 +58,8 @@ pub struct Gltf {
     dir: PathBuf,
     /// The `.glb`'s binary chunk, the first buffer.
     bin: Option<Vec<u8>>,
+    /// Buffers embedded as `data:` URIs, decoded once at [`Gltf::open`].
+    embedded: Vec<Option<Vec<u8>>>,
     pub materials: Vec<Material>,
 }
 
@@ -147,7 +149,18 @@ impl Gltf {
         let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (json, bin) = split(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
         let dir = path.parent().map(Path::to_owned).unwrap_or_default();
-        let mut gltf = Self { json, dir, bin, materials: Vec::new() };
+        let mut gltf = Self { json, dir, bin, embedded: Vec::new(), materials: Vec::new() };
+        gltf.embedded = gltf.json["buffers"]
+            .as_array()
+            .map_or(Vec::new(), |buffers| {
+                buffers
+                    .iter()
+                    .map(|b| match b.get("uri").and_then(Value::as_str) {
+                        Some(uri) if uri.starts_with("data:") => decode_data_uri(uri).ok(),
+                        _ => None,
+                    })
+                    .collect()
+            });
         let count = gltf.json["materials"].as_array().map_or(0, Vec::len);
         gltf.materials = (0..count).map(|i| gltf.material(i)).collect::<Result<_, _>>()?;
         Ok(gltf)
@@ -187,6 +200,15 @@ impl Gltf {
             return Ok(none(factor, masked));
         };
         let texture = index(base, "index")?;
+        // An embedded image (`data:` URI) decodes directly; a buffer view reads through `view_bytes` below.
+        let source = index(&self.json["textures"][texture], "source")?;
+        if let Some(uri) = self.json["images"][source].get("uri").and_then(Value::as_str) {
+            if uri.starts_with("data:") {
+                let bytes = decode_data_uri(uri)?;
+                let albedo = decode_image(&bytes, "embedded data image")?;
+                return Ok(Material { name, albedo: Some(albedo), cut: None, factor, masked });
+            }
+        }
         let Some(path) = self.image_path(texture)? else {
             let view = index(&self.json["images"][index(&self.json["textures"][texture], "source")?], "bufferView")?;
             let albedo = decode_image(&self.view_bytes(view)?, "embedded image")?;
@@ -219,6 +241,13 @@ impl Gltf {
     }
 
     fn bytes(&self, offset: u64, length: usize, buffer: usize) -> Result<Vec<u8>, String> {
+        if let Some(data) = self.embedded.get(buffer).and_then(|b| b.as_ref()) {
+            let start = offset as usize;
+            return data
+                .get(start..start.checked_add(length).ok_or("glTF: range")?)
+                .map(<[u8]>::to_vec)
+                .ok_or_else(|| "glTF: range outside the embedded buffer".to_owned());
+        }
         if let (Some(bin), None) = (&self.bin, self.json["buffers"][buffer].get("uri")) {
             let start = offset as usize;
             return bin
@@ -396,6 +425,20 @@ impl Gltf {
         Ok(out)
     }
 
+    /// Every mesh of the subtree rooted at the node named `name`, in that node's space: the transforms of the node
+    /// and below it applied to their primitives' positions and normals (a mirroring transform flips the winding back).
+    /// Groups like a tree pack's named trees bake as one unit this way.
+    pub fn subtree(&self, name: &str) -> Result<Vec<ScenePrimitive>, String> {
+        let nodes = self.json["nodes"].as_array().ok_or("glTF: no nodes")?;
+        let at = nodes
+            .iter()
+            .position(|n| n["name"] == name)
+            .ok_or_else(|| format!("glTF: no node {name}"))?;
+        let mut out = Vec::new();
+        self.walk(at, &IDENTITY, 0, &mut out)?;
+        Ok(out)
+    }
+
     fn walk(&self, at: usize, parent: &Mat, depth: usize, out: &mut Vec<ScenePrimitive>) -> Result<(), String> {
         let node = self.json["nodes"].get(at).ok_or_else(|| format!("glTF: no node {at}"))?;
         if depth > 64 {
@@ -438,6 +481,36 @@ fn split(raw: &[u8]) -> Result<(Value, Option<Vec<u8>>), String> {
         at += 8 + length.next_multiple_of(4);
     }
     Ok((json.ok_or("glb: no JSON chunk")?, bin))
+}
+
+/// The bytes of a `data:` URI: base64 after `;base64,`, percent-decoded otherwise. Photoscans embed their buffers
+/// and images this way.
+fn decode_data_uri(uri: &str) -> Result<Vec<u8>, String> {
+    let (_, data) = uri.split_once(',').ok_or("glTF: bad data URI")?;
+    if !uri.contains(";base64,") {
+        return Ok(percent_decode(data).into_bytes());
+    }
+    let mut out = Vec::with_capacity(data.len() * 3 / 4);
+    let (mut bits, mut n) = (0u32, 0);
+    for c in data.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            _ if c.is_ascii_whitespace() => continue,
+            _ => return Err("glTF: bad base64".into()),
+        } as u32;
+        bits = (bits << 6) | v;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    Ok(out)
 }
 
 /// `%20`-style escapes of a file URI undone.
