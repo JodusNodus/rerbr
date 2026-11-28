@@ -186,6 +186,9 @@ pub const SHRUB_HEIGHT_GAIN: f64 = 1.3;
 pub const SHRUB_MAX_HEIGHT: f64 = 3.2;
 /// The most a hash changes a tree's width, either way.
 const WIDTH_JITTER: f64 = 0.05;
+/// The mesh near models' range (`--near-mesh`): drawn out to 100 m, so the foreground is models, not cards; the default
+/// 40 m minimum stands without the flag (the writer's [`shared::TREE_MODEL_RANGE`]). Budgets lifted per the brief.
+pub const MESH_RANGE: (f64, f64) = (100., 100.);
 /// Vertices in a part: indices are 16 bits.
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
@@ -194,6 +197,8 @@ const BAKE_VERSION: u32 = 4;
 const NEAR_VERSION: u32 = 2;
 /// The detailed near model's version (`--near-detail`): its own key, the default path's cache untouched.
 const NEAR_DETAIL_VERSION: u32 = 3;
+/// The mesh near model's version (`--near-mesh`): its own key, the other paths' caches untouched.
+const NEAR_MESH_VERSION: u32 = 4;
 /// The cards are baked finer than the shared default and shaded by `relief` ([`shared::CardStyle`]).
 pub const CARD_STYLE: shared::CardStyle = shared::CardStyle { view: 512, relief: true, tall: 768 };
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
@@ -246,6 +251,9 @@ pub const NEAT_REACH: f64 = 12.;
 pub const SHADE: [f32; 3] = [0.7, 0.7, 0.69];
 /// The gain of a bare Winter crown (twigs and bark only): neutral, near the broadleaf gain's value.
 pub const GRADE_BARE_TREE: [f32; 3] = lit([0.25, 0.23, 0.19]);
+/// A conifer this tall (m) is mature: it takes the broadest tree-set family (an open broad tree, not a
+/// plantation column). Shorter ones keep the narrow nursery spruces (young plantations read right).
+pub const MATURE_CONIFER: f64 = 12.;
 /// An open broadleaf placement (not fill, outside a wood) is a poplar's where its crown is this slender or slimmer
 /// (crown radius over height): the Lombardy and black poplar columns along the fields.
 pub const POPLAR_ASPECT: f64 = 0.22;
@@ -746,7 +754,7 @@ fn load_shrub(
         return Ok(p);
     }
     let started = std::time::Instant::now();
-    let (p, crown) = load(assets, cache, key, false, false, log)?;
+    let (p, crown) = load(assets, cache, key, false, false, false, log)?;
     let (parts, _, _) = source_parts(&Gltf::open(&path)?, node_of(key), posed)?;
     finish_shrub(cache, &bush_key, &stamp, started, key, p, &parts, crown, grade, rows, look, log)
 }
@@ -1062,10 +1070,18 @@ fn crown_base(parts: &[SourcePart]) -> f64 {
     f64::from(*ys.select_nth_unstable_by(k, f32::total_cmp).1)
 }
 
-/// What a cached near model must match: the cards' key and the near model's constants. The detailed method
-/// (`--near-detail`) has its own version, so the default path's cache is untouched.
-fn near_key(cards: &str, detail: bool) -> String {
-    if detail {
+/// What a cached near model must match: the cards' key and the near model's constants. The detailed (`--near-detail`)
+/// and mesh (`--near-mesh`) methods have their own versions, so the default path's cache is untouched.
+fn near_key(cards: &str, detail: bool, mesh: bool) -> String {
+    if mesh {
+        format!(
+            "near{} trunk{} foliage{} tile{} {cards}",
+            NEAR_MESH_VERSION,
+            treemodel::MESH_TRUNK,
+            treemodel::MESH_FOLIAGE,
+            CARD_STYLE.view,
+        )
+    } else if detail {
         format!(
             "near{} clusters{} trunk{} tile{} reach{} shade{} {cards}",
             NEAR_DETAIL_VERSION,
@@ -1085,26 +1101,33 @@ fn near_key(cards: &str, detail: bool) -> String {
     }
 }
 
-fn near_path(cache: &Path, key: &str, detail: bool) -> PathBuf {
+fn near_path(cache: &Path, key: &str, detail: bool, mesh: bool) -> PathBuf {
     let stem = key.replace('/', "__");
-    cache.join(if detail { format!("{stem}.detail.near") } else { format!("{stem}.near") })
+    cache.join(if mesh {
+        format!("{stem}.mesh.near")
+    } else if detail {
+        format!("{stem}.detail.near")
+    } else {
+        format!("{stem}.near")
+    })
 }
 
 /// Model `key` (`<folder>/<node>`) from `assets`: its cards and its near model, each from `cache` when it is there, else
 /// made from the glTF and saved. `detail` (`--near-detail`) bakes the bark-textured near model under its own key.
 pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<(Prototype, f64), String> {
-    load(assets, cache, key, true, false, log)
+    load(assets, cache, key, true, false, false, log)
 }
 
-/// [`load_prototype`] with the detailed near model (`--near-detail`).
+/// [`load_prototype`] with the detailed (`--near-detail`) or mesh (`--near-mesh`) near model.
 fn load_prototype_detail(
     assets: &Path,
     cache: &Path,
     key: &str,
     detail: bool,
+    mesh: bool,
     log: &dyn Fn(&str),
 ) -> Result<(Prototype, f64), String> {
-    load(assets, cache, key, true, detail, log)
+    load(assets, cache, key, true, detail, mesh, log)
 }
 
 /// The same with `with_near` false: the cards alone (no near model is made or read).
@@ -1114,14 +1137,15 @@ fn load(
     key: &str,
     with_near: bool,
     detail: bool,
+    mesh: bool,
     log: &dyn Fn(&str),
 ) -> Result<(Prototype, f64), String> {
     let (path, posed) = model_file(assets, key)?;
     let stamp = cache_key(&path)?;
-    let near_stamp = near_key(&stamp, detail);
+    let near_stamp = near_key(&stamp, detail, mesh);
     let cards = restore(cache, key, &stamp);
     let near = if with_near {
-        std::fs::read(near_path(cache, key, detail)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
+        std::fs::read(near_path(cache, key, detail, mesh)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
     } else {
         Some(Vec::new())
     };
@@ -1133,7 +1157,7 @@ fn load(
     let started = std::time::Instant::now();
     let gltf = Gltf::open(&path)?;
     let (parts, width, height) = source_parts(&gltf, node_of(key), posed)?;
-    bake(key, &stamp, &near_stamp, cache, &parts, width, height, cards, near, started, detail, log)
+    bake(key, &stamp, &near_stamp, cache, &parts, width, height, cards, near, started, detail, mesh, log)
 }
 
 /// Bakes a tree model from its unit-fit `parts` (a `source_parts` box `width` by `height` metres): its cards, and its
@@ -1152,6 +1176,7 @@ fn bake(
     near: Option<Vec<rbr_btb_writer::trees::ModelPart>>,
     started: std::time::Instant,
     detail: bool,
+    mesh: bool,
     log: &dyn Fn(&str),
 ) -> Result<(Prototype, f64), String> {
     let triangles: usize = parts.iter().map(|p| p.indices.len() / 3).sum();
@@ -1169,12 +1194,14 @@ fn bake(
     p.parts = match near {
         Some(near) => near,
         None => {
-            let near = if detail {
+            let near = if mesh {
+                treemodel::reduce_with(parts, width, height, treemodel::Method::MESH)
+            } else if detail {
                 treemodel::reduce_with(parts, width, height, treemodel::Method::DETAILED)
             } else {
                 treemodel::reduce(parts, width, height)
             };
-            std::fs::write(near_path(cache, key, detail), treemodel::to_bytes(near_stamp, &near))
+            std::fs::write(near_path(cache, key, detail, mesh), treemodel::to_bytes(near_stamp, &near))
                 .map_err(|e| format!("{key}: {e}"))?;
             log(&format!("tree model {key}: near model {} triangles", treemodel::triangles(&near)));
             near
@@ -1263,8 +1290,8 @@ impl Models {
     /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped. With
     /// `fab` (a folder of Quixel Megascans plants) the shrubs come from it instead of `assets`' shrub_02; with `tree_set`
     /// (a [`TreeSet`] manifest) its named shrub classes and tree roles replace the corresponding models instead.
-    /// `near_detail` (`--near-detail`) bakes bark-textured near models under their own cache key; without it the build
-    /// is unchanged.
+    /// `near_detail` (`--near-detail`) bakes bark-textured near models under their own cache key, `near_mesh`
+    /// (`--near-mesh`) the source's own decimated geometry; without either the build is unchanged.
     #[allow(clippy::too_many_arguments)]
     pub fn load(
         assets: &Path,
@@ -1272,6 +1299,7 @@ impl Models {
         fab: Option<&Path>,
         tree_set: Option<TreeSet>,
         near_detail: bool,
+        near_mesh: bool,
         log: &dyn Fn(&str),
     ) -> Result<Self, String> {
         let base = fab.map_or_else(polyhaven_shrubs, |_| fab_shrubs());
@@ -1295,21 +1323,21 @@ impl Models {
         };
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
-            let (p, crown) = load_prototype_detail(assets, cache, key, near_detail, log)?;
+            let (p, crown) = load_prototype_detail(assets, cache, key, near_detail, near_mesh, log)?;
             let mut p = graded(crowned(p, false), GRADE_CONIFER);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);
             models.add_with(Kind::Conifer, key, key, crown, p);
         }
         for key in BROADLEAVES.iter().filter(|k| present(k)) {
-            let (p, crown) = load_prototype_detail(assets, cache, key, near_detail, log)?;
+            let (p, crown) = load_prototype_detail(assets, cache, key, near_detail, near_mesh, log)?;
             let p = crowned(p, true);
             for tint in &TINTS {
                 models.add_with(Kind::Broadleaf, &format!("{key}#{}", tint.name), key, crown, tinted(p.clone(), tint));
             }
         }
         if let Some(ts) = &tree_set {
-            ts.load_into(&mut models, cache, near_detail, log)?;
+            ts.load_into(&mut models, cache, near_detail, near_mesh, log)?;
             ts.load_shrubs_into(&mut models, &shrubs, cache, log)?;
         }
         models.treeset = tree_set;
@@ -1968,7 +1996,7 @@ impl TreeSet {
     }
 
     /// Loads (or bakes) every tree entry into `models`: its cards twin always, its near model unless `cards_only`.
-    fn load_into(&self, models: &mut Models, cache: &Path, detail: bool, log: &dyn Fn(&str)) -> Result<(), String> {
+    fn load_into(&self, models: &mut Models, cache: &Path, detail: bool, mesh: bool, log: &dyn Fn(&str)) -> Result<(), String> {
         for e in &self.trees {
             let key = match &e.node {
                 Some(node) => format!("ts:{}:{node}", e.folder),
@@ -1977,10 +2005,10 @@ impl TreeSet {
             let started = std::time::Instant::now();
             let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z)?;
             let stamp = format!("{} {:?} near{} upz{}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
-            let near_stamp = near_key(&stamp, detail);
+            let near_stamp = near_key(&stamp, detail, mesh);
             // A cards-only entry keeps no near model: its parts stay empty, as a shrub's.
             let near = e.cards_only.then(Vec::new).or_else(|| {
-                std::fs::read(near_path(cache, &key, detail)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
+                std::fs::read(near_path(cache, &key, detail, mesh)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
             });
             let (p, crown) = bake(
                 &key,
@@ -1994,6 +2022,7 @@ impl TreeSet {
                 near,
                 started,
                 detail,
+                mesh,
                 log,
             )?;
             let grade = e.grade.unwrap_or(match (e.kind, e.state) {
@@ -2096,11 +2125,12 @@ impl TreeSet {
         }
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
         // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's:
-        // in the open they stand bare or half-leafed, in the woods they keep their autumn crowns (the video's November).
+        // the video's November is about half full crowns, the rest half-leafed and bare twigs, in the open and in the
+        // woods alike (sweep-7 drew woods 70 % full, and dense orange at that).
         let state = if t.kind == Kind::Conifer {
             TreeState::Full
         } else {
-            let weights: [u64; 3] = if wood { [7, 2, 1] } else { [2, 3, 4] };
+            let weights: [u64; 3] = if wood { [4, 2, 4] } else { [3, 2, 4] };
             [TreeState::Full, TreeState::Half, TreeState::Bare][shared_pick(t, &weights)]
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
@@ -2137,6 +2167,19 @@ impl TreeSet {
         }
         if groups.is_empty() {
             return None;
+        }
+        // A conifer of `MATURE_CONIFER` m or more outside a young plantation is a mature broad tree, not a
+        // plantation column: it takes the broadest family (sweep-7 drew the narrow nursery spruces as cypress
+        // columns at d08000/d10500 and d01000; sweep-6's broad fir had no such spikes). Shorter ones keep the
+        // narrow nursery spruces (young plantations read right).
+        if t.kind == Kind::Conifer && t.height >= MATURE_CONIFER && !larch && groups.len() > 1 {
+            let widest = groups.iter().map(|g| g[0].span * g[0].fill).fold(0., f64::max);
+            let keep: Vec<usize> =
+                (0..groups.len()).filter(|&i| groups[i][0].span * groups[i][0].fill >= 0.8 * widest).collect();
+            if !keep.is_empty() {
+                groups = keep.iter().map(|&i| groups[i].clone()).collect();
+                picked = keep.iter().map(|&i| picked[i]).collect();
+            }
         }
         let z = ground(t.e, t.n)?;
         let dims: Vec<_> = groups.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
@@ -2834,5 +2877,107 @@ mod tests {
         let t = read_placements(text).unwrap();
         assert_eq!((t.len(), t[0].e, t[0].kind), (1, 1.5, Kind::Conifer));
         assert!(read_placements(r#"{"trees":[{"kind":"palm"}]}"#).is_err());
+    }
+
+    /// A manifest with a broad and a narrow conifer, a larch and one broadleaf per leaf state, in folders
+    /// of `dir` (each with its credit line): the tree-set's picks underneath, without baking anything.
+    fn treeset_models(dir: &std::path::Path) -> (TreeSet, Models) {
+        for folder in ["broad", "narrow", "larch", "bfull", "bbare", "bhalf"] {
+            let d = dir.join(folder);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("license.txt"), "This work is based on \"x\" (https://example.com)\n").unwrap();
+        }
+        let manifest = dir.join("tree-set.json");
+        std::fs::write(
+            &manifest,
+            r#"{"asset_dir": ".", "larch_share": 0.2,
+                "conifer": [{"path": "broad"}, {"path": "narrow"}], "larch": [{"path": "larch"}],
+                "broadleaf": [{"path": "bfull"}], "bare": [{"path": "bbare"}], "half": [{"path": "bhalf"}]}"#,
+        )
+        .unwrap();
+        let set = TreeSet::load(&manifest, Path::new("/nonexistent")).unwrap();
+        let mut models = Models {
+            entries: Vec::new(),
+            prototypes: HashMap::new(),
+            fills: HashMap::new(),
+            species: None,
+            hedges: None,
+            treeset: None,
+            shrub_set: polyhaven_shrubs(),
+            used_treeset: std::cell::Cell::new(false),
+        };
+        let proto = |height: f64, span: f64| Prototype {
+            atlas: (8, 2, vec![0; 8 * 2 * 4]),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 1.,
+            height,
+            span,
+            parts: Vec::new(),
+        };
+        models.add(Kind::Conifer, "ts:broad:scene", proto(17.4, 8.4));
+        models.add(Kind::Conifer, "ts:narrow:scene", proto(19.1, 5.8));
+        models.add(Kind::Conifer, "ts:larch:scene", proto(19.2, 10.6));
+        models.add(Kind::Broadleaf, "ts:bfull:scene", proto(15., 11.));
+        models.add(Kind::Broadleaf, "ts:bbare:scene", proto(13., 6.));
+        models.add(Kind::Broadleaf, "ts:bhalf:scene", proto(14., 7.));
+        // Every crown fills its card alike, so the broad family wins on its span.
+        for base in models.fills.keys().cloned().collect::<Vec<_>>() {
+            models.fills.insert(base, 1.);
+        }
+        (set, models)
+    }
+
+    #[test]
+    fn a_mature_conifer_takes_the_broad_family_and_a_larch_roll_the_larch() {
+        let dir = std::env::temp_dir().join("rbr-treeset-picks");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (set, models) = treeset_models(&dir);
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        // A placement whose larch roll misses: mature, open or in a stand, it takes the broad family.
+        let mut e = 100.;
+        while (hash(e, 200.) >> 40) % 100 < 20 {
+            e += 0.37;
+        }
+        for (height, fill, density) in [(24., false, 11), (24., false, 1), (24., true, 18), (13., false, 3)] {
+            let mut t = tree(e, 200., height, 6., Kind::Conifer);
+            t.fill = fill;
+            let placed = set.place(&t, &models, density, false, &near, &blocks, &ground).unwrap();
+            assert_eq!(placed.model, "ts:broad:scene", "{height} m fill={fill} density={density}");
+        }
+        // A placement whose larch roll hits takes the larch.
+        while (hash(e, 300.) >> 40) % 100 >= 20 {
+            e += 0.37;
+        }
+        let t = tree(e, 300., 24., 6., Kind::Conifer);
+        let placed = set.place(&t, &models, 11, false, &near, &blocks, &ground).unwrap();
+        assert_eq!(placed.model, "ts:larch:scene");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn woods_keep_fewer_full_crowns_than_bare_and_half_bare_ones() {
+        let dir = std::env::temp_dir().join("rbr-treeset-states");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (set, models) = treeset_models(&dir);
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        let mut counts = [0; 3];
+        for i in 0..300 {
+            let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 17) * 5.3, 18., 5., Kind::Broadleaf);
+            t.fill = true;
+            let placed = set.place(&t, &models, 18, false, &near, &blocks, &ground).unwrap();
+            counts[["ts:bfull:scene", "ts:bhalf:scene", "ts:bbare:scene"]
+                .iter()
+                .position(|b| *b == placed.model)
+                .unwrap()] += 1;
+        }
+        // Weights [4, 2, 4]: about 40 % full, 20 % half, 40 % bare.
+        assert!(counts[0] < 150 && counts[2] > 90, "{counts:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
