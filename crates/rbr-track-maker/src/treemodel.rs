@@ -33,6 +33,9 @@ pub struct Method {
     /// A reduced copy of the mesh method's model ([`Method::REDUCED`]): this share of the triangles the mesh method keeps,
     /// the foliage quads that stay grown to cover the ones dropped. 0 is the full model.
     pub share: f32,
+    /// The mesh method's foliage budget (triangles) and whether its kept quads grow to cover the dropped ones.
+    pub foliage: usize,
+    pub grow: bool,
 }
 
 impl Method {
@@ -45,6 +48,8 @@ impl Method {
         shade: 0.,
         mesh: false,
         share: 0.,
+        foliage: MESH_FOLIAGE,
+        grow: false,
     };
     /// Bark texture and denser overlapping quads with an inner shade.
     pub const DETAILED: Self = Self {
@@ -55,6 +60,8 @@ impl Method {
         shade: 0.35,
         mesh: false,
         share: 0.,
+        foliage: MESH_FOLIAGE,
+        grow: false,
     };
     /// The source's own geometry: decimated solids with bark, decimated leaf cards with their cut-outs.
     pub const MESH: Self = Self {
@@ -65,11 +72,19 @@ impl Method {
         shade: 0.,
         mesh: true,
         share: 0.,
+        foliage: MESH_FOLIAGE,
+        grow: false,
     };
     /// The mesh model at [`REDUCED_SHARE`] of its triangles, for the middle distance (100-300 m).
-    pub const REDUCED: Self = Self { share: REDUCED_SHARE, ..Self::MESH };
+    pub const REDUCED: Self = Self { share: REDUCED_SHARE, grow: true, ..Self::MESH };
+    /// A shrub, fern or bramble near the road (`--near-mesh`): the source plant's own geometry, light.
+    pub const SHRUB: Self =
+        Self { trunk_triangles: SHRUB_TRUNK, foliage: SHRUB_FOLIAGE, grow: true, ..Self::MESH };
 }
 
+/// A shrub's mesh: at most this many triangles of stems and of foliage (about 300-1500 a plant).
+pub const SHRUB_TRUNK: usize = 400;
+pub const SHRUB_FOLIAGE: usize = 1200;
 /// The reduced mesh keeps this share of the full mesh's triangles, per part kind (trunk, foliage).
 pub const REDUCED_SHARE: f32 = 0.12;
 /// The most a kept foliage quad grows (about its centre) to cover the dropped ones.
@@ -148,11 +163,11 @@ pub fn reduce_with(parts: &[SourcePart], width: f64, height: f64, method: Method
     if method.mesh {
         let foliage_budget = if method.share > 0. {
             let all: usize = foliage.iter().map(|&i| parts[i].indices.len() / 3).sum();
-            (all.min(MESH_FOLIAGE) as f32 * method.share) as usize
+            (all.min(method.foliage) as f32 * method.share) as usize
         } else {
-            MESH_FOLIAGE
+            method.foliage
         };
-        if let Some(p) = mesh_foliage(parts, &foliage, foliage_budget, method.share) {
+        if let Some(p) = mesh_foliage(parts, &foliage, foliage_budget, method.grow) {
             out.push(p);
         }
     } else if let Some(p) = foliage_quads(parts, &samplers, &foliage, scale, method) {
@@ -423,7 +438,7 @@ fn bark_atlas(parts: &[SourcePart], solid: &[usize]) -> ((u32, u32, Vec<u8>), Ve
 /// part keeps a hash share of its quads (two triangles kept or dropped together, so cards stay whole), with the part's
 /// texture downscaled into one atlas tile whose UVs the kept vertices take. Orientation, alpha cut-outs and normals are
 /// the source's own, so the crown reads as 3D from the moving camera instead of flat voxel pictures.
-fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize, reduced: f32) -> Option<ModelPart> {
+fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize, grow: bool) -> Option<ModelPart> {
     if foliage.is_empty() {
         return None;
     }
@@ -442,11 +457,11 @@ fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize, reduced:
             continue;
         }
         // This part's share of the budget, keeping small parts whole.
-        let floor = if reduced > 0. { 8 } else { 128 };
+        let floor = if grow { 8 } else { 128 };
         let share = ((budget as u64 * tris as u64 / total.max(1) as u64) as usize).clamp(floor, budget.max(floor)).min(tris);
         let fraction = share as f64 / tris as f64;
         // A reduced model's kept quads grow to cover the dropped ones.
-        let grow = if reduced > 0. { (1. / fraction as f32).sqrt().min(REDUCED_GROWTH) } else { 1. };
+        let grow = if grow { (1. / fraction as f32).sqrt().min(REDUCED_GROWTH) } else { 1. };
         let (col, row) = tiles[n];
         let mut used = HashMap::<u32, u16>::new();
         // Quads (two triangles) kept or dropped together where the count allows; the last odd triangle alone.

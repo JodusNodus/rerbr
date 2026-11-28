@@ -98,6 +98,8 @@ pub struct Lod {
     pub cards: usize,
     /// A reduced mesh drawn between [`Bands::full`] and [`Bands::reduced`]; none draws the cards from `full`.
     pub reduced: Vec<ModelPart>,
+    /// The metres the whole mesh is drawn to, its cards beyond (a shrub's own range): 0 takes [`Bands::full`].
+    pub mesh_range: f64,
 }
 
 /// Where a banded tree changes its drawing, metres from the tree: the whole mesh to `full`, its reduced mesh to
@@ -650,6 +652,7 @@ impl Distances {
         match self {
             Self::Range(range) => model_range_in(proto, range),
             Self::Banded(_) if proto.cards_only() => 0.,
+            Self::Banded(_) if proto.lod.mesh_range > 0. => proto.lod.mesh_range,
             Self::Banded(b) => b.full,
         }
     }
@@ -977,6 +980,7 @@ mod tests {
             lod: Lod {
                 cards: if cards == 2 { 2 } else { 0 },
                 reduced: if reduced { vec![part(60)] } else { Vec::new() },
+                ..Lod::default()
             },
         }
     }
@@ -1068,6 +1072,10 @@ mod tests {
         assert_eq!((distances.full(&reduced), distances.cards(&reduced)), (100., 300.));
         let cards = quad_tree(false, false, 2);
         assert_eq!((distances.full(&cards), distances.cards(&cards)), (0., 0.));
+        // A model with its own range (a shrub's) is its mesh to it and its cards beyond.
+        let mut shrub = quad_tree(true, false, 4);
+        shrub.lod.mesh_range = 60.;
+        assert_eq!((distances.full(&shrub), distances.cards(&shrub)), (60., 60.));
         assert_eq!(
             card_triangles(&Placed { model: "t", position: [0.; 3], size: 1., width: 1., angle: 0. }, &reduced).len(),
             4

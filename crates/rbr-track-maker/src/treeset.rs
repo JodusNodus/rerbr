@@ -743,7 +743,7 @@ fn shrub_views(parts: &[SourcePart], p: &Prototype) -> Vec<Vec<[u8; 4]>> {
 
 /// Shrub model `key`: its cards' box from [`load`], the picture a [`bushy`] one at [`SHRUB_VIEW`] in the shrub grade, cached.
 /// Ferns are low clumps ([`BRACKEN_ROWS`]) without the hedge's twigs ([`FERN_LOOK`]).
-fn load_shrub(
+fn load_shrub_cards(
     assets: &Path,
     cache: &Path,
     key: &str,
@@ -767,6 +767,78 @@ fn load_shrub(
     let (p, crown) = load(assets, cache, key, false, false, false, log)?;
     let (parts, _, _) = source_parts(&Gltf::open(&path)?, node_of(key), posed)?;
     finish_shrub(cache, &bush_key, &stamp, started, key, p, &parts, crown, grade, rows, look, log)
+}
+
+/// [`load_shrub_cards`] and, with `mesh` (`--near-mesh`), the plant's own light mesh for the near band ([`shrub_mesh`]); a trimmed
+/// hedge box (`neat`) stays cards.
+#[allow(clippy::too_many_arguments)]
+fn load_shrub(
+    assets: &Path,
+    cache: &Path,
+    key: &str,
+    grade: [f32; 3],
+    tag: &str,
+    mesh: bool,
+    log: &dyn Fn(&str),
+) -> Result<Prototype, String> {
+    let mut p = load_shrub_cards(assets, cache, key, grade, tag, log)?;
+    if mesh && tag != "neat" {
+        let (path, posed) = model_file(assets, key)?;
+        let look = if tag == "fern" { FERN_LOOK } else { shag(tag).unwrap_or(BOX) };
+        let stamp = format!("{} shrub{tag}", cache_key(&path)?);
+        let source = || source_parts(&Gltf::open(&path)?, node_of(key), posed);
+        shrub_mesh(&mut p, cache, &format!("{key}#bush{tag}"), &stamp, grade, look.tint, source, log)?;
+    }
+    Ok(p)
+}
+
+/// The mesh version of a shrub's near model (`--near-mesh`): its own cache file beside the bush atlas's.
+const SHRUB_MESH_VERSION: u32 = 1;
+/// A shrub, fern or bramble is its mesh out to this many metres, cards beyond.
+pub const SHRUB_MESH_RANGE: f64 = 60.;
+/// Shrubs are meshes only within this many metres of the paved edge (stand clear of it: the cards stand elsewhere).
+pub const SHRUB_BAND: f64 = 15.;
+
+/// Gives `p` the plant's own geometry ([`treemodel::Method::SHRUB`], decimated by dropping leaf cards) as its near model
+/// within [`SHRUB_MESH_RANGE`]: the source `source()` (the unit-fit parts and their box in metres) cached under `key` and
+/// `stamp`, its textures lit as the bush atlas is (`grade` on every texel, the look's leaf `tint` on the leaves).
+#[allow(clippy::too_many_arguments)]
+fn shrub_mesh(
+    p: &mut Prototype,
+    cache: &Path,
+    key: &str,
+    stamp: &str,
+    grade: [f32; 3],
+    tint: [f32; 3],
+    source: impl FnOnce() -> Result<(Vec<SourcePart>, f64, f64), String>,
+    log: &dyn Fn(&str),
+) -> Result<(), String> {
+    let stamp = format!(
+        "shrubmesh{SHRUB_MESH_VERSION} trunk{} foliage{} grade{grade:?} tint{tint:?} {stamp}",
+        treemodel::SHRUB_TRUNK,
+        treemodel::SHRUB_FOLIAGE
+    );
+    let path = cache.join(format!("{}.shrubmesh", key.replace('/', "__")));
+    p.lod.mesh_range = SHRUB_MESH_RANGE;
+    if let Some(parts) = std::fs::read(&path).ok().and_then(|b| treemodel::from_bytes(&stamp, &b)) {
+        p.parts = parts;
+        return Ok(());
+    }
+    let (parts, width, height) = source()?;
+    let mut model = treemodel::reduce_with(&parts, width, height, treemodel::Method::SHRUB);
+    for part in &mut model {
+        for t in part.texture.2.chunks_exact_mut(4) {
+            let leaf = t[1] >= t[0];
+            (0..3).for_each(|k| {
+                let tint = if leaf { tint[k] } else { 1. };
+                t[k] = (f32::from(t[k]) * grade[k] * tint).round().min(255.) as u8;
+            });
+        }
+    }
+    std::fs::write(&path, treemodel::to_bytes(&stamp, &model)).map_err(|e| format!("{key}: {e}"))?;
+    log(&format!("shrub {key}: mesh {} triangles", treemodel::triangles(&model)));
+    p.parts = model;
+    Ok(())
 }
 
 /// Composes `p`'s bush atlas (`parts`, graded, in `rows` with `look`), caching it under `bush_key` and `stamp`.
@@ -1427,10 +1499,10 @@ impl Models {
         }
         if let Some(ts) = &tree_set {
             ts.load_into(&mut models, cache, near_detail, near_mesh, log)?;
-            ts.load_shrubs_into(&mut models, &shrubs, cache, log)?;
+            ts.load_shrubs_into(&mut models, &shrubs, cache, near_mesh, log)?;
         }
         models.treeset = tree_set;
-        models.add_shrubs(shrub_dir, &base, &rest, cache, log)?;
+        models.add_shrubs(shrub_dir, &base, &rest, cache, near_mesh, log)?;
         Ok(models)
     }
 
@@ -1442,6 +1514,7 @@ impl Models {
         set: &ShrubSet,
         classes: &[ShrubClass],
         cache: &Path,
+        mesh: bool,
         log: &dyn Fn(&str),
     ) -> Result<(), String> {
         let present = |key: &str| dir.join(key.split('/').next().unwrap_or_default()).is_dir();
@@ -1464,10 +1537,10 @@ impl Models {
         };
         for (key, tag) in plain.into_iter().chain(bracken).chain(shag).chain(neat).filter(|(k, _)| present(k)) {
             let name = bush_name(&key, &tag);
-            self.add(Kind::Shrub, &name, load_shrub(dir, cache, &key, (set.grade)(&key, &tag), &tag, log)?);
+            self.add(Kind::Shrub, &name, load_shrub(dir, cache, &key, (set.grade)(&key, &tag), &tag, mesh, log)?);
         }
         for key in set.fern.iter().filter(|k| wanted(ShrubClass::Fern) && present(k)) {
-            self.add(Kind::Shrub, key, load_shrub(dir, cache, key, (set.grade)(key, "fern"), "fern", log)?);
+            self.add(Kind::Shrub, key, load_shrub(dir, cache, key, (set.grade)(key, "fern"), "fern", mesh, log)?);
         }
         Ok(())
     }
@@ -2202,6 +2275,7 @@ impl TreeSet {
         models: &mut Models,
         set: &ShrubSet,
         cache: &Path,
+        mesh: bool,
         log: &dyn Fn(&str),
     ) -> Result<(), String> {
         let classes = [
@@ -2249,14 +2323,24 @@ impl TreeSet {
                 let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z)?;
                 let grade = e.grade.unwrap_or_else(|| (set.grade)(&key, &e.tag));
                 let stamp = format!("{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE}", cache_key(&path)?, e.tag, e.up_z);
-                if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
+                // The mesh (`--near-mesh`) of a trimmed box stays cards; the rest is the source plant, lit as the atlas is.
+                let attach = |p: &mut Prototype| -> Result<(), String> {
+                    if mesh && class != ShrubClass::Neat {
+                        let source = || Ok((parts.clone(), width, height));
+                        shrub_mesh(p, cache, &bush_key, &stamp, grade, look.tint, source, log)?;
+                    }
+                    Ok(())
+                };
+                if let Some((mut p, _)) = restore(cache, &bush_key, &stamp) {
+                    attach(&mut p)?;
                     models.add(Kind::Shrub, &name, desaturated(p));
                     continue;
                 }
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
                     .ok_or_else(|| format!("{} has no extent", path.display()))?;
                 let name = bush_name(&key, &e.tag);
-                let p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, &look, log)?;
+                let mut p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, &look, log)?;
+                attach(&mut p)?;
                 models.add(Kind::Shrub, &name, desaturated(p));
             }
         }
