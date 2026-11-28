@@ -266,6 +266,23 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   0.44 M model triangles; the viewer's frame statistics 1.72 M (at 400) and 2.61 M (at 2400) triangles against 0.56 M
   cards only at 2400: the renderer culls placements by their visibility cell, not each by distance. Near mean colour
   within 10 % of the cards' and the same grade; trunks are flat, bark relief is lost.
+- Detailed near models (`treemodel::Method::DETAILED`, `--near-detail`, 2026-11-28; tree-set oaks: bark 91 k, opaque
+  twigs 261 k, cut-out leaves 126 k triangles; spruce 1543: solid 72 k, cut 212 k): the solids thin per part (budget by
+  triangle share, floor 64) and keep their textures in one bark atlas (256 px tiles) instead of one flat lump, so twigs
+  stay twigs; the foliage is 900 voxels (was 600) as quads picturing a two-cell window over their footprint, each tile
+  shaded inside like the cards (`crown::shade` on one tile, mean kept). About 6.6 k triangles a model (3.0 k trunk, 3.6 k
+  foliage; bare oak 4.4 k, poplars 3.0 k), same 1024 px atlases plus one bark atlas; stored once per prototype and
+  instanced, drawn for placements within the 40 m model range that pass the kept over-the-road (`clearing::blocks`)
+  and coarse (`COARSE_EDGE`) checks. Piece km 7.5-8.8 (tree-set): stored 70 k -> 116 k triangles, near 5862 -> 5887
+  placed (finer trunks pass coarse; 43 -> 61 blocked by the bigger quads), cards 169 664 unchanged; drawn worst case
+  105 in range x 6.6 k ~ 0.7 M (was 0.44 M). Whole stage estimate x1.66 stored (~220 k). Opt-in: `--near-detail`
+  (also in stage.json options); default path byte-identical (piece 8.0-8.3 `diff -r` against the parent commit clean;
+  detail cache under `.detail.near` with its own key `near3`, default `near2` untouched). Sheets
+  `segments/7.5-8.8-near-{base,detail}/`, `segments/2.8-4.0-near-{base,detail}/` (built with a trimmed props file, the
+  shared one names an E9b sign code this branch lacks): close trunks read as bark with roots and branches instead of
+  flat olive slabs (r08000 woods, r03300 broadleaf at 10 m); crowns about as solid (sky holes unchanged), a touch darker;
+  far cards identical. Not done: a full-stage build (conditional on free memory), the 12400 open-field tree (needs a
+  12.x piece), crown holes from flat quad planes, black triangles top-left at s 3300 (pre-existing, both renders).
 - Undergrowth (`shrubs`, 2026-11-26; `trees` also writes kind `shrub` within `--shrub-reach` M, default 40, 0 for none): SPW's
   class 4 starts about 2 m above ground (verge samples at route 3.0-12 km: 0-0.5 % of class 4 under 2 m, ~2-5 % at 2-4 m),
   the 0.3-2.5 m returns are class 0 (unclassified): 0.1-0.6 per m² at 0.5-2.5 m beside the road, 25-65 % single returns (not
