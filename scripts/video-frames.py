@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Frames of a local reference video at given route distances, through its alignment.json.
+"""Frames of a local reference video at given distances, through its alignment file.
 
     scripts/video-frames.py ALIGNMENT.json OUT_DIR DISTANCE_M... [--step M --to M]
 
-Writes OUT_DIR/sNNNNN.jpg (name = metres). Needs ffmpeg; the video sits next to alignment.json. Local data only.
+Writes OUT_DIR/sNNNNN.jpg (name = the alignment's distance unit: driveline s with alignment-dl.json,
+route metres with alignment.json; use the dl file for sweep/sheet work). Needs ffmpeg; the video sits
+next to the alignment file. Accurate seek (-ss after -i). Local data only.
 """
 import argparse, json, subprocess
 from pathlib import Path
@@ -27,5 +29,6 @@ Path(a.out).mkdir(parents=True, exist_ok=True)
 video = Path(a.alignment).with_name(al["video"])
 for d in ds:
     out = Path(a.out) / f"s{int(d):05d}.jpg"
-    subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{time_at(al['map'], d):.2f}", "-i", str(video),
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(video),
+                    "-ss", f"{time_at(al['map'], d):.2f}",
                     "-frames:v", "1", "-q:v", "3", "-y", str(out)], check=True)
