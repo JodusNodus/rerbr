@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """Side-by-side sheets of a reference onboard video against a built stage, rendered from the same place.
 
-    python3 -I scripts/video-compare.py STAGE ALIGNMENT.json [--out DIR] [--at M... | --step M --to M]
+    python3 -I scripts/video-compare.py STAGE ALIGNMENT-dl.json [--out DIR] [--at M... | --step M --to M]
                                        [--search M [--search-step M]] [--jobs N] [--height M --pitch DEG --fov DEG]
+                                       [--camera-stage FULL_STAGE]
 
 STAGE      an installed track folder (path, or a name under the launcher's tracks/ folder, e.g. TM_chevron).
-ALIGNMENT  reference/alignment.json (video second -> route distance); the video sits next to it, and frames/sNNNNN.jpg
-           (scripts/video-frames.py) are reused when present, else ffmpeg extracts them.
-Each distance is a driveline s (route distance, which agrees with the driveline's s to 1-2 m at the start and drifts to
-about 37 m at 12.9 km; the stage's own distance is s - 50). The render is one `viewer --camera --screenshot`: the eye is on
+ALIGNMENT  reference/alignment-dl.json (video second -> driveline s of the full stage); the video sits
+           next to it, and frames/sNNNNN.jpg (scripts/video-frames.py) are reused when present, else
+           ffmpeg extracts them. alignment.json (route metres) must NOT be passed here: the route falls
+           up to ~37 m short of s late in the stage, so plain mode would put the camera ~22 m ahead of
+           the video frame at 6.5 km. The dl file is `rbr-track-maker where --alignment` with --shift 0.
+           A piece build is rendered with STAGE=the piece and --camera-stage=the full stage at the same s.
+Each distance (--at, --step/--to) is a driveline s of the full stage; sheet names are dNNNNN = s, and the
+label reads `NNNNN m (driveline s, stage NNNNN)`. The render is one `viewer --camera --screenshot`: the eye is on
 the driveline point, HEIGHT above it, looking along its heading (and slope) tilted up by PITCH; the viewer's axes are
 x, up, north = the driveline's x, z, y. The onboard camera sits tilted up about 16 deg (road vanishing point at y about
 555 of 720 on the straights) with a horizontal FOV of about 100 deg (video-align.py); its bottom 72 rows are the
-organiser's banner, so the sheets show rows 0-647 only.
+organiser's banner, so the sheets show rows 0-647 only. The video frame comes from `ffmpeg -i VIDEO -ss T`
+(accurate seek after -i: -ss before -i seeks no differently with our ffmpeg, tested byte-identical,
+so the old "+-50 m keyframe slop" was the route-vs-s mismatch above, not ffmpeg).
 --search M renders the offsets -M..M (step --search-step) and keeps the one whose picture best matches the video frame
 (normalised correlation of blurred gradient magnitude at 160x81); the offset chosen is reported in the label and
 `compare.json`. The search is weak: the real trees and hedges are not where ours are, so peaks are flat (scores 0.1-0.25,
@@ -75,8 +82,11 @@ def video_frame(al_path, al, s, out):
     if s == int(s) and frames.exists():
         out.write_bytes(frames.read_bytes())
         return
-    subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{time_at(al['map'], s):.2f}", "-i",
-                    str(al_path.with_name(al["video"])), "-frames:v", "1", "-q:v", "3", "-y", str(out)], check=True)
+    # Accurate seek: -ss after -i decodes forward to the exact frame. (-ss before -i gives the same
+    # bytes with this ffmpeg, but after -i is exact by construction.)
+    subprocess.run(["ffmpeg", "-v", "error", "-i",
+                    str(al_path.with_name(al["video"])), "-ss", f"{time_at(al['map'], s):.2f}",
+                    "-frames:v", "1", "-q:v", "3", "-y", str(out)], check=True)
 
 
 def signature(path):
@@ -125,6 +135,10 @@ def main():
                     help="passed to the viewer, repeatable (e.g. --viewer-arg=--clouds --viewer-arg=heavy); renders are\n"
                     "cached by name in --out, so use a fresh --out when changing it")
     ap.add_argument("--viewer", type=Path, default=ROOT / "target/release/viewer")
+    ap.add_argument("--camera-stage", default=None,
+                    help="track folder whose driveline.ini gives the camera (default: STAGE); a piece build is"
+                    " rendered with STAGE=the piece and --camera-stage=the full stage, so the camera (position,"
+                    " heading over +-10 m, height, pitch, fov) is the full stage's at the same s")
     ap.add_argument("--no-contact", action="store_true")
     a = ap.parse_args()
 
@@ -138,8 +152,17 @@ def main():
     if not os.environ.get("RBR_DATA"):
         sys.exit("RBR_DATA is not set (bash -c 'source scripts/dev-env.sh; python3 -I scripts/video-compare.py ...')")
     D = driveline(stage / "driveline.ini")
+    cstage = Path(a.camera_stage) if a.camera_stage else stage
+    if not cstage.is_dir():
+        cstage = TRACKS / str(a.camera_stage)
+    if cstage != stage and not (cstage / "driveline.ini").exists():
+        sys.exit(f"{a.camera_stage}: no driveline.ini for --camera-stage")
+    Dc = driveline(cstage / "driveline.ini") if cstage != stage else D
     al_path = Path(a.alignment)
     al = json.load(open(al_path))
+    if "route" in str(al.get("distance", "")).lower() and "driveline" not in str(al.get("distance", "")).lower():
+        print(f"warning: {al_path.name} looks like route metres, not driveline s; pass alignment-dl.json",
+              file=sys.stderr)
     ds = a.at or [float(d) for d in range(0, int(a.to) + 1, int(a.step))]
     offs = [0.0]
     if a.search:
@@ -147,7 +170,7 @@ def main():
         offs = [i * a.search_step for i in range(-k, k + 1)]
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "work").mkdir(exist_ok=True)
-    smax = D[-1, 6]
+    smax = Dc[-1, 6]
 
     def one(d):
         name = f"{int(d):05d}"
@@ -158,7 +181,7 @@ def main():
         for o in offs:
             s = min(max(d + o, 0), smax)
             rf = a.out / "work" / f"r{name}{o:+.0f}.png"
-            render(a.viewer, stage, camera(D, s, a.height, a.pitch), a.fov, rf, a.clock, (["--enhance", a.enhance] if a.enhance else []) + a.viewer_arg)
+            render(a.viewer, stage, camera(Dc, s, a.height, a.pitch), a.fov, rf, a.clock, (["--enhance", a.enhance] if a.enhance else []) + a.viewer_arg)
             scores[o] = float((sv * signature(rf)).sum())
         best = max(scores, key=scores.get)
         rf = a.out / "work" / f"r{name}{best:+.0f}.png"
@@ -169,7 +192,7 @@ def main():
 
     with ThreadPoolExecutor(a.jobs) as ex:
         results = list(ex.map(one, ds))
-    json.dump({"stage": str(stage), "height": a.height, "pitch": a.pitch, "fov": a.fov, "clock": a.clock, "enhance": a.enhance, "viewer_args": a.viewer_arg,
+    json.dump({"stage": str(stage), "camera_stage": str(cstage), "alignment": str(al_path), "height": a.height, "pitch": a.pitch, "fov": a.fov, "clock": a.clock, "enhance": a.enhance, "viewer_args": a.viewer_arg,
                "frames": [r for r, _ in results]}, open(a.out / "compare.json", "w"), indent=1)
     if not a.no_contact:
         per, cols, cw = 16, 4, 400
