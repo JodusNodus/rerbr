@@ -43,15 +43,19 @@ pub fn card_range(span: f64, view: u32) -> f64 {
     935. * span / f64::from(view)
 }
 
-/// The metres from `proto` within which it is drawn as its mesh ([`card_range`] within [`TREE_MODEL_RANGE`]); 0 for a
-/// cards-only tree ([`Prototype::cards_only`]), whose cards are drawn from the start.
-pub fn model_range(proto: &Prototype) -> f64 {
+/// The metres from `proto` within which it is drawn as its mesh ([`card_range`] within `range`); 0 for a cards-only
+/// tree ([`Prototype::cards_only`]), whose cards are drawn from the start.
+pub fn model_range_in(proto: &Prototype, range: (f64, f64)) -> f64 {
     if proto.cards_only() {
         return 0.;
     }
-    card_range(proto.span, proto.atlas.0 / card_count(proto) as u32)
-        .clamp(TREE_MODEL_RANGE.0, TREE_MODEL_RANGE.1)
-        .round()
+    card_range(proto.span, proto.atlas.0 / card_count(proto) as u32).clamp(range.0, range.1).round()
+}
+
+/// The metres from `proto` within which it is drawn as its mesh ([`card_range`] within [`TREE_MODEL_RANGE`]); 0 for a
+/// cards-only tree ([`Prototype::cards_only`]), whose cards are drawn from the start.
+pub fn model_range(proto: &Prototype) -> f64 {
+    model_range_in(proto, TREE_MODEL_RANGE)
 }
 
 /// One draw of a tree's mesh, in the unit space (`x, z` in -1..1, `y` up), with its textures.
@@ -572,12 +576,13 @@ pub struct Written {
 }
 
 /// The trees of `trees` inside the draw corridor `draw`: each is the crossed cards of its model's [`Prototype`] (from
-/// [`model_range`] out) and its whole mesh drawn instanced, one `.xform` of placements for each model and one object
-/// for each of its parts, out to that range. `load` makes a model's prototype from its key, once; a model it fails for
-/// is reported to `control` and its trees are left out. Materials are named `<prefix>\tree_<n>` (cards) and
-/// `<prefix>\tree_<n>_<part>`. `lod` is the far distance of the cards.
+/// the range out) and its whole mesh drawn instanced, one `.xform` of placements for each model and one object for each
+/// of its parts, out to that range. `load` makes a model's prototype from its key, once; a model it fails for is
+/// reported to `control` and its trees are left out. Materials are named `<prefix>\tree_<n>` (cards) and
+/// `<prefix>\tree_<n>_<part>`. `lod` is the far distance of the cards. `range` overrides [`TREE_MODEL_RANGE`]
+/// (a track-maker opt-in for denser near models; the Assetto and DiRT converters keep [`write`]).
 #[allow(clippy::too_many_arguments)]
-pub fn write(
+pub fn write_with_range(
     trees: &[Placed],
     draw: &Corridor,
     origin: [f64; 2],
@@ -586,6 +591,7 @@ pub fn write(
     control: &Control,
     mut load: impl FnMut(&str) -> Result<Prototype, String>,
     out: Output,
+    range: (f64, f64),
 ) -> Result<Written, String> {
     let Output { objects, textures: bank, materials, names } = out;
     // Each model's cards and the material drawn with them, and its parts' materials; `None` for a model that cannot be
@@ -645,7 +651,7 @@ pub fn write(
         )?;
         let entries = format!(
             "ReRbrInstanced=1\nLODIn=0\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
-            model_range(proto)
+            model_range_in(proto, range)
         );
         let batch: Vec<_> = proto
             .parts
@@ -657,8 +663,11 @@ pub fn write(
         assembly::meshes(objects, batch, &xform)?;
     }
     // Each model's cards start where its meshes end.
-    let range_of: BTreeMap<&str, f64> =
-        prototypes.values().flatten().map(|(proto, material, _)| (material.as_str(), model_range(proto))).collect();
+    let range_of: BTreeMap<&str, f64> = prototypes
+        .values()
+        .flatten()
+        .map(|(proto, material, _)| (material.as_str(), model_range_in(proto, range)))
+        .collect();
     let builders: Vec<_> =
         builders.into_iter().map(|((_, material), b)| (range_of[material.as_str()] as f32, material, b)).collect();
     let lod = lod as f32;
@@ -677,6 +686,21 @@ pub fn write(
     }
     assembly::meshes(objects, batch, "identity")?;
     Ok(Written { placed, card_triangles: cards, model_triangles })
+}
+
+/// [`write_with_range`] within [`TREE_MODEL_RANGE`]: the shared default, unchanged for the Assetto and DiRT converters.
+#[allow(clippy::too_many_arguments)]
+pub fn write(
+    trees: &[Placed],
+    draw: &Corridor,
+    origin: [f64; 2],
+    lod: f64,
+    prefix: &str,
+    control: &Control,
+    load: impl FnMut(&str) -> Result<Prototype, String>,
+    out: Output,
+) -> Result<Written, String> {
+    write_with_range(trees, draw, origin, lod, prefix, control, load, out, TREE_MODEL_RANGE)
 }
 
 #[cfg(test)]

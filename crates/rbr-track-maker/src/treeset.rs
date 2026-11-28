@@ -194,6 +194,8 @@ const BAKE_VERSION: u32 = 4;
 const NEAR_VERSION: u32 = 2;
 /// The detailed near model's version (`--near-detail`): its own key, the default path's cache untouched.
 const NEAR_DETAIL_VERSION: u32 = 3;
+/// The mesh near model's version (`--near-mesh`): its own key, the other paths' caches untouched.
+const NEAR_MESH_VERSION: u32 = 4;
 /// The cards are baked finer than the shared default and shaded by `relief` ([`shared::CardStyle`]).
 pub const CARD_STYLE: shared::CardStyle = shared::CardStyle { view: 512, relief: true, tall: 768 };
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
@@ -746,7 +748,7 @@ fn load_shrub(
         return Ok(p);
     }
     let started = std::time::Instant::now();
-    let (p, crown) = load(assets, cache, key, false, false, log)?;
+    let (p, crown) = load(assets, cache, key, false, false, false, log)?;
     let (parts, _, _) = source_parts(&Gltf::open(&path)?, node_of(key), posed)?;
     finish_shrub(cache, &bush_key, &stamp, started, key, p, &parts, crown, grade, rows, look, log)
 }
@@ -1062,10 +1064,18 @@ fn crown_base(parts: &[SourcePart]) -> f64 {
     f64::from(*ys.select_nth_unstable_by(k, f32::total_cmp).1)
 }
 
-/// What a cached near model must match: the cards' key and the near model's constants. The detailed method
-/// (`--near-detail`) has its own version, so the default path's cache is untouched.
-fn near_key(cards: &str, detail: bool) -> String {
-    if detail {
+/// What a cached near model must match: the cards' key and the near model's constants. The detailed (`--near-detail`)
+/// and mesh (`--near-mesh`) methods have their own versions, so the default path's cache is untouched.
+fn near_key(cards: &str, detail: bool, mesh: bool) -> String {
+    if mesh {
+        format!(
+            "near{} trunk{} foliage{} tile{} {cards}",
+            NEAR_MESH_VERSION,
+            treemodel::MESH_TRUNK,
+            treemodel::MESH_FOLIAGE,
+            CARD_STYLE.view,
+        )
+    } else if detail {
         format!(
             "near{} clusters{} trunk{} tile{} reach{} shade{} {cards}",
             NEAR_DETAIL_VERSION,
@@ -1085,26 +1095,33 @@ fn near_key(cards: &str, detail: bool) -> String {
     }
 }
 
-fn near_path(cache: &Path, key: &str, detail: bool) -> PathBuf {
+fn near_path(cache: &Path, key: &str, detail: bool, mesh: bool) -> PathBuf {
     let stem = key.replace('/', "__");
-    cache.join(if detail { format!("{stem}.detail.near") } else { format!("{stem}.near") })
+    cache.join(if mesh {
+        format!("{stem}.mesh.near")
+    } else if detail {
+        format!("{stem}.detail.near")
+    } else {
+        format!("{stem}.near")
+    })
 }
 
 /// Model `key` (`<folder>/<node>`) from `assets`: its cards and its near model, each from `cache` when it is there, else
 /// made from the glTF and saved. `detail` (`--near-detail`) bakes the bark-textured near model under its own key.
 pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<(Prototype, f64), String> {
-    load(assets, cache, key, true, false, log)
+    load(assets, cache, key, true, false, false, log)
 }
 
-/// [`load_prototype`] with the detailed near model (`--near-detail`).
+/// [`load_prototype`] with the detailed (`--near-detail`) or mesh (`--near-mesh`) near model.
 fn load_prototype_detail(
     assets: &Path,
     cache: &Path,
     key: &str,
     detail: bool,
+    mesh: bool,
     log: &dyn Fn(&str),
 ) -> Result<(Prototype, f64), String> {
-    load(assets, cache, key, true, detail, log)
+    load(assets, cache, key, true, detail, mesh, log)
 }
 
 /// The same with `with_near` false: the cards alone (no near model is made or read).
@@ -1114,14 +1131,15 @@ fn load(
     key: &str,
     with_near: bool,
     detail: bool,
+    mesh: bool,
     log: &dyn Fn(&str),
 ) -> Result<(Prototype, f64), String> {
     let (path, posed) = model_file(assets, key)?;
     let stamp = cache_key(&path)?;
-    let near_stamp = near_key(&stamp, detail);
+    let near_stamp = near_key(&stamp, detail, mesh);
     let cards = restore(cache, key, &stamp);
     let near = if with_near {
-        std::fs::read(near_path(cache, key, detail)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
+        std::fs::read(near_path(cache, key, detail, mesh)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
     } else {
         Some(Vec::new())
     };
@@ -1133,7 +1151,7 @@ fn load(
     let started = std::time::Instant::now();
     let gltf = Gltf::open(&path)?;
     let (parts, width, height) = source_parts(&gltf, node_of(key), posed)?;
-    bake(key, &stamp, &near_stamp, cache, &parts, width, height, cards, near, started, detail, log)
+    bake(key, &stamp, &near_stamp, cache, &parts, width, height, cards, near, started, detail, mesh, log)
 }
 
 /// Bakes a tree model from its unit-fit `parts` (a `source_parts` box `width` by `height` metres): its cards, and its
@@ -1152,6 +1170,7 @@ fn bake(
     near: Option<Vec<rbr_btb_writer::trees::ModelPart>>,
     started: std::time::Instant,
     detail: bool,
+    mesh: bool,
     log: &dyn Fn(&str),
 ) -> Result<(Prototype, f64), String> {
     let triangles: usize = parts.iter().map(|p| p.indices.len() / 3).sum();
@@ -1169,12 +1188,14 @@ fn bake(
     p.parts = match near {
         Some(near) => near,
         None => {
-            let near = if detail {
+            let near = if mesh {
+                treemodel::reduce_with(parts, width, height, treemodel::Method::MESH)
+            } else if detail {
                 treemodel::reduce_with(parts, width, height, treemodel::Method::DETAILED)
             } else {
                 treemodel::reduce(parts, width, height)
             };
-            std::fs::write(near_path(cache, key, detail), treemodel::to_bytes(near_stamp, &near))
+            std::fs::write(near_path(cache, key, detail, mesh), treemodel::to_bytes(near_stamp, &near))
                 .map_err(|e| format!("{key}: {e}"))?;
             log(&format!("tree model {key}: near model {} triangles", treemodel::triangles(&near)));
             near
@@ -1263,8 +1284,8 @@ impl Models {
     /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped. With
     /// `fab` (a folder of Quixel Megascans plants) the shrubs come from it instead of `assets`' shrub_02; with `tree_set`
     /// (a [`TreeSet`] manifest) its named shrub classes and tree roles replace the corresponding models instead.
-    /// `near_detail` (`--near-detail`) bakes bark-textured near models under their own cache key; without it the build
-    /// is unchanged.
+    /// `near_detail` (`--near-detail`) bakes bark-textured near models under their own cache key, `near_mesh`
+    /// (`--near-mesh`) the source's own decimated geometry; without either the build is unchanged.
     #[allow(clippy::too_many_arguments)]
     pub fn load(
         assets: &Path,
@@ -1272,6 +1293,7 @@ impl Models {
         fab: Option<&Path>,
         tree_set: Option<TreeSet>,
         near_detail: bool,
+        near_mesh: bool,
         log: &dyn Fn(&str),
     ) -> Result<Self, String> {
         let base = fab.map_or_else(polyhaven_shrubs, |_| fab_shrubs());
@@ -1295,21 +1317,21 @@ impl Models {
         };
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
-            let (p, crown) = load_prototype_detail(assets, cache, key, near_detail, log)?;
+            let (p, crown) = load_prototype_detail(assets, cache, key, near_detail, near_mesh, log)?;
             let mut p = graded(crowned(p, false), GRADE_CONIFER);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);
             models.add_with(Kind::Conifer, key, key, crown, p);
         }
         for key in BROADLEAVES.iter().filter(|k| present(k)) {
-            let (p, crown) = load_prototype_detail(assets, cache, key, near_detail, log)?;
+            let (p, crown) = load_prototype_detail(assets, cache, key, near_detail, near_mesh, log)?;
             let p = crowned(p, true);
             for tint in &TINTS {
                 models.add_with(Kind::Broadleaf, &format!("{key}#{}", tint.name), key, crown, tinted(p.clone(), tint));
             }
         }
         if let Some(ts) = &tree_set {
-            ts.load_into(&mut models, cache, near_detail, log)?;
+            ts.load_into(&mut models, cache, near_detail, near_mesh, log)?;
             ts.load_shrubs_into(&mut models, &shrubs, cache, log)?;
         }
         models.treeset = tree_set;
@@ -1968,7 +1990,7 @@ impl TreeSet {
     }
 
     /// Loads (or bakes) every tree entry into `models`: its cards twin always, its near model unless `cards_only`.
-    fn load_into(&self, models: &mut Models, cache: &Path, detail: bool, log: &dyn Fn(&str)) -> Result<(), String> {
+    fn load_into(&self, models: &mut Models, cache: &Path, detail: bool, mesh: bool, log: &dyn Fn(&str)) -> Result<(), String> {
         for e in &self.trees {
             let key = match &e.node {
                 Some(node) => format!("ts:{}:{node}", e.folder),
@@ -1977,10 +1999,10 @@ impl TreeSet {
             let started = std::time::Instant::now();
             let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z)?;
             let stamp = format!("{} {:?} near{} upz{}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
-            let near_stamp = near_key(&stamp, detail);
+            let near_stamp = near_key(&stamp, detail, mesh);
             // A cards-only entry keeps no near model: its parts stay empty, as a shrub's.
             let near = e.cards_only.then(Vec::new).or_else(|| {
-                std::fs::read(near_path(cache, &key, detail)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
+                std::fs::read(near_path(cache, &key, detail, mesh)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
             });
             let (p, crown) = bake(
                 &key,
@@ -1994,6 +2016,7 @@ impl TreeSet {
                 near,
                 started,
                 detail,
+                mesh,
                 log,
             )?;
             let grade = e.grade.unwrap_or(match (e.kind, e.state) {

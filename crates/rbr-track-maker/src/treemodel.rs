@@ -6,11 +6,16 @@
 //! The detailed method ([`Method::DETAILED`], behind `--near-detail`) keeps the source's shape and bark: the solids are
 //! thinned per part and keep their textures in one bark atlas instead of one flat colour, and the foliage is more,
 //! larger quads with an inner shade like the cards' ([`crate::crown::shade`]).
+//!
+//! The mesh method ([`Method::MESH`], behind `--near-mesh`) keeps the source's own geometry: the solids decimated
+//! per part with their bark textures, and the foliage decimated by dropping leaf cards, keeping their alpha-cut
+//! textures and orientation, instead of voxel quads.
 use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{render, ModelPart, Sampler, SourcePart};
 use std::collections::{HashMap, HashSet};
 
-/// How a near model is built: the classic flat-colour trunk and sparse quads, or the detailed bark-textured one.
+/// How a near model is built: the classic flat-colour trunk and sparse quads, the detailed bark-textured one, or the
+/// mesh one that keeps the source's own geometry.
 #[derive(Clone, Copy)]
 pub struct Method {
     /// Voxels of foliage that get a pair of crossed quads (4 triangles) each.
@@ -23,15 +28,38 @@ pub struct Method {
     pub bark: bool,
     /// The foliage tiles' inner shade (0 none): darker where the tile is dense, the tile's mean kept.
     pub shade: f32,
+    /// Keep the source's foliage geometry (decimated to [`MESH_FOLIAGE`] triangles) instead of voxel quads.
+    pub mesh: bool,
 }
 
 impl Method {
     /// The flat-colour trunk and sparse quads: the default, byte-identical without `--near-detail`.
-    pub const CLASSIC: Self =
-        Self { clusters: FOLIAGE_CLUSTERS, trunk_triangles: TRUNK_TRIANGLES, reach: REACH, bark: false, shade: 0. };
+    pub const CLASSIC: Self = Self {
+        clusters: FOLIAGE_CLUSTERS,
+        trunk_triangles: TRUNK_TRIANGLES,
+        reach: REACH,
+        bark: false,
+        shade: 0.,
+        mesh: false,
+    };
     /// Bark texture and denser overlapping quads with an inner shade.
-    pub const DETAILED: Self =
-        Self { clusters: DETAIL_CLUSTERS, trunk_triangles: DETAIL_TRUNK, reach: DETAIL_REACH, bark: true, shade: 0.35 };
+    pub const DETAILED: Self = Self {
+        clusters: DETAIL_CLUSTERS,
+        trunk_triangles: DETAIL_TRUNK,
+        reach: DETAIL_REACH,
+        bark: true,
+        shade: 0.35,
+        mesh: false,
+    };
+    /// The source's own geometry: decimated solids with bark, decimated leaf cards with their cut-outs.
+    pub const MESH: Self = Self {
+        clusters: 0,
+        trunk_triangles: MESH_TRUNK,
+        reach: 1.,
+        bark: true,
+        shade: 0.,
+        mesh: true,
+    };
 }
 
 /// Voxels of foliage that get a pair of crossed quads (4 triangles) each.
@@ -47,6 +75,10 @@ pub const DETAIL_TRUNK: usize = 3000;
 /// The detailed method's quads overlap, so crowns read solid where the card's are dense.
 /// (Each quad pictures a wider window than its footprint: every point of the crown is covered by several quads.)
 pub const DETAIL_REACH: f32 = 2.0;
+/// The mesh method's budgets: decimated solids with bark, decimated leaf cards with cut-outs (about 20 k triangles a
+/// prototype; low-poly showcase models keep most of their geometry, scans thin to this).
+pub const MESH_TRUNK: usize = 8000;
+pub const MESH_FOLIAGE: usize = 12000;
 /// Side of a cluster's tile in the atlas, texels, and the border of it that is only filler against mip bleed.
 const TILE: u32 = 32;
 const BORDER: u32 = 2;
@@ -93,7 +125,11 @@ pub fn reduce_with(parts: &[SourcePart], width: f64, height: f64, method: Method
     } else if let Some(p) = trunk(parts, &solid, scale) {
         out.push(p);
     }
-    if let Some(p) = foliage_quads(parts, &samplers, &foliage, scale, method) {
+    if method.mesh {
+        if let Some(p) = mesh_foliage(parts, &foliage, MESH_FOLIAGE) {
+            out.push(p);
+        }
+    } else if let Some(p) = foliage_quads(parts, &samplers, &foliage, scale, method) {
         out.push(p);
     }
     out
@@ -345,6 +381,65 @@ fn bark_atlas(parts: &[SourcePart], solid: &[usize]) -> ((u32, u32, Vec<u8>), Ve
         }
     }
     ((w, h, rgba), tiles)
+}
+
+/// The foliage parts as their own geometry, decimated to about `budget` triangles by dropping leaf cards: each
+/// part keeps a hash share of its quads (two triangles kept or dropped together, so cards stay whole), with the part's
+/// texture downscaled into one atlas tile whose UVs the kept vertices take. Orientation, alpha cut-outs and normals are
+/// the source's own, so the crown reads as 3D from the moving camera instead of flat voxel pictures.
+fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize) -> Option<ModelPart> {
+    if foliage.is_empty() {
+        return None;
+    }
+    let total: usize = foliage.iter().map(|&pi| parts[pi].indices.len() / 3).sum();
+    if total == 0 {
+        return None;
+    }
+    let (atlas, tiles) = bark_atlas(parts, foliage);
+    let cols = (tiles.len() as u32).clamp(1, BARK_COLUMNS);
+    let rows = (tiles.len() as u32).div_ceil(cols).max(1);
+    let (mut positions, mut normals, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (n, &pi) in foliage.iter().enumerate() {
+        let part = &parts[pi];
+        let tris = part.indices.len() / 3;
+        if tris == 0 {
+            continue;
+        }
+        // This part's share of the budget, keeping small parts whole.
+        let share = ((budget as u64 * tris as u64 / total.max(1) as u64) as usize).clamp(128, budget).min(tris);
+        let fraction = share as f64 / tris as f64;
+        let (col, row) = tiles[n];
+        let mut used = HashMap::<u32, u16>::new();
+        // Quads (two triangles) kept or dropped together where the count allows; the last odd triangle alone.
+        let mut tri_at = 0;
+        while tri_at < tris {
+            let take = (tris - tri_at).min(2);
+            let keep = fraction >= 1.
+                || (hash(((pi as u64) << 32) | (tri_at / 2) as u64) >> 16 & 0xFFFF) as f64 / 65_536. < fraction;
+            if keep {
+                for t in tri_at..tri_at + take {
+                    for &i in &part.indices[t * 3..t * 3 + 3] {
+                        let v = *used.entry(i as u32).or_insert_with(|| {
+                            positions.push(part.positions[i as usize]);
+                            normals.push(part.normals[i as usize]);
+                            let uv = part.uvs[i as usize];
+                            uvs.push([
+                                (col as f32 + uv[0]) / cols as f32,
+                                (row as f32 + uv[1]) / rows as f32,
+                            ]);
+                            (positions.len() - 1) as u16
+                        });
+                        indices.push(v);
+                    }
+                }
+            }
+            tri_at += take;
+        }
+    }
+    if indices.is_empty() {
+        return None;
+    }
+    Some(ModelPart { texture: (atlas.0, atlas.1, atlas.2), positions, normals, uvs, indices })
 }
 
 /// One cluster: its mean position, its triangles' source triangles and their centre.
@@ -687,6 +782,23 @@ mod tests {
         assert!(f.indices.len() / 12 <= DETAIL_CLUSTERS);
         assert!(f.indices.iter().all(|&i| (i as usize) < f.positions.len()));
         assert!(f.texture.2.chunks_exact(4).any(|t| t[3] > 200 && t[1] > t[0]));
+    }
+
+    #[test]
+    fn the_mesh_tree_keeps_its_own_trunk_and_leaf_cards() {
+        let parts = reduce_with(&tree(), 2., 10., Method::MESH);
+        assert_eq!(parts.len(), 2);
+        // The trunk is a bark atlas within budget, the pole's orange bark.
+        let t = &parts[0];
+        assert!(t.indices.len() / 3 <= MESH_TRUNK);
+        assert!(t.texture.2.chunks_exact(4).any(|t| t[0] > 90 && t[3] == 255));
+        // The foliage is the source's quads, decimated, not voxel pictures: the same quad corners.
+        let f = &parts[1];
+        assert!(f.indices.len() / 3 <= MESH_FOLIAGE);
+        assert!(f.indices.iter().all(|&i| (i as usize) < f.positions.len()));
+        let src = &tree()[0];
+        assert!(f.positions.iter().all(|p| src.positions.contains(p)));
+        assert!(f.texture.2.chunks_exact(4).any(|t| t[3] == 255));
     }
 
     #[test]
