@@ -1355,6 +1355,7 @@ fn ground_slope(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> 
 const SLOPE_SINK: f64 = 1.0;
 const SINK_SHARE: f64 = 0.6;
 const SLOPE_NARROW: f64 = 0.5;
+const SLOPE_LOW: f64 = 1.5;
 
 /// The model, size, width and turn of the tree at `t`, from the `(height, span)` of each candidate model: `variant` is
 /// the hashed pick among them.
@@ -1723,7 +1724,8 @@ impl Models {
                 let entry = group[tint_index(t, group.len())];
                 let steep = ground_slope(t, ground);
                 let z = z - (steep * t.crown_radius * SLOPE_SINK).min(t.height * SINK_SHARE);
-                let width = width / (1. + SLOPE_NARROW * steep);
+                // Only low cover narrows: a hedge or tall shrub on a bank read as vertical slats when narrowed.
+                let width = if t.height < SLOPE_LOW { width / (1. + SLOPE_NARROW * steep) } else { width };
                 Some(finish(t, z, entry, size, width, angle, near, blocks, self))
             })
             .collect()
