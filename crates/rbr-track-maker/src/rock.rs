@@ -223,7 +223,7 @@ const SLATE: [f32; 3] = [1.05, 0.98, 0.72];
 const MOSS: [f32; 3] = [0.92, 1.0, 0.68];
 /// The luminance (of 255) over the noise, gentle steps: the video's 11100 face reads 25-75, dark grey-olive; the render's
 /// floor over a dark paint is about 60 (`notes/track-maker.md`, the banks in the woods).
-const LUMA: (f32, f32) = (9., 17.);
+const LUMA: (f32, f32) = (12., 24.);
 /// The strata: bands of this many metres in height, dipping this many metres of height per metre along the road.
 const BAND: f64 = 0.55;
 const DIP: f64 = 0.9;
