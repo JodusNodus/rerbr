@@ -2,7 +2,7 @@
 # One stretch of a stage (default TM_chevron), built as a piece and compared with the onboard video, for matching a spot with hand edits.
 #
 #   scripts/track-maker/segment.sh FROM_KM TO_KM [EDITS.json|DIR ...] [--label NAME] [--step M] [--at "S S ..."] [--jobs N]
-#                                  [--name STAGE] [--no-lidar]
+#                                  [--name STAGE] [--no-lidar] [--no-labels]
 #
 # ONE DISTANCE: every sheet name, --at and label here is the driveline's s of the FULL stage
 # (TM_chevron's driveline.ini). FROM_KM and TO_KM are route kilometres (the piece build's --from/--to);
@@ -29,7 +29,8 @@
 #    frame from alignment-dl.json, so the sheets match the full-stage sweep's sheets at the same s.
 # 3. beside each sheet: dNNNNN.json (camera pose, s, route metre, the projected shapes) and dNNNNN-labels.png, the render with the
 #    generated buildings' footprints and ids, the edits' entries with their index and the generated trees within 60 m;
-#    objects.json (the build's buildings and trees, for `locate --what`);
+#    objects.json (the build's buildings and trees, for `locate --what`); --no-labels skips this step (look work; it
+#    can take longer than the build);
 # 4. prints the paths, the build's edits and warning lines and the time each step took.
 #
 # Needs RBR_DATA (scripts/dev-env.sh loads dev.env), ffmpeg, python3 with PIL, and release builds of rbr-track-maker and the viewer
@@ -46,11 +47,11 @@ FULLNAME=$("${STAGEPY[@]}" get name)
 FULL=${RBR_FULL_STAGE:-$TRACKS/$FULLNAME}
 NAME=TM_seg
 
-usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [[ $# -ge 2 ]] || usage
 FROM=$1; TO=$2; shift 2
-EDITS=(); LABEL=""; STEP=50; AT=""; JOBS=4; LIDAR=1
+EDITS=(); LABEL=""; STEP=50; AT=""; JOBS=4; LIDAR=1; LABELS=1
 while [[ $# -gt 0 ]]; do
     case $1 in
         --label) LABEL=$2; shift 2 ;;
@@ -59,6 +60,7 @@ while [[ $# -gt 0 ]]; do
         --jobs) JOBS=$2; shift 2 ;;
         --name) NAME=$2; shift 2 ;;
         --no-lidar) LIDAR=0; shift ;;
+        --no-labels) LABELS=0; shift ;;
         -*) usage ;;
         *) EDITS+=("$1"); shift ;;
     esac
@@ -128,7 +130,8 @@ t2=$(date +%s)
 
 # Sheets keep the full stage's names (dNNNNN = s); the work renders already match the sweep's names.
 LIDAR_ARG=(); [[ $LIDAR == 1 ]] && LIDAR_ARG=(--lidar "$LIDAR_DIR")
-for s in $AT; do
+LABEL_AT=$AT; [[ $LABELS == 1 ]] || LABEL_AT=""
+for s in $LABEL_AT; do
     printf -v d '%05d' "$(python3 -I -c "print(round(float('$s')))")"
     "$BIN" labels --stage "$STAGE" --s "$s" --out "$OUT/d$d.json" --objects "$OUT/objects.json" --route "$ROUTE" \
         "${LIDAR_ARG[@]}" "${EDIT_ARGS[@]}" || continue
