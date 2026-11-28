@@ -1988,6 +1988,10 @@ impl TreeSet {
             set.grades.insert(bush_name(&key(e), &e.tag), grade);
             }
         }
+        // Ferns read grey-green in November: the manifest grades only where it names a colour.
+        for e in &self.fern {
+            set.grades.entry(bush_name(&key(e), &e.tag)).or_insert(GRADE_FERN);
+        }
         set
     }
 
@@ -2072,6 +2076,7 @@ impl TreeSet {
             let mut p = graded(crowned(p, e.kind == Kind::Broadleaf), grade);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);
+            let p = desaturated(p);
             log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
             models.add_treeset(e.kind, &key, crown, p, e.cards_only);
         }
@@ -2115,7 +2120,7 @@ impl TreeSet {
                 let path = manifest_gltf(&self.base, &e.folder)?;
                 let stamp = format!("{} shrub{cls}{} upz{}", cache_key(&path)?, e.tag, e.up_z);
                 if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
-                    models.add(Kind::Shrub, &name, p);
+                    models.add(Kind::Shrub, &name, desaturated(p));
                     continue;
                 }
                 let started = std::time::Instant::now();
@@ -2145,7 +2150,7 @@ impl TreeSet {
                 let name = bush_name(&key, &e.tag);
                 let grade = e.grade.unwrap_or_else(|| set.grade(&key, &e.tag));
                 let p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, rows, look, log)?;
-                models.add(Kind::Shrub, &name, p);
+                models.add(Kind::Shrub, &name, desaturated(p));
             }
         }
         Ok(())
@@ -2273,6 +2278,27 @@ fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) ->
         }
     }
     allowed
+}
+
+/// The tree-set's November desaturation: the showcase photos are shot in vivid summer colour, and a gain keeps
+/// their hue; this pulls each texel toward its luma, keeping `keep` of its colour. Only the tree-set path uses it.
+pub const TS_DESAT: f32 = 0.5;
+
+/// Pulls the texels of `p`'s atlas and near-model textures toward grey ([`TS_DESAT`]).
+fn desaturated(mut p: Prototype) -> Prototype {
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().map(|part| &mut part.texture));
+    for (_, _, rgba) in textures {
+        for texel in rgba.chunks_exact_mut(4) {
+            if texel[3] == 0 {
+                continue;
+            }
+            let m = 0.2126 * f32::from(texel[0]) + 0.7152 * f32::from(texel[1]) + 0.0722 * f32::from(texel[2]);
+            (0..3).for_each(|k| {
+                texel[k] = (m + (f32::from(texel[k]) - m) * TS_DESAT).round().clamp(0., 255.) as u8;
+            });
+        }
+    }
+    p
 }
 
 /// A stand-shared weighted pick over `weights`, like [`tint_index`]: 60 % of the trees take their 40 m cell's draw,
