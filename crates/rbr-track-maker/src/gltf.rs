@@ -5,6 +5,7 @@
 //! Two ways in. [`Gltf::primitives`] reads one node's mesh in its own local space (the tree models: a node's own transform
 //! is ignored, the buffer is read by byte range so one node's mesh is read without the others'). [`Gltf::scene`] flattens
 //! the default scene: every mesh node's primitives with the transforms of its parents applied (TRS or matrix).
+//! [`Gltf::primitives_posed`] is the first with the node's own transform applied (Quixel Megascans plants).
 //!
 //! Only what these files use is read: `KHR_texture_transform` offset and scale (not rotation) on the colour map, one
 //! `texCoord` per material, `baseColorFactor`, `COLOR_0`, normalised or float attributes, 8-, 16- and 32-bit indices,
@@ -57,6 +58,8 @@ pub struct Gltf {
     dir: PathBuf,
     /// The `.glb`'s binary chunk, the first buffer.
     bin: Option<Vec<u8>>,
+    /// Buffers embedded as `data:` URIs, decoded once at [`Gltf::open`].
+    embedded: Vec<Option<Vec<u8>>>,
     pub materials: Vec<Material>,
 }
 
@@ -117,6 +120,21 @@ fn normal_matrix(m: &Mat) -> ([[f64; 3]; 3], f64) {
     (std::array::from_fn(|r| std::array::from_fn(|c| cof(r, c) * inv)), det)
 }
 
+/// `p` moved by `m`: positions and normals transformed (a mirroring transform flips the winding back).
+fn pose(p: &mut ScenePrimitive, m: &Mat) {
+    let (normal, det) = normal_matrix(m);
+    p.positions.iter_mut().for_each(|v| *v = transform_point(m, *v));
+    p.normals.iter_mut().for_each(|n| {
+        let v = n.map(f64::from);
+        let t: [f64; 3] = std::array::from_fn(|r| normal[r][0] * v[0] + normal[r][1] * v[1] + normal[r][2] * v[2]);
+        let l = t.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
+        *n = t.map(|x| (x / l) as f32);
+    });
+    if det < 0. {
+        p.indices.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+    }
+}
+
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
     v.get(key).ok_or_else(|| format!("glTF: no {key}"))
 }
@@ -131,7 +149,18 @@ impl Gltf {
         let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (json, bin) = split(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
         let dir = path.parent().map(Path::to_owned).unwrap_or_default();
-        let mut gltf = Self { json, dir, bin, materials: Vec::new() };
+        let mut gltf = Self { json, dir, bin, embedded: Vec::new(), materials: Vec::new() };
+        gltf.embedded = gltf.json["buffers"]
+            .as_array()
+            .map_or(Vec::new(), |buffers| {
+                buffers
+                    .iter()
+                    .map(|b| match b.get("uri").and_then(Value::as_str) {
+                        Some(uri) if uri.starts_with("data:") => decode_data_uri(uri).ok(),
+                        _ => None,
+                    })
+                    .collect()
+            });
         let count = gltf.json["materials"].as_array().map_or(0, Vec::len);
         gltf.materials = (0..count).map(|i| gltf.material(i)).collect::<Result<_, _>>()?;
         Ok(gltf)
@@ -171,6 +200,15 @@ impl Gltf {
             return Ok(none(factor, masked));
         };
         let texture = index(base, "index")?;
+        // An embedded image (`data:` URI) decodes directly; a buffer view reads through `view_bytes` below.
+        let source = index(&self.json["textures"][texture], "source")?;
+        if let Some(uri) = self.json["images"][source].get("uri").and_then(Value::as_str) {
+            if uri.starts_with("data:") {
+                let bytes = decode_data_uri(uri)?;
+                let albedo = decode_image(&bytes, "embedded data image")?;
+                return Ok(Material { name, albedo: Some(albedo), cut: None, factor, masked });
+            }
+        }
         let Some(path) = self.image_path(texture)? else {
             let view = index(&self.json["images"][index(&self.json["textures"][texture], "source")?], "bufferView")?;
             let albedo = decode_image(&self.view_bytes(view)?, "embedded image")?;
@@ -203,6 +241,13 @@ impl Gltf {
     }
 
     fn bytes(&self, offset: u64, length: usize, buffer: usize) -> Result<Vec<u8>, String> {
+        if let Some(data) = self.embedded.get(buffer).and_then(|b| b.as_ref()) {
+            let start = offset as usize;
+            return data
+                .get(start..start.checked_add(length).ok_or("glTF: range")?)
+                .map(<[u8]>::to_vec)
+                .ok_or_else(|| "glTF: range outside the embedded buffer".to_owned());
+        }
         if let (Some(bin), None) = (&self.bin, self.json["buffers"][buffer].get("uri")) {
             let start = offset as usize;
             return bin
@@ -272,15 +317,29 @@ impl Gltf {
 
     /// The primitives of the node named `name`, in the node's own space.
     pub fn primitives(&self, name: &str) -> Result<Vec<Primitive>, String> {
+        self.node_primitives(name, false)
+    }
+
+    /// The same with the node's own transform applied (a Quixel plant's node scales its centimetre mesh to metres and turns
+    /// it from Z up to Y up).
+    pub fn primitives_posed(&self, name: &str) -> Result<Vec<Primitive>, String> {
+        self.node_primitives(name, true)
+    }
+
+    fn node_primitives(&self, name: &str, posed: bool) -> Result<Vec<Primitive>, String> {
         let node = self.json["nodes"]
             .as_array()
             .into_iter()
             .flatten()
             .find(|n| n["name"] == name)
             .ok_or_else(|| format!("glTF: no node {name}"))?;
+        let local = local_matrix(node);
         self.mesh_primitives(node)?
             .into_iter()
-            .map(|p| {
+            .map(|mut p| {
+                if posed {
+                    pose(&mut p, &local);
+                }
                 let material = p.material.ok_or("glTF: no material")?;
                 Ok(Primitive { positions: p.positions, normals: p.normals, uvs: p.uvs, indices: p.indices, material })
             })
@@ -366,6 +425,20 @@ impl Gltf {
         Ok(out)
     }
 
+    /// Every mesh of the subtree rooted at the node named `name`, in that node's space: the transforms of the node
+    /// and below it applied to their primitives' positions and normals (a mirroring transform flips the winding back).
+    /// Groups like a tree pack's named trees bake as one unit this way.
+    pub fn subtree(&self, name: &str) -> Result<Vec<ScenePrimitive>, String> {
+        let nodes = self.json["nodes"].as_array().ok_or("glTF: no nodes")?;
+        let at = nodes
+            .iter()
+            .position(|n| n["name"] == name)
+            .ok_or_else(|| format!("glTF: no node {name}"))?;
+        let mut out = Vec::new();
+        self.walk(at, &IDENTITY, 0, &mut out)?;
+        Ok(out)
+    }
+
     fn walk(&self, at: usize, parent: &Mat, depth: usize, out: &mut Vec<ScenePrimitive>) -> Result<(), String> {
         let node = self.json["nodes"].get(at).ok_or_else(|| format!("glTF: no node {at}"))?;
         if depth > 64 {
@@ -375,19 +448,8 @@ impl Gltf {
         if node.get("mesh").is_some() {
             // A skinned mesh is placed by its joints, not its node: read in its bind pose.
             let m = if node.get("skin").is_some() { IDENTITY } else { world };
-            let (normal, det) = normal_matrix(&m);
             for mut p in self.mesh_primitives(node)? {
-                p.positions.iter_mut().for_each(|v| *v = transform_point(&m, *v));
-                p.normals.iter_mut().for_each(|n| {
-                    let v = n.map(f64::from);
-                    let t: [f64; 3] =
-                        std::array::from_fn(|r| normal[r][0] * v[0] + normal[r][1] * v[1] + normal[r][2] * v[2]);
-                    let l = t.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
-                    *n = t.map(|x| (x / l) as f32);
-                });
-                if det < 0. {
-                    p.indices.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
-                }
+                pose(&mut p, &m);
                 out.push(p);
             }
         }
@@ -419,6 +481,36 @@ fn split(raw: &[u8]) -> Result<(Value, Option<Vec<u8>>), String> {
         at += 8 + length.next_multiple_of(4);
     }
     Ok((json.ok_or("glb: no JSON chunk")?, bin))
+}
+
+/// The bytes of a `data:` URI: base64 after `;base64,`, percent-decoded otherwise. Photoscans embed their buffers
+/// and images this way.
+fn decode_data_uri(uri: &str) -> Result<Vec<u8>, String> {
+    let (_, data) = uri.split_once(',').ok_or("glTF: bad data URI")?;
+    if !uri.contains(";base64,") {
+        return Ok(percent_decode(data).into_bytes());
+    }
+    let mut out = Vec::with_capacity(data.len() * 3 / 4);
+    let (mut bits, mut n) = (0u32, 0);
+    for c in data.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            _ if c.is_ascii_whitespace() => continue,
+            _ => return Err("glTF: bad base64".into()),
+        } as u32;
+        bits = (bits << 6) | v;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    Ok(out)
 }
 
 /// `%20`-style escapes of a file URI undone.
@@ -643,6 +735,24 @@ pub(crate) mod tests {
         let p = Gltf::open(&file).unwrap().scene().unwrap().remove(0);
         assert_eq!(p.positions[1], [-1., 0., 0.]);
         assert_eq!(p.indices, [0, 2, 1]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_nodes_pose_is_applied_to_its_primitives_only_where_asked() {
+        let dir = temp_dir("posed");
+        let file = dir.join("t.glb");
+        // A Quixel plant's node: centimetres to metres (scale 0.01) and Z up to Y up (90 degrees about X: (x, y, z) -> (x, -z, y)).
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let nodes = format!(r#"[{{"name":"plant","scale":[0.01,0.01,0.01],"rotation":[{h},0,0,{h}],"mesh":0}}]"#);
+        let tri = [[0., 0., -100.], [100., 0., 0.], [0., 100., 0.]];
+        std::fs::write(&file, triangle_glb(tri, None, "{}", &nodes)).unwrap();
+        let gltf = Gltf::open(&file).unwrap();
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-5);
+        let posed = gltf.primitives_posed("plant").unwrap().remove(0);
+        assert!(near(posed.positions[0], [0., 1., 0.]), "{:?}", posed.positions[0]);
+        assert!(near(posed.positions[2], [0., 0., 1.]), "{:?}", posed.positions[2]);
+        assert_eq!(gltf.primitives("plant").unwrap()[0].positions[0], [0., 0., -100.]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

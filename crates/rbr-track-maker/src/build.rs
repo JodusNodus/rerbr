@@ -2301,6 +2301,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if trees > 0 {
         comment = format!("{comment}; {}", treeset::CREDIT);
     }
+    // The tree-set's CC-BY lines, where its models were drawn (the stage's trees were placed above).
+    let tree_extra = input.trees.and_then(|(_, models)| models.tree_credit());
+    if let Some(extra) = &tree_extra {
+        comment = format!("{comment}; {extra}");
+    }
     if building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty()) {
         comment = format!("{comment}; {}", crate::osm::CREDIT);
     }
@@ -2332,6 +2337,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
     write("pacenotes.ini", ini::pacenotes_ini(&mut notes))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
+    let mut tree_credit = (trees > 0).then(|| treeset::CREDIT.to_string());
+    if let Some(extra) = tree_extra {
+        tree_credit = Some(tree_credit.map_or(extra.clone(), |c| format!("{c}; {extra}")));
+    }
     let mut provenance = serde_json::json!({
         "source": input.source, "origin": origin, "physics": physics, "length_m": length,
         "start_m": start, "finish_m": finish, "ground_half_width_m": options.ground_half_width,
@@ -2344,7 +2353,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         "missing_ground_points": missing, "ground_images": ground_images,
         "ground_image_credit": input.ground_image.map(|(_, credit)| credit),
         "trees": trees, "tree_card_triangles": tree_triangles,
-        "tree_credit": (trees > 0).then_some(treeset::CREDIT),
+        "tree_credit": tree_credit,
         "buildings": building_count, "building_triangles": building_triangles,
         "building_credit": (building_count > 0 || input.barriers.is_some_and(|b| !b.is_empty())).then_some(crate::osm::CREDIT),
     });

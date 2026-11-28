@@ -132,7 +132,7 @@ impl HedgeSet {
             let name = text("model")?;
             let Some(species) = Species::parse(text("species")?) else { continue };
             let gltf = Gltf::open(&dir.join(name).join(format!("{name}_1k.gltf")))?;
-            let (parts, width, height) = treeset::source_parts(&gltf, &format!("{name}_LOD0"))?;
+            let (parts, width, height) = treeset::source_parts(&gltf, &format!("{name}_LOD0"), false)?;
             let mut p = shared::prototype_styled(&parts, width, height, 1., false, treeset::CARD_STYLE)
                 .ok_or_else(|| format!("{name}: no extent"))?;
             p.atlas = side_card(&parts, &p);

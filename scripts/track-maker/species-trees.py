@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ardennes species trees and hedge sections for track-maker, as glTF models (our own generator, numpy + Pillow).
 
-    species-trees.py --sources DIR --out DIR [--only oak,beech] [--hedges]
+    species-trees.py --sources DIR --out DIR [--only oak,beech] [--hedges] [--leaves DIR]
 
 `--sources` holds the CC0 bark colour maps (Poly Haven, `SOURCES.json` lists asset, url, licence and authors; the
 script copies that into each model's SOURCE.json). Nothing here is read from game files. Output per model, the layout
@@ -84,9 +84,9 @@ SPECIES = {
                 3: levels(5, 0.5, (40, 75), 0.30, 0.06, 0.55),
                 4: levels(4, 0.45, (40, 70), 0.30, 0.0, 0.5)},
         "bark": ("jolcham_oak_bark_01", (0.62, 0.58, 0.55), 0.8),
-        "twig": (58, 48, 40),
+        "twig": (58, 50, 44),
         "leaf": "oak",
-        "palette": [(112, 90, 42), (130, 104, 46), (98, 80, 40), (126, 88, 44)],
+        "palette": [(104, 96, 48), (118, 106, 52), (92, 86, 46), (116, 100, 46)],
         "spray": (0.95, 0.95),
         "full": 0.6,
     },
@@ -102,9 +102,9 @@ SPECIES = {
                 3: levels(5, 0.5, (40, 75), 0.22, 0.04, 0.55),
                 4: levels(4, 0.45, (40, 70), 0.24, 0.0, 0.5)},
         "bark": ("bark_platanus", (0.78, 0.76, 0.74), 0.9),
-        "twig": (70, 56, 46),
+        "twig": (66, 58, 50),
         "leaf": "beech",
-        "palette": [(150, 110, 48), (164, 124, 52), (138, 96, 44), (150, 102, 48)],
+        "palette": [(128, 112, 52), (142, 122, 56), (114, 102, 48), (136, 116, 52)],
         "spray": (0.85, 0.85),
         "full": 0.65,
     },
@@ -122,7 +122,7 @@ SPECIES = {
         "bark": ("bark_brown_02", (0.7, 0.68, 0.64), 0.85),
         "twig": (74, 70, 62),
         "leaf": "ash",
-        "palette": [(140, 140, 68), (152, 146, 70), (124, 126, 62)],
+        "palette": [(126, 136, 66), (140, 142, 70), (112, 124, 60)],
         "spray": (0.95, 0.95),
         "full": 0.5,
     },
@@ -139,9 +139,9 @@ SPECIES = {
                 4: levels(4, 0.5, (40, 70), 0.22, -0.28, 0.5)},
         "bark": ("bark_platanus", (1.25, 1.22, 1.18), 0.95),
         "birch_bark": True,
-        "twig": (74, 52, 56),
+        "twig": (70, 60, 54),
         "leaf": "birch",
-        "palette": [(186, 160, 52), (170, 150, 54), (192, 168, 62)],
+        "palette": [(168, 156, 62), (156, 148, 60), (176, 164, 70)],
         "spray": (0.6, 0.65),
         "full": 0.82,
     },
@@ -157,9 +157,9 @@ SPECIES = {
                 3: levels(5, 0.5, (45, 80), 0.36, 0.02, 0.55),
                 4: levels(4, 0.5, (45, 75), 0.34, 0.0, 0.5)},
         "bark": ("bark_brown_01", (0.62, 0.58, 0.55), 0.8),
-        "twig": (54, 46, 40),
+        "twig": (54, 48, 42),
         "leaf": "hawthorn",
-        "palette": [(116, 98, 46), (134, 112, 50), (104, 88, 44)],
+        "palette": [(106, 100, 48), (122, 112, 52), (96, 90, 46)],
         "spray": (0.5, 0.5),
         "full": 0.5,
     },
@@ -175,9 +175,9 @@ SPECIES = {
                 3: levels(5, 0.5, (40, 70), 0.24, 0.06, 0.55),
                 4: levels(4, 0.5, (40, 70), 0.24, 0.0, 0.5)},
         "bark": ("bark_willow_02", (0.78, 0.7, 0.62), 0.8),
-        "twig": (82, 62, 46),
+        "twig": (76, 64, 52),
         "leaf": "hazel",
-        "palette": [(150, 130, 56), (138, 120, 54), (160, 140, 62)],
+        "palette": [(136, 130, 58), (126, 122, 54), (148, 140, 64)],
         "spray": (0.7, 0.7),
         "full": 0.6,
     },
@@ -186,16 +186,16 @@ SPECIES = {
         "forms": {
             "field": dict(H=20.0, R=4.2, bole=0.04, env="conical", limbs=40, limb_angle=(95, 55), trunk=1.0, r0=0.24,
                           leaders=0, stems=1, wobble0=0.02),
-            "forest": dict(H=29.0, R=3.5, bole=0.1, env="conical", limbs=44, limb_angle=(92, 58), trunk=1.0, r0=0.22,
+            "forest": dict(H=29.0, R=3.5, bole=0.28, env="conical", limbs=44, limb_angle=(92, 58), trunk=1.0, r0=0.22,
                            leaders=0, stems=1, wobble0=0.02),
         },
         "lev": {2: levels(6, 0.5, (55, 85), 0.1, -0.1, 0.5),
                 3: levels(4, 0.45, (50, 80), 0.14, -0.14, 0.5),
                 4: levels(0, 0.4, (50, 80), 0.14, -0.2, 0.5)},
-        "bark": ("pine_bark", (0.7, 0.5, 0.44), 0.8),
+        "bark": ("pine_bark", (0.5, 0.46, 0.44), 0.75),
         "twig": (46, 40, 34),
         "leaf": "spruce",
-        "palette": [(34, 62, 38), (30, 54, 34), (40, 68, 40)],
+        "palette": [(48, 78, 46), (40, 68, 42), (60, 88, 50), (52, 74, 44)],
         "spray": (1.0, 1.2),
         "full": 1.0,
     },
@@ -401,6 +401,8 @@ def grow(rng, sp, form):
 # ---------------------------------------------------------------------------------------------------------------
 
 TILE = 256
+COLUMN_LIGHT = (1.0, 0.82, 1.14, 0.94)
+SPRAY_SCALE = 0.9  # broadleaf clusters: smaller sprays leave gaps (a mass of 1 m cards read as one flat shape at 40 m)
 SS = 3
 
 
@@ -445,9 +447,145 @@ def draw_leaf(d, kind, base, x, y, length, ang, rng, size):
     d.line(pts + [pts[0]], fill=shade(col, 0.72), width=max(1, int(length / 60)))
 
 
-def spray(kind, palette, rng, row_dark):
+# ---------------------------------------------------------------------------------------------------------------
+# Photo leaves (`--leaves DIR`): ambientCG LeafSet scans (CC0, local only), cut into single leaves by the connected
+# components of their opacity, toned to November and laid along the same sprays instead of the drawn outlines.
+# ---------------------------------------------------------------------------------------------------------------
+
+# species -> state -> the LeafSet of each of the atlas' four columns (a cluster in the crown reads as its own tone).
+LEAF_SETS = {
+    "beech": {"full": ("001", "008", "001", "011"), "half": ("008", "011", "008", "001"), "bare": ("011",) * 4},
+    "oak": {"full": ("016", "016", "012", "016"), "half": ("012", "016", "012", "012"), "bare": ("012",) * 4},
+    "hazel": {"full": ("009", "024", "009", "024"), "half": ("024", "009", "024", "009"), "bare": ("024",) * 4},
+    "hawthorn": {"full": ("014", "024", "014", "024"), "half": ("024", "014", "024", "014"), "bare": ("024",) * 4},
+    "birch": {"full": ("014", "024", "014", "024"), "half": ("024", "014", "024", "014"), "bare": ("024",) * 4},
+    "ash": {"full": ("005",) * 4, "half": ("005",) * 4, "bare": ("005",) * 4},
+    "spruce": {"full": ("019",) * 4, "half": ("019",) * 4, "bare": ("019",) * 4},
+}
+PHOTO_LUMA = {"broadleaf": 100.0, "conifer": 60.0}  # mean luma of a toned leaf: the loader's grade is set for these
+PHOTO = {"dir": None, "cache": {}}
+
+
+def leaves_of(set_id, target):
+    """The single leaves of ambientCG `LeafSet<set_id>` as RGBA images, stem at the bottom centre, tip up, toned to
+    November (saturation 60 %, pulled to green, mean luma `target`)."""
+    key = (set_id, target)
+    if key in PHOTO["cache"]:
+        return PHOTO["cache"][key]
+    from scipy import ndimage
+    name = f"LeafSet{set_id}"
+    folder = os.path.join(PHOTO["dir"], name)
+    rgb = np.asarray(Image.open(os.path.join(folder, f"{name}_2K-PNG_Color.png")).convert("RGB")).astype(np.float32)
+    alpha = np.asarray(Image.open(os.path.join(folder, f"{name}_2K-PNG_Opacity.png")).convert("L"))
+    labels, n = ndimage.label(alpha > 127)
+    areas = ndimage.sum(np.ones_like(alpha), labels, range(1, n + 1))
+    keep = [i + 1 for i, a in enumerate(areas) if a >= max(1500, 0.25 * np.median(areas))]
+    grey = rgb.mean(axis=2, keepdims=True)
+    rgb = (grey + (rgb - grey) * 0.6) * np.array([0.93, 1.0, 1.06], np.float32)
+    out = []
+    boxes = ndimage.find_objects(labels)
+    for i in keep:
+        box = boxes[i - 1]
+        # Only this component's own opacity (a neighbour's edge in the box is cut away).
+        mask = (labels[box] == i)
+        a = np.where(mask, alpha[box], 0).astype(np.uint8)
+        leaf = np.dstack([rgb[box], a.astype(np.float32)])
+        luma = leaf[..., :3].mean(axis=2)[a > 127].mean()
+        leaf[..., :3] *= target / max(luma, 1.0)
+        im = Image.fromarray(np.clip(leaf, 0, 255).astype(np.uint8), "RGBA")
+        # Principal axis vertical, then the end that is lighter in mass (the pointed tip) up.
+        ys, xs = np.nonzero(a > 127)
+        c = np.cov(np.stack([xs - xs.mean(), ys - ys.mean()]))
+        w, v = np.linalg.eigh(c)
+        ax = v[:, 1]
+        tilt = math.degrees(math.atan2(ax[0], ax[1]))
+        im = im.rotate(-tilt, resample=Image.BICUBIC, expand=True)
+        bb = im.getchannel("A").point(lambda x: 255 if x > 127 else 0).getbbox()
+        if bb is None:
+            continue
+        im = im.crop(bb)
+        al = np.asarray(im.getchannel("A")).astype(np.float32)
+        h = al.shape[0]
+        top, bottom = al[: max(2, h // 5)].sum(), al[-max(2, h // 5):].sum()
+        if top > bottom:  # the heavy end is the stem end here (a petiole is thin): flip so the light end is up
+            im = im.rotate(180)
+        out.append(im)
+    PHOTO["cache"][key] = out
+    return out
+
+
+def paste_leaf(img, leaf, x, y, length, ang, flip=False, wide=1.0):
+    """`leaf` (stem at the bottom centre, tip up) scaled to `length`, turned clockwise by `ang` about its stem at (x, y)."""
+    if flip:
+        leaf = leaf.transpose(Image.FLIP_LEFT_RIGHT)
+    k = length / leaf.size[1]
+    leaf = leaf.resize((max(2, int(leaf.size[0] * k * wide)), max(2, int(length))), Image.LANCZOS)
+    r = int(length) + 2
+    canvas = Image.new("RGBA", (2 * r, 2 * r), (0, 0, 0, 0))
+    canvas.paste(leaf, (r - leaf.size[0] // 2, r - leaf.size[1]))
+    canvas = canvas.rotate(-math.degrees(ang), resample=Image.BICUBIC, center=(r, r))
+    box = (int(x) - r, int(y) - r)
+    S = img.size[0]
+    x0, y0, x1, y1 = max(box[0], 0), max(box[1], 0), min(box[0] + 2 * r, S), min(box[1] + 2 * r, S)
+    if x1 <= x0 or y1 <= y0:
+        return
+    region = img.crop((x0, y0, x1, y1))
+    part = canvas.crop((x0 - box[0], y0 - box[1], x1 - box[0], y1 - box[1]))
+    img.paste(Image.alpha_composite(region, part), (x0, y0))
+
+
+def photo_spray(kind, leaves, rng, S):
+    """One spray tile drawn with photo leaves: the same stem and layout as the drawn sprays."""
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx = S / 2
+    def lit(leaf):  # a leaf's own brightness
+        k = rng.uniform(0.86, 1.12)
+        a = np.asarray(leaf).astype(np.float32)
+        a[..., :3] *= k
+        return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
+    if kind in ("spruce", "ash"):
+        # Fronds (a spruce's) or compound leaves (an ash's): three copies fanned from the base.
+        for a, f in ((-0.5, 0.8), (0.5, 0.8), (0.0, 1.0)):
+            leaf = lit(leaves[rng.integers(len(leaves))])
+            ang = a * rng.uniform(0.6, 1.0) + rng.normal(0, 0.08)
+            paste_leaf(img, leaf, cx + rng.normal(0, S * 0.02), S * 0.98, S * 0.92 * f, ang, flip=bool(rng.integers(2)))
+        return img
+    stem_c = {"oak": (74, 56, 40), "beech": (80, 62, 46), "birch": (86, 62, 60), "hawthorn": (70, 56, 44), "hazel": (88, 68, 50)}[kind]
+    L = {"oak": 0.44, "beech": 0.4, "birch": 0.34, "hawthorn": 0.3, "hazel": 0.4}[kind] * S
+    n = {"oak": 9, "beech": 11, "birch": 14, "hawthorn": 12, "hazel": 8}[kind]
+    x, y = cx, S * 0.99
+    pts = [(x, y)]
+    for k in range(6):
+        x += rng.normal(0, S * 0.02)
+        y -= S * 0.1
+        pts.append((x, y))
+    d.line(pts, fill=stem_c, width=max(3, int(S * 0.009)))
+    for k in range(n + 1):
+        f = (k + 0.5) / n
+        i = min(int(f * 6), 5)
+        px = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * (f * 6 - i)
+        py = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * (f * 6 - i)
+        side = -1 if k % 2 else 1
+        leaf = lit(leaves[rng.integers(len(leaves))])
+        if k == n:  # the terminal leaf
+            px, py, ang, size = pts[-1][0], pts[-1][1], rng.normal(0, 0.2), 0.8
+        else:
+            ang, size = side * math.radians(rng.uniform(32, 72)), rng.uniform(0.7, 1.05) * (1.05 - 0.4 * f)
+        paste_leaf(img, leaf, px, py, L * size, ang, flip=bool(rng.integers(2)))
+    return img
+
+
+def spray(kind, palette, rng, row_dark, photo=None):
     """One spray tile (TILE*SS square RGBA): a stem rising from the bottom centre with leaves on it."""
     S = TILE * SS
+    if photo:
+        img = photo_spray(kind, photo, rng, S)
+        if row_dark:
+            px = np.asarray(img).astype(np.float32)
+            px[..., :3] *= 0.6
+            img = Image.fromarray(px.astype(np.uint8), "RGBA")
+        return img
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     base = palette[rng.integers(len(palette))]
@@ -553,17 +691,26 @@ def twig_spray(tw, rng, row_dark, kind):
     return img
 
 
-def atlas(species, palette_pick, rng, jitter):
+def atlas(species, palette_pick, rng, jitter, state="full", photo=False):
     """The 4 x 4 foliage atlas: rows 0-1 leaf sprays lit and shaded, rows 2-3 twig sprays lit and shaded."""
     sp = SPECIES.get(species) or HEDGE_SPECIES[species]
-    pal = [tuple(int(max(0, min(255, c * jitter[k]))) for k, c in enumerate(col)) for col in [sp["palette"][palette_pick % len(sp["palette"])]] * 1]
+    # One colour a column (a cluster in the crown reads as its own tone): the palette's entries, lit and shaded to differ.
+    # Desaturated to 60 % and pulled to green: November foliage in the video is olive and grey-green, not leaf-chart colours (tan and yellow read as autumn lollipops at 100 m).
+    grey = lambda col: sum(col) / 3.0
+    mute = lambda col: tuple((grey(col) + (c - grey(col)) * 0.6) * g for c, g in zip(col, (0.93, 1.0, 1.06)))
+    pals = [[tuple(int(max(0, min(255, c * jitter[k] * COLUMN_LIGHT[col]))) for k, c in enumerate(mute(
+        sp["palette"][(palette_pick + col) % len(sp["palette"])])))] for col in range(4)]
     A = Image.new("RGBA", (TILE * 4, TILE * 4), (0, 0, 0, 0))
     seeds = [int(rng.integers(1 << 30)) for _ in range(4)]
     for row in range(4):
         for col in range(4):
             r = np.random.default_rng(seeds[col])  # a shaded tile is the lit one darkened
             if row < 2:
-                tile = spray(sp["leaf"], pal, r, row == 1)
+                leaves = None
+                if photo:
+                    kind = "conifer" if sp.get("kind") == "conifer" else "broadleaf"
+                    leaves = leaves_of(LEAF_SETS[species][state][col], PHOTO_LUMA[kind] * COLUMN_LIGHT[col]) or None
+                tile = spray(sp["leaf"], pals[col], r, row == 1, leaves)
             else:
                 tile = twig_spray(sp["twig"], r, row == 3, sp["leaf"])
             tile = tile.resize((TILE, TILE), Image.LANCZOS)
@@ -658,6 +805,8 @@ def build_tree(species, form, state, seed_name, sources, out_dir, source_info):
         tube(twig if thin else bark, b.pts, b.radii, tile=1.0 if not thin else 0.5)
     centre = (0.0, H * (0.5 + 0.5 * f["bole"]), 0.0)
     spray_w, spray_l = sp["spray"]
+    if sp["kind"] == "broadleaf":
+        spray_w, spray_l = spray_w * SPRAY_SCALE, spray_l * SPRAY_SCALE
     sc = H / 20.0 ** 0.5 / 4.5  # crowns of small trees take smaller sprays
     anc = anchors(branches, rng)
     conifer = sp["kind"] == "conifer"
@@ -720,7 +869,7 @@ def build_tree(species, form, state, seed_name, sources, out_dir, source_info):
     t.putdata([tuple(int(max(0, min(255, c + rng.normal(0, 4)))) for c in tw) for _ in range(32 * 32)])
     t.save(os.path.join(tex, f"{name}_twig_diff_1k.jpg"), quality=92)
     jitter = [rng.uniform(0.94, 1.06) for _ in range(3)]
-    at = atlas(species, int(rng.integers(len(sp["palette"]))), rng, jitter)
+    at = atlas(species, int(rng.integers(len(sp["palette"]))), rng, jitter, state, PHOTO["dir"] is not None)
     rgb = bleed(at)
     Image.fromarray(rgb).save(os.path.join(tex, f"{name}_leaves_diff_1k.jpg"), quality=92)
     Image.fromarray(np.asarray(at)[..., 3]).save(os.path.join(tex, f"{name}_leaves_alpha_1k.png"))
@@ -789,13 +938,13 @@ def write_gltf(out_dir, model, parts, material_names, node=None):
 # rounded top (a farm hedge cut each year) or left to grow (taller, wider, uneven, a few stems standing out).
 # ---------------------------------------------------------------------------------------------------------------
 HEDGE_SPECIES = {
-    "hawthorn": {"leaf": "hawthorn", "palette": SPECIES["hawthorn"]["palette"], "twig": (54, 46, 40),
+    "hawthorn": {"leaf": "hawthorn", "palette": SPECIES["hawthorn"]["palette"], "twig": (54, 48, 42),
                  "bark": ("bark_brown_01", (0.62, 0.58, 0.55), 0.8), "spray": (0.3, 0.3), "full": 0.7},
     "blackthorn": {"leaf": "blackthorn", "palette": [(96, 92, 46), (112, 100, 48), (84, 80, 44)], "twig": (36, 32, 32),
                    "bark": ("bark_brown_02", (0.4, 0.38, 0.37), 0.7), "spray": (0.28, 0.28), "full": 0.6},
-    "hazel": {"leaf": "hazel", "palette": SPECIES["hazel"]["palette"], "twig": (82, 62, 46),
+    "hazel": {"leaf": "hazel", "palette": SPECIES["hazel"]["palette"], "twig": (76, 64, 52),
               "bark": ("bark_willow_02", (0.78, 0.7, 0.62), 0.8), "spray": (0.36, 0.36), "full": 0.7},
-    "beech": {"leaf": "beech", "palette": SPECIES["beech"]["palette"], "twig": (70, 56, 46),
+    "beech": {"leaf": "beech", "palette": SPECIES["beech"]["palette"], "twig": (66, 58, 50),
               "bark": ("bark_platanus", (0.78, 0.76, 0.74), 0.9), "spray": (0.3, 0.3), "full": 1.0},
 }
 
@@ -954,8 +1103,10 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--only")
     ap.add_argument("--hedges", action="store_true")
+    ap.add_argument("--leaves", help="ambientCG LeafSet folder: photo leaves in the sprays (trees only; the default draws them)")
     a = ap.parse_args()
     only = set(a.only.split(",")) if a.only else None
+    PHOTO["dir"] = a.leaves
     if a.hedges and not a.only:
         only = {"none"}
     src = {s["asset"]: s for s in json.load(open(os.path.join(a.sources, "SOURCES.json")))}

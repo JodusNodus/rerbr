@@ -13,7 +13,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--trees FILE.json --tree-models DIR [--species DIR]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
+         [--trees FILE.json --tree-models DIR [--species DIR] [--fab DIR] [--tree-set FILE]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -34,7 +34,7 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder. --species DIR (with --trees) draws the trees from generated Ardennes species models instead (`scripts/track-maker/species-trees.py`;
-`DIR/species.json`), by LiDAR kind, height, crown and stand; shrubs are unchanged. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
+`DIR/species.json`), by LiDAR kind, height, crown and stand; shrubs are unchanged. --fab DIR (with --trees) draws the shrubs and hedges from Quixel Megascans plants downloaded from Fab (`DIR/downy_willow_*`, `boxwood_*`, `dead_shrubs_*`; Fab Standard License, local use only) instead of Poly Haven's shrub_02; the trees are unchanged. --tree-set FILE (with --trees and --tree-models DIR) draws the trees and shrubs from a JSON manifest of role -> models (each `{\"path\": FOLDER, ...}` a glTF folder under the manifest's `asset_dir`, else --tree-models DIR): the roles it names (conifer, larch, broadleaf, bare, half, poplar trees; shrub, bracken, hedge, neat, fern, bramble, scrub shrubs) replace the Poly Haven lists, the fab set and the species models for those roles, every other role keeping the current models; without it the build is unchanged. --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
 ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --road-look FILE (JSON by route metres: `tint`, `sections` with `gain` and `litter`, `markings` of kind edge or centre; see look.rs) makes the road a long texture (40 m before it repeats) with wheel tracks, tar patches, joints and leaf litter, a light gain per section, and paint over the marked stretches (drawn only). --gutters FILE (JSON `gutters`: `from`, `to` route metres, `side` left or right, `width`; see gutters.rs) draws concrete gutters beside the paved edge, flush with it, road surface in the collision, no verge paint there.
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
@@ -145,6 +145,8 @@ struct BuildArgs {
     tree_models: Option<PathBuf>,
     props_index: Option<PathBuf>,
     species: Option<PathBuf>,
+    fab: Option<PathBuf>,
+    tree_set: Option<PathBuf>,
     road_texture: Option<PathBuf>,
     road_look: Option<PathBuf>,
     gutters: Option<PathBuf>,
@@ -226,6 +228,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--tree-models" => a.tree_models = Some(value.into()),
             "--props-index" => a.props_index = Some(value.into()),
             "--species" => a.species = Some(value.into()),
+            "--fab" => a.fab = Some(value.into()),
+            "--tree-set" => a.tree_set = Some(value.into()),
             "--road-texture" => a.road_texture = Some(value.into()),
             "--road-look" => a.road_look = Some(value.into()),
             "--gutters" => a.gutters = Some(value.into()),
@@ -655,7 +659,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     let models = match (&a.trees, &a.tree_models) {
         (Some(_), Some(dir)) => {
-            let mut models = treeset::Models::load(dir, &cache.join("trees"), &|m| eprintln!("{m}"))?;
+            let tree_set = a
+                .tree_set
+                .as_deref()
+                .map(|m| treeset::TreeSet::load(m, dir))
+                .transpose()?;
+            let mut models =
+                treeset::Models::load(dir, &cache.join("trees"), a.fab.as_deref(), tree_set, &|m| eprintln!("{m}"))?;
             if let Some(species) = &a.species {
                 let set = species::Set::load(species, &cache.join("trees"), &|m| eprintln!("{m}"))?;
                 eprintln!("species: {} models from {}", set.len(), species.display());
