@@ -1333,8 +1333,28 @@ fn hedge_shape(t: &TreePlacement, neat: bool) -> Option<f64> {
     let sag = if noise(t.e, t.n, 4., 2.) < 0.2 { 0.7 } else { 1. };
     Some(swing * sag * (0.9 + 0.2 * own))
 }
+/// A hedge is drawn at most this high (m) (the video's field and lane hedges are 1.5-2.8 m;
+/// the LiDAR's 3-4 m 'shrubs' are small trees on banks, drawn as tall walls of cards).
+const HEDGE_MAX: f64 = 2.8;
 /// Hedge noise under this opens a gap (about 9 % of a hedge).
 const HEDGE_GAP: f64 = 0.17;
+
+/// A shrub's ground slope (rise over run, 0 for trees): its card's flat base spans the crown's width, so on a bank the
+/// downhill end floated by the drop across half of it and low cards stacked into the horizontal "slabs" seen on
+/// cuttings (hand `covers` on the 8.5 km bank, d08750). Cards sink by the drop across [`SLOPE_SINK`] of the radius (at
+/// most [`SINK_SHARE`] of the height) and narrow by `1 + SLOPE_NARROW * slope`.
+fn ground_slope(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 {
+    if t.kind != Kind::Shrub {
+        return 0.;
+    }
+    let d = 0.7;
+    let z = |e: f64, n: f64| ground(e, n).unwrap_or(t.ground_z);
+    let (gx, gn) = ((z(t.e + d, t.n) - z(t.e - d, t.n)) / (2. * d), (z(t.e, t.n + d) - z(t.e, t.n - d)) / (2. * d));
+    gx.hypot(gn)
+}
+const SLOPE_SINK: f64 = 1.0;
+const SINK_SHARE: f64 = 0.6;
+const SLOPE_NARROW: f64 = 0.5;
 
 /// The model, size, width and turn of the tree at `t`, from the `(height, span)` of each candidate model: `variant` is
 /// the hashed pick among them.
@@ -1622,7 +1642,9 @@ impl Models {
                 } else if t.kind == Kind::Shrub && !t.fill {
                     // The swing never takes a hedge over its evidence's own growth: the highest return is already the
                     // top of a thick hedge, and the +25 % stretches stood 3.5-4.4 m against the video's 2-3 m.
-                    grown.height = (grown.height * hedge_shape(t, neat_hedge)?).min(t.height * SHRUB_HEIGHT_GAIN);
+                    grown.height = (grown.height * hedge_shape(t, neat_hedge)?)
+                        .min(t.height * SHRUB_HEIGHT_GAIN)
+                        .min(HEDGE_MAX);
                     if neat_hedge && trim.is_none() {
                         let level = NEAT_HEIGHT.0 + (NEAT_HEIGHT.1 - NEAT_HEIGHT.0) * noise(t.e, t.n, NEAT_RUN, 5.);
                         grown.height = level.min(t.height.max(NEAT_HEIGHT.0));
@@ -1699,6 +1721,9 @@ impl Models {
                 let (variant, size, width, angle) = choose(t, &pool);
                 let group = &candidates[allowed[variant]];
                 let entry = group[tint_index(t, group.len())];
+                let steep = ground_slope(t, ground);
+                let z = z - (steep * t.crown_radius * SLOPE_SINK).min(t.height * SINK_SHARE);
+                let width = width / (1. + SLOPE_NARROW * steep);
                 Some(finish(t, z, entry, size, width, angle, near, blocks, self))
             })
             .collect()
