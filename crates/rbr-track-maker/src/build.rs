@@ -136,55 +136,6 @@ fn grade_texture(bank: &mut TextureZip, bytes: &[u8]) -> Result<String, String> 
     bank.put(bytes.to_vec(), "png")
 }
 
-/// The paved strip along the line: width and middle offset at each of its points.
-/// A converted stage's colour grade (`[ReRbrAir]` of `settings.ini`): `saturation` and `exposure` scale the
-/// post pass's own, `sun_tint` tints the sun's direct light at unit luminance, and `grade` is a 32 x 256 RGBA PNG
-/// (x green, y blue * 16 + red) the composite samples as its 3D look-up table. Absent keys leave the frame as
-/// it was; without the option the stage's files are byte-identical.
-pub struct Air {
-    pub saturation: Option<f32>,
-    pub exposure: Option<f32>,
-    pub sun_tint: Option<[f32; 3]>,
-    pub grade: Option<Vec<u8>>,
-}
-
-impl Air {
-    /// The `[ReRbrAir]` section's grade lines, each absent key left out (`grade` the file's name in
-    /// `Textures.zip`). Without the option the settings stay the fixed string.
-    fn settings(&self, grade: Option<&str>) -> String {
-        let mut ini = SETTINGS_INI.to_string();
-        if let Some(saturation) = self.saturation {
-            ini += &format!("saturation={saturation}\n");
-        }
-        if let Some(exposure) = self.exposure {
-            ini += &format!("exposure={exposure}\n");
-        }
-        if let Some([r, g, b]) = self.sun_tint {
-            ini += &format!("sun_tint={r}, {g}, {b}\n");
-        }
-        if let Some(grade) = grade {
-            ini += &format!("grade={grade}\n");
-        }
-        ini
-    }
-}
-
-/// The look-up table's PNG checked (32 x 256 RGBA8, what the composite reads) and stored in the texture bank:
-/// the file's name for `settings.ini`.
-fn grade_texture(bank: &mut TextureZip, bytes: &[u8]) -> Result<String, String> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|e| format!("grade: {e}"))?;
-    let (w, h) = (reader.info().width, reader.info().height);
-    if (w, h) != (32, 256) {
-        return Err(format!("grade: {w} x {h}, need 32 x 256"));
-    }
-    if reader.info().color_type != png::ColorType::Rgba || reader.info().bit_depth != png::BitDepth::Eight {
-        return Err("grade: need an 8-bit RGBA PNG".into());
-    }
-    let mut check = vec![0u8; 32 * 256 * 4];
-    reader.next_frame(&mut check).map_err(|e| format!("grade: {e}"))?;
-    bank.put(bytes.to_vec(), "png")
-}
-
 pub struct Paved {
     pub width: Vec<f64>,
     pub shift: Vec<f64>,

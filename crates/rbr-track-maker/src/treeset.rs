@@ -2965,6 +2965,8 @@ mod tests {
         {
             assert!(drawn(q) <= 1.5 + 1e-9, "{q:?}");
         }
+    }
+
     #[test]
     fn a_bark_textured_trunk_in_the_coarse_table_keeps_its_near_model() {
         let trunk = |w: u32| shared::ModelPart {
