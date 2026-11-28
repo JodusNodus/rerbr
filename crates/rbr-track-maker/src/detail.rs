@@ -295,11 +295,11 @@ pub(crate) fn class_gain(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u
 /// The land-class photos (`--ground-class`): the pack's folder, the gain's strength and chroma, and the metres each tiles
 /// over (all divide the layers' period of 15 m), in the order of `landclass::Class`.
 const CLASS_PHOTOS: [(&str, f32, f32, f64); crate::landclass::OPEN] = [
-    ("meadow", 1.6, 0.5, 2.5),
-    ("crop", 1.5, 0.5, 3.),
-    ("plough", 1.3, 0.3, 3.),
-    ("lawn", 1.4, 0.4, 1.5),
-    ("yard", 1.6, 0.4, 1.5),
+    ("meadow", 3.2, 0.7, 1.5),
+    ("crop", 2.4, 0.7, 1.5),
+    ("plough", 2.0, 0.5, 3.),
+    ("lawn", 3.2, 0.7, 1.25),
+    ("yard", 2.4, 0.6, 1.25),
 ];
 /// Pool entries after the open classes: litter, rock, face.
 pub const POOL: usize = crate::landclass::OPEN + 3;

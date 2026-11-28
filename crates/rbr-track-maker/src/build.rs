@@ -1311,12 +1311,15 @@ fn write_flat(
     Ok(written)
 }
 
+/// A hand patch kind's name, flat colour, triangles, pool photo and whether grass grows on it.
+type ClassPatch<'a> = (&'a str, [f32; 4], &'a [Triangle], usize, bool);
+
 /// One hand ground patch kind on its land class's photo: the flat `colour` under the pool's photo `class`, tiled on the
 /// world's metres, with GPU grass where it grows.
 #[allow(clippy::too_many_arguments)]
 fn write_class_patch(
     pool: &detail::Pool,
-    (label, colour, triangles, class, grass): (&str, [f32; 4], &[Triangle], usize, bool),
+    (label, colour, triangles, class, grass): ClassPatch,
     reach: f64,
     (size, aligned, origin, detail_origin): (f64, [f64; 2], [f64; 2], [f64; 2]),
     objects: &mut Objects,
@@ -2737,7 +2740,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("hpasture", crate::edits::patch_colour(rbr_stage_edits::Ground::Pasture), &pasture_cover[..], 0),
         ];
         // With the land-class photos the loose and grass patches take their class's photo (and, grass ones, GPU grass).
-        let class_patches: [(&str, [f32; 4], &[Triangle], usize, bool); 4] = [
+        let class_patches: [ClassPatch; 4] = [
             ("hgravel", [0.14, 0.13, 0.115, 1.], &gravel[..], 4, false),
             ("hdirt", [0.075, 0.055, 0.04, 1.], &dirt[..], 2, false),
             ("hlawn", [0.062, 0.082, 0.036, 1.], &lawn[..], 3, true),

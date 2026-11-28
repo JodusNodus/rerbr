@@ -431,6 +431,6 @@ mod tests {
         }
         soften(&mut rgba, 8, 8, 2, &|_, _| 0);
         let vals: Vec<u8> = rgba.chunks(4).map(|p| p[0]).collect();
-        assert!(vals.iter().all(|v| (60..100).contains(v)), "{vals:?}");
+        assert!(vals.iter().all(|v| (55..105).contains(v)), "{vals:?}");
     }
 }

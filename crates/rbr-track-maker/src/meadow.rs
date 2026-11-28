@@ -328,7 +328,7 @@ mod tests {
         let green = [90u8, 104, 60, 255].repeat(16);
         // A 4 x 4 picture of the 4 m square: all grass, but a wood over the right half.
         let wood: Vec<f32> = (0..16).map(|i| if i % 4 >= 2 { 1. } else { 0. }).collect();
-        cover.paint(&green, 4, 4, [0., 0.], 4., [0., 0., 4., 4.], Some(&wood));
+        cover.paint(&green, 4, 4, [0., 0.], 4., [0., 0., 4., 4.], Some(&wood), None);
         let png = cover.png().unwrap();
         let decoded = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
         assert_eq!((decoded.info().width, decoded.info().height), (4, 4));
