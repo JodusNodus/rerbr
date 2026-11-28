@@ -11,8 +11,8 @@ use std::path::Path;
 
 /// Gain on the broadleaf and conifer cards (the generator's colours are natural; the stage is November under cloud, see
 /// `treeset::GRADE_BROADLEAF`).
-pub const GRADE_BROADLEAF: [f32; 3] = [0.4, 0.42, 0.34];
-pub const GRADE_CONIFER: [f32; 3] = [0.22, 0.22, 0.17];
+pub const GRADE_BROADLEAF: [f32; 3] = [0.52, 0.54, 0.44];
+pub const GRADE_CONIFER: [f32; 3] = [0.32, 0.32, 0.25];
 /// The extra gain of the trees in a stand (the `SHADE` twin; the species' lit crown tops are brighter than the Poly Haven trees', so
 /// the open trees take a lower grade and the wood its former brightness).
 const SHADE: [f32; 3] = [0.88, 0.86, 0.85];

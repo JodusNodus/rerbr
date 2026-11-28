@@ -175,7 +175,7 @@ const SOIL_DARKEN: f32 = 0.4;
 /// Green grass (the summer photo's: bright, a blue cast, about 0.86/1.06/0.82 of its luminance at 94/116/89) goes to the
 /// video's November pasture under overcast (44/57/30: 0.84/1.09/0.57) at [`GRASS_LEVEL`] of its luminance.
 const GRASS: [f32; 3] = [0.84, 1.09, 0.57];
-const GRASS_LEVEL: f32 = 0.6;
+const GRASS_LEVEL: f32 = 0.75;
 /// The warm grey gravel a pale pixel goes towards, as multiples of its luminance.
 const GRAVEL: [f32; 3] = [1.06, 1.0, 0.88];
 
@@ -186,10 +186,10 @@ const GRAVEL: [f32; 3] = [1.06, 1.0, 0.88];
 /// video's luma. Luminance `l` becomes `a + b l` (never under `FLOOR`, never above `l`): grass green by [`DARK_GREEN`], every
 /// other pixel (stubble, shoulders, yards, field margins: the grey-beige that passed the classes above) by [`DARK_OTHER`],
 /// by how green it is. The blue is cut by [`BLUE`] (a dark albedo under the renderer's grey ambient reads blue).
-const DARK_GREEN: (f32, f32) = (8., 0.46);
-const DARK_OTHER: (f32, f32) = (6., 0.17);
-const DARK_FLOOR: f32 = 18.;
-const BLUE: f32 = 0.75;
+const DARK_GREEN: (f32, f32) = (12., 0.62);
+const DARK_OTHER: (f32, f32) = (10., 0.32);
+const DARK_FLOOR: f32 = 24.;
+const BLUE: f32 = 0.9;
 
 fn ramp(x: f32, a: f32, b: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
@@ -255,9 +255,9 @@ fn far_pasture_and_contrast(rgba: &mut [u8]) {
 }
 
 /// How far the far pastures go (strength, per-channel factor at full), and the unsharp mask.
-const FAR_PASTURE: (f32, [f32; 3]) = (1., [0.6, 0.72, 0.5]);
+const FAR_PASTURE: (f32, [f32; 3]) = (1., [0.85, 0.9, 0.75]);
 const CONTRAST_RADIUS: usize = 4;
-const CONTRAST_GAIN: f32 = 1.4;
+const CONTRAST_GAIN: f32 = 0.8;
 
 /// Separable box blur of a square plane, edges clamped.
 fn box_blur(src: &[f32], side: usize, r: usize) -> Vec<f32> {
@@ -280,10 +280,10 @@ fn box_blur(src: &[f32], side: usize, r: usize) -> Vec<f32> {
 /// the video's dark mixed forest, a warm brown-green (the renderer's haze adds the blue back), conifer (under 45) darker
 /// and cooler. Luminance `a + b l` of the graded pixel's, so the photo's mottle stays; the share of the way is
 /// [`FOREST_STRENGTH`].
-const FOREST: [f32; 3] = [1.2, 1.0, 0.45];
+const FOREST: [f32; 3] = [1.1, 1.0, 0.6];
 const CONIFER: [f32; 3] = [0.85, 1.0, 0.85];
-const FOREST_LUMA: (f32, f32) = (2., 0.28);
-const CONIFER_LUMA: (f32, f32) = (1., 0.18);
+const FOREST_LUMA: (f32, f32) = (12., 0.6);
+const CONIFER_LUMA: (f32, f32) = (8., 0.4);
 const FOREST_STRENGTH: f32 = 1.0;
 
 /// How much a photo pixel is forest, and how much of that conifer (0 to 1 each).
@@ -414,8 +414,8 @@ mod tests {
         // ground; a mid grey is darker still in proportion.
         let mut pale = [188u8, 188, 187, 255, 120, 120, 118, 255];
         november(&mut pale);
-        assert!((16..36).contains(&pale[0]) && pale[0] > pale[2], "{:?}", &pale[..3]);
-        assert!((16..36).contains(&pale[4]), "{:?}", &pale[4..7]);
+        assert!((30..64).contains(&pale[0]) && pale[0] > pale[2], "{:?}", &pale[..3]);
+        assert!((24..56).contains(&pale[4]), "{:?}", &pale[4..7]);
         let mut dark = [60u8, 60, 60, 255];
         november(&mut dark);
         assert!(dark[0] < 60 && dark[0] == dark[1] && dark[2] < dark[1], "{:?}", &dark[..3]);
@@ -425,7 +425,7 @@ mod tests {
         // Grey-beige stubble (150/140/125) goes darker than green grass of the same luma.
         let mut stubble = [150u8, 140, 125, 255, 105, 135, 90, 255];
         november(&mut stubble);
-        assert!(stubble[1] < 55 && stubble[1] < stubble[5] + 2, "{:?} {:?}", &stubble[..3], &stubble[4..7]);
+        assert!(stubble[1] < 80 && stubble[1] < stubble[5] + 2, "{:?} {:?}", &stubble[..3], &stubble[4..7]);
     }
 
     #[test]

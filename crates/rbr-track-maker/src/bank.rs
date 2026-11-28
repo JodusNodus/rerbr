@@ -10,17 +10,17 @@ const SLOPE: (f64, f64) = (7., 20.);
 const GRASS: [f32; 3] = [1.0, 0.97, 0.7];
 const EARTH: [f32; 3] = [1.0, 0.95, 0.35];
 /// Luminance (of 255) a bright pixel levels off at: `max * tanh(luma / max)`, never below [`FLOOR`].
-const LUMA_WOOD: f32 = 15.;
+const LUMA_WOOD: f32 = 24.;
 const FLOOR: f32 = 6.;
 /// Under the woods the bank is a floor of leaf litter and fern, not the photo's canopy: its luminance (of 255) is
 /// [`WOOD_LUMA`] times a three-scale noise (litter flecks 0.2 m, drifts 0.6 m, mounds 1.8 m, world-space so the tiles
 /// agree) over [`WOOD_MOTTLE`], with fern and moss patches (5 m noise) of [`FERN`] hue where the litter is [`EARTH`], and
 /// the photo's own shade adds a little. Open banks (pasture) keep the grass hue with a grass mottle of [`GRASS_MOTTLE`].
-const WOOD_LUMA: f32 = 8.;
+const WOOD_LUMA: f32 = 14.;
 const WOOD_MOTTLE: (f32, f32) = (0.35, 1.6);
 const FERN: [f32; 3] = [0.9, 1.03, 0.45];
 const GRASS_MOTTLE: (f32, f32) = (0.6, 1.0);
-const OPEN_LUMA: f32 = 10.;
+const OPEN_LUMA: f32 = 22.;
 const STRENGTH: f32 = 1.0;
 /// Metres the crowns are taken wider for the banks: a cut's face lies under the edge of the trees on its top.
 pub const GROW: f64 = 4.;
@@ -120,6 +120,6 @@ mod tests {
         let mean = |px: &[u8], c: usize| (30..38).map(|e| f32::from(px[e * 4 + c])).sum::<f32>() / 8.;
         assert!(mean(&wooded, 0) > 1.7 * mean(&wooded, 2), "{:?}", &wooded[at..at + 3]);
         assert!(mean(&wooded, 1) < mean(&open, 1) + 3.);
-        assert!(shade[at + 1] <= 12, "{}", shade[at + 1]);
+        assert!(shade[at + 1] <= 26, "{}", shade[at + 1]);
     }
 }

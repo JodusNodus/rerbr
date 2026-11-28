@@ -9,7 +9,7 @@ const INSIDE: f64 = 0.4;
 const OUTSIDE: f64 = 1.2;
 /// The verge's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255).
 const MUD: [f32; 3] = [0.93, 1.0, 0.56];
-const LUMA: (f32, f32) = (24., 46.);
+const LUMA: (f32, f32) = (40., 70.);
 /// How much of the way to the verge colour a pixel goes at the edge.
 const STRENGTH: f32 = 0.8;
 /// Metres between the stations along the line.

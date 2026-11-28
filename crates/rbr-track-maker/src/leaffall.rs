@@ -15,7 +15,7 @@ const FULL: f64 = 3.;
 /// Largest share of the ground the leaves cover.
 const COVER: f64 = 0.4;
 /// Luminance (of 255) of a leaf in the photo and the spread of the mottle around it.
-const LUMA: f32 = 10.;
+const LUMA: f32 = 16.;
 const SPREAD: f32 = 0.45;
 /// Leaf colours as multiples of the luminance: copper, brown. The first cut (1.5/0.95/0.2, 1.3/0.9/0.3 at cover 0.8) read as
 /// uniform orange-red clay on the banks in compare-13; the video's carpet is R/G about 1.3, B/G 0.55, patchy.

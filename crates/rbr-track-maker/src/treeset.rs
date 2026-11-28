@@ -93,7 +93,7 @@ fn dark_grade(_: &str, tag: &str) -> [f32; 3] {
     match tag {
         "bracken" => GRADE_BRACKEN,
         "neat" => GRADE_NEAT,
-        _ => GRADE_SHRUB.map(|g| g * 0.4),
+        _ => GRADE_SHRUB.map(|g| g * 0.7),
     }
 }
 
@@ -235,7 +235,7 @@ const BRIGHTNESS: f32 = 1.;
 /// sky and leaves the woods near black. Under our lighting a converted stage of the same country (AC Crequy 2025, heavy cloud) has
 /// its foliage at value 0.34 and saturation 0.26 where the video-matched gains gave 0.16 and 0.50: every gain is times [`LIGHT`],
 /// its colour (each channel's offset from their mean) times [`LEAF_SAT`], so the hues stay.
-const LIGHT: f32 = 2.6;
+const LIGHT: f32 = 3.4;
 const LEAF_SAT: f32 = 0.45;
 
 const fn lit(g: [f32; 3]) -> [f32; 3] {
@@ -246,16 +246,16 @@ const fn lit(g: [f32; 3]) -> [f32; 3] {
 /// The cards' colour per kind, a gain on each channel of the baked atlas (before [`lit`]): the models are photographed in full
 /// light and summer leaf, Chevron's stage runs in November under cloud (the organiser's video: spruce near black-green,
 /// broadleaf dull olive to brown).
-pub const GRADE_CONIFER: [f32; 3] = lit([0.09, 0.11, 0.075]);
+pub const GRADE_CONIFER: [f32; 3] = lit([0.14, 0.17, 0.115]);
 pub const GRADE_BROADLEAF: [f32; 3] = lit([0.24, 0.22, 0.11]);
-pub const GRADE_SHRUB: [f32; 3] = lit([0.07, 0.085, 0.055]);
+pub const GRADE_SHRUB: [f32; 3] = lit([0.11, 0.13, 0.085]);
 /// Trimmed village hedges: darker and warmer than the shrub grade: at that gain the boxes render pale teal-grey (the dark atlas is lifted by the renderer), the video's are dark olive.
-pub const GRADE_NEAT: [f32; 3] = lit([0.05, 0.05, 0.024]);
+pub const GRADE_NEAT: [f32; 3] = lit([0.12, 0.12, 0.06]);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
-pub const GRADE_BRACKEN: [f32; 3] = lit([0.08, 0.075, 0.045]);
+pub const GRADE_BRACKEN: [f32; 3] = lit([0.1, 0.095, 0.058]);
 /// Boxwood's leaf is a saturated, dark green photographed in full light: this gain (not [`lit`]'s, which keeps the hue) brings its
 /// atlas to the other shrubs' value and saturation (luma 16, saturation 0.45-0.5 of the 8-bit texels).
-const GRADE_BOXWOOD: [f32; 3] = [0.28, 0.2, 0.4];
+const GRADE_BOXWOOD: [f32; 3] = [0.45, 0.32, 0.6];
 /// The willow's leaf is greener than shrub_02's: red and blue up to its mean colour.
 const GRADE_WILLOW: [f32; 3] = [GRADE_SHRUB[0] * 1.2, GRADE_SHRUB[1], GRADE_SHRUB[2] * 1.1];
 /// The dead shrubs' twigs are a bright orange brown: darker, so a bare hedge is not a blond tuft.
@@ -277,7 +277,7 @@ pub const NEAT_REACH: f64 = 12.;
 
 /// The extra gain of a tree inside a stand (fill trees, and those with [`SHADED_NEIGHBOURS`] trees or more within about
 /// 30 m): under a closed canopy the video's forest is near black-green where the open edge is lit.
-pub const SHADE: [f32; 3] = [0.7, 0.7, 0.69];
+pub const SHADE: [f32; 3] = [0.85, 0.85, 0.84];
 /// The gain of a bare Winter crown (twigs and bark only): neutral, near the broadleaf gain's value.
 pub const GRADE_BARE_TREE: [f32; 3] = lit([0.25, 0.23, 0.19]);
 /// A conifer this tall (m) is mature: it takes the broadest tree-set family (an open broad tree, not a

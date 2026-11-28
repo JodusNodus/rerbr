@@ -10,7 +10,7 @@ const INNER: f64 = 0.7;
 const OUTER: f64 = 1.15;
 /// The litter's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255).
 const LITTER: [f32; 3] = [1.12, 0.92, 0.6];
-const LUMA: (f32, f32) = (32., 58.);
+const LUMA: (f32, f32) = (46., 76.);
 /// How much of the way to the litter a pixel goes under a crown.
 const STRENGTH: f32 = 0.85;
 /// Bucket size (m) of the crowns' index.
