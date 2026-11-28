@@ -157,6 +157,10 @@ const TALL_START: f64 = 0.5;
 /// A near model whose trunk triangles' median edge at the tree's size is over this (m) is drawn as cards: the trunk's
 /// triangle count does not grow with the tree, so its limbs read as flat slabs.
 pub const COARSE_EDGE: f64 = 0.5;
+/// Tree-set prototypes whose bark-textured trunk keeps its near model past [`COARSE_EDGE`], with the trunk edge (m)
+/// it still reads to: the petiolate oak's trunk clusters to 0.68 m edges at size 1, so its tall trees drew holey
+/// close-up cards; its bark texture carries coarser limbs. A flat (untextured) trunk still cards at [`COARSE_EDGE`].
+const COARSE_TEXTURING: [(&str, f64); 1] = [("ts:petiolate_oak_tree:scene", 1.5)];
 /// Trees this tall (m) take the broadest model (but for one in [`BIG_OTHER`]): a field oak is not a sapling model.
 pub const BIG_TREE: f64 = 9.;
 const BIG_OTHER: u64 = 5;
@@ -831,12 +835,23 @@ fn finish<'a>(
     let mut placed = Placed { model: &entry.key, position, size, width, angle };
     if entry.cards_only
         || !near(t, position)
-        || entry.coarse * size > COARSE_EDGE
-        || models.prototype(&entry.key).is_some_and(|p| blocks(&vertices(&placed, p)))
+        || models
+            .prototype(&entry.key)
+            .is_some_and(|p| coarse_cards(entry, size, p) || blocks(&vertices(&placed, p)))
     {
         placed.model = &entry.cards;
     }
     placed
+}
+
+/// Whether `entry`'s tree at `size` is drawn as cards for its trunk: a trunk whose median edge at the tree's size
+/// is over [`COARSE_EDGE`] reads as flat slabs. A prototype in [`COARSE_TEXTURING`] keeps its bark-textured near
+/// model to its own edge; a flat trunk always cards at [`COARSE_EDGE`].
+fn coarse_cards(entry: &Entry, size: f64, p: &Prototype) -> bool {
+    let limit = COARSE_TEXTURING.iter().find(|(key, _)| *key == entry.key).map_or(COARSE_EDGE, |(_, edge)| {
+        if trunk_part(p).is_some_and(|t| t.texture.0 == 2) { COARSE_EDGE } else { *edge }
+    });
+    entry.coarse * size > limit
 }
 
 /// The models a stage's trees are drawn from.
@@ -2336,14 +2351,18 @@ fn recenter(prims: &mut [ScenePrimitive]) -> bool {
     true
 }
 
-/// Median edge (m, at a size of 1) of the solid part's triangles of `proto`'s near model: the classic 2 x 2 flat colour
-/// or the detailed bark atlas (all opaque; the foliage atlas always has cut-out texels). Zero where there is none.
-fn trunk_edge(proto: &Prototype) -> f64 {
-    let Some(part) = proto
+/// The near model's trunk part: the classic 2 x 2 flat colour or the detailed bark atlas (all opaque; the foliage
+/// atlas always has cut-out texels). `None` where it has no trunk.
+fn trunk_part(proto: &Prototype) -> Option<&shared::ModelPart> {
+    proto
         .parts
         .iter()
         .find(|p| p.texture.0 == 2 || p.texture.2.chunks_exact(4).all(|t| t[3] == 255))
-    else {
+}
+
+/// The trunk's median triangle edge (m) at a size of 1: [`trunk_part`], scaled by the prototype's width and height.
+fn trunk_edge(proto: &Prototype) -> f64 {
+    let Some(part) = trunk_part(proto) else {
         return 0.;
     };
     let metres = |i: u16| {
@@ -2946,6 +2965,39 @@ mod tests {
         {
             assert!(drawn(q) <= 1.5 + 1e-9, "{q:?}");
         }
+    #[test]
+    fn a_bark_textured_trunk_in_the_coarse_table_keeps_its_near_model() {
+        let trunk = |w: u32| shared::ModelPart {
+            texture: (w, w, vec![255; (w * w * 4) as usize]),
+            positions: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+            normals: vec![[0., 1., 0.]; 3],
+            uvs: vec![[0., 0.]; 3],
+            indices: vec![0, 1, 2],
+        };
+        let entry = |key: &str| Entry {
+            key: key.to_owned(),
+            dark: false,
+            cards: format!("{key}~cards"),
+            base: key.to_owned(),
+            crown_base: 0.5,
+            kind: Kind::Broadleaf,
+            height: 24.,
+            span: 23.,
+            coarse: 0.677,
+            fill: 1.,
+            cards_only: false,
+        };
+        let proto =
+            |w: u32| Prototype { atlas: (2, 2, vec![0; 16]), radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: vec![trunk(w)] };
+        // The petiolate at size 0.9 (edge 0.61): past the slab edge, inside its textured limit.
+        let petiolate = entry("ts:petiolate_oak_tree:scene");
+        assert!(!coarse_cards(&petiolate, 0.9, &proto(256)));
+        // ...but its flat-shaded trunk still cards there.
+        assert!(coarse_cards(&petiolate, 0.9, &proto(2)));
+        // Another prototype's textured trunk still cards past the slab edge...
+        assert!(coarse_cards(&entry("ts:other:scene"), 0.9, &proto(256)));
+        // ...as does the petiolate past its own limit.
+        assert!(coarse_cards(&petiolate, 2.5, &proto(256)));
     }
 
     #[test]
