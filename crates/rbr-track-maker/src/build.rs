@@ -168,6 +168,10 @@ pub struct Input<'a> {
     /// A converted stage's colour grade, written into `settings.ini`'s `[ReRbrAir]` (`Air::settings`).
     /// Without it the stage's files are byte-identical.
     pub air: Option<Air>,
+    /// `[ReRbrGrass]` keys overriding the defaults (`key=value;...`; empty for none): the near and vista ground tiles are marked
+    /// `ReRbrGrass=1`, a cover map and a November atlas go in the textures ([`crate::meadow`]) and the renderer's GPU grass
+    /// grows on them. Without it the stage's files are byte-identical.
+    pub grass_fx: Option<&'a str>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
     /// Utility poles, pylons and their wires from the LiDAR, `None` for none.
@@ -927,6 +931,12 @@ fn far_triangles(
 
 /// The side in metres of the picture of a ground tile of `ring` and its margin: the tile grown by [`IMAGE_MARGIN`]
 /// pixels.
+/// A ground tile's own square (`xmin, ymin, xmax, ymax`, world metres), without its picture's margin.
+fn tile_square(ring: usize, near: f64, cell: (i64, i64)) -> [f64; 4] {
+    let size = rings(near)[ring].0;
+    [cell.0 as f64 * size, cell.1 as f64 * size, (cell.0 + 1) as f64 * size, (cell.1 + 1) as f64 * size]
+}
+
 fn image_rect(ring: usize, near: f64) -> (f64, f64) {
     let (tile, per_pixel) = rings(near)[ring];
     let margin = f64::from(IMAGE_MARGIN) * per_pixel;
@@ -2099,6 +2109,26 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for run in input.gutters.map_or(&[][..], |g| g.0) {
         verge::mute(&mut verge_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
     }
+    // The GPU grass's cover map (`--grass-fx`) over the near tiles, painted as their pictures are.
+    let mut meadow = None;
+    if input.grass_fx.is_some() && input.ground_image.is_some() {
+        let size = rings(options.near_per_pixel)[0].0;
+        let near = tiles.keys().filter(|(ring, material, _)| *ring == 0 && *material == 1);
+        let bounds = near.fold(None, |b: Option<[i64; 4]>, (_, _, c)| {
+            Some(b.map_or([c.0, c.1, c.0, c.1], |b| [b[0].min(c.0), b[1].min(c.1), b[2].max(c.0), b[3].max(c.1)]))
+        });
+        meadow = bounds.map(|b| {
+            crate::meadow::Cover::new([
+                b[0] as f64 * size,
+                b[1] as f64 * size,
+                (b[2] + 1) as f64 * size,
+                (b[3] + 1) as f64 * size,
+            ])
+        });
+        if let Some(meadow) = meadow.as_mut() {
+            meadow.block(&verge_stations, 0.25);
+        }
+    }
     for ((ring, material, cell), builder) in &tiles {
         control.check()?;
         let mut name = extra_names.get(material).unwrap_or_else(|| &names[*material]);
@@ -2124,6 +2154,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     }
                     verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
                     leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
+                    if let Some(meadow) = meadow.as_mut() {
+                        let own = tile_square(*ring, options.near_per_pixel, *cell);
+                        meadow.paint(&rgba, w, h, corner, side, own, wood.as_deref());
+                    }
                 }
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
                 own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
@@ -2136,7 +2170,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     &own,
                     &texture,
                     false,
-                    &materials::Extras { layers, ..Default::default() },
+                    &materials::Extras {
+                        layers,
+                        grass: if input.grass_fx.is_some() && *ring < 2 {
+                            rbr_btb::scene::Grass::Grows(0)
+                        } else {
+                            rbr_btb::scene::Grass::None
+                        },
+                        ..Default::default()
+                    },
                 );
                 names.push(own.clone());
                 name = &own;
@@ -2767,6 +2809,26 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // The grade's look-up table last, so the other textures keep their names with or without it.
     let grade = input.air.as_ref().and_then(|a| a.grade.as_ref()).map(|g| grade_texture(&mut bank, g)).transpose()?;
     let textures = bank.count;
+    let grass_keys = match input.grass_fx {
+        Some(extra) => {
+            let mut keys = match meadow {
+                Some(meadow) => {
+                    let rect = meadow.rect();
+                    let cover = bank.put(meadow.png()?, "png")?;
+                    let atlas = bank.put(crate::meadow::atlas(), "dds")?;
+                    let local = [rect[0] - origin[0], rect[1] - origin[1], rect[2] - origin[0], rect[3] - origin[1]];
+                    crate::meadow::section(&atlas, &cover, local)
+                }
+                None => Vec::new(),
+            };
+            for (key, value) in extra.split(';').filter_map(|e| e.split_once('=')) {
+                keys.retain(|(k, _)| k != key.trim());
+                keys.push((key.trim().to_owned(), value.trim().to_owned()));
+            }
+            Some(keys)
+        }
+        None => None,
+    };
     bank.finish()?;
 
     let write = |file: &str, text: String| ini::write(folder, file, text);
@@ -2809,10 +2871,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         circuit: false,
     };
     write("track.ini", format!("{}weather_good={GOOD_WEATHER}\n", info.ini()))?;
-    let settings = match input.air.as_ref() {
+    let mut settings = match input.air.as_ref() {
         Some(air) => air.settings(grade.as_deref()),
         None => SETTINGS_INI.into(),
     };
+    if let Some(keys) = grass_keys {
+        settings += "\n[ReRbrGrass]\n";
+        for (key, value) in keys {
+            settings += &format!("{key}={value}\n");
+        }
+    }
     write("settings.ini", settings)?;
     let at: Vec<f64> = (0..line.points.len()).map(|i| i as f64 * 2.5).collect();
     write("driveline.ini", ini::driveline_ini(&line.points, &at, origin, false))?;
@@ -3107,6 +3175,7 @@ mod tests {
             ground_grade: None,
             far_grade: None,
             air: None,
+            grass_fx: None,
             title: "Test".into(),
             source: "a synthetic plane".into(),
             country: Some("BE"),
