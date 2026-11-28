@@ -477,6 +477,11 @@ const NEAT_ROWS: [(f32, f32, &[f32]); 5] = [
     (0.10, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
     (0.0, 0.4, &[-0.9, -0.7, -0.5, -0.25, 0., 0.25, 0.5, 0.7, 0.9]),
 ];
+/// The tree-set's rows: the same domes and clumps in smaller copies, so the showcase bushes' dense views leave
+/// transparent margins instead of filling the card edge to edge (a box silhouette). Only the tree-set path uses these.
+fn ts_rows(rows: &Rows) -> Vec<(f32, f32, &[f32])> {
+    rows.iter().map(|&(lift, _, centres)| (lift, 0.32, centres)).collect()
+}
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -537,6 +542,10 @@ struct Look {
 const BOX: Look = Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: TWIGS, tint: [1.; 3], block: false };
 /// A fern clump: the hedge box's shape without its bare twigs.
 const FERN_LOOK: Look = Look { twigs: 0, ..BOX };
+/// The tree-set's fern clump: ragged and gappy like the shaggy hedges (the showcase fern's dense views otherwise bake
+/// a flat-topped wall), still without twigs. Only the tree-set path uses it.
+const TS_FERN_LOOK: Look =
+    Look { jitter: 0.16, size: 0.3, gaps: 0.15, low_gaps: 0., twigs: 0, tint: [1.; 3], block: false };
 
 /// The shaggy hedges of November: the look and the colour (gain on each channel, luma kept) of a `#shag*` tag.
 fn shag(tag: &str) -> Option<Look> {
@@ -566,7 +575,7 @@ fn bushy(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows) -> Image {
     bushy_with(views, gain, rows, &BOX)
 }
 
-fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &Rows, look: &Look) -> Image {
+fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &[(f32, f32, &[f32])], look: &Look) -> Image {
     let (view, cards) = (SHRUB_VIEW as usize, shared::CARDS);
     let big = view * SHRUB_SUPERSAMPLE as usize;
     let mut atlas = vec![0u8; view * cards * view * 4];
@@ -747,7 +756,7 @@ fn load_shrub_rows(
     cache: &Path,
     key: &str,
     grade: [f32; 3],
-    rows: &Rows,
+    rows: &[(f32, f32, &[f32])],
     look: &Look,
     suffix: &str,
     log: &dyn Fn(&str),
@@ -776,7 +785,7 @@ fn finish_shrub(
     parts: &[SourcePart],
     crown: f64,
     grade: [f32; 3],
-    rows: &Rows,
+    rows: &[(f32, f32, &[f32])],
     look: &Look,
     log: &dyn Fn(&str),
 ) -> Result<Prototype, String> {
@@ -1480,10 +1489,17 @@ impl Models {
             by_kind(Kind::Broadleaf, true),
             by_kind(Kind::Shrub, false),
         ];
-        let bracken = |g: &Vec<&Entry>| g[0].key.ends_with("#bracken");
-        let neat_key = |g: &Vec<&Entry>| g[0].key.ends_with("#neat");
-        let shrubs: Vec<_> =
-            all_shrubs.iter().filter(|g| !bracken(g) && !g[0].key.contains("#shag") && !neat_key(g)).cloned().collect();
+        let bracken = |g: &Vec<&Entry>| g[0].key.ends_with("#bracken") || g[0].key.ends_with("#tsbracken");
+        let neat_key = |g: &Vec<&Entry>| g[0].key.ends_with("#neat") || g[0].key.ends_with("#tsneat");
+        let shrubs: Vec<_> = all_shrubs
+            .iter()
+            // Ferns are low clumps for the wood floor, not plain shrubs: kept out so a tall fill shrub never draws
+            // one yards tall.
+            .filter(|g| {
+                !bracken(g) && !g[0].key.contains("#shag") && !neat_key(g) && !g[0].key.ends_with("#tsfern")
+            })
+            .cloned()
+            .collect();
         let neats: Vec<_> = all_shrubs.iter().filter(|g| neat_key(g)).cloned().collect();
         let ferns: Vec<_> =
             all_shrubs.iter().filter(|g| self.shrub_set.fern.iter().any(|k| k == &g[0].base)).cloned().collect();
@@ -1598,6 +1614,15 @@ impl Models {
             })
             .collect()
     }
+}
+
+/// A poplar entry fits `t`: an open slender broadleaf standing alone or with one neighbour (a lone tree or a row's
+/// end) — never in a stand or wood, whose density is three or more within 30 m.
+fn poplar_for(t: &TreePlacement, open: bool, density: usize) -> bool {
+    t.kind == Kind::Broadleaf
+        && open
+        && density <= 2
+        && t.crown_radius / t.height.max(1e-6) < POPLAR_ASPECT
 }
 
 /// A leaf state of a November crown: full, half-leafed or bare twigs. A tree-set broadleaf or poplar entry is drawn
@@ -2109,12 +2134,13 @@ impl TreeSet {
                     Some(node) => format!("{}/{node}", e.folder),
                     None => format!("{}/__scene__", e.folder),
                 };
-                let rows: &Rows = match class {
+                let rows: &[(f32, f32, &[f32])] = match class {
                     ShrubClass::Plain | ShrubClass::Shag => &SHRUB_ROWS,
                     ShrubClass::Bracken | ShrubClass::Fern => &BRACKEN_ROWS,
                     ShrubClass::Neat => &NEAT_ROWS,
                 };
-                let look = if class == ShrubClass::Fern { &FERN_LOOK } else { &shag(&e.tag).unwrap_or(BOX) };
+                let rows = ts_rows(rows);
+                let look = if class == ShrubClass::Fern { &TS_FERN_LOOK } else { &shag(&e.tag).unwrap_or(BOX) };
                 let name = bush_name(&key, &e.tag);
                 let bush_key = format!("{name}#ts{cls}");
                 let path = manifest_gltf(&self.base, &e.folder)?;
@@ -2149,7 +2175,7 @@ impl TreeSet {
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
                     .ok_or_else(|| format!("{} has no extent", path.display()))?;
                 let name = bush_name(&key, &e.tag);
-                let p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, rows, look, log)?;
+                let p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, look, log)?;
                 models.add(Kind::Shrub, &name, desaturated(p));
             }
         }
@@ -2183,9 +2209,7 @@ impl TreeSet {
             [TreeState::Full, TreeState::Half, TreeState::Bare][shared_pick(t, &weights)]
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
-        let poplar = t.kind == Kind::Broadleaf
-            && open
-            && t.crown_radius / t.height.max(1e-6) < POPLAR_ASPECT
+        let poplar = poplar_for(t, open, density)
             && self.trees.iter().any(|e| e.poplar && e.state == state);
         let larch = t.kind == Kind::Conifer
             && self.trees.iter().any(|e| e.larch)
@@ -2750,6 +2774,18 @@ mod tests {
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
         TreePlacement { e, n, ground_z: 0., height, crown_radius, kind, fill: false, cover: Default::default() }
+    }
+
+    #[test]
+    fn poplars_stand_alone_or_in_pairs_never_in_a_stand() {
+        let slender = tree(0., 0., 18., 2., Kind::Broadleaf);
+        assert!(poplar_for(&slender, true, 1));
+        assert!(poplar_for(&slender, true, 2));
+        assert!(!poplar_for(&slender, true, 3));
+        assert!(!poplar_for(&slender, true, 10));
+        assert!(!poplar_for(&slender, false, 1));
+        assert!(!poplar_for(&tree(0., 0., 18., 6., Kind::Broadleaf), true, 1));
+        assert!(!poplar_for(&tree(0., 0., 18., 2., Kind::Conifer), true, 1));
     }
 
     #[test]
