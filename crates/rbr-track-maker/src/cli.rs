@@ -954,7 +954,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             if source != "osm" {
                 let text = std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?;
                 let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{source}: {e}"))?;
-                hand = props::parse(&json)?;
+                hand = {
+                    let (parsed, warnings) = props::parse(&json)?;
+                    for w in warnings {
+                        eprintln!("warning: {w}");
+                    }
+                    parsed
+                };
                 // Route metres to arcs of this cut's fitted line (which the build matches against); keep what the cut covers.
                 hand.chevrons.retain(|c| (lo..=hi).contains(&c.0));
                 hand.listed.retain(|l| (lo..=hi).contains(&l.s));

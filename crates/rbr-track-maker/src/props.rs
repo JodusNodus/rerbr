@@ -159,8 +159,11 @@ fn item(v: &serde_json::Value, kind: Kind) -> Result<Listed, String> {
 /// The chevrons and the other hand-listed items of a `--props` file (no nodes): `chevrons` (`s`, `turn`), `signs` (`s`, `side`, `off`,
 /// `kind` warning|diamond|round|rect, `plate` white|blue|yellow, `symbol` bend|bar|none), `markers` (`from`, `to`, `side`,
 /// `spacing`, `off`), `lamps`, `logs` (`len` m along the road) and `bales` (`count`, `layout` row|pyramid, `wrap` white|green|black|straw).
-pub fn parse(json: &serde_json::Value) -> Result<Input, String> {
+/// An unknown sign `code` is not an error: the sign keeps its listed shape, plate and symbol without a face, and a
+/// warning names the code and its `s` (an unknown code once failed the whole build).
+pub fn parse(json: &serde_json::Value) -> Result<(Input, Vec<String>), String> {
     let list = |k: &str| json[k].as_array().into_iter().flatten();
+    let mut warnings = Vec::new();
     let mut chevrons = Vec::new();
     for c in list("chevrons") {
         let s = c["s"].as_f64().ok_or("--props: a chevron needs \"s\"")?;
@@ -187,8 +190,13 @@ pub fn parse(json: &serde_json::Value) -> Result<Input, String> {
             None => Symbol::None,
         };
         let code = v["code"].as_str().and_then(SignCode::parse);
-        if v.get("code").is_some() && code.is_none() {
-            return Err(format!("--props: unknown sign code {:?}", v["code"]));
+        if code.is_none() {
+            if let Some(got) = v.get("code") {
+                warnings.push(format!(
+                    "--props: unknown sign code {got} at s {}, drawing its plain plate",
+                    v["s"].as_f64().map_or("?".to_owned(), |s| format!("{s}"))
+                ));
+            }
         }
         out.push(item(v, Kind::Sign(Sign { shape, tint, symbol, code }))?);
     }
@@ -219,7 +227,7 @@ pub fn parse(json: &serde_json::Value) -> Result<Input, String> {
         let len = v["len"].as_f64().unwrap_or(4.).clamp(1., 12.).round() as u8;
         out.push(item(v, Kind::Logs(len))?);
     }
-    Ok(Input { nodes: Vec::new(), chevrons, listed: out })
+    Ok((Input { nodes: Vec::new(), chevrons, listed: out }, warnings))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -844,7 +852,7 @@ mod tests {
             "logs": [{"s": 4., "side": "left", "off": 8., "len": 5.}],
             "bales": [{"s": 6., "side": "left", "off": 8., "count": 6, "layout": "pyramid", "wrap": "green"}, {"s": 7., "side": "right"}]
         });
-        let input = parse(&json).unwrap();
+        let input = parse(&json).unwrap().0;
         assert_eq!((input.chevrons.len(), input.listed.len()), (1, 2 + 3 + 1 + 1 + 2));
         assert!(parse(&serde_json::json!({"lamps": [{"s": 1.}]})).is_err());
         let clear = |_: f64, n: f64| n - 3.;
@@ -863,6 +871,24 @@ mod tests {
         assert_eq!((d.bale[0].len(), d.bale_end[0].len()), (24, 24));
         let top = d.bale[1].iter().flat_map(|t| t.pos).map(|p| p[2]).fold(0., f64::max);
         assert!((top - (10. + 0.6 + 2. * 1.2 * 0.866 + 0.6 - 0.05)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn an_unknown_sign_code_warns_and_draws_its_plain_plate() {
+        let json = serde_json::json!({
+            "signs": [
+                {"s": 13340., "side": "right", "kind": "rect", "plate": "white", "symbol": "bend", "code": "E9b"},
+                {"s": 100., "side": "left", "kind": "warning", "code": "A1a"},
+            ]
+        });
+        let (input, warnings) = parse(&json).unwrap();
+        assert_eq!(input.listed.len(), 2);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("E9b"), "{}", warnings[0]);
+        assert!(warnings[0].contains("13340"), "{}", warnings[0]);
+        let kinds: Vec<Kind> = input.listed.iter().map(|l| l.kind).collect();
+        assert!(matches!(kinds[0], Kind::Sign(Sign { code: None, shape: Shape::Rect, .. })));
+        assert!(matches!(kinds[1], Kind::Sign(Sign { code: Some(SignCode::A1a), .. })));
     }
 
     #[test]
