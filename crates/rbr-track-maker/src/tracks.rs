@@ -142,9 +142,8 @@ pub fn build(tracks: &[Track], grid: &Grid, hint: &dyn Fn(f64, f64) -> Option<f6
     (ruts, gravel)
 }
 
-fn photo(dir: &Path, name: &str) -> Result<(u32, u32, Vec<u8>), String> {
-    let folder = dir.join(name);
-    let file = crate::road::find_diffuse(&folder)?;
+fn photo(folder: &Path) -> Result<(u32, u32, Vec<u8>), String> {
+    let file = crate::road::find_diffuse(folder)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
 }
@@ -162,8 +161,14 @@ fn wander(side: f64, v: f64) -> f64 {
 
 /// The two textures `(ruts, gravel)`, DXT5 with alpha, from the photos of `dir` (`grass_ground`, `rock_ground_02`).
 pub fn textures(dir: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let grass = photo(dir, "grass_ground")?;
-    let rock = photo(dir, "rock_ground_02")?;
+    textures_in(&dir.join("grass_ground"), &dir.join("rock_ground_02"), None)
+}
+
+/// The two textures from resolved photo folders, the gravel strip from `gravel` (the surf pack's) when given.
+pub fn textures_in(grass: &Path, rock: &Path, gravel: Option<&Path>) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let grass = photo(grass)?;
+    let rock = photo(rock)?;
+    let grav = gravel.map(photo).transpose()?;
     let (w, h) = (128u32, 512u32);
     let sample = |img: &(u32, u32, Vec<u8>), x: f64, y: f64| -> [f64; 3] {
         let (iw, ih) = (f64::from(img.0), f64::from(img.1));
@@ -195,11 +200,13 @@ pub fn textures(dir: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
                 ruts[k + c] = (col.clamp(0., 1.) * 255.) as u8;
             }
             ruts[k + 3] = (((rut * 0.92 + (1. - rut) * mid) * edge).clamp(0., 1.) * 255.) as u8;
-            // Gravel: the stone photo, paler, the whole width but for a ragged edge.
+            // Gravel: the stone photo (the surf pack's gravel photo when given), paler, the whole width but for
+            // a ragged edge.
             let edge = 1. - smooth(0.78 + wander(x.signum(), v), 0.97 + wander(x.signum(), v), a);
+            let stone = grav.as_ref().map(|g| sample(g, sx, sy)).unwrap_or(r);
             let mix = 0.4;
             for c in 0..3 {
-                gravel[k + c] = ((r[c] * mix + [0.012, 0.011, 0.01][c]).clamp(0., 1.) * 255.) as u8;
+                gravel[k + c] = ((stone[c] * mix + [0.012, 0.011, 0.01][c]).clamp(0., 1.) * 255.) as u8;
             }
             gravel[k + 3] = (edge.clamp(0., 1.) * 255.) as u8;
         }

@@ -14,6 +14,107 @@ const ROCK: (&str, f64) = ("rock_ground_02", 1.5);
 /// The woods' extra photos (`--woods-detail`): leaf litter and moss under the crowns, slate faces on the LiDAR's rock.
 const LITTER: (&str, f64) = ("forest_leaves_02", 1.25);
 const FACE: (&str, f64) = ("rock_face_04", 1.5);
+/// Photo slots the surf packs (`--surf-ground DIR`, `--woods-detail`'s `--surf-woods DIR`) override, with the metres
+/// each tiles over (the same as the slot it replaces, except the free-standing walls' coarser stone): November
+/// mud-grass on the verge, dense leaf litter under the crowns, dark schist on the LiDAR's rock faces, rubble stone
+/// on house walls and bridge decks, dark mossy stone on free-standing walls, slate courses on roofs, weathered
+/// render and timber boarding by style, gravel on the unpaved track strips.
+const S_GRASS: (&str, f64) = ("mud_grass", 2.5);
+const S_LITTER: (&str, f64) = ("leaf_litter", 1.25);
+const S_FACE: (&str, f64) = ("rock_schist", 1.5);
+const S_STONE_RUBBLE: (&str, f64) = ("stone_rubble", 2.5);
+const S_STONE_MOSSY: (&str, f64) = ("stone_mossy", 3.5);
+const S_SLATE: (&str, f64) = ("slate_roof", 1.5);
+const S_RENDER: (&str, f64) = ("render_plaster", 2.0);
+const S_TIMBER: (&str, f64) = ("timber_boards", 2.5);
+const S_GRAVEL: &str = "gravel";
+
+/// The photo folders a build reads: `ground`/`woods` (`--ground-detail`/`--woods-detail`), overridden slot by
+/// slot by the surf packs (`--surf-ground`/`--surf-woods`), which hold only their own photos; a surf slot whose
+/// folder is missing falls back to the base pack's. Without the surf packs every list is the base one.
+#[derive(Clone, Copy)]
+pub struct Pack<'a> {
+    pub ground: &'a Path,
+    pub woods: Option<&'a Path>,
+    pub surf_ground: Option<&'a Path>,
+    pub surf_woods: Option<&'a Path>,
+}
+
+impl Pack<'_> {
+    /// The surf pack's folder for `slot`, else the base pack's folder for `base`.
+    fn pick(&self, surf: Option<&Path>, base: &Path, slot: &str, fallback: &str) -> std::path::PathBuf {
+        match surf {
+            Some(s) if s.join(slot).is_dir() => s.join(slot),
+            _ => base.join(fallback),
+        }
+    }
+
+    /// The near ground's two detail photos (grass, rock): the folders and the metres each tiles over.
+    pub fn ground_pair(&self) -> [(std::path::PathBuf, f64); 2] {
+        [(self.pick(self.surf_ground, self.ground, S_GRASS.0, GRASS.0), GRASS.1), (self.ground.join(ROCK.0), ROCK.1)]
+    }
+
+    /// The woods' two detail photos (litter, face), `None` without `--woods-detail`.
+    pub fn woods_pair(&self) -> Option<[(std::path::PathBuf, f64); 2]> {
+        let woods = self.woods?;
+        let surf = match self.surf_woods {
+            Some(s) if s.join(S_LITTER.0).is_dir() && s.join(S_FACE.0).is_dir() => Some(s),
+            _ => None,
+        };
+        Some([
+            (self.pick(surf, woods, S_LITTER.0, LITTER.0), LITTER.1),
+            (self.pick(surf, woods, S_FACE.0, FACE.0), FACE.1),
+        ])
+    }
+
+    /// The house and bridge-deck photos (stone, brick, slate, metal) for `surfaces_at`.
+    pub fn houses(&self) -> [(std::path::PathBuf, f32); 4] {
+        let g = self.ground;
+        [
+            (self.pick(self.surf_ground, g, S_STONE_RUBBLE.0, "rustic_stone_wall_02"), 2.5),
+            (g.join("red_brick_03"), 1.5),
+            (self.pick(self.surf_ground, g, S_SLATE.0, "roof_slates_02"), 1.5),
+            (g.join("corrugated_iron"), 3.),
+        ]
+    }
+
+    /// The free-standing walls' photos (their own dark stone, then brick, slate, metal): only the first is weighted.
+    pub fn walls(&self) -> [(std::path::PathBuf, f32); 4] {
+        let mut photos = self.houses();
+        photos[0] = match self.surf_ground {
+            Some(s) if s.join(S_STONE_MOSSY.0).is_dir() => (s.join(S_STONE_MOSSY.0), S_STONE_MOSSY.1 as f32),
+            _ => photos[0].clone(),
+        };
+        photos
+    }
+
+    /// The second buildings material's photos (render, timber, slate, metal), `None` without a surf pack holding
+    /// both new photos: rendered houses and boarded sheds go on it, the palette stays the first material's.
+    pub fn houses2(&self) -> Option<[(std::path::PathBuf, f32); 4]> {
+        let s = self.surf_ground?;
+        let (render, timber) = (s.join(S_RENDER.0), s.join(S_TIMBER.0));
+        (render.is_dir() && timber.is_dir()).then(|| {
+            let houses = self.houses();
+            [(render, S_RENDER.1 as f32), (timber, S_TIMBER.1 as f32), houses[2].clone(), houses[3].clone()]
+        })
+    }
+
+    /// The verge photo the unpaved track strips derive their grass tint from.
+    pub fn grass_photo(&self) -> std::path::PathBuf {
+        self.ground_pair()[0].0.clone()
+    }
+
+    /// The stone photo the unpaved track strips derive their soil and gravel from.
+    pub fn rock_photo(&self) -> std::path::PathBuf {
+        self.ground.join(ROCK.0)
+    }
+
+    /// The gravel photo for the unpaved track strips, `None` without a surf pack holding one.
+    pub fn gravel_photo(&self) -> Option<std::path::PathBuf> {
+        let gravel = self.surf_ground?.join(S_GRAVEL);
+        gravel.is_dir().then_some(gravel)
+    }
+}
 /// How much of the photo's deviation from its mean the gain keeps (the picture's own colour carries the rest).
 const STRENGTH: f32 = 1.4;
 /// The faces' slope, degrees, between which the rock takes over from the grass.
@@ -52,11 +153,17 @@ pub(crate) fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
 
 /// The detail textures from the folders under `dir`, and the woods' from `woods`.
 pub fn load(dir: &Path, woods: Option<&Path>) -> Result<Detail, String> {
-    let woods = match woods {
-        Some(w) => Some((gain_texture(&w.join(LITTER.0))?, gain_texture(&w.join(FACE.0))?)),
+    load_pack(&Pack { ground: dir, woods, surf_ground: None, surf_woods: None })
+}
+
+/// The detail textures from a [`Pack`]: the surf packs' photos where they hold them, else the base packs'.
+pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
+    let woods = match pack.woods_pair() {
+        Some([(litter, _), (face, _)]) => Some((gain_texture(&litter)?, gain_texture(&face)?)),
         None => None,
     };
-    Ok(Detail { grass: gain_texture(&dir.join(GRASS.0))?, rock: gain_texture(&dir.join(ROCK.0))?, woods })
+    let [(grass, _), (rock, _)] = pack.ground_pair();
+    Ok(Detail { grass: gain_texture(&grass)?, rock: gain_texture(&rock)?, woods })
 }
 
 impl Detail {
@@ -95,15 +202,25 @@ pub fn layers(diffuse: &str, names: &Names) -> Layers {
 /// Four photos from folders under `dir` (each tiling over its metres) as the layers of a material over `diffuse`,
 /// their gains stored in `bank`: buildings and bridge decks.
 pub fn surfaces(dir: &Path, bank: &mut TextureZip, diffuse: &str, photos: [(&str, f32); 4]) -> Result<Layers, String> {
+    surfaces_at(bank, diffuse, &photos.map(|(folder, m)| (dir.join(folder), m)))
+}
+
+/// The layers of a material over `diffuse` from resolved photo folders (each tiling over its metres), their gains
+/// stored in `bank`: the surf packs' photos where [`Pack`] holds them, else the base packs'.
+pub fn surfaces_at(
+    bank: &mut TextureZip,
+    diffuse: &str,
+    photos: &[(std::path::PathBuf, f32)],
+) -> Result<Layers, String> {
     let mut names = Vec::new();
     for (folder, _) in photos {
-        names.push(bank.put(gain_texture(&dir.join(folder))?, "dds")?);
+        names.push(bank.put(gain_texture(folder)?, "dds")?);
     }
     Ok(Layers {
         diffuse: diffuse.to_owned(),
         mask: String::new(),
         details: [names[0].clone(), names[1].clone(), names[2].clone(), names[3].clone()],
-        scale: photos.map(|(_, m)| [1. / m; 2]),
+        scale: [photos[0].1, photos[1].1, photos[2].1, photos[3].1].map(|m| [1. / m; 2]),
         magic: 2.,
         world: None,
         uv: true,
