@@ -228,22 +228,37 @@ pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
     (shifted, gravel.clamp(0., 1.))
 }
 
-/// The colour of the loose edge at a texel: soil and pale stones, mixed over `c` by `gravel`.
+/// The colour of the loose edge at a texel: soil, stones (road-toned, brown or dark) and mud flecks, mixed over `c` by
+/// `gravel`. The last few centimetres (`shifted` under 0.03) are the darkest and earthiest, toward the verge's soil, so
+/// the road reads as asphalt, a broken dark edge, then ground, with no light band between.
 pub fn gravel_colour(c: [f64; 3], gravel: f64, x: u32, y: u32, shifted: f64) -> [f64; 3] {
     let (a, b) = (rnd(84, i64::from(x / 2), i64::from(y / 2)), rnd(85, i64::from(x), i64::from(y)));
+    let (kind, fleck) = (rnd(86, i64::from(x / 3), i64::from(y / 3)), rnd(87, i64::from(x / 2), i64::from(y / 2)));
+    let rim = 1. - smooth(0.0, 0.03, shifted);
+    // The band darkens toward the edge, so the road ends in a dark broken line rather than a tan strip.
+    let dim = 1. - 0.55 * (1. - smooth(0.0, 0.09, shifted));
+    let band = 1. - smooth(0.03, 0.08, shifted);
     let soil = [0.14, 0.115, 0.08];
-    // Road-toned stones (a little paler), no bright chips: a pale rim read against the damp verge.
-    let stone = 0.13 + 0.09 * b;
+    let mud = [0.06, 0.047, 0.032];
     let is_stone = a < 0.04 + 0.2 * gravel * gravel;
-    let target = if is_stone {
-        [stone * 1.02, stone, stone * 0.9]
+    let stone = 0.13 + 0.09 * b;
+    let fleck_share = 0.08 * band + if rim > 0.3 { 0.1 + 0.2 * rim } else { 0. };
+    let target = if fleck < fleck_share {
+        mud.map(|m| m * (0.7 + 0.6 * b))
+    } else if is_stone {
+        match kind {
+            k if k < 0.45 => [stone * 1.02, stone, stone * 0.9],
+            k if k < 0.8 => [0.15, 0.115, 0.075].map(|s| s * (0.6 + 0.8 * b)),
+            _ => [0.07, 0.06, 0.045].map(|s| s * (0.7 + 0.6 * b)),
+        }
     } else {
         let k = 0.7 + 0.6 * b;
-        soil.map(|s| s * k)
+        let toward_mud = 0.6 * rim;
+        std::array::from_fn(|i| (soil[i] * (1. - toward_mud) + mud[i] * toward_mud) * k)
     };
     // Soil right at the rim, stones scattered on the asphalt a little further in.
-    let mix = (gravel * if is_stone { 0.9 } else { 1.0 } * (1. - 0.3 * smooth(0.04, 0.08, shifted))).clamp(0., 1.);
-    std::array::from_fn(|i| c[i] * (1. - mix) + target[i] * mix)
+    let mix = (gravel * if is_stone { 0.9 } else { 1.0 } * (1. - 0.3 * smooth(0.04, 0.08, shifted))).max(0.9 * rim).clamp(0., 1.);
+    std::array::from_fn(|i| c[i] * (1. - mix) + target[i] * dim * mix)
 }
 
 #[cfg(test)]
@@ -276,5 +291,16 @@ mod tests {
         let (e, gravel) = edge(0, 0.01, 0.3, 0.01, 8);
         assert!(e < 0.01 && gravel > 0.3, "{e} {gravel}");
         assert!(edge(0, 0.3, 0.3, 0.3, 8).1 == 0.);
+    }
+
+    #[test]
+    fn the_edge_grit_darkens_toward_the_rim() {
+        let asphalt = [0.3, 0.3, 0.3];
+        let mean = |shifted: f64| {
+            let sum: f64 = (0..40u32).flat_map(|x| (0..40u32).map(move |y| (x, y))).map(|(x, y)| gravel_colour(asphalt, 0.8, x, y, shifted)[1]).sum();
+            sum / 1600.
+        };
+        let (rim, mid, inner) = (mean(0.005), mean(0.05), mean(0.07));
+        assert!(rim < 0.6 * mid && rim < 0.13 && mid < inner && inner < asphalt[1], "{rim} {mid} {inner}");
     }
 }
