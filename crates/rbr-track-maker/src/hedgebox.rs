@@ -146,7 +146,7 @@ pub fn part(species: &Hedge, seed: usize, length: f32, height: f32, depth: f32, 
                 + 0.2 * (along * 23. + phase[side + 2] + y * 17.).sin();
             let lump = LUMP * wave * y.min(0.3) / 0.3 * (0.6 + 0.4 * ny);
             let yy = if y > 0.5 { y * swell * f_height } else { y };
-            p.positions.push([x, yy + ny * lump / height, z * f_depth + nz * lump / length]);
+            p.positions.push([x, yy + ny * lump / height, z * f_depth + nz * lump * 2. / length]);
             // Half true, half up: foliage is lit as a mass, not as a plank.
             let n = [0., 0.5 * ny + 0.5, 0.5 * nz];
             let l = (n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
@@ -168,8 +168,8 @@ pub fn part(species: &Hedge, seed: usize, length: f32, height: f32, depth: f32, 
 /// Shoots standing out of the top and the faces (10-30 cm, a few a metre) and grass blades at the foot: thin triangles
 /// coloured from the swatch strip.
 fn life(p: &mut SourcePart, seed: u64, length: f32, height: f32, depth: f32, stations: &[(f32, f32, f32)]) {
-    // Metres -> unit space.
-    let to_unit = |m: [f32; 3]| [m[0] * 2. / length, m[1] / height, m[2] / length];
+    // Metres -> unit space (x and z span half the length either way).
+    let to_unit = |m: [f32; 3]| [m[0] * 2. / length, m[1] / height, m[2] * 2. / length];
     let (first, last) = (stations[0].0, stations[stations.len() - 1].0);
     // A thin triangle is seen from either side and the renderer turns the normal of a back face, so its normal is level (up and
     // down would light one side and black the other): the geometric normal with the height taken out.

@@ -32,7 +32,7 @@ pub const BEECH: Hedge = Hedge {
     stretch: 1.9,
     lean: 3.2,
     wave: 0.03,
-    clump: 0.34,
+    clump: 0.24,
 };
 pub const PRIVET: Hedge = Hedge {
     leaf: [21., 29., 16.],
