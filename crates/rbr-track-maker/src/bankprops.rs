@@ -588,8 +588,8 @@ mod tests {
         let tris = |d: &Drawn| d.pieces.iter().flat_map(|p| p.triangles.iter().map(|t| t.pos)).collect::<Vec<_>>();
         assert!(a.placed > 5, "{}", a.placed);
         assert_eq!(tris(&a), tris(&b));
-        // Roots, sticks, a log and stones all turn up over 100 m of bank and foot.
-        assert!(a.pieces.len() >= 4, "{}", a.pieces.len());
+        // Roots, branches and stones turn up over 100 m of bank and foot (a log is one cell in 80).
+        assert!(a.pieces.len() >= 3, "{:?}", a.pieces.iter().map(|p| p.key.clone()).collect::<Vec<_>>());
         for pos in tris(&a) {
             for p in pos {
                 assert!(p[1].abs() - 3. >= EDGE - 0.02, "{p:?}");
