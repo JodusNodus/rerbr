@@ -183,6 +183,7 @@ struct BuildArgs {
     verge_grass: Option<String>,
     near_detail: bool,
     near_mesh: bool,
+    far_trees: bool,
     verge_cut: Option<String>,
     road_rough: Option<String>,
     road_edge: Option<String>,
@@ -204,6 +205,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             || flag == "--building-detail"
             || flag == "--near-detail"
             || flag == "--near-mesh"
+            || flag == "--far-trees"
         {
             *(if flag == "--replace" {
                 &mut a.replace
@@ -213,6 +215,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
                 &mut a.building_detail
             } else if flag == "--near-detail" {
                 &mut a.near_detail
+            } else if flag == "--far-trees" {
+                &mut a.far_trees
             } else {
                 &mut a.near_mesh
             }) = true;
@@ -1168,6 +1172,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         country: Some("BE"),
         place: Some([middle[1], middle[0]]),
         near_mesh: a.near_mesh,
+        far_trees: a.far_trees,
     };
     let control = Control::new(|line: &str| eprintln!("{line}"), Arc::new(AtomicBool::new(false)));
     let options = Options {

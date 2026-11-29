@@ -316,7 +316,7 @@ const CONIFER_LUMA: (f32, f32) = (8., 0.4);
 const FOREST_STRENGTH: f32 = 1.0;
 
 /// How much a photo pixel is forest, and how much of that conifer (0 to 1 each).
-fn forest_weights(p: &[u8]) -> (f32, f32) {
+pub fn forest_weights(p: &[u8]) -> (f32, f32) {
     let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
     let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let wood = (1. - ramp(luma, 65., 90.)) * ramp(c[1] / c[0].max(1.), 1.05, 1.2) * ramp(c[2] / c[0].max(1.), 0.95, 1.1);

@@ -20,6 +20,7 @@
 //! - `cli`: the `rbr-track-maker` executable.
 pub mod authoring;
 pub mod labels;
+pub mod fartrees;
 pub mod landclass;
 pub mod bank;
 pub mod barriers;
