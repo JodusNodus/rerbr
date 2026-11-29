@@ -2116,6 +2116,8 @@ struct TsShrub {
     class: ShrubClass,
     grade: Option<[f32; 3]>,
     up_z: bool,
+    /// The colour kept after the grade (default [`TS_DESAT`]), as a tree entry's `sat`.
+    sat: f32,
 }
 
 /// An opt-in model set (`--tree-set FILE`): a JSON manifest of role -> models, replacing the fixed lists for the
@@ -2329,12 +2331,19 @@ impl TreeSet {
         let o = e.as_object().ok_or_else(|| format!("{name}: {role} entry is not an object"))?;
         let (folder, node, grade, up_z) = self.entry_head(name, role, o)?;
         for key in o.keys() {
-            if !["path", "node", "tag", "grade", "up"].contains(&key.as_str()) {
+            if !["path", "node", "tag", "grade", "up", "sat"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
+        let sat = match o.get("sat") {
+            None => TS_DESAT,
+            Some(v) => v
+                .as_f64()
+                .filter(|s| (0. ..=1.).contains(s))
+                .ok_or_else(|| format!("{name}: {role} {folder}: sat is not a number from 0 to 1"))? as f32,
+        };
         let tag = o.get("tag").map(|v| v.as_str().ok_or_else(|| format!("{name}: {role} {folder}: tag is not a string"))).transpose()?.unwrap_or(default_tag).to_owned();
-        Ok(TsShrub { folder, node, tag, class, grade, up_z })
+        Ok(TsShrub { folder, node, tag, class, grade, up_z, sat })
     }
 
     /// The `folder`'s CC-BY credit line from its `license.txt`.
@@ -2574,7 +2583,7 @@ impl TreeSet {
                 };
                 if let Some((mut p, _)) = restore(cache, &bush_key, &stamp) {
                     attach(&mut p)?;
-                    models.add(Kind::Shrub, &name, desaturated(p, TS_DESAT));
+                    models.add(Kind::Shrub, &name, desaturated(p, e.sat));
                     continue;
                 }
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
@@ -2582,7 +2591,7 @@ impl TreeSet {
                 let name = bush_name(&key, &e.tag);
                 let mut p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, &look, log)?;
                 attach(&mut p)?;
-                models.add(Kind::Shrub, &name, desaturated(p, TS_DESAT));
+                models.add(Kind::Shrub, &name, desaturated(p, e.sat));
             }
         }
         Ok(())
