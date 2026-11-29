@@ -94,6 +94,8 @@ enum State {
 pub struct Section {
     key: String,
     cards: String,
+    /// A clipped section's twins rounded off at one end and at both (the ends of a row), by key.
+    capped: Option<[String; 2]>,
     species: Species,
     trimmed: bool,
     state: State,
@@ -146,6 +148,11 @@ const MIN_ROW: f64 = 6.;
 /// A trimmed hedge's row is at least this long (a garden's short run stays a row, not cards).
 const MIN_ROW_NEAT: f64 = 3.;
 const SIDE: f64 = 2.1;
+/// A leftover trimmed point this near a row's line belongs to the row; a stub is at least this long (m).
+const STUB_BESIDE: f64 = 2.6;
+const STUB_MIN: f64 = 2.;
+/// A stub takes the species of a row this near (m).
+const STUB_KIN: f64 = 8.;
 /// A component is a row when this share of its points lies within [`SIDE`] m + 0.8 of its line (a blob of scrub does not).
 const LINE_SHARE: f64 = 0.8;
 /// The most a row's section is scaled up (its depth grows with it: 1.9 m high sections are 1.4 m deep).
@@ -287,6 +294,80 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
     out
 }
 
+/// What [`rows`] left of the trimmed points (a row's chain under 3 points, a run under [`MIN_ROW_NEAT`], the points of a
+/// garden blob off the row's line): each group of them (links up to [`LINK`]) as a short clipped stub, a line through the group's
+/// long axis one metre longer than it, so no trimmed shrub is left to draw as a flat card box. Points within [`STUB_BESIDE`]
+/// of a row's line are the row's own thickness and are left out.
+pub fn stubs(points: &[Point], rows: &[Row]) -> Vec<Row> {
+    let mut taken = vec![false; points.len()];
+    rows.iter().flat_map(|r| &r.used).for_each(|&i| taken[i] = true);
+    let beside = |p: &Point| {
+        rows.iter().any(|r| r.line.windows(2).any(|w| distance_to_segment([p.e, p.n], w[0], w[1]) <= STUB_BESIDE))
+    };
+    let free: Vec<usize> = (0..points.len()).filter(|&i| points[i].neat && !taken[i] && !beside(&points[i])).collect();
+    let mut seen = vec![false; points.len()];
+    let mut out = Vec::new();
+    for &start in &free {
+        if seen[start] {
+            continue;
+        }
+        let mut group = vec![start];
+        seen[start] = true;
+        let mut k = 0;
+        while k < group.len() {
+            let i = group[k];
+            k += 1;
+            for &j in &free {
+                if !seen[j] && (points[j].e - points[i].e).hypot(points[j].n - points[i].n) <= LINK {
+                    seen[j] = true;
+                    group.push(j);
+                }
+            }
+        }
+        let n = group.len() as f64;
+        let (me, mn) = group.iter().fold((0., 0.), |a, &i| (a.0 + points[i].e / n, a.1 + points[i].n / n));
+        // Long axis of the group (a single point: a heading by its hash).
+        let (sxx, syy, sxy) = group.iter().fold((0., 0., 0.), |a, &i| {
+            let (dx, dy) = (points[i].e - me, points[i].n - mn);
+            (a.0 + dx * dx, a.1 + dy * dy, a.2 + dx * dy)
+        });
+        let angle = if group.len() > 1 {
+            0.5 * (2. * sxy).atan2(sxx - syy)
+        } else {
+            (hash(points[start].e, points[start].n) % 3142) as f64 / 1000.
+        };
+        let (dx, dy) = (angle.cos(), angle.sin());
+        let reach = group.iter().map(|&i| ((points[i].e - me) * dx + (points[i].n - mn) * dy).abs()).fold(0., f64::max);
+        let half = (reach + 0.5).max(STUB_MIN / 2.);
+        let height = group.iter().map(|&i| points[i].height).sum::<f64>() / n;
+        out.push(Row {
+            line: vec![[me - dx * half, mn - dy * half], [me + dx * half, mn + dy * half]],
+            heights: vec![height; 2],
+            neat: true,
+            used: group,
+        });
+    }
+    out
+}
+
+/// The species a stub is laid in: its nearest row's within [`STUB_KIN`] m (the row's own, as `place_line` picks it), else a
+/// green one by the stub's hash (privet, hornbeam, conifer: the village's hedges are dark green).
+pub fn stub_species(stub: &Row, rows: &[Row]) -> Species {
+    let mid = stub.line[0];
+    let near = rows
+        .iter()
+        .filter_map(|r| {
+            let d = r.line.windows(2).map(|w| distance_to_segment(mid, w[0], w[1])).fold(f64::MAX, f64::min);
+            (d <= STUB_KIN).then_some((d, r))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((_, r)) = near {
+        let spec = Spec { species: None, trimmed: Some(r.neat) };
+        return HedgeSet::kind(&spec, hash(r.line[0][0], r.line[0][1])).0;
+    }
+    [Species::ClipPrivet, Species::ClipHornbeam, Species::ClipConifer][(hash(mid[0], mid[1]) % 3) as usize]
+}
+
 fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let len2 = dx * dx + dy * dy;
@@ -369,6 +450,7 @@ impl HedgeSet {
             set.prototypes.insert(twin.clone(), cards);
             set.prototypes.insert(key.clone(), p);
             set.sections.push(Section {
+                capped: None,
                 key,
                 cards: twin,
                 species,
@@ -386,6 +468,7 @@ impl HedgeSet {
 
     /// The clipped box sections of every village species ([`crate::hedgebox`]), 4 m long, 1.6 m high, 0.8 m deep at size 1.
     fn add_clipped(&mut self) {
+        use crate::hedgebox::Caps;
         use crate::hedgeleaf::{self, Hedge};
         let (length, height, depth) = (4f32, 1.6f32, 0.8f32);
         let species: [(Species, &str, Hedge); 4] = [
@@ -395,33 +478,40 @@ impl HedgeSet {
             (Species::ClipHornbeam, "hornbeam", hedgeleaf::HORNBEAM),
         ];
         for (n, (kind, name, look)) in species.into_iter().enumerate() {
-            let part = crate::hedgebox::part(&look, n, length, height, depth);
-            let Some(mut p) = shared::prototype_styled(
-                std::slice::from_ref(&part),
-                f64::from(length),
-                f64::from(height),
-                1.,
-                false,
-                treeset::CARD_STYLE,
-            ) else {
-                continue;
-            };
-            p.atlas = side_card(std::slice::from_ref(&part), &p);
-            let cards = p.clone();
-            p.parts = vec![shared::ModelPart {
-                texture: part.albedo.clone().unwrap_or_default(),
-                positions: part.positions.clone(),
-                normals: part.normals.clone(),
-                uvs: part.uvs.clone(),
-                indices: part.indices.clone(),
-            }];
-            let key = format!("clip_{name}/clip_{name}_LOD0");
-            let twin = format!("{key}~cards");
-            self.prototypes.insert(twin.clone(), cards);
-            self.prototypes.insert(key.clone(), p);
+            let mut keys = Vec::new();
+            for (suffix, caps) in [("", Caps(false, false)), ("_end", Caps(false, true)), ("_both", Caps(true, true))] {
+                let part = crate::hedgebox::part(&look, n, length, height, depth, caps);
+                let Some(mut p) = shared::prototype_styled(
+                    std::slice::from_ref(&part),
+                    f64::from(length),
+                    f64::from(height),
+                    1.,
+                    false,
+                    treeset::CARD_STYLE,
+                ) else {
+                    continue;
+                };
+                p.atlas = side_card(std::slice::from_ref(&part), &p);
+                // The far twin (crossed cards) is the plain section's alone.
+                if suffix.is_empty() {
+                    self.prototypes.insert(format!("clip_{name}/clip_{name}_LOD0~cards"), p.clone());
+                }
+                p.parts = vec![shared::ModelPart {
+                    texture: part.albedo.clone().unwrap_or_default(),
+                    positions: part.positions.clone(),
+                    normals: part.normals.clone(),
+                    uvs: part.uvs.clone(),
+                    indices: part.indices.clone(),
+                }];
+                let key = format!("clip_{name}{suffix}/clip_{name}{suffix}_LOD0");
+                self.prototypes.insert(key.clone(), p);
+                keys.push(key);
+            }
+            let [key, end, both] = <[String; 3]>::try_from(keys).unwrap_or_default();
             self.sections.push(Section {
                 key,
-                cards: twin,
+                cards: format!("clip_{name}/clip_{name}_LOD0~cards"),
+                capped: Some([end, both]),
                 species: kind,
                 trimmed: true,
                 state: State::Full,
@@ -575,7 +665,28 @@ impl HedgeSet {
             s += step;
             index += 1;
         }
+        self.round_ends(&mut out);
         out
+    }
+
+    /// The row's two end sections swap to their rounded twins (the end at the row's start is the twin turned around), a
+    /// row of one section gets both ends.
+    fn round_ends<'a>(&'a self, out: &mut [Placed<'a>]) {
+        let find = |model: &str| self.sections.iter().find(|s| s.key == model).and_then(|s| s.capped.as_ref());
+        let last = out.len().saturating_sub(1);
+        if last == 0 {
+            if let Some([_, both]) = out.first().and_then(|p| find(p.model)) {
+                out[0].model = both;
+            }
+            return;
+        }
+        if let Some([end, _]) = out.get(last).and_then(|p| find(p.model)) {
+            out[last].model = end;
+        }
+        if let Some([end, _]) = find(out[0].model) {
+            out[0].model = end;
+            out[0].angle += std::f64::consts::PI;
+        }
     }
 }
 
@@ -596,7 +707,7 @@ mod tests {
             let q = crate::treeset::synthetic().prototype("synthetic/conifer").cloned().unwrap();
             prototypes.insert(key.clone(), q.clone());
             prototypes.insert(cards.clone(), q);
-            sections.push(Section { key, cards, species, trimmed: true, state, length, height: 2., depth: 1.4 });
+            sections.push(Section { key, cards, capped: None, species, trimmed: true, state, length, height: 2., depth: 1.4 });
         }
         HedgeSet { sections, prototypes }
     }
@@ -617,6 +728,20 @@ mod tests {
         let again = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| false);
         assert_eq!(again.iter().map(|p| p.position).collect::<Vec<_>>(), placed.iter().map(|p| p.position).collect::<Vec<_>>());
         assert!(again.iter().all(|p| p.model.ends_with("~cards")));
+    }
+
+    #[test]
+    fn leftover_trimmed_points_become_stubs_and_a_rows_own_points_do_not() {
+        let neat = |e: f64, n: f64| Point { e, n, height: 1.5, neat: true };
+        // A pair of points 2 m apart with a lone one 20 m away, and a row's line along n = 40.
+        let points = [neat(0., 0.), neat(2., 0.), neat(20., 0.), neat(10., 41.)];
+        let row = Row { line: vec![[0., 40.], [30., 40.]], heights: vec![1.5; 2], neat: true, used: vec![] };
+        let stubs = stubs(&points, &[row]);
+        assert_eq!(stubs.len(), 2, "{stubs:?}");
+        let pair = stubs.iter().find(|r| r.used.len() == 2).unwrap();
+        let len = (pair.line[1][0] - pair.line[0][0]).hypot(pair.line[1][1] - pair.line[0][1]);
+        assert!((len - 3.).abs() < 1e-6 && pair.line[0][1].abs() < 1e-6, "{pair:?}");
+        assert!(stubs.iter().any(|r| r.used == [2]));
     }
 
     #[test]

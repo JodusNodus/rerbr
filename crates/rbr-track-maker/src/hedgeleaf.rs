@@ -26,20 +26,20 @@ pub struct Hedge {
 pub const BEECH: Hedge = Hedge {
     leaf: [26., 21., 12.],
     tone: 0.22,
-    accent: [22., 25., 11.],
-    accent_share: 0.4,
-    size: 0.011,
+    accent: [24., 23., 11.],
+    accent_share: 0.25,
+    size: 0.0078,
     stretch: 1.9,
     lean: 3.2,
     wave: 0.03,
-    clump: 0.34,
+    clump: 0.24,
 };
 pub const PRIVET: Hedge = Hedge {
     leaf: [21., 29., 16.],
     tone: 0.22,
     accent: [28., 35., 17.],
     accent_share: 0.2,
-    size: 0.008,
+    size: 0.0065,
     stretch: 1.8,
     lean: 3.2,
     wave: 0.025,
@@ -61,7 +61,7 @@ pub const HORNBEAM: Hedge = Hedge {
     tone: 0.22,
     accent: [40., 33., 15.],
     accent_share: 0.3,
-    size: 0.011,
+    size: 0.008,
     stretch: 1.8,
     lean: 3.2,
     wave: 0.03,
@@ -97,6 +97,46 @@ fn blotch(x: f32, y: f32, cells: usize, seed: u64) -> f32 {
     top * (1. - ty) + bottom * ty
 }
 
+/// Share of the picture's noise above which the leaf is thin.
+const THIN_AT: f32 = 0.66;
+
+/// Shades the picture by its leaf height: hollows (lower than the blurred surroundings) and the layers' depth darker, leaf
+/// edges facing the light (up and left) lighter, the outer leaves lightest. Tiles sideways.
+fn relief(out: &mut [[u8; 4]], height: &[f32], w: usize, ht: usize, layers: f32) {
+    let at = |x: i64, y: i64| height[y.clamp(0, ht as i64 - 1) as usize * w + x.rem_euclid(w as i64) as usize];
+    let radius = (w / 160).max(3) as i64;
+    // A separable box blur, a coarse one: the surface a leaf stands on.
+    let mut across = vec![0f32; w * ht];
+    for y in 0..ht as i64 {
+        let mut sum: f32 = (-radius..=radius).map(|d| at(d, y)).sum();
+        for x in 0..w as i64 {
+            across[y as usize * w + x as usize] = sum / (2 * radius + 1) as f32;
+            sum += at(x + radius + 1, y) - at(x - radius, y);
+        }
+    }
+    let blur = |x: i64, y: i64| -> f32 {
+        let x = x.rem_euclid(w as i64) as usize;
+        let (a, b) = ((y - radius).max(0), (y + radius).min(ht as i64 - 1));
+        (a..=b).map(|yy| across[yy as usize * w + x]).sum::<f32>() / (b - a + 1) as f32
+    };
+    let step = (w / 512).max(1) as i64;
+    for y in 0..ht as i64 {
+        for x in 0..w as i64 {
+            let px = &mut out[y as usize * w + x as usize];
+            if px[3] == 0 {
+                continue;
+            }
+            let h = at(x, y);
+            let hollow = ((blur(x, y) - h) / layers).clamp(-0.3, 0.5);
+            let lit = (at(x + step, y + step) - at(x - step, y - step)) / layers;
+            let k = (0.72 + 0.4 * h / layers - 0.6 * hollow + 0.4 * lit).clamp(0.4, 1.4);
+            for c in &mut px[..3] {
+                *c = (f32::from(*c) * k).clamp(1., 255.) as u8;
+            }
+        }
+    }
+}
+
 /// Fills `out` (`big` texels square, RGBA) with card `v`'s hedge: opaque from the top line down, clear above.
 pub fn paint(out: &mut [[u8; 4]], big: usize, v: usize, h: &Hedge) {
     paint_rect(out, big, big, v, h, true);
@@ -128,6 +168,13 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
         let c = [0, 1, 2].map(|c| (rgb[c] * k).clamp(1., 255.) as u8);
         out[y * big + x] = [c[0], c[1], c[2], 255];
     };
+    // Height of the leaf surface a texel shows (0 = the dark base, up to `layers`), for the relief pass.
+    let mut height = vec![0f32; w * ht];
+    // Thin spots: patches where the upper layers of leaf are mostly missing and the dark stems show.
+    let thin = |x: f32, y: f32| {
+        let (u, w) = (x / bigf, y / hf);
+        ((blotch(u, w, 9, seed + 31) * 0.6 + blotch(u, w, 23, seed + 37) * 0.4 - THIN_AT) / 0.12).clamp(0., 1.)
+    };
     // Dark base so nothing shows through between leaves.
     for y in 0..ht {
         for x in 0..w {
@@ -148,6 +195,10 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             let cx = unit(seed * 7919 + id, 3) * bigf;
             let cy = top0.max(0.) * 0.5 + unit(seed * 7919 + id, 4) * (hf - top0.max(0.) * 0.5);
             if card && cy < top(cx) - a * 0.6 {
+                continue;
+            }
+            // In a thin spot most of the upper leaves are missing.
+            if layer >= 1 && unit(seed * 7919 + id, 8) < 0.9 * thin(cx, cy) {
                 continue;
             }
             let angle = if h.lean >= 3. {
@@ -177,10 +228,37 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
                     let across = ly / b;
                     let k = light * own * shade(x, y as usize) * (1.08 - 0.22 * r - 0.1 * across) * if across.abs() < 0.12 { 0.85 } else { 1. };
                     paint_px(out, x, y as usize, base, k);
+                    // A leaf is a shallow dome standing out of the layer under it.
+                    height[y as usize * w + x] = layer as f32 + 0.8 * (1. - r) + 0.2;
+                }
+            }
+        }
+        // Twigs in the thin spots, between the layers: dark wood the leaves above partly cover.
+        if layer == 1 {
+            for i in 0..90u64 {
+                let (sx, sy) = (unit(seed, 500 + i) * bigf, unit(seed, 600 + i) * hf);
+                if thin(sx, sy) < 0.5 {
+                    continue;
+                }
+                let ang = std::f32::consts::FRAC_PI_2 + (unit(seed, 700 + i) - 0.5) * 2.4;
+                let len = hf * (0.04 + 0.07 * unit(seed, 800 + i));
+                let (sin, cos) = ang.sin_cos();
+                for step in 0..len as i32 {
+                    let (px, py) = (sx + cos * step as f32, sy + sin * step as f32);
+                    let y = py as i64;
+                    if y < 0 || y >= ht as i64 || (card && py < top(px)) {
+                        continue;
+                    }
+                    for t in 0..2i64 {
+                        let x = ((px as i64) + t).rem_euclid(big as i64) as usize;
+                        paint_px(out, x, y as usize, [38., 29., 19.], 0.55 + 0.25 * unit(seed, 900 + i));
+                        height[y as usize * w + x] = 0.3;
+                    }
                 }
             }
         }
     }
+    relief(out, &height, w, ht, layers as f32);
     // Stems at the foot: thin dark verticals, so the base reads as wood under the leaf.
     let stems = 60;
     for i in 0..stems {
