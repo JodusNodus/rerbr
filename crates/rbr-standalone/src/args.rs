@@ -25,6 +25,10 @@ pub struct Args {
     /// frames from a log or stdin instead of the clock, each answered and a log's compared (`live::serve_frames`).
     pub frames_out: Option<PathBuf>,
     pub frames: Option<String>,
+    /// `--skip-start` (with `--frames`, ours): no camera orbit, and the countdown runs before the first frame with no
+    /// input, so the first frame drives with the clock running, at the start and at each restart
+    /// (`live::Live::skip_start`).
+    pub skip_start: bool,
     /// `--replay-out FILE` (with `--live`): the clock's frames appended to a replay the viewer started
     /// (`rbr_recording::replay`); `--replay FILE`: a replay's frames instead of the clock, on the clock or back to back
     /// (`--replay-pace clock|free`, `live::serve_replay`), writing no files.
@@ -246,7 +250,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        rbr-standalone --autopilot OUT --boot [--car N] [WEATHER] --stage NAME [--steps N] [--top-speed M/S] [--aim X,Y[,COAST]] [--flat-out [--drive-slip K (the start holds wheel slip K; with --clutch-help off by the clutch off the line)]] [--brake-from M/S [--brake-pedal P | --brake-slip K | --brake-abs K] [--brake-hold S] [--brake-declutch (with --clutch-help off)] [--brake-throttle T]] [--circle X,Y,R [--circle-ramp RATE] [--circle-past T]] [--plan LAT,BRAKE (the speed plan's m/s²)] [--speed-zone FROM,TO,SPEED (m of driveline held at SPEED m/s whatever its curves; may repeat)] [--race LAT,BRAKE,SLIP (race driving at the car's m/s² and braking slip)] [--manoeuvre KIND,KMH,AMP[,EXTRA] (on a pad stage, a handling manoeuvre: open loop, or catch, a slide a driver with reaction time EXTRA s recovers)] [--trace-speed FILE [--trace-wheels]] [--steer-breakdown FILE] [--tyre-probe FILE [--tyre-probe-every N]] [--tyre-image FILE [--tyre-image-step N]] [--data DIR]
        --stage pad-tarmac|pad-gravel|pad-snow|pad-ID (a generated flat pad of one material) behaves as --stage <prepared> --btb 41 --surface <the pad's>; an explicit --surface still wins
        --stage NAME can be --stage-dir FOLDER or --rsf-stage ID [--rsf-root DIR] (a RallySimFans stage)
-       with --live: [--frames-out FILE | --frames FILE|- | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE] [--replay-tyre STEP:MODEL]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry, none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with a mechanical trail of MM mm, 0 to 100, as AC EVO's; tyre_ffb.rs)] [--ffb-levers (with --ffb-tyres, a trial: each front wheel's mechanical trail from NGP's steering geometry at each step in place of MM; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, NGP's front wheels' braking, drive and vertical forces about the steering axis at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--stick-steering RISE,FALL,CURVE] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
+       with --live: [--frames-out FILE | --frames FILE|- [--skip-start (no camera orbit; the countdown runs before the first frame)] | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE] [--replay-tyre STEP:MODEL]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry, none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with a mechanical trail of MM mm, 0 to 100, as AC EVO's; tyre_ffb.rs)] [--ffb-levers (with --ffb-tyres, a trial: each front wheel's mechanical trail from NGP's steering geometry at each step in place of MM; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, NGP's front wheels' braking, drive and vertical forces about the steering axis at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--stick-steering RISE,FALL,CURVE] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
        a championship stage (with --boot): [--rally-next stage|service|end] [--damage-in FILE] [--damage-out FILE] [--result-out FILE]
        -V, --version prints the version
        -h, --help prints this text";
@@ -290,6 +294,10 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         }
         if flag == "--brake-declutch" {
             args.brake_declutch = true;
+            continue;
+        }
+        if flag == "--skip-start" {
+            args.skip_start = true;
             continue;
         }
         if flag == "--recorded-payload" {
@@ -610,6 +618,15 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     if (args.frames_out.is_some() || args.frames.is_some()) && !args.live {
         return Err("--frames-out and --frames need --live".into());
+    }
+    if args.skip_start && args.frames.is_none() {
+        return Err("--skip-start needs --frames".into());
+    }
+    if args.skip_start && (args.physics.engine != "ngp" || args.physics.tyre != "ngp") {
+        return Err("--skip-start takes NGP 7's engine and tyres (the restart's snapshot has no model state)".into());
+    }
+    if args.skip_start && args.pilot.is_some() {
+        return Err("--skip-start takes no --pilot (a recording's steps count from the countdown)".into());
     }
     if args.frames.is_some() && args.frames_out.is_some() {
         return Err("--frames takes no --frames-out (the frames are given)".into());
@@ -1058,6 +1075,7 @@ mod tests {
             ),
             (format!("{BOOT_REC} --events-out E"), |a| assert_eq!(a.events_out, Some(PathBuf::from("E")))),
             (format!("{LIVE} --frames F"), |a| assert_eq!(a.frames.as_deref(), Some("F"))),
+            (format!("{LIVE} --frames - --skip-start"), |a| assert!(a.skip_start)),
             (format!("{LIVE} --telemetry-udp 127.0.0.1:6776"), |a| {
                 assert_eq!(a.telemetry_udp, Some(([127, 0, 0, 1], 6776).into()))
             }),
@@ -1204,6 +1222,15 @@ mod tests {
             (format!("{REC} --key-steering 1,1"), "--stick-steering and --key-steering need --live"),
             (format!("{LIVE} --stick-steering 1,1"), "--stick-steering 1,1: RISE,FALL,CURVE"),
             (format!("{LIVE} --frames F --frames-out G"), "--frames takes no --frames-out (the frames are given)"),
+            (format!("{LIVE} --skip-start"), "--skip-start needs --frames"),
+            (
+                format!("{LIVE} --frames - --skip-start --physics experimental"),
+                "--skip-start takes NGP 7's engine and tyres (the restart's snapshot has no model state)",
+            ),
+            (
+                format!("{LIVE} --frames - --skip-start --pilot autopilot"),
+                "--skip-start takes no --pilot (a recording's steps count from the countdown)",
+            ),
             (format!("{REC} --replay-out F"), "--replay-out and --replay need --live"),
             (format!("{LIVE} --frames F --replay G"), "one of --frames-out, --frames, --replay-out and --replay"),
             (format!("{LIVE} --replay F --pilot autopilot"), "--replay takes no --pilot (the replay drives)"),

@@ -64,7 +64,9 @@
 //! `--frames-out FILE` logs the clock's frames, and `--live ... --frames FILE|-` runs frames from such a log (compared
 //! frame by frame: steps and car) or from stdin instead of the clock, each answered on stdout: the lockstep of the
 //! tools that step a drive themselves (`live::serve_frames`, `rbr_recording::realtime::Logged`; `--pilot` drives those
-//! frames too, for the viewer's `--screenshot` of a drive).
+//! frames too, for the viewer's `--screenshot` of a drive). With `--skip-start` the boot skips the camera's start orbit
+//! and runs the countdown itself with no input, and the first frame, at the start and after each restart, drives from
+//! its go (`live::Live::skip_start`).
 //!
 //! `--replay-out FILE` appends the clock's frames, restarts marked, to a replay the viewer started, and `--replay FILE`
 //! runs the replay's frames of its last start in place of the viewer's input, on the clock (`--replay-pace clock`, the
@@ -228,7 +230,8 @@ fn run() -> ExitCode {
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.
 fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the live run", || {
-        let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, true)?;
+        // `--skip-start`: no camera orbit (the go is given in the settle); the countdown runs before the frames.
+        let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, !args.skip_start)?;
         live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
         if let Some(trail) = args.ffb_tyres {
             live.set_ffb_tyres(trail, args.ffb_levers, args.ffb_surface);
@@ -287,6 +290,9 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                     Box::new(std::io::BufReader::new(std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?))
                 }
             };
+            if args.skip_start {
+                live.skip_start()?;
+            }
             let (live, line) = live::serve_frames(live, input, std::io::BufWriter::new(std::io::stdout()), pilot)?;
             eprintln!("rbr-standalone: --frames: {line}");
             live

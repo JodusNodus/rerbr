@@ -595,6 +595,40 @@ fn live_restart_answers_each_frame_again() {
     });
 }
 
+/// `--skip-start` (a boot without the camera's go timer, then [`Live::skip_start`]): the first frame steps the car
+/// with the race clock running and no jump start, the engine already started (in first, full throttle drives off),
+/// and a restart starts the same way, frame for frame.
+#[test]
+fn a_skipped_start_drives_from_the_first_frame_and_after_a_restart() {
+    quick_race(|data, stage, race| {
+        let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
+        live.skip_start().unwrap();
+        let substeps = |answer: &[u8]| u32::from_le_bytes(answer[12..16].try_into().unwrap());
+        // First gear (`gear` 2, flag 4) in a frame of one step, then full throttle.
+        let first = Input { flags: 4, gear: 2, frames: 1, ..Input::default() }.to_bytes();
+        let throttle = Input { throttle: 1.0, frames: 14, ..Input::default() }.to_bytes();
+        let mut drives = Vec::new();
+        for start in ["the boot", "the restart"] {
+            let answer = live.answer(&first).unwrap();
+            assert_eq!(substeps(&answer), 1, "{start}: the first frame's steps");
+            let clock = live.game.race_clock();
+            assert!(clock.running && !clock.counting_down() && !clock.jumped, "{start}: {clock:?}");
+            let hud = Hud::read(&mut &answer[FRAME_BYTES..]).unwrap();
+            assert!(hud.race.is_some_and(|r| r.running), "{start}: the HUD's clock does not run");
+            let mut answers = vec![answer];
+            for _ in 0..100 {
+                answers.push(live.answer(&throttle).unwrap());
+            }
+            let speed = Hud::read(&mut &answers[100][FRAME_BYTES..]).unwrap().speed;
+            assert!(speed > 3.0, "{start}: {speed} m/s after 100 frames at full throttle");
+            drives.push(answers);
+            live.restart();
+        }
+        // The frames' headers count from the go's step, and both drives are the same car.
+        assert!(drives[0] == drives[1], "the restart drove differently");
+    });
+}
+
 /// An `--autopilot --boot` playback (no `--saves`) waits for the race clock's go: it does not take the jump start,
 /// and the car drives off.
 #[test]

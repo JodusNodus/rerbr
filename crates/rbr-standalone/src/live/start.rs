@@ -73,11 +73,18 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_gameplay::tick::SETTLE_SUBSTEPS;
 use rbr_recording::clock::StepClock;
+use rbr_recording::input::Input;
 use rbr_recording::sound::TyreMax;
 use rbr_recording::CONTROL_BYTES;
 use rbr_step::runner::Playback;
 use rbr_step::timekeeper::layout as keeper_layout;
 use std::panic::{self, AssertUnwindSafe};
+
+/// `--skip-start`'s countdown frames: the steps each stands for (the go lands on a frame's end, so this is also how
+/// late it may come), and how many may run before the go (the 7 s countdown is 360 such frames under NGP's 1/720 s
+/// step).
+const SKIP_START_PERIODS: u8 = 14;
+const SKIP_START_MAX_FRAMES: u32 = 2000;
 
 /// unless the stage is the rally's last (the season's stage index 5), and its text names the service or the next stage
 /// (`CFailedSeasonFinishedWithBadCarUI::vf0c`, 0x5b6900).
@@ -144,6 +151,40 @@ impl<'a> Live<'a> {
         live.initial_laps.clone_from(&laps);
         live.laps = laps;
         Ok(live)
+    }
+
+    /// `--skip-start` (after a [`Live::boot`] without the camera's go timer, once the run is set up): runs the race
+    /// clock's countdown here, with neutral input payloads of [`SKIP_START_PERIODS`] steps (the car stands at the line
+    /// and NGP's starter starts the engine, which takes up to 2.5 s), and makes its go the stage start that each
+    /// restart writes back. The first payload then drives with the clock running, at this start and after each restart,
+    /// from the car as a player's countdown with no input leaves it. Ours: the start is no longer the game's (the
+    /// restart's snapshot carries the memory, not the experimental engine and tyre models' own state, so it takes NGP
+    /// 7's physics only; `args.rs` checks).
+    pub fn skip_start(&mut self) -> Result<(), String> {
+        let neutral = Input { frames: SKIP_START_PERIODS, ..Input::default() }.to_bytes();
+        let mut frames = 0;
+        while self.game.race_clock().start_pending(self.game.assist_settings()) {
+            if self.stopped {
+                return Err(format!("--skip-start: the run stopped in countdown frame {frames}"));
+            }
+            if frames == SKIP_START_MAX_FRAMES {
+                return Err(format!("--skip-start: no go after {frames} countdown frames"));
+            }
+            self.run(&neutral, 1, false)?;
+            frames += 1;
+        }
+        eprintln!("rbr-standalone: --skip-start: the go after {frames} frames ({} steps)", self.answered);
+        // The go as the stage start: the memory, the game and the mode's rules, the frame clock and the step count.
+        self.initial = self.playback.runner.snapshot();
+        self.initial_game = self.game.clone();
+        self.initial_school.clone_from(&self.school);
+        self.initial_laps.clone_from(&self.laps);
+        self.initial_time_of_day = self.time_of_day;
+        self.boot_now = self.now;
+        self.start = self.next_step();
+        // The restart clears what the countdown's frames left behind (the pending events, the counters, the picture).
+        self.restart();
+        Ok(())
     }
 
     /// The race's wetness (`Weather::wetness`, 0 dry), for the test pilot's grip.
