@@ -1381,10 +1381,13 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         f = select(0.0, 0.04 + 0.96 * pow(1.0 - nv, 5.0), mode.fresnel.y * mode.fresnel.z > 0.0);
     }
     if (lit_class() == 2u) {
-        // With the day's light the glass mirrors what the paint does (`paint_mirrored`).
+        // With the day's light the glass mirrors what the paint does (`paint_mirrored`). Not seen from inside: the ray
+        // the glass sends back goes into the cabin, which hides the outside the cube holds (sky and trees laid over
+        // the view ahead); the windscreen's pane mirrors the cabin (`glass.wgsl`, with `windscreen`).
         let mirrored = select(reflected(reflect(-view, n), 0.0), paint_mirrored(reflect(-view, n), COAT_ROUGHNESS), physical);
-        colour = shaded + mirrored * f * clean;
-        alpha = clamp(alpha + 0.5 * f * clean, 0.0, 1.0);
+        let mirror_share = select(f * clean, 0.0, physical && inside);
+        colour = shaded + mirrored * mirror_share;
+        alpha = clamp(alpha + 0.5 * mirror_share, 0.0, 1.0);
         if (physical && !inside && car_role() == ROLE_WINDOW) {
             // Seen from outside the pane mirrors the surroundings by their own weight F, not the blend's alpha times F
             // (a tenth of it), and absorbs at least `GLASS_ABSORB` (dry, rain) of the view through it.
