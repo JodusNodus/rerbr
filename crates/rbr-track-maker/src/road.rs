@@ -7,6 +7,12 @@ use std::path::Path;
 /// day, when asphalt is a good third darker.
 pub const DAMP: f32 = 0.65;
 
+/// How much brighter the worn road's diffuse is stored than it is lit (the material's `ReRbrLight` divides it out by
+/// [`STORE_GAMMA`]): DXT's 5:6:5 endpoints are a coarse grid against a dark grey, so the hue error shrinks with it.
+pub const STORE: f32 = 2.0;
+/// The light is linear, the stored colour sRGB-like.
+pub const STORE_GAMMA: f32 = 2.2;
+
 /// The median of `values`, per channel, `None` for none.
 pub fn median(values: &[[f32; 3]]) -> Option<[f32; 3]> {
     if values.is_empty() {
@@ -209,11 +215,14 @@ pub struct Tune {
     pub wear: f64,
     /// Which repairs and cracks the wear holds ([`crate::roadwear::VARIANTS`] of them).
     pub variant: usize,
+    /// How much brighter than lit the diffuse is stored ([`STORE`]; 1: as lit): the constant colours (leaves, soil,
+    /// gravel) follow it.
+    pub store: f64,
 }
 
 impl Default for Tune {
     fn default() -> Self {
-        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0 }
+        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1. }
     }
 }
 
@@ -281,7 +290,9 @@ pub fn texture_long_tuned(
             // Mottling, in light and dark runs along the road.
             let mottle =
                 noise(5, u * 3., v * 1.5, 3, long * 3 / 2) * 0.6 + noise(6, u * 9., v * 5., 9, long * 5) * 0.4 - 0.5;
-            let mut shade = 1. + 0.14 * mottle;
+            let mut shade = 1. + if wear.is_some() { 0.10 } else { 0.14 } * mottle;
+            let mut track = 0f64;
+            let mut smoothing = 0.;
             // Wheel tracks, wandering a little; the middle strip between them a little lighter.
             for (side, centre) in [0.30, 0.70].into_iter().enumerate() {
                 let phase = side as f64 * 1.9;
@@ -290,22 +301,26 @@ pub fn texture_long_tuned(
                     + 0.014 * (TAU * 8. * t + 2. * phase + 1.).sin()
                     + 0.02 * (noise(7 + side as u64, v * 2., 0., long * 2, 1) - 0.5);
                 let d = (u - c0) / 0.085;
-                shade *= 1. - 0.24 * tune.tracks * (-d * d).exp() * (0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6));
+                let w = (-d * d).exp();
+                track = track.max(w);
+                shade *= 1.
+                    - if wear.is_some() { 0.11 } else { 0.24 }
+                        * tune.tracks
+                        * w
+                        * (0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6));
             }
-            shade *= 1. + if wear.is_some() { -0.04 } else { 0.05 } * (-((u - 0.5) / 0.1).powi(2)).exp();
-            if wear.is_some() {
-                // Tyres polish the wheel paths' cores lighter, dirt and fines darken the edges, and the tone
-                // drifts slowly along the road (its own phase per wear variant).
-                for (side, centre) in [0.30, 0.70].into_iter().enumerate() {
-                    let c0 = centre + 0.02 * (noise(7 + side as u64, v * 2., 0., long * 2, 1) - 0.5);
-                    shade *= 1. + 0.07 * tune.tracks * (-((u - c0) / 0.035).powi(2)).exp();
-                }
+            if wear.is_none() {
+                shade *= 1. + 0.05 * (-((u - 0.5) / 0.1).powi(2)).exp();
+            } else {
+                // The wheel paths are a touch darker and smoother (tyres wear the aggregate's tips down) than the
+                // middle and the edges, where dirt and fines darken the verge side; the tone drifts slowly along
+                // the road (its own phase per wear variant).
+                smoothing = 0.4 * track * tune.tracks;
                 shade *= 1. - 0.07 * smooth(0.2, 0., u.min(1. - u));
                 let drift = noise(95 + tune.variant as u64, u * 1.5, v * 0.5, 2, long / 2) - 0.5;
-                shade *= 1. + 0.14 * drift;
+                shade *= 1. + 0.09 * drift;
             }
             // Tar patches and joints: smoother, darker, with a crisp ragged outline.
-            let mut smoothing = 0.;
             for p in patches.iter().filter(|_| wear.is_none()) {
                 let du = (u - p[0]) / p[2];
                 let dv = (v - p[1] + long as f64 / 2.).rem_euclid(long as f64) - long as f64 / 2.;
@@ -343,9 +358,17 @@ pub fn texture_long_tuned(
                 let g1 = noise(31, u * 128. * fine, v * 128. * fine, (128. * fine) as i64, long * (128. * fine) as i64) - 0.5;
                 let g2 = noise(32, u * 340., v * 340., 340, long * 340) - 0.5;
                 let agg = rnd(33, x as i64, y as i64);
-                let stones = if agg > 0.986 { 0.11 } else if agg < 0.014 { -0.09 } else { 0. } * if wear.is_some() { 0.6 } else { 1. };
                 let fresh = wear.as_ref().map_or(0., |w| f64::from(w.at(x, y).smooth)) * 0.6;
-                let g = 1. + tune.grain * (1. - fresh) * (0.45 * g1 + 0.3 * g2 + stones);
+                let g = if wear.is_some() {
+                    // Chip seal seen from a car: a fine, even speckle (one texel, about a centimetre) over a
+                    // soft one, a few pale and dark aggregate tips, less where the tyres have polished it.
+                    let white = rnd(34, x as i64, y as i64) - 0.5;
+                    let tips = if agg > 0.992 { 0.05 } else if agg < 0.008 { -0.05 } else { 0. };
+                    1. + tune.grain * (1. - fresh) * (1. - 0.5 * smoothing) * (0.22 * g1 + 0.3 * white + tips)
+                } else {
+                    let stones = if agg > 0.986 { 0.11 } else if agg < 0.014 { -0.09 } else { 0. };
+                    1. + tune.grain * (1. - fresh) * (0.45 * g1 + 0.3 * g2 + stones)
+                };
                 for v in c.iter_mut() {
                     *v *= g;
                 }
@@ -375,13 +398,14 @@ pub fn texture_long_tuned(
             };
             let darker = if wear.is_some() { 0.3 } else { 0.45 };
             for i in 0..3 {
-                c[i] = c[i] * (1. - darker * worn) + [0.10, 0.09, 0.05][i] * 0.5 * worn;
+                c[i] = c[i] * (1. - darker * worn) + [0.10, 0.09, 0.05][i] * 0.5 * worn * tune.store;
                 c[i] *= 1. + 0.4 * chips;
                 // Cracks and seams: dark lines.
                 c[i] *= 1. - 0.5 * groove;
             }
             if gravel > 0. {
-                c = crate::roadwear::gravel_colour(c, gravel * tune.wear.clamp(0.5, 1.), x, y, e);
+                c = crate::roadwear::gravel_colour(c.map(|v| v / tune.store), gravel * tune.wear.clamp(0.5, 1.), x, y, e)
+                    .map(|v| v * tune.store);
             }
             // Leaves, in 16-texel cells, thick at the edges and scattered over the road.
             if litter > 0. && tune.leaves > 0. {
@@ -397,7 +421,7 @@ pub fn texture_long_tuned(
                     let l = leaf(rnd(16, cx, cy));
                     let shade = 0.8 + 0.4 * rnd(17, cx + 7, cy);
                     for i in 0..3 {
-                        c[i] = c[i] * 0.2 + l[i] * shade * 0.8;
+                        c[i] = c[i] * 0.2 + l[i] * shade * 0.8 * tune.store;
                     }
                 }
             }
@@ -571,7 +595,7 @@ mod tests {
 
     #[test]
     fn the_tune_defaults_reproduce_the_plain_texture() {
-        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0 });
+        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1. });
     }
 
     #[test]
