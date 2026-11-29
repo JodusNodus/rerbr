@@ -78,7 +78,7 @@ const RING_LETTER: [char; 3] = ['n', 'v', 'f'];
 /// at it still find the picture.
 const IMAGE_MARGIN: u32 = 8;
 /// Metres after which the detail layers' coordinates repeat together (grass 2.5 m, rock 1.5 m).
-const DETAIL_PERIOD: f64 = 15.;
+pub(crate) const DETAIL_PERIOD: f64 = 15.;
 
 /// The ground picture the near ring holds for the point `(e, n)`: its south-west corner, side in metres and pixels.
 pub fn near_tile(near: f64, e: f64, n: f64) -> ([f64; 2], f64, u32) {
@@ -1902,6 +1902,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         _ => None,
     };
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
+    let along = detail::Along::new(&road_line);
     // The land classes (`--ground-class`): the paved strip's neighbourhood, the class map and the pool of photos.
     let class_strip = input
         .ground_class
@@ -1988,7 +1989,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             _ => 0.,
         });
         let open = t.pos.map(|p| map.shares(p[0], p[1]));
-        detail::class_corners(t, detail_origin, rock, litter, open, detail.as_ref().is_some_and(|d| d.has_bank()))
+        detail::class_corners(t, detail_origin, rock, litter, open, detail.as_ref().is_some_and(|d| d.has_bank()), Some(&along))
     };
     if let (Some(strip), Some((image, _))) = (&class_strip, input.ground_image) {
         let size = rings(options.near_per_pixel)[0].0;
@@ -2079,7 +2080,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                         let c = class_corners(&t, map);
                         Corners { uv: c.uv, weights: c.shares.map(|s| detail::class_weights(&s, *slots)) }
                     }
-                    _ => detail::corners(&t, detail_origin, rock, litter),
+                    _ => detail::corners(&t, detail_origin, rock, litter, Some(&along)),
                 });
             }
             // A bridge deck's stone tiles over its own faces' metres.
