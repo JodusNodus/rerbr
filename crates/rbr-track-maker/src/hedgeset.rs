@@ -20,9 +20,9 @@ const PRIVET_GRADE: [f32; 3] = [1.1, 1.1, 0.85];
 /// Side of the section's card picture, texels.
 const CARD: u32 = 512;
 const SUPERSAMPLE: u32 = 2;
-/// The near model is the section's own geometry, thinned: twigs and the leaf cards with their cut-outs (a section has
-/// 900-1900 cards, the voxel quads of the classic method read as slabs).
-const MESH: treemodel::Method = treemodel::Method { trunk_triangles: 1500, foliage: 6000, grow: true, ..treemodel::Method::MESH };
+/// The near model: the detailed voxel method (900 overlapping quads of the section's own rendered tiles, bark-textured stems). The
+/// section's own mesh (`Method::MESH`) drew flat opaque brown leaf squares and floating leaf layers beside the road (Chevron s 5300).
+const MESH: treemodel::Method = treemodel::Method::DETAILED;
 
 fn tone(g: [f32; 3], by: [f32; 3]) -> [f32; 3] {
     [g[0] * by[0], g[1] * by[1], g[2] * by[2]]
@@ -62,15 +62,15 @@ impl Species {
         }
     }
 
-    /// Shares (full, half, bare) of a November hedge's sections: the video's hedgerows are nearly all in leaf, thorn
-    /// hedges thinner.
+    /// Shares (full, half, bare) of a November hedge's sections: the video's hedgerows are nearly all in leaf. The two
+    /// species laid keep to full: the half and bare near models were not checked (the section's own mesh drew brown planks).
     fn states(self) -> [u32; 3] {
         match self {
-            Self::Hawthorn => [6, 3, 1],
+            Self::Hawthorn => [1, 0, 0],
             Self::Blackthorn => [2, 5, 3],
             Self::Hazel => [5, 3, 2],
             Self::Beech => [8, 2, 0],
-            Self::Privet => [7, 3, 0],
+            Self::Privet => [1, 0, 0],
         }
     }
 }
@@ -357,18 +357,16 @@ impl HedgeSet {
         self.sections.is_empty()
     }
 
-    /// The row's species and upkeep for `spec`, by the hash of its first point: trimmed rows are mostly beech and hawthorn,
-    /// overgrown ones hawthorn, blackthorn and hazel (a row is one species, its sections differ in state).
+    /// The row's species and upkeep for `spec`, by the hash of its first point: trimmed rows are mostly privet, the rest and
+    /// all overgrown ones hawthorn (a row is one species, its sections differ in state).
     fn kind(spec: &Spec, bits: u64) -> (Species, bool) {
         let trimmed = spec.trimmed.unwrap_or((bits >> 8).is_multiple_of(3));
+        // Hazel, beech and blackthorn sections are loaded but not chosen: their generated leaf (0.3-0.4 m cards, yellow or
+        // copper) was never seen to hold up beside the road; only the hawthorn and privet leaf was checked.
         let species = spec.species.unwrap_or(match (trimmed, bits % 10) {
-            (true, 0..=6) => Species::Privet,
-            (true, 7) => Species::Beech,
-            (true, 8) => Species::Hawthorn,
-            (true, _) => Species::Blackthorn,
-            (false, 0..=6) => Species::Hawthorn,
-            (false, 7 | 8) => Species::Blackthorn,
-            (false, _) => Species::Hazel,
+            (true, 0..=7) => Species::Privet,
+            (true, _) => Species::Hawthorn,
+            (false, _) => Species::Hawthorn,
         });
         (species, trimmed)
     }
