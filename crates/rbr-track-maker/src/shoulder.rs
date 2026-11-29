@@ -26,6 +26,9 @@ const LIFT: f64 = 0.025;
 /// The most the ground may differ in height from the chamfer's foot across the strip.
 const REACH: f64 = 0.45;
 
+/// A strip's foot, middle and outer points, each with its up normal.
+type Strip = [([f64; 3], [f32; 3]); 3];
+
 fn width(row: &Row, side: usize, wood: f64) -> f64 {
     let base = WIDTH.0 + (WIDTH.1 - WIDTH.0) * crate::road::noise(61 + side as u64, row.s / 13., 0.5, 1 << 20, 1);
     let inside = if (side == 1) == (row.curvature > 0.) { (row.curvature.abs() * 6.).min(BEND) } else { 0. };
@@ -36,7 +39,7 @@ fn width(row: &Row, side: usize, wood: f64) -> f64 {
 /// cover 0..1 at a point.
 pub fn build(rows: &[Row], grid: &Grid, wood: &dyn Fn(f64, f64) -> f64) -> Vec<Vec<Triangle>> {
     // Per row and side: three points (foot, middle, outer) with their normals, or none.
-    let strip = |row: &Row, side: usize| -> Option<[([f64; 3], [f32; 3]); 3]> {
+    let strip = |row: &Row, side: usize| -> Option<Strip> {
         if row.chamfer[side] < 0.02 {
             return None;
         }
@@ -54,13 +57,13 @@ pub fn build(rows: &[Row], grid: &Grid, wood: &dyn Fn(f64, f64) -> f64) -> Vec<V
         let (mid, out) = (at(0.5)?, at(1.)?);
         Some([(foot, up), mid, out])
     };
-    let strips: Vec<[Option<[([f64; 3], [f32; 3]); 3]>; 2]> = rows.iter().map(|r| [strip(r, 0), strip(r, 1)]).collect();
+    let strips: Vec<[Option<Strip>; 2]> = rows.iter().map(|r| [strip(r, 0), strip(r, 1)]).collect();
     rows.windows(2)
         .zip(strips.windows(2))
         .map(|(pair, st)| {
             let mut out = Vec::new();
-            for side in 0..2 {
-                let (Some(a), Some(b)) = (st[0][side], st[1][side]) else { continue };
+            for (side, (a, b)) in st[0].iter().zip(&st[1]).enumerate() {
+                let (Some(a), Some(b)) = (a, b) else { continue };
                 // Columns in increasing offset from the line: the left side runs foot to outer, the right outer to foot.
                 let order: [usize; 3] = if side == 1 { [0, 1, 2] } else { [2, 1, 0] };
                 let us = |c: usize| if side == 1 { c as f32 / 2. } else { 1. - c as f32 / 2. };
