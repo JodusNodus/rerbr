@@ -15,7 +15,7 @@ pub const TILE: u32 = 4;
 const POLYLINES: f32 = 110.;
 /// A branchlet's length (m), width at its base (m), and ribbons; its bend up and aside (shares of its length).
 const BRANCHLET: (f32, f32) = (1., 2.);
-const BRANCHLET_WIDTH: f32 = 0.038;
+const BRANCHLET_WIDTH: f32 = 0.05;
 const SEGMENTS: usize = 5;
 const BEND_UP: f32 = 0.08;
 const BEND_SIDE: f32 = 0.12;
@@ -23,10 +23,10 @@ const BEND_SIDE: f32 = 0.12;
 const JOIN: f32 = 1.5;
 /// The short twigs forking off a branchlet: length (m) and base width (m); the tips taper to 0.3 of it.
 const TWIG: (f32, f32) = (0.2, 0.5);
-const TWIG_WIDTH: f32 = 0.02;
+const TWIG_WIDTH: f32 = 0.028;
 /// Bark colour of the twigs when the model has none, and its darkening against the bark's mean.
 const BARK: [u8; 3] = [70, 58, 46];
-const DARKEN: f32 = 0.85;
+const DARKEN: f32 = 0.5;
 
 fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]

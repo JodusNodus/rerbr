@@ -2769,7 +2769,7 @@ impl TreeSet {
                 log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
                 let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
                 crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., salt as f64);
-                crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 2.2, salt as f64);
+                crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 3., salt as f64);
             }
             if e.state == TreeState::Bare {
                 let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
