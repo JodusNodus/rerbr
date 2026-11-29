@@ -255,7 +255,7 @@ const RING_SPLIT: f64 = crate::build::VISTA_REACH;
 
 /// Per-channel gain of a model's colour: broadleaf crowns (red not far under green) go brown-russet as in November, conifers
 /// (clearly green) stay as they are.
-const RUSSET: [f32; 3] = [1.4, 1.05, 0.8];
+const RUSSET: [f32; 3] = [1.15, 1.0, 0.8];
 
 fn russet(rgba: &[u8]) -> [f32; 3] {
     let (mut sum, mut n) = ([0f64; 3], 0f64);
