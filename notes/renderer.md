@@ -1299,7 +1299,11 @@ not ported.
   windscreen's mean plane is a mirror pass of its own (`set_windscreen_mirror`, the mirrors' last image layer, drawn as
   the centre mirror's, every frame), weighed by `F (1 + (1 - F)^2)` for the inner face and the outer seen through it; it
   shows over dark backgrounds and the tinted band, barely over the lit road. +1.7 ms at 1080p (208 cockpit: mirrors span
-  1.2 to 2.9 ms), most of it the stage to 300 m behind the rear window. Tried and dropped: a screen-space march over the
+  1.2 to 2.9 ms), most of it the stage to 300 m behind the rear window. Its view starts at the glass's innermost point,
+  not the mean plane (2026-11-29, `Windscreen::mirror`, user: "that yellow" in the windscreen): the curved glass's
+  edges lie inside the mean plane, and the bonnet's rear strip beyond the glass showed in the reflection, near opaque
+  at the base's grazing Fresnel (M3 E36, golden 10 degrees: a bright yellow band over the dash). Frames now match
+  `windscreen` off on the bonnet strip (3.7 of 255); the rest of the reflection within 30 levels. Tried and dropped: a screen-space march over the
   frame's depth (the dash under the glass, what the glass mostly reflects, is hidden from the eye behind the dash's
   crest). Normal: the chart's mean plane (the grid's stepped heights striped per cell). A cell is its four corners
   exactly (the low one and the others' offsets, `Drop::far`), each from its integer film corner: drawn as a centre and

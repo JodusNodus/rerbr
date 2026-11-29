@@ -214,14 +214,17 @@ impl Windscreen {
     }
 
     /// The chart's mean plane over its bounds, by model space to stage space `to_stage`, facing the cabin: the
-    /// windscreen as a mirror (`renderer::mirrors`).
+    /// windscreen as a mirror (`renderer::mirrors`). Its reflected view starts at the glass's innermost point: the
+    /// curved glass's edges lie inside the mean plane, and from it the bonnet's rear strip beyond the glass showed in
+    /// the cabin's reflection (M3 E36, golden sun: a bright yellow band over the dash).
     pub fn mirror(&self, to_stage: Mat4) -> crate::mirrors::Placed {
         let [lo, hi] = self.bounds;
         let corner = |x: f32, y: f32| to_stage.transform_point3(self.origin + self.axes[0] * x + self.axes[1] * y);
+        let innermost = self.heights.iter().flatten().fold(0.0f32, |least, &h| least.min(h));
         crate::mirrors::Placed {
             corners: [corner(lo.x, lo.y), corner(hi.x, lo.y), corner(hi.x, hi.y), corner(lo.x, hi.y)],
             normal: -to_stage.transform_vector3(self.axes[2]).normalize(),
-            past: crate::mirrors::NEAR_PAST,
+            past: crate::mirrors::NEAR_PAST + innermost,
             side: false,
         }
     }
