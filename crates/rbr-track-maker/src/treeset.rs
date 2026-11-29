@@ -548,6 +548,8 @@ fn leafy(t: &[u8]) -> bool {
 
 /// The leaves a tree-set half-leafed and bare entry keep, and the twigs the cards grow ([`thinned`]): the scans' own leaves
 /// hung in the air as specks around thin branches.
+/// Trees at least this high (m) outside woods are not bare.
+const OPEN_BARE_MAX: f64 = 12.;
 const TS_HALF_KEEP: f32 = 0.55;
 const TS_BARE_KEEP: f32 = 0.12;
 
@@ -2776,7 +2778,14 @@ impl TreeSet {
             TreeState::Full
         } else {
             // A lone dead tree among leafy fields reads wrong (s 6100, 11882): the open takes fewer bare crowns than the woods.
-            let weights: [u64; 3] = if wood { [4, 2, 4] } else { [4, 3, 2] };
+            // A tall one is never bare there: it would stand as a giant dead tree.
+            let weights: [u64; 3] = if wood {
+                [4, 2, 4]
+            } else if t.height >= OPEN_BARE_MAX {
+                [4, 3, 0]
+            } else {
+                [4, 3, 2]
+            };
             [TreeState::Full, TreeState::Half, TreeState::Bare][shared_pick(t, &weights)]
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
