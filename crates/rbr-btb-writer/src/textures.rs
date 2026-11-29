@@ -188,8 +188,7 @@ fn hue_refit(rgba: &[u8], width: usize, height: usize, blocks: &mut [u8]) {
             .collect();
         // Transparent texels (alpha under 250) do not count towards the hue or the cost: the alpha half stays as it is
         // and they only take the nearest palette index.
-        let opaque: Vec<bool> =
-            (0..16).map(|i| rgba[((by + i / 4) * width + bx + i % 4) * 4 + 3] >= 250).collect();
+        let opaque: Vec<bool> = (0..16).map(|i| rgba[((by + i / 4) * width + bx + i % 4) * 4 + 3] >= 250).collect();
         if !opaque.iter().any(|o| *o) {
             continue;
         }
@@ -513,7 +512,7 @@ mod tests {
     fn the_fine_encode_refits_blocks_with_transparent_texels_on_their_opaque_ones() {
         // The same warm grey, every texel of the left quarter of each row of blocks cut away (alpha 0, any colour):
         // the opaque texels stay on the hue and the alpha stays as it was.
-        let clear = |i: usize| (i % 64) % 4 == 0 && (i / 64) % 2 == 0;
+        let clear = |i: usize| (i % 64).is_multiple_of(4) && (i / 64).is_multiple_of(2);
         let rgba: Vec<u8> = (0..64 * 64)
             .flat_map(|i| {
                 let l = 40. + 30. * (((i * 7919) % 101) as f32 / 101.);
