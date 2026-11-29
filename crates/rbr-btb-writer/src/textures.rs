@@ -442,7 +442,7 @@ mod tests {
     fn the_fine_encode_keeps_road_texels_on_their_hue_beside_cracks_and_stains() {
         // Warm grey road with dark cracks (same hue, half the light) and some brown stained blocks: the
         // road and crack texels stay within 2 % of the road's hue, the stains keep their colour.
-        let stain = |i: usize| (((i / 64) / 4) * 16 + (i % 64) / 4) % 7 == 0;
+        let stain = |i: usize| (((i / 64) / 4) * 16 + (i % 64) / 4).is_multiple_of(7);
         let rgba: Vec<u8> = (0..64 * 64)
             .flat_map(|i| {
                 let l = 50. + 30. * (((i * 7919) % 101) as f32 / 101.) * if i % 5 == 0 { 0.5 } else { 1. };
