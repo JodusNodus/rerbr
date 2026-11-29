@@ -25,7 +25,7 @@ const S_BANK: (&str, f64) = ("bank_soil", 2.5);
 /// colour they keep.
 const CHROMA_LITTER: (f64, f32, f32) = (1.875, 1.5, 0.8);
 const CHROMA_FACE: (f64, f32, f32) = (2.5, 1.4, 0.5);
-const CHROMA_BANK: (f32, f32) = (1.4, 0.9);
+const CHROMA_BANK: (f32, f32) = (1.4, 0.6);
 const S_GRASS: (&str, f64) = ("mud_grass", 2.5);
 const S_LITTER: (&str, f64) = ("leaf_litter", 1.25);
 const S_FACE: (&str, f64) = ("rock_schist", 1.5);
@@ -391,7 +391,7 @@ pub(crate) fn class_gain(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u
     gain(dir, strength, chroma, false)
 }
 
-/// [`class_gain`] for soil and litter: the blue gain never passes the green's and the red's stays within 1.3 x green's, so
+/// [`class_gain`] for soil and litter: the blue gain stays under 0.9 x the green's and the red's under 1.12 x, so
 /// a reddish leaf in the photo brightens the soil's own brown, not into magenta (the photo's red-to-green swings, taken at
 /// strength 1.4, painted purple smears on the banks).
 pub(crate) fn class_gain_warm(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u8>, String> {
@@ -420,8 +420,8 @@ fn gain(dir: &Path, strength: f32, chroma: f32, warm: bool) -> Result<Vec<u8>, S
             g[k] = grey + chroma * (own - grey);
         }
         if warm {
-            g[2] = g[2].min(g[1]);
-            g[0] = g[0].min(g[1] * 1.3);
+            g[2] = g[2].min(g[1] * 0.9);
+            g[0] = g[0].min(g[1] * 1.12);
         }
         for k in 0..3 {
             t[k] = (g[k] * 0.5 * 255.).clamp(0., 255.).round() as u8;
@@ -592,6 +592,23 @@ mod tests {
         // Weights sum back: the shares of the chosen slots plus the leftover to the first.
         let w = class_weights(&[0.5, 0., 0.2, 0., 0., 0., 0.3, 0., 0.], s);
         assert!(w.iter().any(|&v| v > 0));
+    }
+
+    #[test]
+    fn a_steep_face_tiles_along_the_road_whichever_way_it_faces() {
+        let road = rbr_btb_writer::road::Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![5.; 41]);
+        let along = Along::new(&road);
+        // Two faces beside a road along x, one tilted towards -y and one towards +y: both take u from x.
+        let face = |n: [f32; 3]| Triangle {
+            pos: [[10., 8., 0.], [11., 8., 0.], [10., 8., 2.]],
+            uv: [[0.; 2]; 3],
+            normal: [n; 3],
+            material: None,
+        };
+        let a = corners(&face([0., -0.8, 0.6]), [0., 0.], 0., 0., Some(&along));
+        let b = corners(&face([0.8, 0., 0.6]), [0., 0.], 0., 0., Some(&along));
+        assert_eq!(a.uv, b.uv);
+        assert!((f64::from(a.uv[1][0] - a.uv[0][0]) - 1.).abs() < 1e-3 && a.uv[2][1] == 2.);
     }
 
     #[test]
