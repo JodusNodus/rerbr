@@ -456,12 +456,20 @@ const CROWN_LIGHT: (f32, f32, f32) = (1.15, 0.8, 0.35);
 pub const BLEED: usize = 6;
 
 /// `p`'s card with finer leaves (a broadleaf's) and a crown's light and shade, before its grade or tint.
-pub fn crowned(mut p: Prototype, fine: bool) -> Prototype {
+pub fn crowned(p: Prototype, fine: bool) -> Prototype {
+    crowned_lit(p, fine, CROWN_LIGHT)
+}
+
+/// A conifer's light: a dark interior and lit needle tips (the video's spruce walls), deeper than a broadleaf's.
+const CONIFER_LIGHT: (f32, f32, f32) = (1.3, 0.65, 0.7);
+
+/// [`crowned`] with the crown's `light` (top, bottom, inner).
+fn crowned_lit(mut p: Prototype, fine: bool, light: (f32, f32, f32)) -> Prototype {
     let w = p.atlas.0 as usize;
     if fine {
         crown::finer(&mut p.atlas.2, w, FINER);
     }
-    crown::shade(&mut p.atlas.2, w, CROWN_LIGHT.0, CROWN_LIGHT.1, CROWN_LIGHT.2);
+    crown::shade(&mut p.atlas.2, w, light.0, light.1, light.2);
     p
 }
 
@@ -2294,6 +2302,7 @@ enum ShrubClass {
 }
 
 /// One tree of a `--tree-set` manifest: a glTF model for one role.
+#[derive(Clone)]
 struct TsTree {
     folder: String,
     node: Option<String>,
@@ -2317,6 +2326,9 @@ struct TsTree {
     /// stand in several grades. The cache keeps one bake of the model.
     variant: String,
 }
+
+/// The gain and hue of each copy of a `"jitter": true` entry: neighbouring trees of one palette differ by a few percent.
+const JITTER: [(f32, [f32; 3]); 3] = [(0.9, [1.03, 1., 0.96]), (1., [1., 1., 1.]), (1.1, [0.97, 1., 1.04])];
 
 /// One shrub of a manifest: composed like the set's own shrubs, in `class`.
 struct TsShrub {
@@ -2397,9 +2409,28 @@ impl TreeSet {
         ];
         for (role, kind, state, poplar, larch) in tree_roles {
             if let Some(list) = obj.get(role) {
-                for e in list.as_array().ok_or_else(|| format!("{name}: {role} is not a list"))? {
-                    let tree = set.parse_tree(&name, role, e, kind, state, poplar, larch)?;
-                    set.trees.push(tree);
+                let entries = list.as_array().ok_or_else(|| format!("{name}: {role} is not a list"))?;
+                // A jittered entry stands in `JITTER.len()` gain-shifted copies; every entry's weight scales so shares hold.
+                let jittered = |e: &serde_json::Value| e.get("jitter").and_then(|j| j.as_bool()) == Some(true);
+                let spread = if entries.iter().any(jittered) { JITTER.len() as u64 } else { 1 };
+                for e in entries {
+                    let mut tree = set.parse_tree(&name, role, e, kind, state, poplar, larch)?;
+                    if !jittered(e) {
+                        tree.weight *= spread;
+                        set.trees.push(tree);
+                        continue;
+                    }
+                    let base = tree.grade.unwrap_or(match (kind, state) {
+                        (Kind::Conifer, _) => GRADE_CONIFER,
+                        (_, TreeState::Bare) => GRADE_BARE_TREE,
+                        _ => GRADE_BROADLEAF,
+                    });
+                    for (i, (gain, hue)) in JITTER.iter().enumerate() {
+                        let mut copy = tree.clone();
+                        copy.grade = Some([0, 1, 2].map(|k| base[k] * gain * hue[k]));
+                        copy.variant = format!("{}j{i}", tree.variant);
+                        set.trees.push(copy);
+                    }
                 }
             }
         }
@@ -2506,7 +2537,7 @@ impl TreeSet {
             .transpose()?
             .unwrap_or(default);
         for key in o.keys() {
-            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant"].contains(&key.as_str()) {
+            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant", "jitter"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
@@ -2730,7 +2761,8 @@ impl TreeSet {
                 TreeState::Half => (TS_HALF_KEEP, 0.6),
                 TreeState::Bare => (TS_BARE_KEEP, 1.),
             };
-            let mut p = thinned(crowned(p, e.kind == Kind::Broadleaf), keep, twigs);
+            let light = if e.kind == Kind::Conifer { CONIFER_LIGHT } else { CROWN_LIGHT };
+            let mut p = thinned(crowned_lit(p, e.kind == Kind::Broadleaf, light), keep, twigs);
             if e.state == TreeState::Bare {
                 let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
                 airy(&mut p.atlas.2, w, h, AIRY_KEEP);

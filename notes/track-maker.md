@@ -219,6 +219,7 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   model, turn and +-5 % width hashed from its position; height the LiDAR's, width the crown's within 0.7-1.4 of the
   model's; it stands on the stage's `ground` (bridges and fit included). Checked only on synthetic placements (208 along
   km 7.8-8.8: all drawn, 1664 triangles); no real LiDAR tile yet. Photographs unlit (brightness 1): look unverified in the game.
+- Conifer depth and jitter (2026-11-29, tree-set): conifers take `CONIFER_LIGHT` (1.3 top, 0.65 bottom, 0.7 inner) on their cards, a dark interior with lit tips (the video's spruce walls; pale blue-green before). Manifest `"jitter": true` on a tree entry expands it into three copies (gain 0.9/1/1.1, hue +-3 %, variant `j0..j2`, weight shares kept by scaling the role's other weights), so neighbours of one palette differ. Chevron's spruce grades were x0.5, sat 0.5 (pieces 7.2-7.5, 2.7-3.0); collision, driveline, pacenotes, spawn identical, the near-model instance count moves (more variants).
 - Road texture (`road`, `--road-texture DIR`; without it the flat grey, output byte-identical): CC0 Poly Haven `asphalt_02` 1k diffuse (grey, cracked; kept
   local in `rerbr-tracks/assets/polyhaven/asphalt_02` with SOURCE.json). The ribbon's u runs once over its width, v every median road width (3-7 m) so the photo keeps
   its proportions. The texture's mean is set per channel to the ortho's road colour x 0.65 (damp November; ortho is summer and sunlit): grey-only pixels
