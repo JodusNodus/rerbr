@@ -504,7 +504,7 @@ pub fn thinned(mut p: Prototype, keep: f32, twigs: f32) -> Prototype {
 /// bare grade and the haze): where a view's covered texels fill over [`AIRY_FILL`] of their bounding box, the crown above the
 /// trunk's lower [`AIRY_TRUNK`] keeps `keep` of its texels in tufts ([`kept`]) and the middle column (trunk and limbs) stays.
 fn airy(rgba: &mut [u8], w: usize, view: usize, keep: f32) {
-    if view == 0 || w % view != 0 {
+    if view == 0 || !w.is_multiple_of(view) {
         return;
     }
     for v in 0..w / view {
