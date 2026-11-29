@@ -135,6 +135,9 @@ const OVERLAP: f64 = 1.3;
 /// Metres a section may stand off the hedge's line, either side.
 const STAGGER: f64 = 0.12;
 const OVERLAP_JITTER: f64 = 0.06;
+/// How far (share of its height) a row's top wanders along it over about 9 m, and the share of sections left out as gaps.
+const WANDER: f64 = 0.12;
+const GAP_SHARE: f64 = 0.025;
 
 /// Points this close (m) belong to one hedge: a row's shrubs stand a metre to the 2 m grid apart.
 const LINK: f64 = 2.3;
@@ -547,11 +550,20 @@ impl HedgeSet {
             // The last section takes whatever is left once it is under 1.5 times a section; a short tail is stretched.
             let step = if remaining < section.length * 1.5 { remaining } else { section.length };
             let (centre, heading) = at(s + step / 2.);
+            // An occasional gap (a gateway, a dead stretch): a section left out, never at either end of the row.
+            let gap = s > 0. && remaining > step * 1.5 && crate::wear::hash(bits, 7000 + index) < GAP_SHARE;
+            if gap {
+                s += step;
+                index += 1;
+                continue;
+            }
             if let Some(z) = ground(centre[0], centre[1]) {
                 // A clipped top is never dead level: each section differs a few percent in height. Each reaches past its
                 // stretch so neighbours overlap and no seam shows between them.
                 let own = ((hash(centre[0], centre[1]) >> 24) & 0xFFFF) as f64 / 65_536.;
-                let size = (height_at(s + step / 2.) / section.height * (1. + OVERLAP_JITTER * (own - 0.5) * 2.))
+                // The top wanders along the row: the hedge is cut higher here, left to grow there.
+                let wander = 1. + WANDER * (crate::wear::noise(bits, (s + step / 2.) / 9.) * 2. - 1.);
+                let size = (height_at(s + step / 2.) / section.height * wander * (1. + OVERLAP_JITTER * (own - 0.5) * 2.))
                     .clamp(MIN_SIZE, MAX_SIZE);
                 // ... and stands a few centimetres in or out of the line, so the front is not one plane.
                 let off = STAGGER * (((hash(centre[1], centre[0]) >> 24) & 0xFFFF) as f64 / 65_536. - 0.5) * 2.;
