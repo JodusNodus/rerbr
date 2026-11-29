@@ -477,7 +477,9 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
             let patch = noise(73, u * 3., f64::from(y) / 64., 1 << 20, i64::from(H / 64));
             let toward = smooth(0.0, 0.3, u);
             let moss = smooth(0.35, 0.85, u) * (0.4 + 0.6 * patch);
-            let k = 0.7 + 0.6 * b;
+            // Under crowns the carpet beside the road is lit leaves: the shoulder is lighter and leafier there.
+            let lit = 1. + 0.9 * f64::from(litter.min(1.));
+            let k = (0.7 + 0.6 * b) * lit;
             // Soil, going olive outward where the verge's grass roots show through.
             let olive = [0.075, 0.085, 0.04];
             let mut c: [f64; 3] = std::array::from_fn(|i| {
@@ -509,12 +511,12 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
                 let size = 3.5 + 3. * rnd(79, cx, cy);
                 let tilt = rnd(80, cx, cy) * TAU;
                 let (ax, ay) = (lx * tilt.cos() + ly * tilt.sin(), -lx * tilt.sin() + ly * tilt.cos());
-                if rnd(81, cx, cy) < f64::from(litter) * (0.1 + 0.5 * smooth(0.1, 0.7, u))
+                if rnd(81, cx, cy) < f64::from(litter.min(1.)) * (0.2 + 0.9 * smooth(0.05, 0.6, u))
                     && (ax / size).powi(2) + (ay / (size * 0.55)).powi(2) < 1.
                 {
                     let l = leaf(rnd(82, cx, cy));
                     let shade = 0.8 + 0.4 * rnd(83, cx + 7, cy);
-                    c = l.map(|v| v * shade);
+                    c = l.map(|v| v * shade * lit);
                 }
             }
             // Ragged, dithered cut-off; a floor keeps partial texels in the majority (see `dirt_texture`).
