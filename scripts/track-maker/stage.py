@@ -7,7 +7,7 @@
 Paths in stage.json are relative to STAGE_DIR; an optional input whose file is missing is left out (a note on stderr).
 Asset folders come from the environment: RBR_POLYHAVEN (default ~/rerbr-tracks/assets/polyhaven; tree models, ground
 detail and the road texture's folder) and RBR_WOODS_DETAIL (default ~/rerbr-tracks/assets/polyhaven-ground-look),
-RBR_SURF_GROUND (default ~/rerbr-tracks/assets/surf-ground) and RBR_SURF_WOODS (default ~/rerbr-tracks/assets/surf-woods).
+RBR_SURF_GROUND (default ~/rerbr-tracks/assets/surf-ground) and RBR_SURF_WOODS (default ~/rerbr-tracks/assets/surf-woods-2).
 """
 import json, os, sys
 
@@ -28,7 +28,7 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
     polyhaven = os.environ.get("RBR_POLYHAVEN", f"{HOME}/rerbr-tracks/assets/polyhaven")
     woods = os.environ.get("RBR_WOODS_DETAIL", f"{HOME}/rerbr-tracks/assets/polyhaven-ground-look")
     surf_ground = os.environ.get("RBR_SURF_GROUND", f"{HOME}/rerbr-tracks/assets/surf-ground")
-    surf_woods = os.environ.get("RBR_SURF_WOODS", f"{HOME}/rerbr-tracks/assets/surf-woods")
+    surf_woods = os.environ.get("RBR_SURF_WOODS", f"{HOME}/rerbr-tracks/assets/surf-woods-2")
     ground_class = os.environ.get("RBR_GROUND_CLASS", f"{HOME}/rerbr-tracks/assets/ground-class")
     out = ["--route", path(d, s["route"]), "--cache", path(d, s.get("cache", "cache")), "--name", s["name"], "--replace"]
     lo, hi = piece or (s["from"], s["to"])

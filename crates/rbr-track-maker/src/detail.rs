@@ -19,6 +19,13 @@ const FACE: (&str, f64) = ("rock_face_04", 1.5);
 /// mud-grass on the verge, dense leaf litter under the crowns, dark schist on the LiDAR's rock faces, rubble stone
 /// on house walls and bridge decks, dark mossy stone on free-standing walls, slate courses on roofs, weathered
 /// render and timber boarding by style, gravel on the unpaved track strips.
+const S_BANK: (&str, f64) = ("bank_soil", 2.5);
+/// The surf pack's woods photos when it holds `bank_soil` (`surf-woods-2`): coloured gains (leaf litter, bank soil and
+/// moss, schist), tiling over these metres (litter, face), with the gains' strength and the share of the photo's own
+/// colour they keep.
+const CHROMA_LITTER: (f64, f32, f32) = (1.875, 1.5, 0.8);
+const CHROMA_FACE: (f64, f32, f32) = (2.5, 1.4, 0.5);
+const CHROMA_BANK: (f32, f32) = (1.4, 0.9);
 const S_GRASS: (&str, f64) = ("mud_grass", 2.5);
 const S_LITTER: (&str, f64) = ("leaf_litter", 1.25);
 const S_FACE: (&str, f64) = ("rock_schist", 1.5);
@@ -65,6 +72,12 @@ impl Pack<'_> {
             (self.pick(surf, woods, S_LITTER.0, LITTER.0), LITTER.1),
             (self.pick(surf, woods, S_FACE.0, FACE.0), FACE.1),
         ])
+    }
+
+    /// The woods' soil-and-moss bank photo, `None` without a surf pack holding `bank_soil`.
+    pub fn bank_photo(&self) -> Option<std::path::PathBuf> {
+        let bank = self.surf_woods?.join(S_BANK.0);
+        bank.is_dir().then_some(bank)
     }
 
     /// The house and bridge-deck photos (stone, brick, slate, metal) for `surfaces_at`.
@@ -120,11 +133,21 @@ const STRENGTH: f32 = 1.4;
 /// The faces' slope, degrees, between which the rock takes over from the grass.
 const BANK: (f64, f64) = (30., 50.);
 
+/// The metres the litter and face photos tile over (the rock's without the woods' photos).
+fn woods_metres(names: &Names) -> (f64, f64) {
+    match (&names.woods, &names.bank) {
+        (Some(_), Some(_)) => (CHROMA_LITTER.0, CHROMA_FACE.0),
+        (Some(_), None) => (LITTER.1, FACE.1),
+        _ => (ROCK.1, ROCK.1),
+    }
+}
+
 /// The two detail textures as DDS files.
 pub struct Detail {
     grass: Vec<u8>,
     rock: Vec<u8>,
     woods: Option<(Vec<u8>, Vec<u8>)>,
+    bank: Option<Vec<u8>>,
 }
 
 /// Their names in the stage's textures.
@@ -132,6 +155,7 @@ pub struct Names {
     grass: String,
     rock: String,
     woods: Option<(String, String)>,
+    bank: Option<String>,
 }
 
 /// The photo's luminance over its mean as a grey of mean 0.5 (the layer's magic of 2 restores 1), a DXT1.
@@ -158,12 +182,22 @@ pub fn load(dir: &Path, woods: Option<&Path>) -> Result<Detail, String> {
 
 /// The detail textures from a [`Pack`]: the surf packs' photos where they hold them, else the base packs'.
 pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
-    let woods = match pack.woods_pair() {
-        Some([(litter, _), (face, _)]) => Some((gain_texture(&litter)?, gain_texture(&face)?)),
-        None => None,
+    let bank = pack.bank_photo();
+    let woods = match (pack.woods_pair(), &bank) {
+        (Some([(litter, _), (face, _)]), Some(bank)) => Some((
+            class_gain(&litter, CHROMA_LITTER.1, CHROMA_LITTER.2)?,
+            class_gain(&face, CHROMA_FACE.1, CHROMA_FACE.2)?,
+            Some(class_gain(bank, CHROMA_BANK.0, CHROMA_BANK.1)?),
+        )),
+        (Some([(litter, _), (face, _)]), None) => Some((gain_texture(&litter)?, gain_texture(&face)?, None)),
+        (None, _) => None,
     };
     let [(grass, _), (rock, _)] = pack.ground_pair();
-    Ok(Detail { grass: gain_texture(&grass)?, rock: gain_texture(&rock)?, woods })
+    let (woods, bank) = match woods {
+        Some((litter, face, bank)) => (Some((litter, face)), bank),
+        None => (None, None),
+    };
+    Ok(Detail { grass: gain_texture(&grass)?, rock: gain_texture(&rock)?, woods, bank })
 }
 
 impl Detail {
@@ -172,7 +206,16 @@ impl Detail {
             Some((litter, face)) => Some((bank.put(litter.clone(), "dds")?, bank.put(face.clone(), "dds")?)),
             None => None,
         };
-        Ok(Names { grass: bank.put(self.grass.clone(), "dds")?, rock: bank.put(self.rock.clone(), "dds")?, woods })
+        let soil = match &self.bank {
+            Some(soil) => Some(bank.put(soil.clone(), "dds")?),
+            None => None,
+        };
+        Ok(Names { grass: bank.put(self.grass.clone(), "dds")?, rock: bank.put(self.rock.clone(), "dds")?, woods, bank: soil })
+    }
+
+    /// Whether the woods' bank photo is loaded (steep wooded ground takes it from the litter).
+    pub fn has_bank(&self) -> bool {
+        self.bank.is_some()
     }
 
     /// Whether the woods' photos are loaded (litter weights are asked for only then).
@@ -186,7 +229,7 @@ pub fn layers(diffuse: &str, names: &Names) -> Layers {
     let rate = |m: f64| [(1. / m) as f32; 2];
     // Without the woods' photos the third and fourth layers repeat the rock (weight 0).
     let (litter, face) = names.woods.clone().unwrap_or_else(|| (names.rock.clone(), names.rock.clone()));
-    let (litter_m, face_m) = if names.woods.is_some() { (LITTER.1, FACE.1) } else { (ROCK.1, ROCK.1) };
+    let (litter_m, face_m) = woods_metres(names);
     Layers {
         diffuse: diffuse.to_owned(),
         mask: String::new(),
@@ -234,6 +277,16 @@ fn rock_share(cos: f64) -> f64 {
     let t = ((slope - BANK.0) / (BANK.1 - BANK.0)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
+
+/// The share of bank soil on wooded ground of that slope's cosine: from [`SOIL`].0 to .1 degrees.
+fn bank_share(cos: f64) -> f64 {
+    let slope = cos.abs().clamp(0., 1.).acos().to_degrees();
+    let t = ((slope - SOIL.0) / (SOIL.1 - SOIL.0)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// The wooded ground's slopes, degrees, between which bank soil replaces the leaf litter.
+const SOIL: (f64, f64) = (12., 30.);
 
 /// A face the LiDAR shows as rock takes the rock whatever its slope here (the terrain is smoother than the cutting)
 /// once it is at least this steep, degrees.
@@ -302,7 +355,9 @@ const CLASS_PHOTOS: [(&str, f32, f32, f64); crate::landclass::OPEN] = [
     ("yard", 2.4, 0.6, 1.25),
 ];
 /// Pool entries after the open classes: litter, rock, face.
-pub const POOL: usize = crate::landclass::OPEN + 3;
+pub const POOL: usize = crate::landclass::OPEN + 4;
+/// The pool entry of the woods' soil-and-moss banks.
+pub const SOIL_BANK: usize = crate::landclass::OPEN + 3;
 
 /// The pool's textures by name and the metres each tiles over: the five land classes, then litter, rock and face.
 pub struct Pool {
@@ -310,6 +365,8 @@ pub struct Pool {
     pub metres: [f64; POOL],
     /// Whether the litter and face photos are the woods', else they stand for the rock.
     pub woods: bool,
+    /// Whether the woods' banks have their own photo (`bank_soil`), else the bank entry stands for the litter.
+    pub bank: bool,
 }
 
 impl Pool {
@@ -323,9 +380,16 @@ impl Pool {
         }
         let (litter, face) = names.woods.clone().unwrap_or_else(|| (names.rock.clone(), names.rock.clone()));
         let woods = names.woods.is_some();
-        list.extend([litter, names.rock.clone(), face]);
-        metres.extend([if woods { LITTER.1 } else { ROCK.1 }, ROCK.1, if woods { FACE.1 } else { ROCK.1 }]);
-        Ok(Pool { names: list.try_into().map_err(|_| "pool")?, metres: metres.try_into().map_err(|_| "pool")?, woods })
+        let (litter_m, face_m) = woods_metres(names);
+        list.extend([litter.clone(), names.rock.clone(), face, names.bank.clone().unwrap_or(litter)]);
+        let bank_m = if names.bank.is_some() { S_BANK.1 } else { litter_m };
+        metres.extend([litter_m, ROCK.1, face_m, bank_m]);
+        Ok(Pool {
+            names: list.try_into().map_err(|_| "pool")?,
+            metres: metres.try_into().map_err(|_| "pool")?,
+            woods,
+            bank: names.bank.is_some(),
+        })
     }
 
     /// The layers of a tile over `diffuse` whose four slots hold these pool entries.
@@ -357,6 +421,7 @@ pub fn class_corners(
     rock: f64,
     litter: [f64; 3],
     open: [[f32; crate::landclass::OPEN]; 3],
+    bank: bool,
 ) -> ClassCorners {
     let uv = corners(t, origin, rock, 0.).uv;
     let n = t.normal();
@@ -366,7 +431,10 @@ pub fn class_corners(
     let shares = std::array::from_fn(|k| {
         let w1 = litter[k] * (1. - face);
         let w0 = share * (1. - face);
-        let p_litter = (1. - face) * w1;
+        // Under the crowns the litter gives way to the soil-and-moss bank as the ground steepens.
+        let soil = if bank { bank_share(n[2]) } else { 0. };
+        let p_litter = (1. - face) * w1 * (1. - soil);
+        let p_bank = (1. - face) * w1 * soil;
         let p_rock = (1. - face) * (1. - w1) * w0;
         let p_open = ((1. - face) * (1. - w1) * (1. - w0)) as f32;
         let mut p = [0f32; POOL];
@@ -376,6 +444,7 @@ pub fn class_corners(
         p[crate::landclass::OPEN] = p_litter as f32;
         p[crate::landclass::OPEN + 1] = p_rock as f32;
         p[crate::landclass::OPEN + 2] = face as f32;
+        p[SOIL_BANK] = p_bank as f32;
         p
     });
     ClassCorners { uv, shares }
@@ -386,6 +455,7 @@ pub fn class_corners(
 pub fn slots(tally: &[f32; POOL]) -> [usize; 4] {
     let total: f32 = tally.iter().sum::<f32>().max(1e-6);
     let mut chosen: Vec<usize> = (crate::landclass::OPEN..POOL).filter(|&c| tally[c] > 0.03 * total).collect();
+    chosen.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
     let mut open: Vec<usize> = (0..crate::landclass::OPEN).filter(|&c| tally[c] > 0.).collect();
     open.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
     // The structural classes keep their slot; a tile of many classes drops the smallest open ones.
@@ -428,12 +498,12 @@ mod tests {
     #[test]
     fn slots_keep_structure_and_the_biggest_open_class() {
         // meadow 5, plough 3, yard 1, lawn 0.5, rock 2 (litter 0)
-        let t = [5., 0., 3., 0.5, 1., 0., 2., 0.];
+        let t = [5., 0., 3., 0.5, 1., 0., 2., 0., 0.];
         let s = slots(&t);
         assert_eq!(s[0], 0);
         assert!(s.contains(&6) && s.contains(&2));
         // Weights sum back: the shares of the chosen slots plus the leftover to the first.
-        let w = class_weights(&[0.5, 0., 0.2, 0., 0., 0., 0.3, 0.], s);
+        let w = class_weights(&[0.5, 0., 0.2, 0., 0., 0., 0.3, 0., 0.], s);
         assert!(w.iter().any(|&v| v > 0));
     }
 

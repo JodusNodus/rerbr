@@ -13,14 +13,18 @@ const REACH: f64 = 9.;
 /// Distance (m) from the edge to which the coverage is full, then fading to nothing at [`REACH`].
 const FULL: f64 = 3.;
 /// Largest share of the ground the leaves cover.
-const COVER: f64 = 0.4;
+const COVER: f64 = 0.5;
+/// The verge strip beside the asphalt (the first [`STRIP`] metres, fading over the next) is leaf-covered to this share:
+/// the photo shows it as bright grass-green, the video's wooded verges as leaves.
+const STRIP_COVER: f64 = 0.8;
+const STRIP: f64 = 0.8;
 /// Luminance (of 255) of a leaf in the photo and the spread of the mottle around it.
-const LUMA: f32 = 16.;
+const LUMA: f32 = 34.;
 const SPREAD: f32 = 0.45;
 /// Leaf colours as multiples of the luminance: copper, brown. The first cut (1.5/0.95/0.2, 1.3/0.9/0.3 at cover 0.8) read as
 /// uniform orange-red clay on the banks in compare-13; the video's carpet is R/G about 1.3, B/G 0.55, patchy.
-const COPPER: [f32; 3] = [1.2, 1.0, 0.4];
-const BROWN: [f32; 3] = [1.1, 0.95, 0.45];
+const COPPER: [f32; 3] = [1.4, 0.92, 0.4];
+const BROWN: [f32; 3] = [1.2, 0.88, 0.5];
 
 fn hash(mut x: u64) -> f64 {
     x ^= x >> 33;
@@ -51,11 +55,27 @@ fn noise(seed: u64, e: f64, n: f64, freq: f64) -> f64 {
 fn cover(d: f64) -> f64 {
     let fade = ((REACH - d) / (REACH - FULL)).clamp(0., 1.);
     let inside = ((d + NEAR) / (NEAR + 0.3)).clamp(0., 1.);
-    COVER * fade * fade * (3. - 2. * fade) * (0.5 + 0.5 * inside)
+    let strip = STRIP_COVER * (1. - ((d - STRIP) / 1.2).clamp(0., 1.));
+    (COVER * fade * fade * (3. - 2. * fade)).max(strip) * (0.5 + 0.5 * inside)
 }
 
+/// Slopes (degrees) over which the leaves give way to the bank paint: on a steep face the top-down picture is stretched
+/// along the slope, so the leaves' crisp patches would smear into streaks ([`crate::bank`] paints a smooth soil and moss
+/// there, the detail layers carry the leaves).
+const BANK: (f64, f64) = (10., 24.);
+
 /// Paints the leaves into the `w` x `h` picture of the square `side` metres from `corner` (rows from the north).
-pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stations: &[Station], wood: Option<&[f32]>) {
+#[allow(clippy::too_many_arguments)]
+pub fn paint(
+    rgba: &mut [u8],
+    w: u32,
+    h: u32,
+    corner: [f64; 2],
+    side: f64,
+    stations: &[Station],
+    wood: Option<&[f32]>,
+    ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+) {
     let Some(wood) = wood else { return };
     let per_pixel = side / f64::from(w);
     let top = corner[1] + side;
@@ -95,7 +115,12 @@ pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stati
         let (e, n) = (corner[0] + (f64::from(px) + 0.5) * per_pixel, top - (f64::from(py) + 0.5) * per_pixel);
         // Patches (a few metres), leaf drifts (about a metre), single leaves (10 cm).
         let m = 0.45 * noise(1, e, n, 0.35) + 0.35 * noise(2, e, n, 1.3) + 0.2 * noise(3, e, n, 7.);
-        let share = cover(d) * wd;
+        let slope = match (ground(e + 1., n), ground(e - 1., n), ground(e, n + 1.), ground(e, n - 1.)) {
+            (Some(a), Some(b), Some(c), Some(d)) => ((a - b).hypot(c - d) / 2.).atan().to_degrees(),
+            _ => 0.,
+        };
+        let on_bank = ((slope - BANK.0) / (BANK.1 - BANK.0)).clamp(0., 1.);
+        let share = cover(d) * wd * (1. - on_bank * on_bank * (3. - 2. * on_bank));
         // Leaves where the mottle is above its threshold; the threshold rises as the coverage falls.
         let k = ((m - (1. - share)) / 0.08 + 0.5).clamp(0., 1.) as f32;
         if k <= 0. {
@@ -124,14 +149,14 @@ mod tests {
         let grey = [30u8, 38, 24, 255];
         let mut rgba = grey.repeat((w * h) as usize);
         let wood = vec![1f32; (w * h) as usize];
-        paint(&mut rgba, w, h, [0., 0.], 100., &crate::verge::stations(&road, &shift), Some(&wood));
+        paint(&mut rgba, w, h, [0., 0.], 100., &crate::verge::stations(&road, &shift), Some(&wood), &|_, _| Some(0.));
         let px = |e: usize, n: f64| {
             let at = ((100. - n) as usize * w as usize + e) * 4;
             [rgba[at], rgba[at + 1], rgba[at + 2]]
         };
         // Within 2 m of the edge (n 53-55): copper pixels exist and not all pixels are the same.
         let near: Vec<[u8; 3]> = (0..100).flat_map(|e| [54., 54.5].map(|n| px(e, n))).collect();
-        let leaves = near.iter().filter(|c| c[1] < 30 && c[0] > c[1] / 2).count();
+        let leaves = near.iter().filter(|c| c[0] > c[1]).count();
         assert!(leaves > 15, "{leaves}");
         assert!(near.iter().map(|c| c[0]).max() != near.iter().map(|c| c[0]).filter(|&r| r > 0).min());
         // The road's middle and 20 m out are untouched.
@@ -146,6 +171,7 @@ mod tests {
             100.,
             &crate::verge::stations(&road, &shift),
             Some(&vec![0f32; (w * h) as usize]),
+            &|_, _| Some(0.),
         );
         assert!(open.chunks(4).all(|p| p[..3] == [30, 38, 24]));
     }

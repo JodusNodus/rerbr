@@ -3,14 +3,20 @@
 //! (November). Each pixel within [`INNER`] of a crown's radius goes towards [`LITTER`] times its own (clamped)
 //! luminance, fading out to [`OUTER`] of it. Shrubs are left alone (hedges stand on the verge).
 use crate::trees::{Kind, TreePlacement};
+use crate::rock::noise;
 use std::collections::HashMap;
 
 /// Fractions of the crown radius: full litter within the first, none past the second.
 const INNER: f64 = 0.7;
 const OUTER: f64 = 1.15;
 /// The litter's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255).
-const LITTER: [f32; 3] = [1.12, 0.92, 0.6];
-const LUMA: (f32, f32) = (46., 76.);
+/// The floor is brown beech and oak litter ([`LITTER`]) with orange drifts ([`ORANGE`]) and patches of moss and green
+/// ([`MOSS`]) over metres (world noise, so tiles agree), as the video's November floors are; the photos of the detail layers
+/// (`leaf_litter`) carry the leaves themselves.
+const LITTER: [f32; 3] = [1.18, 0.88, 0.52];
+const ORANGE: [f32; 3] = [1.38, 0.9, 0.38];
+const MOSS: [f32; 3] = [0.82, 1.0, 0.5];
+const LUMA: (f32, f32) = (52., 84.);
 /// How much of the way to the litter a pixel goes under a crown.
 const STRENGTH: f32 = 0.85;
 /// Bucket size (m) of the crowns' index.
@@ -19,6 +25,21 @@ const CELL: f64 = 32.;
 /// pasture keeps its grass, as the video's do.
 const NEIGHBOURS: usize = 3;
 const STAND: f64 = 12.;
+
+fn smooth(t: f64) -> f32 {
+    let t = t.clamp(0., 1.) as f32;
+    t * t * (3. - 2. * t)
+}
+
+/// The litter's colour (multiples of luminance) at world metres `(e, n)`: brown, orange drifts of 4-9 m, moss patches of 3-6 m.
+pub(crate) fn floor_hue(e: f64, n: f64) -> [f32; 3] {
+    let orange = smooth(f64::from(0.65 * noise(e, n, 8., 21) + 0.35 * noise(e, n, 3., 22) - 0.42) / 0.3);
+    let moss = 0.8 * smooth(f64::from(0.6 * noise(e, n, 6., 23) + 0.4 * noise(e, n, 2.5, 24) - 0.6) / 0.15);
+    std::array::from_fn(|c| {
+        let leaf = LITTER[c] + (ORANGE[c] - LITTER[c]) * orange;
+        leaf + (MOSS[c] - leaf) * moss
+    })
+}
 
 /// A crown: its centre and radius.
 type Crown = ([f64; 2], f64);
@@ -129,14 +150,20 @@ impl Crowns {
     /// Paints the litter into the `w` x `h` picture of the square `side` metres from `corner` (rows from the north).
     pub fn paint(&self, rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64) {
         let Some(weight) = self.weights(w, h, corner, side, 0.) else { return };
-        for (p, &k) in rgba.chunks_exact_mut(4).zip(&weight) {
+        let per_pixel = side / f64::from(w);
+        for (idx, (p, &k)) in rgba.chunks_exact_mut(4).zip(&weight).enumerate() {
             if k <= 0. {
                 continue;
             }
+            let (e, n) = (
+                corner[0] + ((idx as u32 % w) as f64 + 0.5) * per_pixel,
+                corner[1] + side - ((idx as u32 / w) as f64 + 0.5) * per_pixel,
+            );
+            let hue = floor_hue(e, n);
             let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
             let luma = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(LUMA.0, LUMA.1);
             for i in 0..3 {
-                p[i] = (c[i] + (LITTER[i] * luma - c[i]) * k * STRENGTH).round().clamp(0., 255.) as u8;
+                p[i] = (c[i] + (hue[i] * luma - c[i]) * k * STRENGTH).round().clamp(0., 255.) as u8;
             }
         }
     }

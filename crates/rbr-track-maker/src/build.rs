@@ -1982,7 +1982,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             _ => 0.,
         });
         let open = t.pos.map(|p| map.shares(p[0], p[1]));
-        detail::class_corners(t, detail_origin, rock, litter, open)
+        detail::class_corners(t, detail_origin, rock, litter, open, detail.as_ref().is_some_and(|d| d.has_bank()))
     };
     if let (Some(strip), Some((image, _))) = (&class_strip, input.ground_image) {
         let size = rings(options.near_per_pixel)[0].0;
@@ -2326,7 +2326,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                         rock::paint(&mut rgba, w, corner, side, rock, input.ground);
                     }
                     verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
-                    leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
+                    leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref(), input.ground);
                     if let Some(meadow) = meadow.as_mut() {
                         let own = tile_square(*ring, options.near_per_pixel, *cell);
                         meadow.paint(
