@@ -1938,6 +1938,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 ground: input.bare.unwrap_or(input.ground),
                 clear: &|e, n| clearance(&road_line, &shift_line, e, n),
                 crowns: &crowns,
+                trees: placements,
             },
         )
     });
@@ -3011,7 +3012,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let n = propmodel::write(&m.pieces, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
         drawn_triangles += n;
         control.say(&format!("bank props: {} placed: {n} triangles", m.placed));
-        for kind in [0, 2, 3, 4] {
+        for kind in 0..4 {
             let at: Vec<String> =
                 m.marks.iter().filter(|k| k.0 == kind).take(6).map(|k| format!("{:.1},{:.1},{:.1}", k.1[0] - origin[0], k.1[1] - origin[1], k.1[2])).collect();
             control.say(&format!("bank props kind {kind} ({} of them) at {}", m.marks.iter().filter(|k| k.0 == kind).count(), at.join(" ")));
