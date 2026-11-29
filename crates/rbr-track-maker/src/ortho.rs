@@ -259,7 +259,7 @@ fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
         .collect();
     let [r, g, b] = [0, 1, 2].map(|k| box_blur(&plane(k), side, CALM_RADIUS));
     let lb = box_blur(&luma, side, CALM_RADIUS);
-    let wb = box_blur(wood, side, CALM_RADIUS);
+    let wb: Vec<f32> = box_blur(wood, side, CALM_RADIUS + 1).into_iter().map(|w| ramp(w, 0.2, 0.7)).collect();
     for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
         let bl = (0.2126 * r[i] + 0.7152 * g[i] + 0.0722 * b[i]).max(1.);
         let ratio = [r[i] / bl, g[i] / bl, b[i] / bl];
@@ -269,7 +269,7 @@ fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
             let field = PASTURE_FAR[k] + (PLOUGH[k] - PASTURE_FAR[k]) * brown;
             pal[k] = field + (FOREST[k] - field) * wb[i];
         }
-        let l = (lb[i] + CALM_DETAIL * (luma[i] - lb[i])).max(0.);
+        let l = (lb[i] + CALM_DETAIL * (luma[i] - lb[i])).max(0.) * (1. - (1. - WOOD_DARK) * wb[i]);
         for k in 0..3 {
             let q = ratio[k] + (pal[k] - ratio[k]) * CALM_FLAT;
             p[k] = (q * l).round().clamp(0., 255.) as u8;
@@ -280,6 +280,8 @@ fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
 const CALM_RADIUS: usize = 3;
 const CALM_FLAT: f32 = 0.75;
 const CALM_DETAIL: f32 = 0.35;
+/// A wood's luminance factor at full weight: the video's woods are the darkest thing on a valley side.
+const WOOD_DARK: f32 = 0.7;
 const PASTURE_FAR: [f32; 3] = [0.88, 1.09, 0.6];
 const PLOUGH: [f32; 3] = [1.2, 0.95, 0.65];
 
