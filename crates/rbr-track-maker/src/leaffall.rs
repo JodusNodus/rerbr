@@ -16,15 +16,18 @@ const FULL: f64 = 3.;
 const COVER: f64 = 0.5;
 /// The verge strip beside the asphalt (the first [`STRIP`] metres, fading over the next) is leaf-covered to this share:
 /// the photo shows it as bright grass-green, the video's wooded verges as leaves.
-const STRIP_COVER: f64 = 0.8;
+const STRIP_COVER: f64 = 0.55;
 const STRIP: f64 = 0.8;
 /// Luminance (of 255) of a leaf in the photo and the spread of the mottle around it.
-const LUMA: f32 = 34.;
+const LUMA: f32 = 30.;
 const SPREAD: f32 = 0.45;
 /// Leaf colours as multiples of the luminance: copper, brown. The first cut (1.5/0.95/0.2, 1.3/0.9/0.3 at cover 0.8) read as
 /// uniform orange-red clay on the banks in compare-13; the video's carpet is R/G about 1.3, B/G 0.55, patchy.
-const COPPER: [f32; 3] = [1.4, 0.92, 0.4];
-const BROWN: [f32; 3] = [1.2, 0.88, 0.5];
+const COPPER: [f32; 3] = [1.2, 0.93, 0.55];
+const BROWN: [f32; 3] = [1.02, 0.9, 0.62];
+/// The strip and the drifts only lie under a real wood: the crowns' weight is passed through this ramp, so the soft
+/// edge of a lone tree's or a village row's crown (weight under the first, a verge in the open) leaves none.
+const WOOD: (f64, f64) = (0.45, 0.9);
 
 fn hash(mut x: u64) -> f64 {
     x ^= x >> 33;
@@ -120,6 +123,7 @@ pub fn paint(
             _ => 0.,
         };
         let on_bank = ((slope - BANK.0) / (BANK.1 - BANK.0)).clamp(0., 1.);
+        let wd = ((wd - WOOD.0) / (WOOD.1 - WOOD.0)).clamp(0., 1.);
         let share = cover(d) * wd * (1. - on_bank * on_bank * (3. - 2. * on_bank));
         // Leaves where the mottle is above its threshold; the threshold rises as the coverage falls.
         let k = ((m - (1. - share)) / 0.08 + 0.5).clamp(0., 1.) as f32;

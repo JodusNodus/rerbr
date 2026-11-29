@@ -16,6 +16,7 @@
 //! - `bridge`: decks over the dips a bare-earth terrain leaves where bridges were;
 //! - `osm`, `buildings`: OSM footprints (Overpass, cached) given heights and roofs from the LiDAR, drawn as walls and a roof;
 //! - `deck`: a bridge's slab and parapets, drawn open underneath, the parapets colliding;
+//! - `cracks`: drawn-only fillers for the ground's T-junction cracks;
 //! - `build`: one stretch of road and its ground to a BTB stage folder;
 //! - `cli`: the `rbr-track-maker` executable.
 pub mod authoring;
@@ -29,6 +30,7 @@ pub mod build;
 pub mod buildings;
 pub mod cli;
 pub mod cover;
+pub mod cracks;
 pub mod deck;
 pub mod dem;
 pub mod detail;
