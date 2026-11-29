@@ -12,7 +12,7 @@ pub const PICTURE: (usize, usize) = (2048, 1024);
 const PROFILE: [(f32, f32); 6] = [(1.0, 0.0), (1.0, 0.45), (1.0, 0.86), (0.88, 0.95), (0.55, 0.995), (0.0, 1.0)];
 const NORMALS: [(f32, f32); 6] = [(1., 0.), (1., 0.05), (1., 0.1), (0.7, 0.7), (0.3, 0.95), (0., 1.)];
 /// Body stations a metre, and a cap's rounding: how far it reaches (m), the shares of its length where stations stand.
-const PER_METRE: f32 = 3.;
+const PER_METRE: f32 = 2.5;
 const CAP_LENGTH: f32 = 0.9;
 const CAP_STEPS: [f32; 5] = [0.3, 0.6, 0.82, 0.94, 1.];
 /// Share of the depth left at the end of a plain section (sections overlap, so bends round off).
@@ -221,18 +221,18 @@ fn life(p: &mut SourcePart, seed: u64, length: f32, height: f32, depth: f32, sta
             tri(p, [[tip[0] - 0.012, tip[1] - 0.02, tip[2]], [tip[0] + 0.012, tip[1] - 0.02, tip[2]], c], Swatch::Leaf);
         }
     }
-    // Grass at the foot: tufts of three blades, both faces, every 0.3 m or so.
-    let tufts = (length * 3.) as u64;
+    // Grass at the foot: tufts of two blades, both faces, every 0.5 m or so.
+    let tufts = (length * 2.) as u64;
     for side in [-1f32, 1.] {
         for i in 0..tufts {
             let t = first + (last - first) * (i as f32 + unit(seed + 10 + side as u64, i)) / tufts as f32;
             let (fd, _) = top_at(t);
             let (x, z) = (along_m(t), side * (0.5 * depth * fd + 0.04 * unit(seed + 12, i)));
             let sw = if unit(seed + 13, i) < 0.35 { Swatch::Dry } else { Swatch::Grass };
-            for j in 0..3u64 {
+            for j in 0..2u64 {
                 let h = 0.08 + 0.17 * unit(seed + 14, i * 3 + j);
                 let lean = (unit(seed + 15, i * 3 + j) - 0.5) * 0.12;
-                let (dx, dz) = ((j as f32 - 1.) * 0.025, side * (0.03 + 0.06 * unit(seed + 16, i * 3 + j)));
+                let (dx, dz) = ((j as f32 - 0.5) * 0.04, side * (0.03 + 0.06 * unit(seed + 16, i * 3 + j)));
                 tri(
                     p,
                     [[x + dx - 0.008, 0., z], [x + dx + 0.008, 0., z], [x + dx + lean, h, z + dz]],
