@@ -451,9 +451,14 @@ pub fn draw(models: &Models, placed: &[Placed], ctx: &Context) -> Drawn {
     d
 }
 
-/// The texture of `piece` as a DXT `.dds` with mips (a palette's cells are one 4x4 block each, so they stay exact).
+/// The texture of `piece` as a DXT `.dds` with mips (a palette's cells are one 4x4 block each, so they stay exact). The
+/// bank props' (`bank-` keys) are dark and smooth: DXT1's 5:6:5 endpoints (steps of 8, 4 and 8 levels) tint them teal and
+/// maroon, so they are BC7.
 fn dds(piece: &Piece) -> Vec<u8> {
     let (w, h, rgba) = piece.texture.clone();
+    if piece.key.starts_with("bank-") {
+        return textures::encode_bc7(piece.alpha, w, h, rgba);
+    }
     textures::encode(piece.alpha, w, h, rgba)
 }
 

@@ -19,7 +19,7 @@ const WOOD_MOTTLE: (f32, f32) = (0.75, 1.25);
 /// Soil and moss hues under the crowns (multiples of the luminance). The picture keeps only these smooth, low-frequency
 /// colours (patches of 1.5 to 4 m): a bank is the top-down photo stretched along its slope, so any finer pattern smears,
 /// and the vertical-plane photos of the detail layers (`bank_soil`, leaf litter) carry the rest.
-const SOIL: [f32; 3] = [1.1, 0.9, 0.54];
+const SOIL: [f32; 3] = [0.93, 0.9, 0.76];
 const FERN: [f32; 3] = [0.86, 0.97, 0.5];
 /// Moss is patches (5 m noise over this threshold), more on faces turned north (down-slope direction, -1 to 1) and under
 /// the crowns, less on the sunny side: the threshold moves by [`MOSS_ASPECT`] and [`MOSS_SHADE`].
