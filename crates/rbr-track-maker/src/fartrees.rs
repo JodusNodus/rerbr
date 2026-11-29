@@ -4,6 +4,8 @@
 //! scattered over that as [`TreePlacement`]s in three bands (individual trees, then larger and sparser ones standing
 //! for clumps), which the build draws as crossed cards of the existing models, out to the far ring.
 use crate::trees::{Kind, TreePlacement};
+use rbr_btb_writer::assembly::{self, Builder};
+use rbr_btb_writer::{materials, textures, trees as shared};
 
 /// One band of far trees: plan distance from the road's line, metres between trees, and the trees' size gain (a far
 /// tree stands for its neighbours: bigger and sparser, so the wood keeps its volume and the card count falls).
@@ -289,7 +291,6 @@ pub fn write(
         &mut Vec<String>,
     ),
 ) -> Result<(usize, usize), String> {
-    use rbr_btb_writer::trees as shared;
     let samples = crate::build::line_samples(scene.line);
     let distance = |e: f64, n: f64| crate::build::distance_to(&samples, e, n);
     let ground = |e: f64, n: f64| (scene.far)(e, n).map(|z| z - (scene.curve)(distance(e, n)) - SINK);
@@ -349,35 +350,105 @@ pub fn write(
             }
         }
     }
-    let draw = rbr_btb_writer::corridor::Corridor::new(scene.line, scene.reach, 250.);
-    let (mut count, mut triangles) = (0, 0);
+    // One atlas holds every far model's two views, one material for all: a far tile is one object, not one for each model.
+    let mut bands: Vec<Vec<shared::Placed>> = Vec::new();
     for (b, band) in BANDS.iter().enumerate() {
         let mut list = std::mem::take(&mut wood[b]);
         if let Some(extra) = rows.get_mut(b) {
             list.append(extra);
         }
         let placed = scene.models.place_rows(&list, &ground, &|_, _| false, &|_| false, &|_| false, &[], &|_| false);
-        let load = |key: &str| {
-            let mut p = scene.models.banded_prototype(key).ok_or_else(|| format!("no model {key}"))?;
-            // Cards alone, at half the atlas: a far tree is a few pixels wide.
-            p.parts.clear();
-            p.lod.reduced.clear();
-            p.atlas = halved(p.atlas, DARKEN);
-            Ok(p)
-        };
-        let (objects, textures, materials, names) = (&mut *output.0, &mut *output.1, &mut *output.2, &mut *output.3);
-        let out = shared::Output { objects, textures, materials, names };
-        let prefix = format!("tmf{b}");
-        let written =
-            shared::write_banded(&placed, &draw, scene.origin, band.reach, &prefix, control, load, out, crate::treeset::MESH_BANDS)?;
         control.say(&format!(
-            "far trees band {b} ({}-{} m, every {} m, x{}): {} placed, {} card triangles",
-            band.from, band.to, band.spacing, band.gain, written.placed, written.card_triangles
+            "far trees band {b} ({}-{} m, every {} m, x{}): {} placed",
+            band.from, band.to, band.spacing, band.gain, placed.len()
         ));
-        count += written.placed;
-        triangles += written.card_triangles;
+        bands.push(placed);
     }
+    let mut keys: Vec<&str> = bands.iter().flatten().map(|p| p.model).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let mut protos = Vec::new();
+    for key in keys {
+        let mut p = scene.models.banded_prototype(key).ok_or_else(|| format!("no model {key}"))?;
+        p.atlas = halved(p.atlas, DARKEN);
+        protos.push((key, p));
+    }
+    let atlas = Atlas::pack(&protos);
+    let texture = output.1.put(textures::encode(true, atlas.w, atlas.h, atlas.rgba.clone()), "dds")?;
+    let material = "tmf\\trees".to_owned();
+    materials::section(output.2, &material, &texture, true);
+    output.3.push(material.clone());
+    let (mut count, mut triangles) = (0, 0);
+    let mut batch = Vec::new();
+    for (b, (band, placed)) in BANDS.iter().zip(&bands).enumerate() {
+        let tile = TILES[b];
+        let mut groups = std::collections::BTreeMap::<(i64, i64, usize), Builder>::new();
+        let mut filled = std::collections::HashMap::<(i64, i64), usize>::new();
+        for tree in placed {
+            let Some((proto, rect)) = protos.iter().zip(&atlas.rects).find(|(p, _)| p.0 == tree.model).map(|(p, r)| (&p.1, r))
+            else {
+                continue;
+            };
+            let (i, j) = ((tree.position[0] / tile).floor() as i64, (tree.position[1] / tile).floor() as i64);
+            let n = filled.entry((i, j)).or_default();
+            let group = groups.entry((i, j, *n / TREES_PER_OBJECT)).or_default();
+            *n += 1;
+            for mut t in shared::card_triangles(tree, proto) {
+                for uv in &mut t.uv {
+                    *uv = [rect[0] + uv[0] * rect[2], rect[1] + uv[1] * rect[3]];
+                }
+                group.add(&t, None, scene.origin, true);
+            }
+            count += 1;
+        }
+        let entries = format!(
+            "LODIn=0\nLODOut={}\nVisible=1\nShadowCaster=0\nCollisionModel=-1\n",
+            band.reach + tile * std::f64::consts::FRAC_1_SQRT_2
+        );
+        for (_, builder) in groups {
+            triangles += builder.triangles.len();
+            batch.push((builder, material.clone(), entries.clone()));
+        }
+    }
+    control.say(&format!("far trees: {} objects, atlas {} x {} for {} models", batch.len(), atlas.w, atlas.h, protos.len()));
+    assembly::meshes(output.0, batch, "identity")?;
     Ok((count, triangles))
+}
+
+/// Metres a band's tiles are on a side: each tile is one object.
+const TILES: [f64; BANDS.len()] = [256., 512., 1024.];
+/// Trees an object holds at most (8 vertices each: the mesh's vertices stay under the 16-bit limit).
+const TREES_PER_OBJECT: usize = 6000;
+/// Pixels of clear gutter around a model in the atlas.
+const GUTTER: usize = 3;
+
+/// The far models' views side by side in one picture; `rects[i]` is `[u0, v0, du, dv]` of model `i`.
+struct Atlas {
+    w: u32,
+    h: u32,
+    rgba: Vec<u8>,
+    rects: Vec<[f32; 4]>,
+}
+
+impl Atlas {
+    fn pack(protos: &[(&str, shared::Prototype)]) -> Self {
+        let cell = protos.iter().fold((0usize, 0usize), |c, (_, p)| (c.0.max(p.atlas.0 as usize), c.1.max(p.atlas.1 as usize)));
+        let (cw, ch) = (cell.0 + 2 * GUTTER, cell.1 + 2 * GUTTER);
+        let columns = (4096 / cw.max(1)).clamp(1, 3);
+        let rows = protos.len().div_ceil(columns).max(1);
+        let (w, h) = ((columns * cw).next_power_of_two(), (rows * ch).next_power_of_two());
+        let mut rgba = vec![0u8; w * h * 4];
+        let mut rects = Vec::new();
+        for (i, (_, p)) in protos.iter().enumerate() {
+            let (pw, ph) = (p.atlas.0 as usize, p.atlas.1 as usize);
+            let (ox, oy) = ((i % columns) * cw + GUTTER, (i / columns) * ch + GUTTER);
+            for y in 0..ph {
+                rgba[((oy + y) * w + ox) * 4..][..pw * 4].copy_from_slice(&p.atlas.2[y * pw * 4..][..pw * 4]);
+            }
+            rects.push([ox as f32 / w as f32, oy as f32 / h as f32, pw as f32 / w as f32, ph as f32 / h as f32]);
+        }
+        Self { w: w as u32, h: h as u32, rgba, rects }
+    }
 }
 
 #[cfg(test)]
