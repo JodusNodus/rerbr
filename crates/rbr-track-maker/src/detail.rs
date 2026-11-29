@@ -475,6 +475,18 @@ fn gain(dir: &Path, strength: f32, chroma: f32, warm: Warm) -> Result<Vec<u8>, S
         }
         t[3] = 255;
     }
+    if warm == Warm::Brown {
+        // The bank photo's grain runs up its picture, and on a face (v up the slope) that reads as streaks: turned a quarter,
+        // it runs along the contour as strata do.
+        let (w, h) = (w as usize, h as usize);
+        let mut turned = vec![0u8; rgba.len()];
+        for y in 0..h {
+            for x in 0..w {
+                turned[(x * h + y) * 4..][..4].copy_from_slice(&rgba[(y * w + x) * 4..][..4]);
+            }
+        }
+        return Ok(rbr_btb_writer::textures::encode(false, h as u32, w as u32, turned));
+    }
     Ok(rbr_btb_writer::textures::encode(false, w, h, rgba))
 }
 

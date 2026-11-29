@@ -10,8 +10,10 @@
 //! are 3000 each: 246 of them were 437 k triangles over 400 m): roots, sticks and logs are tapered tubes that follow the
 //! ground, half sunk in it; stones are jittered squashed icosahedra sunk in the face. A texture of one colour per kind.
 use crate::litter::Crowns;
-use crate::propmodel::{self, Piece};
+use crate::propmodel::Piece;
+use crate::trees::{Kind, TreePlacement};
 use rbr_btb_writer::geometry::Triangle;
+use rbr_btb_writer::textures::Image;
 use std::collections::BTreeSet;
 
 /// The world cells' side, m, and how far from the road they are looked at.
@@ -27,19 +29,28 @@ const FOOT_REACH: f64 = 1.8;
 /// Crowns' coverage (grown as the bank paint's) from which a cell is in the woods.
 const WOOD: f32 = 0.5;
 const WOOD_GROW: f64 = crate::bank::GROW;
-/// Chance a cell on a face holds a root fan, or a stone; at a foot sticks, a log, a stone (cumulative thresholds).
-const ON_FACE: [f64; 2] = [0.045, 0.085];
+/// Chance a cell on a face holds a stone; at a foot branches, a log, a stone (cumulative thresholds).
+const ON_FACE: f64 = 0.04;
 const AT_FOOT: [f64; 3] = [0.1, 0.112, 0.15];
-/// Root fan: roots, their length (m), radius at the base and tip, segments.
-const ROOT_LENGTH: (f64, f64) = (0.9, 2.0);
-const ROOT_RADIUS: (f64, f64) = (0.07, 0.13);
-const ROOT_TIP: f64 = 0.025;
+/// Trees from which roots are laid: height (m) and the slope (degrees) their trunk stands on.
+const TRUNK_HEIGHT: f64 = 8.;
+const TRUNK_SLOPE: f64 = 20.;
+/// Roots: their length (m) and the radius at the tip.
+const ROOT_LENGTH: (f64, f64) = (0.9, 2.4);
+const ROOT_TIP: f64 = 0.03;
 const SEGMENTS: usize = 4;
-/// Metres over which a root or stick comes up out of the ground it starts buried in.
+/// Metres over which a tube comes up out of the ground it starts buried in.
 const EMERGE: f64 = 0.8;
-/// The colours (sRGB) of the pieces: two bark browns for the roots, dead sticks, a weathered log, two stones.
-const COLOURS: [[u8; 3]; 6] = [[11, 7, 4], [16, 11, 6], [10, 8, 6], [13, 10, 7], [30, 26, 20], [24, 22, 16]];
-const KINDS: [&str; 6] = ["root", "root", "stick", "log", "stone", "stone"];
+/// The pictures (see [`texture`]): the base colours (sRGB, dark: the renderer lifts them) of root, branch and log bark,
+/// the cut end, stone and moss. The bark's rows run to [`BARK_V`] of the picture, the cut end's picture from [`CUT_V`].
+const BARK: [[f64; 3]; 3] = [[15., 14., 10.], [15., 13., 10.], [17., 15., 12.]];
+const CUT: [f64; 3] = [8., 6., 4.];
+const STONE: [f64; 3] = [18., 17., 14.];
+const MOSS: [f64; 3] = [13., 15., 9.];
+const BARK_V: f32 = 0.75;
+const CUT_V: f64 = 0.75;
+const CUT_CENTRE: [f32; 2] = [0.5, 0.875];
+const KINDS: [&str; 4] = ["root", "branch", "log", "stone"];
 
 /// What the bank props stand on.
 pub struct Context<'a> {
@@ -47,15 +58,17 @@ pub struct Context<'a> {
     /// Metres outside the paved strip (negative on it).
     pub clear: &'a dyn Fn(f64, f64) -> f64,
     pub crowns: &'a Crowns,
+    /// The trees of the stage: the roots on a face start at the trunks of those standing on it.
+    pub trees: &'a [TreePlacement],
 }
 
-/// What is laid: the pieces' triangles by kind (see [`COLOURS`]).
+/// What is laid: the pieces' triangles by kind (see [`KINDS`]).
 #[derive(Default)]
 pub struct Drawn {
     pub pieces: Vec<Piece>,
-    /// Roots, stick bundles, logs and stones laid.
+    /// Roots, branch bundles, logs and stones laid.
     pub placed: usize,
-    /// Where each was laid: the colour index ([`KINDS`]) and east, north, ground height.
+    /// Where each was laid: the kind index ([`KINDS`]) and east, north, ground height.
     pub marks: Vec<(usize, [f64; 3])>,
 }
 
@@ -99,13 +112,26 @@ fn cells(road: &[[f64; 3]]) -> BTreeSet<(i64, i64)> {
 
 /// The things on and at the foot of the woods' banks along `road`, drawn, none colliding.
 pub fn build(road: &[[f64; 3]], ctx: &Context) -> Drawn {
-    let mut tris: [Vec<Triangle>; 6] = Default::default();
+    let mut tris: [Vec<Triangle>; 4] = Default::default();
     let mut placed = 0;
     let mut marks = Vec::new();
-    for (i, j) in cells(road) {
+    let cells = cells(road);
+    for t in ctx.trees {
+        if t.kind == Kind::Shrub || t.fill || t.height < TRUNK_HEIGHT || t.crown_radius <= 0. {
+            continue;
+        }
+        if !cells.contains(&((t.e / CELL).floor() as i64, (t.n / CELL).floor() as i64)) {
+            continue;
+        }
+        if trunk_roots(&mut tris[0], t, ctx) {
+            placed += 1;
+            marks.push((0, [t.e, t.n, (ctx.ground)(t.e, t.n).unwrap_or(0.)]));
+        }
+    }
+    for (i, j) in cells {
         // The roll first: most cells are nothing, and the tests below look the terrain and the road up.
         let roll = hash(i, j, 1);
-        if roll >= AT_FOOT[2].max(ON_FACE[1]) {
+        if roll >= AT_FOOT[2].max(ON_FACE) {
             continue;
         }
         let e = (i as f64 + hash(i, j, 2)) * CELL;
@@ -118,7 +144,7 @@ pub fn build(road: &[[f64; 3]], ctx: &Context) -> Drawn {
                 slope(ctx.ground, e + FOOT_REACH * a.cos(), n + FOOT_REACH * a.sin()).is_some_and(|s| s.1 >= STEEP)
             })
         };
-        if !(face && roll < ON_FACE[1] || foot && roll < AT_FOOT[2]) {
+        if !(face && roll < ON_FACE || foot && roll < AT_FOOT[2]) {
             continue;
         }
         if ctx.crowns.coverage(e, n, WOOD_GROW) < WOOD {
@@ -126,74 +152,147 @@ pub fn build(road: &[[f64; 3]], ctx: &Context) -> Drawn {
         }
         let cell = (i, j);
         let size = hash(i, j, 5);
-        let ok = if face && roll < ON_FACE[0] {
-            // Roots fan out down the face.
-            let down = (-grad[1]).atan2(-grad[0]);
-            let count = 2 + (hash(i, j, 8) * 2.) as u64;
-            let colour = usize::from(hash(i, j, 6) > 0.5);
-            (0..count).fold(false, |any, r| {
-                let salt = 20 + r * 7;
-                let heading = down + (hash(i, j, salt) - 0.5) * 2.2;
-                let length = ROOT_LENGTH.0 + (ROOT_LENGTH.1 - ROOT_LENGTH.0) * hash(i, j, salt + 1);
-                let base = ROOT_RADIUS.0 + (ROOT_RADIUS.1 - ROOT_RADIUS.0) * hash(i, j, salt + 2);
-                lay(&mut tris[colour], cell, salt, [e, n], heading, length, (base, ROOT_TIP), 4, ctx) | any
-            })
-        } else if face || roll >= AT_FOOT[1] {
-            stone(&mut tris[4 + usize::from(hash(i, j, 9) > 0.6)], cell, [e, n], 0.14 + 0.26 * size, ctx)
+        let (kind, ok) = if face || roll >= AT_FOOT[1] {
+            (3, stone(&mut tris[3], cell, [e, n], 0.12 + 0.28 * size * size, ctx))
         } else if roll < AT_FOOT[0] {
-            // A bundle of dead sticks lying crossed.
-            let count = 3 + (hash(i, j, 8) * 3.) as u64;
-            (0..count).fold(false, |any, r| {
-                let salt = 40 + r * 7;
-                let (dx, dy) = ((hash(i, j, salt + 4) - 0.5) * 0.5, (hash(i, j, salt + 5) - 0.5) * 0.5);
-                let heading = hash(i, j, salt) * std::f64::consts::PI;
-                let length = 0.5 + 0.9 * hash(i, j, salt + 1);
-                let radius = 0.012 + 0.014 * hash(i, j, salt + 2);
-                lay(&mut tris[2], cell, salt, [e + dx, n + dy], heading, length, (radius, radius * 0.5), 3, ctx) | any
-            })
+            (1, branches(&mut tris[1], cell, [e, n], ctx))
         } else {
-            // A log along the contour.
+            // A log along the contour, a cut end at each end.
             let heading = (-grad[0]).atan2(grad[1]) + 0.35 * (size - 0.5);
             let radius = 0.07 + 0.08 * hash(i, j, 6);
-            lay(&mut tris[3], cell, 60, [e, n], heading, 1.3 + 1.1 * size, (radius, radius * 0.8), 6, ctx)
+            (
+                2,
+                lay(
+                    &mut tris[2],
+                    Tube {
+                        cell,
+                        salt: 60,
+                        from: [e, n],
+                        heading,
+                        length: 1.3 + 1.1 * size,
+                        radius: (radius, radius * 0.8),
+                        sides: 8,
+                        buried: 0.35,
+                        caps: true,
+                        wander: 0.3,
+                    },
+                    ctx,
+                ),
+            )
         };
         if ok {
             placed += 1;
-            marks.push((if face && roll < ON_FACE[0] { 0 } else if face || roll >= AT_FOOT[1] { 4 } else if roll < AT_FOOT[0] { 2 } else { 3 }, [e, n, (ctx.ground)(e, n).unwrap_or(0.)]));
+            marks.push((kind, [e, n, (ctx.ground)(e, n).unwrap_or(0.)]));
         }
     }
     let pieces = tris
         .into_iter()
         .enumerate()
         .filter(|(_, t)| !t.is_empty())
-        .map(|(k, triangles)| {
-            let c = COLOURS[k];
-            Piece {
-                key: format!("bank-{}#{k}", KINDS[k]),
-                texture: (4, 4, [c[0], c[1], c[2], 255].repeat(16)),
-                alpha: false,
-                triangles,
-            }
+        .map(|(k, triangles)| Piece {
+            key: format!("bank-{}#v2", KINDS[k]),
+            texture: texture(k),
+            alpha: false,
+            triangles,
         })
         .collect();
     Drawn { pieces, placed, marks }
 }
 
-/// A tapered tube of `sides` from `from` along `heading` (radians from east towards north), `length` metres of line, from
-/// radius `.0` to `.1`, following the ground half sunk (its axis a third of the radius over it) with a little wander:
-/// stops where the paved edge's margin or the terrain's end would be crossed. Whether it was laid (three rings at least).
-#[allow(clippy::too_many_arguments)]
-fn lay(
-    out: &mut Vec<Triangle>,
+/// The roots of the broad tree `t` standing on a face (or at its foot): 3-5 tapered roots from the trunk, down the slope and
+/// across it, lying on the ground. Whether any was laid.
+fn trunk_roots(out: &mut Vec<Triangle>, t: &TreePlacement, ctx: &Context) -> bool {
+    let Some((grad, steep)) = slope(ctx.ground, t.e, t.n) else { return false };
+    if steep < TRUNK_SLOPE || (ctx.clear)(t.e, t.n) > REACH || ctx.crowns.coverage(t.e, t.n, WOOD_GROW) < WOOD {
+        return false;
+    }
+    let (i, j) = ((t.e * 8.).round() as i64, (t.n * 8.).round() as i64);
+    let down = (-grad[1]).atan2(-grad[0]);
+    let trunk = (t.height * 0.007).clamp(0.1, 0.22);
+    let count = 3 + (hash(i, j, 8) * 3.) as u64;
+    (0..count).fold(false, |any, r| {
+        let salt = 20 + r * 9;
+        let heading = down + (hash(i, j, salt) - 0.5) * 2.8;
+        let length = ROOT_LENGTH.0 + (ROOT_LENGTH.1 - ROOT_LENGTH.0) * hash(i, j, salt + 1);
+        let base = (trunk * (0.7 + 0.4 * hash(i, j, salt + 2))).max(0.07);
+        let from = [t.e + trunk * 0.8 * heading.cos(), t.n + trunk * 0.8 * heading.sin()];
+        let tube = Tube {
+            cell: (i, j),
+            salt,
+            from,
+            heading,
+            length,
+            radius: (base, ROOT_TIP),
+            sides: 5,
+            buried: 0.55,
+            caps: false,
+            wander: 0.6,
+        };
+        lay(out, tube, ctx) | any
+    })
+}
+
+/// Two to four dead branches lying crossed, each with a side twig.
+fn branches(out: &mut Vec<Triangle>, cell: (i64, i64), at: [f64; 2], ctx: &Context) -> bool {
+    let (i, j) = cell;
+    let count = 2 + (hash(i, j, 8) * 3.) as u64;
+    (0..count).fold(false, |any, r| {
+        let salt = 40 + r * 11;
+        let from = [at[0] + (hash(i, j, salt + 4) - 0.5) * 0.6, at[1] + (hash(i, j, salt + 5) - 0.5) * 0.6];
+        let heading = hash(i, j, salt) * std::f64::consts::PI;
+        let length = 0.7 + 1.1 * hash(i, j, salt + 1);
+        let radius = 0.018 + 0.02 * hash(i, j, salt + 2);
+        let main = Tube {
+            cell,
+            salt,
+            from,
+            heading,
+            length,
+            radius: (radius, radius * 0.35),
+            sides: 5,
+            buried: 0.7,
+            caps: false,
+            wander: 0.5,
+        };
+        let ok = lay(out, main, ctx);
+        // A twig leaves the branch's middle at an angle.
+        let side = (hash(i, j, salt + 6) - 0.5) * 2.2 + heading.signum() * 0.9;
+        let mid = [from[0] + 0.45 * length * heading.cos(), from[1] + 0.45 * length * heading.sin()];
+        let twig = Tube {
+            salt: salt + 100,
+            from: mid,
+            heading: heading + side,
+            length: length * 0.45,
+            radius: (radius * 0.5, radius * 0.2),
+            sides: 4,
+            ..main
+        };
+        lay(out, twig, ctx);
+        ok | any
+    })
+}
+
+/// One tube's make: where it starts, its heading (radians from east towards north), its metres of line, its radius at both
+/// ends, its sides, how buried it starts (0 on the ground's top, 1 right under), whether its ends are capped and how much
+/// it wanders.
+#[derive(Clone, Copy)]
+struct Tube {
     cell: (i64, i64),
     salt: u64,
     from: [f64; 2],
-    mut heading: f64,
+    heading: f64,
     length: f64,
     radius: (f64, f64),
     sides: usize,
-    ctx: &Context,
-) -> bool {
+    buried: f64,
+    caps: bool,
+    wander: f64,
+}
+
+/// A tapered tube following the ground, half sunk (its axis a third of the radius over it) with a little wander: stops
+/// where the paved edge's margin or the terrain's end would be crossed. Whether it was laid (three rings at least).
+fn lay(out: &mut Vec<Triangle>, tube: Tube, ctx: &Context) -> bool {
+    let Tube { cell, salt, from, mut heading, length, radius, sides, buried, caps, wander } = tube;
     let step = length / SEGMENTS as f64;
     let mut path: Vec<([f64; 3], f64)> = Vec::new();
     let mut p = from;
@@ -203,64 +302,119 @@ fn lay(
         if (ctx.clear)(p[0], p[1]) < EDGE + r {
             break;
         }
-        // The start is buried and the tube comes up out of the ground over its first metre.
+        // The start is buried and the tube comes up out of the ground over its first stretch.
         let up = (s as f64 * step / EMERGE).min(1.);
-        path.push(([p[0], p[1], z + r * (-1. + 1.33 * up)], r));
-        heading += (hash(cell.0, cell.1, salt + 3 + s as u64) - 0.5) * 1.0;
+        let depth = buried * (1. - up);
+        path.push(([p[0], p[1], z + r * (0.33 * up - depth - 0.15 * (1. - up))], r));
+        heading += (hash(cell.0, cell.1, salt + 3 + s as u64) - 0.5) * wander;
         p = [p[0] + step * heading.cos(), p[1] + step * heading.sin()];
     }
     if path.len() < 3 {
         return false;
     }
-    tube(out, &path, sides);
+    tube_mesh(out, &path, sides, caps);
     true
 }
 
-/// A stone of about `radius` metres (a squashed, jittered icosahedron, 20 triangles) sunk in the ground at `at`, its
-/// lowest ground sample under the stone's bottom. Whether it was laid (clear of the paved edge by its own extent).
+/// A stone of about `radius` metres (a squashed, jittered icosahedron split once, 80 triangles) sunk in the ground at
+/// `at`, its middle a quarter of its height over the mean ground under it. Whether it was laid (clear of the paved edge by its own extent).
 fn stone(out: &mut Vec<Triangle>, cell: (i64, i64), at: [f64; 2], radius: f64, ctx: &Context) -> bool {
     if (ctx.clear)(at[0], at[1]) < EDGE + radius * 1.5 {
         return false;
     }
-    let mut low = f64::MAX;
+    let mut sum = 0.;
     for [dx, dy] in [[0., 0.], [radius, 0.], [-radius, 0.], [0., radius], [0., -radius]] {
         match (ctx.ground)(at[0] + dx, at[1] + dy) {
-            Some(z) => low = low.min(z),
+            Some(z) => sum += z,
             None => return false,
         }
     }
-    let squash = 0.55 + 0.25 * hash(cell.0, cell.1, 11);
-    let c = [at[0], at[1], low + radius * squash * 0.5];
+    let squash = 0.5 + 0.25 * hash(cell.0, cell.1, 11);
+    let c = [at[0], at[1], sum / 5. + radius * squash * 0.25];
     let phi = (1. + 5f64.sqrt()) / 2.;
     let base: [[f64; 3]; 12] = [
-        [-1., phi, 0.], [1., phi, 0.], [-1., -phi, 0.], [1., -phi, 0.], [0., -1., phi], [0., 1., phi],
-        [0., -1., -phi], [0., 1., -phi], [phi, 0., -1.], [phi, 0., 1.], [-phi, 0., -1.], [-phi, 0., 1.],
+        [-1., phi, 0.],
+        [1., phi, 0.],
+        [-1., -phi, 0.],
+        [1., -phi, 0.],
+        [0., -1., phi],
+        [0., 1., phi],
+        [0., -1., -phi],
+        [0., 1., -phi],
+        [phi, 0., -1.],
+        [phi, 0., 1.],
+        [-phi, 0., -1.],
+        [-phi, 0., 1.],
     ];
-    let v: Vec<[f64; 3]> = base
-        .iter()
-        .enumerate()
-        .map(|(k, b)| {
-            let b = unit(*b);
-            let jitter = 0.75 + 0.5 * hash(cell.0, cell.1, 30 + k as u64);
-            [c[0] + b[0] * radius * jitter, c[1] + b[1] * radius * jitter, c[2] + b[2] * radius * jitter * squash]
-        })
-        .collect();
     const FACES: [[usize; 3]; 20] = [
-        [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-        [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
     ];
+    // The unit directions of the vertices (a shape's own roughness: each direction's radius is hashed from the direction).
+    let dir = |d: [f64; 3]| unit(d);
+    let point = |d: [f64; 3]| {
+        let d = dir(d);
+        let key = ((d[0] * 997.) as i64, (d[1] * 991. + d[2] * 983.) as i64);
+        let r = radius * (0.72 + 0.5 * hash(cell.0 ^ key.0, cell.1 ^ key.1, 31));
+        [c[0] + d[0] * r, c[1] + d[1] * r, c[2] + d[2] * r * squash]
+    };
+    let shift = [0.5 + (hash(cell.0, cell.1, 12) - 0.5) * 0.2, 0.5 + (hash(cell.0, cell.1, 13) - 0.5) * 0.2];
     for f in FACES {
-        let corners = f.map(|k| v[k]);
-        let mid = [0, 1, 2].map(|q| (corners[0][q] + corners[1][q] + corners[2][q]) / 3. - c[q]);
-        let mut t = propmodel::facing(corners, unit(mid), None);
-        t.uv = [[0.5; 2]; 3];
-        out.push(t);
+        let v = f.map(|k| unit(base[k]));
+        let m = [
+            unit([v[0][0] + v[1][0], v[0][1] + v[1][1], v[0][2] + v[1][2]]),
+            unit([v[1][0] + v[2][0], v[1][1] + v[2][1], v[1][2] + v[2][2]]),
+            unit([v[2][0] + v[0][0], v[2][1] + v[0][1], v[2][2] + v[0][2]]),
+        ];
+        for t in [[v[0], m[0], m[2]], [m[0], v[1], m[1]], [m[2], m[1], v[2]], [m[0], m[1], m[2]]] {
+            let corners = t.map(point);
+            let mid = [0, 1, 2].map(|q| (corners[0][q] + corners[1][q] + corners[2][q]) / 3. - c[q]);
+            // Each triangle's picture is the plane its normal faces most (no stretching on the sides).
+            let nrm = unit(cross(
+                [0, 1, 2].map(|q| corners[1][q] - corners[0][q]),
+                [0, 1, 2].map(|q| corners[2][q] - corners[0][q]),
+            ));
+            let axis = (0..3).max_by(|&a, &b| nrm[a].abs().total_cmp(&nrm[b].abs())).unwrap_or(2);
+            let (x, y) = match axis {
+                0 => (1, 2),
+                1 => (0, 2),
+                _ => (0, 1),
+            };
+            let scale = 1. / (3.2 * radius);
+            let corner = |k: usize| Corner {
+                pos: corners[k],
+                uv: [
+                    (shift[0] + (corners[k][x] - c[x]) * scale) as f32,
+                    (shift[1] + (corners[k][y] - c[y]) * scale) as f32,
+                ],
+                normal: unit([0, 1, 2].map(|q| corners[k][q] - c[q])),
+            };
+            out.push(corner_tri([corner(0), corner(1), corner(2)], unit(mid)));
+        }
     }
     true
 }
 
-/// A tube of `sides` along `path` (centre, radius), open at both ends.
-fn tube(out: &mut Vec<Triangle>, path: &[([f64; 3], f64)], sides: usize) {
+/// A tube of `sides` along `path` (centre, radius), open at both ends or closed with a cut face: u runs round, v along.
+fn tube_mesh(out: &mut Vec<Triangle>, path: &[([f64; 3], f64)], sides: usize, caps: bool) {
     let rings: Vec<Vec<[f64; 3]>> = (0..path.len())
         .map(|k| {
             let (a, b) = (path[k.saturating_sub(1)].0, path[(k + 1).min(path.len() - 1)].0);
@@ -270,25 +424,128 @@ fn tube(out: &mut Vec<Triangle>, path: &[([f64; 3], f64)], sides: usize) {
             let (c, r) = path[k];
             (0..sides)
                 .map(|s| {
-                    let t = (s as f64 + 0.5) * std::f64::consts::TAU / sides as f64;
+                    let t = s as f64 * std::f64::consts::TAU / sides as f64;
                     [0, 1, 2].map(|q| c[q] + r * (t.cos() * u[q] + t.sin() * v[q]))
                 })
                 .collect()
         })
         .collect();
-    for (k, pair) in rings.windows(2).enumerate() {
-        let axis = [0, 1, 2].map(|q| (path[k].0[q] + path[k + 1].0[q]) / 2.);
+    let last = path.len() - 1;
+    // The bark's picture runs over the first [`BARK_V`] of v, once along each tube.
+    let mut along = vec![0.; path.len()];
+    for k in 1..path.len() {
+        along[k] = along[k - 1] + (0..3).map(|q| (path[k].0[q] - path[k - 1].0[q]).powi(2)).sum::<f64>().sqrt();
+    }
+    let total = along[last].max(1e-6);
+    let bark_v = |k: usize| (along[k] / total) as f32 * BARK_V;
+    for k in 0..rings.len() - 1 {
         for s in 0..sides {
             let t = (s + 1) % sides;
-            let (a, b, c, d) = (pair[0][s], pair[0][t], pair[1][t], pair[1][s]);
-            let outward = unit([0, 1, 2].map(|q| (a[q] + b[q] + c[q] + d[q]) / 4. - axis[q]));
-            for corners in [[a, b, c], [a, c, d]] {
-                let mut tri = propmodel::facing(corners, outward, None);
-                tri.uv = [[0.5; 2]; 3];
-                out.push(tri);
+            let normal = |ring: usize, idx: usize| unit([0, 1, 2].map(|q| rings[ring][idx][q] - path[ring].0[q]));
+            let (iu1, iu2) = (s as f32 / sides as f32 * 0.98 + 0.01, (s + 1) as f32 / sides as f32 * 0.98 + 0.01);
+            let c = |ring: usize, idx: usize, u: f32| Corner {
+                pos: rings[ring][idx],
+                uv: [u, bark_v(ring)],
+                normal: normal(ring, idx),
+            };
+            let (a, b, cc, d) = (c(k, s, iu1), c(k, t, iu2), c(k + 1, t, iu2), c(k + 1, s, iu1));
+            let outward =
+                unit([0, 1, 2].map(|q| {
+                    (a.pos[q] + b.pos[q] + cc.pos[q] + d.pos[q]) / 4. - (path[k].0[q] + path[k + 1].0[q]) / 2.
+                }));
+            out.push(corner_tri([a, b, cc], outward));
+            out.push(corner_tri([a, cc, d], outward));
+        }
+    }
+    if caps {
+        for (ring, sign) in [(0, -1.), (last, 1.)] {
+            let near = if ring == 0 { 1 } else { last - 1 };
+            let axis = unit([0, 1, 2].map(|q| sign * (path[ring].0[q] - path[near].0[q])));
+            let centre = Corner { pos: path[ring].0, uv: CUT_CENTRE, normal: axis };
+            for s in 0..sides {
+                let t = (s + 1) % sides;
+                let rim = |idx: usize| {
+                    let a = idx as f64 * std::f64::consts::TAU / sides as f64;
+                    Corner {
+                        pos: rings[ring][idx],
+                        uv: [CUT_CENTRE[0] + 0.4 * a.cos() as f32, CUT_CENTRE[1] + 0.1 * a.sin() as f32],
+                        normal: axis,
+                    }
+                };
+                out.push(corner_tri([centre, rim(s), rim(t)], axis));
             }
         }
     }
+}
+
+/// A mesh corner: position, picture coordinate, normal.
+#[derive(Clone, Copy)]
+struct Corner {
+    pos: [f64; 3],
+    uv: [f32; 2],
+    normal: [f64; 3],
+}
+
+/// The triangle of three corners wound to face `outward`, each corner keeping its picture and normal.
+fn corner_tri(c: [Corner; 3], outward: [f64; 3]) -> Triangle {
+    let n = cross([0, 1, 2].map(|q| c[1].pos[q] - c[0].pos[q]), [0, 1, 2].map(|q| c[2].pos[q] - c[0].pos[q]));
+    let c = if n.iter().zip(outward).map(|(a, b)| a * b).sum::<f64>() < 0. { [c[0], c[2], c[1]] } else { c };
+    Triangle {
+        pos: c.map(|k| k.pos),
+        uv: c.map(|k| k.uv),
+        normal: c.map(|k| k.normal.map(|x| x as f32)),
+        material: None,
+    }
+}
+
+/// The picture of a kind (`KINDS`): the bark's furrows run along v (one picture per tube, over [`BARK_V`] of the height)
+/// with the cut end's rings in the rest; the stone's moss and grey. Colours are dark: the renderer lifts and warms albedo.
+fn texture(kind: usize) -> Image {
+    const SIZE: u32 = 64;
+    let noise = |x: f64, y: f64, seed: u64| -> f64 {
+        let (xi, yi) = (x.floor(), y.floor());
+        let (fx, fy) = (x - xi, y - yi);
+        let (fx, fy) = (fx * fx * (3. - 2. * fx), fy * fy * (3. - 2. * fy));
+        let at = |dx: f64, dy: f64| hash((xi + dx) as i64, (yi + dy) as i64, seed);
+        let top = at(0., 0.) * (1. - fx) + at(1., 0.) * fx;
+        let bottom = at(0., 1.) * (1. - fx) + at(1., 1.) * fx;
+        top * (1. - fy) + bottom * fy
+    };
+    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for py in 0..SIZE {
+        for px in 0..SIZE {
+            let (u, v) = (f64::from(px) / f64::from(SIZE), f64::from(py) / f64::from(SIZE));
+            let c: [f64; 3] = match kind {
+                3 => {
+                    // Stone: dark grey with lichen speckle and moss in patches (tileable by wrapping the lattice).
+                    let (x, y) = (u * 8., v * 8.);
+                    let grain = 0.7 + 0.6 * noise(x * 3., y * 3., 5);
+                    let moss = ((noise(x, y, 6) - 0.5) * 3.5 + 0.5).clamp(0., 1.) * 0.65;
+                    let grey = [STONE[0] * grain, STONE[1] * grain, STONE[2] * grain];
+                    [0, 1, 2].map(|q| grey[q] * (1. - moss) + MOSS[q] * (0.8 + 0.4 * grain) * moss)
+                }
+                _ => {
+                    if kind == 2 && v >= CUT_V {
+                        // The cut end: dark wood with rings.
+                        let d = ((u - CUT_CENTRE[0] as f64) / 0.4).hypot((v - CUT_CENTRE[1] as f64) / 0.1);
+                        let ring = 0.75 + 0.25 * (d * 22. + noise(u * 9., v * 9., 8) * 3.).sin();
+                        [CUT[0] * ring, CUT[1] * ring, CUT[2] * ring]
+                    } else {
+                        // Bark: ridges along the length (u fast, v slow), darker in the furrows.
+                        let furrow = noise(u * 24., v * 3.5, 3) * 0.7 + noise(u * 48., v * 9., 4) * 0.3;
+                        let tone = 0.55 + 0.9 * furrow;
+                        let b = BARK[kind.min(2)];
+                        let lichen =
+                            if kind == 0 { 0. } else { ((noise(u * 6., v * 3., 7) - 0.62) * 4.).clamp(0., 0.45) };
+                        [0, 1, 2].map(|q| b[q] * tone * (1. - lichen) + MOSS[q] * lichen)
+                    }
+                }
+            };
+            rgba.extend(c.map(|x| x.round().clamp(0., 255.) as u8));
+            rgba.push(255);
+        }
+    }
+    (SIZE, SIZE, rgba)
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -322,7 +579,7 @@ mod tests {
             })
             .collect();
         let crowns = Crowns::new(&trees);
-        build(&road, &Context { ground: &ground, clear: &|_, n: f64| n.abs() - 3., crowns: &crowns })
+        build(&road, &Context { ground: &ground, clear: &|_, n: f64| n.abs() - 3., crowns: &crowns, trees: &trees })
     }
 
     #[test]
@@ -331,8 +588,8 @@ mod tests {
         let tris = |d: &Drawn| d.pieces.iter().flat_map(|p| p.triangles.iter().map(|t| t.pos)).collect::<Vec<_>>();
         assert!(a.placed > 5, "{}", a.placed);
         assert_eq!(tris(&a), tris(&b));
-        // Roots, sticks, a log and stones all turn up over 100 m of bank and foot.
-        assert!(a.pieces.len() >= 4, "{}", a.pieces.len());
+        // Roots, branches and stones turn up over 100 m of bank and foot (a log is one cell in 80).
+        assert!(a.pieces.len() >= 3, "{:?}", a.pieces.iter().map(|p| p.key.clone()).collect::<Vec<_>>());
         for pos in tris(&a) {
             for p in pos {
                 assert!(p[1].abs() - 3. >= EDGE - 0.02, "{p:?}");

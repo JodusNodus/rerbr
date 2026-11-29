@@ -1734,12 +1734,59 @@ const UNBLOCK_NARROW_STEPS: i32 = 3;
 const SLOPE_SINK: f64 = 1.0;
 /// A tree-set broadleaf is sunk by this share of its height (its root flare) and by the slope times
 /// [`ROOT_REACH`] m, at most [`ROOT_MAX`] of its height: on a bank the oak's roots stood in the air (s 10185, 13014).
-const ROOT_SINK: f64 = 0.03;
+const ROOT_SINK: f64 = 0.04;
 const ROOT_REACH: f64 = 1.2;
 const ROOT_MAX: f64 = 0.1;
 const SINK_SHARE: f64 = 0.6;
 const SLOPE_NARROW: f64 = 0.5;
 const SLOPE_LOW: f64 = 1.5;
+
+/// The broadleaf models' root flares splay a metre or two out on flat ground (the "mangrove" look, s 7355 and s 9560): the
+/// vertices below [`FLARE_TOP`] m (at most [`FLARE_SHARE`] of the height) are pulled in towards the trunk, their distance past
+/// the trunk's own radius there kept by [`FLARE_KEEP`] at the ground up to all of it at the top of the zone.
+const FLARE_TOP: f64 = 4.;
+const FLARE_SHARE: f64 = 0.2;
+const FLARE_KEEP: f64 = 0.12;
+/// Bump when [`pinch_flare`] changes (the cached models carry it in their stamp).
+const FLARE_VERSION: u32 = 3;
+
+/// Pulls the root flare of the unit-fit `parts` (a `width` by `height` m tree, its axis at x = z = 0) in towards the trunk.
+fn pinch_flare(parts: &mut [SourcePart], width: f64, height: f64) {
+    let points = || parts.iter().flat_map(|p| p.positions.iter());
+    let across = points().fold(1e-6f32, |r, p| r.max(p[0].abs()).max(p[2].abs()));
+    let (y0, y1) = points().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+    // Metres per unit across, and up.
+    let side = width as f32 / (2. * across);
+    let h = height as f32 / (y1 - y0).max(1e-6);
+    let zone = FLARE_TOP.min(FLARE_SHARE * height);
+    let at = |p: &[f32; 3]| f64::from((p[1] - y0) * h);
+    // The trunk's radius just above the flare zone: the median distance from the axis of the solid vertices there.
+    let mut ring: Vec<f32> = parts
+        .iter()
+        .filter(|p| p.cut.is_none())
+        .flat_map(|p| p.positions.iter())
+        .filter(|p| (zone..zone * 1.5).contains(&at(p)))
+        .map(|p| p[0].hypot(p[2]) * side)
+        .collect();
+    if ring.len() < 8 {
+        return;
+    }
+    let mid = ring.len() / 2;
+    let trunk = *ring.select_nth_unstable_by(mid, f32::total_cmp).1;
+    for p in parts.iter_mut().flat_map(|p| p.positions.iter_mut()) {
+        let y = at(p);
+        let r = p[0].hypot(p[2]) * side;
+        if y >= zone || r <= trunk {
+            continue;
+        }
+        let t = (y / zone).clamp(0., 1.);
+        let keep = FLARE_KEEP + (1. - FLARE_KEEP) * t * t * (3. - 2. * t);
+        let pulled = trunk + (r - trunk) * keep as f32;
+        let k = pulled / r;
+        p[0] *= k;
+        p[2] *= k;
+    }
+}
 
 /// The model, size, width and turn of the tree at `t`, from the `(height, span)` of each candidate model: `variant` is
 /// the hashed pick among them.
@@ -2731,9 +2778,14 @@ impl TreeSet {
                 None => format!("ts:{}:scene", e.folder),
             };
             let started = std::time::Instant::now();
-            let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour)?;
+            let (path, mut parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour)?;
             let vc = if e.vertex_colour { " vcol" } else { "" };
-            let stamp = format!("{} {:?} near{} upz{}{vc}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
+            // The broadleaves' root flares are drawn pulled in towards the trunk (see [`pinch_flare`]): its own cache key.
+            let flare = if e.kind == Kind::Broadleaf { format!(" flare{FLARE_VERSION}") } else { String::new() };
+            if e.kind == Kind::Broadleaf {
+                pinch_flare(&mut parts, width, height);
+            }
+            let stamp = format!("{} {:?} near{} upz{}{vc}{flare}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
             let near_stamp = near_key(&stamp, detail, mesh);
             // A cards-only entry keeps no near model: its parts stay empty, as a shrub's.
             let near = e.cards_only.then(Vec::new).or_else(|| {
