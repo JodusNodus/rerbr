@@ -321,7 +321,7 @@ pub const TINTS: [Tint; 5] = [
     Tint { name: "yellow", gain: lit([0.259, 0.2318, 0.139]), bark: 0.25, keep: 1., twigs: 0., weight: 4 },
     Tint { name: "brown", gain: lit([0.248, 0.1635, 0.098]), bark: 0.25, keep: 1., twigs: 0., weight: 1 },
     Tint { name: "half", gain: lit([0.238, 0.1982, 0.119]), bark: 0.25, keep: 0.45, twigs: 0.6, weight: 2 },
-    Tint { name: "bare", gain: lit([0.238, 0.1982, 0.119]), bark: 0.25, keep: 0.04, twigs: 1., weight: 8 },
+    Tint { name: "bare", gain: lit([0.238, 0.1982, 0.119]), bark: 0.25, keep: 0.07, twigs: 1., weight: 8 },
 ];
 
 /// The bark's (and twigs') hue as multiples of its luminance: warm, low in blue, since the renderer's overcast in-scatter
@@ -330,11 +330,11 @@ pub const TINTS: [Tint; 5] = [
 const BARK_HUE: [f32; 3] = [1.08, 0.95, 0.75];
 
 /// Share of a crown's bark texels (a view's, above its lowest leaf) that start a system of twigs at a `twigs` of 1.
-const TWIG_SEEDS: f32 = 0.028;
+const TWIG_SEEDS: f32 = 0.05;
 /// A twig's first length as a share of a view's side, each fork's as a share of its parent's, and the forks in a system.
-const TWIG_FIRST: f32 = 0.09;
+const TWIG_FIRST: f32 = 0.11;
 const TWIG_TAPER: f32 = 0.72;
-const TWIG_DEPTH: u32 = 4;
+const TWIG_DEPTH: u32 = 5;
 /// A twig's colour in the photo's own terms: `bark` times it is the grey brown the card shows.
 const TWIG_RAW: [u8; 3] = [96, 86, 76];
 
@@ -342,8 +342,12 @@ const TWIG_RAW: [u8; 3] = [96, 86, 76];
 /// (12 texels across) that are fuller or barer than the rest, so a half-leafed crown keeps leaves in clusters.
 fn kept(x: usize, y: usize, keep: f32) -> bool {
     let unit = |h: u64| ((h >> 20) & 0xFFFF) as f32 / 65_536.;
-    let tuft = 2. * unit(hash((x / 12) as f64 + 0.5, (y / 12) as f64 + 0.5));
-    unit(hash((x / 3) as f64, (y / 3) as f64)) < keep * tuft
+    // Leaves cluster: a share of the 14-texel tufts holds them (dense inside), the rest of the crown is bare twigs, so a
+    // thinned crown reads as branches with clustered leaves, not specks.
+    let tufts = (keep * 3.).min(1.);
+    let tuft = unit(hash((x / 14) as f64 + 0.5, (y / 14) as f64 + 0.5));
+    let inside = (keep / tufts) * (0.6 + 0.8 * unit(hash((x / 14) as f64 + 0.25, (y / 14) as f64 + 0.75)));
+    tuft < tufts && unit(hash((x / 3) as f64, (y / 3) as f64)) < inside
 }
 
 /// Fine twigs grown on the cards of `rgba` (`views` pictures `view` square, side by side, `w` texels across), for a
@@ -404,8 +408,9 @@ fn grow_twigs(rgba: &mut [u8], w: usize, view: usize, share: f32) {
             if !(x0..x1).contains(&px) || py >= h || !near[py * w + px] {
                 break;
             }
-            for (qx, qy) in [(px, py), (px + 1, py)].into_iter().take(if depth == 0 { 2 } else { 1 }) {
-                if (x0..x1).contains(&qx) {
+            // The first two forks are wide enough to survive the mips at crown distance (a 1-texel twig vanished: leaf specks in the air).
+            for (qx, qy) in (0..3 - depth.min(2) as usize).map(|k| (px + k, py)) {
+                if (x0..x1).contains(&qx) && near[qy * w + qx] {
                     rgba[(qy * w + qx) * 4..][..4].copy_from_slice(&[TWIG_RAW[0], TWIG_RAW[1], TWIG_RAW[2], 255]);
                 }
             }
@@ -443,20 +448,13 @@ pub fn crowned(mut p: Prototype, fine: bool) -> Prototype {
 }
 
 /// `p` in a [`Tint`].
-pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
-    let (w, h, _) = p.atlas;
-    if tint.twigs > 0. && h >= 64 && w % h == 0 {
-        grow_twigs(&mut p.atlas.2, w as usize, h as usize, tint.twigs);
-    }
+pub fn tinted(p: Prototype, tint: &Tint) -> Prototype {
+    let mut p = thinned(p, tint.keep, tint.twigs);
+    let w = p.atlas.0;
     let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
-    for (w, _, rgba) in textures {
-        // A cut-out picture thins; a solid one (a trunk's flat colour) does not.
-        let thin = tint.keep < 1. && rgba.chunks_exact(4).any(|t| t[3] == 0);
-        for (i, texel) in rgba.chunks_exact_mut(4).enumerate() {
+    for (_, _, rgba) in textures {
+        for texel in rgba.chunks_exact_mut(4) {
             let leaf = texel[1] >= texel[0];
-            if leaf && thin && texel[3] != 0 && !kept(i % *w as usize, i / *w as usize, tint.keep) {
-                texel[3] = 0;
-            }
             if leaf {
                 (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * tint.gain[k]).round().min(255.) as u8);
             } else {
@@ -468,6 +466,68 @@ pub fn tinted(mut p: Prototype, tint: &Tint) -> Prototype {
     }
     crown::bleed(&mut p.atlas.2, w as usize, BLEED);
     p
+}
+
+/// `p` with a leaf-off crown's leaves and twigs: `twigs` grown on its cards, `keep` of the leaves left, in clumps. The
+/// cards thin by texel (tufts), the near and reduced meshes by triangle ([`cull_clumps`]): thinning a leaf quad's own
+/// picture left leaf specks floating in the air.
+pub fn thinned(mut p: Prototype, keep: f32, twigs: f32) -> Prototype {
+    let (w, h, _) = p.atlas;
+    if twigs > 0. && h >= 64 && w % h == 0 {
+        grow_twigs(&mut p.atlas.2, w as usize, h as usize, twigs);
+    }
+    if keep >= 1. {
+        return p;
+    }
+    for part in p.parts.iter_mut().chain(p.lod.reduced.iter_mut()) {
+        let texels = part.texture.2.chunks_exact(4);
+        let leaves = texels.clone().filter(|t| t[3] != 0 && leafy(t)).count();
+        let opaque = texels.clone().filter(|t| t[3] != 0).count();
+        if texels.clone().any(|t| t[3] == 0) && leaves * 2 > opaque {
+            cull_clumps(part, keep);
+        }
+    }
+    let w = w as usize;
+    if p.atlas.2.chunks_exact(4).any(|t| t[3] == 0) {
+        for (i, texel) in p.atlas.2.chunks_exact_mut(4).enumerate() {
+            if leafy(texel) && texel[3] != 0 && !kept(i % w, i / w, keep) {
+                texel[3] = 0;
+            }
+        }
+    }
+    p
+}
+
+/// A cut-out texel is a leaf, not bark: green, or saturated (an autumn leaf's orange; bark is grey brown).
+fn leafy(t: &[u8]) -> bool {
+    let (max, min) = (t[0].max(t[1]).max(t[2]), t[0].min(t[1]).min(t[2]));
+    t[1] >= t[0] || f32::from(max - min) > 0.4 * f32::from(max)
+}
+
+/// The leaves a tree-set half-leafed and bare entry keep, and the twigs the cards grow ([`thinned`]): the scans' own leaves
+/// hung in the air as specks around thin branches.
+const TS_HALF_KEEP: f32 = 0.55;
+const TS_BARE_KEEP: f32 = 0.12;
+
+/// Cell (unit-mesh space) a leaf triangle's clump is by: about a metre on a 8 m crown.
+const CLUMP: f32 = 0.25;
+
+/// Drops the cut-out `part`'s triangles outside the clumps that hold the share `keep` of them: a share (3 x `keep`) of the
+/// [`CLUMP`] cells keeps its triangles at random (denser inside), so the leaves that stay hang together on their branches.
+fn cull_clumps(part: &mut shared::ModelPart, keep: f32) {
+    let unit = |h: u64| ((h >> 20) & 0xFFFF) as f32 / 65_536.;
+    let cells = (keep * 3.).min(1.);
+    let inside = keep / cells;
+    let at = |i: u16| part.positions[usize::from(i)];
+    let kept_triangle = |t: &[u16]| {
+        let c = [0, 1, 2].map(|k| (at(t[0])[k] + at(t[1])[k] + at(t[2])[k]) / 3.);
+        let cell = [(c[0] / CLUMP).floor(), (c[1] / CLUMP).floor(), (c[2] / CLUMP).floor()];
+        let h = hash(f64::from(cell[0]) * 7. + f64::from(cell[2]) * 131., f64::from(cell[1]) + 0.37);
+        let own = hash(f64::from(c[0]) * 997., f64::from(c[1]) * 331. + f64::from(c[2]));
+        unit(h) < cells && unit(own) < inside
+    };
+    let indices: Vec<u16> = part.indices.chunks_exact(3).filter(|t| kept_triangle(t)).flatten().copied().collect();
+    part.indices = indices;
 }
 
 /// `atlas` with each colour channel times `gain` (alpha kept).
@@ -504,7 +564,7 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 12;
+const SHRUB_VERSION: u32 = 13;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
@@ -538,7 +598,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 2;
+const TS_COMPOSE: u32 = 5;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -802,7 +862,8 @@ fn rounded(out: &mut [[u8; 4]], big: usize) {
                 *p = [0; 4];
                 continue;
             }
-            let k = 0.9 + 0.2 * hash(x / block, y / block);
+            // Mild: the renderer lifts a dark atlas, and blocks of 0.9-1.1 still read as camouflage tiles (Chevron s 3960).
+            let k = 0.92 + 0.16 * hash(x / block, y / block);
             for c in &mut p[..3] {
                 *c = (f32::from(*c) * k).min(255.) as u8;
             }
@@ -813,7 +874,7 @@ fn rounded(out: &mut [[u8; 4]], big: usize) {
 
 /// How much of the leaf photo's light-and-dark contrast a trimmed hedge keeps: the ivy photo's pale and dark leaves,
 /// magnified on a box face, read as camouflage tiles; a clipped hedge is a dense, evenly green mass.
-const NEAT_CONTRAST: f32 = 0.7;
+const NEAT_CONTRAST: f32 = 0.8;
 
 /// Pulls the box's texels toward the box's mean colour by [`NEAT_CONTRAST`] (per channel, so the hue stays).
 fn flatten(out: &mut [[u8; 4]]) {
@@ -1653,7 +1714,11 @@ impl Models {
             ts.load_shrubs_into(&mut models, &shrubs, cache, near_mesh, log)?;
         }
         models.treeset = tree_set;
-        models.add_shrubs(shrub_dir, &base, &rest, cache, near_mesh, log)?;
+        // `add_shrubs` reads an empty class list as every class: a manifest naming all of them left the default shrubs
+        // loaded and drawn beside its own (grey sage cones, pale camouflage boxes: Chevron s 3960, 5100).
+        if !rest.is_empty() {
+            models.add_shrubs(shrub_dir, &base, &rest, cache, near_mesh, log)?;
+        }
         Ok(models)
     }
 
@@ -2529,7 +2594,12 @@ impl TreeSet {
                 (_, TreeState::Bare) => GRADE_BARE_TREE,
                 _ => GRADE_BROADLEAF,
             });
-            let mut p = graded(crowned(p, e.kind == Kind::Broadleaf), grade);
+            let (keep, twigs) = match e.state {
+                TreeState::Full => (1., 0.),
+                TreeState::Half => (TS_HALF_KEEP, 0.6),
+                TreeState::Bare => (TS_BARE_KEEP, 1.),
+            };
+            let mut p = graded(thinned(crowned(p, e.kind == Kind::Broadleaf), keep, twigs), grade);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);
             let p = desaturated(p, e.sat);
@@ -2595,7 +2665,11 @@ impl TreeSet {
                 let stamp = format!("{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE}", cache_key(&path)?, e.tag, e.up_z);
                 // The mesh (`--near-mesh`) of a trimmed box stays cards; the rest is the source plant, lit as the atlas is.
                 let attach = |p: &mut Prototype| -> Result<(), String> {
-                    if mesh && class != ShrubClass::Neat {
+                    if class == ShrubClass::Neat {
+                        // Cards only: the prototype's own near model is the source plant ungraded (the manifest's grade
+                        // reaches the atlas alone), which drew pale camouflage boxes beside the road (Chevron s 3960).
+                        p.parts.clear();
+                    } else if mesh {
                         let source = || Ok((parts.clone(), width, height));
                         shrub_mesh(p, cache, &bush_key, &stamp, grade, look.tint, source, log)?;
                     }
