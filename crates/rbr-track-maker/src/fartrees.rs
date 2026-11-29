@@ -244,8 +244,10 @@ pub struct Scene<'a> {
 
 /// Metres a far tree's trunk stands under the terrain (the vista's cells are coarser than the DEM).
 const SINK: f64 = 0.8;
-/// The cards' colour gain: far woods go dark under the renderer's haze.
-const DARKEN: f32 = 0.62;
+/// The cards' colour gain: far woods go dark under the renderer's haze (0.62 left them frosty and lighter than the fields).
+const DARKEN: f32 = 0.5;
+/// Opacity gain: the scans' crowns are porous, and far away the gaps read as pale speckle (sky and fields through them).
+const SOLID: f32 = 1.8;
 /// Metres of a LiDAR tree's neighbourhood in which no far tree is placed.
 const TAKEN: f64 = 9.;
 /// Distances (m) at which the vista's tiles give way to the far ring's.
@@ -272,7 +274,7 @@ fn halved((w, h, rgba): (u32, u32, Vec<u8>), gain: f32) -> (u32, u32, Vec<u8>) {
             for k in 0..3 {
                 out[o + k] = if alpha > 0. { (gain * sum[k] / alpha).round().min(255.) as u8 } else { 0 };
             }
-            out[o + 3] = (alpha / 4.).round() as u8;
+            out[o + 3] = (SOLID * alpha / 4.).round().min(255.) as u8;
         }
     }
     let _ = h;
