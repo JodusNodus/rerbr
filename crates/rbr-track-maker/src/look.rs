@@ -211,6 +211,11 @@ impl Look {
         ((gain / GAIN_STEP).round() as i32, level + LITTER_LEVELS.len() * wear)
     }
 
+    /// Whether the road carries the heavy leaf level at fitted arc `route`.
+    pub fn leafy(&self, route: f64) -> bool {
+        self.variant(route).1 % LITTER_LEVELS.len() == 1
+    }
+
     /// A key's light gain and leaf amount.
     pub fn values(key: (i32, usize)) -> (f64, f64) {
         (f64::from(key.0) * GAIN_STEP, LITTER_LEVELS[key.1 % LITTER_LEVELS.len()])

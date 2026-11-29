@@ -604,9 +604,14 @@ impl<'a> Roadside<'a> {
     /// How far `p` lies outside the paved strip of the segment nearest to it (negative inside) and the road's height
     /// there; `None` where no segment is within a bin.
     fn probe(&self, p: [f64; 2]) -> Option<(f64, f64)> {
+        self.locate(p).map(|(clearance, z, _)| (clearance, z))
+    }
+
+    /// [`Self::probe`] with the arc length of the nearest point of the line.
+    fn locate(&self, p: [f64; 2]) -> Option<(f64, f64, f64)> {
         let bin = |v: f64| (v / Self::BIN).floor() as i64;
         let (bx, by) = (bin(p[0]), bin(p[1]));
-        let mut best = (f64::MAX, 0., 0., 0.);
+        let mut best = (f64::MAX, 0., 0., 0., 0.);
         for x in bx - 1..=bx + 1 {
             for y in by - 1..=by + 1 {
                 for &i in self.bins.get(&(x, y)).into_iter().flatten() {
@@ -624,12 +629,12 @@ impl<'a> Roadside<'a> {
                         let side = if v[0] * r[1] - v[1] * r[0] >= 0. { d } else { -d };
                         let lerp = |w: &[f64]| w[i] * (1. - t) + w[i + 1] * t;
                         let z = self.line.points[i][2] * (1. - t) + self.line.points[i + 1][2] * t;
-                        best = (d, lerp(&self.line.width), side - lerp(&self.shift.width), z);
+                        best = (d, lerp(&self.line.width), side - lerp(&self.shift.width), z, lerp(&self.line.at));
                     }
                 }
             }
         }
-        (best.0 < f64::MAX).then(|| (best.2.abs() - best.1 * 0.5, best.3))
+        (best.0 < f64::MAX).then(|| (best.2.abs() - best.1 * 0.5, best.3, best.4))
     }
 }
 
@@ -1545,51 +1550,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         control.say(&format!("edits: {count} ground triangles take a patch's gravel or dirt surface"));
     }
-    if road.is_empty() {
-        return Err("the road band found no ground to follow".into());
-    }
-    control.say(&format!("{} road triangles replace {} ground triangles", road.len(), ground.len()));
-    control.check()?;
-
-    // Collision: the fine ground and the road. The driveline's heights, the physics and the spawn come from it.
-    let collision: Vec<&Triangle> = ground.iter().chain(&road).collect();
-    let grid = Grid::new(collision.clone(), 4.);
-    let (missing, along) = snap_to_ground(&mut line, &grid);
-    if missing > line.points.len() / 100 {
-        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()));
-    }
-    let physics = surfaces::physics(along);
-    let (spawn, heading) = {
-        let (p, tangent) = line.sample((start - GRID_BEHIND).max(0.));
-        let (z, _) = ground_near(&grid, p).ok_or("no ground under the start position")?;
-        ([p[0], p[1], z], tangent)
-    };
-    // The road's texture repeats once per its median width, so the photo keeps its proportions.
-    let road_period = match input.road_texture {
-        Some(_) => {
-            let mut widths = paved_width.clone();
-            widths.sort_by(f64::total_cmp);
-            widths.get(widths.len() / 2).copied().unwrap_or(UV_PERIOD).clamp(3., 7.)
-        }
-        None => UV_PERIOD,
-    };
-    let (road_line, shift_line) =
-        (Line { width: paved_width, ..line.clone() }, Line { width: paved_shift, ..line.clone() });
     let look = input.road_look.filter(|_| input.road_texture.is_some());
-    // The look's road texture spans road::LONG periods; the stubs share it.
-    let road_period = road_period * if look.is_some() { f64::from(road::LONG) } else { 1. };
-    let ribbon = ribbon_with(&road_line, &shift_line, &grid, road_period, pavement.as_ref());
     // The look's ranges on the course: its origin, the build's start and the course's start.
     let to_arc = |route: f64| route - look.map_or(0., |l| l.1) + input.start - from;
-    // Each ribbon section's material: (light gain step, leaf level), a section being RIBBON_STEP long.
-    let per_section = (if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS } - 1) * 2;
-    let keys: Vec<(i32, usize)> = match look {
-        Some((l, route_from)) => (0..ribbon.len() / per_section)
-            .map(|i| l.variant(i as f64 * RIBBON_STEP + route_from - input.start + from))
-            .collect(),
-        None => Vec::new(),
-    };
-    let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
     // Dirt aprons where the side roads (not branches) and the unpaved tracks meet the road: their starts on the
     // road line and the side they leave to, found from the geometry (drawn only, under the paint).
     let mouths: Vec<look::Mouth> = match look {
@@ -1641,6 +1604,107 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         _ => Vec::new(),
     };
+    if input.road_texture.is_some() {
+        // Grip across and along the road: the ids of the paved edge, dirty stretches and the verge (`grip`), by centroid,
+        // only the material changes. Mouths: the side roads', the tracks' and the yards' (loose ground by the road).
+        let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
+        let centre = |t: &Triangle| [0, 1].map(|k| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.);
+        let mut arcs: Vec<f64> = mouths.iter().map(|m| m.arc).collect();
+        if input.yards.is_some() || input.edits.is_some() {
+            let mut yard_arcs: Vec<f64> = ground
+                .iter()
+                .chain(&road)
+                .filter(|t| matches!(t.material, Some(17 | 133)))
+                .filter_map(|t| side.locate(centre(t)).filter(|l| l.0 > 0. && l.0 < 4.).map(|l| l.2))
+                .collect();
+            yard_arcs.sort_by(f64::total_cmp);
+            // One mouth per run of loose ground (a gap over 6 m starts another), at its middle.
+            let mut run: Vec<f64> = Vec::new();
+            for a in yard_arcs {
+                if run.last().is_some_and(|l| a - l > 6.) {
+                    arcs.push((run[0] + run[run.len() - 1]) / 2.);
+                    run.clear();
+                }
+                run.push(a);
+            }
+            if !run.is_empty() {
+                arcs.push((run[0] + run[run.len() - 1]) / 2.);
+            }
+        }
+        let route = |arc: f64| arc + look.map_or(0., |l| l.1) - input.start + from;
+        let leafy = |arc: f64| look.is_some_and(|(l, _)| l.leafy(route(arc)));
+        let cover = |e: f64, n: f64| crowns.as_ref().map_or(0., |c| c.coverage(e, n, bank::GROW));
+        let plan = crate::grip::Grip {
+            mouths: arcs,
+            damps: look.map_or_else(Vec::new, |(l, _)| l.damp.iter().map(|d| (to_arc(d.from), to_arc(d.to))).collect()),
+            leafy: &leafy,
+            cover: &cover,
+            wear: look.map_or(0., |(l, _)| l.surface.wear),
+        };
+        let mut tally = std::collections::BTreeMap::<u32, (usize, f64)>::new();
+        for t in ground.iter_mut().chain(road.iter_mut()) {
+            let c = centre(t);
+            let Some((clearance, _, arc)) = side.locate(c) else { continue };
+            let id = match t.material {
+                Some(m) if m == road_id => plan.road(c[0], c[1], arc, -clearance),
+                Some(m) if m == ground_id && clearance > 0. => plan.verge(c[0], c[1], clearance),
+                _ => None,
+            };
+            if let Some(id) = id {
+                t.material = Some(id);
+                let area = ((t.pos[1][0] - t.pos[0][0]) * (t.pos[2][1] - t.pos[0][1])
+                    - (t.pos[2][0] - t.pos[0][0]) * (t.pos[1][1] - t.pos[0][1]))
+                    .abs()
+                    / 2.;
+                let e = tally.entry(id).or_default();
+                *e = (e.0 + 1, e.1 + area);
+            }
+        }
+        let list: Vec<String> = tally.iter().map(|(id, (n, a))| format!("{id}: {n} ({a:.0} m2)")).collect();
+        control.say(&format!("grip: {} ({} mouths)", list.join(", "), plan.mouths.len()));
+    }
+    if road.is_empty() {
+        return Err("the road band found no ground to follow".into());
+    }
+    control.say(&format!("{} road triangles replace {} ground triangles", road.len(), ground.len()));
+    control.check()?;
+
+    // Collision: the fine ground and the road. The driveline's heights, the physics and the spawn come from it.
+    let collision: Vec<&Triangle> = ground.iter().chain(&road).collect();
+    let grid = Grid::new(collision.clone(), 4.);
+    let (missing, along) = snap_to_ground(&mut line, &grid);
+    if missing > line.points.len() / 100 {
+        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()));
+    }
+    let physics = surfaces::physics(along);
+    let (spawn, heading) = {
+        let (p, tangent) = line.sample((start - GRID_BEHIND).max(0.));
+        let (z, _) = ground_near(&grid, p).ok_or("no ground under the start position")?;
+        ([p[0], p[1], z], tangent)
+    };
+    // The road's texture repeats once per its median width, so the photo keeps its proportions.
+    let road_period = match input.road_texture {
+        Some(_) => {
+            let mut widths = paved_width.clone();
+            widths.sort_by(f64::total_cmp);
+            widths.get(widths.len() / 2).copied().unwrap_or(UV_PERIOD).clamp(3., 7.)
+        }
+        None => UV_PERIOD,
+    };
+    let (road_line, shift_line) =
+        (Line { width: paved_width, ..line.clone() }, Line { width: paved_shift, ..line.clone() });
+    // The look's road texture spans road::LONG periods; the stubs share it.
+    let road_period = road_period * if look.is_some() { f64::from(road::LONG) } else { 1. };
+    let ribbon = ribbon_with(&road_line, &shift_line, &grid, road_period, pavement.as_ref());
+    // Each ribbon section's material: (light gain step, leaf level), a section being RIBBON_STEP long.
+    let per_section = (if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS } - 1) * 2;
+    let keys: Vec<(i32, usize)> = match look {
+        Some((l, route_from)) => (0..ribbon.len() / per_section)
+            .map(|i| l.variant(i as f64 * RIBBON_STEP + route_from - input.start + from))
+            .collect(),
+        None => Vec::new(),
+    };
+    let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
     let aprons = if mouths.is_empty() { Vec::new() } else { look::dirt(&mouths, &road_line, &shift_line, &grid) };
     // Damp patches darkening the road under trees and in hollows (drawn only, under the paint).
     let damps = match look {

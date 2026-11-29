@@ -39,6 +39,7 @@ pub mod detail;
 pub mod ditch;
 pub mod edits;
 pub mod geo;
+pub mod grip;
 pub mod gutters;
 pub mod hedgeset;
 pub mod gltf;

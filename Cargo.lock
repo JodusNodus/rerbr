@@ -2658,6 +2658,7 @@ dependencies = [
  "png",
  "rbr-btb",
  "rbr-btb-writer",
+ "rbr-formats",
  "rbr-stage-edits",
  "serde_json",
  "ureq",
