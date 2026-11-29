@@ -21,7 +21,7 @@
 //! - `damp` darkens damp patches (under trees, in hollows) and the wheel tracks there, as translucent overlays
 //!   over the ribbon (drawn only, under the paint);
 //! - `surface` tunes the asphalt itself: `tracks` scales the wheel tracks' darkness (1: as before), `leaves`
-//!   scales the leaves on it, `grain` (0: none) adds fine short-wave grain to the diffuse, `contrast` (0..1, default 1) keeps that share of the photo's own stones; `finish.paint` is the markings' light gain;
+//!   scales the leaves on it, `wear` (0: none) adds repaired patches, cracks, damp blotches and a worn gravel edge, `grain` (0: none) adds fine short-wave grain to the diffuse, `contrast` (0..1, default 1) keeps that share of the photo's own stones; `finish.paint` is the markings' light gain;
 //! - `finish` adds a normal map (`normal` 0: none) and the dry road sheen (`sheen`: roughness, absent: none) to the
 //!   road's materials. The sheen only shows on opaque draws (the ribbon's alpha edge keeps it translucent), so damp
 //!   roads are darkened in the diffuse; a per-pixel wetness needs renderer work.
@@ -70,11 +70,13 @@ pub struct Surface {
     pub grain: f64,
     /// How much of the photo's own texture is kept (1: all).
     pub contrast: f64,
+    /// Repairs, cracks, damp blotches and the worn gravel edge (0: none, as before).
+    pub wear: f64,
 }
 
 impl Default for Surface {
     fn default() -> Self {
-        Surface { tracks: 1., leaves: 1., grain: 0., contrast: 1. }
+        Surface { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0. }
     }
 }
 
@@ -175,6 +177,7 @@ impl Look {
                 leaves: s.get("leaves").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 2.),
                 grain: s.get("grain").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
                 contrast: s.get("contrast").and_then(Value::as_f64).unwrap_or(1.).clamp(0., 1.),
+                wear: s.get("wear").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
             };
         }
         if let Some(f) = json.get("finish") {
@@ -451,7 +454,7 @@ mod tests {
         assert!(detail.has_detail());
         assert_eq!((detail.mouths, detail.damp.len()), (0.8, 1));
         assert_eq!(detail.damp[0], Damp { from: 0., to: 10., strength: 0.7 });
-        assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6, contrast: 1. });
+        assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6, contrast: 1., wear: 0. });
         assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5), paint: None });
         assert!(Look::parse(r#"{"damp":[{"from":5,"to":1}]}"#).is_err());
         let fixed =

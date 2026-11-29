@@ -33,7 +33,7 @@ pub(crate) fn find_diffuse(dir: &Path) -> Result<std::path::PathBuf, String> {
     found.into_iter().next().ok_or_else(|| format!("{}: no *diff*.jpg or .png", dir.display()))
 }
 
-fn smooth(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn smooth(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
@@ -113,7 +113,7 @@ pub fn texture(dir: &Path, target: [f32; 3], edged: bool) -> Result<Vec<u8>, Str
 /// repeat only after this many (about 40 m of a 5 m road).
 pub const LONG: u32 = 8;
 /// Texels across the long texture, and per period along it.
-const SIDE: u32 = 512;
+pub(crate) const SIDE: u32 = 512;
 
 /// splitmix64, the overlays' only source of randomness: a texture is a function of its inputs.
 fn hash(mut x: u64) -> u64 {
@@ -124,12 +124,12 @@ fn hash(mut x: u64) -> u64 {
 }
 
 /// A hash in 0..1 of a seed and a lattice point.
-fn rnd(seed: u64, a: i64, b: i64) -> f64 {
+pub(crate) fn rnd(seed: u64, a: i64, b: i64) -> f64 {
     (hash(seed ^ hash(a as u64) ^ hash((b as u64).wrapping_mul(0x1234_5679))) >> 11) as f64 / (1u64 << 53) as f64
 }
 
 /// Value noise in 0..1, periodic over `pu` cells in x and `pv` in y.
-fn noise(seed: u64, x: f64, y: f64, pu: i64, pv: i64) -> f64 {
+pub(crate) fn noise(seed: u64, x: f64, y: f64, pu: i64, pv: i64) -> f64 {
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (smooth(0., 1., x - x0), smooth(0., 1., y - y0));
     let at = |i: i64, j: i64| rnd(seed, i.rem_euclid(pu), j.rem_euclid(pv));
@@ -174,11 +174,13 @@ pub struct Tune {
     pub grain: f64,
     /// How much of the photo's own texture (its light and dark stones) is kept (1: all, as before).
     pub contrast: f64,
+    /// Repairs, cracks, damp blotches and the worn gravel edge ([`crate::roadwear`]; 0: none).
+    pub wear: f64,
 }
 
 impl Default for Tune {
     fn default() -> Self {
-        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1. }
+        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0. }
     }
 }
 
@@ -226,6 +228,8 @@ pub fn texture_long_tuned(
     let joints: Vec<[f64; 3]> =
         (0..7).map(|i| [rnd(4, i, 0) * long as f64, (rnd(4, i, 1) - 0.5) * 0.05, 0.3 + 0.6 * rnd(4, i, 2)]).collect();
     let litter = f64::from(litter.clamp(0., 1.));
+    let wear = (tune.wear > 0.).then(crate::roadwear::Wear::generate);
+    let wet = smooth(0.3, 0.7, litter);
     let mut out = vec![0u8; (SIDE * SIDE * LONG * 4) as usize];
     for y in 0..SIDE * LONG {
         let (k, row) = ((y / SIDE) as usize, y % SIDE);
@@ -272,6 +276,17 @@ pub fn texture_long_tuned(
                     shade *= 0.9;
                 }
             }
+            let mut groove = 0.;
+            if let Some(w) = &wear {
+                let t = w.at(x, y);
+                shade *= 1. + (f64::from(t.shade) - 1.) * tune.wear;
+                smoothing = f64::max(smoothing, f64::from(t.smooth) * tune.wear);
+                groove = f64::from(t.groove) * tune.wear;
+                // Damp blotches in the woods, darker in the wheel tracks where water stands.
+                let blotch = smooth(0.55, 0.72, noise(68, u * 2.5, v * 2., 3, long * 2) * 0.6 + noise(69, u * 8., v * 6., 8, long * 6) * 0.4);
+                let tracks = (-((u - 0.3) / 0.1).powi(2)).exp().max((-((u - 0.7) / 0.1).powi(2)).exp());
+                shade *= 1. - 0.07 * tune.wear * wet * blotch * (0.6 + 0.8 * tracks);
+            }
             for i in 0..3 {
                 c[i] = (mean[i] + (c[i] - mean[i]) * (1. - smoothing)) * shade * gain[i];
             }
@@ -281,7 +296,8 @@ pub fn texture_long_tuned(
                 let g2 = noise(32, u * 340., v * 340., 340, long * 340) - 0.5;
                 let agg = rnd(33, x as i64, y as i64);
                 let stones = if agg > 0.986 { 0.11 } else if agg < 0.014 { -0.09 } else { 0. };
-                let g = 1. + tune.grain * (0.45 * g1 + 0.3 * g2 + stones);
+                let fresh = wear.as_ref().map_or(0., |w| f64::from(w.at(x, y).smooth)) * 0.6;
+                let g = 1. + tune.grain * (1. - fresh) * (0.45 * g1 + 0.3 * g2 + stones);
                 for v in c.iter_mut() {
                     *v *= g;
                 }
@@ -290,11 +306,26 @@ pub fn texture_long_tuned(
             let side = usize::from(u > 0.5);
             let e = u.min(1. - u) + wander(side, v);
             let (e, chips) = if edged { broken_edge(side, u, v, e, long) } else { (e, 0.) };
+            let (e, gravel) = if wear.is_some() && !edged {
+                crate::roadwear::edge(side, u, v, e, long)
+            } else {
+                (e, 0.)
+            };
             let worn = 1. - smooth(0.02, 0.15, e);
-            let alpha = smooth(0.0, if edged { 0.02 } else { 0.05 }, e);
+            let alpha = if wear.is_some() && !edged {
+                smooth(-0.012, 0.045, e)
+            } else {
+                smooth(0.0, if edged { 0.02 } else { 0.05 }, e)
+            };
+            let darker = if wear.is_some() { 0.3 } else { 0.45 };
             for i in 0..3 {
-                c[i] = c[i] * (1. - 0.45 * worn) + [0.10, 0.09, 0.05][i] * 0.5 * worn;
+                c[i] = c[i] * (1. - darker * worn) + [0.10, 0.09, 0.05][i] * 0.5 * worn;
                 c[i] *= 1. + 0.4 * chips;
+                // Cracks and seams: dark lines.
+                c[i] *= 1. - 0.5 * groove;
+            }
+            if gravel > 0. {
+                c = crate::roadwear::gravel_colour(c, gravel * tune.wear.clamp(0.5, 1.), x, y, e);
             }
             // Leaves, in 16-texel cells, thick at the edges and scattered over the road.
             if litter > 0. && tune.leaves > 0. {
@@ -394,13 +425,19 @@ pub fn damp_texture(level: usize) -> Vec<u8> {
 /// The road's normal map: procedural aggregate relief at the long texture's own size ([`SIDE`] x [`SIDE`] * [`LONG`],
 /// read 1:1 over it), `strength` scaling the slopes. Red and green are x and y (z rebuilt by the shader); shared by
 /// every road variant. A DXT1 `.dds` (no alpha).
-pub fn normal_texture(strength: f64) -> Vec<u8> {
+pub fn normal_texture(strength: f64, wear: f64) -> Vec<u8> {
     let (w, h) = (SIDE, SIDE * LONG);
+    let worn = (wear > 0.).then(crate::roadwear::Wear::generate);
     let height = |x: i64, y: i64| {
         let (u, v) = (x as f64 / f64::from(w), y as f64 / f64::from(w));
         // Aggregate grain a few texels long, the same world scale both ways (v spans LONG widths).
-        noise(51, u * 170., v * 170., 170, 170 * i64::from(LONG)) * 0.65
-            + noise(52, u * 420., v * 420., 420, 420 * i64::from(LONG)) * 0.35
+        let grain = noise(51, u * 170., v * 170., 170, 170 * i64::from(LONG)) * 0.65
+            + noise(52, u * 420., v * 420., 420, 420 * i64::from(LONG)) * 0.35;
+        // Cracks and seams cut in, a repair's smooth top.
+        worn.as_ref().map_or(grain, |wr| {
+            let t = wr.at(x.clamp(0, i64::from(w) - 1) as u32, y.rem_euclid(i64::from(h)) as u32);
+            grain * (1. - 0.6 * f64::from(t.smooth)) - 0.9 * wear * f64::from(t.groove)
+        })
     };
     let mut rgba = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
@@ -472,7 +509,7 @@ mod tests {
 
     #[test]
     fn the_tune_defaults_reproduce_the_plain_texture() {
-        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1. });
+        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0. });
     }
 
     #[test]
@@ -513,7 +550,7 @@ mod tests {
             }
             assert!(part > clear, "level {level}: {part} partial against {clear} clear");
         }
-        let file = normal_texture(1.);
+        let file = normal_texture(1., 1.);
         let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
         assert_eq!((w, h), (SIDE, SIDE * LONG));
         // Nearly flat on average (128, 128), with relief either way.

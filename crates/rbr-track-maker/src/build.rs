@@ -2123,6 +2123,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 leaves: l.surface.leaves,
                 grain: l.surface.grain,
                 contrast: l.surface.contrast,
+                wear: l.surface.wear,
             };
                         (
                             road::texture_long_tuned(
@@ -2160,10 +2161,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 leaves: l.surface.leaves,
                 grain: l.surface.grain,
                 contrast: l.surface.contrast,
+                wear: l.surface.wear,
             };
         // The normal map (shared by every variant) and the dry sheen, both absent by default.
         let normal_tex = if l.finish.normal > 0. {
-            Some(bank.put(road::normal_texture(l.finish.normal), "dds")?)
+            Some(bank.put(road::normal_texture(l.finish.normal, l.surface.wear), "dds")?)
         } else {
             None
         };
