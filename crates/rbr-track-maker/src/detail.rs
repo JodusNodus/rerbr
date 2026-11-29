@@ -370,7 +370,11 @@ pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64, along: Op
     let across_x = n[0].abs() > n[1].abs();
     // A steep face tiles along the road (continuous across triangles, whatever way each faces), a whole number of periods
     // from the origin so the tiles stay f32-small and seamless.
-    let shift = along.and_then(|a| a.at(t.pos[0][0], t.pos[0][1])).map(|s| (s / crate::build::DETAIL_PERIOD).floor() * crate::build::DETAIL_PERIOD);
+    // Only steep faces look the road up (the flat ground keeps its plan coordinates).
+    let along = along.filter(|_| steep);
+    let shift = along
+        .and_then(|a| a.at(t.pos[0][0], t.pos[0][1]))
+        .map(|s| (s / crate::build::DETAIL_PERIOD).floor() * crate::build::DETAIL_PERIOD);
     let uv = t.pos.map(|p| {
         let (x, y) = (p[0] - origin[0], p[1] - origin[1]);
         let u = shift.and_then(|k| along?.at(p[0], p[1]).map(|s| s - k));
