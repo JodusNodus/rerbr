@@ -31,6 +31,10 @@ const S_LITTER: (&str, f64) = ("leaf_litter", 1.25);
 const S_FACE: (&str, f64) = ("rock_schist", 1.5);
 const S_STONE_RUBBLE: (&str, f64) = ("stone_rubble", 2.5);
 const S_STONE_MOSSY: (&str, f64) = ("stone_mossy", 3.5);
+/// Derived photos (CC0 parents) for `--building-detail`: grey-mortar schist and weathered grey-brown cladding, used
+/// in place of the rubble and corrugated slots when the surf pack holds them.
+const S_SCHIST: &str = "stone_schist";
+const S_CLADDING: &str = "metal_cladding";
 const S_SLATE: (&str, f64) = ("slate_roof", 1.5);
 const S_RENDER: (&str, f64) = ("render_plaster", 2.0);
 const S_TIMBER: (&str, f64) = ("timber_boards", 2.5);
@@ -83,11 +87,19 @@ impl Pack<'_> {
     /// The house and bridge-deck photos (stone, brick, slate, metal) for `surfaces_at`.
     pub fn houses(&self) -> [(std::path::PathBuf, f32); 4] {
         let g = self.ground;
+        let stone = match self.surf_ground {
+            Some(s) if s.join(S_SCHIST).is_dir() => s.join(S_SCHIST),
+            _ => self.pick(self.surf_ground, g, S_STONE_RUBBLE.0, "rustic_stone_wall_02"),
+        };
+        let metal = match self.surf_ground {
+            Some(s) if s.join(S_CLADDING).is_dir() => s.join(S_CLADDING),
+            _ => g.join("corrugated_iron"),
+        };
         [
-            (self.pick(self.surf_ground, g, S_STONE_RUBBLE.0, "rustic_stone_wall_02"), 2.5),
+            (stone, 2.5),
             (g.join("red_brick_03"), 1.5),
             (self.pick(self.surf_ground, g, S_SLATE.0, "roof_slates_02"), 1.5),
-            (g.join("corrugated_iron"), 3.),
+            (metal, 3.),
         ]
     }
 
