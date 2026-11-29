@@ -597,6 +597,27 @@ pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
     p
 }
 
+/// The gain a bark texel takes of a leaf grade `gain`: its red-green mean, a little less blue. A leaf grade cuts blue hard
+/// (olive and yellow leaves), and on bark it left a yellow trunk (poplar, s 9430, 10185).
+fn bark_gain(gain: [f32; 3]) -> [f32; 3] {
+    let m = (gain[0] + gain[1]) / 2.;
+    [m, m, m * BARK_BLUE]
+}
+
+/// How much blue a graded bark keeps against its red and green.
+const BARK_BLUE: f32 = 0.8;
+
+/// [`graded`] with the bark (the texels that are not [`leafy`]) on [`bark_gain`] instead of the leaf grade.
+pub fn graded_leaves(mut p: Prototype, gain: [f32; 3]) -> Prototype {
+    let bark = bark_gain(gain);
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
+    for texel in textures.flat_map(|t| t.2.chunks_exact_mut(4)) {
+        let g = if leafy(texel) { gain } else { bark };
+        (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * g[k]).round().min(255.) as u8);
+    }
+    p
+}
+
 /// Pulls every opaque texel's luma toward its texture's mean by `1 - keep` (hue kept): a clipped hedge's leaf photo has
 /// pale and dark leaves that, magnified on a wall, read as camouflage tiles.
 pub fn flattened(mut p: Prototype, keep: f32) -> Prototype {
@@ -2664,7 +2685,7 @@ impl TreeSet {
                 let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
                 airy(&mut p.atlas.2, w, h, AIRY_KEEP);
             }
-            let mut p = graded(p, grade);
+            let mut p = graded_leaves(p, grade);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);
             let p = desaturated(p, e.sat);
@@ -3875,6 +3896,27 @@ mod tests {
         assert_eq!(count(Reach::Roadside, 18.)[2], 0);
         assert_eq!(count(Reach::First, 18.)[2], 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_leaf_grade_keeps_bark_grey_brown_not_yellow() {
+        // A leaf (green), a bark texel (grey brown) and a clear one.
+        let p = Prototype {
+            atlas: (3, 1, vec![60, 120, 30, 255, 146, 139, 127, 255, 0, 0, 0, 0]),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 1.,
+            height: 1.,
+            span: 1.,
+            parts: Vec::new(),
+            lod: Default::default(),
+        };
+        let g = graded_leaves(p, [0.4, 0.37, 0.07]);
+        let t = &g.atlas.2;
+        assert_eq!(t[..3], [24, 44, 2]);
+        assert!(f32::from(t[6]) > 0.6 * f32::from(t[5]) && t[4] >= t[5], "{:?}", &t[4..7]);
+        assert_eq!(t[11], 0);
     }
 
     #[test]
