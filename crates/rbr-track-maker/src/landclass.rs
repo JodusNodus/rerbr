@@ -504,7 +504,7 @@ pub fn broad(
             let c = [f32::from(coarse[i]), f32::from(coarse[i + 1]), f32::from(coarse[i + 2])];
             let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
             let (e, n) = (ccorner[0] + (x as f64 + 0.5) * cpp, ccorner[1] + cside - (y as f64 + 0.5) * cpp);
-            if luma >= 55. && level(e, n) == 0 {
+            if luma >= 25. && level(e, n) == 0 {
                 row[..3].iter_mut().zip(c).for_each(|(r, v)| *r += v);
                 row[3] += 1.;
             }
