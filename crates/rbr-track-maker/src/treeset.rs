@@ -1699,6 +1699,11 @@ fn ground_slope(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> 
     if t.kind != Kind::Shrub {
         return 0.;
     }
+    gradient(t, ground)
+}
+
+/// The ground's slope (rise over run) at `t`, over 1.4 m.
+fn gradient(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 {
     let d = 0.7;
     let z = |e: f64, n: f64| ground(e, n).unwrap_or(t.ground_z);
     let (gx, gn) = ((z(t.e + d, t.n) - z(t.e - d, t.n)) / (2. * d), (z(t.e, t.n + d) - z(t.e, t.n - d)) / (2. * d));
@@ -1708,6 +1713,11 @@ fn ground_slope(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> 
 const UNBLOCK_NARROW: f64 = 0.8;
 const UNBLOCK_NARROW_STEPS: i32 = 3;
 const SLOPE_SINK: f64 = 1.0;
+/// A tree-set broadleaf is sunk by this share of its height (its root flare) and by the slope times
+/// [`ROOT_REACH`] m, at most [`ROOT_MAX`] of its height: on a bank the oak's roots stood in the air (s 10185, 13014).
+const ROOT_SINK: f64 = 0.03;
+const ROOT_REACH: f64 = 1.2;
+const ROOT_MAX: f64 = 0.1;
 const SINK_SHARE: f64 = 0.6;
 const SLOPE_NARROW: f64 = 0.5;
 const SLOPE_LOW: f64 = 1.5;
@@ -2873,6 +2883,11 @@ impl TreeSet {
             }
         }
         let z = ground(t.e, t.n)?;
+        let z = if t.kind == Kind::Broadleaf {
+            z - (t.height * ROOT_SINK + gradient(t, ground) * ROOT_REACH).min(t.height * ROOT_MAX)
+        } else {
+            z
+        };
         // The LiDAR crown of a conifer under a closed canopy is a sliver of the real crown (a 25 m spruce comes out
         // 5 m across and draws as a cypress column): the drawn crown is at least `CONIFER_ASPECT` of the height.
         let widened;
