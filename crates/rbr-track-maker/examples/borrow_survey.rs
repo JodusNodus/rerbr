@@ -46,7 +46,9 @@ fn main() {
             a.uv += 0.5 * ((u1[0] * u2[1] - u1[1] * u2[0]) as f64).abs();
         }
     }
-    println!("material\tshader\ttris\tmeshes\tarea_m2\tuv_area\tmain_tex\ttex_wxh\ttexel_per_m\tother_textures\tmesh_names");
+    println!(
+        "material\tshader\ttris\tmeshes\tarea_m2\tuv_area\tmain_tex\ttex_wxh\ttexel_per_m\tother_textures\tmesh_names"
+    );
     let mut rows: Vec<_> = agg.into_iter().collect();
     rows.sort_by_key(|(_, a)| std::cmp::Reverse(a.tris));
     for (i, a) in rows {
@@ -65,7 +67,18 @@ fn main() {
             .collect();
         println!(
             "{}\t{}\t{}\t{}\t{:.0}\t{:.3}\t{}\t{}x{}\t{:.1}\t{}\t{}",
-            mat.name, mat.shader, a.tris, a.meshes, a.area, a.uv, main, w, h, density, others.join(","), a.names.join("|")
+            mat.name,
+            mat.shader,
+            a.tris,
+            a.meshes,
+            a.area,
+            a.uv,
+            main,
+            w,
+            h,
+            density,
+            others.join(","),
+            a.names.join("|")
         );
     }
 }

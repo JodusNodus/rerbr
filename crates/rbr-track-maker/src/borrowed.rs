@@ -10,6 +10,7 @@
 //! - `ground` is a folder of slot folders (`mud_grass`, `leaf_litter`, `rock_schist`, ...), read before the surf packs.
 //! - `grass_atlas` is a DXT5 `.dds` or a `.png` atlas in the layout of `meadow::atlas` (8 x 2 cells), drawn in its place.
 //! - `tree_roles` replace those roles of the stage's tree-set manifest (entries as there, paths relative to the set).
+//!
 //! Each `assets` path holds a `SOURCE.json` with `"borrowed": true`; a build without the option never reads any of it.
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -66,7 +67,8 @@ impl Set {
         let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         if file.extension().is_some_and(|e| e == "png") {
             // A PNG atlas goes through the writer's own DXT5 encoder, like the stage's atlas.
-            let (w, h, rgba) = rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+            let (w, h, rgba) =
+                rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
             return Ok(Some(rbr_btb_writer::textures::encode(true, w, h, rgba)));
         }
         Ok(Some(bytes))
@@ -152,7 +154,8 @@ mod tests {
                 "assets": [{"use": "trees", "path": "comb/shrubs/a", "source_stage": "Comb I"}]}"#,
         )
         .unwrap();
-        std::fs::write(dir.join("assets/tree-set.json"), r#"{"asset_dir": "sketchfab", "shrub": [{"path": "old"}]}"#).unwrap();
+        std::fs::write(dir.join("assets/tree-set.json"), r#"{"asset_dir": "sketchfab", "shrub": [{"path": "old"}]}"#)
+            .unwrap();
         let set = Set::load(&dir.join("borrowed/set.json")).unwrap();
         let made = set.manifest(&dir.join("assets/tree-set.json"), &dir.join("cache")).unwrap().unwrap();
         let manifest: Value = serde_json::from_str(&std::fs::read_to_string(made).unwrap()).unwrap();

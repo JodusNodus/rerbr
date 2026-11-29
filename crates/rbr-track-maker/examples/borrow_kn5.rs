@@ -91,7 +91,10 @@ fn main() {
             let mut meshes = Vec::new();
             for (k, (s, n, name)) in prims.iter().enumerate() {
                 views.push(format!("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}}", ioff + s * 4, n * 4));
-                acc.push(format!("{{\"bufferView\":{},\"componentType\":5125,\"count\":{n},\"type\":\"SCALAR\"}}", 3 + k));
+                acc.push(format!(
+                    "{{\"bufferView\":{},\"componentType\":5125,\"count\":{n},\"type\":\"SCALAR\"}}",
+                    3 + k
+                ));
                 meshes.push(format!(
                     "{{\"name\":\"{name}\",\"primitives\":[{{\"attributes\":{{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2}},\"indices\":{},\"material\":0}}]}}",
                     3 + k

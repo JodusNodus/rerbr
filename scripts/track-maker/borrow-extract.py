@@ -55,7 +55,6 @@ def ground():
     tmp = crequy("terrain.kn5", ["grass01.dds", "grass02.dds", "grass03.dds"])
     for slot, img, stage, file, author in [
         ("mud_grass", Image.open(f"{tmp}/grass02.dds"), "Crequy 2025", "terrain.kn5 grass02.dds", "JCRR"),
-        ("leaf_litter", comb("Forest-Basic_T"), "Comb I", "track-621_E_textures.rbz Forest-Basic_T.dds", "Edd Hartley"),
         ("rock_schist", comb("Rock-Outcrop-02_T"), "Comb I", "track-621_E_textures.rbz Rock-Outcrop-02_T.dds",
          "Edd Hartley"),
     ]:
@@ -63,8 +62,7 @@ def ground():
         source(d, stage, file, author, None)
         fit(img.convert("RGB"), 2048).save(f"{d}/{slot}_diff.png")
     json.dump({"borrowed": True}, open(f"{base}/SOURCE.json", "w"))
-    assets.append({"use": "ground", "path": "ground", "source_stage": "Crequy 2025 (mud_grass), Comb I (leaf_litter, "
-                   "rock_schist)", "source_file": "see ground/*/SOURCE.json", "author": "JCRR, Edd Hartley"})
+    assets.append({"use": "ground", "path": "ground", "source_stage": "Crequy 2025 (mud_grass), Comb I (rock_schist)", "source_file": "see ground/*/SOURCE.json", "author": "JCRR, Edd Hartley"})
 
 
 def crop(im, rect, scale=1.0):
@@ -117,19 +115,22 @@ def cell(sprite, side=256):
     return out
 
 
-def grass_atlas(gain=0.55):
+def grass_atlas(gain=0.34):
     """8 x 2 cells like `meadow::atlas`: row 0 tall meadow tufts, row 1 fine short grass (Comb I's GRASS-01 sheet)."""
     sheet = comb("GRASS-01_T")
     k = 4096 / 1400
     w = lambda *r: [v * k for v in r]
     tall = [w(222, 873, 385, 1008), w(380, 868, 560, 1008), w(0, 858, 220, 1012), w(568, 907, 696, 1008),
-            w(712, 890, 850, 1008), w(385, 1015, 490, 1140), w(490, 1015, 600, 1140), w(610, 1020, 720, 1140)]
+            w(712, 890, 850, 1008)]
+    # The pale straw sheets of the same atlas read white in November light: mirrored copies of the green tufts instead.
     fine = [w(0, 410, 140, 490), w(140, 415, 242, 488), w(248, 412, 380, 487), w(385, 410, 590, 487),
             w(600, 410, 770, 487), w(210, 1148, 370, 1222), w(97, 1148, 206, 1222), w(672, 312, 776, 416)]
     atlas = Image.new("RGBA", (2048, 512), (0, 0, 0, 0))
     for r, row in enumerate([tall, fine]):
         for c, rect in enumerate(row):
             atlas.paste(cell(crop(sheet, rect)), (c * 256, r * 256))
+    for c in range(5, 8):
+        atlas.paste(atlas.crop(((c - 5) * 256, 0, (c - 4) * 256, 256)).transpose(Image.FLIP_LEFT_RIGHT), (c * 256, 0))
     a = np.asarray(atlas).astype(float)
     a[:, :, :3] = np.clip(a[:, :, :3] * gain, 0, 255)
     d = f"{OUT}/comb/grass"
@@ -184,11 +185,11 @@ def card_model(folder, sprite, height, name):
 
 # role -> (sprite sheet, component numbers or windows, model height in m, grade, saturation)
 SHRUBS = {
-    "shrub": ("Tree_Bush_4096_T", [7, 10, 13, 3, 5, 6, 17, 18], 2.0, [0.6, 0.62, 0.5]),
-    "hedge": ("Tree_Bush_4096_T", [19, 31, 29, 30], 1.8, [0.6, 0.62, 0.5]),
-    "neat": ("Tree_Bush_4096_T", [40, 38, 39], 1.6, [0.6, 0.62, 0.5]),
-    "bramble": ("Tree_Bush_4096_T", [50, 59, 63], 1.0, [0.6, 0.6, 0.5]),
-    "scrub": ("Tree_Bush_4096_T", [3, 5, 6], 1.2, [0.6, 0.6, 0.5]),
+    "shrub": ("Tree_Bush_4096_T", [7, 10, 13, 3, 5, 6, 17, 18], 2.0, [0.24, 0.28, 0.15]),
+    "hedge": ("Tree_Bush_4096_T", [19, 31, 29, 30], 1.8, [0.24, 0.28, 0.15]),
+    "neat": ("Tree_Bush_4096_T", [40, 38, 39], 1.6, [0.24, 0.28, 0.15]),
+    "bramble": ("Tree_Bush_4096_T", [50, 59, 63], 1.0, [0.26, 0.26, 0.15]),
+    "scrub": ("Tree_Bush_4096_T", [3, 5, 6], 1.2, [0.26, 0.26, 0.15]),
 }
 FERNS = [(0, 0, 0, 0)]
 
@@ -204,7 +205,7 @@ def shrubs():
             folder = f"{OUT}/comb/shrubs/{name}"
             source(folder, "Comb I", f"track-621_E_textures.rbz {sheet}.dds sprite {n}", "Edd Hartley", None)
             card_model(folder, component(sheets[sheet], n), height, name)
-            entries.append({"path": f"comb/shrubs/{name}", "grade": grade, "sat": 0.9})
+            entries.append({"path": f"comb/shrubs/{name}", "grade": grade, "sat": 0.8})
         roles[role] = entries
     # ferns from GRASS-01_T by window (1400 px study coordinates)
     sheet = comb("GRASS-01_T")
@@ -215,7 +216,7 @@ def shrubs():
         folder = f"{OUT}/comb/shrubs/{name}"
         source(folder, "Comb I", "track-621_E_textures.rbz GRASS-01_T.dds fern window", "Edd Hartley", None)
         card_model(folder, crop(sheet, [v * k for v in r]), 0.8, name)
-        entries.append({"path": f"comb/shrubs/{name}", "grade": [0.6, 0.62, 0.5]})
+        entries.append({"path": f"comb/shrubs/{name}", "grade": [0.24, 0.28, 0.15]})
     roles["fern"] = entries
     source(f"{OUT}/comb/shrubs", "Comb I", "Tree_Bush_4096_T.dds, GRASS-01_T.dds sprites", "Edd Hartley", None)
     assets.append({"use": "trees", "path": "comb/shrubs", "source_stage": "Comb I",
