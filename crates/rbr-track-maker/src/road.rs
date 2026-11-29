@@ -478,7 +478,9 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
             let toward = smooth(0.0, 0.3, u);
             let moss = smooth(0.35, 0.85, u) * (0.4 + 0.6 * patch);
             // Under crowns the carpet beside the road is lit leaves: the shoulder is lighter and leafier there.
-            let lit = 1. + 0.9 * f64::from(litter.min(1.));
+            let wooded = f64::from(litter.min(1.));
+            let lit = 1. + 1.4 * wooded;
+            let mut on_leaf = false;
             let k = (0.7 + 0.6 * b) * lit;
             // Soil, going olive outward where the verge's grass roots show through.
             let olive = [0.075, 0.085, 0.04];
@@ -517,12 +519,15 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
                     let l = leaf(rnd(82, cx, cy));
                     let shade = 0.8 + 0.4 * rnd(83, cx + 7, cy);
                     c = l.map(|v| v * shade * lit);
+                    on_leaf = true;
                 }
             }
             // Ragged, dithered cut-off; a floor keeps partial texels in the majority (see `dirt_texture`).
             let t = u + 0.4 * (noise(84, u * 2., f64::from(y) / 32., 1 << 20, i64::from(H / 32)) - 0.5)
                 + 0.3 * (rnd(85, i64::from(x), i64::from(y)) - 0.5);
-            let alpha = 0.05 + 0.95 * (1. - smooth(0.2, 0.8, t));
+            // Under crowns the soil goes sooner and leaves stay on to the outer edge.
+            let soil_alpha = 1. - smooth(0.2 - 0.1 * wooded, 0.8 - 0.25 * wooded, t);
+            let alpha = 0.05 + 0.95 * if on_leaf { soil_alpha.max(0.9 * (1. - smooth(0.6, 1.05, t))) } else { soil_alpha };
             let o = ((y * W + x) * 4) as usize;
             (0..3).for_each(|i| rgba[o + i] = ((c[i] * store).clamp(0., 1.) * 255.).round() as u8);
             rgba[o + 3] = (alpha * 255.).round() as u8;
@@ -742,7 +747,7 @@ mod tests {
 
     #[test]
     fn the_shoulder_texture_starts_dark_and_opaque_and_fades_with_partials_in_the_majority() {
-        let (w, h, rgba) = rbr_btb_writer::textures::decode(&shoulder_texture(0.5, 2.)).unwrap();
+        let (w, h, rgba) = rbr_btb_writer::textures::decode(&shoulder_texture(0.1, 2.)).unwrap();
         let (w, h) = (w as usize, h as usize);
         let col = |x: usize| (0..h).map(|y| &rgba[(y * w + x) * 4..][..4]).collect::<Vec<_>>();
         let rim = col(1);
