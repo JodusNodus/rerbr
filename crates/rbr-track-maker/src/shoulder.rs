@@ -17,9 +17,12 @@ pub struct Row {
 
 /// Shoulder width limits (m), the extra under crowns and the most an inside bend adds.
 const WIDTH: (f64, f64) = (0.4, 0.8);
-const WOODS: f64 = 0.2;
+/// The crowns' cover over which the shoulder tapers to nothing: under a wood the leaf carpet runs up to the road.
+const WOODS: (f64, f64) = (0.35, 0.6);
 const BEND: f64 = 0.2;
 const MOST: f64 = 0.95;
+/// Narrower than this (the taper's end) draws nothing.
+const MIN: f64 = 0.12;
 /// Metres of road the shoulder texture spans along, and its lift over the ground (the ribbon's).
 pub const PERIOD: f64 = 12.;
 const LIFT: f64 = 0.025;
@@ -32,7 +35,8 @@ type Strip = [([f64; 3], [f32; 3]); 3];
 fn width(row: &Row, side: usize, wood: f64) -> f64 {
     let base = WIDTH.0 + (WIDTH.1 - WIDTH.0) * crate::road::noise(61 + side as u64, row.s / 13., 0.5, 1 << 20, 1);
     let inside = if (side == 1) == (row.curvature > 0.) { (row.curvature.abs() * 6.).min(BEND) } else { 0. };
-    (base + wood * WOODS + inside).min(MOST)
+    let open = 1. - crate::road::smooth(WOODS.0, WOODS.1, wood);
+    ((base + inside).min(MOST)) * open
 }
 
 /// The shoulder's triangles for each section (between consecutive `rows`), left and right. `wood(e, n)` is the crowns'
@@ -46,6 +50,9 @@ pub fn build(rows: &[Row], grid: &Grid, wood: &dyn Fn(f64, f64) -> f64) -> Vec<V
         let (foot, up) = row.outer[side];
         let dir = if side == 1 { row.normal } else { [-row.normal[0], -row.normal[1]] };
         let w = width(row, side, wood(foot[0], foot[1]));
+        if w < MIN {
+            return None;
+        }
         let at = |t: f64| {
             let (x, y) = (foot[0] + dir[0] * w * t, foot[1] + dir[1] * w * t);
             // The foot already carries the ribbon's lift; probe the surface itself.
@@ -138,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn the_width_stays_within_bounds_and_grows_under_crowns_and_on_the_inside() {
+    fn the_width_stays_within_bounds_and_vanishes_under_crowns_and_grows_on_the_inside() {
         let row = |s: f64, curvature: f64| Row {
             s,
             normal: [0., 1.],
@@ -149,7 +156,7 @@ mod tests {
         for i in 0..400 {
             let r = row(f64::from(i) * 3., 0.);
             let (open, wood) = (width(&r, 1, 0.), width(&r, 1, 1.));
-            assert!((WIDTH.0..=WIDTH.1).contains(&open) && wood >= open && wood <= MOST, "{open} {wood}");
+            assert!((WIDTH.0..=WIDTH.1).contains(&open) && wood == 0. && width(&r, 1, 0.5) < open, "{open} {wood}");
             let bend = row(f64::from(i) * 3., 0.05);
             assert!(width(&bend, 1, 0.) >= open && width(&bend, 0, 0.) == width(&r, 0, 0.));
         }
