@@ -25,7 +25,7 @@ const S_BANK: (&str, f64) = ("bank_soil", 2.5);
 /// colour they keep.
 const CHROMA_LITTER: (f64, f32, f32) = (1.875, 1.5, 0.8);
 const CHROMA_FACE: (f64, f32, f32) = (2.5, 1.4, 0.5);
-const CHROMA_BANK: (f32, f32) = (1.4, 0.9);
+const CHROMA_BANK: (f32, f32) = (1.4, 0.6);
 const S_GRASS: (&str, f64) = ("mud_grass", 2.5);
 const S_LITTER: (&str, f64) = ("leaf_litter", 1.25);
 const S_FACE: (&str, f64) = ("rock_schist", 1.5);
@@ -197,9 +197,9 @@ pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
     let bank = pack.bank_photo();
     let woods = match (pack.woods_pair(), &bank) {
         (Some([(litter, _), (face, _)]), Some(bank)) => Some((
-            class_gain(&litter, CHROMA_LITTER.1, CHROMA_LITTER.2)?,
+            class_gain_warm(&litter, CHROMA_LITTER.1, CHROMA_LITTER.2)?,
             class_gain(&face, CHROMA_FACE.1, CHROMA_FACE.2)?,
-            Some(class_gain(bank, CHROMA_BANK.0, CHROMA_BANK.1)?),
+            Some(class_gain_warm(bank, CHROMA_BANK.0, CHROMA_BANK.1)?),
         )),
         (Some([(litter, _), (face, _)]), None) => Some((gain_texture(&litter)?, gain_texture(&face)?, None)),
         (None, _) => None,
@@ -304,11 +304,62 @@ const SOIL: (f64, f64) = (12., 30.);
 /// once it is at least this steep, degrees.
 const ROCK_MIN: f64 = 20.;
 
+/// Arc length along the road at the point nearest to a position: the steep faces' horizontal layer coordinate. A road's
+/// banks run along it, so this is the contour direction without the per-triangle flip of a facing plane.
+pub struct Along {
+    pts: Vec<([f64; 2], f64, [f64; 2])>,
+    grid: std::collections::HashMap<(i64, i64), Vec<u32>>,
+}
+
+impl Along {
+    const CELL: f64 = 16.;
+    const REACH: i64 = 5;
+
+    pub fn new(road: &rbr_btb_writer::road::Line) -> Self {
+        let p = &road.points;
+        let pts: Vec<_> = (0..p.len())
+            .map(|i| {
+                let (a, b) = (p[i.saturating_sub(1)], p[(i + 1).min(p.len() - 1)]);
+                let d = ((b[0] - a[0]).hypot(b[1] - a[1])).max(1e-9);
+                ([p[i][0], p[i][1]], road.at[i], [(b[0] - a[0]) / d, (b[1] - a[1]) / d])
+            })
+            .collect();
+        let mut grid = std::collections::HashMap::<(i64, i64), Vec<u32>>::new();
+        for (i, (q, _, _)) in pts.iter().enumerate() {
+            grid.entry(Self::cell(q[0], q[1])).or_default().push(i as u32);
+        }
+        Along { pts, grid }
+    }
+
+    fn cell(x: f64, y: f64) -> (i64, i64) {
+        ((x / Self::CELL).floor() as i64, (y / Self::CELL).floor() as i64)
+    }
+
+    /// The arc length of the nearest road point plus the offset along its tangent; none beyond ~80 m of the road.
+    pub fn at(&self, x: f64, y: f64) -> Option<f64> {
+        let (cx, cy) = Self::cell(x, y);
+        let mut best: Option<(f64, usize)> = None;
+        for i in cx - Self::REACH..=cx + Self::REACH {
+            for j in cy - Self::REACH..=cy + Self::REACH {
+                for &k in self.grid.get(&(i, j)).into_iter().flatten() {
+                    let d = (self.pts[k as usize].0[0] - x).hypot(self.pts[k as usize].0[1] - y);
+                    if best.is_none_or(|b| d < b.0) {
+                        best = Some((d, k as usize));
+                    }
+                }
+            }
+        }
+        let (_, k) = best?;
+        let (q, s, t) = self.pts[k];
+        Some(s + (x - q[0]) * t[0] + (y - q[1]) * t[1])
+    }
+}
+
 /// The face's layer coordinates (metres about `origin`, a multiple of the period) and weights; `rock` (0 to 1) is
 /// the share of rock the LiDAR's faces ask for, `litter` (0 to 1) the woods' crowns' coverage. The weights chain
 /// `mix(mix(mix(grass, rock, R), litter, G), face, B)`: the litter takes the woods' steep soil banks from the rock
 /// ground, and a LiDAR rock face (slate texture) takes its place over both.
-pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64) -> Corners {
+pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64, along: Option<&Along>) -> Corners {
     let n = t.normal();
     let slope = n[2].abs().clamp(0., 1.).acos().to_degrees();
     let face = if slope >= ROCK_MIN { rock } else { 0. };
@@ -317,12 +368,17 @@ pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64) -> Corner
     // A steep face: the vertical plane facing it most (x or y), else the ground plane.
     let steep = share > 0.;
     let across_x = n[0].abs() > n[1].abs();
+    // A steep face tiles along the road (continuous across triangles, whatever way each faces), a whole number of periods
+    // from the origin so the tiles stay f32-small and seamless.
+    let shift = along.and_then(|a| a.at(t.pos[0][0], t.pos[0][1])).map(|s| (s / crate::build::DETAIL_PERIOD).floor() * crate::build::DETAIL_PERIOD);
     let uv = t.pos.map(|p| {
         let (x, y) = (p[0] - origin[0], p[1] - origin[1]);
-        match (steep, across_x) {
-            (false, _) => [x as f32, y as f32],
-            (true, true) => [y as f32, p[2] as f32],
-            (true, false) => [x as f32, p[2] as f32],
+        let u = shift.and_then(|k| along?.at(p[0], p[1]).map(|s| s - k));
+        match (steep, across_x, u) {
+            (false, _, _) => [x as f32, y as f32],
+            (true, _, Some(u)) => [u as f32, p[2] as f32],
+            (true, true, None) => [y as f32, p[2] as f32],
+            (true, false, None) => [x as f32, p[2] as f32],
         }
     });
     let w = |v: f64| (v * 255.).round() as u8;
@@ -332,6 +388,17 @@ pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64) -> Corner
 /// Like [`gain_texture`], with the gain's `strength` and the share `chroma` of the photo's colour variation it keeps
 /// (0: the luminance's gain on every channel): the land-class photos carry a little of their own mottling.
 pub(crate) fn class_gain(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u8>, String> {
+    gain(dir, strength, chroma, false)
+}
+
+/// [`class_gain`] for soil and litter: the blue gain stays under 0.9 x the green's and the red's under 1.12 x, so
+/// a reddish leaf in the photo brightens the soil's own brown, not into magenta (the photo's red-to-green swings, taken at
+/// strength 1.4, painted purple smears on the banks).
+pub(crate) fn class_gain_warm(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u8>, String> {
+    gain(dir, strength, chroma, true)
+}
+
+fn gain(dir: &Path, strength: f32, chroma: f32, warm: bool) -> Result<Vec<u8>, String> {
     let file = crate::road::find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (w, h, mut rgba) =
@@ -347,10 +414,17 @@ pub(crate) fn class_gain(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u
     for t in rgba.chunks_exact_mut(4) {
         let luma = 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]);
         let grey = 1. + strength * (luma / mean_luma.max(1.) - 1.);
+        let mut g = [0f32; 3];
         for k in 0..3 {
             let own = 1. + strength * (f32::from(t[k]) / mean[k].max(1.) - 1.);
-            let gain = grey + chroma * (own - grey);
-            t[k] = (gain * 0.5 * 255.).clamp(0., 255.).round() as u8;
+            g[k] = grey + chroma * (own - grey);
+        }
+        if warm {
+            g[2] = g[2].min(g[1] * 0.9);
+            g[0] = g[0].min(g[1] * 1.12);
+        }
+        for k in 0..3 {
+            t[k] = (g[k] * 0.5 * 255.).clamp(0., 255.).round() as u8;
         }
         t[3] = 255;
     }
@@ -387,7 +461,7 @@ impl Pool {
         let mut list: Vec<String> = Vec::new();
         let mut metres: Vec<f64> = Vec::new();
         for (folder, strength, chroma, m) in CLASS_PHOTOS {
-            list.push(bank.put(class_gain(&dir.join(folder), strength, chroma)?, "dds")?);
+            list.push(bank.put(class_gain_warm(&dir.join(folder), strength, chroma)?, "dds")?);
             metres.push(m);
         }
         let (litter, face) = names.woods.clone().unwrap_or_else(|| (names.rock.clone(), names.rock.clone()));
@@ -434,8 +508,9 @@ pub fn class_corners(
     litter: [f64; 3],
     open: [[f32; crate::landclass::OPEN]; 3],
     bank: bool,
+    along: Option<&Along>,
 ) -> ClassCorners {
-    let uv = corners(t, origin, rock, 0.).uv;
+    let uv = corners(t, origin, rock, 0., along).uv;
     let n = t.normal();
     let slope = n[2].abs().clamp(0., 1.).acos().to_degrees();
     let face = if slope >= ROCK_MIN { rock } else { 0. };
@@ -520,6 +595,23 @@ mod tests {
     }
 
     #[test]
+    fn a_steep_face_tiles_along_the_road_whichever_way_it_faces() {
+        let road = rbr_btb_writer::road::Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![5.; 41]);
+        let along = Along::new(&road);
+        // Two faces beside a road along x, one tilted towards -y and one towards +y: both take u from x.
+        let face = |n: [f32; 3]| Triangle {
+            pos: [[10., 8., 0.], [11., 8., 0.], [10., 8., 2.]],
+            uv: [[0.; 2]; 3],
+            normal: [n; 3],
+            material: None,
+        };
+        let a = corners(&face([0., -0.8, 0.6]), [0., 0.], 0., 0., Some(&along));
+        let b = corners(&face([0.8, 0., 0.6]), [0., 0.], 0., 0., Some(&along));
+        assert_eq!(a.uv, b.uv);
+        assert!((f64::from(a.uv[1][0] - a.uv[0][0]) - 1.).abs() < 1e-3 && a.uv[2][1] == 2.);
+    }
+
+    #[test]
     fn rock_takes_over_on_steep_faces_only() {
         assert_eq!(rock_share(1.), 0.);
         assert_eq!(rock_share(30f64.to_radians().cos()), 0.);
@@ -537,7 +629,7 @@ mod tests {
             normal: [[0., 0., 1.]; 3],
             material: None,
         };
-        let c = corners(&flat, [0., 0.], 0., 0.);
+        let c = corners(&flat, [0., 0.], 0., 0., None);
         assert_eq!(c.uv[1], [11., 20.]);
         assert_eq!(c.weights[0], [0, 0, 0]);
         let wall = Triangle {
@@ -546,7 +638,7 @@ mod tests {
             normal: [[1., 0., 0.]; 3],
             material: None,
         };
-        let c = corners(&wall, [0., 0.], 0., 0.);
+        let c = corners(&wall, [0., 0.], 0., 0., None);
         assert_eq!(c.uv[2], [20., 6.]);
         assert_eq!(c.weights[0][0], 255);
     }

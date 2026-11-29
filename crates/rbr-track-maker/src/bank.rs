@@ -15,22 +15,22 @@ const LUMA_WOOD: f32 = 24.;
 /// agree) over [`WOOD_MOTTLE`], with fern and moss patches (5 m noise) of [`FERN`] hue where the litter is [`SOIL`], and
 /// the photo's own shade adds a little. Open banks (pasture) keep the grass hue with a grass mottle of [`GRASS_MOTTLE`].
 const WOOD_LUMA: f32 = 19.;
-const WOOD_MOTTLE: (f32, f32) = (0.6, 1.4);
+const WOOD_MOTTLE: (f32, f32) = (0.75, 1.25);
 /// Soil and moss hues under the crowns (multiples of the luminance). The picture keeps only these smooth, low-frequency
 /// colours (patches of 1.5 to 4 m): a bank is the top-down photo stretched along its slope, so any finer pattern smears,
 /// and the vertical-plane photos of the detail layers (`bank_soil`, leaf litter) carry the rest.
-const SOIL: [f32; 3] = [1.0, 0.88, 0.62];
-const FERN: [f32; 3] = [0.74, 1.0, 0.48];
+const SOIL: [f32; 3] = [0.98, 0.92, 0.58];
+const FERN: [f32; 3] = [0.85, 1.0, 0.55];
 /// The bank's foot under the crowns: a band this wide (m) where roots, shade and litter pile up, taken to [`FOOT_LUMA`]
 /// of the pixel's luminance in a [`FOOT_HUE`] brown.
 const FOOT: f64 = 0.9;
 const FOOT_LUMA: f32 = 0.55;
-const FOOT_HUE: [f32; 3] = [1.0, 0.8, 0.55];
+const FOOT_HUE: [f32; 3] = [1.0, 0.86, 0.5];
 /// Slopes (degrees) a pixel is a bank at, and a foot pixel is flatter than.
 const FOOT_STEEP: f64 = 16.;
 const FOOT_FLAT: f64 = 10.;
-const GRASS_MOTTLE: (f32, f32) = (0.6, 1.0);
-const OPEN_LUMA: f32 = 13.;
+const GRASS_MOTTLE: (f32, f32) = (0.7, 1.0);
+const OPEN_LUMA: f32 = 22.;
 const STRENGTH: f32 = 1.0;
 /// Metres the crowns are taken wider for the banks: a cut's face lies under the edge of the trees on its top.
 pub const GROW: f64 = 4.;
@@ -126,9 +126,9 @@ pub fn paint(
         // any finer noise smeared into streaks.
         let patch = 0.6 * noise(x, y, 3., 15) + 0.4 * noise(x, y, 1.5, 16);
         let patch = ((patch - 0.5) * 1.8 + 0.5).clamp(0., 1.);
-        let fern = smooth(f64::from(noise(x, y, 4., 14) - 0.6) / 0.2);
+        let fern = smooth(f64::from(noise(x, y, 4., 14) - 0.68) / 0.2);
         let wood_luma = WOOD_LUMA * (WOOD_MOTTLE.0 + (WOOD_MOTTLE.1 - WOOD_MOTTLE.0) * patch);
-        let open_luma = 0.75 * top * (GRASS_MOTTLE.0 + (GRASS_MOTTLE.1 - GRASS_MOTTLE.0) * patch);
+        let open_luma = 0.85 * top * (GRASS_MOTTLE.0 + (GRASS_MOTTLE.1 - GRASS_MOTTLE.0) * patch);
         let luma = open_luma + (wood_luma - open_luma) * k;
         for i in 0..3 {
             let wood_hue = SOIL[i] + (FERN[i] - SOIL[i]) * fern;
