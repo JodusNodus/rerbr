@@ -65,6 +65,9 @@ const DECK_COLOUR: [f32; 4] = [0.42, 0.40, 0.37, 1.];
 /// A drawn ground corner this far over the open ground (`Input::bare`) is under a bridge's causeway: it is opened.
 const CAUSEWAY: f64 = 0.02;
 
+/// A tree whose model reaches over the road and cannot be moved or narrowed clear of it is left out within this many metres of the paved edge.
+const BLOCKED_DROP: f64 = 8.;
+
 /// The ground's colour by ring (near ground, vista, far ring): the tile's side and the metres per pixel.
 fn rings(near: f64) -> [(f64, f64); 3] {
     [(SCENERY_CELL, near), (SCENERY_CELL * 4., 4.), (SCENERY_CELL * 16., 16.)]
@@ -2207,6 +2210,27 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t))
             .copied()
             .collect();
+        // Hedges laid as rows of sections along their lines (`--hedge-sections`); their shrubs are not drawn as points.
+        let (hedge_rows, replaced) = models.hedge_rows(
+            &thinned,
+            input.bare.unwrap_or(input.ground),
+            &|p| {
+                if input.near_mesh {
+                    clearance(&road_line, &shift_line, p[0], p[1]) <= treeset::ROADSIDE_BAND
+                } else {
+                    near.contains(&[p])
+                }
+            },
+            &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
+            input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
+        );
+        let thinned: Vec<TreePlacement> = if replaced.is_empty() {
+            thinned
+        } else {
+            let gone: std::collections::HashSet<usize> = replaced.iter().copied().collect();
+            thinned.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, t)| t).collect()
+        };
+        control.say(&format!("hedge rows: {} sections replace {} hedge shrubs", hedge_rows.len(), replaced.len()));
         let mut placed = models.place_rows(
             &thinned,
             input.bare.unwrap_or(input.ground),
@@ -2264,6 +2288,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             };
             let before = tally(&placed);
             let moved: usize = placed.iter_mut().map(|p| usize::from(models.unblock(p, &away, ground, &blocked))).sum();
+            // Cards of a tree whose mesh reaches over the road were a flat blob of the tree's whole view at the driver's shoulder
+            // (Chevron s 10750): within [`BLOCKED_DROP`] m of the paved edge such a tree is left out.
+            let before_drop = placed.len();
+            placed.retain(|p| {
+                let close = clearance(&road_line, &shift_line, p.position[0], p.position[1]) <= BLOCKED_DROP;
+                !(close && models.cards_because(p, &blocked) == Some(treeset::CardsBecause::Blocked))
+            });
+            control.say(&format!("near band: {} trees still over the road within {BLOCKED_DROP} m of the edge left out", before_drop - placed.len()));
             let after = tally(&placed);
             control.say(&format!(
                 "near band ({} m): cards by rule [cards-only, coarse trunk, over the road] {before:?} -> {after:?}; {moved} trees moved back to keep their mesh",
@@ -2287,9 +2319,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             treeset::edge_narrow(p);
             edge_cards += 1;
         }
+        placed.extend(hedge_rows);
         control.say(&format!(
             "forest edge: {edge_cards} card trees narrowed, {} understorey shrubs left out",
-            placements.len() - thinned.len()
+            placements.len() - thinned.len() - replaced.len()
         ));
         control.say(&format!(
             "near models: {} of {} placed trees; {} more drawn as cards, their model reaching into the road's clear zone",

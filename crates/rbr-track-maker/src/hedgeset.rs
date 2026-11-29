@@ -15,9 +15,18 @@ use std::path::Path;
 
 /// The gain on the cards and parts: as `species::GRADE_BROADLEAF`.
 pub const GRADE: [f32; 3] = crate::species::GRADE_BROADLEAF;
+/// The privet's gain: its atlas is a muted dark green, the stage's light wants a mid green.
+const PRIVET_GRADE: [f32; 3] = [1.1, 1.1, 0.85];
 /// Side of the section's card picture, texels.
 const CARD: u32 = 512;
 const SUPERSAMPLE: u32 = 2;
+/// The near model is the section's own geometry, thinned: twigs and the leaf cards with their cut-outs (a section has
+/// 900-1900 cards, the voxel quads of the classic method read as slabs).
+const MESH: treemodel::Method = treemodel::Method { trunk_triangles: 1500, foliage: 6000, grow: true, ..treemodel::Method::MESH };
+
+fn tone(g: [f32; 3], by: [f32; 3]) -> [f32; 3] {
+    [g[0] * by[0], g[1] * by[1], g[2] * by[2]]
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Species {
@@ -25,6 +34,8 @@ pub enum Species {
     Blackthorn,
     Hazel,
     Beech,
+    /// A village's clipped evergreen hedge: small dark leaves, kept all winter (`species-trees.py`).
+    Privet,
 }
 
 impl Species {
@@ -34,8 +45,21 @@ impl Species {
             "blackthorn" => Self::Blackthorn,
             "hazel" => Self::Hazel,
             "beech" => Self::Beech,
+            "privet" => Self::Privet,
             _ => return None,
         })
+    }
+
+    /// The gain on the species' atlas and parts: the broadleaf grade, the privet's dark green evergreen leaf lifted to a clipped hedge's.
+    fn grade(self) -> [f32; 3] {
+        match self {
+            Self::Privet => PRIVET_GRADE,
+            // The generated leaf is yellow (hazel, beech) or tan: pulled toward the olive green of the video's hedges.
+            Self::Hazel => tone(GRADE, [0.8, 1., 0.9]),
+            Self::Beech => tone(GRADE, [0.62, 0.92, 0.8]),
+            Self::Blackthorn => tone(GRADE, [0.95, 1.05, 0.9]),
+            Self::Hawthorn => GRADE,
+        }
     }
 
     /// Shares (full, half, bare) of a November hedge's sections: the video's hedgerows are nearly all in leaf, thorn
@@ -46,6 +70,7 @@ impl Species {
             Self::Blackthorn => [2, 5, 3],
             Self::Hazel => [5, 3, 2],
             Self::Beech => [8, 2, 0],
+            Self::Privet => [7, 3, 0],
         }
     }
 }
@@ -67,14 +92,170 @@ pub struct Section {
     /// Metres long, high and deep at a size of 1.
     pub length: f64,
     pub height: f64,
+    /// Metres deep at a size of 1.
+    pub depth: f64,
 }
 
-/// What to lay: a species (`None`: by hash), trimmed or overgrown (`None`: by hash) and the hedge's height.
+/// What to lay: a species (`None`: by the row's hash) and trimmed or overgrown (`None`: by hash).
 #[derive(Clone, Copy, Debug)]
 pub struct Spec {
     pub species: Option<Species>,
     pub trimmed: Option<bool>,
+}
+
+/// A hedge shrub the LiDAR or an OSM way left: where it stands, how high it is drawn and whether its hedge is trimmed.
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    pub e: f64,
+    pub n: f64,
     pub height: f64,
+    pub neat: bool,
+}
+
+/// A hedge as a line: its vertices, the hedge's height at each and whether it is trimmed; `used` are the indices of the
+/// points it replaces.
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub line: Vec<[f64; 2]>,
+    pub heights: Vec<f64>,
+    pub neat: bool,
+    pub used: Vec<usize>,
+}
+
+/// Points this close (m) belong to one hedge: a row's shrubs stand a metre to the 2 m grid apart.
+const LINK: f64 = 2.3;
+/// A row is at least this long (m), and at most [`SIDE`] m off its line for the points it replaces.
+const MIN_ROW: f64 = 6.;
+const SIDE: f64 = 2.1;
+/// A component is a row when this share of its points lies within [`SIDE`] m + 0.8 of its line (a blob of scrub does not).
+const LINE_SHARE: f64 = 0.8;
+/// The most a row's section is scaled up (its depth grows with it: 1.9 m high sections are 1.4 m deep).
+const MAX_SIZE: f64 = 1.5;
+
+/// Hedges found in `points`: the chains of points a [`LINK`] m apart, longest path of each (a bend follows), smoothed, kept
+/// when long and thin enough. Blobs (scrub, a wood's edge) are not rows and stay points.
+pub fn rows(points: &[Point]) -> Vec<Row> {
+    let cell = |v: f64| (v / LINK).floor() as i64;
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, p) in points.iter().enumerate() {
+        grid.entry((cell(p.e), cell(p.n))).or_default().push(i);
+    }
+    let near: Vec<Vec<usize>> = points
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let mut v = Vec::new();
+            for x in cell(p.e) - 1..=cell(p.e) + 1 {
+                for y in cell(p.n) - 1..=cell(p.n) + 1 {
+                    v.extend(grid.get(&(x, y)).into_iter().flatten().copied().filter(|&j| {
+                        j != i && (points[j].e - p.e).hypot(points[j].n - p.n) <= LINK
+                    }));
+                }
+            }
+            v
+        })
+        .collect();
+    // Breadth-first from `from`: visit order, hops and parent.
+    let bfs = |from: usize| {
+        let (mut parent, mut order) = (HashMap::from([(from, usize::MAX)]), vec![from]);
+        let mut k = 0;
+        while k < order.len() {
+            let i = order[k];
+            k += 1;
+            for &j in &near[i] {
+                if let std::collections::hash_map::Entry::Vacant(v) = parent.entry(j) {
+                    v.insert(i);
+                    order.push(j);
+                }
+            }
+        }
+        (order, parent)
+    };
+    let mut seen = vec![false; points.len()];
+    let mut out = Vec::new();
+    for start in 0..points.len() {
+        if seen[start] {
+            continue;
+        }
+        let (members, _) = bfs(start);
+        members.iter().for_each(|&i| seen[i] = true);
+        if members.len() < 5 {
+            continue;
+        }
+        // The diameter of the chain: farthest from the start, then farthest from that (by hops).
+        let far = |parent: &HashMap<usize, usize>, order: &[usize]| {
+            let hops = |mut i: usize| {
+                let mut n = 0;
+                while parent[&i] != usize::MAX {
+                    i = parent[&i];
+                    n += 1;
+                }
+                n
+            };
+            *order.iter().max_by_key(|&&i| hops(i)).unwrap()
+        };
+        let (order, parent) = bfs(start);
+        let a = far(&parent, &order);
+        let (order, parent) = bfs(a);
+        let b = far(&parent, &order);
+        let mut path = vec![b];
+        while parent[path.last().unwrap()] != usize::MAX {
+            path.push(parent[path.last().unwrap()]);
+        }
+        let raw: Vec<[f64; 2]> = path.iter().map(|&i| [points[i].e, points[i].n]).collect();
+        // Smoothed by a moving average of five, the ends kept.
+        let line: Vec<[f64; 2]> = (0..raw.len())
+            .map(|i| {
+                let w = 2.min(i).min(raw.len() - 1 - i);
+                let (lo, hi) = (i - w, i + w);
+                let n = (hi - lo + 1) as f64;
+                let sum = raw[lo..=hi].iter().fold([0., 0.], |s, p| [s[0] + p[0], s[1] + p[1]]);
+                [sum[0] / n, sum[1] / n]
+            })
+            .collect();
+        let length: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        if length < MIN_ROW {
+            continue;
+        }
+        let off = |p: &Point| {
+            line.windows(2)
+                .map(|w| distance_to_segment([p.e, p.n], w[0], w[1]))
+                .fold(f64::MAX, f64::min)
+        };
+        let close: Vec<usize> = members.iter().copied().filter(|&i| off(&points[i]) <= SIDE + 0.8).collect();
+        if (close.len() as f64) < LINE_SHARE * members.len() as f64 {
+            continue;
+        }
+        let used: Vec<usize> = members.iter().copied().filter(|&i| off(&points[i]) <= SIDE).collect();
+        // The height at a vertex: the mean of the points within 3 m, the neighbours' along the row's smoothed again.
+        let own: Vec<f64> = line
+            .iter()
+            .map(|v| {
+                let (sum, n) = members
+                    .iter()
+                    .map(|&i| &points[i])
+                    .filter(|p| (p.e - v[0]).hypot(p.n - v[1]) <= 3.)
+                    .fold((0., 0.), |(s, n), p| (s + p.height, n + 1.));
+                if n > 0. { sum / n } else { 1.5 }
+            })
+            .collect();
+        let heights: Vec<f64> = (0..own.len())
+            .map(|i| {
+                let (lo, hi) = (i.saturating_sub(4), (i + 4).min(own.len() - 1));
+                own[lo..=hi].iter().sum::<f64>() / (hi - lo + 1) as f64
+            })
+            .collect();
+        let neat = members.iter().filter(|&&i| points[i].neat).count() * 2 > members.len();
+        out.push(Row { line, heights, neat, used });
+    }
+    out
+}
+
+fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0. { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0., 1.) } else { 0. };
+    (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
 }
 
 pub struct HedgeSet {
@@ -136,9 +317,10 @@ impl HedgeSet {
             let mut p = shared::prototype_styled(&parts, width, height, 1., false, treeset::CARD_STYLE)
                 .ok_or_else(|| format!("{name}: no extent"))?;
             p.atlas = side_card(&parts, &p);
-            let cards = treeset::graded(p.clone(), GRADE);
-            p.parts = treemodel::reduce(&parts, width, height);
-            let p = treeset::graded(p, GRADE);
+            let grade = species.grade();
+            let cards = treeset::graded(p.clone(), grade);
+            p.parts = treemodel::reduce_with(&parts, width, height, MESH);
+            let p = treeset::graded(p, grade);
             let state = match text("state")? {
                 "full" => State::Full,
                 "half" => State::Half,
@@ -156,6 +338,7 @@ impl HedgeSet {
                 state,
                 length: num("length_m")?,
                 height: num("height_m")?,
+                depth: num("depth_m").unwrap_or(1.4),
             });
         }
         log(&format!("hedges: {} sections from {}", set.sections.len(), dir.display()));
@@ -174,16 +357,25 @@ impl HedgeSet {
         self.sections.is_empty()
     }
 
-    /// A section for `spec` at a place whose hash is `bits`: its species and upkeep, a state by the species' shares
-    /// (a run shares one state by its `cell_bits`, mostly), then a length.
-    fn pick(&self, spec: &Spec, bits: u64, cell_bits: u64, length: f64) -> Option<&Section> {
-        let species = spec.species.unwrap_or(match bits % 10 {
-            0..=4 => Species::Hawthorn,
-            5 | 6 => Species::Blackthorn,
-            7 | 8 => Species::Hazel,
-            _ => Species::Beech,
+    /// The row's species and upkeep for `spec`, by the hash of its first point: trimmed rows are mostly beech and hawthorn,
+    /// overgrown ones hawthorn, blackthorn and hazel (a row is one species, its sections differ in state).
+    fn kind(spec: &Spec, bits: u64) -> (Species, bool) {
+        let trimmed = spec.trimmed.unwrap_or((bits >> 8).is_multiple_of(3));
+        let species = spec.species.unwrap_or(match (trimmed, bits % 10) {
+            (true, 0..=6) => Species::Privet,
+            (true, 7) => Species::Beech,
+            (true, 8) => Species::Hawthorn,
+            (true, _) => Species::Blackthorn,
+            (false, 0..=6) => Species::Hawthorn,
+            (false, 7 | 8) => Species::Blackthorn,
+            (false, _) => Species::Hazel,
         });
-        let trimmed = spec.trimmed.unwrap_or(species == Species::Beech || (bits >> 8).is_multiple_of(3));
+        (species, trimmed)
+    }
+
+    /// A section of `species` and `trimmed` at a place whose hash is `bits`: a state by the species' shares (a run shares
+    /// one state by its `cell_bits`, mostly), then a length.
+    fn pick(&self, (species, trimmed): (Species, bool), bits: u64, cell_bits: u64, length: f64) -> Option<&Section> {
         let of = |species, trimmed: Option<bool>| -> Vec<&Section> {
             self.sections.iter().filter(|s| s.species == species && trimmed.is_none_or(|t| s.trimmed == t)).collect()
         };
@@ -216,10 +408,12 @@ impl HedgeSet {
     }
 
     /// Sections laid end to end along `line` (stage-frame `e, n` metres), each stretched to its stretch of the line and
-    /// scaled to `spec.height`, on `ground`; `near(position)` says near model or card. A line shorter than a metre gives none.
+    /// scaled to the hedge's height there (`heights` at the vertices, a section no deeper than [`MAX_SIZE`] times its own),
+    /// on `ground`; `near(position)` says near model or card. A line shorter than a metre gives none.
     pub fn place_line<'a>(
         &'a self,
         line: &[[f64; 2]],
+        heights: &[f64],
         spec: &Spec,
         ground: &dyn Fn(f64, f64) -> Option<f64>,
         near: &dyn Fn([f64; 3]) -> bool,
@@ -243,20 +437,33 @@ impl HedgeSet {
             }
             (*first, 0.)
         };
+        let kind = Self::kind(spec, bits);
         let total: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        let height_at = |s: f64| -> f64 {
+            let mut left = s;
+            for (k, w) in line.windows(2).enumerate() {
+                let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+                if left <= len {
+                    let f = if len > 0. { left / len } else { 0. };
+                    return heights[k] + (heights[k + 1] - heights[k]) * f;
+                }
+                left -= len;
+            }
+            heights[heights.len() - 1]
+        };
         let mut s = 0.;
         let mut index = 0u64;
         while total - s >= 1. {
             let remaining = total - s;
             let wanted = if remaining >= 5. { 5. } else { 3. };
-            let Some(section) = self.pick(spec, bits.rotate_left((index % 61) as u32) ^ index, cell_bits, wanted) else {
+            let Some(section) = self.pick(kind, bits.rotate_left((index % 61) as u32) ^ index, cell_bits, wanted) else {
                 break;
             };
             // The last section takes whatever is left once it is under 1.5 times a section; a short tail is stretched.
             let step = if remaining < section.length * 1.5 { remaining } else { section.length };
             let (centre, heading) = at(s + step / 2.);
             if let Some(z) = ground(centre[0], centre[1]) {
-                let size = spec.height / section.height;
+                let size = (height_at(s + step / 2.) / section.height).clamp(0.5, MAX_SIZE);
                 let position = [centre[0], centre[1], z];
                 let model = if near(position) { &section.key } else { &section.cards };
                 out.push(Placed { model, position, size, width: step / (section.length * size), angle: -heading });
@@ -285,7 +492,7 @@ mod tests {
             let q = crate::treeset::synthetic().prototype("synthetic/conifer").cloned().unwrap();
             prototypes.insert(key.clone(), q.clone());
             prototypes.insert(cards.clone(), q);
-            sections.push(Section { key, cards, species, trimmed: true, state, length, height: 2. });
+            sections.push(Section { key, cards, species, trimmed: true, state, length, height: 2., depth: 1.4 });
         }
         HedgeSet { sections, prototypes }
     }
@@ -293,16 +500,16 @@ mod tests {
     #[test]
     fn sections_run_end_to_end_along_a_line_and_fit_its_length() {
         let set = set();
-        let spec = Spec { species: Some(Species::Hawthorn), trimmed: Some(true), height: 2. };
+        let spec = Spec { species: Some(Species::Hawthorn), trimmed: Some(true) };
         let line = [[0., 0.], [0., 12.3]];
-        let placed = set.place_line(&line, &spec, &|_, _| Some(1.), &|_| true);
+        let placed = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| true);
         assert!(placed.len() >= 2);
         // Each card's length is its step, the steps cover the line, the heading runs north (x east, y north).
         let covered: f64 = placed.iter().map(|p| p.width * set.sections.iter().find(|s| s.key == p.model).unwrap().length).sum();
         assert!((covered - 12.3).abs() < 1e-6, "{covered}");
         assert!(placed.iter().all(|p| (p.angle + std::f64::consts::FRAC_PI_2).abs() < 1e-9 && p.position[0] == 0.));
         assert!(placed.windows(2).all(|w| w[1].position[1] > w[0].position[1]));
-        let again = set.place_line(&line, &spec, &|_, _| Some(1.), &|_| false);
+        let again = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| false);
         assert_eq!(again.iter().map(|p| p.position).collect::<Vec<_>>(), placed.iter().map(|p| p.position).collect::<Vec<_>>());
         assert!(again.iter().all(|p| p.model.ends_with("~cards")));
     }
@@ -310,9 +517,22 @@ mod tests {
     #[test]
     fn a_line_under_a_metre_and_a_missing_species_give_nothing() {
         let set = set();
-        let spec = Spec { species: Some(Species::Hawthorn), trimmed: None, height: 2. };
-        assert!(set.place_line(&[[0., 0.], [0.5, 0.]], &spec, &|_, _| Some(0.), &|_| true).is_empty());
+        let spec = Spec { species: Some(Species::Hawthorn), trimmed: None };
+        assert!(set.place_line(&[[0., 0.], [0.5, 0.]], &[2., 2.], &spec, &|_, _| Some(0.), &|_| true).is_empty());
         let hazel = Spec { species: Some(Species::Hazel), ..spec };
-        assert!(set.place_line(&[[0., 0.], [9., 0.]], &hazel, &|_, _| Some(0.), &|_| true).is_empty());
+        assert!(set.place_line(&[[0., 0.], [9., 0.]], &[2., 2.], &hazel, &|_, _| Some(0.), &|_| true).is_empty());
+    }
+
+    #[test]
+    fn a_chain_of_shrubs_is_a_row_and_a_blob_is_not() {
+        let line: Vec<Point> =
+            (0..30).map(|i| Point { e: i as f64, n: 0.3 * (i as f64 / 5.).sin(), height: 1.5, neat: i < 20 }).collect();
+        let found = rows(&line);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].neat && found[0].used.len() >= 28 && found[0].line.len() == found[0].heights.len());
+        let blob: Vec<Point> = (0..49).map(|i| Point { e: (i % 7) as f64, n: (i / 7) as f64, height: 1.5, neat: false }).collect();
+        assert!(rows(&blob).is_empty());
+        let short: Vec<Point> = (0..4).map(|i| Point { e: i as f64, n: 0., height: 1., neat: false }).collect();
+        assert!(rows(&short).is_empty());
     }
 }
