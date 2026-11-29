@@ -16,7 +16,7 @@ use std::path::Path;
 /// The gain on the cards and parts: as `species::GRADE_BROADLEAF`.
 pub const GRADE: [f32; 3] = crate::species::GRADE_BROADLEAF;
 /// The privet's gain: its atlas is a muted dark green, the stage's light wants a mid green.
-const PRIVET_GRADE: [f32; 3] = [1.1, 1.1, 0.85];
+const PRIVET_GRADE: [f32; 3] = [0.7, 0.78, 0.55];
 /// Side of the section's card picture, texels.
 const CARD: u32 = 512;
 const SUPERSAMPLE: u32 = 2;
@@ -58,7 +58,7 @@ impl Species {
             Self::Hazel => tone(GRADE, [0.8, 1., 0.9]),
             Self::Beech => tone(GRADE, [0.62, 0.92, 0.8]),
             Self::Blackthorn => tone(GRADE, [0.95, 1.05, 0.9]),
-            Self::Hawthorn => GRADE,
+            Self::Hawthorn => tone(GRADE, [0.85, 1.0, 0.8]),
         }
     }
 
