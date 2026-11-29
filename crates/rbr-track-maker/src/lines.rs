@@ -2,6 +2,7 @@
 //! LiDAR's high-voltage wires. Poles near the road and a pylon's legs are collision too; wires are drawn only.
 use crate::deck::{quad, P};
 use crate::poles::{self, Pole, Pylon, Set};
+use crate::wear::{self, hash, place_seed};
 use rbr_btb_writer::geometry::Triangle;
 
 /// Poles within this many metres of the driveline collide.
@@ -160,9 +161,26 @@ fn is_concrete(pole: &Pole) -> bool {
     ((pole.e * 7.3 + pole.n * 13.1).abs() as u64).wrapping_mul(2_654_435_761) >> 7 & 3 == 0
 }
 
-fn pole_faces(out: &mut Vec<Triangle>, foot: P, height: f64, capped: bool, concrete: bool, material: Option<u32>) {
+/// A pole's lean: the horizontal offset per metre up, in a random direction, 0.5 to 2 degrees off upright (0.5 to 1.5
+/// where the pole collides, whose collision stays upright), from a hash of its place.
+fn lean_of(pole: &Pole, near: bool) -> [f64; 2] {
+    let seed = place_seed(pole.e, pole.n);
+    let deg = 0.5 + if near { 1. } else { 1.5 } * hash(seed, 11);
+    let (dir, k) = (hash(seed, 12) * std::f64::consts::TAU, deg.to_radians().tan());
+    [dir.cos() * k, dir.sin() * k]
+}
+
+fn pole_faces(
+    out: &mut Vec<Triangle>,
+    foot: P,
+    height: f64,
+    lean: [f64; 2],
+    capped: bool,
+    concrete: bool,
+    material: Option<u32>,
+) {
     let (foot_r, top_r) = if concrete { (CONCRETE.0, CONCRETE.1) } else { (FOOT, TOP) };
-    tube(out, foot, add(foot, [0., 0., height]), foot_r, top_r, 8, capped, material);
+    tube(out, foot, add(foot, [lean[0] * height, lean[1] * height, height]), foot_r, top_r, 8, capped, material);
 }
 
 /// Poles, spans and pylons of `set` on `ground` (the stage's, EPSG:3812 frame). `clear(e, n)` is the distance of a point
@@ -186,7 +204,13 @@ pub fn build(
         .collect();
     let only: Vec<Pole> = poles.iter().map(|p| p.0).collect();
     let spans = poles::link(&only);
-    let top = |i: usize| [poles[i].0.e, poles[i].0.n, poles[i].1 + poles[i].0.height];
+    // Poles lean a little, each its own way, drawn only.
+    let lean: Vec<[f64; 2]> =
+        poles.iter().map(|(p, _)| lean_of(p, reach(p.e, p.n) <= COLLIDE_REACH)).collect();
+    let top = |i: usize| {
+        let (p, z) = &poles[i];
+        [p.e + lean[i][0] * p.height, p.n + lean[i][1] * p.height, z + p.height]
+    };
     // The line's direction at each pole: along its spans, or across the road where it stands alone.
     let mut tangent = vec![[0.; 2]; poles.len()];
     let mut linked = vec![false; poles.len()];
@@ -206,25 +230,28 @@ pub fn build(
     for (i, (pole, z)) in poles.iter().enumerate() {
         let foot = [pole.e, pole.n, z - 0.2];
         let concrete = is_concrete(pole);
-        if textured_poles && !concrete {
-            tube_uv(&mut out.pole_uv, foot, add(foot, [0., 0., pole.height + 0.2]), FOOT, TOP, 8, POLE_WOOD_UV, 0.);
+        let seed = place_seed(pole.e, pole.n);
+        let lean_i = lean[i];
+        let h = pole.height + 0.2;
+        // A fifth of the textured wooden poles are drawn flat in an older, darker or greyer wood instead.
+        let flat_wood = textured_poles && !concrete && hash(seed, 13) < 0.2;
+        if textured_poles && !concrete && !flat_wood {
+            let v0 = hash(seed, 14) * 4.;
+            tube_uv(&mut out.pole_uv, foot, add(foot, [lean_i[0] * h, lean_i[1] * h, h]), FOOT, TOP, 8, POLE_WOOD_UV, v0);
         } else {
-            pole_faces(
-                if concrete { &mut out.concrete } else { &mut out.pole },
-                foot,
-                pole.height + 0.2,
-                false,
-                concrete,
-                None,
-            );
+            let list = if concrete { &mut out.concrete } else { &mut out.pole };
+            let start = list.len();
+            pole_faces(list, foot, h, lean_i, false, concrete, None);
+            let tones = if concrete { wear::CONCRETE_TONES.len() } else { wear::POLE_TONES.len() };
+            wear::retone(&mut list[start..], (hash(seed, 15) * tones as f64) as usize % tones, tones);
         }
         if reach(pole.e, pole.n) <= COLLIDE_REACH {
-            pole_faces(&mut out.collision, foot, pole.height + 0.2, true, concrete, Some(wall));
+            pole_faces(&mut out.collision, foot, pole.height + 0.2, [0.; 2], true, concrete, Some(wall));
         }
         let t = if tangent[i][0].hypot(tangent[i][1]) > 1e-6 { tangent[i] } else { [1., 0.] };
         let l = t[0].hypot(t[1]);
         let side = [-t[1] / l, t[0] / l, 0.];
-        let arm = [pole.e, pole.n, z + pole.height - DROP];
+        let arm = [pole.e + lean_i[0] * (pole.height - DROP), pole.n + lean_i[1] * (pole.height - DROP), z + pole.height - DROP];
         if textured_poles && !concrete {
             tube_uv(
                 &mut out.pole_uv,
@@ -252,7 +279,7 @@ pub fn build(
             let base = add(arm, scale(side, k * OFFSET));
             tube(&mut out.steel, base, add(base, [0., 0., INSULATOR.1]), INSULATOR.0, INSULATOR.0 * 0.6, 6, true, None);
         }
-        let head = [pole.e, pole.n, z + pole.height];
+        let head = [pole.e + lean_i[0] * pole.height, pole.n + lean_i[1] * pole.height, z + pole.height];
         tube(&mut out.steel, head, add(head, [0., 0., INSULATOR.1]), INSULATOR.0, INSULATOR.0 * 0.6, 6, true, None);
     }
     let attach = |i: usize, k: usize| {
@@ -269,8 +296,11 @@ pub fn build(
     };
     for [i, j] in &spans {
         let length = (poles[*i].0.e - poles[*j].0.e).hypot(poles[*i].0.n - poles[*j].0.n);
+        // Each span hangs a little differently, and its three wires not quite alike.
+        let seed = place_seed(poles[*i].0.e + poles[*j].0.e, poles[*i].0.n + poles[*j].0.n);
         for k in 0..3 {
-            catenary(&mut out.wire, attach(*i, k), attach(*j, k), (length * length / SAG).min(MAX_SAG), WIRE);
+            let sag = (length * length / SAG).min(MAX_SAG) * (0.75 + 0.5 * hash(seed, 20) + 0.16 * (hash(seed, 21 + k as u64) - 0.5));
+            catenary(&mut out.wire, attach(*i, k), attach(*j, k), sag, WIRE);
         }
     }
     for pylon in &set.pylons {
@@ -379,7 +409,8 @@ mod tests {
         let plain = build(&set(), &flat, &|_, _| 5., &reach, 113, false);
         assert!(!plain.pole.is_empty() && plain.pole_uv.is_empty());
         let tex = build(&set(), &flat, &|_, _| 5., &reach, 113, true);
-        assert!(tex.pole.is_empty() && tex.pole_uv.len() == plain.pole.len());
+        // A fifth of the wooden poles are drawn flat in an older wood instead; the rest and the arms are textured.
+        assert!(!tex.pole_uv.is_empty() && tex.pole.len() + tex.pole_uv.len() == plain.pole.len());
         assert!(tex.pole_uv.iter().all(|t| t
             .uv
             .iter()
