@@ -37,6 +37,15 @@ pub(super) fn shade(c: [u8; 3], mult: f64, add: f64) -> [u8; 3] {
     c.map(|v| (f64::from(v) * mult + add).round().clamp(0., 255.) as u8)
 }
 
+/// A non-warm (slate, not terracotta) roof colour held to neutral-to-cool grey: red no higher than green, blue at most
+/// 8 above it, so no slope reads lilac or navy.
+pub(super) fn slate_grey(c: [u8; 3]) -> [u8; 3] {
+    if i32::from(c[0]) > i32::from(c[2]) + 25 {
+        return c;
+    }
+    [c[0].min(c[1]), c[1], c[2].clamp(c[1], c[1].saturating_add(8))]
+}
+
 /// `c` with moss (`amount` 0 to 2): greener, a little lighter.
 fn moss(c: [u8; 3], amount: f64) -> [u8; 3] {
     let k = [1. - 0.02 * amount, 1. + 0.03 * amount, 1. - 0.04 * amount];
@@ -66,7 +75,7 @@ impl<'a> Wear<'a> {
             })
             .collect();
         // The roof: a tone per slope (additive too, slates are dark), moss on those facing north.
-        let roof_colour = colour(uv_roof);
+        let roof_colour = slate_grey(colour(uv_roof));
         let amount = [0., 0., 1., 1., 2.][(hash(seed, 5) * 5.).floor() as usize % 5] * 0.8;
         let mut roofs = [0; 2];
         let mut shaded = [false; 2];
@@ -235,4 +244,16 @@ impl Sag {
 /// The uneven top of a damp foot: height factors 0.8 to 1.7 (of [`BASE_COURSE`]`.0`) along wall `i` at metre `s`.
 pub(super) fn foot(seed: u64, i: usize, s: f64) -> f64 {
     BASE_COURSE.0 * (0.8 + 0.9 * noise(seed ^ (i as u64 + 1).wrapping_mul(0x9E37_79B9), s / 1.1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slate_grey;
+
+    #[test]
+    fn slate_stays_grey_and_terracotta_is_left() {
+        assert_eq!(slate_grey([70, 60, 90]), [60, 60, 68]);
+        assert_eq!(slate_grey([50, 62, 100]), [50, 62, 70]);
+        assert_eq!(slate_grey([120, 60, 50]), [120, 60, 50]);
+    }
 }
