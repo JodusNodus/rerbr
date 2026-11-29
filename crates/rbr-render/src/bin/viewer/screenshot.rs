@@ -6,6 +6,7 @@ use crate::draw::{
     step_characters,
 };
 use crate::edit::Editor;
+use crate::review::Review;
 use crate::scene::Scene;
 use crate::triple;
 use glam::Mat4;
@@ -40,6 +41,7 @@ pub fn screenshot(
     data: &Data,
     path: &Path,
     mut edit: Option<Editor>,
+    mut review: Option<Review>,
 ) -> Result<(), Box<dyn Error>> {
     let Args { camera, fov, enhance, frames, time, .. } = *args;
     let view = scene.cameras.start_view(args.view);
@@ -163,6 +165,10 @@ pub fn screenshot(
             let scale = size.1 as f32 / rbr_render::hud::REFERENCE_HEIGHT;
             edit.set_view(view_projection, &lens, glam::Vec2::new(size.0 as f32, size.1 as f32) / scale);
         }
+        if let Some(review) = &mut review {
+            let scale = size.1 as f32 / rbr_render::hud::REFERENCE_HEIGHT;
+            review.set_view(view_projection, glam::Vec2::new(size.0 as f32, size.1 as f32) / scale);
+        }
         if let Some(characters) = &mut scene.characters {
             characters.apply(&mut renderer, &view_projections);
         }
@@ -238,6 +244,7 @@ pub fn screenshot(
                 demo_hint(ctx, ride);
             }
             edit.iter_mut().for_each(|e| e.paint(ctx));
+            review.iter_mut().for_each(|r| r.paint(ctx));
         };
         let pixels = match &args.screens {
             None => {

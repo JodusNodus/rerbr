@@ -175,6 +175,7 @@ mod edit;
 mod latency;
 mod loading;
 mod pacer;
+mod review;
 mod perf;
 mod replay;
 mod scene;
@@ -273,6 +274,7 @@ fn run() -> Result<(), String> {
         }
     }
     let edit = edit::Editor::open(&args, &data)?;
+    let review = review::Review::open(&args, &data)?;
     let result = match (&args.video, &args.screenshot) {
         (Some(path), _) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
@@ -280,9 +282,9 @@ fn run() -> Result<(), String> {
         }
         (None, Some(path)) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
-            screenshot::screenshot(&mut scene, &args, &data, path, edit).map_err(|e| e.to_string())
+            screenshot::screenshot(&mut scene, &args, &data, path, edit, review).map_err(|e| e.to_string())
         }
-        (None, None) => window::run_window(args, data, fmod_bank, edit),
+        (None, None) => window::run_window(args, data, fmod_bank, edit, review),
     };
     rbr_render::perf_log::finish();
     result

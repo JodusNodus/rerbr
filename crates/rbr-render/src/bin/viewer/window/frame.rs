@@ -336,6 +336,9 @@ impl App {
                         running.camera = fly;
                     }
                     running.camera.step(movement, speed * dt);
+                    if let Some(review) = &mut self.review {
+                        review.drive(&mut running.camera);
+                    }
                 }
                 running.camera.lens(fov)
             }
@@ -347,6 +350,10 @@ impl App {
         if let Some(edit) = &mut self.edit {
             let points = glam::Vec2::new(width as f32, height as f32) * (REFERENCE_HEIGHT / height.max(1) as f32);
             edit.frame(view_projection, &lens, points, now);
+        }
+        if let Some(review) = &mut self.review {
+            let points = glam::Vec2::new(width as f32, height as f32) * (REFERENCE_HEIGHT / height.max(1) as f32);
+            review.frame(view_projection, points, now);
         }
         if let Some(characters) = &mut self.scene.characters {
             characters.apply(&mut running.renderer, &view_projections);
@@ -391,6 +398,9 @@ impl App {
         }
         if let Some(lights) = &self.lights {
             lights.show(self.scene.live.as_ref().and_then(|l| Some((l.hud.rpm(), l.hud.gear, l.hud.shift?))));
+        }
+        if let Some(review) = &mut self.review {
+            review.capture(&mut running.renderer, running.config.format);
         }
         span.next("render");
         // Each view into its window, or into its third of the window (cleared first: a width not of three leaves
@@ -442,11 +452,13 @@ impl App {
             || self.results.is_some()
             || demo_ride.is_some()
             || self.edit.is_some()
+            || self.review.is_some()
         {
             // Spanned, the HUD and the menus go on the centre screen, or a curved panel's middle.
             running.overlay.set_region(running.hud_region());
-            let (gpu, menu, edit) = (&running.gpu, &self.menu, &mut self.edit);
-            running.overlay.set_events(edit.as_mut().map(|e| e.take_events()).unwrap_or_default());
+            let (gpu, menu, edit, review) = (&running.gpu, &self.menu, &mut self.edit, &mut self.review);
+            let events = edit.as_mut().map(|e| e.take_events()).or_else(|| review.as_mut().map(|r| r.take_events()));
+            running.overlay.set_events(events.unwrap_or_default());
             running.overlay.draw_with(&gpu.device, &gpu.queue, &mut encoder, &view, (width, height), |ctx, hud| {
                 readout.iter().for_each(|r| hud_overlay::paint_readout(ctx, hud, r));
                 menu.iter().for_each(|m| pause::paint(ctx, hud, m));
@@ -455,6 +467,7 @@ impl App {
                     demo_hint(ctx, ride);
                 }
                 edit.iter_mut().for_each(|e| e.paint(ctx));
+                review.iter_mut().for_each(|r| r.paint(ctx));
             });
         }
         span.next("submit");

@@ -1,6 +1,7 @@
 //! The window: its event loop, and each frame of the drive or the free-fly camera.
 
 mod edit;
+mod review;
 mod feed;
 mod frame;
 mod input;
@@ -11,6 +12,7 @@ pub use shell::run_window;
 
 use crate::args::{Args, QuitFrom};
 use crate::edit::Editor;
+use crate::review::Review;
 use crate::latency::Latency;
 use crate::pacer::Pacer;
 use crate::scene::Scene;
@@ -192,6 +194,8 @@ pub struct App {
     ended: Option<Instant>,
     /// The edit mode (`--edit`): the stage's edits, placed with the pointer ([`edit`]).
     edit: Option<Editor>,
+    /// The review mode (`--review`): comments pinned along the stage's driveline ([`review`]).
+    review: Option<Review>,
     /// The live drive's pause menu, while it is open (the drive is paused).
     menu: Option<PauseMenu>,
     /// The school demo playing (a lesson's drive in the brief state): the replay's time and whether it ended.
@@ -215,6 +219,7 @@ impl App {
         running: Running,
         data: Data,
         edit: Option<Editor>,
+        review: Option<Review>,
     ) -> App {
         let view = scene.cameras.start_view(args.view);
         let ffb = args.ffb.clone();
@@ -328,6 +333,7 @@ impl App {
             went: None,
             ended: None,
             edit,
+            review,
             menu: None,
             demo: None,
             results: None,
@@ -391,7 +397,7 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let events = perf_log::span("window events");
-        if self.edit_event(&event) {
+        if self.edit_event(&event) || self.review_event(&event) {
             return;
         }
         match event {

@@ -9,7 +9,7 @@
 //! `window/edit.rs`.
 
 mod bake;
-mod geo;
+pub mod geo;
 mod library;
 mod state;
 mod ui;

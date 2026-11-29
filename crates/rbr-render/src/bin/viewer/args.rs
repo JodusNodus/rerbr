@@ -62,6 +62,8 @@ pub struct Args {
     pub camera: Option<FreeFly>,
     /// `--edit FILE`: the edit mode (`crate::edit`) on a track-maker stage, the stage's edits in FILE.
     pub edit: Option<PathBuf>,
+    /// `--review FILE`: the review mode (`crate::review`) on a track-maker stage, the comments in FILE.
+    pub review: Option<PathBuf>,
     /// `--props-index FILE`: the props library's index the edit mode's palette lists (with `--edit`).
     pub props_index: Option<PathBuf>,
     /// `--flyby AHEAD,SIDE,HEIGHT`: the screenshot's camera stands that far ahead of the car, to its right and above it
@@ -267,6 +269,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   edit:       --edit FILE  (a track-maker stage folder's track-1_M: fly (WASD, Space/C, Shift, right-drag), place props and
               removal discs into FILE, the edits `rbr-track-maker build --edits` applies; --camera sets the start)
               --props-index FILE  (with --edit: the props library's index, `rbr-track-maker props-index`, for Library model)
+  review:     --review FILE  (a track-maker stage folder's track-1_M: walk its driveline, pin comments with shots into FILE; fov 75)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)
@@ -303,6 +306,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut video_span = None;
     let mut camera = None;
     let mut edit = None;
+    let mut review = None;
+    let mut fov_given = false;
     let mut props_index = None;
     let mut flyby = None;
     let mut at_periods = 1;
@@ -468,6 +473,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 };
                 camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
+            "--review" => review = Some(PathBuf::from(args.next().ok_or("--review needs a file")?)),
             "--edit" => edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
             "--props-index" => props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
             "--flyby" => {
@@ -486,6 +492,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let value = args.next().ok_or("--fov needs degrees")?;
                 let range = coords::FOV_RANGE_DEGREES;
                 let degrees = value.parse().ok().filter(|degrees| range.contains(degrees));
+                fov_given = true;
                 fov = degrees
                     .ok_or_else(|| format!("--fov {value}: needs {} to {} degrees", range.start(), range.end()))?;
             }
@@ -767,6 +774,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
         }
     }
+    // The review's default is the driver's view of `shots.py`.
+    let fov = if review.is_some() && !fov_given { crate::review::FOV } else { fov };
     let (fov, chase_fov) = (fov.to_radians(), chase_fov.to_radians());
     let screens = match (triple, curved) {
         (Some(_), Some(_)) => return Err("--curved takes no --triple".to_owned()),
@@ -814,6 +823,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let given = |flag: &str| live.as_ref().is_some_and(|c: &Vec<String>| c.iter().any(|a| a == flag));
     (ffb_options.tyres, ffb_options.levers, ffb_options.surface) =
         (given("--ffb-tyres"), given("--ffb-levers"), given("--ffb-surface"));
+    if review.is_some() && edit.is_some() {
+        return Err("--review and --edit are two modes: give one".to_owned());
+    }
     if props_index.is_some() && edit.is_none() {
         return Err("--props-index needs --edit".to_owned());
     }
@@ -838,6 +850,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         video_span,
         camera,
         edit,
+        review,
         props_index,
         size,
         fov,
