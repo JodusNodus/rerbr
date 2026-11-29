@@ -125,7 +125,9 @@ pub struct Row {
 }
 
 /// A section is drawn this much longer than its stretch (neighbours overlap) and its height varies by this share.
-const OVERLAP: f64 = 1.12;
+const OVERLAP: f64 = 1.3;
+/// Metres a section may stand off the hedge's line, either side.
+const STAGGER: f64 = 0.12;
 const OVERLAP_JITTER: f64 = 0.06;
 
 /// Points this close (m) belong to one hedge: a row's shrubs stand a metre to the 2 m grid apart.
@@ -476,7 +478,9 @@ impl HedgeSet {
                 let own = ((hash(centre[0], centre[1]) >> 24) & 0xFFFF) as f64 / 65_536.;
                 let size = (height_at(s + step / 2.) / section.height * (1. + OVERLAP_JITTER * (own - 0.5) * 2.))
                     .clamp(MIN_SIZE, MAX_SIZE);
-                let position = [centre[0], centre[1], z];
+                // ... and stands a few centimetres in or out of the line, so the front is not one plane.
+                let off = STAGGER * (((hash(centre[1], centre[0]) >> 24) & 0xFFFF) as f64 / 65_536. - 0.5) * 2.;
+                let position = [centre[0] - heading.sin() * off, centre[1] + heading.cos() * off, z];
                 let model = if near(position) { &section.key } else { &section.cards };
                 let width = step * OVERLAP / (section.length * size);
                 out.push(Placed { model, position, size, width, angle: -heading });
@@ -521,7 +525,7 @@ mod tests {
         let covered: f64 =
             placed.iter().map(|p| p.width * p.size * set.sections.iter().find(|s| s.key == p.model).unwrap().length / OVERLAP).sum();
         assert!((covered - 12.3).abs() < 1e-6, "{covered}");
-        assert!(placed.iter().all(|p| (p.angle + std::f64::consts::FRAC_PI_2).abs() < 1e-9 && p.position[0] == 0.));
+        assert!(placed.iter().all(|p| (p.angle + std::f64::consts::FRAC_PI_2).abs() < 1e-9 && p.position[0].abs() <= STAGGER));
         assert!(placed.windows(2).all(|w| w[1].position[1] > w[0].position[1]));
         let again = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| false);
         assert_eq!(again.iter().map(|p| p.position).collect::<Vec<_>>(), placed.iter().map(|p| p.position).collect::<Vec<_>>());
