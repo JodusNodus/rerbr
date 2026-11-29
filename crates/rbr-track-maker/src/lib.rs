@@ -27,6 +27,7 @@ pub mod fartrees;
 pub mod landclass;
 pub mod soil;
 pub mod bank;
+pub mod bankprops;
 pub mod barriers;
 pub mod bridge;
 pub mod build;

@@ -13,6 +13,7 @@
 //! the picture is drawn apart: every band and ground face in the ground material and, over them, the road as a ribbon
 //! of its own (sections every metre, heights from the collision surface), so its edge is straight.
 use crate::bank;
+use crate::bankprops;
 use crate::barriers;
 use crate::bridge::Bridge;
 use crate::buildings;
@@ -250,6 +251,8 @@ pub struct Input<'a> {
     /// Far woods and tree lines over the vista and far ring ([`crate::fartrees`]; `--far-trees`, needs `trees`, `ground_image`
     /// and a vista): drawn only, written after the collision, so nothing else changes.
     pub far_trees: bool,
+    /// Roots, stones and fallen branches on the woods' banks ([`crate::bankprops`]; `--bank-props`, needs `trees`): drawn only.
+    pub bank_props: bool,
 }
 
 impl<'a> Input<'a> {
@@ -1927,6 +1930,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             },
         )
     });
+    let bank_props = input.bank_props.then_some(input.trees).flatten().map(|(placements, _)| {
+        let crowns = litter::Crowns::new(placements);
+        bankprops::build(
+            &road_line.points,
+            &bankprops::Context {
+                ground: input.bare.unwrap_or(input.ground),
+                clear: &|e, n| clearance(&road_line, &shift_line, e, n),
+                crowns: &crowns,
+            },
+        )
+    });
     let mut walls: Vec<Triangle> = decks
         .iter()
         .flat_map(|d| d.collision.iter().copied())
@@ -2985,6 +2999,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         control.say(&format!("library models: {} placed: {n} triangles, {} collision", m.placed, m.collision.len()));
     }
+    if let Some(m) = &bank_props {
+        let n = propmodel::write(&m.pieces, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
+        drawn_triangles += n;
+        control.say(&format!("bank props: {} placed: {n} triangles", m.placed));
+        for kind in [0, 2, 3, 4] {
+            let at: Vec<String> =
+                m.marks.iter().filter(|k| k.0 == kind).take(6).map(|k| format!("{:.1},{:.1},{:.1}", k.1[0] - origin[0], k.1[1] - origin[1], k.1[2])).collect();
+            control.say(&format!("bank props kind {kind} ({} of them) at {}", m.marks.iter().filter(|k| k.0 == kind).count(), at.join(" ")));
+        }
+    }
     // The listed rails' and wooden poles' textures from the Sketchfab models, and the sign faces (`--sign-faces`):
     // textured pieces beside the library models (the geometry is unchanged, so without them nothing changes).
     let mut tex_pieces: Vec<propmodel::Piece> = Vec::new();
@@ -3581,6 +3605,7 @@ mod tests {
             place: Some([50.4, 5.75]),
             near_mesh: false,
             far_trees: false,
+            bank_props: false,
         }
     }
 
