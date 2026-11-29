@@ -11,7 +11,7 @@
 //! crowns of woods (leaf litter) get none.
 
 /// Metres a cover texel covers.
-pub const TEXEL: f64 = 1.;
+pub const TEXEL: f64 = 0.5;
 /// Pixels of an atlas cell's side, and the cells (columns) in the atlas.
 const CELL: usize = 256;
 const COLUMNS: usize = 8;
@@ -37,7 +37,7 @@ pub struct Cover {
     seen: Vec<u8>,
     /// Texels under or beside the paved strip, which take no grass whatever their picture shows.
     blocked: Vec<bool>,
-    /// Pixels a texel needs counted (the rest are the strip's): 1, or 2 with the land classes (half of the texel's four).
+    /// Pixels a texel needs counted (the rest are the strip's).
     least: u8,
 }
 
@@ -117,7 +117,7 @@ impl Cover {
                     // From the land classes: meadow, lawn, crop and the verge grow grass. A pixel on the strip is not
                     // counted, so a texel the strip half covers is judged on its verge half.
                     Some((map, strip)) => {
-                        if strip.level(e, n) == 3 {
+                        if strip.road(e, n) {
                             continue;
                         }
                         grass && map.grows(e, n)
@@ -126,9 +126,6 @@ impl Cover {
                         grass && grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && !self.blocked[at]
                     }
                 };
-                if classes.is_some() {
-                    self.least = 2;
-                }
                 self.seen[at] = self.seen[at].saturating_add(1);
                 self.grass[at] = self.grass[at].saturating_add(u8::from(grass));
             }
