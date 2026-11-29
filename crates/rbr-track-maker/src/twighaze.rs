@@ -11,19 +11,22 @@ type V3 = [f32; 3];
 /// Side (texels) of the twig part's flat texture: no bark atlas is this small, so the part is told apart (it is no trunk).
 pub const TILE: u32 = 4;
 
-/// Twig polylines at a `twigs` of 1: half end at a kept leaf card, half at a dropped one.
-const POLYLINES: f32 = 150.;
-/// Width (m) of a twig's base and its fork's base; the tips taper to half.
-const TWIG_WIDTH: f32 = 0.05;
-const FORK_WIDTH: f32 = 0.03;
-/// Fork length against the polyline's, with its limits (m).
-const FORK_SHARE: f32 = 0.3;
-const FORK_LENGTH: (f32, f32) = (0.25, 0.9);
+/// Branchlets at a `twigs` of 1: half end at a kept leaf card, half at a dropped one.
+const POLYLINES: f32 = 110.;
+/// A branchlet's length (m), width at its base (m), and ribbons; its bend up and aside (shares of its length).
+const BRANCHLET: (f32, f32) = (1., 2.);
+const BRANCHLET_WIDTH: f32 = 0.038;
+const SEGMENTS: usize = 5;
+const BEND_UP: f32 = 0.08;
+const BEND_SIDE: f32 = 0.12;
+/// A branchlet's foot this near (m) the bark is joined to it.
+const JOIN: f32 = 1.5;
+/// The short twigs forking off a branchlet: length (m) and base width (m); the tips taper to 0.3 of it.
+const TWIG: (f32, f32) = (0.2, 0.5);
+const TWIG_WIDTH: f32 = 0.02;
 /// Bark colour of the twigs when the model has none, and its darkening against the bark's mean.
 const BARK: [u8; 3] = [70, 58, 46];
 const DARKEN: f32 = 0.85;
-/// A leaf card closer than this (m) to the bark needs no twig.
-const MIN_REACH: f32 = 0.12;
 
 fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -95,11 +98,13 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
         uvs: Vec::new(),
         indices: Vec::new(),
     };
-    // The trunk's axis through the crown's lowest card.
+    // The trunk's axis: the lowest bark's mean, at the crown's lowest card.
     let axis = {
         let low = all.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
-        let n = bark_points.len() as f32;
-        let c = bark_points.iter().fold([0f32; 2], |c, p| [c[0] + p[0] / n, c[1] + p[2] / n]);
+        let floor = bark_points.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        let foot: Vec<&V3> = bark_points.iter().filter(|p| p[1] < floor + 0.25 * (low - floor).max(1.)).collect();
+        let n = foot.len().max(1) as f32;
+        let c = foot.iter().fold([0f32; 2], |c, p| [c[0] + p[0] / n, c[1] + p[2] / n]);
         [c[0], low, c[1]]
     };
     let rnd = |a: f64, b: f64| ((hash(a + salt, b) >> 24) & 0xFFFF) as f32 / 65_536.;
@@ -123,37 +128,63 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
             part.indices.extend([0, 1, 2, 2, 1, 3].map(|i| base + i));
         }
     };
+    // Outward from the axis in the plan, a unit vector.
+    let outward = |p: V3| {
+        let (x, z) = (p[0] - axis[0], p[2] - axis[2]);
+        let l = x.hypot(z).max(1e-3);
+        [x / l, z / l]
+    };
     for i in 0..count {
         let pool = if i % 2 == 0 && !kept.is_empty() { &kept } else { &all };
         let h = hash(i as f64 + salt, 0.5);
-        let end = pool[(h >> 16) as usize % pool.len()];
-        // The limb's foot: the bark nearest the point half way from the card to the trunk's axis, so a twig is a branch
-        // through the crown, not a stub from the nearest shard.
-        let towards = [(end[0] + axis[0]) / 2., (end[1] + axis[1]) / 2., (end[2] + axis[2]) / 2.];
-        let start = *bark_points
-            .iter()
-            .min_by(|a, b| len(sub(**a, towards)).total_cmp(&len(sub(**b, towards))))
-            .unwrap_or(&end);
-        let reach = len(sub(end, start));
-        if reach < MIN_REACH {
-            continue;
+        let tip = pool[(h >> 16) as usize % pool.len()];
+        let r = |k: f64| rnd(i as f64, k);
+        let out = outward(tip);
+        // A branchlet 1-2 m long growing out and up to the card: its foot lies inward and below the tip.
+        let reach = BRANCHLET.0 + (BRANCHLET.1 - BRANCHLET.0) * r(1.);
+        let grow = unit([out[0] * 0.85, 0.35, out[1] * 0.85]);
+        let foot = [0, 1, 2].map(|k| tip[k] - grow[k] * reach);
+        // Joined to the bark where it is near; the crown's limbs are the model's own.
+        if let Some(&bark) = bark_points.iter().min_by(|a, b| len(sub(**a, foot)).total_cmp(&len(sub(**b, foot)))) {
+            if len(sub(bark, foot)) < JOIN && len(sub(bark, foot)) > 0.05 {
+                ribbon(bark, foot, BRANCHLET_WIDTH * thick);
+            }
         }
-        let jitter = |k: f64| {
-            let r = |s: f64| (rnd(i as f64 + k, s) - 0.5) * 0.22 * reach;
-            [r(1.), r(2.) * 0.6, r(3.)]
+        // The curve foot -> tip, bent up and jittered, as SEGMENTS ribbons.
+        let side = unit(cross(grow, [0., 1., 0.]));
+        let at = |t: f32| {
+            let bend = (std::f32::consts::PI * t).sin();
+            let sway = (r(2.) - 0.5) * 2. * BEND_SIDE * reach * bend * (1. + t * (r(3.) - 0.5));
+            [0, 1, 2].map(|k| foot[k] + (tip[k] - foot[k]) * t + side[k] * sway + if k == 1 { BEND_UP * reach * bend } else { 0. })
         };
-        let way = |t: f32, k: f64| {
-            let j = jitter(k);
-            [0, 1, 2].map(|c| start[c] + (end[c] - start[c]) * t + j[c])
-        };
-        let (mid, near) = (way(0.5, 0.1), way(0.8, 0.7));
-        ribbon(start, mid, TWIG_WIDTH * thick);
-        ribbon(mid, near, TWIG_WIDTH * thick * 0.75);
-        ribbon(near, end, TWIG_WIDTH * thick * 0.55);
-        let fork = (reach * FORK_SHARE).clamp(FORK_LENGTH.0, FORK_LENGTH.1);
-        for (f, from) in [(0., end), (1., end), (2., mid)] {
-            let dir = unit([rnd(i as f64, f + 3.) - 0.5, rnd(i as f64, f + 4.) * 0.5 - 0.1, rnd(i as f64, f + 5.) - 0.5]);
-            ribbon(from, [0, 1, 2].map(|k| from[k] + dir[k] * fork), FORK_WIDTH * thick);
+        let mut points = vec![foot];
+        let mut width = BRANCHLET_WIDTH * thick;
+        for n in 1..=SEGMENTS {
+            let t = n as f32 / SEGMENTS as f32;
+            let p = at(t);
+            // Never inward: a segment keeps the radial gain of the whole branchlet.
+            let q = if outward(p)[0] * out[0] + outward(p)[1] * out[1] < 0. || len(sub(p, axis)) < len(sub(*points.last().unwrap(), axis)) - 0.05 {
+                let l = *points.last().unwrap();
+                [l[0] + out[0] * reach / SEGMENTS as f32, l[1] + 0.05, l[2] + out[1] * reach / SEGMENTS as f32]
+            } else {
+                p
+            };
+            ribbon(*points.last().unwrap(), q, width);
+            points.push(q);
+            width *= 0.85;
+        }
+        // Short twigs fork off the last third of the branchlet and at its tip, out and up, two ribbons each.
+        let forks: [(usize, f32); 4] = [(SEGMENTS - 2, -1.), (SEGMENTS - 1, 1.), (SEGMENTS, 1.), (SEGMENTS, -1.)];
+        for (f, (n, turn)) in forks.into_iter().enumerate() {
+            let from = points[n];
+            let len_m = TWIG.0 + (TWIG.1 - TWIG.0) * r(10. + f as f64);
+            let angle = turn * (0.6 + 0.5 * r(20. + f as f64));
+            let dir = [0, 1, 2].map(|k| grow[k] * angle.cos() + side[k] * angle.sin() + if k == 1 { 0.25 } else { 0. });
+            let dir = unit(dir);
+            let mid = [0, 1, 2].map(|k| from[k] + dir[k] * len_m * 0.5 + side[k] * (r(30. + f as f64) - 0.5) * 0.1);
+            let end = [0, 1, 2].map(|k| from[k] + dir[k] * len_m + if k == 1 { 0.04 * len_m } else { 0. });
+            ribbon(from, mid, TWIG_WIDTH * thick);
+            ribbon(mid, end, TWIG_WIDTH * thick * 0.6);
         }
     }
     if !part.indices.is_empty() {
