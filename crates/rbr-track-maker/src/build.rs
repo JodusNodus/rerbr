@@ -34,6 +34,7 @@ use crate::sideroads;
 use crate::trees::TreePlacement;
 use crate::treeset::{self, Models};
 use crate::verge;
+use crate::wear;
 use crate::yards;
 use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Corners, Course};
 use rbr_btb_writer::bank::TextureZip;
@@ -1046,7 +1047,11 @@ const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
 /// Guard rails the video shows painted yellow (a dull, weathered yellow).
 const YELLOW_RAIL_COLOUR: [f32; 4] = [0.72, 0.62, 0.30, 1.];
 /// Walls: the buildings' grey-brown schist.
-const STONE_COLOUR: [f32; 4] = [0.25, 0.24, 0.22, 1.];
+/// The stone walls' colours: [`wear::STONE_TONES`], the first being the old flat colour.
+fn stone_texture() -> Vec<u8> {
+    let (w, h, rgba) = wear::strip(&wear::STONE_TONES);
+    textures::encode(false, w, h, rgba)
+}
 /// Walls, fences and guard rails are drawn within this distance (m) of the driveline.
 const BARRIER_DRAW: f64 = 150.;
 /// Concrete fence posts, light grey.
@@ -1299,16 +1304,29 @@ fn write_flat(
 ) -> Result<usize, String> {
     let mut written = 0;
     for &(name, colour, triangles, shadow) in pieces {
+        // Wooden posts, poles and the like take a row of tones, the triangle's UV choosing one (zero UV: the first).
+        let tones = wear::tones_of(name, colour);
         let mut cells = BTreeMap::<(i64, i64), Builder>::new();
         for t in triangles {
             let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
-            cells.entry((cell(0), cell(1))).or_default().add(t, None, origin, true);
+            let mut t = *t;
+            if let Some(tones) = tones.as_ref().filter(|_| t.uv == [[0.; 2]; 3]) {
+                t.uv = [wear::strip_uv(0, tones.len()); 3];
+            }
+            cells.entry((cell(0), cell(1))).or_default().add(&t, None, origin, true);
         }
         if cells.is_empty() {
             continue;
         }
         let name = format!("tm\\{name}");
-        let texture = bank.put(textures::flat(colour), "dds")?;
+        let picture = match tones {
+            Some(tones) => {
+                let (w, h, rgba) = wear::strip(&tones);
+                textures::encode(false, w, h, rgba)
+            }
+            None => textures::flat(colour),
+        };
+        let texture = bank.put(picture, "dds")?;
         materials::section(sections, &name, &texture, false);
         names.push(name.clone());
         let entries = format!("LODIn=0\nLODOut={reach}\nVisible=1\nShadowCaster={shadow}\nCollisionModel=-1\n");
@@ -2733,7 +2751,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         };
         n += write_photo_layers_at(
             "bwalls",
-            textures::flat(STONE_COLOUR),
+            stone_texture(),
             &f.stone,
             &f.stone_layers,
             walls,
@@ -2865,7 +2883,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             };
             n += write_photo_layers_at(
                 "hstone",
-                textures::flat(STONE_COLOUR),
+                stone_texture(),
                 &hand.stone,
                 &hand.stone_layers,
                 hwalls,

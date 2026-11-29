@@ -10,6 +10,7 @@ use crate::deck::{quad, P};
 use crate::lines::tube;
 use crate::osm::{Barrier, Way};
 use crate::trees::{Kind, TreePlacement};
+use crate::wear::{self, hash, noise, place_seed};
 use rbr_btb_writer::assembly::Corners;
 use rbr_btb_writer::geometry::Triangle;
 use std::collections::HashMap;
@@ -248,32 +249,54 @@ pub fn pasture_with(
     let wires = if height == POST_HEIGHT { PASTURE_WIRES } else { PASTURE_WIRES.map(|w| w * height / POST_HEIGHT) };
     let mut out = Drawn::default();
     for line in lines {
-        let posts: Vec<Option<P>> = stations(line, POST_STEP)
+        let seed = place_seed(line[0][0], line[0][1]);
+        let posts: Vec<Option<P>> = stations_with(line, POST_STEP, Some((seed, 0.15)))
             .into_iter()
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
-        for p in posts.iter().flatten() {
-            tube(&mut out.post, [p[0], p[1], p[2] - 0.15], [p[0], p[1], p[2] + height], radius, radius, 4, true, None);
+        // Posts lean and differ in height and tone (drawn only; the collision of those within reach stays upright, so
+        // theirs lean at most 1.5 degrees). Picket and mesh fences keep straight posts.
+        let wired = infill == Infill::Wires;
+        let leans: Vec<Lean2> = posts
+            .iter()
+            .map(|p| {
+                p.map_or(Lean2::default(), |p| {
+                    let mut l = Lean2::of(p, reach(p[0], p[1]) <= COLLIDE_REACH);
+                    if !wired {
+                        l.per_metre = [0.; 2];
+                    }
+                    l
+                })
+            })
+            .collect();
+        for (p, l) in posts.iter().zip(&leans) {
+            let Some(p) = p else { continue };
+            let start = out.post.len();
+            let top = [p[0] + l.per_metre[0] * height * l.height, p[1] + l.per_metre[1] * height * l.height, p[2] + height * l.height];
+            tube(&mut out.post, [p[0], p[1], p[2] - 0.15], top, radius, radius, 4, true, None);
+            let tone = if concrete { wear::POST_TONES.len() - 1 } else { l.tone };
+            wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
             if reach(p[0], p[1]) <= COLLIDE_REACH {
                 let (a, b) = ([p[0] - half, p[1]], [p[0] + half, p[1]]);
                 prism(&mut out.collision, a, b, [p[2] - 0.1; 2], [p[2] + height; 2], half, Some(wall));
             }
         }
-        for s in posts.windows(2) {
+        for (span, s) in posts.windows(2).enumerate() {
             let (Some(a), Some(b)) = (s[0], s[1]) else { continue };
+            let k = span as u64;
             match infill {
                 Infill::Wires => {
-                    for h in wires {
-                        tube(
-                            &mut out.steel,
-                            [a[0], a[1], a[2] + h],
-                            [b[0], b[1], b[2] + h],
-                            0.006,
-                            0.006,
-                            3,
-                            false,
-                            None,
-                        );
+                    // Wires sag between the leaning posts; now and then one is missing or hangs slack.
+                    let broken = hash(seed, 700 + k) < 0.04;
+                    let missing = (hash(seed, 800 + k) * wires.len() as f64) as usize;
+                    for (wi, h) in wires.into_iter().enumerate() {
+                        if broken && wi == missing {
+                            continue;
+                        }
+                        let slack = if hash(seed, 900 + k * 4 + wi as u64) < 0.06 { 0.25 } else { 0. };
+                        let sag = 0.02 + 0.06 * hash(seed, 1000 + k * 4 + wi as u64) + slack;
+                        let (pa, pb) = (leans[span].attach(a, h), leans[span + 1].attach(b, h));
+                        sagging_wire(&mut out.steel, pa, pb, sag, 0.006, 3);
                     }
                 }
                 Infill::Mesh => {
@@ -295,18 +318,29 @@ pub fn pasture_with(
                 Infill::Pickets => {
                     let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
                     let (d, count) = ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], (l / PICKET_STEP).floor() as usize);
-                    for k in 1..count {
-                        let t = k as f64 * l / count as f64;
+                    let start = out.post.len();
+                    for j in 1..count {
+                        // A rare picket is missing; the rest differ a little in height.
+                        if hash(seed, 1200 + k * 64 + j as u64) < 0.035 {
+                            continue;
+                        }
+                        let t = j as f64 * l / count as f64;
                         let z = a[2] + (b[2] - a[2]) * t / l;
                         let (c0, c1) = (
                             [a[0] + d[0] * (t - 0.035), a[1] + d[1] * (t - 0.035)],
                             [a[0] + d[0] * (t + 0.035), a[1] + d[1] * (t + 0.035)],
                         );
-                        ribbon(&mut out.post, [c0[0], c0[1], z], [c1[0], c1[1], z], 0., height * 0.95);
+                        let tall = height * (0.92 + 0.06 * hash(seed, 1300 + k * 64 + j as u64));
+                        ribbon(&mut out.post, [c0[0], c0[1], z], [c1[0], c1[1], z], 0., tall);
                     }
-                    for h in [0.25, height - 0.3] {
-                        ribbon(&mut out.post, a, b, h, h + 0.07);
+                    for (r, h) in [0.25, height - 0.3].into_iter().enumerate() {
+                        // Now and then a rail has dropped at one end.
+                        let drop = if hash(seed, 1400 + k * 2 + r as u64) < 0.05 { 0.12 + 0.12 * hash(seed, 1500 + k) } else { 0. };
+                        let b_low = [b[0], b[1], b[2] - drop];
+                        ribbon(&mut out.post, a, b_low, h, h + 0.07);
                     }
+                    let tone = if concrete { wear::POST_TONES.len() - 1 } else { leans[span].tone };
+                    wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
                 }
             }
         }
@@ -413,12 +447,20 @@ pub fn fill_hedges(
 
 /// Points along `line` every `step` metres or a little less, both ends included.
 pub(crate) fn stations(line: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    stations_with(line, step, None)
+}
+
+/// [`stations`] with each inner station moved along the line by up to `share` of the step, by a hash of `seed` and its number.
+pub(crate) fn stations_with(line: &[[f64; 2]], step: f64, jitter: Option<(u64, f64)>) -> Vec<[f64; 2]> {
     let len = |k: usize| (line[k + 1][0] - line[k][0]).hypot(line[k + 1][1] - line[k][1]);
     let length: f64 = (0..line.len() - 1).map(len).sum();
     let n = ((length / step).ceil() as usize).max(1);
     let (mut out, mut walked, mut k) = (Vec::with_capacity(n + 1), 0., 0);
     for i in 0..=n {
-        let target = length * i as f64 / n as f64;
+        let mut target = length * i as f64 / n as f64;
+        if let Some((seed, share)) = jitter.filter(|_| i > 0 && i < n) {
+            target += (hash(seed, 5000 + i as u64) - 0.5) * 2. * share * length / n as f64;
+        }
         while k + 2 < line.len() && walked + len(k) < target {
             walked += len(k);
             k += 1;
@@ -496,8 +538,13 @@ fn post_uv(out: &mut Vec<Triangle>, p: P) {
     }
 }
 
+/// Sideways offsets (m, across the wall) of a block's feet and tops at its two ends: a leaning wall.
+type Lean = ([f64; 2], [f64; 2]);
+const STRAIGHT: Lean = ([0.; 2], [0.; 2]);
+
 /// A stone box between `a` and `b` (feet and tops at its ends, `s0` and `s1` metres along the wall for the photo), `half` m to each
 /// side, with ends when `ends`: its faces and their photo coordinates go to `out`. The photo's height origin is a multiple of 30 m.
+/// `tone` is its colour ([`wear::STONE_TONES`]) and `lean` the sideways offset of its feet and tops at `a` and `b`.
 #[allow(clippy::too_many_arguments)]
 fn block(
     out: &mut Drawn,
@@ -508,14 +555,16 @@ fn block(
     tops: [f64; 2],
     half: f64,
     ends: bool,
+    (tone, lean): (usize, Lean),
 ) {
     let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
     let (d, n) = ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]);
     let base = 30. * (feet[0].min(feet[1]) / 30.).floor();
-    let at = |p: [f64; 2], k: f64, z: f64| [p[0] + n[0] * half * k, p[1] + n[1] * half * k, z];
+    let at = |p: [f64; 2], k: f64, z: f64, off: f64| [p[0] + n[0] * (half * k + off), p[1] + n[1] * (half * k + off), z];
     let up = |z: f64| (z - base) as f32;
+    let uv_tone = [wear::strip_uv(tone, wear::STONE_TONES.len()); 4];
     let mut face = |corners: [P; 4], uv: [[f32; 2]; 4], outward: P| {
-        out.stone.extend(quad(corners, UV, outward, None));
+        out.stone.extend(quad(corners, uv_tone, outward, None));
         out.stone_layers.extend(quad(corners, uv, outward, None).map(|t| Corners { uv: t.uv, weights: [[0; 3]; 3] }));
     };
     for k in [1., -1.] {
@@ -526,39 +575,107 @@ fn block(
             [s[0] as f32, up(tops[0])],
         ];
         face(
-            [at(a, k, feet[0]), at(b, k, feet[1]), at(b, k, tops[1]), at(a, k, tops[0])],
+            [at(a, k, feet[0], lean.0[0]), at(b, k, feet[1], lean.0[1]), at(b, k, tops[1], lean.1[1]), at(a, k, tops[0], lean.1[0])],
             uv,
             [n[0] * k, n[1] * k, 0.],
         );
     }
     let w = (2. * half) as f32;
     let uv = [[s[0] as f32, 0.], [s[1] as f32, 0.], [s[1] as f32, w], [s[0] as f32, w]];
-    face([at(a, 1., tops[0]), at(b, 1., tops[1]), at(b, -1., tops[1]), at(a, -1., tops[0])], uv, [0., 0., 1.]);
+    face(
+        [at(a, 1., tops[0], lean.1[0]), at(b, 1., tops[1], lean.1[1]), at(b, -1., tops[1], lean.1[1]), at(a, -1., tops[0], lean.1[0])],
+        uv,
+        [0., 0., 1.],
+    );
     if ends {
-        for (p, z, k) in [(a, tops[0], -1.), (b, tops[1], 1.)] {
+        for (i, (p, z, k)) in [(a, tops[0], -1.), (b, tops[1], 1.)].into_iter().enumerate() {
             let f = if k < 0. { feet[0] } else { feet[1] };
             let m = [p[0], p[1]];
             let uv = [[0., up(f)], [w, up(f)], [w, up(z)], [0., up(z)]];
-            face([at(m, 1., f), at(m, -1., f), at(m, -1., z), at(m, 1., z)], uv, [d[0] * k, d[1] * k, 0.]);
+            face(
+                [at(m, 1., f, lean.0[i]), at(m, -1., f, lean.0[i]), at(m, -1., z, lean.1[i]), at(m, 1., z, lean.1[i])],
+                uv,
+                [d[0] * k, d[1] * k, 0.],
+            );
         }
     }
 }
 
 /// A gate pillar at `p` (ground `z`) on a wall of height `h` running along `dir`, and its cap.
-fn pillar(out: &mut Drawn, p: [f64; 2], dir: [f64; 2], z: f64, h: f64, drop: f64) {
+fn pillar(out: &mut Drawn, p: [f64; 2], dir: [f64; 2], z: f64, h: f64, drop: f64, tone: usize) {
     let along = |t: f64| [p[0] + dir[0] * t, p[1] + dir[1] * t];
     let rise = h + PILLAR.1;
     for (r, lo, hi) in [(PILLAR.0 / 2., -drop, rise), (PILLAR.0 / 2. + 0.07, rise, rise + PILLAR.2)] {
-        block(out, along(-r), along(r), [0., 2. * r], [z + lo; 2], [z + hi; 2], r, true);
+        block(out, along(-r), along(r), [0., 2. * r], [z + lo; 2], [z + hi; 2], r, true, (tone, STRAIGHT));
     }
 }
 
 /// A pier on a wall's face every [`PIER_EVERY`] stations: a column a little proud of the wall, with its own cap.
-fn pier(out: &mut Drawn, p: [f64; 2], dir: [f64; 2], z: f64, h: f64, drop: f64) {
+fn pier(out: &mut Drawn, p: [f64; 2], dir: [f64; 2], z: f64, h: f64, drop: f64, tone: usize) {
     let along = |t: f64| [p[0] + dir[0] * t, p[1] + dir[1] * t];
     for (r, half, lo, hi) in [(0.25, 0.3, -drop, h + 0.1), (0.3, 0.35, h + 0.1, h + 0.18)] {
-        block(out, along(-r), along(r), [0., 2. * r], [z + lo; 2], [z + hi; 2], half, true);
+        block(out, along(-r), along(r), [0., 2. * r], [z + lo; 2], [z + hi; 2], half, true, (tone, STRAIGHT));
     }
+}
+
+/// A fence post's wear: its lean (horizontal offset per metre up, in a random direction), a height factor and a tone,
+/// from a hash of its place.
+#[derive(Clone, Copy, Debug)]
+struct Lean2 {
+    per_metre: [f64; 2],
+    height: f64,
+    tone: usize,
+}
+
+impl Default for Lean2 {
+    fn default() -> Self {
+        Lean2 { per_metre: [0.; 2], height: 1., tone: 0 }
+    }
+}
+
+impl Lean2 {
+    /// A post at `p`: 1 to 3 degrees off upright (0.4 to 1.5 where it collides: the collision stays upright), 12 per cent
+    /// taller or shorter.
+    fn of(p: P, near: bool) -> Lean2 {
+        let seed = place_seed(p[0], p[1]);
+        let deg = if near { 0.4 + 1.1 * hash(seed, 1) } else { 1. + 2. * hash(seed, 1) };
+        let (dir, k) = (hash(seed, 2) * std::f64::consts::TAU, deg.to_radians().tan());
+        Lean2 { per_metre: [dir.cos() * k, dir.sin() * k], height: 0.88 + 0.24 * hash(seed, 3), tone: wear::post_tone(hash(seed, 4)) }
+    }
+
+    /// The point of the post at height `h` over its foot `p`.
+    fn attach(&self, p: P, h: f64) -> P {
+        [p[0] + self.per_metre[0] * h, p[1] + self.per_metre[1] * h, p[2] + h]
+    }
+}
+
+/// [`post`] leaning by `per_metre` (horizontal offset per metre of height).
+fn leaning_post(out: &mut Vec<Triangle>, p: P, height: f64, radius: f64, per_metre: [f64; 2]) {
+    let top = [p[0] + per_metre[0] * height, p[1] + per_metre[1] * height, p[2] + height];
+    tube(out, [p[0], p[1], p[2] - 0.15], top, radius, radius * 0.8, 4, false, None);
+}
+
+/// A thin band `thick` m tall from `a` to `b`, seen from both sides.
+fn band(out: &mut Vec<Triangle>, a: P, b: P, thick: f64) {
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l, 0.];
+    let corners = [a, b, [b[0], b[1], b[2] + thick], [a[0], a[1], a[2] + thick]];
+    out.extend(quad(corners, UV, n, None));
+    out.extend(quad(corners, UV, n.map(|v| -v), None));
+}
+
+/// A band from `a` to `b` hanging `sag` m in the middle (two halves).
+fn sagging_band(out: &mut Vec<Triangle>, a: P, b: P, sag: f64, thick: f64) {
+    let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2., (a[2] + b[2]) / 2. - sag];
+    band(out, a, mid, thick);
+    band(out, mid, b, thick);
+}
+
+/// A wire from `a` to `b` hanging `sag` m in the middle, as two tubes.
+fn sagging_wire(out: &mut Vec<Triangle>, a: P, b: P, sag: f64, radius: f64, sides: usize) {
+    let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2., (a[2] + b[2]) / 2. - sag];
+    tube(out, a, mid, radius, radius, sides, false, None);
+    tube(out, mid, b, radius, radius, sides, false, None);
 }
 
 fn post(out: &mut Vec<Triangle>, p: P, height: f64, radius: f64) {
@@ -609,7 +726,11 @@ pub fn build(
             Barrier::Fence => FENCE_STEP,
             _ => RAIL_STEP,
         };
-        let points: Vec<Option<P>> = stations(&w.line, step)
+        // Wear: this barrier's own hash (its id), for tones, leans, heights and gaps.
+        let seed = wear::id_seed(w.id);
+        // Fence posts stand a little unevenly spaced.
+        let jitter = (w.kind == Barrier::Fence).then_some((seed, 0.18));
+        let points: Vec<Option<P>> = stations_with(&w.line, step, jitter)
             .into_iter()
             .map(|p| {
                 let p = settle(p, clear, CLEARANCE)?;
@@ -629,7 +750,8 @@ pub fn build(
                 }
                 let Some(q) = q else { continue };
                 let l = (q[0] - p[0]).hypot(q[1] - p[1]).max(1e-9);
-                pillar(&mut out, [p[0], p[1]], [(q[0] - p[0]) / l, (q[1] - p[1]) / l], p[2], h, 0.3);
+                let tone = (hash(seed, 1) * 6.) as usize % 6;
+                pillar(&mut out, [p[0], p[1]], [(q[0] - p[0]) / l, (q[1] - p[1]) / l], p[2], h, 0.3, tone);
             }
         }
         if w.kind == Barrier::Wall {
@@ -637,14 +759,25 @@ pub fn build(
             for i in (PIER_EVERY..points.len().saturating_sub(1)).step_by(PIER_EVERY) {
                 let (Some(p), Some(q)) = (points[i], points[i + 1]) else { continue };
                 let l = (q[0] - p[0]).hypot(q[1] - p[1]).max(1e-9);
-                pier(&mut out, [p[0], p[1]], [(q[0] - p[0]) / l, (q[1] - p[1]) / l], p[2], h, 0.3);
+                let tone = (hash(seed, 1) * 6.) as usize % 6;
+                pier(&mut out, [p[0], p[1]], [(q[0] - p[0]) / l, (q[1] - p[1]) / l], p[2], h, 0.3, tone);
             }
         }
         let near = |a: P, b: P| reach((a[0] + b[0]) / 2., (a[1] + b[1]) / 2.) <= COLLIDE_REACH;
         let mut rail_walked = 0.;
+        // Fence posts lean a little, each its own way, and stand at uneven heights in weathered tones.
+        let leans: Vec<Lean2> = points
+            .iter()
+            .map(|p| p.map_or(Lean2::default(), |p| Lean2::of(p, reach(p[0], p[1]) <= COLLIDE_REACH)))
+            .collect();
         for (i, p) in points.iter().enumerate() {
             match (w.kind, p) {
-                (Barrier::Fence, Some(p)) => post(&mut out.post, *p, FENCE_WIRES[1] + 0.1, FENCE_POST),
+                (Barrier::Fence, Some(p)) => {
+                    let start = out.post.len();
+                    let l = leans[i];
+                    leaning_post(&mut out.post, *p, (FENCE_WIRES[1] + 0.1) * l.height, FENCE_POST, l.per_metre);
+                    wear::retone(&mut out.post[start..], l.tone, wear::POST_TONES.len());
+                }
                 (Barrier::GuardRail, Some(p)) if i % 2 == 0 => {
                     if textured_rails {
                         post_uv(&mut out.post_uv, *p);
@@ -656,13 +789,23 @@ pub fn build(
             }
         }
         let mut walked = 0.;
-        for s in points.windows(2) {
+        for (span, s) in points.windows(2).enumerate() {
             let (Some(a), Some(b)) = (s[0], s[1]) else { continue };
             let (a2, b2) = ([a[0], a[1]], [b[0], b[1]]);
             match w.kind {
                 Barrier::Fence => {
-                    for h in FENCE_WIRES {
-                        ribbon(&mut out.wire, a, b, h, h + WIRE);
+                    // Wires sag between the leaning posts; now and then one is missing or hangs slack.
+                    let k = span as u64;
+                    let broken = hash(seed, 700 + k) < 0.05;
+                    let missing = (hash(seed, 800 + k) * FENCE_WIRES.len() as f64) as usize;
+                    for (wi, h) in FENCE_WIRES.into_iter().enumerate() {
+                        if broken && wi == missing {
+                            continue;
+                        }
+                        let slack = if hash(seed, 900 + k * 4 + wi as u64) < 0.06 { 0.3 } else { 0. };
+                        let sag = 0.03 + 0.07 * hash(seed, 1000 + k * 4 + wi as u64) + slack;
+                        let (pa, pb) = (leans[span].attach(a, h), leans[span + 1].attach(b, h));
+                        sagging_band(&mut out.wire, pa, pb, sag, WIRE);
                     }
                 }
                 Barrier::GuardRail => {
@@ -684,25 +827,54 @@ pub fn build(
                     };
                     let half = w.half.unwrap_or(half);
                     let h = w.height.unwrap_or(default);
-                    let (feet, tops) = ([a[2] - drop, b[2] - drop], [a[2] + h, b[2] + h]);
                     let s = [walked, walked + (b2[0] - a2[0]).hypot(b2[1] - a2[1])];
-                    block(&mut out, a2, b2, s, feet, tops, half, false);
+                    // Wear, drawn only: a wall that collides keeps within 7 cm of its height and 1.2 degrees of upright.
+                    let near_seg = near(a, b);
+                    let top_h = |d: f64| {
+                        let amp = if near_seg { 0.07 } else { 0.1 * h + 0.05 };
+                        (h + amp * (noise(seed ^ 3, d / 6.) * 2. - 1.) + 0.025 * (noise(seed ^ 4, d / 1.3) * 2. - 1.)).max(0.4)
+                    };
+                    let lean_at = |d: f64| {
+                        let max = if near_seg { 1.2 } else { 2.5f64 };
+                        (max.to_radians() * (noise(seed ^ 5, d / 12.) * 2. - 1.)).tan() * top_h(d)
+                    };
+                    let (feet, tops) = ([a[2] - drop, b[2] - drop], [a[2] + top_h(s[0]), b[2] + top_h(s[1])]);
+                    let k0 = (hash(seed, 1) * 6.) as usize % 6;
+                    let stretch = ((s[0] + s[1]) / 10.) as u64;
+                    let tone = if hash(seed, 100 + stretch) < 0.18 { (k0 + 1 + (hash(seed, 200 + stretch) * 5.) as usize) % 6 } else { k0 };
+                    let lean = ([0.; 2], [lean_at(s[0]), lean_at(s[1])]);
+                    block(&mut out, a2, b2, s, feet, tops, half, false, (tone, lean));
                     if w.kind == Barrier::Wall {
-                        let cap = [a[2] + h - 0.02, b[2] + h - 0.02];
-                        block(
-                            &mut out,
-                            a2,
-                            b2,
-                            s,
-                            cap,
-                            [cap[0] + COPING.0 + 0.02, cap[1] + COPING.0 + 0.02],
-                            half + COPING.1,
-                            false,
-                        );
+                        // Capstones: some missing, the rest of uneven height and not quite in line.
+                        let piece = (s[0] / RAIL_STEP).round() as u64;
+                        if hash(seed, 300 + piece) >= 0.12 {
+                            let rise = COPING.0 * (0.7 + 0.6 * hash(seed, 400 + piece));
+                            let shift = (hash(seed, 500 + piece) - 0.5) * 0.04;
+                            let cap = [tops[0] - 0.02, tops[1] - 0.02];
+                            let top_lean = [lean.1[0] + shift, lean.1[1] + shift];
+                            block(
+                                &mut out,
+                                a2,
+                                b2,
+                                s,
+                                cap,
+                                [cap[0] + rise + 0.02, cap[1] + rise + 0.02],
+                                half + COPING.1,
+                                false,
+                                (tone, (top_lean, top_lean)),
+                            );
+                        }
+                        // Moss at the foot, in patches.
+                        let moss = |d: f64| (noise(seed ^ 6, d / 3.5) - 0.5).max(0.) * 0.9;
+                        if moss(s[0]) + moss(s[1]) > 0. {
+                            let foot = [a[2] - 0.05, b[2] - 0.05];
+                            let tops = [foot[0] + 0.03 + moss(s[0]), foot[1] + 0.03 + moss(s[1])];
+                            block(&mut out, a2, b2, s, foot, tops, half + 0.015, false, (wear::MOSS, STRAIGHT));
+                        }
                     }
                     walked = s[1];
-                    if near(a, b) {
-                        prism(&mut out.collision, a2, b2, feet, tops, half, Some(wall));
+                    if near_seg {
+                        prism(&mut out.collision, a2, b2, feet, [a[2] + h, b[2] + h], half, Some(wall));
                     }
                 }
             }
@@ -797,7 +969,8 @@ mod tests {
         let xs = stations(&line[0], POST_STEP);
         assert!(xs.windows(2).all(|w| (w[1][0] - w[0][0]) > 3. && (w[1][0] - w[0][0]) <= POST_STEP + 1e-9));
         assert_eq!(all.post.len(), xs.len() * 16, "a capped 4-sided post is 16 faces");
-        assert_eq!(all.steel.len(), (xs.len() - 1) * 3 * 6);
+        // Each wire hangs in two tubes of 6 faces; now and then one is missing.
+        assert!(all.steel.len() <= (xs.len() - 1) * 3 * 12 && all.steel.len() >= (xs.len() - 1) * 2 * 12);
         assert_eq!(all.collision.len(), xs.len() * 6);
         let gap = pasture(&line, true, &flat, &|_, _| 50., &|p| (p[0] - 25.).abs() < SIDE_ROAD_GAP, 7);
         assert!(gap.collision.is_empty());
@@ -812,7 +985,8 @@ mod tests {
             way(Barrier::GuardRail, &[[0., 8.], [20., 8.]]),
         ];
         let near = build(&ways, &flat, &|_, _| 5., &|_, _| 5., 7, false);
-        assert_eq!(near.stone.len(), 12 * 10 + 2 * 20 + 20 * 2);
+        // Ten stretches of a wall: two faces and a top each, capstones and moss on some, two pillars and two piers.
+        assert!(near.stone.len() >= 6 * 10 + 2 * 20 + 20 * 2 && near.stone.len() <= 12 * 10 + 6 * 10 + 2 * 20 + 20 * 2);
         assert!(!near.post.is_empty() && !near.steel.is_empty());
         assert!(near.collision.iter().all(|t| t.material == Some(7)));
         assert_eq!(near.collision.len(), 6 * 10 + 6 * 10);

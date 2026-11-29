@@ -131,12 +131,12 @@ pub fn retone(tris: &mut [Triangle], k: usize, n: usize) {
 /// Weathered grey-brown and darker wooden fence posts, and one concrete grey (the last).
 pub const POST_TONES: [[f32; 3]; 8] = [
     [0.15, 0.135, 0.12],
-    [0.22, 0.20, 0.18],
-    [0.30, 0.29, 0.27],
-    [0.38, 0.37, 0.34],
-    [0.12, 0.105, 0.09],
-    [0.26, 0.21, 0.15],
-    [0.20, 0.20, 0.20],
+    [0.21, 0.19, 0.17],
+    [0.26, 0.25, 0.23],
+    [0.31, 0.30, 0.28],
+    [0.11, 0.10, 0.085],
+    [0.23, 0.19, 0.14],
+    [0.19, 0.19, 0.19],
     [0.45, 0.45, 0.43],
 ];
 /// A tone for a wooden post from a hash `h` in [0, 1): mostly weathered browns and greys.
@@ -151,25 +151,42 @@ pub const POLE_TONES: [[f32; 3]; 6] =
 pub const CONCRETE_TONES: [[f32; 3]; 4] = [[0.22, 0.22, 0.21], [0.29, 0.29, 0.28], [0.17, 0.17, 0.17], [0.24, 0.23, 0.20]];
 /// Stone walls: the base, darker, lighter, greenish, ochre, dark and pale tones; the last is moss.
 pub const STONE_TONES: [[f32; 3]; 8] = [
-    [0.25, 0.24, 0.22],
-    [0.21, 0.21, 0.20],
-    [0.29, 0.27, 0.24],
-    [0.23, 0.24, 0.20],
-    [0.27, 0.25, 0.21],
-    [0.19, 0.18, 0.17],
-    [0.32, 0.31, 0.28],
-    [0.12, 0.15, 0.09],
+    [0.20, 0.195, 0.18],
+    [0.17, 0.17, 0.16],
+    [0.235, 0.22, 0.195],
+    [0.185, 0.195, 0.16],
+    [0.215, 0.20, 0.17],
+    [0.15, 0.145, 0.135],
+    [0.26, 0.25, 0.23],
+    [0.10, 0.125, 0.075],
 ];
 /// The moss tone of [`STONE_TONES`].
 pub const MOSS: usize = 7;
 
-/// The tones of a flat piece of the stage's build by name, `None` for a plain flat colour.
-pub fn tones_of(name: &str) -> Option<&'static [[f32; 3]]> {
+/// The tones a flat-coloured prop (a sign plate, a post, a bale's wrap) is drawn in: its colour at these lightnesses,
+/// a little warmer or cooler.
+pub const JITTER_TONES: usize = 8;
+const JITTER: [([f32; 3], f32); JITTER_TONES] = [
+    ([1., 1., 1.], 1.),
+    ([1.02, 1., 0.97], 0.92),
+    ([0.98, 1., 1.03], 1.06),
+    ([1.03, 1., 0.95], 0.84),
+    ([0.97, 1., 1.02], 1.12),
+    ([1., 1., 1.], 0.96),
+    ([1.04, 1., 0.94], 0.78),
+    ([1., 1., 1.], 1.02),
+];
+
+/// The tones of a flat piece of the stage's build by name and colour, `None` for a plain flat colour.
+pub fn tones_of(name: &str, colour: [f32; 4]) -> Option<Vec<[f32; 3]>> {
     match name {
-        "bpost" | "fwood" | "hwood" => Some(&POST_TONES),
-        "fconcrete" | "hcpost" | "hconcrete" => None,
-        "pole" => Some(&POLE_TONES),
-        "cpole" => Some(&CONCRETE_TONES),
+        "bpost" | "fwood" | "hwood" => Some(POST_TONES.to_vec()),
+        "pole" => Some(POLE_TONES.to_vec()),
+        "cpole" => Some(CONCRETE_TONES.to_vec()),
+        "pwhite" | "pred" | "pblack" | "psteel" | "pwood" | "pblue" | "pyellow" | "plog" | "pend" | "bwhite" | "bgreen"
+        | "bblack" | "bstraw" | "bwhiteend" | "bgreenend" | "bblackend" | "bstrawend" => {
+            Some(JITTER.iter().map(|(warm, l)| [0, 1, 2].map(|k| colour[k] * warm[k] * l)).collect())
+        }
         _ => None,
     }
 }
