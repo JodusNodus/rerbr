@@ -1,6 +1,6 @@
 # Reference shots
 
-JPEGs of the 52 shots of [`data/shots.json`](../../data/shots.json), made by
+JPEGs of the 47 shots of [`data/shots.json`](../../data/shots.json), made by
 `scripts/render-shots.py` (every enhancement on, the autopilot driving). Regenerate them with
 `scripts/render-shots.py --previews docs/shots --gallery docs/shots/README.md`; the graphics workflow is in
 [development.md](../development.md#reference-shots).
@@ -49,18 +49,6 @@ BMW M3 E30 GrpA, Panzerplatte 1 (DiRT Rally import 1116154), chase view, 11:00
 
 ![day-dr-panzerplatte-m3-chase](day-dr-panzerplatte-m3-chase.jpg)
 
-### day-dr-ouninpohja2-celica-chase
-
-Toyota Celica 2000GT(ST185) GrpA, Ouninpohja 2 (DiRT Rally import 1887843), chase view, 12:00
-
-![day-dr-ouninpohja2-celica-chase](day-dr-ouninpohja2-celica-chase.jpg)
-
-### day-dr-turini2-fiesta-cockpit
-
-Ford Fiesta RS WRC 2014, Col de Turini 2 (DiRT Rally import 1803961), cockpit view, 13:00
-
-![day-dr-turini2-fiesta-cockpit](day-dr-turini2-fiesta-cockpit.jpg)
-
 ### day-dr-ghymno2-escort-flyby
 
 Ford Escort Mk V RS Cosworth Group A, Ghymno 2 (DiRT Rally import 1045453), flyby view, 11:00
@@ -72,24 +60,6 @@ Ford Escort Mk V RS Cosworth Group A, Ghymno 2 (DiRT Rally import 1045453), flyb
 Hyundai i20 R5, Hafren 1 (DiRT Rally import 1728441), flyby view, 14:00
 
 ![day-dr-hafren-i20r5-flyby](day-dr-hafren-i20r5-flyby.jpg)
-
-### day-dr-ouninpohja-evo-cockpit-clean
-
-Mitsubishi Lancer Evo IX R4, Ouninpohja 1 (DiRT Rally import 1060170), cockpit view, 13:00
-
-![day-dr-ouninpohja-evo-cockpit-clean](day-dr-ouninpohja-evo-cockpit-clean.jpg)
-
-### day-dr-ouninpohja2-205-cockpit-clean
-
-Peugeot 205 T16 group B, Ouninpohja 2 (DiRT Rally import 1887843), cockpit view, 13:00
-
-![day-dr-ouninpohja2-205-cockpit-clean](day-dr-ouninpohja2-205-cockpit-clean.jpg)
-
-### day-dr-vargasen2-lada-cockpit-clean
-
-Lada VFTS group B, Vargasen 2 (DiRT Rally import 1091719), cockpit view, 13:00
-
-![day-dr-vargasen2-lada-cockpit-clean](day-dr-vargasen2-lada-cockpit-clean.jpg)
 
 ### day-dr-hafren2-i20r5-cockpit-clean
 

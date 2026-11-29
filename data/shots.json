@@ -430,14 +430,6 @@
   "at": 3500
  },
  {
-  "name": "day-dr-ouninpohja2-celica-chase",
-  "stage": 1887843,
-  "car": "Toyota Celica 2000GT(ST185) GrpA",
-  "view": "chase",
-  "clock": "12:00",
-  "at": 5500
- },
- {
   "name": "golden-dr-turini2-delta-flyby",
   "stage": 1803961,
   "car": "Lancia Delta HF 4WD group A",
@@ -450,14 +442,6 @@
    "16,4,1.2"
   ],
   "at": 5000
- },
- {
-  "name": "day-dr-turini2-fiesta-cockpit",
-  "stage": 1803961,
-  "car": "Ford Fiesta RS WRC 2014",
-  "view": "cockpit-clean",
-  "clock": "13:00",
-  "at": 6000
  },
  {
   "name": "day-dr-ghymno2-escort-flyby",
@@ -538,30 +522,6 @@
    "120,0,18"
   ],
   "at": 18000
- },
- {
-  "name": "day-dr-ouninpohja-evo-cockpit-clean",
-  "stage": 1060170,
-  "car": "Mitsubishi Lancer Evo IX R4",
-  "view": "cockpit-clean",
-  "at": 12000,
-  "clock": "13:00"
- },
- {
-  "name": "day-dr-ouninpohja2-205-cockpit-clean",
-  "stage": 1887843,
-  "car": "Peugeot 205 T16 group B",
-  "view": "cockpit-clean",
-  "at": 12000,
-  "clock": "13:00"
- },
- {
-  "name": "day-dr-vargasen2-lada-cockpit-clean",
-  "stage": 1091719,
-  "car": "Lada VFTS group B",
-  "view": "cockpit-clean",
-  "at": 12000,
-  "clock": "13:00"
  },
  {
   "name": "day-dr-hafren2-i20r5-cockpit-clean",

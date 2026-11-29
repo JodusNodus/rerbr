@@ -200,7 +200,7 @@ every note as of the split under the same paths. Paths under `src/`, `symbols/` 
 
 ## Reference shots
 
-`scripts/render-shots.py` renders the 52 shots of `data/shots.json` at 1080p with every enhancement on. They are the
+`scripts/render-shots.py` renders the 47 shots of `data/shots.json` at 1080p with every enhancement on. They are the
 README pictures and the reference for graphics changes. The script needs release builds of `rerbr`, `viewer` and
 `rbr-standalone`, an install with NGP and the community stages and cars the shots name, and the upscaler for the
 same textures. Its docstring lists the options.
