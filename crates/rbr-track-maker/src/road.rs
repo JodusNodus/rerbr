@@ -156,6 +156,37 @@ fn base(rgba: &[u8], w: u32, h: u32) -> Vec<[f64; 3]> {
     out
 }
 
+/// The photo as chip-seal: its blotches a few centimetres across and larger lose most of their contrast (the road's
+/// larger tonal variation comes from the mottling and wheel paths instead), and its colour speckle goes grey.
+fn fine_chip(photo: &mut [[f64; 3]]) {
+    const R: i64 = 10;
+    let n = SIDE as i64;
+    let at = |x: i64, y: i64| (y.rem_euclid(n) * n + x.rem_euclid(n)) as usize;
+    let mut tmp = vec![[0.; 3]; photo.len()];
+    for y in 0..n {
+        for x in 0..n {
+            let mut c = [0.; 3];
+            (-R..=R).for_each(|d| (0..3).for_each(|k| c[k] += photo[at(x + d, y)][k]));
+            tmp[at(x, y)] = c.map(|v| v / (2 * R + 1) as f64);
+        }
+    }
+    let src = photo.to_vec();
+    let gm: [f64; 3] = [0, 1, 2].map(|k| src.iter().map(|c| c[k]).sum::<f64>() / src.len() as f64);
+    for y in 0..n {
+        for x in 0..n {
+            let mut low = [0.; 3];
+            (-R..=R).for_each(|d| (0..3).for_each(|k| low[k] += tmp[at(x, y + d)][k]));
+            let low = low.map(|v| v / (2 * R + 1) as f64);
+            let hi: [f64; 3] = std::array::from_fn(|k| src[at(x, y)][k] - low[k]);
+            let grey = (hi[0] + hi[1] + hi[2]) / 3.;
+            photo[at(x, y)] = {
+                let lg = (low[0] + low[1] + low[2]) / 3. - (gm[0] + gm[1] + gm[2]) / 3.;
+                std::array::from_fn(|k| gm[k] + lg * 0.25 + grey * 0.6 + (hi[k] - grey) * 0.05)
+            };
+        }
+    }
+}
+
 /// A leaf-litter colour (dull, damp): the brown, ochre and rust of beech and oak on a wet road.
 fn leaf(r: f64) -> [f64; 3] {
     const PALETTE: [[f64; 3]; 5] =
@@ -207,7 +238,10 @@ pub fn texture_long_tuned(
     let (w, h, mut rgba) =
         rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
     soften_cracks(&mut rgba);
-    let photo = base(&rgba, w, h);
+    let mut photo = base(&rgba, w, h);
+    if tune.wear > 0. {
+        fine_chip(&mut photo);
+    }
     let mean: [f64; 3] = [0, 1, 2].map(|k| photo.iter().map(|c| c[k]).sum::<f64>() / photo.len() as f64);
     let gain: [f64; 3] = [0, 1, 2].map(|k| (f64::from(target[k]) / mean[k].max(1e-3)).clamp(0.25, 3.));
     let long = i64::from(LONG);
@@ -256,10 +290,10 @@ pub fn texture_long_tuned(
                 let d = (u - c0) / 0.085;
                 shade *= 1. - 0.24 * tune.tracks * (-d * d).exp() * (0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6));
             }
-            shade *= 1. + 0.05 * (-((u - 0.5) / 0.1).powi(2)).exp();
+            shade *= 1. + if wear.is_some() { -0.04 } else { 0.05 } * (-((u - 0.5) / 0.1).powi(2)).exp();
             // Tar patches and joints: smoother, darker, with a crisp ragged outline.
             let mut smoothing = 0.;
-            for p in &patches {
+            for p in patches.iter().filter(|_| wear.is_none()) {
                 let du = (u - p[0]) / p[2];
                 let dv = (v - p[1] + long as f64 / 2.).rem_euclid(long as f64) - long as f64 / 2.;
                 let r = du * du + (dv / p[3]).powi(2);
@@ -292,15 +326,24 @@ pub fn texture_long_tuned(
             }
             // Fine short-wave grain: the aggregate's speckle over a few texels (nothing at `grain` 0).
             if tune.grain > 0. {
-                let g1 = noise(31, u * 128., v * 128., 128, long * 128) - 0.5;
+                let fine = if wear.is_some() { 1.5 } else { 1. };
+                let g1 = noise(31, u * 128. * fine, v * 128. * fine, (128. * fine) as i64, long * (128. * fine) as i64) - 0.5;
                 let g2 = noise(32, u * 340., v * 340., 340, long * 340) - 0.5;
                 let agg = rnd(33, x as i64, y as i64);
-                let stones = if agg > 0.986 { 0.11 } else if agg < 0.014 { -0.09 } else { 0. };
+                let stones = if agg > 0.986 { 0.11 } else if agg < 0.014 { -0.09 } else { 0. } * if wear.is_some() { 0.6 } else { 1. };
                 let fresh = wear.as_ref().map_or(0., |w| f64::from(w.at(x, y).smooth)) * 0.6;
                 let g = 1. + tune.grain * (1. - fresh) * (0.45 * g1 + 0.3 * g2 + stones);
                 for v in c.iter_mut() {
                     *v *= g;
                 }
+            }
+            // One hue over the asphalt (the road's own colour, only the light varies): DXT stores a block's texels on a
+            // line between two endpoints, so any left-over colour speckle would come back as tinted blocks.
+            if wear.is_some() {
+                let l = |c: &[f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                let tint: [f64; 3] = std::array::from_fn(|i| mean[i] * gain[i]);
+                let k = l(&c) / l(&tint).max(1e-6);
+                c = tint.map(|t| t * k);
             }
             // The edges: darker, warmer, ragged and transparent.
             let side = usize::from(u > 0.5);
@@ -350,7 +393,13 @@ pub fn texture_long_tuned(
             out[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    Ok(rbr_btb_writer::textures::encode(true, SIDE, SIDE * LONG, out))
+    // Range-fit DXT tints this dark near-grey texture magenta and green in blocks once the light gain lifts it (BC7
+    // would not, but the renderer reads its alpha as opaque and the road's ragged edge needs the alpha): cluster fit.
+    Ok(if wear.is_some() {
+        rbr_btb_writer::textures::encode_fine(true, SIDE, SIDE * LONG, out)
+    } else {
+        rbr_btb_writer::textures::encode(true, SIDE, SIDE * LONG, out)
+    })
 }
 
 /// A mouth's dirt apron: gravel or mud where a side road or an unpaved track meets the road, `W` texels across the

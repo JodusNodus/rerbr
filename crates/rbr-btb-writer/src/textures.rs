@@ -135,11 +135,21 @@ pub fn merge(color: Option<Image>, factor: [f32; 4], opacity: &Image) -> Vec<u8>
 /// A DXT5 (`alpha`, else DXT1) `.dds` of `rgba` with its mip chain, each level the 2x2 box filter of the one above.
 /// Without `alpha` the alpha is ignored: DXT1 would otherwise turn texels under half alpha into transparent black.
 pub fn encode(alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
+    encode_with(texpresso::Algorithm::RangeFit, alpha, width, height, rgba)
+}
+
+/// [`encode`] with the cluster-fit search: slower, and it keeps near-grey blocks near-grey (range fit rounds each
+/// endpoint channel on its own, which tints a dark smooth grey in blocks).
+pub fn encode_fine(alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
+    encode_with(texpresso::Algorithm::ClusterFit, alpha, width, height, rgba)
+}
+
+fn encode_with(algorithm: texpresso::Algorithm, alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
     let format = if alpha { texpresso::Format::Bc3 } else { texpresso::Format::Bc1 };
     let fourcc = if alpha { *b"DXT5" } else { *b"DXT1" };
     with_mips(alpha, width, height, rgba, fourcc, |width, height, rgba| {
         let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
-        let params = texpresso::Params { algorithm: texpresso::Algorithm::RangeFit, ..Default::default() };
+        let params = texpresso::Params { algorithm, ..Default::default() };
         format.compress(rgba, width as usize, height as usize, params, &mut block);
         block
     })

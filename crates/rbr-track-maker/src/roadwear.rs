@@ -21,33 +21,41 @@ pub struct Wear {
 
 const LONGF: f64 = LONG as f64;
 
-/// A repair: a rounded rectangle with a ragged outline, or a long trench; `dark` ones are fresh tar, the others old
-/// pale repairs.
+/// A repair as the Belgian road crews cut it: a rectangle or a trench strip with straight saw-cut sides, a little
+/// off the road's axis, filled with newer asphalt (darker, smoother) or, on old ones, nearly the road's own tone.
 struct Patch {
     u: f64,
     v: f64,
     hu: f64,
     hv: f64,
-    slant: f64,
+    /// The rectangle's turn off the road's axis, radians.
+    angle: f64,
+    /// The fill's brightness (1: the plain road).
     shade: f64,
+    /// How much of the road's grain the fill loses.
+    smooth: f32,
     seed: u64,
 }
 
 fn patches() -> Vec<Patch> {
     let mut out = Vec::new();
+    // 0-2 trenches along the road, 3-7 cut squares, 8 an across-the-road utility cut.
     for i in 0..9 {
         let r = |j| rnd(61, i, j);
-        let trench = i < 2;
-        let (hu, hv) =
-            if trench { (0.025 + 0.025 * r(2), 0.5 + 1.2 * r(3)) } else { (0.035 + 0.075 * r(2), 0.03 + 0.2 * r(3)) };
-        let shade = if r(5) < 0.7 { 0.91 + 0.05 * r(6) } else { 1.04 + 0.04 * r(6) };
+        let (hu, hv, angle) = match i {
+            0..=2 => (0.05 + 0.025 * r(2), 0.6 + 1.1 * r(3), (r(4) - 0.5) * 0.03),
+            3..=7 => (0.07 + 0.13 * r(2), 0.1 + 0.25 * r(3), (r(4) - 0.5) * 0.12),
+            _ => (0.42 + 0.06 * r(2), 0.035 + 0.01 * r(3), (r(4) - 0.5) * 0.06),
+        };
+        let fresh = r(5) < 0.6;
         out.push(Patch {
-            u: if trench { 0.18 + 0.64 * r(0) } else { 0.12 + 0.76 * r(0) },
+            u: if i <= 2 { 0.2 + 0.6 * r(0) } else if i == 8 { 0.5 } else { 0.15 + 0.7 * r(0) },
             v: r(1) * LONGF,
             hu,
             hv,
-            slant: (r(4) - 0.5) * if trench { 0.02 } else { 0.1 },
-            shade,
+            angle,
+            shade: if fresh { 0.78 + 0.08 * r(6) } else { 0.95 + 0.04 * r(6) },
+            smooth: if fresh { 0.75 } else { 0.35 },
             seed: 100 + i as u64,
         });
     }
@@ -108,20 +116,26 @@ impl Wear {
                 let mut t = Texel { groove: groove[o] * density as f32, shade: 1., smooth: 0. };
                 for p in &ps {
                     let dv = (v - p.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
-                    let du = u - p.u - p.slant * dv;
-                    if du.abs() > p.hu * 1.3 || dv.abs() > p.hv * 1.3 {
+                    let du = u - p.u;
+                    if du.abs() > p.hu + 0.05 || dv.abs() > p.hv + 0.05 {
                         continue;
                     }
-                    let r = ((du / p.hu).powi(4) + (dv / p.hv).powi(4)).powf(0.25);
-                    let r = r * (1. + 0.14 * (noise(p.seed, u * 17., v * 17., 17, long * 17) - 0.5));
-                    let d = (1. - r) * p.hu.min(p.hv);
+                    let (sin, cos) = p.angle.sin_cos();
+                    let (pu, pv) = (du * cos + dv * sin, dv * cos - du * sin);
+                    // Distance inside the straight saw cut (negative outside), the hand-cut sides a hair uneven.
+                    let d = (p.hu - pu.abs()).min(p.hv - pv.abs())
+                        + 0.0015 * (noise(p.seed, u * 60., v * 60., 60, long * 60) - 0.5);
                     if d > 0. {
                         t.shade = p.shade as f32;
-                        t.smooth = 0.6;
+                        t.smooth = p.smooth;
                     }
-                    // The sealed seam: a dark line just outside the outline, a lip inside.
-                    if (-0.004..0.002).contains(&d) {
-                        t.groove = t.groove.max(0.5 - (d.abs() * 130.) as f32);
+                    // The bitumen seam: a thin dark line just outside the cut, in long runs, and a faint stain
+                    // beside it.
+                    let run = noise(p.seed + 9, u * 25., v * 25., 25, long * 25) > 0.12;
+                    if (-0.0035..0.0).contains(&d) && run {
+                        t.groove = t.groove.max(0.55);
+                    } else if (-0.012..0.0).contains(&d) && t.shade == 1. {
+                        t.shade = 0.95;
                     }
                 }
                 // The edge's own crack, a few centimetres in, broken into runs.
