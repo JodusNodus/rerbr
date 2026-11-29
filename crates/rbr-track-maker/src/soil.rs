@@ -99,7 +99,8 @@ pub fn paint(
             Class::Yard => yard(e, no),
         };
         for k in 0..3 {
-            p[k] = (f32::from(p[k]) * f[k]).round().clamp(0., 255.) as u8;
+            // Never darker than half the picture's own colour.
+            p[k] = (f32::from(p[k]) * f[k].max(0.5)).round().clamp(0., 255.) as u8;
         }
     }
 }
