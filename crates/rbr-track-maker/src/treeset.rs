@@ -565,7 +565,7 @@ const AIRY_CORE: f32 = 0.025;
 const AIRY_KEEP: f32 = 0.4;
 
 /// A cut-out texel is a leaf, not bark: green, or saturated (an autumn leaf's orange; bark is grey brown).
-fn leafy(t: &[u8]) -> bool {
+pub(crate) fn leafy(t: &[u8]) -> bool {
     let (max, min) = (t[0].max(t[1]).max(t[2]), t[0].min(t[1]).min(t[2]));
     t[1] >= t[0] || f32::from(max - min) > 0.4 * f32::from(max)
 }
@@ -2762,7 +2762,15 @@ impl TreeSet {
                 TreeState::Bare => (TS_BARE_KEEP, 1.),
             };
             let light = if e.kind == Kind::Conifer { CONIFER_LIGHT } else { CROWN_LIGHT };
-            let mut p = thinned(crowned_lit(p, e.kind == Kind::Broadleaf, light), keep, twigs);
+            let lit = crowned_lit(p, e.kind == Kind::Broadleaf, light);
+            let full = (e.state != TreeState::Full && !e.cards_only).then(|| (lit.parts.clone(), lit.lod.reduced.clone()));
+            let mut p = thinned(lit, keep, twigs);
+            if let Some((near, reduced)) = full {
+                log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
+                let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
+                crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., salt as f64);
+                crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 2.2, salt as f64);
+            }
             if e.state == TreeState::Bare {
                 let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
                 airy(&mut p.atlas.2, w, h, AIRY_KEEP);
