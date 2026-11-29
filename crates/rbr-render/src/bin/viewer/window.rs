@@ -1,20 +1,20 @@
 //! The window: its event loop, and each frame of the drive or the free-fly camera.
 
 mod edit;
-mod review;
 mod feed;
 mod frame;
 mod input;
 mod results;
+mod review;
 mod shell;
 
 pub use shell::run_window;
 
 use crate::args::{Args, QuitFrom};
 use crate::edit::Editor;
-use crate::review::Review;
 use crate::latency::Latency;
 use crate::pacer::Pacer;
+use crate::review::Review;
 use crate::scene::Scene;
 use crate::shown::{self};
 use crate::triple::Side;

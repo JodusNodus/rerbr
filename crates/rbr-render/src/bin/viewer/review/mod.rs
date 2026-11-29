@@ -449,6 +449,46 @@ impl Review {
         }
     }
 
+    /// The scripted seam (`--review-pin`, with `--screenshot`): each spec pins at line position S (looking along the
+    /// line; `@X,Y` picks the ground at that pixel of the 1280x720 view; `=TEXT` is its text), or sets the text of
+    /// comment `#ID=TEXT`; the shots are taken at once.
+    pub fn script(&mut self, specs: &[String], renderer: &mut Renderer, format: wgpu::TextureFormat) {
+        for spec in specs {
+            let (head, text) = spec.split_once('=').map_or((spec.as_str(), None), |(h, t)| (h, Some(t)));
+            if let Some(id) = head.strip_prefix('#').and_then(|id| id.parse::<u64>().ok()) {
+                if let Some(c) = self.file.comments.iter_mut().find(|c| c.id == id) {
+                    c.text = text.unwrap_or_default().to_owned();
+                    self.pending.text.insert(id);
+                    self.save();
+                }
+                continue;
+            }
+            let (s, pixel) = head.split_once('@').map_or((head, None), |(s, p)| (s, Some(p)));
+            let Ok(s) = s.parse::<f64>() else {
+                eprintln!("viewer: --review-pin {spec}: needs S[@X,Y][=TEXT]");
+                continue;
+            };
+            let pixel = pixel
+                .and_then(|p| p.split_once(','))
+                .and_then(|(x, y)| Some(Vec2::new(x.parse().ok()?, y.parse().ok()?)));
+            self.mode = Mode::Line;
+            self.s = self.line.clamp(s);
+            self.cam = self.line.pose(self.s);
+            let size = Vec2::new(SHOT.0 as f32, SHOT.1 as f32);
+            let view_projection = self.cam.lens(self.fov.to_radians() as f32).view_projection(size.x / size.y);
+            let ground = pixel
+                .zip(self.probe.as_ref())
+                .and_then(|(p, probe)| geo::pick(probe, view_projection, geo::ndc(p, size)));
+            let ray = pixel.and_then(|p| geo::ray(view_projection, geo::ndc(p, size)));
+            self.pin(ground, ray);
+            if let (Some(text), Some(c)) = (text, self.file.comments.last_mut()) {
+                c.text = text.to_owned();
+                self.save();
+            }
+            self.capture(renderer, format);
+        }
+    }
+
     /// Takes the shots of the pinned comments from their cameras at 1280x720, without the panel and the markers, on the
     /// window's renderer (before the frame draws). `format` is the window's colour format.
     pub fn capture(&mut self, renderer: &mut Renderer, format: wgpu::TextureFormat) {

@@ -217,7 +217,7 @@ impl Review {
         for c in &self.file.comments {
             let Some(at) = anchor(c) else { continue };
             let Some((p, depth)) = geo::project(view.view_projection, view.size, at) else { continue };
-            if depth < 0.5 || depth > 3000.0 {
+            if !(0.5..=3000.0).contains(&depth) {
                 continue;
             }
             let centre = egui::pos2(p.x, p.y);

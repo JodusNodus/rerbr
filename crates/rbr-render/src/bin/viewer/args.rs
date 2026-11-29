@@ -64,6 +64,9 @@ pub struct Args {
     pub edit: Option<PathBuf>,
     /// `--review FILE`: the review mode (`crate::review`) on a track-maker stage, the comments in FILE.
     pub review: Option<PathBuf>,
+    /// `--review-pin S[@X,Y][=TEXT]` / `--review-pin #ID=TEXT` (with `--screenshot`): a headless pin at line position S
+    /// (at the pixel X,Y of its 1280x720 view), or the text of comment ID; the review's scripted seam.
+    pub review_pins: Vec<String>,
     /// `--props-index FILE`: the props library's index the edit mode's palette lists (with `--edit`).
     pub props_index: Option<PathBuf>,
     /// `--flyby AHEAD,SIDE,HEIGHT`: the screenshot's camera stands that far ahead of the car, to its right and above it
@@ -270,6 +273,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               removal discs into FILE, the edits `rbr-track-maker build --edits` applies; --camera sets the start)
               --props-index FILE  (with --edit: the props library's index, `rbr-track-maker props-index`, for Library model)
   review:     --review FILE  (a track-maker stage folder's track-1_M: walk its driveline, pin comments with shots into FILE; fov 75)
+              --review-pin S[@X,Y][=TEXT]  --review-pin #ID=TEXT  (with --screenshot: pins and edits without a window)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)
@@ -307,6 +311,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut camera = None;
     let mut edit = None;
     let mut review = None;
+    let mut review_pins = Vec::new();
     let mut fov_given = false;
     let mut props_index = None;
     let mut flyby = None;
@@ -474,6 +479,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
             "--review" => review = Some(PathBuf::from(args.next().ok_or("--review needs a file")?)),
+            "--review-pin" => review_pins.push(args.next().ok_or("--review-pin needs S[@X,Y][=TEXT]")?),
             "--edit" => edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
             "--props-index" => props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
             "--flyby" => {
@@ -826,6 +832,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     if review.is_some() && edit.is_some() {
         return Err("--review and --edit are two modes: give one".to_owned());
     }
+    if !review_pins.is_empty() && review.is_none() {
+        return Err("--review-pin needs --review".to_owned());
+    }
     if props_index.is_some() && edit.is_none() {
         return Err("--props-index needs --edit".to_owned());
     }
@@ -851,6 +860,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         camera,
         edit,
         review,
+        review_pins,
         props_index,
         size,
         fov,
@@ -993,6 +1003,16 @@ mod tests {
         for bad in ["--chase-fov 29", "--chase-fov 121", "--chase-fov wide", "--chase-fov"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_review_mode_starts_at_the_drivers_fov_and_excludes_the_edit_mode() {
+        let args = parse("track-54_E --review r.json --review-pin 100 --review-pin #2=text").unwrap();
+        assert_eq!(args.fov, 75.0f32.to_radians());
+        assert_eq!(args.review_pins, ["100", "#2=text"]);
+        assert_eq!(parse("track-54_E --review r.json --fov 60").unwrap().fov, 60.0f32.to_radians());
+        assert!(parse("track-54_E --review r.json --edit e.json").is_err());
+        assert!(parse("track-54_E --review-pin 100").is_err());
     }
 
     #[test]

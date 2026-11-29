@@ -229,6 +229,9 @@ pub fn screenshot(
             renderer.bake_probes();
             rbr_btb::phases::mark("bake: probes");
         }
+        if let (Some(review), 0) = (&mut review, shot) {
+            review.script(&args.review_pins, &mut renderer, format);
+        }
         if frames > 0 && shot == 0 {
             time_frames(&gpu, &mut renderer, format, screen, (view_projection, sky_view_projection), args)?;
         }

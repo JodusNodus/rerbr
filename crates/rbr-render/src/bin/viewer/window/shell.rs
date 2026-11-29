@@ -3,8 +3,8 @@
 use crate::args::Args;
 use crate::draw::start_camera;
 use crate::edit::Editor;
-use crate::review::Review;
 use crate::loading::{Loaded, Loading};
+use crate::review::Review;
 use crate::screenshot::SIZE;
 use crate::triple::{self, Side};
 use rbr_formats::data::Data;
@@ -28,11 +28,16 @@ use winit::window::{Fullscreen, Window, WindowId};
 use super::{App, Running, LOADING_FRAME};
 
 /// Opens the window, shows the loading screen while a thread loads what `args` name, then runs the drive in it.
-pub fn run_window(args: Args, data: Data, fmod_bank: Option<PathBuf>, edit: Option<Editor>,
+pub fn run_window(
+    args: Args,
+    data: Data,
+    fmod_bank: Option<PathBuf>,
+    edit: Option<Editor>,
     review: Option<Review>,
 ) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut viewer = Viewer { args: Arc::new(args), data, fmod_bank, edit, review, phase: Phase::Opening, failed: None };
+    let mut viewer =
+        Viewer { args: Arc::new(args), data, fmod_bank, edit, review, phase: Phase::Opening, failed: None };
     event_loop.run_app(&mut viewer).map_err(|e| e.to_string())?;
     viewer.failed.map_or(Ok(()), Err)
 }
