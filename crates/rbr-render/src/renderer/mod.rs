@@ -149,7 +149,7 @@ pub struct Renderer {
     shadow_range: shadows::ShadowRange,
     /// The sun's first cascade's depth range per block, redrawn with it (`None` without the cascades).
     sun_range: Option<shadows::ShadowRange>,
-    /// `None` when no draw reflects ([`reflects`]).
+    /// `None` when no draw reflects ([`reflects`]) and the car has no paint that does (`reflection::paint_reflects`).
     screen_reflection: Option<ScreenReflection>,
     post: Post,
     /// `None` unless [`AntiAliasing::Taa`] ([`crate::taa`]).

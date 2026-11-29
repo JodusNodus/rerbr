@@ -10,6 +10,7 @@ use crate::camera::{self, Frustum};
 use crate::coords::{self, FRONT_FACE, NEAR};
 use crate::gpu_util::{self, FILTERING};
 use crate::profile::Profiler;
+use crate::stage::FaceRole;
 use glam::camera::lh::view;
 use glam::{Mat4, Vec3};
 
@@ -56,6 +57,14 @@ impl Renderer {
     ) {
         let eye = camera::eye(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
+        // From the bonnet and bumper views by day the car's paint mirrors what lies ahead on screen. The chase view
+        // keeps the surroundings cube, and the cockpit too: some cars' dash and cage are body faces outside the
+        // interior set (the Clio Rally3's), whose rays would meet the view through the windscreen.
+        let paint = self.day_light().is_some()
+            && self.outside_view
+            && self.car_bounds().is_some_and(|(low, high)| {
+                eye.cmpge(low - CAR_VIEW_MARGIN).all() && eye.cmple(high + CAR_VIEW_MARGIN).all()
+            });
         let draws: Vec<_> = self
             .meshes
             .iter()
@@ -67,7 +76,10 @@ impl Renderer {
                 let distance = mesh.bounds.map_or(0.0, |(center, _)| center.distance(eye));
                 mesh.draws
                     .iter()
-                    .filter(move |draw| draw.lod.shows(distance) && reflects(draw, self.wetness))
+                    .filter(move |draw| {
+                        draw.lod.shows(distance)
+                            && (reflects(draw, self.wetness) || (paint && draw.casts_shadow && paint_reflects(draw)))
+                    })
                     .map(move |draw| (mesh, draw))
             })
             .collect();
@@ -292,6 +304,18 @@ pub(super) fn reflects(draw: &GpuDraw, wetness: f32) -> bool {
     draw.bind.water || (wetness >= 1.0 && draw.wet_road)
 }
 
+/// Whether a draw is clear-coated paint, which gets screen-space reflections in the views from the car when it is the
+/// car's (ours, `painted` in `ssr.wgsl`, which picks its faces): an opaque body face whose class reflects.
+pub(super) fn paint_reflects(draw: &GpuDraw) -> bool {
+    draw.pipeline.depth_write
+        && draw.bind.shade.as_ref().is_some_and(|s| {
+            s.role == FaceRole::Body && s.glow.is_none() && s.finish.is_none() && s.fresnel_max * s.kf > 0.0
+        })
+}
+
+/// How far outside the car's bounds the eye may be for the view to count as one from the car (the bumper's), metres.
+const CAR_VIEW_MARGIN: f32 = 0.5;
+
 /// Screen-space reflections (renderer choice, `fs_reflect` in `shader.wgsl`): the frame is resolved into `scene`
 /// first, then the reflecting draws are drawn again at half size (full at a reflection resolution of 100 %)
 /// with `pipeline`, which reads `scene` and the depth (`group`) and writes what their reflected rays hit on screen and
@@ -353,13 +377,14 @@ impl ScreenReflection {
     /// `shader` with the stage draws' vertex entry point ([`vertex_entry`](super::pipelines::vertex_entry)) and the
     /// fragment entry point (`fs_reflect` in `ssr.wgsl`), `rays` a pixel and the pyramid's cells a ray visits
     /// ([`Reflections::rays`](super::Reflections::rays)). `full`: the reflection resolution is 100 % ([`Trace::of`]).
+    /// `contact`: the stage draws' contact shading, which the car's draws read when `masked` (`SUN_MASK`).
     pub(super) fn new(
         device: &wgpu::Device,
         (shader, vertex, fragment, [rays, steps]): (&wgpu::ShaderModule, &str, &str, [u32; 2]),
         [frame_layout, texture_layout]: [&wgpu::BindGroupLayout; 2],
         format: wgpu::TextureFormat,
         size: (u32, u32),
-        depth: &wgpu::TextureView,
+        (depth, contact, masked): (&wgpu::TextureView, &wgpu::TextureView, bool),
         full: bool,
     ) -> ScreenReflection {
         let pyramid = DepthPyramid::new(device, size, depth);
@@ -368,8 +393,13 @@ impl ScreenReflection {
             texture_entry(1, depth_binding()),
             texture_entry(2, PYRAMID),
             texture_entry(3, TEXTURE),
+            texture_entry(4, TEXTURE),
         ];
-        let constants = [("SSR_RAYS", f64::from(rays)), ("SSR_ITERATIONS", f64::from(steps))];
+        let constants = [
+            ("SSR_RAYS", f64::from(rays)),
+            ("SSR_ITERATIONS", f64::from(steps)),
+            ("PAINT_CONTACT", f64::from(u8::from(masked))),
+        ];
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen-space reflections"),
             entries: &entries,
@@ -540,8 +570,15 @@ impl ScreenReflection {
             cache: None,
         });
         let halver = Halver::new(device, format, Some(REFLECTED_CAP));
-        let sized =
-            Self::targets(device, [&layout, &composite_layout, &resolve_layout], format, size, depth, full, &pyramid);
+        let sized = Self::targets(
+            device,
+            [&layout, &composite_layout, &resolve_layout],
+            format,
+            size,
+            (depth, contact),
+            full,
+            &pyramid,
+        );
         ScreenReflection {
             pipelines,
             surface_pipeline,
@@ -573,6 +610,7 @@ impl ScreenReflection {
         format: wgpu::TextureFormat,
         size: (u32, u32),
         depth: &wgpu::TextureView,
+        contact: &wgpu::TextureView,
     ) {
         self.pyramid.resize(device, size, depth);
         let sized = Self::targets(
@@ -580,7 +618,7 @@ impl ScreenReflection {
             [&self.layout, &self.composite_layout, &self.resolve_layout],
             format,
             size,
-            depth,
+            (depth, contact),
             self.full,
             &self.pyramid,
         );
@@ -592,14 +630,15 @@ impl ScreenReflection {
         self.resolve_group = sized.resolve_group;
     }
 
-    /// The targets for frames of `size`: the resolved frame's levels and the bind group that reads them and `depth`;
+    /// The targets for frames of `size`: the resolved frame's levels and the bind group that reads them, `depth` and
+    /// `contact` (the stage draws' contact shading, the paint's mirror share, `painted`);
     /// the traced targets ([`Trace`]) and the composite's bind group; `pyramid`'s levels too.
     fn targets(
         device: &wgpu::Device,
         [layout, composite_layout, resolve_layout]: [&wgpu::BindGroupLayout; 3],
         format: wgpu::TextureFormat,
         (width, height): (u32, u32),
-        depth: &wgpu::TextureView,
+        (depth, contact): (&wgpu::TextureView, &wgpu::TextureView),
         full: bool,
         pyramid: &DepthPyramid,
     ) -> FrameTargets {
@@ -651,6 +690,7 @@ impl ScreenReflection {
                     wgpu::BindingResource::TextureView(depth),
                     wgpu::BindingResource::TextureView(&pyramid.view),
                     wgpu::BindingResource::TextureView(surfaces),
+                    wgpu::BindingResource::TextureView(contact),
                 ],
             )
         };

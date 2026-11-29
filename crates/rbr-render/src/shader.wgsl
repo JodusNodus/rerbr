@@ -2044,11 +2044,15 @@ fn body_occlusion(n: vec3<f32>, world: vec3<f32>) -> f32 {
 // roughness by the sky's rule (`sky_reflected`: the level over 7), so the coat mirrors the stage around it; with no
 // cube drawn, `reflected`.
 fn paint_mirrored(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
-    let level = roughness * 7.0;
     if (car_look() && lit_class() == 1u) {
-        return mix(paint_surroundings(dir, level), horizon_mirrored(dir), HORIZON_SHARE);
+        return coat_mirrored(dir, roughness);
     }
-    return paint_surroundings(dir, level);
+    return paint_surroundings(dir, roughness * 7.0);
+}
+
+// The paint's mirror with the car's look (`paint_mirrored`): the surroundings and `HORIZON_SHARE` of the far field.
+fn coat_mirrored(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+    return mix(paint_surroundings(dir, roughness * 7.0), horizon_mirrored(dir), HORIZON_SHARE);
 }
 
 // The far field a glossy panel mirrors (ours): the stage's blurred upper band above the horizon and its ground below it, split

@@ -924,6 +924,17 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   headlights: a flat slab with ragged edges (Luceram GC8 fly-by, 20:30 and 23:00). The streaks are `lamp_glint`'s,
   now at dusk too (`frame.dusk.w`, was night only). 256 keeps the stage bulbs (200 at night): Sardian wet night
   byte-identical. Day and dry reference shots byte-identical; golden Gabiria 19:00 one lamp pixel.
+- The paint's screen-space reflections (ours, 2026-11-29, user: the bonnet's reflection "doesn't look good";
+  `painted`, `PAINT_*` in `ssr.wgsl`, `paint_reflects`): by day in the bonnet and bumper views the car's body faces
+  turned up (`PAINT_UP` 0.3) trace the coat's rays, and where they hit the frame takes the hit in place of the cube
+  (`coat_mirrored`) at the coat's share as `shade_car` weighs it, the contact shading (`PAINT_CONTACT`) included; the
+  misses keep the cube. Most of what the bonnet mirrors is on screen just above it: the road and the trunks ahead
+  are now sharp where the cube's far field (mips 4 and 5) blurred them. Rays reach 5 km (the horizon's trees) and
+  skip hits within 2.5 m (the body's own). Not the cockpit: some cars' dash and cage are body faces outside the
+  interior set (the Clio Rally3's), whose rays met the view through the windscreen (purple noise, the cube's share
+  taken off a darker face). The pass now exists with any car paint, so the dry chase and cockpit views pay its
+  frame copy and draw the in-car glass after it (chase byte-identical; cockpit RMSE 0.5 % at most, the veil
+  included). BMW M3 E36 bonnet, Chevron 7.7 h: screen reflections 1.4 ms at 1080p, 1.8 ms at 4K.
 - Rain splashes on wet roads (2026-11-23, `splashes` in `water.wgsl`; the photos' "boiling" road): crowns up to
   1.2 cm in 7 cm cells, 4 a second, seen 40% of the time, drawn round on screen (standing), at least a pixel and
   fainter by the same share, white at 0.6 albedo in the road's light, half opaque; past two cells' reach their mean
@@ -1306,6 +1317,14 @@ not ported.
   face's: the Clio Rally3's switch panel over its strip 56 to 35 of 255). Left: the display reflected at the strip's
   edge (lit texels at the Fresnel of 60 degrees, physical; a viewing cone on the backlight changed nothing, its
   display is not backlit at 18:30).
+- The pane's veil bounded (ours, 2026-11-28, user: the windscreen went "too opaque, too white"; `veil`, `VEIL_MOST`,
+  `VEIL_REACH` in `glass.wgsl`): the dust's sun scatter goes as the sun on the pane, not the view, so facing a low sun
+  past shaded trees it hid the road (BMW M3 E36, Chevron 7.7 h, sun 25 degrees: the haze region's mean 66 to 94 of
+  255, the dust's sun term 20 of it, scratches and the cabin's reflection about 1). The pane's own light (dust,
+  specks, spots, scratches; not the cabin's reflection) now eases toward 0.4 of the view behind it through the glass,
+  taken over 5 taps 4 % of the screen's height apart: `most (1 - exp(-l / most))`. A cap on the sky's light instead
+  did nothing at 0.008 (the shaded view is far darker than the sky's light). Cockpit shots RMSE 0.5 % at most (golden
+  532 Clio: its milky film over the forest gone), the scratch arcs faint.
 - Dials in the reflection at night (2026-10-30, `backlit` in `shader.wgsl`): the windscreen sees the dash some 75
   degrees off its faces, and the flat dials of the meshes showed whole and at their full backlight (Audi quattro A2,
   Helette 22:30: the gauge cluster mirrored over the road). In a mirror's pass a backlit texel shows what a recessed

@@ -40,6 +40,8 @@ struct Targets {
     mask: wgpu::TextureView,
     /// The prepass's normals (the prepass's pipelines draw in [`NORMALS`]).
     normals: wgpu::TextureView,
+    /// The screen's occlusion (a texel standing in without it), in `group` at `sun_contact`'s binding.
+    contact: wgpu::TextureView,
     /// The mask and the occlusion for the stage draws, and the normals and the depth for the passes.
     group: wgpu::BindGroup,
     depth: wgpu::BindGroup,
@@ -129,6 +131,11 @@ impl SunMask {
         &self.targets.group
     }
 
+    /// The screen's occlusion the stage draws read (`sun_contact`), for the paint's screen-space reflections.
+    pub(super) fn contact(&self) -> &wgpu::TextureView {
+        &self.targets.contact
+    }
+
     pub(super) fn resize(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, size: (u32, u32)) {
         if self.on() {
             if let Some(gtao) = &mut self.gtao {
@@ -206,7 +213,7 @@ impl Targets {
                 wgpu::BindGroupEntry { binding: 5, resource: view(ranges) },
             ],
         });
-        Targets { mask, normals, group, depth }
+        Targets { mask, normals, contact, group, depth }
     }
 }
 
