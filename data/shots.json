@@ -67,18 +67,6 @@
   "at": 5917
  },
  {
-  "name": "fog-gabiria-m3-cockpit",
-  "stage": 450,
-  "car": "BMW M3 E30 GrpA",
-  "view": "cockpit-clean",
-  "clock": "07:30",
-  "args": [
-   "--fog",
-   "heavy"
-  ],
-  "at": 5270
- },
- {
   "name": "fog-luceram-gc8-chase",
   "stage": 417,
   "car": "Subaru Impreza GC8 555 GrpA",
@@ -434,60 +422,6 @@
   "at": 4000
  },
  {
-  "name": "day-dr-turini-i20-chase",
-  "stage": 1754020,
-  "car": "Hyundai i20 Coupe WRC 2020",
-  "view": "chase",
-  "clock": "10:00",
-  "at": 3500
- },
- {
-  "name": "golden-dr-ghymno-yaris-flyby",
-  "stage": 1857944,
-  "car": "Toyota GR Yaris Rally2",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "60",
-   "--flyby",
-   "16,4,1.2"
-  ],
-  "at": 3500
- },
- {
-  "name": "fog-dr-vargasen-escort-chase",
-  "stage": 1685022,
-  "car": "Ford Escort Mk II RS Grp4",
-  "view": "chase",
-  "clock": "07:30",
-  "args": [
-   "--fog",
-   "heavy"
-  ],
-  "at": 3500
- },
- {
-  "name": "rain-dr-hafren-gc8-flyby",
-  "stage": 1728441,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "flyby",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  },
-  "clock": "09:00",
-  "args": [
-   "--fov",
-   "60",
-   "--flyby",
-   "16,4,1.2"
-  ],
-  "at": 3500
- },
- {
   "name": "day-dr-panzerplatte-m3-chase",
   "stage": 1116154,
   "car": "BMW M3 E30 GrpA",
@@ -496,56 +430,12 @@
   "at": 3500
  },
  {
-  "name": "golden-dr-pikes-peak-fiesta-flyby",
-  "stage": 1268875,
-  "car": "Ford Fiesta Rally2",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "60",
-   "--flyby",
-   "16,4,1.2"
-  ],
-  "at": 3000
- },
- {
   "name": "day-dr-ouninpohja2-celica-chase",
   "stage": 1887843,
   "car": "Toyota Celica 2000GT(ST185) GrpA",
   "view": "chase",
   "clock": "12:00",
   "at": 5500
- },
- {
-  "name": "fog-dr-ouninpohja-205-flyby",
-  "stage": 1060170,
-  "car": "Peugeot 205 T16 group B",
-  "view": "flyby",
-  "clock": "07:00",
-  "args": [
-   "--fog",
-   "heavy",
-   "--fov",
-   "60",
-   "--flyby",
-   "16,4,1.2"
-  ],
-  "at": 2500
- },
- {
-  "name": "rain-dr-ouninpohja2-evo-chase",
-  "stage": 1887843,
-  "car": "Mitsubishi Lancer Evo IX R4",
-  "view": "chase",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  },
-  "clock": "10:00",
-  "at": 6500
  },
  {
   "name": "golden-dr-turini2-delta-flyby",
@@ -560,14 +450,6 @@
    "16,4,1.2"
   ],
   "at": 5000
- },
- {
-  "name": "night-dr-turini-ds3-chase",
-  "stage": 1754020,
-  "car": "Citroen DS3 WRC",
-  "view": "chase",
-  "clock": "23:00",
-  "at": 3000
  },
  {
   "name": "day-dr-turini2-fiesta-cockpit",
@@ -586,28 +468,6 @@
   "at": 4800
  },
  {
-  "name": "golden-dr-ghymno-mini-chase",
-  "stage": 1857944,
-  "car": "Mini JCW WRC",
-  "view": "chase",
-  "sun": "golden",
-  "at": 7000
- },
- {
-  "name": "rain-dr-ghymno2-fabia-flyby",
-  "stage": 1045453,
-  "car": "Skoda Fabia S2000 Evo 2",
-  "view": "flyby",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  },
-  "clock": "09:00",
-  "at": 6200
- },
- {
   "name": "snow-dr-vargasen2-quattro-flyby",
   "stage": 1091719,
   "car": "Audi Sport quattro group B",
@@ -616,40 +476,12 @@
   "at": 4600
  },
  {
-  "name": "golden-dr-vargasen-porsche-chase",
-  "stage": 1685022,
-  "car": "Porsche 911 SC RS Group B",
-  "view": "chase",
-  "sun": "golden",
-  "at": 6000
- },
- {
-  "name": "night-dr-vargasen-lada-chase",
-  "stage": 1685022,
-  "car": "Lada VFTS group B",
-  "view": "chase",
-  "clock": "22:30",
-  "at": 3500
- },
- {
   "name": "snow-dr-vargasen-gc8-cockpit",
   "stage": 1091719,
   "car": "Subaru Impreza GC8 555 GrpA",
   "view": "cockpit-clean",
   "clock": "12:00",
   "at": 2500
- },
- {
-  "name": "fog-dr-hafren2-evo-chase",
-  "stage": 1492452,
-  "car": "Mitsubishi Lancer Evo II Group A",
-  "view": "chase",
-  "clock": "07:30",
-  "args": [
-   "--fog",
-   "heavy"
-  ],
-  "at": 5000
  },
  {
   "name": "day-dr-hafren-i20r5-flyby",
@@ -680,50 +512,6 @@
   "at": 4500
  },
  {
-  "name": "rain-dr-panzerplatte2-golf-chase",
-  "stage": 1335891,
-  "car": "VW Golf II GTI 16V group A",
-  "view": "chase",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  },
-  "clock": "10:00",
-  "at": 4500
- },
- {
-  "name": "golden-dr-panzerplatte-fiesta-flyby",
-  "stage": 1335891,
-  "car": "Ford Fiesta R5",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "60",
-   "--flyby",
-   "16,4,1.2"
-  ],
-  "at": 5500
- },
- {
-  "name": "day-dr-pikes-peak-historic-131-chase",
-  "stage": 1946871,
-  "car": "Fiat 131 Abarth group 4",
-  "view": "chase",
-  "clock": "10:00",
-  "at": 4000
- },
- {
-  "name": "golden-dr-pikes-peak-historic-m3-chase",
-  "stage": 1267316,
-  "car": "BMW M3 E30 GrpA",
-  "view": "chase",
-  "sun": "golden",
-  "at": 3800
- },
- {
   "name": "golden-dr-turini-epic-hairpin",
   "stage": 1754020,
   "car": "Hyundai i20 Coupe WRC 2020",
@@ -752,238 +540,12 @@
   "at": 18000
  },
  {
-  "name": "golden-dr-ouninpohja-epic-slide",
-  "stage": 1060170,
-  "car": "Audi quattro A2 GrpB",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "30,14,7"
-  ],
-  "at": 12000
- },
- {
-  "name": "golden-dr-ouninpohja-epic-banner",
-  "stage": 1060170,
-  "car": "Audi quattro A2 GrpB",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "-32,16,8"
-  ],
-  "at": 12000
- },
- {
-  "name": "golden-dr-ouninpohja-epic-trunk",
-  "stage": 1060170,
-  "car": "Audi quattro A2 GrpB",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "-32,16,8"
-  ],
-  "at": 7000
- },
- {
-  "name": "golden-dr-hafren-epic-start",
-  "stage": 1728441,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "40,0,9"
-  ],
-  "at": 1500
- },
- {
-  "name": "golden-dr-hafren-epic-banners",
-  "stage": 1728441,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "30,14,7"
-  ],
-  "at": 1500
- },
- {
-  "name": "golden-dr-hafren-epic-slide",
-  "stage": 1728441,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "30,14,7"
-  ],
-  "at": 3500
- },
- {
-  "name": "golden-dr-vargasen-epic-corridor",
-  "stage": 1685022,
-  "car": "Ford Escort Mk II RS Grp4",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "40,0,9"
-  ],
-  "at": 11000
- },
- {
-  "name": "golden-dr-vargasen-epic-sbend",
-  "stage": 1685022,
-  "car": "Ford Escort Mk II RS Grp4",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "40,0,9"
-  ],
-  "at": 11500
- },
- {
-  "name": "golden-dr-vargasen-epic-banks",
-  "stage": 1685022,
-  "car": "Ford Escort Mk II RS Grp4",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "30,14,7"
-  ],
-  "at": 12000
- },
- {
-  "name": "golden-dr-vargasen-epic-crowd",
-  "stage": 1685022,
-  "car": "Ford Escort Mk II RS Grp4",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "40,0,9"
-  ],
-  "at": 12500
- },
- {
-  "name": "golden-dr-hafren-epic-gantry",
-  "stage": 1728441,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "40,0,5"
-  ],
-  "at": 1200
- },
- {
-  "name": "golden-dr-hafren-epic-trunks",
-  "stage": 1728441,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "25,12,5"
-  ],
-  "at": 2750
- },
- {
-  "name": "golden-dr-hafren-epic-poles",
-  "stage": 1728441,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "flyby",
-  "sun": "golden",
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "25,12,5"
-  ],
-  "at": 3250
- },
- {
-  "name": "rain-dr-ouninpohja-quattro-chase",
-  "stage": 1060170,
-  "car": "Audi quattro A2 GrpB",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-ouninpohja-celica-chase",
-  "stage": 1060170,
-  "car": "Toyota Celica 2000GT(ST185) GrpA",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
   "name": "day-dr-ouninpohja-evo-cockpit-clean",
   "stage": 1060170,
   "car": "Mitsubishi Lancer Evo IX R4",
   "view": "cockpit-clean",
   "at": 12000,
   "clock": "13:00"
- },
- {
-  "name": "rain-dr-ouninpohja2-celica-chase",
-  "stage": 1887843,
-  "car": "Toyota Celica 2000GT(ST185) GrpA",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-ouninpohja2-celica-chase",
-  "stage": 1887843,
-  "car": "Toyota Celica 2000GT(ST185) GrpA",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
  },
  {
   "name": "day-dr-ouninpohja2-205-cockpit-clean",
@@ -994,154 +556,6 @@
   "clock": "13:00"
  },
  {
-  "name": "rain-dr-turini-ds3-chase",
-  "stage": 1754020,
-  "car": "Citroen DS3 WRC",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-turini-i20-chase",
-  "stage": 1754020,
-  "car": "Hyundai i20 Coupe WRC 2020",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "day-dr-turini-delta-cockpit-clean",
-  "stage": 1754020,
-  "car": "Lancia Delta HF 4WD group A",
-  "view": "cockpit-clean",
-  "at": 12000,
-  "clock": "13:00"
- },
- {
-  "name": "rain-dr-turini2-ds3-chase",
-  "stage": 1803961,
-  "car": "Citroen DS3 WRC",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-turini2-delta-chase",
-  "stage": 1803961,
-  "car": "Lancia Delta HF 4WD group A",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "day-dr-turini2-fiesta-cockpit-clean",
-  "stage": 1803961,
-  "car": "Ford Fiesta RS WRC 2014",
-  "view": "cockpit-clean",
-  "at": 12000,
-  "clock": "13:00"
- },
- {
-  "name": "rain-dr-ghymno-mini-chase",
-  "stage": 1857944,
-  "car": "Mini JCW WRC",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-ghymno-yaris-chase",
-  "stage": 1857944,
-  "car": "Toyota GR Yaris Rally2",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "rain-dr-ghymno2-escort-chase",
-  "stage": 1045453,
-  "car": "Ford Escort Mk V RS Cosworth Group A",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-ghymno2-fabia-chase",
-  "stage": 1045453,
-  "car": "Skoda Fabia S2000 Evo 2",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "rain-dr-vargasen-porsche-chase",
-  "stage": 1685022,
-  "car": "Porsche 911 SC RS Group B",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-vargasen-escort-chase",
-  "stage": 1685022,
-  "car": "Ford Escort Mk II RS Grp4",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "rain-dr-vargasen2-gc8-chase",
-  "stage": 1091719,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-vargasen2-quattro-chase",
-  "stage": 1091719,
-  "car": "Audi Sport quattro group B",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
   "name": "day-dr-vargasen2-lada-cockpit-clean",
   "stage": 1091719,
   "car": "Lada VFTS group B",
@@ -1150,173 +564,9 @@
   "clock": "13:00"
  },
  {
-  "name": "rain-dr-hafren-i20r5-chase",
-  "stage": 1728441,
-  "car": "Hyundai i20 R5",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-hafren-gc8-chase",
-  "stage": 1728441,
-  "car": "Subaru Impreza GC8 555 GrpA",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "fog-dr-hafren-evo-flyby",
-  "stage": 1728441,
-  "car": "Mitsubishi Lancer Evo II Group A",
-  "view": "flyby",
-  "at": 3000,
-  "args": [
-   "--fov",
-   "30",
-   "--flyby",
-   "40,0,9",
-   "--fog",
-   "heavy"
-  ],
-  "clock": "07:30"
- },
- {
-  "name": "rain-dr-hafren2-evo-chase",
-  "stage": 1492452,
-  "car": "Mitsubishi Lancer Evo II Group A",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-hafren2-escort-chase",
-  "stage": 1492452,
-  "car": "Ford Escort Mk II RS Grp4",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
   "name": "day-dr-hafren2-i20r5-cockpit-clean",
   "stage": 1492452,
   "car": "Hyundai i20 R5",
-  "view": "cockpit-clean",
-  "at": 12000,
-  "clock": "13:00"
- },
- {
-  "name": "rain-dr-panzerplatte-m3-chase",
-  "stage": 1116154,
-  "car": "BMW M3 E30 GrpA",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-panzerplatte-fiesta-chase",
-  "stage": 1116154,
-  "car": "Ford Fiesta R5",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "rain-dr-panzerplatte2-fiesta-chase",
-  "stage": 1335891,
-  "car": "Ford Fiesta R5",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-panzerplatte2-fiesta-chase",
-  "stage": 1335891,
-  "car": "Ford Fiesta R5",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "day-dr-panzerplatte2-m3-cockpit-clean",
-  "stage": 1335891,
-  "car": "BMW M3 E30 GrpA",
-  "view": "cockpit-clean",
-  "at": 12000,
-  "clock": "13:00"
- },
- {
-  "name": "rain-dr-pikes-peak-fiesta-chase",
-  "stage": 1268875,
-  "car": "Ford Fiesta Rally2",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-pikes-peak-131-chase",
-  "stage": 1268875,
-  "car": "Fiat 131 Abarth group 4",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "rain-dr-pikes-peak-historic-131-chase",
-  "stage": 1946871,
-  "car": "Fiat 131 Abarth group 4",
-  "view": "chase",
-  "at": 8000,
-  "clock": "10:00",
-  "settings": {
-   "weather": "bad",
-   "wetness": "wet",
-   "clouds": "heavy",
-   "precipitation": "heavy"
-  }
- },
- {
-  "name": "night-dr-pikes-peak-historic-m3-chase",
-  "stage": 1946871,
-  "car": "BMW M3 E30 GrpA",
-  "view": "chase",
-  "at": 4000,
-  "clock": "22:30"
- },
- {
-  "name": "day-dr-pikes-peak-historic-escort-cockpit-clean",
-  "stage": 1946871,
-  "car": "Ford Escort Mk II RS Grp4",
   "view": "cockpit-clean",
   "at": 12000,
   "clock": "13:00"
