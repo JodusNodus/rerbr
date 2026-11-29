@@ -1171,7 +1171,7 @@ fn finish<'a>(
 /// is over [`COARSE_EDGE`] reads as flat slabs. A prototype in [`COARSE_TEXTURING`] keeps its bark-textured near
 /// model to its own edge; a flat trunk always cards at [`COARSE_EDGE`].
 fn coarse_cards(entry: &Entry, size: f64, p: &Prototype) -> bool {
-    let limit = COARSE_TEXTURING.iter().find(|(key, _)| *key == entry.key).map_or(COARSE_EDGE, |(_, edge)| {
+    let limit = COARSE_TEXTURING.iter().find(|(key, _)| *key == entry.base).map_or(COARSE_EDGE, |(_, edge)| {
         if trunk_part(p).is_some_and(|t| t.texture.0 == 2) { COARSE_EDGE } else { *edge }
     });
     entry.coarse * size > limit
@@ -1855,10 +1855,11 @@ impl Models {
     }
 
     /// Adds `p` and, for a tree, its darker twin for trees in the shade of a stand.
-    fn add_treeset(&mut self, kind: Kind, key: &str, crown_base: f64, p: Prototype, cards_only: bool, shade: f32) {
-        // The tree-set's models are one family each: the key is its own base.
-        self.add_one_cards(kind, &format!("{key}!dark"), key, crown_base, graded(p.clone(), [shade, shade, shade * 0.99]), true, cards_only);
-        self.add_one_cards(kind, key, key, crown_base, p, false, cards_only);
+    #[allow(clippy::too_many_arguments)]
+    fn add_treeset(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype, cards_only: bool, shade: f32) {
+        // A model is one family; its colourings (manifest variants) share the base.
+        self.add_one_cards(kind, &format!("{key}!dark"), base, crown_base, graded(p.clone(), [shade, shade, shade * 0.99]), true, cards_only);
+        self.add_one_cards(kind, key, base, crown_base, p, false, cards_only);
     }
     fn add_with(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype) {
         if kind != Kind::Shrub {
@@ -2282,6 +2283,9 @@ struct TsTree {
     back: bool,
     /// Multiply the colour maps by each primitive's mean `COLOR_0` (the gravel pack's autumn colours).
     vertex_colour: bool,
+    /// Names another colouring of the same model (`"variant": "a"`): the entry's prototype key gets `#a`, so a model can
+    /// stand in several grades. The cache keeps one bake of the model.
+    variant: String,
 }
 
 /// One shrub of a manifest: composed like the set's own shrubs, in `class`.
@@ -2472,7 +2476,7 @@ impl TreeSet {
             .transpose()?
             .unwrap_or(default);
         for key in o.keys() {
-            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour"].contains(&key.as_str()) {
+            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
@@ -2493,7 +2497,13 @@ impl TreeSet {
             _ => return Err(format!("{name}: {role} {folder}: row is neither any nor back")),
         };
         let vertex_colour = o.get("vertex_colour").map(|v| v.as_bool()).unwrap_or(Some(false)).ok_or_else(|| format!("{name}: {role} {folder}: vertex_colour is not a bool"))?;
-        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour })
+        let variant = o
+            .get("variant")
+            .map(|v| v.as_str().ok_or_else(|| format!("{name}: {role} {folder}: variant is not a string")))
+            .transpose()?
+            .unwrap_or_default()
+            .to_owned();
+        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour, variant })
     }
 
     fn parse_shrub(
@@ -2700,7 +2710,8 @@ impl TreeSet {
             crown::bleed(&mut p.atlas.2, w, BLEED);
             let p = desaturated(p, e.sat);
             log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
-            models.add_treeset(e.kind, &key, crown, p, e.cards_only, self.shade);
+            let name = if e.variant.is_empty() { key.clone() } else { format!("{key}#{}", e.variant) };
+            models.add_treeset(e.kind, &name, &key, crown, p, e.cards_only, self.shade);
         }
         Ok(())
     }
@@ -2859,8 +2870,12 @@ impl TreeSet {
                 Some(node) => format!("ts:{}:{node}", fam.folder),
                 None => format!("ts:{}:scene", fam.folder),
             };
-            let group: Vec<&Entry> =
-                models.entries.iter().filter(|e| e.base == stem && e.dark == shaded).collect();
+            let stem = if fam.variant.is_empty() { stem } else { format!("{stem}#{}", fam.variant) };
+            let group: Vec<&Entry> = models
+                .entries
+                .iter()
+                .filter(|e| e.dark == shaded && e.key.strip_suffix("!dark").unwrap_or(&e.key) == stem)
+                .collect();
             if !group.is_empty() {
                 groups.push(group);
                 picked.push(fam);
