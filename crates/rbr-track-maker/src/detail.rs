@@ -178,14 +178,30 @@ pub(crate) fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
         rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
     let luma = |t: &[u8]| 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]);
     let mean = rgba.chunks_exact(4).map(luma).sum::<f32>() / (rgba.len() / 4).max(1) as f32;
-    for t in rgba.chunks_exact_mut(4) {
-        let gain = 1. + STRENGTH * (luma(t) / mean.max(1.) - 1.);
-        let v = (gain * 0.5 * 255.).clamp(0., 255.).round() as u8;
+    // Stone photos have pale mortar: its highlights are compressed (x / (1 + x)) so joints read as light grey, not
+    // white blobs, and the gain is renormalised to a mean of 1.
+    let soft = dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| SOFT_HIGHLIGHTS.contains(&n));
+    let gains: Vec<f32> = rgba
+        .chunks_exact(4)
+        .map(|t| {
+            let x = luma(t) / mean.max(1.) - 1.;
+            let x = if soft && x > 0. { x / (1. + 1.5 * x) } else { x };
+            1. + if soft { STONE_STRENGTH } else { STRENGTH } * x
+        })
+        .collect();
+    let norm = if soft { gains.len() as f32 / gains.iter().sum::<f32>().max(1.) } else { 1. };
+    for (t, gain) in rgba.chunks_exact_mut(4).zip(gains) {
+        let v = (gain * norm * 0.5 * 255.).clamp(0., 255.).round() as u8;
         t[..3].fill(v);
         t[3] = 255;
     }
     Ok(rbr_btb_writer::textures::encode(false, w, h, rgba))
 }
+
+/// The stone photos whose highlights [`gain_texture`] compresses.
+/// The stone photos' gain strength (the joints stay dark, the stones are not bleached).
+const STONE_STRENGTH: f32 = 1.0;
+const SOFT_HIGHLIGHTS: [&str; 4] = ["stone_schist", "stone_mossy", "stone_rubble", "rustic_stone_wall_02"];
 
 /// The detail textures from the folders under `dir`, and the woods' from `woods`.
 pub fn load(dir: &Path, woods: Option<&Path>) -> Result<Detail, String> {

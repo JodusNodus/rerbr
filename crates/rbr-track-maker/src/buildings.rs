@@ -11,6 +11,7 @@
 use crate::deck::quad;
 use crate::lidar;
 use crate::osm::{area, Footprint};
+use crate::wear::{self, Tones};
 use crate::trees::{distance_to, Corridor};
 use rbr_btb_writer::assembly::Corners;
 use rbr_btb_writer::geometry::Triangle;
@@ -21,6 +22,8 @@ use std::path::PathBuf;
 
 type P = [f64; 3];
 type V = [f64; 2];
+
+mod worn;
 
 /// The wall's foot goes this far under the ground, metres.
 const PLINTH: f64 = 0.5;
@@ -939,6 +942,7 @@ fn mesh(
     grain: f32,
     det: Option<&Detail>,
     apron: bool,
+    mut wear: Option<&mut worn::Wear>,
 ) -> Option<Mesh> {
     let mut windows = Vec::new();
     let mut window_layers = Vec::new();
@@ -962,6 +966,8 @@ fn mesh(
         let (a, b) = (ring[i], ring[(i + 1) % n]);
         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
         let out = [b[1] - a[1], a[0] - b[0], 0.];
+        // A worn facade's own tone in place of the house's swatch.
+        let uv_wall = wear.as_deref().map_or(uv_wall, |w| wear::uv(w.walls[i], 8.));
         let mut ts: Vec<f64> = (0..=((len / SEGMENT).ceil().max(1.) as usize))
             .map(|s| s as f64 / (len / SEGMENT).ceil().max(1.))
             .collect();
@@ -998,12 +1004,38 @@ fn mesh(
                 let nrm = [out[0] / len, out[1] / len];
                 let at = |p: P, z: f64| [p[0] + nrm[0] * BASE_COURSE.1, p[1] + nrm[1] * BASE_COURSE.1, z];
                 let (g0, g1) = (w[0].0[2] + PLINTH, w[1].0[2] + PLINTH);
-                let q = [at(w[0].0, g0 - 0.1), at(w[0].0, g0 + BASE_COURSE.0), at(w[1].0, g1 + BASE_COURSE.0), at(w[1].0, g1 - 0.1)];
-                let sw = if surfaces.0 == Surface::Stone { SWATCH_BASE_STONE } else { SWATCH_BASE_CONCRETE };
-                let uv = [[s0 as f32, up(q[0])], [s0 as f32, up(q[1])], [s1 as f32, up(q[2])], [s1 as f32, up(q[3])]]
-                    .map(|c| c.map(|v| v * grain));
-                windows.extend(quad(q, [swatch(sw); 4], out, None));
-                window_layers.extend(quad_layers(q, uv, out, Surface::Stone));
+                if let Some(wr) = wear.as_deref() {
+                    // Worn: a foot of the wall's own tone, darkest at the ground and fading up, its top uneven (splashed).
+                    let pieces = ((s1 - s0) / 0.8).ceil().max(1.) as usize;
+                    let at_t = |j: usize| {
+                        let t = j as f64 / pieces as f64;
+                        let (p, q) = (w[0].0, w[1].0);
+                        let g = g0 + (g1 - g0) * t;
+                        let h = worn::foot(wr.seed, i, s0 + (s1 - s0) * t);
+                        (
+                            [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, g],
+                            h,
+                            s0 + (s1 - s0) * t,
+                        )
+                    };
+                    for j in 0..pieces {
+                        let ((p0, h0, m0), (p1, h1, m1)) = (at_t(j), at_t(j + 1));
+                        let q = [at(p0, p0[2] - 0.1), at(p0, p0[2] + h0), at(p1, p1[2] + h1), at(p1, p1[2] - 0.1)];
+                        let tone = wr.walls[i];
+                        let (dark, plain) = (wear::uv(tone, 0.5), wear::uv(tone, 4.5));
+                        let uv = [[m0 as f32, up(q[0])], [m0 as f32, up(q[1])], [m1 as f32, up(q[2])], [m1 as f32, up(q[3])]]
+                            .map(|c| c.map(|v| v * grain));
+                        windows.extend(quad(q, [dark, plain, plain, dark], out, None));
+                        window_layers.extend(quad_layers(q, uv, out, Surface::Stone));
+                    }
+                } else {
+                    let q = [at(w[0].0, g0 - 0.1), at(w[0].0, g0 + BASE_COURSE.0), at(w[1].0, g1 + BASE_COURSE.0), at(w[1].0, g1 - 0.1)];
+                    let sw = if surfaces.0 == Surface::Stone { SWATCH_BASE_STONE } else { SWATCH_BASE_CONCRETE };
+                    let uv = [[s0 as f32, up(q[0])], [s0 as f32, up(q[1])], [s1 as f32, up(q[2])], [s1 as f32, up(q[3])]]
+                        .map(|c| c.map(|v| v * grain));
+                    windows.extend(quad(q, [swatch(sw); 4], out, None));
+                    window_layers.extend(quad_layers(q, uv, out, Surface::Stone));
+                }
             }
         }
         if det.is_some() && with_windows && shape.k > 0. && len >= 4. {
@@ -1026,6 +1058,45 @@ fn mesh(
                         windows.extend(quad(q, [swatch(SWATCH_GATE); 4], outward, None));
                         window_layers.extend(quad_layers(q, [[0.; 2]; 4], outward, Surface::Stone));
                     }
+                    if let Some(wr) = wear.as_deref() {
+                        // The leak at the pipe: a stain fanning out behind and beside it.
+                        let tone = wr.walls[i];
+                        let place = |s: f64, o: f64, z: f64| at(s, o, z);
+                        let s_pipe = len - 0.3;
+                        let photo = |s: f64, z: f64| {
+                            let base = 30. * ((g - PLINTH) / 30.).floor();
+                            [(s_pipe + s) as f32 * grain, (z - base) as f32 * grain]
+                        };
+                        worn::streak((&mut windows, &mut window_layers), &place, &photo, out, tone, (0., top, (top - g - 0.4).max(0.3), 0.36), 0.7);
+                    }
+                }
+                if let Some(wr) = wear.as_deref() {
+                    // Gutter overflow: streaks from the eave between the windows, away from the corners and the pipe.
+                    let tone = wr.walls[i];
+                    let n_win = if with_windows && len >= 4.5 { ((len - 1.5) / WINDOW_PITCH).floor() as usize } else { 0 };
+                    let first = (len - (n_win as f64 - 1.) * WINDOW_PITCH) / 2.;
+                    for j in 0..3u64 {
+                        let h = |k: u64| wear::hash(wr.seed, 3000 + i as u64 * 100 + j * 8 + k);
+                        if h(0) < 0.35 {
+                            continue;
+                        }
+                        let s = 0.5 + (len - 1.6) * h(1);
+                        if (0..n_win).any(|k| (s - (first + WINDOW_PITCH * k as f64)).abs() < 0.9) {
+                            continue;
+                        }
+                        let (x, y) = (a[0] + dir[0] * s, a[1] + dir[1] * s);
+                        let Some(g) = ground(x, y) else { continue };
+                        let top = shape.z([x, y]) - 0.15;
+                        let at = |s: f64, o: f64, z: f64| [a[0] + dir[0] * s + nrm[0] * o, a[1] + dir[1] * s + nrm[1] * o, z];
+                        let len_s = (0.9 + 1.3 * h(2)).min(top - g - 1.0);
+                        if len_s > 0.4 {
+                            let photo = |s: f64, z: f64| {
+                                let base = 30. * ((g - PLINTH) / 30.).floor();
+                                [s as f32 * grain, (z - base) as f32 * grain]
+                            };
+                            worn::streak((&mut windows, &mut window_layers), &at, &photo, out, tone, (s, top, len_s, 0.1 + 0.14 * h(3)), 0.4 + 0.4 * h(4));
+                        }
+                    }
                 }
             }
         }
@@ -1036,6 +1107,7 @@ fn mesh(
             let nrm = [out[0] / len, out[1] / len];
             for i0 in 0..n_win {
                 let s = first + WINDOW_PITCH * i0 as f64;
+                let s_c = s;
                 let c = [a[0] + dir[0] * s, a[1] + dir[1] * s];
                 let Some(g) = ground(c[0], c[1]) else { continue };
                 // Rows of floors while the eave (the roof over this point) clears the pane's top; the ground row of the
@@ -1054,6 +1126,10 @@ fn mesh(
                     }
                     let (inner, fill) = if ground_door { (SWATCH_DOOR, 0.15) } else { (SWATCH_GLASS, 0.1) };
                     let leaf = if ground_door { SWATCH_FRAME_BROWN } else { frame };
+                    // Worn paint: this window's frame tone (yellowed, faded, dirtier at the foot).
+                    let key = (i as u64) * 64 + (i0 as u64) * 4 + floor as u64;
+                    let paint = wear.as_deref_mut().map(|w| (w.paint(frame, key), w.paint(leaf, key)));
+                    let frame_uv = paint.map_or(swatch(frame), |p| wear::uv(p.0, 8.));
                     let mut parts = vec![(half, tall, 0., leaf), (half - 0.1, tall - fill - 0.1, fill, inner)];
                     if !ground_door {
                         if let Some(sw) = surround_sw {
@@ -1071,7 +1147,15 @@ fn mesh(
                             |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * off, c[1] + dir[1] * t + nrm[1] * off, z];
                         let (z0, z1) = (bottom + lift, bottom + lift + height);
                         let q = [at(-half, z0), at(-half, z1), at(half, z1), at(half, z0)];
-                        let uv = [swatch(swatch_uv); 4];
+                        let uv = match paint {
+                            // The leaf's paint grimes towards its foot (a door more).
+                            Some((_, tone)) if swatch_uv == leaf => {
+                                let (top, foot) = if ground_door { (6.5, 15.2) } else { (8., 13.8) };
+                                let (t, f) = (wear::uv(tone, top), wear::uv(tone, foot));
+                                [f, t, t, f]
+                            }
+                            _ => [swatch(swatch_uv); 4],
+                        };
                         windows.extend(quad(q, uv, out, None));
                         window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
                     }
@@ -1088,7 +1172,7 @@ fn mesh(
                     }
                     for (w, o, z0, z1) in bars {
                         let q = [at(-w, o, z0), at(-w, o, z1), at(w, o, z1), at(w, o, z0)];
-                        windows.extend(quad(q, [swatch(frame); 4], out, None));
+                        windows.extend(quad(q, [frame_uv; 4], out, None));
                         window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
                     }
                     if !ground_door {
@@ -1097,12 +1181,32 @@ fn mesh(
                         let at = |s: f64, o: f64, z: f64| {
                             [c[0] + dir[0] * s + nrm[0] * o, c[1] + dir[1] * s + nrm[1] * o, z]
                         };
-                        let uv = [swatch(frame); 4];
+                        let uv = [frame_uv; 4];
                         let front = [at(-l, r, bottom - t), at(-l, r, bottom), at(l, r, bottom), at(l, r, bottom - t)];
                         let top = [at(-l, 0.02, bottom), at(-l, r, bottom), at(l, r, bottom), at(l, 0.02, bottom)];
                         for (q, outward) in [(front, out), (top, [0., 0., 1.])] {
                             windows.extend(quad(q, uv, outward, None));
                             window_layers.extend(quad_layers(q, [[0.; 2]; 4], outward, Surface::Stone));
+                        }
+                        if let Some(wr) = wear.as_deref() {
+                            // Rain streaks under the sill's ends, longer on the upper floors.
+                            let tone = wr.walls[i];
+                            for j in 0..2u64 {
+                                let h = |k: u64| wear::hash(wr.seed, 4000 + key * 16 + j * 8 + k);
+                                if h(0) < 0.3 {
+                                    continue;
+                                }
+                                let side = if j == 0 { -1. } else { 1. };
+                                let (s_off, len_s) = (side * (0.2 + 0.4 * h(1)), (0.5 + 1.2 * h(2)).min(bottom - g - 0.4));
+                                if len_s > 0.3 {
+                                    let place = |s: f64, o: f64, z: f64| at(s, o, z);
+                                    let photo = |s: f64, z: f64| {
+                                        let base = 30. * ((g - PLINTH) / 30.).floor();
+                                        [(s_c + s) as f32 * grain, (z - base) as f32 * grain]
+                                    };
+                                    worn::streak((&mut windows, &mut window_layers), &place, &photo, out, tone, (s_off, bottom - t - 0.01, len_s, 0.07 + 0.1 * h(3)), 0.35 + 0.5 * h(4));
+                                }
+                            }
                         }
                         if let Some(sh) = det.and_then(|d| d.shutter).filter(|_| floor == 0) {
                             // Shutters each side of a ground-floor opening, where the wall has room.
@@ -1247,7 +1351,12 @@ fn mesh(
         } else {
             vec![tri.to_vec()]
         };
-        for poly in pieces.into_iter().filter(|p| p.len() >= 3) {
+        for (slope_side, poly) in pieces.into_iter().enumerate().filter(|(_, p)| p.len() >= 3) {
+            // A worn gabled roof's slopes have tones of their own (moss on the shaded one).
+            let uv_roof = match &wear {
+                Some(w) if shape.k > 0. => wear::uv(w.roofs[slope_side], 8.),
+                _ => uv_roof,
+            };
             for i in 1..poly.len() - 1 {
                 let pos = [poly[0], poly[i], poly[i + 1]].map(|p| [p[0], p[1], shape.z(p)]);
                 if let Some(face) = roof_face(pos, uv_roof) {
@@ -1268,6 +1377,9 @@ fn mesh(
         if with_windows && shape.k > 0. {
             roof_furniture(ring, shape, d, uv_wall, uv_roof, surfaces.1, &mut roof, &mut roof_layers, &mut windows, &mut window_layers);
             verge_trim(ring, shape, &eave, d.frame, &mut windows, &mut window_layers);
+            if let Some(w) = wear.as_mut() {
+                worn::roof_patches(ring, &eave, shape, w, (&mut windows, &mut window_layers));
+            }
         }
     }
     let (lo, hi) = bbox(ring);
@@ -1462,7 +1574,13 @@ fn swatch(i: usize) -> [f32; 2] {
 
 /// The detail swatches' colours: red-brick surrounds, green ground-floor shutters on brick and render houses,
 /// red-brown ones on red-surround stone houses (muted: the render roughly doubles the albedo under our light).
-const DETAIL_SWATCHES: [(usize, [u8; 3]); 9] = [
+const DETAIL_SWATCHES: [(usize, [u8; 3]); 14] = [
+    // Schist walls: the warm cast out (the grade turned their light mortar pink-mauve), green-grey instead.
+    (WALL_BASE + 3, [58, 57, 53]),
+    (WALL_BASE + 7, [61, 59, 55]),
+    (WALL_BASE + 8, [54, 54, 50]),
+    (WALL_BASE + 11, [64, 63, 60]),
+    (WALL_BASE + 21, [66, 64, 59]),
     // November cladding: the grey sheds' blue-grey cast out (warm grey, brown-grey, olive-grey).
     (SHED_BASE + 1, [74, 73, 67]),
     (SHED_BASE + 4, [50, 50, 47]),
@@ -1478,6 +1596,11 @@ const DETAIL_SWATCHES: [(usize, [u8; 3]); 9] = [
 /// The palette image with the `--building-detail` swatches filled in (over `extra`); without the flag the build
 /// uses [`palette_with`], so the default stage stays byte-identical.
 pub fn palette_with_detail(extra: &[[u8; 3]]) -> (u32, u32, Vec<u8>) {
+    palette_with_tones(extra, &Tones::default())
+}
+
+/// [`palette_with_detail`] with the wear tones of a set ([`Set::tones`]) painted in.
+pub fn palette_with_tones(extra: &[[u8; 3]], tones: &Tones) -> (u32, u32, Vec<u8>) {
     let (w, h, mut rgba) = palette_with(extra);
     let side = 16 * SWATCH;
     for &(i, c) in &DETAIL_SWATCHES {
@@ -1489,6 +1612,7 @@ pub fn palette_with_detail(extra: &[[u8; 3]]) -> (u32, u32, Vec<u8>) {
             }
         }
     }
+    wear::paint(tones, &mut rgba, side as usize);
     (w, h, rgba)
 }
 
@@ -1536,6 +1660,8 @@ pub struct Set {
     pub detail: bool,
     /// Colours hand edits asked for, in the palette's swatches from [`EXTRA_BASE`] (see [`palette_with`]).
     pub extra: Vec<[u8; 3]>,
+    /// The wear tones of the detail look (drifted wall and roof colours, worn paint), painted by [`palette_with_tones`].
+    pub tones: Tones,
 }
 
 pub struct Context<'a> {
@@ -1560,7 +1686,7 @@ fn extra_swatch(extra: &mut Vec<[u8; 3]>, c: [u8; 3]) -> [f32; 2] {
         extra.len() - 1
     });
     debug_assert!(
-        EXTRA_BASE + i < SWATCH_SURROUND_RED,
+        EXTRA_BASE + i < wear::BASE,
         "hand colours reach the detail swatches"
     );
     swatch((EXTRA_BASE + i).min(255))
@@ -1662,6 +1788,7 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
     let line2d: Vec<V> = ctx.line.points.iter().map(|p| [p[0], p[1]]).collect();
     let mut set = Set { detail: ctx.detail, ..Default::default() };
     let mut offsets = Vec::new();
+    let mut palette = (0, palette_with_detail(&[]).2);
     for f in footprints {
         // The road's edge: any ring point (every 2 m) nearer than the width's half plus the clearance drops it.
         let n = f.ring.len();
@@ -1744,13 +1871,14 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         } else {
             swatch(SHED_BASE + shed_wall)
         };
-        let uv_roof = swatch(if tile {
+        let roof_swatch = if tile {
             tone(colour, 0.4)
         } else if house {
             SLATE_TINT * 16 + SLATE_COLUMN
         } else {
             CEMENT_COLUMN
-        });
+        };
+        let uv_roof = swatch(roof_swatch);
         let surfaces = if !house {
             (Surface::Metal, Surface::Metal)
         } else if slate_hung {
@@ -1792,7 +1920,14 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             _ => SWATCH_FRAME_BROWN,
         };
         let grain = if RENDER.contains(&wall) && surfaces.0 == Surface::Stone { RENDER_GRAIN } else { 1. };
-        let Some(m) = mesh(
+        // Wear: tones drifting from house to house and facade to facade, worn paint, streaks, moss and patches on the roof.
+        if palette.0 != set.extra.len() {
+            palette = (set.extra.len(), palette_with_detail(&set.extra).2);
+        }
+        let mut wear = ctx
+            .detail
+            .then(|| worn::Wear::new(&mut set.tones, &palette.1, f.id, f.ring.len(), uv_wall, uv_roof, &shape));
+        let Some(mut m) = mesh(
             &f.ring,
             &shape,
             ctx.ground,
@@ -1806,6 +1941,7 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             grain,
             det.as_ref(),
             ctx.detail && house && close && nearest.0 - nearest.1 > 2.2,
+            wear.as_mut(),
         ) else {
             set.no_ground += 1;
             continue;
@@ -1824,6 +1960,14 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         if nearest.0 <= COLLIDE_WITHIN {
             set.colliding += 1;
             set.collision.extend(m.walls.iter().chain(&m.roof).copied());
+        }
+        // An old roof's ridge sags, in the drawn copy only (the collision above is the straight one).
+        if ctx.detail {
+            if let Some(sag) = worn::Sag::new(&f.ring, &shape, wear::id_seed(f.id), !house) {
+                for list in [&mut m.walls, &mut m.roof, &mut m.windows] {
+                    sag.apply(list);
+                }
+            }
         }
         // Rendered and boarded walls go on the second buildings material (empty without the surf pack).
         let (drawn, layers) = if second_material(surfaces.0) {
@@ -1942,6 +2086,7 @@ mod tests {
             1.,
             None,
             false,
+            None,
         )
         .unwrap();
         // Wall tops reach the ridge at the gable ends and the eaves (306) along the long sides.
@@ -1979,6 +2124,7 @@ mod tests {
             1.,
             None,
             false,
+            None,
         )
         .unwrap();
         let reach = |m: &Mesh| m.roof.iter().flat_map(|t| t.pos).map(|p| p[1].abs()).fold(0., f64::max);
@@ -2150,6 +2296,7 @@ mod tests {
             1.,
             None,
             false,
+            None,
         )
         .unwrap();
         let schist = Detail {
@@ -2178,6 +2325,7 @@ mod tests {
             1.,
             Some(&schist),
             false,
+            None,
         )
         .unwrap();
         // Shutters, velux and verge trim: more window triangles, the same walls (eaves both).
@@ -2213,6 +2361,7 @@ mod tests {
             1.,
             Some(&dormered),
             false,
+            None,
         )
         .unwrap();
         assert!(dorm.roof.len() > velux.roof.len(), "{} {}", dorm.roof.len(), velux.roof.len());
@@ -2246,6 +2395,7 @@ mod tests {
                 1.,
                 det,
                 apron,
+                None,
             )
             .unwrap()
         };
@@ -2290,6 +2440,7 @@ mod tests {
             1.,
             Some(&det),
             false,
+            None,
         )
         .unwrap();
         let plain = mesh(
@@ -2306,6 +2457,7 @@ mod tests {
             1.,
             None,
             false,
+            None,
         )
         .unwrap();
         // The fan (6) and the loft window (2 quads): more triangles, all over the walls' foot and under the eaves.

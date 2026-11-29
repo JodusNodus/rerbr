@@ -7,6 +7,7 @@
 //! A prop stands at least [`CLEARANCE`] m outside the paved strip (one mapped on the road is moved out, one deeper than 2 m
 //! in is dropped); its post, bench, box or basket collides on the ground surface id, a board does not (it is above a bumper).
 use crate::barriers::settle;
+use crate::wear;
 use crate::deck::{quad, P};
 use crate::lines::tube;
 use crate::osm::{Furniture, Node};
@@ -302,6 +303,44 @@ pub struct Context<'a> {
     pub wall: u32,
     /// Belgian sign faces (`--sign-faces`), `None` for flat plates.
     pub faces: Option<&'a SignFaces>,
+}
+
+/// Every drawn list of `d` (not the collision or the textured pieces): the flat-coloured props.
+fn drawn_lists(d: &mut Drawn) -> Vec<&mut Vec<Triangle>> {
+    let Drawn { white, red, black, steel, wood, blue, yellow, log, end, bale, bale_end, .. } = d;
+    let mut lists = vec![white, red, black, steel, wood, blue, yellow, log, end];
+    lists.extend(bale.iter_mut());
+    lists.extend(bale_end.iter_mut());
+    lists
+}
+
+/// Wear for the prop just drawn (the triangles of each drawn list from `before`): tilted a little about its foot `p`,
+/// sunk into the ground and given a tone, all from a hash of its place. The collision, drawn first and kept apart,
+/// stays as it was; a prop that collides tilts at most 1.5 degrees and sinks at most 3 cm.
+fn weather(d: &mut Drawn, before: &[usize], p: P, near: bool) {
+    let seed = wear::place_seed(p[0], p[1]);
+    let deg = (0.3 + if near { 1.2 } else { 2.2 }) * wear::hash(seed, 31);
+    let (theta, dir) = (deg.to_radians(), wear::hash(seed, 32) * std::f64::consts::TAU);
+    let axis = [dir.cos(), dir.sin(), 0.];
+    let (sin, cos) = theta.sin_cos();
+    let sink = 0.03 * wear::hash(seed, 33);
+    let tone = (wear::hash(seed, 34) * wear::JITTER_TONES as f64) as usize % wear::JITTER_TONES;
+    let turn = |v: [f64; 3]| {
+        // Rodrigues' rotation of `v` about the horizontal `axis` by `theta`.
+        let dot = axis[0] * v[0] + axis[1] * v[1];
+        let cross = [axis[1] * v[2], -axis[0] * v[2], axis[0] * v[1] - axis[1] * v[0]];
+        [0, 1, 2].map(|k| v[k] * cos + cross[k] * sin + axis[k] * dot * (1. - cos))
+    };
+    for (list, &from) in drawn_lists(d).into_iter().zip(before) {
+        for t in &mut list[from..] {
+            for q in &mut t.pos {
+                let r = turn([q[0] - p[0], q[1] - p[1], q[2] - p[2]]);
+                *q = [p[0] + r[0], p[1] + r[1], p[2] + r[2] - sink];
+            }
+            t.normal = t.normal.map(|n| turn(n.map(f64::from)).map(|v| v as f32));
+        }
+        wear::retone(&mut list[from..], tone, wear::JITTER_TONES);
+    }
 }
 
 /// The specs of the mapped nodes.
@@ -755,6 +794,7 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
         if s.exact {
             d.placed_exact.push(s.kind);
         }
+        let before: Vec<usize> = drawn_lists(&mut d).iter().map(|l| l.len()).collect();
         match s.kind {
             Kind::Furniture(k) => furniture(&mut d, k, p, r, f, wall, ctx),
             Kind::Chevron(right) => chevron(&mut d, p, r, f, right, wall),
@@ -764,6 +804,7 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
             Kind::Logs(len) => logs(&mut d, len, p, r, f, wall),
             Kind::Bales(b) => bales(&mut d, b, p, r, f, wall, ctx.ground),
         }
+        weather(&mut d, &before, p, wall.is_some());
     }
     let centroids: Vec<[f64; 2]> = footprints
         .iter()
@@ -875,7 +916,8 @@ mod tests {
         assert_eq!((d.bale[1].len(), d.bale_end[1].len()), (6 * 24, 6 * 24));
         assert_eq!((d.bale[0].len(), d.bale_end[0].len()), (24, 24));
         let top = d.bale[1].iter().flat_map(|t| t.pos).map(|p| p[2]).fold(0., f64::max);
-        assert!((top - (10. + 0.6 + 2. * 1.2 * 0.866 + 0.6 - 0.05)).abs() < 1e-6);
+        // Tilted a degree or two and sunk a few centimetres by `weather`.
+        assert!((top - (10. + 0.6 + 2. * 1.2 * 0.866 + 0.6 - 0.05)).abs() < 0.25, "{top}");
     }
 
     #[test]
