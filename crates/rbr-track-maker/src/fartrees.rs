@@ -253,9 +253,25 @@ const TAKEN: f64 = 9.;
 /// Distances (m) at which the vista's tiles give way to the far ring's.
 const RING_SPLIT: f64 = crate::build::VISTA_REACH;
 
+/// Per-channel gain of a model's colour: broadleaf crowns (red not far under green) go brown-russet as in November, conifers
+/// (clearly green) stay as they are.
+const RUSSET: [f32; 3] = [1.4, 1.05, 0.8];
+
+fn russet(rgba: &[u8]) -> [f32; 3] {
+    let (mut sum, mut n) = ([0f64; 3], 0f64);
+    for p in rgba.chunks_exact(4).filter(|p| p[3] > 128) {
+        for k in 0..3 {
+            sum[k] += f64::from(p[k]);
+        }
+        n += 1.;
+    }
+    if n > 0. && sum[0] > 0.85 * sum[1] { RUSSET } else { [1.; 3] }
+}
+
 /// `(w, h, rgba)` at half its size, the colour weighted by alpha (a card's edge keeps the tree's colour, not the clear's) and
 /// times `gain` (distance's haze lifts the far woods: dark cards keep them November).
 fn halved((w, h, rgba): (u32, u32, Vec<u8>), gain: f32) -> (u32, u32, Vec<u8>) {
+    let tint = russet(&rgba);
     let (nw, nh) = ((w / 2) as usize, (h / 2) as usize);
     let (w, h) = (w as usize, h as usize);
     let mut out = vec![0u8; nw * nh * 4];
@@ -272,7 +288,7 @@ fn halved((w, h, rgba): (u32, u32, Vec<u8>), gain: f32) -> (u32, u32, Vec<u8>) {
             }
             let o = (y * nw + x) * 4;
             for k in 0..3 {
-                out[o + k] = if alpha > 0. { (gain * sum[k] / alpha).round().min(255.) as u8 } else { 0 };
+                out[o + k] = if alpha > 0. { (gain * tint[k] * sum[k] / alpha).round().min(255.) as u8 } else { 0 };
             }
             out[o + 3] = (SOLID * alpha / 4.).round().min(255.) as u8;
         }
