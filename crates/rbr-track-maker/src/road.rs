@@ -389,11 +389,14 @@ pub fn texture_long_tuned(
             let side = usize::from(u > 0.5);
             let e = u.min(1. - u) + wander(side, v);
             let (e, chips) = if edged { broken_edge(side, u, v, e, long) } else { (e, 0.) };
-            let (e, gravel) = if wear.is_some() && !edged {
-                crate::roadwear::edge(side, u, v, e, long)
-            } else {
-                (e, 0.)
+            // Beside a chamfer (`edged`) the alpha edge stays the broken one, but the grit still lies on it.
+            let (e, gravel) = match (wear.is_some(), edged) {
+                (true, false) => crate::roadwear::edge(side, u, v, e, long),
+                (true, true) => (e, crate::roadwear::edge(side, u, v, e, long).1),
+                _ => (e, 0.),
             };
+            // The chips are pale stones: on a worn road the edge is dark grit, not a bright rim.
+            let chips = if wear.is_some() { 0. } else { chips };
             let worn = 1. - smooth(0.02, 0.15, e);
             let alpha = if wear.is_some() && !edged {
                 // Crumbling into the verge: the cut-off differs from texel to texel, so the last 0.2-0.4 m is grit
