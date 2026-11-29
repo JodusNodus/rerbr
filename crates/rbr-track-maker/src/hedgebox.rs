@@ -5,11 +5,8 @@
 use crate::hedgeleaf::{self, Hedge};
 use rbr_btb_writer::trees::SourcePart;
 
-/// Picture size, texels: 4 m of a face across (512 texels a metre), 2 m of the profile down, then [`STRIP`] rows of plain
-/// colours for the shoots, stems and blades (see [`Swatch`]).
-pub const PICTURE: (usize, usize) = (2048, 1152);
-/// Rows of the face in the picture; the rest below is the swatch strip.
-const FACE_ROWS: usize = 1024;
+/// Picture size, texels: 4 m of a face across (512 texels a metre), 2 m of the profile down.
+pub const PICTURE: (usize, usize) = (2048, 1024);
 /// Half-depth of the box at the foot and the profile (share of the height at 1, share of the depth): the sides go up
 /// straight, then round over into the top.
 const PROFILE: [(f32, f32); 6] = [(1.0, 0.0), (1.0, 0.45), (1.0, 0.86), (0.88, 0.95), (0.55, 0.995), (0.0, 1.0)];
@@ -23,7 +20,7 @@ const END_TAPER: f32 = 0.8;
 /// How far the face bulges and dents (m) and over how many metres.
 const LUMP: f32 = 0.045;
 
-/// Swatch colours in the strip below the face (atlas texels): stem, leaf tip, grass, dry grass.
+/// Where a shoot, a leaf tip or a blade takes its colour: a spot of the face's own picture (leaf, accent leaf, and so on).
 #[derive(Clone, Copy)]
 enum Swatch {
     Stem,
@@ -34,7 +31,7 @@ enum Swatch {
 
 fn swatch_uv(s: Swatch) -> [f32; 2] {
     let i = s as usize;
-    [(i as f32 + 0.5) / 4., 0.5 * (PICTURE.1 - FACE_ROWS) as f32 / PICTURE.1 as f32]
+    [0.12 + 0.25 * i as f32, 0.45 + 0.05 * i as f32]
 }
 
 /// Which ends of a section are rounded off (the row's ends): `.0` the one at -x, `.1` the one at +x.
@@ -52,21 +49,9 @@ fn unit(a: u64, b: u64) -> f32 {
 /// with a picture of its species `seed`, rounded off at the ends `caps` says.
 pub fn part(species: &Hedge, seed: usize, length: f32, height: f32, depth: f32, caps: Caps) -> SourcePart {
     let mut rgba = vec![[0u8; 4]; PICTURE.0 * PICTURE.1];
-    hedgeleaf::paint_rect(&mut rgba[..PICTURE.0 * FACE_ROWS], PICTURE.0, FACE_ROWS, seed, species, false);
-    let strip = |c: [f32; 3]| [c[0] as u8, c[1] as u8, c[2] as u8, 255];
-    let swatches = [
-        strip([36., 27., 17.]),
-        strip([species.accent[0] * 1.15, species.accent[1] * 1.15, species.accent[2] * 1.1]),
-        strip([27., 33., 13.]),
-        strip([42., 40., 19.]),
-    ];
-    for y in FACE_ROWS..PICTURE.1 {
-        for x in 0..PICTURE.0 {
-            rgba[y * PICTURE.0 + x] = swatches[x * 4 / PICTURE.0];
-        }
-    }
+    hedgeleaf::paint_rect(&mut rgba, PICTURE.0, PICTURE.1, seed, species, false);
     let texture = (PICTURE.0 as u32, PICTURE.1 as u32, rgba.iter().flatten().copied().collect::<Vec<u8>>());
-    let face_v = |m: f32| ((1. - m / 2.).clamp(0., 1.) * FACE_ROWS as f32 + (PICTURE.1 - FACE_ROWS) as f32) / PICTURE.1 as f32;
+    let face_v = |m: f32| (1. - m / 2.).clamp(0., 1.);
     // The profile as (z, y) in the unit space, both sides, base to base over the top; v by the metres walked from the middle.
     let half_unit = depth / length;
     let mut ring: Vec<(f32, f32, f32, f32)> = Vec::new(); // z, y (unit), nz, ny
@@ -166,22 +151,17 @@ pub fn part(species: &Hedge, seed: usize, length: f32, height: f32, depth: f32, 
 }
 
 /// Shoots standing out of the top and the faces (10-30 cm, a few a metre) and grass blades at the foot: thin triangles
-/// coloured from the swatch strip.
+/// coloured from spots of the face picture ([`Swatch`]).
 fn life(p: &mut SourcePart, seed: u64, length: f32, height: f32, depth: f32, stations: &[(f32, f32, f32)]) {
     // Metres -> unit space (x and z span half the length either way).
     let to_unit = |m: [f32; 3]| [m[0] * 2. / length, m[1] / height, m[2] * 2. / length];
     let (first, last) = (stations[0].0, stations[stations.len() - 1].0);
-    // A thin triangle is seen from either side and the renderer turns the normal of a back face, so its normal is level (up and
-    // down would light one side and black the other): the geometric normal with the height taken out.
-    let tri = |p: &mut SourcePart, pts: [[f32; 3]; 3], fallback: [f32; 3], sw: Swatch| {
-        let (u, v) = ([0, 1, 2].map(|k| pts[1][k] - pts[0][k]), [0, 1, 2].map(|k| pts[2][k] - pts[0][k]));
-        let g = [u[1] * v[2] - u[2] * v[1], u[0] * v[1] - u[1] * v[0]];
-        let l = g[0].hypot(g[1]);
-        let level = if l > 1e-9 { [g[0] / l, g[1] / l] } else { [0., fallback[2].signum()] };
+    // A thin triangle's normal is straight up: with the face's own (level) normal the sun, low in November, leaves one side black.
+    let tri = |p: &mut SourcePart, pts: [[f32; 3]; 3], sw: Swatch| {
         let base = p.positions.len() as u16;
         for q in pts {
             p.positions.push(to_unit(q));
-            p.normals.push([level[0], 0.0, level[1]]);
+            p.normals.push([0., 1., 0.]);
             p.uvs.push(swatch_uv(sw));
         }
         p.indices.extend([base, base + 1, base + 2]);
@@ -213,16 +193,15 @@ fn life(p: &mut SourcePart, seed: u64, length: f32, height: f32, depth: f32, sta
         let d = [dir[0] / l, dir[1] / l, dir[2] / l];
         let base = [x, y - 0.03, z];
         let tip = [x + d[0] * len, y - 0.03 + d[1] * len, z + d[2] * len];
-        let n = [0., 1., side];
         let w = 0.012;
-        tri(p, [[x - w, base[1], z], [x + w, base[1], z], tip], n, Swatch::Stem);
-        tri(p, [[x, base[1], z - w], [x, base[1], z + w], tip], n, Swatch::Stem);
+        tri(p, [[x - w, base[1], z], [x + w, base[1], z], tip], Swatch::Stem);
+        tri(p, [[x, base[1], z - w], [x, base[1], z + w], tip], Swatch::Stem);
         // The tuft: three small leaves around the tip.
         for j in 0..3u64 {
             let a = (j as f32 + unit(seed + 8, i)) * std::f32::consts::TAU / 3.;
             let r = 0.045 + 0.03 * unit(seed + 9, i * 3 + j);
             let c = [tip[0] + a.cos() * r, tip[1] + 0.02 + a.sin() * r * 0.8, tip[2] + a.sin() * r * 0.6];
-            tri(p, [[tip[0] - 0.012, tip[1] - 0.02, tip[2]], [tip[0] + 0.012, tip[1] - 0.02, tip[2]], c], n, Swatch::Leaf);
+            tri(p, [[tip[0] - 0.012, tip[1] - 0.02, tip[2]], [tip[0] + 0.012, tip[1] - 0.02, tip[2]], c], Swatch::Leaf);
         }
     }
     // Grass at the foot: tufts of three blades, both faces, every 0.3 m or so.
@@ -240,7 +219,6 @@ fn life(p: &mut SourcePart, seed: u64, length: f32, height: f32, depth: f32, sta
                 tri(
                     p,
                     [[x + dx - 0.008, 0., z], [x + dx + 0.008, 0., z], [x + dx + lean, h, z + dz]],
-                    [0., 1., side],
                     sw,
                 );
             }
@@ -253,7 +231,7 @@ mod tests {
     use super::*;
 
     /// `HEDGE_PICS=dir cargo test -p rbr-track-maker --release dump_pictures -- --ignored`: each species' picture (the face
-    /// cropped to its left half and the strip) as `dir/NAME.png`, for looking at.
+    /// cropped to its left half) as `dir/NAME.png`, for looking at.
     #[test]
     #[ignore]
     fn dump_pictures() {

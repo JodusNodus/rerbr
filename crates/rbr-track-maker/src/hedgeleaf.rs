@@ -26,8 +26,8 @@ pub struct Hedge {
 pub const BEECH: Hedge = Hedge {
     leaf: [26., 21., 12.],
     tone: 0.22,
-    accent: [22., 25., 11.],
-    accent_share: 0.4,
+    accent: [24., 23., 11.],
+    accent_share: 0.25,
     size: 0.0078,
     stretch: 1.9,
     lean: 3.2,
