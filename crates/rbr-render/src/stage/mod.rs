@@ -298,6 +298,15 @@ impl Cover {
         let (i, j) = ((u * self.size[0] as f32) as usize, (v * self.size[1] as f32) as usize);
         self.texels.get(j * self.size[0] + i).copied().unwrap_or(0)
     }
+
+    /// Whether grass grows at stage `xz` or a texel off it (the four ways): the map's edge falls anywhere in its
+    /// texel, so at half a metre a texel the nearest alone leaves up to that bare beside a road.
+    pub fn reaches(&self, xz: Vec2) -> bool {
+        let [x0, z0, x1, z1] = self.rect;
+        let texel = Vec2::new((x1 - x0) / self.size[0] as f32, (z1 - z0) / self.size[1] as f32);
+        self.at(xz) != 0
+            || [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|d| self.at(xz + d * texel) != 0)
+    }
 }
 
 /// A world triangle of a material the grass grows nowhere under (CSP's `OCCLUDING_MATERIALS`): `texture`, where only
