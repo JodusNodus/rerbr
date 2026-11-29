@@ -367,7 +367,7 @@ fn unit_vector(v: [f64; 3]) -> [f64; 3] {
 }
 
 /// A triangle of `corners`, wound so its face looks along `outward`.
-fn facing(corners: [[f64; 3]; 3], outward: [f64; 3], material: Option<u32>) -> Triangle {
+pub(crate) fn facing(corners: [[f64; 3]; 3], outward: [f64; 3], material: Option<u32>) -> Triangle {
     let [a, b, c] = corners;
     let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];

@@ -215,7 +215,7 @@ pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
         (Some([(litter, _), (face, _)]), Some(bank)) => Some((
             class_gain_warm(&litter, CHROMA_LITTER.1, CHROMA_LITTER.2)?,
             class_gain(&face, CHROMA_FACE.1, CHROMA_FACE.2)?,
-            Some(class_gain_warm(bank, CHROMA_BANK.0, CHROMA_BANK.1)?),
+            Some(class_gain_brown(bank, CHROMA_BANK.0, CHROMA_BANK.1)?),
         )),
         (Some([(litter, _), (face, _)]), None) => Some((gain_texture(&litter)?, gain_texture(&face)?, None)),
         (None, _) => None,
@@ -323,7 +323,7 @@ const ROCK_MIN: f64 = 20.;
 /// Arc length along the road at the point nearest to a position: the steep faces' horizontal layer coordinate. A road's
 /// banks run along it, so this is the contour direction without the per-triangle flip of a facing plane.
 pub struct Along {
-    pts: Vec<([f64; 2], f64, [f64; 2])>,
+    pts: Vec<([f64; 3], f64, [f64; 2])>,
     grid: std::collections::HashMap<(i64, i64), Vec<u32>>,
 }
 
@@ -337,7 +337,7 @@ impl Along {
             .map(|i| {
                 let (a, b) = (p[i.saturating_sub(1)], p[(i + 1).min(p.len() - 1)]);
                 let d = ((b[0] - a[0]).hypot(b[1] - a[1])).max(1e-9);
-                ([p[i][0], p[i][1]], road.at[i], [(b[0] - a[0]) / d, (b[1] - a[1]) / d])
+                (p[i], road.at[i], [(b[0] - a[0]) / d, (b[1] - a[1]) / d])
             })
             .collect();
         let mut grid = std::collections::HashMap::<(i64, i64), Vec<u32>>::new();
@@ -353,6 +353,11 @@ impl Along {
 
     /// The arc length of the nearest road point plus the offset along its tangent; none beyond ~80 m of the road.
     pub fn at(&self, x: f64, y: f64) -> Option<f64> {
+        self.frame(x, y).map(|f| f.0)
+    }
+
+    /// [`Self::at`], the distance to that road point, and its height.
+    pub fn frame(&self, x: f64, y: f64) -> Option<(f64, f64, f64)> {
         let (cx, cy) = Self::cell(x, y);
         let mut best: Option<(f64, usize)> = None;
         for i in cx - Self::REACH..=cx + Self::REACH {
@@ -365,9 +370,9 @@ impl Along {
                 }
             }
         }
-        let (_, k) = best?;
+        let (d, k) = best?;
         let (q, s, t) = self.pts[k];
-        Some(s + (x - q[0]) * t[0] + (y - q[1]) * t[1])
+        Some((s + (x - q[0]) * t[0] + (y - q[1]) * t[1], d, q[2]))
     }
 }
 
@@ -393,10 +398,12 @@ pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64, along: Op
         .map(|s| (s / crate::build::DETAIL_PERIOD).floor() * crate::build::DETAIL_PERIOD);
     let uv = t.pos.map(|p| {
         let (x, y) = (p[0] - origin[0], p[1] - origin[1]);
-        let u = shift.and_then(|k| along?.at(p[0], p[1]).map(|s| s - k));
-        match (steep, across_x, u) {
+        // v is the path up the face from the road: the distance to the road line and the height over it as a hypotenuse,
+        // so a face of 35 degrees is not the photo stretched by 1 / sin (v = height), and it is continuous across triangles.
+        let uv = shift.and_then(|k| along?.frame(p[0], p[1]).map(|(s, d, z)| (s - k, d.hypot(p[2] - z))));
+        match (steep, across_x, uv) {
             (false, _, _) => [x as f32, y as f32],
-            (true, _, Some(u)) => [u as f32, p[2] as f32],
+            (true, _, Some((u, v))) => [u as f32, v as f32],
             (true, true, None) => [y as f32, p[2] as f32],
             (true, false, None) => [x as f32, p[2] as f32],
         }
@@ -408,17 +415,33 @@ pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64, along: Op
 /// Like [`gain_texture`], with the gain's `strength` and the share `chroma` of the photo's colour variation it keeps
 /// (0: the luminance's gain on every channel): the land-class photos carry a little of their own mottling.
 pub(crate) fn class_gain(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u8>, String> {
-    gain(dir, strength, chroma, false)
+    gain(dir, strength, chroma, Warm::No)
 }
 
 /// [`class_gain`] for soil and litter: the blue gain stays under 0.9 x the green's and the red's under 1.12 x, so
 /// a reddish leaf in the photo brightens the soil's own brown, not into magenta (the photo's red-to-green swings, taken at
 /// strength 1.4, painted purple smears on the banks).
 pub(crate) fn class_gain_warm(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u8>, String> {
-    gain(dir, strength, chroma, true)
+    gain(dir, strength, chroma, Warm::Yes)
 }
 
-fn gain(dir: &Path, strength: f32, chroma: f32, warm: bool) -> Result<Vec<u8>, String> {
+/// [`class_gain_warm`] for the bank soil: also the green gain stays under [`BROWN`] x the red's, so the photo's moss
+/// and fern (green against red) lift no olive over the whole bank; the moss is the picture's patches (`bank::paint`).
+pub(crate) fn class_gain_brown(dir: &Path, strength: f32, chroma: f32) -> Result<Vec<u8>, String> {
+    gain(dir, strength, chroma, Warm::Brown)
+}
+
+/// The most the bank soil's green gain may exceed its red gain.
+const BROWN: f32 = 1.04;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Warm {
+    No,
+    Yes,
+    Brown,
+}
+
+fn gain(dir: &Path, strength: f32, chroma: f32, warm: Warm) -> Result<Vec<u8>, String> {
     let file = crate::road::find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (w, h, mut rgba) =
@@ -439,9 +462,13 @@ fn gain(dir: &Path, strength: f32, chroma: f32, warm: bool) -> Result<Vec<u8>, S
             let own = 1. + strength * (f32::from(t[k]) / mean[k].max(1.) - 1.);
             g[k] = grey + chroma * (own - grey);
         }
-        if warm {
+        if warm != Warm::No {
             g[2] = g[2].min(g[1] * 0.9);
             g[0] = g[0].min(g[1] * 1.12);
+        }
+        if warm == Warm::Brown {
+            g[1] = g[1].min(g[0] * BROWN);
+            g[2] = g[2].min(g[1] * 0.9);
         }
         for k in 0..3 {
             t[k] = (g[k] * 0.5 * 255.).clamp(0., 255.).round() as u8;
@@ -628,7 +655,9 @@ mod tests {
         let a = corners(&face([0., -0.8, 0.6]), [0., 0.], 0., 0., Some(&along));
         let b = corners(&face([0.8, 0., 0.6]), [0., 0.], 0., 0., Some(&along));
         assert_eq!(a.uv, b.uv);
-        assert!((f64::from(a.uv[1][0] - a.uv[0][0]) - 1.).abs() < 1e-3 && a.uv[2][1] == 2.);
+        assert!((f64::from(a.uv[1][0] - a.uv[0][0]) - 1.).abs() < 1e-3);
+        // v: the distance to the road and the height over it (road at z 0, the face 8 m off).
+        assert!((f64::from(a.uv[2][1]) - 8f64.hypot(2.)).abs() < 1e-3 && (f64::from(a.uv[0][1]) - 8.).abs() < 1e-3);
     }
 
     #[test]

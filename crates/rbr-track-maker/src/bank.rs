@@ -19,8 +19,15 @@ const WOOD_MOTTLE: (f32, f32) = (0.75, 1.25);
 /// Soil and moss hues under the crowns (multiples of the luminance). The picture keeps only these smooth, low-frequency
 /// colours (patches of 1.5 to 4 m): a bank is the top-down photo stretched along its slope, so any finer pattern smears,
 /// and the vertical-plane photos of the detail layers (`bank_soil`, leaf litter) carry the rest.
-const SOIL: [f32; 3] = [0.98, 0.92, 0.58];
-const FERN: [f32; 3] = [0.85, 1.0, 0.55];
+const SOIL: [f32; 3] = [1.1, 0.9, 0.54];
+const FERN: [f32; 3] = [0.86, 0.97, 0.5];
+/// Moss is patches (5 m noise over this threshold), more on faces turned north (down-slope direction, -1 to 1) and under
+/// the crowns, less on the sunny side: the threshold moves by [`MOSS_ASPECT`] and [`MOSS_SHADE`].
+const MOSS_AT: f64 = 0.7;
+const MOSS_ASPECT: f64 = 0.09;
+const MOSS_SHADE: f64 = 0.04;
+/// How much of the moss hue a patch takes at its fullest: the rest stays the soil's.
+const MOSS_MAX: f32 = 0.85;
 /// The bank's foot under the crowns: a band this wide (m) where roots, shade and litter pile up, taken to [`FOOT_LUMA`]
 /// of the pixel's luminance in a [`FOOT_HUE`] brown.
 const FOOT: f64 = 0.9;
@@ -74,9 +81,13 @@ pub fn paint(
             top - ((idx as u32 / w) as f64 + 0.5) * per_pixel,
         );
         let (a, b, c, d) = (at(x - 1., y)?, at(x + 1., y)?, at(x, y - 1.)?, at(x, y + 1.)?);
-        Some(((b - a).hypot(d - c) / 2.).atan().to_degrees())
+        let g = (b - a).hypot(d - c);
+        // The face looks down the slope: north when the ground falls towards +n.
+        let north = if g > 1e-6 { (c - d) / g } else { 0. };
+        Some(((g / 2.).atan().to_degrees(), north))
     };
-    let slopes: Vec<f64> = (0..rgba.len() / 4).map(|i| slope_at(i).unwrap_or(-1.)).collect();
+    let both: Vec<(f64, f64)> = (0..rgba.len() / 4).map(|i| slope_at(i).unwrap_or((-1., 0.))).collect();
+    let slopes: Vec<f64> = both.iter().map(|b| b.0).collect();
     // Under the crowns, flat pixels within FOOT metres of a steep one are the bank's foot.
     let reach = (FOOT / per_pixel).ceil() as i64;
     let rows = (slopes.len() / w as usize) as i64;
@@ -126,7 +137,8 @@ pub fn paint(
         // any finer noise smeared into streaks.
         let patch = 0.6 * noise(x, y, 3., 15) + 0.4 * noise(x, y, 1.5, 16);
         let patch = ((patch - 0.5) * 1.8 + 0.5).clamp(0., 1.);
-        let fern = smooth(f64::from(noise(x, y, 4., 14) - 0.68) / 0.2);
+        let at = MOSS_AT - MOSS_ASPECT * both[idx].1 - MOSS_SHADE * f64::from(k);
+        let fern = smooth((f64::from(noise(x, y, 4., 14)) - at) / 0.15) * MOSS_MAX;
         let wood_luma = WOOD_LUMA * (WOOD_MOTTLE.0 + (WOOD_MOTTLE.1 - WOOD_MOTTLE.0) * patch);
         let open_luma = 0.85 * top * (GRASS_MOTTLE.0 + (GRASS_MOTTLE.1 - GRASS_MOTTLE.0) * patch);
         let luma = open_luma + (wood_luma - open_luma) * k;
