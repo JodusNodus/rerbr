@@ -6,7 +6,7 @@ use super::meshes::mesh_bounds;
 use super::meshes::{transformed_vertices, GpuDraw, GpuMesh, InteractiveGpu, Packing};
 use super::pipelines::{cutout, layouts, prepassed, vertex_entry, Context, DrawPass, PipelineKey, Pool};
 use super::placed as placed_gpu;
-use super::reflection::{reflects, Reflection, ScreenReflection};
+use super::reflection::{paint_reflects, reflects, Reflection, ScreenReflection};
 use super::shadows::shadow_map;
 use super::sun_mask::SunMask;
 use super::textures::dds_texture;
@@ -590,7 +590,8 @@ impl Renderer {
         );
         let draws = || meshes.iter().flat_map(|mesh| &mesh.draws);
         let wetness = stage.selection.weather.wetness();
-        let rays = enhance.reflections.rays().filter(|_| draws().any(|draw| reflects(draw, wetness)));
+        let rays =
+            enhance.reflections.rays().filter(|_| draws().any(|draw| reflects(draw, wetness) || paint_reflects(draw)));
         let screen_reflection = rays.map(|rays| {
             ScreenReflection::new(
                 &device,
@@ -598,7 +599,7 @@ impl Renderer {
                 [&frame_layout, &texture_layout],
                 format,
                 depth_size,
-                &depth_view,
+                (&depth_view, sun_mask.contact(), sun_mask.on()),
                 enhance.reflection_scale == ReflectionScale::Full,
             )
         });

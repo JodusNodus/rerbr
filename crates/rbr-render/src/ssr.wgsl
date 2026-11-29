@@ -10,6 +10,9 @@
 // to their hits (`reflect_ray`), for the split trace's resolve.
 var<private> hit: vec2<f32>;
 var<private> hit_distance: f32;
+// The paint's rays (`painted`): they may go down (the road's and the water's that do are misses), reach
+// `PAINT_REACH` and take no hit within `PAINT_SELF` of the paint (the car's own body).
+var<private> paint_rays: bool;
 
 // Nearest depth per cell, level 0 the frame's (reversed depth: the largest).
 @group(2) @binding(2) var depth_pyramid: texture_2d<f32>;
@@ -59,9 +62,14 @@ struct Reflector {
 const KIND_TARMAC: f32 = 1.0;
 const KIND_PUDDLE: f32 = 2.0;
 const KIND_WATER: f32 = 3.0;
+const KIND_PAINT: f32 = 4.0;
 
-// The reflecting surface at `v`: the water's or the wet road's normal and reflectance (`puddled`).
+// The reflecting surface at `v`: the water's or the wet road's normal and reflectance (`puddled`), or the car's paint
+// (`painted`).
 fn reflector(v: VertexOut) -> Reflector {
+    if (lit_class() != 0u) {
+        return painted(v);
+    }
     let view = normalize(frame.eye.xyz - v.world);
     var r = Reflector(v.world, vec3<f32>(0.0, 1.0, 0.0), 0.0, select(0.0, KIND_WATER, mode.water != 0u));
     if (mode.water != 0u && frame.enhance.y != 0.0) {
@@ -80,10 +88,63 @@ fn reflector(v: VertexOut) -> Reflector {
     return r;
 }
 
+// The car's paint seen from the bonnet and bumper views (ours, `renderer::reflection::paint_reflects`; by day): the
+// clear coat's share of the light as `shade_car` gives it (`environment_reflectance` at `COAT_ROUGHNESS` times the
+// texture's alpha, the dirt's clean share, the rain's dimming and the specular occlusion of the body's occlusion and,
+// with `PAINT_CONTACT`, the contact shading), on the faces turned up at least `PAINT_UP` (the bonnet, roof and boot;
+// the sides mirror the ground the cube holds well enough). The rays replace the surroundings cube's reflection
+// (`coat_mirrored`) where they hit (`reflect_ray`): from the car most of what the bonnet mirrors is on screen just
+// above it, sharper than the cube, which the view sees at a grazing angle.
+const PAINT_UP: f32 = 0.3;
+// The paint's cone (gloss, roughness, stretch), about the coat's sharpness.
+const PAINT_CONE: vec3<f32> = vec3<f32>(0.01, 0.01, 2.0);
+// From the bonnet a ray at a few degrees over the road meets the trees on the horizon some hundreds of metres off.
+const PAINT_REACH: f32 = 5000.0;
+const PAINT_SELF: f32 = 2.5;
+// Whether the car's draws take the contact shading (`SUN_MASK`, `renderer::SunMask`): `painted` reads it too.
+override PAINT_CONTACT: bool = false;
+
+fn painted(v: VertexOut) -> Reflector {
+    var r = Reflector(v.world, vec3<f32>(0.0, 1.0, 0.0), 0.0, KIND_PAINT);
+    if (lit_class() != 1u || mode.fresnel.y * mode.fresnel.z <= 0.0 || car_role() != 0u || finished() || !day_on()
+        || !car_look()) {
+        return r;
+    }
+    let view = normalize(frame.eye.xyz - v.world);
+    var n = normalize(v.normal);
+    n = select(n, -n, dot(n, view) < 0.0);
+    if (n.y < PAINT_UP) {
+        return r;
+    }
+    let nv = max(dot(n, view), 1e-3);
+    let alpha = textureSampleLevel(texture0, texture_sampler, v.uv0, 0.0).a;
+    var clean = 1.0;
+    if (mode.fresnel.w != 0.0) {
+        let mud = textureSampleLevel(specular_texture, texture_sampler, v.uv0, 0.0);
+        let mask = select(mud.a, sqrt(mud.a), frame.wetness.w != 0.0);
+        clean = 1.0 - clamp(mask * frame.wetness.y, 0.0, 1.0) * (1.0 - frame.car_dirt.w);
+    }
+    let film = select(0.0, WET_FILM, frame.wind.z > 0.0);
+    let roughness = COAT_ROUGHNESS * (1.0 - film * (1.0 - WET_ROUGHNESS));
+    var visible = 1.0;
+    if (day_lit()) {
+        visible = body_occlusion(n, v.world);
+        if (PAINT_CONTACT) {
+            let contact = contact_at(vec2<i32>(on_screen(v.world).xy * vec2<f32>(textureDimensions(scene_depth))), v.world);
+            visible = combine_ao(visible, contact * contact);
+        }
+    }
+    let coat = min(environment_reflectance(nv, roughness) * alpha * clean * COAT_STRENGTH, 1.0);
+    r.normal = n;
+    r.weight = coat * mix(1.0, WET_SKY, film) * specular_occlusion(visible, nv, roughness);
+    return r;
+}
+
 // The cone (gloss, roughness, stretch) of a surface of `kind`.
 fn cone_of(kind: f32) -> vec3<f32> {
     let film = select(vec3<f32>(GLOSS.x, ROUGHNESS.x, STRETCH.x), TARMAC_CONE, kind == KIND_TARMAC);
-    return select(select(vec3<f32>(GLOSS.y, ROUGHNESS.y, STRETCH.y), film, kind < KIND_PUDDLE), PUDDLE_CONE, kind == KIND_PUDDLE);
+    let wet = select(select(vec3<f32>(GLOSS.y, ROUGHNESS.y, STRETCH.y), film, kind < KIND_PUDDLE), PUDDLE_CONE, kind == KIND_PUDDLE);
+    return select(wet, PAINT_CONE, kind == KIND_PAINT);
 }
 
 // The reflection at `r` and its weight, the mean of `SSR_RAYS` rays, `pixel` the traced target's pixel (its noise).
@@ -94,9 +155,11 @@ fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
     let n = r.normal;
     let weight = r.weight;
     let water = r.kind == KIND_WATER;
+    let paint = r.kind == KIND_PAINT;
     let still = f32(r.kind >= KIND_PUDDLE);
     let mirrored = reflect(-view, n);
-    if (weight <= 0.0 || mirrored.y <= 0.0) {
+    paint_rays = paint;
+    if (weight <= 0.0 || (mirrored.y <= 0.0 && !paint)) {
         return vec4<f32>(0.0);
     }
     var miss = vec4<f32>(0.0);
@@ -123,12 +186,25 @@ fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
         let micro = h.x * tx + h.y * ty + h.z * n;
         let ray = reflect(-view, micro);
         let found = march(r.world, ray, weight, miss, still, cone.x);
-        sum += vec4<f32>(found.rgb * found.a, found.a);
+        // The paint's misses are nothing (`miss` 0): its hit's colour is `found.rgb` over its trust, `found.a` over
+        // `weight`.
+        sum += vec4<f32>(found.rgb * select(found.a, weight, paint), found.a);
         reached += vec2<f32>(hit.x, 1.0) * hit.y;
     }
     hit_distance = reached.x / max(reached.y, 1e-6);
     sum /= f32(SSR_RAYS);
-    return vec4<f32>(sum.rgb / max(sum.a, 1e-4), sum.a);
+    let reflection = sum.rgb / max(sum.a, 1e-4);
+    if (paint && sum.a > 0.0) {
+        // The frame already holds the cube's reflection at the coat's share: laid over at `sum.a` (the coat times the
+        // rays' trust), the frame here plus the hits less the cube takes the cube's share out and the hits' in. At most
+        // what the frame holds is taken out (the fog, not known here, takes some of the cube's share).
+        let under = textureSampleLevel(scene_colour, reflection_sampler, on_screen(r.world).xy, 0.0).rgb;
+        let cube = graded(coat_mirrored(mirrored, COAT_ROUGHNESS));
+        let held = under / max(cube * sum.a, vec3<f32>(1e-6));
+        let seen = min(min(held.r, min(held.g, held.b)), 1.0);
+        return vec4<f32>(under + (reflection - cube) * seen, sum.a);
+    }
+    return vec4<f32>(reflection, sum.a);
 }
 
 // Split trace (`Detail::Ultra` above `ULTRA_FULL_HEIGHT` rows, `renderer::ScreenReflection`): the reflecting draws at
@@ -143,7 +219,7 @@ fn fs_surface(v: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     let r = reflector(v);
-    if (r.weight <= 0.0 || reflect(normalize(v.world - frame.eye.xyz), r.normal).y <= 0.0) {
+    if (r.weight <= 0.0 || (reflect(normalize(v.world - frame.eye.xyz), r.normal).y <= 0.0 && r.kind != KIND_PAINT)) {
         discard;
     }
     return vec4<f32>(r.normal.x, r.normal.z, r.kind, r.weight);
@@ -278,7 +354,8 @@ fn fs_resolve(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> 
     }
     var reflection = colour.rgb / max(colour.a, 1e-6);
     let travelled = reached.x / max(reached.y, 1e-6);
-    if (reached.y > 0.0 && travelled > 0.0 && travelled <= SSR_REACH) {
+    // The paint's reflection holds the frame under it (`reflect_ray`), which a brightness scale would scale too.
+    if (here.z != KIND_PAINT && reached.y > 0.0 && travelled > 0.0 && travelled <= SSR_REACH) {
         let uv = position.xy / vec2<f32>(textureDimensions(scene_depth));
         let q = frame.inverse_view_projection * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
         let world = q.xyz / q.w;
@@ -320,13 +397,14 @@ fn visible_normal(view: vec3<f32>, alpha: f32, u: vec2<f32>) -> vec3<f32> {
 // within the thickness behind it, else the ray passed behind something in front and goes on.
 fn march(world: vec3<f32>, ray: vec3<f32>, weight: f32, miss: vec4<f32>, still: f32, gloss: f32) -> vec4<f32> {
     hit = vec2<f32>(0.0);
-    if (ray.y <= 0.0) {
+    if (ray.y <= 0.0 && !paint_rays) {
         return miss;
     }
     let size = vec2<f32>(textureDimensions(scene_depth));
     let start = frame.view_projection * vec4<f32>(world, 1.0);
     let along = frame.view_projection * vec4<f32>(ray, 0.0);
-    var reach = SSR_REACH;
+    let most = select(SSR_REACH, PAINT_REACH, paint_rays);
+    var reach = most;
     if (along.w < 0.0) {
         reach = min(reach, (SSR_EYE_PLANE - start.w) / along.w);
     }
@@ -387,12 +465,12 @@ fn march(world: vec3<f32>, ray: vec3<f32>, weight: f32, miss: vec4<f32>, still: 
             let travelled = distance(at, world);
             let behind = distance(at, frame.eye.xyz) - scene_distance(uv, depth);
             let room = thickness + 0.02 * travelled;
-            if (depth > 0.0 && travelled > 0.05 && behind <= room) {
+            if (depth > 0.0 && travelled > select(0.05, PAINT_SELF, paint_rays) && behind <= room) {
                 let pixels = length(p.xy - o.xy);
                 let lod = clamp(log2(max(pixels * gloss, 1.0)), 0.0, f32(textureNumLevels(scene_colour) - 1u));
                 let colour = hit_light(textureSampleLevel(scene_colour, reflection_sampler, uv, lod).rgb);
                 let edge = smoothstep(0.0, select(0.15, FILM_EDGE, film), min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-                let fade = 1.0 - smoothstep(0.6, 1.0, travelled / SSR_REACH);
+                let fade = 1.0 - smoothstep(0.6, 1.0, travelled / most);
                 let trust = edge * fade * (1.0 - smoothstep(0.3 * room, room, max(behind, 0.0)));
                 hit = vec2<f32>(travelled, trust);
                 return vec4<f32>(mix(miss.rgb, colour, trust), mix(miss.a, weight, trust));

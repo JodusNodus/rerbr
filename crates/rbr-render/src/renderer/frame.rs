@@ -73,9 +73,6 @@ impl Renderer {
             (self.depth_size, self.output_size) = (size, output);
             self.drop_parked();
             self.depth_view = depth_view(&self.device, size);
-            if let Some(ssr) = &mut self.screen_reflection {
-                ssr.resize(&self.device, SCENE_FORMAT, size, &self.depth_view);
-            }
             // The temporal anti-aliasing upscales the frame drawn below the output's size into the post pass's scene.
             let scene = if self.taa.is_some() { output } else { size };
             self.post.resize(&self.device, scene, &self.depth_view);
@@ -90,6 +87,10 @@ impl Renderer {
                 crate::particle_target::ParticleTarget::new(&self.device, size, &self.depth_view, reduced)
             });
             self.sun_mask.resize(&self.device, &self.depth_view, size);
+            // After the mask: the paint's reflections read its contact shading.
+            if let Some(ssr) = &mut self.screen_reflection {
+                ssr.resize(&self.device, SCENE_FORMAT, size, &self.depth_view, self.sun_mask.contact());
+            }
             self.cloud_volume.resize(&self.device, &self.depth_view, size);
             if let (Some(taa), Some(motion)) = (&mut self.taa, &mut self.motion) {
                 motion.resize(&self.device, size);
