@@ -75,7 +75,7 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
     let (bark, leaves): (Vec<&ModelPart>, Vec<&ModelPart>) = full.iter().partition(|p| !is_foliage(p));
     let bark_points: Vec<V3> = bark.iter().flat_map(|p| p.positions.iter().map(|&q| metres(q))).collect();
     let all: Vec<V3> = leaves.iter().flat_map(|p| centroids(p)).map(metres).collect();
-    let kept: Vec<V3> = parts.iter().filter(|p| is_foliage(p)).flat_map(|p| centroids(p)).map(metres).collect();
+    let kept: Vec<V3> = parts.iter().filter(|p| is_foliage(p)).flat_map(centroids).map(metres).collect();
     if bark_points.is_empty() || all.is_empty() {
         return;
     }
@@ -165,40 +165,34 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
 mod tests {
     use super::*;
 
+    fn part(texels: [u8; 4], clear: bool, positions: Vec<V3>) -> ModelPart {
+        let mut rgba = texels.repeat(4);
+        if clear {
+            rgba[3] = 0;
+        }
+        let n = positions.len();
+        ModelPart {
+            texture: (2, 2, rgba),
+            normals: vec![[0., 1., 0.]; n],
+            uvs: vec![[0.5, 0.5]; n],
+            indices: (0..n as u16).collect(),
+            positions,
+        }
+    }
+
     #[test]
-    #[ignore = "reads the local tree cache"]
-    fn probe() {
-        let dir = std::path::Path::new(&std::env::var("HOME").unwrap()).join("rerbr-tracks/spa-chevron/cache/trees");
-        let name = &std::env::var("PROBE").unwrap();
-        let bytes = std::fs::read(dir.join(name)).unwrap();
-        let n = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
-        let stamp = String::from_utf8_lossy(&bytes[4..4 + n]).to_string();
-        let full = crate::treemodel::from_bytes(&stamp, &bytes).unwrap();
+    fn leaf_cards_grow_twigs_from_the_bark_and_a_part_with_nothing_to_hang_on_grows_none() {
+        let bark = part([90, 70, 50, 255], false, vec![[0., 0., 0.], [0.1, 0.5, 0.], [0., 0.5, 0.1]]);
+        let leaves = part([60, 120, 30, 255], true, vec![[0.8, 1., 0.], [0.9, 1., 0.1], [0.8, 0.9, 0.1]]);
+        let full = vec![bark.clone(), leaves];
         let mut parts = full.clone();
-        for p in &full {
-            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-            for v in &p.positions {
-                for k in 0..3 {
-                    lo[k] = lo[k].min(v[k]);
-                    hi[k] = hi[k].max(v[k]);
-                }
-            }
-            let (mut leaf, mut opaque) = (0, 0);
-            for t in p.texture.2.chunks_exact(4).filter(|t| t[3] != 0) {
-                opaque += 1;
-                leaf += usize::from(t[1] >= t[0] || (t[0].max(t[1]).max(t[2]) - t[0].min(t[1]).min(t[2])) as f32 > 0.4 * f32::from(t[0].max(t[1]).max(t[2])));
-            }
-            eprintln!("part {}x{} tris {} leafshare {:.2} {lo:?} {hi:?}", p.texture.0, p.texture.1, p.indices.len() / 3, leaf as f32 / opaque.max(1) as f32);
-        }
-        add(&mut parts, &full, 5.82, 12.6, 1., 1., 7.);
-        let p = parts.last().unwrap();
-        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for v in &p.positions {
-            for k in 0..3 {
-                lo[k] = lo[k].min(v[k]);
-                hi[k] = hi[k].max(v[k]);
-            }
-        }
-        eprintln!("twigs {} tris {lo:?} {hi:?}", p.indices.len() / 3);
+        add(&mut parts, &full, 6., 12., 1., 1., 1.);
+        let twigs = parts.last().unwrap();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(twigs.texture.0, TILE);
+        assert!(twigs.indices.len() > 100 && twigs.indices.iter().all(|&i| usize::from(i) < twigs.positions.len()));
+        let mut bare = vec![bark.clone()];
+        add(&mut bare, &[bark], 6., 12., 1., 1., 1.);
+        assert_eq!(bare.len(), 1);
     }
 }
