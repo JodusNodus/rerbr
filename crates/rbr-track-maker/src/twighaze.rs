@@ -8,11 +8,14 @@ use rbr_btb_writer::trees::ModelPart;
 
 type V3 = [f32; 3];
 
+/// Side (texels) of the twig part's flat texture: no bark atlas is this small, so the part is told apart (it is no trunk).
+pub const TILE: u32 = 4;
+
 /// Twig polylines at a `twigs` of 1: half end at a kept leaf card, half at a dropped one.
-const POLYLINES: f32 = 180.;
+const POLYLINES: f32 = 150.;
 /// Width (m) of a twig's base and its fork's base; the tips taper to half.
-const TWIG_WIDTH: f32 = 0.06;
-const FORK_WIDTH: f32 = 0.04;
+const TWIG_WIDTH: f32 = 0.05;
+const FORK_WIDTH: f32 = 0.03;
 /// Fork length against the polyline's, with its limits (m).
 const FORK_SHARE: f32 = 0.3;
 const FORK_LENGTH: (f32, f32) = (0.25, 0.9);
@@ -86,11 +89,18 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
     // Not a leaf to the grade ([`crate::treeset`]'s leafy): red above green.
     colour[1] = colour[1].min(colour[0].saturating_sub(2));
     let mut part = ModelPart {
-        texture: (2, 2, [colour[0], colour[1], colour[2], 255].repeat(4)),
+        texture: (TILE, TILE, [colour[0], colour[1], colour[2], 255].repeat((TILE * TILE) as usize)),
         positions: Vec::new(),
         normals: Vec::new(),
         uvs: Vec::new(),
         indices: Vec::new(),
+    };
+    // The trunk's axis through the crown's lowest card.
+    let axis = {
+        let low = all.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        let n = bark_points.len() as f32;
+        let c = bark_points.iter().fold([0f32; 2], |c, p| [c[0] + p[0] / n, c[1] + p[2] / n]);
+        [c[0], low, c[1]]
     };
     let rnd = |a: f64, b: f64| ((hash(a + salt, b) >> 24) & 0xFFFF) as f32 / 65_536.;
     let count = (POLYLINES * twigs).round() as usize;
@@ -117,24 +127,29 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
         let pool = if i % 2 == 0 && !kept.is_empty() { &kept } else { &all };
         let h = hash(i as f64 + salt, 0.5);
         let end = pool[(h >> 16) as usize % pool.len()];
+        // The limb's foot: the bark nearest the point half way from the card to the trunk's axis, so a twig is a branch
+        // through the crown, not a stub from the nearest shard.
+        let towards = [(end[0] + axis[0]) / 2., (end[1] + axis[1]) / 2., (end[2] + axis[2]) / 2.];
         let start = *bark_points
             .iter()
-            .min_by(|a, b| len(sub(**a, end)).total_cmp(&len(sub(**b, end))))
+            .min_by(|a, b| len(sub(**a, towards)).total_cmp(&len(sub(**b, towards))))
             .unwrap_or(&end);
         let reach = len(sub(end, start));
         if reach < MIN_REACH {
             continue;
         }
         let jitter = |k: f64| {
-            let r = |s: f64| (rnd(i as f64 + k, s) - 0.5) * 0.35 * reach;
+            let r = |s: f64| (rnd(i as f64 + k, s) - 0.5) * 0.22 * reach;
             [r(1.), r(2.) * 0.6, r(3.)]
         };
-        let mid = {
-            let j = jitter(0.1);
-            [0, 1, 2].map(|k| (start[k] + end[k]) / 2. + j[k])
+        let way = |t: f32, k: f64| {
+            let j = jitter(k);
+            [0, 1, 2].map(|c| start[c] + (end[c] - start[c]) * t + j[c])
         };
+        let (mid, near) = (way(0.5, 0.1), way(0.8, 0.7));
         ribbon(start, mid, TWIG_WIDTH * thick);
-        ribbon(mid, end, TWIG_WIDTH * thick * 0.7);
+        ribbon(mid, near, TWIG_WIDTH * thick * 0.75);
+        ribbon(near, end, TWIG_WIDTH * thick * 0.55);
         let fork = (reach * FORK_SHARE).clamp(FORK_LENGTH.0, FORK_LENGTH.1);
         for (f, from) in [(0., end), (1., end), (2., mid)] {
             let dir = unit([rnd(i as f64, f + 3.) - 0.5, rnd(i as f64, f + 4.) * 0.5 - 0.1, rnd(i as f64, f + 5.) - 0.5]);

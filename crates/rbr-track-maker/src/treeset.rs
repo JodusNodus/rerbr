@@ -574,7 +574,7 @@ pub(crate) fn leafy(t: &[u8]) -> bool {
 const OPEN_BARE_MAX: f64 = 12.;
 /// The leaves a tree-set half-leafed and bare entry keep, and the twigs the cards grow ([`thinned`]): the scans' own leaves
 /// hung in the air as specks around thin branches.
-const TS_HALF_KEEP: f32 = 0.55;
+const TS_HALF_KEEP: f32 = 0.7;
 const TS_BARE_KEEP: f32 = 0.12;
 
 /// Cell (unit-mesh space) a leaf triangle's clump is by: about a metre on a 8 m crown.
@@ -3146,7 +3146,7 @@ fn trunk_part(proto: &Prototype) -> Option<&shared::ModelPart> {
     proto
         .parts
         .iter()
-        .find(|p| p.texture.0 == 2 || p.texture.2.chunks_exact(4).all(|t| t[3] == 255))
+        .find(|p| p.texture.0 != crate::twighaze::TILE && (p.texture.0 == 2 || p.texture.2.chunks_exact(4).all(|t| t[3] == 255)))
 }
 
 /// The trunk's median triangle edge (m) at a size of 1: [`trunk_part`], scaled by the prototype's width and height.
