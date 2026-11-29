@@ -33,3 +33,4 @@ ureq = { version = "3", default-features = false, features = ["rustls"], optiona
 
 [dev-dependencies]
 rbr-formats = { path = "../rbr-formats" }
+rbr-ac-tracks = { path = "../rbr-ac-tracks" }
