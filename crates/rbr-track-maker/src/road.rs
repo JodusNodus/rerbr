@@ -207,11 +207,13 @@ pub struct Tune {
     pub contrast: f64,
     /// Repairs, cracks, damp blotches and the worn gravel edge ([`crate::roadwear`]; 0: none).
     pub wear: f64,
+    /// Which repairs and cracks the wear holds ([`crate::roadwear::VARIANTS`] of them).
+    pub variant: usize,
 }
 
 impl Default for Tune {
     fn default() -> Self {
-        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0. }
+        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0 }
     }
 }
 
@@ -262,7 +264,7 @@ pub fn texture_long_tuned(
     let joints: Vec<[f64; 3]> =
         (0..7).map(|i| [rnd(4, i, 0) * long as f64, (rnd(4, i, 1) - 0.5) * 0.05, 0.3 + 0.6 * rnd(4, i, 2)]).collect();
     let litter = f64::from(litter.clamp(0., 1.));
-    let wear = (tune.wear > 0.).then(crate::roadwear::Wear::generate);
+    let wear = (tune.wear > 0.).then(|| crate::roadwear::Wear::generate(tune.variant));
     let wet = smooth(0.3, 0.7, litter);
     let mut out = vec![0u8; (SIDE * SIDE * LONG * 4) as usize];
     for y in 0..SIDE * LONG {
@@ -474,9 +476,9 @@ pub fn damp_texture(level: usize) -> Vec<u8> {
 /// The road's normal map: procedural aggregate relief at the long texture's own size ([`SIDE`] x [`SIDE`] * [`LONG`],
 /// read 1:1 over it), `strength` scaling the slopes. Red and green are x and y (z rebuilt by the shader); shared by
 /// every road variant. A DXT1 `.dds` (no alpha).
-pub fn normal_texture(strength: f64, wear: f64) -> Vec<u8> {
+pub fn normal_texture(strength: f64, wear: f64, variant: usize) -> Vec<u8> {
     let (w, h) = (SIDE, SIDE * LONG);
-    let worn = (wear > 0.).then(crate::roadwear::Wear::generate);
+    let worn = (wear > 0.).then(|| crate::roadwear::Wear::generate(variant));
     let height = |x: i64, y: i64| {
         let (u, v) = (x as f64 / f64::from(w), y as f64 / f64::from(w));
         // Aggregate grain a few texels long, the same world scale both ways (v spans LONG widths).
@@ -558,7 +560,7 @@ mod tests {
 
     #[test]
     fn the_tune_defaults_reproduce_the_plain_texture() {
-        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0. });
+        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0 });
     }
 
     #[test]
@@ -599,7 +601,7 @@ mod tests {
             }
             assert!(part > clear, "level {level}: {part} partial against {clear} clear");
         }
-        let file = normal_texture(1., 1.);
+        let file = normal_texture(1., 1., 0);
         let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
         assert_eq!((w, h), (SIDE, SIDE * LONG));
         // Nearly flat on average (128, 128), with relief either way.

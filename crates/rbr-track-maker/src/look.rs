@@ -36,6 +36,8 @@ pub struct Section {
     pub to: f64,
     pub gain: f64,
     pub litter: f64,
+    /// The wear variant of the road texture (`None`: drawn from `from`, see [`crate::roadwear::variant_at`]).
+    pub road: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,7 +146,13 @@ impl Look {
         for v in json.get("sections").and_then(Value::as_array).into_iter().flatten() {
             let (from, to) = range(v)?;
             let gain = number(v, "gain").unwrap_or(1.).clamp(0.02, 2.);
-            look.sections.push(Section { from, to, gain, litter: number(v, "litter").unwrap_or(LITTER).clamp(0., 1.) });
+            look.sections.push(Section {
+                from,
+                to,
+                gain,
+                litter: number(v, "litter").unwrap_or(LITTER).clamp(0., 1.),
+                road: number(v, "road").map(|r| (r as usize).min(crate::roadwear::VARIANTS - 1)),
+            });
         }
         for v in json.get("markings").and_then(Value::as_array).into_iter().flatten() {
             let (from, to) = range(v)?;
@@ -190,17 +198,27 @@ impl Look {
         Ok(look)
     }
 
-    /// The material key at fitted arc `route`: the light gain in steps and the leaf level (an index in [`LITTER_LEVELS`]).
+    /// The material key at fitted arc `route`: the light gain in steps, and the texture: the leaf level (an index in
+    /// [`LITTER_LEVELS`]) with the wear variant (`surface.wear` above 0) times the levels over it.
     pub fn variant(&self, route: f64) -> (i32, usize) {
         let section = self.sections.iter().find(|s| (s.from..s.to).contains(&route));
         let (gain, litter) = section.map_or((1., LITTER), |s| (s.gain, s.litter));
         let level = usize::from(litter > (LITTER_LEVELS[0] + LITTER_LEVELS[1]) / 2.);
-        ((gain / GAIN_STEP).round() as i32, level)
+        let wear = match section {
+            Some(s) if self.surface.wear > 0. => s.road.unwrap_or_else(|| crate::roadwear::variant_at(s.from)),
+            _ => 0,
+        };
+        ((gain / GAIN_STEP).round() as i32, level + LITTER_LEVELS.len() * wear)
     }
 
     /// A key's light gain and leaf amount.
     pub fn values(key: (i32, usize)) -> (f64, f64) {
-        (f64::from(key.0) * GAIN_STEP, LITTER_LEVELS[key.1])
+        (f64::from(key.0) * GAIN_STEP, LITTER_LEVELS[key.1 % LITTER_LEVELS.len()])
+    }
+
+    /// A key's wear variant.
+    pub fn wear_variant(key: (i32, usize)) -> usize {
+        key.1 / LITTER_LEVELS.len()
     }
 
     /// Whether any damp-November detail is asked for (all absent: the road as before, byte for byte).

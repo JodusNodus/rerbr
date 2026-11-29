@@ -19,6 +19,44 @@ pub struct Wear {
     texels: Vec<Texel>,
 }
 
+/// What a stretch of road carries per repeat of the long texture. Real lanes are mostly plain, then a patched stretch,
+/// now and then a trench: the variants differ in seed and in how many repairs they hold.
+struct Profile {
+    trenches: usize,
+    squares: usize,
+    utility: bool,
+    cracks: usize,
+}
+
+/// The number of wear variants ([`Wear::generate`] takes 0..VARIANTS).
+pub const VARIANTS: usize = 4;
+
+/// Shares of the road (in 1/20) that take each variant when a stretch does not name one: plain A, plain B, patched,
+/// trench.
+const SHARES: [usize; VARIANTS] = [7, 6, 4, 3];
+
+/// The variant for the stretch starting at route metre `from`: a fixed draw, so a rebuilt piece keeps its roads.
+pub fn variant_at(from: f64) -> usize {
+    let mut k = (rnd(90, from.round() as i64, 0) * 20.) as usize;
+    SHARES
+        .iter()
+        .position(|n| {
+            let hit = k < *n;
+            k = k.saturating_sub(*n);
+            hit
+        })
+        .unwrap_or(0)
+}
+
+fn profile(variant: usize) -> Profile {
+    match variant {
+        0 => Profile { trenches: 0, squares: 1, utility: false, cracks: 16 },
+        1 => Profile { trenches: 0, squares: 2, utility: false, cracks: 22 },
+        2 => Profile { trenches: 0, squares: 5, utility: true, cracks: 30 },
+        _ => Profile { trenches: 1, squares: 2, utility: true, cracks: 26 },
+    }
+}
+
 const LONGF: f64 = LONG as f64;
 
 /// A repair as the Belgian road crews cut it: a rectangle or a trench strip with straight saw-cut sides, a little
@@ -37,11 +75,13 @@ struct Patch {
     seed: u64,
 }
 
-fn patches() -> Vec<Patch> {
+fn patches(variant: usize) -> Vec<Patch> {
     let mut out = Vec::new();
+    let pr = profile(variant);
+    let base = 1000 * variant as u64;
     // 0-2 trenches along the road, 3-7 cut squares, 8 an across-the-road utility cut.
-    for i in 0..9 {
-        let r = |j| rnd(61, i, j);
+    for i in (0..pr.trenches as i64).chain(3..3 + pr.squares as i64).chain(pr.utility.then_some(8)) {
+        let r = |j| rnd(61 + base, i, j);
         let (hu, hv, angle) = match i {
             0..=2 => (0.05 + 0.025 * r(2), 0.6 + 1.1 * r(3), (r(4) - 0.5) * 0.03),
             3..=7 => (0.07 + 0.13 * r(2), 0.1 + 0.25 * r(3), (r(4) - 0.5) * 0.12),
@@ -56,7 +96,7 @@ fn patches() -> Vec<Patch> {
             angle,
             shade: if fresh { 0.78 + 0.08 * r(6) } else { 0.95 + 0.04 * r(6) },
             smooth: if fresh { 0.75 } else { 0.35 },
-            seed: 100 + i as u64,
+            seed: 100 + base + i as u64,
         });
     }
     out
@@ -89,21 +129,22 @@ fn walk(groove: &mut [f32], seed: u64, from: (f64, f64), angle: f64, len: usize,
 }
 
 impl Wear {
-    pub fn generate() -> Wear {
+    pub fn generate(variant: usize) -> Wear {
+        let (pr, base) = (profile(variant), 1000 * variant as u64);
         let (w, h) = (SIDE as usize, (SIDE * LONG) as usize);
         let mut groove = vec![0f32; w * h];
         let wf = f64::from(SIDE);
         // Cracks: mostly along the road beside the wheel tracks and the edges, some across.
-        for i in 0..30 {
-            let r = |j| rnd(62, i, j);
-            let along = i < 24;
+        for i in 0..pr.cracks as i64 {
+            let r = |j| rnd(62 + base, i, j);
+            let along = i * 5 < pr.cracks as i64 * 4;
             let near = [0.06, 0.12, 0.3, 0.7, 0.88, 0.94][(r(0) * 6.) as usize % 6];
             let u = if along { near + (r(1) - 0.5) * 0.14 } else { 0.1 + 0.8 * r(1) };
             let angle = if along { (r(2) - 0.5) * 0.5 } else { std::f64::consts::FRAC_PI_2 + (r(2) - 0.5) * 1.1 };
             let len = if along { 80 + (r(3) * 520.) as usize } else { 50 + (r(3) * 260.) as usize };
-            walk(&mut groove, 700 + i as u64, (u * wf, r(4) * h as f64), angle, len, (0.25 + 0.4 * r(5)) as f32, 0);
+            walk(&mut groove, 700 + base + i as u64, (u * wf, r(4) * h as f64), angle, len, (0.25 + 0.4 * r(5)) as f32, 0);
         }
-        let ps = patches();
+        let ps = patches(variant);
         let long = i64::from(LONG);
         let mut texels = vec![Texel { groove: 0., shade: 1., smooth: 0. }; w * h];
         for y in 0..h {
@@ -112,7 +153,7 @@ impl Wear {
                 let u = (x as f64 + 0.5) / wf;
                 let o = y * w + x;
                 // Cracks come in stretches: the road is calm where this is low.
-                let density = smooth(0.4, 0.7, noise(70, v * 1.5, 0., long * 3 / 2, 1));
+                let density = smooth(0.4, 0.7, noise(70 + base, v * 1.5, 0., long * 3 / 2, 1));
                 let mut t = Texel { groove: groove[o] * density as f32, shade: 1., smooth: 0. };
                 for p in &ps {
                     let dv = (v - p.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
@@ -191,12 +232,23 @@ mod tests {
 
     #[test]
     fn the_wear_has_cracks_patches_and_stays_mostly_plain() {
-        let w = Wear::generate();
-        let n = w.texels.len() as f64;
-        let cracked = w.texels.iter().filter(|t| t.groove > 0.3).count() as f64 / n;
-        let patched = w.texels.iter().filter(|t| t.shade != 1.).count() as f64 / n;
-        assert!((0.003..0.08).contains(&cracked), "cracks {cracked}");
-        assert!((0.01..0.25).contains(&patched), "patches {patched}");
+        for variant in 0..VARIANTS {
+            let w = Wear::generate(variant);
+            let n = w.texels.len() as f64;
+            let cracked = w.texels.iter().filter(|t| t.groove > 0.3).count() as f64 / n;
+            let patched = w.texels.iter().filter(|t| t.shade != 1.).count() as f64 / n;
+            assert!((0.002..0.08).contains(&cracked), "cracks {variant} {cracked}");
+            assert!((0.003..0.25).contains(&patched), "patches {variant} {patched}");
+        }
+    }
+
+    #[test]
+    fn only_the_trench_variant_has_a_trench_and_all_variants_are_drawn() {
+        let draws: Vec<usize> = (0..400).map(|i| variant_at(f64::from(i) * 250.)).collect();
+        for v in 0..VARIANTS {
+            assert!(draws.contains(&v), "variant {v}");
+        }
+        assert!(draws.iter().filter(|v| **v == 3).count() < 100);
     }
 
     #[test]

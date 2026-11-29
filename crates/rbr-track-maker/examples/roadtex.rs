@@ -5,7 +5,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let litter: f32 = a.get(3).and_then(|v| v.parse().ok()).unwrap_or(0.1);
     let wear: f64 = a.get(4).and_then(|v| v.parse().ok()).unwrap_or(1.);
-    let tune = Tune { tracks: 0.9, leaves: 0.35, grain: 0.75, contrast: 0.8, wear };
+    let tune = Tune { tracks: 0.9, leaves: 0.35, grain: 0.75, contrast: 0.8, wear, variant: std::env::var("VARIANT").ok().and_then(|v| v.parse().ok()).unwrap_or(0) };
     let dds = texture_long_tuned(std::path::Path::new(&a[1]), [0.33, 0.33, 0.34], litter, false, &tune).unwrap();
     let (w, h, rgba) = rbr_btb_writer::textures::decode(&dds).unwrap();
     let rows = (h / 4) as usize; // the first two widths

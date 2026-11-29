@@ -2135,6 +2135,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 grain: l.surface.grain,
                 contrast: l.surface.contrast,
                 wear: l.surface.wear,
+                variant: 0,
             };
                         (
                             road::texture_long_tuned(
@@ -2173,20 +2174,27 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 grain: l.surface.grain,
                 contrast: l.surface.contrast,
                 wear: l.surface.wear,
+                variant: 0,
             };
-        // The normal map (shared by every variant) and the dry sheen, both absent by default.
-        let normal_tex = if l.finish.normal > 0. {
-            Some(bank.put(road::normal_texture(l.finish.normal, l.surface.wear), "dds")?)
-        } else {
-            None
-        };
+        // The normal maps (one per wear variant) and the dry sheen, both absent by default.
+        let mut normals = HashMap::<usize, Option<String>>::new();
         let sheen = l.finish.sheen.map(|s| s as f32);
         let mut by_level = HashMap::<usize, String>::new();
         for (k, key) in variants.keys().enumerate() {
             let (gain, litter) = look::Look::values(*key);
+            let wear = look::Look::wear_variant(*key);
             if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
+                let tune = road::Tune { variant: wear, ..tune };
                 slot.insert(bank.put(road::texture_long_tuned(dir, target, litter as f32, edged, &tune)?, "dds")?);
             }
+            if let std::collections::hash_map::Entry::Vacant(slot) = normals.entry(wear) {
+                slot.insert(if l.finish.normal > 0. {
+                    Some(bank.put(road::normal_texture(l.finish.normal, l.surface.wear, wear), "dds")?)
+                } else {
+                    None
+                });
+            }
+            let normal_tex = normals[&wear].clone();
             let name = format!("tm\\r{k}");
             let light = materials::Extras {
                 light: Some([gain as f32; 2]),
