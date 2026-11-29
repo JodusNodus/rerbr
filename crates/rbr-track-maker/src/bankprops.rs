@@ -43,10 +43,10 @@ const SEGMENTS: usize = 4;
 const EMERGE: f64 = 0.8;
 /// The pictures (see [`texture`]): the base colours (sRGB, dark: the renderer lifts them) of root, branch and log bark,
 /// the cut end, stone and moss. The bark's rows run to [`BARK_V`] of the picture, the cut end's picture from [`CUT_V`].
-const BARK: [[f64; 3]; 3] = [[15., 14., 10.], [15., 13., 10.], [14., 12., 10.]];
+const BARK: [[f64; 3]; 3] = [[15., 14., 10.], [15., 13., 10.], [17., 15., 12.]];
 const CUT: [f64; 3] = [8., 6., 4.];
-const STONE: [f64; 3] = [17., 17., 14.];
-const MOSS: [f64; 3] = [9., 12., 5.];
+const STONE: [f64; 3] = [18., 17., 14.];
+const MOSS: [f64; 3] = [13., 15., 9.];
 const BARK_V: f32 = 0.75;
 const CUT_V: f64 = 0.75;
 const CUT_CENTRE: [f32; 2] = [0.5, 0.875];
@@ -520,7 +520,7 @@ fn texture(kind: usize) -> Image {
                     // Stone: dark grey with lichen speckle and moss in patches (tileable by wrapping the lattice).
                     let (x, y) = (u * 8., v * 8.);
                     let grain = 0.7 + 0.6 * noise(x * 3., y * 3., 5);
-                    let moss = ((noise(x, y, 6) - 0.5) * 3.5 + 0.5).clamp(0., 1.);
+                    let moss = ((noise(x, y, 6) - 0.5) * 3.5 + 0.5).clamp(0., 1.) * 0.65;
                     let grey = [STONE[0] * grain, STONE[1] * grain, STONE[2] * grain];
                     [0, 1, 2].map(|q| grey[q] * (1. - moss) + MOSS[q] * (0.8 + 0.4 * grain) * moss)
                 }
