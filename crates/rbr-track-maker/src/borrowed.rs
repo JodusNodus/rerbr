@@ -8,7 +8,7 @@
 //!   "tree_roles": {"shrub": [{"path": "comb/shrubs/shrub_a", ...}]},
 //!   "assets": [{"use": "ground|grass_atlas|trees", "path": "comb/ground", "source_stage": ..., "source_file": ...}]}`.
 //! - `ground` is a folder of slot folders (`mud_grass`, `leaf_litter`, `rock_schist`, ...), read before the surf packs.
-//! - `grass_atlas` is a DXT5 atlas in the layout of `meadow::atlas` (8 x 2 cells), drawn in its place.
+//! - `grass_atlas` is a DXT5 `.dds` or a `.png` atlas in the layout of `meadow::atlas` (8 x 2 cells), drawn in its place.
 //! - `tree_roles` replace those roles of the stage's tree-set manifest (entries as there, paths relative to the set).
 //! Each `assets` path holds a `SOURCE.json` with `"borrowed": true`; a build without the option never reads any of it.
 use serde_json::{json, Value};
@@ -63,7 +63,13 @@ impl Set {
     pub fn grass_atlas(&self) -> Result<Option<Vec<u8>>, String> {
         let Some(path) = self.json["grass_atlas"].as_str() else { return Ok(None) };
         let file = self.dir.join(path);
-        std::fs::read(&file).map(Some).map_err(|e| format!("{}: {e}", file.display()))
+        let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        if file.extension().is_some_and(|e| e == "png") {
+            // A PNG atlas goes through the writer's own DXT5 encoder, like the stage's atlas.
+            let (w, h, rgba) = rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+            return Ok(Some(rbr_btb_writer::textures::encode(true, w, h, rgba)));
+        }
+        Ok(Some(bytes))
     }
 
     /// A copy of the tree-set manifest `base` with this set's roles in place of its own, written under `cache`; its
