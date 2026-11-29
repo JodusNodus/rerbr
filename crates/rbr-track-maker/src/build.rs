@@ -70,7 +70,7 @@ const CAUSEWAY: f64 = 0.02;
 const BLOCKED_DROP: f64 = 8.;
 
 /// The ground's colour by ring (near ground, vista, far ring): the tile's side and the metres per pixel.
-fn rings(near: f64) -> [(f64, f64); 3] {
+pub(crate) fn rings(near: f64) -> [(f64, f64); 3] {
     [(SCENERY_CELL, near), (SCENERY_CELL * 4., 4.), (SCENERY_CELL * 16., 16.)]
 }
 const RING_LETTER: [char; 3] = ['n', 'v', 'f'];
@@ -245,6 +245,9 @@ pub struct Input<'a> {
     /// Draw trees by distance ([`crate::treeset`]'s `ROADSIDE_BAND`, `MESH_FULL`, `MESH_REDUCED`; `--near-mesh`); else the writer's
     /// default range.
     pub near_mesh: bool,
+    /// Far woods and tree lines over the vista and far ring ([`crate::fartrees`]; `--far-trees`, needs `trees`, `ground_image`
+    /// and a vista): drawn only, written after the collision, so nothing else changes.
+    pub far_trees: bool,
 }
 
 impl<'a> Input<'a> {
@@ -824,12 +827,12 @@ const FAR_RISE: f64 = 200.;
 const EARTH_RADIUS: f64 = 6_371_000.;
 
 /// Metres the earth's surface lies under the tangent plane at `d` metres.
-fn curvature(d: f64) -> f64 {
+pub(crate) fn curvature(d: f64) -> f64 {
     d * d / (2. * EARTH_RADIUS)
 }
 
 /// Points along `line` every 16 m, for distances to it.
-fn line_samples(line: &Line) -> Vec<[f64; 2]> {
+pub(crate) fn line_samples(line: &Line) -> Vec<[f64; 2]> {
     (0..=(line.length() / 16.).ceil() as usize)
         .map(|k| {
             let p = line.sample((k as f64 * 16.).min(line.length())).0;
@@ -838,7 +841,7 @@ fn line_samples(line: &Line) -> Vec<[f64; 2]> {
         .collect()
 }
 
-fn distance_to(samples: &[[f64; 2]], x: f64, y: f64) -> f64 {
+pub(crate) fn distance_to(samples: &[[f64; 2]], x: f64, y: f64) -> f64 {
     samples.iter().map(|p| (p[0] - x).hypot(p[1] - y)).fold(f64::MAX, f64::min)
 }
 
@@ -945,7 +948,7 @@ fn tile_square(ring: usize, near: f64, cell: (i64, i64)) -> [f64; 4] {
     [cell.0 as f64 * size, cell.1 as f64 * size, (cell.0 + 1) as f64 * size, (cell.1 + 1) as f64 * size]
 }
 
-fn image_rect(ring: usize, near: f64) -> (f64, f64) {
+pub(crate) fn image_rect(ring: usize, near: f64) -> (f64, f64) {
     let (tile, per_pixel) = rings(near)[ring];
     let margin = f64::from(IMAGE_MARGIN) * per_pixel;
     (tile + 2. * margin, margin)
@@ -3060,6 +3063,26 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
 
     let (collision_triangles, ids, maps) =
         collision_meshes(&collision, origin, &mut objects, &mut bank, &mut sections, &mut names, surfaces::weathers)?;
+    // Far woods and tree lines, drawn only, after everything that is collision so no other name or number moves.
+    if let (true, Some((placements, models)), Some(far), Some((image, _))) =
+        (input.far_trees, input.trees, input.far_ground, input.ground_image)
+    {
+        let scene = crate::fartrees::Scene {
+            line: &line,
+            origin,
+            placements,
+            models,
+            far,
+            curve: curvature,
+            image,
+            near_per_pixel: options.near_per_pixel,
+            reach: options.vista_half_width,
+        };
+        let (placed, triangles) =
+            crate::fartrees::write(&scene, control, &mut (&mut objects, &mut bank, &mut sections, &mut names))?;
+        drawn_triangles += triangles;
+        control.say(&format!("far trees: {placed} placed, {triangles} triangles"));
+    }
     // The grade's look-up table last, so the other textures keep their names with or without it.
     let grade = input.air.as_ref().and_then(|a| a.grade.as_ref()).map(|g| grade_texture(&mut bank, g)).transpose()?;
     let textures = bank.count;
@@ -3437,6 +3460,7 @@ mod tests {
             country: Some("BE"),
             place: Some([50.4, 5.75]),
             near_mesh: false,
+            far_trees: false,
         }
     }
 
