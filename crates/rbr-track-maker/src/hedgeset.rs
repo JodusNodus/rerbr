@@ -17,8 +17,8 @@ use std::path::Path;
 pub const GRADE: [f32; 3] = crate::species::GRADE_BROADLEAF;
 /// The privet's gain: its atlas is a muted dark green, the stage's light wants a mid green.
 /// How much of the leaf light-and-dark a trimmed section (and the privet) keeps ([`treeset::flattened`]): the clipped wall reads evenly green, not camouflaged.
-const TRIMMED_CONTRAST: f32 = 0.5;
-const PRIVET_GRADE: [f32; 3] = [0.7, 0.78, 0.55];
+const TRIMMED_CONTRAST: f32 = 0.6;
+const PRIVET_GRADE: [f32; 3] = [0.4, 0.5, 0.3];
 /// Side of the section's card picture, texels.
 const CARD: u32 = 512;
 const SUPERSAMPLE: u32 = 2;
@@ -133,6 +133,8 @@ const SIDE: f64 = 2.1;
 const LINE_SHARE: f64 = 0.8;
 /// The most a row's section is scaled up (its depth grows with it: 1.9 m high sections are 1.4 m deep).
 const MAX_SIZE: f64 = 1.5;
+/// The least a row's section is scaled (a 2 m section drawn at 1.5 m): the LiDAR under-reads thin hedges (1.1 m at Chevron s 5300, a trimmed 1.6 m hedge in the video), and a smaller one shows the fence and verge under it.
+const MIN_SIZE: f64 = 0.75;
 
 /// Hedges found in `points`: the chains of points a [`LINK`] m apart, longest path of each (a bend follows), smoothed, kept
 /// when long and thin enough. Blobs (scrub, a wood's edge) are not rows and stay points.
@@ -465,7 +467,7 @@ impl HedgeSet {
             let step = if remaining < section.length * 1.5 { remaining } else { section.length };
             let (centre, heading) = at(s + step / 2.);
             if let Some(z) = ground(centre[0], centre[1]) {
-                let size = (height_at(s + step / 2.) / section.height).clamp(0.5, MAX_SIZE);
+                let size = (height_at(s + step / 2.) / section.height).clamp(MIN_SIZE, MAX_SIZE);
                 let position = [centre[0], centre[1], z];
                 let model = if near(position) { &section.key } else { &section.cards };
                 out.push(Placed { model, position, size, width: step / (section.length * size), angle: -heading });
