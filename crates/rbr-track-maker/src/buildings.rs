@@ -1140,6 +1140,10 @@ fn mesh(
                         // The house door gets the style's surround too.
                         parts.insert(0, (half + SURROUND, tall + 2. * SURROUND, -SURROUND, sw));
                     }
+                    if det.is_some() && !ground_door && surround_sw.is_none() {
+                        // The reveal: the opening's shadow on the wall (top and sides, 9 cm), so the frame reads as set back.
+                        parts.insert(0, (half + 0.09, tall + 0.14, -0.05, SWATCH_GATE));
+                    }
                     for (half, height, lift, swatch_uv) in parts {
                         // With detail a ground door clears the base course.
                         let off = if ground_door && det.is_some() { 0.05 } else { 0.03 } + lift * 0.1;
@@ -1242,7 +1246,10 @@ fn mesh(
     }
     if apron {
         // A paved strip round the house, following the ground (drawn only).
-        let outer = offset_ring(ring, APRON.0);
+        // Two bands: worn paving, then a darker gravel fringe that melts into the ground.
+        let mid = offset_ring(ring, APRON.0);
+        let far = offset_ring(ring, APRON.0 + APRON_FRINGE);
+        for (inner, outer, swatch_i, lift) in [(ring, &mid, SWATCH_PAVING, APRON.1), (&mid[..], &far, SWATCH_BASE_STONE, APRON.1 - 0.015)] {
         for i in 0..n {
             let j = (i + 1) % n;
             let len = (ring[j][0] - ring[i][0]).hypot(ring[j][1] - ring[i][1]);
@@ -1250,14 +1257,15 @@ fn mesh(
             let lerp = |p: V, q: V, t: f64| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
             for k in 0..steps {
                 let (t0, t1) = (k as f64 / steps as f64, (k + 1) as f64 / steps as f64);
-                let pts = [lerp(ring[i], ring[j], t0), lerp(outer[i], outer[j], t0), lerp(outer[i], outer[j], t1), lerp(ring[i], ring[j], t1)];
-                let q: Option<Vec<P>> = pts.iter().map(|p| ground(p[0], p[1]).map(|g| [p[0], p[1], g + APRON.1])).collect();
+                let pts = [lerp(inner[i], inner[j], t0), lerp(outer[i], outer[j], t0), lerp(outer[i], outer[j], t1), lerp(inner[i], inner[j], t1)];
+                let q: Option<Vec<P>> = pts.iter().map(|p| ground(p[0], p[1]).map(|g| [p[0], p[1], g + lift])).collect();
                 let Some(q) = q else { continue };
                 let q = [q[0], q[1], q[2], q[3]];
                 let uv = q.map(|p| [p[0] as f32, p[1] as f32]);
-                windows.extend(quad(q, [swatch(SWATCH_PAVING); 4], [0., 0., 1.], None));
+                windows.extend(quad(q, [swatch(swatch_i); 4], [0., 0., 1.], None));
                 window_layers.extend(quad_layers(q, uv, [0., 0., 1.], Surface::Stone));
             }
+        }
         }
     }
     if gate {
@@ -1430,6 +1438,8 @@ const SWATCH_PAVING: usize = 255;
 const BASE_COURSE: (f64, f64) = (0.65, 0.025);
 /// The paved apron round a house, metres wide, and its lift over the ground.
 const APRON: (f64, f64) = (0.9, 0.03);
+/// The darker gravel fringe outside the apron, metres wide.
+const APRON_FRINGE: f64 = 0.6;
 /// Gutter and downpipe: gutter drop under the eave, projection from the wall, downpipe width.
 const GUTTER: (f64, f64) = (0.12, 0.13);
 const PIPE: f64 = 0.09;
@@ -1574,7 +1584,7 @@ fn swatch(i: usize) -> [f32; 2] {
 
 /// The detail swatches' colours: red-brick surrounds, green ground-floor shutters on brick and render houses,
 /// red-brown ones on red-surround stone houses (muted: the render roughly doubles the albedo under our light).
-const DETAIL_SWATCHES: [(usize, [u8; 3]); 14] = [
+const DETAIL_SWATCHES: [(usize, [u8; 3]); 15] = [
     // Schist walls: the warm cast out (the grade turned their light mortar pink-mauve), green-grey instead.
     (WALL_BASE + 3, [58, 57, 53]),
     (WALL_BASE + 7, [61, 59, 55]),
@@ -1587,10 +1597,12 @@ const DETAIL_SWATCHES: [(usize, [u8; 3]); 14] = [
     (SHED_BASE + 5, [64, 68, 60]),
     (SWATCH_BASE_STONE, [46, 44, 40]),
     (SWATCH_BASE_CONCRETE, [84, 82, 76]),
-    (SWATCH_PAVING, [70, 68, 62]),
+    (SWATCH_PAVING, [50, 48, 43]),
     (SWATCH_SURROUND_RED, [96, 50, 38]),
     (SWATCH_SHUTTER_GREEN, [64, 74, 60]),
     (SWATCH_SHUTTER_RED, [110, 56, 44]),
+    // Window glass: darker, with a cold sky tint.
+    (SWATCH_GLASS, [30, 38, 50]),
 ];
 
 /// The palette image with the `--building-detail` swatches filled in (over `extra`); without the flag the build
