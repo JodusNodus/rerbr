@@ -186,8 +186,8 @@ const GRAVEL: [f32; 3] = [1.06, 1.0, 0.88];
 /// video's luma. Luminance `l` becomes `a + b l` (never under `FLOOR`, never above `l`): grass green by [`DARK_GREEN`], every
 /// other pixel (stubble, shoulders, yards, field margins: the grey-beige that passed the classes above) by [`DARK_OTHER`],
 /// by how green it is. The blue is cut by [`BLUE`] (a dark albedo under the renderer's grey ambient reads blue).
-const DARK_GREEN: (f32, f32) = (12., 0.62);
-const DARK_OTHER: (f32, f32) = (10., 0.32);
+const DARK_GREEN: (f32, f32) = (16., 0.85);
+const DARK_OTHER: (f32, f32) = (16., 0.55);
 const DARK_FLOOR: f32 = 24.;
 const BLUE: f32 = 0.9;
 
@@ -443,8 +443,8 @@ mod tests {
         // ground; a mid grey is darker still in proportion.
         let mut pale = [188u8, 188, 187, 255, 120, 120, 118, 255];
         november(&mut pale);
-        assert!((30..64).contains(&pale[0]) && pale[0] > pale[2], "{:?}", &pale[..3]);
-        assert!((24..56).contains(&pale[4]), "{:?}", &pale[4..7]);
+        assert!((30..96).contains(&pale[0]) && pale[0] > pale[2], "{:?}", &pale[..3]);
+        assert!((24..76).contains(&pale[4]), "{:?}", &pale[4..7]);
         let mut dark = [60u8, 60, 60, 255];
         november(&mut dark);
         assert!(dark[0] < 60 && dark[0] == dark[1] && dark[2] < dark[1], "{:?}", &dark[..3]);
@@ -454,7 +454,7 @@ mod tests {
         // Grey-beige stubble (150/140/125) goes darker than green grass of the same luma.
         let mut stubble = [150u8, 140, 125, 255, 105, 135, 90, 255];
         november(&mut stubble);
-        assert!(stubble[1] < 80 && stubble[1] < stubble[5] + 2, "{:?} {:?}", &stubble[..3], &stubble[4..7]);
+        assert!(stubble[1] < 100 && stubble[1] < stubble[5] + 2, "{:?} {:?}", &stubble[..3], &stubble[4..7]);
     }
 
     #[test]

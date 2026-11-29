@@ -59,7 +59,7 @@ const STRAW: Palette = &[
 const WEED: Palette = &[([34., 46., 26.], [72., 92., 44.]), ([40., 50., 28.], [84., 98., 48.])];
 
 /// The video's verge is dull and dark under cloud: the palettes' gain.
-const GAIN: f32 = 0.42;
+const GAIN: f32 = 0.58;
 /// The strips' blades against [`GAIN`] (0.186 in all, as before: more or paler strips read as hard-edged boards).
 const STRIP_GAIN: f32 = 0.443;
 

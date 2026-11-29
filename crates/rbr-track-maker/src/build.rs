@@ -651,7 +651,7 @@ impl<'a> Roadside<'a> {
 const ROAD_VARIANT: usize = 10;
 /// The road's albedo on top of [`road::DAMP`]: the darker near ground (`ortho` near grade) raised the exposure and the road
 /// read 1.46x the video's luma (1.26 before). Road luma ratio over compare-10 (49 frames): median 1.04, IQR 0.94-1.16 (0.7: 1.14).
-const ROAD_GAIN: f32 = 0.62;
+const ROAD_GAIN: f32 = 0.76;
 const ROAD_PAINT: usize = 9;
 /// The dirt aprons' materials, one per mouth (its own baked fan), and the damp patches' (one per strength and gain).
 const DIRT_VARIANT: usize = 300;

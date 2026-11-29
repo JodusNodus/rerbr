@@ -187,7 +187,7 @@ const BLADES: [([f32; 3], f32); 5] = [
 
 /// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
 /// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
-const TONE: f32 = 0.5;
+const TONE: f32 = 0.7;
 
 /// Supersampling of the cell's picture.
 const SUPER: usize = 3;
