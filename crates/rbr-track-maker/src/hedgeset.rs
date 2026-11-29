@@ -17,7 +17,7 @@ use std::path::Path;
 pub const GRADE: [f32; 3] = crate::species::GRADE_BROADLEAF;
 /// The privet's gain: its atlas is a muted dark green, the stage's light wants a mid green.
 /// How much of the leaf light-and-dark a trimmed section (and the privet) keeps ([`treeset::flattened`]): the clipped wall reads evenly green, not camouflaged.
-const TRIMMED_CONTRAST: f32 = 0.6;
+const TRIMMED_CONTRAST: f32 = 0.8;
 const PRIVET_GRADE: [f32; 3] = [0.4, 0.5, 0.3];
 /// Side of the section's card picture, texels.
 const CARD: u32 = 512;
@@ -123,6 +123,10 @@ pub struct Row {
     pub neat: bool,
     pub used: Vec<usize>,
 }
+
+/// A section is drawn this much longer than its stretch (neighbours overlap) and its height varies by this share.
+const OVERLAP: f64 = 1.12;
+const OVERLAP_JITTER: f64 = 0.06;
 
 /// Points this close (m) belong to one hedge: a row's shrubs stand a metre to the 2 m grid apart.
 const LINK: f64 = 2.3;
@@ -467,10 +471,15 @@ impl HedgeSet {
             let step = if remaining < section.length * 1.5 { remaining } else { section.length };
             let (centre, heading) = at(s + step / 2.);
             if let Some(z) = ground(centre[0], centre[1]) {
-                let size = (height_at(s + step / 2.) / section.height).clamp(MIN_SIZE, MAX_SIZE);
+                // A clipped top is never dead level: each section differs a few percent in height. Each reaches past its
+                // stretch so neighbours overlap and no seam shows between them.
+                let own = ((hash(centre[0], centre[1]) >> 24) & 0xFFFF) as f64 / 65_536.;
+                let size = (height_at(s + step / 2.) / section.height * (1. + OVERLAP_JITTER * (own - 0.5) * 2.))
+                    .clamp(MIN_SIZE, MAX_SIZE);
                 let position = [centre[0], centre[1], z];
                 let model = if near(position) { &section.key } else { &section.cards };
-                out.push(Placed { model, position, size, width: step / (section.length * size), angle: -heading });
+                let width = step * OVERLAP / (section.length * size);
+                out.push(Placed { model, position, size, width, angle: -heading });
             }
             s += step;
             index += 1;
@@ -508,8 +517,9 @@ mod tests {
         let line = [[0., 0.], [0., 12.3]];
         let placed = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| true);
         assert!(placed.len() >= 2);
-        // Each card's length is its step, the steps cover the line, the heading runs north (x east, y north).
-        let covered: f64 = placed.iter().map(|p| p.width * set.sections.iter().find(|s| s.key == p.model).unwrap().length).sum();
+        // Each card's length is its step (overlapped), the steps cover the line, the heading runs north (x east, y north).
+        let covered: f64 =
+            placed.iter().map(|p| p.width * p.size * set.sections.iter().find(|s| s.key == p.model).unwrap().length / OVERLAP).sum();
         assert!((covered - 12.3).abs() < 1e-6, "{covered}");
         assert!(placed.iter().all(|p| (p.angle + std::f64::consts::FRAC_PI_2).abs() < 1e-9 && p.position[0] == 0.));
         assert!(placed.windows(2).all(|w| w[1].position[1] > w[0].position[1]));

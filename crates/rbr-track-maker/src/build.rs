@@ -1926,6 +1926,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         Some(out)
     };
     let (road_open, ground_open, coarse_open) = (open(&road), open(&ground), open(&coarse));
+    let cracks = crate::cracks::fill(ground_open.as_deref().unwrap_or(&ground));
+    control.say(&format!("ground cracks: {} drawn-only filler triangles", cracks.len()));
     // The ribbon of a road look is split by section into its variants' materials (ROAD_VARIANT + index), the paint apart.
     let mut variants = BTreeMap::<(i32, usize), Vec<Triangle>>::new();
     for (i, chunk) in ribbon.chunks(per_section).enumerate().filter(|_| look.is_some()) {
@@ -1967,6 +1969,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (ROAD_PAINT, 0, marks.iter()),
         (1, 0, road_open.as_deref().unwrap_or(&road).iter()),
         (1, 0, ground_open.as_deref().unwrap_or(&ground).iter()),
+        (1, 0, cracks.iter()),
         (1, 0, coarse_open.as_deref().unwrap_or(&coarse).iter()),
         (2, 0, deck_drawn.iter()),
         (1, 1, vista.iter()),

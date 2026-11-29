@@ -28,6 +28,7 @@ pub mod build;
 pub mod buildings;
 pub mod cli;
 pub mod cover;
+pub mod cracks;
 pub mod deck;
 pub mod dem;
 pub mod detail;
