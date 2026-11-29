@@ -88,7 +88,7 @@ fn patches(variant: usize) -> Vec<Patch> {
         let r = |j| rnd(61 + base, i, j);
         let (hu, hv, angle) = match i {
             0..=2 => (0.05 + 0.025 * r(2), 0.6 + 1.1 * r(3), (r(4) - 0.5) * 0.03),
-            3..=7 => (0.07 + 0.13 * r(2), 0.1 + 0.25 * r(3), (r(4) - 0.5) * 0.12),
+            3..=7 => (0.09 + 0.14 * r(2), 0.12 + 0.3 * r(3), (r(4) - 0.5) * 0.12),
             _ => (0.42 + 0.06 * r(2), 0.035 + 0.01 * r(3), (r(4) - 0.5) * 0.06),
         };
         let fresh = r(5) < 0.6 && !pr.faded;
@@ -98,13 +98,13 @@ fn patches(variant: usize) -> Vec<Patch> {
             hu,
             hv,
             angle,
-            shade: if fresh { 0.78 + 0.08 * r(6) } else if pr.faded {
+            shade: if fresh { 0.66 + 0.09 * r(6) } else if pr.faded {
                 // Old repairs: a shade off the road either way, easy to see at driving distance.
-                if r(7) < 0.5 { 0.9 + 0.04 * r(6) } else { 1.04 + 0.03 * r(6) }
+                if r(7) < 0.5 { 0.83 + 0.06 * r(6) } else { 1.08 + 0.05 * r(6) }
             } else {
-                0.95 + 0.04 * r(6)
+                0.9 + 0.05 * r(6)
             },
-            smooth: if fresh { 0.75 } else { 0.35 },
+            smooth: if fresh { 0.85 } else { 0.5 },
             seed: 100 + base + i as u64,
         });
     }
@@ -191,11 +191,11 @@ impl Wear {
                     }
                     // The bitumen seam: a thin dark line just outside the cut, in long runs, and a faint stain
                     // beside it.
-                    let run = noise(p.seed + 9, u * 25., v * 25., 25, long * 25) > 0.12;
-                    if (-0.0035..0.0).contains(&d) && run {
-                        t.groove = t.groove.max(0.55);
-                    } else if (-0.012..0.0).contains(&d) && t.shade == 1. {
-                        t.shade = 0.95;
+                    let run = noise(p.seed + 9, u * 25., v * 25., 25, long * 25) > 0.05;
+                    if (-0.007..0.0).contains(&d) && run {
+                        t.groove = t.groove.max(0.7);
+                    } else if (-0.016..0.0).contains(&d) && t.shade == 1. {
+                        t.shade = 0.92;
                     }
                 }
                 // The edge's own crack, a few centimetres in, broken into runs.
@@ -231,9 +231,10 @@ pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
 /// The colour of the loose edge at a texel: soil and pale stones, mixed over `c` by `gravel`.
 pub fn gravel_colour(c: [f64; 3], gravel: f64, x: u32, y: u32, shifted: f64) -> [f64; 3] {
     let (a, b) = (rnd(84, i64::from(x / 2), i64::from(y / 2)), rnd(85, i64::from(x), i64::from(y)));
-    let soil = [0.17, 0.14, 0.10];
-    let stone = 0.22 + 0.3 * b;
-    let is_stone = a < 0.08 + 0.4 * gravel * gravel;
+    let soil = [0.14, 0.115, 0.08];
+    // Road-toned stones (a little paler), no bright chips: a pale rim read against the damp verge.
+    let stone = 0.13 + 0.09 * b;
+    let is_stone = a < 0.04 + 0.2 * gravel * gravel;
     let target = if is_stone {
         [stone * 1.02, stone, stone * 0.9]
     } else {

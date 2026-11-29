@@ -2222,6 +2222,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 contrast: l.surface.contrast,
                 wear: l.surface.wear,
                 variant: 0,
+                store: 1.,
             };
                         (
                             road::texture_long_tuned(
@@ -2261,7 +2262,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 contrast: l.surface.contrast,
                 wear: l.surface.wear,
                 variant: 0,
+                store: 1.,
             };
+        // With wear the road's diffuse is stored `STORE` times brighter (DXT's 5:6:5 grid is coarse against a dark
+        // grey's hue) and the material's light takes it back.
+        let stored = if l.surface.wear > 0. { road::STORE } else { 1. };
         // The normal maps (one per wear variant) and the dry sheen, both absent by default.
         let mut normals = HashMap::<usize, Option<String>>::new();
         let sheen = l.finish.sheen.map(|s| s as f32);
@@ -2270,8 +2275,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let (gain, litter) = look::Look::values(*key);
             let wear = look::Look::wear_variant(*key);
             if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
-                let tune = road::Tune { variant: wear, ..tune };
-                slot.insert(bank.put(road::texture_long_tuned(dir, target, litter as f32, edged, &tune)?, "dds")?);
+                let tune = road::Tune { variant: wear, store: f64::from(stored), ..tune };
+                slot.insert(bank.put(
+                    road::texture_long_tuned(dir, target.map(|c| c * stored), litter as f32, edged, &tune)?,
+                    "dds",
+                )?);
             }
             if let std::collections::hash_map::Entry::Vacant(slot) = normals.entry(wear) {
                 slot.insert(if l.finish.normal > 0. {
@@ -2283,7 +2291,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let normal_tex = normals[&wear].clone();
             let name = format!("tm\\r{k}");
             let light = materials::Extras {
-                light: Some([gain as f32; 2]),
+                light: Some([gain as f32 / stored.powf(road::STORE_GAMMA); 2]),
                 normal: normal_tex.clone(),
                 sheen,
                 ..Default::default()

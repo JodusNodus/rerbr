@@ -17,6 +17,9 @@ const LUMA: (f32, f32) = (8., 52.);
 const OPEN_OUT: f64 = 0.7;
 const GRIT: [f32; 3] = [1.0, 0.86, 0.66];
 const OPEN_STRENGTH: f32 = 0.75;
+/// Open ground under the paved edge's crumbling fringe: the grit's luminance range and how far it goes.
+const INSIDE_LUMA: (f32, f32) = (24., 62.);
+const INSIDE_STRENGTH: f32 = 0.85;
 /// How much of the way to the verge colour a pixel goes at the edge.
 const STRENGTH: f32 = 0.8;
 /// Metres between the stations along the line.
@@ -130,6 +133,16 @@ pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stati
             let k = (1. - smooth(f64::from(d) / OPEN_OUT)) * (1. - under) * patch * OPEN_STRENGTH;
             for j in 0..3 {
                 out[j] += (c[j] * GRIT[j] - out[j]) * k;
+            }
+            // Under the road texture's crumbling edge (its alpha shows the ground for the last 0.3 m) and on the
+            // chamfer outside it: the summer photo's pale shoulder would read as a bright rim, so that strip is
+            // dark warm grit as well.
+            let d = f64::from(d);
+            let inside = if d <= 0. { 1. - smooth((-d - INSIDE + 0.15) / 0.15) } else { 1. - smooth(d / 0.35) };
+            let k = inside * (1. - under) * patch * INSIDE_STRENGTH;
+            let grit = luma.clamp(INSIDE_LUMA.0, INSIDE_LUMA.1);
+            for j in 0..3 {
+                out[j] += (MUD[j] * grit - out[j]) * k;
             }
         }
         for j in 0..3 {
