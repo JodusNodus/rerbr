@@ -1602,7 +1602,7 @@ const DETAIL_SWATCHES: [(usize, [u8; 3]); 15] = [
     (SWATCH_SHUTTER_GREEN, [64, 74, 60]),
     (SWATCH_SHUTTER_RED, [110, 56, 44]),
     // Window glass: darker, with a cold sky tint.
-    (SWATCH_GLASS, [32, 38, 46]),
+    (SWATCH_GLASS, [26, 29, 33]),
 ];
 
 /// The palette image with the `--building-detail` swatches filled in (over `extra`); without the flag the build
