@@ -224,13 +224,14 @@ pub fn november_far(rgba: &mut [u8]) {
             p[k] = (f32::from(p[k]) + (t - f32::from(p[k])) * wood * FOREST_STRENGTH).round().clamp(0., 255.) as u8;
         }
     }
-    far_pasture_and_contrast(rgba);
+    let wood: Vec<f32> = forest.iter().map(|&(w, _)| w).collect();
+    far_pasture_and_contrast(rgba, &wood);
 }
 
-/// Far pastures darker and greener ([`FAR_PASTURE`]), then the local contrast of the luminance raised by an unsharp mask of
-/// [`CONTRAST_RADIUS`] pixels and gain [`CONTRAST_GAIN`]: at 4 m/px the photo's woods, hedge lines and field edges are a few
-/// luminance steps, which the renderer's haze and ambient lift leave flat.
-fn far_pasture_and_contrast(rgba: &mut [u8]) {
+/// Far pastures darker and greener ([`FAR_PASTURE`]), then the far ground calmed ([`calm`]): at 4 m/px the photo is
+/// camouflage (lime and blue-grey speckle from hedges, crops, shadow and JPEG), where the video and AC Crequy read a valley side as a few
+/// flat field colours and dark woods.
+fn far_pasture_and_contrast(rgba: &mut [u8], wood: &[f32]) {
     let side = (rgba.len() as f64 / 4.).sqrt() as usize;
     if side * side * 4 != rgba.len() {
         return;
@@ -243,21 +244,47 @@ fn far_pasture_and_contrast(rgba: &mut [u8]) {
             p[k] = (c[k] * (1. - w * (1. - FAR_PASTURE.1[k]))).round().clamp(0., 255.) as u8;
         }
     }
+    calm(rgba, wood, side);
+}
+
+/// The far ground's colour from a blur of [`CALM_RADIUS`] pixels (the hue, which the speckle is), pulled [`CALM_FLAT`] of the
+/// way to the palette (olive pasture, ploughed brown, wood: the class by the blurred red over green and the wood weight,
+/// itself blurred so woods are soft masses), the luminance the blurred one plus [`CALM_DETAIL`] of the photo's own detail
+/// (field edges and tree lines stay, the grain goes).
+fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
+    let plane = |k: usize| -> Vec<f32> { rgba.chunks_exact(4).map(|p| f32::from(p[k])).collect() };
     let luma: Vec<f32> = rgba
         .chunks_exact(4)
         .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
         .collect();
-    let blur = box_blur(&luma, side, CONTRAST_RADIUS);
-    for ((p, &l), &b) in rgba.chunks_exact_mut(4).zip(&luma).zip(&blur) {
-        let gain = ((l + CONTRAST_GAIN * (l - b)) / l.max(1.)).clamp(0.5, 1.8);
-        (0..3).for_each(|k| p[k] = (f32::from(p[k]) * gain).round().clamp(0., 255.) as u8);
+    let [r, g, b] = [0, 1, 2].map(|k| box_blur(&plane(k), side, CALM_RADIUS));
+    let lb = box_blur(&luma, side, CALM_RADIUS);
+    let wb = box_blur(wood, side, CALM_RADIUS);
+    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+        let bl = (0.2126 * r[i] + 0.7152 * g[i] + 0.0722 * b[i]).max(1.);
+        let ratio = [r[i] / bl, g[i] / bl, b[i] / bl];
+        let brown = ramp(ratio[0] / ratio[1].max(0.1), 0.92, 1.08);
+        let mut pal = [0.; 3];
+        for k in 0..3 {
+            let field = PASTURE_FAR[k] + (PLOUGH[k] - PASTURE_FAR[k]) * brown;
+            pal[k] = field + (FOREST[k] - field) * wb[i];
+        }
+        let l = (lb[i] + CALM_DETAIL * (luma[i] - lb[i])).max(0.);
+        for k in 0..3 {
+            let q = ratio[k] + (pal[k] - ratio[k]) * CALM_FLAT;
+            p[k] = (q * l).round().clamp(0., 255.) as u8;
+        }
     }
 }
 
-/// How far the far pastures go (strength, per-channel factor at full), and the unsharp mask.
+const CALM_RADIUS: usize = 3;
+const CALM_FLAT: f32 = 0.75;
+const CALM_DETAIL: f32 = 0.35;
+const PASTURE_FAR: [f32; 3] = [0.88, 1.09, 0.6];
+const PLOUGH: [f32; 3] = [1.2, 0.95, 0.65];
+
+/// How far the far pastures go (strength, per-channel factor at full).
 const FAR_PASTURE: (f32, [f32; 3]) = (1., [0.85, 0.9, 0.75]);
-const CONTRAST_RADIUS: usize = 4;
-const CONTRAST_GAIN: f32 = 0.8;
 
 /// Separable box blur of a square plane, edges clamped.
 fn box_blur(src: &[f32], side: usize, r: usize) -> Vec<f32> {
