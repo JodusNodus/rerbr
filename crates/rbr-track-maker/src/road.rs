@@ -402,7 +402,7 @@ pub fn texture_long_tuned(
     })
 }
 
-/// A mouth's dirt apron: gravel or mud where a side road or an unpaved track meets the road, `W` texels across the
+/// A mouth's dirt apron: gravel (wet and grey brown: the pale sand it was read as a patch across half the road at s 2137) or mud where a side road or an unpaved track meets the road, `W` texels across the
 /// road and `H` along [`crate::look::MOUTH_LENGTH`] metres. `side` +1 dries from the left, -1 from the right; the fan
 /// spreads from that edge over the middle and the wheel-carried streaks run on in the wheel tracks; `strength`
 /// (0..1) is the coverage, `seed` the mouth's own. A DXT5 `.dds`.
@@ -410,7 +410,7 @@ pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8
     const W: u32 = 96;
     const H: u32 = 256;
     let (mud, stone): ([f64; 3], f64) =
-        if gravel { ([0.50, 0.47, 0.40], 0.10) } else { ([0.33, 0.28, 0.21], 0.07) };
+        if gravel { ([0.28, 0.26, 0.22], 0.08) } else { ([0.33, 0.28, 0.21], 0.07) };
     let mut rgba = vec![0u8; (W * H * 4) as usize];
     for y in 0..H {
         for x in 0..W {
