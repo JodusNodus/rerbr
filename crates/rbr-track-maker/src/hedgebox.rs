@@ -5,8 +5,8 @@
 use crate::hedgeleaf::{self, Hedge};
 use rbr_btb_writer::trees::SourcePart;
 
-/// Picture size, texels: 4 m of a face across, 2 m of the profile (base to the middle of the top) down.
-pub const PICTURE: (usize, usize) = (1024, 512);
+/// Picture size, texels: 4 m of a face across (512 texels a metre), 2 m of the profile down.
+pub const PICTURE: (usize, usize) = (2048, 1024);
 const STATIONS: usize = 12;
 /// Half-depth of the box at the foot and the profile (share of the height at 1, share of the depth): the sides go up
 /// straight, then round over into the top.

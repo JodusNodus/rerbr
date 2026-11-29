@@ -447,11 +447,12 @@ impl HedgeSet {
         let trimmed = spec.trimmed.unwrap_or((bits >> 8).is_multiple_of(3));
         // Hazel, beech and blackthorn sections are loaded but not chosen: their generated leaf (0.3-0.4 m cards, yellow or
         // copper) was never seen to hold up beside the road; only the hawthorn and privet leaf was checked.
-        let species = spec.species.unwrap_or(match (trimmed, bits % 10) {
+        let species = spec.species.unwrap_or(match (trimmed, bits % 20) {
+            // Mostly green and olive; beech a minority.
             (true, 0..=2) => Species::ClipBeech,
-            (true, 3..=5) => Species::ClipPrivet,
-            (true, 6..=7) => Species::ClipConifer,
-            (true, _) => Species::ClipHornbeam,
+            (true, 3..=9) => Species::ClipPrivet,
+            (true, 10..=15) => Species::ClipHornbeam,
+            (true, _) => Species::ClipConifer,
             (false, _) => Species::Hawthorn,
         });
         (species, trimmed)

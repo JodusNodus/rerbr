@@ -644,7 +644,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 8;
+const TS_COMPOSE: u32 = 9;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -2150,7 +2150,21 @@ impl Models {
                     (Kind::Shrub, _) if t.cover != Cover::None && !cover_looks(t.cover).is_empty() => cover_looks(t.cover),
                     (Kind::Shrub, _) if neat_hedge && !neats.is_empty() => {
                         let cell = hash((t.e / NEAT_CELL).floor() * NEAT_CELL, (t.n / NEAT_CELL).floor() * NEAT_CELL);
-                        &neat_runs[(cell >> 12) as usize % neat_runs.len()]
+                        let weight = |g: &Vec<&Entry>| -> u64 {
+                            match () {
+                                _ if g[0].key.contains("neatbeech") => 3,
+                                _ if g[0].key.contains("neatconifer") => 1,
+                                _ => 6,
+                            }
+                        };
+                        let total: u64 = neats.iter().map(weight).sum();
+                        let mut pick = (cell >> 12) % total;
+                        let at = neats.iter().position(|g| {
+                            let hit = pick < weight(g);
+                            pick = pick.saturating_sub(weight(g));
+                            hit
+                        });
+                        &neat_runs[at.unwrap_or(0)]
                     }
                     (Kind::Shrub, _) if !t.fill && !neat_hedge && !shags.is_empty() => {
                         // A stretch of hedge is mostly one look: its 12 m cell's, one in three its own.

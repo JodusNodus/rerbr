@@ -19,17 +19,20 @@ pub struct Hedge {
     pub lean: f32,
     /// How far the top wanders (share of the card's height).
     pub wave: f32,
+    /// How strongly lighter and darker clumps of leaf vary over the face (share of the lightness).
+    pub clump: f32,
 }
 
 pub const BEECH: Hedge = Hedge {
-    leaf: [32., 22., 13.],
+    leaf: [26., 21., 12.],
     tone: 0.22,
-    accent: [40., 29., 16.],
-    accent_share: 0.25,
+    accent: [22., 25., 11.],
+    accent_share: 0.4,
     size: 0.011,
     stretch: 1.9,
     lean: 3.2,
     wave: 0.03,
+    clump: 0.34,
 };
 pub const PRIVET: Hedge = Hedge {
     leaf: [21., 29., 16.],
@@ -40,6 +43,7 @@ pub const PRIVET: Hedge = Hedge {
     stretch: 1.8,
     lean: 3.2,
     wave: 0.025,
+    clump: 0.16,
 };
 pub const CONIFER: Hedge = Hedge {
     leaf: [14., 21., 14.],
@@ -50,6 +54,7 @@ pub const CONIFER: Hedge = Hedge {
     stretch: 2.6,
     lean: 0.6,
     wave: 0.015,
+    clump: 0.16,
 };
 pub const HORNBEAM: Hedge = Hedge {
     leaf: [30., 29., 15.],
@@ -60,6 +65,7 @@ pub const HORNBEAM: Hedge = Hedge {
     stretch: 1.8,
     lean: 3.2,
     wave: 0.03,
+    clump: 0.16,
 };
 
 pub fn species(tag: &str) -> Option<Hedge> {
@@ -116,7 +122,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
         // Clumps of lighter and darker leaf over 6 and 20 cells, and the foot darker.
         let clump = 0.65 * blotch(u, w, 6, seed) + 0.35 * blotch(u, w, 20, seed + 7);
         let foot = ((w - 0.82) / 0.18).clamp(0., 1.);
-        (0.93 + 0.14 * clump) * (1. - 0.55 * foot * foot)
+        ((1. - 0.5 * h.clump) + h.clump * clump) * (1. - 0.55 * foot * foot)
     };
     let paint_px = |out: &mut [[u8; 4]], x: usize, y: usize, rgb: [f32; 3], k: f32| {
         let c = [0, 1, 2].map(|c| (rgb[c] * k).clamp(1., 255.) as u8);
