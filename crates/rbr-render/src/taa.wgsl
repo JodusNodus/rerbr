@@ -3,11 +3,11 @@
 // gathers samples spread over each pixel. For each pixel:
 //   * the current colour and its 3x3 neighbours, in a tone-mapped space (c / (1 + luma)) so that a single bright
 //     sample cannot dominate;
-//   * motion: where something that moves of itself was drawn, the motion the renderer's motion pass wrote
-//     (`motion.wgsl`), else the point from the depth (reversed) carried by the unjittered view-projections, current to
-//     previous;
-//   * history: the previous output there (Catmull-Rom, 5 bilinear taps), clipped toward the neighbourhood's mean in
-//     YCoCg (variance clipping, Salvi 2016), the box tightened where the pixel moves;
+//   * motion, the 3x3's nearest point's: where something that moves of itself was drawn, the motion the renderer's
+//     motion pass wrote (`motion.wgsl`), else the point from the depth (reversed) carried by the unjittered
+//     view-projections, current to previous;
+//   * history: the previous output there (Catmull-Rom, 5 bilinear taps), clipped in YCoCg to the neighbourhood's
+//     variance box (Salvi 2016) within its range, the box tightened where the pixel moves;
 //   * blend: a tenth of the new frame, more where the history was clipped hard or the pixel moves fast; all of it
 //     after a reset (a cut, a resize).
 // The car's glass (its blended draws, the panes' mud) moves with the car and what shows through it with the stage: its
@@ -136,12 +136,31 @@ fn moving(speed: f32) -> f32 {
     return sqrt(clamp(speed / 32.0, 0.0, 1.0));
 }
 
+// How much a pixel whose 3x3's nearest and farthest points moved `parallax` pixels apart takes the new frame: from
+// `PARALLAX.x` pixels to `PARALLAX_SHARE` by `PARALLAX.y`. There what is near (a fence's wire, a branch) and what is
+// behind it move apart, and the history fetched for either holds the other, which the 3x3's wide box lets through: it
+// smeared. A still view and a turning one (no parallax) keep their history.
+const PARALLAX: vec2<f32> = vec2<f32>(0.75, 4.0);
+const PARALLAX_SHARE: f32 = 0.7;
+
+fn parallax_share(parallax: f32) -> f32 {
+    return PARALLAX_SHARE * smoothstep(PARALLAX.x, PARALLAX.y, parallax);
+}
+
 // `h` clipped toward the box's centre `c` +- `e`, along the line to the centre.
 fn clip_box(h: vec3<f32>, c: vec3<f32>, e: vec3<f32>) -> vec3<f32> {
     let d = h - c;
     let u = abs(d) / max(e, vec3<f32>(1.0e-5));
     let m = max(u.x, max(u.y, u.z));
     return select(h, c + d / m, m > 1.0);
+}
+
+// `h` clipped to the box `mean` +- `e` within the neighbourhood's range `low`..`high`: the variance box alone reaches
+// past the colours there (a thin bright line in a dark 3x3), and lets the history through.
+fn clip_range(h: vec3<f32>, mean: vec3<f32>, e: vec3<f32>, low: vec3<f32>, high: vec3<f32>) -> vec3<f32> {
+    let a = max(mean - e, low);
+    let b = min(mean + e, high);
+    return clip_box(h, 0.5 * (a + b), 0.5 * (b - a) + vec3<f32>(1.0e-3));
 }
 
 // Where the point seen at pixel `pixel`, `uv` (clip `here`), was in the previous frame, uv, and z 1 if it is the
@@ -189,28 +208,50 @@ fn resolved(in: Out) -> Resolved {
     if (t.params.z > 0.5) {
         return Resolved(fresh, fresh);
     }
-    // The 3x3 about the pixel (the cross alone left a loose box on foliage's thin, varied detail).
+    // The 3x3 about the pixel (the cross alone left a loose box on foliage's thin, varied detail): its moments, its
+    // range, and its nearest point (the largest depth, reversed), whose motion the pixel takes, so that an edge moves
+    // with what is in front (the pixel's own left a silhouette's edge the background's motion: it trailed).
     var m1 = vec3<f32>(0.0);
     var m2 = vec3<f32>(0.0);
+    var low = vec3<f32>(1.0e9);
+    var high = vec3<f32>(-1.0e9);
+    let last = vec2<i32>(t.size.xy) - 1;
+    var nearest = pixel;
+    var near = -1.0;
+    var farthest = pixel;
+    var far = 2.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            let yc = to_ycocg(tone(load_scene(pixel + vec2<i32>(x, y))));
+            let q = clamp(pixel + vec2<i32>(x, y), vec2<i32>(0), last);
+            let yc = to_ycocg(tone(load_scene(q)));
             m1 += yc;
             m2 += yc * yc;
+            low = min(low, yc);
+            high = max(high, yc);
+            let z = textureLoad(depth, q, 0);
+            if (z > near) {
+                near = z;
+                nearest = q;
+            }
+            if (z < far) {
+                far = z;
+                farthest = q;
+            }
         }
     }
     m1 /= 9.0;
     m2 /= 9.0;
     // The pixel's centre, unjittered: the history has no jitter, so a still view keeps it in place.
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let here = vec4<f32>(ndc, textureLoad(depth, pixel, 0), 1.0);
-    let previous = previous_uv(pixel, uv, here);
+    let previous = previous_uv(nearest, uv, vec4<f32>(ndc, near, 1.0));
     let prev = previous.xy;
     let motion = prev - uv;
     if (t.params.w > 0.5) {
         let c = vec4<f32>(abs(motion) * 50.0, 0.0, mask);
         return Resolved(c, c);
     }
+    let behind = previous_uv(farthest, uv, vec4<f32>(ndc, far, 1.0)).xy;
+    let parallax = length((prev - behind) * t.size.xy);
     if (any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0))) {
         return Resolved(fresh, fresh);
     }
@@ -218,11 +259,12 @@ fn resolved(in: Out) -> Resolved {
     let held = to_ycocg(tone(kept.rgb));
     let speed = length(motion * t.size.xy);
     let sigma = sqrt(max(m2 - m1 * m1, vec3<f32>(0.0)));
-    let clipped = clip_box(held, m1, sigma * clip_sigmas(speed) + vec3<f32>(1.0e-3));
+    let clipped = clip_range(held, m1, sigma * clip_sigmas(speed), low, high);
     // The new frame's share: the base, more where the history moved a lot (uncovered) or the pixel moves fast
     // (each frame's resampling blurs the history: the near road at speed, foliage passing by).
     let moved = length((clipped - held) / max(m1.x, 0.02));
     var share = clamp(t.params.x + 0.25 * clamp(moved, 0.0, 1.0) + 0.3 * moving(speed), 0.03, 1.0);
+    share = max(share, parallax_share(parallax));
     // Clean glass (alpha below GLASS.x) gathers as the rest; mud and drops (GLASS.y) are taken new, but not over the car,
     // which moves with them.
     share = max(share, smoothstep(GLASS.x, GLASS.y, max(mask, kept.a)) * (1.0 - previous.z));
@@ -258,11 +300,15 @@ fn fs_upscale(in: Out) -> Resolved {
     var gathered = vec4<f32>(0.0);
     var low = vec3<f32>(1.0e9);
     var high = vec3<f32>(0.0);
-    // The clip box's moments.
+    // The clip box's moments and range.
     var m1 = vec3<f32>(0.0);
     var m2 = vec3<f32>(0.0);
+    var y_low = vec3<f32>(1.0e9);
+    var y_high = vec3<f32>(-1.0e9);
     var nearest = base;
     var near = -1.0;
+    var farthest = base;
+    var far = 2.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let q = base + vec2<i32>(x, y);
@@ -275,11 +321,17 @@ fn fs_upscale(in: Out) -> Resolved {
             let yc = to_ycocg(c);
             m1 += yc;
             m2 += yc * yc;
+            y_low = min(y_low, yc);
+            y_high = max(y_high, yc);
             let at = clamp(q, vec2<i32>(0), last);
             let z = textureLoad(depth, at, 0);
             if (z > near) {
                 near = z;
                 nearest = at;
+            }
+            if (z < far) {
+                far = z;
+                farthest = at;
             }
         }
     }
@@ -309,7 +361,7 @@ fn fs_upscale(in: Out) -> Resolved {
         let speed = length(motion * t.output.xy);
         let mean = m1 / 9.0;
         let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
-        let clipped_y = clip_box(held, mean, sigma * clip_sigmas(speed) + vec3<f32>(1.0e-3));
+        let clipped_y = clip_range(held, mean, sigma * clip_sigmas(speed), y_low, y_high);
         let clipped = from_ycocg(clipped_y);
         let moved = length((clipped_y - held) / max(mean.x, 0.02));
         // `mix(clipped, gathered / weight, share)`, without dividing by a weight near 0 (no sample near).
@@ -317,6 +369,9 @@ fn fs_upscale(in: Out) -> Resolved {
         let share = min(gathered.w * rate, 1.0);
         let gathers = clipped * (1.0 - share) + gathered.rgb * select(rate, 1.0 / gathered.w, share == 1.0);
         var taken = 0.25 * clamp(moved, 0.0, 1.0) + 0.75 * moving(speed);
+        // Near and far moving apart (a fence's wire, a branch), as in `fs_taa`, in output pixels.
+        let behind = previous_uv(farthest, uv, vec4<f32>(ndc, far, 1.0)).xy;
+        taken = max(taken, parallax_share(length((prev - behind) * t.output.xy)));
         // The glass's mud and drops, as in `fs_taa`.
         taken = max(taken, smoothstep(GLASS.x, GLASS.y, max(mask, kept.a)) * (1.0 - previous.z));
         c = vec4<f32>(untone(mix(gathers, alone, taken)), mask);

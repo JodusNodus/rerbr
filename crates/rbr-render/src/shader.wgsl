@@ -625,10 +625,8 @@ fn vertex(input: VertexIn) -> VertexOut {
         let out_way = v.uv1 * (v.wet.y * (grass_widen(d) - 1.0));
         let n = v.normal;
         out.world = v.position + vec3<f32>(out_way.x, -(n.x * out_way.x + n.z * out_way.y) / max(n.y, 0.1), out_way.y);
-        // At its full height: past the density where it stands it is dithered out (`grass_dithered`).
-        if (v.uv2.x > 0.0) {
-            out.world = out.world + grass_sway(v.position, v.uv2.x);
-        }
+        // At its full height: past the density where it stands it is dithered out (`grass_dithered`). No sway: the
+        // motion pass does not draw the grass, and the temporal resolve smeared what moved without its motion.
         out.clip = frame.view_projection * vec4<f32>(out.world, 1.0);
     }
     // The backdrop's depth: moved along the eye's ray (same pixel, same shading) to `BACKDROP_BEHIND` its distance and at
@@ -668,10 +666,6 @@ fn is_grass_card(v: VertexIn) -> bool {
         && v.specular.z > 0.5 && v.wet.y > 0.0;
 }
 
-// How far the wind moves a grass card's top at `p`, `height` above its foot (ours): a bow along `GRASS_WIND` by
-// `GRASS_SWAY` of its height, in gusts that cross the field as a slow wave (`GRASS_GUST`: its metres per radian and
-// radians a second), with a quicker flutter of its own (`GRASS_FLUTTER`), dipping the top a little as it bows.
-const GRASS_WIND: vec2<f32> = vec2<f32>(0.8, 0.6);
 // A card of rank `keep` (`grass::Card::keep`) shows whole under the density and is dithered out up to `GRASS_MARGIN`
 // times it (`grass::GROW_MARGIN`).
 const GRASS_MARGIN: f32 = 1.5;
@@ -729,17 +723,6 @@ fn grass_dithered(v: VertexOut) -> bool {
     let d = distance(v.world, frame.eye.xyz);
     let piece = select(1.0, smoothstep(FX_PIECE_NEAR.x, FX_PIECE_NEAR.y, d), v.specular.z > 2.5 && v.specular.z < 3.5);
     return dither(v.clip.xy) >= grass_grown(d, v.uv2.y) * piece;
-}
-const GRASS_SWAY: f32 = 0.22;
-const GRASS_GUST: vec2<f32> = vec2<f32>(2.5, 1.4);
-const GRASS_FLUTTER: vec2<f32> = vec2<f32>(0.3, 4.3);
-
-fn grass_sway(p: vec3<f32>, height: f32) -> vec3<f32> {
-    let t = frame.wind.x;
-    let gust = 0.5 + 0.5 * sin(dot(p.xz, GRASS_WIND) / GRASS_GUST.x - t * GRASS_GUST.y);
-    let flutter = sin(dot(p.xz, vec2<f32>(1.0, 1.3)) / GRASS_FLUTTER.x + t * GRASS_FLUTTER.y);
-    let bow = (0.25 + 0.75 * gust * gust + 0.15 * flutter) * GRASS_SWAY * height;
-    return vec3<f32>(GRASS_WIND.x * bow, -0.4 * bow * bow / height, GRASS_WIND.y * bow);
 }
 
 // A colour packed as `bounce.wgsl` packs it: three 10-bit shares of 0 to 2.

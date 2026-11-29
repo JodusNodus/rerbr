@@ -8,7 +8,7 @@
 //! and its texture's name and collision say grass ([`prior`]).
 //! Small marks and cracks get none; samples across triangle edges take the neighbouring ground. Each card takes the ground's
 //! hue, a little greener, and brightness under it ([`BRIGHT`]); noise patches make the field taller or shorter,
-//! lusher or drier ([`patches`]), the cards lean a little and the shader sways their tops in the wind (`grass_sway`).
+//! lusher or drier ([`patches`]), the cards lean a little.
 //!
 //! [`add`] keeps the ground's triangles by [`TILE`] square tile (a [`Field`]) and adds one mesh standing for the grass
 //! ([`Lod::Close`]); the GPU makes the cards every frame ([`made`]): the tiles about the eye are baked once into cells
@@ -124,7 +124,8 @@ const FX_WIDEN: f32 = 1.8;
 const PATCH_RADIUS: f32 = 0.12;
 /// The least grassiness across the footprint: a fixed threshold, so a lucky draw cannot grow in a faint mark.
 const COVER: f32 = 0.5;
-/// Maximum wind displacement against height (`GRASS_SWAY` and the gust in `shader.wgsl`).
+/// A margin against height on the clumps' reach and their view sphere (`grass_made.wgsl`): the wind's sway, removed,
+/// kept so that the field grows where it did.
 const SWAY: f32 = 0.26;
 /// Ground samples may differ by this much in height, metres: mesh seams and collision/render differences.
 const GROUND_REACH: f32 = 0.10;
@@ -746,7 +747,7 @@ impl Field {
         }
     }
 
-    /// A small ring over the supporting ground, covering both cards, their lean and their wind movement ([`Field::probe`];
+    /// A small ring over the supporting ground, covering both cards, their lean and the margin `SWAY` ([`Field::probe`];
     /// the GPU takes each cell's support, [`made`]).
     fn supported(&self, g: &Ground, at: Vec3, radius: f32) -> bool {
         let d = std::f32::consts::FRAC_1_SQRT_2;

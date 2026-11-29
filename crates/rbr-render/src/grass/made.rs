@@ -742,7 +742,7 @@ impl Made {
         let eye = crate::camera::eye(view_projection);
         let profile = self.profile();
         let frustum = crate::camera::Frustum::from_view_projection(view_projection);
-        // The cards widen and sway: a tile's box takes the widest and tallest.
+        // The cards widen: a tile's box takes the widest and tallest.
         let pad = Vec3::new(1.0, 2.0, 1.0);
         let walks: Vec<Walk> = self
             .drawn
