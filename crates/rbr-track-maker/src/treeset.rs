@@ -273,6 +273,8 @@ const NEAT_HEIGHT: (f64, f64) = (1.2, 1.7);
 const NEAT_RUN: f64 = 25.;
 /// A trimmed hedge's boxes are drawn this much wider than their shrub's crown.
 const NEAT_WIDEN: f64 = 1.4;
+/// A trimmed hedge keeps one species over a cell of this many metres.
+const NEAT_CELL: f64 = 24.;
 /// Only hedges this close to a house are trimmed (25 m boxed the roadside hedges on the banks at s 13000, sweep 4: the
 /// video has shaggy shrubs there; the trimmed ones at s 7000 stand within 10 m).
 pub const NEAT_REACH: f64 = 12.;
@@ -608,7 +610,7 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 13;
+const SHRUB_VERSION: u32 = 14;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
@@ -642,7 +644,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 5;
+const TS_COMPOSE: u32 = 8;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -698,31 +700,36 @@ struct Look {
     tint: [f32; 3],
     /// A trimmed hedge: full rows clipped to a box with a flat top, every texel leaf, no twigs.
     block: bool,
+    /// A procedural trimmed hedge ([`hedgeleaf`]): the card's picture is drawn, not composed from the views.
+    trimmed: Option<crate::hedgeleaf::Hedge>,
 }
 
-const BOX: Look = Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: TWIGS, tint: [1.; 3], block: false };
+const BOX: Look = Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: TWIGS, tint: [1.; 3], block: false, trimmed: None };
 /// A fern clump: the hedge box's shape without its bare twigs.
 const FERN_LOOK: Look = Look { twigs: 0, ..BOX };
 /// The tree-set's fern clump: ragged and gappy like the shaggy hedges (the showcase fern's dense views otherwise bake
 /// a flat-topped wall), still without twigs. Only the tree-set path uses it.
 const TS_FERN_LOOK: Look =
-    Look { jitter: 0.16, size: 0.3, gaps: 0.15, low_gaps: 0., twigs: 0, tint: [1.; 3], block: false };
+    Look { jitter: 0.16, size: 0.3, gaps: 0.15, low_gaps: 0., twigs: 0, tint: [1.; 3], block: false, trimmed: None };
 /// The tree-set's bracken litter: the same ragged clump with the hedge's bare twigs. Only the tree-set path uses it.
 const TS_BRACKEN_LOOK: Look = Look { twigs: 45, ..TS_FERN_LOOK };
 
 /// The shaggy hedges of November: the look and the colour (gain on each channel, luma kept) of a `#shag*` tag.
 fn shag(tag: &str) -> Option<Look> {
-    let ragged = Look { jitter: 0.16, size: 0.3, gaps: 0.12, low_gaps: 0., twigs: 45, tint: [1.; 3], block: false };
+    let ragged = Look { jitter: 0.16, size: 0.3, gaps: 0.12, low_gaps: 0., twigs: 45, tint: [1.; 3], block: false, trimmed: None };
     let (look, tint) = match tag {
         "shag" => (ragged, [0.9, 1.05, 0.9]),
         "shagyellow" => (ragged, [1.2, 1.15, 0.7]),
         "shagbrown" => (ragged, [1.4, 1.0, 0.75]),
         "shagbare" => (Look { gaps: 0.35, low_gaps: 0.55, twigs: 140, ..ragged }, [1.2, 1.05, 0.75]),
         "neat" => (
-            Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: 0, tint: [1.; 3], block: true },
+            Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: 0, tint: [1.; 3], block: true, trimmed: None },
             [0.8, 0.9, 0.7],
         ),
-        _ => return None,
+        _ => {
+            let species = crate::hedgeleaf::species(tag)?;
+            return Some(Look { trimmed: Some(species), block: true, tint: [1.; 3], twigs: 0, ..ragged });
+        }
     };
     // Luma of a typical leaf texel of the photo (R 0.85, G 1, B 0.5 of its green) is kept.
     let luma = |t: [f32; 3]| 0.2126 * 0.85 * t[0] + 0.7152 * t[1] + 0.0722 * 0.5 * t[2];
@@ -804,7 +811,9 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &[(f32, f32, &[f32])
                 }
             }
         }
-        if look.block {
+        if let Some(species) = &look.trimmed {
+            crate::hedgeleaf::paint(&mut out, big, v, species);
+        } else if look.block {
             squarely(&mut out, big);
             rounded(&mut out, big);
         }
@@ -826,7 +835,9 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &[(f32, f32, &[f32])
                 let leaf = look.block || rgb[1] >= rgb[0];
                 (0..3).for_each(|k| {
                     let tint = if leaf { look.tint[k] } else { 1. };
-                    atlas[at + k] = ((rgb[k] / count) as f32 * gain[k] * tint).round().min(255.) as u8;
+                    // A drawn hedge's card is lit brighter and bluer than its mesh: pulled toward the mesh's look.
+                    let card = if look.trimmed.is_some() { [0.7, 0.7, 0.5][k] } else { 1. };
+                    atlas[at + k] = ((rgb[k] / count) as f32 * gain[k] * tint * card).round().min(255.) as u8;
                     sum[k] += u64::from(atlas[at + k]);
                 });
                 atlas[at + 3] = (count * 255 / 4) as u8;
@@ -2039,7 +2050,7 @@ impl Models {
             by_kind(Kind::Shrub, false),
         ];
         let bracken = |g: &Vec<&Entry>| g[0].key.ends_with("#bracken") || g[0].key.ends_with("#tsbracken");
-        let neat_key = |g: &Vec<&Entry>| g[0].key.ends_with("#neat") || g[0].key.ends_with("#tsneat");
+        let neat_key = |g: &Vec<&Entry>| g[0].key.contains("#neat") || g[0].key.contains("#tsneat");
         let shrubs: Vec<_> = all_shrubs
             .iter()
             // Ferns are low clumps for the wood floor, not plain shrubs: kept out so a tall fill shrub never draws
@@ -2050,6 +2061,8 @@ impl Models {
             .cloned()
             .collect();
         let neats: Vec<_> = all_shrubs.iter().filter(|g| neat_key(g)).cloned().collect();
+        // One species a run: each trimmed look as its own one-entry list, picked by the hedge's 24 m cell below.
+        let neat_runs: Vec<Vec<Vec<&Entry>>> = neats.iter().map(|g| vec![g.clone()]).collect();
         let ferns: Vec<_> =
             all_shrubs.iter().filter(|g| self.shrub_set.fern.iter().any(|k| k == &g[0].base)).cloned().collect();
         let by_name: HashMap<&str, &Vec<&Entry>> =
@@ -2135,7 +2148,10 @@ impl Models {
                     (Kind::Shrub, _) if t.cover == Cover::Bramble && !named_bramble.is_empty() => &named_bramble,
                     (Kind::Shrub, _) if t.cover == Cover::Scrub && !named_scrub.is_empty() => &named_scrub,
                     (Kind::Shrub, _) if t.cover != Cover::None && !cover_looks(t.cover).is_empty() => cover_looks(t.cover),
-                    (Kind::Shrub, _) if neat_hedge && !neats.is_empty() => &neats,
+                    (Kind::Shrub, _) if neat_hedge && !neats.is_empty() => {
+                        let cell = hash((t.e / NEAT_CELL).floor() * NEAT_CELL, (t.n / NEAT_CELL).floor() * NEAT_CELL);
+                        &neat_runs[(cell >> 12) as usize % neat_runs.len()]
+                    }
                     (Kind::Shrub, _) if !t.fill && !neat_hedge && !shags.is_empty() => {
                         // A stretch of hedge is mostly one look: its 12 m cell's, one in three its own.
                         let own = hash(t.e, t.n);
