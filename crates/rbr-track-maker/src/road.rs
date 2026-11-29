@@ -467,7 +467,7 @@ pub fn texture_long_pixels(
 pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
     const W: u32 = 128;
     const H: u32 = 1024;
-    let (mud, soil) = ([0.06, 0.047, 0.032], [0.14, 0.115, 0.08]);
+    let (mud, soil) = ([0.06, 0.047, 0.032], [0.10, 0.088, 0.062]);
     let mut rgba = vec![0u8; (W * H * 4) as usize];
     for y in 0..H {
         for x in 0..W {
@@ -476,8 +476,13 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
             // Slow patches along the strip: soil lighter in some, darker in others.
             let patch = noise(73, u * 3., f64::from(y) / 64., 1 << 20, i64::from(H / 64));
             let toward = smooth(0.0, 0.3, u);
+            let moss = smooth(0.35, 0.85, u) * (0.4 + 0.6 * patch);
             let k = 0.7 + 0.6 * b;
-            let mut c: [f64; 3] = std::array::from_fn(|i| (mud[i] * (1. - toward) + soil[i] * toward) * k * (0.8 + 0.5 * patch));
+            // Soil, going olive outward where the verge's grass roots show through.
+            let olive = [0.075, 0.085, 0.04];
+            let mut c: [f64; 3] = std::array::from_fn(|i| {
+                ((mud[i] * (1. - toward) + soil[i] * toward) * (1. - 0.6 * moss) + olive[i] * 0.6 * moss) * k * (0.8 + 0.5 * patch)
+            });
             // Stones: road-toned, brown or dark, more of them outward.
             if a < 0.03 + 0.07 * u {
                 let kind = rnd(74, i64::from(x / 3), i64::from(y / 3));
@@ -492,7 +497,7 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
             }
             // Dry blades: thin streaks along the road, from a third of the way out.
             let blade = rnd(75, i64::from(x), i64::from(y / 7));
-            if u > 0.3 && blade < 0.14 * smooth(0.3, 0.8, u) && (y % 7) < 5 {
+            if u > 0.3 && blade < 0.3 * smooth(0.25, 0.7, u) && (y % 7) < 5 {
                 let g = 0.6 + 0.8 * rnd(76, i64::from(x), i64::from(y / 7) + 3);
                 c = [0.11 * g, 0.12 * g, 0.045 * g];
             }
@@ -513,9 +518,9 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
                 }
             }
             // Ragged, dithered cut-off; a floor keeps partial texels in the majority (see `dirt_texture`).
-            let t = u + 0.3 * (noise(84, u * 2., f64::from(y) / 32., 1 << 20, i64::from(H / 32)) - 0.5)
-                + 0.14 * (rnd(85, i64::from(x), i64::from(y)) - 0.5);
-            let alpha = 0.05 + 0.95 * (1. - smooth(0.4, 0.95, t));
+            let t = u + 0.4 * (noise(84, u * 2., f64::from(y) / 32., 1 << 20, i64::from(H / 32)) - 0.5)
+                + 0.3 * (rnd(85, i64::from(x), i64::from(y)) - 0.5);
+            let alpha = 0.05 + 0.95 * (1. - smooth(0.2, 0.8, t));
             let o = ((y * W + x) * 4) as usize;
             (0..3).for_each(|i| rgba[o + i] = ((c[i] * store).clamp(0., 1.) * 255.).round() as u8);
             rgba[o + 3] = (alpha * 255.).round() as u8;

@@ -16,7 +16,7 @@ pub struct Row {
 }
 
 /// Shoulder width limits (m), the extra under crowns and the most an inside bend adds.
-const WIDTH: (f64, f64) = (0.4, 0.85);
+const WIDTH: (f64, f64) = (0.4, 0.8);
 const WOODS: f64 = 0.2;
 const BEND: f64 = 0.2;
 const MOST: f64 = 0.95;
