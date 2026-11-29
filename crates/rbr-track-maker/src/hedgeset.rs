@@ -151,6 +151,8 @@ const SIDE: f64 = 2.1;
 /// A leftover trimmed point this near a row's line belongs to the row; a stub is at least this long (m).
 const STUB_BESIDE: f64 = 2.6;
 const STUB_MIN: f64 = 2.;
+/// A stub takes the species of a row this near (m).
+const STUB_KIN: f64 = 8.;
 /// A component is a row when this share of its points lies within [`SIDE`] m + 0.8 of its line (a blob of scrub does not).
 const LINE_SHARE: f64 = 0.8;
 /// The most a row's section is scaled up (its depth grows with it: 1.9 m high sections are 1.4 m deep).
@@ -346,6 +348,24 @@ pub fn stubs(points: &[Point], rows: &[Row]) -> Vec<Row> {
         });
     }
     out
+}
+
+/// The species a stub is laid in: its nearest row's within [`STUB_KIN`] m (the row's own, as `place_line` picks it), else a
+/// green one by the stub's hash (privet, hornbeam, conifer: the village's hedges are dark green).
+pub fn stub_species(stub: &Row, rows: &[Row]) -> Species {
+    let mid = stub.line[0];
+    let near = rows
+        .iter()
+        .filter_map(|r| {
+            let d = r.line.windows(2).map(|w| distance_to_segment(mid, w[0], w[1])).fold(f64::MAX, f64::min);
+            (d <= STUB_KIN).then_some((d, r))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((_, r)) = near {
+        let spec = Spec { species: None, trimmed: Some(r.neat) };
+        return HedgeSet::kind(&spec, hash(r.line[0][0], r.line[0][1])).0;
+    }
+    [Species::ClipPrivet, Species::ClipHornbeam, Species::ClipConifer][(hash(mid[0], mid[1]) % 3) as usize]
 }
 
 fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {

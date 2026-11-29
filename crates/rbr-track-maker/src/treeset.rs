@@ -2064,11 +2064,13 @@ impl Models {
             points.push(Point { e: t.e, n: t.n, height, neat: is_neat });
         }
         let (mut placed, mut used) = (Vec::new(), Vec::new());
-        let mut found = hedgeset::rows(&points);
+        let found = hedgeset::rows(&points);
         let stubs = hedgeset::stubs(&points, &found);
-        found.extend(stubs);
-        for row in found {
-            let spec = Spec { species: None, trimmed: Some(row.neat) };
+        let kins: Vec<_> = stubs.iter().map(|s| Some(hedgeset::stub_species(s, &found))).collect();
+        let rows = found.len();
+        for (n, row) in found.into_iter().chain(stubs).enumerate() {
+            let species = if n >= rows { kins[n - rows] } else { None };
+            let spec = Spec { species, trimmed: Some(row.neat) };
             placed.extend(set.place_line(&row.line, &row.heights, &spec, ground, near));
             used.extend(row.used.iter().map(|&k| at[k]));
         }
