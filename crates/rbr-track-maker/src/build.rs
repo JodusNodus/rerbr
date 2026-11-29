@@ -2338,6 +2338,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             own,
                             wood.as_deref(),
                             classes.as_ref().zip(class_strip.as_ref()),
+                            &|e, n| {
+                                // Grass thins on slopes from 25 to 45 degrees, on rock, and grows half as thick on stubble.
+                                let h = |x: f64, y: f64| (input.ground)(x, y);
+                                let slope = match (h(e + 0.5, n), h(e - 0.5, n), h(e, n + 0.5), h(e, n - 0.5)) {
+                                    (Some(a), Some(b), Some(c), Some(d)) => ((a - b).hypot(c - d)).atan().to_degrees(),
+                                    _ => 0.,
+                                };
+                                let steep = 1. - ((slope - 25.) / 20.).clamp(0., 1.) as f32;
+                                let rock = input.rock.and_then(|r| r.at(e, n)).map_or(1., |(_, w)| 1. - ((w - 0.4) / 0.4).clamp(0., 1.));
+                                let stubble = classes.as_ref().is_some_and(|m| m.class(e, n) == Some(landclass::Class::Crop));
+                                steep * rock * if stubble { 0.6 } else { 1. }
+                            },
                         );
                     }
                 }

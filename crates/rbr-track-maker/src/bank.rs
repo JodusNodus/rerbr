@@ -7,7 +7,7 @@
 //! or [`LUMA_WOOD`]: a dark pixel stays dark (a floor would lift the shade under trees to a pale slab) and the photo's
 //! own mottle stays.
 const SLOPE: (f64, f64) = (7., 20.);
-const GRASS: [f32; 3] = [1.0, 0.97, 0.7];
+const GRASS: [f32; 3] = [1.0, 0.96, 0.58];
 const EARTH: [f32; 3] = [1.0, 0.95, 0.35];
 /// Luminance (of 255) a bright pixel levels off at: `max * tanh(luma / max)`, never below [`FLOOR`].
 const LUMA_WOOD: f32 = 24.;
@@ -20,7 +20,7 @@ const WOOD_LUMA: f32 = 14.;
 const WOOD_MOTTLE: (f32, f32) = (0.35, 1.6);
 const FERN: [f32; 3] = [0.9, 1.03, 0.45];
 const GRASS_MOTTLE: (f32, f32) = (0.6, 1.0);
-const OPEN_LUMA: f32 = 22.;
+const OPEN_LUMA: f32 = 13.;
 const STRENGTH: f32 = 1.0;
 /// Metres the crowns are taken wider for the banks: a cut's face lies under the edge of the trees on its top.
 pub const GROW: f64 = 4.;
@@ -116,10 +116,10 @@ mod tests {
         paint(&mut shade, 40, [0., 0.], 40., &ground, Some(&[1.; 40 * 40]));
         let at = 30 * 4;
         assert!(open[at + 1] > open[at + 2], "{:?}", &open[at..at + 3]);
-        // Litter is warm on the whole (fern patches may run green); the bank is darker than the open one.
+        // Litter is warm on the whole (fern patches may run green); the open bank (13) is now about as dark as the wooded one.
         let mean = |px: &[u8], c: usize| (30..38).map(|e| f32::from(px[e * 4 + c])).sum::<f32>() / 8.;
         assert!(mean(&wooded, 0) > 1.7 * mean(&wooded, 2), "{:?}", &wooded[at..at + 3]);
-        assert!(mean(&wooded, 1) < mean(&open, 1) + 3.);
+        assert!(mean(&wooded, 1) < mean(&open, 1) + 8.);
         assert!(shade[at + 1] <= 26, "{}", shade[at + 1]);
     }
 }

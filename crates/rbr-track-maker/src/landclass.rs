@@ -197,7 +197,7 @@ impl Map {
 
     /// Settles every texel's class from its zone and its picture. `level` says how near the paved strip a point is
     /// ([`Strip::level`]): within 0.6 m of its edge a texel has no class (the verge, which takes meadow's photo and
-    /// grass), within 2 m a yard the picture finds without OSM's say-so is the road's shoulder, so meadow.
+    /// grass), within 2 m a yard or plough the picture finds without OSM's say-so is the road's shoulder, so meadow.
     pub fn settle(&mut self, level: &dyn Fn(f64, f64) -> u8) {
         for (cell, tile) in &mut self.tiles {
             let origin = [cell.0 as f64 * SIDE as f64, cell.1 as f64 * SIDE as f64];
@@ -219,7 +219,9 @@ impl Map {
                     };
                     let near = level(x, y);
                     let mut class = decide(zone, colour);
-                    if near >= 1 && class == Class::Yard && zone != Some(Zone::Yard) {
+                    // The shoulder's pale soil and gravel read as plough or yard in the photo: grass verge, unless OSM says so.
+                    let said = matches!(zone, Some(Zone::Yard | Zone::Soil));
+                    if near >= 1 && matches!(class, Class::Yard | Class::Plough) && !said {
                         class = Class::Meadow;
                     }
                     tile.class[at] = if near >= 2 { NONE } else { class as u8 };
@@ -277,8 +279,8 @@ impl Map {
     /// goes to a November olive, the others a little less. Unclassed (the verge) is meadow.
     pub fn tint(&self, x: f64, y: f64) -> [f32; 3] {
         match self.class(x, y).unwrap_or(Class::Meadow) {
-            Class::Meadow => [0.84, 0.86, 0.72],
-            Class::Lawn => [0.9, 0.92, 0.78],
+            Class::Meadow => [0.36, 0.33, 0.24],
+            Class::Lawn => [0.38, 0.35, 0.25],
             Class::Crop => [0.92, 0.9, 0.82],
             Class::Plough => [0.92, 0.87, 0.82],
             Class::Yard => [0.94, 0.93, 0.9],
@@ -321,6 +323,8 @@ const EDGE: f64 = 0.6;
 const SHOULDER: f64 = 2.;
 /// Within this of the paved edge a point is on the strip: no grass.
 const ON: f64 = 0.15;
+/// Metres inside the paved edge where blades may root (the rim, level 4: the edge grass creeps over).
+const RIM: f64 = 0.25;
 
 impl Strip {
     pub fn new(stations: &[crate::verge::Station]) -> Strip {
@@ -329,7 +333,16 @@ impl Strip {
             let mut t = -(st.right + SHOULDER);
             while t <= st.left + SHOULDER {
                 let out = if t < -st.right { -st.right - t } else if t > st.left { t - st.left } else { 0. };
-                let level = if out <= ON { 3 } else if out <= EDGE { 2 } else { 1 };
+                let depth = (t + st.right).min(st.left - t);
+                let level = if out <= ON && (out > 0. || depth > RIM) {
+                    3
+                } else if out <= ON {
+                    4
+                } else if out <= EDGE {
+                    2
+                } else {
+                    1
+                };
                 // Along the road too, over the half step to either neighbour, so no gap opens between stations.
                 let mut a = -crate::verge::STEP / 2.;
                 while a <= crate::verge::STEP / 2. {
@@ -350,7 +363,12 @@ impl Strip {
 
     /// 3 on the strip (to 0.15 m past its edge), 2 within 0.6 m of it, 1 within 2 m, else 0.
     pub fn level(&self, x: f64, y: f64) -> u8 {
-        self.cells.get(&((x / GRID).floor() as i32, (y / GRID).floor() as i32)).copied().unwrap_or(0)
+        self.cells.get(&((x / GRID).floor() as i32, (y / GRID).floor() as i32)).map_or(0, |&v| v.min(3))
+    }
+
+    /// Whether `(x, y)` is on the strip itself, bar its rim ([`RIM`]) where blades may root.
+    pub fn road(&self, x: f64, y: f64) -> bool {
+        self.cells.get(&((x / GRID).floor() as i32, (y / GRID).floor() as i32)) == Some(&3)
     }
 }
 
