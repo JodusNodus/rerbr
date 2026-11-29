@@ -20,7 +20,8 @@ const END_TAPER: f32 = 0.8;
 /// How far the face bulges and dents (m) and over how many metres.
 const LUMP: f32 = 0.045;
 
-/// Where a shoot, a leaf tip or a blade takes its colour: a spot of the face's own picture (leaf, accent leaf, and so on).
+/// Where a shoot, a leaf tip or a blade takes its colour: a plain block of the picture's lowest rows (the foot of the face,
+/// hidden by the grass), [`SWATCH`] texels each.
 #[derive(Clone, Copy)]
 enum Swatch {
     Stem,
@@ -31,8 +32,10 @@ enum Swatch {
 
 fn swatch_uv(s: Swatch) -> [f32; 2] {
     let i = s as usize;
-    [0.12 + 0.25 * i as f32, 0.45 + 0.05 * i as f32]
+    [(SWATCH * i as f32 + SWATCH / 2.) / PICTURE.0 as f32, SWATCH / 2. / PICTURE.1 as f32]
 }
+
+const SWATCH: f32 = 48.;
 
 /// Which ends of a section are rounded off (the row's ends): `.0` the one at -x, `.1` the one at +x.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,6 +53,20 @@ fn unit(a: u64, b: u64) -> f32 {
 pub fn part(species: &Hedge, seed: usize, length: f32, height: f32, depth: f32, caps: Caps) -> SourcePart {
     let mut rgba = vec![[0u8; 4]; PICTURE.0 * PICTURE.1];
     hedgeleaf::paint_rect(&mut rgba, PICTURE.0, PICTURE.1, seed, species, false);
+    // The swatches: stem, leaf tip, grass, dry grass (atlas texels, as the leaves').
+    let colours = [
+        [40., 30., 19.],
+        [species.accent[0] * 1.25, species.accent[1] * 1.25, species.accent[2] * 1.2],
+        [30., 38., 15.],
+        [46., 43., 21.],
+    ];
+    for (i, c) in colours.iter().enumerate() {
+        for y in PICTURE.1 - SWATCH as usize..PICTURE.1 {
+            for x in i * SWATCH as usize..(i + 1) * SWATCH as usize {
+                rgba[y * PICTURE.0 + x] = [c[0] as u8, c[1] as u8, c[2] as u8, 255];
+            }
+        }
+    }
     let texture = (PICTURE.0 as u32, PICTURE.1 as u32, rgba.iter().flatten().copied().collect::<Vec<u8>>());
     let face_v = |m: f32| (1. - m / 2.).clamp(0., 1.);
     // The profile as (z, y) in the unit space, both sides, base to base over the top; v by the metres walked from the middle.
