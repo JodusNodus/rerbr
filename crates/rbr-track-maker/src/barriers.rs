@@ -250,8 +250,11 @@ pub fn pasture_with(
     let mut out = Drawn::default();
     for line in lines {
         let seed = place_seed(line[0][0], line[0][1]);
-        let posts: Vec<Option<P>> = stations_with(line, POST_STEP, Some((seed, 0.15)))
+        // Posts stand a little unevenly spaced, except where they collide: those keep their stations.
+        let posts: Vec<Option<P>> = stations(line, POST_STEP)
             .into_iter()
+            .zip(stations_with(line, POST_STEP, Some((seed, 0.15))))
+            .map(|(even, uneven)| if reach(even[0], even[1]) <= COLLIDE_REACH || reach(uneven[0], uneven[1]) <= COLLIDE_REACH { even } else { uneven })
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
         // Posts lean and differ in height and tone (drawn only; the collision of those within reach stays upright, so
