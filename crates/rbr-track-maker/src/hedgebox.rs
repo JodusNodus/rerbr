@@ -55,7 +55,7 @@ pub fn part(species: &Hedge, seed: usize, length: f32, height: f32, depth: f32, 
     hedgeleaf::paint_rect(&mut rgba, PICTURE.0, PICTURE.1, seed, species, false);
     // The swatches: stem, leaf tip, grass, dry grass (atlas texels, as the leaves').
     let colours = [
-        [40., 30., 19.],
+        [52., 40., 25.],
         [species.accent[0] * 1.25, species.accent[1] * 1.25, species.accent[2] * 1.2],
         [30., 38., 15.],
         [46., 43., 21.],
@@ -216,7 +216,7 @@ fn life(p: &mut SourcePart, seed: u64, length: f32, height: f32, depth: f32, sta
         // The tuft: three small leaves around the tip.
         for j in 0..3u64 {
             let a = (j as f32 + unit(seed + 8, i)) * std::f32::consts::TAU / 3.;
-            let r = 0.045 + 0.03 * unit(seed + 9, i * 3 + j);
+            let r = 0.022 + 0.02 * unit(seed + 9, i * 3 + j);
             let c = [tip[0] + a.cos() * r, tip[1] + 0.02 + a.sin() * r * 0.8, tip[2] + a.sin() * r * 0.6];
             tri(p, [[tip[0] - 0.012, tip[1] - 0.02, tip[2]], [tip[0] + 0.012, tip[1] - 0.02, tip[2]], c], Swatch::Leaf);
         }

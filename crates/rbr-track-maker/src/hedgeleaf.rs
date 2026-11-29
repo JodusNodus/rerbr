@@ -130,8 +130,8 @@ fn relief(out: &mut [[u8; 4]], height: &[f32], w: usize, ht: usize, layers: f32)
             let hollow = ((blur(x, y) - h) / layers).clamp(-0.3, 0.5);
             let lit = (at(x + step, y + step) - at(x - step, y - step)) / layers;
             let k = (0.72 + 0.4 * h / layers - 0.6 * hollow + 0.4 * lit).clamp(0.4, 1.4);
-            for c in 0..3 {
-                px[c] = (f32::from(px[c]) * k).clamp(1., 255.) as u8;
+            for c in &mut px[..3] {
+                *c = (f32::from(*c) * k).clamp(1., 255.) as u8;
             }
         }
     }
