@@ -1,0 +1,194 @@
+//! The road's wear (`surface.wear` of the road look): repaired patches with a sealed seam, trenches, cracks and
+//! crazing in the wheel tracks, a crumbling edge with gravel and soil. Everything is a function of the texel, over the
+//! long texture's own grid ([`SIDE`] across, [`LONG`] widths along, about 1 cm a texel), so the diffuse and the normal
+//! map read the same cracks.
+use crate::road::{noise, rnd, smooth, LONG, SIDE};
+
+/// What the wear does to one texel.
+#[derive(Clone, Copy, Default)]
+pub struct Texel {
+    /// A crack or a seam, 0..1: darkens the diffuse and cuts the normal map.
+    pub groove: f32,
+    /// The brightness of a repair (1: the plain road).
+    pub shade: f32,
+    /// How much the photo's grain is smoothed over (a fresh patch is finer than the old road).
+    pub smooth: f32,
+}
+
+pub struct Wear {
+    texels: Vec<Texel>,
+}
+
+const LONGF: f64 = LONG as f64;
+
+/// A repair: a rounded rectangle with a ragged outline, or a long trench; `dark` ones are fresh tar, the others old
+/// pale repairs.
+struct Patch {
+    u: f64,
+    v: f64,
+    hu: f64,
+    hv: f64,
+    slant: f64,
+    shade: f64,
+    seed: u64,
+}
+
+fn patches() -> Vec<Patch> {
+    let mut out = Vec::new();
+    for i in 0..9 {
+        let r = |j| rnd(61, i, j);
+        let trench = i < 2;
+        let (hu, hv) =
+            if trench { (0.025 + 0.025 * r(2), 0.5 + 1.2 * r(3)) } else { (0.035 + 0.075 * r(2), 0.03 + 0.2 * r(3)) };
+        let shade = if r(5) < 0.7 { 0.91 + 0.05 * r(6) } else { 1.04 + 0.04 * r(6) };
+        out.push(Patch {
+            u: if trench { 0.18 + 0.64 * r(0) } else { 0.12 + 0.76 * r(0) },
+            v: r(1) * LONGF,
+            hu,
+            hv,
+            slant: (r(4) - 0.5) * if trench { 0.02 } else { 0.1 },
+            shade,
+            seed: 100 + i as u64,
+        });
+    }
+    out
+}
+
+/// A crack's path, a random walk of texels with branches, drawn into `groove`.
+fn walk(groove: &mut [f32], seed: u64, from: (f64, f64), angle: f64, len: usize, strength: f32, depth: u32) {
+    let (w, h) = (SIDE as usize, (SIDE * LONG) as usize);
+    let (mut x, mut y, mut a) = (from.0, from.1, angle);
+    for step in 0..len {
+        if step % 3 == 0 {
+            a += (rnd(seed, step as i64, 1) - 0.5) * 0.45;
+        }
+        x += a.sin();
+        y += a.cos();
+        if !(1. ..(w - 1) as f64).contains(&x) {
+            return;
+        }
+        let taper = ((len - step) as f32 / 12.).min(1.) * (step as f32 / 6.).min(1.);
+        let (xi, yi) = (x as usize, (y.rem_euclid(h as f64)) as usize);
+        for (dx, dy, k) in [(0, 0, 1.0f32), (1, 0, 0.3), (0, 1, 0.3)] {
+            let o = ((yi + h).wrapping_add_signed(dy as isize) % h) * w + (xi as isize + dx) as usize;
+            groove[o] = groove[o].max(strength * taper * k);
+        }
+        if depth == 0 && rnd(seed, step as i64, 2) < 0.012 {
+            let side = if rnd(seed, step as i64, 3) < 0.5 { 0.9 } else { -0.9 };
+            walk(groove, seed.wrapping_add(step as u64 * 31 + 7), (x, y), a + side, len / 4 + 6, strength * 0.7, 1);
+        }
+    }
+}
+
+impl Wear {
+    pub fn generate() -> Wear {
+        let (w, h) = (SIDE as usize, (SIDE * LONG) as usize);
+        let mut groove = vec![0f32; w * h];
+        let wf = f64::from(SIDE);
+        // Cracks: mostly along the road beside the wheel tracks and the edges, some across.
+        for i in 0..30 {
+            let r = |j| rnd(62, i, j);
+            let along = i < 24;
+            let near = [0.06, 0.12, 0.3, 0.7, 0.88, 0.94][(r(0) * 6.) as usize % 6];
+            let u = if along { near + (r(1) - 0.5) * 0.14 } else { 0.1 + 0.8 * r(1) };
+            let angle = if along { (r(2) - 0.5) * 0.5 } else { std::f64::consts::FRAC_PI_2 + (r(2) - 0.5) * 1.1 };
+            let len = if along { 80 + (r(3) * 520.) as usize } else { 50 + (r(3) * 260.) as usize };
+            walk(&mut groove, 700 + i as u64, (u * wf, r(4) * h as f64), angle, len, (0.25 + 0.4 * r(5)) as f32, 0);
+        }
+        let ps = patches();
+        let long = i64::from(LONG);
+        let mut texels = vec![Texel { groove: 0., shade: 1., smooth: 0. }; w * h];
+        for y in 0..h {
+            let v = (y as f64 + 0.5) / wf;
+            for x in 0..w {
+                let u = (x as f64 + 0.5) / wf;
+                let o = y * w + x;
+                // Cracks come in stretches: the road is calm where this is low.
+                let density = smooth(0.4, 0.7, noise(70, v * 1.5, 0., long * 3 / 2, 1));
+                let mut t = Texel { groove: groove[o] * density as f32, shade: 1., smooth: 0. };
+                for p in &ps {
+                    let dv = (v - p.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
+                    let du = u - p.u - p.slant * dv;
+                    if du.abs() > p.hu * 1.3 || dv.abs() > p.hv * 1.3 {
+                        continue;
+                    }
+                    let r = ((du / p.hu).powi(4) + (dv / p.hv).powi(4)).powf(0.25);
+                    let r = r * (1. + 0.14 * (noise(p.seed, u * 17., v * 17., 17, long * 17) - 0.5));
+                    let d = (1. - r) * p.hu.min(p.hv);
+                    if d > 0. {
+                        t.shade = p.shade as f32;
+                        t.smooth = 0.6;
+                    }
+                    // The sealed seam: a dark line just outside the outline, a lip inside.
+                    if (-0.004..0.002).contains(&d) {
+                        t.groove = t.groove.max(0.5 - (d.abs() * 130.) as f32);
+                    }
+                }
+                // The edge's own crack, a few centimetres in, broken into runs.
+                let side = usize::from(u > 0.5);
+                let e = u.min(1. - u);
+                let line = 0.07 + 0.035 * (noise(66 + side as u64, v * 14., 0., long * 14, 1) - 0.5) * 2.;
+                if (e - line).abs() < 0.0022 && noise(67 + side as u64, v * 10., 0., long * 10, 1) > 0.72 {
+                    t.groove = t.groove.max(0.5);
+                }
+                texels[o] = t;
+            }
+        }
+        Wear { texels }
+    }
+
+    pub fn at(&self, x: u32, y: u32) -> Texel {
+        self.texels[(y * SIDE + x) as usize]
+    }
+}
+
+/// The edge of a worn road: `e` the plain distance from it as a share of the width, moved in by crumbled bites of up to
+/// 0.12 of it, and the loose gravel and soil (0..1) lying there.
+pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
+    let s = side as u64 * 11;
+    let big = smooth(0.5, 0.82, noise(80 + s, v * 4., side as f64 * 3.1, long * 4, 5));
+    let mid = noise(81 + s, v * 24., u * 30., long * 24, 30) - 0.5;
+    let fine = noise(82 + s, u * 140., v * 140., 140, long * 140) - 0.5;
+    let shifted = e - 0.05 * big - 0.014 * mid - 0.005 * fine;
+    let gravel = (1. - smooth(0.0, 0.075, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
+    (shifted, gravel.clamp(0., 1.))
+}
+
+/// The colour of the loose edge at a texel: soil and pale stones, mixed over `c` by `gravel`.
+pub fn gravel_colour(c: [f64; 3], gravel: f64, x: u32, y: u32, shifted: f64) -> [f64; 3] {
+    let (a, b) = (rnd(84, i64::from(x / 2), i64::from(y / 2)), rnd(85, i64::from(x), i64::from(y)));
+    let soil = [0.17, 0.14, 0.10];
+    let stone = 0.22 + 0.3 * b;
+    let is_stone = a < 0.08 + 0.4 * gravel * gravel;
+    let target = if is_stone {
+        [stone * 1.02, stone, stone * 0.9]
+    } else {
+        let k = 0.7 + 0.6 * b;
+        soil.map(|s| s * k)
+    };
+    // Soil right at the rim, stones scattered on the asphalt a little further in.
+    let mix = (gravel * if is_stone { 0.9 } else { 1.0 } * (1. - 0.3 * smooth(0.04, 0.08, shifted))).clamp(0., 1.);
+    std::array::from_fn(|i| c[i] * (1. - mix) + target[i] * mix)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wear_has_cracks_patches_and_stays_mostly_plain() {
+        let w = Wear::generate();
+        let n = w.texels.len() as f64;
+        let cracked = w.texels.iter().filter(|t| t.groove > 0.3).count() as f64 / n;
+        let patched = w.texels.iter().filter(|t| t.shade != 1.).count() as f64 / n;
+        assert!((0.003..0.08).contains(&cracked), "cracks {cracked}");
+        assert!((0.01..0.25).contains(&patched), "patches {patched}");
+    }
+
+    #[test]
+    fn the_edge_loses_ground_and_collects_gravel() {
+        let (e, gravel) = edge(0, 0.01, 0.3, 0.01, 8);
+        assert!(e < 0.01 && gravel > 0.3, "{e} {gravel}");
+        assert!(edge(0, 0.3, 0.3, 0.3, 8).1 == 0.);
+    }
+}

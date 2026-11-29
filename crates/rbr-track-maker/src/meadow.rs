@@ -123,7 +123,7 @@ impl Cover {
                         if strip.road(e, n) {
                             continue;
                         }
-                        grass && map.grows(e, n)
+                        grass && map.grows(e, n) && !self.blocked[at]
                     }
                     None => {
                         grass && grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && !self.blocked[at]
