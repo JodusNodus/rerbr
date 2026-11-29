@@ -93,6 +93,7 @@ impl Cover {
         own: [f64; 4],
         wood: Option<&[f32]>,
         classes: Option<(&crate::landclass::Map, &crate::landclass::Strip)>,
+        keep: &dyn Fn(f64, f64) -> f32,
     ) {
         let per_pixel = side / f64::from(w);
         let top = corner[1] + side;
@@ -112,7 +113,9 @@ impl Cover {
                 }
                 let i = (py * w + px) as usize;
                 let at = ty * self.size[0] + tx;
-                let grass = wood.is_none_or(|wood| wood[i] < WOODS);
+                // Steep ground, rock and stubble thin out: a texel keeps its grass with the probability `keep` says.
+                let thin = keep(e, n);
+                let grass = wood.is_none_or(|wood| wood[i] < WOODS) && (thin >= 1. || hash(tx, ty) < thin);
                 let grass = match classes {
                     // From the land classes: meadow, lawn, crop and the verge grow grass. A pixel on the strip is not
                     // counted, so a texel the strip half covers is judged on its verge half.
@@ -148,6 +151,15 @@ impl Cover {
     }
 }
 
+/// A texel's hash as a number in `0..1`.
+fn hash(x: usize, y: usize) -> f32 {
+    let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    h ^= h >> 29;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 32;
+    (h & 0xFF_FFFF) as f32 / (1u64 << 24) as f32
+}
+
 /// A small deterministic generator (xorshift) for the blades.
 struct Random(u64);
 
@@ -166,36 +178,46 @@ impl Random {
 
 /// November blade colours (display RGB) and their weights: dull olive and green, straw, pale straw, dead brown.
 const BLADES: [([f32; 3], f32); 5] = [
-    ([96., 106., 52.], 0.36),
-    ([74., 96., 54.], 0.34),
-    ([146., 128., 78.], 0.14),
-    ([172., 152., 100.], 0.06),
-    ([102., 82., 52.], 0.10),
+    ([80., 98., 50.], 0.38),
+    ([70., 94., 54.], 0.38),
+    ([140., 126., 80.], 0.10),
+    ([168., 150., 100.], 0.04),
+    ([100., 82., 54.], 0.10),
 ];
 
 /// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
 /// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
-const TONE: f32 = 0.45;
+const TONE: f32 = 0.5;
 
 /// Supersampling of the cell's picture.
 const SUPER: usize = 3;
 
-/// One clump of `blades` blades of cell `column`, drawn into a `CELL` x `CELL` RGBA picture of the atlas: blades fanning from
-/// the bottom middle, tapering, bent, dark at the root. `straw` shifts the colours drier (clumps with seed heads).
-fn clump(column: usize, out: &mut [u8], stride: usize) {
+/// The atlas's rows: tufts of the meadow (long blades, some seed stems, drier) and fine short grass of the verge and
+/// lawn (many thin blades, green), a row of `COLUMNS` clumps each.
+const ROWS: usize = 2;
+
+/// One clump of cell (`column`, `row`), drawn into a `CELL` x `CELL` RGBA picture of the atlas: blades fanning from the
+/// bottom, tapering, bent, dark at the root and paler at the tip. Each clump has its own lean, spread, tone and bias of
+/// colour, so neighbours do not repeat.
+fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
     let n = CELL * SUPER;
     let mut colour = vec![[0f32; 3]; n * n];
     let mut alpha = vec![0f32; n * n];
-    let mut random = Random(0x9E37_79B9_7F4A_7C15 ^ (column as u64 + 1).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+    let id = (row * COLUMNS + column) as u64;
+    let mut random = Random(0x9E37_79B9_7F4A_7C15 ^ (id + 1).wrapping_mul(0xBF58_476D_1CE4_E5B9));
     for _ in 0..4 {
         random.next();
     }
-    let dry = column as f32 / (COLUMNS - 1) as f32;
-    let blades = 70 + (random.next() * 30.) as usize;
-    for _ in 0..blades {
+    let fine = row == 1;
+    // The clump's own colour bias (greener .. drier), tone, lean and spread.
+    let dry = if fine { random.between(0., 0.35) } else { random.between(0., 1.) };
+    let tone_clump = random.between(0.8, 1.2);
+    let clump_lean = random.between(-0.35, 0.35);
+    let spread = if fine { random.between(0.3, 0.45) } else { random.between(0.12, 0.3) };
+    let blades = if fine { 170 + (random.next() * 70.) as usize } else { 70 + (random.next() * 50.) as usize };
+    for k in 0..blades {
         let mut pick = random.next() * BLADES.iter().map(|b| b.1).sum::<f32>();
-        // Later columns lean drier.
-        pick = (pick + dry * 0.12).min(0.999);
+        pick = (pick + dry * if fine { 0.1 } else { 0.22 }).min(0.999);
         let base = BLADES
             .iter()
             .find(|b| {
@@ -203,21 +225,31 @@ fn clump(column: usize, out: &mut [u8], stride: usize) {
                 pick < 0.
             })
             .map_or(BLADES[0].0, |b| b.0);
-        let shade = random.between(0.82, 1.12);
-        let root = [n as f32 * (0.5 + random.between(-0.22, 0.22)), n as f32 * 0.98];
-        let lean = random.between(-0.55, 0.55) + (root[0] / n as f32 - 0.5) * -0.8;
-        let length = n as f32 * random.between(0.35, 0.95);
-        let bend = random.between(-0.35, 0.35);
-        let width = n as f32 * random.between(0.008, 0.017);
+        let shade = random.between(0.78, 1.15) * tone_clump;
+        let root = [n as f32 * (0.5 + random.between(-spread, spread)), n as f32 * 0.98];
+        let lean = random.between(-0.5, 0.5) + clump_lean + (root[0] / n as f32 - 0.5) * -0.9;
+        // A few long stems with a seed head in the tufts.
+        let stem = !fine && k % 9 == 0;
+        let length = if fine {
+            n as f32 * random.between(0.2, 0.55)
+        } else if stem {
+            n as f32 * random.between(0.8, 1.0)
+        } else {
+            n as f32 * random.between(0.3, 0.85)
+        };
+        let bend = random.between(-0.4, 0.4);
+        let width = n as f32 * if fine { random.between(0.005, 0.01) } else { random.between(0.005, 0.011) };
         let steps = (length / 1.5) as usize;
-        for k in 0..=steps {
-            let t = k as f32 / steps as f32;
-            // The blade's centre line: a curve leaning off the vertical more towards its tip.
+        for j in 0..=steps {
+            let t = j as f32 / steps as f32;
             let x = root[0] + length * (t * lean.sin() + bend * t * t * 0.5);
             let y = root[1] - length * (t * lean.cos() - 0.15 * bend.abs() * t * t);
-            let radius = (width * (1. - t).powf(0.75)).max(0.9) * 0.5;
-            let tone = shade * TONE * (0.55 + 0.6 * t.sqrt());
-            let rgb = base.map(|c| (c * tone).clamp(0., 255.));
+            let thick = if stem && t > 0.85 { 2.4 } else { 1. };
+            let radius = (width * (1. - t).powf(0.75) * thick).max(0.9) * 0.5;
+            // Dark root, mid body, pale tip (the tip drifts to straw).
+            let tone = shade * TONE * (0.5 + 0.55 * t.sqrt());
+            let tip = (t - 0.6).max(0.) / 0.4 * 0.12;
+            let rgb = [0, 1, 2].map(|c| (base[c] * tone + (BLADES[3].0[c] * TONE - base[c] * tone) * tip).clamp(0., 255.));
             let (x0, x1) = (((x - radius).floor() as i64).max(0), ((x + radius).ceil() as i64).min(n as i64 - 1));
             let (y0, y1) = (((y - radius).floor() as i64).max(0), ((y + radius).ceil() as i64).min(n as i64 - 1));
             for py in y0..=y1 {
@@ -255,19 +287,21 @@ fn clump(column: usize, out: &mut [u8], stride: usize) {
                 }
             }
             let rgb = if a > 0. { c.map(|v| v / a) } else { mean };
-            let at = (y * stride + column * CELL + x) * 4;
+            let at = ((row * CELL + y) * stride + column * CELL + x) * 4;
             out[at..at + 3].copy_from_slice(&rgb.map(|v| v.round() as u8));
             out[at + 3] = (a / (SUPER * SUPER) as f32 * 255.).round() as u8;
         }
     }
 }
 
-/// The atlas: `COLUMNS` clumps in a row, as a DXT5 `.dds`, and its size in texels.
+/// The atlas: `ROWS` rows of `COLUMNS` clumps, as a DXT5 `.dds`.
 pub fn atlas() -> Vec<u8> {
-    let (w, h) = (CELL * COLUMNS, CELL);
+    let (w, h) = (CELL * COLUMNS, CELL * ROWS);
     let mut rgba = vec![0u8; w * h * 4];
-    for column in 0..COLUMNS {
-        clump(column, &mut rgba, w);
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
+            clump(column, row, &mut rgba, w);
+        }
     }
     rbr_btb_writer::textures::encode(true, w as u32, h as u32, rgba)
 }
@@ -281,23 +315,32 @@ const WIDEN: f32 = 1.8;
 
 /// The `[ReRbrGrass]` keys (`key`, `value`) for the atlas `texture` and the cover map `cover` over the
 /// stage rectangle `rect` (`xmin, ymin, xmax, ymax`, metres in the stage's frame): every clump a piece of one group, no
-/// base grass, no luminance or colour test (the cover decides where).
+/// base grass, no luminance or colour test (the cover decides where). Meadow tufts stand 1 to 1.6 of a cell, the fine
+/// short grass 0.8 to 1.15, and each has its own width.
 pub fn section(texture: &str, cover: &str, rect: [f64; 4]) -> Vec<(String, String)> {
     let mut keys: Vec<(String, String)> = vec![
         ("texture".into(), texture.into()),
-        ("grid".into(), format!("{COLUMNS},1")),
+        ("grid".into(), format!("{COLUMNS},{ROWS}")),
         ("base".into(), "0".into()),
         ("size".into(), format!("{:.2}", (CELL_METRES / 0.09).powi(2))),
         ("luminance".into(), "0,1".into()),
         ("group0".into(), "1".into()),
     ];
     let mut random = Random(77);
-    for column in 0..COLUMNS {
-        let height = random.between(0.75, 1.25);
-        keys.push((
-            format!("group0_piece{column}"),
-            format!("{},0,1,1,1,{:.3},{:.3}", column + 1, height / WIDEN * random.between(0.9, 1.2), height),
-        ));
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
+            let (height, chance) =
+                if row == 1 { (random.between(0.7, 1.0), 1.0) } else { (random.between(0.9, 1.4), 0.8) };
+            keys.push((
+                format!("group0_piece{}", row * COLUMNS + column),
+                format!(
+                    "{},{row},1,1,{chance:.2},{:.3},{:.3}",
+                    column + 1,
+                    height / WIDEN * random.between(0.9, 1.4),
+                    height
+                ),
+            ));
+        }
     }
     keys.push(("cover".into(), cover.into()));
     keys.push(("cover_rect".into(), format!("{:.1},{:.1},{:.1},{:.1}", rect[0], rect[1], rect[2], rect[3])));
@@ -322,17 +365,17 @@ mod tests {
     #[test]
     fn a_picture_votes_its_own_square_only_and_woods_take_none() {
         let mut cover = Cover::new([0., 0., 4., 4.]);
-        let green = [90u8, 104, 60, 255].repeat(16);
-        // A 4 x 4 picture of the 4 m square: all grass, but a wood over the right half.
-        let wood: Vec<f32> = (0..16).map(|i| if i % 4 >= 2 { 1. } else { 0. }).collect();
-        cover.paint(&green, 4, 4, [0., 0.], 4., [0., 0., 4., 4.], Some(&wood), None);
+        let green = [90u8, 104, 60, 255].repeat(64);
+        // An 8 x 8 picture (a pixel a texel) of the 4 m square: all grass, but a wood over the right half.
+        let wood: Vec<f32> = (0..64).map(|i| if i % 8 >= 4 { 1. } else { 0. }).collect();
+        cover.paint(&green, 8, 8, [0., 0.], 4., [0., 0., 4., 4.], Some(&wood), None, &|_, _| 1.);
         let png = cover.png().unwrap();
         let decoded = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
-        assert_eq!((decoded.info().width, decoded.info().height), (4, 4));
+        assert_eq!((decoded.info().width, decoded.info().height), (8, 8));
         let mut reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
-        let mut texels = vec![0; 16];
+        let mut texels = vec![0; 64];
         reader.next_frame(&mut texels).unwrap();
-        assert_eq!(texels, [255, 255, 0, 0].repeat(4));
+        assert_eq!(texels, [255, 255, 255, 255, 0, 0, 0, 0].repeat(8));
         assert_eq!(cover.rect(), [0., 0., 4., 4.]);
     }
 
@@ -341,6 +384,6 @@ mod tests {
         let dds = atlas();
         assert!(dds.starts_with(b"DDS "));
         let keys = section("a.dds", "c.png", [0., 0., 10., 10.]);
-        assert_eq!(keys.iter().filter(|(k, _)| k.starts_with("group0_piece")).count(), COLUMNS);
+        assert_eq!(keys.iter().filter(|(k, _)| k.starts_with("group0_piece")).count(), COLUMNS * ROWS);
     }
 }

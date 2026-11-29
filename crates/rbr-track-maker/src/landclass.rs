@@ -279,8 +279,8 @@ impl Map {
     /// goes to a November olive, the others a little less. Unclassed (the verge) is meadow.
     pub fn tint(&self, x: f64, y: f64) -> [f32; 3] {
         match self.class(x, y).unwrap_or(Class::Meadow) {
-            Class::Meadow => [0.42, 0.38, 0.28],
-            Class::Lawn => [0.5, 0.46, 0.32],
+            Class::Meadow => [0.36, 0.33, 0.24],
+            Class::Lawn => [0.38, 0.35, 0.25],
             Class::Crop => [0.92, 0.9, 0.82],
             Class::Plough => [0.92, 0.87, 0.82],
             Class::Yard => [0.94, 0.93, 0.9],
