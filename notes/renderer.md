@@ -1523,6 +1523,11 @@ even in the distance" without the cost): replaced the CPU's tile meshes (`Ring`,
 - Cost, 4K `--frames 60 --profile` Dense, scene pass (+ the grass compute), CPU tiles to GPU at the same band and
   profile: Joux Verte chase 8.35 to 7.51 (+0.11) ms, 580 chase 8.50 to 7.78 (+0.10), Gabiria fly-by 7.23 to 6.99
   (+0.10).
+- Road edge (TM_chevron, 2026-11-29): the cover map is 0.5 m a texel and read nearest, so its edge fell up to a texel
+  short of the verge (probe: asphalt edge 4.43 m, cover from 5.1 m): a bare strip of ~0.7 m. `Cover::reaches` takes a
+  cell as covered when a texel either side along x or z is (ground is only the grass-marked triangles, so the road
+  itself stays bare). Support no longer cuts: a clump needs 0.3 of its reach and its odds ramp by smoothstep to the
+  full reach (`grass_made.wgsl`), so density fades to the edge and leans over it. Retail, Crequy_2025: no visible change.
 - Reach: band 40 m (was 20: the hillsides and meadows beyond the verges, Gabiria's slope over the spectators); Dense
   full to 40 m, widening to 5x, faded by 300 m (was 30 m, 4x, 240 m; `WIDEST` 5). Against band 20 alone (scene, cards):
   580 7.77 to 8.00 ms (205k to 402k), Gabiria 6.96 to 7.42 (78k to 261k), Joux Verte 7.49 to 7.25 (143k to 199k). Against

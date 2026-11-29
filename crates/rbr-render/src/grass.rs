@@ -739,7 +739,7 @@ impl Field {
         let at = (g.p[0] * w[0] + g.p[1] * w[1] + g.p[2] * w[2]).xz();
         match self.fx(g) {
             Some(fx) if fx.hidden.contains(&hide_cell(at)) => 0.0,
-            Some(fx) if fx.cover.as_ref().is_some_and(|c| c.at(at) == 0) => 0.0,
+            Some(fx) if fx.cover.as_ref().is_some_and(|c| !c.reaches(at)) => 0.0,
             Some(fx) => fx.mask(rgb, g.colour(&self.textures, w)),
             None if g.prior > 0.0 => green(rgb, g.road).max(g.prior * vegetation(g.colour(&self.patches, w))),
             None => green(rgb, g.road),

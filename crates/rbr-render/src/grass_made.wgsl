@@ -248,7 +248,11 @@ fn candidate(tile: Tile, base: u32, offset: vec2<u32>, seed: u32, i: u32) {
     let other = shape(fract(pick * 53.0), kind, meadow, width, height, tall, profile, atlas);
     let radius = select(max(first.width * 0.5 + first.height * (LEAN + SWAY), PATCH_RADIUS), first.width * 0.4,
         converted);
-    if (support_at(base, local) < radius) {
+    // A clump roots where the ground is grassy (a cell off the grass has no likelihood) and may overhang the edge of
+    // it by most of its reach: its density fades over the support from a third of the reach to all of it, so a verge
+    // runs up to the pavement without a clump on it.
+    let held = support_at(base, local) / radius;
+    if (held < 0.3 || next(&random) >= smoothstep(0.3, 1.0, held)) {
         return;
     }
     // In view: a sphere about the clump at its widest.
