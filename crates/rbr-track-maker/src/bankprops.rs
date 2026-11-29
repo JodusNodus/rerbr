@@ -43,10 +43,10 @@ const SEGMENTS: usize = 4;
 const EMERGE: f64 = 0.8;
 /// The pictures (see [`texture`]): the base colours (sRGB, dark: the renderer lifts them) of root, branch and log bark,
 /// the cut end, stone and moss. The bark's rows run to [`BARK_V`] of the picture, the cut end's picture from [`CUT_V`].
-const BARK: [[f64; 3]; 3] = [[15., 14., 10.], [15., 13., 10.], [17., 15., 12.]];
-const CUT: [f64; 3] = [8., 6., 4.];
-const STONE: [f64; 3] = [18., 17., 14.];
-const MOSS: [f64; 3] = [13., 15., 9.];
+const BARK: [[f64; 3]; 3] = [[22., 17., 13.], [27., 22., 17.], [28., 22., 17.]];
+const CUT: [f64; 3] = [14., 10., 7.];
+const STONE: [f64; 3] = [27., 25., 22.];
+const MOSS: [f64; 3] = [16., 19., 10.];
 const BARK_V: f32 = 0.75;
 const CUT_V: f64 = 0.75;
 const CUT_CENTRE: [f32; 2] = [0.5, 0.875];
@@ -190,7 +190,7 @@ pub fn build(road: &[[f64; 3]], ctx: &Context) -> Drawn {
         .enumerate()
         .filter(|(_, t)| !t.is_empty())
         .map(|(k, triangles)| Piece {
-            key: format!("bank-{}#v2", KINDS[k]),
+            key: format!("bank-{}#v4", KINDS[k]),
             texture: texture(k),
             alpha: false,
             triangles,
@@ -241,14 +241,14 @@ fn branches(out: &mut Vec<Triangle>, cell: (i64, i64), at: [f64; 2], ctx: &Conte
         let from = [at[0] + (hash(i, j, salt + 4) - 0.5) * 0.6, at[1] + (hash(i, j, salt + 5) - 0.5) * 0.6];
         let heading = hash(i, j, salt) * std::f64::consts::PI;
         let length = 0.7 + 1.1 * hash(i, j, salt + 1);
-        let radius = 0.018 + 0.02 * hash(i, j, salt + 2);
+        let radius = 0.028 + 0.03 * hash(i, j, salt + 2);
         let main = Tube {
             cell,
             salt,
             from,
             heading,
             length,
-            radius: (radius, radius * 0.35),
+            radius: (radius, radius * 0.4),
             sides: 5,
             buried: 0.7,
             caps: false,
@@ -520,7 +520,7 @@ fn texture(kind: usize) -> Image {
                     // Stone: dark grey with lichen speckle and moss in patches (tileable by wrapping the lattice).
                     let (x, y) = (u * 8., v * 8.);
                     let grain = 0.7 + 0.6 * noise(x * 3., y * 3., 5);
-                    let moss = ((noise(x, y, 6) - 0.5) * 3.5 + 0.5).clamp(0., 1.) * 0.65;
+                    let moss = ((noise(x, y, 6) - 0.5) * 3.5 + 0.5).clamp(0., 1.) * 0.5;
                     let grey = [STONE[0] * grain, STONE[1] * grain, STONE[2] * grain];
                     [0, 1, 2].map(|q| grey[q] * (1. - moss) + MOSS[q] * (0.8 + 0.4 * grain) * moss)
                 }
