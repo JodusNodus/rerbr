@@ -2279,7 +2279,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ])
         });
         if let Some(meadow) = meadow.as_mut() {
-            meadow.block(&verge_stations, 0.25);
+            meadow.block(&verge_stations, 0.3);
         }
     }
     for ((ring, material, cell), builder) in &tiles {
