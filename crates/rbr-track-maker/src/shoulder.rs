@@ -18,7 +18,7 @@ pub struct Row {
 /// Shoulder width limits (m), the extra under crowns and the most an inside bend adds.
 const WIDTH: (f64, f64) = (0.4, 0.8);
 /// The crowns' cover over which the shoulder tapers to nothing: under a wood the leaf carpet runs up to the road.
-const WOODS: (f64, f64) = (0.35, 0.6);
+const WOODS: (f64, f64) = (0.25, 0.5);
 const BEND: f64 = 0.2;
 const MOST: f64 = 0.95;
 /// Narrower than this (the taper's end) draws nothing.
@@ -156,7 +156,7 @@ mod tests {
         for i in 0..400 {
             let r = row(f64::from(i) * 3., 0.);
             let (open, wood) = (width(&r, 1, 0.), width(&r, 1, 1.));
-            assert!((WIDTH.0..=WIDTH.1).contains(&open) && wood == 0. && width(&r, 1, 0.5) < open, "{open} {wood}");
+            assert!((WIDTH.0..=WIDTH.1).contains(&open) && width(&r, 1, 0.5) == 0. && width(&r, 1, 0.4) < open, "{open} {wood}");
             let bend = row(f64::from(i) * 3., 0.05);
             assert!(width(&bend, 1, 0.) >= open && width(&bend, 0, 0.) == width(&r, 0, 0.));
         }
