@@ -479,6 +479,26 @@ pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
     p
 }
 
+/// Pulls every opaque texel's luma toward its texture's mean by `1 - keep` (hue kept): a clipped hedge's leaf photo has
+/// pale and dark leaves that, magnified on a wall, read as camouflage tiles.
+pub fn flattened(mut p: Prototype, keep: f32) -> Prototype {
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
+    for (_, _, rgba) in textures {
+        let luma = |t: &[u8]| 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]);
+        let (sum, n) = rgba.chunks_exact(4).filter(|t| t[3] != 0).fold((0., 0.), |(s, n), t| (s + luma(t), n + 1.));
+        if n == 0. {
+            continue;
+        }
+        let mean = sum / n;
+        for texel in rgba.chunks_exact_mut(4).filter(|t| t[3] != 0) {
+            let l = luma(texel).max(1.);
+            let f = (mean + (l - mean) * keep) / l;
+            (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * f).round().clamp(0., 255.) as u8);
+        }
+    }
+    p
+}
+
 /// Side (texels) of a shrub card's picture: shrubs stand 2-10 m from the camera at the road, a card 2-3 m wide.
 pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
@@ -518,7 +538,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 1;
+const TS_COMPOSE: u32 = 2;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -782,11 +802,32 @@ fn rounded(out: &mut [[u8; 4]], big: usize) {
                 *p = [0; 4];
                 continue;
             }
-            let k = 0.82 + 0.36 * hash(x / block, y / block);
+            let k = 0.9 + 0.2 * hash(x / block, y / block);
             for c in &mut p[..3] {
                 *c = (f32::from(*c) * k).min(255.) as u8;
             }
         }
+    }
+    flatten(out);
+}
+
+/// How much of the leaf photo's light-and-dark contrast a trimmed hedge keeps: the ivy photo's pale and dark leaves,
+/// magnified on a box face, read as camouflage tiles; a clipped hedge is a dense, evenly green mass.
+const NEAT_CONTRAST: f32 = 0.7;
+
+/// Pulls the box's texels toward the box's mean colour by [`NEAT_CONTRAST`] (per channel, so the hue stays).
+fn flatten(out: &mut [[u8; 4]]) {
+    let (mut sum, mut n) = ([0f64; 3], 0f64);
+    for t in out.iter().filter(|t| t[3] != 0) {
+        (0..3).for_each(|k| sum[k] += f64::from(t[k]));
+        n += 1.;
+    }
+    if n == 0. {
+        return;
+    }
+    let mean = sum.map(|s| (s / n) as f32);
+    for t in out.iter_mut().filter(|t| t[3] != 0) {
+        (0..3).for_each(|k| t[k] = (mean[k] + (f32::from(t[k]) - mean[k]) * NEAT_CONTRAST).round().clamp(0., 255.) as u8);
     }
 }
 
@@ -2095,6 +2136,8 @@ struct TsShrub {
     class: ShrubClass,
     grade: Option<[f32; 3]>,
     up_z: bool,
+    /// The colour kept after the grade (default [`TS_DESAT`]), as a tree entry's `sat`.
+    sat: f32,
 }
 
 /// An opt-in model set (`--tree-set FILE`): a JSON manifest of role -> models, replacing the fixed lists for the
@@ -2308,12 +2351,19 @@ impl TreeSet {
         let o = e.as_object().ok_or_else(|| format!("{name}: {role} entry is not an object"))?;
         let (folder, node, grade, up_z) = self.entry_head(name, role, o)?;
         for key in o.keys() {
-            if !["path", "node", "tag", "grade", "up"].contains(&key.as_str()) {
+            if !["path", "node", "tag", "grade", "up", "sat"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
+        let sat = match o.get("sat") {
+            None => TS_DESAT,
+            Some(v) => v
+                .as_f64()
+                .filter(|s| (0. ..=1.).contains(s))
+                .ok_or_else(|| format!("{name}: {role} {folder}: sat is not a number from 0 to 1"))? as f32,
+        };
         let tag = o.get("tag").map(|v| v.as_str().ok_or_else(|| format!("{name}: {role} {folder}: tag is not a string"))).transpose()?.unwrap_or(default_tag).to_owned();
-        Ok(TsShrub { folder, node, tag, class, grade, up_z })
+        Ok(TsShrub { folder, node, tag, class, grade, up_z, sat })
     }
 
     /// The `folder`'s CC-BY credit line from its `license.txt`.
@@ -2553,7 +2603,7 @@ impl TreeSet {
                 };
                 if let Some((mut p, _)) = restore(cache, &bush_key, &stamp) {
                     attach(&mut p)?;
-                    models.add(Kind::Shrub, &name, desaturated(p, TS_DESAT));
+                    models.add(Kind::Shrub, &name, desaturated(p, e.sat));
                     continue;
                 }
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
@@ -2561,7 +2611,7 @@ impl TreeSet {
                 let name = bush_name(&key, &e.tag);
                 let mut p = finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, &look, log)?;
                 attach(&mut p)?;
-                models.add(Kind::Shrub, &name, desaturated(p, TS_DESAT));
+                models.add(Kind::Shrub, &name, desaturated(p, e.sat));
             }
         }
         Ok(())
