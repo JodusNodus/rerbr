@@ -293,6 +293,17 @@ pub fn texture_long_tuned(
                 shade *= 1. - 0.24 * tune.tracks * (-d * d).exp() * (0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6));
             }
             shade *= 1. + if wear.is_some() { -0.04 } else { 0.05 } * (-((u - 0.5) / 0.1).powi(2)).exp();
+            if wear.is_some() {
+                // Tyres polish the wheel paths' cores lighter, dirt and fines darken the edges, and the tone
+                // drifts slowly along the road (its own phase per wear variant).
+                for (side, centre) in [0.30, 0.70].into_iter().enumerate() {
+                    let c0 = centre + 0.02 * (noise(7 + side as u64, v * 2., 0., long * 2, 1) - 0.5);
+                    shade *= 1. + 0.07 * tune.tracks * (-((u - c0) / 0.035).powi(2)).exp();
+                }
+                shade *= 1. - 0.07 * smooth(0.2, 0., u.min(1. - u));
+                let drift = noise(95 + tune.variant as u64, u * 1.5, v * 0.5, 2, long / 2) - 0.5;
+                shade *= 1. + 0.14 * drift;
+            }
             // Tar patches and joints: smoother, darker, with a crisp ragged outline.
             let mut smoothing = 0.;
             for p in patches.iter().filter(|_| wear.is_none()) {

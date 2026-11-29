@@ -26,6 +26,10 @@ struct Profile {
     squares: usize,
     utility: bool,
     cracks: usize,
+    /// Long sealed cracks (3 cm wide, tens of metres) that read from the driver's seat.
+    sealed: usize,
+    /// Old, nearly road-toned fills (no dark new asphalt).
+    faded: bool,
 }
 
 /// The number of wear variants ([`Wear::generate`] takes 0..VARIANTS).
@@ -50,10 +54,10 @@ pub fn variant_at(from: f64) -> usize {
 
 fn profile(variant: usize) -> Profile {
     match variant {
-        0 => Profile { trenches: 0, squares: 1, utility: false, cracks: 16 },
-        1 => Profile { trenches: 0, squares: 2, utility: false, cracks: 22 },
-        2 => Profile { trenches: 0, squares: 5, utility: true, cracks: 30 },
-        _ => Profile { trenches: 1, squares: 2, utility: true, cracks: 26 },
+        0 => Profile { trenches: 0, squares: 3, utility: false, cracks: 24, sealed: 4, faded: true },
+        1 => Profile { trenches: 0, squares: 2, utility: false, cracks: 24, sealed: 3, faded: true },
+        2 => Profile { trenches: 0, squares: 5, utility: true, cracks: 30, sealed: 2, faded: false },
+        _ => Profile { trenches: 1, squares: 2, utility: true, cracks: 26, sealed: 2, faded: false },
     }
 }
 
@@ -87,14 +91,19 @@ fn patches(variant: usize) -> Vec<Patch> {
             3..=7 => (0.07 + 0.13 * r(2), 0.1 + 0.25 * r(3), (r(4) - 0.5) * 0.12),
             _ => (0.42 + 0.06 * r(2), 0.035 + 0.01 * r(3), (r(4) - 0.5) * 0.06),
         };
-        let fresh = r(5) < 0.6;
+        let fresh = r(5) < 0.6 && !pr.faded;
         out.push(Patch {
             u: if i <= 2 { 0.2 + 0.6 * r(0) } else if i == 8 { 0.5 } else { 0.15 + 0.7 * r(0) },
             v: r(1) * LONGF,
             hu,
             hv,
             angle,
-            shade: if fresh { 0.78 + 0.08 * r(6) } else { 0.95 + 0.04 * r(6) },
+            shade: if fresh { 0.78 + 0.08 * r(6) } else if pr.faded {
+                // Old repairs: a shade off the road either way, easy to see at driving distance.
+                if r(7) < 0.5 { 0.9 + 0.04 * r(6) } else { 1.04 + 0.03 * r(6) }
+            } else {
+                0.95 + 0.04 * r(6)
+            },
             smooth: if fresh { 0.75 } else { 0.35 },
             seed: 100 + base + i as u64,
         });
@@ -102,8 +111,10 @@ fn patches(variant: usize) -> Vec<Patch> {
     out
 }
 
-/// A crack's path, a random walk of texels with branches, drawn into `groove`.
+/// A crack's path, a random walk of texels with branches, drawn into `groove` (`depth` 0 a crack, 1 a branch, 2 a wide
+/// sealed crack without branches).
 fn walk(groove: &mut [f32], seed: u64, from: (f64, f64), angle: f64, len: usize, strength: f32, depth: u32) {
+    let wide = depth == 2;
     let (w, h) = (SIDE as usize, (SIDE * LONG) as usize);
     let (mut x, mut y, mut a) = (from.0, from.1, angle);
     for step in 0..len {
@@ -117,8 +128,10 @@ fn walk(groove: &mut [f32], seed: u64, from: (f64, f64), angle: f64, len: usize,
         }
         let taper = ((len - step) as f32 / 12.).min(1.) * (step as f32 / 6.).min(1.);
         let (xi, yi) = (x as usize, (y.rem_euclid(h as f64)) as usize);
-        for (dx, dy, k) in [(0, 0, 1.0f32), (1, 0, 0.3), (0, 1, 0.3)] {
-            let o = ((yi + h).wrapping_add_signed(dy as isize) % h) * w + (xi as isize + dx) as usize;
+        let brush: &[(isize, isize, f32)] =
+            if wide { &[(0, 0, 1.0), (1, 0, 1.0), (-1, 0, 0.8), (2, 0, 0.5), (0, 1, 0.6)] } else { &[(0, 0, 1.0), (1, 0, 0.3), (0, 1, 0.3)] };
+        for &(dx, dy, k) in brush {
+            let o = ((yi + h).wrapping_add_signed(dy) % h) * w + (xi as isize + dx) as usize;
             groove[o] = groove[o].max(strength * taper * k);
         }
         if depth == 0 && rnd(seed, step as i64, 2) < 0.012 {
@@ -144,6 +157,12 @@ impl Wear {
             let len = if along { 80 + (r(3) * 520.) as usize } else { 50 + (r(3) * 260.) as usize };
             walk(&mut groove, 700 + base + i as u64, (u * wf, r(4) * h as f64), angle, len, (0.25 + 0.4 * r(5)) as f32, 0);
         }
+        // Sealed cracks: long, nearly along the road, by the wheel tracks and the edges.
+        for i in 0..pr.sealed as i64 {
+            let r = |j| rnd(63 + base, i, j);
+            let u = [0.12, 0.2, 0.5, 0.8, 0.88][(r(0) * 5.) as usize % 5] + (r(1) - 0.5) * 0.08;
+            walk(&mut groove, 800 + base + i as u64, (u * wf, r(4) * h as f64), (r(2) - 0.5) * 0.12, 1200 + (r(3) * 1400.) as usize, 0.55, 2);
+        }
         let ps = patches(variant);
         let long = i64::from(LONG);
         let mut texels = vec![Texel { groove: 0., shade: 1., smooth: 0. }; w * h];
@@ -154,7 +173,7 @@ impl Wear {
                 let o = y * w + x;
                 // Cracks come in stretches: the road is calm where this is low.
                 let density = smooth(0.4, 0.7, noise(70 + base, v * 1.5, 0., long * 3 / 2, 1));
-                let mut t = Texel { groove: groove[o] * density as f32, shade: 1., smooth: 0. };
+                let mut t = Texel { groove: groove[o] * (0.4 + 0.6 * density as f32), shade: 1., smooth: 0. };
                 for p in &ps {
                     let dv = (v - p.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
                     let du = u - p.u;
