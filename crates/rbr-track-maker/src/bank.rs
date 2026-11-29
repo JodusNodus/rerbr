@@ -177,7 +177,10 @@ mod tests {
         assert!(open[at + 1] > open[at + 2], "{:?}", &open[at..at + 3]);
         // Litter is warm on the whole (fern patches may run green); the open bank (13) is now about as dark as the wooded one.
         let mean = |px: &[u8], c: usize| (30..38).map(|e| f32::from(px[e * 4 + c])).sum::<f32>() / 8.;
-        assert!(mean(&wooded, 0) > 1.4 * mean(&wooded, 2), "{:?}", &wooded[at..at + 3]);
+        // Warm but near neutral in the picture: the renderer warms it (about x1.16 red, x.875 blue) into olive-brown,
+        // and a redder picture read rust (I5).
+        let warmth = mean(&wooded, 0) / mean(&wooded, 2);
+        assert!((1.05..1.4).contains(&warmth), "{warmth} {:?}", &wooded[at..at + 3]);
         assert!(mean(&wooded, 1) < mean(&open, 1) + 14.);
         assert!(shade[at + 1] <= 26, "{}", shade[at + 1]);
     }
