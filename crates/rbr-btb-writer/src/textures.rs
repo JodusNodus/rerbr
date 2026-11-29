@@ -212,14 +212,21 @@ fn hue_refit(rgba: &[u8], width: usize, height: usize, blocks: &mut [u8]) {
                 .zip(&offs)
                 .map(|(l, o)| {
                     (0..4)
-                        .map(|k| (l - lq[k]).powi(2) + HUE_WEIGHT * (0..3).map(|i| (o[i] - po[k][i]).powi(2)).sum::<f32>())
+                        .map(|k| {
+                            (l - lq[k]).powi(2) + HUE_WEIGHT * (0..3).map(|i| (o[i] - po[k][i]).powi(2)).sum::<f32>()
+                        })
                         .fold(f32::MAX, f32::min)
                 })
                 .sum()
         };
         let palette_of = |c0: u16, c1: u16| {
             let (a, b) = (expand565(c0), expand565(c1));
-            [a, b, std::array::from_fn(|k| ((2. * a[k] + b[k]) / 3.).floor()), std::array::from_fn(|k| ((a[k] + 2. * b[k]) / 3.).floor())]
+            [
+                a,
+                b,
+                std::array::from_fn(|k| ((2. * a[k] + b[k]) / 3.).floor()),
+                std::array::from_fn(|k| ((a[k] + 2. * b[k]) / 3.).floor()),
+            ]
         };
         let current = palette_of(u16::from_le_bytes([block[8], block[9]]), u16::from_le_bytes([block[10], block[11]]));
         let mut best = (cost(&current), None);
@@ -270,7 +277,8 @@ fn hue_refit(rgba: &[u8], width: usize, height: usize, blocks: &mut [u8]) {
                     .min_by(|a, b| {
                         let f = |k: usize| {
                             let q = off(palette[k]);
-                            (l - light(palette[k])).powi(2) + HUE_WEIGHT * (0..3).map(|i| (o[i] - q[i]).powi(2)).sum::<f32>()
+                            (l - light(palette[k])).powi(2)
+                                + HUE_WEIGHT * (0..3).map(|i| (o[i] - q[i]).powi(2)).sum::<f32>()
                         };
                         f(*a).total_cmp(&f(*b))
                     })
@@ -446,13 +454,18 @@ mod tests {
         let rgba: Vec<u8> = (0..64 * 64)
             .flat_map(|i| {
                 let l = 50. + 30. * (((i * 7919) % 101) as f32 / 101.) * if i % 5 == 0 { 0.5 } else { 1. };
-                if stain(i) { [(l * 1.5) as u8, (l * 0.9) as u8, (l * 0.4) as u8, 255] } else { [(l * 1.06) as u8, (l * 0.99) as u8, (l * 0.88) as u8, 255] }
+                if stain(i) {
+                    [(l * 1.5) as u8, (l * 0.9) as u8, (l * 0.4) as u8, 255]
+                } else {
+                    [(l * 1.06) as u8, (l * 0.99) as u8, (l * 0.88) as u8, 255]
+                }
             })
             .collect();
         let ratio = |t: &[u8]| t[2] as f32 / (0.299 * t[0] as f32 + 0.587 * t[1] as f32 + 0.114 * t[2] as f32 + 1.);
         let road_spread = |dds: &[u8]| {
             let (_, _, back) = decode(dds).unwrap();
-            let road: Vec<f32> = back.chunks_exact(4).enumerate().filter(|(i, _)| !stain(*i)).map(|(_, t)| ratio(t)).collect();
+            let road: Vec<f32> =
+                back.chunks_exact(4).enumerate().filter(|(i, _)| !stain(*i)).map(|(_, t)| ratio(t)).collect();
             let m = road.iter().sum::<f32>() / road.len() as f32;
             ((road.iter().map(|v| (v - m).powi(2)).sum::<f32>() / road.len() as f32).sqrt(), m)
         };
@@ -460,7 +473,8 @@ mod tests {
         let (fine, m) = road_spread(&encode_fine(true, 64, 64, rgba.clone()));
         assert!(fine < 0.75 * plain, "{fine} against {plain}");
         let (_, _, back) = decode(&encode_fine(true, 64, 64, rgba)).unwrap();
-        let stained = back.chunks_exact(4).enumerate().filter(|(i, _)| stain(*i)).map(|(_, t)| ratio(t)).sum::<f32>() / back.chunks_exact(4).enumerate().filter(|(i, _)| stain(*i)).count() as f32;
+        let stained = back.chunks_exact(4).enumerate().filter(|(i, _)| stain(*i)).map(|(_, t)| ratio(t)).sum::<f32>()
+            / back.chunks_exact(4).enumerate().filter(|(i, _)| stain(*i)).count() as f32;
         assert!(stained < m - 0.1, "{stained} {m}");
     }
 
