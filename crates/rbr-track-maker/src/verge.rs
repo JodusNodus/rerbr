@@ -1,7 +1,9 @@
 //! The verge painted into the near ground's photo along the paved strip's edges. The summer photo's shoulder is sunlit
 //! gravel and the road's own grey a little past the drawn strip, and both show through the road texture's alpha edge as a
-//! pale band; the video's verge is damp, dark grass and mud. Each pixel from [`INSIDE`] inside an edge to [`OUTSIDE`]
-//! out of it goes towards [`MUD`] times its own (clamped) luminance, fully at the edge and fading out.
+//! pale band; the video's verge is damp, dark grass and mud. Under crowns each pixel from [`INSIDE`] inside an edge to
+//! [`OUTSIDE`] out of it goes towards [`MUD`] times its own (clamped) luminance, fully at the edge and fading out. In the
+//! open the verge is the field's own green to the edge: only [`OPEN_OUT`] of broken, warm grit (dirt that the road's
+//! crumbling edge leaves), so no dark band lies between the asphalt and the grass.
 use rbr_btb_writer::road::Line;
 
 /// Metres inside the paved edge (under the road texture's fade) and outside it the verge reaches.
@@ -10,6 +12,11 @@ const OUTSIDE: f64 = 1.2;
 /// The verge's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255).
 const MUD: [f32; 3] = [0.9, 1.0, 0.62];
 const LUMA: (f32, f32) = (8., 52.);
+/// In the open: metres outside the edge the grit reaches, its colour (multiples of the pixel's own colour: warmer, a
+/// little darker), its strength at the edge, and the share of the edge it breaks into patches.
+const OPEN_OUT: f64 = 0.7;
+const GRIT: [f32; 3] = [1.0, 0.86, 0.66];
+const OPEN_STRENGTH: f32 = 0.75;
 /// How much of the way to the verge colour a pixel goes at the edge.
 const STRENGTH: f32 = 0.8;
 /// Metres between the stations along the line.
@@ -63,12 +70,13 @@ fn smooth(t: f64) -> f32 {
 }
 
 /// Paints the verge into the `w` x `h` picture of the square `side` metres from `corner` (east, north of its south-west
-/// corner; rows from the north).
-pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stations: &[Station]) {
+/// corner; rows from the north); `wood` is the crowns' weight per pixel (none: open ground).
+pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stations: &[Station], wood: Option<&[f32]>) {
     let per_pixel = side / f64::from(w);
     let top = corner[1] + side;
     let reach = INSIDE.max(OUTSIDE) + 12.;
-    let mut weight = vec![0f32; (w * h) as usize];
+    // Signed distance past the paved edge of the nearest stamp (negative inside).
+    let mut dist = vec![f32::INFINITY; (w * h) as usize];
     let mut any = false;
     for st in stations {
         let c = st.centre;
@@ -83,14 +91,13 @@ pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stati
                 let off = sign * t;
                 let (e, n) = (c[0] + st.normal[0] * off, c[1] + st.normal[1] * off);
                 let (x, y) = ((e - corner[0]) / per_pixel, (top - n) / per_pixel);
-                // The edge's weight: full inside the edge, fading over the outside.
-                let k = 1. - smooth((t - extent) / OUTSIDE);
+                let d = (t - extent) as f32;
                 // Stamp a 2 x 2 footprint so stations half a metre apart leave no gaps.
                 for (dx, dy) in [(0., 0.), (1., 0.), (0., 1.), (1., 1.)] {
                     let (px, py) = ((x + dx - 0.5).floor(), (y + dy - 0.5).floor());
                     if px >= 0. && py >= 0. && px < f64::from(w) && py < f64::from(h) {
                         let at = (py as u32 * w + px as u32) as usize;
-                        weight[at] = weight[at].max(k);
+                        dist[at] = dist[at].min(d);
                         any = true;
                     }
                 }
@@ -101,15 +108,32 @@ pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stati
     if !any {
         return;
     }
-    for (p, &k) in rgba.chunks_exact_mut(4).zip(&weight) {
-        if k <= 0. {
+    for (i, (p, &d)) in rgba.chunks_exact_mut(4).zip(&dist).enumerate() {
+        if !d.is_finite() {
             continue;
         }
         let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+        let under = wood.map_or(0., |wood| wood[i].clamp(0., 1.));
+        let k = (1. - smooth(f64::from(d) / OUTSIDE)) * under;
         let luma = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(LUMA.0, LUMA.1);
-        for i in 0..3 {
-            let target = MUD[i] * luma;
-            p[i] = (c[i] + (target - c[i]) * k * STRENGTH).round().clamp(0., 255.) as u8;
+        let mut out = c;
+        for j in 0..3 {
+            out[j] = c[j] + (MUD[j] * luma - c[j]) * k * STRENGTH;
+        }
+        if under < 1. {
+            // Open ground: grit patches along the edge, thinner and shorter further out.
+            let (e, n) = (
+                corner[0] + f64::from(i as u32 % w) * per_pixel + per_pixel / 2.,
+                top - f64::from(i as u32 / w) * per_pixel - per_pixel / 2.,
+            );
+            let patch = 0.55 + 0.45 * crate::leaffall::noise(11, e, n, 0.9) as f32;
+            let k = (1. - smooth(f64::from(d) / OPEN_OUT)) * (1. - under) * patch * OPEN_STRENGTH;
+            for j in 0..3 {
+                out[j] += (c[j] * GRIT[j] - out[j]) * k;
+            }
+        }
+        for j in 0..3 {
+            p[j] = out[j].round().clamp(0., 255.) as u8;
         }
     }
 }
@@ -125,7 +149,7 @@ mod tests {
         let shift = Line::new(vec![[-20., 50., 0.], [120., 50., 0.]], vec![0., 0.]);
         let (w, h) = (100, 100);
         let mut rgba = [200u8, 200, 200, 255].repeat((w * h) as usize);
-        paint(&mut rgba, w, h, [0., 0.], 100., &stations(&road, &shift));
+        paint(&mut rgba, w, h, [0., 0.], 100., &stations(&road, &shift), Some(&vec![1.; (w * h) as usize]));
         let px = |n: f64| {
             let y = (100. - n) as usize;
             let at = (y * w as usize + 50) * 4;
@@ -138,5 +162,12 @@ mod tests {
         assert_eq!(px(63.), [200, 200, 200]);
         assert_eq!(px(37.), [200, 200, 200]);
         assert!(px(47.)[1] < 100, "{:?}", px(47.));
+        // In the open the field's green stays: no dark band, only warm grit within OPEN_OUT of the edge.
+        let mut open = [60u8, 110, 50, 255].repeat((w * h) as usize);
+        paint(&mut open, w, h, [0., 0.], 100., &stations(&road, &shift), None);
+        let at = |n: f64| ((100. - n) as usize * w as usize + 50) * 4;
+        assert!(open[at(53.)] >= 59 && open[at(53.) + 2] < 46, "{:?}", &open[at(53.)..at(53.) + 3]);
+        assert!(open[at(53.) + 1] > 85, "{:?}", &open[at(53.)..at(53.) + 3]);
+        assert_eq!(&open[at(56.)..at(56.) + 3], &[60, 110, 50]);
     }
 }

@@ -39,7 +39,7 @@ fn hash(mut x: u64) -> f64 {
 }
 
 /// Value noise (0..1) at world metres `(e, n)` scaled by `freq` per metre.
-fn noise(seed: u64, e: f64, n: f64, freq: f64) -> f64 {
+pub(crate) fn noise(seed: u64, e: f64, n: f64, freq: f64) -> f64 {
     let (x, y) = (e * freq, n * freq);
     let (ix, iy) = (x.floor(), y.floor());
     let (fx, fy) = (x - ix, y - iy);

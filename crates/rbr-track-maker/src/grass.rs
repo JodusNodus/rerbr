@@ -59,7 +59,9 @@ const STRAW: Palette = &[
 const WEED: Palette = &[([34., 46., 26.], [72., 92., 44.]), ([40., 50., 28.], [84., 98., 48.])];
 
 /// The video's verge is dull and dark under cloud: the palettes' gain.
-const GAIN: f32 = 0.3;
+const GAIN: f32 = 0.42;
+/// The strips' blades against [`GAIN`] (0.186 in all, as before: more or paler strips read as hard-edged boards).
+const STRIP_GAIN: f32 = 0.443;
 
 /// A tiny xorshift for the blades' shapes.
 struct Rng(u64);
@@ -324,7 +326,7 @@ fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
             let x = base[0] + lean * t + bend * t * t;
             let y = base[1] - length * t;
             let r = (half * (1. - t * 0.85)).max(1.);
-            let colour: Vec<f32> = (0..3).map(|i| (dark[i] + (light[i] - dark[i]) * t.sqrt()) * GAIN * 0.62).collect();
+            let colour: Vec<f32> = (0..3).map(|i| (dark[i] + (light[i] - dark[i]) * t.sqrt()) * GAIN * STRIP_GAIN).collect();
             for dy in -2i32..=2 {
                 for dx in -(r as i32)..=(r as i32) {
                     let (px, py) = ((x as i32 + dx), (y as i32 + dy));

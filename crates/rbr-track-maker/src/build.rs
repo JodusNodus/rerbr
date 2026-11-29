@@ -1069,6 +1069,9 @@ pub(crate) fn nearest(road: &Line, e: f64, n: f64) -> (f64, usize) {
     })
 }
 
+/// Metres a verge tuft or strip keeps off an OSM wall or fence (a wall 1 m off took half the verge's strips along a fenced road).
+const WALL_GAP: f64 = 0.35;
+
 /// How far `(e, n)` lies outside the paved strip (`road`'s widths about `shift`'s middles), negative inside.
 fn clearance(road: &Line, shift: &Line, e: f64, n: f64) -> f64 {
     let (d, i) = nearest(road, e, n);
@@ -2346,7 +2349,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     if let Some(rock) = input.rock {
                         rock::paint(&mut rgba, w, corner, side, rock, input.ground);
                     }
-                    verge::paint(&mut rgba, w, h, corner, side, &verge_stations);
+                    verge::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
                     leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref(), input.ground);
                     if let Some(meadow) = meadow.as_mut() {
                         let own = tile_square(*ring, options.near_per_pixel, *cell);
@@ -2605,7 +2608,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             input.yards.is_some_and(|y| y.surface([e, n]).is_some())
                 || footprints_of(input).iter().any(|f| yards::inside(f, [e, n]))
                 || stub_near(e, n)
-                || walls.iter().any(|l| yards::distance(l, [e, n]) < 1.)
+                || walls.iter().any(|l| yards::distance(l, [e, n]) < WALL_GAP)
         };
         let ground = input.bare.unwrap_or(input.ground);
         let mut grass_stations = verge::stations(&road_line, &shift_line);
