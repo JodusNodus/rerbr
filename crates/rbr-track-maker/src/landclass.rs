@@ -71,16 +71,27 @@ struct Tile {
     colour: Vec<u8>,
     zone: Vec<u8>,
     class: Vec<u8>,
+    /// The field (plough or crop, 1 + index into [`Map::fields`]) a texel belongs to, 0 for none.
+    field: Vec<u32>,
+}
+
+/// A field of plough or crop: its long axis, how elongated it is and a seed from its centre, the same in any build.
+#[derive(Clone, Copy, Debug)]
+pub struct Field {
+    /// Direction of the long axis, radians from east.
+    pub angle: f32,
+    pub seed: u32,
 }
 
 /// The class map over the near tiles (cells of [`SIDE`] metres on world multiples).
 pub struct Map {
     tiles: HashMap<(i64, i64), Tile>,
+    fields: Vec<Field>,
 }
 
 impl Map {
     pub fn new() -> Map {
-        Map { tiles: HashMap::new() }
+        Map { tiles: HashMap::new(), fields: Vec::new() }
     }
 
     /// Adds the near tile `cell` from its picture (`w` x `h` RGBA rows from the north over the `side` metres square at
@@ -129,6 +140,7 @@ impl Map {
             colour: vec![NONE; SIDE * SIDE],
             zone: vec![0; SIDE * SIDE],
             class: vec![NONE; SIDE * SIDE],
+            field: vec![0; SIDE * SIDE],
         });
         for ty in 0..SIDE as i64 {
             for tx in 0..SIDE as i64 {
@@ -228,6 +240,93 @@ impl Map {
                 }
             }
         }
+        self.label();
+    }
+
+    fn texel(&self, tx: i64, ty: i64) -> Option<(&Tile, usize)> {
+        let tile = self.tiles.get(&(tx.div_euclid(SIDE as i64), ty.div_euclid(SIDE as i64)))?;
+        Some((tile, ty.rem_euclid(SIDE as i64) as usize * SIDE + tx.rem_euclid(SIDE as i64) as usize))
+    }
+
+    /// Labels the connected texels of plough and of crop (a flood fill across tiles) and fits each field's long axis from
+    /// its second moments; a small or round one takes a direction from its seed.
+    fn label(&mut self) {
+        self.fields.clear();
+        let mut cells: Vec<(i64, i64)> = self.tiles.keys().copied().collect();
+        cells.sort_unstable();
+        let side = SIDE as i64;
+        for cell in cells {
+            for at in 0..SIDE * SIDE {
+                let tile = &self.tiles[&cell];
+                let class = tile.class[at];
+                if tile.field[at] != 0 || !(class == Class::Crop as u8 || class == Class::Plough as u8) {
+                    continue;
+                }
+                let id = self.fields.len() as u32 + 1;
+                let start = (cell.0 * side + (at % SIDE) as i64, cell.1 * side + (at / SIDE) as i64);
+                let mut stack = vec![start];
+                self.tiles.get_mut(&cell).expect("tile").field[at] = id;
+                let (mut n, mut sx, mut sy, mut sxx, mut sxy, mut syy) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+                while let Some((tx, ty)) = stack.pop() {
+                    let (x, y) = ((tx - start.0) as f64, (ty - start.1) as f64);
+                    n += 1.;
+                    sx += x;
+                    sy += y;
+                    sxx += x * x;
+                    sxy += x * y;
+                    syy += y * y;
+                    for (nx, ny) in [(tx + 1, ty), (tx - 1, ty), (tx, ty + 1), (tx, ty - 1)] {
+                        let Some((t, i)) = self.texel(nx, ny) else { continue };
+                        if t.class[i] != class || t.field[i] != 0 {
+                            continue;
+                        }
+                        let key = (nx.div_euclid(side), ny.div_euclid(side));
+                        self.tiles.get_mut(&key).expect("tile").field[i] = id;
+                        stack.push((nx, ny));
+                    }
+                }
+                let (mx, my) = (sx / n, sy / n);
+                let (cxx, cxy, cyy) = (sxx / n - mx * mx, sxy / n - mx * my, syy / n - my * my);
+                let seed = crate::soil::hash(
+                    (start.0 as f64 + mx).round() as i64,
+                    (start.1 as f64 + my).round() as i64,
+                    class as u32,
+                );
+                let spread = ((cxx - cyy) * 0.5).hypot(cxy);
+                let (major, minor) = ((cxx + cyy) * 0.5 + spread, (cxx + cyy) * 0.5 - spread);
+                let angle = if n >= 300. && major > 1.5 * minor.max(1.) {
+                    (0.5 * (2. * cxy).atan2(cxx - cyy)) as f32
+                } else {
+                    seed as f32 / u32::MAX as f32 * std::f32::consts::PI
+                };
+                self.fields.push(Field { angle, seed });
+            }
+        }
+    }
+
+    /// The field of plough or crop under `(x, y)`.
+    pub fn field(&self, x: f64, y: f64) -> Option<Field> {
+        let (t, i) = self.texel((x / TEXEL).floor() as i64, (y / TEXEL).floor() as i64)?;
+        self.fields.get((t.field[i] as usize).checked_sub(1)?).copied()
+    }
+
+    /// Metres (to `reach`, in whole texels) from `(x, y)` to the nearest texel of another open class: a field's border,
+    /// not the road's (unclassed texels do not count).
+    pub fn border(&self, x: f64, y: f64, reach: i64) -> Option<f64> {
+        let own = self.class(x, y)?;
+        let mut best: Option<f64> = None;
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                let d = ((dx * dx + dy * dy) as f64).sqrt();
+                if d > reach as f64 || best.is_some_and(|b| b <= d) {
+                    continue;
+                }
+                if self.class(x + dx as f64 * TEXEL, y + dy as f64 * TEXEL).is_some_and(|c| c != own) {
+                    best = Some(d);
+                }
+            }
+        }
+        best
     }
 
     /// The class at `(x, y)`, `None` where unclassed.
@@ -372,48 +471,85 @@ impl Strip {
     }
 }
 
-/// The picture's high frequency kept over open ground (the rest is the low-pass colour): the photos carry the detail.
-const KEEP: f32 = 0.3;
+/// Metres a pixel of the broad colour picture covers, and its box radius in those pixels (a box of 22 m).
+pub const BROAD_PIXEL: f64 = 2.;
+const BROAD_RADIUS: usize = 5;
+/// Metres the broad picture reaches beyond the tile's picture, so its low pass is not clipped at the tile's edge.
+pub const BROAD_PAD: f64 = 16.;
 
-/// Takes the `w` x `h` picture's detail down: each open pixel (`level` 0) becomes its colour's low pass over a radius of
-/// `radius` pixels (a box over the open pixels) plus [`KEEP`] of its own deviation; the shoulder and the strip's edge band
-/// (levels 1 and 2, where the photograph shows the road's pale gravel edge) take the mean of the open ground within three
-/// times the radius; the strip itself (3) stays.
-pub fn soften(rgba: &mut [u8], w: usize, h: usize, radius: usize, level: &dyn Fn(usize, usize) -> u8) {
-    // Box sums by integral images over open pixels.
-    let mut integral = vec![[0f32; 4]; (w + 1) * (h + 1)];
-    for y in 0..h {
+/// Replaces the picture's colour over open ground with its broad colour: `coarse` (`cw` x `ch` RGBA rows from the north over
+/// the `cside` metres square at `ccorner`, [`BROAD_PIXEL`] a pixel) low-passed over a box of 22 m, open pixels only (`level` 0,
+/// not shade), bilinear at each pixel of the `w` x `h` picture over `side` metres at `corner`. No fine detail is kept: the
+/// class photos and [`crate::soil`] carry it. The shoulder and the edge band (levels 1 and 2, where the photograph shows the
+/// road's pale gravel) take the open ground's mean; the strip itself (3) stays.
+#[allow(clippy::too_many_arguments)]
+pub fn broad(
+    rgba: &mut [u8],
+    w: usize,
+    corner: [f64; 2],
+    side: f64,
+    coarse: &[u8],
+    cw: usize,
+    ccorner: [f64; 2],
+    cside: f64,
+    level: &dyn Fn(f64, f64) -> u8,
+) {
+    let ch = coarse.len() / 4 / cw;
+    let cpp = cside / cw as f64;
+    let mut integral = vec![[0f32; 4]; (cw + 1) * (ch + 1)];
+    for y in 0..ch {
         let mut row = [0f32; 4];
-        for x in 0..w {
-            if level(x, y) == 0 {
-                let i = (y * w + x) * 4;
-                for k in 0..3 {
-                    row[k] += f32::from(rgba[i + k]);
-                }
+        for x in 0..cw {
+            let i = (y * cw + x) * 4;
+            let c = [f32::from(coarse[i]), f32::from(coarse[i + 1]), f32::from(coarse[i + 2])];
+            let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            let (e, n) = (ccorner[0] + (x as f64 + 0.5) * cpp, ccorner[1] + cside - (y as f64 + 0.5) * cpp);
+            if luma >= 55. && level(e, n) == 0 {
+                row[..3].iter_mut().zip(c).for_each(|(r, v)| *r += v);
                 row[3] += 1.;
             }
-            let above = integral[y * (w + 1) + x + 1];
-            integral[(y + 1) * (w + 1) + x + 1] = [0, 1, 2, 3].map(|k| above[k] + row[k]);
+            let above = integral[y * (cw + 1) + x + 1];
+            integral[(y + 1) * (cw + 1) + x + 1] = [0, 1, 2, 3].map(|k| above[k] + row[k]);
         }
     }
-    let src = rgba.to_vec();
-    for y in 0..h {
-        for x in 0..w {
-            let near = level(x, y);
-            if near >= 3 {
-                continue;
-            }
-            let (r, keep) = if near == 0 { (radius, KEEP) } else { (3 * radius, 0.) };
-            let (x0, x1, y0, y1) = (x.saturating_sub(r), (x + r + 1).min(w), y.saturating_sub(r), (y + r + 1).min(h));
-            let at = |yy: usize, xx: usize| integral[yy * (w + 1) + xx];
+    let r = BROAD_RADIUS;
+    let mut low = vec![[f32::NAN; 3]; cw * ch];
+    for y in 0..ch {
+        for x in 0..cw {
+            let (x0, x1, y0, y1) = (x.saturating_sub(r), (x + r + 1).min(cw), y.saturating_sub(r), (y + r + 1).min(ch));
+            let at = |yy: usize, xx: usize| integral[yy * (cw + 1) + xx];
             let s = [0, 1, 2, 3].map(|k| at(y1, x1)[k] - at(y0, x1)[k] - at(y1, x0)[k] + at(y0, x0)[k]);
-            if s[3] < 1. {
+            if s[3] >= 6. {
+                low[y * cw + x] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]];
+            }
+        }
+    }
+    let per_pixel = side / w as f64;
+    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+        let e = corner[0] + ((i % w) as f64 + 0.5) * per_pixel;
+        let n = corner[1] + side - ((i / w) as f64 + 0.5) * per_pixel;
+        if level(e, n) >= 3 {
+            continue;
+        }
+        let (fx, fy) = ((e - ccorner[0]) / cpp - 0.5, (ccorner[1] + cside - n) / cpp - 0.5);
+        let (x0, y0) = (fx.floor(), fy.floor());
+        let (tx, ty) = ((fx - x0) as f32, (fy - y0) as f32);
+        let (mut acc, mut total) = ([0f32; 3], 0f32);
+        for (dx, dy, wgt) in [(0, 0, (1. - tx) * (1. - ty)), (1, 0, tx * (1. - ty)), (0, 1, (1. - tx) * ty), (1, 1, tx * ty)] {
+            let (x, y) = (x0 as i64 + dx, y0 as i64 + dy);
+            if x < 0 || y < 0 || x >= cw as i64 || y >= ch as i64 {
                 continue;
             }
-            let i = (y * w + x) * 4;
+            let v = low[y as usize * cw + x as usize];
+            if v[0].is_nan() {
+                continue;
+            }
+            acc.iter_mut().zip(v).for_each(|(a, c)| *a += c * wgt);
+            total += wgt;
+        }
+        if total > 0. {
             for k in 0..3 {
-                let mean = s[k] / s[3];
-                rgba[i + k] = (mean + keep * (f32::from(src[i + k]) - mean)).clamp(0., 255.).round() as u8;
+                p[k] = (acc[k] / total).clamp(0., 255.).round() as u8;
             }
         }
     }
@@ -441,14 +577,14 @@ mod tests {
     }
 
     #[test]
-    fn softening_keeps_the_mean_and_cuts_the_spread() {
-        let mut rgba = Vec::new();
-        for i in 0..64 {
-            let v = if i % 2 == 0 { 40u8 } else { 120 };
-            rgba.extend([v, v, v, 255]);
+    fn the_broad_colour_keeps_the_mean_and_drops_the_detail() {
+        let mut coarse = Vec::new();
+        for i in 0..32 * 32 {
+            let v = if i % 2 == 0 { 100u8 } else { 140 };
+            coarse.extend([v, v, v, 255]);
         }
-        soften(&mut rgba, 8, 8, 2, &|_, _| 0);
-        let vals: Vec<u8> = rgba.chunks(4).map(|p| p[0]).collect();
-        assert!(vals.iter().all(|v| (55..105).contains(v)), "{vals:?}");
+        let mut rgba = vec![[10u8, 200, 30, 255]; 16 * 16].concat();
+        broad(&mut rgba, 16, [16., 16.], 32., &coarse, 32, [0., 0.], 64., &|_, _| 0);
+        assert!(rgba.chunks(4).all(|p| (115..125).contains(&p[0]) && p[0] == p[1]));
     }
 }

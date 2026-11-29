@@ -25,6 +25,7 @@ mod hedgeleaf;
 mod hedgebox;
 pub mod fartrees;
 pub mod landclass;
+pub mod soil;
 pub mod bank;
 pub mod barriers;
 pub mod bridge;

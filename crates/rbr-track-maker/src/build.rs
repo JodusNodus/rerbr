@@ -22,6 +22,7 @@ use crate::landclass;
 use crate::leaffall;
 use crate::lines;
 use crate::litter;
+use crate::soil;
 use crate::look;
 use crate::osm;
 use crate::osmroads::SideRoad;
@@ -2386,13 +2387,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 }
                 if *ring == 0 {
                     if let Some(strip) = class_strip.as_ref().filter(|_| classes.is_some()) {
-                        // The picture keeps its low-frequency colour; the class photos carry the detail.
-                        let per_pixel = side / f64::from(w);
-                        landclass::soften(&mut rgba, w as usize, h as usize, 5, &|px, py| {
-                            let e = corner[0] + (px as f64 + 0.5) * per_pixel;
-                            let n = corner[1] + side - (py as f64 + 0.5) * per_pixel;
-                            strip.level(e, n)
-                        });
+                        // The picture keeps its broad colour (a low pass of 22 m over a coarser copy of the picture, so
+                        // the tile's edge does not clip it); the class photos and `soil` carry the detail.
+                        let pad = landclass::BROAD_PAD;
+                        let cside = side + 2. * pad;
+                        let ccorner = [corner[0] - pad, corner[1] - pad];
+                        let cpixels = (cside / landclass::BROAD_PIXEL) as u32;
+                        if let Some((cw, _, mut coarse)) = image(ccorner, cside, cpixels) {
+                            if let Some(grade) = grade {
+                                grade(&mut coarse);
+                            }
+                            landclass::broad(&mut rgba, w as usize, corner, side, &coarse, cw as usize, ccorner, cside, &|e, n| {
+                                strip.level(e, n)
+                            });
+                        }
                     }
                     if let Some(map) = &classes {
                         let per_pixel = side / f64::from(w);
@@ -2404,6 +2412,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                                 p[k] = (f32::from(p[k]) * f[k]).round().min(255.) as u8;
                             }
                         }
+                        soil::paint(&mut rgba, w as usize, corner, side, map, &|x, y| (input.ground)(x, y));
                     }
                     if let Some(crowns) = &crowns {
                         crowns.paint(&mut rgba, w, h, corner, side);
