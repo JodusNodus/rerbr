@@ -1171,6 +1171,6 @@ Integration plan (not started):
 - Not checked: a side-road mouth close up (the piece's 5183 m side road framed badly); full-stage build.
 
 ### B3 road edge blend, alpha-edge hue (2026-11-29, branch track-maker/road-verge-blend)
-- `verge::paint` open ground: the grit feather's reach varies 0.3-0.95 m along the road (slow noise, `OPEN_WIDTH`, wider under crowns), its outer edge is ragged (fine noise under the fading weight) and stones/flecks (`STONES`) lie in it. Near ground is 0.5 m/pixel, so this is 1-2 texels; where verge grass geometry covers the tile (open grass, s 5200) the top-down luma profile is unchanged, on bare soil edges (s 5300) it reads a little more broken. Not a hard fix: a real soft edge needs a finer ground layer or a dithered road alpha.
+- (reverted) A feather in `verge::paint` had no visible effect: the near ground is 0.5 m/pixel.
 - `textures::hue_refit` now refits DXT5 blocks with transparent texels on their opaque texels only (indices for all, alpha half untouched); test added. Textures.zip same size (216789468), 13 members differ (open piece 5.0-5.4).
 - Piece 5.0-5.4 before/after: Objects.zip (collision included), driveline, pacenotes, spawn, track, mat, materials, objectlist, settings, tm-build identical.
