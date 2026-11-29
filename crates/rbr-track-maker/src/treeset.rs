@@ -271,6 +271,8 @@ const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 9), ("shagbrown", 1), ("shagyel
 /// LiDAR height gave stepped tops and 2-3 m walls in front of the houses, sweep of 2026-11-27 at s 7000 and 13000).
 const NEAT_HEIGHT: (f64, f64) = (1.2, 1.7);
 const NEAT_RUN: f64 = 25.;
+/// A trimmed hedge's boxes are drawn this much wider than their shrub's crown.
+const NEAT_WIDEN: f64 = 1.4;
 /// Only hedges this close to a house are trimmed (25 m boxed the roadside hedges on the banks at s 13000, sweep 4: the
 /// video has shaggy shrubs there; the trimmed ones at s 7000 stand within 10 m).
 pub const NEAT_REACH: f64 = 12.;
@@ -1598,7 +1600,7 @@ fn hedge_height(t: &TreePlacement, neat: bool, untrimmed: bool, shape: f64) -> f
     let h = (grown_shrub(t) * shape).min(t.height * SHRUB_HEIGHT_GAIN).min(HEDGE_MAX);
     if neat && untrimmed {
         let level = NEAT_HEIGHT.0 + (NEAT_HEIGHT.1 - NEAT_HEIGHT.0) * noise(t.e, t.n, NEAT_RUN, 5.);
-        return level.min(t.height.max(NEAT_HEIGHT.0));
+        return (level * shape).min(t.height.max(NEAT_HEIGHT.0));
     }
     h
 }
@@ -2125,6 +2127,8 @@ impl Models {
                 let z = z - (steep * t.crown_radius * SLOPE_SINK).min(t.height * SINK_SHARE);
                 // Only low cover narrows: a hedge or tall shrub on a bank read as vertical slats when narrowed.
                 let width = if t.height < SLOPE_LOW { width / (1. + SLOPE_NARROW * steep) } else { width };
+                // A trimmed hedge's boxes overlap, so no dark gap shows between neighbours.
+                let width = if neat_hedge { width * NEAT_WIDEN } else { width };
                 Some(finish(t, z, entry, size, width, angle, near, blocks, self))
             })
             .collect()
