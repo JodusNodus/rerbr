@@ -184,10 +184,14 @@ fn fine_chip(photo: &mut [[f64; 3]]) {
             (-R..=R).for_each(|d| (0..3).for_each(|k| low[k] += tmp[at(x, y + d)][k]));
             let low = low.map(|v| v / (2 * R + 1) as f64);
             let hi: [f64; 3] = std::array::from_fn(|k| src[at(x, y)][k] - low[k]);
+            // The photo's dark pores and pale chips are the tails: squeezed, they read as a few millimetres of
+            // aggregate instead of flecks.
             let grey = (hi[0] + hi[1] + hi[2]) / 3.;
+            let reach = if grey < 0. { 0.045 } else { 0.07 };
+            let squeezed = reach * (grey / reach).tanh();
             photo[at(x, y)] = {
                 let lg = (low[0] + low[1] + low[2]) / 3. - (gm[0] + gm[1] + gm[2]) / 3.;
-                std::array::from_fn(|k| gm[k] + lg * 0.25 + grey * 0.6 + (hi[k] - grey) * 0.05)
+                std::array::from_fn(|k| gm[k] + lg * 0.25 + squeezed * 0.6 + (hi[k] - grey) * 0.05)
             };
         }
     }
@@ -392,7 +396,9 @@ pub fn texture_long_tuned(
             };
             let worn = 1. - smooth(0.02, 0.15, e);
             let alpha = if wear.is_some() && !edged {
-                smooth(-0.012, 0.045, e)
+                // Crumbling into the verge: the cut-off differs from texel to texel, so the last 0.2-0.4 m is grit
+                // over the ground, not a line.
+                smooth(-0.02, 0.055, e + 0.016 * (rnd(41, x as i64, y as i64) - 0.5))
             } else {
                 smooth(0.0, if edged { 0.02 } else { 0.05 }, e)
             };

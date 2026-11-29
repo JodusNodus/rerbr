@@ -432,6 +432,27 @@ mod tests {
     }
 
     #[test]
+    fn the_fine_encode_keeps_a_dark_warm_grey_on_its_hue() {
+        // One hue (warm grey), only the light varies, dark: the refit's blocks stay within 2 % of it.
+        let rgba: Vec<u8> = (0..64 * 64)
+            .flat_map(|i| {
+                let l = 40. + 30. * (((i * 7919) % 101) as f32 / 101.);
+                [(l * 1.06) as u8, (l * 0.99) as u8, (l * 0.88) as u8, 255]
+            })
+            .collect();
+        let (_, _, back) = decode(&encode_fine(true, 64, 64, rgba)).unwrap();
+        let spread = |data: &[u8]| {
+            let r: Vec<f32> = data
+                .chunks_exact(4)
+                .map(|t| t[2] as f32 / (0.299 * t[0] as f32 + 0.587 * t[1] as f32 + 0.114 * t[2] as f32 + 1.))
+                .collect();
+            let m = r.iter().sum::<f32>() / r.len() as f32;
+            (r.iter().map(|v| (v - m).powi(2)).sum::<f32>() / r.len() as f32).sqrt()
+        };
+        assert!(spread(&back) < 0.02, "{}", spread(&back));
+    }
+
+    #[test]
     fn bc7_keeps_a_warm_grey_ground_grey_where_dxt1_tints_it() {
         // A smooth warm grey ramp over 37 x 21 texels (neither a multiple of 4: padded levels, the whole chain).
         let (w, h) = (37u32, 21u32);
