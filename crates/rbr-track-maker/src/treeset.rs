@@ -500,6 +500,46 @@ pub fn thinned(mut p: Prototype, keep: f32, twigs: f32) -> Prototype {
     p
 }
 
+/// A bare scan's card is a solid silhouette of its branches (a crown seen from afar reads as a dark wall, pale beige under the
+/// bare grade and the haze): where a view's covered texels fill over [`AIRY_FILL`] of their bounding box, the crown above the
+/// trunk's lower [`AIRY_TRUNK`] keeps `keep` of its texels in tufts ([`kept`]) and the middle column (trunk and limbs) stays.
+fn airy(rgba: &mut [u8], w: usize, view: usize, keep: f32) {
+    if view == 0 || w % view != 0 {
+        return;
+    }
+    for v in 0..w / view {
+        let x0 = v * view;
+        let covered: Vec<(usize, usize)> = (0..view)
+            .flat_map(|y| (0..view).map(move |x| (x, y)))
+            .filter(|&(x, y)| rgba[(y * w + x0 + x) * 4 + 3] != 0)
+            .collect();
+        let (Some(lo_x), Some(hi_x), Some(lo_y), Some(hi_y)) = (
+            covered.iter().map(|c| c.0).min(),
+            covered.iter().map(|c| c.0).max(),
+            covered.iter().map(|c| c.1).min(),
+            covered.iter().map(|c| c.1).max(),
+        ) else {
+            continue;
+        };
+        let area = ((hi_x - lo_x + 1) * (hi_y - lo_y + 1)) as f32;
+        if covered.len() as f32 / area < AIRY_FILL {
+            continue;
+        }
+        let (middle, trunk) = ((lo_x + hi_x) as f32 / 2., hi_y as f32 - AIRY_TRUNK * (hi_y - lo_y) as f32);
+        for (x, y) in covered {
+            let on_trunk = (x as f32 - middle).abs() < AIRY_CORE * view as f32 || y as f32 >= trunk;
+            if !on_trunk && !kept(x0 + x, y, keep) {
+                rgba[(y * w + x0 + x) * 4 + 3] = 0;
+            }
+        }
+    }
+}
+const AIRY_FILL: f32 = 0.45;
+const AIRY_TRUNK: f32 = 0.3;
+const AIRY_CORE: f32 = 0.025;
+/// The share of a solid bare card's crown texels that stay ([`airy`]).
+const AIRY_KEEP: f32 = 0.4;
+
 /// A cut-out texel is a leaf, not bark: green, or saturated (an autumn leaf's orange; bark is grey brown).
 fn leafy(t: &[u8]) -> bool {
     let (max, min) = (t[0].max(t[1]).max(t[2]), t[0].min(t[1]).min(t[2]));
@@ -2603,7 +2643,12 @@ impl TreeSet {
                 TreeState::Half => (TS_HALF_KEEP, 0.6),
                 TreeState::Bare => (TS_BARE_KEEP, 1.),
             };
-            let mut p = graded(thinned(crowned(p, e.kind == Kind::Broadleaf), keep, twigs), grade);
+            let mut p = thinned(crowned(p, e.kind == Kind::Broadleaf), keep, twigs);
+            if e.state == TreeState::Bare {
+                let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
+                airy(&mut p.atlas.2, w, h, AIRY_KEEP);
+            }
+            let mut p = graded(p, grade);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);
             let p = desaturated(p, e.sat);
@@ -3796,6 +3841,31 @@ mod tests {
         // Weights [4, 2, 4]: about 40 % full, 20 % half, 40 % bare.
         assert!(counts[0] < 150 && counts[2] > 90, "{counts:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_solid_bare_card_thins_its_crown_and_keeps_its_trunk() {
+        let (view, w) = (64usize, 64usize);
+        let mut rgba = vec![0u8; w * view * 4];
+        for y in 0..view {
+            for x in 8..56 {
+                rgba[(y * w + x) * 4 + 3] = 255;
+            }
+        }
+        let opaque = |rgba: &[u8], range: std::ops::Range<usize>| {
+            range.map(|y| (0..w).filter(|&x| rgba[(y * w + x) * 4 + 3] != 0).count()).sum::<usize>()
+        };
+        airy(&mut rgba, w, view, AIRY_KEEP);
+        let top = opaque(&rgba, 0..32);
+        assert!(top < 32 * 48 * 3 / 4, "{top}");
+        assert!(top > 32 * 3, "{top}");
+        assert_eq!(opaque(&rgba, 56..64), 8 * 48);
+        // A sparse card is left alone.
+        let mut sparse = vec![0u8; w * view * 4];
+        (0..view).for_each(|y| sparse[(y * w + 32) * 4 + 3] = 255);
+        let before = sparse.clone();
+        airy(&mut sparse, w, view, AIRY_KEEP);
+        assert_eq!(sparse, before);
     }
 
     #[test]
