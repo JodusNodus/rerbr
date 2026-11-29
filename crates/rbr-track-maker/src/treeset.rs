@@ -518,7 +518,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 1;
+const TS_COMPOSE: u32 = 2;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -782,11 +782,32 @@ fn rounded(out: &mut [[u8; 4]], big: usize) {
                 *p = [0; 4];
                 continue;
             }
-            let k = 0.82 + 0.36 * hash(x / block, y / block);
+            let k = 0.9 + 0.2 * hash(x / block, y / block);
             for c in &mut p[..3] {
                 *c = (f32::from(*c) * k).min(255.) as u8;
             }
         }
+    }
+    flatten(out);
+}
+
+/// How much of the leaf photo's light-and-dark contrast a trimmed hedge keeps: the ivy photo's pale and dark leaves,
+/// magnified on a box face, read as camouflage tiles; a clipped hedge is a dense, evenly green mass.
+const NEAT_CONTRAST: f32 = 0.7;
+
+/// Pulls the box's texels toward the box's mean colour by [`NEAT_CONTRAST`] (per channel, so the hue stays).
+fn flatten(out: &mut [[u8; 4]]) {
+    let (mut sum, mut n) = ([0f64; 3], 0f64);
+    for t in out.iter().filter(|t| t[3] != 0) {
+        (0..3).for_each(|k| sum[k] += f64::from(t[k]));
+        n += 1.;
+    }
+    if n == 0. {
+        return;
+    }
+    let mean = sum.map(|s| (s / n) as f32);
+    for t in out.iter_mut().filter(|t| t[3] != 0) {
+        (0..3).for_each(|k| t[k] = (mean[k] + (f32::from(t[k]) - mean[k]) * NEAT_CONTRAST).round().clamp(0., 255.) as u8);
     }
 }
 
