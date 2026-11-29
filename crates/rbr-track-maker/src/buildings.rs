@@ -1469,7 +1469,7 @@ const DETAIL_SWATCHES: [(usize, [u8; 3]); 9] = [
     (SHED_BASE + 5, [64, 68, 60]),
     (SWATCH_BASE_STONE, [46, 44, 40]),
     (SWATCH_BASE_CONCRETE, [84, 82, 76]),
-    (SWATCH_PAVING, [96, 92, 84]),
+    (SWATCH_PAVING, [70, 68, 62]),
     (SWATCH_SURROUND_RED, [96, 50, 38]),
     (SWATCH_SHUTTER_GREEN, [64, 74, 60]),
     (SWATCH_SHUTTER_RED, [110, 56, 44]),
@@ -1726,13 +1726,8 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             Detail::pick(f, house, tile, shape.k, shape.top - shape.k * reach - g_c, pick)
         });
         let slate_hung = det.as_ref().is_some_and(|d| d.facade == Facade::SlateHung);
-        let uv_wall = if slate_hung {
-            swatch(SLATE_TINT * 16 + 2)
-        } else if house {
-            swatch(WALL_BASE + wall)
-        } else {
-            swatch(SHED_BASE + shed_wall)
-        };
+        // The detail style's wall colour and cladding replace the hash's before the swatch is taken (they used to set
+        // the photo but not the colour).
         if let Some(d) = &det {
             if house {
                 if d.facade != Facade::SlateHung {
@@ -1742,6 +1737,13 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
                 shed_wall = s;
             }
         }
+        let uv_wall = if slate_hung {
+            swatch(SLATE_TINT * 16 + 2)
+        } else if house {
+            swatch(WALL_BASE + wall)
+        } else {
+            swatch(SHED_BASE + shed_wall)
+        };
         let uv_roof = swatch(if tile {
             tone(colour, 0.4)
         } else if house {
