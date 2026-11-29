@@ -79,4 +79,5 @@ pub mod trees;
 pub mod treeset;
 pub mod understorey;
 pub mod verge;
+pub mod wear;
 pub mod yards;

@@ -3315,7 +3315,7 @@ fn write_buildings(
 ) -> Result<usize, String> {
     // The detail look fills its own swatches; without it the palette is the old one, byte for byte.
     let picture = if set.detail {
-        let (w, h, rgba) = buildings::palette_with_detail(&set.extra);
+        let (w, h, rgba) = buildings::palette_with_tones(&set.extra, &set.tones);
         textures::encode(false, w, h, rgba)
     } else {
         let (w, h, rgba) = buildings::palette_with(&set.extra);
