@@ -546,10 +546,10 @@ fn leafy(t: &[u8]) -> bool {
     t[1] >= t[0] || f32::from(max - min) > 0.4 * f32::from(max)
 }
 
-/// The leaves a tree-set half-leafed and bare entry keep, and the twigs the cards grow ([`thinned`]): the scans' own leaves
-/// hung in the air as specks around thin branches.
 /// Trees at least this high (m) outside woods are not bare.
 const OPEN_BARE_MAX: f64 = 12.;
+/// The leaves a tree-set half-leafed and bare entry keep, and the twigs the cards grow ([`thinned`]): the scans' own leaves
+/// hung in the air as specks around thin branches.
 const TS_HALF_KEEP: f32 = 0.55;
 const TS_BARE_KEEP: f32 = 0.12;
 
