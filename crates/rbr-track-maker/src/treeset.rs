@@ -2775,7 +2775,8 @@ impl TreeSet {
         let state = if t.kind == Kind::Conifer {
             TreeState::Full
         } else {
-            let weights: [u64; 3] = if wood { [4, 2, 4] } else { [3, 2, 4] };
+            // A lone dead tree among leafy fields reads wrong (s 6100, 11882): the open takes fewer bare crowns than the woods.
+            let weights: [u64; 3] = if wood { [4, 2, 4] } else { [4, 3, 2] };
             [TreeState::Full, TreeState::Half, TreeState::Bare][shared_pick(t, &weights)]
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
