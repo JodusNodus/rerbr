@@ -1857,7 +1857,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if let Some(set) = input.buildings {
         walls.extend(set.collision.iter().map(|t| Triangle { material: Some(ground_id), ..*t }));
     }
-    let deck_drawn: Vec<Triangle> = decks.iter().flat_map(|d| d.drawn.iter().copied()).collect();
+    // The slab's top beside the road is drawn as ground (its picture: a dark verge edge) rather than as the parapets'
+    // pale stone, which lit from above read as white flat patches (s 9430).
+    let (deck_top, deck_drawn): (Vec<Triangle>, Vec<Triangle>) =
+        decks.iter().flat_map(|d| d.drawn.iter().copied()).partition(|t| deck::is_slab_top(t, UV_PERIOD));
     drop(grid);
     let collision: Vec<&Triangle> = collision.into_iter().chain(&walls).collect();
     let (vista, far_ring) = match input.far_ground {
@@ -1974,6 +1977,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (1, 0, road_open.as_deref().unwrap_or(&road).iter()),
         (1, 0, ground_open.as_deref().unwrap_or(&ground).iter()),
         (1, 0, cracks.iter()),
+        (1, 0, deck_top.iter()),
         (1, 0, coarse_open.as_deref().unwrap_or(&coarse).iter()),
         (2, 0, deck_drawn.iter()),
         (1, 1, vista.iter()),
@@ -2408,6 +2412,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let (near, near_fill) = (Corridor::new(&line, NEAR_REACH, 5.), Corridor::new(&line, NEAR_FILL_REACH, 5.));
         let bare_near = std::cell::Cell::new(0);
         let edge = Corridor::new(&line, treeset::EDGE_REACH, 5.);
+        let roadside = Corridor::new(&line, treeset::ROADSIDE_OPEN, 5.);
         let thinned: Vec<TreePlacement> = placements
             .iter()
             .filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t))
@@ -2455,7 +2460,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             },
             &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
             input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
-            &|t| edge.contains(&[[t.e, t.n, t.ground_z]]),
+            &|t| {
+                let at = [[t.e, t.n, t.ground_z]];
+                if edge.contains(&at) {
+                    treeset::Reach::First
+                } else if roadside.contains(&at) {
+                    treeset::Reach::Roadside
+                } else {
+                    treeset::Reach::Far
+                }
+            },
         );
         if let Some(a) = input.edits.filter(|a| !a.edits.trims.is_empty()) {
             let trimmed = thinned

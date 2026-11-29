@@ -185,6 +185,20 @@ pub const EDGE_REACH: f64 = 16.;
 /// The first row by the road: trees within this of the road's line (the paved edge plus about 12 m) take no `"row": "back"`
 /// tree-set entries (our generated species models stand behind the photoscanned ones).
 pub const FIRST_ROW: f64 = EDGE_REACH;
+/// Within this of the road a wood stand takes the open ground's leaf states (full / half / bare 4 / 3 / 2, a tall tree
+/// never bare): a giant bare tree beside the road reads as dead timber (s 6100, 11882); deeper in the woods keep 4 / 2 / 4.
+pub const ROADSIDE_OPEN: f64 = 30.;
+
+/// How far from the road a tree stands, for the manifest's rows and leaf states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reach {
+    /// Beyond [`ROADSIDE_OPEN`].
+    Far,
+    /// Within [`ROADSIDE_OPEN`].
+    Roadside,
+    /// Within [`FIRST_ROW`].
+    First,
+}
 pub const EDGE_WIDTH: (f64, f64) = (0.62, 1.);
 pub const EDGE_THIN: f64 = 0.35;
 
@@ -579,6 +593,27 @@ pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
     let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
     for texel in textures.flat_map(|t| t.2.chunks_exact_mut(4)) {
         (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * gain[k]).round().min(255.) as u8);
+    }
+    p
+}
+
+/// The gain a bark texel takes of a leaf grade `gain`: its red-green mean, a little less blue. A leaf grade cuts blue hard
+/// (olive and yellow leaves), and on bark it left a yellow trunk (poplar, s 9430, 10185).
+fn bark_gain(gain: [f32; 3]) -> [f32; 3] {
+    let m = (gain[0] + gain[1]) / 2.;
+    [m, m, m * BARK_BLUE]
+}
+
+/// How much blue a graded bark keeps against its red and green.
+const BARK_BLUE: f32 = 0.8;
+
+/// [`graded`] with the bark (the texels that are not [`leafy`]) on [`bark_gain`] instead of the leaf grade.
+pub fn graded_leaves(mut p: Prototype, gain: [f32; 3]) -> Prototype {
+    let bark = bark_gain(gain);
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
+    for texel in textures.flat_map(|t| t.2.chunks_exact_mut(4)) {
+        let g = if leafy(texel) { gain } else { bark };
+        (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * g[k]).round().min(255.) as u8);
     }
     p
 }
@@ -1664,6 +1699,11 @@ fn ground_slope(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> 
     if t.kind != Kind::Shrub {
         return 0.;
     }
+    gradient(t, ground)
+}
+
+/// The ground's slope (rise over run) at `t`, over 1.4 m.
+fn gradient(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 {
     let d = 0.7;
     let z = |e: f64, n: f64| ground(e, n).unwrap_or(t.ground_z);
     let (gx, gn) = ((z(t.e + d, t.n) - z(t.e - d, t.n)) / (2. * d), (z(t.e, t.n + d) - z(t.e, t.n - d)) / (2. * d));
@@ -1673,6 +1713,11 @@ fn ground_slope(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> 
 const UNBLOCK_NARROW: f64 = 0.8;
 const UNBLOCK_NARROW_STEPS: i32 = 3;
 const SLOPE_SINK: f64 = 1.0;
+/// A tree-set broadleaf is sunk by this share of its height (its root flare) and by the slope times
+/// [`ROOT_REACH`] m, at most [`ROOT_MAX`] of its height: on a bank the oak's roots stood in the air (s 10185, 13014).
+const ROOT_SINK: f64 = 0.03;
+const ROOT_REACH: f64 = 1.2;
+const ROOT_MAX: f64 = 0.1;
 const SINK_SHARE: f64 = 0.6;
 const SLOPE_NARROW: f64 = 0.5;
 const SLOPE_LOW: f64 = 1.5;
@@ -1962,7 +2007,7 @@ impl Models {
         neat: &dyn Fn(&TreePlacement) -> bool,
         trims: &[Trim],
     ) -> Vec<Placed<'_>> {
-        self.place_rows(trees, ground, near, blocks, neat, trims, &|_| false)
+        self.place_rows(trees, ground, near, blocks, neat, trims, &|_| Reach::Far)
     }
 
     /// The hedges among `trees` as rows of sections along their lines ([`crate::hedgeset::rows`]): what is drawn, and the
@@ -2018,7 +2063,7 @@ impl Models {
         blocks: &dyn Fn(&[[f64; 3]]) -> bool,
         neat: &dyn Fn(&TreePlacement) -> bool,
         trims: &[Trim],
-        first_row: &dyn Fn(&TreePlacement) -> bool,
+        first_row: &dyn Fn(&TreePlacement) -> Reach,
     ) -> Vec<Placed<'_>> {
         // Per kind, the models (each a group of entries that differ in tint only).
         let by_kind = |kind, dark| {
@@ -2650,7 +2695,7 @@ impl TreeSet {
                 let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
                 airy(&mut p.atlas.2, w, h, AIRY_KEEP);
             }
-            let mut p = graded(p, grade);
+            let mut p = graded_leaves(p, grade);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);
             let p = desaturated(p, e.sat);
@@ -2751,11 +2796,12 @@ impl TreeSet {
         models: &'a Models,
         density: usize,
         shaded: bool,
-        first: bool,
+        reach: Reach,
         near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
         blocks: &dyn Fn(&[[f64; 3]]) -> bool,
         ground: &dyn Fn(f64, f64) -> Option<f64>,
     ) -> Option<Placed<'a>> {
+        let first = reach == Reach::First;
         if t.kind == Kind::Shrub || self.trees.is_empty() {
             return None;
         }
@@ -2777,9 +2823,9 @@ impl TreeSet {
         let state = if t.kind == Kind::Conifer {
             TreeState::Full
         } else {
-            // A lone dead tree among leafy fields reads wrong (s 6100, 11882): the open takes fewer bare crowns than the woods.
+            // A lone dead tree among leafy fields reads wrong (s 6100, 11882): the open and the woods' first 30 m take fewer bare crowns.
             // A tall one is never bare there: it would stand as a giant dead tree.
-            let weights: [u64; 3] = if wood {
+            let weights: [u64; 3] = if wood && reach == Reach::Far {
                 [4, 2, 4]
             } else if t.height >= OPEN_BARE_MAX {
                 [4, 3, 0]
@@ -2837,6 +2883,11 @@ impl TreeSet {
             }
         }
         let z = ground(t.e, t.n)?;
+        let z = if t.kind == Kind::Broadleaf {
+            z - (t.height * ROOT_SINK + gradient(t, ground) * ROOT_REACH).min(t.height * ROOT_MAX)
+        } else {
+            z
+        };
         // The LiDAR crown of a conifer under a closed canopy is a sliver of the real crown (a 25 m spruce comes out
         // 5 m across and draws as a cypress column): the drawn crown is at least `CONIFER_ASPECT` of the height.
         let widened;
@@ -3759,7 +3810,7 @@ mod tests {
         for (height, fill, density) in [(24., false, 11), (24., false, 1), (24., true, 18), (13., false, 3)] {
             let mut t = tree(e, 200., height, 6., Kind::Conifer);
             t.fill = fill;
-            let placed = set.place(&t, &models, density, false, false, &near, &blocks, &ground).unwrap();
+            let placed = set.place(&t, &models, density, false, Reach::Far, &near, &blocks, &ground).unwrap();
             assert_eq!(placed.model, "ts:broad:scene", "{height} m fill={fill} density={density}");
         }
         // A placement whose larch roll hits takes the larch.
@@ -3767,7 +3818,7 @@ mod tests {
             e += 0.37;
         }
         let t = tree(e, 300., 24., 6., Kind::Conifer);
-        let placed = set.place(&t, &models, 11, false, false, &near, &blocks, &ground).unwrap();
+        let placed = set.place(&t, &models, 11, false, Reach::Far, &near, &blocks, &ground).unwrap();
         assert_eq!(placed.model, "ts:larch:scene");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3785,7 +3836,7 @@ mod tests {
             for (k, fill) in [false, true].into_iter().enumerate() {
                 let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 24., 1.5, Kind::Conifer);
                 t.fill = fill;
-                let placed = set.place(&t, &models, 18, false, false, &near, &blocks, &ground).unwrap();
+                let placed = set.place(&t, &models, 18, false, Reach::Far, &near, &blocks, &ground).unwrap();
                 // The synthetic set's broadleaves are `bfull`, `bbare` and `bhalf`.
                 broad[k] += usize::from(placed.model.starts_with("ts:b") && placed.model != "ts:broad:scene");
             }
@@ -3821,7 +3872,7 @@ mod tests {
         let mut back_picks = [0; 2];
         for i in 0..200 {
             let t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 3., Kind::Broadleaf);
-            for (k, first) in [true, false].into_iter().enumerate() {
+            for (k, first) in [Reach::First, Reach::Far].into_iter().enumerate() {
                 let state_full = set.place(&t, &models, 1, false, first, &near, &blocks, &ground);
                 back_picks[k] += usize::from(state_full.is_some_and(|p| p.model == "ts:sback:scene"));
             }
@@ -3831,26 +3882,56 @@ mod tests {
     }
 
     #[test]
-    fn woods_keep_fewer_full_crowns_than_bare_and_half_bare_ones() {
+    fn woods_keep_fewer_full_crowns_but_near_the_road_take_the_open_weights() {
         let dir = std::env::temp_dir().join("rbr-treeset-states");
         let _ = std::fs::remove_dir_all(&dir);
         let (set, models) = treeset_models(&dir);
         let near = |_: &TreePlacement, _: [f64; 3]| true;
         let blocks = |_: &[[f64; 3]]| false;
         let ground = |_: f64, _: f64| Some(100.);
-        let mut counts = [0; 3];
-        for i in 0..300 {
-            let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 17) * 5.3, 18., 5., Kind::Broadleaf);
-            t.fill = true;
-            let placed = set.place(&t, &models, 18, false, false, &near, &blocks, &ground).unwrap();
-            counts[["ts:bfull:scene", "ts:bhalf:scene", "ts:bbare:scene"]
-                .iter()
-                .position(|b| *b == placed.model)
-                .unwrap()] += 1;
-        }
-        // Weights [4, 2, 4]: about 40 % full, 20 % half, 40 % bare.
-        assert!(counts[0] < 150 && counts[2] > 90, "{counts:?}");
+        let count = |reach: Reach, height: f64| {
+            let mut counts = [0; 3];
+            for i in 0..300 {
+                let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 17) * 5.3, height, 5., Kind::Broadleaf);
+                t.fill = true;
+                let placed = set.place(&t, &models, 18, false, reach, &near, &blocks, &ground).unwrap();
+                counts[["ts:bfull:scene", "ts:bhalf:scene", "ts:bbare:scene"]
+                    .iter()
+                    .position(|b| *b == placed.model)
+                    .unwrap()] += 1;
+            }
+            counts
+        };
+        // Deep in the woods: weights [4, 2, 4], about 40 % full, 20 % half, 40 % bare.
+        let deep = count(Reach::Far, 18.);
+        assert!(deep[0] < 150 && deep[2] > 90, "{deep:?}");
+        // Within the roadside reach: the open weights [4, 3, 2] (bare about 22 %), and a tall tree is never bare.
+        let side = count(Reach::Roadside, 8.);
+        assert!(side[2] < 90 && side[2] > 0 && side[0] > 100, "{side:?}");
+        assert_eq!(count(Reach::Roadside, 18.)[2], 0);
+        assert_eq!(count(Reach::First, 18.)[2], 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_leaf_grade_keeps_bark_grey_brown_not_yellow() {
+        // A leaf (green), a bark texel (grey brown) and a clear one.
+        let p = Prototype {
+            atlas: (3, 1, vec![60, 120, 30, 255, 146, 139, 127, 255, 0, 0, 0, 0]),
+            radius: 1.,
+            low: 0.,
+            high: 1.,
+            width: 1.,
+            height: 1.,
+            span: 1.,
+            parts: Vec::new(),
+            lod: Default::default(),
+        };
+        let g = graded_leaves(p, [0.4, 0.37, 0.07]);
+        let t = &g.atlas.2;
+        assert_eq!(t[..3], [24, 44, 2]);
+        assert!(f32::from(t[6]) > 0.6 * f32::from(t[5]) && t[4] >= t[5], "{:?}", &t[4..7]);
+        assert_eq!(t[11], 0);
     }
 
     #[test]

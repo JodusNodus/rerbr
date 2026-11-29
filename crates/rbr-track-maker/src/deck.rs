@@ -17,6 +17,13 @@ const SLAB: f64 = 0.6;
 const PARAPET: f64 = 0.9;
 const THICK: f64 = 0.35;
 
+/// Whether a drawn deck face is the slab's top (the strip between the road's edge and a parapet, which reads as pale
+/// stone under the stone photo): an up face wider than a coping (`THICK`) across the deck's uv.
+pub(crate) fn is_slab_top(t: &Triangle, period: f64) -> bool {
+    let width = t.uv.iter().map(|uv| uv[0]).fold(f32::MIN, f32::max) - t.uv.iter().map(|uv| uv[0]).fold(f32::MAX, f32::min);
+    t.normal[0][2] > 0.9 && f64::from(width) > 2. * THICK / period
+}
+
 /// The deck's drawn faces and the parapets' collision faces.
 pub struct Deck {
     pub drawn: Vec<Triangle>,
@@ -165,6 +172,9 @@ mod tests {
             assert!(c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < -0.99, "{t:?}");
         }
         assert!(deck.drawn.iter().any(|t| t.normal[0][2] < -0.5));
+        // The slab's top (two halves, two triangles each, a metre of deck at a time) is told from the copings.
+        let tops = deck.drawn.iter().filter(|t| is_slab_top(t, 4.)).count();
+        assert_eq!(tops, 4 * 20);
         // Open underneath: nothing lower than the slab.
         assert!(deck.drawn.iter().flat_map(|t| t.pos).all(|p| p[2] >= 10. - SEAT - SLAB - 1e-9));
     }
