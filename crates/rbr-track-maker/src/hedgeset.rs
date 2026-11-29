@@ -38,6 +38,11 @@ pub enum Species {
     Beech,
     /// A village's clipped evergreen hedge: small dark leaves, kept all winter (`species-trees.py`).
     Privet,
+    /// A clipped box hedge ([`crate::hedgebox`]): one tileable leaf picture on a real mesh, a species of the village's hedges.
+    ClipBeech,
+    ClipPrivet,
+    ClipConifer,
+    ClipHornbeam,
 }
 
 impl Species {
@@ -56,6 +61,7 @@ impl Species {
     fn grade(self) -> [f32; 3] {
         match self {
             Self::Privet => PRIVET_GRADE,
+            Self::ClipBeech | Self::ClipPrivet | Self::ClipConifer | Self::ClipHornbeam => [1.; 3],
             // The generated leaf is yellow (hazel, beech) or tan: pulled toward the olive green of the video's hedges.
             Self::Hazel => tone(GRADE, [0.8, 1., 0.9]),
             Self::Beech => tone(GRADE, [0.62, 0.92, 0.8]),
@@ -72,7 +78,7 @@ impl Species {
             Self::Blackthorn => [2, 5, 3],
             Self::Hazel => [5, 3, 2],
             Self::Beech => [8, 2, 0],
-            Self::Privet => [1, 0, 0],
+            Self::Privet | Self::ClipBeech | Self::ClipPrivet | Self::ClipConifer | Self::ClipHornbeam => [1, 0, 0],
         }
     }
 }
@@ -134,6 +140,8 @@ const OVERLAP_JITTER: f64 = 0.06;
 const LINK: f64 = 2.3;
 /// A row is at least this long (m), and at most [`SIDE`] m off its line for the points it replaces.
 const MIN_ROW: f64 = 6.;
+/// A trimmed hedge's row is at least this long (a garden's short run stays a row, not cards).
+const MIN_ROW_NEAT: f64 = 3.;
 const SIDE: f64 = 2.1;
 /// A component is a row when this share of its points lies within [`SIDE`] m + 0.8 of its line (a blob of scrub does not).
 const LINE_SHARE: f64 = 0.8;
@@ -166,13 +174,14 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
         })
         .collect();
     // Breadth-first from `from`: visit order, hops and parent.
+    let removed = std::cell::RefCell::new(vec![false; points.len()]);
     let bfs = |from: usize| {
         let (mut parent, mut order) = (HashMap::from([(from, usize::MAX)]), vec![from]);
         let mut k = 0;
         while k < order.len() {
             let i = order[k];
             k += 1;
-            for &j in &near[i] {
+            for &j in near[i].iter().filter(|&&j| !removed.borrow()[j]) {
                 if let std::collections::hash_map::Entry::Vacant(v) = parent.entry(j) {
                     v.insert(i);
                     order.push(j);
@@ -183,13 +192,20 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
     };
     let mut seen = vec![false; points.len()];
     let mut out = Vec::new();
-    for start in 0..points.len() {
-        if seen[start] {
+    let mut pending: Vec<usize> = (0..points.len()).rev().collect();
+    while let Some(start) = pending.pop() {
+        if seen[start] || removed.borrow()[start] {
             continue;
         }
         let (members, _) = bfs(start);
         members.iter().for_each(|&i| seen[i] = true);
-        if members.len() < 5 {
+        if members.len() < 3 {
+            continue;
+        }
+        // A trimmed village's hedges run into one another and the gardens' shrubs: a mostly trimmed component is cut
+        // into rows one at a time (the row's points leave, the rest is tried again).
+        let blob = members.iter().filter(|&&i| points[i].neat).count() * 2 > members.len();
+        if members.len() < 5 && !blob {
             continue;
         }
         // The diameter of the chain: farthest from the start, then farthest from that (by hops).
@@ -224,7 +240,7 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
             })
             .collect();
         let length: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-        if length < MIN_ROW {
+        if length < if blob { MIN_ROW_NEAT } else { MIN_ROW } {
             continue;
         }
         let off = |p: &Point| {
@@ -233,7 +249,7 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
                 .fold(f64::MAX, f64::min)
         };
         let close: Vec<usize> = members.iter().copied().filter(|&i| off(&points[i]) <= SIDE + 0.8).collect();
-        if (close.len() as f64) < LINE_SHARE * members.len() as f64 {
+        if !blob && (close.len() as f64) < LINE_SHARE * members.len() as f64 {
             continue;
         }
         let used: Vec<usize> = members.iter().copied().filter(|&i| off(&points[i]) <= SIDE).collect();
@@ -256,6 +272,13 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
             })
             .collect();
         let neat = members.iter().filter(|&&i| points[i].neat).count() * 2 > members.len();
+        if blob && used.len() < members.len() {
+            let mut gone = removed.borrow_mut();
+            used.iter().for_each(|&i| gone[i] = true);
+            let rest: Vec<usize> = members.iter().copied().filter(|&i| !gone[i]).collect();
+            rest.iter().for_each(|&i| seen[i] = false);
+            pending.extend(rest);
+        }
         out.push(Row { line, heights, neat, used });
     }
     out
@@ -353,8 +376,57 @@ impl HedgeSet {
                 depth: num("depth_m").unwrap_or(1.4),
             });
         }
+        set.add_clipped();
         log(&format!("hedges: {} sections from {}", set.sections.len(), dir.display()));
         Ok(set)
+    }
+
+    /// The clipped box sections of every village species ([`crate::hedgebox`]), 4 m long, 1.6 m high, 0.8 m deep at size 1.
+    fn add_clipped(&mut self) {
+        use crate::hedgeleaf::{self, Hedge};
+        let (length, height, depth) = (4f32, 1.6f32, 0.8f32);
+        let species: [(Species, &str, Hedge); 4] = [
+            (Species::ClipBeech, "beech", hedgeleaf::BEECH),
+            (Species::ClipPrivet, "privet", hedgeleaf::PRIVET),
+            (Species::ClipConifer, "conifer", hedgeleaf::CONIFER),
+            (Species::ClipHornbeam, "hornbeam", hedgeleaf::HORNBEAM),
+        ];
+        for (n, (kind, name, look)) in species.into_iter().enumerate() {
+            let part = crate::hedgebox::part(&look, n, length, height, depth);
+            let Some(mut p) = shared::prototype_styled(
+                std::slice::from_ref(&part),
+                f64::from(length),
+                f64::from(height),
+                1.,
+                false,
+                treeset::CARD_STYLE,
+            ) else {
+                continue;
+            };
+            p.atlas = side_card(std::slice::from_ref(&part), &p);
+            let cards = p.clone();
+            p.parts = vec![shared::ModelPart {
+                texture: part.albedo.clone().unwrap_or_default(),
+                positions: part.positions.clone(),
+                normals: part.normals.clone(),
+                uvs: part.uvs.clone(),
+                indices: part.indices.clone(),
+            }];
+            let key = format!("clip_{name}/clip_{name}_LOD0");
+            let twin = format!("{key}~cards");
+            self.prototypes.insert(twin.clone(), cards);
+            self.prototypes.insert(key.clone(), p);
+            self.sections.push(Section {
+                key,
+                cards: twin,
+                species: kind,
+                trimmed: true,
+                state: State::Full,
+                length: f64::from(length),
+                height: f64::from(height),
+                depth: f64::from(depth),
+            });
+        }
     }
 
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
@@ -375,9 +447,12 @@ impl HedgeSet {
         let trimmed = spec.trimmed.unwrap_or((bits >> 8).is_multiple_of(3));
         // Hazel, beech and blackthorn sections are loaded but not chosen: their generated leaf (0.3-0.4 m cards, yellow or
         // copper) was never seen to hold up beside the road; only the hawthorn and privet leaf was checked.
-        let species = spec.species.unwrap_or(match (trimmed, bits % 10) {
-            (true, 0..=7) => Species::Privet,
-            (true, _) => Species::Hawthorn,
+        let species = spec.species.unwrap_or(match (trimmed, bits % 20) {
+            // Mostly green and olive; beech a minority.
+            (true, 0..=2) => Species::ClipBeech,
+            (true, 3..=9) => Species::ClipPrivet,
+            (true, 10..=15) => Species::ClipHornbeam,
+            (true, _) => Species::ClipConifer,
             (false, _) => Species::Hawthorn,
         });
         (species, trimmed)
