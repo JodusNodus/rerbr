@@ -1142,7 +1142,7 @@ fn mesh(
                     }
                     if det.is_some() && !ground_door && surround_sw.is_none() {
                         // The reveal: the opening's shadow on the wall (top and sides, 9 cm), so the frame reads as set back.
-                        parts.insert(0, (half + 0.09, tall + 0.14, -0.05, SWATCH_GATE));
+                        parts.insert(0, (half + 0.09, tall + 0.14, -0.05, SWATCH_BASE_STONE));
                     }
                     for (half, height, lift, swatch_uv) in parts {
                         // With detail a ground door clears the base course.
