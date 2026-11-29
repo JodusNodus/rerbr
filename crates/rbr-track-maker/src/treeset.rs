@@ -2780,7 +2780,7 @@ impl TreeSet {
             // A lone dead tree among leafy fields reads wrong (s 6100, 11882): the open takes fewer bare crowns than the woods.
             // A tall one is never bare there: it would stand as a giant dead tree.
             let weights: [u64; 3] = if wood {
-                [4, 2, 4]
+                [5, 3, 2]
             } else if t.height >= OPEN_BARE_MAX {
                 [4, 3, 0]
             } else {
