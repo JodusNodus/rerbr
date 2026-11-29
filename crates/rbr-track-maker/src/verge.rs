@@ -14,14 +14,7 @@ const MUD: [f32; 3] = [0.9, 1.0, 0.62];
 const LUMA: (f32, f32) = (8., 52.);
 /// In the open: metres outside the edge the grit reaches, its colour (multiples of the pixel's own colour: warmer, a
 /// little darker), its strength at the edge, and the share of the edge it breaks into patches.
-const OPEN_OUT: f64 = 1.0;
-/// The feather's width (m) in the open and under crowns, varied along the road by slow noise (a [`WIDTH_PERIOD`] m
-/// scale): the grit reaches `OPEN_WIDTH` where grass meets a bare edge and wider in the woods and in the lee.
-const OPEN_WIDTH: (f64, f64) = (0.3, 0.95);
-const WOOD_WIDTH: f64 = 0.35;
-const WIDTH_PERIOD: f64 = 11.;
-/// Stones scattered in the feather (share of the pixels at the edge, pale and dark ones) and their luminance.
-const STONES: f32 = 0.16;
+const OPEN_OUT: f64 = 0.7;
 const GRIT: [f32; 3] = [1.0, 0.86, 0.66];
 const OPEN_STRENGTH: f32 = 0.75;
 /// Open ground under the paved edge's crumbling fringe: the grit's luminance range and how far it goes.
@@ -137,14 +130,7 @@ pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stati
                 top - f64::from(i as u32 / w) * per_pixel - per_pixel / 2.,
             );
             let patch = 0.55 + 0.45 * crate::leaffall::noise(11, e, n, 0.9) as f32;
-            // The feather's own reach here (slow noise, wider under crowns) and a ragged outer edge: a pixel keeps
-            // the grit only where a fine noise lies under the fading weight, so grass and soil interlock.
-            let reach = (OPEN_WIDTH.0
-                + (OPEN_WIDTH.1 - OPEN_WIDTH.0) * crate::leaffall::noise(13, e, n, 1. / WIDTH_PERIOD))
-                + f64::from(under) * WOOD_WIDTH;
-            let fade = 1. - smooth(f64::from(d) / reach.min(OPEN_OUT));
-            let ragged = smooth((f64::from(fade) * 1.6 - 0.8 + crate::leaffall::noise(17, e, n, 2.7) - 0.5) * 2. + 0.5);
-            let k = ragged * (1. - under) * patch * OPEN_STRENGTH;
+            let k = (1. - smooth(f64::from(d) / OPEN_OUT)) * (1. - under) * patch * OPEN_STRENGTH;
             for j in 0..3 {
                 out[j] += (c[j] * GRIT[j] - out[j]) * k;
             }
@@ -157,15 +143,6 @@ pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stati
             let grit = luma.clamp(INSIDE_LUMA.0, INSIDE_LUMA.1);
             for j in 0..3 {
                 out[j] += (MUD[j] * grit - out[j]) * k;
-            }
-            // Stones and soil flecks through the feather, thinning outwards.
-            let fleck = crate::leaffall::noise(19, e, n, 6.3) as f32;
-            if fleck > 1. - STONES * fade * (1. - under) {
-                let pale = crate::leaffall::noise(23, e, n, 1.9) > 0.5;
-                let tone = if pale { 74. } else { 22. };
-                for j in 0..3 {
-                    out[j] += (tone * [0.95, 0.9, 0.78][j] - out[j]) * 0.6;
-                }
             }
         }
         for j in 0..3 {
