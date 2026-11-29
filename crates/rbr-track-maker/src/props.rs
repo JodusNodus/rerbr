@@ -396,6 +396,11 @@ fn furniture(d: &mut Drawn, kind: Furniture, p: P, r: [f64; 2], f: [f64; 2], wal
             let y = [2.3 - 2. * h[1], 2.3];
             board(&mut d.black, p, r, f, [-h[0], h[0]], y, 0.05);
             board(&mut d.white, p, r, f, [-h[0] + 0.04, h[0] - 0.04], [y[0] + 0.04, y[1] - 0.04], 0.055);
+            // The name, as the dark lines of its letters (no font here): a long line over a shorter one, so the board
+            // is not a blank white plate.
+            let mid = y[0] + h[1];
+            board(&mut d.black, p, r, f, [-0.3, 0.3], [mid + 0.02, mid + 0.14], 0.06);
+            board(&mut d.black, p, r, f, [-0.2, 0.2], [mid - 0.14, mid - 0.04], 0.06);
         }
         Furniture::GiveWay => {
             plate(d, p, r, f, [0.45, 0.4], 2.2, wall);
