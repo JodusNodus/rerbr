@@ -185,8 +185,8 @@ pub(crate) fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
         .chunks_exact(4)
         .map(|t| {
             let x = luma(t) / mean.max(1.) - 1.;
-            let x = if soft && x > 0. { x / (1. + 0.9 * x) } else { x };
-            1. + STRENGTH * x
+            let x = if soft && x > 0. { x / (1. + 1.5 * x) } else { x };
+            1. + if soft { STONE_STRENGTH } else { STRENGTH } * x
         })
         .collect();
     let norm = if soft { gains.len() as f32 / gains.iter().sum::<f32>().max(1.) } else { 1. };
@@ -199,6 +199,8 @@ pub(crate) fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// The stone photos whose highlights [`gain_texture`] compresses.
+/// The stone photos' gain strength (the joints stay dark, the stones are not bleached).
+const STONE_STRENGTH: f32 = 1.0;
 const SOFT_HIGHLIGHTS: [&str; 4] = ["stone_schist", "stone_mossy", "stone_rubble", "rustic_stone_wall_02"];
 
 /// The detail textures from the folders under `dir`, and the woods' from `woods`.

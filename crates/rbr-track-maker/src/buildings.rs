@@ -1377,7 +1377,7 @@ fn mesh(
         if with_windows && shape.k > 0. {
             roof_furniture(ring, shape, d, uv_wall, uv_roof, surfaces.1, &mut roof, &mut roof_layers, &mut windows, &mut window_layers);
             verge_trim(ring, shape, &eave, d.frame, &mut windows, &mut window_layers);
-            if let Some(w) = wear.as_deref_mut() {
+            if let Some(w) = wear.as_mut() {
                 worn::roof_patches(ring, &eave, shape, w, (&mut windows, &mut window_layers));
             }
         }
@@ -1574,7 +1574,13 @@ fn swatch(i: usize) -> [f32; 2] {
 
 /// The detail swatches' colours: red-brick surrounds, green ground-floor shutters on brick and render houses,
 /// red-brown ones on red-surround stone houses (muted: the render roughly doubles the albedo under our light).
-const DETAIL_SWATCHES: [(usize, [u8; 3]); 9] = [
+const DETAIL_SWATCHES: [(usize, [u8; 3]); 14] = [
+    // Schist walls: the warm cast out (the grade turned their light mortar pink-mauve), green-grey instead.
+    (WALL_BASE + 3, [58, 57, 53]),
+    (WALL_BASE + 7, [61, 59, 55]),
+    (WALL_BASE + 8, [54, 54, 50]),
+    (WALL_BASE + 11, [64, 63, 60]),
+    (WALL_BASE + 21, [66, 64, 59]),
     // November cladding: the grey sheds' blue-grey cast out (warm grey, brown-grey, olive-grey).
     (SHED_BASE + 1, [74, 73, 67]),
     (SHED_BASE + 4, [50, 50, 47]),
