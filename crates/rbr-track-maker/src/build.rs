@@ -1857,7 +1857,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if let Some(set) = input.buildings {
         walls.extend(set.collision.iter().map(|t| Triangle { material: Some(ground_id), ..*t }));
     }
-    let deck_drawn: Vec<Triangle> = decks.iter().flat_map(|d| d.drawn.iter().copied()).collect();
+    // The slab's top beside the road is drawn as ground (its picture: a dark verge edge) rather than as the parapets'
+    // pale stone, which lit from above read as white flat patches (s 9430).
+    let (deck_top, deck_drawn): (Vec<Triangle>, Vec<Triangle>) =
+        decks.iter().flat_map(|d| d.drawn.iter().copied()).partition(|t| deck::is_slab_top(t, UV_PERIOD));
     drop(grid);
     let collision: Vec<&Triangle> = collision.into_iter().chain(&walls).collect();
     let (vista, far_ring) = match input.far_ground {
@@ -1973,6 +1976,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (1, 0, road_open.as_deref().unwrap_or(&road).iter()),
         (1, 0, ground_open.as_deref().unwrap_or(&ground).iter()),
         (1, 0, cracks.iter()),
+        (1, 0, deck_top.iter()),
         (1, 0, coarse_open.as_deref().unwrap_or(&coarse).iter()),
         (2, 0, deck_drawn.iter()),
         (1, 1, vista.iter()),
