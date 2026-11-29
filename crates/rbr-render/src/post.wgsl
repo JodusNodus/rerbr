@@ -304,13 +304,15 @@ fn glare_tap(uv: vec2<f32>, offset: vec2<f32>, first: bool) -> vec4<f32> {
         return s;
     }
     var broad = luminance(min(s.rgb, vec3<f32>(BROAD_OVER_WHITE * GLARE_WHITE / exposure.value)));
-    // In the in-car view the car's own paint (nearer than `Meter::fixed.y`) is not the scene's broad light: the white
-    // bonnet's glare exposed the road above it down by up to a stop (user: a dark band above the Fiat 131's bonnet; road
-    // 104 to 85 of 255 over 100 px, flat now).
+    // In the in-car view the car's own paint (nearer than `Meter::fixed.y`, beyond the cabin's `Meter::cabin_depth`) is
+    // not the scene's broad light: the white bonnet's glare exposed the road above it down by up to a stop (user: a dark
+    // band above the Fiat 131's bonnet; road 104 to 85 of 255 over 100 px, flat now). The cabin keeps it, so its sunlit
+    // parts are held back as the outside's are (left out too, a low sun burnt the dash and cage white).
     if (meter.cabin_depth > 0.0) {
         let size = vec2<i32>(textureDimensions(composite_depth));
         let at = clamp(vec2<i32>((uv + offset * texel) * vec2<f32>(size)), vec2<i32>(0), size - 1);
-        if (textureLoad(composite_depth, at, 0) > meter.fixed.y) {
+        let depth = textureLoad(composite_depth, at, 0);
+        if (depth > meter.fixed.y && depth <= meter.cabin_depth) {
             broad *= 1.0 - smoothstep(CAR_SUN.x, CAR_SUN.y, meter.to_sun.y);
         }
     }
