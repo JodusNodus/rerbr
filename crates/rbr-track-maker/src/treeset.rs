@@ -479,6 +479,26 @@ pub fn graded(mut p: Prototype, gain: [f32; 3]) -> Prototype {
     p
 }
 
+/// Pulls every opaque texel's luma toward its texture's mean by `1 - keep` (hue kept): a clipped hedge's leaf photo has
+/// pale and dark leaves that, magnified on a wall, read as camouflage tiles.
+pub fn flattened(mut p: Prototype, keep: f32) -> Prototype {
+    let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
+    for (_, _, rgba) in textures {
+        let luma = |t: &[u8]| 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]);
+        let (sum, n) = rgba.chunks_exact(4).filter(|t| t[3] != 0).fold((0., 0.), |(s, n), t| (s + luma(t), n + 1.));
+        if n == 0. {
+            continue;
+        }
+        let mean = sum / n;
+        for texel in rgba.chunks_exact_mut(4).filter(|t| t[3] != 0) {
+            let l = luma(texel).max(1.);
+            let f = (mean + (l - mean) * keep) / l;
+            (0..3).for_each(|k| texel[k] = (f32::from(texel[k]) * f).round().clamp(0., 255.) as u8);
+        }
+    }
+    p
+}
+
 /// Side (texels) of a shrub card's picture: shrubs stand 2-10 m from the camera at the road, a card 2-3 m wide.
 pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.

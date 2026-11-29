@@ -16,6 +16,8 @@ use std::path::Path;
 /// The gain on the cards and parts: as `species::GRADE_BROADLEAF`.
 pub const GRADE: [f32; 3] = crate::species::GRADE_BROADLEAF;
 /// The privet's gain: its atlas is a muted dark green, the stage's light wants a mid green.
+/// How much of the leaf light-and-dark a trimmed section (and the privet) keeps ([`treeset::flattened`]): the clipped wall reads evenly green, not camouflaged.
+const TRIMMED_CONTRAST: f32 = 0.5;
 const PRIVET_GRADE: [f32; 3] = [0.7, 0.78, 0.55];
 /// Side of the section's card picture, texels.
 const CARD: u32 = 512;
@@ -318,9 +320,11 @@ impl HedgeSet {
                 .ok_or_else(|| format!("{name}: no extent"))?;
             p.atlas = side_card(&parts, &p);
             let grade = species.grade();
-            let cards = treeset::graded(p.clone(), grade);
+            let trimmed = text("maintenance")? == "trimmed";
+            let level = |p| if trimmed || species == Species::Privet { treeset::flattened(p, TRIMMED_CONTRAST) } else { p };
+            let cards = level(treeset::graded(p.clone(), grade));
             p.parts = treemodel::reduce_with(&parts, width, height, MESH);
-            let p = treeset::graded(p, grade);
+            let p = level(treeset::graded(p, grade));
             let state = match text("state")? {
                 "full" => State::Full,
                 "half" => State::Half,
@@ -334,7 +338,7 @@ impl HedgeSet {
                 key,
                 cards: twin,
                 species,
-                trimmed: text("maintenance")? == "trimmed",
+                trimmed,
                 state,
                 length: num("length_m")?,
                 height: num("height_m")?,
