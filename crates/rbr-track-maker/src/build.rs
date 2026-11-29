@@ -2407,6 +2407,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let (near, near_fill) = (Corridor::new(&line, NEAR_REACH, 5.), Corridor::new(&line, NEAR_FILL_REACH, 5.));
         let bare_near = std::cell::Cell::new(0);
         let edge = Corridor::new(&line, treeset::EDGE_REACH, 5.);
+        let roadside = Corridor::new(&line, treeset::ROADSIDE_OPEN, 5.);
         let thinned: Vec<TreePlacement> = placements
             .iter()
             .filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t))
@@ -2454,7 +2455,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             },
             &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
             input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
-            &|t| edge.contains(&[[t.e, t.n, t.ground_z]]),
+            &|t| {
+                let at = [[t.e, t.n, t.ground_z]];
+                if edge.contains(&at) {
+                    treeset::Reach::First
+                } else if roadside.contains(&at) {
+                    treeset::Reach::Roadside
+                } else {
+                    treeset::Reach::Far
+                }
+            },
         );
         if let Some(a) = input.edits.filter(|a| !a.edits.trims.is_empty()) {
             let trimmed = thinned

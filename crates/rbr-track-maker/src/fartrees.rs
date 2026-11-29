@@ -375,7 +375,7 @@ pub fn write(
         if let Some(extra) = rows.get_mut(b) {
             list.append(extra);
         }
-        let placed = scene.models.place_rows(&list, &ground, &|_, _| false, &|_| false, &|_| false, &[], &|_| false);
+        let placed = scene.models.place_rows(&list, &ground, &|_, _| false, &|_| false, &|_| false, &[], &|_| crate::treeset::Reach::Far);
         control.say(&format!(
             "far trees band {b} ({}-{} m, every {} m, x{}): {} placed",
             band.from, band.to, band.spacing, band.gain, placed.len()
