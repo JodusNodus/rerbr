@@ -423,6 +423,8 @@ def leaf_outline(kind, n=28):
         w = 0.3 * np.sin(np.pi * t ** 0.8) ** 0.9 * (1 + 0.07 * np.cos(2 * np.pi * 9 * t))
     elif kind == "hazel":
         w = 0.5 * np.sin(np.pi * t ** 0.65) ** 0.85 * (1 + 0.08 * np.cos(2 * np.pi * 7 * t))
+    elif kind == "privet":  # a small, glossy, pointed oval: privet, box, laurel of a village's clipped hedge
+        w = 0.27 * np.sin(np.pi * t ** 0.85) ** 0.8
     else:
         w = 0.3 * np.sin(np.pi * t)
     return [(float(a), float(b)) for a, b in zip(-w, t)] + [(float(a), float(b)) for a, b in zip(w[::-1], t[::-1])]
@@ -622,9 +624,9 @@ def spray(kind, palette, rng, row_dark, photo=None):
         draw_leaf(d, "ash", base, cx, S * 0.2, S * 0.2, 0.0, rng, S)
     else:
         stem_c = {"oak": (74, 56, 40), "beech": (80, 62, 46), "birch": (86, 62, 60), "hawthorn": (70, 56, 44), "hazel": (88, 68, 50),
-                  "blackthorn": (50, 42, 40)}[kind]
-        L = {"oak": 0.44, "beech": 0.4, "birch": 0.34, "hawthorn": 0.3, "hazel": 0.4, "blackthorn": 0.26}[kind] * S
-        n = {"oak": 9, "beech": 11, "birch": 14, "hawthorn": 12, "hazel": 8, "blackthorn": 14}[kind]
+                  "blackthorn": (50, 42, 40), "privet": (58, 62, 40)}[kind]
+        L = {"oak": 0.44, "beech": 0.4, "birch": 0.34, "hawthorn": 0.3, "hazel": 0.4, "blackthorn": 0.26, "privet": 0.17}[kind] * S
+        n = {"oak": 9, "beech": 11, "birch": 14, "hawthorn": 12, "hazel": 8, "blackthorn": 14, "privet": 26}[kind]
         # The stem wanders up; leaves alternate along it.
         x, y = cx, S * 0.99
         pts = [(x, y)]
@@ -946,6 +948,9 @@ HEDGE_SPECIES = {
               "bark": ("bark_willow_02", (0.78, 0.7, 0.62), 0.8), "spray": (0.36, 0.36), "full": 0.7},
     "beech": {"leaf": "beech", "palette": SPECIES["beech"]["palette"], "twig": (66, 58, 50),
               "bark": ("bark_platanus", (0.78, 0.76, 0.74), 0.9), "spray": (0.3, 0.3), "full": 1.0},
+    # A village's clipped evergreen hedge (privet, laurel): dense small dark leaves, kept all winter.
+    "privet": {"leaf": "privet", "palette": [(70, 98, 46), (62, 90, 44), (78, 104, 50)], "twig": (56, 54, 40),
+               "bark": ("bark_brown_01", (0.55, 0.52, 0.48), 0.8), "spray": (0.2, 0.2), "full": 1.0},
 }
 
 
@@ -954,7 +959,7 @@ def build_hedge(sp_name, maint, state, length, height, name, sources, out_dir, s
     sp = HEDGE_SPECIES[sp_name]
     trimmed = maint == "trimmed"
     depth = (0.9 + 0.25 * height) if trimmed else (1.6 + 0.5 * height)
-    n = int(length / (0.26 if trimmed else 0.34)) + 1
+    n = int(length / (0.15 if sp_name == "privet" else 0.26 if trimmed else 0.34)) + 1
     bark, twig, leaves = Mesh(), Mesh(), Mesh()
     branches = []
     # Height along the section: even when trimmed, uneven when not.
@@ -1008,6 +1013,8 @@ def build_hedge(sp_name, maint, state, length, height, name, sources, out_dir, s
     leaf_share = {"full": sp["full"], "half": sp["full"] * 0.4, "bare": 0.0 if sp_name != "beech" else 0.1}[state]
     if trimmed and sp_name == "beech":  # a trimmed beech hedge holds its copper leaves all winter
         leaf_share = {"full": 0.95, "half": 0.7, "bare": 0.45}[state]
+    if sp_name == "privet":  # evergreen
+        leaf_share = {"full": 1.2, "half": 0.9, "bare": 0.6}[state]
     twig_share = {"full": 0.2, "half": 0.4, "bare": 0.7}[state]
     for b in branches:
         if b.level < 2:
@@ -1054,13 +1061,16 @@ HEDGES = [
     ("blackthorn", "overgrown", ("half", "bare"), 2.4),
     ("hazel", "overgrown", ("full", "half", "bare"), 2.8),
     ("beech", "trimmed", ("full", "half"), 1.9),
+    ("privet", "trimmed", ("full", "half"), 1.6),
 ]
 HEDGE_LENGTHS = (3.0, 5.0)
 
 
-def make_hedges(out, sources, src):
+def make_hedges(out, sources, src, only=None):
     infos = []
     for sp, maint, states, height in HEDGES:
+        if only and sp not in only:
+            continue
         for state in states:
             for length in HEDGE_LENGTHS:
                 name = f"hedge_{sp}_{maint}_{state}_{int(length)}m"
@@ -1069,7 +1079,11 @@ def make_hedges(out, sources, src):
                 info = build_hedge(sp, maint, state, length, height, name, sources, d, src.get(HEDGE_SPECIES[sp]["bark"][0]))
                 infos.append(info)
                 print(name, info["triangles"], "triangles", info["cards"], "cards", flush=True)
-    json.dump(infos, open(os.path.join(out, "hedges.json"), "w"), indent=1)
+    path = os.path.join(out, "hedges.json")
+    # --hedge-species adds to the list rather than replacing it.
+    old = json.load(open(path)) if only and os.path.exists(path) else []
+    names = {i["model"] for i in infos}
+    json.dump([i for i in old if i["model"] not in names] + infos, open(path, "w"), indent=1)
     return infos
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1103,6 +1117,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--only")
     ap.add_argument("--hedges", action="store_true")
+    ap.add_argument("--hedge-species", help="with --hedges: only these hedge species (comma list), added to hedges.json")
     ap.add_argument("--leaves", help="ambientCG LeafSet folder: photo leaves in the sprays (trees only; the default draws them)")
     a = ap.parse_args()
     only = set(a.only.split(",")) if a.only else None
@@ -1125,7 +1140,7 @@ def main():
         names = {i["model"] for i in infos}
         json.dump([i for i in old if i["model"] not in names] + infos, open(path, "w"), indent=1)
     if a.hedges:
-        make_hedges(a.out, a.sources, src)
+        make_hedges(a.out, a.sources, src, set(a.hedge_species.split(",")) if a.hedge_species else None)
 
 
 if __name__ == "__main__":

@@ -1491,11 +1491,24 @@ fn hedge_shape(t: &TreePlacement, neat: bool) -> Option<f64> {
     let sag = if noise(t.e, t.n, 4., 2.) < 0.2 { 0.7 } else { 1. };
     Some(swing * sag * (0.9 + 0.2 * own))
 }
+/// The drawn height of the hedge shrub `t` (`shape`: [`hedge_shape`]'s factor), a trimmed one (`neat`) with no hand trim cut level.
+fn hedge_height(t: &TreePlacement, neat: bool, untrimmed: bool, shape: f64) -> f64 {
+    let h = (grown_shrub(t) * shape).min(t.height * SHRUB_HEIGHT_GAIN).min(HEDGE_MAX);
+    if neat && untrimmed {
+        let level = NEAT_HEIGHT.0 + (NEAT_HEIGHT.1 - NEAT_HEIGHT.0) * noise(t.e, t.n, NEAT_RUN, 5.);
+        return level.min(t.height.max(NEAT_HEIGHT.0));
+    }
+    h
+}
 /// A hedge is drawn at most this high (m) (the video's field and lane hedges are 1.5-2.8 m;
 /// the LiDAR's 3-4 m 'shrubs' are small trees on banks, drawn as tall walls of cards).
 const HEDGE_MAX: f64 = 2.8;
 /// Hedge noise under this opens a gap (about 9 % of a hedge).
 const HEDGE_GAP: f64 = 0.17;
+/// Shrubs this high (m) can be a hedge's: lower ones stay points.
+const HEDGE_FROM: f64 = 1.;
+/// ... trimmed hedges (among houses) from this height.
+const NEAT_FROM: f64 = 0.5;
 
 /// A shrub's ground slope (rise over run, 0 for trees): its card's flat base spans the crown's width, so on a bank the
 /// downhill end floated by the drop across half of it and low cards stacked into the horizontal "slabs" seen on
@@ -1510,6 +1523,9 @@ fn ground_slope(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> 
     let (gx, gn) = ((z(t.e + d, t.n) - z(t.e - d, t.n)) / (2. * d), (z(t.e, t.n + d) - z(t.e, t.n - d)) / (2. * d));
     gx.hypot(gn)
 }
+/// A tree that cannot move clear of the road is narrowed by this share up to this many times.
+const UNBLOCK_NARROW: f64 = 0.8;
+const UNBLOCK_NARROW_STEPS: i32 = 3;
 const SLOPE_SINK: f64 = 1.0;
 const SINK_SHARE: f64 = 0.6;
 const SLOPE_NARROW: f64 = 0.5;
@@ -1741,6 +1757,15 @@ impl Models {
                 return true;
             }
         }
+        // Still over the road: the crown is narrowed where it stands (a tree at the verge with a broad crown was a flat
+        // card of its whole view beside the driver, Chevron s 10750) rather than drawn as cards.
+        for step in 1..=UNBLOCK_NARROW_STEPS {
+            let narrowed = Placed { model: &entry.key, width: p.width * UNBLOCK_NARROW.powi(step), ..*p };
+            if !blocks(&vertices(&narrowed, proto)) {
+                *p = narrowed;
+                return true;
+            }
+        }
         false
     }
 
@@ -1788,6 +1813,48 @@ impl Models {
         trims: &[Trim],
     ) -> Vec<Placed<'_>> {
         self.place_rows(trees, ground, near, blocks, neat, trims, &|_| false)
+    }
+
+    /// The hedges among `trees` as rows of sections along their lines ([`crate::hedgeset::rows`]): what is drawn, and the
+    /// indices of the shrubs the rows replace (empty without hedge sections). `near(position)` says near model or card.
+    pub fn hedge_rows(
+        &self,
+        trees: &[TreePlacement],
+        ground: &dyn Fn(f64, f64) -> Option<f64>,
+        near: &dyn Fn([f64; 3]) -> bool,
+        neat: &dyn Fn(&TreePlacement) -> bool,
+        trims: &[Trim],
+    ) -> (Vec<Placed<'_>>, Vec<usize>) {
+        use crate::hedgeset::{self, Point, Spec};
+        let Some(set) = self.hedges.as_ref() else { return (Vec::new(), Vec::new()) };
+        let (mut at, mut points) = (Vec::new(), Vec::new());
+        for (i, t) in trees.iter().enumerate() {
+            if t.kind != Kind::Shrub || t.fill || t.cover != Cover::None {
+                continue;
+            }
+            let trim = trims.iter().rfind(|x| x.polygon.len() >= 3 && x.contains(t.e, t.n));
+            let is_neat = neat(t) || trim.is_some_and(|x| x.trimmed);
+            // A trimmed hedge is drawn at its own level whatever its low returns say.
+            if t.height < if is_neat { NEAT_FROM } else { HEDGE_FROM } {
+                continue;
+            }
+            // A gap of the shaggy shape is a low stretch here: a row is continuous.
+            let shape = hedge_shape(t, is_neat).unwrap_or(0.75);
+            let mut height = hedge_height(t, is_neat, trim.is_none(), shape);
+            if let Some(x) = trim {
+                let [lo, hi] = x.range();
+                height = height.clamp(lo, hi);
+            }
+            at.push(i);
+            points.push(Point { e: t.e, n: t.n, height, neat: is_neat });
+        }
+        let (mut placed, mut used) = (Vec::new(), Vec::new());
+        for row in hedgeset::rows(&points) {
+            let spec = Spec { species: None, trimmed: Some(row.neat) };
+            placed.extend(set.place_line(&row.line, &row.heights, &spec, ground, near));
+            used.extend(row.used.iter().map(|&k| at[k]));
+        }
+        (placed, used)
     }
 
     /// [`Models::place`] with `first_row`: the trees standing in the first row by the road (within [`FIRST_ROW`]), where
@@ -1875,13 +1942,7 @@ impl Models {
                 } else if t.kind == Kind::Shrub && !t.fill {
                     // The swing never takes a hedge over its evidence's own growth: the highest return is already the
                     // top of a thick hedge, and the +25 % stretches stood 3.5-4.4 m against the video's 2-3 m.
-                    grown.height = (grown.height * hedge_shape(t, neat_hedge)?)
-                        .min(t.height * SHRUB_HEIGHT_GAIN)
-                        .min(HEDGE_MAX);
-                    if neat_hedge && trim.is_none() {
-                        let level = NEAT_HEIGHT.0 + (NEAT_HEIGHT.1 - NEAT_HEIGHT.0) * noise(t.e, t.n, NEAT_RUN, 5.);
-                        grown.height = level.min(t.height.max(NEAT_HEIGHT.0));
-                    }
+                    grown.height = hedge_height(t, neat_hedge, trim.is_none(), hedge_shape(t, neat_hedge)?);
                 } else if t.kind == Kind::Broadleaf && !t.fill {
                     grown.crown_radius *= FIELD_CROWN_GAIN;
                 }
@@ -3265,6 +3326,15 @@ mod tests {
         };
         assert!(model(false).ends_with("m/broadleaf") || model(false).ends_with("!dark"));
         assert!(model(true).ends_with("~cards"));
+        // A blocked tree that cannot move clear (here: north, along the reach) is narrowed until its model fits.
+        let proto = models.prototype("m/broadleaf").unwrap();
+        let reach = |placed: &Placed| (vertices(placed, proto)[0][0] - placed.position[0]).abs();
+        let mut placed = models.place(&trees, &|_, _| Some(100.), &|_, _| true, &|_| true, &|_| false, &[])[0];
+        let limit = 0.7 * reach(&Placed { model: "m/broadleaf", ..placed });
+        let blocks = |v: &[[f64; 3]]| v.iter().any(|v| (v[0] - 1.).abs() > limit);
+        assert!(placed.model.ends_with("~cards"));
+        assert!(models.unblock(&mut placed, &|_| Some([0., 1.]), &|_, _| Some(100.), &blocks));
+        assert!(!placed.model.ends_with("~cards") && reach(&placed) <= limit, "{placed:?}");
     }
 
     #[test]
