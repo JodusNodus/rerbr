@@ -483,7 +483,9 @@ mod tests {
         let bands = place(&mask, [0., 0., 256., 256.], &site(&distance, &none));
         let trees = &bands[0];
         assert!(trees.len() > 100, "{}", trees.len());
-        assert!(trees.iter().all(|t| t.e < 140.), "a tree on the pasture");
+        // The wood (to 120 m) and, at most, a few trees on the hedge column (194 m).
+        assert!(trees.iter().all(|t| t.e < 128. || (t.e - 194.).abs() < 12.), "a tree on the pasture");
+        assert!(trees.iter().filter(|t| t.e > 128.).count() * 10 < trees.len());
         assert!(trees.iter().all(|t| t.height > 10. && t.ground_z == 100.));
         assert!(bands[1].is_empty() && bands[2].is_empty());
     }
