@@ -108,13 +108,13 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 - Scripts are in `scripts/track-maker/` (video ones in `scripts/`). Checks: `python3 -I scripts/track-maker/same-build.py BASE
   NEW` (files byte for byte, zip members by name, size and CRC, `tm-build.json` as JSON); `proof.py BASE NEW` (local, not in git:
   physics files and collision). Probe: `rbr-ac-tracks prepare` then `probe` (wheel tracks ±0.75 m; `RBR_PROBE_XSECTION`,
-  `RBR_PROBE_STEPS`, `RBR_PROBE_CELLS`, `RBR_PROBE_PROFILE`; `examples/lidar_xsection.rs`). Autopilot: headless `--btb 41
+  `RBR_PROBE_STEPS`, `RBR_PROBE_CELLS`, `RBR_PROBE_PROFILE`). Autopilot: headless `--btb 41
   --surface tarmac --car 2 --top-speed 25`.
 - Frame cost: `viewer STAGE/track-1_M --camera ... --size 1920x1080 --fov 100 --no-hud --no-sound --frames 60 --profile
   --screenshot X.png` (GPU timestamps, CPU encode, `FrameStats`; runs agree within 1 %).
-- Examples `roadtex`, `roadvariants`, `grip_report` (`dump`, `across`), `atlassheet`, `shrubsheet`, `crownsheet`, `edgehue`,
-  `triage`; scripts `luma-classes.py` (class means: sky, road, verge, field, crowns, foliage, walls, hills, roofs),
-  `sweep-score.py`, `veg-measure.py`, `lift-tree-set.py`, `desat-tree-set.py`, `grade-lut.py`.
+- Examples `roadtex`, `roadvariants`, `grip_report` (`dump`, `across`), `atlassheet`, `shrubsheet`, `crownsheet`;
+  scripts `luma-classes.py` (class means: sky, road, verge, field, crowns, foliage, walls, hills, roofs),
+  `sweep-score.py`, `lift-tree-set.py`, `desat-tree-set.py`, `grade-lut.py`.
 - Viewer gotchas: `--enhance all` leaves out `grass` (`all,grass` draws it); `--clouds`/`--sky` act only under `--enhance`;
   `--serve` `goto` did not move the headless camera (unverified why).
 
@@ -237,8 +237,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 
 ## Road surface
 
-- Raised asphalt (`pavement.rs`, `remesh::Layout`): the carriageway stands `pavement::DROP` 0.03 (LiDAR fall +
-  `Ditch::edge_lower`, clamped 0.02-0.04) over the verge with a chamfer of 0.08 + 1.2 x drop + noise (0.08-0.24 m), collision and
+- Raised asphalt (`pavement.rs`, `remesh::Layout`): the carriageway stands `pavement::DROP` 0.03 (the LiDAR's
+  drop where it shows one, clamped to 0.02-0.04) over the verge with a chamfer of 0.08 + 1.2 x drop + noise (0.08-0.24 m), collision and
   drawn alike. The user asked for a 3 cm lip ("seems to float on top"); the LiDAR's 6.5 cm median read as a floating slab. Relief
   fades 0.7-1.2 m past the edge, skipped on rising banks or within 1-1.4 m of the driveline, flush at gutters, mouths and bridges
   (4 m taper); margin 0.24 keeps the chamfer on the road id. `Layout::allowance` takes the inner neighbour's offset (else a 16-18
@@ -417,7 +417,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   0.9/1/1.1, hue ±3 %); `stand` lists mixes; `bark` gains bark against the leaf grade. Grades apply after the cache. Manifest
   grades are absolute: they do not follow `LIGHT` or default-grade retunes (that left every manifest shrub 4x darker once).
   Chevron's grades are fitted to target hue/sat/value by `gen_manifest.py` beside the stage-local copy (spruce hue ~120, yellow
-  57, green 66, brown 34, rust 28). Sketchfab triage: `examples/triage.rs`, `sketchfab-triage.sh`, local `TRIAGE.md`.
+  57, green 66, brown 34, rust 28). Sketchfab triage results: local `TRIAGE.md`.
 - Stands (`stands.rs`, on with `--tree-set`): warped Voronoi cells of 55 m (45 % take a 130 m cell's mix), mixes yellow 38, rust
   6, brown 8, green 26, bare 22 %; in woods 60 % of rust and brown stands turn yellow or green; 85 % of trees take their stand's
   entries and state weights. Entries are filtered by stand before the size narrowing (else every tall tree took the broadest dome
@@ -473,7 +473,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `rootflare::VERSION`).
 - Dead ends: `--species DIR` (generated species trees replacing the tree models): tried, no gain over the Poly Haven and tree-set
   models in the open (blobby, lighter, +94 MB textures), removed; `scripts/track-maker/species-trees.py` stays (it also generates
-  the hedge sections) and `species.rs` keeps what hedgeset and treeset use. Sketchfab rejects: non-native species, wrong season or
+  the hedge sections and models a tree set can name). Sketchfab rejects: non-native species, wrong season or
   form, Lombardy poplar (columns), full red oak 39138 (rust mushrooms), `crataegus_3`, `hawthorn_tree`, `hazelnut_bush` (flat leaf
   planes), fir_tree and Norway spruce 1943 (spires), gravel beech and hornbeam vertex-colour grades (salmon). Blue leaf gains (the
   blue is the renderer's). `--tree-scatter`, `--yellow-floor` (hazel reads as pale lime blobs; scatter too sparse to hide trunks).
@@ -665,7 +665,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   origins); judge a piece sheet only against a sweep sheet with the same `dNNNNN`.
 - `scripts/track-maker/sweep-score.py` (numpy + PIL): non-sky luma and saturation, sky luma, hue and gradient TV, the ±2.8 m road
   corridor colour; `--against OLD` writes `deltas.csv`, flags regressions over +0.05. Local `scripts/sweep.sh` runs it.
-- Inventory (local `inventory/`, `scripts/track-maker/inventory_{tools,merge,catalogue}.py`): 316 spots `{route_m, stage_d,
+- Inventory (local `inventory/`, `inventory.json`, `catalogue.md`): 316 spots `{route_m, stage_d,
   video_t, frame, render, setting, verge_left/right, render_summary, objects: [{type, subtype, form?, state?, side, ahead_m,
   lateral_m, e, n, pos: "est", count?, length_m?, height_m?, status ok|missing|wrong|extra, note}]}`, read by eye.
 - Content facts: paved strip 4.5-5 m with a worn dark middle and pale edges; uniform fine mid-dark tarmac, dirt at mouths, damp
@@ -691,7 +691,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Props library (local `~/rerbr-tracks/assets/CATALOGUE.md`): Poly Haven, Kenney, OpenGameArt CC0 models, 137 Wikimedia Belgian
   sign SVGs (PD). Vanilla RBR's reusable props are the 82 `(1,6)` objects of `.lbs` (`lbs::Chunk::Interactive`, texture keys
   undecoded); using them needs a decision against "no game assets".
-- Crequy and Comb I (`examples/borrow_survey.rs`): road one 512 x 4096 texture a section (ours matches); verge hand-fitted photo
+- Crequy and Comb I: road one 512 x 4096 texture a section (ours matches); verge hand-fitted photo
   strips at 80-150 texels/m (ours: 0.5 m ortho plus luminance detail); fields bright yellow-green (G/R 1.0-1.15, B/G 0.4-0.5, luma
   ~118); grass CSP GrassFX tinted by the ground (Comb I: sprite atlases); trees card clusters of 100-300 triangles; hedges photo
   ribbons with an alpha-cut `*_dessus` top. Targets: outlines from photo alpha, never a box or ball; a card's bottom at or under
