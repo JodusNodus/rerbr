@@ -248,6 +248,24 @@ pub fn texture_long_tuned(
     edged: bool,
     tune: &Tune,
 ) -> Result<Vec<u8>, String> {
+    // The slowest step of a piece (a cluster-fit encode of 512 x 4096 with mips): kept on disk by its inputs.
+    let diffuse = crate::memo::file_key(&find_diffuse(dir)?);
+    let inputs = format!("{diffuse} {:?} {litter:?} {edged} {tune:?}", target.map(f32::to_bits));
+    crate::memo::bytes(
+        "road-long",
+        &[inputs.as_bytes()],
+        &[include_str!("road.rs"), include_str!("roadwear.rs"), include_str!("../../rbr-btb-writer/src/textures.rs")],
+        || texture_long_tuned_made(dir, target, litter, edged, tune),
+    )
+}
+
+fn texture_long_tuned_made(
+    dir: &Path,
+    target: [f32; 3],
+    litter: f32,
+    edged: bool,
+    tune: &Tune,
+) -> Result<Vec<u8>, String> {
     let out = texture_long_pixels(dir, target, litter, edged, tune)?;
     // Range-fit DXT tints this dark near-grey texture magenta and green in blocks once the light gain lifts it (BC7
     // would not, but the renderer reads its alpha as opaque and the road's ragged edge needs the alpha): cluster fit.
@@ -609,6 +627,17 @@ pub fn damp_texture(level: usize) -> Vec<u8> {
 /// read 1:1 over it), `strength` scaling the slopes. Red and green are x and y (z rebuilt by the shader); shared by
 /// every road variant. A DXT1 `.dds` (no alpha).
 pub fn normal_texture(strength: f64, wear: f64, variant: usize) -> Vec<u8> {
+    let inputs = format!("{strength:?} {wear:?} {variant}");
+    crate::memo::bytes(
+        "road-normal",
+        &[inputs.as_bytes()],
+        &[include_str!("road.rs"), include_str!("roadwear.rs"), include_str!("../../rbr-btb-writer/src/textures.rs")],
+        || Ok(normal_texture_made(strength, wear, variant)),
+    )
+    .unwrap_or_default()
+}
+
+fn normal_texture_made(strength: f64, wear: f64, variant: usize) -> Vec<u8> {
     let (w, h) = (SIDE, SIDE * LONG);
     let worn = (wear > 0.).then(|| crate::roadwear::Wear::generate(variant));
     let height = |x: i64, y: i64| {

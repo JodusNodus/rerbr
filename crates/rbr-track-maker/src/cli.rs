@@ -8,6 +8,11 @@ use rbr_btb_writer::{control::Control, road::Line};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
 
+/// `eprintln!` with the elapsed time in front (`timing`).
+macro_rules! say {
+    ($($arg:tt)*) => { crate::timing::say(&format!($($arg)*)) };
+}
+
 const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (experimental)
 
 Usage:
@@ -94,6 +99,7 @@ const TERRAIN: &str = "https://download.mapterhorn.com/6-33-21.pmtiles";
 const TERRAIN_DIR: &str = "https://download.mapterhorn.com/";
 
 pub fn main_entry(args: impl IntoIterator<Item = String>) {
+    crate::timing::start();
     if let Err(error) = run(args) {
         eprintln!("rbr-track-maker: {error}");
         std::process::exit(1);
@@ -441,24 +447,52 @@ pub(crate) fn route_polyline(route: &Path) -> Result<Vec<[f64; 2]>, String> {
     Ok(full.points.iter().map(|p| [p[0], p[1]]).collect())
 }
 
+/// Starts decoding, in the background, the LiDAR tiles within reach of a short `line` (a piece: eight tiles at most; a whole stage
+/// reads its tiles one after another), for the road, verge, bridge and building steps to find decoded ([`lidar::read`]).
+fn prefetch_lidar(dir: &Path, line: &Line) {
+    let (dir, points) = (dir.to_path_buf(), line.points.iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>());
+    rayon::spawn(move || {
+        use rayon::prelude::*;
+        let Ok(tiles) = laz_tiles(&dir) else { return };
+        let reach = 260.;
+        let near: Vec<_> = tiles
+            .into_iter()
+            .filter(|tile| {
+                lidar::bounds(tile).is_ok_and(|t| {
+                    points.iter().any(|p| {
+                        p[0] > t[0] - reach && p[0] < t[2] + reach && p[1] > t[1] - reach && p[1] < t[3] + reach
+                    })
+                })
+            })
+            .collect();
+        if near.len() <= 8 {
+            near.par_iter().for_each(|tile| lidar::preload(tile));
+        }
+    });
+}
+
 fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let a = parse(args)?;
     let air = air_grade(&a)?;
     let route = a.route.ok_or("--route required")?;
     let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
     let cache = a.cache.ok_or("--cache required")?;
+    crate::memo::set_cache(Some(&cache));
     let (width, zoom) = (a.width.unwrap_or(4.5), a.zoom.unwrap_or(17));
     let (wgs, full) = read_route(&route, from_km, to_km, width, a.smooth.unwrap_or(2.))?;
     let (from, to) = (from_km * 1000., to_km * 1000.);
     // The stage keeps 50 m before the start and 40 m after the finish (`Course`); a little more so it is not cut short.
     let (lo, hi) = ((from - 60.).max(0.), (to + 50.).min(full.length()));
     let line = cut(&full, lo, hi);
+    if let Some(dir) = a.lidar.clone() {
+        prefetch_lidar(&dir, &line);
+    }
 
     // The terrain over the line's box and the modelled ground around it.
     let options = Options::new(PathBuf::new(), String::new());
     let (lon, lat) = bounds(&line, options.ground_half_width + 50.);
     let terrain = a.terrain.unwrap_or_else(|| TERRAIN.into());
-    eprintln!("terrain {terrain} z{zoom}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
+    say!("terrain {terrain} z{zoom}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
     let dem = assemble(&terrain, zoom, lon, lat, &cache.join("dem"))?;
     let ground = |x: f64, y: f64| dem.height(x, y);
     let vista = a.vista.unwrap_or(VISTA_DEFAULT);
@@ -467,7 +501,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     }
     let far = if vista > options.ground_half_width {
         let (lon, lat) = bounds(&line, vista + 50.);
-        eprintln!("vista z{VISTA_ZOOM}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
+        say!("vista z{VISTA_ZOOM}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
         Some(assemble(&terrain, VISTA_ZOOM, lon, lat, &cache.join("dem"))?)
     } else {
         None
@@ -479,7 +513,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let (fitted, share) = profile::fit(&line, &ground, width);
         let widths =
             (fitted.width.iter().copied().fold(f64::MAX, f64::min), fitted.width.iter().copied().fold(0., f64::max));
-        eprintln!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
+        say!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
         fitted
     };
     // The hand lists' distances are route metres (read off the video); the build places them as arcs of the fitted line,
@@ -489,7 +523,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         None | Some("off") => None,
         Some("guide" | "paved" | "sideroads") => {
             let g = osmroads::Guide::new(&cache, &line)?;
-            eprintln!("osm roads: {} highway ways near, {} side-road stubs at junctions", g.ways.len(), g.stubs.len());
+            say!("osm roads: {} highway ways near, {} side-road stubs at junctions", g.ways.len(), g.stubs.len());
             Some(g)
         }
         Some(other) => return Err(format!("--osm-roads: guide, paved, sideroads or off, not {other}")),
@@ -534,7 +568,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 if let Some(g) = guide.as_ref().filter(|_| use_stubs) {
                     (strips, clamped) = osmroads::clamp_mouths(&strips, &g.ways, &g.stubs);
                 }
-                eprintln!(
+                say!(
                     "PICC-primary road: {} lines; {} of {} stations paired; LiDAR {}, photo {}, OSM {}; {} side-road stations clamped",
                     source.len(), used.picc_pairs, used.stations, used.lidar, used.photo, used.osm, clamped
                 );
@@ -545,7 +579,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         if road_source == "lidar" {
             if let Some(g) = guide.as_ref().filter(|_| use_strips) {
                 let (assisted, done) = osmroads::assist(&strips, &g.samples, &g.ways, &g.stubs);
-                eprintln!(
+                say!(
                     "osm roads: {} strips dropped (middle over 2.5 m from OSM), {} stations filled from OSM, {} edges held across side-road mouths",
                     done.rejected, done.filled, done.clamped
                 );
@@ -555,11 +589,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let found = strips.iter().filter(|s| s.edges.is_some()).count();
         let extents = if road_source == "picc" { paved::extents_fitted(&strips) } else { paved::extents(&strips) };
         let [lo, hi] = paved::at_points(&line, &extents);
-        eprintln!("paved edges' second difference over 2 m stations, rms {:.4} m", paved::wobble(&extents));
+        say!("paved edges' second difference over 2 m stations, rms {:.4} m", paved::wobble(&extents));
         let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
         widths.sort_by(f64::total_cmp);
         let q = |f: f64| widths[((widths.len() - 1) as f64 * f) as usize];
-        eprintln!(
+        say!(
             "paved strip found at {:.0} % of stations, width {:.1} m (p10 {:.1}, p90 {:.1})",
             100. * found as f64 / strips.len().max(1) as f64,
             q(0.5),
@@ -602,18 +636,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let ways = osm::fetch_highways(&cache, &stage)?;
             let areas = osm::fetch_areas(&cache, &stage)?;
             let y = yards::Yards::new(&ways, &areas, &stage);
-            eprintln!(
-                "yards: {} track and drive strips, {} areas within {} m of the road",
-                y.strips,
-                y.areas,
-                yards::REACH
-            );
+            say!("yards: {} track and drive strips, {} areas within {} m of the road", y.strips, y.areas, yards::REACH);
             if a.ground_detail.is_some() {
                 let skip: Vec<i64> = side_roads.iter().map(|r| r.way).collect();
                 tracks = tracks::select(&ways, &skip, &line);
                 for t in &tracks {
                     let s = rbr_btb_writer::road::project(&line, [t.points[0][0], t.points[0][1], 0.]).0;
-                    eprintln!(
+                    say!(
                         "tracks: way {} {:?} at route {:.0} m, {:.1} m wide, {} m long",
                         t.way,
                         t.kind,
@@ -623,11 +652,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     );
                 }
                 let metres: usize = tracks.iter().map(|t| t.points.len()).sum();
-                eprintln!(
-                    "tracks: {} unpaved runs, {metres} m, drawn within {} m of the road",
-                    tracks.len(),
-                    tracks::REACH
-                );
+                say!("tracks: {} unpaved runs, {metres} m, drawn within {} m of the road", tracks.len(), tracks::REACH);
             }
             Some(y)
         }
@@ -637,7 +662,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         (Some(_), true) => {
             let stage: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
             let land = osm::fetch_landuse(&cache, &stage, 140.)?;
-            eprintln!("landuse: {} zones within 140 m of the road", land.rings().count());
+            say!("landuse: {} zones within 140 m of the road", land.rings().count());
             Some(land)
         }
         (Some(_), false) => return Err("--ground-class needs --ground-detail".into()),
@@ -650,7 +675,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     for b in &bridges {
         let (s0, s1) = b.along(&line);
-        eprintln!(
+        say!(
             "bridge at route {:.0}-{:.0} m, deck up to {:.1} m over the ground, {:.1} m wide",
             lo + s0,
             lo + s1,
@@ -669,7 +694,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     });
     for r in &side_roads {
         let s = rbr_btb_writer::road::project(&line, [r.points[0][0], r.points[0][1], 0.]).0;
-        eprintln!(
+        say!(
             "osm roads: side road at route {:.0} m: way {} {}, {:.1} m wide (shift {:+.1}), {} m long",
             lo + s,
             r.way,
@@ -680,7 +705,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         );
     }
     if guide.is_some() {
-        eprintln!(
+        say!(
             "osm roads: {} side roads drawn ({} branches, {} driveways; {} at bridges dropped), {} m",
             side_roads.len(),
             side_roads.iter().filter(|r| r.branch).count(),
@@ -716,7 +741,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let cut = match &cut_input {
         Some((cloud, edges)) if a.verge_cut.as_deref() != Some("off") => {
             let cut = ditch::Ditch::new(&road, edges.clone(), cloud, &bare);
-            eprintln!("verge cut from the LiDAR's ground returns, {} m past the paved edge", ditch::REACH);
+            say!("verge cut from the LiDAR's ground returns, {} m past the paved edge", ditch::REACH);
             Some(cut)
         }
         _ => None,
@@ -773,7 +798,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 let mut known: Vec<f64> = both.iter().flatten().copied().filter(|d| !d.is_nan()).collect();
                 known.sort_by(f64::total_cmp);
                 let q = |f: f64| known.get(((known.len().max(1) - 1) as f64 * f) as usize).copied().unwrap_or(f64::NAN);
-                eprintln!(
+                say!(
                     "road edge: the LiDAR's drop to the verge found at {} of {} edges, p10/p50/p90 {:.1}/{:.1}/{:.1} cm",
                     known.len(),
                     both[0].len() * 2,
@@ -804,7 +829,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             Some((w, h, rgba))
         }
         Err(error) => {
-            eprintln!("ortho {:.0},{:.0}: {error}; flat ground there", corner[0], corner[1]);
+            say!("ortho {:.0},{:.0}: {error}; flat ground there", corner[0], corner[1]);
             None
         }
     };
@@ -822,17 +847,22 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 .or(a.tree_set.as_deref())
                 .map(|m| treeset::TreeSet::load(m, dir))
                 .transpose()?;
-            let mut models =
-                treeset::Models::load(dir, &cache.join("trees"), a.fab.as_deref(), tree_set, a.near_detail, a.near_mesh, &|m| {
-                    eprintln!("{m}")
-                })?;
+            let mut models = treeset::Models::load(
+                dir,
+                &cache.join("trees"),
+                a.fab.as_deref(),
+                tree_set,
+                a.near_detail,
+                a.near_mesh,
+                &|m| say!("{m}"),
+            )?;
             if let Some(species) = &a.species {
-                let set = species::Set::load(species, &cache.join("trees"), &|m| eprintln!("{m}"))?;
-                eprintln!("species: {} models from {}", set.len(), species.display());
+                let set = species::Set::load(species, &cache.join("trees"), &|m| say!("{m}"))?;
+                say!("species: {} models from {}", set.len(), species.display());
                 models.use_species(set);
             }
             if let Some(dir) = &a.hedge_sections {
-                models.use_hedges(crate::hedgeset::HedgeSet::load(dir, &|m| eprintln!("{m}"))?);
+                models.use_hedges(crate::hedgeset::HedgeSet::load(dir, &|m| say!("{m}"))?);
             }
             Some(models)
         }
@@ -850,7 +880,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         None | Some("on") => {
             let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
             let seeded = understorey::fill(&placements, &plan);
-            eprintln!("understorey: {} shrubs seeded under the woods' crowns", seeded.len());
+            say!("understorey: {} shrubs seeded under the woods' crowns", seeded.len());
             placements.extend(seeded);
         }
         Some("off") => {}
@@ -859,7 +889,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     {
         let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
         let (kept, lone, bank) = crate::shrubs::tidy(std::mem::take(&mut placements), &plan, &bare);
-        eprintln!("shrubs: {lone} lone low shrubs in the open and {bank} fill shrubs on steep banks dropped");
+        say!("shrubs: {lone} lone low shrubs in the open and {bank} fill shrubs on steep banks dropped");
         placements = kept;
     }
     let verge_grass = match a.verge_grass.as_deref() {
@@ -907,7 +937,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             )?;
             let before = placements.len();
             placements.retain(|t| !buildings::covers(&set.footprints, t.e, t.n, 1.5));
-            eprintln!("{} trees and shrubs inside a footprint dropped", before - placements.len());
+            say!("{} trees and shrubs inside a footprint dropped", before - placements.len());
             Some(set)
         }
         Some(other) => return Err(format!("--buildings: osm, osm+lidar or off, not {other}")),
@@ -915,12 +945,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     if !side_roads.is_empty() {
         let before = placements.len();
         placements.retain(|t| side_roads.iter().all(|r| trees::distance_to(&r.points, t.e, t.n) > r.width / 2. + 1.5));
-        eprintln!("{} trees and shrubs on side roads dropped", before - placements.len());
+        say!("{} trees and shrubs on side roads dropped", before - placements.len());
     }
     if !tracks.is_empty() {
         let before = placements.len();
         placements.retain(|t| tracks.iter().all(|r| trees::distance_to(&r.points, t.e, t.n) > r.width / 2. + 1.));
-        eprintln!("{} trees and shrubs on tracks dropped", before - placements.len());
+        say!("{} trees and shrubs on tracks dropped", before - placements.len());
     }
     let barrier_ways = match a.barriers.as_deref() {
         None | Some("off") => None,
@@ -930,7 +960,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             ways.retain(|w| w.line.iter().any(|p| trees::distance_to(&plan, p[0], p[1]) <= osm::BARRIER_REACH));
             let count = |k: osm::Barrier| ways.iter().filter(|w| w.kind == k).count();
             let near = |w: &osm::Way| w.line.iter().any(|p| trees::distance_to(&plan, p[0], p[1]) <= 15.);
-            eprintln!(
+            say!(
                 "barriers: {} OSM ways within {:.0} m ({} near the road): {} walls, {} retaining, {} city walls, {} fences, {} hedges, {} guard rails",
                 ways.len(),
                 osm::BARRIER_REACH,
@@ -948,7 +978,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 (3. ..=60.).contains(&d)
             };
             let filled = barriers::fill_hedges(&mut placements, &ways, &bare, &wanted);
-            eprintln!("barriers: {dropped} shrubs on walls and fences dropped, {filled} shrubs filled along hedges");
+            say!("barriers: {dropped} shrubs on walls and fences dropped, {filled} shrubs filled along hedges");
             if source == "osm+picc" {
                 let dir = a.picc.as_ref().ok_or("--barriers osm+picc needs --picc DIR")?;
                 let surveyed = crate::picc::barrier_ways(
@@ -957,7 +987,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     &|e, n| trees::distance_to(&plan, e, n),
                     PICC_REACH,
                 );
-                eprintln!(
+                say!(
                     "barriers: {} PICC fence and wall stretches within {PICC_REACH:.0} m added (their shrubs stay)",
                     surveyed.len()
                 );
@@ -971,7 +1001,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         // The paved edge from the line: half the strip's width and its offset (as the build's `clearance`).
         let (kept, c) =
             crate::clearing::clear(std::mem::take(&mut placements), &line, &paved_half(paved.as_ref(), &line));
-        eprintln!(
+        say!(
             "verge: shrubs {} narrowed, {} moved out or back, {} cut low, {} dropped to keep their cards {} m off the paved edge; trees {} crowns cut, {} moved, {} dropped",
             c.shrubs_trimmed, c.shrubs_moved, c.shrubs_lowered, c.shrubs_dropped, crate::clearing::SHRUB_GAP,
             c.trees_trimmed, c.trees_moved, c.trees_dropped
@@ -990,7 +1020,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let limit = if t.kind == trees::Kind::Shrub { 0.05 } else { 0.8 };
             rock.at(t.e, t.n).is_none_or(|(s, w)| w < limit || !bare.iter().any(|&(x, y)| (x..=y).contains(&(lo + s))))
         });
-        eprintln!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
+        say!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
     }
     // Hand edits: additions (trees, hedges' shrubs) first so the entries and the removal discs match every placed
     // tree and shrub whatever its source; the ground cover is seeded after the discs, as before.
@@ -1002,12 +1032,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             // Ground cover keeps the shrubs' clearances from the line and the paved edge.
             let seeded = crate::cover::seed(&e.covers, &|e, n| bare(e, n));
             let (kept, _) = crate::clearing::clear(seeded, &line, &paved_half(paved.as_ref(), &line));
-            eprintln!("edits: {} ground cover shrubs from {} entries", kept.len(), e.covers.len());
+            say!("edits: {} ground cover shrubs from {} entries", kept.len(), e.covers.len());
             placements.extend(kept);
         }
     }
     for w in &v2.warnings {
-        eprintln!("{w}");
+        say!("{w}");
     }
     if let Some(file) = &a.objects {
         crate::authoring::write_objects(file, building_dump, &placements)?;
@@ -1034,11 +1064,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let p = line.points[0];
             let (s, off) = full.project(p[0], p[1], [f64::MIN, f64::MAX]).ok_or("--full-stage: no driveline")?;
             if off > 5. {
-                eprintln!(
-                    "warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline"
-                );
+                say!("warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline");
             }
-            eprintln!("full stage: this piece's line starts at the driveline's s {s:.1} m");
+            say!("full stage: this piece's line starts at the driveline's s {s:.1} m");
             Some(s)
         }
         None => None,
@@ -1060,7 +1088,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 hand = {
                     let (parsed, warnings) = props::parse(&json)?;
                     for w in warnings {
-                        eprintln!("warning: {w}");
+                        say!("warning: {w}");
                     }
                     parsed
                 };
@@ -1070,7 +1098,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 hand.chevrons.iter_mut().for_each(|c| c.0 = to_arc(c.0));
                 hand.listed.iter_mut().for_each(|l| l.s = to_arc(l.s));
             }
-            eprintln!(
+            say!(
                 "props: {} OSM nodes within {:.0} m, {} chevron boards and {} other items listed",
                 nodes.len(),
                 osm::NODE_REACH,
@@ -1093,14 +1121,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 (Ok(path), _) => match crate::propmodel::Models::open(&path) {
                     Ok(models) => Some(models),
                     Err(e) if model_placed.is_empty() => {
-                        eprintln!("warning: {e}; procedural props and lines");
+                        say!("warning: {e}; procedural props and lines");
                         None
                     }
                     Err(e) => return Err(e),
                 },
                 (Err(e), false) => return Err(e),
                 (Err(e), true) => {
-                    eprintln!("warning: {e}; procedural props and lines");
+                    say!("warning: {e}; procedural props and lines");
                     None
                 }
             }
@@ -1189,7 +1217,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         far_trees: a.far_trees,
         bank_props: a.bank_props,
     };
-    let control = Control::new(|line: &str| eprintln!("{line}"), Arc::new(AtomicBool::new(false)));
+    let control = Control::new(|line: &str| say!("{line}"), Arc::new(AtomicBool::new(false)));
     let options = Options {
         replace: a.replace,
         control,
@@ -1267,12 +1295,12 @@ fn make_buildings(
         });
         trees::distance_to(&plan, (lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.) <= reach
     });
-    eprintln!("buildings: {} OSM footprints within {reach:.0} m ({skipped} multipolygons skipped)", footprints.len());
+    say!("buildings: {} OSM footprints within {reach:.0} m ({skipped} multipolygons skipped)", footprints.len());
     let tiles = laz_tiles(lidar_dir)?;
-    let cloud = buildings::read_cloud(&tiles, &plan, reach, &footprints, &|m| eprintln!("{m}"))?;
-    eprintln!("buildings: {} class 1 returns kept", cloud.roof_points());
+    let cloud = buildings::read_cloud(&tiles, &plan, reach, &footprints, &|m| say!("{m}"))?;
+    say!("buildings: {} class 1 returns kept", cloud.roof_points());
     let extra = buildings::lidar_only(&cloud, &footprints, ground);
-    eprintln!(
+    say!(
         "buildings: {} class 1 clusters beyond 3 m of every OSM footprint (rectangles{})",
         extra.len(),
         if from_lidar { ", drawn" } else { ", not drawn" }
@@ -1306,12 +1334,12 @@ fn make_buildings(
             ));
         }
     }
-    eprintln!(
+    say!(
         "buildings: {} OSM and {} LiDAR-only drawn ({} gabled, {} flat, {} of default height, {} colliding); {} dropped for the road, {} without ground; ground offset (class 2 - stage) median {:+.2} m; {} triangles",
         set.osm, set.lidar_only, set.gabled, set.flat, set.defaulted, set.colliding, set.dropped_near_road, set.no_ground, set.ground_offset, set.drawn.len()
     );
     for (id, d) in &set.dropped_ids {
-        eprintln!("buildings: {id} dropped, {d:+.1} m from the road's half width");
+        say!("buildings: {id} dropped, {d:+.1} m from the road's half width");
     }
     Ok(set)
 }
@@ -1346,7 +1374,7 @@ fn measure(
         match bridge::refine(&b, line, ground, &points) {
             Some(r) => out.push(r),
             None => {
-                eprintln!("no deck in the point cloud near the bridge at {:.0} m; as found", b.along(line).0);
+                say!("no deck in the point cloud near the bridge at {:.0} m; as found", b.along(line).0);
                 out.push(b);
             }
         }
@@ -1377,9 +1405,8 @@ fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
     let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
     let tiles = laz_tiles(&dir)?;
-    let trees =
-        trees::place(&tiles, &line, half, road_half, a.shrub_reach.unwrap_or(40.), None, &|m| eprintln!("{m}"))?;
-    eprintln!("{}", summary(&trees, &line, half));
+    let trees = trees::place(&tiles, &line, half, road_half, a.shrub_reach.unwrap_or(40.), None, &|m| say!("{m}"))?;
+    say!("{}", summary(&trees, &line, half));
     let json: Vec<serde_json::Value> = trees
         .iter()
         .map(|t| {
@@ -1414,11 +1441,11 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         a.half_width.unwrap_or(300.),
         poles::Survey { at: &anchors, bare: a.picc_bare },
         None,
-        &|m| eprintln!("{m}"),
+        &|m| say!("{m}"),
     )?;
     set.credit = (!anchors.is_empty()).then(|| crate::picc::CREDIT.to_string());
     let spans = poles::link(&set.poles);
-    eprintln!(
+    say!(
         "{} poles in {} spans, {} pylons, {} high-voltage wires",
         set.poles.len(),
         spans.len(),
@@ -1434,7 +1461,7 @@ fn picc_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let a = parse(args)?;
     let (dir, out) = (a.picc.ok_or("--picc required")?, a.out.ok_or("--out required")?);
     let data = crate::picc::read(&dir)?;
-    eprintln!(
+    say!(
         "{} poles, {} pylons, {} trees, {} hedges, {} fences, {} walls, {} bank tops, {} bank feet",
         data.poles.len(),
         data.pylons.len(),
@@ -1451,7 +1478,7 @@ fn picc_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let (_, full) = read_route(&route, a.from.unwrap_or(0.), to_km, 4.5, a.smooth.unwrap_or(2.))?;
         let line: Vec<[f64; 2]> = full.points.iter().map(|p| [p[0], p[1]]).collect();
         let runs = crate::picc::fence_runs(&data.fences, &line, 3., 15.);
-        eprintln!("{} fence runs, {:.0} m", runs.len(), runs.iter().map(|r| r.1 - r.0).sum::<f64>());
+        say!("{} fence runs, {:.0} m", runs.len(), runs.iter().map(|r| r.1 - r.0).sum::<f64>());
         json["fence_runs"] = runs
             .iter()
             .map(|r| serde_json::json!({ "from": r.0, "to": r.1, "side": if r.2 > 0 { "left" } else { "right" }, "posts": "wood" }))
@@ -1505,7 +1532,7 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
     let guide = osmroads::Guide::new(&cache, &line)?;
     let t = std::time::Instant::now();
     let (cloud, canopy) = crate::roadfit::load(&laz_tiles(&dir)?, &line, 12.)?;
-    eprintln!("road-fit: LiDAR in {:.1} s", t.elapsed().as_secs_f64());
+    say!("road-fit: LiDAR in {:.1} s", t.elapsed().as_secs_f64());
     let current_strips = paved::along(&cloud, &line);
     let current = match a.osm_roads.as_deref() {
         Some("guide" | "paved") => osmroads::assist(&current_strips, &guide.samples, &guide.ways, &guide.stubs).0,
@@ -1545,7 +1572,7 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
     if road_source == "picc" && matches!(a.osm_roads.as_deref(), Some("guide" | "sideroads")) {
         (joint, _) = osmroads::clamp_mouths(&joint, &guide.ways, &guide.stubs);
     }
-    eprintln!(
+    say!(
         "road-fit: {} stations in {:.1} s; LiDAR counted at {}, photo {}, OSM {}, PICC edges at {} (paired {})",
         used.stations,
         t.elapsed().as_secs_f64(),
@@ -1598,7 +1625,7 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
     for (name, (m, e)) in [("current", (&misses[0], &ec)), ("joint-fitted", (&misses[1], &ef))] {
         let widths: Vec<f64> = e[0].iter().zip(&e[1]).map(|(l, h)| h - l).collect();
         let middles: Vec<f64> = e[0].iter().zip(&e[1]).map(|(l, h)| ((l + h) / 2.).abs()).collect();
-        eprintln!(
+        say!(
             "road-fit {name}: middle off OSM p50 {:.2} p90 {:.2} max {:.2} m; width p10 {:.1} p50 {:.1} p90 {:.1} m; middle off the line p50 {:.2} p90 {:.2} m",
             osmroads::quantile(m, 0.5),
             osmroads::quantile(m, 0.9),
@@ -1659,7 +1686,7 @@ fn picc_road_check_command(args: impl IntoIterator<Item = String>) -> Result<(),
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))?;
-    eprintln!(
+    say!(
         "PICC road edges: {} lines; {}/{} stations have crossings, {}/{} have plausible edge pairs ({:.1}%); longest pair-coverage gap {:.0} m",
         source.len(),
         crossed,

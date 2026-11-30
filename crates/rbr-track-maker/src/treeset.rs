@@ -1309,7 +1309,7 @@ fn shrub_mesh(
             });
         }
     }
-    std::fs::write(&path, treemodel::to_bytes(&stamp, &model)).map_err(|e| format!("{key}: {e}"))?;
+    write_atomic(&path, &treemodel::to_bytes(&stamp, &model)).map_err(|e| format!("{key}: {e}"))?;
     log(&format!("shrub {key}: mesh {} triangles", treemodel::triangles(&model)));
     p.parts = model;
     Ok(())
@@ -1456,7 +1456,7 @@ pub struct Models {
     /// The shrub classes as loaded (for the hedge looks, cover pools and fern share in [`Models::place`]).
     shrub_set: ShrubSet,
     /// Whether any placed tree came from the tree-set (for the stage's credits).
-    used_treeset: std::cell::Cell<bool>,
+    used_treeset: std::sync::atomic::AtomicBool,
 }
 
 /// The share of a card's width that the foliage of `p`'s views spans (columns with 3 or more covered texels, mean over the
@@ -1627,17 +1627,26 @@ fn save(cache: &Path, key: &str, stamp: &str, p: &Prototype, crown_base: f64) ->
     std::fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let (png_path, json_path) = cache_paths(cache, key);
     let (w, h, rgba) = &p.atlas;
-    let file = std::fs::File::create(&png_path).map_err(|e| format!("{}: {e}", png_path.display()))?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), *w, *h);
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, *w, *h);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder
         .write_header()
         .and_then(|mut w| w.write_image_data(rgba))
         .map_err(|e| format!("{}: {e}", png_path.display()))?;
+    write_atomic(&png_path, &bytes).map_err(|e| format!("{}: {e}", png_path.display()))?;
     let json = serde_json::json!({ "stamp": stamp, "radius": p.radius, "low": p.low, "high": p.high,
         "width": p.width, "height": p.height, "span": p.span, "crown_base": crown_base });
-    std::fs::write(&json_path, json.to_string()).map_err(|e| format!("{}: {e}", json_path.display()))
+    write_atomic(&json_path, json.to_string().as_bytes()).map_err(|e| format!("{}: {e}", json_path.display()))
+}
+
+/// Writes `bytes` to `path` through a temporary file and a rename, so a model baked by two threads at once (or read while
+/// it is written) never shows half a file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("tmp{}-{:?}", std::process::id(), std::thread::current().id()));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
 }
 
 /// The cached cards of `key` if they were baked from the same files and constants.
@@ -1824,7 +1833,7 @@ fn bake(
             } else {
                 treemodel::reduce(parts, width, height)
             };
-            std::fs::write(near_path(cache, key, detail, mesh), treemodel::to_bytes(near_stamp, &near))
+            write_atomic(&near_path(cache, key, detail, mesh), &treemodel::to_bytes(near_stamp, &near))
                 .map_err(|e| format!("{key}: {e}"))?;
             log(&format!("tree model {key}: near model {} triangles", treemodel::triangles(&near)));
             near
@@ -1836,7 +1845,7 @@ fn bake(
         None if p.parts.is_empty() => Vec::new(),
         None => {
             let reduced = treemodel::reduce_with(parts, width, height, treemodel::Method::REDUCED);
-            std::fs::write(reduced_path(cache, key), treemodel::to_bytes(&reduced_stamp(near_stamp), &reduced))
+            write_atomic(&reduced_path(cache, key), &treemodel::to_bytes(&reduced_stamp(near_stamp), &reduced))
                 .map_err(|e| format!("{key}: {e}"))?;
             log(&format!("tree model {key}: reduced model {} triangles", treemodel::triangles(&reduced)));
             reduced
@@ -2101,7 +2110,7 @@ impl Models {
             hedges: None,
             treeset: None,
             shrub_set: shrubs.clone(),
-            used_treeset: std::cell::Cell::new(false),
+            used_treeset: std::sync::atomic::AtomicBool::new(false),
         };
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
@@ -2120,7 +2129,9 @@ impl Models {
         }
         if let Some(ts) = &tree_set {
             ts.load_into(&mut models, cache, near_detail, near_mesh, log)?;
+            log("tree-set: trees loaded");
             ts.load_shrubs_into(&mut models, &shrubs, cache, near_mesh, log)?;
+            log("tree-set: shrubs loaded");
         }
         models.treeset = tree_set;
         // `add_shrubs` reads an empty class list as every class: a manifest naming all of them left the default shrubs
@@ -2247,7 +2258,7 @@ impl Models {
 
     /// The rule that draws the placed tree `p` as its cards twin although it stands where it could be a mesh (`None`: it
     /// is not a tree's twin, or none of the three rules holds, i.e. it was out of the near range).
-    pub fn cards_because(&self, p: &Placed, blocks: &dyn Fn(&[[f64; 3]]) -> bool) -> Option<CardsBecause> {
+    pub fn cards_because(&self, p: &Placed, blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync)) -> Option<CardsBecause> {
         let entry = self.entries.iter().find(|e| e.cards == p.model && e.kind != Kind::Shrub)?;
         let proto = self.prototype(&entry.key)?;
         if entry.cards_only || proto.cards_only() {
@@ -2265,9 +2276,9 @@ impl Models {
     pub fn unblock<'a>(
         &'a self,
         p: &mut Placed<'a>,
-        away: &dyn Fn([f64; 2]) -> Option<[f64; 2]>,
-        ground: &dyn Fn(f64, f64) -> Option<f64>,
-        blocks: &dyn Fn(&[[f64; 3]]) -> bool,
+        away: &(dyn Fn([f64; 2]) -> Option<[f64; 2]> + Sync),
+        ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync),
     ) -> bool {
         if self.cards_because(p, blocks) != Some(CardsBecause::Blocked) {
             return false;
@@ -2311,7 +2322,7 @@ impl Models {
 
     /// The tree-set's CC-BY credit lines, where its models were drawn into the stage.
     pub fn tree_credit(&self) -> Option<String> {
-        self.used_treeset.get().then(|| {
+        self.used_treeset.load(std::sync::atomic::Ordering::Relaxed).then(|| {
             self.treeset.as_ref().map(|ts| ts.credits().join("; "))
         }).flatten()
     }
@@ -2335,10 +2346,10 @@ impl Models {
     pub fn place(
         &self,
         trees: &[TreePlacement],
-        ground: &dyn Fn(f64, f64) -> Option<f64>,
-        near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
-        blocks: &dyn Fn(&[[f64; 3]]) -> bool,
-        neat: &dyn Fn(&TreePlacement) -> bool,
+        ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        near: &(dyn Fn(&TreePlacement, [f64; 3]) -> bool + Sync),
+        blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync),
+        neat: &(dyn Fn(&TreePlacement) -> bool + Sync),
         trims: &[Trim],
     ) -> Vec<Placed<'_>> {
         self.place_rows(trees, ground, near, blocks, neat, trims, &|_| Reach::Far)
@@ -2397,12 +2408,12 @@ impl Models {
     pub fn place_rows(
         &self,
         trees: &[TreePlacement],
-        ground: &dyn Fn(f64, f64) -> Option<f64>,
-        near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
-        blocks: &dyn Fn(&[[f64; 3]]) -> bool,
-        neat: &dyn Fn(&TreePlacement) -> bool,
+        ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        near: &(dyn Fn(&TreePlacement, [f64; 3]) -> bool + Sync),
+        blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync),
+        neat: &(dyn Fn(&TreePlacement) -> bool + Sync),
         trims: &[Trim],
-        first_row: &dyn Fn(&TreePlacement) -> Reach,
+        first_row: &(dyn Fn(&TreePlacement) -> Reach + Sync),
     ) -> Vec<Placed<'_>> {
         // Per kind, the models (each a group of entries that differ in tint only).
         let by_kind = |kind, dark| {
@@ -2464,8 +2475,9 @@ impl Models {
         let cover_looks = |c: Cover| if c == Cover::Bramble { &brambles } else { &scrubs };
         let low_shrubs: Vec<_> = all_shrubs.iter().filter(|g| bracken(g)).cloned().collect();
         let density = stand_density(trees);
+        use rayon::prelude::*;
         trees
-            .iter()
+            .par_iter()
             .filter_map(|t| {
                 // The last trim over the shrub wins; an empty list trims nothing.
                 let trim = trims.iter().rfind(|x| x.polygon.len() >= 3 && x.contains(t.e, t.n));
@@ -2494,7 +2506,7 @@ impl Models {
                 if t.kind != Kind::Shrub {
                     if let Some(ts) = self.treeset.as_ref() {
                         if let Some(placed) = ts.place(t, self, density(t), shaded, first_row(t), near, blocks, ground) {
-                            self.used_treeset.set(true);
+                            self.used_treeset.store(true, std::sync::atomic::Ordering::Relaxed);
                             return Some(placed);
                         }
                     }
@@ -3039,84 +3051,102 @@ impl TreeSet {
 
     /// Loads (or bakes) every tree entry into `models`: its cards twin always, its near model unless `cards_only`.
     fn load_into(&self, models: &mut Models, cache: &Path, detail: bool, mesh: bool, log: &dyn Fn(&str)) -> Result<(), String> {
-        for e in &self.trees {
-            let key = match &e.node {
-                Some(node) => format!("ts:{}:{node}", e.folder),
-                None => format!("ts:{}:scene", e.folder),
-            };
-            let started = std::time::Instant::now();
-            let (path, mut parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour)?;
-            let vc = if e.vertex_colour { " vcol" } else { "" };
-            // The broadleaves' root flares are drawn pulled in towards the trunk (see [`pinch_flare`]): its own cache key.
-            let flare = if e.kind == Kind::Broadleaf { format!(" flare{FLARE_VERSION}.{}", crate::rootflare::VERSION) } else { String::new() };
-            if e.kind == Kind::Broadleaf {
-                pinch_flare(&mut parts, width, height);
-                crate::rootflare::root_flare(&mut parts, width, height, &|p| shared::Sampler::new(p).cut_out());
-            }
-            let stamp = format!("{} {:?} near{} upz{}{vc}{flare}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
-            let near_stamp = near_key(&stamp, detail, mesh);
-            // A cards-only entry keeps no near model: its parts stay empty, as a shrub's.
-            let near = e.cards_only.then(Vec::new).or_else(|| {
-                std::fs::read(near_path(cache, &key, detail, mesh)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
-            });
-            let reduced = if e.cards_only || !mesh { Some(Vec::new()) } else { read_reduced(cache, &key, &near_stamp) };
-            let (p, crown) = bake(
-                &key,
-                &stamp,
-                &near_stamp,
-                cache,
-                &parts,
-                width,
-                height,
-                restore(cache, &key, &stamp),
-                near,
-                reduced,
-                started,
-                detail,
-                mesh,
-                log,
-            )?;
-            let grade = e.grade.unwrap_or(match (e.kind, e.state) {
-                (Kind::Conifer, _) => GRADE_CONIFER,
-                (_, TreeState::Bare) => GRADE_BARE_TREE,
-                _ => GRADE_BROADLEAF,
-            });
-            let (keep, twigs) = match e.state {
-                TreeState::Full => (1., 0.),
-                TreeState::Half => (TS_HALF_KEEP, 0.6),
-                TreeState::Bare => (TS_BARE_KEEP, 1.),
-            };
-            let light = if e.kind == Kind::Conifer { CONIFER_LIGHT } else { CROWN_LIGHT };
-            let mut lit = crowned_lit(p, e.kind == Kind::Broadleaf, light);
-            if e.kind == Kind::Broadleaf {
-                let w = lit.atlas.0 as usize;
-                let seed = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 2.) % 100_000;
-                crown::clumped(&mut lit.atlas.2, w, seed, &leafy);
-            }
-            let full = (e.state != TreeState::Full && !e.cards_only).then(|| (lit.parts.clone(), lit.lod.reduced.clone()));
-            let mut p = thinned(lit, keep, twigs);
-            if let Some((near, reduced)) = full {
-                log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
-                let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
-                crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., salt as f64);
-                crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 3., salt as f64);
-            }
-            if e.state == TreeState::Bare {
-                let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
-                airy(&mut p.atlas.2, w, h, AIRY_KEEP);
-            }
-            let p = if e.kind == Kind::Broadleaf && !e.cards_only {
-                let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 1.) % 100_000;
-                crate::crownmesh::toned(p, salt, e.state == TreeState::Full)
-            } else {
-                p
-            };
-            let mut p = graded_leaves(p, grade);
-            let w = p.atlas.0 as usize;
-            crown::bleed(&mut p.atlas.2, w, BLEED);
-            let p = desaturated(p, e.sat);
-            log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
-            let name = if e.variant.is_empty() { key.clone() } else { format!("{key}#{}", e.variant) };
+        // The entries are independent (their cache files are written atomically), so they are made in parallel; their log
+        // lines are kept per entry and printed in list order, and the models are added in list order.
+        let made: Vec<_> = {
+            use rayon::prelude::*;
+            self.trees
+                .par_iter()
+                .map(|e| {
+                    let lines = std::sync::Mutex::new(Vec::<String>::new());
+                    let log = |m: &str| lines.lock().unwrap_or_else(|x| x.into_inner()).push(m.to_owned());
+                    let made = (|| -> Result<_, String> {
+                let key = match &e.node {
+                    Some(node) => format!("ts:{}:{node}", e.folder),
+                    None => format!("ts:{}:scene", e.folder),
+                };
+                let started = std::time::Instant::now();
+                let (path, mut parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour)?;
+                let vc = if e.vertex_colour { " vcol" } else { "" };
+                // The broadleaves' root flares are drawn pulled in towards the trunk (see [`pinch_flare`]): its own cache key.
+                let flare = if e.kind == Kind::Broadleaf { format!(" flare{FLARE_VERSION}.{}", crate::rootflare::VERSION) } else { String::new() };
+                if e.kind == Kind::Broadleaf {
+                    pinch_flare(&mut parts, width, height);
+                    crate::rootflare::root_flare(&mut parts, width, height, &|p| shared::Sampler::new(p).cut_out());
+                }
+                let stamp = format!("{} {:?} near{} upz{}{vc}{flare}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
+                let near_stamp = near_key(&stamp, detail, mesh);
+                // A cards-only entry keeps no near model: its parts stay empty, as a shrub's.
+                let near = e.cards_only.then(Vec::new).or_else(|| {
+                    std::fs::read(near_path(cache, &key, detail, mesh)).ok().and_then(|b| treemodel::from_bytes(&near_stamp, &b))
+                });
+                let reduced = if e.cards_only || !mesh { Some(Vec::new()) } else { read_reduced(cache, &key, &near_stamp) };
+                let (p, crown) = bake(
+                    &key,
+                    &stamp,
+                    &near_stamp,
+                    cache,
+                    &parts,
+                    width,
+                    height,
+                    restore(cache, &key, &stamp),
+                    near,
+                    reduced,
+                    started,
+                    detail,
+                    mesh,
+                    &log,
+                )?;
+                let grade = e.grade.unwrap_or(match (e.kind, e.state) {
+                    (Kind::Conifer, _) => GRADE_CONIFER,
+                    (_, TreeState::Bare) => GRADE_BARE_TREE,
+                    _ => GRADE_BROADLEAF,
+                });
+                let (keep, twigs) = match e.state {
+                    TreeState::Full => (1., 0.),
+                    TreeState::Half => (TS_HALF_KEEP, 0.6),
+                    TreeState::Bare => (TS_BARE_KEEP, 1.),
+                };
+                let light = if e.kind == Kind::Conifer { CONIFER_LIGHT } else { CROWN_LIGHT };
+                let mut lit = crowned_lit(p, e.kind == Kind::Broadleaf, light);
+                if e.kind == Kind::Broadleaf {
+                    let w = lit.atlas.0 as usize;
+                    let seed = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 2.) % 100_000;
+                    crown::clumped(&mut lit.atlas.2, w, seed, &leafy);
+                }
+                let full = (e.state != TreeState::Full && !e.cards_only).then(|| (lit.parts.clone(), lit.lod.reduced.clone()));
+                let mut p = thinned(lit, keep, twigs);
+                if let Some((near, reduced)) = full {
+                    log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
+                    let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
+                    crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., salt as f64);
+                    crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 3., salt as f64);
+                }
+                if e.state == TreeState::Bare {
+                    let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
+                    airy(&mut p.atlas.2, w, h, AIRY_KEEP);
+                }
+                let p = if e.kind == Kind::Broadleaf && !e.cards_only {
+                    let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 1.) % 100_000;
+                    crate::crownmesh::toned(p, salt, e.state == TreeState::Full)
+                } else {
+                    p
+                };
+                let mut p = graded_leaves(p, grade);
+                let w = p.atlas.0 as usize;
+                crown::bleed(&mut p.atlas.2, w, BLEED);
+                let p = desaturated(p, e.sat);
+                log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
+                        let name = if e.variant.is_empty() { key.clone() } else { format!("{key}#{}", e.variant) };
+                        Ok((name, key, crown, p))
+                    })();
+                    (made, lines.into_inner().unwrap_or_else(|x| x.into_inner()))
+                })
+                .collect()
+        };
+        for (e, (made, lines)) in self.trees.iter().zip(made) {
+            lines.iter().for_each(|l| log(l));
+            let (name, key, crown, p) = made?;
             models.add_treeset(e.kind, &name, &key, crown, p, e.cards_only, self.shade);
         }
         Ok(())
@@ -3636,7 +3666,7 @@ pub(crate) fn synthetic() -> Models {
         hedges: None,
         treeset: None,
         shrub_set: polyhaven_shrubs(),
-        used_treeset: std::cell::Cell::new(false),
+        used_treeset: std::sync::atomic::AtomicBool::new(false),
     };
     let p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
     models.add(Kind::Conifer, "synthetic/conifer", p.clone());
@@ -3987,7 +4017,7 @@ mod tests {
             hedges: None,
             treeset: None,
             shrub_set: polyhaven_shrubs(),
-            used_treeset: std::cell::Cell::new(false),
+            used_treeset: std::sync::atomic::AtomicBool::new(false),
         };
         models.add(Kind::Broadleaf, "m/broadleaf", p);
         let trees = [tree(1., 1., 9., 2., Kind::Broadleaf)];
@@ -4237,7 +4267,7 @@ mod tests {
             hedges: None,
             treeset: None,
             shrub_set: polyhaven_shrubs(),
-            used_treeset: std::cell::Cell::new(false),
+            used_treeset: std::sync::atomic::AtomicBool::new(false),
         };
         let proto = |height: f64, span: f64| Prototype {
             atlas: (8, 2, vec![0; 8 * 2 * 4]),

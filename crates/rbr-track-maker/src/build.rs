@@ -2032,6 +2032,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     control.check()?;
 
+    control.say("ground: far rings done");
     let mut objects = Objects::new(&folder.join("Objects.zip"), "tm")?;
     let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
     let (mut sections, mut names) = (String::new(), Vec::new());
@@ -2047,6 +2048,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (Some(pack), Some(_)) => Some(detail::load_pack(&pack)?),
         _ => None,
     };
+    control.say("ground: detail packs loaded");
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
     let along = detail::Along::new(&road_line);
     // The land classes (`--ground-class`): the paved strip's neighbourhood, the class map and the pool of photos.
@@ -2075,7 +2077,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         Some(out)
     };
+    control.say("ground: land classes done");
     let (road_open, ground_open, coarse_open) = (open(&road), open(&ground), open(&coarse));
+    control.say("ground: bridge openings done");
     let cracks = crate::cracks::fill(ground_open.as_deref().unwrap_or(&ground));
     control.say(&format!("ground cracks: {} drawn-only filler triangles", cracks.len()));
     // The ribbon of a road look is split by section into its variants' materials (ROAD_VARIANT + index), the paint apart.
@@ -2361,6 +2365,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(ROAD_VARIANT + k, name);
         }
         // The shoulder strips: one texture per leaf level, the light gain of the road beside them.
+        control.say("textures: road variants and normal maps done");
         let mut shoulder_tex = HashMap::<usize, String>::new();
         for (k, key) in shoulders.keys().enumerate() {
             let (gain, litter) = look::Look::values(*key);
@@ -2376,6 +2381,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             names.push(name.clone());
             extra_names.insert(SHOULDER_VARIANT + k, name);
         }
+        control.say("textures: shoulder strips done");
         if !marks.is_empty() {
             let texture = bank.put(road::paint(), "dds")?;
             let light = materials::Extras { light: l.finish.paint.map(|g| [g as f32; 2]), ..Default::default() };
@@ -2397,6 +2403,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             names.push(name.clone());
             extra_names.insert(DIRT_VARIANT + k, name);
         }
+        control.say("textures: dirt aprons done");
         let mut damp_tex = HashMap::<usize, String>::new();
         for (k, ((level, gain), _)) in damp_groups.iter().enumerate() {
             if let std::collections::hash_map::Entry::Vacant(slot) = damp_tex.entry(*level) {
@@ -2410,6 +2417,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(DAMP_VARIANT + k, name);
         }
     }
+    control.say("textures: road looks done");
     if let (Some(pack), false) = (input.photo_pack(), track_ruts.is_empty() && track_gravel.is_empty()) {
         let (ruts, gravel) = match pack.surf_ground {
             Some(_) => {
@@ -2439,14 +2447,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(GUTTER_VARIANT + k, name);
         }
     }
+    control.say("textures: tracks and gutters done");
     let detail_names = match &detail {
         Some(d) => Some(d.put(&mut bank)?),
         None => None,
     };
+    control.say("textures: ground detail layers done");
     let pool = match (input.ground_class, &detail_names, &classes) {
         (Some(dir), Some(names), Some(_)) => Some(detail::Pool::put(dir, names, &mut bank)?),
         _ => None,
     };
+    control.say("textures: ground class pool done");
     let mut ground_images = 0;
     // The verge painted along the drawn road's edges (the near ring's photos only).
     let mut verge_stations = input.road_texture.map(|_| verge::stations(&road_line, &shift_line)).unwrap_or_default();
@@ -2473,86 +2484,139 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             meadow.block(&verge_stations, 0.3);
         }
     }
-    for ((ring, material, cell), builder) in &tiles {
-        control.check()?;
-        let mut name = extra_names.get(material).unwrap_or_else(|| &names[*material]);
-        let own;
-        if let (1, Some((image, _))) = (material, input.ground_image) {
-            let size = rings(options.near_per_pixel)[*ring].0;
-            let (side, margin) = image_rect(*ring, options.near_per_pixel);
-            let pixels = (side / rings(options.near_per_pixel)[*ring].1) as u32;
+    control.say(&format!("ground pictures: {} tiles", tiles.len()));
+    // The near tiles' pictures (the ortho graded, then painted with the classes, soil, crowns, banks, rock, verge and leaf fall) are
+    // each a function of the tile alone: they are made in parallel, a chunk at a time, and taken in order below, where the meadow's
+    // cover map and the texture bank are filled in the tiles' order.
+    let near_per_pixel = options.near_per_pixel;
+    type Picture = (u32, u32, Vec<u8>, Option<Vec<crate::meadow::Counted>>);
+    // (only the fields the pictures need: `Input` as a whole is not `Sync`)
+    let in_far_grade = input.far_grade;
+    let in_ground = input.ground;
+    let in_ground_grade = input.ground_grade;
+    let in_ground_image = input.ground_image;
+    let in_rock = input.rock;
+    #[allow(clippy::type_complexity)]
+    let prepare =
+        |ring: usize, material: usize, cell: (i64, i64), cover: Option<&crate::meadow::Cover>| -> Option<Picture> {
+            let (1, Some((image, _))) = (material, in_ground_image) else { return None };
+            let size = rings(options.near_per_pixel)[ring].0;
+            let (side, margin) = image_rect(ring, options.near_per_pixel);
+            let pixels = (side / rings(options.near_per_pixel)[ring].1) as u32;
             let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
-            if let Some((w, h, mut rgba)) = image(corner, side, pixels) {
-                let grade = if *ring > 0 { input.far_grade.or(input.ground_grade) } else { input.ground_grade };
-                if let Some(grade) = grade {
-                    grade(&mut rgba);
-                }
-                if *ring == 0 {
-                    if let Some(strip) = class_strip.as_ref().filter(|_| classes.is_some()) {
-                        // The picture keeps its broad colour (a low pass of 22 m over a coarser copy of the picture, so
-                        // the tile's edge does not clip it); the class photos and `soil` carry the detail.
-                        let pad = landclass::BROAD_PAD;
-                        let cside = side + 2. * pad;
-                        let ccorner = [corner[0] - pad, corner[1] - pad];
-                        let cpixels = (cside / landclass::BROAD_PIXEL) as u32;
-                        if let Some((cw, _, mut coarse)) = image(ccorner, cside, cpixels) {
-                            if let Some(grade) = grade {
-                                grade(&mut coarse);
-                            }
-                            landclass::broad(&mut rgba, w as usize, corner, side, &coarse, cw as usize, ccorner, cside, &|e, n| {
-                                strip.level(e, n)
-                            });
+            let (w, h, mut rgba) = image(corner, side, pixels)?;
+            let grade = if ring > 0 { in_far_grade.or(in_ground_grade) } else { in_ground_grade };
+            if let Some(grade) = grade {
+                grade(&mut rgba);
+            }
+            let mut counted = None;
+            if ring == 0 {
+                if let Some(strip) = class_strip.as_ref().filter(|_| classes.is_some()) {
+                    // The picture keeps its broad colour (a low pass of 22 m over a coarser copy of the picture, so
+                    // the tile's edge does not clip it); the class photos and `soil` carry the detail.
+                    let pad = landclass::BROAD_PAD;
+                    let cside = side + 2. * pad;
+                    let ccorner = [corner[0] - pad, corner[1] - pad];
+                    let cpixels = (cside / landclass::BROAD_PIXEL) as u32;
+                    if let Some((cw, _, mut coarse)) = image(ccorner, cside, cpixels) {
+                        if let Some(grade) = grade {
+                            grade(&mut coarse);
                         }
-                    }
-                    if let Some(map) = &classes {
-                        let per_pixel = side / f64::from(w);
-                        for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
-                            let e = corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel;
-                            let n = corner[1] + side - ((i / w as usize) as f64 + 0.5) * per_pixel;
-                            let f = map.tint(e, n);
-                            for k in 0..3 {
-                                p[k] = (f32::from(p[k]) * f[k]).round().min(255.) as u8;
-                            }
-                        }
-                        soil::paint(&mut rgba, w as usize, corner, side, map, &|x, y| (input.ground)(x, y));
-                    }
-                    if let Some(crowns) = &crowns {
-                        crowns.paint(&mut rgba, w, h, corner, side);
-                    }
-                    let wood = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::GROW));
-                    bank::paint(&mut rgba, w, corner, side, input.ground, wood.as_deref());
-                    if let Some(rock) = input.rock {
-                        rock::paint(&mut rgba, w, corner, side, rock, input.ground);
-                    }
-                    verge::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
-                    leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref(), input.ground);
-                    if let Some(meadow) = meadow.as_mut() {
-                        let own = tile_square(*ring, options.near_per_pixel, *cell);
-                        meadow.paint(
-                            &rgba,
-                            w,
-                            h,
+                        landclass::broad(
+                            &mut rgba,
+                            w as usize,
                             corner,
                             side,
-                            own,
-                            wood.as_deref(),
-                            classes.as_ref().zip(class_strip.as_ref()),
-                            &|e, n| {
-                                // Grass thins on slopes from 25 to 45 degrees, on rock, and grows half as thick on stubble.
-                                let h = |x: f64, y: f64| (input.ground)(x, y);
-                                let slope = match (h(e + 0.5, n), h(e - 0.5, n), h(e, n + 0.5), h(e, n - 0.5)) {
-                                    (Some(a), Some(b), Some(c), Some(d)) => ((a - b).hypot(c - d)).atan().to_degrees(),
-                                    _ => 0.,
-                                };
-                                let steep = 1. - ((slope - 25.) / 20.).clamp(0., 1.) as f32;
-                                let rock = input.rock.and_then(|r| r.at(e, n)).map_or(1., |(_, w)| 1. - ((w - 0.4) / 0.4).clamp(0., 1.));
-                                let stubble = classes.as_ref().is_some_and(|m| m.class(e, n) == Some(landclass::Class::Crop));
-                                steep * rock * if stubble { 0.6 } else { 1. }
-                            },
+                            &coarse,
+                            cw as usize,
+                            ccorner,
+                            cside,
+                            &|e, n| strip.level(e, n),
                         );
                     }
                 }
+                if let Some(map) = &classes {
+                    let per_pixel = side / f64::from(w);
+                    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+                        let e = corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel;
+                        let n = corner[1] + side - ((i / w as usize) as f64 + 0.5) * per_pixel;
+                        let f = map.tint(e, n);
+                        for k in 0..3 {
+                            p[k] = (f32::from(p[k]) * f[k]).round().min(255.) as u8;
+                        }
+                    }
+                    soil::paint(&mut rgba, w as usize, corner, side, map, &|x, y| (in_ground)(x, y));
+                }
+                if let Some(crowns) = &crowns {
+                    crowns.paint(&mut rgba, w, h, corner, side);
+                }
+                let wood = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::GROW));
+                bank::paint(&mut rgba, w, corner, side, in_ground, wood.as_deref());
+                if let Some(rock) = in_rock {
+                    rock::paint(&mut rgba, w, corner, side, rock, in_ground);
+                }
+                verge::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
+                leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref(), in_ground);
+                // The GPU grass's cover: this picture's votes, added to the map in the tiles' order below.
+                counted = cover.map(|cover| {
+                    cover.count(
+                        &rgba,
+                        w,
+                        h,
+                        corner,
+                        side,
+                        tile_square(ring, near_per_pixel, cell),
+                        wood.as_deref(),
+                        classes.as_ref().zip(class_strip.as_ref()),
+                        &|e, n| {
+                            // Grass thins on slopes from 25 to 45 degrees, on rock, and grows half as thick on stubble.
+                            let h = |x: f64, y: f64| (in_ground)(x, y);
+                            let slope = match (h(e + 0.5, n), h(e - 0.5, n), h(e, n + 0.5), h(e, n - 0.5)) {
+                                (Some(a), Some(b), Some(c), Some(d)) => ((a - b).hypot(c - d)).atan().to_degrees(),
+                                _ => 0.,
+                            };
+                            let steep = 1. - ((slope - 25.) / 20.).clamp(0., 1.) as f32;
+                            let rock = in_rock
+                                .and_then(|r| r.at(e, n))
+                                .map_or(1., |(_, w)| 1. - ((w - 0.4) / 0.4).clamp(0., 1.));
+                            let stubble =
+                                classes.as_ref().is_some_and(|m| m.class(e, n) == Some(landclass::Class::Crop));
+                            steep * rock * if stubble { 0.6 } else { 1. }
+                        },
+                    )
+                });
+            }
+            Some((w, h, rgba, counted))
+        };
+    const PICTURE_CHUNK: usize = 32;
+    let mut spent = [0f64; 4];
+    let entries: Vec<_> = tiles.iter().collect();
+    let mut ready = Vec::new().into_iter();
+    for (n, ((ring, material, cell), builder)) in entries.iter().map(|e| (e.0, e.1)).enumerate() {
+        control.check()?;
+        if n % PICTURE_CHUNK == 0 {
+            use rayon::prelude::*;
+            let started = std::time::Instant::now();
+            ready = entries[n..(n + PICTURE_CHUNK).min(entries.len())]
+                .par_iter()
+                .map(|(k, _)| prepare(k.0, k.1, k.2, meadow.as_ref()))
+                .collect::<Vec<_>>()
+                .into_iter();
+            spent[0] += started.elapsed().as_secs_f64();
+        }
+        let prepared = ready.next().flatten();
+        let mut name = extra_names.get(material).unwrap_or_else(|| &names[*material]);
+        let own;
+        if let Some((w, h, rgba, counted)) = prepared {
+            if let (Some(meadow), Some(counted)) = (meadow.as_mut(), &counted) {
+                let started = std::time::Instant::now();
+                meadow.add(counted);
+                spent[1] += started.elapsed().as_secs_f64();
+            }
+                let started = std::time::Instant::now();
                 let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
+                spent[2] += started.elapsed().as_secs_f64();
+                let started = std::time::Instant::now();
                 own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
                 let layers = match (&detail_names, *ring) {
                     (Some(_), 0) if pool.is_some() && class_slots.contains_key(cell) => {
@@ -2561,6 +2625,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     (Some(names), 0) => Some(detail::layers(&texture, names)),
                     _ => None,
                 };
+                spent[3] += started.elapsed().as_secs_f64();
                 materials::section_with(
                     &mut sections,
                     &own,
@@ -2579,7 +2644,6 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 names.push(own.clone());
                 name = &own;
                 ground_images += 1;
-            }
         }
         // The far ring's tiles are 2 km: they reach past the far plane (the renderer clips them there), so their range,
         // counted from the tile's centre, must too; and they cast no shadow.
@@ -2589,6 +2653,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         drawn_triangles += builder.triangles.len();
     }
     drop(tiles);
+    control.say(&format!(
+        "ground pictures: {ground_images} drawn ({:.1} s painting, {:.1} s grass cover, {:.1} s encoding, {:.1} s detail layers)",
+        spent[0], spent[1], spent[2], spent[3]
+    ));
     // Trees stand on the stage's ground (bridges and the fit included): light near models and cards beyond.
     let (mut trees, mut tree_triangles) = (0, 0);
     if let Some((placements, models)) = input.trees {
@@ -2596,7 +2664,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // Near models only close to the road: beyond [`NEAR_REACH`] (fill trees: [`NEAR_FILL_REACH`]) no camera comes within
         // their range, and the renderer counts every instance of a visible cell.
         let (near, near_fill) = (Corridor::new(&line, NEAR_REACH, 5.), Corridor::new(&line, NEAR_FILL_REACH, 5.));
-        let bare_near = std::cell::Cell::new(0);
+        let bare_near = std::sync::atomic::AtomicUsize::new(0);
         let edge = Corridor::new(&line, treeset::EDGE_REACH, 5.);
         let roadside = Corridor::new(&line, treeset::ROADSIDE_OPEN, 5.);
         let thinned: Vec<TreePlacement> = placements
@@ -2604,6 +2672,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t))
             .copied()
             .collect();
+        control.say(&format!("trees: {} placements thinned at the edge", thinned.len()));
         // Hedges laid as rows of sections along their lines (`--hedge-sections`); their shrubs are not drawn as points.
         let (hedge_rows, replaced) = models.hedge_rows(
             &thinned,
@@ -2625,11 +2694,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             thinned.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, t)| t).collect()
         };
         control.say(&format!("hedge rows: {} sections replace {} hedge shrubs", hedge_rows.len(), replaced.len()));
+        let (near_mesh, footprints) = (input.near_mesh, footprints_of(input));
         let mut placed = models.place_rows(
             &thinned,
             input.bare.unwrap_or(input.ground),
             &|t, p| {
-                if input.near_mesh {
+                if near_mesh {
                     // `--near-mesh`: a mesh for every tree whose trunk is within the band of the paved edge, cards for the rest.
                     let band = if t.kind == crate::trees::Kind::Shrub { treeset::SHRUB_BAND } else { treeset::ROADSIDE_BAND };
                     clearance(&road_line, &shift_line, p[0], p[1]) <= band
@@ -2641,10 +2711,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             },
             &|vertices| {
                 let blocked = crate::clearing::blocks(vertices, |p| side.probe(p));
-                bare_near.set(bare_near.get() + usize::from(blocked));
+                bare_near.fetch_add(usize::from(blocked), std::sync::atomic::Ordering::Relaxed);
                 blocked
             },
-            &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
+            &|t| crate::buildings::covers(footprints, t.e, t.n, treeset::NEAT_REACH),
             input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
             &|t| {
                 let at = [[t.e, t.n, t.ground_z]];
@@ -2676,11 +2746,19 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let q = road_line.points[i];
                 (d > 1e-6).then(|| [(p[0] - q[0]) / d, (p[1] - q[1]) / d])
             };
+            // Each tree's rule and move are its own: worked out in parallel, counted and applied in order.
+            use rayon::prelude::*;
             let tally = |placed: &[shared_trees::Placed]| {
+                let rules: Vec<_> = placed
+                    .par_iter()
+                    .map(|p| {
+                        let in_band = clearance(&road_line, &shift_line, p.position[0], p.position[1]) <= treeset::ROADSIDE_BAND;
+                        models.cards_because(p, &blocked).filter(|_| in_band)
+                    })
+                    .collect();
                 let mut by = [0usize; 3];
-                for p in placed {
-                    let in_band = clearance(&road_line, &shift_line, p.position[0], p.position[1]) <= treeset::ROADSIDE_BAND;
-                    match models.cards_because(p, &blocked).filter(|_| in_band) {
+                for rule in rules {
+                    match rule {
                         Some(treeset::CardsBecause::CardsOnly) => by[0] += 1,
                         Some(treeset::CardsBecause::Coarse) => by[1] += 1,
                         Some(treeset::CardsBecause::Blocked) => by[2] += 1,
@@ -2690,14 +2768,19 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 by
             };
             let before = tally(&placed);
-            let moved: usize = placed.iter_mut().map(|p| usize::from(models.unblock(p, &away, ground, &blocked))).sum();
+            let moved: usize = placed.par_iter_mut().map(|p| usize::from(models.unblock(p, &away, ground, &blocked))).sum();
             // Cards of a tree whose mesh reaches over the road were a flat blob of the tree's whole view at the driver's shoulder
             // (Chevron s 10750): within [`BLOCKED_DROP`] m of the paved edge such a tree is left out.
             let before_drop = placed.len();
-            placed.retain(|p| {
-                let close = clearance(&road_line, &shift_line, p.position[0], p.position[1]) <= BLOCKED_DROP;
-                !(close && models.cards_because(p, &blocked) == Some(treeset::CardsBecause::Blocked))
-            });
+            let kept: Vec<bool> = placed
+                .par_iter()
+                .map(|p| {
+                    let close = clearance(&road_line, &shift_line, p.position[0], p.position[1]) <= BLOCKED_DROP;
+                    !(close && models.cards_because(p, &blocked) == Some(treeset::CardsBecause::Blocked))
+                })
+                .collect();
+            let mut kept = kept.into_iter();
+            placed.retain(|_| kept.next().unwrap_or(true));
             control.say(&format!("near band: {} trees still over the road within {BLOCKED_DROP} m of the edge left out", before_drop - placed.len()));
             let after = tally(&placed);
             control.say(&format!(
@@ -2731,7 +2814,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             "near models: {} of {} placed trees; {} more drawn as cards, their model reaching into the road's clear zone",
             placed.iter().filter(|p| !p.model.ends_with("~cards")).count(),
             placed.len(),
-            bare_near.get()
+            bare_near.load(std::sync::atomic::Ordering::Relaxed)
         ));
         let load = |key: &str| {
             let p = if input.near_mesh { models.banded_prototype(key) } else { models.prototype(key).cloned() };

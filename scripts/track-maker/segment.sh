@@ -2,7 +2,7 @@
 # One stretch of a stage (default TM_chevron), built as a piece and compared with the onboard video, for matching a spot with hand edits.
 #
 #   scripts/track-maker/segment.sh FROM_KM TO_KM [EDITS.json|DIR ...] [--label NAME] [--step M] [--at "S S ..."] [--jobs N]
-#                                  [--name STAGE] [--no-lidar] [--no-labels]
+#                                  [--name STAGE] [--no-lidar] [--no-labels] [--preview]
 #
 # ONE DISTANCE: every sheet name, --at and label here is the driveline's s of the FULL stage
 # (TM_chevron's driveline.ini). FROM_KM and TO_KM are route kilometres (the piece build's --from/--to);
@@ -31,6 +31,8 @@
 #    generated buildings' footprints and ids, the edits' entries with their index and the generated trees within 60 m;
 #    objects.json (the build's buildings and trees, for `locate --what`); --no-labels skips this step (look work; it
 #    can take longer than the build);
+# --preview leaves out the far woods and the bank props (drawn only), for a quicker try of something else; the sheets then lack them.
+#
 # 4. prints the paths, the build's edits and warning lines and the time each step took.
 #
 # Needs RBR_DATA (scripts/dev-env.sh loads dev.env), ffmpeg, python3 with PIL, and release builds of rbr-track-maker and the viewer
@@ -47,11 +49,11 @@ FULLNAME=$("${STAGEPY[@]}" get name)
 FULL=${RBR_FULL_STAGE:-$TRACKS/$FULLNAME}
 NAME=TM_seg
 
-usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [[ $# -ge 2 ]] || usage
 FROM=$1; TO=$2; shift 2
-EDITS=(); LABEL=""; STEP=50; AT=""; JOBS=4; LIDAR=1; LABELS=1
+EDITS=(); LABEL=""; STEP=50; AT=""; JOBS=4; LIDAR=1; LABELS=1; PREVIEW=0
 while [[ $# -gt 0 ]]; do
     case $1 in
         --label) LABEL=$2; shift 2 ;;
@@ -61,6 +63,7 @@ while [[ $# -gt 0 ]]; do
         --name) NAME=$2; shift 2 ;;
         --no-lidar) LIDAR=0; shift ;;
         --no-labels) LABELS=0; shift ;;
+        --preview) PREVIEW=1; shift ;;
         -*) usage ;;
         *) EDITS+=("$1"); shift ;;
     esac
@@ -94,6 +97,9 @@ LOG=$OUT/build.log
 EDIT_ARGS=(); NO_EDITS=()
 for e in "${EDITS[@]}"; do EDIT_ARGS+=(--edits "$e"); NO_EDITS=(--no-edits); done  # edits given here replace the stage's own
 mapfile -d '' FLAGS < <("${STAGEPY[@]}" flags --piece "$FROM" "$TO" --full-stage "$FULL" "${NO_EDITS[@]}")
+if [[ $PREVIEW == 1 ]]; then  # a quick try: no far woods, no bank props (drawn only; collision, driveline and the near look are unchanged)
+    kept=(); for f in "${FLAGS[@]}"; do [[ $f == --far-trees || $f == --bank-props ]] || kept+=("$f"); done; FLAGS=("${kept[@]}")
+fi
 t0=$(date +%s)
 "$BIN" build "${FLAGS[@]}" --name "$NAME" --objects "$OUT/objects.json" ${RBR_BUILD_ARGS:-} "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
     { tail -20 "$LOG" >&2; echo "segment.sh: the build failed (log $LOG)" >&2; exit 1; }
