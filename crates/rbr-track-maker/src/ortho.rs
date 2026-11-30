@@ -280,6 +280,30 @@ fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
     }
 }
 
+/// With the ground's materials (`--ground-material`), the vista and far rings' pastures in the near meadow material's
+/// colour, so the hills behind a green near field are of the same grass: each pasture pixel (green by the far grade's test)
+/// goes [`MEADOW_FAR`] of the way to the material's mean hue at its luminance times the material's over [`FAR_FIELD`] (the
+/// far grade's typical pasture), keeping the photo's field edges and tree lines.
+pub fn far_meadow(rgba: &mut [u8], meadow: [f32; 3]) {
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let own = luma(meadow).max(1.);
+    for p in rgba.chunks_exact_mut(4) {
+        let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+        let w = ramp(c[1] / c[0].max(1.), 1.0, 1.1) * ramp(c[1] / c[2].max(1.), 1.1, 1.3) * MEADOW_FAR;
+        if w <= 0. {
+            continue;
+        }
+        let l = luma(c) * own / FAR_FIELD;
+        for k in 0..3 {
+            p[k] = (c[k] + (meadow[k] / own * l - c[k]) * w).round().clamp(0., 255.) as u8;
+        }
+    }
+}
+
+/// [`far_meadow`]'s share and the far grade's pasture luminance it maps to the material's.
+const MEADOW_FAR: f32 = 0.9;
+const FAR_FIELD: f32 = 110.;
+
 const CALM_RADIUS: usize = 3;
 const CALM_FLAT: f32 = 0.75;
 const CALM_DETAIL: f32 = 0.35;

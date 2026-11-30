@@ -73,6 +73,9 @@ const CAUSEWAY: f64 = 0.02;
 /// A tree whose model reaches over the road and cannot be moved or narrowed clear of it is left out within this many metres of the paved edge.
 const BLOCKED_DROP: f64 = 8.;
 
+/// Metres the woods' litter reaches out from the crowns with `--ground-material` (else [`bank::GROW`]).
+const WOODS_REACH: f64 = 6.5;
+
 /// The ground's colour by ring (near ground, vista, far ring): the tile's side and the metres per pixel.
 pub(crate) fn rings(near: f64) -> [(f64, f64); 3] {
     [(SCENERY_CELL, near), (SCENERY_CELL * 4., 4.), (SCENERY_CELL * 16., 16.)]
@@ -2136,11 +2139,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     ]);
     let mut classes: Option<landclass::Map> = None;
     let mut class_slots = HashMap::<(i64, i64), [usize; 4]>::new();
+    // With the ground's materials the woods' floor reaches further out from the crowns ([`WOODS_REACH`]): its litter, not
+    // the meadow's grass, runs to the road's edge under the trees (the photo-coloured ground hid the gap in its own shade).
+    let litter_reach = if input.ground_material.is_some() { WOODS_REACH } else { bank::GROW };
     let class_corners = |t: &Triangle, map: &landclass::Map| {
         let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
         let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
         let litter = t.pos.map(|p| match &crowns {
-            Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => f64::from(c.coverage(p[0], p[1], bank::GROW)),
+            Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => {
+                f64::from(c.coverage(p[0], p[1], litter_reach))
+            }
             _ => 0.,
         });
         let open = t.pos.map(|p| map.shares(p[0], p[1]));
@@ -2495,6 +2503,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     type Picture = (u32, u32, Vec<u8>, Option<Vec<crate::meadow::Counted>>);
     // (only the fields the pictures need: `Input` as a whole is not `Sync`)
     let in_far_grade = input.far_grade;
+    // With the ground's materials the grass takes the meadow material's colours: the far rings' pastures its mean
+    // (`ortho::far_meadow`), the verge's cards and the meadow's tufts its range (`grass`, `meadow`).
+    let meadow_greens = match (input.ground_material, input.ground_class) {
+        (Some(_), Some(dir)) => Some(detail::material_samples(&dir.join("meadow"))?),
+        _ => None,
+    };
+    let far_meadow: Option<[f32; 3]> = meadow_greens.as_deref().map(|samples| {
+        let n = samples.len().max(1) as f32;
+        [0, 1, 2].map(|k| samples.iter().map(|c| c[k]).sum::<f32>() / n)
+    });
     let in_ground = input.ground;
     let in_ground_grade = input.ground_grade;
     let in_ground_image = input.ground_image;
@@ -2511,6 +2529,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let grade = if ring > 0 { in_far_grade.or(in_ground_grade) } else { in_ground_grade };
             if let Some(grade) = grade {
                 grade(&mut rgba);
+            }
+            if let (true, Some(meadow)) = (ring > 0, far_meadow) {
+                crate::ortho::far_meadow(&mut rgba, meadow);
             }
             let mut counted = None;
             if ring == 0 {
@@ -2560,7 +2581,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 }
                 verge::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
                 leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref(), in_ground);
-                // The GPU grass's cover: this picture's votes, added to the map in the tiles' order below.
+                // The GPU grass's cover: this picture's votes, added to the map in the tiles' order below. With the
+                // ground's materials no grass grows where the woods' litter reaches (the photo's verge under the trees
+                // is green, and the tufts would draw the meadow's green there).
+                let cover_wood = match litter_reach > bank::GROW {
+                    true => crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, litter_reach)),
+                    false => None,
+                };
+                let wood = cover_wood.as_deref().or(wood.as_deref());
                 counted = cover.map(|cover| {
                     cover.count(
                         &rgba,
@@ -2569,7 +2597,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                         corner,
                         side,
                         tile_square(ring, near_per_pixel, cell),
-                        wood.as_deref(),
+                        wood,
                         classes.as_ref().zip(class_strip.as_ref()),
                         &|e, n| {
                             // Grass thins on slopes from 25 to 45 degrees, on rock, and grows half as thick on stubble.
@@ -2882,6 +2910,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             clear: &|e, n| clearance(&road_line, &shift_line, e, n),
             rough: &|e, n| crate::grass::near(&rough, 2., [e, n], 1),
             mown: &|e, n| crate::grass::near(&built, 8., [e, n], 1),
+            shaded: &|e, n| {
+                input.ground_material.is_some() && crowns.as_ref().is_some_and(|c| c.coverage(e, n, litter_reach) > 0.5)
+            },
         };
         let mut tufts = crate::grass::place(&grass_stations, &cx);
         let gone = |e: f64, n: f64| input.edits.is_some_and(|a| a.edits.drops(rbr_stage_edits::Class::Grass, e, n));
@@ -2896,7 +2927,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             crate::grass::LOD,
             "tmg",
             control,
-            |key| Ok(crate::grass::prototype(key)),
+            |key| Ok(crate::grass::prototype(key, meadow_greens.as_deref())),
             shared_trees::Output {
                 objects: &mut objects,
                 textures: &mut bank,
@@ -2923,7 +2954,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             crate::grass::STRIP_LOD,
             "tms",
             control,
-            |key| Ok(crate::grass::strip_prototype(key)),
+            |key| Ok(crate::grass::strip_prototype(key, meadow_greens.as_deref())),
             shared_trees::Output {
                 objects: &mut objects,
                 textures: &mut bank,
@@ -3394,17 +3425,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     let cover = bank.put(meadow.png()?, "png")?;
                     // With the ground's materials the tufts take the meadow material's own colours and no hue of the
                     // photo, so they blend into the grass texture under them.
-                    let greens = match (input.ground_material, input.ground_class) {
-                        (Some(_), Some(dir)) => Some(detail::material_samples(&dir.join("meadow"))?),
-                        _ => None,
-                    };
+                    let greens = meadow_greens.as_deref();
                     let tint = match greens {
                         Some(_) => None,
                         None => Some(bank.put(meadow.tint_png()?, "png")?),
                     };
                     let atlas = match input.borrowed.map(|b| b.set.grass_atlas()).transpose()?.flatten() {
                         Some(borrowed) => bank.put(borrowed, "dds")?,
-                        None => bank.put(crate::meadow::atlas_with(greens.as_deref()), "dds")?,
+                        None => bank.put(crate::meadow::atlas_with(greens), "dds")?,
                     };
                     let local = [rect[0] - origin[0], rect[1] - origin[1], rect[2] - origin[0], rect[3] - origin[1]];
                     crate::meadow::section(&atlas, &cover, tint.as_deref(), local)

@@ -30,7 +30,7 @@ const VIEW: u32 = 256;
 const SUPERSAMPLE: u32 = 4;
 const BLADES: usize = 70;
 /// The models' keys, in the order of [`models`].
-pub const KEYS: [&str; 3] = ["grass", "straw", "weed"];
+pub const KEYS: [&str; 4] = ["grass", "straw", "weed", "shade"];
 
 /// A splitmix64 step.
 fn hash(a: i64, b: i64, salt: u64) -> u64 {
@@ -46,6 +46,7 @@ fn unit(h: u64, shift: u32) -> f64 {
 
 /// A blade or leaf colour (RGB) and its lighter tip's.
 type Palette = &'static [([f32; 3], [f32; 3])];
+type Colours = [([f32; 3], [f32; 3])];
 
 /// November verge grass: dull olive with a brown cast (the video's is leaf-littered), not the lime of green blades.
 const GREEN: Palette =
@@ -63,6 +64,24 @@ const GAIN: f32 = 0.58;
 /// The strips' blades against [`GAIN`] (0.186 in all, as before: more or paler strips read as hard-edged boards).
 const STRIP_GAIN: f32 = 0.443;
 
+/// With the ground's materials (`greens`, the meadow material's colours sorted by luma, see
+/// [`crate::detail::material_samples`]) the green blades are of its own colours, so the cards blend into the grass under
+/// them: six from dark to light over `gain` (the atlas's gain gives the colour back) at [`MATERIAL_TIP`] (standing blades
+/// catch more light than the ground), each blade's base at [`MATERIAL_BASE`] of its tip. `None` without materials or colours.
+fn material_palette(greens: Option<&[[f32; 3]]>, gain: f32) -> Option<Vec<([f32; 3], [f32; 3])>> {
+    let greens = greens.filter(|g| !g.is_empty())?;
+    Some(
+        (0..6)
+            .map(|k| {
+                let tip = greens[(2 * k + 1) * greens.len() / 12].map(|v| v * MATERIAL_TIP / gain);
+                (tip.map(|v| v * MATERIAL_BASE), tip)
+            })
+            .collect(),
+    )
+}
+const MATERIAL_TIP: f32 = 0.85;
+const MATERIAL_BASE: f32 = 0.6;
+
 /// A tiny xorshift for the blades' shapes.
 struct Rng(u64);
 impl Rng {
@@ -79,7 +98,7 @@ impl Rng {
 
 /// One view of `blades` blades (or, for `leaves`, broad toothed leaves on stalks) as premultiplied RGBA at the
 /// supersampled size, drawn by stamping discs along each curve.
-fn draw_view(rng: &mut Rng, palette: Palette, blades: usize, leaves: bool) -> Vec<[f32; 4]> {
+fn draw_view(rng: &mut Rng, palette: &Colours, blades: usize, leaves: bool) -> Vec<[f32; 4]> {
     let big = (VIEW * SUPERSAMPLE) as usize;
     let mut canvas = vec![[0f32; 4]; big * big];
     let side = big as f32;
@@ -118,10 +137,12 @@ fn draw_view(rng: &mut Rng, palette: Palette, blades: usize, leaves: bool) -> Ve
 }
 
 /// The model `key`'s atlas: [`CARDS`] views side by side, premultiplied colour averaged down and the empty texels the
-/// mean colour (so that no dark fringe shows).
-fn atlas(key: &str) -> Image {
-    let (palette, blades, leaves, seed) = match key {
-        "grass" => (GREEN, BLADES, false, 0x51),
+/// mean colour (so that no dark fringe shows). `greens` as [`material_palette`].
+fn atlas(key: &str, greens: Option<&[[f32; 3]]>) -> Image {
+    let own = material_palette(greens, GAIN);
+    let (palette, blades, leaves, seed): (&Colours, _, _, _) = match key {
+        "grass" => (own.as_deref().unwrap_or(GREEN), BLADES, false, 0x51),
+        "shade" => (GREEN, BLADES, false, 0x51),
         "straw" => (STRAW, BLADES * 3 / 4, false, 0x77),
         _ => (WEED, 26, true, 0x99),
     };
@@ -164,9 +185,10 @@ fn atlas(key: &str) -> Image {
     (w as u32, h as u32, rgba)
 }
 
-/// The prototype of `key` (cards only): a unit tall card of 1 m at a size of 1 and `radius` 1 across 0.5 m.
-pub fn prototype(key: &str) -> Prototype {
-    Prototype { atlas: atlas(key), radius: 1., low: 0., high: 1., width: 0.5, height: 1., span: 1., parts: Vec::new(), lod: Default::default() }
+/// The prototype of `key` (cards only): a unit tall card of 1 m at a size of 1 and `radius` 1 across 0.5 m. `greens` as
+/// [`material_palette`].
+pub fn prototype(key: &str, greens: Option<&[[f32; 3]]>) -> Prototype {
+    Prototype { atlas: atlas(key, greens), radius: 1., low: 0., high: 1., width: 0.5, height: 1., span: 1., parts: Vec::new(), lod: Default::default() }
 }
 
 /// What the placement knows about the stage.
@@ -181,6 +203,9 @@ pub struct Context<'a> {
     /// Rough (fence, hedge, shrubs) and mown (buildings near) ground.
     pub rough: &'a dyn Fn(f64, f64) -> bool,
     pub mown: &'a dyn Fn(f64, f64) -> bool,
+    /// Under the woods with the ground's materials: the green blades keep the dull olive (the `shade` models) there,
+    /// where the meadow's green would stand out of the litter.
+    pub shaded: &'a dyn Fn(f64, f64) -> bool,
 }
 
 /// A tuft: its model (an index into [`KEYS`]), position, height and width in metres, and turn.
@@ -242,7 +267,7 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             }
             let Some(z) = (cx.ground)(e, n) else { continue };
             out.push(Tuft {
-                model,
+                model: if model == 0 && (cx.shaded)(e, n) { 3 } else { model },
                 position: [e, n, z - 0.03],
                 height,
                 width,
@@ -262,7 +287,7 @@ pub fn placed(t: &Tuft) -> Placed<'static> {
 // ---- Strips: the continuous rough band ----
 
 /// The strips' models' keys, in the order of [`strip_models`].
-pub const STRIP_KEYS: [&str; 2] = ["sgreen", "sstraw"];
+pub const STRIP_KEYS: [&str; 3] = ["sgreen", "sstraw", "sshade"];
 /// The strips' atlas side (one square view stretched across a card about [`STRIP_STRETCH`] times as long as high).
 const STRIP_VIEW: u32 = 512;
 const STRIP_SS: u32 = 3;
@@ -294,7 +319,7 @@ pub struct Strip {
 
 /// A strip atlas: blades (and a share of dead stalks) across a square view that is stretched about five times
 /// across, so that a blade is a few millimetres wide and leans little. `main` is the blades' palette and `other` the mix.
-fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
+fn strip_atlas(main: &Colours, other: &Colours, share: f32, seed: u64) -> Image {
     let big = (STRIP_VIEW * STRIP_SS) as usize;
     let mut canvas = vec![[0f32; 4]; big * big];
     let side = big as f32;
@@ -371,9 +396,21 @@ fn strip_atlas(main: Palette, other: Palette, share: f32, seed: u64) -> Image {
 }
 
 /// The prototype of strip model `key`: one card, a metre across and high at a size of 1 and `width` 0.5 (see [`strip_placed`]).
-pub fn strip_prototype(key: &str) -> Prototype {
-    let atlas =
-        if key == "sgreen" { strip_atlas(GREEN, STRAW, 0.95, 0x31) } else { strip_atlas(STRAW, GREEN, 0.5, 0x47) };
+/// `greens` as [`material_palette`].
+pub fn strip_prototype(key: &str, greens: Option<&[[f32; 3]]>) -> Prototype {
+    let own = material_palette(greens, GAIN * STRIP_GAIN);
+    let green = own.as_deref().unwrap_or(GREEN);
+    // Beside the materials' green the strips' straw is as light as the tufts' (no [`STRIP_GAIN`]): dark, it reads as a board.
+    let lift = |c: [f32; 3]| c.map(|v| v / STRIP_GAIN);
+    let straw: Vec<_> = match own {
+        Some(_) => STRAW.iter().map(|&(dark, light)| (lift(dark), lift(light))).collect(),
+        None => STRAW.to_vec(),
+    };
+    let atlas = match key {
+        "sgreen" => strip_atlas(green, &straw, 0.95, 0x31),
+        "sshade" => strip_atlas(GREEN, STRAW, 0.95, 0x31),
+        _ => strip_atlas(&straw, green, 0.5, 0x47),
+    };
     Prototype { atlas, radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: Vec::new(), lod: Default::default() }
 }
 
@@ -437,7 +474,7 @@ pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
                         1.
                     };
                 out.push(Strip {
-                    model: usize::from(unit(h, 8) >= 0.9),
+                    model: if (cx.shaded)(mid[0], mid[1]) { 2 } else { usize::from(unit(h, 8) >= 0.9) },
                     position: [mid[0], mid[1], z - 0.08],
                     length: chord,
                     height,
@@ -479,13 +516,33 @@ mod tests {
     #[test]
     fn an_atlas_has_blades_and_clear_corners() {
         for key in KEYS {
-            let (w, h, rgba) = atlas(key);
+            let (w, h, rgba) = atlas(key, None);
             assert_eq!((w, h), (VIEW * CARDS as u32, VIEW));
             let covered = rgba.chunks_exact(4).filter(|p| p[3] > 128).count();
             assert!(covered > 3000 && covered < (w * h) as usize / 2, "{key}: {covered}");
             // The top corner of the first view is empty: blades do not fill the card.
             assert_eq!(rgba[3], 0);
         }
+    }
+
+    #[test]
+    fn with_materials_the_green_blades_take_the_meadows_colours() {
+        let greens: Vec<[f32; 3]> = (0..100).map(|i| [30. + i as f32 * 0.2, 60. + i as f32 * 0.3, 20.]).collect();
+        let mean = |(_, _, rgba): Image| {
+            let covered: Vec<_> = rgba.chunks_exact(4).filter(|p| p[3] == 255).collect();
+            [0, 1, 2].map(|k| covered.iter().map(|p| f32::from(p[k])).sum::<f32>() / covered.len() as f32)
+        };
+        for (atlas, scale) in
+            [(atlas("grass", Some(&greens)), GAIN), (strip_prototype("sgreen", Some(&greens)).atlas, GAIN * STRIP_GAIN)]
+        {
+            // Between a blade's base and its tip of the meadow's colours, and greener than red: none of the olive palette.
+            let [r, g, b] = mean(atlas);
+            assert!(
+                g > 60. * MATERIAL_TIP * MATERIAL_BASE && g < 90. && g > r * 1.5 && b < 25.,
+                "{scale}: {r} {g} {b}"
+            );
+        }
+        assert_eq!(atlas("grass", Some(&[])), atlas("grass", None));
     }
 
     #[test]
@@ -497,7 +554,8 @@ mod tests {
         let open = |_: f64, _: f64| false;
         let blocked = |_: f64, n: f64| n < 0.;
         let clear = |_: f64, n: f64| n.abs() - 3.;
-        let cx = Context { ground: &ground, blocked: &blocked, clear: &clear, rough: &open, mown: &open };
+        let cx =
+            Context { ground: &ground, blocked: &blocked, clear: &clear, rough: &open, mown: &open, shaded: &open };
         let tufts = place(&stations, &cx);
         assert!(tufts.len() > 20, "{}", tufts.len());
         for t in &tufts {
@@ -525,7 +583,7 @@ mod tests {
         let ground = |_: f64, _: f64| Some(0.);
         let open = |_: f64, _: f64| false;
         let clear = |_: f64, n: f64| n.abs() - 3.;
-        let cx = Context { ground: &ground, blocked: &open, clear: &clear, rough: &open, mown: &open };
+        let cx = Context { ground: &ground, blocked: &open, clear: &clear, rough: &open, mown: &open, shaded: &open };
         let strips = strips(&stations, &cx);
         assert!(strips.len() > 100, "{}", strips.len());
         for s in &strips {
@@ -537,7 +595,7 @@ mod tests {
         }
         // One card, two triangles, along the road.
         let placed = strip_placed(&strips[0]);
-        let proto = strip_prototype(placed.model);
+        let proto = strip_prototype(placed.model, None);
         let tris = rbr_btb_writer::trees::card_triangles(&placed, &proto);
         assert_eq!(tris.len(), 2);
     }
