@@ -33,6 +33,7 @@ impl App {
                 fov: &mut fov,
                 size,
                 format,
+                editor: self.edit.as_mut(),
             };
             let done = serve::handle(&mut target, &mut hosted.state, &request.command);
             self.fov = fov;

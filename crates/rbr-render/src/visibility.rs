@@ -43,6 +43,12 @@ pub fn beyond_reach(view_projection: Mat4, center: Vec3, half_extent: Vec3) -> b
     (forward.dot(center) + depth.w - forward.abs().dot(half_extent)) / length > DRAW_REACH
 }
 
+/// Whether the cell `center` +- `half_extent` lies wholly beyond [`DRAW_REACH`] past `eye` along `forward` (the
+/// orthographic shot's, [`crate::renderer::FrameView::eye`]).
+pub fn beyond_point(eye: Vec3, forward: Vec3, center: Vec3, half_extent: Vec3) -> bool {
+    (forward.dot(center - eye) - forward.abs().dot(half_extent)) / forward.length() > DRAW_REACH
+}
+
 /// How near the car's reflection cube's centre a cell's box must come for the cube to draw it, metres
 /// (`0x101b42e0`, the radius 0x10069cf0 passes `HH_H24_VisFill5`).
 pub const CUBE_REACH: f32 = 10.0;

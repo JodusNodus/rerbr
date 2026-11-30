@@ -7,7 +7,6 @@ use super::shadows::{
     SHADOW_MOST, SHADOW_SCALE, SHADOW_SIZE, SUN_SHADE,
 };
 use super::Renderer;
-use crate::camera;
 use crate::lights::Lamp;
 use crate::stage::{Anchor, Layer};
 use crate::sun::{self, Cascades};
@@ -314,7 +313,7 @@ impl Renderer {
         view: View,
     ) -> [FrameUniform; 3] {
         let reflect = view.with_car();
-        let eye = camera::eye(view_projection);
+        let (eye, _) = self.camera(view_projection);
         // With the physical light the game's light follows the day's (`Renderer::game_light`).
         let (lit, _) = self.game_light();
         let a = &lit;

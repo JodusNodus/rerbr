@@ -20,10 +20,24 @@ impl App {
                 edit.pointer_left();
             }
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
-                edit.left_button(*state == ElementState::Pressed);
+                let pressed = *state == ElementState::Pressed;
+                if pressed && edit.map_mode() {
+                    edit.map_click();
+                } else {
+                    edit.left_button(pressed);
+                }
             }
             WindowEvent::MouseInput { state, button: MouseButton::Right, .. } => {
-                self.looking = *state == ElementState::Pressed;
+                if edit.map_mode() {
+                    edit.map_pan_hold(*state == ElementState::Pressed);
+                } else {
+                    self.looking = *state == ElementState::Pressed;
+                }
+            }
+            WindowEvent::MouseInput { state, button: MouseButton::Middle, .. } => {
+                if edit.map_mode() {
+                    edit.map_pan_hold(*state == ElementState::Pressed);
+                }
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {

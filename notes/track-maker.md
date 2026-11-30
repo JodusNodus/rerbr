@@ -711,6 +711,23 @@ off at those spots, the lens and ray cast about 1-2 m.
 `video-compare.py` sheets at every 50 m into `spa-chevron/segments/<from>-<to>[-label]/rNNNNN.png` (named by route metres; the labels on the sheets show the piece's driveline
 s), prints the edits and warning lines. 0.6 km: build 30 s, 14 sheets 10 s. Edits live in `rerbr-tracks`, never in git.
 
+### Editor map (top-down, 2026-11-30, `track-maker/editor-map`)
+
+`--objects FILE` extends the placement dump (`authoring::write_objects`) to everything the build placed, after every filter, edit and clearing: trees and
+shrubs (source class, species or model, height, crown), hedge plants (hedge, role), buildings (footprint, id), fences/walls/rails as polylines with kind,
+props (kind, yaw), poles, verge strips and tufts. Old keys unchanged (`labels`, `locate --what` still read them). Without the flag the build is
+byte-identical; with it only `tm-build.json` gains the dump key and `objects.json` is written: `proof.py TM_mapbase TM_mapnew` (5.0-5.3 km, base without the
+flag) PROOF PASS, collision and driveline identical, drawn triangles 1184294 = 1184294. Dump size 13-18 MB/km (5.1 MB for the 5.0-5.3 km piece with 80k plants, 5.3 MB for 5.4-5.7). The dump rides inside the build (collection plus one JSON write, no separate step); an isolated with/without timing was not taken (a 5.4-5.7 km timing build was killed when the full-stage build started; TM_maptime is incomplete).
+The viewer shows it top-down (`viewer STAGE/track-1_M --edit FILE`, M toggles, or `serve` `map`): the stage rendered straight down with an exact
+orthographic projection (north up) plus vector layers (driveline with s ticks, buildings with OSM ids, trees/shrubs by kind, hedges, fences/walls/rails,
+props, poles, verge off by default, edits always on), north arrow, scale bar and cursor readout (e, n, s, lateral, nearest object). Every edit tool works
+in plan on the same `Doc` (props face along the road); double-click flies the 3D camera there looking along the road; right/middle-drag pans, wheel zooms
+about the cursor, Esc leaves. Agents get the same over the socket (`scripts/track-maker/editor.py`): `map` (PNG + JSON sidecar with the pixel transform),
+`objects` (edits-format addressing: class plus e, n), `edit` (add/move/set/remove/undo/redo/save through the `Doc`), `where` (s to e, n and back).
+Renderer hook (allowed by the brief): `Renderer` carries one optional eye and forward, set only by the new `render_offscreen_ortho`; the single `Renderer::camera` accessor falls back to the view-projection's camera everywhere else, so the perspective path is unchanged — a noon clear-sky road-level shot of TM_mapbase is pixel-identical under the staging viewer and this one (rbr-render lib tests pass). Map PNGs: /tmp/mapwork (village 3950,
+fields 5150, woods 9600, default and all layers; session-before/after.png: a removal disc added, mapped, undone over the socket). Unverified: the window
+map mode's look in a real window (headless only so far); verge-layer cost on huge spans.
+
 ### Authoring 2: one distance, labels, new edit kinds, several edits files (2026-11-27)
 
 - One distance = the driveline's `s` of the full stage (`driveline.ini`, index x 2.5). The route polyline's metres (`--route`, the file's line cleaned and smoothed every metre) fall short of it:
