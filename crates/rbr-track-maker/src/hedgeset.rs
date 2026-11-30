@@ -157,6 +157,11 @@ const OVERLAP_JITTER: f64 = 0.06;
 /// How far (share of its height) a row's top wanders along it over about 9 m, and the share of sections left out as gaps.
 const WANDER: f64 = 0.12;
 const GAP_SHARE: f64 = 0.025;
+/// A field hedge has more gaps (gateways, dead stretches), its height swings by [`FIELD_RAGGED`] along the row and may
+/// fall to [`FIELD_MIN_SIZE`] of a section.
+const FIELD_GAP_SHARE: f64 = 0.07;
+const FIELD_RAGGED: f64 = 0.3;
+const FIELD_MIN_SIZE: f64 = 0.55;
 
 /// What an overgrown (field) row is laid as when the field hedge has photographed leaves.
 const OVERGROWN: Species = Species::ClipField;
@@ -755,7 +760,9 @@ impl HedgeSet {
             let step = if remaining < section.length * 1.5 { remaining } else { section.length };
             let (centre, heading) = at(s + step / 2.);
             // An occasional gap (a gateway, a dead stretch): a section left out, never at either end of the row.
-            let gap = s > 0. && remaining > step * 1.5 && crate::wear::hash(bits, 7000 + index) < GAP_SHARE;
+            let field = matches!(section.species, Species::ClipField | Species::ClipFieldWild);
+            let gap_share = if field { FIELD_GAP_SHARE } else { GAP_SHARE };
+            let gap = s > 0. && remaining > step * 1.5 && crate::wear::hash(bits, 7000 + index) < gap_share;
             if gap {
                 s += step;
                 index += 1;
@@ -777,10 +784,17 @@ impl HedgeSet {
                     1.
                 };
                 let wander = 1. + calm * WANDER * (crate::wear::noise(bits, (s + step / 2.) / 9.) * 2. - 1.);
+                // A field hedge is ragged: cut or grazed low in one stretch, left tall in the next.
+                let ragged = if field {
+                    1. + FIELD_RAGGED * (crate::wear::noise(bits ^ 0x5bd1, (s + step / 2.) / 6.) * 2. - 1.)
+                } else {
+                    1.
+                };
                 let size = (height_at(s + step / 2.) / section.height
                     * wander
+                    * ragged
                     * (1. + calm * OVERLAP_JITTER * (own - 0.5) * 2.))
-                    .clamp(MIN_SIZE, MAX_SIZE);
+                    .clamp(if field { FIELD_MIN_SIZE } else { MIN_SIZE }, MAX_SIZE);
                 // ... and stands a few centimetres in or out of the line, so the front is not one plane.
                 let off = STAGGER * (((hash(centre[1], centre[0]) >> 24) & 0xFFFF) as f64 / 65_536. - 0.5) * 2.;
                 let position = [centre[0] - heading.sin() * off, centre[1] + heading.cos() * off, z];

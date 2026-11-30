@@ -53,9 +53,11 @@ impl Shape {
         let (a, b) = (ramp(along, self.caps.0), ramp(self.length - along, self.caps.1));
         let e = a.min(b);
         let e = e * e * (3. - 2. * e) * (1. + 0.2 * self.shag);
+        // A shaggy hedge's top swings further than a clipped one's.
+        let rough = 1. + 1.2 * self.shag;
         let w = |period: f32, p: f32| (along * std::f32::consts::TAU / period + self.phase[p as usize]).sin();
         (
-            1. + e * (0.07 * w(1.2, 0.) + 0.05 * w(2.1, 1.) + 0.035 * w(3.3, 2.)),
+            1. + e * rough * (0.07 * w(1.2, 0.) + 0.05 * w(2.1, 1.) + 0.035 * w(3.3, 2.)),
             1. + e * (0.10 * w(1.6, 3.) + 0.06 * w(0.9, 4.)),
             e * 0.06 * w(2.6, 5.),
         )

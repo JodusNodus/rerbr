@@ -78,9 +78,9 @@ pub const HORNBEAM: Hedge = Hedge {
 /// A Condroz field hedge in November (hawthorn, hornbeam, hazel, some beech): olive leaf with a third of it turned brown,
 /// thin in places, bare twigs over the top.
 pub const FIELD: Hedge = Hedge {
-    leaf: [40., 41., 19.],
+    leaf: [50., 50., 24.],
     tone: 0.25,
-    accent: [50., 36., 17.],
+    accent: [58., 42., 20.],
     accent_share: 0.25,
     size: 0.0072,
     stretch: 1.6,
