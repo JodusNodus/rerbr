@@ -5,22 +5,26 @@ use rbr_btb_writer::trees::SourcePart;
 use std::collections::HashMap;
 
 /// Bump when [`root_flare`] changes (the cached models carry it in their stamp).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The flare reaches this many trunk radii up (clamped to [`ZONE_MIN`], [`ZONE_MAX`] m); buttresses reach 1.4 times that.
-const ZONE_RADII: f64 = 3.5;
-const ZONE_MIN: f64 = 0.9;
-const ZONE_MAX: f64 = 1.6;
+const ZONE_RADII: f64 = 4.;
+/// ... and at least this share of the tree's height: the foot sink (up to 12 % of it) buries the zone's lower part.
+const ZONE_SHARE: f64 = 0.16;
+const ZONE_MIN: f64 = 1.0;
+const ZONE_MAX: f64 = 2.4;
 /// The foot sink buries the lowest ~0.3 m of a trunk, so the zone starts higher than the ground shows.
 /// The trunk's radius gain at the very base (lobes scale it down between buttresses).
-const GAIN: f64 = 1.3;
+const GAIN: f64 = 0.9;
 const LOBES: usize = 5;
 /// Edges longer than this (m) inside the zone are split.
 const EDGE: f64 = 0.2;
-const ROUNDS: usize = 3;
+const ROUNDS: usize = 4;
 /// A model whose base already spreads this far past the trunk keeps its own roots.
 const FLARED: f32 = 1.3;
 /// A base narrower than this share of the trunk's radius is a taper to be filled out.
 const TAPERED: f32 = 0.85;
+/// A taper is filled out only this far (m) above the lowest vertex.
+const HELD_TOP: f64 = 0.8;
 /// Vertices further out than this many trunk radii (twigs, roots, branches) are left alone.
 const REACH: f32 = 1.3;
 const VERTEX_LIMIT: usize = 60_000;
@@ -61,7 +65,7 @@ impl Flare {
         if y >= top {
             return 1.;
         }
-        1. + GAIN * (0.3 + 0.7 * self.lobe(a)) * (1. - y / top).powf(2.2)
+        1. + GAIN * (0.3 + 0.7 * self.lobe(a)) * (1. - y / top).powf(1.5)
     }
 }
 
@@ -120,7 +124,7 @@ pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &d
     // A trunk that tapers to a point or a cap at the ground (low-poly birches) is first held to its full radius.
     let tapered = base.is_none_or(|b| b < TAPERED * trunk);
     let flare = Flare {
-        zone: (ZONE_RADII * f64::from(trunk)).clamp(ZONE_MIN, ZONE_MAX),
+        zone: (ZONE_RADII * f64::from(trunk)).max(ZONE_SHARE * height).clamp(ZONE_MIN, ZONE_MAX),
         phase: f64::from(trunk * 977.).fract() * std::f64::consts::TAU,
     };
     let reach = REACH * trunk;
@@ -137,7 +141,7 @@ pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &d
             }
             let a = f64::from(p[2] - centre[1]).atan2(f64::from(p[0] - centre[0]));
             let f = flare.factor(y, a);
-            let held = if tapered { f64::from((trunk / r).max(1.)) } else { 1. };
+            let held = if tapered && y < HELD_TOP { f64::from((trunk / r).max(1.)) } else { 1. };
             // The outline's slope going down tilts the normal up.
             let slope = (flare.factor(y, a) - flare.factor(y + 0.05, a)) * f64::from(r) / 0.05;
             let h = n[0].hypot(n[2]);
