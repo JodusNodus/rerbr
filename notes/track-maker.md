@@ -52,6 +52,16 @@ created), a third front end on `rbr-btb-writer` beside `rbr-ac-tracks` and `rbr-
 `out/` (the BTB folder via `stage::publish`). Same sources plus overrides always give the same stage. Agents edit
 `overrides/` only, never `out/`.
 
+## Generator or stage data (2026-11-30, user)
+
+Every change decides where it belongs. Generator (code, rules, parameters): the fix would be right on another Spa stage
+unattended, follows from data available everywhere (LiDAR, PICC, OSM, ortho) and is measured over many spots (woods verge
+strip, hedgerow shapes, litter near roads). Stage data (the stage's edits and bake files, each entry with a reason and its
+evidence): the input data is wrong or missing at that place (survey older than the video, a LiDAR clearing where the
+video has a wood) or a one-off fact only the video shows. No place special cases in code (no s ranges or coordinates).
+Grey zone: a general hook in the generator, the stage supplies the data. A kind of stage edit that keeps recurring is a
+candidate for a generator rule that detects it.
+
 ## A new stage (2026-11-27)
 
 A stage is a folder (Chevron: `~/rerbr-tracks/spa-chevron`, local data) with `stage.json` at its root: name (`TM_...`), title, route
