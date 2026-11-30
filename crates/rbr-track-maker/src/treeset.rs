@@ -653,7 +653,7 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 14;
+const SHRUB_VERSION: u32 = 15;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
@@ -687,7 +687,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 11;
+const TS_COMPOSE: u32 = 12;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -745,33 +745,67 @@ struct Look {
     block: bool,
     /// A procedural trimmed hedge ([`hedgeleaf`]): the card's picture is drawn, not composed from the views.
     trimmed: Option<crate::hedgeleaf::Hedge>,
+    /// Organic clump ([`organic`]): the most a copy leans (radians) and shifts across the card (share of the half width),
+    /// how deep the silhouette's bites go (share of the card) and the share of holes; 0 keeps the dome's clean outline.
+    lean: f32,
+    spread: f32,
+    ragged: f32,
+    holes: f32,
 }
 
-const BOX: Look = Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: TWIGS, tint: [1.; 3], block: false, trimmed: None };
+const BOX: Look = Look {
+    jitter: 0.,
+    size: 0.,
+    gaps: 0.,
+    low_gaps: 0.,
+    twigs: TWIGS,
+    tint: [1.; 3],
+    block: false,
+    trimmed: None,
+    lean: 0.,
+    spread: 0.,
+    ragged: 0.,
+    holes: 0.,
+};
 /// A fern clump: the hedge box's shape without its bare twigs.
 const FERN_LOOK: Look = Look { twigs: 0, ..BOX };
 /// The tree-set's fern clump: ragged and gappy like the shaggy hedges (the showcase fern's dense views otherwise bake
 /// a flat-topped wall), still without twigs. Only the tree-set path uses it.
-const TS_FERN_LOOK: Look =
-    Look { jitter: 0.16, size: 0.3, gaps: 0.15, low_gaps: 0., twigs: 0, tint: [1.; 3], block: false, trimmed: None };
+const TS_FERN_LOOK: Look = Look { jitter: 0.16, size: 0.3, gaps: 0.15, twigs: 0, ..BOX };
 /// The tree-set's bracken litter: the same ragged clump with the hedge's bare twigs. Only the tree-set path uses it.
 const TS_BRACKEN_LOOK: Look = Look { twigs: 45, ..TS_FERN_LOOK };
 
 /// The shaggy hedges of November: the look and the colour (gain on each channel, luma kept) of a `#shag*` tag.
 fn shag(tag: &str) -> Option<Look> {
-    let ragged = Look { jitter: 0.16, size: 0.3, gaps: 0.12, low_gaps: 0., twigs: 45, tint: [1.; 3], block: false, trimmed: None };
+    let ragged = Look {
+        jitter: 0.16,
+        size: 0.3,
+        gaps: 0.12,
+        twigs: 9,
+        lean: SHRUB_LEAN,
+        spread: SHRUB_SPREAD,
+        ragged: SHRUB_RAGGED,
+        holes: SHRUB_HOLES,
+        ..BOX
+    };
     let (look, tint) = match tag {
-        "shag" => (ragged, [0.9, 1.05, 0.9]),
+        "shag" => (ragged, [1.05, 1.0, 0.78]),
         "shagyellow" => (ragged, [1.2, 1.15, 0.7]),
         "shagbrown" => (ragged, [1.4, 1.0, 0.75]),
-        "shagbare" => (Look { gaps: 0.35, low_gaps: 0.55, twigs: 140, ..ragged }, [1.2, 1.05, 0.75]),
-        "neat" => (
-            Look { jitter: 0., size: 0., gaps: 0., low_gaps: 0., twigs: 0, tint: [1.; 3], block: true, trimmed: None },
-            [0.8, 0.9, 0.7],
-        ),
+        "shagbare" => (Look { gaps: 0.35, low_gaps: 0.55, twigs: 40, holes: 0.12, ..ragged }, [1.2, 1.05, 0.75]),
+        "neat" => (Look { twigs: 0, block: true, ..BOX }, [0.8, 0.9, 0.7]),
         _ => {
             let species = crate::hedgeleaf::species(tag)?;
-            return Some(Look { trimmed: Some(species), block: true, tint: [1.; 3], twigs: 0, ..ragged });
+            return Some(Look {
+                trimmed: Some(species),
+                block: true,
+                twigs: 0,
+                lean: 0.,
+                spread: 0.,
+                ragged: 0.,
+                holes: 0.,
+                ..ragged
+            });
         }
     };
     // Luma of a typical leaf texel of the photo (R 0.85, G 1, B 0.5 of its green) is kept.
@@ -809,15 +843,16 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &[(f32, f32, &[f32])
                 let lift = lift + look.jitter * (unit(2.) - 0.5) * 2.;
                 let share = share * (1. + look.size * (unit(3.) - 0.5));
                 let y_foot = big as f32 * (1. - lift);
+                // A shoot leans: the copy turns about its foot and slides across the card.
+                let (turn_sin, turn_cos) = (look.lean * (unit(4.) - 0.5) * 2.).sin_cos();
+                let x_foot = big as f32 / 2. * (1. + centre + look.spread * (unit(5.) - 0.5) * 2.);
                 for y in 0..big {
-                    // Scaled about the copy's foot centre.
-                    let sy = big as f32 - (y_foot - y as f32) / share;
-                    if sy < 0. || sy >= big as f32 {
-                        continue;
-                    }
                     for x in 0..big {
-                        let sx = big as f32 / 2. + (x as f32 - big as f32 / 2. * (1. + centre)) / share;
-                        if sx < 0. || sx >= big as f32 {
+                        // Scaled about the copy's foot centre.
+                        let (dx, dy) = (x as f32 - x_foot, y as f32 - y_foot);
+                        let sy = big as f32 + (dy * turn_cos - dx * turn_sin) / share;
+                        let sx = big as f32 / 2. + (dx * turn_cos + dy * turn_sin) / share;
+                        if sx < 0. || sx >= big as f32 || sy < 0. || sy >= big as f32 {
                             continue;
                         }
                         let sx = if mirror { big - 1 - sx as usize } else { sx as usize };
@@ -853,6 +888,9 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &[(f32, f32, &[f32])
                     ];
                 }
             }
+        }
+        if look.ragged > 0. {
+            organic(&mut out, big, v, look);
         }
         if let Some(species) = &look.trimmed {
             crate::hedgeleaf::paint(&mut out, big, v, species);
@@ -893,6 +931,177 @@ fn bushy_with(views: &[Vec<[u8; 4]>], gain: [f32; 3], rows: &[(f32, f32, &[f32])
         t[..3].copy_from_slice(&mean);
     }
     ((view * cards) as u32, SHRUB_VIEW, atlas)
+}
+
+/// Leaning copies of a shrub (radians), their shift across the card, the silhouette's bites (share of the card) and holes.
+const SHRUB_LEAN: f32 = 0.35;
+const SHRUB_SPREAD: f32 = 0.18;
+const SHRUB_RAGGED: f32 = 0.05;
+const SHRUB_HOLES: f32 = 0.08;
+
+/// Smooth noise in 0..1 over `(x, y)` in cells of `cell` texels (bilinear value noise, `seed` and `v` pick the pattern).
+fn blob(x: f32, y: f32, cell: f32, seed: u64) -> f32 {
+    let (u, w) = (x / cell, y / cell);
+    let (iu, iw) = (u.floor(), w.floor());
+    let (fu, fw) = (u - iu, w - iw);
+    let at = |a: f32, b: f32| {
+        let mut z = (a as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (b as i64 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+            ^ seed.wrapping_mul(0x1656_67B1_9E37_79F9);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 40) as f32 / 16_777_216.
+    };
+    let (s, t) = (fu * fu * (3. - 2. * fu), fw * fw * (3. - 2. * fw));
+    let top = at(iu, iw) * (1. - s) + at(iu + 1., iw) * s;
+    let bottom = at(iu, iw + 1.) * (1. - s) + at(iu + 1., iw + 1.) * s;
+    top * (1. - t) + bottom * t
+}
+
+/// Fills the clear texels of `out` that no clear path from the card's border reaches (the views' pin holes, rectangles
+/// the size of a copy's leaf gaps) with the colour of the foliage to their left, dimmed: gaps are cut by [`organic`] instead.
+fn fill_enclosed(out: &mut [[u8; 4]], big: usize) {
+    let mut reached = vec![false; big * big];
+    let mut stack: Vec<usize> = (0..big)
+        .flat_map(|i| [i, (big - 1) * big + i, i * big, i * big + big - 1])
+        .filter(|&i| out[i][3] == 0)
+        .collect();
+    while let Some(i) = stack.pop() {
+        if reached[i] {
+            continue;
+        }
+        reached[i] = true;
+        let (x, y) = (i % big, i / big);
+        let near = [
+            (x > 0).then(|| i - 1),
+            (x + 1 < big).then(|| i + 1),
+            (y > 0).then(|| i - big),
+            (y + 1 < big).then(|| i + big),
+        ];
+        stack.extend(near.into_iter().flatten().filter(|&j| out[j][3] == 0 && !reached[j]));
+    }
+    for y in 0..big {
+        let mut last = None;
+        for x in 0..big {
+            let i = y * big + x;
+            if out[i][3] != 0 {
+                last = Some(out[i]);
+            } else if !reached[i] {
+                if let Some(c) = last {
+                    out[i] = [
+                        (f32::from(c[0]) * 0.8) as u8,
+                        (f32::from(c[1]) * 0.8) as u8,
+                        (f32::from(c[2]) * 0.8) as u8,
+                        255,
+                    ];
+                }
+            }
+        }
+    }
+}
+
+/// Clears every texel of `out` outside a clump of overlapping lobes (`seed` picks them): a few tall and short main masses of
+/// mixed height and lean, small satellites low at the sides and tufts on the tops, their outlines wandering with noise of
+/// two scales. The dome the views were composed in filled the card edge to edge; this is what shapes the silhouette.
+fn clump(out: &mut [[u8; 4]], big: usize, seed: u64) {
+    let b = big as f32;
+    let unit = |salt: u64, i: usize| (hash(i as f64 + seed as f64 * 17., salt as f64) >> 24 & 0xFFFF) as f32 / 65_536.;
+    // (centre x, centre y, radius x, radius y, lean: x shift per unit of height above the centre) in texels.
+    let mut lobes: Vec<(f32, f32, f32, f32, f32)> = Vec::new();
+    let main = 3 + (unit(1, 0) * 3.) as usize;
+    for i in 0..main {
+        let slot = (i as f32 + 0.5 + (unit(2, i) - 0.5) * 0.8) / main as f32;
+        let tall = unit(3, i);
+        let (rx, ry) = (b * (0.11 + 0.14 * (1. - tall * 0.6) * unit(4, i).max(0.4)), b * (0.2 + 0.32 * tall));
+        let cx = b * (0.14 + 0.72 * slot);
+        lobes.push((cx, b * 0.97 - ry * (0.75 + 0.2 * unit(5, i)), rx, ry, (unit(6, i) - 0.5) * 0.5));
+    }
+    let sides = 3 + (unit(7, 0) * 4.) as usize;
+    for i in 0..sides {
+        let r = b * (0.05 + 0.06 * unit(8, i));
+        lobes.push((b * (0.1 + 0.8 * unit(9, i)), b * 0.97 - r * (0.6 + unit(10, i)), r * 1.3, r, 0.));
+    }
+    for i in 0..main {
+        let top = lobes[i];
+        if unit(11, i) < 0.7 {
+            let r = b * (0.03 + 0.03 * unit(12, i));
+            let up = top.3 * (0.8 + 0.3 * unit(13, i));
+            lobes.push((top.0 + (unit(14, i) - 0.5) * top.2 * 1.2 + top.4 * up, top.1 - up, r, r * 1.5, top.4));
+        }
+    }
+    for y in 0..big {
+        for x in 0..big {
+            let t = &mut out[y * big + x];
+            if t[3] == 0 {
+                continue;
+            }
+            let (fx, fy) = (x as f32, y as f32);
+            let wander = 1.
+                + 0.34 * (blob(fx, fy, b * 0.045, seed + 21) - 0.5)
+                + 0.16 * (blob(fx, fy, b * 0.014, seed + 22) - 0.5);
+            let inside = lobes.iter().any(|&(cx, cy, rx, ry, lean)| {
+                let dx = fx - cx - lean * (cy - fy);
+                let dy = fy - cy;
+                (dx / rx).powi(2) + (dy / ry).powi(2) < wander * wander
+            });
+            if !inside {
+                *t = [0; 4];
+            }
+        }
+    }
+}
+
+/// Roughens a bush's composed card `out` (`big` texels square): the outline is bitten in by noise of two scales (the bite
+/// depth is the look's `ragged` share of the card), blotches inside are cut out as gaps (`holes`), and the foliage is shaded
+/// from lit tips on top to a dark foot with soft blotches, so the clump reads as shoots and leaf masses, not one smooth ball.
+fn organic(out: &mut [[u8; 4]], big: usize, v: usize, look: &Look) {
+    let seed = v as u64 + 1;
+    fill_enclosed(out, big);
+    clump(out, big, seed);
+    let copy = out.to_vec();
+    let depth = look.ragged * big as f32;
+    let opaque = |x: i32, y: i32| {
+        // Beyond the sides and the foot is the card's own edge (kept), beyond the top is clear.
+        if x < 0 || x >= big as i32 || y >= big as i32 {
+            return true;
+        }
+        y >= 0 && copy[y as usize * big + x as usize][3] != 0
+    };
+    let top = (0..big).find(|&y| copy[y * big..(y + 1) * big].iter().any(|t| t[3] != 0)).unwrap_or(0);
+    let height = (big - top).max(1) as f32;
+    for y in top..big {
+        for x in 0..big {
+            let i = y * big + x;
+            if copy[i][3] == 0 {
+                continue;
+            }
+            let (fx, fy) = (x as f32, y as f32);
+            let rel = (fy - top as f32) / height;
+            // Bites: radius from two noises (big lobes, small notches); any clear texel that near takes this one.
+            let r = depth
+                * (0.15 + 1.1 * blob(fx, fy, big as f32 * 0.09, seed) * blob(fx, fy, big as f32 * 0.03, seed + 7));
+            let bitten = (0..8).any(|k| {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4 + 0.4;
+                !opaque((fx + r * a.cos()) as i32, (fy + r * a.sin()) as i32)
+            });
+            // The lower fifth stays solid (a foot hidden in the grass), the holes are mostly in the upper two thirds.
+            let hole = look.holes > 0.
+                && rel < 0.8
+                && 0.5
+                    * (blob(fx, fy, big as f32 * 0.05, seed + 13)
+                        + blob(0.8 * fy + 0.6 * fx, 0.8 * fx - 0.6 * fy, big as f32 * 0.03, seed + 14))
+                    < look.holes * 2.4 * (0.4 + rel);
+            if (bitten && rel < 0.97) || hole {
+                out[i] = [0; 4];
+                continue;
+            }
+            // Shade: lit tips (the top rows of each lobe) down to a dark foot, blotched.
+            let k = (1.14 - 0.46 * rel.powf(1.3)) * (0.88 + 0.24 * blob(fx, fy, big as f32 * 0.06, seed + 3));
+            for c in &mut out[i][..3] {
+                *c = (f32::from(*c) * k).min(255.) as u8;
+            }
+        }
+    }
 }
 
 /// Trims `out` (`big` texels square) to the hedge's box ([`NEAT_BOX`]): texels outside are cleared and holes inside take the
@@ -1958,6 +2167,19 @@ impl Models {
         Ok(())
     }
 
+    /// The shrub models' names and card atlases (width, height, RGBA), for inspection (`examples/shrubsheet.rs`).
+    pub fn shrub_atlases(&self) -> Vec<(String, Image)> {
+        let mut out: Vec<(String, Image)> = self
+            .entries
+            .iter()
+            .filter(|e| e.kind == Kind::Shrub)
+            .filter_map(|e| self.prototypes.get(&e.cards).map(|p| (e.key.clone(), p.atlas.clone())))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.dedup_by(|a, b| a.0 == b.0);
+        out
+    }
+
     pub fn add(&mut self, kind: Kind, key: &str, p: Prototype) {
         self.add_with(kind, key, key, 0., p);
     }
@@ -2938,7 +3160,8 @@ impl TreeSet {
                 let started = std::time::Instant::now();
                 let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, false)?;
                 let grade = e.grade.unwrap_or_else(|| (set.grade)(&key, &e.tag));
-                let stamp = format!("{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE}", cache_key(&path)?, e.tag, e.up_z);
+                let stamp =
+                    format!("{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE}", cache_key(&path)?, e.tag, e.up_z);
                 // The mesh (`--near-mesh`) of a trimmed box stays cards; the rest is the source plant, lit as the atlas is.
                 let attach = |p: &mut Prototype| -> Result<(), String> {
                     if class == ShrubClass::Neat {
@@ -3882,8 +4105,12 @@ mod tests {
         // A low shrub is lifted to the minimum.
         assert!((drawn(at(&placed, low)) - 1.2).abs() < 1e-9, "{:?}", at(&placed, low));
         // An untrimmed trim only caps the height: every shrub still standing there stays under it.
-        let loose =
-            vec![Trim { polygon: square(mid, 0., (b - a) / 2. + 3.), max_height: 1.5, min_height: None, trimmed: false }];
+        let loose = vec![Trim {
+            polygon: square(mid, 0., (b - a) / 2. + 3.),
+            max_height: 1.5,
+            min_height: None,
+            trimmed: false,
+        }];
         let capped = models.place(&trees, ground, &|_, _| true, &|_| false, &|_| false, &loose);
         assert!(capped.iter().any(|q| q.model.starts_with("synthetic/shrub")));
         for q in capped
