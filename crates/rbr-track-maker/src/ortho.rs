@@ -190,6 +190,9 @@ const DARK_GREEN: (f32, f32) = (16., 0.85);
 const DARK_OTHER: (f32, f32) = (16., 0.55);
 const DARK_FLOOR: f32 = 24.;
 const BLUE: f32 = 0.9;
+/// The colour the graded ground keeps (its luminance stays): the green and straw targets above left the near and far
+/// fields 50 % more saturated than the reference's (Crequy's fields: chroma 36 at luma 98, ours 55 at 104).
+const KEEP: f32 = 0.6;
 
 fn ramp(x: f32, a: f32, b: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
@@ -373,7 +376,7 @@ fn grade(rgba: &mut [u8], near: bool) {
             let curve = |(a, b): (f32, f32)| (a + b * l).max(l.min(DARK_FLOOR));
             let target = curve(DARK_GREEN) * green + curve(DARK_OTHER) * (1. - green);
             let k = (target / l.max(1.)).min(1.);
-            (0..3).for_each(|i| out[i] *= k);
+            (0..3).for_each(|i| out[i] = (out[i] - l) * k * KEEP + l * k);
             out[2] *= BLUE;
         }
         (0..3).for_each(|k| p[k] = out[k].round().clamp(0., 255.) as u8);
@@ -448,9 +451,9 @@ mod tests {
         let mut dark = [60u8, 60, 60, 255];
         november(&mut dark);
         assert!(dark[0] < 60 && dark[0] == dark[1] && dark[2] < dark[1], "{:?}", &dark[..3]);
-        // Green grass goes darker and less blue (November pasture under overcast).
+        // Green grass goes darker and less blue (November pasture under overcast; [`KEEP`] holds its G/B near 1.5).
         let g = &px[12..15];
-        assert!(g[1] < 100 && g[1] > g[0] && f32::from(g[1]) / f32::from(g[2]) > 1.8, "{g:?}");
+        assert!(g[1] < 100 && g[1] > g[0] && f32::from(g[1]) / f32::from(g[2]) > 1.4, "{g:?}");
         // Grey-beige stubble (150/140/125) goes darker than green grass of the same luma.
         let mut stubble = [150u8, 140, 125, 255, 105, 135, 90, 255];
         november(&mut stubble);

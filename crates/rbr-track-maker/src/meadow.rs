@@ -301,7 +301,7 @@ impl Cover {
 const TINT_BIN: usize = 2;
 const TINT_RADIUS: usize = 4;
 /// How much of the ground's hue the grass takes (the renderer's `tint_mix`).
-const TINT_MIX: f32 = 0.35;
+const TINT_MIX: f32 = 0.2;
 
 /// The cover class byte of a grass texel `from` metres off the paved strip (`lawn`: of the lawn class; `wander`, 0 to 1,
 /// a slow noise): the share of fine short sward, of 254, against meadow tufts (the renderer's atlas rows): mown lawn,
@@ -349,6 +349,9 @@ const PALETTE: [[f32; 3]; 7] = [
     [104., 82., 54.],
     [78., 92., 66.],
 ];
+
+/// The colour the blades keep of the table above (luminance unchanged): the tufts read 50 % more saturated than Crequy's grass.
+const KEEP: f32 = 0.5;
 
 /// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
 /// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
@@ -661,6 +664,8 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
                 }
             }
             let rgb = if a > 0. { c.map(|v| v / a) } else { mean };
+            let grey = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+            let rgb = rgb.map(|v| grey + (v - grey) * KEEP);
             let at = ((row * CELL + y) * stride + column * CELL + x) * 4;
             out[at..at + 3].copy_from_slice(&rgb.map(|v| v.round() as u8));
             out[at + 3] = (a / (SUPER * SUPER) as f32 * 255.).round() as u8;
