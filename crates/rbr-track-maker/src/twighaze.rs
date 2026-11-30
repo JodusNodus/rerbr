@@ -24,9 +24,12 @@ const JOIN: f32 = 1.5;
 /// The short twigs forking off a branchlet: length (m) and base width (m); the tips taper to 0.3 of it.
 const TWIG: (f32, f32) = (0.2, 0.5);
 const TWIG_WIDTH: f32 = 0.028;
-/// Bark colour of the twigs when the model has none, and its darkening against the bark's mean.
-const BARK: [u8; 3] = [70, 58, 46];
-const DARKEN: f32 = 0.5;
+/// Tufts at a `twigs` of 1: fans of fine twigs sprung from a crown card's place, the haze that fills the dome.
+const TUFTS: f32 = 300.;
+/// A tuft's twigs, their length (m) and width (m).
+const TUFT_TWIGS: usize = 6;
+const TUFT_LEN: (f32, f32) = (0.6, 1.4);
+const TUFT_WIDTH: f32 = 0.035;
 
 fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -59,8 +62,19 @@ fn centroids(part: &ModelPart) -> impl Iterator<Item = V3> + '_ {
 }
 
 /// `parts` (a model's, before the leaves were thinned; `kept`: the same after) with a twig part appended: `twigs` scales the
-/// count, `thick` the widths (a reduced model's twigs read from further). `width` and `height` are the tree's metres.
-pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f64, twigs: f32, thick: f32, salt: f64) {
+/// count, `thick` the widths (a reduced model's twigs read from further), `tone` is their final colour (not graded again: red
+/// above green, so it is no leaf). `width` and `height` are the tree's metres.
+#[allow(clippy::too_many_arguments)]
+pub fn add(
+    parts: &mut Vec<ModelPart>,
+    full: &[ModelPart],
+    width: f64,
+    height: f64,
+    twigs: f32,
+    thick: f32,
+    tone: [u8; 3],
+    salt: f64,
+) {
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for p in full.iter().flat_map(|p| p.positions.iter()) {
         for k in 0..3 {
@@ -82,17 +96,8 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
     if bark_points.is_empty() || all.is_empty() {
         return;
     }
-    // The twigs' colour: the bark's mean, darker.
-    let (mut sum, mut n) = ([0f32; 3], 0f32);
-    for t in bark.iter().flat_map(|p| p.texture.2.chunks_exact(4)).filter(|t| t[3] != 0) {
-        (0..3).for_each(|k| sum[k] += f32::from(t[k]));
-        n += 1.;
-    }
-    let mut colour = if n > 0. { [0, 1, 2].map(|k| (sum[k] / n * DARKEN) as u8) } else { BARK };
-    // Not a leaf to the grade ([`crate::treeset`]'s leafy): red above green.
-    colour[1] = colour[1].min(colour[0].saturating_sub(2));
     let mut part = ModelPart {
-        texture: (TILE, TILE, [colour[0], colour[1], colour[2], 255].repeat((TILE * TILE) as usize)),
+        texture: (TILE, TILE, [tone[0], tone[1], tone[2], 255].repeat((TILE * TILE) as usize)),
         positions: Vec::new(),
         normals: Vec::new(),
         uvs: Vec::new(),
@@ -109,13 +114,16 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
     };
     let rnd = |a: f64, b: f64| ((hash(a + salt, b) >> 24) & 0xFFFF) as f32 / 65_536.;
     let count = (POLYLINES * twigs).round() as usize;
-    let mut ribbon = |a: V3, b: V3, w: f32| {
+    let mut ribbon = |a: V3, b: V3, w: f32, crossed: bool| {
         // Two crossed ribbons along a to b, tapering to half, double-sided: the renderer culls no faces.
+        if part.positions.len() + 8 > usize::from(u16::MAX) {
+            return;
+        }
         let d = unit(sub(b, a));
         let side = if d[1].abs() > 0.95 { [1., 0., 0.] } else { [0., 1., 0.] };
         let n1 = unit(cross(d, side));
         let n2 = unit(cross(d, n1));
-        for n in [n1, n2] {
+        for n in [n1, n2].into_iter().take(if crossed { 2 } else { 1 }) {
             let base = part.positions.len() as u16;
             for (p, half) in [(a, w / 2.), (b, w / 4.)] {
                 for s in [-1., 1.] {
@@ -147,7 +155,7 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
         // Joined to the bark where it is near; the crown's limbs are the model's own.
         if let Some(&bark) = bark_points.iter().min_by(|a, b| len(sub(**a, foot)).total_cmp(&len(sub(**b, foot)))) {
             if len(sub(bark, foot)) < JOIN && len(sub(bark, foot)) > 0.05 {
-                ribbon(bark, foot, BRANCHLET_WIDTH * thick);
+                ribbon(bark, foot, BRANCHLET_WIDTH * thick, true);
             }
         }
         // The curve foot -> tip, bent up and jittered, as SEGMENTS ribbons.
@@ -155,7 +163,9 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
         let at = |t: f32| {
             let bend = (std::f32::consts::PI * t).sin();
             let sway = (r(2.) - 0.5) * 2. * BEND_SIDE * reach * bend * (1. + t * (r(3.) - 0.5));
-            [0, 1, 2].map(|k| foot[k] + (tip[k] - foot[k]) * t + side[k] * sway + if k == 1 { BEND_UP * reach * bend } else { 0. })
+            [0, 1, 2].map(|k| {
+                foot[k] + (tip[k] - foot[k]) * t + side[k] * sway + if k == 1 { BEND_UP * reach * bend } else { 0. }
+            })
         };
         let mut points = vec![foot];
         let mut width = BRANCHLET_WIDTH * thick;
@@ -163,13 +173,15 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
             let t = n as f32 / SEGMENTS as f32;
             let p = at(t);
             // Never inward: a segment keeps the radial gain of the whole branchlet.
-            let q = if outward(p)[0] * out[0] + outward(p)[1] * out[1] < 0. || len(sub(p, axis)) < len(sub(*points.last().unwrap(), axis)) - 0.05 {
+            let q = if outward(p)[0] * out[0] + outward(p)[1] * out[1] < 0.
+                || len(sub(p, axis)) < len(sub(*points.last().unwrap(), axis)) - 0.05
+            {
                 let l = *points.last().unwrap();
                 [l[0] + out[0] * reach / SEGMENTS as f32, l[1] + 0.05, l[2] + out[1] * reach / SEGMENTS as f32]
             } else {
                 p
             };
-            ribbon(*points.last().unwrap(), q, width);
+            ribbon(*points.last().unwrap(), q, width, true);
             points.push(q);
             width *= 0.85;
         }
@@ -183,8 +195,28 @@ pub fn add(parts: &mut Vec<ModelPart>, full: &[ModelPart], width: f64, height: f
             let dir = unit(dir);
             let mid = [0, 1, 2].map(|k| from[k] + dir[k] * len_m * 0.5 + side[k] * (r(30. + f as f64) - 0.5) * 0.1);
             let end = [0, 1, 2].map(|k| from[k] + dir[k] * len_m + if k == 1 { 0.04 * len_m } else { 0. });
-            ribbon(from, mid, TWIG_WIDTH * thick);
-            ribbon(mid, end, TWIG_WIDTH * thick * 0.6);
+            ribbon(from, mid, TWIG_WIDTH * thick, true);
+            ribbon(mid, end, TWIG_WIDTH * thick * 0.6, true);
+        }
+    }
+    // Tufts: from the places of the crown's cards (dropped ones too), twigs out in every direction, kinked once: a dome of fine
+    // twigs through the crown's volume, no thick limb among them.
+    for i in 0..(TUFTS * twigs).round() as usize {
+        let h = hash(i as f64 + salt, 7.5);
+        let root = all[(h >> 16) as usize % all.len()];
+        let r = |k: f64| rnd(i as f64 + 5000., k);
+        let out = outward(root);
+        for j in 0..TUFT_TWIGS {
+            let q = |k: f64| r(k + 4. * j as f64);
+            let (a, b) = (q(40.) * std::f32::consts::TAU, q(41.) * 2. - 1.);
+            let flat = (1. - b * b).sqrt();
+            let dir = unit([a.cos() * flat + out[0] * 0.5, b * 0.7 + 0.2, a.sin() * flat + out[1] * 0.5]);
+            let length = TUFT_LEN.0 + (TUFT_LEN.1 - TUFT_LEN.0) * q(42.);
+            let mid = [0, 1, 2].map(|k| root[k] + dir[k] * length * 0.55);
+            let bent = unit([dir[0] + (q(43.) - 0.5) * 0.8, dir[1] + 0.15, dir[2] + (q(44.) - 0.5) * 0.8]);
+            let end = [0, 1, 2].map(|k| mid[k] + bent[k] * length * 0.45);
+            ribbon(root, mid, TUFT_WIDTH * thick, false);
+            ribbon(mid, end, TUFT_WIDTH * thick * 0.6, false);
         }
     }
     if !part.indices.is_empty() {
@@ -217,13 +249,13 @@ mod tests {
         let leaves = part([60, 120, 30, 255], true, vec![[0.8, 1., 0.], [0.9, 1., 0.1], [0.8, 0.9, 0.1]]);
         let full = vec![bark.clone(), leaves];
         let mut parts = full.clone();
-        add(&mut parts, &full, 6., 12., 1., 1., 1.);
+        add(&mut parts, &full, 6., 12., 1., 1., [100, 90, 78], 1.);
         let twigs = parts.last().unwrap();
         assert_eq!(parts.len(), 3);
         assert_eq!(twigs.texture.0, TILE);
         assert!(twigs.indices.len() > 100 && twigs.indices.iter().all(|&i| usize::from(i) < twigs.positions.len()));
         let mut bare = vec![bark.clone()];
-        add(&mut bare, &[bark], 6., 12., 1., 1., 1.);
+        add(&mut bare, &[bark], 6., 12., 1., 1., [100, 90, 78], 1.);
         assert_eq!(bare.len(), 1);
     }
 }

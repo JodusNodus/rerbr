@@ -517,7 +517,9 @@ const SMALL_CROWN: f64 = 8.;
 const TS_HALF_KEEP: f32 = 0.55;
 const TS_BARE_KEEP: f32 = 0.12;
 /// A bare crown's twig haze density against a half-leafed one's 0.6: November's bare crowns read as dense fine twigs.
-const BARE_TWIGS: f32 = 1.8;
+const BARE_TWIGS: f32 = 1.5;
+/// The twigs' colour, after the grade: a bare crown's twig dome reads mid grey-brown against the sky, not black.
+const TWIG_TONE: [u8; 3] = [90, 81, 71];
 
 /// Cell (unit-mesh space) a leaf triangle's clump is by: about a metre on a 8 m crown.
 const CLUMP: f32 = 0.25;
@@ -634,7 +636,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 14;
+const TS_COMPOSE: u32 = 18;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -3163,12 +3165,6 @@ impl TreeSet {
                 }
                 let full = (e.state != TreeState::Full && !e.cards_only).then(|| (lit.parts.clone(), lit.lod.reduced.clone()));
                 let mut p = thinned(lit, keep, twigs);
-                if let Some((near, reduced)) = full {
-                    log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
-                    let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
-                    crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., salt as f64);
-                    crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 3., salt as f64);
-                }
                 if e.state == TreeState::Bare {
                     let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
                     airy(&mut p.atlas.2, w, h, AIRY_KEEP);
@@ -3182,7 +3178,16 @@ impl TreeSet {
                 let mut p = graded_leaves_bark(p, grade, e.bark);
                 let w = p.atlas.0 as usize;
                 crown::bleed(&mut p.atlas.2, w, BLEED);
-                let p = desaturated(p, e.sat);
+                let mut p = desaturated(p, e.sat);
+                if e.state == TreeState::Bare && !e.cards_only {
+                    p = halved(p);
+                }
+                if let Some((near, reduced)) = full {
+                    log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
+                    let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
+                    crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., TWIG_TONE, salt as f64);
+                    crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 3., TWIG_TONE, salt as f64);
+                }
                 log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
                         let name = if e.variant.is_empty() { key.clone() } else { format!("{key}#{}", e.variant) };
                         Ok((name, key, crown, p))
@@ -3481,6 +3486,32 @@ fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) ->
 pub const TS_DESAT: f32 = 0.3;
 
 /// Pulls the texels of `p`'s atlas and near-model textures toward grey. Only the tree-set path uses it.
+/// `p`'s card atlas at half the side (2 x 2 boxes, colours weighted by coverage): a bare crown's cards are mostly clear, so
+/// a quarter of the texels carry them, and the atlas is a quarter of the size.
+fn halved(mut p: Prototype) -> Prototype {
+    let (w, h, rgba) = &p.atlas;
+    let (w, h) = (*w as usize, *h as usize);
+    if w < 2 || h < 2 || w % 2 != 0 || h % 2 != 0 {
+        return p;
+    }
+    let mut out = Vec::with_capacity(rgba.len() / 4);
+    for y in 0..h / 2 {
+        for x in 0..w / 2 {
+            let (mut sum, mut alpha) = ([0u32; 3], 0u32);
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let t = &rgba[((2 * y + dy) * w + 2 * x + dx) * 4..][..4];
+                (0..3).for_each(|k| sum[k] += u32::from(t[k]) * u32::from(t[3]));
+                alpha += u32::from(t[3]);
+            }
+            let a = alpha.max(1);
+            out.extend([sum[0] / a, sum[1] / a, sum[2] / a].map(|v| v as u8));
+            out.push((alpha / 4) as u8);
+        }
+    }
+    p.atlas = ((w / 2) as u32, (h / 2) as u32, out);
+    p
+}
+
 fn desaturated(mut p: Prototype, keep: f32) -> Prototype {
     let textures = std::iter::once(&mut p.atlas)
         .chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
