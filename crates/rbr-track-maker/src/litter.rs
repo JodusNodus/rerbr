@@ -54,11 +54,11 @@ pub struct Crowns {
 /// The ground at a trunk's foot is dark (roots, litter, shade): within [`BASE_INNER`] of the patch radius the pixel goes
 /// [`BASE_DARK`] of the way to [`BASE_HUE`] times its luminance, fading out at [`BASE_OUTER`] times it; the radius is
 /// [`BASE_RADIUS`] m plus [`BASE_SHARE`] of the tree's height.
-const BASE_RADIUS: f64 = 0.3;
-const BASE_SHARE: f64 = 0.02;
+const BASE_RADIUS: f64 = 0.5;
+const BASE_SHARE: f64 = 0.035;
 const BASE_INNER: f64 = 0.5;
-const BASE_OUTER: f64 = 2.2;
-const BASE_DARK: f32 = 0.6;
+const BASE_OUTER: f64 = 2.4;
+const BASE_DARK: f32 = 0.75;
 const BASE_HUE: [f32; 3] = [0.5, 0.4, 0.3];
 
 /// The trees in woods: those with more than [`NEIGHBOURS`] others within [`STAND`] metres (shrubs are not trees here).

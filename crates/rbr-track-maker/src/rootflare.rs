@@ -5,27 +5,31 @@ use rbr_btb_writer::trees::SourcePart;
 use std::collections::HashMap;
 
 /// Bump when [`root_flare`] changes (the cached models carry it in their stamp).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 3;
 /// The flare reaches this many trunk radii up (clamped to [`ZONE_MIN`], [`ZONE_MAX`] m); buttresses reach 1.4 times that.
-const ZONE_RADII: f64 = 2.5;
-const ZONE_MIN: f64 = 0.5;
-const ZONE_MAX: f64 = 1.2;
+const ZONE_RADII: f64 = 3.5;
+const ZONE_MIN: f64 = 0.9;
+const ZONE_MAX: f64 = 1.6;
+/// The foot sink buries the lowest ~0.3 m of a trunk, so the zone starts higher than the ground shows.
 /// The trunk's radius gain at the very base (lobes scale it down between buttresses).
-const GAIN: f64 = 1.1;
+const GAIN: f64 = 1.3;
 const LOBES: usize = 5;
 /// Edges longer than this (m) inside the zone are split.
 const EDGE: f64 = 0.2;
 const ROUNDS: usize = 3;
 /// A model whose base already spreads this far past the trunk keeps its own roots.
-const FLARED: f32 = 1.35;
+const FLARED: f32 = 1.3;
+/// A base narrower than this share of the trunk's radius is a taper to be filled out.
+const TAPERED: f32 = 0.85;
 /// Vertices further out than this many trunk radii (twigs, roots, branches) are left alone.
 const REACH: f32 = 1.3;
 const VERTEX_LIMIT: usize = 60_000;
 
 type V3 = [f32; 3];
 
-fn median(v: &mut [f32]) -> Option<f32> {
-    (v.len() >= 8).then(|| *v.select_nth_unstable_by(v.len() / 2, f32::total_cmp).1)
+/// The `q` quantile of `v` (at least `least` values): the trunk's own radius, low enough to skip branches.
+fn quantile(v: &mut [f32], q: f32, least: usize) -> Option<f32> {
+    (v.len() >= least).then(|| *v.select_nth_unstable_by(((v.len() - 1) as f32 * q) as usize, f32::total_cmp).1)
 }
 
 /// The radius factor at metres `y` above the base, angle `a`: 1 above the zone.
@@ -70,20 +74,51 @@ pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &d
     let side = width as f32 / (2. * across);
     let up = height as f32 / (y1 - y0).max(1e-6);
     let solid: Vec<usize> = (0..parts.len()).filter(|&i| !cut_out(&parts[i])).collect();
+    // Heights are from the lowest solid vertex: a model's lowest point can be a twig or a ground disc under the trunk.
+    let y0 = solid.iter().flat_map(|&i| parts[i].positions.iter()).fold(f32::MAX, |l, p| l.min(p[1]));
+    if y0 == f32::MAX {
+        return;
+    }
+    let low = |hi: f32| -> Vec<V3> {
+        solid
+            .iter()
+            .flat_map(|&i| parts[i].positions.iter())
+            .filter(|p| ((p[1] - y0) * up) < hi)
+            .copied()
+            .collect()
+    };
+    // The trunk's own axis: the models of a pack do not all stand on their node's origin.
+    let mut foot = low(0.5);
+    if foot.len() < 4 {
+        foot = low(1.0);
+    }
+    if foot.len() < 4 {
+        return;
+    }
+    let mid = |k: usize| {
+        let mut v: Vec<f32> = foot.iter().map(|p| p[k]).collect();
+        let at = v.len() / 2;
+        *v.select_nth_unstable_by(at, f32::total_cmp).1
+    };
+    let centre = [mid(0), mid(2)];
+    let radius = |p: &V3| (p[0] - centre[0]).hypot(p[2] - centre[1]) * side;
     let rows = |lo: f32, hi: f32| -> Vec<f32> {
         solid
             .iter()
             .flat_map(|&i| parts[i].positions.iter())
             .filter(|p| (lo..hi).contains(&((p[1] - y0) * up)))
-            .map(|p| p[0].hypot(p[2]) * side)
+            .map(radius)
             .filter(|r| *r > 0.02)
             .collect()
     };
-    let Some(trunk) = median(&mut rows(1.0, 3.0)) else { return };
-    let Some(base) = median(&mut rows(0., 0.3)) else { return };
-    if base > FLARED * trunk {
+    let trunk = quantile(&mut rows(0.4, 1.6), 0.25, 6);
+    let base = quantile(&mut rows(0.3, 0.7), 0.5, 4).or_else(|| quantile(&mut rows(0.2, 1.0), 0.5, 4));
+    let Some(trunk) = trunk else { return };
+    if base.is_some_and(|b| b > FLARED * trunk) {
         return;
     }
+    // A trunk that tapers to a point or a cap at the ground (low-poly birches) is first held to its full radius.
+    let tapered = base.is_none_or(|b| b < TAPERED * trunk);
     let flare = Flare {
         zone: (ZONE_RADII * f64::from(trunk)).clamp(ZONE_MIN, ZONE_MAX),
         phase: f64::from(trunk * 977.).fract() * std::f64::consts::TAU,
@@ -93,31 +128,33 @@ pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &d
     for &i in &solid {
         let part = &mut parts[i];
         for _ in 0..ROUNDS {
-            subdivide(part, side, up, y0, ceiling as f32, reach);
+            subdivide(part, (side, up, y0), centre, ceiling as f32, reach);
         }
         for (p, n) in part.positions.iter_mut().zip(part.normals.iter_mut()) {
-            let (r, y) = (p[0].hypot(p[2]) * side, f64::from((p[1] - y0) * up));
+            let (r, y) = (radius(p), f64::from((p[1] - y0) * up));
             if r > reach || r < 0.02 || y >= ceiling {
                 continue;
             }
-            let a = f64::from(p[2]).atan2(f64::from(p[0]));
+            let a = f64::from(p[2] - centre[1]).atan2(f64::from(p[0] - centre[0]));
             let f = flare.factor(y, a);
+            let held = if tapered { f64::from((trunk / r).max(1.)) } else { 1. };
             // The outline's slope going down tilts the normal up.
             let slope = (flare.factor(y, a) - flare.factor(y + 0.05, a)) * f64::from(r) / 0.05;
             let h = n[0].hypot(n[2]);
             n[1] += slope as f32 * h;
             let len = n.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
             *n = n.map(|v| v / len);
-            p[0] *= f as f32;
-            p[2] *= f as f32;
+            let k = (f * held) as f32;
+            p[0] = centre[0] + (p[0] - centre[0]) * k;
+            p[2] = centre[1] + (p[2] - centre[1]) * k;
         }
     }
 }
 
 /// Splits the triangles' edges longer than [`EDGE`] m that start under `ceiling` m (and whose ends are within `reach`):
 /// edges decide, so neighbours stay watertight.
-fn subdivide(part: &mut SourcePart, side: f32, up: f32, y0: f32, ceiling: f32, reach: f32) {
-    let metres = |p: V3| [p[0] * side, (p[1] - y0) * up, p[2] * side];
+fn subdivide(part: &mut SourcePart, (side, up, y0): (f32, f32, f32), centre: [f32; 2], ceiling: f32, reach: f32) {
+    let metres = |p: V3| [(p[0] - centre[0]) * side, (p[1] - y0) * up, (p[2] - centre[1]) * side];
     let split = |part: &SourcePart, a: u16, b: u16| {
         let (pa, pb) = (metres(part.positions[a as usize]), metres(part.positions[b as usize]));
         let len = ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
