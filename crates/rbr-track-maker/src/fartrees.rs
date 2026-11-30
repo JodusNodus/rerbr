@@ -371,7 +371,7 @@ pub fn write(
                     distance: &|e, n| if in_ring(e, n) { distance(e, n) } else { -1. },
                     ground: &ground,
                     taken: &taken,
-                    reach: reach,
+                    reach,
                 };
                 let trees = place(&mask, own, &site);
                 let rows = if ring == 1 { lines(&mask, own, &site) } else { Default::default() };

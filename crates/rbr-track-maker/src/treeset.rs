@@ -2255,7 +2255,7 @@ impl Models {
 
     /// The rule that draws the placed tree `p` as its cards twin although it stands where it could be a mesh (`None`: it
     /// is not a tree's twin, or none of the three rules holds, i.e. it was out of the near range).
-    pub fn cards_because(&self, p: &Placed, blocks: &dyn Fn(&[[f64; 3]]) -> bool) -> Option<CardsBecause> {
+    pub fn cards_because(&self, p: &Placed, blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync)) -> Option<CardsBecause> {
         let entry = self.entries.iter().find(|e| e.cards == p.model && e.kind != Kind::Shrub)?;
         let proto = self.prototype(&entry.key)?;
         if entry.cards_only || proto.cards_only() {
@@ -2273,9 +2273,9 @@ impl Models {
     pub fn unblock<'a>(
         &'a self,
         p: &mut Placed<'a>,
-        away: &dyn Fn([f64; 2]) -> Option<[f64; 2]>,
-        ground: &dyn Fn(f64, f64) -> Option<f64>,
-        blocks: &dyn Fn(&[[f64; 3]]) -> bool,
+        away: &(dyn Fn([f64; 2]) -> Option<[f64; 2]> + Sync),
+        ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync),
     ) -> bool {
         if self.cards_because(p, blocks) != Some(CardsBecause::Blocked) {
             return false;

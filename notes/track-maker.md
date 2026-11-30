@@ -839,6 +839,34 @@ Walk a stage's driveline and pin comments, so the build's owner can read them, f
 - Headless seam (tests, scripts): with `--screenshot`, `--review-pin S[@X,Y][=TEXT]` pins at line position S (the pixel X,Y of the 1280x720 view picks a ground point) and `--review-pin '#ID=TEXT'` sets a text; `--screenshot` with `--review` also paints the panel and markers.
 - Tests (`review/tests.rs`): file round trip keeping unknown fields, stepping with `s_offset` and the clamps, the camera string, the reload merge, a pin's saved entry.
 
+## Build speed (2026-11-30, branch `tooling/fast-pieces`)
+
+A piece build (`segment.sh FROM TO`) of 0.4 km took 190-300 s; it now takes 43 s (5.0-5.4) and 89 s (9.4-9.8, dense woods) with a
+warm cache, byte for byte the same stage. Every progress line starts with `[ total s +step s]` (`timing.rs`), so a build log
+shows where the time goes. Cold (empty `trees` and `fast-v2`; dem, ortho and osm kept): 189 s and 276 s.
+
+- Checker: `python3 -I scripts/track-maker/same-build.py BASE NEW` (folders or names): every file but the zips byte for byte,
+  every `Objects.zip` and `Textures.zip` member by name, size and CRC, `tm-build.json` as JSON. Run on 5.0-5.4 and 9.4-9.8,
+  warm and cold cache, against a build of the base commit: PASS in all.
+- Memo (`memo.rs`, `CACHE/fast-v2/`, one file `NAME-INPUTS-SOURCES.bin` per entry; entries of the same inputs made by other
+  sources are removed when the new one is written): the road's long textures and normal maps (10 s each, a cluster-fit DXT
+  encode; keyed by the diffuse photo's bytes, the road colour, the look's tuning, the source of `road.rs`, `roadwear.rs`,
+  `textures.rs`), the hedge prototypes (46 models and the clipped species; keyed by the model files, the entry, the source of
+  the hedge, tree-set and glTF modules). `RBR_TM_NO_MEMO=1` turns it off. The key holds the source text of the modules the
+  step runs (`include_str!`): a step that starts to use another module needs that module added to its list.
+- Parallel (rayon, results taken in the original order, so the output does not depend on the thread order): tree-set entries,
+  hedge prototypes, the near ground pictures (painting and the grass cover's votes; the cover and the texture bank are filled in
+  tile order), far-tree tiles, `place_rows` (every tree is placed alone), the near band's rule/unblock/drop pass. Cache files
+  of the tree models are written through a temporary file and a rename (two entries of one model bake at once).
+  `RAYON_NUM_THREADS` caps the threads.
+- LiDAR tiles are decoded once per process (`lidar.rs`, at most 10 kept) and the piece's tiles start decoding in the
+  background at the start of the build (not for a build touching over 8 tiles, i.e. a whole stage).
+- `segment.sh --preview` leaves out `--far-trees` and `--bank-props` (drawn only) for a quicker try.
+- Left (5.0-5.4, warm, 43 s): the tree models and tree-set entries (12 s), the near band's `place_rows` and write of the trees
+  (11 s; 9.4-9.8: 30 s), the vista and far rings, the DXT of the ground and the zip writing. A full-stage build gains the
+  hedge and texture memo (2-3 min), the parallel passes and the single decode of the LiDAR tiles each piece shares; the near
+  ground pictures and the tree passes scale with the stage, so expect roughly a third to a half off its 40 min.
+
 ## Pipeline
 
 fetch, route, profile (fit to raw ground points, not the gridded model), `remesh::build`, cover, trees and

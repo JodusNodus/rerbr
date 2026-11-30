@@ -31,3 +31,16 @@ pub fn stamped(message: &str) -> String {
 pub fn say(message: &str) {
     eprintln!("{}", stamped(message));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_carries_the_time_since_the_start_and_since_the_last_line() {
+        start();
+        let line = stamped("hello");
+        assert!(line.starts_with('[') && line.ends_with("s] hello"), "{line}");
+        assert!(line.contains(" s +"), "{line}");
+    }
+}

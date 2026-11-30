@@ -432,7 +432,8 @@ impl HedgeSet {
         let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut set = Self { sections: Vec::new(), prototypes: HashMap::new() };
         // One model's prototypes and section; the models are independent, so they are made in parallel (in list order).
-        let one = |m: &serde_json::Value| -> Result<Option<(String, Prototype, String, Prototype, Section)>, String> {
+        type Model = Option<(String, Prototype, String, Prototype, Section)>;
+        let one = |m: &serde_json::Value| -> Result<Model, String> {
             let text = |k: &str| m[k].as_str().ok_or_else(|| format!("hedges.json: model without {k}"));
             let num = |k: &str| m[k].as_f64().ok_or_else(|| format!("hedges.json: model without {k}"));
             let name = text("model")?;

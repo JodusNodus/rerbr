@@ -897,6 +897,25 @@ mod tests {
     }
 
     #[test]
+    fn a_prototype_reads_back_from_its_bytes_exactly() {
+        let parts = reduce(&tree(), 2., 10.);
+        let p = Prototype {
+            atlas: (2, 1, vec![1, 2, 3, 4, 5, 6, 7, 8]),
+            radius: 0.5,
+            low: -0.25,
+            high: 1.75,
+            width: 3.5,
+            height: 9.25,
+            span: 4.,
+            parts: parts.clone(),
+            lod: Lod { cards: 3, reduced: parts[..1].to_vec(), mesh_range: 12.5 },
+        };
+        let back = prototype_from_bytes(&prototype_to_bytes(&p)).unwrap();
+        assert_eq!(format!("{p:?}"), format!("{back:?}"));
+        assert!(prototype_from_bytes(&prototype_to_bytes(&p)[..40]).is_none());
+    }
+
+    #[test]
     fn a_tree_is_a_flat_trunk_and_foliage_quads_with_a_picture_each() {
         let parts = reduce(&tree(), 2., 10.);
         assert_eq!(parts.len(), 2);
