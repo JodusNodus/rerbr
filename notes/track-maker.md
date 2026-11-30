@@ -510,10 +510,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   grains). Overgrown rows are `ClipField` (olive `FIELD` [50,50,24], copper [58,42,20], 7 % gaps, 30 % height swing over 6 m),
   untrimmed rows of mean 1.7 m or more (`hedgeset::WILD_FROM`) are no sections but a clipped foot (`WILD_FOOT` 0.9 m) under
   tree-set broadleaf crowns on their points (`treeset::hedge_rows`): small trees 1.3x, 3-5 m every 9-17 m, standards 1.5x,
-  4.5-7 m every 20-60 m where a point is 3 m+ (5-10 m spacing cost Objects.zip +10.6 %). LiDAR gives only 1.4-2.5 m for the
-  video's 3-6 m rows at 5500 left and 6200 right, so a stage edits `overgrown` entry (`{polygon, height?: [lo, hi]}`, rows with
-  most shrubs inside, untrimmed only; trimmed rows inside give a warning line) forces the same crowns path there; the dark stubs right of 5100 are `neat` by
-  `NEAT_REACH` to a farm's footprint. Privet is a generated section (`species-trees.py --hedges --hedge-species
+  4.5-7 m every 20-60 m where a point is 3 m+ (5-10 m spacing cost Objects.zip +10.6 %). Where the LiDAR has a row low that the
+  video shows tall (6200 right: 1.7-2.5 m against 3-6 m), a stage edits `overgrown` entry (`{polygon, height?: [lo, hi]}`; rows
+  with most shrubs inside, untrimmed only, trimmed ones give a warning line) forces the same crowns path; judge the evidence on a
+  `video-match.py pair` (5500 left looked tall on the unmatched 50 m frame, not on the matched one). The dark stubs right of 5100
+  are `neat` by `NEAT_REACH` to a farm's footprint. Privet is a generated section (`species-trees.py --hedges --hedge-species
   privet`); Chevron's `hedge_sections` is `rbr-tracks/assets/species-hedges2` (old sections plus privet).
 - Renderer facts found on hedges: a mesh's x and z span half the section length either way; the shader turns a back face's normal,
   so thin triangles need straight-up normals; v reads down the picture from row 0; the writer draws every placement's card quad,
