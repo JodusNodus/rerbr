@@ -16,7 +16,7 @@ m before the start line, stage d = s - 50) unless marked "route m": the cleaned 
   everything read from it, every asset (`~/rerbr-tracks/assets/<source>/...`, each folder with `SOURCE.json`).
 - Assets in a stage: CC0 or CC-BY only (Poly Haven, ambientCG, allowlisted Sketchfab, public-domain sign faces), no game or
   community assets. CC-BY lines from each folder's `license.txt` go to the track.ini comment and `tm-build.json` (`tree_credit`,
-  `prop_credits`). Borrowed assets (`--borrowed`) are a local-only exception, "replace before publishing".
+  `prop_credits`).
 - Credits: "Service public de Wallonie (SPW) - <dataset> (<date>)", "© OpenStreetMap contributors" (ODbL: share-alike only if
   derived data is distributed), Mapterhorn, PICC as `survey_credit`.
 - Every option is opt-in or has an `off`; absent, the build is byte-identical (`same-build.py`). Shared writer code keeps the
@@ -94,7 +94,7 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
   entries, trees within 60 m). `RBR_STAGE_DIR` picks the folder, `RBR_BUILD_ARGS` adds flags, `RBR_VC_ARGS` camera args (`--height
   7 --pitch -88` top-down); `--preview` drops `--far-trees` and `--bank-props`. 0.4 km: 43 s open, 89 s woods (warm).
 - `rbr-track-maker build --route R --from KM --to KM --cache DIR [flags]`: progress lines start `[ total s +step s]`
-  (`timing.rs`); `tm-build.json` holds sources, counts, credits, `s_offset`, `edits`, `borrowed`.
+  (`timing.rs`); `tm-build.json` holds sources, counts, credits, `s_offset`, `edits`.
 - Subcommands: `trees --route R --from KM --to KM --lidar DIR --out F.json [--shrub-reach M]` (40, 0 none); `poles ... --lidar DIR
   --out F.json [--picc DIR] [--picc-bare M]`; `picc --picc DIR --out F [--route R --to KM]` (bake JSON, `fence_runs` in `--fences`
   form); `osm-check`; `props-index --assets DIR --out DIR/props-index.json`; `labels` (`labels::project`; `label-sheet.py` draws).
@@ -153,7 +153,6 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 | `--grass-fx` (`grass_fx`, `""` for defaults) | off | GPU grass cover map and atlas |
 | `--bank-props` (`bank_props`) | off | Roots, stones, sticks, logs on woods banks |
 | `--air-saturation/-exposure/-sun-tint/-grade` (`air`) | none | `[ReRbrAir]` keys |
-| `--borrowed FILE` (`borrowed`) | off | Local-only borrowed assets |
 | `--objects FILE` | none | Dump of every placed object |
 | `--full-stage DIR` | none | A piece reads hand lists as the full build does |
 
@@ -714,10 +713,9 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   ~118); grass CSP GrassFX tinted by the ground (Comb I: sprite atlases); trees card clusters of 100-300 triangles; hedges photo
   ribbons with an alpha-cut `*_dessus` top. Targets: outlines from photo alpha, never a box or ball; a card's bottom at or under
   the ground.
-- Borrowing (`--borrowed FILE`, `borrowed.rs`, LOCAL ONLY, `~/rerbr-tracks/assets/borrowed/<source>/`, `SOURCE.json` with
-  `"borrowed": true` and "replace before publishing"; `borrow-extract.py` needs `RBR_RSF`, the AC Crequy folder and `--example
-  borrow_kn5`): `ground` slots, `grass_atlas`, `tree_roles`; `tm-build.json` `borrowed` lists uses; nothing in the repo needs a
-  borrowed file. Comb's grass atlas gives real blades, its shrub sprites read mint; Crequy `haie*` ribbons have no swap point.
+- Borrowing (dead end, removed): a local-only `--borrowed` set drew Comb I's and Crequy's ground photos, grass atlas and shrubs
+  in place of ours; Comb's grass atlas gave real blades, its shrub sprites read mint; Crequy `haie*` ribbons have no swap point.
+  What we learned is above; their assets are not ours to ship.
 
 ## Open and renderer requests
 

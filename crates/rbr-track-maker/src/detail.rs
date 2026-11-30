@@ -49,8 +49,6 @@ pub struct Pack<'a> {
     pub woods: Option<&'a Path>,
     pub surf_ground: Option<&'a Path>,
     pub surf_woods: Option<&'a Path>,
-    /// A borrowed set's slot folders ([`crate::borrowed`]), read before the surf packs; `None` without the option.
-    pub borrowed: Option<&'a Path>,
     /// `--ground-material D,K`: the ground's layers are the photos as materials (colour and height map) mixed by height
     /// over `D` and tinted by the near picture to the power `K` ([`material_texture`], `ReRbrLayerHeight`), else gains.
     pub height: Option<[f32; 2]>,
@@ -59,9 +57,6 @@ pub struct Pack<'a> {
 impl Pack<'_> {
     /// The surf pack's folder for `slot`, else the base pack's folder for `base`.
     fn pick(&self, surf: Option<&Path>, base: &Path, slot: &str, fallback: &str) -> std::path::PathBuf {
-        if let Some(b) = self.borrowed.filter(|b| b.join(slot).is_dir()) {
-            return b.join(slot);
-        }
         match surf {
             Some(s) if s.join(slot).is_dir() => s.join(slot),
             _ => base.join(fallback),
@@ -215,7 +210,7 @@ const SOFT_HIGHLIGHTS: [&str; 4] = ["stone_schist", "stone_mossy", "stone_rubble
 
 /// The detail textures from the folders under `dir`, and the woods' from `woods`.
 pub fn load(dir: &Path, woods: Option<&Path>) -> Result<Detail, String> {
-    load_pack(&Pack { ground: dir, woods, surf_ground: None, surf_woods: None, borrowed: None, height: None })
+    load_pack(&Pack { ground: dir, woods, surf_ground: None, surf_woods: None, height: None })
 }
 
 /// The detail textures from a [`Pack`]: the surf packs' photos where they hold them, else the base packs'.

@@ -20,7 +20,6 @@
 //! - `build`: one stretch of road and its ground to a BTB stage folder;
 //! - `cli`: the `rbr-track-maker` executable.
 pub mod authoring;
-pub mod borrowed;
 mod shoulder;
 pub mod labels;
 mod hedgeleaf;

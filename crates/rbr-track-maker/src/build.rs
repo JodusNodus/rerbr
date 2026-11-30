@@ -264,8 +264,6 @@ pub struct Input<'a> {
     pub surf_ground: Option<&'a Path>,
     /// The surf pack's woods photos (`leaf_litter`, `rock_schist`; needs `woods_detail`).
     pub surf_woods: Option<&'a Path>,
-    /// A borrowed set (`borrowed`, local assets, off by default): its ground slots, grass atlas and tree roles.
-    pub borrowed: Option<crate::borrowed::Use<'a>>,
     /// `--ground-material BAND,TINT` ([`detail::Pack::height`]): the near ground's layers as materials mixed by height.
     pub ground_material: Option<[f32; 2]>,
     /// `--tuft-cards DIR`: the verge tufts drawn from photographed clumps ([`crate::grass::prototype`]), square cards.
@@ -299,7 +297,6 @@ impl<'a> Input<'a> {
             woods: self.woods_detail,
             surf_ground: self.surf_ground,
             surf_woods: self.surf_woods,
-            borrowed: self.borrowed.and_then(|b| b.set.ground()),
             height: self.ground_material,
         })
     }
@@ -3553,10 +3550,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                         Some(_) => None,
                         None => Some(bank.put(meadow.tint_png()?, "png")?),
                     };
-                    let atlas = match input.borrowed.map(|b| b.set.grass_atlas()).transpose()?.flatten() {
-                        Some(borrowed) => bank.put(borrowed, "dds")?,
-                        None => bank.put(crate::meadow::atlas_with(greens), "dds")?,
-                    };
+                    let atlas = bank.put(crate::meadow::atlas_with(greens), "dds")?;
                     let local = [rect[0] - origin[0], rect[1] - origin[1], rect[2] - origin[0], rect[3] - origin[1]];
                     crate::meadow::section(&atlas, &cover, tint.as_deref(), local)
                 }
@@ -3787,20 +3781,6 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             });
         }
     }
-    if let Some(b) = input.borrowed {
-        // What this build drew from borrowed (local, to be replaced before publishing) assets.
-        let mut uses = vec![];
-        if input.ground_detail.is_some() {
-            uses.push("ground");
-        }
-        if input.grass_fx.is_some() {
-            uses.push("grass_atlas");
-        }
-        if b.trees {
-            uses.push("trees");
-        }
-        provenance["borrowed"] = serde_json::json!(b.set.used(&uses));
-    }
     ini::write_provenance(folder, BUILD_FILE, &provenance)?;
     control.say("validating BTB collision cells");
     let stats = check_cells(folder)?;
@@ -4002,7 +3982,6 @@ mod tests {
             woods_detail: None,
             surf_ground: None,
             surf_woods: None,
-            borrowed: None,
             ground_material: None,
             tuft_cards: None,
             rock: None,
