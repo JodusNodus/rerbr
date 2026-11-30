@@ -848,7 +848,17 @@ pub fn prototype_from_bytes(bytes: &[u8]) -> Option<Prototype> {
     }
     let reduced = groups.pop()?;
     let parts = groups.pop()?;
-    Some(Prototype { atlas: (w, h, rgba), radius, low, high, width, height, span, parts, lod: Lod { cards, reduced, mesh_range } })
+    Some(Prototype {
+        atlas: (w, h, rgba),
+        radius,
+        low,
+        high,
+        width,
+        height,
+        span,
+        parts,
+        lod: Lod { cards, reduced, mesh_range },
+    })
 }
 
 #[cfg(test)]

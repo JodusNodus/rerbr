@@ -447,6 +447,30 @@ pub(crate) fn route_polyline(route: &Path) -> Result<Vec<[f64; 2]>, String> {
     Ok(full.points.iter().map(|p| [p[0], p[1]]).collect())
 }
 
+/// Starts decoding, in the background, the LiDAR tiles within reach of a short `line` (a piece: eight tiles at most; a whole stage
+/// reads its tiles one after another), for the road, verge, bridge and building steps to find decoded ([`lidar::read`]).
+fn prefetch_lidar(dir: &Path, line: &Line) {
+    let (dir, points) = (dir.to_path_buf(), line.points.iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>());
+    rayon::spawn(move || {
+        use rayon::prelude::*;
+        let Ok(tiles) = laz_tiles(&dir) else { return };
+        let reach = 260.;
+        let near: Vec<_> = tiles
+            .into_iter()
+            .filter(|tile| {
+                lidar::bounds(tile).is_ok_and(|t| {
+                    points.iter().any(|p| {
+                        p[0] > t[0] - reach && p[0] < t[2] + reach && p[1] > t[1] - reach && p[1] < t[3] + reach
+                    })
+                })
+            })
+            .collect();
+        if near.len() <= 8 {
+            near.par_iter().for_each(|tile| lidar::preload(tile));
+        }
+    });
+}
+
 fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let a = parse(args)?;
     let air = air_grade(&a)?;
@@ -460,6 +484,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     // The stage keeps 50 m before the start and 40 m after the finish (`Course`); a little more so it is not cut short.
     let (lo, hi) = ((from - 60.).max(0.), (to + 50.).min(full.length()));
     let line = cut(&full, lo, hi);
+    if let Some(dir) = a.lidar.clone() {
+        prefetch_lidar(&dir, &line);
+    }
 
     // The terrain over the line's box and the modelled ground around it.
     let options = Options::new(PathBuf::new(), String::new());
@@ -609,12 +636,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let ways = osm::fetch_highways(&cache, &stage)?;
             let areas = osm::fetch_areas(&cache, &stage)?;
             let y = yards::Yards::new(&ways, &areas, &stage);
-            say!(
-                "yards: {} track and drive strips, {} areas within {} m of the road",
-                y.strips,
-                y.areas,
-                yards::REACH
-            );
+            say!("yards: {} track and drive strips, {} areas within {} m of the road", y.strips, y.areas, yards::REACH);
             if a.ground_detail.is_some() {
                 let skip: Vec<i64> = side_roads.iter().map(|r| r.way).collect();
                 tracks = tracks::select(&ways, &skip, &line);
@@ -630,11 +652,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     );
                 }
                 let metres: usize = tracks.iter().map(|t| t.points.len()).sum();
-                say!(
-                    "tracks: {} unpaved runs, {metres} m, drawn within {} m of the road",
-                    tracks.len(),
-                    tracks::REACH
-                );
+                say!("tracks: {} unpaved runs, {metres} m, drawn within {} m of the road", tracks.len(), tracks::REACH);
             }
             Some(y)
         }
@@ -829,10 +847,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 .or(a.tree_set.as_deref())
                 .map(|m| treeset::TreeSet::load(m, dir))
                 .transpose()?;
-            let mut models =
-                treeset::Models::load(dir, &cache.join("trees"), a.fab.as_deref(), tree_set, a.near_detail, a.near_mesh, &|m| {
-                    say!("{m}")
-                })?;
+            let mut models = treeset::Models::load(
+                dir,
+                &cache.join("trees"),
+                a.fab.as_deref(),
+                tree_set,
+                a.near_detail,
+                a.near_mesh,
+                &|m| say!("{m}"),
+            )?;
             if let Some(species) = &a.species {
                 let set = species::Set::load(species, &cache.join("trees"), &|m| say!("{m}"))?;
                 say!("species: {} models from {}", set.len(), species.display());
@@ -1041,9 +1064,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let p = line.points[0];
             let (s, off) = full.project(p[0], p[1], [f64::MIN, f64::MAX]).ok_or("--full-stage: no driveline")?;
             if off > 5. {
-                say!(
-                    "warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline"
-                );
+                say!("warning: --full-stage: this piece's first point is {off:.1} m from the full stage's driveline");
             }
             say!("full stage: this piece's line starts at the driveline's s {s:.1} m");
             Some(s)
@@ -1384,8 +1405,7 @@ fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
     let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
     let tiles = laz_tiles(&dir)?;
-    let trees =
-        trees::place(&tiles, &line, half, road_half, a.shrub_reach.unwrap_or(40.), None, &|m| say!("{m}"))?;
+    let trees = trees::place(&tiles, &line, half, road_half, a.shrub_reach.unwrap_or(40.), None, &|m| say!("{m}"))?;
     say!("{}", summary(&trees, &line, half));
     let json: Vec<serde_json::Value> = trees
         .iter()
