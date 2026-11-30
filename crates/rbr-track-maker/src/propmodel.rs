@@ -240,10 +240,15 @@ pub struct Models {
 }
 
 impl Models {
-    /// Reads the index file at `path` (a library's `props-index.json`).
+    /// Reads the index file at `path` (a library's `props-index.json`). A symlinked index (a pack mirroring the library
+    /// links it beside itself) resolves its models from the library it points into.
     pub fn open(path: &Path) -> Result<Self, String> {
         let index = Index::load(path)?;
-        Ok(Self::new(index, path))
+        let path = match path.is_symlink() {
+            true => std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?,
+            false => path.to_owned(),
+        };
+        Ok(Self::new(index, &path))
     }
 
     pub fn new(index: Index, index_path: &Path) -> Self {
@@ -551,6 +556,20 @@ mod tests {
     fn apex_and_right(d: &Drawn) -> ([f64; 3], [f64; 3]) {
         let t = &d.pieces[0].triangles[0];
         (t.pos[2], t.pos[0])
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_index_finds_the_models_in_the_library_it_points_into() {
+        let dir = temp_dir("linked");
+        let models = library(&dir, None, "{}", true, 1.);
+        std::fs::write(dir.join("props-index.json"), serde_json::to_string(models.index()).unwrap()).unwrap();
+        let pack = dir.join("pack");
+        std::fs::create_dir(&pack).unwrap();
+        std::os::unix::fs::symlink(dir.join("props-index.json"), pack.join("props-index.json")).unwrap();
+        // Through the link the model is baked from the library's folder, not the pack's (which has no arrow.glb).
+        assert!(Models::open(&pack.join("props-index.json")).unwrap().get("t/arrow").is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
