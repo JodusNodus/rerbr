@@ -813,6 +813,13 @@ fn layer_uv() -> bool {
 }
 
 // `ReRbrLayerHeight` (`mode.layer.z` 2): the details are materials, their height maps in the alpha.
+// Each is read again at this multiple of its tile (about 3.7 times as large) to break its repeats, and that read takes
+// this share; the materials' hue wanders by up to `LAYER_HUE` (red up, blue down: drier and fresher patches) over
+// world noise of `LAYER_HUE_METRES`.
+const LAYER_WIDE: f32 = 0.27;
+const LAYER_WIDE_SHARE: f32 = 0.5;
+const LAYER_HUE: f32 = 0.07;
+const LAYER_HUE_METRES: f32 = 17.0;
 fn layer_height() -> bool {
     return mode.layer.z > 1.5;
 }
@@ -850,12 +857,32 @@ fn layered(v: VertexOut) -> vec3<f32> {
             default: { texels[i] = textureSampleGrad(layer_detail3, texture_sampler, uv, ddx * scale, ddy * scale); }
         }
         if (layer_height()) {
+            // A second read of each material at `LAYER_WIDE` times its tile (offset off the first's lattice) breaks its
+            // repeats: its ratio to the material's mean shades the first by `LAYER_WIDE_SHARE`, and its height joins in.
+            let wide = uv * LAYER_WIDE + vec2<f32>(0.37, 0.61);
+            let gx = ddx * scale * LAYER_WIDE;
+            let gy = ddy * scale * LAYER_WIDE;
+            var far: vec4<f32>;
             switch (i) {
-                case 0u: { means[i] = textureSampleLevel(layer_detail0, texture_sampler, uv, 16.0).rgb; }
-                case 1u: { means[i] = textureSampleLevel(layer_detail1, texture_sampler, uv, 16.0).rgb; }
-                case 2u: { means[i] = textureSampleLevel(layer_detail2, texture_sampler, uv, 16.0).rgb; }
-                default: { means[i] = textureSampleLevel(layer_detail3, texture_sampler, uv, 16.0).rgb; }
+                case 0u: {
+                    means[i] = textureSampleLevel(layer_detail0, texture_sampler, uv, 16.0).rgb;
+                    far = textureSampleGrad(layer_detail0, texture_sampler, wide, gx, gy);
+                }
+                case 1u: {
+                    means[i] = textureSampleLevel(layer_detail1, texture_sampler, uv, 16.0).rgb;
+                    far = textureSampleGrad(layer_detail1, texture_sampler, wide, gx, gy);
+                }
+                case 2u: {
+                    means[i] = textureSampleLevel(layer_detail2, texture_sampler, uv, 16.0).rgb;
+                    far = textureSampleGrad(layer_detail2, texture_sampler, wide, gx, gy);
+                }
+                default: {
+                    means[i] = textureSampleLevel(layer_detail3, texture_sampler, uv, 16.0).rgb;
+                    far = textureSampleGrad(layer_detail3, texture_sampler, wide, gx, gy);
+                }
             }
+            let shade = mix(vec3<f32>(1.0), far.rgb / max(means[i], vec3<f32>(0.02)), LAYER_WIDE_SHARE);
+            texels[i] = vec4<f32>(texels[i].rgb * shade, mix(texels[i].a, far.a, LAYER_WIDE_SHARE));
         }
     }
     var weights: vec4<f32>;
@@ -891,7 +918,9 @@ fn layered(v: VertexOut) -> vec3<f32> {
             mean += means[i] * weights[i];
         }
         let tint = clamp(diffuse / max(mean, vec3<f32>(0.02)), vec3<f32>(0.25), vec3<f32>(4.0));
-        return clamp(colour * pow(tint, vec3<f32>(mode.layer.y)), vec3<f32>(0.0), vec3<f32>(1.0));
+        let wander = 2.0 * value_noise(v.world * vec3<f32>(1.0, 0.0, 1.0) / LAYER_HUE_METRES) - 1.0;
+        let hue = vec3<f32>(1.0 + LAYER_HUE * wander, 1.0, 1.0 - LAYER_HUE * wander);
+        return clamp(colour * hue * pow(tint, vec3<f32>(mode.layer.y)), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < 4u; i++) {
