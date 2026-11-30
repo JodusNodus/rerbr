@@ -3,8 +3,8 @@
 //! stand with a mix (the manifest's `"stand"` tag), a leaf-state weighting and a larch roll. Only which entry a tree takes
 //! follows the field; positions are the placements'.
 
-use crate::treeset::hash;
 use crate::trees::{Kind, TreePlacement};
+use crate::treeset::hash;
 
 /// Cell of a stand's seed (metres): stands come out 30-80 m across.
 const CELL: f64 = 55.;
