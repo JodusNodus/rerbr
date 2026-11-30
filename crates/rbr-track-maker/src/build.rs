@@ -266,6 +266,8 @@ pub struct Input<'a> {
     /// Far woods and tree lines over the vista and far ring ([`crate::fartrees`]; `--far-trees`, needs `trees`, `ground_image`
     /// and a vista): drawn only, written after the collision, so nothing else changes.
     pub far_trees: bool,
+    /// The yellow and green stands' mid layer of shrubs ([`crate::stands::understorey`]; `--tree-scatter`, needs `trees` and a tree-set): drawn only.
+    pub tree_scatter: bool,
     /// Roots, stones and fallen branches on the woods' banks ([`crate::bankprops`]; `--bank-props`, needs `trees`): drawn only.
     pub bank_props: bool,
 }
@@ -2764,7 +2766,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         control.say(&format!("hedge rows: {} sections replace {} hedge shrubs", hedge_rows.len(), replaced.len()));
         let mut scattered = 0;
         // The yellow and green stands' mid layer of shrubs and young trees (drawn only, like every placement).
-        let thinned: Vec<TreePlacement> = if models.has_tree_set() {
+        let thinned: Vec<TreePlacement> = if input.tree_scatter && models.has_tree_set() {
             let ground = input.bare.unwrap_or(input.ground);
             let scatter = crate::stands::understorey(
                 &thinned,
@@ -3964,6 +3966,7 @@ mod tests {
             place: Some([50.4, 5.75]),
             near_mesh: false,
             far_trees: false,
+            tree_scatter: false,
             bank_props: false,
         }
     }

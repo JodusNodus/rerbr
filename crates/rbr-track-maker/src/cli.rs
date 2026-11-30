@@ -19,7 +19,7 @@ Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
          [--road-source lidar|picc]
-         [--trees FILE.json --tree-models DIR [--species DIR] [--hedge-sections DIR] [--fab DIR] [--tree-set FILE] [--near-detail] [--far-trees] [--bank-props]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M] [--building-detail]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
+         [--trees FILE.json --tree-models DIR [--species DIR] [--hedge-sections DIR] [--fab DIR] [--tree-set FILE] [--near-detail] [--far-trees] [--bank-props] [--tree-scatter] [--yellow-floor]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M] [--building-detail]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -40,7 +40,7 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
 folder. --species DIR (with --trees) draws the trees from generated Ardennes species models instead (`scripts/track-maker/species-trees.py`;
-`DIR/species.json`), by LiDAR kind, height, crown and stand; shrubs are unchanged. --fab DIR (with --trees) draws the shrubs and hedges from Quixel Megascans plants downloaded from Fab (`DIR/downy_willow_*`, `boxwood_*`, `dead_shrubs_*`; Fab Standard License, local use only) instead of Poly Haven's shrub_02; the trees are unchanged. --hedge-sections DIR (with --trees, DIR/hedges.json: the generated hedge sections) lays the hedges (chains of shrubs a metre apart) as rows of 3-5 m sections along their lines instead of shrub points (opt-in). --tree-set FILE (with --trees and --tree-models DIR) draws the trees and shrubs from a JSON manifest of role -> models (each `{\"path\": FOLDER, ...}` a glTF folder under the manifest's `asset_dir`, else --tree-models DIR): the roles it names (conifer, larch, broadleaf, bare, half, poplar trees; shrub, bracken, hedge, neat, fern, bramble, scrub shrubs) replace the Poly Haven lists, the fab set and the species models for those roles, every other role keeping the current models; without it the build is unchanged. --near-detail (with --trees) draws the near tree models with the source's bark texture and denser shaded foliage quads instead of the flat-colour trunk and sparse quads (opt-in; without it the build is unchanged). --near-mesh (with --trees) draws the near tree models as the source's own decimated geometry (trunk and branches with bark, leaf cards with their cut-outs, about 20 k triangles a prototype) instead of voxel quads (opt-in; without it the build is unchanged; with both flags the mesh wins). --far-trees (with --trees, --vista and the ortho; opt-in, drawn only) scatters crossed-card trees of the existing models over the woods the vista and far ring photos show, and rows of trees along thin dark lines between fields, beyond the LiDAR trees, out to 6 km (`fartrees`: three bands of larger and sparser trees, one atlas, one object per tile); collision, driveline and pacenotes are unchanged. --bank-props (with --trees; opt-in, drawn only) lays roots, stones, fallen branches and logs on and at the foot of the roadside banks under the woods' crowns (`bankprops`: stones, branches and logs are the props library's models when it holds them, roots are generated; nothing collides). --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
+`DIR/species.json`), by LiDAR kind, height, crown and stand; shrubs are unchanged. --fab DIR (with --trees) draws the shrubs and hedges from Quixel Megascans plants downloaded from Fab (`DIR/downy_willow_*`, `boxwood_*`, `dead_shrubs_*`; Fab Standard License, local use only) instead of Poly Haven's shrub_02; the trees are unchanged. --hedge-sections DIR (with --trees, DIR/hedges.json: the generated hedge sections) lays the hedges (chains of shrubs a metre apart) as rows of 3-5 m sections along their lines instead of shrub points (opt-in). --tree-set FILE (with --trees and --tree-models DIR) draws the trees and shrubs from a JSON manifest of role -> models (each `{\"path\": FOLDER, ...}` a glTF folder under the manifest's `asset_dir`, else --tree-models DIR): the roles it names (conifer, larch, broadleaf, bare, half, poplar trees; shrub, bracken, hedge, neat, fern, bramble, scrub shrubs) replace the Poly Haven lists, the fab set and the species models for those roles, every other role keeping the current models; without it the build is unchanged. --near-detail (with --trees) draws the near tree models with the source's bark texture and denser shaded foliage quads instead of the flat-colour trunk and sparse quads (opt-in; without it the build is unchanged). --near-mesh (with --trees) draws the near tree models as the source's own decimated geometry (trunk and branches with bark, leaf cards with their cut-outs, about 20 k triangles a prototype) instead of voxel quads (opt-in; without it the build is unchanged; with both flags the mesh wins). --far-trees (with --trees, --vista and the ortho; opt-in, drawn only) scatters crossed-card trees of the existing models over the woods the vista and far ring photos show, and rows of trees along thin dark lines between fields, beyond the LiDAR trees, out to 6 km (`fartrees`: three bands of larger and sparser trees, one atlas, one object per tile); collision, driveline and pacenotes are unchanged. --tree-scatter (with --trees and --tree-set; opt-in, drawn only) adds a mid layer of shrubs and young trees (2-8 m, 3.5+ m off the paved edge, not on ground over 30 deg) under the yellow and green stands of the woods (`stands::understorey`); --yellow-floor (with --tree-set) draws those stands' plain shrubs from the manifest's shrub entries tagged `yst` (hazel) instead of the plain list. --bank-props (with --trees; opt-in, drawn only) lays roots, stones, fallen branches and logs on and at the foot of the roadside banks under the woods' crowns (`bankprops`: stones, branches and logs are the props library's models when it holds them, roots are generated; nothing collides). --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
 ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --road-look FILE (JSON by route metres: `tint`, `sections` with `gain` and `litter`, `markings` of kind edge or centre; see look.rs) makes the road a long texture (40 m before it repeats) with wheel tracks, tar patches, joints and leaf litter, a light gain per section, and paint over the marked stretches (drawn only). Its damp detail (`mouths` dirt aprons at the side-road and track mouths, `damp` dark patches, `surface` wheel-track/leaf/grain tuning, `finish` normal map and dry sheen) is drawn texture and material only. --gutters FILE (JSON `gutters`: `from`, `to` route metres, `side` left or right, `width`; see gutters.rs) draws concrete gutters beside the paved edge, flush with it, road surface in the collision, no verge paint there.
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
@@ -194,6 +194,8 @@ struct BuildArgs {
     near_mesh: bool,
     far_trees: bool,
     bank_props: bool,
+    tree_scatter: bool,
+    yellow_floor: bool,
     verge_cut: Option<String>,
     road_rough: Option<String>,
     road_edge: Option<String>,
@@ -217,6 +219,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             || flag == "--near-mesh"
             || flag == "--far-trees"
             || flag == "--bank-props"
+            || flag == "--tree-scatter"
+            || flag == "--yellow-floor"
         {
             *(if flag == "--replace" {
                 &mut a.replace
@@ -230,6 +234,10 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
                 &mut a.far_trees
             } else if flag == "--bank-props" {
                 &mut a.bank_props
+            } else if flag == "--tree-scatter" {
+                &mut a.tree_scatter
+            } else if flag == "--yellow-floor" {
+                &mut a.yellow_floor
             } else {
                 &mut a.near_mesh
             }) = true;
@@ -859,7 +867,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let tree_set = borrowed_manifest
                 .as_deref()
                 .or(a.tree_set.as_deref())
-                .map(|m| treeset::TreeSet::load(m, dir))
+                .map(|m| treeset::TreeSet::load(m, dir).map(|t| t.with_yellow_floor(a.yellow_floor)))
                 .transpose()?;
             let mut models = treeset::Models::load(
                 dir,
@@ -1232,6 +1240,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         near_mesh: a.near_mesh,
         far_trees: a.far_trees,
         bank_props: a.bank_props,
+        tree_scatter: a.tree_scatter,
     };
     let control = Control::new(|line: &str| say!("{line}"), Arc::new(AtomicBool::new(false)));
     let options = Options {

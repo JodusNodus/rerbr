@@ -2842,6 +2842,15 @@ impl TreeSet {
         Ok(set)
     }
 
+    /// Drops the plain shrubs tagged `yst` (the yellow understorey) unless `yellow_floor` (stage option `yellow_floor`,
+    /// `--yellow-floor`): they are baked and drawn only when asked for.
+    pub fn with_yellow_floor(mut self, yellow_floor: bool) -> Self {
+        if !yellow_floor {
+            self.plain.retain(|s| s.tag != "yst");
+        }
+        self
+    }
+
     /// One entry's shared fields (`path`, `node`, `grade`, `up`). Records the folder's credit.
     fn entry_head(
         &mut self,
