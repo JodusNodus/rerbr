@@ -116,11 +116,14 @@ impl Crowns {
                     let out = r * BASE_OUTER;
                     let (px0, px1) =
                         (((c[0] - out - corner[0]) / per_pixel).floor(), ((c[0] + out - corner[0]) / per_pixel).ceil());
-                    let (py0, py1) = (((top - c[1] - out) / per_pixel).floor(), ((top - c[1] + out) / per_pixel).ceil());
+                    let (py0, py1) =
+                        (((top - c[1] - out) / per_pixel).floor(), ((top - c[1] + out) / per_pixel).ceil());
                     for py in (py0.max(0.) as u32)..(py1.min(f64::from(h)).max(0.) as u32) {
                         for px in (px0.max(0.) as u32)..(px1.min(f64::from(w)).max(0.) as u32) {
-                            let (e, n) =
-                                (corner[0] + (f64::from(px) + 0.5) * per_pixel, top - (f64::from(py) + 0.5) * per_pixel);
+                            let (e, n) = (
+                                corner[0] + (f64::from(px) + 0.5) * per_pixel,
+                                top - (f64::from(py) + 0.5) * per_pixel,
+                            );
                             // An uneven edge: roots and litter do not make a disc.
                             let wobble = 0.8 + 0.4 * f64::from(noise(e, n, 0.7, 31));
                             let d = (e - c[0]).hypot(n - c[1]) / (r * wobble);

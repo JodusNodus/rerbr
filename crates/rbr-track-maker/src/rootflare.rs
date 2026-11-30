@@ -84,12 +84,7 @@ pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &d
         return;
     }
     let low = |hi: f32| -> Vec<V3> {
-        solid
-            .iter()
-            .flat_map(|&i| parts[i].positions.iter())
-            .filter(|p| ((p[1] - y0) * up) < hi)
-            .copied()
-            .collect()
+        solid.iter().flat_map(|&i| parts[i].positions.iter()).filter(|p| ((p[1] - y0) * up) < hi).copied().collect()
     };
     // The trunk's own axis: the models of a pack do not all stand on their node's origin.
     let mut foot = low(0.5);
@@ -164,10 +159,7 @@ fn subdivide(part: &mut SourcePart, (side, up, y0): (f32, f32, f32), centre: [f3
     let split = |part: &SourcePart, a: u16, b: u16| {
         let (pa, pb) = (metres(part.positions[a as usize]), metres(part.positions[b as usize]));
         let len = ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
-        len > EDGE as f32
-            && pa[1].min(pb[1]) < ceiling
-            && pa[0].hypot(pa[2]) < reach
-            && pb[0].hypot(pb[2]) < reach
+        len > EDGE as f32 && pa[1].min(pb[1]) < ceiling && pa[0].hypot(pa[2]) < reach && pb[0].hypot(pb[2]) < reach
     };
     let mut mids: HashMap<(u16, u16), u16> = HashMap::new();
     let mut out: Vec<u16> = Vec::with_capacity(part.indices.len());
@@ -230,7 +222,8 @@ mod tests {
     /// A tube of radius 0.3 m, 6 m tall, 12 sides, in a unit space of 0.6 m width (its widest point is x = 0.15).
     fn tube() -> SourcePart {
         let (sides, rings) = (12usize, 13usize);
-        let mut part = SourcePart { positions: vec![], normals: vec![], uvs: vec![], indices: vec![], albedo: None, cut: None };
+        let mut part =
+            SourcePart { positions: vec![], normals: vec![], uvs: vec![], indices: vec![], albedo: None, cut: None };
         for r in 0..rings {
             for s in 0..sides {
                 let a = std::f32::consts::TAU * s as f32 / sides as f32;
