@@ -99,10 +99,12 @@ pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &d
     if foot.len() < 4 {
         return;
     }
+    // The middle of the foot's extent (its 10th to 90th percentile: roots and twigs do not pull it).
     let mid = |k: usize| {
         let mut v: Vec<f32> = foot.iter().map(|p| p[k]).collect();
-        let at = v.len() / 2;
-        *v.select_nth_unstable_by(at, f32::total_cmp).1
+        v.sort_unstable_by(f32::total_cmp);
+        let at = |q: f32| v[((v.len() - 1) as f32 * q) as usize];
+        (at(0.1) + at(0.9)) / 2.
     };
     let centre = [mid(0), mid(2)];
     let radius = |p: &V3| (p[0] - centre[0]).hypot(p[2] - centre[1]) * side;
@@ -225,7 +227,7 @@ fn subdivide(part: &mut SourcePart, (side, up, y0): (f32, f32, f32), centre: [f3
 mod tests {
     use super::*;
 
-    /// A tube of radius 0.3 m, 6 m tall, 12 sides, in a unit space of 4 m width.
+    /// A tube of radius 0.3 m, 6 m tall, 12 sides, in a unit space of 0.6 m width (its widest point is x = 0.15).
     fn tube() -> SourcePart {
         let (sides, rings) = (12usize, 13usize);
         let mut part = SourcePart { positions: vec![], normals: vec![], uvs: vec![], indices: vec![], albedo: None, cut: None };
@@ -250,16 +252,17 @@ mod tests {
     #[test]
     fn a_pole_swells_at_its_base_and_stays_closed() {
         let mut parts = [tube()];
-        // 4 m wide, 6 m tall: unit x of 0.15 is 0.3 m.
+        // Unit x of 0.15 is 0.3 m.
         let before = parts[0].indices.len();
-        root_flare(&mut parts, 4., 6., &|_| false);
+        root_flare(&mut parts, 0.6, 6., &|_| false);
         let p = &parts[0];
         assert!(p.indices.len() > before);
         let r = |v: &V3| v[0].hypot(v[2]) * 2.;
         let base = p.positions.iter().filter(|v| v[1] < 0.01).map(r).fold(0f32, f32::max);
         assert!(base > 0.45, "{base}");
         let high = p.positions.iter().filter(|v| v[1] * 6. > 3.0).map(r).fold(0f32, f32::max);
-        assert!((high - 0.3).abs() < 1e-3, "{high}");
+        let worst = p.positions.iter().filter(|v| v[1] * 6. > 3.0).max_by(|a, b| r(a).total_cmp(&r(b)));
+        assert!((high - 0.3).abs() < 1e-3, "{high} {worst:?}");
         assert_eq!(p.positions.len(), p.normals.len());
         assert!(p.indices.iter().all(|&i| (i as usize) < p.positions.len()));
         // No degenerate triangles from the splits.
@@ -275,7 +278,7 @@ mod tests {
         }
         let before = part.positions.clone();
         let mut parts = [part];
-        root_flare(&mut parts, 4., 6., &|_| false);
+        root_flare(&mut parts, 0.6, 6., &|_| false);
         assert_eq!(parts[0].positions, before);
     }
 }
