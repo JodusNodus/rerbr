@@ -3045,9 +3045,10 @@ impl TreeSet {
             let (path, mut parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour)?;
             let vc = if e.vertex_colour { " vcol" } else { "" };
             // The broadleaves' root flares are drawn pulled in towards the trunk (see [`pinch_flare`]): its own cache key.
-            let flare = if e.kind == Kind::Broadleaf { format!(" flare{FLARE_VERSION}") } else { String::new() };
+            let flare = if e.kind == Kind::Broadleaf { format!(" flare{FLARE_VERSION}.{}", crate::rootflare::VERSION) } else { String::new() };
             if e.kind == Kind::Broadleaf {
                 pinch_flare(&mut parts, width, height);
+                crate::rootflare::root_flare(&mut parts, width, height, &|p| shared::Sampler::new(p).cut_out());
             }
             let stamp = format!("{} {:?} near{} upz{}{vc}{flare}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
             let near_stamp = near_key(&stamp, detail, mesh);
