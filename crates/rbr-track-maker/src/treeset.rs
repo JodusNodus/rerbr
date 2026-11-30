@@ -510,14 +510,16 @@ pub(crate) fn leafy(t: &[u8]) -> bool {
     t[1] >= t[0] || f32::from(max - min) > 0.4 * f32::from(max)
 }
 
-/// Trees at least this high (m) outside woods are not bare.
-const OPEN_BARE_MAX: f64 = 12.;
 /// Open broadleaves lower than this (m) are small crowns: hedgerow trees and bushes, mostly bare in November.
 const SMALL_CROWN: f64 = 8.;
 /// The leaves a tree-set half-leafed and bare entry keep, and the twigs the cards grow ([`thinned`]): the scans' own leaves
 /// hung in the air as specks around thin branches.
 const TS_HALF_KEEP: f32 = 0.55;
 const TS_BARE_KEEP: f32 = 0.12;
+/// A bare crown's twig haze density against a half-leafed one's 0.6: November's bare crowns read as dense fine twigs.
+const BARE_TWIGS: f32 = 1.5;
+/// The twigs' colour, after the grade: a bare crown's twig dome reads mid grey-brown against the sky, not black.
+const TWIG_TONE: [u8; 3] = [90, 81, 71];
 
 /// Cell (unit-mesh space) a leaf triangle's clump is by: about a metre on a 8 m crown.
 const CLUMP: f32 = 0.25;
@@ -634,7 +636,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 14;
+const TS_COMPOSE: u32 = 18;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -3152,7 +3154,7 @@ impl TreeSet {
                 let (keep, twigs) = match e.state {
                     TreeState::Full => (1., 0.),
                     TreeState::Half => (TS_HALF_KEEP, 0.6),
-                    TreeState::Bare => (TS_BARE_KEEP, 1.),
+                    TreeState::Bare => (TS_BARE_KEEP, BARE_TWIGS),
                 };
                 let light = if e.kind == Kind::Conifer { CONIFER_LIGHT } else { CROWN_LIGHT };
                 let mut lit = crowned_lit(p, e.kind == Kind::Broadleaf, light);
@@ -3163,12 +3165,6 @@ impl TreeSet {
                 }
                 let full = (e.state != TreeState::Full && !e.cards_only).then(|| (lit.parts.clone(), lit.lod.reduced.clone()));
                 let mut p = thinned(lit, keep, twigs);
-                if let Some((near, reduced)) = full {
-                    log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
-                    let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
-                    crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., salt as f64);
-                    crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 3., salt as f64);
-                }
                 if e.state == TreeState::Bare {
                     let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
                     airy(&mut p.atlas.2, w, h, AIRY_KEEP);
@@ -3182,7 +3178,16 @@ impl TreeSet {
                 let mut p = graded_leaves_bark(p, grade, e.bark);
                 let w = p.atlas.0 as usize;
                 crown::bleed(&mut p.atlas.2, w, BLEED);
-                let p = desaturated(p, e.sat);
+                let mut p = desaturated(p, e.sat);
+                if e.state == TreeState::Bare && !e.cards_only {
+                    p = halved(p);
+                }
+                if let Some((near, reduced)) = full {
+                    log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
+                    let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
+                    crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., TWIG_TONE, salt as f64);
+                    crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 3., TWIG_TONE, salt as f64);
+                }
                 log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
                         let name = if e.variant.is_empty() { key.clone() } else { format!("{key}#{}", e.variant) };
                         Ok((name, key, crown, p))
@@ -3320,25 +3325,12 @@ impl TreeSet {
         let state = if t.kind == Kind::Conifer {
             TreeState::Full
         } else {
-            // A lone dead tree among leafy fields reads wrong (s 6100, 11882): the open and the woods' first 30 m take fewer bare crowns.
-            // A tall one is never bare there: it would stand as a giant dead tree.
-            let mut weights: [u64; 3] = if wood && reach == Reach::Far {
-                [4, 2, 4]
-            } else if t.height >= OPEN_BARE_MAX {
-                [4, 3, 0]
-            } else if t.height < SMALL_CROWN {
-                // November's small roadside and hedgerow crowns are mostly bare twigs with a few leaves; the big lone
-                // trees keep the survey's shares (about half still hold their leaves).
-                [2, 3, 4]
-            } else {
-                [4, 3, 2]
-            };
-            // A stand shares its leaf state: its trees take the stand's weighting (the open's tall trees still never bare).
-            if follows {
+            // The video survey's shares: about 48 % full, 10 % half, 42 % bare, the small crowns of hedgerows and
+            // roadsides barer; a tall tree beside the road may be bare (the video's giants are).
+            let mut weights: [u64; 3] = if t.height < SMALL_CROWN { [3, 1, 6] } else { [5, 1, 4] };
+            // A stand shares its leaf state: its trees take the stand's weighting.
+            if follows && t.height >= SMALL_CROWN {
                 weights = crate::stands::MIXES[stand.mix].2;
-                if (!wood || reach != Reach::Far) && t.height >= OPEN_BARE_MAX {
-                    weights[2] = 0;
-                }
             }
             [TreeState::Full, TreeState::Half, TreeState::Bare][pick_by(hash(t.n, t.e) >> 8, &weights)]
         };
@@ -3494,6 +3486,32 @@ fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) ->
 pub const TS_DESAT: f32 = 0.3;
 
 /// Pulls the texels of `p`'s atlas and near-model textures toward grey. Only the tree-set path uses it.
+/// `p`'s card atlas at half the side (2 x 2 boxes, colours weighted by coverage): a bare crown's cards are mostly clear, so
+/// a quarter of the texels carry them, and the atlas is a quarter of the size.
+fn halved(mut p: Prototype) -> Prototype {
+    let (w, h, rgba) = &p.atlas;
+    let (w, h) = (*w as usize, *h as usize);
+    if w < 2 || h < 2 || w % 2 != 0 || h % 2 != 0 {
+        return p;
+    }
+    let mut out = Vec::with_capacity(rgba.len() / 4);
+    for y in 0..h / 2 {
+        for x in 0..w / 2 {
+            let (mut sum, mut alpha) = ([0u32; 3], 0u32);
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let t = &rgba[((2 * y + dy) * w + 2 * x + dx) * 4..][..4];
+                (0..3).for_each(|k| sum[k] += u32::from(t[k]) * u32::from(t[3]));
+                alpha += u32::from(t[3]);
+            }
+            let a = alpha.max(1);
+            out.extend([sum[0] / a, sum[1] / a, sum[2] / a].map(|v| v as u8));
+            out.push((alpha / 4) as u8);
+        }
+    }
+    p.atlas = ((w / 2) as u32, (h / 2) as u32, out);
+    p
+}
+
 fn desaturated(mut p: Prototype, keep: f32) -> Prototype {
     let textures = std::iter::once(&mut p.atlas)
         .chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
@@ -4482,11 +4500,13 @@ mod tests {
         // Deep in the woods: the stands' weights, about 45 % full and 25 % bare over many stands.
         let deep = count(Reach::Far, 18.);
         assert!(deep[0] < 170 && deep[2] > 50, "{deep:?}");
-        // Within the roadside reach: no more bare than the woods, and a tall tree is never bare.
+        // Within the roadside reach: no more bare than the woods; a tall tree is bare about as often (the survey's share).
         let side = count(Reach::Roadside, 8.);
         assert!(side[2] > 0 && side[2] <= deep[2] + 25, "{side:?} {deep:?}");
-        assert_eq!(count(Reach::Roadside, 18.)[2], 0);
-        assert_eq!(count(Reach::First, 18.)[2], 0);
+        for reach in [Reach::Roadside, Reach::First] {
+            let tall = count(reach, 18.);
+            assert!(tall[2] > 50 && tall[2] <= deep[2] + 25, "{tall:?} {deep:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -17,13 +17,14 @@ const WARP: f64 = 14.;
 /// Share (of 100) of trees that follow their stand; the rest take their own mix and state, the small variation inside.
 pub const FOLLOW: u64 = 85;
 
-/// A stand's colour mix, the manifest's `"stand"` values: (tag, weight, leaf-state weights full/half/bare).
+/// A stand's colour mix, the manifest's `"stand"` values: (tag, weight, leaf-state weights full/half/bare). Together the
+/// mixes give the survey's shares of the November broadleaves: about 48 % full, 10 % half, 42 % bare.
 pub const MIXES: [(&str, u64, [u64; 3]); 5] = [
-    ("yellow", 46, [3, 4, 3]),
-    ("rust", 6, [1, 4, 5]),
-    ("brown", 6, [1, 4, 5]),
-    ("green", 26, [2, 4, 4]),
-    ("bare", 16, [0, 2, 8]),
+    ("yellow", 46, [6, 1, 3]),
+    ("rust", 6, [4, 1, 5]),
+    ("brown", 6, [4, 1, 5]),
+    ("green", 26, [6, 1, 3]),
+    ("bare", 16, [0, 1, 9]),
 ];
 
 /// What the field says at a point.
