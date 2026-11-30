@@ -940,7 +940,7 @@ const SHRUB_RAGGED: f32 = 0.05;
 const SHRUB_HOLES: f32 = 0.08;
 
 /// Smooth noise in 0..1 over `(x, y)` in cells of `cell` texels (bilinear value noise, `seed` and `v` pick the pattern).
-fn blob(x: f32, y: f32, cell: f32, seed: u64) -> f32 {
+pub(crate) fn blob(x: f32, y: f32, cell: f32, seed: u64) -> f32 {
     let (u, w) = (x / cell, y / cell);
     let (iu, iw) = (u.floor(), w.floor());
     let (fu, fw) = (u - iu, w - iw);
@@ -3083,7 +3083,12 @@ impl TreeSet {
                 TreeState::Bare => (TS_BARE_KEEP, 1.),
             };
             let light = if e.kind == Kind::Conifer { CONIFER_LIGHT } else { CROWN_LIGHT };
-            let lit = crowned_lit(p, e.kind == Kind::Broadleaf, light);
+            let mut lit = crowned_lit(p, e.kind == Kind::Broadleaf, light);
+            if e.kind == Kind::Broadleaf {
+                let w = lit.atlas.0 as usize;
+                let seed = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 2.) % 100_000;
+                crown::clumped(&mut lit.atlas.2, w, seed, &leafy);
+            }
             let full = (e.state != TreeState::Full && !e.cards_only).then(|| (lit.parts.clone(), lit.lod.reduced.clone()));
             let mut p = thinned(lit, keep, twigs);
             if let Some((near, reduced)) = full {
@@ -3096,6 +3101,12 @@ impl TreeSet {
                 let (w, h) = (p.atlas.0 as usize, p.atlas.1 as usize);
                 airy(&mut p.atlas.2, w, h, AIRY_KEEP);
             }
+            let p = if e.kind == Kind::Broadleaf && !e.cards_only {
+                let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 1.) % 100_000;
+                crate::crownmesh::toned(p, salt, e.state == TreeState::Full)
+            } else {
+                p
+            };
             let mut p = graded_leaves(p, grade);
             let w = p.atlas.0 as usize;
             crown::bleed(&mut p.atlas.2, w, BLEED);

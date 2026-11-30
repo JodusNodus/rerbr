@@ -144,6 +144,92 @@ pub fn shade(rgba: &mut [u8], w: usize, top_gain: f32, bottom_gain: f32, inner: 
     }
 }
 
+/// Where [`clumped`] leaves the leaves out: the noise threshold inside the crown, and what the rim adds at the outline.
+const CARD_GAP: f32 = 0.2;
+const CARD_RIM_GAP: f32 = 0.13;
+/// How strongly the open air above a leaf texel lights it, and the shade of a clump's underside.
+const CARD_LIT: f32 = 0.6;
+/// A crown's clumps, gaps and lit sides, cut into a baked broadleaf view (bark texels stay). The model's leaves lie as an even
+/// sheet over the whole crown, a wall at 50 m. Value noise of three scales (`seed` picks it) lays out clumps; a leaf texel
+/// goes where the noise is under a threshold that is low inside the crown (sky shows through holes of 5-15 % of the crown's
+/// width) and high near its outline (bites, a ragged silhouette). The leaves are then lit by clump (a texel with open air
+/// above it is lit, one with leaves above and none below is its clump's underside) and the tone drifts in broad patches, value
+/// and a little hue. The mean over the covered texels is kept.
+pub fn clumped(rgba: &mut [u8], w: usize, seed: u64, leafy: &dyn Fn(&[u8]) -> bool) {
+    let h = rgba.len() / 4 / w;
+    let n = views(w, h);
+    let side = w / n;
+    let cover: Vec<f32> = rgba.chunks_exact(4).map(|t| f32::from(t[3]) / 255.).collect();
+    let density = box_mean(&cover, (w, h), (h / 24).max(3));
+    let boxes: Vec<Option<(usize, usize, usize, usize)>> =
+        (0..n).map(|v| crown(&cover, &density, w, (v * side, (v + 1) * side), h)).collect();
+    // Holes.
+    for (v, found) in boxes.iter().enumerate() {
+        let Some(&(top, bottom, left, right)) = found.as_ref() else { continue };
+        let (cw, ch) = ((right - left) as f32, (bottom - top) as f32);
+        let s = seed * 16 + v as u64;
+        let edge = box_mean(&cover, (w, h), ((cw * 0.045) as usize).max(2));
+        for y in top..bottom {
+            for x in left..right {
+                let i = y * w + x;
+                if rgba[i * 4 + 3] == 0 || !leafy(&rgba[i * 4..i * 4 + 4]) {
+                    continue;
+                }
+                let (fx, fy) = (x as f32, y as f32);
+                let c = 0.55 * crate::treeset::blob(fx, fy, cw * 0.2, s)
+                    + 0.3 * crate::treeset::blob(fx, fy, cw * 0.09, s + 1)
+                    + 0.15 * crate::treeset::blob(fx, fy, cw * 0.04, s + 2);
+                let rim = ((1. - edge[i]) * 2.).clamp(0., 1.);
+                let rel = (fy - top as f32) / ch;
+                // The foot of the crown (the trunk's top) stays whole.
+                let gap = if rel > 0.88 { 0. } else { CARD_GAP + CARD_RIM_GAP * rim };
+                if c < gap {
+                    rgba[i * 4 + 3] = 0;
+                }
+            }
+        }
+    }
+    // Light by clump.
+    let cover2: Vec<f32> = rgba.chunks_exact(4).map(|t| f32::from(t[3]) / 255.).collect();
+    let mut gain = vec![1f32; w * h];
+    for (v, found) in boxes.iter().enumerate() {
+        let Some(&(top, bottom, left, right)) = found.as_ref() else { continue };
+        let (cw, ch) = ((right - left) as f32, (bottom - top) as f32);
+        let k = ((ch * 0.05) as usize).max(2);
+        let near = box_mean(&cover2, (w, h), k);
+        let s = seed * 16 + v as u64 + 9;
+        for y in top..bottom {
+            for x in left..right {
+                let i = y * w + x;
+                if cover2[i] == 0. {
+                    continue;
+                }
+                let up = near[y.saturating_sub(k) * w + x];
+                let down = near[(y + k).min(h - 1) * w + x];
+                let lit = (1. + CARD_LIT * (down - up)).clamp(0.55, 1.5);
+                let tone = 0.82 + 0.36 * crate::treeset::blob(x as f32, y as f32, cw * 0.4, s);
+                gain[i] = lit * tone;
+            }
+        }
+    }
+    let (mut sum, mut weight) = (0f64, 0f64);
+    for (g, c) in gain.iter().zip(&cover2) {
+        sum += f64::from(g * c);
+        weight += f64::from(*c);
+    }
+    let norm = (weight / sum.max(1e-9)) as f32;
+    for (i, texel) in rgba.chunks_exact_mut(4).enumerate() {
+        if texel[3] == 0 {
+            continue;
+        }
+        let g = gain[i] * norm;
+        // Lit leaves a little warmer, shaded ones cooler.
+        let warm = (g - 1.).clamp(-0.5, 0.5) * 0.12;
+        let tint = [1. + warm, 1., 1. - warm * 1.6];
+        (0..3).for_each(|c| texel[c] = (f32::from(texel[c]) * g * tint[c]).round().min(255.) as u8);
+    }
+}
+
 /// The colour of every empty texel taken from the covered ones about it (up to `reach` texels, a pass of the eight
 /// neighbours each), so a mipmap or a stretched edge blends leaf colour with leaf colour and not with the picture's mean.
 /// Empty texels farther out keep what they have.

@@ -74,6 +74,7 @@ pub mod rock;
 pub mod route;
 pub mod clearing;
 pub mod crown;
+mod crownmesh;
 pub mod shrubs;
 pub mod signfaces;
 pub mod species;
