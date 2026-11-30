@@ -618,8 +618,13 @@ fn bark_gain(gain: [f32; 3]) -> [f32; 3] {
 const BARK_BLUE: f32 = 0.8;
 
 /// [`graded`] with the bark (the texels that are not [`leafy`]) on [`bark_gain`] instead of the leaf grade.
-pub fn graded_leaves(mut p: Prototype, gain: [f32; 3]) -> Prototype {
-    let bark = bark_gain(gain);
+pub fn graded_leaves(p: Prototype, gain: [f32; 3]) -> Prototype {
+    graded_leaves_bark(p, gain, 1.)
+}
+
+/// [`graded_leaves`] with the bark's gain times `bark_scale` (a manifest entry's `"bark"`: white birch boles read grey).
+pub fn graded_leaves_bark(mut p: Prototype, gain: [f32; 3], bark_scale: f32) -> Prototype {
+    let bark = bark_gain(gain).map(|g| g * bark_scale);
     let textures = std::iter::once(&mut p.atlas).chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
     for texel in textures.flat_map(|t| t.2.chunks_exact_mut(4)) {
         let g = if leafy(texel) { gain } else { bark };
@@ -2658,6 +2663,8 @@ struct TsTree {
     variant: String,
     /// The stand mixes the entry belongs to (`"stand": "yellow"` or `"yellow,green"`, see [`crate::stands::MIXES`]); empty: any stand.
     stand: String,
+    /// The bark's gain against the leaf grade's (default 1): `"bark": 0.6` darkens white boles.
+    bark: f32,
 }
 
 /// The gain and hue of each copy of a `"jitter": true` entry: neighbouring trees of one palette differ by a few percent.
@@ -2870,7 +2877,7 @@ impl TreeSet {
             .transpose()?
             .unwrap_or(default);
         for key in o.keys() {
-            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant", "jitter", "stand"].contains(&key.as_str()) {
+            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant", "jitter", "stand", "bark"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
@@ -2902,7 +2909,11 @@ impl TreeSet {
             Some(Some(m)) if m.split(',').all(|m| crate::stands::MIXES.iter().any(|x| x.0 == m)) => m.to_owned(),
             _ => return Err(format!("{name}: {role} {folder}: stand is not one of the stand mixes")),
         };
-        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour, variant, stand })
+        let bark = match o.get("bark") {
+            None => 1.,
+            Some(v) => v.as_f64().filter(|b| (0.2..=1.5).contains(b)).ok_or_else(|| format!("{name}: {role} {folder}: bark is not a number from 0.2 to 1.5"))? as f32,
+        };
+        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour, variant, stand, bark })
     }
 
     fn parse_shrub(
@@ -3139,7 +3150,7 @@ impl TreeSet {
                 } else {
                     p
                 };
-                let mut p = graded_leaves(p, grade);
+                let mut p = graded_leaves_bark(p, grade, e.bark);
                 let w = p.atlas.0 as usize;
                 crown::bleed(&mut p.atlas.2, w, BLEED);
                 let p = desaturated(p, e.sat);
