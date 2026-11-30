@@ -212,11 +212,11 @@ pub fn prototype(key: &str, greens: Option<&[[f32; 3]]>, cards: Option<&Path>) -
 
 /// The model `key`'s atlas from photographed clumps (`--tuft-cards DIR`): `DIR/<key>-<card>.png`, one square 8-bit
 /// RGBA side view per card ([`CARDS`], any even size of at least [`VIEW`], the clump standing on the bottom edge), box
-/// filtered to [`VIEW`] and graded channel by channel to the drawn atlas's mean colour, so the tufts keep their colour
-/// (and the meadow material's, see [`material_palette`]) and take the photo's blades. Alpha is strengthened as the drawn
-/// atlas's, the empty texels are the mean colour.
+/// filtered to [`VIEW`], graded channel by channel to [`photo_target`] and pulled toward it by [`CARD_CONTRAST`], so the
+/// tufts take the photo's blades in the ground's colours. Alpha is strengthened as the drawn atlas's, the empty texels are
+/// the mean colour.
 fn photo_atlas(dir: &Path, key: &str, greens: Option<&[[f32; 3]]>) -> Result<Image, String> {
-    let target = mean_colour(&atlas(key, greens));
+    let target = photo_target(key, greens);
     let (w, h) = (VIEW as usize * CARDS, VIEW as usize);
     let mut rgba = vec![0u8; w * h * 4];
     for card in 0..CARDS {
@@ -255,11 +255,40 @@ fn photo_atlas(dir: &Path, key: &str, greens: Option<&[[f32; 3]]>) -> Result<Ima
             p[..3].copy_from_slice(&target.map(|v| v.round() as u8));
         } else {
             for i in 0..3 {
-                p[i] = (p[i] as f32 * gain[i]).round().clamp(0., 255.) as u8;
+                let v = target[i] + CARD_CONTRAST * (p[i] as f32 * gain[i] - target[i]);
+                p[i] = v.round().clamp(0., 255.) as u8;
             }
         }
     }
     Ok((w as u32, h as u32, rgba))
+}
+
+/// How much of a photo card's own light and dark (around its mean) is kept: the clumps' deep shadows read as dark spots
+/// on the lit ground.
+const CARD_CONTRAST: f32 = 0.7;
+/// The nettles against the meadow's mean, and the straw's tint at the meadow's luma (a pale tan of the same brightness).
+const WEED_OF_MEADOW: f32 = 0.9;
+const STRAW_TINT: [f32; 3] = [1.12, 1., 0.72];
+
+/// The mean colour a photo card is graded to. With the ground's materials (`greens`, see [`material_palette`]) the tufts
+/// take the meadow material's own mean, so they blend into the ground they stand on (the drawn blades sit at about 0.7 of
+/// it, their bases darker: the photo tufts read as dark spots on the lawn): the green blades at it, the nettles a little
+/// darker, the straw a pale tan at its luma. The woods' `shade` model and every model without materials keep the drawn
+/// atlas's mean.
+fn photo_target(key: &str, greens: Option<&[[f32; 3]]>) -> [f32; 3] {
+    let meadow = greens.filter(|g| !g.is_empty()).map(|g| {
+        let sum = g.iter().fold([0f32; 3], |a, c| [a[0] + c[0], a[1] + c[1], a[2] + c[2]]);
+        sum.map(|v| v / g.len() as f32)
+    });
+    match (key, meadow) {
+        ("grass", Some(m)) => m,
+        ("weed", Some(m)) => m.map(|v| v * WEED_OF_MEADOW),
+        ("straw", Some(m)) => {
+            let luma = 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2];
+            STRAW_TINT.map(|t| t * luma)
+        }
+        _ => mean_colour(&atlas(key, greens)),
+    }
 }
 
 /// The alpha-weighted mean colour of an atlas's covered texels.
@@ -697,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_atlas_keeps_the_drawn_tufts_colour_and_clear_corners() {
+    fn a_photo_atlas_takes_the_drawn_or_the_meadows_colour_and_clear_corners() {
         let dir = std::env::temp_dir().join(format!("tuft-cards-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // A bright green clump: a solid triangle standing on the bottom edge, 512 px.
@@ -722,6 +751,15 @@ mod tests {
         for i in 0..3 {
             assert!((got[i] - want[i]).abs() < 2., "{got:?} {want:?}");
         }
+        // With the materials the green tufts take the meadow's mean colour.
+        let greens = [[40., 60., 20.], [60., 80., 30.], [80., 100., 40.]];
+        let got = mean_colour(&photo_atlas(&dir, "grass", Some(&greens)).unwrap());
+        for (i, want) in [60., 80., 30.].into_iter().enumerate() {
+            assert!((got[i] - want).abs() < 2., "{got:?}");
+        }
+        let straw = photo_target("straw", Some(&greens));
+        let luma = |c: [f32; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        assert!((luma(straw) - luma([60., 80., 30.])).abs() < 1. && straw[0] > straw[1] && straw[1] > straw[2]);
         assert!(photo_atlas(&dir, "straw", None).is_err(), "a missing card is an error");
         std::fs::remove_dir_all(&dir).unwrap();
     }

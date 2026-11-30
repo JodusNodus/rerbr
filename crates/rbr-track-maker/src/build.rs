@@ -1771,7 +1771,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let wood = |e: f64, n: f64| {
             crowns.as_ref().map_or(0., |c| f64::from(c.coverage(e, n, bank::GROW)).clamp(0., 1.))
         };
-        for (i, triangles) in shoulder::build(&ribbon_edges, &grid, &wood).into_iter().enumerate() {
+        let scale = if input.ground_material.is_some() { shoulder::WITH_GRASS } else { 1. };
+        for (i, triangles) in shoulder::build(&ribbon_edges, &grid, &wood, scale).into_iter().enumerate() {
             shoulders.entry(keys[i.min(keys.len() - 1)]).or_default().extend(triangles);
         }
         control.say(&format!(
@@ -2497,6 +2498,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ])
         });
         if let Some(meadow) = meadow.as_mut() {
+            if input.ground_material.is_some() {
+                meadow.close_sward();
+            }
             meadow.block(&verge_stations, 0.3);
         }
     }

@@ -397,6 +397,20 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   `/tmp/tuft/abc.jpg` (base, narrow, photo, photo without strips), `close-cmp.jpg`. The video's near verge is short grass with a rougher
   brown band at bank and hedge feet (5600, 6100): without strips the verge reads closer to it. The viewer's `--serve` `goto` did not move
   the headless camera (every close shot the same view), unverified why.
+- Blending the verge into the ground (2026-11-30, branch track-maker/tuft-blend; user: "the grass and such should blend nicely into the ground
+  texture, less contrast"; "that whole green space should be covered by gpu grass"). Close view at the piece 5.35-5.65's start (rendered luma,
+  lawn 86-93): photo tufts graded to the drawn atlas's mean drew 0.85 (green) and 0.45 (straw, dark red-brown) of it; with the materials they now
+  take the meadow material's mean (`grass::photo_target`: nettles x`WEED_OF_MEADOW` 0.9, straw a tan `STRAW_TINT` at its luma) and keep
+  `CARD_CONTRAST` 0.7 of their own light and dark. GPU grass with the materials: blades at `meadow::MATERIAL_RAMP` (about 0.96 of the material
+  against 0.84) and `DRY_SHARE` 0.15 (0.3 drew pale blotches): carpet median 74 -> 77, p10-p90 50-98 -> 55-97. The cover's tussock gaps
+  (`GAP`, `EDGE_GAP`: about a fifth bare in 1-4 m patches, the first metre thinner) read as bright islands of the bare material: with the
+  materials the sward closes (`Cover::close_sward`), grass on every grass texel to 0.3 m off the strip. The shoulder (`shoulder.rs`) is
+  `WITH_GRASS` 0.5 of its width with the materials (the dark soil rim read as a brown band between the asphalt and the meadow; the video's
+  grass runs up to a thin rim). Fences: posts were settled one by one to 0.3 m outside the strip from up to 2 m inside it, so a surveyed fence
+  on the fitted road (PICC's north fence at s 5315-5375 lies on the driveline, the road 2.5 m off the survey's corridor) stood in a zigzag;
+  a fence post within `FENCE_OFF` 0.5 m of the strip is now left out and the wires break there (walls and rails still settle). Note: the
+  viewer's `--enhance all` leaves out `grass` (`all,grass` draws it; shots.sh uses it). Piece 5.35-5.65 against the same piece before:
+  proof.py PASS (collision 40 353, 35 objects), fences 7 352 -> 6 552 triangles, drawn -0.07 %. Shots `/tmp/tuft/close-fg.jpg`, `drive-g.jpg`.
 - Overhead lines (`poles`, `lines`; `rbr-track-maker poles --route R --from KM --to KM --lidar DIR --out F.json`, `build --poles F.json`;
   2026-11-26): class 15 holds only the high-voltage line (Chevron: one double-circuit pylon beside the road at route 0.9 km, 3 280
   returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles
