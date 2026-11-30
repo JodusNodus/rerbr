@@ -43,6 +43,10 @@ pub enum Species {
     ClipPrivet,
     ClipConifer,
     ClipHornbeam,
+    /// A field hedge ([`crate::hedgeleaf::FIELD`]) on the same mesh, rougher: the countryside's rows.
+    ClipField,
+    /// A field hedge let grow: the same with bare twig crowns over the top (a row at least [`WILD_FROM`] m high).
+    ClipFieldWild,
 }
 
 impl Species {
@@ -61,7 +65,12 @@ impl Species {
     fn grade(self) -> [f32; 3] {
         match self {
             Self::Privet => PRIVET_GRADE,
-            Self::ClipBeech | Self::ClipPrivet | Self::ClipConifer | Self::ClipHornbeam => [1.; 3],
+            Self::ClipBeech
+            | Self::ClipPrivet
+            | Self::ClipConifer
+            | Self::ClipHornbeam
+            | Self::ClipField
+            | Self::ClipFieldWild => [1.; 3],
             // The generated leaf is yellow (hazel, beech) or tan: pulled toward the olive green of the video's hedges.
             Self::Hazel => tone(GRADE, [0.8, 1., 0.9]),
             Self::Beech => tone(GRADE, [0.62, 0.92, 0.8]),
@@ -78,7 +87,13 @@ impl Species {
             Self::Blackthorn => [2, 5, 3],
             Self::Hazel => [5, 3, 2],
             Self::Beech => [8, 2, 0],
-            Self::Privet | Self::ClipBeech | Self::ClipPrivet | Self::ClipConifer | Self::ClipHornbeam => [1, 0, 0],
+            Self::Privet
+            | Self::ClipBeech
+            | Self::ClipPrivet
+            | Self::ClipConifer
+            | Self::ClipHornbeam
+            | Self::ClipField
+            | Self::ClipFieldWild => [1, 0, 0],
         }
     }
 }
@@ -142,6 +157,13 @@ const OVERLAP_JITTER: f64 = 0.06;
 /// How far (share of its height) a row's top wanders along it over about 9 m, and the share of sections left out as gaps.
 const WANDER: f64 = 0.12;
 const GAP_SHARE: f64 = 0.025;
+
+/// What an overgrown (field) row is laid as when the field hedge has photographed leaves.
+const OVERGROWN: Species = Species::ClipField;
+/// A field row this high (m, its mean) or more is a hedge let grow ([`Species::ClipFieldWild`]), with this many bare
+/// crowns a metre.
+const WILD_FROM: f64 = 1.7;
+const WILD_CROWNS: f32 = 0.9;
 
 /// Points this close (m) belong to one hedge: a row's shrubs stand a metre to the 2 m grid apart.
 const LINK: f64 = 2.3;
@@ -359,7 +381,8 @@ pub fn stubs(points: &[Point], rows: &[Row]) -> Vec<Row> {
 
 /// The species a stub is laid in: its nearest row's within [`STUB_KIN`] m (the row's own, as `place_line` picks it), else a
 /// green one by the stub's hash (privet, hornbeam, conifer: the village's hedges are dark green).
-pub fn stub_species(stub: &Row, rows: &[Row]) -> Species {
+/// `field_photo` as [`HedgeSet::field_photo`].
+pub fn stub_species(stub: &Row, rows: &[Row], field_photo: bool) -> Species {
     let mid = stub.line[0];
     let near = rows
         .iter()
@@ -370,7 +393,7 @@ pub fn stub_species(stub: &Row, rows: &[Row]) -> Species {
         .min_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((_, r)) = near {
         let spec = Spec { species: None, trimmed: Some(r.neat) };
-        return HedgeSet::kind(&spec, hash(r.line[0][0], r.line[0][1])).0;
+        return HedgeSet::kind(&spec, hash(r.line[0][0], r.line[0][1]), field_photo).0;
     }
     [Species::ClipPrivet, Species::ClipHornbeam, Species::ClipConifer][(hash(mid[0], mid[1]) % 3) as usize]
 }
@@ -385,6 +408,8 @@ fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 pub struct HedgeSet {
     sections: Vec<Section>,
     prototypes: HashMap<String, Prototype>,
+    /// The field hedge has photographed leaves ([`LEAVES`]): overgrown rows are laid as it, not as hawthorn sections.
+    field_photo: bool,
 }
 
 /// One view of `parts` from the side (azimuth 0) over the prototype's box, `CARD` square, the empty texels the mean colour.
@@ -430,7 +455,7 @@ impl HedgeSet {
         let path = dir.join("hedges.json");
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut set = Self { sections: Vec::new(), prototypes: HashMap::new() };
+        let mut set = Self { sections: Vec::new(), prototypes: HashMap::new(), field_photo: false };
         // One model's prototypes and section; the models are independent, so they are made in parallel (in list order).
         type Model = Option<(String, Prototype, String, Prototype, Section)>;
         let one = |m: &serde_json::Value| -> Result<Model, String> {
@@ -517,20 +542,29 @@ impl HedgeSet {
                 set.sections.push(section);
             }
         }
-        set.add_clipped();
+        let leaves = load_leaves(&dir.join(LEAVES))?;
+        if !leaves.is_empty() {
+            log(&format!("hedges: photographed leaves for {} species", leaves.len()));
+        }
+        set.field_photo = leaves.contains_key("field");
+        set.add_clipped(&leaves);
         log(&format!("hedges: {} sections from {}", set.sections.len(), dir.display()));
         Ok(set)
     }
 
     /// The clipped box sections of every village species ([`crate::hedgebox`]), 4 m long, 1.6 m high, 0.8 m deep at size 1.
-    fn add_clipped(&mut self) {
+    fn add_clipped(&mut self, leaves: &HashMap<String, (crate::hedgeleaf::Leaves, String)>) {
         use crate::hedgeleaf::{self, Hedge};
         let (length, height, depth) = (4f32, 1.6f32, 0.8f32);
-        let species: [(Species, &str, Hedge); 4] = [
-            (Species::ClipBeech, "beech", hedgeleaf::BEECH),
-            (Species::ClipPrivet, "privet", hedgeleaf::PRIVET),
-            (Species::ClipConifer, "conifer", hedgeleaf::CONIFER),
-            (Species::ClipHornbeam, "hornbeam", hedgeleaf::HORNBEAM),
+        // (species, name, look, the picture's leaves and seed (the wild field hedge wears the field's picture), crowns a metre)
+        type Entry<'a> = (Species, &'a str, Hedge, (&'a str, usize), f32);
+        let species: [Entry; 6] = [
+            (Species::ClipBeech, "beech", hedgeleaf::BEECH, ("beech", 0), 0.),
+            (Species::ClipPrivet, "privet", hedgeleaf::PRIVET, ("privet", 1), 0.),
+            (Species::ClipConifer, "conifer", hedgeleaf::CONIFER, ("conifer", 2), 0.),
+            (Species::ClipHornbeam, "hornbeam", hedgeleaf::HORNBEAM, ("hornbeam", 3), 0.),
+            (Species::ClipField, "field", hedgeleaf::FIELD, ("field", 4), 0.),
+            (Species::ClipFieldWild, "fieldwild", hedgeleaf::FIELD, ("field", 4), WILD_CROWNS),
         ];
         // Each species' picture and each variant's sections are independent: made in parallel, inserted in order.
         use rayon::prelude::*;
@@ -542,13 +576,15 @@ impl HedgeSet {
         let made: Vec<Made> = jobs
             .par_iter()
             .map(|&(n, variant)| -> Made {
-                let (kind, name, look) = &species[n];
+                let (kind, name, look, (photo_of, seed), crowns) = &species[n];
                 let make = || {
-                    let pic = pictures[n].get_or_init(|| crate::hedgebox::picture(look, n));
-                    make_clip(pic, n, variant, name, (length, height, depth))
+                    let pic = pictures[n]
+                        .get_or_init(|| crate::hedgebox::picture(look, *seed, leaves.get(*photo_of).map(|(l, _)| l)));
+                    make_clip(pic, n, variant, name, (length, height, depth), (look.shag, *crowns))
                 };
                 // A species' picture and variant are a function of the code below and of the hedge modules: kept on disk by them.
-                let inputs = format!("{n} {variant} {name} {length:?} {height:?} {depth:?} {CLIP_VARIANTS}");
+                let photo = leaves.get(*photo_of).map_or("", |(_, key)| key.as_str());
+                let inputs = format!("{n} {variant} {name} {length:?} {height:?} {depth:?} {CLIP_VARIANTS} {photo}");
                 let clip = crate::memo::bytes(
                     "hedge-clip",
                     &[inputs.as_bytes()],
@@ -571,7 +607,7 @@ impl HedgeSet {
                     cards: format!("clip_{name}/clip_{name}_LOD0~cards"),
                     capped: Some([end, both]),
                     species: *kind,
-                    trimmed: true,
+                    trimmed: !matches!(kind, Species::ClipField | Species::ClipFieldWild),
                     state: State::Full,
                     length: f64::from(length),
                     height: f64::from(height),
@@ -598,9 +634,15 @@ impl HedgeSet {
         self.sections.is_empty()
     }
 
-    /// The row's species and upkeep for `spec`, by the hash of its first point: trimmed rows are mostly privet, the rest and
-    /// all overgrown ones hawthorn (a row is one species, its sections differ in state).
-    fn kind(spec: &Spec, bits: u64) -> (Species, bool) {
+    /// Whether the field hedge has photographed leaves ([`LEAVES`]), so overgrown rows are laid as it.
+    pub fn field_photo(&self) -> bool {
+        self.field_photo
+    }
+
+    /// The row's species and upkeep for `spec`, by the hash of its first point: trimmed rows one of the clipped village
+    /// species, overgrown ones the field hedge when it has photographed leaves, else hawthorn sections (a row is one
+    /// species, its sections differ in state).
+    fn kind(spec: &Spec, bits: u64, field_photo: bool) -> (Species, bool) {
         let trimmed = spec.trimmed.unwrap_or((bits >> 8).is_multiple_of(3));
         // Hazel, beech and blackthorn sections are loaded but not chosen: their generated leaf (0.3-0.4 m cards, yellow or
         // copper) was never seen to hold up beside the road; only the hawthorn and privet leaf was checked.
@@ -610,6 +652,9 @@ impl HedgeSet {
             (true, 3..=9) => Species::ClipPrivet,
             (true, 10..=15) => Species::ClipHornbeam,
             (true, _) => Species::ClipConifer,
+            // The field hedges: the clipped mesh with photographed leaf, rougher (the generated hawthorn sections' leaves
+            // drew three times too big beside the road).
+            (false, _) if field_photo => OVERGROWN,
             (false, _) => Species::Hawthorn,
         });
         (species, trimmed)
@@ -679,7 +724,11 @@ impl HedgeSet {
             }
             (*first, 0.)
         };
-        let kind = Self::kind(spec, bits);
+        let kind = Self::kind(spec, bits, self.field_photo);
+        // A field row as high as a hedge let grow wears the bare crowns.
+        let mean = heights.iter().sum::<f64>() / heights.len().max(1) as f64;
+        let kind =
+            if kind.0 == Species::ClipField && mean >= WILD_FROM { (Species::ClipFieldWild, kind.1) } else { kind };
         let total: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
         let height_at = |s: f64| -> f64 {
             let mut left = s;
@@ -719,7 +768,14 @@ impl HedgeSet {
                 // The top wanders along the row: the hedge is cut higher here, left to grow there.
                 // A clipped run's height varies inside each section ([`crate::hedgebox`]'s shape, zero at the ends), so between
                 // sections it stays near level: a step in the top there reads as a box.
-                let calm = if section.trimmed { 0.35 } else { 1. };
+                let calm = if section.trimmed {
+                    0.35
+                } else if matches!(section.species, Species::ClipField | Species::ClipFieldWild) {
+                    // A field hedge's top wanders inside each section; a step between sections reads as a seam.
+                    0.55
+                } else {
+                    1.
+                };
                 let wander = 1. + calm * WANDER * (crate::wear::noise(bits, (s + step / 2.) / 9.) * 2. - 1.);
                 let size = (height_at(s + step / 2.) / section.height
                     * wander
@@ -760,16 +816,62 @@ impl HedgeSet {
     }
 }
 
+/// The clipped species' photographed leaves, a file beside `hedges.json`: `{"beech": {"own": 0.8, "sets": ["DIR", ...]}, ...}`,
+/// each `DIR` an ambientCG `LeafSetNNN` folder (relative to the file, or `~/`). Species it leaves out keep the drawn leaf.
+pub const LEAVES: &str = "leaves.json";
+
+/// The species' leaves of the [`LEAVES`] file `path` with the memo key of each (its entry and the scans' bytes); none when
+/// the file is missing.
+pub fn load_leaves(path: &Path) -> Result<HashMap<String, (crate::hedgeleaf::Leaves, String)>, String> {
+    let Ok(text) = std::fs::read_to_string(path) else { return Ok(HashMap::new()) };
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let base = path.parent().unwrap_or(Path::new("."));
+    let mut out = HashMap::new();
+    for (species, entry) in json.as_object().ok_or_else(|| format!("{}: not an object", path.display()))? {
+        let own = entry["own"].as_f64().unwrap_or(0.) as f32;
+        let sets: Vec<std::path::PathBuf> = entry["sets"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str()).map(|s| expand(base, s)).collect())
+            .unwrap_or_default();
+        let mut key = format!("{entry}");
+        for dir in &sets {
+            let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            for suffix in ["Color", "Opacity"] {
+                key.push(' ');
+                key.push_str(&crate::memo::file_key(&dir.join(format!("{name}_2K-PNG_{suffix}.png"))));
+            }
+        }
+        let leaves =
+            crate::hedgeleaf::Leaves::load(&sets, own).map_err(|e| format!("{}: {species}: {e}", path.display()))?;
+        out.insert(species.clone(), (leaves, key));
+    }
+    Ok(out)
+}
+
+fn expand(base: &Path, s: &str) -> std::path::PathBuf {
+    match s.strip_prefix("~/") {
+        Some(rest) => std::env::var_os("HOME").map_or_else(|| base.join(s), |h| Path::new(&h).join(rest)),
+        None => base.join(s),
+    }
+}
+
 /// The prototypes (key and prototype, the far twin included) and the three section keys of one clipped hedge species and variant.
 type Clip = (Vec<(String, Prototype)>, Vec<String>);
 
-fn make_clip(pic: &[[u8; 4]], n: usize, variant: usize, name: &str, (length, height, depth): (f32, f32, f32)) -> Clip {
+fn make_clip(
+    pic: &[[u8; 4]],
+    n: usize,
+    variant: usize,
+    name: &str,
+    (length, height, depth): (f32, f32, f32),
+    (shag, crowns): (f32, f32),
+) -> Clip {
     use crate::hedgebox::Caps;
     let mut protos = Vec::new();
     let tag = if variant == 0 { String::new() } else { format!("v{variant}") };
     let mut keys = Vec::new();
     for (suffix, caps) in [("", Caps(false, false)), ("_end", Caps(false, true)), ("_both", Caps(true, true))] {
-        let part = crate::hedgebox::part(pic, n * 8 + variant, length, height, depth, caps);
+        let part = crate::hedgebox::part(pic, n * 8 + variant, length, height, depth, caps, shag, crowns);
         let Some(mut p) = shared::prototype_styled(
             std::slice::from_ref(&part),
             f64::from(length),
@@ -862,8 +964,15 @@ mod tests {
     #[ignore]
     fn dump_section() {
         let Some(dir) = std::env::var_os("HEDGE_PICS") else { return };
-        let pic = crate::hedgebox::picture(&crate::hedgeleaf::PRIVET, 1);
-        let part = crate::hedgebox::part(&pic, 9, 4., 1.6, 0.8, crate::hedgebox::Caps(false, false));
+        // `HEDGE_WILD=1`: the wild field hedge (with `HEDGE_LEAVES=leaves.json` its photographed leaves) instead of privet.
+        let wild = std::env::var_os("HEDGE_WILD").is_some();
+        let leaves = std::env::var_os("HEDGE_LEAVES").map(|f| load_leaves(Path::new(&f)).unwrap()).unwrap_or_default();
+        let (look, shag, crowns) =
+            if wild { (crate::hedgeleaf::FIELD, 1., WILD_CROWNS) } else { (crate::hedgeleaf::PRIVET, 0., 0.) };
+        let photo = leaves.get(if wild { "field" } else { "privet" }).map(|(l, _)| l);
+        let pic = crate::hedgebox::picture(&look, 1, photo);
+        let part = crate::hedgebox::part(&pic, 9, 4., 1.6, 0.8, crate::hedgebox::Caps(false, false), shag, crowns);
+        eprintln!("section: {} triangles", part.indices.len() / 3);
         let p = shared::prototype_styled(std::slice::from_ref(&part), 4., 1.6, 1., false, treeset::CARD_STYLE).unwrap();
         let sampler = Sampler::new(&part);
         for (name, az) in [("0", 0f32), ("30", 0.52), ("60", 1.05), ("90", 1.57)] {
@@ -910,7 +1019,7 @@ mod tests {
                 depth: 1.4,
             });
         }
-        HedgeSet { sections, prototypes }
+        HedgeSet { sections, prototypes, field_photo: false }
     }
 
     #[test]

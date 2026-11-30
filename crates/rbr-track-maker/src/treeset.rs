@@ -2391,7 +2391,7 @@ impl Models {
         let (mut placed, mut used) = (Vec::new(), Vec::new());
         let found = hedgeset::rows(&points);
         let stubs = hedgeset::stubs(&points, &found);
-        let kins: Vec<_> = stubs.iter().map(|s| Some(hedgeset::stub_species(s, &found))).collect();
+        let kins: Vec<_> = stubs.iter().map(|s| Some(hedgeset::stub_species(s, &found, set.field_photo()))).collect();
         let rows = found.len();
         for (n, row) in found.into_iter().chain(stubs).enumerate() {
             let species = if n >= rows { kins[n - rows] } else { None };
