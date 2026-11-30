@@ -167,7 +167,7 @@ const FIELD_MIN_SIZE: f64 = 0.55;
 const OVERGROWN: Species = Species::ClipField;
 /// A field row this high (m, its mean) or more is a hedge let grow ([`Species::ClipFieldWild`]), with this many bare
 /// crowns a metre.
-const WILD_FROM: f64 = 1.7;
+pub const WILD_FROM: f64 = 1.7;
 const WILD_CROWNS: f32 = 0.9;
 
 /// Points this close (m) belong to one hedge: a row's shrubs stand a metre to the 2 m grid apart.

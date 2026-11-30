@@ -1923,6 +1923,16 @@ fn hedge_height(t: &TreePlacement, neat: bool, untrimmed: bool, shape: f64) -> f
     }
     h
 }
+/// The clipped foot kept under an overgrown row's crowns (m), a standard's spacing along the row (m), the lowest point that can
+/// stand as one (m) and its highest (m).
+const WILD_FOOT: f64 = 0.9;
+const WILD_STANDARD: (f64, f64) = (20., 60.);
+const WILD_STANDARD_FROM: f64 = 3.;
+const WILD_STANDARD_HEIGHT: f64 = 4.5;
+const WILD_STANDARD_MAX: f64 = 7.;
+/// The small trees' spacing along the row (m) and height range (m).
+const WILD_SMALL: (f64, f64) = (9., 17.);
+const WILD_SMALL_HEIGHT: (f64, f64) = (3., 5.);
 /// A hedge is drawn at most this high (m) (the video's field and lane hedges are 1.5-2.8 m;
 /// the LiDAR's 3-4 m 'shrubs' are small trees on banks, drawn as tall walls of cards).
 const HEDGE_MAX: f64 = 2.8;
@@ -2369,9 +2379,9 @@ impl Models {
         near: &dyn Fn([f64; 3]) -> bool,
         neat: &dyn Fn(&TreePlacement) -> bool,
         trims: &[Trim],
-    ) -> (Vec<Placed<'_>>, Vec<usize>) {
+    ) -> (Vec<Placed<'_>>, Vec<usize>, Vec<TreePlacement>) {
         use crate::hedgeset::{self, Point, Spec};
-        let Some(set) = self.hedges.as_ref() else { return (Vec::new(), Vec::new()) };
+        let Some(set) = self.hedges.as_ref() else { return (Vec::new(), Vec::new(), Vec::new()) };
         let (mut at, mut points) = (Vec::new(), Vec::new());
         for (i, t) in trees.iter().enumerate() {
             if t.kind != Kind::Shrub || t.fill || t.cover != Cover::None {
@@ -2393,7 +2403,7 @@ impl Models {
             at.push(i);
             points.push(Point { e: t.e, n: t.n, height, neat: is_neat });
         }
-        let (mut placed, mut used) = (Vec::new(), Vec::new());
+        let (mut placed, mut used, mut promoted) = (Vec::new(), Vec::new(), Vec::new());
         let found = hedgeset::rows(&points);
         let stubs = hedgeset::stubs(&points, &found);
         let kins: Vec<_> = stubs.iter().map(|s| Some(hedgeset::stub_species(s, &found, set.field_photo()))).collect();
@@ -2401,10 +2411,49 @@ impl Models {
         for (n, row) in found.into_iter().chain(stubs).enumerate() {
             let species = if n >= rows { kins[n - rows] } else { None };
             let spec = Spec { species, trimmed: Some(row.neat) };
+            let mean = row.heights.iter().sum::<f64>() / row.heights.len().max(1) as f64;
+            if n < rows && !row.neat && mean >= hedgeset::WILD_FROM {
+                // An overgrown row is small trees and bushes, not a box: a low clipped foot under a line of small
+                // broadleaf crowns every 9-17 m (the tree set's twiggy half and bare states), a taller standard every
+                // 20-60 m where the LiDAR is high enough. Its own shrubs are not drawn.
+                let foot: Vec<f64> = row.heights.iter().map(|h| h.min(WILD_FOOT)).collect();
+                placed.extend(set.place_line(&row.line, &foot, &spec, ground, near));
+                let gap =
+                    |t: &TreePlacement, salt: f64, (lo, hi): (f64, f64)| lo + (hi - lo) * noise(t.e, t.n, 5., salt);
+                let first = &trees[at[row.used[0]]];
+                let (mut small, mut big) = (gap(first, 9., WILD_SMALL) / 2., gap(first, 11., WILD_STANDARD));
+                let mut last: Option<[f64; 2]> = None;
+                for &k in &row.used {
+                    let t = &trees[at[k]];
+                    if let Some(l) = last {
+                        let d = (t.e - l[0]).hypot(t.n - l[1]);
+                        (small, big) = (small - d, big - d);
+                    }
+                    last = Some([t.e, t.n]);
+                    let standard = big <= 0. && t.height >= WILD_STANDARD_FROM;
+                    if standard || small <= 0. {
+                        let height = if standard {
+                            big = gap(t, 11., WILD_STANDARD);
+                            (t.height * 1.5).clamp(WILD_STANDARD_HEIGHT, WILD_STANDARD_MAX)
+                        } else {
+                            (t.height * 1.3).clamp(WILD_SMALL_HEIGHT.0, WILD_SMALL_HEIGHT.1)
+                        };
+                        small = gap(t, 9., WILD_SMALL);
+                        promoted.push(TreePlacement {
+                            kind: Kind::Broadleaf,
+                            height,
+                            crown_radius: t.crown_radius.max(height * 0.3),
+                            ..*t
+                        });
+                    }
+                }
+                used.extend(row.used.iter().map(|&k| at[k]));
+                continue;
+            }
             placed.extend(set.place_line(&row.line, &row.heights, &spec, ground, near));
             used.extend(row.used.iter().map(|&k| at[k]));
         }
-        (placed, used)
+        (placed, used, promoted)
     }
 
     /// Whether a tree-set manifest drives the models.
