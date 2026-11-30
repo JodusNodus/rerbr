@@ -1054,9 +1054,6 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     for w in &v2.warnings {
         say!("{w}");
     }
-    if let Some(file) = &a.objects {
-        crate::authoring::write_objects(file, building_dump, &placements)?;
-    }
     let applied = edits.as_ref().map(|(path, e)| crate::edits::Applied {
         edits: e,
         file: path.clone(),
@@ -1214,6 +1211,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
         poles: overhead.as_ref(),
         buildings: building_set.as_ref(),
+        building_dump: Some(&building_dump),
         barriers: barrier_ways.as_deref(),
         rails: &rails,
         fences: &fences,
@@ -1242,9 +1240,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         vista_half_width: vista,
         near_per_pixel: a.near_res.unwrap_or(0.5),
         detail_half_width: if verge_cut { ditch::DETAIL } else { 0. },
+        dump_objects: a.objects.is_some(),
         ..Options::new(out, name)
     };
     let report = build::build(&input, &options)?;
+    if let Some(file) = &a.objects {
+        let objects = report.objects.as_ref().expect("--objects: the build owes its dump");
+        std::fs::write(file, serde_json::to_string(objects).expect("json"))
+            .map_err(|e| format!("{}: {e}", file.display()))?;
+    }
     println!("{report:?}");
     Ok(())
 }

@@ -10,7 +10,7 @@ use crate::crown;
 use crate::gltf::{Gltf, Material, Primitive, ScenePrimitive};
 use crate::species::WOOD_NEIGHBOURS;
 use crate::treemodel;
-use crate::trees::{Cover, Kind, TreePlacement};
+use crate::trees::{Cover, Kind, Source, TreePlacement};
 use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
 use rbr_stage_edits::Trim;
@@ -3638,6 +3638,7 @@ pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
                 kind,
                 fill: t["fill"].as_bool().unwrap_or(false),
                 cover: Default::default(),
+                source: Source::Lidar,
             })
         })
         .collect()
@@ -3726,6 +3727,7 @@ mod tests {
             kind: Kind::Shrub,
             fill,
             cover: Default::default(),
+            source: Source::Lidar,
         };
         assert_eq!(grown_shrub(&shrub(0.8, false)), 0.8);
         assert!((grown_shrub(&shrub(1.5, false)) - 1.5 * SHRUB_HEIGHT_GAIN).abs() < 1e-9);
@@ -3859,6 +3861,7 @@ mod tests {
             kind: Kind::Shrub,
             fill: false,
             cover: Default::default(),
+            source: Source::Lidar,
         };
         let shapes: Vec<Option<f64>> = (0..400).map(|i| hedge_shape(&hedge(i), false)).collect();
         let gaps = shapes.iter().filter(|s| s.is_none()).count();
@@ -3916,7 +3919,17 @@ mod tests {
     }
 
     fn tree(e: f64, n: f64, height: f64, crown_radius: f64, kind: Kind) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 0., height, crown_radius, kind, fill: false, cover: Default::default() }
+        TreePlacement {
+            e,
+            n,
+            ground_z: 0.,
+            height,
+            crown_radius,
+            kind,
+            fill: false,
+            cover: Default::default(),
+            source: Source::Lidar,
+        }
     }
 
     #[test]

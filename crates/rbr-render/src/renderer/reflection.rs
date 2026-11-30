@@ -6,7 +6,7 @@ use super::meshes::{Bound, GpuDraw, GpuMesh};
 use super::pipelines::{texture_entry, vertex_layout, TEXTURE};
 use super::textures::depth_view;
 use super::{depth_binding, ReflectionScale, Renderer, CLEAR_COLOR, DEPTH_FORMAT};
-use crate::camera::{self, Frustum};
+use crate::camera::Frustum;
 use crate::coords::{self, FRONT_FACE, NEAR};
 use crate::gpu_util::{self, FILTERING};
 use crate::profile::Profiler;
@@ -54,14 +54,14 @@ impl Renderer {
         view_projection: Mat4,
         glass: &[(&GpuMesh, f32)],
     ) {
-        let eye = camera::eye(view_projection);
+        let (eye, forward) = self.camera(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         let draws: Vec<_> = self
             .meshes
             .iter()
             .filter(|mesh| {
                 !mesh.bounds.is_some_and(|(center, half)| !frustum.intersects_box(center, half))
-                    && !mesh.cell_hidden(view_projection)
+                    && !mesh.cell_hidden(eye, forward)
             })
             .flat_map(|mesh| {
                 let distance = mesh.bounds.map_or(0.0, |(center, _)| center.distance(eye));

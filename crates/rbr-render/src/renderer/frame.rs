@@ -110,9 +110,9 @@ impl Renderer {
         self.prepare_motion(view_projection, first);
         // At night the moon casts them (`sun_direction` is the moon's then), fitted to every view of the frame and drawn
         // with its first.
-        let (light, quality, eye) = (self.shadow_light(), self.sun_quality(), camera::eye(view_projection));
-        let made =
-            (self.enhance.lighting && first).then(|| sun::cascades(&frame_view.view_projections(), light, quality));
+        let (light, quality, eye) = (self.shadow_light(), self.sun_quality(), self.camera(view_projection).0);
+        let made = (self.enhance.lighting && first)
+            .then(|| sun::cascades(&frame_view.view_projections(), light, quality, self.ortho.map(|(eye, _)| eye)));
         if first {
             self.cascades = made.as_ref().map(|(cascades, _)| *cascades);
         }
@@ -144,7 +144,8 @@ impl Renderer {
         let lamps_light = self.lamps_light();
         self.lamp_matrix = self.sun.as_ref().filter(|_| lamps_light).and_then(|_| self.lamp_shadow_matrix());
         if first {
-            self.stream_grass(eye, camera::forward(view_projection));
+            let (eye, forward) = self.camera(view_projection);
+            self.stream_grass(eye, forward);
         }
         let mut profiler = self.profiler.take();
         let drop = sun::backdrop_drop(self.shadow_light());
@@ -311,7 +312,7 @@ impl Renderer {
             let lamps = self.air_lamps();
             let lit = lamps.iter().any(|l| l.colour[..3].iter().any(|&c| c > 0.0));
             let beams = (sun.is_none() && lit).then(|| {
-                let eye = camera::eye(view_projection);
+                let (eye, _) = self.camera(view_projection);
                 // The air is at least as thick as the height fog drawn around the eye (its density there).
                 let mist = crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye);
                 // Without the shadows the beams shine unshadowed, as before.
@@ -562,7 +563,7 @@ impl Renderer {
         // The clouds march before the stage is drawn; with the mask after the prepass, whose depth they skip.
         let draw_clouds = |encoder: &mut wgpu::CommandEncoder, depth_fresh: bool| {
             if view == View::Main && cloud_volume {
-                let eye = camera::eye(view_projection);
+                let (eye, _) = self.camera(view_projection);
                 let aim = (eye, view_projection * Mat4::from_translation(eye));
                 let frame = (&self.frames[0].bind_group, &self.atmosphere);
                 self.cloud_volume.draw(&self.queue, encoder, frame, aim, depth_fresh);
@@ -826,7 +827,7 @@ impl Renderer {
     fn air_sun(&mut self, view_projection: Mat4) -> Option<crate::light_shafts::Sun> {
         let strength = crate::light_shafts::sun_strength(&self.atmosphere)?;
         let day = self.day_light()?;
-        let eye = camera::eye(view_projection);
+        let (eye, _) = self.camera(view_projection);
         let (matrices, splits, shade) =
             self.cascades.as_ref().map_or(([Mat4::IDENTITY; 4], [f32::INFINITY; 4], 0.0), |c| {
                 let (m, s) = (c.matrices, crate::sun::SPLITS);
@@ -886,11 +887,17 @@ impl Renderer {
             .map_or(Vec3::ONE, |r| (r.tint * r.ambient).lerp(Vec3::ONE, r.sun.max_element().min(1.0)))
     }
 
+    /// The camera's eye and forward for `view_projection`: the orthographic shot's while its frame is drawn
+    /// ([`Renderer::ortho`]), else the perspective camera the view-projection carries.
+    pub(super) fn camera(&self, view_projection: Mat4) -> (Vec3, Vec3) {
+        self.ortho.unwrap_or((camera::eye(view_projection), camera::forward(view_projection)))
+    }
+
     /// The meshes `view` shows of `view_projection`, each with its distance for the level of detail: the distance to the
     /// box centre (`Lod`); a mesh with no bounds has no levels.
     fn shown(&self, view_projection: Mat4, view: View, stats: &mut FrameStats) -> Vec<(&GpuMesh, f32)> {
         let with_car = view.with_car();
-        let eye = camera::eye(view_projection);
+        let (eye, forward) = self.camera(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         let mut shown = Vec::new();
         for mesh in self.meshes.iter().filter(|mesh| mesh.shown_in(view)) {
@@ -914,7 +921,7 @@ impl Renderer {
                 continue;
             }
             if let Some((center, half_extent)) = mesh.bounds {
-                if !frustum.intersects_box(center, half_extent) || (with_car && mesh.cell_hidden(view_projection)) {
+                if !frustum.intersects_box(center, half_extent) || (with_car && mesh.cell_hidden(eye, forward)) {
                     stats.meshes_culled += 1;
                     continue;
                 }

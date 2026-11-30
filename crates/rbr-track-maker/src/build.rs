@@ -193,6 +193,8 @@ pub struct Input<'a> {
     pub poles: Option<&'a poles::Set>,
     /// Buildings (walls and roofs) beside the road, `None` for none.
     pub buildings: Option<&'a buildings::Set>,
+    /// The buildings' dump rows (`authoring::building_objects`), for `--objects`.
+    pub building_dump: Option<&'a [serde_json::Value]>,
     /// OSM walls, fences and guard rails beside the road, `None` for none.
     pub barriers: Option<&'a [osm::Way]>,
     /// Guard rails of the hand list, as arcs of the cut's fitted line (converted from route metres in `cli`).
@@ -303,6 +305,9 @@ pub struct Options {
     pub ground_surface: u8,
     /// Metres per pixel of the near ground's pictures (0.5; the ortho's own is 0.25).
     pub near_per_pixel: f64,
+    /// Also collect the full placement dump for `--objects` (`Report::objects`): pure observation, the stage's files
+    /// are identical with and without it.
+    pub dump_objects: bool,
 }
 
 impl Options {
@@ -321,6 +326,7 @@ impl Options {
             road_surface: 37,
             ground_surface: 113,
             near_per_pixel: 0.5,
+            dump_objects: false,
         }
     }
 }
@@ -344,6 +350,8 @@ pub struct Report {
     /// Buildings drawn and their triangles.
     pub buildings: usize,
     pub building_triangles: usize,
+    /// The full placement dump (`Options::dump_objects`), for `--objects`.
+    pub objects: Option<serde_json::Value>,
 }
 
 /// Writes the stage to `options.out/options.name` through a staging folder: a failed or cancelled build leaves nothing,
@@ -1847,15 +1855,24 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let has_model = |id: &str| input.model_props.map(|(models, _)| models.index().get(id).is_some()).unwrap_or(false);
     let overhead =
         input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id, has_model(lines::POLE_MODEL)));
-    let fences = input.barriers.map(|ways| {
-        let near = |e: f64, n: f64| nearest(&road_line, e, n).0 <= BARRIER_DRAW;
-        let ways: Vec<osm::Way> = ways.iter().filter(|w| w.line.iter().any(|p| near(p[0], p[1]))).cloned().collect();
-        let ways = match input.edits {
-            Some(a) => crate::edits::clip_ways(ways, a.edits),
-            None => ways,
-        };
+    // The full placement dump (`--objects`): collected as the build places things, written to `Report::objects`.
+    let mut dump = crate::authoring::Dump::default();
+    // The drawn OSM and PICC barrier ways (their lines after the edits' discs cut them): the dump reads them too.
+    let barrier_ways: Vec<osm::Way> = input
+        .barriers
+        .map(|ways| {
+            let near = |e: f64, n: f64| nearest(&road_line, e, n).0 <= BARRIER_DRAW;
+            let ways: Vec<osm::Way> =
+                ways.iter().filter(|w| w.line.iter().any(|p| near(p[0], p[1]))).cloned().collect();
+            match input.edits {
+                Some(a) => crate::edits::clip_ways(ways, a.edits),
+                None => ways,
+            }
+        })
+        .unwrap_or_default();
+    let fences = input.barriers.map(|_| {
         barriers::build(
-            &ways,
+            &barrier_ways,
             input.bare.unwrap_or(input.ground),
             &|e, n| clearance(&road_line, &shift_line, e, n),
             &|e, n| nearest(&road_line, e, n).0,
@@ -1871,15 +1888,25 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         from,
         &|e, n| clearance(&road_line, &shift_line, e, n),
     );
+    // Each rail with its way after the edits' discs cut it (the dump reads them; the groups below draw them).
+    let listed_empty = listed.is_empty();
+    let (listed_count, listed_yellow) = (listed.len(), listed.iter().filter(|(r, _)| r.yellow).count());
+    let listed_clipped: Vec<(barriers::Rail, osm::Way)> = listed
+        .into_iter()
+        .flat_map(|(r, w)| {
+            match input.edits {
+                Some(a) => crate::edits::clip_ways(vec![w], a.edits),
+                None => vec![w],
+            }
+            .into_iter()
+            .map(move |w| (r, w))
+        })
+        .collect();
     let listed_rails: Vec<barriers::Drawn> = [false, true]
         .into_iter()
         .map(|yellow| {
             let ways: Vec<osm::Way> =
-                listed.iter().filter(|(r, _)| r.yellow == yellow).map(|(_, w)| w.clone()).collect();
-            let ways = match input.edits {
-                Some(a) => crate::edits::clip_ways(ways, a.edits),
-                None => ways,
-            };
+                listed_clipped.iter().filter(|(r, _)| r.yellow == yellow).map(|(_, w)| w.clone()).collect();
             // Only the grey rails take the galvanised texture; yellow paint stays flat.
             barriers::build(
                 &ways,
@@ -2931,6 +2958,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let before = tufts.len();
         tufts.retain(|t| !gone(t.position[0], t.position[1]));
         grass_dropped += before - tufts.len();
+        if options.dump_objects {
+            dump.tufts.extend(
+                tufts
+                    .iter()
+                    .map(|t| crate::authoring::grass_row(crate::grass::KEYS[t.model], t.position, t.height, t.width)),
+            );
+        }
         let placed: Vec<_> = tufts.iter().map(crate::grass::placed).collect();
         let written = shared_trees::write(
             &placed,
@@ -2961,6 +2995,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let before = strips.len();
         strips.retain(|t| !gone(t.position[0], t.position[1]));
         grass_dropped += before - strips.len();
+        if options.dump_objects {
+            dump.strips.extend(strips.iter().map(|s| {
+                crate::authoring::grass_row(crate::grass::STRIP_KEYS[s.model], s.position, s.height, s.length)
+            }));
+        }
         let placed: Vec<_> = strips.iter().map(crate::grass::strip_placed).collect();
         let written = shared_trees::write(
             &placed,
@@ -3058,7 +3097,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             f.collision.len()
         ));
     }
-    if !listed.is_empty() {
+    if !listed_empty {
         let (grey, yellow) = (&listed_rails[0], &listed_rails[1]);
         let pieces = [
             ("rpost", POLE_COLOUR, &[&grey.post[..], &yellow.post[..]].concat()[..], 1),
@@ -3079,8 +3118,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         drawn_triangles += n;
         control.say(&format!(
             "{} listed guard rails ({} yellow): {n} triangles, {} collision",
-            listed.len(),
-            listed.iter().filter(|(r, _)| r.yellow).count(),
+            listed_count,
+            listed_yellow,
             grey.collision.len() + yellow.collision.len()
         ));
     }
@@ -3526,6 +3565,79 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if let Some(extra) = tree_extra {
         tree_credit = Some(tree_credit.map_or(extra.clone(), |c| format!("{c}; {extra}")));
     }
+    // The full placement dump (`--objects`): everything placed, after every filter, edit and clearing.
+    if options.dump_objects {
+        dump.buildings.extend(input.building_dump.unwrap_or(&[]).iter().cloned());
+        if let Some((placements, _)) = input.trees {
+            dump.trees.extend(placements.iter().map(crate::authoring::tree_row));
+        }
+        let barrier_kind = |k: osm::Barrier| match k {
+            osm::Barrier::Wall => "wall",
+            osm::Barrier::RetainingWall => "retaining",
+            osm::Barrier::CityWall => "city",
+            osm::Barrier::Fence => "fence",
+            osm::Barrier::Hedge => "hedge",
+            osm::Barrier::GuardRail => "guardrail",
+        };
+        dump.barriers.extend(
+            barrier_ways.iter().map(|w| crate::authoring::barrier_row(w.id, barrier_kind(w.kind), &w.line, w.height)),
+        );
+        dump.rails.extend(
+            listed_clipped.iter().map(|(r, w)| crate::authoring::rail_row(r.from, r.to, r.right, r.yellow, &w.line)),
+        );
+        dump.fences
+            .extend(fence_lines.iter().map(|(f, l)| crate::authoring::fence_row(f.from, f.to, f.right, f.concrete, l)));
+        if let Some(a) = input.edits {
+            let fence_detail = |f: &rbr_stage_edits::Fence| match f.kind {
+                rbr_stage_edits::FenceType::WoodPostWire => "wood posts, wire",
+                rbr_stage_edits::FenceType::ConcretePostWire => "concrete posts, wire",
+                rbr_stage_edits::FenceType::Mesh => "mesh",
+                rbr_stage_edits::FenceType::Picket => "picket",
+            };
+            let wall_detail = |w: &rbr_stage_edits::Wall| match w.kind {
+                rbr_stage_edits::WallType::Drystone => "drystone",
+                rbr_stage_edits::WallType::MortaredStone => "mortared stone",
+                rbr_stage_edits::WallType::Concrete => "concrete",
+                rbr_stage_edits::WallType::Rendered => "rendered",
+            };
+            dump.edit_lines.extend(a.edits.fences.iter().enumerate().map(|(i, f)| {
+                crate::authoring::edit_line_row("fences", i, &f.line, &format!("{} {:.2} m", fence_detail(f), f.height))
+            }));
+            dump.edit_lines.extend(a.edits.walls.iter().enumerate().map(|(i, w)| {
+                crate::authoring::edit_line_row("walls", i, &w.line, &format!("{} {:.2} m", wall_detail(w), w.height))
+            }));
+        }
+        if let Some(street) = &street {
+            dump.props.extend(
+                street
+                    .placed
+                    .iter()
+                    .zip(&street.placed_pos)
+                    .zip(&street.placed_yaw)
+                    .zip(&street.exact)
+                    .map(|(((k, p), y), x)| crate::authoring::prop_row(*k, p[0], p[1], *y, *x)),
+            );
+            dump.lamps.extend(street.lamp_pos.iter().map(|p| crate::authoring::lamp_row(p[0], p[1])));
+        }
+        dump.models.extend(substituted.iter().map(|p| crate::authoring::model_row(&p.id, p.e, p.n, p.yaw, p.scale)));
+        if let Some(set) = input.poles {
+            let near = |e: f64, n: f64| nearest(&road_line, e, n).0 <= OVERHEAD_REACH;
+            dump.poles.extend(
+                set.poles.iter().filter(|p| near(p.e, p.n)).map(|p| crate::authoring::pole_row(p.e, p.n, p.height)),
+            );
+            dump.pylons.extend(
+                set.pylons
+                    .iter()
+                    .filter(|p| near(p.e, p.n))
+                    .map(|p| crate::authoring::pylon_row(p.e, p.n, p.height, p.axis, p.base, &p.arms)),
+            );
+            dump.wires.extend(
+                set.wires.iter().filter(|w| w.iter().any(|p| near(p[0], p[1]))).map(|w| {
+                    serde_json::Value::Array(w.iter().map(|p| serde_json::json!([p[0], p[1], p[2]])).collect())
+                }),
+            );
+        }
+    }
     let mut provenance = serde_json::json!({
         "source": input.source, "origin": origin, "physics": physics, "length_m": length,
         "start_m": start, "finish_m": finish, "ground_half_width_m": options.ground_half_width,
@@ -3638,6 +3750,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         tree_triangles,
         buildings: building_count,
         building_triangles,
+        objects: options.dump_objects.then(|| crate::authoring::dump_json(&dump)),
     })
 }
 
@@ -3798,6 +3911,7 @@ mod tests {
             trees: None,
             poles: None,
             buildings: None,
+            building_dump: None,
             barriers: None,
             rails: &[],
             fences: &[],
@@ -3857,6 +3971,7 @@ mod tests {
                     kind: if i % 2 == 0 { crate::trees::Kind::Conifer } else { crate::trees::Kind::Broadleaf },
                     fill: false,
                     cover: Default::default(),
+                    source: crate::trees::Source::Lidar,
                 }
             })
             .collect();

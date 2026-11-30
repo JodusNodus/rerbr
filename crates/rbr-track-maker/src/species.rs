@@ -275,7 +275,17 @@ mod tests {
     use super::*;
 
     fn tree(height: f64, radius: f64, kind: Kind) -> TreePlacement {
-        TreePlacement { e: 10., n: 20., ground_z: 0., height, crown_radius: radius, kind, fill: false, cover: Default::default() }
+        TreePlacement {
+            e: 10.,
+            n: 20.,
+            ground_z: 0.,
+            height,
+            crown_radius: radius,
+            kind,
+            fill: false,
+            cover: Default::default(),
+            source: crate::trees::Source::Lidar,
+        }
     }
 
     #[test]

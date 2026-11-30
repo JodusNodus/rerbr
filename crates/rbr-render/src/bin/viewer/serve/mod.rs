@@ -11,9 +11,16 @@
 //! {"cmd":"reload"}  {"cmd":"load","stage":"/abs/track-1_M"}          the stage again from disk, or another one
 //! {"cmd":"state"}  {"cmd":"quit"}
 //! ```
+//!
+//! With `--edit FILE` (headless or windowed) the editor's own commands work too ([`edit`]): `map` (the top-down
+//! map as a PNG with a JSON sidecar), `objects` (what stands where, with the edits format's addressing), `edit`
+//! (add, move, set, remove, undo, redo, save through the panel's `Doc`) and `where` (s to map position and back).
+
+pub mod edit;
 
 use crate::args::Args;
 use crate::draw::start_camera;
+use crate::edit::Editor;
 use crate::review::line::{self, Line};
 use crate::scene::{self, Scene};
 use crate::screenshot::SIZE;
@@ -181,6 +188,8 @@ pub struct Target<'a> {
     pub fov: &'a mut f32,
     pub size: (u32, u32),
     pub format: wgpu::TextureFormat,
+    /// The stage editor (`--edit FILE`): the `edit` command's `Doc`, and the `map` command's edits layer.
+    pub editor: Option<&'a mut Editor>,
 }
 
 /// What the host does after a command.
@@ -224,6 +233,10 @@ pub fn handle(target: &mut Target, state: &mut State, command: &Value) -> Done {
         "goto" => goto(target, state, command),
         "camera" => camera(target, command),
         "shot" => shot(target, command),
+        "map" => edit::map_cmd(target, command),
+        "objects" => edit::objects_cmd(target, command),
+        "where" => edit::where_cmd(target, command),
+        "edit" => edit::edit_cmd(target, command),
         "state" => Ok(describe(target, state)),
         "reload" => return Done::Reload(None),
         "load" => match command["stage"].as_str() {
@@ -335,7 +348,12 @@ fn describe(target: &Target, state: &State) -> Value {
 }
 
 /// An 8-bit RGB PNG of the frame's `rgba` pixels (in the order of `format`), its folder made.
-fn write_png(path: &Path, (width, height): (u32, u32), rgba: &[u8], format: wgpu::TextureFormat) -> Result<(), String> {
+pub(crate) fn write_png(
+    path: &Path,
+    (width, height): (u32, u32),
+    rgba: &[u8],
+    format: wgpu::TextureFormat,
+) -> Result<(), String> {
     use wgpu::TextureFormat as F;
     let order = match format {
         F::Rgba8Unorm | F::Rgba8UnormSrgb => [0, 1, 2],
@@ -351,6 +369,28 @@ fn write_png(path: &Path, (width, height): (u32, u32), rgba: &[u8], format: wgpu
     encoder.set_depth(png::BitDepth::Eight);
     let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| order.map(|k| p[k])).collect();
     encoder.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())
+}
+
+/// A frame's RGBA pixels (in the order of `format`) as RGB rows, for the map's overlay.
+pub(crate) fn to_rgb(rgba: &[u8], format: wgpu::TextureFormat) -> Vec<u8> {
+    use wgpu::TextureFormat as F;
+    let order = match format {
+        F::Rgba8Unorm | F::Rgba8UnormSrgb => [0, 1, 2],
+        _ => [2, 1, 0],
+    };
+    rgba.chunks_exact(4).flat_map(|p| order.map(|k| p[k])).collect()
+}
+
+/// RGB rows as an 8-bit PNG, its folder made (the map's overlay draws RGB already).
+pub(crate) fn write_rgb_png(path: &Path, (width, height): (u32, u32), rgb: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().and_then(|mut w| w.write_image_data(rgb)).map_err(|e| e.to_string())
 }
 
 /// The headless server: no window, the GPU alone, until `quit`.
@@ -372,11 +412,24 @@ pub fn run_headless(mut args: Args, data: Data) -> Result<(), String> {
     state.loaded(started.elapsed().as_secs_f64() * 1000.0);
     let watch = args.watch.then(|| stage_folder(&args)).flatten();
     let server = Server::start(&socket, watch)?;
+    // The editor (`--edit FILE`) shares its Doc with the window's panel and the `edit` command.
+    let mut editor = Editor::open(&args, &data)?;
+    if editor.is_some() {
+        eprintln!("serve: editing {}", args.edit.as_ref().unwrap().display());
+    }
     eprintln!("serve: ready on {} ({} ms)", socket.display(), state.load_ms);
     while let Some(request) = server.next() {
         let done = match &mut live {
             Some(renderer) => {
-                let mut target = Target { args: &args, renderer, camera: &mut camera, fov: &mut fov, size, format };
+                let mut target = Target {
+                    args: &args,
+                    renderer,
+                    camera: &mut camera,
+                    fov: &mut fov,
+                    size,
+                    format,
+                    editor: editor.as_mut(),
+                };
                 handle(&mut target, &mut state, &request.command)
             }
             None => match request.command["cmd"].as_str() {

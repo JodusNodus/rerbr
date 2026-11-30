@@ -21,7 +21,15 @@ fn editor(tag: &str) -> (Editor, PathBuf, Lens) {
     let path = dir.join("edits.json");
     let _ = std::fs::remove_file(&path);
     let frame = Frame { origin: [748_000.0, 621_000.0] };
-    let mut editor = Editor::new(path.clone(), "TM_test".into(), frame, Edits::new("TM_test"), Some(floor()));
+    let mut editor = Editor::new(
+        path.clone(),
+        "TM_test".into(),
+        frame,
+        Edits::new("TM_test"),
+        Some(floor()),
+        None,
+        Objects::default(),
+    );
     let camera = FreeFly { position: Vec3::new(5.0, 12.0, -3.0), yaw: 0.0, pitch: -1.4 };
     let lens = camera.lens(1.0);
     editor.set_view(lens.view_projection(SIZE.x / SIZE.y), &lens, SIZE);
@@ -544,4 +552,35 @@ fn picking_below_a_camera_over_the_driveline_lands_on_the_road() {
         assert!((hit.y - z).abs() < 1.5, "point {k}: road at {} but the driveline at {z}", hit.y);
     }
     eprintln!("worst miss over the sampled driveline: {worst:.4} m");
+}
+
+#[test]
+fn the_map_toggles_picks_in_plan_and_leaves_on_double_click() {
+    let (mut editor, _, lens) = editor("mapmode");
+    assert!(!editor.map_mode());
+    editor.toggle_map();
+    assert!(editor.map_mode());
+    let map = editor.map.clone().expect("map on");
+    // Without a line or a cursor the map opens on the stage origin at 400 m across.
+    assert_eq!(map.centre, [748_000.0, 621_000.0]);
+    assert_eq!(map.span_m, 400.0);
+    // The overlay point of the origin is the image's centre (points: scale 1 in tests).
+    assert_eq!(editor.screen_of(748_000.0, 621_000.0), Some(Vec2::new(640.0, 360.0)));
+    // A wheel-up over the stage zooms about the cursor.
+    editor.pointer_moved(Vec2::new(640.0, 360.0));
+    editor.scrolled(Vec2::new(0.0, 1.0));
+    assert!(editor.map.as_ref().expect("map on").span_m < 400.0);
+    editor.toggle_map();
+    assert!(!editor.map_mode());
+    editor.toggle_map();
+    // A prop at the cursor's ground is picked by a click in plan.
+    let item = editor.doc.add_prop(Prop { e: 748_000.0, n: 621_000.0, yaw: 0.0, kind: Kind::Marker });
+    editor.set_view(lens.view_projection(SIZE.x / SIZE.y), &lens, SIZE);
+    editor.update(Instant::now());
+    editor.map_click();
+    assert_eq!(editor.selected, Some(item));
+    // A second click soon after is a double-click: the 3D camera flies there and the map closes.
+    editor.map_click();
+    assert!(!editor.map_mode());
+    assert!(editor.take_fly().is_some());
 }

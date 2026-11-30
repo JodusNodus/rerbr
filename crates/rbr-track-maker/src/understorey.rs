@@ -145,6 +145,7 @@ pub fn fill(trees: &[TreePlacement], line: &[[f64; 2]]) -> Vec<TreePlacement> {
             kind: Kind::Shrub,
             fill: true,
             cover: Default::default(),
+            source: crate::trees::Source::Understorey,
         });
     }
     out
@@ -155,7 +156,17 @@ mod tests {
     use super::*;
 
     fn tree(e: f64, n: f64) -> TreePlacement {
-        TreePlacement { e, n, ground_z: 5., height: 15., crown_radius: 4., kind: Kind::Broadleaf, fill: false, cover: Default::default() }
+        TreePlacement {
+            e,
+            n,
+            ground_z: 5.,
+            height: 15.,
+            crown_radius: 4.,
+            kind: Kind::Broadleaf,
+            fill: false,
+            cover: Default::default(),
+            source: crate::trees::Source::Lidar,
+        }
     }
 
     #[test]

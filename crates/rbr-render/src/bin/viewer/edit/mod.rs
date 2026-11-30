@@ -11,12 +11,17 @@
 mod bake;
 pub mod geo;
 mod library;
+pub mod map;
+pub mod map_draw;
+pub mod objects;
 mod state;
 mod ui;
 
 use crate::args::Args;
 use geo::Frame;
 use glam::{Mat4, Vec2, Vec3};
+use map::{Layer, MapLine, MapView};
+use objects::Objects;
 use rbr_formats::data::Data;
 use rbr_render::camera::{FreeFly, Lens};
 use rbr_render::stage_probe::StageProbe;
@@ -64,6 +69,15 @@ struct View {
     size: Vec2,
 }
 
+/// What the map cursor reads: the map position, the s and lateral offset on the driveline, and the nearest
+/// placed object with its label and metres.
+pub struct MapCursor {
+    pub e: f64,
+    pub n: f64,
+    pub road: Option<(f64, f64)>,
+    pub near: Option<(String, f64)>,
+}
+
 pub struct Editor {
     doc: Doc,
     path: PathBuf,
@@ -71,6 +85,22 @@ pub struct Editor {
     frame: Frame,
     probe: Option<Arc<StageProbe>>,
     tool: Tool,
+    /// The top-down map's view when map mode is on (M toggles): the window shows the serve `map` render and the
+    /// tools work in plan on the same `Doc`.
+    map: Option<MapView>,
+    /// The vector layers the map mode draws (the edits are always on, as in the serve `map`).
+    map_layers: Vec<Layer>,
+    /// The stage's driveline (road headings, the cursor's s) and the placement dump, for the map mode.
+    line: Option<MapLine>,
+    objects: Objects,
+    /// The map image's cache key and RGBA bytes, and its texture once painted.
+    map_cache: Option<(String, Vec<u8>, u32, u32)>,
+    map_tex: Option<egui::TextureHandle>,
+    /// The cache key the map texture holds (the upload follows the image).
+    map_uploaded: Option<String>,
+    /// Whether a map pan drag holds the pointer, and the last press for a double-click.
+    pan_hold: bool,
+    last_press: Option<(Instant, Vec2)>,
     selected: Option<Item>,
     /// The prop the Place prop tool places, with its parameters.
     kind: Kind,
@@ -167,13 +197,30 @@ impl Editor {
         if probe.is_none() {
             eprintln!("viewer: --edit: no collision for {stage}; nothing can be picked");
         }
-        let mut editor = Editor::new(file.clone(), name, Frame { origin }, edits, probe);
+        // The map mode's driveline and placement dump; without them it shows only the backdrop and the edits.
+        let line = MapLine::load(folder).ok();
+        if line.is_none() {
+            eprintln!("viewer: --edit: no driveline for {stage}; the map has no s readout");
+        }
+        let objects = std::fs::read_to_string(folder.join("objects.json"))
+            .ok()
+            .and_then(|_| Objects::load(&folder.join("objects.json")).ok())
+            .unwrap_or_default();
+        let mut editor = Editor::new(file.clone(), name, Frame { origin }, edits, probe, line, objects);
         editor.library = library::Library::load(args.props_index.as_deref());
         editor.status = format!("{} edits loaded from {}", editor.doc.items().count(), file.display());
         Ok(Some(editor))
     }
 
-    pub fn new(path: PathBuf, stage: String, frame: Frame, edits: Edits, probe: Option<Arc<StageProbe>>) -> Editor {
+    pub fn new(
+        path: PathBuf,
+        stage: String,
+        frame: Frame,
+        edits: Edits,
+        probe: Option<Arc<StageProbe>>,
+        line: Option<MapLine>,
+        objects: Objects,
+    ) -> Editor {
         Editor {
             doc: Doc::new(edits),
             path,
@@ -181,6 +228,15 @@ impl Editor {
             frame,
             probe,
             tool: Tool::Select,
+            map: None,
+            map_layers: Layer::defaults(),
+            line,
+            objects,
+            map_cache: None,
+            map_tex: None,
+            map_uploaded: None,
+            pan_hold: false,
+            last_press: None,
             selected: None,
             kind: Kind::Sign { shape: Default::default(), plate: Default::default(), symbol: Default::default() },
             yaw_offset: 0.0,
@@ -253,6 +309,13 @@ impl Editor {
     /// The pointer moved to the pixel `pixel`.
     pub fn pointer_moved(&mut self, pixel: Vec2) {
         let at = pixel / self.scale;
+        let panning = self.pan_hold && self.map.is_some() && !self.over_panel();
+        if panning {
+            if let (Some(map), Some(prev)) = (self.map.as_mut(), self.pointer) {
+                let s = f64::from(self.scale);
+                map.pan_by(f64::from(at.x - prev.x) * s, f64::from(at.y - prev.y) * s);
+            }
+        }
         self.pointer = Some(at);
         self.events.push(egui::Event::PointerMoved(egui::pos2(at.x, at.y)));
     }
@@ -269,6 +332,9 @@ impl Editor {
             let (phase, source) = (egui::TouchPhase::Move, egui::MouseWheelSource::Unknown);
             let delta = egui::vec2(lines.x, lines.y);
             self.events.push(egui::Event::MouseWheel { unit, delta, phase, source, modifiers });
+        } else if self.map.is_some() && self.pointer.is_some() {
+            // The wheel zooms the map about the cursor (up: closer).
+            self.map_zoom((-lines.y * 0.2).exp());
         }
     }
 
@@ -321,7 +387,15 @@ impl Editor {
 
     fn place_prop(&mut self) {
         let (Some(hit), Some(view), Some(kind)) = (self.hover, self.view, self.pending()) else { return };
-        let prop = new_prop(&kind, hit, view.eye, &self.frame, self.yaw_offset);
+        let prop = if self.map.is_some() {
+            // In plan there is no camera to face: face along the road, turned by Q and E.
+            let (e, n) = self.frame.map_of(hit);
+            let along = self.line.as_ref().map(|line| line.pose(line.project(e, n).0)[3]).unwrap_or(0.0);
+            let yaw = (along + self.yaw_offset).rem_euclid(360.0);
+            Prop { e, n, yaw: (yaw * 10.0).round() / 10.0, kind: kind.clone() }
+        } else {
+            new_prop(&kind, hit, view.eye, &self.frame, self.yaw_offset)
+        };
         self.yaw_offset = 0.0;
         self.selected = Some(self.doc.add_prop(prop));
     }
@@ -396,6 +470,7 @@ impl Editor {
             (KeyCode::KeyY, true) => self.redo(),
             (KeyCode::KeyS, true) => self.save(),
             (KeyCode::KeyD, true) => self.duplicate(),
+            (KeyCode::KeyM, false) => self.toggle_map(),
             (KeyCode::Tab, false) => self.folded = !self.folded,
             (KeyCode::Enter, _) => {
                 if self.draft.is_some() {
@@ -407,6 +482,9 @@ impl Editor {
             (KeyCode::Escape, false) => {
                 if self.draft.is_some() {
                     self.cancel_draft();
+                } else if self.map.take().is_some() {
+                    self.pan_hold = false;
+                    self.status = "map off".to_owned();
                 } else {
                     return false;
                 }
@@ -431,7 +509,13 @@ impl Editor {
 
     /// Copies the selected item 2 m to the camera's right and selects the copy.
     fn duplicate(&mut self) {
-        let (Some(item), Some(view)) = (self.selected, self.view) else { return };
+        let Some(item) = self.selected else { return };
+        if self.map.is_some() {
+            // In plan there is no camera: copy 2 m east.
+            self.selected = self.doc.duplicate(item, (2.0, 0.0)).or(self.selected);
+            return;
+        }
+        let Some(view) = self.view else { return };
         let right = Vec2::new(view.forward.z, -view.forward.x).try_normalize().unwrap_or(Vec2::X);
         let offset = (f64::from(right.x) * DUPLICATE, f64::from(right.y) * DUPLICATE);
         self.selected = self.doc.duplicate(item, offset).or(self.selected);
@@ -465,6 +549,100 @@ impl Editor {
         self.seen = self.doc.revision;
     }
 
+    /// Saves the edits file now (the serve `edit` command's `save`; the window autosaves the rest).
+    pub fn save_now(&mut self) -> Result<(), String> {
+        self.doc.edits.save(&self.path).map_err(|e| e.to_string())?;
+        self.saved = self.doc.revision;
+        self.seen = self.doc.revision;
+        self.changed_at = None;
+        self.status = format!("saved {}", self.path.display());
+        Ok(())
+    }
+
+    /// The item's entry as JSON, with its list and index (the serve `edit` command's reply, as written).
+    pub fn item_json(&self, item: Item) -> serde_json::Value {
+        let (list, index) = item.address();
+        let entry: Option<serde_json::Value> = match item {
+            Item::Prop(i) => self.doc.edits.props.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Remove(i) => self.doc.edits.remove.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Building(i) => self.doc.edits.building_edits.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::BuildingAdd(i) => self.doc.edits.building_adds.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Tree(i) => self.doc.edits.tree_edits.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::TreeAdd(i) => self.doc.edits.tree_adds.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Hedge(i) => self.doc.edits.hedges.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Patch(i) => self.doc.edits.patches.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Cover(i) => self.doc.edits.covers.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Trim(i) => self.doc.edits.trims.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Fence(i) => self.doc.edits.fences.get(i).and_then(|e| serde_json::to_value(e).ok()),
+            Item::Wall(i) => self.doc.edits.walls.get(i).and_then(|e| serde_json::to_value(e).ok()),
+        };
+        serde_json::json!({"list": list, "index": index, "item": entry})
+    }
+
+    /// The edits as they stand (the map's edits layer reads them).
+    pub fn edits(&self) -> &Edits {
+        &self.doc.edits
+    }
+
+    /// Runs one serve `edit` command's op through the same [`Doc`] as the panel: `add` (a whole entry of `list`),
+    /// `move` (to e, n), `set` (the whole entry), `remove`, `undo`, `redo`, `save`. Headless there is no autosave:
+    /// use `save`.
+    pub fn serve_op(&mut self, op: &serde_json::Value) -> Result<serde_json::Value, String> {
+        match op["op"].as_str().unwrap_or("") {
+            "add" => {
+                let list = op["list"].as_str().ok_or("edit add needs \"list\"")?;
+                let item = self.doc.add_json(list, &op["item"])?;
+                self.selected = Some(item);
+                Ok(self.item_json(item))
+            }
+            "move" => {
+                let (list, index) = (op["list"].as_str().unwrap_or(""), op["index"].as_u64());
+                let item = index
+                    .and_then(|i| Item::parse(list, i as usize))
+                    .ok_or("edit move needs \"list\" and \"index\"")?;
+                if !self.doc.has(item) {
+                    return Err("edit move: nothing there (an undo or a remove took it)".to_owned());
+                }
+                let (e, n) = (op["e"].as_f64(), op["n"].as_f64());
+                let (e, n) = match (e, n) {
+                    (Some(e), Some(n)) => (e, n),
+                    _ => return Err("edit move needs \"e\" and \"n\"".to_owned()),
+                };
+                self.doc.checkpoint();
+                self.doc.move_to(item, e, n);
+                self.selected = Some(item);
+                Ok(self.item_json(item))
+            }
+            "set" => {
+                let (list, index) = (op["list"].as_str().unwrap_or(""), op["index"].as_u64());
+                let item =
+                    index.and_then(|i| Item::parse(list, i as usize)).ok_or("edit set needs \"list\" and \"index\"")?;
+                if !self.doc.has(item) {
+                    return Err("edit set: nothing there (an undo or a remove took it)".to_owned());
+                }
+                self.doc.set_json(item, &op["item"])?;
+                self.selected = Some(item);
+                Ok(self.item_json(item))
+            }
+            "remove" => {
+                let (list, index) = (op["list"].as_str().unwrap_or(""), op["index"].as_u64());
+                let item = index
+                    .and_then(|i| Item::parse(list, i as usize))
+                    .ok_or("edit remove needs \"list\" and \"index\"")?;
+                if !self.doc.has(item) {
+                    return Err("edit remove: nothing there (an undo or a remove took it)".to_owned());
+                }
+                self.doc.delete(item);
+                self.keep_selection();
+                Ok(serde_json::json!({"removed": true}))
+            }
+            "undo" => Ok(serde_json::json!({"undone": self.doc.undo()})),
+            "redo" => Ok(serde_json::json!({"redone": self.doc.redo()})),
+            "save" => self.save_now().map(|()| serde_json::json!({"saved": true})),
+            other => Err(format!("unknown edit op {other:?} (add, move, set, remove, undo, redo, save)")),
+        }
+    }
+
     fn dirty(&self) -> bool {
         self.doc.revision != self.saved
     }
@@ -488,6 +666,11 @@ impl Editor {
 
     /// The overlay point of the map position (e, n) on its ground, if on screen.
     fn screen_of(&mut self, e: f64, n: f64) -> Option<Vec2> {
+        if let Some(map) = &self.map {
+            let [x, y] = map.pixel(e, n);
+            let s = self.scale.max(f32::EPSILON);
+            return Some(Vec2::new(x as f32 / s, y as f32 / s));
+        }
         let view = self.view?;
         let (x, z) = self.frame.local(e, n);
         let y = self.ground_y(e, n);
@@ -501,9 +684,14 @@ impl Editor {
         for item in self.doc.items().collect::<Vec<_>>() {
             let Some(points) = self.doc.polygon(item).map(|p| p.to_vec()) else { continue };
             for (vertex, p) in points.iter().enumerate() {
-                let (x, z) = self.frame.local(p[0], p[1]);
-                let y = self.ground_y(p[0], p[1]);
-                if let Some((on, _)) = geo::project(view.view_projection, view.size, Vec3::new(x, y + 0.3, z)) {
+                let on = if self.map.is_some() {
+                    self.screen_of(p[0], p[1])
+                } else {
+                    let (x, z) = self.frame.local(p[0], p[1]);
+                    let y = self.ground_y(p[0], p[1]);
+                    geo::project(view.view_projection, view.size, Vec3::new(x, y + 0.3, z)).map(|(on, _)| on)
+                };
+                if let Some(on) = on {
                     let d = on.distance(at);
                     if d <= PICK_RADIUS && best.is_none_or(|(_, _, b)| d < b) {
                         best = Some((item, vertex, d));
@@ -523,6 +711,19 @@ impl Editor {
     fn nearest(&mut self, at: Vec2) -> Option<Item> {
         let view = self.view?;
         let items: Vec<Item> = self.doc.items().collect();
+        if self.map.is_some() {
+            // In plan the markers sit on their map pixels.
+            return items
+                .into_iter()
+                .filter_map(|item| {
+                    let (e, n) = self.doc.position(item)?;
+                    let on = self.screen_of(e, n)?;
+                    let d = on.distance(at);
+                    (d <= PICK_RADIUS).then_some((item, d))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(item, _)| item);
+        }
         items
             .into_iter()
             .filter_map(|item| {
@@ -538,7 +739,18 @@ impl Editor {
     /// Each frame, after the view is set: the ground under the pointer, a drag's move, the autosave.
     pub fn update(&mut self, now: Instant) {
         self.hover = None;
-        if let (Some(view), Some(at), Some(probe)) = (self.view, self.pointer, &self.probe) {
+        if self.map.is_some() {
+            // In plan the cursor's ground comes straight from the map, with the probed height.
+            let cursor = self.pointer.filter(|_| !self.over_panel()).and_then(|at| {
+                let map = self.map.as_ref()?;
+                let s = f64::from(self.scale);
+                Some(map.map(f64::from(at.x) * s, f64::from(at.y) * s))
+            });
+            if let Some([e, n]) = cursor {
+                let (x, z) = self.frame.local(e, n);
+                self.hover = Some(Vec3::new(x, self.ground_y(e, n), z));
+            }
+        } else if let (Some(view), Some(at), Some(probe)) = (self.view, self.pointer, &self.probe) {
             if !self.over_panel() {
                 self.hover = geo::pick(probe, view.view_projection, geo::ndc(at, view.size));
             }
@@ -581,6 +793,186 @@ impl Editor {
             Ok(()) => "baking".to_owned(),
             Err(e) => format!("bake: {e}"),
         };
+    }
+
+    /// Whether the window shows the top-down map rather than the 3D scene.
+    pub fn map_mode(&self) -> bool {
+        self.map.is_some()
+    }
+
+    /// Toggles the top-down map (M, and the panel's button).
+    pub fn toggle_map(&mut self) {
+        if self.map.take().is_some() {
+            self.pan_hold = false;
+            self.status = "map off".to_owned();
+            return;
+        }
+        let centre = self
+            .selected
+            .and_then(|item| self.doc.position(item))
+            .or_else(|| self.cursor_map())
+            .or_else(|| {
+                self.line.as_ref().map(|line| {
+                    let (lo, hi) = line.range();
+                    let [e, n, _, _] = line.pose((lo + hi) / 2.0);
+                    (e, n)
+                })
+            })
+            .map(|(e, n)| [e, n])
+            .unwrap_or(self.frame.origin);
+        let size = self.view.map_or([1280, 720], |v| [(v.size.x * self.scale) as u32, (v.size.y * self.scale) as u32]);
+        self.map = Some(MapView { centre, span_m: 400.0, size: [size[0].max(16), size[1].max(16)] });
+        self.status = "map: drag pans, wheel zooms, double-click flies the camera there".to_owned();
+    }
+
+    /// The map's pixel size on screen (points), for the backdrop's texture.
+    fn map_pixels(&self) -> Option<[u32; 2]> {
+        let view = self.view?;
+        Some([((view.size.x * self.scale) as u32).max(16), ((view.size.y * self.scale) as u32).max(16)])
+    }
+
+    /// Zooms the map about the pointer (points) by `factor` (under 1: closer).
+    pub fn map_zoom(&mut self, factor: f32) {
+        let (Some(map), Some(at)) = (self.map.as_mut(), self.pointer) else { return };
+        let [x, y] = [f64::from(at.x) * f64::from(self.scale), f64::from(at.y) * f64::from(self.scale)];
+        map.zoom_about(x, y, f64::from(factor));
+    }
+
+    /// Whether a pan drag holds the pointer (the right or middle button in map mode).
+    pub fn map_pan_hold(&mut self, held: bool) {
+        self.pan_hold = held && self.map.is_some();
+    }
+
+    /// A left press in map mode: the panel's, a double-click's flight, or the tool's.
+    pub fn map_click(&mut self) {
+        if self.over_panel() {
+            return self.left_button(true);
+        }
+        let now = Instant::now();
+        let double = self.last_press.is_some_and(|(at, p)| {
+            now.duration_since(at).as_secs_f32() < 0.4 && self.pointer.is_some_and(|q| q.distance(p) < 6.0)
+        });
+        self.last_press = self.pointer.map(|p| (now, p));
+        if double {
+            self.map_double_click()
+        } else {
+            self.left_button(true)
+        }
+    }
+
+    /// Flies the 3D camera to the pointer's ground, looking along the road, and leaves the map.
+    fn map_double_click(&mut self) {
+        let target = self.hover.or_else(|| {
+            let (map, at) = (self.map.as_ref()?, self.pointer?);
+            let [e, n] = map.map(f64::from(at.x) * f64::from(self.scale), f64::from(at.y) * f64::from(self.scale));
+            let (x, z) = self.frame.local(e, n);
+            Some(Vec3::new(x, self.ground_y(e, n), z))
+        });
+        if let Some(p) = target {
+            let forward = self
+                .line
+                .as_ref()
+                .map(|line| {
+                    let (x, z) = (f64::from(p.x) + self.frame.origin[0], f64::from(p.z) + self.frame.origin[1]);
+                    let h = line.pose(line.project(x, z).0)[3].to_radians() as f32;
+                    Vec3::new(h.sin(), 0.0, h.cos())
+                })
+                .unwrap_or(Vec3::Z);
+            self.fly = Some(fly_to(p, forward));
+        }
+        self.map = None;
+        self.pan_hold = false;
+    }
+
+    /// Renders the map mode's image when the view, the layers or the edits changed: whether it drew new bytes.
+    pub fn render_map_image(
+        &mut self,
+        renderer: &mut rbr_render::renderer::Renderer,
+        format: wgpu::TextureFormat,
+    ) -> bool {
+        let (Some(map), Some(line), Some(size)) = (self.map.as_ref(), self.line.as_ref(), self.map_pixels()) else {
+            return false;
+        };
+        let key = format!(
+            "{:?}|{:?}|{}|{:?}",
+            map.centre,
+            map.span_m,
+            self.doc.revision,
+            self.map_layers.iter().map(|layer| layer.name()).collect::<Vec<_>>()
+        );
+        if self.map_cache.as_ref().is_some_and(|(k, _, w, h)| *k == key && (*w, *h) == (size[0], size[1])) {
+            return false;
+        }
+        let view = MapView { size, ..*map };
+        let layers = self.map_layers.clone();
+        let rendered = match map::render_map(renderer, format, line, &self.objects, &self.doc.edits, &view, &layers, 0)
+        {
+            Ok(rendered) => rendered,
+            Err(e) => {
+                self.status = format!("map: {e}");
+                return false;
+            }
+        };
+        self.map = Some(view);
+        self.map_cache = Some((key, rendered.rgba, size[0], size[1]));
+        true
+    }
+
+    /// The map image's bytes for the panel to paint, if map mode has any.
+    pub fn map_image(&self) -> Option<(&[u8], u32, u32)> {
+        self.map_cache.as_ref().map(|(_, bytes, w, h)| (bytes.as_slice(), *w, *h))
+    }
+
+    /// The texture handle the map image paints through, made on first paint.
+    pub fn map_texture(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
+        let (bytes, w, h) = self.map_image()?;
+        let key = self.map_cache.as_ref().map(|(k, _, _, _)| k.clone())?;
+        if self.map_uploaded.as_ref() != Some(&key) {
+            let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], bytes);
+            match self.map_tex.as_mut() {
+                Some(handle) => handle.set(image, egui::TextureOptions::LINEAR),
+                None => {
+                    self.map_tex = Some(ctx.load_texture("edit map", image, egui::TextureOptions::LINEAR));
+                }
+            }
+            self.map_uploaded = Some(key);
+        }
+        self.map_tex.clone()
+    }
+
+    pub fn map_readout(&self) -> Option<MapCursor> {
+        let (map, at) = (self.map.as_ref()?, self.pointer?);
+        if self.over_panel() {
+            return None;
+        }
+        let [e, n] = map.map(f64::from(at.x) * f64::from(self.scale), f64::from(at.y) * f64::from(self.scale));
+        let sl = self.line.as_ref().map(|line| line.project(e, n));
+        Some(MapCursor { e, n, road: sl, near: self.nearest_object(e, n) })
+    }
+
+    /// The nearest placed object to the map cursor (e, n): its label and metres.
+    fn nearest_object(&self, e: f64, n: f64) -> Option<(String, f64)> {
+        let mut items: Vec<([f64; 2], String)> = Vec::new();
+        for t in &self.objects.plants {
+            items.push(([t.e, t.n], format!("{} {}", t.source, t.kind)));
+        }
+        for b in &self.objects.buildings {
+            let k = b.ring.len().max(1) as f64;
+            let (ce, cn) = b.ring.iter().fold((0.0, 0.0), |(x, y), p| (x + p[0] / k, y + p[1] / k));
+            items.push(([ce, cn], format!("building {}", Objects::building_name(b.id))));
+        }
+        for p in self.objects.props.iter().chain(&self.objects.models) {
+            items.push(([p.e, p.n], format!("prop {}", p.kind)));
+        }
+        for p in &self.objects.poles {
+            items.push(([p.e, p.n], if p.pylon { "pylon".to_owned() } else { "pole".to_owned() }));
+        }
+        for item in self.doc.items().collect::<Vec<_>>() {
+            if let Some((ie, r#in)) = self.doc.position(item) {
+                items.push(([ie, r#in], format!("edit {:?}", item.address().0)));
+            }
+        }
+        map::nearest_within(items, e, n, f64::INFINITY)
     }
 }
 

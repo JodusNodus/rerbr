@@ -188,6 +188,7 @@ pub fn detect(
             // `fill` marks the understorey of a wood (drawn in bracken brown when low, `treeset`).
             fill: wood[i],
             cover: Default::default(),
+            source: crate::trees::Source::Lidar,
         });
     }
     // Hedges: the line seeds on the returns' mean, kept [`HEDGE_SPACING`] m from any shrub placed.
@@ -214,6 +215,7 @@ pub fn detect(
             kind: Kind::Shrub,
             fill: false,
             cover: Default::default(),
+            source: crate::trees::Source::Lidar,
         });
     }
     out
@@ -502,6 +504,7 @@ mod tests {
             kind: Kind::Shrub,
             fill,
             cover: Default::default(),
+            source: crate::trees::Source::Lidar,
         };
         let line = [[0., 0.], [100., 0.]];
         // Flat, except a bank rising 1 m a metre from 6 m north of the line.

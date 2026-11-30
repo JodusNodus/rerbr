@@ -347,11 +347,13 @@ pub(crate) fn placeholder(device: &wgpu::Device) -> wgpu::TextureView {
 pub(crate) type Slices = [Vec<Vec3>; 3];
 
 /// The cascades for the views `views` (one eye: a single view, or a triple screen's three, `crate::triple`) and
+/// The cascades for the views `views` (one eye: a single view, or a triple screen's three, `crate::triple`) and
 /// sunlight travelling along `sun`, and the points their slices of the views span. Each covers the bounding sphere of
 /// its slices of the views, so its size does not change as the view turns, and its centre moves in whole texels, so
-/// shadow edges do not crawl as the eye moves.
-pub(crate) fn cascades(views: &[Mat4], sun: Vec3, quality: Quality) -> (Cascades, Slices) {
-    let eye = crate::camera::eye(views[0]);
+/// shadow edges do not crawl as the eye moves. `eye` overrides the views' perspective camera (an orthographic
+/// shot's); `None` reads it from the first view.
+pub(crate) fn cascades(views: &[Mat4], sun: Vec3, quality: Quality, eye: Option<Vec3>) -> (Cascades, Slices) {
+    let eye = eye.unwrap_or_else(|| crate::camera::eye(views[0]));
     // Each view's four corner rays and its forward axis.
     let axes: Vec<([Vec3; 4], Vec3)> = views
         .iter()
@@ -582,7 +584,7 @@ mod tests {
         };
         let mut drawn = CascadesDrawn::default();
         let mut due = |x: f32| {
-            let (mut made, slices) = cascades(&[view(x)], sun, quality);
+            let (mut made, slices) = cascades(&[view(x)], sun, quality, None);
             drawn.due(&mut made, &slices, sun, quality)
         };
         assert_eq!(due(0.0), [true; 3]);

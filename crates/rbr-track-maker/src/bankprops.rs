@@ -576,6 +576,7 @@ mod tests {
                 kind: Kind::Broadleaf,
                 fill: false,
                 cover: crate::trees::Cover::None,
+                source: crate::trees::Source::Lidar,
             })
             .collect();
         let crowns = Crowns::new(&trees);

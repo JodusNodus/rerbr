@@ -69,8 +69,8 @@ impl GpuMesh {
     }
 
     /// Whether the view of `view_projection` leaves the mesh out with its visibility cell (`visibility`).
-    pub(super) fn cell_hidden(&self, view_projection: Mat4) -> bool {
-        self.cell.is_some_and(|(center, half_extent)| visibility::beyond_reach(view_projection, center, half_extent))
+    pub(super) fn cell_hidden(&self, eye: Vec3, forward: Vec3) -> bool {
+        self.cell.is_some_and(|(center, half_extent)| visibility::beyond_point(eye, forward, center, half_extent))
     }
 
     /// Whether the reflection cube centred at `point` leaves the mesh out with its visibility cell
