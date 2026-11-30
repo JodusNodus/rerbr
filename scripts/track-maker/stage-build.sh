@@ -45,6 +45,11 @@ CMD+=("${EXTRA[@]}")
 
 if [[ $PRINT == 1 ]]; then printf '%q ' "${CMD[@]}"; echo; exit 0; fi
 
+# The placement dump lands in the built stage's folder, where the editor's map reads it.
+if [[ " ${EXTRA[*]} " != *" --objects "* ]]; then
+    CMD+=(--objects "$TRACKS/${NAME:-$STAGE}/objects.json")
+fi
+
 # shellcheck disable=SC2206
 SCOPE=(${RBR_SCOPE:-})
 (cd "$ROOT" && "${SCOPE[@]}" cargo build --release -j "${RBR_JOBS:-6}" -p rbr-track-maker)

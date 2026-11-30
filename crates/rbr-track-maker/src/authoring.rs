@@ -216,24 +216,179 @@ pub fn building_objects(footprints: &[crate::osm::Footprint], set: &crate::build
 }
 
 /// Writes the generated objects the labels name (`--objects FILE`): the buildings and the trees and shrubs as placed.
-pub fn write_objects(
-    file: &Path,
-    buildings: Vec<serde_json::Value>,
-    trees: &[crate::trees::TreePlacement],
-) -> Result<(), String> {
-    let trees: Vec<_> = trees
-        .iter()
-        .map(|t| {
-            let kind = match t.kind {
-                crate::trees::Kind::Conifer => "conifer",
-                crate::trees::Kind::Broadleaf => "broadleaf",
-                crate::trees::Kind::Shrub => "shrub",
-            };
-            serde_json::json!([t.e, t.n, t.ground_z, t.height, t.crown_radius, kind])
-        })
-        .collect();
-    let doc = serde_json::json!({"version": 1, "buildings": buildings, "trees_columns": ["e", "n", "z", "height", "crown", "kind"], "trees": trees});
-    std::fs::write(file, serde_json::to_string(&doc).expect("json")).map_err(|e| format!("{}: {e}", file.display()))
+///
+/// The full dump the stage editor's map and its agents read: everything the build placed, after every filter, edit and
+/// clearing, each with its map position. `buildings`, `trees_columns` and `trees` keep the shape `labels` and `locate --what`
+/// read (a tree row is `[e, n, z, height, crown, kind, source, cover, fill]`; `source` is `lidar`, `understorey`, `hedge`,
+/// `added` or `cover`, `cover` the ground-cover kind or `""`, `fill` the canopy fill); the rest is new. Without `--objects`
+/// the build writes nothing and stays byte-identical; with it the collision and the driveline are identical (the dump only
+/// reads what is placed).
+#[derive(Default)]
+pub struct Dump {
+    /// [`building_objects`] rows (id, lidar, class, ring, z0, z1).
+    pub buildings: Vec<serde_json::Value>,
+    /// Extended tree rows (see above).
+    pub trees: Vec<serde_json::Value>,
+    /// Drawn OSM and PICC barrier ways: `{id, kind, line, height}`.
+    pub barriers: Vec<serde_json::Value>,
+    /// Hand-listed guard rails, cut by the edits' discs: `{from, to, side, yellow, line}`.
+    pub rails: Vec<serde_json::Value>,
+    /// Hand-listed pasture fences, cut by the edits' discs: `{from, to, side, posts, line}`.
+    pub fences: Vec<serde_json::Value>,
+    /// The edits' own fences and walls: `{list, index, line, detail}`.
+    pub edit_lines: Vec<serde_json::Value>,
+    /// Placed props: `{kind, e, n, yaw, exact, detail}` (yaw the compass heading the front faces).
+    pub props: Vec<serde_json::Value>,
+    /// Library model props standing in for listed ones: `{id, e, n, yaw, scale}`.
+    pub models: Vec<serde_json::Value>,
+    /// Lamp heads on poles: `[e, n]`.
+    pub lamps: Vec<serde_json::Value>,
+    /// Poles: `{e, n, height}`. Pylons: `{e, n, height, axis, base, arms}`. Wires: `[[e, n, z], ...]`.
+    pub poles: Vec<serde_json::Value>,
+    pub pylons: Vec<serde_json::Value>,
+    pub wires: Vec<serde_json::Value>,
+    /// Verge tufts: `{model, at, height, width}`. Strips: `{model, at, length, height}` (`at` is `[e, n, z]`).
+    pub tufts: Vec<serde_json::Value>,
+    pub strips: Vec<serde_json::Value>,
+}
+
+/// Centimetres, for the dump's positions (millimetres would only write noise).
+fn cm(x: f64) -> f64 {
+    (x * 100.).round() / 100.
+}
+
+/// A tree row: `[e, n, z, height, crown, kind, source, cover, fill]`.
+pub fn tree_row(t: &crate::trees::TreePlacement) -> serde_json::Value {
+    let kind = t.kind.name();
+    let source = match t.source {
+        crate::trees::Source::Lidar => "lidar",
+        crate::trees::Source::Understorey => "understorey",
+        crate::trees::Source::Hedge => "hedge",
+        crate::trees::Source::Added => "added",
+        crate::trees::Source::Cover => "cover",
+    };
+    let cover = match t.cover {
+        crate::trees::Cover::None => "",
+        crate::trees::Cover::Bracken => "bracken",
+        crate::trees::Cover::Bramble => "bramble",
+        crate::trees::Cover::Scrub => "scrub",
+    };
+    serde_json::json!([cm(t.e), cm(t.n), cm(t.ground_z), cm(t.height), cm(t.crown_radius), kind, source, cover, t.fill])
+}
+
+/// A drawn barrier way: `{id, kind, line, height}` (`line` the map polyline after the edits' discs cut it).
+pub fn barrier_row(id: i64, kind: &str, line: &[[f64; 2]], height: Option<f64>) -> serde_json::Value {
+    serde_json::json!({"id": id, "kind": kind,
+        "line": line.iter().map(|p| [cm(p[0]), cm(p[1])]).collect::<Vec<_>>(),
+        "height": height.map(cm)})
+}
+
+/// A hand-listed guard rail after the edits' discs cut it: `{from, to, side, yellow, line}`.
+pub fn rail_row(from: f64, to: f64, right: bool, yellow: bool, line: &[[f64; 2]]) -> serde_json::Value {
+    serde_json::json!({"from": from, "to": to, "side": if right { "right" } else { "left" }, "yellow": yellow,
+        "line": line.iter().map(|p| [cm(p[0]), cm(p[1])]).collect::<Vec<_>>(),
+        "detail": if yellow { "yellow" } else { "grey" }})
+}
+
+/// A hand-listed pasture fence after the edits' discs cut it: `{from, to, side, posts, line}`.
+pub fn fence_row(from: f64, to: f64, right: bool, concrete: bool, line: &[[f64; 2]]) -> serde_json::Value {
+    serde_json::json!({"from": from, "to": to, "side": if right { "right" } else { "left" },
+        "posts": if concrete { "concrete" } else { "wood" },
+        "line": line.iter().map(|p| [cm(p[0]), cm(p[1])]).collect::<Vec<_>>(),
+        "detail": if concrete { "concrete posts" } else { "wood posts" }})
+}
+
+/// An edits fence or wall: `{list, index, line, detail}`.
+pub fn edit_line_row(list: &str, index: usize, line: &[[f64; 2]], detail: &str) -> serde_json::Value {
+    serde_json::json!({"list": list, "index": index,
+        "line": line.iter().map(|p| [cm(p[0]), cm(p[1])]).collect::<Vec<_>>(), "detail": detail})
+}
+
+/// A placed prop: `{kind, e, n, yaw, exact, detail}`.
+pub fn prop_row(kind: crate::props::Kind, e: f64, n: f64, yaw: f64, exact: bool) -> serde_json::Value {
+    use crate::osm::Furniture;
+    use crate::props::{Bales, Kind, Wrap};
+    let word = |w: Wrap| match w {
+        Wrap::White => "white",
+        Wrap::Green => "green",
+        Wrap::Black => "black",
+        Wrap::Straw => "straw",
+    };
+    let detail = match kind {
+        Kind::Furniture(Furniture::CityLimit) => "village board".to_owned(),
+        Kind::Furniture(Furniture::GiveWay) => "give way".to_owned(),
+        Kind::Furniture(Furniture::Stop) => "stop".to_owned(),
+        Kind::Furniture(Furniture::Bench) => "bench".to_owned(),
+        Kind::Furniture(Furniture::Bollard) => "bollard".to_owned(),
+        Kind::Furniture(Furniture::PostBox) => "post box".to_owned(),
+        Kind::Furniture(Furniture::WasteBasket) => "waste basket".to_owned(),
+        Kind::Chevron(right) => if right { "right" } else { "left" }.to_owned(),
+        Kind::Sign(s) => format!("{:?}/{:?}/{:?}", s.shape, s.tint, s.symbol).to_lowercase(),
+        Kind::Marker => "marker post".to_owned(),
+        Kind::LampPost => "lamp post".to_owned(),
+        Kind::Logs(len) => format!("{len} m logs"),
+        Kind::Bales(Bales { count, pyramid, wrap }) => {
+            format!("{} x {} {}", count, if pyramid { "pyramid" } else { "row" }, word(wrap))
+        }
+    };
+    serde_json::json!({"kind": crate::props::name(kind), "e": cm(e), "n": cm(n),
+        "yaw": (yaw * 10.).round() / 10., "exact": exact, "detail": detail})
+}
+
+/// A library model prop standing in for a listed one: `{id, e, n, yaw, scale}`.
+pub fn model_row(id: &str, e: f64, n: f64, yaw: f64, scale: f64) -> serde_json::Value {
+    serde_json::json!({"id": id, "e": cm(e), "n": cm(n), "yaw": (yaw * 10.).round() / 10., "scale": scale})
+}
+
+/// A pole: `{e, n, height}`.
+pub fn pole_row(e: f64, n: f64, height: f64) -> serde_json::Value {
+    serde_json::json!({"e": cm(e), "n": cm(n), "height": cm(height)})
+}
+
+/// A pylon: `{e, n, height, axis, base, arms}`.
+pub fn pylon_row(e: f64, n: f64, height: f64, axis: [f64; 2], base: f64, arms: &[(f64, f64)]) -> serde_json::Value {
+    serde_json::json!({"e": cm(e), "n": cm(n), "height": cm(height),
+        "axis": [cm(axis[0]), cm(axis[1])], "base": cm(base),
+        "arms": arms.iter().map(|&(h, l)| [cm(h), cm(l)]).collect::<Vec<_>>(), "detail": "pylon"})
+}
+
+/// A verge tuft or strip: `{model, at, height, width}` (a strip's `width` is its length).
+pub fn grass_row(model: &str, at: [f64; 3], height: f64, width: f64) -> serde_json::Value {
+    serde_json::json!({"model": model, "at": [cm(at[0]), cm(at[1]), cm(at[2])],
+        "height": cm(height), "width": cm(width)})
+}
+
+/// A lamp head on a pole: `[e, n]`.
+pub fn lamp_row(e: f64, n: f64) -> serde_json::Value {
+    serde_json::json!([cm(e), cm(n)])
+}
+
+/// The dump as JSON: the old keys first (`labels` and `locate --what` read those), then the new layers.
+pub fn dump_json(d: &Dump) -> serde_json::Value {
+    serde_json::json!({
+        "version": 1,
+        "buildings": d.buildings,
+        "trees_columns": ["e", "n", "z", "height", "crown", "kind", "source", "cover", "fill"],
+        "trees": d.trees,
+        "barriers": d.barriers,
+        "rails": d.rails,
+        "fences": d.fences,
+        "edit_lines": d.edit_lines,
+        "props": d.props,
+        "models": d.models,
+        "lamps": d.lamps,
+        "poles": d.poles,
+        "pylons": d.pylons,
+        "wires": d.wires,
+        "tufts": d.tufts,
+        "strips": d.strips,
+    })
+}
+
+/// Writes the full placement dump (`--objects FILE`).
+pub fn write_objects(file: &Path, dump: &Dump) -> Result<(), String> {
+    std::fs::write(file, serde_json::to_string(&dump_json(dump)).expect("json"))
+        .map_err(|e| format!("{}: {e}", file.display()))
 }
 
 pub const HELP: &str = "rbr-track-maker where --stage DIR [--route ROUTE.geojson] (--s M | --route-m M) [--lateral L] [--json]
@@ -340,6 +495,69 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::props::{Bales, Kind as PropKind, Wrap};
+    use crate::trees::{Cover, Kind, Source, TreePlacement};
+
+    fn plant(e: f64, source: Source) -> TreePlacement {
+        TreePlacement {
+            e,
+            n: 20.,
+            ground_z: 5.,
+            height: 12.,
+            crown_radius: 3.,
+            kind: Kind::Broadleaf,
+            fill: false,
+            cover: Cover::None,
+            source,
+        }
+    }
+
+    #[test]
+    fn tree_rows_carry_source_cover_and_fill_after_the_old_columns() {
+        let row = tree_row(&plant(1000.5, Source::Lidar));
+        let row = row.as_array().unwrap();
+        assert_eq!(
+            serde_json::Value::Array(row[0..6].to_vec()),
+            serde_json::json!([1000.5, 20., 5., 12., 3., "broadleaf"])
+        );
+        assert_eq!(serde_json::json!([&row[6], &row[7], &row[8]]), serde_json::json!(["lidar", "", false]));
+        let mut cover = plant(0., Source::Cover);
+        cover.cover = Cover::Bracken;
+        cover.fill = true;
+        let row = tree_row(&cover);
+        assert_eq!(serde_json::json!([&row[6], &row[7], &row[8]]), serde_json::json!(["cover", "bracken", true]));
+        // Positions are centimetres (no millimetre noise in the file).
+        let row = tree_row(&plant(1000.504, Source::Hedge));
+        assert_eq!(row[0], serde_json::json!(1000.5));
+    }
+
+    #[test]
+    fn the_dump_keeps_the_old_keys_and_labels_still_reads_it() {
+        let mut dump = Dump::default();
+        dump.buildings.push(serde_json::json!({"id": 4242, "ring": [[0., 0.], [1., 0.]], "z1": 8.}));
+        dump.trees.push(tree_row(&plant(10., Source::Added)));
+        dump.props.push(prop_row(
+            PropKind::Bales(Bales { count: 6, pyramid: true, wrap: Wrap::Straw }),
+            1.,
+            2.,
+            90.,
+            false,
+        ));
+        let doc = dump_json(&dump);
+        assert_eq!(doc["version"], serde_json::json!(1));
+        assert_eq!(doc["trees_columns"][6], serde_json::json!("source"));
+        // `labels::Objects::load` reads the same file: buildings and trees by position.
+        let dir = std::env::temp_dir().join(format!("rbr-objects-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("objects.json");
+        write_objects(&path, &dump).unwrap();
+        let objects = crate::labels::Objects::load(&path).unwrap();
+        assert_eq!(objects.buildings.len(), 1);
+        assert_eq!(objects.trees.len(), 1);
+        assert_eq!((objects.trees[0].e, objects.trees[0].height), (10., 12.));
+        assert_eq!(crate::labels::Objects::tree_name(&objects.trees[0]), "b12");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A driveline that runs north then bends east, 2.5 m rows, origin (1000, 2000), full-stage offset 100.
     fn line() -> Driveline {

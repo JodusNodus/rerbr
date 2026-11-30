@@ -286,7 +286,15 @@ pub struct Drawn {
     pub placed: Vec<Kind>,
     /// The hand-placed ones among them ([`Spec::exact`]).
     pub placed_exact: Vec<Kind>,
+    /// Whether each of [`Drawn::placed`] is hand-placed ([`Spec::exact`]), for the objects dump.
+    pub exact: Vec<bool>,
+    /// Where each of [`Drawn::placed`] stands (map e, n, after the move off the paved strip) and the compass heading
+    /// its front faces, for the objects dump (the map reads them, an agent feeds them to an edit).
+    pub placed_pos: Vec<[f64; 2]>,
+    pub placed_yaw: Vec<f64>,
     pub lamps: usize,
+    /// Where each lamp head stands (the pole's map e, n), for the dump.
+    pub lamp_pos: Vec<[f64; 2]>,
     /// Generated props and lamp poles the edits' discs dropped.
     pub dropped: usize,
     /// Sign faces by code (`--sign-faces`): one textured piece each, drawn instead of the flat plate.
@@ -791,9 +799,12 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
         let p = [q[0], q[1], z];
         let wall = ((ctx.reach)(q[0], q[1]) <= crate::lines::COLLIDE_REACH).then_some(ctx.wall);
         d.placed.push(s.kind);
+        d.placed_pos.push([q[0], q[1]]);
+        d.placed_yaw.push(f[0].atan2(f[1]).to_degrees());
         if s.exact {
             d.placed_exact.push(s.kind);
         }
+        d.exact.push(s.exact);
         let before: Vec<usize> = drawn_lists(&mut d).iter().map(|l| l.len()).collect();
         match s.kind {
             Kind::Furniture(k) => furniture(&mut d, k, p, r, f, wall, ctx),
@@ -833,6 +844,7 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
         let top = z + pole.height + 0.2 - 0.35;
         let (a, b) = ([pole.e, pole.n, top], [pole.e + side[0] * 1.3, pole.n + side[1] * 1.3, top + 0.15]);
         d.lamps += 1;
+        d.lamp_pos.push([pole.e, pole.n]);
         tube(&mut d.steel, a, b, 0.04, 0.03, 4, false, None);
         cuboid(&mut d.steel, [b[0], b[1], b[2] - 0.12], [t[1], -t[0]], [-t[0], -t[1]], [0.14, 0.3], 0.1, None);
     }
