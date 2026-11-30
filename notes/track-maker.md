@@ -379,10 +379,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 ## Grass
 
 - Roadside verge (user: the verge read lime and uniform): with ground materials the band's colour is the meadow material (R/G 0.74, lime), the
-  GPU grass only adds flecks past 0.3 m. Pool entry `detail::VERGE` (pack folder `verge`, Grass006 grade [0.58 0.45 0.48]: olive, luma ~54) takes
-  the meadow, crop and lawn share within `VERGE_BAND` 2.5-5 m of the paved edge in 2.5 m noise patches (`VERGE_PATCH`); the woods' litter reaches
-  the edge in 2.2 m patches (`VERGE_JITTER` 1.2 m). 25 % of tufts lean 0.12 m over the paved edge (`grass::OVERHANG`, drawn only). Cost +3-6 MB
-  Textures.zip (one more material). The video's verge luma is at or under ours: the fix is hue (olive-straw) and patches, not brightness.
+  GPU grass only adds flecks past 0.3 m. With a `verge` folder in the ground-class pack (Grass006 grade [0.62 0.485 0.51]: olive, luma ~58 like
+  the meadow's; none: the build is as before, byte for byte) pool entry `detail::VERGE` takes the meadow, crop and lawn share within `VERGE_BAND`
+  2.5-5 m of the paved edge in patches (`build::patches`: two lumpy noises stretched across each other, 1.6 x 4.1 and 4.7 x 1.9 m, plus an 11 m one);
+  the woods' litter reaches the edge in the same kind of patches (`VERGE_JITTER` 1.2 m); 25 % of tufts lean 0.12 m over the paved edge
+  (`grass::OVERHANG`, `Context::lean`, drawn only). Cost +3-6 MB Textures.zip (one material). The video's verge luma is at or under ours: the
+  fix is hue (olive-straw) and patches, not brightness.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 open,
   0.9 rough (near shrubs, fences, barriers; x1.35 taller), 0.1 mown (near buildings, x0.5); width `ASPECT` 0.55-0.9 of height; mix

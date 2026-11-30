@@ -85,6 +85,13 @@ const VERGE_GRASS: (f64, f64) = (1.5, 3.5);
 /// `VERGE_PATCH` m (noise), so the meadow's lime shows between them.
 const VERGE_BAND: (f64, f64) = (2.5, 5.);
 const VERGE_PATCH: f64 = 2.5;
+
+/// Patch noise (0..1) at a ground point: two lumpy fields stretched across each other (1.6 x 4.1 m and 4.7 x 1.9 m)
+/// and a slow one (11 m), so the patches are neither round nor one size.
+fn patches(seed: u64, p: [f64; 3]) -> f64 {
+    let n = |s: u64, a: f64, b: f64| road::noise(seed + s, p[0] / a, p[1] / b, 1 << 24, 1 << 24);
+    0.4 * n(0, VERGE_PATCH * 0.64, VERGE_PATCH * 1.64) + 0.4 * n(100, VERGE_PATCH * 1.88, VERGE_PATCH * 0.76) + 0.2 * n(200, 11., 11.)
+}
 /// Open ground within `WOOD_GRASS_REACH` m of a wood's crowns (coverage over the ramp's ends) draws the woods' grass.
 const WOOD_GRASS_REACH: f64 = 36.;
 const WOOD_GRASS_RAMP: (f64, f64) = (0.2, 0.8);
@@ -2111,6 +2118,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         _ => None,
     };
     control.say("ground: detail packs loaded");
+    // The roadside verge look (olive patches, litter patches, leaning tufts) needs the pack's `verge` folder: without it the
+    // ground and the tufts are as they were.
+    let verge_look = input.ground_class.is_some_and(|d| d.join("verge").is_dir());
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
     let along = detail::Along::new(&road_line).with_shift(&shift_line);
     // The land classes (`--ground-class`): the paved strip's neighbourhood, the class map and the pool of photos.
@@ -2210,9 +2220,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let open = t.pos.map(|p| map.shares(p[0], p[1]));
         // The litter reaches the road in patches and leaves grass between them (`VERGE_JITTER` m either way, 2.2 m patches).
         let verge = t.pos.map(|p| {
-            let patch = road::noise(78, p[0] / 2.2, p[1] / 2.2, 1 << 24, 1 << 24);
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            ramp(edge + VERGE_JITTER * (2. * patch - 1.), VERGE_LITTER.0, VERGE_LITTER.1)
+            let jitter = if verge_look { VERGE_JITTER * (2. * patches(78, p) - 1.) } else { 0. };
+            ramp(edge + jitter, VERGE_LITTER.0, VERGE_LITTER.1)
         });
         let litter = std::array::from_fn(|k| litter[k] * verge[k]);
         // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
@@ -2229,8 +2239,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // The roadside verge: olive-straw patches beside the paved edge instead of the meadow's lime (see `VERGE_BAND`).
         let verge_band = t.pos.map(|p| {
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            let patch = road::noise(77, p[0] / VERGE_PATCH, p[1] / VERGE_PATCH, 1 << 24, 1 << 24);
-            (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patch, 0.2, 0.55)
+            if !verge_look {
+                return 0.;
+            }
+            (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patches(77, p), 0.2, 0.55)
         });
         let bank = detail.as_ref().is_some_and(|d| d.has_bank());
         detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, verge_band, bank, Some(&along))
@@ -3040,6 +3052,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             },
             photo: input.tuft_cards.is_some(),
             dense: !input.verge_strips,
+            lean: verge_look,
         };
         let mut tufts = crate::grass::place(&grass_stations, &cx);
         let gone = |e: f64, n: f64| input.edits.is_some_and(|a| a.edits.drops(rbr_stage_edits::Class::Grass, e, n));

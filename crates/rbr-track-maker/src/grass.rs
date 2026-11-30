@@ -326,6 +326,8 @@ pub struct Context<'a> {
     pub photo: bool,
     /// No strips between the tufts (`--verge-grass tufts`): the tufts carry the rough band, kept at [`KEEP_DENSE`].
     pub dense: bool,
+    /// Some tufts lean over the paved edge ([`OVERHANG`]); off, none does.
+    pub lean: bool,
 }
 
 /// A tuft: its model (an index into [`KEYS`]), position, height and width in metres, and turn.
@@ -382,7 +384,7 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             // The crossed cards turn freely, so a tuft reaches half its width every way: one reaching the road moves out
             // until it clears it, and is dropped where it still does not (the inside of a tight bend).
             // Some tufts lean over the asphalt's edge (drawn only, 3 cm lip): their card ends [`OVERHANG`] m past it.
-            let over = unit(h, 56) < OVERHANG_SHARE && width / 2. > OVERHANG + 0.06;
+            let over = cx.lean && unit(h, 56) < OVERHANG_SHARE && width / 2. > OVERHANG + 0.06;
             let (e, n) = if over {
                 let off = sign * (extent + width / 2. - OVERHANG);
                 (st.centre[0] + st.normal[0] * off, st.centre[1] + st.normal[1] * off)
@@ -693,6 +695,7 @@ mod tests {
             shaded: &open,
             photo: false,
             dense: false,
+            lean: true,
         };
         let tufts = place(&stations, &cx);
         assert!(tufts.len() > 20, "{}", tufts.len());
@@ -729,6 +732,7 @@ mod tests {
             shaded: &open,
             photo: false,
             dense: false,
+            lean: true,
         };
         let drawn = place(&stations, &cx);
         assert!(drawn.iter().all(|t| t.width <= t.height * ASPECT.1 + 1e-9), "a tuft wider than tall");
@@ -797,6 +801,7 @@ mod tests {
             shaded: &open,
             photo: false,
             dense: false,
+            lean: true,
         };
         let strips = strips(&stations, &cx);
         assert!(strips.len() > 100, "{}", strips.len());
