@@ -1728,6 +1728,36 @@ fn gradient(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 
     let (gx, gn) = ((z(t.e + d, t.n) - z(t.e - d, t.n)) / (2. * d), (z(t.e, t.n + d) - z(t.e, t.n - d)) / (2. * d));
     gx.hypot(gn)
 }
+/// The ground as drawn at `(e, n)`: the terrain's heights at the corners of the `cell` m lattice cell, as the two triangles
+/// the ground mesh splits it into (diagonal from the cell's lower-right to its upper-left corner).
+fn drawn_height(ground: &dyn Fn(f64, f64) -> Option<f64>, e: f64, n: f64, cell: f64) -> Option<f64> {
+    let (i, j) = ((e / cell).floor(), (n / cell).floor());
+    let (u, v) = (e / cell - i, n / cell - j);
+    let h = |a: f64, b: f64| ground((i + a) * cell, (j + b) * cell);
+    let (h00, h11) = (h(0., 0.)?, h(1., 1.)?);
+    Some(if u + v <= 1. {
+        h00 + u * (h(1., 0.)? - h00) + v * (h(0., 1.)? - h00)
+    } else {
+        h11 + (1. - u) * (h(0., 1.)? - h11) + (1. - v) * (h(1., 0.)? - h11)
+    })
+}
+
+/// How far the terrain at `t`'s centre stands over the lowest ground drawn under its trunk's footprint (both cell sizes of
+/// the mesh), plus [`FOOT_BURY`]: the sink that keeps a trunk's foot in the drawn ground instead of over it.
+fn foot_sink(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 {
+    let r = FOOT_BASE + FOOT_SHARE * t.height;
+    let centre = ground(t.e, t.n).unwrap_or(t.ground_z);
+    let rim = (0..8).map(|k| {
+        let a = f64::from(k) * std::f64::consts::FRAC_PI_4;
+        (t.e + r * a.cos(), t.n + r * a.sin())
+    });
+    let low = std::iter::once((t.e, t.n))
+        .chain(rim)
+        .flat_map(|(e, n)| DRAWN_CELLS.iter().filter_map(move |&c| drawn_height(ground, e, n, c)))
+        .fold(centre, f64::min);
+    (centre - low + FOOT_BURY).min(FOOT_MAX)
+}
+
 /// A tree that cannot move clear of the road is narrowed by this share up to this many times.
 const UNBLOCK_NARROW: f64 = 0.8;
 const UNBLOCK_NARROW_STEPS: i32 = 3;
@@ -1738,6 +1768,15 @@ const ROOT_SINK: f64 = 0.04;
 const ROOT_REACH: f64 = 1.2;
 const ROOT_MAX: f64 = 0.1;
 const SINK_SHARE: f64 = 0.6;
+/// The ground is drawn as flat triangles of 1 m cells within the fine corridor and of [`DRAWN_CELLS`]' coarse ones beyond, over
+/// terrain heights at the cell corners: on a bank or crest the drawn surface lies under the terrain a tree is placed on. A
+/// trunk of `FOOT_BASE` m plus [`FOOT_SHARE`] of its height in radius sinks by how far the terrain at its centre stands over the
+/// lowest drawn ground under that footprint, plus [`FOOT_BURY`] m, at most [`FOOT_MAX`] m (every kind, conifers included).
+const DRAWN_CELLS: [f64; 2] = [1., 4.];
+const FOOT_BASE: f64 = 0.25;
+const FOOT_SHARE: f64 = 0.025;
+const FOOT_BURY: f64 = 0.3;
+const FOOT_MAX: f64 = 0.9;
 const SLOPE_NARROW: f64 = 0.5;
 const SLOPE_LOW: f64 = 1.5;
 
@@ -2232,7 +2271,7 @@ impl Models {
                         }
                     }
                     if let Some(set) = self.species.as_ref() {
-                        return set.place(t, ground(t.e, t.n)?, density(t), shaded, near);
+                        return set.place(t, ground(t.e, t.n)? - foot_sink(t, ground), density(t), shaded, near);
                     }
                 }
                 let candidates = match (t.kind, shaded) {
@@ -2302,7 +2341,7 @@ impl Models {
                 let group = &candidates[allowed[variant]];
                 let entry = group[tint_index(t, group.len())];
                 let steep = ground_slope(t, ground);
-                let z = z - (steep * t.crown_radius * SLOPE_SINK).min(t.height * SINK_SHARE);
+                let z = z - (steep * t.crown_radius * SLOPE_SINK).min(t.height * SINK_SHARE) - foot_sink(t, ground);
                 // Only low cover narrows: a hedge or tall shrub on a bank read as vertical slats when narrowed.
                 let width = if t.height < SLOPE_LOW { width / (1. + SLOPE_NARROW * steep) } else { width };
                 // A trimmed hedge's boxes overlap, so no dark gap shows between neighbours.
@@ -3030,6 +3069,7 @@ impl TreeSet {
         } else {
             z
         };
+        let z = z - foot_sink(t, ground);
         // The LiDAR crown of a conifer under a closed canopy is a sliver of the real crown (a 25 m spruce comes out
         // 5 m across and draws as a cypress column): the drawn crown is at least `CONIFER_ASPECT` of the height.
         let widened;
@@ -3714,6 +3754,23 @@ mod tests {
     }
 
     #[test]
+    fn a_trunk_sinks_below_the_lowest_drawn_ground_of_its_foot() {
+        let t = tree(10.3, 20.2, 20., 3., Kind::Conifer);
+        let flat = |_: f64, _: f64| Some(100.);
+        assert!((foot_sink(&t, &flat) - FOOT_BURY).abs() < 1e-9);
+        // A 45 degree bank: the foot's downhill side is the radius lower.
+        let bank = |e: f64, _: f64| Some(100. + e);
+        let r = FOOT_BASE + FOOT_SHARE * t.height;
+        assert!((foot_sink(&t, &bank) - (FOOT_BURY + r)).abs() < 0.2, "{}", foot_sink(&t, &bank));
+        // A crest between 4 m lattice corners is drawn under the terrain.
+        let crest = |e: f64, n: f64| Some(100. - 0.05 * ((e - 12.).powi(2) + (n - 20.).powi(2)));
+        let at = tree(14., 22., 20., 3., Kind::Conifer);
+        assert!(crest(14., 22.).unwrap() - drawn_height(&crest, 14., 22., 4.).unwrap() > 0.1);
+        assert!(foot_sink(&at, &crest) > FOOT_BURY + 0.1);
+        assert!(foot_sink(&at, &|e: f64, _: f64| Some(100. + 9. * e)) <= FOOT_MAX);
+    }
+
+    #[test]
     fn a_trunk_of_long_edges_is_coarse_at_size() {
         let part = |x: f32| shared::ModelPart {
             texture: (2, 2, vec![0; 16]),
@@ -3741,8 +3798,16 @@ mod tests {
         let placed =
             models.place(&trees, &|e, _| (e < 1.5).then_some(100. + e), &|_, _| true, &|_| false, &|_| false, &[]);
         assert_eq!(placed.len(), 2);
-        assert_eq!((placed[0].model, placed[0].position[2], placed[0].size), ("synthetic/conifer", 100., 1.));
-        assert_eq!((placed[1].model, placed[1].position[2], placed[1].size), ("synthetic/broadleaf", 101., 0.5));
+        // Every trunk sinks past the drawn ground under its foot (here on a bank).
+        let sunk = |t: &TreePlacement| 100. + t.e - foot_sink(t, &|e, _| Some(100. + e));
+        assert_eq!(
+            (placed[0].model, placed[0].position[2], placed[0].size),
+            ("synthetic/conifer", sunk(&trees[0]), 1.)
+        );
+        assert_eq!(
+            (placed[1].model, placed[1].position[2], placed[1].size),
+            ("synthetic/broadleaf", sunk(&trees[1]), 0.5)
+        );
         assert!(models.prototype("synthetic/conifer").unwrap().cards_only());
     }
 
