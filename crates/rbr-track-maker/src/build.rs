@@ -652,7 +652,9 @@ impl<'a> Roadside<'a> {
 const ROAD_VARIANT: usize = 10;
 /// The road's albedo on top of [`road::DAMP`]: the darker near ground (`ortho` near grade) raised the exposure and the road
 /// read 1.46x the video's luma (1.26 before). Road luma ratio over compare-10 (49 frames): median 1.04, IQR 0.94-1.16 (0.7: 1.14).
-const ROAD_GAIN: f32 = 0.90;
+const ROAD_GAIN: f32 = 0.97;
+/// The colour the road's tint keeps (its luminance stays): Crequy's road reads chroma 12.6 at luma 109, ours 19 at 107.
+const ROAD_KEEP: f32 = 0.65;
 const ROAD_PAINT: usize = 9;
 /// The dirt aprons' materials, one per mouth (its own baked fan), and the damp patches' (one per strength and gain).
 const DIRT_VARIANT: usize = 300;
@@ -2266,6 +2268,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     .unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
                 let tint = look.map_or([1.; 3], |l| l.0.tint);
                 let target = [0, 1, 2].map(|k| seen[k] * road::DAMP * ROAD_GAIN * tint[k]);
+                let grey = 0.2126 * target[0] + 0.7152 * target[1] + 0.0722 * target[2];
+                let target = target.map(|v| grey + (v - grey) * ROAD_KEEP);
                 control.say(&format!("road colour in the imagery {seen:.3?}, x{} damp: {target:.3?}", road::DAMP));
                 road_tint = Some(target);
                 match look {

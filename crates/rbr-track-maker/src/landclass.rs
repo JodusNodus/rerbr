@@ -25,6 +25,9 @@ pub enum Class {
 const CLASSES: [Class; OPEN] = [Class::Meadow, Class::Crop, Class::Plough, Class::Lawn, Class::Yard];
 /// Texels with no class (under the paved strip and its margin): the verge classes' own, taken as meadow.
 const NONE: u8 = 255;
+/// The colour the meadow and lawn tints keep (their luminance stays): at full colour the ground read B/R 0.52 against
+/// Crequy's fields at about 0.7, chroma 53 against 36.
+const OLIVE_KEEP: f32 = 0.35;
 
 /// What the OSM zone under a texel says.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -377,9 +380,13 @@ impl Map {
     /// The colour factors (RGB) the picture takes at `(x, y)` from its class: the summer photograph's pale lime meadow
     /// goes to a November olive, the others a little less. Unclassed (the verge) is meadow.
     pub fn tint(&self, x: f64, y: f64) -> [f32; 3] {
+        let olive = |c: [f32; 3]| {
+            let grey = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            c.map(|v| grey + (v - grey) * OLIVE_KEEP)
+        };
         match self.class(x, y).unwrap_or(Class::Meadow) {
-            Class::Meadow => [0.36, 0.33, 0.24],
-            Class::Lawn => [0.38, 0.35, 0.25],
+            Class::Meadow => olive([0.36, 0.33, 0.24]),
+            Class::Lawn => olive([0.38, 0.35, 0.25]),
             Class::Crop => [0.92, 0.9, 0.82],
             Class::Plough => [0.92, 0.87, 0.82],
             Class::Yard => [0.94, 0.93, 0.9],
