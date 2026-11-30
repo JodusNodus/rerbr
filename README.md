@@ -15,6 +15,8 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
   layout as a stage, with the road, scenery, trees, surfaces, pacenotes and timing from the AC files. Gravel and tarmac
   rallies from the AC community work, so the library of stages is far bigger than RBR's own
   ([how it works](docs/assetto-tracks.md)).
+- **DiRT Rally stages too.** Own DiRT Rally (2015)? Import converts its rally stages and Pikes Peak from your install,
+  with their scenery, surfaces and the co-driver's pace notes.
 - **A modern look.** A physically based sky and sun, HDR, sun shadows, rain and dust, a lit
   cockpit, windscreen glass and working mirrors.
 
@@ -47,8 +49,8 @@ The whole set of 47: [docs/shots](docs/shots/README.md).
 
 ## Status
 
-Works today: every retail stage, the community stages (BTB stages experimentally, and Assetto Corsa tracks imported with ReRBR, [docs/assetto-tracks.md](docs/assetto-tracks.md)), the quick race and the championship, the rally school, NGP physics with the
-community cars, the HUD and pace notes, the co-driver, sound, wheels and force feedback. Drives are saved as
+Works today: every retail stage, the community stages (BTB stages experimentally, and Assetto Corsa tracks and DiRT Rally stages imported with ReRBR, [docs/assetto-tracks.md](docs/assetto-tracks.md)), the quick race and the championship, the rally school, NGP physics with the
+community cars, the HUD and pace notes, the co-driver, sound, wheels and force feedback, gamepads and the keyboard. Drives are saved as
 ReRBR replays (`.rrp`), with playback and video export from the Replays tab.
 
 The physics is NGP 7.4.778's; the gameplay (weather draws, race flow, damage, service, season, records) is the game's.
@@ -74,6 +76,9 @@ Ultrawide, curved and triple screens get the field of view of your seat ([docs/s
     tarmac. On a mixed stage, the shorter part is driven on the wrong tyres.
   - *Pacenotes.* AC tracks have none, so ReRBR generates them from the route. Drive the stage once to check them.
   - The Import is experimental, so the occasional stage will need fixing by hand.
+- **DiRT Rally stages** are converted the same way, so the same caveats about grip apply. Choose the game folder on
+  Import; nothing is searched for. Only the Linux (Feral) release has been tested so far, and the rallycross venues
+  aren't offered yet.
 - **RSF-encrypted stages** are not decrypted; they stay in the list, marked unavailable.
 
 ## Install
