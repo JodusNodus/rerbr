@@ -8,7 +8,6 @@
 //! [`WIDTH_RANGE`] of the model's own.
 use crate::crown;
 use crate::gltf::{Gltf, Material, Primitive, ScenePrimitive};
-use crate::species::WOOD_NEIGHBOURS;
 use crate::treemodel;
 use crate::trees::{Cover, Kind, Source, TreePlacement};
 use rbr_btb_writer::textures::Image;
@@ -38,7 +37,7 @@ pub const SHRUBS: [&str; 4] =
     ["shrub_02/shrub_02_a", "shrub_02/shrub_02_b", "shrub_02/shrub_02_c", "shrub_02/shrub_02_d"];
 
 /// The shrub models of a stage and what each is drawn as: the plain understorey and lone shrubs, the low brown ones, the shaggy
-/// hedges (model, tag of [`shag`]) and the trimmed ones. `--fab` swaps the set, `--tree-set` its named classes.
+/// hedges (model, tag of [`shag`]) and the trimmed ones. `--tree-set` swaps its named classes.
 #[derive(Clone)]
 pub struct ShrubSet {
     plain: Vec<String>,
@@ -94,61 +93,6 @@ fn dark_grade(_: &str, tag: &str) -> [f32; 3] {
         "bracken" => GRADE_BRACKEN,
         "neat" => GRADE_NEAT,
         _ => GRADE_SHRUB.map(|g| g * 0.7),
-    }
-}
-
-/// Quixel Megascans plants (Fab; photoscanned, Fab Standard License, local only) as the shrubs, `<folder>/<node>` in the
-/// `--fab` folder: a downy willow (airy leaf, a 1-2 m shrub) for the understorey, the low brown litter and the hedges, a
-/// boxwood (dense, small leaf) for the trimmed hedges and some shaggy ones, dead shrubs (bare twigs) for the bare hedges.
-fn fab_shrubs() -> ShrubSet {
-    let shag = [
-        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF", "shag"),
-        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG", "shag"),
-        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI", "shag"),
-        ("boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarD", "shag"),
-        ("boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarE", "shag"),
-        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG", "shagyellow"),
-        ("downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarH", "shagbrown"),
-        ("dead_shrubs_vdknafgha_ue_mid/SM_vdknafgha_VarG", "shagbare"),
-        ("dead_shrubs_vdknafgha_ue_mid/SM_vdknafgha_VarE", "shagbare"),
-    ];
-    ShrubSet {
-        plain: [
-            "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF",
-            "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarG",
-            "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI",
-            "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarH",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect(),
-        bracken: [
-            "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarI",
-            "downy_willow_wknlfiuqx_ue_mid/SM_wknlfiuqx_VarF",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect(),
-        shag: shag.iter().map(|(k, t)| (k.to_string(), t.to_string())).collect(),
-        shag_weights: SHAG_WEIGHTS.iter().map(|(t, w)| (t.to_string(), *w)).collect(),
-        neat: [
-            "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarA",
-            "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarD",
-            "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarE",
-            "boxwood_wfypfa3ha_ue_mid/SM_wfypfa3ha_VarG",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect(),
-        fern: Vec::new(),
-        cover_bramble: Vec::new(),
-        cover_scrub: Vec::new(),
-        grade: |key, tag| match (key.split('_').next(), tag) {
-            (Some("boxwood"), _) => GRADE_BOXWOOD,
-            (Some("dead"), _) => GRADE_DEAD,
-            (_, "bracken") => GRADE_BRACKEN,
-            _ => GRADE_WILLOW,
-        },
     }
 }
 
@@ -267,14 +211,9 @@ pub const GRADE_SHRUB: [f32; 3] = lit([0.11, 0.13, 0.085]);
 pub const GRADE_NEAT: [f32; 3] = lit([0.12, 0.12, 0.06]);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
 pub const GRADE_BRACKEN: [f32; 3] = lit([0.1, 0.095, 0.058]);
-/// Boxwood's leaf is a saturated, dark green photographed in full light: this gain (not [`lit`]'s, which keeps the hue) brings its
-/// atlas to the other shrubs' value and saturation (luma 16, saturation 0.45-0.5 of the 8-bit texels).
-const GRADE_BOXWOOD: [f32; 3] = [0.45, 0.32, 0.6];
-/// The willow's leaf is greener than shrub_02's: red and blue up to its mean colour.
-const GRADE_WILLOW: [f32; 3] = [GRADE_SHRUB[0] * 1.2, GRADE_SHRUB[1], GRADE_SHRUB[2] * 1.1];
-/// The dead shrubs' twigs are a bright orange brown: darker, so a bare hedge is not a blond tuft.
-const GRADE_DEAD: [f32; 3] = [GRADE_SHRUB[0] * 0.5, GRADE_SHRUB[1] * 0.7, GRADE_SHRUB[2] * 0.6];
 pub const BRACKEN_BELOW: f64 = 1.5;
+/// Trees with at least this many neighbours (`stand_density`) stand in a wood: the tall narrow forms.
+pub(crate) const WOOD_NEIGHBOURS: usize = 6;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them
 /// (3 of 4 read as an orange mass under the spruce, km 7.4-8.0, where the video's verge is green and grey).
 const BRACKEN_SHARE: u64 = 1;
@@ -1452,8 +1391,6 @@ pub struct Models {
     prototypes: HashMap<String, Prototype>,
     /// [`crown_fill`] of each base model, measured on the first of its entries.
     fills: HashMap<String, f64>,
-    /// `--species`: the trees (not the shrubs) are drawn from these instead.
-    species: Option<crate::species::Set>,
     /// `crate::hedgeset`'s sections: their prototypes are drawn like any model's (placed by the caller).
     hedges: Option<crate::hedgeset::HedgeSet>,
     /// `--tree-set`: the manifest's roles, replacing the corresponding default models.
@@ -2081,22 +2018,20 @@ fn choose_within(t: &TreePlacement, models: &[(f64, f64)], conifer: (f64, f64)) 
 
 impl Models {
     /// Loads (or bakes) every model under `assets`, caching in `cache`. A model whose folder is missing is skipped. With
-    /// `fab` (a folder of Quixel Megascans plants) the shrubs come from it instead of `assets`' shrub_02; with `tree_set`
-    /// (a [`TreeSet`] manifest) its named shrub classes and tree roles replace the corresponding models instead.
+    /// `tree_set` (a [`TreeSet`] manifest) its named shrub classes and tree roles replace the corresponding models.
     /// `near_detail` (`--near-detail`) bakes bark-textured near models under their own cache key, `near_mesh`
     /// (`--near-mesh`) the source's own decimated geometry; without either the build is unchanged.
     #[allow(clippy::too_many_arguments)]
     pub fn load(
         assets: &Path,
         cache: &Path,
-        fab: Option<&Path>,
         tree_set: Option<TreeSet>,
         near_detail: bool,
         near_mesh: bool,
         log: &dyn Fn(&str),
     ) -> Result<Self, String> {
-        let mut base = fab.map_or_else(polyhaven_shrubs, |_| fab_shrubs());
-        if fab.is_none() && tree_set.as_ref().is_some_and(|ts| ts.dark_base) {
+        let mut base = polyhaven_shrubs();
+        if tree_set.as_ref().is_some_and(|ts| ts.dark_base) {
             base.grade = dark_grade;
         }
         let shrubs = tree_set.as_ref().map_or_else(|| base.clone(), |ts| ts.shrubs(&base));
@@ -2106,12 +2041,10 @@ impl Models {
             .into_iter()
             .filter(|c| !over.contains(c))
             .collect();
-        let shrub_dir = fab.unwrap_or(assets);
         let mut models = Self {
             entries: Vec::new(),
             prototypes: HashMap::new(),
             fills: HashMap::new(),
-            species: None,
             hedges: None,
             treeset: None,
             shrub_set: shrubs.clone(),
@@ -2142,7 +2075,7 @@ impl Models {
         // `add_shrubs` reads an empty class list as every class: a manifest naming all of them left the default shrubs
         // loaded and drawn beside its own (grey sage cones, pale camouflage boxes: Chevron s 3960, 5100).
         if !rest.is_empty() {
-            models.add_shrubs(shrub_dir, &base, &rest, cache, near_mesh, log)?;
+            models.add_shrubs(assets, &base, &rest, cache, near_mesh, log)?;
         }
         Ok(models)
     }
@@ -2317,7 +2250,6 @@ impl Models {
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
         self.prototypes
             .get(key)
-            .or_else(|| self.species.as_ref()?.prototype(key))
             .or_else(|| self.hedges.as_ref()?.prototype(key))
     }
 
@@ -2334,11 +2266,6 @@ impl Models {
 
     pub fn hedges(&self) -> Option<&crate::hedgeset::HedgeSet> {
         self.hedges.as_ref()
-    }
-
-    /// Draws the trees (not the shrubs) from `set`.
-    pub fn use_species(&mut self, set: crate::species::Set) {
-        self.species = Some(set);
     }
 
     /// `trees` as placed trees on `ground`, in the stage's frame; those it has no height for are dropped. A kind with no
@@ -2524,9 +2451,6 @@ impl Models {
                             self.used_treeset.store(true, std::sync::atomic::Ordering::Relaxed);
                             return Some(placed);
                         }
-                    }
-                    if let Some(set) = self.species.as_ref() {
-                        return set.place(t, ground(t.e, t.n)? - foot_sink(t, ground), density(t), shaded, near);
                     }
                 }
                 let candidates = match (t.kind, shaded) {
@@ -3725,7 +3649,6 @@ pub(crate) fn synthetic() -> Models {
         entries: Vec::new(),
         prototypes: HashMap::new(),
         fills: HashMap::new(),
-        species: None,
         hedges: None,
         treeset: None,
         shrub_set: polyhaven_shrubs(),
@@ -4024,15 +3947,15 @@ mod tests {
     }
 
     #[test]
-    fn the_static_shrub_sets_name_each_class_and_every_model_has_a_grade() {
-        for set in [polyhaven_shrubs(), fab_shrubs()] {
-            assert!(!set.plain.is_empty() && !set.bracken.is_empty() && !set.shag.is_empty() && !set.neat.is_empty());
-            let keys = set.plain.iter().chain(set.bracken.iter()).chain(set.neat.iter()).chain(set.shag.iter().map(|(k, _)| k));
-            for key in keys {
-                assert!(key.contains('/') && (set.grade)(key, "").iter().all(|g| *g > 0.));
-            }
-            assert!(set.shag.iter().all(|(_, tag)| shag(tag).is_some()));
+    fn the_static_shrub_set_names_each_class_and_every_model_has_a_grade() {
+        let set = polyhaven_shrubs();
+        assert!(!set.plain.is_empty() && !set.bracken.is_empty() && !set.shag.is_empty() && !set.neat.is_empty());
+        let keys =
+            set.plain.iter().chain(set.bracken.iter()).chain(set.neat.iter()).chain(set.shag.iter().map(|(k, _)| k));
+        for key in keys {
+            assert!(key.contains('/') && (set.grade)(key, "").iter().all(|g| *g > 0.));
         }
+        assert!(set.shag.iter().all(|(_, tag)| shag(tag).is_some()));
     }
 
     #[test]
@@ -4088,7 +4011,6 @@ mod tests {
             entries: Vec::new(),
             prototypes: HashMap::new(),
             fills: HashMap::new(),
-            species: None,
             hedges: None,
             treeset: None,
             shrub_set: polyhaven_shrubs(),
@@ -4338,7 +4260,6 @@ mod tests {
             entries: Vec::new(),
             prototypes: HashMap::new(),
             fills: HashMap::new(),
-            species: None,
             hedges: None,
             treeset: None,
             shrub_set: polyhaven_shrubs(),
