@@ -355,6 +355,8 @@ const ROCK_MIN: f64 = 20.;
 /// banks run along it, so this is the contour direction without the per-triangle flip of a facing plane.
 pub struct Along {
     pts: Vec<([f64; 3], f64, [f64; 2])>,
+    /// Each point's paved half width (the shifted paved strip's, with [`Self::with_shift`]).
+    edge: Vec<f64>,
     grid: std::collections::HashMap<(i64, i64), Vec<u32>>,
 }
 
@@ -375,7 +377,35 @@ impl Along {
         for (i, (q, _, _)) in pts.iter().enumerate() {
             grid.entry(Self::cell(q[0], q[1])).or_default().push(i as u32);
         }
-        Along { pts, grid }
+        Along { pts, edge: road.width.iter().map(|w| w / 2.).collect(), grid }
+    }
+
+    /// The paved strip's offset (the shift line's widths) added to its half widths.
+    pub fn with_shift(mut self, shift: &rbr_btb_writer::road::Line) -> Self {
+        self.edge.iter_mut().zip(&shift.width).for_each(|(e, s)| *e += s.abs());
+        self
+    }
+
+    /// The metres from `(x, y)` to the paved edge by the nearest road point (negative on the paving); none beyond ~80 m.
+    pub fn clearance(&self, x: f64, y: f64) -> Option<f64> {
+        self.nearest(x, y).map(|(d, k)| d - self.edge[k])
+    }
+
+    /// The distance to the nearest road point and its index, within ~80 m.
+    fn nearest(&self, x: f64, y: f64) -> Option<(f64, usize)> {
+        let (cx, cy) = Self::cell(x, y);
+        let mut best: Option<(f64, usize)> = None;
+        for i in cx - Self::REACH..=cx + Self::REACH {
+            for j in cy - Self::REACH..=cy + Self::REACH {
+                for &k in self.grid.get(&(i, j)).into_iter().flatten() {
+                    let d = (self.pts[k as usize].0[0] - x).hypot(self.pts[k as usize].0[1] - y);
+                    if best.is_none_or(|b| d < b.0) {
+                        best = Some((d, k as usize));
+                    }
+                }
+            }
+        }
+        best
     }
 
     fn cell(x: f64, y: f64) -> (i64, i64) {
@@ -389,19 +419,7 @@ impl Along {
 
     /// [`Self::at`], the distance to that road point, and its height.
     pub fn frame(&self, x: f64, y: f64) -> Option<(f64, f64, f64)> {
-        let (cx, cy) = Self::cell(x, y);
-        let mut best: Option<(f64, usize)> = None;
-        for i in cx - Self::REACH..=cx + Self::REACH {
-            for j in cy - Self::REACH..=cy + Self::REACH {
-                for &k in self.grid.get(&(i, j)).into_iter().flatten() {
-                    let d = (self.pts[k as usize].0[0] - x).hypot(self.pts[k as usize].0[1] - y);
-                    if best.is_none_or(|b| d < b.0) {
-                        best = Some((d, k as usize));
-                    }
-                }
-            }
-        }
-        let (d, k) = best?;
+        let (d, k) = self.nearest(x, y)?;
         let (q, s, t) = self.pts[k];
         Some((s + (x - q[0]) * t[0] + (y - q[1]) * t[1], d, q[2]))
     }
@@ -609,8 +627,12 @@ const CLASS_PHOTOS: [(&str, f32, f32, f64); crate::landclass::OPEN] = [
     ("lawn", 3.2, 0.7, 1.25),
     ("yard", 2.4, 0.6, 1.25),
 ];
-/// Pool entries after the open classes: litter, rock, face.
-pub const POOL: usize = crate::landclass::OPEN + 4;
+/// Pool entries after the open classes: litter, rock, face, bank soil, the woods' grass.
+pub const POOL: usize = crate::landclass::OPEN + 5;
+/// The pool entry of the woods' grass: the open classes' share under and beside the crowns, in the pack's `wood_grass`
+/// folder (the meadow's when the pack has none), muted olive where the meadow is lime.
+pub const WOOD_GRASS: usize = crate::landclass::OPEN + 4;
+const WOOD_GRASS_FOLDER: &str = "wood_grass";
 /// The pool entry of the woods' soil-and-moss banks.
 pub const SOIL_BANK: usize = crate::landclass::OPEN + 3;
 
@@ -631,11 +653,13 @@ impl Pool {
     pub fn put(dir: &Path, names: &Names, bank: &mut TextureZip) -> Result<Pool, String> {
         let mut list: Vec<String> = Vec::new();
         let mut metres: Vec<f64> = Vec::new();
+        let wood_grass = Some(dir.join(WOOD_GRASS_FOLDER)).filter(|d| d.is_dir());
+        let photo = |folder: &Path, strength: f32, chroma: f32| match names.height {
+            Some(_) => material_texture(folder),
+            None => class_gain_warm(folder, strength, chroma),
+        };
         for (folder, strength, chroma, m) in CLASS_PHOTOS {
-            let photo = match names.height {
-                Some(_) => material_texture(&dir.join(folder))?,
-                None => class_gain_warm(&dir.join(folder), strength, chroma)?,
-            };
+            let photo = photo(&dir.join(folder), strength, chroma)?;
             list.push(bank.put(photo, "dds")?);
             metres.push(m);
         }
@@ -645,6 +669,13 @@ impl Pool {
         list.extend([litter.clone(), names.rock.clone(), face, names.bank.clone().unwrap_or(litter)]);
         let bank_m = if names.bank.is_some() { S_BANK.1 } else { litter_m };
         metres.extend([litter_m, ROCK.1, face_m, bank_m]);
+        // The woods' grass is the meadow's photo (the list's first) unless the pack has its own.
+        let grass = match &wood_grass {
+            Some(dir) => bank.put(photo(dir, CLASS_PHOTOS[0].1, CLASS_PHOTOS[0].2)?, "dds")?,
+            None => list[0].clone(),
+        };
+        list.push(grass);
+        metres.push(CLASS_PHOTOS[0].3);
         Ok(Pool {
             names: list.try_into().map_err(|_| "pool")?,
             metres: metres.try_into().map_err(|_| "pool")?,
@@ -677,13 +708,16 @@ pub struct ClassCorners {
 }
 
 /// The corners' coordinates (as [`corners`]) and pool shares: the slope's rock and the LiDAR face and the woods' litter
-/// as [`corners`] chains them, the rest split by the corners' land-class `open` shares.
+/// as [`corners`] chains them, the rest split by the corners' land-class `open` shares, of which the `wood_grass` weight
+/// (0 to 1, from the trees about) goes to the woods' grass.
+#[allow(clippy::too_many_arguments)]
 pub fn class_corners(
     t: &Triangle,
     origin: [f64; 2],
     rock: f64,
     litter: [f64; 3],
     open: [[f32; crate::landclass::OPEN]; 3],
+    wood_grass: [f64; 3],
     bank: bool,
     along: Option<&Along>,
 ) -> ClassCorners {
@@ -701,10 +735,13 @@ pub fn class_corners(
         let p_bank = (1. - face) * w1 * soil;
         let p_rock = (1. - face) * (1. - w1) * w0;
         let p_open = ((1. - face) * (1. - w1) * (1. - w0)) as f32;
+        // The open classes' share under and beside the crowns is the woods' grass.
+        let in_woods = wood_grass[k] as f32;
         let mut p = [0f32; POOL];
         for c in 0..crate::landclass::OPEN {
-            p[c] = p_open * open[k][c];
+            p[c] = p_open * open[k][c] * (1. - in_woods);
         }
+        p[WOOD_GRASS] = p_open * in_woods;
         p[crate::landclass::OPEN] = p_litter as f32;
         p[crate::landclass::OPEN + 1] = p_rock as f32;
         p[crate::landclass::OPEN + 2] = face as f32;
@@ -718,7 +755,9 @@ pub fn class_corners(
 /// of it, then the land classes by share; unused slots repeat the first.
 pub fn slots(tally: &[f32; POOL]) -> [usize; 4] {
     let total: f32 = tally.iter().sum::<f32>().max(1e-6);
-    let mut chosen: Vec<usize> = (crate::landclass::OPEN..POOL).filter(|&c| tally[c] > 0.03 * total).collect();
+    // The woods' grass keeps a slot at a tenth of the others' threshold: without one its share would fall to the first slot.
+    let share = |c: usize| if c == WOOD_GRASS { 0.003 } else { 0.03 };
+    let mut chosen: Vec<usize> = (crate::landclass::OPEN..POOL).filter(|&c| tally[c] > share(c) * total).collect();
     chosen.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
     let mut open: Vec<usize> = (0..crate::landclass::OPEN).filter(|&c| tally[c] > 0.).collect();
     open.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
@@ -797,13 +836,29 @@ mod tests {
     #[test]
     fn slots_keep_structure_and_the_biggest_open_class() {
         // meadow 5, plough 3, yard 1, lawn 0.5, rock 2 (litter 0)
-        let t = [5., 0., 3., 0.5, 1., 0., 2., 0., 0.];
+        let t = [5., 0., 3., 0.5, 1., 0., 2., 0., 0., 0.];
         let s = slots(&t);
         assert_eq!(s[0], 0);
         assert!(s.contains(&6) && s.contains(&2));
         // Weights sum back: the shares of the chosen slots plus the leftover to the first.
-        let w = class_weights(&[0.5, 0., 0.2, 0., 0., 0., 0.3, 0., 0.], s);
+        let w = class_weights(&[0.5, 0., 0.2, 0., 0., 0., 0.3, 0., 0., 0.], s);
         assert!(w.iter().any(|&v| v > 0));
+        // The woods' grass keeps a slot at a sliver of the total: its share would otherwise fall to the first slot.
+        let sliver = slots(&[100., 0., 0., 0., 0., 50., 0., 0., 0., 0.5]);
+        assert!(sliver.contains(&WOOD_GRASS));
+    }
+
+    #[test]
+    fn the_paved_edge_is_the_half_width_plus_the_shift_from_the_nearest_road_point() {
+        let points: Vec<_> = (0..=20).map(|i| [f64::from(i) * 2., 0., 0.]).collect();
+        let road = rbr_btb_writer::road::Line::new(points.clone(), vec![6.; 21]);
+        let shift = rbr_btb_writer::road::Line::new(points, vec![-1.; 21]);
+        let plain = Along::new(&road);
+        assert!((plain.clearance(20., 5.).unwrap() - 2.).abs() < 1e-9);
+        let shifted = Along::new(&road).with_shift(&shift);
+        assert!((shifted.clearance(20., 5.).unwrap() - 1.).abs() < 1e-9);
+        assert!(shifted.clearance(20., 1.).unwrap() < 0.);
+        assert!(shifted.clearance(20., 500.).is_none());
     }
 
     #[test]
@@ -823,6 +878,26 @@ mod tests {
         assert!((f64::from(a.uv[1][0] - a.uv[0][0]) - 1.).abs() < 1e-3);
         // v: the distance to the road and the height over it (road at z 0, the face 8 m off).
         assert!((f64::from(a.uv[2][1]) - 8f64.hypot(2.)).abs() < 1e-3 && (f64::from(a.uv[0][1]) - 8.).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_open_share_under_the_woods_is_the_woods_grass_and_the_litter_is_left_alone() {
+        let flat = Triangle {
+            pos: [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+            uv: [[0.; 2]; 3],
+            normal: [[0., 0., 1.]; 3],
+            material: None,
+        };
+        let meadow = [[1., 0., 0., 0., 0.]; 3];
+        let at = |litter: f64, wood: f64| {
+            class_corners(&flat, [0., 0.], 0., [litter; 3], meadow, [wood; 3], false, None).shares[0]
+        };
+        let (open, wood, litter) = (at(0., 0.), at(0., 1.), at(1., 1.));
+        assert_eq!((open[0], open[WOOD_GRASS]), (1., 0.));
+        assert_eq!((wood[0], wood[WOOD_GRASS]), (0., 1.));
+        assert_eq!((litter[crate::landclass::OPEN], litter[WOOD_GRASS], litter[0]), (1., 0., 0.));
+        let half = at(0., 0.25);
+        assert!((half[0] - 0.75).abs() < 1e-6 && (half[WOOD_GRASS] - 0.25).abs() < 1e-6);
     }
 
     #[test]

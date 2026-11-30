@@ -75,6 +75,21 @@ const BLOCKED_DROP: f64 = 8.;
 
 /// Metres the woods' litter reaches out from the crowns with `--ground-material` (else [`bank::GROW`]).
 const WOODS_REACH: f64 = 6.5;
+/// The woods' litter starts `VERGE_LITTER`.0 m outside the paved edge and is whole at .1 m: the first metres are the verge's
+/// grass (the video's strip beside the asphalt in the woods is green with a few leaves).
+const VERGE_LITTER: (f64, f64) = (0.8, 2.5);
+/// Open ground within `WOOD_GRASS_REACH` m of a wood's crowns (coverage over the ramp's ends) draws the woods' grass.
+const WOOD_GRASS_REACH: f64 = 36.;
+const WOOD_GRASS_RAMP: (f64, f64) = (0.2, 0.8);
+/// Or with trunks (any size) within `.0` m, as many as `.1` for the whole: a clearing among scattered trees.
+const WOOD_STAND: (f64, f64) = (50., 12.);
+/// Within `.0` to `.1` m of the paved edge (fading) a stand of `.2` to `.3` of the whole is enough.
+const WOOD_VERGE: (f64, f64, f64, f64) = (10., 18., 0.1, 0.3);
+
+fn ramp(x: f64, a: f64, b: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
 
 /// The ground's colour by ring (near ground, vista, far ring): the tile's side and the metres per pixel.
 pub(crate) fn rings(near: f64) -> [(f64, f64); 3] {
@@ -2063,7 +2078,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     control.say("ground: detail packs loaded");
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
-    let along = detail::Along::new(&road_line);
+    let along = detail::Along::new(&road_line).with_shift(&shift_line);
     // The land classes (`--ground-class`): the paved strip's neighbourhood, the class map and the pool of photos.
     let class_strip = input
         .ground_class
@@ -2159,7 +2174,23 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             _ => 0.,
         });
         let open = t.pos.map(|p| map.shares(p[0], p[1]));
-        detail::class_corners(t, detail_origin, rock, litter, open, detail.as_ref().is_some_and(|d| d.has_bank()), Some(&along))
+        let verge = t.pos.map(|p| ramp(along.clearance(p[0], p[1]).unwrap_or(f64::MAX), VERGE_LITTER.0, VERGE_LITTER.1));
+        let litter = std::array::from_fn(|k| litter[k] * verge[k]);
+        let wood_grass = t.pos.map(|p| match &crowns {
+            Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => {
+                let stand = |reach, full| f64::from(c.stand(p[0], p[1], reach, full));
+                let crowns =
+                    ramp(f64::from(c.coverage(p[0], p[1], WOOD_GRASS_REACH)), WOOD_GRASS_RAMP.0, WOOD_GRASS_RAMP.1);
+                // Beside the road, a few trunks about are enough: the open ground there is a verge or a clearing under trees.
+                let near = 1. - ramp(along.clearance(p[0], p[1]).unwrap_or(f64::MAX), WOOD_VERGE.0, WOOD_VERGE.1);
+                crowns
+                    .max(ramp(stand(WOOD_STAND.0, WOOD_STAND.1), 0.3, 0.9))
+                    .max(near * ramp(stand(WOOD_STAND.0, WOOD_STAND.1), WOOD_VERGE.2, WOOD_VERGE.3))
+            }
+            _ => 0.,
+        });
+        let bank = detail.as_ref().is_some_and(|d| d.has_bank());
+        detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, bank, Some(&along))
     };
     if let (Some(strip), Some((image, _))) = (&class_strip, input.ground_image) {
         let size = rings(options.near_per_pixel)[0].0;
