@@ -1755,7 +1755,7 @@ fn foot_sink(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64
         .chain(rim)
         .flat_map(|(e, n)| DRAWN_CELLS.iter().filter_map(move |&c| drawn_height(ground, e, n, c)))
         .fold(centre, f64::min);
-    (centre - low + FOOT_BURY).min(FOOT_MAX)
+    (centre - low + (FOOT_BURY_SHARE * t.height).min(FOOT_BURY)).min(FOOT_MAX).min(FOOT_MOST * t.height)
 }
 
 /// A tree that cannot move clear of the road is narrowed by this share up to this many times.
@@ -1771,11 +1771,14 @@ const SINK_SHARE: f64 = 0.6;
 /// The ground is drawn as flat triangles of 1 m cells within the fine corridor and of [`DRAWN_CELLS`]' coarse ones beyond, over
 /// terrain heights at the cell corners: on a bank or crest the drawn surface lies under the terrain a tree is placed on. A
 /// trunk of `FOOT_BASE` m plus [`FOOT_SHARE`] of its height in radius sinks by how far the terrain at its centre stands over the
-/// lowest drawn ground under that footprint, plus [`FOOT_BURY`] m, at most [`FOOT_MAX`] m (every kind, conifers included).
+/// lowest drawn ground under that footprint, plus [`FOOT_BURY_SHARE`] of its height (at most [`FOOT_BURY`] m), at most [`FOOT_MAX`] m
+/// and [`FOOT_MOST`] of its height (every kind, conifers and shrubs included).
 const DRAWN_CELLS: [f64; 2] = [1., 4.];
 const FOOT_BASE: f64 = 0.25;
 const FOOT_SHARE: f64 = 0.025;
 const FOOT_BURY: f64 = 0.3;
+const FOOT_BURY_SHARE: f64 = 0.04;
+const FOOT_MOST: f64 = 0.12;
 const FOOT_MAX: f64 = 0.9;
 const SLOPE_NARROW: f64 = 0.5;
 const SLOPE_LOW: f64 = 1.5;
@@ -3758,6 +3761,8 @@ mod tests {
         let t = tree(10.3, 20.2, 20., 3., Kind::Conifer);
         let flat = |_: f64, _: f64| Some(100.);
         assert!((foot_sink(&t, &flat) - FOOT_BURY).abs() < 1e-9);
+        // A 2 m shrub sinks a few cm, not a share of its height.
+        assert!(foot_sink(&tree(10.3, 20.2, 2., 1., Kind::Shrub), &flat) <= 0.12 * 2.);
         // A 45 degree bank: the foot's downhill side is the radius lower.
         let bank = |e: f64, _: f64| Some(100. + e);
         let r = FOOT_BASE + FOOT_SHARE * t.height;
