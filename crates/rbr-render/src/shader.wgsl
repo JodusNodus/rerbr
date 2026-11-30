@@ -946,7 +946,9 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
         if (is_tuft(v) && v.specular.x > GRASS_MARK && v.specular.z > 3.5) {
             // A cover-map stage's tufts (`grass::made`, kind 4): the atlas's own colours, as the game draws them,
-            // lit like the other converted cards; no ground hue or brightness (`own_light` takes a white hue).
+            // lit like the other converted cards; no ground brightness. `own_light` takes the card's hue (white, or the
+            // colour map's ground hue), the atlas lifted by what that hue takes off its luminance so the mean stays.
+            albedo = albedo / max(dot(pow(baked_hue(v.color.rgb), vec3<f32>(2.2)), vec3<f32>(0.2126, 0.7152, 0.0722)), 0.1);
         } else if (is_tuft(v) && v.specular.x > GRASS_MARK && v.specular.z > 1.5) {
             // A converted stage's atlas cards (`grass::FX_CARD`), as CSP draws them: its bright green blades (red and
             // blue nought) take the ground's colour under them, their green the brightness; its other texels (dry

@@ -190,6 +190,8 @@ impl Field {
                 any |= likely > 0.0 && support > 0.0;
                 let (tall, dry) = patches(c);
                 let (hue, bright) = self.look(g, t.w, dry);
+                // A cover map's tufts take the ground's hue from its colour map, where it ships one.
+                let hue = self.fx(g).and_then(|fx| fx.cover.as_ref()).map_or(hue, |cover| cover.hue(c));
                 // A cover map's cells keep its class in the byte of the dryness, which its tufts do not use.
                 let dry = match self.fx(g).and_then(|fx| fx.cover.as_ref()) {
                     Some(cover) => f32::from(cover.at(c)) / 255.0,
@@ -833,10 +835,11 @@ mod tests {
             luminance: [0.0, 1.0],
             mask: None,
             cover: None,
+            tint: None,
             profiles: Vec::new(),
         };
         // Class 200 in the west half of the 4 m square, the default (255) in the east.
-        let cover = Cover { rect: [0.0, 0.0, 4.0, 4.0], size: [2, 1], texels: vec![200, 255] };
+        let cover = Cover { rect: [0.0, 0.0, 4.0, 4.0], size: [2, 1], texels: vec![200, 255], tint: None };
         let mut field = super::super::tests::field(|_, _| [60, 140, 40]);
         field.fx = Fx::profiles(&settings, Some(Vec2::new(2048.0, 512.0)), Arc::default(), Some(Arc::new(cover)));
         let baked = field.bake((0, 0), &[]).expect("grass");
