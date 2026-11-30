@@ -2656,6 +2656,8 @@ struct TsTree {
     /// Names another colouring of the same model (`"variant": "a"`): the entry's prototype key gets `#a`, so a model can
     /// stand in several grades. The cache keeps one bake of the model.
     variant: String,
+    /// The stand mix the entry belongs to (`"stand": "yellow"`, see [`crate::stands::MIXES`]); empty: any stand.
+    stand: String,
 }
 
 /// The gain and hue of each copy of a `"jitter": true` entry: neighbouring trees of one palette differ by a few percent.
@@ -2868,7 +2870,7 @@ impl TreeSet {
             .transpose()?
             .unwrap_or(default);
         for key in o.keys() {
-            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant", "jitter"].contains(&key.as_str()) {
+            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant", "jitter", "stand"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
@@ -2895,7 +2897,12 @@ impl TreeSet {
             .transpose()?
             .unwrap_or_default()
             .to_owned();
-        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour, variant })
+        let stand = match o.get("stand").map(|v| v.as_str()) {
+            None => String::new(),
+            Some(Some(m)) if crate::stands::MIXES.iter().any(|x| x.0 == m) => m.to_owned(),
+            _ => return Err(format!("{name}: {role} {folder}: stand is not one of the stand mixes")),
+        };
+        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour, variant, stand })
     }
 
     fn parse_shrub(
@@ -3265,6 +3272,8 @@ impl TreeSet {
             t
         };
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
+        let stand = crate::stands::at(t.e, t.n);
+        let follows = (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW;
         // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's:
         // the video's November is about half full crowns, the rest half-leafed and bare twigs, in the open and in the
         // woods alike (sweep-7 drew woods 70 % full, and dense orange at that).
@@ -3273,21 +3282,32 @@ impl TreeSet {
         } else {
             // A lone dead tree among leafy fields reads wrong (s 6100, 11882): the open and the woods' first 30 m take fewer bare crowns.
             // A tall one is never bare there: it would stand as a giant dead tree.
-            let weights: [u64; 3] = if wood && reach == Reach::Far {
+            let mut weights: [u64; 3] = if wood && reach == Reach::Far {
                 [4, 2, 4]
             } else if t.height >= OPEN_BARE_MAX {
                 [4, 3, 0]
             } else {
                 [4, 3, 2]
             };
-            [TreeState::Full, TreeState::Half, TreeState::Bare][shared_pick(t, &weights)]
+            // A stand shares its leaf state: its trees take the stand's weighting (the open's tall trees still never bare).
+            if follows {
+                weights = crate::stands::MIXES[stand.mix].2;
+                if (!wood || reach != Reach::Far) && t.height >= OPEN_BARE_MAX {
+                    weights[2] = 0;
+                } else if reach != Reach::Far {
+                    // near the road: fewer bare crowns, as the open weights
+                    weights[2] /= 2;
+                }
+            }
+            [TreeState::Full, TreeState::Half, TreeState::Bare][pick_by(hash(t.n, t.e) >> 8, &weights)]
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
         let poplar = poplar_for(t, open, density)
             && self.trees.iter().any(|e| e.poplar && e.state == state);
         let larch = t.kind == Kind::Conifer
             && self.trees.iter().any(|e| e.larch)
-            && (hash(t.e, t.n) >> 40) % 100 < (self.larch_share * 100.) as u64;
+            && stand.larch_roll < 2. * self.larch_share
+            && (hash(t.e, t.n) >> 40) % 100 < 50;
         let families: Vec<&TsTree> = self
             .trees
             .iter()
@@ -3352,8 +3372,12 @@ impl TreeSet {
         };
         let dims: Vec<_> = groups.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
         let allowed = narrow(t, &groups, &dims);
+        // A tree of its stand takes the entries of the stand's mix (the untagged ones too), the rest any.
+        let mix = crate::stands::MIXES[stand.mix].0;
+        let of_stand: Vec<usize> = allowed.iter().copied().filter(|&i| picked[i].stand.is_empty() || picked[i].stand == mix).collect();
+        let allowed = if follows && !of_stand.is_empty() { of_stand } else { allowed };
         let weights: Vec<u64> = allowed.iter().map(|&i| picked[i].weight).collect();
-        let variant = allowed[shared_pick(t, &weights)];
+        let variant = allowed[pick_by(hash(t.e, t.n) >> 8, &weights)];
         let (_, size, width, angle) = choose_within(t, &[dims[variant]], TS_CONIFER_WIDTH);
         Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models))
     }
@@ -3440,14 +3464,9 @@ fn desaturated(mut p: Prototype, keep: f32) -> Prototype {
     p
 }
 
-/// A stand-shared weighted pick over `weights`, like [`tint_index`]: 60 % of the trees take their 40 m cell's draw.
-/// An empty total picks the first.
-fn shared_pick(t: &TreePlacement, weights: &[u64]) -> usize {
-    let own = hash(t.e, t.n);
-    let cell = hash((t.e / 40.).floor() * 40., (t.n / 40.).floor() * 40.);
-    let bits = if (own >> 40) & 0xFF < 150 { cell } else { own };
-    let total: u64 = weights.iter().sum();
-    let mut pick = (bits >> 8) % total.max(1);
+/// The index `bits` picks from `weights`; an empty total picks the first.
+fn pick_by(bits: u64, weights: &[u64]) -> usize {
+    let mut pick = bits % weights.iter().sum::<u64>().max(1);
     for (i, w) in weights.iter().enumerate() {
         if pick < *w {
             return i;
@@ -4303,7 +4322,9 @@ mod tests {
         let ground = |_: f64, _: f64| Some(100.);
         // A placement whose larch roll misses: mature, open or in a stand, it takes the broad family.
         let mut e = 100.;
-        while (hash(e, 200.) >> 40) % 100 < 20 || (hash(200., e) >> 32) % 100 < 40 {
+        // (the manifest's larch_share is 0.2: a stand rolls larch under 0.4, and half of its conifers take it)
+        let larch = |e: f64, n: f64| crate::stands::at(e, n).larch_roll < 0.4 && (hash(e, n) >> 40) % 100 < 50;
+        while larch(e, 200.) || (hash(200., e) >> 32) % 100 < 40 {
             e += 0.37;
         }
         for (height, fill, density) in [(24., false, 11), (24., false, 1), (24., true, 18), (13., false, 3)] {
@@ -4313,7 +4334,7 @@ mod tests {
             assert_eq!(placed.model, "ts:broad:scene", "{height} m fill={fill} density={density}");
         }
         // A placement whose larch roll hits takes the larch.
-        while (hash(e, 300.) >> 40) % 100 >= 20 {
+        while !larch(e, 300.) || (hash(300., e) >> 32) % 100 < 40 {
             e += 0.37;
         }
         let t = tree(e, 300., 24., 6., Kind::Conifer);
@@ -4391,7 +4412,7 @@ mod tests {
         let count = |reach: Reach, height: f64| {
             let mut counts = [0; 3];
             for i in 0..300 {
-                let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 17) * 5.3, height, 5., Kind::Broadleaf);
+                let mut t = tree(1000. + f64::from(i) * 37., 5000. + f64::from(i % 17) * 5.3, height, 5., Kind::Broadleaf);
                 t.fill = true;
                 let placed = set.place(&t, &models, 18, false, reach, &near, &blocks, &ground).unwrap();
                 counts[["ts:bfull:scene", "ts:bhalf:scene", "ts:bbare:scene"]
@@ -4401,9 +4422,9 @@ mod tests {
             }
             counts
         };
-        // Deep in the woods: weights [4, 2, 4], about 40 % full, 20 % half, 40 % bare.
+        // Deep in the woods: the stands' weights, about 45 % full and 25 % bare over many stands.
         let deep = count(Reach::Far, 18.);
-        assert!(deep[0] < 150 && deep[2] > 90, "{deep:?}");
+        assert!(deep[0] < 170 && deep[2] > 50, "{deep:?}");
         // Within the roadside reach: the open weights [4, 3, 2] (bare about 22 %), and a tall tree is never bare.
         let side = count(Reach::Roadside, 8.);
         assert!(side[2] < 90 && side[2] > 0 && side[0] > 100, "{side:?}");
