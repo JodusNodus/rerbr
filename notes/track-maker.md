@@ -539,6 +539,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   "extra hedges" (density, height, slope, offset overlap between extra and ok spots; misses trace to alignment and survey dates);
   a flat 1.3 height gain.
 
+- Leaf state of broadleaves (survey: ~50 % full, 10 % half, 40 % bare): `stands::MIXES` give about 48/10/42 and every broadleaf over 8 m follows its stand,
+  tall roadside trees included (they were never bare, and half crowns were 3x too common); small crowns lean bare. Bare twigs: `BARE_TWIGS` 1.8 on the leafy meshes.
+  Colour (olive/yellow/orange 40/40/20, the bare list of leafy-mesh entries with a dark grade) is in the tree-set manifest, not the generator.
 ## Structures
 
 - Buildings (`--buildings`): OSM ways and single-outer relations within `--building-reach` (cached

@@ -510,14 +510,14 @@ pub(crate) fn leafy(t: &[u8]) -> bool {
     t[1] >= t[0] || f32::from(max - min) > 0.4 * f32::from(max)
 }
 
-/// Trees at least this high (m) outside woods are not bare.
-const OPEN_BARE_MAX: f64 = 12.;
 /// Open broadleaves lower than this (m) are small crowns: hedgerow trees and bushes, mostly bare in November.
 const SMALL_CROWN: f64 = 8.;
 /// The leaves a tree-set half-leafed and bare entry keep, and the twigs the cards grow ([`thinned`]): the scans' own leaves
 /// hung in the air as specks around thin branches.
 const TS_HALF_KEEP: f32 = 0.55;
 const TS_BARE_KEEP: f32 = 0.12;
+/// A bare crown's twig haze density against a half-leafed one's 0.6: November's bare crowns read as dense fine twigs.
+const BARE_TWIGS: f32 = 1.8;
 
 /// Cell (unit-mesh space) a leaf triangle's clump is by: about a metre on a 8 m crown.
 const CLUMP: f32 = 0.25;
@@ -3152,7 +3152,7 @@ impl TreeSet {
                 let (keep, twigs) = match e.state {
                     TreeState::Full => (1., 0.),
                     TreeState::Half => (TS_HALF_KEEP, 0.6),
-                    TreeState::Bare => (TS_BARE_KEEP, 1.),
+                    TreeState::Bare => (TS_BARE_KEEP, BARE_TWIGS),
                 };
                 let light = if e.kind == Kind::Conifer { CONIFER_LIGHT } else { CROWN_LIGHT };
                 let mut lit = crowned_lit(p, e.kind == Kind::Broadleaf, light);
@@ -3320,25 +3320,12 @@ impl TreeSet {
         let state = if t.kind == Kind::Conifer {
             TreeState::Full
         } else {
-            // A lone dead tree among leafy fields reads wrong (s 6100, 11882): the open and the woods' first 30 m take fewer bare crowns.
-            // A tall one is never bare there: it would stand as a giant dead tree.
-            let mut weights: [u64; 3] = if wood && reach == Reach::Far {
-                [4, 2, 4]
-            } else if t.height >= OPEN_BARE_MAX {
-                [4, 3, 0]
-            } else if t.height < SMALL_CROWN {
-                // November's small roadside and hedgerow crowns are mostly bare twigs with a few leaves; the big lone
-                // trees keep the survey's shares (about half still hold their leaves).
-                [2, 3, 4]
-            } else {
-                [4, 3, 2]
-            };
-            // A stand shares its leaf state: its trees take the stand's weighting (the open's tall trees still never bare).
-            if follows {
+            // The video survey's shares: about 48 % full, 10 % half, 42 % bare, the small crowns of hedgerows and
+            // roadsides barer; a tall tree beside the road may be bare (the video's giants are).
+            let mut weights: [u64; 3] = if t.height < SMALL_CROWN { [3, 1, 6] } else { [5, 1, 4] };
+            // A stand shares its leaf state: its trees take the stand's weighting.
+            if follows && t.height >= SMALL_CROWN {
                 weights = crate::stands::MIXES[stand.mix].2;
-                if (!wood || reach != Reach::Far) && t.height >= OPEN_BARE_MAX {
-                    weights[2] = 0;
-                }
             }
             [TreeState::Full, TreeState::Half, TreeState::Bare][pick_by(hash(t.n, t.e) >> 8, &weights)]
         };
@@ -4482,11 +4469,13 @@ mod tests {
         // Deep in the woods: the stands' weights, about 45 % full and 25 % bare over many stands.
         let deep = count(Reach::Far, 18.);
         assert!(deep[0] < 170 && deep[2] > 50, "{deep:?}");
-        // Within the roadside reach: no more bare than the woods, and a tall tree is never bare.
+        // Within the roadside reach: no more bare than the woods; a tall tree is bare about as often (the survey's share).
         let side = count(Reach::Roadside, 8.);
         assert!(side[2] > 0 && side[2] <= deep[2] + 25, "{side:?} {deep:?}");
-        assert_eq!(count(Reach::Roadside, 18.)[2], 0);
-        assert_eq!(count(Reach::First, 18.)[2], 0);
+        for reach in [Reach::Roadside, Reach::First] {
+            let tall = count(reach, 18.);
+            assert!(tall[2] > 50 && tall[2] <= deep[2] + 25, "{tall:?} {deep:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
