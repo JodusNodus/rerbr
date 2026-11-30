@@ -318,6 +318,11 @@ impl Post {
         }
     }
 
+    /// The next frame sets the exposure outright (as a first frame does) instead of easing it from the last's.
+    pub(crate) fn reset_exposure(&mut self) {
+        self.metered = None;
+    }
+
     /// For frames drawn at `size` (the composite scales them up to its target when drawn at a lower resolution), and
     /// the frame's `depth`.
     pub(crate) fn resize(&mut self, device: &wgpu::Device, size: (u32, u32), depth: &wgpu::TextureView) {

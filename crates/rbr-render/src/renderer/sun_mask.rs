@@ -117,6 +117,13 @@ impl SunMask {
         Some(self.gtao.as_mut()?.exchange(device, history))
     }
 
+    /// [`SunMask::reset_history`] with the occlusion's noise from its first frame again.
+    pub(super) fn restart(&self) {
+        if let Some(gtao) = &self.gtao {
+            gtao.restart();
+        }
+    }
+
     /// Starts the screen occlusion's history again with the next frame.
     pub(super) fn reset_history(&self) {
         if let Some(gtao) = &self.gtao {

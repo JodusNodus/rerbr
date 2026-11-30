@@ -503,6 +503,27 @@ impl Renderer {
         self.reset_parked();
     }
 
+    /// Every frame's state from the start again, as a renderer's first frame has it (the exposure metered outright, the
+    /// jitter, the noise, the cascades and the histories begun): a screenshot server's frames then match a screenshot's.
+    pub fn restart_frames(&mut self) {
+        self.reset_history();
+        self.reset_exposure();
+        if let Some(taa) = &mut self.taa {
+            taa.restart();
+        }
+        if let Some(blur) = &mut self.motion_blur {
+            blur.restart();
+        }
+        self.sun_mask.restart();
+        self.cascades_drawn = Default::default();
+        self.air_frame = 0;
+    }
+
+    /// The next frame meters the exposure outright, as a first frame does (a cut to another place: a screenshot server's).
+    pub fn reset_exposure(&mut self) {
+        self.post.reset_exposure();
+    }
+
     /// Gathers the temporal anti-aliasing's resolve (in [`MotionBlur::target`](crate::motion_blur::MotionBlur::target))
     /// along each pixel's blur vector into the post pass's scene. The frame's time step is worked out on its first
     /// view (`first`); its other views reuse it.

@@ -75,6 +75,12 @@ impl MotionBlur {
         MotionBlur { layout, pipeline, sampler, params, target, group, previous: None, frame: 0 }
     }
 
+    /// The blur's time and noise from the start again.
+    pub(crate) fn restart(&mut self) {
+        self.previous = None;
+        self.frame = 0;
+    }
+
     /// The resolve's target while the blur is on: the temporal anti-aliasing writes into it instead of the post
     /// pass's scene.
     pub(crate) fn target(&self) -> &wgpu::TextureView {

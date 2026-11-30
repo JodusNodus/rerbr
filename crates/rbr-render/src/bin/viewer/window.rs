@@ -6,6 +6,7 @@ mod frame;
 mod input;
 mod results;
 mod review;
+mod serve;
 mod shell;
 
 pub use shell::run_window;
@@ -196,6 +197,8 @@ pub struct App {
     edit: Option<Editor>,
     /// The review mode (`--review`): comments pinned along the stage's driveline ([`review`]).
     review: Option<Review>,
+    /// `--serve`: the socket's commands, run between frames ([`serve`]).
+    serve: Option<serve::Hosted>,
     /// The live drive's pause menu, while it is open (the drive is paused).
     menu: Option<PauseMenu>,
     /// The school demo playing (a lesson's drive in the brief state): the replay's time and whether it ended.
@@ -334,6 +337,7 @@ impl App {
             ended: None,
             edit,
             review,
+            serve: None,
             menu: None,
             demo: None,
             results: None,
@@ -528,6 +532,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.serve_poll();
         let since = |(_, from): (f32, QuitFrom)| match from {
             QuitFrom::Open => Some(self.started),
             QuitFrom::Go => self.went,
