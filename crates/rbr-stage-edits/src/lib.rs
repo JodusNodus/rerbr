@@ -40,6 +40,9 @@
 //!   whose centre is inside the polygon is drawn `max_height` tall at most (`min_height` at least, 0 without it);
 //!   `trimmed` draws it as a trimmed hedge (the `#neat` atlas). Trees are untouched. The build applies trims at draw
 //!   time, after every other edit, so they see everything the edits place.
+//! - `overgrown`: `{polygon: [[e, n], ...], height?: [lo, hi]}`: an untrimmed hedge row with most of its shrubs inside is drawn
+//!   as an overgrown row (a low foot under small tree crowns and standards) whatever its LiDAR height; `height` (metres)
+//!   replaces the small crowns' range. Trimmed rows inside are left alone (a warning).
 //! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket", height?}`: a post
 //!   fence along the polyline (default wood posts and wire, 1.2 m); posts within 15 m of the road collide, wires never.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
@@ -90,6 +93,8 @@ pub struct Edits {
     pub covers: Vec<Cover>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trims: Vec<Trim>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overgrown: Vec<Overgrown>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fences: Vec<Fence>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -400,6 +405,21 @@ impl Trim {
     pub fn range(&self) -> [f64; 2] {
         let (lo, hi) = (self.min_height.unwrap_or(0.), self.max_height);
         if hi < lo { [hi, lo] } else { [lo, hi] }
+    }
+}
+
+/// A stretch of field hedge let grow beyond what the survey saw: its row is drawn as bushes and small trees.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Overgrown {
+    pub polygon: Vec<[f64; 2]>,
+    /// The small crowns' height range `[lo, hi]` (metres); none keeps the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<[f64; 2]>,
+}
+
+impl Overgrown {
+    pub fn contains(&self, e: f64, n: f64) -> bool {
+        polygon_contains(&self.polygon, e, n)
     }
 }
 
@@ -756,6 +776,7 @@ impl Edits {
             out.patches.extend(e.patches);
             out.covers.extend(e.covers);
             out.trims.extend(e.trims);
+            out.overgrown.extend(e.overgrown);
             out.fences.extend(e.fences);
             out.walls.extend(e.walls);
         }
@@ -1021,6 +1042,16 @@ mod tests {
         assert!(Edits::from_json(r#"{"version": 3}"#).is_err());
         assert!(Edits::from_json(r#"{"version": 0}"#).is_err());
         assert!(Edits::from_json(r#"{"version": 1, "props": [{"kind": "rocket", "e": 0, "n": 0}]}"#).is_err());
+    }
+
+    #[test]
+    fn overgrown_parses_and_selects_by_polygon() {
+        let text = r#"{"version": 2, "overgrown": [{"polygon": [[0, 0], [10, 0], [10, 10], [0, 10]]},
+            {"polygon": [[0, 0], [1, 0], [1, 1]], "height": [4, 3]}]}"#;
+        let edits = Edits::from_json(text).unwrap();
+        assert_eq!((edits.overgrown[0].height, edits.overgrown[1].height), (None, Some([4., 3.])));
+        assert!(edits.overgrown[0].contains(5., 5.) && !edits.overgrown[0].contains(11., 5.));
+        assert!(!Edits::new("x").to_json().contains("overgrown"));
     }
 
     #[test]

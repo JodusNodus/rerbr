@@ -2796,7 +2796,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .collect();
         control.say(&format!("trees: {} placements thinned at the edge", thinned.len()));
         // Hedges laid as rows of sections along their lines (`--hedge-sections`); their shrubs are not drawn as points.
-        let (hedge_rows, replaced, standards) = models.hedge_rows(
+        let rows = models.hedge_rows(
             &thinned,
             input.bare.unwrap_or(input.ground),
             &|p| {
@@ -2808,7 +2808,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             },
             &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
             input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
+            input.edits.map_or(&[], |a| a.edits.overgrown.as_slice()),
         );
+        let treeset::HedgeRows { placed: hedge_rows, replaced, standards, neat_overgrown } = rows;
+        if neat_overgrown > 0 {
+            control.say(&format!(
+                "warning: {neat_overgrown} trimmed hedge rows inside `overgrown` entries left as trimmed"
+            ));
+        }
         let thinned: Vec<TreePlacement> = if replaced.is_empty() {
             thinned
         } else {
