@@ -39,6 +39,8 @@ pub struct Cover {
     blocked: Vec<bool>,
     /// Pixels a texel needs counted (the rest are the strip's).
     least: u8,
+    /// Whether `png` opens gaps in the sward (tussocks) and thins the first metre off the strip.
+    clumped: bool,
 }
 
 impl Cover {
@@ -55,6 +57,7 @@ impl Cover {
             seen: vec![0; size[0] * size[1]],
             blocked: vec![false; size[0] * size[1]],
             least: 1,
+            clumped: true,
         }
     }
 
@@ -125,9 +128,7 @@ impl Cover {
                         }
                         grass && map.grows(e, n) && !self.blocked[at]
                     }
-                    None => {
-                        grass && grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && !self.blocked[at]
-                    }
+                    None => grass && grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && !self.blocked[at],
                 };
                 self.seen[at] = self.seen[at].saturating_add(1);
                 self.grass[at] = self.grass[at].saturating_add(u8::from(grass));
@@ -135,10 +136,43 @@ impl Cover {
         }
     }
 
+    /// Whether the sward closes over texel `at` (world metres, `index`): tussocks of 1 to 4 m with the ground showing
+    /// between them, ragged at their edges, a thinner and patchier sward in the first metre off the paved strip (`edge`:
+    /// worn by wheels, salted, mown short).
+    fn sward(&self, at: [f64; 2], index: [usize; 2], edge: bool) -> bool {
+        let g = 0.5 * noise(at[0] / 3.6, at[1] / 3.6, 11)
+            + 0.35 * noise(at[0] / 1.3, at[1] / 1.3, 12)
+            + 0.15 * noise(at[0] / 0.5, at[1] / 0.5, 13);
+        let floor = GAP + if edge { EDGE_GAP } else { 0. };
+        g >= floor + RAGGED || (g >= floor && hash(index[0], index[1]) < (g - floor) / RAGGED)
+    }
+
     /// The map as an 8-bit greyscale PNG (255 where most of a texel's pixels were grass), row 0 at the south edge.
     pub fn png(&self) -> Result<Vec<u8>, String> {
-        let texels: Vec<u8> =
-            self.grass.iter().zip(&self.seen).map(|(&g, &s)| if s >= self.least && 2 * g >= s { 255 } else { 0 }).collect();
+        let [w, h] = self.size;
+        let mut texels: Vec<u8> = self
+            .grass
+            .iter()
+            .zip(&self.seen)
+            .map(|(&g, &s)| if s >= self.least && 2 * g >= s { 255 } else { 0 })
+            .collect();
+        // Texels within a metre of the paved strip (a box max over `blocked`, two passes).
+        let reach = (1. / TEXEL) as usize;
+        let mut across = vec![false; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                across[y * w + x] = (x.saturating_sub(reach)..(x + reach + 1).min(w)).any(|i| self.blocked[y * w + i]);
+            }
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let edge = (y.saturating_sub(reach)..(y + reach + 1).min(h)).any(|j| across[j * w + x]);
+                let at = [self.corner[0] + (x as f64 + 0.5) * TEXEL, self.corner[1] + (y as f64 + 0.5) * TEXEL];
+                if self.clumped && texels[y * w + x] != 0 && !self.sward(at, [x, y], edge) {
+                    texels[y * w + x] = 0;
+                }
+            }
+        }
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, self.size[0] as u32, self.size[1] as u32);
         encoder.set_color(png::ColorType::Grayscale);
@@ -151,6 +185,24 @@ impl Cover {
     }
 }
 
+/// The sward noise (0 to 1, mean about a half) under which no grass grows, the extra under it in the first metre off the
+/// paved strip, and the band over which the edge of a gap is ragged.
+const GAP: f32 = 0.33;
+const EDGE_GAP: f32 = 0.08;
+const RAGGED: f32 = 0.06;
+
+/// Smooth value noise in `0..1` of lattice `seed` at `(x, y)` lattice units.
+fn noise(x: f64, y: f64, seed: usize) -> f32 {
+    let (fx, fy) = (x.floor(), y.floor());
+    let (ix, iy) = (fx as i64 as usize, fy as i64 as usize);
+    let (u, v) = ((x - fx) as f32, (y - fy) as f32);
+    let (u, v) = (u * u * (3. - 2. * u), v * v * (3. - 2. * v));
+    let at = |dx: usize, dy: usize| hash(ix.wrapping_add(dx).wrapping_add(seed << 40), iy.wrapping_add(dy));
+    let top = at(0, 0) + (at(1, 0) - at(0, 0)) * u;
+    let bottom = at(0, 1) + (at(1, 1) - at(0, 1)) * u;
+    top + (bottom - top) * v
+}
+
 /// A texel's hash as a number in `0..1`.
 fn hash(x: usize, y: usize) -> f32 {
     let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
@@ -159,6 +211,143 @@ fn hash(x: usize, y: usize) -> f32 {
     h ^= h >> 32;
     (h & 0xFF_FFFF) as f32 / (1u64 << 24) as f32
 }
+
+/// November blade colours (display RGB), by index: fresh green, olive, yellow-green, straw, pale straw, dead brown, grey-green.
+const PALETTE: [[f32; 3]; 7] = [
+    [84., 110., 46.],
+    [92., 100., 50.],
+    [112., 118., 54.],
+    [150., 132., 82.],
+    [172., 156., 106.],
+    [104., 82., 54.],
+    [78., 92., 66.],
+];
+
+/// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
+/// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
+const TONE: f32 = 0.82;
+
+/// Supersampling of the cell's picture.
+const SUPER: usize = 3;
+
+/// The atlas's rows: tufts of the meadow (long blades, seed heads, drier) and fine short grass of the verge and lawn (many
+/// thin blades, greener, and low things: clover, fallen leaves, rosettes), a row of `COLUMNS` clumps each.
+const ROWS: usize = 2;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Seed {
+    None,
+    /// A loose head of spikelets (oat, fescue, cocksfoot).
+    Panicle,
+    /// A dense cylinder (timothy, foxtail).
+    Spike,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Extra {
+    None,
+    /// Broad dock leaves, red-brown in November.
+    Dock,
+    /// Trifoliate clover leaves low in the sward.
+    Clover,
+    /// Fallen leaves among the blades.
+    Leaves,
+}
+
+/// What a cell holds: blades (count, length as a share of the cell, width as a share), the sub-tufts it is made of, the
+/// palette weights, the share of long blades that carry a seed head, and extras.
+struct Cell {
+    blades: (usize, usize),
+    length: (f32, f32),
+    width: (f32, f32),
+    tufts: (usize, usize),
+    palette: [f32; 7],
+    seeds: Seed,
+    seed_share: f32,
+    extra: Extra,
+}
+
+#[allow(clippy::too_many_arguments)]
+const fn cell(
+    blades: (usize, usize),
+    length: (f32, f32),
+    width: (f32, f32),
+    tufts: (usize, usize),
+    palette: [f32; 7],
+    seeds: Seed,
+    seed_share: f32,
+    extra: Extra,
+) -> Cell {
+    Cell { blades, length, width, tufts, palette, seeds, seed_share, extra }
+}
+
+/// The 16 cells: row 0 the tall tufts of meadows and verges (green, olive with seed heads, dry straw, brown, dock), row 1
+/// the fine short sward and the low things in it.
+const CELLS: [Cell; COLUMNS * ROWS] = [
+    // Row 0: tall.
+    cell((90, 150), (0.35, 0.9), (0.004, 0.008), (2, 4), [3., 3., 1., 0.5, 0., 0.2, 1.], Seed::None, 0., Extra::None),
+    cell(
+        (70, 120),
+        (0.4, 0.95),
+        (0.004, 0.007),
+        (2, 4),
+        [1., 2., 1., 2., 0.5, 0.4, 0.5],
+        Seed::Panicle,
+        0.16,
+        Extra::None,
+    ),
+    cell((60, 110), (0.4, 0.95), (0.004, 0.007), (2, 3), [0., 1., 1., 3., 1., 1., 0.], Seed::Spike, 0.14, Extra::None),
+    cell((100, 160), (0.3, 0.8), (0.005, 0.009), (3, 5), [4., 2., 1., 0.2, 0., 0., 1.], Seed::None, 0., Extra::None),
+    cell(
+        (60, 100),
+        (0.35, 0.9),
+        (0.005, 0.009),
+        (2, 3),
+        [0., 0.3, 0.3, 1., 0.5, 3., 0.],
+        Seed::Panicle,
+        0.1,
+        Extra::None,
+    ),
+    cell((60, 100), (0.3, 0.8), (0.004, 0.008), (2, 3), [2., 2., 1., 0.5, 0., 0.3, 1.], Seed::None, 0., Extra::Dock),
+    cell(
+        (40, 70),
+        (0.4, 0.95),
+        (0.003, 0.006),
+        (2, 3),
+        [1., 3., 1., 1., 0.3, 0.3, 1.],
+        Seed::Panicle,
+        0.2,
+        Extra::None,
+    ),
+    cell(
+        (70, 120),
+        (0.45, 1.0),
+        (0.004, 0.007),
+        (2, 4),
+        [0., 1., 1., 3., 2., 0.5, 0.],
+        Seed::Panicle,
+        0.2,
+        Extra::None,
+    ),
+    // Row 1: fine and low.
+    cell((170, 260), (0.18, 0.5), (0.004, 0.007), (2, 3), [4., 2., 2., 0., 0., 0., 1.], Seed::None, 0., Extra::None),
+    cell((170, 250), (0.2, 0.5), (0.004, 0.007), (2, 3), [1., 4., 1., 1., 0., 0.2, 1.], Seed::None, 0., Extra::None),
+    cell((160, 240), (0.2, 0.55), (0.004, 0.007), (2, 3), [3., 2., 2., 1., 0.3, 0.2, 0.5], Seed::None, 0., Extra::None),
+    cell((60, 110), (0.15, 0.4), (0.004, 0.007), (2, 3), [3., 2., 1., 0.2, 0., 0., 1.], Seed::None, 0., Extra::Clover),
+    cell((150, 230), (0.2, 0.5), (0.004, 0.007), (2, 3), [0., 1., 1., 3., 1., 1., 0.], Seed::None, 0., Extra::None),
+    cell((70, 120), (0.15, 0.45), (0.004, 0.007), (2, 3), [1., 2., 1., 1., 0.3, 1., 1.], Seed::None, 0., Extra::Leaves),
+    cell(
+        (110, 170),
+        (0.12, 0.35),
+        (0.004, 0.007),
+        (2, 3),
+        [2., 2., 1., 0.5, 0., 1., 2.],
+        Seed::None,
+        0.,
+        Extra::Clover,
+    ),
+    cell((180, 260), (0.18, 0.5), (0.004, 0.007), (2, 3), [3., 1., 4., 0.5, 0., 0., 0.], Seed::None, 0., Extra::None),
+];
 
 /// A small deterministic generator (xorshift) for the blades.
 struct Random(u64);
@@ -174,100 +363,158 @@ impl Random {
     fn between(&mut self, low: f32, high: f32) -> f32 {
         low + (high - low) * self.next()
     }
+
+    /// One of `weights`, by their shares.
+    fn pick(&mut self, weights: &[f32]) -> usize {
+        let mut at = self.next() * weights.iter().sum::<f32>();
+        weights
+            .iter()
+            .position(|w| {
+                at -= w;
+                at < 0.
+            })
+            .unwrap_or(0)
+    }
 }
 
-/// November blade colours (display RGB) and their weights: dull olive and green, straw, pale straw, dead brown.
-const BLADES: [([f32; 3], f32); 5] = [
-    ([80., 98., 50.], 0.38),
-    ([70., 94., 54.], 0.38),
-    ([140., 126., 80.], 0.10),
-    ([168., 150., 100.], 0.04),
-    ([100., 82., 54.], 0.10),
-];
+/// The supersampled picture of a cell: colour and coverage per sample.
+struct Canvas {
+    n: usize,
+    colour: Vec<[f32; 3]>,
+    alpha: Vec<f32>,
+}
 
-/// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
-/// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
-const TONE: f32 = 0.7;
-
-/// Supersampling of the cell's picture.
-const SUPER: usize = 3;
-
-/// The atlas's rows: tufts of the meadow (long blades, some seed stems, drier) and fine short grass of the verge and
-/// lawn (many thin blades, green), a row of `COLUMNS` clumps each.
-const ROWS: usize = 2;
-
-/// One clump of cell (`column`, `row`), drawn into a `CELL` x `CELL` RGBA picture of the atlas: blades fanning from the
-/// bottom, tapering, bent, dark at the root and paler at the tip. Each clump has its own lean, spread, tone and bias of
-/// colour, so neighbours do not repeat.
-fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
-    let n = CELL * SUPER;
-    let mut colour = vec![[0f32; 3]; n * n];
-    let mut alpha = vec![0f32; n * n];
-    let id = (row * COLUMNS + column) as u64;
-    let mut random = Random(0x9E37_79B9_7F4A_7C15 ^ (id + 1).wrapping_mul(0xBF58_476D_1CE4_E5B9));
-    for _ in 0..4 {
-        random.next();
-    }
-    let fine = row == 1;
-    // The clump's own colour bias (greener .. drier), tone, lean and spread.
-    let dry = if fine { random.between(0., 0.35) } else { random.between(0., 1.) };
-    let tone_clump = random.between(0.8, 1.2);
-    let clump_lean = random.between(-0.35, 0.35);
-    let spread = if fine { random.between(0.3, 0.45) } else { random.between(0.12, 0.3) };
-    let blades = if fine { 170 + (random.next() * 70.) as usize } else { 70 + (random.next() * 50.) as usize };
-    for k in 0..blades {
-        let mut pick = random.next() * BLADES.iter().map(|b| b.1).sum::<f32>();
-        pick = (pick + dry * if fine { 0.1 } else { 0.22 }).min(0.999);
-        let base = BLADES
-            .iter()
-            .find(|b| {
-                pick -= b.1;
-                pick < 0.
-            })
-            .map_or(BLADES[0].0, |b| b.0);
-        let shade = random.between(0.78, 1.15) * tone_clump;
-        let root = [n as f32 * (0.5 + random.between(-spread, spread)), n as f32 * 0.98];
-        let lean = random.between(-0.5, 0.5) + clump_lean + (root[0] / n as f32 - 0.5) * -0.9;
-        // A few long stems with a seed head in the tufts.
-        let stem = !fine && k % 9 == 0;
-        let length = if fine {
-            n as f32 * random.between(0.2, 0.55)
-        } else if stem {
-            n as f32 * random.between(0.8, 1.0)
-        } else {
-            n as f32 * random.between(0.3, 0.85)
-        };
-        let bend = random.between(-0.4, 0.4);
-        let width = n as f32 * if fine { random.between(0.005, 0.01) } else { random.between(0.005, 0.011) };
-        let steps = (length / 1.5) as usize;
-        for j in 0..=steps {
-            let t = j as f32 / steps as f32;
-            let x = root[0] + length * (t * lean.sin() + bend * t * t * 0.5);
-            let y = root[1] - length * (t * lean.cos() - 0.15 * bend.abs() * t * t);
-            let thick = if stem && t > 0.85 { 2.4 } else { 1. };
-            let radius = (width * (1. - t).powf(0.75) * thick).max(0.9) * 0.5;
-            // Dark root, mid body, pale tip (the tip drifts to straw).
-            let tone = shade * TONE * (0.5 + 0.55 * t.sqrt());
-            let tip = (t - 0.6).max(0.) / 0.4 * 0.12;
-            let rgb = [0, 1, 2].map(|c| (base[c] * tone + (BLADES[3].0[c] * TONE - base[c] * tone) * tip).clamp(0., 255.));
-            let (x0, x1) = (((x - radius).floor() as i64).max(0), ((x + radius).ceil() as i64).min(n as i64 - 1));
-            let (y0, y1) = (((y - radius).floor() as i64).max(0), ((y + radius).ceil() as i64).min(n as i64 - 1));
-            for py in y0..=y1 {
-                for px in x0..=x1 {
-                    let d = ((px as f32 + 0.5 - x).powi(2) + (py as f32 + 0.5 - y).powi(2)).sqrt();
-                    if d <= radius {
-                        let i = py as usize * n + px as usize;
-                        colour[i] = rgb;
-                        alpha[i] = 1.;
-                    }
+impl Canvas {
+    fn disc(&mut self, x: f32, y: f32, radius: f32, rgb: [f32; 3]) {
+        let n = self.n as i64;
+        let (x0, x1) = (((x - radius).floor() as i64).max(0), ((x + radius).ceil() as i64).min(n - 1));
+        let (y0, y1) = (((y - radius).floor() as i64).max(0), ((y + radius).ceil() as i64).min(n - 1));
+        for py in y0..=y1 {
+            for px in x0..=x1 {
+                if (px as f32 + 0.5 - x).hypot(py as f32 + 0.5 - y) <= radius {
+                    let i = py as usize * self.n + px as usize;
+                    self.colour[i] = rgb;
+                    self.alpha[i] = 1.;
                 }
             }
         }
     }
+
+    /// A stroke along `at(t)`, t in 0..1, of `radius(t)` and `colour(t)`.
+    fn stroke(
+        &mut self,
+        length: f32,
+        at: &dyn Fn(f32) -> [f32; 2],
+        radius: &dyn Fn(f32) -> f32,
+        colour: &dyn Fn(f32) -> [f32; 3],
+    ) {
+        let steps = ((length / 1.2) as usize).max(2);
+        for j in 0..=steps {
+            let t = j as f32 / steps as f32;
+            let [x, y] = at(t);
+            self.disc(x, y, radius(t).max(0.8) * 0.5, colour(t));
+        }
+    }
+}
+
+struct Blade {
+    root: [f32; 2],
+    lean: f32,
+    bend: f32,
+    length: f32,
+    width: f32,
+    base: [f32; 3],
+    depth: f32,
+    seed: bool,
+}
+
+/// One clump of cell (`column`, `row`), drawn into a `CELL` x `CELL` RGBA picture of the atlas: blades fanning from the
+/// bottom of two to five sub-tufts of different heights, tapering, bent, dark at the root and paler at the tip, back ones
+/// darker, with seed heads, dock or clover leaves or fallen leaves as the cell says. Each clump has its own lean, spread,
+/// tone and colour, so neighbours do not repeat.
+fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
+    let n = CELL * SUPER;
+    let nf = n as f32;
+    let mut canvas = Canvas { n, colour: vec![[0f32; 3]; n * n], alpha: vec![0f32; n * n] };
+    let id = (row * COLUMNS + column) as u64;
+    let spec = &CELLS[id as usize];
+    let mut random = Random(0x9E37_79B9_7F4A_7C15 ^ (id + 1).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+    for _ in 0..4 {
+        random.next();
+    }
+    let tone_clump = random.between(0.85, 1.15);
+    let clump_lean = random.between(-0.3, 0.3);
+    let tufts = spec.tufts.0 + (random.next() * (spec.tufts.1 - spec.tufts.0 + 1) as f32) as usize;
+    // The sub-tufts: where they root, how tall (the tallest 1), how they lean.
+    let centres: Vec<(f32, f32, f32, f32)> = (0..tufts)
+        .map(|k| {
+            let spot =
+                if tufts == 1 { 0.5 } else { 0.5 + (k as f32 / (tufts - 1) as f32 - 0.5) * random.between(0.35, 0.6) };
+            (
+                spot + random.between(-0.04, 0.04),
+                if k == 0 { 1. } else { random.between(0.5, 0.95) },
+                random.between(0.12, 0.26),
+                random.between(-0.3, 0.3),
+            )
+        })
+        .collect();
+    let count = (spec.blades.0 + (random.next() * (spec.blades.1 - spec.blades.0) as f32) as usize) * 8 / 5;
+    let mut blades = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (spot, height, spread, tuft_lean) = centres[random.pick(&vec![1.; tufts])];
+        let root = [nf * (spot + random.between(-spread, spread)), nf * (0.985 + random.between(-0.01, 0.0))];
+        let lean = random.between(-0.5, 0.5) + clump_lean + tuft_lean + (root[0] / nf - 0.5) * -0.9;
+        let tall = random.next();
+        let length = nf * height * random.between(spec.length.0, spec.length.1) * if tall > 0.85 { 1.1 } else { 1. };
+        let seed = spec.seeds != Seed::None && length > nf * 0.6 && random.next() < spec.seed_share * 1.2;
+        let pale = PALETTE[random.pick(&spec.palette)];
+        let jitter = random.between(0.88, 1.12);
+        blades.push(Blade {
+            root,
+            lean: if seed { lean * 0.5 } else { lean },
+            bend: random.between(-0.5, 0.5),
+            length: if seed { (length * 1.15).min(nf * 0.97) } else { length },
+            width: nf * random.between(spec.width.0, spec.width.1) * 1.35,
+            base: pale.map(|v| v * jitter * tone_clump),
+            depth: random.next(),
+            seed,
+        });
+    }
+    // The blades behind first, and darker.
+    blades.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+    let fresh = |rgb: [f32; 3], depth: f32, t: f32| {
+        let tone = TONE * (0.8 + 0.3 * depth) * (0.5 + 0.55 * t.sqrt());
+        rgb.map(|v| (v * tone).clamp(0., 255.))
+    };
+    let straw = PALETTE[3].map(|v| v * TONE);
+    for b in &blades {
+        let at = |t: f32| {
+            [
+                b.root[0] + b.length * (t * b.lean.sin() + b.bend * t * t * 0.5),
+                b.root[1] - b.length * (t * b.lean.cos() - 0.15 * b.bend.abs() * t * t),
+            ]
+        };
+        let radius = |t: f32| b.width * (1. - t).powf(0.8) * if b.seed { 0.6 } else { 1. };
+        let colour = |t: f32| {
+            let c = fresh(b.base, b.depth, t);
+            let tip = ((t - 0.6).max(0.) / 0.4 * 0.06).min(0.06);
+            [0, 1, 2].map(|k| c[k] + (straw[k] - c[k]) * tip)
+        };
+        canvas.stroke(b.length, &at, &radius, &colour);
+        if b.seed {
+            seed_head(&mut canvas, &mut random, spec.seeds, b.length, &at, b.width);
+        }
+    }
+    match spec.extra {
+        Extra::None => {}
+        Extra::Dock => dock(&mut canvas, &mut random, tone_clump),
+        Extra::Clover => clover(&mut canvas, &mut random, tone_clump),
+        Extra::Leaves => leaves(&mut canvas, &mut random),
+    }
     // Down to the cell: the mean colour of the covered samples, the coverage as alpha; the empty pixels take the clump's
     // mean colour so the filter finds no dark halo.
     let (mut sum, mut weight) = ([0f32; 3], 0f32);
-    for (c, a) in colour.iter().zip(&alpha) {
+    for (c, a) in canvas.colour.iter().zip(&canvas.alpha) {
         for k in 0..3 {
             sum[k] += c[k] * a;
         }
@@ -280,10 +527,10 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
             for sy in 0..SUPER {
                 for sx in 0..SUPER {
                     let i = (y * SUPER + sy) * n + x * SUPER + sx;
-                    for k in 0..3 {
-                        c[k] += colour[i][k] * alpha[i];
+                    for (c, v) in c.iter_mut().zip(canvas.colour[i]) {
+                        *c += v * canvas.alpha[i];
                     }
-                    a += alpha[i];
+                    a += canvas.alpha[i];
                 }
             }
             let rgb = if a > 0. { c.map(|v| v / a) } else { mean };
@@ -294,8 +541,124 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
     }
 }
 
-/// The atlas: `ROWS` rows of `COLUMNS` clumps, as a DXT5 `.dds`.
-pub fn atlas() -> Vec<u8> {
+/// A seed head on the top fifth of a long blade: spikelets off the stem (panicle) or a thick dense spike.
+fn seed_head(
+    canvas: &mut Canvas,
+    random: &mut Random,
+    kind: Seed,
+    length: f32,
+    at: &dyn Fn(f32) -> [f32; 2],
+    width: f32,
+) {
+    let nf = canvas.n as f32;
+    let tan = [random.between(150., 176.), random.between(130., 150.), random.between(88., 110.)];
+    let head = tan.map(|v| v * TONE * 0.6);
+    let [x, y] = at(0.8);
+    let [tx, ty] = at(1.);
+    let (dx, dy) = (tx - x, ty - y);
+    let span = dx.hypot(dy).max(1.);
+    match kind {
+        Seed::Spike => {
+            canvas.stroke(
+                span,
+                &|t| [x + dx * t, y + dy * t],
+                &|t| nf * 0.02 * (1. - (t - 0.5).abs() * 1.4).max(0.3),
+                &|t| head.map(|v| v * (0.85 + 0.2 * t)),
+            );
+        }
+        Seed::Panicle => {
+            for k in 0..16 {
+                let t = 0.82 + 0.18 * k as f32 / 16.;
+                let [px, py] = at(t);
+                let side = if k % 2 == 0 { 1. } else { -1. };
+                let reach = nf * random.between(0.02, 0.045) * (1.15 - (t - 0.82) / 0.18 * 0.7);
+                let (ux, uy) = (dx / span, dy / span);
+                let end = [px + side * reach * uy.abs().max(0.4) + ux * reach * 0.6, py - (-uy).max(0.3) * reach];
+                canvas.stroke(
+                    reach,
+                    &|s| [px + (end[0] - px) * s, py + (end[1] - py) * s],
+                    &|s| width * (0.7 + s * 0.8),
+                    &|s| head.map(|v| v * (0.9 + 0.2 * s)),
+                );
+            }
+        }
+        Seed::None => {}
+    }
+    let _ = length;
+}
+
+/// Broad dock leaves: a pointed oval with a pale midrib, olive to red-brown.
+fn dock(canvas: &mut Canvas, random: &mut Random, tone: f32) {
+    let nf = canvas.n as f32;
+    for _ in 0..2 + (random.next() * 2.) as usize {
+        let (x, y) = (nf * random.between(0.25, 0.75), nf * random.between(0.8, 0.96));
+        let angle = random.between(-1.2, 1.2);
+        let length = nf * random.between(0.22, 0.4);
+        let red = random.next();
+        let base = [74. + 40. * red, 88. - 20. * red, 42. + 4. * red].map(|v| v * tone * TONE);
+        let (s, c) = angle.sin_cos();
+        let at = |t: f32| [x + s * length * t, y - c * length * t * (1. - 0.2 * t)];
+        let width = nf * random.between(0.05, 0.08);
+        canvas.stroke(length, &at, &|t| width * 2. * (t * std::f32::consts::PI).sin().powf(0.7), &|t| {
+            base.map(|v| v * (0.7 + 0.4 * t))
+        });
+        canvas.stroke(length, &at, &|_| nf * 0.004, &|_| base.map(|v| v * 1.35));
+    }
+}
+
+/// Trifoliate clover leaves on short stems.
+fn clover(canvas: &mut Canvas, random: &mut Random, tone: f32) {
+    let nf = canvas.n as f32;
+    for _ in 0..9 + (random.next() * 5.) as usize {
+        let (x, y) = (nf * random.between(0.2, 0.8), nf * 0.985);
+        let (top, lean) = (nf * random.between(0.1, 0.38), random.between(-0.5, 0.5));
+        let (ex, ey) = (x + top * lean.sin(), y - top * lean.cos());
+        let green = [60., 88., 42.].map(|v| v * tone * TONE * random.between(0.85, 1.2));
+        canvas.stroke(top, &|t| [x + (ex - x) * t, y + (ey - y) * t], &|_| nf * 0.004, &|t| {
+            green.map(|v| v * (0.6 + 0.4 * t))
+        });
+        let r = nf * random.between(0.018, 0.03);
+        for k in 0..3 {
+            let a = k as f32 * 2.094 + lean + 0.5;
+            canvas.disc(
+                ex + a.cos() * r,
+                ey - a.sin().abs() * r * 0.8 - r * 0.3,
+                r,
+                green.map(|v| v * (1. + 0.05 * k as f32)),
+            );
+        }
+    }
+}
+
+/// Fallen leaves, brown, orange and dull yellow, lying in the foot of the sward.
+fn leaves(canvas: &mut Canvas, random: &mut Random) {
+    let nf = canvas.n as f32;
+    let colours: [[f32; 3]; 4] = [[104., 70., 34.], [122., 90., 42.], [82., 56., 30.], [128., 106., 54.]];
+    for _ in 0..4 + (random.next() * 3.) as usize {
+        let (x, y) = (nf * random.between(0.15, 0.85), nf * random.between(0.7, 0.95));
+        let angle = random.between(-1.3, 1.3);
+        let length = nf * random.between(0.09, 0.15);
+        let base = colours[random.pick(&[1., 1., 1., 1.])].map(|v| v * TONE * random.between(0.85, 1.1));
+        let (s, c) = angle.sin_cos();
+        let at = |t: f32| [x + s * length * (t - 0.5), y - c * length * (t - 0.5) * 0.5];
+        let width = length * random.between(0.5, 0.75);
+        canvas.stroke(
+            length,
+            &at,
+            &|t| width * (t * std::f32::consts::PI).sin().powf(0.8) * (1. + 0.15 * (t * 18.).sin()),
+            &|t| base.map(|v| v * (0.85 + 0.2 * t)),
+        );
+        canvas.stroke(length, &at, &|_| nf * 0.003, &|_| base.map(|v| v * 0.7));
+    }
+}
+
+/// The atlas's size in pixels, `(width, height)`.
+pub fn atlas_size() -> (usize, usize) {
+    (CELL * COLUMNS, CELL * ROWS)
+}
+
+/// The atlas as RGBA, `COLUMNS * CELL` wide and `ROWS * CELL` high.
+pub fn atlas_rgba() -> Vec<u8> {
     let (w, h) = (CELL * COLUMNS, CELL * ROWS);
     let mut rgba = vec![0u8; w * h * 4];
     for row in 0..ROWS {
@@ -303,7 +666,12 @@ pub fn atlas() -> Vec<u8> {
             clump(column, row, &mut rgba, w);
         }
     }
-    rbr_btb_writer::textures::encode(true, w as u32, h as u32, rgba)
+    rgba
+}
+
+/// The atlas: `ROWS` rows of `COLUMNS` clumps, as a DXT5 `.dds`.
+pub fn atlas() -> Vec<u8> {
+    rbr_btb_writer::textures::encode(true, (CELL * COLUMNS) as u32, (CELL * ROWS) as u32, atlas_rgba())
 }
 
 /// Metres a clump is tall at `size = 1`'s renderer cell scale: the renderer's cell is `0.09 * sqrt(size)` metres
@@ -329,8 +697,13 @@ pub fn section(texture: &str, cover: &str, rect: [f64; 4]) -> Vec<(String, Strin
     let mut random = Random(77);
     for row in 0..ROWS {
         for column in 0..COLUMNS {
-            let (height, chance) =
-                if row == 1 { (random.between(0.7, 1.0), 1.0) } else { (random.between(0.9, 1.4), 0.8) };
+            let (height, chance) = if row == 1 {
+                // The low things (clover, fallen leaves) are rarer than the sward.
+                (random.between(0.7, 1.0), [1.0, 1.0, 0.6, 0.35, 0.3, 0.35, 0.35, 1.0][column])
+            } else {
+                // Tall tufts: the dry ones (straw, brown, pale) rarer than the green and olive.
+                (random.between(0.9, 1.4), [0.3, 0.25, 0.15, 0.3, 0.15, 0.25, 0.25, 0.15][column])
+            };
             keys.push((
                 format!("group0_piece{}", row * COLUMNS + column),
                 format!(
@@ -365,6 +738,7 @@ mod tests {
     #[test]
     fn a_picture_votes_its_own_square_only_and_woods_take_none() {
         let mut cover = Cover::new([0., 0., 4., 4.]);
+        cover.clumped = false;
         let green = [90u8, 104, 60, 255].repeat(64);
         // An 8 x 8 picture (a pixel a texel) of the 4 m square: all grass, but a wood over the right half.
         let wood: Vec<f32> = (0..64).map(|i| if i % 8 >= 4 { 1. } else { 0. }).collect();
@@ -377,6 +751,45 @@ mod tests {
         reader.next_frame(&mut texels).unwrap();
         assert_eq!(texels, [255, 255, 255, 255, 0, 0, 0, 0].repeat(8));
         assert_eq!(cover.rect(), [0., 0., 4., 4.]);
+    }
+
+    #[test]
+    fn the_sward_has_gaps_and_is_thinner_beside_the_strip() {
+        let mut cover = Cover::new([0., 0., 100., 100.]);
+        let green = [90u8, 104, 60, 255].repeat(200 * 200);
+        cover.paint(&green, 200, 200, [0., 0.], 100., [0., 0., 100., 100.], None, None, &|_, _| 1.);
+        let share = |cover: &Cover| {
+            let png = cover.png().unwrap();
+            let mut reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
+            let mut texels = vec![0; reader.output_buffer_size().unwrap()];
+            reader.next_frame(&mut texels).unwrap();
+            texels.iter().filter(|&&t| t != 0).count() as f32 / texels.len() as f32
+        };
+        let open = share(&cover);
+        assert!((0.75..0.97).contains(&open), "{open}");
+        // The same field with a strip across its middle: the metre beside it thins out.
+        let stations: Vec<_> = (0..200)
+            .map(|i| crate::verge::Station {
+                centre: [i as f64 * 0.5, 50.],
+                normal: [0., 1.],
+                left: 0.5,
+                right: 0.5,
+                paint: [true; 2],
+            })
+            .collect();
+        cover.block(&stations, 0.);
+        let edge = |cover: &Cover| {
+            let png = cover.png().unwrap();
+            let mut reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
+            let mut texels = vec![0; reader.output_buffer_size().unwrap()];
+            reader.next_frame(&mut texels).unwrap();
+            // Rows 102..104 and 97..99 (a metre either side), against rows 2..6 and 194..198.
+            let rows = |r: std::ops::Range<usize>| {
+                r.map(|y| texels[y * 200..(y + 1) * 200].iter().filter(|&&t| t != 0).count()).sum::<usize>() as f32
+            };
+            (rows(102..104) + rows(97..99)) / (rows(2..6) + rows(194..198))
+        };
+        assert!(edge(&cover) < 0.95, "{}", edge(&cover));
     }
 
     #[test]
