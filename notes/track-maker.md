@@ -268,6 +268,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Repairs read as faint tone shifts, not boxes: fresh x0.80-0.86, old x0.90-0.95 or 1.04-1.08, 2-3 squares a repeat, cut sides wavy (3 cm
   at 0.15 m), seam 0.45 and `MUD` 0.105, `EDGE_DIM` 0.2, alpha over 10 cm so the verge overlaps the rim (the video's lane has soft muddy
   edges, warm brown-grey tarmac: Chevron's tint [1.12 0.985 0.82]).
+- Driving distance: worn roads take broad tone drifts (2-3 m across, 4-8 m along, +-7 %) over small blotches (+-2.5 %), wheel bands modulated slowly
+  along the road (long polished or damp runs), cracks 0.42 dark. Tint and `albedo` hardly move the render (tint +26 % in R/G gave +0.01
+  measured); Crequy's road reads R/G 1.05, B/G 0.95; Chevron's albedo [0.58 0.555 0.50], contrast 0.30, grain 0.5 gives 1.00-1.05 / 0.85-0.98.
 - Edge: `roadwear::edge` bites up to 0.12 of the width; grit darkens to `roadwear::MUD` 0.085 at the rim with flecks, `EDGE_DIM`
   0.3 (user: "whats that dark line at the transition"); stones 45 % road-toned, 35 % brown, 20 % dark; chips no longer brighten
   (they made a pale 0.3 m rim); alpha dithered per texel. Partials must outnumber clear texels, or a translucent material tips

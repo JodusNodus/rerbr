@@ -330,7 +330,9 @@ pub fn texture_long_pixels(
             // Mottling, in light and dark runs along the road.
             let mottle =
                 noise(5, u * 3., v * 1.5, 3, long * 3 / 2) * 0.6 + noise(6, u * 9., v * 5., 9, long * 5) * 0.4 - 0.5;
-            let mut shade = 1. + if wear.is_some() { 0.10 } else { 0.14 } * mottle;
+            // Worn road at driving distance: broad soft drifts, 2-3 m across and 4-8 m along, instead of small blotches.
+            let drift_wide = noise(96, u * 2.5, v * 0.75, 3, long * 3 / 4) * 0.6 + noise(97, u * 4., v * 1.5, 4, long * 3 / 2) * 0.4 - 0.5;
+            let mut shade = 1. + if wear.is_some() { 0.05 * mottle + 0.14 * drift_wide } else { 0.14 * mottle };
             let mut track = 0f64;
             let mut smoothing = 0.;
             // Wheel tracks, wandering a little; the middle strip between them a little lighter.
@@ -347,7 +349,7 @@ pub fn texture_long_pixels(
                     - if wear.is_some() { 0.11 } else { 0.24 }
                         * tune.tracks
                         * w
-                        * (0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6));
+                        * if wear.is_some() { 0.7 + 0.6 * noise(9, u * 2., v * 0.75, 2, long * 3 / 4) } else { 0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6) };
             }
             if wear.is_none() {
                 shade *= 1. + 0.05 * (-((u - 0.5) / 0.1).powi(2)).exp();
@@ -446,7 +448,7 @@ pub fn texture_long_pixels(
                 c[i] = c[i] * (1. - darker * worn) + [0.10, 0.09, 0.05][i] * 0.5 * worn * tune.store;
                 c[i] *= 1. + 0.4 * chips;
                 // Cracks and seams: dark lines.
-                c[i] *= 1. - 0.5 * groove;
+                c[i] *= 1. - 0.42 * groove;
             }
             if gravel > 0. {
                 c = crate::roadwear::gravel_colour(c.map(|v| v / tune.store), gravel * tune.wear.clamp(0.5, 1.), x, y, e)
