@@ -41,6 +41,12 @@ pub struct Cover {
     least: u8,
     /// Whether `png` opens gaps in the sward (tussocks) and thins the first metre off the strip.
     clumped: bool,
+    /// Pixels of the lawn class a texel counted, for [`fine_share`].
+    lawn: Vec<u8>,
+    /// The sum of the display colours of the grass pixels a texel counted (for [`Cover::tint_png`]).
+    colour: Vec<[u32; 3]>,
+    /// Whether `png` writes each grass texel's class ([`fine_share`]) in place of 255 (the renderer's default).
+    classed: bool,
 }
 
 impl Cover {
@@ -58,6 +64,9 @@ impl Cover {
             blocked: vec![false; size[0] * size[1]],
             least: 1,
             clumped: true,
+            lawn: vec![0; size[0] * size[1]],
+            colour: vec![[0; 3]; size[0] * size[1]],
+            classed: true,
         }
     }
 
@@ -132,6 +141,14 @@ impl Cover {
                 };
                 self.seen[at] = self.seen[at].saturating_add(1);
                 self.grass[at] = self.grass[at].saturating_add(u8::from(grass));
+                if grass {
+                    for k in 0..3 {
+                        self.colour[at][k] += u32::from(rgba[4 * i + k]);
+                    }
+                }
+                let lawn =
+                    grass && classes.is_some_and(|(map, _)| map.class(e, n) == Some(crate::landclass::Class::Lawn));
+                self.lawn[at] = self.lawn[at].saturating_add(u8::from(lawn));
             }
         }
     }
@@ -147,7 +164,88 @@ impl Cover {
         g >= floor + RAGGED || (g >= floor && hash(index[0], index[1]) < (g - floor) / RAGGED)
     }
 
-    /// The map as an 8-bit greyscale PNG (255 where most of a texel's pixels were grass), row 0 at the south edge.
+    /// Metres from each texel to the nearest blocked one (the paved strip), by two chamfer passes.
+    fn strip_distance(&self) -> Vec<f32> {
+        let [w, h] = self.size;
+        let mut d: Vec<f32> = self.blocked.iter().map(|&b| if b { 0. } else { f32::MAX }).collect();
+        let (step, diagonal) = (TEXEL as f32, TEXEL as f32 * std::f32::consts::SQRT_2);
+        let pass = |d: &mut Vec<f32>, order: &mut dyn Iterator<Item = (usize, usize)>, back: bool| {
+            for (x, y) in order {
+                let near = |dx: i64, dy: i64, cost: f32| {
+                    let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                    if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                        f32::MAX
+                    } else {
+                        d[ny as usize * w + nx as usize] + cost
+                    }
+                };
+                let s = if back { -1 } else { 1 };
+                let best =
+                    near(-s, 0, step).min(near(0, -s, step)).min(near(-s, -s, diagonal)).min(near(s, -s, diagonal));
+                d[y * w + x] = d[y * w + x].min(best);
+            }
+        };
+        pass(&mut d, &mut (0..h).flat_map(|y| (0..w).map(move |x| (x, y))), false);
+        pass(&mut d, &mut (0..h).rev().flat_map(|y| (0..w).rev().map(move |x| (x, y))), true);
+        d
+    }
+
+    /// The grass's colour map as an RGB PNG, [`TINT_BIN`] cover texels a texel over the cover's rectangle: the mean
+    /// display colour of the grass pixels over each bin, smoothed twice by a box of [`TINT_RADIUS`] bins weighted by the
+    /// pixels counted (so bare ground does not pull it), as a hue (the brightest channel 255); white where none is near.
+    pub fn tint_png(&self) -> Result<Vec<u8>, String> {
+        let [w, h] = self.size;
+        let (tw, th) = (w.div_ceil(TINT_BIN), h.div_ceil(TINT_BIN));
+        // Per bin: the colour sum and the count of the pixels, as floats.
+        let mut sum = vec![[0f32; 4]; tw * th];
+        for (i, c) in self.colour.iter().enumerate() {
+            let n = f32::from(self.grass[i]);
+            if n > 0. {
+                let b = &mut sum[(i / w / TINT_BIN) * tw + (i % w) / TINT_BIN];
+                *b = [b[0] + c[0] as f32, b[1] + c[1] as f32, b[2] + c[2] as f32, b[3] + n];
+            }
+        }
+        for _ in 0..2 {
+            // A box blur of the sums and counts, along x then y (prefix sums).
+            for along_x in [true, false] {
+                let (len, lines) = if along_x { (tw, th) } else { (th, tw) };
+                for line in 0..lines {
+                    let at = |k: usize| if along_x { line * tw + k } else { k * tw + line };
+                    let mut prefix = vec![[0f32; 4]; len + 1];
+                    for k in 0..len {
+                        prefix[k + 1] = std::array::from_fn(|c| prefix[k][c] + sum[at(k)][c]);
+                    }
+                    for k in 0..len {
+                        let (a, b) = (k.saturating_sub(TINT_RADIUS), (k + TINT_RADIUS + 1).min(len));
+                        sum[at(k)] = std::array::from_fn(|c| prefix[b][c] - prefix[a][c]);
+                    }
+                }
+            }
+        }
+        let rgb: Vec<u8> = sum
+            .iter()
+            .flat_map(|s| {
+                if s[3] < 1. {
+                    return [255; 3];
+                }
+                let c = [s[0], s[1], s[2]];
+                let most = c[0].max(c[1]).max(c[2]).max(1e-3);
+                c.map(|v| (v / most * 255.).round() as u8)
+            })
+            .collect();
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, tw as u32, th as u32);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&rgb).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())?;
+        Ok(out)
+    }
+
+    /// The map as an 8-bit greyscale PNG (where most of a texel's pixels were grass: its class, [`fine_share`], else 255;
+    /// 0 elsewhere), row 0 at the south edge.
     pub fn png(&self) -> Result<Vec<u8>, String> {
         let [w, h] = self.size;
         let mut texels: Vec<u8> = self
@@ -173,6 +271,19 @@ impl Cover {
                 }
             }
         }
+        if self.classed {
+            let from = self.strip_distance();
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    if texels[i] != 0 {
+                        let at = [self.corner[0] + (x as f64 + 0.5) * TEXEL, self.corner[1] + (y as f64 + 0.5) * TEXEL];
+                        let lawn = 2 * self.lawn[i] >= self.grass[i].max(1);
+                        texels[i] = fine_share(from[i], lawn, noise(at[0] / 11., at[1] / 11., 21));
+                    }
+                }
+            }
+        }
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, self.size[0] as u32, self.size[1] as u32);
         encoder.set_color(png::ColorType::Grayscale);
@@ -183,6 +294,22 @@ impl Cover {
         writer.finish().map_err(|e| e.to_string())?;
         Ok(out)
     }
+}
+
+/// Metres a tint texel covers (2 x 2 cover texels), and the radius of the box it is smoothed over, in tint texels (about 4 m
+/// each way, twice).
+const TINT_BIN: usize = 2;
+const TINT_RADIUS: usize = 4;
+/// How much of the ground's hue the grass takes (the renderer's `tint_mix`).
+const TINT_MIX: f32 = 0.35;
+
+/// The cover class byte of a grass texel `from` metres off the paved strip (`lawn`: of the lawn class; `wander`, 0 to 1,
+/// a slow noise): the share of fine short sward, of 254, against meadow tufts (the renderer's atlas rows): mown lawn,
+/// and the verge a few metres off the road, are fine; the field behind is mostly tufts, patchy. Never 255 (the default).
+fn fine_share(from: f32, lawn: bool, wander: f32) -> u8 {
+    let share = if lawn { 0.92 } else { 0.85 - 0.57 * ((from - 1.5) / 10.5).clamp(0., 1.) };
+    let share = (share + (wander - 0.5) * 0.3).clamp(0.04, 0.96);
+    (share * 254.).round() as u8
 }
 
 /// The sward noise (0 to 1, mean about a half) under which no grass grows, the extra under it in the first metre off the
@@ -225,7 +352,7 @@ const PALETTE: [[f32; 3]; 7] = [
 
 /// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
 /// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
-const TONE: f32 = 0.82;
+const TONE: f32 = 0.74;
 
 /// Supersampling of the cell's picture.
 const SUPER: usize = 3;
@@ -685,7 +812,7 @@ const WIDEN: f32 = 1.8;
 /// stage rectangle `rect` (`xmin, ymin, xmax, ymax`, metres in the stage's frame): every clump a piece of one group, no
 /// base grass, no luminance or colour test (the cover decides where). Meadow tufts stand 1 to 1.6 of a cell, the fine
 /// short grass 0.8 to 1.15, and each has its own width.
-pub fn section(texture: &str, cover: &str, rect: [f64; 4]) -> Vec<(String, String)> {
+pub fn section(texture: &str, cover: &str, tint: Option<&str>, rect: [f64; 4]) -> Vec<(String, String)> {
     let mut keys: Vec<(String, String)> = vec![
         ("texture".into(), texture.into()),
         ("grid".into(), format!("{COLUMNS},{ROWS}")),
@@ -716,6 +843,10 @@ pub fn section(texture: &str, cover: &str, rect: [f64; 4]) -> Vec<(String, Strin
         }
     }
     keys.push(("cover".into(), cover.into()));
+    if let Some(tint) = tint {
+        keys.push(("tint".into(), tint.into()));
+        keys.push(("tint_mix".into(), format!("{TINT_MIX}")));
+    }
     keys.push(("cover_rect".into(), format!("{:.1},{:.1},{:.1},{:.1}", rect[0], rect[1], rect[2], rect[3])));
     keys
 }
@@ -739,6 +870,7 @@ mod tests {
     fn a_picture_votes_its_own_square_only_and_woods_take_none() {
         let mut cover = Cover::new([0., 0., 4., 4.]);
         cover.clumped = false;
+        cover.classed = false;
         let green = [90u8, 104, 60, 255].repeat(64);
         // An 8 x 8 picture (a pixel a texel) of the 4 m square: all grass, but a wood over the right half.
         let wood: Vec<f32> = (0..64).map(|i| if i % 8 >= 4 { 1. } else { 0. }).collect();
@@ -793,10 +925,37 @@ mod tests {
     }
 
     #[test]
+    fn the_class_is_fine_by_the_road_and_on_lawns_and_tufted_in_the_field() {
+        let (verge, field, lawn) =
+            (fine_share(1.5, false, 0.5), fine_share(40., false, 0.5), fine_share(40., true, 0.5));
+        assert!(verge > 200 && field < 90 && lawn > 200, "{verge} {field} {lawn}");
+        assert!((0..=20).all(|k| fine_share(k as f32 * 3., k % 2 == 0, k as f32 / 20.) < 255));
+    }
+
+    #[test]
+    fn the_tint_follows_the_grass_colour_and_is_white_where_none_grows() {
+        let mut cover = Cover::new([0., 0., 64., 8.]);
+        // The west half olive, the east none.
+        let mut rgba = Vec::new();
+        for _ in 0..8 * 8 {
+            rgba.extend([80u8, 120, 40, 255]);
+        }
+        cover.paint(&rgba, 8, 8, [0., 0.], 8., [0., 0., 8., 8.], None, None, &|_, _| 1.);
+        let png = cover.tint_png().unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
+        let mut texels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut texels).unwrap();
+        assert_eq!(reader.info().width, 64);
+        assert_eq!(&texels[..3], &[170, 255, 85]);
+        assert_eq!(&texels[63 * 3..64 * 3], &[255, 255, 255]);
+    }
+
+    #[test]
     fn the_atlas_has_a_clump_in_every_cell() {
         let dds = atlas();
         assert!(dds.starts_with(b"DDS "));
-        let keys = section("a.dds", "c.png", [0., 0., 10., 10.]);
+        let keys = section("a.dds", "c.png", Some("t.png"), [0., 0., 10., 10.]);
         assert_eq!(keys.iter().filter(|(k, _)| k.starts_with("group0_piece")).count(), COLUMNS * ROWS);
+        assert!(keys.contains(&("tint".into(), "t.png".into())));
     }
 }

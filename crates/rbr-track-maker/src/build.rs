@@ -3302,12 +3302,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 Some(meadow) => {
                     let rect = meadow.rect();
                     let cover = bank.put(meadow.png()?, "png")?;
+                    let tint = bank.put(meadow.tint_png()?, "png")?;
                     let atlas = match input.borrowed.map(|b| b.set.grass_atlas()).transpose()?.flatten() {
                         Some(borrowed) => bank.put(borrowed, "dds")?,
                         None => bank.put(crate::meadow::atlas(), "dds")?,
                     };
                     let local = [rect[0] - origin[0], rect[1] - origin[1], rect[2] - origin[0], rect[3] - origin[1]];
-                    crate::meadow::section(&atlas, &cover, local)
+                    crate::meadow::section(&atlas, &cover, Some(&tint), local)
                 }
                 None => Vec::new(),
             };
