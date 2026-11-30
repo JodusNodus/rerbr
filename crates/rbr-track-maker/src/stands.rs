@@ -18,11 +18,11 @@ pub const FOLLOW: u64 = 85;
 
 /// A stand's colour mix, the manifest's `"stand"` values: (tag, weight, leaf-state weights full/half/bare).
 pub const MIXES: [(&str, u64, [u64; 3]); 5] = [
-    ("yellow", 38, [4, 4, 2]),
-    ("rust", 6, [5, 4, 1]),
-    ("brown", 8, [3, 4, 3]),
-    ("green", 26, [8, 2, 0]),
-    ("bare", 22, [1, 2, 7]),
+    ("yellow", 38, [2, 4, 4]),
+    ("rust", 8, [2, 4, 4]),
+    ("brown", 12, [2, 4, 4]),
+    ("green", 18, [3, 4, 3]),
+    ("bare", 24, [0, 2, 8]),
 ];
 
 /// What the field says at a point.
