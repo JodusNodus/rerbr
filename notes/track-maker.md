@@ -281,6 +281,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Paint (`road::paint`): 13 cm edge lines 0.35 m inside the edge on roads ≥ 3.6 m, 12 cm dashed centre (2 m dash, 4 m gap), 4 cm
   over the collision, drawn only. Chevron has paint only at 9.7-11.3 km (route m ±30): right edge line, a faint thin left line,
   short dashed centre runs, solid centre 11225-11295.
+  The paint texture's worn white (alpha 0.9 over a 22-45 % blot threshold, tone 0.62-0.76) with the look's `finish.paint` 0.3 reads as worn paint at 5-30 m; at
+  the old 0.75 / 0.38-0.62 / 0.48-0.64 and gain 0.2 the right edge line was a broken faint dotted line (the video's is nearly continuous 9850-11250, faint only
+  about 10500-10700). Chevron's paved width there: 6.2-6.8 m (PICC edges and LiDAR extents agree), the joint refit says 6.2-7.2.
 - Gutters (`gutters.rs`): concrete "filet d'eau" 0.25-0.5 m out from the paved edge, three columns, narrowing over 4 m at the
   ends, 3 cm over, road luma x1.2; collision on the road id, middle 1 cm over (no step); `verge::mute` stops the verge paint
   beside it. Chevron: villages and the cemetery.

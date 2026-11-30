@@ -685,8 +685,8 @@ pub fn paint() -> Vec<u8> {
             let across = smooth(0., 0.14, u.min(1. - u));
             let blot = noise(21, u * 3., v * 10., 3, 10) * 0.6 + noise(22, u * 12., v * 40., 12, 40) * 0.4;
             let speck = noise(23, u * 24., v * 128., 24, 128);
-            let alpha = across * smooth(0.38, 0.62, blot) * (1. - 0.7 * smooth(0.6, 0.8, speck)) * 0.75;
-            let tone = 0.48 + 0.16 * noise(24, u * 6., v * 20., 6, 20);
+            let alpha = across * smooth(0.22, 0.45, blot) * (1. - 0.5 * smooth(0.65, 0.85, speck)) * 0.9;
+            let tone = 0.62 + 0.14 * noise(24, u * 6., v * 20., 6, 20);
             let o = ((y * W + x) * 4) as usize;
             rgba[o..o + 3].copy_from_slice(&[(tone * 255.) as u8, (tone * 252.) as u8, (tone * 238.) as u8]);
             rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round() as u8;
