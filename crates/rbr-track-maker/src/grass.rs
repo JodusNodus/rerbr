@@ -25,6 +25,9 @@ const KEEP_MOWN: f64 = 0.05;
 const KEEP_DENSE: (f64, f64, f64) = (0.4, 0.9, 0.1);
 /// Metres a tuft's or a strip's card keeps off the paved edge.
 const CLEAR: f64 = 0.15;
+/// The share of tufts that lean over the paved edge, and how far their card reaches past it (m).
+const OVERHANG_SHARE: f64 = 0.25;
+const OVERHANG: f64 = 0.12;
 /// The far distance (m) the cards are drawn to: a tuft is a few cm of blade a texel.
 pub const LOD: f64 = 80.;
 /// The far distance (m) the strips are drawn to.
@@ -323,6 +326,8 @@ pub struct Context<'a> {
     pub photo: bool,
     /// No strips between the tufts (`--verge-grass tufts`): the tufts carry the rough band, kept at [`KEEP_DENSE`].
     pub dense: bool,
+    /// Some tufts lean over the paved edge ([`OVERHANG`]); off, none does.
+    pub lean: bool,
 }
 
 /// A tuft: its model (an index into [`KEYS`]), position, height and width in metres, and turn.
@@ -378,7 +383,15 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             let width = if cx.photo { height } else { (ASPECT.0 + unit(h, 48) * (ASPECT.1 - ASPECT.0)) * height };
             // The crossed cards turn freely, so a tuft reaches half its width every way: one reaching the road moves out
             // until it clears it, and is dropped where it still does not (the inside of a tight bend).
-            let reach = width / 2. + CLEAR;
+            // Some tufts lean over the asphalt's edge (drawn only, 3 cm lip): their card ends [`OVERHANG`] m past it.
+            let over = cx.lean && unit(h, 56) < OVERHANG_SHARE && width / 2. > OVERHANG + 0.06;
+            let (e, n) = if over {
+                let off = sign * (extent + width / 2. - OVERHANG);
+                (st.centre[0] + st.normal[0] * off, st.centre[1] + st.normal[1] * off)
+            } else {
+                (e, n)
+            };
+            let reach = if over { width / 2. - OVERHANG } else { width / 2. + CLEAR };
             let out_by = (reach - (cx.clear)(e, n)).max(0.);
             let (e, n) = (e + st.normal[0] * sign * out_by, n + st.normal[1] * sign * out_by);
             if (cx.clear)(e, n) < reach - 1e-6 || (cx.blocked)(e, n) {
@@ -682,15 +695,18 @@ mod tests {
             shaded: &open,
             photo: false,
             dense: false,
+            lean: true,
         };
         let tufts = place(&stations, &cx);
         assert!(tufts.len() > 20, "{}", tufts.len());
         for t in &tufts {
             let off = t.position[1];
-            assert!((3.6 - 1e-9..=6. + 1e-9).contains(&off), "{off}");
-            // No card reaches the road, however it turns.
-            assert!(off - 3. >= t.width / 2. + CLEAR - 1e-9, "{off} {}", t.width);
+            assert!((2.9..=6. + 1e-9).contains(&off), "{off}");
+            // No card reaches the road, however it turns, but the leaning ones' by [`OVERHANG`].
+            assert!(off - 3. >= t.width / 2. - OVERHANG - 1e-9, "{off} {}", t.width);
         }
+        let leaning = tufts.iter().filter(|t| t.position[1] - 3. < t.width / 2. + CLEAR - 1e-9).count();
+        assert!(leaning > 0 && leaning < tufts.len() / 2, "{leaning} of {}", tufts.len());
         // A road everywhere (the inside of a hairpin) takes none.
         let paved = |_: f64, _: f64| -1.;
         assert!(place(&stations, &Context { clear: &paved, ..cx }).is_empty());
@@ -716,6 +732,7 @@ mod tests {
             shaded: &open,
             photo: false,
             dense: false,
+            lean: true,
         };
         let drawn = place(&stations, &cx);
         assert!(drawn.iter().all(|t| t.width <= t.height * ASPECT.1 + 1e-9), "a tuft wider than tall");
@@ -784,6 +801,7 @@ mod tests {
             shaded: &open,
             photo: false,
             dense: false,
+            lean: true,
         };
         let strips = strips(&stations, &cx);
         assert!(strips.len() > 100, "{}", strips.len());
