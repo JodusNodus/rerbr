@@ -81,6 +81,7 @@ pub mod species;
 pub mod sideroads;
 pub mod tracks;
 pub mod twighaze;
+pub mod rootflare;
 pub mod treemodel;
 pub mod trees;
 pub mod treeset;

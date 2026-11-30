@@ -47,7 +47,19 @@ type Crown = ([f64; 2], f64);
 /// The crowns of the trees in woods, bucketed by [`CELL`].
 pub struct Crowns {
     cells: HashMap<(i64, i64), Vec<Crown>>,
+    /// Every tree's trunk (not only in woods): its centre and the radius of its dark contact patch, bucketed by [`CELL`].
+    bases: HashMap<(i64, i64), Vec<Crown>>,
 }
+
+/// The ground at a trunk's foot is dark (roots, litter, shade): within [`BASE_INNER`] of the patch radius the pixel goes
+/// [`BASE_DARK`] of the way to [`BASE_HUE`] times its luminance, fading out at [`BASE_OUTER`] times it; the radius is
+/// [`BASE_RADIUS`] m plus [`BASE_SHARE`] of the tree's height.
+const BASE_RADIUS: f64 = 1.0;
+const BASE_SHARE: f64 = 0.03;
+const BASE_INNER: f64 = 0.7;
+const BASE_OUTER: f64 = 2.2;
+const BASE_DARK: f32 = 0.7;
+const BASE_HUE: [f32; 3] = [0.5, 0.4, 0.3];
 
 /// The trees in woods: those with more than [`NEIGHBOURS`] others within [`STAND`] metres (shrubs are not trees here).
 pub fn wood_trees(trees: &[TreePlacement]) -> Vec<&TreePlacement> {
@@ -82,7 +94,56 @@ impl Crowns {
                 .or_default()
                 .push(([t.e, t.n], t.crown_radius));
         }
-        Crowns { cells }
+        let mut bases = HashMap::<(i64, i64), Vec<Crown>>::new();
+        for t in trees.iter().filter(|t| t.kind != Kind::Shrub && t.height >= 4.) {
+            bases
+                .entry(((t.e / CELL).floor() as i64, (t.n / CELL).floor() as i64))
+                .or_default()
+                .push(([t.e, t.n], BASE_RADIUS + BASE_SHARE * t.height));
+        }
+        Crowns { cells, bases }
+    }
+
+    /// Darkens the `w` x `h` picture of the square `side` metres from `corner` (rows from the north) at the trunks' feet.
+    fn paint_bases(&self, rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64) {
+        let per_pixel = side / f64::from(w);
+        let top = corner[1] + side;
+        let (x0, y0) = (((corner[0] - 4.) / CELL).floor() as i64, ((corner[1] - 4.) / CELL).floor() as i64);
+        let (x1, y1) = (((corner[0] + side + 4.) / CELL).floor() as i64, ((top + 4.) / CELL).floor() as i64);
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                for &(c, r) in self.bases.get(&(cx, cy)).into_iter().flatten() {
+                    let out = r * BASE_OUTER;
+                    let (px0, px1) =
+                        (((c[0] - out - corner[0]) / per_pixel).floor(), ((c[0] + out - corner[0]) / per_pixel).ceil());
+                    let (py0, py1) =
+                        (((top - c[1] - out) / per_pixel).floor(), ((top - c[1] + out) / per_pixel).ceil());
+                    for py in (py0.max(0.) as u32)..(py1.min(f64::from(h)).max(0.) as u32) {
+                        for px in (px0.max(0.) as u32)..(px1.min(f64::from(w)).max(0.) as u32) {
+                            let (e, n) = (
+                                corner[0] + (f64::from(px) + 0.5) * per_pixel,
+                                top - (f64::from(py) + 0.5) * per_pixel,
+                            );
+                            // An uneven edge: roots and litter do not make a disc.
+                            let wobble = 0.8 + 0.4 * f64::from(noise(e, n, 0.7, 31));
+                            let d = (e - c[0]).hypot(n - c[1]) / (r * wobble);
+                            if d >= BASE_OUTER {
+                                continue;
+                            }
+                            let t = ((d - BASE_INNER) / (BASE_OUTER - BASE_INNER)).clamp(0., 1.) as f32;
+                            let k = (1. - t * t * (3. - 2. * t)) * BASE_DARK;
+                            let at = ((py * w + px) * 4) as usize;
+                            let p = &mut rgba[at..at + 3];
+                            let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+                            let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                            for i in 0..3 {
+                                p[i] = (c[i] + (BASE_HUE[i] * luma - c[i]) * k).round().clamp(0., 255.) as u8;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The crowns' coverage of the `w` x `h` picture of the square `side` metres from `corner` (rows from the north), 1
@@ -149,7 +210,10 @@ impl Crowns {
 
     /// Paints the litter into the `w` x `h` picture of the square `side` metres from `corner` (rows from the north).
     pub fn paint(&self, rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64) {
-        let Some(weight) = self.weights(w, h, corner, side, 0.) else { return };
+        let Some(weight) = self.weights(w, h, corner, side, 0.) else {
+            self.paint_bases(rgba, w, h, corner, side);
+            return;
+        };
         let per_pixel = side / f64::from(w);
         for (idx, (p, &k)) in rgba.chunks_exact_mut(4).zip(&weight).enumerate() {
             if k <= 0. {
@@ -166,6 +230,7 @@ impl Crowns {
                 p[i] = (c[i] + (hue[i] * luma - c[i]) * k * STRENGTH).round().clamp(0., 255.) as u8;
             }
         }
+        self.paint_bases(rgba, w, h, corner, side);
     }
 }
 
@@ -198,8 +263,10 @@ mod tests {
         let under = px(20, 80);
         assert!(under[0] > under[1] && under[1] > under[2], "{under:?}");
         assert_eq!(px(20, 70), [90, 120, 70]);
-        // A lone tree keeps its grass.
-        assert_eq!(px(80, 60), [90, 120, 70]);
+        // A lone tree keeps its grass but for the dark patch at its foot.
+        assert_eq!(px(80, 55), [90, 120, 70]);
+        let foot = px(80, 60);
+        assert!(foot[1] < 90, "{foot:?}");
         assert_eq!(px(70, 30), [90, 120, 70]);
     }
 }

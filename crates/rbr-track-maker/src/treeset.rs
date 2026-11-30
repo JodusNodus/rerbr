@@ -1964,7 +1964,8 @@ fn foot_sink(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64
         .chain(rim)
         .flat_map(|(e, n)| DRAWN_CELLS.iter().filter_map(move |&c| drawn_height(ground, e, n, c)))
         .fold(centre, f64::min);
-    (centre - low + (FOOT_BURY_SHARE * t.height).min(FOOT_BURY)).min(FOOT_MAX).min(FOOT_MOST * t.height)
+    let most = if t.kind == Kind::Shrub { SHRUB_MOST } else { FOOT_MOST };
+    (centre - low + (FOOT_BURY_SHARE * t.height).min(FOOT_BURY)).min(FOOT_MAX).min(most * t.height)
 }
 
 /// A tree that cannot move clear of the road is narrowed by this share up to this many times.
@@ -1988,6 +1989,8 @@ const FOOT_SHARE: f64 = 0.025;
 const FOOT_BURY: f64 = 0.3;
 const FOOT_BURY_SHARE: f64 = 0.04;
 const FOOT_MOST: f64 = 0.12;
+/// A shrub or hedge sinks at most this share of its height (a hedge on a bank read too low at 12 %).
+const SHRUB_MOST: f64 = 0.06;
 const FOOT_MAX: f64 = 0.9;
 const SLOPE_NARROW: f64 = 0.5;
 const SLOPE_LOW: f64 = 1.5;
@@ -3045,9 +3048,10 @@ impl TreeSet {
             let (path, mut parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour)?;
             let vc = if e.vertex_colour { " vcol" } else { "" };
             // The broadleaves' root flares are drawn pulled in towards the trunk (see [`pinch_flare`]): its own cache key.
-            let flare = if e.kind == Kind::Broadleaf { format!(" flare{FLARE_VERSION}") } else { String::new() };
+            let flare = if e.kind == Kind::Broadleaf { format!(" flare{FLARE_VERSION}.{}", crate::rootflare::VERSION) } else { String::new() };
             if e.kind == Kind::Broadleaf {
                 pinch_flare(&mut parts, width, height);
+                crate::rootflare::root_flare(&mut parts, width, height, &|p| shared::Sampler::new(p).cut_out());
             }
             let stamp = format!("{} {:?} near{} upz{}{vc}{flare}", cache_key(&path)?, e.kind, !e.cards_only, e.up_z);
             let near_stamp = near_key(&stamp, detail, mesh);
@@ -3643,6 +3647,21 @@ pub(crate) fn synthetic() -> Models {
 #[cfg(test)]
 mod tests {
     #[test]
+    #[ignore]
+    fn flare_decisions() {
+        let m = std::env::var("TS_MANIFEST").unwrap();
+        let ts = TreeSet::load(Path::new(&m), Path::new("/nonexistent")).unwrap();
+        for e in ts.trees.iter().filter(|e| e.kind == Kind::Broadleaf) {
+            let Ok((_, mut parts, w, h)) = ts.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour) else { continue };
+            pinch_flare(&mut parts, w, h);
+            eprintln!("{} {:?}: {w:.1} x {h:.1} m", e.folder, e.node);
+            let before: usize = parts.iter().map(|p| p.indices.len()).sum();
+            crate::rootflare::root_flare(&mut parts, w, h, &|p| shared::Sampler::new(p).cut_out());
+            eprintln!("  indices {before} -> {}", parts.iter().map(|p| p.indices.len()).sum::<usize>());
+        }
+    }
+
+    #[test]
     fn a_trimmed_hedge_is_a_solid_box_with_a_flat_top() {
         let big = 64;
         // Scattered foliage, some of it above and beside the box.
@@ -3996,7 +4015,7 @@ mod tests {
         let flat = |_: f64, _: f64| Some(100.);
         assert!((foot_sink(&t, &flat) - FOOT_BURY).abs() < 1e-9);
         // A 2 m shrub sinks a few cm, not a share of its height.
-        assert!(foot_sink(&tree(10.3, 20.2, 2., 1., Kind::Shrub), &flat) <= 0.12 * 2.);
+        assert!(foot_sink(&tree(10.3, 20.2, 2., 1., Kind::Shrub), &flat) <= SHRUB_MOST * 2.);
         // A 45 degree bank: the foot's downhill side is the radius lower.
         let bank = |e: f64, _: f64| Some(100. + e);
         let r = FOOT_BASE + FOOT_SHARE * t.height;
