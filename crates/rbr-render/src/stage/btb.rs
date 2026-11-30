@@ -84,6 +84,7 @@ fn layered(l: &scene::Layers, texture: &mut impl FnMut(&Option<String>) -> Optio
         world: l.world.is_some(),
         uv: l.uv,
         blend: l.blend,
+        height: l.height,
         magic: l.magic,
         scale: l.scale,
         offset: std::array::from_fn(offset),
@@ -858,6 +859,7 @@ mod tests {
             world: Some([-231.0, -563.0]),
             uv: false,
             blend: None,
+            height: None,
         };
         let mut next = 0;
         let mut texture = |file: &Option<String>| {

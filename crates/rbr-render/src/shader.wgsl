@@ -812,6 +812,21 @@ fn layer_uv() -> bool {
     return mode.layer.x > 2.5;
 }
 
+// `ReRbrLayerHeight` (`mode.layer.z` 2): the details are materials, their height maps in the alpha.
+fn layer_height() -> bool {
+    return mode.layer.z > 1.5;
+}
+
+// The weight each of four materials shows with by height: each layer's height plus its weight, those within `band` of the
+// tallest showing in proportion to how far they clear it (a layer of no weight never shows). Sums to 1.
+fn height_weights(weights: vec4<f32>, heights: vec4<f32>, band: f32) -> vec4<f32> {
+    let lift = heights + weights;
+    let present = step(vec4<f32>(1e-3), weights);
+    let top = max(max(lift.x * present.x, lift.y * present.y), max(lift.z * present.z, lift.w * present.w));
+    let shown = max(lift - vec4<f32>(top - band), vec4<f32>(0.0)) * present;
+    return shown / max(dot(shown, vec4<f32>(1.0)), 1e-4);
+}
+
 fn layered(v: VertexOut) -> vec3<f32> {
     let diffuse = textureSampleBias(layer_diffuse, texture_sampler, v.uv0, texture_bias()).rgb;
     let world = mode.layer.x < 1.5;
@@ -819,6 +834,8 @@ fn layered(v: VertexOut) -> vec3<f32> {
     let ddx = dpdx(at) * exp2(texture_bias());
     let ddy = dpdy(at) * exp2(texture_bias());
     var texels: array<vec4<f32>, 4>;
+    // Each material's mean colour (its smallest mip), for the tint (`layer_height`).
+    var means: array<vec3<f32>, 4>;
     for (var i = 0u; i < 4u; i++) {
         let scale = select(mode.layer_scale[i / 2u].xy, mode.layer_scale[i / 2u].zw, (i & 1u) == 1u);
         let off = select(mode.layer_offset[i / 2u].xy, mode.layer_offset[i / 2u].zw, (i & 1u) == 1u);
@@ -832,6 +849,14 @@ fn layered(v: VertexOut) -> vec3<f32> {
             case 2u: { texels[i] = textureSampleGrad(layer_detail2, texture_sampler, uv, ddx * scale, ddy * scale); }
             default: { texels[i] = textureSampleGrad(layer_detail3, texture_sampler, uv, ddx * scale, ddy * scale); }
         }
+        if (layer_height()) {
+            switch (i) {
+                case 0u: { means[i] = textureSampleLevel(layer_detail0, texture_sampler, uv, 16.0).rgb; }
+                case 1u: { means[i] = textureSampleLevel(layer_detail1, texture_sampler, uv, 16.0).rgb; }
+                case 2u: { means[i] = textureSampleLevel(layer_detail2, texture_sampler, uv, 16.0).rgb; }
+                default: { means[i] = textureSampleLevel(layer_detail3, texture_sampler, uv, 16.0).rgb; }
+            }
+        }
     }
     var weights: vec4<f32>;
     if (layer_uv()) {
@@ -840,7 +865,7 @@ fn layered(v: VertexOut) -> vec3<f32> {
         var r = v.specular.x;
         var g = v.specular.y;
         let b = v.specular.z;
-        if (mode.layer.z != 0.0) {
+        if (mode.layer.z > 0.5 && !layer_height()) {
             // DiRT Rally's road (`ReRbrLayerBlend`): the height maps in the alpha of the second and third layers roughen R and
             // G: the second layer wins where its height clears `1 - R`, over a band of `DetailBlendScale`, the third is
             // `h3 * G`.
@@ -853,6 +878,20 @@ fn layered(v: VertexOut) -> vec3<f32> {
         weights = vec4<f32>((1.0 - r) * (1.0 - g) * (1.0 - b), r * (1.0 - g) * (1.0 - b), g * (1.0 - b), b);
     } else {
         weights = textureSampleBias(layer_mask, texture_sampler, v.uv0, texture_bias());
+    }
+    if (layer_height()) {
+        // The materials by height, coloured by themselves: the diffuse (the photo) only tints them by its ratio to what the
+        // smooth weights' mix of the materials averages, to the power `y` (a little, about 0.15, for the ground's
+        // variation; 1 would give the photo's colour on the whole, 0 the materials' own).
+        let shown = height_weights(weights, vec4<f32>(texels[0].a, texels[1].a, texels[2].a, texels[3].a), mode.layer.w);
+        var colour = vec3<f32>(0.0);
+        var mean = vec3<f32>(0.0);
+        for (var i = 0u; i < 4u; i++) {
+            colour += texels[i].rgb * shown[i];
+            mean += means[i] * weights[i];
+        }
+        let tint = clamp(diffuse / max(mean, vec3<f32>(0.02)), vec3<f32>(0.25), vec3<f32>(4.0));
+        return clamp(colour * pow(tint, vec3<f32>(mode.layer.y)), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < 4u; i++) {

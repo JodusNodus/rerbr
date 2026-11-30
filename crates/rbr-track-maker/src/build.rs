@@ -240,6 +240,8 @@ pub struct Input<'a> {
     pub surf_woods: Option<&'a Path>,
     /// A borrowed set (`borrowed`, local assets, off by default): its ground slots, grass atlas and tree roles.
     pub borrowed: Option<crate::borrowed::Use<'a>>,
+    /// `--ground-material BAND,TINT` ([`detail::Pack::height`]): the near ground's layers as materials mixed by height.
+    pub ground_material: Option<[f32; 2]>,
     /// Rock faces in the cuttings (`rock`): painted slate and moss in the near ground's picture, the rock detail over them.
     pub rock: Option<&'a crate::rock::Rock<'a>>,
     pub title: String,
@@ -268,6 +270,7 @@ impl<'a> Input<'a> {
             surf_ground: self.surf_ground,
             surf_woods: self.surf_woods,
             borrowed: self.borrowed.and_then(|b| b.set.ground()),
+            height: self.ground_material,
         })
     }
 }
@@ -3306,13 +3309,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 Some(meadow) => {
                     let rect = meadow.rect();
                     let cover = bank.put(meadow.png()?, "png")?;
-                    let tint = bank.put(meadow.tint_png()?, "png")?;
+                    // With the ground's materials the tufts take the meadow material's own colours and no hue of the
+                    // photo, so they blend into the grass texture under them.
+                    let greens = match (input.ground_material, input.ground_class) {
+                        (Some(_), Some(dir)) => Some(detail::material_samples(&dir.join("meadow"))?),
+                        _ => None,
+                    };
+                    let tint = match greens {
+                        Some(_) => None,
+                        None => Some(bank.put(meadow.tint_png()?, "png")?),
+                    };
                     let atlas = match input.borrowed.map(|b| b.set.grass_atlas()).transpose()?.flatten() {
                         Some(borrowed) => bank.put(borrowed, "dds")?,
-                        None => bank.put(crate::meadow::atlas(), "dds")?,
+                        None => bank.put(crate::meadow::atlas_with(greens.as_deref()), "dds")?,
                     };
                     let local = [rect[0] - origin[0], rect[1] - origin[1], rect[2] - origin[0], rect[3] - origin[1]];
-                    crate::meadow::section(&atlas, &cover, Some(&tint), local)
+                    crate::meadow::section(&atlas, &cover, tint.as_deref(), local)
                 }
                 None => Vec::new(),
             };
@@ -3681,6 +3693,7 @@ mod tests {
             surf_ground: None,
             surf_woods: None,
             borrowed: None,
+            ground_material: None,
             rock: None,
             ground_grade: None,
             far_grade: None,

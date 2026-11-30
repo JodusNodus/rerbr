@@ -333,6 +333,7 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                         world: None,
                         uv: true,
                         blend: l.blend,
+                        height: None,
                     }),
                     None => None,
                 };

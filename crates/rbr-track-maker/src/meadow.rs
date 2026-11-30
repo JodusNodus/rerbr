@@ -353,6 +353,12 @@ const PALETTE: [[f32; 3]; 7] = [
 /// The colour the blades keep of the table above (luminance unchanged): the tufts read 50 % more saturated than Crequy's grass.
 const KEEP: f32 = 0.5;
 
+/// The palette's green entries (fresh, olive, yellow-green, grey-green): with the ground's grass material
+/// (`--ground-material`) their blades take its own colours instead ([`atlas_with`]).
+const GREENS: [usize; 4] = [0, 1, 2, 6];
+/// How far a dry blade leans from the material's colour to its palette straw or brown with the ground's grass material.
+const DRY_SHARE: f32 = 0.3;
+
 /// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
 /// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
 const TONE: f32 = 0.74;
@@ -562,7 +568,7 @@ struct Blade {
 /// bottom of two to five sub-tufts of different heights, tapering, bent, dark at the root and paler at the tip, back ones
 /// darker, with seed heads, dock or clover leaves or fallen leaves as the cell says. Each clump has its own lean, spread,
 /// tone and colour, so neighbours do not repeat.
-fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
+fn clump(column: usize, row: usize, out: &mut [u8], stride: usize, greens: Option<&[[f32; 3]]>) {
     let n = CELL * SUPER;
     let nf = n as f32;
     let mut canvas = Canvas { n, colour: vec![[0f32; 3]; n * n], alpha: vec![0f32; n * n] };
@@ -597,7 +603,18 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
         let tall = random.next();
         let length = nf * height * random.between(spec.length.0, spec.length.1) * if tall > 0.85 { 1.1 } else { 1. };
         let seed = spec.seeds != Seed::None && length > nf * 0.6 && random.next() < spec.seed_share * 1.2;
-        let pale = PALETTE[random.pick(&spec.palette)];
+        let index = random.pick(&spec.palette);
+        let pale = match greens {
+            // The material's colours are albedo as the ground draws them: the blade's tone takes them back to it. The dry
+            // blades lean only [`DRY_SHARE`] of the way to their straw or brown, so they read as dry tips in the sward,
+            // not as pale tufts on it.
+            Some(g) if !g.is_empty() => {
+                let own = g[(random.next() * g.len() as f32) as usize % g.len()].map(|v| v / TONE);
+                let share = if GREENS.contains(&index) { 0. } else { DRY_SHARE };
+                [0, 1, 2].map(|k| own[k] + (PALETTE[index][k] - own[k]) * share)
+            }
+            _ => PALETTE[index],
+        };
         let jitter = random.between(0.88, 1.12);
         blades.push(Blade {
             root,
@@ -665,7 +682,7 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize) {
             }
             let rgb = if a > 0. { c.map(|v| v / a) } else { mean };
             let grey = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-            let rgb = rgb.map(|v| grey + (v - grey) * KEEP);
+            let rgb = rgb.map(|v| grey + (v - grey) * if greens.is_some() { 1. } else { KEEP });
             let at = ((row * CELL + y) * stride + column * CELL + x) * 4;
             out[at..at + 3].copy_from_slice(&rgb.map(|v| v.round() as u8));
             out[at + 3] = (a / (SUPER * SUPER) as f32 * 255.).round() as u8;
@@ -791,11 +808,17 @@ pub fn atlas_size() -> (usize, usize) {
 
 /// The atlas as RGBA, `COLUMNS * CELL` wide and `ROWS * CELL` high.
 pub fn atlas_rgba() -> Vec<u8> {
+    atlas_rgba_with(None)
+}
+
+/// [`atlas_rgba`] whose green blades take colours from `greens` (display RGB, the ground's grass material) at their
+/// full saturation, so the tufts are of the ground's own grass.
+fn atlas_rgba_with(greens: Option<&[[f32; 3]]>) -> Vec<u8> {
     let (w, h) = (CELL * COLUMNS, CELL * ROWS);
     let mut rgba = vec![0u8; w * h * 4];
     for row in 0..ROWS {
         for column in 0..COLUMNS {
-            clump(column, row, &mut rgba, w);
+            clump(column, row, &mut rgba, w, greens);
         }
     }
     rgba
@@ -803,7 +826,12 @@ pub fn atlas_rgba() -> Vec<u8> {
 
 /// The atlas: `ROWS` rows of `COLUMNS` clumps, as a DXT5 `.dds`.
 pub fn atlas() -> Vec<u8> {
-    rbr_btb_writer::textures::encode(true, (CELL * COLUMNS) as u32, (CELL * ROWS) as u32, atlas_rgba())
+    atlas_with(None)
+}
+
+/// [`atlas`] with the green blades in `greens` ([`atlas_rgba_with`]).
+pub fn atlas_with(greens: Option<&[[f32; 3]]>) -> Vec<u8> {
+    rbr_btb_writer::textures::encode(true, (CELL * COLUMNS) as u32, (CELL * ROWS) as u32, atlas_rgba_with(greens))
 }
 
 /// Metres a clump is tall at `size = 1`'s renderer cell scale: the renderer's cell is `0.09 * sqrt(size)` metres

@@ -51,6 +51,9 @@ pub struct Pack<'a> {
     pub surf_woods: Option<&'a Path>,
     /// A borrowed set's slot folders ([`crate::borrowed`]), read before the surf packs; `None` without the option.
     pub borrowed: Option<&'a Path>,
+    /// `--ground-material D,K`: the ground's layers are the photos as materials (colour and height map) mixed by height
+    /// over `D` and tinted by the near picture to the power `K` ([`material_texture`], `ReRbrLayerHeight`), else gains.
+    pub height: Option<[f32; 2]>,
 }
 
 impl Pack<'_> {
@@ -165,6 +168,7 @@ pub struct Detail {
     rock: Vec<u8>,
     woods: Option<(Vec<u8>, Vec<u8>)>,
     bank: Option<Vec<u8>>,
+    height: Option<[f32; 2]>,
 }
 
 /// Their names in the stage's textures.
@@ -173,6 +177,7 @@ pub struct Names {
     rock: String,
     woods: Option<(String, String)>,
     bank: Option<String>,
+    height: Option<[f32; 2]>,
 }
 
 /// The photo's luminance over its mean as a grey of mean 0.5 (the layer's magic of 2 restores 1), a DXT1.
@@ -210,11 +215,22 @@ const SOFT_HIGHLIGHTS: [&str; 4] = ["stone_schist", "stone_mossy", "stone_rubble
 
 /// The detail textures from the folders under `dir`, and the woods' from `woods`.
 pub fn load(dir: &Path, woods: Option<&Path>) -> Result<Detail, String> {
-    load_pack(&Pack { ground: dir, woods, surf_ground: None, surf_woods: None, borrowed: None })
+    load_pack(&Pack { ground: dir, woods, surf_ground: None, surf_woods: None, borrowed: None, height: None })
 }
 
 /// The detail textures from a [`Pack`]: the surf packs' photos where they hold them, else the base packs'.
 pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
+    if pack.height.is_some() {
+        let [(grass, _), (rock, _)] = pack.ground_pair();
+        let woods = pack.woods_pair().map(|[(litter, _), (face, _)]| Ok::<_, String>((material_texture(&litter)?, material_texture(&face)?)));
+        return Ok(Detail {
+            grass: material_texture(&grass)?,
+            rock: material_texture(&rock)?,
+            woods: woods.transpose()?,
+            bank: pack.bank_photo().map(|b| material_texture(&b)).transpose()?,
+            height: pack.height,
+        });
+    }
     let bank = pack.bank_photo();
     let woods = match (pack.woods_pair(), &bank) {
         (Some([(litter, _), (face, _)]), Some(bank)) => Some((
@@ -230,7 +246,7 @@ pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
         Some((litter, face, bank)) => (Some((litter, face)), bank),
         None => (None, None),
     };
-    Ok(Detail { grass: gain_texture(&grass)?, rock: gain_texture(&rock)?, woods, bank })
+    Ok(Detail { grass: gain_texture(&grass)?, rock: gain_texture(&rock)?, woods, bank, height: None })
 }
 
 impl Detail {
@@ -243,7 +259,13 @@ impl Detail {
             Some(soil) => Some(bank.put(soil.clone(), "dds")?),
             None => None,
         };
-        Ok(Names { grass: bank.put(self.grass.clone(), "dds")?, rock: bank.put(self.rock.clone(), "dds")?, woods, bank: soil })
+        Ok(Names {
+            grass: bank.put(self.grass.clone(), "dds")?,
+            rock: bank.put(self.rock.clone(), "dds")?,
+            woods,
+            bank: soil,
+            height: self.height,
+        })
     }
 
     /// Whether the woods' bank photo is loaded (steep wooded ground takes it from the litter).
@@ -272,6 +294,7 @@ pub fn layers(diffuse: &str, names: &Names) -> Layers {
         world: None,
         uv: true,
         blend: None,
+        height: names.height,
     }
 }
 
@@ -301,6 +324,7 @@ pub fn surfaces_at(
         world: None,
         uv: true,
         blend: None,
+        height: None,
     })
 }
 
@@ -495,6 +519,81 @@ fn gain(dir: &Path, strength: f32, chroma: f32, warm: Warm) -> Result<Vec<u8>, S
     Ok(rbr_btb_writer::textures::encode(false, w, h, rgba))
 }
 
+/// A material for `ReRbrLayerHeight` from the folder's photos, a DXT5: the colour (`*diff*`) times the folder's
+/// `material.json` `grade` (red, green and blue factors; none: as it is), and in the alpha the height map (`*height*` or
+/// `*disp*`, the same size) stretched over its 2nd to 98th percentiles; 0.5 without one.
+pub(crate) fn material_texture(dir: &Path) -> Result<Vec<u8>, String> {
+    let read = |file: &Path| {
+        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
+    };
+    let (w, h, mut rgba) = read(&crate::road::find_diffuse(dir)?)?;
+    if let Some(grade) = material_grade(dir)? {
+        for t in rgba.chunks_exact_mut(4) {
+            for k in 0..3 {
+                t[k] = (f32::from(t[k]) * grade[k]).round().clamp(0., 255.) as u8;
+            }
+        }
+    }
+    let height_file = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| e.ok().map(|e| e.path())).find(|p| {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        (name.contains("height") || name.contains("disp")) && (name.ends_with(".jpg") || name.ends_with(".png"))
+    });
+    let heights = match height_file {
+        Some(file) => Some(read(&file)?).filter(|(hw, hh, _)| (*hw, *hh) == (w, h)),
+        None => None,
+    };
+    match heights {
+        Some((_, _, map)) => {
+            let values: Vec<u8> = map.chunks_exact(4).map(|p| p[0]).collect();
+            let mut sorted = values.clone();
+            sorted.sort_unstable();
+            let (lo, hi) = (f32::from(sorted[sorted.len() / 50]), f32::from(sorted[sorted.len() * 49 / 50]));
+            for (t, v) in rgba.chunks_exact_mut(4).zip(values) {
+                t[3] = ((f32::from(v) - lo) / (hi - lo).max(1.) * 255.).clamp(0., 255.).round() as u8;
+            }
+        }
+        None => rgba.chunks_exact_mut(4).for_each(|t| t[3] = 128),
+    }
+    Ok(rbr_btb_writer::textures::encode(true, w, h, rgba))
+}
+
+/// Colours of the folder's material (`*diff*` times its grade, display RGB) for the grass atlas's blades: its pixels at
+/// about 64 x 64, the darkest and brightest tenth left out (shadows between the blades and glints).
+pub(crate) fn material_samples(dir: &Path) -> Result<Vec<[f32; 3]>, String> {
+    let file = crate::road::find_diffuse(dir)?;
+    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let (mut w, mut h, mut rgba) =
+        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+    while w > 64 && h > 64 {
+        (w, h, rgba) = rbr_btb_writer::textures::half(w, h, &rgba);
+    }
+    let grade = material_grade(dir)?.unwrap_or([1.; 3]);
+    let mut colours: Vec<[f32; 3]> =
+        rgba.chunks_exact(4).map(|t| [0, 1, 2].map(|k| f32::from(t[k]) * grade[k])).collect();
+    let luma = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    colours.sort_by(|a, b| luma(a).total_cmp(&luma(b)));
+    let n = colours.len();
+    Ok(colours[n / 10..n - n / 10].to_vec())
+}
+
+/// The `grade` of the folder's `material.json` (the terrain catalogue's, or a pack's graded slot), if it has one.
+fn material_grade(dir: &Path) -> Result<Option<[f32; 3]>, String> {
+    let file = dir.join("material.json");
+    let Ok(text) = std::fs::read_to_string(&file) else { return Ok(None) };
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    match json.get("grade") {
+        None => Ok(None),
+        Some(g) => {
+            let v: Option<Vec<f32>> = g.as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect());
+            match v.as_deref() {
+                Some(&[r, g, b]) if [r, g, b].iter().all(|x| (0. ..=4.).contains(x)) => Ok(Some([r, g, b])),
+                _ => Err(format!("{}: grade wants [r, g, b] factors from 0 to 4", file.display())),
+            }
+        }
+    }
+}
+
 /// The land-class photos (`--ground-class`): the pack's folder, the gain's strength and chroma, and the metres each tiles
 /// over (all divide the layers' period of 15 m), in the order of `landclass::Class`.
 const CLASS_PHOTOS: [(&str, f32, f32, f64); crate::landclass::OPEN] = [
@@ -517,6 +616,8 @@ pub struct Pool {
     pub woods: bool,
     /// Whether the woods' banks have their own photo (`bank_soil`), else the bank entry stands for the litter.
     pub bank: bool,
+    /// [`Pack::height`]: the photos are materials mixed by height.
+    pub height: Option<[f32; 2]>,
 }
 
 impl Pool {
@@ -525,7 +626,11 @@ impl Pool {
         let mut list: Vec<String> = Vec::new();
         let mut metres: Vec<f64> = Vec::new();
         for (folder, strength, chroma, m) in CLASS_PHOTOS {
-            list.push(bank.put(class_gain_warm(&dir.join(folder), strength, chroma)?, "dds")?);
+            let photo = match names.height {
+                Some(_) => material_texture(&dir.join(folder))?,
+                None => class_gain_warm(&dir.join(folder), strength, chroma)?,
+            };
+            list.push(bank.put(photo, "dds")?);
             metres.push(m);
         }
         let (litter, face) = names.woods.clone().unwrap_or_else(|| (names.rock.clone(), names.rock.clone()));
@@ -539,6 +644,7 @@ impl Pool {
             metres: metres.try_into().map_err(|_| "pool")?,
             woods,
             bank: names.bank.is_some(),
+            height: names.height,
         })
     }
 
@@ -553,6 +659,7 @@ impl Pool {
             world: None,
             uv: true,
             blend: None,
+            height: self.height,
         }
     }
 }
@@ -645,6 +752,40 @@ pub fn class_weights(shares: &[f32; POOL], slots: [usize; 4]) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) {
+        let mut enc = png::Encoder::new(std::fs::File::create(path).unwrap(), w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(rgba).unwrap();
+    }
+
+    #[test]
+    fn a_material_keeps_its_colour_and_carries_its_height_in_the_alpha() {
+        let dir = std::env::temp_dir().join(format!("rbr-material-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A green 16 x 16 photo; its height map rises from left to right over a narrow range (60 to 120).
+        let colour = [60u8, 110, 40, 255].repeat(16 * 16);
+        let height: Vec<u8> = (0..16 * 16).flat_map(|i| [(60 + (i % 16) * 4) as u8; 3].into_iter().chain([255])).collect();
+        write_png(&dir.join("x_diff.png"), 16, 16, &colour);
+        let flat = |bytes: &[u8]| rbr_btb_writer::textures::decode(bytes).unwrap().2;
+        // No height map: the alpha is the middle.
+        let plain = flat(&material_texture(&dir).unwrap());
+        assert!(plain.chunks_exact(4).all(|t| t[3] == 128 && t[1] > t[0] && t[0] > t[2]), "{:?}", &plain[..4]);
+        write_png(&dir.join("x_height.png"), 16, 16, &height);
+        let tall = flat(&material_texture(&dir).unwrap());
+        let alpha = |x: usize| tall[(5 * 16 + x) * 4 + 3];
+        // Stretched to the full range: low on the left, high on the right.
+        assert!(alpha(0) < 20 && alpha(15) > 235 && alpha(4) < alpha(11), "{} {} {}", alpha(0), alpha(4), alpha(15));
+        assert!((i32::from(tall[1]) - 110).abs() < 6, "{:?}", &tall[..4]);
+        // A grade scales the colour.
+        std::fs::write(dir.join("material.json"), r#"{"id": "x", "grade": [1.0, 0.5, 1.0]}"#).unwrap();
+        let graded = flat(&material_texture(&dir).unwrap());
+        assert!((i32::from(graded[1]) - 55).abs() < 6 && (i32::from(graded[0]) - 60).abs() < 6, "{:?}", &graded[..4]);
+        std::fs::write(dir.join("material.json"), r#"{"grade": [1.0, 0.5]}"#).unwrap();
+        assert!(material_texture(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn slots_keep_structure_and_the_biggest_open_class() {
