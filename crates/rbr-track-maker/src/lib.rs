@@ -33,6 +33,8 @@ pub mod bankprops;
 pub mod barriers;
 pub mod bridge;
 pub mod build;
+pub mod timing;
+pub mod memo;
 pub mod buildings;
 pub mod cli;
 pub mod cover;

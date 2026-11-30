@@ -2361,6 +2361,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(ROAD_VARIANT + k, name);
         }
         // The shoulder strips: one texture per leaf level, the light gain of the road beside them.
+        control.say("textures: road variants and normal maps done");
         let mut shoulder_tex = HashMap::<usize, String>::new();
         for (k, key) in shoulders.keys().enumerate() {
             let (gain, litter) = look::Look::values(*key);
@@ -2376,6 +2377,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             names.push(name.clone());
             extra_names.insert(SHOULDER_VARIANT + k, name);
         }
+        control.say("textures: shoulder strips done");
         if !marks.is_empty() {
             let texture = bank.put(road::paint(), "dds")?;
             let light = materials::Extras { light: l.finish.paint.map(|g| [g as f32; 2]), ..Default::default() };
@@ -2397,6 +2399,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             names.push(name.clone());
             extra_names.insert(DIRT_VARIANT + k, name);
         }
+        control.say("textures: dirt aprons done");
         let mut damp_tex = HashMap::<usize, String>::new();
         for (k, ((level, gain), _)) in damp_groups.iter().enumerate() {
             if let std::collections::hash_map::Entry::Vacant(slot) = damp_tex.entry(*level) {
@@ -2410,6 +2413,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(DAMP_VARIANT + k, name);
         }
     }
+    control.say("textures: road looks done");
     if let (Some(pack), false) = (input.photo_pack(), track_ruts.is_empty() && track_gravel.is_empty()) {
         let (ruts, gravel) = match pack.surf_ground {
             Some(_) => {
@@ -2439,14 +2443,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(GUTTER_VARIANT + k, name);
         }
     }
+    control.say("textures: tracks and gutters done");
     let detail_names = match &detail {
         Some(d) => Some(d.put(&mut bank)?),
         None => None,
     };
+    control.say("textures: ground detail layers done");
     let pool = match (input.ground_class, &detail_names, &classes) {
         (Some(dir), Some(names), Some(_)) => Some(detail::Pool::put(dir, names, &mut bank)?),
         _ => None,
     };
+    control.say("textures: ground class pool done");
     let mut ground_images = 0;
     // The verge painted along the drawn road's edges (the near ring's photos only).
     let mut verge_stations = input.road_texture.map(|_| verge::stations(&road_line, &shift_line)).unwrap_or_default();
@@ -2473,21 +2480,30 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             meadow.block(&verge_stations, 0.3);
         }
     }
-    for ((ring, material, cell), builder) in &tiles {
-        control.check()?;
-        let mut name = extra_names.get(material).unwrap_or_else(|| &names[*material]);
-        let own;
-        if let (1, Some((image, _))) = (material, input.ground_image) {
-            let size = rings(options.near_per_pixel)[*ring].0;
-            let (side, margin) = image_rect(*ring, options.near_per_pixel);
-            let pixels = (side / rings(options.near_per_pixel)[*ring].1) as u32;
+    control.say(&format!("ground pictures: {} tiles", tiles.len()));
+    // The near tiles' pictures (the ortho graded, then painted with the classes, soil, crowns, banks, rock, verge and leaf fall) are
+    // each a function of the tile alone: they are made in parallel, a chunk at a time, and taken in order below, where the meadow's
+    // cover map and the texture bank are filled in the tiles' order.
+    // (only the fields the pictures need: `Input` as a whole is not `Sync`)
+    let in_far_grade = input.far_grade;
+    let in_ground = input.ground;
+    let in_ground_grade = input.ground_grade;
+    let in_ground_image = input.ground_image;
+    let in_rock = input.rock;
+    #[allow(clippy::type_complexity)]
+    let prepare = |ring: usize, material: usize, cell: (i64, i64)| -> Option<(u32, u32, Vec<u8>, Option<Vec<f32>>)> {
+        let (1, Some((image, _))) = (material, in_ground_image) else { return None };
+            let size = rings(options.near_per_pixel)[ring].0;
+            let (side, margin) = image_rect(ring, options.near_per_pixel);
+            let pixels = (side / rings(options.near_per_pixel)[ring].1) as u32;
             let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
-            if let Some((w, h, mut rgba)) = image(corner, side, pixels) {
-                let grade = if *ring > 0 { input.far_grade.or(input.ground_grade) } else { input.ground_grade };
+            let (w, h, mut rgba) = image(corner, side, pixels)?;
+                let grade = if ring > 0 { in_far_grade.or(in_ground_grade) } else { in_ground_grade };
                 if let Some(grade) = grade {
                     grade(&mut rgba);
                 }
-                if *ring == 0 {
+            let mut wood = None;
+                if ring == 0 {
                     if let Some(strip) = class_strip.as_ref().filter(|_| classes.is_some()) {
                         // The picture keeps its broad colour (a low pass of 22 m over a coarser copy of the picture, so
                         // the tile's edge does not clip it); the class photos and `soil` carry the detail.
@@ -2514,18 +2530,42 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                                 p[k] = (f32::from(p[k]) * f[k]).round().min(255.) as u8;
                             }
                         }
-                        soil::paint(&mut rgba, w as usize, corner, side, map, &|x, y| (input.ground)(x, y));
+                        soil::paint(&mut rgba, w as usize, corner, side, map, &|x, y| (in_ground)(x, y));
                     }
                     if let Some(crowns) = &crowns {
                         crowns.paint(&mut rgba, w, h, corner, side);
                     }
-                    let wood = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::GROW));
-                    bank::paint(&mut rgba, w, corner, side, input.ground, wood.as_deref());
-                    if let Some(rock) = input.rock {
-                        rock::paint(&mut rgba, w, corner, side, rock, input.ground);
+                    wood = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::GROW));
+                    bank::paint(&mut rgba, w, corner, side, in_ground, wood.as_deref());
+                    if let Some(rock) = in_rock {
+                        rock::paint(&mut rgba, w, corner, side, rock, in_ground);
                     }
                     verge::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
-                    leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref(), input.ground);
+                    leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref(), in_ground);
+            }
+            Some((w, h, rgba, wood))
+        };
+    const PICTURE_CHUNK: usize = 32;
+    let entries: Vec<_> = tiles.iter().collect();
+    let mut ready = Vec::new().into_iter();
+    for (n, ((ring, material, cell), builder)) in entries.iter().map(|e| (e.0, e.1)).enumerate() {
+        control.check()?;
+        if n % PICTURE_CHUNK == 0 {
+            use rayon::prelude::*;
+            ready = entries[n..(n + PICTURE_CHUNK).min(entries.len())]
+                .par_iter()
+                .map(|(k, _)| prepare(k.0, k.1, k.2))
+                .collect::<Vec<_>>()
+                .into_iter();
+        }
+        let prepared = ready.next().flatten();
+        let mut name = extra_names.get(material).unwrap_or_else(|| &names[*material]);
+        let own;
+        if let Some((w, h, rgba, wood)) = prepared {
+            let size = rings(options.near_per_pixel)[*ring].0;
+            let (side, margin) = image_rect(*ring, options.near_per_pixel);
+            let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
+            if *ring == 0 {
                     if let Some(meadow) = meadow.as_mut() {
                         let own = tile_square(*ring, options.near_per_pixel, *cell);
                         meadow.paint(
@@ -2579,7 +2619,6 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 names.push(own.clone());
                 name = &own;
                 ground_images += 1;
-            }
         }
         // The far ring's tiles are 2 km: they reach past the far plane (the renderer clips them there), so their range,
         // counted from the tile's centre, must too; and they cast no shadow.
@@ -2589,6 +2628,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         drawn_triangles += builder.triangles.len();
     }
     drop(tiles);
+    control.say(&format!("ground pictures: {ground_images} drawn"));
     // Trees stand on the stage's ground (bridges and the fit included): light near models and cards beyond.
     let (mut trees, mut tree_triangles) = (0, 0);
     if let Some((placements, models)) = input.trees {
@@ -2604,6 +2644,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t))
             .copied()
             .collect();
+        control.say(&format!("trees: {} placements thinned at the edge", thinned.len()));
         // Hedges laid as rows of sections along their lines (`--hedge-sections`); their shrubs are not drawn as points.
         let (hedge_rows, replaced) = models.hedge_rows(
             &thinned,
