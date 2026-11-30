@@ -12,6 +12,10 @@ m before the start line, stage d = s - 50) unless marked "route m": the cleaned 
 - Quality and brightness bar: AC Crequy 2025 (`AC_crequy_2025`, northern France, the Ardennes' feel) under `--clouds heavy`. The
   onboard video decides content only (what stands where, species, season, heights). Never darken to match the video: its camera
   exposes for the sky, and the video-matched grades read near black under our lighting.
+- The goal is the feel (user, 2026-11-30): close to the video in vibe and important scenery: the road's surface, the
+  vegetation's character and season, the buildings, the lie of the land. Exact placement (one tree, one bush) is not the goal,
+  and no numeric score is a target. `video-match.py pair` is for seeing the same view side by side; its region numbers are
+  diagnostics, never something to optimise.
 - Local only, never committed: stage folders (`RBR_TRACKS`), sources, bakes, edits, hand lists, tree-set manifests, the video and
   everything read from it, every asset (`~/rerbr-tracks/assets/<source>/...`, each folder with `SOURCE.json`).
 - Assets in a stage: CC0 or CC-BY only (Poly Haven, ambientCG, allowlisted Sketchfab, public-domain sign faces), no game or
@@ -677,7 +681,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   the start's along; a ±24 m wide search replaces the ±12 m pose only if not weak, 0.03+ better and not at its bound (it locked on a
   woods silhouette at 2829). Cache `reference/match-poses.json`: compare builds on the same cached poses (`--refine` moves region
   numbers by up to 0.2). Regions: road, verge 0-2/2-6 m, bank, sky, canopy; luma, `rel` (over frame luma), R/G, B/G, saturation;
-  score and diff use `rel`, never absolute luma. 24 test spots: score 0.68 -> 0.77, road IoU 0.58 -> 0.78 where the video road is
+  score and diff use `rel`, never absolute luma; diagnostics only, not a target (see Rules). 24 test spots: score 0.68 -> 0.77, road IoU 0.58 -> 0.78 where the video road is
   found (13 of 24; the colour finder leaks on grey fields and dark verges). Baseline v29: `analysis/match/score-v29.json` (271 spots:
   road 83, sky 131, weak 57; 40 min fresh, 4 min cached); median |video - render| rel 0.09-0.11 on road, verges and bank, sky 0.25,
   canopy 0.18. Along offsets: median |a| 10 m, p90 18 m, per-km medians +1 to +12 m, but neighbours 50 m apart differ by up to 40 m,
