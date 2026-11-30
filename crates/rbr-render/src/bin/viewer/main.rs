@@ -180,6 +180,7 @@ mod replay;
 mod review;
 mod scene;
 mod screenshot;
+mod serve;
 mod shown;
 mod triple;
 mod video;
@@ -272,6 +273,9 @@ fn run() -> Result<(), String> {
         if let Err(e) = rbr_render::perf_log::start(dir) {
             eprintln!("viewer: performance log in {}: {e}", dir.display());
         }
+    }
+    if args.headless {
+        return serve::run_headless(args, data);
     }
     let edit = edit::Editor::open(&args, &data)?;
     let review = review::Review::open(&args, &data)?;

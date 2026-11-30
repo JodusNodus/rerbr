@@ -9,7 +9,7 @@
 //! the camera each frame, the pins and the saves.
 
 mod file;
-mod line;
+pub mod line;
 mod ui;
 
 use crate::args::Args;

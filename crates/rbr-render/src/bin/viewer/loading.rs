@@ -233,7 +233,7 @@ impl Loading {
 /// Draws the start view once, offscreen at the window's `size`, so that the window's first frame finds the frame's
 /// targets, the reflection cube and the dials' atlases made: it took 160 ms where the next took 50 (4K, Semetin, M3
 /// Pro), at the start orbit.
-fn warm_up(
+pub(crate) fn warm_up(
     scene: &mut Scene,
     renderer: &mut Renderer,
     args: &Args,

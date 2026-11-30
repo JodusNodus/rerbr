@@ -78,7 +78,21 @@ impl Viewer {
         let camera = start_camera(&scene.stage, scene.chase);
         let camera = edit.as_ref().map_or(camera, |_| Editor::start(args.camera, camera));
         let running = Running { window, surface, config, stale, gpu, renderer, camera, overlay, screens, sides };
-        App::new(scene, args, sound, running, self.data.clone(), edit, review)
+        let mut app = App::new(scene, args, sound, running, self.data.clone(), edit, review);
+        if let Some(socket) = &args.serve {
+            let watch = args.watch.then(|| crate::serve::stage_folder(args)).flatten();
+            match crate::serve::Server::start(socket, watch) {
+                Ok(server) => {
+                    let mut state = crate::serve::State::default();
+                    state.loaded(0.0);
+                    eprintln!("serve: ready on {}", socket.display());
+                    app.serve =
+                        Some(super::serve::Hosted { server, state, args: args.clone(), data: self.data.clone() });
+                }
+                Err(e) => eprintln!("viewer: {e}"),
+            }
+        }
+        app
     }
 }
 
