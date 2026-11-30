@@ -2656,7 +2656,7 @@ struct TsTree {
     /// Names another colouring of the same model (`"variant": "a"`): the entry's prototype key gets `#a`, so a model can
     /// stand in several grades. The cache keeps one bake of the model.
     variant: String,
-    /// The stand mix the entry belongs to (`"stand": "yellow"`, see [`crate::stands::MIXES`]); empty: any stand.
+    /// The stand mixes the entry belongs to (`"stand": "yellow"` or `"yellow,green"`, see [`crate::stands::MIXES`]); empty: any stand.
     stand: String,
 }
 
@@ -2899,7 +2899,7 @@ impl TreeSet {
             .to_owned();
         let stand = match o.get("stand").map(|v| v.as_str()) {
             None => String::new(),
-            Some(Some(m)) if crate::stands::MIXES.iter().any(|x| x.0 == m) => m.to_owned(),
+            Some(Some(m)) if m.split(',').all(|m| crate::stands::MIXES.iter().any(|x| x.0 == m)) => m.to_owned(),
             _ => return Err(format!("{name}: {role} {folder}: stand is not one of the stand mixes")),
         };
         Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour, variant, stand })
@@ -3294,9 +3294,6 @@ impl TreeSet {
                 weights = crate::stands::MIXES[stand.mix].2;
                 if (!wood || reach != Reach::Far) && t.height >= OPEN_BARE_MAX {
                     weights[2] = 0;
-                } else if reach != Reach::Far {
-                    // near the road: fewer bare crowns, as the open weights
-                    weights[2] /= 2;
                 }
             }
             [TreeState::Full, TreeState::Half, TreeState::Bare][pick_by(hash(t.n, t.e) >> 8, &weights)]
@@ -3341,6 +3338,16 @@ impl TreeSet {
         if groups.is_empty() {
             return None;
         }
+        // A tree of its stand takes the entries of the stand's mix (the untagged ones too), the rest any. Done before the
+        // size narrowing below, which would otherwise hand every tall tree the broadest model (a dome oak) in any stand.
+        let mix = crate::stands::MIXES[stand.mix].0;
+        let of_stand: Vec<usize> = (0..picked.len())
+            .filter(|&i| picked[i].stand.is_empty() || picked[i].stand.split(',').any(|m| m == mix))
+            .collect();
+        if follows && !of_stand.is_empty() {
+            groups = of_stand.iter().map(|&i| groups[i].clone()).collect();
+            picked = of_stand.iter().map(|&i| picked[i]).collect();
+        }
         // A conifer of `MATURE_CONIFER` m or more outside a young plantation is a mature broad tree, not a
         // plantation column: it takes the broadest family (sweep-7 drew the narrow nursery spruces as cypress
         // columns at d08000/d10500 and d01000; sweep-6's broad fir had no such spikes). Shorter ones keep the
@@ -3372,10 +3379,6 @@ impl TreeSet {
         };
         let dims: Vec<_> = groups.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
         let allowed = narrow(t, &groups, &dims);
-        // A tree of its stand takes the entries of the stand's mix (the untagged ones too), the rest any.
-        let mix = crate::stands::MIXES[stand.mix].0;
-        let of_stand: Vec<usize> = allowed.iter().copied().filter(|&i| picked[i].stand.is_empty() || picked[i].stand == mix).collect();
-        let allowed = if follows && !of_stand.is_empty() { of_stand } else { allowed };
         let weights: Vec<u64> = allowed.iter().map(|&i| picked[i].weight).collect();
         let variant = allowed[pick_by(hash(t.e, t.n) >> 8, &weights)];
         let (_, size, width, angle) = choose_within(t, &[dims[variant]], TS_CONIFER_WIDTH);
@@ -4425,9 +4428,9 @@ mod tests {
         // Deep in the woods: the stands' weights, about 45 % full and 25 % bare over many stands.
         let deep = count(Reach::Far, 18.);
         assert!(deep[0] < 170 && deep[2] > 50, "{deep:?}");
-        // Within the roadside reach: the open weights [4, 3, 2] (bare about 22 %), and a tall tree is never bare.
+        // Within the roadside reach: no more bare than the woods, and a tall tree is never bare.
         let side = count(Reach::Roadside, 8.);
-        assert!(side[2] < 90 && side[2] > 0 && side[0] > 100, "{side:?}");
+        assert!(side[2] > 0 && side[2] <= deep[2] + 25, "{side:?} {deep:?}");
         assert_eq!(count(Reach::Roadside, 18.)[2], 0);
         assert_eq!(count(Reach::First, 18.)[2], 0);
         let _ = std::fs::remove_dir_all(&dir);
