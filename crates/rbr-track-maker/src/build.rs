@@ -2636,7 +2636,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // Near models only close to the road: beyond [`NEAR_REACH`] (fill trees: [`NEAR_FILL_REACH`]) no camera comes within
         // their range, and the renderer counts every instance of a visible cell.
         let (near, near_fill) = (Corridor::new(&line, NEAR_REACH, 5.), Corridor::new(&line, NEAR_FILL_REACH, 5.));
-        let bare_near = std::cell::Cell::new(0);
+        let bare_near = std::sync::atomic::AtomicUsize::new(0);
         let edge = Corridor::new(&line, treeset::EDGE_REACH, 5.);
         let roadside = Corridor::new(&line, treeset::ROADSIDE_OPEN, 5.);
         let thinned: Vec<TreePlacement> = placements
@@ -2666,11 +2666,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             thinned.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, t)| t).collect()
         };
         control.say(&format!("hedge rows: {} sections replace {} hedge shrubs", hedge_rows.len(), replaced.len()));
+        let (near_mesh, footprints) = (input.near_mesh, footprints_of(input));
         let mut placed = models.place_rows(
             &thinned,
             input.bare.unwrap_or(input.ground),
             &|t, p| {
-                if input.near_mesh {
+                if near_mesh {
                     // `--near-mesh`: a mesh for every tree whose trunk is within the band of the paved edge, cards for the rest.
                     let band = if t.kind == crate::trees::Kind::Shrub { treeset::SHRUB_BAND } else { treeset::ROADSIDE_BAND };
                     clearance(&road_line, &shift_line, p[0], p[1]) <= band
@@ -2682,10 +2683,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             },
             &|vertices| {
                 let blocked = crate::clearing::blocks(vertices, |p| side.probe(p));
-                bare_near.set(bare_near.get() + usize::from(blocked));
+                bare_near.fetch_add(usize::from(blocked), std::sync::atomic::Ordering::Relaxed);
                 blocked
             },
-            &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
+            &|t| crate::buildings::covers(footprints, t.e, t.n, treeset::NEAT_REACH),
             input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
             &|t| {
                 let at = [[t.e, t.n, t.ground_z]];
@@ -2772,7 +2773,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             "near models: {} of {} placed trees; {} more drawn as cards, their model reaching into the road's clear zone",
             placed.iter().filter(|p| !p.model.ends_with("~cards")).count(),
             placed.len(),
-            bare_near.get()
+            bare_near.load(std::sync::atomic::Ordering::Relaxed)
         ));
         let load = |key: &str| {
             let p = if input.near_mesh { models.banded_prototype(key) } else { models.prototype(key).cloned() };

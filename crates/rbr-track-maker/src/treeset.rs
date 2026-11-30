@@ -1456,7 +1456,7 @@ pub struct Models {
     /// The shrub classes as loaded (for the hedge looks, cover pools and fern share in [`Models::place`]).
     shrub_set: ShrubSet,
     /// Whether any placed tree came from the tree-set (for the stage's credits).
-    used_treeset: std::cell::Cell<bool>,
+    used_treeset: std::sync::atomic::AtomicBool,
 }
 
 /// The share of a card's width that the foliage of `p`'s views spans (columns with 3 or more covered texels, mean over the
@@ -2107,7 +2107,7 @@ impl Models {
             hedges: None,
             treeset: None,
             shrub_set: shrubs.clone(),
-            used_treeset: std::cell::Cell::new(false),
+            used_treeset: std::sync::atomic::AtomicBool::new(false),
         };
         let present = |key: &str| assets.join(key.split('/').next().unwrap_or_default()).is_dir();
         for key in CONIFERS.iter().filter(|k| present(k)) {
@@ -2319,7 +2319,7 @@ impl Models {
 
     /// The tree-set's CC-BY credit lines, where its models were drawn into the stage.
     pub fn tree_credit(&self) -> Option<String> {
-        self.used_treeset.get().then(|| {
+        self.used_treeset.load(std::sync::atomic::Ordering::Relaxed).then(|| {
             self.treeset.as_ref().map(|ts| ts.credits().join("; "))
         }).flatten()
     }
@@ -2343,10 +2343,10 @@ impl Models {
     pub fn place(
         &self,
         trees: &[TreePlacement],
-        ground: &dyn Fn(f64, f64) -> Option<f64>,
-        near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
-        blocks: &dyn Fn(&[[f64; 3]]) -> bool,
-        neat: &dyn Fn(&TreePlacement) -> bool,
+        ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        near: &(dyn Fn(&TreePlacement, [f64; 3]) -> bool + Sync),
+        blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync),
+        neat: &(dyn Fn(&TreePlacement) -> bool + Sync),
         trims: &[Trim],
     ) -> Vec<Placed<'_>> {
         self.place_rows(trees, ground, near, blocks, neat, trims, &|_| Reach::Far)
@@ -2405,12 +2405,12 @@ impl Models {
     pub fn place_rows(
         &self,
         trees: &[TreePlacement],
-        ground: &dyn Fn(f64, f64) -> Option<f64>,
-        near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
-        blocks: &dyn Fn(&[[f64; 3]]) -> bool,
-        neat: &dyn Fn(&TreePlacement) -> bool,
+        ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        near: &(dyn Fn(&TreePlacement, [f64; 3]) -> bool + Sync),
+        blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync),
+        neat: &(dyn Fn(&TreePlacement) -> bool + Sync),
         trims: &[Trim],
-        first_row: &dyn Fn(&TreePlacement) -> Reach,
+        first_row: &(dyn Fn(&TreePlacement) -> Reach + Sync),
     ) -> Vec<Placed<'_>> {
         // Per kind, the models (each a group of entries that differ in tint only).
         let by_kind = |kind, dark| {
@@ -2472,8 +2472,9 @@ impl Models {
         let cover_looks = |c: Cover| if c == Cover::Bramble { &brambles } else { &scrubs };
         let low_shrubs: Vec<_> = all_shrubs.iter().filter(|g| bracken(g)).cloned().collect();
         let density = stand_density(trees);
+        use rayon::prelude::*;
         trees
-            .iter()
+            .par_iter()
             .filter_map(|t| {
                 // The last trim over the shrub wins; an empty list trims nothing.
                 let trim = trims.iter().rfind(|x| x.polygon.len() >= 3 && x.contains(t.e, t.n));
@@ -2502,7 +2503,7 @@ impl Models {
                 if t.kind != Kind::Shrub {
                     if let Some(ts) = self.treeset.as_ref() {
                         if let Some(placed) = ts.place(t, self, density(t), shaded, first_row(t), near, blocks, ground) {
-                            self.used_treeset.set(true);
+                            self.used_treeset.store(true, std::sync::atomic::Ordering::Relaxed);
                             return Some(placed);
                         }
                     }
@@ -3661,7 +3662,7 @@ pub(crate) fn synthetic() -> Models {
         hedges: None,
         treeset: None,
         shrub_set: polyhaven_shrubs(),
-        used_treeset: std::cell::Cell::new(false),
+        used_treeset: std::sync::atomic::AtomicBool::new(false),
     };
     let p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
     models.add(Kind::Conifer, "synthetic/conifer", p.clone());
@@ -3997,7 +3998,7 @@ mod tests {
             hedges: None,
             treeset: None,
             shrub_set: polyhaven_shrubs(),
-            used_treeset: std::cell::Cell::new(false),
+            used_treeset: std::sync::atomic::AtomicBool::new(false),
         };
         models.add(Kind::Broadleaf, "m/broadleaf", p);
         let trees = [tree(1., 1., 9., 2., Kind::Broadleaf)];
@@ -4247,7 +4248,7 @@ mod tests {
             hedges: None,
             treeset: None,
             shrub_set: polyhaven_shrubs(),
-            used_treeset: std::cell::Cell::new(false),
+            used_treeset: std::sync::atomic::AtomicBool::new(false),
         };
         let proto = |height: f64, span: f64| Prototype {
             atlas: (8, 2, vec![0; 8 * 2 * 4]),
