@@ -78,6 +78,8 @@ const WOODS_REACH: f64 = 6.5;
 /// The woods' litter starts `VERGE_LITTER`.0 m outside the paved edge and is whole at .1 m: the first metres are the verge's
 /// grass (the video's strip beside the asphalt in the woods is green with a few leaves).
 const VERGE_LITTER: (f64, f64) = (0.8, 2.5);
+/// With the verge look the litter starts nearer the edge: the video's strip under the trees is mostly litter with patchy grass.
+const VERGE_LITTER_LOOK: (f64, f64) = (0.3, 1.6);
 const VERGE_JITTER: f64 = 1.2;
 /// The GPU grass's cover under the woods comes in over these metres from the paved edge (the strip is grassed to about 2.5).
 const VERGE_GRASS: (f64, f64) = (1.5, 3.5);
@@ -2224,7 +2226,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let verge = t.pos.map(|p| {
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
             let jitter = if verge_look { VERGE_JITTER * (2. * patches(78, p) - 1.) } else { 0. };
-            ramp(edge + jitter, VERGE_LITTER.0, VERGE_LITTER.1)
+            let from = if verge_look { VERGE_LITTER_LOOK } else { VERGE_LITTER };
+            ramp(edge + jitter, from.0, from.1)
         });
         let litter = std::array::from_fn(|k| litter[k] * verge[k]);
         // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
