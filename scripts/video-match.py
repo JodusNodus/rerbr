@@ -303,49 +303,74 @@ class Viewer:
 # ---------------------------------------------------------------- refinement
 
 BOUNDS = {"a": 12.0, "l": 2.0, "y": 3.0, "p": 1.5}
+WIDE = 25.0  # along bound of the wide search
+MARGIN = 0.03  # a wide result is kept only when it beats the +-12 m pose by this much
+FINE = [("l", [-0.5, 0.5]), ("y", [-0.75, 0.75]), ("a", [-0.5, 0.5]), ("y", [-0.4, 0.4]), ("p", [-0.25, 0.25])]
+NARROW = [("a", [-12, -8, -4, 4, 8, 12]), ("l", [-2, -1, 1, 2]), ("y", [-3, -1.5, 1.5, 3]), ("p", [-1, -0.5, 0.5, 1]),
+          ("a", [-2, -1, 1, 2])] + FINE
+
+
+def quality(x, score, along=BOUNDS["a"]):
+    """`road`: the video's road was found and our road covers it (IoU 0.6+); `sky`: no road, but the skylines agree
+    (sky IoU 0.6+); `weak` otherwise. `+bound` when an offset stopped at its bound."""
+    q = "road" if score[2] >= 0.6 else "sky" if score[1] >= 0.6 else "weak"
+    bounds = {**BOUNDS, "a": along}
+    return q + ("+bound" if any(abs(x[c]) >= bounds[c] - 1e-6 for c in "alyp") else "")
 
 
 def refine(view, line, s, vid, keep, vsky, vroad, tmp):
-    """Coordinate search of the start pose's along, lateral, yaw and pitch offsets (within BOUNDS) against the build,
-    at the search size. Returns the offsets, the start's and the result's match_score and the renders made."""
+    """Coordinate search of the start pose's along, lateral, yaw and pitch offsets against the build, at the search
+    size. First within BOUNDS (+-12 m along). A weak result keeps the start's along (the others searched again with
+    along 0); otherwise a wide search (along +-24 m in 6 m steps, then fine) replaces it when it is not weak, beats it
+    by MARGIN and did not stop at the wide bound (there it is a slope, not a match: s 2829 went to +24.5 m on the
+    woods' silhouette with the road worse). Returns the pose record: offsets, scores (start, result, the +-12 m one), quality, along range."""
     import cv2
     small = lambda a: cv2.resize(a.astype(np.uint8), (SW, SH), interpolation=cv2.INTER_NEAREST) > 0
     vid_s = cv2.resize(vid, (SW, SH), interpolation=cv2.INTER_AREA)
     keep_s, vsky_s = small(keep), small(vsky)
     vroad_s = None if vroad is None else small(vroad)
-    x = {"a": 0.0, "l": 0.0, "y": 0.0, "p": 0.0}
     seen = {}
 
+    def key(x):
+        return tuple(round(x[c], 3) for c in "alyp")
+
     def score(x):
-        k = tuple(round(x[c], 3) for c in "alyp")
-        if k not in seen:
+        if key(x) not in seen:
             pose = start_pose(line, s, x["a"], x["l"], x["y"], x["p"])
             ren = view.render(pose, tmp, (SW, SH), 1)
-            seen[k] = match_score(vid_s, ren, keep_s, vsky_s, vroad_s, road_mask(pose, (SW, SH)) & keep_s)
-        return seen[k][0]
+            seen[key(x)] = match_score(vid_s, ren, keep_s, vsky_s, vroad_s, road_mask(pose, (SW, SH)) & keep_s)
+        return seen[key(x)][0]
 
+    def search(x, plan, along):
+        bounds = {**BOUNDS, "a": along}
+        for c, steps in plan:
+            best, bx = score(x), dict(x)
+            for d in steps:
+                y = {**x, c: x[c] + d}
+                if abs(y[c]) <= bounds[c] and score(y) > best:
+                    best, bx = score(y), y
+            x = bx
+        return x
+
+    zero = {"a": 0.0, "l": 0.0, "y": 0.0, "p": 0.0}
     view.render(start_pose(line, s), tmp, (SW, SH), 4)  # stream the place in
-    score(x)
-    plan = [("a", [-12, -8, -4, 4, 8, 12]), ("l", [-2, -1, 1, 2]), ("y", [-3, -1.5, 1.5, 3]), ("p", [-1, -0.5, 0.5, 1]),
-            ("a", [-2, -1, 1, 2]), ("l", [-0.5, 0.5]), ("y", [-0.75, 0.75]), ("a", [-0.5, 0.5]), ("y", [-0.4, 0.4]),
-            ("p", [-0.25, 0.25])]
-    for c, steps in plan:
-        best, bx = score(x), dict(x)
-        for d in steps:
-            y = dict(x)
-            y[c] = x[c] + d
-            if abs(y[c]) <= BOUNDS[c] and score(y) > best:
-                best, bx = score(y), y
-        x = bx
-    k1 = tuple(round(x[c], 3) for c in "alyp")
-    return x, seen[(0.0, 0.0, 0.0, 0.0)], seen[k1], len(seen)
-
-
-def quality(x, score):
-    """`road`: the video's road was found and our road covers it (IoU 0.6+); `sky`: no road, but the skylines agree
-    (sky IoU 0.6+); `weak` otherwise. `+bound` when an offset stopped at its bound."""
-    q = "road" if score[2] >= 0.6 else "sky" if score[1] >= 0.6 else "weak"
-    return q + ("+bound" if any(abs(x[c]) >= BOUNDS[c] - 1e-6 for c in "alyp") else "")
+    score(zero)
+    x = narrow = search(zero, NARROW, BOUNDS["a"])
+    q, rng = quality(x, seen[key(x)]), BOUNDS["a"]
+    if q.startswith("weak"):
+        x = search(zero, [(c, st) for c, st in NARROW if c != "a"], 0.0)
+        q, rng = quality(x, seen[key(x)], 0.0), 0.0
+    else:
+        coarse = max(({**narrow, "a": float(a)} for a in range(-24, 25, 6)), key=score)
+        wide = search(coarse, [("a", [-3, -1.5, 1.5, 3]), ("l", [-1, 1]), ("y", [-1.5, 1.5]), ("p", [-0.5, 0.5])] + FINE, WIDE)
+        qw = quality(wide, seen[key(wide)], WIDE)
+        if not qw.startswith("weak") and abs(wide["a"]) < WIDE - 1 and seen[key(wide)][0] >= seen[key(narrow)][0] + MARGIN:
+            x, q, rng = wide, qw, WIDE
+    r = lambda v: [round(float(u), 4) for u in v]
+    return {"offsets": {k: float(v) for k, v in x.items()}, "along": float(x["a"]), "along_range": rng,
+            "score_start": r(seen[key(zero)]), "score": r(seen[key(x)]), "quality": q,
+            "narrow": {"offsets": {k: float(v) for k, v in narrow.items()}, "score": r(seen[key(narrow)])},
+            "renders": len(seen)}
 
 
 # ---------------------------------------------------------------- regions
@@ -533,17 +558,17 @@ class Session:
         info = {"s": s, "t": round(t, 2), "track": self.track.name}
         if self.refine_all or key not in self.poses:
             started = time.time()
-            x, before, after, n = refine(self.viewer(), self.line, s, vid, keep, vsky, vroad, self.work / "search.png")
-            pose = start_pose(self.line, s, x["a"], x["l"], x["y"], x["p"])
-            self.poses[key] = {**pose, "s": s, "offsets": {k: float(v) for k, v in x.items()}, "score_start": [round(float(v), 4) for v in before],
-                               "score": [round(float(v), 4) for v in after], "quality": quality(x, after), "renders": n, "track": self.track.name}
+            rec = refine(self.viewer(), self.line, s, vid, keep, vsky, vroad, self.work / "search.png")
+            x = rec["offsets"]
+            self.poses[key] = {**start_pose(self.line, s, x["a"], x["l"], x["y"], x["p"]), "s": s, **rec,
+                               "track": self.track.name}
             save_poses(self.poses)
             info["refine_s"] = round(time.time() - started, 1)
         p = self.poses[key]
         if self.unrefined:
             p = {**start_pose(self.line, s), "offsets": None, "score_start": p["score_start"], "score": p["score_start"]}
         ren = self.viewer().render(p, self.work / "render.png", size, 2)
-        info.update({"quality": p.get("quality"), "offsets": p.get("offsets"), "score_start": p.get("score_start"), "score": p.get("score")})
+        info.update({"quality": p.get("quality"), "along_range": p.get("along_range"), "offsets": p.get("offsets"), "score_start": p.get("score_start"), "score": p.get("score")})
         masks = region_masks(p, self.line, s, vsky, self.valid)
         info["regions"] = {r: {"video": stats(vid, m, self.valid), "render": stats(ren, m, self.valid)} for r, m in masks.items()}
         return vid, ren, masks, info
