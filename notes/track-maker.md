@@ -265,6 +265,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Wear (`roadwear.rs`): four variants (`roadwear::Profile`, `variant_at`; plain A 35 %, plain B 30 %, patched 20 %, trench 15 %),
   own seeds, crack walks along edges and wheel tracks in stretches, saw-cut repairs (`roadwear::patches`; fresh x0.66-0.75, old
   x0.83-0.89 or 1.08-1.13, 3.5 cm seam), wheel paths 11 % darker and 40 % smoothed, `road::fine_chip` grain (one hue).
+- Repairs read as faint tone shifts, not boxes: fresh x0.80-0.86, old x0.90-0.95 or 1.04-1.08, 2-3 squares a repeat, cut sides wavy (3 cm
+  at 0.15 m), seam 0.45 and `MUD` 0.105, `EDGE_DIM` 0.2, alpha over 10 cm so the verge overlaps the rim (the video's lane has soft muddy
+  edges, warm brown-grey tarmac: Chevron's tint [1.12 0.985 0.82]).
 - Edge: `roadwear::edge` bites up to 0.12 of the width; grit darkens to `roadwear::MUD` 0.085 at the rim with flecks, `EDGE_DIM`
   0.3 (user: "whats that dark line at the transition"); stones 45 % road-toned, 35 % brown, 20 % dark; chips no longer brighten
   (they made a pale 0.3 m rim); alpha dithered per texel. Partials must outnumber clear texels, or a translucent material tips

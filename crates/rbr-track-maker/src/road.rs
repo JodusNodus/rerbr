@@ -437,7 +437,7 @@ pub fn texture_long_pixels(
             let alpha = if wear.is_some() && !edged {
                 // Crumbling into the verge: the cut-off differs from texel to texel, so the last 0.2-0.4 m is grit
                 // over the ground, not a line.
-                smooth(-0.02, 0.055, e + 0.016 * (rnd(41, x as i64, y as i64) - 0.5))
+                smooth(-0.03, 0.075, e + 0.02 * (rnd(41, x as i64, y as i64) - 0.5))
             } else {
                 smooth(0.0, if edged { 0.02 } else { 0.05 }, e)
             };

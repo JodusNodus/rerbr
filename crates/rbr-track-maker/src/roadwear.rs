@@ -54,9 +54,9 @@ pub fn variant_at(from: f64) -> usize {
 
 fn profile(variant: usize) -> Profile {
     match variant {
-        0 => Profile { trenches: 0, squares: 3, utility: false, cracks: 24, sealed: 4, faded: true },
+        0 => Profile { trenches: 0, squares: 2, utility: false, cracks: 24, sealed: 4, faded: true },
         1 => Profile { trenches: 0, squares: 2, utility: false, cracks: 24, sealed: 3, faded: true },
-        2 => Profile { trenches: 0, squares: 5, utility: true, cracks: 30, sealed: 2, faded: false },
+        2 => Profile { trenches: 0, squares: 3, utility: true, cracks: 30, sealed: 2, faded: false },
         _ => Profile { trenches: 1, squares: 2, utility: true, cracks: 26, sealed: 2, faded: false },
     }
 }
@@ -98,11 +98,11 @@ fn patches(variant: usize) -> Vec<Patch> {
             hu,
             hv,
             angle,
-            shade: if fresh { 0.66 + 0.09 * r(6) } else if pr.faded {
+            shade: if fresh { 0.8 + 0.06 * r(6) } else if pr.faded {
                 // Old repairs: a shade off the road either way, easy to see at driving distance.
-                if r(7) < 0.5 { 0.83 + 0.06 * r(6) } else { 1.08 + 0.05 * r(6) }
+                if r(7) < 0.5 { 0.9 + 0.05 * r(6) } else { 1.04 + 0.04 * r(6) }
             } else {
-                0.9 + 0.05 * r(6)
+                0.94 + 0.03 * r(6)
             },
             smooth: if fresh { 0.85 } else { 0.5 },
             seed: 100 + base + i as u64,
@@ -184,7 +184,8 @@ impl Wear {
                     let (pu, pv) = (du * cos + dv * sin, dv * cos - du * sin);
                     // Distance inside the straight saw cut (negative outside), the hand-cut sides a hair uneven.
                     let d = (p.hu - pu.abs()).min(p.hv - pv.abs())
-                        + 0.0015 * (noise(p.seed, u * 60., v * 60., 60, long * 60) - 0.5);
+                        + 0.0015 * (noise(p.seed, u * 60., v * 60., 60, long * 60) - 0.5)
+                        + 0.03 * (noise(p.seed + 5, u * 7., v * 7., 7, long * 7) - 0.5);
                     if d > 0. {
                         t.shade = p.shade as f32;
                         t.smooth = p.smooth;
@@ -193,9 +194,9 @@ impl Wear {
                     // beside it.
                     let run = noise(p.seed + 9, u * 25., v * 25., 25, long * 25) > 0.05;
                     if (-0.007..0.0).contains(&d) && run {
-                        t.groove = t.groove.max(0.7);
+                        t.groove = t.groove.max(0.45);
                     } else if (-0.016..0.0).contains(&d) && t.shade == 1. {
-                        t.shade = 0.92;
+                        t.shade = 0.95;
                     }
                 }
                 // The edge's own crack, a few centimetres in, broken into runs.
@@ -231,8 +232,8 @@ pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
 /// The mud at the road's rim and the shoulder's (`road::shoulder_texture`), and how far the grit band darkens toward
 /// the rim. With the darker mud (0.06, 0.047, 0.032) and 0.55 the chamfer and the shoulder's rim drew a near-black line
 /// 0.3-0.5 m wide along the edge that read as a gap under a raised slab: the road seemed to float (s 5315 close view).
-pub const MUD: [f64; 3] = [0.085, 0.07, 0.05];
-const EDGE_DIM: f64 = 0.3;
+pub const MUD: [f64; 3] = [0.105, 0.085, 0.06];
+const EDGE_DIM: f64 = 0.2;
 
 /// The colour of the loose edge at a texel: soil, stones (road-toned, brown or dark) and mud flecks, mixed over `c` by
 /// `gravel`. The last few centimetres (`shifted` under 0.03) are the darkest and earthiest, toward the verge's soil, so
