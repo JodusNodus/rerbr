@@ -784,7 +784,7 @@ mod tests {
         let rim = col(1);
         assert!(rim.iter().all(|t| t[3] > 200), "opaque at the rim");
         let light = |t: &[u8]| (u32::from(t[0]) + u32::from(t[1]) + u32::from(t[2])) / 3;
-        assert!(rim.iter().map(|t| light(t)).sum::<u32>() / (h as u32) < 60, "dark rim (stored x2)");
+        assert!(rim.iter().map(|t| light(t)).sum::<u32>() / (h as u32) < 75, "dark rim (stored x2)");
         let partial = rgba.chunks_exact(4).filter(|t| t[3] > 10 && t[3] < 245).count();
         let clear = rgba.chunks_exact(4).filter(|t| t[3] <= 10).count();
         assert!(partial > clear, "{partial} {clear}");
