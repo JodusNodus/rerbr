@@ -301,7 +301,7 @@ impl Cover {
 const TINT_BIN: usize = 2;
 const TINT_RADIUS: usize = 4;
 /// How much of the ground's hue the grass takes (the renderer's `tint_mix`).
-const TINT_MIX: f32 = 0.6;
+const TINT_MIX: f32 = 0.35;
 
 /// The cover class byte of a grass texel `from` metres off the paved strip (`lawn`: of the lawn class; `wander`, 0 to 1,
 /// a slow noise): the share of fine short sward, of 254, against meadow tufts (the renderer's atlas rows): mown lawn,
@@ -352,7 +352,7 @@ const PALETTE: [[f32; 3]; 7] = [
 
 /// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
 /// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
-const TONE: f32 = 0.82;
+const TONE: f32 = 0.74;
 
 /// Supersampling of the cell's picture.
 const SUPER: usize = 3;
