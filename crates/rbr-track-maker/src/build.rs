@@ -217,6 +217,9 @@ pub struct Input<'a> {
     pub tracks: &'a [crate::tracks::Track],
     /// Tufts of long grass, dead stalks and weeds on the verge (`grass`): cards, no collision.
     pub verge_grass: bool,
+    /// With `verge_grass`, the long strips of blades between the tufts; without them the tufts are denser
+    /// ([`crate::grass::Context::dense`]).
+    pub verge_strips: bool,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -245,6 +248,8 @@ pub struct Input<'a> {
     pub borrowed: Option<crate::borrowed::Use<'a>>,
     /// `--ground-material BAND,TINT` ([`detail::Pack::height`]): the near ground's layers as materials mixed by height.
     pub ground_material: Option<[f32; 2]>,
+    /// `--tuft-cards DIR`: the verge tufts drawn from photographed clumps ([`crate::grass::prototype`]), square cards.
+    pub tuft_cards: Option<&'a Path>,
     /// Rock faces in the cuttings (`rock`): painted slate and moss in the near ground's picture, the rock detail over them.
     pub rock: Option<&'a crate::rock::Rock<'a>>,
     pub title: String,
@@ -2913,6 +2918,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             shaded: &|e, n| {
                 input.ground_material.is_some() && crowns.as_ref().is_some_and(|c| c.coverage(e, n, litter_reach) > 0.5)
             },
+            photo: input.tuft_cards.is_some(),
+            dense: !input.verge_strips,
         };
         let mut tufts = crate::grass::place(&grass_stations, &cx);
         let gone = |e: f64, n: f64| input.edits.is_some_and(|a| a.edits.drops(rbr_stage_edits::Class::Grass, e, n));
@@ -2927,7 +2934,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             crate::grass::LOD,
             "tmg",
             control,
-            |key| Ok(crate::grass::prototype(key, meadow_greens.as_deref())),
+            |key| crate::grass::prototype(key, meadow_greens.as_deref(), input.tuft_cards),
             shared_trees::Output {
                 objects: &mut objects,
                 textures: &mut bank,
@@ -2943,6 +2950,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             written.card_triangles
         ));
         let mut strips = crate::grass::strips(&grass_stations, &cx);
+        if !input.verge_strips {
+            strips.clear();
+        }
         let before = strips.len();
         strips.retain(|t| !gone(t.position[0], t.position[1]));
         grass_dropped += before - strips.len();
@@ -3795,6 +3805,7 @@ mod tests {
             yards: None,
             tracks: &[],
             verge_grass: false,
+            verge_strips: false,
             road_texture: None,
             road_look: None,
             gutters: None,
@@ -3805,6 +3816,7 @@ mod tests {
             surf_woods: None,
             borrowed: None,
             ground_material: None,
+            tuft_cards: None,
             rock: None,
             ground_grade: None,
             far_grade: None,

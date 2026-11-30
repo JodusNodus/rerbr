@@ -384,6 +384,19 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   without grass. Shots `bake/shots-verge-strips/` (`v3_dNNNNN`, driveline s = route m - 10; `after_*` the first, boardlike version). Beside
   fences and in the hedged lane (5990, 12340) it reads as a dark green rough band; in open pasture (1240) it is still scattered dark clumps with
   pointed ends, not the video's even strip. Unverified: the game's lighting, shadow cost, aliasing at 50-100 m.
+- Narrow tufts, photo tufts, no strips (2026-11-30, branch track-maker/verge-tufts; user: "wide grass things along the track"). The strips
+  are the wide vertical items: side-on a long board of blades, at an angle a wedge (piece 5.35-5.65, s 5500/5600 with and without them). Tufts
+  were 0.6-1.5 m wide for 0.25-0.55 m tall (`(0.7..1.3) x (0.6 + h)`), a fan on a board; now `ASPECT` 0.55-0.9 of their height, a candidate
+  every 0.5 m (was 0.9). `--verge-grass tufts` (stage option `verge_grass`) drops the strips and keeps the tufts at `KEEP_DENSE` (0.4 open,
+  0.9 rough, 0.1 mown). `--tuft-cards DIR` (stage option `tuft_cards`) draws each tuft model from photographed clumps, `DIR/<key>-<card>.png`
+  (`grass`, `straw`, `weed`, `shade`; square 8-bit RGBA side views, box-filtered to 256 px, `grass::photo_atlas`), graded channel by channel
+  to the drawn atlas's mean (so the material colours still apply), on square cards (the clump's own shape inside the frame). Cards v1
+  (`~/rerbr-tracks/assets/catalogue/tufts/cards-v1`, local): Poly Haven CC0 `grass_medium_02` b-e and `nettle_plant` tall a/b rendered by
+  `assets/tools/bl_cards.py` (orthographic side view, transparent); `grass_medium_01`'s seed heads render black, unused. Piece 5.35-5.65:
+  tufts 335 -> 1069, strips 523 -> 0, drawn +0.15 %, Textures.zip -1 MB; proof.py PASS (collision 40 353, 35 objects). Shots
+  `/tmp/tuft/abc.jpg` (base, narrow, photo, photo without strips), `close-cmp.jpg`. The video's near verge is short grass with a rougher
+  brown band at bank and hedge feet (5600, 6100): without strips the verge reads closer to it. The viewer's `--serve` `goto` did not move
+  the headless camera (every close shot the same view), unverified why.
 - Overhead lines (`poles`, `lines`; `rbr-track-maker poles --route R --from KM --to KM --lidar DIR --out F.json`, `build --poles F.json`;
   2026-11-26): class 15 holds only the high-voltage line (Chevron: one double-circuit pylon beside the road at route 0.9 km, 3 280
   returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles
