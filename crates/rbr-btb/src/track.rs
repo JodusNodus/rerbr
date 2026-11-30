@@ -461,6 +461,9 @@ pub struct GrassFx {
     /// converter gives) over the world rectangle `cover_rect` (`xmin, ymin, xmax, ymax`, stage axes: x and y of the
     /// `.trk`, row 0 at `ymin`); outside it there is none. `None` for both: no cover map.
     pub cover: Option<(String, [f32; 4])>,
+    /// ReRBR's `tint` (a low-resolution RGB PNG in `Textures.zip` over the same `cover_rect`: the hue the grass takes
+    /// from the ground under it, its brightest channel full) and `tint_mix` (0 to 1, default 0.6), how much of it.
+    pub tint: Option<(String, f32)>,
     /// Its profiles from 1 (`[ReRbrGrass<n>]`, CSP's configurations as its adjustments blend them in on some meshes):
     /// this grass with the `base`, `size`, `luminance`, `mask` and group chances each gives, and no profiles.
     pub profiles: Vec<GrassFx>,
@@ -567,6 +570,10 @@ impl GrassFx {
                     _ => None,
                 })
                 .map(|(c, rect)| (c.to_owned(), rect)),
+            tint: find_entry(grass, "tint")
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(|t| (t.to_owned(), number("tint_mix", 0.6).clamp(0.0, 1.0))),
             profiles: Vec::new(),
         }
     }
@@ -903,6 +910,12 @@ mod tests {
         // Without its rectangle the cover is not one.
         let bare = GrassFx::parse(&rbr_formats::ini::parse(&format!("{ini}cover=c.png\n")).unwrap()).unwrap();
         assert_eq!(bare.cover, None);
+        assert_eq!(covered.tint, None);
+        let tinted = format!("{ini}tint=t.png\ntint_mix=0.4\n");
+        assert_eq!(
+            GrassFx::parse(&rbr_formats::ini::parse(&tinted).unwrap()).unwrap().tint,
+            Some(("t.png".to_owned(), 0.4))
+        );
         // A profile gives its numbers and keeps the rest.
         let ini = format!("{ini}\n[ReRbrGrass1]\nbase=1\nmask=-0.05,0.01\ngroup0=0\ngroup1=0.5\n");
         let grass = GrassFx::parse(&rbr_formats::ini::parse(&ini).unwrap()).unwrap();
