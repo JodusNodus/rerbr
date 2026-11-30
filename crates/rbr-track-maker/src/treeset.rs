@@ -12,7 +12,7 @@ use crate::treemodel;
 use crate::trees::{Cover, Kind, Source, TreePlacement};
 use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
-use rbr_stage_edits::Trim;
+use rbr_stage_edits::{Overgrown, Trim};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -1860,6 +1860,16 @@ fn hedge_height(t: &TreePlacement, neat: bool, untrimmed: bool, shape: f64) -> f
     }
     h
 }
+/// What [`Models::hedge_rows`] drew: the sections and crowns, the indices of the shrubs they replace, the standards
+/// promoted from shrub points, and the trimmed rows inside an `overgrown` entry (left alone).
+#[derive(Default)]
+pub struct HedgeRows<'a> {
+    pub placed: Vec<Placed<'a>>,
+    pub replaced: Vec<usize>,
+    pub standards: Vec<TreePlacement>,
+    pub neat_overgrown: usize,
+}
+
 /// The clipped foot kept under an overgrown row's crowns (m), a standard's spacing along the row (m), the lowest point that can
 /// stand as one (m) and its highest (m).
 const WILD_FOOT: f64 = 0.9;
@@ -2306,9 +2316,10 @@ impl Models {
         near: &dyn Fn([f64; 3]) -> bool,
         neat: &dyn Fn(&TreePlacement) -> bool,
         trims: &[Trim],
-    ) -> (Vec<Placed<'_>>, Vec<usize>, Vec<TreePlacement>) {
+        overgrown: &[Overgrown],
+    ) -> HedgeRows<'_> {
         use crate::hedgeset::{self, Point, Spec};
-        let Some(set) = self.hedges.as_ref() else { return (Vec::new(), Vec::new(), Vec::new()) };
+        let Some(set) = self.hedges.as_ref() else { return HedgeRows::default() };
         let (mut at, mut points) = (Vec::new(), Vec::new());
         for (i, t) in trees.iter().enumerate() {
             if t.kind != Kind::Shrub || t.fill || t.cover != Cover::None {
@@ -2330,7 +2341,7 @@ impl Models {
             at.push(i);
             points.push(Point { e: t.e, n: t.n, height, neat: is_neat });
         }
-        let (mut placed, mut used, mut promoted) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut placed, mut used, mut promoted, mut neat_overgrown) = (Vec::new(), Vec::new(), Vec::new(), 0);
         let found = hedgeset::rows(&points);
         let stubs = hedgeset::stubs(&points, &found);
         let kins: Vec<_> = stubs.iter().map(|s| Some(hedgeset::stub_species(s, &found, set.field_photo()))).collect();
@@ -2339,7 +2350,20 @@ impl Models {
             let species = if n >= rows { kins[n - rows] } else { None };
             let spec = Spec { species, trimmed: Some(row.neat) };
             let mean = row.heights.iter().sum::<f64>() / row.heights.len().max(1) as f64;
-            if n < rows && !row.neat && mean >= hedgeset::WILD_FROM {
+            // Most of the row's shrubs inside an `overgrown` entry make it overgrown whatever its mean height.
+            let entry = (n < rows)
+                .then(|| {
+                    overgrown.iter().find(|o| {
+                        let inside = row.used.iter().filter(|&&k| o.contains(trees[at[k]].e, trees[at[k]].n)).count();
+                        inside * 2 > row.used.len()
+                    })
+                })
+                .flatten();
+            if entry.is_some() && row.neat {
+                neat_overgrown += 1;
+            }
+            if n < rows && !row.neat && (mean >= hedgeset::WILD_FROM || entry.is_some()) {
+                let small_height = entry.and_then(|o| o.height).map_or(WILD_SMALL_HEIGHT, |[a, b]| (a.min(b), a.max(b)));
                 // An overgrown row is small trees and bushes, not a box: a low clipped foot under a line of small
                 // broadleaf crowns every 9-17 m (the tree set's twiggy half and bare states), a taller standard every
                 // 20-60 m where the LiDAR is high enough. Its own shrubs are not drawn.
@@ -2363,7 +2387,7 @@ impl Models {
                             big = gap(t, 11., WILD_STANDARD);
                             (t.height * 1.5).clamp(WILD_STANDARD_HEIGHT, WILD_STANDARD_MAX)
                         } else {
-                            (t.height * 1.3).clamp(WILD_SMALL_HEIGHT.0, WILD_SMALL_HEIGHT.1)
+                            (t.height * 1.3).clamp(small_height.0, small_height.1)
                         };
                         small = gap(t, 9., WILD_SMALL);
                         promoted.push(TreePlacement {
@@ -2380,7 +2404,7 @@ impl Models {
             placed.extend(set.place_line(&row.line, &row.heights, &spec, ground, near));
             used.extend(row.used.iter().map(|&k| at[k]));
         }
-        (placed, used, promoted)
+        HedgeRows { placed, replaced: used, standards: promoted, neat_overgrown }
     }
 
     /// Whether a tree-set manifest drives the models.
