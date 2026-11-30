@@ -667,6 +667,20 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   video frame (rows 0-647; banner from 648); `--viewer-arg=--enhance --viewer-arg=all` for clouds. Frames always come from the
   video through the given alignment. Piece sheets use the full driveline's pose (`--camera-stage`, translated by the tm-build.json
   origins); judge a piece sheet only against a sweep sheet with the same `dNNNNN`.
+- Pose-matched pairs (`scripts/video-match.py`, align venv python, viewer under `heavy 6G`): `pair TRACK S...` (video with region
+  outlines | render, 50 % blend, blink GIF, JSON), `sheet`, `score TRACK --every 50` (JSON per spot and region), `diff A B`
+  (`--confident`: road/sky poses only), `ground` once (`reference/match-ground.npz`). S is the full stage's s; pieces work. Pose:
+  undistorted frame, start from alignment-dl.json (eye 1.24 m, mount yaw +1.8, pitch +15.0, roll +0.7 by rotating the render), then a
+  coordinate search through serve `camera` at 640x360 (along ±12 m, lateral ±2, yaw ±3, pitch ±1.5) on sky IoU + road IoU (video
+  road colour-grown; ours the PICC fit's edges on the LiDAR ground) - edge chamfer. Quality `road`/`sky`/`weak` (+`bound`); weak keeps
+  the start's along; a ±24 m wide search replaces the ±12 m pose only if not weak, 0.03+ better and not at its bound (it locked on a
+  woods silhouette at 2829). Cache `reference/match-poses.json`: compare builds on the same cached poses (`--refine` moves region
+  numbers by up to 0.2). Regions: road, verge 0-2/2-6 m, bank, sky, canopy; luma, `rel` (over frame luma), R/G, B/G, saturation;
+  score and diff use `rel`, never absolute luma. 24 test spots: score 0.68 -> 0.77, road IoU 0.58 -> 0.78 where the video road is
+  found (13 of 24; the colour finder leaks on grey fields and dark verges). Baseline v29: `analysis/match/score-v29.json` (271 spots:
+  road 83, sky 131, weak 57; 40 min fresh, 4 min cached); median |video - render| rel 0.09-0.11 on road, verges and bank, sky 0.25,
+  canopy 0.18. Along offsets: median |a| 10 m, p90 18 m, per-km medians +1 to +12 m, but neighbours 50 m apart differ by up to 40 m,
+  so only the trend measures alignment-dl.json's error (a smoothness prior across spots is the next step).
 - `scripts/track-maker/sweep-score.py` (numpy + PIL): non-sky luma and saturation, sky luma, hue and gradient TV, the ±2.8 m road
   corridor colour; `--against OLD` writes `deltas.csv`, flags regressions over +0.05. Local `scripts/sweep.sh` runs it.
 - Inventory (local `inventory/`, `inventory.json`, `catalogue.md`): 316 spots `{route_m, stage_d,
