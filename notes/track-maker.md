@@ -1026,6 +1026,44 @@ viewpoint shots (`preview::viewpoints`).
   `[ReRbrAir]` clouds key in rbr-btb and the renderer. `[ReRbrAir]` `mist` has no effect under overcast; `exposure` moves little.
   Renders: `~/rerbr-tracks/spa-chevron/bake/shots-sky/`.
 
+### Pose-matched pairs and region numbers (`scripts/video-match.py`, 2026-11-30)
+
+- Usage (venv python `PY=~/rerbr-tracks/tools/align-venv/bin/python`, after `source scripts/dev-env.sh`; the viewer runs under
+  `night-tools/heavy 6G`, add `nice -n 19 ionice -c3`): `PY scripts/video-match.py pair TRACK S...` (video with region outlines | render,
+  `-blend.jpg` 50 %, `-blink.gif`, `.json` region table), `sheet TRACK FROM TO --every M` (contact sheet), `score TRACK --every 50
+  [--from --to] [--out]` (scoreboard JSON: per spot and region, video and render; summary = median gaps), `diff A.json B.json` (per
+  region and statistic: medians and spots closer / further than 0.01, the largest moves). `ground` once builds
+  `reference/match-ground.npz` (LiDAR class-2 mean height, 0.5 m, 25 m around the driveline). S is always the full stage's s; a
+  piece's `s_offset` and `origin` are applied. Score only TM_chevron or pieces you built yourself (others' get deleted mid-run).
+- Pose: video second from alignment-dl.json; frame undistorted with the v4 lens (pinhole f 679.3, HFOV 86.6 deg); start = full driveline at
+  s, eye 1.24 m up, mount yaw +1.8, pitch +15.0 (SfM said 15.4-16.5; the refinement pushed 15.8 down 1 deg at most spots), roll +0.7
+  (applied by rotating the render, serve `camera` has no roll). Refinement against the build through serve `camera` at 640x360
+  (~40-80 renders, 3-10 s a spot): coordinate search along +-12 m, lateral +-2, yaw +-3, pitch +-1.5 deg; score = sky IoU (relative
+  brightness sky, both pictures) + road IoU (video road colour-grown from a patch above the banner, dropped when it leaks; our road =
+  PICC road-fit paved edges on the LiDAR ground) - 0.5 x edge chamfer / 15 px (off sky and road). Quality `road` (road IoU 0.6+),
+  `sky` (sky IoU 0.6+), `weak`; `+bound` when an offset stops at its bound. Weak: the along stays at the start's. Otherwise a wide
+  along search (+-24 m in 6 m steps, then fine) replaces it only when not weak, 0.03+ better and not at the wide bound (s 2829 went
+  to +24.5 m on the woods' silhouette with a worse road). Cache `reference/match-poses.json` (key: video second; map metres;
+  offsets, `along`, `along_range` 0/12/25, start, +-12 m and final scores); `--refine` searches again, `pair --unrefined` shows the start.
+- Regions (our geometry through the pose, the same masks on both pictures): road, verge 0-2 and 2-6 m out of the paved edge, bank
+  (2-15 m out, ground 0.75 m+ over the edge), sky (video's mask), canopy (above the level horizon, not sky). Per region: mean luma,
+  `rel` (luma / whole-frame luma), R/G, B/G, saturation. Score and diff use `rel`, never absolute luma: the video is a dark day on a
+  poor camera, so darkening must not read as closer.
+- Proof (24 spots 1500-13014, `/tmp/vmatch/r3`, start -> refined): median score 0.68 -> 0.77, sky IoU 0.61 -> 0.65, chamfer 8.6 -> 7.7
+  px, road IoU 0.58 -> 0.78 on the 13 spots with a found video road; quality road 10, sky 8, weak 6 (5700, 8487, 10500, 11300, 11882,
+  13014: build trees unlike the video's). Looked at: houses, wires, bank and road edges line up at 2829, 6100, 6800, 9100, 9619.
+  Along offsets (s: m, quality): 1500 -10 sky, 1697 -10 sky, 2829 -5.5 road, 3200 0 road, 3600 +12 sky, 3960 +4.5 sky, 4500 +10 sky,
+  5100 -5 sky, 5500 -15 road (wide), 6100 +9 road, 6800 -10.5 road, 7355 +12 road, 8000 0 road, 9100 -7.5 road, 9619 -12 road, 10750
+  -0.5 road, 12500 +10 sky: alignment-dl.json is 5-15 m off at most places, both signs.
+- Baseline v29 (installed TM_chevron, `score --every 50`, `analysis/match/score-v29.json`; fresh 40 min, cached poses 4 min): 271
+  spots, poses road 83, sky 131, weak 57 (127 of them `+bound`). Median |video - render| over spots: rel road 0.10, verge0-2 0.11,
+  verge2-6 0.09, bank 0.10, sky 0.25 (the video's ground is dark against its sky), canopy 0.18; R/G 0.06-0.10, B/G 0.09 (bank 0.12),
+  saturation 0.07-0.12 on the ground, 0.06 canopy. Along offsets of the 214 road/sky poses: median |a| 10 m, p90 18 m, wide kept at
+  55; per-km medians +1 to +12 m (7-8 km +12), but neighbours 50 m apart differ by up to 40 m, so a single spot's along is not a
+  measure of the alignment's error (a smoothness prior across spots would be the next step); list `/tmp/vmatch/along-v29.csv`.
+- Limits: the colour road finder leaks on grey fields and dark verges (11 of 24); in woods the build's trees are not the video's, so
+  weak spots keep a near-start pose and their region numbers carry the pose error.
+
 ## Props library (research, 2026-11-27; nothing integrated)
 
 Local only, never committed: `~/rerbr-tracks/assets/CATALOGUE.md` (wanted list, vanilla inventory, 90+ assets with licence, path, triangles, loadability, previews, gaps).

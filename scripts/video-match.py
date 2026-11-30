@@ -13,20 +13,20 @@ TM_chevron or a piece (its tm-build.json `s_offset` and `origin` are applied; S 
 
 Pose: the video second for S comes from reference/alignment-dl.json (v3). The frame is undistorted with the lens
 calibrated by alignment v4 (RADIAL f 679.3, k1 -0.2052, k2 0.0357; a pinhole of 86.6 deg horizontal FOV). The start
-pose is the full stage's driveline at S, the eye 1.24 m over it, turned by the camera mount (yaw +1.8, pitch +15.8,
-roll +0.7 deg against the road). It is refined by analysis by synthesis against the build: renders through the
-headless viewer's serve `camera` command, coordinate search over along +-8 m, lateral +-2 m, yaw +-3 deg, pitch +-1
-deg, scored by the sky mask's IoU (sky: bright, grey, smooth, connected to the top) and the chamfer distance between
-the two pictures' structure edges off the road and verges. Refined poses are kept per video second in
-reference/match-poses.json (map metres, so every build and piece reuses them); --refine searches again.
+pose is the full stage's driveline at S, the eye 1.24 m over it, turned by the camera mount (MOUNT). It is refined by
+analysis by synthesis against the build through the headless viewer's serve `camera` command (see refine()), scored
+by the sky IoU, the road IoU (the video's road against ours) and the chamfer distance of the other edges. Refined
+poses are kept per video second in reference/match-poses.json (map metres, so every build and piece reuses them);
+--refine searches again, `pair --unrefined` shows the start pose.
 
 Regions (our geometry projected through the pose, the same masks on both pictures): road (the paved edges the PICC
 road fit gives, analysis/road-fit/full-route-picc/road-fit.csv), verge 0-2 m and 2-6 m outside them, bank (ground from
 2 to 15 m out that stands 0.75 m or more over the paved edge, from the LiDAR ground grid of `ground`), sky (the
-video's sky mask) and canopy (the rest above the horizon). Per region and picture: mean luma, R/G, B/G, saturation.
+video's sky mask) and canopy (the rest above the horizon). Per region and picture: mean luma, rel (luma over the
+frame's), R/G, B/G, saturation; score and diff compare rel, never absolute luma (darker is not closer).
 Local data only: no video frame, pose or score is committed.
 """
-import argparse, json, math, os, re, socket, subprocess, sys, time
+import argparse, json, math, os, re, socket, subprocess, time
 from pathlib import Path
 
 import numpy as np
@@ -717,10 +717,12 @@ def print_summary(sm):
 
 def cmd_diff(a):
     A, B = json.load(open(a.a)), json.load(open(a.b))
-    ga = {round(sp["s"]): gaps(sp) for sp in A["spots"]}
-    gb = {round(sp["s"]): gaps(sp) for sp in B["spots"]}
+    ok = lambda sp: not (a.confident and (sp.get("quality") or "weak").startswith("weak"))
+    ga = {round(sp["s"]): gaps(sp) for sp in A["spots"] if ok(sp)}
+    gb = {round(sp["s"]): gaps(sp) for sp in B["spots"] if ok(sp)}
     common = sorted(set(ga) & set(gb))
-    print(f"{A['track']} -> {B['track']}: {len(common)} spots; gap to the video (- = B closer)")
+    print(f"{A['track']} -> {B['track']}: {len(common)} spots{' (road/sky poses only)' if a.confident else ''}; "
+          f"gap to the video (- = B closer)")
     print(f"{'region':9s} {'stat':5s} {'median A':>9s} {'median B':>9s} {'closer':>7s} {'further':>8s}")
     moved = []
     for r in REGIONS:
@@ -792,6 +794,7 @@ def main():
     c.add_argument("--out"); c.add_argument("--refine", action="store_true")
     d = sub.add_parser("diff")
     d.add_argument("a"); d.add_argument("b")
+    d.add_argument("--confident", action="store_true", help="only spots whose pose is road or sky, not weak")
     sub.add_parser("ground")
     a = ap.parse_args()
     {"pair": cmd_pair, "sheet": cmd_sheet, "score": cmd_score, "diff": cmd_diff, "ground": cmd_ground}[a.cmd](a)
