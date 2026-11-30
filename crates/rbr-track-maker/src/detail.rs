@@ -222,7 +222,9 @@ pub fn load(dir: &Path, woods: Option<&Path>) -> Result<Detail, String> {
 pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
     if pack.height.is_some() {
         let [(grass, _), (rock, _)] = pack.ground_pair();
-        let woods = pack.woods_pair().map(|[(litter, _), (face, _)]| Ok::<_, String>((material_texture(&litter)?, material_texture(&face)?)));
+        let woods = pack
+            .woods_pair()
+            .map(|[(litter, _), (face, _)]| Ok::<_, String>((material_texture(&litter)?, material_texture(&face)?)));
         return Ok(Detail {
             grass: material_texture(&grass)?,
             rock: material_texture(&rock)?,
@@ -535,10 +537,13 @@ pub(crate) fn material_texture(dir: &Path) -> Result<Vec<u8>, String> {
             }
         }
     }
-    let height_file = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| e.ok().map(|e| e.path())).find(|p| {
-        let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        (name.contains("height") || name.contains("disp")) && (name.ends_with(".jpg") || name.ends_with(".png"))
-    });
+    let height_file = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            (name.contains("height") || name.contains("disp")) && (name.ends_with(".jpg") || name.ends_with(".png"))
+        });
     let heights = match height_file {
         Some(file) => Some(read(&file)?).filter(|(hw, hh, _)| (*hw, *hh) == (w, h)),
         None => None,
@@ -585,7 +590,8 @@ fn material_grade(dir: &Path) -> Result<Option<[f32; 3]>, String> {
     match json.get("grade") {
         None => Ok(None),
         Some(g) => {
-            let v: Option<Vec<f32>> = g.as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect());
+            let v: Option<Vec<f32>> =
+                g.as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect());
             match v.as_deref() {
                 Some(&[r, g, b]) if [r, g, b].iter().all(|x| (0. ..=4.).contains(x)) => Ok(Some([r, g, b])),
                 _ => Err(format!("{}: grade wants [r, g, b] factors from 0 to 4", file.display())),
@@ -766,7 +772,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // A green 16 x 16 photo; its height map rises from left to right over a narrow range (60 to 120).
         let colour = [60u8, 110, 40, 255].repeat(16 * 16);
-        let height: Vec<u8> = (0..16 * 16).flat_map(|i| [(60 + (i % 16) * 4) as u8; 3].into_iter().chain([255])).collect();
+        let height: Vec<u8> =
+            (0..16 * 16).flat_map(|i| [(60 + (i % 16) * 4) as u8; 3].into_iter().chain([255])).collect();
         write_png(&dir.join("x_diff.png"), 16, 16, &colour);
         let flat = |bytes: &[u8]| rbr_btb_writer::textures::decode(bytes).unwrap().2;
         // No height map: the alpha is the middle.

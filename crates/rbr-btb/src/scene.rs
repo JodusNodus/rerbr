@@ -643,7 +643,9 @@ fn layers(m: &track::Material, textures: &Textures) -> Option<Layers> {
             .filter(|s| uv && s.is_finite() && *s >= 0.0)
             .map(|s| s as f32),
         height: m.entry("ReRbrLayerHeight").map(track::decimal_floats).and_then(|v| match v.as_slice() {
-            &[d, k] if uv && d.is_finite() && k.is_finite() && d > 0.0 && (0.0..=1.0).contains(&k) => Some([d as f32, k as f32]),
+            &[d, k] if uv && d.is_finite() && k.is_finite() && d > 0.0 && (0.0..=1.0).contains(&k) => {
+                Some([d as f32, k as f32])
+            }
             _ => None,
         }),
         magic: m.entry("ReRbrLayerMagic").and_then(track::decimal_float).map_or(1.0, |v| v as f32),

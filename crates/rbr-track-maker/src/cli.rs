@@ -290,7 +290,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--woods-detail" => a.woods_detail = Some(value.into()),
             "--borrowed" => a.borrowed = Some(value.into()),
             "--ground-material" => {
-                let v: Vec<f32> = value.split(',').map(|x| x.trim().parse::<f32>()).collect::<Result<_, _>>().map_err(|e| format!("--ground-material: {e}"))?;
+                let v: Vec<f32> = value
+                    .split(',')
+                    .map(|x| x.trim().parse::<f32>())
+                    .collect::<Result<_, _>>()
+                    .map_err(|e| format!("--ground-material: {e}"))?;
                 match v.as_slice() {
                     &[d, k] if d > 0. && (0. ..=1.).contains(&k) => a.ground_material = Some([d, k]),
                     _ => return Err("--ground-material wants BAND,TINT (BAND > 0, TINT 0 to 1)".into()),
