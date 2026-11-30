@@ -485,7 +485,7 @@ pub fn texture_long_pixels(
 pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
     const W: u32 = 128;
     const H: u32 = 1024;
-    let (mud, soil) = ([0.06, 0.047, 0.032], [0.10, 0.088, 0.062]);
+    let (mud, soil) = (crate::roadwear::MUD, [0.10, 0.088, 0.062]);
     let mut rgba = vec![0u8; (W * H * 4) as usize];
     for y in 0..H {
         for x in 0..W {

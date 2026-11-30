@@ -20,10 +20,12 @@ const WIDTH: (f64, f64) = (0.08, 1.2);
 const WIDTH_NOISE: f64 = 0.04;
 const CRUMBLE_WIDTH: f64 = 0.05;
 const WIDTH_BOUNDS: (f64, f64) = (0.08, 0.24);
-/// The real median drop from the paved edge to the verge (LiDAR, Chevron), and the bounds a measured one is held to.
-pub const DROP: f64 = 0.065;
-pub const DROP_MIN: f64 = 0.03;
-pub const DROP_MAX: f64 = 0.10;
+/// The drop from the paved edge to the verge where the LiDAR shows none, and the bounds a measured one is held to: a
+/// lip of about 3 cm (user, 2026-11-30: "the raise should be like 3 cm, not a lot"; the LiDAR's median at Chevron is
+/// 6.5 cm, and 3-10 cm drew a slab that seemed to float on the verge).
+pub const DROP: f64 = 0.03;
+pub const DROP_MIN: f64 = 0.02;
+pub const DROP_MAX: f64 = 0.04;
 /// Where the edge crumbles the asphalt's top edge sinks by up to this, metres.
 const CRUMBLE: f64 = 0.012;
 /// The verge's relief fades out from this far past the edge over [`FADE`] metres, as the verge cut (`ditch`) comes in.
@@ -381,16 +383,17 @@ mod tests {
         }
         let o = p.offsets(100., 7., 7.);
         let plan = [[0.; 2]; COLUMNS];
-        // The verge already 5 cm under the edge at the foot: only 1.5 cm more; 9 cm under: none.
+        // The verge already 1.5 cm under the edge at the foot: only the rest of the drop more; 5 cm under: none.
         let mut h = [Some(100.); COLUMNS];
-        h[SIDE + 3] = Some(99.95);
+        h[SIDE + 3] = Some(99.985);
         let r = p.relief(100., &plan, &o, &h);
         let drop = p.chamfer(0, 100.).0;
-        assert!((r[SIDE + 3] - (-(drop - 0.05))).abs() < 1e-9, "{}", r[SIDE + 3]);
-        h[SIDE + 3] = Some(99.91);
+        assert!((r[SIDE + 3] - (-(drop - 0.015))).abs() < 1e-9, "{}", r[SIDE + 3]);
+        h[SIDE + 3] = Some(99.95);
         assert_eq!(p.relief(100., &plan, &o, &h)[SIDE + 3], 0.);
         // The verge keeps its fall to 0.7 m past the edge, where the verge cut takes over, and is the terrain's by 1.2 m.
-        assert!(r[SIDE + 4].abs() <= r[SIDE + 3].abs() && r[SIDE + 4] != 0. && r[SIDE + 5] == 0. && r[SIDE + 6] == 0.);
+        assert!(r[SIDE + 4].abs() <= r[SIDE + 3].abs() && r[SIDE + 4] != 0., "{r:?}");
+        assert!(r[SIDE + 5].abs() < 1e-3 && r[SIDE + 6] == 0., "{r:?}");
     }
 
     #[test]
@@ -431,7 +434,7 @@ mod tests {
             [vec![[120., 140.]], Vec::new()],
         );
         assert_eq!(p.chamfer(0, 130.).0, 0.);
-        assert!(p.chamfer(1, 130.).0 > 0.03, "the other side keeps its edge");
+        assert!(p.chamfer(1, 130.).0 >= DROP_MIN, "the other side keeps its edge");
         assert_eq!(p.chamfer(0, 60.).0, 0.);
         let o = p.offsets(60., 7., 7.);
         let plan = [[1060., 500.]; COLUMNS];

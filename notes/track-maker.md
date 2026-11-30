@@ -405,12 +405,19 @@ plus LiDAR heights), `stage`, `check`, `fetch`, `cli`.
   against 0.84) and `DRY_SHARE` 0.15 (0.3 drew pale blotches): carpet median 74 -> 77, p10-p90 50-98 -> 55-97. The cover's tussock gaps
   (`GAP`, `EDGE_GAP`: about a fifth bare in 1-4 m patches, the first metre thinner) read as bright islands of the bare material: with the
   materials the sward closes (`Cover::close_sward`), grass on every grass texel to 0.3 m off the strip. The shoulder (`shoulder.rs`) is
-  `WITH_GRASS` 0.5 of its width with the materials (the dark soil rim read as a brown band between the asphalt and the meadow; the video's
-  grass runs up to a thin rim). Fences: posts were settled one by one to 0.3 m outside the strip from up to 2 m inside it, so a surveyed fence
+  not drawn with the materials (see the road edge below). Fences: posts were settled one by one to 0.3 m outside the strip from up to 2 m inside it, so a surveyed fence
   on the fitted road (PICC's north fence at s 5315-5375 lies on the driveline, the road 2.5 m off the survey's corridor) stood in a zigzag;
   a fence post within `FENCE_OFF` 0.5 m of the strip is now left out and the wires break there (walls and rails still settle). Note: the
   viewer's `--enhance all` leaves out `grass` (`all,grass` draws it; shots.sh uses it). Piece 5.35-5.65 against the same piece before:
   proof.py PASS (collision 40 353, 35 objects), fences 7 352 -> 6 552 triangles, drawn -0.07 %. Shots `/tmp/tuft/close-fg.jpg`, `drive-g.jpg`.
+- The road edge (2026-11-30, branch track-maker/road-lip; user: "whats that dark line at the transition", the road "seems to float on top",
+  "the raise should be like 3 cm"). Two dark lines: the road texture's rim (B9 grit fading to `roadwear::MUD` 0.06 at the edge) and, about
+  0.4 m out, the shoulder strip's soil (a straight brown band between the chamfer's green and the grass, unchanged without GPU grass: the
+  shadowed side of a slab). Now `MUD` 0.085, `EDGE_DIM` 0.3 (was 0.55), half the rim's flecks and mud; no shoulder with the materials; the
+  lip `pavement::DROP` 0.03 within 0.02-0.04 (was 0.065 within 0.03-0.10, the LiDAR's median). The GPU grass's block margin stays 0.3 m:
+  the renderer's `Cover::reaches` grows the cover a texel (0.5 m) each way, so 0.1 m put blades 0.4 m onto the asphalt. Piece 5.35-5.65
+  against the blend piece: proof.py differs only by the lip (collision 40 353 -> 40 383 triangles, driveline height <= 1.8 mm, x/y equal;
+  physics tarmac PASS), drawn -0.23 %. Shots `/tmp/tuft/zoom-gkl.jpg`, `drv-gl-05340.jpg`.
 - Overhead lines (`poles`, `lines`; `rbr-track-maker poles --route R --from KM --to KM --lidar DIR --out F.json`, `build --poles F.json`;
   2026-11-26): class 15 holds only the high-voltage line (Chevron: one double-circuit pylon beside the road at route 0.9 km, 3 280
   returns, 11 wires, 58 m, legs 7 m half width, cross-arms 19.7 and 11.6 m, wires 33 m over the ground mid-span); the low-voltage poles

@@ -1764,15 +1764,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .collect(),
         None => Vec::new(),
     };
-    // The shoulder outside the chamfer's foot (drawn only), by the material key of the section it lies beside.
+    // The shoulder outside the chamfer's foot (drawn only), by the material key of the section it lies beside. With the
+    // ground's materials the GPU grass meets the road: the shoulder's soil rim read as a dark band, the shadowed side of a
+    // slab floating on the verge (user, 2026-11-30).
     let mut shoulders = BTreeMap::<(i32, usize), Vec<Triangle>>::new();
-    if look.is_some() && pavement.is_some() && input.road_texture.is_some() {
+    if look.is_some() && pavement.is_some() && input.road_texture.is_some() && input.ground_material.is_none() {
         let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
         let wood = |e: f64, n: f64| {
             crowns.as_ref().map_or(0., |c| f64::from(c.coverage(e, n, bank::GROW)).clamp(0., 1.))
         };
-        let scale = if input.ground_material.is_some() { shoulder::WITH_GRASS } else { 1. };
-        for (i, triangles) in shoulder::build(&ribbon_edges, &grid, &wood, scale).into_iter().enumerate() {
+        for (i, triangles) in shoulder::build(&ribbon_edges, &grid, &wood).into_iter().enumerate() {
             shoulders.entry(keys[i.min(keys.len() - 1)]).or_default().extend(triangles);
         }
         control.say(&format!(

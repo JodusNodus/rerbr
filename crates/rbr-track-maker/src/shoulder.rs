@@ -21,9 +21,6 @@ const WIDTH: (f64, f64) = (0.4, 0.8);
 const WOODS: (f64, f64) = (0.25, 0.5);
 const BEND: f64 = 0.2;
 const MOST: f64 = 0.95;
-/// The widths' share with the ground's materials, where the GPU grass closes 0.3 m off the strip: the full width's
-/// dark soil rim read as a brown band between the asphalt and the lit meadow (the video's grass runs up to a thin rim).
-pub const WITH_GRASS: f64 = 0.5;
 /// Narrower than this (the taper's end) draws nothing.
 const MIN: f64 = 0.12;
 /// Metres of road the shoulder texture spans along, and its lift over the ground (the ribbon's).
@@ -44,8 +41,7 @@ fn width(row: &Row, side: usize, wood: f64) -> f64 {
 
 /// The shoulder's triangles for each section (between consecutive `rows`), left and right. `wood(e, n)` is the crowns'
 /// cover 0..1 at a point.
-/// `scale` multiplies every width (1 as designed; [`WITH_GRASS`] where the GPU grass closes up to the strip).
-pub fn build(rows: &[Row], grid: &Grid, wood: &dyn Fn(f64, f64) -> f64, scale: f64) -> Vec<Vec<Triangle>> {
+pub fn build(rows: &[Row], grid: &Grid, wood: &dyn Fn(f64, f64) -> f64) -> Vec<Vec<Triangle>> {
     // Per row and side: three points (foot, middle, outer) with their normals, or none.
     let strip = |row: &Row, side: usize| -> Option<Strip> {
         if row.chamfer[side] < 0.02 {
@@ -53,7 +49,7 @@ pub fn build(rows: &[Row], grid: &Grid, wood: &dyn Fn(f64, f64) -> f64, scale: f
         }
         let (foot, up) = row.outer[side];
         let dir = if side == 1 { row.normal } else { [-row.normal[0], -row.normal[1]] };
-        let w = width(row, side, wood(foot[0], foot[1])) * scale;
+        let w = width(row, side, wood(foot[0], foot[1]));
         if w < MIN {
             return None;
         }
@@ -130,7 +126,7 @@ mod tests {
         };
         let rows: Vec<Row> =
             (0..20).map(|i| row(f64::from(i), if i < 10 { [0.15, 0.15] } else { [0.15, 0.] })).collect();
-        let sections = build(&rows, &grid, &|_, _| 0., 1.);
+        let sections = build(&rows, &grid, &|_, _| 0.);
         assert_eq!(sections.len(), 19);
         // Both sides in the first sections: 2 columns x 2 triangles x 2 sides = 8; the right side only after row 10.
         assert_eq!(sections[0].len(), 8);
