@@ -453,15 +453,15 @@ mod tests {
         let w = 8;
         let flat = vec![100.0f32; w * w];
         let shade = hillshade(&flat, w, w, 0.5);
-        assert!(shade.iter().all(|&s| (s - 0.7071).abs() < 1e-4), "{shade:?}");
+        assert!(shade.iter().all(|&s| (s - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4), "{shade:?}");
         // Ground rising to the north faces south, away from the north-west sun.
         let tilted: Vec<f32> = (0..w * w).map(|i| 100.0 + (w - 1 - i / w) as f32 * 0.5).collect();
         let shade = hillshade(&tilted, w, w, 0.5);
-        assert!(shade[w * 3 + 3] < 0.7071, "{:?}", &shade[w * 2..w * 4]);
+        assert!(shade[w * 3 + 3] < std::f32::consts::FRAC_1_SQRT_2, "{:?}", &shade[w * 2..w * 4]);
         // And a west-facing slope (rising east) catches it.
         let tilted: Vec<f32> = (0..w * w).map(|i| 100.0 + (i % w) as f32 * 0.5).collect();
         let shade = hillshade(&tilted, w, w, 0.5);
-        assert!(shade[w * 3 + 3] > 0.7071, "{:?}", &shade[w * 2..w * 4]);
+        assert!(shade[w * 3 + 3] > std::f32::consts::FRAC_1_SQRT_2, "{:?}", &shade[w * 2..w * 4]);
     }
 
     #[test]
@@ -522,20 +522,18 @@ mod tests {
                     continue;
                 }
                 k += 1;
-                for (dz, class) in [(0.0, 2u8)] {
-                    writer
-                        .write_point(las::Point {
-                            x: 750_000.0 + f64::from(e),
-                            y: 622_000.0 + f64::from(n),
-                            z: 300.0 + dz,
-                            classification: las::point::Classification::new(class).unwrap(),
-                            return_number: 1,
-                            number_of_returns: 1,
-                            gps_time: Some(f64::from(k)),
-                            ..Default::default()
-                        })
-                        .unwrap();
-                }
+                writer
+                    .write_point(las::Point {
+                        x: 750_000.0 + f64::from(e),
+                        y: 622_000.0 + f64::from(n),
+                        z: 300.0,
+                        classification: las::point::Classification::new(2).unwrap(),
+                        return_number: 1,
+                        number_of_returns: 1,
+                        gps_time: Some(f64::from(k)),
+                        ..Default::default()
+                    })
+                    .unwrap();
             }
         }
         for (e, n, z, class) in [(30.2, 30.2, 312.0, 4u8), (50.2, 50.2, 306.0, 1u8), (70.2, 70.2, 299.5, 9u8)] {

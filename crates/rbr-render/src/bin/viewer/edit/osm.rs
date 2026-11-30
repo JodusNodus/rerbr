@@ -2,7 +2,7 @@
 //! track maker's cached Overpass answers (`<stage>/cache/osm/<prefix>_<E>_<N>.json`, lon/lat, 1 km squares) and
 //! projected to map metres. No tile server, nothing fetched: squares the cache lacks are skipped, with a note.
 
-use super::lambert::to_lambert;
+use rbr_stage_edits::lambert::to_lambert;
 use super::map::MapView;
 use super::map_draw::{self, Canvas};
 use std::collections::HashSet;

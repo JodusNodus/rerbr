@@ -1,6 +1,5 @@
-//! WGS84 and Belgian Lambert 2008 (EPSG:3812), for the map's OSM overlay: the cached Overpass answers hold
-//! longitude and latitude, the map draws EPSG:3812 metres. A copy of `rbr_track_maker::geo`'s projection (the viewer
-//! reads no track-maker code); the round trip is tested there and here.
+//! Belgian Lambert 2008 (EPSG:3812), the map metres of stage edits, the track maker and the editor map: longitude and
+//! latitude in degrees to and from easting and northing.
 
 const SEMI_MAJOR_AXIS: f64 = 6_378_137.0;
 const INVERSE_FLATTENING: f64 = 298.257_222_101;
@@ -48,8 +47,7 @@ pub fn to_lambert(lon: f64, lat: f64) -> [f64; 2] {
     [FALSE_EASTING + rho * theta.sin(), FALSE_NORTHING + rho_origin - rho * theta.cos()]
 }
 
-/// Invert EPSG:3812 metres to longitude and latitude in degrees (kept beside the projection for its round trip).
-#[allow(dead_code)]
+/// Invert EPSG:3812 metres to longitude and latitude in degrees.
 pub fn from_lambert(easting: f64, northing: f64) -> [f64; 2] {
     let eccentricity = eccentricity();
     let (n, f, rho_origin) = lcc_constants();
@@ -79,7 +77,7 @@ mod tests {
 
     #[test]
     fn chevron_maps_to_the_track_makers_metres() {
-        // `rbr_track_maker::geo::to_lambert` gives the same pair (its own test pins the service's tiles).
+        // The track maker's and the editor map's metres for the stage's corner points.
         let [e, n] = to_lambert(5.75, 50.4);
         assert!((e - 748_199.26).abs() < 0.05 && (n - 621_937.65).abs() < 0.05, "{e} {n}");
         let [e, n] = to_lambert(5.72, 50.37);
@@ -87,11 +85,54 @@ mod tests {
     }
 
     #[test]
-    fn lambert_round_trips_over_the_stage() {
-        for (lon, lat) in [(5.70, 50.36), (5.75, 50.40), (5.80, 50.43)] {
+    fn lambert_origin_maps_to_false_origin() {
+        let origin = to_lambert(CENTRAL_MERIDIAN.to_degrees(), LATITUDE_OF_ORIGIN.to_degrees());
+        assert!((origin[0] - FALSE_EASTING).abs() < 0.001);
+        assert!((origin[1] - FALSE_NORTHING).abs() < 0.001);
+    }
+
+    #[test]
+    fn lambert_round_trips_across_belgium() {
+        for lon_step in 0..=8 {
+            for lat_step in 0..=4 {
+                let lon = 2.5 + f64::from(lon_step) * 0.5;
+                let lat = 49.5 + f64::from(lat_step) * 0.5;
+                let projected = to_lambert(lon, lat);
+                let restored = from_lambert(projected[0], projected[1]);
+                assert!((restored[0] - lon).abs() <= 1.0e-9, "longitude {lon}: {restored:?}");
+                assert!((restored[1] - lat).abs() <= 1.0e-9, "latitude {lat}: {restored:?}");
+                assert!(projected[0].is_finite() && projected[1].is_finite());
+            }
+        }
+    }
+
+    #[test]
+    fn standard_parallels_have_unit_scale() {
+        let eccentricity_squared = eccentricity().powi(2);
+        let delta_lon = 1.0e-5_f64.to_radians();
+        for latitude in [STANDARD_PARALLEL_1, STANDARD_PARALLEL_2] {
+            let longitude = CENTRAL_MERIDIAN.to_degrees();
+            let projected_a = to_lambert(longitude, latitude.to_degrees());
+            let projected_b = to_lambert(longitude + delta_lon.to_degrees(), latitude.to_degrees());
+            let projected_distance = (projected_b[0] - projected_a[0]).hypot(projected_b[1] - projected_a[1]);
+            let prime_vertical_radius = SEMI_MAJOR_AXIS / (1.0 - eccentricity_squared * latitude.sin().powi(2)).sqrt();
+            let ellipsoidal_distance = prime_vertical_radius * latitude.cos() * delta_lon;
+            assert!((projected_distance / ellipsoidal_distance - 1.0).abs() < 1.0e-6);
+        }
+    }
+
+    /// SPW's ArcGIS geometry service (`Utilities/Geometry/GeometryServer/project`, inSR 4326, outSR 3812), 2026-11-26.
+    #[test]
+    fn lambert_matches_spw_geometry_service() {
+        let reference = [
+            ([5.779_302_1, 50.404_931_1], [750_271.613_800, 622_525.462_806]),
+            ([5.731_471_3, 50.382_266_4], [746_918.651_498, 619_940.983_966]),
+            ([2.6, 51.0], [525_850.347_484, 689_216.196_394]),
+            ([6.3, 49.6], [789_616.800_234, 533_863.849_860]),
+        ];
+        for ([lon, lat], expected) in reference {
             let [e, n] = to_lambert(lon, lat);
-            let [lon2, lat2] = from_lambert(e, n);
-            assert!((lon - lon2).abs() + (lat - lat2).abs() < 1e-9, "{lon} {lat}: {lon2} {lat2}");
+            assert!((e - expected[0]).abs() < 0.001 && (n - expected[1]).abs() < 0.001, "{lon} {lat}: {e} {n}");
         }
     }
 }

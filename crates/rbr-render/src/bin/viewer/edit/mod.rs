@@ -11,7 +11,6 @@
 pub mod backdrop;
 mod bake;
 pub mod geo;
-pub mod lambert;
 mod library;
 pub mod map;
 pub mod map_draw;

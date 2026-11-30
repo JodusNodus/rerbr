@@ -54,6 +54,9 @@
 //! Positions are map metres (`e`, `n`) in the stage's projected frame (EPSG:3812 for the Belgian stages), not route
 //! distances or stage-local metres, so an edit stays where it was put when the route, the origin or the generated objects
 //! change. Heights are not stored: the build settles every prop on its ground.
+
+pub mod lambert;
+
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
