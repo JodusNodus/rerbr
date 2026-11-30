@@ -58,6 +58,13 @@ pub struct Cover {
 }
 
 impl Cover {
+    /// Closes the sward: no gaps between tussocks and no thinner first metre off the strip, so the grass covers every
+    /// grass texel (with the ground's materials, where the verge tufts give the variation and a gap shows the bare
+    /// material as a bright island).
+    pub fn close_sward(&mut self) {
+        self.clumped = false;
+    }
+
     /// A map over the world rectangle `[xmin, ymin, xmax, ymax]`.
     pub fn new(rect: [f64; 4]) -> Cover {
         let size = [
@@ -392,8 +399,13 @@ const KEEP: f32 = 0.5;
 /// The palette's green entries (fresh, olive, yellow-green, grey-green): with the ground's grass material
 /// (`--ground-material`) their blades take its own colours instead ([`atlas_with`]).
 const GREENS: [usize; 4] = [0, 1, 2, 6];
-/// How far a dry blade leans from the material's colour to its palette straw or brown with the ground's grass material.
-const DRY_SHARE: f32 = 0.3;
+/// How far a dry blade leans from the material's colour to its palette straw or brown with the ground's grass material
+/// (0.3 drew pale blotches in the sward: piece 5.35-5.65 p90 luma 98 against the lawn's 88).
+const DRY_SHARE: f32 = 0.15;
+/// A blade's brightness with the ground's grass material: (back blades' share, its rise to the front) x (the base's,
+/// its rise to the tip by the root of the height), about 0.96 of the material on the whole (the drawn ramp 0.8-1.1 x
+/// 0.5-1.05 made the sward 16 % darker than the bare lawn beside it).
+const MATERIAL_RAMP: [f32; 4] = [0.9, 0.2, 0.75, 0.3];
 
 /// The atlas's brightness against the table above: the renderer lights the atlas's own colours as albedo (the ground it
 /// stands on is stored dark and lit up), so blades read as the measured 0.05 to 0.1 linear, not as a photo.
@@ -665,8 +677,12 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize, greens: Optio
     }
     // The blades behind first, and darker.
     blades.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+    // With the ground's materials the blades stay near the material's own colour ([`MATERIAL_RAMP`]): the drawn ramp's
+    // dark bases put the sward at 0.84 of the bare lawn beside it.
+    let [depth_lo, depth_span, base, rise] =
+        if greens.is_some_and(|g| !g.is_empty()) { MATERIAL_RAMP } else { [0.8, 0.3, 0.5, 0.55] };
     let fresh = |rgb: [f32; 3], depth: f32, t: f32| {
-        let tone = TONE * (0.8 + 0.3 * depth) * (0.5 + 0.55 * t.sqrt());
+        let tone = TONE * (depth_lo + depth_span * depth) * (base + rise * t.sqrt());
         rgb.map(|v| (v * tone).clamp(0., 255.))
     };
     let straw = PALETTE[3].map(|v| v * TONE);

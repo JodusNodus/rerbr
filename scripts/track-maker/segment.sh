@@ -29,7 +29,7 @@
 #    frame from alignment-dl.json, so the sheets match the full-stage sweep's sheets at the same s.
 # 3. beside each sheet: dNNNNN.json (camera pose, s, route metre, the projected shapes) and dNNNNN-labels.png, the render with the
 #    generated buildings' footprints and ids, the edits' entries with their index and the generated trees within 60 m;
-#    objects.json (the build's buildings and trees, for `locate --what`); --no-labels skips this step (look work; it
+#    objects.json lands in the built piece's folder (the editor's map and `locate --what` read it there); --no-labels skips this step (look work; it
 #    can take longer than the build);
 # --preview leaves out the far woods and the bank props (drawn only), for a quicker try of something else; the sheets then lack them.
 #
@@ -101,12 +101,13 @@ if [[ $PREVIEW == 1 ]]; then  # a quick try: no far woods, no bank props (drawn 
     kept=(); for f in "${FLAGS[@]}"; do [[ $f == --far-trees || $f == --bank-props ]] || kept+=("$f"); done; FLAGS=("${kept[@]}")
 fi
 t0=$(date +%s)
-"$BIN" build "${FLAGS[@]}" --name "$NAME" --objects "$OUT/objects.json" ${RBR_BUILD_ARGS:-} "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
+STAGE=$TRACKS/$NAME
+# The placement dump lands in the built piece's folder, where the editor's map and `labels --objects` read it.
+"$BIN" build "${FLAGS[@]}" --name "$NAME" --objects "$STAGE/objects.json" ${RBR_BUILD_ARGS:-} "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
     { tail -20 "$LOG" >&2; echo "segment.sh: the build failed (log $LOG)" >&2; exit 1; }
 t1=$(date +%s)
 
 # The piece's driveline s 0 on the full stage's driveline (informational; the sheets stay in full s throughout).
-STAGE=$TRACKS/$NAME
 OFFSET=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['s_offset'])" "$STAGE/tm-build.json")
 
 # The alignment in driveline s (the sweep's file). alignment.json holds route metres and would put the
@@ -139,7 +140,7 @@ LIDAR_ARG=(); [[ $LIDAR == 1 ]] && LIDAR_ARG=(--lidar "$LIDAR_DIR")
 LABEL_AT=$AT; [[ $LABELS == 1 ]] || LABEL_AT=""
 for s in $LABEL_AT; do
     printf -v d '%05d' "$(python3 -I -c "print(round(float('$s')))")"
-    "$BIN" labels --stage "$STAGE" --s "$s" --out "$OUT/d$d.json" --objects "$OUT/objects.json" --route "$ROUTE" \
+    "$BIN" labels --stage "$STAGE" --s "$s" --out "$OUT/d$d.json" --objects "$STAGE/objects.json" --route "$ROUTE" \
         "${LIDAR_ARG[@]}" "${EDIT_ARGS[@]}" || continue
     python3 -I "$ROOT/scripts/track-maker/label-sheet.py" "$OUT/work/r$d+0.png" "$OUT/d$d.json" "$OUT/d$d-labels.png"
 done

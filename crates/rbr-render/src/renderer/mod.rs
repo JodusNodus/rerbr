@@ -113,6 +113,10 @@ pub struct Renderer {
     cabin_mask: Option<crate::particles::cabin::CabinMask>,
     /// The camera is outside the car ([`Renderer::set_outside_view`]).
     outside_view: bool,
+    /// The orthographic shot's eye and forward while its frame is drawn; only
+    /// [`Renderer::render_offscreen_ortho`] sets it. Eye-derived systems read [`Renderer::camera`] instead of the
+    /// view-projection's camera, so an exact orthographic projection keeps working.
+    pub(super) ortho: Option<(Vec3, Vec3)>,
     /// The sky gradient, drawn first ([`Atmosphere::zenith`] overhead, the fog colour at the horizon).
     sky: wgpu::RenderPipeline,
     /// The size the frame is drawn at, and the size of the target the post pass writes

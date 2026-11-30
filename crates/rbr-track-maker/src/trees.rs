@@ -73,6 +73,27 @@ pub struct TreePlacement {
     pub fill: bool,
     /// A hand-placed ground cover shrub (the edits' `cover`): drawn in the look of its kind, low and dense.
     pub cover: Cover,
+    /// Where the placement came from (the map's `objects.json` dump records it per plant).
+    pub source: Source,
+}
+
+/// Where a [`TreePlacement`] came from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    /// The LiDAR's vegetation returns (`trees::place`, `shrubs::detect`).
+    #[default]
+    Lidar,
+    /// Seeded under the woods' crowns (`understorey::fill`).
+    Understorey,
+    /// Stood along a hedge: an OSM hedge way (`barriers::fill_hedges`) or an edits `hedges` entry
+    /// (`edits::apply_trees`; there the shrub stands on that entry's line, spaced by its `trimmed`).
+    Hedge,
+    /// An edits `tree_adds` entry (`edits::apply_trees`).
+    Added,
+    /// Seeded inside an edits `covers` entry (`cover::seed`; [`Cover`] names its kind).
+    Cover,
+    /// The yellow and green stands' mid layer (`stands::understorey`), drawn only.
+    Scatter,
 }
 
 /// The look of a ground cover shrub; `None` for every shrub that is not one.
@@ -476,7 +497,17 @@ pub fn detect_with_canopy(
                 (u >= 0 && v >= 0 && (u as usize) < nx && (v as usize) < ny).then(|| raw[v as usize * nx + u as usize])
             })
             .fold(chm[t], f32::max);
-        out.push(TreePlacement { e, n, ground_z: g, height: f64::from(peak), crown_radius: radius, kind, fill: false, cover: Default::default() });
+        out.push(TreePlacement {
+            e,
+            n,
+            ground_z: g,
+            height: f64::from(peak),
+            crown_radius: radius,
+            kind,
+            fill: false,
+            cover: Default::default(),
+            source: Source::Lidar,
+        });
     }
     // Fill: where the canopy is closed but no crown reaches (the crowns are discs, the regions are not, and a tree under
     // taller ones has no top of its own), a tree of the canopy's height there, tallest first, spaced by its crown.
@@ -499,7 +530,17 @@ pub fn detect_with_canopy(
             _ => (FILL_BROADLEAF * h).clamp(2., 4.),
         };
         cover(&mut covered, e, n, radius * FILL_SPACING);
-        out.push(TreePlacement { e, n, ground_z: g, height: h, crown_radius: radius, kind, fill: true, cover: Default::default() });
+        out.push(TreePlacement {
+            e,
+            n,
+            ground_z: g,
+            height: h,
+            crown_radius: radius,
+            kind,
+            fill: true,
+            cover: Default::default(),
+            source: Source::Lidar,
+        });
     }
     (out, Some(Canopy { grid, chm }))
 }
@@ -834,6 +875,7 @@ mod tests {
             kind: Kind::Conifer,
             fill: false,
             cover: Default::default(),
+            source: Source::Lidar,
         };
         let line = [[0., 0.], [100., 0.]];
         let kept = off_road(vec![tree(50., 0.), tree(50., 5.), tree(50., 5.6), tree(150., 0.)], &line, 4.5);

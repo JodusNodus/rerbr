@@ -3,7 +3,7 @@
 //! stand with a mix (the manifest's `"stand"` tag), a leaf-state weighting and a larch roll. Only which entry a tree takes
 //! follows the field; positions are the placements'.
 
-use crate::trees::{Kind, TreePlacement};
+use crate::trees::{Kind, Source, TreePlacement};
 use crate::treeset::hash;
 
 /// Cell of a stand's seed (metres): stands come out 30-80 m across.
@@ -146,6 +146,7 @@ pub fn understorey(
                 kind: Kind::Shrub,
                 fill: true,
                 cover: Default::default(),
+                source: Source::Scatter,
             });
         }
     }

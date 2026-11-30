@@ -254,7 +254,7 @@ impl Renderer {
         pass.set_pipeline(&motion.pipeline);
         pass.set_bind_group(0, &self.shadow_frame, &[]);
         pass.set_bind_group(1, &motion.group, &[]);
-        let eye = crate::camera::eye(view_projection);
+        let (eye, forward) = self.camera(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         let mut bound = None;
         for (index, mesh) in self.meshes.iter().enumerate() {
@@ -262,7 +262,7 @@ impl Renderer {
                 continue;
             }
             let Some((center, half_extent)) = mesh.bounds else { continue };
-            if !frustum.intersects_box(center, half_extent) || mesh.cell_hidden(view_projection) {
+            if !frustum.intersects_box(center, half_extent) || mesh.cell_hidden(eye, forward) {
                 continue;
             }
             let distance = center.distance(eye);

@@ -2,6 +2,7 @@
 
 use super::geo::{self, along};
 use super::library::corners;
+use super::map::Layer;
 use super::state::{classes, name, Item};
 use super::{bake, Editor, Tool};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke};
@@ -23,7 +24,7 @@ const TRIM: Color32 = Color32::from_rgb(190, 220, 90);
 const FRONT: Color32 = Color32::from_rgb(60, 200, 255);
 const MISSING: Color32 = Color32::from_rgb(150, 150, 150);
 /// The controls, one line for the panel.
-const HELP: &str = "WASD fly, Space/C up/down, Shift fast, right-drag look. Click: tool. Q/E turn 15°, Del delete, Ctrl+D duplicate, Ctrl+Z/Y undo/redo, Ctrl+S save, Tab hides this panel.";
+const HELP: &str = "WASD fly, Space/C up/down, Shift fast, right-drag look. Click: tool. Q/E turn 15°, Del delete, Ctrl+D duplicate, Ctrl+Z/Y undo/redo, Ctrl+S save, Tab hides this panel. M toggles the top-down map: drag pans, wheel zooms, double-click flies the camera there.";
 
 fn plate_colour(plate: Plate) -> Color32 {
     match plate {
@@ -157,6 +158,20 @@ impl Editor {
     /// Paints the panel and the overlay for the frame (the window's and the screenshot's `--edit`).
     pub fn paint(&mut self, ctx: &egui::Context) {
         self.scale = ctx.pixels_per_point();
+        // The map mode's render under everything (the panel and the overlay go over it).
+        if self.map_mode() {
+            if let Some(handle) = self.map_texture(ctx) {
+                let painter =
+                    ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::unique("edit map")));
+                let rect = ctx.content_rect();
+                painter.image(
+                    handle.id(),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            }
+        }
         // A panel in a root ui of its own layer, over the overlay's: an area would hide itself for its first, sizing pass, and a
         // screenshot draws one pass only.
         let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("edit panel layer"));
@@ -175,6 +190,44 @@ impl Editor {
         self.overlay(&painter);
     }
 
+    /// The map mode's panel: the cursor's readout (e, n, s, lateral, nearest object) and the layer toggles.
+    fn map_panel(&mut self, ui: &mut egui::Ui) {
+        match self.map_readout() {
+            Some(cursor) => {
+                let (s, lateral) = cursor
+                    .road
+                    .map(|(s, l)| (format!("{s:.0}"), format!("{l:+.1}")))
+                    .unwrap_or(("-".into(), "-".into()));
+                ui.monospace(format!("map e {:.1}  n {:.1}  s {s}  lat {lateral}", cursor.e, cursor.n));
+                match cursor.near {
+                    Some((label, d)) => {
+                        ui.monospace(format!("near {label} {d:.1} m"));
+                    }
+                    None => {
+                        ui.monospace("near -");
+                    }
+                };
+            }
+            None => {
+                ui.monospace("map cursor -");
+            }
+        };
+        ui.horizontal_wrapped(|ui| {
+            for layer in Layer::all() {
+                if layer == Layer::Edits {
+                    continue;
+                }
+                let mut on = self.map_layers.contains(&layer);
+                if ui.checkbox(&mut on, layer.name()).changed() {
+                    self.map_layers.retain(|&l| l != layer);
+                    if on {
+                        self.map_layers.push(layer);
+                    }
+                }
+            }
+        });
+    }
+
     fn panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("Edit stage");
         let [e0, n0] = self.frame.origin;
@@ -184,6 +237,12 @@ impl Editor {
             Some((e, n)) => ui.monospace(format!("cursor e {e:.1}  n {n:.1}")),
             None => ui.monospace("cursor -"),
         };
+        if ui.selectable_label(self.map_mode(), "Map (M)").clicked() {
+            self.toggle_map();
+        }
+        if self.map_mode() {
+            self.map_panel(ui);
+        }
         ui.horizontal(|ui| {
             for (tool, label) in [
                 (Tool::Select, "Select"),
@@ -501,18 +560,25 @@ impl Editor {
     /// The edits over the 3D view, then the ghost of what a click would place.
     fn overlay(&mut self, painter: &Painter) {
         let Some(view) = self.view else { return };
-        let items: Vec<Item> = self.doc.items().collect();
+        // In plan the baked vectors already show every item: only the selection, the draft and the cursor's ghost.
+        let in_map = self.map.is_some();
+        let items: Vec<Item> = if in_map { self.selected.into_iter().collect() } else { self.doc.items().collect() };
         for item in items {
             let selected = self.selected == Some(item);
             let Some(at) = self.anchor(item) else { continue };
-            if at.distance(view.eye) > FAR {
+            if !in_map && at.distance(view.eye) > FAR {
                 continue;
             }
             match item {
                 Item::Prop(i) => {
                     let prop = self.doc.edits.props[i].clone();
-                    let style = Style { colour: if selected { SELECTED } else { Color32::WHITE }, labelled: selected };
-                    self.draw_prop(painter, &prop.kind, at, prop.yaw, style);
+                    if in_map {
+                        self.draw_dot(painter, (prop.e, prop.n), SELECTED, name(&prop.kind));
+                    } else {
+                        let style =
+                            Style { colour: if selected { SELECTED } else { Color32::WHITE }, labelled: selected };
+                        self.draw_prop(painter, &prop.kind, at, prop.yaw, style);
+                    }
                 }
                 Item::Remove(i) => {
                     let disc = self.doc.edits.remove[i].clone();
@@ -549,10 +615,15 @@ impl Editor {
         let Some(hit) = self.hover.filter(|_| self.pointer.is_some()) else { return };
         match self.tool {
             Tool::Prop => {
-                let yaw = geo::heading(hit, view.eye) + self.yaw_offset;
                 let Some(kind) = self.pending() else { return };
-                let style = Style { colour: Color32::from_white_alpha(120), labelled: true };
-                self.draw_prop(painter, &kind, hit, yaw, style);
+                if in_map {
+                    let (e, n) = self.frame.map_of(hit);
+                    self.draw_dot(painter, (e, n), Color32::from_white_alpha(120), name(&kind));
+                } else {
+                    let yaw = geo::heading(hit, view.eye) + self.yaw_offset;
+                    let style = Style { colour: Color32::from_white_alpha(120), labelled: true };
+                    self.draw_prop(painter, &kind, hit, yaw, style);
+                }
             }
             Tool::Disc => {
                 let (e, n) = self.frame.map_of(hit);
@@ -591,7 +662,7 @@ impl Editor {
         let p = Vec3::new(x, self.ground_y(e, n) + 0.3, z);
         if let Some((at, _)) = self.screen(p) {
             painter.circle_filled(at, 4.0, colour);
-            if self.view.is_some_and(|v| p.distance(v.eye) < LABELLED * 2.0) {
+            if self.map.is_some() || self.view.is_some_and(|v| p.distance(v.eye) < LABELLED * 2.0) {
                 painter.text(at + egui::vec2(6.0, -4.0), Align2::LEFT_BOTTOM, text, FontId::proportional(11.0), colour);
             }
         }
@@ -698,6 +769,13 @@ impl Editor {
     }
 
     fn screen(&self, p: Vec3) -> Option<(Pos2, f32)> {
+        if let Some(map) = &self.map {
+            // In plan the height does not matter: the map pixel of the ground under the point.
+            let (e, n) = self.frame.map_of(p);
+            let [x, y] = map.pixel(e, n);
+            let s = self.scale.max(f32::EPSILON);
+            return Some((Pos2::new(x as f32 / s, y as f32 / s), 1.0));
+        }
         let view = self.view?;
         let (at, depth) = geo::project(view.view_projection, view.size, p)?;
         (depth < FAR * 1.5).then(|| (Pos2::new(at.x, at.y), depth))

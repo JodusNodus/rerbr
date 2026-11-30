@@ -416,22 +416,32 @@ impl App {
             (false, std::cmp::Ordering::Equal) => (&view, None),
         };
         let (target_view, at) = target(centre);
-        let frame_view = FrameView { views: &views, index: centre, first: true, at };
-        running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
+        // Map mode shows the top-down render, not the 3D scene: its image is drawn for the overlay below.
+        let map_mode = self.edit.as_ref().is_some_and(|edit| edit.map_mode());
+        if map_mode {
+            if let Some(edit) = &mut self.edit {
+                edit.render_map_image(&mut running.renderer, running.config.format);
+            }
+        } else {
+            let frame_view = FrameView { views: &views, index: centre, first: true, at };
+            running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
+        }
         span.next("submit");
         running.gpu.queue.submit([encoder.finish()]);
-        for index in triple::order(views.len()).skip(1) {
-            span.next("render");
-            // Each view's particles face it.
-            if let Some(drawn) = &self.scene.particles {
-                drawn.view(&mut running.renderer, views[index].0);
+        if !map_mode {
+            for index in triple::order(views.len()).skip(1) {
+                span.next("render");
+                // Each view's particles face it.
+                if let Some(drawn) = &self.scene.particles {
+                    drawn.view(&mut running.renderer, views[index].0);
+                }
+                let (target_view, at) = target(index);
+                let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
+                let frame_view = FrameView { views: &views, index, first: false, at };
+                running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
+                span.next("submit");
+                running.gpu.queue.submit([encoder.finish()]);
             }
-            let (target_view, at) = target(index);
-            let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
-            let frame_view = FrameView { views: &views, index, first: false, at };
-            running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
-            span.next("submit");
-            running.gpu.queue.submit([encoder.finish()]);
         }
         span.next("HUD");
         // Over every view: a curved panel's HUD spans its segments.

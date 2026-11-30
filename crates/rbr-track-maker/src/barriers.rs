@@ -4,7 +4,8 @@
 //!   the shrubs they replace (the hedge-like returns on them), else [`WALL`] / [`RETAINING`] / [`CITY`] metres.
 //! - Fences are thin posts every [`FENCE_STEP`] m and two wires; guard rails are posts every 4 m and a W-beam at 0.55-0.85 m.
 //! - Hedges are not drawn: shrubs are filled along them where the LiDAR's have gaps.
-//! - Anything within [`CLEARANCE`] m of the paved strip is moved out of it (up to [`SNAP`] m in) or left out; walls and guard rails within
+//! - Walls and rails within [`CLEARANCE`] m of the paved strip are moved out of it (up to [`SNAP`] m in) or left out, fence
+//!   posts within [`FENCE_OFF`] m left out (the wires break there); walls and guard rails within
 //!   [`COLLIDE_REACH`] m of the driveline collide; posts and wires never.
 use crate::deck::{quad, P};
 use crate::lines::tube;
@@ -20,6 +21,8 @@ pub use crate::lines::COLLIDE_REACH;
 pub const CLEARANCE: f64 = 0.3;
 /// ... and one mapped up to this far (m) inside the strip is moved out to it.
 const SNAP: f64 = 2.;
+/// A fence post stands at least this far (m) outside the paved strip, where its way puts it; nearer it is left out.
+const FENCE_OFF: f64 = 0.5;
 /// Default heights (m) when neither OSM nor the shrubs say.
 const WALL: f64 = 1.2;
 const RETAINING: f64 = 1.5;
@@ -440,6 +443,7 @@ pub fn fill_hedges(
                 kind: Kind::Shrub,
                 fill: false,
                 cover: Default::default(),
+                source: crate::trees::Source::Hedge,
             });
             grid.entry((cell(p[0]), cell(p[1]))).or_default().push(p);
             added += 1;
@@ -736,7 +740,13 @@ pub fn build(
         let points: Vec<Option<P>> = stations_with(&w.line, step, jitter)
             .into_iter()
             .map(|p| {
-                let p = settle(p, clear, CLEARANCE)?;
+                // A fence post is not moved: snapped one by one, the posts on the strip stood off the line their
+                // neighbours keep and the wires zigzagged (a surveyed fence on the fitted road, s 5315-5375); the fence
+                // breaks there instead.
+                let p = match w.kind {
+                    Barrier::Fence => (clear(p[0], p[1]) >= FENCE_OFF).then_some(p)?,
+                    _ => settle(p, clear, CLEARANCE)?,
+                };
                 ground(p[0], p[1]).map(|z| [p[0], p[1], z])
             })
             .collect();
@@ -908,6 +918,7 @@ mod tests {
             kind: Kind::Shrub,
             fill: false,
             cover: Default::default(),
+            source: crate::trees::Source::Lidar,
         }
     }
 

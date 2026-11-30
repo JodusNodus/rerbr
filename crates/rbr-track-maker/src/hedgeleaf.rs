@@ -21,6 +21,9 @@ pub struct Hedge {
     pub wave: f32,
     /// How strongly lighter and darker clumps of leaf vary over the face (share of the lightness).
     pub clump: f32,
+    /// 0 for a clipped garden hedge, up to 1 for a field hedge cut once a year or let grow: thinner leaf (more bare patches
+    /// showing stems), bare twigs standing out of the tufts, and a rougher shape ([`crate::hedgebox`]).
+    pub shag: f32,
 }
 
 pub const BEECH: Hedge = Hedge {
@@ -33,39 +36,58 @@ pub const BEECH: Hedge = Hedge {
     lean: 3.2,
     wave: 0.03,
     clump: 0.24,
+    shag: 0.,
 };
 pub const PRIVET: Hedge = Hedge {
-    leaf: [21., 29., 16.],
+    leaf: [27., 38., 21.],
     tone: 0.22,
-    accent: [28., 35., 17.],
+    accent: [36., 45., 22.],
     accent_share: 0.2,
     size: 0.0065,
     stretch: 1.8,
     lean: 3.2,
     wave: 0.025,
     clump: 0.16,
+    shag: 0.,
 };
 pub const CONIFER: Hedge = Hedge {
-    leaf: [14., 21., 14.],
+    leaf: [18., 27., 18.],
     tone: 0.2,
-    accent: [20., 28., 17.],
+    accent: [26., 36., 22.],
     accent_share: 0.15,
     size: 0.009,
     stretch: 2.6,
     lean: 0.6,
     wave: 0.015,
     clump: 0.16,
+    shag: 0.,
 };
 pub const HORNBEAM: Hedge = Hedge {
-    leaf: [30., 29., 15.],
+    leaf: [34., 38., 19.],
     tone: 0.22,
-    accent: [40., 33., 15.],
+    accent: [48., 42., 20.],
     accent_share: 0.3,
     size: 0.008,
     stretch: 1.8,
     lean: 3.2,
     wave: 0.03,
     clump: 0.16,
+    shag: 0.,
+};
+
+/// A Condroz field hedge in November (hawthorn, hornbeam, hazel, some beech): olive leaf with a third of it turned brown,
+/// thin in places, bare twigs over the top.
+pub const FIELD: Hedge = Hedge {
+    leaf: [40., 41., 19.],
+    tone: 0.25,
+    accent: [50., 36., 17.],
+    accent_share: 0.25,
+    size: 0.0072,
+    stretch: 1.6,
+    lean: 3.2,
+    wave: 0.04,
+    clump: 0.3,
+    shag: 1.,
 };
 
 pub fn species(tag: &str) -> Option<Hedge> {
@@ -141,12 +163,13 @@ fn relief(out: &mut [[u8; 4]], height: &[f32], w: usize, ht: usize, layers: f32)
 
 /// Fills `out` (`big` texels square, RGBA) with card `v`'s hedge: opaque from the top line down, clear above.
 pub fn paint(out: &mut [[u8; 4]], big: usize, v: usize, h: &Hedge) {
-    paint_rect(out, big, big, v, h, true);
+    paint_rect(out, big, big, v, h, true, None);
 }
 
 /// A hedge face `w` by `h` texels (4 m by 2 m of it, say) that tiles sideways, opaque everywhere (`card` false), or a card's
-/// picture with the clear sky above the top line (`card` true, square).
-pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge, card: bool) {
+/// picture with the clear sky above the top line (`card` true, square). With `leaves` the leaves are photographed ones, each
+/// its own size (0.75-1.25 of the species') and shape.
+pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge, card: bool, leaves: Option<&Leaves>) {
     let big = w;
     let seed = v as u64 + 11;
     let bigf = w as f32;
@@ -176,7 +199,8 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     // Thin spots: patches where the upper layers of leaf are mostly missing and the dark stems show.
     let thin = |x: f32, y: f32| {
         let (u, w) = (x / bigf, y / hf);
-        ((blotch(u, w, 9, seed + 31) * 0.6 + blotch(u, w, 23, seed + 37) * 0.4 - THIN_AT) / 0.12).clamp(0., 1.)
+        ((blotch(u, w, 9, seed + 31) * 0.6 + blotch(u, w, 23, seed + 37) * 0.4 - THIN_AT + 0.1 * h.shag) / 0.12)
+            .clamp(0., 1.)
     };
     // Dark base so nothing shows through between leaves.
     for y in 0..ht {
@@ -213,7 +237,8 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             let accent = unit(seed * 7919 + id, 6) < h.accent_share;
             let base = if accent { h.accent } else { h.leaf };
             let own = 1. + h.tone * (unit(seed * 7919 + id, 7) - 0.5) * 2.;
-            let reach = a.ceil() as i32 + 1;
+            let (photo, la, lb) = pick_leaf(leaves, seed * 7919 + id, a, b);
+            let reach = la.max(lb).ceil() as i32 + 1;
             for dy in -reach..=reach {
                 for dx in -reach..=reach {
                     let (px, py) = (cx + dx as f32, cy + dy as f32);
@@ -223,18 +248,11 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
                     }
                     let x = (px as i64).rem_euclid(big as i64) as usize;
                     let (lx, ly) = (dx as f32 * cos + dy as f32 * sin, -(dx as f32) * sin + dy as f32 * cos);
-                    let r = (lx / a) * (lx / a) + (ly / b) * (ly / b);
-                    if r > 1. || (card && (y as f32) < top(px) - a * 0.6) {
+                    if card && (y as f32) < top(px) - a * 0.6 {
                         continue;
                     }
-                    // Lit on one side of the leaf, dark at its rim and along its midrib.
-                    let across = ly / b;
-                    let k = light
-                        * own
-                        * shade(x, y as usize)
-                        * (1.08 - 0.22 * r - 0.1 * across)
-                        * if across.abs() < 0.12 { 0.85 } else { 1. };
-                    paint_px(out, x, y as usize, base, k);
+                    let Some((rgb, r)) = leaf_at(photo, base, lx, ly, la, lb) else { continue };
+                    paint_px(out, x, y as usize, rgb, light * own * shade(x, y as usize));
                     // A leaf is a shallow dome standing out of the layer under it.
                     height[y as usize * w + x] = layer as f32 + 0.8 * (1. - r) + 0.2;
                 }
@@ -242,7 +260,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
         }
         // Twigs in the thin spots, between the layers: dark wood the leaves above partly cover.
         if layer == 1 {
-            for i in 0..90u64 {
+            for i in 0..(90. * (1. + 2. * h.shag)) as u64 {
                 let (sx, sy) = (unit(seed, 500 + i) * bigf, unit(seed, 600 + i) * hf);
                 if thin(sx, sy) < 0.5 {
                     continue;
@@ -283,12 +301,14 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
 
 /// Texels a fringe cell is across: the cell holds a leafy tuft 0.5 m wide and tall (512 texels a metre, as the face).
 pub const CELL: usize = 256;
+/// A rough hedge's ([`Hedge::shag`] over 0) sheet cells from this one on are bare twig crowns, not leafy tufts.
+pub const CROWN_FROM: usize = 8;
 
 /// A sheet of leafy tufts (`w` x `ht` texels, `CELL` squares, a leaf's size and colours the face's): each cell is a clump
 /// of leaves with a ragged top and sides, dense at the foot (which the hedge's face takes over) and clear around it, a few
 /// sprigs standing out. Alpha 255 where there is leaf, 0 elsewhere (the colour under it the dark base, so a mip blends
 /// to no halo). Quads of this sheet stand out of a hedge's top and faces and make its outline.
-pub fn paint_fringe(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge) {
+pub fn paint_fringe(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge, leaves: Option<&Leaves>) {
     let seed = v as u64 + 101;
     let c = CELL as f32;
     let a = (h.size * 2048.).max(2.);
@@ -303,6 +323,10 @@ pub fn paint_fringe(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedg
     for cell in 0..cells {
         let (ox, oy) = ((cell % (w / CELL)) * CELL, (cell / (w / CELL)) * CELL);
         let id = seed * 977 + cell as u64;
+        if h.shag > 0. && cell >= CROWN_FROM {
+            crown(out, &mut height, w, (ox, oy), id, h, leaves);
+            continue;
+        }
         // The ragged top line: 3 sine lobes of 30-90 texels, and the sides pulled in by a bell.
         let lobes: Vec<(f32, f32, f32)> = (0..4)
             .map(|i| {
@@ -359,31 +383,33 @@ pub fn paint_fringe(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedg
                 let own = 1. + h.tone * (unit(lid, 5) - 0.5) * 2.;
                 let light = (0.7 + 0.08 * layer as f32) * (1.12 - 0.3 * cy / c);
                 let (sin, cos) = angle.sin_cos();
-                let reach = a.ceil() as i32 + 1;
+                let (photo, la, lb) = pick_leaf(leaves, lid, a, b);
+                let reach = la.max(lb).ceil() as i32 + 1;
                 for dy in -reach..=reach {
                     for dx in -reach..=reach {
                         let (lx, ly) = (dx as f32 * cos + dy as f32 * sin, -(dx as f32) * sin + dy as f32 * cos);
-                        let r = (lx / a) * (lx / a) + (ly / b) * (ly / b);
-                        if r > 1. {
-                            continue;
-                        }
-                        let across = ly / b;
-                        let k = light
-                            * own
-                            * (1.08 - 0.22 * r - 0.1 * across)
-                            * if across.abs() < 0.12 { 0.85 } else { 1. };
+                        let Some((rgb, r)) = leaf_at(photo, base, lx, ly, la, lb) else { continue };
                         put(
                             out,
                             &mut height,
                             (cx + dx as f32) as i64,
                             (cy + dy as f32) as i64,
-                            base,
-                            k,
+                            rgb,
+                            light * own,
                             layer as f32 + 0.8 * (1. - r) + 0.2,
                         );
                     }
                 }
             }
+        }
+        // A field hedge's bare twigs: forking, dark, out of the tuft's top and sides past its outline.
+        let twigs = (9. * h.shag) as u64;
+        for i in 0..twigs {
+            let sx = c * (0.1 + 0.8 * unit(id, 200 + i));
+            let sy = top(sx) * c + c * 0.12;
+            let ang = -std::f32::consts::FRAC_PI_2 + (sx / c - 0.5) * 1.1 + (unit(id, 210 + i) - 0.5) * 0.8;
+            let len = c * (0.16 + 0.2 * unit(id, 220 + i));
+            fork(out, &mut height, &put, [sx, sy], ang, len, 3, 2, id * 53 + i, &mut Vec::new());
         }
         // Sprigs standing out of the top: a thin stem and 2-4 leaves along it.
         for i in 0..7u64 {
@@ -408,20 +434,26 @@ pub fn paint_fringe(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedg
                 let (lx, ly) = (sx + cos * len * f, sy + sin * len * f);
                 let la = ang + (if j % 2 == 0 { 0.9 } else { -0.9 });
                 let (ls, lc) = la.sin_cos();
-                for dy in -(a as i32)..=(a as i32) {
-                    for dx in -(a as i32)..=(a as i32) {
+                let (photo, sa, sb) = pick_leaf(leaves, id * 31 + i * 3 + j, a * 0.8, b * 0.8);
+                let reach = sa.max(sb).ceil() as i32 + 1;
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
                         let (px, py) = (dx as f32 * lc + dy as f32 * ls, -(dx as f32) * ls + dy as f32 * lc);
-                        let r = (px / (a * 0.8)).powi(2) + (py / (b * 0.8)).powi(2);
-                        if r <= 1. {
-                            put(
-                                out,
-                                &mut height,
-                                (lx + dx as f32) as i64,
-                                (ly + dy as f32) as i64,
-                                h.accent,
-                                0.95 * (1.1 - 0.2 * r),
-                                2.5,
-                            );
+                        if photo.is_none() {
+                            let r = (px / (a * 0.8)).powi(2) + (py / (b * 0.8)).powi(2);
+                            if r <= 1. {
+                                put(
+                                    out,
+                                    &mut height,
+                                    (lx + dx as f32) as i64,
+                                    (ly + dy as f32) as i64,
+                                    h.accent,
+                                    0.95 * (1.1 - 0.2 * r),
+                                    2.5,
+                                );
+                            }
+                        } else if let Some((rgb, _)) = leaf_at(photo, h.accent, px, py, sa, sb) {
+                            put(out, &mut height, (lx + dx as f32) as i64, (ly + dy as f32) as i64, rgb, 0.95, 2.5);
                         }
                     }
                 }
@@ -429,4 +461,385 @@ pub fn paint_fringe(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedg
         }
     }
     relief(out, &height, w, ht, 4.);
+}
+
+/// One photographed leaf cut out of a scan sheet (ambientCG `LeafSet*`, CC0): its texels (colour 0..255 and alpha 0..1) at a
+/// quarter of the scan, where it stands, its long axis and its half length and half width along and across that axis
+/// (texels), and its mean colour.
+pub struct Sprite {
+    w: usize,
+    h: usize,
+    texels: Vec<[f32; 4]>,
+    centre: [f32; 2],
+    axis: f32,
+    half: [f32; 2],
+    mean: [f32; 3],
+}
+
+impl Sprite {
+    /// The leaf's colour and alpha at `along`, `across` (-1..1 over its half length and half width), bilinear; `None` off it.
+    fn sample(&self, along: f32, across: f32) -> Option<([f32; 3], f32)> {
+        let (s, c) = self.axis.sin_cos();
+        let (u, v) = (along * self.half[0], across * self.half[1]);
+        let x = self.centre[0] + u * c - v * s - 0.5;
+        let y = self.centre[1] + u * s + v * c - 0.5;
+        if x < 0. || y < 0. || x >= (self.w - 1) as f32 || y >= (self.h - 1) as f32 {
+            return None;
+        }
+        let (ix, iy) = (x as usize, y as usize);
+        let (fx, fy) = (x - ix as f32, y - iy as f32);
+        let t = |dx: usize, dy: usize| self.texels[(iy + dy) * self.w + ix + dx];
+        let mut out = [0f32; 4];
+        for (k, o) in out.iter_mut().enumerate() {
+            let top = t(0, 0)[k] * (1. - fx) + t(1, 0)[k] * fx;
+            let bottom = t(0, 1)[k] * (1. - fx) + t(1, 1)[k] * fx;
+            *o = top * (1. - fy) + bottom * fy;
+        }
+        Some(([out[0], out[1], out[2]], out[3]))
+    }
+}
+
+/// A species' photographed leaves and how much of their own colour they keep (0: the species' colour with the photo's
+/// light and dark, veins and edges; 1: the photo's colour at the species' lightness).
+pub struct Leaves {
+    pub sprites: Vec<Sprite>,
+    pub own: f32,
+}
+
+/// Scan pixels are averaged over squares of this side before the leaves are cut out (a 2K sheet's leaf, 300-700 texels, comes
+/// out 75-175: still far above the 16-40 texels a leaf takes on the hedge's picture).
+const SCAN_STEP: usize = 4;
+/// A cut-out leaf has at least this many texels (at the reduced scale) and fills at least this share of its ellipse; thin
+/// arcs and specks (the scan rig's rings, dust) are not leaves.
+const LEAF_MIN_AREA: usize = 150;
+const LEAF_MIN_FILL: f32 = 0.45;
+
+impl Leaves {
+    /// The leaves of the scan sheets `sets` (folders `.../LeafSetNNN` holding `LeafSetNNN_2K-PNG_Color.png` and
+    /// `_Opacity.png`).
+    pub fn load(sets: &[std::path::PathBuf], own: f32) -> Result<Self, String> {
+        let mut sprites = Vec::new();
+        for dir in sets {
+            let name = dir.file_name().and_then(|n| n.to_str()).ok_or_else(|| format!("{}: no name", dir.display()))?;
+            let colour = dir.join(format!("{name}_2K-PNG_Color.png"));
+            let bytes = std::fs::read(&colour).map_err(|e| format!("{}: {e}", colour.display()))?;
+            let (w, h, rgba) = rbr_btb_writer::textures::decode(&bytes)
+                .ok_or_else(|| format!("{}: not a picture", colour.display()))?;
+            let (aw, ah, alpha) = crate::gltf::decode_alpha(&dir.join(format!("{name}_2K-PNG_Opacity.png")))?;
+            if (aw, ah) != (w, h) {
+                return Err(format!("{name}: colour and opacity differ in size"));
+            }
+            sprites.extend(cut_leaves(w as usize, h as usize, &rgba, &alpha));
+        }
+        if sprites.is_empty() {
+            return Err("leaves: no leaf found in the scans".into());
+        }
+        Ok(Self { sprites, own })
+    }
+}
+
+/// The leaves of one scan sheet (`rgba` colour, `alpha` opacity in its fourth channel), each a [`Sprite`].
+fn cut_leaves(w: usize, h: usize, rgba: &[u8], alpha: &[u8]) -> Vec<Sprite> {
+    let (sw, sh) = (w / SCAN_STEP, h / SCAN_STEP);
+    // Premultiplied box average.
+    let mut small = vec![[0f32; 4]; sw * sh];
+    for (i, t) in small.iter_mut().enumerate() {
+        let (x0, y0) = ((i % sw) * SCAN_STEP, (i / sw) * SCAN_STEP);
+        for y in y0..y0 + SCAN_STEP {
+            for x in x0..x0 + SCAN_STEP {
+                let at = (y * w + x) * 4;
+                let a = f32::from(alpha[at + 3]) / 255.;
+                (0..3).for_each(|k| t[k] += f32::from(rgba[at + k]) * a);
+                t[3] += a;
+            }
+        }
+        let n = (SCAN_STEP * SCAN_STEP) as f32;
+        if t[3] > 0. {
+            (0..3).for_each(|k| t[k] /= t[3]);
+        }
+        t[3] /= n;
+    }
+    let mut seen = vec![false; sw * sh];
+    let mut out = Vec::new();
+    for start in 0..sw * sh {
+        if seen[start] || small[start][3] < 0.5 {
+            continue;
+        }
+        // The leaf: texels over half opaque joined to it (4-neighbours).
+        let mut stack = vec![start];
+        let mut members = Vec::new();
+        seen[start] = true;
+        while let Some(i) = stack.pop() {
+            members.push(i);
+            let (x, y) = (i % sw, i / sw);
+            let mut push = |j: usize| {
+                if !seen[j] && small[j][3] >= 0.5 {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            };
+            if x > 0 {
+                push(i - 1);
+            }
+            if x + 1 < sw {
+                push(i + 1);
+            }
+            if y > 0 {
+                push(i - sw);
+            }
+            if y + 1 < sh {
+                push(i + sw);
+            }
+        }
+        if members.len() < LEAF_MIN_AREA {
+            continue;
+        }
+        let n = members.len() as f32;
+        let pos = |i: usize| ((i % sw) as f32 + 0.5, (i / sw) as f32 + 0.5);
+        let (mx, my) = members.iter().fold((0., 0.), |s, &i| (s.0 + pos(i).0 / n, s.1 + pos(i).1 / n));
+        let (mut cxx, mut cyy, mut cxy) = (0f32, 0f32, 0f32);
+        for &i in &members {
+            let (dx, dy) = (pos(i).0 - mx, pos(i).1 - my);
+            cxx += dx * dx;
+            cyy += dy * dy;
+            cxy += dx * dy;
+        }
+        let axis = 0.5 * (2. * cxy).atan2(cxx - cyy);
+        let (s, c) = axis.sin_cos();
+        let mut half = [0f32; 2];
+        for &i in &members {
+            let (dx, dy) = (pos(i).0 - mx, pos(i).1 - my);
+            half[0] = half[0].max((dx * c + dy * s).abs());
+            half[1] = half[1].max((-dx * s + dy * c).abs());
+        }
+        let fill = n / (std::f32::consts::PI * half[0] * half[1]).max(1.);
+        if fill < LEAF_MIN_FILL || half[0] > 6. * half[1] {
+            continue;
+        }
+        // The crop: the members' box and a texel round it, so the bilinear edge fades.
+        let (x0, x1) = members.iter().fold((sw, 0), |b, &i| (b.0.min(i % sw), b.1.max(i % sw)));
+        let (y0, y1) = members.iter().fold((sh, 0), |b, &i| (b.0.min(i / sw), b.1.max(i / sw)));
+        let (x0, y0, x1, y1) = (x0.saturating_sub(1), y0.saturating_sub(1), (x1 + 2).min(sw), (y1 + 2).min(sh));
+        let (cw, ch) = (x1 - x0, y1 - y0);
+        let mut texels = vec![[0f32; 4]; cw * ch];
+        let member: std::collections::HashSet<usize> = members.iter().copied().collect();
+        let (mut mean, mut weight) = ([0f32; 3], 0f32);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let i = y * sw + x;
+                // Only this leaf's texels: a neighbour's edge in the box stays clear.
+                let mut t = small[i];
+                let edge = !member.contains(&i)
+                    && [i.wrapping_sub(1), i + 1, i.wrapping_sub(sw), i + sw].iter().all(|j| !member.contains(j));
+                if edge {
+                    t[3] = 0.;
+                }
+                if t[3] > 0.5 {
+                    (0..3).for_each(|k| mean[k] += t[k]);
+                    weight += 1.;
+                }
+                texels[(y - y0) * cw + x - x0] = t;
+            }
+        }
+        out.push(Sprite {
+            w: cw,
+            h: ch,
+            texels,
+            centre: [mx - x0 as f32, my - y0 as f32],
+            axis,
+            half,
+            mean: mean.map(|m| m / weight.max(1.)),
+        });
+    }
+    out
+}
+
+/// Rec. 709 luma.
+fn luma(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// The colour a leaf of `base` gives the texel at `lx`, `ly` of its own frame (`lx` along it, `a` and `b` its half length and
+/// width), and how far out from its middle the texel is (0..1, for the leaf's dome); `None` off the leaf. Drawn: an ellipse lit
+/// on one side, dark at its rim and midrib. Photographed: the sprite's texel, its colour as [`Leaves::own`] says.
+fn leaf_at(
+    photo: Option<(&Sprite, f32, f32)>,
+    base: [f32; 3],
+    lx: f32,
+    ly: f32,
+    a: f32,
+    b: f32,
+) -> Option<([f32; 3], f32)> {
+    let r = (lx / a) * (lx / a) + (ly / b) * (ly / b);
+    let Some((sprite, own, facing)) = photo else {
+        if r > 1. {
+            return None;
+        }
+        let across = ly / b;
+        let k = (1.08 - 0.22 * r - 0.1 * across) * if across.abs() < 0.12 { 0.85 } else { 1. };
+        return Some((base.map(|c| c * k), r));
+    };
+    let (texel, alpha) = sprite.sample(lx / a, ly / b)?;
+    if alpha < 0.5 {
+        return None;
+    }
+    let lift = luma(base) / luma(sprite.mean).max(1.);
+    let rgb = std::array::from_fn(|k| {
+        let tinted = base[k] * (texel[k] / sprite.mean[k].max(1.)).clamp(0.25, 2.2);
+        let kept = texel[k] * lift;
+        (tinted * (1. - own) + kept * own) * (1.04 - 0.12 * r.min(1.)) * facing
+    });
+    Some((rgb, r.min(1.)))
+}
+
+/// A leaf to stamp for the hash `id`: the photographed one it picks, how much of its colour it keeps and how lit it is,
+/// with its half length and width: 0.75-1.25 of `a` long in its own proportions, narrowed as a leaf turned away from the
+/// eye (seen edge-on a sliver, and darker or lighter as it faces the sky); without photographs none, `a` by `b`.
+fn pick_leaf(leaves: Option<&Leaves>, id: u64, a: f32, b: f32) -> (Option<(&Sprite, f32, f32)>, f32, f32) {
+    let Some(l) = leaves else { return (None, a, b) };
+    let sprite = &l.sprites[(unit(id, 9) * l.sprites.len() as f32) as usize % l.sprites.len()];
+    let la = a * (0.75 + 0.5 * unit(id, 10));
+    let turn = 0.3 + 0.7 * unit(id, 11).sqrt();
+    let facing = 0.7 + 0.5 * unit(id, 12) * turn;
+    (Some((sprite, l.own, facing)), la, la * turn * sprite.half[1] / sprite.half[0].max(1.))
+}
+
+type Put<'a> = dyn Fn(&mut [[u8; 4]], &mut [f32], i64, i64, [f32; 3], f32, f32) + 'a;
+
+/// A bare twig from `at` along `ang` (radians, y down), `len` texels, forking `depth` more times into two thinner, shorter
+/// ones (two thirds as thick, at least 2 texels: thinner lines vanish from the picture's smaller mips under the alpha cut);
+/// `width` texels thick at its base.
+#[allow(clippy::too_many_arguments)]
+fn fork(
+    out: &mut [[u8; 4]],
+    height: &mut [f32],
+    put: &Put,
+    at: [f32; 2],
+    ang: f32,
+    len: f32,
+    depth: u32,
+    width: i64,
+    id: u64,
+    tips: &mut Vec<[f32; 2]>,
+) {
+    let (sin, cos) = ang.sin_cos();
+    let k = 0.75 + 0.3 * unit(id, 1);
+    for step in 0..len as i32 {
+        let (x, y) = (at[0] + cos * step as f32, at[1] + sin * step as f32);
+        // Thick across the twig, whichever way it runs.
+        for t in 0..width {
+            let off = t as f32 - (width - 1) as f32 / 2.;
+            put(out, height, (x - sin * off).round() as i64, (y + cos * off).round() as i64, [32., 26., 20.], k, 3.);
+        }
+    }
+    let end = [at[0] + cos * len, at[1] + sin * len];
+    if depth == 0 || len < 6. {
+        tips.push(end);
+        return;
+    }
+    for (j, side) in [-1f32, 1.].into_iter().enumerate() {
+        let a = ang + side * (0.25 + 0.35 * unit(id, 2 + j as u64));
+        let l = len * (0.55 + 0.2 * unit(id, 4 + j as u64));
+        // A fork starts a little way back along its parent, not only at the tip.
+        let back = 0.3 * unit(id, 6 + j as u64);
+        let from = [end[0] - cos * len * back, end[1] - sin * len * back];
+        fork(out, height, put, from, a, l, depth - 1, (width * 2 / 3).max(2), id * 7 + j as u64 + 1, tips);
+    }
+}
+
+/// One crown cell at `origin` of the sheet `out` (`w` texels wide): three to five bare stems rising from the cell's foot and
+/// forking five times (a hawthorn or hazel let grow over a cut hedge), a few of the species' leaves left at the twig tips.
+#[allow(clippy::too_many_arguments)]
+fn crown(
+    out: &mut [[u8; 4]],
+    height: &mut [f32],
+    w: usize,
+    (ox, oy): (usize, usize),
+    id: u64,
+    h: &Hedge,
+    leaves: Option<&Leaves>,
+) {
+    let c = CELL as f32;
+    let put = |out: &mut [[u8; 4]], height: &mut [f32], x: i64, y: i64, rgb: [f32; 3], k: f32, hh: f32| {
+        if x < 0 || y < 0 || x >= CELL as i64 || y >= CELL as i64 {
+            return;
+        }
+        let at = (oy + y as usize) * w + ox + x as usize;
+        let t = [0, 1, 2].map(|i| (rgb[i] * k).clamp(1., 255.) as u8);
+        out[at] = [t[0], t[1], t[2], 255];
+        height[at] = hh;
+    };
+    let mut tips = Vec::new();
+    let stems = 3 + (unit(id, 1) * 3.) as u64;
+    for i in 0..stems {
+        let x = c * (0.35 + 0.3 * unit(id, 10 + i));
+        let ang = -std::f32::consts::FRAC_PI_2 + (unit(id, 20 + i) - 0.5) * 0.7;
+        fork(out, height, &put, [x, c - 1.], ang, c * (0.28 + 0.15 * unit(id, 30 + i)), 5, 7, id * 31 + i, &mut tips);
+    }
+    // A leaf on one tip in four: the leaf the autumn left. The crown quads stand 1.1-1.9 m high from a 0.5 m cell, so its
+    // leaves are drawn at 0.4 of a tuft's to keep their size.
+    let a = (h.size * 2048. * 0.4).max(2.);
+    for (k, tip) in tips.iter().enumerate() {
+        let lid = id * 7919 + k as u64;
+        if unit(lid, 1) > 0.25 {
+            continue;
+        }
+        let base = if unit(lid, 2) < 0.6 { h.accent } else { h.leaf };
+        let (photo, la, lb) = pick_leaf(leaves, lid, a, a / h.stretch);
+        let ang = unit(lid, 3) * std::f32::consts::TAU;
+        let (sin, cos) = ang.sin_cos();
+        let reach = la.max(lb).ceil() as i32 + 1;
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                let (lx, ly) = (dx as f32 * cos + dy as f32 * sin, -(dx as f32) * sin + dy as f32 * cos);
+                if let Some((rgb, _)) = leaf_at(photo, base, lx, ly, la, lb) {
+                    put(out, height, (tip[0] + dx as f32) as i64, (tip[1] + dy as f32) as i64, rgb, 0.9, 3.5);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scan sheet of two leaves (ellipses) and a thin arc: the leaves are cut out on their own axes, the arc is not a leaf.
+    #[test]
+    fn leaves_are_cut_out_of_a_scan_and_thin_arcs_are_not() {
+        let (w, h) = (512usize, 256usize);
+        let mut rgba = vec![0u8; w * h * 4];
+        let mut alpha = vec![0u8; w * h * 4];
+        let mut put = |x: usize, y: usize, c: [u8; 3]| {
+            let at = (y * w + x) * 4;
+            rgba[at..at + 3].copy_from_slice(&c);
+            alpha[at + 3] = 255;
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let (fx, fy) = (x as f32, y as f32);
+                // Upright leaf, 120 x 60; a leaf lying along x, 160 x 64; an arc 4 texels thick.
+                if ((fx - 100.) / 30.).powi(2) + ((fy - 128.) / 60.).powi(2) <= 1. {
+                    put(x, y, [60, 120, 40]);
+                }
+                if ((fx - 300.) / 80.).powi(2) + ((fy - 128.) / 32.).powi(2) <= 1. {
+                    put(x, y, [140, 90, 40]);
+                }
+                let r = (fx - 450.).hypot(fy - 128.);
+                if (100. ..104.).contains(&r) && fx > 420. {
+                    put(x, y, [200, 200, 200]);
+                }
+            }
+        }
+        let leaves = cut_leaves(w, h, &rgba, &alpha);
+        assert_eq!(leaves.len(), 2);
+        let (up, flat) = (&leaves[0], &leaves[1]);
+        assert!((up.axis.abs() - std::f32::consts::FRAC_PI_2).abs() < 0.05, "{}", up.axis);
+        assert!(flat.axis.abs() < 0.05, "{}", flat.axis);
+        assert!((flat.half[0] / flat.half[1] - 2.5).abs() < 0.3);
+        assert!(up.mean[1] > up.mean[0] && flat.mean[0] > flat.mean[1]);
+        // Its middle is leaf, past its tip is not.
+        assert!(flat.sample(0., 0.).is_some_and(|(_, a)| a > 0.9));
+        assert!(flat.sample(1.3, 0.).is_none_or(|(_, a)| a < 0.5));
+    }
 }

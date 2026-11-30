@@ -1,6 +1,9 @@
 //! The edits being made: the file's content with undo and redo, and the operations on it, pure.
 
-use rbr_stage_edits::{Class, Cover, CoverKind, Edits, Ground, Kind, Patch, Prop, Remove, Trim};
+use rbr_stage_edits::{
+    BuildingAdd, BuildingEdit, Class, Cover, CoverKind, Edits, Fence, Ground, Hedge, Kind, Patch, Prop, Remove,
+    TreeAdd, TreeEdit, Trim, Wall,
+};
 
 /// One edit: an index into the props or the removal discs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +26,46 @@ pub enum Item {
 
 fn shift(p: &mut [f64; 2], (de, dn): (f64, f64)) {
     (p[0], p[1]) = (p[0] + de, p[1] + dn);
+}
+
+impl Item {
+    /// The item of `list` at `index` (`props`, `remove`, `building_edits`, `building_adds`, `tree_edits`,
+    /// `tree_adds`, `hedges`, `patches`, `covers`, `trims`, `fences`, `walls`).
+    pub fn parse(list: &str, index: usize) -> Option<Item> {
+        match list {
+            "props" => Some(Item::Prop(index)),
+            "remove" => Some(Item::Remove(index)),
+            "building_edits" => Some(Item::Building(index)),
+            "building_adds" => Some(Item::BuildingAdd(index)),
+            "tree_edits" => Some(Item::Tree(index)),
+            "tree_adds" => Some(Item::TreeAdd(index)),
+            "hedges" => Some(Item::Hedge(index)),
+            "patches" => Some(Item::Patch(index)),
+            "covers" => Some(Item::Cover(index)),
+            "trims" => Some(Item::Trim(index)),
+            "fences" => Some(Item::Fence(index)),
+            "walls" => Some(Item::Wall(index)),
+            _ => None,
+        }
+    }
+
+    /// The item's list and index, as `parse` reads them.
+    pub fn address(self) -> (&'static str, usize) {
+        match self {
+            Item::Prop(i) => ("props", i),
+            Item::Remove(i) => ("remove", i),
+            Item::Building(i) => ("building_edits", i),
+            Item::BuildingAdd(i) => ("building_adds", i),
+            Item::Tree(i) => ("tree_edits", i),
+            Item::TreeAdd(i) => ("tree_adds", i),
+            Item::Hedge(i) => ("hedges", i),
+            Item::Patch(i) => ("patches", i),
+            Item::Cover(i) => ("covers", i),
+            Item::Trim(i) => ("trims", i),
+            Item::Fence(i) => ("fences", i),
+            Item::Wall(i) => ("walls", i),
+        }
+    }
 }
 
 fn centroid(points: &[[f64; 2]]) -> Option<(f64, f64)> {
@@ -329,6 +372,145 @@ impl Doc {
             .chain((0..e.fences.len()).map(Item::Fence))
             .chain((0..e.walls.len()).map(Item::Wall))
     }
+
+    /// Places the JSON entry of `list` (`props`, `remove`, `building_edits`, `building_adds`, `tree_edits`,
+    /// `tree_adds`, `hedges`, `patches`, `covers`, `trims`, `fences`, `walls`); the serve `edit` command's `add`.
+    /// Polygons need three corners at least, lines two points at least.
+    pub fn add_json(&mut self, list: &str, value: &serde_json::Value) -> Result<Item, String> {
+        let mut entry = |v: &serde_json::Value| {
+            let bad = |what: &str| format!("edit add {list}: {what}");
+            match list {
+                "props" => serde_json::from_value::<Prop>(v.clone()).map_err(|e| bad(&e.to_string())).map(|p| {
+                    self.checkpoint();
+                    self.edits.props.push(p);
+                    Item::Prop(self.edits.props.len() - 1)
+                }),
+                "remove" => serde_json::from_value::<Remove>(v.clone()).map_err(|e| bad(&e.to_string())).map(|r| {
+                    self.checkpoint();
+                    self.edits.remove.push(r);
+                    Item::Remove(self.edits.remove.len() - 1)
+                }),
+                "building_edits" => serde_json::from_value::<BuildingEdit>(v.clone())
+                    .map_err(|e| bad(&e.to_string()))
+                    .map(|b| {
+                        self.checkpoint();
+                        self.edits.building_edits.push(b);
+                        Item::Building(self.edits.building_edits.len() - 1)
+                    }),
+                "building_adds" => serde_json::from_value::<BuildingAdd>(v.clone())
+                    .map_err(|e| bad(&e.to_string()))
+                    .map(|b| {
+                        self.checkpoint();
+                        self.edits.building_adds.push(b);
+                        Item::BuildingAdd(self.edits.building_adds.len() - 1)
+                    }),
+                "tree_edits" => serde_json::from_value::<TreeEdit>(v.clone())
+                    .map_err(|e| bad(&e.to_string()))
+                    .map(|t| {
+                        self.checkpoint();
+                        self.edits.tree_edits.push(t);
+                        Item::Tree(self.edits.tree_edits.len() - 1)
+                    }),
+                "tree_adds" => serde_json::from_value::<TreeAdd>(v.clone()).map_err(|e| bad(&e.to_string())).map(|t| {
+                    self.checkpoint();
+                    self.edits.tree_adds.push(t);
+                    Item::TreeAdd(self.edits.tree_adds.len() - 1)
+                }),
+                "hedges" => serde_json::from_value::<Hedge>(v.clone()).map_err(|e| bad(&e.to_string())).and_then(|h| {
+                    if h.line.len() < 2 {
+                        return Err(bad("a hedge needs a line of two points or more"));
+                    }
+                    self.checkpoint();
+                    self.edits.hedges.push(h);
+                    Ok(Item::Hedge(self.edits.hedges.len() - 1))
+                }),
+                "patches" => serde_json::from_value::<Patch>(v.clone()).map_err(|e| bad(&e.to_string())).and_then(|p| {
+                    if p.polygon.len() < 3 {
+                        return Err(bad("a patch needs three corners or more"));
+                    }
+                    self.checkpoint();
+                    self.edits.patches.push(p);
+                    Ok(Item::Patch(self.edits.patches.len() - 1))
+                }),
+                "covers" => serde_json::from_value::<Cover>(v.clone()).map_err(|e| bad(&e.to_string())).and_then(|c| {
+                    if c.polygon.len() < 3 {
+                        return Err(bad("a cover needs three corners or more"));
+                    }
+                    self.checkpoint();
+                    self.edits.covers.push(c);
+                    Ok(Item::Cover(self.edits.covers.len() - 1))
+                }),
+                "trims" => serde_json::from_value::<Trim>(v.clone()).map_err(|e| bad(&e.to_string())).and_then(|t| {
+                    if t.polygon.len() < 3 {
+                        return Err(bad("a trim needs three corners or more"));
+                    }
+                    self.checkpoint();
+                    self.edits.trims.push(t);
+                    Ok(Item::Trim(self.edits.trims.len() - 1))
+                }),
+                "fences" => serde_json::from_value::<Fence>(v.clone()).map_err(|e| bad(&e.to_string())).and_then(|f| {
+                    if f.line.len() < 2 {
+                        return Err(bad("a fence needs a line of two points or more"));
+                    }
+                    self.checkpoint();
+                    self.edits.fences.push(f);
+                    Ok(Item::Fence(self.edits.fences.len() - 1))
+                }),
+                "walls" => serde_json::from_value::<Wall>(v.clone()).map_err(|e| bad(&e.to_string())).and_then(|w| {
+                    if w.line.len() < 2 {
+                        return Err(bad("a wall needs a line of two points or more"));
+                    }
+                    self.checkpoint();
+                    self.edits.walls.push(w);
+                    Ok(Item::Wall(self.edits.walls.len() - 1))
+                }),
+                _ => Err(format!("edit add: no list {list:?} (props, remove, building_edits, building_adds, tree_edits, tree_adds, hedges, patches, covers, trims, fences, walls)")),
+            }
+        };
+        entry(value)
+    }
+
+    /// Replaces `item`'s entry with the JSON one (the serve `edit` command's `set`); the whole entry, as written.
+    pub fn set_json(&mut self, item: Item, value: &serde_json::Value) -> Result<(), String> {
+        let bad = |e: serde_json::Error| format!("edit set: {e}");
+        macro_rules! set {
+            ($list:ident, $type:ty, $variant:pat) => {
+                if matches!(item, $variant) {
+                    let entry: $type = serde_json::from_value(value.clone()).map_err(bad)?;
+                    self.checkpoint();
+                    let i = match item {
+                        Item::Prop(i) => i,
+                        Item::Remove(i) => i,
+                        Item::Building(i) => i,
+                        Item::BuildingAdd(i) => i,
+                        Item::Tree(i) => i,
+                        Item::TreeAdd(i) => i,
+                        Item::Hedge(i) => i,
+                        Item::Patch(i) => i,
+                        Item::Cover(i) => i,
+                        Item::Trim(i) => i,
+                        Item::Fence(i) => i,
+                        Item::Wall(i) => i,
+                    };
+                    self.edits.$list[i] = entry;
+                    return Ok(());
+                }
+            };
+        }
+        set!(props, Prop, Item::Prop(_));
+        set!(remove, Remove, Item::Remove(_));
+        set!(building_edits, BuildingEdit, Item::Building(_));
+        set!(building_adds, BuildingAdd, Item::BuildingAdd(_));
+        set!(tree_edits, TreeEdit, Item::Tree(_));
+        set!(tree_adds, TreeAdd, Item::TreeAdd(_));
+        set!(hedges, Hedge, Item::Hedge(_));
+        set!(patches, Patch, Item::Patch(_));
+        set!(covers, Cover, Item::Cover(_));
+        set!(trims, Trim, Item::Trim(_));
+        set!(fences, Fence, Item::Fence(_));
+        set!(walls, Wall, Item::Wall(_));
+        Err("edit set: nothing there (an undo or a delete took it)".to_owned())
+    }
 }
 
 /// The words of a prop kind, as the file spells them.
@@ -598,5 +780,35 @@ mod tests {
         let before = doc.revision;
         doc.undo();
         assert!(doc.revision > before);
+    }
+
+    #[test]
+    fn items_parse_from_list_and_index_and_back() {
+        assert_eq!(Item::parse("tree_edits", 2), Some(Item::Tree(2)));
+        assert_eq!(Item::parse("fences", 0), Some(Item::Fence(0)));
+        assert_eq!(Item::parse("bogus", 0), None);
+        assert_eq!(Item::Wall(3).address(), ("walls", 3));
+    }
+
+    #[test]
+    fn json_add_validates_lists_and_shapes_and_set_replaces_whole() {
+        let mut doc = Doc::new(Edits::new("TM_test"));
+        let disc = serde_json::json!({"e": 10., "n": 20., "r": 5., "what": ["trees"]});
+        let item = doc.add_json("remove", &disc).unwrap();
+        assert_eq!(item, Item::Remove(0));
+        assert!(doc.has(item));
+        // Too few corners: no entry.
+        assert!(doc.add_json("patches", &serde_json::json!({"polygon": [[0., 0.]], "ground": "dirt"})).is_err());
+        assert!(doc.edits.patches.is_empty());
+        let edit = serde_json::json!({"e": 1., "n": 2., "remove": true});
+        let item = doc.add_json("tree_edits", &edit).unwrap();
+        assert_eq!(doc.edits.tree_edits[0].remove, true);
+        doc.set_json(item, &serde_json::json!({"e": 3., "n": 4.})).unwrap();
+        assert_eq!((doc.edits.tree_edits[0].e, doc.edits.tree_edits[0].n), (3., 4.));
+        assert!(!doc.edits.tree_edits[0].remove);
+        assert!(doc.undo() && doc.edits.tree_edits[0].remove);
+        // Unknown lists and bad entries fail without touching the doc.
+        assert!(doc.add_json("bogus", &disc).is_err());
+        assert!(doc.set_json(Item::Prop(9), &disc).is_err());
     }
 }

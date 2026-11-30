@@ -153,7 +153,17 @@ fn tree(e: f64, n: f64, z: f64, kind: Kind, band: Band, seed: f64, low: f64) -> 
     };
     // Trees on a wood's slow swell grow a little taller or shorter together.
     let height = (lo + (hi - lo) * (0.6 * seed + 0.4 * low)) * band.gain;
-    TreePlacement { e, n, ground_z: z, height, crown_radius: height * radius, kind, fill: true, cover: crate::trees::Cover::None }
+    TreePlacement {
+        e,
+        n,
+        ground_z: z,
+        height,
+        crown_radius: height * radius,
+        kind,
+        fill: true,
+        cover: crate::trees::Cover::None,
+        source: crate::trees::Source::Lidar,
+    }
 }
 
 /// The far trees over the masked square `own` (`e0, n0, e1, n1`), one list for each of [`BANDS`].

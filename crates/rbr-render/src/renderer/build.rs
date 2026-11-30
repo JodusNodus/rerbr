@@ -676,6 +676,7 @@ impl Renderer {
             car_body: None,
             cabin_mask: None,
             outside_view: false,
+            ortho: None,
             screen_reflection,
             skid_marks: None,
             car_shadow: None,

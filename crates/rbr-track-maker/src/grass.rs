@@ -8,16 +8,21 @@ use crate::verge::Station;
 use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{Placed, Prototype};
 use std::collections::HashSet;
+use std::path::Path;
 
 /// Metres of paved edge to the nearest and the farthest a tuft stands.
 const FROM: f64 = 0.6;
 const TO: f64 = 3.;
-/// Metres along the line between candidate tufts on a side.
-const STEP: f64 = 0.9;
+/// Metres along the line between candidate tufts on a side (smaller tufts, so twice as many as at 0.9 m).
+const STEP: f64 = 0.5;
+/// A tuft's width over its height (low, high).
+const ASPECT: (f64, f64) = (0.55, 0.9);
 /// Share of the candidates kept in the open, beside rough ground and among buildings.
 const KEEP: f64 = 0.2;
 const KEEP_ROUGH: f64 = 0.6;
 const KEEP_MOWN: f64 = 0.05;
+/// The shares (open, rough, mown) without the strips.
+const KEEP_DENSE: (f64, f64, f64) = (0.4, 0.9, 0.1);
 /// Metres a tuft's or a strip's card keeps off the paved edge.
 const CLEAR: f64 = 0.15;
 /// The far distance (m) the cards are drawn to: a tuft is a few cm of blade a texel.
@@ -186,9 +191,117 @@ fn atlas(key: &str, greens: Option<&[[f32; 3]]>) -> Image {
 }
 
 /// The prototype of `key` (cards only): a unit tall card of 1 m at a size of 1 and `radius` 1 across 0.5 m. `greens` as
-/// [`material_palette`].
-pub fn prototype(key: &str, greens: Option<&[[f32; 3]]>) -> Prototype {
-    Prototype { atlas: atlas(key, greens), radius: 1., low: 0., high: 1., width: 0.5, height: 1., span: 1., parts: Vec::new(), lod: Default::default() }
+/// [`material_palette`]; `cards` as [`photo_atlas`].
+pub fn prototype(key: &str, greens: Option<&[[f32; 3]]>, cards: Option<&Path>) -> Result<Prototype, String> {
+    let atlas = match cards {
+        Some(dir) => photo_atlas(dir, key, greens)?,
+        None => atlas(key, greens),
+    };
+    Ok(Prototype {
+        atlas,
+        radius: 1.,
+        low: 0.,
+        high: 1.,
+        width: 0.5,
+        height: 1.,
+        span: 1.,
+        parts: Vec::new(),
+        lod: Default::default(),
+    })
+}
+
+/// The model `key`'s atlas from photographed clumps (`--tuft-cards DIR`): `DIR/<key>-<card>.png`, one square 8-bit
+/// RGBA side view per card ([`CARDS`], any even size of at least [`VIEW`], the clump standing on the bottom edge), box
+/// filtered to [`VIEW`], graded channel by channel to [`photo_target`] and pulled toward it by [`CARD_CONTRAST`], so the
+/// tufts take the photo's blades in the ground's colours. Alpha is strengthened as the drawn atlas's, the empty texels are
+/// the mean colour.
+fn photo_atlas(dir: &Path, key: &str, greens: Option<&[[f32; 3]]>) -> Result<Image, String> {
+    let target = photo_target(key, greens);
+    let (w, h) = (VIEW as usize * CARDS, VIEW as usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    for card in 0..CARDS {
+        let (side, _, pixels) = crate::gltf::decode_rgba_png(&dir.join(format!("{key}-{card}.png")))?;
+        let step = side as usize / VIEW as usize;
+        if step == 0 || side as usize != step * VIEW as usize {
+            return Err(format!("{}: {key}-{card}.png must be square and a multiple of {VIEW} wide", dir.display()));
+        }
+        for y in 0..h {
+            for x in 0..VIEW as usize {
+                let mut s = [0f32; 4];
+                for sy in 0..step {
+                    for sx in 0..step {
+                        let p = &pixels[((y * step + sy) * side as usize + x * step + sx) * 4..][..4];
+                        let a = p[3] as f32 / 255.;
+                        for i in 0..3 {
+                            s[i] += p[i] as f32 * a;
+                        }
+                        s[3] += a;
+                    }
+                }
+                let at = (y * w + card * VIEW as usize + x) * 4;
+                if s[3] > 0. {
+                    for i in 0..3 {
+                        rgba[at + i] = (s[i] / s[3]).round() as u8;
+                    }
+                    rgba[at + 3] = (s[3] / (step * step) as f32 * 1.6).min(1.).mul_add(255., 0.).round() as u8;
+                }
+            }
+        }
+    }
+    let own = mean_colour(&(w as u32, h as u32, rgba.clone()));
+    let gain: Vec<f32> = (0..3).map(|i| target[i] / own[i].max(1.)).collect();
+    for p in rgba.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            p[..3].copy_from_slice(&target.map(|v| v.round() as u8));
+        } else {
+            for i in 0..3 {
+                let v = target[i] + CARD_CONTRAST * (p[i] as f32 * gain[i] - target[i]);
+                p[i] = v.round().clamp(0., 255.) as u8;
+            }
+        }
+    }
+    Ok((w as u32, h as u32, rgba))
+}
+
+/// How much of a photo card's own light and dark (around its mean) is kept: the clumps' deep shadows read as dark spots
+/// on the lit ground.
+const CARD_CONTRAST: f32 = 0.7;
+/// The nettles against the meadow's mean, and the straw's tint at the meadow's luma (a pale tan of the same brightness).
+const WEED_OF_MEADOW: f32 = 0.9;
+const STRAW_TINT: [f32; 3] = [1.12, 1., 0.72];
+
+/// The mean colour a photo card is graded to. With the ground's materials (`greens`, see [`material_palette`]) the tufts
+/// take the meadow material's own mean, so they blend into the ground they stand on (the drawn blades sit at about 0.7 of
+/// it, their bases darker: the photo tufts read as dark spots on the lawn): the green blades at it, the nettles a little
+/// darker, the straw a pale tan at its luma. The woods' `shade` model and every model without materials keep the drawn
+/// atlas's mean.
+fn photo_target(key: &str, greens: Option<&[[f32; 3]]>) -> [f32; 3] {
+    let meadow = greens.filter(|g| !g.is_empty()).map(|g| {
+        let sum = g.iter().fold([0f32; 3], |a, c| [a[0] + c[0], a[1] + c[1], a[2] + c[2]]);
+        sum.map(|v| v / g.len() as f32)
+    });
+    match (key, meadow) {
+        ("grass", Some(m)) => m,
+        ("weed", Some(m)) => m.map(|v| v * WEED_OF_MEADOW),
+        ("straw", Some(m)) => {
+            let luma = 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2];
+            STRAW_TINT.map(|t| t * luma)
+        }
+        _ => mean_colour(&atlas(key, greens)),
+    }
+}
+
+/// The alpha-weighted mean colour of an atlas's covered texels.
+fn mean_colour((_, _, rgba): &Image) -> [f32; 3] {
+    let (mut sum, mut weight) = ([0f32; 3], 0f32);
+    for p in rgba.chunks_exact(4).filter(|p| p[3] > 0) {
+        let a = p[3] as f32;
+        for i in 0..3 {
+            sum[i] += p[i] as f32 * a;
+        }
+        weight += a;
+    }
+    sum.map(|v| v / weight.max(1.))
 }
 
 /// What the placement knows about the stage.
@@ -206,6 +319,10 @@ pub struct Context<'a> {
     /// Under the woods with the ground's materials: the green blades keep the dull olive (the `shade` models) there,
     /// where the meadow's green would stand out of the litter.
     pub shaded: &'a dyn Fn(f64, f64) -> bool,
+    /// The tufts are photographed clumps ([`photo_atlas`]): square cards, the clump's own shape inside.
+    pub photo: bool,
+    /// No strips between the tufts (`--verge-grass tufts`): the tufts carry the rough band, kept at [`KEEP_DENSE`].
+    pub dense: bool,
 }
 
 /// A tuft: its model (an index into [`KEYS`]), position, height and width in metres, and turn.
@@ -233,12 +350,13 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             let off = sign * t;
             let (e, n) = (st.centre[0] + st.normal[0] * off, st.centre[1] + st.normal[1] * off);
             let (rough, mown) = ((cx.rough)(e, n), (cx.mown)(e, n));
+            let (open, rough_keep, mown_keep) = if cx.dense { KEEP_DENSE } else { (KEEP, KEEP_ROUGH, KEEP_MOWN) };
             let keep = if rough {
-                KEEP_ROUGH
+                rough_keep
             } else if mown {
-                KEEP_MOWN
+                mown_keep
             } else {
-                KEEP
+                open
             };
             if unit(h, 16) >= keep {
                 continue;
@@ -256,7 +374,8 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             } else {
                 height
             };
-            let width = (0.7 + unit(h, 48) * 0.6) * (0.6 + height);
+            // A clump of tussock grass is about as wide as tall or narrower: wider cards stretch the blades into a fan.
+            let width = if cx.photo { height } else { (ASPECT.0 + unit(h, 48) * (ASPECT.1 - ASPECT.0)) * height };
             // The crossed cards turn freely, so a tuft reaches half its width every way: one reaching the road moves out
             // until it clears it, and is dropped where it still does not (the inside of a tight bend).
             let reach = width / 2. + CLEAR;
@@ -554,8 +673,16 @@ mod tests {
         let open = |_: f64, _: f64| false;
         let blocked = |_: f64, n: f64| n < 0.;
         let clear = |_: f64, n: f64| n.abs() - 3.;
-        let cx =
-            Context { ground: &ground, blocked: &blocked, clear: &clear, rough: &open, mown: &open, shaded: &open };
+        let cx = Context {
+            ground: &ground,
+            blocked: &blocked,
+            clear: &clear,
+            rough: &open,
+            mown: &open,
+            shaded: &open,
+            photo: false,
+            dense: false,
+        };
         let tufts = place(&stations, &cx);
         assert!(tufts.len() > 20, "{}", tufts.len());
         for t in &tufts {
@@ -573,6 +700,71 @@ mod tests {
     }
 
     #[test]
+    fn tufts_are_narrow_square_on_photo_cards_and_denser_without_strips() {
+        let stations: Vec<Station> = (0..400)
+            .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3., paint: [true; 2] })
+            .collect();
+        let ground = |_: f64, _: f64| Some(0.);
+        let open = |_: f64, _: f64| false;
+        let clear = |_: f64, n: f64| n.abs() - 3.;
+        let cx = Context {
+            ground: &ground,
+            blocked: &open,
+            clear: &clear,
+            rough: &open,
+            mown: &open,
+            shaded: &open,
+            photo: false,
+            dense: false,
+        };
+        let drawn = place(&stations, &cx);
+        assert!(drawn.iter().all(|t| t.width <= t.height * ASPECT.1 + 1e-9), "a tuft wider than tall");
+        let photo = place(&stations, &Context { photo: true, ..cx });
+        assert!(photo.iter().all(|t| t.width == t.height));
+        let dense = place(&stations, &Context { dense: true, ..cx });
+        assert!(dense.len() > drawn.len() * 3 / 2, "{} {}", dense.len(), drawn.len());
+    }
+
+    #[test]
+    fn a_photo_atlas_takes_the_drawn_or_the_meadows_colour_and_clear_corners() {
+        let dir = std::env::temp_dir().join(format!("tuft-cards-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A bright green clump: a solid triangle standing on the bottom edge, 512 px.
+        let side = 2 * VIEW as usize;
+        let mut rgba = vec![0u8; side * side * 4];
+        for y in side / 4..side {
+            let half = (y - side / 4) / 3;
+            for x in side / 2 - half..side / 2 + half {
+                rgba[(y * side + x) * 4..][..4].copy_from_slice(&[60, 200, 40, 255]);
+            }
+        }
+        for card in 0..CARDS {
+            let file = std::fs::File::create(dir.join(format!("grass-{card}.png"))).unwrap();
+            let mut encoder = png::Encoder::new(file, side as u32, side as u32);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.write_header().unwrap().write_image_data(&rgba).unwrap();
+        }
+        let atlas_ = photo_atlas(&dir, "grass", None).unwrap();
+        assert_eq!((atlas_.0, atlas_.1), (VIEW * CARDS as u32, VIEW));
+        assert_eq!(atlas_.2[3], 0, "the top corner is clear");
+        let (got, want) = (mean_colour(&atlas_), mean_colour(&atlas("grass", None)));
+        for i in 0..3 {
+            assert!((got[i] - want[i]).abs() < 2., "{got:?} {want:?}");
+        }
+        // With the materials the green tufts take the meadow's mean colour.
+        let greens = [[40., 60., 20.], [60., 80., 30.], [80., 100., 40.]];
+        let got = mean_colour(&photo_atlas(&dir, "grass", Some(&greens)).unwrap());
+        for (i, want) in [60., 80., 30.].into_iter().enumerate() {
+            assert!((got[i] - want).abs() < 2., "{got:?}");
+        }
+        let straw = photo_target("straw", Some(&greens));
+        let luma = |c: [f32; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        assert!((luma(straw) - luma([60., 80., 30.])).abs() < 1. && straw[0] > straw[1] && straw[1] > straw[2]);
+        assert!(photo_atlas(&dir, "straw", None).is_err(), "a missing card is an error");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn strips_stand_in_rows_outside_the_edge_and_skip_gutters() {
         let mut stations: Vec<Station> = (0..800)
             .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3., paint: [true; 2] })
@@ -583,7 +775,16 @@ mod tests {
         let ground = |_: f64, _: f64| Some(0.);
         let open = |_: f64, _: f64| false;
         let clear = |_: f64, n: f64| n.abs() - 3.;
-        let cx = Context { ground: &ground, blocked: &open, clear: &clear, rough: &open, mown: &open, shaded: &open };
+        let cx = Context {
+            ground: &ground,
+            blocked: &open,
+            clear: &clear,
+            rough: &open,
+            mown: &open,
+            shaded: &open,
+            photo: false,
+            dense: false,
+        };
         let strips = strips(&stations, &cx);
         assert!(strips.len() > 100, "{}", strips.len());
         for s in &strips {
