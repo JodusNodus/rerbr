@@ -81,9 +81,6 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
         elif key == "tuft_cards":
             if value:
                 out += [flag, path(d, os.path.expanduser(value))]
-        elif key == "tuft_cards":
-            if value:
-                out += [flag, path(d, os.path.expanduser(value))]
         elif key in ("surf_ground", "surf_woods"):
             if value:
                 out += [flag, surf_ground if key == "surf_ground" else surf_woods]

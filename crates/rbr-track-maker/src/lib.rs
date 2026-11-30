@@ -79,7 +79,6 @@ pub mod crown;
 mod crownmesh;
 pub mod shrubs;
 pub mod signfaces;
-pub mod species;
 pub mod stands;
 pub mod sideroads;
 pub mod tracks;

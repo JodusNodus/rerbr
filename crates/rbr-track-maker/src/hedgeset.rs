@@ -13,8 +13,8 @@ use rbr_btb_writer::trees::{self as shared, Placed, Prototype, Sampler};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// The gain on the cards and parts: as `species::GRADE_BROADLEAF`.
-pub const GRADE: [f32; 3] = crate::species::GRADE_BROADLEAF;
+/// The gain on the cards and parts (the generator's colours are natural; the stage is November under cloud).
+pub const GRADE: [f32; 3] = [0.52, 0.54, 0.44];
 /// The privet's gain: its atlas is a muted dark green, the stage's light wants a mid green.
 /// How much of the leaf light-and-dark a trimmed section (and the privet) keeps ([`treeset::flattened`]): the clipped wall reads evenly green, not camouflaged.
 const TRIMMED_CONTRAST: f32 = 0.8;
