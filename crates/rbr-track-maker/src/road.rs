@@ -119,7 +119,7 @@ pub fn texture(dir: &Path, target: [f32; 3], edged: bool) -> Result<Vec<u8>, Str
 /// repeat only after this many (about 40 m of a 5 m road).
 pub const LONG: u32 = 8;
 /// Texels across the long texture, and per period along it.
-pub(crate) const SIDE: u32 = 512;
+pub const SIDE: u32 = 512;
 
 /// splitmix64, the overlays' only source of randomness: a texture is a function of its inputs.
 fn hash(mut x: u64) -> u64 {
@@ -242,6 +242,24 @@ pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> R
 /// [`texture_long`], with the wheel tracks, leaves and grain of `tune` (`Tune::default` is [`texture_long`], byte
 /// for byte).
 pub fn texture_long_tuned(
+    dir: &Path,
+    target: [f32; 3],
+    litter: f32,
+    edged: bool,
+    tune: &Tune,
+) -> Result<Vec<u8>, String> {
+    let out = texture_long_pixels(dir, target, litter, edged, tune)?;
+    // Range-fit DXT tints this dark near-grey texture magenta and green in blocks once the light gain lifts it (BC7
+    // would not, but the renderer reads its alpha as opaque and the road's ragged edge needs the alpha): cluster fit.
+    Ok(if tune.wear > 0. {
+        rbr_btb_writer::textures::encode_fine(true, SIDE, SIDE * LONG, out)
+    } else {
+        rbr_btb_writer::textures::encode(true, SIDE, SIDE * LONG, out)
+    })
+}
+
+/// The pixels (`SIDE` wide, `SIDE * LONG` high, RGBA) of [`texture_long_tuned`] before the DXT encode.
+pub fn texture_long_pixels(
     dir: &Path,
     target: [f32; 3],
     litter: f32,
@@ -439,13 +457,83 @@ pub fn texture_long_tuned(
             out[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    // Range-fit DXT tints this dark near-grey texture magenta and green in blocks once the light gain lifts it (BC7
-    // would not, but the renderer reads its alpha as opaque and the road's ragged edge needs the alpha): cluster fit.
-    Ok(if wear.is_some() {
-        rbr_btb_writer::textures::encode_fine(true, SIDE, SIDE * LONG, out)
-    } else {
-        rbr_btb_writer::textures::encode(true, SIDE, SIDE * LONG, out)
-    })
+    Ok(out)
+}
+
+/// The road's shoulder texture ([`crate::shoulder`]): `W` texels from the asphalt's rim (u 0) outwards over the strip's
+/// width, `H` along [`crate::shoulder::PERIOD`] metres. From the dark soil of the road's edge (`roadwear::gravel_colour`'s
+/// mud) into soil with stones, a few dry blades and, with `litter`, leaves; alpha 1 at the rim, fading out ragged and
+/// dithered. Colours times `store`. A DXT5 `.dds`.
+pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
+    const W: u32 = 128;
+    const H: u32 = 1024;
+    let (mud, soil) = ([0.06, 0.047, 0.032], [0.10, 0.088, 0.062]);
+    let mut rgba = vec![0u8; (W * H * 4) as usize];
+    for y in 0..H {
+        for x in 0..W {
+            let u = f64::from(x) / f64::from(W - 1);
+            let (a, b) = (rnd(71, i64::from(x / 2), i64::from(y / 2)), rnd(72, i64::from(x), i64::from(y)));
+            // Slow patches along the strip: soil lighter in some, darker in others.
+            let patch = noise(73, u * 3., f64::from(y) / 64., 1 << 20, i64::from(H / 64));
+            let toward = smooth(0.0, 0.3, u);
+            let moss = smooth(0.35, 0.85, u) * (0.4 + 0.6 * patch);
+            // Under crowns the carpet beside the road is lit leaves: the shoulder is lighter and leafier there.
+            let wooded = f64::from(litter.min(1.));
+            let lit = 1. + 1.4 * wooded;
+            let mut on_leaf = false;
+            let k = (0.7 + 0.6 * b) * lit;
+            // Soil, going olive outward where the verge's grass roots show through.
+            let olive = [0.075, 0.085, 0.04];
+            let mut c: [f64; 3] = std::array::from_fn(|i| {
+                ((mud[i] * (1. - toward) + soil[i] * toward) * (1. - 0.6 * moss) + olive[i] * 0.6 * moss) * k * (0.8 + 0.5 * patch)
+            });
+            // Stones: road-toned, brown or dark, more of them outward.
+            if a < 0.03 + 0.07 * u {
+                let kind = rnd(74, i64::from(x / 3), i64::from(y / 3));
+                let stone = 0.12 + 0.09 * b;
+                c = if kind < 0.45 {
+                    [stone * 1.02, stone, stone * 0.9]
+                } else if kind < 0.8 {
+                    [0.15, 0.115, 0.075].map(|v| v * (0.6 + 0.8 * b))
+                } else {
+                    [0.07, 0.06, 0.045].map(|v| v * (0.7 + 0.6 * b))
+                };
+            }
+            // Dry blades: thin streaks along the road, from a third of the way out.
+            let blade = rnd(75, i64::from(x), i64::from(y / 7));
+            if u > 0.3 && blade < 0.3 * smooth(0.25, 0.7, u) && (y % 7) < 5 {
+                let g = 0.6 + 0.8 * rnd(76, i64::from(x), i64::from(y / 7) + 3);
+                c = [0.11 * g, 0.12 * g, 0.045 * g];
+            }
+            // Leaves under crowns, in 16-texel cells.
+            if litter > 0. {
+                let (cx, cy) = (i64::from(x / 16), i64::from(y / 16));
+                let lx = f64::from(x % 16) - 7.5 + 4. * (rnd(77, cx, cy) - 0.5);
+                let ly = f64::from(y % 16) - 7.5 + 6. * (rnd(78, cx, cy) - 0.5);
+                let size = 3.5 + 3. * rnd(79, cx, cy);
+                let tilt = rnd(80, cx, cy) * TAU;
+                let (ax, ay) = (lx * tilt.cos() + ly * tilt.sin(), -lx * tilt.sin() + ly * tilt.cos());
+                if rnd(81, cx, cy) < f64::from(litter.min(1.)) * (0.2 + 0.9 * smooth(0.05, 0.6, u))
+                    && (ax / size).powi(2) + (ay / (size * 0.55)).powi(2) < 1.
+                {
+                    let l = leaf(rnd(82, cx, cy));
+                    let shade = 0.8 + 0.4 * rnd(83, cx + 7, cy);
+                    c = l.map(|v| v * shade * lit);
+                    on_leaf = true;
+                }
+            }
+            // Ragged, dithered cut-off; a floor keeps partial texels in the majority (see `dirt_texture`).
+            let t = u + 0.4 * (noise(84, u * 2., f64::from(y) / 32., 1 << 20, i64::from(H / 32)) - 0.5)
+                + 0.3 * (rnd(85, i64::from(x), i64::from(y)) - 0.5);
+            // Under crowns the soil goes sooner and leaves stay on to the outer edge.
+            let soil_alpha = 1. - smooth(0.2 - 0.1 * wooded, 0.8 - 0.25 * wooded, t);
+            let alpha = 0.05 + 0.95 * if on_leaf { soil_alpha.max(0.9 * (1. - smooth(0.6, 1.05, t))) } else { soil_alpha };
+            let o = ((y * W + x) * 4) as usize;
+            (0..3).for_each(|i| rgba[o + i] = ((c[i] * store).clamp(0., 1.) * 255.).round() as u8);
+            rgba[o + 3] = (alpha * 255.).round() as u8;
+        }
+    }
+    rbr_btb_writer::textures::encode_fine(true, W, H, rgba)
 }
 
 /// A mouth's dirt apron: gravel (wet and grey brown: the pale sand it was read as a patch across half the road at s 2137) or mud where a side road or an unpaved track meets the road, `W` texels across the
@@ -655,6 +743,21 @@ mod tests {
             hi = hi.max(t[0].max(t[1]));
         }
         assert!(lo < 110 && hi > 145, "{lo} {hi}");
+    }
+
+    #[test]
+    fn the_shoulder_texture_starts_dark_and_opaque_and_fades_with_partials_in_the_majority() {
+        let (w, h, rgba) = rbr_btb_writer::textures::decode(&shoulder_texture(0.1, 2.)).unwrap();
+        let (w, h) = (w as usize, h as usize);
+        let col = |x: usize| (0..h).map(|y| &rgba[(y * w + x) * 4..][..4]).collect::<Vec<_>>();
+        let rim = col(1);
+        assert!(rim.iter().all(|t| t[3] > 200), "opaque at the rim");
+        let light = |t: &[u8]| (u32::from(t[0]) + u32::from(t[1]) + u32::from(t[2])) / 3;
+        assert!(rim.iter().map(|t| light(t)).sum::<u32>() / (h as u32) < 60, "dark rim (stored x2)");
+        let partial = rgba.chunks_exact(4).filter(|t| t[3] > 10 && t[3] < 245).count();
+        let clear = rgba.chunks_exact(4).filter(|t| t[3] <= 10).count();
+        assert!(partial > clear, "{partial} {clear}");
+        assert!(col(w - 2).iter().map(|t| u32::from(t[3])).sum::<u32>() / (h as u32) < 40, "faded out at the end");
     }
 
     #[test]

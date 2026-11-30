@@ -168,7 +168,7 @@ fn light(c: [f32; 3]) -> f32 {
 }
 
 /// The DXT5 colour half of each block in `blocks` (16 bytes a block, colour from byte 8) refitted on the block's mean
-/// hue (all texels opaque): the 5:6:5 endpoints are chosen among the grid points nearest the block's light range on
+/// hue (its opaque texels): the 5:6:5 endpoints are chosen among the grid points nearest the block's light range on
 /// that hue line, by the cost of the light error plus [`HUE_WEIGHT`] times the chroma error (a texel's offset from the
 /// hue line against its palette colour's), and replace the encoder's if cheaper. A one-hue texel pays for a palette
 /// colour that drifts off the hue; a crack or stain in the block keeps its own colour. A smooth dark grey is otherwise
@@ -186,15 +186,18 @@ fn hue_refit(rgba: &[u8], width: usize, height: usize, blocks: &mut [u8]) {
                 [rgba[o] as f32, rgba[o + 1] as f32, rgba[o + 2] as f32]
             })
             .collect();
-        if (0..16).any(|i| rgba[((by + i / 4) * width + bx + i % 4) * 4 + 3] < 250) {
+        // Transparent texels (alpha under 250) do not count towards the hue or the cost: the alpha half stays as it is
+        // and they only take the nearest palette index.
+        let opaque: Vec<bool> = (0..16).map(|i| rgba[((by + i / 4) * width + bx + i % 4) * 4 + 3] >= 250).collect();
+        if !opaque.iter().any(|o| *o) {
             continue;
         }
         let lights: Vec<f32> = texels.iter().map(|t| light(*t)).collect();
-        let total: f32 = lights.iter().sum();
+        let total: f32 = lights.iter().zip(&opaque).filter(|e| *e.1).map(|e| e.0).sum();
         if total < 16. {
             continue;
         }
-        let sum: [f32; 3] = std::array::from_fn(|k| texels.iter().map(|t| t[k]).sum());
+        let sum: [f32; 3] = std::array::from_fn(|k| texels.iter().zip(&opaque).filter(|e| *e.1).map(|e| e.0[k]).sum());
         let hue = sum.map(|v| v / total);
         let off = |c: [f32; 3]| {
             let l = light(c);
@@ -210,7 +213,9 @@ fn hue_refit(rgba: &[u8], width: usize, height: usize, blocks: &mut [u8]) {
             lights
                 .iter()
                 .zip(&offs)
-                .map(|(l, o)| {
+                .zip(&opaque)
+                .filter(|e| *e.1)
+                .map(|((l, o), _)| {
                     (0..4)
                         .map(|k| {
                             (l - lq[k]).powi(2) + HUE_WEIGHT * (0..3).map(|i| (o[i] - po[k][i]).powi(2)).sum::<f32>()
@@ -256,7 +261,11 @@ fn hue_refit(rgba: &[u8], width: usize, height: usize, blocks: &mut [u8]) {
             found.dedup_by_key(|f| f.1);
             found.into_iter().take(12).map(|f| f.1).collect()
         };
-        let (lo, hi) = lights.iter().fold((f32::MAX, 0f32), |(lo, hi), l| (lo.min(*l), hi.max(*l)));
+        let (lo, hi) = lights
+            .iter()
+            .zip(&opaque)
+            .filter(|e| *e.1)
+            .fold((f32::MAX, 0f32), |(lo, hi), (l, _)| (lo.min(*l), hi.max(*l)));
         for c0 in near(hi) {
             for c1 in near(lo) {
                 if c0 == c1 {
@@ -497,6 +506,31 @@ mod tests {
             (r.iter().map(|v| (v - m).powi(2)).sum::<f32>() / r.len() as f32).sqrt()
         };
         assert!(spread(&back) < 0.02, "{}", spread(&back));
+    }
+
+    #[test]
+    fn the_fine_encode_refits_blocks_with_transparent_texels_on_their_opaque_ones() {
+        // The same warm grey, every texel of the left quarter of each row of blocks cut away (alpha 0, any colour):
+        // the opaque texels stay on the hue and the alpha stays as it was.
+        let clear = |i: usize| (i % 64).is_multiple_of(4) && (i / 64).is_multiple_of(2);
+        let rgba: Vec<u8> = (0..64 * 64)
+            .flat_map(|i| {
+                let l = 40. + 30. * (((i * 7919) % 101) as f32 / 101.);
+                if clear(i) {
+                    [200, 20, 20, 0]
+                } else {
+                    [(l * 1.06) as u8, (l * 0.99) as u8, (l * 0.88) as u8, 255]
+                }
+            })
+            .collect();
+        let (_, _, back) = decode(&encode_fine(true, 64, 64, rgba)).unwrap();
+        let ratio = |t: &[u8]| t[2] as f32 / (0.299 * t[0] as f32 + 0.587 * t[1] as f32 + 0.114 * t[2] as f32 + 1.);
+        let kept: Vec<f32> =
+            back.chunks_exact(4).enumerate().filter(|(i, _)| !clear(*i)).map(|(_, t)| ratio(t)).collect();
+        let m = kept.iter().sum::<f32>() / kept.len() as f32;
+        let spread = (kept.iter().map(|v| (v - m).powi(2)).sum::<f32>() / kept.len() as f32).sqrt();
+        assert!(spread < 0.02, "{spread}");
+        assert!(back.chunks_exact(4).enumerate().all(|(i, t)| (t[3] == 0) == clear(i)));
     }
 
     #[test]

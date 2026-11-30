@@ -31,6 +31,7 @@ use crate::poles;
 use crate::propmodel;
 use crate::props;
 use crate::road;
+use crate::shoulder;
 use crate::rock;
 use crate::sideroads;
 use crate::trees::TreePlacement;
@@ -656,6 +657,8 @@ const ROAD_PAINT: usize = 9;
 /// The dirt aprons' materials, one per mouth (its own baked fan), and the damp patches' (one per strength and gain).
 const DIRT_VARIANT: usize = 300;
 const DAMP_VARIANT: usize = 400;
+/// The shoulders' materials, one per light gain and leaf level of the road variants.
+const SHOULDER_VARIANT: usize = 500;
 /// The gutters' materials, one per light gain.
 const GUTTER_VARIANT: usize = 100;
 /// The unpaved tracks' materials: wheel ruts and gravel.
@@ -693,6 +696,17 @@ pub(crate) fn ribbon_with(
     period: f64,
     pavement: Option<&crate::pavement::Pavement>,
 ) -> Vec<Triangle> {
+    ribbon_rows(line, shift, grid, period, pavement).0
+}
+
+/// [`ribbon_with`] and, for each section row, its two outer edges (right, left) for [`crate::shoulder`].
+pub(crate) fn ribbon_rows(
+    line: &Line,
+    shift: &Line,
+    grid: &Grid,
+    period: f64,
+    pavement: Option<&crate::pavement::Pavement>,
+) -> (Vec<Triangle>, Vec<crate::shoulder::Row>) {
     let columns = if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS };
     let length = line.length();
     let n = (length / RIBBON_STEP).floor() as usize + 1;
@@ -713,6 +727,7 @@ pub(crate) fn ribbon_with(
         })
         .collect();
     let mut rows = Vec::with_capacity(n);
+    let mut edges = Vec::with_capacity(n);
     for i in 0..n {
         let s = at(i);
         let (centre, half, shifted) = (line.sample(s).0, line.width_along(s) / 2., shift.width_along(s));
@@ -796,6 +811,13 @@ pub(crate) fn ribbon_with(
         for (v, lift) in row.iter_mut().zip(lift) {
             v.0[2] += RIBBON_LIFT + lift;
         }
+        edges.push(crate::shoulder::Row {
+            s,
+            normal,
+            curvature: curvature[i],
+            chamfer: pavement.map_or([0.; 2], |p| p.widths(s)),
+            outer: [(row[0].0, row[0].1), (row[columns - 1].0, row[columns - 1].1)],
+        });
         rows.push((s, row, us));
     }
     let mut out = Vec::with_capacity((n - 1) * (columns - 1) * 2);
@@ -817,7 +839,7 @@ pub(crate) fn ribbon_with(
             }
         }
     }
-    out
+    (out, edges)
 }
 
 /// Metres from the line to which the vista runs; the far ring takes over, overlapping it by [`FAR_OVERLAP`].
@@ -1720,7 +1742,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (Line { width: paved_width, ..line.clone() }, Line { width: paved_shift, ..line.clone() });
     // The look's road texture spans road::LONG periods; the stubs share it.
     let road_period = road_period * if look.is_some() { f64::from(road::LONG) } else { 1. };
-    let ribbon = ribbon_with(&road_line, &shift_line, &grid, road_period, pavement.as_ref());
+    let (ribbon, ribbon_edges) = ribbon_rows(&road_line, &shift_line, &grid, road_period, pavement.as_ref());
     // Each ribbon section's material: (light gain step, leaf level), a section being RIBBON_STEP long.
     let per_section = (if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS } - 1) * 2;
     let keys: Vec<(i32, usize)> = match look {
@@ -1729,6 +1751,21 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .collect(),
         None => Vec::new(),
     };
+    // The shoulder outside the chamfer's foot (drawn only), by the material key of the section it lies beside.
+    let mut shoulders = BTreeMap::<(i32, usize), Vec<Triangle>>::new();
+    if look.is_some() && pavement.is_some() && input.road_texture.is_some() {
+        let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
+        let wood = |e: f64, n: f64| {
+            crowns.as_ref().map_or(0., |c| f64::from(c.coverage(e, n, bank::GROW)).clamp(0., 1.))
+        };
+        for (i, triangles) in shoulder::build(&ribbon_edges, &grid, &wood).into_iter().enumerate() {
+            shoulders.entry(keys[i.min(keys.len() - 1)]).or_default().extend(triangles);
+        }
+        control.say(&format!(
+            "shoulder: {} drawn-only triangles",
+            shoulders.values().map(Vec::len).sum::<usize>()
+        ));
+    }
     let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
     let aprons = if mouths.is_empty() { Vec::new() } else { look::dirt(&mouths, &road_line, &shift_line, &grid) };
     // Damp patches darkening the road under trees and in hollows (drawn only, under the paint).
@@ -2060,6 +2097,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (TRACK_GRAVEL, 0, track_gravel.iter()),
     ];
     drawn.extend(variants.values().enumerate().map(|(k, t)| (ROAD_VARIANT + k, 0, t.iter())));
+    drawn.extend(shoulders.values().enumerate().map(|(k, t)| (SHOULDER_VARIANT + k, 0, t.iter())));
     drawn.extend(gutter_variants.values().enumerate().map(|(k, t)| (GUTTER_VARIANT + k, 0, t.iter())));
     drawn.extend(aprons.iter().enumerate().map(|(k, (_, t))| (DIRT_VARIANT + k, 0, t.iter())));
     // Damp patches share three strength levels' textures; each gain of the look has its own material.
@@ -2317,6 +2355,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             materials::section_with(&mut sections, &name, &by_level[&key.1], true, &light);
             names.push(name.clone());
             extra_names.insert(ROAD_VARIANT + k, name);
+        }
+        // The shoulder strips: one texture per leaf level, the light gain of the road beside them.
+        let mut shoulder_tex = HashMap::<usize, String>::new();
+        for (k, key) in shoulders.keys().enumerate() {
+            let (gain, litter) = look::Look::values(*key);
+            if let std::collections::hash_map::Entry::Vacant(slot) = shoulder_tex.entry(key.1) {
+                slot.insert(bank.put(road::shoulder_texture(litter as f32, f64::from(stored)), "dds")?);
+            }
+            let name = format!("tm\\h{k}");
+            let light = materials::Extras {
+                light: Some([gain as f32 / stored.powf(road::STORE_GAMMA); 2]),
+                ..Default::default()
+            };
+            materials::section_with(&mut sections, &name, &shoulder_tex[&key.1], true, &light);
+            names.push(name.clone());
+            extra_names.insert(SHOULDER_VARIANT + k, name);
         }
         if !marks.is_empty() {
             let texture = bank.put(road::paint(), "dds")?;
