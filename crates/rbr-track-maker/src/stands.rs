@@ -4,6 +4,7 @@
 //! follows the field; positions are the placements'.
 
 use crate::treeset::hash;
+use crate::trees::{Kind, TreePlacement};
 
 /// Cell of a stand's seed (metres): stands come out 30-80 m across.
 const CELL: f64 = 55.;
@@ -35,8 +36,11 @@ pub struct Stand {
     pub id: u64,
 }
 
-/// The stand at `(e, n)`.
-pub fn at(e: f64, n: f64) -> Stand {
+/// Share (of 100) of the woods' rust and brown stands that turn yellow or green: the video's woods hold almost no rust.
+const WOODS_REMAP: u64 = 60;
+
+/// The stand at `(e, n)`; in the woods (`wood`) most rust and brown stands turn yellow or green (open fields keep them).
+pub fn at(e: f64, n: f64, wood: bool) -> Stand {
     // A smooth bend of the point keeps the cell edges from being straight Voronoi lines.
     let (we, wn) = (noise(e, n, 41., 1), noise(e, n, 41., 2));
     let (e, n) = (e + WARP * (we - 0.5) * 2., n + WARP * (wn - 0.5) * 2.);
@@ -52,6 +56,9 @@ pub fn at(e: f64, n: f64) -> Stand {
             break;
         }
         pick -= m.1;
+    }
+    if wood && matches!(MIXES[mix].0, "rust" | "brown") && (from >> 28) % 100 < WOODS_REMAP {
+        mix = MIXES.iter().position(|m| m.0 == if (from >> 36) & 1 == 0 { "yellow" } else { "green" }).unwrap_or(mix);
     }
     Stand { mix, larch_roll: ((from >> 40) & 0xFFFF) as f64 / 65_536., id: small }
 }
@@ -88,6 +95,63 @@ fn noise(e: f64, n: f64, cell: f64, salt: u64) -> f64 {
     top + (bottom - top) * s(fy)
 }
 
+/// Furthest a scattered shrub stands from the paved edge (m): beyond it no camera sees the lower trunks.
+const SCATTER_REACH: f64 = 45.;
+/// Nearest a scattered shrub stands to the paved edge (m).
+const SCATTER_CLEAR: f64 = 3.5;
+/// Steepest ground (degrees) a scattered shrub stands on.
+const SCATTER_SLOPE: f64 = 30.;
+
+/// The yellow and green stands' mid layer, drawn only: young trees and shrubs of 2-8 m a few metres from the canopy trees
+/// of the stand, enough to hide most lower trunks from about 20 m. `clear` is the distance from the paved edge. Stands
+/// take the `yst` shrub entries; positions come from the trees' own, so the same input gives the same shrubs.
+pub fn understorey(
+    trees: &[TreePlacement],
+    clear: &dyn Fn(f64, f64) -> f64,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+) -> Vec<TreePlacement> {
+    let mut out = Vec::new();
+    for t in trees.iter().filter(|t| t.kind != Kind::Shrub && t.height >= 7.) {
+        let stand = at(t.e, t.n, true);
+        let density = match MIXES[stand.mix].0 {
+            "yellow" => 1.8,
+            "green" => 1.3,
+            _ => continue,
+        };
+        let d = clear(t.e, t.n);
+        if !(0. ..=SCATTER_REACH).contains(&d) {
+            continue;
+        }
+        let h = hash(t.e + 0.11, t.n - 0.07);
+        let count = (density + ((h >> 8) & 0xFFFF) as f64 / 65_536.).floor() as u32;
+        for k in 0..count {
+            let g = hash(t.e + 1.3 * f64::from(k + 1), t.n + 0.9 * f64::from(k));
+            let unit = |shift: u32| ((g >> shift) & 0xFFFF) as f64 / 65_536.;
+            let (angle, r) = (unit(0) * std::f64::consts::TAU, 1.5 + 3. * unit(16));
+            let (e, n) = (t.e + r * angle.cos(), t.n + r * angle.sin());
+            if clear(e, n) < SCATTER_CLEAR {
+                continue;
+            }
+            let (Some(z), Some(zx), Some(zn)) = (ground(e, n), ground(e + 1., n), ground(e, n + 1.)) else { continue };
+            if ((zx - z).hypot(zn - z)).atan().to_degrees() > SCATTER_SLOPE {
+                continue;
+            }
+            let height = 2. + 6. * unit(32).powf(1.6);
+            out.push(TreePlacement {
+                e,
+                n,
+                ground_z: z,
+                height,
+                crown_radius: (0.4 * height).clamp(1., 2.4),
+                kind: Kind::Shrub,
+                fill: true,
+                cover: Default::default(),
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,7 +159,7 @@ mod tests {
     #[test]
     fn a_stand_is_a_patch_not_a_tree() {
         // Along a line, the mix changes rarely: runs are tens of metres, and every mix turns up.
-        let mixes: Vec<usize> = (0..4000).map(|i| at(1000. + f64::from(i) * 1.5, 5000.).mix).collect();
+        let mixes: Vec<usize> = (0..4000).map(|i| at(1000. + f64::from(i) * 1.5, 5000., false).mix).collect();
         let changes = mixes.windows(2).filter(|w| w[0] != w[1]).count();
         assert!(changes < 4000 / 12, "{changes} changes in 6 km");
         for k in 0..MIXES.len() {
@@ -105,8 +169,8 @@ mod tests {
 
     #[test]
     fn the_field_is_fixed_by_the_position() {
-        let a = at(123.4, 567.8);
-        let b = at(123.4, 567.8);
+        let a = at(123.4, 567.8, false);
+        let b = at(123.4, 567.8, false);
         assert_eq!((a.mix, a.id), (b.mix, b.id));
         assert!((0. ..1.).contains(&a.larch_roll));
     }

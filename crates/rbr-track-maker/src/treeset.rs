@@ -2407,6 +2407,11 @@ impl Models {
         (placed, used)
     }
 
+    /// Whether a tree-set manifest drives the models.
+    pub fn has_tree_set(&self) -> bool {
+        self.treeset.is_some()
+    }
+
     /// [`Models::place`] with `first_row`: the trees standing in the first row by the road (within [`FIRST_ROW`]), where
     /// a tree-set's `"row": "back"` entries are not drawn.
     #[allow(clippy::too_many_arguments)]
@@ -2444,6 +2449,7 @@ impl Models {
         let yst = |g: &Vec<&Entry>| g[0].key.contains("#yst");
         let yellow_floor: Vec<_> = all_shrubs.iter().filter(|g| yst(g)).cloned().collect();
         let yellow_mix = crate::stands::MIXES.iter().position(|m| m.0 == "yellow");
+        let green_mix = crate::stands::MIXES.iter().position(|m| m.0 == "green");
         let shrubs: Vec<_> = all_shrubs
             .iter()
             // Ferns are low clumps for the wood floor, not plain shrubs: kept out so a tall fill shrub never draws
@@ -2578,7 +2584,10 @@ impl Models {
                     }
                     (Kind::Shrub, _)
                         if !yellow_floor.is_empty()
-                            && Some(crate::stands::at(t.e, t.n).mix) == yellow_mix
+                            && yellow_mix.is_some_and(|y| {
+                                let m = crate::stands::at(t.e, t.n, true).mix;
+                                m == y || green_mix == Some(m)
+                            })
                             && (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW =>
                     {
                         &yellow_floor
@@ -3294,7 +3303,7 @@ impl TreeSet {
             t
         };
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
-        let stand = crate::stands::at(t.e, t.n);
+        let stand = crate::stands::at(t.e, t.n, wood);
         let follows = (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW;
         // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's:
         // the video's November is about half full crowns, the rest half-leafed and bare twigs, in the open and in the
@@ -4348,7 +4357,7 @@ mod tests {
         // A placement whose larch roll misses: mature, open or in a stand, it takes the broad family.
         let mut e = 100.;
         // (the manifest's larch_share is 0.2: a stand rolls larch under 0.4, and half of its conifers take it)
-        let larch = |e: f64, n: f64| crate::stands::at(e, n).larch_roll < 0.4 && (hash(e, n) >> 40) % 100 < 50;
+        let larch = |e: f64, n: f64| crate::stands::at(e, n, true).larch_roll < 0.4 && (hash(e, n) >> 40) % 100 < 50;
         while larch(e, 200.) || (hash(200., e) >> 32) % 100 < 40 {
             e += 0.37;
         }

@@ -2725,6 +2725,21 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             thinned.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, t)| t).collect()
         };
         control.say(&format!("hedge rows: {} sections replace {} hedge shrubs", hedge_rows.len(), replaced.len()));
+        let mut scattered = 0;
+        // The yellow and green stands' mid layer of shrubs and young trees (drawn only, like every placement).
+        let thinned: Vec<TreePlacement> = if models.has_tree_set() {
+            let ground = input.bare.unwrap_or(input.ground);
+            let scatter = crate::stands::understorey(
+                &thinned,
+                &|e, n| clearance(&road_line, &shift_line, e, n),
+                &|e, n| ground(e, n),
+            );
+            control.say(&format!("understorey: {} shrubs scattered under yellow and green stands", scatter.len()));
+            scattered = scatter.len();
+            thinned.into_iter().chain(scatter).collect()
+        } else {
+            thinned
+        };
         let (near_mesh, footprints) = (input.near_mesh, footprints_of(input));
         let mut placed = models.place_rows(
             &thinned,
@@ -2839,7 +2854,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         placed.extend(hedge_rows);
         control.say(&format!(
             "forest edge: {edge_cards} card trees narrowed, {} understorey shrubs left out",
-            placements.len() - thinned.len() - replaced.len()
+            placements.len() + scattered - thinned.len() - replaced.len()
         ));
         control.say(&format!(
             "near models: {} of {} placed trees; {} more drawn as cards, their model reaching into the road's clear zone",
