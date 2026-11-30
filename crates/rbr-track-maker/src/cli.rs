@@ -76,6 +76,16 @@ kind (conifer or broadleaf) each. Trees whose centre is within --road-half-width
 are dropped. Heights are above the tiles' own ground points. Shrubs (kind shrub: bushes, hedges and scrub of 0.5-3 m
 from the returns under the trees' 3 m) are found within --shrub-reach M (default 40, 0 for none) of the route. A summary goes to stderr.
 
+  rbr-track-maker lidar-map --route ROUTE.geojson --from KM --to KM --lidar DIR --cache DIR [--res M] [--tile M]
+         [--half-width M]
+
+lidar-map bakes the editor map's LiDAR backdrop once per stage: georeferenced PNG tiles of the corridor `half` metres
+(default 200) either side of the route's FROM..TO stretch, at `res` metres per pixel (default 0.5) in tiles of `tile`
+metres (default 128), into DIR/lidar-map/<res>/<E0>_<N0>_<side>.png beside the orthophoto's own cache. Each tile
+colours the highest returns (ground by height shade, vegetation green by height, buildings red, water blue, wires
+yellow, bridges orange) over a hillshade of the ground. Tiles already baked are kept. The viewer's map mode (`--map-data
+DIR`, else the stage folder tm-build.json's `source` names) reads them like the orthophoto's.
+
 poles finds utility poles (columns of unclassified returns), high-voltage pylons and their wires (class 15) within
 --half-width M (default 300) of the route and writes them as JSON; `build --poles FILE` draws poles with three wires a span,
 pylons and wires, and gives the poles within 15 m of the road collision. Poles on the paved strip are dropped. poles --picc DIR
@@ -114,6 +124,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some("build") => build_command(args),
         Some("trees") => trees_command(args),
+        Some("lidar-map") => crate::lidar_map::command(args),
         Some("poles") => poles_command(args),
         Some("picc") => picc_command(args),
         Some("osm-check") => osm_check_command(args),

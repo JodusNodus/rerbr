@@ -3,10 +3,13 @@
 //!
 //! ```text
 //! {"cmd":"map","centre":[e,n],"span_m":400,"size":[1280,720],"layers":["driveline","buildings"],"path":"/abs/x.png"}
-//!   the stage straight down (an orthographic backdrop of what the build draws) with the vector layers over it,
-//!   north up; `centre` or `{"s":M,"lateral":L}`; `span_m` across the width (default 400); `layers` a list, `all`
-//!   or `default` (default `default`; `edits` is always on); writes the PNG and `<path>.json` (the map-to-pixel
-//!   transform, the s range, the layers' counts and the objects drawn with their pixels)
+//!   the stage straight down with the vector layers over it, north up; `centre` or `{"s":M,"lateral":L}`;
+//!   `span_m` across the width (default 400); `layers` a list, `all` or `default` (default `default`; `edits` is
+//!   always on, `osm` is the OpenStreetMap overlay); `backdrop` is `stage` (an orthographic render of what the
+//!   build draws, the default), `ortho` (the cached orthophoto), `lidar` (the baked LiDAR tiles) or `none` (plain);
+//!   the imagery backdrops and `osm` read the stage's project folder (`--map-data DIR`, else the stage's
+//!   `tm-build.json` `source`); writes the PNG and `<path>.json` (the map-to-pixel transform, the s range, the
+//!   layers' counts and the objects drawn with their pixels)
 //! {"cmd":"objects","at":[e,n],"radius":60,"kind":"tree"}  near a point (kind: tree, shrub, hedge, building,
 //!   fence, wall, rail, prop, pole, grass, all)
 //! {"cmd":"objects","box":[e0,n0,e1,n1],"kind":"all"}
@@ -80,9 +83,26 @@ fn centre_of(command: &Value, line: &MapLine) -> Result<[f64; 2], String> {
     Ok([e + h.cos() * lateral, n - h.sin() * lateral])
 }
 
-/// Renders the map: the orthographic backdrop and the vector layers, written to `path` with a `<path>.json` sidecar.
+/// Renders the map: the backdrop (the stage's render, the cached ortho or LiDAR tiles, or plain) and the vector
+/// layers, written to `path` with a `<path>.json` sidecar.
 pub fn map_cmd(target: &mut Target, command: &Value) -> Result<Value, String> {
+    use crate::edit::backdrop::{self, Backdrop};
     let folder = stage_folder(target.args).ok_or("the stage has no folder (give <folder>/track-1_M)")?;
+    let backdrop = match command["backdrop"].as_str() {
+        None => Backdrop::Stage,
+        Some(name) => {
+            Backdrop::parse(name).ok_or_else(|| format!("map: no backdrop {name:?} (stage, ortho, lidar, none)"))?
+        }
+    };
+    let map_data = backdrop::resolve(target.args.map_data.as_deref(), &folder);
+    if !backdrop::available(map_data.as_ref()).contains(&backdrop) {
+        return Err(match backdrop {
+            Backdrop::Ortho => "map: no ortho tiles (the stage's cache/ortho is empty; give --map-data DIR)".to_owned(),
+            Backdrop::Lidar => "map: no lidar tiles (bake them with rbr-track-maker lidar-map into the stage's cache: give --map-data DIR)"
+                .to_owned(),
+            _ => format!("map: no {} backdrop", backdrop.name()),
+        });
+    }
     let line = MapLine::load(&folder)?;
     let (lo, hi) = line.range();
     let centre = centre_of(command, &line)?;
@@ -96,6 +116,11 @@ pub fn map_cmd(target: &mut Target, command: &Value) -> Result<Value, String> {
         None => target.size,
     };
     let layers = layers_of(command)?;
+    if layers.contains(&Layer::Osm) && map_data.is_none() {
+        return Err(
+            "map: the osm layer needs --map-data DIR (or a stage whose tm-build.json names its source)".to_owned()
+        );
+    }
     let path = std::path::PathBuf::from(command["path"].as_str().ok_or("map needs \"path\"")?);
     let objects = match std::fs::read_to_string(folder.join("objects.json")) {
         Ok(_) => Objects::load(&folder.join("objects.json"))?,
@@ -110,8 +135,18 @@ pub fn map_cmd(target: &mut Target, command: &Value) -> Result<Value, String> {
     };
     let view = MapView { centre, span_m, size: [size.0, size.1] };
     let settle = number(command, "settle").map_or(1, |n| n.clamp(0.0, 600.0) as u32);
-    let rendered =
-        map::render_map(&mut *target.renderer, target.format, &line, &objects, &edits, &view, &layers, settle)?;
+    let rendered = map::render_map(
+        &mut *target.renderer,
+        target.format,
+        &line,
+        &objects,
+        &edits,
+        &view,
+        &layers,
+        settle,
+        backdrop,
+        map_data.as_ref(),
+    )?;
     let (drawn, sidecar, stats, ms) = (rendered.drawn, rendered.sidecar, rendered.stats, rendered.ms);
     super::write_rgb_png(&path, size, &rendered.rgba)?;
     let sidecar_path = path.with_extension("png.json");
@@ -128,7 +163,8 @@ pub fn map_cmd(target: &mut Target, command: &Value) -> Result<Value, String> {
     .map_err(|e| e.to_string())?;
     Ok(json!({"ok": true, "path": path, "sidecar": sidecar_path, "centre": centre,
         "span_m": span_m, "size": size, "s_range": [lo, hi], "drawn": drawn,
-        "backdrop": {"meshes": stats.meshes_drawn, "culled": stats.meshes_culled,
+        "backdrop": {"kind": rendered.backdrop.name(), "credit": rendered.backdrop.credit(),
+            "note": rendered.note, "meshes": stats.meshes_drawn, "culled": stats.meshes_culled,
             "draws": stats.draws, "triangles": stats.triangles},
         "ms": ms}))
 }

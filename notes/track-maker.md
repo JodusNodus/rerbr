@@ -624,7 +624,10 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Editor map: `--objects FILE` dumps every placed object after all filters (13-18 MB/km); `viewer STAGE/track-1_M --edit FILE`, M
   toggles a north-up orthographic map with layers and an e, n, s, lateral readout; every edit tool works in plan. Over the socket
   (`scripts/track-maker/editor.py`): `map` (PNG + JSON transform), `objects`, `edit`, `where`. Renderer hook
-  `render_offscreen_ortho`.
+  `render_offscreen_ortho`. Backdrops (B cycles, socket `"backdrop"`, editor.py `--backdrop`): stage, the cached ortho
+  (`cache/ortho`), a baked LiDAR picture (`rbr-track-maker lidar-map --route R --from KM --to KM --lidar DIR --cache DIR`,
+  666 tiles in 99 s for Chevron, into `cache/lidar-map`), plain; the OSM `osm` layer (highways, buildings, barriers,
+  land use, furniture) from `cache/osm`. The project folder is `--map-data DIR`, else `tm-build.json`'s `source`.
 - Review (`viewer STAGE/track-1_M --review FILE`, `viewer/review/`, presentation only): walk the driveline (1.2 m up, points s±8,
   2° down; Up/Down 5 m, Shift 50, PgUp/PgDn 250, F free fly), pin comments with a 1280x720 shot. File `{"version": 1, "comments":
   [{id, created, stage, build, s, camera, fov, point, ray, text, status open|fixed|wontfix|question, screenshot, after?,

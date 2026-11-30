@@ -7,8 +7,11 @@ without it a started server is quit after the reply.
 
     scripts/track-maker/editor.py <stage>/track-1_M EDITS.json '{"cmd":"where","s":5100}'
     scripts/track-maker/editor.py <stage>/track-1_M EDITS.json '{"cmd":"map","s":5100,"span_m":400,"path":"/tmp/map.png"}' --keep
+    scripts/track-maker/editor.py <stage>/track-1_M EDITS.json '{"cmd":"map","s":5100,"backdrop":"ortho","layers":["all","osm"],"path":"/tmp/ortho.png"}'
     scripts/track-maker/editor.py --socket /tmp/rbr-map.sock '{"cmd":"objects","at":[E,N],"radius":60,"kind":"tree"}'
     scripts/track-maker/editor.py --socket /tmp/rbr-map.sock '{"cmd":"edit","op":"add","list":"remove","item":{"e":E,"n":N,"r":5,"what":["trees"]}}'
+
+With --backdrop NAME the map command draws that backdrop (stage, ortho, lidar, none) instead of the stage's render.
 """
 
 import hashlib
@@ -69,6 +72,7 @@ def main(argv):
     args = list(argv)
     sock = None
     keep = False
+    backdrop = None
     rest = []
     i = 0
     while i < len(args):
@@ -78,6 +82,12 @@ def main(argv):
         elif args[i] == "--keep":
             keep = True
             i += 1
+        elif args[i] == "--backdrop":
+            if i + 1 >= len(args):
+                print("editor.py: --backdrop needs stage, ortho, lidar or none", file=sys.stderr)
+                return 2
+            backdrop = args[i + 1]
+            i += 2
         elif args[i].startswith("--"):
             print(f"editor.py: unknown {args[i]}", file=sys.stderr)
             return 2
@@ -89,13 +99,24 @@ def main(argv):
         if len(args) != 1:
             print(__doc__, file=sys.stderr)
             return 2
-        print(json.dumps(send(sock, json.loads(args[0]))))
+        command = json.loads(args[0])
+        if backdrop is not None:
+            if command.get("cmd") != "map":
+                print("editor.py: --backdrop goes with a map command", file=sys.stderr)
+                return 2
+            command["backdrop"] = backdrop
+        print(json.dumps(send(sock, command)))
         return 0
     if len(args) != 3:
         print(__doc__, file=sys.stderr)
         return 2
     stage, edits, command = args
     command = json.loads(command)
+    if backdrop is not None:
+        if command.get("cmd") != "map":
+            print("editor.py: --backdrop goes with a map command", file=sys.stderr)
+            return 2
+        command["backdrop"] = backdrop
     digest = hashlib.md5(f"{stage}\0{edits}".encode()).hexdigest()[:12]
     sock = f"/tmp/rbr-editor-{digest}.sock"
     started = False

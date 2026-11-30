@@ -227,6 +227,42 @@ use serde_json::{json, Value};
 use super::map::{Layer, MapLine, MapView};
 use super::objects::Objects;
 
+/// The backdrop's corner label (bottom right): its name, its credit and the OSM credit, and the note (tile gaps,
+/// missing OSM squares). Drawn in black with a white face, like the scale bar, so it reads on any backdrop.
+/// Unsupported glyphs (`©` rendering as `(C)`) are dropped.
+pub fn backdrop_label(
+    canvas: &mut Canvas,
+    view: &MapView,
+    backdrop: super::backdrop::Backdrop,
+    osm_on: bool,
+    note: &str,
+) {
+    let mut lines = vec![backdrop.name().to_uppercase()];
+    for credit in [backdrop.credit(), if osm_on { super::backdrop::Backdrop::OSM_CREDIT } else { "" }] {
+        if !credit.is_empty() {
+            lines.push(credit.to_uppercase());
+        }
+    }
+    if !note.is_empty() {
+        lines.push(note.to_uppercase());
+    }
+    let clean = |s: &str| {
+        s.replace('©', "(C)")
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || " ., -+/:()".contains(*c))
+            .collect::<String>()
+    };
+    let (w, h) = (f64::from(view.size[0]), f64::from(view.size[1]));
+    let mut y = h - 8.0 - lines.len() as f64 * 9.0;
+    for line in lines {
+        let line = clean(&line);
+        let x = w - Canvas::text_width(&line, 1) - 6.0;
+        canvas.text(x + 1.0, y + 1.0, &line, BLACK, 1);
+        canvas.text(x, y, &line, WHITE, 1);
+        y += 9.0;
+    }
+}
+
 /// A north arrow (top right) and a scale bar (bottom left).
 pub fn furniture(canvas: &mut Canvas, view: &MapView) {
     let (w, h) = (f64::from(view.size[0]), f64::from(view.size[1]));

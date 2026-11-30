@@ -8,16 +8,21 @@
 //! and key handling the window forwards, the ground heights, and the autosave. The window's side of it is
 //! `window/edit.rs`.
 
+pub mod backdrop;
 mod bake;
 pub mod geo;
+pub mod lambert;
 mod library;
 pub mod map;
 pub mod map_draw;
 pub mod objects;
+pub mod osm;
 mod state;
+pub mod tiles;
 mod ui;
 
 use crate::args::Args;
+use backdrop::{Backdrop, MapData};
 use geo::Frame;
 use glam::{Mat4, Vec2, Vec3};
 use map::{Layer, MapLine, MapView};
@@ -90,6 +95,12 @@ pub struct Editor {
     map: Option<MapView>,
     /// The vector layers the map mode draws (the edits are always on, as in the serve `map`).
     map_layers: Vec<Layer>,
+    /// The map's backdrop (B cycles) and the project folder its imagery comes from (`--map-data`, else the
+    /// installed stage's `tm-build.json` `source`).
+    backdrop: Backdrop,
+    map_data: Option<MapData>,
+    /// The last map render's corner note (tiles used, blank share, missing OSM squares).
+    map_note: String,
     /// The stage's driveline (road headings, the cursor's s) and the placement dump, for the map mode.
     line: Option<MapLine>,
     objects: Objects,
@@ -207,6 +218,10 @@ impl Editor {
             .and_then(|_| Objects::load(&folder.join("objects.json")).ok())
             .unwrap_or_default();
         let mut editor = Editor::new(file.clone(), name, Frame { origin }, edits, probe, line, objects);
+        editor.map_data = backdrop::resolve(args.map_data.as_deref(), folder);
+        if editor.map_data.is_none() {
+            eprintln!("viewer: --edit: no map data (give --map-data DIR): only the stage and plain backdrops");
+        }
         editor.library = library::Library::load(args.props_index.as_deref());
         editor.status = format!("{} edits loaded from {}", editor.doc.items().count(), file.display());
         Ok(Some(editor))
@@ -230,6 +245,9 @@ impl Editor {
             tool: Tool::Select,
             map: None,
             map_layers: Layer::defaults(),
+            backdrop: Backdrop::Stage,
+            map_data: None,
+            map_note: String::new(),
             line,
             objects,
             map_cache: None,
@@ -471,6 +489,7 @@ impl Editor {
             (KeyCode::KeyS, true) => self.save(),
             (KeyCode::KeyD, true) => self.duplicate(),
             (KeyCode::KeyM, false) => self.toggle_map(),
+            (KeyCode::KeyB, false) => self.cycle_backdrop(),
             (KeyCode::Tab, false) => self.folded = !self.folded,
             (KeyCode::Enter, _) => {
                 if self.draft.is_some() {
@@ -825,6 +844,32 @@ impl Editor {
         self.status = "map: drag pans, wheel zooms, double-click flies the camera there".to_owned();
     }
 
+    /// The map's backdrop (B cycles it through what the cache holds).
+    pub fn backdrop(&self) -> Backdrop {
+        self.backdrop
+    }
+
+    /// The project folder the map's imagery comes from, if any.
+    pub fn map_data(&self) -> Option<&MapData> {
+        self.map_data.as_ref()
+    }
+
+    /// The last map render's corner note (tiles used, blank share, missing OSM squares).
+    pub fn map_note(&self) -> &str {
+        &self.map_note
+    }
+
+    /// Cycles the map's backdrop (B) through what the cache holds.
+    pub fn cycle_backdrop(&mut self) {
+        self.backdrop = backdrop::next(self.backdrop, self.map_data.as_ref());
+        let credit = self.backdrop.credit();
+        self.status = if credit.is_empty() {
+            format!("map backdrop: {} (B cycles)", self.backdrop.name())
+        } else {
+            format!("map backdrop: {}: {} (B cycles)", self.backdrop.name(), credit)
+        };
+    }
+
     /// The map's pixel size on screen (points), for the backdrop's texture.
     fn map_pixels(&self) -> Option<[u32; 2]> {
         let view = self.view?;
@@ -894,25 +939,37 @@ impl Editor {
             return false;
         };
         let key = format!(
-            "{:?}|{:?}|{}|{:?}",
+            "{:?}|{:?}|{}|{:?}|{}",
             map.centre,
             map.span_m,
             self.doc.revision,
-            self.map_layers.iter().map(|layer| layer.name()).collect::<Vec<_>>()
+            self.map_layers.iter().map(|layer| layer.name()).collect::<Vec<_>>(),
+            self.backdrop.name()
         );
         if self.map_cache.as_ref().is_some_and(|(k, _, w, h)| *k == key && (*w, *h) == (size[0], size[1])) {
             return false;
         }
         let view = MapView { size, ..*map };
         let layers = self.map_layers.clone();
-        let rendered = match map::render_map(renderer, format, line, &self.objects, &self.doc.edits, &view, &layers, 0)
-        {
+        let rendered = match map::render_map(
+            renderer,
+            format,
+            line,
+            &self.objects,
+            &self.doc.edits,
+            &view,
+            &layers,
+            0,
+            self.backdrop,
+            self.map_data.as_ref(),
+        ) {
             Ok(rendered) => rendered,
             Err(e) => {
                 self.status = format!("map: {e}");
                 return false;
             }
         };
+        self.map_note = rendered.note.clone();
         self.map = Some(view);
         self.map_cache = Some((key, rendered.rgba, size[0], size[1]));
         true

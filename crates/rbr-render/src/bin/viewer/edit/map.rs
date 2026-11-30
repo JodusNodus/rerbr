@@ -115,7 +115,8 @@ impl MapView {
     }
 }
 
-/// The vector layers over the map's backdrop. [`Layer::Edits`] (the edits file's items) is always on.
+/// The vector layers over the map's backdrop. [`Layer::Edits`] (the edits file's items) is always on;
+/// [`Layer::Osm`] is the OpenStreetMap overlay (roads, buildings, barriers, land use), off by default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Layer {
     Driveline,
@@ -128,6 +129,7 @@ pub enum Layer {
     Props,
     Poles,
     Verge,
+    Osm,
     Edits,
 }
 
@@ -152,6 +154,7 @@ impl Layer {
     pub fn all() -> Vec<Layer> {
         let mut layers = Layer::defaults();
         layers.push(Layer::Verge);
+        layers.push(Layer::Osm);
         layers
     }
 
@@ -168,6 +171,7 @@ impl Layer {
             "props" => Some(Layer::Props),
             "poles" => Some(Layer::Poles),
             "verge" => Some(Layer::Verge),
+            "osm" => Some(Layer::Osm),
             "edits" => Some(Layer::Edits),
             _ => None,
         }
@@ -185,6 +189,7 @@ impl Layer {
             Layer::Props => "props",
             Layer::Poles => "poles",
             Layer::Verge => "verge",
+            Layer::Osm => "osm",
             Layer::Edits => "edits",
         }
     }
@@ -243,10 +248,16 @@ pub struct Rendered {
     pub sidecar: Vec<serde_json::Value>,
     pub stats: rbr_render::renderer::FrameStats,
     pub ms: f64,
+    /// The backdrop drawn and its note (tiles used, blank share, missing OSM squares), for the corner label.
+    pub backdrop: super::backdrop::Backdrop,
+    pub note: String,
 }
 
-/// Renders `view` of the stage: the orthographic backdrop of what the build draws, with the vector `layers`
-/// over it (`size` pixels). The window passes its renderer and format; the serve command its target's.
+/// Renders `view` of the stage: the `backdrop` under the vector `layers` (`size` pixels). The window passes its
+/// renderer and format; the serve command its target's. `Stage` is the orthographic render of what the build draws;
+/// `Ortho` and `Lidar` stitch the project folder's cached tiles (`map_data`, never fetched); `None` is plain.
+/// The OSM layer reads `map_data`'s cached Overpass answers. Gaps and missing squares go to the corner note, never
+/// the network.
 #[allow(clippy::too_many_arguments)]
 pub fn render_map(
     renderer: &mut rbr_render::renderer::Renderer,
@@ -257,26 +268,89 @@ pub fn render_map(
     view: &MapView,
     layers: &[Layer],
     settle: u32,
+    backdrop: super::backdrop::Backdrop,
+    map_data: Option<&super::backdrop::MapData>,
 ) -> Result<Rendered, String> {
+    use super::backdrop::Backdrop;
     let size = (view.size[0], view.size[1]);
-    let aspect = size.0 as f32 / size.1 as f32;
-    let height = (line.max_z() + 400.0) as f32;
-    let (vp, _) = ortho(line.origin, view.centre, view.span_m, aspect, height);
-    renderer.restart_frames();
     let started = std::time::Instant::now();
-    let eye =
-        glam::Vec3::new((view.centre[0] - line.origin[0]) as f32, height, (view.centre[1] - line.origin[1]) as f32);
-    for _ in 0..settle {
-        renderer.render_offscreen_ortho(size, vp, eye).map_err(|e| format!("{e:?}"))?;
-    }
-    let (stats, pixels) = renderer.render_offscreen_ortho(size, vp, eye).map_err(|e| format!("{e:?}"))?;
-    renderer.reset_history();
-    let rgb = super::super::serve::to_rgb(&pixels, format);
+    let mut paint_note = String::new();
+    let mut drawn_tiles: Option<usize> = Option::None;
+    let (rgb, stats) = match backdrop {
+        Backdrop::Stage => {
+            let aspect = size.0 as f32 / size.1 as f32;
+            let height = (line.max_z() + 400.0) as f32;
+            let (vp, _) = ortho(line.origin, view.centre, view.span_m, aspect, height);
+            renderer.restart_frames();
+            let eye = glam::Vec3::new(
+                (view.centre[0] - line.origin[0]) as f32,
+                height,
+                (view.centre[1] - line.origin[1]) as f32,
+            );
+            for _ in 0..settle {
+                renderer.render_offscreen_ortho(size, vp, eye).map_err(|e| format!("{e:?}"))?;
+            }
+            let (stats, pixels) = renderer.render_offscreen_ortho(size, vp, eye).map_err(|e| format!("{e:?}"))?;
+            renderer.reset_history();
+            (super::super::serve::to_rgb(&pixels, format), stats)
+        }
+        Backdrop::None => (super::tiles::BLANK.repeat(size.0 as usize * size.1 as usize), Default::default()),
+        Backdrop::Ortho | Backdrop::Lidar => {
+            let what = if backdrop == Backdrop::Ortho { "ortho" } else { "lidar-map" };
+            match map_data {
+                Some(data) => match super::tiles::paint(view, &data.root(what)) {
+                    Ok(painted) => {
+                        if painted.blank_share > super::tiles::BLANK_SHARE {
+                            paint_note = format!("{} PCT BLANK", (painted.blank_share * 100.0).round() as u32);
+                        }
+                        drawn_tiles = Some(painted.tiles);
+                        (painted.rgb, Default::default())
+                    }
+                    Err(e) => {
+                        paint_note = e.to_uppercase();
+                        (super::tiles::BLANK.repeat(size.0 as usize * size.1 as usize), Default::default())
+                    }
+                },
+                Option::None => {
+                    paint_note = "NO MAP DATA".to_owned();
+                    (super::tiles::BLANK.repeat(size.0 as usize * size.1 as usize), Default::default())
+                }
+            }
+        }
+    };
     let mut canvas = super::map_draw::Canvas::new(size.0, size.1, rgb);
     let mut drawn = std::collections::HashMap::new();
     let mut sidecar = Vec::new();
+    if layers.contains(&Layer::Osm) {
+        let data = map_data.expect("the osm layer needs map data (checked by the caller)");
+        let overlay = super::osm::load(&data.root("osm"), view);
+        super::osm::draw(&mut canvas, view, &overlay, &mut drawn);
+        if !overlay.missing.is_empty() {
+            drawn.insert("osm_missing".to_owned(), overlay.missing.len());
+        }
+    }
+    if let Some(tiles) = drawn_tiles {
+        let what = if backdrop == Backdrop::Ortho { "ortho" } else { "lidar_map" };
+        drawn.insert(format!("{what}_tiles"), tiles);
+    }
     super::map_draw::draw_layers(&mut canvas, view, line, objects, edits, layers, &mut drawn, &mut sidecar);
-    Ok(Rendered { rgba: canvas.rgb, drawn, sidecar, stats, ms: started.elapsed().as_secs_f64() * 1000.0 })
+    let mut note = paint_note;
+    if let Some(n) = drawn.get("osm_missing") {
+        if !note.is_empty() {
+            note += " / ";
+        }
+        note += &format!("OSM {n} SQUARES MISSING");
+    }
+    super::map_draw::backdrop_label(&mut canvas, view, backdrop, layers.contains(&Layer::Osm), &note);
+    Ok(Rendered {
+        rgba: canvas.rgb,
+        drawn,
+        sidecar,
+        stats,
+        ms: started.elapsed().as_secs_f64() * 1000.0,
+        backdrop,
+        note,
+    })
 }
 
 #[cfg(test)]
@@ -317,13 +391,16 @@ mod tests {
     }
 
     #[test]
-    fn layers_parse_and_default_to_everything_but_verge() {
+    fn layers_parse_and_default_to_everything_but_verge_and_osm() {
         assert_eq!(Layer::parse("guardrails"), Some(Layer::Rails));
         assert_eq!(Layer::parse("barriers"), Some(Layer::Fences));
+        assert_eq!(Layer::parse("osm"), Some(Layer::Osm));
         assert!(Layer::parse("bogus").is_none());
         assert!(!Layer::defaults().contains(&Layer::Verge));
+        assert!(!Layer::defaults().contains(&Layer::Osm));
         assert!(Layer::defaults().contains(&Layer::Edits));
         assert!(Layer::all().contains(&Layer::Verge));
+        assert!(Layer::all().contains(&Layer::Osm));
     }
 
     #[test]
