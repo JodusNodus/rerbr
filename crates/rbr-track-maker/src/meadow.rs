@@ -165,7 +165,7 @@ impl Cover {
     }
 
     /// Metres from each texel to the nearest blocked one (the paved strip), by two chamfer passes.
-    fn from_strip(&self) -> Vec<f32> {
+    fn strip_distance(&self) -> Vec<f32> {
         let [w, h] = self.size;
         let mut d: Vec<f32> = self.blocked.iter().map(|&b| if b { 0. } else { f32::MAX }).collect();
         let (step, diagonal) = (TEXEL as f32, TEXEL as f32 * std::f32::consts::SQRT_2);
@@ -272,7 +272,7 @@ impl Cover {
             }
         }
         if self.classed {
-            let from = self.from_strip();
+            let from = self.strip_distance();
             for y in 0..h {
                 for x in 0..w {
                     let i = y * w + x;
