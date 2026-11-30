@@ -2796,7 +2796,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .collect();
         control.say(&format!("trees: {} placements thinned at the edge", thinned.len()));
         // Hedges laid as rows of sections along their lines (`--hedge-sections`); their shrubs are not drawn as points.
-        let (hedge_rows, replaced) = models.hedge_rows(
+        let (hedge_rows, replaced, standards) = models.hedge_rows(
             &thinned,
             input.bare.unwrap_or(input.ground),
             &|p| {
@@ -2813,7 +2813,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             thinned
         } else {
             let gone: std::collections::HashSet<usize> = replaced.iter().copied().collect();
-            thinned.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, t)| t).collect()
+            thinned.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, t)| t).chain(standards).collect()
         };
         control.say(&format!("hedge rows: {} sections replace {} hedge shrubs", hedge_rows.len(), replaced.len()));
         let mut scattered = 0;
