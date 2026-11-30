@@ -51,6 +51,7 @@ pub mod gltf;
 pub mod grass;
 pub mod leaffall;
 pub mod lidar;
+pub mod lidar_map;
 pub mod lines;
 pub mod litter;
 pub mod meadow;
