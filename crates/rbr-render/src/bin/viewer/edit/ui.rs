@@ -24,7 +24,7 @@ const TRIM: Color32 = Color32::from_rgb(190, 220, 90);
 const FRONT: Color32 = Color32::from_rgb(60, 200, 255);
 const MISSING: Color32 = Color32::from_rgb(150, 150, 150);
 /// The controls, one line for the panel.
-const HELP: &str = "WASD fly, Space/C up/down, Shift fast, right-drag look. Click: tool. Q/E turn 15°, Del delete, Ctrl+D duplicate, Ctrl+Z/Y undo/redo, Ctrl+S save, Tab hides this panel. M toggles the top-down map: drag pans, wheel zooms, double-click flies the camera there.";
+const HELP: &str = "WASD fly, Space/C up/down, Shift fast, right-drag look. Click: tool. Q/E turn 15°, Del delete, Ctrl+D duplicate, Ctrl+Z/Y undo/redo, Ctrl+S save, Tab hides this panel. M toggles the top-down map: drag pans, wheel zooms, double-click flies the camera there. B cycles its backdrop (stage, ortho, lidar, plain) with --map-data.";
 
 fn plate_colour(plate: Plate) -> Color32 {
     match plate {
@@ -212,9 +212,24 @@ impl Editor {
                 ui.monospace("map cursor -");
             }
         };
+        ui.monospace(format!(
+            "backdrop {} (B cycles){}",
+            self.backdrop().name(),
+            if self.map_note().is_empty() { String::new() } else { format!(" {}", self.map_note()) }
+        ));
+        let credit = self.backdrop().credit();
+        if !credit.is_empty() {
+            ui.monospace(credit);
+        }
+        if self.map_data().is_none() {
+            ui.monospace("no map data: --map-data DIR for ortho, lidar and osm");
+        }
         ui.horizontal_wrapped(|ui| {
             for layer in Layer::all() {
                 if layer == Layer::Edits {
+                    continue;
+                }
+                if layer == Layer::Osm && self.map_data().is_none() {
                     continue;
                 }
                 let mut on = self.map_layers.contains(&layer);

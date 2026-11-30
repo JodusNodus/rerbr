@@ -584,3 +584,27 @@ fn the_map_toggles_picks_in_plan_and_leaves_on_double_click() {
     assert!(!editor.map_mode());
     assert!(editor.take_fly().is_some());
 }
+
+#[test]
+fn b_cycles_the_backdrop_through_what_the_cache_holds() {
+    let (mut editor, _, _) = editor("backdrop");
+    assert_eq!(editor.backdrop(), Backdrop::Stage);
+    // Without map data only the stage and the plain ground are offered.
+    assert!(editor.map_data().is_none());
+    assert!(editor.key(KeyCode::KeyB, false));
+    assert_eq!(editor.backdrop(), Backdrop::None);
+    assert!(editor.status.contains("none"));
+    assert!(editor.key(KeyCode::KeyB, false));
+    assert_eq!(editor.backdrop(), Backdrop::Stage);
+    // The cached image uploads to a texture the panel paints (the window's path, no renderer needed).
+    editor.map_cache = Some(("key".into(), vec![128; 640 * 360 * 4], 640, 360));
+    let ctx = egui::Context::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 360.0))),
+        ..Default::default()
+    };
+    let mut output = ctx.run_pass(input, |ctx| {
+        assert!(editor.map_texture(ctx).is_some());
+    });
+    output.textures_delta.clear();
+}
