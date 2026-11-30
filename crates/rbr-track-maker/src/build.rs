@@ -78,13 +78,16 @@ const WOODS_REACH: f64 = 6.5;
 /// The woods' litter starts `VERGE_LITTER`.0 m outside the paved edge and is whole at .1 m: the first metres are the verge's
 /// grass (the video's strip beside the asphalt in the woods is green with a few leaves).
 const VERGE_LITTER: (f64, f64) = (0.8, 2.5);
+/// The GPU grass's cover under the woods comes in over these metres from the paved edge (the strip is grassed to about 2.5).
+const VERGE_GRASS: (f64, f64) = (1.5, 3.5);
 /// Open ground within `WOOD_GRASS_REACH` m of a wood's crowns (coverage over the ramp's ends) draws the woods' grass.
 const WOOD_GRASS_REACH: f64 = 36.;
 const WOOD_GRASS_RAMP: (f64, f64) = (0.2, 0.8);
-/// Or with trunks (any size) within `.0` m, as many as `.1` for the whole: a clearing among scattered trees.
-const WOOD_STAND: (f64, f64) = (50., 12.);
-/// Within `.0` to `.1` m of the paved edge (fading) a stand of `.2` to `.3` of the whole is enough.
-const WOOD_VERGE: (f64, f64, f64, f64) = (10., 18., 0.1, 0.3);
+/// Or with trunks (any size) within `.0` m, as many as `.1` for the whole ramped from `.2` to `.3` of it: a clearing among
+/// scattered trees.
+const WOOD_STAND: (f64, f64, f64, f64) = (50., 12., 0.05, 0.2);
+/// The woods' grass only grows within `.0` m of the paved edge, fading out to `.1` m.
+const WOOD_VERGE: (f64, f64) = (14., 22.);
 
 fn ramp(x: f64, a: f64, b: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
@@ -2174,18 +2177,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             _ => 0.,
         });
         let open = t.pos.map(|p| map.shares(p[0], p[1]));
-        let verge = t.pos.map(|p| ramp(along.clearance(p[0], p[1]).unwrap_or(f64::MAX), VERGE_LITTER.0, VERGE_LITTER.1));
+        let verge =
+            t.pos.map(|p| ramp(along.clearance(p[0], p[1]).unwrap_or(f64::MAX), VERGE_LITTER.0, VERGE_LITTER.1));
         let litter = std::array::from_fn(|k| litter[k] * verge[k]);
+        // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
         let wood_grass = t.pos.map(|p| match &crowns {
             Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => {
-                let stand = |reach, full| f64::from(c.stand(p[0], p[1], reach, full));
-                let crowns =
-                    ramp(f64::from(c.coverage(p[0], p[1], WOOD_GRASS_REACH)), WOOD_GRASS_RAMP.0, WOOD_GRASS_RAMP.1);
-                // Beside the road, a few trunks about are enough: the open ground there is a verge or a clearing under trees.
-                let near = 1. - ramp(along.clearance(p[0], p[1]).unwrap_or(f64::MAX), WOOD_VERGE.0, WOOD_VERGE.1);
-                crowns
-                    .max(ramp(stand(WOOD_STAND.0, WOOD_STAND.1), 0.3, 0.9))
-                    .max(near * ramp(stand(WOOD_STAND.0, WOOD_STAND.1), WOOD_VERGE.2, WOOD_VERGE.3))
+                let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
+                let beside = 1. - ramp(edge, WOOD_VERGE.0, WOOD_VERGE.1);
+                let stand = f64::from(c.stand(p[0], p[1], WOOD_STAND.0, WOOD_STAND.1));
+                let crowns = f64::from(c.coverage(p[0], p[1], WOOD_GRASS_REACH));
+                beside * ramp(crowns, WOOD_GRASS_RAMP.0, WOOD_GRASS_RAMP.1).max(ramp(stand, WOOD_STAND.2, WOOD_STAND.3))
             }
             _ => 0.,
         });
@@ -2630,6 +2632,25 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     false => None,
                 };
                 let wood = cover_wood.as_deref().or(wood.as_deref());
+                // The verge strip's first metres in the woods carry grass: the woods' weight comes in from `VERGE_GRASS`.0
+                // to .1 m outside the paved edge (grass where it stays under [`meadow::WOODS`]: out to about 2.5 m).
+                let verge_wood = wood.filter(|_| litter_reach > bank::GROW).map(|wood| {
+                    let per_pixel = side / f64::from(w);
+                    let top = corner[1] + side;
+                    wood.iter()
+                        .enumerate()
+                        .map(|(i, &v)| {
+                            if v <= 0. {
+                                return v;
+                            }
+                            let e = corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel;
+                            let n = top - ((i / w as usize) as f64 + 0.5) * per_pixel;
+                            let edge = along.clearance(e, n).unwrap_or(f64::MAX);
+                            v * ramp(edge, VERGE_GRASS.0, VERGE_GRASS.1) as f32
+                        })
+                        .collect::<Vec<_>>()
+                });
+                let wood = verge_wood.as_deref().or(wood);
                 counted = cover.map(|cover| {
                     cover.count(
                         &rgba,
