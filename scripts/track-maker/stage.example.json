@@ -5,7 +5,9 @@
     "Not read by the build: keys starting with _, and reference (segment.sh's video and alignment).",
     "Asset folders come from the environment: RBR_POLYHAVEN (tree models, ground detail, road texture; default ~/rerbr-tracks/assets/polyhaven),",
     "RBR_WOODS_DETAIL (default ~/rerbr-tracks/assets/polyhaven-ground-look), RBR_SURF_GROUND (default ~/rerbr-tracks/assets/surf-ground),",
-    "RBR_SURF_WOODS (default ~/rerbr-tracks/assets/surf-woods). Everything under options is `--key-with-dashes value` of `build`.",
+    "RBR_SURF_WOODS (default ~/rerbr-tracks/assets/surf-woods), RBR_GROUND_CLASS (default ~/rerbr-tracks/assets/ground-class).",
+    "packs (optional) sets the stage's own folders by key (polyhaven, woods_detail, surf_ground, surf_woods, ground_class; `~` expanded); the environment still wins.",
+    "Everything under options is `--key-with-dashes value` of `build`.",
     "options.road_source defaults to lidar; set it to picc when sources.picc contains the surveyed VOB road edges.",
     "options.air is an object of [ReRbrAir] keys (saturation, exposure, sun_tint as \"R, G, B\", grade as a 32 x 256 RGBA PNG path),",
     "one --air-<key> flag each; without it the stage is unchanged."

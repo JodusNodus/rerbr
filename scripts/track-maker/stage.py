@@ -7,7 +7,9 @@
 Paths in stage.json are relative to STAGE_DIR; an optional input whose file is missing is left out (a note on stderr).
 Asset folders come from the environment: RBR_POLYHAVEN (default ~/rerbr-tracks/assets/polyhaven; tree models, ground
 detail and the road texture's folder) and RBR_WOODS_DETAIL (default ~/rerbr-tracks/assets/polyhaven-ground-look),
-RBR_SURF_GROUND (default ~/rerbr-tracks/assets/surf-ground) and RBR_SURF_WOODS (default ~/rerbr-tracks/assets/surf-woods-2).
+RBR_SURF_GROUND (default ~/rerbr-tracks/assets/surf-ground), RBR_SURF_WOODS (default ~/rerbr-tracks/assets/surf-woods-2) and
+RBR_GROUND_CLASS (default ~/rerbr-tracks/assets/ground-class). A stage's own folders go in stage.json `packs` (keys polyhaven,
+woods_detail, surf_ground, surf_woods, ground_class; relative to STAGE_DIR, `~` expanded); the environment still wins.
 """
 import json, os, sys
 
@@ -24,12 +26,18 @@ def path(d, rel):
     return os.path.normpath(os.path.join(d, rel))
 
 
+def asset(d, s, key, env, default):
+    """An asset folder: the environment's, else stage.json `packs`' (relative to d), else the default under the assets."""
+    pack = s.get("packs", {}).get(key)
+    return os.environ.get(env) or (pack and path(d, os.path.expanduser(pack))) or f"{HOME}/rerbr-tracks/assets/{default}"
+
+
 def flags(d, s, piece=None, no_edits=False, full_stage=None):
-    polyhaven = os.environ.get("RBR_POLYHAVEN", f"{HOME}/rerbr-tracks/assets/polyhaven")
-    woods = os.environ.get("RBR_WOODS_DETAIL", f"{HOME}/rerbr-tracks/assets/polyhaven-ground-look")
-    surf_ground = os.environ.get("RBR_SURF_GROUND", f"{HOME}/rerbr-tracks/assets/surf-ground")
-    surf_woods = os.environ.get("RBR_SURF_WOODS", f"{HOME}/rerbr-tracks/assets/surf-woods-2")
-    ground_class = os.environ.get("RBR_GROUND_CLASS", f"{HOME}/rerbr-tracks/assets/ground-class")
+    polyhaven = asset(d, s, "polyhaven", "RBR_POLYHAVEN", "polyhaven")
+    woods = asset(d, s, "woods_detail", "RBR_WOODS_DETAIL", "polyhaven-ground-look")
+    surf_ground = asset(d, s, "surf_ground", "RBR_SURF_GROUND", "surf-ground")
+    surf_woods = asset(d, s, "surf_woods", "RBR_SURF_WOODS", "surf-woods-2")
+    ground_class = asset(d, s, "ground_class", "RBR_GROUND_CLASS", "ground-class")
     out = ["--route", path(d, s["route"]), "--cache", path(d, s.get("cache", "cache")), "--name", s["name"], "--replace"]
     lo, hi = piece or (s["from"], s["to"])
     out += ["--from", str(lo), "--to", str(hi)]
