@@ -207,12 +207,163 @@ def heading_match(line, t, C, Rwc, s_prior, pitch_deg, reach, window):
     return np.maximum.accumulate(s_loc)
 
 
+DEPTH_MODEL = "depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf"  # Small: Apache-2.0 (never the NC sizes)
+
+
+def undistort_maps(cam):
+    import cv2
+    f, cx, cy, k1, k2 = cam[:5]
+    K = np.array([[f, 0, cx], [0, f, cy], [0, 0, 1]])
+    Kn = np.array([[f, 0, 640], [0, f, 360], [0, 0, 1]])
+    return cv2.initUndistortRectifyMap(K, np.array([k1, k2, 0, 0]), None, Kn, (1280, 720), cv2.CV_32FC1)
+
+
+def net_depth(work, times, cam):
+    """Metric depth (m, Depth Anything V2 metric outdoor Small) of the undistorted frames at `times`, half size
+    (360 x 640), cached in WORK/depth/tNNNNNNN.npy (float16)."""
+    import os, cv2
+    os.environ.setdefault("TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL", "1")
+    out_dir = Path(work) / "depth"
+    out_dir.mkdir(exist_ok=True)
+    todo = [t for t in times if not (out_dir / f"t{round(t * 1000):07d}.npy").exists()]
+    if todo:
+        import torch
+        from transformers import AutoImageProcessor, AutoModelForDepthEstimation
+        dev = "cuda" if torch.cuda.is_available() else "cpu"
+        proc = AutoImageProcessor.from_pretrained(DEPTH_MODEL)
+        net = AutoModelForDepthEstimation.from_pretrained(DEPTH_MODEL).eval().to(dev)
+        m1, m2 = undistort_maps(cam)
+        for t in todo:
+            name = f"t{round(t * 1000):07d}"
+            img = cv2.cvtColor(cv2.remap(cv2.imread(str(Path(work) / "images" / f"{name}.jpg")), m1, m2, cv2.INTER_LINEAR),
+                               cv2.COLOR_BGR2RGB)
+            with torch.no_grad():
+                d = net(**proc(images=img, return_tensors="pt").to(dev)).predicted_depth
+                d = torch.nn.functional.interpolate(d[None], size=(360, 640), mode="bilinear", align_corners=False)[0, 0]
+            np.save(out_dir / f"{name}.npy", d.cpu().numpy().astype(np.float16))
+    return {t: np.load(out_dir / f"t{round(t * 1000):07d}.npy").astype(np.float32) for t in times}
+
+
+def depth_check(a):
+    """The network's depth against the LiDAR through the solved poses: LiDAR ground returns (and the road's: within
+    3 m of the driveline) projected into each frame (nearest return per half-size pixel), network depth over LiDAR
+    depth per distance band; median ratio and the spread (p25-p75)."""
+    work = Path(a.work)
+    reg = dict(np.load(work / a.poses))
+    lid = np.load(work / "lidar.npz")
+    line = Line(a.stage)
+    g = lid["xyz"][lid["cls"] == 2]
+    d, i = line.tree.query(g)
+    road = np.abs(((g - line.P[i]) * line.R[i]).sum(1)) < 3
+    t = reg["t"]
+    times = [float(v) for v in np.arange(np.ceil(t[0]) + 0.5, t[-1], a.every)]
+    depth = net_depth(work, times, reg["cam"])
+    f = reg["cam"][0]
+    bands = [(5, 10), (10, 20), (20, 40)]
+    acc = {(kind, b): [] for kind in ("ground", "road") for b in bands}
+    for tt in times:
+        k = int(np.argmin(np.abs(t - tt)))
+        Xc = (g - reg["X"][k]) @ reg["Rw"][k]
+        z = Xc[:, 2]
+        m = (z > 3) & (z < 45)
+        u = np.round((f * Xc[m, 0] / z[m] + 640) / 2).astype(int)
+        v = np.round((f * Xc[m, 1] / z[m] + 360) / 2).astype(int)
+        ok = (u >= 0) & (u < 640) & (v >= 0) & (v < 318)  # above the banner
+        zz, uu, vv, rr = z[m][ok], u[ok], v[ok], road[m][ok]
+        order = np.argsort(zz)  # nearest return per pixel
+        key = vv[order] * 640 + uu[order]
+        _, first = np.unique(key, return_index=True)
+        sel = order[first]
+        ratio = depth[tt][vv[sel], uu[sel]] / zz[sel]
+        for b in bands:
+            inb = (zz[sel] >= b[0]) & (zz[sel] < b[1])
+            acc[("ground", b)].append(ratio[inb & ~rr[sel]])
+            acc[("road", b)].append(ratio[inb & rr[sel]])
+    print(f"{len(times)} frames, network depth / LiDAR depth: median (p25-p75), pixels")
+    for (kind, b), v in acc.items():
+        x = np.concatenate(v)
+        per = np.array([np.median(y) for y in v if len(y) > 20])
+        if len(x) and len(per):
+            print(f"  {kind:6s} {b[0]:2d}-{b[1]:2d} m: {np.median(x):.3f} ({np.percentile(x, 25):.3f}-{np.percentile(x, 75):.3f}), "
+                  f"n {len(x)}; per-frame median spread p10-p90 {np.percentile(per, 10):.3f}-{np.percentile(per, 90):.3f}")
+
+
+def plane_flow(work, t, C, Rwc, cam, pitch_deg, eye):
+    """Metric speed from the road ahead, independent of the driveline: LK tracks in the road window of the undistorted
+    frame (rows 470-625, columns 380-900) between consecutive frames; with the frames' rotation from the SfM and the
+    road's normal from the mount, the plane-induced motion gives t / eye height (linear least squares, Cauchy weights).
+    Returns metres per SfM unit per frame (NaN where the road gives too few tracks)."""
+    import cv2
+    f, cx, cy, k1, k2 = cam[:5]
+    K = np.array([[f, 0, cx], [0, f, cy], [0, 0, 1]])
+    Kn = np.array([[f, 0, 640], [0, f, 360], [0, 0, 1]])
+    m1, m2 = cv2.initUndistortRectifyMap(K, np.array([k1, k2, 0, 0]), None, Kn, (1280, 720), cv2.CV_32FC1)
+    th = np.radians(pitch_deg)
+    n = np.array([0, np.cos(th), -np.sin(th)])
+    roi = np.zeros((720, 1280), np.uint8)
+    roi[470:625, 380:900] = 255
+
+    def load(k):
+        return cv2.cvtColor(cv2.remap(cv2.imread(str(Path(work) / "images" / f"t{round(t[k] * 1000):07d}.jpg")), m1, m2,
+                                      cv2.INTER_LINEAR), cv2.COLOR_BGR2GRAY)
+
+    out = np.full(len(t), np.nan)
+    b = load(0)
+    for k in range(len(t) - 1):
+        a_, b = b, load(k + 1)
+        p0 = cv2.goodFeaturesToTrack(a_, 400, 0.005, 6, mask=roi)
+        if p0 is None or len(p0) < 20:
+            continue
+        p1, st, _ = cv2.calcOpticalFlowPyrLK(a_, b, p0, None, winSize=(31, 31), maxLevel=4)
+        pb, stb, _ = cv2.calcOpticalFlowPyrLK(b, a_, p1, None, winSize=(31, 31), maxLevel=4)
+        good = (st[:, 0] == 1) & (stb[:, 0] == 1) & (np.linalg.norm(pb - p0, axis=2)[:, 0] < 1.0)
+        x1 = np.c_[(p0[good, 0] - [640, 360]) / f, np.ones(good.sum())]
+        x2 = np.c_[(p1[good, 0] - [640, 360]) / f, np.ones(good.sum())]
+        bb = x1 @ n
+        keep = bb > 0.02
+        if keep.sum() < 15:
+            continue
+        x1, x2, bb = x1[keep], x2[keep], bb[keep]
+        R21 = Rwc[k + 1].T @ Rwc[k]
+        Xs = np.zeros((len(x2), 3, 3))
+        Xs[:, 0, 1], Xs[:, 0, 2], Xs[:, 1, 0] = -x2[:, 2], x2[:, 1], x2[:, 2]
+        Xs[:, 1, 2], Xs[:, 2, 0], Xs[:, 2, 1] = -x2[:, 0], -x2[:, 1], x2[:, 0]
+        A = (Xs[:, :2] * bb[:, None, None]).reshape(-1, 3)
+        B = -np.einsum("kij,kj->ki", Xs[:, :2], x1 @ R21.T).reshape(-1)
+        w = np.ones(len(B))
+        for it in range(10):
+            u = np.linalg.lstsq(A * w[:, None], B * w, rcond=None)[0]
+            rr = np.linalg.norm((A @ u - B).reshape(-1, 2), axis=1)
+            w = np.repeat(1 / (1 + (rr / (1.5 * np.median(rr) + 1e-9)) ** 2), 2)
+        sfm = np.linalg.norm(C[k + 1] - C[k])
+        d = Rwc[k + 1].T @ (C[k + 1] - C[k])
+        if sfm > 0 and abs(u @ d) > 0.98 * np.linalg.norm(u) * np.linalg.norm(d):
+            out[k] = np.linalg.norm(u) * eye / sfm
+    return out
+
+
 def register(a):
     work = Path(a.work)
     line = Line(a.stage)
     t, C, Rwc, pts, obs, cam = load_model(work, a.model, a.sparse)
     prior = np.array(json.load(open(a.prior))["map"])
     s0 = np.interp(t, prior[:, 0], prior[:, 1])
+    if a.flow_scale:  # the SfM path made metric frame by frame from the road's motion (no driveline)
+        cache = work / f"planeflow-{a.sparse}-{a.model}.npy"
+        if cache.exists():
+            r = np.load(cache)
+        else:
+            r = plane_flow(work, t, C, Rwc, cam, a.mount_pitch, 1.0)
+            np.save(cache, r)
+        from scipy.ndimage import median_filter
+        ok = np.isfinite(r)
+        rr = np.interp(np.arange(len(t)), np.where(ok)[0], r[ok])
+        rr = median_filter(rr, int(a.flow_smooth * 10) | 1, mode="nearest")
+        print(f"road-flow scale: {ok.mean() * 100:.0f} % of frames, metres per SfM unit (eye 1) from {rr.min():.1f} to {rr.max():.1f}")
+        k_obs = np.clip(np.round(obs).astype(int), 0, len(t) - 1)
+        Cn = np.r_[[C[0]], C[0] + np.cumsum(rr[:-1, None] * np.diff(C, axis=0), axis=0)]
+        pts = Cn[k_obs] + rr[k_obs, None] * (pts - C[k_obs])
+        C = Cn
     if a.heading_match:
         s0 = heading_match(line, t, C, Rwc, s0, a.mount_pitch, a.reach, a.match_window)
     print(f"model {a.model}: {len(t)} frames {t[0]:.1f}-{t[-1]:.1f} s, {len(pts)} points, camera {np.round(cam, 4)}")
@@ -970,6 +1121,8 @@ def main():
     r.add_argument("--hand", default=str(Path.home() / "rerbr-tracks/spa-chevron/reference/alignment-hand.json"))
     r.add_argument("--holdout", default=str(Path.home() / "rerbr-tracks/spa-chevron/reference/alignment-holdout.json"))
     r.add_argument("--height", type=float, default=1.3)
+    r.add_argument("--flow-scale", action="store_true", help="rescale the SfM path frame by frame from the road's motion")
+    r.add_argument("--flow-smooth", type=float, default=5.0, help="seconds, median filter of the road-flow scale")
     r.add_argument("--heading-match", action="store_true", help="start from a heading-vs-distance match, not the prior")
     r.add_argument("--mount-pitch", type=float, default=15.8)
     r.add_argument("--reach", type=float, default=150.0)
@@ -1013,6 +1166,9 @@ def main():
     g.add_argument("--prior-weight", type=float, default=0.5)
     g.add_argument("--height", type=float, default=1.3, help="eye over the driveline's road surface, m (prior)")
     g.add_argument("--height-sigma", type=float, default=0.25)
+    dc = sub.add_parser("depth-check")
+    dc.add_argument("work"); dc.add_argument("stage"); dc.add_argument("poses")
+    dc.add_argument("--every", type=float, default=2.0)
     cs = sub.add_parser("cloud-score")
     cs.add_argument("work"); cs.add_argument("stage"); cs.add_argument("poses")
     cs.add_argument("--block", type=float, default=10.0)
@@ -1036,7 +1192,7 @@ def main():
     o.add_argument("--roll-sign", type=float, default=1.0)
     o.add_argument("--label-s", action="store_true", default=True)
     a = ap.parse_args()
-    {"lidar": lidar, "register": register, "refine": refine, "export": export, "edges": edge_refine, "score": score, "cloud-score": cloud_score, "overlay": overlay}[a.cmd](a)
+    {"lidar": lidar, "register": register, "refine": refine, "export": export, "edges": edge_refine, "score": score, "cloud-score": cloud_score, "depth-check": depth_check, "overlay": overlay}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -940,6 +940,27 @@ viewpoint shots (`preview::viewpoints`).
   (windscreen marks), skyline vs LiDAR horizon (a `dsm` dump was tried and reverted), PICC pole columns (pole-spacing ambiguity), forest
   strips by eye. Numbers and the rebuild command: `reference/README.md` (local).
 
+- Alignment v4 (2026-11-30, branch track-maker/video-align-4; stopped at the trials, not a usable alignment): a per-frame 6-DoF pose from
+  structure from motion. `scripts/video-sfm.py` (frames; ALIKED + LightGlue on the GPU or SIFT; COLMAP incremental or GLOMAP per time range;
+  venv `~/rerbr-tracks/tools/align-venv`: pycolmap 4.2.1, torch 2.13 ROCm 7.1 with `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1` or
+  LightGlue is 15x slower, lightglue, laspy[lazrs], opencv, transformers), `scripts/video-pose.py` (lidar corridor, register to the driveline,
+  LiDAR refine, export, overlay, scoring tools). Works: LightGlue + incremental mapping in 60 s chunks at 10 fps registers every frame
+  (SIFT: 17-22 fragments in the woods, 20-80 matches 1 s apart); lens self-calibrated RADIAL f 679, k1 -0.205, k2 0.036 (pinhole HFOV 86.6
+  deg after undistortion); mount 15.4-16.5 deg up against the road; eye 1.24-1.27 m over the LiDAR ground. Registration in 6 s windows
+  (curve + mount axes, from v3): lateral +-1.5-2.5 m, rotation 1.6-3.5 deg (chunk overlaps), along +-5-10 m; landmarks 4135 -6.2, 4992
+  (holdout) -3.7/-4.5, 5586 -1.1/+5.2 m (v3 -5, -5, +1): no gain over v3 along the road. Cause: incremental SfM loses up to 2.5x of scale per
+  60 s chunk on this forward motion, so only short windows fit and they carry little curve shape. Failed, do not repeat: GLOMAP (scale
+  collapses 100x+, SIFT or LightGlue); lens model (OPENCV_FISHEYE refined gives the same drift as RADIAL; rolling shutter, which COLMAP cannot
+  model, is the remaining suspect); road-plane scale (the asphalt has SfM points in 11 % of frames); scale from the road's motion (LK tracks
+  + plane homography with the SfM rotation: 13-27 m/s per frame, too noisy; rescaled path registered worse); LiDAR ICP of the SfM cloud
+  (all classes pull the eye to 0.2 m, ground-only is biased by brush over bare earth, off-road with an eye-height row is flat: 16-39 % of
+  points within 1 m of a return, the cost moves <5 % for 1 m / 2 m / 1 deg); 2D density fingerprint of SfM structure against LiDAR
+  non-ground 0.5-5 m (correlation 0.15-0.35, no peak); edge metrics (PICC "Voirie - Bord" are property lines, LiDAR-intensity asphalt is
+  wider than the leaf-covered grey, woods have edges everywhere: a 1 m shift scores the same); metric depth, Depth Anything V2 metric
+  outdoor Small (network / LiDAR depth on ground: 1.0-1.1 at 5-10 m, 0.7-0.8 at 10-20, 0.4-0.5 at 20-40 in the open, 0.5 / 0.46 / 0.25 in
+  the woods; per-frame scale against SfM points varies 0.24-0.83 of the registered one). Not tried: the sky/canopy line against LiDAR first
+  returns, rolling-shutter-aware SfM. Work data: `reference/align4-work/` (local).
+
 ### Video against the build (`scripts/video-compare.py`)
 
 - `bash -c 'source scripts/dev-env.sh; python3 -I scripts/video-compare.py TM_chevron REFERENCE/alignment-dl.json'` renders

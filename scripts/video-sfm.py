@@ -119,10 +119,12 @@ def sfm(a):
     if out.exists():
         sys.exit(f"{out} exists: give a new --out")
     out.mkdir()
-    if a.camera:  # the lens calibrated on an earlier run, held fixed (forward motion alone calibrates it poorly)
+    if a.camera or a.model:  # a lens from an earlier run held fixed, or another camera model refined from a start
         d = p.Database.open(db)
         for cam in d.read_all_cameras():
-            cam.params = [float(v) for v in a.camera.split(",")]
+            if a.model:
+                cam.model = getattr(p.CameraModelId, a.model)
+            cam.params = [float(v) for v in (a.camera or a.model_start).split(",")]
             cam.has_prior_focal_length = True
             d.update_camera(cam)
         d.close()
@@ -143,7 +145,7 @@ def sfm(a):
             t0, t1 = (float(v) for v in a.range.split(","))
             opts.image_names = [n for n in names if t0 <= int(n[1:8]) / 1000 <= t1]
         m = opts.mapper
-        if a.camera:
+        if a.camera and not a.model:
             opts.ba_refine_focal_length = opts.ba_refine_extra_params = False
             m.abs_pose_refine_focal_length = m.abs_pose_refine_extra_params = False
         # forward motion along a road: little parallax between neighbours
@@ -179,6 +181,8 @@ def main():
     s.add_argument("--keep-db", action="store_true", help="map again from WORK's features and matches")
     s.add_argument("--camera", help="f,cx,cy,k1,k2 held fixed (a lens calibrated on an earlier run)")
     s.add_argument("--out", default="sparse")
+    s.add_argument("--model", help="camera model to map with, e.g. OPENCV_FISHEYE (refined; start from --model-start)")
+    s.add_argument("--model-start", help="its starting parameters")
     s.add_argument("--range", help="T0,T1: map only the frames of these video seconds (a chunk)")
     s.add_argument("--matcher", choices=["sift", "lightglue"], default="sift")
     a = ap.parse_args()
