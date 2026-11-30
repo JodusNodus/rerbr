@@ -217,8 +217,9 @@ pub(crate) const WOOD_NEIGHBOURS: usize = 6;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them
 /// (3 of 4 read as an orange mass under the spruce, km 7.4-8.0, where the video's verge is green and grey).
 const BRACKEN_SHARE: u64 = 1;
-/// The tags' weights of the shaggy hedge atlases: a hedge's colour is its 12 m stretch's, mostly.
-const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 9), ("shagbrown", 1), ("shagyellow", 2), ("shagbare", 1)];
+/// The tags' weights of the shaggy hedge atlases: a hedge's colour is its 12 m stretch's, mostly. November's roadside bushes
+/// are mostly bare twigs with a few russet or olive leaves left, so the bare look carries most of the weight.
+const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 4), ("shagbrown", 2), ("shagyellow", 1), ("shagbare", 6)];
 /// A trimmed hedge (within [`NEAT_REACH`] m of a building) is cut level: its height runs smoothly between these along the
 /// hedge (noise over [`NEAT_RUN`] m), never over its returns' own (the video's village hedges are 1.2-1.5 m; each shrub's own
 /// LiDAR height gave stepped tops and 2-3 m walls in front of the houses, sweep of 2026-11-27 at s 7000 and 13000).
@@ -511,6 +512,8 @@ pub(crate) fn leafy(t: &[u8]) -> bool {
 
 /// Trees at least this high (m) outside woods are not bare.
 const OPEN_BARE_MAX: f64 = 12.;
+/// Open broadleaves lower than this (m) are small crowns: hedgerow trees and bushes, mostly bare in November.
+const SMALL_CROWN: f64 = 8.;
 /// The leaves a tree-set half-leafed and bare entry keep, and the twigs the cards grow ([`thinned`]): the scans' own leaves
 /// hung in the air as specks around thin branches.
 const TS_HALF_KEEP: f32 = 0.55;
@@ -597,7 +600,7 @@ pub const SHRUB_VIEW: u32 = 512;
 /// A shrub's views are composed this many times as large across, then averaged down.
 const SHRUB_SUPERSAMPLE: u32 = 2;
 /// Bump when the shrub atlas' method changes.
-const SHRUB_VERSION: u32 = 15;
+const SHRUB_VERSION: u32 = 17;
 /// A dome of copies of one view, as (lift of the copy's foot over the card's foot, share of the card's height, centres across
 /// the card's half width): small copies, so the leaves are fine against the card, drawn top rows first (behind).
 const SHRUB_ROWS: [(f32, f32, &[f32]); 5] = [
@@ -631,7 +634,7 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 }
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
-const TS_COMPOSE: u32 = 12;
+const TS_COMPOSE: u32 = 14;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -736,7 +739,7 @@ fn shag(tag: &str) -> Option<Look> {
         "shag" => (ragged, [1.05, 1.0, 0.78]),
         "shagyellow" => (ragged, [1.2, 1.15, 0.7]),
         "shagbrown" => (ragged, [1.4, 1.0, 0.75]),
-        "shagbare" => (Look { gaps: 0.35, low_gaps: 0.55, twigs: 40, holes: 0.12, ..ragged }, [1.2, 1.05, 0.75]),
+        "shagbare" => (Look { gaps: 0.35, low_gaps: 0.55, twigs: 70, holes: 0.12, ..ragged }, [1.1, 1.0, 0.85]),
         "neat" => (Look { twigs: 0, block: true, ..BOX }, [0.8, 0.9, 0.7]),
         _ => {
             let species = crate::hedgeleaf::species(tag)?;
@@ -3216,7 +3219,7 @@ impl TreeSet {
         ];
         // The shaggy hedges' ragged composition for the showcase bushes' dense views (plain entries are leafy
         // bushes, not sparse twigs); base entries keep their own looks.
-        let plain_look = shag("shag").unwrap_or(BOX);
+        let plain_look = Look { twigs: 40, ..shag("shag").unwrap_or(BOX) };
         for (entries, class, cls) in classes {
             for e in entries {
                 debug_assert_eq!(e.class, class);
@@ -3323,6 +3326,10 @@ impl TreeSet {
                 [4, 2, 4]
             } else if t.height >= OPEN_BARE_MAX {
                 [4, 3, 0]
+            } else if t.height < SMALL_CROWN {
+                // November's small roadside and hedgerow crowns are mostly bare twigs with a few leaves; the big lone
+                // trees keep the survey's shares (about half still hold their leaves).
+                [2, 3, 4]
             } else {
                 [4, 3, 2]
             };

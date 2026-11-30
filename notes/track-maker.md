@@ -499,7 +499,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Cards: 8 triangles, no collision. `treeset::bushy` composes each 512 texel view (`SHRUB_VIEW`) from mirrored copies
   (`shrub_02`'s own card is one thin sapling); `organic`/`clump` cut 3-5 lobes and satellites, ragged outline (`SHRUB_RAGGED`),
   gaps (`SHRUB_HOLES`), lean and spread (`SHRUB_LEAN`, `SHRUB_SPREAD`), 9 twigs. Looks per 12 m cell `#shag`, `#shagyellow`,
-  `#shagbrown`, `#shagbare`; `hedge_shape` (height x0.75-1.25 over 9 m, 9 % openings); within `NEAT_REACH` 25 m of a building
+  `#shagbrown`, `#shagbare` (weights 4/2/1/6: November's roadside bushes are mostly bare twigs; `shagbare` 70 twigs, plain tree-set shrubs 40; the bush cache is keyed by `TS_COMPOSE`, bump it with a look change); open broadleaves under 8 m (`SMALL_CROWN`) take full/half/bare 2/3/4, larger ones 4/3/2; `hedge_shape` (height x0.75-1.25 over 9 m, 9 % openings); within `NEAT_REACH` 25 m of a building
   `#neat` trimmed boxes (`rounded`, `NEAT_CONTRAST` 0.8, `NEAT_WIDEN` 1.4, `flatten`). On slopes shrubs sink by the drop across
   `SLOPE_SINK` 1.0 of the radius and low cover (`SLOPE_LOW`, < 1.5 m) narrows (flat card bases stacked into terraces). Bumps:
   `SHRUB_VERSION` 15, `TS_COMPOSE` 12. `Models::load` skips `add_shrubs` when the manifest names every class (an empty list meant
