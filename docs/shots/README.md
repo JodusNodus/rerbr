@@ -298,4 +298,3 @@ Renault Clio Rally3, Sardian Night (RSF 126), cockpit view, 23:00
 BMW M3 E30 GrpA, Sardian Night (RSF 126), chase view, 23:00
 
 ![night-sardian-m3-chase](night-sardian-m3-chase.jpg)
-
