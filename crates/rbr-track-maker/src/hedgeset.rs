@@ -133,6 +133,8 @@ pub struct Row {
 }
 
 /// A section is drawn this much longer than its stretch (neighbours overlap) and its height varies by this share.
+/// Shapes of each clipped species' section (one picture, differing lumps and tufts).
+const CLIP_VARIANTS: usize = 3;
 const OVERLAP: f64 = 1.3;
 /// Metres a section may stand off the hedge's line, either side.
 const STAGGER: f64 = 0.12;
@@ -175,9 +177,13 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
             let mut v = Vec::new();
             for x in cell(p.e) - 1..=cell(p.e) + 1 {
                 for y in cell(p.n) - 1..=cell(p.n) + 1 {
-                    v.extend(grid.get(&(x, y)).into_iter().flatten().copied().filter(|&j| {
-                        j != i && (points[j].e - p.e).hypot(points[j].n - p.n) <= LINK
-                    }));
+                    v.extend(
+                        grid.get(&(x, y))
+                            .into_iter()
+                            .flatten()
+                            .copied()
+                            .filter(|&j| j != i && (points[j].e - p.e).hypot(points[j].n - p.n) <= LINK),
+                    );
                 }
             }
             v
@@ -253,11 +259,8 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
         if length < if blob { MIN_ROW_NEAT } else { MIN_ROW } {
             continue;
         }
-        let off = |p: &Point| {
-            line.windows(2)
-                .map(|w| distance_to_segment([p.e, p.n], w[0], w[1]))
-                .fold(f64::MAX, f64::min)
-        };
+        let off =
+            |p: &Point| line.windows(2).map(|w| distance_to_segment([p.e, p.n], w[0], w[1])).fold(f64::MAX, f64::min);
         let close: Vec<usize> = members.iter().copied().filter(|&i| off(&points[i]) <= SIDE + 0.8).collect();
         if !blob && (close.len() as f64) < LINE_SHARE * members.len() as f64 {
             continue;
@@ -272,7 +275,11 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
                     .map(|&i| &points[i])
                     .filter(|p| (p.e - v[0]).hypot(p.n - v[1]) <= 3.)
                     .fold((0., 0.), |(s, n), p| (s + p.height, n + 1.));
-                if n > 0. { sum / n } else { 1.5 }
+                if n > 0. {
+                    sum / n
+                } else {
+                    1.5
+                }
             })
             .collect();
         let heights: Vec<f64> = (0..own.len())
@@ -436,7 +443,8 @@ impl HedgeSet {
             p.atlas = side_card(&parts, &p);
             let grade = species.grade();
             let trimmed = text("maintenance")? == "trimmed";
-            let level = |p| if trimmed || species == Species::Privet { treeset::flattened(p, TRIMMED_CONTRAST) } else { p };
+            let level =
+                |p| if trimmed || species == Species::Privet { treeset::flattened(p, TRIMMED_CONTRAST) } else { p };
             let cards = level(treeset::graded(p.clone(), grade));
             p.parts = treemodel::reduce_with(&parts, width, height, MESH);
             let p = level(treeset::graded(p, grade));
@@ -478,47 +486,58 @@ impl HedgeSet {
             (Species::ClipHornbeam, "hornbeam", hedgeleaf::HORNBEAM),
         ];
         for (n, (kind, name, look)) in species.into_iter().enumerate() {
-            let mut keys = Vec::new();
-            for (suffix, caps) in [("", Caps(false, false)), ("_end", Caps(false, true)), ("_both", Caps(true, true))] {
-                let part = crate::hedgebox::part(&look, n, length, height, depth, caps);
-                let Some(mut p) = shared::prototype_styled(
-                    std::slice::from_ref(&part),
-                    f64::from(length),
-                    f64::from(height),
-                    1.,
-                    false,
-                    treeset::CARD_STYLE,
-                ) else {
-                    continue;
-                };
-                p.atlas = side_card(std::slice::from_ref(&part), &p);
-                // The far twin (crossed cards) is the plain section's alone.
-                if suffix.is_empty() {
-                    self.prototypes.insert(format!("clip_{name}/clip_{name}_LOD0~cards"), p.clone());
+            let pic = crate::hedgebox::picture(&look, n);
+            for variant in 0..CLIP_VARIANTS {
+                let tag = if variant == 0 { String::new() } else { format!("v{variant}") };
+                let mut keys = Vec::new();
+                for (suffix, caps) in
+                    [("", Caps(false, false)), ("_end", Caps(false, true)), ("_both", Caps(true, true))]
+                {
+                    let part = crate::hedgebox::part(&pic, n * 8 + variant, length, height, depth, caps);
+                    let Some(mut p) = shared::prototype_styled(
+                        std::slice::from_ref(&part),
+                        f64::from(length),
+                        f64::from(height),
+                        1.,
+                        false,
+                        treeset::CARD_STYLE,
+                    ) else {
+                        continue;
+                    };
+                    // The far twin (crossed cards) is the first plain section's alone; its picture is the section seen from the
+                    // front. A near model's cards are drawn too (the writer adds them to every placement): left clear, or
+                    // they show through as flat plates and hanging tufts beside the mesh.
+                    let card = side_card(std::slice::from_ref(&part), &p);
+                    p.atlas = (CARD, CARD, vec![0; (CARD * CARD * 4) as usize]);
+                    if suffix.is_empty() && variant == 0 {
+                        let mut far = p.clone();
+                        far.atlas = card;
+                        self.prototypes.insert(format!("clip_{name}/clip_{name}_LOD0~cards"), far);
+                    }
+                    p.parts = vec![shared::ModelPart {
+                        texture: part.albedo.clone().unwrap_or_default(),
+                        positions: part.positions.clone(),
+                        normals: part.normals.clone(),
+                        uvs: part.uvs.clone(),
+                        indices: part.indices.clone(),
+                    }];
+                    let key = format!("clip_{name}{tag}{suffix}/clip_{name}{tag}{suffix}_LOD0");
+                    self.prototypes.insert(key.clone(), p);
+                    keys.push(key);
                 }
-                p.parts = vec![shared::ModelPart {
-                    texture: part.albedo.clone().unwrap_or_default(),
-                    positions: part.positions.clone(),
-                    normals: part.normals.clone(),
-                    uvs: part.uvs.clone(),
-                    indices: part.indices.clone(),
-                }];
-                let key = format!("clip_{name}{suffix}/clip_{name}{suffix}_LOD0");
-                self.prototypes.insert(key.clone(), p);
-                keys.push(key);
+                let [key, end, both] = <[String; 3]>::try_from(keys).unwrap_or_default();
+                self.sections.push(Section {
+                    key,
+                    cards: format!("clip_{name}/clip_{name}_LOD0~cards"),
+                    capped: Some([end, both]),
+                    species: kind,
+                    trimmed: true,
+                    state: State::Full,
+                    length: f64::from(length),
+                    height: f64::from(height),
+                    depth: f64::from(depth),
+                });
             }
-            let [key, end, both] = <[String; 3]>::try_from(keys).unwrap_or_default();
-            self.sections.push(Section {
-                key,
-                cards: format!("clip_{name}/clip_{name}_LOD0~cards"),
-                capped: Some([end, both]),
-                species: kind,
-                trimmed: true,
-                state: State::Full,
-                length: f64::from(length),
-                height: f64::from(height),
-                depth: f64::from(depth),
-            });
         }
     }
 
@@ -634,7 +653,8 @@ impl HedgeSet {
         while total - s >= 1. {
             let remaining = total - s;
             let wanted = if remaining >= 5. { 5. } else { 3. };
-            let Some(section) = self.pick(kind, bits.rotate_left((index % 61) as u32) ^ index, cell_bits, wanted) else {
+            let Some(section) = self.pick(kind, bits.rotate_left((index % 61) as u32) ^ index, cell_bits, wanted)
+            else {
                 break;
             };
             // The last section takes whatever is left once it is under 1.5 times a section; a short tail is stretched.
@@ -652,8 +672,13 @@ impl HedgeSet {
                 // stretch so neighbours overlap and no seam shows between them.
                 let own = ((hash(centre[0], centre[1]) >> 24) & 0xFFFF) as f64 / 65_536.;
                 // The top wanders along the row: the hedge is cut higher here, left to grow there.
-                let wander = 1. + WANDER * (crate::wear::noise(bits, (s + step / 2.) / 9.) * 2. - 1.);
-                let size = (height_at(s + step / 2.) / section.height * wander * (1. + OVERLAP_JITTER * (own - 0.5) * 2.))
+                // A clipped run's height varies inside each section ([`crate::hedgebox`]'s shape, zero at the ends), so between
+                // sections it stays near level: a step in the top there reads as a box.
+                let calm = if section.trimmed { 0.35 } else { 1. };
+                let wander = 1. + calm * WANDER * (crate::wear::noise(bits, (s + step / 2.) / 9.) * 2. - 1.);
+                let size = (height_at(s + step / 2.) / section.height
+                    * wander
+                    * (1. + calm * OVERLAP_JITTER * (own - 0.5) * 2.))
                     .clamp(MIN_SIZE, MAX_SIZE);
                 // ... and stands a few centimetres in or out of the line, so the front is not one plane.
                 let off = STAGGER * (((hash(centre[1], centre[0]) >> 24) & 0xFFFF) as f64 / 65_536. - 0.5) * 2.;
@@ -694,6 +719,35 @@ impl HedgeSet {
 mod tests {
     use super::*;
 
+    /// `HEDGE_PICS=dir cargo test --release dump_section -- --ignored`: a clipped section drawn from the front and from
+    /// 30, 60 and 90 degrees round, over sky grey, as `dir/section-AZ.png`.
+    #[test]
+    #[ignore]
+    fn dump_section() {
+        let Some(dir) = std::env::var_os("HEDGE_PICS") else { return };
+        let pic = crate::hedgebox::picture(&crate::hedgeleaf::PRIVET, 1);
+        let part = crate::hedgebox::part(&pic, 9, 4., 1.6, 0.8, crate::hedgebox::Caps(false, false));
+        let p = shared::prototype_styled(std::slice::from_ref(&part), 4., 1.6, 1., false, treeset::CARD_STYLE).unwrap();
+        let sampler = Sampler::new(&part);
+        for (name, az) in [("0", 0f32), ("30", 0.52), ("60", 1.05), ("90", 1.57)] {
+            let (w, h) = (1600u32, 400u32);
+            let (rgba, _) = shared::render_depth_rect(&[(&part, &sampler)], az, (p.radius, p.low, p.high), 1., (w, h));
+            let mut out = Vec::new();
+            for t in &rgba {
+                let a = f32::from(t[3]) / 255.;
+                out.extend(
+                    (0..3).map(|i| (f32::from(t[i]) * 4. * a + [190., 195., 205.][i] * (1. - a)).min(255.) as u8),
+                );
+                out.push(255);
+            }
+            let file = std::fs::File::create(std::path::Path::new(&dir).join(format!("section-{name}.png"))).unwrap();
+            let mut enc = png::Encoder::new(file, w, h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&out).unwrap();
+        }
+    }
+
     fn set() -> HedgeSet {
         let mut sections = Vec::new();
         let mut prototypes = HashMap::new();
@@ -707,7 +761,17 @@ mod tests {
             let q = crate::treeset::synthetic().prototype("synthetic/conifer").cloned().unwrap();
             prototypes.insert(key.clone(), q.clone());
             prototypes.insert(cards.clone(), q);
-            sections.push(Section { key, cards, capped: None, species, trimmed: true, state, length, height: 2., depth: 1.4 });
+            sections.push(Section {
+                key,
+                cards,
+                capped: None,
+                species,
+                trimmed: true,
+                state,
+                length,
+                height: 2.,
+                depth: 1.4,
+            });
         }
         HedgeSet { sections, prototypes }
     }
@@ -720,13 +784,20 @@ mod tests {
         let placed = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| true);
         assert!(placed.len() >= 2);
         // Each card's length is its step (overlapped), the steps cover the line, the heading runs north (x east, y north).
-        let covered: f64 =
-            placed.iter().map(|p| p.width * p.size * set.sections.iter().find(|s| s.key == p.model).unwrap().length / OVERLAP).sum();
+        let covered: f64 = placed
+            .iter()
+            .map(|p| p.width * p.size * set.sections.iter().find(|s| s.key == p.model).unwrap().length / OVERLAP)
+            .sum();
         assert!((covered - 12.3).abs() < 1e-6, "{covered}");
-        assert!(placed.iter().all(|p| (p.angle + std::f64::consts::FRAC_PI_2).abs() < 1e-9 && p.position[0].abs() <= STAGGER));
+        assert!(placed
+            .iter()
+            .all(|p| (p.angle + std::f64::consts::FRAC_PI_2).abs() < 1e-9 && p.position[0].abs() <= STAGGER));
         assert!(placed.windows(2).all(|w| w[1].position[1] > w[0].position[1]));
         let again = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| false);
-        assert_eq!(again.iter().map(|p| p.position).collect::<Vec<_>>(), placed.iter().map(|p| p.position).collect::<Vec<_>>());
+        assert_eq!(
+            again.iter().map(|p| p.position).collect::<Vec<_>>(),
+            placed.iter().map(|p| p.position).collect::<Vec<_>>()
+        );
         assert!(again.iter().all(|p| p.model.ends_with("~cards")));
     }
 
@@ -760,7 +831,8 @@ mod tests {
         let found = rows(&line);
         assert_eq!(found.len(), 1);
         assert!(found[0].neat && found[0].used.len() >= 28 && found[0].line.len() == found[0].heights.len());
-        let blob: Vec<Point> = (0..49).map(|i| Point { e: (i % 7) as f64, n: (i / 7) as f64, height: 1.5, neat: false }).collect();
+        let blob: Vec<Point> =
+            (0..49).map(|i| Point { e: (i % 7) as f64, n: (i / 7) as f64, height: 1.5, neat: false }).collect();
         assert!(rows(&blob).is_empty());
         let short: Vec<Point> = (0..4).map(|i| Point { e: i as f64, n: 0., height: 1., neat: false }).collect();
         assert!(rows(&short).is_empty());

@@ -91,7 +91,9 @@ fn blotch(x: f32, y: f32, cells: usize, seed: u64) -> f32 {
     let (ix, iy) = (fx.floor() as i64, fy.floor() as i64);
     let (tx, ty) = (fx - ix as f32, fy - iy as f32);
     let (tx, ty) = (tx * tx * (3. - 2. * tx), ty * ty * (3. - 2. * ty));
-    let at = |dx: i64, dy: i64| unit((ix + dx).rem_euclid(cells as i64) as u64, ((iy + dy).rem_euclid(cells as i64) as u64) ^ seed << 32);
+    let at = |dx: i64, dy: i64| {
+        unit((ix + dx).rem_euclid(cells as i64) as u64, ((iy + dy).rem_euclid(cells as i64) as u64) ^ seed << 32)
+    };
     let top = at(0, 0) * (1. - tx) + at(1, 0) * tx;
     let bottom = at(0, 1) * (1. - tx) + at(1, 1) * tx;
     top * (1. - ty) + bottom * ty
@@ -155,7 +157,8 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     let top = |x: f32| {
         let t = x / bigf;
         let env = (std::f32::consts::PI * t).sin();
-        top0 + if card { h.wave * hf * env } else { 0. } * ((std::f32::consts::TAU * t + phase[0]).sin() * 0.6 + (18.8 * t + phase[1]).sin() * 0.4)
+        top0 + if card { h.wave * hf * env } else { 0. }
+            * ((std::f32::consts::TAU * t + phase[0]).sin() * 0.6 + (18.8 * t + phase[1]).sin() * 0.4)
     };
     let shade = |x: usize, y: usize| {
         let (u, w) = (x as f32 / bigf, y as f32 / hf);
@@ -226,7 +229,11 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
                     }
                     // Lit on one side of the leaf, dark at its rim and along its midrib.
                     let across = ly / b;
-                    let k = light * own * shade(x, y as usize) * (1.08 - 0.22 * r - 0.1 * across) * if across.abs() < 0.12 { 0.85 } else { 1. };
+                    let k = light
+                        * own
+                        * shade(x, y as usize)
+                        * (1.08 - 0.22 * r - 0.1 * across)
+                        * if across.abs() < 0.12 { 0.85 } else { 1. };
                     paint_px(out, x, y as usize, base, k);
                     // A leaf is a shallow dome standing out of the layer under it.
                     height[y as usize * w + x] = layer as f32 + 0.8 * (1. - r) + 0.2;
@@ -272,4 +279,154 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             }
         }
     }
+}
+
+/// Texels a fringe cell is across: the cell holds a leafy tuft 0.5 m wide and tall (512 texels a metre, as the face).
+pub const CELL: usize = 256;
+
+/// A sheet of leafy tufts (`w` x `ht` texels, `CELL` squares, a leaf's size and colours the face's): each cell is a clump
+/// of leaves with a ragged top and sides, dense at the foot (which the hedge's face takes over) and clear around it, a few
+/// sprigs standing out. Alpha 255 where there is leaf, 0 elsewhere (the colour under it the dark base, so a mip blends
+/// to no halo). Quads of this sheet stand out of a hedge's top and faces and make its outline.
+pub fn paint_fringe(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge) {
+    let seed = v as u64 + 101;
+    let c = CELL as f32;
+    let a = (h.size * 2048.).max(2.);
+    let b = a / h.stretch;
+    let mut height = vec![0f32; w * ht];
+    let dark = |k: f32| [0, 1, 2].map(|i| (h.leaf[i] * k).clamp(1., 255.) as u8);
+    for t in out.iter_mut() {
+        let d = dark(0.42);
+        *t = [d[0], d[1], d[2], 0];
+    }
+    let cells = (w / CELL) * (ht / CELL);
+    for cell in 0..cells {
+        let (ox, oy) = ((cell % (w / CELL)) * CELL, (cell / (w / CELL)) * CELL);
+        let id = seed * 977 + cell as u64;
+        // The ragged top line: 3 sine lobes of 30-90 texels, and the sides pulled in by a bell.
+        let lobes: Vec<(f32, f32, f32)> = (0..4)
+            .map(|i| {
+                (
+                    unit(id, 10 + i) * 0.045 + 0.02,
+                    unit(id, 20 + i) * std::f32::consts::TAU,
+                    0.07 + 0.09 * unit(id, 30 + i),
+                )
+            })
+            .collect();
+        let top = |x: f32| {
+            let base = 0.34 + 0.2 * unit(id, 5);
+            base + lobes.iter().map(|&(f, p, amp)| amp * (x * f + p).sin()).sum::<f32>() * 0.6
+        };
+        let allowed = |x: f32, y: f32, slack: f32| {
+            let edge = ((x / c - 0.5) * 2.).powi(4);
+            // A ragged foot too: a tuft leaning out of a face must not show a straight bottom edge.
+            let foot = 0.86 + 0.05 * (x * 0.09 + lobes[0].1).sin() + 0.04 * (x * 0.21 + lobes[1].1).sin();
+            y / c >= top(x) + edge * 0.25 - slack / c && y / c <= foot + slack / c * 0.5 + 0.04
+        };
+        let put = |out: &mut [[u8; 4]], height: &mut [f32], x: i64, y: i64, rgb: [f32; 3], k: f32, hh: f32| {
+            if x < 0 || y < 0 || x >= CELL as i64 || y >= CELL as i64 {
+                return;
+            }
+            let at = (oy + y as usize) * w + ox + x as usize;
+            let c = [0, 1, 2].map(|i| (rgb[i] * k).clamp(1., 255.) as u8);
+            out[at] = [c[0], c[1], c[2], 255];
+            height[at] = hh;
+        };
+        // Dark base from a leaf under the line down, so the tuft is solid at its foot.
+        for y in 0..CELL as i64 {
+            for x in 0..CELL as i64 {
+                if allowed(x as f32, y as f32, -a * 0.6) {
+                    let shade = 0.42 * (1. - 0.25 * (y as f32 / c));
+                    put(out, &mut height, x, y, h.leaf, shade, 0.2);
+                }
+            }
+        }
+        // Leaves in layers, fanned out from below the cell's middle, on the envelope.
+        let layers = 4usize;
+        let per_layer = (1.7 * (c * c * 0.62) / (std::f32::consts::PI * a * b)) as usize;
+        for layer in 0..layers {
+            for i in 0..per_layer {
+                let lid = id * 1_000_003 + (layer * 10_007 + i) as u64;
+                let (cx, cy) = (unit(lid, 1) * c, unit(lid, 2) * c);
+                if !allowed(cx, cy, a * 0.5) {
+                    continue;
+                }
+                // Radial from (c/2, 1.2c) with scatter: a sprig's leaves point out, up and sideways.
+                let radial = (cx - c * 0.5).atan2(c * 1.2 - cy);
+                let angle = std::f32::consts::FRAC_PI_2 - radial * 0.9 + (unit(lid, 3) - 0.5) * 1.6;
+                let accent = unit(lid, 4) < h.accent_share;
+                let base = if accent { h.accent } else { h.leaf };
+                let own = 1. + h.tone * (unit(lid, 5) - 0.5) * 2.;
+                let light = (0.7 + 0.08 * layer as f32) * (1.12 - 0.3 * cy / c);
+                let (sin, cos) = angle.sin_cos();
+                let reach = a.ceil() as i32 + 1;
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
+                        let (lx, ly) = (dx as f32 * cos + dy as f32 * sin, -(dx as f32) * sin + dy as f32 * cos);
+                        let r = (lx / a) * (lx / a) + (ly / b) * (ly / b);
+                        if r > 1. {
+                            continue;
+                        }
+                        let across = ly / b;
+                        let k = light
+                            * own
+                            * (1.08 - 0.22 * r - 0.1 * across)
+                            * if across.abs() < 0.12 { 0.85 } else { 1. };
+                        put(
+                            out,
+                            &mut height,
+                            (cx + dx as f32) as i64,
+                            (cy + dy as f32) as i64,
+                            base,
+                            k,
+                            layer as f32 + 0.8 * (1. - r) + 0.2,
+                        );
+                    }
+                }
+            }
+        }
+        // Sprigs standing out of the top: a thin stem and 2-4 leaves along it.
+        for i in 0..7u64 {
+            let sx = c * (0.15 + 0.7 * unit(id, 100 + i));
+            let sy = top(sx) * c + a * 0.8;
+            let ang = -std::f32::consts::FRAC_PI_2 + (unit(id, 110 + i) - 0.5) * 1.2;
+            let len = c * (0.08 + 0.12 * unit(id, 120 + i));
+            let (sin, cos) = ang.sin_cos();
+            for s in 0..len as i32 {
+                put(
+                    out,
+                    &mut height,
+                    (sx + cos * s as f32) as i64,
+                    (sy + sin * s as f32) as i64,
+                    [34., 26., 18.],
+                    0.9,
+                    0.6,
+                );
+            }
+            for j in 0..3u64 {
+                let f = 0.45 + 0.27 * j as f32;
+                let (lx, ly) = (sx + cos * len * f, sy + sin * len * f);
+                let la = ang + (if j % 2 == 0 { 0.9 } else { -0.9 });
+                let (ls, lc) = la.sin_cos();
+                for dy in -(a as i32)..=(a as i32) {
+                    for dx in -(a as i32)..=(a as i32) {
+                        let (px, py) = (dx as f32 * lc + dy as f32 * ls, -(dx as f32) * ls + dy as f32 * lc);
+                        let r = (px / (a * 0.8)).powi(2) + (py / (b * 0.8)).powi(2);
+                        if r <= 1. {
+                            put(
+                                out,
+                                &mut height,
+                                (lx + dx as f32) as i64,
+                                (ly + dy as f32) as i64,
+                                h.accent,
+                                0.95 * (1.1 - 0.2 * r),
+                                2.5,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    relief(out, &height, w, ht, 4.);
 }
