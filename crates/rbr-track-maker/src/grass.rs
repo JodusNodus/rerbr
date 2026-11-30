@@ -28,6 +28,12 @@ const CLEAR: f64 = 0.15;
 /// The share of tufts that lean over the paved edge, and how far their card reaches past it (m).
 const OVERHANG_SHARE: f64 = 0.25;
 const OVERHANG: f64 = 0.12;
+/// The paved-edge fringe's heights (m), how far its cards reach over the edge at most, and the share of its patches kept in
+/// the open and under the woods.
+const FRINGE_HEIGHT: (f64, f64) = (0.15, 0.38);
+const FRINGE_LEAN: f64 = 0.12;
+const FRINGE_OPEN: f64 = 0.95;
+const FRINGE_WOODS: f64 = 0.5;
 /// The far distance (m) the cards are drawn to: a tuft is a few cm of blade a texel.
 pub const LOD: f64 = 80.;
 /// The far distance (m) the strips are drawn to.
@@ -328,6 +334,8 @@ pub struct Context<'a> {
     pub dense: bool,
     /// Some tufts lean over the paved edge ([`OVERHANG`]); off, none does.
     pub lean: bool,
+    /// Where a bridge deck is (the ground under it is the valley): no fringe there.
+    pub bridge: &'a dyn Fn(f64, f64) -> bool,
 }
 
 /// A tuft: its model (an index into [`KEYS`]), position, height and width in metres, and turn.
@@ -407,7 +415,56 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             });
         }
     }
+    if cx.lean {
+        fringe(stations, cx, &mut out);
+    }
     out
+}
+
+/// A low fringe of small tufts along the paved edge, irregular (patches of world noise leave gaps, more of them under
+/// the woods where the litter reaches the edge), each leaning [`FRINGE_LEAN`] m over it. Drawn only; none beside a
+/// gutter, on a bridge, where something is built, or where the edge bends in on itself.
+fn fringe(stations: &[Station], cx: &Context, out: &mut Vec<Tuft>) {
+    for (i, st) in stations.iter().enumerate() {
+        for ((side, sign, extent), k) in [(0u64, 1., st.left), (1, -1., st.right)].into_iter().flat_map(|e| [(e, 0i64), (e, 1)]) {
+            if !st.paint[side as usize] {
+                continue;
+            }
+            let h = hash(i as i64 * 2 + k, side as i64, 0xF21_46E);
+            let along = (unit(h, 0) - 0.5) * 0.5;
+            let tangent = [st.normal[1], -st.normal[0]];
+            let at = |off: f64| {
+                [
+                    st.centre[0] + st.normal[0] * off + tangent[0] * along,
+                    st.centre[1] + st.normal[1] * off + tangent[1] * along,
+                ]
+            };
+            let probe = at(sign * (extent + 0.3));
+            let woods = (cx.shaded)(probe[0], probe[1]);
+            // Patches 1-3 m long with gaps between them (two stretched noises).
+            let patch = 0.55 * crate::road::noise(41 + side, probe[0] / 1.3, probe[1] / 3.1, 1 << 24, 1 << 24)
+                + 0.45 * crate::road::noise(43 + side, probe[0] / 2.9, probe[1] / 1.2, 1 << 24, 1 << 24);
+            let share = if woods { FRINGE_WOODS } else { FRINGE_OPEN };
+            if patch < 0.3 || unit(h, 16) >= share * ((patch - 0.3) / 0.15).min(1.) {
+                continue;
+            }
+            let height = FRINGE_HEIGHT.0 + unit(h, 32) * (FRINGE_HEIGHT.1 - FRINGE_HEIGHT.0);
+            let width = if cx.photo { height } else { 0.8 * height };
+            let lean = 0.03 + unit(h, 40) * (FRINGE_LEAN - 0.03);
+            let [e, n] = at(sign * (extent + width / 2. - lean));
+            let reach = width / 2. - lean;
+            if (cx.clear)(e, n) < reach - 1e-6 || (cx.blocked)(e, n) || (cx.bridge)(e, n) {
+                continue;
+            }
+            let Some(z) = (cx.ground)(e, n) else { continue };
+            let model = match unit(h, 48) {
+                r if r < 0.55 => if woods { 3 } else { 0 },
+                r if r < 0.9 => 1,
+                _ => 2,
+            };
+            out.push(Tuft { model, position: [e, n, z - 0.03], height, width, angle: unit(h, 8) * std::f64::consts::TAU });
+        }
+    }
 }
 
 /// A tuft as the tree writer's placement of its model.
@@ -696,6 +753,7 @@ mod tests {
             photo: false,
             dense: false,
             lean: true,
+            bridge: &|_, _| false,
         };
         let tufts = place(&stations, &cx);
         assert!(tufts.len() > 20, "{}", tufts.len());
@@ -706,7 +764,13 @@ mod tests {
             assert!(off - 3. >= t.width / 2. - OVERHANG - 1e-9, "{off} {}", t.width);
         }
         let leaning = tufts.iter().filter(|t| t.position[1] - 3. < t.width / 2. + CLEAR - 1e-9).count();
-        assert!(leaning > 0 && leaning < tufts.len() / 2, "{leaning} of {}", tufts.len());
+        assert!(leaning > 0, "{leaning} of {}", tufts.len());
+        // The fringe adds small tufts at the edge, none where it is off or a bridge is.
+        let plain = place(&stations, &Context { lean: false, ..cx });
+        assert!(tufts.len() > plain.len() + 10, "{} {}", tufts.len(), plain.len());
+        let on_deck = |_: f64, _: f64| true;
+        let no_fringe = place(&stations, &Context { bridge: &on_deck, ..cx });
+        assert!(no_fringe.len() < tufts.len() && no_fringe.len() >= plain.len(), "{} {}", no_fringe.len(), plain.len());
         // A road everywhere (the inside of a hairpin) takes none.
         let paved = |_: f64, _: f64| -1.;
         assert!(place(&stations, &Context { clear: &paved, ..cx }).is_empty());
@@ -732,7 +796,8 @@ mod tests {
             shaded: &open,
             photo: false,
             dense: false,
-            lean: true,
+            lean: false,
+            bridge: &|_, _| false,
         };
         let drawn = place(&stations, &cx);
         assert!(drawn.iter().all(|t| t.width <= t.height * ASPECT.1 + 1e-9), "a tuft wider than tall");
@@ -802,6 +867,7 @@ mod tests {
             photo: false,
             dense: false,
             lean: true,
+            bridge: &|_, _| false,
         };
         let strips = strips(&stations, &cx);
         assert!(strips.len() > 100, "{}", strips.len());

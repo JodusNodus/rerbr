@@ -81,6 +81,8 @@ const VERGE_LITTER: (f64, f64) = (0.8, 2.5);
 const VERGE_JITTER: f64 = 1.2;
 /// The GPU grass's cover under the woods comes in over these metres from the paved edge (the strip is grassed to about 2.5).
 const VERGE_GRASS: (f64, f64) = (1.5, 3.5);
+/// With the verge look the grass comes in nearer the edge under the woods (sparse clumps reach it in patches).
+const VERGE_GRASS_NEAR: (f64, f64) = (0.9, 2.8);
 /// The roadside verge (`detail::VERGE`) is whole within `VERGE_BAND`.0 m of the paved edge and gone at .1 m, in patches of
 /// `VERGE_PATCH` m (noise), so the meadow's lime shows between them.
 const VERGE_BAND: (f64, f64) = (2.5, 5.);
@@ -2687,6 +2689,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let wood = cover_wood.as_deref().or(wood.as_deref());
                 // The verge strip's first metres in the woods carry grass: the woods' weight comes in from `VERGE_GRASS`.0
                 // to .1 m outside the paved edge (grass where it stays under [`meadow::WOODS`]: out to about 2.5 m).
+                let grass_from = if verge_look { VERGE_GRASS_NEAR } else { VERGE_GRASS };
                 let verge_wood = wood.filter(|_| litter_reach > bank::GROW).map(|wood| {
                     let per_pixel = side / f64::from(w);
                     let top = corner[1] + side;
@@ -2699,7 +2702,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             let e = corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel;
                             let n = top - ((i / w as usize) as f64 + 0.5) * per_pixel;
                             let edge = along.clearance(e, n).unwrap_or(f64::MAX);
-                            v * ramp(edge, VERGE_GRASS.0, VERGE_GRASS.1) as f32
+                            v * ramp(edge, grass_from.0, grass_from.1) as f32
                         })
                         .collect::<Vec<_>>()
                 });
@@ -3041,6 +3044,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         for run in input.gutters.map_or(&[][..], |g| g.0) {
             verge::mute(&mut grass_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
         }
+        let bridge_lines: Vec<(Vec<[f64; 2]>, f64)> = input
+            .bridges
+            .iter()
+            .map(|b| (b.deck.points.iter().map(|p| [p[0], p[1]]).collect(), b.half))
+            .collect();
         let cx = crate::grass::Context {
             ground,
             blocked: &blocked,
@@ -3053,6 +3061,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             photo: input.tuft_cards.is_some(),
             dense: !input.verge_strips,
             lean: verge_look,
+            bridge: &|e, n| {
+                bridge_lines.iter().any(|(line, half)| yards::distance(line, [e, n]) < half + 3.)
+            },
         };
         let mut tufts = crate::grass::place(&grass_stations, &cx);
         let gone = |e: f64, n: f64| input.edits.is_some_and(|a| a.edits.drops(rbr_stage_edits::Class::Grass, e, n));
