@@ -28,6 +28,14 @@ pub fn grassy([r, g, b]: [u8; 3]) -> bool {
     most >= 14. && (most - least) / most >= 0.12 && g >= 0.9 * r.max(b) && r <= 1.1 * g && b <= 0.9 * g
 }
 
+/// One pixel [`Cover::count`] counted: its texel, whether it is grass or lawn, and its colour.
+pub struct Counted {
+    at: usize,
+    grass: bool,
+    lawn: bool,
+    rgb: [u8; 3],
+}
+
 /// The cover map under construction: votes of the ground pictures' pixels over a rectangle of world metres.
 pub struct Cover {
     /// `xmin, ymin` (south-west corner, world metres) and the size in texels.
@@ -105,8 +113,28 @@ impl Cover {
         own: [f64; 4],
         wood: Option<&[f32]>,
         classes: Option<(&crate::landclass::Map, &crate::landclass::Strip)>,
-        keep: &dyn Fn(f64, f64) -> f32,
+        keep: &(dyn Fn(f64, f64) -> f32 + Sync),
     ) {
+        let counts = self.count(rgba, w, h, corner, side, own, wood, classes, keep);
+        self.add(&counts);
+    }
+
+    /// What [`Cover::paint`] adds for one picture, one entry per pixel counted: a pure function of the picture and the map as
+    /// it stands, so pictures can be counted in parallel and added in turn ([`Cover::add`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn count(
+        &self,
+        rgba: &[u8],
+        w: u32,
+        h: u32,
+        corner: [f64; 2],
+        side: f64,
+        own: [f64; 4],
+        wood: Option<&[f32]>,
+        classes: Option<(&crate::landclass::Map, &crate::landclass::Strip)>,
+        keep: &(dyn Fn(f64, f64) -> f32 + Sync),
+    ) -> Vec<Counted> {
+        let mut out = Vec::new();
         let per_pixel = side / f64::from(w);
         let top = corner[1] + side;
         for py in 0..h {
@@ -139,17 +167,25 @@ impl Cover {
                     }
                     None => grass && grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && !self.blocked[at],
                 };
-                self.seen[at] = self.seen[at].saturating_add(1);
-                self.grass[at] = self.grass[at].saturating_add(u8::from(grass));
-                if grass {
-                    for k in 0..3 {
-                        self.colour[at][k] += u32::from(rgba[4 * i + k]);
-                    }
-                }
                 let lawn =
                     grass && classes.is_some_and(|(map, _)| map.class(e, n) == Some(crate::landclass::Class::Lawn));
-                self.lawn[at] = self.lawn[at].saturating_add(u8::from(lawn));
+                out.push(Counted { at, grass, lawn, rgb: [rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]] });
             }
+        }
+        out
+    }
+
+    /// Adds what [`Cover::count`] counted.
+    pub fn add(&mut self, counted: &[Counted]) {
+        for c in counted {
+            self.seen[c.at] = self.seen[c.at].saturating_add(1);
+            self.grass[c.at] = self.grass[c.at].saturating_add(u8::from(c.grass));
+            if c.grass {
+                for k in 0..3 {
+                    self.colour[c.at][k] += u32::from(c.rgb[k]);
+                }
+            }
+            self.lawn[c.at] = self.lawn[c.at].saturating_add(u8::from(c.lawn));
         }
     }
 

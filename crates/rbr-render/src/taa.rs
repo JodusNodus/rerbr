@@ -220,6 +220,12 @@ impl Taa {
         self.last = None;
     }
 
+    /// [`Taa::reset`], and the jitter's phase from the start again.
+    pub(crate) fn restart(&mut self) {
+        self.last = None;
+        self.frame = 0;
+    }
+
     /// The resolve's uniform buffer, holding the current frame's clip space to the previous frame's
     /// (`view_to_prev`), the frame's and the output's sizes, and whether the history reset (`params.z`): the
     /// motion blur reads them from it.

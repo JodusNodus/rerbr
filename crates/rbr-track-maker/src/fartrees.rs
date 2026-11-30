@@ -311,7 +311,8 @@ pub fn write(
 ) -> Result<(usize, usize), String> {
     let samples = crate::build::line_samples(scene.line);
     let distance = |e: f64, n: f64| crate::build::distance_to(&samples, e, n);
-    let ground = |e: f64, n: f64| (scene.far)(e, n).map(|z| z - (scene.curve)(distance(e, n)) - SINK);
+    let (far, curve) = (scene.far, scene.curve);
+    let ground = |e: f64, n: f64| far(e, n).map(|z| z - curve(distance(e, n)) - SINK);
     let mut taken_cells = std::collections::HashSet::new();
     for t in scene.placements.iter().filter(|t| t.kind != Kind::Shrub) {
         taken_cells.insert(((t.e / TAKEN).floor() as i64, (t.n / TAKEN).floor() as i64));
@@ -329,10 +330,11 @@ pub fn write(
             hi[k] = hi[k].max(p[k] + scene.reach);
         }
     }
+    // The tiles within reach, by ring and cell, in order; each tile's masks and trees are a function of it alone, so they are made in
+    // parallel and taken in the same order.
+    let mut tiles = Vec::new();
     for ring in [1usize, 2] {
         let (size, _) = crate::build::rings(scene.near_per_pixel)[ring];
-        let (side, margin) = crate::build::image_rect(ring, scene.near_per_pixel);
-        let pixels = (side / crate::build::rings(scene.near_per_pixel)[ring].1) as u32;
         let (range_lo, range_hi) = if ring == 1 { (0., RING_SPLIT) } else { (RING_SPLIT, scene.reach) };
         for ci in (lo[0] / size).floor() as i64..=(hi[0] / size).ceil() as i64 {
             for cj in (lo[1] / size).floor() as i64..=(hi[1] / size).ceil() as i64 {
@@ -344,8 +346,22 @@ pub fn write(
                 if d - half > range_hi.min(scene.reach) || d + half < range_lo.max(BANDS[0].from) {
                     continue;
                 }
+                tiles.push((ring, own));
+            }
+        }
+    }
+    type Lists = ([Vec<TreePlacement>; BANDS.len()], [Vec<TreePlacement>; LINE_BANDS]);
+    let (per_pixel, reach, image) = (scene.near_per_pixel, scene.reach, scene.image);
+    let made: Vec<Option<Lists>> = {
+        use rayon::prelude::*;
+        tiles
+            .par_iter()
+            .map(|&(ring, own)| {
+                let (side, margin) = crate::build::image_rect(ring, per_pixel);
+                let pixels = (side / crate::build::rings(per_pixel)[ring].1) as u32;
+                let (range_lo, range_hi) = if ring == 1 { (0., RING_SPLIT) } else { (RING_SPLIT, reach) };
                 let corner = [own[0] - margin, own[1] - margin];
-                let Some((w, h, rgba)) = (scene.image)(corner, side, pixels) else { continue };
+                let (w, h, rgba) = image(corner, side, pixels)?;
                 let mask = Mask::new(corner, side, (w, h, &rgba));
                 let in_ring = |e: f64, n: f64| {
                     let d = distance(e, n);
@@ -355,17 +371,20 @@ pub fn write(
                     distance: &|e, n| if in_ring(e, n) { distance(e, n) } else { -1. },
                     ground: &ground,
                     taken: &taken,
-                    reach: scene.reach,
+                    reach,
                 };
-                for (b, list) in place(&mask, own, &site).into_iter().enumerate() {
-                    wood[b].extend(list);
-                }
-                if ring == 1 {
-                    for (b, list) in lines(&mask, own, &site).into_iter().enumerate() {
-                        rows[b].extend(list);
-                    }
-                }
-            }
+                let trees = place(&mask, own, &site);
+                let rows = if ring == 1 { lines(&mask, own, &site) } else { Default::default() };
+                Some((trees, rows))
+            })
+            .collect()
+    };
+    for (trees, rows_of_tile) in made.into_iter().flatten() {
+        for (b, list) in trees.into_iter().enumerate() {
+            wood[b].extend(list);
+        }
+        for (b, list) in rows_of_tile.into_iter().enumerate() {
+            rows[b].extend(list);
         }
     }
     // One atlas holds every far model's two views, one material for all: a far tile is one object, not one for each model.

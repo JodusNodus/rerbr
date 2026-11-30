@@ -11,7 +11,7 @@
 //! per part with their bark textures, and the foliage decimated by dropping leaf cards, keeping their alpha-cut
 //! textures and orientation, instead of voxel quads.
 use rbr_btb_writer::textures::Image;
-use rbr_btb_writer::trees::{render, ModelPart, Sampler, SourcePart};
+use rbr_btb_writer::trees::{render, Lod, ModelPart, Prototype, Sampler, SourcePart};
 use std::collections::{HashMap, HashSet};
 
 /// How a near model is built: the classic flat-colour trunk and sparse quads, the detailed bark-textured one, or the
@@ -800,6 +800,67 @@ pub fn from_bytes(stamp: &str, bytes: &[u8]) -> Option<Vec<ModelPart>> {
     Some(parts)
 }
 
+/// A prototype as bytes for the memo ([`crate::memo`]): its atlas and numbers, its parts and its reduced parts.
+pub fn prototype_to_bytes(p: &Prototype) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend(p.atlas.0.to_le_bytes());
+    out.extend(p.atlas.1.to_le_bytes());
+    out.extend((p.atlas.2.len() as u64).to_le_bytes());
+    out.extend(&p.atlas.2);
+    out.extend(p.radius.to_le_bytes());
+    out.extend(p.low.to_le_bytes());
+    out.extend(p.high.to_le_bytes());
+    out.extend(p.width.to_le_bytes());
+    out.extend(p.height.to_le_bytes());
+    out.extend(p.span.to_le_bytes());
+    out.extend((p.lod.cards as u64).to_le_bytes());
+    out.extend(p.lod.mesh_range.to_le_bytes());
+    for parts in [&p.parts, &p.lod.reduced] {
+        let bytes = to_bytes("", parts);
+        out.extend((bytes.len() as u64).to_le_bytes());
+        out.extend(bytes);
+    }
+    out
+}
+
+/// The prototype [`prototype_to_bytes`] wrote; `None` for a damaged file.
+pub fn prototype_from_bytes(bytes: &[u8]) -> Option<Prototype> {
+    let mut at = 0usize;
+    let mut take = |n: usize| -> Option<&[u8]> {
+        let part = bytes.get(at..at.checked_add(n)?)?;
+        at += n;
+        Some(part)
+    };
+    let u32_ = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
+    let u64_ = |b: &[u8]| u64::from_le_bytes(b.try_into().unwrap());
+    let f32_ = |b: &[u8]| f32::from_le_bytes(b.try_into().unwrap());
+    let f64_ = |b: &[u8]| f64::from_le_bytes(b.try_into().unwrap());
+    let (w, h) = (u32_(take(4)?), u32_(take(4)?));
+    let len = u64_(take(8)?) as usize;
+    let rgba = take(len)?.to_vec();
+    let (radius, low, high) = (f32_(take(4)?), f32_(take(4)?), f32_(take(4)?));
+    let (width, height, span) = (f64_(take(8)?), f64_(take(8)?), f64_(take(8)?));
+    let (cards, mesh_range) = (u64_(take(8)?) as usize, f64_(take(8)?));
+    let mut groups = Vec::new();
+    for _ in 0..2 {
+        let n = u64_(take(8)?) as usize;
+        groups.push(from_bytes("", take(n)?)?);
+    }
+    let reduced = groups.pop()?;
+    let parts = groups.pop()?;
+    Some(Prototype {
+        atlas: (w, h, rgba),
+        radius,
+        low,
+        high,
+        width,
+        height,
+        span,
+        parts,
+        lod: Lod { cards, reduced, mesh_range },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -833,6 +894,25 @@ mod tests {
             cut: None,
         };
         vec![leaves, pole]
+    }
+
+    #[test]
+    fn a_prototype_reads_back_from_its_bytes_exactly() {
+        let parts = reduce(&tree(), 2., 10.);
+        let p = Prototype {
+            atlas: (2, 1, vec![1, 2, 3, 4, 5, 6, 7, 8]),
+            radius: 0.5,
+            low: -0.25,
+            high: 1.75,
+            width: 3.5,
+            height: 9.25,
+            span: 4.,
+            parts: parts.clone(),
+            lod: Lod { cards: 3, reduced: parts[..1].to_vec(), mesh_range: 12.5 },
+        };
+        let back = prototype_from_bytes(&prototype_to_bytes(&p)).unwrap();
+        assert_eq!(format!("{p:?}"), format!("{back:?}"));
+        assert!(prototype_from_bytes(&prototype_to_bytes(&p)[..40]).is_none());
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //!
 //! SPW's classes are not ASPRS's: 0 unclassified (cars and the like), 1 off-ground (buildings, roofs), 2 ground,
 //! 4 high vegetation, 9 water, 10 bridge, 15 power line (`notes/track-maker.md`).
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const UNCLASSIFIED: u8 = 0;
 pub const OFF_GROUND: u8 = 1;
@@ -29,21 +30,54 @@ pub fn bounds(path: &Path) -> Result<[f64; 4], String> {
     Ok([b.min.x, b.min.y, b.max.x, b.max.y])
 }
 
-/// The tile's points inside `area` (`[e0, n0, e1, n1]`) that `keep` accepts.
-pub fn read(path: &Path, area: [f64; 4], keep: impl Fn(&Point) -> bool) -> Result<Vec<Point>, String> {
+/// Decoded tiles kept for the process (a build reads the same few tiles for the road, the verge, the bridges and the buildings):
+/// each is decoded once. Oldest first, at most [`KEPT`] (about 120 MB each), so a build over a whole stage keeps only the last few.
+type Slot = Arc<OnceLock<Result<Arc<Vec<Point>>, String>>>;
+static KEPT_TILES: Mutex<Vec<(PathBuf, Slot)>> = Mutex::new(Vec::new());
+const KEPT: usize = 10;
+
+fn decode(path: &Path) -> Result<Vec<Point>, String> {
     let mut reader = las::Reader::from_path(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut out = Vec::new();
     for point in reader.points() {
         let p = point.map_err(|e| format!("{}: {e}", path.display()))?;
-        if p.x < area[0] || p.x >= area[2] || p.y < area[1] || p.y >= area[3] {
-            continue;
-        }
-        let p = Point { e: p.x, n: p.y, z: p.z as f32, class: u8::from(p.classification), intensity: p.intensity };
-        if keep(&p) {
-            out.push(p);
-        }
+        out.push(Point { e: p.x, n: p.y, z: p.z as f32, class: u8::from(p.classification), intensity: p.intensity });
     }
     Ok(out)
+}
+
+/// All of the tile's points, in file order, decoded once per process.
+fn tile(path: &Path) -> Result<Arc<Vec<Point>>, String> {
+    let slot = {
+        let mut kept = KEPT_TILES.lock().unwrap_or_else(|e| e.into_inner());
+        match kept.iter().find(|(p, _)| p == path) {
+            Some((_, slot)) => slot.clone(),
+            None => {
+                if kept.len() >= KEPT {
+                    kept.remove(0);
+                }
+                let slot = Slot::default();
+                kept.push((path.to_path_buf(), slot.clone()));
+                slot
+            }
+        }
+    };
+    slot.get_or_init(|| decode(path).map(Arc::new)).clone()
+}
+
+/// Decodes the tile now (a build starts this for the tiles it will need, in the background), for [`read`] to find it.
+pub fn preload(path: &Path) {
+    let _ = tile(path);
+}
+
+/// The tile's points inside `area` (`[e0, n0, e1, n1]`) that `keep` accepts.
+pub fn read(path: &Path, area: [f64; 4], keep: impl Fn(&Point) -> bool) -> Result<Vec<Point>, String> {
+    let points = tile(path)?;
+    Ok(points
+        .iter()
+        .filter(|p| !(p.e < area[0] || p.e >= area[2] || p.n < area[1] || p.n >= area[3]) && keep(p))
+        .copied()
+        .collect())
 }
 
 #[cfg(test)]

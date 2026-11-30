@@ -431,23 +431,59 @@ impl HedgeSet {
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut set = Self { sections: Vec::new(), prototypes: HashMap::new() };
-        for m in json.as_array().ok_or("hedges.json: not a list")? {
+        // One model's prototypes and section; the models are independent, so they are made in parallel (in list order).
+        type Model = Option<(String, Prototype, String, Prototype, Section)>;
+        let one = |m: &serde_json::Value| -> Result<Model, String> {
             let text = |k: &str| m[k].as_str().ok_or_else(|| format!("hedges.json: model without {k}"));
             let num = |k: &str| m[k].as_f64().ok_or_else(|| format!("hedges.json: model without {k}"));
             let name = text("model")?;
-            let Some(species) = Species::parse(text("species")?) else { continue };
-            let gltf = Gltf::open(&dir.join(name).join(format!("{name}_1k.gltf")))?;
-            let (parts, width, height) = treeset::source_parts(&gltf, &format!("{name}_LOD0"), false)?;
-            let mut p = shared::prototype_styled(&parts, width, height, 1., false, treeset::CARD_STYLE)
-                .ok_or_else(|| format!("{name}: no extent"))?;
-            p.atlas = side_card(&parts, &p);
-            let grade = species.grade();
+            let Some(species) = Species::parse(text("species")?) else { return Ok(None) };
+            // The two prototypes are a function of the model's files and its entry: kept on disk by those.
+            let inputs = format!("{m} {}", crate::memo::dir_key(&dir.join(name)));
+            let bytes = crate::memo::bytes(
+                "hedge",
+                &[inputs.as_bytes()],
+                &[
+                    include_str!("hedgeset.rs"),
+                    include_str!("treeset.rs"),
+                    include_str!("treemodel.rs"),
+                    include_str!("gltf.rs"),
+                    include_str!("crown.rs"),
+                    include_str!("../../rbr-btb-writer/src/trees.rs"),
+                    include_str!("../../rbr-btb-writer/src/textures.rs"),
+                ],
+                || {
+                    let gltf = Gltf::open(&dir.join(name).join(format!("{name}_1k.gltf")))?;
+                    let (parts, width, height) = treeset::source_parts(&gltf, &format!("{name}_LOD0"), false)?;
+                    let mut p = shared::prototype_styled(&parts, width, height, 1., false, treeset::CARD_STYLE)
+                        .ok_or_else(|| format!("{name}: no extent"))?;
+                    p.atlas = side_card(&parts, &p);
+                    let grade = species.grade();
+                    let trimmed = text("maintenance")? == "trimmed";
+                    let level = |p| {
+                        if trimmed || species == Species::Privet {
+                            treeset::flattened(p, TRIMMED_CONTRAST)
+                        } else {
+                            p
+                        }
+                    };
+                    let cards = level(treeset::graded(p.clone(), grade));
+                    p.parts = treemodel::reduce_with(&parts, width, height, MESH);
+                    let p = level(treeset::graded(p, grade));
+                    let (cards, p) = (treemodel::prototype_to_bytes(&cards), treemodel::prototype_to_bytes(&p));
+                    let mut out = (cards.len() as u64).to_le_bytes().to_vec();
+                    out.extend(cards);
+                    out.extend(p);
+                    Ok(out)
+                },
+            )?;
+            let split = || -> Option<(Prototype, Prototype)> {
+                let n = u64::from_le_bytes(bytes.get(..8)?.try_into().ok()?) as usize;
+                let cards = treemodel::prototype_from_bytes(bytes.get(8..8 + n)?)?;
+                Some((cards, treemodel::prototype_from_bytes(bytes.get(8 + n..)?)?))
+            };
+            let (cards, p) = split().ok_or_else(|| format!("{name}: damaged memo"))?;
             let trimmed = text("maintenance")? == "trimmed";
-            let level =
-                |p| if trimmed || species == Species::Privet { treeset::flattened(p, TRIMMED_CONTRAST) } else { p };
-            let cards = level(treeset::graded(p.clone(), grade));
-            p.parts = treemodel::reduce_with(&parts, width, height, MESH);
-            let p = level(treeset::graded(p, grade));
             let state = match text("state")? {
                 "full" => State::Full,
                 "half" => State::Half,
@@ -455,19 +491,31 @@ impl HedgeSet {
             };
             let key = format!("{name}/{name}_LOD0");
             let twin = format!("{key}~cards");
-            set.prototypes.insert(twin.clone(), cards);
-            set.prototypes.insert(key.clone(), p);
-            set.sections.push(Section {
+            let section = Section {
                 capped: None,
-                key,
-                cards: twin,
+                key: key.clone(),
+                cards: twin.clone(),
                 species,
                 trimmed,
                 state,
                 length: num("length_m")?,
                 height: num("height_m")?,
                 depth: num("depth_m").unwrap_or(1.4),
-            });
+            };
+            Ok(Some((twin, cards, key, p, section)))
+        };
+        let models = json.as_array().ok_or("hedges.json: not a list")?;
+        let made: Vec<_> = {
+            use rayon::prelude::*;
+            models.par_iter().map(one).collect()
+        };
+        log(&format!("hedges: {} models made or read", models.len()));
+        for made in made {
+            if let Some((twin, cards, key, p, section)) = made? {
+                set.prototypes.insert(twin, cards);
+                set.prototypes.insert(key, p);
+                set.sections.push(section);
+            }
         }
         set.add_clipped();
         log(&format!("hedges: {} sections from {}", set.sections.len(), dir.display()));
@@ -476,7 +524,6 @@ impl HedgeSet {
 
     /// The clipped box sections of every village species ([`crate::hedgebox`]), 4 m long, 1.6 m high, 0.8 m deep at size 1.
     fn add_clipped(&mut self) {
-        use crate::hedgebox::Caps;
         use crate::hedgeleaf::{self, Hedge};
         let (length, height, depth) = (4f32, 1.6f32, 0.8f32);
         let species: [(Species, &str, Hedge); 4] = [
@@ -485,59 +532,57 @@ impl HedgeSet {
             (Species::ClipConifer, "conifer", hedgeleaf::CONIFER),
             (Species::ClipHornbeam, "hornbeam", hedgeleaf::HORNBEAM),
         ];
-        for (n, (kind, name, look)) in species.into_iter().enumerate() {
-            let pic = crate::hedgebox::picture(&look, n);
-            for variant in 0..CLIP_VARIANTS {
-                let tag = if variant == 0 { String::new() } else { format!("v{variant}") };
-                let mut keys = Vec::new();
-                for (suffix, caps) in
-                    [("", Caps(false, false)), ("_end", Caps(false, true)), ("_both", Caps(true, true))]
-                {
-                    let part = crate::hedgebox::part(&pic, n * 8 + variant, length, height, depth, caps);
-                    let Some(mut p) = shared::prototype_styled(
-                        std::slice::from_ref(&part),
-                        f64::from(length),
-                        f64::from(height),
-                        1.,
-                        false,
-                        treeset::CARD_STYLE,
-                    ) else {
-                        continue;
-                    };
-                    // The far twin (crossed cards) is the first plain section's alone; its picture is the section seen from the
-                    // front. A near model's cards are drawn too (the writer adds them to every placement): left clear, or
-                    // they show through as flat plates and hanging tufts beside the mesh.
-                    let card = side_card(std::slice::from_ref(&part), &p);
-                    p.atlas = (CARD, CARD, vec![0; (CARD * CARD * 4) as usize]);
-                    if suffix.is_empty() && variant == 0 {
-                        let mut far = p.clone();
-                        far.atlas = card;
-                        self.prototypes.insert(format!("clip_{name}/clip_{name}_LOD0~cards"), far);
-                    }
-                    p.parts = vec![shared::ModelPart {
-                        texture: part.albedo.clone().unwrap_or_default(),
-                        positions: part.positions.clone(),
-                        normals: part.normals.clone(),
-                        uvs: part.uvs.clone(),
-                        indices: part.indices.clone(),
-                    }];
-                    let key = format!("clip_{name}{tag}{suffix}/clip_{name}{tag}{suffix}_LOD0");
-                    self.prototypes.insert(key.clone(), p);
-                    keys.push(key);
-                }
+        // Each species' picture and each variant's sections are independent: made in parallel, inserted in order.
+        use rayon::prelude::*;
+        let pictures: Vec<std::sync::OnceLock<Vec<[u8; 4]>>> =
+            species.iter().map(|_| std::sync::OnceLock::new()).collect();
+        let jobs: Vec<(usize, usize)> =
+            (0..species.len()).flat_map(|n| (0..CLIP_VARIANTS).map(move |v| (n, v))).collect();
+        type Made = (Vec<(String, Prototype)>, Section);
+        let made: Vec<Made> = jobs
+            .par_iter()
+            .map(|&(n, variant)| -> Made {
+                let (kind, name, look) = &species[n];
+                let make = || {
+                    let pic = pictures[n].get_or_init(|| crate::hedgebox::picture(look, n));
+                    make_clip(pic, n, variant, name, (length, height, depth))
+                };
+                // A species' picture and variant are a function of the code below and of the hedge modules: kept on disk by them.
+                let inputs = format!("{n} {variant} {name} {length:?} {height:?} {depth:?} {CLIP_VARIANTS}");
+                let clip = crate::memo::bytes(
+                    "hedge-clip",
+                    &[inputs.as_bytes()],
+                    &[
+                        include_str!("hedgeset.rs"),
+                        include_str!("hedgebox.rs"),
+                        include_str!("hedgeleaf.rs"),
+                        include_str!("../../rbr-btb-writer/src/trees.rs"),
+                        include_str!("../../rbr-btb-writer/src/textures.rs"),
+                    ],
+                    || Ok(clip_to_bytes(&make())),
+                )
+                .ok()
+                .and_then(|bytes| clip_from_bytes(&bytes))
+                .unwrap_or_else(make);
+                let (protos, keys) = clip;
                 let [key, end, both] = <[String; 3]>::try_from(keys).unwrap_or_default();
-                self.sections.push(Section {
+                let section = Section {
                     key,
                     cards: format!("clip_{name}/clip_{name}_LOD0~cards"),
                     capped: Some([end, both]),
-                    species: kind,
+                    species: *kind,
                     trimmed: true,
                     state: State::Full,
                     length: f64::from(length),
                     height: f64::from(height),
                     depth: f64::from(depth),
-                });
-            }
+                };
+                (protos, section)
+            })
+            .collect();
+        for (protos, section) in made {
+            self.prototypes.extend(protos);
+            self.sections.push(section);
         }
     }
 
@@ -713,6 +758,98 @@ impl HedgeSet {
             out[0].angle += std::f64::consts::PI;
         }
     }
+}
+
+/// The prototypes (key and prototype, the far twin included) and the three section keys of one clipped hedge species and variant.
+type Clip = (Vec<(String, Prototype)>, Vec<String>);
+
+fn make_clip(pic: &[[u8; 4]], n: usize, variant: usize, name: &str, (length, height, depth): (f32, f32, f32)) -> Clip {
+    use crate::hedgebox::Caps;
+    let mut protos = Vec::new();
+    let tag = if variant == 0 { String::new() } else { format!("v{variant}") };
+    let mut keys = Vec::new();
+    for (suffix, caps) in [("", Caps(false, false)), ("_end", Caps(false, true)), ("_both", Caps(true, true))] {
+        let part = crate::hedgebox::part(pic, n * 8 + variant, length, height, depth, caps);
+        let Some(mut p) = shared::prototype_styled(
+            std::slice::from_ref(&part),
+            f64::from(length),
+            f64::from(height),
+            1.,
+            false,
+            treeset::CARD_STYLE,
+        ) else {
+            continue;
+        };
+        // The far twin (crossed cards) is the first plain section's alone; its picture is the section seen from the
+        // front. A near model's cards are drawn too (the writer adds them to every placement): left clear, or
+        // they show through as flat plates and hanging tufts beside the mesh.
+        let card = side_card(std::slice::from_ref(&part), &p);
+        p.atlas = (CARD, CARD, vec![0; (CARD * CARD * 4) as usize]);
+        if suffix.is_empty() && variant == 0 {
+            let mut far = p.clone();
+            far.atlas = card;
+            protos.push((format!("clip_{name}/clip_{name}_LOD0~cards"), far));
+        }
+        p.parts = vec![shared::ModelPart {
+            texture: part.albedo.clone().unwrap_or_default(),
+            positions: part.positions.clone(),
+            normals: part.normals.clone(),
+            uvs: part.uvs.clone(),
+            indices: part.indices.clone(),
+        }];
+        let key = format!("clip_{name}{tag}{suffix}/clip_{name}{tag}{suffix}_LOD0");
+        protos.push((key.clone(), p));
+        keys.push(key);
+    }
+    (protos, keys)
+}
+
+fn clip_to_bytes((protos, keys): &Clip) -> Vec<u8> {
+    let mut out = Vec::new();
+    let string = |out: &mut Vec<u8>, s: &str| {
+        out.extend((s.len() as u64).to_le_bytes());
+        out.extend(s.as_bytes());
+    };
+    out.extend((keys.len() as u64).to_le_bytes());
+    keys.iter().for_each(|k| string(&mut out, k));
+    out.extend((protos.len() as u64).to_le_bytes());
+    for (key, p) in protos {
+        string(&mut out, key);
+        let bytes = treemodel::prototype_to_bytes(p);
+        out.extend((bytes.len() as u64).to_le_bytes());
+        out.extend(bytes);
+    }
+    out
+}
+
+fn clip_from_bytes(bytes: &[u8]) -> Option<Clip> {
+    struct Reader<'a>(&'a [u8]);
+    impl<'a> Reader<'a> {
+        fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+            let (head, tail) = self.0.split_at_checked(n)?;
+            self.0 = tail;
+            Some(head)
+        }
+        fn number(&mut self) -> Option<usize> {
+            Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?) as usize)
+        }
+        fn string(&mut self) -> Option<String> {
+            let n = self.number()?;
+            String::from_utf8(self.take(n)?.to_vec()).ok()
+        }
+    }
+    let mut r = Reader(bytes);
+    let mut keys = Vec::new();
+    for _ in 0..r.number()? {
+        keys.push(r.string()?);
+    }
+    let mut protos = Vec::new();
+    for _ in 0..r.number()? {
+        let key = r.string()?;
+        let n = r.number()?;
+        protos.push((key, treemodel::prototype_from_bytes(r.take(n)?)?));
+    }
+    Some((protos, keys))
 }
 
 #[cfg(test)]

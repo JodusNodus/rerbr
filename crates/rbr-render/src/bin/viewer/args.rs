@@ -25,6 +25,7 @@ use rbr_render::triple::{Curved, Rig, Screens};
 use rbr_render::views::CarView;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub struct Args {
     pub stage: Option<String>,
     /// A stage folder's latitude and longitude when it states them, country code, name and whether it is a snow
@@ -67,6 +68,11 @@ pub struct Args {
     /// `--review-pin S[@X,Y][=TEXT]` / `--review-pin #ID=TEXT` (with `--screenshot`): a headless pin at line position S
     /// (at the pixel X,Y of its 1280x720 view), or the text of comment ID; the review's scripted seam.
     pub review_pins: Vec<String>,
+    /// `--serve SOCKET`: a Unix socket taking JSON-line commands (`crate::serve`); `--headless` without a window, `--watch`
+    /// reloading the stage when its folder changes.
+    pub serve: Option<PathBuf>,
+    pub headless: bool,
+    pub watch: bool,
     /// `--props-index FILE`: the props library's index the edit mode's palette lists (with `--edit`).
     pub props_index: Option<PathBuf>,
     /// `--flyby AHEAD,SIDE,HEIGHT`: the screenshot's camera stands that far ahead of the car, to its right and above it
@@ -274,6 +280,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --props-index FILE  (with --edit: the props library's index, `rbr-track-maker props-index`, for Library model)
   review:     --review FILE  (a track-maker stage folder's track-1_M: walk its driveline, pin comments with shots into FILE; fov 75)
               --review-pin S[@X,Y][=TEXT]  --review-pin #ID=TEXT  (with --screenshot: pins and edits without a window)
+  serve:      --serve SOCKET [--headless] [--watch]  (JSON-line commands on a Unix socket: goto, camera, shot, reload, load, state, quit)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)
@@ -312,6 +319,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut edit = None;
     let mut review = None;
     let mut review_pins = Vec::new();
+    let (mut serve, mut headless, mut watch) = (None, false, false);
     let mut fov_given = false;
     let mut props_index = None;
     let mut flyby = None;
@@ -479,6 +487,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
             "--review" => review = Some(PathBuf::from(args.next().ok_or("--review needs a file")?)),
+            "--serve" => serve = Some(PathBuf::from(args.next().ok_or("--serve needs a socket path")?)),
+            "--headless" => headless = true,
+            "--watch" => watch = true,
             "--review-pin" => review_pins.push(args.next().ok_or("--review-pin needs S[@X,Y][=TEXT]")?),
             "--edit" => edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
             "--props-index" => props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
@@ -835,6 +846,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     if !review_pins.is_empty() && review.is_none() {
         return Err("--review-pin needs --review".to_owned());
     }
+    if (headless || watch) && serve.is_none() {
+        return Err("--headless and --watch need --serve SOCKET".to_owned());
+    }
     if props_index.is_some() && edit.is_none() {
         return Err("--props-index needs --edit".to_owned());
     }
@@ -861,6 +875,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         edit,
         review,
         review_pins,
+        serve,
+        headless,
+        watch,
         props_index,
         size,
         fov,
@@ -955,6 +972,15 @@ mod tests {
 
     fn parse(line: &str) -> Result<Args, String> {
         parse_args(line.split_whitespace().map(str::to_owned))
+    }
+
+    #[test]
+    fn serve_takes_a_socket_and_headless_and_watch_need_it() {
+        let args = parse("track-54_E --serve /tmp/s.sock --headless --watch").unwrap();
+        assert_eq!(args.serve.as_deref(), Some(std::path::Path::new("/tmp/s.sock")));
+        assert!(args.headless && args.watch);
+        assert!(parse("track-54_E --headless").is_err());
+        assert!(parse("track-54_E --watch").is_err());
     }
 
     #[test]

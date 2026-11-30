@@ -296,6 +296,16 @@ Rally3 Evo, 1280x720: 63.9 fps render, replay 16920 of 16920 frames equal, video
   views. Headless sway, one 5120x1440 output, bench scene: curved 44.4 fps (1 % low 21.1, CPU render 11.7 ms) against
   single 58.5 (52.4, 3.7 ms). Not on a real curved panel.
 
+## Screenshot server (ours, `--serve`)
+
+`viewer STAGE --serve SOCKET [--headless] [--watch]` keeps one stage loaded and takes JSON lines on a Unix socket, one reply line each (`{"ok":true,...}` or `{"ok":false,"error":...}`); `bin/viewer/serve.rs`, the window's hook `window/serve.rs`. `--headless`: no window (the GPU alone, `--size` the shot size); without it the normal window runs and the commands go between its frames (a reload blocks the window while it loads, both stages in memory then).
+- Commands: `goto {s, side?, height?, yaw?, pitch?}` (the review's driver camera at stage s: 1.2 m up, 2 deg down), `camera {eye, dir, fov?}`, `shot {path, settle?=1, size?}`, `reload`, `load {stage}`, `state` (camera, load ms, RSS and peak MB), `quit`.
+- A shot starts every frame state again (`Renderer::restart_frames`: exposure metered outright, TAA jitter, GTAO and blur noise, cascades) and draws `settle` frames before the shot's, as a screenshot's first frame precedes its shot. Without it two shots of one spot differed by 6.8/255 (the jitter phase and the exposure carried over: the post pass eases the exposure by the time step, which is 0 at a fixed time).
+- Equivalence with a one-shot `--screenshot` of the same camera (mean abs diff, 1280x720, `--clouds heavy --clock 14:00 --enhance all,grass`): TM piece 0.73 to 0.93/255, retail track-54_E 0.02 to 0.53/255 (the probes bake at the start view, a one-shot's at the shot's).
+- `reload` re-runs `scene::load`, the renderer, grass wait, warm-up and probe bake (the same unit as the loading thread) on the kept GPU device; the pipelines are rebuilt (no cache), so a reload costs a load (7.3 s on a 187 MB TM piece against 7.5 s a one-shot), the gain is the shots after it (80 ms to 1.3 s) and one process. Headless drops the old stage first (one in memory).
+- `--watch`: a thread polls the stage folder twice a second (file names, sizes, times, the folder's inode) and asks for a reload once it changed and held still for 1.5 s (a whole-folder swap included); the camera is kept.
+- Client: `~/rerbr-tracks/night-tools/vctl` (outside the repo).
+
 ## Faithful and ours
 
 | System | Faithful | Ours |

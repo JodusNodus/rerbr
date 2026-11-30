@@ -118,6 +118,12 @@ impl Gtao {
         self.previous.set(None);
     }
 
+    /// [`Gtao::reset`], and the noise's phase from the start again.
+    pub(super) fn restart(&self) {
+        self.previous.set(None);
+        self.frame.set(0);
+    }
+
     /// The texture the stage's draws read.
     pub(super) fn contact(&self) -> &wgpu::TextureView {
         &self.targets.contact_view
