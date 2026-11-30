@@ -1222,6 +1222,24 @@ Measured with `examples/borrow_survey.rs` (per material: triangles, world area, 
 - Not lifted: dark crowns/trunks (mask is mostly shadow; unchanged 49 vs Crequy 52), far hills, house roofs (no mask).
 - Proof (pieces 5.0-5.4, 9.4-9.8, 3.8-4.1): driveline, pacenotes, spawn, track, mat, settings, collision triangles (42969, 51991, 37451) and objects identical; drawn triangles equal; Textures.zip 220 -> 204, 202 -> 191, 212 -> 196 MB (denser/other compression of the changed members).
 
+### L1b brightness round 2, the road's wear back (2026-11-30, branch `track-maker/brightness-2`; `ROAD_GAIN`, stage option `air.exposure`, tree-set copy)
+- Road: the L1 flattening was not the texture (hi-pass sd of the stored DXT over mean is 0.050 at gain 0.62, 0.76 and 0.92) but the render: same piece, same code, road gain 0.62 / 0.76 / 0.84 / 0.92 / 1.0 at s2829 gave luma 86.4 / 93.8 / 96.6 / 102.1 / 108.4 and fine sd (image minus 3 px blur, road patch x .36-.60, y .76-.93) 4.69 / 4.10 / 5.16 / 5.86 / 6.17: 0.76 is a dip, cause not found (v20: 96.7 / 6.16; s6224 piece at 0.76 = full v21, 103.3 / 4.59 vs 103.4 / 4.59). Neither `surface.contrast` (0.35 -> 0.8: no change) nor `wear`/`tracks` (mid-scale only) moves it. `ROAD_GAIN` 0.76 -> 0.90: the wear and a neutral grey are back (crops: cracks and aggregate visible again).
+- `air.exposure` exists (`[ReRbrAir] exposure`, `--air-exposure`, stage.json `options.air.exposure`): 1.04 lifts every class ~2 % (road +0.4 luma per 1 %: the display curve is linear below display 0.37, so it is nearly a plain gain); sky already 214 vs 199, so no more than that.
+- Foliage: tree-set copy (`lift-tree-set.py`) broadleaf/half x1.25, larch/shrub/hedge/scrub/bramble/bracken x1.2, conifer x1.12, fern x1.1 on top of L1's (lit crowns in the woods piece 100 -> 108, village 115 -> 121; the lighter road costs every other class ~3 % through the view's exposure, which the lift pays back).
+- Far hills and roofs (`luma-classes.py` now has `hills`, `roofs`): Crequy's far ridges are haze (176, nearly the sky), TM's are 136 (blue-green band, n 6): a mask on Crequy catches haze, so not comparable; left. Roofs n 1 (TM) and 7 (Crequy): no conclusion; left.
+- Class table (Crequy 12 shots | TM before and after, 9 shots: open 5100-5350, woods 9500-9750, village 3850-4050):
+  | class | Crequy | before | after |
+  |---|---|---|---|
+  | sky | 199 | 213.5 | 213.9 |
+  | road | 109 | 100.8 | 105.2 |
+  | verge | 66.5 | 62.0 | 60.4 |
+  | field | 98 | 97.1 | 100.1 |
+  | crowns | 52 | 48.8 | 47.4 |
+  | foliage | 115.5 | 107.0 | 112.9 |
+  | walls | 207 | 213.8 | 213.4 |
+  Road at s2829 / s6224 (pieces 2.7-3.0 and 6.1-6.4; luma / fine sd): v20 96.7 / 6.16 and 105.4 / 5.77; before 93.8 / 4.10 and 103.3 / 4.59; after 98.3 / 5.65 and 109.1 / 6.32. Verge stays ~6 under Crequy (it falls with the lighter road's exposure; `ortho` DARK_GREEN is the knob, not touched).
+- Proof (5 pieces: 5.0-5.4, 9.4-9.8, 3.8-4.1, 2.7-3.0, 6.1-6.4): driveline, pacenotes, spawn, track, mat, collision triangles and collision objects identical, drawn triangles equal; `settings.ini` differs by the `exposure=1.04` line only (the option). Textures.zip +2-3 MB.
+
 ### B3 road shoulder, alpha-edge hue (2026-11-29, branch track-maker/road-verge-blend)
 - Verge feather in `verge::paint` tried and reverted: the near ground is 0.5 m/pixel, no visible effect (top-down profile unchanged under grass).
 - Shoulder (`shoulder.rs`, `road::shoulder_texture`, `build::ribbon_rows` hands over the ribbon's outer edge rows): a drawn-only strip outside the chamfer's foot, 0.4-0.8 m (slow noise along the road, +0.2 under crowns, +<=0.2 on the inside of a bend, <= 0.95 total; none where the road has no chamfer, the ground climbs 0.45 m or is missing), 3 columns following the collision surface (+0.025 m), own material `tm\hN` per road variant key (light gain as the road's, one texture per leaf level, stored x2 like the road). Texture 128 x 1024 over 12 m: B9's mud rim -> soil with stones -> olive with dry blades, leaves under crowns (lighter, held to the outer edge), alpha 1 at the rim, ragged and per-texel dithered to nothing (partials outnumber clears). Top-down luma across the left edge at s 5300 (verge -> road, 14 cm bins): before 140 138 105 94 98 92 91 95 | 37 40 53 (cliff 91 -> 37 in one bin); after 156 158 126 110 103 74 39 33 38 39 49 (ramp over ~0.7 m). Driving distance (s 5100, 5400, 7720, 7880): the cut-out line is a soft dark fringe. Under crowns there is none: the width is multiplied by 1 - smooth(0.25, 0.5, crown cover with `bank::GROW` at the foot), nothing below 0.12 m, so the leaf carpet runs up to the road as before (woods piece 7.6-8.0: 812 triangles left of 3 912, the shoulder had read as a kerb-like band; close-ups s 7750, 7850 equal the base's). Not done: wider at mouths and narrower where grass meets a kerb-less edge not done (no input for them).
