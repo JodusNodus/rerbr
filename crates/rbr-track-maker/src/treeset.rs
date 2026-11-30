@@ -2440,12 +2440,16 @@ impl Models {
         ];
         let bracken = |g: &Vec<&Entry>| g[0].key.ends_with("#bracken") || g[0].key.ends_with("#tsbracken");
         let neat_key = |g: &Vec<&Entry>| g[0].key.contains("#neat") || g[0].key.contains("#tsneat");
+        // The yellow understorey (manifest shrub entries tagged `yst`): the floor of a yellow stand.
+        let yst = |g: &Vec<&Entry>| g[0].key.contains("#yst");
+        let yellow_floor: Vec<_> = all_shrubs.iter().filter(|g| yst(g)).cloned().collect();
+        let yellow_mix = crate::stands::MIXES.iter().position(|m| m.0 == "yellow");
         let shrubs: Vec<_> = all_shrubs
             .iter()
             // Ferns are low clumps for the wood floor, not plain shrubs: kept out so a tall fill shrub never draws
             // one yards tall.
             .filter(|g| {
-                !bracken(g) && !g[0].key.contains("#shag") && !neat_key(g) && !g[0].key.ends_with("#tsfern")
+                !bracken(g) && !g[0].key.contains("#shag") && !neat_key(g) && !g[0].key.ends_with("#tsfern") && !yst(g)
             })
             .cloned()
             .collect();
@@ -2571,6 +2575,13 @@ impl Models {
                                 hit
                             })
                             .map_or(&shrubs, |(_, g)| g)
+                    }
+                    (Kind::Shrub, _)
+                        if !yellow_floor.is_empty()
+                            && Some(crate::stands::at(t.e, t.n).mix) == yellow_mix
+                            && (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW =>
+                    {
+                        &yellow_floor
                     }
                     (Kind::Shrub, _) => &shrubs,
                 };
