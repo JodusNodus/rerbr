@@ -188,6 +188,19 @@ impl Crowns {
         any.then_some(weight)
     }
 
+    /// How wooded a point is by its trees (any size, not only the woods' crowns): the number of trunks within `reach`
+    /// metres over `full`, at most 1. A clearing among scattered trees counts, as a lone tree does not.
+    pub fn stand(&self, e: f64, n: f64, reach: f64, full: f64) -> f32 {
+        let (x0, y0) = (((e - reach) / CELL).floor() as i64, ((n - reach) / CELL).floor() as i64);
+        let (x1, y1) = (((e + reach) / CELL).floor() as i64, ((n + reach) / CELL).floor() as i64);
+        let count = (x0..=x1)
+            .flat_map(|x| (y0..=y1).map(move |y| (x, y)))
+            .flat_map(|k| self.bases.get(&k).into_iter().flatten())
+            .filter(|(c, _)| (c[0] - e).hypot(c[1] - n) <= reach)
+            .count();
+        (count as f64 / full).min(1.) as f32
+    }
+
     /// The crowns' coverage at a point (1 under a crown, 0 beyond), each crown taken `grow` metres wider.
     pub fn coverage(&self, e: f64, n: f64, grow: f64) -> f32 {
         let reach = 12. + grow;
@@ -278,5 +291,19 @@ mod tests {
         let foot = px(80, 60);
         assert!(foot[1] < 90, "{foot:?}");
         assert_eq!(px(70, 30), [90, 120, 70]);
+    }
+
+    #[test]
+    fn a_clearing_among_trunks_counts_as_wooded_and_a_lone_tree_does_not() {
+        let trees: Vec<_> = [(10., 10.), (20., 14.), (30., 8.), (14., 30.)]
+            .iter()
+            .map(|&(e, n)| tree(e, n, Kind::Broadleaf))
+            .chain([tree(200., 200., Kind::Broadleaf)])
+            .collect();
+        let crowns = Crowns::new(&trees);
+        assert_eq!(crowns.stand(20., 20., 25., 4.), 1.);
+        assert_eq!(crowns.stand(20., 20., 25., 8.), 0.5);
+        assert_eq!(crowns.stand(200., 200., 25., 4.), 0.25);
+        assert_eq!(crowns.stand(120., 120., 25., 4.), 0.);
     }
 }
