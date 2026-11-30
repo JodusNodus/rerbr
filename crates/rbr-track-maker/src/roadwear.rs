@@ -54,8 +54,8 @@ pub fn variant_at(from: f64) -> usize {
 
 fn profile(variant: usize) -> Profile {
     match variant {
-        0 => Profile { trenches: 0, squares: 2, utility: false, cracks: 24, sealed: 4, faded: true },
-        1 => Profile { trenches: 0, squares: 2, utility: false, cracks: 24, sealed: 3, faded: true },
+        0 => Profile { trenches: 0, squares: 2, utility: false, cracks: 14, sealed: 2, faded: true },
+        1 => Profile { trenches: 0, squares: 2, utility: false, cracks: 14, sealed: 2, faded: true },
         2 => Profile { trenches: 0, squares: 3, utility: true, cracks: 30, sealed: 2, faded: false },
         _ => Profile { trenches: 1, squares: 2, utility: true, cracks: 26, sealed: 2, faded: false },
     }
@@ -129,7 +129,7 @@ fn walk(groove: &mut [f32], seed: u64, from: (f64, f64), angle: f64, len: usize,
         let taper = ((len - step) as f32 / 12.).min(1.) * (step as f32 / 6.).min(1.);
         let (xi, yi) = (x as usize, (y.rem_euclid(h as f64)) as usize);
         let brush: &[(isize, isize, f32)] =
-            if wide { &[(0, 0, 1.0), (1, 0, 1.0), (-1, 0, 0.8), (2, 0, 0.5), (0, 1, 0.6)] } else { &[(0, 0, 1.0), (1, 0, 0.3), (0, 1, 0.3)] };
+            if wide { &[(0, 0, 1.0), (1, 0, 0.8), (-1, 0, 0.6), (0, 1, 0.5)] } else { &[(0, 0, 1.0), (1, 0, 0.3), (0, 1, 0.3)] };
         for &(dx, dy, k) in brush {
             let o = ((yi + h).wrapping_add_signed(dy) % h) * w + (xi as isize + dx) as usize;
             groove[o] = groove[o].max(strength * taper * k);
@@ -232,8 +232,8 @@ pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
 /// The mud at the road's rim and the shoulder's (`road::shoulder_texture`), and how far the grit band darkens toward
 /// the rim. With the darker mud (0.06, 0.047, 0.032) and 0.55 the chamfer and the shoulder's rim drew a near-black line
 /// 0.3-0.5 m wide along the edge that read as a gap under a raised slab: the road seemed to float (s 5315 close view).
-pub const MUD: [f64; 3] = [0.105, 0.085, 0.06];
-const EDGE_DIM: f64 = 0.2;
+pub const MUD: [f64; 3] = [0.125, 0.10, 0.07];
+const EDGE_DIM: f64 = 0.12;
 
 /// The colour of the loose edge at a texel: soil, stones (road-toned, brown or dark) and mud flecks, mixed over `c` by
 /// `gravel`. The last few centimetres (`shifted` under 0.03) are the darkest and earthiest, toward the verge's soil, so

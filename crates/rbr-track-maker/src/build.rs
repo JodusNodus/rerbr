@@ -78,8 +78,13 @@ const WOODS_REACH: f64 = 6.5;
 /// The woods' litter starts `VERGE_LITTER`.0 m outside the paved edge and is whole at .1 m: the first metres are the verge's
 /// grass (the video's strip beside the asphalt in the woods is green with a few leaves).
 const VERGE_LITTER: (f64, f64) = (0.8, 2.5);
+const VERGE_JITTER: f64 = 1.2;
 /// The GPU grass's cover under the woods comes in over these metres from the paved edge (the strip is grassed to about 2.5).
 const VERGE_GRASS: (f64, f64) = (1.5, 3.5);
+/// The roadside verge (`detail::VERGE`) is whole within `VERGE_BAND`.0 m of the paved edge and gone at .1 m, in patches of
+/// `VERGE_PATCH` m (noise), so the meadow's lime shows between them.
+const VERGE_BAND: (f64, f64) = (2.5, 5.);
+const VERGE_PATCH: f64 = 2.5;
 /// Open ground within `WOOD_GRASS_REACH` m of a wood's crowns (coverage over the ramp's ends) draws the woods' grass.
 const WOOD_GRASS_REACH: f64 = 36.;
 const WOOD_GRASS_RAMP: (f64, f64) = (0.2, 0.8);
@@ -2203,8 +2208,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             _ => 0.,
         });
         let open = t.pos.map(|p| map.shares(p[0], p[1]));
-        let verge =
-            t.pos.map(|p| ramp(along.clearance(p[0], p[1]).unwrap_or(f64::MAX), VERGE_LITTER.0, VERGE_LITTER.1));
+        // The litter reaches the road in patches and leaves grass between them (`VERGE_JITTER` m either way, 2.2 m patches).
+        let verge = t.pos.map(|p| {
+            let patch = road::noise(78, p[0] / 2.2, p[1] / 2.2, 1 << 24, 1 << 24);
+            let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
+            ramp(edge + VERGE_JITTER * (2. * patch - 1.), VERGE_LITTER.0, VERGE_LITTER.1)
+        });
         let litter = std::array::from_fn(|k| litter[k] * verge[k]);
         // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
         let wood_grass = t.pos.map(|p| match &crowns {
@@ -2217,8 +2226,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
             _ => 0.,
         });
+        // The roadside verge: olive-straw patches beside the paved edge instead of the meadow's lime (see `VERGE_BAND`).
+        let verge_band = t.pos.map(|p| {
+            let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
+            let patch = road::noise(77, p[0] / VERGE_PATCH, p[1] / VERGE_PATCH, 1 << 24, 1 << 24);
+            (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patch, 0.2, 0.55)
+        });
         let bank = detail.as_ref().is_some_and(|d| d.has_bank());
-        detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, bank, Some(&along))
+        detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, verge_band, bank, Some(&along))
     };
     if let (Some(strip), Some((image, _))) = (&class_strip, input.ground_image) {
         let size = rings(options.near_per_pixel)[0].0;

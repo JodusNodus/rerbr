@@ -622,12 +622,16 @@ const CLASS_PHOTOS: [(&str, f32, f32, f64); crate::landclass::OPEN] = [
     ("lawn", 3.2, 0.7, 1.25),
     ("yard", 2.4, 0.6, 1.25),
 ];
-/// Pool entries after the open classes: litter, rock, face, bank soil, the woods' grass.
-pub const POOL: usize = crate::landclass::OPEN + 5;
+/// Pool entries after the open classes: litter, rock, face, bank soil, the woods' grass, the roadside verge.
+pub const POOL: usize = crate::landclass::OPEN + 6;
 /// The pool entry of the woods' grass: the open classes' share under and beside the crowns, in the pack's `wood_grass`
 /// folder (the meadow's when the pack has none), muted olive where the meadow is lime.
 pub const WOOD_GRASS: usize = crate::landclass::OPEN + 4;
 const WOOD_GRASS_FOLDER: &str = "wood_grass";
+/// The pool entry of the roadside verge: the meadow, crop and lawn's share within the verge band beside the paved edge,
+/// in the pack's `verge` folder (the meadow's when the pack has none): olive and straw where the meadow is lime.
+pub const VERGE: usize = crate::landclass::OPEN + 5;
+const VERGE_FOLDER: &str = "verge";
 /// The pool entry of the woods' soil-and-moss banks.
 pub const SOIL_BANK: usize = crate::landclass::OPEN + 3;
 
@@ -671,6 +675,12 @@ impl Pool {
         };
         list.push(grass);
         metres.push(CLASS_PHOTOS[0].3);
+        let verge = match Some(dir.join(VERGE_FOLDER)).filter(|d| d.is_dir()) {
+            Some(dir) => bank.put(photo(&dir, CLASS_PHOTOS[0].1, CLASS_PHOTOS[0].2)?, "dds")?,
+            None => list[0].clone(),
+        };
+        list.push(verge);
+        metres.push(CLASS_PHOTOS[0].3);
         Ok(Pool {
             names: list.try_into().map_err(|_| "pool")?,
             metres: metres.try_into().map_err(|_| "pool")?,
@@ -713,6 +723,7 @@ pub fn class_corners(
     litter: [f64; 3],
     open: [[f32; crate::landclass::OPEN]; 3],
     wood_grass: [f64; 3],
+    verge: [f64; 3],
     bank: bool,
     along: Option<&Along>,
 ) -> ClassCorners {
@@ -733,8 +744,12 @@ pub fn class_corners(
         // The open classes' share under and beside the crowns is the woods' grass.
         let in_woods = wood_grass[k] as f32;
         let mut p = [0f32; POOL];
+        // The roadside verge takes the grass classes' share within its band, not the ploughed soil or the yard.
         for c in 0..crate::landclass::OPEN {
-            p[c] = p_open * open[k][c] * (1. - in_woods);
+            let grass = matches!(c, 0 | 1 | 3);
+            let to_verge = if grass { verge[k] as f32 } else { 0. };
+            p[c] = p_open * open[k][c] * (1. - in_woods) * (1. - to_verge);
+            p[VERGE] += p_open * open[k][c] * (1. - in_woods) * to_verge;
         }
         p[WOOD_GRASS] = p_open * in_woods;
         p[crate::landclass::OPEN] = p_litter as f32;
@@ -751,7 +766,7 @@ pub fn class_corners(
 pub fn slots(tally: &[f32; POOL]) -> [usize; 4] {
     let total: f32 = tally.iter().sum::<f32>().max(1e-6);
     // The woods' grass keeps a slot at a tenth of the others' threshold: without one its share would fall to the first slot.
-    let share = |c: usize| if c == WOOD_GRASS { 0.003 } else { 0.03 };
+    let share = |c: usize| if c == WOOD_GRASS { 0.003 } else if c == VERGE { 0.01 } else { 0.03 };
     let mut chosen: Vec<usize> = (crate::landclass::OPEN..POOL).filter(|&c| tally[c] > share(c) * total).collect();
     chosen.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
     let mut open: Vec<usize> = (0..crate::landclass::OPEN).filter(|&c| tally[c] > 0.).collect();
@@ -831,15 +846,15 @@ mod tests {
     #[test]
     fn slots_keep_structure_and_the_biggest_open_class() {
         // meadow 5, plough 3, yard 1, lawn 0.5, rock 2 (litter 0)
-        let t = [5., 0., 3., 0.5, 1., 0., 2., 0., 0., 0.];
+        let t = [5., 0., 3., 0.5, 1., 0., 2., 0., 0., 0., 0.];
         let s = slots(&t);
         assert_eq!(s[0], 0);
         assert!(s.contains(&6) && s.contains(&2));
         // Weights sum back: the shares of the chosen slots plus the leftover to the first.
-        let w = class_weights(&[0.5, 0., 0.2, 0., 0., 0., 0.3, 0., 0., 0.], s);
+        let w = class_weights(&[0.5, 0., 0.2, 0., 0., 0., 0.3, 0., 0., 0., 0.], s);
         assert!(w.iter().any(|&v| v > 0));
         // The woods' grass keeps a slot at a sliver of the total: its share would otherwise fall to the first slot.
-        let sliver = slots(&[100., 0., 0., 0., 0., 50., 0., 0., 0., 0.5]);
+        let sliver = slots(&[100., 0., 0., 0., 0., 50., 0., 0., 0., 0.5, 0.]);
         assert!(sliver.contains(&WOOD_GRASS));
     }
 
@@ -885,7 +900,7 @@ mod tests {
         };
         let meadow = [[1., 0., 0., 0., 0.]; 3];
         let at = |litter: f64, wood: f64| {
-            class_corners(&flat, [0., 0.], 0., [litter; 3], meadow, [wood; 3], false, None).shares[0]
+            class_corners(&flat, [0., 0.], 0., [litter; 3], meadow, [wood; 3], [0.; 3], false, None).shares[0]
         };
         let (open, wood, litter) = (at(0., 0.), at(0., 1.), at(1., 1.));
         assert_eq!((open[0], open[WOOD_GRASS]), (1., 0.));
@@ -893,6 +908,9 @@ mod tests {
         assert_eq!((litter[crate::landclass::OPEN], litter[WOOD_GRASS], litter[0]), (1., 0., 0.));
         let half = at(0., 0.25);
         assert!((half[0] - 0.75).abs() < 1e-6 && (half[WOOD_GRASS] - 0.25).abs() < 1e-6);
+        // The roadside verge takes the grass classes' share but not the yard's.
+        let beside = class_corners(&flat, [0., 0.], 0., [0.; 3], [[0.5, 0., 0., 0., 0.5]; 3], [0.; 3], [0.4; 3], false, None).shares[0];
+        assert!((beside[VERGE] - 0.2).abs() < 1e-6 && (beside[0] - 0.3).abs() < 1e-6 && (beside[4] - 0.5).abs() < 1e-6);
     }
 
     #[test]

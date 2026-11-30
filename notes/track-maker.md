@@ -269,7 +269,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   at 0.15 m), seam 0.45 and `MUD` 0.105, `EDGE_DIM` 0.2, alpha over 10 cm so the verge overlaps the rim (the video's lane has soft muddy
   edges, warm brown-grey tarmac: Chevron's tint [1.12 0.985 0.82]).
 - Driving distance: worn roads take broad tone drifts (2-3 m across, 4-8 m along, +-7 %) over small blotches (+-2.5 %), wheel bands modulated slowly
-  along the road (long polished or damp runs), cracks 0.42 dark. Tint and `albedo` hardly move the render (tint +26 % in R/G gave +0.01
+  along the road (long polished or damp runs), cracks 0.42 dark (plain variants: 14 cracks, 2 sealed, thinner brush). Tint and `albedo` hardly move the render (tint +26 % in R/G gave +0.01
   measured); Crequy's road reads R/G 1.05, B/G 0.95; Chevron's albedo [0.58 0.555 0.50], contrast 0.30, grain 0.5 gives 1.00-1.05 / 0.85-0.98.
 - Edge: `roadwear::edge` bites up to 0.12 of the width; grit darkens to `roadwear::MUD` 0.085 at the rim with flecks, `EDGE_DIM`
   0.3 (user: "whats that dark line at the transition"); stones 45 % road-toned, 35 % brown, 20 % dark; chips no longer brighten
@@ -378,6 +378,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 
 ## Grass
 
+- Roadside verge (user: the verge read lime and uniform): with ground materials the band's colour is the meadow material (R/G 0.74, lime), the
+  GPU grass only adds flecks past 0.3 m. Pool entry `detail::VERGE` (pack folder `verge`, Grass006 grade [0.58 0.45 0.48]: olive, luma ~54) takes
+  the meadow, crop and lawn share within `VERGE_BAND` 2.5-5 m of the paved edge in 2.5 m noise patches (`VERGE_PATCH`); the woods' litter reaches
+  the edge in 2.2 m patches (`VERGE_JITTER` 1.2 m). 25 % of tufts lean 0.12 m over the paved edge (`grass::OVERHANG`, drawn only). Cost +3-6 MB
+  Textures.zip (one more material). The video's verge luma is at or under ours: the fix is hue (olive-straw) and patches, not brightness.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 open,
   0.9 rough (near shrubs, fences, barriers; x1.35 taller), 0.1 mown (near buildings, x0.5); width `ASPECT` 0.55-0.9 of height; mix
