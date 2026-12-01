@@ -91,7 +91,7 @@ fn places(os: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
 fn physics_lsp(path: &Path) -> Option<String> {
     let mut zip = rbz::open(path).ok()?;
     let mut text = String::new();
-    rbz::by_name(&mut zip, "Physics/physics.lsp").ok()?.read_to_string(&mut text).ok()?;
+    rbz::by_name_in(path, &mut zip, "Physics/physics.lsp").ok()?.read_to_string(&mut text).ok()?;
     Some(text)
 }
 

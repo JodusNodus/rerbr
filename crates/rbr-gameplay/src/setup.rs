@@ -553,7 +553,7 @@ impl CarSetup {
         let mut file = |name: String| -> Result<String, String> {
             let mut text = String::new();
             std::io::Read::read_to_string(
-                &mut rbr_formats::rbz::by_name(&mut zip, &name).map_err(|e| format!("{name}: {e}"))?,
+                &mut rbr_formats::rbz::by_name_in(archive, &mut zip, &name).map_err(|e| format!("{name}: {e}"))?,
                 &mut text,
             )
             .map_err(|e| format!("{name}: {e}"))?;

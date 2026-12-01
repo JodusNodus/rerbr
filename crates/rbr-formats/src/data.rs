@@ -72,17 +72,44 @@ impl Data {
     /// The file for `dos_path`: the car's skin's when it has one, else the patch's when the patch has one, else the
     /// install's, else the car's root's. The install's `Root\` path (the extracted retail layout's folder of the game
     /// folder's own files) is also looked up without it, as an installed game holds those files at its top.
+    ///
+    /// When `RBR_DATA_TRACE` names a file, one line per distinct `dos_path` is appended there (which layer
+    /// answered and what it resolved to; [`crate::trace`]). Nothing changes when it is unset.
     pub fn resolve(&self, dos_path: &str) -> Option<PathBuf> {
+        let (outcome, found) = self.resolve_in(dos_path);
+        crate::trace::resolve(dos_path, outcome, found.as_deref());
+        found
+    }
+
+    /// [`resolve`](Self::resolve) with which layer answered: `skin`, `patch`, `install`, `install-top` or
+    /// `car-root` (`missing` when none did).
+    fn resolve_in(&self, dos_path: &str) -> (&'static str, Option<PathBuf>) {
+        if let Some(found) = self.skin_file(dos_path) {
+            return ("skin", Some(found));
+        }
+        if let Some(patch) = self.patch.as_deref() {
+            if let Some(found) = cars::resolve(patch, dos_path) {
+                return ("patch", Some(found));
+            }
+        }
+        if let Some(found) = cars::resolve(&self.install, dos_path) {
+            return ("install", Some(found));
+        }
         let top = dos_path.strip_prefix("Root\\").or_else(|| dos_path.strip_prefix("Root/"));
-        self.skin_file(dos_path)
-            .or_else(|| self.patch.as_deref().and_then(|patch| cars::resolve(patch, dos_path)))
-            .or_else(|| cars::resolve(&self.install, dos_path))
-            .or_else(|| cars::resolve(&self.install, top?))
-            .or_else(|| {
-                let (root, _) = self.car.as_ref()?;
-                let first = dos_path.split(['\\', '/']).find(|c| !c.is_empty())?;
-                first.eq_ignore_ascii_case("Cars").then(|| cars::resolve(root, dos_path))?
-            })
+        if let Some(top) = top {
+            if let Some(found) = cars::resolve(&self.install, top) {
+                return ("install-top", Some(found));
+            }
+        }
+        let car = (|| {
+            let (root, _) = self.car.as_ref()?;
+            let first = dos_path.split(['\\', '/']).find(|c| !c.is_empty())?;
+            first.eq_ignore_ascii_case("Cars").then(|| cars::resolve(root, dos_path))?
+        })();
+        if let Some(found) = car {
+            return ("car-root", Some(found));
+        }
+        ("missing", None)
     }
 
     /// The sound archive `Root\audio.dat`, else `audio.dat.disabled`, as a RallySimFans install renames it (read only;

@@ -829,7 +829,7 @@ fn sprite_names(data: &Data) -> Result<Vec<String>, String> {
     let path = data.resolve("Root/misc.rbz").ok_or("misc.rbz: not found")?;
     let mut zip = rbz::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut text = String::new();
-    zip.by_name("Misc/particletextures.ini")
+    rbz::by_name_in(&path, &mut zip, "Misc/particletextures.ini")
         .map_err(|e| format!("particletextures.ini: {e}"))?
         .read_to_string(&mut text)
         .map_err(|e| format!("particletextures.ini: {e}"))?;

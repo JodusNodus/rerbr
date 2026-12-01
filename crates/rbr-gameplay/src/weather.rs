@@ -147,7 +147,7 @@ impl Season {
         let mut zip = rbz::open(&misc).map_err(|e| format!("misc.rbz: {e}"))?;
         let mut text = |name: &str| -> Result<String, String> {
             let mut bytes = Vec::new();
-            zip.by_name(name)
+            rbz::by_name_in(&misc, &mut zip, name)
                 .map_err(|e| format!("misc.rbz/{name}: {e}"))?
                 .read_to_end(&mut bytes)
                 .map_err(|e| format!("misc.rbz/{name}: {e}"))?;

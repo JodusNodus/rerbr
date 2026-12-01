@@ -29,7 +29,9 @@ pub fn load_ai(data: &rbr_formats::data::Data) -> Result<(Master, Roster), Strin
     let mut zip = rbr_formats::rbz::open(&misc).map_err(|e| format!("misc.rbz: {e}"))?;
     let mut text = |name: &str| -> Result<String, String> {
         let mut b = Vec::new();
-        zip.by_name(name).and_then(|mut f| Ok(f.read_to_end(&mut b)?)).map_err(|e| format!("misc.rbz/{name}: {e}"))?;
+        rbr_formats::rbz::by_name_in(&misc, &mut zip, name)
+            .and_then(|mut f| Ok(f.read_to_end(&mut b)?))
+            .map_err(|e| format!("misc.rbz/{name}: {e}"))?;
         Ok(String::from_utf8_lossy(&b).into_owned())
     };
     let master = rbr_formats::ai_ini::parse_master(&text("Misc/ai/ai.ini")?).map_err(|e| format!("ai.ini: {e}"))?;

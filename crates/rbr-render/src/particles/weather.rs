@@ -75,10 +75,11 @@ impl TrackWeather {
     /// The map's values from the install's `Root/misc.rbz`; the defaults when it cannot be read.
     pub fn load(data: &Data, map: u32) -> TrackWeather {
         let mut text = String::new();
-        let read = data
-            .resolve("Root/misc.rbz")
-            .and_then(|path| rbz::open(&path).ok())
-            .and_then(|mut zip| zip.by_name("Misc/track_w.ini").ok()?.read_to_string(&mut text).ok());
+        let read = data.resolve("Root/misc.rbz").and_then(|path| {
+            let mut zip = rbz::open(&path).ok()?;
+            let mut file = rbz::by_name_in(&path, &mut zip, "Misc/track_w.ini").ok()?;
+            file.read_to_string(&mut text).ok()
+        });
         if read.is_none() {
             return TrackWeather::default();
         }

@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
+use std::path::PathBuf;
 
 use rbr_formats::data::Data;
 use rbr_formats::{rbz, sgs};
@@ -163,6 +164,7 @@ fn flip_objects(data: &Data, script: &str) -> Result<u32, String> {
 
 /// `Scripts.rbz`: the patch's (the game's root) if it has one, else the install's.
 struct Scripts {
+    path: PathBuf,
     zip: rbz::ZipArchive<BufReader<File>>,
     names: HashMap<String, String>,
 }
@@ -174,14 +176,14 @@ impl Scripts {
         let zip = rbz::open(&path).map_err(|e| format!("Scripts.rbz: {e}"))?;
         let names = zip.file_names().map(|n| n.map(|n| (n.to_ascii_lowercase(), n.into_owned())));
         let names = names.collect::<Result<_, _>>().map_err(|e| format!("Scripts.rbz: {e}"))?;
-        Ok(Scripts { zip, names })
+        Ok(Scripts { path, zip, names })
     }
 
     /// The text of `path`, its case ignored.
     fn read(&mut self, path: &str) -> Option<String> {
         let name = self.names.get(&path.to_ascii_lowercase())?;
         let mut text = String::new();
-        self.zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
+        rbz::by_name_in(&self.path, &mut self.zip, name).ok()?.read_to_string(&mut text).ok()?;
         Some(text)
     }
 }

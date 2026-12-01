@@ -452,7 +452,7 @@ fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &st
             let path = race.archive(data, archive)?;
             let mut zip = rbz::open(&path).map_err(|e| format!("{archive}: {e}"))?;
             let mut text = String::new();
-            rbz::by_name(&mut zip, name)
+            rbz::by_name_in(&path, &mut zip, name)
                 .map_err(|e| format!("{archive}/{name}: {e}"))?
                 .read_to_string(&mut text)
                 .map_err(|e| format!("{archive}/{name}: {e}"))?;

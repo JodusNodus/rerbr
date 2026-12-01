@@ -34,7 +34,7 @@ impl Demo {
         let path = data.resolve("Root\\ghosts.rbz")?;
         let mut archive = rbr_formats::rbz::open(&path).ok()?;
         let name = format!("Ghosts\\rse{}.arp", lesson.index());
-        let mut entry = rbr_formats::rbz::by_name(&mut archive, &name).ok()?;
+        let mut entry = rbr_formats::rbz::by_name_in(&path, &mut archive, &name).ok()?;
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut bytes).ok()?;
         let replay = Replay::parse(&bytes).ok()?;
@@ -80,7 +80,7 @@ pub fn ghost_name(lesson: Lesson) -> String {
 pub fn ghost(data: &Data, lesson: Lesson) -> Option<(u32, u32, Stream)> {
     let path = data.resolve("Root\\ghosts.rbz")?;
     let mut archive = rbr_formats::rbz::open(&path).ok()?;
-    let mut entry = rbr_formats::rbz::by_name(&mut archive, &ghost_name(lesson)).ok()?;
+    let mut entry = rbr_formats::rbz::by_name_in(&path, &mut archive, &ghost_name(lesson)).ok()?;
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut entry, &mut bytes).ok()?;
     let ghost = rbr_formats::ghost::Ghost::parse(&bytes).ok()?;
