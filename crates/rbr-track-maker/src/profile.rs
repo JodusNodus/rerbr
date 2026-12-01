@@ -171,10 +171,10 @@ pub(crate) fn smoothed(values: &[Option<f64>], fallback: f64, median: usize, sig
 const INSIDE: f64 = 0.75;
 /// No bend of the fitted line is tighter than this radius, metres (a junction's corner or a hairpin's apex traced as a
 /// corner of 1-2 m radius is rounded to what a car turns).
-const TIGHTEST: f64 = 5.;
+pub(crate) const TIGHTEST: f64 = 5.;
 /// ...but no point of it moves further than this from the fitted line, metres: the drawn road and the collision band follow
 /// the line, and rounding a junction's mouth further cut 4-7 m through the trees.
-const KEEP: f64 = 2.;
+pub(crate) const KEEP: f64 = 2.;
 /// The bend's radius is taken from the heading change over this far either side, metres.
 const BEND: f64 = 4.;
 
@@ -224,6 +224,14 @@ const LEVEL_STEP: f64 = 1.;
 /// The smoothing holds to this far past the road's edge, then fades out over as far again, metres.
 const FADE: f64 = 2.;
 const BIN: f64 = 8.;
+
+/// How far from a point `level(line, ground)` reads `ground`, metres: the Gaussian's span along the line, and the
+/// faded offset at both the point and the samples. Where two grounds agree within this of a point, their levelled
+/// heights there are the same.
+pub fn reach(line: &Line) -> f64 {
+    let widest = line.width.iter().copied().fold(0., f64::max);
+    (3. * LEVEL_SIGMA / LEVEL_STEP).round() * LEVEL_STEP + 2. * (widest / 2. + 2. * FADE)
+}
 
 /// `ground` with the road's cross-section smoothed along it. The terrain's cross-slope wobbles by a few millimetres a
 /// metre along the road (the survey), and the re-mesher's band, a strip of quads between sections, folds each

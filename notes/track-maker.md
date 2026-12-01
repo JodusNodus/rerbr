@@ -135,6 +135,7 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 | `--vista M` | 10 000 | Far ring end (the renderer's far plane is 10 km, `coords::FAR`) |
 | `--paved-width lidar\|off` (`--paved-dump`) | lidar with `--lidar` | Paved strip from LiDAR intensity |
 | `--road-source picc` (`road_source`) | LiDAR | PICC-primary road fit |
+| `--road-line paved\|fit` (`road_line`) | paved with PICC | Line on the paved strip's middle (`centre`), or the bench fit's |
 | `--osm-roads guide\|paved\|sideroads\|off` | off | OSM assist for strips and mouths; side roads |
 | `--road-texture DIR`, `--road-look FILE` | flat grey | Road diffuse and look |
 | `--road-rough IRI\|off`, `--road-edge off` | 1.0, on | Roughness field; raised edge |
@@ -186,6 +187,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   cross-slope wobbles a few mm a metre and each twisted quad folds along its diagonal (crease pairs every 1.2-1.5 m). It takes ~15
   % off crossfall that changes within 16 m; built road against LiDAR |dz| median 2.3 cm (the cloud's own noise). Did not work: a
   smoothed strip (sigma 2-8 m, line or quadratic fit), a smoothed line height, a smoothed profile alone.
+- Bridge openings (`build.rs` `open`) look up the two grounds only inside each `Bridge::bounds` grown by `profile::reach`
+  (the levelling's read radius); elsewhere they agree bit for bit. Pieces over both bridges byte-identical; it was 312 s of v44's build.
 - `keep_under_band` (`build.rs`): on a narrow shelf (km 11.6-11.9) ground faces kept across the band's edge rose 1-2 cm over it;
   their unsettled corners are lowered until none of 91 test points is above the band. A corner comes down by the most any face
   needs, in every face on it (lowering per face cracked the ground along the edge).
@@ -204,6 +207,20 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   longest gap 74 m), LiDAR, canopy-aware ortho, OSM and smoothness in the gaps; `paved::extents_fitted` keeps surveyed edges. Edge
   error p50/p90 0.39/1.23 -> 0.16/0.76 m, width bias +0.27 -> +0.01 m; full build valid (fullest cell 64 515 of 65 536). Not
   default: the driveline leaves the strip at 20.8 % of stations in km 3.5-4.2 (2.33 m max); recentre jointly before switching.
+- Road line on the strip (`centre::line`, `--road-line paved`, default with `--road-source picc`): the bench fit took verges,
+  drives and yards (its middle over 1 m off PICC's centre at 30 % of stations) and kept 20-160 m swings: S-bends of 1-2 m over
+  40-60 m on straights (37 sections over 0.4 m rms; driveline wiggle against PICC 0.57 m rms, OSM's 0.19). The line moves onto a
+  first PICC-primary pass's strip middles and is smoothed by a third-difference penalty (Whittaker, lambda 200 on 2 m stations:
+  straights and arcs free, so bends keep their radius); surveyed stations weigh 1, unsurveyed ones within 40 m of a survey
+  nothing (bridged: junction mouths), deeper ones up to 0.1; then `limit_curvature`. Pieces: wiggle 1.44 -> 0.02 m rms at
+  0.85-1.25 km, hairpin exit at 7.9 km on the road (was 3.1 m inside), 6.75-7.30 km 0.05 m; the line is 0.5 % shorter there.
+  Changes the driveline, road collision and pacenotes.
+- Start and finish are route metres like the hand lists (`--from`/`--to` through `route_to_arc`); they were the line's arcs
+  `from - lo`, `to - lo`, which drift from the route where the line is longer or shorter (Chevron: the fit 13655 m, the
+  centred line 13546 m, the route 13608 m; the finish at arc 13550 sat 112 m before the route's 13.55 km). Chevron's finish is
+  the route's last metre, rally-maps' finish point (13.608 km): the onboard's chequered flag icon (1011 s) appears where the
+  road leaves the open field into the wood at the forest track's mouth with its round no-entry sign (OSM way 44028118 node 20,
+  tracks 153658417 and 1416913854). `bake/route-extended.geojson` (stage data) adds 153 m of that OSM way for the run-out.
 - Bridges: the terrain is bare earth, so a bridge is a dip. `bridge::find` raises dips over 2 m under a chord ≤ 30 m to the chord
   (width + 0.5 m, 1:1 sides); `bridge::refine` takes extent, height and width from class 10 (12+ returns a metre): 2.7 km deck 33
   m, 9.4 km 31 m (OSM ways 916773019, 342138355); ends rise at 3 %. `deck`: ground opened to the bare valley, slab 0.6 m, parapets
@@ -384,6 +401,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   pairs in ONE packed atlas (2048 x 4096) and material, one object per 256/512/1024 m tile (a material per model gave 47 800
   objects on a 0.5 km piece), no shadows. `SOLID` 1.8 alpha gain, `DARKEN` 0.5, broadleaves x `RUSSET` 1.15/1.0/0.8 (lighter read
   frosty or salmon). About +0.4-0.5 ms scene a view.
+- LiDAR trees' far cards (`Bands::packed`, `MESH_BANDS.packed` 300 m): from 300 m every model's cards come from one atlas of
+  all models at half size (`trees_packed`, shelf-packed, 4 px gutters) in one object per scenery tile; nearer, each model keeps
+  its own cards. A material per model drew ~4 700 objects at open views; v43 vs packed on the full stage: draws 4763 -> 1630
+  (s1000), 5687 -> 1698 (s4000), CPU 14.7 -> 5.7 / 19.8 -> 6.4 ms a frame (GPU idle), GPU scene 6.5 -> 5.9 ms; woods views
+  unchanged (~1 000 draws). Shots identical at full res; Textures.zip +43 MB.
 - Dead ends: far unsharp mask (`CONTRAST_GAIN`, blotchy hills); `[ReRbrAir] reach=60`; `exposure` 0.7 (darkens ground, not sky).
 
 ## Grass
@@ -504,6 +526,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   broadleaves also `ROOT_SINK` 0.04 h + slope x 1.2 m (`ROOT_MAX`). Bake: `pinch_flare` (stamp ` flare3`) pulls in "mangrove"
   flares, `rootflare` adds 5 buttress lobes to straight trunks (zone `max(4 x trunk radius, 16 % h)` 1-2.4 m,
   `rootflare::VERSION`).
+  Roots (`treeset::root_exposure`, in `finish`): a near model's vertices within `ROOT_BAND` 1 m of its lowest and past `ROOT_OUT` 1.3 trunk
+  radii from the axis must not stand over the lowest drawn ground below them: the tree sinks by the excess + 0.03 m, ≤ `ROOT_EXTRA_MAX` 0.8 m
+  (drawn only; proof.py collision unchanged). On 9.8-10.6 km 17 % of 1245 near trees had roots over the ground (median 0.18 m, max 1.9).
 - Dead ends: `--species DIR` (generated species trees replacing the tree models): tried, no gain over the Poly Haven and tree-set
   models in the open (blobby, lighter, +94 MB textures), removed; `scripts/track-maker/species-trees.py` stays (it also generates
   the hedge sections and models a tree set can name). Sketchfab rejects: non-native species, wrong season or
@@ -582,6 +607,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   a wood-only bare model (a scan with no leaf cards) grows twigs from its upper limbs (it stood as a snag). Objects.zip +6 % per piece.
 - Woods colour: the woods keep 75 % of the rust, brown and bare stands (`WOODS_REMAP` 25, was 60); manifest data (t9): yellow/gold/copper/brown/umber leaf `sat` 0.68 (0.49), grades x1.06
   and warmed, copper weight x3, umber +1. Measured on 5 woods frames: orange share 13-22 % to 20-34 %, green share 28 to 17 % at 8700, brightness not lower.
+- Distant canopy: a broadleaf over `DISTANT_REACH` 32 m from the road is a crossed card on a slope: crown start 0.08 (not 0.5/0.3), spread x1.25, never the forest-photo
+  models (long bare bole, small cap: the pale flat-capped lollipops in rows across valleys), and it takes the manifest's dark twin (`shade` 0.75, leaning ochre x1.05/1/0.88)
+  which is now the distant canopy's only; near stands take the lit entries. Textures.zip +2-12 % per piece, card triangles unchanged.
+- Woods stems: a filler broadleaf from `TALL_FILL` 14 m takes the high-crown stem models (the video's beech stands are straight grey stems); a conifer from `WALL_CONIFER` 15 m among woods neighbours is never redrawn as a broadleaf (the dark spruce wall). A stand conifer (the wall rule) starts its crown at `WALL_START` 0.02 (dark to the ground, no bare trunk or roots) and rolls no larch; a conifer-stand wall the LiDAR leaves thin is built as stage `tree_adds`.
 - Lane hedges: a hedge row within `LANE_REACH` 8 m of the paved edge turns wild from 1.2 m (leaf-off LiDAR undershoots lane hedges), keeps a 1.8-3.2 m
   body (1.6 x LiDAR) under small crowns every 6-11 m. Drawn only (collision and driveline identical, +0.1 % triangles). Masses the LiDAR does not hold at all
   (3400 right, 6600 left) need `overgrown` stage entries, not a rule.
@@ -718,6 +747,9 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Saturation: the renderer adds post vibrance (+25 % below saturation 0.35, `post.wgsl`) on top of the ortho grade, class tints,
   grass atlas and tint map, tree-set grades and `sat`, the road tint; all are pulled with luminance-preserving keeps
   (`ortho::KEEP`, `OLIVE_KEEP`, `meadow::KEEP`, `ROAD_KEEP`, `desat-tree-set.py`). `air.saturation` scales sky and road too.
+- November understorey grades (tree-set t12): `shrub` (shrub_02, the pale round bush) olive-brown [0.40,0.34,0.17] sat 0.6; `fern`
+  rust [0.45,0.28,0.13]; bracken, bramble and scrub russet-olive ([0.52,0.36,0.19], [0.50,0.40,0.24], [0.45,0.40,0.22]), as in the
+  video's Spa woods. The pale hedge masses at 11750 and 12150-12200 are not `hedge` tree-set entries (grading them changed nothing).
 - `[ReRbrAir]` keys (`build::Air`, `options.air`): `exposure` 1.04 on Chevron (a near-plain gain, sky already over Crequy),
   `saturation`, `sun_tint`, `grade` (32 x 256 RGBA LUT stored last in Textures.zip). Under overcast `aerosol`, `fog_color`,
   `sky_tint` and `mist` do nothing (`skylight::sky_uniform` uses them only on clear days; overcast uses `GREY_AIR`).
@@ -817,3 +849,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Woods: the yellow mass (video 63 % yellow-hue foliage, ours 27 % by a crude metric), a denser sapling mid layer, a crown-masked
   pose-matched metric. Hedges: overgrown 2-4 m twiggy hedgerows (6.1-6.2 km), section seams, cap smear.
 - Not done: a whole-stage build with every current option, in-game frame times, the game's own lighting.
+- Snags and cream tufts (task 19): the `Bare oak (autumn)_70` entry (gravel_rally_tree_pack) in the bare role made the pale thick-limbed dead snags with a twig dome; dropped in a stage copy of the tree set (`own/tree-set-t14.json`). Verge straw tufts are tinted at the meadow's luma and 6 % (were cream plumes). The other bare entries still read as sparse grey crowns at 3700/8000: not fixed.
+- Road repairs (roadwear.rs): fills had hard saw-cut edges, an outlined seam and 0.80-0.86 shade, read as dark rectangles. Now the edge is soft (about 3 cm), the seam faint and broken, fresh fills 0.90-0.94 and 40 % of them; lane repairs keep 0.05 road widths off the centre line (only the cut across the road spans it). The video's road at these spots shows no distinct patches.
+- Lone spruces (treeset.rs `CONIFER_GROUP`): a conifer with fewer than 6 conifers in its 3x3 10 m cells (fill or placed, any density) is drawn as a broadleaf; hedgerow and lane spruces among broadleaves were `wood` by density and kept as walls. Stands and clumps of 6+ keep their needles (P18 8900-9000 unchanged). Drawn-only: collision and physics identical (proof, 3.5-3.8).
+- Field hedge geometry (task 24, rough hedges only: `shag` > 0): tops swing more again (`FIELD_RAGGED` 0.35, `calm` 0.55, 0.22 steps, more gaps), more and bigger face and top tufts, `SPRIGS` bare crowns over every top, a milder face calming (`ROUGH_CALM` 0.4, `LEAF_CALM` 0.3), no extra lumps (3x lumps made smooth sacks). Since v37 the hedges flattened with 7456b66f (smaller swings, calmer stagger) and c619e6fe (softer leaf); the result only slightly loosens the tops and still reads as a blocky face, not the video's loose hedgerow: a face of real twig and leaf geometry would be needed.

@@ -18,7 +18,7 @@ const HELP: &str = "rbr-track-maker: real-world stages as BTB stages for ReRBR (
 Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
-         [--road-source lidar|picc]
+         [--road-source lidar|picc [--road-line paved|fit]]
          [--trees FILE.json --tree-models DIR [--hedge-sections DIR] [--tree-set FILE] [--near-detail] [--far-trees] [--bank-props] [--tree-scatter] [--yellow-floor]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M] [--building-detail]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
@@ -181,6 +181,7 @@ struct BuildArgs {
     near_res: Option<f64>,
     paved_width: Option<bool>,
     road_source: Option<String>,
+    road_line: Option<String>,
     paved_dump: Option<PathBuf>,
     rock: Option<String>,
     rock_bare: Option<String>,
@@ -267,6 +268,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
                 })
             }
             "--road-source" => a.road_source = Some(value),
+            "--road-line" => a.road_line = Some(value),
             "--paved-dump" => a.paved_dump = Some(value.into()),
             "--rock" => a.rock = Some(value),
             "--rock-bare" => a.rock_bare = Some(value),
@@ -542,9 +544,55 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         say!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
         fitted
     };
+    let road_source = a.road_source.as_deref().unwrap_or("lidar");
+    if !matches!(road_source, "lidar" | "picc") {
+        return Err(format!("--road-source: lidar or picc, not {road_source}"));
+    }
+    let pave = a.paved_width.unwrap_or(a.lidar.is_some() || road_source == "picc");
+    // PICC's edges, the LiDAR's ground and canopy and the photo, read once for the road's line and its paved strip.
+    let mut picc_road = if pave && road_source == "picc" {
+        let picc_dir = a.picc.as_deref().ok_or("--road-source picc needs --picc DIR")?;
+        let (cloud, canopy) = match a.lidar.as_deref() {
+            Some(dir) => {
+                let (cloud, canopy) = crate::roadfit::load(&laz_tiles(dir)?, &line, 12.)?;
+                (cloud, Some(canopy))
+            }
+            None => (paved::Cloud::empty(), None),
+        };
+        let source = crate::picc::road_edges(picc_dir)?;
+        let edges = crate::roadfit::RoadEdges::new(&source);
+        Some((cloud, canopy, crate::roadfit::Ortho::new(&cache), edges, source.len()))
+    } else {
+        None
+    };
+    let on_strip = match a.road_line.as_deref() {
+        None | Some("paved") => !a.no_fit,
+        Some("fit") => false,
+        Some(other) => return Err(format!("--road-line: paved or fit, not {other}")),
+    };
+    let line = match picc_road.as_ref().filter(|_| on_strip) {
+        Some((cloud, canopy, photo, edges, _)) => {
+            let (strips, used) =
+                crate::roadfit::strips_picc_primary(&line, cloud, canopy.as_ref(), Some(photo), None, edges);
+            let centred = crate::centre::line(&line, &strips, &crate::roadfit::picc_coverage(&line, edges));
+            say!(
+                "road line on the paved strip's middle: {} of {} stations surveyed; {:.1} m long (fit {:.1} m)",
+                used.picc_pairs,
+                used.stations,
+                centred.length(),
+                line.length()
+            );
+            centred
+        }
+        None => line,
+    };
     // The hand lists' distances are route metres (read off the video); the build places them as arcs of the fitted line,
     // which cuts bends and falls short of the route (tens of metres late in the stage): the fitted arc under each route point.
     let to_arc = |s: f64| route_to_arc(&full, &line, s);
+    // The start and finish too: `--to` at the route's last metre is the route's own finish point (an arc of the line, the
+    // arc `to - lo` fell over 100 m short of it at Chevron's finish where the fit snaked).
+    let (start, finish) = (to_arc(from), to_arc(to));
+    say!("start at route {from:.0} m, line {start:.1} m; finish at route {to:.0} m, line {finish:.1} m");
     let guide = match a.osm_roads.as_deref() {
         None | Some("off") => None,
         Some("guide" | "paved" | "sideroads") => {
@@ -562,11 +610,6 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     let mut side_roads: Vec<osmroads::SideRoad> = Vec::new();
     let mut cut_input = None;
-    let road_source = a.road_source.as_deref().unwrap_or("lidar");
-    if !matches!(road_source, "lidar" | "picc") {
-        return Err(format!("--road-source: lidar or picc, not {road_source}"));
-    }
-    let pave = a.paved_width.unwrap_or(a.lidar.is_some() || road_source == "picc");
     let paved = if pave {
         let (cloud, mut strips) = match road_source {
             "lidar" => {
@@ -576,16 +619,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 (cloud, strips)
             }
             "picc" => {
-                let picc_dir = a.picc.as_deref().ok_or("--road-source picc needs --picc DIR")?;
-                let (cloud, canopy) = if let Some(dir) = a.lidar.as_deref() {
-                    let (cloud, canopy) = crate::roadfit::load(&laz_tiles(dir)?, &line, 12.)?;
-                    (cloud, Some(canopy))
-                } else {
-                    (paved::Cloud::empty(), None)
-                };
-                let photo = crate::roadfit::Ortho::new(&cache);
-                let source = crate::picc::road_edges(picc_dir)?;
-                let edges = crate::roadfit::RoadEdges::new(&source);
+                let (cloud, canopy, photo, edges, lines) = picc_road.take().expect("read with the road source");
                 let osm = guide.as_ref().map(|g| g.samples.as_slice());
                 let (strips, used) =
                     crate::roadfit::strips_picc_primary(&line, &cloud, canopy.as_ref(), Some(&photo), osm, &edges);
@@ -596,7 +630,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 }
                 say!(
                     "PICC-primary road: {} lines; {} of {} stations paired; LiDAR {}, photo {}, OSM {}; {} side-road stations clamped",
-                    source.len(), used.picc_pairs, used.stations, used.lidar, used.photo, used.osm, clamped
+                    lines, used.picc_pairs, used.stations, used.lidar, used.photo, used.osm, clamped
                 );
                 (cloud, strips)
             }
@@ -1024,11 +1058,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let bare: Vec<(f64, f64)> = list
             .split(',')
             .filter_map(|r| r.split_once('-').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?))))
+            .map(|(x, y)| (to_arc(x), to_arc(y)))
             .collect();
         let before = placements.len();
         placements.retain(|t| {
             let limit = if t.kind == trees::Kind::Shrub { 0.05 } else { 0.8 };
-            rock.at(t.e, t.n).is_none_or(|(s, w)| w < limit || !bare.iter().any(|&(x, y)| (x..=y).contains(&(lo + s))))
+            rock.at(t.e, t.n).is_none_or(|(s, w)| w < limit || !bare.iter().any(|&(x, y)| (x..=y).contains(&s)))
         });
         say!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
     }
@@ -1079,8 +1114,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         None => None,
     };
     // The hand lists' ranges on this cut (`input.start`): the build reads them as arcs from its start.
-    let list_origin = from - lo;
-    let s_offset = s_lo.map(|s| s + (from - lo - 50.).max(0.));
+    let list_origin = start;
+    let s_offset = s_lo.map(|s| s + (start - 50.).max(0.));
     let mut gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
     let props_input = match a.props.as_deref() {
         None | Some("off") => None,
@@ -1178,8 +1213,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let input = Input {
         line,
         paved,
-        start: from - lo,
-        finish: to - lo,
+        start,
+        finish,
         ground: &ground,
         bridges: &bridges,
         bare: Some(&bare),

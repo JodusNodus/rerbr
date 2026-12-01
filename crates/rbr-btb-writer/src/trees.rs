@@ -108,6 +108,10 @@ pub struct Lod {
 pub struct Bands {
     pub full: f64,
     pub reduced: f64,
+    /// From this many metres the cards of every model are drawn from one atlas of them all at half size ([`packed`]), one
+    /// object for each tile; 0 draws each model's own to the far distance. A material for each model and tile made the far
+    /// cards most of a frame's draws (TM_chevron at 1 km: 3200 of 4800, 4.5 of the CPU's 9.6 ms a frame).
+    pub packed: f64,
 }
 
 impl Prototype {
@@ -507,6 +511,76 @@ fn card_count(proto: &Prototype) -> usize {
 }
 
 /// The crossed cards of `tree` ([`CARDS`] of them, or a pair, two triangles each) as triangles in the world frame.
+/// Vertices an object of packed cards holds at most (under the 16-bit index limit).
+const PACKED_VERTICES: usize = 60_000;
+/// Width of the packed atlas, texels, and the clear gutter about each picture in it.
+const PACKED_WIDTH: usize = 4096;
+const PACKED_GUTTER: usize = 4;
+
+/// `atlases` at half their size side by side in rows of one picture ([`Bands::packed`]); each one's `[u0, v0, du, dv]`.
+fn packed(atlases: &[&Image]) -> (Image, Vec<[f32; 4]>) {
+    let halves: Vec<Image> = atlases.iter().map(|a| halved(a)).collect();
+    // Rows of the pictures in their order, each as high as its highest.
+    let (mut at, mut rows, mut x, mut row_top, mut row_h) = (Vec::new(), 0usize, 0usize, 0usize, 0usize);
+    for (w, h, _) in &halves {
+        let (cw, ch) = (*w as usize + 2 * PACKED_GUTTER, *h as usize + 2 * PACKED_GUTTER);
+        if x + cw > PACKED_WIDTH && x > 0 {
+            (row_top, x, row_h) = (row_top + row_h, 0, 0);
+        }
+        at.push((x + PACKED_GUTTER, row_top + PACKED_GUTTER));
+        (x, row_h) = (x + cw, row_h.max(ch));
+        rows = row_top + row_h;
+    }
+    let (w, h) = (PACKED_WIDTH, rows.max(1).next_power_of_two());
+    let mut rgba = vec![0u8; w * h * 4];
+    let mut rects = Vec::new();
+    for ((pw, ph, src), &(ox, oy)) in halves.iter().zip(&at) {
+        let (pw, ph) = (*pw as usize, *ph as usize);
+        // The gutter repeats the edge texels' colour, clear: the mip levels blend no other picture's colour in.
+        for y in 0..ph + 2 * PACKED_GUTTER {
+            for x in 0..pw + 2 * PACKED_GUTTER {
+                let (sx, sy) =
+                    (x.saturating_sub(PACKED_GUTTER).min(pw - 1), y.saturating_sub(PACKED_GUTTER).min(ph - 1));
+                let inside = (PACKED_GUTTER..PACKED_GUTTER + pw).contains(&x)
+                    && (PACKED_GUTTER..PACKED_GUTTER + ph).contains(&y);
+                let (s, d) = ((sy * pw + sx) * 4, ((oy - PACKED_GUTTER + y) * w + ox - PACKED_GUTTER + x) * 4);
+                rgba[d..d + 3].copy_from_slice(&src[s..s + 3]);
+                rgba[d + 3] = if inside { src[s + 3] } else { 0 };
+            }
+        }
+        rects.push([ox as f32 / w as f32, oy as f32 / h as f32, pw as f32 / w as f32, ph as f32 / h as f32]);
+    }
+    ((w as u32, h as u32, rgba), rects)
+}
+
+/// `(w, h, rgba)` at half its size: the colour weighted by alpha (a clear block keeps its plain mean, the colour the
+/// picture spreads into its clear texels), the alpha the mean.
+fn halved((w, h, rgba): &Image) -> Image {
+    let (w, h) = (*w as usize, *h as usize);
+    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+    let mut out = vec![0u8; nw * nh * 4];
+    for y in 0..nh {
+        for x in 0..nw {
+            let (mut weighted, mut plain, mut alpha) = ([0f32; 3], [0f32; 3], 0f32);
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let i = ((2 * y + dy).min(h - 1) * w + (2 * x + dx).min(w - 1)) * 4;
+                let a = f32::from(rgba[i + 3]);
+                for k in 0..3 {
+                    weighted[k] += f32::from(rgba[i + k]) * a;
+                    plain[k] += f32::from(rgba[i + k]);
+                }
+                alpha += a;
+            }
+            let o = (y * nw + x) * 4;
+            for k in 0..3 {
+                out[o + k] = if alpha > 0. { weighted[k] / alpha } else { plain[k] / 4. }.round() as u8;
+            }
+            out[o + 3] = (alpha / 4.).round() as u8;
+        }
+    }
+    (nw as u32, nh as u32, out)
+}
+
 pub fn card_triangles(tree: &Placed, proto: &Prototype) -> Vec<Triangle> {
     let [x, y, height] = tree.position;
     let metres = tree.size * proto.height;
@@ -663,6 +737,13 @@ impl Distances {
             _ => self.full(proto),
         }
     }
+    /// The metres the packed cards start at; none without [`Bands::packed`].
+    fn packed(self) -> Option<f64> {
+        match self {
+            Self::Banded(b) if b.packed > 0. => Some(b.packed),
+            _ => None,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -684,6 +765,7 @@ fn write_in(
     let mut prototypes = BTreeMap::<&str, Made>::new();
     let mut builders = BTreeMap::<((i64, i64), String), Builder>::new();
     let mut placements = BTreeMap::<&str, Vec<[f32; 16]>>::new();
+    let mut far = Vec::new();
     let mut placed = 0;
     for tree in trees {
         if !draw.contains(&[tree.position]) {
@@ -723,10 +805,15 @@ fn write_in(
             prototypes.insert(tree.model, made.ok());
         }
         let Some((proto, material, ..)) = &prototypes[tree.model] else { continue };
-        let centre = Triangle { pos: [tree.position; 3], uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
-        let builder = builders.entry((scenery_tile(&centre, origin), material.clone())).or_default();
-        for t in card_triangles(tree, proto) {
-            builder.add(&t, None, origin, true);
+        if distances.packed().is_none_or(|from| distances.cards(proto) < from) {
+            let centre = Triangle { pos: [tree.position; 3], uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
+            let builder = builders.entry((scenery_tile(&centre, origin), material.clone())).or_default();
+            for t in card_triangles(tree, proto) {
+                builder.add(&t, None, origin, true);
+            }
+        }
+        if distances.packed().is_some() {
+            far.push(tree);
         }
         placements.entry(tree.model).or_default().push(tree_placement(tree, origin));
         placed += 1;
@@ -781,9 +868,10 @@ fn write_in(
         .collect();
     let builders: Vec<_> =
         builders.into_iter().map(|((_, material), b)| (range_of[material.as_str()] as f32, material, b)).collect();
-    let lod = lod as f32;
+    // Each model's own cards end where the packed ones start.
+    let own_to = distances.packed().unwrap_or(lod) as f32;
     let boxes: Vec<_> =
-        builders.iter().map(|(range, _, b)| (bounds(b.positions()), (range.to_bits(), lod.to_bits()))).collect();
+        builders.iter().map(|(range, _, b)| (bounds(b.positions()), (range.to_bits(), own_to.to_bits()))).collect();
     let mut cards = 0;
     let mut batch = Vec::new();
     for ((range, material, b), pad) in builders.into_iter().zip(lod_padding(&boxes)) {
@@ -791,9 +879,54 @@ fn write_in(
         let entries = format!(
             "LODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
             (range - pad).max(0.),
-            f64::from(lod) + f64::from(pad)
+            f64::from(own_to) + f64::from(pad)
         );
         batch.push((b, material, entries));
+    }
+    if let Some(from) = distances.packed().filter(|_| !far.is_empty()) {
+        let made: Vec<(&str, &Prototype)> =
+            prototypes.iter().filter_map(|(key, made)| made.as_ref().map(|(p, ..)| (*key, p))).collect();
+        let (atlas, rects) = packed(&made.iter().map(|(_, p)| &p.atlas).collect::<Vec<_>>());
+        let texture = bank.put(textures::encode(true, atlas.0, atlas.1, atlas.2), "dds")?;
+        let material = format!("{prefix}\\trees_packed");
+        materials::section(materials, &material, &texture, true);
+        names.push(material.clone());
+        let rect_of: BTreeMap<&str, ([f32; 4], &Prototype)> =
+            made.iter().zip(&rects).map(|((key, p), r)| (*key, (*r, *p))).collect();
+        // A tile's trees from the same distance in objects under the 16-bit vertex limit.
+        let mut tiles = BTreeMap::<((i64, i64), u64), Vec<Builder>>::new();
+        for tree in far {
+            let (rect, proto) = rect_of[tree.model];
+            let start = distances.cards(proto).max(from);
+            let centre = Triangle { pos: [tree.position; 3], uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
+            let list = tiles.entry((scenery_tile(&centre, origin), start.to_bits())).or_default();
+            if list.last().is_none_or(|b| b.positions().len() > PACKED_VERTICES) {
+                list.push(Builder::default());
+            }
+            let builder = list.last_mut().expect("pushed");
+            for mut t in card_triangles(tree, proto) {
+                for uv in &mut t.uv {
+                    *uv = [rect[0] + uv[0] * rect[2], rect[1] + uv[1] * rect[3]];
+                }
+                builder.add(&t, None, origin, true);
+            }
+        }
+        let tiles: Vec<(f32, Builder)> = tiles
+            .into_iter()
+            .flat_map(|((_, start), list)| list.into_iter().map(move |b| (f64::from_bits(start) as f32, b)))
+            .collect();
+        let lod = lod as f32;
+        let boxes: Vec<_> =
+            tiles.iter().map(|(start, b)| (bounds(b.positions()), (start.to_bits(), lod.to_bits()))).collect();
+        for ((start, b), pad) in tiles.into_iter().zip(lod_padding(&boxes)) {
+            cards += b.triangles.len();
+            let entries = format!(
+                "LODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
+                (start - pad).max(0.),
+                f64::from(lod) + f64::from(pad)
+            );
+            batch.push((b, material.clone(), entries));
+        }
     }
     assembly::meshes(objects, batch, "identity")?;
     Ok(Written { placed, card_triangles: cards, model_triangles, reduced_triangles })
@@ -1047,7 +1180,7 @@ mod tests {
     #[test]
     fn a_banded_tree_is_mesh_reduced_mesh_then_two_cards_and_a_cards_only_tree_is_cards_throughout() {
         let (ini, _, _, w) = written("banded", |trees, draw, out| {
-            let bands = Bands { full: 100., reduced: 300. };
+            let bands = Bands { full: 100., reduced: 300., packed: 0. };
             write_banded(trees, draw, [0.; 2], 800., "tm", &Control::default(), load(true), out, bands).unwrap()
         });
         // Three trees of two cards (4 triangles); the mesh and the reduced mesh of `a` once each.
@@ -1063,9 +1196,55 @@ mod tests {
     }
 
     #[test]
+    fn packed_cards_take_over_every_model_from_their_distance_in_one_material() {
+        let (ini, sections, _, w) = written("packed", |trees, draw, out| {
+            let bands = Bands { full: 100., reduced: 300., packed: 300. };
+            write_banded(trees, draw, [0.; 2], 800., "tm", &Control::default(), load(true), out, bands).unwrap()
+        });
+        // The cards-only tree `b` keeps its own to 300 m (4 triangles); all three trees' cards in the packed material (12).
+        assert_eq!(w.card_triangles, 16);
+        assert!(sections.contains("tm\\trees_packed"), "{sections}");
+        let ranges: Vec<(f64, f64)> = ini
+            .split("\n\n")
+            .filter(|o| !o.contains("ReRbrInstanced=1"))
+            .filter_map(|o| {
+                let v = |k: &str| o.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.parse().ok());
+                Some((v("LODIn=")?, v("LODOut=")?))
+            })
+            .collect();
+        // `b`'s own from 0 to 300 (and its cell's padding), the packed from 300 less it to 800 and it.
+        assert_eq!(ranges.len(), 2, "{ranges:?}");
+        assert!(ranges[0].0 == 0. && ranges[0].1 > 300. && ranges[0].1 < 350., "{ranges:?}");
+        assert!(ranges[1].0 > 250. && ranges[1].0 < 300. && ranges[1].1 > 800., "{ranges:?}");
+    }
+
+    #[test]
+    fn halved_pictures_keep_their_colour_at_clear_edges_and_pack_apart() {
+        // A 4 x 2 picture: opaque red on the left half, clear green on the right.
+        let mut rgba = Vec::new();
+        for _ in 0..2 {
+            for x in 0..4 {
+                rgba.extend(if x < 2 { [200, 0, 0, 255] } else { [0, 200, 0, 0] });
+            }
+        }
+        let (w, h, half) = halved(&(4, 2, rgba));
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(&half[..4], &[200, 0, 0, 255]);
+        assert_eq!(&half[4..], &[0, 200, 0, 0]);
+        let a = (8, 4, vec![255; 8 * 4 * 4]);
+        let b = (16, 8, vec![128; 16 * 8 * 4]);
+        let ((pw, ph, _), rects) = packed(&[&a, &b]);
+        // One row: the higher picture (4 texels halved) and its gutters, to a power of two.
+        assert_eq!((pw as usize, ph), (PACKED_WIDTH, 16));
+        let (ra, rb) = (rects[0], rects[1]);
+        assert!(ra[0] + ra[2] < rb[0], "{rects:?}");
+        assert!((ra[2] * pw as f32 - 4.).abs() < 1e-3 && (rb[3] * ph as f32 - 4.).abs() < 1e-3, "{rects:?}");
+    }
+
+    #[test]
     fn a_banded_tree_without_a_reduced_mesh_draws_its_cards_from_the_whole_mesh_s_end() {
         let near = quad_tree(true, false, 2);
-        let bands = Bands { full: 100., reduced: 300. };
+        let bands = Bands { full: 100., reduced: 300., packed: 0. };
         let distances = Distances::Banded(bands);
         assert_eq!((distances.full(&near), distances.cards(&near)), (100., 100.));
         let reduced = quad_tree(true, true, 2);

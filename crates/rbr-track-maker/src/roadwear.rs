@@ -79,6 +79,10 @@ struct Patch {
     seed: u64,
 }
 
+/// Fresh asphalt fills among the repairs, and the clear space (in road widths) a lane repair keeps from the centre line.
+const FRESH_SHARE: f64 = 0.4;
+const CENTRE_CLEAR: f64 = 0.05;
+
 fn patches(variant: usize) -> Vec<Patch> {
     let mut out = Vec::new();
     let pr = profile(variant);
@@ -91,18 +95,24 @@ fn patches(variant: usize) -> Vec<Patch> {
             3..=7 => (0.09 + 0.14 * r(2), 0.12 + 0.3 * r(3), (r(4) - 0.5) * 0.12),
             _ => (0.42 + 0.06 * r(2), 0.035 + 0.01 * r(3), (r(4) - 0.5) * 0.06),
         };
-        let fresh = r(5) < 0.6 && !pr.faded;
+        let fresh = r(5) < FRESH_SHARE && !pr.faded;
+        // Along-road repairs sit in one lane, off the centre line (the paint is drawn over the whole road): only the cut
+        // across the road spans it.
+        let lane = |r0: f64, r1: f64| {
+            let side = if r1 < 0.5 { -1. } else { 1. };
+            0.5 + side * (hu + CENTRE_CLEAR + r0 * (0.42 - hu - CENTRE_CLEAR).max(0.))
+        };
         out.push(Patch {
-            u: if i <= 2 { 0.2 + 0.6 * r(0) } else if i == 8 { 0.5 } else { 0.15 + 0.7 * r(0) },
+            u: if i == 8 { 0.5 } else { lane(r(0), r(8)) },
             v: r(1) * LONGF,
             hu,
             hv,
             angle,
-            shade: if fresh { 0.8 + 0.06 * r(6) } else if pr.faded {
-                // Old repairs: a shade off the road either way, easy to see at driving distance.
-                if r(7) < 0.5 { 0.9 + 0.05 * r(6) } else { 1.04 + 0.04 * r(6) }
+            shade: if fresh { 0.9 + 0.04 * r(6) } else if pr.faded {
+                // Old repairs: a shade off the road either way.
+                if r(7) < 0.5 { 0.94 + 0.03 * r(6) } else { 1.03 + 0.03 * r(6) }
             } else {
-                0.94 + 0.03 * r(6)
+                0.96 + 0.03 * r(6)
             },
             smooth: if fresh { 0.85 } else { 0.5 },
             seed: 100 + base + i as u64,
@@ -185,18 +195,17 @@ impl Wear {
                     // Distance inside the straight saw cut (negative outside), the hand-cut sides a hair uneven.
                     let d = (p.hu - pu.abs()).min(p.hv - pv.abs())
                         + 0.0015 * (noise(p.seed, u * 60., v * 60., 60, long * 60) - 0.5)
-                        + 0.03 * (noise(p.seed + 5, u * 7., v * 7., 7, long * 7) - 0.5);
-                    if d > 0. {
-                        t.shade = p.shade as f32;
-                        t.smooth = p.smooth;
+                        + 0.05 * (noise(p.seed + 5, u * 7., v * 7., 7, long * 7) - 0.5);
+                    // The fill's edge is soft (a few centimetres), so no outline reads at driving distance.
+                    let w = smooth(-0.012, 0.016, d) as f32;
+                    if w > 0. {
+                        t.shade *= 1. + (p.shade as f32 - 1.) * w;
+                        t.smooth = t.smooth.max(p.smooth * w);
                     }
-                    // The bitumen seam: a thin dark line just outside the cut, in long runs, and a faint stain
-                    // beside it.
-                    let run = noise(p.seed + 9, u * 25., v * 25., 25, long * 25) > 0.05;
-                    if (-0.007..0.0).contains(&d) && run {
-                        t.groove = t.groove.max(0.45);
-                    } else if (-0.016..0.0).contains(&d) && t.shade == 1. {
-                        t.shade = 0.95;
+                    // The bitumen seam: a faint dark line just outside the cut, in short broken runs.
+                    let run = noise(p.seed + 9, u * 25., v * 25., 25, long * 25) > 0.35;
+                    if (-0.006..0.0).contains(&d) && run {
+                        t.groove = t.groove.max(0.2);
                     }
                 }
                 // The edge's own crack, a few centimetres in, broken into runs.

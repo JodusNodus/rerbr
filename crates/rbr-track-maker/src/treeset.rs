@@ -112,6 +112,13 @@ const FILL_CROWN_GAIN: f64 = 1.3;
 /// A tall broadleaf (m) is a mature stand's: a bare bole to about half its height ([`TALL_START`]) in the video, so it takes
 /// a model whose own crown starts at [`TALL_BASE`] of its height or more (the broad jacaranda's starts at 0.2).
 pub const TALL_BROADLEAF: f64 = 20.;
+/// A filler broadleaf under the woods' canopy is a stand's from this height (m): the video's beech stands are straight grey
+/// stems with small high crowns from about 15 m, where a forked low-crowned model reads as a hedgerow tree.
+pub const TALL_FILL: f64 = 14.;
+/// Whether `t` is tall enough to be a stand's stem ([`TALL_BROADLEAF`], [`TALL_FILL`] for a filler).
+fn is_tall(t: &TreePlacement) -> bool {
+    t.kind == Kind::Broadleaf && t.height >= if t.fill { TALL_FILL } else { TALL_BROADLEAF }
+}
 const TALL_BASE: f64 = 0.4;
 const TALL_START: f64 = 0.5;
 /// A near model whose trunk triangles' median edge at the tree's size is over this (m) is drawn as cards: the trunk's
@@ -134,10 +141,19 @@ pub const FIRST_ROW: f64 = EDGE_REACH;
 /// Within this of the road a wood stand takes the open ground's leaf states (full / half / bare 4 / 3 / 2, a tall tree
 /// never bare): a giant bare tree beside the road reads as dead timber (s 6100, 11882); deeper in the woods keep 4 / 2 / 4.
 pub const ROADSIDE_OPEN: f64 = 30.;
+/// Beyond this (m) of the road a broadleaf is a crossed card seen across a slope: its crown starts at [`DISTANT_START`] of its
+/// height and spreads [`DISTANT_GAIN`] wider, so the crowns tile a canopy instead of standing as pale flat caps on bare poles.
+pub const DISTANT_REACH: f64 = 32.;
+const DISTANT_START: f64 = 0.08;
+const DISTANT_GAIN: f64 = 1.25;
+/// The distant canopy's twin leans ochre: the video's far woods are brown-orange, the haze's grey-blue lifts a neutral one to cream.
+const DISTANT_WARM: [f32; 3] = [1.05, 1., 0.88];
 
 /// How far from the road a tree stands, for the manifest's rows and leaf states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reach {
+    /// Beyond [`DISTANT_REACH`]: always cards, a slope's canopy.
+    Distant,
     /// Beyond [`ROADSIDE_OPEN`].
     Far,
     /// Within [`ROADSIDE_OPEN`].
@@ -170,12 +186,13 @@ pub const SHRUB_MAX_HEIGHT: f64 = 3.2;
 const WIDTH_JITTER: f64 = 0.05;
 /// How trees are drawn by distance with `--near-mesh` (every distance below is metres): a tree whose trunk stands within
 /// [`ROADSIDE_BAND`] of the paved edge is its whole mesh to [`MESH_FULL`], a reduced mesh to [`MESH_REDUCED`] and two crossed
-/// cards beyond; every other tree is two crossed cards at every distance. Without the flag the writer's own range stands.
+/// cards beyond; every other tree is two crossed cards at every distance. From [`MESH_REDUCED`] every tree's cards come from
+/// one packed atlas, one object a tile (`Bands::packed`). Without the flag the writer's own range stands.
 pub const ROADSIDE_BAND: f64 = 40.;
 pub const MESH_FULL: f64 = 100.;
 pub const MESH_REDUCED: f64 = 300.;
 /// The distances as the writer takes them.
-pub const MESH_BANDS: shared::Bands = shared::Bands { full: MESH_FULL, reduced: MESH_REDUCED };
+pub const MESH_BANDS: shared::Bands = shared::Bands { full: MESH_FULL, reduced: MESH_REDUCED, packed: MESH_REDUCED };
 /// Vertices in a part: indices are 16 bits.
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
@@ -247,9 +264,15 @@ pub const GRADE_BARE_TREE: [f32; 3] = lit([0.25, 0.23, 0.19]);
 pub const MATURE_CONIFER: f64 = 12.;
 /// The share of fill conifers a tree-set build draws as broadleaves.
 pub const FILL_CONIFER_BROAD: f64 = 0.6;
+/// A conifer this tall (m) among woods neighbours is a spruce stand's, the dark wall of the video: it keeps its conifer draw.
+pub const WALL_CONIFER: f64 = 15.;
+/// Where a stand's conifer crown starts, as a share of its height: dark to the ground, no bare trunk or roots standing.
+const WALL_START: f64 = 0.02;
 /// The share of the other conifer placements drawn as broadleaves (the video's mixed woods and lines have fewer spruce than
 /// the LiDAR's leaf-off ground share says).
 pub const OPEN_CONIFER_BROAD: f64 = 0.2;
+/// Conifers (itself included) within about 30 m that make a stand or a clump: a conifer with fewer is drawn as a broadleaf.
+pub const CONIFER_GROUP: usize = 6;
 /// A tree-set conifer's crown radius is at least this share of its height (a Norway spruce is 0.25-0.4 as wide as tall).
 pub const CONIFER_ASPECT: f64 = 0.2;
 /// The tree-set conifers' width range, in multiples of the model's own: wider than [`WIDTH_RANGE`], so a narrow column model
@@ -1338,10 +1361,13 @@ fn finish<'a>(
     near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
     blocks: &dyn Fn(&[[f64; 3]]) -> bool,
     models: &'a Models,
+    distant: bool,
+    wall: bool,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
 ) -> Placed<'a> {
     // The trunk below the crown is as long as the model's, scaled to the LiDAR height: sunk, with the
     // model enlarged to keep its top at that height, the crown starts at the kind's own share of it.
-    let (size, sink) = crown_fit(t, entry, size);
+    let (size, sink) = crown_fit(t, entry, size, distant, wall);
     let width = width / (size / (t.height / entry.height)).max(1e-6);
     let position = [t.e, t.n, z - sink];
     let mut placed = Placed { model: &entry.key, position, size, width, angle };
@@ -1352,9 +1378,45 @@ fn finish<'a>(
             .is_some_and(|p| coarse_cards(entry, size, p) || blocks(&vertices(&placed, p)))
     {
         placed.model = &entry.cards;
+    } else if let Some(p) = models.prototype(placed.model).filter(|_| t.kind != Kind::Shrub) {
+        // The model's lowest vertices (roots, the foot of a trunk) hang over the drawn ground on a slope: the tree sinks until
+        // they are in it, so no root stands above the ground on any side.
+        let exposed = root_exposure(&placed, p, ground);
+        if exposed > ROOT_EXPOSED {
+            placed.position[2] -= (exposed + ROOT_BURY).min(ROOT_EXTRA_MAX);
+        }
     }
     placed
 }
+
+/// How far the roots of `placed`'s model stand over the lowest ground drawn under each: its vertices within [`ROOT_BAND`] of
+/// the lowest and past [`ROOT_OUT`] trunk radii from the axis (the buttresses and roots; the trunk itself rises from the ground).
+fn root_exposure(placed: &Placed, proto: &Prototype, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 {
+    let v = vertices(placed, proto);
+    let lowest = v.iter().map(|q| q[2]).fold(f64::MAX, f64::min);
+    let (ce, cn, base) = (placed.position[0], placed.position[1], placed.position[2]);
+    let across = |q: &[f64; 3]| (q[0] - ce).hypot(q[1] - cn);
+    // The trunk's radius: the median distance from the axis of the vertices 1.5-2.5 m over the base.
+    let mut rs: Vec<f64> = v.iter().filter(|q| (base + 1.5..=base + 2.5).contains(&q[2])).map(across).collect();
+    rs.sort_by(f64::total_cmp);
+    let trunk = rs.get(rs.len() / 2).copied().unwrap_or(0.);
+    v.iter()
+        .filter(|q| q[2] <= lowest + ROOT_BAND && across(q) >= ROOT_OUT * trunk)
+        .filter_map(|q| {
+            let low = DRAWN_CELLS.iter().filter_map(|&c| drawn_height(ground, q[0], q[1], c)).fold(f64::MAX, f64::min);
+            (low < f64::MAX).then(|| q[2] - low)
+        })
+        .fold(0., f64::max)
+}
+/// Roots are the vertices within this far (m) of the model's lowest, ...
+const ROOT_BAND: f64 = 1.0;
+/// ... and at least this many trunk radii from its axis.
+const ROOT_OUT: f64 = 1.3;
+/// A tree whose roots stand over the drawn ground by more than this (m) sinks by that much plus [`ROOT_BURY`], at most
+/// [`ROOT_EXTRA_MAX`] (a trunk sunk further reads as cut off).
+const ROOT_EXPOSED: f64 = 0.02;
+const ROOT_BURY: f64 = 0.03;
+const ROOT_EXTRA_MAX: f64 = 0.8;
 
 /// Whether `entry`'s tree at `size` is drawn as cards for its trunk: a trunk whose median edge at the tree's size
 /// is over [`COARSE_EDGE`] reads as flat slabs. A prototype in [`COARSE_TEXTURING`] keeps its bark-textured near
@@ -2184,7 +2246,8 @@ impl Models {
     #[allow(clippy::too_many_arguments)]
     fn add_treeset(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype, cards_only: bool, shade: f32) {
         // A model is one family; its colourings (manifest variants) share the base.
-        self.add_one_cards(kind, &format!("{key}!dark"), base, crown_base, graded(p.clone(), [shade, shade, shade * 0.99]), true, cards_only);
+        let gain = DISTANT_WARM.map(|w| shade * w);
+        self.add_one_cards(kind, &format!("{key}!dark"), base, crown_base, graded(p.clone(), gain), true, cards_only);
         self.add_one_cards(kind, key, base, crown_base, p, false, cards_only);
     }
     fn add_with(&mut self, kind: Kind, key: &str, base: &str, crown_base: f64, p: Prototype) {
@@ -2541,6 +2604,7 @@ impl Models {
         let cover_looks = |c: Cover| if c == Cover::Bramble { &brambles } else { &scrubs };
         let low_shrubs: Vec<_> = all_shrubs.iter().filter(|g| bracken(g)).cloned().collect();
         let density = stand_density(trees);
+        let conifer_group = neighbours(trees, |t| t.kind == Kind::Conifer);
         use rayon::prelude::*;
         trees
             .par_iter()
@@ -2563,6 +2627,9 @@ impl Models {
                     // Canopy filler stands 1.9 radii from the next: the crowns touch, closing the canopy the video shows.
                     grown.crown_radius *= FILL_CROWN_GAIN;
                 }
+                if t.kind == Kind::Broadleaf && first_row(t) == Reach::Distant {
+                    grown.crown_radius *= DISTANT_GAIN;
+                }
                 // A trim clamps the drawn height after every other edit, whatever the shrub's source; trees stand as placed.
                 if let Some(x) = trim {
                     if t.kind == Kind::Shrub {
@@ -2571,9 +2638,25 @@ impl Models {
                     }
                 }
                 let t = &grown;
-                let shaded = t.kind != Kind::Shrub && (t.fill || density(t) >= SHADED_NEIGHBOURS);
+                // With a tree set the dark twin is the distant canopy's (the haze lifts far crowns to cream: the manifest's `shade`
+                // darkens them); the near stands take the lit entries. Without one, the stand's trees take it.
+                let shaded = t.kind != Kind::Shrub
+                    && if self.treeset.is_some() {
+                        first_row(t) == Reach::Distant
+                    } else {
+                        t.fill || density(t) >= SHADED_NEIGHBOURS
+                    };
                 if t.kind != Kind::Shrub {
                     if let Some(ts) = self.treeset.as_ref() {
+                        // A conifer with few conifer neighbours (a hedgerow's or a lane's single spruces among broadleaves, not a
+                        // stand or a clump) is a broadleaf: the video's hedgerows are oaks and birches.
+                        let lone;
+                        let t = if t.kind == Kind::Conifer && conifer_group(t) < CONIFER_GROUP {
+                            lone = TreePlacement { kind: Kind::Broadleaf, crown_radius: t.crown_radius.clamp(2., 5.), ..*t };
+                            &lone
+                        } else {
+                            t
+                        };
                         if let Some(placed) = ts.place(t, self, density(t), shaded, first_row(t), near, blocks, ground) {
                             self.used_treeset.store(true, std::sync::atomic::Ordering::Relaxed);
                             return Some(placed);
@@ -2651,7 +2734,7 @@ impl Models {
                 let z = ground(t.e, t.n)?;
                 // The crown's width is over the foliage of the card, not the card ([`crown_fill`]).
                 let dims: Vec<_> = candidates.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
-                let allowed = narrow(t, candidates, &dims);
+                let allowed = narrow(t, candidates, &dims, first_row(t) == Reach::Distant);
                 let pool: Vec<_> = allowed.iter().map(|&i| dims[i]).collect();
                 let (variant, size, width, angle) = choose(t, &pool);
                 let group = &candidates[allowed[variant]];
@@ -2662,7 +2745,7 @@ impl Models {
                 let width = if t.height < SLOPE_LOW { width / (1. + SLOPE_NARROW * steep) } else { width };
                 // A trimmed hedge's boxes overlap, so no dark gap shows between neighbours.
                 let width = if neat_hedge { width * NEAT_WIDEN } else { width };
-                Some(finish(t, z, entry, size, width, angle, near, blocks, self))
+                Some(finish(t, z, entry, size, width, angle, near, blocks, self, first_row(t) == Reach::Distant, false, ground))
             })
             .collect()
     }
@@ -3357,7 +3440,14 @@ impl TreeSet {
         // A fill conifer (canopy no crown reaches) is a guess from leaf-off returns under a closed canopy; the video's
         // woods are mostly broadleaves among the spruce, so a hashed share of them is drawn as broadleaves.
         let reclassed;
-        let broad = if t.fill { FILL_CONIFER_BROAD } else { OPEN_CONIFER_BROAD };
+        let stand_wall = t.height >= WALL_CONIFER && density >= WOOD_NEIGHBOURS;
+        let broad = if stand_wall {
+            0.
+        } else if t.fill {
+            FILL_CONIFER_BROAD
+        } else {
+            OPEN_CONIFER_BROAD
+        };
         let t = if t.kind == Kind::Conifer && (hash(t.n, t.e) >> 32) % 100 < (broad * 100.) as u64 {
             let radius = if t.fill { (0.2 * t.height).clamp(2., 4.) } else { t.crown_radius.clamp(2., 5.) };
             reclassed = TreePlacement { kind: Kind::Broadleaf, crown_radius: radius, ..*t };
@@ -3390,6 +3480,7 @@ impl TreeSet {
         let poplar = poplar_for(t, open, density)
             && self.trees.iter().any(|e| e.poplar && e.state == state);
         let larch = t.kind == Kind::Conifer
+            && !stand_wall
             && self.trees.iter().any(|e| e.larch)
             && stand.larch_roll < 2. * self.larch_share
             && (hash(t.e, t.n) >> 40) % 100 < 50;
@@ -3466,11 +3557,11 @@ impl TreeSet {
             t
         };
         let dims: Vec<_> = groups.iter().map(|g| (g[0].height, g[0].span * g[0].fill)).collect();
-        let allowed = narrow(t, &groups, &dims);
+        let allowed = narrow(t, &groups, &dims, reach == Reach::Distant);
         let weights: Vec<u64> = allowed.iter().map(|&i| picked[i].weight).collect();
         let variant = allowed[pick_by(hash(t.e, t.n) >> 8, &weights)];
         let (_, size, width, angle) = choose_within(t, &[dims[variant]], TS_CONIFER_WIDTH);
-        Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models))
+        Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models, reach == Reach::Distant, stand_wall, ground))
     }
 }
 
@@ -3509,7 +3600,7 @@ fn scene_primitive(p: Primitive) -> ScenePrimitive {
 
 /// The candidate pool narrowed for a tall broadleaf: it takes the broadest model ([`BIG_TREE`]), one in [`BIG_OTHER`]
 /// any, and over [`TALL_BROADLEAF`] m the models whose crown starts over [`TALL_BASE`]. Indices into `candidates`.
-fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) -> Vec<usize> {
+fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)], distant: bool) -> Vec<usize> {
     // A tall broadleaf takes the broadest model ([`BIG_TREE`]), one in [`BIG_OTHER`] any.
     let broad: Vec<usize> = if t.kind == Kind::Broadleaf && t.height >= BIG_TREE && !hash(t.n, t.e).is_multiple_of(BIG_OTHER) {
         let widest = candidates.iter().map(|g| g[0].span * g[0].fill).fold(0., f64::max);
@@ -3518,7 +3609,14 @@ fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)]) ->
         Vec::new()
     };
     let mut allowed = if broad.is_empty() { (0..candidates.len()).collect() } else { broad };
-    if t.kind == Kind::Broadleaf && t.height >= TALL_BROADLEAF {
+    if t.kind == Kind::Broadleaf && distant {
+        // A slope's canopy is crowns that meet: the models with a long bare bole (the forest photo cards, a pole and a small cap)
+        // read as pale lollipops across a valley.
+        let low: Vec<usize> = allowed.iter().copied().filter(|&i| candidates[i][0].crown_base < TALL_BASE).collect();
+        if !low.is_empty() {
+            allowed = low;
+        }
+    } else if is_tall(t) {
         let high: Vec<usize> =
             allowed.iter().copied().filter(|&i| candidates[i][0].crown_base >= TALL_BASE).collect();
         let high = if high.is_empty() {
@@ -3696,9 +3794,14 @@ pub fn vertices(tree: &Placed, proto: &Prototype) -> Vec<[f64; 3]> {
 
 /// Trees (not shrubs) in the 3 x 3 cells of 10 m about a tree, itself included: the stand's density where it stands.
 fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
+    neighbours(trees, |t| t.kind != Kind::Shrub)
+}
+
+/// [`stand_density`] over the trees that pass `keep`.
+fn neighbours(trees: &[TreePlacement], keep: fn(&TreePlacement) -> bool) -> impl Fn(&TreePlacement) -> usize {
     let cell = |v: f64| (v / 10.).floor() as i64;
     let mut count: HashMap<(i64, i64), usize> = HashMap::new();
-    for t in trees.iter().filter(|t| t.kind != Kind::Shrub) {
+    for t in trees.iter().filter(|t| keep(t)) {
         *count.entry((cell(t.e), cell(t.n))).or_default() += 1;
     }
     move |t| {
@@ -3709,10 +3812,12 @@ fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
 
 /// How far up a tree (0..1 of its height) its crown should start: a spruce's reaches near the ground, a broadleaf stands
 /// on a bole.
-fn crown_start(t: &TreePlacement) -> f64 {
+fn crown_start(t: &TreePlacement, distant: bool, wall: bool) -> f64 {
     match t.kind {
+        Kind::Conifer if wall => WALL_START,
         Kind::Conifer => CROWN_START.0,
-        Kind::Broadleaf if t.height >= TALL_BROADLEAF => TALL_START,
+        Kind::Broadleaf if distant => DISTANT_START,
+        Kind::Broadleaf if is_tall(t) => TALL_START,
         Kind::Broadleaf => CROWN_START.1,
         Kind::Shrub => 0.,
     }
@@ -3721,8 +3826,8 @@ fn crown_start(t: &TreePlacement) -> f64 {
 /// `(size, sink)`: the model's scale to the tree's height `t.height` with its foliage lowered to [`crown_start`]: the
 /// model scaled up by `(1 - start) / (1 - base)` and sunk until its top is at the height, so the bole below the foliage
 /// is shorter and the crown larger. Unchanged where the model's foliage starts at or under that already.
-fn crown_fit(t: &TreePlacement, e: &Entry, size: f64) -> (f64, f64) {
-    let (start, base) = (crown_start(t), e.crown_base);
+fn crown_fit(t: &TreePlacement, e: &Entry, size: f64, distant: bool, wall: bool) -> (f64, f64) {
+    let (start, base) = (crown_start(t, distant, wall), e.crown_base);
     if base <= start || base >= 1. {
         return (size, 0.);
     }
@@ -4023,14 +4128,20 @@ mod tests {
         };
         let t = tree(0., 0., 15., 3., Kind::Broadleaf);
         // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 15 m.
-        let (size, sink) = crown_fit(&t, &e(0.5), 1.5);
+        let (size, sink) = crown_fit(&t, &e(0.5), 1.5, false, false);
         assert!((size - 2.1).abs() < 1e-9 && (sink - (2.1 * 10. - 15.)).abs() < 1e-9);
         // The foliage then starts at 0.3 of the tree: (0.5 * 21 - 6) / 15.
         assert!(((0.5 * size * 10. - sink) / 15. - 0.3).abs() < 1e-9);
         // Already low: untouched.
-        assert_eq!(crown_fit(&t, &e(0.2), 1.5), (1.5, 0.));
+        assert_eq!(crown_fit(&t, &e(0.2), 1.5, false, false), (1.5, 0.));
         // A tall broadleaf keeps a model whose foliage starts at 0.44: no enlarging to 0.3.
-        assert_eq!(crown_fit(&tree(0., 0., 30., 3., Kind::Broadleaf), &e(0.44), 3.), (3., 0.));
+        assert_eq!(crown_fit(&tree(0., 0., 30., 3., Kind::Broadleaf), &e(0.44), 3., false, false), (3., 0.));
+        // A stand's conifer is dark to the ground: its foliage starts at `WALL_START` of the tree, not the lone tree's 0.12.
+        let c = tree(0., 0., 30., 4., Kind::Conifer);
+        for (wall, start) in [(true, WALL_START), (false, CROWN_START.0)] {
+            let (size, sink) = crown_fit(&c, &e(0.3), 3., false, wall);
+            assert!(((0.3 * size * 10. - sink) / 30. - start).abs() < 1e-9);
+        }
     }
 
     #[test]
@@ -4184,6 +4295,22 @@ mod tests {
         assert!(placed.model.ends_with("~cards"));
         assert!(models.unblock(&mut placed, &|_| Some([0., 1.]), &|_, _| Some(100.), &blocks));
         assert!(!placed.model.ends_with("~cards") && reach(&placed) <= limit, "{placed:?}");
+    }
+
+    #[test]
+    fn roots_never_stand_over_the_drawn_ground_on_a_slope() {
+        let models = synthetic();
+        let trees = [tree(1., 1., 9., 2., Kind::Broadleaf)];
+        let on = |ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync)| {
+            let placed = models.place(&trees, ground, &|_, _| true, &|_| false, &|_| false, &[])[0];
+            let proto = models.prototype(placed.model).unwrap();
+            (placed.position[2], root_exposure(&placed, proto, ground))
+        };
+        let (flat_z, flat_exposed) = on(&|_, _| Some(100.));
+        let (slope_z, slope_exposed) = on(&|e: f64, _| Some(100. + 0.6 * e));
+        assert!(flat_exposed <= ROOT_EXPOSED + 1e-9, "{flat_exposed}");
+        assert!(slope_exposed <= ROOT_EXPOSED + 1e-9 || flat_z - slope_z >= ROOT_EXTRA_MAX - 1e-9, "{slope_exposed}");
+        assert!(slope_z < flat_z + 0.6, "it stands on higher ground and sinks into it");
     }
 
     #[test]
@@ -4465,9 +4592,22 @@ mod tests {
             e += 0.37;
         }
         let t = tree(e, 300., 24., 6., Kind::Conifer);
-        let placed = set.place(&t, &models, 11, false, Reach::Far, &near, &blocks, &ground).unwrap();
+        let placed = set.place(&t, &models, 3, false, Reach::Far, &near, &blocks, &ground).unwrap();
         assert_eq!(placed.model, "ts:larch:scene");
+        // A stand's wall takes no larch.
+        let placed = set.place(&t, &models, 11, false, Reach::Far, &near, &blocks, &ground).unwrap();
+        assert_ne!(placed.model, "ts:larch:scene");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn conifer_neighbours_count_only_conifers_within_the_3x3_cells() {
+        let mut trees: Vec<_> = (0..5).map(|i| tree(1000. + f64::from(i) * 4., 2000., 12., 2., Kind::Conifer)).collect();
+        trees.push(tree(1002., 2003., 12., 2., Kind::Broadleaf));
+        trees.push(tree(1500., 2000., 12., 2., Kind::Conifer));
+        let group = neighbours(&trees, |t| t.kind == Kind::Conifer);
+        assert_eq!(group(&trees[0]), 5);
+        assert_eq!(group(&trees[6]), 1);
     }
 
     #[test]
@@ -4481,7 +4621,7 @@ mod tests {
         let mut broad = [0; 2];
         for i in 0..200 {
             for (k, fill) in [false, true].into_iter().enumerate() {
-                let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 24., 1.5, Kind::Conifer);
+                let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 1.5, Kind::Conifer);
                 t.fill = fill;
                 let placed = set.place(&t, &models, 18, false, Reach::Far, &near, &blocks, &ground).unwrap();
                 // The synthetic set's broadleaves are `bfull`, `bbare` and `bhalf`.
@@ -4491,6 +4631,12 @@ mod tests {
         // Placed (non-fill) conifers: about 20 %; fill: about 60 %.
         assert!(broad[0] > 15 && broad[0] < 70, "{broad:?}");
         assert!(broad[1] > 100 && broad[1] < 150, "{broad:?}");
+        // A tall conifer among woods neighbours keeps its needles: the stand's dark wall.
+        for i in 0..100 {
+            let t = tree(1000. + f64::from(i) * 3.7, 5000., 24., 1.5, Kind::Conifer);
+            let placed = set.place(&t, &models, 18, false, Reach::Far, &near, &blocks, &ground).unwrap();
+            assert!(!placed.model.starts_with("ts:b") || placed.model == "ts:broad:scene", "{}", placed.model);
+        }
     }
 
     #[test]
