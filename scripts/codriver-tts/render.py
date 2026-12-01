@@ -4,8 +4,8 @@
 Reads scripts/codriver-tts/vocabulary.tsv (key, phrase) and synthesises one
 clip per row with an offline Piper voice (the TTS engine is a dev tool only:
 never shipped or linked). Output is the Pacenote pack layout, one folder per
-voice: <out>/<voice-id>/<key>.ogg (22050 Hz mono Vorbis, the voice's native
-rate). Nothing here replaces the built-in pack or touches the launcher.
+voice: <out>/<voice-id>/<key>.wav (22050 Hz mono, the voice's native rate),
+with --ogg also <key>.ogg (Vorbis). Nothing here replaces the built-in pack or touches the launcher.
 
 Setup (throwaway venv, never inside the repo):
     python3 -m venv /tmp/tts-venv && /tmp/tts-venv/bin/pip install "piper-tts>=1.2"
