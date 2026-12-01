@@ -23,6 +23,7 @@
 //! [`Player`] puts them together for a live drive; the `rbr-sound` binary renders a recorded drive to a WAV. The
 //! menus' music and service park ambience are [`menu`], with their own mixer and player.
 
+pub mod builtin;
 pub mod car;
 pub mod codriver;
 pub mod custom_codriver;
