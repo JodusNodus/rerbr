@@ -271,6 +271,8 @@ const WALL_START: f64 = 0.02;
 /// The share of the other conifer placements drawn as broadleaves (the video's mixed woods and lines have fewer spruce than
 /// the LiDAR's leaf-off ground share says).
 pub const OPEN_CONIFER_BROAD: f64 = 0.2;
+/// Conifers (itself included) within about 30 m that make a stand or a clump: a conifer with fewer is drawn as a broadleaf.
+pub const CONIFER_GROUP: usize = 6;
 /// A tree-set conifer's crown radius is at least this share of its height (a Norway spruce is 0.25-0.4 as wide as tall).
 pub const CONIFER_ASPECT: f64 = 0.2;
 /// The tree-set conifers' width range, in multiples of the model's own: wider than [`WIDTH_RANGE`], so a narrow column model
@@ -2602,6 +2604,7 @@ impl Models {
         let cover_looks = |c: Cover| if c == Cover::Bramble { &brambles } else { &scrubs };
         let low_shrubs: Vec<_> = all_shrubs.iter().filter(|g| bracken(g)).cloned().collect();
         let density = stand_density(trees);
+        let conifer_group = neighbours(trees, |t| t.kind == Kind::Conifer);
         use rayon::prelude::*;
         trees
             .par_iter()
@@ -2645,6 +2648,15 @@ impl Models {
                     };
                 if t.kind != Kind::Shrub {
                     if let Some(ts) = self.treeset.as_ref() {
+                        // A conifer with few conifer neighbours (a hedgerow's or a lane's single spruces among broadleaves, not a
+                        // stand or a clump) is a broadleaf: the video's hedgerows are oaks and birches.
+                        let lone;
+                        let t = if t.kind == Kind::Conifer && conifer_group(t) < CONIFER_GROUP {
+                            lone = TreePlacement { kind: Kind::Broadleaf, crown_radius: t.crown_radius.clamp(2., 5.), ..*t };
+                            &lone
+                        } else {
+                            t
+                        };
                         if let Some(placed) = ts.place(t, self, density(t), shaded, first_row(t), near, blocks, ground) {
                             self.used_treeset.store(true, std::sync::atomic::Ordering::Relaxed);
                             return Some(placed);
@@ -3782,9 +3794,14 @@ pub fn vertices(tree: &Placed, proto: &Prototype) -> Vec<[f64; 3]> {
 
 /// Trees (not shrubs) in the 3 x 3 cells of 10 m about a tree, itself included: the stand's density where it stands.
 fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
+    neighbours(trees, |t| t.kind != Kind::Shrub)
+}
+
+/// [`stand_density`] over the trees that pass `keep`.
+fn neighbours(trees: &[TreePlacement], keep: fn(&TreePlacement) -> bool) -> impl Fn(&TreePlacement) -> usize {
     let cell = |v: f64| (v / 10.).floor() as i64;
     let mut count: HashMap<(i64, i64), usize> = HashMap::new();
-    for t in trees.iter().filter(|t| t.kind != Kind::Shrub) {
+    for t in trees.iter().filter(|t| keep(t)) {
         *count.entry((cell(t.e), cell(t.n))).or_default() += 1;
     }
     move |t| {
@@ -4581,6 +4598,16 @@ mod tests {
         let placed = set.place(&t, &models, 11, false, Reach::Far, &near, &blocks, &ground).unwrap();
         assert_ne!(placed.model, "ts:larch:scene");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn conifer_neighbours_count_only_conifers_within_the_3x3_cells() {
+        let mut trees: Vec<_> = (0..5).map(|i| tree(1000. + f64::from(i) * 4., 2000., 12., 2., Kind::Conifer)).collect();
+        trees.push(tree(1002., 2003., 12., 2., Kind::Broadleaf));
+        trees.push(tree(1500., 2000., 12., 2., Kind::Conifer));
+        let group = neighbours(&trees, |t| t.kind == Kind::Conifer);
+        assert_eq!(group(&trees[0]), 5);
+        assert_eq!(group(&trees[6]), 1);
     }
 
     #[test]
