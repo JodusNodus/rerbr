@@ -82,7 +82,7 @@ pub const FIELD: Hedge = Hedge {
     tone: 0.1,
     accent: [56., 48., 35.],
     accent_share: 0.2,
-    size: 0.009,
+    size: 0.0072,
     stretch: 1.6,
     lean: 3.2,
     wave: 0.04,
@@ -129,9 +129,9 @@ const KEEP: f32 = 0.35;
 const THIN_AT: f32 = 0.74;
 
 /// How much of the leaf-edge shading and the dark base a rough hedge's face loses (share, at `shag` 1).
-const ROUGH_CALM: f32 = 0.8;
+const ROUGH_CALM: f32 = 0.4;
 /// How much of a stamped leaf's own colour variation (veins, facing) a rough hedge's face loses (share, at `shag` 1).
-const LEAF_CALM: f32 = 0.6;
+const LEAF_CALM: f32 = 0.3;
 
 /// Shades the picture by its leaf height: hollows (lower than the blurred surroundings) and the layers' depth darker, leaf
 /// edges facing the light (up and left) lighter, the outer leaves lightest. Tiles sideways.

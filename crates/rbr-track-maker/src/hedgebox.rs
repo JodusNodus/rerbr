@@ -25,8 +25,8 @@ const END_TAPER: f32 = 0.8;
 const HULL_TOP: f32 = 0.9;
 /// How far the face bulges and dents (m) and over how many metres.
 const LUMP: f32 = 0.07;
-/// How many times more a rough hedge's face bulges and dents (at `shag` 1): a field hedge has depth, not a flat plane.
-const LUMP_ROUGH: f32 = 2.;
+/// Bare sprigs and crowns a metre over a rough hedge's top, at least (at `shag` 1).
+const SPRIGS: f32 = 1.2;
 
 /// How a section's height, depth and lean wander along it: slow sines of 1-3 m (zero over the first 0.8 m of a plain end, so
 /// neighbours meet; a capped end rounds off by itself).
@@ -57,10 +57,10 @@ impl Shape {
         let e = e * e * (3. - 2. * e) * (1. + 0.2 * self.shag);
         // A shaggy hedge's top swings further than a clipped one's, but in short ragged steps (a third of a metre to a metre)
         // more than long swells: slopes of 2-3 m read as a run of ridges.
-        let rough = 1. + 0.6 * self.shag;
+        let rough = 1. + 1. * self.shag;
         let w = |period: f32, p: f32| (along * std::f32::consts::TAU / period + self.phase[p as usize]).sin();
         let step = unit(self.phase[0].to_bits() as u64, (along * 3.).round() as u64 + 900) * 2. - 1.;
-        let fine = self.shag * (0.06 * w(0.9, 6.) + 0.05 * w(1.7, 7.) + 0.13 * step);
+        let fine = self.shag * (0.06 * w(0.9, 6.) + 0.05 * w(1.7, 7.) + 0.22 * step);
         (
             1. + e * (rough * (0.06 * w(1.2, 0.) + 0.03 * w(2.1, 1.) + 0.015 * w(3.3, 2.)) + fine),
             1. + e * (0.10 * w(1.6, 3.) + 0.06 * w(0.9, 4.)),
@@ -224,7 +224,7 @@ pub fn part(
             let wave = 0.5 * (along * 7.3 + phase[side] + y * 5.).sin()
                 + 0.3 * (along * 13.1 + phase[side + 1] - y * 9.).sin()
                 + 0.2 * (along * 23. + phase[side + 2] + y * 17.).sin();
-            let lump = LUMP * (1. + LUMP_ROUGH * shape.shag) * wave * y.min(0.3) / 0.3 * (0.6 + 0.4 * ny);
+            let lump = LUMP * wave * y.min(0.3) / 0.3 * (0.6 + 0.4 * ny);
             let yy = y * (1. + (h_mul * f_height * HULL_TOP - 1.) * ((y - 0.3) / 0.4).clamp(0., 1.));
             p.positions.push([
                 x,
@@ -405,7 +405,7 @@ fn fringe(
         let t = first + (last - first) * (i as f32 + jit(1, i, 0)) / per(9.) as f32;
         let (fd, fh, lean) = place(t);
         let big = if jit(1, i, 1) < 0.15 { 1.3 } else { 1. };
-        let size = (0.8 + 0.7 * jit(1, i, 2)) * big * (1. + 0.2 * shape.shag);
+        let size = (0.8 + 0.7 * jit(1, i, 2)) * big * (1. + 0.6 * shape.shag);
         let side = if jit(1, i, 3) < 0.5 { -1. } else { 1. };
         let yaw = (jit(1, i, 7) - 0.5) * 1.4;
         let z = (jit(1, i, 4) - 0.5) * 0.6 * depth * fd + lean;
@@ -442,7 +442,7 @@ fn fringe(
     }
     // 3: out of the upper faces, leaning over: the bulges.
     for side in [-1f32, 1.] {
-        let n = per(0.35 * (1. + 3. * shape.shag));
+        let n = per(0.35 * (1. + 6. * shape.shag));
         for i in 0..n {
             let t = first + (last - first) * (i as f32 + jit(3, i, side as u64 + 1)) / n as f32;
             let (fd, fh, lean) = place(t);
@@ -456,14 +456,15 @@ fn fringe(
                 [1., 0.3 * (jit(3, i, 14) - 0.5), 0.],
                 [0., side],
                 0.25 + 0.25 * jit(3, i, 15),
-                0.34 * size,
-                0.28 * size,
+                (0.34 + 0.12 * shape.shag) * size,
+                (0.28 + 0.1 * shape.shag) * size,
                 0.55,
             );
         }
     }
     // 5: bare crowns over the top, standing up and leaning a little out: a field hedge let grow.
-    let n = (length * crowns) as u64;
+    // A rough hedge always has some bare sprigs and crowns standing over its top.
+    let n = (length * crowns.max(SPRIGS * shape.shag)) as u64;
     for i in 0..n {
         let t = first + (last - first) * (i as f32 + jit(5, i, 0)) / n.max(1) as f32;
         let (fd, fh, lean) = place(t);
