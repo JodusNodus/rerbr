@@ -570,34 +570,29 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("fit") => false,
         Some(other) => return Err(format!("--road-line: paved or fit, not {other}")),
     };
-    // The start and finish are the fit's arcs `from - lo` and `to - lo`; on the line through the strip's middle (shorter
-    // where the fit snaked) they stay where the fit had them.
-    let (line, start, finish) = match picc_road.as_ref().filter(|_| on_strip) {
+    let line = match picc_road.as_ref().filter(|_| on_strip) {
         Some((cloud, canopy, photo, edges, _)) => {
             let (strips, used) =
                 crate::roadfit::strips_picc_primary(&line, cloud, canopy.as_ref(), Some(photo), None, edges);
             let centred = crate::centre::line(&line, &strips, &crate::roadfit::picc_coverage(&line, edges));
-            let onto = |s: f64| {
-                let p = line.sample(s).0;
-                rbr_btb_writer::road::project(&centred, [p[0], p[1], 0.]).0
-            };
-            let (start, finish) = (onto(from - lo), onto(to - lo));
             say!(
-                "road line on the paved strip's middle: {} of {} stations surveyed; {:.1} m long (fit {:.1} m); start {:.1}, finish {:.1} m",
+                "road line on the paved strip's middle: {} of {} stations surveyed; {:.1} m long (fit {:.1} m)",
                 used.picc_pairs,
                 used.stations,
                 centred.length(),
-                line.length(),
-                start,
-                finish
+                line.length()
             );
-            (centred, start, finish)
+            centred
         }
-        None => (line, from - lo, to - lo),
+        None => line,
     };
     // The hand lists' distances are route metres (read off the video); the build places them as arcs of the fitted line,
     // which cuts bends and falls short of the route (tens of metres late in the stage): the fitted arc under each route point.
     let to_arc = |s: f64| route_to_arc(&full, &line, s);
+    // The start and finish too: `--to` at the route's last metre is the route's own finish point (an arc of the line, the
+    // arc `to - lo` fell over 100 m short of it at Chevron's finish where the fit snaked).
+    let (start, finish) = (to_arc(from), to_arc(to));
+    say!("start at route {from:.0} m, line {start:.1} m; finish at route {to:.0} m, line {finish:.1} m");
     let guide = match a.osm_roads.as_deref() {
         None | Some("off") => None,
         Some("guide" | "paved" | "sideroads") => {
