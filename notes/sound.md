@@ -316,6 +316,16 @@ pack layout in `rbr_formats::pacenote`.
   and range rows when the sets say the same (data observation, not in code).
 - Owned copies: Janne V3 with Tanner LuppisV3 loads 1,154 samples without a game install configured; a 40 s constant-speed
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
+- Built-in CC BY pack (2026-12-01, `base/Plugins/Pacenote`, user decision): SentientMattress's "Rally Co-Driver
+  Pacenote Cues" (Freesound 833028), the disc-less default when no retail `audio.dat` co-driver exists (with a
+  retail install the default is byte-identical); with a plugin present it lists like an owned pack ("Built-in").
+  The style reads Descriptive-convention corners (hairpin, 1-5, the 90 as "two"), so id 1/10 says "two" and the
+  square clips ship unmapped; 6 and flat fall back to 5, plus/minus/acutes by their standard, cut is forbidden
+  (`dont_cut`), tightens-to keeps the warning, into/and variants ride as extra takes, `long`/`narrows`/keep/bump
+  modifiers and standalone and/into/onto stay silent, distances round to 40-200 in tens (`MAPPING.md`; counts over
+  1038 MyPacenotes sets and 171 retail/prepared `.dls`). Names by position and duration, unverified by ear; the
+  binary render path needs a DSH1 record no published recording carries, so the pack is heard through
+  `Player::offline` (Tanner 116 calls, Bareyo 139; `/tmp` WAVs, not kept).
 
 ## Countdown
 
