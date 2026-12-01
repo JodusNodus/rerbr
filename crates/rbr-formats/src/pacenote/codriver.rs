@@ -16,6 +16,9 @@
 //!
 //! A call without a sound file plays 1.02's sample of its name (`CoDriver.ini`, `Numbers.ini`). The definition files
 //! carry `;` comments after values and section names.
+//!
+//! Reads go through [`Files`]: the install's folder on disk ([`Disk`]), or the built-in pack's embedded data. Both
+//! share one tree-walk, matched ignoring case as the game matches its DOS paths.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -49,6 +52,71 @@ impl Calls {
     }
 }
 
+/// A Pacenote plugin folder's bytes: the install's folder on disk, or the built-in pack's embedded data. Paths are
+/// `/`- or `\`-separated, relative to the folder (`PaceNote.ini`, `sounds/steve/one_left.ogg`). Lookups through
+/// [`resolve`] match ignoring case; `read` and `children` themselves match exactly.
+pub trait Files {
+    /// The file's bytes, or `None` when `path` names no file.
+    fn read(&self, path: &str) -> Option<Vec<u8>>;
+    /// The folder's immediate children (file and folder names), or `None` when `dir` names no folder (`""` is the
+    /// plugin folder itself).
+    fn children(&self, dir: &str) -> Option<Vec<String>>;
+}
+
+/// The install's plugin folder on disk.
+pub struct Disk<'a> {
+    root: &'a Path,
+}
+
+impl<'a> Disk<'a> {
+    /// A [`Files`] reading under `root`.
+    pub fn new(root: &'a Path) -> Disk<'a> {
+        Disk { root }
+    }
+}
+
+impl Files for Disk<'_> {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.root.join(path)).ok()
+    }
+    fn children(&self, dir: &str) -> Option<Vec<String>> {
+        let mut out: Vec<String> = std::fs::read_dir(self.root.join(dir))
+            .ok()?
+            .filter_map(Result::ok)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        out.sort();
+        Some(out)
+    }
+}
+
+/// `path` (relative, `/`- or `\`-separated) resolved against `files`, matching ignoring case: the canonical
+/// `/`-separated path, or `None`. A folder resolves like a file; callers decide which they wanted.
+pub fn resolve(files: &impl Files, path: &str) -> Option<String> {
+    let mut current = String::new();
+    for part in path.split(['/', '\\']).filter(|p| !p.is_empty()) {
+        let found = files.children(&current)?.into_iter().find(|c| c.eq_ignore_ascii_case(part))?;
+        if !current.is_empty() {
+            current.push('/');
+        }
+        current.push_str(&found);
+    }
+    Some(current)
+}
+
+/// A definition file's sections, with the `;` comments after values cut off (`name` is only in errors).
+fn sections_of(bytes: &[u8], name: &str) -> Result<Vec<Section>, String> {
+    let mut sections = ini::parse(&String::from_utf8_lossy(bytes)).map_err(|e| format!("{name}: {e}"))?;
+    for section in &mut sections {
+        for (_, value) in &mut section.entries {
+            if let Some((kept, _)) = value.split_once(';') {
+                *value = kept.trim().to_owned();
+            }
+        }
+    }
+    Ok(sections)
+}
+
 /// `PaceNote.ini`'s settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -67,7 +135,18 @@ pub fn plugin_dir(root: &Path) -> Option<PathBuf> {
 
 /// `PaceNote.ini` of the plugin's folder `dir`.
 pub fn settings(dir: &Path) -> Settings {
-    let sections = read_ini(&dir.join("PaceNote.ini")).unwrap_or_default();
+    settings_in(&Disk::new(dir))
+}
+
+/// [`settings`] of the plugin folder `files` read.
+pub fn settings_in(files: &impl Files) -> Settings {
+    let sections = resolve(files, "PaceNote.ini")
+        .and_then(|path| files.read(&path))
+        .map(|bytes| sections_of(&bytes, "PaceNote.ini"))
+        .transpose()
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let get = |key: &str| sections.iter().find_map(|s| s.get(key)).map(|v| v.trim().to_owned());
     Settings {
         voice: get("sounds").filter(|v| !v.is_empty()),
@@ -80,32 +159,40 @@ pub fn settings(dir: &Path) -> Settings {
 /// folder (`PaceNote.ini`'s `language`, else the only folder under `language/`), the first text of a name kept.
 /// Empty without one.
 pub fn strings(dir: &Path) -> HashMap<String, String> {
-    fn files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
-        paths.sort();
-        for path in paths {
-            if path.is_dir() && depth < 6 {
-                files(&path, depth + 1, out);
-            } else if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("strings.ini")) {
+    strings_in(&Disk::new(dir))
+}
+
+/// [`strings`] of the plugin folder `files` read.
+pub fn strings_in(files: &impl Files) -> HashMap<String, String> {
+    fn collect(files: &impl Files, prefix: &str, depth: usize, out: &mut Vec<String>) {
+        let Some(children) = files.children(prefix) else { return };
+        for name in children {
+            let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            if files.children(&path).is_some() {
+                if depth < 6 {
+                    collect(files, &path, depth + 1, out);
+                }
+            } else if name.eq_ignore_ascii_case("strings.ini") {
                 out.push(path);
             }
         }
     }
-    let languages = dir.join("language");
-    let folder = settings(dir).language.and_then(|l| stage_files::in_dir(&languages, &l)).or_else(|| {
-        let mut dirs = std::fs::read_dir(&languages).ok()?.filter_map(Result::ok).filter(|e| e.path().is_dir());
+    let folder = settings_in(files).language.and_then(|l| resolve(files, &format!("language/{l}"))).or_else(|| {
+        let children = files.children("language")?;
+        let mut dirs = children.into_iter().filter(|n| files.children(&format!("language/{n}")).is_some());
         match (dirs.next(), dirs.next()) {
-            (Some(only), None) => Some(only.path()),
+            (Some(only), None) => Some(format!("language/{only}")),
             _ => None,
         }
     });
     let mut paths = Vec::new();
     if let Some(folder) = folder {
-        files(&folder, 0, &mut paths);
+        collect(files, &folder, 0, &mut paths);
     }
     let mut out = HashMap::new();
-    for section in paths.iter().filter_map(|p| read_ini(p).ok()).flatten() {
+    for section in
+        paths.iter().filter_map(|p| files.read(p)).filter_map(|bytes| sections_of(&bytes, "strings.ini").ok()).flatten()
+    {
         if section.name.trim().eq_ignore_ascii_case("STRINGS") {
             for (key, value) in &section.entries {
                 out.entry(key.trim().to_ascii_uppercase()).or_insert_with(|| value.trim().to_owned());
@@ -117,14 +204,19 @@ pub fn strings(dir: &Path) -> HashMap<String, String> {
 
 /// The voices under `sounds/`: the folders holding `.ogg` files, as paths from `sounds/` with `/`, sorted.
 pub fn voices(dir: &Path) -> Vec<String> {
-    fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+    voices_in(&Disk::new(dir))
+}
+
+/// [`voices`] of the plugin folder `files` read.
+pub fn voices_in(files: &impl Files) -> Vec<String> {
+    fn walk(files: &impl Files, prefix: &str, out: &mut Vec<String>) {
+        let dir = if prefix.is_empty() { "sounds".to_owned() } else { format!("sounds/{prefix}") };
+        let Some(children) = files.children(&dir) else { return };
         let mut has_ogg = false;
-        for entry in entries.filter_map(Result::ok) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let path = entry.path();
-            if path.is_dir() {
-                walk(&path, &if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") }, out);
+        for name in children {
+            let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            if files.children(&format!("sounds/{path}")).is_some() {
+                walk(files, &path, out);
             } else if name.to_ascii_lowercase().ends_with(".ogg") {
                 has_ogg = true;
             }
@@ -134,36 +226,50 @@ pub fn voices(dir: &Path) -> Vec<String> {
         }
     }
     let mut out = Vec::new();
-    if let Some(sounds) = stage_files::in_dir(dir, "sounds") {
-        walk(&sounds, "", &mut out);
-    }
+    walk(files, "", &mut out);
     out.sort();
     out
 }
 
 /// The voice `voice`'s folder (a path under `sounds/`, matched ignoring case).
 pub fn voice_dir(dir: &Path, voice: &str) -> Option<PathBuf> {
-    stage_files::in_dir(dir, &format!("sounds\\{voice}")).filter(|p| p.is_dir())
+    voice_dir_in(&Disk::new(dir), voice).map(|p| dir.join(p))
+}
+
+/// [`voice_dir`] of the plugin folder `files` read: the canonical `/`-separated path.
+pub fn voice_dir_in(files: &impl Files, voice: &str) -> Option<String> {
+    let path = resolve(files, &format!("sounds/{voice}"))?;
+    files.children(&path)?;
+    Some(path)
 }
 
 /// The styles: the `.ini` files of `config/pacenotes`, sorted.
 pub fn styles(dir: &Path) -> Vec<String> {
-    ini_names(&dir.join("config").join("pacenotes"))
+    styles_in(&Disk::new(dir))
+}
+
+/// [`styles`] of the plugin folder `files` read.
+pub fn styles_in(files: &impl Files) -> Vec<String> {
+    ini_names(files, "config/pacenotes")
 }
 
 /// The range sets: the `.ini` files of `config/ranges`, sorted.
 pub fn range_sets(dir: &Path) -> Vec<String> {
-    ini_names(&dir.join("config").join("ranges"))
+    range_sets_in(&Disk::new(dir))
 }
 
-fn ini_names(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|e| e.path().is_file())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n.to_ascii_lowercase().ends_with(".ini"))
+/// [`range_sets`] of the plugin folder `files` read.
+pub fn range_sets_in(files: &impl Files) -> Vec<String> {
+    ini_names(files, "config/ranges")
+}
+
+fn ini_names(files: &impl Files, dir: &str) -> Vec<String> {
+    let mut names: Vec<String> = files
+        .children(dir)
+        .map(|children| {
+            children
+                .into_iter()
+                .filter(|n| n.to_ascii_lowercase().ends_with(".ini") && files.read(&format!("{dir}/{n}")).is_some())
                 .collect()
         })
         .unwrap_or_default();
@@ -174,24 +280,29 @@ fn ini_names(dir: &Path) -> Vec<String> {
 /// The calls of style `style` and range set `ranges` (file names in `config/pacenotes` and `config/ranges`). A call
 /// defined twice keeps its first definition.
 pub fn load(dir: &Path, style: &str, ranges: &str) -> Result<Calls, String> {
+    load_in(&Disk::new(dir), style, ranges)
+}
+
+/// [`load`] of the plugin folder `files` read.
+pub fn load_in(files: &impl Files, style: &str, ranges: &str) -> Result<Calls, String> {
     let mut calls = Calls::default();
-    let config = dir.join("config");
-    let style_file = stage_files::in_dir(&config.join("pacenotes"), style)
-        .ok_or_else(|| format!("{}: no style {style}", config.join("pacenotes").display()))?;
-    read_tree(&style_file, &mut calls, 0)?;
-    let ranges_file = stage_files::in_dir(&config.join("ranges"), ranges)
-        .ok_or_else(|| format!("{}: no range set {ranges}", config.join("ranges").display()))?;
-    read_tree(&ranges_file, &mut calls, 0)?;
+    let style_file = resolve(files, &format!("config/pacenotes/{style}"))
+        .ok_or_else(|| format!("config/pacenotes: no style {style}"))?;
+    read_tree(files, &style_file, &mut calls, 0)?;
+    let ranges_file = resolve(files, &format!("config/ranges/{ranges}"))
+        .ok_or_else(|| format!("config/ranges: no range set {ranges}"))?;
+    read_tree(files, &ranges_file, &mut calls, 0)?;
     Ok(calls)
 }
 
 /// Reads one definition file and the files it names, depth first in file order.
-fn read_tree(path: &Path, calls: &mut Calls, depth: usize) -> Result<(), String> {
+fn read_tree(files: &impl Files, path: &str, calls: &mut Calls, depth: usize) -> Result<(), String> {
     if depth > 8 {
-        return Err(format!("{}: files nested too deep", path.display()));
+        return Err(format!("{path}: files nested too deep"));
     }
-    let sections = read_ini(path)?;
-    let here = path.parent().unwrap_or(Path::new("."));
+    let bytes = files.read(path).ok_or_else(|| format!("{path}: not found"))?;
+    let sections = sections_of(&bytes, path)?;
+    let here = path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
     for section in &sections {
         let (kind, name) = section.name.split_once("::").unwrap_or(("", section.name.as_str()));
         let name = name.trim();
@@ -199,9 +310,10 @@ fn read_tree(path: &Path, calls: &mut Calls, depth: usize) -> Result<(), String>
             "PACKAGE" | "CATEGORY" => {
                 for (key, value) in &section.entries {
                     if key.to_ascii_lowercase().starts_with("file") && !value.is_empty() {
-                        let file = stage_files::in_dir(here, value)
-                            .ok_or_else(|| format!("{}: [{}] {key}: no {value}", path.display(), section.name))?;
-                        read_tree(&file, calls, depth + 1)?;
+                        let next = if here.is_empty() { value.clone() } else { format!("{here}/{value}") };
+                        let file = resolve(files, &next)
+                            .ok_or_else(|| format!("{path}: [{}] {key}: no {value}", section.name))?;
+                        read_tree(files, &file, calls, depth + 1)?;
                     }
                 }
             }
@@ -242,20 +354,6 @@ fn call(name: &str, section: &Section) -> Call {
         .collect();
     let link = section.get("link").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
     Call { name: name.to_owned(), sounds, link }
-}
-
-/// A definition file's sections, with the `;` comments after values cut off.
-fn read_ini(path: &Path) -> Result<Vec<Section>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut sections = ini::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("{}: {e}", path.display()))?;
-    for section in &mut sections {
-        for (_, value) in &mut section.entries {
-            if let Some((kept, _)) = value.split_once(';') {
-                *value = kept.trim().to_owned();
-            }
-        }
-    }
-    Ok(sections)
 }
 
 #[cfg(test)]
@@ -332,5 +430,58 @@ mod tests {
         write(&dir, "PaceNote.ini", "[SETTINGS]\nlanguage=French\n");
         assert_eq!(super::strings(&dir)["LEFT"], "Gauche");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An in-memory plugin folder: the same tree-walk reads it, matched ignoring case.
+    struct Memory {
+        files: Vec<(&'static str, &'static str)>,
+    }
+
+    impl super::Files for Memory {
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            self.files.iter().find(|(p, _)| *p == path).map(|(_, b)| b.as_bytes().to_vec())
+        }
+        fn children(&self, dir: &str) -> Option<Vec<String>> {
+            let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+            let mut out: Vec<String> = self
+                .files
+                .iter()
+                .filter_map(|(p, _)| p.strip_prefix(&prefix))
+                .filter(|rest| !rest.is_empty())
+                .map(|rest| rest.split('/').next().unwrap().to_owned())
+                .collect();
+            out.sort();
+            out.dedup();
+            if out.is_empty() {
+                None
+            } else {
+                Some(out)
+            }
+        }
+    }
+
+    #[test]
+    fn an_embedded_folder_reads_like_a_disk_folder() {
+        let files = Memory {
+            files: vec![
+                ("PaceNote.ini", "[SETTINGS]\nsounds=Steve\nlanguage=english\n"),
+                ("config/pacenotes/Rbr.ini", "[PACKAGE::RBR]\nfile=packages\\calls.ini\n"),
+                ("config/pacenotes/packages/calls.ini", "[PACENOTE::ONE_LEFT]\nid=0\nSounds=1\nSnd0=one_left.ogg\n"),
+                ("config/ranges/Rbr.ini", "[RANGE::50]\nSounds=1\nSnd0=fifty.ogg\n"),
+                ("language/english/strings.ini", "[STRINGS]\nONE_LEFT=One left\n"),
+                ("sounds/steve/one_left.ogg", "OggS fake"),
+                ("sounds/steve/fifty.ogg", "OggS fake"),
+            ],
+        };
+        // Case folds like the game's DOS paths, at every level.
+        assert_eq!(super::resolve(&files, "CONFIG\\PACENOTES\\rbr.INI"), Some("config/pacenotes/Rbr.ini".into()));
+        assert_eq!(super::settings_in(&files).voice.as_deref(), Some("Steve"));
+        assert_eq!(super::voices_in(&files), ["steve"]);
+        assert_eq!(super::voice_dir_in(&files, "STEVE").as_deref(), Some("sounds/steve"));
+        assert_eq!(super::styles_in(&files), ["Rbr.ini"]);
+        assert_eq!(super::strings_in(&files)["ONE_LEFT"], "One left");
+        let calls = super::load_in(&files, "rbr.ini", "RBR.INI").unwrap();
+        assert!(calls.notes.contains_key(&0));
+        assert!(calls.ranges.contains_key(&50));
     }
 }
