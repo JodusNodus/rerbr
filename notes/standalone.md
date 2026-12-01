@@ -106,3 +106,78 @@ game-root check (`ngp_dll.rs:41`); BTB archives via untraced helpers (`scene.rs:
 - Launcher: `--list`, `--screenshot DIR` (offscreen), `--command` for (a) and (b), all traced.
 - Not run: the windowed live drive and replay video (Xvfb has no DRI3, so wgpu gets no presenting adapter; the run
   fails at adapter request after the car select); a rally-school lesson (hence no `ghosts.rbz`).
+
+## Disc-less run (phase 3a)
+
+A scratch game folder with no retail files at all (symlinks of read-only sources under `/tmp`): NGP 7.4.778's
+`physics.rbz` and `Plugins/NGP.dll`, RSF car 55 (Focus WRC 2006, pack `Ford_Focus_Mk_II_RS_WRC_2006_ngp6`, model
+`Cars/FORD_FOCUS_2006/focus06.sgc`, bank `Focus_Mk2_WRC`), BTB Bareyo (`RX_CONTENT/Tracks/Bareyo`, prepared as
+`track-1032_M` with `--btb 41`) and the AC import Akina (`AC_akina_uphill`, prepared as `track-1290447_M`).
+`RBR_DATA` (and `RBR_RSF`) point at it, `RERBR_HOME` at a scratch player folder, `RERBR_BASE` at a scratch folder holding
+temporary retail copies of the B files (deleted at the end); `RBR_PATCH` unset. Tools driven directly (`rbr-standalone
+--boot`, `viewer --screenshot`, `rbr-sound`); the launcher's disc-less mode is phase 5 and out of scope.
+
+How far it gets now: pad-tarmac boots (10 steps) and drives 60k steps; Bareyo 1032 boots (10 steps) and drives 60k
+steps with the autopilot; Akina 1290447 boots (10 steps); the viewer draws the dry and wet/heavy screenshots
+(`--at 10`, chase); `rbr-sound` renders 5 s on pad-tarmac (`--no-codriver`) with the FMOD bank (peak 0.648). The
+prepared `track-1032_M.*` (`lbs,dls,mat,trk,col`) are built from the same BTB sources, and the copied `fnc`/`ini`
+are byte-identical retail copies, so the stage files match a full install's prepare.
+
+The A list (tolerated, skipped with a log line, no error):
+
+- the retail car shader-file check is removed entirely (`rbr-render/src/car/mod.rs`, `car/files.rs`,
+  `bin/viewer/scene.rs`, `tests/car_data.rs`): drawing is our WGSL, the files were only validated. Full-install
+  screenshots are byte-identical; the trace loses only the 16 shader resolves.
+- `Misc/times.ini` (`rbr-standalone/src/stage.rs`): no reference times, `reference` is `None` (`times: no reference
+  times: ...`).
+- `Maps/Tracks.ini` (`rbr-render/src/particles/mod.rs:particle_file`): no particle file, no particles (silent when
+  no file; BTB tarmac takes none anyway).
+- `Root/Scripts.rbz` members (`rbr-standalone/src/handles.rs:objects_before_car`): no flip spectators when the
+  scripts are missing (silent); when the scripts resolve (patch) but the spectator models
+  (`SGS/mo_spectator_*.sgs`) do not, each script logs `flip spectators skipped: ...` and contributes nothing
+  (`interactive handles 0`). The viewer's characters and crew log `characters: not loaded: Scripts.rbz: not found`
+  and `crew: not loaded: ...` and draw without them.
+- `Textures/fence.dat`, `Textures/particles.dat`, `Textures/splashalpha.tga` and the `Maps/PS_*.ini` particle files:
+  fences draw without their cloth textures (per-texture `fences: no texture ...` when the stage has fence lines;
+  Bareyo's prepared `fnc` has no groups, so silent), particles are `None` (see `Tracks.ini`), the splash alpha is
+  `None` (`particles/mod.rs:Drawn::load` catches the error and draws nothing).
+- `Misc/track_w.ini` (`rbr-render/src/particles/weather.rs:TrackWeather::load`): the defaults (silent).
+- `PC_InputFilter.ini` (`rbr-standalone/src/live/start.rs:install_filter_ini`): the built-ins (silent).
+- `Cars/GhostCarSettings.ini` (`rbr-render/src/ghost.rs:Look::load`): the defaults (silent).
+- The HUD sprite bank (`Generic/PC_Generic_1280.bnk`, `rbr-render/src/stage_picture.rs:Pictures::sprite`): `None` with
+  one `stage pictures: ... not found` line (was per-sprite, now once); the HUD logs
+  `hud: no pace sprites in the menu bank: the notes are drawn as words` and draws text.
+- `Strings/bstrings.eng` (`rbr-formats/src/strings.rs:english`): callers already take `Option` (launcher pages) or
+  log and continue (viewer school reasons `school reasons unavailable`, pause/retire/school panels return without
+  strings); no change needed.
+- `Root/audio.dat` (`rbr-sound/src/data.rs:CarBank::load`): the retail voices are silent (`sound: no Root/audio.dat:
+  retail voices silent, FMOD and embedded sounds still play`); the bank keeps our embedded sounds (splashes,
+  wet road, grass, brush, branches, thuds, scrape, tarmac skid, glass) with default gains/distances and an empty
+  engine, the co-driver empty; the FMOD bank plays the engine. `SchoolBank` is untouched (disc-less has no school).
+- The car shadow texture and RBRHUD dials: already silent `None` (no gauges beside the car, the shadow falls back);
+  no change needed.
+
+The B list (needs authored data; temporary retail copies in scratch `RERBR_BASE`, deleted at the end; all hard
+errors when missing unless noted):
+
+- `Misc/prime.lsp` (`Root/misc.rbz` member, `rbr-standalone/src/boot/mod.rs:341,448-456`): the whole file parsed as
+  LSP (root group required), loaded as the first physics file; hard error (`Root/misc.rbz/Misc/prime.lsp: not
+  found`).
+- `Cars/Cars.ini` (`rbr-standalone/src/boot/mod.rs:332`): the whole file parsed, the slot-5 entry's `file_name`
+  (replaced by the pack's model via `Data::with_car`) locates the model; hard error (`Cars/Cars.ini: not found`).
+- `Misc/nice_w.ini` + `Misc/bad_w.ini` (`Root/misc.rbz` members, `rbr-gameplay/src/weather.rs:142-148`): the whole
+  files parsed as number lists; a BTB stage (`Season::of_btb`, sky 41) uses only the rows of map 41, but all rows
+  are read; hard error (`misc.rbz/Misc/nice_w.ini: not found`).
+- `Maps/track-41_M.fnc` + `.ini` (`rbr-btb/src/stage.rs:28,61-63`): copied verbatim into every prepared BTB stage;
+  hard error (`Maps\track-41_M.fnc: not found`).
+- `Maps/TrackSettings.ini` (`rbr-render/src/atmosphere.rs:Atmosphere::load`): soft, the defaults when the file or
+  the sky section (e.g. `41M_crisp_clear`) is missing (`atmosphere: TrackSettings.ini section none (defaults)`);
+  authored map-41 sky sections still needed for correct light/haze.
+- `Misc/ai/ai.ini` + `aidrv.ini` (`Root/misc.rbz` members, `rbr-season/src/ai/mod.rs:26-33`): hard error when a
+  championship loads them (`misc.rbz/Misc/ai/ai.ini: not found`); not read by a quick-race boot.
+
+Still missing for a full disc-less drive: authored replacements for every B file (prime.lsp load list, Cars.ini
+slots, map-41 weather rows, the BTB template fnc/ini, map-41 sky sections, the AI tables); the launcher's disc-less
+mode (phase 5); a `rbr-sound --stage` BTB path that passes `--btb`/`--surface` (it currently treats an override
+stage number as retail, so BTB sound renders only via pad stages); fewer than one line per missing flip script
+(the skip logs once per script, five lines at boot with the patch's scripts).
