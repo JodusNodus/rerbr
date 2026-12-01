@@ -29,7 +29,7 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | 4a | Engine sound synthesised from each car's data (cylinders, revs, turbo; `rbr-engine`): research and an offline prototype on 2-3 cars, compared by ear and spectrum with their FMOD banks, then the live mixer. Fixes the 37 RSF cars without a bank (14 installed here) | planned |
 | 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | planned |
 | 4c | The rest of `audio.dat` disc-less: wind, ambience, effects | planned |
-| 5a | Co-driver: the SentientMattress pack as a Pacenote-format pack (`base/Plugins/Pacenote` + `MAPPING.md`); RBR calls outside its vocabulary mapped to the nearest or skipped; disc-less default, retail default byte-identical | done |
+| 5a | Co-driver: the SentientMattress pack as a normal Pacenote-format pack (`rbr-sound/sounds/codriver/` + `MAPPING.md`), zipped into the launcher and installed like a download on first run; outside-vocabulary calls skipped, default for everyone unless a pack is chosen | done |
 | 5b | Co-driver, one complete voice: RBR CoPilot's MIT vocabulary (about 3000 call IDs) as the script; text-to-speech with a shippable voice or a contributed CC0 recording. No mixing voices | planned |
 | 6a | Volumetric fog: a froxel volume with the height fog, a lingering dust trail, sun shafts; `--enhance volumetrics` | running (`render/volumetric-fog`) |
 | 6b | GPU particles in compute (emit, simulate, sort, draw; depth-buffer collision); the wheel spray moves onto it; `PS_*`, `particletextures.ini`, `particles.dat` retired | planned |

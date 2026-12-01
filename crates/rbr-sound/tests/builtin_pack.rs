@@ -1,5 +1,5 @@
-//! The built-in co-driver pack (`base/Plugins/Pacenote`): it loads, its preview
-//! ladder and distances are complete, and it fires on a retail stage and a
+//! The built-in co-driver pack's sources (`sounds/codriver/`): they load, their preview
+//! ladder and distances are complete, and they fire on a retail stage and a
 //! BTB stage's notes. Needs no game data for the load; the drives run only
 //! with `RBR_DATA` (retail Tanner) and `RBR_RSF` (BTB Bareyo) set.
 
@@ -10,9 +10,9 @@ use rbr_formats::pacenote::notes::Note;
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::voice::{Command, Speech};
 
-/// The shipped pack's folder (the repo's `base/`, two up from this crate).
+/// The pack's sources: what `build.rs` zips into the launcher.
 fn pack_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../base/Plugins/Pacenote")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("sounds/codriver")
 }
 
 fn choice(notes: Option<PathBuf>) -> Choice {

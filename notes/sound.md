@@ -316,16 +316,31 @@ pack layout in `rbr_formats::pacenote`.
   and range rows when the sets say the same (data observation, not in code).
 - Owned copies: Janne V3 with Tanner LuppisV3 loads 1,154 samples without a game install configured; a 40 s constant-speed
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
-- Built-in CC BY pack (2026-12-01, `base/Plugins/Pacenote`, user decision): SentientMattress's "Rally Co-Driver
-  Pacenote Cues" (Freesound 833028), the disc-less default when no retail `audio.dat` co-driver exists (with a
-  retail install the default is byte-identical); with a plugin present it lists like an owned pack ("Built-in").
+- Built-in CC BY pack (2026-12-01, user decision): SentientMattress's "Rally Co-Driver Pacenote Cues"
+  (Freesound 833028), a normal pack in the format `custom_codriver` reads. Its sources sit in
+  `rbr-sound/sounds/codriver/` (with `MAPPING.md`); the launcher's `build.rs` zips them (stored) into the binary
+  and `codriver_packs::builtin` installs the zip through the normal import path on first run, once (a deletion
+  stays deleted, reinstall from the packs page). It is the default for everyone unless a pack is explicitly
+  chosen (a saved `codriver_pack`, `codriver_voice`, non-default `codriver_style`, or the co-driver switched
+  off); a saved retail choice drives the install's plugin exactly as today's default (render byte-identical).
   The style reads Descriptive-convention corners (hairpin, 1-5, the 90 as "two"), so id 1/10 says "two" and the
   square clips ship unmapped; 6 and flat fall back to 5, plus/minus/acutes by their standard, cut is forbidden
   (`dont_cut`), tightens-to keeps the warning, into/and variants ride as extra takes, `long`/`narrows`/keep/bump
-  modifiers and standalone and/into/onto stay silent, distances round to 40-200 in tens (`MAPPING.md`; counts over
-  1038 MyPacenotes sets and 171 retail/prepared `.dls`). Names by position and duration, unverified by ear; the
-  binary render path needs a DSH1 record no published recording carries, so the pack is heard through
-  `Player::offline` (Tanner 116 calls, Bareyo 139; `/tmp` WAVs, not kept).
+  modifiers and standalone and/into/onto stay silent, distances round to 40-200 in tens. Static coverage over
+  1283 local stage files (171 retail `.dls`, BTB tracks, RSF MyPacenotes; 149079 notes): 122637 spoken (82%),
+  0 legacy, 26442 silent (18%; retail 278 of 5228, BTB 2308 of 16266, MyPacenotes 23856 of 127585); 18648 notes
+  carry a modifier the pack never voices (LONG 6984, DONTCUT 3168, TIGHTENS 3178, CUT 1659, NARROWS 1633, WIDEOUT
+  750, MAYBE 681, TIGHTENSBAD 595), nearly all on corners the pack still says. Silent non-modifier ids: the
+  1.02 words the pack has no clip for (TWISTY 12, NARROWS 14, WIDEOUT 15, FORD 17, BUMP 19, BRIDGE 27, GOSTRAIGHT
+  28, KEEPRIGHT 29, KEEPLEFT 30, KEEPMIDDLE 31), LONG-as-a-note 0xffc, the EMPTY_CALL silence marker 0xfeb, and
+  Luppis's extended BTB ids (264, 2025, 2103, 2185, 250, ...); worst files are Luppis BTB sets (Sorica 170,
+  Ouninpohja II BTB 156). Names by position and duration, unverified by ear; the binary render path needs a
+  DSH1 record no published recording carries, so the pack is heard through `Player::offline` (Tanner 116 calls,
+  Bareyo 139; `/tmp` WAVs, not kept).
+- With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes
+  through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
+  `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail
+  bank. The viewer HUD follows the pack's fired calls without an audio device (`use_custom_hud`).
 
 ## Countdown
 

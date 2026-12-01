@@ -1807,7 +1807,7 @@ mod tests {
     /// The installed voice and Tanner notes reach the viewer; choosing the original voice or disabling calls
     /// removes the mod without changing the stepping process's arguments.
     #[test]
-    fn the_installed_codriver_reaches_the_viewer_on_tanner() {
+    fn the_builtin_codriver_is_the_default_on_tanner() {
         let (Some(data), Some(patch), Some(ngp), Some(rsf)) =
             (env_path("RBR_DATA"), env_path("RBR_PATCH"), env_path("RBR_NGP_PHYSICS"), env_path("RBR_RSF"))
         else {
@@ -1821,13 +1821,25 @@ mod tests {
             Settings { map: Some(54), ngp_physics: Some(ngp.to_string_lossy().into_owned()), ..Settings::default() };
         let mut form = load(&start, settings).unwrap();
         form.read_only = true;
+        // Fresh settings: the built-in pack installs and drives, retail install or not.
+        assert_eq!(form.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
+        let installed = here.join(crate::codriver_packs::VOICES_DIR).join(crate::codriver_packs::BUILTIN_PACK);
+        assert!(installed.join("PaceNote.ini").is_file());
         let defaults = launch(&mut form);
-        assert_eq!(value(&defaults, "--codriver-mod"), Some(mods.dir.display().to_string()));
-        assert_eq!(value(&defaults, "--codriver-voice"), Some(voice.clone()));
+        assert_eq!(value(&defaults, "--codriver-mod"), Some(installed.display().to_string()));
+        assert_eq!(value(&defaults, "--codriver-voice"), Some("sentient-mattress".to_owned()));
         // The notes are picked by themselves: the set covering the most stages (LuppisV3 in an RSF install).
         let notes = form.resolve_notes(&["Tanner"]);
         assert_eq!(value(&defaults, "--pacenotes"), notes.map(|p| p.file.display().to_string()));
         let stepping = defaults[defaults.iter().position(|a| a == "--live").unwrap()..].to_vec();
+
+        // An explicitly chosen retail voice drives the install's plugin, as today's default did.
+        form.codriver_pack = None;
+        form.codriver_voice = Some(voice.clone());
+        form.reselect_codriver();
+        let retail = launch(&mut form);
+        assert_eq!(value(&retail, "--codriver-mod"), Some(mods.dir.display().to_string()));
+        assert_eq!(value(&retail, "--codriver-voice"), Some(voice.clone()));
 
         form.codriver_voice = Some(voice.clone());
         form.codriver_style = "Numeric.ini".into();
