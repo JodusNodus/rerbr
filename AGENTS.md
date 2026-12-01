@@ -39,6 +39,7 @@ same paths.
 | Cameras, HUD, launcher | `notes/cameras-hud-launcher.md` |
 | Steering input (ours): sticks and keys, the steering filter's additions | `notes/steering-input.md` |
 | Standalone install-file audit (ours) | `notes/standalone.md` |
+| Standalone and modern systems plan: phases, decisions, state | `notes/standalone-plan.md` |
 | Harness, recordings, masks | `notes/verification.md`, `harness/README.md` |
 | Third-party references and licences | `notes/references/README.md` |
 

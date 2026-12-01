@@ -1,0 +1,53 @@
+# Standalone and modern systems: plan
+
+Goal (user, 2026-12-01): a player needs only ReRBR, their NGP 7.4.778 download, community car packs and community or
+imported stages; no retail disc. Measured dependencies and the base layer: [standalone.md](standalone.md).
+
+Rule: the 1.02 behaviour stays wherever it decides results (physics, timing, damage, the weather's grip rows, gameplay
+rules). Presentation tied to old assets is replaced by systems driven by the simulation, not recreated.
+
+## Decisions (user, 2026-12-01)
+
+- Small functional game data (config and number tables, name lists, weather rows, ini settings) may be committed as
+  generated tables, with a generator script and a test against the retail file. Assets (textures, sprites, models,
+  animations, sounds, speech, binaries) may not.
+- `prime.lsp`'s object list is such a table.
+- Disc-less, the game folder is ReRBR's own player folder (the one holding added stages); its layout is ours.
+- Disc-less, there is no rally school.
+- Particles move to a modern system in steps; the 1.02 throwers and `particles.dat` go with the GPU particles.
+- The disc-less default co-driver is SentientMattress's "Rally Co-Driver Pacenote Cues" (Freesound 833028, CC BY 4.0,
+  credited; not to be used to train or clone a voice).
+
+## Phases
+
+| | Work | State |
+| --- | --- | --- |
+| 1 | Audit: `RBR_DATA_TRACE`, inventory, bypass list | done |
+| 2 | Base layer: `base/`, `Data::member`, bypasses routed, packaging | done |
+| 3a | Disc-less run: optional files skipped when absent, shader-file check removed, `prime.lsp` table, field-level list of what remains | running (`standalone/discless-boot`) |
+| 3b | Generated tables: `Cars.ini`, `nice_w`/`bad_w.ini`, `track_w.ini`, `times.ini`, `track-41_M.fnc`/`.ini`, `ai.ini`/`aidrv.ini`, `bstrings.eng`; `TrackSettings.ini` map 41 sky and `PS_*`/`particletextures.ini` only until 6b/6e retire them | next |
+| 4a | Engine sound synthesised from each car's data (cylinders, revs, turbo; `rbr-engine`): research and an offline prototype on 2-3 cars, compared by ear and spectrum with their FMOD banks, then the live mixer. Fixes the 37 RSF cars without a bank (14 installed here) | planned |
+| 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | planned |
+| 4c | The rest of `audio.dat` disc-less: wind, ambience, effects | planned |
+| 5a | Co-driver: the SentientMattress pack as a Pacenote-format pack; RBR calls outside its vocabulary mapped to the nearest or skipped | next |
+| 5b | Co-driver, one complete voice: RBR CoPilot's MIT vocabulary (about 3000 call IDs) as the script; text-to-speech with a shippable voice or a contributed CC0 recording. No mixing voices | planned |
+| 6a | Volumetric fog: a froxel volume with the height fog, a lingering dust trail, sun shafts; `--enhance volumetrics` | running (`render/volumetric-fog`) |
+| 6b | GPU particles in compute (emit, simulate, sort, draw; depth-buffer collision); the wheel spray moves onto it; `PS_*`, `particletextures.ini`, `particles.dat` retired | planned |
+| 6c | Six-way lit puffs from our own offline bake, motion-vector flipbooks, drawn at half resolution | planned |
+| 6d | Wind field (base wind, noise, local vortices) and terrain following for dust | planned |
+| 6e | Physical sky and lighting from time of day, the stage's location and the weather's cover, fog and rain, in place of the per-map `TrackSettings.ini` sky sections | planned |
+| 6f | Small: pace-note symbols as vector icons, the car's blob shadow dropped, fence textures made in code | planned |
+| 6g | Disc-less without spectators, flip marshals or the rescue helicopter (no models of our own) | with 3a |
+| 7 | Launcher disc-less mode (the player folder as the game folder, NGP only) and a full disc-less drive in CI | planned |
+
+Order: 3a, then 3b and 5a side by side; 4a's research alongside; 6a to 6d in sequence, 6e after 6a.
+
+## References
+
+- Froxel volumes: Wronski (AC4, SIGGRAPH 2014); Hillaire, "Physically Based and Unified Volumetric Rendering in
+  Frostbite" (SIGGRAPH 2015); Kovalovs, "Volumetric Effects of The Last of Us Part II" (SIGGRAPH 2020).
+- GPU particles: Thomas, "Compute-Based GPU Particle Systems" (GDC 2014). Wind: Rockenbeck, "Blowing from the West"
+  (GDC 2021). Six-way lighting: Unity VFX Graph docs. Half-resolution particles: Cantlay, GPU Gems 3 ch. 23.
+- Engine sound: Baldan et al., "Physically informed car engine sound synthesis" (SIVE 2015); engine-sim (MIT).
+- Co-driver: freesound.org/people/SentientMattress/sounds/833028 (CC BY 4.0); github.com/HighPriest/RBR_copilot_base
+  (MIT, vocabulary only).
