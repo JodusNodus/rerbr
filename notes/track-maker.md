@@ -532,6 +532,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `SLOPE_SINK` 1.0 of the radius and low cover (`SLOPE_LOW`, < 1.5 m) narrows (flat card bases stacked into terraces). Bumps:
   `SHRUB_VERSION` 15, `TS_COMPOSE` 12. `Models::load` skips `add_shrubs` when the manifest names every class (an empty list meant
   all, and the default boxes drew beside the manifest's).
+- The pale grey-green "foam" bush was the tree set's `hedge` entry Hazel (autumn)_74 (grade [0.3275 0.3275 0.2233], sat 0.45: grey, nothing
+  green or brown in it); grade [0.30 0.27 0.13], sat 0.6 reads olive-brown at the same luma (tan [0.34 0.29 0.14] read yellow, [0.26 0.22 0.11] too dark).
 - Shrub meshes (`--near-mesh`): within `SHRUB_BAND` 15 m of the edge, the plant's light mesh (`Method::SHRUB`, stems ≤ 400,
   foliage ≤ 1200 triangles, `<bush key>.shrubmesh`) to `SHRUB_MESH_RANGE` 60 m. Neat boxes and hedge side cards stay cards.
 - Hedge rows (`--hedge-sections DIR`, `hedgeset::rows`): hedge shrubs (not fill or cover, ≥ 1 m; trimmed from 0.5 m) chain at
