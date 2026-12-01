@@ -10,6 +10,12 @@ member, found/missing); unset it costs one environment lookup and changes nothin
 file. Bypass reads (`data.install().join(...)`, direct `cars::resolve`, index-based archive reads) are listed
 statically; the two that fired were confirmed by log lines.
 
+## Decisions (2026-12-01)
+
+- A disc-less setup has no rally school: the school stays available only with a retail install.
+- In a disc-less setup, the game folder is ReRBR's own player folder, the one that already holds added stages and
+  other content. Its layout is ours to define.
+
 ## Standalone data layer (phase 2: plumbing, no replacement content)
 
 `base/` at the repository root holds only files we author, never game files; paths mirror the game's DOS paths and
