@@ -570,21 +570,30 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("fit") => false,
         Some(other) => return Err(format!("--road-line: paved or fit, not {other}")),
     };
-    let line = match picc_road.as_ref().filter(|_| on_strip) {
+    // The start and finish are the fit's arcs `from - lo` and `to - lo`; on the line through the strip's middle (shorter
+    // where the fit snaked) they stay where the fit had them.
+    let (line, start, finish) = match picc_road.as_ref().filter(|_| on_strip) {
         Some((cloud, canopy, photo, edges, _)) => {
             let (strips, used) =
                 crate::roadfit::strips_picc_primary(&line, cloud, canopy.as_ref(), Some(photo), None, edges);
             let centred = crate::centre::line(&line, &strips, &crate::roadfit::picc_coverage(&line, edges));
+            let onto = |s: f64| {
+                let p = line.sample(s).0;
+                rbr_btb_writer::road::project(&centred, [p[0], p[1], 0.]).0
+            };
+            let (start, finish) = (onto(from - lo), onto(to - lo));
             say!(
-                "road line on the paved strip's middle: {} of {} stations surveyed; {:.1} m long (fit {:.1} m)",
+                "road line on the paved strip's middle: {} of {} stations surveyed; {:.1} m long (fit {:.1} m); start {:.1}, finish {:.1} m",
                 used.picc_pairs,
                 used.stations,
                 centred.length(),
-                line.length()
+                line.length(),
+                start,
+                finish
             );
-            centred
+            (centred, start, finish)
         }
-        None => line,
+        None => (line, from - lo, to - lo),
     };
     // The hand lists' distances are route metres (read off the video); the build places them as arcs of the fitted line,
     // which cuts bends and falls short of the route (tens of metres late in the stage): the fitted arc under each route point.
@@ -1054,11 +1063,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let bare: Vec<(f64, f64)> = list
             .split(',')
             .filter_map(|r| r.split_once('-').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?))))
+            .map(|(x, y)| (to_arc(x), to_arc(y)))
             .collect();
         let before = placements.len();
         placements.retain(|t| {
             let limit = if t.kind == trees::Kind::Shrub { 0.05 } else { 0.8 };
-            rock.at(t.e, t.n).is_none_or(|(s, w)| w < limit || !bare.iter().any(|&(x, y)| (x..=y).contains(&(lo + s))))
+            rock.at(t.e, t.n).is_none_or(|(s, w)| w < limit || !bare.iter().any(|&(x, y)| (x..=y).contains(&s)))
         });
         say!("rock faces: {} shrubs and trees on the bare faces dropped", before - placements.len());
     }
@@ -1109,8 +1119,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         None => None,
     };
     // The hand lists' ranges on this cut (`input.start`): the build reads them as arcs from its start.
-    let list_origin = from - lo;
-    let s_offset = s_lo.map(|s| s + (from - lo - 50.).max(0.));
+    let list_origin = start;
+    let s_offset = s_lo.map(|s| s + (start - 50.).max(0.));
     let mut gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
     let props_input = match a.props.as_deref() {
         None | Some("off") => None,
@@ -1208,8 +1218,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let input = Input {
         line,
         paved,
-        start: from - lo,
-        finish: to - lo,
+        start,
+        finish,
         ground: &ground,
         bridges: &bridges,
         bare: Some(&bare),
