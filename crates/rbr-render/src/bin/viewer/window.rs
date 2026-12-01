@@ -517,6 +517,12 @@ impl ApplicationHandler for App {
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         let _events = perf_log::span("window events");
+        if let DeviceEvent::MouseMotion { delta: (dx, dy) } = &event {
+            // The edit mode's middle-mouse navigation takes the motion first.
+            if self.edit_motion(*dx, *dy) {
+                return;
+            }
+        }
         if let (true, DeviceEvent::MouseMotion { delta: (dx, dy) }) = (self.looking, &event) {
             let (yaw, pitch) = (
                 *dx as f32 * LOOK_SENSITIVITY,

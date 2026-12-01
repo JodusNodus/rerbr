@@ -163,7 +163,13 @@ impl App {
         let demo_ride = demo.as_ref().map(|(_, ride)| *ride);
         let running = &mut self.running;
         let speed = WALK_SPEED * if self.held.contains(&KeyCode::ShiftLeft) { FAST_FACTOR } else { 1.0 };
-        let movement = movement(&self.held);
+        // The editor's WASD moves only in fly/walk navigation (Shift+Backquote): orbiting, panning
+        // and zooming need no keys.
+        let movement = if self.edit.as_ref().is_some_and(|edit| !edit.fly_mode()) {
+            rbr_render::camera::Movement::default()
+        } else {
+            movement(&self.held)
+        };
         let (width, height) = (running.config.width, running.config.height);
         // One screen's size: the window's, or a third of it holding the three views.
         let screen = triple::screen((width, height), running.spanned());
@@ -320,7 +326,9 @@ impl App {
                 sound.events(events);
             }
         }
-        let fov = self.fov;
+        // The Numpad 5 orthographic switch is a long lens standing in for true ortho (the top
+        // orthographic view is the map mode on numpad 7).
+        let fov = if self.edit.as_ref().is_some_and(|edit| edit.ortho()) { 0.12 } else { self.fov };
         // The school demo: the player's car at the replay's pose, the player's camera replaced.
         let demo_pose = demo.as_ref().map(|(car, ride)| (car, *ride));
         let car_lens = car_lens(&self.scene, self.shown, demo_pose, self.look, fov);
