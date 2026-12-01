@@ -1748,7 +1748,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             cover: &cover,
             wear: look.map_or(0., |(l, _)| l.surface.wear),
             hand: look.map_or_else(Vec::new, |(l, _)| {
-                l.sections
+                let mut hand: Vec<(f64, f64, u32)> = l
+                    .sections
                     .iter()
                     .filter_map(|s| {
                         let id = match s.grip? {
@@ -1757,9 +1758,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             look::GripKind::Damp => crate::grip::DAMP,
                             look::GripKind::Dirty => crate::grip::DIRTY,
                         };
-                        Some((to_arc(s.from), to_arc(s.to), id))
+                        Some((to_arc(s.runs[look::GRIP].0), to_arc(s.runs[look::GRIP].1), id))
                     })
-                    .collect()
+                    .collect();
+                hand.dedup();
+                hand
             }),
         };
         let mut tally = std::collections::BTreeMap::<u32, (usize, f64)>::new();

@@ -51,7 +51,15 @@ pub struct Section {
     pub dirt: Option<Dirt>,
     /// A hand-set grip surface over the paved strip.
     pub grip: Option<GripKind>,
+    /// The run each hand-set value belongs to (tint, dirt, grip): this section with the touching ones of the same value,
+    /// as `(from, to)`. Ramps are measured to a run's ends, not to a section's.
+    pub runs: [(f64, f64); 3],
 }
+
+/// Indices in [`Section::runs`].
+pub const TINT: usize = 0;
+pub const DIRT: usize = 1;
+pub const GRIP: usize = 2;
 
 /// Metres over which a hand-set section's tint, dirt and grip fade in and out at its ends.
 pub const RAMP: f64 = 10.;
@@ -80,9 +88,19 @@ pub enum GripKind {
 }
 
 impl Section {
-    /// How far into the hand-set section `route` is: 0 at its ends, 1 from [`RAMP`] metres in.
-    pub fn ramp(&self, route: f64) -> f64 {
-        ((route - self.from).min(self.to - route) / RAMP).clamp(0., 1.)
+    /// How far into the hand-set run `what` ([`TINT`], [`DIRT`], [`GRIP`]) `route` is: 0 at its ends, 1 from [`RAMP`] metres in.
+    pub fn ramp(&self, route: f64, what: usize) -> f64 {
+        let (from, to) = self.runs[what];
+        ((route - from).min(to - route) / RAMP).clamp(0., 1.)
+    }
+
+    /// Whether hand-set value `what` is the same on both sections.
+    fn same(&self, other: &Section, what: usize) -> bool {
+        match what {
+            TINT => self.tint == other.tint,
+            DIRT => self.dirt.map(|d| (d.kind, d.side)) == other.dirt.map(|d| (d.kind, d.side)),
+            _ => self.grip == other.grip,
+        }
     }
 }
 
@@ -251,7 +269,26 @@ impl Look {
                     Some("dirty") => Some(GripKind::Dirty),
                     other => return Err(format!("grip clean, edge, damp or dirty, not {other:?}")),
                 },
+                runs: [(from, to); 3],
             });
+        }
+        // Touching sections of one hand-set value are one run.
+        for what in [TINT, DIRT, GRIP] {
+            let all = look.sections.clone();
+            for (i, s) in look.sections.iter_mut().enumerate() {
+                let (mut a, mut b) = (s.from, s.to);
+                loop {
+                    let next = all.iter().enumerate().find(|(j, o)| {
+                        *j != i && o.same(&all[i], what) && ((o.to == a && o.from < a) || (o.from == b && o.to > b))
+                    });
+                    match next {
+                        Some((_, o)) if o.to == a => a = o.from,
+                        Some((_, o)) => b = o.to,
+                        None => break,
+                    }
+                }
+                s.runs[what] = (a, b);
+            }
         }
         for t in look.sections.iter().filter_map(|s| s.tint) {
             for k in [quantised(t.map(|c| 1. + (c - 1.) * 0.5)), t] {
@@ -317,7 +354,7 @@ impl Look {
         // A hand-set tint takes a texture of its own: the full tint from [`RAMP`] metres in, half of it before.
         let tint = section
             .and_then(|s| {
-                let r = s.ramp(route);
+                let r = s.ramp(route, TINT);
                 let t = s.tint?;
                 (r >= 0.25).then(|| if r < 0.75 { quantised(t.map(|c| 1. + (c - 1.) * 0.5)) } else { t })
             })
@@ -342,7 +379,7 @@ impl Look {
             for i in 0..=n {
                 let route = s.from + (i as f64 + 0.5) * DIRT_STEP;
                 let arc = to_arc(route);
-                let r = s.ramp(route);
+                let r = s.ramp(route, DIRT);
                 if route >= s.to || r <= 0.1 || !(0. ..=length).contains(&arc) {
                     continue;
                 }
@@ -705,6 +742,26 @@ mod tests {
         assert!(dirt.len() >= 20 && dirt.iter().all(|m| m.side == -1. && m.cover.is_some()));
         assert!(dirt[0].cover.unwrap().1 < dirt[5].cover.unwrap().1);
         assert!(Look::parse(r#"{ "sections": [{ "from": 0, "to": 5, "grip": "icy" }] }"#).is_err());
+    }
+
+    #[test]
+    fn touching_sections_of_one_value_ramp_only_at_the_ends_of_the_run() {
+        let text = r#"{ "sections": [
+            { "from": 100, "to": 200, "tint": [1.2, 1.1, 1.0], "dirt": { "kind": "mud", "amount": 0.6 }, "grip": "dirty" },
+            { "from": 200, "to": 300, "tint": [1.2, 1.1, 1.0], "dirt": { "kind": "mud", "amount": 0.6 }, "grip": "dirty" },
+            { "from": 300, "to": 400, "tint": [1.0, 1.0, 1.0], "grip": "damp" }] }"#;
+        let look = Look::parse(text).unwrap();
+        assert_eq!(look.sections[0].runs, [(100., 300.), (100., 300.), (100., 300.)]);
+        assert_eq!(look.sections[1].runs[TINT], (100., 300.));
+        // No dip at the shared boundary, and still a ramp at the run's end.
+        let tint = |r: f64| look.tint_of(look.variant(r));
+        assert_eq!(tint(199.), tint(201.));
+        assert_eq!(tint(199.), tint(150.));
+        assert_ne!(tint(299.), tint(250.));
+        let dirt = look.hand_dirt(&|r| r, 1000.);
+        assert!(dirt.iter().filter(|m| (190. ..210.).contains(&m.arc)).all(|m| m.cover.unwrap().1 > 0.59));
+        // A different value after the run starts another.
+        assert_eq!(look.sections[2].runs[GRIP], (300., 400.));
     }
 
     #[test]
