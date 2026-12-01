@@ -564,8 +564,8 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   old file's `curved = on` loads as Single + Curved; `screen_diagonal` (34 in, 24-65), `screen_radius` (1800 mm,
   800-4000), `screen_distance` (70 cm, 30-200); curved adds `viewer --curved D,R,DIST`. `screen_aspect` (unset: Auto,
   the default, from the monitor's pixels when fullscreen and known, else the window, 16:9 before known; the combo
-  shows what Auto resolved to) or one of 16:9, 16:10, 21:9, 24:10, 32:9, 32:10, 5:4, 4:3, applying to whichever setup
-  is active; it replaces the pixel aspect in the field-of-view math when not Auto, and a curved panel or triple
+  shows what Auto resolved to) or one of 16:9, 16:10, 21:9 (stored 43:18, the 3440x1440 panel's), 24:10, 32:9,
+  32:10, 5:4, 4:3, applying to whichever setup is active; it replaces the pixel aspect in the field-of-view math when not Auto, and a curved panel or triple
   screens pass `viewer --screen-aspect W:H` (the flag itself lands from the other worker). `screen_units` (cm, or
   in; always stored in cm). Common screens fill size, aspect and curve (12 generic presets, Triple only the flat
   16:9 ones in its range; else Custom). Curve radius quick picks 1000/1500/1800/2300/3800R beside the slider. The

@@ -82,8 +82,9 @@ impl ScreenUnits {
     }
 }
 
-/// The aspect ratios offered besides Auto (the default): 21:9 is the 3440x1440 panel's (43:18), 24:10 the 38" one's.
-pub const ASPECTS: [(u32, u32); 8] = [(16, 9), (16, 10), (21, 9), (24, 10), (32, 9), (32, 10), (5, 4), (4, 3)];
+/// The aspect ratios offered besides Auto (the default): 21:9 is the 3440x1440 panel's 43:18 (shown as 21:9), 24:10
+/// the 38" one's.
+pub const ASPECTS: [(u32, u32); 8] = [(16, 9), (16, 10), (43, 18), (24, 10), (32, 9), (32, 10), (5, 4), (4, 3)];
 
 /// Parses the `screen_aspect` key's `W:H`.
 pub fn parse_aspect(text: &str) -> Option<(u32, u32)> {
@@ -92,17 +93,16 @@ pub fn parse_aspect(text: &str) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
-/// An aspect's `W:H` word.
+/// An aspect's `W:H` as shown: 43:18 as the 21:9 it is sold as.
 pub fn aspect_text((w, h): (u32, u32)) -> String {
-    format!("{w}:{h}")
+    match (w, h) {
+        (43, 18) => "21:9".to_owned(),
+        _ => format!("{w}:{h}"),
+    }
 }
 
-/// The float each offered aspect matches: 21:9 covers the 43:18 panels sold as 21:9 (3440x1440).
-fn aspect_value(aspect: (u32, u32)) -> f32 {
-    match aspect {
-        (21, 9) => 43.0 / 18.0,
-        (w, h) => w as f32 / h as f32,
-    }
+fn aspect_value((w, h): (u32, u32)) -> f32 {
+    w as f32 / h as f32
 }
 
 /// The nearest offered aspect to `aspect`: what Auto resolves to.
@@ -152,9 +152,9 @@ pub const PRESETS: [ScreenPreset; 12] = [
     ScreenPreset { label: "24\" 16:9 flat", diagonal: 24.0, aspect: (16, 9), radius: None },
     ScreenPreset { label: "27\" 16:9 flat", diagonal: 27.0, aspect: (16, 9), radius: None },
     ScreenPreset { label: "32\" 16:9 1000R", diagonal: 32.0, aspect: (16, 9), radius: Some(1000.0) },
-    ScreenPreset { label: "34\" 21:9 1800R", diagonal: 34.0, aspect: (21, 9), radius: Some(1800.0) },
+    ScreenPreset { label: "34\" 21:9 1800R", diagonal: 34.0, aspect: (43, 18), radius: Some(1800.0) },
     ScreenPreset { label: "38\" 24:10 2300R", diagonal: 38.0, aspect: (24, 10), radius: Some(2300.0) },
-    ScreenPreset { label: "45\" 21:9 800R", diagonal: 45.0, aspect: (21, 9), radius: Some(800.0) },
+    ScreenPreset { label: "45\" 21:9 800R", diagonal: 45.0, aspect: (43, 18), radius: Some(800.0) },
     ScreenPreset { label: "49\" 32:9 1000R", diagonal: 49.0, aspect: (32, 9), radius: Some(1000.0) },
     ScreenPreset { label: "49\" 32:9 1800R", diagonal: 49.0, aspect: (32, 9), radius: Some(1800.0) },
     ScreenPreset { label: "57\" 32:9 1000R", diagonal: 57.0, aspect: (32, 9), radius: Some(1000.0) },
@@ -242,12 +242,12 @@ impl Form {
 
     /// The aspect the field-of-view math uses for one screen: the chosen one, else the pixels'.
     fn single_aspect(&self) -> f32 {
-        self.screen_aspect.map_or_else(|| self.whole_aspect(), |(w, h)| w as f32 / h as f32)
+        self.screen_aspect.map_or_else(|| self.whole_aspect(), aspect_value)
     }
 
     /// The aspect each triple screen is drawn at: the chosen one, else a third of a spanned display or the monitor's.
     fn triple_screen_aspect(&self) -> f32 {
-        self.screen_aspect.map_or_else(|| self.per_screen_aspect(), |(w, h)| w as f32 / h as f32)
+        self.screen_aspect.map_or_else(|| self.per_screen_aspect(), aspect_value)
     }
 
     /// The field of view, degrees, that shows the world at its true size from the seat: the whole flat screen's, the
@@ -705,7 +705,8 @@ mod tests {
     #[test]
     fn auto_resolves_to_the_nearest_offered_aspect() {
         assert_eq!(nearest_aspect(16.0 / 9.0), (16, 9));
-        assert_eq!(nearest_aspect(3440.0 / 1440.0), (21, 9));
+        assert_eq!(nearest_aspect(3440.0 / 1440.0), (43, 18));
+        assert_eq!(aspect_text((43, 18)), "21:9");
         assert_eq!(nearest_aspect(32.0 / 9.0), (32, 9));
     }
 
