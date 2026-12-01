@@ -443,6 +443,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   entries and state weights. Entries are filtered by stand before the size narrowing (else every tall tree took the broadest dome
   oak). Birch weight 1, back row only; the yellow stand's first row is black poplar 74105. User: tree-by-tree changes read as "a
   weird colour mashup", "too much olive".
+- Woods are in leaf in the video, so woods placements take the stand mixes with full doubled and bare halved, and half of the woods' bare stands turn yellow or green
+  (`stands::WOODS_BARE_REMAP`); filler broadleaves take `FILL_CROWN_GAIN` 1.3 so crowns touch; with `--tree-scatter` the understorey stands under every stand (bare ones 0.9)
+  and `stands::infill` adds a drawn-only twin beside 75 % of filler trees 40-170 m out; root flares are half the size (`rootflare::GAIN` 1, `ZONE_MAX` 1.6). Far-tree band 1 denser: +13 % triangles, no visible gain.
 - States full/half/bare: woods 4/2/4, open 4/3/2, within `ROADSIDE_OPEN` 30 m woods take the open weights; trees ≥ 12 m outside
   woods never bare. Half crowns keep `TS_HALF_KEEP` 0.55 and bare `TS_BARE_KEEP` 0.12 of leaf texels in tufts (`thinned`,
   `cull_clumps` on meshes; twigs grown into the card atlas, `grow_twigs`, `TWIG_SEEDS` 0.05, depth 5); `twighaze::add` grows 110 x

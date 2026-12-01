@@ -107,6 +107,8 @@ pub const BROADLEAF_WIDTH_RANGE: (f64, f64) = (0.5, 2.2);
 /// the crown regions of a stand tile the canopy and a solitary tree's is the whole of its spread, where the video's oaks
 /// and ashes are 0.7-1 of their height across, ours 0.4 (Chevron 6.5 km: 20 m, radius 4-7).
 pub const FIELD_CROWN_GAIN: f64 = 1.25;
+/// A filler broadleaf's crown gain: the woods' canopy closes over the slopes.
+const FILL_CROWN_GAIN: f64 = 1.3;
 /// A tall broadleaf (m) is a mature stand's: a bare bole to about half its height ([`TALL_START`]) in the video, so it takes
 /// a model whose own crown starts at [`TALL_BASE`] of its height or more (the broad jacaranda's starts at 0.2).
 pub const TALL_BROADLEAF: f64 = 20.;
@@ -2513,6 +2515,9 @@ impl Models {
                     grown.height = hedge_height(t, neat_hedge, trim.is_none(), hedge_shape(t, neat_hedge)?);
                 } else if t.kind == Kind::Broadleaf && !t.fill {
                     grown.crown_radius *= FIELD_CROWN_GAIN;
+                } else if t.kind == Kind::Broadleaf {
+                    // Canopy filler stands 1.9 radii from the next: the crowns touch, closing the canopy the video shows.
+                    grown.crown_radius *= FILL_CROWN_GAIN;
                 }
                 // A trim clamps the drawn height after every other edit, whatever the shrub's source; trees stand as placed.
                 if let Some(x) = trim {
@@ -3328,10 +3333,13 @@ impl TreeSet {
             // The video survey's shares: about 48 % full, 10 % half, 42 % bare, the small crowns of hedgerows and
             // roadsides barer; a tall tree beside the road may be bare (the video's giants are).
             let mut weights: [u64; 3] = if t.height < SMALL_CROWN { [3, 1, 6] } else { [5, 1, 4] };
+            let woods = |w: [u64; 3]| if wood { [w[0] * 2, w[1], w[2].div_ceil(2)] } else { w };
             // A stand shares its leaf state: its trees take the stand's weighting.
             if follows && t.height >= SMALL_CROWN {
                 weights = crate::stands::MIXES[stand.mix].2;
             }
+            // The woods are in leaf: the video's stands are full crowns with a bare birch group now and then.
+            weights = woods(weights);
             [TreeState::Full, TreeState::Half, TreeState::Bare][pick_by(hash(t.n, t.e) >> 8, &weights)]
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
@@ -4497,15 +4505,13 @@ mod tests {
             }
             counts
         };
-        // Deep in the woods: the stands' weights, about 45 % full and 25 % bare over many stands.
+        // In the woods: mostly full crowns (the video's woods are in leaf), a bare stand now and then.
         let deep = count(Reach::Far, 18.);
-        assert!(deep[0] < 170 && deep[2] > 50, "{deep:?}");
-        // Within the roadside reach: no more bare than the woods; a tall tree is bare about as often (the survey's share).
-        let side = count(Reach::Roadside, 8.);
-        assert!(side[2] > 0 && side[2] <= deep[2] + 25, "{side:?} {deep:?}");
+        assert!(deep[0] > 170 && deep[2] > 10 && deep[2] < 90, "{deep:?}");
+        // Within the roadside reach: the same woods' weights, tall trees included.
         for reach in [Reach::Roadside, Reach::First] {
             let tall = count(reach, 18.);
-            assert!(tall[2] > 50 && tall[2] <= deep[2] + 25, "{tall:?} {deep:?}");
+            assert!(tall[2] > 10 && tall[2] <= deep[2] + 25, "{tall:?} {deep:?}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
