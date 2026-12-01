@@ -1402,6 +1402,7 @@ mod tests {
             luminance: [0.005, 0.25],
             mask: Some([0.3, 0.01]),
             cover: None,
+            tint: None,
             profiles: Vec::new(),
         };
         settings.profiles = vec![GrassFx { base: 0.0, mask: Some([-0.05, 0.01]), ..settings.clone() }];

@@ -285,9 +285,39 @@ pub struct Cover {
     pub rect: [f32; 4],
     pub size: [usize; 2],
     pub texels: Vec<u8>,
+    /// The hue the grass takes from the ground, where the stage ships one.
+    pub tint: Option<Tint>,
+}
+
+/// A cover map's colour map: RGB texels (the brightest channel full) over the cover's rectangle, and how much of it the
+/// grass takes (0 to 1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tint {
+    pub size: [usize; 2],
+    pub rgb: Vec<u8>,
+    pub mix: f32,
 }
 
 impl Cover {
+    /// The grass's hue at stage `xz` (bilinear over the colour map, brightest channel 255), white without a map or
+    /// outside it: white mixed with the ground's by [`Tint::mix`].
+    pub fn hue(&self, xz: Vec2) -> [u8; 3] {
+        let Some(tint) = &self.tint else { return [255; 3] };
+        let [x0, z0, x1, z1] = self.rect;
+        let (w, h) = (tint.size[0], tint.size[1]);
+        let f = Vec2::new((xz.x - x0) / (x1 - x0) * w as f32, (xz.y - z0) / (z1 - z0) * h as f32) - 0.5;
+        let (low, t) = (f.floor(), f - f.floor());
+        let texel = |dx: f32, dy: f32| {
+            let (i, j) =
+                ((low.x + dx).clamp(0.0, w as f32 - 1.0) as usize, (low.y + dy).clamp(0.0, h as f32 - 1.0) as usize);
+            let at = (j * w + i) * 3;
+            tint.rgb.get(at..at + 3).map_or(Vec3::ONE, |c| Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32) / 255.0)
+        };
+        let ground = texel(0.0, 0.0).lerp(texel(1.0, 0.0), t.x).lerp(texel(0.0, 1.0).lerp(texel(1.0, 1.0), t.x), t.y);
+        let hue = Vec3::ONE.lerp(ground / ground.max_element().max(1e-3), tint.mix);
+        (hue / hue.max_element() * 255.0).round().to_array().map(|c| c as u8)
+    }
+
     /// The texel at stage `xz` (nearest); 0 outside the rectangle.
     pub fn at(&self, xz: Vec2) -> u8 {
         let [x0, z0, x1, z1] = self.rect;
@@ -890,9 +920,20 @@ mod tests {
     #[test]
     fn a_cover_map_reads_its_texel_and_is_empty_outside_its_rectangle() {
         // 2 x 2 texels over x 10..14, z -4..0: row 0 at the lowest z.
-        let cover = Cover { rect: [10.0, -4.0, 14.0, 0.0], size: [2, 2], texels: vec![1, 0, 3, 2] };
+        let cover = Cover { rect: [10.0, -4.0, 14.0, 0.0], size: [2, 2], texels: vec![1, 0, 3, 2], tint: None };
         let at = |x: f32, z: f32| cover.at(Vec2::new(x, z));
         assert_eq!([at(11.0, -3.0), at(13.0, -3.0), at(11.0, -1.0), at(13.0, -1.0)], [1, 0, 3, 2]);
         assert_eq!([at(9.9, -3.0), at(14.0, -3.0), at(11.0, -4.1), at(11.0, 0.0)], [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_cover_maps_hue_follows_its_colour_map_by_its_mix() {
+        // One texel of olive (brightest channel 255) over the whole rectangle, then none.
+        let mut cover = Cover { rect: [0.0, 0.0, 4.0, 4.0], size: [1, 1], texels: vec![255], tint: None };
+        assert_eq!(cover.hue(Vec2::new(1.0, 1.0)), [255; 3]);
+        cover.tint = Some(Tint { size: [1, 1], rgb: vec![200, 255, 100], mix: 1.0 });
+        assert_eq!(cover.hue(Vec2::new(1.0, 1.0)), [200, 255, 100]);
+        cover.tint.as_mut().unwrap().mix = 0.0;
+        assert_eq!(cover.hue(Vec2::new(1.0, 1.0)), [255; 3]);
     }
 }
