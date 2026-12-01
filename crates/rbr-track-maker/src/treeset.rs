@@ -1348,6 +1348,7 @@ fn finish<'a>(
     blocks: &dyn Fn(&[[f64; 3]]) -> bool,
     models: &'a Models,
     distant: bool,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
 ) -> Placed<'a> {
     // The trunk below the crown is as long as the model's, scaled to the LiDAR height: sunk, with the
     // model enlarged to keep its top at that height, the crown starts at the kind's own share of it.
@@ -1362,9 +1363,45 @@ fn finish<'a>(
             .is_some_and(|p| coarse_cards(entry, size, p) || blocks(&vertices(&placed, p)))
     {
         placed.model = &entry.cards;
+    } else if let Some(p) = models.prototype(placed.model).filter(|_| t.kind != Kind::Shrub) {
+        // The model's lowest vertices (roots, the foot of a trunk) hang over the drawn ground on a slope: the tree sinks until
+        // they are in it, so no root stands above the ground on any side.
+        let exposed = root_exposure(&placed, p, ground);
+        if exposed > ROOT_EXPOSED {
+            placed.position[2] -= (exposed + ROOT_BURY).min(ROOT_EXTRA_MAX);
+        }
     }
     placed
 }
+
+/// How far the roots of `placed`'s model stand over the lowest ground drawn under each: its vertices within [`ROOT_BAND`] of
+/// the lowest and past [`ROOT_OUT`] trunk radii from the axis (the buttresses and roots; the trunk itself rises from the ground).
+fn root_exposure(placed: &Placed, proto: &Prototype, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 {
+    let v = vertices(placed, proto);
+    let lowest = v.iter().map(|q| q[2]).fold(f64::MAX, f64::min);
+    let (ce, cn, base) = (placed.position[0], placed.position[1], placed.position[2]);
+    let across = |q: &[f64; 3]| (q[0] - ce).hypot(q[1] - cn);
+    // The trunk's radius: the median distance from the axis of the vertices 1.5-2.5 m over the base.
+    let mut rs: Vec<f64> = v.iter().filter(|q| (base + 1.5..=base + 2.5).contains(&q[2])).map(across).collect();
+    rs.sort_by(f64::total_cmp);
+    let trunk = rs.get(rs.len() / 2).copied().unwrap_or(0.);
+    v.iter()
+        .filter(|q| q[2] <= lowest + ROOT_BAND && across(q) >= ROOT_OUT * trunk)
+        .filter_map(|q| {
+            let low = DRAWN_CELLS.iter().filter_map(|&c| drawn_height(ground, q[0], q[1], c)).fold(f64::MAX, f64::min);
+            (low < f64::MAX).then(|| q[2] - low)
+        })
+        .fold(0., f64::max)
+}
+/// Roots are the vertices within this far (m) of the model's lowest, ...
+const ROOT_BAND: f64 = 1.0;
+/// ... and at least this many trunk radii from its axis.
+const ROOT_OUT: f64 = 1.3;
+/// A tree whose roots stand over the drawn ground by more than this (m) sinks by that much plus [`ROOT_BURY`], at most
+/// [`ROOT_EXTRA_MAX`] (a trunk sunk further reads as cut off).
+const ROOT_EXPOSED: f64 = 0.02;
+const ROOT_BURY: f64 = 0.03;
+const ROOT_EXTRA_MAX: f64 = 0.8;
 
 /// Whether `entry`'s tree at `size` is drawn as cards for its trunk: a trunk whose median edge at the tree's size
 /// is over [`COARSE_EDGE`] reads as flat slabs. A prototype in [`COARSE_TEXTURING`] keeps its bark-textured near
@@ -2683,7 +2720,7 @@ impl Models {
                 let width = if t.height < SLOPE_LOW { width / (1. + SLOPE_NARROW * steep) } else { width };
                 // A trimmed hedge's boxes overlap, so no dark gap shows between neighbours.
                 let width = if neat_hedge { width * NEAT_WIDEN } else { width };
-                Some(finish(t, z, entry, size, width, angle, near, blocks, self, first_row(t) == Reach::Distant))
+                Some(finish(t, z, entry, size, width, angle, near, blocks, self, first_row(t) == Reach::Distant, ground))
             })
             .collect()
     }
@@ -3491,7 +3528,7 @@ impl TreeSet {
         let weights: Vec<u64> = allowed.iter().map(|&i| picked[i].weight).collect();
         let variant = allowed[pick_by(hash(t.e, t.n) >> 8, &weights)];
         let (_, size, width, angle) = choose_within(t, &[dims[variant]], TS_CONIFER_WIDTH);
-        Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models, reach == Reach::Distant))
+        Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models, reach == Reach::Distant, ground))
     }
 }
 
@@ -4213,6 +4250,22 @@ mod tests {
         assert!(placed.model.ends_with("~cards"));
         assert!(models.unblock(&mut placed, &|_| Some([0., 1.]), &|_, _| Some(100.), &blocks));
         assert!(!placed.model.ends_with("~cards") && reach(&placed) <= limit, "{placed:?}");
+    }
+
+    #[test]
+    fn roots_never_stand_over_the_drawn_ground_on_a_slope() {
+        let models = synthetic();
+        let trees = [tree(1., 1., 9., 2., Kind::Broadleaf)];
+        let on = |ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync)| {
+            let placed = models.place(&trees, ground, &|_, _| true, &|_| false, &|_| false, &[])[0];
+            let proto = models.prototype(placed.model).unwrap();
+            (placed.position[2], root_exposure(&placed, proto, ground))
+        };
+        let (flat_z, flat_exposed) = on(&|_, _| Some(100.));
+        let (slope_z, slope_exposed) = on(&|e: f64, _| Some(100. + 0.6 * e));
+        assert!(flat_exposed <= ROOT_EXPOSED + 1e-9, "{flat_exposed}");
+        assert!(slope_exposed <= ROOT_EXPOSED + 1e-9 || flat_z - slope_z >= ROOT_EXTRA_MAX - 1e-9, "{slope_exposed}");
+        assert!(slope_z < flat_z + 0.6, "it stands on higher ground and sinks into it");
     }
 
     #[test]
