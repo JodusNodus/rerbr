@@ -588,6 +588,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   0.9; pale stone surrounds, frames white/grey/brown by hash; houses within 150 m get windows every 3 m per 2.8 m floor, glazing
   bars, lintels, a door, 0.3 m eaves, a chimney; `tm\buildings2` for render and boarded walls. The sunlit ortho gives no usable
   wall colour; its roof mean read teal and navy.
+- Rural house height (video: 1-2 storey cottages, roofs dominate): the LiDAR roof stays where it is (a house on a bank has a taller downhill
+  wall), but windows go in at most `MAX_ROWS` 2 rows counted from the footprint's mean ground (the extra height down-slope is a plinth, not
+  storeys) with `BLANK_BAY` 15 % of the upper windows left out; returns over the fitted roof (`LIFTED` 1 m: crowns, chimneys) are dropped and the
+  roof fitted again; an untagged house's default wall is `DEFAULT_WALL` 5.0 m over its mean ground (was 5.2 over the highest). Hand-added houses
+  take `eave` over the highest ground: a 3200 white house at 8 m read 4 floors, 6 m reads 2. Windows start at the mean ground only where the wall
+  above it is at least `PLINTH_WALL` 4 m (else at the local ground: no road-facing wall without windows). A house's gabled roof fitted at a pitch
+  over `PITCH_KEEP` 0.3 goes to `PITCH_HOUSE` 0.9 (42 degrees, `steepen`) with the ridge kept and the eave following (never under `EAVE_FLOOR` 3 m over the
+  highest ground); sheds and hand-styled houses keep theirs. Stage ground and LiDAR ground agree at the hand-added 3200 house: it stands 5-10 m over the road.
 - `--building-detail` (drawn only): facade styles from tag, size, roof and ortho (schist, stone with surrounds, brick, render with
   shutters, slate-hung, boarded barns, clad sheds), velux, dormers, bargeboards, chimney pots, steps, base course, gutters,
   downpipes, ridge capping, apron with gravel fringe, window reveals, per-house and per-facade tones (`wear::Tones` from swatch

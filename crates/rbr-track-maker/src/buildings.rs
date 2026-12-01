@@ -944,6 +944,12 @@ fn mesh(
     apron: bool,
     mut wear: Option<&mut worn::Wear>,
 ) -> Option<Mesh> {
+    // Floors count from the mean ground of the footprint: where the ground falls away under a wall, the extra height is a
+    // plinth (and a door) under the same one or two rows, not more storeys.
+    let g_ref = {
+        let g: Vec<f64> = ring.iter().filter_map(|p| ground(p[0], p[1])).collect();
+        g.iter().sum::<f64>() / g.len().max(1) as f64
+    };
     let mut windows = Vec::new();
     let mut window_layers = Vec::new();
     let mut walls = Vec::new();
@@ -1119,10 +1125,16 @@ fn mesh(
                     let (bottom, tall, half) = if ground_door {
                         (g, DOOR.1, DOOR.0 / 2.)
                     } else {
-                        (g + SILL + FLOOR * floor as f64, win_h, win_w / 2.)
+                        (if g_ref > g && shape.z(c) - g_ref >= PLINTH_WALL { g_ref } else { g } + SILL + FLOOR * floor as f64, win_h, win_w / 2.)
                     };
-                    if bottom + tall + 0.3 >= shape.z(c) {
+                    if bottom + tall + 0.3 >= shape.z(c) || floor >= MAX_ROWS {
                         break;
+                    }
+                    // Now and then an upper window is missing (a blank bay), so the rows do not read as a grid.
+                    let bay = wear::hash(shape.top.to_bits(), (i as u64) * 64 + (i0 as u64) * 4 + floor as u64);
+                    if floor > 0 && bay < BLANK_BAY {
+                        floor += 1;
+                        continue;
                     }
                     let (inner, fill) = if ground_door { (SWATCH_DOOR, 0.15) } else { (SWATCH_GLASS, 0.1) };
                     let leaf = if ground_door { SWATCH_FRAME_BROWN } else { frame };
@@ -1494,6 +1506,23 @@ const WINDOW_PITCH: f64 = 3.;
 const FRAME: (f64, f64) = (1., 1.4);
 const SILL: f64 = 0.9;
 const FLOOR: f64 = 2.8;
+/// Rows of windows a house wall carries at most (a cottage's attic is in its roof; the ground falling away under a wall adds
+/// no storeys), and the share of upper windows left out.
+const MAX_ROWS: usize = 2;
+/// The windows start at the mean ground only where the wall above it is at least this high (m); lower, they start at the local
+/// ground, so a road-facing wall on a slope never ends up without windows.
+const PLINTH_WALL: f64 = 4.0;
+/// A house's roof, fitted at a pitch under [`PITCH_KEEP`] (slope, tangent), is a shallow one and stays; steeper ones, down to
+/// the fit's own, go to [`PITCH_HOUSE`] (about 42 degrees: Ardennes slate) with the ridge where it is, the eave following,
+/// but never under [`EAVE_FLOOR`] over the highest ground.
+const PITCH_KEEP: f64 = 0.3;
+const PITCH_HOUSE: f64 = 0.9;
+const EAVE_FLOOR: f64 = 3.0;
+const BLANK_BAY: f64 = 0.15;
+/// Metres over the fitted roof from which a return is not the roof's (a crown, a chimney) and the fit is redone without it.
+const LIFTED: f64 = 1.0;
+/// A default (untagged, few returns) house's wall height over its mean ground (m).
+const DEFAULT_WALL: f64 = 5.0;
 
 fn lightness(column: usize) -> f32 {
     30. + column as f32 * 11.
@@ -1704,6 +1733,17 @@ fn extra_swatch(extra: &mut Vec<[u8; 3]>, c: [u8; 3]) -> [f32; 2] {
     swatch((EXTRA_BASE + i).min(255))
 }
 
+/// A house's gabled roof at the Ardennes pitch, the ridge unchanged (see [`PITCH_HOUSE`]).
+fn steepen(shape: Shape, ring: &[V], ground: &dyn Fn(f64, f64) -> Option<f64>) -> Shape {
+    let reach = ring.iter().map(|p| shape.d(*p).abs()).fold(0., f64::max);
+    if shape.k < PITCH_KEEP || reach < 1. {
+        return shape;
+    }
+    let g_max = ring.iter().filter_map(|p| ground(p[0], p[1])).fold(f64::MIN, f64::max);
+    let k = PITCH_HOUSE.min((shape.top - g_max - EAVE_FLOOR) / reach).max(shape.k);
+    Shape { k, ..shape }
+}
+
 /// The roof of `shape` over `ring` with a hand-edited eave height and pitch (the ridge keeps its place; a flat roof gets its
 /// ridge along the long side).
 fn restyle(shape: Shape, ring: &[V], ground: &dyn Fn(f64, f64) -> Option<f64>, s: &ed::Style) -> Shape {
@@ -1778,6 +1818,11 @@ fn shape_of(f: &Footprint, cloud: &Cloud, ctx: &Context, offset: f64) -> (Shape,
         .collect();
     if roof.len() >= 6 && roof.len() as f64 >= 0.15 * area {
         let mut shape = fit(&f.ring, &roof, centre, u);
+        // Returns standing over the fitted roof (a tree's crown on it, a chimney) lift a plain fit: drop them and fit again.
+        let kept: Vec<P> = roof.iter().copied().filter(|p| p[2] <= shape.z([p[0], p[1]]) + LIFTED).collect();
+        if kept.len() < roof.len() && kept.len() >= 6 && kept.len() as f64 >= 0.15 * area {
+            shape = fit(&f.ring, &kept, centre, u);
+        }
         // Eaves at least 2.4 m over the highest ground at the walls.
         let eave = shape.top - shape.k * f.ring.iter().map(|p| shape.d(*p).abs()).fold(0., f64::max);
         if eave < g_max + 2.4 {
@@ -1787,12 +1832,12 @@ fn shape_of(f: &Footprint, cloud: &Cloud, ctx: &Context, offset: f64) -> (Shape,
     }
     // Too few returns: tags, else a house-sized default.
     let wall =
-        f.height.map(|h| (h - 2.5).max(2.4)).or(f.levels.map(|l| l * 2.8)).unwrap_or(if area < 60. { 3. } else { 5.2 });
+        f.height.map(|h| (h - 2.5).max(2.4)).or(f.levels.map(|l| l * 2.8)).unwrap_or(if area < 60. { 3. } else { DEFAULT_WALL });
     let (_, _, half) = min_rect(&f.ring).unwrap_or((centre, u, [1., 1.]));
     let gabled = f.roof_shape.as_deref().map_or(area >= 30. && half[0] >= 1.2 * half[1], |s| s == "gabled");
     let n = [-u[1], u[0]];
     let k = if gabled { 0.6 } else { 0. };
-    (Shape { centre, n, c: 0., k, top: g_max + wall + k * half[1] }, true)
+    (Shape { centre, n, c: 0., k, top: g_mean + wall + k * half[1] }, true)
 }
 
 /// The set from the footprints: heights and roofs from `cloud`, clearance from the road, colour from the imagery.
@@ -1848,7 +1893,10 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         let style = ctx.styles.get(&f.id);
         let shape = style
             .filter(|s| s.eave.is_some() || s.storeys.is_some() || s.pitch.is_some())
-            .map_or(shape, |s| restyle(shape, &f.ring, ctx.ground, s));
+            .map_or_else(
+                || if is_shed(f) { shape } else { steepen(shape, &f.ring, ctx.ground) },
+                |s| restyle(shape, &f.ring, ctx.ground, s),
+            );
         let mut wall = (f.id.unsigned_abs().wrapping_mul(2_654_435_761) >> 8) as usize % WALLS.len();
         // The imagery is sunlit and sky-tinted, so it does not choose the colour: slate for houses, fibre-cement for
         // sheds, and sheds' cladding from a hash of the id (green, grey, brown, cream).
