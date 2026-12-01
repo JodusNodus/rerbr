@@ -581,11 +581,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   0.9; pale stone surrounds, frames white/grey/brown by hash; houses within 150 m get windows every 3 m per 2.8 m floor, glazing
   bars, lintels, a door, 0.3 m eaves, a chimney; `tm\buildings2` for render and boarded walls. The sunlit ortho gives no usable
   wall colour; its roof mean read teal and navy.
-- Rural house height (video: 1-2 storey cottages, roofs dominate): a LiDAR-fitted eave is brought down to `EAVE_MAX` 5.6 m over the footprint's
-  mean ground (the ridge with it, never under 2.4 m over the highest ground; a fit over trees and banks read 6-9 m, ridges 12-15 m), an
-  untagged house's default wall is `DEFAULT_WALL` 4.2 m over the highest ground (was 5.2), and windows go in at most `MAX_ROWS` 2 rows (the
-  ground falling away under a wall added storeys) with `BLANK_BAY` 15 % of the upper windows left out. Hand edits (`eave`, `storeys`) still win;
-  collision follows the lower walls.
+- Rural house height (video: 1-2 storey cottages, roofs dominate): the LiDAR roof stays where it is (a house on a bank has a taller downhill
+  wall), but windows go in at most `MAX_ROWS` 2 rows counted from the footprint's mean ground (the extra height down-slope is a plinth, not
+  storeys) with `BLANK_BAY` 15 % of the upper windows left out; returns over the fitted roof (`LIFTED` 1 m: crowns, chimneys) are dropped and the
+  roof fitted again; an untagged house's default wall is `DEFAULT_WALL` 5.0 m over its mean ground (was 5.2 over the highest). Hand-added houses
+  take `eave` over the highest ground: a 3200 white house at 8 m read 4 floors, 6 m reads 2.
 - `--building-detail` (drawn only): facade styles from tag, size, roof and ortho (schist, stone with surrounds, brick, render with
   shutters, slate-hung, boarded barns, clad sheds), velux, dormers, bargeboards, chimney pots, steps, base course, gutters,
   downpipes, ridge capping, apron with gravel fringe, window reveals, per-house and per-facade tones (`wear::Tones` from swatch

@@ -944,6 +944,12 @@ fn mesh(
     apron: bool,
     mut wear: Option<&mut worn::Wear>,
 ) -> Option<Mesh> {
+    // Floors count from the mean ground of the footprint: where the ground falls away under a wall, the extra height is a
+    // plinth (and a door) under the same one or two rows, not more storeys.
+    let g_ref = {
+        let g: Vec<f64> = ring.iter().filter_map(|p| ground(p[0], p[1])).collect();
+        g.iter().sum::<f64>() / g.len().max(1) as f64
+    };
     let mut windows = Vec::new();
     let mut window_layers = Vec::new();
     let mut walls = Vec::new();
@@ -1119,7 +1125,7 @@ fn mesh(
                     let (bottom, tall, half) = if ground_door {
                         (g, DOOR.1, DOOR.0 / 2.)
                     } else {
-                        (g + SILL + FLOOR * floor as f64, win_h, win_w / 2.)
+                        (g.max(g_ref) + SILL + FLOOR * floor as f64, win_h, win_w / 2.)
                     };
                     if bottom + tall + 0.3 >= shape.z(c) || floor >= MAX_ROWS {
                         break;
@@ -1504,11 +1510,10 @@ const FLOOR: f64 = 2.8;
 /// no storeys), and the share of upper windows left out.
 const MAX_ROWS: usize = 2;
 const BLANK_BAY: f64 = 0.15;
-/// The eave of a LiDAR-fitted house is brought down to this over the footprint's mean ground (m): a cottage's 2 storeys
-/// and low roof, not the 3 and more a fit to returns over trees and slopes reads as.
-const EAVE_MAX: f64 = 5.6;
-/// A default (untagged, few returns) house's wall height over its highest ground (m).
-const DEFAULT_WALL: f64 = 4.2;
+/// Metres over the fitted roof from which a return is not the roof's (a crown, a chimney) and the fit is redone without it.
+const LIFTED: f64 = 1.0;
+/// A default (untagged, few returns) house's wall height over its mean ground (m).
+const DEFAULT_WALL: f64 = 5.0;
 
 fn lightness(column: usize) -> f32 {
     30. + column as f32 * 11.
@@ -1793,15 +1798,16 @@ fn shape_of(f: &Footprint, cloud: &Cloud, ctx: &Context, offset: f64) -> (Shape,
         .collect();
     if roof.len() >= 6 && roof.len() as f64 >= 0.15 * area {
         let mut shape = fit(&f.ring, &roof, centre, u);
+        // Returns standing over the fitted roof (a tree's crown on it, a chimney) lift a plain fit: drop them and fit again.
+        let kept: Vec<P> = roof.iter().copied().filter(|p| p[2] <= shape.z([p[0], p[1]]) + LIFTED).collect();
+        if kept.len() < roof.len() && kept.len() >= 6 && kept.len() as f64 >= 0.15 * area {
+            shape = fit(&f.ring, &kept, centre, u);
+        }
         // Eaves at least 2.4 m over the highest ground at the walls.
         let eave = shape.top - shape.k * f.ring.iter().map(|p| shape.d(*p).abs()).fold(0., f64::max);
         if eave < g_max + 2.4 {
             shape.top += g_max + 2.4 - eave;
         }
-        // Brought down over the mean ground, the ridge with it, but never under the highest ground's 2.4 m.
-        let eave = shape.top - shape.k * f.ring.iter().map(|p| shape.d(*p).abs()).fold(0., f64::max);
-        let excess = (eave - (g_mean + EAVE_MAX)).min(eave - (g_max + 2.4)).max(0.);
-        shape.top -= excess;
         return (shape, false);
     }
     // Too few returns: tags, else a house-sized default.
@@ -1811,7 +1817,7 @@ fn shape_of(f: &Footprint, cloud: &Cloud, ctx: &Context, offset: f64) -> (Shape,
     let gabled = f.roof_shape.as_deref().map_or(area >= 30. && half[0] >= 1.2 * half[1], |s| s == "gabled");
     let n = [-u[1], u[0]];
     let k = if gabled { 0.6 } else { 0. };
-    (Shape { centre, n, c: 0., k, top: g_max + wall + k * half[1] }, true)
+    (Shape { centre, n, c: 0., k, top: g_mean + wall + k * half[1] }, true)
 }
 
 /// The set from the footprints: heights and roofs from `cloud`, clearance from the road, colour from the imagery.
@@ -2096,12 +2102,12 @@ mod tests {
             .flat_map(|i| (0..100).map(move |j| (i, j)))
             .map(|(i, j)| (1000.05 + f64::from(i) * 0.1, 2000.05 + f64::from(j) * 0.1))
         {
-            let z = 307.2 - 0.4 * (n - 2005.).abs();
+            let z = 308. - 0.4 * (n - 2005.).abs();
             cloud.roof.entry(cell(e, n)).or_default().push([e, n, z]);
         }
         let (shape, defaulted) = shape_of(&f, &cloud, &ctx, 0.);
         assert!(!defaulted);
-        assert!((shape.k - 0.4).abs() < 0.02 && (shape.top - 307.2).abs() < 0.1, "{shape:?}");
+        assert!((shape.k - 0.4).abs() < 0.02 && (shape.top - 308.).abs() < 0.1, "{shape:?}");
         assert!(shape.n[1].abs() > 0.99, "ridge along east: {shape:?}");
         let m = mesh(
             &f.ring,
@@ -2120,10 +2126,10 @@ mod tests {
             None,
         )
         .unwrap();
-        // Wall tops reach the ridge at the gable ends and the eaves (305.2) along the long sides.
+        // Wall tops reach the ridge at the gable ends and the eaves (306) along the long sides.
         let top = m.walls.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
-        assert!((top - 307.2).abs() < 0.1, "{top}");
-        assert!(m.walls.iter().flat_map(|t| t.pos).any(|p| (p[2] - 305.2).abs() < 0.1));
+        assert!((top - 308.).abs() < 0.1, "{top}");
+        assert!(m.walls.iter().flat_map(|t| t.pos).any(|p| (p[2] - 306.).abs() < 0.1));
         assert!(m.walls.iter().flat_map(|t| t.pos).all(|p| p[2] >= 299.5 - 1e-9));
         // Roof area: the two slopes, each 20 x sqrt(5^2 + 2^2).
         let roof_area: f64 = m
@@ -2162,7 +2168,7 @@ mod tests {
         assert!((reach(&near) - reach(&m) - EAVE).abs() < 0.05, "{} {}", reach(&near), reach(&m));
         assert!(near.roof.len() > m.roof.len());
         let top = near.windows.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
-        assert!((top - (307.2 + CHIMNEY.1)).abs() < 0.1, "{top}");
+        assert!((top - (308. + CHIMNEY.1)).abs() < 0.1, "{top}");
         assert!(near.windows.iter().flat_map(|t| t.pos).any(|p| p[2] < 300.1 && p[2] > 299.9));
     }
 
