@@ -25,6 +25,8 @@ const END_TAPER: f32 = 0.8;
 const HULL_TOP: f32 = 0.9;
 /// How far the face bulges and dents (m) and over how many metres.
 const LUMP: f32 = 0.07;
+/// How many times more a rough hedge's face bulges and dents (at `shag` 1): a field hedge has depth, not a flat plane.
+const LUMP_ROUGH: f32 = 2.;
 
 /// How a section's height, depth and lean wander along it: slow sines of 1-3 m (zero over the first 0.8 m of a plain end, so
 /// neighbours meet; a capped end rounds off by itself).
@@ -222,7 +224,7 @@ pub fn part(
             let wave = 0.5 * (along * 7.3 + phase[side] + y * 5.).sin()
                 + 0.3 * (along * 13.1 + phase[side + 1] - y * 9.).sin()
                 + 0.2 * (along * 23. + phase[side + 2] + y * 17.).sin();
-            let lump = LUMP * wave * y.min(0.3) / 0.3 * (0.6 + 0.4 * ny);
+            let lump = LUMP * (1. + LUMP_ROUGH * shape.shag) * wave * y.min(0.3) / 0.3 * (0.6 + 0.4 * ny);
             let yy = y * (1. + (h_mul * f_height * HULL_TOP - 1.) * ((y - 0.3) / 0.4).clamp(0., 1.));
             p.positions.push([
                 x,
