@@ -324,8 +324,9 @@ impl Form {
                 }
             });
             if !self.triple {
-                let tip = "Flat: one flat screen, ultrawides too. Curved: one curved panel, drawn in three \
-                           segments that follow its curve";
+                let tip = "Flat: one flat screen, ultrawides too. Curved: the picture is pre-bent to match your \
+                           panel's curve, so straight lines stay straight and the edges don't stretch, as through a \
+                           window. Needs the right size, radius and distance";
                 rows.row("Shape", |ui| {
                     let mut curved = self.curved;
                     let options = [(false, "Flat"), (true, "Curved")];
@@ -357,8 +358,9 @@ impl Form {
         let hint = match self.screens() {
             Screens::Single => "Measure from your eyes to the middle of the screen, sitting as you drive.",
             Screens::Curved => {
-                "The field of view covers the whole panel. Measure from your eyes to its middle, sitting as you drive; \
-                 the radius is on the box, 1800R being 1800 mm."
+                "Corrects the curve's distortion, measured from your eyes to the panel's middle: straight lines \
+                 stay straight and the edges keep their size. Sit with your eyes level with its middle; the radius \
+                 is on the box, 1800R is 1800 mm."
             }
             Screens::Triple => {
                 "The field of view is the centre screen's. Measure from your eyes to the centre screen, sitting as you \
