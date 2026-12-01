@@ -579,7 +579,7 @@ pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8
             // grain only tones the colour (no flat patch with an outline).
             let fan = (-d / 0.35).exp() * (-t * t / 0.6).exp();
             let tread = 0.82 + 0.18 * (u * 260. + 3. * noise(seed + 9, u * 30., v * 12., 30, 12)).sin();
-            let streaks = [0.30, 0.70].map(|c| (-((u - c) / 0.10).powi(2)).exp() * (-t * t / 1.4).exp())).iter().sum::<f64>()
+            let streaks = [0.30, 0.70].map(|c| (-((u - c) / 0.10).powi(2)).exp() * (-t * t / 1.4).exp()).iter().sum::<f64>()
                 * 0.55
                 * tread;
             let middle = (-((u - 0.5) / 0.20).powi(2)).exp() * (-t * t / 1.2).exp() * 0.35;
