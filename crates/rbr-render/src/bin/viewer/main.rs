@@ -254,12 +254,8 @@ fn run() -> Result<(), String> {
         args.car_year = selected.car.year;
         args.pack_car.key.get_or_insert_with(|| format!("rsf-{}", selected.car.id));
         args.pack_car.model = Some(rbr_formats::car_pack::file_under(&selected.root, &selected.model.entry.file_name));
-        synth_car = Some((
-            selected.pack.clone(),
-            selected.folder().to_owned(),
-            selected.car.group.clone(),
-            selected.car.year,
-        ));
+        synth_car =
+            Some((selected.pack.clone(), selected.folder().to_owned(), selected.car.group.clone(), selected.car.year));
         data = selected.data;
     } else if args.pack_car.pack.is_some() {
         let resolved = args.pack_car.resolve(data)?;

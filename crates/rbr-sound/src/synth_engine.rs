@@ -127,9 +127,11 @@ impl EngineParams {
             .and_then(|parent| parent.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .ok_or(format!("{}: no model folder", model_path.display()))?;
-        let (group, year) = rsf_root(pack_path).map(rsf::Install::open).and_then(Result::ok).and_then(|install| {
-            install.find_pack(pack_path).map(|car| (car.group.clone(), car.year))
-        }).unwrap_or_default();
+        let (group, year) = rsf_root(pack_path)
+            .map(rsf::Install::open)
+            .and_then(Result::ok)
+            .and_then(|install| install.find_pack(pack_path).map(|car| (car.group.clone(), car.year)))
+            .unwrap_or_default();
         EngineParams::for_pack(&pack, &folder, group.as_deref(), year)
     }
 
@@ -446,8 +448,16 @@ mod tests {
 
     /// The mean RMS over the loudness operating points (2000-6500 rpm at 0.2 and full load), each settled 1 s.
     fn op_mean(params: EngineParams) -> f32 {
-        let points =
-            [(2000.0, 0.2), (2000.0, 1.0), (3500.0, 0.2), (3500.0, 1.0), (5000.0, 0.2), (5000.0, 1.0), (6500.0, 0.2), (6500.0, 1.0)];
+        let points = [
+            (2000.0, 0.2),
+            (2000.0, 1.0),
+            (3500.0, 0.2),
+            (3500.0, 1.0),
+            (5000.0, 0.2),
+            (5000.0, 1.0),
+            (6500.0, 0.2),
+            (6500.0, 1.0),
+        ];
         let mut energy = 0.0f64;
         for &(rpm, load) in &points {
             let mut engine = SynthEngine::new(params, RATE, 7);

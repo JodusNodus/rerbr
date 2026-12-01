@@ -117,8 +117,7 @@ fn the_school_voice_plays_the_briefing_and_a_trigger() {
 fn firing_period(mixer: &mut rbr_sound::mixer::Mixer, rpm: u32) -> usize {
     use rbr_sound::engine::EngineNoise;
     use rbr_sound::voice::Command;
-    let noise =
-        EngineNoise { target_rpm: rpm, stopped: false, load: 50, cylinders: [true; 4], boost: 1.0 };
+    let noise = EngineNoise { target_rpm: rpm, stopped: false, load: 50, cylinders: [true; 4], boost: 1.0 };
     // The slew moves 500 rpm per input.
     for _ in 0..40 {
         mixer.apply(&[Command::Engine(noise)]);

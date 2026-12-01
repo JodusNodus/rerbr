@@ -118,14 +118,7 @@ fn args() -> Result<Args, String> {
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     // The command line so far; the required paths, the standalone and the co-driver mod are computed below.
     let mut args =
-        Args {
-            seconds: 60.0,
-            camera: Camera::Chase,
-            codriver: true,
-            volume: 1.0,
-            fmod: true,
-            ..Args::default()
-        };
+        Args { seconds: 60.0, camera: Camera::Chase, codriver: true, volume: 1.0, fmod: true, ..Args::default() };
     let (mut recording, mut out, mut ngp_physics, mut standalone) = (None, None, None, None);
     let (mut plugin, mut voice, mut pacenotes) = (None, None, None);
     let mut style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
@@ -629,7 +622,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         && (args.rsf_car.is_some() || args.pack_car.pack.is_some())
         && (data.audio_dat().is_none() || args.engine_synth)
     {
-        match synth_params(&args) {
+        match synth_params(args) {
             Ok(params) => {
                 eprintln!("rbr-sound: synthesised engine ({params:?})");
                 models.synth = true;

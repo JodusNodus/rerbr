@@ -621,8 +621,7 @@ impl Form {
             let tip = "A car without its own sound (no FMOD bank) plays a synthesised engine from its own data \
                        instead of the Impreza's: without the retail install always, with it only when this is on. \
                        Cars with a bank keep it. Off by default";
-            rows
-                .switch_row("Synthesised engine for cars without their own sound", None, &mut self.engine_synth)
+            rows.switch_row("Synthesised engine for cars without their own sound", None, &mut self.engine_synth)
                 .on_hover_text(tip);
         });
         ui.add_space(4.0);

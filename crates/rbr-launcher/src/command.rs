@@ -1257,8 +1257,7 @@ mod tests {
     fn viewer_args_pass_the_synth_opt_in() {
         let stage = Stage { name: "track-54_O".into(), map: 54, letter: 'O' };
         let car = Car { slot: 5, name: "Lancer".into(), key: "rsf-49".into(), ..Car::default() };
-        let args =
-            ViewerLaunch { stage, car, engine_synth: true, ..base() }.args().join(" ");
+        let args = ViewerLaunch { stage, car, engine_synth: true, ..base() }.args().join(" ");
         assert!(args.contains("--engine-synth"), "{args}");
         let args = ViewerLaunch { engine_synth: false, ..base() }.args().join(" ");
         assert!(!args.contains("--engine-synth"), "{args}");

@@ -514,12 +514,12 @@ mod tests {
         };
         let engine = |c: &[Command]| {
             c.iter().any(|c| matches!(c, Command::Engine(_)))
-                && c.iter().any(|c| matches!(c, Command::Gain { voice: voice::Loop::Engine, .. })) }
-        ;
+                && c.iter().any(|c| matches!(c, Command::Gain { voice: voice::Loop::Engine, .. }))
+        };
         let turbo = |c: &[Command]| {
-            c.iter().any(|c| matches!(c, Command::Loop { voice: voice::Loop::Turbo, gain, .. } if *gain > 0.0)) };
-        let valve = |c: &[Command]| {
-            c.iter().any(|c| matches!(c, Command::Effect { shot: voice::Shot::BlowOff, .. })) };
+            c.iter().any(|c| matches!(c, Command::Loop { voice: voice::Loop::Turbo, gain, .. } if *gain > 0.0))
+        };
+        let valve = |c: &[Command]| c.iter().any(|c| matches!(c, Command::Effect { shot: voice::Shot::BlowOff, .. }));
         let (without, with) = (commands(false), commands(true));
         assert!(engine(&without) && turbo(&without), "retail turbo plays without the synth");
         assert!(engine(&with) && !turbo(&with) && !valve(&with));

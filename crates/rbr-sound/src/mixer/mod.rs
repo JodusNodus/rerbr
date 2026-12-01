@@ -27,8 +27,8 @@ use rbr_formats::fmod::Bus;
 
 use crate::data::{CarBank, Distances, Wave};
 use crate::engine::{mix_gain, mix_scale, Engine, Rng};
-use crate::synth_engine::{EngineParams, SynthEngine};
 use crate::reflections::Reflections;
+use crate::synth_engine::{EngineParams, SynthEngine};
 use crate::voice::{Command, Loop, Material, Repeat, Shot, Speech, WheelLoop};
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
 
