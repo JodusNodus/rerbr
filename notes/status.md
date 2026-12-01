@@ -120,6 +120,11 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-01 (user): files identical across installs are read only from the embedded copy, never from disc
+  (embedded-only: `prime.lsp`, `nice_w`/`bad_w`/`track_w`/`times.ini`, `ai/ai.ini`, `aidrv.ini`, the complete
+  `TrackSettings.ini`); files installs modify stay install-first with the embedded copy as fallback
+  (`Cars/Cars.ini`, `bstrings.eng`, `track-41_M.fnc`). What the retail file holds decides: used geometry is an
+  asset and is never embedded.
 - 2026-12-01 (user): generated tables of small functional game data may be committed, with a generator script and a retail test (`prime_lsp.rs` first, `scripts/gen-prime-lsp.py`); assets (textures, models, animations, sounds, speech, binaries) are never committed.
 - 2026-11-21: the step-replay and snapshot stack is retired (`replay.py`, `replay-fpu`, `snapshot_reference.py`, `load_*_refs.py`, `compose_load.py`, `ngp_init_diff.py`, the snapshot data set, the Rust snapshot reader and its tests, the `round_trip` tool, the load tests' `RBR_LOAD_OUT` patches, `rbr-standalone --dump-image`). The recorded-drive gate is the oracle. The plugin's snapshot code (`RBRRecompSnapshot.txt`, `RBRRecompSessionSnaps.on`) is removed too; the committed load vectors (`crates/rbr-physics/tests/vectors`) stay as frozen references.
 - 2026-11-07 (user): an opt-in experimental physics, "ReRBR experimental (built on NGP 7)" (ours; the launcher's
