@@ -10,6 +10,13 @@
 //!   "surface": { "tracks": 0.5, "leaves": 0.5, "grain": 0.6 },
 //!   "finish": { "normal": 1.0, "sheen": 0.5 } }
 //! ```
+//! A section may also be set by hand (all optional; absent: the build is unchanged, byte for byte):
+//! `tint` [r, g, b] multiplies the road's colour there (half of it over the first and last metres of the section: [`RAMP`]);
+//! `condition` is `fresh`, `worn`, `patched` or `rough` (the wear variants 0 to 3 of [`crate::roadwear`]: plain with
+//! old fills and few cracks, plain with other cracks, new patches and a cut across, a trench and more cracks);
+//! `dirt` {`kind` mud, gravel or leaves, `amount` 0..1, `side` left, right, both or centre} draws a cover along the
+//! section from its aprons' textures (drawn only, no surface ids); `grip` (`clean`, `edge`, `damp` or `dirty`) sets the
+//! collision's surface id on the section's paved strip (the road's own, 45, 53 or 85), thinning out over [`RAMP`] at its ends.
 //! `tint` multiplies the road texture's colour; `albedo` (3 numbers, optional) is the road's colour in the imagery taken in place of the one measured along the route (which differs between a piece and the stage, so the gains below would not carry over); a section's `gain` is the light the road takes there (`ReRbrLight`,
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
@@ -38,6 +45,68 @@ pub struct Section {
     pub litter: f64,
     /// The wear variant of the road texture (`None`: drawn from `from`, see [`crate::roadwear::variant_at`]).
     pub road: Option<usize>,
+    /// A hand-set colour of the road there (multiplies the texture's, see [`RAMP`]).
+    pub tint: Option<[f32; 3]>,
+    /// Hand-set dirt along the section.
+    pub dirt: Option<Dirt>,
+    /// A hand-set grip surface over the paved strip.
+    pub grip: Option<GripKind>,
+    /// The run each hand-set value belongs to (tint, dirt, grip): this section with the touching ones of the same value,
+    /// as `(from, to)`. Ramps are measured to a run's ends, not to a section's.
+    pub runs: [(f64, f64); 3],
+}
+
+/// Indices in [`Section::runs`].
+pub const TINT: usize = 0;
+pub const DIRT: usize = 1;
+pub const GRIP: usize = 2;
+
+/// Metres over which a hand-set section's tint, dirt and grip fade in and out at its ends.
+pub const RAMP: f64 = 10.;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirtKind {
+    Mud,
+    Gravel,
+    Leaves,
+}
+
+/// Dirt on the road: how much (0..1) and where across it: `side` +1 the left edge, -1 the right, 0 both, 2 the middle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dirt {
+    pub kind: DirtKind,
+    pub amount: f64,
+    pub side: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GripKind {
+    Clean,
+    Edge,
+    Damp,
+    Dirty,
+}
+
+impl Section {
+    /// How far into the hand-set run `what` ([`TINT`], [`DIRT`], [`GRIP`]) `route` is: 0 at its ends, 1 from [`RAMP`] metres in.
+    pub fn ramp(&self, route: f64, what: usize) -> f64 {
+        let (from, to) = self.runs[what];
+        ((route - from).min(to - route) / RAMP).clamp(0., 1.)
+    }
+
+    /// Whether hand-set value `what` is the same on both sections.
+    fn same(&self, other: &Section, what: usize) -> bool {
+        match what {
+            TINT => self.tint == other.tint,
+            DIRT => self.dirt.map(|d| (d.kind, d.side)) == other.dirt.map(|d| (d.kind, d.side)),
+            _ => self.grip == other.grip,
+        }
+    }
+}
+
+/// A colour on a grid of 1/32, so equal tints share a texture.
+fn quantised(t: [f32; 3]) -> [f32; 3] {
+    t.map(|c| (c * 32.).round() / 32.)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +168,8 @@ pub struct Look {
     /// The road's colour in the imagery, fixed (`None`: measured along the route, which differs from piece to piece).
     pub albedo: Option<[f32; 3]>,
     pub sections: Vec<Section>,
+    /// The distinct hand-set tints sections take (the half tint of a ramp and the full one), by index + 1 in a material key.
+    pub tints: Vec<[f32; 3]>,
     pub markings: Vec<Marking>,
     /// Dirt aprons at the side-road and track mouths (0: none), found at build time.
     pub mouths: f64,
@@ -151,8 +222,80 @@ impl Look {
                 to,
                 gain,
                 litter: number(v, "litter").unwrap_or(LITTER).clamp(0., 1.),
-                road: number(v, "road").map(|r| (r as usize).min(crate::roadwear::VARIANTS - 1)),
+                road: number(v, "road")
+                    .map(|r| (r as usize).min(crate::roadwear::VARIANTS - 1))
+                    .or(match v.get("condition").and_then(Value::as_str) {
+                        None => None,
+                        Some("fresh") => Some(0),
+                        Some("worn") => Some(1),
+                        Some("patched") => Some(2),
+                        Some("rough") => Some(3),
+                        other => return Err(format!("condition fresh, worn, patched or rough, not {other:?}")),
+                    }),
+                tint: match v.get("tint").and_then(Value::as_array) {
+                    None => None,
+                    Some(t) => {
+                        let t: Vec<f64> = t.iter().filter_map(Value::as_f64).collect();
+                        if t.len() != 3 {
+                            return Err("a section's tint needs 3 numbers".into());
+                        }
+                        Some(quantised([t[0] as f32, t[1] as f32, t[2] as f32].map(|c| c.clamp(0.3, 2.))))
+                    }
+                },
+                dirt: match v.get("dirt") {
+                    None => None,
+                    Some(d) => Some(Dirt {
+                        kind: match d.get("kind").and_then(Value::as_str) {
+                            Some("mud") => DirtKind::Mud,
+                            Some("gravel") => DirtKind::Gravel,
+                            Some("leaves") => DirtKind::Leaves,
+                            other => return Err(format!("dirt kind mud, gravel or leaves, not {other:?}")),
+                        },
+                        amount: number(d, "amount").unwrap_or(0.5).clamp(0., 1.),
+                        side: match d.get("side").and_then(Value::as_str) {
+                            Some("left") => 1.,
+                            Some("right") => -1.,
+                            None | Some("both") => 0.,
+                            Some("centre") => 2.,
+                            other => return Err(format!("dirt side left, right, both or centre, not {other:?}")),
+                        },
+                    }),
+                },
+                grip: match v.get("grip").and_then(Value::as_str) {
+                    None => None,
+                    Some("clean") => Some(GripKind::Clean),
+                    Some("edge") => Some(GripKind::Edge),
+                    Some("damp") => Some(GripKind::Damp),
+                    Some("dirty") => Some(GripKind::Dirty),
+                    other => return Err(format!("grip clean, edge, damp or dirty, not {other:?}")),
+                },
+                runs: [(from, to); 3],
             });
+        }
+        // Touching sections of one hand-set value are one run.
+        for what in [TINT, DIRT, GRIP] {
+            let all = look.sections.clone();
+            for (i, s) in look.sections.iter_mut().enumerate() {
+                let (mut a, mut b) = (s.from, s.to);
+                loop {
+                    let next = all.iter().enumerate().find(|(j, o)| {
+                        *j != i && o.same(&all[i], what) && ((o.to == a && o.from < a) || (o.from == b && o.to > b))
+                    });
+                    match next {
+                        Some((_, o)) if o.to == a => a = o.from,
+                        Some((_, o)) => b = o.to,
+                        None => break,
+                    }
+                }
+                s.runs[what] = (a, b);
+            }
+        }
+        for t in look.sections.iter().filter_map(|s| s.tint) {
+            for k in [quantised(t.map(|c| 1. + (c - 1.) * 0.5)), t] {
+                if !look.tints.contains(&k) {
+                    look.tints.push(k);
+                }
+            }
         }
         for v in json.get("markings").and_then(Value::as_array).into_iter().flatten() {
             let (from, to) = range(v)?;
@@ -208,7 +351,47 @@ impl Look {
             Some(s) if self.surface.wear > 0. => s.road.unwrap_or_else(|| crate::roadwear::variant_at(s.from)),
             _ => 0,
         };
-        ((gain / GAIN_STEP).round() as i32, level + LITTER_LEVELS.len() * wear)
+        // A hand-set tint takes a texture of its own: the full tint from [`RAMP`] metres in, half of it before.
+        let tint = section
+            .and_then(|s| {
+                let r = s.ramp(route, TINT);
+                let t = s.tint?;
+                (r >= 0.25).then(|| if r < 0.75 { quantised(t.map(|c| 1. + (c - 1.) * 0.5)) } else { t })
+            })
+            .and_then(|k| self.tints.iter().position(|t| *t == k))
+            .map_or(0, |i| i + 1);
+        ((gain / GAIN_STEP).round() as i32, level + LITTER_LEVELS.len() * (wear + crate::roadwear::VARIANTS * tint))
+    }
+
+    /// A key's hand-set tint (1: none).
+    pub fn tint_of(&self, key: (i32, usize)) -> [f32; 3] {
+        let i = key.1 / (LITTER_LEVELS.len() * crate::roadwear::VARIANTS);
+        i.checked_sub(1).and_then(|i| self.tints.get(i)).copied().unwrap_or([1.; 3])
+    }
+
+    /// The aprons of the sections' hand-set dirt, in the course's arcs (`to_arc` maps a route metre to one): one every
+    /// [`DIRT_STEP`] metres along each section, thinner over [`RAMP`] at its ends.
+    pub fn hand_dirt(&self, to_arc: &dyn Fn(f64) -> f64, length: f64) -> Vec<Mouth> {
+        let mut out = Vec::new();
+        for s in &self.sections {
+            let Some(d) = s.dirt else { continue };
+            let n = ((s.to - s.from) / DIRT_STEP).floor() as i64;
+            for i in 0..=n {
+                let route = s.from + (i as f64 + 0.5) * DIRT_STEP;
+                let arc = to_arc(route);
+                let r = s.ramp(route, DIRT);
+                if route >= s.to || r <= 0.1 || !(0. ..=length).contains(&arc) {
+                    continue;
+                }
+                out.push(Mouth {
+                    arc,
+                    side: d.side,
+                    gravel: d.kind == DirtKind::Gravel,
+                    cover: Some((d.kind, d.amount * r)),
+                });
+            }
+        }
+        out
     }
 
     /// Whether the road carries the heavy leaf level at fitted arc `route`.
@@ -223,7 +406,7 @@ impl Look {
 
     /// A key's wear variant.
     pub fn wear_variant(key: (i32, usize)) -> usize {
-        key.1 / LITTER_LEVELS.len()
+        key.1 / LITTER_LEVELS.len() % crate::roadwear::VARIANTS
     }
 
     /// Whether any damp-November detail is asked for (all absent: the road as before, byte for byte).
@@ -239,7 +422,12 @@ pub struct Mouth {
     pub arc: f64,
     pub side: f64,
     pub gravel: bool,
+    /// A hand-set cover ([`Look::hand_dirt`]): its kind and strength (`None`: a side road's or track's apron).
+    pub cover: Option<(DirtKind, f64)>,
 }
+
+/// Metres between the aprons of a section's hand-set dirt (an apron is [`MOUTH_LENGTH`] long).
+pub const DIRT_STEP: f64 = 9.;
 
 /// How far a mouth's dirt reaches along the road either way, and the lifts of the dirt and damp covers over the
 /// collision surface (the ribbon's 2 cm, the paint's 4 cm: dirt and damp lie between, paint on top).
@@ -502,6 +690,7 @@ mod tests {
             tint: [1.; 3],
             albedo: None,
             sections: vec![],
+            tints: vec![],
             mouths: 0.,
             damp: vec![],
             surface: Surface::default(),
@@ -532,6 +721,50 @@ mod tests {
     }
 
     #[test]
+    fn a_section_set_by_hand_parses_and_takes_its_own_materials_with_a_ramp() {
+        let text = r#"{ "sections": [
+            { "from": 100, "to": 300, "tint": [1.2, 1.1, 1.0], "condition": "worn",
+              "dirt": { "kind": "mud", "amount": 0.6, "side": "right" }, "grip": "dirty" },
+            { "from": 300, "to": 400 }] }"#;
+        let look = Look::parse(text).unwrap();
+        let s = &look.sections[0];
+        assert_eq!((s.road, s.grip), (Some(1), Some(GripKind::Dirty)));
+        assert_eq!(s.dirt, Some(Dirt { kind: DirtKind::Mud, amount: 0.6, side: -1. }));
+        // The full tint inside, half of it over the first metres, none outside and on the plain section.
+        let tint = |r: f64| look.tint_of(look.variant(r));
+        assert_eq!(tint(200.), [1.1875, 1.09375, 1.]);
+        assert!(tint(103.)[0] > 1.05 && tint(103.)[0] < 1.15);
+        assert_eq!(tint(50.), [1.; 3]);
+        assert_eq!(tint(350.), [1.; 3]);
+        assert_eq!(look.variant(350.), Look::parse(r#"{ "sections": [{ "from": 300, "to": 400 }] }"#).unwrap().variant(350.));
+        // The dirt: an apron every 9 m, thinner at the ends.
+        let dirt = look.hand_dirt(&|r| r, 1000.);
+        assert!(dirt.len() >= 20 && dirt.iter().all(|m| m.side == -1. && m.cover.is_some()));
+        assert!(dirt[0].cover.unwrap().1 < dirt[5].cover.unwrap().1);
+        assert!(Look::parse(r#"{ "sections": [{ "from": 0, "to": 5, "grip": "icy" }] }"#).is_err());
+    }
+
+    #[test]
+    fn touching_sections_of_one_value_ramp_only_at_the_ends_of_the_run() {
+        let text = r#"{ "sections": [
+            { "from": 100, "to": 200, "tint": [1.2, 1.1, 1.0], "dirt": { "kind": "mud", "amount": 0.6 }, "grip": "dirty" },
+            { "from": 200, "to": 300, "tint": [1.2, 1.1, 1.0], "dirt": { "kind": "mud", "amount": 0.6 }, "grip": "dirty" },
+            { "from": 300, "to": 400, "tint": [1.0, 1.0, 1.0], "grip": "damp" }] }"#;
+        let look = Look::parse(text).unwrap();
+        assert_eq!(look.sections[0].runs, [(100., 300.), (100., 300.), (100., 300.)]);
+        assert_eq!(look.sections[1].runs[TINT], (100., 300.));
+        // No dip at the shared boundary, and still a ramp at the run's end.
+        let tint = |r: f64| look.tint_of(look.variant(r));
+        assert_eq!(tint(199.), tint(201.));
+        assert_eq!(tint(199.), tint(150.));
+        assert_ne!(tint(299.), tint(250.));
+        let dirt = look.hand_dirt(&|r| r, 1000.);
+        assert!(dirt.iter().filter(|m| (190. ..210.).contains(&m.arc)).all(|m| m.cover.unwrap().1 > 0.59));
+        // A different value after the run starts another.
+        assert_eq!(look.sections[2].runs[GRIP], (300., 400.));
+    }
+
+    #[test]
     fn dirt_and_damp_cover_the_road_full_width_under_the_paint() {
         let flat = |pos| Triangle { pos, uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
         let floor = [
@@ -541,7 +774,7 @@ mod tests {
         let grid = Grid::new(floor.iter().collect(), 4.);
         let line = Line::new((0..=40).map(|i| [f64::from(i) * 2.5, 0., 0.]).collect(), vec![5.; 41]);
         let shift = Line { width: vec![0.; 41], ..line.clone() };
-        let mouths = vec![Mouth { arc: 50., side: 1., gravel: false }];
+        let mouths = vec![Mouth { arc: 50., side: 1., gravel: false, cover: None }];
         let aprons = dirt(&mouths, &line, &shift, &grid);
         assert_eq!(aprons.len(), 1);
         // 11 m at 0.5 m sections: 22 rows, 2 triangles each, full paved width.

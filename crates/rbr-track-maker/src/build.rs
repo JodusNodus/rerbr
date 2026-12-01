@@ -200,6 +200,7 @@ pub struct Input<'a> {
     pub ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
     /// The bridges: `ground` holds each as a causeway (the collision), drawn instead as a slab with parapets over
     /// `bare`, the ground without them (the valley under the deck), which is also what trees stand on. Both or neither.
+    /// The two agree outside each bridge's `bounds` grown by `profile::reach(line)` (the ground is opened only inside).
     pub bridges: &'a [Bridge],
     pub bare: Option<&'a (dyn Fn(f64, f64) -> Option<f64> + Sync)>,
     /// Coarser terrain over a wider box for the vista, `None` for none.
@@ -1700,7 +1701,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     side_of(s, &t.points)
                         .map(|side| (s, side, t.kind == crate::tracks::Kind::Gravel))
                 }))
-                .map(|(s, side, gravel)| look::Mouth { arc: s, side, gravel })
+                .map(|(s, side, gravel)| look::Mouth { arc: s, side, gravel, cover: None })
                 .collect();
             mouths.sort_by(|a, b| a.arc.total_cmp(&b.arc));
             // One apron per mouth: neighbours within 3 m share one's dirt, gravel winning over mud.
@@ -1755,6 +1756,23 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             leafy: &leafy,
             cover: &cover,
             wear: look.map_or(0., |(l, _)| l.surface.wear),
+            hand: look.map_or_else(Vec::new, |(l, _)| {
+                let mut hand: Vec<(f64, f64, u32)> = l
+                    .sections
+                    .iter()
+                    .filter_map(|s| {
+                        let id = match s.grip? {
+                            look::GripKind::Clean => road_id,
+                            look::GripKind::Edge => crate::grip::EDGE,
+                            look::GripKind::Damp => crate::grip::DAMP,
+                            look::GripKind::Dirty => crate::grip::DIRTY,
+                        };
+                        Some((to_arc(s.runs[look::GRIP].0), to_arc(s.runs[look::GRIP].1), id))
+                    })
+                    .collect();
+                hand.dedup();
+                hand
+            }),
         };
         let mut tally = std::collections::BTreeMap::<u32, (usize, f64)>::new();
         for t in ground.iter_mut().chain(road.iter_mut()) {
@@ -1837,7 +1855,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
     }
     let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
-    let aprons = if mouths.is_empty() { Vec::new() } else { look::dirt(&mouths, &road_line, &shift_line, &grid) };
+    // The side roads' and tracks' aprons and the sections' hand-set dirt (which the grip does not see).
+    let drawn_mouths: Vec<look::Mouth> = mouths
+        .iter()
+        .cloned()
+        .chain(look.map_or_else(Vec::new, |(l, _)| l.hand_dirt(&to_arc, road_line.length())))
+        .collect();
+    let aprons = if drawn_mouths.is_empty() { Vec::new() } else { look::dirt(&drawn_mouths, &road_line, &shift_line, &grid) };
     // Damp patches darkening the road under trees and in hollows (drawn only, under the paint).
     let damps = match look {
         Some((l, _)) if !l.damp.is_empty() => look::damp(l, &to_arc, &road_line, &shift_line, &grid),
@@ -2146,13 +2170,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .ground_class
         .filter(|_| detail.is_some() && input.ground_image.is_some())
         .map(|_| landclass::Strip::new(&verge::stations(&road_line, &shift_line)));
-    // Under a bridge the drawn ground is the valley, not the causeway the collision holds.
+    // Under a bridge the drawn ground is the valley, not the causeway the collision holds. The two grounds differ only
+    // where the levelling (`profile::reach`) reads a ground the bridge raised: the rest is not looked up (it took
+    // five minutes of the full stage's build).
+    let boxes: Vec<[f64; 4]> = input.bridges.iter().map(|b| b.bounds(crate::profile::reach(&input.line))).collect();
+    let near_bridge =
+        |p: &[f64; 3]| boxes.iter().any(|b| (b[0]..=b[2]).contains(&p[0]) && (b[1]..=b[3]).contains(&p[1]));
     let open = |triangles: &[Triangle]| -> Option<Vec<Triangle>> {
         let bare = input.bare.filter(|_| !input.bridges.is_empty())?;
         let mut out = triangles.to_vec();
         for t in &mut out {
             let mut opened = false;
-            for p in &mut t.pos {
+            for p in t.pos.iter_mut().filter(|p| near_bridge(p)) {
                 if let (Some(g), Some(b)) = ((input.ground)(p[0], p[1]), bare(p[0], p[1])) {
                     if g - b > CAUSEWAY {
                         p[2] = b;
@@ -2464,7 +2493,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
                 let tune = road::Tune { variant: wear, store: f64::from(stored), ..tune };
                 slot.insert(bank.put(
-                    road::texture_long_tuned(dir, target.map(|c| c * stored), litter as f32, edged, &tune)?,
+                    road::texture_long_tuned(
+                        dir,
+                        std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]),
+                        litter as f32,
+                        edged,
+                        &tune,
+                    )?,
                     "dds",
                 )?);
             }
@@ -2516,8 +2551,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let mouth_strength = l.mouths;
         for (k, (mouth, _)) in aprons.iter().enumerate() {
             let seed = (mouth.arc * 2.).round() as u64 * 7919 + k as u64 * 131;
-            let texture =
-                bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?;
+            let texture = match mouth.cover {
+                Some((kind, strength)) => bank.put(crate::roaddirt::texture(kind, mouth.side, strength, seed % 3), "dds")?,
+                None => bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?,
+            };
             let route = mouth.arc + route_from - input.start + from;
             let name = format!("tm\\d{k}");
             let gain = look::Look::values(l.variant(route)).0 as f32;

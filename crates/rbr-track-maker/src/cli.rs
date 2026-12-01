@@ -393,7 +393,10 @@ fn hand_lists_to_arc(
     }
     if let Some(l) = look {
         l.sections.retain(|s| covers(s.from, s.to));
-        l.sections.iter_mut().for_each(|s| convert(&mut s.from, &mut s.to));
+        l.sections.iter_mut().for_each(|s| {
+            convert(&mut s.from, &mut s.to);
+            s.runs.iter_mut().for_each(|(a, b)| convert(a, b));
+        });
         l.markings.retain(|m| covers(m.from, m.to));
         l.markings.iter_mut().for_each(|m| convert(&mut m.from, &mut m.to));
         l.damp.retain(|d| covers(d.from, d.to));

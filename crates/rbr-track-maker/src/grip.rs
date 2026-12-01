@@ -38,6 +38,8 @@ pub struct Grip<'a> {
     pub cover: &'a dyn Fn(f64, f64) -> f32,
     /// How worn the drawn edge is (`look.surface.wear`), which widens the paved edge band.
     pub wear: f64,
+    /// Hand-set grip ([`crate::look::Section::grip`]): arc ranges and the surface id they lay on the paved strip.
+    pub hand: Vec<(f64, f64, u32)>,
 }
 
 impl Grip<'_> {
@@ -45,6 +47,15 @@ impl Grip<'_> {
     /// `None` for the road's own.
     pub fn road(&self, e: f64, n: f64, arc: f64, inside: f64) -> Option<u32> {
         let at = |seed, freq| noise(seed, e, n, freq);
+        // A hand-set section: its id on every texel inside, thinning out over the ramp at its ends.
+        for &(a, b, id) in &self.hand {
+            if (a..b).contains(&arc) {
+                let ramp = ((arc - a).min(b - arc) / crate::look::RAMP).clamp(0., 1.);
+                if ramp >= 1. || at(38, 0.3) < ramp {
+                    return Some(id);
+                }
+            }
+        }
         if self.damps.iter().any(|d| (d.0..d.1).contains(&arc)) && at(37, 0.03) > 0.68 && at(31, 0.3) > 0.3 {
             return Some(DAMP);
         }
@@ -74,7 +85,7 @@ mod tests {
     use super::*;
 
     fn grip<'a>(mouths: Vec<f64>, leafy: &'a dyn Fn(f64) -> bool, cover: &'a dyn Fn(f64, f64) -> f32) -> Grip<'a> {
-        Grip { mouths, damps: vec![(100., 140.)], leafy, cover, wear: 0. }
+        Grip { mouths, damps: vec![(100., 140.)], leafy, cover, wear: 0., hand: vec![] }
     }
 
     #[test]
@@ -85,6 +96,16 @@ mod tests {
             assert_eq!(g.road(e, n, 50., 2.), None);
             assert_eq!(g.road(e, n, 50., 0.1), Some(EDGE));
         }
+    }
+
+    #[test]
+    fn a_hand_set_grip_lays_its_id_inside_and_thins_out_at_the_ends() {
+        let mut g = grip(vec![], &|_| false, &|_, _| 0.);
+        g.hand = vec![(200., 300., DIRTY)];
+        assert!((0..100).all(|k| g.road(f64::from(k) * 1.7, 3., 250., 2.) == Some(DIRTY)));
+        assert!((0..100).all(|k| g.road(f64::from(k) * 1.7, 3., 310., 2.).is_none()));
+        let end = (0..400).filter(|k| g.road(f64::from(*k) * 0.7, 3., 203., 2.) == Some(DIRTY)).count();
+        assert!(end > 20 && end < 380, "{end}");
     }
 
     #[test]
