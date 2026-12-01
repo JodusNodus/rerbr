@@ -275,9 +275,12 @@ fn photo_atlas(dir: &Path, key: &str, greens: Option<&[[f32; 3]]>) -> Result<Ima
 /// How much of a photo card's own light and dark (around its mean) is kept: the clumps' deep shadows read as dark spots
 /// on the lit ground.
 const CARD_CONTRAST: f32 = 0.7;
-/// The nettles against the meadow's mean, and the straw's tint at the meadow's luma (a pale tan of the same brightness).
+/// The nettles against the meadow's mean, and the straw's tint at the meadow's luma (a dull olive of the same brightness: a
+/// pale tan read as cream plumes at the verges and hedge feet, the video's dead grass is low green-brown).
 const WEED_OF_MEADOW: f32 = 0.9;
-const STRAW_TINT: [f32; 3] = [1.12, 1., 0.72];
+/// Tufts rolling under this are grass, to 0.9 dead straw (6 %: more read as cream plumes), the rest weeds.
+const GRASS_SHARE: f64 = 0.84;
+const STRAW_TINT: [f32; 3] = [1., 1.04, 0.8];
 
 /// The mean colour a photo card is graded to. With the ground's materials (`greens`, see [`material_palette`]) the tufts
 /// take the meadow material's own mean, so they blend into the ground they stand on (the drawn blades sit at about 0.7 of
@@ -376,7 +379,7 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             }
             let roll = unit(h, 32);
             let (model, height) = match roll {
-                r if r < 0.78 => (0, 0.25 + unit(h, 40) * 0.3),
+                r if r < GRASS_SHARE => (0, 0.25 + unit(h, 40) * 0.3),
                 r if r < 0.9 => (1, 0.3 + unit(h, 40) * 0.35),
                 _ => (2, 0.4 + unit(h, 40) * 0.35),
             };
@@ -841,7 +844,7 @@ mod tests {
         }
         let straw = photo_target("straw", Some(&greens));
         let luma = |c: [f32; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-        assert!((luma(straw) - luma([60., 80., 30.])).abs() < 1. && straw[0] > straw[1] && straw[1] > straw[2]);
+        assert!((luma(straw) - luma([60., 80., 30.])).abs() < 1. && straw[2] < straw[0] && straw[2] < straw[1]);
         assert!(photo_atlas(&dir, "straw", None).is_err(), "a missing card is an error");
         std::fs::remove_dir_all(&dir).unwrap();
     }
