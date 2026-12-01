@@ -48,7 +48,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use rbr_formats::{car_class, car_pack, lsp};
+use rbr_formats::{car_class, car_pack, lsp, rsf};
 
 /// The output rate the prototype renders at.
 pub const RATE: u32 = 44100;
@@ -108,6 +108,29 @@ impl EngineParams {
             turbo,
             displacement_l: 4.0 * deep_value(&common, "CylinderVolume_NGP").unwrap_or(0.0005) * 1000.0,
         })
+    }
+
+    /// An RSF car's params: the install at `root`'s pack, folder, group and year for `key` (an id or pack name).
+    pub fn for_rsf(root: &std::path::Path, key: &str) -> Result<EngineParams, String> {
+        let install = rsf::Install::open(root)?;
+        let car = install.find(key).ok_or(format!("{key}: not an RSF car"))?.clone();
+        EngineParams::for_pack(&install.pack(&car)?, &car.pack, car.group.as_deref(), car.year)
+    }
+
+    /// A `--car-pack` car's params: the pack at `pack_path` (a folder or `.zip`), the model at `model_path`'s
+    /// folder, and the group/year when the RSF install holding the pack names them (as `rbr-standalone`'s car
+    /// identity does; added packs carry none).
+    pub fn for_pack_model(pack_path: &std::path::Path, model_path: &std::path::Path) -> Result<EngineParams, String> {
+        let pack = car_pack::Pack::open(pack_path)?;
+        let folder = model_path
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .ok_or(format!("{}: no model folder", model_path.display()))?;
+        let (group, year) = rsf_root(pack_path).map(rsf::Install::open).and_then(Result::ok).and_then(|install| {
+            install.find_pack(pack_path).map(|car| (car.group.clone(), car.year))
+        }).unwrap_or_default();
+        EngineParams::for_pack(&pack, &folder, group.as_deref(), year)
     }
 
     /// The four-stroke firing frequency at `rpm`, Hz.
@@ -356,6 +379,15 @@ fn deep_value(items: &[lsp::Node], key: &str) -> Option<f32> {
         })
 }
 
+/// The RSF install holding the pack at `path`: `<root>` of `<root>/rsfdata/cars/<pack>` (as `rbr-standalone`'s
+/// car identity finds it).
+fn rsf_root(path: &std::path::Path) -> Option<&std::path::Path> {
+    let cars = path.parent()?;
+    let rsfdata = cars.parent()?;
+    let named = |p: &std::path::Path, name: &str| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name));
+    (named(cars, "cars") && named(rsfdata, "rsfdata")).then(|| rsfdata.parent()).flatten()
+}
+
 /// A deterministic 0..1 hash of a firing index and the seed (splitmix64 of their mix).
 fn hash01(n: u64, seed: u64) -> f32 {
     let mut z = n.wrapping_add(seed).wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -472,6 +504,33 @@ mod tests {
         let (off, _) = band(false);
         let share = 10.0 * ((on - off) / total).log10();
         assert!(share < -33.0, "{share}");
+    }
+
+    /// The pack's own data reads through the game's readers: an RSF car and its unpacked folder agree, and the
+    /// values are the car's (needs `RBR_RSF`).
+    #[test]
+    fn params_come_from_the_car_s_own_files() {
+        let Some(root) = std::env::var_os("RBR_RSF") else {
+            eprintln!("skipping: RBR_RSF not set");
+            return;
+        };
+        let root = std::path::Path::new(&root);
+        // The Fiesta R2: Group R2, NGP's turbo flag set, no FMOD bank.
+        let params = EngineParams::for_rsf(root, "Ford_Fiesta_R2_ngp6").unwrap();
+        assert_eq!(
+            params,
+            EngineParams {
+                cylinders: 4,
+                idle_rpm: 1000.0,
+                max_rpm: 7000.0,
+                turbo: true,
+                displacement_l: 4.0 * 0.0002498 * 1000.0,
+            }
+        );
+        let dir = root.join("rsfdata/cars/Ford_Fiesta_R2_ngp6");
+        let model = dir.join("Cars/x/x.sgc");
+        let via_model = EngineParams::for_pack_model(&dir, &model).unwrap();
+        assert_eq!(via_model.cylinders, 4, "the model folder stands in for the pack name");
     }
 
     /// Goertzel magnitude at `freq` over `samples`.
