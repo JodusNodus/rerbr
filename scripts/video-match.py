@@ -672,7 +672,7 @@ def cmd_sheet(a):
         for s in spots(a, tr):
             vid, ren, masks, info = ses.spot(s, (W, H))
             row = np.concatenate([vid[:BANNER], ren[:BANNER]], 1)
-            row = cv2.resize(row, (960, 240))
+            row = cv2.resize(row, (a.width, a.width // 4))
             cv2.putText(row, f"s {info['s']:.0f} t {info['t']:.1f} score {info['score'][0] if info['score'] else 0:.2f}",
                         (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 0), 1)
             rows.append(row)
@@ -807,6 +807,7 @@ def main():
     h = sub.add_parser("sheet")
     h.add_argument("track"); h.add_argument("frm", type=float); h.add_argument("to", type=float)
     h.add_argument("--every", type=float, default=50); h.add_argument("--rows", type=int, default=8)
+    h.add_argument("--width", type=int, default=960, help="row width (video and render side by side)")
     h.add_argument("--out"); h.add_argument("--refine", action="store_true")
     c = sub.add_parser("score")
     c.add_argument("track"); c.add_argument("--every", type=float, default=50)
