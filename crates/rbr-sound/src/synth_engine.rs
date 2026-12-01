@@ -21,13 +21,15 @@
 //! - the harmonic stack `k = 1..=8` of `f` (`sin(2 pi k theta)`, one phase accumulator so the harmonics never
 //!   drift), amplitudes `k^-tilt` with the tilt from 1.7 (unloaded) to 1.05 (full load), which is the `.eng`
 //!   banks' load 0/100 pair in continuous form; a half-order lope term at idle and a few percent of per-firing
-//!   amplitude jitter (a hash of the firing index, so the same inputs give the same samples) keep it from
-//!   sounding like an organ;
+//!   amplitude jitter (a hash of the firing index, so the same inputs give the same samples) and combustion
+//!   hash (high-passed noise at the firing rate, filling the valleys between the harmonics as a real exhaust's
+//!   roughness does) keep it from sounding like an organ;
 //! - the exhaust: a low-pass whose cutoff follows the rpm (400 Hz + 0.55 Hz/rpm) and a +6 dB formant peak placed
 //!   by the displacement (`1500 * (1.6 / V)^0.25` Hz, 600-2500 Hz), both biquads;
 //! - the intake: white noise through a band-pass (900 Hz + 0.35 Hz/rpm), level by `load^1.5`;
-//! - turbo cars only: a whistle sine at 2.2-6 kHz by the lagged spool from the boost ratio, and a blow-off burst
-//!   (high-passed noise, 90 ms decay) when the boost falls with the throttle shut;
+//! - turbo cars only: a whistle sine at 2.2-6 kHz by the lagged spool from the boost ratio (a few percent
+//!   of firing-rate FM so it is a whistle, not a test tone), and a blow-off burst (high-passed noise, 90 ms
+//!   decay) when the boost falls with the throttle shut;
 //! - past the rev limit the ignition cuts at 27 Hz (a sputter, not a clamp), then a soft clip.
 //!
 //! # Per-car data
@@ -160,6 +162,7 @@ pub struct SynthEngine {
     exhaust_lp: Biquad,
     exhaust_formant: Biquad,
     intake_bp: Biquad,
+    hash_hp: Biquad,
     bov_hp: Biquad,
     whistle_phase: f32,
     spool: f32,
@@ -180,6 +183,7 @@ impl SynthEngine {
             exhaust_lp: Biquad::unity(),
             exhaust_formant: Biquad::unity(),
             intake_bp: Biquad::unity(),
+            hash_hp: Biquad::unity(),
             bov_hp: Biquad::unity(),
             whistle_phase: 0.0,
             spool: 0.0,
@@ -239,19 +243,24 @@ impl SynthEngine {
                 harm = self.exhaust_formant.process(self.exhaust_lp.process(harm));
             }
             let breath = self.white();
-            let intake =
-                self.intake_bp.process(breath) * 0.10 * load.powf(1.5) * (0.25 + 0.75 * rpm_n.min(1.0));
+            let intake = self.intake_bp.process(breath) * 0.10 * load.powf(1.5) * (0.25 + 0.75 * rpm_n.min(1.0));
+            // Combustion hash: broadband roughness pulsing at the firing rate, filling the valleys.
+            let rough = self.white();
+            let hash = self.hash_hp.process(rough) * (0.5 + 0.5 * (TAU * self.theta).sin()) * 0.09 * (0.3 + 0.7 * load);
             let (whistle, bov) = if params.turbo {
-                self.whistle_phase += (2200.0 + 3800.0 * self.spool) * dt;
+                self.whistle_phase +=
+                    (2200.0 + 3800.0 * self.spool) * (1.0 + 0.03 * (TAU * self.theta * 2.0).sin()) * dt;
                 let whistle =
-                    (TAU * self.whistle_phase).sin() * 0.05 * self.spool * (0.3 + 0.7 * load) * rpm_n.min(1.0);
+                    (TAU * self.whistle_phase).sin() * 0.03 * self.spool * (0.3 + 0.7 * load) * rpm_n.min(1.0);
                 let hiss = self.white();
                 let bov = self.bov_hp.process(hiss) * self.bov_env * 0.3;
                 (whistle, bov)
             } else {
                 (0.0, 0.0)
             };
-            let y = harm + intake + whistle + bov;
+            // Banks idle quietly: trim the low end toward half level at a standstill.
+            let idle_trim = 0.45 + 0.55 * (rpm_n * 1.5).min(1.0);
+            let y = (harm + intake + hash + whistle + bov) * idle_trim;
             *sample = 0.85 * y / (1.0 + 0.3 * y.abs());
         }
     }
@@ -263,6 +272,7 @@ impl SynthEngine {
         let formant = (1500.0 * (1.6 / self.params.displacement_l).powf(0.25)).clamp(600.0, 2500.0);
         self.exhaust_formant.set(Kind::Peaking, formant, 1.2, 6.0 * (0.4 + 0.6 * load), rate);
         self.intake_bp.set(Kind::BandPass, 900.0 + 0.35 * rpm, 0.8, 0.0, rate);
+        self.hash_hp.set(Kind::HighPass, 1200.0, 0.7, 0.0, rate);
         self.bov_hp.set(Kind::HighPass, 3000.0, 0.7, 0.0, rate);
     }
 
@@ -327,13 +337,13 @@ mod tests {
     fn goertzel(samples: &[f32], freq: f32) -> f32 {
         let w = TAU * freq / RATE as f32;
         let (sin, cos) = w.sin_cos();
-        let (mut s0, mut s1, mut s2) = (0.0, 0.0, 0.0);
+        let (mut s_prev, mut s_prev2) = (0.0f32, 0.0f32);
         for &x in samples {
-            s0 = x + 2.0 * cos * s1 - s2;
-            s2 = s1;
-            s1 = s0;
+            let s = x + 2.0 * cos * s_prev - s_prev2;
+            s_prev2 = s_prev;
+            s_prev = s;
         }
-        (s1 * s1 + s2 * s2 - 2.0 * cos * s1 * s2).sqrt() * sin.abs().max(1e-6)
+        (s_prev * s_prev + s_prev2 * s_prev2 - 2.0 * cos * s_prev * s_prev2).sqrt() * sin.abs().max(1e-6)
     }
 
     #[test]

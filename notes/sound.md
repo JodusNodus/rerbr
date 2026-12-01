@@ -392,6 +392,29 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 - `suspension_damage` (56 banks) is never set by the daemon; ours stays 0 (undamaged), which holds 306_maxi_B's
   one wheel bus-vol at -80 dB (inferred).
 
+## Synthesised engine (prototype, ours, phase 4a step 1)
+
+Offline only (`rbr_sound::synth_engine`, not in the live mixer): a firing-pulse harmonic stack (orders 1-8 of
+rpm/60*cyl/2, tilt 1.7 to 1.05 with the load, half-order lope, per-firing jitter, firing-rate combustion hash)
+through a resonant exhaust (rpm-following low-pass, displacement-placed formant), plus intake noise and, on turbo
+cars, a spool-lagged whistle and a blow-off burst on lifts; a 27 Hz sputter past the rev limit. Chosen over
+engine-sim's waveguide (needs pipe geometry the car files do not carry) and over granular `.eng` resynthesis (retail
+assets, and no recordings exist for the uncovered engines). Renders at 19-35 us per 7 ms block at 44.1 kHz (budget
+1 ms), bit-deterministic, no NaN/clip over 0-20000 rpm (`synth_engine` tests); `synth_engine_render` example renders
+a pack's data or a `--log` trace.
+
+- Per-car data (no retail assets): cylinders from `rbr_engine::class` rules+facts (default 4; firing order/layout
+  nowhere: even firing assumed), `IdleRPM_NGP` (`r_<surface>.lsp`), `RPMLimit` + `EngineType_NGP` bit 0 (turbo) +
+  4x`CylinderVolume_NGP` (`common.lsp`). Torque curve, bore/stroke, pipes, muffler: not carried, guessed or unused.
+- Pairs (same trace, chase, bank `--solo fmod` vs synth; WAVs+PNGs `/tmp/engine-synth/`, not kept): Fiesta Rally2
+  (turbo 4-cyl), M3 E30 (NA 4-cyl, limit 8900; the tanner trace never passes 5340 rpm in it, so no high window),
+  Fiesta Rally3 Evo (3-cyl on the shared 4-cyl Rally2 bank). The fundamental and its harmonics land on the bank's;
+  the 3-cyl synth's 187 Hz grid is correct where the bank reuses the 4-cyl 250 Hz recordings.
+- Clearly worse: the valleys between harmonics run deeper (too clean), the whistle draws a narrow line at 3.5-5.5
+  kHz with no counterpart in the bank, the idle is up to 9 dB louder than the bank's (M3; level calibration belongs
+  to the live mixer, beside `fmod::LOUDNESS`), and no ear check has happened yet. Blow-off and limiter barely occur
+  in the trace, so both are uncompared.
+
 ## Open
 
 - Which mixer (DX, Prologic, EAX) runs; which resampler mode 2 is.

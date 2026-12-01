@@ -25,7 +25,10 @@ fn cylinders(folder: &str) -> u32 {
     match key {
         "Audi_quattro_A2_GrpB" => 5,
         "Porsche_911_SC_3.0_Grp4" | "Porsche_911_SC_RS_GrpB" => 6,
-        "Ford_Fiesta_Rally3" | "Ford_Fiesta_Rally3_Evo" | "Ford_Fiesta_Rally4" | "Peugeot_208_Rally4"
+        "Ford_Fiesta_Rally3"
+        | "Ford_Fiesta_Rally3_Evo"
+        | "Ford_Fiesta_Rally4"
+        | "Peugeot_208_Rally4"
         | "Toyota_GR_Yaris_Rally2" => 3,
         _ => 4,
     }
@@ -33,15 +36,18 @@ fn cylinders(folder: &str) -> u32 {
 
 /// The number after the atom `key` in `items` or any sublist, the first found.
 fn deep_value(items: &[Node], key: &str) -> Option<f32> {
-    items.windows(2).find_map(|w| match w {
-        [Node::Atom(k), Node::Atom(v)] if k == key => v.parse().ok(),
-        _ => None,
-    }).or_else(|| {
-        items.iter().find_map(|n| match n {
-            Node::List(sub) => deep_value(sub, key),
+    items
+        .windows(2)
+        .find_map(|w| match w {
+            [Node::Atom(k), Node::Atom(v)] if k == key => v.parse().ok(),
             _ => None,
         })
-    })
+        .or_else(|| {
+            items.iter().find_map(|n| match n {
+                Node::List(sub) => deep_value(sub, key),
+                _ => None,
+            })
+        })
 }
 
 fn read_lsp(path: &std::path::Path) -> Result<Vec<Node>, String> {
@@ -63,10 +69,9 @@ fn params_of(rsf: &std::path::Path, pack: &str) -> Result<(String, EngineParams,
     // The torque table's peak-torque rpm, for the report (not an input: the load response is the tilt).
     let mut peak = (0.0f32, 0.0f32);
     for k in 0..16 {
-        if let (Some(rpm), Some(shape)) = (
-            deep_value(&common, &format!("Tq_{k:02}_RPM_NGP")),
-            deep_value(&common, &format!("Tq_{k:02}_NGP")),
-        ) {
+        if let (Some(rpm), Some(shape)) =
+            (deep_value(&common, &format!("Tq_{k:02}_RPM_NGP")), deep_value(&common, &format!("Tq_{k:02}_NGP")))
+        {
             if shape > peak.0 {
                 peak = (shape, rpm);
             }
@@ -82,11 +87,9 @@ fn params_of(rsf: &std::path::Path, pack: &str) -> Result<(String, EngineParams,
     };
     // The display name and the FMOD bank name from the RSF metadata cache (plain string search: no new
     // dependency for one lookup in an offline example).
-    let cache =
-        std::fs::read_to_string(rsf.join("rsfdata/cache/cars.json")).map_err(|e| format!("cars.json: {e}"))?;
+    let cache = std::fs::read_to_string(rsf.join("rsfdata/cache/cars.json")).map_err(|e| format!("cars.json: {e}"))?;
     let (mut name, mut audio) = (pack.to_owned(), None);
-    let found = cache.find(&format!("\"path\": \"{pack}\""))
-        .or_else(|| cache.find(&format!("\"path\":\"{pack}\"")));
+    let found = cache.find(&format!("\"path\": \"{pack}\"")).or_else(|| cache.find(&format!("\"path\":\"{pack}\"")));
     if let Some(at) = found {
         // `cars.json` orders keys id, name, path, ..., audio: the name sits before the match, the bank after.
         let before = &cache[at.saturating_sub(400)..at];
@@ -94,15 +97,13 @@ fn params_of(rsf: &std::path::Path, pack: &str) -> Result<(String, EngineParams,
         let field = |key: &str| {
             entry.find(&format!("\"{key}\"")).and_then(|i| {
                 let rest = entry[i + key.len() + 2..].trim_start_matches([' ', ':']);
-                rest.strip_prefix('"')
-                    .and_then(|rest| rest.find('"').map(|j| rest[..j].to_owned()))
+                rest.strip_prefix('"').and_then(|rest| rest.find('"').map(|j| rest[..j].to_owned()))
             })
         };
         let name_of = |key: &str| {
             before.rfind(&format!("\"{key}\"")).and_then(|i| {
                 let rest = before[i + key.len() + 2..].trim_start_matches([' ', ':']);
-                rest.strip_prefix('"')
-                    .and_then(|rest| rest.find('"').map(|j| rest[..j].to_owned()))
+                rest.strip_prefix('"').and_then(|rest| rest.find('"').map(|j| rest[..j].to_owned()))
             })
         };
         if let Some(n) = name_of("name") {
