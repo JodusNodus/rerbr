@@ -39,6 +39,8 @@ pub struct Stand {
 
 /// Share (of 100) of the woods' rust and brown stands that turn yellow or green: the video's woods hold almost no rust.
 const WOODS_REMAP: u64 = 60;
+/// ... and of the woods' bare stands: the video's woods are in leaf, with a bare birch stand now and then.
+const WOODS_BARE_REMAP: u64 = 50;
 
 /// The stand at `(e, n)`; in the woods (`wood`) most rust and brown stands turn yellow or green (open fields keep them).
 pub fn at(e: f64, n: f64, wood: bool) -> Stand {
@@ -58,7 +60,8 @@ pub fn at(e: f64, n: f64, wood: bool) -> Stand {
         }
         pick -= m.1;
     }
-    if wood && matches!(MIXES[mix].0, "rust" | "brown") && (from >> 28) % 100 < WOODS_REMAP {
+    let share = if MIXES[mix].0 == "bare" { WOODS_BARE_REMAP } else { WOODS_REMAP };
+    if wood && matches!(MIXES[mix].0, "rust" | "brown" | "bare") && (from >> 28) % 100 < share {
         mix = MIXES.iter().position(|m| m.0 == if (from >> 36) & 1 == 0 { "yellow" } else { "green" }).unwrap_or(mix);
     }
     Stand { mix, larch_roll: ((from >> 40) & 0xFFFF) as f64 / 65_536., id: small }
@@ -97,7 +100,9 @@ fn noise(e: f64, n: f64, cell: f64, salt: u64) -> f64 {
 }
 
 /// Furthest a scattered shrub stands from the paved edge (m): beyond it no camera sees the lower trunks.
-const SCATTER_REACH: f64 = 45.;
+const SCATTER_REACH: f64 = 55.;
+/// Understorey per canopy tree under a rust, brown or bare stand: the video's bare woods still have saplings and brambles.
+const UNDER_BARE: f64 = 0.9;
 /// Nearest a scattered shrub stands to the paved edge (m).
 const SCATTER_CLEAR: f64 = 3.5;
 /// Steepest ground (degrees) a scattered shrub stands on.
@@ -117,7 +122,7 @@ pub fn understorey(
         let density = match MIXES[stand.mix].0 {
             "yellow" => 1.8,
             "green" => 1.3,
-            _ => continue,
+            _ => UNDER_BARE,
         };
         let d = clear(t.e, t.n);
         if !(0. ..=SCATTER_REACH).contains(&d) {
@@ -137,7 +142,8 @@ pub fn understorey(
             if ((zx - z).hypot(zn - z)).atan().to_degrees() > SCATTER_SLOPE {
                 continue;
             }
-            let height = 2. + 6. * unit(32).powf(1.6);
+            // Near the road a low bush, not a black wall: the height grows with the distance.
+            let height = (2. + 8. * unit(32).powf(1.8)).min(2.5 + 0.35 * d);
             out.push(TreePlacement {
                 e,
                 n,
@@ -152,6 +158,49 @@ pub fn understorey(
         }
     }
     out
+}
+
+/// Nearest the infill stands to the paved edge (m): inside the near band the trees are meshes and the LiDAR's own.
+const INFILL_NEAR: f64 = 40.;
+/// Furthest (m): beyond it the far woods take over.
+const INFILL_REACH: f64 = 170.;
+/// Share (of 100) of the filler trees past [`INFILL_NEAR`] that get a twin.
+const INFILL_SHARE: u64 = 75;
+
+/// A twin beside every filler tree of the slopes past the near band (drawn only, as cards): the canopy's rows the LiDAR's
+/// 1.9-radii spacing leaves show the ground between them, where the video's slopes are one continuous canopy.
+pub fn infill(
+    trees: &[TreePlacement],
+    clear: &dyn Fn(f64, f64) -> f64,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+) -> Vec<TreePlacement> {
+    trees
+        .iter()
+        .filter(|t| {
+            t.fill
+                && t.kind != Kind::Shrub
+                && t.height >= 8.
+                && (hash(t.e + 0.31, t.n - 0.17) >> 20) % 100 < INFILL_SHARE
+        })
+        .filter(|t| (INFILL_NEAR..=INFILL_REACH).contains(&clear(t.e, t.n)))
+        .filter_map(|t| {
+            let g = hash(t.e - 0.73, t.n + 0.41);
+            let unit = |shift: u32| ((g >> shift) & 0xFFFF) as f64 / 65_536.;
+            let (angle, r) = (unit(0) * std::f64::consts::TAU, t.crown_radius * (1.1 + 0.5 * unit(16)));
+            let (e, n) = (t.e + r * angle.cos(), t.n + r * angle.sin());
+            let z = ground(e, n)?;
+            let scale = 0.75 + 0.25 * unit(32);
+            Some(TreePlacement {
+                e,
+                n,
+                ground_z: z,
+                height: t.height * scale,
+                crown_radius: t.crown_radius * (0.85 + 0.15 * unit(48)),
+                source: Source::Scatter,
+                ..*t
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -175,5 +224,24 @@ mod tests {
         let b = at(123.4, 567.8, false);
         assert_eq!((a.mix, a.id), (b.mix, b.id));
         assert!((0. ..1.).contains(&a.larch_roll));
+    }
+
+    #[test]
+    fn infill_twins_stand_past_the_near_band_only() {
+        let tree = |e: f64| TreePlacement {
+            e,
+            n: 0.,
+            ground_z: 0.,
+            height: 15.,
+            crown_radius: 3.,
+            kind: Kind::Broadleaf,
+            fill: true,
+            cover: Default::default(),
+            source: Source::Lidar,
+        };
+        let trees: Vec<TreePlacement> = (0..400).map(|i| tree(f64::from(i))).collect();
+        let twins = infill(&trees, &|e, _| e, &|_, _| Some(0.));
+        assert!(!twins.is_empty() && twins.len() < 400 - 40);
+        assert!(twins.iter().all(|t| t.e > 30. && t.source == Source::Scatter && t.fill));
     }
 }

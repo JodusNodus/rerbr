@@ -2863,8 +2863,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 &|e, n| ground(e, n),
             );
             control.say(&format!("understorey: {} shrubs scattered under yellow and green stands", scatter.len()));
-            scattered = scatter.len();
-            thinned.into_iter().chain(scatter).collect()
+            let twins = crate::stands::infill(
+                &thinned,
+                &|e, n| clearance(&road_line, &shift_line, e, n),
+                &|e, n| ground(e, n),
+            );
+            control.say(&format!("infill: {} canopy twins on the slopes past the near band", twins.len()));
+            scattered = scatter.len() + twins.len();
+            thinned.into_iter().chain(scatter).chain(twins).collect()
         } else {
             thinned
         };

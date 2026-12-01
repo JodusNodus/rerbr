@@ -5,16 +5,16 @@ use rbr_btb_writer::trees::SourcePart;
 use std::collections::HashMap;
 
 /// Bump when [`root_flare`] changes (the cached models carry it in their stamp).
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// The flare reaches this many trunk radii up (clamped to [`ZONE_MIN`], [`ZONE_MAX`] m); buttresses reach 1.4 times that.
 const ZONE_RADII: f64 = 4.;
 /// ... and at least this share of the tree's height: the foot sink (up to 12 % of it) buries the zone's lower part.
 const ZONE_SHARE: f64 = 0.16;
 const ZONE_MIN: f64 = 1.0;
-const ZONE_MAX: f64 = 2.4;
+const ZONE_MAX: f64 = 1.6;
 /// The foot sink buries the lowest ~0.3 m of a trunk, so the zone starts higher than the ground shows.
 /// The trunk's radius gain at the very base (lobes scale it down between buttresses).
-const GAIN: f64 = 2.;
+const GAIN: f64 = 1.;
 const LOBES: usize = 5;
 /// Edges longer than this (m) inside the zone are split.
 const EDGE: f64 = 0.2;
