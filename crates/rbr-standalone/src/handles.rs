@@ -133,7 +133,11 @@ pub fn objects_before_car(data: &Data, mem: &Mem, map: u32) -> Result<u32, Strin
         else {
             continue;
         };
-        objects += flip_objects(data, &text).map_err(|e| format!("{file} ({folder}): {e}"))?;
+        // Without the spectator models (a disc-less setup) there are no flip spectators.
+        match flip_objects(data, &text) {
+            Ok(count) => objects += count,
+            Err(e) => eprintln!("flip spectators skipped: {file} ({folder}): {e}"),
+        }
     }
     Ok(objects)
 }

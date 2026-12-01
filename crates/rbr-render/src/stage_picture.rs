@@ -117,17 +117,17 @@ impl Pictures {
     pub fn sprite(&mut self, sprite: usize) -> Option<Pixels> {
         let data = &self.data;
         let bank = self.bank.get_or_insert_with(|| {
-            let path = data.resolve(BANK).ok_or(format!("{BANK}: not found"))?;
-            let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            bnk::parse(&bytes).map_err(|e| e.to_string())
-        });
-        let bank = match bank {
-            Ok(bank) => bank,
-            Err(e) => {
+            let bank: Result<bnk::Bank, String> = (|| {
+                let path = data.resolve(BANK).ok_or(format!("{BANK}: not found"))?;
+                let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                bnk::parse(&bytes).map_err(|e| e.to_string())
+            })();
+            if let Err(e) = &bank {
                 eprintln!("stage pictures: {e}");
-                return None;
             }
-        };
+            bank
+        });
+        let bank = bank.as_ref().ok()?;
         let sprite = *bank.sprites.get(sprite)?;
         let page = self
             .pages

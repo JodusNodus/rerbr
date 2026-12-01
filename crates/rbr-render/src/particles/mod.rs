@@ -723,7 +723,8 @@ fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>,
         }
     }
     let Some(number) = sky_map(stage) else { return Ok(None) };
-    let path = data.resolve("Maps\\Tracks.ini").ok_or("Tracks.ini: not found".to_owned())?;
+    // Without `Maps/Tracks.ini` there are no particles (a disc-less setup).
+    let Some(path) = data.resolve("Maps\\Tracks.ini") else { return Ok(None) };
     let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let sections = ini::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("Tracks.ini: {e}"))?;
     let Some(value) = sections.iter().find(|s| s.name == format!("Map{number}")).and_then(|s| s.get("Particles"))
