@@ -55,6 +55,9 @@ struct Meter {
 // Whether the stage has a look-up table: a pipeline override, so the composite without one is built as before.
 override GRADE: bool = false;
 override SHAFTS: bool = false;
+// The froxel volume's integrated map (`volumetrics`, ours): a pipeline override, so the composite without it is
+// built as before. Never with `SHAFTS`: the volume replaces the shafts.
+override VOLUMETRICS: bool = false;
 // What `viewer --debug-view` passes through (`renderer::DebugView`, `cabin_debug` in `cabin.wgsl`): 0 the shaded
 // scene, else the cabin's debug grey, already in display grey. A pipeline override, so the composite without it is
 // built as before.
@@ -521,6 +524,50 @@ fn shafts_at(uv: vec2<f32>) -> vec3<f32> {
     return sum / max(w.x + w.y + w.z + w.w, 1e-6);
 }
 
+// The view distance of `uv` at reversed depth `depth`, through the meter's inverse view-projection
+// (`Sunlit::inverse`, the frame's unjittered view even without the day's light when the volume runs).
+fn linear_depth(uv: vec2<f32>, depth: f32) -> f32 {
+    let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let origin = meter.inverse * vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    return distance(clip.xyz / clip.w, origin.xyz / origin.w);
+}
+
+// The froxel volume's integrated map at `uv` (`VOLUMETRICS`): in-scattering and transmittance to the frame's depth
+// here, bilinearly upsampled from the grid and weighed by how near each texel's depth is to the frame's here, as
+// `shafts_at` weighs the shafts, so the fog stops at the edges of what stands in front of it. Sky pixels (reversed
+// depth 0) take none: the sky keeps its analytic mist all the way.
+fn volume_at(uv: vec2<f32>) -> vec4<f32> {
+    let size = vec2<i32>(textureDimensions(shafts_map));
+    let depth_size = vec2<i32>(textureDimensions(composite_depth));
+    let centre = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(depth_size)), vec2<i32>(0), depth_size - 1), 0);
+    if (centre <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let p = uv * vec2<f32>(size) - 0.5;
+    let base = vec2<i32>(floor(p));
+    let f = fract(p);
+    let near = vec2<i32>(0);
+    let far = size - 1;
+    let a = textureLoad(shafts_map, clamp(base, near, far), 0);
+    let b = textureLoad(shafts_map, clamp(base + vec2<i32>(1, 0), near, far), 0);
+    let c = textureLoad(shafts_map, clamp(base + vec2<i32>(0, 1), near, far), 0);
+    let d = textureLoad(shafts_map, clamp(base + vec2<i32>(1, 1), near, far), 0);
+    let here = linear_depth(uv, centre);
+    // Each tap's depth from the frame's depth at its texel, weighed by relative distance: the volume is smooth, so
+    // a soft gate (a tenth of the depth apart weighs a third) stops the halos without banding. A tap over sky
+    // (depth 0) unprojects far from here and weighs the floor: the sky takes no volume.
+    let depths = vec4<f32>(
+        linear_depth((vec2<f32>(base) + 0.5) / vec2<f32>(size), textureLoad(composite_depth, clamp(base * depth_size / size, near, depth_size - 1), 0)),
+        linear_depth((vec2<f32>(base + vec2<i32>(1, 0)) + 0.5) / vec2<f32>(size), textureLoad(composite_depth, clamp((base + vec2<i32>(1, 0)) * depth_size / size, near, depth_size - 1), 0)),
+        linear_depth((vec2<f32>(base + vec2<i32>(0, 1)) + 0.5) / vec2<f32>(size), textureLoad(composite_depth, clamp((base + vec2<i32>(0, 1)) * depth_size / size, near, depth_size - 1), 0)),
+        linear_depth((vec2<f32>(base + vec2<i32>(1, 1)) + 0.5) / vec2<f32>(size), textureLoad(composite_depth, clamp((base + vec2<i32>(1, 1)) * depth_size / size, near, depth_size - 1), 0)));
+    let off = abs(depths - vec4<f32>(here)) / max(vec4<f32>(here), vec4<f32>(1e-3));
+    var w = vec4<f32>((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    w *= exp(-off * off * 100.0) + 1e-3;
+    let sum = a * w.x + b * w.y + c * w.z + d * w.w;
+    return vec4<f32>(sum.rgb, sum.a) / max(w.x + w.y + w.z + w.w, 1e-6);
+}
+
 fn tone_map(c: vec3<f32>) -> vec3<f32> {
     return c / (1.0 + luminance(c));
 }
@@ -567,7 +614,12 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     // The chain's levels carry the glare (exposed) and the frame's luminance; the glare takes its light from the scene
     // (the levels' weights, `glare_weight`, summed: `Exposure::spread`).
     var lit = scene * (1.0 - exposure.spread) + bloomed.rgb / exposure.value;
-    if (SHAFTS) {
+    if (VOLUMETRICS) {
+        // The air's in-scattering and transmittance to the frame's depth here, in place of the height fog's near
+        // part and the shafts (the shader keeps the analytic fog past the volume's range).
+        let fog = volume_at(v.uv);
+        lit = lit * fog.a + fog.rgb;
+    } else if (SHAFTS) {
         lit += shafts_at(v.uv);
     }
     // Rod vision (`rod_vision`) on the light in cd/m2, over what it adds to white at the adapting luminance: the

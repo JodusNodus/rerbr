@@ -194,7 +194,27 @@ fn height_fog_light(dir: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
     return sky * scatter;
 }
 
+// The volume's range, metres: the post pass's apply holds the mist nearer than this, the shader past it
+// (`volumetrics`, `grid::FAR`; `grid::the_range_matches_the_shader` holds the pairing).
+const VOLUME_FAR: f32 = 800.0;
+
+// How much of what lies `distance` metres along `dir` from the eye the mist covers past the volume's range: the
+// transmittance of the whole path over the transmittance to the range (Beer's law), so the post pass's near part
+// and the shader's far part multiply to the whole with no seam. Within the range the shader keeps nothing (the post
+// pass holds it). The clamp keeps opaque mist finite (`grid::cover_beyond` is the CPU twin, tested there).
+fn height_fog_cover_beyond(dir: vec3<f32>, distance: f32) -> f32 {
+    if (distance <= VOLUME_FAR) {
+        return 0.0;
+    }
+    let cover = clamp(height_fog_cover(dir, distance), 0.0, 1.0 - 1e-4);
+    let near = clamp(height_fog_cover(dir, VOLUME_FAR), 0.0, 1.0 - 1e-4);
+    return 1.0 - (1.0 - cover) / (1.0 - near);
+}
+
 fn height_mist(colour: vec3<f32>, dir: vec3<f32>, distance: f32, sky: vec3<f32>) -> vec3<f32> {
+    if (VOLUMETRICS) {
+        return mix(colour, height_fog_light(dir, sky), height_fog_cover_beyond(dir, distance));
+    }
     return mix(colour, height_fog_light(dir, sky), height_fog_cover(dir, distance));
 }
 

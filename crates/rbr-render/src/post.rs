@@ -56,6 +56,9 @@ pub(crate) struct Post {
     targets: Targets,
     /// Whether the composite adds [`Post::shafts`] ([`crate::light_shafts`]).
     shafts: bool,
+    /// The froxel volume's grid, when the composite applies its integrated map in place of the shafts
+    /// ([`crate::volumetrics`]).
+    fog: Option<(u32, u32)>,
 }
 
 /// What depends on the frame's size: the glare levels and the bind groups that read them.
@@ -68,7 +71,9 @@ struct Targets {
     /// The exposure for the chain's levels (their glare's aperture), the frame's depth and the [`Meter`], which tell
     /// the car's pixels from the world's (`glare_tap`).
     glare: wgpu::BindGroup,
-    /// The light shafts the composite adds (linear light, a quarter of the frame's size; 1x1 without them).
+    /// The light shafts the composite adds (linear light, a quarter of the frame's size; 1x1 without them), or the
+    /// froxel volume's integrated map (in-scattering and transmittance, the volume's grid) with
+    /// [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics), which the volume's integrate pass writes.
     shafts: wgpu::TextureView,
     /// `cs_histogram`'s and `cs_meter`'s: the frame and its sampler (the frame alone for `cs_meter`, its height), then the depth, the
     /// exposure, the settings, the bins and the clouds' shadow map.
@@ -183,10 +188,12 @@ pub(crate) fn cabin_depths(view_projection: glam::Mat4) -> [f32; 2] {
 
 impl Post {
     /// The post pass into targets of `format`, for frames of `size`, the frame's `depth` and the clouds' shadow map; with
-    /// `shafts`, the composite adds [`Post::shafts`]; with `sharpen`, it sharpens the scene by [`TAA_SHARPEN`] (the
-    /// temporal resolve's blur); with `debug_view`, the composite passes the cabin's debug grey through (`DEBUG_VIEW`
-    /// in `post.wgsl`). A target of [`HDR_FORMAT`](crate::present::HDR_FORMAT) is an HDR display's (`HDR`). With `grade`
-    /// (a stage's [`GRADE_BYTES`] of colour look-up table), the composite grades the finished frame by it.
+    /// `shafts`, the composite adds [`Post::shafts`]; `fog` (the froxel volume's grid), it applies the volume's
+    /// integrated map there instead (never both: the volume replaces the shafts); with `sharpen`, it sharpens the
+    /// scene by [`TAA_SHARPEN`] (the temporal resolve's blur); with `debug_view`, the composite passes the cabin's
+    /// debug grey through (`DEBUG_VIEW` in `post.wgsl`). A target of [`HDR_FORMAT`](crate::present::HDR_FORMAT) is an
+    /// HDR display's (`HDR`). With `grade` (a stage's [`GRADE_BYTES`] of colour look-up table), the composite grades
+    /// the finished frame by it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         (device, queue): (&wgpu::Device, &wgpu::Queue),
@@ -194,6 +201,7 @@ impl Post {
         size: (u32, u32),
         (depth, clouds): (&wgpu::TextureView, &wgpu::TextureView),
         shafts: bool,
+        fog: Option<(u32, u32)>,
         sharpen: bool,
         debug_view: u32,
         grade: Option<&[u8]>,
@@ -259,6 +267,7 @@ impl Post {
         let hdr = f64::from(u8::from(format == crate::present::HDR_FORMAT));
         let constants = [
             ("SHAFTS", f64::from(u8::from(shafts))),
+            ("VOLUMETRICS", f64::from(u8::from(fog.is_some()))),
             ("DEBUG_VIEW", f64::from(debug_view)),
             ("HDR", hdr),
             ("GRADE", f64::from(u8::from(nodes.is_some()))),
@@ -300,6 +309,7 @@ impl Post {
             (depth, clouds, &grade),
             size,
             shafts,
+            fog,
         );
         Post {
             source_layout,
@@ -322,6 +332,7 @@ impl Post {
             scene,
             targets,
             shafts,
+            fog,
         }
     }
 
@@ -337,6 +348,7 @@ impl Post {
             (depth, &self.clouds, &self.grade),
             size,
             self.shafts,
+            self.fog,
         );
     }
 
@@ -345,9 +357,17 @@ impl Post {
         self.headroom = headroom;
     }
 
-    /// The light shafts the composite adds ([`crate::light_shafts::LightShafts::draw`] draws them).
+    /// The light shafts the composite adds ([`crate::light_shafts::LightShafts::draw`] draws them), or the froxel
+    /// volume's integrated map ([`crate::volumetrics::Volume::draw`] writes it) with
+    /// [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics).
     pub(crate) fn shafts(&self) -> &wgpu::TextureView {
         &self.targets.shafts
+    }
+
+    /// The froxel volume's grid the integrated map is made at ([`crate::volumetrics::grid::size`]): set before
+    /// [`Post::resize`] when the render size changes.
+    pub(crate) fn set_fog(&mut self, fog: Option<(u32, u32)>) {
+        self.fog = fog;
     }
 
     /// Writes the frame in [`Post::scene`] into `target`, all of it, or keeping the rest, into its part `viewport` (x,
@@ -428,10 +448,20 @@ fn targets(
     (depth, clouds, grade): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
     (width, height): (u32, u32),
     shafts: bool,
+    fog: Option<(u32, u32)>,
 ) -> (wgpu::TextureView, Targets) {
     let texture = |label, width, height| {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST;
+        gpu_util::target(device, label, (width, height), SCENE_FORMAT, usage)
+    };
+    // The composite's second map, which a compute pass writes (the volume's integrate pass; the shafts are drawn
+    // by a render pass, so they need no storage usage, but sharing the helper keeps one texture kind).
+    let texture_storage = |label, width, height| {
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::STORAGE_BINDING
             | wgpu::TextureUsages::COPY_DST;
         gpu_util::target(device, label, (width, height), SCENE_FORMAT, usage)
     };
@@ -485,9 +515,11 @@ fn targets(
             ),
         ],
     ];
-    let shafts = match shafts {
-        true => texture("light shafts", width.div_ceil(4), height.div_ceil(4)),
-        false => texture("no light shafts", 1, 1),
+    // The volume's integrate pass writes the map (storage), the composite only samples it.
+    let shafts = match (fog, shafts) {
+        (Some(grid), _) => texture_storage("volumetric fog", grid.0, grid.1),
+        (None, true) => texture("light shafts", width.div_ceil(4), height.div_ceil(4)),
+        (None, false) => texture("no light shafts", 1, 1),
     };
     use wgpu::BindingResource::TextureView;
     let resources = [

@@ -1,0 +1,303 @@
+// The froxel volume's light and integration passes (renderer addition, `volumetrics`, ours). After Wronski's
+// "Volumetric Fog" (AC4, SIGGRAPH 2014): exponential depth slices over `VOLUME_NEAR`..`VOLUME_FAR`, lit per froxel
+// and integrated front-to-back. `lamps.wgsl` gives the lamps' beams; the height fog's medium is the same atmosphere
+// `height_fog.rs` uses. `VOLUME_*` mirror `volumetrics::grid` (`grid::the_range_matches_the_shader`).
+
+const VOLUME_NEAR: f32 = 0.5;
+const VOLUME_FAR: f32 = 800.0;
+const VOLUME_SLICES: u32 = 64u;
+// The screen tiles the dust is read through (`volumetrics::dust`, `TILES`, `TILE_BLOBS`).
+const TILE_X: u32 = 16u;
+const TILE_Y: u32 = 9u;
+const TILE_BLOBS: u32 = 8u;
+const MAX_BLOBS: u32 = 2048u;
+// The Henyey-Greenstein asymmetries: the sun's forward lobe (the mist's `MIST_G`), the lamps' (the beams'
+// `BEAM_FORWARD`), and the sky's ambient (isotropic).
+const SUN_G: f32 = 0.6;
+const LAMP_G: f32 = 0.3;
+// The history's share of a settled froxel (the rest the new march): jittered slices average out in it.
+const HISTORY_BLEND: f32 = 0.9;
+// How far a reprojected froxel may fall outside the volume before its history is dropped.
+const HISTORY_MARGIN: f32 = 0.05;
+
+struct VolumeUniform {
+    inverse_view_projection: mat4x4<f32>,
+    previous_view_projection: mat4x4<f32>,
+    eye: vec4<f32>,
+    prev_eye: vec4<f32>,
+    // The sunlight's travel, `w` how strongly it shows (0 at night, under an overcast sky, the sun still down).
+    sun: vec4<f32>,
+    sun_colour: vec4<f32>,
+    ambient: vec4<f32>,
+    // The height fog (`height_fog::uniform`): base density per metre, scale height, base height, unused.
+    fog: vec4<f32>,
+    dust_colour: vec4<f32>,
+    base_air: f32,
+    dust_extinction: f32,
+    shade: f32,
+    pad0: f32,
+    // Each sun cascade's far distance, then the far layer's reach.
+    splits: vec4<f32>,
+    matrices: array<mat4x4<f32>, 4>,
+    // The volumetric clouds' shadow map's parameters (zero without them).
+    clouds: vec4<f32>,
+    lamps: array<Lamp, 8>,
+    lamp_matrix: mat4x4<f32>,
+    street_light: vec4<f32>,
+    street: array<vec4<f32>, 32>,
+    // The grid's width, height and depth in froxels, and the range.
+    grid: vec4<f32>,
+    // The slice jitter of this frame (0 to 1), whether the history holds, the frame's index, unused.
+    slice: vec4<f32>,
+}
+
+// The view distance, metres, of the middle of slice `i` with the frame's jitter (`grid::slice_depth`).
+fn slice_depth(i: u32, jitter: f32) -> f32 {
+    let t = (f32(i) + jitter) / f32(VOLUME_SLICES);
+    return VOLUME_NEAR * pow(VOLUME_FAR / VOLUME_NEAR, t);
+}
+
+// The length of slice `i` along the view ray, metres (`grid::slice_span`).
+fn slice_span(i: u32) -> f32 {
+    let step = VOLUME_FAR / VOLUME_NEAR;
+    let lo = VOLUME_NEAR * pow(step, f32(i) / f32(VOLUME_SLICES));
+    let hi = VOLUME_NEAR * pow(step, f32(i + 1u) / f32(VOLUME_SLICES));
+    return hi - lo;
+}
+
+// The view ray through froxel `(x, y)`: from the eye along the unprojected direction.
+fn froxel_ray(xy: vec2<f32>, grid_xy: vec2<f32>) -> vec3<f32> {
+    let ndc = vec2<f32>(xy.x / grid_xy.x * 2.0 - 1.0, 1.0 - xy.y / grid_xy.y * 2.0);
+    let world = v.inverse_view_projection * vec4<f32>(ndc, 0.5, 1.0);
+    return normalize(world.xyz / world.w - v.eye.xyz);
+}
+
+// The height fog's density at `world`, per metre: the same medium `height_fog_cover_at` integrates, at least the
+// base air (`light_shafts::air`, the lamps' beams' floor).
+fn fog_density(world: vec3<f32>) -> f32 {
+    let over = max(world.y - v.fog.z, 0.0) / max(v.fog.y, 1e-3);
+    return max(v.fog.x * exp(-over), v.base_air);
+}
+
+// A blob's fade at `age` of `life` seconds (`dust::DustTrail::fade`).
+fn dust_fade(age: f32, life: f32) -> f32 {
+    return clamp(age / 1.0, 0.0, 1.0) * clamp((life - age) / (0.4 * life), 0.0, 1.0);
+}
+
+// The dust's density at `world`, per metre: the tile's blobs as smooth ellipsoids times their fade, scaled by the
+// dust's extinction.
+fn dust_at(world: vec3<f32>, tile: u32) -> f32 {
+    var density = 0.0;
+    let count = tile_data[tile];
+    for (var k = 0u; k < TILE_BLOBS; k++) {
+        if (k >= count) {
+            break;
+        }
+        let n = tile_data[TILE_X * TILE_Y + tile * TILE_BLOBS + k];
+        if (n >= MAX_BLOBS) {
+            continue;
+        }
+        let centre = blob_attrs[2u * n].xyz;
+        let radius = max(blob_attrs[2u * n].w, 1e-3);
+        let d2 = dot(world - centre, world - centre) / (radius * radius);
+        if (d2 >= 1.0) {
+            continue;
+        }
+        let fall = 1.0 - d2;
+        let fade = dust_fade(blob_attrs[2u * n + 1u].x, max(blob_attrs[2u * n + 1u].y, 1e-3));
+        density += fall * fall * fade;
+    }
+    return density * v.dust_extinction;
+}
+
+// Henyey-Greenstein's phase at `mu` (the cosine of the scattering angle) with asymmetry `g`.
+fn phase(mu: f32, g: f32) -> f32 {
+    let b = 1.0 + g * g - 2.0 * g * mu;
+    return (1.0 - g * g) / (b * sqrt(max(b, 1e-6)));
+}
+
+// How much of the sun reaches `world` (1 lit, 0 shaded): the cascades as `air_sun_seen` takes them, past them the far
+// layer to its reach (1 past it or without them), times what the volumetric clouds let through.
+fn sun_seen(world: vec3<f32>) -> f32 {
+    let to_sun = -v.sun.xyz;
+    var shade = 1.0;
+    if (to_sun.y > 0.05) {
+        shade = 1.0 - cloud_shadow(world, to_sun);
+    }
+    if (v.shade == 0.0) {
+        return shade;
+    }
+    let reach = distance(world, v.eye.xyz);
+    var cascade = 0;
+    if (reach > v.splits.x) {
+        cascade = 1;
+    }
+    if (reach > v.splits.y) {
+        cascade = 2;
+    }
+    var bias = 0.002;
+    if (reach > v.splits.z) {
+        cascade = 3;
+        bias = 0.0005;
+    }
+    if (reach > v.splits.w) {
+        return shade;
+    }
+    let clip = v.matrices[cascade] * vec4<f32>(world, 1.0);
+    let uv = vec2<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        return shade;
+    }
+    let lit = textureSampleCompareLevel(sun_map, sun_sampler, uv, cascade, clip.z - bias);
+    return lit * shade;
+}
+
+// How much of the sun a cloud takes at `world` (`volume_shadow` in `volume_shadow.wgsl`, inlined so this module
+// stays free of the frame's bind groups).
+fn cloud_shadow(world: vec3<f32>, to_sun: vec3<f32>) -> f32 {
+    if (v.clouds.z <= 0.0) {
+        return 0.0;
+    }
+    let xz = world.xz + to_sun.xz / to_sun.y * (v.clouds.w - world.y);
+    let uv = (xz - v.clouds.xy) / v.clouds.z;
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        return 0.0;
+    }
+    return textureSampleLevel(cloud_map, linear_sampler, uv, 0.0).r;
+}
+
+// The headlights' shadow over `world` (`lamp_shaft` in `lamps.wgsl`): 1 unshadowed.
+fn lamp_seen(world: vec3<f32>) -> f32 {
+    let at = lamp_project(v.lamp_matrix, world);
+    if (at.w == 0.0) {
+        return 1.0;
+    }
+    return textureSampleCompareLevel(sun_map, sun_sampler, at.xy, LAMP_LAYER, at.z - LAMP_BIAS);
+}
+
+// The rear lamps' light in the air (`lamps_at` in `effects.wgsl`): unshadowed, as if from a metre away at the
+// least, at a share of their light, so that the dust right behind the car does not take the tail lamps as a blot.
+const AIR_NEAR: f32 = 1.0;
+const AIR_REAR: f32 = 0.3;
+const AIR_REAR_KNEE: f32 = 0.003;
+
+// The lamps' scattered light at `world` (linear): the car's lamps as `lamps_at` lights the dust (shadowed headlights,
+// unshadowed tail lamps with the soft knee), and the nearest stage lamps as its street part. By day both are dark
+// (their uniforms carry the dusk's share), so the lamps cost a loop but change nothing.
+fn lamp_light(world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    var rear = vec3<f32>(0.0);
+    for (var i = 0; i < 8; i++) {
+        let lamp = v.lamps[i];
+        if (lamp.position.w == 0.0) {
+            continue;
+        }
+        if (lamp.forward.w != 0.0) {
+            let travel = normalize(world - lamp.position.xyz);
+            sum += lamp_toward(lamp, world) * lamp_seen(world) * phase(dot(ray, travel), LAMP_G);
+        } else {
+            let d2 = dot(lamp.position.xyz - world, lamp.position.xyz - world);
+            rear += lamp_toward(lamp, world) * (d2 + 0.25) / (d2 + AIR_NEAR) * AIR_REAR;
+        }
+    }
+    // The stage's lamps (the nearest `AIR_STREET`, `street_lamp` in `lamps.wgsl`).
+    var street = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let lamp = v.street[2 * i];
+        if (lamp.w == 0.0) {
+            break;
+        }
+        let to = lamp.xyz - world;
+        let travel = to * inverseSqrt(max(dot(to, to), 1e-6));
+        street += street_lamp(lamp, v.street[2 * i + 1].xyz, world, distance(lamp.xyz, v.eye.xyz), v.street_light.w)
+            * phase(dot(ray, travel), LAMP_G);
+    }
+    sum += v.street_light.rgb * street;
+    return lamp_glow(sum) + AIR_KNEE * rear / (AIR_KNEE + rear);
+}
+
+@group(0) @binding(0) var<uniform> v: VolumeUniform;
+@group(0) @binding(1) var<storage, read> tile_data: array<u32>;
+@group(0) @binding(2) var<storage, read> blob_attrs: array<vec4<f32>>;
+@group(0) @binding(3) var history_map: texture_3d<f32>;
+@group(0) @binding(4) var linear_sampler: sampler;
+@group(0) @binding(5) var lit_map: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(6) var cloud_map: texture_2d<f32>;
+@group(0) @binding(7) var sun_map: texture_depth_2d_array;
+@group(0) @binding(8) var sun_sampler: sampler_comparison;
+
+// Lights one froxel: the height fog's medium and the dust in it, by the sun through its shadows, the sky's ambient
+// and the lamps, blended with the reprojected history against the jittered slices' banding.
+@compute @workgroup_size(4, 4, 4)
+fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
+    let nx = u32(v.grid.x);
+    let ny = u32(v.grid.y);
+    if (any(id >= vec3<u32>(nx, ny, VOLUME_SLICES))) {
+        return;
+    }
+    let depth = slice_depth(id.z, v.slice.x);
+    let ray = froxel_ray(vec2<f32>(f32(id.x) + 0.5, f32(id.y) + 0.5), vec2<f32>(f32(nx), f32(ny)));
+    let world = v.eye.xyz + ray * depth;
+    let col = min(id.x / max(nx / TILE_X, 1u), TILE_X - 1u);
+    let row = min(id.y / max(ny / TILE_Y, 1u), TILE_Y - 1u);
+    let dust = dust_at(world, row * TILE_X + col);
+    let extinction = fog_density(world) + dust;
+    // The sun's in-scatter (the lobe over the mist's, as `height_fog_light`): the air's and the dust's, the dust's
+    // tinted by the road's colour.
+    let mu = dot(ray, -v.sun.xyz);
+    let sun_phase = phase(mu, SUN_G);
+    let seen = select(0.0, sun_seen(world), v.sun.w > 0.0);
+    let air_sun = v.sun_colour.rgb * (v.sun.w * seen * sun_phase);
+    let sky = v.ambient.rgb;
+    var scatter = air_sun + sky;
+    var dust_scatter = (air_sun * v.dust_colour.rgb + sky * v.dust_colour.rgb);
+    scatter = mix(scatter, dust_scatter, clamp(dust / max(extinction, 1e-6), 0.0, 1.0));
+    scatter += lamp_light(world, ray);
+    // The history, reprojected: the froxel's world point through last frame's view, at its slices.
+    var lit = vec4<f32>(scatter, extinction);
+    if (v.slice.y > 0.5) {
+        let prev = v.previous_view_projection * vec4<f32>(world, 1.0);
+        let ndc = prev.xyz / max(prev.w, 1e-6);
+        if (prev.w > 0.0 && all(abs(ndc.xy) < vec2<f32>(1.0 + HISTORY_MARGIN)) && abs(ndc.z) < 1.0) {
+            let prev_depth = distance(world, v.prev_eye.xyz);
+            let span = log(VOLUME_FAR / VOLUME_NEAR);
+            let back = v.slice.z - 1.0;
+            let prev_jitter = (back - floor(back / 8.0) * 8.0) / 8.0;
+            let s = log(max(prev_depth, VOLUME_NEAR) / VOLUME_NEAR) / span * f32(VOLUME_SLICES) - prev_jitter;
+            let uvw = vec3<f32>(ndc.x * 0.5 + 0.5, 1.0 - (ndc.y * 0.5 + 0.5), (s + 0.5) / f32(VOLUME_SLICES));
+            if (all(uvw > vec3<f32>(0.0)) && all(uvw < vec3<f32>(1.0))) {
+                let was = textureSampleLevel(history_map, linear_sampler, uvw, 0.0);
+                lit = mix(lit, was, HISTORY_BLEND);
+            }
+        }
+    }
+    textureStore(lit_map, id, lit);
+}
+
+@group(0) @binding(0) var<uniform> i_v: VolumeUniform;
+@group(0) @binding(1) var lit_in: texture_3d<f32>;
+@group(0) @binding(2) var linear: sampler;
+@group(0) @binding(3) var fog_map: texture_storage_2d<rgba16float, write>;
+
+// Integrates one froxel column front-to-back into in-scattering (rgb) and transmittance (a).
+@compute @workgroup_size(8, 8, 1)
+fn cs_integrate(@builtin(global_invocation_id) id: vec3<u32>) {
+    let nx = u32(i_v.grid.x);
+    let ny = u32(i_v.grid.y);
+    if (any(id.xy >= vec2<u32>(nx, ny))) {
+        return;
+    }
+    let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(f32(nx), f32(ny));
+    var scatter = vec3<f32>(0.0);
+    var transmittance = 1.0;
+    for (var s = 0u; s < VOLUME_SLICES; s++) {
+        let w = (f32(s) + 0.5) / f32(VOLUME_SLICES);
+        let froxel = textureSampleLevel(lit_in, linear, vec3<f32>(uv, w), 0.0);
+        let ds = slice_span(s);
+        let segment = exp(-froxel.a * ds);
+        let gain = select((1.0 - segment) / max(froxel.a, 1e-6), ds, froxel.a < 1e-4);
+        scatter += transmittance * froxel.rgb * gain;
+        transmittance *= segment;
+    }
+    textureStore(fog_map, id.xy, vec4<f32>(scatter, transmittance));
+}

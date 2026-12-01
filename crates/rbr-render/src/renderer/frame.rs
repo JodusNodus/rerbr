@@ -75,12 +75,20 @@ impl Renderer {
             self.depth_view = depth_view(&self.device, size);
             // The temporal anti-aliasing upscales the frame drawn below the output's size into the post pass's scene.
             let scene = if self.taa.is_some() { output } else { size };
+            // The froxel volume's grid follows the render size: its integrated map with it.
+            if self.volumetrics.is_some() {
+                self.post.set_fog(Some(crate::volumetrics::grid::size(size)));
+            }
             self.post.resize(&self.device, scene, &self.depth_view);
             if let Some(shafts) = &mut self.light_shafts {
                 shafts.resize(&self.device, &self.post.scene, size, &self.depth_view);
             }
+            if let Some(volume) = &mut self.volumetrics {
+                volume.bind(&self.device, size, self.post.shafts());
+            }
             if let Some(effects) = &mut self.effects {
-                effects.resize(&self.device, &self.depth_view);
+                let volume = self.volumetrics.as_ref().map(|volume| (volume.lit().clone(), self.post.shafts().clone()));
+                effects.resize(&self.device, &self.depth_view, volume);
             }
             self.particle_target = self.effects.as_ref().and_then(|effects| {
                 let reduced = |depth: &wgpu::TextureView| effects.reduced_group(&self.device, depth);
@@ -304,6 +312,17 @@ impl Renderer {
                 span(&mut profiler, encoder, "particles, rain", t);
             }
         }
+        // The froxel volume takes the unjittered view where the march took it (the temporal anti-aliasing resolved
+        // above does not smooth it; its own history and slice jitter do), and replaces the march: with it, the light
+        // shafts' pass stays off (`None`).
+        if self.volumetrics.is_some() {
+            let t = mark(&mut profiler, encoder);
+            let params = self.volume_params(view_projection);
+            if let Some(volume) = &mut self.volumetrics {
+                volume.draw(&self.queue, encoder, view_projection, self.time, &params);
+            }
+            span(&mut profiler, encoder, "volumetrics", t);
+        }
         // The march takes the unjittered view (the temporal anti-aliasing resolved above does not smooth it;
         // its own jitter and blur do), the sun's colour from the sky's tables, and its cascades.
         let sun = self.skylight_on().then(|| self.air_sun(view_projection)).flatten();
@@ -333,6 +352,11 @@ impl Renderer {
         let cabin_depths = if self.outside_view { [0.0; 2] } else { crate::post::cabin_depths(view_projection) };
         let mut conditions = crate::post::conditions(&self.atmosphere);
         let mut sunlit = crate::post::Sunlit::default();
+        // The volume's apply linearizes the frame's depth through the meter's inverse (`volume_at` in `post.wgsl`),
+        // day and night alike (the metering only reads it for the clouds' shadow, which stays off without the day).
+        if self.volumetrics.is_some() {
+            sunlit.inverse = view_projection.inverse();
+        }
         // With the sky's tables the stage's light is physical, pre-exposed by theirs.
         if let Some(day) = self.day_light() {
             conditions.pre_exposure = day.sun[3];
@@ -819,6 +843,44 @@ impl Renderer {
             ..a.clone()
         };
         (lit, level)
+    }
+
+    /// The froxel volume's light for `view_projection` (unjittered): the sun's colour from the sky's tables and its
+    /// cascades, the clouds' shadow, the height fog and the lamps ([`crate::volumetrics::Params`]). At night the
+    /// lamps light the volume (the car's and the nearest stage lamps', shadowed by the headlights' map), so the
+    /// beams' pass stays off: the stage lamps that light the air today keep working in the volume.
+    fn volume_params(&self, view_projection: Mat4) -> crate::volumetrics::Params {
+        let eye = camera::eye(view_projection);
+        let strength = crate::light_shafts::sun_strength(&self.atmosphere).unwrap_or(0.0);
+        let (sun_colour, ambient) = match self.day_light() {
+            Some(day) => (Vec3::new(day.sun[0], day.sun[1], day.sun[2]), Vec3::new(day.sky[0], day.sky[1], day.sky[2])),
+            None => (Vec3::ZERO, self.atmosphere.moonlight()),
+        };
+        let (matrices, splits, shade) =
+            self.cascades.as_ref().map_or(([Mat4::IDENTITY; 4], [f32::INFINITY; 4], 0.0), |c| {
+                let (m, s) = (c.matrices, crate::sun::SPLITS);
+                ([m[0], m[1], m[2], c.far], [s[0], s[1], s[2], crate::sun::FAR_REACH], 1.0)
+            });
+        let (street_light, street) = self.street_lamps(eye, crate::effects::AIR_STREET);
+        // Without the shadows the lamps light unshadowed, as the beams did.
+        let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting).unwrap_or(Mat4::ZERO);
+        crate::volumetrics::Params {
+            sun_direction: self.atmosphere.sun_direction,
+            sun_strength: strength,
+            sun_colour,
+            ambient,
+            height_fog: crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye),
+            base_air: crate::light_shafts::air(&self.atmosphere),
+            splits: [splits[0], splits[1], splits[2]],
+            far_reach: splits[3],
+            matrices,
+            shade,
+            clouds: self.shadow_params.get(),
+            lamps: self.air_lamps(),
+            lamp_matrix: lamp,
+            street_light,
+            street,
+        }
     }
 
     /// The sun's march through the air ([`crate::light_shafts::Sun`]): with the sky's tables by day under a sky

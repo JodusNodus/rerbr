@@ -288,6 +288,10 @@ override GRASS: bool = false;
 // The main view's draws after the depth prepass read the sun's shadow from its mask (`sun_mask.wgsl`), at the pixel
 // `fs_main` or `fs_clouded` shades (`renderer::sun_mask`).
 override SUN_MASK: bool = false;
+// The camera-frustum-aligned fog volume holds the air nearer than its range (`VOLUME_FAR` in `sky_lut.wgsl`): the
+// height fog's near part is cut here and applied by the post pass instead (`renderer::Enhance::volumetrics`,
+// `crate::volumetrics`). Without it the shader is built as before: the analytic fog covers the whole way.
+override VOLUMETRICS: bool = false;
 // How many levels finer the surroundings cube is than the 128-texel cube the levels below are counted in (1 at
 // `Detail::Ultra`, 256 texels).
 override CUBE_SHIFT: f32 = 0.0;
@@ -3193,6 +3197,15 @@ fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
         }
         let d = max(distance(world, frame.eye.xyz), 1e-3);
         let dir = (world - frame.eye.xyz) / d;
+        // With the volume, the whole-fog case keeps only the far part too: the cover past the range over the
+        // transmittance to it, as `height_fog_cover_beyond`.
+        if (VOLUMETRICS) {
+            let cover = clamp(height_fog_cover_at(world.y, d), 0.0, 1.0 - 1e-4);
+            let near = clamp(
+                height_fog_cover_at(frame.eye.y + dir.y * VOLUME_FAR, VOLUME_FAR), 0.0, 1.0 - 1e-4);
+            let beyond = select(1.0 - (1.0 - cover) / (1.0 - near), 0.0, d <= VOLUME_FAR);
+            return mix(colour, height_fog_light(dir, haze_colour(dir)), beyond);
+        }
         return mix(colour, height_fog_light(dir, haze_colour(dir)), height_fog_cover_at(world.y, d));
     }
     let range = max(frame.fog_range.y - frame.fog_range.x, 1.0);
