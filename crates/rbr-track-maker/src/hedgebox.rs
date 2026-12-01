@@ -16,7 +16,7 @@ pub const PICTURE: (usize, usize) = (FACE.0, FACE.1 + FRINGE.1);
 const PROFILE: [(f32, f32); 6] = [(1.0, 0.0), (1.0, 0.45), (1.0, 0.86), (0.88, 0.95), (0.55, 0.995), (0.0, 1.0)];
 const NORMALS: [(f32, f32); 6] = [(1., 0.), (1., 0.05), (1., 0.1), (0.7, 0.7), (0.3, 0.95), (0., 1.)];
 /// Body stations a metre, and a cap's rounding: how far it reaches (m), the shares of its length where stations stand.
-const PER_METRE: f32 = 2.5;
+const PER_METRE: f32 = 4.;
 const CAP_LENGTH: f32 = 0.9;
 const CAP_STEPS: [f32; 5] = [0.3, 0.6, 0.82, 0.94, 1.];
 /// Share of the depth left at the end of a plain section (sections overlap, so bends round off).
@@ -29,7 +29,7 @@ const LUMP: f32 = 0.07;
 /// How a section's height, depth and lean wander along it: slow sines of 1-3 m (zero over the first 0.8 m of a plain end, so
 /// neighbours meet; a capped end rounds off by itself).
 struct Shape {
-    phase: [f32; 6],
+    phase: [f32; 8],
     length: f32,
     caps: Caps,
     /// The species' [`Hedge::shag`]: how much rougher than a clipped hedge.
@@ -53,11 +53,14 @@ impl Shape {
         let (a, b) = (ramp(along, self.caps.0), ramp(self.length - along, self.caps.1));
         let e = a.min(b);
         let e = e * e * (3. - 2. * e) * (1. + 0.2 * self.shag);
-        // A shaggy hedge's top swings further than a clipped one's.
-        let rough = 1. + 1.2 * self.shag;
+        // A shaggy hedge's top swings further than a clipped one's, but in short ragged steps (a third of a metre to a metre)
+        // more than long swells: slopes of 2-3 m read as a run of ridges.
+        let rough = 1. + 0.6 * self.shag;
         let w = |period: f32, p: f32| (along * std::f32::consts::TAU / period + self.phase[p as usize]).sin();
+        let step = unit(self.phase[0].to_bits() as u64, (along * 3.).round() as u64 + 900) * 2. - 1.;
+        let fine = self.shag * (0.06 * w(0.9, 6.) + 0.05 * w(1.7, 7.) + 0.13 * step);
         (
-            1. + e * rough * (0.07 * w(1.2, 0.) + 0.05 * w(2.1, 1.) + 0.035 * w(3.3, 2.)),
+            1. + e * (rough * (0.06 * w(1.2, 0.) + 0.03 * w(2.1, 1.) + 0.015 * w(3.3, 2.)) + fine),
             1. + e * (0.10 * w(1.6, 3.) + 0.06 * w(0.9, 4.)),
             e * 0.06 * w(2.6, 5.),
         )

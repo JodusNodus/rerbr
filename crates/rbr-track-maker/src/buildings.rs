@@ -592,6 +592,9 @@ impl Detail {
     }
 }
 
+/// The least footprint (m2) of a house a trimmed hedge stands by: a `yes` of 20-50 m2 is a garden shed or a lean-to.
+const DWELLING_AREA: f64 = 50.;
+
 /// Sheds and barns, not houses: by OSM's `building` value, else by size (`yes` is most of them: under 20 m2 or over
 /// 350 m2 is a shed, a barn or a hall); a cluster the point cloud shows is a shed.
 fn is_shed(f: &Footprint) -> bool {
@@ -1685,6 +1688,8 @@ pub struct Set {
     pub layers2: Vec<Corners>,
     pub collision: Vec<Triangle>,
     pub footprints: Vec<Vec<V>>,
+    /// The footprints of the houses among them (not sheds, barns or halls): a trimmed hedge stands by a house.
+    pub dwellings: Vec<Vec<V>>,
     pub osm: usize,
     pub lidar_only: usize,
     pub dropped_near_road: usize,
@@ -2039,6 +2044,9 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         drawn.extend(m.windows.iter().copied());
         layers.extend(m.wall_layers.iter().chain(&m.roof_layers).chain(&m.window_layers).copied());
         set.footprints.push(f.ring.clone());
+        if !is_shed(f) && area(&f.ring) >= DWELLING_AREA {
+            set.dwellings.push(f.ring.clone());
+        }
     }
     if !offsets.is_empty() {
         offsets.sort_by(f64::total_cmp);

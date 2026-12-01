@@ -555,6 +555,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   privet`); Chevron's `hedge_sections` is `rbr-tracks/assets/species-hedges2` (old sections plus privet).
 - Hedge look (field `FIELD`): camouflage came from the photographed leaves' own green/tan (`KEEP` 0.35 of `own`, texel ratio clamp 0.8-1.25),
   layer light 0.8+0.05/layer, `relief` 0.55-1.25, dark base 0.58, `THIN_AT` 0.74, leaf [52,52,36] (B/G 0.7, was 0.48), size 0.0058; swatch luma std/mean 0.53 -> 0.34, mean luma kept.
+- Hedge shape: a field section's top is `Shape` swells (1.2-3.3 m, x1.6 at shag 1) plus short steps (0.3-1.7 m, `PER_METRE` 4), `FIELD_RAGGED` 0.2; the "pyramids" at 6250 were the long swells (flat `Shape` = a flat box). Trimmed looks come from `buildings::Set::dwellings` (houses of 50 m2+, not sheds or barns) within `NEAT_REACH`; trimmed stubs of 2 shrubs or fewer are dropped (`NEAT_STUB_MIN`: boxes in pastures).
 - Renderer facts found on hedges: a mesh's x and z span half the section length either way; the shader turns a back face's normal,
   so thin triangles need straight-up normals; v reads down the picture from row 0; the writer draws every placement's card quad,
   so a near section's atlas must be clear.

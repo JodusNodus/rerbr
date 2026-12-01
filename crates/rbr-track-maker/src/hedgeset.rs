@@ -160,7 +160,7 @@ const GAP_SHARE: f64 = 0.025;
 /// A field hedge has more gaps (gateways, dead stretches), its height swings by [`FIELD_RAGGED`] along the row and may
 /// fall to [`FIELD_MIN_SIZE`] of a section.
 const FIELD_GAP_SHARE: f64 = 0.07;
-const FIELD_RAGGED: f64 = 0.3;
+const FIELD_RAGGED: f64 = 0.2;
 const FIELD_MIN_SIZE: f64 = 0.55;
 
 /// What an overgrown (field) row is laid as when the field hedge has photographed leaves.
@@ -779,7 +779,7 @@ impl HedgeSet {
                     0.35
                 } else if matches!(section.species, Species::ClipField | Species::ClipFieldWild) {
                     // A field hedge's top wanders inside each section; a step between sections reads as a seam.
-                    0.55
+                    0.4
                 } else {
                     1.
                 };
