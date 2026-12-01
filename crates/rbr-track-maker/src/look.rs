@@ -429,16 +429,20 @@ pub struct Mouth {
 /// Metres between the aprons of a section's hand-set dirt (an apron is [`MOUTH_LENGTH`] long).
 pub const DIRT_STEP: f64 = 9.;
 
-/// How far a mouth's dirt reaches along the road either way, and the lifts of the dirt and damp covers over the
-/// collision surface (the ribbon's 2 cm, the paint's 4 cm: dirt and damp lie between, paint on top).
+/// How far a mouth's dirt reaches along the road either way, and the lifts of the dirt and damp covers over the drawn
+/// road (the ribbon, which floats 2-12 cm over the collision surface to clear its bumps: a cover laid on the collision
+/// surface went under it, the mud hidden over half the lane at s 100). The paint lies 4 cm over the collision surface.
 pub const MOUTH_LENGTH: f64 = 11.;
-pub const DIRT_LIFT: f64 = 0.03;
-pub const DAMP_LIFT: f64 = 0.035;
+pub const DIRT_LIFT: f64 = 0.01;
+pub const DAMP_LIFT: f64 = 0.015;
 /// The damp texture's metres per tile along the road.
 pub const DAMP_PERIOD: f64 = 4.;
 
 /// Metres the paint lies over the collision surface: the ribbon's 2 cm and 2 cm more.
 const LIFT: f64 = 0.04;
+/// Metres between a cover's columns across the road (dirt aprons, damp patches): on the ribbon, whose columns lie about
+/// 0.85 m apart, a chord this long sags under its crease by a few millimetres, under the covers' lifts.
+const ACROSS: f64 = 0.5;
 /// Centre dashes: the pattern's length and the dash in it, metres.
 const DASH: (f64, f64) = (6., 2.);
 /// Line widths, and the edge line's distance from the paved edge.
@@ -509,7 +513,10 @@ fn cover(
 ) {
     type Vertex = ([f64; 3], [f32; 2], [f32; 3]);
     let n = ((b - a) / STEP).ceil().max(1.) as usize;
-    let rows: Vec<[Vertex; 2]> = (0..=n)
+    // Columns every [`ACROSS`] metres: two edge vertices alone span the crown and the swells as a flat plane, which the
+    // road pokes through (the mud vanished over half the lane along a jagged line at s 100).
+    let columns = ((line.width_along((a + b) / 2.) / ACROSS).ceil() as usize).max(1);
+    let rows: Vec<Vec<Vertex>> = (0..=n)
         .map(|i| {
             let s = (a + (b - a) * i as f64 / n as f64).clamp(0., line.length());
             let (c, _) = line.sample(s);
@@ -517,27 +524,31 @@ fn cover(
             let heading = (q[1] - p[1]).atan2(q[0] - p[0]);
             let normal = [-heading.sin(), heading.cos()];
             let (middle, half) = (shift.width_along(s), line.width_along(s) / 2.);
-            [0., 1.].map(|u| {
-                let o = middle + (u - 0.5) * 2. * half;
-                let (x, y) = (c[0] + normal[0] * o, c[1] + normal[1] * o);
-                let found = grid.ground(x, y, c[2]).filter(|(h, _)| (h - c[2]).abs() < 0.6);
-                let up = found.map_or([0., 0., 1.], |(_, t)| {
-                    let v = t.normal().map(|v| v as f32);
-                    if v[2] < 0. {
-                        v.map(|c| -c)
-                    } else {
-                        v
-                    }
-                });
-                ([x, y, found.map_or(c[2], |(h, _)| h) + lift], [u as f32, v_of(s)], up)
-            })
+            (0..=columns)
+                .map(|k| {
+                    let u = k as f64 / columns as f64;
+                    let o = middle + (u - 0.5) * 2. * half;
+                    let (x, y) = (c[0] + normal[0] * o, c[1] + normal[1] * o);
+                    let found = grid.ground(x, y, c[2]).filter(|(h, _)| (h - c[2]).abs() < 0.6);
+                    let up = found.map_or([0., 0., 1.], |(_, t)| {
+                        let v = t.normal().map(|v| v as f32);
+                        if v[2] < 0. {
+                            v.map(|c| -c)
+                        } else {
+                            v
+                        }
+                    });
+                    ([x, y, found.map_or(c[2], |(h, _)| h) + lift], [u as f32, v_of(s)], up)
+                })
+                .collect()
         })
         .collect();
     for pair in rows.windows(2) {
-        let vertex = |k: usize, c: usize| (pair[k][c].0, pair[k][c].1, pair[k][c].2);
-        let (p00, p01, p10, p11) = (vertex(0, 0), vertex(0, 1), vertex(1, 0), vertex(1, 1));
-        for c in [[p00, p01, p10], [p10, p01, p11]] {
-            out.push(Triangle { pos: c.map(|v| v.0), uv: c.map(|v| v.1), normal: c.map(|v| v.2), material: None });
+        for k in 0..columns {
+            let (p00, p01, p10, p11) = (pair[0][k], pair[0][k + 1], pair[1][k], pair[1][k + 1]);
+            for c in [[p00, p01, p10], [p10, p01, p11]] {
+                out.push(Triangle { pos: c.map(|v| v.0), uv: c.map(|v| v.1), normal: c.map(|v| v.2), material: None });
+            }
         }
     }
 }
@@ -777,8 +788,8 @@ mod tests {
         let mouths = vec![Mouth { arc: 50., side: 1., gravel: false, cover: None }];
         let aprons = dirt(&mouths, &line, &shift, &grid);
         assert_eq!(aprons.len(), 1);
-        // 11 m at 0.5 m sections: 22 rows, 2 triangles each, full paved width.
-        assert_eq!(aprons[0].1.len(), 22 * 2);
+        // 11 m at 0.5 m sections: 22 rows of 10 columns (5 m at 0.5 m), 2 triangles each, full paved width.
+        assert_eq!(aprons[0].1.len(), 22 * 10 * 2);
         for t in &aprons[0].1 {
             assert!(t.pos.iter().all(|p| (p[2] - DIRT_LIFT).abs() < 1e-9 && p[1].abs() <= 2.51));
             assert!(t.uv.iter().all(|uv| (0. ..=1.).contains(&uv[0]) && (0. ..=1.).contains(&uv[1])));
@@ -789,7 +800,7 @@ mod tests {
         };
         let patches = damp(&look, &|r| r, &line, &shift, &grid);
         assert_eq!(patches.len(), 1);
-        assert_eq!(patches[0].1.len(), 20 * 2);
+        assert_eq!(patches[0].1.len(), 20 * 10 * 2);
         for t in &patches[0].1 {
             assert!(t.pos.iter().all(|p| (p[2] - DAMP_LIFT).abs() < 1e-9));
             assert!(t.uv.iter().all(|uv| (0. ..=1.).contains(&uv[0])));

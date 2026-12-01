@@ -1864,10 +1864,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .cloned()
         .chain(look.map_or_else(Vec::new, |(l, _)| l.hand_dirt(&to_arc, road_line.length())))
         .collect();
-    let aprons = if drawn_mouths.is_empty() { Vec::new() } else { look::dirt(&drawn_mouths, &road_line, &shift_line, &grid) };
+    // Dirt and damp lie on the drawn road (the ribbon), which floats over the collision surface to clear its bumps.
+    let on_ribbon = Grid::new(ribbon.iter().collect(), 4.);
+    let aprons =
+        if drawn_mouths.is_empty() { Vec::new() } else { look::dirt(&drawn_mouths, &road_line, &shift_line, &on_ribbon) };
     // Damp patches darkening the road under trees and in hollows (drawn only, under the paint).
     let damps = match look {
-        Some((l, _)) if !l.damp.is_empty() => look::damp(l, &to_arc, &road_line, &shift_line, &grid),
+        Some((l, _)) if !l.damp.is_empty() => look::damp(l, &to_arc, &road_line, &shift_line, &on_ribbon),
         _ => Vec::new(),
     };
     if !aprons.is_empty() {
@@ -2563,12 +2566,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let texture = match mouth.cover {
                 Some((kind, strength)) => match (&mud_detail, kind) {
                     (Some(detail), crate::look::DirtKind::Mud) => {
-                        bank.put(detail.hand(mouth.side, strength, seed), "dds")?
+                        bank.put(detail.hand(mouth.side, strength, mouth.arc), "dds")?
                     }
                     _ => bank.put(crate::roaddirt::texture(kind, mouth.side, strength, seed % 3), "dds")?,
                 },
                 None => match (&mud_detail, mouth.gravel) {
-                    (Some(detail), false) => bank.put(detail.mouth(mouth.side, mouth_strength, seed), "dds")?,
+                    (Some(detail), false) => bank.put(detail.mouth(mouth.side, mouth_strength, mouth.arc), "dds")?,
                     _ => bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?,
                 },
             };
