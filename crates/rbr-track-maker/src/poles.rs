@@ -30,8 +30,8 @@ pub const CROWD: usize = 3;
 pub const ROOF_REACH: f64 = 5.;
 const ROOF_RETURNS: usize = 2;
 pub const LEAST_HEIGHT: f64 = 7.5;
-/// Longest span of a line (m): rural medium-voltage lines hang on poles 100-150 m apart.
-pub const MAX_SPAN: f64 = 150.;
+/// Longest span of a line (m) unless both poles allow more (`Pole::span`).
+pub const MAX_SPAN: f64 = 90.;
 /// Cosine of the sharpest turn a line takes at a pole (100 degrees between the two spans).
 const TURN: f64 = -0.17;
 pub const PYLON_RETURNS: usize = 120;
@@ -48,6 +48,17 @@ pub struct Pole {
     pub n: f64,
     /// Height of the top over the ground (m).
     pub height: f64,
+    /// The stage's say on the material: concrete (`true`) or wood (`false`), `None` to leave it to the generator.
+    pub concrete: Option<bool>,
+    /// The longest span (m) this pole's line may take where the stage has seen one over [`MAX_SPAN`]; a span over
+    /// `MAX_SPAN` needs it on both poles.
+    pub span: Option<f64>,
+}
+
+impl Pole {
+    pub fn new(e: f64, n: f64, height: f64) -> Self {
+        Self { e, n, height, concrete: None, span: None }
+    }
 }
 
 /// A lattice tower: its centre and axis (the line's unit direction), the half width of its legs at the ground, a
@@ -174,7 +185,7 @@ pub fn detect(
         if ground_at(e, n).is_none() {
             continue;
         }
-        poles.push(Pole { e, n, height: (f64::from(top) + 0.3).max(LEAST_HEIGHT) });
+        poles.push(Pole::new(e, n, (f64::from(top) + 0.3).max(LEAST_HEIGHT)));
     }
     let found = poles.len();
     for a in survey.at.iter().filter(|a| a[0] >= core[0] && a[0] < core[2] && a[1] >= core[1] && a[1] < core[3]) {
@@ -187,7 +198,7 @@ pub fn detect(
             .fold(f32::MIN, f32::max);
         let height = if top >= ANCHOR_TOP { Some((f64::from(top) + 0.3).max(LEAST_HEIGHT)) } else { survey.bare };
         if let Some(height) = height.filter(|_| ground_at(a[0], a[1]).is_some()) {
-            poles.push(Pole { e: a[0], n: a[1], height });
+            poles.push(Pole::new(a[0], a[1], height));
         }
     }
     (poles, hv)
@@ -200,7 +211,7 @@ pub fn link(poles: &[Pole]) -> Vec<[usize; 2]> {
     for i in 0..poles.len() {
         for j in i + 1..poles.len() {
             let d = (poles[i].e - poles[j].e).hypot(poles[i].n - poles[j].n);
-            if d <= MAX_SPAN {
+            if d <= MAX_SPAN || d <= poles[i].span.unwrap_or(0.).min(poles[j].span.unwrap_or(0.)) {
                 edges.push((d, i, j));
             }
         }
@@ -438,7 +449,16 @@ pub fn to_json(set: &Set) -> serde_json::Value {
     let mut json = serde_json::json!({
         "crs": "EPSG:3812",
         "spans": link(&set.poles),
-        "poles": set.poles.iter().map(|p| serde_json::json!({ "e": r(p.e), "n": r(p.n), "height": r(p.height) })).collect::<Vec<_>>(),
+        "poles": set.poles.iter().map(|p| {
+            let mut json = serde_json::json!({ "e": r(p.e), "n": r(p.n), "height": r(p.height) });
+            if let Some(concrete) = p.concrete {
+                json["concrete"] = concrete.into();
+            }
+            if let Some(span) = p.span {
+                json["span"] = span.into();
+            }
+            json
+        }).collect::<Vec<_>>(),
         "pylons": set.pylons.iter().map(|p| serde_json::json!({
             "e": r(p.e), "n": r(p.n), "height": r(p.height), "axis": p.axis, "base": r(p.base),
             "arms": p.arms.iter().map(|a| [r(a.0), r(a.1)]).collect::<Vec<_>>() })).collect::<Vec<_>>(),
@@ -460,7 +480,13 @@ pub fn from_json(text: &str) -> Result<Set, String> {
     };
     let poles = list("poles")?
         .iter()
-        .map(|p| Ok(Pole { e: num(p, "e")?, n: num(p, "n")?, height: num(p, "height")? }))
+        .map(|p| {
+            Ok(Pole {
+                concrete: p["concrete"].as_bool(),
+                span: p["span"].as_f64(),
+                ..Pole::new(num(p, "e")?, num(p, "n")?, num(p, "height")?)
+            })
+        })
         .collect::<Result<_, String>>()?;
     let pylons = list("pylons")?
         .iter()
@@ -573,7 +599,7 @@ mod tests {
     }
 
     fn pole(e: f64, n: f64) -> Pole {
-        Pole { e, n, height: 8. }
+        Pole::new(e, n, 8.)
     }
 
     #[test]
@@ -585,6 +611,20 @@ mod tests {
         assert_eq!(spans.iter().filter(|s| s.iter().all(|&i| i < 4)).count(), 3, "{spans:?}");
         assert!(spans.iter().all(|s| !s.contains(&4)));
         assert!(spans.iter().filter(|s| s.contains(&5)).count() <= 1);
+    }
+
+    #[test]
+    fn a_span_over_the_limit_needs_both_poles_to_allow_it_and_the_json_keeps_the_kind() {
+        let mut poles = [pole(0., 0.), pole(130., 0.)];
+        assert!(link(&poles).is_empty());
+        poles[0].span = Some(150.);
+        assert!(link(&poles).is_empty());
+        poles[1].span = Some(150.);
+        poles[1].concrete = Some(true);
+        assert_eq!(link(&poles), vec![[0, 1]]);
+        let set = Set { poles: poles.to_vec(), pylons: vec![], wires: vec![], credit: None };
+        let back = from_json(&to_json(&set).to_string()).unwrap();
+        assert_eq!(back.poles, poles);
     }
 
     #[test]

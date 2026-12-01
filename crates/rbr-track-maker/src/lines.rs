@@ -156,8 +156,12 @@ fn catenary(out: &mut Vec<Triangle>, a: P, b: P, sag: f64, radius: f64) {
     }
 }
 
-/// Whether the pole at this place is concrete (a hash of its coordinates).
+/// Whether the pole is concrete: as the stage says, else a hash of its coordinates.
 fn is_concrete(pole: &Pole) -> bool {
+    pole.concrete.unwrap_or_else(|| hashed_concrete(pole))
+}
+
+fn hashed_concrete(pole: &Pole) -> bool {
     ((pole.e * 7.3 + pole.n * 13.1).abs() as u64).wrapping_mul(2_654_435_761) >> 7 & 3 == 0
 }
 
@@ -383,7 +387,7 @@ mod tests {
     }
 
     fn set() -> Set {
-        let poles = (0..4).map(|i| Pole { e: f64::from(i) * 35., n: 10., height: 8. }).collect();
+        let poles = (0..4).map(|i| Pole::new(f64::from(i) * 35., 10., 8.)).collect();
         Set { poles, ..Set::default() }
     }
 

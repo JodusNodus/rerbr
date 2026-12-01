@@ -611,9 +611,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   spans ≤ 90 m, two neighbours, no turn over 100°. Wood radius 0.07 m (0.22 at the foot, `UTILITY_POLE_COLOUR` [0.20 0.18 0.16]),
   one in four concrete, insulators, three 0.016 m wires a span (sag span²/1800, ≤ 3 m), lean 0.5-2°; HV wires 12 cm. Poles within
   15 m of the driveline collide. Thin wires dash in a still frame (no MSAA).
-  `poles::MAX_SPAN` is 150 m (was 90): the video's roadside medium-voltage line at 1.1-1.4 km hangs on poles 130-150 m apart (PICC has them, three
-  at route 1158, 1292, 1438 m, 0-3 m from the fitted road, so `lines::build` dropped them as inside the strip: moved 6 m off the road in the stage's
-  copy of `poles-picc.json`, 22 m tall, coordinates nudged so the hash makes them concrete). The new limit adds 27 spans stage-wide (long-span lines).
+  `poles::MAX_SPAN` is 90 m; a span over it needs `span` on both poles in `poles-picc.json` (optional, m) and a pole's `concrete` (optional bool)
+  overrides the hash. LiDAR class 15 holds only the HV line, so low-voltage spans have no point support (checked: 0 returns on all 102 spans);
+  the stage sets them from the video: poles 20-23 (route 1.1-1.4 km, 118-142 m spans, concrete, moved 6 m off the road).
 - Props (`--props osm|FILE`): OSM furniture within 40 m (`city_limit` boards with two dark name bars, give way, stop, benches);
   hand arrays `chevrons` `{s, turn}`, `signs` `{s, side, off, kind warning|diamond|round|rect, plate white|blue|yellow, symbol
   bend|bar|none, code?}`, `markers` `{from, to, side, spacing, off}`, `lamps`, `logs` `{len}`, `bales` `{count, layout
