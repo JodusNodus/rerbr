@@ -294,8 +294,7 @@ impl Shell {
         });
         let size = (self.config.width, self.config.height);
         // Spanned, the loading screen goes where the HUD does: a triple rig's centre, a curved panel's middle.
-        let screens =
-            self.screens.as_ref().filter(|screens| self.spanned || matches!(screens, Screens::Curved(_)));
+        let screens = self.screens.as_ref().filter(|screens| self.spanned || matches!(screens, Screens::Curved(_)));
         self.overlay.set_region(screens.map(|screens| triple::hud_region(screens, size)));
         self.overlay
             .draw_with(&self.gpu.device, &self.gpu.queue, &mut encoder, &view, size, |ctx, _| loading.paint(ctx));

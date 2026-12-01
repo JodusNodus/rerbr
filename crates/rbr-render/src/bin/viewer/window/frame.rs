@@ -337,8 +337,7 @@ impl App {
             }
         };
         // The frame's views: the one, a triple rig's left, centre and right, or a curved panel's one flat view.
-        let (views, centre) =
-            triple::views(&lens, running.screens.as_ref(), screen, running.screen_aspect);
+        let (views, centre) = triple::views(&lens, running.screens.as_ref(), screen, running.screen_aspect);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let view_projection = view_projections[centre];
         if let Some(characters) = &mut self.scene.characters {
@@ -411,14 +410,7 @@ impl App {
                 running.gpu.queue.submit([encoder.finish()]);
                 let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
                 let params = rbr_render::curved::Params::of(&panel, aspect, fov);
-                cache.warp().draw(
-                    &running.gpu.device,
-                    &running.gpu.queue,
-                    &mut encoder,
-                    &flat_view,
-                    &view,
-                    &params,
-                );
+                cache.warp().draw(&running.gpu.device, &running.gpu.queue, &mut encoder, &flat_view, &view, &params);
                 span.next("submit");
                 running.gpu.queue.submit([encoder.finish()]);
             }

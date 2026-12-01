@@ -124,13 +124,9 @@ impl Warp {
 }
 
 #[cfg(test)]
-crate::shader_check::wgsl_layout!(warp_uniform_layout, SHADER, "WarpUniform", Params {
-    c,
-    radius,
-    alpha,
-    height,
-    tx,
-    ty,
-    middle,
-    _pad,
-});
+crate::shader_check::wgsl_layout!(
+    warp_uniform_layout,
+    SHADER,
+    "WarpUniform",
+    Params { c, radius, alpha, height, tx, ty, middle, _pad }
+);

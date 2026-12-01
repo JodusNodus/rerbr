@@ -410,9 +410,10 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--screen-aspect" => {
                 let value = args.next().ok_or("--screen-aspect needs W:H or a decimal")?;
-                screen_aspect = Some(parse_aspect(&value).ok_or_else(|| {
-                    format!("--screen-aspect {value}: needs W:H or a decimal above 0")
-                })?);
+                screen_aspect = Some(
+                    parse_aspect(&value)
+                        .ok_or_else(|| format!("--screen-aspect {value}: needs W:H or a decimal above 0"))?,
+                );
             }
             "--triple-monitors" => {
                 let value = args.next().ok_or("--triple-monitors needs LEFT,CENTRE,RIGHT")?;

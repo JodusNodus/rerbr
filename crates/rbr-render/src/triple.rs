@@ -242,6 +242,7 @@ pub fn curved_half_tangents(fov: f32, height: f32, edge_depth: f32) -> (f32, f32
 /// stable form of c + R cos φ (Dv = c + R): at R = 1e9 the `f32` centre depth has already rounded the seat's distance
 /// away, while the middle depth holds its millimetres. The panel's edges land on ndc.x = ±1, its corners inside
 /// [−1, 1]².
+#[allow(clippy::too_many_arguments)]
 pub fn curved_sample(
     u: f32,
     v: f32,
@@ -265,14 +266,7 @@ pub fn curved_sample(
 /// The flat texture's size for an output of `output` pixels: Wf = ceil(Wp · Dv · tx / (Rα)) wide, so the
 /// centre column maps 1:1, and Hf = ceil(Hp · Dv / edge) high, each within 1 to `max` (the device's maximum
 /// texture dimension). `half_arc` is Rα (half the arc width), `middle` and `edge` the depths above.
-pub fn curved_flat_size(
-    output: (u32, u32),
-    middle: f32,
-    tx: f32,
-    half_arc: f32,
-    edge: f32,
-    max: u32,
-) -> (u32, u32) {
+pub fn curved_flat_size(output: (u32, u32), middle: f32, tx: f32, half_arc: f32, edge: f32, max: u32) -> (u32, u32) {
     let size = |pixels: u32, top: f64, bottom: f64| {
         let size = (f64::from(pixels) * top / bottom).ceil();
         (size.clamp(1.0, f64::from(max.max(1))) as u32).max(1)
@@ -280,10 +274,7 @@ pub fn curved_flat_size(
     let (middle, tx, half_arc, edge) = (middle as f64, tx as f64, half_arc as f64, edge as f64);
     let sane = [middle, tx, half_arc, edge].iter().all(|v| v.is_finite() && *v > 0.0);
     match sane {
-        true => (
-            size(output.0, middle * tx, half_arc),
-            size(output.1, middle, edge),
-        ),
+        true => (size(output.0, middle * tx, half_arc), size(output.1, middle, edge)),
         false => (output.0.clamp(1, max.max(1)), output.1.clamp(1, max.max(1))),
     }
 }
