@@ -1067,8 +1067,7 @@ mod tests {
             eprintln!("skipping: RBR_DATA not set");
             return;
         };
-        let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
-        let season = Season::load(&Data::new(&install, patch)).unwrap();
+        let season = Season::load();
         let catalog = Catalog::scan(&install).unwrap();
         let startable = catalog.startable_maps(&season);
         let unavailable: Vec<(u32, String)> = catalog
@@ -1091,8 +1090,7 @@ mod tests {
             eprintln!("skipping: RBR_DATA not set");
             return;
         };
-        let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
-        let season = Season::load(&Data::new(&install, patch)).unwrap();
+        let season = Season::load();
         let catalog = Catalog::scan(&install).unwrap();
         let missing: Vec<String> = catalog
             .startable_maps(&season)

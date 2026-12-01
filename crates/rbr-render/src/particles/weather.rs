@@ -3,7 +3,7 @@
 //! (`CWeatherDaemon::M9a20`). Physics frame, z up.
 
 use glam::Vec3;
-use rbr_formats::{data::Data, ini};
+use rbr_formats::ini;
 
 use super::sim::Rng;
 
@@ -70,13 +70,10 @@ impl TrackWeather {
         }
     }
 
-    /// The map's values from the install's `Root/misc.rbz` (else the base's loose file); the defaults when neither
-    /// can be read.
-    pub fn load(data: &Data, map: u32) -> TrackWeather {
-        let Some(bytes) = data.member("Root/misc.rbz", "Misc/track_w.ini") else {
-            return TrackWeather::default();
-        };
-        TrackWeather::parse(&String::from_utf8_lossy(&bytes), map)
+    /// The map's values from the embedded `Misc/track_w.ini`: never read from disc (identical across installs).
+    pub fn load(map: u32) -> TrackWeather {
+        let bytes = rbr_formats::embedded::file("Misc/track_w.ini").expect("embedded base");
+        TrackWeather::parse(&String::from_utf8_lossy(bytes), map)
     }
 }
 
@@ -126,13 +123,12 @@ mod tests {
         assert_eq!(wind.step(0.5), first, "held until the perturbation time");
     }
 
-    /// The embedded wind (`RBR_DATA`): map 41's values are equal to retail's.
+    /// The embedded wind (`RBR_DATA`): map 41's values are equal to the retail member's.
     #[test]
     fn embedded_track_weather_matches_retail_map_41() {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
         let retail = data.member("Root/misc.rbz", "Misc/track_w.ini").expect("retail");
-        let embedded = rbr_formats::embedded::get("Misc/track_w.ini").expect("embedded");
-        let (retail, embedded) = (String::from_utf8_lossy(&retail), String::from_utf8_lossy(embedded));
-        assert_eq!(TrackWeather::parse(&embedded, 41), TrackWeather::parse(&retail, 41));
+        let retail = TrackWeather::parse(&String::from_utf8_lossy(&retail), 41);
+        assert_eq!(TrackWeather::load(41), retail);
     }
 }

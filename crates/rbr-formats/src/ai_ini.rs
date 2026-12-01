@@ -542,7 +542,7 @@ mod tests {
     fn embedded_ai_tables_match_retail() {
         let Some(data) = crate::data::Data::from_env() else { return };
         let embedded =
-            |member: &str| String::from_utf8_lossy(crate::embedded::get(member).expect("embedded")).into_owned();
+            |member: &str| String::from_utf8_lossy(crate::embedded::file(member).expect("embedded")).into_owned();
         assert_eq!(
             parse_master(&embedded("Misc/ai/ai.ini")).unwrap(),
             parse_master(&read(&data, "Misc/ai/ai.ini")).unwrap()

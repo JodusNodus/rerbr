@@ -17,7 +17,7 @@ use rbr_season::track::{profile, StageProfile};
 fn main() {
     let seed: u32 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
     let data = rbr_formats::data::Data::from_env().expect("RBR_DATA");
-    let (master, roster) = rbr_season::ai::load_ai(&data).expect("ai.ini");
+    let (master, roster) = rbr_season::ai::load_ai().expect("ai.ini");
     let root = std::env::var_os("RBR_DATA").map(PathBuf::from).unwrap();
     let class = class_pace("Rally 2");
     let mut stages = Vec::new();

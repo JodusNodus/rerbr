@@ -60,7 +60,14 @@ pub fn prepare(track: &Track, number: u32, data: &Data, out: &Path) -> Result<St
     write("col", crate::col::build(track)?)?;
     for ext in RETAIL {
         let name = format!("Maps\\{SKY_STAGE}.{ext}");
-        write(ext, data.read(&name).ok_or_else(|| format!("{name}: not found"))?)?;
+        // The `.ini` is always ours (a prepared BTB stage's `.ini` is never read); the `.fnc` stays install-first:
+        // its fence geometry is drawn and physical on a BTB stage, so it cannot be replaced.
+        let bytes = if ext == "ini" {
+            rbr_formats::embedded::file(&name).expect("embedded base").to_vec()
+        } else {
+            data.read(&name).ok_or_else(|| format!("{name}: not found"))?
+        };
+        write(ext, bytes)?;
     }
     // Last: a build cut short is not taken for a finished one.
     std::fs::write(out.join(SOURCE_FILE), source).map_err(|e| format!("{SOURCE_FILE}: {e}"))?;
@@ -158,7 +165,7 @@ mod tests {
     /// its 34 texture entries.
     #[test]
     fn embedded_stage_ini_is_minimal_and_retail_has_34_textures() {
-        let embedded = rbr_formats::embedded::get("Maps\\track-41_M.ini").expect("embedded ini");
+        let embedded = rbr_formats::embedded::file("Maps\\track-41_M.ini").expect("embedded ini");
         let sections = rbr_formats::ini::parse(&String::from_utf8_lossy(embedded)).unwrap();
         assert_eq!(sections.len(), 1);
         assert_eq!(sections[0].name, "TextureInfo");

@@ -100,7 +100,7 @@ impl Data {
                 crate::trace::resolve(dos_path, outcome, Some(&path));
                 bytes
             }
-            None => match crate::embedded::get(dos_path) {
+            None => match crate::embedded::file(dos_path) {
                 Some(bytes) => {
                     crate::trace::resolve(dos_path, "embedded", None);
                     Some(bytes.to_vec())
@@ -127,7 +127,7 @@ impl Data {
                 return bytes;
             }
         }
-        let bytes = crate::embedded::get(member)?;
+        let bytes = crate::embedded::file(member)?;
         crate::trace::resolve(member, "embedded", None);
         Some(bytes.to_vec())
     }

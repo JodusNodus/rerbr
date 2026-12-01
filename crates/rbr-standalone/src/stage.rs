@@ -93,14 +93,8 @@ pub fn stage_data(data: &Data, stage: &str, car: u32) -> Result<StageData, Strin
     let closed = track.len() > 2 && track[0].unknown_u16 == trk::CLOSED_LINE_WORDS;
     let unrolled = closed.then(|| unroll(&track, AUTOPILOT_LAPS));
     let (number, _) = stage_files::parts(stage).ok_or_else(|| format!("{stage}: not track-<number>_<variant>"))?;
-    // Without `Misc/times.ini` there are no reference times (a disc-less setup).
-    let reference = match times::read_data(data) {
-        Ok(stages) => stages.into_iter().find(|t| t.stage == number),
-        Err(e) => {
-            eprintln!("times: no reference times: {e}");
-            None
-        }
-    };
+    // The embedded reference times (a disc-less setup has them too).
+    let reference = times::read_data().ok().and_then(|stages| stages.into_iter().find(|t| t.stage == number));
     let interactive_handle_end = boot::INTERACTIVE_HANDLE_BASE + interactive_count as u32;
     Ok(StageData {
         markers,

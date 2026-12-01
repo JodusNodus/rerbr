@@ -429,6 +429,6 @@ mod tests {
         let file = parse(&bytes).unwrap();
         assert_eq!(file.groups.len(), 2);
         assert_eq!(file.groups.iter().map(|g| g.posts.len()).sum::<usize>(), 24);
-        assert_eq!(crate::embedded::get("Maps\\track-41_M.fnc"), None);
+        assert_eq!(crate::embedded::file("Maps\\track-41_M.fnc"), None);
     }
 }

@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn embedded_english_table_matches_retail() {
         let Some(data) = crate::data::Data::from_env() else { return };
-        let embedded = crate::embedded::get("Strings/bstrings.eng").expect("embedded");
+        let embedded = crate::embedded::file("Strings/bstrings.eng").expect("embedded");
         assert_eq!(parse(embedded).unwrap(), english(&data).unwrap());
     }
 }

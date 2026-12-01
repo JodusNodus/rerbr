@@ -501,7 +501,7 @@ mod tests {
             return;
         };
         let install = std::env::var_os("RBR_DATA").map(PathBuf::from).unwrap();
-        let season = rbr_gameplay::weather::Season::load(&data).unwrap();
+        let season = rbr_gameplay::weather::Season::load();
         // As the launcher loads it (`settings::form`): the school maps are not listed.
         let mut catalog = crate::catalog::Catalog::scan(&install).unwrap();
         catalog.hide_unlisted();

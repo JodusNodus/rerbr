@@ -22,15 +22,14 @@ mod stage;
 pub use service::{repair_cost, service, service_penalty, set_temperament, TeamCosts};
 pub use stage::{false_start_penalty, section_par, stage_time, track_par, Run, RunLog, FALSE_START_PENALTY};
 
-/// `ai.ini` and `aidrv.ini` from `Root/misc.rbz` (else the base's loose files at their member paths).
-pub fn load_ai(data: &rbr_formats::data::Data) -> Result<(Master, Roster), String> {
-    let text = |name: &str| -> Result<String, String> {
-        let b = data.member("Root/misc.rbz", name).ok_or(format!("misc.rbz/{name}: not found"))?;
-        Ok(String::from_utf8_lossy(&b).into_owned())
+/// `ai.ini` and `aidrv.ini`, from the embedded base: never read from disc (identical across installs).
+pub fn load_ai() -> Result<(Master, Roster), String> {
+    let text = |name: &str| {
+        String::from_utf8_lossy(rbr_formats::embedded::file(name).expect("embedded base")).into_owned()
     };
-    let master = rbr_formats::ai_ini::parse_master(&text("Misc/ai/ai.ini")?).map_err(|e| format!("ai.ini: {e}"))?;
+    let master = rbr_formats::ai_ini::parse_master(&text("Misc/ai/ai.ini")).map_err(|e| format!("ai.ini: {e}"))?;
     let roster =
-        rbr_formats::ai_ini::parse_roster(&text("Misc/ai/aidrv.ini")?).map_err(|e| format!("aidrv.ini: {e}"))?;
+        rbr_formats::ai_ini::parse_roster(&text("Misc/ai/aidrv.ini")).map_err(|e| format!("aidrv.ini: {e}"))?;
     Ok((master, roster))
 }
 

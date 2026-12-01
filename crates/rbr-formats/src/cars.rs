@@ -152,7 +152,7 @@ mod tests {
         let Some(data) = crate::data::Data::from_env() else { return };
         let retail = parse(&String::from_utf8_lossy(&data.read("Cars/Cars.ini").expect("retail Cars.ini"))).unwrap();
         let embedded =
-            parse(&String::from_utf8_lossy(crate::embedded::get("Cars/Cars.ini").expect("embedded"))).unwrap();
+            parse(&String::from_utf8_lossy(crate::embedded::file("Cars/Cars.ini").expect("embedded"))).unwrap();
         assert_eq!(embedded.len(), 1);
         assert_eq!(
             embedded.iter().find(|e| e.index == 5).expect("slot 5"),

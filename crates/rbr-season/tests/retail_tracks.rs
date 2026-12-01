@@ -16,7 +16,7 @@ fn generated_tracks_stay_near_the_retail_pars() {
         eprintln!("RBR_DATA unset: skipped");
         return;
     };
-    let (master, _) = rbr_season::ai::load_ai(&data).expect("ai.ini");
+    let (master, _) = rbr_season::ai::load_ai().expect("ai.ini");
     let maps = std::env::var_os("RBR_DATA").map(PathBuf::from).unwrap().join("Maps");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&maps)
         .expect("Maps")

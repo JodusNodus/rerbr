@@ -97,13 +97,10 @@ pub fn parse(text: &str) -> Result<Vec<StageTimes>, Error> {
     Ok(stages)
 }
 
-/// `Misc/times.ini` from the install's `Root/misc.rbz`, else the base's loose file at its member path
-/// ([`crate::data::Data::member`]).
-pub fn read_data(data: &crate::data::Data) -> Result<Vec<StageTimes>, Error> {
-    let bytes = data
-        .member("Root/misc.rbz", "Misc/times.ini")
-        .ok_or_else(|| Error::Archive("misc.rbz: no Misc/times.ini".to_owned()))?;
-    parse(&String::from_utf8_lossy(&bytes))
+/// The embedded `Misc/times.ini`: never read from disc (identical across installs).
+pub fn read_data() -> Result<Vec<StageTimes>, Error> {
+    let bytes = crate::embedded::file("Misc/times.ini").expect("embedded base");
+    parse(&String::from_utf8_lossy(bytes))
 }
 
 /// Reads `Misc/times.ini` from the `misc.rbz` archive at `path` (`Root/misc.rbz` in the install).
@@ -160,5 +157,15 @@ mod tests {
         assert!(matches!(parse("x\n"), Err(Error::BadCount)));
         assert!(matches!(parse("2\n5 1:00:00 1:00:00 1:00:00\n"), Err(Error::StagesShort { declared: 2, found: 1 })));
         assert!(matches!(parse("1\n5 1:00:00 zz 1:00:00\n"), Err(Error::Unexpected { .. })));
+    }
+
+    /// The embedded reference times (`RBR_DATA`): what the boot reads is equal to the retail member.
+    #[test]
+    fn embedded_times_match_retail() {
+        let Some(data) = crate::data::Data::from_env() else { return };
+        let retail = data.member("Root/misc.rbz", "Misc/times.ini").expect("retail");
+        let retail = parse(&String::from_utf8_lossy(&retail)).expect("retail parses");
+        assert_eq!(read_data().expect("embedded parses"), retail);
+        assert!(retail.iter().any(|t| t.stage == 10));
     }
 }

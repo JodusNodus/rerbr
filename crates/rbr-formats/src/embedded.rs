@@ -11,8 +11,8 @@
 include!(concat!(env!("OUT_DIR"), "/embedded_base.rs"));
 
 /// The embedded file at `dos_path` (separators and case ignored, as the game reads
-/// them), or `None`.
-pub fn get(dos_path: &str) -> Option<&'static [u8]> {
+/// them), or `None` when `base/` holds no such file.
+pub fn file(dos_path: &str) -> Option<&'static [u8]> {
     let want: Vec<&str> = dos_path.split(['\\', '/']).filter(|c| !c.is_empty()).collect();
     FILES
         .iter()
@@ -30,12 +30,12 @@ mod tests {
     #[test]
     fn lookup_ignores_case_and_separators() {
         // Whatever `base/` holds, a miss stays a miss, also with odd spelling.
-        assert_eq!(get("No/Such/File.ini"), None);
-        assert_eq!(get("\\\\No\\\\Such\\\\File.ini"), None);
+        assert_eq!(file("No/Such/File.ini"), None);
+        assert_eq!(file("\\\\No\\\\Such\\\\File.ini"), None);
         for (path, bytes) in FILES {
-            assert_eq!(get(path), Some(*bytes));
-            assert_eq!(get(&path.to_ascii_lowercase().replace('\\', "/")), Some(*bytes));
-            assert_eq!(get(&path.to_ascii_uppercase().replace('\\', "/")), Some(*bytes));
+            assert_eq!(file(path), Some(*bytes));
+            assert_eq!(file(&path.to_ascii_lowercase().replace('\\', "/")), Some(*bytes));
+            assert_eq!(file(&path.to_ascii_uppercase().replace('\\', "/")), Some(*bytes));
         }
     }
 }
