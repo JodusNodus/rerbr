@@ -1121,8 +1121,14 @@ fn mesh(
                     } else {
                         (g + SILL + FLOOR * floor as f64, win_h, win_w / 2.)
                     };
-                    if bottom + tall + 0.3 >= shape.z(c) {
+                    if bottom + tall + 0.3 >= shape.z(c) || floor >= MAX_ROWS {
                         break;
+                    }
+                    // Now and then an upper window is missing (a blank bay), so the rows do not read as a grid.
+                    let bay = wear::hash(shape.top.to_bits(), (i as u64) * 64 + (i0 as u64) * 4 + floor as u64);
+                    if floor > 0 && bay < BLANK_BAY {
+                        floor += 1;
+                        continue;
                     }
                     let (inner, fill) = if ground_door { (SWATCH_DOOR, 0.15) } else { (SWATCH_GLASS, 0.1) };
                     let leaf = if ground_door { SWATCH_FRAME_BROWN } else { frame };
@@ -1494,6 +1500,15 @@ const WINDOW_PITCH: f64 = 3.;
 const FRAME: (f64, f64) = (1., 1.4);
 const SILL: f64 = 0.9;
 const FLOOR: f64 = 2.8;
+/// Rows of windows a house wall carries at most (a cottage's attic is in its roof; the ground falling away under a wall adds
+/// no storeys), and the share of upper windows left out.
+const MAX_ROWS: usize = 2;
+const BLANK_BAY: f64 = 0.15;
+/// The eave of a LiDAR-fitted house is brought down to this over the footprint's mean ground (m): a cottage's 2 storeys
+/// and low roof, not the 3 and more a fit to returns over trees and slopes reads as.
+const EAVE_MAX: f64 = 5.6;
+/// A default (untagged, few returns) house's wall height over its highest ground (m).
+const DEFAULT_WALL: f64 = 4.2;
 
 fn lightness(column: usize) -> f32 {
     30. + column as f32 * 11.
@@ -1783,11 +1798,15 @@ fn shape_of(f: &Footprint, cloud: &Cloud, ctx: &Context, offset: f64) -> (Shape,
         if eave < g_max + 2.4 {
             shape.top += g_max + 2.4 - eave;
         }
+        // Brought down over the mean ground, the ridge with it, but never under the highest ground's 2.4 m.
+        let eave = shape.top - shape.k * f.ring.iter().map(|p| shape.d(*p).abs()).fold(0., f64::max);
+        let excess = (eave - (g_mean + EAVE_MAX)).min(eave - (g_max + 2.4)).max(0.);
+        shape.top -= excess;
         return (shape, false);
     }
     // Too few returns: tags, else a house-sized default.
     let wall =
-        f.height.map(|h| (h - 2.5).max(2.4)).or(f.levels.map(|l| l * 2.8)).unwrap_or(if area < 60. { 3. } else { 5.2 });
+        f.height.map(|h| (h - 2.5).max(2.4)).or(f.levels.map(|l| l * 2.8)).unwrap_or(if area < 60. { 3. } else { DEFAULT_WALL });
     let (_, _, half) = min_rect(&f.ring).unwrap_or((centre, u, [1., 1.]));
     let gabled = f.roof_shape.as_deref().map_or(area >= 30. && half[0] >= 1.2 * half[1], |s| s == "gabled");
     let n = [-u[1], u[0]];
