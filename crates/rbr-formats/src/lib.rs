@@ -59,7 +59,6 @@ pub mod ai_ini;
 pub mod arp;
 pub mod audio;
 pub mod bnk;
-pub mod car_class;
 pub mod car_gauges;
 pub mod car_pack;
 pub mod car_parts;
