@@ -48,22 +48,11 @@ fn join(takes: Vec<(String, Wave)>) -> Preview {
 /// A Pacenote plugin voice saying the style's ladder (skipping the ids it lacks) and the range set's [`DISTANCE`],
 /// first takes only.
 pub fn custom_preview(plugin: &Path, voice: &str, style: &str, ranges: &str) -> Result<Preview, String> {
-    custom_preview_in(&codriver::Disk::new(plugin), voice, style, ranges)
-}
-
-/// [`custom_preview`] of the plugin folder `files` read (the install's folder, or the built-in pack's embedded
-/// data).
-pub fn custom_preview_in(
-    files: &impl codriver::Files,
-    voice: &str,
-    style: &str,
-    ranges: &str,
-) -> Result<Preview, String> {
-    let calls = codriver::load_in(files, style, ranges)?;
-    let folder = codriver::voice_dir_in(files, voice).ok_or_else(|| format!("no voice {voice}"))?;
+    let calls = codriver::load(plugin, style, ranges)?;
+    let folder = codriver::voice_dir(plugin, voice).ok_or_else(|| format!("{}: no voice {voice}", plugin.display()))?;
     let take = |call: &codriver::Call| {
-        let canonical = codriver::resolve(files, &format!("{folder}/{}", call.sounds.first()?))?;
-        Some((call.name.clone(), Wave::decode_ogg(&files.read(&canonical)?).ok()?))
+        let path = rbr_formats::stage_files::in_dir(&folder, call.sounds.first()?)?;
+        Some((call.name.clone(), Wave::decode_ogg(&std::fs::read(path).ok()?).ok()?))
     };
     let ladder = LADDER.iter().filter_map(|id| calls.notes.get(id));
     Ok(join(ladder.chain(calls.ranges.get(&DISTANCE)).filter_map(take).collect()))

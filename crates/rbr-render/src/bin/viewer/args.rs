@@ -85,8 +85,6 @@ pub struct Args {
     pub codriver: bool,
     /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
     pub codriver_mod: Option<CodriverMod>,
-    /// `--codriver-builtin`: the built-in co-driver pack (on the stage's own notes), no plugin folder needed.
-    pub builtin_codriver: bool,
     /// `--crack`: damage events (code, functor index) that crack the windows.
     pub cracks: Vec<(u32, u32)>,
     /// `--textures`: a texture pack replacing stage and car textures.
@@ -273,7 +271,6 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
-              --codriver-builtin
               --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
   events:     --birdstrike  --rescue-at STEP  --seed N
@@ -333,7 +330,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let (mut save_replay, mut replay) = (None, None);
     let (mut sound, mut volume, mut codriver) = (true, 1.0, true);
     let mut volumes = rbr_sound::mixer::Volumes::default();
-    let (mut codriver_mod, mut codriver_voice, mut pacenotes, mut builtin_codriver) = (None, None, None, false);
+    let (mut codriver_mod, mut codriver_voice, mut pacenotes) = (None, None, None);
     let mut codriver_style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
     let mut codriver_ranges = rbr_sound::custom_codriver::DEFAULT_RANGES.to_owned();
     let mut frames = 0;
@@ -666,7 +663,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--codriver-style" => codriver_style = args.next().ok_or("--codriver-style needs a file")?,
             "--codriver-ranges" => codriver_ranges = args.next().ok_or("--codriver-ranges needs a file")?,
             "--pacenotes" => pacenotes = Some(PathBuf::from(args.next().ok_or("--pacenotes needs a file")?)),
-            "--codriver-builtin" => builtin_codriver = true,
             "--no-hud" => hud.show = false,
             "--mph" => hud.mph = true,
             "--fps" => hud.fps = true,
@@ -882,7 +878,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             ranges: codriver_ranges,
             notes: pacenotes,
         }),
-        builtin_codriver,
         frames,
         profile,
         perf_log,
@@ -1177,11 +1172,5 @@ mod tests {
         for bad in ["--codriver-mod", "--codriver-mod /p --codriver-voice"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn builtin_codriver_is_a_flag() {
-        assert!(!parse("track-54_E").unwrap().builtin_codriver);
-        assert!(parse("track-54_E --codriver-builtin").unwrap().builtin_codriver);
     }
 }

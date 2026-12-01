@@ -624,16 +624,10 @@ impl Form {
                 Box::new(move || codriver_preview::original_preview(&data))
             }
             VoiceChoice::Voice { .. } => {
-                // The built-in pack has no folder: it previews from the embedded sources.
-                if self.codriver_pack.as_deref() == Some(super::codriver_packs::BUILTIN_PACK) {
-                    Box::new(rbr_sound::builtin::preview)
-                } else {
-                    let Some(mods) = &self.codriver_mods else { return };
-                    let Some(voice) = mods.voice(self.codriver_voice.as_deref()) else { return };
-                    let (plugin, style, ranges) =
-                        (mods.dir.clone(), self.codriver_style.clone(), mods.default_ranges());
-                    Box::new(move || codriver_preview::custom_preview(&plugin, &voice, &style, &ranges))
-                }
+                let Some(mods) = &self.codriver_mods else { return };
+                let Some(voice) = mods.voice(self.codriver_voice.as_deref()) else { return };
+                let (plugin, style, ranges) = (mods.dir.clone(), self.codriver_style.clone(), mods.default_ranges());
+                Box::new(move || codriver_preview::custom_preview(&plugin, &voice, &style, &ranges))
             }
         };
         let gain = self.codriver_volume;

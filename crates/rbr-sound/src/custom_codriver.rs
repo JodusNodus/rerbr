@@ -64,20 +64,9 @@ impl Voice {
     /// folder under `sounds/`). A take whose file is missing or does not decode is left out; a call left without
     /// takes plays 1.02's sample of its name.
     pub fn load(dir: &Path, voice: &str, style: &str, ranges: &str) -> Result<(Voice, Calls), String> {
-        Voice::load_in(&codriver::Disk::new(dir), voice, style, ranges)
-    }
-
-    /// [`load`](Self::load) of the plugin folder `files` read (the install's folder, or the built-in pack's
-    /// embedded data).
-    pub fn load_in(
-        files: &impl codriver::Files,
-        voice: &str,
-        style: &str,
-        ranges: &str,
-    ) -> Result<(Voice, Calls), String> {
-        let folder = codriver::voice_dir_in(files, voice).ok_or_else(|| format!("no voice {voice}"))?;
-        let calls = codriver::load_in(files, style, ranges)?;
-        let mut decoded: HashMap<String, u32> = HashMap::new();
+        let folder = codriver::voice_dir(dir, voice).ok_or_else(|| format!("{}: no voice {voice}", dir.display()))?;
+        let calls = codriver::load(dir, style, ranges)?;
+        let mut files: HashMap<String, u32> = HashMap::new();
         let (mut samples, mut names) = (Vec::new(), Vec::new());
         let mut say = |call: &Call, legacy: Option<u32>| {
             let takes: Vec<u32> = call
@@ -85,16 +74,14 @@ impl Voice {
                 .iter()
                 .filter_map(|file| {
                     let key = file.to_ascii_lowercase();
-                    if let Some(&k) = decoded.get(&key) {
+                    if let Some(&k) = files.get(&key) {
                         return Some(k);
                     }
-                    // Case folds like `voice_dir`'s folder: `calls.ini` may spell a clip's case differently.
-                    let path = format!("{folder}/{file}");
-                    let canonical = codriver::resolve(files, &path)?;
-                    let wave = Wave::decode_ogg(&files.read(&canonical)?).ok()?;
+                    let path = rbr_formats::stage_files::in_dir(&folder, file)?;
+                    let wave = Wave::decode_ogg(&std::fs::read(path).ok()?).ok()?;
                     samples.push(wave);
                     names.push(file.clone());
-                    decoded.insert(key, samples.len() as u32 - 1);
+                    files.insert(key, samples.len() as u32 - 1);
                     Some(samples.len() as u32 - 1)
                 })
                 .collect();
@@ -139,14 +126,8 @@ impl CustomCoDriver {
     /// The co-driver `choice` names, on notes `dls` (the stage's keys) unless it names a note file.
     pub fn load(choice: &Choice, dls: Vec<Note>, callout_time: f32) -> Result<CustomCoDriver, String> {
         let notes = notes(choice, dls)?;
-        Self::load_in(
-            &codriver::Disk::new(&choice.plugin),
-            &choice.voice,
-            &choice.style,
-            &choice.ranges,
-            notes,
-            callout_time,
-        )
+        let (voice, calls) = Voice::load(&choice.plugin, &choice.voice, &choice.style, &choice.ranges)?;
+        Ok(CustomCoDriver::new(notes, calls, voice, callout_time))
     }
 
     /// The co-driver for the HUD: [`load`](Self::load) without the voice (no samples are read), stepped only for
@@ -156,32 +137,6 @@ impl CustomCoDriver {
         let notes = notes(choice, dls)?;
         let calls = codriver::load(&choice.plugin, &choice.style, &choice.ranges)?;
         Ok(CustomCoDriver::new(notes, calls, Voice::default(), callout_time))
-    }
-
-    /// [`load`](Self::load) of the plugin folder `files` read (the install's folder, or the built-in pack's
-    /// embedded data), on the stage's own notes `note_list` ([`stage_notes`]).
-    pub fn load_in(
-        files: &impl codriver::Files,
-        voice: &str,
-        style: &str,
-        ranges: &str,
-        note_list: Vec<Note>,
-        callout_time: f32,
-    ) -> Result<CustomCoDriver, String> {
-        let (voice, calls) = Voice::load_in(files, voice, style, ranges)?;
-        Ok(CustomCoDriver::new(note_list, calls, voice, callout_time))
-    }
-
-    /// [`load_for_hud`](Self::load_for_hud) of the plugin folder `files` read, on the stage's own notes.
-    pub fn load_for_hud_in(
-        files: &impl codriver::Files,
-        style: &str,
-        ranges: &str,
-        note_list: Vec<Note>,
-        callout_time: f32,
-    ) -> Result<CustomCoDriver, String> {
-        let calls = codriver::load_in(files, style, ranges)?;
-        Ok(CustomCoDriver::new(note_list, calls, Voice::default(), callout_time))
     }
 }
 

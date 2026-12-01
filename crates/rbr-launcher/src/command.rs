@@ -707,18 +707,11 @@ impl Form {
             // catalogue names, so the lookup works without an RSF stage list.
             let names = self.stage_note_names(&stage);
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-            // The built-in pack is embedded: one flag names it (no plugin folder), on the stage's own
-            // notes. Every other pack passes its folder, with the stage's picked notes where there are any.
-            let args = if self.codriver_pack.as_deref() == Some(crate::codriver_packs::BUILTIN_PACK) {
-                vec!["--codriver-builtin".to_owned()]
-            } else {
-                let mut args = codriver_base_args(mods, self.codriver_voice.as_deref(), &self.codriver_style);
-                // The notes picked for the stage (the owned packs' or the RSF install's MyPacenotes).
-                if let Some(pick) = self.resolve_notes(&refs).filter(|_| !args.is_empty()) {
-                    args.extend(["--pacenotes".into(), pick.file.display().to_string()]);
-                }
-                args
-            };
+            let mut args = codriver_base_args(mods, self.codriver_voice.as_deref(), &self.codriver_style);
+            // The notes picked for the stage (the owned packs' or the RSF install's MyPacenotes).
+            if let Some(pick) = self.resolve_notes(&refs).filter(|_| !args.is_empty()) {
+                args.extend(["--pacenotes".into(), pick.file.display().to_string()]);
+            }
             viewer_extra.extend(args);
         }
         // Read-only, the file already holds the selection and the bindings, when there is one.
