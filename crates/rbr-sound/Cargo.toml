@@ -20,7 +20,3 @@ rbr-recording = { path = "../rbr-recording" }
 cpal = "0.15"
 hound = "3.5"
 lewton = "0.10"
-
-[dev-dependencies]
-# The synth_engine_render example reads the cylinder count from the engine classes.
-rbr-engine = { path = "../rbr-engine" }

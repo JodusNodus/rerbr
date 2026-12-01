@@ -1,60 +1,26 @@
-//! Offline render of the synthesised-engine prototype (`rbr_sound::synth_engine`) to a WAV, for the phase 4a
-//! step-1 comparison: the same rpm/load trace through the synth and through the car's FMOD bank
-//! (`rbr-sound --solo fmod --log`).
+//! Offline render of the synthesised engine (`rbr_sound::synth_engine`) to a WAV, for the phase 4a comparison:
+//! the same rpm/load trace through the synth and through the car's FMOD bank (`rbr-sound --solo fmod --log`).
 //!
 //! ```sh
 //! cargo run --release -p rbr-sound --example synth_engine_render -- --pack Ford_Fiesta_Rally2_ngp7 --out /tmp/engine-synth/fiesta-synth.wav
 //! cargo run --release -p rbr-sound --example synth_engine_render -- --pack Ford_Fiesta_Rally2_ngp7 --trace /tmp/engine-synth/fiesta-trace.csv --out /tmp/engine-synth/fiesta-synth.wav
 //! ```
 //!
-//! Needs `RBR_RSF` (the car files). The WAV holds no game assets: every sample is synthesised from the params
-//! below. The cylinder count is `rbr_engine::class`'s (its folder facts; 4 elsewhere).
+//! Needs `RBR_RSF` (the car files). The WAV holds no game assets: every sample is synthesised from the car's own
+//! data (`EngineParams::for_pack`).
 
 use std::path::PathBuf;
 
-use rbr_formats::lsp::{self, Node};
+use rbr_formats::car_pack::Pack;
 use rbr_sound::synth_engine::{EngineParams, SynthEngine, RATE};
 
 /// Step rate of a `--log` trace, Hz (7 ms steps).
 const TRACE_HZ: f64 = 1.0 / 0.007;
 
-/// The number after the atom `key` in `items` or any sublist, the first found.
-fn deep_value(items: &[Node], key: &str) -> Option<f32> {
-    items
-        .windows(2)
-        .find_map(|w| match w {
-            [Node::Atom(k), Node::Atom(v)] if k == key => v.parse().ok(),
-            _ => None,
-        })
-        .or_else(|| {
-            items.iter().find_map(|n| match n {
-                Node::List(sub) => deep_value(sub, key),
-                _ => None,
-            })
-        })
-}
-
-fn read_lsp(path: &std::path::Path) -> Result<Vec<Node>, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    lsp::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn params_of(rsf: &std::path::Path, pack: &str) -> Result<EngineParams, String> {
-    let dir = rsf.join("rsfdata/cars").join(pack);
-    let common = read_lsp(&dir.join("common.lsp"))?;
-    let idle = ["r_tarmac.lsp", "r_gravel.lsp", "r_snow.lsp"]
-        .iter()
-        .filter_map(|surface| deep_value(&read_lsp(&dir.join(surface)).ok()?, "IdleRPM_NGP"))
-        .fold(0.0f32, f32::max);
-    let turbo = deep_value(&common, "EngineType_NGP").unwrap_or(10.0) as u32 & 1 == 1;
-    let car = rbr_engine::Car { folder: pack.to_owned(), group: None, year: None };
-    Ok(EngineParams {
-        cylinders: rbr_engine::class::classify(&car, turbo).cylinders,
-        idle_rpm: if idle > 0.0 { idle } else { 1000.0 },
-        max_rpm: deep_value(&common, "RPMLimit").unwrap_or(7500.0),
-        turbo,
-        displacement_l: 4.0 * deep_value(&common, "CylinderVolume_NGP").unwrap_or(0.0005) * 1000.0,
-    })
+fn params_of(rsf: &std::path::Path, name: &str) -> Result<EngineParams, String> {
+    let dir = rsf.join("rsfdata/cars").join(name);
+    let pack = Pack::open(&dir).or_else(|_| Pack::open(&dir.with_extension("zip")))?;
+    EngineParams::for_pack(&pack, name, None, None)
 }
 
 /// A recorded `--log` trace: (rpm, throttle) per step. `throttle` is the second-to-last column (SND1's

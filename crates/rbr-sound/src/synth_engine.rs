@@ -1,9 +1,10 @@
-//! A procedurally synthesised engine sound (ours, phase 4a step 1, offline prototype): an engine for cars
-//! without an FMOD bank (37 of RSF's 102 cars) and for disc-less players with no retail `audio.dat`.
+//! A procedurally synthesised engine sound (ours, phase 4a): an engine for cars without an FMOD bank (37 of RSF's
+//! 102 cars) and for disc-less players with no retail `audio.dat`.
 //!
-//! Not wired into the live mixer yet: this module is pure DSP behind one struct, driven per step by the car's own
-//! data (rpm, throttle/load, turbo boost). The comparison renders and the findings are in `notes/sound.md`
-//! ("Synthesised engine (prototype)"); the live mixer is pending.
+//! Pure DSP behind one struct, driven per step by the car's own data (rpm, throttle/load, turbo boost): the mixer
+//! renders it through the same engine bus, position, cabin filter and volumes as the retail engine voice
+//! (`crate::mixer::Mixer::set_synth`, `crate::Player::use_synth`). The comparison renders, the level calibration
+//! and the findings are in `notes/sound.md` ("Synthesised engine").
 //!
 //! # Model
 //!
@@ -36,7 +37,7 @@
 //!
 //! | [`EngineParams`] field | source (no retail assets) | fallback |
 //! | --- | --- | --- |
-//! | `cylinders` | `rbr_engine::class` (RSF group/year rules + folder facts; default 4) | 4; firing order/layout nowhere: even firing assumed |
+//! | `cylinders` | `car_class::classify` (RSF group/year rules + folder facts, re-exported as `rbr_engine::class`; default 4) | 4; firing order/layout nowhere: even firing assumed |
 //! | `idle_rpm` | `IdleRPM_NGP` in the car's `r_<surface>.lsp` | 1000 |
 //! | `max_rpm` | `RPMLimit` in the car's `common.lsp` (rpm) | 7500 |
 //! | `turbo` | `EngineType_NGP` bit 0 in `common.lsp` (odd = turbo) | false |
@@ -46,6 +47,8 @@
 //! `MaxTorque_NGP`) exists per car but is not used yet: the load response is the tilt above, not the curve.
 
 use std::f32::consts::{PI, TAU};
+
+use rbr_formats::{car_class, car_pack, lsp};
 
 /// The output rate the prototype renders at.
 pub const RATE: u32 = 44100;
@@ -75,6 +78,38 @@ pub struct EngineParams {
 }
 
 impl EngineParams {
+    /// One car's engine from its physics pack's `common.lsp` and first-found surface's `r_<surface>.lsp`, read
+    /// with the game's own readers: cylinders from `car_class::classify` (the pack `folder`, its RSF group and
+    /// year when known), the idle from `IdleRPM_NGP` (the richest surface file carrying it), `RPMLimit`, the
+    /// `EngineType_NGP` turbo bit and `CylinderVolume_NGP`. Whatever a file lacks takes the documented fallback.
+    pub fn for_pack(
+        pack: &car_pack::Pack,
+        folder: &str,
+        group: Option<&str>,
+        year: Option<u32>,
+    ) -> Result<EngineParams, String> {
+        let read = |name: &str| {
+            let bytes = pack.read(name).map_err(|e| format!("{name}: {e}"))?;
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            lsp::parse(&text).map_err(|e| format!("{name}: {e:?}"))
+        };
+        let common = read("common.lsp")?;
+        let idle = ["r_tarmac.lsp", "r_gravel.lsp", "r_snow.lsp"]
+            .iter()
+            .filter_map(|surface| read(surface).ok())
+            .filter_map(|surface| deep_value(&surface, "IdleRPM_NGP"))
+            .fold(0.0f32, f32::max);
+        let turbo = deep_value(&common, "EngineType_NGP").unwrap_or(10.0) as u32 & 1 == 1;
+        let car = car_class::Car { folder: folder.to_owned(), group: group.map(str::to_owned), year };
+        Ok(EngineParams {
+            cylinders: car_class::classify(&car, turbo).cylinders,
+            idle_rpm: if idle > 0.0 { idle } else { 1000.0 },
+            max_rpm: deep_value(&common, "RPMLimit").unwrap_or(7500.0),
+            turbo,
+            displacement_l: 4.0 * deep_value(&common, "CylinderVolume_NGP").unwrap_or(0.0005) * 1000.0,
+        })
+    }
+
     /// The four-stroke firing frequency at `rpm`, Hz.
     pub fn firing_freq(&self, rpm: f32) -> f32 {
         rpm.max(0.0) / 60.0 * self.cylinders.max(1) as f32 / 2.0
@@ -303,6 +338,22 @@ impl SynthEngine {
         self.noise = self.noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (self.noise >> 8) as f32 / 8_388_608.0 - 1.0
     }
+}
+
+/// The number after the atom `key` in `items` or any sublist, the first found (the `.lsp` readers' shape).
+fn deep_value(items: &[lsp::Node], key: &str) -> Option<f32> {
+    items
+        .windows(2)
+        .find_map(|w| match w {
+            [lsp::Node::Atom(k), lsp::Node::Atom(v)] if k == key => v.parse().ok(),
+            _ => None,
+        })
+        .or_else(|| {
+            items.iter().find_map(|n| match n {
+                lsp::Node::List(sub) => deep_value(sub, key),
+                _ => None,
+            })
+        })
 }
 
 /// A deterministic 0..1 hash of a firing index and the seed (splitmix64 of their mix).

@@ -27,6 +27,7 @@ use rbr_formats::fmod::Bus;
 
 use crate::data::{CarBank, Distances, Wave};
 use crate::engine::{mix_gain, mix_scale, Engine, Rng};
+use crate::synth_engine::{EngineParams, SynthEngine};
 use crate::reflections::Reflections;
 use crate::voice::{Command, Loop, Material, Repeat, Shot, Speech, WheelLoop};
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
@@ -341,6 +342,9 @@ pub struct Mixer {
     engine_gain: Gain,
     /// `MixScale`'s gain at the end of the last block.
     mix_gain: f32,
+    /// The synthesised engine's voice (ours, phase 4a step 2): `Some` renders it into the scratch instead of the
+    /// granular retail engine (same engine bus, position, cabin filter and volumes), `None` the retail one.
+    synth: Option<SynthEngine>,
     reflections: Reflections,
     reflections_gain: Gain,
     doors_off: [bool; 2],
@@ -466,6 +470,7 @@ impl Mixer {
             engine: Engine::new(bank.engine.clone(), rate, 0x5eed),
             engine_gain: Gain::default(),
             mix_gain: 1.0,
+            synth: None,
             reflections: Reflections::default(),
             reflections_gain: Gain::default(),
             doors_off: [false; 2],
@@ -868,6 +873,13 @@ impl Mixer {
         self.banks.voice = shared(samples);
     }
 
+    /// Plays the synthesised engine ([`SynthEngine`]) instead of the granular retail engine: the same engine bus,
+    /// position, cabin filter and volumes downstream, only the source differs. No samples to prepare; the voice is
+    /// pure DSP, so setting it takes no audio-thread allocation.
+    pub fn set_synth(&mut self, params: EngineParams) {
+        self.synth = Some(SynthEngine::new(params, self.rate, 0x5eed));
+    }
+
     pub(crate) fn prepare_fmod(
         loops: Vec<(Vec<Arc<Wave>>, Option<usize>)>,
         waves: Vec<Arc<Wave>>,
@@ -977,10 +989,28 @@ impl Mixer {
         layer.clear();
         layer.resize(out.len(), [0.0; 2]);
         self.scratch.resize(out.len(), 0.0);
-        self.engine.render(&mut self.scratch);
-        let gain = mix_gain(self.engine.rpm, self.engine.load);
-        mix_scale(&mut self.scratch, self.mix_gain, gain);
-        self.mix_gain = gain;
+        if let Some(synth) = &mut self.synth {
+            // The synth's mono output (±1) in the scratch's 16-bit range, through the same filter, gain and
+            // reflections as the retail engine below. The slew's rpm (times the Doppler factor), load and boost.
+            if self.engine.running {
+                synth.render(
+                    self.engine.rpm as f32 * self.engine.doppler,
+                    self.engine.load as f32 / 100.0,
+                    self.engine.boost,
+                    &mut self.scratch,
+                );
+                for s in self.scratch.iter_mut() {
+                    *s *= FULL_SCALE;
+                }
+            } else {
+                self.scratch.fill(0.0);
+            }
+        } else {
+            self.engine.render(&mut self.scratch);
+            let gain = mix_gain(self.engine.rpm, self.engine.load);
+            mix_scale(&mut self.scratch, self.mix_gain, gain);
+            self.mix_gain = gain;
+        }
         let side = balance(self.car_pan);
         let low = (self.engine.rpm as f32 - OUTSIDE_LOW_RPM) * OUTSIDE_LOW_PER_RPM;
         for (frame, &s) in out.iter_mut().zip(&self.scratch) {
