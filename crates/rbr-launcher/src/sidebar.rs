@@ -64,11 +64,18 @@ impl Form {
     }
 
     /// The shell's navigation: the sidebar and the shortcuts. Returns the page a click or a shortcut opens.
+    /// The rally school is retail-only: disc-less there is no School entry, and any route into it lands on Rally.
     pub(crate) fn nav_ui(&mut self, ctx: &egui::Context) -> Option<Page> {
+        if self.no_install && self.page == Page::School {
+            self.page = Page::Drive;
+        }
         if let Some(section) = self.page.section() {
             self.last_pages[section.index()] = self.page;
         }
         let mut open = ctx.input_mut(|i| self.page.shortcut(i, &self.last_pages));
+        if self.no_install && open == Some(Page::School) {
+            open = Some(Page::Drive);
+        }
         let frame = Frame::new().fill(SIDEBAR).inner_margin(Margin { left: 12, right: 12, top: 18, bottom: 12 });
         ctx.root_ui(|root| {
             let shown = egui::Panel::left("sidebar")
@@ -95,6 +102,10 @@ impl Form {
         for (n, (section, name)) in Section::ALL.into_iter().take(2).enumerate() {
             heading(ui, name, 20.0);
             for &(page, label) in section.pages() {
+                // The rally school is retail-only: no School entry disc-less.
+                if self.no_install && page == Page::School {
+                    continue;
+                }
                 let tip = format!("{modifier}+{}: {name}; {modifier}+Tab: the next page", n + 1);
                 if item(ui, label, self.page == page, self.count(page)).on_hover_text(tip).clicked() {
                     *open = Some(page);
@@ -126,7 +137,10 @@ impl Form {
         Frame::new().inner_margin(Margin { left: 10, right: 10, top: 10, bottom: 12 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 7.0;
-            if self.game_folder_found(ui.ctx()) {
+            // Disc-less the game folder is ReRBR's own: content comes from it, not from an install.
+            if self.no_install {
+                kit::status_dot(ui, GOOD, "No RBR install: cars and stages from your ReRBR folder");
+            } else if self.game_folder_found(ui.ctx()) {
                 kit::status_dot(ui, GOOD, "Game folder found");
             } else {
                 kit::status_dot(ui, ERROR, "Game folder not found");

@@ -645,6 +645,8 @@ struct Form {
     circuit: circuit_page::CircuitPage,
     /// The RBR install folder's field, and what the form was loaded from (`install`).
     install_folder: String,
+    /// Disc-less mode (phase 7): the player folder is the game folder.
+    no_install: bool,
     folder: install::Folder,
     /// The install folder's "Set up from the disc…" panel.
     disc_setup: disc_install::DiscSetup,
@@ -780,7 +782,7 @@ impl Form {
 
     /// Points the Setup page at the catalog's car `index` and the map's surface.
     fn select_setup_of(&mut self, index: usize) {
-        let surface = setup_page::SURFACES[self.catalog.maps[self.map].surface() as usize];
+        let surface = setup_page::SURFACES[self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0) as usize];
         let here = self.here();
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());

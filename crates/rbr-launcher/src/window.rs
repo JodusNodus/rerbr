@@ -227,11 +227,11 @@ impl App {
         ctx.root_ui(|root| egui::CentralPanel::default().show(root, |ui| {
             ui.heading("Welcome to ReRBR");
             ui.add_space(8.0);
-            ui.label("ReRBR plays Richard Burns Rally with NGP's physics. It needs your own copy of the game: choose your game folder.");
-            ui.add_space(4.0);
-            ui.label("• A RallySimFans install, or Richard Burns Rally with NGP (copied from Windows, for example): Browse… to the folder with Cars and Maps.");
-            ui.label("• Only the disc? Set up from the disc… makes the game folder from the disc and NGP.");
+            ui.label("ReRBR plays rally stages with NGP 7's physics.");
             ui.add_space(8.0);
+            ui.label("Use your Richard Burns Rally install (RallySimFans or NGP):");
+            ui.label("Browse… to the folder with Cars and Maps; only the disc? Set up from the disc… makes the game folder from the disc and NGP.");
+            ui.add_space(4.0);
             let set = folder_row(ui, &mut self.folder, &mut self.disc_setup);
             let found = self.found.as_deref() == Some(self.folder.as_str());
             if found {
@@ -241,9 +241,23 @@ impl App {
             if (set || use_it) && !self.folder.trim().is_empty() {
                 let mut settings = read_settings(&self.start.settings);
                 settings.install_folder = Some(self.folder.trim().to_owned());
+                settings.no_install = None;
                 if let Err(e) = std::fs::write(&self.start.settings, settings.to_text()) {
                     self.error = format!("{}: {e}", self.start.settings.display());
                 } else {
+                    saved = true;
+                }
+            }
+            ui.add_space(8.0);
+            ui.label("Or start without RBR: community cars and stages you add, NGP 7.4.778 downloaded for you.");
+            if ui.button("Start without RBR").clicked() {
+                let mut settings = read_settings(&self.start.settings);
+                settings.install_folder = None;
+                settings.no_install = Some(true);
+                if let Err(e) = std::fs::write(&self.start.settings, settings.to_text()) {
+                    self.error = format!("{}: {e}", self.start.settings.display());
+                } else {
+                    self.folder.clear();
                     saved = true;
                 }
             }
@@ -332,6 +346,10 @@ impl App {
                 form.set_monitor(window);
                 form.log_missing_programs();
                 form.page = self.form.as_ref().map_or_else(|| form.first_page(), |f| f.page);
+                // The rally school is retail-only: a saved School page gives way disc-less.
+                if form.no_install && form.page == crate::pages::Page::School {
+                    form.page = form.first_page();
+                }
                 form.offer_cars();
                 self.form = Some(form);
                 self.error.clear();

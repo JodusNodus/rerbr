@@ -497,7 +497,8 @@ impl Form {
     /// row runs like Random with that row (the chosen wear set after), and the Custom weather's wetness replaces its
     /// base's. A saved ghost brings its own weather, and the launch keeps the user's preset.
     fn selection_from(&self, rand: &mut CrtRand) -> Result<(catalog::Stage, Weather, Preset), String> {
-        let map = self.catalog.maps[self.map].number;
+        let map =
+            self.catalog.maps.get(self.map).map(|m| m.number).ok_or("no stage yet: add one on Library > Stages")?;
         if let Some((stage, weather)) = self.ghost_weather() {
             return Ok((stage, weather, self.options.weather));
         }
@@ -546,8 +547,10 @@ impl Form {
 
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
         match self.tyre {
-            TyreChoice::Auto => weather::tyre_kind(self.catalog.maps[self.map].surface(), weather.wetness)
-                .ok_or_else(|| "the map surface and wetness have no tyre mapping".into()),
+            TyreChoice::Auto => {
+                weather::tyre_kind(self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0), weather.wetness)
+                    .ok_or_else(|| "the map surface and wetness have no tyre mapping".into())
+            }
             TyreChoice::Fixed(id) if id <= 6 => Ok(id),
             TyreChoice::Fixed(id) => Err(format!("tyre {id}: expected 0 through 6")),
         }

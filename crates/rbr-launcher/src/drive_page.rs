@@ -85,7 +85,7 @@ impl Form {
 
     /// Whether what falls is snow: a snow stage's (the viewer's emitter, `Rain::chosen`).
     fn snowy(&self) -> bool {
-        self.catalog.maps[self.map].surface() == 2
+        self.catalog.maps.get(self.map).is_some_and(|m| m.surface() == 2)
     }
 
     /// For the screenshots: the Custom weather on the Rain look at the default time of day, and with `adjust` its controls open on an own mix.
@@ -293,7 +293,14 @@ impl Form {
 
     /// The summary of the drive: car and stage, then the stage's facts and the conditions.
     fn rally_summary(&self) -> Summary {
-        let map = &self.catalog.maps[self.map];
+        let Some(map) = self.catalog.maps.get(self.map) else {
+            return Summary {
+                title: "No stage yet".into(),
+                sub: String::new(),
+                problem: Some("no stage yet: add one on Library > Stages".into()),
+                hover: None,
+            };
+        };
         let car = self.car_browser.row(self.car).map(|r| r.title.clone());
         let title = match car {
             Some(car) => format!("{car} · {}", map.name()),
@@ -424,6 +431,10 @@ impl Form {
     /// into one row (the Circuit page).
     pub(crate) fn conditions_column(&mut self, ui: &mut Ui, own: &str, fold: bool) {
         kit::group_label(ui, "Conditions", None);
+        if self.catalog.maps.get(self.map).is_none() {
+            ui.colored_label(WARN, "No stage yet: add one on Library > Stages");
+            return;
+        }
         kit::panel(ui, |rows| {
             self.conditions_rows(rows, own);
             if fold {
@@ -705,7 +716,10 @@ impl Form {
 
     /// Drops the specific weather row when it is not the new stage's: the choice falls back to Good.
     pub(crate) fn validate_weather_row(&mut self) {
-        let map = &self.catalog.maps[self.map];
+        let Some(map) = self.catalog.maps.get(self.map) else {
+            self.weather_row = None;
+            return;
+        };
         let valid = self
             .weather_row
             .as_deref()
@@ -726,7 +740,9 @@ impl Form {
             return self.look().unwrap_or("custom").to_owned();
         }
         if let Some(section) = &self.weather_row {
-            let map = &self.catalog.maps[self.map];
+            let Some(map) = self.catalog.maps.get(self.map) else {
+                return weather::name(self.options.weather).to_owned();
+            };
             let season = map.season(&self.season);
             if let Some(k) = catalog::row_by_section(&season, map.number, section) {
                 return catalog::row_label(&season.rows[k]);
@@ -776,9 +792,12 @@ impl Form {
 
     /// The Ghost row: the best one and the saved ones of the map.
     fn ghost_row(&mut self, rows: &mut Rows) {
-        let map = self.catalog.maps[self.map].number;
+        let Some(entry) = self.catalog.maps.get(self.map) else {
+            return;
+        };
+        let map = entry.number;
         let records = self.records();
-        let map_season = self.catalog.maps[self.map].season(&self.season).into_owned();
+        let map_season = entry.season(&self.season).into_owned();
         // A saved ghost with the weather its words bring on this map's season (`Season::ghost_weather`).
         let ghost_label = |g: GhostChoice| match g {
             GhostChoice::Off => "Off".to_owned(),
