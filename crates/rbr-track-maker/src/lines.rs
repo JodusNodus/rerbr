@@ -29,6 +29,18 @@ const DROP: f64 = 0.3;
 const OFFSET: f64 = 0.7;
 /// An insulator's radius and height (m), on the cross-arm under each outer wire.
 const INSULATOR: (f64, f64) = (0.035, 0.14);
+/// A medium-voltage cross-arm: one horizontal galvanised steel bar, this long, of this square section, centred
+/// across the line's direction this far below the pole top (the video's T arms on the concrete poles).
+pub const MV_HALF: f64 = 0.9;
+pub const MV_WIDTH: f64 = 0.10;
+pub const MV_DROP: f64 = 0.35;
+/// Pin insulators on a medium-voltage pole: radius and height; the outer two stand on the arm this far in from
+/// its ends, the third on the pole top (a triangle layout, the wires from their tips).
+pub const MV_INSULATOR: (f64, f64) = (0.08, 0.22);
+pub const MV_INSET: f64 = 0.1;
+/// Galvanised steel of the medium-voltage arms and pale grey-brown porcelain of their insulators (flat colours).
+pub const MV_STEEL: [f32; 4] = [0.46, 0.47, 0.48, 1.];
+pub const PORCELAIN: [f32; 4] = [0.55, 0.50, 0.45, 1.];
 
 /// The drawn faces by material (pole, steel, wire) and the collision faces.
 #[derive(Default)]
@@ -37,6 +49,9 @@ pub struct Drawn {
     /// Concrete poles: a quarter of them, grey and stouter.
     pub concrete: Vec<Triangle>,
     pub steel: Vec<Triangle>,
+    /// Medium-voltage cross-arms ([`MV_STEEL`]) and their pin insulators ([`PORCELAIN`]).
+    pub mv_steel: Vec<Triangle>,
+    pub porcelain: Vec<Triangle>,
     pub wire: Vec<Triangle>,
     pub collision: Vec<Triangle>,
     /// Wooden poles' shafts and cross-arms with UVs into the pole atlas ([`POLE_WOOD_UV`]), in place of `pole`
@@ -144,6 +159,44 @@ pub(crate) fn tube(
                 out.extend(quad(corners, uv, outward, material).into_iter().take(1));
             }
         }
+    }
+}
+
+/// A square-section bar from `a` to `b` of half width `w` (flats up and to the sides), as 12 faces.
+fn bar(out: &mut Vec<Triangle>, a: P, b: P, w: f64, material: Option<u32>) {
+    let axis = unit(sub(b, a));
+    let helper = if axis[2].abs() > 0.9 { [1., 0., 0.] } else { [0., 0., 1.] };
+    let across = unit(cross(helper, axis));
+    let up = cross(axis, across);
+    let corner = |e: P, su: f64, sv: f64| add(e, add(scale(up, su * w), scale(across, sv * w)));
+    let uv = [[0.; 2]; 4];
+    out.extend(quad(
+        [corner(a, 1., 1.), corner(a, 1., -1.), corner(a, -1., -1.), corner(a, -1., 1.)],
+        uv,
+        scale(axis, -1.),
+        material,
+    ));
+    out.extend(quad(
+        [corner(b, 1., 1.), corner(b, -1., 1.), corner(b, -1., -1.), corner(b, 1., -1.)],
+        uv,
+        axis,
+        material,
+    ));
+    for (s, outward) in [(1., up), (-1., scale(up, -1.))] {
+        out.extend(quad(
+            [corner(a, s, 1.), corner(b, s, 1.), corner(b, s, -1.), corner(a, s, -1.)],
+            uv,
+            outward,
+            material,
+        ));
+    }
+    for (s, outward) in [(1., across), (-1., scale(across, -1.))] {
+        out.extend(quad(
+            [corner(a, 1., s), corner(a, -1., s), corner(b, -1., s), corner(b, 1., s)],
+            uv,
+            outward,
+            material,
+        ));
     }
 }
 
@@ -275,12 +328,47 @@ pub fn build(
         let t = if tangent[i][0].hypot(tangent[i][1]) > 1e-6 { tangent[i] } else { [1., 0.] };
         let l = t[0].hypot(t[1]);
         let side = [-t[1] / l, t[0] / l, 0.];
-        let arm = [pole.e + lean_i[0] * (pole.height - DROP), pole.n + lean_i[1] * (pole.height - DROP), z + pole.height - DROP];
         // A low-voltage cable hangs from a clamp under the top: no cross-arm or insulators.
         if bundled(pole) {
             continue;
         }
-        if textured_poles && !concrete {
+        // A concrete medium-voltage pole carries a galvanised steel T arm with three porcelain pin insulators;
+        // a wooden pole keeps its wooden arm. The steel bar is centred on the shaft, so no struts.
+        if concrete {
+            let arm = [
+                pole.e + lean_i[0] * (pole.height - MV_DROP),
+                pole.n + lean_i[1] * (pole.height - MV_DROP),
+                z + pole.height - MV_DROP,
+            ];
+            bar(&mut out.mv_steel, sub(arm, scale(side, MV_HALF)), add(arm, scale(side, MV_HALF)), MV_WIDTH / 2., None);
+            for k in [-1., 1.] {
+                let base = add(arm, scale(side, k * (MV_HALF - MV_INSET)));
+                tube(
+                    &mut out.porcelain,
+                    base,
+                    add(base, [0., 0., MV_INSULATOR.1]),
+                    MV_INSULATOR.0,
+                    MV_INSULATOR.0,
+                    6,
+                    true,
+                    None,
+                );
+            }
+            let head = [pole.e + lean_i[0] * pole.height, pole.n + lean_i[1] * pole.height, z + pole.height];
+            tube(
+                &mut out.porcelain,
+                head,
+                add(head, [0., 0., MV_INSULATOR.1]),
+                MV_INSULATOR.0,
+                MV_INSULATOR.0,
+                6,
+                true,
+                None,
+            );
+            continue;
+        }
+        let arm = [pole.e + lean_i[0] * (pole.height - DROP), pole.n + lean_i[1] * (pole.height - DROP), z + pole.height - DROP];
+        if textured_poles {
             tube_uv(
                 &mut out.pole_uv,
                 sub(arm, scale(side, OFFSET + 0.2)),
@@ -310,6 +398,8 @@ pub fn build(
         let head = [pole.e + lean_i[0] * pole.height, pole.n + lean_i[1] * pole.height, z + pole.height];
         tube(&mut out.steel, head, add(head, [0., 0., INSULATOR.1]), INSULATOR.0, INSULATOR.0 * 0.6, 6, true, None);
     }
+    // Which poles are medium voltage (concrete, three wires): their wires hang from the pin insulators' tips.
+    let mv: Vec<bool> = poles.iter().map(|(p, _)| is_concrete(p) && !bundled(p)).collect();
     let attach = |i: usize, k: usize| {
         let t = tangent[i];
         let l = t[0].hypot(t[1]);
@@ -318,6 +408,14 @@ pub fn build(
         let p = top(i);
         if bundled(&poles[i].0) {
             return add(sub(p, [0., 0., BUNDLE_AT.0]), scale(side, BUNDLE_AT.1));
+        }
+        if mv[i] {
+            let tip = MV_INSULATOR.1;
+            return match k {
+                0 => add(p, [0., 0., tip]),
+                1 => add(sub(p, [0., 0., MV_DROP - tip]), scale(side, MV_HALF - MV_INSET)),
+                _ => sub(sub(p, [0., 0., MV_DROP - tip]), scale(side, MV_HALF - MV_INSET)),
+            };
         }
         match k {
             0 => add(p, [0., 0., INSULATOR.1]),
@@ -481,6 +579,55 @@ mod tests {
         // A pole on the road drops its spans with it.
         let drawn = build(&wired, &flat, &|e, _| if e < 40. { 0. } else { 5. }, &reach, 113, false);
         assert!(drawn.wire.is_empty());
+    }
+
+    #[test]
+    fn concrete_medium_voltage_poles_carry_a_steel_t_arm_and_three_wires() {
+        // A concrete pole with three wires (medium voltage): a square shaft, a square-section steel T arm with
+        // a porcelain pin insulator at each end (0.1 m in) and one on the head, three wires a span from their tips.
+        let mut set = set();
+        for p in &mut set.poles {
+            (p.concrete, p.bundle) = (Some(true), Some(false));
+        }
+        let drawn = build(&set, &flat, &|_, _| 5., &|_, _| 50., 113, false);
+        // Four square shafts of 8 faces; no wood or plain steel; a 12-face square bar and three insulators
+        // (6 sides capped: 24 faces each) a pole; three wires of four tubes of six faces a span.
+        assert_eq!((drawn.concrete.len(), drawn.pole.len(), drawn.pole_uv.len(), drawn.steel.len()), (4 * 8, 0, 0, 0));
+        assert_eq!((drawn.mv_steel.len(), drawn.porcelain.len()), (4 * 12, 4 * 3 * 24));
+        assert_eq!(drawn.wire.len(), 3 * 3 * 4 * 6);
+        // Textured builds draw the same flat steel arm (only wooden shafts and arms take the pole atlas).
+        let tex = build(&set, &flat, &|_, _| 5., &|_, _| 50., 113, true);
+        assert!((tex.pole_uv.is_empty(), tex.mv_steel.len()) == (true, drawn.mv_steel.len()));
+        // The outer wires hang 0.8 m out at the arm's height plus the insulator, the middle one on the head.
+        let tops: Vec<f64> = drawn.wire.iter().flat_map(|t| t.pos).map(|p| p[2]).filter(|&z| z > 107.).collect();
+        assert!(!tops.is_empty() && tops.iter().all(|&z| z <= 108.3), "{tops:?}");
+    }
+
+    #[test]
+    fn a_square_bar_has_flats_up_and_to_the_sides() {
+        let mut out = Vec::new();
+        bar(&mut out, [0., 0., 0.], [2., 0., 0.], 0.05, None);
+        assert_eq!(out.len(), 12);
+        // The six faces look the right ways: two triangles each along the bar and square across it.
+        let mut normals: Vec<[f64; 3]> = out.iter().map(|t| t.normal[0].map(f64::from)).collect();
+        normals.sort_by(|a, b| a.partial_cmp(b).expect("normal"));
+        let dirs = [[1., 0., 0.], [-1., 0., 0.], [0., 1., 0.], [0., -1., 0.], [0., 0., 1.], [0., 0., -1.]];
+        for d in dirs {
+            let n = normals.iter().filter(|n| d[0] * n[0] + d[1] * n[1] + d[2] * n[2] > 0.99).count();
+            assert_eq!(n, 2, "{normals:?}");
+        }
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+        let mut zs = Vec::new();
+        for t in &out {
+            for p in t.pos {
+                xs.push(p[0]);
+                ys.push(p[1]);
+                zs.push(p[2]);
+            }
+        }
+        let span = |v: &[f64]| v.iter().fold(0f64, |a, &b| a.max(b)) - v.iter().fold(f64::MAX, |a, &b| a.min(b));
+        assert!((span(&xs) - 2.).abs() < 1e-9 && (span(&ys) - 0.1).abs() < 1e-9 && (span(&zs) - 0.1).abs() < 1e-9);
     }
 
     #[test]

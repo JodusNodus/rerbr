@@ -3206,6 +3206,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("pole", UTILITY_POLE_COLOUR, &o.pole[..], 1),
             ("cpole", CONCRETE_POLE_COLOUR, &o.concrete[..], 1),
             ("steel", STEEL_COLOUR, &o.steel[..], 1),
+            ("msteel", lines::MV_STEEL, &o.mv_steel[..], 1),
+            ("porc", lines::PORCELAIN, &o.porcelain[..], 1),
             ("wire", WIRE_COLOUR, &o.wire[..], 0),
         ];
         drawn_triangles += write_flat(
@@ -3224,7 +3226,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             input.poles.map_or(0, |s| s.poles.len()),
             input.poles.map_or(0, |s| s.pylons.len()),
             input.poles.map_or(0, |s| s.wires.len()),
-            o.pole.len() + o.concrete.len() + o.steel.len() + o.wire.len(),
+            o.pole.len() + o.concrete.len() + o.steel.len() + o.mv_steel.len() + o.porcelain.len() + o.wire.len(),
             o.collision.len()
         ));
     }

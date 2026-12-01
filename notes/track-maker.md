@@ -683,6 +683,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   36 medium-voltage (32 near OSM ways, 4 carried P03), 306 low-voltage). The old file's span overrides carry to P03 (OSM maps no line
   there; the video shows three wires along the road, s1300/s1500/s1600) with its 118-142 m spans; the line's continuation past s1500
   and the s5684-5970 run's interleaved low-voltage poles stay per the generator's rules (reported, not verified).
+  Poles-mv: a concrete pole's cross-arm is galvanised steel (`lines.rs`: the video's MV arms at 4114-4314, 4440-4600 and
+  P03 1300-1600 are steel with three insulators; the old arm read as wood). Chevron's right-hand MV line 4066-4600 runs
+  joined in stage data (stored spans and 150 m allowances on both ends, the hook the generator already reads: PICC and OSM
+  nodes stand on both sides but OSM maps no way there and the gaps run 94-131 m, past the 90 m the generator spans;
+  no intermediate pole in PICC or the LiDAR at 4259-4390, the video shows the three wires crossing direct). P03's line
+  crosses right at 1600-1700 the same way (the two PICC poles there to MV, the bare one to 11 m; video-only, no OSM way).
 - Props (`--props osm|FILE`): OSM furniture within 40 m (`city_limit` boards with two dark name bars, give way, stop, benches);
   hand arrays `chevrons` `{s, turn}`, `signs` `{s, side, off, kind warning|diamond|round|rect, plate white|blue|yellow, symbol
   bend|bar|none, code?}`, `markers` `{from, to, side, spacing, off}`, `lamps`, `logs` `{len}`, `bales` `{count, layout
