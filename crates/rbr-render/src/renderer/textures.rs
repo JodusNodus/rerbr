@@ -307,9 +307,11 @@ pub(super) fn bind_group(
                 } else {
                     2.0
                 },
-                l.magic,
-                f32::from(u8::from(l.blend.is_some())),
-                l.blend.unwrap_or(0.0),
+                // `layered` in the shader: z 1 DiRT Rally's road blend (w its scale), 2 materials by height (w the band, y
+                // the diffuse's tint power in place of the magic).
+                l.height.map_or(l.magic, |h| h[1]),
+                if l.height.is_some() { 2.0 } else { f32::from(u8::from(l.blend.is_some())) },
+                l.height.map_or(l.blend.unwrap_or(0.0), |h| h[0]),
             ]
         }),
         layer_scale: layer_pairs(key.layers.map(|(l, _)| l.scale)),
