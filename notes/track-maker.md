@@ -572,6 +572,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Bare and half crowns grow a twig dome (`twighaze`: branchlets plus single-ribbon tufts at the dropped cards' places, drawn after the grade in
   a fixed mid grey-brown `TWIG_TONE`); bare atlases are halved. Colour (olive/yellow/orange 40/40/20) and the bare list are manifest data. Each extra
   entry or variant is its own atlas (about 4-8 MB): keep the lists short.
+- Lane hedges: a hedge row within `LANE_REACH` 8 m of the paved edge turns wild from 1.2 m (leaf-off LiDAR undershoots lane hedges), keeps a 1.8-3.2 m
+  body (1.6 x LiDAR) under small crowns every 6-11 m. Drawn only (collision and driveline identical, +0.1 % triangles). Masses the LiDAR does not hold at all
+  (3400 right, 6600 left) need `overgrown` stage entries, not a rule.
 ## Structures
 
 - Buildings (`--buildings`): OSM ways and single-outer relations within `--building-reach` (cached
