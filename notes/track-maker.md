@@ -75,6 +75,9 @@ candidate for a generator rule that detects it.
 - OSM (Overpass; kumi mirror when the main server gives 502; User-Agent `rerbr-track-maker`): 6 of ~309 public-road ways carry
   `width`, half lack `surface`; few barriers, no street lamps.
 - Leaf type not fetched: Copernicus HRL DLT 2018 / `FTY` needs a CDSE account (download 401, eodata S3 403).
+- Data years against the video (Nov 2024 onboard): LiDAR and MNT 2021-2022, flown leaf-off (lane hedges read 1.2-1.7 m where the
+  video's are 3-5 m); PICC mostly surveyed 2015-2017 (`DATE_LEVE` 2015/2016/2023 on 17 % of features, `DATE_MODIF` bulk 2021);
+  ortho summer 2023; OSM current. Where they disagree with the video, the video wins (stage data).
 
 ## Stage folder and commands
 
