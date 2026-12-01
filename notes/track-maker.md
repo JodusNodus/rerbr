@@ -330,9 +330,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Grass002 @L50/@L48 (Grass005 read flat lime), plough Ground051@L50, yard Gravel032@L70, leaf_litter ScatteredLeaves009@L30,
   rock_schist Rock036@L32, bank_soil Ground023@L28 (Ground047 read red). A pack symlinking `props-index.json` resolves models from
   the linked library (`propmodel::Index::open` canonicalises).
-- Woods' banks: the video's are dark olive moss and ivy with fine dense texture, ours were smooth red-brown soil. A moss `bank_soil` (Moss003, tile 1.5 m)
-  with an olive grade ([0.46 0.38 0.40], same luma as L28; ungraded it is lime) gives the texture and the hue (pack data, no code); Ground042/Ground072
-  as `bank_soil` change little. Under the verge look the woods' litter starts at 0.3-1.6 m from the edge (`VERGE_LITTER_LOOK`) instead of 0.8-2.5 m.
+- Woods' banks: the video's are orange-brown leaf litter with fine texture and scrub, moss and ivy mostly on the rock cuttings; ours were smooth
+  red-brown soil. `bank_soil` = Moss003 (tile 1.5 m) graded warm olive-brown ([0.56 0.325 0.39], luma of L28) gives the texture and keeps the brightness;
+  the bank paint's moss patches green it where steep and shaded. Grade [0.46 0.38 0.40] reads all-moss green, [0.66 0.31 0.36] rust; Ground042/072 change
+  little. Under the verge look the woods' litter starts at 0.3-1.6 m from the edge (`VERGE_LITTER_LOOK`) instead of 0.8-2.5 m.
 - Woods (ground materials): under crown coverage over 0.5 at `WOODS_REACH` 6.5 m the litter layer takes over (instead of
   `bank::GROW`), verge cards keep the olive (`shade`, `sshade` models) and GPU grass only comes in past `VERGE_GRASS`.
 - Woods verge: litter ramps from 0 at `VERGE_LITTER` 0.8 m to 1 at 2.5 m outside the paved edge (`Along::clearance`); beside trees
