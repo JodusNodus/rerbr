@@ -110,11 +110,6 @@ pub(super) fn read_bytes(path: &Path) -> Result<Vec<u8>, Error> {
     fs::read(path).map_err(|source| Error::Io { path: path.to_owned(), source })
 }
 
-pub(super) fn read_text(data: &Data, dos_path: &str) -> Result<String, Error> {
-    let path = resolve(data, dos_path)?;
-    Ok(String::from_utf8_lossy(&read_bytes(&path)?).into_owned())
-}
-
 pub(super) fn read_ini(data: &Data, dos_path: &str) -> Result<Vec<Section>, Error> {
     let path = resolve(data, dos_path)?;
     let text = String::from_utf8_lossy(&read_bytes(&path)?).into_owned();

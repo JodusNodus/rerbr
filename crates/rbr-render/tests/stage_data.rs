@@ -149,7 +149,7 @@ fn fallbacks_reach_only_maps_the_season_table_keeps_dry() {
         eprintln!("skipping: RBR_PATCH not set (the season table is in the exe)");
         return;
     }
-    let season = Season::load(&data).expect("the season table");
+    let season = Season::load();
     let mut falling_back = BTreeSet::new();
     for name in stage_names(&maps) {
         let map: u32 =
@@ -184,7 +184,7 @@ fn launcher_weathers_read_their_own_texture_folders() {
         eprintln!("skipping: RBR_PATCH not set (the season table is in the exe)");
         return;
     }
-    let season = Season::load(&data).expect("the season table");
+    let season = Season::load();
     let map_numbers: BTreeSet<u32> = stage_names(&maps)
         .iter()
         .filter_map(|name| name.strip_prefix("track-")?.split_once('_')?.0.parse().ok())

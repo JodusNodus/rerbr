@@ -205,7 +205,7 @@ pub fn record(samples: &[Sample], clock: StepClock, end: Option<u32>, root: Vec3
 
 /// The `Cars.ini` cars: each one's index and folder.
 fn cars(data: &Data) -> Vec<(usize, String)> {
-    let text = data.resolve("Cars\\Cars.ini").and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
+    let text = data.read("Cars\\Cars.ini").unwrap_or_default();
     let entries = data.car_slots(rbr_formats::cars::parse(&String::from_utf8_lossy(&text)).unwrap_or_default());
     let folder = |file: &str| file.split(['\\', '/']).rev().nth(1).unwrap_or_default().to_owned();
     entries.iter().map(|e| (e.index, folder(&e.file_name))).collect()

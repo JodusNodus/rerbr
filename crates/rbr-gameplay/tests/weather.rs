@@ -49,7 +49,7 @@ fn every_retail_weather_selects_a_mat_table_of_its_stage() {
         eprintln!("RBR_DATA or RBR_PATCH unset; skipped");
         return;
     };
-    let season = Season::load(&data).expect("the season");
+    let season = Season::load();
     assert_eq!(season.rows.len(), weather::SEASON_ROWS);
     let maps = retail_maps(&data);
     let (mut checked, mut stops, mut loaded) = (0, vec![], vec![]);
@@ -90,7 +90,7 @@ fn every_quick_race_stage_has_a_good_and_a_bad_weather() {
         eprintln!("RBR_DATA or RBR_PATCH unset; skipped");
         return;
     };
-    let season = Season::load(&data).expect("the season");
+    let season = Season::load();
     // The rally maps (Arctic, British, Australia, Mont Blanc, Japan, USA).
     for map in [10..=15, 20..=25, 31..=36, 41..=46, 51..=56, 61..=66].into_iter().flatten() {
         for preset in [Preset::Good, Preset::Bad] {
@@ -110,7 +110,7 @@ fn every_retail_row_names_a_track_settings_section() {
         eprintln!("skipping: RBR_DATA and RBR_PATCH not set");
         return;
     };
-    let season = Season::load(&data).unwrap();
+    let season = Season::load();
     let text = std::fs::read(data.install().join("Maps/TrackSettings.ini")).unwrap();
     let sections = rbr_formats::ini::parse(&String::from_utf8_lossy(&text)).unwrap();
     let mut missing = vec![];

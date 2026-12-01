@@ -47,7 +47,7 @@ mod parts;
 mod shading;
 mod wheels;
 
-use files::{folder, read_bytes, read_ini, read_text, resolve, Textures};
+use files::{folder, read_bytes, read_ini, resolve, Textures};
 use meshes::{build_meshes, crack_overlays, in_draw_order};
 pub(crate) use parts::wheel_of;
 use parts::{brake_disc_of, detach_part, ghost_part_for, hinge_side, interior_part_for, part_for};
@@ -868,7 +868,8 @@ fn model_centre(mesh: &sgc::Mesh, transform: Mat4) -> Option<Vec3> {
 
 /// Car `name`'s `Cars/Cars.ini` entry (its folder, matched ignoring case), with `Data::with_car`'s car in its slot.
 fn entry(data: &Data, name: &str) -> Result<cars::CarEntry, Error> {
-    data.car_slots(cars::parse(&read_text(data, "Cars\\Cars.ini")?).map_err(Error::Cars)?)
+    let text = data.read("Cars\\Cars.ini").ok_or_else(|| Error::Missing("Cars\\Cars.ini".to_owned()))?;
+    data.car_slots(cars::parse(&String::from_utf8_lossy(&text)).map_err(Error::Cars)?)
         .into_iter()
         .find(|e| folder(&e.file_name).is_some_and(|f| f.eq_ignore_ascii_case(name)))
         .ok_or_else(|| Error::UnknownCar(name.to_owned()))

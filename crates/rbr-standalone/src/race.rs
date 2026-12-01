@@ -21,7 +21,7 @@ pub fn recorded_word(recording: &Path, k: usize) -> Option<u32> {
 
 /// The race's weather (`rbr_gameplay::weather`): the `--weather`, else the recording's `.auto` third word, else good;
 /// the draws from `--rand-seed`, then `--season-row` and `--wear`.
-pub fn race_weather(data: &Data, args: &Args, map: u32) -> Result<(Preset, Weather), String> {
+pub fn race_weather(args: &Args, map: u32) -> Result<(Preset, Weather), String> {
     let id = args.weather.or_else(|| args.recording.as_deref().and_then(|r| recorded_word(r, 2))).unwrap_or(0);
     let preset = Preset::from_id(id).ok_or(format!("weather {id}: 0 good, 1 random or 2 bad"))?;
     let season = match &args.rsf {
@@ -37,9 +37,9 @@ pub fn race_weather(data: &Data, args: &Args, map: u32) -> Result<(Preset, Weath
         None => match args.btb {
             Some(sky) => {
                 let [good, bad] = rbr_btb::stage::own_weather(&args.stage);
-                Season::of_btb(&Season::load(data)?, map, sky).with_own(map, good.as_deref(), bad.as_deref())
+                Season::of_btb(&Season::load(), map, sky).with_own(map, good.as_deref(), bad.as_deref())
             }
-            None => Season::load(data)?,
+            None => Season::load(),
         },
     };
     let drawn = match args.rand_seed {
@@ -108,7 +108,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         }
         None => (data, None),
     };
-    let (preset, weather) = race_weather(&data, args, stage.number)?;
+    let (preset, weather) = race_weather(args, stage.number)?;
     let (wear, wetness) = weather.mat_words();
     eprintln!(
         "weather: season row {:?}, {}, .mat {wear} {wetness}, wet meshes {}",

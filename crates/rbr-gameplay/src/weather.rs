@@ -26,7 +26,6 @@
 //! the tyres' wet grip is `CTyre::CScratch::BlendTable` (0x534e70) on the contact surfaces' `WaterFactor`, so the
 //! weather reaches it only through the `.mat` table's surfaces.
 
-use rbr_formats::data::Data;
 use rbr_formats::exe_data;
 
 pub use crate::crt::CrtRand;
@@ -138,15 +137,14 @@ impl Season {
         Season { rows, nice: list(nice), bad: list(bad), sky: None }
     }
 
-    /// The 1.02 exe's table (`exe_data`) and `Root/misc.rbz`'s lists.
-    pub fn load(data: &Data) -> Result<Season, String> {
-        let table = exe_data::bytes(SEASON_TABLE, SEASON_ROWS * ROW_BYTES).ok_or("no season table")?;
-        let text = |name: &str| -> Result<String, String> {
-            let bytes = data.member("Root/misc.rbz", name).ok_or(format!("misc.rbz/{name}: not found"))?;
-            Ok(String::from_utf8_lossy(&bytes).into_owned())
+    /// The 1.02 exe's table (`exe_data`) and the embedded good/bad lists: never read from disc
+    /// (identical across installs).
+    pub fn load() -> Season {
+        let table = exe_data::bytes(SEASON_TABLE, SEASON_ROWS * ROW_BYTES).expect("season table");
+        let lists = |name: &str| {
+            String::from_utf8_lossy(rbr_formats::embedded::file(name).expect("embedded base")).into_owned()
         };
-        let (nice, bad) = (text("Misc/nice_w.ini")?, text("Misc/bad_w.ini")?);
-        Ok(Season::parse(&table, &nice, &bad))
+        Season::parse(&table, &lists("Misc/nice_w.ini"), &lists("Misc/bad_w.ini"))
     }
 
     /// A BTB stage's season (ours): every row of retail map `sky` under the stage's own `number`, so its weathers are
@@ -667,5 +665,16 @@ mod tests {
         assert_eq!(tyre_kind(0, 3), None);
         assert_eq!(tyre_kind(1, 3), None);
         assert_eq!(tyre_kind(3, 0), None);
+    }
+
+    /// The embedded good/bad lists (`RBR_DATA`): what the season reads is equal to the retail members.
+    #[test]
+    fn embedded_weather_lists_match_retail() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let retail =
+            |name: &str| String::from_utf8_lossy(&data.member("Root/misc.rbz", name).expect("retail")).into_owned();
+        let table = exe_data::bytes(SEASON_TABLE, SEASON_ROWS * ROW_BYTES).expect("season table");
+        let parsed = Season::parse(&table, &retail("Misc/nice_w.ini"), &retail("Misc/bad_w.ini"));
+        assert_eq!((parsed.nice, parsed.bad), (Season::load().nice, Season::load().bad));
     }
 }

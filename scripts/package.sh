@@ -29,8 +29,7 @@ macos() {
     local macos=$app/Contents/MacOS resources=$app/Contents/Resources
     rm -rf "$app"
     mkdir -p "$macos" "$resources"
-    # Our own fallback files, beside the executable's platform spot (`Data::locate_base`).
-    cp -R "$root/base" "$resources/base"
+    # The base layer is compiled into the binaries (`rbr_formats::embedded`); nothing to copy.
     for bin in "${bins[@]}"; do
         cp "$target/play/$bin" "$macos/"
         # Only the system's libraries.
@@ -117,8 +116,7 @@ linux() {
     local appdir=$dist/ReRBR.AppDir
     rm -rf "$appdir"
     mkdir -p "$appdir/usr/bin" "$appdir/usr/lib" "$appdir/usr/share/rerbr"
-    # Our own fallback files, beside the executable's platform spot (`Data::locate_base`).
-    cp -R "$root/base" "$appdir/usr/share/rerbr/base"
+    # The base layer is compiled into the binaries (`rbr_formats::embedded`); nothing to copy.
     for bin in "${bins[@]}"; do
         cp "$target/play/$bin" "$appdir/usr/bin/"
     done
@@ -170,8 +168,7 @@ windows() {
     local folder=$dist/ReRBR zip=ReRBR-$version-windows-x86_64.zip
     rm -rf "$folder" "$dist/$zip"
     mkdir -p "$folder"
-    # Our own fallback files, beside the executables (`Data::locate_base`).
-    cp -R "$root/base" "$folder/base"
+    # The base layer is compiled into the binaries (`rbr_formats::embedded`); nothing to copy.
     for bin in "${bins[@]}"; do
         cp "$target/play/$bin.exe" "$folder/"
     done
