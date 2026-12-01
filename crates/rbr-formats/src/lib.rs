@@ -91,6 +91,7 @@ pub mod mat;
 pub mod ngp;
 pub mod pacenote;
 pub mod pe;
+pub mod prime_lsp;
 pub mod pss;
 pub mod rbrhud;
 pub mod rbz;
