@@ -132,6 +132,53 @@ fn a_click_with_the_tree_tool_plants_the_pending_tree() {
 }
 
 #[test]
+fn models_and_new_trees_stand_on_the_shared_footing() {
+    let (mut editor, _, lens) = editor("footing");
+    let now = Instant::now();
+    frame_at(&mut editor, &lens, SIZE / 2.0, now);
+    // The library is empty in tests: the missing id stands a one-metre box on the flat floor (2.0).
+    editor.doc.add_prop(Prop {
+        e: 748_000.0,
+        n: 621_000.0,
+        yaw: 0.0,
+        kind: Kind::Model { id: "nobody/nothing".into(), scale: 1.0 },
+    });
+    let foot = editor.anchor(Item::Prop(0)).unwrap();
+    assert!((foot.y - 1.95).abs() < 1e-3, "{}", foot.y);
+    editor.doc.add_tree_add(TreeAdd {
+        e: 748_000.0,
+        n: 621_000.0,
+        kind: TreeKind::Broadleaf,
+        species: None,
+        height: None,
+        crown: None,
+    });
+    let foot = editor.anchor(Item::TreeAdd(0)).unwrap();
+    assert!((foot.y - 1.95).abs() < 1e-3, "{}", foot.y);
+}
+
+#[test]
+fn a_browser_drop_places_the_model_or_tree_under_the_cursor() {
+    let (mut editor, _, lens) = editor("drop");
+    let now = Instant::now();
+    frame_at(&mut editor, &lens, SIZE / 2.0, now);
+    assert!(editor.hover.is_some());
+    assert!(editor.drop_payload("model:polyhaven/park_bench_01"));
+    assert_eq!(editor.tool, Tool::Prop);
+    assert_eq!(editor.library.chosen.as_deref(), Some("polyhaven/park_bench_01"));
+    assert_eq!(editor.selected, vec![Item::Prop(0)]);
+    assert!(editor.drop_payload("tree:Conifer:spruce"));
+    assert_eq!(editor.tool, Tool::Tree);
+    assert_eq!(editor.selected, vec![Item::TreeAdd(0)]);
+    let tree = &editor.doc.edits.tree_adds[0];
+    assert_eq!((tree.kind, tree.species.as_deref()), (TreeKind::Conifer, Some("spruce")));
+    // No ground under the cursor (or over a panel) drops nothing.
+    editor.hover = None;
+    assert!(!editor.drop_payload("model:polyhaven/park_bench_01"));
+    assert!(!editor.drop_payload("bogus"));
+}
+
+#[test]
 fn q_and_e_turn_the_pending_prop_and_the_selected_one() {
     let (mut editor, _, lens) = editor("turn");
     editor.tool = Tool::Prop;
@@ -472,7 +519,8 @@ fn a_dragged_prop_stays_on_the_ground_because_no_height_is_stored() {
     editor.left_button(false);
     let moved = editor.anchor(Item::Prop(0)).unwrap();
     assert_ne!((moved.x, moved.z), (at.x, at.z));
-    assert!((moved.y - 2.0).abs() < 1e-3, "{moved}");
+    // The listed model stands on its footing: the flat floor less the shared 5 cm sink.
+    assert!((moved.y - 1.95).abs() < 1e-3, "{moved}");
 }
 
 #[test]

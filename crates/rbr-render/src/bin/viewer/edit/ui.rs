@@ -251,6 +251,15 @@ impl Editor {
                 }
             }
         }
+        // A browser drag released over the viewport places its model or tree where the cursor's ground is.
+        if ctx.input(|i| i.pointer.any_released())
+            && !self.over_panel()
+            && egui::DragAndDrop::has_payload_of_type::<String>(ctx)
+        {
+            if let Some(payload) = egui::DragAndDrop::take_payload::<String>(ctx) {
+                self.drop_payload(&payload);
+            }
+        }
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::unique("edit overlay")));
         self.overlay(&painter);
     }
@@ -712,25 +721,28 @@ impl Editor {
 
     /// The library palette: filter, search, the list, the scale and the chosen model's licence.
     fn model_options(&mut self, ui: &mut egui::Ui) {
-        let library = &mut self.library;
-        if let Some(error) = &library.error {
-            ui.colored_label(REMOVE, error);
-        } else if library.path.is_none() {
-            ui.label("No library: start the viewer with --props-index FILE.");
-        } else if library.index.models.is_empty() {
-            ui.label("The index lists no models.");
+        {
+            let library = &mut self.library;
+            if let Some(error) = &library.error {
+                ui.colored_label(REMOVE, error);
+            } else if library.path.is_none() {
+                ui.label("No library: start the viewer with --props-index FILE.");
+            } else if library.index.models.is_empty() {
+                ui.label("The index lists no models.");
+            }
+            let categories: Vec<String> = library.categories().into_iter().map(str::to_owned).collect();
+            egui::ComboBox::from_label("category")
+                .selected_text(if library.category.is_empty() { "all" } else { library.category.as_str() })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut library.category, String::new(), "all");
+                    for c in categories {
+                        ui.selectable_value(&mut library.category, c.clone(), c);
+                    }
+                });
+            ui.add(egui::TextEdit::singleline(&mut library.search).hint_text("search name or id"));
         }
-        let categories: Vec<String> = library.categories().into_iter().map(str::to_owned).collect();
-        egui::ComboBox::from_label("category")
-            .selected_text(if library.category.is_empty() { "all" } else { library.category.as_str() })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut library.category, String::new(), "all");
-                for c in categories {
-                    ui.selectable_value(&mut library.category, c.clone(), c);
-                }
-            });
-        ui.add(egui::TextEdit::singleline(&mut library.search).hint_text("search name or id"));
-        let rows: Vec<(String, String)> = library
+        let rows: Vec<(String, String)> = self
+            .library
             .matching()
             .into_iter()
             .map(|m| {
@@ -738,21 +750,33 @@ impl Editor {
                 (m.id.clone(), format!("{}  {}  {w:.1}x{d:.1}x{h:.1} m", m.name, m.category))
             })
             .collect();
-        egui::ScrollArea::vertical().id_salt("library list").max_height(150.0).show_rows(
+        // One row a model: its cached thumbnail (or a placeholder), its name and size; dragging the row
+        // into the viewport places it, clicking only chooses it for the next click.
+        egui::ScrollArea::vertical().id_salt("library list").max_height(220.0).show_rows(
             ui,
-            18.0,
+            68.0,
             rows.len(),
             |ui, range| {
                 for (id, text) in &rows[range] {
-                    let on = library.chosen.as_deref() == Some(id);
-                    if ui.selectable_label(on, text).clicked() {
-                        library.chosen = Some(id.clone());
-                    }
+                    ui.dnd_drag_source(egui::Id::new(("library", id)), format!("model:{id}"), |ui| {
+                        ui.horizontal(|ui| {
+                            match self.thumb_texture(ui.ctx(), id) {
+                                Some(handle) => {
+                                    ui.image((handle.id(), egui::vec2(64.0, 64.0)));
+                                }
+                                None => _ = ui.add_sized([64.0, 64.0], egui::Label::new("no thumb")),
+                            }
+                            let on = self.library.chosen.as_deref() == Some(id);
+                            if ui.selectable_label(on, text).clicked() {
+                                self.library.chosen = Some(id.clone());
+                            }
+                        });
+                    });
                 }
             },
         );
-        ui.add(egui::Slider::new(&mut library.scale, 0.5..=2.0).text("scale"));
-        match library.chosen_model() {
+        ui.add(egui::Slider::new(&mut self.library.scale, 0.5..=2.0).text("scale"));
+        match self.library.chosen_model() {
             Some(m) => {
                 ui.label(egui::RichText::new(format!("{}\n{}", m.licence, m.credit)).size(9.0));
             }

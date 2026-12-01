@@ -168,6 +168,8 @@ pub struct Editor {
     map_tex: Option<egui::TextureHandle>,
     /// The cache key the map texture holds (the upload follows the image).
     map_uploaded: Option<String>,
+    /// The props-library thumbnails on the GPU by model id (`None` where the cache file is missing).
+    thumbs: HashMap<String, Option<egui::TextureHandle>>,
     /// Whether a map pan drag holds the pointer, and the last press for a double-click.
     pan_hold: bool,
     last_press: Option<(Instant, Vec2)>,
@@ -342,6 +344,7 @@ impl Editor {
             map_cache: None,
             map_tex: None,
             map_uploaded: None,
+            thumbs: HashMap::new(),
             pan_hold: false,
             last_press: None,
             selected: Vec::new(),
@@ -1602,11 +1605,101 @@ impl Editor {
         found.unwrap_or(hint - 1.5)
     }
 
-    /// The viewer-world point of an item's marker (on its ground).
+    /// The ground height (viewer y) under (e, n) right now, without the cache (the footing probes five points).
+    fn ground_at(&self, e: f64, n: f64) -> Option<f32> {
+        let probe = self.probe.as_ref()?;
+        let hint = self.view.map_or(0.0, |v| v.eye.y);
+        let (x, z) = self.frame.local(e, n);
+        geo::ground(probe, x, z, hint)
+    }
+
+    /// Where a model of `size` at (e, n) stands (viewer y): the shared seating rule, or the single probe
+    /// where the ground is missing under a corner.
+    fn footing_y(&mut self, size: [f64; 3], e: f64, n: f64, yaw: f64, scale: f64) -> f32 {
+        let ground = |e: f64, n: f64| self.ground_at(e, n).map(f64::from);
+        rbr_stage_edits::seating::footing(size, e, n, yaw, scale, &ground)
+            .map_or_else(|| self.ground_y(e, n), |z| z as f32)
+    }
+
+    /// The viewer-world point of an item's marker: models and new trees sit on their footing (what the bake
+    /// gives them), everything else on the single probe.
     fn anchor(&mut self, item: Item) -> Option<Vec3> {
         let (e, n) = self.doc.position(item)?;
         let (x, z) = self.frame.local(e, n);
-        Some(Vec3::new(x, self.ground_y(e, n), z))
+        let y = match item {
+            Item::Prop(i) => match self.doc.edits.props.get(i) {
+                Some(p) => match &p.kind {
+                    Kind::Model { id, scale } => {
+                        let (size, _) = self.library.size_of(id, *scale);
+                        self.footing_y(size, e, n, p.yaw, *scale)
+                    }
+                    _ => self.ground_y(e, n),
+                },
+                None => self.ground_y(e, n),
+            },
+            Item::TreeAdd(i) => match self.doc.edits.tree_adds.get(i) {
+                Some(t) => {
+                    let (h, c) = t.size();
+                    self.footing_y([2.0 * c, 2.0 * c, h], e, n, 0.0, 1.0)
+                }
+                None => self.ground_y(e, n),
+            },
+            _ => self.ground_y(e, n),
+        };
+        Some(Vec3::new(x, y, z))
+    }
+
+    /// The props-library thumbnail of model `id` on the GPU, loading and caching it (missing files cache as none).
+    pub fn thumb_texture(&mut self, ctx: &egui::Context, id: &str) -> Option<egui::TextureHandle> {
+        if let Some(hit) = self.thumbs.get(id) {
+            return hit.clone();
+        }
+        let handle = self.library.path.as_deref().and_then(|index| {
+            let file = std::fs::File::open(library::thumb_path(index, id)).ok()?;
+            let mut reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().ok()?;
+            let info = reader.info();
+            if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+                return None;
+            }
+            let (w, h) = (info.width as usize, info.height as usize);
+            let mut bytes = vec![0u8; w * h * 4];
+            reader.next_frame(&mut bytes).ok()?;
+            Some(ctx.load_texture(
+                format!("thumb {id}"),
+                egui::ColorImage::from_rgba_unmultiplied([w, h], &bytes),
+                egui::TextureOptions::LINEAR,
+            ))
+        });
+        self.thumbs.insert(id.to_owned(), handle.clone());
+        handle
+    }
+
+    /// Places a browser drag payload where the cursor's ground is: `model:<id>` chooses the model and places
+    /// it, `tree:<kind>:<species>` plants it. False with no ground under the cursor or over a panel.
+    pub fn drop_payload(&mut self, payload: &str) -> bool {
+        if self.hover.is_none() || self.over_panel() {
+            return false;
+        }
+        if let Some(id) = payload.strip_prefix("model:") {
+            self.library.chosen = Some(id.to_owned());
+            self.tool = Tool::Prop;
+            self.kind = Kind::Model { id: id.to_owned(), scale: self.library.scale };
+            self.place_prop();
+            return true;
+        }
+        if let Some(rest) = payload.strip_prefix("tree:") {
+            let mut parts = rest.splitn(2, ':');
+            self.tree_kind = match parts.next().unwrap_or("") {
+                "Conifer" => TreeKind::Conifer,
+                "Shrub" => TreeKind::Shrub,
+                _ => TreeKind::Broadleaf,
+            };
+            self.tree_species = parts.next().unwrap_or("").to_owned();
+            self.tool = Tool::Tree;
+            self.place_tree();
+            return true;
+        }
+        false
     }
 
     /// The overlay point of the map position (e, n) on its ground, if on screen.

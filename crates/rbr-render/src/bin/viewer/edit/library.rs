@@ -24,6 +24,15 @@ pub struct TreeManifest {
     pub error: Option<String>,
 }
 
+/// The thumbnail of a props-library model, cached beside its index (`previews/<id>.png`, `/` as `__`).
+pub fn thumb_path(index_path: &Path, id: &str) -> PathBuf {
+    index_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("previews")
+        .join(format!("{}.png", id.replace('/', "__")))
+}
+
 /// The index, or why there is none, with the palette's filter and search.
 #[derive(Debug, Default)]
 pub struct Library {
