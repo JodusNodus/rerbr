@@ -396,7 +396,7 @@ impl App {
             Some(panel) => {
                 let aspect = running.screen_aspect.unwrap_or(width as f32 / height.max(1) as f32);
                 let max = running.gpu.adapter.limits().max_texture_dimension_2d;
-                let flat_size = rbr_render::curved::flat_size(&panel, aspect, fov, (width, height), max);
+                let flat_size = rbr_render::curved::flat_size(&panel, aspect, lens.fov, (width, height), max);
                 let format = running.config.format;
                 if running.curved.as_ref().is_none_or(|cache| !cache.fresh(flat_size, format)) {
                     running.curved =
@@ -409,7 +409,7 @@ impl App {
                 span.next("submit");
                 running.gpu.queue.submit([encoder.finish()]);
                 let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
-                let params = rbr_render::curved::Params::of(&panel, aspect, fov);
+                let params = rbr_render::curved::Params::of(&panel, aspect, lens.fov);
                 cache.warp().draw(&running.gpu.device, &running.gpu.queue, &mut encoder, &flat_view, &view, &params);
                 span.next("submit");
                 running.gpu.queue.submit([encoder.finish()]);

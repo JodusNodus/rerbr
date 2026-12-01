@@ -271,7 +271,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
                     let panel = *panel;
                     let aspect = args.screen_aspect.unwrap_or(size.0 as f32 / size.1 as f32);
                     let max = gpu.adapter.limits().max_texture_dimension_2d;
-                    let flat_size = rbr_render::curved::flat_size(&panel, aspect, fov, size, max);
+                    let flat_size = rbr_render::curved::flat_size(&panel, aspect, lens.fov, size, max);
                     let flat = renderer.offscreen_target(flat_size);
                     let flat_view = flat.create_view(&Default::default());
                     let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -282,7 +282,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
                     let target = renderer.offscreen_target(size);
                     let view = target.create_view(&Default::default());
                     let warp = rbr_render::curved::Warp::new(&gpu.device, format);
-                    let params = rbr_render::curved::Params::of(&panel, aspect, fov);
+                    let params = rbr_render::curved::Params::of(&panel, aspect, lens.fov);
                     let mut encoder = gpu.device.create_command_encoder(&Default::default());
                     warp.draw(&gpu.device, &gpu.queue, &mut encoder, &flat_view, &view, &params);
                     gpu.queue.submit([encoder.finish()]);
