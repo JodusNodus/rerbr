@@ -1691,7 +1691,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     side_of(s, &t.points)
                         .map(|side| (s, side, t.kind == crate::tracks::Kind::Gravel))
                 }))
-                .map(|(s, side, gravel)| look::Mouth { arc: s, side, gravel })
+                .map(|(s, side, gravel)| look::Mouth { arc: s, side, gravel, cover: None })
                 .collect();
             mouths.sort_by(|a, b| a.arc.total_cmp(&b.arc));
             // One apron per mouth: neighbours within 3 m share one's dirt, gravel winning over mud.
@@ -1746,6 +1746,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             leafy: &leafy,
             cover: &cover,
             wear: look.map_or(0., |(l, _)| l.surface.wear),
+            hand: look.map_or_else(Vec::new, |(l, _)| {
+                l.sections
+                    .iter()
+                    .filter_map(|s| {
+                        let id = match s.grip? {
+                            look::GripKind::Clean => road_id,
+                            look::GripKind::Edge => crate::grip::EDGE,
+                            look::GripKind::Damp => crate::grip::DAMP,
+                            look::GripKind::Dirty => crate::grip::DIRTY,
+                        };
+                        Some((to_arc(s.from), to_arc(s.to), id))
+                    })
+                    .collect()
+            }),
         };
         let mut tally = std::collections::BTreeMap::<u32, (usize, f64)>::new();
         for t in ground.iter_mut().chain(road.iter_mut()) {
@@ -1828,7 +1842,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
     }
     let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
-    let aprons = if mouths.is_empty() { Vec::new() } else { look::dirt(&mouths, &road_line, &shift_line, &grid) };
+    // The side roads' and tracks' aprons and the sections' hand-set dirt (which the grip does not see).
+    let drawn_mouths: Vec<look::Mouth> = mouths
+        .iter()
+        .cloned()
+        .chain(look.map_or_else(Vec::new, |(l, _)| l.hand_dirt(&to_arc, road_line.length())))
+        .collect();
+    let aprons = if drawn_mouths.is_empty() { Vec::new() } else { look::dirt(&drawn_mouths, &road_line, &shift_line, &grid) };
     // Damp patches darkening the road under trees and in hollows (drawn only, under the paint).
     let damps = match look {
         Some((l, _)) if !l.damp.is_empty() => look::damp(l, &to_arc, &road_line, &shift_line, &grid),
@@ -2455,7 +2475,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
                 let tune = road::Tune { variant: wear, store: f64::from(stored), ..tune };
                 slot.insert(bank.put(
-                    road::texture_long_tuned(dir, target.map(|c| c * stored), litter as f32, edged, &tune)?,
+                    road::texture_long_tuned(
+                        dir,
+                        std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]),
+                        litter as f32,
+                        edged,
+                        &tune,
+                    )?,
                     "dds",
                 )?);
             }
@@ -2507,8 +2533,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let mouth_strength = l.mouths;
         for (k, (mouth, _)) in aprons.iter().enumerate() {
             let seed = (mouth.arc * 2.).round() as u64 * 7919 + k as u64 * 131;
-            let texture =
-                bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?;
+            let texture = match mouth.cover {
+                Some((kind, strength)) => bank.put(crate::roaddirt::texture(kind, mouth.side, strength, seed % 3), "dds")?,
+                None => bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?,
+            };
             let route = mouth.arc + route_from - input.start + from;
             let name = format!("tm\\d{k}");
             let gain = look::Look::values(l.variant(route)).0 as f32;

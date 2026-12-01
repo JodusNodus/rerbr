@@ -23,6 +23,7 @@ pub mod authoring;
 mod shoulder;
 pub mod labels;
 mod hedgeleaf;
+mod roaddirt;
 mod hedgebox;
 pub mod fartrees;
 pub mod landclass;
