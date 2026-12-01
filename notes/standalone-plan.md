@@ -23,9 +23,9 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | | Work | State |
 | --- | --- | --- |
 | 1 | Audit: `RBR_DATA_TRACE`, inventory, bypass list | done |
-| 2 | Base layer: `base/`, `Data::member`, bypasses routed, packaging | done |
+| 2 | Base layer: `base/`, `Data::member`, bypasses routed, packaging | done (compiled in since 3b: no run-time folder, `RERBR_BASE`/`locate_base` gone) |
 | 3a | Disc-less run: optional files skipped when absent, shader-file check removed, `prime.lsp` table, field-level list of what remains | done |
-| 3b | Generated tables: `Cars.ini`, `nice_w`/`bad_w.ini`, `track_w.ini`, `times.ini`, `track-41_M.fnc`/`.ini`, `ai.ini`/`aidrv.ini`, `bstrings.eng`; `TrackSettings.ini` map 41 sky and `PS_*`/`particletextures.ini` only until 6b/6e retire them | next |
+| 3b | Generated tables: `Cars.ini`, `nice_w`/`bad_w.ini`, `track_w.ini`, `times.ini`, `track-41_M.fnc`/`.ini`, `ai.ini`/`aidrv.ini`, `bstrings.eng`; `TrackSettings.ini` map 41 sky and `PS_*`/`particletextures.ini` only until 6b/6e retire them | done (3b): tables compiled in (`base/`, `gen-base-tables.py`, `Data::read`); `times.ini` stays tolerated, `PS_*`/`particletextures.ini` stay missing, `track-41_M.fnc` is an asset (not embedded) |
 | 4a | Engine sound synthesised from each car's data (cylinders, revs, turbo; `rbr-engine`): research and an offline prototype on 2-3 cars, compared by ear and spectrum with their FMOD banks, then the live mixer. Fixes the 37 RSF cars without a bank (14 installed here) | planned |
 | 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | planned |
 | 4c | The rest of `audio.dat` disc-less: wind, ambience, effects | planned |
