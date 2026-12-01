@@ -35,7 +35,7 @@ use objects::Objects;
 use rbr_formats::data::Data;
 use rbr_render::camera::{FreeFly, Lens};
 use rbr_render::stage_probe::StageProbe;
-use rbr_stage_edits::{polygon_contains, Class, CoverKind, Edits, Ground, Kind, Prop, Remove};
+use rbr_stage_edits::{polygon_contains, Class, CoverKind, Edits, Ground, Kind, Prop, Remove, TreeAdd, TreeKind};
 use state::{position_of, Doc, Item, TURN};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -61,6 +61,7 @@ pub enum Tool {
     Patch,
     Cover,
     Trim,
+    Tree,
 }
 
 /// What the middle mouse button is doing: plain MMB orbits around the pivot, Shift+MMB pans,
@@ -190,6 +191,11 @@ pub struct Editor {
     trim_max: f64,
     trim_min: Option<f64>,
     trim_trimmed: bool,
+    /// The kind, species and size of the next tree the Tree tool plants.
+    tree_kind: TreeKind,
+    tree_species: String,
+    tree_height: Option<f64>,
+    tree_crown: Option<f64>,
     /// The polygon being drawn, if any.
     draft: Option<Draft>,
     /// Whether a panel field changed last frame (a slider drag is one undo step).
@@ -350,6 +356,10 @@ impl Editor {
             trim_max: 1.5,
             trim_min: None,
             trim_trimmed: false,
+            tree_kind: TreeKind::default(),
+            tree_species: String::new(),
+            tree_height: None,
+            tree_crown: None,
             draft: None,
             field_active: false,
             ground: HashMap::new(),
@@ -541,6 +551,7 @@ impl Editor {
             Tool::Prop => self.place_prop(),
             Tool::Disc => self.place_disc(),
             Tool::Patch | Tool::Cover | Tool::Trim => self.draw_click(at),
+            Tool::Tree => self.place_tree(),
         }
     }
 
@@ -614,6 +625,22 @@ impl Editor {
         };
         self.yaw_offset = 0.0;
         self.selected = vec![self.doc.add_prop(prop)];
+    }
+
+    /// Plants the pending tree where the cursor's ground is (map and 3D alike): the kind, species and size the
+    /// Tree tool holds (empty species and `None` sizes mean the kind's defaults).
+    fn place_tree(&mut self) {
+        let Some(hit) = self.hover else { return };
+        let (e, n) = self.frame.map_of(hit);
+        let species = (!self.tree_species.trim().is_empty()).then(|| self.tree_species.trim().to_owned());
+        self.selected = vec![self.doc.add_tree_add(TreeAdd {
+            e,
+            n,
+            kind: self.tree_kind,
+            species,
+            height: self.tree_height,
+            crown: self.tree_crown,
+        })];
     }
 
     fn place_disc(&mut self) {

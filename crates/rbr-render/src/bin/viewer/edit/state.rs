@@ -152,6 +152,13 @@ impl Doc {
         Item::Remove(self.edits.remove.len() - 1)
     }
 
+    /// Plants a tree; its item.
+    pub fn add_tree_add(&mut self, tree: TreeAdd) -> Item {
+        self.checkpoint();
+        self.edits.tree_adds.push(tree);
+        Item::TreeAdd(self.edits.tree_adds.len() - 1)
+    }
+
     /// Places a ground patch; its item.
     pub fn add_patch(&mut self, polygon: Vec<[f64; 2]>, ground: Ground) -> Item {
         self.checkpoint();

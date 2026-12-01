@@ -325,14 +325,16 @@ impl Editor {
                 if ui.button("Trim (tool)").clicked() {
                     self.set_tool(Tool::Trim);
                 }
+                if ui.button("Tree (tool)").clicked() {
+                    self.set_tool(Tool::Tree);
+                }
                 ui.separator();
-                // Drawn line and polygon kinds arrive in M2; the Add menu already lists them.
+                // Drawn line and polygon kinds arrive later; the Add menu already lists them.
                 for (label, hint) in [
-                    ("Hedge", "a line kind: M2"),
-                    ("Wall", "a line kind: M2"),
-                    ("Fence", "a line kind: M2"),
-                    ("Building", "M2"),
-                    ("Tree", "M2"),
+                    ("Hedge", "a line kind"),
+                    ("Wall", "a line kind"),
+                    ("Fence", "a line kind"),
+                    ("Building", "a drawn kind"),
                 ] {
                     ui.add_enabled(false, egui::Button::new(format!("{label} ({hint})")));
                 }
@@ -347,6 +349,7 @@ impl Editor {
                     Tool::Patch => "Patch",
                     Tool::Cover => "Cover",
                     Tool::Trim => "Trim",
+                    Tool::Tree => "Plant tree",
                 },
                 self.selected.len()
             ));
@@ -368,6 +371,7 @@ impl Editor {
                 (Tool::Patch, "Patch", "Patch: click corners, Enter finishes"),
                 (Tool::Cover, "Cover", "Cover: click corners, Enter finishes"),
                 (Tool::Trim, "Trim", "Trim: click corners, Enter finishes"),
+                (Tool::Tree, "Tree", "Plant tree: click plants"),
             ] {
                 if ui.selectable_label(self.tool == tool, label).on_hover_text(hint).clicked() {
                     self.set_tool(tool);
@@ -426,6 +430,7 @@ impl Editor {
         match self.tool {
             Tool::Select => "select: click, Shift+click, B/drag box, A all, G/R/S, X del, H hide",
             Tool::Prop => "place prop: click places, Q/E turns 15 deg",
+            Tool::Tree => "plant tree: click plants, panel sets kind and size",
             Tool::Disc => "remove disc: click places, panel sets radius and classes",
             Tool::Patch | Tool::Cover | Tool::Trim => "draw: click corners, first corner or Enter finishes",
         }
@@ -605,6 +610,7 @@ impl Editor {
                 }
                 ui.label("Click to place the disc.");
             }
+            Tool::Tree => self.tree_options(ui),
         }
         self.selection_fields(ui);
         ui.separator();
@@ -652,6 +658,7 @@ impl Editor {
                 }
                 ui.label("Click to place the disc.");
             }
+            Tool::Tree => self.tree_options(ui),
         }
         ui.separator();
         ui.horizontal(|ui| {
@@ -754,6 +761,21 @@ impl Editor {
     }
 
     /// The Patch, Cover and Trim tools' shared drawing help: the corners so far, Finish and Cancel.
+    /// The Tree tool's pending tree: the kind, the species text (empty for the kind's own trees) and the height
+    /// and crown (unset for the kind's defaults, as the build sizes them).
+    fn tree_options(&mut self, ui: &mut egui::Ui) {
+        pick(ui, "kind", &mut self.tree_kind, &[TreeKind::Conifer, TreeKind::Broadleaf, TreeKind::Shrub]);
+        ui.add(egui::TextEdit::singleline(&mut self.tree_species).hint_text("species (empty: kind's own)"));
+        let (h, c) = match self.tree_kind {
+            TreeKind::Conifer => (18.0, 2.5),
+            TreeKind::Broadleaf => (12.0, 4.0),
+            TreeKind::Shrub => (1.8, 0.9),
+        };
+        Self::opt_slider(ui, "height m", &mut self.tree_height, 0.2..=40.0, h);
+        Self::opt_slider(ui, "crown m", &mut self.tree_crown, 0.1..=15.0, c);
+        ui.label("Click the ground to plant.");
+    }
+
     fn draft_ui(&mut self, ui: &mut egui::Ui) {
         ui.label(
             "Click the ground for each corner; click the first corner or press Enter to finish (3 corners at least); Esc cancels.",
@@ -1334,6 +1356,10 @@ impl Editor {
                 let (e, n) = self.frame.map_of(hit);
                 let colour = REMOVE.gamma_multiply(0.6);
                 self.draw_disc(painter, (e, n), self.disc_radius, &self.disc_classes.clone(), colour);
+            }
+            Tool::Tree => {
+                let (e, n) = self.frame.map_of(hit);
+                self.draw_dot(painter, (e, n), Color32::from_white_alpha(120), "new tree");
             }
             Tool::Patch | Tool::Cover | Tool::Trim | Tool::Select => {}
         }

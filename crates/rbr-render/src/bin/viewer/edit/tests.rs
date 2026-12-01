@@ -110,6 +110,28 @@ fn a_click_places_a_prop_on_the_ground_under_the_cursor_facing_the_camera() {
 }
 
 #[test]
+fn a_click_with_the_tree_tool_plants_the_pending_tree() {
+    let (mut editor, _, lens) = editor("tree");
+    editor.tool = Tool::Tree;
+    editor.tree_kind = TreeKind::Broadleaf;
+    editor.tree_species = "oak".to_owned();
+    let now = Instant::now();
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    assert_eq!(editor.doc.edits.tree_adds.len(), 1);
+    let tree = &editor.doc.edits.tree_adds[0];
+    let hit = geo::pick(floor().as_ref(), lens.view_projection(SIZE.x / SIZE.y), Vec2::ZERO).unwrap();
+    assert!(
+        (tree.e - (748_000.0 + f64::from(hit.x))).abs() < 1e-6
+            && (tree.n - (621_000.0 + f64::from(hit.z))).abs() < 1e-6
+    );
+    assert_eq!(tree.kind, TreeKind::Broadleaf);
+    assert_eq!(tree.species.as_deref(), Some("oak"));
+    // Unset sizes mean the kind's defaults, as the build sizes them.
+    assert_eq!((tree.height, tree.crown), (None, None));
+    assert_eq!(editor.selected, vec![Item::TreeAdd(0)]);
+}
+
+#[test]
 fn q_and_e_turn_the_pending_prop_and_the_selected_one() {
     let (mut editor, _, lens) = editor("turn");
     editor.tool = Tool::Prop;
