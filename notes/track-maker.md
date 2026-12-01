@@ -827,3 +827,4 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Woods: the yellow mass (video 63 % yellow-hue foliage, ours 27 % by a crude metric), a denser sapling mid layer, a crown-masked
   pose-matched metric. Hedges: overgrown 2-4 m twiggy hedgerows (6.1-6.2 km), section seams, cap smear.
 - Not done: a whole-stage build with every current option, in-game frame times, the game's own lighting.
+- Snags and cream tufts (task 19): the `Bare oak (autumn)_70` entry (gravel_rally_tree_pack) in the bare role made the pale thick-limbed dead snags with a twig dome; dropped in a stage copy of the tree set (`own/tree-set-t14.json`). Verge straw tufts are tinted at the meadow's luma and 6 % (were cream plumes). The other bare entries still read as sparse grey crowns at 3700/8000: not fixed.
