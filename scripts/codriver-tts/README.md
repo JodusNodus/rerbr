@@ -1,4 +1,8 @@
-# TTS co-driver (phase 5b, research)
+# TTS co-driver (phase 5b)
+
+The built-in pack: `build_pack.py` renders `calls.tsv` (every call id the note sources use, with its phrase)
+in Kokoro's bm_daniel voice into `crates/rbr-sound/sounds/codriver/` (see its docstring). The rest of this
+folder is the research that chose it.
 
 Generator input + render script for one complete co-driver voice. Research
 only in this batch: nothing rendered here goes in git, and the built-in pack,
@@ -15,7 +19,7 @@ the launcher and the runtime are untouched.
 
 ## The vocabulary (712 clips)
 
-Ranked by `uses`. Counts come from `crates/rbr-sound/sounds/codriver/MAPPING.md`:
+Ranked by `uses`. Counts come from the SentientMattress pack's mapping notes (git history, `MAPPING.md`):
 the MyPacenotes census over 1038 note files (197849 notes) for note ids, plus
 the same census's modifier-flag counts (`flag` source: LONG 6984, DONTCUT+CUT
 4827, TIGHTENS+TIGHTENSBAD 3773, NARROWS 1633, WIDEOUT 750, MAYBE 681). The

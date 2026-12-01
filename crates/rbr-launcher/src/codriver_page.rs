@@ -570,7 +570,7 @@ impl Form {
         if !self.owned_voices.iter().any(|p| p.name == crate::codriver_packs::BUILTIN_PACK) {
             ui.add_space(4.0);
             if kit::link(ui, "Add the built-in co-driver")
-                .on_hover_text("SentientMattress's English calls (CC BY 4.0), shipped with the launcher")
+                .on_hover_text("English calls in Kokoro's Daniel voice (Apache-2.0), shipped with the launcher")
                 .clicked()
             {
                 self.codriver_status = crate::codriver_packs::builtin::install(&self.here()).err().map(Err);

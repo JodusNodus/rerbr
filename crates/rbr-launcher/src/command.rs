@@ -1865,7 +1865,7 @@ mod tests {
         assert!(installed.join("PaceNote.ini").is_file());
         let defaults = launch(&mut form);
         assert_eq!(value(&defaults, "--codriver-mod"), Some(installed.display().to_string()));
-        assert_eq!(value(&defaults, "--codriver-voice"), Some("sentient-mattress".to_owned()));
+        assert_eq!(value(&defaults, "--codriver-voice"), Some(crate::codriver_packs::builtin::VOICE.to_owned()));
         // The notes are picked by themselves: the set covering the most stages (LuppisV3 in an RSF install).
         let notes = form.resolve_notes(&["Tanner"]);
         assert_eq!(value(&defaults, "--pacenotes"), notes.map(|p| p.file.display().to_string()));

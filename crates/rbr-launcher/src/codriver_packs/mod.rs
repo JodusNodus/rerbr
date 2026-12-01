@@ -43,8 +43,8 @@ use crate::Form;
 /// The folders in the player's folder with the owned packs.
 pub const VOICES_DIR: &str = "codrivers";
 pub const NOTES_DIR: &str = "notes";
-/// The built-in co-driver pack's reserved name in `codriver_pack` and the pack lists: SentientMattress's CC BY
-/// pack, installed like a downloaded pack on first run ([`builtin`]).
+/// The built-in co-driver pack's reserved name in `codriver_pack` and the pack lists: Kokoro's bm_daniel voice,
+/// installed like a downloaded pack on first run ([`builtin`]).
 pub const BUILTIN_PACK: &str = "Built-in";
 /// The archive suffixes taken as downloads.
 pub(crate) const ZIP: &str = ".zip";
