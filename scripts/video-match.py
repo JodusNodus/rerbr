@@ -399,13 +399,14 @@ _road = None
 
 
 def road_edges():
-    """Stations of the PICC road fit: map point, right normal, left and right paved edge offsets (m)."""
+    """Stations of the PICC road fit: map point, left normal, and the paved edges' offsets along it (m; road-fit.csv's
+    offsets are left of travel positive, so lo is the right edge)."""
     global _road
     if _road is None:
         rows = np.genfromtxt(ROADFIT, delimiter=",", names=True)
         P = np.c_[rows["x"], rows["y"]]
         T = np.c_[rows["tx"], rows["ty"]]
-        N = np.c_[T[:, 1], -T[:, 0]]
+        N = np.c_[-T[:, 1], T[:, 0]]
         _road = (P, N, rows["fit_new_lo"], rows["fit_new_hi"])
     return _road
 
