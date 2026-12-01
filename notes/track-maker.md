@@ -699,6 +699,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   Alt+A none, Ctrl+I invert; G/R/S modal transforms with X/Y/Z locks, typed values, Ctrl snap, LMB/Enter confirm,
   Esc cancel; X/Delete deletes through a confirm, Shift+D duplicates and grabs, H/Alt+H hides, Ctrl+Z / Ctrl+Shift+Z
   (and Ctrl+Y) undo/redo. Q/E still turn 15°, Ctrl+D copies, Ctrl+S saves, M maps, Tab folds.
+- Asset browser (M2): kind `library model` opens the catalogue (`--props-index FILE`): category combo, a search box, 64 px
+  thumbnail rows (drag into the stage or pick-to-place; missing-file ids draw as placeholders), the licence, position, yaw,
+  model and scale. Thumbnails are headless Blender Cycles PNGs (`scripts/track-maker/prop-thumbs.py`, 160 px, 28/36 of
+  mat7); the stage tree set comes from `--tree-set FILE`. Socket `edit` has a `tool` op (tool, and `model` to set the
+  palette). Headless UI shots rebuild thumbnails per shot (`clear_thumbs`: handles belong to one egui context).
 - Review (`viewer STAGE/track-1_M --review FILE`, `viewer/review/`, presentation only): walk the driveline (1.2 m up, points s±8,
   2° down; Up/Down 5 m, Shift 50, PgUp/PgDn 250, F free fly), pin comments with a 1280x720 shot. File `{"version": 1, "comments":
   [{id, created, stage, build, s, camera, fov, point, ray, text, status open|fixed|wontfix|question, screenshot, after?,
