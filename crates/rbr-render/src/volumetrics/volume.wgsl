@@ -240,19 +240,19 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let world = v.eye.xyz + ray * depth;
     let col = min(id.x / max(nx / TILE_X, 1u), TILE_X - 1u);
     let row = min(id.y / max(ny / TILE_Y, 1u), TILE_Y - 1u);
+    // The medium's extinction per metre: the height fog's air and the dust in it.
+    let air = fog_density(world);
     let dust = dust_at(world, row * TILE_X + col);
-    let extinction = fog_density(world) + dust;
-    // The sun's in-scatter (the lobe over the mist's, as `height_fog_light`): the air's and the dust's, the dust's
-    // tinted by the road's colour.
+    let extinction = air + dust;
+    // The in-scatter per metre (the lobe over the mist's, as `height_fog_light`): the sun through its shadows and
+    // the sky's ambient over the air, tinted by the road's colour over the dust, and the lamps over the whole.
     let mu = dot(ray, -v.sun.xyz);
     let sun_phase = phase(mu, SUN_G);
     let seen = select(0.0, sun_seen(world), v.sun.w > 0.0);
     let air_sun = v.sun_colour.rgb * (v.sun.w * seen * sun_phase);
     let sky = v.ambient.rgb;
-    var scatter = air_sun + sky;
-    var dust_scatter = (air_sun * v.dust_colour.rgb + sky * v.dust_colour.rgb);
-    scatter = mix(scatter, dust_scatter, clamp(dust / max(extinction, 1e-6), 0.0, 1.0));
-    scatter += lamp_light(world, ray);
+    var scatter = (air_sun + sky) * air + (air_sun + sky) * v.dust_colour.rgb * dust;
+    scatter += lamp_light(world, ray) * extinction;
     // The history, reprojected: the froxel's world point through last frame's view, at its slices.
     var lit = vec4<f32>(scatter, extinction);
     if (v.slice.y > 0.5) {
@@ -274,30 +274,6 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(lit_map, id, lit);
 }
 
-@group(0) @binding(0) var<uniform> i_v: VolumeUniform;
-@group(0) @binding(1) var lit_in: texture_3d<f32>;
-@group(0) @binding(2) var linear: sampler;
-@group(0) @binding(3) var fog_map: texture_storage_2d<rgba16float, write>;
-
-// Integrates one froxel column front-to-back into in-scattering (rgb) and transmittance (a).
-@compute @workgroup_size(8, 8, 1)
-fn cs_integrate(@builtin(global_invocation_id) id: vec3<u32>) {
-    let nx = u32(i_v.grid.x);
-    let ny = u32(i_v.grid.y);
-    if (any(id.xy >= vec2<u32>(nx, ny))) {
-        return;
-    }
-    let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(f32(nx), f32(ny));
-    var scatter = vec3<f32>(0.0);
-    var transmittance = 1.0;
-    for (var s = 0u; s < VOLUME_SLICES; s++) {
-        let w = (f32(s) + 0.5) / f32(VOLUME_SLICES);
-        let froxel = textureSampleLevel(lit_in, linear, vec3<f32>(uv, w), 0.0);
-        let ds = slice_span(s);
-        let segment = exp(-froxel.a * ds);
-        let gain = select((1.0 - segment) / max(froxel.a, 1e-6), ds, froxel.a < 1e-4);
-        scatter += transmittance * froxel.rgb * gain;
-        transmittance *= segment;
-    }
-    textureStore(fog_map, id.xy, vec4<f32>(scatter, transmittance));
-}
+// The composite and the soft particles integrate these lit froxels front-to-back themselves, each to its own
+// pixel's depth (`volume_march` in `post.wgsl`, `volume_march` in `particles.wgsl`): one map serves every depth,
+// so there is no column-integrated map and no integrate pass.

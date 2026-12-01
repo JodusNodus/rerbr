@@ -66,8 +66,8 @@ const LAMP_OFFSET: f32 = 0.05;
 // that holds it runs slower even where no lamp is lit. Only the frames with a lamp lit take the pipelines with it.
 override LAMPS: bool = true;
 
-// Whether the soft particles sample the froxel volume at their depth (`VOLUMETRICS` as in `shader.wgsl`): with it the
-// effects bind the volume's lit froxels and integrated map. Without it the pipelines are built as before.
+// Whether the soft particles march the froxel volume to their depth (`VOLUMETRICS` as in `shader.wgsl`): with it
+// the effects bind the volume's lit froxels. Without it the pipelines are built as before.
 override VOLUMETRICS: bool = false;
 // The volume's range and depth (`volumetrics::grid`; `grid::the_range_matches_the_shader` holds the pairing with the
 // light pass's).
@@ -75,11 +75,10 @@ const VOLUME_NEAR: f32 = 0.5;
 const VOLUME_FAR: f32 = 800.0;
 const VOLUME_SLICES: u32 = 64u;
 
-// The froxel volume's textures: the lit froxels (rgb in-scattering, a extinction) and the integrated map (rgb
-// in-scattering, a transmittance), read by the soft particles with the volume's sampler.
+// The froxel volume's lit froxels (rgb in-scattering, a extinction), marched by the soft particles to their depth
+// with the volume's sampler.
 @group(1) @binding(4) var volume_lit: texture_3d<f32>;
-@group(1) @binding(5) var volume_fog: texture_2d<f32>;
-@group(1) @binding(6) var volume_sampler: sampler;
+@group(1) @binding(5) var volume_sampler: sampler;
 
 fn lamps_at(world: vec3<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);

@@ -75,19 +75,18 @@ impl Renderer {
             self.depth_view = depth_view(&self.device, size);
             // The temporal anti-aliasing upscales the frame drawn below the output's size into the post pass's scene.
             let scene = if self.taa.is_some() { output } else { size };
-            // The froxel volume's grid follows the render size: its integrated map with it.
-            if self.volumetrics.is_some() {
-                self.post.set_fog(Some(crate::volumetrics::grid::size(size)));
+            // The froxel volume's grid follows the render size; the post pass and the effects rebind its remade
+            // lit froxels with it.
+            if let Some(volume) = &mut self.volumetrics {
+                volume.bind(&self.device, size);
+                self.post.set_volume(Some(volume.lit().clone()));
             }
             self.post.resize(&self.device, scene, &self.depth_view);
             if let Some(shafts) = &mut self.light_shafts {
                 shafts.resize(&self.device, &self.post.scene, size, &self.depth_view);
             }
-            if let Some(volume) = &mut self.volumetrics {
-                volume.bind(&self.device, size, self.post.shafts());
-            }
             if let Some(effects) = &mut self.effects {
-                let volume = self.volumetrics.as_ref().map(|volume| (volume.lit().clone(), self.post.shafts().clone()));
+                let volume = self.volumetrics.as_ref().map(|volume| volume.lit().clone());
                 effects.resize(&self.device, &self.depth_view, volume);
             }
             self.particle_target = self.effects.as_ref().and_then(|effects| {
@@ -352,10 +351,12 @@ impl Renderer {
         let cabin_depths = if self.outside_view { [0.0; 2] } else { crate::post::cabin_depths(view_projection) };
         let mut conditions = crate::post::conditions(&self.atmosphere);
         let mut sunlit = crate::post::Sunlit::default();
-        // The volume's apply linearizes the frame's depth through the meter's inverse (`volume_at` in `post.wgsl`),
-        // day and night alike (the metering only reads it for the clouds' shadow, which stays off without the day).
+        // The volume's march measures the frame's depth from the meter's eye (`volume_depth` in `post.wgsl`), day
+        // and night alike (the metering only reads the inverse for the clouds' shadow, which stays off without
+        // the day).
         if self.volumetrics.is_some() {
             sunlit.inverse = view_projection.inverse();
+            sunlit.eye = camera::eye(view_projection);
         }
         // With the sky's tables the stage's light is physical, pre-exposed by theirs.
         if let Some(day) = self.day_light() {
@@ -369,6 +370,7 @@ impl Renderer {
                     inverse: view_projection.inverse(),
                     clouds: self.shadow_params.get(),
                     to_sun: -self.atmosphere.sun_direction,
+                    eye: camera::eye(view_projection),
                 };
             }
         }

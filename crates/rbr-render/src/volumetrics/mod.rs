@@ -39,15 +39,12 @@ pub(crate) const DUST_EXTINCTION: f32 = 0.08;
 /// brief asks; no terrain following yet, that is step 4).
 pub(crate) const WIND: [f32; 3] = [0.5, -0.05, 0.2];
 
-/// One frame's bind groups: the light pass writes one lit texture while reading the other as its history, and the
-/// integrate pass reads that one into the post pass's map.
-struct Set {
-    light: wgpu::BindGroup,
-    integrate: wgpu::BindGroup,
-}
-
-/// The camera-frustum-aligned fog volume: the lit froxels and their history ([`Volume::lit`]), integrated
-/// front-to-back into the post pass's map, which the composite applies ([`crate::post`]).
+/// One frame's bind group: the light pass writes one lit texture while reading the other as its history (there is
+/// no integrate pass: the composite and the soft particles integrate the lit froxels front-to-back themselves, each
+/// to its own pixel's depth, so one map serves every depth).
+///
+/// The camera-frustum-aligned fog volume: the lit froxels and their history ([`Volume::lit`]), which the composite
+/// and the soft particles integrate front-to-back each to its own pixel's depth ([`crate::post`], `particles.wgsl`).
 pub(crate) struct Volume {
     grid: (u32, u32),
     lit: [wgpu::TextureView; 2],
@@ -62,8 +59,7 @@ pub(crate) struct Volume {
     sampler: wgpu::Sampler,
     sun_sampler: wgpu::Sampler,
     light: wgpu::ComputePipeline,
-    integrate: wgpu::ComputePipeline,
-    sets: Option<[Set; 2]>,
+    sets: Option<[wgpu::BindGroup; 2]>,
     trail: DustTrail,
     dust_colour: [f32; 3],
     frame: u32,
@@ -74,7 +70,7 @@ pub(crate) struct Volume {
 impl Volume {
     /// The volume for frames of `size` (the frame's render size), reading the sun's `sun_map` (its cascades'
     /// layers, then the far layer's; the headlights' layer for the lamps) and the volumetric clouds' `cloud_map`.
-    /// [`Volume::bind`] binds the post pass's map before the first draw.
+    /// [`Volume::bind`] remakes the grid once the post pass exists, and again of every resize.
     pub(crate) fn new(
         device: &wgpu::Device,
         size: (u32, u32),
@@ -109,7 +105,6 @@ impl Volume {
         });
         let shader = crate::gpu_util::shader(device, "volumetrics", SHADER);
         let light = crate::gpu_util::compute_pipeline(device, "volumetric light", &shader, "cs_light");
-        let integrate = crate::gpu_util::compute_pipeline(device, "volumetric integrate", &shader, "cs_integrate");
         Volume {
             grid: grid::size(size),
             lit: [dummy_3d(device), dummy_3d(device)],
@@ -122,7 +117,6 @@ impl Volume {
             sampler,
             sun_sampler,
             light,
-            integrate,
             sets: None,
             trail: DustTrail::new(),
             dust_colour: crate::particles::wheel_spray::NEUTRAL_DUST,
@@ -132,13 +126,8 @@ impl Volume {
         }
     }
 
-    /// The grid's width and height in froxels.
-    pub(crate) fn grid(&self) -> (u32, u32) {
-        self.grid
-    }
-
-    /// The latest lit froxels (rgb in-scattering, a extinction) for the effects' bind group: the soft particles
-    /// sample them at their depth.
+    /// The latest lit froxels (rgb in-scattering, a extinction) for the composite's and the effects' bind groups:
+    /// they march them front-to-back each to its own pixel's depth.
     pub(crate) fn lit(&self) -> &wgpu::TextureView {
         &self.lit[self.read]
     }
@@ -158,15 +147,9 @@ impl Volume {
         self.previous = None;
     }
 
-    /// Binds the post pass's integrated map `fog` (which the integrate pass writes, `size` pixels wide and high).
-    /// Called once the post pass exists, and again of every resize.
-    pub(crate) fn bind(&mut self, device: &wgpu::Device, size: (u32, u32), fog: &wgpu::TextureView) {
-        self.resize(device, size, fog);
-    }
-
-    /// Remakes the grid for frames of `size` (the frame's render size), binding the integrated map `fog` as the
-    /// integrate pass's output.
-    fn resize(&mut self, device: &wgpu::Device, size: (u32, u32), fog: &wgpu::TextureView) {
+    /// Remakes the grid for frames of `size` (the frame's render size). Called once the post pass exists (so the
+    /// composite's group can take the lit view), and again of every resize.
+    pub(crate) fn bind(&mut self, device: &wgpu::Device, size: (u32, u32)) {
         self.grid = grid::size(size);
         let (nx, ny) = self.grid;
         let rgba = wgpu::TextureFormat::Rgba16Float;
@@ -186,10 +169,9 @@ impl Volume {
         };
         self.lit = [lit("volumetric fog"), lit("volumetric fog history")];
         self.read = 0;
-        // Set `k` writes `lit[k]` while reading `lit[1 - k]` as its history; the integrate pass reads `lit[k]`
-        // into the post pass's map.
+        // Set `k` writes `lit[k]` while reading `lit[1 - k]` as its history.
         let set = |k: usize| {
-            let light = bind_light(
+            bind_light(
                 device,
                 &self.light.get_bind_group_layout(0),
                 &self.uniform,
@@ -201,16 +183,7 @@ impl Volume {
                 &self.cloud_map,
                 &self.sun_map,
                 &self.sun_sampler,
-            );
-            let integrate = bind_integrate(
-                device,
-                &self.integrate.get_bind_group_layout(0),
-                &self.uniform,
-                &self.lit[k],
-                &self.sampler,
-                fog,
-            );
-            Set { light, integrate }
+            )
         };
         self.sets = Some([set(0), set(1)]);
         // The new textures hold no history yet.
@@ -218,8 +191,8 @@ impl Volume {
     }
 
     /// Draws the volume for the main view's `view_projection` (unjittered) at `time` seconds: ages and bins the dust
-    /// trail, lights the froxels into the lit texture and integrates them front-to-back into the post pass's map.
-    /// `params` carries the frame's light (the sun, the clouds' shadow, the height fog, the lamps).
+    /// trail and lights the froxels into the lit texture. `params` carries the frame's light (the sun, the clouds'
+    /// shadow, the height fog, the lamps).
     pub(crate) fn draw(
         &mut self,
         queue: &wgpu::Queue,
@@ -267,12 +240,9 @@ impl Volume {
             let mut pass = encoder
                 .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("volumetrics"), ..Default::default() });
             pass.set_pipeline(&self.light);
-            pass.set_bind_group(0, &sets[parity].light, &[]);
+            pass.set_bind_group(0, &sets[parity], &[]);
             let (x, y, z) = grid::dispatch(self.grid);
             pass.dispatch_workgroups(x, y, z);
-            pass.set_pipeline(&self.integrate);
-            pass.set_bind_group(0, &sets[parity].integrate, &[]);
-            pass.dispatch_workgroups(self.grid.0.div_ceil(8), self.grid.1.div_ceil(8), 1);
         }
         self.previous = Some((view_projection, eye));
         self.read = parity;
@@ -326,28 +296,6 @@ fn bind_light(
             wgpu::BindGroupEntry { binding: 6, resource: TextureView(clouds) },
             wgpu::BindGroupEntry { binding: 7, resource: TextureView(sun) },
             wgpu::BindGroupEntry { binding: 8, resource: Sampler(sun_sampler) },
-        ],
-    })
-}
-
-/// The integrate pass's bind group: the lit texture it reads and the post pass's map it writes.
-fn bind_integrate(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    uniform: &wgpu::Buffer,
-    lit: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
-    fog: &wgpu::TextureView,
-) -> wgpu::BindGroup {
-    use wgpu::BindingResource::{Sampler, TextureView};
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("volumetric integrate"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: TextureView(lit) },
-            wgpu::BindGroupEntry { binding: 2, resource: Sampler(sampler) },
-            wgpu::BindGroupEntry { binding: 3, resource: TextureView(fog) },
         ],
     })
 }

@@ -134,10 +134,13 @@ mod tests {
         assert_eq!(crate::shader_check::wgsl_const(super::super::SHADER, "VOLUME_SLICES"), SLICES as f64);
         // The storage holds every blob; the tiles only index the nearest few of each tile.
         assert!(super::super::TILES.0 * super::super::TILES.1 * super::super::TILE_BLOBS <= super::super::MAX_BLOBS);
-        // The soft particles march the same slices.
+        // The soft particles and the composite march the same slices.
         assert_eq!(crate::shader_check::wgsl_const(crate::effects::HEADER, "VOLUME_FAR"), FAR as f64);
         assert_eq!(crate::shader_check::wgsl_const(crate::effects::HEADER, "VOLUME_NEAR"), NEAR as f64);
         assert_eq!(crate::shader_check::wgsl_const(crate::effects::HEADER, "VOLUME_SLICES"), SLICES as f64);
+        assert_eq!(crate::shader_check::wgsl_const(crate::post::SHADER, "VOLUME_FAR"), FAR as f64);
+        assert_eq!(crate::shader_check::wgsl_const(crate::post::SHADER, "VOLUME_NEAR"), NEAR as f64);
+        assert_eq!(crate::shader_check::wgsl_const(crate::post::SHADER, "VOLUME_SLICES"), SLICES as f64);
         // The shader keeps the analytic fog past the same range.
         assert_eq!(crate::shader_check::wgsl_const(crate::renderer::SHADER, "VOLUME_FAR"), FAR as f64);
     }

@@ -41,6 +41,8 @@ struct Meter {
     inverse: mat4x4<f32>,
     clouds: vec4<f32>,
     to_sun: vec4<f32>,
+    // The view's eye in stage space (only read with `VOLUMETRICS`, for the march to the frame's depth).
+    eye: vec4<f32>,
 }
 
 @group(1) @binding(1) var<storage, read> exposure: Exposure;
@@ -75,6 +77,9 @@ override HDR: bool = false;
 @group(1) @binding(5) var<storage, read_write> meter_histogram: array<atomic<u32>, METER_SLOTS>;
 // The volumetric clouds' shadow map (`renderer::cloud_volume`), for the sunlit share of the view (`cs_histogram`).
 @group(1) @binding(6) var meter_clouds: texture_2d<f32>;
+// The froxel volume's lit froxels (`volumetrics`, ours), which the composite marches front-to-back to the frame's
+// depth here (`volume_march`); a 1x1x1 dummy without it, never read (`VOLUMETRICS` off).
+@group(1) @binding(7) var volume_lit: texture_3d<f32>;
 
 // The glare chain's levels (`post::LEVELS`); `fs_glare_up` sums them.
 const LEVELS: f32 = 6.0;
@@ -525,47 +530,57 @@ fn shafts_at(uv: vec2<f32>) -> vec3<f32> {
 }
 
 // The view distance of `uv` at reversed depth `depth`, through the meter's inverse view-projection
-// (`Sunlit::inverse`, the frame's unjittered view even without the day's light when the volume runs).
+// (`Sunlit::inverse`, the frame's unjittered view even without the day's light when the volume runs). Untouched by
+// the volume: the shafts' path keeps whatever it read before.
 fn linear_depth(uv: vec2<f32>, depth: f32) -> f32 {
     let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     let origin = meter.inverse * vec4<f32>(0.0, 0.0, 0.0, 1.0);
     return distance(clip.xyz / clip.w, origin.xyz / origin.w);
 }
 
-// The froxel volume's integrated map at `uv` (`VOLUMETRICS`): in-scattering and transmittance to the frame's depth
-// here, bilinearly upsampled from the grid and weighed by how near each texel's depth is to the frame's here, as
-// `shafts_at` weighs the shafts, so the fog stops at the edges of what stands in front of it. Sky pixels (reversed
-// depth 0) take none: the sky keeps its analytic mist all the way.
-fn volume_at(uv: vec2<f32>) -> vec4<f32> {
-    let size = vec2<i32>(textureDimensions(shafts_map));
-    let depth_size = vec2<i32>(textureDimensions(composite_depth));
-    let centre = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(depth_size)), vec2<i32>(0), depth_size - 1), 0);
-    if (centre <= 0.0) {
+// The view distance of `uv` at reversed depth `depth` from the meter's eye (`Sunlit::eye`): the volume's march
+// length. (Not `linear_depth`, whose origin the shafts' path keeps as it was.)
+fn volume_depth(uv: vec2<f32>, depth: f32) -> f32 {
+    let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    return distance(clip.xyz / clip.w, meter.eye.xyz);
+}
+
+// The froxel volume's range, slices and slice mapping (`volumetrics::grid`; `the_range_matches_the_shader` holds the
+// pairing, with `volume.wgsl`'s and the soft particles' copies).
+const VOLUME_NEAR: f32 = 0.5;
+const VOLUME_FAR: f32 = 800.0;
+const VOLUME_SLICES: u32 = 64u;
+
+// The volume's slice coordinate (a fraction of the slices) of a view distance `d`: the jittered middle the light
+// pass sampled, unjittered here (the jitter averages out in the history and is below the fog's frequency).
+fn volume_slice(d: f32) -> f32 {
+    let span = log(VOLUME_FAR / VOLUME_NEAR);
+    return clamp(log(max(d, VOLUME_NEAR) / VOLUME_NEAR) / span / f32(VOLUME_SLICES), 0.0, 1.0);
+}
+
+// The volume's in-scattering and transmittance to the frame's depth at `uv` (`VOLUMETRICS`): the lit froxels marched
+// front-to-back from the eye in 8 steps, trilinearly sampled (the froxels sit on the frame's own unjittered frustum,
+// so the ray through `uv` marches the slice coordinates straight). Sky pixels (reversed depth 0) take none: the sky
+// keeps its analytic mist all the way. The stage keeps the analytic fog past the range, so the march stops there.
+fn volume_march(uv: vec2<f32>) -> vec4<f32> {
+    let size = textureDimensions(composite_depth);
+    let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - 1), 0);
+    if (depth <= 0.0) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
-    let p = uv * vec2<f32>(size) - 0.5;
-    let base = vec2<i32>(floor(p));
-    let f = fract(p);
-    let near = vec2<i32>(0);
-    let far = size - 1;
-    let a = textureLoad(shafts_map, clamp(base, near, far), 0);
-    let b = textureLoad(shafts_map, clamp(base + vec2<i32>(1, 0), near, far), 0);
-    let c = textureLoad(shafts_map, clamp(base + vec2<i32>(0, 1), near, far), 0);
-    let d = textureLoad(shafts_map, clamp(base + vec2<i32>(1, 1), near, far), 0);
-    let here = linear_depth(uv, centre);
-    // Each tap's depth from the frame's depth at its texel, weighed by relative distance: the volume is smooth, so
-    // a soft gate (a tenth of the depth apart weighs a third) stops the halos without banding. A tap over sky
-    // (depth 0) unprojects far from here and weighs the floor: the sky takes no volume.
-    let depths = vec4<f32>(
-        linear_depth((vec2<f32>(base) + 0.5) / vec2<f32>(size), textureLoad(composite_depth, clamp(base * depth_size / size, near, depth_size - 1), 0)),
-        linear_depth((vec2<f32>(base + vec2<i32>(1, 0)) + 0.5) / vec2<f32>(size), textureLoad(composite_depth, clamp((base + vec2<i32>(1, 0)) * depth_size / size, near, depth_size - 1), 0)),
-        linear_depth((vec2<f32>(base + vec2<i32>(0, 1)) + 0.5) / vec2<f32>(size), textureLoad(composite_depth, clamp((base + vec2<i32>(0, 1)) * depth_size / size, near, depth_size - 1), 0)),
-        linear_depth((vec2<f32>(base + vec2<i32>(1, 1)) + 0.5) / vec2<f32>(size), textureLoad(composite_depth, clamp((base + vec2<i32>(1, 1)) * depth_size / size, near, depth_size - 1), 0)));
-    let off = abs(depths - vec4<f32>(here)) / max(vec4<f32>(here), vec4<f32>(1e-3));
-    var w = vec4<f32>((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-    w *= exp(-off * off * 100.0) + 1e-3;
-    let sum = a * w.x + b * w.y + c * w.z + d * w.w;
-    return vec4<f32>(sum.rgb, sum.a) / max(w.x + w.y + w.z + w.w, 1e-6);
+    let dist = min(volume_depth(uv, depth), VOLUME_FAR);
+    var scatter = vec3<f32>(0.0);
+    var transmittance = 1.0;
+    for (var k = 0; k < 8; k++) {
+        let d = dist * (f32(k) + 0.5) / 8.0;
+        let froxel = textureSampleLevel(volume_lit, linear_sampler, vec3<f32>(uv, volume_slice(d)), 0.0);
+        let ds = dist / 8.0;
+        let segment = exp(-froxel.a * ds);
+        let gain = select((1.0 - segment) / max(froxel.a, 1e-6), ds, froxel.a < 1e-4);
+        scatter += transmittance * froxel.rgb * gain;
+        transmittance *= segment;
+    }
+    return vec4<f32>(scatter, transmittance);
 }
 
 fn tone_map(c: vec3<f32>) -> vec3<f32> {
@@ -616,8 +631,8 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     var lit = scene * (1.0 - exposure.spread) + bloomed.rgb / exposure.value;
     if (VOLUMETRICS) {
         // The air's in-scattering and transmittance to the frame's depth here, in place of the height fog's near
-        // part and the shafts (the shader keeps the analytic fog past the volume's range).
-        let fog = volume_at(v.uv);
+        // part and the shafts (the stage keeps the analytic fog past the volume's range).
+        let fog = volume_march(v.uv);
         lit = lit * fog.a + fog.rgb;
     } else if (SHAFTS) {
         lit += shafts_at(v.uv);

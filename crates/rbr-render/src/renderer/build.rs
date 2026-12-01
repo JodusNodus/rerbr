@@ -608,26 +608,26 @@ impl Renderer {
         // maps; without them the addition stays off. Where it runs, it replaces the light shafts' pass.
         let mut volumetrics = (enhance.volumetrics && enhance.lighting)
             .then(|| crate::volumetrics::Volume::new(&device, depth_size, &sun_view, cloud_volume.shadow_map()));
+        if let Some(volume) = &mut volumetrics {
+            volume.bind(&device, depth_size);
+        }
         let post = Post::new(
             (&device, &queue),
             output_format,
             depth_size,
             (&depth_view, cloud_volume.shadow_map()),
             enhance.lighting && volumetrics.is_none(),
-            volumetrics.as_ref().map(|volume| volume.grid()),
+            volumetrics.as_ref().map(|volume| volume.lit().clone()),
             taa,
             enhance.debug_view.code(),
             stage.atmosphere.grade.as_deref(),
         );
-        if let Some(volume) = &mut volumetrics {
-            volume.bind(&device, depth_size, post.shafts());
-        }
         let light_shafts = (enhance.lighting && volumetrics.is_none()).then(|| {
             let clouds = cloud_volume.shadow_map();
             crate::light_shafts::LightShafts::new(&device, &post.scene, depth_size, &depth_view, &sun_view, clouds)
         });
         let effects = enhance.particles.then(|| {
-            let volume = volumetrics.as_ref().map(|volume| (volume.lit().clone(), post.shafts().clone()));
+            let volume = volumetrics.as_ref().map(|volume| volume.lit().clone());
             Effects::new(&device, format, &depth_view, &sun_view, volume)
         });
         let motion = taa.then(|| motion::Motion::new(&device, &shader, &shadow_layout, buffers.len()));

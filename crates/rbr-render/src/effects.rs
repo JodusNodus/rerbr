@@ -95,9 +95,8 @@ pub(crate) struct Effects {
     cabin: f32,
     /// The car's shape the in-car view draws no particles in, and the car body's model space to stage space.
     cabin_mask: Option<(CabinMask, Mat4)>,
-    /// The froxel volume's views the soft particles sample (its lit froxels and integrated map), or the dummies
-    /// without it.
-    volume: (wgpu::TextureView, wgpu::TextureView),
+    /// The froxel volume's lit froxels the soft particles march (or the dummy without it).
+    volume: wgpu::TextureView,
     /// The volume's sampler, and whether the soft particles sample it ([`crate::volumetrics`]).
     linear: wgpu::Sampler,
     volumetric: bool,
@@ -105,13 +104,13 @@ pub(crate) struct Effects {
 
 impl Effects {
     /// For colour targets of `format`, reading the `depth` and the sun's cascades `sun_map`; `volume` (the froxel
-    /// volume's lit froxels and integrated map) when the soft particles sample it ([`crate::volumetrics`]).
+    /// volume's lit froxels) when the soft particles march it ([`crate::volumetrics`]).
     pub(crate) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         depth: &wgpu::TextureView,
         sun_map: &wgpu::TextureView,
-        volume: Option<(wgpu::TextureView, wgpu::TextureView)>,
+        volume: Option<wgpu::TextureView>,
     ) -> Effects {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -138,11 +137,10 @@ impl Effects {
                     },
                 ),
                 entry(3, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
-                // The froxel volume (`volumetrics`; dummy views without it: the pipelines without `VOLUMETRICS`
-                // read none of them).
+                // The froxel volume (`volumetrics`; the dummy without it: the pipelines without `VOLUMETRICS`
+                // read none of it).
                 entry(4, sampled(wgpu::TextureViewDimension::D3)),
-                entry(5, sampled(wgpu::TextureViewDimension::D2)),
-                entry(6, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(5, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
         let buffer = |label| gpu_util::uniform_buffer(device, label, size_of::<Uniform>());
@@ -170,22 +168,19 @@ impl Effects {
                 })
                 .create_view(&Default::default())
         };
-        let dummy = (
-            dummy(wgpu::TextureDimension::D3, wgpu::TextureFormat::Rgba16Float),
-            dummy(wgpu::TextureDimension::D2, crate::post::SCENE_FORMAT),
-        );
+        let dummy = dummy(wgpu::TextureDimension::D3, wgpu::TextureFormat::Rgba16Float);
         let linear = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("effects volume"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        // The soft particles sample the volume's views (or the dummies without it).
-        let (views, volumetric) = match volume {
-            Some(views) => (views, true),
+        // The soft particles march the volume's lit froxels (or the dummy without it).
+        let (view, volumetric) = match volume {
+            Some(view) => (view, true),
             None => (dummy, false),
         };
-        let group = bind_group(device, &layout, &uniform, &sampler, &linear, depth, sun_map, &views.0, &views.1);
+        let group = bind_group(device, &layout, &uniform, &sampler, &linear, depth, sun_map, &view);
         let empty_layout = gpu_util::layout(device, "empty", &[]);
         let empty = gpu_util::bind_group(device, "empty", &empty_layout, &[]);
         let shader = gpu_util::shader(device, "rain", &rain_source());
@@ -286,7 +281,7 @@ impl Effects {
             sampler,
             linear,
             sun_map: sun_map.clone(),
-            volume: views,
+            volume: view,
             volumetric,
             group,
             empty,
@@ -303,33 +298,23 @@ impl Effects {
         }
     }
 
-    /// Rebinds the frame's depth after a resize, and the froxel volume's views the soft particles sample (or the
-    /// dummies without it).
+    /// Rebinds the frame's depth after a resize, and the froxel volume's lit froxels the soft particles march (or
+    /// the dummy without it).
     pub(crate) fn resize(
         &mut self,
         device: &wgpu::Device,
         depth: &wgpu::TextureView,
-        volume: Option<(wgpu::TextureView, wgpu::TextureView)>,
+        volume: Option<wgpu::TextureView>,
     ) {
-        if let Some(views) = volume {
-            self.volume = views;
+        if let Some(view) = volume {
+            self.volume = view;
         }
         self.group = self.bind(device, &self.uniform, depth);
     }
 
     /// The bind group of the main uniform `uniform` reading `depth`, for the passes that share the layout.
     fn bind(&self, device: &wgpu::Device, uniform: &wgpu::Buffer, depth: &wgpu::TextureView) -> wgpu::BindGroup {
-        bind_group(
-            device,
-            &self.layout,
-            uniform,
-            &self.sampler,
-            &self.linear,
-            depth,
-            &self.sun_map,
-            &self.volume.0,
-            &self.volume.1,
-        )
+        bind_group(device, &self.layout, uniform, &self.sampler, &self.linear, depth, &self.sun_map, &self.volume)
     }
 
     pub(crate) fn set_precipitation(&mut self, precipitation: Option<Precipitation>) {
@@ -531,17 +516,15 @@ fn bind_group(
     depth: &wgpu::TextureView,
     sun_map: &wgpu::TextureView,
     lit: &wgpu::TextureView,
-    fog: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     use wgpu::BindingResource::{Sampler, TextureView};
-    // The bindings in order, 0 to 6, as the layout lists them (`as_entire_binding` is already a resource).
+    // The bindings in order, 0 to 5, as the layout lists them (`as_entire_binding` is already a resource).
     let resources = [
         uniform.as_entire_binding(),
         TextureView(depth),
         TextureView(sun_map),
         Sampler(sampler),
         TextureView(lit),
-        TextureView(fog),
         Sampler(linear),
     ];
     gpu_util::bind_group(device, "effects", layout, &resources)
