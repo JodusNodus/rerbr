@@ -53,8 +53,8 @@ impl MudDetail {
         let read = |name: &str| {
             let path = dir.join(name);
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let (w, h, rgba) = rbr_btb::scene::decode_image(&bytes)
-                .ok_or_else(|| format!("{}: not an image", path.display()))?;
+            let (w, h, rgba) =
+                rbr_btb::scene::decode_image(&bytes).ok_or_else(|| format!("{}: not an image", path.display()))?;
             Ok::<_, String>(shrink(&rgba, w as usize, h as usize))
         };
         let (concrete, dry, aerial) = (read(CONCRETE)?, read(DRY)?, read(AERIAL)?);
@@ -113,8 +113,7 @@ impl MudDetail {
     fn luma_at(photo: &Photo, median: Option<&[f32]>, u: f64, v: f64) -> f32 {
         match median {
             Some(m) => {
-                let (x, y) =
-                    ((u * GRID as f64) as usize % GRID, (v * GRID as f64) as usize % GRID);
+                let (x, y) = ((u * GRID as f64) as usize % GRID, (v * GRID as f64) as usize % GRID);
                 m[y * GRID + x]
             }
             None => {
@@ -153,27 +152,25 @@ impl MudDetail {
                 let streak = ((f64::from(streak_luma) - f64::from(self.aerial_mean)) / 0.16).clamp(-1., 1.);
                 let film_a = (0.30 + 0.25 * smooth(0.25, 0.7, fmask)) * (1. + 0.20 * streak);
                 let tone = 1. + 0.10 * streak;
-                (r, g, b, a) = over(r, g, b, a, FILM[0] * tone, FILM[1] * tone, FILM[2] * tone, film_a as f64);
+                (r, g, b, a) = over([r, g, b, a], [FILM[0] * tone, FILM[1] * tone, FILM[2] * tone, film_a]);
                 // The clods: the concrete's dark lumps against their local median, densest in the middle strip
                 // and along both edges, sparse in the wheel tracks; more near a mouth.
                 let cu = (u * 2. + ox) % 1.;
                 let cv = (v * 2. + oy) % 1.;
                 let (_, cluma) = Self::sample_area(&self.concrete, cu, cv, 2);
-                let dark = (Self::luma_at(&self.concrete, Some(&self.concrete_median), cu, cv) - cluma)
-                    .clamp(0., 1.)
-                    * 8.;
+                let dark =
+                    (Self::luma_at(&self.concrete, Some(&self.concrete_median), cu, cv) - cluma).clamp(0., 1.) * 8.;
                 let e = u.min(1. - u);
-                let tracks = [0.30, 0.70]
-                    .map(|c| (-((u - c) / 0.09).powi(2)).exp())
-                    .iter()
-                    .fold(0f64, |x, &y| x.max(y));
+                let tracks =
+                    [0.30, 0.70].map(|c| (-((u - c) / 0.09).powi(2)).exp()).iter().fold(0f64, |x, &y| x.max(y));
                 let middle = (-((u - 0.5) / 0.20).powi(2)).exp();
                 let edge = 1. - smooth(0.02, 0.12, e);
                 let mut density = (0.15 + 0.85 * middle.max(edge) * (1. - 0.8 * tracks)).clamp(0., 1.);
-                let mut spill_band = 1. - smooth(0.05, 0.10, e + 0.05 * (noise(seed + 2, u * 9., v * 18., 9, 18) - 0.5));
+                let mut spill_band =
+                    1. - smooth(0.05, 0.10, e + 0.05 * (noise(seed + 2, u * 9., v * 18., 9, 18) - 0.5));
                 if mouth == 2 {
                     let d = if side > 0. { u } else { 1. - u };
-                    let fan = ((-d / 0.35).exp() * (-t * t / 0.6).exp()) as f64;
+                    let fan = (-d / 0.35).exp() * (-t * t / 0.6).exp();
                     density = (density * (0.6 + 0.8 * fan)).clamp(0., 1.);
                     spill_band = (spill_band * (0.5 + 1.5 * fan)).clamp(0., 1.);
                 } else if side > 1.5 {
@@ -181,7 +178,7 @@ impl MudDetail {
                 }
                 let threshold = 0.56 - 0.36 * density;
                 let clod_a = smooth(threshold - 0.08, threshold + 0.08, f64::from(dark));
-                (r, g, b, a) = over(r, g, b, a, CLOD[0], CLOD[1], CLOD[2], clod_a * 0.95);
+                (r, g, b, a) = over([r, g, b, a], [CLOD[0], CLOD[1], CLOD[2], clod_a * 0.95]);
                 // Soil spilling off the verge: the dry photo's own crumb and stones in a ragged edge band.
                 let spill_a = spill_band
                     * (0.30 + 0.40 * noise(seed + 3, u * 12., v * 24., 12, 24))
@@ -192,9 +189,9 @@ impl MudDetail {
                     let (s, _) = Self::sample_area(&self.dry, (u * 8. + ox) % 1., (v * 24. + oy) % 1., 1);
                     let s = [s[0] * 0.75, s[1] * 0.75, s[2] * 0.75];
                     (r, g, b, a) =
-                        over(r, g, b, a, f64::from(s[0]), f64::from(s[1]), f64::from(s[2]), spill_a.min(0.7));
+                        over([r, g, b, a], [f64::from(s[0]), f64::from(s[1]), f64::from(s[2]), spill_a.min(0.7)]);
                 }
-                let cover = (a as f64 * strength * along).clamp(0., 1.);
+                let cover = (a * strength * along).clamp(0., 1.);
                 // A floor under the wash: fully-clear texels would tip the material into an alpha-tested cutout.
                 let alpha = (0.04 + 0.96 * (cover * 1.3).clamp(0., 1.)).clamp(0., 1.);
                 // Keep the composited hue, rescaled to the covered alpha (over() kept premultiplied ratios).
@@ -210,13 +207,18 @@ impl MudDetail {
     }
 }
 
-/// `top` over `base` (all straight 0..1): the composited colour and alpha.
-fn over(br: f64, bg: f64, bb: f64, ba: f64, tr: f64, tg: f64, tb: f64, ta: f64) -> (f64, f64, f64, f64) {
-    let a = (ta + ba * (1. - ta)).clamp(0., 1.);
+/// `top` over `base` (straight RGBA 0..1): the composited colour and alpha.
+fn over(base: [f64; 4], top: [f64; 4]) -> (f64, f64, f64, f64) {
+    let a = (top[3] + base[3] * (1. - top[3])).clamp(0., 1.);
     if a <= 0. {
         return (0., 0., 0., 0.);
     }
-    ((tr * ta + br * ba * (1. - ta)) / a, (tg * ta + bg * ba * (1. - ta)) / a, (tb * ta + bb * ba * (1. - ta)) / a, a)
+    (
+        (top[0] * top[3] + base[0] * base[3] * (1. - top[3])) / a,
+        (top[1] * top[3] + base[1] * base[3] * (1. - top[3])) / a,
+        (top[2] * top[3] + base[2] * base[3] * (1. - top[3])) / a,
+        a,
+    )
 }
 
 /// Box-average an RGBA image onto the working grid.
@@ -299,11 +301,7 @@ mod tests {
     fn layers_composite_without_clear_or_opaque_flats() {
         let detail = test_detail();
         for (side, mouth) in [(0., false), (1., false), (2., false), (1., true)] {
-            let bytes = if mouth {
-                detail.mouth(side, 0.8, 3)
-            } else {
-                detail.hand(side, 0.8, 3)
-            };
+            let bytes = if mouth { detail.mouth(side, 0.8, 3) } else { detail.hand(side, 0.8, 3) };
             let (w, h, rgba) = rbr_btb_writer::textures::decode(&bytes).unwrap();
             assert_eq!((w, h), (96, 256));
             // The film covers most of the apron (partial alpha), the clod lump reads darker.
