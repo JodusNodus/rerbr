@@ -212,8 +212,13 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   straights and arcs free, so bends keep their radius); surveyed stations weigh 1, unsurveyed ones within 40 m of a survey
   nothing (bridged: junction mouths), deeper ones up to 0.1; then `limit_curvature`. Pieces: wiggle 1.44 -> 0.02 m rms at
   0.85-1.25 km, hairpin exit at 7.9 km on the road (was 3.1 m inside), 6.75-7.30 km 0.05 m; the line is 0.5 % shorter there.
-  The start and finish stay where the fit put them (its arcs `from - lo`, `to - lo` projected onto the new line): Chevron's
-  line went 13655 -> 13546 m and a finish at arc 13550 failed the build. Changes the driveline, road collision and pacenotes.
+  Changes the driveline, road collision and pacenotes.
+- Start and finish are route metres like the hand lists (`--from`/`--to` through `route_to_arc`); they were the line's arcs
+  `from - lo`, `to - lo`, which drift from the route where the line is longer or shorter (Chevron: the fit 13655 m, the
+  centred line 13546 m, the route 13608 m; the finish at arc 13550 sat 112 m before the route's 13.55 km). Chevron's finish is
+  the route's last metre, rally-maps' finish point (13.608 km): the onboard's chequered flag icon (1011 s) appears where the
+  road leaves the open field into the wood at the forest track's mouth with its round no-entry sign (OSM way 44028118 node 20,
+  tracks 153658417 and 1416913854). `bake/route-extended.geojson` (stage data) adds 153 m of that OSM way for the run-out.
 - Bridges: the terrain is bare earth, so a bridge is a dip. `bridge::find` raises dips over 2 m under a chord ≤ 30 m to the chord
   (width + 0.5 m, 1:1 sides); `bridge::refine` takes extent, height and width from class 10 (12+ returns a metre): 2.7 km deck 33
   m, 9.4 km 31 m (OSM ways 916773019, 342138355); ends rise at 3 %. `deck`: ground opened to the bare valley, slab 0.6 m, parapets
