@@ -200,6 +200,7 @@ pub struct Input<'a> {
     pub ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
     /// The bridges: `ground` holds each as a causeway (the collision), drawn instead as a slab with parapets over
     /// `bare`, the ground without them (the valley under the deck), which is also what trees stand on. Both or neither.
+    /// The two agree outside each bridge's `bounds` grown by `profile::reach(line)` (the ground is opened only inside).
     pub bridges: &'a [Bridge],
     pub bare: Option<&'a (dyn Fn(f64, f64) -> Option<f64> + Sync)>,
     /// Coarser terrain over a wider box for the vista, `None` for none.
@@ -2137,13 +2138,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .ground_class
         .filter(|_| detail.is_some() && input.ground_image.is_some())
         .map(|_| landclass::Strip::new(&verge::stations(&road_line, &shift_line)));
-    // Under a bridge the drawn ground is the valley, not the causeway the collision holds.
+    // Under a bridge the drawn ground is the valley, not the causeway the collision holds. The two grounds differ only
+    // where the levelling (`profile::reach`) reads a ground the bridge raised: the rest is not looked up (it took
+    // five minutes of the full stage's build).
+    let boxes: Vec<[f64; 4]> = input.bridges.iter().map(|b| b.bounds(crate::profile::reach(&input.line))).collect();
+    let near_bridge =
+        |p: &[f64; 3]| boxes.iter().any(|b| (b[0]..=b[2]).contains(&p[0]) && (b[1]..=b[3]).contains(&p[1]));
     let open = |triangles: &[Triangle]| -> Option<Vec<Triangle>> {
         let bare = input.bare.filter(|_| !input.bridges.is_empty())?;
         let mut out = triangles.to_vec();
         for t in &mut out {
             let mut opened = false;
-            for p in &mut t.pos {
+            for p in t.pos.iter_mut().filter(|p| near_bridge(p)) {
                 if let (Some(g), Some(b)) = ((input.ground)(p[0], p[1]), bare(p[0], p[1])) {
                     if g - b > CAUSEWAY {
                         p[2] = b;

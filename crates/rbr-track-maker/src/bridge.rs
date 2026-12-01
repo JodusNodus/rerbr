@@ -108,6 +108,15 @@ impl Bridge {
         let last = self.deck.points[self.deck.points.len() - 1];
         (project(line, first).0, project(line, last).0)
     }
+
+    /// The box `[east, north, east, north]` (least, then greatest) outside which `height` leaves the ground as it
+    /// is, grown by `margin` metres.
+    pub fn bounds(&self, margin: f64) -> [f64; 4] {
+        let grow = self.half + self.depth + STEP + margin;
+        self.deck.points.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+            [b[0].min(p[0] - grow), b[1].min(p[1] - grow), b[2].max(p[0] + grow), b[3].max(p[1] + grow)]
+        })
+    }
 }
 
 /// The bridges along `line` on `ground`.
