@@ -5,7 +5,8 @@
 
 pub mod bench;
 pub mod calibrate;
-pub mod class;
+/// The car's engine-hardware class (`rbr_formats::car_class`): re-exported so the models keep their path.
+pub use rbr_formats::car_class as class;
 pub mod curve;
 pub mod ecu;
 pub mod engine;
@@ -44,16 +45,8 @@ pub struct Params {
     pub car: Car,
 }
 
-/// The car's identity and metadata (RallySimFans' `cars.json` and `cars_data.json`), when the car has them.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Car {
-    /// The car's folder: the RSF pack's (`Ford_Fiesta_Rally2_ngp7`), else the slot's.
-    pub folder: String,
-    /// The RSF base group's name (`cargroups.json`), e.g. `Group A8`, `Rally 2`, `WRC 2.0`.
-    pub group: Option<String>,
-    /// The car's year (`cars_data.json` `year`).
-    pub year: Option<u32>,
-}
+/// A car's identity and metadata (`rbr_formats::car_class::Car`): re-exported so the models keep their path.
+pub use rbr_formats::car_class::Car;
 
 /// One physics step's inputs, as NGP's engine wrapper reads them while the engine runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

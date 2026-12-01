@@ -1,7 +1,21 @@
-//! What the car's group, year and turbo flag tell of its engine's hardware (the FIA articles per class mapped onto the
+//! What a car's group, year and turbo flag tell of its engine's hardware (the FIA articles per class mapped onto the
 //! RSF group names), and a few facts by folder no rule can know (sources in `notes/engine-model.md`).
+//!
+//! Shared by the physics' engine models (`rbr-engine`) and the presentation's synthesised engine
+//! (`rbr-sound`'s params): car metadata, not physics, so it lives with the other car knowledge rather than behind
+//! the physics. `rbr-engine` re-exports it (`rbr_engine::class`), which stays the canonical path the engine models
+//! use.
 
-use crate::Car;
+/// A car's identity and metadata (RallySimFans' `cars.json` and `cars_data.json`), when the car has them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Car {
+    /// The car's folder: the RSF pack's (`Ford_Fiesta_Rally2_ngp7`), else the slot's.
+    pub folder: String,
+    /// The RSF base group's name (`cargroups.json`), e.g. `Group A8`, `Rally 2`, `WRC 2.0`.
+    pub group: Option<String>,
+    /// The car's year (`cars_data.json` `year`).
+    pub year: Option<u32>,
+}
 
 /// How the pedal moves the throttle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
