@@ -20,7 +20,8 @@ use rbr_stage_edits::{
 /// The sidebar's width, points.
 const PANEL: f32 = 260.0;
 /// The toolbar's width, points.
-const TOOLBAR: f32 = 64.0;
+/// The toolbar's width: the widest tool label fits on one line.
+const TOOLBAR: f32 = 84.0;
 /// Edits farther than this are not drawn, metres.
 const FAR: f32 = 400.0;
 /// Edits nearer than this get their name, metres.
