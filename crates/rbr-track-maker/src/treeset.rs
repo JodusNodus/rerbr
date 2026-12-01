@@ -1887,6 +1887,13 @@ const WILD_STANDARD_MAX: f64 = 7.;
 /// The small trees' spacing along the row (m) and height range (m).
 const WILD_SMALL: (f64, f64) = (9., 17.);
 const WILD_SMALL_HEIGHT: (f64, f64) = (3., 5.);
+/// The same for a row within the lane's reach: the lowest mean height (m) that wears crowns, and the small trees' spacing (m).
+pub const LANE_REACH: f64 = 8.;
+const LANE_BODY: f64 = 1.6;
+const LANE_BODY_MIN: f64 = 1.8;
+const LANE_BODY_MAX: f64 = 3.2;
+const LANE_WILD_FROM: f64 = 1.2;
+const LANE_SMALL: (f64, f64) = (6., 11.);
 /// A hedge is drawn at most this high (m) (the video's field and lane hedges are 1.5-2.8 m;
 /// the LiDAR's 3-4 m 'shrubs' are small trees on banks, drawn as tall walls of cards).
 const HEDGE_MAX: f64 = 2.8;
@@ -2316,12 +2323,14 @@ impl Models {
 
     /// The hedges among `trees` as rows of sections along their lines ([`crate::hedgeset::rows`]): what is drawn, and the
     /// indices of the shrubs the rows replace (empty without hedge sections). `near(position)` says near model or card.
+    #[allow(clippy::too_many_arguments)]
     pub fn hedge_rows(
         &self,
         trees: &[TreePlacement],
         ground: &dyn Fn(f64, f64) -> Option<f64>,
         near: &dyn Fn([f64; 3]) -> bool,
         neat: &dyn Fn(&TreePlacement) -> bool,
+        clear: &dyn Fn(f64, f64) -> f64,
         trims: &[Trim],
         overgrown: &[Overgrown],
     ) -> HedgeRows<'_> {
@@ -2369,17 +2378,36 @@ impl Models {
             if entry.is_some() && row.neat {
                 neat_overgrown += 1;
             }
-            if n < rows && !row.neat && (mean >= hedgeset::WILD_FROM || entry.is_some()) {
+            // A hedge by the lane grows out: the video's lanes are lined by 3-5 m loose hedgerows whatever the leaf-off LiDAR's
+            // 1.2-1.7 m says, so a lane row wears the crowns from a lower height, and denser.
+            let from_road =
+                row.used.get(row.used.len() / 2).map_or(f64::MAX, |&k| clear(trees[at[k]].e, trees[at[k]].n));
+            let by_lane = n < rows && from_road <= LANE_REACH;
+            let wild_from = if by_lane { LANE_WILD_FROM } else { hedgeset::WILD_FROM };
+            if n < rows && !row.neat && (mean >= wild_from || entry.is_some()) {
                 let small_height = entry.and_then(|o| o.height).map_or(WILD_SMALL_HEIGHT, |[a, b]| (a.min(b), a.max(b)));
                 // An overgrown row is small trees and bushes, not a box: a low clipped foot under a line of small
                 // broadleaf crowns every 9-17 m (the tree set's twiggy half and bare states), a taller standard every
                 // 20-60 m where the LiDAR is high enough. Its own shrubs are not drawn.
-                let foot: Vec<f64> = row.heights.iter().map(|h| h.min(WILD_FOOT)).collect();
+                // A lane row keeps a body of its own (1.6 x the LiDAR's height, 1.8-3.2 m): the video's lane hedges are a solid
+                // leafy 3-4 m under the crowns, not a clipped foot.
+                let foot: Vec<f64> =
+                    row.heights
+                        .iter()
+                        .map(|h| {
+                            if by_lane {
+                                (h * LANE_BODY).clamp(LANE_BODY_MIN, LANE_BODY_MAX)
+                            } else {
+                                h.min(WILD_FOOT)
+                            }
+                        })
+                        .collect();
                 placed.extend(set.place_line(&row.line, &foot, &spec, ground, near));
                 let gap =
                     |t: &TreePlacement, salt: f64, (lo, hi): (f64, f64)| lo + (hi - lo) * noise(t.e, t.n, 5., salt);
                 let first = &trees[at[row.used[0]]];
-                let (mut small, mut big) = (gap(first, 9., WILD_SMALL) / 2., gap(first, 11., WILD_STANDARD));
+                let spacing = if by_lane { LANE_SMALL } else { WILD_SMALL };
+                let (mut small, mut big) = (gap(first, 9., spacing) / 2., gap(first, 11., WILD_STANDARD));
                 let mut last: Option<[f64; 2]> = None;
                 for &k in &row.used {
                     let t = &trees[at[k]];
@@ -2396,11 +2424,11 @@ impl Models {
                         } else {
                             (t.height * 1.3).clamp(small_height.0, small_height.1)
                         };
-                        small = gap(t, 9., WILD_SMALL);
+                        small = gap(t, 9., spacing);
                         promoted.push(TreePlacement {
                             kind: Kind::Broadleaf,
                             height,
-                            crown_radius: t.crown_radius.max(height * 0.3),
+                            crown_radius: t.crown_radius.max(height * if by_lane { 0.42 } else { 0.3 }),
                             ..*t
                         });
                     }
@@ -3332,7 +3360,7 @@ impl TreeSet {
         } else {
             // The video survey's shares: about 48 % full, 10 % half, 42 % bare, the small crowns of hedgerows and
             // roadsides barer; a tall tree beside the road may be bare (the video's giants are).
-            let mut weights: [u64; 3] = if t.height < SMALL_CROWN { [3, 1, 6] } else { [5, 1, 4] };
+            let mut weights: [u64; 3] = if t.height < SMALL_CROWN { [4, 1, 4] } else { [5, 1, 4] };
             let woods = |w: [u64; 3]| if wood { [w[0] * 2, w[1], w[2].div_ceil(2)] } else { w };
             // A stand shares its leaf state: its trees take the stand's weighting.
             if follows && t.height >= SMALL_CROWN {

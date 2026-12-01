@@ -2837,6 +2837,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 }
             },
             &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
+            &|e, n| clearance(&road_line, &shift_line, e, n),
             input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
             input.edits.map_or(&[], |a| a.edits.overgrown.as_slice()),
         );
