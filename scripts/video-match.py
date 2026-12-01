@@ -16,8 +16,9 @@ calibrated by alignment v4 (RADIAL f 679.3, k1 -0.2052, k2 0.0357; a pinhole of 
 pose is the full stage's driveline at S, the eye 1.24 m over it, turned by the camera mount (MOUNT). It is refined by
 analysis by synthesis against the build through the headless viewer's serve `camera` command (see refine()), scored
 by the sky IoU, the road IoU (the video's road against ours) and the chamfer distance of the other edges. Refined
-poses are kept per video second in reference/match-poses.json (map metres, so every build and piece reuses them);
---refine searches again, `pair --unrefined` shows the start pose.
+poses are kept per video second in reference/match-poses.json (map metres, so every build and piece reuses them); a
+spot whose second has none takes the cached pose within SNAP metres and its second and s (so a change of the s frame,
+v42's road line, reuses them); --refine searches again, `pair --unrefined` shows the start pose.
 
 Regions (our geometry projected through the pose, the same masks on both pictures): road (the paved edges the PICC
 road fit gives, analysis/road-fit/full-route-picc/road-fit.csv), verge 0-2 m and 2-6 m outside them, bank (ground from
@@ -26,7 +27,7 @@ video's sky mask) and canopy (the rest above the horizon). Per region and pictur
 frame's), R/G, B/G, saturation; score and diff compare rel, never absolute luma (darker is not closer).
 Local data only: no video frame, pose or score is committed.
 """
-import argparse, json, math, os, re, socket, subprocess, time
+import argparse, functools, json, math, os, re, socket, subprocess, time
 from pathlib import Path
 
 import numpy as np
@@ -120,8 +121,22 @@ def pose_rot(p):
     return rot(math.radians(p["yaw"]), math.radians(p["pitch"]), math.radians(p["roll"]))
 
 
+@functools.lru_cache(maxsize=1)
+def alignment():
+    return np.array(json.load(open(ALIGN))["map"])
+
+
+def align_s(t):
+    m = alignment()
+    return float(np.interp(t, m[:, 0], m[:, 1]))
+
+
+# A spot without a pose of its own takes a cached one this near (metres; half the sheets' 50 m step).
+SNAP = 25.0
+
+
 def video_time(s):
-    m = np.array(json.load(open(ALIGN))["map"])
+    m = alignment()
     i = int(np.searchsorted(m[:, 1], s))
     i = min(max(i, 1), len(m) - 1)
     (t0, s0), (t1, s1) = m[i - 1], m[i]
@@ -551,6 +566,10 @@ class Session:
         """Video frame, render, pose and region table at full-stage s."""
         import cv2
         t = video_time(s)
+        if not self.refine_all and f"{t:.2f}" not in self.poses:
+            d, k = min(((abs(align_s(float(k)) - s), float(k)) for k in self.poses), default=(math.inf, t))
+            if d <= SNAP:
+                t, s = k, align_s(k)
         key = f"{t:.2f}"
         vid = video_frame(t, REF / "match-frames")
         keep = self.valid
@@ -654,10 +673,10 @@ def cmd_sheet(a):
             vid, ren, masks, info = ses.spot(s, (W, H))
             row = np.concatenate([vid[:BANNER], ren[:BANNER]], 1)
             row = cv2.resize(row, (960, 240))
-            cv2.putText(row, f"s {s:.0f} t {info['t']:.1f} score {info['score'][0] if info['score'] else 0:.2f}",
+            cv2.putText(row, f"s {info['s']:.0f} t {info['t']:.1f} score {info['score'][0] if info['score'] else 0:.2f}",
                         (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 0), 1)
             rows.append(row)
-            print(f"s {s:.0f}", flush=True)
+            print(f"s {info['s']:.0f}", flush=True)
     finally:
         ses.close()
     for p in range(0, len(rows), a.rows):
