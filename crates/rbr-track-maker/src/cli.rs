@@ -65,7 +65,7 @@ props-index scans DIR (the props library: Poly Haven folders with a SOURCE.json 
 
 osm-check writes the fitted line's offset to OSM's highway centre line (and the raw route's, and the LiDAR paved strip's middle) every 5 m as DIR/offsets.csv with ways.csv, fitted.csv and stubs.csv for scripts/osm-overlay.py, and prints the distributions, the places where they disagree and OSM's bridge, width and surface tags along the route.
 
-  rbr-track-maker poles --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M] [--picc DIR [--picc-bare M]]
+  rbr-track-maker poles --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M] [--picc DIR [--picc-bare M]] [--osm-power --cache DIR]
   rbr-track-maker picc --picc DIR --out FILE.json [--route ROUTE.geojson --to KM [--from KM]]
   rbr-track-maker trees --route ROUTE.geojson --from KM --to KM --lidar DIR --out FILE.json [--half-width M]
          [--road-half-width M] [--shrub-reach M] [--smooth M]
@@ -90,7 +90,11 @@ poles finds utility poles (columns of unclassified returns), high-voltage pylons
 --half-width M (default 300) of the route and writes them as JSON; `build --poles FILE` draws poles with three wires a span,
 pylons and wires, and gives the poles within 15 m of the road collision. Poles on the paved strip are dropped. poles --picc DIR
 (PICC layer files from scripts/picc-fetch.py, SPW, CC BY 4.0) adds the survey's poles that no column of returns gave, where a
-non-vegetation return at least 4 m high stands within 1.5 m of them (--picc-bare M: also those with none, M m high). picc writes DIR's poles, pylons, isolated trees, hedges, fences,
+non-vegetation return at least 4 m high stands within 1.5 m of them (--picc-bare M: also those with none, M m high).
+--osm-power (with --cache DIR, the stage's cache) fetches the mapped `power=line|minor_line` ways and `power=pole|tower`
+nodes (Overpass, ODbL, kept in DIR/osm as `power_*.json`): a pole within 6 m of a mapped way runs medium voltage (concrete,
+three wires, 11 m where the returns found none), every other pole low voltage (concrete, one cable, 9 m); the medium-voltage
+spans follow the ways' order and the low-voltage ones link along the road, same side first. picc writes DIR's poles, pylons, isolated trees, hedges, fences,
 walls and banks as one bake JSON (with --route, also `fence_runs` in the --fences list's form).";
 
 /// How far (m) from the route the PICC survey's fences and walls are drawn (`--barriers osm+picc`).
@@ -164,6 +168,7 @@ struct BuildArgs {
     poles: Option<PathBuf>,
     picc: Option<PathBuf>,
     picc_bare: Option<f64>,
+    osm_power: bool,
     tree_models: Option<PathBuf>,
     props_index: Option<PathBuf>,
     sign_faces: Option<PathBuf>,
@@ -220,6 +225,10 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
     let mut a = BuildArgs::default();
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
+        if flag == "--osm-power" {
+            a.osm_power = true;
+            continue;
+        }
         if flag == "--replace"
             || flag == "--no-fit"
             || flag == "--building-detail"
@@ -1483,20 +1492,82 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
     let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
     // --picc DIR: the survey's poles stand where the columns found none (`poles::detect`).
-    let anchors = match &a.picc {
+    let mut anchors: Vec<[f64; 2]> = match &a.picc {
         Some(dir) => crate::picc::read(dir)?.poles,
         None => Vec::new(),
     };
+    // --osm-power (with --cache DIR): the mapped power lines and poles, kept under the cache's osm dir. A pole near
+    // a `power=line|minor_line` way runs medium voltage (three wires); the other poles run low voltage (one cable).
+    let (ways, nodes) = match a.osm_power {
+        true => {
+            let cache = a.cache.clone().ok_or("--osm-power needs --cache DIR")?;
+            let (ways, nodes) = osm::fetch_power(&cache, &line, a.half_width.unwrap_or(300.))?;
+            say!("osm power: {} lines, {} poles", ways.len(), nodes.len());
+            (ways.into_iter().map(|w| w.line).collect::<Vec<_>>(), nodes)
+        }
+        false => (Vec::new(), Vec::new()),
+    };
+    let near_way = |e: f64, n: f64| ways.iter().any(|w| poles::dist_to_way(e, n, w) <= poles::MV_WAY_REACH);
+    // The survey's poles take the medium-voltage bare height near a way, the low-voltage one elsewhere.
+    let bare_lv = match (a.picc_bare, a.osm_power) {
+        (Some(m), _) => Some(m),
+        (None, true) => Some(poles::LV_BARE),
+        (None, false) => None,
+    };
+    let mut bare_at: Vec<f64> = Vec::new();
+    if a.osm_power {
+        bare_at = anchors
+            .iter()
+            .map(|p| if near_way(p[0], p[1]) { poles::MV_BARE } else { bare_lv.unwrap_or(poles::LV_BARE) })
+            .collect();
+        // The mapped pole nodes on the ways with no surveyed pole near them join the anchors at the taller height.
+        let mut added = 0;
+        for node in nodes.iter().filter(|p| !p.tower) {
+            if ways.iter().any(|w| poles::dist_to_way(node.e, node.n, w) <= poles::ON_WAY_REACH)
+                && anchors.iter().all(|p| (p[0] - node.e).hypot(p[1] - node.n) > poles::OSM_NEAR)
+            {
+                anchors.push([node.e, node.n]);
+                bare_at.push(poles::MV_BARE);
+                added += 1;
+            }
+        }
+        say!("osm power: {added} mapped poles with no surveyed pole within {} m", poles::OSM_NEAR);
+    }
     let mut set = poles::place(
         &laz_tiles(&dir)?,
         &line,
         a.half_width.unwrap_or(300.),
-        poles::Survey { at: &anchors, bare: a.picc_bare },
+        poles::Survey { at: &anchors, bare: bare_lv, bare_at: a.osm_power.then_some(&bare_at).map(|b| b.as_slice()) },
         None,
         &|m| say!("{m}"),
     )?;
     set.credit = (!anchors.is_empty()).then(|| crate::picc::CREDIT.to_string());
-    let spans = poles::link(&set.poles);
+    if a.osm_power {
+        // Every pole is concrete; the ones near a way run three wires, the others one cable.
+        let mv: Vec<bool> = set.poles.iter().map(|p| near_way(p.e, p.n)).collect();
+        for (p, mv) in set.poles.iter_mut().zip(&mv) {
+            (p.concrete, p.bundle) = (Some(true), Some(!mv));
+        }
+        let mv_spans = poles::spans_along(&set.poles, &ways, &mv);
+        // The low-voltage poles link along the road, same side first.
+        let lv: Vec<usize> = mv.iter().enumerate().filter(|(_, mv)| !**mv).map(|(i, _)| i).collect();
+        let sub: Vec<poles::Pole> = lv.iter().map(|&i| set.poles[i]).collect();
+        let side: Vec<f64> = sub.iter().map(|p| poles::side_of(&line, p.e, p.n)).collect();
+        let lv_spans: Vec<[usize; 2]> =
+            poles::link_sided(&sub, &side).into_iter().map(|[i, j]| [lv[i], lv[j]]).collect();
+        say!(
+            "{} poles ({} medium-voltage, {} low-voltage) in {} spans ({} along the mapped ways), {} pylons, {} high-voltage wires",
+            set.poles.len(),
+            mv.iter().filter(|m| **m).count(),
+            lv.len(),
+            mv_spans.len() + lv_spans.len(),
+            mv_spans.len(),
+            set.pylons.len(),
+            set.wires.len()
+        );
+        set.spans = Some(mv_spans.into_iter().chain(lv_spans).collect());
+    }
+    let spans = set.spans.clone().unwrap_or_else(|| poles::link(&set.poles));
     say!(
         "{} poles in {} spans, {} pylons, {} high-voltage wires",
         set.poles.len(),

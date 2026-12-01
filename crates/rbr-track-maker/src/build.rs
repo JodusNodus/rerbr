@@ -1366,11 +1366,20 @@ fn overhead(
 ) -> lines::Drawn {
     // Only what stands within `OVERHEAD_REACH` of the stretch built (a poles file may cover more).
     let near = |e: f64, n: f64| nearest(road, e, n).0 <= OVERHEAD_REACH;
+    let mut kept = vec![None; set.poles.len()];
+    let mut kept_poles = Vec::new();
+    for (k, p) in set.poles.iter().enumerate() {
+        if near(p.e, p.n) {
+            kept[k] = Some(kept_poles.len());
+            kept_poles.push(*p);
+        }
+    }
     let set = poles::Set {
-        poles: set.poles.iter().filter(|p| near(p.e, p.n)).copied().collect(),
+        poles: kept_poles,
         pylons: set.pylons.iter().filter(|p| near(p.e, p.n)).cloned().collect(),
         wires: set.wires.iter().filter(|w| w.iter().any(|p| near(p[0], p[1]))).cloned().collect(),
         credit: None,
+        spans: set.spans.as_ref().map(|s| poles::remap(s, &kept)),
     };
     lines::build(
         &set,

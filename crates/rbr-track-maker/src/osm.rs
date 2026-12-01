@@ -217,7 +217,80 @@ pub fn parse_furniture(text: &str, seen: &mut HashSet<i64>) -> Result<Vec<Node>,
     Ok(out)
 }
 
-/// An OSM `highway` way in the stage frame with the tags that matter for a stage road.
+/// A mapped power line (`power=line|minor_line`) in the stage frame: the medium-voltage lines whose poles the
+/// stage draws, and the high-voltage lines the pylons carry.
+#[derive(Clone, Debug)]
+pub struct PowerLine {
+    pub id: i64,
+    pub line: Vec<[f64; 2]>,
+}
+
+/// A mapped power pole or tower (`power=pole|tower`) in the stage frame.
+#[derive(Clone, Debug)]
+pub struct PowerPole {
+    pub id: i64,
+    pub tower: bool,
+    pub e: f64,
+    pub n: f64,
+}
+
+/// The power lines and poles within `reach` metres of `line` (one file per square, `power_<E>_<N>.json`).
+pub fn fetch_power(cache: &Path, line: &[[f64; 2]], reach: f64) -> Result<(Vec<PowerLine>, Vec<PowerPole>), String> {
+    let (mut seen_ways, mut seen_nodes) = (HashSet::new(), HashSet::new());
+    let (mut ways, mut poles) = (Vec::new(), Vec::new());
+    for text in squares(cache, line, reach, "power", power_query)? {
+        let (w, p) = parse_power(&text, &mut seen_ways, &mut seen_nodes)?;
+        ways.extend(w);
+        poles.extend(p);
+    }
+    Ok((ways, poles))
+}
+
+fn power_query(e0: f64, n0: f64, e1: f64, n1: f64) -> String {
+    let bbox = bbox_of(e0, n0, e1, n1);
+    format!(
+        "[out:json][timeout:120];(way[\"power\"~\"^(line|minor_line)$\"]({bbox});node[\"power\"~\"^(pole|tower)$\"]({bbox}););out geom;"
+    )
+}
+
+pub fn parse_power(
+    text: &str,
+    seen_ways: &mut HashSet<i64>,
+    seen_nodes: &mut HashSet<i64>,
+) -> Result<(Vec<PowerLine>, Vec<PowerPole>), String> {
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("overpass json: {e}"))?;
+    let (mut ways, mut poles) = (Vec::new(), Vec::new());
+    for el in json["elements"].as_array().ok_or("overpass: no elements")? {
+        let id = el["id"].as_i64().unwrap_or(0);
+        if el["type"] == "way" {
+            if !matches!(el["tags"]["power"].as_str(), Some("line" | "minor_line")) || !seen_ways.insert(id) {
+                continue;
+            }
+            let line: Vec<[f64; 2]> = el["geometry"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| Some(geo::to_lambert(p["lon"].as_f64()?, p["lat"].as_f64()?)))
+                .collect();
+            if line.len() >= 2 {
+                ways.push(PowerLine { id, line });
+            }
+        } else if el["type"] == "node" {
+            let tower = match el["tags"]["power"].as_str() {
+                Some("pole") => false,
+                Some("tower") => true,
+                _ => continue,
+            };
+            if !seen_nodes.insert(id) {
+                continue;
+            }
+            let (Some(lon), Some(lat)) = (el["lon"].as_f64(), el["lat"].as_f64()) else { continue };
+            let [e, n] = geo::to_lambert(lon, lat);
+            poles.push(PowerPole { id, tower, e, n });
+        }
+    }
+    Ok((ways, poles))
+}
 #[derive(Clone, Debug)]
 pub struct Highway {
     pub id: i64,
@@ -557,5 +630,25 @@ mod tests {
         let f = &found[0];
         assert_eq!((f.ring.len(), f.levels, f.roof_shape.as_deref()), (4, Some(2.), Some("gabled")));
         assert!(area(&f.ring) > 80. && area(&f.ring) < 120., "{}", area(&f.ring));
+    }
+
+    #[test]
+    fn power_lines_and_poles_parse_and_dedupe() {
+        let text = r#"{"elements":[
+            {"type":"way","id":7,"tags":{"power":"minor_line"},"geometry":[{"lat":50.4,"lon":5.7},{"lat":50.4001,"lon":5.7002}]},
+            {"type":"way","id":7,"tags":{"power":"minor_line"},"geometry":[{"lat":50.4,"lon":5.7},{"lat":50.4001,"lon":5.7002}]},
+            {"type":"way","id":8,"tags":{"power":"line"},"geometry":[{"lat":50.4,"lon":5.7}]},
+            {"type":"way","id":9,"tags":{"highway":"track"},"geometry":[{"lat":50.4,"lon":5.7},{"lat":50.4001,"lon":5.7002}]},
+            {"type":"node","id":3,"lat":50.4,"lon":5.7,"tags":{"power":"pole"}},
+            {"type":"node","id":4,"lat":50.4001,"lon":5.7002,"tags":{"power":"tower"}},
+            {"type":"node","id":3,"lat":50.4,"lon":5.7,"tags":{"power":"pole"}},
+            {"type":"node","id":5,"lat":50.4,"lon":5.7,"tags":{"amenity":"bench"}}
+        ]}"#;
+        let (ways, poles) = parse_power(text, &mut HashSet::new(), &mut HashSet::new()).unwrap();
+        assert_eq!(ways.len(), 1);
+        assert_eq!((ways[0].id, ways[0].line.len()), (7, 2));
+        assert_eq!(poles.len(), 2);
+        assert!(!poles[0].tower && poles[1].tower);
+        assert!((poles[0].e - poles[1].e).abs() > 1.);
     }
 }

@@ -211,14 +211,23 @@ pub fn build(
     textured_poles: bool,
 ) -> Drawn {
     let mut out = Drawn::default();
-    let poles: Vec<(Pole, f64)> = set
-        .poles
-        .iter()
-        .filter(|p| clear(p.e, p.n) >= ROAD_CLEARANCE)
-        .filter_map(|p| ground(p.e, p.n).map(|z| (*p, z)))
-        .collect();
+    let mut kept = vec![None; set.poles.len()];
+    let mut poles: Vec<(Pole, f64)> = Vec::new();
+    for (k, p) in set.poles.iter().enumerate() {
+        if clear(p.e, p.n) < ROAD_CLEARANCE {
+            continue;
+        }
+        if let Some(z) = ground(p.e, p.n) {
+            kept[k] = Some(poles.len());
+            poles.push((*p, z));
+        }
+    }
     let only: Vec<Pole> = poles.iter().map(|p| p.0).collect();
-    let spans = poles::link(&only);
+    // The file's spans where present (spans to poles the build dropped fall away), else the poles' own linking.
+    let spans = match &set.spans {
+        Some(spans) => poles::remap(spans, &kept),
+        None => poles::link(&only),
+    };
     // Poles lean a little, each its own way, drawn only.
     let lean: Vec<[f64; 2]> =
         poles.iter().map(|(p, _)| lean_of(p, reach(p.e, p.n) <= COLLIDE_REACH)).collect();
@@ -455,6 +464,23 @@ mod tests {
         set.poles[0].bundle = None;
         let mixed = build(&set, &flat, &|_, _| 5., &|_, _| 50., 113, false);
         assert_eq!(mixed.wire.len(), (3 + 2) * 4 * 6);
+    }
+
+    #[test]
+    fn the_file_s_spans_win_and_spans_to_dropped_poles_fall_away() {
+        let reach = |_: f64, n: f64| n.abs() + 10.;
+        // Four poles in a line link into three spans; the file names only the long one across them.
+        let mut wired = set();
+        wired.spans = Some(vec![[0, 3]]);
+        let drawn = build(&wired, &flat, &|_, _| 5., &reach, 113, false);
+        // One span of 105 m: three wires of eleven tubes of six faces.
+        assert_eq!(drawn.wire.len(), 3 * 11 * 6);
+        // Without stored spans the same poles link into three.
+        let plain = build(&set(), &flat, &|_, _| 5., &reach, 113, false);
+        assert_eq!(plain.wire.len(), 3 * 3 * 4 * 6);
+        // A pole on the road drops its spans with it.
+        let drawn = build(&wired, &flat, &|e, _| if e < 40. { 0. } else { 5. }, &reach, 113, false);
+        assert!(drawn.wire.is_empty());
     }
 
     #[test]

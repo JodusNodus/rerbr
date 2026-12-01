@@ -81,6 +81,8 @@ pub struct Pylon {
 pub struct Survey<'a> {
     pub at: &'a [[f64; 2]],
     pub bare: Option<f64>,
+    /// A per-point bare height, overriding `bare` where present (medium-voltage poles stand taller); parallels `at`.
+    pub bare_at: Option<&'a [f64]>,
 }
 
 /// A high-voltage wire: points `[e, n, height over the ground]`.
@@ -93,6 +95,9 @@ pub struct Set {
     pub wires: Vec<Wire>,
     /// The credit of the survey data some poles come from (`picc::CREDIT`), `None` for LiDAR alone.
     pub credit: Option<String>,
+    /// The spans the build draws, as indices into `poles`; `None` links them with [`link`] instead. The build drops
+    /// spans to poles it removes (on the road or without ground under them).
+    pub spans: Option<Vec<[usize; 2]>>,
 }
 
 type Cells = HashMap<(i64, i64), Vec<usize>>;
@@ -123,7 +128,8 @@ fn within<'a>(map: &'a Cells, points: &'a [(f64, f64)], e: f64, n: f64, r: f64) 
 /// `survey` are surveyed pole positions (PICC): one in `core` that no column found stands within [`ANCHOR_NEAR`] m
 /// of takes a pole of the tallest non-vegetation return within [`ANCHOR_REACH`] m of it, if that is at least
 /// [`ANCHOR_TOP`] m high (no isolation test: a surveyed pole may stand in a hedge); without such a return it is skipped,
-/// or, if `survey.bare` is a height, drawn that high (a thin pole the returns missed; a lamp or a post is drawn the same).
+/// or, if the survey names a bare height (`bare`, or `bare_at` for that point), drawn that high (a thin pole the returns
+/// missed; a lamp or a post is drawn the same).
 pub fn detect(
     points: &[Point],
     core: [f64; 4],
@@ -191,7 +197,12 @@ pub fn detect(
         poles.push(Pole::new(e, n, (f64::from(top) + 0.3).max(LEAST_HEIGHT)));
     }
     let found = poles.len();
-    for a in survey.at.iter().filter(|a| a[0] >= core[0] && a[0] < core[2] && a[1] >= core[1] && a[1] < core[3]) {
+    for (n, a) in survey
+        .at
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a[0] >= core[0] && a[0] < core[2] && a[1] >= core[1] && a[1] < core[3])
+    {
         if poles[..found].iter().any(|p| (p.e - a[0]).hypot(p.n - a[1]) <= ANCHOR_NEAR) {
             continue;
         }
@@ -199,7 +210,8 @@ pub fn detect(
             .filter(|&j| hc[j].1 != lidar::HIGH_VEGETATION)
             .map(|j| hc[j].0)
             .fold(f32::MIN, f32::max);
-        let height = if top >= ANCHOR_TOP { Some((f64::from(top) + 0.3).max(LEAST_HEIGHT)) } else { survey.bare };
+        let bare = survey.bare_at.and_then(|b| b.get(n).copied()).or(survey.bare);
+        let height = if top >= ANCHOR_TOP { Some((f64::from(top) + 0.3).max(LEAST_HEIGHT)) } else { bare };
         if let Some(height) = height.filter(|_| ground_at(a[0], a[1]).is_some()) {
             poles.push(Pole::new(a[0], a[1], height));
         }
@@ -213,13 +225,24 @@ pub fn link(poles: &[Pole]) -> Vec<[usize; 2]> {
     let mut edges = Vec::new();
     for i in 0..poles.len() {
         for j in i + 1..poles.len() {
-            let d = (poles[i].e - poles[j].e).hypot(poles[i].n - poles[j].n);
-            if d <= MAX_SPAN || d <= poles[i].span.unwrap_or(0.).min(poles[j].span.unwrap_or(0.)) {
-                edges.push((d, i, j));
+            if allowed(poles, i, j) {
+                let d = (poles[i].e - poles[j].e).hypot(poles[i].n - poles[j].n);
+                edges.push((d, [i, j]));
             }
         }
     }
     edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    greedy(poles, &edges.iter().map(|e| e.1).collect::<Vec<_>>())
+}
+
+/// Whether the poles may span from `i` to `j`: within [`MAX_SPAN`], or within both poles' `span` allowance.
+fn allowed(poles: &[Pole], i: usize, j: usize) -> bool {
+    let d = (poles[i].e - poles[j].e).hypot(poles[i].n - poles[j].n);
+    d <= MAX_SPAN || d <= poles[i].span.unwrap_or(0.).min(poles[j].span.unwrap_or(0.))
+}
+
+/// The `edges` (shortest first) the lines take: at most two to a pole, none closing a ring or turning sharply.
+fn greedy(poles: &[Pole], edges: &[[usize; 2]]) -> Vec<[usize; 2]> {
     let mut root: Vec<usize> = (0..poles.len()).collect();
     fn find(root: &mut [usize], mut i: usize) -> usize {
         while root[i] != i {
@@ -235,7 +258,7 @@ pub fn link(poles: &[Pole]) -> Vec<[usize; 2]> {
         [x / l, y / l]
     };
     let mut out = Vec::new();
-    for (_, i, j) in edges {
+    for [i, j] in edges.iter().copied() {
         if next[i].len() >= 2 || next[j].len() >= 2 || find(&mut root, i) == find(&mut root, j) {
             continue;
         }
@@ -255,6 +278,125 @@ pub fn link(poles: &[Pole]) -> Vec<[usize; 2]> {
         out.push([i, j]);
     }
     out
+}
+
+/// The signed side of `(e, n)` of the polyline `line` (left of its direction positive): the side of the nearest segment.
+/// Points on the line read 0.
+pub fn side_of(line: &[[f64; 2]], e: f64, n: f64) -> f64 {
+    let (mut best, mut side) = (f64::MAX, 0.);
+    for w in line.windows(2) {
+        let ([ax, ay], [bx, by]) = (w[0], w[1]);
+        let (dx, dy) = (bx - ax, by - ay);
+        let t = if dx == 0. && dy == 0. {
+            0.
+        } else {
+            (((e - ax) * dx + (n - ay) * dy) / (dx * dx + dy * dy)).clamp(0., 1.)
+        };
+        let d = (e - (ax + t * dx)).hypot(n - (ay + t * dy));
+        if d < best {
+            best = d;
+            side = (dx * (n - ay) - dy * (e - ax)).signum();
+        }
+    }
+    side
+}
+
+/// The spans of low-voltage lines along the road: neighbours on the same side of `line` first (shortest first), so a
+/// line never zigzags across the road where a same-side neighbour continues it; a span crosses the road only where no
+/// same-side neighbour within the span limit does. Otherwise like [`link`]. `side` parallels `poles` ([`side_of`]).
+pub fn link_sided(poles: &[Pole], side: &[f64]) -> Vec<[usize; 2]> {
+    let (mut same, mut cross) = (Vec::new(), Vec::new());
+    for i in 0..poles.len() {
+        for j in i + 1..poles.len() {
+            if !allowed(poles, i, j) {
+                continue;
+            }
+            let d = (poles[i].e - poles[j].e).hypot(poles[i].n - poles[j].n);
+            let edge = (d, [i, j]);
+            if side.get(i).copied().unwrap_or(0.) == side.get(j).copied().unwrap_or(0.) {
+                same.push(edge);
+            } else {
+                cross.push(edge);
+            }
+        }
+    }
+    same.sort_by(|a, b| a.0.total_cmp(&b.0));
+    cross.sort_by(|a, b| a.0.total_cmp(&b.0));
+    same.extend(cross);
+    greedy(poles, &same.iter().map(|e| e.1).collect::<Vec<_>>())
+}
+
+/// A pole within this distance (m) of a mapped medium-voltage or high-voltage way runs that line.
+pub const MV_WAY_REACH: f64 = 6.;
+/// An OSM pole node within this distance (m) of a mapped way stands on it.
+pub const ON_WAY_REACH: f64 = 10.;
+/// A surveyed pole within this distance (m) of an OSM pole node is that pole.
+pub const OSM_NEAR: f64 = 5.;
+/// The bare height (m) of a medium-voltage pole the returns missed.
+pub const MV_BARE: f64 = 11.;
+/// The bare height (m) of a low-voltage pole the returns missed.
+pub const LV_BARE: f64 = 9.;
+
+/// The distance (m) from `(e, n)` to the polyline `way`.
+pub fn dist_to_way(e: f64, n: f64, way: &[[f64; 2]]) -> f64 {
+    project_way(e, n, way).1
+}
+
+/// The arc length (m) along `way` of the projection of `(e, n)` and its distance (m) from it.
+pub fn project_way(e: f64, n: f64, way: &[[f64; 2]]) -> (f64, f64) {
+    let (mut arc, mut best, mut at) = (0., f64::MAX, 0.);
+    for w in way.windows(2) {
+        let ([ax, ay], [bx, by]) = (w[0], w[1]);
+        let (dx, dy) = (bx - ax, by - ay);
+        let len = dx.hypot(dy);
+        let t = if len == 0. { 0. } else { (((e - ax) * dx + (n - ay) * dy) / (len * len)).clamp(0., 1.) };
+        let d = (e - (ax + t * dx)).hypot(n - (ay + t * dy));
+        if d < best {
+            best = d;
+            at = arc + t * len;
+        }
+        arc += len;
+    }
+    (at, best)
+}
+
+/// The spans of the medium-voltage lines the `ways` map (OSM `power=line|minor_line`): the `mv` poles near a way join
+/// in the way's order (consecutive poles along it, crossing the road where the way does). Otherwise like [`link`].
+pub fn spans_along(poles: &[Pole], ways: &[Vec<[f64; 2]>], mv: &[bool]) -> Vec<[usize; 2]> {
+    let mut pairs: Vec<(f64, [usize; 2])> = Vec::new();
+    for way in ways {
+        let mut along: Vec<(f64, usize)> = poles
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| mv.get(*i).copied().unwrap_or(false))
+            .map(|(i, p)| (project_way(p.e, p.n, way), i))
+            .filter(|((_, dist), _)| *dist <= MV_WAY_REACH)
+            .map(|((arc, _), i)| (arc, i))
+            .collect();
+        along.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for w in along.windows(2) {
+            let (a, b) = (w[0].1, w[1].1);
+            if allowed(poles, a, b) {
+                let d = (poles[a].e - poles[b].e).hypot(poles[a].n - poles[b].n);
+                pairs.push((d, [a.min(b), a.max(b)]));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    pairs.dedup();
+    greedy(poles, &pairs.iter().map(|p| p.1).collect::<Vec<_>>())
+}
+
+/// The spans of `spans` (indices into a longer poles list) kept where both ends survive in `kept` (old index to new
+/// index), renumbered to the kept poles.
+pub fn remap(spans: &[[usize; 2]], kept: &[Option<usize>]) -> Vec<[usize; 2]> {
+    spans
+        .iter()
+        .filter_map(|[i, j]| match (kept.get(*i).copied().flatten(), kept.get(*j).copied().flatten()) {
+            (Some(a), Some(b)) => Some([a, b]),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Pylons and their wires from the class 15 returns `hv` (`[e, n, height]`).
@@ -443,15 +585,16 @@ pub fn place(
     })?;
     poles.retain(|p| distance_to(line, p.e, p.n) <= half_width);
     let (pylons, wires) = pylons(&hv);
-    Ok(Set { poles, pylons, wires, credit: None })
+    Ok(Set { poles, pylons, wires, credit: None, spans: None })
 }
 
 /// The set as the JSON `poles` writes.
 pub fn to_json(set: &Set) -> serde_json::Value {
     let r = |v: f64| (v * 100.).round() / 100.;
+    let spans = set.spans.clone().unwrap_or_else(|| link(&set.poles));
     let mut json = serde_json::json!({
         "crs": "EPSG:3812",
-        "spans": link(&set.poles),
+        "spans": spans,
         "poles": set.poles.iter().map(|p| {
             let mut json = serde_json::json!({ "e": r(p.e), "n": r(p.n), "height": r(p.height) });
             if let Some(concrete) = p.concrete {
@@ -476,7 +619,8 @@ pub fn to_json(set: &Set) -> serde_json::Value {
     json
 }
 
-/// The set from the JSON `poles` writes.
+/// The set from the JSON `poles` writes: the stored `spans`, or `None` where the file names none (then the build
+/// links the poles with [`link`]).
 pub fn from_json(text: &str) -> Result<Set, String> {
     let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let num = |v: &serde_json::Value, k: &str| v[k].as_f64().ok_or_else(|| format!("no {k} in {v}"));
@@ -484,7 +628,7 @@ pub fn from_json(text: &str) -> Result<Set, String> {
     let pair = |v: &serde_json::Value| -> Result<(f64, f64), String> {
         Ok((v[0].as_f64().ok_or("bad pair")?, v[1].as_f64().ok_or("bad pair")?))
     };
-    let poles = list("poles")?
+    let poles: Vec<Pole> = list("poles")?
         .iter()
         .map(|p| {
             Ok(Pole {
@@ -495,6 +639,23 @@ pub fn from_json(text: &str) -> Result<Set, String> {
             })
         })
         .collect::<Result<_, String>>()?;
+    let spans = match json.get("spans") {
+        None => None,
+        Some(v) => Some(
+            v.as_array()
+                .ok_or("no spans array")?
+                .iter()
+                .map(|s| {
+                    let (i, j) = (s[0].as_u64().ok_or("bad span")? as usize, s[1].as_u64().ok_or("bad span")? as usize);
+                    if i < poles.len() && j < poles.len() && i != j {
+                        Ok([i, j])
+                    } else {
+                        Err(format!("span [{i}, {j}] is not two poles"))
+                    }
+                })
+                .collect::<Result<_, String>>()?,
+        ),
+    };
     let pylons = list("pylons")?
         .iter()
         .map(|p| {
@@ -526,7 +687,7 @@ pub fn from_json(text: &str) -> Result<Set, String> {
                 .collect::<Result<Wire, String>>()
         })
         .collect::<Result<_, String>>()?;
-    Ok(Set { poles, pylons, wires, credit: json["credit"].as_str().map(str::to_string) })
+    Ok(Set { poles, pylons, wires, credit: json["credit"].as_str().map(str::to_string), spans })
 }
 
 #[cfg(test)]
@@ -596,11 +757,13 @@ mod tests {
             [ORIGIN[0] + 80., ORIGIN[1] + 80.],
         ];
         assert!(detect(&points, core(), Survey::default(), None).0.is_empty());
-        let poles = detect(&points, core(), Survey { at: &anchors, bare: None }, None).0;
+        let survey = Survey { at: &anchors, bare: None, bare_at: None };
+        let poles = detect(&points, core(), survey, None).0;
         assert_eq!(poles.len(), 1, "{poles:?}");
         assert!((poles[0].e - anchors[0][0]).abs() < 1e-9 && (poles[0].height - 8.4).abs() < 0.1, "{poles:?}");
         // With a bare height the one under the crown (high vegetation) and the one over nothing are drawn that high.
-        let bare = detect(&points, core(), Survey { at: &anchors, bare: Some(8.5) }, None).0;
+        let survey = Survey { at: &anchors, bare: Some(8.5), bare_at: None };
+        let bare = detect(&points, core(), survey, None).0;
         assert_eq!(bare.len(), 3, "{bare:?}");
         assert!(bare[1..].iter().all(|p| p.height == 8.5));
     }
@@ -629,7 +792,7 @@ mod tests {
         poles[1].span = Some(150.);
         poles[1].concrete = Some(true);
         assert_eq!(link(&poles), vec![[0, 1]]);
-        let set = Set { poles: poles.to_vec(), pylons: vec![], wires: vec![], credit: None };
+        let set = Set { poles: poles.to_vec(), pylons: vec![], wires: vec![], credit: None, spans: None };
         let back = from_json(&to_json(&set).to_string()).unwrap();
         assert_eq!(back.poles, poles);
     }
@@ -661,8 +824,61 @@ mod tests {
             pylons: vec![Pylon { e: 1., n: 2., height: 50., axis: [0.6, 0.8], base: 7., arms: vec![(35., 19.)] }],
             wires: vec![vec![[1., 2., 3.], [4., 5., 6.]]],
             credit: Some("PICC".into()),
+            spans: Some(vec![[0, 0]]),
         };
+        // A span of a pole to itself is dropped: spans name two poles.
+        assert!(from_json(&to_json(&set).to_string()).is_err());
+        let set = Set { spans: Some(vec![]), ..set };
         assert_eq!(from_json(&to_json(&set).to_string()).unwrap(), set);
-        assert!(to_json(&Set { credit: None, ..set }).get("credit").is_none());
+        assert!(to_json(&Set { credit: None, spans: None, ..set }).get("credit").is_none());
+    }
+
+    #[test]
+    fn the_json_keeps_stored_spans_and_links_without_them() {
+        let set = Set { poles: vec![pole(0., 0.), pole(200., 0.)], spans: Some(vec![[0, 1]]), ..Set::default() };
+        // The stored span stands, though over the limit without allowances: the file's spans win.
+        let back = from_json(&to_json(&set).to_string()).unwrap();
+        assert_eq!(back.spans, Some(vec![[0, 1]]));
+        // Without them the two poles stay unlinked.
+        let back =
+            from_json(r#"{"poles":[{"e":0,"n":0,"height":8},{"e":200,"n":0,"height":8}],"pylons":[],"wires":[]}"#)
+                .unwrap();
+        assert_eq!(back.spans, None);
+    }
+
+    #[test]
+    fn sided_linking_keeps_a_line_off_the_road() {
+        // Staggered poles across the road: plain linking takes the short cross spans, sided linking the lines.
+        let poles = [pole(0., 0.), pole(30., 30.), pole(0., 60.), pole(30., 90.)];
+        let road = [[15., 0.], [15., 100.]];
+        let side: Vec<f64> = poles.iter().map(|p| side_of(&road, p.e, p.n)).collect();
+        assert_eq!(side, vec![1., -1., 1., -1.]);
+        assert_eq!(link(&poles), vec![[0, 1], [2, 3]]);
+        assert_eq!(link_sided(&poles, &side), vec![[0, 2], [1, 3]]);
+        // Where a line ends, a span crosses the road to carry on.
+        let poles = [pole(0., 10.), pole(0., 50.), pole(40., 90.)];
+        let road = [[20., 0.], [20., 100.]];
+        let side: Vec<f64> = poles.iter().map(|p| side_of(&road, p.e, p.n)).collect();
+        assert_eq!(side, vec![1., 1., -1.]);
+        assert_eq!(link_sided(&poles, &side), vec![[0, 1], [1, 2]]);
+    }
+
+    #[test]
+    fn way_spans_follow_the_way_order() {
+        // Three poles along a bent way and one nearer across the field: the line takes the way's order.
+        let poles = [pole(0., 6.), pole(40., 6.), pole(80., 20.), pole(40., 40.)];
+        let way = vec![vec![[-10., 0.], [40., 0.], [90., 30.]]];
+        let spans = spans_along(&poles, &way, &[true, true, true, true]);
+        assert!(spans.contains(&[0, 1]) && spans.contains(&[1, 2]), "{spans:?}");
+        assert!(!spans.iter().any(|s| s.contains(&3)));
+        // Only the poles near the way join it.
+        let spans = spans_along(&poles, &way, &[true, true, true, false]);
+        assert!(spans.contains(&[0, 1]) && spans.contains(&[1, 2]), "{spans:?}");
+    }
+
+    #[test]
+    fn remap_keeps_only_spans_between_kept_poles() {
+        assert_eq!(remap(&[[0, 1], [1, 2], [0, 2]], &[Some(0), None, Some(1)]), vec![[0, 1]]);
+        assert!(remap(&[[0, 1]], &[Some(0), None]).is_empty());
     }
 }
