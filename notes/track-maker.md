@@ -671,6 +671,16 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   gathers its wires there). Chevron: `bake/poles-picc-concrete.json`, every pole concrete, all but the medium-voltage 20-23 bundled
   (video: pale concrete poles, one cable). LiDAR class 15 holds only the HV line, so low-voltage spans have no point support (checked: 0 returns on all 102 spans);
   the stage sets them from the video: poles 20-23 (route 1.1-1.4 km, 118-142 m spans, concrete, moved 6 m off the road).
+  `poles --osm-power` (with `--cache DIR`): OSM `power=line|minor_line` ways and `power=pole|tower` nodes (Overpass, kept as
+  `osm/power_*.json`); a pole within 6 m of a mapped way runs medium voltage (concrete, three wires, 11 m bare), every other pole
+  low voltage (concrete, one cable, 9 m bare); medium-voltage spans follow the ways' order, low-voltage ones link along the road
+  same side first (`poles::link_sided`), crossing only where no same-side neighbour continues. Mapped pole nodes on the ways with
+  no PICC pole within 5 m join at 11 m; a surveyed pole on a returns column keeps the column. `Set` carries its `spans`; the build
+  draws those (dropping spans to poles it removes) and links only without them. Chevron: `spa-chevron-poles/own/poles-v2.json`
+  (342 poles, 265 spans: 327 of 333 PICC POT in the corridor stand, 6 west of the start out of it; 11 OSM pole nodes added;
+  36 medium-voltage (32 near OSM ways, 4 carried P03), 306 low-voltage). The old file's span overrides carry to P03 (OSM maps no line
+  there; the video shows three wires along the road, s1300/s1500/s1600) with its 118-142 m spans; the line's continuation past s1500
+  and the s5684-5970 run's interleaved low-voltage poles stay per the generator's rules (reported, not verified).
 - Props (`--props osm|FILE`): OSM furniture within 40 m (`city_limit` boards with two dark name bars, give way, stop, benches);
   hand arrays `chevrons` `{s, turn}`, `signs` `{s, side, off, kind warning|diamond|round|rect, plate white|blue|yellow, symbol
   bend|bar|none, code?}`, `markers` `{from, to, side, spacing, off}`, `lamps`, `logs` `{len}`, `bales` `{count, layout
