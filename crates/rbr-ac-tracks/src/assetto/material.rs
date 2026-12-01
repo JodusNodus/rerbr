@@ -335,6 +335,7 @@ impl TextureBank {
             world: (!objsp).then_some(self.origin),
             uv: false,
             blend: None,
+            height: None,
         })
     }
     fn count(&mut self, extras: &Extras) {

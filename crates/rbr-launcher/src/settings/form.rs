@@ -108,14 +108,28 @@ fn move_renamed_keys(settings: &mut Settings, renamed: &[(String, String)]) {
 /// into the player's folder `home` once (the record keeps a later deletion deleted) and becomes the chosen pack
 /// at that moment unless the settings already choose a co-driver: a pack, a voice (the original 1.02 one
 /// included), a call style other than the default (saved with the plugin's default voice), or the co-driver off.
-/// Afterwards the saved choice stands.
-fn builtin_default(home: &Path, settings: &Settings) -> (bool, Option<String>, Option<String>) {
+/// Afterwards the saved choice stands. A record of an earlier built-in voice replaces that pack where it is still
+/// installed (a deletion stays deleted), keeping the player's choice.
+fn builtin_default(home: &Path, settings: &Settings) -> (Option<String>, Option<String>, Option<String>) {
+    use crate::codriver_packs::builtin::{self, VOICE};
     use rbr_sound::custom_codriver::DEFAULT_STYLE;
-    if settings.builtin_pack == Some(true) {
-        return (true, settings.codriver_pack.clone(), None);
+    let record = Some(VOICE.to_owned());
+    let failed = |e: String| {
+        (settings.builtin_pack.clone(), settings.codriver_pack.clone(), Some(format!("built-in co-driver: {e}")))
+    };
+    match settings.builtin_pack.as_deref() {
+        Some(VOICE) => return (record, settings.codriver_pack.clone(), None),
+        Some(_) if builtin::present(home) => {
+            return match builtin::replace(home) {
+                Ok(_) => (record, settings.codriver_pack.clone(), None),
+                Err(e) => failed(e),
+            };
+        }
+        Some(_) => return (record, settings.codriver_pack.clone(), None),
+        None => {}
     }
-    if let Err(e) = crate::codriver_packs::builtin::install(home) {
-        return (false, settings.codriver_pack.clone(), Some(format!("built-in co-driver: {e}")));
+    if let Err(e) = builtin::install(home) {
+        return failed(e);
     }
     let styled = settings.codriver_style.as_deref().is_some_and(|s| !s.eq_ignore_ascii_case(DEFAULT_STYLE));
     let chosen = settings.codriver_pack.is_some()
@@ -124,7 +138,7 @@ fn builtin_default(home: &Path, settings: &Settings) -> (bool, Option<String>, O
         || settings.codriver == Some(false);
     let pack =
         if chosen { settings.codriver_pack.clone() } else { Some(crate::codriver_packs::BUILTIN_PACK.to_owned()) };
-    (true, pack, None)
+    (record, pack, None)
 }
 
 /// With neither NGP path set, NGP 7.4.778's copy downloaded before, when the player's folder `here` keeps it
@@ -325,6 +339,8 @@ impl Form {
             screen_diagonal: settings.screen_diagonal.unwrap_or(SCREEN_DIAGONAL_DEFAULT),
             screen_radius: settings.screen_radius.unwrap_or(SCREEN_RADIUS_DEFAULT),
             screen_distance: settings.screen_distance.unwrap_or(SCREEN_DISTANCE_DEFAULT),
+            screen_aspect: settings.screen_aspect,
+            screen_units: settings.screen_units.unwrap_or_default(),
             fov_from_screen: settings.fov_from_screen.unwrap_or(false),
             monitors: Vec::new(),
             monitor: None,
@@ -419,7 +435,7 @@ impl Form {
             codriver_voice: self.codriver_voice.clone(),
             codriver_style: Some(self.codriver_style.clone()),
             codriver_pack: self.codriver_pack.clone(),
-            builtin_pack: Some(self.builtin_pack),
+            builtin_pack: self.builtin_pack.clone(),
             hud: Some(self.hud.show),
             mph: Some(self.hud.mph),
             fps: Some(self.hud.fps),
@@ -453,6 +469,8 @@ impl Form {
             screen_diagonal: Some(self.screen_diagonal),
             screen_radius: Some(self.screen_radius),
             screen_distance: Some(self.screen_distance),
+            screen_aspect: self.screen_aspect,
+            screen_units: Some(self.screen_units),
             fov_from_screen: Some(self.fov_from_screen),
             hdr: Some(self.hdr),
             perf_log: Some(self.perf_log),
@@ -519,7 +537,7 @@ mod tests {
         // Fresh settings: the pack installs and is the default.
         let (installed, pack, error) = builtin_default(&home, &Settings::default());
         assert!(error.is_none(), "{error:?}");
-        assert!(installed);
+        assert_eq!(installed.as_deref(), Some(builtin::VOICE));
         assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
         assert!(builtin::present(&home));
         assert!(home.join("codrivers").join(BUILTIN_PACK).join("PaceNote.ini").is_file());
@@ -537,11 +555,18 @@ mod tests {
         let plain = Settings { codriver_style: Some("Rbr.ini".into()), ..Settings::default() };
         let (_, pack, _) = builtin_default(&home, &plain);
         assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
-        // Once recorded the saved choice stands, and a deletion stays deleted.
+        // An earlier built-in voice's record replaces the installed pack and keeps the saved choice.
+        let earlier =
+            Settings { builtin_pack: Some("on".into()), codriver_pack: Some("luppis".into()), ..Settings::default() };
+        assert_eq!(builtin_default(&home, &earlier), (Some(builtin::VOICE.into()), Some("luppis".into()), None));
+        assert!(builtin::present(&home));
+        // Once recorded the saved choice stands, and a deletion stays deleted, whichever voice the record names.
         crate::codriver_packs::remove_voice(&home, BUILTIN_PACK).unwrap();
-        let recorded = Settings { builtin_pack: Some(true), ..Settings::default() };
-        assert_eq!(builtin_default(&home, &recorded), (true, None, None));
-        assert!(!builtin::present(&home));
+        for record in [builtin::VOICE, "on"] {
+            let recorded = Settings { builtin_pack: Some(record.into()), ..Settings::default() };
+            assert_eq!(builtin_default(&home, &recorded), (Some(builtin::VOICE.into()), None, None));
+            assert!(!builtin::present(&home));
+        }
         std::fs::remove_dir_all(&home).unwrap();
     }
 

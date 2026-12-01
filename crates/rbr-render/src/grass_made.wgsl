@@ -25,6 +25,7 @@ struct Profile {
     cell: f32,
     first: u32,
     count: u32,
+    // Bit 0 an atlas, bit 1 a cover map's (the cells' last byte is the cover's class).
     atlas: u32,
 }
 
@@ -32,6 +33,7 @@ struct Piece {
     rect: vec4<f32>,
     cells: vec2<f32>,
     bound: f32,
+    // The kind (`Shape::piece`), plus `FINE` when the piece is of a lower row of the atlas than the first (fine sward).
     piece: u32,
 }
 
@@ -61,6 +63,9 @@ const LAWN: u32 = 0u;
 const MEADOW: u32 = 1u;
 const DRY: u32 = 2u;
 const SEEDS: u32 = 3u;
+// A piece's bit for the fine sward rows, and the cover class that says no preference.
+const FINE: u32 = 256u;
+const CLASS_DEFAULT: u32 = 255u;
 
 // PCG.
 fn hash(v: u32) -> u32 {
@@ -160,16 +165,30 @@ const OWN_VARY: vec2<f32> = vec2<f32>(0.8, 1.2);
 
 // A card's picture and size: an atlas piece's cells at the profile's cell size, or
 // our blades' at the meadow's height.
-fn shape(pick: f32, kind: u32, meadow: f32, width: f32, height: f32, tall: f32, profile: Profile, atlas: bool) -> Shape {
+fn shape(pick: f32, kind: u32, meadow: f32, width: f32, height: f32, tall: f32, profile: Profile, atlas: bool,
+    sort: u32) -> Shape {
     if (atlas) {
-        let p = piece_of(profile, fract(pick * 131.7));
+        var p = piece_of(profile, fract(pick * 131.7));
+        // A cover class below the default is the fine rows' share of the picks (of 254): each piece is kept with twice
+        // its row's share (1 at half, so the atlas's own chances stand there), up to a few tries, else the last drawn.
+        if (sort != CLASS_DEFAULT) {
+            let fine = f32(sort) / 254.0;
+            var state = bitcast<u32>(pick);
+            for (var t = 0u; t < 6u; t++) {
+                if (next(&state) < min(1.0, 2.0 * select(1.0 - fine, fine, (p.piece & FINE) != 0u))) {
+                    break;
+                }
+                p = piece_of(profile, next(&state));
+            }
+        }
+        let made = p.piece & 255u;
         // A cover-map stage's tufts are drawn at the game's sizes, within `OWN_VARY` of them (kind 2).
         let unit = select(
             profile.cell * mix(CELL_VARY.x, CELL_VARY.y, height) * tall * tall,
             profile.cell * mix(OWN_VARY.x, OWN_VARY.y, height),
-            p.piece == 2u,
+            made == 2u,
         );
-        return Shape(p.rect, unit * p.cells.x * FX_WIDEN, unit * p.cells.y, p.piece);
+        return Shape(p.rect, unit * p.cells.x * FX_WIDEN, unit * p.cells.y, made);
     }
     let w = min(meadow * mix(WIDTH.x, WIDTH.y, width), MAX_WIDTH);
     return Shape(picture_rect(picture_of(kind, pick)), w, meadow, 0u);
@@ -240,12 +259,14 @@ fn candidate(tile: Tile, base: u32, offset: vec2<u32>, seed: u32, i: u32) {
     let converted = cull.info.z != 0u;
     let p = w.w >> 24u;
     let profile = profiles[select(0u, p, p < arrayLength(&profiles))];
-    let atlas = converted && profile.atlas != 0u;
+    let atlas = converted && (profile.atlas & 1u) != 0u;
+    // A cover map's cells keep its class where the others keep their patch's dryness (only our blades' kinds use it).
+    let sort = select(CLASS_DEFAULT, (w.w >> 16u) & 255u, (profile.atlas & 2u) != 0u);
     let kind = kind_of(pick, tall, dry);
     let meadow = min(mix(HEIGHT.x, HEIGHT.y, height) * tall * kind_height(kind),
         select(MAX_HEIGHT.x, MAX_HEIGHT.y, kind == SEEDS));
-    let first = shape(pick, kind, meadow, width, height, tall, profile, atlas);
-    let other = shape(fract(pick * 53.0), kind, meadow, width, height, tall, profile, atlas);
+    let first = shape(pick, kind, meadow, width, height, tall, profile, atlas, sort);
+    let other = shape(fract(pick * 53.0), kind, meadow, width, height, tall, profile, atlas, sort);
     let radius = select(max(first.width * 0.5 + first.height * (LEAN + SWAY), PATCH_RADIUS), first.width * 0.4,
         converted);
     // A clump roots where the ground is grassy (a cell off the grass has no likelihood) and may overhang the edge of

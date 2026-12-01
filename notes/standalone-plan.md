@@ -17,8 +17,8 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 - Disc-less, the game folder is ReRBR's own player folder (the one holding added stages); its layout is ours.
 - Disc-less, there is no rally school.
 - Particles move to a modern system in steps; the 1.02 throwers and `particles.dat` go with the GPU particles.
-- The disc-less default co-driver is SentientMattress's "Rally Co-Driver Pacenote Cues" (Freesound 833028, CC BY 4.0,
-  credited; not to be used to train or clone a voice).
+- The default co-driver is Kokoro's bm_daniel voice (Apache-2.0) rendered by `scripts/codriver-tts/build_pack.py`,
+  urgent and through a radio band (user's pick by ear, 2026-12-01); it replaced SentientMattress's CC BY pack (5a).
 
 ## Phases
 
@@ -32,7 +32,7 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | planned |
 | 4c | The rest of `audio.dat` disc-less: wind, ambience, effects | planned |
 | 5a | Co-driver: the SentientMattress pack as a normal Pacenote-format pack (`rbr-sound/sounds/codriver/` + `MAPPING.md`), zipped into the launcher and installed like a download on first run; outside-vocabulary calls skipped, default for everyone unless a pack is chosen | done |
-| 5b | Co-driver, one complete voice: RBR CoPilot's MIT vocabulary (about 3000 call IDs) as the script; text-to-speech with a shippable voice or a contributed CC0 recording. No mixing voices | research done (`scripts/codriver-tts/`: 712-clip vocabulary, voice licence table, demos); voice choice pending |
+| 5b | Co-driver, one complete voice: RBR CoPilot's MIT vocabulary (about 3000 call IDs) as the script; text-to-speech with a shippable voice or a contributed CC0 recording. No mixing voices | done: Kokoro bm_daniel, `build_pack.py` + `calls.tsv`, the built-in pack since 2026-12-01 |
 | 6a | Volumetric fog: a froxel volume with the height fog, a lingering dust trail, sun shafts; `--enhance volumetrics` | running (`render/volumetric-fog`) |
 | 6b | GPU particles in compute (emit, simulate, sort, draw; depth-buffer collision); the wheel spray moves onto it; `PS_*`, `particletextures.ini`, `particles.dat` retired | planned |
 | 6c | Six-way lit puffs from our own offline bake, motion-vector flipbooks, drawn at half resolution | planned |

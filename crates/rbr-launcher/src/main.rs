@@ -546,8 +546,8 @@ struct Form {
     codriver_mods: Option<command::CodriverMods>,
     /// The locally owned voice pack (`codriver_packs::VOICES_DIR`), or the game folder's plugin when unset.
     codriver_pack: Option<String>,
-    /// The built-in co-driver pack is installed (set at load, saved with the settings).
-    builtin_pack: bool,
+    /// The built-in co-driver pack's install record (`Settings::builtin_pack`: set at load, saved with the settings).
+    builtin_pack: Option<String>,
     /// The note files of every notes source (the owned packs, then the game folder's MyPacenotes), re-read by
     /// `rescan_codrivers`: the stage's notes are picked among them.
     note_sources: Vec<codriver_packs::NoteSource>,
@@ -623,6 +623,10 @@ struct Form {
     screen_diagonal: f32,
     screen_radius: f32,
     screen_distance: f32,
+    /// The aspect ratio the field-of-view math uses instead of the pixels' (`screen_page`); none: Auto.
+    screen_aspect: Option<(u32, u32)>,
+    /// The distance sliders' units (`screen_page`); stored centimetres either way.
+    screen_units: screen_page::ScreenUnits,
     /// The in-car views' field of view follows the screen (`screen_page`, `fov_from_screen`); else `fov`.
     fov_from_screen: bool,
     /// The monitor names winit sees now, for the Displays dropdowns (never saved).

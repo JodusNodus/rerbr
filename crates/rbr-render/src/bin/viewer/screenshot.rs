@@ -23,6 +23,7 @@ use rbr_render::hud::{self as hud_overlay, Overlay};
 use rbr_render::perf_log;
 use rbr_render::playback::ChaseLook;
 use rbr_render::renderer::{self, FrameView, Gpu, Renderer};
+use rbr_render::triple::Screens;
 use rbr_render::views::Shown;
 use std::error::Error;
 use std::fs::File;
@@ -139,8 +140,9 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
         if let Some(playback) = &mut scene.playback {
             playback.follow_cameras(shown.swing(), args.look_back);
         }
-        // One screen's size: the image's, or a third of it holding the three views side by side.
-        let screen = triple::screen(size, args.screens.is_some());
+        // One screen's size: the image's, or a third of it holding a triple rig's three views side by side.
+        let spanned = matches!(args.screens, Some(Screens::Triple(_)));
+        let screen = triple::screen(size, spanned);
         // The school demo replaces the player's camera: the chase follows the demo car, the ride watches
         // from the cockpit (or the bonnet).
         let demo_lens = demo.as_ref().and_then(|(ride, car)| car_lens(scene, shown, Some((car, *ride)), look, fov));
@@ -149,7 +151,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
             (None, Some(lens)) => lens,
             (None, None) => lens(scene, shown, look, fov),
         };
-        let (views, centre) = triple::views(&lens, args.screens.as_ref(), screen);
+        let (views, centre) = triple::views(&lens, args.screens.as_ref(), screen, args.screen_aspect);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let (view_projection, sky_view_projection) = views[centre];
         if let Some(characters) = &mut scene.characters {
@@ -236,32 +238,60 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
                 eprintln!("screenshot: {stats:?}");
                 pixels
             }
-            // As the window draws the three: each into its place in one image, the centre first (it draws what the
-            // views share), each submitted before the next, then the HUD over them.
-            Some(screens) => {
-                let target = renderer.offscreen_target(size);
-                let view = target.create_view(&Default::default());
-                let encoder = || gpu.device.create_command_encoder(&Default::default());
-                let mut clear = encoder();
-                triple::clear(&mut clear, &view);
-                gpu.queue.submit([clear.finish()]);
-                for index in triple::order(views.len()) {
-                    if let Some(drawn) = scene.particles.as_ref().filter(|_| index != centre) {
-                        drawn.view(&mut renderer, views[index].0);
+            Some(screens) => match screens {
+                // As the window draws the three: each into its place in one image, the centre first (it draws what
+                // the views share), each submitted before the next, then the HUD over them.
+                Screens::Triple(_) => {
+                    let target = renderer.offscreen_target(size);
+                    let view = target.create_view(&Default::default());
+                    let encoder = || gpu.device.create_command_encoder(&Default::default());
+                    let mut clear = encoder();
+                    triple::clear(&mut clear, &view);
+                    gpu.queue.submit([clear.finish()]);
+                    for index in triple::order(views.len()) {
+                        if let Some(drawn) = scene.particles.as_ref().filter(|_| index != centre) {
+                            drawn.view(&mut renderer, views[index].0);
+                        }
+                        let (mut encoder, at) = (encoder(), Some(triple::spanned_at(index, screen, size.0)));
+                        let frame_view = FrameView { views: &views, index, first: index == centre, at };
+                        let stats = renderer.render_view(&mut encoder, &view, screen, frame_view);
+                        if index == centre {
+                            eprintln!("screenshot: {stats:?}");
+                        }
+                        gpu.queue.submit([encoder.finish()]);
                     }
-                    let (mut encoder, at) = (encoder(), Some(triple::spanned_at(index, screen, size.0)));
-                    let frame_view = FrameView { views: &views, index, first: index == centre, at };
-                    let stats = renderer.render_view(&mut encoder, &view, screen, frame_view);
-                    if index == centre {
-                        eprintln!("screenshot: {stats:?}");
-                    }
-                    gpu.queue.submit([encoder.finish()]);
+                    let mut encoder = encoder();
+                    overlay.set_region(Some(triple::hud_region(screens, size)));
+                    overlay.draw_with(&gpu.device, &gpu.queue, &mut encoder, &view, size, paint);
+                    renderer.read_back(encoder, &target)?
                 }
-                let mut encoder = encoder();
-                overlay.set_region(Some(triple::hud_region(screens, size)));
-                overlay.draw_with(&gpu.device, &gpu.queue, &mut encoder, &view, size, paint);
-                renderer.read_back(encoder, &target)?
-            }
+                // As the window draws the one: the flat view offscreen, warped into the image, then the HUD over
+                // it in the panel's middle.
+                Screens::Curved(panel) => {
+                    let panel = *panel;
+                    let aspect = args.screen_aspect.unwrap_or(size.0 as f32 / size.1 as f32);
+                    let max = gpu.adapter.limits().max_texture_dimension_2d;
+                    let flat_size = rbr_render::curved::flat_size(&panel, aspect, lens.fov, size, max);
+                    let flat = renderer.offscreen_target(flat_size);
+                    let flat_view = flat.create_view(&Default::default());
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    let frame_view = FrameView { views: &views, index: 0, first: true, at: None };
+                    let stats = renderer.render_view(&mut encoder, &flat_view, flat_size, frame_view);
+                    eprintln!("screenshot: {stats:?}");
+                    gpu.queue.submit([encoder.finish()]);
+                    let target = renderer.offscreen_target(size);
+                    let view = target.create_view(&Default::default());
+                    let warp = rbr_render::curved::Warp::new(&gpu.device, format);
+                    let params = rbr_render::curved::Params::of(&panel, aspect, lens.fov);
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    warp.draw(&gpu.device, &gpu.queue, &mut encoder, &flat_view, &view, &params);
+                    gpu.queue.submit([encoder.finish()]);
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    overlay.set_region(Some(triple::hud_region(screens, size)));
+                    overlay.draw_with(&gpu.device, &gpu.queue, &mut encoder, &view, size, paint);
+                    renderer.read_back(encoder, &target)?
+                }
+            },
         };
         let path = match args.sequence {
             0 => path.to_path_buf(),

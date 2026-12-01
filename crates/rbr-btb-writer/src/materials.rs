@@ -63,6 +63,9 @@ pub struct Layers {
     /// `ReRbrLayerBlend=S` (with `uv`): DiRT Rally's road blend, `DetailBlendScale` `S`, the height maps in the alpha of the
     /// second and third details.
     pub blend: Option<f32>,
+    /// `ReRbrLayerHeight=D,K` (with `uv`): the details are materials with their height in the alpha, mixed by height over
+    /// `D`, tinted by the diffuse to the power `K` (`rbr_btb::scene::Layers::height`).
+    pub height: Option<[f32; 2]>,
 }
 
 /// A float with a decimal point and no exponent: BTB reads a bare `1,1,1` as 1.1 and 1.
@@ -138,6 +141,9 @@ pub fn section_with(out: &mut String, name: &str, texture: &str, transparent: bo
         }
         if let Some(scale) = layers.blend {
             let _ = writeln!(out, "ReRbrLayerBlend={}", decimal(scale));
+        }
+        if let Some([depth, tint]) = layers.height {
+            let _ = writeln!(out, "ReRbrLayerHeight={},{}", decimal(depth), decimal(tint));
         }
         let _ = writeln!(out, "ReRbrLayerDetail={}", layers.details.join(","));
         let _ = writeln!(out, "ReRbrLayerScale={}", list(&mut layers.scale.iter().flatten().map(|m| decimal(*m))));

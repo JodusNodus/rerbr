@@ -212,6 +212,8 @@ pub struct Layers {
     pub uv: bool,
     /// `rbr_btb::scene::Layers::blend`: DiRT Rally's road blend with this `DetailBlendScale`.
     pub blend: Option<f32>,
+    /// `rbr_btb::scene::Layers::height`: materials mixed by their heights over a band, tinted by the diffuse.
+    pub height: Option<[f32; 2]>,
     pub magic: f32,
     /// Each detail's `(u, v)` multiplier.
     pub scale: [[f32; 2]; 4],
@@ -220,14 +222,16 @@ pub struct Layers {
 }
 
 impl Layers {
-    fn bits(&self) -> ([TextureRef; 6], [bool; 2], [u32; 17], Option<u32>) {
+    #[allow(clippy::type_complexity)]
+    fn bits(&self) -> ([TextureRef; 6], [bool; 2], [u32; 17], Option<u32>, Option<[u32; 2]>) {
         let numbers = std::iter::once(self.magic).chain(self.scale.iter().chain(&self.offset).flatten().copied());
         let mut bits = [0; 17];
         for (slot, number) in bits.iter_mut().zip(numbers) {
             *slot = number.to_bits();
         }
         let [a, b, c, d] = self.details;
-        ([self.diffuse, self.mask, a, b, c, d], [self.world, self.uv], bits, self.blend.map(f32::to_bits))
+        let height = self.height.map(|h| h.map(f32::to_bits));
+        ([self.diffuse, self.mask, a, b, c, d], [self.world, self.uv], bits, self.blend.map(f32::to_bits), height)
     }
 }
 

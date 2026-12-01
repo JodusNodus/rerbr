@@ -13,7 +13,7 @@ use crate::latency::Latency;
 use crate::pacer::Pacer;
 use crate::scene::Scene;
 use crate::shown::{self};
-use crate::triple::Side;
+use crate::triple::{CurvedCache, Side};
 use feed::Feed;
 use input::shifter;
 use rbr_formats::data::Data;
@@ -107,19 +107,26 @@ pub(super) struct Running {
     /// Triple screens (`--triple`) or a curved panel (`--curved`), and the side screens' windows (`--triple-monitors`;
     /// none: the window holds the three).
     screens: Option<Screens>,
+    /// `--screen-aspect`: the screens' physical aspect for their geometry, else the pixels' aspect.
+    screen_aspect: Option<f32>,
+    /// A curved panel's warp and flat texture (`None` until its first frame).
+    curved: Option<CurvedCache>,
     sides: Vec<Side>,
 }
 
 impl Running {
-    /// Whether the window holds the three views.
+    /// Whether the window holds the three views (a triple rig's; a curved panel warps one view across it).
     fn spanned(&self) -> bool {
-        self.screens.is_some() && self.sides.is_empty()
+        matches!(self.screens, Some(Screens::Triple(_))) && self.sides.is_empty()
     }
 
     /// Where the HUD and the menus go in the window, `None` all of it ([`crate::triple::hud_region`]).
     fn hud_region(&self) -> Option<[u32; 4]> {
         let size = (self.config.width, self.config.height);
-        self.screens.as_ref().filter(|_| self.spanned()).map(|screens| crate::triple::hud_region(screens, size))
+        self.screens
+            .as_ref()
+            .filter(|screens| self.spanned() || matches!(screens, Screens::Curved(_)))
+            .map(|screens| crate::triple::hud_region(screens, size))
     }
 }
 pub struct App {
