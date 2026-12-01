@@ -773,7 +773,9 @@ mod tests {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
         let retail_text =
             String::from_utf8_lossy(&data.read("Maps\\TrackSettings.ini").expect("retail sky")).into_owned();
-        let embedded_text = String::from_utf8_lossy(rbr_formats::embedded::get("Maps\\TrackSettings.ini").expect("embedded")).into_owned();
+        let embedded_text =
+            String::from_utf8_lossy(rbr_formats::embedded::get("Maps\\TrackSettings.ini").expect("embedded"))
+                .into_owned();
         let (retail, embedded) = (ini::parse(&retail_text).unwrap(), ini::parse(&embedded_text).unwrap());
         let sky41: Vec<&Section> = retail.iter().filter(|s| s.name.starts_with("41")).collect();
         assert_eq!(sky41.len(), 7);

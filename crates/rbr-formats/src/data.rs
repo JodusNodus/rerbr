@@ -324,8 +324,9 @@ mod tests {
         assert_eq!(missing.resolve(path), None);
         assert_eq!(missing.read(path), Some(bytes.to_vec()));
         assert_eq!(missing.read(&path.to_ascii_lowercase().replace('\\', "/")), Some(bytes.to_vec()));
-        // ... but never when a layer has it.
-        let shadowed = Data::new(tree("read-shadow", &[(path, "retail")]), None);
+        // ... but never when a layer has it (as a filesystem path, with separators for the platform).
+        let file = path.replace('\\', "/");
+        let shadowed = Data::new(tree("read-shadow", &[(file.as_str(), "retail")]), None);
         assert_eq!(shadowed.read(path), Some(b"retail".to_vec()));
     }
 

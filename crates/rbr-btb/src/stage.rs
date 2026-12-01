@@ -166,7 +166,14 @@ mod tests {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
         let retail = data.read("Maps\\track-41_M.ini").expect("retail ini");
         let retail = String::from_utf8_lossy(&retail);
-        let textures = retail.lines().filter(|l| l.split_once('=').is_some_and(|(key, _)| key.strip_prefix("Texture").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())))).count();
+        let textures = retail
+            .lines()
+            .filter(|l| {
+                l.split_once('=').is_some_and(|(key, _)| {
+                    key.strip_prefix("Texture").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                })
+            })
+            .count();
         assert_eq!(textures, 34);
     }
 }

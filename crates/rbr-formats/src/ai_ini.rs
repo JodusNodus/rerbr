@@ -543,7 +543,10 @@ mod tests {
         let Some(data) = crate::data::Data::from_env() else { return };
         let embedded =
             |member: &str| String::from_utf8_lossy(crate::embedded::get(member).expect("embedded")).into_owned();
-        assert_eq!(parse_master(&embedded("Misc/ai/ai.ini")).unwrap(), parse_master(&read(&data, "Misc/ai/ai.ini")).unwrap());
+        assert_eq!(
+            parse_master(&embedded("Misc/ai/ai.ini")).unwrap(),
+            parse_master(&read(&data, "Misc/ai/ai.ini")).unwrap()
+        );
         assert_eq!(
             parse_roster(&embedded("Misc/ai/aidrv.ini")).unwrap(),
             parse_roster(&read(&data, "Misc/ai/aidrv.ini")).unwrap()

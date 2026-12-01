@@ -6,8 +6,8 @@
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    let base = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
-        .join("../../base");
+    let base =
+        std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR")).join("../../base");
     println!("cargo::rerun-if-changed={}", base.display());
     let mut files: Vec<(String, String)> = Vec::new();
     walk(&base, &base, &mut files);

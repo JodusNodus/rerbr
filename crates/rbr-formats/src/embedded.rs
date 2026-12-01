@@ -18,8 +18,7 @@ pub fn get(dos_path: &str) -> Option<&'static [u8]> {
         .iter()
         .find(|(path, _)| {
             let have: Vec<&str> = path.split(['\\', '/']).filter(|c| !c.is_empty()).collect();
-            have.len() == want.len()
-                && have.iter().zip(&want).all(|(a, b)| a.eq_ignore_ascii_case(b))
+            have.len() == want.len() && have.iter().zip(&want).all(|(a, b)| a.eq_ignore_ascii_case(b))
         })
         .map(|(_, bytes)| *bytes)
 }
