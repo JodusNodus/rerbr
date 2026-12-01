@@ -83,7 +83,10 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
   every retail file it covers (`RBR_DATA`).
 - Physics ports are pure functions over typed values; memory access (`Mem`, raw offsets) only in the subsystem's
   `layout.rs` or `layout/` directory.
-- Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are generated tables of small functional game data (`exe_data.rs`, `lsp_tables.rs`, `prime_lsp.rs`), which let the game run on the retail disc's files alone; assets (textures, models, animations, sounds, speech, binaries) are never committed.
+- Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are
+  generated tables of small functional game data (`exe_data.rs`, `lsp_tables.rs`, `prime_lsp.rs`), which let the game
+  run on the retail disc's files alone; assets (textures, models, animations, sounds, speech, binaries) are never
+  committed.
 
 ## Git hygiene
 
