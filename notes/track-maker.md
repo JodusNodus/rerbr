@@ -519,6 +519,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   broadleaves also `ROOT_SINK` 0.04 h + slope x 1.2 m (`ROOT_MAX`). Bake: `pinch_flare` (stamp ` flare3`) pulls in "mangrove"
   flares, `rootflare` adds 5 buttress lobes to straight trunks (zone `max(4 x trunk radius, 16 % h)` 1-2.4 m,
   `rootflare::VERSION`).
+  Roots (`treeset::root_exposure`, in `finish`): a near model's vertices within `ROOT_BAND` 1 m of its lowest and past `ROOT_OUT` 1.3 trunk
+  radii from the axis must not stand over the lowest drawn ground below them: the tree sinks by the excess + 0.03 m, ≤ `ROOT_EXTRA_MAX` 0.8 m
+  (drawn only; proof.py collision unchanged). On 9.8-10.6 km 17 % of 1245 near trees had roots over the ground (median 0.18 m, max 1.9).
 - Dead ends: `--species DIR` (generated species trees replacing the tree models): tried, no gain over the Poly Haven and tree-set
   models in the open (blobby, lighter, +94 MB textures), removed; `scripts/track-maker/species-trees.py` stays (it also generates
   the hedge sections and models a tree set can name). Sketchfab rejects: non-native species, wrong season or
