@@ -556,39 +556,48 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
     rbr_btb_writer::textures::encode_fine(true, W, H, rgba)
 }
 
-/// A mouth's dirt apron: gravel (wet and grey brown: the pale sand it was read as a patch across half the road at s 2137) or mud where a side road or an unpaved track meets the road, `W` texels across the
+/// A mouth's dirt apron: gravel (pale warm grey stones) or mud where a side road or an unpaved track meets the road, `W` texels across the
 /// road and `H` along [`crate::look::MOUTH_LENGTH`] metres. `side` +1 dries from the left, -1 from the right; the fan
 /// spreads from that edge over the middle and the wheel-carried streaks run on in the wheel tracks; `strength`
-/// (0..1) is the coverage, `seed` the mouth's own. A DXT5 `.dds`.
+/// (0..1) is the coverage, `seed` the mouth's own. Mud is the same family as [`crate::roaddirt`]'s hand-set cover
+/// (warm, about 0.75x the road's luma, bands over the wheel tracks and the strip between) so the two never clash. A DXT5 `.dds`.
 pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8> {
     const W: u32 = 96;
     const H: u32 = 256;
     let (mud, stone): ([f64; 3], f64) =
-        if gravel { ([0.28, 0.26, 0.22], 0.08) } else { ([0.33, 0.28, 0.21], 0.07) };
+        if gravel { ([0.52, 0.47, 0.39], 0.10) } else { ([0.60, 0.46, 0.31], 0.06) };
     let mut rgba = vec![0u8; (W * H * 4) as usize];
     for y in 0..H {
         for x in 0..W {
             let (u, v) = ((f64::from(x) + 0.5) / f64::from(W), (f64::from(y) + 0.5) / f64::from(H));
             let d = if side > 0. { u } else { 1. - u };
             let t = (v - 0.5) * 2.;
-            // The fan from the mouth's edge, and the wheel-carried streaks reaching further along.
+            // The fan from the mouth's edge, the wheel-carried streaks running on in the wheel tracks, and the
+            // strip between them; patchy stretches thin into clean tarmac. Broad noise shapes the alpha, fine
+            // grain only tones the colour (no flat patch with an outline).
             let fan = (-d / 0.35).exp() * (-t * t / 0.6).exp();
+            let tread = 0.82 + 0.18 * (u * 260. + 3. * noise(seed + 9, u * 30., v * 12., 30, 12)).sin();
             let streaks = [0.30, 0.70]
-                .map(|c| (-((u - c) / 0.075).powi(2)).exp() * (-t * t / 1.4).exp())
+                .map(|c| (-((u - c) / 0.10).powi(2)).exp() * (-t * t / 1.4).exp())
                 .iter()
                 .sum::<f64>()
-                * 0.35;
-            let mottle = noise(seed, u * 7., v * 16., 7, 16) * 0.6 + noise(seed + 1, u * 23., v * 52., 23, 52) * 0.4;
-            let cover = strength * (fan * (0.35 + 0.65 * mottle) + streaks * (0.4 + 0.6 * mottle));
+                * 0.55
+                * tread;
+            let middle = (-((u - 0.5) / 0.20).powi(2)).exp() * (-t * t / 1.2).exp() * 0.35;
+            let broad = noise(seed, u * 5., v * 9., 5, 9) * 0.6 + noise(seed + 1, u * 11., v * 21., 11, 21) * 0.4;
+            let patch = smooth(0.30, 0.62, broad);
+            let fine = noise(seed + 4, u * 48., v * 96., 48, 96);
+            let cover = strength * patch * (fan * (0.35 + 0.65 * broad) + streaks * (0.4 + 0.6 * broad) + middle);
             // A floor under the wash: fully-clear texels would tip the material into an alpha-tested cutout
             // (`scene::alpha`: partials must outnumber clears), whose dark texels would render opaque.
             let alpha = (0.04 + 0.96 * (cover * 1.15).clamp(0., 1.)).clamp(0., 1.);
             // Stones: pale and dark speckle over the wash.
             let agg = rnd(seed + 2, x as i64, y as i64);
             let lift = if agg > 0.972 { stone } else if agg < 0.028 { -stone * 0.8 } else { 0. };
+            let tone = 0.92 + 0.16 * fine;
             let o = ((y * W + x) * 4) as usize;
             for (dst, m) in rgba[o..o + 3].iter_mut().zip(&mud) {
-                *dst = ((m + lift).clamp(0., 1.) * 255.).round() as u8;
+                *dst = ((m * tone + lift).clamp(0., 1.) * 255.).round() as u8;
             }
             rgba[o + 3] = (alpha * 255.).round() as u8;
         }
