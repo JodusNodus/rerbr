@@ -894,7 +894,7 @@ mod tests {
         let clear = |_: f64, n: f64| n - 3.;
         let near = |_: f64, n: f64| n;
         let ctx = context(&clear, &near);
-        let pole = Pole { e: 0., n: 6., height: 8. };
+        let pole = Pole::new(0., 6., 8.);
         let houses: Vec<Vec<[f64; 2]>> = (0..BUILDINGS).map(|i| vec![[i as f64 * 5., 20.]]).collect();
         assert!(!build(&[], &[pole], &houses, &ctx).steel.is_empty());
         assert!(build(&[], &[pole], &houses[..BUILDINGS - 1], &ctx).steel.is_empty());
