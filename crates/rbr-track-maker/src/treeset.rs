@@ -271,8 +271,9 @@ const WALL_START: f64 = 0.02;
 /// The share of the other conifer placements drawn as broadleaves (the video's mixed woods and lines have fewer spruce than
 /// the LiDAR's leaf-off ground share says).
 pub const OPEN_CONIFER_BROAD: f64 = 0.2;
-/// Conifers (itself included) within about 30 m that make a stand or a clump: a conifer with fewer is drawn as a broadleaf.
-pub const CONIFER_GROUP: usize = 6;
+/// A conifer with no other conifer in its 3x3 10 m cells is a lone hedgerow or lane spruce among broadleaves and is
+/// drawn as a broadleaf; a pair or more keeps its needles (the video's field clumps are 2-5 spruces).
+pub const CONIFER_GROUP: usize = 2;
 /// A tree-set conifer's crown radius is at least this share of its height (a Norway spruce is 0.25-0.4 as wide as tall).
 pub const CONIFER_ASPECT: f64 = 0.2;
 /// The tree-set conifers' width range, in multiples of the model's own: wider than [`WIDTH_RANGE`], so a narrow column model
