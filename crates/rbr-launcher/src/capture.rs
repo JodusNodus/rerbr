@@ -37,6 +37,10 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         (Page::Import, "import"),
     ];
     for (page, name) in pages {
+        // The rally school is retail-only: no School shot disc-less.
+        if form.no_install && page == Page::School {
+            continue;
+        }
         form.page = page;
         if page == Page::Circuit {
             form.wait_for_scan(&egui::Context::default());
