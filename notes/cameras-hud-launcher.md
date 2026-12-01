@@ -559,9 +559,19 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   turn), `triple_monitors` (left,centre,right names: with fullscreen, `--triple-monitors`, a window a monitor;
   unset or windowed: one window split in thirds). The FOV sliders set the centre screen's field of view; the true
   field of view readout takes a third of a spanned display's or the window's aspect.
-- Screen section (Graphics, `screen_page.rs`, Single / Curved / Triple): `curved` (off; triple wins when both are on),
-  `screen_diagonal` (34 in, 24-65), `screen_radius` (1800 mm, 800-4000), `screen_distance` (70 cm, 30-200); curved
-  adds `viewer --curved D,R,DIST`. `fov_from_screen` (off; Match my screen / Manual): on, `--fov` is the screen's true
+- Screen section (Graphics, `screen_page.rs`, Setup Single / Triple, Shape Flat / Curved for Single; modelled on the
+  FOV calculator, 2026-12-01): `curved` (off) and `triple` (off) as before, triple winning when both are on, so an
+  old file's `curved = on` loads as Single + Curved; `screen_diagonal` (34 in, 24-65), `screen_radius` (1800 mm,
+  800-4000), `screen_distance` (70 cm, 30-200); curved adds `viewer --curved D,R,DIST`. `screen_aspect` (unset: Auto,
+  the default, from the monitor's pixels when fullscreen and known, else the window, 16:9 before known; the combo
+  shows what Auto resolved to) or one of 16:9, 16:10, 21:9 (stored 43:18, the 3440x1440 panel's), 24:10, 32:9,
+  32:10, 5:4, 4:3, applying to whichever setup is active; it replaces the pixel aspect in the field-of-view math when not Auto, and a curved panel or triple
+  screens pass `viewer --screen-aspect W:H` (the flag itself lands from the other worker). `screen_units` (cm, or
+  in; always stored in cm). Common screens fill size, aspect and curve (12 generic presets, Triple only the flat
+  16:9 ones in its range; else Custom). Curve radius quick picks 1000/1500/1800/2300/3800R beside the slider. The
+  readout is horizontal and vertical true field of view ("89° across, 25° high"), the viewer clamp, triple side angle
+  and monitor-unknown notes kept; a top-down diagram (eye, screens to scale, field-of-view wedge; pure geometry with
+  a unit test) updates live. `fov_from_screen` (off; Match my screen / Manual): on, `--fov` is the screen's true
   field of view (`Form::screen_fov`: flat whole width, curved whole panel, triple centre screen; to 0.1°, within
   30-120) and `fov` keeps the manual value; picking Curved or Triple turns it on. A `fov` the pause menu's Camera page
   wrote (it differs from the manual value at the reread) turns it off. Modelled on iRacing's monitor setup, Le Mans

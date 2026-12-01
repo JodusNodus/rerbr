@@ -9,9 +9,10 @@
 //! frame ([`Rig::screens`]). At the seat's own distance's field of view ([`Rig::true_fov`]) the screens show the
 //! world at its true size.
 //!
-//! A curved panel ([`Curved`], `viewer --curved`) is drawn as three flat segments along its arc: a triple rig without
-//! frames whose side screens turn by the angle a segment spans ([`Curved::rig`]). There the field of view the cameras
-//! set is the whole panel's; [`Screens::screens`] turns it into the centre segment's.
+//! A curved panel ([`Curved`], `viewer --curved`) is drawn as one flat view remapped onto its cylinder by the warp
+//! pass (`crate::curved`): the field of view the cameras set is the whole panel's edge-to-edge angle, and the pure
+//! geometry here ([`curved_alpha`], [`curved_centre_depth`], [`curved_half_tangents`], [`curved_sample`],
+//! [`curved_flat_size`]) maps each window pixel onto the arc and sizes the flat view.
 
 use crate::coords;
 use glam::{Mat4, Quat, Vec3};
@@ -29,15 +30,13 @@ pub enum Screens {
 }
 
 impl Screens {
-    /// The left, centre and right views at horizontal field of view `fov` (radians), each `aspect` wide per high: a
-    /// triple rig's centre screen shows `fov`, a curved panel's whole width does.
-    pub fn screens(&self, fov: f32, aspect: f32) -> [Screen; 3] {
+    /// The frame's views at horizontal field of view `fov` (radians) for screens `aspect` wide per high: a triple
+    /// rig's left, centre and right, or a curved panel's one flat view covering the whole panel
+    /// ([`Curved::flat_screen`]; the warp pass maps it onto the arc).
+    pub fn screens(&self, fov: f32, aspect: f32) -> Vec<Screen> {
         match self {
-            Screens::Triple(rig) => rig.screens(fov, aspect),
-            Screens::Curved(panel) => {
-                let whole = aspect * SEGMENTS;
-                panel.rig(whole).screens(panel.centre_fov(fov, whole), aspect)
-            }
+            Screens::Triple(rig) => rig.screens(fov, aspect).to_vec(),
+            Screens::Curved(panel) => vec![panel.flat_screen(fov, aspect)],
         }
     }
 }
@@ -145,11 +144,10 @@ fn width(diagonal: f32, aspect: f32) -> f32 {
     diagonal * INCH * aspect / (1.0 + aspect * aspect).sqrt()
 }
 
-/// The flat segments a curved panel is drawn as.
-const SEGMENTS: f32 = 3.0;
-
-/// A curved panel (ours): one screen bent along a circle towards the player, drawn as [`SEGMENTS`] flat segments, the
-/// chords of equal arcs. The segments' heights take the arc's pixels' aspect, about 0.2 % short at 1800R.
+/// A curved panel (ours): one screen bent along a circle towards the player, drawn as one flat view remapped onto
+/// its cylinder by the warp pass (`crate::curved`). All depths in millimetres, the eye at the origin looking down
+/// +z, x right and y up: the panel's middle is ahead of the eye, its curve's centre behind it once the panel's
+/// edge-to-edge angle is under 180 degrees.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Curved {
     /// The image's diagonal, inches.
@@ -180,31 +178,14 @@ impl Curved {
         width(self.diagonal, aspect)
     }
 
-    /// The angle each segment spans about the curve's centre, radians.
-    fn segment_angle(&self, aspect: f32) -> f32 {
-        self.width(aspect) / (SEGMENTS * self.radius)
-    }
-
-    /// The segments as a triple rig for a panel `aspect` wide per high: no frames, each side segment turned by the
-    /// segment angle, each segment's chord as its screen's width and the eye at the centre chord.
-    pub fn rig(&self, aspect: f32) -> Rig {
-        let angle = self.segment_angle(aspect);
-        let chord = 2.0 * self.radius * (angle * 0.5).sin();
-        let sagitta = self.radius * (1.0 - (angle * 0.5).cos());
-        Rig {
-            diagonal: chord / width(1.0, aspect / SEGMENTS),
-            bezel: 0.0,
-            distance: self.distance - sagitta / 10.0,
-            angle: Some(angle.to_degrees()),
-        }
-    }
-
-    /// The centre segment's horizontal field of view (radians) when the whole panel, `aspect` wide per high, shows
-    /// `fov`: the eye's distance in chords is where the outer segments' far edges are `fov` apart.
-    pub fn centre_fov(&self, fov: f32, aspect: f32) -> f32 {
-        let (sin, cos) = self.segment_angle(aspect).sin_cos();
-        let distance = sin + (0.5 + cos) / (fov * 0.5).tan();
-        2.0 * (0.5 / distance).atan()
+    /// The panel's one flat view at horizontal field of view `fov` (radians), the whole panel edge to edge, for a
+    /// panel `aspect` wide per high: symmetric, its half-tangents covering the arc's edges
+    /// ([`curved_half_tangents`]).
+    pub fn flat_screen(&self, fov: f32, aspect: f32) -> Screen {
+        let width = self.width(aspect);
+        let alpha = curved_alpha(width, self.radius);
+        let (tx, ty) = curved_half_tangents(fov, width / aspect, curved_edge_depth(self.radius, alpha, fov));
+        Screen { yaw: 0.0, left: -tx, right: tx, bottom: -ty, top: ty }
     }
 
     /// The whole panel's horizontal field of view at the panel's distance, radians: the one that shows the world at
@@ -213,6 +194,88 @@ impl Curved {
         let half = self.width(aspect) / (2.0 * self.radius);
         let depth = self.distance * 10.0 - self.radius * (1.0 - half.cos());
         2.0 * (self.radius * half.sin()).atan2(depth)
+    }
+}
+
+/// Half the angle a curved panel's arc width `width` (mm) spans about its curve centre of `radius` (mm):
+/// α = W / (2R).
+///
+/// The depths below run in `f64`: at R = 1e9 the arc is all but flat and `f32` still holds the angle, but the
+/// centre depth cancels the radius against it there.
+pub fn curved_alpha(width: f32, radius: f32) -> f32 {
+    (0.5 * width as f64 / radius as f64) as f32
+}
+
+/// The curve centre's depth (mm) behind the eye when the whole panel shows horizontal field of view `fov` (radians):
+/// c = R sin α / tan(F/2) − R cos α. At F = [`Curved::true_fov`] this is D − R with D the seat's
+/// distance, so the eye-to-middle depth ([`curved_middle_depth`]) is D.
+pub fn curved_centre_depth(radius: f32, alpha: f32, fov: f32) -> f32 {
+    let (r, a, f) = (radius as f64, alpha as f64, fov as f64);
+    (r * a.sin() / (0.5 * f).tan() - r * a.cos()) as f32
+}
+
+/// The eye-to-panel-middle depth (mm): Dv = c + R, worked out as R sin α / tan(F/2) + R(1 − cos α) so a
+/// nearly flat panel keeps its millimetres (c + R in `f32` rounds the seat's distance away).
+pub fn curved_middle_depth(radius: f32, alpha: f32, fov: f32) -> f32 {
+    let (r, a, f) = (radius as f64, alpha as f64, fov as f64);
+    (r * a.sin() / (0.5 * f).tan() + r * (1.0 - a.cos())) as f32
+}
+
+/// The panel's nearest column's depth (mm): its edges, c + R cos α = R sin α / tan(F/2), the exact form, which
+/// needs the most vertical range ([`curved_half_tangents`]).
+pub fn curved_edge_depth(radius: f32, alpha: f32, fov: f32) -> f32 {
+    let (r, a, f) = (radius as f64, alpha as f64, fov as f64);
+    (r * a.sin() / (0.5 * f).tan()) as f32
+}
+
+/// The flat view's half-tangents at horizontal field of view `fov` (radians) for a panel `height` (mm) high whose
+/// nearest column is `edge_depth` (mm) ahead: tx = tan(F/2) across, ty = (H/2) / edge vertically.
+pub fn curved_half_tangents(fov: f32, height: f32, edge_depth: f32) -> (f32, f32) {
+    let (f, h, e) = (fov as f64, height as f64, edge_depth as f64);
+    ((0.5 * f).tan() as f32, (0.5 * h / e) as f32)
+}
+
+/// Panel pixel (`u`, `v`) in [0, 1]² (`v` down) at eye-to-middle depth `middle` (mm, [`curved_middle_depth`]),
+/// radius `radius` (mm), half-angle `alpha`, height `height` (mm) and flat half-tangents (`tx`, `ty`): the point
+/// P = (R sin φ, y, Dv − R(1 − cos φ)) with φ = (2u − 1)α and y = (0.5 − v)H, its normalised device
+/// coordinates (P.x/P.z / tx, P.y/P.z / ty) and its flat sample (0.5 + 0.5 ndc.x, 0.5 − 0.5 ndc.y). The depth is the
+/// stable form of c + R cos φ (Dv = c + R): at R = 1e9 the `f32` centre depth has already rounded the seat's distance
+/// away, while the middle depth holds its millimetres. The panel's edges land on ndc.x = ±1, its corners inside
+/// [−1, 1]².
+#[allow(clippy::too_many_arguments)]
+pub fn curved_sample(
+    u: f32,
+    v: f32,
+    middle: f32,
+    radius: f32,
+    alpha: f32,
+    height: f32,
+    tx: f32,
+    ty: f32,
+) -> ([f32; 2], [f32; 2]) {
+    let (u, v) = (u as f64, v as f64);
+    let (m, r, a, h) = (middle as f64, radius as f64, alpha as f64, height as f64);
+    let (tx, ty) = (tx as f64, ty as f64);
+    let phi = (2.0 * u - 1.0) * a;
+    let (x, y, z) = (r * phi.sin(), (0.5 - v) * h, m - r * (1.0 - phi.cos()));
+    let ndc = [x / z / tx, y / z / ty];
+    let uv = [0.5 + 0.5 * ndc[0], 0.5 - 0.5 * ndc[1]];
+    ([ndc[0] as f32, ndc[1] as f32], [uv[0] as f32, uv[1] as f32])
+}
+
+/// The flat texture's size for an output of `output` pixels: Wf = ceil(Wp · Dv · tx / (Rα)) wide, so the
+/// centre column maps 1:1, and Hf = ceil(Hp · Dv / edge) high, each within 1 to `max` (the device's maximum
+/// texture dimension). `half_arc` is Rα (half the arc width), `middle` and `edge` the depths above.
+pub fn curved_flat_size(output: (u32, u32), middle: f32, tx: f32, half_arc: f32, edge: f32, max: u32) -> (u32, u32) {
+    let size = |pixels: u32, top: f64, bottom: f64| {
+        let size = (f64::from(pixels) * top / bottom).ceil();
+        (size.clamp(1.0, f64::from(max.max(1))) as u32).max(1)
+    };
+    let (middle, tx, half_arc, edge) = (middle as f64, tx as f64, half_arc as f64, edge as f64);
+    let sane = [middle, tx, half_arc, edge].iter().all(|v| v.is_finite() && *v > 0.0);
+    match sane {
+        true => (size(output.0, middle * tx, half_arc), size(output.1, middle, edge)),
+        false => (output.0.clamp(1, max.max(1)), output.1.clamp(1, max.max(1))),
     }
 }
 
@@ -305,11 +368,6 @@ mod tests {
         Curved { diagonal: 49.0, radius: 1800.0, distance: 70.0 }
     }
 
-    /// The right segment's far edge, as the angle off the centre segment's axis.
-    fn far_edge(screens: &[Screen; 3]) -> f32 {
-        screens[2].yaw + screens[2].right.atan()
-    }
-
     #[test]
     fn parses_the_curved_panel_and_refuses_a_half_circle() {
         assert_eq!(Curved::parse("49,1800,70"), Some(panel()));
@@ -325,61 +383,77 @@ mod tests {
     #[test]
     fn a_49_inch_1800r_panel_at_70_cm() {
         let close = |value: f32, expected: f32, what: &str| assert!((value - expected).abs() < 0.05, "{what} {value}");
-        close(panel().width(ULTRAWIDE), 1198.1, "arc width");
-        let rig = panel().rig(ULTRAWIDE);
-        close(rig.side_angle(ULTRAWIDE / 3.0).to_degrees(), 12.71, "segment angle");
-        close(rig.width(ULTRAWIDE / 3.0), 398.6, "chord");
-        close((70.0 - rig.distance) * 10.0, 11.1, "sagitta");
-        let fov = panel().true_fov(ULTRAWIDE);
+        let panel = panel();
+        close(panel.width(ULTRAWIDE), 1198.1, "arc width");
+        close(curved_alpha(panel.width(ULTRAWIDE), panel.radius).to_degrees(), 19.07, "half-angle");
+        let fov = panel.true_fov(ULTRAWIDE);
         close(fov.to_degrees(), 88.7, "true field of view");
-        close(panel().centre_fov(fov, ULTRAWIDE).to_degrees(), 32.3, "centre segment's");
+        // At the true field of view the eye-to-middle depth is the seat's distance.
+        let alpha = curved_alpha(panel.width(ULTRAWIDE), panel.radius);
+        close(curved_middle_depth(panel.radius, alpha, fov), panel.distance * 10.0, "eye to middle");
         let flat = Rig { diagonal: 49.0, bezel: 0.0, distance: 70.0, angle: None };
         close(flat.true_fov(ULTRAWIDE).to_degrees(), 81.1, "flat");
     }
 
-    #[test]
-    fn the_segments_end_on_the_arc() {
-        let rig = panel().rig(ULTRAWIDE);
-        let (chord, angle) = (rig.width(ULTRAWIDE / 3.0), rig.side_angle(ULTRAWIDE / 3.0));
-        // From the eye, millimetres: across and ahead. The curve's centre is the radius behind the panel's middle.
-        let centre = (0.0, panel().distance * 10.0 - panel().radius);
-        let joint = (chord * 0.5, rig.distance * 10.0);
-        let end = (joint.0 + chord * angle.cos(), joint.1 - chord * angle.sin());
-        for (x, z) in [joint, end] {
-            let off = (x - centre.0).hypot(z - centre.1) - panel().radius;
-            assert!(off.abs() < 0.01, "{off} mm off the arc at {x}, {z}");
-        }
+    /// The panel's warp parameters at `fov`: its middle depth, half-angle, height and half-tangents.
+    fn warp(fov: f32) -> (f32, f32, f32, f32, f32) {
+        let panel = panel();
+        let width = panel.width(ULTRAWIDE);
+        let alpha = curved_alpha(width, panel.radius);
+        let edge = curved_edge_depth(panel.radius, alpha, fov);
+        let (tx, ty) = curved_half_tangents(fov, width / ULTRAWIDE, edge);
+        (curved_middle_depth(panel.radius, alpha, fov), alpha, width / ULTRAWIDE, tx, ty)
     }
 
     #[test]
-    fn the_whole_panel_shows_the_set_field_of_view_and_the_segments_meet() {
+    fn the_panel_edges_land_on_the_flat_view_edges() {
         for degrees in [30.0f32, 65.0, 88.7, 120.0] {
-            let fov = degrees.to_radians();
-            let screens = Screens::Curved(panel()).screens(fov, ULTRAWIDE / 3.0);
-            let [left, centre, right] = screens;
-            assert!((2.0 * far_edge(&screens) - fov).abs() < 1e-5, "{degrees}");
-            assert!((right.yaw + right.left.atan() - centre.right.atan()).abs() < 1e-5);
-            assert!((left.yaw + left.right.atan() - centre.left.atan()).abs() < 1e-5);
+            let (middle, alpha, height, tx, ty) = warp(degrees.to_radians());
+            // The edges sample ndc.x = ±1 at any height; the corners stay inside [−1, 1]².
+            for v in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                for (u, edge) in [(0.0, -1.0), (1.0, 1.0)] {
+                    let (ndc, _) = curved_sample(u, v, middle, panel().radius, alpha, height, tx, ty);
+                    assert!((ndc[0] - edge).abs() < 1e-5, "{degrees} {u} {v}: {ndc:?}");
+                    assert!(ndc[1].abs() <= 1.0 + 1e-5, "{degrees} {u} {v}: {ndc:?}");
+                }
+            }
         }
-        // At the true field of view the eye sits at the seat's distance from the centre chord.
-        let fov = panel().true_fov(ULTRAWIDE);
-        let [_, centre, _] = Screens::Curved(panel()).screens(fov, ULTRAWIDE / 3.0);
-        let rig = panel().rig(ULTRAWIDE);
-        let eye = rig.width(ULTRAWIDE / 3.0) * 0.5 / centre.right;
-        assert!((eye - rig.distance * 10.0).abs() < 0.05, "{eye}");
     }
 
     #[test]
-    fn a_flat_panel_is_one_view_in_thirds() {
-        let flat = Curved { radius: 1.0e6, ..panel() };
-        let fov = 81.1f32.to_radians();
-        let screens = Screens::Curved(flat).screens(fov, ULTRAWIDE / 3.0);
-        let thirds = (fov * 0.5).tan() / 1.5;
-        let [left, centre, right] = screens.map(|s| [s.yaw + s.left.atan(), s.yaw + s.right.atan()]);
-        for (edges, expected) in [(left, [-3.0, -1.0]), (centre, [-1.0, 1.0]), (right, [1.0, 3.0])] {
-            let expected = expected.map(|t: f32| (t * thirds * 0.5).atan());
-            assert!(edges.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-4), "{edges:?} {expected:?}");
+    fn a_flat_panel_limit_is_the_identity() {
+        // R = 1e9: all but flat, so the warp is the plain view and the flat texture its size.
+        let flat = Curved { radius: 1.0e9, ..panel() };
+        let width = flat.width(ULTRAWIDE);
+        let alpha = curved_alpha(width, flat.radius);
+        let fov = flat.true_fov(ULTRAWIDE);
+        let middle = curved_middle_depth(flat.radius, alpha, fov);
+        let edge = curved_edge_depth(flat.radius, alpha, fov);
+        let (tx, ty) = curved_half_tangents(fov, width / ULTRAWIDE, edge);
+        let (w, h) = (5120u32, 1440u32);
+        let (wf, hf) = curved_flat_size((w, h), middle, tx, width * 0.5, edge, 16384);
+        assert!((wf as i32 - w as i32).abs() <= 2, "{wf} x {hf}");
+        assert!((hf as i32 - h as i32).abs() <= 2, "{wf} x {hf}");
+        // Every sample within half a pixel of its window pixel.
+        for iu in 0..=16 {
+            for iv in 0..=8 {
+                let (u, v) = (iu as f32 / 16.0, iv as f32 / 8.0);
+                let (_, uv) = curved_sample(u, v, middle, flat.radius, alpha, width / ULTRAWIDE, tx, ty);
+                assert!((uv[0] - u).abs() * wf as f32 <= 0.5, "{u} {v}: {uv:?}");
+                assert!((uv[1] - v).abs() * hf as f32 <= 0.5, "{u} {v}: {uv:?}");
+            }
         }
+    }
+
+    #[test]
+    fn the_flat_texture_size_clamps_to_the_device_limit() {
+        let (middle, _, _, tx, _) = warp(panel().true_fov(ULTRAWIDE));
+        let panel = panel();
+        let alpha = curved_alpha(panel.width(ULTRAWIDE), panel.radius);
+        let edge = curved_edge_depth(panel.radius, alpha, panel.true_fov(ULTRAWIDE));
+        let (wf, hf) = curved_flat_size((5120, 1440), middle, tx, panel.width(ULTRAWIDE) * 0.5, edge, 1024);
+        assert!(wf <= 1024 && hf <= 1024, "{wf} x {hf}");
+        assert!(wf >= 1 && hf >= 1, "{wf} x {hf}");
     }
 
     #[test]
