@@ -244,7 +244,6 @@ fn run() -> Result<(), String> {
         args.stage = Some(pad.stage);
     }
     let mut fmod_bank = None;
-    let mut synth_car: Option<(rbr_formats::car_pack::Pack, String, Option<String>, Option<u32>)> = None;
     if let Some(key) = &args.rsf_car {
         let root = std::env::var_os("RBR_RSF").map(PathBuf::from);
         let selected = rbr_formats::rsf::select(data, key, root.as_deref())?;
@@ -254,8 +253,6 @@ fn run() -> Result<(), String> {
         args.car_year = selected.car.year;
         args.pack_car.key.get_or_insert_with(|| format!("rsf-{}", selected.car.id));
         args.pack_car.model = Some(rbr_formats::car_pack::file_under(&selected.root, &selected.model.entry.file_name));
-        synth_car =
-            Some((selected.pack.clone(), selected.folder().to_owned(), selected.car.group.clone(), selected.car.year));
         data = selected.data;
     } else if args.pack_car.pack.is_some() {
         let resolved = args.pack_car.resolve(data)?;
@@ -263,20 +260,20 @@ fn run() -> Result<(), String> {
         eprintln!("viewer: {}", resolved.describe(key, None));
         args.car.get_or_insert_with(|| resolved.folder().to_owned());
         fmod_bank = resolved.bank.clone();
-        synth_car = Some((resolved.pack.clone(), resolved.folder().to_owned(), None, args.car_year));
         data = resolved.data;
     } else if let (Some(rbr_formats::car_pack::Skin::Dir(dir)), Some(car)) = (&args.pack_car.skin, &args.car) {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
     }
-    // A pack car without an FMOD bank plays the synthesised engine: disc-less always (no retail `audio.dat`
-    // for slot 5's sound), with the retail install only when opted in (`--engine-synth`). Bank cars keep their bank.
+    // A pack car without an FMOD bank plays the synthesised engine from its own data: disc-less always (no
+    // retail `audio.dat` for slot 5's sound), with the retail install only when opted in (`--engine-synth`).
+    // Bank cars keep their bank.
     if fmod_bank.is_none() {
-        if let Some((pack, folder, group, year)) = synth_car {
+        if let (Some(pack), Some(model)) = (&args.pack_car.pack, &args.pack_car.model) {
             if data.audio_dat().is_none() || args.engine_synth {
-                match rbr_sound::synth_engine::EngineParams::for_pack(&pack, &folder, group.as_deref(), year) {
+                match rbr_sound::synth_engine::EngineParams::for_pack_model(pack, model) {
                     Ok(params) => {
-                        eprintln!("viewer: sound: synthesised engine ({folder})");
+                        eprintln!("viewer: sound: synthesised engine ({} {params:?})", model.display());
                         args.synth = Some(params);
                     }
                     Err(e) => eprintln!("viewer: sound: no synthesised engine: {e}"),

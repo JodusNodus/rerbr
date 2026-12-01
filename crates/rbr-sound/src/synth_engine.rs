@@ -122,16 +122,18 @@ impl EngineParams {
     /// identity does; added packs carry none).
     pub fn for_pack_model(pack_path: &std::path::Path, model_path: &std::path::Path) -> Result<EngineParams, String> {
         let pack = car_pack::Pack::open(pack_path)?;
-        let folder = model_path
+        let model_folder = model_path
             .parent()
             .and_then(|parent| parent.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .ok_or(format!("{}: no model folder", model_path.display()))?;
-        let (group, year) = rsf_root(pack_path)
-            .map(rsf::Install::open)
-            .and_then(Result::ok)
-            .and_then(|install| install.find_pack(pack_path).map(|car| (car.group.clone(), car.year)))
-            .unwrap_or_default();
+        // An RSF pack's own name classifies (the folder facts key on it); an added pack's model folder stands in.
+        let (folder, group, year) = rsf_root(pack_path)
+            .and_then(|root| rsf::Install::open(root).ok())
+            .and_then(|install| {
+                install.find_pack(pack_path).map(|car| (car.pack.clone(), car.group.clone(), car.year))
+            })
+            .unwrap_or((model_folder, None, None));
         EngineParams::for_pack(&pack, &folder, group.as_deref(), year)
     }
 
@@ -540,7 +542,7 @@ mod tests {
         let dir = root.join("rsfdata/cars/Ford_Fiesta_R2_ngp6");
         let model = dir.join("Cars/x/x.sgc");
         let via_model = EngineParams::for_pack_model(&dir, &model).unwrap();
-        assert_eq!(via_model.cylinders, 4, "the model folder stands in for the pack name");
+        assert_eq!(via_model, params, "an RSF pack's own name classifies");
     }
 
     /// Goertzel magnitude at `freq` over `samples`.
