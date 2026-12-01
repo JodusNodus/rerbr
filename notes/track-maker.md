@@ -187,6 +187,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   cross-slope wobbles a few mm a metre and each twisted quad folds along its diagonal (crease pairs every 1.2-1.5 m). It takes ~15
   % off crossfall that changes within 16 m; built road against LiDAR |dz| median 2.3 cm (the cloud's own noise). Did not work: a
   smoothed strip (sigma 2-8 m, line or quadratic fit), a smoothed line height, a smoothed profile alone.
+- Bridge openings (`build.rs` `open`) look up the two grounds only inside each `Bridge::bounds` grown by `profile::reach`
+  (the levelling's read radius); elsewhere they agree bit for bit. Pieces over both bridges byte-identical; it was 312 s of v44's build.
 - `keep_under_band` (`build.rs`): on a narrow shelf (km 11.6-11.9) ground faces kept across the band's edge rose 1-2 cm over it;
   their unsettled corners are lowered until none of 91 test points is above the band. A corner comes down by the most any face
   needs, in every face on it (lowering per face cracked the ground along the edge).

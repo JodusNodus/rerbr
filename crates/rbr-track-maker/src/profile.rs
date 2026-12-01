@@ -225,6 +225,14 @@ const LEVEL_STEP: f64 = 1.;
 const FADE: f64 = 2.;
 const BIN: f64 = 8.;
 
+/// How far from a point `level(line, ground)` reads `ground`, metres: the Gaussian's span along the line, and the
+/// faded offset at both the point and the samples. Where two grounds agree within this of a point, their levelled
+/// heights there are the same.
+pub fn reach(line: &Line) -> f64 {
+    let widest = line.width.iter().copied().fold(0., f64::max);
+    (3. * LEVEL_SIGMA / LEVEL_STEP).round() * LEVEL_STEP + 2. * (widest / 2. + 2. * FADE)
+}
+
 /// `ground` with the road's cross-section smoothed along it. The terrain's cross-slope wobbles by a few millimetres a
 /// metre along the road (the survey), and the re-mesher's band, a strip of quads between sections, folds each
 /// twisted quad along its diagonal and undoes the fold at the next section: creases of 0.2° each undone by the next
