@@ -249,7 +249,7 @@ fn run() -> Result<(), String> {
         let selected = rbr_formats::rsf::select(data, key, root.as_deref())?;
         eprintln!("viewer: {}", selected.describe());
         args.car.get_or_insert_with(|| selected.folder().to_owned());
-        fmod_bank = selected.audio_bank.clone();
+        fmod_bank = selected.audio_bank;
         args.car_year = selected.car.year;
         args.pack_car.key.get_or_insert_with(|| format!("rsf-{}", selected.car.id));
         args.pack_car.model = Some(rbr_formats::car_pack::file_under(&selected.root, &selected.model.entry.file_name));
@@ -259,7 +259,7 @@ fn run() -> Result<(), String> {
         let key = args.pack_car.key.as_deref().unwrap_or("pack car");
         eprintln!("viewer: {}", resolved.describe(key, None));
         args.car.get_or_insert_with(|| resolved.folder().to_owned());
-        fmod_bank = resolved.bank.clone();
+        fmod_bank = resolved.bank;
         data = resolved.data;
     } else if let (Some(rbr_formats::car_pack::Skin::Dir(dir)), Some(car)) = (&args.pack_car.skin, &args.car) {
         // A retail car's skin (a pack car's went in with `resolve`).

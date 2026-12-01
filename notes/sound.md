@@ -445,9 +445,9 @@ inside). Inputs per step: the slew's rpm times the Doppler factor, `EngineNoise`
   the launcher's Graphics & sound switch, default off, passed like the other sound options).
 - Per-car data (no retail assets): `EngineParams::for_pack`/`for_rsf`/`for_pack_model` read the pack's `common.lsp`
   and first-found surface's `r_<surface>.lsp` through the game's readers (`Pack::read`, the `lsp` parser): cylinders
-  from `car_class::classify` (car metadata shared by physics and presentation; moved from `rbr-engine`, re-exported
-  as `rbr_engine::class`), `IdleRPM_NGP`, `RPMLimit`, the `EngineType_NGP` turbo bit, `CylinderVolume_NGP`. The
-  viewers build the params and pass them into `rbr-sound` (its lib has no `rbr-engine` dependency). Torque curve,
+  from `rbr_engine::class::classify` (a pure function of the car's metadata; `rbr-sound` depends on `rbr-engine` for
+  it alone), `IdleRPM_NGP`, `RPMLimit`, the `EngineType_NGP` turbo bit, `CylinderVolume_NGP`. The viewers build the
+  params and pass them into `rbr-sound`. Torque curve,
   bore/stroke, pipes, muffler: not carried, guessed or unused.
 - Level (measured, `synth_engine` tests pin it): `CALIBRATION` 1.2 puts the op-point mean RMS (2000-6500 rpm at 0.2
   and full load) at the in-car `LOUDNESS` target 0.255 (M3 0.2588, Fiesta 0.2643); the outside follows through the

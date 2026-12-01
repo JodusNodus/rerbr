@@ -523,7 +523,7 @@ mod tests {
         let (without, with) = (commands(false), commands(true));
         assert!(engine(&without) && turbo(&without), "retail turbo plays without the synth");
         assert!(engine(&with) && !turbo(&with) && !valve(&with));
-        // Through the mixer: the synth is audible, the empty retail engine (no banks) silent, both finite.
+        // Through the mixer: both audible and finite, the synth a different source.
         let render = |synth: bool| {
             let mut mixer = mixer(&bank, 44100, 1.0, Volumes::default());
             if synth {
