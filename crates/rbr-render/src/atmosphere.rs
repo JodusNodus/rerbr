@@ -14,7 +14,7 @@
 
 use glam::Vec3;
 use rbr_formats::ini::{self, Section};
-use rbr_formats::{rsf, stage_files};
+use rbr_formats::{embedded, rsf, stage_files};
 use std::path::Path;
 
 use crate::stage::Weather;
@@ -326,15 +326,21 @@ impl Default for Atmosphere {
 
 impl Atmosphere {
     /// The section for stage `name` (for example `track-54_E`) and `weather` (`dry`, `damp` or `wet`) in
-    /// `maps/TrackSettings.ini`, or the defaults when the file or a matching section is missing. A stage in a folder of
+    /// `maps/TrackSettings.ini`, or the compiled-in base layer's map-41 sky sections when the file is missing
+    /// (disc-less), or the defaults when neither has a matching section. A stage in a folder of
     /// its own (`rbr_formats::stage_files`) looks in its `TrackSettings<id>.ini` first (RallySimFans).
     /// The section `sky` names (the weather row's, `stage::Sky`) when the file has it, else one picked by `weather`.
     pub fn load(maps: &Path, name: &str, weather: &str, sky: Option<&str>) -> Atmosphere {
         let own = stage_files::folder(name)
             .zip(stage_files::parts(name))
             .and_then(|(folder, (id, _))| rsf::settings_text(folder, id));
-        let retail =
-            || std::fs::read(maps.join("TrackSettings.ini")).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+        let retail = || {
+            std::fs::read(maps.join("TrackSettings.ini"))
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                // No retail file (disc-less): the embedded map-41 sections. The maps file always wins.
+                .or_else(|| embedded::get("Maps\\TrackSettings.ini").map(|b| String::from_utf8_lossy(b).into_owned()))
+        };
         let track = stage_files::name(name);
         [own, retail()]
             .into_iter()

@@ -60,8 +60,7 @@ pub fn prepare(track: &Track, number: u32, data: &Data, out: &Path) -> Result<St
     write("col", crate::col::build(track)?)?;
     for ext in RETAIL {
         let name = format!("Maps\\{SKY_STAGE}.{ext}");
-        let from = data.resolve(&name).ok_or_else(|| format!("{name}: not found"))?;
-        write(ext, std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?)?;
+        write(ext, data.read(&name).ok_or_else(|| format!("{name}: not found"))?)?;
     }
     // Last: a build cut short is not taken for a finished one.
     std::fs::write(out.join(SOURCE_FILE), source).map_err(|e| format!("{SOURCE_FILE}: {e}"))?;

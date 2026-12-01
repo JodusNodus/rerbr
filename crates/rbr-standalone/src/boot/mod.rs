@@ -441,8 +441,7 @@ pub struct Image {
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
-    let at = data.resolve(path).ok_or(format!("{path}: not found"))?;
-    std::fs::read(&at).map_err(|e| format!("{}: {e}", at.display()))
+    data.read(path).ok_or(format!("{path}: not found"))
 }
 
 fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &str) -> Result<Vec<Node>, String> {

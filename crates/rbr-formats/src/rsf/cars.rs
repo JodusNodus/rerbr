@@ -662,8 +662,7 @@ pub fn select(data: Data, key: &str, root: Option<&Path>) -> Result<Selected, St
     let install = Install::open(root)?;
     let car = install.find(key).ok_or(format!("{key}: not an id or pack in {}'s cars.json", root.display()))?.clone();
     let pack = install.pack(&car)?;
-    let ini = data.resolve("Cars/Cars.ini").ok_or("Cars/Cars.ini: not found")?;
-    let text = std::fs::read(&ini).map_err(|e| format!("{}: {e}", ini.display()))?;
+    let text = data.read("Cars/Cars.ini").ok_or("Cars/Cars.ini: not found")?;
     let retail = cars::parse(&String::from_utf8_lossy(&text)).map_err(|e| e.to_string())?;
     let model = install.model_entry(&car, &retail)?;
     let resolved =
