@@ -506,7 +506,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the hedge sections and models a tree set can name). Sketchfab rejects: non-native species, wrong season or
   form, Lombardy poplar (columns), full red oak 39138 (rust mushrooms), `crataegus_3`, `hawthorn_tree`, `hazelnut_bush` (flat leaf
   planes), fir_tree and Norway spruce 1943 (spires), gravel beech and hornbeam vertex-colour grades (salmon). Blue leaf gains (the
-  blue is the renderer's). `--tree-scatter`, `--yellow-floor` (hazel reads as pale lime blobs; scatter too sparse to hide trunks).
+  blue is the renderer's). `--yellow-floor` (hazel reads as pale lime blobs). `--tree-scatter` was too sparse to hide trunks
+  until the understorey under every stand (cff4e2fc); Chevron has it on since v33.
 
 ## Shrubs and hedges
 
