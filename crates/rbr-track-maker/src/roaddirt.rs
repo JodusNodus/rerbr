@@ -30,8 +30,7 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
             let along = (-t.powi(4) / 0.3).exp();
             // Broad low-frequency mottle shapes the alpha; a fine grain only tones the colour, so no flat
             // patch with an outline can form (a DXT5 block would edge it).
-            let broad =
-                noise(seed, u * 5., v * 9., 5, 9) * 0.6 + noise(seed + 1, u * 11., v * 21., 11, 21) * 0.4;
+            let broad = noise(seed, u * 5., v * 9., 5, 9) * 0.6 + noise(seed + 1, u * 11., v * 21., 11, 21) * 0.4;
             let fine = noise(seed + 4, u * 48., v * 96., 48, 96);
             let cover = if kind == DirtKind::Mud {
                 mud_cover(u, v, side, strength, seed, along, broad)
@@ -71,10 +70,7 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
 fn mud_cover(u: f64, v: f64, side: f64, strength: f64, seed: u64, along: f64, broad: f64) -> f64 {
     let e = u.min(1. - u);
     let rim = smooth(0.0, 0.07, e);
-    let bands = [0.30, 0.70]
-        .map(|c| (-((u - c) / 0.10).powi(2)).exp())
-        .iter()
-        .fold(0f64, |a, &b| a.max(b));
+    let bands = [0.30, 0.70].map(|c| (-((u - c) / 0.10).powi(2)).exp()).iter().fold(0f64, |a, &b| a.max(b));
     let middle_bias = if side > 1.5 { 1.6 } else { 1.0 };
     let middle = (-((u - 0.5) / 0.18).powi(2)).exp() * 0.5 * middle_bias;
     let tread = 0.82 + 0.18 * (u * 260. + 3. * noise(seed + 9, u * 30., v * 12., 30, 12)).sin();
