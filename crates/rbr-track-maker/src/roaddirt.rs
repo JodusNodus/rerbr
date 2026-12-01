@@ -1,6 +1,7 @@
 //! A hand-set cover of dirt along a road section ([`crate::look::Look::hand_dirt`]): the texture of one apron, like
 //! [`crate::road::dirt_texture`] but kept along the road (a flat profile with ragged ends, so aprons laid every 9 m run
-//! on into one strip) and of a kind: mud, gravel or fallen leaves. A DXT5 `.dds`.
+//! on into one strip) and of a kind: mud, gravel or fallen leaves. A DXT5 `.dds`, cluster-fit with its hue refit
+//! (a smooth warm-brown field: range fit tints dark blocks).
 use crate::look::DirtKind;
 use crate::road::{noise, rnd, smooth};
 
@@ -15,8 +16,10 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
     const W: u32 = 96;
     const H: u32 = 256;
     let (colour, stone): ([f64; 3], f64) = match kind {
-        DirtKind::Mud => ([0.60, 0.46, 0.31], 0.06),
-        DirtKind::Gravel => ([0.52, 0.47, 0.39], 0.10),
+        // About 0.75x the road's rendered luma: the dirt layer takes the section's full gain while the road
+        // texture is stored 2x with its light divided back, so the bytes sit well under the road's.
+        DirtKind::Mud => ([0.27, 0.21, 0.14], 0.06),
+        DirtKind::Gravel => ([0.33, 0.305, 0.26], 0.10),
         DirtKind::Leaves => ([0.26, 0.17, 0.08], 0.06),
     };
     let mut rgba = vec![0u8; (W * H * 4) as usize];
@@ -59,7 +62,7 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
             rgba[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    rbr_btb_writer::textures::encode(true, W, H, rgba)
+    rbr_btb_writer::textures::encode_fine(true, W, H, rgba)
 }
 
 /// Mud's cover 0..~1.4: a light full-width wash, darker bands over the wheel tracks (u 0.30/0.70) with fine

@@ -560,12 +560,14 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
 /// road and `H` along [`crate::look::MOUTH_LENGTH`] metres. `side` +1 dries from the left, -1 from the right; the fan
 /// spreads from that edge over the middle and the wheel-carried streaks run on in the wheel tracks; `strength`
 /// (0..1) is the coverage, `seed` the mouth's own. Mud is the same family as [`crate::roaddirt`]'s hand-set cover
-/// (warm, about 0.75x the road's luma, bands over the wheel tracks and the strip between) so the two never clash. A DXT5 `.dds`.
+/// (warm, about 0.75x the road's luma, bands over the wheel tracks and the strip between) so the two never clash.
+/// A DXT5 `.dds`, cluster-fit with its hue refit.
 pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8> {
     const W: u32 = 96;
     const H: u32 = 256;
     let (mud, stone): ([f64; 3], f64) =
-        if gravel { ([0.52, 0.47, 0.39], 0.10) } else { ([0.60, 0.46, 0.31], 0.06) };
+        // Same 0.75x-luma family as the hand-set cover (see roaddirt): the dirt layer takes the full gain.
+        if gravel { ([0.33, 0.305, 0.26], 0.10) } else { ([0.27, 0.21, 0.14], 0.06) };
     let mut rgba = vec![0u8; (W * H * 4) as usize];
     for y in 0..H {
         for x in 0..W {
@@ -602,7 +604,7 @@ pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8
             rgba[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    rbr_btb_writer::textures::encode(true, W, H, rgba)
+    rbr_btb_writer::textures::encode_fine(true, W, H, rgba)
 }
 
 /// Damp patches darkening the road: a 64 x 512 strip, 4 m along it, tiling along; `level` 0..2 (light, medium,
