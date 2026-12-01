@@ -146,6 +146,21 @@ mod tests {
         assert!(parse("FileName = x\n").unwrap().is_empty());
     }
 
+    /// The embedded `Cars.ini` (`RBR_DATA`): slot 5's entry alone, what the boot reads, equal to retail's.
+    #[test]
+    fn embedded_cars_ini_matches_retail_slot_5() {
+        let Some(data) = crate::data::Data::from_env() else { return };
+        let retail =
+            parse(&String::from_utf8_lossy(&data.read("Cars/Cars.ini").expect("retail Cars.ini"))).unwrap();
+        let embedded = parse(&String::from_utf8_lossy(crate::embedded::get("Cars/Cars.ini").expect("embedded")))
+            .unwrap();
+        assert_eq!(embedded.len(), 1);
+        assert_eq!(
+            embedded.iter().find(|e| e.index == 5).expect("slot 5"),
+            retail.iter().find(|e| e.index == 5).expect("retail slot 5")
+        );
+    }
+
     #[test]
     fn resolve_matches_components_ignoring_case() {
         let root = std::env::temp_dir().join(format!("rbr-cars-resolve-{}", std::process::id()));

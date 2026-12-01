@@ -536,4 +536,17 @@ mod tests {
         assert_eq!(r.cars.len(), 8);
         assert_eq!(r.cars[3].durability, 5);
     }
+
+    /// The embedded AI tables (`RBR_DATA`): what the championship parses is equal to retail's.
+    #[test]
+    fn embedded_ai_tables_match_retail() {
+        let Some(data) = crate::data::Data::from_env() else { return };
+        let embedded =
+            |member: &str| String::from_utf8_lossy(crate::embedded::get(member).expect("embedded")).into_owned();
+        assert_eq!(parse_master(&embedded("Misc/ai/ai.ini")).unwrap(), parse_master(&read(&data, "Misc/ai/ai.ini")).unwrap());
+        assert_eq!(
+            parse_roster(&embedded("Misc/ai/aidrv.ini")).unwrap(),
+            parse_roster(&read(&data, "Misc/ai/aidrv.ini")).unwrap()
+        );
+    }
 }

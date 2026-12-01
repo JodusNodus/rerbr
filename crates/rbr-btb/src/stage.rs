@@ -152,4 +152,21 @@ mod tests {
         assert_ne!(stamp(&root), first);
         std::fs::remove_dir_all(&root).unwrap();
     }
+
+    /// The embedded stage template `.ini` (`RBR_DATA`): minimal and unread (a prepared BTB stage's `.ini` is
+    /// never read; `stage::load`'s `[TextureInfo]` read is the classic path), while the retail file still holds
+    /// its 34 texture entries.
+    #[test]
+    fn embedded_stage_ini_is_minimal_and_retail_has_34_textures() {
+        let embedded = rbr_formats::embedded::get("Maps\\track-41_M.ini").expect("embedded ini");
+        let sections = rbr_formats::ini::parse(&String::from_utf8_lossy(embedded)).unwrap();
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].name, "TextureInfo");
+        assert_eq!(sections[0].get("NumTextures"), Some("0"));
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let retail = data.read("Maps\\track-41_M.ini").expect("retail ini");
+        let retail = String::from_utf8_lossy(&retail);
+        let textures = retail.lines().filter(|l| l.split_once('=').is_some_and(|(key, _)| key.strip_prefix("Texture").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())))).count();
+        assert_eq!(textures, 34);
+    }
 }

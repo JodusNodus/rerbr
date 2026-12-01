@@ -765,4 +765,33 @@ mod tests {
             counts[2]
         );
     }
+
+    /// The embedded map-41 sky (`RBR_DATA`): its sections read like the retail ones, so a missing `Maps`
+    /// folder (disc-less) draws the same sky as the retail one. Only the 7 `41*` sections are embedded.
+    #[test]
+    fn embedded_sky_sections_match_retail() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let retail_text =
+            String::from_utf8_lossy(&data.read("Maps\\TrackSettings.ini").expect("retail sky")).into_owned();
+        let embedded_text = String::from_utf8_lossy(rbr_formats::embedded::get("Maps\\TrackSettings.ini").expect("embedded")).into_owned();
+        let (retail, embedded) = (ini::parse(&retail_text).unwrap(), ini::parse(&embedded_text).unwrap());
+        let sky41: Vec<&Section> = retail.iter().filter(|s| s.name.starts_with("41")).collect();
+        assert_eq!(sky41.len(), 7);
+        assert_eq!(embedded.len(), 7);
+        for section in &embedded {
+            assert!(sky41.contains(&section), "{}", section.name);
+        }
+        // The skies the BTB sky stage reads: identical with and without the retail `Maps` folder.
+        let maps = data.install().join("Maps");
+        let nowhere = Path::new("/nonexistent/Maps");
+        for weather in ["dry", "damp", "wet"] {
+            for sky in [None, Some("41M_crisp_clear"), Some("41O_M_heavyrain_heavycloud")] {
+                assert_eq!(
+                    Atmosphere::load(&maps, rbr_btb::stage::SKY_STAGE, weather, sky),
+                    Atmosphere::load(nowhere, rbr_btb::stage::SKY_STAGE, weather, sky),
+                    "{weather} {sky:?}"
+                );
+            }
+        }
+    }
 }

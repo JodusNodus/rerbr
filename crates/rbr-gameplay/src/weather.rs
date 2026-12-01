@@ -668,4 +668,16 @@ mod tests {
         assert_eq!(tyre_kind(1, 3), None);
         assert_eq!(tyre_kind(3, 0), None);
     }
+
+    /// The embedded good/bad lists (`RBR_DATA`): what the season reads is equal to retail's.
+    #[test]
+    fn embedded_weather_lists_match_retail() {
+        let Some(data) = Data::from_env() else { return };
+        let retail = Season::load(&data).unwrap();
+        let lists =
+            |name: &str| String::from_utf8_lossy(rbr_formats::embedded::get(name).expect("embedded")).into_owned();
+        let table = exe_data::bytes(SEASON_TABLE, SEASON_ROWS * ROW_BYTES).expect("season table");
+        let embedded = Season::parse(&table, &lists("Misc/nice_w.ini"), &lists("Misc/bad_w.ini"));
+        assert_eq!((embedded.nice, embedded.bad), (retail.nice, retail.bad));
+    }
 }

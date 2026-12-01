@@ -125,4 +125,14 @@ mod tests {
         assert!((first.x - 10.0).abs() <= 2.0 && first.y == 4.0);
         assert_eq!(wind.step(0.5), first, "held until the perturbation time");
     }
+
+    /// The embedded wind (`RBR_DATA`): map 41's values are equal to retail's.
+    #[test]
+    fn embedded_track_weather_matches_retail_map_41() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let retail = data.member("Root/misc.rbz", "Misc/track_w.ini").expect("retail");
+        let embedded = rbr_formats::embedded::get("Misc/track_w.ini").expect("embedded");
+        let (retail, embedded) = (String::from_utf8_lossy(&retail), String::from_utf8_lossy(embedded));
+        assert_eq!(TrackWeather::parse(&embedded, 41), TrackWeather::parse(&retail, 41));
+    }
 }

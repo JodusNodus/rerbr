@@ -419,4 +419,16 @@ mod tests {
         encode_u32(0, &mut b);
         assert!(matches!(parse(&b), Err(Error::Truncated { .. })));
     }
+
+    /// The retail map-41 fences (`RBR_DATA`): geometry a BTB stage uses (drawn and physical as under RSF),
+    /// so no embedded file: an asset, not a table.
+    #[test]
+    fn retail_map_41_fnc_holds_fences_and_stays_unembedded() {
+        let Some(data) = crate::data::Data::from_env() else { return };
+        let bytes = data.read("Maps\\track-41_M.fnc").expect("retail fnc");
+        let file = parse(&bytes).unwrap();
+        assert_eq!(file.groups.len(), 2);
+        assert_eq!(file.groups.iter().map(|g| g.posts.len()).sum::<usize>(), 24);
+        assert_eq!(crate::embedded::get("Maps\\track-41_M.fnc"), None);
+    }
 }
