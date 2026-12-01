@@ -32,7 +32,7 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | planned |
 | 4c | The rest of `audio.dat` disc-less: wind, ambience, effects | planned |
 | 5a | Co-driver: the SentientMattress pack as a normal Pacenote-format pack (`rbr-sound/sounds/codriver/` + `MAPPING.md`), zipped into the launcher and installed like a download on first run; outside-vocabulary calls skipped, default for everyone unless a pack is chosen | done |
-| 5b | Co-driver, one complete voice: RBR CoPilot's MIT vocabulary (about 3000 call IDs) as the script; text-to-speech with a shippable voice or a contributed CC0 recording. No mixing voices | planned |
+| 5b | Co-driver, one complete voice: RBR CoPilot's MIT vocabulary (about 3000 call IDs) as the script; text-to-speech with a shippable voice or a contributed CC0 recording. No mixing voices | research done (`scripts/codriver-tts/`: 712-clip vocabulary, voice licence table, demos); voice choice pending |
 | 6a | Volumetric fog: a froxel volume with the height fog, a lingering dust trail, sun shafts; `--enhance volumetrics` | running (`render/volumetric-fog`) |
 | 6b | GPU particles in compute (emit, simulate, sort, draw; depth-buffer collision); the wheel spray moves onto it; `PS_*`, `particletextures.ini`, `particles.dat` retired | planned |
 | 6c | Six-way lit puffs from our own offline bake, motion-vector flipbooks, drawn at half resolution | planned |
