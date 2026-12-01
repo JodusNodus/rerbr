@@ -1515,7 +1515,6 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         (None, false) => None,
     };
     let mut bare_at: Vec<f64> = Vec::new();
-    let mut added_at: Vec<[f64; 2]> = Vec::new();
     if a.osm_power {
         bare_at = anchors
             .iter()
@@ -1529,7 +1528,6 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             {
                 anchors.push([node.e, node.n]);
                 bare_at.push(poles::MV_BARE);
-                added_at.push([node.e, node.n]);
                 added += 1;
             }
         }
@@ -1544,16 +1542,18 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         &|m| say!("{m}"),
     )?;
     set.credit = (!anchors.is_empty()).then(|| crate::picc::CREDIT.to_string());
-    if a.osm_power && !added_at.is_empty() {
-        // An added mapped pole the returns found after all keeps the column's height, not the bare one.
+    if a.osm_power && !anchors.is_empty() {
+        // A surveyed pole the returns found after all (possibly in the next block) keeps the column's height,
+        // not the bare one: drop the anchor pole where a column stands within `ANCHOR_NEAR` of it.
+        let at_anchor = |p: &poles::Pole| anchors.iter().any(|a| p.e == a[0] && p.n == a[1]);
         let mut drop = vec![false; set.poles.len()];
-        for a in &added_at {
-            if let Some(i) = set.poles.iter().position(|p| p.e == a[0] && p.n == a[1]) {
-                if set.poles.iter().enumerate().any(|(j, p)| {
-                    j != i && !drop[j] && (p.e - a[0]).hypot(p.n - a[1]) <= poles::ANCHOR_NEAR
-                }) {
-                    drop[i] = true;
-                }
+        for (i, p) in set.poles.iter().enumerate() {
+            if at_anchor(p)
+                && set.poles.iter().enumerate().any(|(j, q)| {
+                    j != i && !at_anchor(q) && (q.e - p.e).hypot(q.n - p.n) <= poles::ANCHOR_NEAR
+                })
+            {
+                drop[i] = true;
             }
         }
         let before = set.poles.len();
@@ -1566,7 +1566,7 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         set.poles = kept;
         let dropped = before - set.poles.len();
         if dropped > 0 {
-            say!("osm power: {dropped} added poles stand on a returns column; kept the column");
+            say!("osm power: {dropped} surveyed poles stand on a returns column; kept the column");
         }
     }
     if a.osm_power {
