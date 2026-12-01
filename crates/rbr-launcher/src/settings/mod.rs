@@ -425,6 +425,12 @@ impl Launcher<'_> {
 }
 
 impl Settings {
+    /// Disc-less mode (phase 7): `no_install = on` with an empty install folder. Old files without the key
+    /// mean what they did (empty is no game yet).
+    pub fn no_install(&self) -> bool {
+        self.no_install == Some(true) && self.install_folder.as_deref().is_none_or(|s| s.trim().is_empty())
+    }
+
     pub fn parse(text: &str) -> Settings {
         let sections = ini::parse(text).unwrap_or_default();
         let launcher = Launcher { section: sections.iter().find(|s| s.name == "launcher") };

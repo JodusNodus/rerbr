@@ -320,28 +320,14 @@ fn run() -> Result<(), String> {
         crash::hook(home.join(home::LOGS));
         update::start();
         // The window opens without a game too, to choose its folder.
-        let (mut form, load_error) = match load(&start, settings.clone()) {
-            Ok(form) => (Some(form), None),
-            Err(e) => {
-                eprintln!("launcher: {e}");
-                (None, Some(e))
-            }
-        };
+        let mut form = load(&start, settings.clone()).map_err(|e| eprintln!("launcher: {e}")).ok();
         if let Some(form) = &mut form {
             form.crash.report = crash::last_crash(&home.join(home::LOGS));
         }
-        let no_install =
-            settings.no_install == Some(true) && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
         let folder = settings.install_folder;
         let _joysticks = rbr_render::devices::Started::start();
         let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
         let mut app = App::new(start, form, folder);
-        // Disc-less with no maps yet: the load error says what to add.
-        if !app.has_form() && no_install {
-            if let Some(e) = load_error {
-                app.set_error(e);
-            }
-        }
         return event_loop.run_app(&mut app).map_err(|e| e.to_string());
     }
     let mut form = match (load(&start, settings.clone()), &screenshot) {
@@ -792,7 +778,7 @@ impl Form {
 
     /// Points the Setup page at the catalog's car `index` and the map's surface.
     fn select_setup_of(&mut self, index: usize) {
-        let surface = setup_page::SURFACES[self.catalog.maps[self.map].surface() as usize];
+        let surface = setup_page::SURFACES[self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0) as usize];
         let here = self.here();
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());

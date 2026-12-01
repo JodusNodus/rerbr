@@ -35,15 +35,20 @@ pub fn read_settings(path: &Path) -> Settings {
 }
 
 /// The form for the game of `settings` (their install folder, or `start`'s overrides), or why there is none.
-/// With no install set (`no_install`, phase 7) the player folder (`here()`, `RERBR_HOME`) is the game folder:
-/// `Data::new(<player folder>, None)` and `--data`/`RBR_DATA` point at it.
+/// With no install set (phase 7) the game folder is a dedicated, otherwise-empty folder inside the player
+/// folder (`<player folder>/game`, [`rbr_btb::player::GAME`]): `Data::new(<player folder>/game, None)` and
+/// `--data`/`RBR_DATA` point at it, so the game's paths can never collide with the player's own `cars/` etc.
 pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     let player = start.settings.parent().unwrap_or(Path::new("")).to_path_buf();
-    let no_install =
-        settings.no_install == Some(true) && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
+    let no_install = settings.no_install();
+    // The dedicated no-install game folder, created if missing; never anything else in there.
+    let game = player.join(rbr_btb::player::GAME);
+    if no_install {
+        std::fs::create_dir_all(&game).map_err(|e| format!("{}: {e}", game.display()))?;
+    }
     let folder = install::Folder::read(settings.install_folder.as_deref().unwrap_or_default());
     let data = match no_install {
-        true => start.data.clone().or(Some(player)),
+        true => start.data.clone().or(Some(game)),
         false => start.data.clone().or_else(|| folder.game.clone()),
     };
     let paths = Paths {
@@ -74,14 +79,14 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
     let data = Data::new(&paths.data, paths.patch.clone());
     let season = Season::load();
-    // Without community cars the form still loads: the Settings page and the status line say what is missing.
-    if catalog.maps.is_empty() {
+    // Without an install the form loads with an empty catalog (no maps, no cars): Start stays blocked by the
+    // readiness reasons on the pages, as with any missing content. With an install, no maps is still an error.
+    if catalog.maps.is_empty() && !no_install {
         return Err(format!("no maps in {}", paths.data.display()));
     }
     let startable = catalog.startable_maps(&season);
     eprintln!("launcher: {} cars, {}/{} maps startable", catalog.cars.len(), startable.len(), catalog.maps.len());
-    let mut form = Form::new(catalog, &settings, paths, data, season, folder);
-    form.no_install = no_install;
+    let form = Form::new(catalog, &settings, paths, data, season, folder);
     Ok(Form { session_physics: start.physics, ..form })
 }
 
@@ -167,8 +172,11 @@ impl Form {
                 WeatherChoice::Preset(preset) => (preset, None),
                 WeatherChoice::Row(section) => (Preset::Random, Some(section)),
             };
-        let map_number = catalog.maps[map].number;
-        if weather_row
+        // With an empty catalog (no-install with no content yet) there is no map: Good with no row.
+        let map_number = catalog.maps.get(map).map(|m| m.number).unwrap_or(0);
+        if catalog.maps.get(map).is_none() {
+            (preset, weather_row) = (Preset::Good, None);
+        } else if weather_row
             .as_deref()
             .is_some_and(|s| catalog::row_by_section(&catalog.maps[map].season(&season), map_number, s).is_none())
         {
@@ -327,7 +335,7 @@ impl Form {
                 settings.circuit_notes,
             ),
             install_folder: settings.install_folder.clone().unwrap_or_default(),
-            no_install: settings.no_install == Some(true),
+            no_install: settings.no_install(),
             folder,
             disc_setup: Default::default(),
             dirt: Default::default(),
@@ -556,7 +564,7 @@ mod tests {
         assert_eq!((chosen.ngp_dll, chosen.ngp_physics.as_deref()), (None, Some("/games/ngp/physics.rbz")));
         std::fs::remove_dir_all(&here).unwrap();
     }
-    /// With no install the player folder is the game folder: `load` succeeds with only the player's tracks,
+    /// With no install the game folder is `<player>/game`: `load` succeeds with only the player's tracks,
     /// the retail slots are none, and the patch is none.
     #[test]
     fn load_with_no_install_uses_the_player_folder() {
@@ -582,7 +590,8 @@ mod tests {
         let start = crate::test_start(settings_file.clone(), None, None);
         let form = load(&start, read_settings(&settings_file)).expect("no-install loads");
         assert!(form.no_install);
-        assert_eq!(form.paths.data, player);
+        assert_eq!(form.paths.data, player.join(rbr_btb::player::GAME));
+        assert!(form.paths.data.is_dir(), "the dedicated game folder is created");
         assert_eq!(form.paths.patch, None);
         assert!(form.catalog.map(777).is_some());
         // No retail slots disc-less (only pack cars, if `RBR_RSF` lends any).
@@ -592,6 +601,28 @@ mod tests {
         std::fs::write(&settings_file, plain.to_text()).unwrap();
         let start = crate::test_start(settings_file.clone(), None, None);
         assert!(load(&start, read_settings(&settings_file)).is_err());
+        std::fs::remove_dir_all(&player).unwrap();
+    }
+
+    /// With no install and no content `load` succeeds: the game folder is `<player>/game`, and an emptied
+    /// catalog (no maps, no cars) stays blocked by the readiness reasons instead of panicking.
+    #[test]
+    fn load_with_no_install_and_no_content_is_empty() {
+        let player = crate::test_dir("settings-no-install-empty");
+        let settings_file = player.join(crate::SETTINGS_FILE);
+        let settings = Settings { no_install: Some(true), ..Settings::default() };
+        std::fs::write(&settings_file, settings.to_text()).unwrap();
+        let start = crate::test_start(settings_file.clone(), None, None);
+        let mut form = load(&start, read_settings(&settings_file)).expect("no-install empty loads");
+        assert!(form.no_install);
+        assert_eq!(form.paths.data, player.join(rbr_btb::player::GAME));
+        assert!(form.paths.data.is_dir(), "the dedicated game folder is created");
+        // Empty the catalog (RSF may lend content under `dev-env`): the guards hold.
+        form.catalog.maps.clear();
+        form.catalog.cars.clear();
+        assert!(form.ghost_weather().is_none());
+        assert!(form.selection().is_err());
+        assert!(form.catalog.startable_maps(&form.season).is_empty());
         std::fs::remove_dir_all(&player).unwrap();
     }
 
