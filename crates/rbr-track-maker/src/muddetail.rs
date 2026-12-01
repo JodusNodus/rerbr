@@ -179,7 +179,7 @@ impl MudDetail {
                 } else if side > 1.5 {
                     density = (density * 1.2).clamp(0., 1.);
                 }
-                let threshold = 0.62 - 0.40 * density;
+                let threshold = 0.56 - 0.36 * density;
                 let clod_a = smooth(threshold - 0.08, threshold + 0.08, f64::from(dark));
                 (r, g, b, a) = over(r, g, b, a, CLOD[0], CLOD[1], CLOD[2], clod_a * 0.95);
                 // Soil spilling off the verge: the dry photo's own crumb and stones in a ragged edge band.
