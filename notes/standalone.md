@@ -115,6 +115,21 @@ game-root check (`ngp_dll.rs:41`); BTB archives via untraced helpers (`scene.rs:
 - Not run: the windowed live drive and replay video (Xvfb has no DRI3, so wgpu gets no presenting adapter; the run
   fails at adapter request after the car select); a rally-school lesson (hence no `ghosts.rbz`).
 
+## Disc-less run (phase 3b)
+
+The embedded base replaces scratch `RERBR_BASE`: the same scratch folder as 3a but with no retail files at all
+(except the `fnc` asset, below) and no `RERBR_BASE`. Verified: pad and BTB `prepare` fail only at
+`Maps\track-41_M.fnc: not found` (the `.ini` copies from the embedded minimal file, byte-identical to the prepared
+one); with only that retail `fnc` symlinked in, Bareyo and Akina boot and drive 60k steps with the autopilot, the
+viewer draws the dry and wet/heavy screenshots (`--at 10`, chase), and `rbr_season::ai::load_ai` loads the embedded
+tables (5 mistake rows, 36 tracks; 14 drivers, 7 teams, 8 cars). No CLI path loads a full championship disc-less
+(the season examples need retail `Maps`; the launcher's disc-less mode is phase 7).
+
+With the full install the resolved sources are unchanged (retail wins): scenario (a)'s `RBR_DATA_TRACE` is identical
+to main's (`Data::read` traces through the same `resolve` lines), and the dry and wet screenshots are byte-identical.
+Disc-less screenshots differ slightly (RMSE 0.3-1.0%: no characters, crew, flip spectators or fence cloth, as in
+3a); the sky and light are the embedded map-41 sections.
+
 ## Disc-less run (phase 3a)
 
 A scratch game folder with no retail files at all (symlinks of read-only sources under `/tmp`): NGP 7.4.778's
