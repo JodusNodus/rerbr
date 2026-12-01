@@ -280,6 +280,8 @@ pub fn build(
         if bundled(pole) {
             continue;
         }
+        // A concrete medium-voltage pole's cross-arm is galvanised steel, like its insulators (the video's pale
+        // concrete poles carry a steel arm with three insulators); a wooden pole's arm is wood.
         if textured_poles && !concrete {
             tube_uv(
                 &mut out.pole_uv,
@@ -290,6 +292,17 @@ pub fn build(
                 4,
                 POLE_WOOD_UV,
                 (pole.height - DROP) / 2.,
+            );
+        } else if concrete {
+            tube(
+                &mut out.steel,
+                sub(arm, scale(side, OFFSET + 0.2)),
+                add(arm, scale(side, OFFSET + 0.2)),
+                0.04,
+                0.04,
+                4,
+                false,
+                None,
             );
         } else {
             tube(
@@ -481,6 +494,25 @@ mod tests {
         // A pole on the road drops its spans with it.
         let drawn = build(&wired, &flat, &|e, _| if e < 40. { 0. } else { 5. }, &reach, 113, false);
         assert!(drawn.wire.is_empty());
+    }
+
+    #[test]
+    fn concrete_medium_voltage_poles_carry_a_steel_cross_arm_and_three_wires() {
+        // A concrete pole with three wires (medium voltage): a square shaft, a steel cross-arm with an
+        // insulator at each end and one on the head, three wires a span hanging from them.
+        let mut set = set();
+        for p in &mut set.poles {
+            (p.concrete, p.bundle) = (Some(true), Some(false));
+        }
+        let drawn = build(&set, &flat, &|_, _| 5., &|_, _| 50., 113, false);
+        // Four square shafts of 8 faces; no wood; a steel arm (4 sides: 8 faces) and three insulators
+        // (6 sides capped: 24 faces each) a pole; three wires of four tubes of six faces a span.
+        assert_eq!((drawn.concrete.len(), drawn.pole.len(), drawn.pole_uv.len()), (4 * 8, 0, 0));
+        assert_eq!(drawn.steel.len(), 4 * (8 + 3 * 24));
+        assert_eq!(drawn.wire.len(), 3 * 3 * 4 * 6);
+        // Textured builds draw the same steel arm (only wooden shafts and arms take the pole atlas).
+        let tex = build(&set, &flat, &|_, _| 5., &|_, _| 50., 113, true);
+        assert!((tex.pole_uv.is_empty(), tex.steel.len()) == (true, drawn.steel.len()));
     }
 
     #[test]
