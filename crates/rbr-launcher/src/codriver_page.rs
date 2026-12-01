@@ -539,7 +539,9 @@ impl Form {
                         (format!("✔ {} voices, {} call styles, {} range sets", counts.0, counts.1, counts.2), GOOD)
                     }
                 };
-                if pack_row(rows, &pack.name, &line, color, Some(idle)) {
+                // The built-in pack is not owned: it lists without a Remove button.
+                let remove = (pack.name != crate::codriver_packs::BUILTIN_PACK).then_some(idle);
+                if pack_row(rows, &pack.name, &line, color, remove) {
                     remove_voice = Some(pack.name.clone());
                 }
             }

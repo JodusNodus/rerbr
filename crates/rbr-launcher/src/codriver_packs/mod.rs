@@ -33,7 +33,6 @@ use std::path::Path;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[cfg(test)]
 use rbr_formats::pacenote::codriver;
 use rbr_formats::pacenote::notes;
 
@@ -43,6 +42,27 @@ use crate::Form;
 /// The folders in the player's folder with the owned packs.
 pub const VOICES_DIR: &str = "codrivers";
 pub const NOTES_DIR: &str = "notes";
+/// The built-in co-driver pack's name in `codriver_pack` and the pack lists:
+/// SentientMattress's CC BY pack in `base/Plugins/Pacenote`, the disc-less default.
+pub const BUILTIN_PACK: &str = "Built-in";
+
+/// The built-in pack's plugin folder, when it validates like an owned pack.
+pub fn builtin_dir() -> Option<std::path::PathBuf> {
+    let dir = rbr_formats::data::locate_base()?.join("Plugins").join("Pacenote");
+    (is_plugin_dir(&dir) && check_voice(&dir).is_ok()).then_some(dir)
+}
+
+/// The disc-less default for the game folder `root`: the built-in pack when no retail
+/// co-driver exists at all (no plugin, no `audio.dat`). `None` otherwise, so with a
+/// retail install present the default stays as today.
+fn disc_less_default(root: &str) -> Option<crate::command::CodriverMods> {
+    if crate::command::CodriverMods::scan(root).is_some()
+        || rbr_formats::data::Data::new(root, None).audio_dat().is_some()
+    {
+        return None;
+    }
+    builtin_dir().and_then(crate::command::CodriverMods::from_dir)
+}
 /// The archive suffixes taken as downloads.
 pub(crate) const ZIP: &str = ".zip";
 pub(crate) const SEVEN_Z: &str = ".7z";
@@ -83,6 +103,23 @@ impl Form {
     pub fn rescan_codrivers(&mut self) {
         let home = self.here();
         self.owned_voices = voice_packs(&home);
+        // The built-in pack lists first, like an owned pack (it is the disc-less
+        // default). The packs page hides its Remove button, so it is never deleted.
+        if self.owned_voices.iter().all(|p| p.name != BUILTIN_PACK) {
+            if let Some(dir) = builtin_dir() {
+                self.owned_voices.insert(
+                    0,
+                    VoicePack {
+                        name: BUILTIN_PACK.into(),
+                        dir: dir.clone(),
+                        voices: codriver::voices(&dir),
+                        styles: codriver::styles(&dir),
+                        ranges: codriver::range_sets(&dir),
+                        problem: None,
+                    },
+                );
+            }
+        }
         self.owned_notes = note_packs(&home);
         let root = self.game_root();
         let mods = CodriverMods::scan(&root);
@@ -170,11 +207,16 @@ impl Form {
         (self.codriver, self.codriver_voice.clone())
     }
 
-    /// The active co-driver plugin: the chosen local pack's folder, else the RSF install's. None uses the
-    /// original 1.02 voice. A chosen pack listed as not ready, or failing validation, is refused: the
-    /// viewer never gets a pack that cannot speak.
+    /// The active co-driver plugin: the chosen local pack's folder (the built-in pack's, when it
+    /// is chosen), else the RSF install's, else the built-in pack when no retail co-driver exists
+    /// at all (no `audio.dat`): the disc-less default. None uses the original 1.02 voice. With a
+    /// retail install present the default stays as today. A chosen pack listed as not ready, or
+    /// failing validation, is refused: the viewer never gets a pack that cannot speak.
     pub fn active_mods(&self) -> Option<crate::command::CodriverMods> {
         if let Some(pack) = self.codriver_pack.as_deref() {
+            if pack == BUILTIN_PACK {
+                return builtin_dir().and_then(crate::command::CodriverMods::from_dir);
+            }
             let listed = self.owned_voices.iter().find(|p| p.name == pack).is_some_and(|p| p.problem.is_none());
             let dir = self.here().join(VOICES_DIR).join(pack);
             if listed && is_plugin_dir(&dir) && check_voice(&dir).is_ok() {
@@ -182,7 +224,7 @@ impl Form {
             }
             return None;
         }
-        crate::command::CodriverMods::scan(&self.game_root())
+        crate::command::CodriverMods::scan(&self.game_root()).or_else(|| disc_less_default(&self.game_root()))
     }
 
     /// The notes the custom voice calls on the stage with catalogue `names` (see [`pick_notes`]), or `None` for the
@@ -966,5 +1008,49 @@ mod tests {
         assert!(!call_sets_differ(&dir, &["A.ini".into(), "Missing.ini".into()], &ranges).0);
         assert!(!styles.is_empty() && !ranges.is_empty());
         fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod builtin_tests {
+    use super::*;
+
+    /// The shipped pack validates and speaks: its voice, style, range set, the preview
+    /// ladder and the 40-200 m distances. Needs no game data (the repo's `base/`).
+    #[test]
+    fn builtin_pack_lists_and_loads() {
+        let dir = builtin_dir().expect("base/Plugins/Pacenote ships the built-in pack");
+        let mods = crate::command::CodriverMods::from_dir(dir.clone()).expect("a plugin folder");
+        assert_eq!(mods.voices, ["sentient-mattress"]);
+        assert_eq!(mods.styles, ["Rbr.ini"]);
+        assert_eq!(mods.ranges, ["Rbr.ini"]);
+        let calls = codriver::load(&dir, "Rbr.ini", "Rbr.ini").unwrap();
+        for id in rbr_sound::preview::LADDER {
+            assert!(calls.notes.contains_key(&id), "ladder id {id} has no call");
+        }
+        assert!(calls.ranges.contains_key(&100), "no 100 m distance call");
+        let (voice, _) = rbr_sound::custom_codriver::Voice::load(&dir, "sentient-mattress", "Rbr.ini", "Rbr.ini")
+            .map_err(|e| e.to_string())
+            .unwrap();
+        assert!(!voice.samples.is_empty());
+    }
+
+    /// The disc-less default: a game folder with no plugin and no `audio.dat` gets the
+    /// built-in pack, a retail install keeps today's default (no pack: the original voice).
+    #[test]
+    fn builtin_is_the_discless_default() {
+        let scratch = crate::test_dir("codriver-discless");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let root = scratch.display().to_string();
+        assert!(crate::command::CodriverMods::scan(&root).is_none());
+        assert!(disc_less_default(&root).is_some(), "no co-driver at all: the built-in pack drives");
+        fs::remove_dir_all(&scratch).unwrap();
+        if let Some(data) = std::env::var_os("RBR_DATA").map(std::path::PathBuf::from) {
+            assert!(
+                rbr_formats::data::Data::new(&data, None).audio_dat().is_some(),
+                "the test needs a retail install with its audio.dat"
+            );
+            assert_eq!(disc_less_default(&data.display().to_string()), None, "retail default unchanged");
+        }
     }
 }
