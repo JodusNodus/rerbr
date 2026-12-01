@@ -94,6 +94,7 @@ struct Args {
     solo: Option<usize>,
     volumes: rbr_sound::mixer::Volumes,
     codriver_mod: Option<CodriverMod>,
+    builtin_codriver: bool,
     poses: Option<PathBuf>,
     roadside: Option<PathBuf>,
 }
@@ -117,7 +118,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args =
         Args { seconds: 60.0, camera: Camera::Chase, codriver: true, volume: 1.0, fmod: true, ..Args::default() };
     let (mut recording, mut out, mut ngp_physics, mut standalone) = (None, None, None, None);
-    let (mut plugin, mut voice, mut pacenotes) = (None, None, None);
+    let (mut plugin, mut voice, mut pacenotes, mut builtin_codriver) = (None, None, None, false);
     let mut style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
     let mut ranges = rbr_sound::custom_codriver::DEFAULT_RANGES.to_owned();
     while let Some(arg) = it.next() {
@@ -165,6 +166,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--from" => args.from = value()?.parse().map_err(|e| format!("--from: {e}"))?,
             "--codriver-mod" => plugin = Some(PathBuf::from(value()?)),
+            "--codriver-builtin" => builtin_codriver = true,
             "--codriver-voice" => voice = Some(value()?),
             "--codriver-style" => style = value()?,
             "--codriver-ranges" => ranges = value()?,
@@ -191,6 +193,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     args.pack_car.check(args.rsf_car.is_some())?;
     args.codriver_mod = plugin.map(|plugin| CodriverMod { plugin, voice, style, ranges, notes: pacenotes });
+    args.builtin_codriver = builtin_codriver;
     Ok(args)
 }
 
@@ -560,6 +563,14 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let bank = CarBank::load(data, car_index)?;
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
+    if args.builtin_codriver {
+        let dls = rbr_sound::custom_codriver::stage_notes(data, &stage)?;
+        let callout_time = rbr_gameplay::markers::MarkerSettings::default().callout_distance;
+        let mut custom = rbr_sound::builtin::load(dls, callout_time)?;
+        custom.muted = !args.codriver;
+        eprintln!("rbr-sound: built-in co-driver {} ({} samples)", rbr_sound::builtin::VOICE, custom.samples().len());
+        models.custom = Some(custom);
+    }
     if let Some(m) = &args.codriver_mod {
         let voice = m.voice.clone().or_else(|| rbr_formats::pacenote::codriver::settings(&m.plugin).voice);
         let choice = rbr_sound::custom_codriver::Choice {

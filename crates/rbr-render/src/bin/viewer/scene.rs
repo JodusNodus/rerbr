@@ -748,13 +748,30 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
 /// without an audio device, so the screen follows the voice even when the sound is off. On an error (on stderr)
 /// the 1.02 notes stay.
 pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, command: &[String]) {
-    let Some(m) = args.codriver_mod.as_ref().filter(|_| args.codriver) else { return };
     let Some(stage) = args.stage.as_deref() else { return };
+    if args.builtin_codriver {
+        if !args.codriver {
+            return;
+        }
+        let load = || {
+            let dls = custom_codriver::stage_notes(data, stage)?;
+            rbr_sound::builtin::load_for_hud(dls, crate::args::callout_time(command))
+        };
+        return use_hud_driver(process, rbr_sound::builtin::VOICE, load);
+    }
+    let Some(m) = args.codriver_mod.as_ref().filter(|_| args.codriver) else { return };
     let Some(choice) = m.choice() else { return };
     let load = || {
         let dls = if choice.notes.is_none() { custom_codriver::stage_notes(data, stage)? } else { Vec::new() };
         CustomCoDriver::load_for_hud(&choice, dls, crate::args::callout_time(command))
     };
+    let voice = choice.voice.clone();
+    use_hud_driver(process, &voice, load)
+}
+
+/// Steps the loaded driver only for its fired calls, so the screen follows the voice without an audio device. On an
+/// error (on stderr) the 1.02 notes stay.
+fn use_hud_driver(process: &mut Live, voice: &str, load: impl FnOnce() -> Result<CustomCoDriver, String>) {
     let driver = match load() {
         Ok(driver) => driver,
         Err(e) => return eprintln!("viewer: custom HUD: {e}"),
@@ -764,7 +781,7 @@ pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, comma
         .iter()
         .filter_map(|note| Some(CustomKey { distance: note.distance, symbol: pace::custom_symbol(note)? }))
         .collect();
-    eprintln!("viewer: custom HUD: {} notes ({})", keys.len(), choice.voice);
+    eprintln!("viewer: custom HUD: {} notes ({voice})", keys.len());
     process.set_custom(driver, keys);
 }
 

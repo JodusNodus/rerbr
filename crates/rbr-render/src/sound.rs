@@ -88,6 +88,29 @@ pub fn use_codriver(player: &mut Player, data: &Data, stage: &str, choice: &Choi
     }
 }
 
+/// The built-in co-driver pack in place of 1.02's, on the stage's own notes.
+///
+/// [`use_codriver`] for `--codriver-builtin`: the pack is embedded, so there is no plugin folder to pass. One flag
+/// names it because the folder is how the plugin is identified end to end; a magic `--codriver-mod` value would
+/// tangle every folder check for something a real folder could also be named.
+pub fn use_builtin_codriver(player: &mut Player, data: &Data, stage: &str, callout_time: f32) {
+    let load = || {
+        let dls = custom_codriver::stage_notes(data, stage)?;
+        rbr_sound::builtin::load(dls, callout_time)
+    };
+    match load() {
+        Ok(custom) => {
+            eprintln!(
+                "viewer: sound: built-in co-driver {} ({} samples)",
+                rbr_sound::builtin::VOICE,
+                custom.samples().len()
+            );
+            player.use_codriver(custom);
+        }
+        Err(e) => eprintln!("viewer: built-in co-driver: {e}"),
+    }
+}
+
 /// The sound's scene for the camera `lens` (stage frame) and the car at `car` (physics frame): the stage's y up is
 /// the physics' z up (`crate::coords`), so the eye and its right swap y and z. With the stage's `roadside` the
 /// engine's reflections follow it (ours), probed at the car, its sides as the camera has them.
