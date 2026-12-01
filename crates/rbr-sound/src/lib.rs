@@ -545,8 +545,7 @@ mod tests {
         let peak = heard.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
         assert!(peak > 0.01, "{peak}");
         // And through the player's offline path (the viewer's offline renders).
-        let mut player =
-            Player::offline(&data, 0, 44100, 1.0, Sky::default(), true, Volumes::default()).unwrap();
+        let mut player = Player::offline(&data, 0, 44100, 1.0, Sky::default(), true, Volumes::default()).unwrap();
         player.use_synth(params);
         let mut out = vec![[0.0; 2]; 924];
         for chunk in out.chunks_mut(308) {

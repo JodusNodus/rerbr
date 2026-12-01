@@ -130,9 +130,7 @@ impl EngineParams {
         // An RSF pack's own name classifies (the folder facts key on it); an added pack's model folder stands in.
         let (folder, group, year) = rsf_root(pack_path)
             .and_then(|root| rsf::Install::open(root).ok())
-            .and_then(|install| {
-                install.find_pack(pack_path).map(|car| (car.pack.clone(), car.group.clone(), car.year))
-            })
+            .and_then(|install| install.find_pack(pack_path).map(|car| (car.pack.clone(), car.group.clone(), car.year)))
             .unwrap_or((model_folder, None, None));
         EngineParams::for_pack(&pack, &folder, group.as_deref(), year)
     }
