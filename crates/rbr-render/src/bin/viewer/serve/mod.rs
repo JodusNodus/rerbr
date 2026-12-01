@@ -349,6 +349,7 @@ fn ui_over(
     };
     let lens = target.camera.lens(*target.fov);
     editor.set_view(view_projection, &lens, glam::Vec2::new(size.0 as f32, size.1 as f32));
+    editor.clear_thumbs();
     let (device, queue) = target.renderer.gpu_pair();
     let mut overlay = Overlay::with_hud(device, target.format, Box::new(NoHud));
     let ui_target = target.renderer.offscreen_target(size);

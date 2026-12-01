@@ -1572,6 +1572,27 @@ impl Editor {
                 self.selected = vec![item];
                 Ok(self.item_json(item))
             }
+            "tool" => {
+                self.tool = match op["tool"].as_str().unwrap_or("") {
+                    "select" => Tool::Select,
+                    "prop" => Tool::Prop,
+                    "disc" => Tool::Disc,
+                    "patch" => Tool::Patch,
+                    "cover" => Tool::Cover,
+                    "trim" => Tool::Trim,
+                    "tree" => Tool::Tree,
+                    other => return Err(format!("edit tool: unknown tool {other:?}")),
+                };
+                // With a model id the Prop tool opens the browser on it (scripted placement flows).
+                if let Some(id) = op["model"].as_str() {
+                    if self.tool != Tool::Prop {
+                        return Err("edit tool: model goes with the prop tool".to_owned());
+                    }
+                    self.library.chosen = Some(id.to_owned());
+                    self.kind = Kind::Model { id: id.to_owned(), scale: self.library.scale };
+                }
+                return Ok(serde_json::json!({"tool": op["tool"]}));
+            }
             "remove" => {
                 let (list, index) = (op["list"].as_str().unwrap_or(""), op["index"].as_u64());
                 let item = index
@@ -1587,7 +1608,7 @@ impl Editor {
             "undo" => Ok(serde_json::json!({"undone": self.doc.undo()})),
             "redo" => Ok(serde_json::json!({"redone": self.doc.redo()})),
             "save" => self.save_now().map(|()| serde_json::json!({"saved": true})),
-            other => Err(format!("unknown edit op {other:?} (add, move, set, remove, undo, redo, save)")),
+            other => Err(format!("unknown edit op {other:?} (add, move, set, remove, tool, undo, redo, save)")),
         }
     }
 
@@ -1647,6 +1668,12 @@ impl Editor {
             _ => self.ground_y(e, n),
         };
         Some(Vec3::new(x, y, z))
+    }
+
+    /// Drops the thumbnail cache: texture handles belong to one egui context (the headless UI shots paint
+    /// on a fresh one per shot).
+    pub fn clear_thumbs(&mut self) {
+        self.thumbs.clear();
     }
 
     /// The props-library thumbnail of model `id` on the GPU, loading and caching it (missing files cache as none).
