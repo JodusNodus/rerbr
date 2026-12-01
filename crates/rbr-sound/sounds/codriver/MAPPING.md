@@ -21,18 +21,18 @@ says "two". The square clips ship with the pack but no Descriptive-convention
 note can reach them (the 90 and the square share id 1/10 in the Numeric
 convention); a Numeric-convention style file could map them later.
 
-## Corners (all with `link=INTO`, into/and variants as extra takes)
+## Corners (all with `link=INTO`)
 
 | RBR id | Meaning | Clip takes | Uses |
 | --- | --- | --- | --- |
-| 0 / 11 | hairpin | `hairpin_left/right`, `into_`, `and_` | 1974 / 1748 |
-| 102 / 112 | "one" (Descriptive TWO) | `one_left/right` + variants | 908 / 879 |
-| 1 / 10 | "two" (the 90) | `two_left/right` + variants | 3394 / 3373 |
-| 2 / 9 | "three" (K) | `three_left/right` + variants | 5840 / 5793 |
-| 3 / 8 | "four" (medium) | `four_left/right` + variants | 7211 / 7308 |
-| 4 / 7 | "five" (fast) | `five_left/right` + variants | 7334 / 7138 |
-| 5 / 6 | "six" (easy) → 5 | `five_left/right` + variants | 6626 / 6684 |
-| 26 / 25 | flat → 5 | `five_left/right` + variants | 2886 / 2695 |
+| 0 / 11 | hairpin | `hairpin_left/right` | 1974 / 1748 |
+| 102 / 112 | "one" (Descriptive TWO) | `one_left/right` | 908 / 879 |
+| 1 / 10 | "two" (the 90) | `two_left/right` | 3394 / 3373 |
+| 2 / 9 | "three" (K) | `three_left/right` | 5840 / 5793 |
+| 3 / 8 | "four" (medium) | `four_left/right` | 7211 / 7308 |
+| 4 / 7 | "five" (fast) | `five_left/right` | 7334 / 7138 |
+| 5 / 6 | "six" (easy) → 5 | `five_left/right` | 6626 / 6684 |
+| 26 / 25 | flat → 5 | `five_left/right` | 2886 / 2695 |
 | 2050 / 2056 | flat-minus → 5 | `five_` takes | 81 / 86 |
 | 2051 / 2057 | quick (fast) → 5 | `five_` takes | 96 / 110 |
 | 2052 / 2058 | em (medium) → 4 | `four_` takes | 275 / 281 |
@@ -47,12 +47,12 @@ convention); a Numeric-convention style file could map them later.
 
 | RBR id | Meaning | Clip takes | Uses |
 | --- | --- | --- | --- |
-| 340 | crest! | `crest`, `into_crest`, `and_crest` | 1015 |
-| 16 | over crest | `over_crest`, `over_crest_2` | 4400 |
-| 2269 | over crest, no link | `over_crest`, `over_crest_2` | 4014 |
-| 2090, 2109, 2191-2195, 2225, 2029, 2089, 2257, 2258, 2245, 2246 | long/small/double/early/late/to crest | `over_crest` takes | 2109: 380, 2029: 158, rest under 170 each |
-| 20 | jump! | `jump`, `jump_2/3`, `into_jump[_2]`, `and_jump[_2]` (7) | 1758 |
-| 2087, 2107, 2196, 2188, 2516 | small/dab/double/maybe/big jump | `jump` takes (7) | 45+153+12+15+15 |
+| 340 | crest! | `crest` | 1015 |
+| 16 | over crest | `over_crest` | 4400 |
+| 2269 | over crest, no link | `over_crest` | 4014 |
+| 2090, 2109, 2191-2195, 2225, 2029, 2089, 2257, 2258, 2245, 2246 | long/small/double/early/late/to crest | `over_crest` | 2109: 380, 2029: 158, rest under 170 each |
+| 20 | jump! | `jump`, `jump_2/3` | 1758 |
+| 2087, 2107, 2196, 2188, 2516 | small/dab/double/maybe/big jump | `jump` takes | 45+153+12+15+15 |
 | 2108, 2190, 2189, 2088 | over jump (+dab/small/big) | `over_jump` | 64+10+17+5 |
 
 ## Cautions (`link=INTO`, except the `_NOLINK` calls)
@@ -74,9 +74,9 @@ convention); a Numeric-convention style file could map them later.
 | RBR id | Meaning | Clip | Uses |
 | --- | --- | --- | --- |
 | DONTCUT (0xffb), CUT (0xffa), 218, 2016, 2017 | don't / cut / light cut / early / late | `dont_cut` (cutting is forbidden: the more cautious call) | 2181+1378+45+5+64 |
-| TIGHTENS (0xff8) | tightens | `tightens`, `and_tightens` | 4383 |
+| TIGHTENS (0xff8) | tightens | `tightens` | 4383 |
 | TIGHTENSBAD (0xff9), 2015, 2043, 251, 2002-2007, 2027, 2065, 2066, 2264, 2018, 2019, 2250 | tightens-bad / late / little / tight / to-1..6 / opens-and-tightens / emphatic (side-less: the warning stands, the target grade is dropped) | `tightens` | 166+455+203+58+9+99+398+399+178+19+5+16+21+41+325+57+2 |
-| OPENS (298), 2032, 2033, 2252 | opens (+little/long/emphatic) | `opens`, `and_opens` (298 only) | 446+44+15+12 |
+| OPENS (298), 2032, 2033, 2252 | opens (+little/long/emphatic) | `opens` | 446+44+15+12 |
 
 ## Surfaces and finish (no link)
 
@@ -99,7 +99,7 @@ calls (SOUND_INDEX, CALLOUT_*, STANDARD_CALL, RANGES_FILE, PACENOTES_FILE,
 PLACEHOLDER; 2527+2362+370+15 uses), the empty call (0xfeb, 411), the raw
 sound file call (0xfee), and the link words AND (0xff4, 11546), INTO (0xff3,
 4047) and ONTO (0xff2, 98): the voice only says into/and prefixed to a call
-(they ride along as extra takes), so a standalone link says nothing.
+(those clips are not mapped), so a standalone link says nothing.
 
 ## Skipped: no clip, never invented (modifiers stay silent with the call)
 
@@ -128,18 +128,17 @@ The corner still says its grade; only the missing word is dropped.
 
 ## Unmapped clips (shipped, no RBR id in this style)
 
-`count_5` … `count_1`, `go` (the format has no countdown; 1.02's stays),
-`square_left/right` + into/and takes (no square id in the
+`into_*` and `and_*` (a random take would say "into" or "and" with nothing
+before it; the format has no linked take), `count_5` … `count_1`, `go` (the format has no countdown; 1.02's stays),
+`square_left/right` (no square id in the
 Descriptive-convention notes; see above), `onto_mud`, `onto_dirt`,
 `onto_asphalt` (no onto-mud/dirt/asphalt ids exist).
 
-## Assumptions (unverified by ear)
+## Labels checked by transcription
 
-The clips are cut by position and duration and named by the order the
-uploader lists them; nothing here was checked by listening. In particular:
-the countdown is five..one plus go; each "*" call runs base, into, and in
-that order; the numbers are forty to two hundred in tens; the onto surfaces
-run mud, dirt, snow, asphalt, tarmac; the crest block's extra clip is a
-second over-crest take; the 2:22 jump repeat holds two base takes. If the
-source's order differs, the mapping above mislabels the corresponding
-calls.
+Every clip was transcribed with Whisper (small.en, doubtful ones again with
+medium.en) on 2026-12-01: each label matches what is said (Whisper writes
+"hairpin" as "happen" and "tightens" as "Titans"), except the crest block's
+fourth clip, which says "and crest": it is `and_crest_2`, and the fifth,
+"over crest", is `over_crest`. Not checked by ear: the take quality and
+whether the cuts clip a syllable.

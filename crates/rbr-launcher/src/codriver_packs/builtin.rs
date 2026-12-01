@@ -29,12 +29,6 @@ pub fn install(home: &Path) -> Result<Vec<String>, Fail> {
     super::import(home, &zip, &AtomicBool::new(false))
 }
 
-/// Removes the pack and installs it again from the binary's zip.
-pub fn reinstall(home: &Path) -> Result<Vec<String>, Fail> {
-    super::remove_voice(home, BUILTIN_PACK)?;
-    install(home)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,18 +48,6 @@ mod tests {
         let again = install(&home).unwrap();
         assert!(again.iter().any(|l| l.contains("already installed")), "{again:?}");
         assert_eq!(super::super::voice_packs(&home).iter().filter(|p| p.name == BUILTIN_PACK).count(), 1);
-        std::fs::remove_dir_all(&home).unwrap();
-    }
-
-    /// A deleted pack stays deleted: presence follows the folder, not the install record.
-    #[test]
-    fn deleted_pack_is_not_reinstalled_by_presence() {
-        let home = crate::test_dir("builtin-delete");
-        std::fs::create_dir_all(&home).unwrap();
-        install(&home).unwrap();
-        assert!(present(&home));
-        super::super::remove_voice(&home, BUILTIN_PACK).unwrap();
-        assert!(!present(&home));
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

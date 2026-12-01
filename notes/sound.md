@@ -319,13 +319,13 @@ pack layout in `rbr_formats::pacenote`.
 - Built-in CC BY pack (2026-12-01, user decision): SentientMattress's "Rally Co-Driver Pacenote Cues"
   (Freesound 833028), a normal pack in the format `custom_codriver` reads. Its sources sit in
   `rbr-sound/sounds/codriver/` (with `MAPPING.md`); the launcher's `build.rs` zips them (stored) into the binary
-  and `codriver_packs::builtin` installs the zip through the normal import path on first run, once (a deletion
-  stays deleted, reinstall from the packs page). It is the default for everyone unless a pack is explicitly
-  chosen (a saved `codriver_pack`, `codriver_voice`, non-default `codriver_style`, or the co-driver switched
-  off); a saved retail choice drives the install's plugin exactly as today's default (render byte-identical).
+  and `codriver_packs::builtin` installs the zip through the normal import path on first run, once (the
+  `builtin_pack` record keeps a deletion deleted; the packs page adds it back). At that install it becomes the
+  chosen pack unless the settings already choose one (a saved `codriver_pack`, `codriver_voice`, non-default
+  `codriver_style`, or the co-driver switched off); afterwards the saved choice stands. A saved retail choice drives the install's plugin exactly as today's default (render byte-identical).
   The style reads Descriptive-convention corners (hairpin, 1-5, the 90 as "two"), so id 1/10 says "two" and the
   square clips ship unmapped; 6 and flat fall back to 5, plus/minus/acutes by their standard, cut is forbidden
-  (`dont_cut`), tightens-to keeps the warning, into/and variants ride as extra takes, `long`/`narrows`/keep/bump
+  (`dont_cut`), tightens-to keeps the warning, the into/and clips stay unmapped (a random take would say "into" with nothing before it), `long`/`narrows`/keep/bump
   modifiers and standalone and/into/onto stay silent, distances round to 40-200 in tens. Static coverage over
   1283 local stage files (171 retail `.dls`, BTB tracks, RSF MyPacenotes; 149079 notes): 122637 spoken (82%),
   0 legacy, 26442 silent (18%; retail 278 of 5228, BTB 2308 of 16266, MyPacenotes 23856 of 127585); 18648 notes
@@ -334,7 +334,8 @@ pack layout in `rbr_formats::pacenote`.
   1.02 words the pack has no clip for (TWISTY 12, NARROWS 14, WIDEOUT 15, FORD 17, BUMP 19, BRIDGE 27, GOSTRAIGHT
   28, KEEPRIGHT 29, KEEPLEFT 30, KEEPMIDDLE 31), LONG-as-a-note 0xffc, the EMPTY_CALL silence marker 0xfeb, and
   Luppis's extended BTB ids (264, 2025, 2103, 2185, 250, ...); worst files are Luppis BTB sets (Sorica 170,
-  Ouninpohja II BTB 156). Names by position and duration, unverified by ear; the binary render path needs a
+  Ouninpohja II BTB 156). Clip labels checked by Whisper transcription (one fix: the crest block's fourth clip is a second "and crest"),
+  not by ear; the binary render path needs a
   DSH1 record no published recording carries, so the pack is heard through `Player::offline` (Tanner 116 calls,
   Bareyo 139; `/tmp` WAVs, not kept).
 - With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes

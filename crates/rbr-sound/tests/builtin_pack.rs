@@ -25,10 +25,10 @@ fn choice(notes: Option<PathBuf>) -> Choice {
     }
 }
 
-/// Drive `notes` at 20 m/s to past the end and count the samples said (first
-/// takes only, so the firing is deterministic).
-fn drive(notes: Vec<Note>) -> (BTreeMap<String, usize>, usize) {
-    let mut custom = CustomCoDriver::load(&choice(None), notes, 4.0).unwrap();
+/// Drive the pack with stage keys `notes` (or the note file `file`) at 20 m/s to past the end and count the
+/// samples said (first takes only, so the firing is deterministic).
+fn drive(notes: Vec<Note>, file: Option<PathBuf>) -> (BTreeMap<String, usize>, usize) {
+    let mut custom = CustomCoDriver::load(&choice(file), notes, 4.0).unwrap();
     let end = custom.notes().iter().map(|n| n.distance).fold(0.0f32, f32::max);
     let (mut said, mut fired) = (BTreeMap::new(), 0);
     let mut x = 0.0;
@@ -78,7 +78,7 @@ fn builtin_pack_fires_on_retail_and_btb_notes() {
     let bytes = std::fs::read(data.join("Maps/track-54_E.dls")).expect("Tanner .dls");
     let markers = rbr_formats::markers::parse(&bytes).expect("Tanner markers");
     let notes: Vec<Note> = markers.keys.into_iter().map(Note::from).collect();
-    let (said, fired) = drive(notes);
+    let (said, fired) = drive(notes, None);
     let distinct: BTreeSet<_> = said.keys().collect();
     println!("Tanner: {fired} spoken calls, {} distinct takes: {distinct:?}", distinct.len());
     assert_eq!(said.get("to_finish.ogg"), Some(&1), "the finish says to finish once");
@@ -91,21 +91,8 @@ fn builtin_pack_fires_on_retail_and_btb_notes() {
         return;
     };
     let file = rsf.join("RX_CONTENT/Tracks/Bareyo/pacenotes.ini");
-    let notes = rbr_formats::pacenote::notes::read(&file).expect("Bareyo notes");
     // Bareyo's file plays through the pack's choice, not the stage keys.
-    let mut custom = CustomCoDriver::load(&choice(Some(file)), Vec::new(), 4.0).unwrap();
-    let end = notes.iter().map(|n| n.distance).fold(0.0f32, f32::max);
-    let (mut said, mut fired) = (BTreeMap::<String, usize>::new(), 0usize);
-    let mut x = 0.0;
-    while x < end + 200.0 {
-        for command in custom.step(x, 20.0, || 0) {
-            if let Command::Speech(Speech::Sample(k)) = command {
-                *said.entry(custom.sample_name(k).unwrap_or("?").to_owned()).or_default() += 1;
-                fired += 1;
-            }
-        }
-        x += 10.0;
-    }
+    let (said, fired) = drive(Vec::new(), Some(file));
     let distinct: BTreeSet<_> = said.keys().collect();
     println!("Bareyo: {fired} spoken calls, {} distinct takes: {distinct:?}", distinct.len());
     assert!(fired >= 20, "Bareyo says its corners and crests");

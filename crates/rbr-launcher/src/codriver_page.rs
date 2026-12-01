@@ -567,14 +567,13 @@ impl Form {
             self.codriver_status = crate::codriver_packs::remove_notes(&self.here(), &pack).err().map(Err);
             self.rescan_codrivers();
         }
-        if self.owned_voices.iter().any(|p| p.name == crate::codriver_packs::BUILTIN_PACK) {
+        if !self.owned_voices.iter().any(|p| p.name == crate::codriver_packs::BUILTIN_PACK) {
             ui.add_space(4.0);
-            if kit::link(ui, "Reinstall built-in pack")
-                .on_hover_text("Remove the pack and install it again from the launcher")
+            if kit::link(ui, "Add the built-in co-driver")
+                .on_hover_text("SentientMattress's English calls (CC BY 4.0), shipped with the launcher")
                 .clicked()
             {
-                self.codriver_status =
-                    Some(crate::codriver_packs::builtin::reinstall(&self.here()).map(|_| String::new()));
+                self.codriver_status = crate::codriver_packs::builtin::install(&self.here()).err().map(Err);
                 self.rescan_codrivers();
             }
         }

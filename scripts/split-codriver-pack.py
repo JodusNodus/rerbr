@@ -69,9 +69,9 @@ CALLS: list[tuple[str, float, float]] = [
     # 1:06 opens, tightens, and opens, and tightens.
     ("opens", 66.0, 75.5), ("tightens", 66.0, 75.5),
     ("and_opens", 66.0, 75.5), ("and_tightens", 66.0, 75.5),
-    # 1:17 crest/over-crest/jump/over-jump (extra: second over-crest take).
+    # 1:17 crest/over-crest/jump/over-jump (extra: a second and-crest take, by Whisper transcription).
     ("crest", 77.0, 92.5), ("into_crest", 77.0, 92.5), ("and_crest", 77.0, 92.5),
-    ("over_crest", 77.0, 92.5), ("over_crest_2", 77.0, 92.5),
+    ("and_crest_2", 77.0, 92.5), ("over_crest", 77.0, 92.5),
     ("jump", 77.0, 92.5), ("into_jump", 77.0, 92.5), ("and_jump", 77.0, 92.5),
     ("over_jump", 77.0, 92.5),
     # 1:36 care, caution, double/triple caution, don't cut.

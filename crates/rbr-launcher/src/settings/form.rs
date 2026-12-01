@@ -87,39 +87,27 @@ fn move_renamed_keys(settings: &mut Settings, renamed: &[(String, String)]) {
     }
 }
 
-/// The built-in pack's install record, the default co-driver pack (if any) and an install error's text: the pack
-/// installs into the player's folder `home` on first run (never over a deletion), and drives unless the player
-/// has explicitly chosen a pack. An explicit choice is a saved voice pack, a saved voice, a non-default call
-/// style, or the co-driver switched off: with none of those saved the pack is the default for everyone, with or
-/// without a retail install.
+/// The built-in pack's install record, the co-driver pack to use and an install error's text. The pack installs
+/// into the player's folder `home` once (the record keeps a later deletion deleted) and becomes the chosen pack
+/// at that moment unless the settings already choose a co-driver: a pack, a voice (the original 1.02 one
+/// included), a call style other than the default (saved with the plugin's default voice), or the co-driver off.
+/// Afterwards the saved choice stands.
 fn builtin_default(home: &Path, settings: &Settings) -> (bool, Option<String>, Option<String>) {
-    let mut installed = settings.builtin_pack.unwrap_or(false);
-    let mut error = None;
-    if !installed {
-        match crate::codriver_packs::builtin::install(home) {
-            Ok(lines) => {
-                installed = true;
-                eprintln!("launcher: {}", lines.join(" "));
-            }
-            Err(e) => error = Some(format!("built-in co-driver: {e}")),
-        }
+    use rbr_sound::custom_codriver::DEFAULT_STYLE;
+    if settings.builtin_pack == Some(true) {
+        return (true, settings.codriver_pack.clone(), None);
     }
-    // The install reports, and installs, only when the pack is missing: a deletion after the record stays
-    // deleted (`install` never overwrites).
-    let present = crate::codriver_packs::builtin::present(home);
-    let explicit = settings.codriver_pack.is_some()
+    if let Err(e) = crate::codriver_packs::builtin::install(home) {
+        return (false, settings.codriver_pack.clone(), Some(format!("built-in co-driver: {e}")));
+    }
+    let styled = settings.codriver_style.as_deref().is_some_and(|s| !s.eq_ignore_ascii_case(DEFAULT_STYLE));
+    let chosen = settings.codriver_pack.is_some()
         || settings.codriver_voice.is_some()
-        || settings
-            .codriver_style
-            .as_deref()
-            .is_some_and(|s| !s.eq_ignore_ascii_case(rbr_sound::custom_codriver::DEFAULT_STYLE))
+        || styled
         || settings.codriver == Some(false);
-    // The default needs the pack on disk: a deletion after the record stays deleted.
-    let pack = match (!explicit && present).then(|| crate::codriver_packs::BUILTIN_PACK.to_owned()) {
-        Some(pack) => Some(pack),
-        None => settings.codriver_pack.clone(),
-    };
-    (installed, pack, error)
+    let pack =
+        if chosen { settings.codriver_pack.clone() } else { Some(crate::codriver_packs::BUILTIN_PACK.to_owned()) };
+    (true, pack, None)
 }
 
 /// With neither NGP path set, NGP 7.4.778's copy downloaded before, when the player's folder `here` keeps it
@@ -510,7 +498,7 @@ mod tests {
         assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
         assert!(builtin::present(&home));
         assert!(home.join("codrivers").join(BUILTIN_PACK).join("PaceNote.ini").is_file());
-        // An explicit pack, voice, call style or switch-off keeps today's source.
+        // An explicit pack, voice, call style or switch-off keeps the saved source.
         for settings in [
             Settings { codriver_pack: Some("luppis".into()), ..Settings::default() },
             Settings { codriver_voice: Some("Janne Laahanen EnNu A".into()), ..Settings::default() },
@@ -524,12 +512,10 @@ mod tests {
         let plain = Settings { codriver_style: Some("Rbr.ini".into()), ..Settings::default() };
         let (_, pack, _) = builtin_default(&home, &plain);
         assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
-        // A deletion after the record stays deleted: no reinstall, no default.
+        // Once recorded the saved choice stands, and a deletion stays deleted.
         crate::codriver_packs::remove_voice(&home, BUILTIN_PACK).unwrap();
         let recorded = Settings { builtin_pack: Some(true), ..Settings::default() };
-        let (installed, pack, _) = builtin_default(&home, &recorded);
-        assert!(installed);
-        assert_eq!(pack, None);
+        assert_eq!(builtin_default(&home, &recorded), (true, None, None));
         assert!(!builtin::present(&home));
         std::fs::remove_dir_all(&home).unwrap();
     }
