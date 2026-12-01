@@ -1,7 +1,9 @@
 # Standalone and modern systems: plan
 
 Goal (user, 2026-12-01): a player needs only ReRBR, their NGP 7.4.778 download, community car packs and community or
-imported stages; no retail disc. Measured dependencies and the base layer: [standalone.md](standalone.md).
+imported stages; no retail disc. Piece by piece the dependency on the original goes, and an RBR or RSF install
+becomes one content source (stages, cars, co-driver packs) beside the BTB, Assetto Corsa and DiRT imports. Engine data
+is ours or built in; content comes from sources. Measured dependencies and the base layer: [standalone.md](standalone.md).
 
 Rule: the 1.02 behaviour stays wherever it decides results (physics, timing, damage, the weather's grip rows, gameplay
 rules). Presentation tied to old assets is replaced by systems driven by the simulation, not recreated.
@@ -38,7 +40,7 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | 6e | Physical sky and lighting from time of day, the stage's location and the weather's cover, fog and rain, in place of the per-map `TrackSettings.ini` sky sections | planned |
 | 6f | Small: pace-note symbols as vector icons, the car's blob shadow dropped, fence textures made in code | planned |
 | 6g | Disc-less without spectators, flip marshals or the rescue helicopter (no models of our own) | done (3a) |
-| 7 | Launcher disc-less mode (the player folder as the game folder, NGP only) and a full disc-less drive in CI | planned |
+| 7 | RBR as a content source: the install optional in `Data` and the launcher (engine data built in plus NGP; content from a list of sources: RBR, RSF, the player folder, the imports); the launcher's catalog by source; a full disc-less drive in CI | planned |
 
 Order: 3a, then 3b and 5a side by side; 4a's research alongside; 6a to 6d in sequence, 6e after 6a.
 
