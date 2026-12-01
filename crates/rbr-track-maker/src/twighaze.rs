@@ -30,6 +30,13 @@ const TUFTS: f32 = 300.;
 const TUFT_TWIGS: usize = 6;
 const TUFT_LEN: (f32, f32) = (0.6, 1.4);
 const TUFT_WIDTH: f32 = 0.035;
+/// Pieces of a near crown's tuft twig.
+const NEAR_PIECES: usize = 3;
+/// A near crown's share of the tufts.
+const NEAR_TUFTS: f32 = 0.45;
+/// A twig ribbon's normal: out along the crown's flank, and up.
+const TWIG_FLANK: f32 = 0.9;
+const TWIG_UP: f32 = 0.25;
 
 fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -91,7 +98,15 @@ pub fn add(
     let metres = |p: V3| [p[0] * scale[0], p[1] * scale[1], p[2] * scale[2]];
     let (bark, leaves): (Vec<&ModelPart>, Vec<&ModelPart>) = full.iter().partition(|p| !is_foliage(p));
     let bark_points: Vec<V3> = bark.iter().flat_map(|p| p.positions.iter().map(|&q| metres(q))).collect();
-    let all: Vec<V3> = leaves.iter().flat_map(|p| centroids(p)).map(metres).collect();
+    let mut all: Vec<V3> = leaves.iter().flat_map(|p| centroids(p)).map(metres).collect();
+    // A model of bare wood only (a scan with no leaf cards) hangs its twigs on its own limbs' faces in the upper half (a trunk's foot sprouts none).
+    if all.is_empty() {
+        let crown = lo[1] * scale[1] + 0.5 * height as f32;
+        all = bark.iter().flat_map(|p| centroids(p)).map(metres).filter(|p| p[1] >= crown).collect();
+        if all.is_empty() {
+            return;
+        }
+    }
     let kept: Vec<V3> = parts.iter().filter(|p| is_foliage(p)).flat_map(centroids).map(metres).collect();
     if bark_points.is_empty() || all.is_empty() {
         return;
@@ -114,33 +129,43 @@ pub fn add(
     };
     let rnd = |a: f64, b: f64| ((hash(a + salt, b) >> 24) & 0xFFFF) as f32 / 65_536.;
     let count = (POLYLINES * twigs).round() as usize;
-    let mut ribbon = |a: V3, b: V3, w: f32, crossed: bool| {
-        // Two crossed ribbons along a to b, tapering to half, double-sided: the renderer culls no faces.
-        if part.positions.len() + 8 > usize::from(u16::MAX) {
-            return;
-        }
-        let d = unit(sub(b, a));
-        let side = if d[1].abs() > 0.95 { [1., 0., 0.] } else { [0., 1., 0.] };
-        let n1 = unit(cross(d, side));
-        let n2 = unit(cross(d, n1));
-        for n in [n1, n2].into_iter().take(if crossed { 2 } else { 1 }) {
-            let base = part.positions.len() as u16;
-            for (p, half) in [(a, w / 2.), (b, w / 4.)] {
-                for s in [-1., 1.] {
-                    let q = [0, 1, 2].map(|k| p[k] + s * half * n[k]);
-                    part.positions.push([q[0] / scale[0], q[1] / scale[1], q[2] / scale[2]]);
-                    part.normals.push([0., 1., 0.]);
-                    part.uvs.push([0.5, 0.5]);
-                }
-            }
-            part.indices.extend([0, 1, 2, 2, 1, 3].map(|i| base + i));
-        }
-    };
     // Outward from the axis in the plan, a unit vector.
     let outward = |p: V3| {
         let (x, z) = (p[0] - axis[0], p[2] - axis[2]);
         let l = x.hypot(z).max(1e-3);
         [x / l, z / l]
+    };
+    let mut ribbon = |pts: &[V3], w: f32, crossed: bool| {
+        // Two crossed ribbons along the chain `pts` (a strip, two vertices a joint), tapering to half, double-sided: the
+        // renderer culls no faces.
+        if part.positions.len() + 8 * pts.len() > usize::from(u16::MAX) {
+            return;
+        }
+        let (a, b) = (pts[0], pts[pts.len() - 1]);
+        let d = unit(sub(b, a));
+        let side = if d[1].abs() > 0.95 { [1., 0., 0.] } else { [0., 1., 0.] };
+        // Lit as the crown's flank (out and a little up): a straight-up normal took the whole sky and sun, and the twigs read
+        // cream up close.
+        let flank = outward(a);
+        let normal = [flank[0] * TWIG_FLANK, TWIG_UP, flank[1] * TWIG_FLANK];
+        let n1 = unit(cross(d, side));
+        let n2 = unit(cross(d, n1));
+        for n in [n1, n2].into_iter().take(if crossed { 2 } else { 1 }) {
+            let base = part.positions.len() as u16;
+            for (j, p) in pts.iter().enumerate() {
+                let half = w / 2. * (1. - 0.5 * j as f32 / (pts.len() - 1) as f32);
+                for s in [-1., 1.] {
+                    let q = [0, 1, 2].map(|k| p[k] + s * half * n[k]);
+                    part.positions.push([q[0] / scale[0], q[1] / scale[1], q[2] / scale[2]]);
+                    part.normals.push(normal);
+                    part.uvs.push([0.5, 0.5]);
+                }
+                if j > 0 {
+                    let i = base + 2 * (j as u16 - 1);
+                    part.indices.extend([0, 1, 2, 2, 1, 3].map(|k| i + k));
+                }
+            }
+        }
     };
     for i in 0..count {
         let pool = if i % 2 == 0 && !kept.is_empty() { &kept } else { &all };
@@ -155,7 +180,7 @@ pub fn add(
         // Joined to the bark where it is near; the crown's limbs are the model's own.
         if let Some(&bark) = bark_points.iter().min_by(|a, b| len(sub(**a, foot)).total_cmp(&len(sub(**b, foot)))) {
             if len(sub(bark, foot)) < JOIN && len(sub(bark, foot)) > 0.05 {
-                ribbon(bark, foot, BRANCHLET_WIDTH * thick, true);
+                ribbon(&[bark, foot], BRANCHLET_WIDTH * thick, true);
             }
         }
         // The curve foot -> tip, bent up and jittered, as SEGMENTS ribbons.
@@ -181,7 +206,7 @@ pub fn add(
             } else {
                 p
             };
-            ribbon(*points.last().unwrap(), q, width, true);
+            ribbon(&[*points.last().unwrap(), q], width, true);
             points.push(q);
             width *= 0.85;
         }
@@ -195,13 +220,15 @@ pub fn add(
             let dir = unit(dir);
             let mid = [0, 1, 2].map(|k| from[k] + dir[k] * len_m * 0.5 + side[k] * (r(30. + f as f64) - 0.5) * 0.1);
             let end = [0, 1, 2].map(|k| from[k] + dir[k] * len_m + if k == 1 { 0.04 * len_m } else { 0. });
-            ribbon(from, mid, TWIG_WIDTH * thick, true);
-            ribbon(mid, end, TWIG_WIDTH * thick * 0.6, true);
+            ribbon(&[from, mid], TWIG_WIDTH * thick, true);
+            ribbon(&[mid, end], TWIG_WIDTH * thick * 0.6, true);
         }
     }
     // Tufts: from the places of the crown's cards (dropped ones too), twigs out in every direction, kinked once: a dome of fine
     // twigs through the crown's volume, no thick limb among them.
-    for i in 0..(TUFTS * twigs).round() as usize {
+    // A near crown's tufts are fewer: dense, they ball up into a nest seen from under the crown; its branchlets carry the structure.
+    let tufts = if thick < 1.5 { NEAR_TUFTS } else { 1. };
+    for i in 0..(TUFTS * twigs * tufts).round() as usize {
         let h = hash(i as f64 + salt, 7.5);
         let root = all[(h >> 16) as usize % all.len()];
         let r = |k: f64| rnd(i as f64 + 5000., k);
@@ -210,13 +237,19 @@ pub fn add(
             let q = |k: f64| r(k + 4. * j as f64);
             let (a, b) = (q(40.) * std::f32::consts::TAU, q(41.) * 2. - 1.);
             let flat = (1. - b * b).sqrt();
-            let dir = unit([a.cos() * flat + out[0] * 0.5, b * 0.7 + 0.2, a.sin() * flat + out[1] * 0.5]);
+            let mut dir = unit([a.cos() * flat + out[0] * 0.5, b * 0.7 + 0.2, a.sin() * flat + out[1] * 0.5]);
             let length = TUFT_LEN.0 + (TUFT_LEN.1 - TUFT_LEN.0) * q(42.);
-            let mid = [0, 1, 2].map(|k| root[k] + dir[k] * length * 0.55);
-            let bent = unit([dir[0] + (q(43.) - 0.5) * 0.8, dir[1] + 0.15, dir[2] + (q(44.) - 0.5) * 0.8]);
-            let end = [0, 1, 2].map(|k| mid[k] + bent[k] * length * 0.45);
-            ribbon(root, mid, TUFT_WIDTH * thick, false);
-            ribbon(mid, end, TUFT_WIDTH * thick * 0.6, false);
+            // A twig is a zigzag of short pieces (a near crown's: more, each turning), not a straight spoke.
+            let pieces = if thick < 1.5 { NEAR_PIECES } else { 2 };
+            let mut chain = vec![root];
+            for k in 0..pieces {
+                let step = length / pieces as f32 * if k == 0 { 1.2 } else { 1. };
+                let from = chain[chain.len() - 1];
+                chain.push([0, 1, 2].map(|c| from[c] + dir[c] * step));
+                let turn = |n: f64| (q(43. + n + 3. * k as f64) - 0.5) * 1.1;
+                dir = unit([dir[0] + turn(0.), dir[1] + 0.1 + turn(1.) * 0.5, dir[2] + turn(2.)]);
+            }
+            ribbon(&chain, TUFT_WIDTH * thick, false);
         }
     }
     if !part.indices.is_empty() {
@@ -244,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn leaf_cards_grow_twigs_from_the_bark_and_a_part_with_nothing_to_hang_on_grows_none() {
+    fn leaf_cards_grow_twigs_from_the_bark_and_a_wood_only_model_grows_them_from_its_upper_limbs() {
         let bark = part([90, 70, 50, 255], false, vec![[0., 0., 0.], [0.1, 0.5, 0.], [0., 0.5, 0.1]]);
         let leaves = part([60, 120, 30, 255], true, vec![[0.8, 1., 0.], [0.9, 1., 0.1], [0.8, 0.9, 0.1]]);
         let full = vec![bark.clone(), leaves];
@@ -256,6 +289,6 @@ mod tests {
         assert!(twigs.indices.len() > 100 && twigs.indices.iter().all(|&i| usize::from(i) < twigs.positions.len()));
         let mut bare = vec![bark.clone()];
         add(&mut bare, &[bark], 6., 12., 1., 1., [100, 90, 78], 1.);
-        assert_eq!(bare.len(), 1);
+        assert_eq!(bare.len(), 2);
     }
 }

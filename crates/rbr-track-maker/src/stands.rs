@@ -38,9 +38,9 @@ pub struct Stand {
 }
 
 /// Share (of 100) of the woods' rust and brown stands that turn yellow or green: the video's woods hold almost no rust.
-const WOODS_REMAP: u64 = 60;
+const WOODS_REMAP: u64 = 25;
 /// ... and of the woods' bare stands: the video's woods are in leaf, with a bare birch stand now and then.
-const WOODS_BARE_REMAP: u64 = 50;
+const WOODS_BARE_REMAP: u64 = 25;
 
 /// The stand at `(e, n)`; in the woods (`wood`) most rust and brown stands turn yellow or green (open fields keep them).
 pub fn at(e: f64, n: f64, wood: bool) -> Stand {

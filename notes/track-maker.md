@@ -576,6 +576,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Bare and half crowns grow a twig dome (`twighaze`: branchlets plus single-ribbon tufts at the dropped cards' places, drawn after the grade in
   a fixed mid grey-brown `TWIG_TONE`); bare atlases are halved. Colour (olive/yellow/orange 40/40/20) and the bare list are manifest data. Each extra
   entry or variant is its own atlas (about 4-8 MB): keep the lists short.
+- Twig domes by range: near crowns (5-25 m) get finer, more branchlets, zigzag tufts (strips, 45 % of the tufts) in a dark flank-lit tone; the twig part's normals lean out
+  along the flank (straight-up normals took the whole sky and the twigs read cream); reduced (mid-range) domes are 0.8 x twigs at 2 x width in a mid tone;
+  a wood-only bare model (a scan with no leaf cards) grows twigs from its upper limbs (it stood as a snag). Objects.zip +6 % per piece.
+- Woods colour: the woods keep 75 % of the rust, brown and bare stands (`WOODS_REMAP` 25, was 60); manifest data (t9): yellow/gold/copper/brown/umber leaf `sat` 0.68 (0.49), grades x1.06
+  and warmed, copper weight x3, umber +1. Measured on 5 woods frames: orange share 13-22 % to 20-34 %, green share 28 to 17 % at 8700, brightness not lower.
 - Lane hedges: a hedge row within `LANE_REACH` 8 m of the paved edge turns wild from 1.2 m (leaf-off LiDAR undershoots lane hedges), keeps a 1.8-3.2 m
   body (1.6 x LiDAR) under small crowns every 6-11 m. Drawn only (collision and driveline identical, +0.1 % triangles). Masses the LiDAR does not hold at all
   (3400 right, 6600 left) need `overgrown` stage entries, not a rule.
