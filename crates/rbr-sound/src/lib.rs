@@ -41,6 +41,7 @@ pub mod preview;
 pub mod reflections;
 pub mod scripted;
 pub mod suspension;
+pub mod synth_engine;
 pub mod tyre;
 pub mod verge;
 pub mod voice;
