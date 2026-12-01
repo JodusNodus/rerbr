@@ -311,6 +311,7 @@ impl Editor {
             eprintln!("viewer: --edit: no map data (give --map-data DIR): only the stage and plain backdrops");
         }
         editor.library = library::Library::load(args.props_index.as_deref());
+        editor.library.load_trees(args.tree_set.as_deref());
         editor.status = format!("{} edits loaded from {}", editor.doc.items().count(), file.display());
         Ok(Some(editor))
     }

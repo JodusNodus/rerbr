@@ -766,6 +766,31 @@ impl Editor {
     fn tree_options(&mut self, ui: &mut egui::Ui) {
         pick(ui, "kind", &mut self.tree_kind, &[TreeKind::Conifer, TreeKind::Broadleaf, TreeKind::Shrub]);
         ui.add(egui::TextEdit::singleline(&mut self.tree_species).hint_text("species (empty: kind's own)"));
+        if let Some(error) = self.library.trees.error.clone() {
+            ui.colored_label(REMOVE, error);
+        } else if self.library.trees.entries.is_empty() {
+            ui.label("No tree set: start the viewer with --tree-set FILE.");
+        } else {
+            let kinds: Vec<(String, String)> = self
+                .library
+                .trees
+                .of_kind(self.tree_kind)
+                .into_iter()
+                .map(|e| (e.role.clone(), e.name.clone()))
+                .collect();
+            let mut role = String::new();
+            egui::ScrollArea::vertical().id_salt("tree species").max_height(120.0).show(ui, |ui| {
+                for (r, name) in kinds {
+                    if r != role {
+                        role = r.clone();
+                        ui.label(egui::RichText::new(&r).size(9.5).strong());
+                    }
+                    if ui.selectable_label(self.tree_species == name, &name).clicked() {
+                        self.tree_species = name;
+                    }
+                }
+            });
+        }
         let (h, c) = match self.tree_kind {
             TreeKind::Conifer => (18.0, 2.5),
             TreeKind::Broadleaf => (12.0, 4.0),

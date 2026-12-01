@@ -75,6 +75,8 @@ pub struct Args {
     pub watch: bool,
     /// `--props-index FILE`: the props library's index the edit mode's palette lists (with `--edit`).
     pub props_index: Option<PathBuf>,
+    /// `--tree-set FILE`: the tree-set manifest whose entries the edit mode's Tree tool suggests (with `--edit`).
+    pub tree_set: Option<PathBuf>,
     /// `--map-data DIR`: the track-maker stage's project folder for the edit mode's map imagery (the orthophoto,
     /// the LiDAR backdrop and the OSM overlay); else the installed stage's `tm-build.json` `source` names it.
     pub map_data: Option<PathBuf>,
@@ -281,6 +283,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   edit:       --edit FILE  (a track-maker stage folder's track-1_M: fly (WASD, Space/C, Shift, right-drag), place props and
               removal discs into FILE, the edits `rbr-track-maker build --edits` applies; --camera sets the start)
               --props-index FILE  (with --edit: the props library's index, `rbr-track-maker props-index`, for Library model)
+              --tree-set FILE  (with --edit: the tree-set manifest whose entries the Tree tool suggests)
               --map-data DIR  (with --edit: the stage's project folder for the map's ortho, LiDAR and OSM layers)
   review:     --review FILE  (a track-maker stage folder's track-1_M: walk its driveline, pin comments with shots into FILE; fov 75)
               --review-pin S[@X,Y][=TEXT]  --review-pin #ID=TEXT  (with --screenshot: pins and edits without a window)
@@ -326,6 +329,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let (mut serve, mut headless, mut watch) = (None, false, false);
     let mut fov_given = false;
     let mut props_index = None;
+    let mut tree_set = None;
     let mut map_data = None;
     let mut flyby = None;
     let mut at_periods = 1;
@@ -498,6 +502,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--review-pin" => review_pins.push(args.next().ok_or("--review-pin needs S[@X,Y][=TEXT]")?),
             "--edit" => edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
             "--props-index" => props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
+            "--tree-set" => tree_set = Some(PathBuf::from(args.next().ok_or("--tree-set needs a file")?)),
             "--map-data" => map_data = Some(PathBuf::from(args.next().ok_or("--map-data needs a folder")?)),
             "--flyby" => {
                 let value = args.next().ok_or("--flyby needs ahead,side,height")?;
@@ -858,6 +863,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     if props_index.is_some() && edit.is_none() {
         return Err("--props-index needs --edit".to_owned());
     }
+    if tree_set.is_some() && edit.is_none() {
+        return Err("--tree-set needs --edit".to_owned());
+    }
     if map_data.is_some() && edit.is_none() {
         return Err("--map-data needs --edit".to_owned());
     }
@@ -888,6 +896,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         headless,
         watch,
         props_index,
+        tree_set,
         map_data,
         size,
         fov,
