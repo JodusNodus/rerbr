@@ -220,16 +220,20 @@ Still missing for a full disc-less drive: the launcher's disc-less mode (phase 7
 fewer than one line per missing flip script (the skip logs once per script, five lines at boot with the patch's scripts).
 The Add flow still resolves the install's `TrackSettings.ini` (import-time, byte-identical to embedded).
 
-## No-install launcher (phase 7, first batch)
+## No-install launcher (phase 7, first batch, revised)
 
-With no install set (`no_install = on`, empty `install_folder`) the player folder is the game folder
-(`Data::new(<player folder>, None)`, `RBR_DATA`/`RBR_RSF` point at it). Verified: `rerbr --list` shows the added
-car and the BTB stage; `rerbr --command` succeeds; BTB `prepare` copies the embedded `fnc`/`ini` with no retail
-files; `Catalog::scan` lists no retail slots (not an error) and keeps added cars per car, a model-less one
-unavailable with `needs the RBR install (no model of its own)`; Welcome offers `Start without RBR`, Settings adds
-the install back or clears to no install, and the NGP download works with no install. Skipped: retail cars and
-stages (none listed), the rally school (no retail maps), and model-less added cars (listed, not drivable).
-Still missing for a full disc-less drive: `rbr-standalone --boot` reads `Cars/Cars.ini` via `Data::read`, which
-finds the added list `cars/cars.ini` case-insensitively (`rbr_formats::cars::resolve`) instead of the embedded
-table (`rbr-standalone/src/boot/mod.rs:332`); the 60k-step autopilot and the viewer screenshots are unverified
-until that lookup prefers the game file.
+With no install set (`Settings::no_install()`: `no_install = on`, empty `install_folder`) the game folder is a
+dedicated, otherwise-empty folder inside the player folder (`<player folder>/game`,
+`rbr_btb::player::GAME`, created if missing): `Data::new(<player>/game, None)`, `RBR_DATA`/`RBR_RSF` point at
+it, so `Cars\Cars.ini` etc. can never collide with the player's own `cars/`/`tracks/`. The form loads with an
+empty catalog too (no maps, no cars): Start stays blocked by the readiness reasons (`no stage`/`no car`/NGP),
+and the Drive/Circuit/Capture pages draw their empty states instead of indexing the catalog. Verified disc-less
+(scratch `RERBR_HOME`, no `RBR_DATA`/`RBR_RSF`/`RBR_PATCH`): `rerbr --list` shows the added car and the BTB stage;
+`rerbr --command` succeeds (`RBR_DATA`/`RBR_RSF` = `<player>/game`); the 60k-step autopilot boots and drives
+(`rbr-standalone --boot`, NGP from the kept folder); the viewer screenshots dry and wet; `rerbr --screenshot`
+draws the main pages with content and the empty state (fresh home, no content); with the install set `rerbr
+--command` is byte-identical to main (BTB + retail, ignoring the replay timestamp and binary paths).
+`Catalog::scan` lists no retail slots and keeps added cars per car, a model-less one unavailable with `needs the
+RBR install (no model of its own)`; Welcome offers `Start without RBR`, Settings adds the install back or clears
+to no install, and the NGP download works with no install. Skipped: retail cars and stages (none listed), the
+rally school (no retail maps), and model-less added cars (listed, not drivable).
