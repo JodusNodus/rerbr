@@ -539,9 +539,7 @@ impl Form {
                         (format!("✔ {} voices, {} call styles, {} range sets", counts.0, counts.1, counts.2), GOOD)
                     }
                 };
-                // The built-in pack is not owned: it lists without a Remove button.
-                let remove = (pack.name != crate::codriver_packs::BUILTIN_PACK).then_some(idle);
-                if pack_row(rows, &pack.name, &line, color, remove) {
+                if pack_row(rows, &pack.name, &line, color, Some(idle)) {
                     remove_voice = Some(pack.name.clone());
                 }
             }
@@ -568,6 +566,17 @@ impl Form {
         if let Some(pack) = remove_notes {
             self.codriver_status = crate::codriver_packs::remove_notes(&self.here(), &pack).err().map(Err);
             self.rescan_codrivers();
+        }
+        if self.owned_voices.iter().any(|p| p.name == crate::codriver_packs::BUILTIN_PACK) {
+            ui.add_space(4.0);
+            if kit::link(ui, "Reinstall built-in pack")
+                .on_hover_text("Remove the pack and install it again from the launcher")
+                .clicked()
+            {
+                self.codriver_status =
+                    Some(crate::codriver_packs::builtin::reinstall(&self.here()).map(|_| String::new()));
+                self.rescan_codrivers();
+            }
         }
         ui.add_space(8.0);
         if kit::link(ui, "Get more co-drivers…")

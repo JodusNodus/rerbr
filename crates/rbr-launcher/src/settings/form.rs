@@ -87,6 +87,41 @@ fn move_renamed_keys(settings: &mut Settings, renamed: &[(String, String)]) {
     }
 }
 
+/// The built-in pack's install record, the default co-driver pack (if any) and an install error's text: the pack
+/// installs into the player's folder `home` on first run (never over a deletion), and drives unless the player
+/// has explicitly chosen a pack. An explicit choice is a saved voice pack, a saved voice, a non-default call
+/// style, or the co-driver switched off: with none of those saved the pack is the default for everyone, with or
+/// without a retail install.
+fn builtin_default(home: &Path, settings: &Settings) -> (bool, Option<String>, Option<String>) {
+    let mut installed = settings.builtin_pack.unwrap_or(false);
+    let mut error = None;
+    if !installed {
+        match crate::codriver_packs::builtin::install(home) {
+            Ok(lines) => {
+                installed = true;
+                eprintln!("launcher: {}", lines.join(" "));
+            }
+            Err(e) => error = Some(format!("built-in co-driver: {e}")),
+        }
+    }
+    // The install reports, and installs, only when the pack is missing: a deletion after the record stays
+    // deleted (`install` never overwrites).
+    let present = crate::codriver_packs::builtin::present(home);
+    let explicit = settings.codriver_pack.is_some()
+        || settings.codriver_voice.is_some()
+        || settings
+            .codriver_style
+            .as_deref()
+            .is_some_and(|s| !s.eq_ignore_ascii_case(rbr_sound::custom_codriver::DEFAULT_STYLE))
+        || settings.codriver == Some(false);
+    // The default needs the pack on disk: a deletion after the record stays deleted.
+    let pack = match (!explicit && present).then(|| crate::codriver_packs::BUILTIN_PACK.to_owned()) {
+        Some(pack) => Some(pack),
+        None => settings.codriver_pack.clone(),
+    };
+    (installed, pack, error)
+}
+
 /// With neither NGP path set, NGP 7.4.778's copy downloaded before, when the player's folder `here` keeps it
 /// (`ngp_install::kept`).
 fn use_kept_ngp(settings: &mut Settings, here: &Path) {
@@ -165,6 +200,7 @@ impl Form {
         let adding = crate::car_packs::Adding::new(&paths.settings.with_file_name(crate::car_packs::DIR));
         let home = paths.settings.parent().unwrap_or(Path::new(".")).to_path_buf();
         let game_root = paths.game_root();
+        let (builtin_pack, codriver_pack, install_error) = builtin_default(&home, settings);
         let mut form = Form {
             catalog,
             paths,
@@ -219,7 +255,8 @@ impl Form {
             tyres_volume: settings.tyres_volume.unwrap_or(1.0),
             codriver: settings.codriver.unwrap_or(true),
             codriver_mods: crate::command::CodriverMods::scan(&game_root),
-            codriver_pack: settings.codriver_pack.clone(),
+            codriver_pack,
+            builtin_pack,
             note_sources: Vec::new(),
             rsf_plugin: false,
             rsf_voices: Vec::new(),
@@ -316,6 +353,9 @@ impl Form {
             controls: ControlsPage::new(),
             read_only: false,
         };
+        if let Some(error) = install_error {
+            form.codriver_status = Some(Err(error));
+        }
         form.list_cars();
         form.list_maps();
         form.stage_browser.restore(&settings.stage_browser);
@@ -367,6 +407,7 @@ impl Form {
             codriver_voice: self.codriver_voice.clone(),
             codriver_style: Some(self.codriver_style.clone()),
             codriver_pack: self.codriver_pack.clone(),
+            builtin_pack: Some(self.builtin_pack),
             hud: Some(self.hud.show),
             mph: Some(self.hud.mph),
             fps: Some(self.hud.fps),
@@ -454,6 +495,43 @@ mod tests {
         let ffb: Vec<(&str, [i32; 3])> = settings.ffb_cars.cars.iter().map(|(k, v)| (k.as_str(), *v)).collect();
         assert_eq!(ffb, [("pack-a", [90, 100, 110]), ("pack-b", [7, 8, 9])]);
         assert_eq!(settings.camera.cars.keys().collect::<Vec<_>>(), ["pack-a"]);
+    }
+
+    /// The built-in pack installs on first run and drives unless the settings choose otherwise.
+    #[test]
+    fn builtin_pack_installs_and_defaults() {
+        use crate::codriver_packs::{builtin, BUILTIN_PACK};
+        let home = crate::test_dir("settings-builtin-default");
+        std::fs::create_dir_all(&home).unwrap();
+        // Fresh settings: the pack installs and is the default.
+        let (installed, pack, error) = builtin_default(&home, &Settings::default());
+        assert!(error.is_none(), "{error:?}");
+        assert!(installed);
+        assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
+        assert!(builtin::present(&home));
+        assert!(home.join("codrivers").join(BUILTIN_PACK).join("PaceNote.ini").is_file());
+        // An explicit pack, voice, call style or switch-off keeps today's source.
+        for settings in [
+            Settings { codriver_pack: Some("luppis".into()), ..Settings::default() },
+            Settings { codriver_voice: Some("Janne Laahanen EnNu A".into()), ..Settings::default() },
+            Settings { codriver_style: Some("Numeric.ini".into()), ..Settings::default() },
+            Settings { codriver: Some(false), ..Settings::default() },
+        ] {
+            let (_, pack, _) = builtin_default(&home, &settings);
+            assert_eq!(pack, settings.codriver_pack, "explicit choice respected");
+        }
+        // A saved default style is no choice: the pack still drives.
+        let plain = Settings { codriver_style: Some("Rbr.ini".into()), ..Settings::default() };
+        let (_, pack, _) = builtin_default(&home, &plain);
+        assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
+        // A deletion after the record stays deleted: no reinstall, no default.
+        crate::codriver_packs::remove_voice(&home, BUILTIN_PACK).unwrap();
+        let recorded = Settings { builtin_pack: Some(true), ..Settings::default() };
+        let (installed, pack, _) = builtin_default(&home, &recorded);
+        assert!(installed);
+        assert_eq!(pack, None);
+        assert!(!builtin::present(&home));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     /// NGP 7.4.778's kept copy (with the real DLL: `RBR_NGP_DLL`, or the data's) fills both NGP paths while
