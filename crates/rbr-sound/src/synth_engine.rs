@@ -154,10 +154,12 @@ pub struct SynthEngine {
     params: EngineParams,
     rate: f32,
     seed: u64,
-    /// Firing phase, cycles.
+    /// Firing phase within the current firing, 0..1 (wrapped, so f32 keeps its precision over a whole stage).
     theta: f32,
-    /// Seconds rendered (the limiter gate's clock).
-    t: f32,
+    /// Firings so far: the jitter's hash index, and its parity the half-order lope's sign.
+    firings: u64,
+    /// The rev-limit sputter's phase, 0..1.
+    limit_phase: f32,
     noise: u32,
     exhaust_lp: Biquad,
     exhaust_formant: Biquad,
@@ -178,7 +180,8 @@ impl SynthEngine {
             rate,
             seed: seed as u64 | 1,
             theta: 0.0,
-            t: 0.0,
+            firings: 0,
+            limit_phase: 0.0,
             noise: seed | 1,
             exhaust_lp: Biquad::unity(),
             exhaust_formant: Biquad::unity(),
@@ -220,7 +223,7 @@ impl SynthEngine {
         let attack = 1.0 - (-dt / 0.25).exp();
         let release = 1.0 - (-dt / 0.5).exp();
         for sample in out.iter_mut() {
-            self.t += dt;
+            self.limit_phase = (self.limit_phase + LIMIT_HZ * dt).fract();
             // The blow-off burst fires while the boost falls with the throttle shut.
             if spool_target < self.spool - 0.02 && load < 0.3 {
                 self.bov_env = (self.bov_env + (self.spool - spool_target) * 4.0).min(1.0);
@@ -230,14 +233,19 @@ impl SynthEngine {
             let mut harm = 0.0;
             if f_fire > 0.5 {
                 self.theta += f_fire * dt;
-                let firing = self.theta.floor();
+                if self.theta >= 1.0 {
+                    self.firings += self.theta as u64;
+                    self.theta = self.theta.fract();
+                }
                 // A few percent of per-firing jitter, most at light load; a hash of the firing index.
-                let jitter = 1.0 + 0.06 * (hash01(firing as u64, self.seed) - 0.5) * 2.0 * (1.1 - load);
+                let jitter = 1.0 + 0.06 * (hash01(self.firings, self.seed) - 0.5) * 2.0 * (1.1 - load);
                 for (k, a) in amps.iter().enumerate() {
                     harm += a * (TAU * (k + 1) as f32 * self.theta).sin();
                 }
-                harm = harm * scale * jitter + lope * (PI * self.theta).sin();
-                if over && (self.t * LIMIT_HZ) % 1.0 >= duty {
+                // Half order: a sine over two firings, its sign flipping on odd firings.
+                let half = (PI * self.theta).sin() * if self.firings.is_multiple_of(2) { 1.0 } else { -1.0 };
+                harm = harm * scale * jitter + lope * half;
+                if over && self.limit_phase >= duty {
                     harm *= 0.12;
                 }
                 harm = self.exhaust_formant.process(self.exhaust_lp.process(harm));
@@ -248,8 +256,9 @@ impl SynthEngine {
             let rough = self.white();
             let hash = self.hash_hp.process(rough) * (0.5 + 0.5 * (TAU * self.theta).sin()) * 0.09 * (0.3 + 0.7 * load);
             let (whistle, bov) = if params.turbo {
-                self.whistle_phase +=
-                    (2200.0 + 3800.0 * self.spool) * (1.0 + 0.03 * (TAU * self.theta * 2.0).sin()) * dt;
+                self.whistle_phase = (self.whistle_phase
+                    + (2200.0 + 3800.0 * self.spool) * (1.0 + 0.03 * (TAU * self.theta * 2.0).sin()) * dt)
+                    .fract();
                 let whistle =
                     (TAU * self.whistle_phase).sin() * 0.03 * self.spool * (0.3 + 0.7 * load) * rpm_n.min(1.0);
                 let hiss = self.white();
@@ -410,6 +419,26 @@ mod tests {
         );
         cold.render(3000.0, 0.8, 1.5, &mut block);
         assert!(block.iter().all(|s| s.is_finite()));
+    }
+
+    /// An hour in, the phases stay wrapped: the same steady block sounds as it did at the start.
+    #[test]
+    fn an_hour_in_sounds_the_same() {
+        let mut engine = SynthEngine::new(params(), RATE, 7);
+        let mut first = vec![0.0; RATE as usize];
+        engine.render(5000.0, 0.8, 1.6, &mut first);
+        engine.firings += 3600 * 166;
+        engine.theta = 0.999;
+        let mut later = vec![0.0; RATE as usize];
+        engine.render(5000.0, 0.8, 1.6, &mut later);
+        let f0 = params().firing_freq(5000.0);
+        for k in 1..=4 {
+            let (a, b) = (
+                goertzel(&first[RATE as usize / 2..], k as f32 * f0),
+                goertzel(&later[RATE as usize / 2..], k as f32 * f0),
+            );
+            assert!((a - b).abs() < 0.1 * a, "order {k}: {a} {b}");
+        }
     }
 
     #[test]

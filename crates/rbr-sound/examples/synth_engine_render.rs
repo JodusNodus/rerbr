@@ -7,9 +7,8 @@
 //! cargo run --release -p rbr-sound --example synth_engine_render -- --pack Ford_Fiesta_Rally2_ngp7 --trace /tmp/engine-synth/fiesta-trace.csv --out /tmp/engine-synth/fiesta-synth.wav
 //! ```
 //!
-//! Needs `RBR_RSF` (the car files and the `rsfdata/cache/cars.json` metadata). The WAV holds no game assets:
-//! every sample is synthesised from the params below. The cylinder counts mirror `rbr_engine::class::FACTS`
-//! (the only per-folder engine facts the tree has); a folder missing there reads 4.
+//! Needs `RBR_RSF` (the car files). The WAV holds no game assets: every sample is synthesised from the params
+//! below. The cylinder count is `rbr_engine::class`'s (its folder facts; 4 elsewhere).
 
 use std::path::PathBuf;
 
@@ -18,21 +17,6 @@ use rbr_sound::synth_engine::{EngineParams, SynthEngine, RATE};
 
 /// Step rate of a `--log` trace, Hz (7 ms steps).
 const TRACE_HZ: f64 = 1.0 / 0.007;
-
-/// Folders whose cylinder count the tree knows (`rbr_engine::class::FACTS`); everywhere else reads 4.
-fn cylinders(folder: &str) -> u32 {
-    let key = folder.strip_suffix("_ngp6").or_else(|| folder.strip_suffix("_ngp7")).unwrap_or(folder);
-    match key {
-        "Audi_quattro_A2_GrpB" => 5,
-        "Porsche_911_SC_3.0_Grp4" | "Porsche_911_SC_RS_GrpB" => 6,
-        "Ford_Fiesta_Rally3"
-        | "Ford_Fiesta_Rally3_Evo"
-        | "Ford_Fiesta_Rally4"
-        | "Peugeot_208_Rally4"
-        | "Toyota_GR_Yaris_Rally2" => 3,
-        _ => 4,
-    }
-}
 
 /// The number after the atom `key` in `items` or any sublist, the first found.
 fn deep_value(items: &[Node], key: &str) -> Option<f32> {
@@ -55,64 +39,22 @@ fn read_lsp(path: &std::path::Path) -> Result<Vec<Node>, String> {
     lsp::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn params_of(rsf: &std::path::Path, pack: &str) -> Result<(String, EngineParams, Option<String>), String> {
+fn params_of(rsf: &std::path::Path, pack: &str) -> Result<EngineParams, String> {
     let dir = rsf.join("rsfdata/cars").join(pack);
     let common = read_lsp(&dir.join("common.lsp"))?;
-    let mut idle = 0.0f32;
-    for surface in ["r_tarmac.lsp", "r_gravel.lsp", "r_snow.lsp"] {
-        if let Ok(lsp) = read_lsp(&dir.join(surface)) {
-            if let Some(v) = deep_value(&lsp, "IdleRPM_NGP") {
-                idle = idle.max(v);
-            }
-        }
-    }
-    // The torque table's peak-torque rpm, for the report (not an input: the load response is the tilt).
-    let mut peak = (0.0f32, 0.0f32);
-    for k in 0..16 {
-        if let (Some(rpm), Some(shape)) =
-            (deep_value(&common, &format!("Tq_{k:02}_RPM_NGP")), deep_value(&common, &format!("Tq_{k:02}_NGP")))
-        {
-            if shape > peak.0 {
-                peak = (shape, rpm);
-            }
-        }
-    }
-    let engine_type = deep_value(&common, "EngineType_NGP").unwrap_or(10.0) as u32;
-    let params = EngineParams {
-        cylinders: cylinders(pack),
+    let idle = ["r_tarmac.lsp", "r_gravel.lsp", "r_snow.lsp"]
+        .iter()
+        .filter_map(|surface| deep_value(&read_lsp(&dir.join(surface)).ok()?, "IdleRPM_NGP"))
+        .fold(0.0f32, f32::max);
+    let turbo = deep_value(&common, "EngineType_NGP").unwrap_or(10.0) as u32 & 1 == 1;
+    let car = rbr_engine::Car { folder: pack.to_owned(), group: None, year: None };
+    Ok(EngineParams {
+        cylinders: rbr_engine::class::classify(&car, turbo).cylinders,
         idle_rpm: if idle > 0.0 { idle } else { 1000.0 },
         max_rpm: deep_value(&common, "RPMLimit").unwrap_or(7500.0),
-        turbo: engine_type & 1 == 1,
+        turbo,
         displacement_l: 4.0 * deep_value(&common, "CylinderVolume_NGP").unwrap_or(0.0005) * 1000.0,
-    };
-    // The display name and the FMOD bank name from the RSF metadata cache (plain string search: no new
-    // dependency for one lookup in an offline example).
-    let cache = std::fs::read_to_string(rsf.join("rsfdata/cache/cars.json")).map_err(|e| format!("cars.json: {e}"))?;
-    let (mut name, mut audio) = (pack.to_owned(), None);
-    let found = cache.find(&format!("\"path\": \"{pack}\"")).or_else(|| cache.find(&format!("\"path\":\"{pack}\"")));
-    if let Some(at) = found {
-        // `cars.json` orders keys id, name, path, ..., audio: the name sits before the match, the bank after.
-        let before = &cache[at.saturating_sub(400)..at];
-        let entry = &cache[at..cache.len().min(at + 600)];
-        let field = |key: &str| {
-            entry.find(&format!("\"{key}\"")).and_then(|i| {
-                let rest = entry[i + key.len() + 2..].trim_start_matches([' ', ':']);
-                rest.strip_prefix('"').and_then(|rest| rest.find('"').map(|j| rest[..j].to_owned()))
-            })
-        };
-        let name_of = |key: &str| {
-            before.rfind(&format!("\"{key}\"")).and_then(|i| {
-                let rest = before[i + key.len() + 2..].trim_start_matches([' ', ':']);
-                rest.strip_prefix('"').and_then(|rest| rest.find('"').map(|j| rest[..j].to_owned()))
-            })
-        };
-        if let Some(n) = name_of("name") {
-            name = n;
-        }
-        audio = field("audio").filter(|a| !a.is_empty());
-    }
-    eprintln!("synth_engine_render: {name} ({pack}), peak torque shape at {peak:?} rpm");
-    Ok((name, params, audio))
+    })
 }
 
 /// A recorded `--log` trace: (rpm, throttle) per step. `throttle` is the second-to-last column (SND1's
@@ -189,16 +131,8 @@ fn run() -> Result<(), String> {
     }
     let (pack, out) = (pack.ok_or("--pack is required")?, out.ok_or("--out is required")?);
     let rsf = std::env::var_os("RBR_RSF").map(PathBuf::from).ok_or("RBR_RSF is not set")?;
-    let (name, params, audio) = params_of(&rsf, &pack)?;
-    eprintln!(
-        "synth_engine_render: cylinders={} idle={} max={} turbo={} disp={:.2}l bank={}",
-        params.cylinders,
-        params.idle_rpm,
-        params.max_rpm,
-        params.turbo,
-        params.displacement_l,
-        audio.as_deref().unwrap_or("(none)")
-    );
+    let params = params_of(&rsf, &pack)?;
+    eprintln!("synth_engine_render: {pack}: {params:?}");
     let trace = match &trace {
         Some(path) => read_trace(path)?,
         None => sweep(params),
@@ -232,7 +166,7 @@ fn run() -> Result<(), String> {
     }
     wav.finalize().map_err(|e| e.to_string())?;
     eprintln!(
-        "synth_engine_render: {name}: {} steps, {:.1}s, rms {:.3}, peak {:.3}, {:?} ({:.1}us per 7ms step)",
+        "synth_engine_render: {pack}: {} steps, {:.1}s, rms {:.3}, peak {:.3}, {:?} ({:.1}us per 7ms step)",
         trace.len(),
         n as f64 / f64::from(RATE),
         (sum / n as f64).sqrt(),
