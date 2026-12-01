@@ -434,7 +434,7 @@ pub fn command(args: impl Iterator<Item = String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gltf::tests::{temp_dir, triangle_glb};
+    use rbr_btb_writer::gltf::tests::{temp_dir, triangle_glb};
 
     const TRI: [[f32; 3]; 3] = [[0., 0., 0.], [2., 0., 0.], [0., 3., 0.]];
 

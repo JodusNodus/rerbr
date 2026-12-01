@@ -529,7 +529,7 @@ impl Leaves {
             let bytes = std::fs::read(&colour).map_err(|e| format!("{}: {e}", colour.display()))?;
             let (w, h, rgba) = rbr_btb_writer::textures::decode(&bytes)
                 .ok_or_else(|| format!("{}: not a picture", colour.display()))?;
-            let (aw, ah, alpha) = crate::gltf::decode_alpha(&dir.join(format!("{name}_2K-PNG_Opacity.png")))?;
+            let (aw, ah, alpha) = rbr_btb_writer::gltf::decode_alpha(&dir.join(format!("{name}_2K-PNG_Opacity.png")))?;
             if (aw, ah) != (w, h) {
                 return Err(format!("{name}: colour and opacity differ in size"));
             }

@@ -1,6 +1,6 @@
 //! Library models (glTF or GLB, the props library's `props-index.json`) as stage meshes and colliders.
 //!
-//! Frame. A model is read from its glTF scene (node transforms applied, [`crate::gltf::Gltf::scene`]), scaled by the
+//! Frame. A model is read from its glTF scene (node transforms applied, [`rbr_btb_writer::gltf::Gltf::scene`]), scaled by the
 //! index's `unit` (metres per model unit) and turned into the *prop frame*: `x` to the model's own right, `y` forward
 //! (the way its front faces), `z` up, metres, the box's centre at `x = y = 0` and its lowest point at `z = 0`.
 //! glTF has +Y up and the front of an asset towards +Z, so the model's right is -X: prop `(x, y, z)` = glTF
@@ -17,7 +17,7 @@
 //! writer sees a plain textured mesh. Vertex colours are ignored where a colour map exists (rock AO).
 //!
 //! Nothing is decimated here: the library's index points at the `lo/` copies where Poly Haven's originals are heavy.
-use crate::gltf::{Gltf, ScenePrimitive};
+use rbr_btb_writer::gltf::{Gltf, ScenePrimitive};
 use rbr_btb_writer::assembly::{mesh, Builder};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::geometry::{Triangle, SCENERY_CELL};
@@ -488,7 +488,7 @@ pub fn index_path(explicit: Option<&Path>, tree_models: Option<&Path>) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gltf::tests::{temp_dir, triangle_glb};
+    use rbr_btb_writer::gltf::tests::{temp_dir, triangle_glb};
     use rbr_stage_edits::Model;
 
     /// A triangle: base along glTF x (-1 to 1) at z = 0, apex at (0, 1, 2): the front is +Z, the right -X.

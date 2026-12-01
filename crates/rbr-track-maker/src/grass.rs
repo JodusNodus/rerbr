@@ -229,7 +229,7 @@ fn photo_atlas(dir: &Path, key: &str, greens: Option<&[[f32; 3]]>) -> Result<Ima
     let (w, h) = (VIEW as usize * CARDS, VIEW as usize);
     let mut rgba = vec![0u8; w * h * 4];
     for card in 0..CARDS {
-        let (side, _, pixels) = crate::gltf::decode_rgba_png(&dir.join(format!("{key}-{card}.png")))?;
+        let (side, _, pixels) = rbr_btb_writer::gltf::decode_rgba_png(&dir.join(format!("{key}-{card}.png")))?;
         let step = side as usize / VIEW as usize;
         if step == 0 || side as usize != step * VIEW as usize {
             return Err(format!("{}: {key}-{card}.png must be square and a multiple of {VIEW} wide", dir.display()));

@@ -42,7 +42,7 @@ impl SignFaces {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gltf::tests::temp_dir;
+    use rbr_btb_writer::gltf::tests::temp_dir;
 
     #[test]
     fn a_missing_face_is_none_and_a_missing_folder_is_an_error() {
