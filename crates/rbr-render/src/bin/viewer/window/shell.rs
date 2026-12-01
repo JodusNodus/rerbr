@@ -61,7 +61,20 @@ impl Viewer {
         let args = &*self.args;
         let Shell { window, surface, config, stale, gpu, overlay, screens, sides, .. } = shell;
         let camera = start_camera(&scene.stage, scene.chase);
-        let running = Running { window, surface, config, stale, gpu, renderer, camera, overlay, screens, sides };
+        let running = Running {
+            window,
+            surface,
+            config,
+            stale,
+            gpu,
+            renderer,
+            camera,
+            overlay,
+            screens,
+            screen_aspect: args.screen_aspect,
+            curved: None,
+            sides,
+        };
         App::new(scene, args, sound, running, self.data.clone())
     }
 }
@@ -238,7 +251,7 @@ impl Shell {
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
-        let spanned = screens.is_some() && sides.is_empty();
+        let spanned = matches!(screens, Some(Screens::Triple(_))) && sides.is_empty();
         Ok(Shell { window, surface, config, stale, gpu, overlay, screens, sides, spanned })
     }
 
@@ -280,8 +293,9 @@ impl Shell {
             ..Default::default()
         });
         let size = (self.config.width, self.config.height);
-        // Spanned, the loading screen goes where the HUD does.
-        let screens = self.screens.as_ref().filter(|_| self.spanned);
+        // Spanned, the loading screen goes where the HUD does: a triple rig's centre, a curved panel's middle.
+        let screens =
+            self.screens.as_ref().filter(|screens| self.spanned || matches!(screens, Screens::Curved(_)));
         self.overlay.set_region(screens.map(|screens| triple::hud_region(screens, size)));
         self.overlay
             .draw_with(&self.gpu.device, &self.gpu.queue, &mut encoder, &view, size, |ctx, _| loading.paint(ctx));
