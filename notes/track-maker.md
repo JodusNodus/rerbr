@@ -259,7 +259,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `damp` ranges, `surface` {`tracks`, `leaves`, `grain`, `contrast`, `wear`}, `finish` {`normal` (`ReRbrEffect=BTB_DiffuseBump`),
   `paint`}. `look::Look::parse` floors gains at 0.02, step 0.01 (0.1 and 0.04 made lowering a no-op). One material per gain step
   and key `.1` = leaf level + 2 x wear variant; extra materials must be pushed to `names`, else `materials.ini` omits them and the
-  meshes vanish. Overlays take values through `Look::values` (the gain step key gave 5x light). Chevron: tint [1.07 0.985 0.89],
+  meshes vanish. Overlays take values through `Look::values` (the gain step key gave 5x light). Chevron: tint [1 1 1],
   contrast 0.35, grain 0.6, tracks 0.9, leaves 0.35, wear 1.0, mouths 0.8, normal 1.0, paint 0.2, gains about 0.15-0.78 (road luma
   ~110).
 - Wear (`roadwear.rs`): four variants (`roadwear::Profile`, `variant_at`; plain A 35 %, plain B 30 %, patched 20 %, trench 15 %),
@@ -267,10 +267,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   x0.83-0.89 or 1.08-1.13, 3.5 cm seam), wheel paths 11 % darker and 40 % smoothed, `road::fine_chip` grain (one hue).
 - Repairs read as faint tone shifts, not boxes: fresh x0.80-0.86, old x0.90-0.95 or 1.04-1.08, 2-3 squares a repeat, cut sides wavy (3 cm
   at 0.15 m), seam 0.45 and `MUD` 0.105, `EDGE_DIM` 0.2, alpha over 10 cm so the verge overlaps the rim (the video's lane has soft muddy
-  edges, warm brown-grey tarmac: Chevron's tint [1.12 0.985 0.82]).
+  edges, warm brown-grey tarmac: the farm lane's mud mouths carry it, the tarmac itself is neutral).
 - Driving distance: worn roads take broad tone drifts (2-3 m across, 4-8 m along, +-7 %) over small blotches (+-2.5 %), wheel bands modulated slowly
-  along the road (long polished or damp runs), cracks 0.42 dark (plain variants: 14 cracks, 2 sealed, thinner brush). Tint and `albedo` hardly move the render (tint +26 % in R/G gave +0.01
-  measured); Crequy's road reads R/G 1.05, B/G 0.95; Chevron's albedo [0.58 0.555 0.50], contrast 0.30, grain 0.5 gives 1.00-1.05 / 0.85-0.98.
+  along the road (long polished or damp runs), cracks 0.42 dark (plain variants: 14 cracks, 2 sealed, thinner brush). The render's road hue follows `tint` x `albedo` (median of the eroded road mask, R/G, B/G): Chevron's warm tint [1.12 0.985 0.82] read 1.12-1.14 / 0.79-0.82
+  against the video's 1.04-1.10 / 0.86-0.95, so it is [1 1 1] now with `albedo` [0.72 0.655 0.59] (neutral tint costs about 15 % luma: raise the albedo to keep it). Crequy's road reads R/G 1.05, B/G 0.95.
 - Edge: `roadwear::edge` bites up to 0.12 of the width; grit darkens to `roadwear::MUD` 0.085 at the rim with flecks, `EDGE_DIM`
   0.3 (user: "whats that dark line at the transition"); stones 45 % road-toned, 35 % brown, 20 % dark; chips no longer brighten
   (they made a pale 0.3 m rim); alpha dithered per texel. Partials must outnumber clear texels, or a translucent material tips
