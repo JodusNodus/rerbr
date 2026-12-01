@@ -14,11 +14,10 @@ const MUD: &str = "brown_mud_diff_2k.jpg";
 const DRY: &str = "brown_mud_dry_diff_2k.jpg";
 const AERIAL: &str = "dirt_aerial_02_diff_2k.jpg";
 
-/// The film's bytes: renders about 1.05x the road's luma (the dirt layer takes the section's full gain while the
-/// road texture is stored 2x with its light divided back, so bytes sit well under the road's), slightly warm.
-const FILM: [f64; 3] = [0.322, 0.298, 0.268];
-/// The clods' bytes: renders about 0.45x the road's luma, brown_mud's hue warmed to the target (R/G 1.2, B/G 0.75).
-const CLOD: [f64; 3] = [0.151, 0.126, 0.094];
+/// The film's bytes (v46 road target about [0.44, 0.415, 0.39]): luma 1.0-1.1x the road, slightly warm.
+const FILM: [f64; 3] = [0.46, 0.43, 0.38];
+/// The clods' bytes: about 0.45x the road's luma, brown_mud's hue warmed (R/G 1.29, B/G 0.76).
+const CLOD: [f64; 3] = [0.22, 0.17, 0.13];
 
 /// One photo on the working grid: RGB 0..1 and luma.
 struct Photo {
@@ -187,7 +186,7 @@ impl MudDetail {
                     * if mouth == 2 { 1. } else { 0.7 };
                 if spill_a > 0.01 {
                     let (s, _) = Self::sample_area(&self.dry, (u * 8. + ox) % 1., (v * 24. + oy) % 1., 1);
-                    let s = [s[0] * 0.75, s[1] * 0.75, s[2] * 0.75];
+                    let s = [s[0] * 0.85, s[1] * 0.85, s[2] * 0.85];
                     (r, g, b, a) =
                         over([r, g, b, a], [f64::from(s[0]), f64::from(s[1]), f64::from(s[2]), spill_a.min(0.7)]);
                 }
