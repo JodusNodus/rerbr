@@ -2096,12 +2096,12 @@ mod tests {
             .flat_map(|i| (0..100).map(move |j| (i, j)))
             .map(|(i, j)| (1000.05 + f64::from(i) * 0.1, 2000.05 + f64::from(j) * 0.1))
         {
-            let z = 308. - 0.4 * (n - 2005.).abs();
+            let z = 307.2 - 0.4 * (n - 2005.).abs();
             cloud.roof.entry(cell(e, n)).or_default().push([e, n, z]);
         }
         let (shape, defaulted) = shape_of(&f, &cloud, &ctx, 0.);
         assert!(!defaulted);
-        assert!((shape.k - 0.4).abs() < 0.02 && (shape.top - 308.).abs() < 0.1, "{shape:?}");
+        assert!((shape.k - 0.4).abs() < 0.02 && (shape.top - 307.2).abs() < 0.1, "{shape:?}");
         assert!(shape.n[1].abs() > 0.99, "ridge along east: {shape:?}");
         let m = mesh(
             &f.ring,
@@ -2120,10 +2120,10 @@ mod tests {
             None,
         )
         .unwrap();
-        // Wall tops reach the ridge at the gable ends and the eaves (306) along the long sides.
+        // Wall tops reach the ridge at the gable ends and the eaves (305.2) along the long sides.
         let top = m.walls.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
-        assert!((top - 308.).abs() < 0.1, "{top}");
-        assert!(m.walls.iter().flat_map(|t| t.pos).any(|p| (p[2] - 306.).abs() < 0.1));
+        assert!((top - 307.2).abs() < 0.1, "{top}");
+        assert!(m.walls.iter().flat_map(|t| t.pos).any(|p| (p[2] - 305.2).abs() < 0.1));
         assert!(m.walls.iter().flat_map(|t| t.pos).all(|p| p[2] >= 299.5 - 1e-9));
         // Roof area: the two slopes, each 20 x sqrt(5^2 + 2^2).
         let roof_area: f64 = m
@@ -2162,7 +2162,7 @@ mod tests {
         assert!((reach(&near) - reach(&m) - EAVE).abs() < 0.05, "{} {}", reach(&near), reach(&m));
         assert!(near.roof.len() > m.roof.len());
         let top = near.windows.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
-        assert!((top - (308. + CHIMNEY.1)).abs() < 0.1, "{top}");
+        assert!((top - (307.2 + CHIMNEY.1)).abs() < 0.1, "{top}");
         assert!(near.windows.iter().flat_map(|t| t.pos).any(|p| p[2] < 300.1 && p[2] > 299.9));
     }
 
