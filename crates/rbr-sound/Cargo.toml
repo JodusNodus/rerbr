@@ -14,13 +14,11 @@ name = "rbr_sound"
 path = "src/lib.rs"
 
 [dependencies]
+# The synthesised engine's cylinder count (`class::classify`, a pure function of the car's metadata).
+rbr-engine = { path = "../rbr-engine" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-recording = { path = "../rbr-recording" }
 cpal = "0.15"
 hound = "3.5"
 lewton = "0.10"
-
-[dev-dependencies]
-# The synth_engine_render example reads the cylinder count from the engine classes.
-rbr-engine = { path = "../rbr-engine" }

@@ -1,9 +1,10 @@
-//! A procedurally synthesised engine sound (ours, phase 4a step 1, offline prototype): an engine for cars
-//! without an FMOD bank (37 of RSF's 102 cars) and for disc-less players with no retail `audio.dat`.
+//! A procedurally synthesised engine sound (ours, phase 4a): an engine for cars without an FMOD bank (37 of RSF's
+//! 102 cars) and for disc-less players with no retail `audio.dat`.
 //!
-//! Not wired into the live mixer yet: this module is pure DSP behind one struct, driven per step by the car's own
-//! data (rpm, throttle/load, turbo boost). The comparison renders and the findings are in `notes/sound.md`
-//! ("Synthesised engine (prototype)"); the live mixer is pending.
+//! Pure DSP behind one struct, driven per step by the car's own data (rpm, throttle/load, turbo boost): the mixer
+//! renders it through the same engine bus, position, cabin filter and volumes as the retail engine voice
+//! (`crate::mixer::Mixer::set_synth`, `crate::Player::use_synth`). The comparison renders, the level calibration
+//! and the findings are in `notes/sound.md` ("Synthesised engine").
 //!
 //! # Model
 //!
@@ -36,7 +37,7 @@
 //!
 //! | [`EngineParams`] field | source (no retail assets) | fallback |
 //! | --- | --- | --- |
-//! | `cylinders` | `rbr_engine::class` (RSF group/year rules + folder facts; default 4) | 4; firing order/layout nowhere: even firing assumed |
+//! | `cylinders` | `rbr_engine::class::classify` (RSF group/year rules + folder facts; default 4) | 4; firing order/layout nowhere: even firing assumed |
 //! | `idle_rpm` | `IdleRPM_NGP` in the car's `r_<surface>.lsp` | 1000 |
 //! | `max_rpm` | `RPMLimit` in the car's `common.lsp` (rpm) | 7500 |
 //! | `turbo` | `EngineType_NGP` bit 0 in `common.lsp` (odd = turbo) | false |
@@ -47,8 +48,16 @@
 
 use std::f32::consts::{PI, TAU};
 
+use rbr_engine::{class, Car};
+use rbr_formats::{car_pack, lsp, rsf};
+
 /// The output rate the prototype renders at.
 pub const RATE: u32 = 44100;
+/// The calibrated output gain (ours, phase 4a step 2): the mean RMS over the [`fmod`](crate::fmod) loudness
+/// operating points (2000-6500 rpm at 0.2 and full load) is the in-car [`LOUDNESS`](crate::fmod::LOUDNESS) target
+/// 0.255, so the synth sits where a trimmed bank sits in the mix (measured, `notes/sound.md`).
+/// Kept beside the DSP so the unit tests pin the absolute level.
+pub const CALIBRATION: f32 = 1.2;
 /// Harmonic orders kept of the firing frequency.
 const ORDERS: usize = 8;
 /// The rev-limit sputter rate, Hz.
@@ -70,6 +79,63 @@ pub struct EngineParams {
 }
 
 impl EngineParams {
+    /// One car's engine from its physics pack's `common.lsp` and first-found surface's `r_<surface>.lsp`, read
+    /// with the game's own readers: cylinders from `rbr_engine::class::classify` (the pack `folder`, its RSF group and
+    /// year when known), the idle from `IdleRPM_NGP` (the richest surface file carrying it), `RPMLimit`, the
+    /// `EngineType_NGP` turbo bit and `CylinderVolume_NGP`. Whatever a file lacks takes the documented fallback.
+    pub fn for_pack(
+        pack: &car_pack::Pack,
+        folder: &str,
+        group: Option<&str>,
+        year: Option<u32>,
+    ) -> Result<EngineParams, String> {
+        let read = |name: &str| {
+            let bytes = pack.read(name).map_err(|e| format!("{name}: {e}"))?;
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            lsp::parse(&text).map_err(|e| format!("{name}: {e:?}"))
+        };
+        let common = read("common.lsp")?;
+        let idle = ["r_tarmac.lsp", "r_gravel.lsp", "r_snow.lsp"]
+            .iter()
+            .filter_map(|surface| read(surface).ok())
+            .filter_map(|surface| deep_value(&surface, "IdleRPM_NGP"))
+            .fold(0.0f32, f32::max);
+        let turbo = deep_value(&common, "EngineType_NGP").unwrap_or(10.0) as u32 & 1 == 1;
+        let car = Car { folder: folder.to_owned(), group: group.map(str::to_owned), year };
+        Ok(EngineParams {
+            cylinders: class::classify(&car, turbo).cylinders,
+            idle_rpm: if idle > 0.0 { idle } else { 1000.0 },
+            max_rpm: deep_value(&common, "RPMLimit").unwrap_or(7500.0),
+            turbo,
+            displacement_l: 4.0 * deep_value(&common, "CylinderVolume_NGP").unwrap_or(0.0005) * 1000.0,
+        })
+    }
+
+    /// An RSF car's params: the install at `root`'s pack, folder, group and year for `key` (an id or pack name).
+    pub fn for_rsf(root: &std::path::Path, key: &str) -> Result<EngineParams, String> {
+        let install = rsf::Install::open(root)?;
+        let car = install.find(key).ok_or(format!("{key}: not an RSF car"))?.clone();
+        EngineParams::for_pack(&install.pack(&car)?, &car.pack, car.group.as_deref(), car.year)
+    }
+
+    /// A `--car-pack` car's params: the pack at `pack_path` (a folder or `.zip`), the model at `model_path`'s
+    /// folder, and the group/year when the RSF install holding the pack names them (as `rbr-standalone`'s car
+    /// identity does; added packs carry none).
+    pub fn for_pack_model(pack_path: &std::path::Path, model_path: &std::path::Path) -> Result<EngineParams, String> {
+        let pack = car_pack::Pack::open(pack_path)?;
+        let model_folder = model_path
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .ok_or(format!("{}: no model folder", model_path.display()))?;
+        // An RSF pack's own name classifies (the folder facts key on it); an added pack's model folder stands in.
+        let (folder, group, year) = rsf_root(pack_path)
+            .and_then(|root| rsf::Install::open(root).ok())
+            .and_then(|install| install.find_pack(pack_path).map(|car| (car.pack.clone(), car.group.clone(), car.year)))
+            .unwrap_or((model_folder, None, None));
+        EngineParams::for_pack(&pack, &folder, group.as_deref(), year)
+    }
+
     /// The four-stroke firing frequency at `rpm`, Hz.
     pub fn firing_freq(&self, rpm: f32) -> f32 {
         rpm.max(0.0) / 60.0 * self.cylinders.max(1) as f32 / 2.0
@@ -213,8 +279,10 @@ impl SynthEngine {
             *a = ((k + 1) as f32).powf(-tilt);
             sum += *a;
         }
-        // The level grows with the load; the stack is normalised so the tilt alone does not.
-        let scale = 1.15 / sum * (0.25 + 0.75 * load);
+        // The level grows with the load; the stack is normalised so the tilt alone does not. The floor is low:
+        // at (near-)closed throttle an engine pumps little air, so the idle stays under the banks' idle in the mix
+        // (measured, `notes/sound.md`; the 0.25 floor left it up to 9 dB loud).
+        let scale = 1.15 / sum * (0.12 + 0.88 * load);
         let lope = 0.3 * (1.0 - rpm_n.min(1.0)) * (1.0 - 0.6 * load);
         let dt = 1.0 / self.rate;
         let over = rpm > params.max_rpm;
@@ -259,18 +327,24 @@ impl SynthEngine {
                 self.whistle_phase = (self.whistle_phase
                     + (2200.0 + 3800.0 * self.spool) * (1.0 + 0.03 * (TAU * self.theta * 2.0).sin()) * dt)
                     .fract();
+                // The whistle stays clearly subordinate to the firing stack: a bank has no such narrow line
+                // (measured, `notes/sound.md`; 0.03 drew one at 3.5-5.5 kHz).
                 let whistle =
-                    (TAU * self.whistle_phase).sin() * 0.03 * self.spool * (0.3 + 0.7 * load) * rpm_n.min(1.0);
+                    (TAU * self.whistle_phase).sin() * 0.01 * self.spool * (0.3 + 0.7 * load) * rpm_n.min(1.0);
                 let hiss = self.white();
                 let bov = self.bov_hp.process(hiss) * self.bov_env * 0.3;
                 (whistle, bov)
             } else {
                 (0.0, 0.0)
             };
-            // Banks idle quietly: trim the low end toward half level at a standstill.
-            let idle_trim = 0.45 + 0.55 * (rpm_n * 1.5).min(1.0);
+            // Banks idle quietly, then rise steeply off idle: hold the low end down to idle plus a dead zone,
+            // gone by a third of the rev range (measured against the M3's bank, `notes/sound.md`; shallower
+            // trims left the idle up to 9 dB loud).
+            let idle_trim = 0.18 + 0.82 * ((rpm_n - 0.09) / 0.21).clamp(0.0, 1.0);
             let y = (harm + intake + hash + whistle + bov) * idle_trim;
-            *sample = 0.85 * y / (1.0 + 0.3 * y.abs());
+            // A soft clip past it, then a clamp: the rare peaks past 1 (the calibration's gain on extreme
+            // corners) never leave the synth hot.
+            *sample = (CALIBRATION * 0.85 * y / (1.0 + 0.3 * y.abs())).clamp(-1.0, 1.0);
         }
     }
 
@@ -290,6 +364,31 @@ impl SynthEngine {
         self.noise = self.noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (self.noise >> 8) as f32 / 8_388_608.0 - 1.0
     }
+}
+
+/// The number after the atom `key` in `items` or any sublist, the first found (the `.lsp` readers' shape).
+fn deep_value(items: &[lsp::Node], key: &str) -> Option<f32> {
+    items
+        .windows(2)
+        .find_map(|w| match w {
+            [lsp::Node::Atom(k), lsp::Node::Atom(v)] if k == key => v.parse().ok(),
+            _ => None,
+        })
+        .or_else(|| {
+            items.iter().find_map(|n| match n {
+                lsp::Node::List(sub) => deep_value(sub, key),
+                _ => None,
+            })
+        })
+}
+
+/// The RSF install holding the pack at `path`: `<root>` of `<root>/rsfdata/cars/<pack>` (as `rbr-standalone`'s
+/// car identity finds it).
+fn rsf_root(path: &std::path::Path) -> Option<&std::path::Path> {
+    let cars = path.parent()?;
+    let rsfdata = cars.parent()?;
+    let named = |p: &std::path::Path, name: &str| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name));
+    (named(cars, "cars") && named(rsfdata, "rsfdata")).then(|| rsfdata.parent()).flatten()
 }
 
 /// A deterministic 0..1 hash of a firing index and the seed (splitmix64 of their mix).
@@ -342,6 +441,109 @@ mod tests {
         assert_eq!(out, a);
     }
 
+    /// The NA 4-cyl the calibration measured against (the M3 E30 GrpA's data, `notes/sound.md`): its bank's
+    /// op-point mean is the in-car `LOUDNESS` target 0.255, its idle 14.6 dB under that.
+    fn m3() -> EngineParams {
+        EngineParams { cylinders: 4, idle_rpm: 1000.0, max_rpm: 8900.0, turbo: false, displacement_l: 2.3 }
+    }
+
+    /// The mean RMS over the loudness operating points (2000-6500 rpm at 0.2 and full load), each settled 1 s.
+    fn op_mean(params: EngineParams) -> f32 {
+        let points = [
+            (2000.0, 0.2),
+            (2000.0, 1.0),
+            (3500.0, 0.2),
+            (3500.0, 1.0),
+            (5000.0, 0.2),
+            (5000.0, 1.0),
+            (6500.0, 0.2),
+            (6500.0, 1.0),
+        ];
+        let mut energy = 0.0f64;
+        for &(rpm, load) in &points {
+            let mut engine = SynthEngine::new(params, RATE, 7);
+            let mut out = vec![0.0; RATE as usize];
+            engine.render(rpm, load, 1.0, &mut out);
+            let steady = &out[RATE as usize / 2..];
+            energy += steady.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>() / steady.len() as f64;
+        }
+        (energy / points.len() as f64).sqrt() as f32
+    }
+
+    #[test]
+    fn calibrated_to_the_bank_loudness() {
+        // The synth's op-point mean is the in-car LOUDNESS target 0.255, within half a dB (measured, `notes/sound.md`).
+        let mean = op_mean(m3());
+        assert!((0.24..=0.27).contains(&mean), "{mean}");
+    }
+
+    #[test]
+    fn idle_sits_under_the_bank_idle() {
+        // The bank's idle is 14.6 dB under its mean; the synth's within a few dB of that (measured, `notes/sound.md`).
+        let mean = op_mean(m3());
+        let mut engine = SynthEngine::new(m3(), RATE, 7);
+        let mut out = vec![0.0; RATE as usize];
+        engine.render(1000.0, 0.05, 1.0, &mut out);
+        let steady = &out[RATE as usize / 2..];
+        let idle = (steady.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>() / steady.len() as f64).sqrt();
+        let under = 20.0 * (mean as f64 / idle).log10();
+        assert!((11.0..=17.0).contains(&under), "{under}");
+    }
+
+    #[test]
+    fn whistle_stays_subordinate() {
+        // The whistle's own energy in 3.5-5.5 kHz is a small share of the full-spool energy (measured,
+        // `notes/sound.md`): the turbo and non-turbo renders differ only in it, so their band difference is it.
+        let band = |turbo: bool| {
+            let mut engine = SynthEngine::new(EngineParams { turbo, ..params() }, RATE, 7);
+            let mut out = vec![0.0; RATE as usize * 2];
+            engine.render(6500.0, 1.0, 2.0, &mut out);
+            let steady = &out[RATE as usize..];
+            let mut hp = Biquad::unity();
+            hp.set(Kind::HighPass, 3500.0, 0.7, 0.0, RATE as f32);
+            let mut lp = Biquad::unity();
+            lp.set(Kind::LowPass, 5500.0, 0.7, 0.0, RATE as f32);
+            let (mut band, mut total) = (0.0f64, 0.0f64);
+            for &s in steady {
+                let y = f64::from(lp.process(hp.process(s)));
+                band += y * y;
+                total += f64::from(s) * f64::from(s);
+            }
+            (band, total)
+        };
+        let (on, total) = band(true);
+        let (off, _) = band(false);
+        let share = 10.0 * ((on - off) / total).log10();
+        assert!(share < -33.0, "{share}");
+    }
+
+    /// The pack's own data reads through the game's readers: an RSF car and its unpacked folder agree, and the
+    /// values are the car's (needs `RBR_RSF`).
+    #[test]
+    fn params_come_from_the_car_s_own_files() {
+        let Some(root) = std::env::var_os("RBR_RSF") else {
+            eprintln!("skipping: RBR_RSF not set");
+            return;
+        };
+        let root = std::path::Path::new(&root);
+        // The Fiesta R2: Group R2, NGP's turbo flag set, no FMOD bank.
+        let params = EngineParams::for_rsf(root, "Ford_Fiesta_R2_ngp6").unwrap();
+        assert_eq!(
+            params,
+            EngineParams {
+                cylinders: 4,
+                idle_rpm: 1000.0,
+                max_rpm: 7000.0,
+                turbo: true,
+                displacement_l: 4.0 * 0.0002498 * 1000.0,
+            }
+        );
+        let dir = root.join("rsfdata/cars/Ford_Fiesta_R2_ngp6");
+        let model = dir.join("Cars/x/x.sgc");
+        let via_model = EngineParams::for_pack_model(&dir, &model).unwrap();
+        assert_eq!(via_model, params, "an RSF pack's own name classifies");
+    }
+
     /// Goertzel magnitude at `freq` over `samples`.
     fn goertzel(samples: &[f32], freq: f32) -> f32 {
         let w = TAU * freq / RATE as f32;
@@ -381,7 +583,7 @@ mod tests {
         engine.render(4000.0, 1.0, 2.0, &mut loud);
         let rms = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
         let (q, l) = (rms(&quiet[RATE as usize / 2..]), rms(&loud[RATE as usize / 2..]));
-        // About 6 dB louder at full load (the tilt and the formant carry the rest of the difference).
+        // About 13 dB louder at full load (the tilt and the formant carry the rest of the difference).
         assert!(l > 1.8 * q, "{q} {l}");
         // Spectral centroid moves up with the load (the tilt flattens).
         let centroid = |s: &[f32]| {

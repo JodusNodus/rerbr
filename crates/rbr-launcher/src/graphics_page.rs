@@ -618,6 +618,11 @@ impl Form {
                     ui.add(egui::Slider::new(value, 0.0..=max).max_decimals(2)).on_hover_text(tip);
                 });
             }
+            let tip = "A car without its own sound (no FMOD bank) plays a synthesised engine from its own data \
+                       instead of the Impreza's: without the retail install always, with it only when this is on. \
+                       Cars with a bank keep it. Off by default";
+            rows.switch_row("Synthesised engine for cars without their own sound", None, &mut self.engine_synth)
+                .on_hover_text(tip);
         });
         ui.add_space(4.0);
         kit::hint(ui, "1 is the game's volume. Volume goes up to 4, each group up to 2.");

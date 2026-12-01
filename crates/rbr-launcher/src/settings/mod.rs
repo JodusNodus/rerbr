@@ -106,6 +106,8 @@ pub struct Settings {
     pub tyres_volume: Option<f32>,
     /// The co-driver calls the pace notes (`viewer --no-codriver` when off).
     pub codriver: Option<bool>,
+    /// The synthesised engine for cars without their own sound (`viewer --engine-synth` when on, off by default).
+    pub engine_synth: Option<bool>,
     /// The co-driver mod's voice (`1.02` the original co-driver; none: the plugin's) and its call style
     /// (`viewer --codriver-voice`, `--codriver-style`). The range set is the plugin's default and the stage notes
     /// are picked by themselves, so neither is saved.
@@ -477,6 +479,7 @@ impl Settings {
             effects_volume: launcher.ranged("effects_volume", 0.0..=MAX_GROUP_VOLUME),
             tyres_volume: launcher.ranged("tyres_volume", 0.0..=MAX_GROUP_VOLUME),
             codriver: launcher.on_off("codriver"),
+            engine_synth: launcher.on_off("engine_synth"),
             codriver_voice: launcher.word("codriver_voice"),
             codriver_style: launcher.word("codriver_style"),
             codriver_pack: launcher.word("codriver_pack"),
@@ -613,6 +616,7 @@ impl Settings {
             ("effects_volume", text(self.effects_volume)),
             ("tyres_volume", text(self.tyres_volume)),
             ("codriver", on_off_text(self.codriver)),
+            ("engine_synth", on_off_text(self.engine_synth)),
             ("codriver_voice", self.codriver_voice.clone()),
             ("codriver_style", self.codriver_style.clone()),
             ("codriver_pack", self.codriver_pack.clone()),
@@ -755,6 +759,7 @@ mod tests {
             effects_volume: Some(0.0),
             tyres_volume: Some(2.0),
             codriver: Some(false),
+            engine_synth: Some(true),
             codriver_voice: Some("Janne Laahanen EnNu A".into()),
             codriver_style: Some("Numeric.ini".into()),
             codriver_pack: Some("luppis".into()),
@@ -920,7 +925,9 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\ncodriver_volume = loud\n").codriver_volume, None);
         assert_eq!(Settings::parse("[launcher]\neffects_volume = -1\n").effects_volume, None);
         assert_eq!(Settings::parse("[launcher]\ntyres_volume = \n").tyres_volume, None);
-        assert!(text.contains("codriver = off\ncodriver_voice = Janne Laahanen EnNu A\ncodriver_style = Numeric.ini\n"));
+        assert!(text.contains(
+            "codriver = off\nengine_synth = on\ncodriver_voice = Janne Laahanen EnNu A\ncodriver_style = Numeric.ini\n"
+        ));
         assert!(
             text.contains(
                 "codriver_style = Numeric.ini\ncodriver_pack = luppis\nbuiltin_pack = kokoro-daniel\nhud = off\n"
@@ -1074,6 +1081,7 @@ mod tests {
                 "effects_volume = 0\n",
                 "tyres_volume = 2\n",
                 "codriver = off\n",
+                "engine_synth = on\n",
                 "codriver_voice = Janne Laahanen EnNu A\n",
                 "codriver_style = Numeric.ini\n",
                 "codriver_pack = luppis\n",

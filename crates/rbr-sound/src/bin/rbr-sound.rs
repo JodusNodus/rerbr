@@ -5,7 +5,7 @@
 //!
 //! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|chase|trackside]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
-//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER]
+//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--engine-synth]
 //!        [--codriver-mod DIR [--codriver-voice V] [--codriver-style S] [--codriver-ranges R] [--pacenotes FILE]]
 //!
 //! `--replay` renders a saved replay (`.rrp`) instead: its own stepping command runs it back to back, so it needs
@@ -91,6 +91,9 @@ struct Args {
     rsf_car: Option<String>,
     pack_car: rbr_formats::car_pack::Flags,
     fmod: bool,
+    /// `--engine-synth`: a car without an FMOD bank plays the synthesised engine instead of slot 5's retail sound
+    /// (disc-less it always does).
+    engine_synth: bool,
     solo: Option<usize>,
     volumes: rbr_sound::mixer::Volumes,
     codriver_mod: Option<CodriverMod>,
@@ -154,6 +157,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 assert!(args.pack_car.take(flag, &v));
             }
             "--no-fmod" => args.fmod = false,
+            "--engine-synth" => args.engine_synth = true,
             "--solo" => {
                 let name = value()?;
                 args.solo = Some(
@@ -192,6 +196,18 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     args.pack_car.check(args.rsf_car.is_some())?;
     args.codriver_mod = plugin.map(|plugin| CodriverMod { plugin, voice, style, ranges, notes: pacenotes });
     Ok(args)
+}
+
+/// A pack car's synthesised-engine params: an RSF car's from its install, else the `--car-pack` pack and model.
+fn synth_params(args: &Args) -> Result<rbr_sound::synth_engine::EngineParams, String> {
+    use rbr_sound::synth_engine::EngineParams;
+    if let Some(key) = &args.rsf_car {
+        let root = std::env::var_os("RBR_RSF").map(PathBuf::from).ok_or("RBR_RSF is not set")?;
+        return EngineParams::for_rsf(&root, key);
+    }
+    let pack = args.pack_car.pack.as_deref().ok_or("no pack car")?;
+    let model = args.pack_car.model.as_deref().ok_or("--car-pack needs --car-model")?;
+    EngineParams::for_pack_model(pack, model)
 }
 
 /// The roadside of a `--roadside` CSV (`rbr-render`'s `roadside_probe` example), by step: the car's left, right and
@@ -600,6 +616,21 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
         models.fmod = Some(fmod);
     }
+    // A car without an FMOD bank plays the synthesised engine instead of slot 5's retail sound: disc-less always
+    // (no retail `audio.dat` for it), with the install only when opted in (`--engine-synth`).
+    if models.fmod.is_none()
+        && (args.rsf_car.is_some() || args.pack_car.pack.is_some())
+        && (data.audio_dat().is_none() || args.engine_synth)
+    {
+        match synth_params(args) {
+            Ok(params) => {
+                eprintln!("rbr-sound: synthesised engine ({params:?})");
+                models.synth = true;
+                mixer.set_synth(params);
+            }
+            Err(e) => eprintln!("rbr-sound: no synthesised engine: {e}"),
+        }
+    }
 
     let mut child = command
         .stdin(Stdio::piped())
@@ -795,6 +826,9 @@ mod tests {
         );
         let args = run("--recording R --out O --ngp-physics N --camera trackside --no-fmod").unwrap();
         assert!(matches!(args.camera, Camera::Trackside { .. }) && !args.fmod);
+        // The synthesised engine is opt-in (disc-less it needs no flag).
+        assert!(!run("--recording R --out O --ngp-physics N").unwrap().engine_synth);
+        assert!(run("--recording R --out O --ngp-physics N --engine-synth").unwrap().engine_synth);
     }
 
     #[test]
