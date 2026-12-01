@@ -160,24 +160,24 @@ The A list (tolerated, skipped with a log line, no error):
 The B list (needs authored data; temporary retail copies in scratch `RERBR_BASE`, deleted at the end; all hard
 errors when missing unless noted):
 
-- `Misc/prime.lsp` (`Root/misc.rbz` member, `rbr-standalone/src/boot/mod.rs:341,448-456`): the whole file parsed as
-  LSP (root group required), loaded as the first physics file; hard error (`Root/misc.rbz/Misc/prime.lsp: not
-  found`).
-- `Cars/Cars.ini` (`rbr-standalone/src/boot/mod.rs:332`): the whole file parsed, the slot-5 entry's `file_name`
+- `Misc/prime.lsp` (**table**, built in: `rbr_formats::prime_lsp`, `scripts/gen-prime-lsp.py`): the 33 scenery
+  and 17 car `Solid` names in order, with the `Car` tree rebuilt from them; `boot::lsp_root` reads the retail
+  archive, then the base's loose file, then the built-in. No longer needs authored data..
+- `Cars/Cars.ini` (**table**, `rbr-standalone/src/boot/mod.rs:332`): the whole file parsed, the slot-5 entry's `file_name`
   (replaced by the pack's model via `Data::with_car`) locates the model; hard error (`Cars/Cars.ini: not found`).
-- `Misc/nice_w.ini` + `Misc/bad_w.ini` (`Root/misc.rbz` members, `rbr-gameplay/src/weather.rs:142-148`): the whole
+- `Misc/nice_w.ini` + `Misc/bad_w.ini` (**table**, `Root/misc.rbz` members, `rbr-gameplay/src/weather.rs:142-148`): the whole
   files parsed as number lists; a BTB stage (`Season::of_btb`, sky 41) uses only the rows of map 41, but all rows
   are read; hard error (`misc.rbz/Misc/nice_w.ini: not found`).
-- `Maps/track-41_M.fnc` + `.ini` (`rbr-btb/src/stage.rs:28,61-63`): copied verbatim into every prepared BTB stage;
+- `Maps/track-41_M.fnc` (**asset**: fence geometry) + `.ini` (**table**: stage settings) (`rbr-btb/src/stage.rs:28,61-63`): copied verbatim into every prepared BTB stage;
   hard error (`Maps\track-41_M.fnc: not found`).
-- `Maps/TrackSettings.ini` (`rbr-render/src/atmosphere.rs:Atmosphere::load`): soft, the defaults when the file or
+- `Maps/TrackSettings.ini` (**table**; `rbr-render/src/atmosphere.rs:Atmosphere::load`): soft, the defaults when the file or
   the sky section (e.g. `41M_crisp_clear`) is missing (`atmosphere: TrackSettings.ini section none (defaults)`);
   authored map-41 sky sections still needed for correct light/haze.
-- `Misc/ai/ai.ini` + `aidrv.ini` (`Root/misc.rbz` members, `rbr-season/src/ai/mod.rs:26-33`): hard error when a
+- `Misc/ai/ai.ini` + `aidrv.ini` (**table**; `Root/misc.rbz` members, `rbr-season/src/ai/mod.rs:26-33`): hard error when a
   championship loads them (`misc.rbz/Misc/ai/ai.ini: not found`); not read by a quick-race boot.
 
-Still missing for a full disc-less drive: authored replacements for every B file (prime.lsp load list, Cars.ini
-slots, map-41 weather rows, the BTB template fnc/ini, map-41 sky sections, the AI tables); the launcher's disc-less
+Still missing for a full disc-less drive: authored replacements for the remaining B tables (Cars.ini
+slots, map-41 weather rows, the BTB template ini, map-41 sky sections, the AI tables) and the fnc asset; the launcher's disc-less
 mode (phase 5); a `rbr-sound --stage` BTB path that passes `--btb`/`--surface` (it currently treats an override
 stage number as retail, so BTB sound renders only via pad stages); fewer than one line per missing flip script
 (the skip logs once per script, five lines at boot with the patch's scripts).
