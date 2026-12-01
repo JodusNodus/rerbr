@@ -265,6 +265,8 @@ pub const MATURE_CONIFER: f64 = 12.;
 pub const FILL_CONIFER_BROAD: f64 = 0.6;
 /// A conifer this tall (m) among woods neighbours is a spruce stand's, the dark wall of the video: it keeps its conifer draw.
 pub const WALL_CONIFER: f64 = 15.;
+/// Where a stand's conifer crown starts, as a share of its height: dark to the ground, no bare trunk or roots standing.
+const WALL_START: f64 = 0.02;
 /// The share of the other conifer placements drawn as broadleaves (the video's mixed woods and lines have fewer spruce than
 /// the LiDAR's leaf-off ground share says).
 pub const OPEN_CONIFER_BROAD: f64 = 0.2;
@@ -1357,11 +1359,12 @@ fn finish<'a>(
     blocks: &dyn Fn(&[[f64; 3]]) -> bool,
     models: &'a Models,
     distant: bool,
+    wall: bool,
     ground: &dyn Fn(f64, f64) -> Option<f64>,
 ) -> Placed<'a> {
     // The trunk below the crown is as long as the model's, scaled to the LiDAR height: sunk, with the
     // model enlarged to keep its top at that height, the crown starts at the kind's own share of it.
-    let (size, sink) = crown_fit(t, entry, size, distant);
+    let (size, sink) = crown_fit(t, entry, size, distant, wall);
     let width = width / (size / (t.height / entry.height)).max(1e-6);
     let position = [t.e, t.n, z - sink];
     let mut placed = Placed { model: &entry.key, position, size, width, angle };
@@ -2729,7 +2732,7 @@ impl Models {
                 let width = if t.height < SLOPE_LOW { width / (1. + SLOPE_NARROW * steep) } else { width };
                 // A trimmed hedge's boxes overlap, so no dark gap shows between neighbours.
                 let width = if neat_hedge { width * NEAT_WIDEN } else { width };
-                Some(finish(t, z, entry, size, width, angle, near, blocks, self, first_row(t) == Reach::Distant, ground))
+                Some(finish(t, z, entry, size, width, angle, near, blocks, self, first_row(t) == Reach::Distant, false, ground))
             })
             .collect()
     }
@@ -3464,6 +3467,7 @@ impl TreeSet {
         let poplar = poplar_for(t, open, density)
             && self.trees.iter().any(|e| e.poplar && e.state == state);
         let larch = t.kind == Kind::Conifer
+            && !stand_wall
             && self.trees.iter().any(|e| e.larch)
             && stand.larch_roll < 2. * self.larch_share
             && (hash(t.e, t.n) >> 40) % 100 < 50;
@@ -3544,7 +3548,7 @@ impl TreeSet {
         let weights: Vec<u64> = allowed.iter().map(|&i| picked[i].weight).collect();
         let variant = allowed[pick_by(hash(t.e, t.n) >> 8, &weights)];
         let (_, size, width, angle) = choose_within(t, &[dims[variant]], TS_CONIFER_WIDTH);
-        Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models, reach == Reach::Distant, ground))
+        Some(finish(t, z, groups[variant][0], size, width, angle, near, blocks, models, reach == Reach::Distant, stand_wall, ground))
     }
 }
 
@@ -3790,8 +3794,9 @@ fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
 
 /// How far up a tree (0..1 of its height) its crown should start: a spruce's reaches near the ground, a broadleaf stands
 /// on a bole.
-fn crown_start(t: &TreePlacement, distant: bool) -> f64 {
+fn crown_start(t: &TreePlacement, distant: bool, wall: bool) -> f64 {
     match t.kind {
+        Kind::Conifer if wall => WALL_START,
         Kind::Conifer => CROWN_START.0,
         Kind::Broadleaf if distant => DISTANT_START,
         Kind::Broadleaf if is_tall(t) => TALL_START,
@@ -3803,8 +3808,8 @@ fn crown_start(t: &TreePlacement, distant: bool) -> f64 {
 /// `(size, sink)`: the model's scale to the tree's height `t.height` with its foliage lowered to [`crown_start`]: the
 /// model scaled up by `(1 - start) / (1 - base)` and sunk until its top is at the height, so the bole below the foliage
 /// is shorter and the crown larger. Unchanged where the model's foliage starts at or under that already.
-fn crown_fit(t: &TreePlacement, e: &Entry, size: f64, distant: bool) -> (f64, f64) {
-    let (start, base) = (crown_start(t, distant), e.crown_base);
+fn crown_fit(t: &TreePlacement, e: &Entry, size: f64, distant: bool, wall: bool) -> (f64, f64) {
+    let (start, base) = (crown_start(t, distant, wall), e.crown_base);
     if base <= start || base >= 1. {
         return (size, 0.);
     }
@@ -4105,14 +4110,20 @@ mod tests {
         };
         let t = tree(0., 0., 15., 3., Kind::Broadleaf);
         // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 15 m.
-        let (size, sink) = crown_fit(&t, &e(0.5), 1.5, false);
+        let (size, sink) = crown_fit(&t, &e(0.5), 1.5, false, false);
         assert!((size - 2.1).abs() < 1e-9 && (sink - (2.1 * 10. - 15.)).abs() < 1e-9);
         // The foliage then starts at 0.3 of the tree: (0.5 * 21 - 6) / 15.
         assert!(((0.5 * size * 10. - sink) / 15. - 0.3).abs() < 1e-9);
         // Already low: untouched.
-        assert_eq!(crown_fit(&t, &e(0.2), 1.5, false), (1.5, 0.));
+        assert_eq!(crown_fit(&t, &e(0.2), 1.5, false, false), (1.5, 0.));
         // A tall broadleaf keeps a model whose foliage starts at 0.44: no enlarging to 0.3.
-        assert_eq!(crown_fit(&tree(0., 0., 30., 3., Kind::Broadleaf), &e(0.44), 3., false), (3., 0.));
+        assert_eq!(crown_fit(&tree(0., 0., 30., 3., Kind::Broadleaf), &e(0.44), 3., false, false), (3., 0.));
+        // A stand's conifer is dark to the ground: its foliage starts at `WALL_START` of the tree, not the lone tree's 0.12.
+        let c = tree(0., 0., 30., 4., Kind::Conifer);
+        for (wall, start) in [(true, WALL_START), (false, CROWN_START.0)] {
+            let (size, sink) = crown_fit(&c, &e(0.3), 3., false, wall);
+            assert!(((0.3 * size * 10. - sink) / 30. - start).abs() < 1e-9);
+        }
     }
 
     #[test]
@@ -4563,8 +4574,11 @@ mod tests {
             e += 0.37;
         }
         let t = tree(e, 300., 24., 6., Kind::Conifer);
-        let placed = set.place(&t, &models, 11, false, Reach::Far, &near, &blocks, &ground).unwrap();
+        let placed = set.place(&t, &models, 3, false, Reach::Far, &near, &blocks, &ground).unwrap();
         assert_eq!(placed.model, "ts:larch:scene");
+        // A stand's wall takes no larch.
+        let placed = set.place(&t, &models, 11, false, Reach::Far, &near, &blocks, &ground).unwrap();
+        assert_ne!(placed.model, "ts:larch:scene");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
