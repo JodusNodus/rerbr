@@ -253,9 +253,9 @@ fn auto(recording: &Path) -> Result<[String; 4], String> {
 }
 
 /// The rain and cloud of the season row the standalone picks for weather preset `preset` on `map`, and its stage.
-fn sky(data: &Data, map: u32, preset: u32) -> Result<(Sky, String), String> {
+fn sky(map: u32, preset: u32) -> Result<(Sky, String), String> {
     let preset = Preset::from_id(preset).ok_or(format!("weather {preset}: 0 good, 1 random or 2 bad"))?;
-    let season = Season::load(data)?;
+    let season = Season::load();
     let draws = Draws { row: None, wear: u32::from(preset == Preset::Random) };
     let weather = weather::quick_race(&season, map, preset, draws)?;
     let sky = weather.row.map(|k| season.rows[k]).map_or(Sky::default(), |r| Sky::from_weather(r.preset, r.cloud));
@@ -468,7 +468,7 @@ fn run() -> Result<(), String> {
     let car_index: u32 = car.parse().map_err(|e| format!("car {car}: {e}"))?;
     let map: u32 = map.parse().map_err(|e| format!("map {map}: {e}"))?;
     let preset: u32 = weather.parse().map_err(|e| format!("weather {weather}: {e}"))?;
-    let (sky, weather_stage) = sky(&data, map, preset)?;
+    let (sky, weather_stage) = sky(map, preset)?;
     let stage = args.stage.clone().unwrap_or(weather_stage);
     eprintln!("rbr-sound: {stage}, rain {}, cloud {}", sky.rain, sky.cloud);
     let bytes = std::fs::read(&args.recording).map_err(|e| format!("{}: {e}", args.recording.display()))?;

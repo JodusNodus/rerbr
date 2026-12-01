@@ -226,7 +226,7 @@ impl Particles {
         let has = |name: &str| file.emitter(name).is_some();
         let (has_rain, has_snow) = (has("g_rain_emitter"), has("g_snow_emitter"));
         let precipitation = Precipitation::resolve(chosen, section, has_rain, has_snow);
-        let track_weather = sky_map(stage).map_or_else(TrackWeather::default, |map| TrackWeather::load(data, map));
+        let track_weather = sky_map(stage).map_or_else(TrackWeather::default, TrackWeather::load);
         let rain = precipitation
             .map_or_else(Rain::default, |p| Rain::new(&file, &mut sim, p, track_weather.wind, 0x5eed_0004));
         let points = ["Point_exhaust1", "Point_engine"].map(|name| car.and_then(|car| car_point(data, car, name)));

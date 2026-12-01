@@ -884,8 +884,6 @@ mod tests {
         assert_eq!(names(ngp_offered(&with_rsf, &[2, 4, 5, 6])), ["RETAIL2", "RETAIL4", "RETAIL6", "RSF"]);
     }
 
-    use rbr_formats::data::Data;
-
     /// A car both RSF and the added cars have (by pack folder or by name) is listed once, the added one; the others
     /// are listed with their source. Needs `RBR_DATA` (its `Cars.ini`).
     #[test]
@@ -1067,8 +1065,7 @@ mod tests {
             eprintln!("skipping: RBR_DATA not set");
             return;
         };
-        let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
-        let season = Season::load(&Data::new(&install, patch)).unwrap();
+        let season = Season::load();
         let catalog = Catalog::scan(&install).unwrap();
         let startable = catalog.startable_maps(&season);
         let unavailable: Vec<(u32, String)> = catalog
@@ -1091,8 +1088,7 @@ mod tests {
             eprintln!("skipping: RBR_DATA not set");
             return;
         };
-        let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
-        let season = Season::load(&Data::new(&install, patch)).unwrap();
+        let season = Season::load();
         let catalog = Catalog::scan(&install).unwrap();
         let missing: Vec<String> = catalog
             .startable_maps(&season)

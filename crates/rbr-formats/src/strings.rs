@@ -77,4 +77,12 @@ mod tests {
         assert_eq!(s.get("Radiator"), Some("Radiator"));
         assert_eq!(s.get("TopMount_LF"), Some("Damper Mount L.F."));
     }
+
+    /// The embedded English table (`RBR_DATA`): what the menus read is equal to retail's.
+    #[test]
+    fn embedded_english_table_matches_retail() {
+        let Some(data) = crate::data::Data::from_env() else { return };
+        let embedded = crate::embedded::file("Strings/bstrings.eng").expect("embedded");
+        assert_eq!(parse(embedded).unwrap(), english(&data).unwrap());
+    }
 }

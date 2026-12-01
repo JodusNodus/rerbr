@@ -161,7 +161,7 @@ fn run() -> ExitCode {
     let data = Data::new(args.data.clone(), patch);
     if let (Some(rsf), true) = (&args.rsf, args.stage.is_empty()) {
         // A community stage by folder or id: its variant is the weather's letter, as the season row's for retail.
-        match race::race_weather(&data, &args, rsf.id) {
+        match race::race_weather(&args, rsf.id) {
             Ok((_, weather)) => args.stage = rsf.stage(weather.letter_char()),
             Err(e) => {
                 eprintln!("{e}");
@@ -241,7 +241,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         // The start board's clock: `--start-time` (a championship stage's from the season, a quick race's time of
         // day), else the time of day by the race's cloud letter (`weather::start_clock`).
         let cloud_letter = Some(race).and_then(|race| {
-            let season = Season::load(data).ok()?;
+            let season = Season::load();
             Some(season.rows.get(race.weather.row?)?.cloud_letter)
         });
         if let Some(seconds) = args.start_time.or_else(|| cloud_letter.and_then(weather::start_clock)) {

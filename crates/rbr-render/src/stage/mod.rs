@@ -629,7 +629,7 @@ pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Erro
     // stage, with no depth test, so everything drawn later covers them (`global_clouds`).
     let sky = selection.sky.and_then(|sky| sky.section(name));
     let collision = mark_wet_roads(&mut meshes, maps, name, selection, None, None);
-    let atmosphere = Atmosphere::load(maps, name, selection.weather.as_str(), sky.as_deref());
+    let atmosphere = Atmosphere::load(name, selection.weather.as_str(), sky.as_deref());
     meshes.splice(0..0, global_clouds(maps, selection.weather, atmosphere.cloud_name.as_deref(), &mut report)?);
     meshes.sort_by_key(|mesh| mesh.layer);
 

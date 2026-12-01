@@ -29,7 +29,7 @@ pub fn check_cells(folder: &Path) -> Result<CellStats, String> {
 }
 
 /// Prepares the stage `folder` into `dir` for a probe or a drive, from `maps` or `$RBR_DATA/Maps`; the stage's name.
-/// The sky stage's retail files come from that `Maps` folder (else the base's).
+/// The sky stage's retail files come from that `Maps` folder (else the embedded base).
 pub fn prepare(folder: &Path, dir: &Path, maps: Option<&Path>) -> Result<String, String> {
     let maps = maps.map(Path::to_owned).or_else(|| std::env::var_os("RBR_DATA").map(|p| Path::new(&p).join("Maps")));
     let maps = maps.ok_or("preparation needs --maps MAPS_DIR or RBR_DATA")?;

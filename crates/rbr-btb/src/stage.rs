@@ -60,8 +60,14 @@ pub fn prepare(track: &Track, number: u32, data: &Data, out: &Path) -> Result<St
     write("col", crate::col::build(track)?)?;
     for ext in RETAIL {
         let name = format!("Maps\\{SKY_STAGE}.{ext}");
-        let from = data.resolve(&name).ok_or_else(|| format!("{name}: not found"))?;
-        write(ext, std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?)?;
+        // The `.ini` is always ours (a prepared BTB stage's `.ini` is never read); the `.fnc` stays install-first:
+        // its fence geometry is drawn and physical on a BTB stage, so it cannot be replaced.
+        let bytes = if ext == "ini" {
+            rbr_formats::embedded::file(&name).expect("embedded base").to_vec()
+        } else {
+            data.read(&name).ok_or_else(|| format!("{name}: not found"))?
+        };
+        write(ext, bytes)?;
     }
     // Last: a build cut short is not taken for a finished one.
     std::fs::write(out.join(SOURCE_FILE), source).map_err(|e| format!("{SOURCE_FILE}: {e}"))?;
@@ -152,5 +158,29 @@ mod tests {
         std::fs::write(root.join("track.ini"), "ab").unwrap();
         assert_ne!(stamp(&root), first);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The embedded stage template `.ini` (`RBR_DATA`): minimal and unread (a prepared BTB stage's `.ini` is
+    /// never read; `stage::load`'s `[TextureInfo]` read is the classic path), while the retail file still holds
+    /// its 34 texture entries.
+    #[test]
+    fn embedded_stage_ini_is_minimal_and_retail_has_34_textures() {
+        let embedded = rbr_formats::embedded::file("Maps\\track-41_M.ini").expect("embedded ini");
+        let sections = rbr_formats::ini::parse(&String::from_utf8_lossy(embedded)).unwrap();
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].name, "TextureInfo");
+        assert_eq!(sections[0].get("NumTextures"), Some("0"));
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let retail = data.read("Maps\\track-41_M.ini").expect("retail ini");
+        let retail = String::from_utf8_lossy(&retail);
+        let textures = retail
+            .lines()
+            .filter(|l| {
+                l.split_once('=').is_some_and(|(key, _)| {
+                    key.strip_prefix("Texture").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                })
+            })
+            .count();
+        assert_eq!(textures, 34);
     }
 }

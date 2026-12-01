@@ -1,12 +1,14 @@
 //! Append-only trace of game-file reads (`RBR_DATA_TRACE`): which requested file or archive member a run
 //! reads, for measuring which install files a scenario still needs.
 //!
-//! When `RBR_DATA_TRACE` names a file, [`Data::resolve`](crate::data::Data::resolve) appends one line per distinct
-//! requested DOS path and [`by_name_in`](crate::rbz::by_name_in) one per distinct archive member lookup. Each line
-//! is tab-separated: `resolve`, the DOS path, which layer answered (`skin`, `patch`, `install`, `install-top`,
-//! `car-root` or `base`; `missing` when none did) and the resolved path (`-` when missing); or `member`, the archive path,
-//! the member name and `found` or `missing` ([`Data::member`](crate::data::Data::member) traces its base fallback the
-//! same way). When the variable is unset, each hook is one environment lookup and no return value changes.
+//! When `RBR_DATA_TRACE` names a file, [`Data::resolve`](crate::data::Data::resolve) and
+//! [`Data::read`](crate::data::Data::read) each append one line per distinct requested DOS path, and
+//! [`by_name_in`](crate::rbz::by_name_in) one per distinct archive member lookup. Each line is tab-separated:
+//! `resolve`, the DOS path, which layer answered (`skin`, `patch`, `install`, `install-top`, `car-root` or
+//! `embedded` for the compiled-in base; `missing` when none did) and the resolved path (`-` when missing or
+//! embedded); or `member`, the archive path, the member name and `found` or `missing`
+//! ([`Data::member`](crate::data::Data::member) traces its embedded fallback as an `embedded` `resolve` line for
+//! the member path). When the variable is unset, each hook is one environment lookup and no return value changes.
 
 use std::collections::HashSet;
 use std::path::Path;

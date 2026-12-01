@@ -378,7 +378,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
     // The sky is the sky map's (`rbr_btb::stage::SKY_MAP`): its section by the row's own words, in the retail
     // `TrackSettings.ini`; without a row, its variant M's pick by the weather.
     let sky = selection.sky.and_then(Sky::named);
-    let mut atmosphere = Atmosphere::load(maps, rbr_btb::stage::SKY_STAGE, selection.weather.as_str(), sky.as_deref());
+    let mut atmosphere = Atmosphere::load(rbr_btb::stage::SKY_STAGE, selection.weather.as_str(), sky.as_deref());
     if scene.sun_direction.is_some() {
         atmosphere.sun_direction = sun;
     }

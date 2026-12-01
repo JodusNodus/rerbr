@@ -62,7 +62,7 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
     let data = Data::new(&paths.data, paths.patch.clone());
-    let season = Season::load(&data)?;
+    let season = Season::load();
     // Without community cars the form still loads: the Settings page and the status line say what is missing.
     if catalog.maps.is_empty() {
         return Err(format!("no maps in {}", paths.data.display()));

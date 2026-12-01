@@ -71,6 +71,7 @@ pub mod dat;
 pub mod data;
 pub mod dds;
 pub mod dls;
+pub mod embedded;
 pub mod eng;
 pub mod exe_data;
 pub mod fmod;
