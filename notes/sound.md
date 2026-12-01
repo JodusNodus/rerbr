@@ -316,9 +316,14 @@ pack layout in `rbr_formats::pacenote`.
   and range rows when the sets say the same (data observation, not in code).
 - Owned copies: Janne V3 with Tanner LuppisV3 loads 1,154 samples without a game install configured; a 40 s constant-speed
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
-- Built-in CC BY pack (2026-12-01, `base/Plugins/Pacenote`, user decision): SentientMattress's "Rally Co-Driver
+- Built-in CC BY pack (2026-12-01, embedded in `rbr-sound` from `sounds/codriver/`, user decision): SentientMattress's "Rally Co-Driver
   Pacenote Cues" (Freesound 833028), the disc-less default when no retail `audio.dat` co-driver exists (with a
   retail install the default is byte-identical); with a plugin present it lists like an owned pack ("Built-in").
+  The clips and the `.ini` sources sit in the format `custom_codriver` reads (`sounds/codriver/`), compiled in by
+  `build.rs` and read through `rbr_sound::builtin` (`Files` provider): one tree-walk in `rbr_formats::pacenote`
+  serves disk and embedded packs, checked by a disk-vs-embedded test. The viewer and `rbr-sound` take
+  `--codriver-builtin` (a flag, not a magic dir, because the folder is the plugin's identity end to end) on the
+  stage's own notes.
   The style reads Descriptive-convention corners (hairpin, 1-5, the 90 as "two"), so id 1/10 says "two" and the
   square clips ship unmapped; 6 and flat fall back to 5, plus/minus/acutes by their standard, cut is forbidden
   (`dont_cut`), tightens-to keeps the warning, into/and variants ride as extra takes, `long`/`narrows`/keep/bump

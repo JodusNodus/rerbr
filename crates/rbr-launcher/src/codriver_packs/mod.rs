@@ -33,6 +33,7 @@ use std::path::Path;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(test)]
 use rbr_formats::pacenote::codriver;
 use rbr_formats::pacenote::notes;
 
@@ -43,13 +44,23 @@ use crate::Form;
 pub const VOICES_DIR: &str = "codrivers";
 pub const NOTES_DIR: &str = "notes";
 /// The built-in co-driver pack's name in `codriver_pack` and the pack lists:
-/// SentientMattress's CC BY pack in `base/Plugins/Pacenote`, the disc-less default.
+/// SentientMattress's CC BY pack, embedded in `rbr-sound` (`rbr_sound::builtin`), the disc-less default.
 pub const BUILTIN_PACK: &str = "Built-in";
 
-/// The built-in pack's plugin folder, when it validates like an owned pack.
-pub fn builtin_dir() -> Option<std::path::PathBuf> {
-    let dir = rbr_formats::data::locate_base()?.join("Plugins").join("Pacenote");
-    (is_plugin_dir(&dir) && check_voice(&dir).is_ok()).then_some(dir)
+/// The built-in pack's mods, from the embedded sources: no folder on disk, so `dir` is empty (branch on
+/// `codriver_pack == BUILTIN_PACK` before touching it). `None` when the embedded pack fails to load.
+pub fn builtin_mods() -> Option<crate::command::CodriverMods> {
+    let voices = rbr_sound::builtin::voices();
+    if voices.is_empty() {
+        return None;
+    }
+    Some(crate::command::CodriverMods {
+        dir: std::path::PathBuf::new(),
+        voices,
+        styles: rbr_sound::builtin::styles(),
+        ranges: rbr_sound::builtin::range_sets(),
+        default_voice: Some(rbr_sound::builtin::VOICE.to_owned()),
+    })
 }
 
 /// The disc-less default for the game folder `root`: the built-in pack when no retail
@@ -61,7 +72,7 @@ fn disc_less_default(root: &str) -> Option<crate::command::CodriverMods> {
     {
         return None;
     }
-    builtin_dir().and_then(crate::command::CodriverMods::from_dir)
+    builtin_mods()
 }
 /// The archive suffixes taken as downloads.
 pub(crate) const ZIP: &str = ".zip";
@@ -104,17 +115,18 @@ impl Form {
         let home = self.here();
         self.owned_voices = voice_packs(&home);
         // The built-in pack lists first, like an owned pack (it is the disc-less
-        // default). The packs page hides its Remove button, so it is never deleted.
+        // default). It has no folder: the packs page hides its Remove button, so it is never deleted,
+        // and every use branches on its name before touching `dir`.
         if self.owned_voices.iter().all(|p| p.name != BUILTIN_PACK) {
-            if let Some(dir) = builtin_dir() {
+            if let Some(mods) = builtin_mods() {
                 self.owned_voices.insert(
                     0,
                     VoicePack {
                         name: BUILTIN_PACK.into(),
-                        dir: dir.clone(),
-                        voices: codriver::voices(&dir),
-                        styles: codriver::styles(&dir),
-                        ranges: codriver::range_sets(&dir),
+                        dir: std::path::PathBuf::new(),
+                        voices: mods.voices.clone(),
+                        styles: mods.styles.clone(),
+                        ranges: mods.ranges.clone(),
                         problem: None,
                     },
                 );
@@ -127,7 +139,11 @@ impl Form {
         // The choices of every source, the RSF install's and the ready owned packs', each in the style it plays.
         let owned = self.owned_voices.iter().filter(|p| p.problem.is_none());
         let plugins: Vec<(Option<&str>, CodriverMods)> = (mods.iter().map(|m| (None, m.clone())))
-            .chain(owned.filter_map(|p| Some((Some(p.name.as_str()), CodriverMods::from_dir(p.dir.clone())?))))
+            .chain(owned.filter_map(|p| {
+                let mods =
+                    if p.name == BUILTIN_PACK { builtin_mods()? } else { CodriverMods::from_dir(p.dir.clone())? };
+                Some((Some(p.name.as_str()), mods))
+            }))
             .collect();
         let plays: Vec<(String, String)> = plugins
             .iter()
@@ -207,15 +223,15 @@ impl Form {
         (self.codriver, self.codriver_voice.clone())
     }
 
-    /// The active co-driver plugin: the chosen local pack's folder (the built-in pack's, when it
-    /// is chosen), else the RSF install's, else the built-in pack when no retail co-driver exists
+    /// The active co-driver plugin: the chosen local pack's folder (the built-in pack's embedded sources, when
+    /// it is chosen), else the RSF install's, else the built-in pack when no retail co-driver exists
     /// at all (no `audio.dat`): the disc-less default. None uses the original 1.02 voice. With a
     /// retail install present the default stays as today. A chosen pack listed as not ready, or
     /// failing validation, is refused: the viewer never gets a pack that cannot speak.
     pub fn active_mods(&self) -> Option<crate::command::CodriverMods> {
         if let Some(pack) = self.codriver_pack.as_deref() {
             if pack == BUILTIN_PACK {
-                return builtin_dir().and_then(crate::command::CodriverMods::from_dir);
+                return builtin_mods();
             }
             let listed = self.owned_voices.iter().find(|p| p.name == pack).is_some_and(|p| p.problem.is_none());
             let dir = self.here().join(VOICES_DIR).join(pack);
@@ -1015,24 +1031,22 @@ mod tests {
 mod builtin_tests {
     use super::*;
 
-    /// The shipped pack validates and speaks: its voice, style, range set, the preview
-    /// ladder and the 40-200 m distances. Needs no game data (the repo's `base/`).
+    /// The embedded pack lists and loads: its voice, style, range set, the preview
+    /// ladder and the 40-200 m distances. Needs no game data.
     #[test]
     fn builtin_pack_lists_and_loads() {
-        let dir = builtin_dir().expect("base/Plugins/Pacenote ships the built-in pack");
-        let mods = crate::command::CodriverMods::from_dir(dir.clone()).expect("a plugin folder");
+        let mods = builtin_mods().expect("the embedded pack loads");
         assert_eq!(mods.voices, ["sentient-mattress"]);
         assert_eq!(mods.styles, ["Rbr.ini"]);
         assert_eq!(mods.ranges, ["Rbr.ini"]);
-        let calls = codriver::load(&dir, "Rbr.ini", "Rbr.ini").unwrap();
+        assert_eq!(mods.default_voice.as_deref(), Some("sentient-mattress"));
+        let calls = rbr_sound::builtin::calls().unwrap();
         for id in rbr_sound::preview::LADDER {
             assert!(calls.notes.contains_key(&id), "ladder id {id} has no call");
         }
         assert!(calls.ranges.contains_key(&100), "no 100 m distance call");
-        let (voice, _) = rbr_sound::custom_codriver::Voice::load(&dir, "sentient-mattress", "Rbr.ini", "Rbr.ini")
-            .map_err(|e| e.to_string())
-            .unwrap();
-        assert!(!voice.samples.is_empty());
+        let preview = rbr_sound::builtin::preview().unwrap();
+        assert_eq!(preview.calls.len(), rbr_sound::preview::LADDER.len() + 1);
     }
 
     /// The disc-less default: a game folder with no plugin and no `audio.dat` gets the
