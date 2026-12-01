@@ -2819,6 +2819,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let bare_near = std::sync::atomic::AtomicUsize::new(0);
         let edge = Corridor::new(&line, treeset::EDGE_REACH, 5.);
         let roadside = Corridor::new(&line, treeset::ROADSIDE_OPEN, 5.);
+        let distant = Corridor::new(&line, treeset::DISTANT_REACH, 5.);
         let thinned: Vec<TreePlacement> = placements
             .iter()
             .filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t))
@@ -2903,8 +2904,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     treeset::Reach::First
                 } else if roadside.contains(&at) {
                     treeset::Reach::Roadside
-                } else {
+                } else if distant.contains(&at) {
                     treeset::Reach::Far
+                } else {
+                    treeset::Reach::Distant
                 }
             },
         );
