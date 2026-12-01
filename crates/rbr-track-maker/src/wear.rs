@@ -147,8 +147,9 @@ pub fn post_tone(h: f64) -> usize {
 /// Wooden utility poles: the base dark creosote, an older darker one, silvered and pale weathered ones.
 pub const POLE_TONES: [[f32; 3]; 6] =
     [[0.20, 0.18, 0.16], [0.13, 0.115, 0.10], [0.27, 0.25, 0.23], [0.33, 0.31, 0.28], [0.17, 0.15, 0.12], [0.24, 0.20, 0.16]];
-/// Concrete poles: the base grey, a lighter, a darker and a stained one.
-pub const CONCRETE_TONES: [[f32; 3]; 4] = [[0.22, 0.22, 0.21], [0.29, 0.29, 0.28], [0.17, 0.17, 0.17], [0.24, 0.23, 0.20]];
+/// Concrete poles: the base grey, a lighter, a darker and a stained one (the video's weathered poles read pale against the
+/// overcast sky; 0.22 drew them as dark sticks).
+pub const CONCRETE_TONES: [[f32; 3]; 4] = [[0.34, 0.34, 0.32], [0.40, 0.40, 0.38], [0.28, 0.28, 0.27], [0.35, 0.34, 0.30]];
 /// Stone walls: the base, darker, lighter, greenish, ochre, dark and pale tones; the last is moss.
 pub const STONE_TONES: [[f32; 3]; 8] = [
     [0.20, 0.195, 0.18],

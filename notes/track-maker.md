@@ -666,7 +666,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   one in four concrete, insulators, three 0.016 m wires a span (sag span²/1800, ≤ 3 m), lean 0.5-2°; HV wires 12 cm. Poles within
   15 m of the driveline collide. Thin wires dash in a still frame (no MSAA).
   `poles::MAX_SPAN` is 90 m; a span over it needs `span` on both poles in `poles-picc.json` (optional, m) and a pole's `concrete` (optional bool)
-  overrides the hash. LiDAR class 15 holds only the HV line, so low-voltage spans have no point support (checked: 0 returns on all 102 spans);
+  overrides the hash; concrete poles are square, tapered (radius 0.2 to 0.11 m, thicker in proportion over 10 m), pale (`CONCRETE_TONES` 0.34);
+  a pole's `bundle` (optional bool) hangs one twisted low-voltage cable 0.45 m under its top, no cross-arm (a span to a three-wire pole
+  gathers its wires there). Chevron: `bake/poles-picc-concrete.json`, every pole concrete, all but the medium-voltage 20-23 bundled
+  (video: pale concrete poles, one cable). LiDAR class 15 holds only the HV line, so low-voltage spans have no point support (checked: 0 returns on all 102 spans);
   the stage sets them from the video: poles 20-23 (route 1.1-1.4 km, 118-142 m spans, concrete, moved 6 m off the road).
 - Props (`--props osm|FILE`): OSM furniture within 40 m (`city_limit` boards with two dark name bars, give way, stop, benches);
   hand arrays `chevrons` `{s, turn}`, `signs` `{s, side, off, kind warning|diamond|round|rect, plate white|blue|yellow, symbol

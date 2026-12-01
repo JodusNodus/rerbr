@@ -17,8 +17,12 @@ const MAX_SAG: f64 = 3.;
 const FOOT: f64 = 0.11;
 const TOP: f64 = 0.07;
 const WIRE: f64 = 0.016;
-/// A concrete pole's radii at its foot and top.
-const CONCRETE: (f64, f64) = (0.14, 0.09);
+/// A concrete pole's radii at its foot and top: square in section (the video's tapered pale grey poles, about 28 cm across at
+/// the foot and 16 at the top), up to 10 m high; taller ones in proportion.
+const CONCRETE: (f64, f64) = (0.2, 0.11);
+/// Where a twisted low-voltage cable ([`WIRE`] thick, read as one thin line like the video's) hangs: this far under the pole's
+/// top, this far to its side.
+const BUNDLE_AT: (f64, f64) = (0.45, 0.16);
 const HV_WIRE: f64 = 0.04;
 /// The wires hang this far (m) under the pole's top and this far to either side of it.
 const DROP: f64 = 0.3;
@@ -161,6 +165,11 @@ fn is_concrete(pole: &Pole) -> bool {
     pole.concrete.unwrap_or_else(|| hashed_concrete(pole))
 }
 
+/// Whether the pole carries one twisted low-voltage cable (as the stage says; three wires otherwise).
+fn bundled(pole: &Pole) -> bool {
+    pole.bundle.unwrap_or(false)
+}
+
 fn hashed_concrete(pole: &Pole) -> bool {
     ((pole.e * 7.3 + pole.n * 13.1).abs() as u64).wrapping_mul(2_654_435_761) >> 7 & 3 == 0
 }
@@ -183,8 +192,10 @@ fn pole_faces(
     concrete: bool,
     material: Option<u32>,
 ) {
-    let (foot_r, top_r) = if concrete { (CONCRETE.0, CONCRETE.1) } else { (FOOT, TOP) };
-    tube(out, foot, add(foot, [lean[0] * height, lean[1] * height, height]), foot_r, top_r, 8, capped, material);
+    // A taller concrete pole (a medium-voltage line's, 12-22 m) is thicker in proportion.
+    let grow = (height / 10.).max(1.);
+    let (foot_r, top_r, sides) = if concrete { (CONCRETE.0 * grow, CONCRETE.1 * grow, 4) } else { (FOOT, TOP, 8) };
+    tube(out, foot, add(foot, [lean[0] * height, lean[1] * height, height]), foot_r, top_r, sides, capped, material);
 }
 
 /// Poles, spans and pylons of `set` on `ground` (the stage's, EPSG:3812 frame). `clear(e, n)` is the distance of a point
@@ -256,6 +267,10 @@ pub fn build(
         let l = t[0].hypot(t[1]);
         let side = [-t[1] / l, t[0] / l, 0.];
         let arm = [pole.e + lean_i[0] * (pole.height - DROP), pole.n + lean_i[1] * (pole.height - DROP), z + pole.height - DROP];
+        // A low-voltage cable hangs from a clamp under the top: no cross-arm or insulators.
+        if bundled(pole) {
+            continue;
+        }
         if textured_poles && !concrete {
             tube_uv(
                 &mut out.pole_uv,
@@ -292,6 +307,9 @@ pub fn build(
         let l = if l > 1e-6 { l } else { 1. };
         let side = [-t[1] / l, t[0] / l, 0.];
         let p = top(i);
+        if bundled(&poles[i].0) {
+            return add(sub(p, [0., 0., BUNDLE_AT.0]), scale(side, BUNDLE_AT.1));
+        }
         match k {
             0 => add(p, [0., 0., INSULATOR.1]),
             1 => add(sub(p, [0., 0., DROP - INSULATOR.1]), scale(side, OFFSET)),
@@ -302,7 +320,9 @@ pub fn build(
         let length = (poles[*i].0.e - poles[*j].0.e).hypot(poles[*i].0.n - poles[*j].0.n);
         // Each span hangs a little differently, and its three wires not quite alike.
         let seed = place_seed(poles[*i].0.e + poles[*j].0.e, poles[*i].0.n + poles[*j].0.n);
-        for k in 0..3 {
+        // One cable between two low-voltage poles, else three wires (gathered at a low-voltage end).
+        let wires = if bundled(&poles[*i].0) && bundled(&poles[*j].0) { 1 } else { 3 };
+        for k in 0..wires {
             let sag = (length * length / SAG).min(MAX_SAG) * (0.75 + 0.5 * hash(seed, 20) + 0.16 * (hash(seed, 21 + k as u64) - 0.5));
             catenary(&mut out.wire, attach(*i, k), attach(*j, k), sag, WIRE);
         }
@@ -419,6 +439,22 @@ mod tests {
             .uv
             .iter()
             .all(|uv| POLE_WOOD_UV[0] <= uv[0] && uv[0] <= POLE_WOOD_UV[2] && uv[1] >= POLE_WOOD_UV[1])));
+    }
+
+    #[test]
+    fn concrete_low_voltage_poles_are_square_and_carry_one_cable() {
+        let mut set = set();
+        for p in &mut set.poles {
+            (p.concrete, p.bundle) = (Some(true), Some(true));
+        }
+        let drawn = build(&set, &flat, &|_, _| 5., &|_, _| 50., 113, false);
+        // Four square shafts of 8 faces, no cross-arm or insulator; one cable of four tubes of six faces a span.
+        assert_eq!((drawn.concrete.len(), drawn.pole.len(), drawn.steel.len()), (4 * 8, 0, 0));
+        assert_eq!(drawn.wire.len(), 3 * 4 * 6);
+        // A span from a three-wire pole gathers its three wires at the cable's clamp.
+        set.poles[0].bundle = None;
+        let mixed = build(&set, &flat, &|_, _| 5., &|_, _| 50., 113, false);
+        assert_eq!(mixed.wire.len(), (3 + 2) * 4 * 6);
     }
 
     #[test]

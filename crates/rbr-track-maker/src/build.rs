@@ -1130,7 +1130,7 @@ const UTILITY_POLE_COLOUR: [f32; 4] = [0.20, 0.18, 0.16, 1.];
 /// Pasture fence posts: weathered grey-brown wood (the video's are dark, the poles' colour read as new timber).
 const FENCE_POST_COLOUR: [f32; 4] = [0.15, 0.135, 0.12, 1.];
 /// Concrete poles: weathered grey (the video's read luma 90 at 12.75 km).
-const CONCRETE_POLE_COLOUR: [f32; 4] = [0.22, 0.22, 0.21, 1.];
+const CONCRETE_POLE_COLOUR: [f32; 4] = [0.34, 0.34, 0.32, 1.];
 const STEEL_COLOUR: [f32; 4] = [0.52, 0.54, 0.55, 1.];
 /// Guard rails the video shows painted yellow (a dull, weathered yellow).
 const YELLOW_RAIL_COLOUR: [f32; 4] = [0.72, 0.62, 0.30, 1.];

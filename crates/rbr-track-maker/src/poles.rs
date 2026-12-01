@@ -53,11 +53,14 @@ pub struct Pole {
     /// The longest span (m) this pole's line may take where the stage has seen one over [`MAX_SPAN`]; a span over
     /// `MAX_SPAN` needs it on both poles.
     pub span: Option<f64>,
+    /// The stage's say on the line: one twisted low-voltage cable under the top (`true`) or three wires on a cross-arm
+    /// and the head (`false`, also `None`).
+    pub bundle: Option<bool>,
 }
 
 impl Pole {
     pub fn new(e: f64, n: f64, height: f64) -> Self {
-        Self { e, n, height, concrete: None, span: None }
+        Self { e, n, height, concrete: None, span: None, bundle: None }
     }
 }
 
@@ -457,6 +460,9 @@ pub fn to_json(set: &Set) -> serde_json::Value {
             if let Some(span) = p.span {
                 json["span"] = span.into();
             }
+            if let Some(bundle) = p.bundle {
+                json["bundle"] = bundle.into();
+            }
             json
         }).collect::<Vec<_>>(),
         "pylons": set.pylons.iter().map(|p| serde_json::json!({
@@ -484,6 +490,7 @@ pub fn from_json(text: &str) -> Result<Set, String> {
             Ok(Pole {
                 concrete: p["concrete"].as_bool(),
                 span: p["span"].as_f64(),
+                bundle: p["bundle"].as_bool(),
                 ..Pole::new(num(p, "e")?, num(p, "n")?, num(p, "height")?)
             })
         })
