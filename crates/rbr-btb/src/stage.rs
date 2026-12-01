@@ -22,9 +22,11 @@ pub const SOURCE_FILE: &str = "btb.ini";
 const BUILD: u32 = 3;
 /// The prepared files' extensions.
 const EXTENSIONS: [&str; 7] = ["lbs", "dls", "mat", "trk", "col", "fnc", "ini"];
-/// The files a BTB stage takes from the sky stage's retail ones, as it does under RSF (the plugin keeps map 41's): its
-/// fence posts and stage `.ini`. Its characters come from the sky map too (`rbr_render::stage::sky_map`). Drop an
-/// extension here to leave it out.
+/// The files a BTB stage takes from the sky stage's embedded template, as it does under RSF (the plugin keeps
+/// map 41's): its fence posts and stage `.ini`. Its characters come from the sky map too
+/// (`rbr_render::stage::sky_map`). Both are embedded-only: the `.ini` is never read for a prepared BTB stage,
+/// and the `.fnc`'s fence geometry is identical in the vanilla and RSF installs. Drop an extension here to
+/// leave it out.
 const RETAIL: [&str; 2] = ["fnc", "ini"];
 
 /// The stage name of the BTB stage `number` prepared in `out`: `<out>/track-<number>_M`.
@@ -32,11 +34,11 @@ pub fn stage_name(out: &Path, number: u32) -> String {
     format!("{}/track-{number}_{LETTER}", out.display())
 }
 
-/// Writes `<out>/track-<number>_M.{lbs,dls,mat,trk,col}`, the [`RETAIL`] files copied from the install's `Maps`
-/// folder (else the base's) and `<out>/btb.ini` for `track`, and returns the stage name ([`stage_name`]). The plugin
-/// rebuilds the files on every load; we keep them while `btb.ini` holds the same [`stamp`]
-/// of the track folder (half a second to two on each load).
-pub fn prepare(track: &Track, number: u32, data: &Data, out: &Path) -> Result<String, String> {
+/// Writes `<out>/track-<number>_M.{lbs,dls,mat,trk,col}`, the [`RETAIL`] files copied from the embedded base
+/// and `<out>/btb.ini` for `track`, and returns the stage name ([`stage_name`]). The plugin rebuilds the files
+/// on every load; we keep them while `btb.ini` holds the same [`stamp`] of the track folder (half a second to
+/// two on each load).
+pub fn prepare(track: &Track, number: u32, _data: &Data, out: &Path) -> Result<String, String> {
     let name = stage_name(out, number);
     let source = format!(
         "[BTB]\nfolder={}\nstamp={}\nauto_circuit={}\n",
@@ -60,13 +62,9 @@ pub fn prepare(track: &Track, number: u32, data: &Data, out: &Path) -> Result<St
     write("col", crate::col::build(track)?)?;
     for ext in RETAIL {
         let name = format!("Maps\\{SKY_STAGE}.{ext}");
-        // The `.ini` is always ours (a prepared BTB stage's `.ini` is never read); the `.fnc` stays install-first:
-        // its fence geometry is drawn and physical on a BTB stage, so it cannot be replaced.
-        let bytes = if ext == "ini" {
-            rbr_formats::embedded::file(&name).expect("embedded base").to_vec()
-        } else {
-            data.read(&name).ok_or_else(|| format!("{name}: not found"))?
-        };
+        // Both are always ours: a prepared BTB stage's `.ini` is never read, and the `.fnc`'s fence geometry is
+        // embedded-only (identical in the vanilla and RSF installs).
+        let bytes = rbr_formats::embedded::file(&name).expect("embedded base").to_vec();
         write(ext, bytes)?;
     }
     // Last: a build cut short is not taken for a finished one.

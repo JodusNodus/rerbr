@@ -33,6 +33,7 @@ mod tests {
         for name in [
             "Cars/Cars.ini",
             "Maps/TrackSettings.ini",
+            "Maps/track-41_M.fnc",
             "Maps/track-41_M.ini",
             "Misc/ai/ai.ini",
             "Misc/ai/aidrv.ini",

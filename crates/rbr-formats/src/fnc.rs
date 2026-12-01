@@ -421,14 +421,19 @@ mod tests {
     }
 
     /// The retail map-41 fences (`RBR_DATA`): geometry a BTB stage uses (drawn and physical as under RSF),
-    /// so no embedded file: an asset, not a table.
+    /// embedded-only like the other base tables (`RBR_RSF` identical).
     #[test]
-    fn retail_map_41_fnc_holds_fences_and_stays_unembedded() {
-        let Some(data) = crate::data::Data::from_env() else { return };
-        let bytes = data.read("Maps\\track-41_M.fnc").expect("retail fnc");
-        let file = parse(&bytes).unwrap();
+    fn retail_map_41_fnc_holds_fences_and_is_embedded() {
+        let embedded = crate::embedded::file("Maps\\track-41_M.fnc").expect("embedded fnc");
+        let file = parse(embedded).unwrap();
         assert_eq!(file.groups.len(), 2);
         assert_eq!(file.groups.iter().map(|g| g.posts.len()).sum::<usize>(), 24);
-        assert_eq!(crate::embedded::file("Maps\\track-41_M.fnc"), None);
+        let Some(data) = crate::data::Data::from_env() else { return };
+        let retail = data.read("Maps\\track-41_M.fnc").expect("retail fnc");
+        assert_eq!(retail, embedded);
+        if let Some(rsf) = std::env::var_os("RBR_RSF") {
+            let rsf = std::path::PathBuf::from(rsf).join("Maps").join("track-41_M.fnc");
+            assert_eq!(std::fs::read(rsf).expect("RSF fnc"), embedded);
+        }
     }
 }

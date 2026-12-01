@@ -27,12 +27,13 @@ walks `base/` skipping `README.md`); nothing is found at run time, so nothing ca
 
 Two layers, by who may change the file. Embedded-only, read only from the compiled-in copy, never from disc:
 `Misc/prime.lsp` (the existing table; the boot always uses it), `Misc/nice_w.ini`, `bad_w.ini`, `track_w.ini`,
-`times.ini`, `Misc/ai/ai.ini`, `aidrv.ini` (all complete) and the complete `Maps/TrackSettings.ini`. These hash
-identical between the vanilla retail and the RSF installs; the generator also compares them against `RBR_RSF` in
-check mode. Install-first, with the embedded copy as fallback through `Data`'s bytes API: `Cars/Cars.ini`
-(`Data::read`), `Strings/bstrings.eng` (`Data::member`), `track-41_M.fnc` (a BTB `prepare` copies it) and
-`track-41_M.ini` (a prepared BTB stage's `.ini` is never read, so `prepare` always uses our minimal file); RSF
-modifies `Cars.ini` and `bstrings.eng`, and the `fnc`'s fence geometry is used, so these stay install-first.
+`times.ini`, `Misc/ai/ai.ini`, `aidrv.ini` (all complete), the complete `Maps/TrackSettings.ini` and
+`Maps/track-41_M.fnc` (a BTB `prepare` copies it: 2 fence groups, 24 posts, drawn and physical as under RSF).
+These hash identical between the vanilla retail and the RSF installs; the generator also compares them against
+`RBR_RSF` in check mode. Install-first, with the embedded copy as fallback through `Data`'s bytes API:
+`Cars/Cars.ini` (`Data::read`), `Strings/bstrings.eng` (`Data::member`) and `track-41_M.ini` (a prepared BTB
+stage's `.ini` is never read, so `prepare` always uses our minimal file); RSF modifies `Cars.ini` and
+`bstrings.eng`, so those two stay install-first.
 
 `Data::read(dos_path)` serves the install-first files: the existing layers by path, else the embedded bytes,
 traced like `resolve` (outcome `embedded`). `Data::member(archive_dos_path, member)` reads a member from its
@@ -52,8 +53,7 @@ reads (`setup.rs`, `catalog.rs`, `install.rs`, `car_pace.rs`), the stage texture
 `characters/incar.rs` (index scan).
 
 Install-first through `Data`'s bytes API: `Cars/Cars.ini` (`Data::read`), `Strings/bstrings.eng` and
-`Misc/particletextures.ini` (`Data::member`), `track-41_M.fnc` in `rbr_btb::stage::prepare` (`Data::read`; the
-`.ini` is always ours). Still `resolve`-only: `Textures/fence.dat` (`fences`), `Textures/particles.dat`
+`Misc/particletextures.ini` (`Data::member`). Still `resolve`-only: `Textures/fence.dat` (`fences`), `Textures/particles.dat`
 (`sprite_files`; `skidmarks::texture` already was), `Textures/splashalpha.tga` (particles), `Maps/Tracks.ini` and
 the `Maps/PS_*.ini` entries (`particle_file`, `btb_particles`, `in_maps`).
 Still direct, deliberately: a stage's own files from its `Maps` folder (stage content, not fallback), the RBRHUD gauge
@@ -67,8 +67,8 @@ Physics/base config (boot, 17 lines):
 `Misc/ai/ai.ini` + `aidrv.ini` (championship AI field, `season/ai/mod.rs:27`); `Root/PC_InputFilter.ini` (filter
 built-ins, `live/start.rs:284`).
 
-Map 41 stage template: BTB prepare copies `Maps/track-41_M.fnc` + `.ini` (`rbr-btb/src/stage.rs:25-28,61-63`, via
-`in_dir`, untraced); the prepared `track-N_M.*` are generated. The sky map's flip scripts come from the patch's
+Map 41 stage template: BTB prepare copies the embedded `Maps/track-41_M.fnc` + `.ini`
+(`rbr-btb/src/stage.rs`, no `Data` lookup); the prepared `track-N_M.*` are generated. The sky map's flip scripts come from the patch's
 `Scripts.rbz` → `Scripts/montblanc/load_car_flip1..5.lua` (`handles.rs:166-184`); the spectator models they name
 (`SGS/mo_spectator_00..03.sgs`, `handles.rs:146-153`).
 
@@ -126,9 +126,9 @@ game-root check (`ngp_dll.rs:41`); BTB archives via untraced helpers (`scene.rs:
 ## Disc-less run (phase 3b)
 
 The embedded base replaces scratch `RERBR_BASE`: the same scratch folder as 3a but with no retail files at all
-(except the `fnc` asset, below) and no `RERBR_BASE`. Embedded-only files are never read from disc. Verified: pad
-and BTB `prepare` fail only at `Maps\track-41_M.fnc: not found` (the `.ini` always comes from the embedded minimal
-file); with only that retail `fnc` symlinked in, Bareyo and Akina boot and drive 60k steps with the autopilot
+and no `RERBR_BASE`. Embedded-only files are never read from disc. Verified: pad and BTB `prepare` succeed
+disc-less (both the `.fnc` and the `.ini` come from the embedded base); Bareyo and Akina boot and drive 60k steps
+with the autopilot
 (reference times present, fence posts 24), the viewer draws the dry and wet/heavy screenshots (`--at 10`, chase),
 and `rbr_season::ai::load_ai` loads the embedded tables with no arguments (5 mistake rows, 36 tracks; 14 drivers,
 7 teams, 8 cars). No CLI path loads a full championship disc-less (the season examples need retail `Maps`; the
@@ -203,12 +203,11 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
   (no `Data` lookup, no missing path); a BTB stage's wind is map 41's.
 - `Misc/times.ini` (**table**, embedded-only complete): `times::read_data` parses it with no `Data` lookup, so
   reference times exist disc-less (the 3a missing-file tolerance is gone).
-- `Maps/track-41_M.fnc` (**asset**: fence geometry) + `.ini` (**table**: stage settings)
-  (`rbr-btb/src/stage.rs:28,61-63`): the `fnc` holds 2 fence groups (24 posts), drawn and physical on a BTB stage as
-  under RSF (user decision 2026-11-04), so it stays install-first and `prepare` still needs the retail file
-  (`Maps\track-41_M.fnc: not found` disc-less); the `.ini` is never read for a BTB stage, so `prepare` always uses
-  the minimal authored file (`base/Maps/track-41_M.ini`: `NumTextures=0`; the generator fails when retail stops
-  holding 34 `Texture` entries).
+- `Maps/track-41_M.fnc` (**table**, embedded-only complete) + `.ini` (**table**: stage settings)
+  (`rbr-btb/src/stage.rs`): the `fnc` holds 2 fence groups (24 posts), drawn and physical on a BTB stage as
+  under RSF (user decision 2026-11-04); `prepare` copies the embedded bytes with no `Data` lookup. The `.ini` is
+  never read for a BTB stage, so `prepare` always uses the minimal authored file (`base/Maps/track-41_M.ini`:
+  `NumTextures=0`; the generator fails when retail stops holding 34 `Texture` entries).
 - `Maps/TrackSettings.ini` (**table**, embedded-only complete): `Atmosphere::load` reads the stage folder's own
   file, else the embedded sections (no `Maps` read). Interim: phase 6e replaces them with a physical sky.
 - `Misc/ai/ai.ini` + `aidrv.ini` (**table**, embedded-only complete): `rbr_season::ai::load_ai` parses them with
@@ -216,8 +215,7 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
 - `Strings/bstrings.eng` (**table**; install-first whole): `rbr_formats::strings::english` reads the retail
   archive, else the embedded copy; the menus and panels read it through `Option`, unchanged.
 
-Still missing for a full disc-less drive: the `fnc` asset (a BTB `prepare` still needs retail
-`Maps/track-41_M.fnc`); the launcher's disc-less mode (phase 5); a `rbr-sound --stage` BTB path that passes
+Still missing for a full disc-less drive: the launcher's disc-less mode (phase 7); a `rbr-sound --stage` BTB path that passes
 `--btb`/`--surface` (it currently treats an override stage number as retail, so BTB sound renders only via pad stages);
 fewer than one line per missing flip script (the skip logs once per script, five lines at boot with the patch's scripts).
 The Add flow still resolves the install's `TrackSettings.ini` (import-time, byte-identical to embedded).

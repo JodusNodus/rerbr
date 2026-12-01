@@ -16,9 +16,12 @@ written. Two layers, by who may change the file (notes/standalone.md):
   (the `[Car05]` section alone: what the boot needs so a pack car in slot 5
   boots; the pack's entry replaces the slot's) and `Strings/bstrings.eng`
   (whole; what `strings` reads). RSF modifies both, so they stay install-first.
+- Embedded-only BTB template: `Maps/track-41_M.fnc` (whole; a BTB `prepare`
+  copies it). It hashes identical between the vanilla retail and the RSF
+  installs, like the other embedded-only files.
 
 `base/Maps/track-41_M.ini` is ours (hand-written, not generated): a prepared BTB
-stage's `.ini` is never read. `Maps/track-41_M.fnc` is not handled here.
+stage's `.ini` is never read.
 
 Run from the repo root:
 
@@ -122,6 +125,8 @@ def main():
         return f"[Car05]\r\n{body}".encode("ascii")
 
     OUT.update(got)
+    with open(os.path.join(args.data, "Maps", "track-41_M.fnc"), "rb") as f:
+        OUT["Maps/track-41_M.fnc"] = f.read()
     with open(os.path.join(args.data, "Cars", "Cars.ini"), "rb") as f:
         OUT["Cars/Cars.ini"] = car05(f.read())
 
@@ -135,6 +140,11 @@ def main():
                 print(f"{member}: no copy in RBR_RSF, skipping the comparison")
             elif rsf[member] != got[member]:
                 sys.exit(f"{member}: RBR_RSF differs from RBR_DATA (embedded-only files must be identical)")
+        rsf_fnc = os.path.join(args.rsf, "Maps", "track-41_M.fnc")
+        if not os.path.exists(rsf_fnc):
+            print("Maps/track-41_M.fnc: no copy in RBR_RSF, skipping the comparison")
+        elif open(rsf_fnc, "rb").read() != OUT["Maps/track-41_M.fnc"]:
+            sys.exit("Maps/track-41_M.fnc: RBR_RSF differs from RBR_DATA (embedded-only files must be identical)")
 
     failed = False
     for rel, want in OUT.items():
