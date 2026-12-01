@@ -245,6 +245,11 @@ impl Renderer {
         self.enhance
     }
 
+    /// The device and queue for headless compositing (the editor's UI shot over a `shot` frame).
+    pub fn gpu_pair(&self) -> (&wgpu::Device, &wgpu::Queue) {
+        (&self.device, &self.queue)
+    }
+
     /// The windscreen's drops of the next frames (the pass is made on the first call).
     pub fn set_glass(&mut self, drops: &[glass::gpu::Drop], wipers: glass::gpu::Wipers) {
         let pass = self.glass.get_or_insert_with(|| {
