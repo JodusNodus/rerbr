@@ -546,6 +546,8 @@ struct Form {
     codriver_mods: Option<command::CodriverMods>,
     /// The locally owned voice pack (`codriver_packs::VOICES_DIR`), or the game folder's plugin when unset.
     codriver_pack: Option<String>,
+    /// The built-in co-driver pack is installed (set at load, saved with the settings).
+    builtin_pack: bool,
     /// The note files of every notes source (the owned packs, then the game folder's MyPacenotes), re-read by
     /// `rescan_codrivers`: the stage's notes are picked among them.
     note_sources: Vec<codriver_packs::NoteSource>,

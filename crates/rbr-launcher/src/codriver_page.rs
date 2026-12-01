@@ -567,6 +567,16 @@ impl Form {
             self.codriver_status = crate::codriver_packs::remove_notes(&self.here(), &pack).err().map(Err);
             self.rescan_codrivers();
         }
+        if !self.owned_voices.iter().any(|p| p.name == crate::codriver_packs::BUILTIN_PACK) {
+            ui.add_space(4.0);
+            if kit::link(ui, "Add the built-in co-driver")
+                .on_hover_text("SentientMattress's English calls (CC BY 4.0), shipped with the launcher")
+                .clicked()
+            {
+                self.codriver_status = crate::codriver_packs::builtin::install(&self.here()).err().map(Err);
+                self.rescan_codrivers();
+            }
+        }
         ui.add_space(8.0);
         if kit::link(ui, "Get more co-drivers…")
             .on_hover_text("Voices and pace notes, on Library > Co-drivers")

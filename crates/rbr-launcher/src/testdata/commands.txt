@@ -29,9 +29,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 10O_N_hazy_partcloud
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -258,9 +258,9 @@ sequential
 --grind-sound
 <rsf>/Plugins/RBRControls/Shifter_Error.wav.sample
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -365,9 +365,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 33N_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -478,9 +478,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -597,9 +597,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 129M_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -712,9 +712,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -828,9 +828,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -947,9 +947,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1063,9 +1063,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1179,9 +1179,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1293,9 +1293,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1409,9 +1409,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1528,9 +1528,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1647,9 +1647,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1766,9 +1766,9 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --sky
 54E_crisp_clear
 --codriver-mod
-<rsf>/Plugins/Pacenote
+<here>/codrivers/Built-in
 --codriver-voice
-Janne Laahanen EnNu A
+sentient-mattress
 --codriver-style
 Rbr.ini
 --codriver-ranges

@@ -43,6 +43,9 @@ use crate::Form;
 /// The folders in the player's folder with the owned packs.
 pub const VOICES_DIR: &str = "codrivers";
 pub const NOTES_DIR: &str = "notes";
+/// The built-in co-driver pack's reserved name in `codriver_pack` and the pack lists: SentientMattress's CC BY
+/// pack, installed like a downloaded pack on first run ([`builtin`]).
+pub const BUILTIN_PACK: &str = "Built-in";
 /// The archive suffixes taken as downloads.
 pub(crate) const ZIP: &str = ".zip";
 pub(crate) const SEVEN_Z: &str = ".7z";
@@ -52,6 +55,7 @@ type Fail = String;
 /// What the notes summary follows besides the map and the scanned packs: the co-driver switch and the voice.
 pub type NotesInputs = (bool, Option<String>);
 
+pub mod builtin;
 pub mod catalog;
 pub mod choices;
 mod import;
@@ -170,9 +174,10 @@ impl Form {
         (self.codriver, self.codriver_voice.clone())
     }
 
-    /// The active co-driver plugin: the chosen local pack's folder, else the RSF install's. None uses the
-    /// original 1.02 voice. A chosen pack listed as not ready, or failing validation, is refused: the
-    /// viewer never gets a pack that cannot speak.
+    /// The active co-driver plugin: the chosen local pack's folder (the built-in pack's, once it is
+    /// installed and chosen), else the RSF install's. None uses the original 1.02 voice. A chosen pack
+    /// listed as not ready, or failing validation, is refused: the viewer never gets a pack that cannot
+    /// speak.
     pub fn active_mods(&self) -> Option<crate::command::CodriverMods> {
         if let Some(pack) = self.codriver_pack.as_deref() {
             let listed = self.owned_voices.iter().find(|p| p.name == pack).is_some_and(|p| p.problem.is_none());
