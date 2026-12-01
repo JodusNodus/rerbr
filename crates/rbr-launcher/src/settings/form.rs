@@ -173,13 +173,16 @@ impl Form {
                 WeatherChoice::Row(section) => (Preset::Random, Some(section)),
             };
         // With an empty catalog (no-install with no content yet) there is no map: Good with no row.
-        let map_number = catalog.maps.get(map).map(|m| m.number).unwrap_or(0);
-        if catalog.maps.get(map).is_none() {
-            (preset, weather_row) = (Preset::Good, None);
-        } else if weather_row
-            .as_deref()
-            .is_some_and(|s| catalog::row_by_section(&catalog.maps[map].season(&season), map_number, s).is_none())
-        {
+        let map_entry = catalog.maps.get(map);
+        let map_number = map_entry.map(|m| m.number).unwrap_or(0);
+        let row_missing = match (map_entry, &weather_row) {
+            (None, _) => true,
+            (Some(entry), Some(section)) => {
+                catalog::row_by_section(&entry.season(&season), map_number, section).is_none()
+            }
+            _ => false,
+        };
+        if row_missing {
             (preset, weather_row) = (Preset::Good, None);
         }
         let options = RaceOptions {
