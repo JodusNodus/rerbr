@@ -47,7 +47,7 @@ mod parts;
 mod shading;
 mod wheels;
 
-use files::{folder, read_bytes, read_ini, read_text, resolve, shader_file, Textures};
+use files::{folder, read_bytes, read_ini, read_text, resolve, Textures};
 use meshes::{build_meshes, crack_overlays, in_draw_order};
 pub(crate) use parts::wheel_of;
 use parts::{brake_disc_of, detach_part, ghost_part_for, hinge_side, interior_part_for, part_for};
@@ -86,33 +86,11 @@ const BAKED_CREW: &str = "i_drivers";
 /// its surface; only tarmac is drawn, as the surface choice is not traced.
 const SURFACE_PARTS: [&str; 2] = ["_wheel_", "sparewheel"];
 const SURFACE: &str = "tarmac";
-/// The 1.02 shader pair of each car class, as the game's id tables load it (`ShaderManager.cpp`:
-/// `g_vsFogDescs`, `g_psFogDescs`, `g_psGeneralDescs`; `notes/formats.md` "Shaders and vertex layouts"): the class, the file stem
-/// and the folder under `VertexShaders` and `PixelShaders`. `CarColor` and `CarColorNoDirt` load the
-/// `CarTextureNoDirt` pair, and `CarLight` the `CarRim` pair. `CarIntGlass` is in `General`, which the 1.02
-/// patch does not replace.
-const SHADER_FILES: [(&str, &str, &str); 12] = [
-    ("CarColor", "CarTextureNoDirt", "Fog"),
-    ("CarColorNoDirt", "CarTextureNoDirt", "Fog"),
-    ("CarTextureNoDirt", "CarTextureNoDirt", "Fog"),
-    ("CarTexture", "CarTexture", "Fog"),
-    ("CarTire", "CarTexture", "Fog"),
-    ("CarPaint", "CarPaint1", "Fog"),
-    ("CarPaintInt", "CarPaintInternal", "Fog"),
-    ("CarPlastic", "CarPlastic", "Fog"),
-    ("CarRim", "CarRim", "Fog"),
-    ("CarLight", "CarRim", "Fog"),
-    ("CarGlass", "CarGlass", "Fog"),
-    ("CarIntGlass", "CarGlassInternal", "General"),
-];
 /// The crack texture's name in reports, and the class whose shaders draw it (`CHH_Car::InitDamage`, HH 0x10017f50:
 /// VS 0x2e and PS 0x11, `CarTextureNoDirt`). The texture is ours ([`crate::crack_decal`]), in place of the game's
 /// `Textures\WS_Broken.dds`.
 const CRACK_TEXTURE: &str = "crack decal (ours, in place of Textures\\WS_Broken.dds)";
 const CRACK_SHADER: &str = "CarTextureNoDirt";
-/// The version token at the start of a shader: `vs_1_1` and `ps_1_1`, little-endian.
-const VERTEX_SHADER_1_1: u32 = 0xfffe_0101;
-const PIXEL_SHADER_1_1: u32 = 0xffff_0101;
 
 /// Why a model mesh is not drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,8 +153,6 @@ pub enum Error {
     UnknownCar(String),
     /// A file the car's entries name is not in the install or the patch.
     Missing(String),
-    /// A shader file that is not `vs_1_1` or `ps_1_1` bytecode.
-    NotShader(PathBuf),
     Ini {
         path: PathBuf,
         line: usize,
@@ -192,9 +168,6 @@ impl Display for Error {
             Error::Cars(e) => write!(f, "{e}"),
             Error::UnknownCar(name) => write!(f, "no car named {name} in Cars.ini"),
             Error::Missing(path) => write!(f, "{path}: not in the install or the patch"),
-            Error::NotShader(path) => {
-                write!(f, "{}: not vs_1_1 or ps_1_1 bytecode", path.display())
-            }
             Error::Ini { path, line, message } => write!(f, "{}:{line}: {message}", path.display()),
             Error::Sgc(e) => write!(f, "model: {e}"),
         }
@@ -224,15 +197,6 @@ pub struct CarReport {
     pub base_only_shaders: BTreeSet<String>,
     /// Shader classes of drawn faces that the car's shader settings do not define.
     pub unknown_shaders: BTreeSet<String>,
-    /// The 1.02 shader files of each drawn class in [`SHADER_FILES`], read through the data overlay.
-    pub shader_files: BTreeMap<String, ShaderFiles>,
-}
-
-/// The vertex and pixel shader files of a car class.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ShaderFiles {
-    pub vertex: PathBuf,
-    pub pixel: PathBuf,
 }
 
 /// A car's meshes in stage space, and its textures. The textures are in [`TextureSet::Car`], so they
@@ -518,17 +482,6 @@ fn load_set(
     }
     light_lenses(&mut groups, &ranks, &lamp_points, placement);
     let (meshes, damage) = in_draw_order(groups).into_iter().unzip();
-
-    for class in &report.base_only_shaders {
-        let Some((_, stem, set)) = SHADER_FILES.iter().find(|(c, _, _)| *c == class) else {
-            continue;
-        };
-        let files = ShaderFiles {
-            vertex: shader_file(data, &format!("VertexShaders\\{set}\\{stem}.vso"), VERTEX_SHADER_1_1)?,
-            pixel: shader_file(data, &format!("PixelShaders\\{set}\\{stem}.pso"), PIXEL_SHADER_1_1)?,
-        };
-        report.shader_files.insert(class.clone(), files);
-    }
 
     Ok(Car { name: name.to_owned(), meshes, damage, lamp_points, textures: textures.finish(&mut report), report })
 }

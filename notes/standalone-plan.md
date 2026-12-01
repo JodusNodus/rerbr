@@ -24,7 +24,7 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | --- | --- | --- |
 | 1 | Audit: `RBR_DATA_TRACE`, inventory, bypass list | done |
 | 2 | Base layer: `base/`, `Data::member`, bypasses routed, packaging | done |
-| 3a | Disc-less run: optional files skipped when absent, shader-file check removed, `prime.lsp` table, field-level list of what remains | running (`standalone/discless-boot`) |
+| 3a | Disc-less run: optional files skipped when absent, shader-file check removed, `prime.lsp` table, field-level list of what remains | done |
 | 3b | Generated tables: `Cars.ini`, `nice_w`/`bad_w.ini`, `track_w.ini`, `times.ini`, `track-41_M.fnc`/`.ini`, `ai.ini`/`aidrv.ini`, `bstrings.eng`; `TrackSettings.ini` map 41 sky and `PS_*`/`particletextures.ini` only until 6b/6e retire them | next |
 | 4a | Engine sound synthesised from each car's data (cylinders, revs, turbo; `rbr-engine`): research and an offline prototype on 2-3 cars, compared by ear and spectrum with their FMOD banks, then the live mixer. Fixes the 37 RSF cars without a bank (14 installed here) | planned |
 | 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | planned |
@@ -37,7 +37,7 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | 6d | Wind field (base wind, noise, local vortices) and terrain following for dust | planned |
 | 6e | Physical sky and lighting from time of day, the stage's location and the weather's cover, fog and rain, in place of the per-map `TrackSettings.ini` sky sections | planned |
 | 6f | Small: pace-note symbols as vector icons, the car's blob shadow dropped, fence textures made in code | planned |
-| 6g | Disc-less without spectators, flip marshals or the rescue helicopter (no models of our own) | with 3a |
+| 6g | Disc-less without spectators, flip marshals or the rescue helicopter (no models of our own) | done (3a) |
 | 7 | Launcher disc-less mode (the player folder as the game folder, NGP only) and a full disc-less drive in CI | planned |
 
 Order: 3a, then 3b and 5a side by side; 4a's research alongside; 6a to 6d in sequence, 6e after 6a.

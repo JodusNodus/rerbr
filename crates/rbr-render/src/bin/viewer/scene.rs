@@ -902,9 +902,6 @@ fn report_car(report: &CarReport) {
     for (name, reason) in &report.skipped {
         eprintln!("skipped {name}: {reason}");
     }
-    for (class, files) in &report.shader_files {
-        eprintln!("shader {class}: {} {}", files.vertex.display(), files.pixel.display());
-    }
     for request in &report.missing_textures {
         eprintln!("missing texture: {request}");
     }

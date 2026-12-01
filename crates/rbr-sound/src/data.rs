@@ -415,10 +415,84 @@ pub(crate) fn amps(data: &Data) -> Result<Amps, String> {
 
 impl CarBank {
     /// Car `car`'s (the `Cars.ini` index, 0-7) sounds from `Root/audio.dat` and the amps ([`amps`]).
+    /// Without `audio.dat` (a disc-less setup) the retail voices are silent: the bank holds our embedded
+    /// sounds (splashes, grass, thuds, scrape, skid, glass) with the FMOD bank playing the engine, and the
+    /// co-driver stays silent.
     pub fn load(data: &Data, car: u32) -> Result<CarBank, String> {
-        let path = data.audio_dat().ok_or("no Root/audio.dat")?;
+        let Some(path) = data.audio_dat() else {
+            eprintln!("sound: no Root/audio.dat: retail voices silent, FMOD and embedded sounds still play");
+            return Self::without_audio_dat(data);
+        };
         let dat = AudioDat::open(&path)?;
         CarBank::from_dat(&dat, car, amps(data)?, rbr_formats::ngp::load(data)?.road_surfaces.clone())
+    }
+
+    /// A silent retail bank with our embedded sounds (see [`load`]).
+    fn without_audio_dat(data: &Data) -> Result<CarBank, String> {
+        let road_surfaces = rbr_formats::ngp::load(data).map(|n| n.road_surfaces.clone()).unwrap_or_default();
+        let silent = Wave::default();
+        let embedded = |bytes: &[u8]| Wave::decode(bytes);
+        let all = |files: &[&[u8]]| files.iter().map(|b| Wave::decode(b)).collect::<Result<Vec<_>, _>>();
+        Ok(CarBank {
+            road_surfaces,
+            engine: Arc::new(eng::Engine {
+                version: 0x100,
+                banks: Vec::new(),
+                table_a: Vec::new(),
+                table_b: Vec::new(),
+            }),
+            transmission: silent.clone(),
+            turbo: silent.clone(),
+            blow_off: silent.clone(),
+            gear_changes: Vec::new(),
+            surfaces: [
+                [silent.clone(), silent.clone()],
+                [silent.clone(), embedded(SKID_TARMAC)?],
+                [silent.clone(), silent.clone()],
+            ],
+            offroad: Vec::new(),
+            rumble: silent.clone(),
+            wetness: silent.clone(),
+            splashes: all(&SPLASHES)?,
+            wet_road: embedded(WET_ROAD)?,
+            grass: embedded(GRASS)?,
+            brush: embedded(BRUSH)?,
+            branches: all(&BRANCHES)?,
+            scrape: embedded(SCRAPE)?,
+            grus: Vec::new(),
+            squeaks: Vec::new(),
+            bottomings: all(&THUDS)?,
+            drive_shafts: Vec::new(),
+            exhaust_pops: Vec::new(),
+            pops: Vec::new(),
+            bangs: Vec::new(),
+            fire: silent.clone(),
+            ignition: silent.clone(),
+            dog_rings: Vec::new(),
+            cooler: silent.clone(),
+            wiper: [silent.clone(), silent.clone(), silent.clone()],
+            glass: GlassBank::embedded()?,
+            ranged: Vec::new(),
+            screams: Vec::new(),
+            go: silent.clone(),
+            codriver: CoDriverBank::default(),
+            wind: silent.clone(),
+            birds: Vec::new(),
+            siren: silent.clone(),
+            helicopter: silent.clone(),
+            bird_hit: silent.clone(),
+            car: CarSound {
+                engine: "silent".to_owned(),
+                inside_cut_frequency: 300.0,
+                low_shelf_amp: 1.0,
+                low_shelf_frequency: 300.0,
+            },
+            gains: Gains::default(),
+            world_gains: WorldGains::default(),
+            scripted_gains: ScriptedGains::default(),
+            effect_gains: EffectGains::default(),
+            distances: Distances { exhaust: (40.0, 100.0), ranged: (3.0, 50.0), exhaust_pop: (20.0, 50.0) },
+        })
     }
 
     pub fn from_dat(dat: &AudioDat, car: u32, a: Amps, road_surfaces: Vec<u32>) -> Result<CarBank, String> {

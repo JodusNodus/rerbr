@@ -133,28 +133,32 @@ pub fn objects_before_car(data: &Data, mem: &Mem, map: u32) -> Result<u32, Strin
         else {
             continue;
         };
-        objects += flip_objects(data, &text).map_err(|e| format!("{file} ({folder}): {e}"))?;
+        match flip_objects(data, &text).map_err(|e| format!("{file} ({folder}): {e}"))? {
+            Some(count) => objects += count,
+            None => eprintln!("flip spectators skipped: {file} ({folder}): a spectator model is not installed"),
+        }
     }
     Ok(objects)
 }
 
 /// A flip script's objects: its clips (`AddAnimationToCharacter` calls) times its spectator model's objects. The
-/// model is one of its `LoadCharacter` calls by `LuaRandom`, so they must all count the same.
-fn flip_objects(data: &Data, script: &str) -> Result<u32, String> {
+/// model is one of its `LoadCharacter` calls by `LuaRandom`, so they must all count the same. `None` when a model is
+/// not installed (a disc-less setup): no flip spectators.
+fn flip_objects(data: &Data, script: &str) -> Result<Option<u32>, String> {
     let code = script.lines().map(|line| line.split("--").next().unwrap_or_default());
     let (mut models, mut clips) = (Vec::new(), 0);
     for line in code {
         if line.contains("app:LoadCharacter(") {
             let model = line.split('"').nth(1).ok_or(format!("no model in {line:?}"))?;
-            let bytes = std::fs::read(data.resolve(model).ok_or(format!("{model}: not found"))?)
-                .map_err(|e| format!("{model}: {e}"))?;
+            let Some(path) = data.resolve(model) else { return Ok(None) };
+            let bytes = std::fs::read(path).map_err(|e| format!("{model}: {e}"))?;
             let table = sgs::node_table(&bytes).map_err(|e| format!("{model}: {e}"))?;
             models.push(anim_objects(&table)?.0);
         }
         clips += line.matches("app:AddAnimationToCharacter(").count() as u32;
     }
     match models.split_first() {
-        Some((&first, rest)) if rest.iter().all(|&n| n == first) => Ok(clips * first),
+        Some((&first, rest)) if rest.iter().all(|&n| n == first) => Ok(Some(clips * first)),
         Some(_) => Err("its spectator models count different objects".into()),
         None => Err("no spectator model".into()),
     }
