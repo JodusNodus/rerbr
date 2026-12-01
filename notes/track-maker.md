@@ -577,6 +577,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Lane hedges: a hedge row within `LANE_REACH` 8 m of the paved edge turns wild from 1.2 m (leaf-off LiDAR undershoots lane hedges), keeps a 1.8-3.2 m
   body (1.6 x LiDAR) under small crowns every 6-11 m. Drawn only (collision and driveline identical, +0.1 % triangles). Masses the LiDAR does not hold at all
   (3400 right, 6600 left) need `overgrown` stage entries, not a rule.
+  Checked over the whole stage (all classes 1-12 m, 2-25 m out, 25 m stations): where the cloud holds a tall mass the build draws about as much (cloud cell cover 0.28,
+  drawn 0.34; 27 of 470 stations lack more than half); class 1 tall returns are the villages' houses (all inside OSM footprints), not vegetation. The missing masses
+  (3540-3650, 6640-6810 and 13010-13110 right) are not in the 2021-22 cloud: stage `hedges` entries (`bake/edits/pass5.json`), and the edge broadleaves at 9020-9030
+  right (conifer wall in the video, conifers behind in the data) are `tree_edits` to conifer.
 ## Structures
 
 - Buildings (`--buildings`): OSM ways and single-outer relations within `--building-reach` (cached
