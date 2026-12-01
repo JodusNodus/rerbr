@@ -26,10 +26,8 @@
 //! the tyres' wet grip is `CTyre::CScratch::BlendTable` (0x534e70) on the contact surfaces' `WaterFactor`, so the
 //! weather reaches it only through the `.mat` table's surfaces.
 
-use std::io::Read;
-
 use rbr_formats::data::Data;
-use rbr_formats::{exe_data, rbz};
+use rbr_formats::exe_data;
 
 pub use crate::crt::CrtRand;
 
@@ -143,14 +141,8 @@ impl Season {
     /// The 1.02 exe's table (`exe_data`) and `Root/misc.rbz`'s lists.
     pub fn load(data: &Data) -> Result<Season, String> {
         let table = exe_data::bytes(SEASON_TABLE, SEASON_ROWS * ROW_BYTES).ok_or("no season table")?;
-        let misc = data.resolve("Root/misc.rbz").ok_or("Root/misc.rbz: not found")?;
-        let mut zip = rbz::open(&misc).map_err(|e| format!("misc.rbz: {e}"))?;
-        let mut text = |name: &str| -> Result<String, String> {
-            let mut bytes = Vec::new();
-            rbz::by_name_in(&misc, &mut zip, name)
-                .map_err(|e| format!("misc.rbz/{name}: {e}"))?
-                .read_to_end(&mut bytes)
-                .map_err(|e| format!("misc.rbz/{name}: {e}"))?;
+        let text = |name: &str| -> Result<String, String> {
+            let bytes = data.member("Root/misc.rbz", name).ok_or(format!("misc.rbz/{name}: not found"))?;
             Ok(String::from_utf8_lossy(&bytes).into_owned())
         };
         let (nice, bad) = (text("Misc/nice_w.ini")?, text("Misc/bad_w.ini")?);

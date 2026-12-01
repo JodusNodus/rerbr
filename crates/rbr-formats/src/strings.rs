@@ -41,16 +41,12 @@ pub fn parse(b: &[u8]) -> Result<Strings, String> {
     Ok(Strings(out))
 }
 
-/// The English table (`Strings/bstrings.eng`) from `Root/strings.rbz`.
+/// The English table (`Strings/bstrings.eng`) from `Root/strings.rbz` (else the base's loose file at its member
+/// path).
 pub fn english(data: &crate::data::Data) -> Result<Strings, String> {
-    let archive = data.resolve("Root/strings.rbz").ok_or("Root/strings.rbz: not found")?;
-    let mut zip = crate::rbz::open(&archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(
-        &mut crate::rbz::by_name_in(&archive, &mut zip, "Strings/bstrings.eng").map_err(|e| e.to_string())?,
-        &mut bytes,
-    )
-    .map_err(|e| e.to_string())?;
+    let bytes = data
+        .member("Root/strings.rbz", "Strings/bstrings.eng")
+        .ok_or("Root/strings.rbz: no Strings/bstrings.eng".to_owned())?;
     parse(&bytes)
 }
 

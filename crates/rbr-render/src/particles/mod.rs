@@ -28,13 +28,12 @@ pub mod weather;
 pub mod wheel_spray;
 
 use std::collections::{HashMap, VecDeque};
-use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
-use rbr_formats::{col, dat, ini, mat, pss, rbz, rsf, stage_files};
+use rbr_formats::{col, dat, ini, mat, pss, rsf, stage_files};
 use rbr_recording::particles::{self as records, CarDamage, Event, TyreParticles};
 
 use crate::dirt::{self, Spray, Thrown};
@@ -212,7 +211,7 @@ impl Particles {
         ground: Option<Arc<Ground>>,
     ) -> Result<Option<Particles>, String> {
         let maps = data.install().join("Maps");
-        let Some(path) = particle_file(data, &maps, stage)? else { return Ok(None) };
+        let Some(path) = particle_file(data, stage)? else { return Ok(None) };
         let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let file = pss::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut sim = Simulation::new(&file, 0x5eed_0001);
@@ -613,7 +612,7 @@ impl Drawn {
             }
             let mut sprites = gpu::Sprites::decode(&sprite_files(data, &particles.sprites)?);
             let splash = sprite_files(data, &["splashcolor.dds".to_owned()])?.pop().flatten();
-            let alpha = std::fs::read(data.install().join("Textures").join("splashalpha.tga")).ok();
+            let alpha = data.resolve("Textures\\splashalpha.tga").and_then(|path| std::fs::read(path).ok());
             if let (Some(colour), Some(alpha)) = (splash, alpha) {
                 sprites.add(wave::SPRITE, &colour, &alpha);
             }
@@ -707,59 +706,55 @@ fn wheel_of_payload(p: &TyreParticles) -> Wheel {
     }
 }
 
-/// The stage's particle file: `Tracks.ini` `[MapNN] Particles`, always the full file (ours, the highest quality: the
-/// game takes `_LOW` with `ParticleQuality = low`, and for every map from 0x48 but 0x4a, 0x4f and 0x50 at any quality;
-/// `CPC_TrackState`, `RBR_E09_TrackHead.cpp:436`). The name is matched without case.
-fn particle_file(data: &Data, maps: &Path, stage: &str) -> Result<Option<std::path::PathBuf>, String> {
+/// The stage's particle file: `Tracks.ini` `[MapNN] Particles` (else the base's), always the full file (ours, the
+/// highest quality: the game takes `_LOW` with `ParticleQuality = low`, and for every map from 0x48 but 0x4a, 0x4f
+/// and 0x50 at any quality; `CPC_TrackState`, `RBR_E09_TrackHead.cpp:436`). The name is matched without case.
+fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>, String> {
     // A stage folder's `Tracks<id>.ini` (RallySimFans): the full file (ours: the exe's map-number rule is retail's). A BTB
     // stage's own choice ([`btb_particles`]), else its sky map's entry.
     if let Some(folder) = stage_files::folder(stage) {
         match rbr_btb::stage::source(folder) {
             None => return Ok(rsf::open(folder)?.particle_file(data, false)),
             Some(btb) => {
-                if let Some(path) = btb_particles(maps, &btb)? {
+                if let Some(path) = btb_particles(data, &btb)? {
                     return Ok(Some(path));
                 }
             }
         }
     }
     let Some(number) = sky_map(stage) else { return Ok(None) };
-    let text = std::fs::read(maps.join("Tracks.ini")).map_err(|e| format!("Tracks.ini: {e}"))?;
+    let path = data.resolve("Maps\\Tracks.ini").ok_or("Tracks.ini: not found".to_owned())?;
+    let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let sections = ini::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("Tracks.ini: {e}"))?;
     let Some(value) = sections.iter().find(|s| s.name == format!("Map{number}")).and_then(|s| s.get("Particles"))
     else {
         return Ok(None);
     };
-    in_maps(maps, value)
+    in_maps(data, value)
 }
 
 /// A BTB stage's particle file (ours; `notes/btb.md` "Particles"): its `track.ini` `particles=`, else on gravel the
 /// British one (`PS_British`) and on snow RallySimFans's `PS_BTBSnow`; `None` for the sky map's (41, Mont Blanc's), which throws
 /// tarmac's and grass's but nothing on gravel. RallySimFans's `PS_BTBTarmac` does not read: 112 material aliases
 /// declared, 116 listed.
-fn btb_particles(maps: &Path, btb: &Path) -> Result<Option<std::path::PathBuf>, String> {
+fn btb_particles(data: &Data, btb: &Path) -> Result<Option<std::path::PathBuf>, String> {
     let Ok(track) = rbr_btb::track::Track::open(btb) else { return Ok(None) };
     let own = track.info.entries.iter().find(|(k, _)| k.eq_ignore_ascii_case("particles")).map(|(_, v)| v.as_str());
-    if let Some(path) = own.map(|own| in_maps(maps, own)).transpose()?.flatten() {
+    if let Some(path) = own.map(|own| in_maps(data, own)).transpose()?.flatten() {
         return Ok(Some(path));
     }
     match track.info.physics() {
         Some(rbr_btb::track::Physics::Tarmac) => Ok(None),
-        Some(rbr_btb::track::Physics::Snow) => in_maps(maps, "PS_BTBSnow"),
-        _ => in_maps(maps, "PS_British"),
+        Some(rbr_btb::track::Physics::Snow) => in_maps(data, "PS_BTBSnow"),
+        _ => in_maps(data, "PS_British"),
     }
 }
 
 /// The `Maps` file a `Particles` value names (`"Maps\\ps_montblanc"`, quotes and folder dropped), `.ini` added,
-/// matched without case.
-fn in_maps(maps: &Path, value: &str) -> Result<Option<std::path::PathBuf>, String> {
-    let stem = value.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-    let wanted = format!("{stem}.ini");
-    let entries = std::fs::read_dir(maps).map_err(|e| format!("{}: {e}", maps.display()))?;
-    Ok(entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase() == wanted)))
+/// matched without case (else the base's).
+fn in_maps(data: &Data, value: &str) -> Result<Option<std::path::PathBuf>, String> {
+    let stem = value.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("");
+    Ok(data.resolve(&format!("Maps\\{stem}.ini")))
 }
 
 /// The stage's ground for playback: its `.col` and `.mat` for the selection's wear and weather.
@@ -824,22 +819,19 @@ fn car_point(data: &Data, car: &str, name: &str) -> Option<Vec3> {
     })
 }
 
-/// `Misc/particletextures.ini` (in `Root/misc.rbz`) as `particles.dat` entry names, by sprite id.
+/// `Misc/particletextures.ini` (in `Root/misc.rbz`, else the base's loose file) as `particles.dat` entry names,
+/// by sprite id.
 fn sprite_names(data: &Data) -> Result<Vec<String>, String> {
-    let path = data.resolve("Root/misc.rbz").ok_or("misc.rbz: not found")?;
-    let mut zip = rbz::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut text = String::new();
-    rbz::by_name_in(&path, &mut zip, "Misc/particletextures.ini")
-        .map_err(|e| format!("particletextures.ini: {e}"))?
-        .read_to_string(&mut text)
-        .map_err(|e| format!("particletextures.ini: {e}"))?;
+    let bytes = data.member("Root/misc.rbz", "Misc/particletextures.ini").ok_or("misc.rbz: not found")?;
+    let text = String::from_utf8_lossy(&bytes);
     let names = pss::parse_textures(&text).map_err(|e| format!("particletextures.ini: {e}"))?;
     Ok(names.iter().map(|n| pss::sprite_file(n)).collect())
 }
 
-/// The sprites of `names` from `Textures/particles.dat`: each name's DDS bytes, or `None` when missing.
+/// The sprites of `names` from `Textures/particles.dat` (else the base's): each name's DDS bytes, or `None`
+/// when missing.
 pub fn sprite_files(data: &Data, names: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
-    let path = data.install().join("Textures").join("particles.dat");
+    let path = data.resolve("Textures\\particles.dat").ok_or("no Textures\\particles.dat".to_owned())?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let entries = dat::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(names
@@ -895,7 +887,7 @@ mod tests {
 #[cfg(test)]
 mod btb_tests {
     use super::btb_particles;
-    use rbr_formats::pss;
+    use rbr_formats::{data::Data, pss};
 
     /// Every BTB folder of `RBR_RSF` but tarmac's takes a particle file that reads, and on gravel one whose spray
     /// handles its gravel (Mont Blanc's, map 41's, handles none: Kuohu threw no dust, 2026-11-03).
@@ -905,9 +897,9 @@ mod btb_tests {
             eprintln!("skipping: RBR_RSF not set");
             return;
         };
-        let maps = root.join("Maps");
+        let data = Data::new(&root, None);
         for track in rbr_btb::track::scan(&root).iter().flatten() {
-            let Some(path) = btb_particles(&maps, &track.folder).unwrap() else {
+            let Some(path) = btb_particles(&data, &track.folder).unwrap() else {
                 assert_eq!(track.info.physics(), Some(rbr_btb::track::Physics::Tarmac), "{}", track.name);
                 continue;
             };

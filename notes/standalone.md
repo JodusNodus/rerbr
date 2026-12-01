@@ -5,10 +5,43 @@ Goal: a player needs only ReRBR + their NGP 7.4.778 download + community car pac
 scenario still reads. No replacements, no resolve-order or physics changes.
 
 Method: `RBR_DATA_TRACE=FILE` (`rbr_formats::trace`): `Data::resolve` logs one line per distinct DOS path (layer:
-skin/patch/install/install-top/car-root/missing) and `rbz::by_name_in` one per distinct archive member (archive,
+skin/patch/install/install-top/car-root/base/missing) and `rbz::by_name_in` one per distinct archive member (archive,
 member, found/missing); unset it costs one environment lookup and changes nothing. Release runs below, `sort -u` per
 file. Bypass reads (`data.install().join(...)`, direct `cars::resolve`, index-based archive reads) are listed
 statically; the two that fired were confirmed by log lines.
+
+## Decisions (2026-12-01)
+
+- A disc-less setup has no rally school: the school stays available only with a retail install.
+- In a disc-less setup, the game folder is ReRBR's own player folder, the one that already holds added stages and
+  other content. Its layout is ours to define.
+
+## Standalone data layer (phase 2: plumbing, no replacement content)
+
+`base/` at the repository root holds only files we author, never game files; paths mirror the game's DOS paths and
+archive members are stored as loose files at their member path (e.g. `base/Misc/prime.lsp` for `misc.rbz` →
+`Misc/prime.lsp`). `scripts/package.sh` copies it into each platform's spot.
+
+Lookup order: `RERBR_BASE`, then beside the executable (macOS `../Resources/base`, Linux AppImage
+`../share/rerbr/base` under `usr/bin`, Windows/plain `base` beside the exe), then the repo's `base/` in development
+(`env!("CARGO_MANIFEST_DIR")`); computed once (`Data::locate_base`). `Data::resolve` answers from `base/` last, after
+the car root, traced as `base`; retail and patch always win, so nothing changes while an install is present.
+
+`Data::member(archive_dos_path, member)` reads a member from its resolved archive when it exists and holds it, else
+from the base's loose file at the member path; traced like `rbz::by_name_in`. Onto it moved: `misc.rbz` (`prime.lsp`
+via `boot::lsp_root`, `times.ini` via `times::read_data`, `nice_w`/`bad_w.ini`, `track_w.ini`, `particletextures.ini`,
+`ai.ini`/`aidrv.ini`), `strings.rbz` (`english`), `Scripts.rbz` (`handles.rs` flip scripts) and `ghosts.rbz`
+(`school_demo`). Left as they are: NGP's `physics.rbz` reads (`setup.rs`, `catalog.rs`, `install.rs`, `car_pace.rs`,
+`boot::lsp_root`'s physics branch), the stage texture archives (index-based reads), and `Scripts.rbz`'s bulk read in
+`characters/load.rs` (whole archive plus community overlay) and `LM_Driver.ini` in `characters/incar.rs` (index scan).
+
+Routed through `resolve` (so the base can supply them later): `Textures/fence.dat` (`fences`), `Textures/particles.dat`
+(`sprite_files`; `skidmarks::texture` already was), `Textures/splashalpha.tga` (particles), `Maps/Tracks.ini` and the
+`Maps/PS_*.ini` entries (`particle_file`, `btb_particles`, `in_maps`), `Maps/TrackSettings.ini` (Add flow
+`content/ui.rs:53`), and the map 41 template copy (`rbr_btb::stage::prepare` takes `&Data` now: `pad`, the launcher's
+`Btb::prepare`, `btb-writer`).
+Still direct, deliberately: a stage's own files from its `Maps` folder (stage content, not fallback), the RBRHUD gauge
+variant (player choice under the RSF root first, `dials`/`rbrhud`), and the NGP DLL (`RBR_NGP_DLL`/game root).
 
 ## Retail files the scenario reads (unique lines, `sort -u`)
 

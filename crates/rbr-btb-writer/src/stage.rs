@@ -29,11 +29,13 @@ pub fn check_cells(folder: &Path) -> Result<CellStats, String> {
 }
 
 /// Prepares the stage `folder` into `dir` for a probe or a drive, from `maps` or `$RBR_DATA/Maps`; the stage's name.
+/// The sky stage's retail files come from that `Maps` folder (else the base's).
 pub fn prepare(folder: &Path, dir: &Path, maps: Option<&Path>) -> Result<String, String> {
     let maps = maps.map(Path::to_owned).or_else(|| std::env::var_os("RBR_DATA").map(|p| Path::new(&p).join("Maps")));
     let maps = maps.ok_or("preparation needs --maps MAPS_DIR or RBR_DATA")?;
+    let data = rbr_formats::data::Data::new(maps.parent().map(Path::to_path_buf).unwrap_or_else(|| maps.clone()), None);
     let track = rbr_btb::track::Track::open(folder)?;
-    rbr_btb::stage::prepare(&track, 1_999_999, &maps, dir)
+    rbr_btb::stage::prepare(&track, 1_999_999, &data, dir)
 }
 
 /// Checks the corridor and LOD distances of an import: each between 1 and 5000 m.

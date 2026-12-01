@@ -2,10 +2,8 @@
 //! `CWeatherDaemon::M97e0` 0x4a97e0; rbr-recomp `notes/weather.md`, sections 4 and 6), and the wind's perturbation
 //! (`CWeatherDaemon::M9a20`). Physics frame, z up.
 
-use std::io::Read;
-
 use glam::Vec3;
-use rbr_formats::{data::Data, ini, rbz};
+use rbr_formats::{data::Data, ini};
 
 use super::sim::Rng;
 
@@ -72,18 +70,13 @@ impl TrackWeather {
         }
     }
 
-    /// The map's values from the install's `Root/misc.rbz`; the defaults when it cannot be read.
+    /// The map's values from the install's `Root/misc.rbz` (else the base's loose file); the defaults when neither
+    /// can be read.
     pub fn load(data: &Data, map: u32) -> TrackWeather {
-        let mut text = String::new();
-        let read = data.resolve("Root/misc.rbz").and_then(|path| {
-            let mut zip = rbz::open(&path).ok()?;
-            let mut file = rbz::by_name_in(&path, &mut zip, "Misc/track_w.ini").ok()?;
-            file.read_to_string(&mut text).ok()
-        });
-        if read.is_none() {
+        let Some(bytes) = data.member("Root/misc.rbz", "Misc/track_w.ini") else {
             return TrackWeather::default();
-        }
-        TrackWeather::parse(&text, map)
+        };
+        TrackWeather::parse(&String::from_utf8_lossy(&bytes), map)
     }
 }
 

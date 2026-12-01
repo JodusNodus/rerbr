@@ -240,7 +240,7 @@ fn run() -> Result<(), String> {
     // A pad stage (a positional `pad-<name>`, `rbr_btb::pad`) is prepared here and drawn as the BTB stage it is; the
     // physics program prepares the same name itself (`--stage pad-<name>` in the live command).
     if let Some(material) = args.stage.as_deref().and_then(rbr_btb::pad::material) {
-        let pad = rbr_btb::pad::prepare(material, &data.install().join("Maps")).map_err(|e| format!("pad: {e}"))?;
+        let pad = rbr_btb::pad::prepare(material, &data).map_err(|e| format!("pad: {e}"))?;
         args.stage = Some(pad.stage);
     }
     let mut fmod_bank = None;
