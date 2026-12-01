@@ -3,10 +3,10 @@
 //!
 //! When `RBR_DATA_TRACE` names a file, [`Data::resolve`](crate::data::Data::resolve) appends one line per distinct
 //! requested DOS path and [`by_name_in`](crate::rbz::by_name_in) one per distinct archive member lookup. Each line
-//! is tab-separated: `resolve`, the DOS path, which layer answered (`skin`, `patch`, `install`, `install-top` or
-//! `car-root`; `missing` when none did) and the resolved path (`-` when missing); or `member`, the archive path,
-//! the member name and `found` or `missing`. When the variable is unset, each hook is one environment lookup and no
-//! return value changes.
+//! is tab-separated: `resolve`, the DOS path, which layer answered (`skin`, `patch`, `install`, `install-top`,
+//! `car-root` or `base`; `missing` when none did) and the resolved path (`-` when missing); or `member`, the archive path,
+//! the member name and `found` or `missing` ([`Data::member`](crate::data::Data::member) traces its base fallback the
+//! same way). When the variable is unset, each hook is one environment lookup and no return value changes.
 
 use std::collections::HashSet;
 use std::path::Path;

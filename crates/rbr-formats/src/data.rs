@@ -8,6 +8,11 @@
 //! A car from outside the install (an RSF car, [`crate::rsf`]) takes one `Cars.ini` slot ([`Data::with_car`]): its
 //! entry replaces the slot's in [`Data::car_slots`], and `Cars\` paths the install lacks resolve under its root. A
 //! car's skin ([`Data::with_skin`], any car's) holds files over its model folder's.
+//!
+//! Our own fallback files come last, after the car root ([`Data::base`], `notes/standalone.md` "Standalone data
+//! layer"): the `base/` folder of the repository, whose paths mirror the game's DOS paths (archive members as
+//! loose files at their member path, e.g. `base/Misc/prime.lsp`). Retail and patch always win, so nothing changes
+//! while an install is present.
 
 use crate::cars;
 use std::path::{Path, PathBuf};
@@ -20,11 +25,25 @@ pub struct Data {
     car: Option<(PathBuf, cars::CarEntry)>,
     /// The model folder a skin dresses (`Cars\\<model>`) and the skin's folder.
     skin: Option<(String, PathBuf)>,
+    /// Our own fallback files ([`locate_base`]), looked up after the car root.
+    base: Option<PathBuf>,
 }
 
 impl Data {
     pub fn new(install: impl Into<PathBuf>, patch: Option<PathBuf>) -> Data {
-        Data { install: install.into(), patch, car: None, skin: None }
+        Data { install: install.into(), patch, car: None, skin: None, base: locate_base() }
+    }
+
+    /// The data with the fallback `base/` folder `dir` (its files at the game's DOS paths).
+    pub fn with_base(mut self, dir: PathBuf) -> Data {
+        self.base = Some(dir);
+        self
+    }
+
+    /// The data without the fallback `base/` folder.
+    pub fn without_base(mut self) -> Data {
+        self.base = None;
+        self
     }
 
     /// The data with car `entry` in its slot (`entry.index`), its files under `root` (the RSF install).
@@ -64,14 +83,20 @@ impl Data {
         &self.install
     }
 
+    /// Our own fallback files' folder, if one was found ([`locate_base`]).
+    pub fn base(&self) -> Option<&Path> {
+        self.base.as_deref()
+    }
+
     /// The patch overlay's root, if one is set.
     pub fn patch(&self) -> Option<&Path> {
         self.patch.as_deref()
     }
 
     /// The file for `dos_path`: the car's skin's when it has one, else the patch's when the patch has one, else the
-    /// install's, else the car's root's. The install's `Root\` path (the extracted retail layout's folder of the game
-    /// folder's own files) is also looked up without it, as an installed game holds those files at its top.
+    /// install's, else the car's root's, else the fallback `base/` folder's ([`locate_base`]). The install's `Root\`
+    /// path (the extracted retail layout's folder of the game folder's own files) is also looked up without it, as an
+    /// installed game holds those files at its top.
     ///
     /// When `RBR_DATA_TRACE` names a file, one line per distinct `dos_path` is appended there (which layer
     /// answered and what it resolved to; [`crate::trace`]). Nothing changes when it is unset.
@@ -81,8 +106,49 @@ impl Data {
         found
     }
 
-    /// [`resolve`](Self::resolve) with which layer answered: `skin`, `patch`, `install`, `install-top` or
-    /// `car-root` (`missing` when none did).
+    /// An archive member's bytes: from the resolved archive (`archive_dos_path`) when it exists and holds it, else
+    /// from the base's loose file at the member path (`base/<member>`, e.g. `base/Misc/prime.lsp`). `None` when
+    /// neither has it. NGP's `physics.rbz` and the stage texture archives stay on their own reads.
+    ///
+    /// Traced like [`rbz::by_name_in`](crate::rbz::by_name_in): one line per distinct archive member lookup, `found`
+    /// when either source held it. When the archive itself does not resolve, nothing is traced unless the base has
+    /// the member (a `resolve` line already says the archive is missing).
+    pub fn member(&self, archive_dos_path: &str, member: &str) -> Option<Vec<u8>> {
+        let archive = self.resolve(archive_dos_path);
+        if let Some(path) = archive.as_deref() {
+            if let Ok(bytes) = read_member(path, member) {
+                crate::trace::member(path, member, true);
+                return Some(bytes);
+            }
+            if let Some(bytes) = self.base_member(member) {
+                crate::trace::member(path, member, true);
+                return Some(bytes);
+            }
+            crate::trace::member(path, member, false);
+            return None;
+        }
+        if let Some((file, bytes)) = self.base_member_file(member) {
+            crate::trace::member(&file, member, true);
+            return Some(bytes);
+        }
+        None
+    }
+
+    /// The base's loose file at the archive member path `member`, read.
+    fn base_member(&self, member: &str) -> Option<Vec<u8>> {
+        let (_, bytes) = self.base_member_file(member)?;
+        Some(bytes)
+    }
+
+    /// The base's loose file at the archive member path `member`: its path and its bytes.
+    fn base_member_file(&self, member: &str) -> Option<(PathBuf, Vec<u8>)> {
+        let base = self.base.as_deref()?;
+        let file = components(member).into_iter().fold(base.to_path_buf(), |file, c| file.join(c));
+        std::fs::read(&file).ok().map(|bytes| (file, bytes))
+    }
+
+    /// [`resolve`](Self::resolve) with which layer answered: `skin`, `patch`, `install`, `install-top`,
+    /// `car-root` or `base` (`missing` when none did).
     fn resolve_in(&self, dos_path: &str) -> (&'static str, Option<PathBuf>) {
         if let Some(found) = self.skin_file(dos_path) {
             return ("skin", Some(found));
@@ -109,6 +175,12 @@ impl Data {
         if let Some(found) = car {
             return ("car-root", Some(found));
         }
+        if let Some(base) = self.base.as_deref() {
+            let found = components(dos_path).into_iter().fold(base.to_path_buf(), |found, c| found.join(c));
+            if found.is_file() {
+                return ("base", Some(found));
+            }
+        }
         ("missing", None)
     }
 
@@ -131,6 +203,62 @@ impl Data {
 /// A DOS path's components.
 fn components(path: &str) -> Vec<&str> {
     path.split(['\\', '/']).filter(|c| !c.is_empty()).collect()
+}
+
+/// The fallback `base/` folder: the first that exists wins.
+///
+/// 1. `RERBR_BASE` (an explicit folder);
+/// 2. beside the executable, per platform package layout: macOS `../Resources/base`, Linux AppImage
+///    `../share/rerbr/base` (relative to `usr/bin`), Windows `base` beside the exe (plain `base` beside the exe
+///    anywhere);
+/// 3. in development, the repository's `base/` (`base/` beside this crate's manifest, two up).
+///
+/// The executable's folder is computed once; `RERBR_BASE` is read on every call so tests can override it.
+pub fn locate_base() -> Option<PathBuf> {
+    locate_base_in(std::env::var_os("RBR_BASE").map(PathBuf::from), exe_base_dir())
+}
+
+/// [`locate_base`] with its inputs given: the `RBR_BASE` folder and the executable's folder.
+fn locate_base_in(rerbr_base: Option<PathBuf>, exe_dir: Option<PathBuf>) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    candidates.extend(rerbr_base);
+    if let Some(dir) = exe_dir {
+        candidates.push(platform_base(&dir));
+        let plain = dir.join("base");
+        if plain != platform_base(&dir) {
+            candidates.push(plain);
+        }
+    }
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../base"));
+
+    candidates.into_iter().find(|dir| dir.is_dir())
+}
+
+/// The `base/` folder beside the executable at `dir`, per platform package layout.
+fn platform_base(dir: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        dir.join("../Resources/base")
+    } else if cfg!(target_os = "linux") {
+        dir.join("../share/rerbr/base")
+    } else {
+        dir.join("base")
+    }
+}
+
+/// The executable's folder, computed once.
+fn exe_base_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf))).clone()
+}
+
+/// The archive member `member`'s bytes from the archive at `path` (case and separators ignored, as the game reads
+/// them; [`crate::rbz::by_name`]). Untraced: [`Data::member`] traces the lookup.
+fn read_member(path: &Path, member: &str) -> Result<Vec<u8>, String> {
+    let mut zip = crate::rbz::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut entry = crate::rbz::by_name(&mut zip, member).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -225,5 +353,91 @@ mod tests {
         let data = Data::new(&install, None);
         let glass = data.resolve("PixelShaders\\Fog\\CarGlass.pso").expect("glass");
         assert!(glass.starts_with(&install));
+    }
+
+    /// A small `.rbz` holding `member` with `contents`, at `dir/name`.
+    fn zip(dir: &Path, name: &str, member: &str, contents: &[u8]) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        let file = std::fs::File::create(&path).expect("zip");
+        let mut writer = zip::ZipWriter::new(file);
+        writer.start_file(member, zip::write::SimpleFileOptions::default()).expect("entry");
+        use std::io::Write;
+        writer.write_all(contents).expect("write");
+        writer.finish().expect("finish");
+        path
+    }
+
+    #[test]
+    fn base_is_the_last_layer() {
+        let install = tree("base-install", &[("Maps/Tracks.ini", "retail")]);
+        let base = tree("base-dir", &[("Maps/Tracks.ini", "base"), ("Maps/TrackSettings.ini", "base")]);
+        let data = Data::new(&install, None).with_base(base.clone());
+        // Retail wins over the base.
+        let tracks = data.resolve("Maps\\Tracks.ini").expect("tracks");
+        assert!(tracks.starts_with(&install));
+        assert_eq!(data.resolve_in("Maps\\Tracks.ini").0, "install");
+        // The base supplies what nothing else has, traced as `base`.
+        assert_eq!(data.resolve("Maps\\TrackSettings.ini"), Some(base.join("Maps/TrackSettings.ini")));
+        assert_eq!(data.resolve_in("Maps\\TrackSettings.ini").0, "base");
+        assert_eq!(data.resolve("Maps\\Missing.ini"), None);
+        assert_eq!(data.resolve_in("Maps\\Missing.ini").0, "missing");
+        // Without the base, the fallback file is gone.
+        assert_eq!(data.without_base().resolve("Maps\\TrackSettings.ini"), None);
+    }
+
+    #[test]
+    fn member_prefers_the_archive_then_the_base() {
+        let install = tree("member-install", &[]);
+        zip(&install, "misc.rbz", "Misc/prime.lsp", b"archive");
+        let base = tree("member-base", &[("Misc/prime.lsp", "loose")]);
+        let data = Data::new(&install, None).with_base(base);
+        // The archive holds the member: its bytes win.
+        assert_eq!(data.member("Root\\misc.rbz", "Misc/prime.lsp"), Some(b"archive".to_vec()));
+        // Case and separators are ignored, as the game reads them.
+        assert_eq!(data.member("Root/misc.rbz", "misc\\PRIME.lsp"), Some(b"archive".to_vec()));
+    }
+
+    #[test]
+    fn member_falls_back_to_the_base_loose_file() {
+        let install = tree("member-fallback-install", &[]);
+        zip(&install, "misc.rbz", "Misc/other.ini", b"other");
+        let base = tree("member-fallback-base", &[("Misc/prime.lsp", "loose"), ("Strings/bstrings.eng", "strings")]);
+        let data = Data::new(&install, None).with_base(base);
+        // The archive lacks the member: the base's loose file answers.
+        assert_eq!(data.member("Root\\misc.rbz", "Misc/prime.lsp"), Some(b"loose".to_vec()));
+        // Neither has it.
+        assert_eq!(data.member("Root\\misc.rbz", "Misc/absent.ini"), None);
+        // The archive itself is missing: the base still answers, then nothing.
+        assert_eq!(data.member("Root\\strings.rbz", "Strings/bstrings.eng"), Some(b"strings".to_vec()));
+        assert_eq!(data.member("Root\\strings.rbz", "Strings/absent.eng"), None);
+        // Without the base, the fallback is gone but the archive still answers.
+        let bare = data.without_base();
+        assert_eq!(bare.member("Root\\misc.rbz", "Misc/prime.lsp"), None);
+        assert_eq!(bare.member("Root\\misc.rbz", "Misc/other.ini"), Some(b"other".to_vec()));
+    }
+
+    #[test]
+    fn locate_base_prefers_rerbr_base_exe_then_repo() {
+        let root = tree("locate", &[]);
+        let (rerbr, exe) = (root.join("rerbr"), root.join("exe"));
+        let platform = platform_base(&exe);
+        std::fs::create_dir_all(&platform).unwrap();
+        std::fs::create_dir_all(&rerbr).unwrap();
+        assert_eq!(locate_base_in(Some(rerbr.clone()), Some(exe.clone())), Some(rerbr));
+        assert_eq!(locate_base_in(None, Some(exe.clone())), Some(platform));
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../base");
+        assert_eq!(locate_base_in(None, Some(root.join("nope"))), repo.is_dir().then_some(repo));
+    }
+
+    #[test]
+    fn rerbr_base_sets_the_data_base() {
+        let dir = tree("rerbr-base-env", &[("Maps/Tracks.ini", "base")]);
+        std::env::set_var("RBR_BASE", &dir);
+        let data = Data::new(dir.join("nowhere"), None);
+        assert_eq!(data.base(), Some(dir.as_path()));
+        assert_eq!(data.resolve("Maps\\Tracks.ini"), Some(dir.join("Maps/Tracks.ini")));
+        std::env::remove_var("RBR_BASE");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
