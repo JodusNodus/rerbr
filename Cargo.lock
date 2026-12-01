@@ -2428,11 +2428,14 @@ version = "0.1.0"
 dependencies = [
  "bcdec_rs",
  "intel_tex_2",
+ "png",
  "rbr-btb",
  "rbr-formats",
  "serde_json",
  "texpresso",
  "zip",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
