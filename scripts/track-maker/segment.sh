@@ -19,8 +19,8 @@
 # The stage is the folder RBR_STAGE_DIR (default ~/rerbr-tracks/spa-chevron) with its stage.json, which also gives the build flags
 # (stage.py, shared with stage-build.sh); the full stage is RBR_FULL_STAGE (default the tracks folder's stage of that name).
 #
-# 1. piece-builds the stage between FROM_KM and TO_KM with the full flag set into STAGE (default TM_seg; the player's tracks
-#    folder; never TM_chevron) with --full-stage TM_chevron, so the piece takes the full stage's s and the hand lists
+# 1. piece-builds the stage between FROM_KM and TO_KM with the full flag set into STAGE (default TM_seg) under RBR_PIECES (default
+#    /tmp/rerbr-pieces; never the player's tracks folder, never TM_chevron) with --full-stage TM_chevron, so the piece takes the full stage's s and the hand lists
 #    (fences, guard rails, gutters, props, road look) land where the full build puts them, and applies the edits files (several, or a directory of *.json, merged by file name);
 #    --name gives parallel workers a stage each;
 # 2. renders video-compare sheets (video above, render below) at the full-stage s of --at (default every
@@ -43,6 +43,8 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 P=${RBR_POLYHAVEN:-$HOME/rerbr-tracks/assets/polyhaven}
 T=${RBR_STAGE_DIR:-$HOME/rerbr-tracks/spa-chevron}
 TRACKS=${RBR_TRACKS:-$HOME/.local/share/rerbr/tracks}
+# Pieces are test builds: they go to RBR_PIECES (default /tmp/rerbr-pieces), never the player's tracks folder.
+PIECES=${RBR_PIECES:-/tmp/rerbr-pieces}
 STAGEPY=(python3 -I "$ROOT/scripts/track-maker/stage.py" "$T")
 [[ -f $T/stage.json ]] || { echo "segment.sh: no $T/stage.json (RBR_STAGE_DIR)" >&2; exit 1; }
 FULLNAME=$("${STAGEPY[@]}" get name)
@@ -101,9 +103,10 @@ if [[ $PREVIEW == 1 ]]; then  # a quick try: no far woods, no bank props (drawn 
     kept=(); for f in "${FLAGS[@]}"; do [[ $f == --far-trees || $f == --bank-props ]] || kept+=("$f"); done; FLAGS=("${kept[@]}")
 fi
 t0=$(date +%s)
-STAGE=$TRACKS/$NAME
+mkdir -p "$PIECES"
+STAGE=$PIECES/$NAME
 # The placement dump lands in the built piece's folder, where the editor's map and `labels --objects` read it.
-"$BIN" build "${FLAGS[@]}" --name "$NAME" --objects "$STAGE/objects.json" ${RBR_BUILD_ARGS:-} "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
+"$BIN" build "${FLAGS[@]}" --name "$NAME" --out "$PIECES" --objects "$STAGE/objects.json" ${RBR_BUILD_ARGS:-} "${EDIT_ARGS[@]}" >"$LOG" 2>&1 ||
     { tail -20 "$LOG" >&2; echo "segment.sh: the build failed (log $LOG)" >&2; exit 1; }
 t1=$(date +%s)
 
