@@ -203,6 +203,9 @@ pub struct Settings {
     pub ghost: Option<GhostChoice>,
     /// The RBR install folder (`crate::install`).
     pub install_folder: Option<String>,
+    /// Disc-less mode (phase 7): empty `install_folder` is the player folder as the game folder. Old files
+    /// without the key mean what they did (empty is no game yet).
+    pub no_install: Option<bool>,
     /// NGP's `physics.rbz` (`rbr-standalone --ngp-physics`) when not the install folder's.
     pub ngp_physics: Option<String>,
     /// Selected NGP DLL; empty follows the installed plugin.
@@ -538,6 +541,7 @@ impl Settings {
             clutch_help: launcher.on_off("clutch_help"),
             ghost: launcher.get("ghost").map(|v| GhostChoice::parse(&v)),
             install_folder: launcher.word("install_folder"),
+            no_install: launcher.on_off("no_install"),
             ngp_physics: launcher.word("ngp_physics"),
             ngp_dll: launcher.get("ngp_dll"),
             head_gasket: launcher.number("head_gasket").filter(|v| *v >= 1),
@@ -616,6 +620,7 @@ impl Settings {
             ("clutch_help", on_off_text(self.clutch_help)),
             ("ghost", self.ghost.as_ref().map(GhostChoice::to_text)),
             ("install_folder", self.install_folder.clone()),
+            ("no_install", on_off_text(self.no_install)),
             ("ngp_physics", self.ngp_physics.clone()),
             ("ngp_dll", self.ngp_dll.clone()),
             ("head_gasket", text(self.head_gasket)),
@@ -687,6 +692,18 @@ mod tests {
         assert_eq!(settings.ngp_dll.as_deref(), Some(""));
         assert_eq!(Settings::parse(&settings.to_text()).ngp_dll.as_deref(), Some(""));
         assert_eq!(Settings::default().ngp_dll, None);
+    }
+
+    /// Disc-less mode is one flag: old files without it still mean what they did.
+    #[test]
+    fn no_install_round_trips_and_defaults_to_install() {
+        assert_eq!(Settings::default().no_install, None);
+        assert_eq!(Settings::parse("").no_install, None);
+        let on = Settings { no_install: Some(true), ..Settings::default() };
+        let text = on.to_text();
+        assert!(text.contains("no_install = on\n"), "{text}");
+        assert_eq!(Settings::parse(&text).no_install, Some(true));
+        assert_eq!(Settings::parse("[launcher]\nno_install = off\n").no_install, Some(false));
     }
 
     /// Every field set: `to_text` then `parse` is the identity, and `full_settings_golden` pins the text.
@@ -771,6 +788,7 @@ mod tests {
             clutch_help: Some(false),
             ghost: Some(GhostChoice::File("me_54.ghc".into())),
             install_folder: Some("/games/Richard Burns Rally".into()),
+            no_install: None,
             ngp_physics: Some("/games/rbr-ngp/physics.rbz".into()),
             ngp_dll: Some("/games/ngp/Plugins/NGP.dll".into()),
             head_gasket: Some(10),

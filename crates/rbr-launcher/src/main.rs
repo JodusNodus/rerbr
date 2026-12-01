@@ -320,14 +320,28 @@ fn run() -> Result<(), String> {
         crash::hook(home.join(home::LOGS));
         update::start();
         // The window opens without a game too, to choose its folder.
-        let mut form = load(&start, settings.clone()).map_err(|e| eprintln!("launcher: {e}")).ok();
+        let (mut form, load_error) = match load(&start, settings.clone()) {
+            Ok(form) => (Some(form), None),
+            Err(e) => {
+                eprintln!("launcher: {e}");
+                (None, Some(e))
+            }
+        };
         if let Some(form) = &mut form {
             form.crash.report = crash::last_crash(&home.join(home::LOGS));
         }
+        let no_install = settings.no_install == Some(true)
+            && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
         let folder = settings.install_folder;
         let _joysticks = rbr_render::devices::Started::start();
         let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
         let mut app = App::new(start, form, folder);
+        // Disc-less with no maps yet: the load error says what to add.
+        if !app.has_form() && no_install {
+            if let Some(e) = load_error {
+                app.set_error(e);
+            }
+        }
         return event_loop.run_app(&mut app).map_err(|e| e.to_string());
     }
     let mut form = match (load(&start, settings.clone()), &screenshot) {
@@ -641,6 +655,8 @@ struct Form {
     circuit: circuit_page::CircuitPage,
     /// The RBR install folder's field, and what the form was loaded from (`install`).
     install_folder: String,
+    /// Disc-less mode (phase 7): the player folder is the game folder.
+    no_install: bool,
     folder: install::Folder,
     /// The install folder's "Set up from the disc…" panel.
     disc_setup: disc_install::DiscSetup,

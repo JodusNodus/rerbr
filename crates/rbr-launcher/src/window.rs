@@ -204,6 +204,14 @@ pub struct App {
 }
 
 impl App {
+    pub fn set_error(&mut self, error: String) {
+        self.error = error;
+    }
+
+    pub fn has_form(&self) -> bool {
+        self.form.is_some()
+    }
+
     pub fn new(start: Start, mut form: Option<Form>, folder: Option<String>) -> App {
         if let Some(form) = &mut form {
             form.log_missing_programs();
@@ -241,9 +249,23 @@ impl App {
             if (set || use_it) && !self.folder.trim().is_empty() {
                 let mut settings = read_settings(&self.start.settings);
                 settings.install_folder = Some(self.folder.trim().to_owned());
+                settings.no_install = None;
                 if let Err(e) = std::fs::write(&self.start.settings, settings.to_text()) {
                     self.error = format!("{}: {e}", self.start.settings.display());
                 } else {
+                    saved = true;
+                }
+            }
+            ui.add_space(8.0);
+            ui.label("• No disc? Start without RBR: your files' folder is the game folder (community cars in cars/, BTB and converted stages in tracks/, NGP 7.4.778 kept there).");
+            if ui.button("Start without RBR").clicked() {
+                let mut settings = read_settings(&self.start.settings);
+                settings.install_folder = None;
+                settings.no_install = Some(true);
+                if let Err(e) = std::fs::write(&self.start.settings, settings.to_text()) {
+                    self.error = format!("{}: {e}", self.start.settings.display());
+                } else {
+                    self.folder.clear();
                     saved = true;
                 }
             }
@@ -323,6 +345,8 @@ impl App {
     /// Loads the form from the settings file.
     pub fn load(&mut self, window: &Window) {
         let settings = read_settings(&self.start.settings);
+        let no_install = settings.no_install == Some(true)
+            && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
         self.folder = settings.install_folder.clone().unwrap_or_default();
         // The Add's notice survives the reload that follows an NGP being added.
         let notice = self.form.as_mut().map(|f| std::mem::take(&mut f.content.notice));
@@ -339,7 +363,11 @@ impl App {
             Err(e) => {
                 eprintln!("launcher: {e}");
                 self.form = None;
-                self.error = install::problem(&self.folder);
+                // Disc-less with no maps yet: the load error says what to add, not the install folder's.
+                self.error = match no_install {
+                    true => e,
+                    false => install::problem(&self.folder),
+                };
             }
         }
     }

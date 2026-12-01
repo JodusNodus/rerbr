@@ -35,12 +35,23 @@ pub fn read_settings(path: &Path) -> Settings {
 }
 
 /// The form for the game of `settings` (their install folder, or `start`'s overrides), or why there is none.
+/// With no install set (`no_install`, phase 7) the player folder (`here()`, `RERBR_HOME`) is the game folder:
+/// `Data::new(<player folder>, None)` and `--data`/`RBR_DATA` point at it.
 pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
+    let player = start.settings.parent().unwrap_or(Path::new("")).to_path_buf();
+    let no_install =
+        settings.no_install == Some(true) && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
     let folder = install::Folder::read(settings.install_folder.as_deref().unwrap_or_default());
-    let data = start.data.clone().or_else(|| folder.game.clone());
+    let data = match no_install {
+        true => start.data.clone().or(Some(player)),
+        false => start.data.clone().or_else(|| folder.game.clone()),
+    };
     let paths = Paths {
         data: data.ok_or("no game: set the RBR install folder on the Settings page (or --data)")?,
-        patch: start.patch.clone().or_else(|| folder.game.clone()),
+        patch: match no_install {
+            true => start.patch.clone(),
+            false => start.patch.clone().or_else(|| folder.game.clone()),
+        },
         viewer: start.viewer.clone(),
         standalone: start.standalone.clone(),
         settings: start.settings.clone(),
@@ -69,7 +80,8 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     }
     let startable = catalog.startable_maps(&season);
     eprintln!("launcher: {} cars, {}/{} maps startable", catalog.cars.len(), startable.len(), catalog.maps.len());
-    let form = Form::new(catalog, &settings, paths, data, season, folder);
+    let mut form = Form::new(catalog, &settings, paths, data, season, folder);
+    form.no_install = no_install;
     Ok(Form { session_physics: start.physics, ..form })
 }
 
@@ -315,6 +327,7 @@ impl Form {
                 settings.circuit_notes,
             ),
             install_folder: settings.install_folder.clone().unwrap_or_default(),
+            no_install: settings.no_install == Some(true),
             folder,
             disc_setup: Default::default(),
             dirt: Default::default(),
@@ -443,6 +456,7 @@ impl Form {
             clutch_help: Some(self.options.aids.clutch_help),
             ghost: Some(self.ghost.clone()),
             install_folder: Some(self.install_folder.trim().to_owned()).filter(|p| !p.is_empty()),
+            no_install: self.no_install.then_some(true),
             ngp_physics: Some(self.ngp_physics.trim().to_owned()).filter(|p| !p.is_empty()),
             ngp_dll: Some(self.ngp_dll.path.trim().to_owned()),
             head_gasket: Some(self.head_gasket),
@@ -542,6 +556,48 @@ mod tests {
         assert_eq!((chosen.ngp_dll, chosen.ngp_physics.as_deref()), (None, Some("/games/ngp/physics.rbz")));
         std::fs::remove_dir_all(&here).unwrap();
     }
+    /// With no install the player folder is the game folder: `load` succeeds with only the player's tracks,
+    /// the retail slots are none, and the patch is none.
+    #[test]
+    fn load_with_no_install_uses_the_player_folder() {
+        let player = crate::test_dir("settings-no-install");
+        let tracks = player.join(rbr_btb::player::TRACKS);
+        let folder = tracks.join("777-Test Stage");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("Tracks777.ini"),
+            "[Map777]\r\nTrackName=\"Maps\\777-Test Stage\\track-777\"\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("TrackSettings777.ini"),
+            "[777O_E_crisp_clear]\r\nFogEnd = 5\r\n[777M_E_crisp_clear]\r\nFogEnd = 5\r\n",
+        )
+        .unwrap();
+        for letter in ['O', 'M'] {
+            for ext in ["lbs", "col", "trk", "dls", "mat", "ini"] {
+                std::fs::write(folder.join(format!("track-777_{letter}.{ext}")), b"plain").unwrap();
+            }
+        }
+        let settings_file = player.join(crate::SETTINGS_FILE);
+        let settings = Settings { no_install: Some(true), ..Settings::default() };
+        std::fs::write(&settings_file, settings.to_text()).unwrap();
+        let start = crate::test_start(settings_file.clone(), None, None);
+        let form = load(&start, read_settings(&settings_file)).expect("no-install loads");
+        assert!(form.no_install);
+        assert_eq!(form.paths.data, player);
+        assert_eq!(form.paths.patch, None);
+        assert!(form.catalog.map(777).is_some());
+        // No retail slots disc-less (only pack cars, if `RBR_RSF` lends any).
+        assert!(form.catalog.all_cars.iter().all(|c| matches!(c.physics, catalog::Physics::Pack(_))));
+        // Without the flag the same folder is no game.
+        let plain = Settings::default();
+        std::fs::write(&settings_file, plain.to_text()).unwrap();
+        let start = crate::test_start(settings_file.clone(), None, None);
+        assert!(load(&start, read_settings(&settings_file)).is_err());
+        std::fs::remove_dir_all(&player).unwrap();
+    }
+
     /// Saving carries the viewer's `[ffb_cars]`, `[ffb_load]` and strength over from the file as it
     /// is, leaving the form's own alone, earlier car keys moved.
     #[test]
