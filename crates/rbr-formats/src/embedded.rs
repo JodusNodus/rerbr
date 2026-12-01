@@ -27,6 +27,25 @@ pub fn file(dos_path: &str) -> Option<&'static [u8]> {
 mod tests {
     use super::*;
 
+    /// Every file a reader takes with `expect` is compiled in, so a missing `base/` file fails here, not in a run.
+    #[test]
+    fn every_file_the_readers_take_is_embedded() {
+        for name in [
+            "Cars/Cars.ini",
+            "Maps/TrackSettings.ini",
+            "Maps/track-41_M.ini",
+            "Misc/ai/ai.ini",
+            "Misc/ai/aidrv.ini",
+            "Misc/bad_w.ini",
+            "Misc/nice_w.ini",
+            "Misc/times.ini",
+            "Misc/track_w.ini",
+            "Strings/bstrings.eng",
+        ] {
+            assert!(file(name).is_some(), "{name} is not in base/");
+        }
+    }
+
     #[test]
     fn lookup_ignores_case_and_separators() {
         // Whatever `base/` holds, a miss stays a miss, also with odd spelling.

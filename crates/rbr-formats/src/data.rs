@@ -301,9 +301,10 @@ mod tests {
         path
     }
 
-    /// One embedded file's bytes, or none when `base/` holds nothing yet (before `gen-base-tables.py` runs).
-    fn embedded_file() -> Option<(&'static str, &'static [u8])> {
-        crate::embedded::FILES.first().copied()
+    /// An embedded file: its DOS path and bytes.
+    fn embedded_file() -> (&'static str, &'static [u8]) {
+        let path = "Strings\\bstrings.eng";
+        (path, crate::embedded::file(path).expect("embedded"))
     }
 
     #[test]
@@ -319,7 +320,7 @@ mod tests {
         assert_eq!(data.resolve("Maps\\Missing.ini"), None);
         assert_eq!(data.resolve_in("Maps\\Missing.ini").0, "missing");
         // What nothing else has comes from the embedded base (case and separators ignored).
-        let Some((path, bytes)) = embedded_file() else { return };
+        let (path, bytes) = embedded_file();
         let missing = Data::new(tree("read-empty", &[]), None);
         assert_eq!(missing.resolve(path), None);
         assert_eq!(missing.read(path), Some(bytes.to_vec()));
@@ -340,9 +341,7 @@ mod tests {
         // Case and separators are ignored, as the game reads them.
         assert_eq!(data.member("Root/misc.rbz", "misc\\PRIME.lsp"), Some(b"archive".to_vec()));
         // The archive lacks the member: the embedded file answers, else nothing.
-        let Some((path, bytes)) = embedded_file() else { return };
-        // (`path` is a loose DOS path; members live at their path in an archive, so plant the
-        // archive next to nothing and ask for its member by the archive's own DOS path.)
+        let (path, bytes) = embedded_file();
         let nowhere = Data::new(tree("member-nowhere", &[]), None);
         assert_eq!(nowhere.member("Root\\misc.rbz", path), Some(bytes.to_vec()));
         assert_eq!(nowhere.member("Root\\misc.rbz", "Misc/absent.ini"), None);

@@ -448,7 +448,7 @@ fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &st
     let text = match pack_file(race, &files.dir, name) {
         Some(bytes) => String::from_utf8_lossy(&bytes?).into_owned(),
         // `prime.lsp` is embedded-only (`rbr_formats::prime_lsp`): the built-in table, never the retail file.
-        None if archive == "Root/misc.rbz" => {
+        None if name == "Misc/prime.lsp" => {
             return Ok(load::root(&rbr_formats::prime_lsp::nodes()).ok_or(format!("{name}: no root group"))?.to_vec());
         }
         None => {

@@ -324,8 +324,8 @@ impl Default for Atmosphere {
 }
 
 impl Atmosphere {
-    /// The section for stage `name` (for example `track-54_E`) and `weather` (`dry`, `damp` or `wet`) in
-    /// The embedded `Maps/TrackSettings.ini` (complete; never read from disc, identical across installs), or the
+    /// The section for stage `name` (for example `track-54_E`) and `weather` (`dry`, `damp` or `wet`) in the
+    /// embedded `Maps/TrackSettings.ini` (complete; never read from disc, identical across installs), or the
     /// defaults when neither it nor the stage's own file has a matching section. A stage in a folder of
     /// its own (`rbr_formats::stage_files`) looks in its `TrackSettings<id>.ini` first (RallySimFans).
     /// The section `sky` names (the weather row's, `stage::Sky`) when the file has it, else one picked by `weather`.

@@ -14,14 +14,11 @@ written. Two layers, by who may change the file (notes/standalone.md):
   `RBR_RSF` (else `--rsf`) when set; any difference is an error naming the file.
 - Install first, embedded fallback (through `Data`'s bytes API): `Cars/Cars.ini`
   (the `[Car05]` section alone: what the boot needs so a pack car in slot 5
-  boots; the pack's entry replaces the slot's), `Maps/track-41_M.ini` (a minimal
-  file of our own: a prepared BTB stage's `.ini` is never read; BTB prepare
-  always uses it), and `Strings/bstrings.eng` (whole; what `strings` reads).
-  RSF modifies `Cars.ini` and `bstrings.eng`, so these stay install-first.
+  boots; the pack's entry replaces the slot's) and `Strings/bstrings.eng`
+  (whole; what `strings` reads). RSF modifies both, so they stay install-first.
 
-`Maps/track-41_M.fnc` is never written: the retail file holds geometry a BTB
-stage uses (its 2 fence groups, 24 posts, drawn and physical as under RSF), so it
-is an asset. The generator reports its groups and posts and skips it.
+`base/Maps/track-41_M.ini` is ours (hand-written, not generated): a prepared BTB
+stage's `.ini` is never read. `Maps/track-41_M.fnc` is not handled here.
 
 Run from the repo root:
 
@@ -30,14 +27,11 @@ Run from the repo root:
 Without `--write` the script checks that every managed file matches the
 checked-in bytes (a differing output goes to `<file>.regen`, as in
 `gen-prime-lsp.py`); with `--write` it accepts the regenerated files.
-`Maps/track-41_M.fnc` is reported, never written: the script fails when the
-retail file stops holding fence geometry, so the asset premise is re-checked.
 """
 
 import argparse
 import os
 import re
-import struct
 import sys
 import zipfile
 
@@ -130,31 +124,6 @@ def main():
     OUT.update(got)
     with open(os.path.join(args.data, "Cars", "Cars.ini"), "rb") as f:
         OUT["Cars/Cars.ini"] = car05(f.read())
-
-    with open(os.path.join(args.data, "Maps", "track-41_M.ini"), "rb") as f:
-        retail_ini = f.read()
-    textures = re.findall(rb"(?m)^Texture\d+\s*=", retail_ini)
-    if len(textures) != 34:
-        sys.exit(f"track-41_M.ini: {len(textures)} Texture entries, want 34 (a prepared BTB stage may read it now)")
-    # Authored: nothing reads a prepared BTB stage's `.ini`.
-    OUT["Maps/track-41_M.ini"] = b"[TextureInfo]\r\nNumTextures=0\r\nNumShadowTextures=0\r\nNumSpecularTextures=0\r\n"
-
-    with open(os.path.join(args.data, "Maps", "track-41_M.fnc"), "rb") as f:
-        fnc = f.read()
-    # The retail loader's shape (`rbr_formats::fnc`): magic, group count, then per group a post count.
-    magic, groups = struct.unpack("<II", fnc[:8])
-    if magic != 2:
-        sys.exit(f"track-41_M.fnc: magic {magic}, want 2")
-    at, posts = 8, 0
-    for _ in range(groups):
-        (n,) = struct.unpack("<I", fnc[at : at + 4])
-        posts += n
-        at += 4 + 4 * 4 + 6 * 4 + n * (9 * 4 + 4)
-    print(f"Maps/track-41_M.fnc: {groups} groups, {posts} posts: an asset, not embedded")
-    if groups == 0:
-        sys.exit("track-41_M.fnc: no fence geometry after all; author the minimal empty file")
-    if os.path.exists(os.path.join(BASE, "Maps", "track-41_M.fnc")):
-        sys.exit("base/Maps/track-41_M.fnc: an asset must not be committed")
 
     strings = zipfile.ZipFile(os.path.join(args.data, "Root", "strings.rbz"))
     OUT["Strings/bstrings.eng"] = strings.read("Strings/bstrings.eng")
