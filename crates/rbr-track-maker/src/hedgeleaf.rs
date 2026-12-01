@@ -78,15 +78,15 @@ pub const HORNBEAM: Hedge = Hedge {
 /// A Condroz field hedge in November (hawthorn, hornbeam, hazel, some beech): olive leaf with a third of it turned brown,
 /// thin in places, bare twigs over the top.
 pub const FIELD: Hedge = Hedge {
-    leaf: [50., 50., 24.],
-    tone: 0.25,
-    accent: [58., 42., 20.],
-    accent_share: 0.25,
-    size: 0.0072,
+    leaf: [52., 52., 36.],
+    tone: 0.1,
+    accent: [56., 48., 35.],
+    accent_share: 0.2,
+    size: 0.0058,
     stretch: 1.6,
     lean: 3.2,
     wave: 0.04,
-    clump: 0.3,
+    clump: 0.16,
     shag: 1.,
 };
 
@@ -121,8 +121,12 @@ fn blotch(x: f32, y: f32, cells: usize, seed: u64) -> f32 {
     top * (1. - ty) + bottom * ty
 }
 
+/// How much of a photographed leaf's own colour a stamped leaf keeps, of the species' share: the photographs' green and
+/// tan flecks read as a printed camouflage from 10 m, the video's hedges are one soft olive-brown mass.
+const KEEP: f32 = 0.35;
+
 /// Share of the picture's noise above which the leaf is thin.
-const THIN_AT: f32 = 0.66;
+const THIN_AT: f32 = 0.74;
 
 /// Shades the picture by its leaf height: hollows (lower than the blurred surroundings) and the layers' depth darker, leaf
 /// edges facing the light (up and left) lighter, the outer leaves lightest. Tiles sideways.
@@ -153,7 +157,7 @@ fn relief(out: &mut [[u8; 4]], height: &[f32], w: usize, ht: usize, layers: f32)
             let h = at(x, y);
             let hollow = ((blur(x, y) - h) / layers).clamp(-0.3, 0.5);
             let lit = (at(x + step, y + step) - at(x - step, y - step)) / layers;
-            let k = (0.72 + 0.4 * h / layers - 0.6 * hollow + 0.4 * lit).clamp(0.4, 1.4);
+            let k = (0.8 + 0.25 * h / layers - 0.4 * hollow + 0.25 * lit).clamp(0.55, 1.25);
             for c in &mut px[..3] {
                 *c = (f32::from(*c) * k).clamp(1., 255.) as u8;
             }
@@ -206,7 +210,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     for y in 0..ht {
         for x in 0..w {
             if (y as f32) >= top(x as f32) {
-                paint_px(out, x, y, h.leaf, 0.42 * shade(x, y));
+                paint_px(out, x, y, h.leaf, 0.58 * shade(x, y));
             }
         }
     }
@@ -216,7 +220,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     let layers = 5usize;
     let per_layer = (1.5 * (bigf * hf * 0.8) / (std::f32::consts::PI * a * b)) as usize;
     for layer in 0..layers {
-        let light = 0.7 + 0.08 * layer as f32;
+        let light = 0.8 + 0.05 * layer as f32;
         for i in 0..per_layer {
             let id = (layer * 1_000_003 + i) as u64;
             let cx = unit(seed * 7919 + id, 3) * bigf;
@@ -685,9 +689,9 @@ fn leaf_at(
     }
     let lift = luma(base) / luma(sprite.mean).max(1.);
     let rgb = std::array::from_fn(|k| {
-        let tinted = base[k] * (texel[k] / sprite.mean[k].max(1.)).clamp(0.25, 2.2);
+        let tinted = base[k] * (texel[k] / sprite.mean[k].max(1.)).clamp(0.8, 1.25);
         let kept = texel[k] * lift;
-        (tinted * (1. - own) + kept * own) * (1.04 - 0.12 * r.min(1.)) * facing
+        (tinted * (1. - own * KEEP) + kept * own * KEEP) * (1.04 - 0.12 * r.min(1.)) * facing
     });
     Some((rgb, r.min(1.)))
 }
@@ -700,7 +704,7 @@ fn pick_leaf(leaves: Option<&Leaves>, id: u64, a: f32, b: f32) -> (Option<(&Spri
     let sprite = &l.sprites[(unit(id, 9) * l.sprites.len() as f32) as usize % l.sprites.len()];
     let la = a * (0.75 + 0.5 * unit(id, 10));
     let turn = 0.3 + 0.7 * unit(id, 11).sqrt();
-    let facing = 0.7 + 0.5 * unit(id, 12) * turn;
+    let facing = 0.8 + 0.3 * unit(id, 12) * turn;
     (Some((sprite, l.own, facing)), la, la * turn * sprite.half[1] / sprite.half[0].max(1.))
 }
 
