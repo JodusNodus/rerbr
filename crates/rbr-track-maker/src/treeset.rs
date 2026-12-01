@@ -227,6 +227,8 @@ const SHAG_WEIGHTS: [(&str, u64); 4] = [("shag", 4), ("shagbrown", 2), ("shagyel
 /// LiDAR height gave stepped tops and 2-3 m walls in front of the houses, sweep of 2026-11-27 at s 7000 and 13000).
 const NEAT_HEIGHT: (f64, f64) = (1.2, 1.7);
 const NEAT_RUN: f64 = 25.;
+/// A trimmed stub of this many shrubs or fewer is dropped ([`Models::hedge_rows`]).
+const NEAT_STUB_MIN: usize = 2;
 /// A trimmed hedge's boxes are drawn this much wider than their shrub's crown.
 const NEAT_WIDEN: f64 = 1.4;
 /// A trimmed hedge keeps one species over a cell of this many metres.
@@ -2373,6 +2375,12 @@ impl Models {
         for (n, row) in found.into_iter().chain(stubs).enumerate() {
             let species = if n >= rows { kins[n - rows] } else { None };
             let spec = Spec { species, trimmed: Some(row.neat) };
+            // One or two lone shrubs of a trimmed look stand as a box in a pasture or a yard, not as a hedge: the video shows
+            // such places as open fence line, so they are not drawn.
+            if n >= rows && row.neat && row.used.len() <= NEAT_STUB_MIN {
+                used.extend(row.used.iter().map(|&k| at[k]));
+                continue;
+            }
             let mean = row.heights.iter().sum::<f64>() / row.heights.len().max(1) as f64;
             // Most of the row's shrubs inside an `overgrown` entry make it overgrown whatever its mean height.
             let entry = (n < rows)

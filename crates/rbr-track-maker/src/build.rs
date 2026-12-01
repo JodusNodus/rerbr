@@ -1349,6 +1349,11 @@ fn footprints_of<'a>(input: &'a Input) -> &'a [Vec<[f64; 2]>] {
     input.buildings.map_or(&[][..], |b| &b.footprints[..])
 }
 
+/// The houses' footprints: the trimmed hedges' reach (a farm's barns and sheds do not make a neat hedge).
+fn dwellings_of<'a>(input: &'a Input) -> &'a [Vec<[f64; 2]>] {
+    input.buildings.map_or(&[][..], |b| &b.dwellings[..])
+}
+
 /// The poles and pylons on the stage's ground, off the paved strip. With `textured_poles` the wooden poles' shafts
 /// and cross-arms carry UVs into the pole atlas instead of a flat colour.
 fn overhead(
@@ -2836,7 +2841,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     near.contains(&[p])
                 }
             },
-            &|t| crate::buildings::covers(footprints_of(input), t.e, t.n, treeset::NEAT_REACH),
+            &|t| crate::buildings::covers(dwellings_of(input), t.e, t.n, treeset::NEAT_REACH),
             &|e, n| clearance(&road_line, &shift_line, e, n),
             input.edits.map_or(&[], |a| a.edits.trims.as_slice()),
             input.edits.map_or(&[], |a| a.edits.overgrown.as_slice()),
@@ -2875,7 +2880,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         } else {
             thinned
         };
-        let (near_mesh, footprints) = (input.near_mesh, footprints_of(input));
+        let (near_mesh, footprints) = (input.near_mesh, dwellings_of(input));
         let mut placed = models.place_rows(
             &thinned,
             input.bare.unwrap_or(input.ground),
