@@ -135,6 +135,7 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 | `--vista M` | 10 000 | Far ring end (the renderer's far plane is 10 km, `coords::FAR`) |
 | `--paved-width lidar\|off` (`--paved-dump`) | lidar with `--lidar` | Paved strip from LiDAR intensity |
 | `--road-source picc` (`road_source`) | LiDAR | PICC-primary road fit |
+| `--road-line paved\|fit` (`road_line`) | paved with PICC | Line on the paved strip's middle (`centre`), or the bench fit's |
 | `--osm-roads guide\|paved\|sideroads\|off` | off | OSM assist for strips and mouths; side roads |
 | `--road-texture DIR`, `--road-look FILE` | flat grey | Road diffuse and look |
 | `--road-rough IRI\|off`, `--road-edge off` | 1.0, on | Roughness field; raised edge |
@@ -204,6 +205,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   longest gap 74 m), LiDAR, canopy-aware ortho, OSM and smoothness in the gaps; `paved::extents_fitted` keeps surveyed edges. Edge
   error p50/p90 0.39/1.23 -> 0.16/0.76 m, width bias +0.27 -> +0.01 m; full build valid (fullest cell 64 515 of 65 536). Not
   default: the driveline leaves the strip at 20.8 % of stations in km 3.5-4.2 (2.33 m max); recentre jointly before switching.
+- Road line on the strip (`centre::line`, `--road-line paved`, default with `--road-source picc`): the bench fit took verges,
+  drives and yards (its middle over 1 m off PICC's centre at 30 % of stations) and kept 20-160 m swings: S-bends of 1-2 m over
+  40-60 m on straights (37 sections over 0.4 m rms; driveline wiggle against PICC 0.57 m rms, OSM's 0.19). The line moves onto a
+  first PICC-primary pass's strip middles and is smoothed by a third-difference penalty (Whittaker, lambda 200 on 2 m stations:
+  straights and arcs free, so bends keep their radius); surveyed stations weigh 1, unsurveyed ones within 40 m of a survey
+  nothing (bridged: junction mouths), deeper ones up to 0.1; then `limit_curvature`. Pieces: wiggle 1.44 -> 0.02 m rms at
+  0.85-1.25 km, hairpin exit at 7.9 km on the road (was 3.1 m inside), 6.75-7.30 km 0.05 m; the line is 0.5 % shorter there.
+  Changes the driveline, road collision and pacenotes; `reference/alignment-dl.json` (video to driveline s) is remapped through
+  map positions after it.
 - Bridges: the terrain is bare earth, so a bridge is a dip. `bridge::find` raises dips over 2 m under a chord ≤ 30 m to the chord
   (width + 0.5 m, 1:1 sides); `bridge::refine` takes extent, height and width from class 10 (12+ returns a metre): 2.7 km deck 33
   m, 9.4 km 31 m (OSM ways 916773019, 342138355); ends rise at 3 %. `deck`: ground opened to the bare valley, slab 0.6 m, parapets

@@ -171,10 +171,10 @@ pub(crate) fn smoothed(values: &[Option<f64>], fallback: f64, median: usize, sig
 const INSIDE: f64 = 0.75;
 /// No bend of the fitted line is tighter than this radius, metres (a junction's corner or a hairpin's apex traced as a
 /// corner of 1-2 m radius is rounded to what a car turns).
-const TIGHTEST: f64 = 5.;
+pub(crate) const TIGHTEST: f64 = 5.;
 /// ...but no point of it moves further than this from the fitted line, metres: the drawn road and the collision band follow
 /// the line, and rounding a junction's mouth further cut 4-7 m through the trees.
-const KEEP: f64 = 2.;
+pub(crate) const KEEP: f64 = 2.;
 /// The bend's radius is taken from the heading change over this far either side, metres.
 const BEND: f64 = 4.;
 

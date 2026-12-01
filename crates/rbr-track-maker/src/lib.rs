@@ -35,6 +35,7 @@ pub mod build;
 pub mod timing;
 pub mod memo;
 pub mod buildings;
+pub mod centre;
 pub mod cli;
 pub mod cover;
 pub mod cracks;
