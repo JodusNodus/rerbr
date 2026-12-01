@@ -112,6 +112,13 @@ const FILL_CROWN_GAIN: f64 = 1.3;
 /// A tall broadleaf (m) is a mature stand's: a bare bole to about half its height ([`TALL_START`]) in the video, so it takes
 /// a model whose own crown starts at [`TALL_BASE`] of its height or more (the broad jacaranda's starts at 0.2).
 pub const TALL_BROADLEAF: f64 = 20.;
+/// A filler broadleaf under the woods' canopy is a stand's from this height (m): the video's beech stands are straight grey
+/// stems with small high crowns from about 15 m, where a forked low-crowned model reads as a hedgerow tree.
+pub const TALL_FILL: f64 = 14.;
+/// Whether `t` is tall enough to be a stand's stem ([`TALL_BROADLEAF`], [`TALL_FILL`] for a filler).
+fn is_tall(t: &TreePlacement) -> bool {
+    t.kind == Kind::Broadleaf && t.height >= if t.fill { TALL_FILL } else { TALL_BROADLEAF }
+}
 const TALL_BASE: f64 = 0.4;
 const TALL_START: f64 = 0.5;
 /// A near model whose trunk triangles' median edge at the tree's size is over this (m) is drawn as cards: the trunk's
@@ -256,6 +263,8 @@ pub const GRADE_BARE_TREE: [f32; 3] = lit([0.25, 0.23, 0.19]);
 pub const MATURE_CONIFER: f64 = 12.;
 /// The share of fill conifers a tree-set build draws as broadleaves.
 pub const FILL_CONIFER_BROAD: f64 = 0.6;
+/// A conifer this tall (m) among woods neighbours is a spruce stand's, the dark wall of the video: it keeps its conifer draw.
+pub const WALL_CONIFER: f64 = 15.;
 /// The share of the other conifer placements drawn as broadleaves (the video's mixed woods and lines have fewer spruce than
 /// the LiDAR's leaf-off ground share says).
 pub const OPEN_CONIFER_BROAD: f64 = 0.2;
@@ -3378,7 +3387,14 @@ impl TreeSet {
         // A fill conifer (canopy no crown reaches) is a guess from leaf-off returns under a closed canopy; the video's
         // woods are mostly broadleaves among the spruce, so a hashed share of them is drawn as broadleaves.
         let reclassed;
-        let broad = if t.fill { FILL_CONIFER_BROAD } else { OPEN_CONIFER_BROAD };
+        let stand_wall = t.height >= WALL_CONIFER && density >= WOOD_NEIGHBOURS;
+        let broad = if stand_wall {
+            0.
+        } else if t.fill {
+            FILL_CONIFER_BROAD
+        } else {
+            OPEN_CONIFER_BROAD
+        };
         let t = if t.kind == Kind::Conifer && (hash(t.n, t.e) >> 32) % 100 < (broad * 100.) as u64 {
             let radius = if t.fill { (0.2 * t.height).clamp(2., 4.) } else { t.crown_radius.clamp(2., 5.) };
             reclassed = TreePlacement { kind: Kind::Broadleaf, crown_radius: radius, ..*t };
@@ -3546,7 +3562,7 @@ fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)], di
         if !low.is_empty() {
             allowed = low;
         }
-    } else if t.kind == Kind::Broadleaf && t.height >= TALL_BROADLEAF {
+    } else if is_tall(t) {
         let high: Vec<usize> =
             allowed.iter().copied().filter(|&i| candidates[i][0].crown_base >= TALL_BASE).collect();
         let high = if high.is_empty() {
@@ -3741,7 +3757,7 @@ fn crown_start(t: &TreePlacement, distant: bool) -> f64 {
     match t.kind {
         Kind::Conifer => CROWN_START.0,
         Kind::Broadleaf if distant => DISTANT_START,
-        Kind::Broadleaf if t.height >= TALL_BROADLEAF => TALL_START,
+        Kind::Broadleaf if is_tall(t) => TALL_START,
         Kind::Broadleaf => CROWN_START.1,
         Kind::Shrub => 0.,
     }
@@ -4510,7 +4526,7 @@ mod tests {
         let mut broad = [0; 2];
         for i in 0..200 {
             for (k, fill) in [false, true].into_iter().enumerate() {
-                let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 24., 1.5, Kind::Conifer);
+                let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 1.5, Kind::Conifer);
                 t.fill = fill;
                 let placed = set.place(&t, &models, 18, false, Reach::Far, &near, &blocks, &ground).unwrap();
                 // The synthetic set's broadleaves are `bfull`, `bbare` and `bhalf`.
@@ -4520,6 +4536,12 @@ mod tests {
         // Placed (non-fill) conifers: about 20 %; fill: about 60 %.
         assert!(broad[0] > 15 && broad[0] < 70, "{broad:?}");
         assert!(broad[1] > 100 && broad[1] < 150, "{broad:?}");
+        // A tall conifer among woods neighbours keeps its needles: the stand's dark wall.
+        for i in 0..100 {
+            let t = tree(1000. + f64::from(i) * 3.7, 5000., 24., 1.5, Kind::Conifer);
+            let placed = set.place(&t, &models, 18, false, Reach::Far, &near, &blocks, &ground).unwrap();
+            assert!(!placed.model.starts_with("ts:b") || placed.model == "ts:broad:scene", "{}", placed.model);
+        }
     }
 
     #[test]

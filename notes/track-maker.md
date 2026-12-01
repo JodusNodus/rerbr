@@ -595,6 +595,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Distant canopy: a broadleaf over `DISTANT_REACH` 32 m from the road is a crossed card on a slope: crown start 0.08 (not 0.5/0.3), spread x1.25, never the forest-photo
   models (long bare bole, small cap: the pale flat-capped lollipops in rows across valleys), and it takes the manifest's dark twin (`shade` 0.75, leaning ochre x1.05/1/0.88)
   which is now the distant canopy's only; near stands take the lit entries. Textures.zip +2-12 % per piece, card triangles unchanged.
+- Woods stems: a filler broadleaf from `TALL_FILL` 14 m takes the high-crown stem models (the video's beech stands are straight grey stems); a conifer from `WALL_CONIFER` 15 m among woods neighbours is never redrawn as a broadleaf (the dark spruce wall). The wall at 9000-9050 is still thin: its LiDAR trees are 15-20 m where the video's are ~30 m.
 - Lane hedges: a hedge row within `LANE_REACH` 8 m of the paved edge turns wild from 1.2 m (leaf-off LiDAR undershoots lane hedges), keeps a 1.8-3.2 m
   body (1.6 x LiDAR) under small crowns every 6-11 m. Drawn only (collision and driveline identical, +0.1 % triangles). Masses the LiDAR does not hold at all
   (3400 right, 6600 left) need `overgrown` stage entries, not a rule.
