@@ -30,7 +30,8 @@ pub const CROWD: usize = 3;
 pub const ROOF_REACH: f64 = 5.;
 const ROOF_RETURNS: usize = 2;
 pub const LEAST_HEIGHT: f64 = 7.5;
-pub const MAX_SPAN: f64 = 90.;
+/// Longest span of a line (m): rural medium-voltage lines hang on poles 100-150 m apart.
+pub const MAX_SPAN: f64 = 150.;
 /// Cosine of the sharpest turn a line takes at a pole (100 degrees between the two spans).
 const TURN: f64 = -0.17;
 pub const PYLON_RETURNS: usize = 120;
