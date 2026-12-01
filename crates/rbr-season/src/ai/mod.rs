@@ -24,9 +24,8 @@ pub use stage::{false_start_penalty, section_par, stage_time, track_par, Run, Ru
 
 /// `ai.ini` and `aidrv.ini`, from the embedded base: never read from disc (identical across installs).
 pub fn load_ai() -> Result<(Master, Roster), String> {
-    let text = |name: &str| {
-        String::from_utf8_lossy(rbr_formats::embedded::file(name).expect("embedded base")).into_owned()
-    };
+    let text =
+        |name: &str| String::from_utf8_lossy(rbr_formats::embedded::file(name).expect("embedded base")).into_owned();
     let master = rbr_formats::ai_ini::parse_master(&text("Misc/ai/ai.ini")).map_err(|e| format!("ai.ini: {e}"))?;
     let roster =
         rbr_formats::ai_ini::parse_roster(&text("Misc/ai/aidrv.ini")).map_err(|e| format!("aidrv.ini: {e}"))?;

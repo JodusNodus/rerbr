@@ -884,8 +884,6 @@ mod tests {
         assert_eq!(names(ngp_offered(&with_rsf, &[2, 4, 5, 6])), ["RETAIL2", "RETAIL4", "RETAIL6", "RSF"]);
     }
 
-    use rbr_formats::data::Data;
-
     /// A car both RSF and the added cars have (by pack folder or by name) is listed once, the added one; the others
     /// are listed with their source. Needs `RBR_DATA` (its `Cars.ini`).
     #[test]

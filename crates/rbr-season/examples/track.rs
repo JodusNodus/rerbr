@@ -22,7 +22,6 @@ fn read_trk(path: &Path) -> Option<DriveLineData> {
 }
 
 fn main() {
-    let data = rbr_formats::data::Data::from_env().expect("RBR_DATA");
     let (master, roster) = rbr_season::ai::load_ai().expect("ai.ini");
     let root = std::env::var_os("RBR_DATA").map(PathBuf::from).unwrap();
     let class = class_pace("WRC 2.0");

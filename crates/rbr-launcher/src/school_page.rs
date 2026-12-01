@@ -496,7 +496,7 @@ mod tests {
     #[test]
     fn every_lesson_has_its_stage_on_good_weather() {
         use rbr_gameplay::weather::{Draws, Preset};
-        let Some(data) = Data::from_env() else {
+        if Data::from_env().is_none() {
             eprintln!("skipping: RBR_DATA not set");
             return;
         };

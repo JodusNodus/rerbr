@@ -671,9 +671,8 @@ mod tests {
     #[test]
     fn embedded_weather_lists_match_retail() {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let retail = |name: &str| {
-            String::from_utf8_lossy(&data.member("Root/misc.rbz", name).expect("retail")).into_owned()
-        };
+        let retail =
+            |name: &str| String::from_utf8_lossy(&data.member("Root/misc.rbz", name).expect("retail")).into_owned();
         let table = exe_data::bytes(SEASON_TABLE, SEASON_ROWS * ROW_BYTES).expect("season table");
         let parsed = Season::parse(&table, &retail("Misc/nice_w.ini"), &retail("Misc/bad_w.ini"));
         assert_eq!((parsed.nice, parsed.bad), (Season::load().nice, Season::load().bad));

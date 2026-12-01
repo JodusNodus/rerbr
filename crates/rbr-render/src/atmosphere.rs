@@ -333,8 +333,7 @@ impl Atmosphere {
         let own = stage_files::folder(name)
             .zip(stage_files::parts(name))
             .and_then(|(folder, (id, _))| rsf::settings_text(folder, id));
-        let embedded =
-            || embedded::file("Maps\\TrackSettings.ini").map(|b| String::from_utf8_lossy(b).into_owned());
+        let embedded = || embedded::file("Maps\\TrackSettings.ini").map(|b| String::from_utf8_lossy(b).into_owned());
         let track = stage_files::name(name);
         [own, embedded()]
             .into_iter()
@@ -760,9 +759,6 @@ mod tests {
         );
     }
 
-    /// The embedded map-41 sky (`RBR_DATA`): its sections read like the retail ones, so a missing `Maps`
-    /// folder (disc-less) draws the same sky as the retail one. Only the 7 `41*` sections are embedded.
-    #[test]
     /// The embedded sky (`RBR_DATA`): complete and equal to the retail file, and the BTB sky stage reads its
     /// sections from it.
     #[test]
