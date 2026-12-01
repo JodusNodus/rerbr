@@ -1,0 +1,713 @@
+# key	phrase	category	ids	uses	sources
+and	And	links	0xff4	11546	copilot+mapping
+long	Long	modifier	0xffc	11387	copilot+flag+mapping
+tightens	Tightens	modifier	251;2002;2003;2004;2005;2006;2007;2015;2018;2019;2027;2043;2065;2066;2250;2264;0xff8;0xff9	10607	copilot+flag+mapping
+over_crest	Over Crest	obstacles	16;2029;2089;2090;2109;2191;2192;2193;2194;2195;2225;2245;2246;2257;2258;2269	8952	copilot+mapping
+don_t_cut	Don't cut	line	218;2016;2017;0xffa;0xffb	8500	copilot+flag+mapping
+four_right	Four Right	corners	8;2052	7583	copilot+mapping
+five_left	Five Left	corners	4;2056;2057;2405	7552	copilot+mapping
+four_left	Four Left	corners	3;2058	7492	copilot+mapping
+five_right	Five Right	corners	7;2050;2051;2406	7358	copilot+mapping
+six_right	Six Right	corners	6	6684	copilot+mapping
+six_left	Six Left	corners	5	6626	copilot+mapping
+three_right	Three Right	corners	9;2053	6239	copilot+mapping
+three_left	Three Left	corners	2;2059	6225	copilot+mapping
+into	Into	links	0xff3	4047	copilot+mapping
+two_right	Two Right	corners	10;2262	3612	copilot+mapping
+two_left	Two Left	corners	1;2263	3573	copilot+mapping
+short	Short	modifier	264;2202;2203	3258	copilot+mapping
+flat_left	Flat Left	corners	26	2886	copilot+mapping
+flat_right	Flat Right	corners	25	2695	copilot+mapping
+caution	Caution	cautions	32;301;302;2271	2546	copilot+mapping
+hairpin_left	Hairpin Left	corners	0;2040;2060;2061	2261	copilot+mapping
+jump	Jump	obstacles	20;2087;2107;2188;2196;2516	1998	copilot+mapping
+hairpin_right	Hairpin Right	corners	11;2041;2054;2055	1990	copilot+mapping
+narrows	Narrows	modifier	14	1926	copilot+flag+mapping
+bumps	Bumps	obstacles	19;300;2092;2237	1922	copilot+mapping
+care	Care	cautions	18;299;2021;2022;2270	1857	copilot+mapping
+keep_middle	Keep Middle	line	31	1222	copilot+mapping
+wide_exit	Wide Exit	modifier	15	1053	copilot+flag+mapping
+finish	Finish	links	22	1038	copilot+mapping
+crest	Crest	obstacles	340	1015	copilot+mapping
+bridge	Bridge	obstacles	27;200;2210	985	copilot+mapping
+one_left	One Left	corners	102	908	copilot+mapping
+keep_right	Keep Right	line	29	908	copilot+mapping
+keep_left	Keep Left	line	30	890	copilot+mapping
+one_right	One Right	corners	112	879	copilot+mapping
+maybe	Maybe	modifier	0xffd	728	copilot+flag+mapping
+twisty	Twisty	line	12	605	copilot+mapping
+brake	Brake	driving	217	566	copilot+mapping
+opens	Opens	modifier	298;2032;2033;2252	517	copilot+mapping
+double_caution	Double Caution	cautions	303	457	copilot+mapping
+straight	Straight	line	28	432	copilot+mapping
+ford	Ford	obstacles	17	177	copilot+mapping
+onto_gravel	Onto Gravel	mapping	540	104	mapping
+onto	Onto	links	0xff2	98	copilot+mapping
+over_jump	Over Jump	mapping	2088;2108;2189;2190	96	mapping
+flying_finish	Flying finish	links	2105	87	copilot+mapping
+onto_tarmac	Onto Tarmac	mapping	541	82	mapping
+slippery	Slippery	mapping	268	78	mapping
+tight	Tight	modifier	251	58	copilot+mapping
+onto_snow	Onto Snow	mapping	545	26	mapping
+slippy	Slippy	surface	277	23	copilot+mapping
+water	Water	obstacles	0xfed	17	copilot+mapping
+very_slippy	Very Slippy	surface	2217	6	copilot+mapping
+black_ice	Black Ice	surface	2260	4	copilot+mapping
+triple_caution	Triple Caution	cautions	304	1	copilot+mapping
+distance	Distance	links		0	copilot
+bump	Bump	obstacles		0	copilot
+start	Start	links		0	copilot
+stop_by_marshals	Stop by marshals	links		0	copilot
+care_in	Care in	cautions		0	copilot
+care_out	Care out	cautions		0	copilot
+precise	Precise	cautions		0	copilot
+deceptive	Deceptive	cautions		0	copilot
+hidden	Hidden	cautions		0	copilot
+blind	Blind	cautions		0	copilot
+sudden	Sudden	cautions		0	copilot
+important	Important	cautions		0	copilot
+draws_in	Draws In	cautions		0	copilot
+throws_out	Throws Out	cautions		0	copilot
+lifts	Lifts	cautions		0	copilot
+remember	Remember	cautions		0	copilot
+patient	Patient	cautions		0	copilot
+onto_next_lap	Onto next lap	links		0	copilot
+brow	Brow	obstacles		0	copilot
+ditch	Ditch	obstacles		0	copilot
+chicane	Chicane	obstacles		0	copilot
+dip	Dip	obstacles		0	copilot
+drop	Drop	obstacles		0	copilot
+gate	Gate	obstacles		0	copilot
+tunnel	Tunnel	obstacles		0	copilot
+curb	Curb	obstacles		0	copilot
+rails	Rails	obstacles		0	copilot
+railway	Railway	obstacles		0	copilot
+hole	Hole	obstacles		0	copilot
+holes	Holes	obstacles		0	copilot
+grate	Grate	obstacles		0	copilot
+rut	Rut	obstacles		0	copilot
+ruts	Ruts	obstacles		0	copilot
+roundabout	Roundabout	obstacles		0	copilot
+junction	Junction	obstacles		0	copilot
+fork	Fork	obstacles		0	copilot
+lay_by	Lay-By	obstacles		0	copilot
+incline	Incline	obstacles		0	copilot
+hill	Hill	obstacles		0	copilot
+slope	Slope	obstacles		0	copilot
+field	Field	obstacles		0	copilot
+sumppu_squash	Sumppu / Squash	obstacles		0	copilot
+left	Left	corners		0	copilot
+square_left	Square Left	corners		0	copilot
+left_into	Left Into	corners		0	copilot
+left_right	Left-Right	corners		0	copilot
+acute_left	Acute Left	corners		0	copilot
+left_around	Left Around	corners		0	copilot
+donut_left	Donut Left	corners		0	copilot
+short_left	Short Left	corners		0	copilot
+left_over	Left Over	corners		0	copilot
+left_entry_chicane	Left Entry Chicane	corners		0	copilot
+right	Right	corners		0	copilot
+square_right	Square Right	corners		0	copilot
+right_into	Right Into	corners		0	copilot
+right_left	Right-Left	corners		0	copilot
+acute_right	Acute Right	corners		0	copilot
+right_around	Right Around	corners		0	copilot
+donut_right	Donut Right	corners		0	copilot
+short_right	Short Right	corners		0	copilot
+right_over	Right Over	corners		0	copilot
+right_entry_chicane	Right Entry Chicane	corners		0	copilot
+keep_straight	Keep Straight	line		0	copilot
+keep_in	Keep In	line		0	copilot
+keep_out	Keep Out	line		0	copilot
+from_left	From Left	line		0	copilot
+from_right	From Right	line		0	copilot
+to_left	To Left	line		0	copilot
+to_right	To Right	line		0	copilot
+narrow	Narrow	modifier		0	copilot
+wide	Wide	modifier		0	copilot
+widens	Widens	modifier		0	copilot
+double	Double	modifier		0	copilot
+triple	Triple	modifier		0	copilot
+quadruple	Quadruple	modifier		0	copilot
+out	Out	modifier		0	copilot
+between	Between	modifier		0	copilot
+in	In	modifier		0	copilot
+middle	Middle	modifier		0	copilot
+slight	Slight	modifier		0	copilot
+very_short	Very Short	modifier		0	copilot
+very_long	Very Long	modifier		0	copilot
+round	Round	modifier		0	copilot
+sharp	Sharp	modifier		0	copilot
+dont	Dont	modifier		0	copilot
+section	Section	modifier		0	copilot
+early	Early	modifier		0	copilot
+late	Late	modifier		0	copilot
+double_tightens	Double tightens	modifier		0	copilot
+steep	Steep	modifier		0	copilot
+deep	Deep	modifier		0	copilot
+half_short	Half short	modifier		0	copilot
+extra_short	Extra short	modifier		0	copilot
+extra_extra_short	Extra Extra Short	modifier		0	copilot
+fucking_short	Fucking Short	modifier		0	copilot
+shortshort	Shortshort	modifier		0	copilot
+narrow_entry	Narrow Entry	modifier		0	copilot
+narrow_exit	Narrow Exit	modifier		0	copilot
+wide_entry	Wide Entry	modifier		0	copilot
+minus	Minus	modifier		0	copilot
+minus_minus	Minus Minus	modifier		0	copilot
+plus	Plus	modifier		0	copilot
+plus_plus	Plus Plus	modifier		0	copilot
+half_long	Half long	modifier		0	copilot
+extra_long	Extra Long	modifier		0	copilot
+extra_extra_long	Extra Extra Long	modifier		0	copilot
+fucking_long	Fucking Long	modifier		0	copilot
+longlong	Longlong	modifier		0	copilot
+faster_section	Faster section	modifier		0	copilot
+slower_section	Slower section	modifier		0	copilot
+narrower_section	Narrower section	modifier		0	copilot
+wider_section	Wider section	modifier		0	copilot
+bale	Bale	construction		0	copilot
+tire	Tire	construction		0	copilot
+barrel	Barrel	construction		0	copilot
+rock	Rock	construction		0	copilot
+pole	Pole	construction		0	copilot
+bush	Bush	construction		0	copilot
+tree	Tree	construction		0	copilot
+path	Path	construction		0	copilot
+puddle	Puddle	construction		0	copilot
+spectator	Spectator	construction		0	copilot
+marshall	Marshall	construction		0	copilot
+house	House	construction		0	copilot
+banner	Banner	construction		0	copilot
+barrier	Barrier	construction		0	copilot
+island	Island	construction		0	copilot
+walkway	Walkway	construction		0	copilot
+sign	Sign	construction		0	copilot
+log	Log	construction		0	copilot
+car	Car	construction		0	copilot
+snow_bank	Snow Bank	construction		0	copilot
+stump	Stump	construction		0	copilot
+netting	Netting	construction		0	copilot
+tape	Tape	construction		0	copilot
+wall	Wall	construction		0	copilot
+fence	Fence	construction		0	copilot
+cone	Cone	construction		0	copilot
+dry	Dry	surface		0	copilot
+damp	Damp	surface		0	copilot
+wet	Wet	surface		0	copilot
+dirty	Dirty	surface		0	copilot
+muddy	Muddy	surface		0	copilot
+grippy	Grippy	surface		0	copilot
+bumpy	Bumpy	surface		0	copilot
+rough	Rough	surface		0	copilot
+smooth	Smooth	surface		0	copilot
+grit	Grit	surface		0	copilot
+gravel	Gravel	surface		0	copilot
+dirt	Dirt	surface		0	copilot
+tarmac	Tarmac	surface		0	copilot
+concrete	Concrete	surface		0	copilot
+rubble	Rubble	surface		0	copilot
+snow	Snow	surface		0	copilot
+ice	Ice	surface		0	copilot
+mud	Mud	surface		0	copilot
+cobbles	Cobbles	surface		0	copilot
+direct	Direct	line		0	copilot
+directly	Directly	line		0	copilot
+take	Take	line		0	copilot
+next	Next	line		0	copilot
+hang	Hang	line		0	copilot
+again	Again	line		0	copilot
+hook	Hook	line		0	copilot
+clip	Clip	line		0	copilot
+cut_late	Cut Late	line		0	copilot
+cut_early	Cut Early	line		0	copilot
+cut_full	Cut Full	line		0	copilot
+cut_slightly	Cut Slightly	line		0	copilot
+cut_through	Cut Through	line		0	copilot
+cut_deep	Cut Deep	line		0	copilot
+dont_cut_early	Dont cut early	line		0	copilot
+line	Line	line		0	copilot
+camber	Camber	line		0	copilot
+bad_camber	Bad camber	line		0	copilot
+good_camber	Good camber	line		0	copilot
+leftish	Leftish	line		0	copilot
+rightish	Rightish	line		0	copilot
+go_round	Go Round	line		0	copilot
+double_don_t	Double Don't	line		0	copilot
+triple_don_t	Triple Don't	line		0	copilot
+positive_camber	Positive Camber	line		0	copilot
+negative_camber	Negative Camber	line		0	copilot
+to_sight_distance	To Sight Distance	line		0	copilot
+stay	Stay	line		0	copilot
+stay_in	Stay in	line		0	copilot
+stay_out	Stay Out	line		0	copilot
+stay_narrow	Stay Narrow	line		0	copilot
+stay_wide	Stay Wide	line		0	copilot
+down	Down	line		0	copilot
+up	Up	line		0	copilot
+through	Through	links		0	copilot
+take_exit	Take Exit	links		0	copilot
+for	For	links		0	copilot
+then	Then	links		0	copilot
+immediate	Immediate	links		0	copilot
+continues	Continues	links		0	copilot
+over	Over	links		0	copilot
+done	Done	links		0	copilot
+brake_hard	Brake Hard	driving		0	copilot
+braking	Braking	driving		0	copilot
+dab_the_brake	Dab [the brake]	driving		0	copilot
+handbrake	Handbrake	driving		0	copilot
+slow	Slow	driving		0	copilot
+slowing	Slowing	driving		0	copilot
+walking_speed_walk	Walking speed / Walk	driving		0	copilot
+stop	Stop	driving		0	copilot
+lift	Lift	driving		0	copilot
+neat	Neat	driving		0	copilot
+faster	Faster	driving		0	copilot
+flatout	Flatout	driving		0	copilot
+brave	Brave	driving		0	copilot
+believe_trust	Believe/Trust	driving		0	copilot
+rotate	Rotate	driving		0	copilot
+understeer	Understeer	driving		0	copilot
+dont_lock_up	Dont lock-up	driving		0	copilot
+before	Before	prepositions		0	copilot
+after	After	prepositions		0	copilot
+behind	Behind	prepositions		0	copilot
+near	Near	prepositions		0	copilot
+on	On	prepositions		0	copilot
+off	Off	prepositions		0	copilot
+until	Until	prepositions		0	copilot
+at	At	prepositions		0	copilot
+at_entry	At Entry	prepositions		0	copilot
+at_exit	At Exit	prepositions		0	copilot
+at_first	At First	prepositions		0	copilot
+at_second	At Second	prepositions		0	copilot
+at_third	At Third	prepositions		0	copilot
+at_fourth	At Fourth	prepositions		0	copilot
+at_fifth	At Fifth	prepositions		0	copilot
+tightens_to_five	Tightens to 5	adjectives		0	copilot
+tightens_to_four	Tightens to 4	adjectives		0	copilot
+tightens_to_three	Tightens to 3	adjectives		0	copilot
+tightens_to_two	Tightens to 2	adjectives		0	copilot
+tightens_to_square	Tightens to Square	adjectives		0	copilot
+tightens_to_one	Tightens to 1	adjectives		0	copilot
+tightens_to_hairpin	Tightens to Hairpin	adjectives		0	copilot
+tightens_to_acute	Tightens to Acute	adjectives		0	copilot
+hairpin	Hairpin	adjectives		0	copilot
+acute	Acute	adjectives		0	copilot
+opens_to_six	Opens to 6	adjectives		0	copilot
+opens_to_five	Opens to 5	adjectives		0	copilot
+opens_to_four	Opens to 4	adjectives		0	copilot
+opens_to_three	Opens to 3	adjectives		0	copilot
+opens_to_two	Opens to 2	adjectives		0	copilot
+opens_to_square	Opens to Square	adjectives		0	copilot
+opens_to_one	Opens to 1	adjectives		0	copilot
+opens_to_hairpin	Opens to Hairpin	adjectives		0	copilot
+opens_tightens	Opens tightens	adjectives		0	copilot
+opens_little	Opens little	adjectives		0	copilot
+opens_early	Opens early	adjectives		0	copilot
+opens_late	Opens late	adjectives		0	copilot
+opens_long	Opens long	adjectives		0	copilot
+opens_verylong	Opens verylong	adjectives		0	copilot
+opens_round	Opens Round	adjectives		0	copilot
+tightens_opens	Tightens opens	adjectives		0	copilot
+tightens_little	Tightens little	adjectives		0	copilot
+tightens_early	Tightens early	adjectives		0	copilot
+tightens_late	Tightens late	adjectives		0	copilot
+tightens_long	Tightens long	adjectives		0	copilot
+tightens_verylong	Tightens verylong	adjectives		0	copilot
+tightens_sharp	Tightens Sharp	adjectives		0	copilot
+tightens_round	Tightens Round	adjectives		0	copilot
+opens_very_very_long	Opens Very Very Long	adjectives		0	copilot
+opens_fucking_long	Opens Fucking Long	adjectives		0	copilot
+tightens_very_very_long	Tightens Very Very Long	adjectives		0	copilot
+tightens_fucking_long	Tightens Fucking Long	adjectives		0	copilot
+nips	Nips	adjectives		0	copilot
+at_bale	At Bale	prepositions		0	copilot
+at_tire	At Tire	prepositions		0	copilot
+at_barrel	At Barrel	prepositions		0	copilot
+at_rock	At Rock	prepositions		0	copilot
+at_pole	At Pole	prepositions		0	copilot
+at_bush	At Bush	prepositions		0	copilot
+at_tree	At Tree	prepositions		0	copilot
+at_path	At Path	prepositions		0	copilot
+at_puddle	At Puddle	prepositions		0	copilot
+at_spectator	At Spectator	prepositions		0	copilot
+at_marshall	At Marshall	prepositions		0	copilot
+at_house	At House	prepositions		0	copilot
+at_banner	At Banner	prepositions		0	copilot
+at_barrier	At Barrier	prepositions		0	copilot
+at_island	At Island	prepositions		0	copilot
+at_walkway	At Walkway	prepositions		0	copilot
+at_sign	At Sign	prepositions		0	copilot
+at_log	At Log	prepositions		0	copilot
+at_car	At Car	prepositions		0	copilot
+at_snow_bank	At Snow Bank	prepositions		0	copilot
+at_stump	At Stump	prepositions		0	copilot
+at_netting	At Netting	prepositions		0	copilot
+at_tape	At Tape	prepositions		0	copilot
+at_wall	At Wall	prepositions		0	copilot
+at_fence	At Fence	prepositions		0	copilot
+at_cone	At Cone	prepositions		0	copilot
+at_split	At Split	prepositions		0	copilot
+at_ford	At Ford	prepositions		0	copilot
+at_bump	At Bump	prepositions		0	copilot
+at_jump	At Jump	prepositions		0	copilot
+at_bridge	At Bridge	prepositions		0	copilot
+at_crest	At Crest	prepositions		0	copilot
+at_brow	At Brow	prepositions		0	copilot
+at_ditch	At Ditch	prepositions		0	copilot
+at_chicane	At Chicane	prepositions		0	copilot
+at_dip	At Dip	prepositions		0	copilot
+at_drop	At Drop	prepositions		0	copilot
+at_gate	At Gate	prepositions		0	copilot
+at_tunnel	At Tunnel	prepositions		0	copilot
+at_curb	At Curb	prepositions		0	copilot
+at_rails	At Rails	prepositions		0	copilot
+at_railway	At Railway	prepositions		0	copilot
+at_bumps	At Bumps	prepositions		0	copilot
+at_hole	At Hole	prepositions		0	copilot
+at_grate	At Grate	prepositions		0	copilot
+at_rut	At Rut	prepositions		0	copilot
+at_ruts	At Ruts	prepositions		0	copilot
+at_roundabout	At Roundabout	prepositions		0	copilot
+at_junction	At Junction	prepositions		0	copilot
+at_fork	At Fork	prepositions		0	copilot
+at_layby	At Layby	prepositions		0	copilot
+at_incline	At Incline	prepositions		0	copilot
+at_hill	At Hill	prepositions		0	copilot
+at_slope	At Slope	prepositions		0	copilot
+at_field	At Field	prepositions		0	copilot
+at_water	At Water	prepositions		0	copilot
+at_sumppu	At Sumppu	prepositions		0	copilot
+at_black	At Black	prepositions		0	copilot
+at_blue	At Blue	prepositions		0	copilot
+at_green	At Green	prepositions		0	copilot
+at_red	At Red	prepositions		0	copilot
+at_white	At White	prepositions		0	copilot
+at_yellow	At Yellow	prepositions		0	copilot
+at_object	At Object	prepositions		0	copilot
+at_thing	At Thing	prepositions		0	copilot
+at_mark	At Mark	prepositions		0	copilot
+at_bales	At Bales	prepositions		0	copilot
+at_tires	At Tires	prepositions		0	copilot
+at_barrels	At Barrels	prepositions		0	copilot
+at_rocks	At Rocks	prepositions		0	copilot
+at_poles	At Poles	prepositions		0	copilot
+at_bushes	At Bushes	prepositions		0	copilot
+at_trees	At Trees	prepositions		0	copilot
+at_paths	At Paths	prepositions		0	copilot
+at_puddles	At Puddles	prepositions		0	copilot
+at_spectators	At Spectators	prepositions		0	copilot
+at_marshalls	At Marshalls	prepositions		0	copilot
+at_houses	At Houses	prepositions		0	copilot
+at_banners	At Banners	prepositions		0	copilot
+at_barriers	At Barriers	prepositions		0	copilot
+at_islands	At Islands	prepositions		0	copilot
+at_walkways	At Walkways	prepositions		0	copilot
+at_signs	At Signs	prepositions		0	copilot
+at_logs	At Logs	prepositions		0	copilot
+at_cars	At Cars	prepositions		0	copilot
+at_snow_banks	At Snow Banks	prepositions		0	copilot
+at_stumps	At Stumps	prepositions		0	copilot
+at_nettings	At Nettings	prepositions		0	copilot
+at_tapes	At Tapes	prepositions		0	copilot
+at_walls	At Walls	prepositions		0	copilot
+at_fences	At Fences	prepositions		0	copilot
+at_cones	At Cones	prepositions		0	copilot
+bales	Bales	construction		0	copilot
+tires	Tires	construction		0	copilot
+barrels	Barrels	construction		0	copilot
+rocks	Rocks	construction		0	copilot
+poles	Poles	construction		0	copilot
+bushes	Bushes	construction		0	copilot
+trees	Trees	construction		0	copilot
+paths	Paths	construction		0	copilot
+puddles	Puddles	construction		0	copilot
+spectators	Spectators	construction		0	copilot
+marshalls	Marshalls	construction		0	copilot
+houses	Houses	construction		0	copilot
+banners	Banners	construction		0	copilot
+barriers	Barriers	construction		0	copilot
+islands	Islands	construction		0	copilot
+walkways	Walkways	construction		0	copilot
+signs	Signs	construction		0	copilot
+logs	Logs	construction		0	copilot
+cars	Cars	construction		0	copilot
+snow_banks	Snow Banks	construction		0	copilot
+stumps	Stumps	construction		0	copilot
+nettings	Nettings	construction		0	copilot
+tapes	Tapes	construction		0	copilot
+walls	Walls	construction		0	copilot
+fences	Fences	construction		0	copilot
+cones	Cones	construction		0	copilot
+grippy_middle	Grippy Middle	surface		0	copilot
+grippy_inside	Grippy Inside	surface		0	copilot
+grippy_outside	Grippy Outside	surface		0	copilot
+grippy_braking	Grippy Braking	surface		0	copilot
+grippy_entry	Grippy Entry	surface		0	copilot
+grippy_exit	Grippy Exit	surface		0	copilot
+maybe_grippy	Maybe Grippy	surface		0	copilot
+very_grippy	Very Grippy	surface		0	copilot
+dirty_middle	Dirty Middle	surface		0	copilot
+dirty_inside	Dirty Inside	surface		0	copilot
+dirty_outside	Dirty Outside	surface		0	copilot
+dirty_braking	Dirty Braking	surface		0	copilot
+dirty_entry	Dirty Entry	surface		0	copilot
+dirty_exit	Dirty Exit	surface		0	copilot
+maybe_dirty	Maybe Dirty	surface		0	copilot
+very_dirty	Very Dirty	surface		0	copilot
+muddy_middle	Muddy Middle	surface		0	copilot
+muddy_inside	Muddy Inside	surface		0	copilot
+muddy_outside	Muddy Outside	surface		0	copilot
+muddy_braking	Muddy Braking	surface		0	copilot
+muddy_entry	Muddy Entry	surface		0	copilot
+muddy_exit	Muddy Exit	surface		0	copilot
+maybe_muddy	Maybe Muddy	surface		0	copilot
+very_muddy	Very Muddy	surface		0	copilot
+slippy_middle	Slippy Middle	surface		0	copilot
+slippy_outside	Slippy Outside	surface		0	copilot
+slippy_inside	Slippy Inside	surface		0	copilot
+slippy_braking	Slippy Braking	surface		0	copilot
+slippy_entry	Slippy Entry	surface		0	copilot
+slippy_exit	Slippy Exit	surface		0	copilot
+maybe_slippy	Maybe Slippy	surface		0	copilot
+bumpy_middle	Bumpy Middle	surface		0	copilot
+bumpy_inside	Bumpy Inside	surface		0	copilot
+bumpy_outside	Bumpy Outside	surface		0	copilot
+bumpy_braking	Bumpy Braking	surface		0	copilot
+bumpy_entry	Bumpy Entry	surface		0	copilot
+bumpy_exit	Bumpy Exit	surface		0	copilot
+maybe_bumpy	Maybe Bumpy	surface		0	copilot
+very_bumpy	Very Bumpy	surface		0	copilot
+rough_middle	Rough Middle	surface		0	copilot
+rough_inside	Rough Inside	surface		0	copilot
+rough_outside	Rough Outside	surface		0	copilot
+rough_braking	Rough Braking	surface		0	copilot
+rough_entry	Rough Entry	surface		0	copilot
+rough_exit	Rough Exit	surface		0	copilot
+maybe_rough	Maybe Rough	surface		0	copilot
+very_rough	Very Rough	surface		0	copilot
+smooth_middle	Smooth Middle	surface		0	copilot
+smooth_inside	Smooth Inside	surface		0	copilot
+smooth_outside	Smooth Outside	surface		0	copilot
+smooth_braking	Smooth Braking	surface		0	copilot
+smooth_entry	Smooth Entry	surface		0	copilot
+smooth_exit	Smooth Exit	surface		0	copilot
+maybe_smooth	Maybe Smooth	surface		0	copilot
+very_smooth	Very Smooth	surface		0	copilot
+loose_grit	Loose Grit	surface		0	copilot
+loose_gravel	Loose Gravel	surface		0	copilot
+loose_dirt	Loose Dirt	surface		0	copilot
+loose_tarmac	Loose Tarmac	surface		0	copilot
+loose_concrete	Loose Concrete	surface		0	copilot
+loose_rubble	Loose Rubble	surface		0	copilot
+loose_snow	Loose Snow	surface		0	copilot
+loose_ice	Loose Ice	surface		0	copilot
+loose_black_ice	Loose Black Ice	surface		0	copilot
+loose_mud	Loose Mud	surface		0	copilot
+loose_cobbles	Loose Cobbles	surface		0	copilot
+firm_grit	Firm Grit	surface		0	copilot
+firm_gravel	Firm Gravel	surface		0	copilot
+firm_dirt	Firm Dirt	surface		0	copilot
+firm_tarmac	Firm Tarmac	surface		0	copilot
+firm_concrete	Firm Concrete	surface		0	copilot
+firm_rubble	Firm Rubble	surface		0	copilot
+firm_snow	Firm Snow	surface		0	copilot
+firm_ice	Firm Ice	surface		0	copilot
+firm_black_ice	Firm Black Ice	surface		0	copilot
+firm_mud	Firm Mud	surface		0	copilot
+firm_cobbles	Firm Cobbles	surface		0	copilot
+slippy_grit	Slippy Grit	surface		0	copilot
+slippy_gravel	Slippy Gravel	surface		0	copilot
+slippy_dirt	Slippy Dirt	surface		0	copilot
+slippy_tarmac	Slippy Tarmac	surface		0	copilot
+slippy_concrete	Slippy Concrete	surface		0	copilot
+slippy_rubble	Slippy Rubble	surface		0	copilot
+slippy_snow	Slippy Snow	surface		0	copilot
+slippy_ice	Slippy Ice	surface		0	copilot
+slippy_black_ice	Slippy Black Ice	surface		0	copilot
+slippy_mud	Slippy Mud	surface		0	copilot
+slippy_cobbles	Slippy Cobbles	surface		0	copilot
+grippy_grit	Grippy Grit	surface		0	copilot
+grippy_gravel	Grippy Gravel	surface		0	copilot
+grippy_dirt	Grippy Dirt	surface		0	copilot
+grippy_tarmac	Grippy Tarmac	surface		0	copilot
+grippy_concrete	Grippy Concrete	surface		0	copilot
+grippy_rubble	Grippy Rubble	surface		0	copilot
+grippy_snow	Grippy Snow	surface		0	copilot
+grippy_ice	Grippy Ice	surface		0	copilot
+grippy_black_ice	Grippy Black Ice	surface		0	copilot
+grippy_mud	Grippy Mud	surface		0	copilot
+grippy_cobbles	Grippy Cobbles	surface		0	copilot
+rough_grit	Rough Grit	surface		0	copilot
+rough_gravel	Rough Gravel	surface		0	copilot
+rough_dirt	Rough Dirt	surface		0	copilot
+rough_tarmac	Rough Tarmac	surface		0	copilot
+rough_concrete	Rough Concrete	surface		0	copilot
+rough_rubble	Rough Rubble	surface		0	copilot
+rough_snow	Rough Snow	surface		0	copilot
+rough_ice	Rough Ice	surface		0	copilot
+rough_black_ice	Rough Black Ice	surface		0	copilot
+rough_mud	Rough Mud	surface		0	copilot
+rough_cobbles	Rough Cobbles	surface		0	copilot
+smooth_grit	Smooth Grit	surface		0	copilot
+smooth_gravel	Smooth Gravel	surface		0	copilot
+smooth_dirt	Smooth Dirt	surface		0	copilot
+smooth_tarmac	Smooth Tarmac	surface		0	copilot
+smooth_concrete	Smooth Concrete	surface		0	copilot
+smooth_rubble	Smooth Rubble	surface		0	copilot
+smooth_snow	Smooth Snow	surface		0	copilot
+smooth_ice	Smooth Ice	surface		0	copilot
+smooth_black_ice	Smooth Black Ice	surface		0	copilot
+smooth_mud	Smooth Mud	surface		0	copilot
+smooth_cobbles	Smooth Cobbles	surface		0	copilot
+damp_grit	Damp Grit	surface		0	copilot
+damp_gravel	Damp Gravel	surface		0	copilot
+damp_dirt	Damp Dirt	surface		0	copilot
+damp_tarmac	Damp Tarmac	surface		0	copilot
+damp_concrete	Damp Concrete	surface		0	copilot
+damp_rubble	Damp Rubble	surface		0	copilot
+damp_snow	Damp Snow	surface		0	copilot
+damp_ice	Damp Ice	surface		0	copilot
+damp_black_ice	Damp Black Ice	surface		0	copilot
+damp_mud	Damp Mud	surface		0	copilot
+damp_cobbles	Damp Cobbles	surface		0	copilot
+wet_grit	Wet Grit	surface		0	copilot
+wet_gravel	Wet Gravel	surface		0	copilot
+wet_dirt	Wet Dirt	surface		0	copilot
+wet_tarmac	Wet Tarmac	surface		0	copilot
+wet_concrete	Wet Concrete	surface		0	copilot
+wet_rubble	Wet Rubble	surface		0	copilot
+wet_snow	Wet Snow	surface		0	copilot
+wet_ice	Wet Ice	surface		0	copilot
+wet_black_ice	Wet Black Ice	surface		0	copilot
+wet_mud	Wet Mud	surface		0	copilot
+wet_cobbles	Wet Cobbles	surface		0	copilot
+dry_grit	Dry Grit	surface		0	copilot
+dry_gravel	Dry Gravel	surface		0	copilot
+dry_dirt	Dry Dirt	surface		0	copilot
+dry_tarmac	Dry Tarmac	surface		0	copilot
+dry_concrete	Dry Concrete	surface		0	copilot
+dry_rubble	Dry Rubble	surface		0	copilot
+dry_snow	Dry Snow	surface		0	copilot
+dry_ice	Dry Ice	surface		0	copilot
+dry_black_ice	Dry Black Ice	surface		0	copilot
+dry_mud	Dry Mud	surface		0	copilot
+dry_cobbles	Dry Cobbles	surface		0	copilot
+fast	Fast	additional		0	copilot
+easy	Easy	additional		0	copilot
+medium	Medium	additional		0	copilot
+hard	Hard	additional		0	copilot
+k	K	additional		0	copilot
+square	Square	additional		0	copilot
+flat	Flat	additional		0	copilot
+good	Good	additional		0	copilot
+bad	Bad	additional		0	copilot
+negative	Negative	additional		0	copilot
+positive	Positive	additional		0	copilot
+light	Light	additional		0	copilot
+heavy	Heavy	additional		0	copilot
+small	Small	additional		0	copilot
+big	Big	additional		0	copilot
+much	Much	additional		0	copilot
+few	Few	additional		0	copilot
+many	Many	additional		0	copilot
+very	Very	additional		0	copilot
+extra	Extra	additional		0	copilot
+surface	Surface	additional		0	copilot
+one_part	One Part	additional		0	copilot
+two_parts	Two Parts	additional		0	copilot
+three_parts	Three Parts	additional		0	copilot
+four_parts	Four Parts	additional		0	copilot
+five_parts	Five Parts	additional		0	copilot
+turn	Turn	additional		0	copilot
+curve	Curve	additional		0	copilot
+fickle	Fickle	additional		0	copilot
+cramped	Cramped	additional		0	copilot
+edge	Edge	additional		0	copilot
+border	Border	additional		0	copilot
+slide	Slide	additional		0	copilot
+hollow	Hollow	additional		0	copilot
+shoulder	Shoulder	additional		0	copilot
+tightens_bad	Tightens Bad	modifier		0	copilot
+cut	Cut	line		0	copilot
+empty_call	Empty Call	links		0	copilot
+callout_time	Callout time	links		0	copilot
+callout_distance	Callout distance	links		0	copilot
+callout_adjust	Callout adjust	links		0	copilot
+sound_index	Sound index	links		0	copilot
+placeholder	Placeholder	links		0	copilot
+sound_file	Sound File	links		0	copilot
+standard_call	Standard Call	links		0	copilot
+7_left	7 Left	corners		0	copilot
+7_right	7 Right	corners		0	copilot
+tightens_to_six	Tightens to 6	adjectives		0	copilot
+opens_to_7	Opens to 7	adjectives		0	copilot
+slow_left	Slow Left	corners		0	copilot
+k_left	K Left	corners		0	copilot
+medium_left	Medium Left	corners		0	copilot
+fast_left	Fast Left	corners		0	copilot
+easy_left	Easy Left	corners		0	copilot
+easy_right	Easy Right	corners		0	copilot
+fast_right	Fast Right	corners		0	copilot
+medium_right	Medium Right	corners		0	copilot
+k_right	K Right	corners		0	copilot
+slow_right	Slow Right	corners		0	copilot
+tightens_to_easy	Tightens to Easy	adjectives		0	copilot
+tightens_to_fast	Tightens to Fast	adjectives		0	copilot
+tightens_to_medium	Tightens to Medium	adjectives		0	copilot
+tightens_to_k	Tightens to K	adjectives		0	copilot
+tightens_to_slow	Tightens to Slow	adjectives		0	copilot
+opens_to_flat	Opens to Flat	adjectives		0	copilot
+opens_to_easy	Opens to Easy	adjectives		0	copilot
+opens_to_fast	Opens to Fast	adjectives		0	copilot
+opens_to_medium	Opens to Medium	adjectives		0	copilot
+opens_to_k	Opens to K	adjectives		0	copilot
+opens_to_slow	Opens to Slow	adjectives		0	copilot
+corners	Corners	ui categories		0	copilot
+links	Links	ui categories		0	copilot
+cautions	Cautions	ui categories		0	copilot
+modifier	Modifier	ui categories		0	copilot
+obstacles	Obstacles	ui categories		0	copilot
+construction	Construction	ui categories		0	copilot
+driving	Driving	ui categories		0	copilot
+prepositions	Prepositions	ui categories		0	copilot
+additional	Additional	ui categories		0	copilot
+don_t_cut_late	Don't cut late	line		0	copilot
+one	One	range	R1	0	range
+two	Two	range	R2	0	range
+three	Three	range	R3	0	range
+four	Four	range	R4	0	range
+five	Five	range	R5	0	range
+six	Six	range	R6	0	range
+seven	Seven	range	R7	0	range
+eight	Eight	range	R8	0	range
+nine	Nine	range	R9	0	range
+ten	Ten	range	R10	0	range
+twenty	Twenty	range	R20	0	range
+thirty	Thirty	range	R30	0	range
+forty	Forty	range	R40	0	range
+fifty	Fifty	range	R50	0	range
+sixty	Sixty	range	R60	0	range
+seventy	Seventy	range	R70	0	range
+eighty	Eighty	range	R80	0	range
+ninety	Ninety	range	R90	0	range
+one_hundred	One hundred	range	R100	0	range
+one_hundred_twenty	One hundred twenty	range	R120	0	range
+one_hundred_forty	One hundred forty	range	R140	0	range
+one_hundred_fifty	One hundred fifty	range	R150	0	range
+one_hundred_sixty	One hundred sixty	range	R160	0	range
+one_hundred_eighty	One hundred eighty	range	R180	0	range
+two_hundred	Two hundred	range	R200	0	range
+two_hundred_fifty	Two hundred fifty	range	R250	0	range
+three_hundred	Three hundred	range	R300	0	range
+three_hundred_fifty	Three hundred fifty	range	R350	0	range
+four_hundred	Four hundred	range	R400	0	range
+four_hundred_fifty	Four hundred fifty	range	R450	0	range
+five_hundred	Five hundred	range	R500	0	range
+six_hundred	Six hundred	range	R600	0	range
+seven_hundred	Seven hundred	range	R700	0	range
+eight_hundred	Eight hundred	range	R800	0	range
+nine_hundred	Nine hundred	range	R900	0	range
+one_thousand	One thousand	range	R1000	0	range

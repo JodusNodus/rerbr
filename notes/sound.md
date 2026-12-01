@@ -342,6 +342,21 @@ pack layout in `rbr_formats::pacenote`.
   through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
   `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail
   bank. The viewer HUD follows the pack's fired calls without an audio device (`use_custom_hud`).
+- TTS co-driver (5b, research; 2026-12-01): one complete voice, no mixing. `scripts/codriver-tts/`
+  holds the generator input (`vocabulary.tsv`: 712 clips ranked by usage from MAPPING.md's MyPacenotes
+  census, phrase wording from RBR CoPilot's MIT English with numbers as words, plus pack-only rows for
+  onto-gravel/tarmac/snow) and `render.py` (offline Piper TTS, a dev tool: `rhasspy/piper` is MIT,
+  `piper1-gpl` GPL-3, neither shipped). Licence conclusion: public-domain/CC0 single-speaker Piper
+  voices ship freely (en_US-bryce/norman/john, ljspeech, kristin; en_US-joe/kathleen; Apache-2.0 en_US-sam;
+  Kokoro Apache-2.0 with stated permissive training data), CC BY 4.0 voices with attribution (en_GB-cori,
+  libritts(_r), vctk; jenny_dioco's custom permissive terms); no to NC/SA sets (ryan, hfc, semaine), the
+  research-only Blizzard lessac set, All-Rights-Reserved apope, and share-alike OpenSLR 83 (both en_GB
+  dialect voices); arctic mixed and amy/danny ambiguous stay unclear. Auditioned 26 clips at length_scale
+  0.85 in bryce, norman, ljspeech and cori (`/tmp/codriver-tts/`, not kept): norman rambles on one-word
+  calls ("jump" 3.9 s, "and"/"fifty" 2.4 s), the other three are clean; recommended bryce (public domain
+  US male, single speaker, brisk 20.6 s per 26 clips), radio band-pass tried (300 Hz-3.4 kHz: -6.8 dB RMS,
+  mostly low-end out; unjudged by ear). Full vocabulary renders in 2m17s wall per voice (~10 min audio,
+  35 MB WAV+OGG). Open: which voice ships, grade words (numbers vs Slow/K/..), and the ear check.
 
 ## Countdown
 

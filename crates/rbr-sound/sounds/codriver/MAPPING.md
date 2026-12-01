@@ -33,14 +33,14 @@ convention); a Numeric-convention style file could map them later.
 | 4 / 7 | "five" (fast) | `five_left/right` | 7334 / 7138 |
 | 5 / 6 | "six" (easy) → 5 | `five_left/right` | 6626 / 6684 |
 | 26 / 25 | flat → 5 | `five_left/right` | 2886 / 2695 |
-| 2050 / 2056 | flat-minus → 5 | `five_` takes | 81 / 86 |
-| 2051 / 2057 | quick (fast) → 5 | `five_` takes | 96 / 110 |
-| 2052 / 2058 | em (medium) → 4 | `four_` takes | 275 / 281 |
-| 2053 / 2059 | plus (K) → 3 | `three_` takes | 446 / 385 |
-| 2054 / 2060 | minus (hairpin) | `hairpin_` takes | 120 / 100 |
-| 2055 / 2061 | very slow (hairpin) | `hairpin_` takes | 24 / 14 |
+| 2056 / 2050 | flat-minus → 5 | `five_` takes | 86 / 81 |
+| 2057 / 2051 | quick (fast) → 5 | `five_` takes | 110 / 96 |
+| 2058 / 2052 | em (medium) → 4 | `four_` takes | 281 / 275 |
+| 2059 / 2053 | plus (K) → 3 | `three_` takes | 385 / 446 |
+| 2060 / 2054 | minus (hairpin) | `hairpin_` takes | 100 / 120 |
+| 2061 / 2055 | very slow (hairpin) | `hairpin_` takes | 14 / 24 |
 | 2040 / 2041 | acute (hairpin) | `hairpin_` takes | 143 / 128 |
-| 2262 / 2263 | square-plus (90) → 2 | `two_` takes | 239 / 179 |
+| 2263 / 2262 | square-plus (90) → 2 | `two_` takes | 179 / 239 |
 | 2405 / 2406 | leftish/rightish → 5 | `five_` takes | 22 / 43 |
 
 ## Crests and jumps (`link=INTO`, except the `_NOLINK` calls)
