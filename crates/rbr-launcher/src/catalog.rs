@@ -25,7 +25,7 @@ pub fn ngp_cars(archive: &Path) -> Vec<u32> {
         .filter(|&car| {
             let mut text = String::new();
             let name = format!("Physics/{}/common.lsp", PHYSICS_DIRS[car as usize]);
-            rbz::by_name(&mut zip, &name).is_ok_and(|mut file| file.read_to_string(&mut text).is_ok())
+            rbz::by_name_in(archive, &mut zip, &name).is_ok_and(|mut file| file.read_to_string(&mut text).is_ok())
                 && is_ngp_car(&text)
         })
         .collect()

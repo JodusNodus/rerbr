@@ -28,7 +28,7 @@ pub fn specs(car: &Car, archive: &Path) -> Option<CarSpecs> {
             let dir = PHYSICS_DIRS.get(car.slot as usize)?;
             let mut read = |name: &str| {
                 let mut bytes = Vec::new();
-                let mut file = rbz::by_name(&mut zip, &format!("Physics/{dir}/{name}")).ok()?;
+                let mut file = rbz::by_name_in(archive, &mut zip, &format!("Physics/{dir}/{name}")).ok()?;
                 file.read_to_end(&mut bytes).ok().map(|_| bytes)
             };
             (read("common.lsp")?, read("r_tarmac.lsp")?)

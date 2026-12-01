@@ -108,4 +108,5 @@ pub mod strings;
 pub mod tga;
 pub mod times;
 mod tokens;
+pub mod trace;
 pub mod trk;

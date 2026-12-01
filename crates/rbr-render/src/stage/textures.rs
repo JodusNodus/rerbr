@@ -367,9 +367,9 @@ impl Archives {
             let dir = self.files.get(&folder.to_ascii_lowercase()).filter(|d| d.is_dir())?;
             return std::fs::read(cars::resolve(dir, rest)?).ok();
         }
+        let file = self.files.get(&archive)?.clone();
         let open = self.open.entry(archive.clone()).or_insert_with(|| {
-            let file = self.files.get(&archive)?;
-            let zip = rbz::open(file).ok()?;
+            let zip = rbz::open(&file).ok()?;
             let entries = (0..zip.len())
                 .filter_map(|i| {
                     let name = zip.name_for_index(i)?.ok()?.to_ascii_lowercase();
@@ -379,7 +379,9 @@ impl Archives {
             Some(OpenArchive { zip, entries })
         });
         let archive = open.as_mut()?;
-        let &index = archive.entries.get(&entry)?;
+        let index = archive.entries.get(&entry);
+        rbr_formats::trace::member(&file, &entry, index.is_some());
+        let &index = index?;
         let mut bytes = Vec::new();
         archive.zip.by_index(index).ok()?.read_to_end(&mut bytes).ok()?;
         Some(bytes)

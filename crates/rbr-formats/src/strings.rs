@@ -46,8 +46,11 @@ pub fn english(data: &crate::data::Data) -> Result<Strings, String> {
     let archive = data.resolve("Root/strings.rbz").ok_or("Root/strings.rbz: not found")?;
     let mut zip = crate::rbz::open(&archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut zip.by_name("Strings/bstrings.eng").map_err(|e| e.to_string())?, &mut bytes)
-        .map_err(|e| e.to_string())?;
+    std::io::Read::read_to_end(
+        &mut crate::rbz::by_name_in(&archive, &mut zip, "Strings/bstrings.eng").map_err(|e| e.to_string())?,
+        &mut bytes,
+    )
+    .map_err(|e| e.to_string())?;
     parse(&bytes)
 }
 
