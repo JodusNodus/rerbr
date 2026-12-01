@@ -92,10 +92,10 @@ pub fn load(data: &Data, stage: &mut Stage) -> Option<Loaded> {
     Some(Loaded { fences, meshes })
 }
 
-/// The `.fnc`'s texture names (fixed width, NUL padded) from `Textures/fence.dat`.
+/// The `.fnc`'s texture names (fixed width, NUL padded) from `Textures/fence.dat` (else the base's).
 fn textures(data: &Data, names: &[Vec<u8>]) -> Vec<StageTexture> {
-    let path = data.install().join("Textures").join("fence.dat");
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let path = data.resolve("Textures\\fence.dat");
+    let bytes = path.as_deref().and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
     let entries = dat::parse(&bytes).unwrap_or_default();
     names
         .iter()
@@ -109,7 +109,8 @@ fn textures(data: &Data, names: &[Vec<u8>]) -> Vec<StageTexture> {
                 .filter(|b| rbr_formats::dds::parse(b).is_ok())
                 .map(|b| Image::Dds(b.to_vec()));
             if image.is_none() {
-                eprintln!("fences: no texture {file} in {}", path.display());
+                let at = path.as_deref().map(|p| p.display().to_string()).unwrap_or("missing".to_owned());
+                eprintln!("fences: no texture {file} in {at}");
             }
             StageTexture { request: format!("Textures\\{file}"), image, glow: None }
         })

@@ -4,7 +4,7 @@
 
 use crate::classic;
 use crate::track::{Physics, Track};
-use rbr_formats::{ini, stage_files};
+use rbr_formats::{data::Data, ini, stage_files};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -32,10 +32,11 @@ pub fn stage_name(out: &Path, number: u32) -> String {
     format!("{}/track-{number}_{LETTER}", out.display())
 }
 
-/// Writes `<out>/track-<number>_M.{lbs,dls,mat,trk,col}`, the [`RETAIL`] files copied from `maps` (the install's `Maps`
-/// folder) and `<out>/btb.ini` for `track`, and returns the stage name ([`stage_name`]). The plugin rebuilds the files on every load; we keep them while `btb.ini` holds the same [`stamp`]
+/// Writes `<out>/track-<number>_M.{lbs,dls,mat,trk,col}`, the [`RETAIL`] files copied from the install's `Maps`
+/// folder (else the base's) and `<out>/btb.ini` for `track`, and returns the stage name ([`stage_name`]). The plugin
+/// rebuilds the files on every load; we keep them while `btb.ini` holds the same [`stamp`]
 /// of the track folder (half a second to two on each load).
-pub fn prepare(track: &Track, number: u32, maps: &Path, out: &Path) -> Result<String, String> {
+pub fn prepare(track: &Track, number: u32, data: &Data, out: &Path) -> Result<String, String> {
     let name = stage_name(out, number);
     let source = format!(
         "[BTB]\nfolder={}\nstamp={}\nauto_circuit={}\n",
@@ -58,8 +59,8 @@ pub fn prepare(track: &Track, number: u32, maps: &Path, out: &Path) -> Result<St
     write("trk", classic::trk_from(track, crate::D3dx::Windows)?)?;
     write("col", crate::col::build(track)?)?;
     for ext in RETAIL {
-        let from = stage_files::in_dir(maps, &format!("{SKY_STAGE}.{ext}"))
-            .ok_or_else(|| format!("{}: no {SKY_STAGE}.{ext}", maps.display()))?;
+        let name = format!("Maps\\{SKY_STAGE}.{ext}");
+        let from = data.resolve(&name).ok_or_else(|| format!("{name}: not found"))?;
         write(ext, std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?)?;
     }
     // Last: a build cut short is not taken for a finished one.

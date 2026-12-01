@@ -67,16 +67,16 @@ pub struct Prepared {
 }
 
 /// Writes (or reuses) the pad of `material` and prepares it: `<player>/pad/<name>-b<BUILD>/` with `track/` (the BTB
-/// folder) and `stage/` (the prepared `track-<number>_M.*` files). `maps` is the install's `Maps` folder (the sky
-/// stage's retail files). Preparation is safe when several processes start at once on a cold cache: the whole
-/// directory is built under a temporary sibling name and renamed into place, never written in place.
-pub fn prepare(material: u8, maps: &Path) -> Result<Prepared, String> {
+/// folder) and `stage/` (the prepared `track-<number>_M.*` files). The sky stage's retail files come from the
+/// install's `Maps` folder (else the base's). Preparation is safe when several processes start at once on a cold
+/// cache: the whole directory is built under a temporary sibling name and renamed into place, never written in place.
+pub fn prepare(material: u8, data: &rbr_formats::data::Data) -> Result<Prepared, String> {
     let home = crate::player::player_folder().unwrap_or_else(|| std::env::temp_dir().join("rerbr"));
-    prepare_in(&home.join("pad"), material, maps)
+    prepare_in(&home.join("pad"), material, data)
 }
 
 /// [`prepare`] with the pads' folder given.
-pub fn prepare_in(base: &Path, material: u8, maps: &Path) -> Result<Prepared, String> {
+pub fn prepare_in(base: &Path, material: u8, data: &rbr_formats::data::Data) -> Result<Prepared, String> {
     let name = dir_name(material);
     let number = number(material);
     let surface = self::surface(material);
@@ -95,7 +95,7 @@ pub fn prepare_in(base: &Path, material: u8, maps: &Path) -> Result<Prepared, St
     std::fs::create_dir_all(tmp.join("track")).map_err(|e| format!("{}: {e}", tmp.display()))?;
     write_track(&tmp.join("track"), material)?;
     let track = track::Track::open(&tmp.join("track"))?;
-    stage::prepare(&track, number, maps, &tmp.join("stage"))?;
+    stage::prepare(&track, number, data, &tmp.join("stage"))?;
     // `stage::prepare` names the temporary track folder in `btb.ini`: point it at the final one before the
     // rename (the stamp hashes only names, sizes and times, which the rename keeps).
     let btb = tmp.join("stage").join(stage::SOURCE_FILE);

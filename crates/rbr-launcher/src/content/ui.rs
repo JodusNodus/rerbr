@@ -50,7 +50,7 @@ impl Form {
         }
         let home = self.here();
         let numbers = self.catalog.maps.iter().chain(&self.catalog.unlisted).map(|m| m.number).collect();
-        let weather = Some(self.data.install().join("Maps").join("TrackSettings.ini"));
+        let weather = self.data.resolve("Maps\\TrackSettings.ini");
         let known = Known { numbers, weather, cars: self.skin_targets() };
         self.start_run(move |report, cancel| super::run(&home, &known, &paths, report, cancel));
     }
