@@ -564,11 +564,8 @@ mod tests {
         let tracks = player.join(rbr_btb::player::TRACKS);
         let folder = tracks.join("777-Test Stage");
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(
-            folder.join("Tracks777.ini"),
-            "[Map777]\r\nTrackName=\"Maps\\777-Test Stage\\track-777\"\r\n",
-        )
-        .unwrap();
+        std::fs::write(folder.join("Tracks777.ini"), "[Map777]\r\nTrackName=\"Maps\\777-Test Stage\\track-777\"\r\n")
+            .unwrap();
         std::fs::write(
             folder.join("TrackSettings777.ini"),
             "[777O_E_crisp_clear]\r\nFogEnd = 5\r\n[777M_E_crisp_clear]\r\nFogEnd = 5\r\n",

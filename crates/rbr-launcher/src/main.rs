@@ -330,8 +330,8 @@ fn run() -> Result<(), String> {
         if let Some(form) = &mut form {
             form.crash.report = crash::last_crash(&home.join(home::LOGS));
         }
-        let no_install = settings.no_install == Some(true)
-            && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
+        let no_install =
+            settings.no_install == Some(true) && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
         let folder = settings.install_folder;
         let _joysticks = rbr_render::devices::Started::start();
         let event_loop = EventLoop::new().map_err(|e| e.to_string())?;

@@ -219,3 +219,17 @@ Still missing for a full disc-less drive: the launcher's disc-less mode (phase 7
 `--btb`/`--surface` (it currently treats an override stage number as retail, so BTB sound renders only via pad stages);
 fewer than one line per missing flip script (the skip logs once per script, five lines at boot with the patch's scripts).
 The Add flow still resolves the install's `TrackSettings.ini` (import-time, byte-identical to embedded).
+
+## No-install launcher (phase 7, first batch)
+
+With no install set (`no_install = on`, empty `install_folder`) the player folder is the game folder
+(`Data::new(<player folder>, None)`, `RBR_DATA`/`RBR_RSF` point at it). Verified: `rerbr --list` shows the added
+car and the BTB stage; `rerbr --command` succeeds; BTB `prepare` copies the embedded `fnc`/`ini` with no retail
+files; `Catalog::scan` lists no retail slots (not an error) and keeps added cars per car, a model-less one
+unavailable with `needs the RBR install (no model of its own)`; Welcome offers `Start without RBR`, Settings adds
+the install back or clears to no install, and the NGP download works with no install. Skipped: retail cars and
+stages (none listed), the rally school (no retail maps), and model-less added cars (listed, not drivable).
+Still missing for a full disc-less drive: `rbr-standalone --boot` reads `Cars/Cars.ini` via `Data::read`, which
+finds the added list `cars/cars.ini` case-insensitively (`rbr_formats::cars::resolve`) instead of the embedded
+table (`rbr-standalone/src/boot/mod.rs:332`); the 60k-step autopilot and the viewer screenshots are unverified
+until that lookup prefers the game file.

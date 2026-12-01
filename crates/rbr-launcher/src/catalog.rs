@@ -150,7 +150,11 @@ fn retail_entries(install: &Path) -> Result<Vec<cars::CarEntry>, String> {
 /// A model lookup's failure when there is no retail install: the stand-in needs `Cars.ini`, which a disc-less
 /// setup has none of. Other failures (encrypted files, unknown models) stay as they are.
 fn no_install_model(error: String, no_retail: bool) -> String {
-    if no_retail && error.starts_with("Cars.ini:") { NO_INSTALL_MODEL_REASON.into() } else { error }
+    if no_retail && error.starts_with("Cars.ini:") {
+        NO_INSTALL_MODEL_REASON.into()
+    } else {
+        error
+    }
 }
 
 /// The pack cars of RSF's cache at `root` (an RSF install), raced in slot 5, their models checked against the
@@ -546,11 +550,13 @@ impl Catalog {
             }
         }
         // Without a retail install the stand-in lookup is per car (D3): a model-less added car is
-        // unavailable, the others still list.
+        // unavailable, the others still list. A missing `Cars.ini` is expected disc-less, not an error.
         let (retail, no_retail) = match retail_entries(install) {
             Ok(retail) => (retail, false),
             Err(e) => {
-                eprintln!("launcher: added cars: {e}");
+                if install.join("Cars").join("Cars.ini").exists() {
+                    eprintln!("launcher: added cars: {e}");
+                }
                 (Vec::new(), true)
             }
         };

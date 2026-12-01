@@ -345,8 +345,8 @@ impl App {
     /// Loads the form from the settings file.
     pub fn load(&mut self, window: &Window) {
         let settings = read_settings(&self.start.settings);
-        let no_install = settings.no_install == Some(true)
-            && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
+        let no_install =
+            settings.no_install == Some(true) && settings.install_folder.as_deref().is_none_or(|s| s.trim().is_empty());
         self.folder = settings.install_folder.clone().unwrap_or_default();
         // The Add's notice survives the reload that follows an NGP being added.
         let notice = self.form.as_mut().map(|f| std::mem::take(&mut f.content.notice));
