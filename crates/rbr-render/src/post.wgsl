@@ -560,8 +560,8 @@ fn volume_slice(d: f32) -> f32 {
 
 // The volume's in-scattering and transmittance to the frame's depth at `uv` (`VOLUMETRICS`): the lit froxels marched
 // front-to-back from the eye in 8 steps, trilinearly sampled (the froxels sit on the frame's own unjittered frustum,
-// so the ray through `uv` marches the slice coordinates straight). Sky pixels (reversed depth 0) take none: the sky
-// keeps its analytic mist all the way. The stage keeps the analytic fog past the range, so the march stops there.
+// so the ray through `uv` marches the slice coordinates straight). Sky pixels (reversed depth 0) take none: the
+// stage keeps their whole analytic mist (`sky_misted`). The march stops at the range either way.
 fn volume_march(uv: vec2<f32>) -> vec4<f32> {
     let size = textureDimensions(composite_depth);
     let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - 1), 0);

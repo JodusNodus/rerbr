@@ -460,6 +460,20 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   past the surface), and past the 150 m cascades the air takes the far layer's shade (was all sunlit). Shots RMSE:
   Falstone 0.043, fog Luceram chase 0.0045, the rest under 0.0025, 20 byte-identical; light shafts 0.11 to 0.18 ms
   at 1080p. Tried and dropped: `GLOW_SHADE` 0.1 (a wash over day Luceram cockpit, RMSE 0.015).
+- Volumetric fog, step 1 with `Enhance::lighting` (`Enhance::volumetrics`, `crates/rbr-render/src/volumetrics/`,
+  ours, experimental, opt-in `--enhance volumetrics`, not in `all`): one camera-frustum froxel volume
+  (~160x90x64 at 1080p, 0.5-800 m exponential slices, jittered, temporally reprojected), lit once per froxel (the
+  sun through the cascades times the cloud shadow with an HG lobe, the sky's tables' ambient, the lamps with the
+  headlights' shadow map) and composited per pixel by an 8-step march to the frame's depth; the stage keeps the
+  analytic fog past 800 m. Replaces the height fog's near part and the light shafts when on; off byte-identical
+  (6 shots RMSE 0). The height fog feeds the medium, the wheel spray's dry dust a capped world-space trail (2048
+  blobs, 12-25 s life, wind drift and settle, mass-conserving dilution as they grow, 4 s fade-in, overlap soft-cap
+  for mutual shadowing); soft particles sample the volume at their depth. On-vs-off RMSE: day 0.023-0.064, golden
+  0.023-0.060, night 0.026-0.029, rain 0.052, heavy fog 0.19-0.34 (real in-scatter and god-rays in fog, the analytic
+  has neither). Cost on this box: the light 0.08 ms at 1080p, 0.12 ms at 1440p, the march inside post +0.11/+0.20
+  ms, the shafts (0.01 ms) off. Open: the horizon's ambient from the sky's tables (the up-irradiance overstates it
+  nearly twice at low sun, scaled back by the sun's elevation meanwhile; dawn warmth missing), the shaded air's
+  dimming of the frame (the shafts subtract it, the march only adds), the launcher's Graphics switch.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's
   own occlusion is unchanged; load +0.0 to 0.1 s (Semetin 0.2 to 0.3 s).

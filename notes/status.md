@@ -120,6 +120,11 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-01: the volumetric fog lands as an opt-in experimental first step (`Enhance::volumetrics`, `--enhance
+  volumetrics`, not in `all`, needs `lighting`; [renderer.md](renderer.md)): one lit froxel volume composited per
+  pixel, replacing the height fog's near part and the light shafts when on, byte-identical off. The launcher's
+  Graphics switch waits for the look follow-ups (the horizon's ambient from the sky's tables, the shaded air's
+  dimming of the frame).
 - 2026-11-21: the step-replay and snapshot stack is retired (`replay.py`, `replay-fpu`, `snapshot_reference.py`, `load_*_refs.py`, `compose_load.py`, `ngp_init_diff.py`, the snapshot data set, the Rust snapshot reader and its tests, the `round_trip` tool, the load tests' `RBR_LOAD_OUT` patches, `rbr-standalone --dump-image`). The recorded-drive gate is the oracle. The plugin's snapshot code (`RBRRecompSnapshot.txt`, `RBRRecompSessionSnaps.on`) is removed too; the committed load vectors (`crates/rbr-physics/tests/vectors`) stay as frozen references.
 - 2026-11-07 (user): an opt-in experimental physics, "ReRBR experimental (built on NGP 7)" (ours; the launcher's
   Settings > Experimental, `--physics experimental`): NGP 7's physics with some systems replaced by ours, one crate and one

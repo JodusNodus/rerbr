@@ -85,15 +85,22 @@ impl DustTrail {
         self.blobs.retain(|blob| blob.age < blob.life);
     }
 
-    /// A blob's fade at its age: in over its first second, out over its last 40% (the shader's `dust_fade`
-    /// copies this; `density_at` holds the pairing to the test).
+    /// A blob's fade at `age` of `life` seconds: in over its first seconds, out over its last 40% (the shader's
+    /// `dust_fade` copies this). The volume carries the lingering trail; the sprites carry the fresh dust at the
+    /// wheels, so the fade-in keeps the young dense core out of the chase camera's face.
     fn fade(age: f32, life: f32) -> f32 {
-        (age / 1.0).clamp(0.0, 1.0) * ((life - age) / (0.4 * life)).clamp(0.0, 1.0)
+        (age / 4.0).clamp(0.0, 1.0) * ((life - age) / (0.4 * life)).clamp(0.0, 1.0)
     }
 
-    /// The blobs' density at `world`: each blob a smooth ellipsoid times its fade (the CPU twin of the light pass's
-    /// dust sum, for the tests). The peak is 1 by construction; the extinction rides the light pass's uniform, so
-    /// the two cannot drift apart.
+    /// The blobs' density at `world`: each blob a smooth ellipsoid times its fade, thinned as it grows (the CPU
+    /// twin of the light pass's `dust_at`, for the tests). A blob keeps its dust as it grows from [`RADIUS`]`[0]`:
+    /// the peak falls with the volume, so the aged trail along the road stays a veil, not a wall. The extinction
+    /// rides the light pass's uniform, so the two cannot drift apart.
+    /// Where the summed density soft-caps: overlapping blobs shadow each other, so the tile's eight do not stack
+    /// eight deep in the dense core (`DUST_CAP` in `volume.wgsl`).
+    #[cfg(test)]
+    pub(crate) const CAPPED: f32 = 1.0;
+
     #[cfg(test)]
     pub(crate) fn density_at(&self, world: Vec3) -> f32 {
         let mut density = 0.0;
@@ -103,9 +110,10 @@ impl DustTrail {
                 continue;
             }
             let fall = 1.0 - d2;
-            density += fall * fall * Self::fade(blob.age, blob.life);
+            let thin = RADIUS[0] / blob.radius.max(1e-3);
+            density += fall * fall * Self::fade(blob.age, blob.life) * thin * thin * thin;
         }
-        density
+        Self::CAPPED * (1.0 - (-density / Self::CAPPED).exp())
     }
 
     /// Bins the blobs into screen tiles for the light pass: the tile buffer's counts, then each tile's blob indices
@@ -197,6 +205,30 @@ mod tests {
         trail.update(LIFE[1]);
         assert_eq!(trail.len(), 0);
         assert_eq!(trail.density_at(Vec3::new(10.0, 10.0, 10.0)), 0.0);
+    }
+
+    #[test]
+    fn capped_like_the_shader() {
+        assert_eq!(crate::shader_check::wgsl_const(super::super::SHADER, "DUST_CAP"), DustTrail::CAPPED as f64);
+    }
+
+    #[test]
+    fn the_trail_dilutes_as_it_grows() {
+        assert_eq!(crate::shader_check::wgsl_const(super::super::SHADER, "DUST_R0"), RADIUS[0] as f64);
+        let mut trail = DustTrail::new();
+        trail.push(vec![birth([0.0, 1.0, 0.0])]);
+        trail.update(5.0);
+        // Past its fade-in, the fresh blob is dense at its centre (soft-capped).
+        trail.blobs[0].radius = RADIUS[0];
+        let young = trail.density_at(trail.blobs[0].centre);
+        let capped = DustTrail::CAPPED;
+        assert!((young - capped * (1.0 - (-1.0 / capped).exp())).abs() < 1e-6, "{young}");
+        // Grown to its full size, the same dust is a thin veil: the peak falls with the volume.
+        trail.blobs[0].radius = RADIUS[1];
+        let old = trail.density_at(trail.blobs[0].centre);
+        let thin = RADIUS[0] / RADIUS[1];
+        assert!((old - thin * thin * thin).abs() < 1e-4, "{old}");
+        assert!(old < young / 50.0, "{old} {young}");
     }
 
     #[test]

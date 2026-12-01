@@ -259,7 +259,7 @@ impl Clouds {
 const CLEAR_ZENITH: Vec3 = Vec3::new(0.30, 0.46, 0.74);
 
 /// The night sky overhead under a clear sky (`NIGHT_ZENITH` in `night.wgsl`).
-const NIGHT_ZENITH: Vec3 = Vec3::new(0.015, 0.025, 0.06);
+pub(crate) const NIGHT_ZENITH: Vec3 = Vec3::new(0.015, 0.025, 0.06);
 /// The moon's light on the stage under a clear sky, as a share of the day's on open ground: a moonlit night as the eye
 /// adapted to it sees it, the land and the tree lines readable in blue-grey ([`Atmosphere::moonlight`]).
 const MOONLIGHT: Vec3 = Vec3::new(0.275, 0.325, 0.475);

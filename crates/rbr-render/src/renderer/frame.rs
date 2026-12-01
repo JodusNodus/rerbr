@@ -854,9 +854,17 @@ impl Renderer {
     fn volume_params(&self, view_projection: Mat4) -> crate::volumetrics::Params {
         let eye = camera::eye(view_projection);
         let strength = crate::light_shafts::sun_strength(&self.atmosphere).unwrap_or(0.0);
-        let (sun_colour, ambient) = match self.day_light() {
-            Some(day) => (Vec3::new(day.sun[0], day.sun[1], day.sun[2]), Vec3::new(day.sky[0], day.sky[1], day.sky[2])),
-            None => (Vec3::ZERO, self.atmosphere.moonlight()),
+        // The sky's light following the day's light, as the analytic fog's sky. After dark the night sky's own:
+        // the fog's colour is a stale daytime value then, the moon's light alone some fifteen times too bright.
+        // The sky's tables dim with the day's level once the pre-exposure stops, as the stage's light does. They
+        // hold the up-irradiance, which overstates the horizon's haze once the sun is low (nearly twice at a
+        // golden hour): back to the horizon by the sun's elevation, whole overhead while it is high.
+        let level = self.game_light().1;
+        let share = 0.55 + 0.45 * ((self.atmosphere.sun_direction.y - 0.1) / 0.25).clamp(0.0, 1.0);
+        let ambient = match self.day_light() {
+            Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * share,
+            None if self.atmosphere.night => crate::atmosphere::NIGHT_ZENITH * self.atmosphere.night_level(),
+            None => self.atmosphere.zenith() * self.game_light().1,
         };
         let (matrices, splits, shade) =
             self.cascades.as_ref().map_or(([Mat4::IDENTITY; 4], [f32::INFINITY; 4], 0.0), |c| {
@@ -869,7 +877,6 @@ impl Renderer {
         crate::volumetrics::Params {
             sun_direction: self.atmosphere.sun_direction,
             sun_strength: strength,
-            sun_colour,
             ambient,
             height_fog: crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye),
             base_air: crate::light_shafts::air(&self.atmosphere),

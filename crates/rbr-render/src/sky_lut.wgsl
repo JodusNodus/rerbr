@@ -42,8 +42,14 @@ fn sky_mist_reach() -> f32 {
 }
 
 // The mist over the sky along `dir` (the sky dome, its clouds and the game's cloud faces), lit as the haze there.
+// With the volume this keeps the whole path's cover: the composite never fogs sky pixels, so the sky's mist is all
+// here, exactly as without it.
 fn sky_misted(colour: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
-    return height_mist(colour, dir, sky_mist_reach(), sky_light(normalize(vec3<f32>(dir.x, clamp(dir.y, 0.02, 0.3), dir.z))));
+    let sky = sky_light(normalize(vec3<f32>(dir.x, clamp(dir.y, 0.02, 0.3), dir.z)));
+    if (VOLUMETRICS) {
+        return mix(colour, height_fog_light(dir, sky), height_fog_cover(dir, sky_mist_reach()));
+    }
+    return height_mist(colour, dir, sky_mist_reach(), sky);
 }
 
 fn sky_on() -> bool {

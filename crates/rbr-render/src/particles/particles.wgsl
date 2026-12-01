@@ -388,7 +388,7 @@ fn volume_march(world: vec3<f32>) -> vec4<f32> {
 
 // The volume's in-scattering and transmittance to whatever the frame shows at `clip` (the post pass's share
 // there): the lit froxels marched to the background's depth, like the composite's march (`volume_march` in
-// `post.wgsl`), or nothing over sky (reversed depth 0), where the composite applies none either.
+// `post.wgsl`), or nothing over sky, where the composite applies none either.
 fn volume_share(clip: vec4<f32>) -> vec4<f32> {
     // `clip` is the fragment's framebuffer position (`scene_distance`'s convention).
     let depth = textureLoad(effects_depth, clamp(vec2<i32>(clip.xy), vec2<i32>(0), vec2<i32>(textureDimensions(effects_depth)) - 1), 0);

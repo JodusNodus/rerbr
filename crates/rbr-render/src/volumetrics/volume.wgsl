@@ -14,6 +14,10 @@ const MAX_BLOBS: u32 = 2048u;
 // The Henyey-Greenstein asymmetries: the sun's forward lobe (the mist's `MIST_G`), the lamps' (the beams'
 // `BEAM_FORWARD`), and the sky's ambient (isotropic).
 const SUN_G: f32 = 0.6;
+// The sun's share of the mist's light (`MIST_SUN` in `sky_lut.wgsl`, capped at `MIST_CAP` there): the lobe over the
+// haze, so the near part meets the stage's analytic far part at the range with no seam.
+const SUN_SHARE: f32 = 0.03;
+const SUN_CAP: f32 = 4.0;
 const LAMP_G: f32 = 0.3;
 // The history's share of a settled froxel (the rest the new march): jittered slices average out in it.
 const HISTORY_BLEND: f32 = 0.9;
@@ -27,8 +31,8 @@ struct VolumeUniform {
     prev_eye: vec4<f32>,
     // The sunlight's travel, `w` how strongly it shows (0 at night, under an overcast sky, the sun still down).
     sun: vec4<f32>,
-    sun_colour: vec4<f32>,
-    ambient: vec4<f32>,
+    // The sky's light, which the air and the dust scatter (`Params::ambient`).
+    haze: vec4<f32>,
     // The height fog (`height_fog::uniform`): base density per metre, scale height, base height, unused.
     fog: vec4<f32>,
     dust_colour: vec4<f32>,
@@ -81,8 +85,13 @@ fn fog_density(world: vec3<f32>) -> f32 {
 
 // A blob's fade at `age` of `life` seconds (`dust::DustTrail::fade`).
 fn dust_fade(age: f32, life: f32) -> f32 {
-    return clamp(age / 1.0, 0.0, 1.0) * clamp((life - age) / (0.4 * life), 0.0, 1.0);
+    return clamp(age / 4.0, 0.0, 1.0) * clamp((life - age) / (0.4 * life), 0.0, 1.0);
 }
+
+// A fresh blob's radius, metres (`dust::RADIUS`; `the_trail_dilutes_as_it_grows` holds the pairing).
+const DUST_R0: f32 = 0.6;
+// Where the summed blobs' density soft-caps (`dust::CAPPED`; `capped_like_the_shader` holds the pairing).
+const DUST_CAP: f32 = 1.0;
 
 // The dust's density at `world`, per metre: the tile's blobs as smooth ellipsoids times their fade, scaled by the
 // dust's extinction.
@@ -105,9 +114,13 @@ fn dust_at(world: vec3<f32>, tile: u32) -> f32 {
         }
         let fall = 1.0 - d2;
         let fade = dust_fade(blob_attrs[2u * n + 1u].x, max(blob_attrs[2u * n + 1u].y, 1e-3));
-        density += fall * fall * fade;
+        // The blob keeps its dust as it grows: the peak thins with the volume (`dust::density_at`).
+        let thin = DUST_R0 / radius;
+        density += fall * fall * fade * thin * thin * thin;
     }
-    return density * v.dust_extinction;
+    // Overlapping blobs shadow each other: the sum soft-caps (`dust::CAPPED`), so the eight the tile keeps do
+    // not stack eight deep where the trail is densest.
+    return DUST_CAP * (1.0 - exp(-density / DUST_CAP)) * v.dust_extinction;
 }
 
 // Henyey-Greenstein's phase at `mu` (the cosine of the scattering angle) with asymmetry `g`.
@@ -244,13 +257,13 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let air = fog_density(world);
     let dust = dust_at(world, row * TILE_X + col);
     let extinction = air + dust;
-    // The in-scatter per metre (the lobe over the mist's, as `height_fog_light`): the sun through its shadows and
-    // the sky's ambient over the air, tinted by the road's colour over the dust, and the lamps over the whole.
+    // The in-scatter per metre (the lobe over the mist's, as `height_fog_light`): the haze's light over the air,
+    // with the shadowed sun's lobe over it, tinted by the road's colour over the dust, and the lamps over the whole.
     let mu = dot(ray, -v.sun.xyz);
-    let sun_phase = phase(mu, SUN_G);
+    let sun_phase = min(phase(mu, SUN_G), SUN_CAP);
     let seen = select(0.0, sun_seen(world), v.sun.w > 0.0);
-    let air_sun = v.sun_colour.rgb * (v.sun.w * seen * sun_phase);
-    let sky = v.ambient.rgb;
+    let sky = v.haze.rgb;
+    let air_sun = sky * (v.sun.w * seen * SUN_SHARE * sun_phase);
     var scatter = (air_sun + sky) * air + (air_sun + sky) * v.dust_colour.rgb * dust;
     scatter += lamp_light(world, ray) * extinction;
     // The history, reprojected: the froxel's world point through last frame's view, at its slices.

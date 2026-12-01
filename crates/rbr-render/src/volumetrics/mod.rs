@@ -217,8 +217,7 @@ impl Volume {
             eye: eye.extend(0.0).to_array(),
             prev_eye: prev_eye.extend(0.0).to_array(),
             sun: params.sun_direction.extend(params.sun_strength).to_array(),
-            sun_colour: params.sun_colour.extend(0.0).to_array(),
-            ambient: params.ambient.extend(0.0).to_array(),
+            haze: params.ambient.extend(0.0).to_array(),
             fog: params.height_fog,
             dust_colour: [self.dust_colour[0], self.dust_colour[1], self.dust_colour[2], 0.0],
             base_air: params.base_air,
@@ -305,7 +304,10 @@ fn bind_light(
 pub(crate) struct Params {
     pub sun_direction: Vec3,
     pub sun_strength: f32,
-    pub sun_colour: Vec3,
+    /// The sky's light (linear) which the air and the dust scatter: the sky's tables following the day's light
+    /// ([`Renderer::day_light`](crate::renderer::Renderer::day_light)), the night sky's own after dark, as the
+    /// analytic fog's (`height_fog_light`'s `sky`). The game's fog colour will not do: a stale daytime value after
+    /// dark, and twice the tables' by day.
     pub ambient: Vec3,
     /// The height fog's uniform ([`crate::height_fog::uniform`]).
     pub height_fog: [f32; 4],
@@ -334,7 +336,7 @@ pub(crate) struct Params {
 crate::shader_check::wgsl_layout!(
     the_volume_keeps_the_shaders_layout, SHADER, "VolumeUniform",
     Uniform {
-        inverse_view_projection, previous_view_projection, eye, prev_eye, sun, sun_colour, ambient, fog,
+        inverse_view_projection, previous_view_projection, eye, prev_eye, sun, haze, fog,
         dust_colour, base_air, dust_extinction, shade, pad0, splits, matrices, clouds, lamps, lamp_matrix,
         street_light, street, grid, slice
     }
@@ -349,8 +351,7 @@ struct Uniform {
     eye: [f32; 4],
     prev_eye: [f32; 4],
     sun: [f32; 4],
-    sun_colour: [f32; 4],
-    ambient: [f32; 4],
+    haze: [f32; 4],
     fog: [f32; 4],
     dust_colour: [f32; 4],
     base_air: f32,
