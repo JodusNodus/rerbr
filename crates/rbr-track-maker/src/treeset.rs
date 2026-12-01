@@ -520,8 +520,16 @@ const TS_HALF_KEEP: f32 = 0.55;
 const TS_BARE_KEEP: f32 = 0.12;
 /// A bare crown's twig haze density against a half-leafed one's 0.6: November's bare crowns read as dense fine twigs.
 const BARE_TWIGS: f32 = 1.5;
-/// The twigs' colour, after the grade: a bare crown's twig dome reads mid grey-brown against the sky, not black.
-const TWIG_TONE: [u8; 3] = [90, 81, 71];
+/// A near crown's twigs: more of them, finer (the reduced model keeps its own, from further).
+const NEAR_TWIGS: f32 = 1.2;
+const NEAR_THICK: f32 = 0.7;
+/// A reduced (mid-distance) crown's twigs: wide ribbons read straight and spiky at 10-30 m, so more and finer than 0.4 x 3.
+const REDUCED_TWIGS: f32 = 0.8;
+const REDUCED_THICK: f32 = 2.0;
+/// ... in a tone between the near crown's and the pale one that read as a snag at 25 m.
+const REDUCED_TWIG_TONE: [u8; 3] = [72, 64, 56];
+/// ... and their colour, after the grade, a dark grey-brown: lit as a flank they still read pale against the video's dark grey-brown twig mass.
+const NEAR_TWIG_TONE: [u8; 3] = [52, 47, 42];
 
 /// Cell (unit-mesh space) a leaf triangle's clump is by: about a metre on a 8 m crown.
 const CLUMP: f32 = 0.25;
@@ -3218,8 +3226,8 @@ impl TreeSet {
                 if let Some((near, reduced)) = full {
                     log(&format!("haze {} {:?} near {} parts, reduced {}", e.folder, e.variant, near.len(), reduced.len()));
                     let salt = hash(key.bytes().chain(e.variant.bytes()).map(f64::from).sum(), 0.) % 1000;
-                    crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs, 1., TWIG_TONE, salt as f64);
-                    crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * 0.4, 3., TWIG_TONE, salt as f64);
+                    crate::twighaze::add(&mut p.parts, &near, p.width, p.height, twigs * NEAR_TWIGS, NEAR_THICK, NEAR_TWIG_TONE, salt as f64);
+                    crate::twighaze::add(&mut p.lod.reduced, &reduced, p.width, p.height, twigs * REDUCED_TWIGS, REDUCED_THICK, REDUCED_TWIG_TONE, salt as f64);
                 }
                 log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
                         let name = if e.variant.is_empty() { key.clone() } else { format!("{key}#{}", e.variant) };
