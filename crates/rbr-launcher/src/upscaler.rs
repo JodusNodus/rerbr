@@ -99,7 +99,7 @@ pub fn download(dir: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<(
     fs::create_dir_all(staged.join("models")).map_err(|e| e.to_string())?;
     for name in release.files {
         let mut bytes = Vec::new();
-        rbz::by_name_in(&zip_path, &mut zip, name)
+        rbz::by_name(&mut zip, name)
             .and_then(|mut file| Ok(file.read_to_end(&mut bytes)?))
             .map_err(|e| format!("{name} in {}: {e}", release.url))?;
         fs::write(staged.join(name), bytes).map_err(|e| format!("{name}: {e}"))?;
