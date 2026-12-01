@@ -82,11 +82,11 @@ pub const FIELD: Hedge = Hedge {
     tone: 0.1,
     accent: [56., 48., 35.],
     accent_share: 0.2,
-    size: 0.0058,
+    size: 0.0072,
     stretch: 1.6,
     lean: 3.2,
     wave: 0.04,
-    clump: 0.16,
+    clump: 0.1,
     shag: 1.,
 };
 
@@ -128,9 +128,14 @@ const KEEP: f32 = 0.35;
 /// Share of the picture's noise above which the leaf is thin.
 const THIN_AT: f32 = 0.74;
 
+/// How much of the leaf-edge shading and the dark base a rough hedge's face loses (share, at `shag` 1).
+const ROUGH_CALM: f32 = 0.4;
+/// How much of a stamped leaf's own colour variation (veins, facing) a rough hedge's face loses (share, at `shag` 1).
+const LEAF_CALM: f32 = 0.3;
+
 /// Shades the picture by its leaf height: hollows (lower than the blurred surroundings) and the layers' depth darker, leaf
 /// edges facing the light (up and left) lighter, the outer leaves lightest. Tiles sideways.
-fn relief(out: &mut [[u8; 4]], height: &[f32], w: usize, ht: usize, layers: f32) {
+fn relief(out: &mut [[u8; 4]], height: &[f32], w: usize, ht: usize, layers: f32, strength: f32) {
     let at = |x: i64, y: i64| height[y.clamp(0, ht as i64 - 1) as usize * w + x.rem_euclid(w as i64) as usize];
     let radius = (w / 160).max(3) as i64;
     // A separable box blur, a coarse one: the surface a leaf stands on.
@@ -158,6 +163,7 @@ fn relief(out: &mut [[u8; 4]], height: &[f32], w: usize, ht: usize, layers: f32)
             let hollow = ((blur(x, y) - h) / layers).clamp(-0.3, 0.5);
             let lit = (at(x + step, y + step) - at(x - step, y - step)) / layers;
             let k = (0.8 + 0.25 * h / layers - 0.4 * hollow + 0.25 * lit).clamp(0.55, 1.25);
+            let k = 0.9 + (k - 0.9) * strength;
             for c in &mut px[..3] {
                 *c = (f32::from(*c) * k).clamp(1., 255.) as u8;
             }
@@ -210,7 +216,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     for y in 0..ht {
         for x in 0..w {
             if (y as f32) >= top(x as f32) {
-                paint_px(out, x, y, h.leaf, 0.58 * shade(x, y));
+                paint_px(out, x, y, h.leaf, (0.58 + 0.3 * ROUGH_CALM * h.shag) * shade(x, y));
             }
         }
     }
@@ -220,7 +226,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     let layers = 5usize;
     let per_layer = (1.5 * (bigf * hf * 0.8) / (std::f32::consts::PI * a * b)) as usize;
     for layer in 0..layers {
-        let light = 0.8 + 0.05 * layer as f32;
+        let light = (0.8 + 0.05 * layer as f32) * (1. - ROUGH_CALM * 0.5 * h.shag) + 0.9 * ROUGH_CALM * 0.5 * h.shag;
         for i in 0..per_layer {
             let id = (layer * 1_000_003 + i) as u64;
             let cx = unit(seed * 7919 + id, 3) * bigf;
@@ -256,6 +262,8 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
                         continue;
                     }
                     let Some((rgb, r)) = leaf_at(photo, base, lx, ly, la, lb) else { continue };
+                    // A rough hedge's leaf keeps less of its own colour variation: it reads as one soft olive-brown mass.
+                    let rgb = std::array::from_fn(|c| base[c] + (rgb[c] - base[c]) * (1. - LEAF_CALM * h.shag));
                     paint_px(out, x, y as usize, rgb, light * own * shade(x, y as usize));
                     // A leaf is a shallow dome standing out of the layer under it.
                     height[y as usize * w + x] = layer as f32 + 0.8 * (1. - r) + 0.2;
@@ -287,7 +295,8 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             }
         }
     }
-    relief(out, &height, w, ht, layers as f32);
+    // A rough hedge's leaf-edge shading is calmer: at 5-15 m its fine light and dark read as printed camouflage.
+    relief(out, &height, w, ht, layers as f32, 1. - ROUGH_CALM * h.shag);
     // Stems at the foot: thin dark verticals, so the base reads as wood under the leaf.
     let stems = 60;
     for i in 0..stems {
@@ -464,7 +473,7 @@ pub fn paint_fringe(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedg
             }
         }
     }
-    relief(out, &height, w, ht, 4.);
+    relief(out, &height, w, ht, 4., 1.);
 }
 
 /// One photographed leaf cut out of a scan sheet (ambientCG `LeafSet*`, CC0): its texels (colour 0..255 and alpha 0..1) at a
