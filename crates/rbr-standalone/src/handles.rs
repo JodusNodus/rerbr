@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 
 use rbr_formats::data::Data;
-use rbr_formats::{rbz, sgs};
+use rbr_formats::sgs;
 use rbr_physics::mem::Mem;
 
 /// `g_e09CloudTable` (0x7c12e4): the tyre class (0 tarmac, 1 gravel, 2 snow) of each `StartGame` tyre.
@@ -122,7 +122,7 @@ pub fn objects_before_car(data: &Data, mem: &Mem, map: u32) -> Result<u32, Strin
         k if k > RALLY_FOLDER_LAST => String::new(),
         k => c_string(mem, mem.u32(RALLY_FOLDERS + 4 * k)),
     };
-    let scripts = Scripts::open(data)?;
+    let scripts = Scripts::open(data);
     let mut objects = DUMMY_OBJECTS;
     for i in 1..=5 {
         // `E01ResolveA` (0x43cdd0): the rally's folder's script, else the common one.
@@ -160,31 +160,21 @@ fn flip_objects(data: &Data, script: &str) -> Result<u32, String> {
     }
 }
 
-/// `Scripts.rbz`: the patch's (the game's root) if it has one, else the install's; a member the archive lacks
-/// comes from the base's loose file at its member path ([`Data::member`]).
+/// `Scripts.rbz`: the patch's (the game's root) if it has one, else the install's; a member neither holds comes from
+/// the base's loose file at its member path ([`Data::member`]).
 struct Scripts {
     dos: &'static str,
-    names: HashMap<String, String>,
 }
 
 impl Scripts {
-    fn open(data: &Data) -> Result<Scripts, String> {
-        let (dos, path) = data
-            .resolve("Scripts.rbz")
-            .map(|path| ("Scripts.rbz", path))
-            .or_else(|| data.resolve("Root/Scripts.rbz").map(|path| ("Root/Scripts.rbz", path)))
-            .ok_or("Scripts.rbz: not found")?;
-        let zip = rbz::open(&path).map_err(|e| format!("Scripts.rbz: {e}"))?;
-        let names = zip.file_names().map(|n| n.map(|n| (n.to_ascii_lowercase(), n.into_owned())));
-        let names = names.collect::<Result<_, _>>().map_err(|e| format!("Scripts.rbz: {e}"))?;
-        Ok(Scripts { dos, names })
+    fn open(data: &Data) -> Scripts {
+        let dos = ["Scripts.rbz", "Root/Scripts.rbz"].into_iter().find(|dos| data.resolve(dos).is_some());
+        Scripts { dos: dos.unwrap_or("Scripts.rbz") }
     }
 
     /// The text of `path`, its case ignored.
     fn read(&self, data: &Data, path: &str) -> Option<String> {
-        let name = self.names.get(&path.to_ascii_lowercase())?;
-        let bytes = data.member(self.dos, name)?;
-        String::from_utf8(bytes).ok()
+        String::from_utf8(data.member(self.dos, path)?).ok()
     }
 }
 

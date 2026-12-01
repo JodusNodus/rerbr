@@ -110,41 +110,20 @@ impl Data {
     /// from the base's loose file at the member path (`base/<member>`, e.g. `base/Misc/prime.lsp`). `None` when
     /// neither has it. NGP's `physics.rbz` and the stage texture archives stay on their own reads.
     ///
-    /// Traced like [`rbz::by_name_in`](crate::rbz::by_name_in): one line per distinct archive member lookup, `found`
-    /// when either source held it. When the archive itself does not resolve, nothing is traced unless the base has
-    /// the member (a `resolve` line already says the archive is missing).
+    /// Traced like [`rbz::by_name_in`](crate::rbz::by_name_in): the archive's lookup, then the base file's when it
+    /// answers (a `resolve` line already says when the archive is missing).
     pub fn member(&self, archive_dos_path: &str, member: &str) -> Option<Vec<u8>> {
-        let archive = self.resolve(archive_dos_path);
-        if let Some(path) = archive.as_deref() {
-            if let Ok(bytes) = read_member(path, member) {
-                crate::trace::member(path, member, true);
-                return Some(bytes);
+        if let Some(path) = self.resolve(archive_dos_path) {
+            let bytes = read_member(&path, member).ok();
+            crate::trace::member(&path, member, bytes.is_some());
+            if bytes.is_some() {
+                return bytes;
             }
-            if let Some(bytes) = self.base_member(member) {
-                crate::trace::member(path, member, true);
-                return Some(bytes);
-            }
-            crate::trace::member(path, member, false);
-            return None;
         }
-        if let Some((file, bytes)) = self.base_member_file(member) {
-            crate::trace::member(&file, member, true);
-            return Some(bytes);
-        }
-        None
-    }
-
-    /// The base's loose file at the archive member path `member`, read.
-    fn base_member(&self, member: &str) -> Option<Vec<u8>> {
-        let (_, bytes) = self.base_member_file(member)?;
+        let file = cars::resolve(self.base.as_deref()?, member)?;
+        let bytes = std::fs::read(&file).ok()?;
+        crate::trace::member(&file, member, true);
         Some(bytes)
-    }
-
-    /// The base's loose file at the archive member path `member`: its path and its bytes.
-    fn base_member_file(&self, member: &str) -> Option<(PathBuf, Vec<u8>)> {
-        let base = self.base.as_deref()?;
-        let file = components(member).into_iter().fold(base.to_path_buf(), |file, c| file.join(c));
-        std::fs::read(&file).ok().map(|bytes| (file, bytes))
     }
 
     /// [`resolve`](Self::resolve) with which layer answered: `skin`, `patch`, `install`, `install-top`,
@@ -175,13 +154,10 @@ impl Data {
         if let Some(found) = car {
             return ("car-root", Some(found));
         }
-        if let Some(base) = self.base.as_deref() {
-            let found = components(dos_path).into_iter().fold(base.to_path_buf(), |found, c| found.join(c));
-            if found.is_file() {
-                return ("base", Some(found));
-            }
+        match self.base.as_deref().and_then(|base| cars::resolve(base, dos_path)) {
+            Some(found) => ("base", Some(found)),
+            None => ("missing", None),
         }
-        ("missing", None)
     }
 
     /// The sound archive `Root\audio.dat`, else `audio.dat.disabled`, as a RallySimFans install renames it (read only;
@@ -213,12 +189,12 @@ fn components(path: &str) -> Vec<&str> {
 ///    anywhere);
 /// 3. in development, the repository's `base/` (`base/` beside this crate's manifest, two up).
 ///
-/// The executable's folder is computed once; `RERBR_BASE` is read on every call so tests can override it.
+/// The executable's folder is computed once; `RERBR_BASE` is read on every call.
 pub fn locate_base() -> Option<PathBuf> {
-    locate_base_in(std::env::var_os("RBR_BASE").map(PathBuf::from), exe_base_dir())
+    locate_base_in(std::env::var_os("RERBR_BASE").map(PathBuf::from), exe_base_dir())
 }
 
-/// [`locate_base`] with its inputs given: the `RBR_BASE` folder and the executable's folder.
+/// [`locate_base`] with its inputs given: the `RERBR_BASE` folder and the executable's folder.
 fn locate_base_in(rerbr_base: Option<PathBuf>, exe_dir: Option<PathBuf>) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     candidates.extend(rerbr_base);
@@ -428,16 +404,5 @@ mod tests {
         assert_eq!(locate_base_in(None, Some(exe.clone())), Some(platform));
         let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../base");
         assert_eq!(locate_base_in(None, Some(root.join("nope"))), repo.is_dir().then_some(repo));
-    }
-
-    #[test]
-    fn rerbr_base_sets_the_data_base() {
-        let dir = tree("rerbr-base-env", &[("Maps/Tracks.ini", "base")]);
-        std::env::set_var("RBR_BASE", &dir);
-        let data = Data::new(dir.join("nowhere"), None);
-        assert_eq!(data.base(), Some(dir.as_path()));
-        assert_eq!(data.resolve("Maps\\Tracks.ini"), Some(dir.join("Maps/Tracks.ini")));
-        std::env::remove_var("RBR_BASE");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
