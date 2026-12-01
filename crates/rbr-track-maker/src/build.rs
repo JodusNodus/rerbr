@@ -285,6 +285,9 @@ pub struct Input<'a> {
     pub ground_material: Option<[f32; 2]>,
     /// `--tuft-cards DIR`: the verge tufts drawn from photographed clumps ([`crate::grass::prototype`]), square cards.
     pub tuft_cards: Option<&'a Path>,
+    /// `--mud-detail DIR`: the road dirt from photo layers ([`crate::muddetail::MudDetail`]); without it the
+    /// procedural aprons are built, unchanged byte for byte.
+    pub mud_detail: Option<&'a Path>,
     /// Rock faces in the cuttings (`rock`): painted slate and moss in the near ground's picture, the rock detail over them.
     pub rock: Option<&'a crate::rock::Rock<'a>>,
     pub title: String,
@@ -1861,10 +1864,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         .cloned()
         .chain(look.map_or_else(Vec::new, |(l, _)| l.hand_dirt(&to_arc, road_line.length())))
         .collect();
-    let aprons = if drawn_mouths.is_empty() { Vec::new() } else { look::dirt(&drawn_mouths, &road_line, &shift_line, &grid) };
+    // Dirt and damp lie on the drawn road (the ribbon), which floats over the collision surface to clear its bumps.
+    let on_ribbon = Grid::new(ribbon.iter().collect(), 4.);
+    let aprons =
+        if drawn_mouths.is_empty() { Vec::new() } else { look::dirt(&drawn_mouths, &road_line, &shift_line, &on_ribbon) };
     // Damp patches darkening the road under trees and in hollows (drawn only, under the paint).
     let damps = match look {
-        Some((l, _)) if !l.damp.is_empty() => look::damp(l, &to_arc, &road_line, &shift_line, &grid),
+        Some((l, _)) if !l.damp.is_empty() => look::damp(l, &to_arc, &road_line, &shift_line, &on_ribbon),
         _ => Vec::new(),
     };
     if !aprons.is_empty() {
@@ -2548,12 +2554,26 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             extra_names.insert(ROAD_PAINT, "tm\\paint".to_owned());
         }
         // The dirt aprons (one baked fan per mouth) and the damp patches (one texture per strength level).
+        // With --mud-detail the mud aprons are layered from the photos; gravel and leaves keep the procedural
+        // texture, and without the flag every apron does (byte for byte).
+        let mud_detail = input.mud_detail.map(crate::muddetail::MudDetail::load).transpose()?;
+        if let Some(dir) = input.mud_detail {
+            control.say(&format!("road dirt: photo layers from {}", dir.display()));
+        }
         let mouth_strength = l.mouths;
         for (k, (mouth, _)) in aprons.iter().enumerate() {
             let seed = (mouth.arc * 2.).round() as u64 * 7919 + k as u64 * 131;
             let texture = match mouth.cover {
-                Some((kind, strength)) => bank.put(crate::roaddirt::texture(kind, mouth.side, strength, seed % 3), "dds")?,
-                None => bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?,
+                Some((kind, strength)) => match (&mud_detail, kind) {
+                    (Some(detail), crate::look::DirtKind::Mud) => {
+                        bank.put(detail.hand(mouth.side, strength, mouth.arc), "dds")?
+                    }
+                    _ => bank.put(crate::roaddirt::texture(kind, mouth.side, strength, seed % 3), "dds")?,
+                },
+                None => match (&mud_detail, mouth.gravel) {
+                    (Some(detail), false) => bank.put(detail.mouth(mouth.side, mouth_strength, mouth.arc), "dds")?,
+                    _ => bank.put(road::dirt_texture(mouth.gravel, mouth.side, mouth_strength, seed), "dds")?,
+                },
             };
             let route = mouth.arc + route_from - input.start + from;
             let name = format!("tm\\d{k}");
@@ -3877,6 +3897,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if let Some(tint) = road_tint {
         provenance["road_texture_tint"] = serde_json::json!(tint);
     }
+    if let Some(dir) = input.mud_detail {
+        provenance["mud_detail"] = serde_json::json!(dir.display().to_string());
+    }
     if let Some((l, _)) = look {
         provenance["road_look"] = serde_json::json!({"sections": l.sections.len(), "markings": l.markings.len(), "variants": variants.len(), "paint_triangles": marks.len()});
         if l.has_detail() {
@@ -4096,6 +4119,7 @@ mod tests {
             surf_woods: None,
             ground_material: None,
             tuft_cards: None,
+            mud_detail: None,
             rock: None,
             ground_grade: None,
             far_grade: None,

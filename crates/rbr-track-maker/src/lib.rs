@@ -25,6 +25,7 @@ mod shoulder;
 pub mod labels;
 mod hedgeleaf;
 mod roaddirt;
+pub mod muddetail;
 mod hedgebox;
 pub mod fartrees;
 pub mod landclass;
