@@ -399,6 +399,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   pairs in ONE packed atlas (2048 x 4096) and material, one object per 256/512/1024 m tile (a material per model gave 47 800
   objects on a 0.5 km piece), no shadows. `SOLID` 1.8 alpha gain, `DARKEN` 0.5, broadleaves x `RUSSET` 1.15/1.0/0.8 (lighter read
   frosty or salmon). About +0.4-0.5 ms scene a view.
+- LiDAR trees' far cards (`Bands::packed`, `MESH_BANDS.packed` 300 m): from 300 m every model's cards come from one atlas of
+  all models at half size (`trees_packed`, shelf-packed, 4 px gutters) in one object per scenery tile; nearer, each model keeps
+  its own cards. A material per model drew ~4 700 objects at open views; v43 vs packed on the full stage: draws 4763 -> 1630
+  (s1000), 5687 -> 1698 (s4000), CPU 14.7 -> 5.7 / 19.8 -> 6.4 ms a frame (GPU idle), GPU scene 6.5 -> 5.9 ms; woods views
+  unchanged (~1 000 draws). Shots identical at full res; Textures.zip +43 MB.
 - Dead ends: far unsharp mask (`CONTRAST_GAIN`, blotchy hills); `[ReRbrAir] reach=60`; `exposure` 0.7 (darkens ground, not sky).
 
 ## Grass

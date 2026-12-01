@@ -186,12 +186,13 @@ pub const SHRUB_MAX_HEIGHT: f64 = 3.2;
 const WIDTH_JITTER: f64 = 0.05;
 /// How trees are drawn by distance with `--near-mesh` (every distance below is metres): a tree whose trunk stands within
 /// [`ROADSIDE_BAND`] of the paved edge is its whole mesh to [`MESH_FULL`], a reduced mesh to [`MESH_REDUCED`] and two crossed
-/// cards beyond; every other tree is two crossed cards at every distance. Without the flag the writer's own range stands.
+/// cards beyond; every other tree is two crossed cards at every distance. From [`MESH_REDUCED`] every tree's cards come from
+/// one packed atlas, one object a tile (`Bands::packed`). Without the flag the writer's own range stands.
 pub const ROADSIDE_BAND: f64 = 40.;
 pub const MESH_FULL: f64 = 100.;
 pub const MESH_REDUCED: f64 = 300.;
 /// The distances as the writer takes them.
-pub const MESH_BANDS: shared::Bands = shared::Bands { full: MESH_FULL, reduced: MESH_REDUCED };
+pub const MESH_BANDS: shared::Bands = shared::Bands { full: MESH_FULL, reduced: MESH_REDUCED, packed: MESH_REDUCED };
 /// Vertices in a part: indices are 16 bits.
 const CHUNK: usize = 65_535;
 /// Bump when the bake's inputs change in a way the key does not see (the shared bake's constants are in it).
