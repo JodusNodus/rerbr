@@ -106,23 +106,92 @@ fn a_click_places_a_prop_on_the_ground_under_the_cursor_facing_the_camera() {
     // The camera is south of the prop (it looks north): the front faces south.
     assert!((prop.yaw - 180.0).abs() < 5.0, "{}", prop.yaw);
     assert_eq!(prop.kind, Kind::Chevron { right: false });
-    assert_eq!(editor.selected, Some(Item::Prop(0)));
+    assert_eq!(editor.selected, vec![Item::Prop(0)]);
+}
+
+#[test]
+fn a_click_with_the_tree_tool_plants_the_pending_tree() {
+    let (mut editor, _, lens) = editor("tree");
+    editor.tool = Tool::Tree;
+    editor.tree_kind = TreeKind::Broadleaf;
+    editor.tree_species = "oak".to_owned();
+    let now = Instant::now();
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    assert_eq!(editor.doc.edits.tree_adds.len(), 1);
+    let tree = &editor.doc.edits.tree_adds[0];
+    let hit = geo::pick(floor().as_ref(), lens.view_projection(SIZE.x / SIZE.y), Vec2::ZERO).unwrap();
+    assert!(
+        (tree.e - (748_000.0 + f64::from(hit.x))).abs() < 1e-6
+            && (tree.n - (621_000.0 + f64::from(hit.z))).abs() < 1e-6
+    );
+    assert_eq!(tree.kind, TreeKind::Broadleaf);
+    assert_eq!(tree.species.as_deref(), Some("oak"));
+    // Unset sizes mean the kind's defaults, as the build sizes them.
+    assert_eq!((tree.height, tree.crown), (None, None));
+    assert_eq!(editor.selected, vec![Item::TreeAdd(0)]);
+}
+
+#[test]
+fn models_and_new_trees_stand_on_the_shared_footing() {
+    let (mut editor, _, lens) = editor("footing");
+    let now = Instant::now();
+    frame_at(&mut editor, &lens, SIZE / 2.0, now);
+    // The library is empty in tests: the missing id stands a one-metre box on the flat floor (2.0).
+    editor.doc.add_prop(Prop {
+        e: 748_000.0,
+        n: 621_000.0,
+        yaw: 0.0,
+        kind: Kind::Model { id: "nobody/nothing".into(), scale: 1.0 },
+    });
+    let foot = editor.anchor(Item::Prop(0)).unwrap();
+    assert!((foot.y - 1.95).abs() < 1e-3, "{}", foot.y);
+    editor.doc.add_tree_add(TreeAdd {
+        e: 748_000.0,
+        n: 621_000.0,
+        kind: TreeKind::Broadleaf,
+        species: None,
+        height: None,
+        crown: None,
+    });
+    let foot = editor.anchor(Item::TreeAdd(0)).unwrap();
+    assert!((foot.y - 1.95).abs() < 1e-3, "{}", foot.y);
+}
+
+#[test]
+fn a_browser_drop_places_the_model_or_tree_under_the_cursor() {
+    let (mut editor, _, lens) = editor("drop");
+    let now = Instant::now();
+    frame_at(&mut editor, &lens, SIZE / 2.0, now);
+    assert!(editor.hover.is_some());
+    assert!(editor.drop_payload("model:polyhaven/park_bench_01"));
+    assert_eq!(editor.tool, Tool::Prop);
+    assert_eq!(editor.library.chosen.as_deref(), Some("polyhaven/park_bench_01"));
+    assert_eq!(editor.selected, vec![Item::Prop(0)]);
+    assert!(editor.drop_payload("tree:Conifer:spruce"));
+    assert_eq!(editor.tool, Tool::Tree);
+    assert_eq!(editor.selected, vec![Item::TreeAdd(0)]);
+    let tree = &editor.doc.edits.tree_adds[0];
+    assert_eq!((tree.kind, tree.species.as_deref()), (TreeKind::Conifer, Some("spruce")));
+    // No ground under the cursor (or over a panel) drops nothing.
+    editor.hover = None;
+    assert!(!editor.drop_payload("model:polyhaven/park_bench_01"));
+    assert!(!editor.drop_payload("bogus"));
 }
 
 #[test]
 fn q_and_e_turn_the_pending_prop_and_the_selected_one() {
     let (mut editor, _, lens) = editor("turn");
     editor.tool = Tool::Prop;
-    editor.key(KeyCode::KeyE, false);
-    editor.key(KeyCode::KeyE, false);
+    editor.key(KeyCode::KeyE, keys::Mods::none());
+    editor.key(KeyCode::KeyE, keys::Mods::none());
     click(&mut editor, &lens, SIZE / 2.0, Instant::now());
     let placed = editor.doc.edits.props[0].yaw;
     editor.tool = Tool::Select;
-    editor.key(KeyCode::KeyQ, false);
+    editor.key(KeyCode::KeyQ, keys::Mods::none());
     assert_eq!(editor.doc.edits.props[0].yaw, (placed - 15.0).rem_euclid(360.0));
     // The offset was spent by the placement.
     assert_eq!(editor.yaw_offset, 0.0);
-    assert!(!editor.key(KeyCode::KeyW, false));
+    assert!(!editor.key(KeyCode::KeyW, keys::Mods::none()));
 }
 
 #[test]
@@ -145,7 +214,7 @@ fn select_picks_the_nearest_marker_drag_moves_it_and_delete_removes_it() {
     click(&mut editor, &lens, SIZE / 2.0 + Vec2::new(300.0, 0.0), now);
     assert_eq!(editor.doc.edits.props.len(), 2);
     editor.tool = Tool::Select;
-    editor.selected = None;
+    editor.selected = Vec::new();
     let first = editor.doc.edits.props[0].clone();
     // A click on the first marker (its glyph's middle is 0.8 m up) selects it, and one far from both selects nothing.
     let view = editor.view.unwrap();
@@ -157,9 +226,9 @@ fn select_picks_the_nearest_marker_drag_moves_it_and_delete_removes_it() {
     .unwrap()
     .0;
     click(&mut editor, &lens, marker, now);
-    assert_eq!(editor.selected, Some(Item::Prop(0)));
+    assert_eq!(editor.selected, vec![Item::Prop(0)]);
     click(&mut editor, &lens, Vec2::new(40.0, 40.0), now);
-    assert_eq!(editor.selected, None);
+    assert!(editor.selected.is_empty());
     // A drag: press on the marker, move the pointer to another place, release.
     frame_at(&mut editor, &lens, marker, now);
     editor.left_button(true);
@@ -171,15 +240,17 @@ fn select_picks_the_nearest_marker_drag_moves_it_and_delete_removes_it() {
     let expected = geo::pick(floor().as_ref(), lens.view_projection(SIZE.x / SIZE.y), geo::ndc(target, SIZE)).unwrap();
     assert_eq!(editor.frame.map_of(expected), (moved.e, moved.n));
     // The whole drag is one undo step.
-    editor.key(KeyCode::KeyZ, true);
+    editor.key(KeyCode::KeyZ, keys::Mods::ctrl());
     assert_eq!(editor.doc.edits.props[0], first);
-    editor.key(KeyCode::KeyY, true);
+    editor.key(KeyCode::KeyY, keys::Mods::ctrl());
     assert_eq!(editor.doc.edits.props[0], moved);
-    // Delete removes the selected one.
-    editor.selected = Some(Item::Prop(0));
-    editor.key(KeyCode::Delete, false);
+    // Delete asks, Enter deletes the selected one.
+    editor.selected = vec![Item::Prop(0)];
+    editor.key(KeyCode::Delete, keys::Mods::none());
+    assert!(editor.delete_pending);
+    assert!(editor.key(KeyCode::Enter, keys::Mods::none()));
     assert_eq!(editor.doc.edits.props.len(), 1);
-    assert_eq!(editor.selected, None);
+    assert!(editor.selected.is_empty());
 }
 
 #[test]
@@ -194,9 +265,9 @@ fn a_change_is_written_shortly_after_and_save_writes_it_at_once() {
     frame_at(&mut editor, &lens, SIZE / 2.0, now + AUTOSAVE * 2);
     assert_eq!(Edits::load(&path).unwrap().props.len(), 1);
     assert!(!editor.dirty());
-    editor.key(KeyCode::KeyZ, true);
+    editor.key(KeyCode::KeyZ, keys::Mods::ctrl());
     assert!(editor.dirty());
-    editor.key(KeyCode::KeyS, true);
+    editor.key(KeyCode::KeyS, keys::Mods::ctrl());
     assert!(Edits::load(&path).unwrap().props.is_empty() && !editor.dirty());
 }
 
@@ -228,17 +299,17 @@ fn the_cover_tool_draws_a_polygon_and_enter_finishes_it() {
     draw_cover(&mut editor, &lens, Instant::now());
     assert_eq!(editor.draft.as_ref().map(|d| d.points.len()), Some(4));
     assert_eq!(editor.draft.as_ref().map(|d| d.tool), Some(Tool::Cover));
-    assert!(editor.key(KeyCode::Enter, false));
+    assert!(editor.key(KeyCode::Enter, keys::Mods::none()));
     assert!(editor.draft.is_none());
     let covers = &editor.doc.edits.covers;
     assert_eq!(covers.len(), 1);
     assert_eq!(covers[0].polygon.len(), 4);
     assert_eq!((covers[0].kind, covers[0].density, covers[0].height), (CoverKind::Bramble, 0.5, Some([0.7, 1.3])));
-    assert_eq!(editor.selected, Some(Item::Cover(0)));
+    assert_eq!(editor.selected, vec![Item::Cover(0)]);
     // Enter with no draft is not taken.
-    assert!(!editor.key(KeyCode::Enter, false));
+    assert!(!editor.key(KeyCode::Enter, keys::Mods::none()));
     // The saved file holds the track maker's shape.
-    editor.key(KeyCode::KeyS, true);
+    editor.key(KeyCode::KeyS, keys::Mods::ctrl());
     let path = editor.path.clone();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"kind\": \"bramble\""), "{text}");
@@ -256,15 +327,15 @@ fn the_trim_tool_draws_a_polygon_and_enter_finishes_it() {
     draw_cover(&mut editor, &lens, Instant::now());
     assert_eq!(editor.draft.as_ref().map(|d| d.points.len()), Some(4));
     assert_eq!(editor.draft.as_ref().map(|d| d.tool), Some(Tool::Trim));
-    assert!(editor.key(KeyCode::Enter, false));
+    assert!(editor.key(KeyCode::Enter, keys::Mods::none()));
     assert!(editor.draft.is_none());
     let trims = &editor.doc.edits.trims;
     assert_eq!(trims.len(), 1);
     assert_eq!(trims[0].polygon.len(), 4);
     assert_eq!((trims[0].max_height, trims[0].min_height, trims[0].trimmed), (1.5, Some(1.0), true));
-    assert_eq!(editor.selected, Some(Item::Trim(0)));
+    assert_eq!(editor.selected, vec![Item::Trim(0)]);
     // The saved file holds the track maker's shape.
-    editor.key(KeyCode::KeyS, true);
+    editor.key(KeyCode::KeyS, keys::Mods::ctrl());
     let path = editor.path.clone();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"max_height\": 1.5"), "{text}");
@@ -284,9 +355,9 @@ fn the_patch_tool_shares_the_polygon_flow_and_the_first_corner_closes() {
     }
     assert_eq!(editor.draft.as_ref().map(|d| d.points.len()), Some(3));
     // Esc drops the draft.
-    assert!(editor.key(KeyCode::Escape, false));
+    assert!(editor.key(KeyCode::Escape, keys::Mods::none()));
     assert!(editor.draft.is_none() && editor.doc.edits.patches.is_empty());
-    assert!(!editor.key(KeyCode::Escape, false));
+    assert!(!editor.key(KeyCode::Escape, keys::Mods::none()));
     for c in corners {
         click(&mut editor, &lens, SIZE / 2.0 + c, now);
     }
@@ -296,7 +367,7 @@ fn the_patch_tool_shares_the_polygon_flow_and_the_first_corner_closes() {
     assert_eq!(editor.doc.edits.patches.len(), 1);
     assert_eq!(editor.doc.edits.patches[0].ground, Ground::Gravel);
     assert_eq!(editor.doc.edits.patches[0].polygon.len(), 3);
-    assert_eq!(editor.selected, Some(Item::Patch(0)));
+    assert_eq!(editor.selected, vec![Item::Patch(0)]);
 }
 
 #[test]
@@ -305,12 +376,12 @@ fn a_corner_drags_a_vertex_clicking_inside_selects_and_delete_removes() {
     editor.set_tool(Tool::Cover);
     let now = Instant::now();
     draw_cover(&mut editor, &lens, now);
-    editor.key(KeyCode::Enter, false);
+    editor.key(KeyCode::Enter, keys::Mods::none());
     editor.set_tool(Tool::Select);
-    editor.selected = None;
+    editor.selected = Vec::new();
     // The middle of the image is inside the polygon: it selects the cover.
     click(&mut editor, &lens, SIZE / 2.0, now);
-    assert_eq!(editor.selected, Some(Item::Cover(0)));
+    assert_eq!(editor.selected, vec![Item::Cover(0)]);
     // Pressing a corner and moving the pointer drags that vertex.
     let first = editor.doc.edits.covers[0].polygon[0];
     let (x, z) = editor.frame.local(first[0], first[1]);
@@ -325,12 +396,14 @@ fn a_corner_drags_a_vertex_clicking_inside_selects_and_delete_removes() {
     let expected = geo::pick(floor().as_ref(), lens.view_projection(SIZE.x / SIZE.y), geo::ndc(target, SIZE)).unwrap();
     assert_eq!(editor.frame.map_of(expected), (moved[0], moved[1]));
     // One undo takes the corner back.
-    editor.key(KeyCode::KeyZ, true);
+    editor.key(KeyCode::KeyZ, keys::Mods::ctrl());
     assert_eq!(editor.doc.edits.covers[0].polygon[0], first);
-    // Delete removes the area.
-    editor.selected = Some(Item::Cover(0));
-    editor.key(KeyCode::Delete, false);
-    assert!(editor.doc.edits.covers.is_empty() && editor.selected.is_none());
+    // Delete asks, Enter deletes the area.
+    editor.selected = vec![Item::Cover(0)];
+    editor.key(KeyCode::Delete, keys::Mods::none());
+    assert!(editor.delete_pending && !editor.doc.edits.covers.is_empty());
+    editor.key(KeyCode::Enter, keys::Mods::none());
+    assert!(editor.doc.edits.covers.is_empty() && editor.selected.is_empty());
 }
 
 #[test]
@@ -338,7 +411,7 @@ fn files_without_trims_save_without_a_trims_section() {
     let (mut editor, path, lens) = editor("no-trims");
     editor.tool = Tool::Prop;
     click(&mut editor, &lens, SIZE / 2.0, Instant::now());
-    editor.key(KeyCode::KeyS, true);
+    editor.key(KeyCode::KeyS, keys::Mods::ctrl());
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("trims"), "{text}");
     assert_eq!(Edits::load(&path).unwrap().props.len(), 1);
@@ -349,7 +422,7 @@ fn files_without_covers_save_without_a_covers_section() {
     let (mut editor, path, lens) = editor("no-covers");
     editor.tool = Tool::Prop;
     click(&mut editor, &lens, SIZE / 2.0, Instant::now());
-    editor.key(KeyCode::KeyS, true);
+    editor.key(KeyCode::KeyS, keys::Mods::ctrl());
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("covers"), "{text}");
     assert_eq!(Edits::load(&path).unwrap().props.len(), 1);
@@ -371,7 +444,7 @@ fn the_overlay_paints_patches_covers_corners_and_the_draft() {
         Some(1.0),
         true,
     );
-    editor.selected = Some(Item::Cover(0));
+    editor.selected = vec![Item::Cover(0)];
     editor.set_tool(Tool::Cover);
     frame_at(&mut editor, &lens, SIZE / 2.0, Instant::now());
     editor.draft = Some(Draft { tool: Tool::Cover, points: vec![[748_010.0, 621_010.0]] });
@@ -413,22 +486,22 @@ fn ctrl_d_copies_the_selection_two_metres_to_the_cameras_right_and_selects_the_c
     click(&mut editor, &lens, SIZE / 2.0, Instant::now());
     let first = editor.doc.edits.props[0].clone();
     // The camera looks north: its right is east.
-    assert!(editor.key(KeyCode::KeyD, true));
+    assert!(editor.key(KeyCode::KeyD, keys::Mods::ctrl()));
     assert_eq!(editor.doc.edits.props.len(), 2);
     let copy = &editor.doc.edits.props[1];
     assert!((copy.e - first.e - 2.0).abs() < 1e-6 && (copy.n - first.n).abs() < 1e-6, "{copy:?}");
     assert_eq!((copy.yaw, &copy.kind), (first.yaw, &first.kind));
-    assert_eq!(editor.selected, Some(Item::Prop(1)));
+    assert_eq!(editor.selected, vec![Item::Prop(1)]);
     // Nothing selected copies nothing; a disc copies too.
-    editor.selected = None;
-    editor.key(KeyCode::KeyD, true);
+    editor.selected = Vec::new();
+    editor.key(KeyCode::KeyD, keys::Mods::ctrl());
     assert_eq!(editor.doc.edits.props.len(), 2);
     editor.tool = Tool::Disc;
     click(&mut editor, &lens, SIZE / 2.0, Instant::now());
-    editor.key(KeyCode::KeyD, true);
+    editor.key(KeyCode::KeyD, keys::Mods::ctrl());
     assert_eq!(editor.doc.edits.remove.len(), 2);
     // One undo takes the copy back.
-    editor.key(KeyCode::KeyZ, true);
+    editor.key(KeyCode::KeyZ, keys::Mods::ctrl());
     assert_eq!(editor.doc.edits.remove.len(), 1);
 }
 
@@ -446,18 +519,19 @@ fn a_dragged_prop_stays_on_the_ground_because_no_height_is_stored() {
     editor.left_button(false);
     let moved = editor.anchor(Item::Prop(0)).unwrap();
     assert_ne!((moved.x, moved.z), (at.x, at.z));
-    assert!((moved.y - 2.0).abs() < 1e-3, "{moved}");
+    // The listed model stands on its footing: the flat floor less the shared 5 cm sink.
+    assert!((moved.y - 1.95).abs() < 1e-3, "{moved}");
 }
 
 #[test]
 fn tab_folds_the_panel_and_the_cursor_reads_in_map_metres() {
     let (mut editor, _, lens) = editor("fold");
-    assert!(editor.key(KeyCode::Tab, false) && editor.folded);
+    assert!(editor.key(KeyCode::Tab, keys::Mods::none()) && editor.folded);
     frame_at(&mut editor, &lens, SIZE / 2.0, Instant::now());
     let (e, n) = editor.cursor_map().unwrap();
     let hit = editor.hover.unwrap();
     assert_eq!((e, n), (748_000.0 + f64::from(hit.x), 621_000.0 + f64::from(hit.z)));
-    editor.key(KeyCode::Tab, false);
+    editor.key(KeyCode::Tab, keys::Mods::none());
     assert!(!editor.folded);
 }
 
@@ -578,7 +652,7 @@ fn the_map_toggles_picks_in_plan_and_leaves_on_double_click() {
     editor.set_view(lens.view_projection(SIZE.x / SIZE.y), &lens, SIZE);
     editor.update(Instant::now());
     editor.map_click();
-    assert_eq!(editor.selected, Some(item));
+    assert_eq!(editor.selected, vec![item]);
     // A second click soon after is a double-click: the 3D camera flies there and the map closes.
     editor.map_click();
     assert!(!editor.map_mode());
@@ -591,10 +665,10 @@ fn b_cycles_the_backdrop_through_what_the_cache_holds() {
     assert_eq!(editor.backdrop(), Backdrop::Stage);
     // Without map data only the stage and the plain ground are offered.
     assert!(editor.map_data().is_none());
-    assert!(editor.key(KeyCode::KeyB, false));
+    assert!(editor.key(KeyCode::KeyB, keys::Mods::shift()));
     assert_eq!(editor.backdrop(), Backdrop::None);
     assert!(editor.status.contains("none"));
-    assert!(editor.key(KeyCode::KeyB, false));
+    assert!(editor.key(KeyCode::KeyB, keys::Mods::shift()));
     assert_eq!(editor.backdrop(), Backdrop::Stage);
     // The cached image uploads to a texture the panel paints (the window's path, no renderer needed).
     editor.map_cache = Some(("key".into(), vec![128; 640 * 360 * 4], 640, 360));
@@ -607,4 +681,164 @@ fn b_cycles_the_backdrop_through_what_the_cache_holds() {
         assert!(editor.map_texture(ctx).is_some());
     });
     output.textures_delta.clear();
+}
+
+#[test]
+fn shift_click_toggles_and_a_selects_all_alt_a_clears_ctrl_i_inverts() {
+    let (mut editor, _, lens) = editor("multi");
+    let now = Instant::now();
+    editor.tool = Tool::Prop;
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    click(&mut editor, &lens, SIZE / 2.0 + Vec2::new(300.0, 0.0), now);
+    // Placing selects the new prop alone; A selects both.
+    assert_eq!(editor.selected, vec![Item::Prop(1)]);
+    editor.tool = Tool::Select;
+    assert!(editor.key(KeyCode::KeyA, keys::Mods::none()));
+    assert_eq!(editor.selected.len(), 2);
+    // Shift+click the second marker toggles it back out.
+    editor.set_mods(keys::Mods::shift());
+    let glyph = editor.anchor(Item::Prop(1)).unwrap() + Vec3::Y * 0.8;
+    let at = geo::project(editor.view.unwrap().view_projection, SIZE, glyph).unwrap().0;
+    frame_at(&mut editor, &lens, at, now);
+    editor.left_button(true);
+    editor.left_button(false);
+    assert_eq!(editor.selected, vec![Item::Prop(0)]);
+    editor.set_mods(keys::Mods::none());
+    // A selects all, Alt+A clears, Ctrl+I inverts back to all.
+    assert!(editor.key(KeyCode::KeyA, keys::Mods::none()));
+    assert_eq!(editor.selected.len(), 2);
+    assert!(editor.key(KeyCode::KeyA, keys::Mods::alt()));
+    assert!(editor.selected.is_empty());
+    assert!(editor.key(KeyCode::KeyI, keys::Mods::ctrl()));
+    assert_eq!(editor.selected.len(), 2);
+}
+
+#[test]
+fn b_arms_a_box_and_a_click_on_empty_clears() {
+    let (mut editor, _, lens) = editor("box");
+    let now = Instant::now();
+    editor.tool = Tool::Prop;
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    click(&mut editor, &lens, SIZE / 2.0 + Vec2::new(300.0, 0.0), now);
+    editor.tool = Tool::Select;
+    editor.selected = Vec::new();
+    // B arms the next drag; a box over the left marker selects only it.
+    assert!(editor.key(KeyCode::KeyB, keys::Mods::none()));
+    let glyph = editor.anchor(Item::Prop(0)).unwrap() + Vec3::Y * 0.8;
+    let at = geo::project(editor.view.unwrap().view_projection, SIZE, glyph).unwrap().0;
+    frame_at(&mut editor, &lens, at - Vec2::new(100.0, 100.0), now);
+    editor.left_button(true);
+    frame_at(&mut editor, &lens, at + Vec2::new(100.0, 100.0), now);
+    editor.left_button(false);
+    assert_eq!(editor.selected, vec![Item::Prop(0)]);
+    // A click on empty ground clears (a box too small to hold anything).
+    click(&mut editor, &lens, Vec2::new(40.0, 40.0), now);
+    assert!(editor.selected.is_empty());
+}
+
+#[test]
+fn g_grabs_r_rotates_and_s_scales_with_typed_values_and_esc_cancels() {
+    let (mut editor, _, lens) = editor("transform");
+    let now = Instant::now();
+    editor.tool = Tool::Prop;
+    editor.kind = Kind::Marker;
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    editor.tool = Tool::Select;
+    let first = editor.doc.edits.props[0].clone();
+    // G then a pointer move grabs the prop along the ground.
+    assert!(editor.key(KeyCode::KeyG, keys::Mods::none()));
+    assert!(editor.transform.is_some());
+    frame_at(&mut editor, &lens, SIZE / 2.0 + Vec2::new(100.0, 0.0), now);
+    let moved = editor.doc.edits.props[0].clone();
+    assert!((moved.e, moved.n) != (first.e, first.n));
+    // Esc cancels back to the start.
+    assert!(editor.key(KeyCode::Escape, keys::Mods::none()));
+    assert!(editor.transform.is_none());
+    assert_eq!(editor.doc.edits.props[0], first);
+    // G, type 2, Enter moves 2 m east with no drag.
+    assert!(editor.key(KeyCode::KeyG, keys::Mods::none()));
+    assert!(editor.key(KeyCode::Digit2, keys::Mods::none()));
+    assert!(editor.key(KeyCode::Enter, keys::Mods::none()));
+    let typed = editor.doc.edits.props[0].clone();
+    assert!(((typed.e - first.e) - 2.0).abs() < 1e-6 && (typed.n - first.n).abs() < 1e-6, "{typed:?} {first:?}");
+    // R, type 90, Enter turns the yaw 90 degrees from the start.
+    assert!(editor.key(KeyCode::KeyR, keys::Mods::none()));
+    assert!(editor.key(KeyCode::Digit9, keys::Mods::none()));
+    assert!(editor.key(KeyCode::Digit0, keys::Mods::none()));
+    assert!(editor.key(KeyCode::Enter, keys::Mods::none()));
+    let yaw = editor.doc.edits.props[0].yaw;
+    assert!((yaw - first.yaw - 90.0).rem_euclid(360.0).abs() < 1e-6, "{yaw} {first:?}");
+    // S with a typed factor scales a fence's height from its snapshot.
+    editor.doc.edits.fences.push(rbr_stage_edits::Fence {
+        line: vec![[0.0, 0.0], [10.0, 0.0]],
+        kind: rbr_stage_edits::FenceType::WoodPostWire,
+        height: 1.0,
+    });
+    editor.selected = vec![Item::Fence(0)];
+    assert!(editor.key(KeyCode::KeyS, keys::Mods::none()));
+    assert!(editor.key(KeyCode::Digit2, keys::Mods::none()));
+    assert!(editor.key(KeyCode::Enter, keys::Mods::none()));
+    assert_eq!(editor.doc.edits.fences[0].height, 2.0);
+    // One undo takes the whole scale back.
+    editor.key(KeyCode::KeyZ, keys::Mods::ctrl());
+    assert_eq!(editor.doc.edits.fences[0].height, 1.0);
+}
+
+#[test]
+fn shift_d_duplicates_and_grabs_and_h_hides_alt_h_unhides() {
+    let (mut editor, _, lens) = editor("dup-hide");
+    let now = Instant::now();
+    editor.tool = Tool::Prop;
+    editor.kind = Kind::Marker;
+    click(&mut editor, &lens, SIZE / 2.0, now);
+    // Shift+D duplicates the selection and grabs the copy; Esc cancels the grab and the copy.
+    assert!(editor.key(KeyCode::KeyD, keys::Mods::shift()));
+    assert_eq!(editor.doc.edits.props.len(), 2);
+    assert!(editor.transform.is_some());
+    assert!(editor.key(KeyCode::Escape, keys::Mods::none()));
+    assert_eq!(editor.doc.edits.props.len(), 1);
+    // H hides the selection: picking sees nothing until Alt+H unhides.
+    assert!(editor.key(KeyCode::KeyA, keys::Mods::none()));
+    assert!(editor.key(KeyCode::KeyH, keys::Mods::none()));
+    assert_eq!(editor.hidden.len(), 1);
+    assert!(editor.selected.is_empty());
+    assert!(editor.nearest(SIZE / 2.0).is_none());
+    assert!(editor.key(KeyCode::KeyH, keys::Mods::alt()));
+    assert!(editor.hidden.is_empty());
+    assert!(editor.key(KeyCode::KeyA, keys::Mods::none()));
+    assert_eq!(editor.selected.len(), 1);
+}
+
+#[test]
+fn numpad_views_frame_fly_and_ortho() {
+    let (mut editor, _, _lens) = editor("views");
+    // Numpad 1 faces north from the south, Ctrl+numpad 1 the opposite.
+    assert!(editor.key(KeyCode::Numpad1, keys::Mods::none()));
+    let front = editor.take_fly().expect("front view");
+    assert!((front.forward() - Vec3::Z).length() < 1e-3);
+    assert!(editor.key(KeyCode::Numpad1, keys::Mods::ctrl()));
+    let back = editor.take_fly().expect("back view");
+    assert!((back.forward() + Vec3::Z).length() < 1e-3);
+    // Numpad 7 is the top orthographic map, keeping the toggle.
+    assert!(editor.key(KeyCode::Numpad7, keys::Mods::none()));
+    assert!(editor.map_mode());
+    assert!(editor.key(KeyCode::Numpad7, keys::Mods::none()));
+    assert!(!editor.map_mode());
+    // Numpad . frames the selection, Home frames all.
+    let item = editor.doc.add_prop(Prop { e: 748_000.0, n: 621_000.0, yaw: 0.0, kind: Kind::Marker });
+    editor.selected = vec![item];
+    assert!(editor.key(KeyCode::NumpadDecimal, keys::Mods::none()));
+    assert!(editor.take_fly().is_some());
+    assert!(editor.key(KeyCode::Home, keys::Mods::none()));
+    assert!(editor.take_fly().is_some());
+    // Shift+Backquote toggles fly, numpad 5 the ortho switch, T and N the panels.
+    assert!(!editor.fly_mode());
+    assert!(editor.key(KeyCode::Backquote, keys::Mods::shift()));
+    assert!(editor.fly_mode());
+    assert!(editor.key(KeyCode::Numpad5, keys::Mods::none()));
+    assert!(editor.ortho());
+    assert!(editor.key(KeyCode::KeyT, keys::Mods::none()));
+    assert!(!editor.show_toolbar);
+    assert!(editor.key(KeyCode::KeyN, keys::Mods::none()));
+    assert!(!editor.show_sidebar && editor.folded);
 }

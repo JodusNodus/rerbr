@@ -7,7 +7,7 @@
 //! width come from a hash of the placement's position; its height is the LiDAR's and its width the crown's, held within
 //! [`WIDTH_RANGE`] of the model's own.
 use crate::crown;
-use crate::gltf::{Gltf, Material, Primitive, ScenePrimitive};
+use rbr_btb_writer::gltf::{Gltf, Material, Primitive, ScenePrimitive};
 use crate::treemodel;
 use crate::trees::{Cover, Kind, Source, TreePlacement};
 use rbr_btb_writer::textures::Image;
@@ -1678,7 +1678,7 @@ fn restore(cache: &Path, key: &str, stamp: &str) -> Option<(Prototype, f64)> {
     if json["stamp"] != stamp {
         return None;
     }
-    let (w, h, rgba) = crate::gltf::decode_rgba_png(&png_path).ok()?;
+    let (w, h, rgba) = rbr_btb_writer::gltf::decode_rgba_png(&png_path).ok()?;
     let f = |k: &str| json[k].as_f64();
     let prototype = Prototype {
         atlas: (w, h, rgba) as Image,
@@ -4193,7 +4193,7 @@ mod tests {
 
     #[test]
     fn a_model_is_poly_havens_1k_gltf_or_a_quixel_plants_non_unreal_export() {
-        let dir = crate::gltf::tests::temp_dir("model-file");
+        let dir = rbr_btb_writer::gltf::tests::temp_dir("model-file");
         let touch = |p: &str| {
             std::fs::create_dir_all(dir.join(p).parent().unwrap()).unwrap();
             std::fs::write(dir.join(p), "{}").unwrap();

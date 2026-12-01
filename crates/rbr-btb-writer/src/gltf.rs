@@ -11,7 +11,7 @@
 //! `texCoord` per material, `baseColorFactor`, `COLOR_0`, normalised or float attributes, 8-, 16- and 32-bit indices,
 //! triangle lists. Skins, morphs and animations are not applied: a skinned mesh is read in its bind pose, its node's
 //! transform ignored (as the specification has it).
-use rbr_btb_writer::textures::Image;
+use crate::textures::Image;
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -539,7 +539,7 @@ fn decode_image(bytes: &[u8], what: &str) -> Result<Image, String> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
         return decode_jpeg_bytes(bytes.to_vec(), what);
     }
-    rbr_btb_writer::textures::decode(bytes).ok_or_else(|| format!("{what}: not a JPEG or PNG"))
+    crate::textures::decode(bytes).ok_or_else(|| format!("{what}: not a JPEG or PNG"))
 }
 
 /// A JPEG's RGBA texels, opaque.
@@ -583,8 +583,10 @@ pub fn decode_rgba_png(path: &Path) -> Result<Image, String> {
     Ok((info.width, info.height, data))
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+/// Test models for the crates that bake glTF (kept here, by the reader, so every user shares them; behind
+/// `test-models` so the helpers never ship: a dependency's own `cfg(test)` does not reach its users).
+#[cfg(any(test, feature = "test-models"))]
+pub mod tests {
     use super::*;
 
     const ASSETS: &str = "/home/thomas/rerbr-tracks/assets/polyhaven";
@@ -623,7 +625,7 @@ pub(crate) mod tests {
 
     /// A `.glb` of one mesh of one triangle (`corners`, optional `colours`) under `material` (JSON), the nodes `nodes`
     /// (JSON) with node 0 the scene's root.
-    pub(crate) fn triangle_glb(
+    pub fn triangle_glb(
         corners: [[f32; 3]; 3],
         colours: Option<[[f32; 4]; 3]>,
         material: &str,
@@ -649,7 +651,7 @@ pub(crate) mod tests {
     }
 
     /// A `.glb` container of `json` and the binary chunk `bin`.
-    pub(crate) fn glb(json: &str, bin: &[u8]) -> Vec<u8> {
+    pub fn glb(json: &str, bin: &[u8]) -> Vec<u8> {
         let mut j = json.as_bytes().to_vec();
         while !j.len().is_multiple_of(4) {
             j.push(b' ');
@@ -672,7 +674,7 @@ pub(crate) mod tests {
     }
 
     /// A unique empty folder under the system's temp dir.
-    pub(crate) fn temp_dir(tag: &str) -> PathBuf {
+    pub fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("models-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

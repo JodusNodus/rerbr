@@ -3,11 +3,35 @@
 
 use super::geo::along;
 use glam::Vec2;
-use rbr_stage_edits::{Index, Model};
+use rbr_stage_edits::{Index, Model, TreeKind};
 use std::path::{Path, PathBuf};
 
 /// The box drawn for an id the index does not list, metres (width, depth, height).
 pub const MISSING: [f64; 3] = [1.0, 1.0, 1.0];
+
+/// One tree-set entry: the role it lists under and the species name it suggests (its folder, prettified).
+#[derive(Clone, Debug)]
+pub struct TreeEntry {
+    pub role: String,
+    pub name: String,
+    pub kind: TreeKind,
+}
+
+/// The stage's tree set (`--tree-set FILE`): its entries by role, or why there are none.
+#[derive(Clone, Debug, Default)]
+pub struct TreeManifest {
+    pub entries: Vec<TreeEntry>,
+    pub error: Option<String>,
+}
+
+/// The thumbnail of a props-library model, cached beside its index (`previews/<id>.png`, `/` as `__`).
+pub fn thumb_path(index_path: &Path, id: &str) -> PathBuf {
+    index_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("previews")
+        .join(format!("{}.png", id.replace('/', "__")))
+}
 
 /// The index, or why there is none, with the palette's filter and search.
 #[derive(Debug, Default)]
@@ -15,6 +39,8 @@ pub struct Library {
     pub path: Option<PathBuf>,
     pub index: Index,
     pub error: Option<String>,
+    /// The stage's tree set, for the Tree tool's species.
+    pub trees: TreeManifest,
     /// The category the list is limited to; empty for all.
     pub category: String,
     pub search: String,
@@ -35,6 +61,16 @@ impl Library {
             }
         }
         library
+    }
+
+    /// The tree set of `--tree-set FILE`; a failure is kept to be shown, not returned.
+    pub fn load_trees(&mut self, path: Option<&Path>) {
+        if let Some(path) = path {
+            match TreeManifest::load(path) {
+                Ok(trees) => self.trees = trees,
+                Err(e) => self.trees.error = Some(e),
+            }
+        }
     }
 
     /// The categories of the index, sorted.
@@ -70,6 +106,52 @@ impl Library {
             Some(m) => (m.size.map(|s| s * scale), true),
             None => (MISSING, false),
         }
+    }
+}
+
+impl TreeManifest {
+    /// The roles that plant as each tree kind.
+    fn kind_of(role: &str) -> Option<TreeKind> {
+        match role {
+            "conifer" | "larch" => Some(TreeKind::Conifer),
+            "broadleaf" | "bare" | "half" | "poplar" => Some(TreeKind::Broadleaf),
+            "shrub" | "bracken" | "hedge" | "neat" | "fern" | "bramble" | "scrub" => Some(TreeKind::Shrub),
+            _ => None,
+        }
+    }
+
+    /// The entries of the tree-set manifest file: each role's `path` folders, prettified, with the kind the
+    /// role plants as. Unknown roles are skipped (the build's own roles stay the authority).
+    pub fn load(path: &Path) -> Result<TreeManifest, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("tree set {}: {e}", path.display()))?;
+        let json: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("tree set {}: {e}", path.display()))?;
+        let mut entries = Vec::new();
+        let roles = json.as_object().ok_or_else(|| format!("tree set {}: not an object", path.display()))?;
+        for (role, list) in roles {
+            let Some(kind) = Self::kind_of(role) else { continue };
+            let Some(list) = list.as_array() else { continue };
+            for entry in list {
+                let Some(folder) = entry.get("path").and_then(|p| p.as_str()) else { continue };
+                let name = folder.rsplit('/').next().unwrap_or(folder);
+                let name = name.replace('_', " ");
+                let name = name.strip_suffix(" tree").unwrap_or(&name).to_owned();
+                entries.push(TreeEntry { role: role.clone(), name, kind });
+            }
+        }
+        // Manifest order is lost to the map (its keys sort): kinds plant in conifer, broadleaf, shrub order.
+        let rank = |kind: &TreeKind| match kind {
+            TreeKind::Conifer => 0,
+            TreeKind::Broadleaf => 1,
+            TreeKind::Shrub => 2,
+        };
+        entries.sort_by(|a, b| (rank(&a.kind), &a.role, &a.name).cmp(&(rank(&b.kind), &b.role, &b.name)));
+        Ok(TreeManifest { entries, error: None })
+    }
+
+    /// The entries planting as `kind`, in manifest order.
+    pub fn of_kind(&self, kind: TreeKind) -> Vec<&TreeEntry> {
+        self.entries.iter().filter(|e| e.kind == kind).collect()
     }
 }
 
@@ -116,6 +198,40 @@ pub(super) mod tests {
         assert!(Library::load(Some(&dir.join("nothing.json"))).error.is_some());
         let none = Library::load(None);
         assert!(none.error.is_none() && none.matching().is_empty());
+    }
+
+    const TREES: &str = r#"{"asset_dir": "x", "conifer": [{"path": "spruce_tree"}],
+        "broadleaf": [{"path": "petiolate_oak_tree"}, {"path": "red_oak"}],
+        "poplar": [], "shrub": [{"path": "../polyhaven/shrub_02", "node": "shrub_02_a"}],
+        "neat": [{"path": "green_ivy_bushy_910"}], "future": [{"path": "odd"}]}"#;
+
+    #[test]
+    fn the_tree_set_lists_entries_by_role_with_the_planting_kind() {
+        let dir = std::env::temp_dir().join(format!("rbr-edit-trees-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("tree-set.json");
+        std::fs::write(&file, TREES).unwrap();
+        let trees = TreeManifest::load(&file).unwrap();
+        assert!(trees.error.is_none());
+        // Folders prettified, unknown roles skipped, kinds from the role.
+        let names: Vec<(&str, &str)> = trees.entries.iter().map(|e| (e.role.as_str(), e.name.as_str())).collect();
+        assert_eq!(
+            names,
+            [
+                ("conifer", "spruce"),
+                ("broadleaf", "petiolate oak"),
+                ("broadleaf", "red oak"),
+                ("neat", "green ivy bushy 910"),
+                ("shrub", "shrub 02")
+            ]
+        );
+        assert_eq!(trees.of_kind(TreeKind::Conifer).len(), 1);
+        assert_eq!(trees.of_kind(TreeKind::Broadleaf).len(), 2);
+        assert_eq!(trees.of_kind(TreeKind::Shrub).len(), 2);
+        // A missing file is kept as an error, not a failure.
+        let mut library = library();
+        library.load_trees(Some(&dir.join("nothing.json")));
+        assert!(library.trees.error.unwrap().contains("tree set"));
     }
 
     #[test]

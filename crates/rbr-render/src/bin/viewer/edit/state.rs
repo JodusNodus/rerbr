@@ -73,6 +73,24 @@ fn centroid(points: &[[f64; 2]]) -> Option<(f64, f64)> {
     (n > 0.).then(|| (points.iter().map(|p| p[0]).sum::<f64>() / n, points.iter().map(|p| p[1]).sum::<f64>() / n))
 }
 
+/// The map position of `item` in `edits`, without a doc (the modal transforms apply from a snapshot).
+pub fn position_of(edits: &Edits, item: Item) -> Option<(f64, f64)> {
+    match item {
+        Item::Prop(i) => edits.props.get(i).map(|p| (p.e, p.n)),
+        Item::Remove(i) => edits.remove.get(i).map(|r| (r.e, r.n)),
+        Item::Building(i) => edits.building_edits.get(i).map(|b| (b.e, b.n)),
+        Item::BuildingAdd(i) => edits.building_adds.get(i).map(|b| (b.e, b.n)),
+        Item::Tree(i) => edits.tree_edits.get(i).map(|t| (t.e, t.n)),
+        Item::TreeAdd(i) => edits.tree_adds.get(i).map(|t| (t.e, t.n)),
+        Item::Hedge(i) => edits.hedges.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
+        Item::Patch(i) => edits.patches.get(i).and_then(|p| centroid(&p.polygon)),
+        Item::Cover(i) => edits.covers.get(i).and_then(|c| centroid(&c.polygon)),
+        Item::Trim(i) => edits.trims.get(i).and_then(|t| centroid(&t.polygon)),
+        Item::Fence(i) => edits.fences.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
+        Item::Wall(i) => edits.walls.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
+    }
+}
+
 /// The degrees Q and E turn by.
 pub const TURN: f64 = 15.0;
 
@@ -134,6 +152,13 @@ impl Doc {
         Item::Remove(self.edits.remove.len() - 1)
     }
 
+    /// Plants a tree; its item.
+    pub fn add_tree_add(&mut self, tree: TreeAdd) -> Item {
+        self.checkpoint();
+        self.edits.tree_adds.push(tree);
+        Item::TreeAdd(self.edits.tree_adds.len() - 1)
+    }
+
     /// Places a ground patch; its item.
     pub fn add_patch(&mut self, polygon: Vec<[f64; 2]>, ground: Ground) -> Item {
         self.checkpoint();
@@ -176,8 +201,33 @@ impl Doc {
         self.revision += 1;
     }
 
-    /// Adds a copy of `item` moved by `(de, dn)` map metres; its item.
-    pub fn duplicate(&mut self, item: Item, (de, dn): (f64, f64)) -> Option<Item> {
+    /// Adds copies of `items` moved by `(de, dn)` map metres in a single undo step; the copies.
+    pub fn duplicate_many(&mut self, items: &[Item], (de, dn): (f64, f64)) -> Vec<Item> {
+        let items: Vec<Item> = items.iter().copied().filter(|&item| self.has(item)).collect();
+        if items.is_empty() {
+            return Vec::new();
+        }
+        self.checkpoint();
+        self.duplicate_each(items, (de, dn))
+    }
+
+    /// Copies without the checkpoint (the grab's transform checkpoints instead: one undo step).
+    pub fn duplicate_unchecked(&mut self, items: &[Item], (de, dn): (f64, f64)) -> Vec<Item> {
+        let items: Vec<Item> = items.iter().copied().filter(|&item| self.has(item)).collect();
+        self.duplicate_each(items, (de, dn))
+    }
+
+    /// The copies, checkpointed by the caller.
+    fn duplicate_each(&mut self, items: Vec<Item>, (de, dn): (f64, f64)) -> Vec<Item> {
+        let mut copies = Vec::new();
+        for item in items {
+            copies.extend(self.duplicate_one(item, (de, dn)));
+        }
+        copies
+    }
+
+    /// The copy without the checkpoint ([`Doc::duplicate_many`] checkpoints once for all of them).
+    fn duplicate_one(&mut self, item: Item, (de, dn): (f64, f64)) -> Option<Item> {
         let by = (de, dn);
         macro_rules! copy {
             ($list:ident, $variant:path) => {{
@@ -189,7 +239,6 @@ impl Doc {
                         _ => unreachable!(),
                     })?
                     .clone();
-                self.checkpoint();
                 self.edits.$list.push(entry);
                 let item = $variant(self.edits.$list.len() - 1);
                 self.shift(item, by);
@@ -210,12 +259,14 @@ impl Doc {
             Item::Prop(i) => {
                 let mut prop = self.edits.props.get(i)?.clone();
                 (prop.e, prop.n) = (prop.e + de, prop.n + dn);
-                Some(self.add_prop(prop))
+                self.edits.props.push(prop);
+                Some(Item::Prop(self.edits.props.len() - 1))
             }
             Item::Remove(i) => {
                 let mut disc = self.edits.remove.get(i)?.clone();
                 (disc.e, disc.n) = (disc.e + de, disc.n + dn);
-                Some(self.add_remove(disc))
+                self.edits.remove.push(disc);
+                Some(Item::Remove(self.edits.remove.len() - 1))
             }
         }
     }
@@ -313,6 +364,38 @@ impl Doc {
         }
     }
 
+    /// Deletes every one of `items` in a single undo step (each list's indices descending, so none
+    /// shift under the rest).
+    pub fn delete_many(&mut self, items: &[Item]) {
+        let mut items = items.to_vec();
+        if items.is_empty() {
+            return;
+        }
+        self.checkpoint();
+        items.sort_by_key(|item| (item.address().0, std::cmp::Reverse(item.address().1)));
+        for item in items {
+            match item {
+                Item::Prop(i) if i < self.edits.props.len() => _ = self.edits.props.remove(i),
+                Item::Remove(i) if i < self.edits.remove.len() => _ = self.edits.remove.remove(i),
+                Item::Building(i) if i < self.edits.building_edits.len() => {
+                    _ = self.edits.building_edits.remove(i);
+                }
+                Item::BuildingAdd(i) if i < self.edits.building_adds.len() => {
+                    _ = self.edits.building_adds.remove(i);
+                }
+                Item::Tree(i) if i < self.edits.tree_edits.len() => _ = self.edits.tree_edits.remove(i),
+                Item::TreeAdd(i) if i < self.edits.tree_adds.len() => _ = self.edits.tree_adds.remove(i),
+                Item::Hedge(i) if i < self.edits.hedges.len() => _ = self.edits.hedges.remove(i),
+                Item::Patch(i) if i < self.edits.patches.len() => _ = self.edits.patches.remove(i),
+                Item::Cover(i) if i < self.edits.covers.len() => _ = self.edits.covers.remove(i),
+                Item::Trim(i) if i < self.edits.trims.len() => _ = self.edits.trims.remove(i),
+                Item::Fence(i) if i < self.edits.fences.len() => _ = self.edits.fences.remove(i),
+                Item::Wall(i) if i < self.edits.walls.len() => _ = self.edits.walls.remove(i),
+                _ => {}
+            }
+        }
+    }
+
     pub fn delete(&mut self, item: Item) {
         self.checkpoint();
         match item {
@@ -334,20 +417,7 @@ impl Doc {
 
     /// The map position of `item`.
     pub fn position(&self, item: Item) -> Option<(f64, f64)> {
-        match item {
-            Item::Prop(i) => self.edits.props.get(i).map(|p| (p.e, p.n)),
-            Item::Remove(i) => self.edits.remove.get(i).map(|r| (r.e, r.n)),
-            Item::Building(i) => self.edits.building_edits.get(i).map(|b| (b.e, b.n)),
-            Item::BuildingAdd(i) => self.edits.building_adds.get(i).map(|b| (b.e, b.n)),
-            Item::Tree(i) => self.edits.tree_edits.get(i).map(|t| (t.e, t.n)),
-            Item::TreeAdd(i) => self.edits.tree_adds.get(i).map(|t| (t.e, t.n)),
-            Item::Hedge(i) => self.edits.hedges.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
-            Item::Patch(i) => self.edits.patches.get(i).and_then(|p| centroid(&p.polygon)),
-            Item::Cover(i) => self.edits.covers.get(i).and_then(|c| centroid(&c.polygon)),
-            Item::Trim(i) => self.edits.trims.get(i).and_then(|t| centroid(&t.polygon)),
-            Item::Fence(i) => self.edits.fences.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
-            Item::Wall(i) => self.edits.walls.get(i).and_then(|h| h.line.first()).map(|p| (p[0], p[1])),
-        }
+        position_of(&self.edits, item)
     }
 
     /// Whether `item` is still there (after an undo or a delete).
@@ -625,7 +695,7 @@ mod tests {
         doc.turn(Item::BuildingAdd(0), 15.);
         assert_eq!(doc.edits.building_adds[0].yaw, 5.);
         doc.turn(Item::Tree(0), 15.);
-        let copy = doc.duplicate(Item::Hedge(0), (0., 2.)).unwrap();
+        let copy = doc.duplicate_many(&[Item::Hedge(0)], (0., 2.)).pop().unwrap();
         assert_eq!((copy, doc.edits.hedges.len(), doc.edits.hedges[1].kind.as_str()), (Item::Hedge(1), 2, "beech"));
         assert_eq!(doc.edits.hedges[1].line[0], [100., 52.]);
         doc.delete(Item::TreeAdd(0));
@@ -655,7 +725,7 @@ mod tests {
         assert_eq!(doc.edits.fences[0].line, [[20., 30.], [30., 30.]]);
         doc.move_to(Item::Wall(0), 1., 1.);
         assert_eq!(doc.position(Item::Wall(0)), Some((1., 1.)));
-        let copy = doc.duplicate(Item::Wall(0), (0., 3.)).unwrap();
+        let copy = doc.duplicate_many(&[Item::Wall(0)], (0., 3.)).pop().unwrap();
         assert_eq!((copy, doc.edits.walls[1].line[0], doc.edits.walls[1].thickness), (Item::Wall(1), [1., 4.], 0.6));
         let back = Edits::from_json(&doc.edits.to_json()).unwrap();
         assert_eq!(back, doc.edits);
@@ -689,7 +759,7 @@ mod tests {
         // A copy keeps the kind, density and height.
         doc.edits.covers[0].density = 0.5;
         doc.edits.covers[0].height = Some([1., 2.]);
-        let copy = doc.duplicate(cover, (0., 4.)).unwrap();
+        let copy = doc.duplicate_many(&[cover], (0., 4.)).pop().unwrap();
         assert_eq!(copy, Item::Cover(1));
         assert_eq!(
             (doc.edits.covers[1].kind, doc.edits.covers[1].density, doc.edits.covers[1].height),
@@ -723,7 +793,7 @@ mod tests {
         assert_eq!(doc.polygon(trim).unwrap()[2], [21.5, 18.5]);
         doc.edits.trims[0].min_height = Some(1.);
         doc.edits.trims[0].trimmed = true;
-        let copy = doc.duplicate(trim, (0., 4.)).unwrap();
+        let copy = doc.duplicate_many(&[trim], (0., 4.)).pop().unwrap();
         assert_eq!(copy, Item::Trim(1));
         assert_eq!(
             (doc.edits.trims[1].max_height, doc.edits.trims[1].min_height, doc.edits.trims[1].trimmed),
@@ -810,5 +880,39 @@ mod tests {
         // Unknown lists and bad entries fail without touching the doc.
         assert!(doc.add_json("bogus", &disc).is_err());
         assert!(doc.set_json(Item::Prop(9), &disc).is_err());
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+
+    #[test]
+    fn delete_many_removes_a_batch_in_one_undo_step() {
+        let mut doc = Doc::new(Edits::new("TM_test"));
+        let a = doc.add_prop(Prop { e: 1.0, n: 2.0, yaw: 0.0, kind: Kind::Marker });
+        let b = doc.add_prop(Prop { e: 3.0, n: 4.0, yaw: 0.0, kind: Kind::Marker });
+        assert_eq!((a, b), (Item::Prop(0), Item::Prop(1)));
+        doc.delete_many(&[a, b]);
+        assert!(doc.edits.props.is_empty());
+        assert!(doc.undo());
+        assert_eq!(doc.edits.props.len(), 2);
+        assert!(doc.redo());
+        assert!(doc.edits.props.is_empty());
+        // Nothing to delete is a no-op (no empty undo step).
+        doc.delete_many(&[]);
+        assert!(doc.edits.props.is_empty());
+    }
+
+    #[test]
+    fn duplicate_many_copies_a_batch_in_one_undo_step() {
+        let mut doc = Doc::new(Edits::new("TM_test"));
+        doc.add_prop(Prop { e: 1.0, n: 2.0, yaw: 0.0, kind: Kind::Marker });
+        doc.add_prop(Prop { e: 3.0, n: 4.0, yaw: 0.0, kind: Kind::Marker });
+        let copies = doc.duplicate_many(&[Item::Prop(0), Item::Prop(1)], (2.0, 0.0));
+        assert_eq!((copies, doc.edits.props.len()), (vec![Item::Prop(2), Item::Prop(3)], 4));
+        assert_eq!((doc.edits.props[2].e, doc.edits.props[3].e), (3.0, 5.0));
+        assert!(doc.undo());
+        assert_eq!(doc.edits.props.len(), 2);
     }
 }

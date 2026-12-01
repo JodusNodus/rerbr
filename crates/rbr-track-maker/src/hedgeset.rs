@@ -6,7 +6,7 @@
 //! This module only loads and places the sections: [`HedgeSet::place_line`] lays them along any polyline, stretched to fit.
 //! Where hedges go (detection, OSM ways, heights) is the placement's business; a caller takes the prototypes from
 //! `Models::hedges` and draws the `Placed` it returns.
-use crate::gltf::Gltf;
+use rbr_btb_writer::gltf::Gltf;
 use crate::treemodel;
 use crate::treeset::{self, hash};
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, Sampler};
@@ -477,7 +477,7 @@ impl HedgeSet {
                     include_str!("hedgeset.rs"),
                     include_str!("treeset.rs"),
                     include_str!("treemodel.rs"),
-                    include_str!("gltf.rs"),
+                    include_str!("../../rbr-btb-writer/src/gltf.rs"),
                     include_str!("crown.rs"),
                     include_str!("../../rbr-btb-writer/src/trees.rs"),
                     include_str!("../../rbr-btb-writer/src/textures.rs"),

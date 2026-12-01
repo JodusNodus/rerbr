@@ -727,10 +727,34 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Editor map: `--objects FILE` dumps every placed object after all filters (13-18 MB/km); `viewer STAGE/track-1_M --edit FILE`, M
   toggles a north-up orthographic map with layers and an e, n, s, lateral readout; every edit tool works in plan. Over the socket
   (`scripts/track-maker/editor.py`): `map` (PNG + JSON transform), `objects`, `edit`, `where`. Renderer hook
-  `render_offscreen_ortho`. Backdrops (B cycles, socket `"backdrop"`, editor.py `--backdrop`): stage, the cached ortho
+  `render_offscreen_ortho`. Backdrops (Shift+B cycles, socket `"backdrop"`, editor.py `--backdrop`): stage, the cached ortho
   (`cache/ortho`), a baked LiDAR picture (`rbr-track-maker lidar-map --route R --from KM --to KM --lidar DIR --cache DIR`,
   666 tiles in 99 s for Chevron, into `cache/lidar-map`), plain; the OSM `osm` layer (highways, buildings, barriers,
   land use, furniture) from `cache/osm`. The project folder is `--map-data DIR`, else `tm-build.json`'s `source`.
+- Editor Blender basics (M1): Blender's default dark theme on egui; a header bar (View/Select/Add), a toolbar (T), a sidebar
+  (N) with an Item tab of every field of the selection (position, yaw, height, width, kind, trimmed, eave, storeys,
+  pitch, roof, walls, colour...), an outliner of all edits by kind with select and hide, a status bar with the mode's
+  key hints and the e, n, s, lateral readout. MMB orbits the selection or the cursor's point, Shift+MMB pans, wheel
+  dollies to the cursor, Ctrl+MMB zooms; numpad 1/3/7 (Ctrl opposite) axis views with the map as the top ortho,
+  numpad 5 a long-lens stand-in for ortho (true ortho is the map), numpad . frames the selection, Home frames all;
+  fly/walk is Shift+Backquote (WASD and right-drag look only then). LMB select, Shift+LMB toggle, B/drag box, A all,
+  Alt+A none, Ctrl+I invert; G/R/S modal transforms with X/Y/Z locks, typed values, Ctrl snap, LMB/Enter confirm,
+  Esc cancel; X/Delete deletes through a confirm, Shift+D duplicates and grabs, H/Alt+H hides, Ctrl+Z / Ctrl+Shift+Z
+  (and Ctrl+Y) undo/redo. Q/E still turn 15°, Ctrl+D copies, Ctrl+S saves, M maps, Tab folds.
+- Asset browser (M2): kind `library model` opens the catalogue (`--props-index FILE`): category combo, a search box, 64 px
+  thumbnail rows (drag into the stage or pick-to-place; missing-file ids draw as placeholders), the licence, position, yaw,
+  model and scale. Thumbnails are headless Blender Cycles PNGs (`scripts/track-maker/prop-thumbs.py`, 160 px, 28/36 of
+  mat7); the stage tree set comes from `--tree-set FILE`. Socket `edit` has a `tool` op (tool, and `model` to set the
+  palette). Headless UI shots rebuild thumbnails per shot (`clear_thumbs`: handles belong to one egui context).
+- Model preview (P2, `viewer/edit/preview.rs` + `preview.wgsl`): placed library models draw as their real glTF in the
+  3D view (windowed and headless `shot`), occluded by the scene's depth; the Place prop ghost draws translucent.
+  The matrices reuse the bake's frame and seating plus its bbox centring (`model_matrix_shifted`), so the preview is
+  what the build draws. One forward pass after the scene (own pipeline, per-primitive textures, sRGB-direct fixed
+  sun, cut-out discard); hooks only: `Renderer::depth_view` (+`DEPTH_FORMAT` public), the draw call in
+  `window/frame.rs` and the `shot` overlay closure, and the `rbr-btb-writer` dep (no new parser). Fixed with it: the
+  headless UI overlay passed raw pixels where the window passes points, so every 3D marker was misplaced in
+  `shot ui:true` (M1/M2 shots included); `ui_over` now passes the window's points. Untested: the ghost (headless has
+  no pointer) and triple-screen side views.
 - Review (`viewer STAGE/track-1_M --review FILE`, `viewer/review/`, presentation only): walk the driveline (1.2 m up, points s±8,
   2° down; Up/Down 5 m, Shift 50, PgUp/PgDn 250, F free fly), pin comments with a 1280x720 shot. File `{"version": 1, "comments":
   [{id, created, stage, build, s, camera, fov, point, ray, text, status open|fixed|wontfix|question, screenshot, after?,

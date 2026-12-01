@@ -1,6 +1,6 @@
 //! Library models (glTF or GLB, the props library's `props-index.json`) as stage meshes and colliders.
 //!
-//! Frame. A model is read from its glTF scene (node transforms applied, [`crate::gltf::Gltf::scene`]), scaled by the
+//! Frame. A model is read from its glTF scene (node transforms applied, [`rbr_btb_writer::gltf::Gltf::scene`]), scaled by the
 //! index's `unit` (metres per model unit) and turned into the *prop frame*: `x` to the model's own right, `y` forward
 //! (the way its front faces), `z` up, metres, the box's centre at `x = y = 0` and its lowest point at `z = 0`.
 //! glTF has +Y up and the front of an asset towards +Z, so the model's right is -X: prop `(x, y, z)` = glTF
@@ -17,7 +17,7 @@
 //! writer sees a plain textured mesh. Vertex colours are ignored where a colour map exists (rock AO).
 //!
 //! Nothing is decimated here: the library's index points at the `lo/` copies where Poly Haven's originals are heavy.
-use crate::gltf::{Gltf, ScenePrimitive};
+use rbr_btb_writer::gltf::{Gltf, ScenePrimitive};
 use rbr_btb_writer::assembly::{mesh, Builder};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::geometry::{Triangle, SCENERY_CELL};
@@ -332,39 +332,9 @@ impl Drawn {
     }
 }
 
-/// The prop-frame axes of a yaw: `(right, forward)` in east, north.
-pub fn axes(yaw: f64) -> ([f64; 2], [f64; 2]) {
-    let a = yaw.to_radians();
-    ([a.cos(), -a.sin()], [a.sin(), a.cos()])
-}
-
-/// The box's corners on the ground at `(e, n)`, `scale` times the model's size.
-fn corners(size: [f64; 3], e: f64, n: f64, yaw: f64, scale: f64) -> [[f64; 2]; 4] {
-    let (r, f) = axes(yaw);
-    let (hx, hy) = (size[0] * scale / 2., size[1] * scale / 2.);
-    [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
-        .map(|(sx, sy)| [e + r[0] * hx * sx + f[0] * hy * sy, n + r[1] * hx * sx + f[1] * hy * sy])
-}
-
-/// How far under the mean ground a model stands, metres: on a slope the wheels of a car sink a little into the high side
-/// and hover over the low one by about as much (the lowest corner alone buries the high side).
-const SINK: f64 = 0.05;
-
-/// The height a model stands at: the mean ground under its box's corners and centre, less [`SINK`].
-pub fn footing(
-    size: [f64; 3],
-    e: f64,
-    n: f64,
-    yaw: f64,
-    scale: f64,
-    ground: &dyn Fn(f64, f64) -> Option<f64>,
-) -> Option<f64> {
-    let mut sum = ground(e, n)?;
-    for c in corners(size, e, n, yaw, scale) {
-        sum += ground(c[0], c[1])?;
-    }
-    Some(sum / 5. - SINK)
-}
+/// The shared seating rule ([`rbr_stage_edits::seating`]): the editor's preview and this bake stand a model the
+/// same way.
+pub use rbr_stage_edits::seating::{axes, corners, footing, SINK};
 
 fn unit_vector(v: [f64; 3]) -> [f64; 3] {
     let l = v.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
@@ -518,7 +488,7 @@ pub fn index_path(explicit: Option<&Path>, tree_models: Option<&Path>) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gltf::tests::{temp_dir, triangle_glb};
+    use rbr_btb_writer::gltf::tests::{temp_dir, triangle_glb};
     use rbr_stage_edits::Model;
 
     /// A triangle: base along glTF x (-1 to 1) at z = 0, apex at (0, 1, 2): the front is +Z, the right -X.

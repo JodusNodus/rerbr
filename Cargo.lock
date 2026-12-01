@@ -2428,11 +2428,14 @@ version = "0.1.0"
 dependencies = [
  "bcdec_rs",
  "intel_tex_2",
+ "png",
  "rbr-btb",
  "rbr-formats",
  "serde_json",
  "texpresso",
  "zip",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2554,6 +2557,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "png",
  "rbr-btb",
+ "rbr-btb-writer",
  "rbr-counters",
  "rbr-formats",
  "rbr-gameplay",

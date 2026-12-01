@@ -6,7 +6,8 @@
 //! - `pmtiles`: PMTiles v3 archives read by byte range (Mapterhorn's terrain);
 //! - `dem`: Terrarium terrain tiles decoded and sampled;
 //! - `lidar`, `trees`: SPW's point cloud read by tile; the trees (tops, crowns, kinds) found in it;
-//! - `gltf`, `treeset`: Poly Haven tree models read and baked to cards, the placements drawn with them;
+//! - `treeset`: Poly Haven tree models read and baked to cards, the placements drawn with them (the glTF reader
+//!   lives in `rbr_btb_writer::gltf`, shared with the editor's live previews);
 //! - `ortho`: SPW orthophotos fetched, cached and decoded, the ground's colour;
 //! - `road`: the road's asphalt texture, tinted to the imagery, its edges worn;
 //! - `route`: a traced route cleaned of repeats and reversals, smoothed;
@@ -49,7 +50,6 @@ pub mod geo;
 pub mod grip;
 pub mod gutters;
 pub mod hedgeset;
-pub mod gltf;
 pub mod grass;
 pub mod leaffall;
 pub mod lidar;

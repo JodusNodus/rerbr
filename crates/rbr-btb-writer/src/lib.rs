@@ -3,6 +3,7 @@ pub mod bank;
 pub mod control;
 pub mod corridor;
 pub mod geometry;
+pub mod gltf;
 pub mod ini;
 pub mod iri;
 pub mod materials;

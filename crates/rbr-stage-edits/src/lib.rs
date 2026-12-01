@@ -56,6 +56,7 @@
 //! change. Heights are not stored: the build settles every prop on its ground.
 
 pub mod lambert;
+pub mod seating;
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

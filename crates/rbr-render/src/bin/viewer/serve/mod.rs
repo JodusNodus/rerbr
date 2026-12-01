@@ -8,6 +8,7 @@
 //! {"cmd":"goto","s":5100,"side":0,"height":1.2,"yaw":0,"pitch":0}   the driver's camera at stage s (as the review's)
 //! {"cmd":"camera","eye":[x,y,z],"dir":[x,y,z],"fov":75}              any camera, viewer world
 //! {"cmd":"shot","path":"/abs/x.png","settle":1,"size":[1280,720]}    the frame, after `settle` frames before it
+//! {"cmd":"shot","path":"/abs/x.png","ui":true}                      the frame with the editor's panels over it
 //! {"cmd":"reload"}  {"cmd":"load","stage":"/abs/track-1_M"}          the stage again from disk, or another one
 //! {"cmd":"state"}  {"cmd":"quit"}
 //! ```
@@ -320,11 +321,88 @@ fn shot(target: &mut Target, command: &Value) -> Result<Value, String> {
         renderer.render_offscreen(size, views[0].0, views[0].1).map_err(|e| format!("{e:?}"))?;
     }
     let frame = FrameView { views: &views, index: 0, first: true, at: None };
-    let (_, pixels) = renderer.render_offscreen_view(size, frame, |_, _| {}).map_err(|e| format!("{e:?}"))?;
+    // The edit mode's library models over the scene (their files load on first sight): the handles are
+    // cloned first, as the render holds the renderer while the overlay closure draws.
+    let (device, queue) = renderer.gpu_pair();
+    let (device, queue, depth) = (device.clone(), queue.clone(), renderer.depth_view().clone());
+    let (format, view_projection) = (target.format, views[0].0);
+    let editor = target.editor.as_mut();
+    let (_, pixels) = renderer
+        .render_offscreen_view(size, frame, |encoder, view| {
+            if let Some(edit) = editor {
+                edit.draw_preview(crate::edit::preview::Draw {
+                    device: &device,
+                    queue: &queue,
+                    encoder,
+                    target: view,
+                    depth: &depth,
+                    format,
+                    view_projection,
+                    viewport: None,
+                });
+            }
+        })
+        .map_err(|e| format!("{e:?}"))?;
     // The window's next frame starts from its own camera again.
     renderer.reset_history();
+    let pixels =
+        if command["ui"].as_bool().unwrap_or(false) { ui_over(target, size, views[0].0, pixels)? } else { pixels };
     write_png(&path, size, &pixels, target.format)?;
     Ok(json!({"ok": true, "path": path, "ms": started.elapsed().as_secs_f64() * 1000.0}))
+}
+
+/// The editor's panels and overlay over a `shot` frame (`shot ... "ui": true`), as the window draws them: the
+/// UI pass renders into a cleared texture, then blends over the scene. Needs `--edit` (the 3D overlay's projection
+/// comes from the shot's camera).
+fn ui_over(
+    target: &mut Target,
+    size: (u32, u32),
+    view_projection: glam::Mat4,
+    scene: Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    use rbr_render::hud::{Hud, Overlay, Readout};
+    struct NoHud;
+    impl Hud for NoHud {
+        fn paint(&mut self, _ctx: &egui::Context, _readout: &Readout) {}
+    }
+    let Some(editor) = target.editor.as_mut() else {
+        return Err("shot ui needs --edit".to_owned());
+    };
+    let lens = target.camera.lens(*target.fov);
+    // The overlay's points, as the window passes them (the context scales by height over `REFERENCE_HEIGHT`).
+    let points = glam::Vec2::new(size.0 as f32, size.1 as f32) * (rbr_render::hud::REFERENCE_HEIGHT / size.1 as f32);
+    editor.set_view(view_projection, &lens, points);
+    editor.clear_thumbs();
+    let (device, queue) = target.renderer.gpu_pair();
+    let mut overlay = Overlay::with_hud(device, target.format, Box::new(NoHud));
+    let ui_target = target.renderer.offscreen_target(size);
+    let view = ui_target.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    // Transparent black under the panels (the HUD pass loads what is there).
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("ui clear"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            depth_slice: None,
+        })],
+        depth_stencil_attachment: None,
+        ..Default::default()
+    });
+    overlay.draw_with(device, queue, &mut encoder, &view, size, |ctx, _| editor.paint(ctx));
+    let ui = target.renderer.read_back(encoder, &ui_target).map_err(|e| format!("{e:?}"))?;
+    // "Over": the UI's stored channels over the scene's (both read back in the target's order).
+    let blended = scene
+        .chunks_exact(4)
+        .zip(ui.chunks_exact(4))
+        .flat_map(|(bg, fg)| {
+            let a = f32::from(fg[3]) / 255.0;
+            let mix = |k: usize| (f32::from(fg[k]) * a + f32::from(bg[k]) * (1.0 - a)).round() as u8;
+            [mix(0), mix(1), mix(2), 255]
+        })
+        .collect();
+    Ok(blended)
 }
 
 fn describe(target: &Target, state: &State) -> Value {
