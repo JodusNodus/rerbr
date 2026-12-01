@@ -31,7 +31,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -260,7 +260,7 @@ sequential
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -367,7 +367,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -480,7 +480,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -599,7 +599,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -714,7 +714,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -830,7 +830,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -949,7 +949,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1065,7 +1065,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1181,7 +1181,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1299,7 +1299,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1417,7 +1417,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1531,7 +1531,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1645,7 +1645,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1761,7 +1761,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1880,7 +1880,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -1999,7 +1999,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges
@@ -2118,7 +2118,7 @@ anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscr
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice
-sentient-mattress
+kokoro-daniel
 --codriver-style
 Rbr.ini
 --codriver-ranges

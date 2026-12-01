@@ -316,34 +316,28 @@ pack layout in `rbr_formats::pacenote`.
   and range rows when the sets say the same (data observation, not in code).
 - Owned copies: Janne V3 with Tanner LuppisV3 loads 1,154 samples without a game install configured; a 40 s constant-speed
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
-- Built-in CC BY pack (2026-12-01, user decision): SentientMattress's "Rally Co-Driver Pacenote Cues"
-  (Freesound 833028), a normal pack in the format `custom_codriver` reads. Its sources sit in
-  `rbr-sound/sounds/codriver/` (with `MAPPING.md`); the launcher's `build.rs` zips them (stored) into the binary
-  and `codriver_packs::builtin` installs the zip through the normal import path on first run, once (the
-  `builtin_pack` record keeps a deletion deleted; the packs page adds it back). At that install it becomes the
-  chosen pack unless the settings already choose one (a saved `codriver_pack`, `codriver_voice`, non-default
-  `codriver_style`, or the co-driver switched off); afterwards the saved choice stands. A saved retail choice drives the install's plugin exactly as today's default (render byte-identical).
-  The style reads Descriptive-convention corners (hairpin, 1-5, the 90 as "two"), so id 1/10 says "two" and the
-  square clips ship unmapped; 6 and flat fall back to 5, plus/minus/acutes by their standard, cut is forbidden
-  (`dont_cut`), tightens-to keeps the warning, the into/and clips stay unmapped (a random take would say "into" with nothing before it), `long`/`narrows`/keep/bump
-  modifiers and standalone and/into/onto stay silent, distances round to 40-200 in tens. Static coverage over
-  1283 local stage files (171 retail `.dls`, BTB tracks, RSF MyPacenotes; 149079 notes): 122637 spoken (82%),
-  0 legacy, 26442 silent (18%; retail 278 of 5228, BTB 2308 of 16266, MyPacenotes 23856 of 127585); 18648 notes
-  carry a modifier the pack never voices (LONG 6984, DONTCUT 3168, TIGHTENS 3178, CUT 1659, NARROWS 1633, WIDEOUT
-  750, MAYBE 681, TIGHTENSBAD 595), nearly all on corners the pack still says. Silent non-modifier ids: the
-  1.02 words the pack has no clip for (TWISTY 12, NARROWS 14, WIDEOUT 15, FORD 17, BUMP 19, BRIDGE 27, GOSTRAIGHT
-  28, KEEPRIGHT 29, KEEPLEFT 30, KEEPMIDDLE 31), LONG-as-a-note 0xffc, the EMPTY_CALL silence marker 0xfeb, and
-  Luppis's extended BTB ids (264, 2025, 2103, 2185, 250, ...); worst files are Luppis BTB sets (Sorica 170,
-  Ouninpohja II BTB 156). Clip labels checked by Whisper transcription (one fix: the crest block's fourth clip is a second "and crest"),
-  not by ear; the binary render path needs a
-  DSH1 record no published recording carries, so the pack is heard through `Player::offline` (Tanner 116 calls,
-  Bareyo 139; `/tmp` WAVs, not kept).
+- Built-in pack (2026-12-01, user decisions): Kokoro-82M's (Apache-2.0) voice bm_daniel, rendered offline by
+  `scripts/codriver-tts/build_pack.py` from `scripts/codriver-tts/calls.tsv` (Pacenote call name, id, link, phrase:
+  every call our note sources use, corners in the Descriptive convention with each grade its own word, hairpin and
+  one to six and flat, the 90 as "two"; every 1.02 modifier; and/into/onto as links; distances 30-200 in tens, 250
+  to 500 in fifties, then hundreds to 1000). A normal pack in the format `custom_codriver` reads; the launcher's
+  `build.rs` zips it into the binary and `codriver_packs::builtin` installs it through the normal import path on
+  first run, once. `builtin_pack` records the installed voice (`kokoro-daniel`; `on` was SentientMattress's CC BY
+  pack, the default from 5a until this): an earlier voice's pack is replaced where still installed, a deletion
+  stays deleted, and the player's choice stands. At first install it becomes the chosen pack unless the settings
+  already choose one (a saved `codriver_pack`, `codriver_voice`, non-default `codriver_style`, or the co-driver
+  off). Rendering: no punctuation (with "." or "!" Kokoro releases a final consonant into a vowel, "jump" heard as
+  "jumper"), speed 1.45, the creaky voice it ends words with (an octave drop) faded (WORLD F0), then pitch +7 %, 4:1
+  compression, a 300 Hz-3.4 kHz radio band, -16 dBFS RMS. Each clip is transcribed (faster-whisper small.en) and a
+  slower take (1.35, 1.25) replaces one not heard as written: 154 of 164 heard as written; the rest are homophones
+  or near ("brake"/"break", "black eyes", "one 30", "finished", "bump it", "to four"/"to two"/"to hairpin",
+  "open/tighten slightly"); not checked by ear. Tanner drives 132 calls, Bareyo 163 (`tests/builtin_pack.rs`).
 - With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes
   through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
   `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail
   bank. The viewer HUD follows the pack's fired calls without an audio device (`use_custom_hud`).
 - TTS co-driver (5b, research; 2026-12-01): one complete voice, no mixing. `scripts/codriver-tts/`
-  holds the generator input (`vocabulary.tsv`: 712 clips ranked by usage from MAPPING.md's MyPacenotes
+  holds the generator input (`vocabulary.tsv`: 712 clips ranked by usage from the MyPacenotes
   census, phrase wording from RBR CoPilot's MIT English with numbers as words, plus pack-only rows for
   onto-gravel/tarmac/snow) and `render.py` (offline Piper TTS, a dev tool: `rhasspy/piper` is MIT,
   `piper1-gpl` GPL-3, neither shipped). Licence conclusion: public-domain/CC0 single-speaker Piper

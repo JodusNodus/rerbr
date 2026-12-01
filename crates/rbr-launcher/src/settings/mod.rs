@@ -113,8 +113,9 @@ pub struct Settings {
     pub codriver_style: Option<String>,
     /// The locally owned voice pack (`codriver_packs::VOICES_DIR`); none for the game folder's.
     pub codriver_pack: Option<String>,
-    /// The built-in co-driver pack is installed (once, never reinstalled over a deletion).
-    pub builtin_pack: Option<bool>,
+    /// The built-in co-driver pack's install record: the voice it carried (`codriver_packs::builtin::VOICE`; `on`
+    /// from before the voice was recorded). Installed once, never again over a deletion.
+    pub builtin_pack: Option<String>,
     /// The HUD shown (`viewer --no-hud` when off).
     pub hud: Option<bool>,
     /// The speed in mph (`viewer --mph`), else km/h.
@@ -470,7 +471,7 @@ impl Settings {
             codriver_voice: launcher.word("codriver_voice"),
             codriver_style: launcher.word("codriver_style"),
             codriver_pack: launcher.word("codriver_pack"),
-            builtin_pack: launcher.on_off("builtin_pack"),
+            builtin_pack: launcher.word("builtin_pack"),
             hud: launcher.on_off("hud"),
             mph: launcher.get("units").and_then(|v| match v.as_str() {
                 "mph" => Some(true),
@@ -605,7 +606,7 @@ impl Settings {
             ("codriver_voice", self.codriver_voice.clone()),
             ("codriver_style", self.codriver_style.clone()),
             ("codriver_pack", self.codriver_pack.clone()),
-            ("builtin_pack", on_off_text(self.builtin_pack)),
+            ("builtin_pack", self.builtin_pack.clone()),
             ("hud", on_off_text(self.hud)),
             ("units", self.mph.map(|v| if v { "mph" } else { "kmh" }.to_owned())),
             ("fps", on_off_text(self.fps)),
@@ -734,7 +735,7 @@ mod tests {
             codriver_voice: Some("Janne Laahanen EnNu A".into()),
             codriver_style: Some("Numeric.ini".into()),
             codriver_pack: Some("luppis".into()),
-            builtin_pack: Some(true),
+            builtin_pack: Some("kokoro-daniel".into()),
             hud: Some(false),
             mph: Some(true),
             fps: Some(true),
@@ -879,10 +880,10 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\nweather = dry\n").weather, Some(WeatherChoice::Row("dry".into())));
         assert_eq!(Settings::parse(""), Settings::default());
         // The built-in pack's install record round-trips.
-        assert_eq!(Settings::parse("[launcher]\nbuiltin_pack = on\n").builtin_pack, Some(true));
-        let recorded = Settings { builtin_pack: Some(true), ..Settings::default() };
+        assert_eq!(Settings::parse("[launcher]\nbuiltin_pack = on\n").builtin_pack.as_deref(), Some("on"));
+        let recorded = Settings { builtin_pack: Some("kokoro-daniel".into()), ..Settings::default() };
         let recorded_text = recorded.to_text();
-        assert!(recorded_text.contains("builtin_pack = on\n"), "{recorded_text}");
+        assert!(recorded_text.contains("builtin_pack = kokoro-daniel\n"), "{recorded_text}");
         assert_eq!(Settings::parse(&recorded_text), recorded);
         assert_eq!(Settings::parse("[launcher]\nchase_fov = 121\n").chase_fov, None);
         assert_eq!(Settings::parse("[launcher]\nchase_fov = 100\n").chase_fov, Some(100.0));
@@ -897,7 +898,9 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\ntyres_volume = \n").tyres_volume, None);
         assert!(text.contains("codriver = off\ncodriver_voice = Janne Laahanen EnNu A\ncodriver_style = Numeric.ini\n"));
         assert!(
-            text.contains("codriver_style = Numeric.ini\ncodriver_pack = luppis\nbuiltin_pack = on\nhud = off\n"),
+            text.contains(
+                "codriver_style = Numeric.ini\ncodriver_pack = luppis\nbuiltin_pack = kokoro-daniel\nhud = off\n"
+            ),
             "{text}"
         );
         // The old notes and range keys are no longer read, and so not written back.
@@ -1050,7 +1053,7 @@ mod tests {
                 "codriver_voice = Janne Laahanen EnNu A\n",
                 "codriver_style = Numeric.ini\n",
                 "codriver_pack = luppis\n",
-                "builtin_pack = on\n",
+                "builtin_pack = kokoro-daniel\n",
                 "hud = off\n",
                 "units = mph\n",
                 "fps = on\n",
