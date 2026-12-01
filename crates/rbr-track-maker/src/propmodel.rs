@@ -332,39 +332,9 @@ impl Drawn {
     }
 }
 
-/// The prop-frame axes of a yaw: `(right, forward)` in east, north.
-pub fn axes(yaw: f64) -> ([f64; 2], [f64; 2]) {
-    let a = yaw.to_radians();
-    ([a.cos(), -a.sin()], [a.sin(), a.cos()])
-}
-
-/// The box's corners on the ground at `(e, n)`, `scale` times the model's size.
-fn corners(size: [f64; 3], e: f64, n: f64, yaw: f64, scale: f64) -> [[f64; 2]; 4] {
-    let (r, f) = axes(yaw);
-    let (hx, hy) = (size[0] * scale / 2., size[1] * scale / 2.);
-    [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
-        .map(|(sx, sy)| [e + r[0] * hx * sx + f[0] * hy * sy, n + r[1] * hx * sx + f[1] * hy * sy])
-}
-
-/// How far under the mean ground a model stands, metres: on a slope the wheels of a car sink a little into the high side
-/// and hover over the low one by about as much (the lowest corner alone buries the high side).
-const SINK: f64 = 0.05;
-
-/// The height a model stands at: the mean ground under its box's corners and centre, less [`SINK`].
-pub fn footing(
-    size: [f64; 3],
-    e: f64,
-    n: f64,
-    yaw: f64,
-    scale: f64,
-    ground: &dyn Fn(f64, f64) -> Option<f64>,
-) -> Option<f64> {
-    let mut sum = ground(e, n)?;
-    for c in corners(size, e, n, yaw, scale) {
-        sum += ground(c[0], c[1])?;
-    }
-    Some(sum / 5. - SINK)
-}
+/// The shared seating rule ([`rbr_stage_edits::seating`]): the editor's preview and this bake stand a model the
+/// same way.
+pub use rbr_stage_edits::seating::{axes, corners, footing, SINK};
 
 fn unit_vector(v: [f64; 3]) -> [f64; 3] {
     let l = v.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
