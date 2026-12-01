@@ -581,6 +581,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   drawn 0.34; 27 of 470 stations lack more than half); class 1 tall returns are the villages' houses (all inside OSM footprints), not vegetation. The missing masses
   (3540-3650, 6640-6810 and 13010-13110 right) are not in the 2021-22 cloud: stage `hedges` entries (`bake/edits/pass5.json`), and the edge broadleaves at 9020-9030
   right (conifer wall in the video, conifers behind in the data) are `tree_edits` to conifer.
+  P26's street (12500-12700): the data holds no walls (PICC `MUA` 26 m, OSM none; the enclosure is the barns, which the LiDAR places 6-8 m off the road) and few hedges (PICC `HAI` 479 m,
+  OSM 93 m within 30 m); the video's russet front hedge, left hedge at 12850 and tall right mass at 12550 are `hedges` entries (`bake/edits/pass6.json`). The 3950 barn is real (OSM footprint, LiDAR
+  class 1 from 3985 at 7.6 m left); the video shows its end behind an evergreen mass, an entry in front of it.
 ## Structures
 
 - Buildings (`--buildings`): OSM ways and single-outer relations within `--building-reach` (cached
