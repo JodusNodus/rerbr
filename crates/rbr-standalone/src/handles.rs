@@ -19,9 +19,6 @@
 //! Checked against every name the section map holds in 25 snapshots of the original (`handles_are_the_originals`).
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::PathBuf;
 
 use rbr_formats::data::Data;
 use rbr_formats::{rbz, sgs};
@@ -125,13 +122,14 @@ pub fn objects_before_car(data: &Data, mem: &Mem, map: u32) -> Result<u32, Strin
         k if k > RALLY_FOLDER_LAST => String::new(),
         k => c_string(mem, mem.u32(RALLY_FOLDERS + 4 * k)),
     };
-    let mut scripts = Scripts::open(data)?;
+    let scripts = Scripts::open(data)?;
     let mut objects = DUMMY_OBJECTS;
     for i in 1..=5 {
         // `E01ResolveA` (0x43cdd0): the rally's folder's script, else the common one.
         let file = format!("load_car_flip{i}.lua");
-        let Some(text) =
-            scripts.read(&format!("scripts/{folder}/{file}")).or_else(|| scripts.read(&format!("scripts/{file}")))
+        let Some(text) = scripts
+            .read(data, &format!("scripts/{folder}/{file}"))
+            .or_else(|| scripts.read(data, &format!("scripts/{file}")))
         else {
             continue;
         };
@@ -162,29 +160,31 @@ fn flip_objects(data: &Data, script: &str) -> Result<u32, String> {
     }
 }
 
-/// `Scripts.rbz`: the patch's (the game's root) if it has one, else the install's.
+/// `Scripts.rbz`: the patch's (the game's root) if it has one, else the install's; a member the archive lacks
+/// comes from the base's loose file at its member path ([`Data::member`]).
 struct Scripts {
-    path: PathBuf,
-    zip: rbz::ZipArchive<BufReader<File>>,
+    dos: &'static str,
     names: HashMap<String, String>,
 }
 
 impl Scripts {
     fn open(data: &Data) -> Result<Scripts, String> {
-        let path =
-            data.resolve("Scripts.rbz").or_else(|| data.resolve("Root/Scripts.rbz")).ok_or("Scripts.rbz: not found")?;
+        let (dos, path) = data
+            .resolve("Scripts.rbz")
+            .map(|path| ("Scripts.rbz", path))
+            .or_else(|| data.resolve("Root/Scripts.rbz").map(|path| ("Root/Scripts.rbz", path)))
+            .ok_or("Scripts.rbz: not found")?;
         let zip = rbz::open(&path).map_err(|e| format!("Scripts.rbz: {e}"))?;
         let names = zip.file_names().map(|n| n.map(|n| (n.to_ascii_lowercase(), n.into_owned())));
         let names = names.collect::<Result<_, _>>().map_err(|e| format!("Scripts.rbz: {e}"))?;
-        Ok(Scripts { path, zip, names })
+        Ok(Scripts { dos, names })
     }
 
     /// The text of `path`, its case ignored.
-    fn read(&mut self, path: &str) -> Option<String> {
+    fn read(&self, data: &Data, path: &str) -> Option<String> {
         let name = self.names.get(&path.to_ascii_lowercase())?;
-        let mut text = String::new();
-        rbz::by_name_in(&self.path, &mut self.zip, name).ok()?.read_to_string(&mut text).ok()?;
-        Some(text)
+        let bytes = data.member(self.dos, name)?;
+        String::from_utf8(bytes).ok()
     }
 }
 

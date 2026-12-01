@@ -22,16 +22,10 @@ mod stage;
 pub use service::{repair_cost, service, service_penalty, set_temperament, TeamCosts};
 pub use stage::{false_start_penalty, section_par, stage_time, track_par, Run, RunLog, FALSE_START_PENALTY};
 
-/// `ai.ini` and `aidrv.ini` from `Root/misc.rbz`.
+/// `ai.ini` and `aidrv.ini` from `Root/misc.rbz` (else the base's loose files at their member paths).
 pub fn load_ai(data: &rbr_formats::data::Data) -> Result<(Master, Roster), String> {
-    use std::io::Read;
-    let misc = data.resolve("Root/misc.rbz").ok_or("Root/misc.rbz: not found")?;
-    let mut zip = rbr_formats::rbz::open(&misc).map_err(|e| format!("misc.rbz: {e}"))?;
-    let mut text = |name: &str| -> Result<String, String> {
-        let mut b = Vec::new();
-        rbr_formats::rbz::by_name_in(&misc, &mut zip, name)
-            .and_then(|mut f| Ok(f.read_to_end(&mut b)?))
-            .map_err(|e| format!("misc.rbz/{name}: {e}"))?;
+    let text = |name: &str| -> Result<String, String> {
+        let b = data.member("Root/misc.rbz", name).ok_or(format!("misc.rbz/{name}: not found"))?;
         Ok(String::from_utf8_lossy(&b).into_owned())
     };
     let master = rbr_formats::ai_ini::parse_master(&text("Misc/ai/ai.ini")?).map_err(|e| format!("ai.ini: {e}"))?;

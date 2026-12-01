@@ -28,15 +28,11 @@ pub struct Demo {
 }
 
 impl Demo {
-    /// The lesson's `Ghosts\rse{lesson}.arp` from the install's `Root/ghosts.rbz`, if it reads. `None` (a missing or
-    /// unreadable file, or a non-positive duration) shows the brief straight away.
+    /// The lesson's `Ghosts\rse{lesson}.arp` from the install's `Root/ghosts.rbz` (else the base's loose file), if it
+    /// reads. `None` (a missing or unreadable file, or a non-positive duration) shows the brief straight away.
     pub fn load(data: &Data, lesson: Lesson) -> Option<Demo> {
-        let path = data.resolve("Root\\ghosts.rbz")?;
-        let mut archive = rbr_formats::rbz::open(&path).ok()?;
         let name = format!("Ghosts\\rse{}.arp", lesson.index());
-        let mut entry = rbr_formats::rbz::by_name_in(&path, &mut archive, &name).ok()?;
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut entry, &mut bytes).ok()?;
+        let bytes = data.member("Root\\ghosts.rbz", &name)?;
         let replay = Replay::parse(&bytes).ok()?;
         let demo = Demo { lesson, replay };
         let duration = demo.duration();
@@ -74,15 +70,11 @@ pub fn ghost_name(lesson: Lesson) -> String {
     format!("Ghosts\\rse{}.gho", lesson.index())
 }
 
-/// The lesson's judged-replay ghost from the install's `Root/ghosts.rbz`: its map, its car's `Cars.ini` index and
-/// its sample stream, or `None` when the file is missing or unreadable. The retail archive has no `rse4`, `rse10`,
-/// `rse14` or `rse16` (all untimed lessons): a replay of one of those races without a ghost.
+/// The lesson's judged-replay ghost from the install's `Root/ghosts.rbz` (else the base's loose file): its map, its
+/// car's `Cars.ini` index and its sample stream, or `None` when the file is missing or unreadable. The retail archive
+/// has no `rse4`, `rse10`, `rse14` or `rse16` (all untimed lessons): a replay of one of those races without a ghost.
 pub fn ghost(data: &Data, lesson: Lesson) -> Option<(u32, u32, Stream)> {
-    let path = data.resolve("Root\\ghosts.rbz")?;
-    let mut archive = rbr_formats::rbz::open(&path).ok()?;
-    let mut entry = rbr_formats::rbz::by_name_in(&path, &mut archive, &ghost_name(lesson)).ok()?;
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut entry, &mut bytes).ok()?;
+    let bytes = data.member("Root\\ghosts.rbz", &ghost_name(lesson))?;
     let ghost = rbr_formats::ghost::Ghost::parse(&bytes).ok()?;
     if ghost.stream.samples.is_empty() {
         return None;

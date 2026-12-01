@@ -448,6 +448,11 @@ fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
 fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &str) -> Result<Vec<Node>, String> {
     let text = match pack_file(race, &files.dir, name) {
         Some(bytes) => String::from_utf8_lossy(&bytes?).into_owned(),
+        // `prime.lsp` reads through the base layer; NGP's `physics.rbz` stays on its own reads.
+        None if archive == "Root/misc.rbz" => {
+            let bytes = data.member(archive, name).ok_or(format!("{archive}/{name}: not found"))?;
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
         None => {
             let path = race.archive(data, archive)?;
             let mut zip = rbz::open(&path).map_err(|e| format!("{archive}: {e}"))?;

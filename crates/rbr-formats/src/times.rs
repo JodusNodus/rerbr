@@ -97,6 +97,15 @@ pub fn parse(text: &str) -> Result<Vec<StageTimes>, Error> {
     Ok(stages)
 }
 
+/// `Misc/times.ini` from the install's `Root/misc.rbz`, else the base's loose file at its member path
+/// ([`crate::data::Data::member`]).
+pub fn read_data(data: &crate::data::Data) -> Result<Vec<StageTimes>, Error> {
+    let bytes = data
+        .member("Root/misc.rbz", "Misc/times.ini")
+        .ok_or_else(|| Error::Archive("misc.rbz: no Misc/times.ini".to_owned()))?;
+    parse(&String::from_utf8_lossy(&bytes))
+}
+
 /// Reads `Misc/times.ini` from the `misc.rbz` archive at `path` (`Root/misc.rbz` in the install).
 pub fn read(path: &Path) -> Result<Vec<StageTimes>, Error> {
     let mut archive = rbz::open(path).map_err(|e| Error::Archive(format!("{}: {e}", path.display())))?;
