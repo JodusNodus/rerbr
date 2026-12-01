@@ -433,6 +433,23 @@ impl App {
         } else {
             let frame_view = FrameView { views: &views, index: centre, first: true, at };
             running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
+            // The edit mode's library models over the scene (their files load on first sight).
+            if let Some(edit) = &mut self.edit {
+                let format = running.config.format;
+                let depth = running.renderer.depth_view().clone();
+                let (device, queue) = (running.gpu.device.clone(), running.gpu.queue.clone());
+                let viewport = at.map(|(x, y)| (x, y, screen.0, screen.1));
+                edit.draw_preview(crate::edit::preview::Draw {
+                    device: &device,
+                    queue: &queue,
+                    encoder: &mut encoder,
+                    target: target_view,
+                    depth: &depth,
+                    format,
+                    view_projection,
+                    viewport,
+                });
+            }
         }
         span.next("submit");
         running.gpu.queue.submit([encoder.finish()]);
@@ -447,6 +464,22 @@ impl App {
                 let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
                 let frame_view = FrameView { views: &views, index, first: false, at };
                 running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
+                if let Some(edit) = &mut self.edit {
+                    let format = running.config.format;
+                    let depth = running.renderer.depth_view().clone();
+                    let (device, queue) = (running.gpu.device.clone(), running.gpu.queue.clone());
+                    let viewport = at.map(|(x, y)| (x, y, screen.0, screen.1));
+                    edit.draw_preview(crate::edit::preview::Draw {
+                        device: &device,
+                        queue: &queue,
+                        encoder: &mut encoder,
+                        target: target_view,
+                        depth: &depth,
+                        format,
+                        view_projection: views[index].0,
+                        viewport,
+                    });
+                }
                 span.next("submit");
                 running.gpu.queue.submit([encoder.finish()]);
             }

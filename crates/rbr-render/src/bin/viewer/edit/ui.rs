@@ -23,7 +23,7 @@ const PANEL: f32 = 260.0;
 /// The toolbar's width: the widest tool label fits on one line.
 const TOOLBAR: f32 = 84.0;
 /// Edits farther than this are not drawn, metres.
-const FAR: f32 = 400.0;
+pub(super) const FAR: f32 = 400.0;
 /// Edits nearer than this get their name, metres.
 const LABELLED: f32 = 60.0;
 /// Points on a removal disc's ring.

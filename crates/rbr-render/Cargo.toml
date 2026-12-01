@@ -36,6 +36,7 @@ rbr-school = { path = "../rbr-school" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-btb = { path = "../rbr-btb" }
 rbr-stage-edits = { path = "../rbr-stage-edits" }
+rbr-btb-writer = { path = "../rbr-btb-writer" }
 rbr-sound = { path = "../rbr-sound" }
 bytemuck = { version = "1.25", features = ["derive"] }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default

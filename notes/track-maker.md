@@ -733,6 +733,15 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   model and scale. Thumbnails are headless Blender Cycles PNGs (`scripts/track-maker/prop-thumbs.py`, 160 px, 28/36 of
   mat7); the stage tree set comes from `--tree-set FILE`. Socket `edit` has a `tool` op (tool, and `model` to set the
   palette). Headless UI shots rebuild thumbnails per shot (`clear_thumbs`: handles belong to one egui context).
+- Model preview (P2, `viewer/edit/preview.rs` + `preview.wgsl`): placed library models draw as their real glTF in the
+  3D view (windowed and headless `shot`), occluded by the scene's depth; the Place prop ghost draws translucent.
+  The matrices reuse the bake's frame and seating plus its bbox centring (`model_matrix_shifted`), so the preview is
+  what the build draws. One forward pass after the scene (own pipeline, per-primitive textures, sRGB-direct fixed
+  sun, cut-out discard); hooks only: `Renderer::depth_view` (+`DEPTH_FORMAT` public), the draw call in
+  `window/frame.rs` and the `shot` overlay closure, and the `rbr-btb-writer` dep (no new parser). Fixed with it: the
+  headless UI overlay passed raw pixels where the window passes points, so every 3D marker was misplaced in
+  `shot ui:true` (M1/M2 shots included); `ui_over` now passes the window's points. Untested: the ghost (headless has
+  no pointer) and triple-screen side views.
 - Review (`viewer STAGE/track-1_M --review FILE`, `viewer/review/`, presentation only): walk the driveline (1.2 m up, points s±8,
   2° down; Up/Down 5 m, Shift 50, PgUp/PgDn 250, F free fly), pin comments with a 1280x720 shot. File `{"version": 1, "comments":
   [{id, created, stage, build, s, camera, fov, point, ray, text, status open|fixed|wontfix|question, screenshot, after?,

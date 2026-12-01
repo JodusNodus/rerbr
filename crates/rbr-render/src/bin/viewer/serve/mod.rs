@@ -321,7 +321,28 @@ fn shot(target: &mut Target, command: &Value) -> Result<Value, String> {
         renderer.render_offscreen(size, views[0].0, views[0].1).map_err(|e| format!("{e:?}"))?;
     }
     let frame = FrameView { views: &views, index: 0, first: true, at: None };
-    let (_, pixels) = renderer.render_offscreen_view(size, frame, |_, _| {}).map_err(|e| format!("{e:?}"))?;
+    // The edit mode's library models over the scene (their files load on first sight): the handles are
+    // cloned first, as the render holds the renderer while the overlay closure draws.
+    let (device, queue) = renderer.gpu_pair();
+    let (device, queue, depth) = (device.clone(), queue.clone(), renderer.depth_view().clone());
+    let (format, view_projection) = (target.format, views[0].0);
+    let editor = target.editor.as_mut();
+    let (_, pixels) = renderer
+        .render_offscreen_view(size, frame, |encoder, view| {
+            if let Some(edit) = editor {
+                edit.draw_preview(crate::edit::preview::Draw {
+                    device: &device,
+                    queue: &queue,
+                    encoder,
+                    target: view,
+                    depth: &depth,
+                    format,
+                    view_projection,
+                    viewport: None,
+                });
+            }
+        })
+        .map_err(|e| format!("{e:?}"))?;
     // The window's next frame starts from its own camera again.
     renderer.reset_history();
     let pixels =
@@ -348,7 +369,9 @@ fn ui_over(
         return Err("shot ui needs --edit".to_owned());
     };
     let lens = target.camera.lens(*target.fov);
-    editor.set_view(view_projection, &lens, glam::Vec2::new(size.0 as f32, size.1 as f32));
+    // The overlay's points, as the window passes them (the context scales by height over `REFERENCE_HEIGHT`).
+    let points = glam::Vec2::new(size.0 as f32, size.1 as f32) * (rbr_render::hud::REFERENCE_HEIGHT / size.1 as f32);
+    editor.set_view(view_projection, &lens, points);
     editor.clear_thumbs();
     let (device, queue) = target.renderer.gpu_pair();
     let mut overlay = Overlay::with_hud(device, target.format, Box::new(NoHud));

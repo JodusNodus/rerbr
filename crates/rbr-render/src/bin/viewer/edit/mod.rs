@@ -18,6 +18,7 @@ pub mod map_draw;
 pub mod nav;
 pub mod objects;
 pub mod osm;
+pub mod preview;
 mod state;
 pub mod theme;
 pub mod tiles;
@@ -211,6 +212,7 @@ pub struct Editor {
     changed_at: Option<Instant>,
     bake: bake::Bake,
     library: library::Library,
+    preview: preview::Preview,
     /// The panel is folded away (Tab).
     folded: bool,
     /// The toolbar (T) and the sidebar (N) show; the outliner shows top right.
@@ -373,6 +375,7 @@ impl Editor {
             changed_at: None,
             bake: bake::Bake::default(),
             library: library::Library::load(None),
+            preview: preview::Preview::default(),
             folded: false,
             show_toolbar: true,
             show_sidebar: true,

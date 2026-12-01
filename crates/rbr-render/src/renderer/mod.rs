@@ -66,7 +66,7 @@ use uniforms::FrameBinding;
 pub(crate) use uniforms::{LampUniform, MAX_LAMPS, MAX_STREET};
 pub use views::FrameView;
 
-pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const CLEAR_COLOR: wgpu::Color = wgpu::Color { r: 0.42, g: 0.58, b: 0.78, a: 1.0 };
 /// The binding of the frame's depth.
 pub(crate) fn depth_binding() -> wgpu::BindingType {
@@ -248,6 +248,11 @@ impl Renderer {
     /// The device and queue for headless compositing (the editor's UI shot over a `shot` frame).
     pub fn gpu_pair(&self) -> (&wgpu::Device, &wgpu::Queue) {
         (&self.device, &self.queue)
+    }
+
+    /// The frame's depth for the editor's model preview to occlude against (the scene's reversed depth).
+    pub fn depth_view(&self) -> &wgpu::TextureView {
+        &self.depth_view
     }
 
     /// The windscreen's drops of the next frames (the pass is made on the first call).
