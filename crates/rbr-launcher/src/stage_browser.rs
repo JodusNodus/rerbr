@@ -863,11 +863,13 @@ impl StageBrowser {
         let confirm = &mut self.confirm;
         let mut removal = None;
         let (previews, facts) = (&mut *env.previews, env.facts);
+        // The inspector's content width: long values wrap to it instead of widening the inspector.
+        let content = browser::inspector_content(ui.available_width());
         browser::inspector(
             ui,
             |ui| {
                 if let Some((row, map)) = &selected {
-                    inspect(ui, row, map, previews, facts);
+                    inspect(ui, content, row, map, previews, facts);
                 }
             },
             |ui| {
@@ -898,8 +900,10 @@ impl StageBrowser {
         let third = if self.filter.country.is_some() { Column::Author } else { Column::Country };
         let (collection, empty) = (self.collection.clone(), self.filter.query.trim().is_empty());
         browser::hint_bar(ui, &shown, &keys, |ui| {
+            // A narrow list narrows the columns so the name keeps its room.
+            let widths = if ui.available_width() < browser::NARROW { &COMPACT } else { &WIDTHS };
             let titles = [(third.label(), false), ("Length", true), ("Surface", false)];
-            browser::list_header(ui, "Name", &WIDTHS, &titles);
+            browser::list_header(ui, "Name", widths, &titles);
             if count == 0 {
                 let hint = match (&collection, empty) {
                     (Collection::Favourites, true) if favourites.is_empty() => {
@@ -924,7 +928,7 @@ impl StageBrowser {
                     let row = &self.rows[k];
                     let (rect, response, star) = row_slot(ui, k);
                     let favourite = favourites.contains(&row.number);
-                    draw_row(ui, rect, row, third, k == nav.cursor, response.hovered(), favourite);
+                    draw_row(ui, rect, row, widths, third, k == nav.cursor, response.hovered(), favourite);
                     let response = match &row.problem {
                         Some(problem) => response.on_hover_text(format!("cannot start: {problem}")),
                         None => response,
@@ -978,6 +982,7 @@ fn kind(row: &StageRow) -> String {
 /// The inspector's scrolling part: the picture, the name with its length and surface, and the facts in a panel.
 fn inspect(
     ui: &mut egui::Ui,
+    content: f32,
     row: &StageRow,
     map: &Map,
     previews: &mut Previews,
@@ -991,11 +996,13 @@ fn inspect(
         if !row.btb {
             rows.row("Number", |ui| _ = ui.label(row.number.to_string()));
         }
-        rows.row("Country", |ui| _ = ui.label(row.country_name()));
-        rows.row("Author", |ui| _ = ui.label(row.author.as_deref().unwrap_or("unknown")));
-        rows.row("Source", |ui| _ = ui.label(kind(row)));
+        rows.row("Country", |ui| browser::fact_value(ui, content, row.country_name()));
+        rows.row("Author", |ui| {
+            browser::fact_value(ui, content, row.author.as_deref().unwrap_or("unknown"));
+        });
+        rows.row("Source", |ui| browser::fact_value(ui, content, &kind(row)));
         for (label, value) in facts(row) {
-            rows.row(label, |ui| _ = ui.add(egui::Label::new(value).wrap()));
+            rows.row(label, |ui| browser::fact_value(ui, content, &value));
         }
         if let Some(folder) = &row.folder {
             rows.row("Folder", |ui| {
@@ -1004,7 +1011,7 @@ fn inspect(
                 }
                 let name = folder.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                 let font = theme::mono(11.0);
-                let text = browser::left_truncated(ui, &name, &font, ui.available_width() - 8.0);
+                let text = browser::left_truncated(ui, &name, &font, browser::folder_width(content));
                 ui.label(RichText::new(text).font(font).color(TEXT_2)).on_hover_text(folder.display().to_string());
             });
         }
@@ -1026,7 +1033,8 @@ fn actions(
         kit::status_dot(ui, theme::WARN, &format!("Cannot start: {problem}"));
         ui.add_space(8.0);
     }
-    ui.horizontal(|ui| {
+    // The buttons wrap under each other when the inspector is narrow; one row when it fits.
+    ui.horizontal_wrapped(|ui| {
         if favourite_button(ui, favourite).clicked() {
             action = Some(Action::Favourite(row.number));
         }
@@ -1066,6 +1074,8 @@ fn actions(
 
 /// The right-aligned columns of the list, widths: country or author, length, surface.
 const WIDTHS: [f32; 3] = [130.0, 64.0, 84.0];
+/// The same columns for a narrow list: the name keeps the room.
+const COMPACT: [f32; 3] = [96.0, 54.0, 68.0];
 
 #[derive(Clone, Copy)]
 enum Column {
@@ -1088,19 +1098,29 @@ impl Column {
 }
 
 /// A stage's row: its star, name, country or author, length and surface; the highlighted one filled.
-fn draw_row(ui: &egui::Ui, rect: Rect, row: &StageRow, column: Column, cursor: bool, hovered: bool, favourite: bool) {
+fn draw_row(
+    ui: &egui::Ui,
+    rect: Rect,
+    row: &StageRow,
+    widths: &[f32; 3],
+    column: Column,
+    cursor: bool,
+    hovered: bool,
+    favourite: bool,
+) {
     let p = ui.painter();
-    let (c, name_right) = browser::columns(rect, &WIDTHS);
+    let (c, name_right) = browser::columns(rect, widths);
     let startable = row.startable();
     paint_selection(ui, rect, cursor, hovered);
     paint_star(p, Pos2::new(rect.left() + 14.0, rect.center().y), favourite, hovered || cursor);
     let (name_colour, dim) = if startable { (TEXT_LIST, TEXT_2) } else { (TEXT_DISABLED, TEXT_3) };
     let font = FontId::proportional(13.0);
-    paint_cell(p, rect, browser::name_x(rect), name_right, &row.name, font.clone(), name_colour);
+    let name = browser::truncated(ui, &row.name, &font, name_right - browser::name_x(rect));
+    paint_cell(p, rect, browser::name_x(rect), name_right, &name, font.clone(), name_colour);
     paint_cell(p, rect, c[0], c[1] - 8.0, column.text(row), font.clone(), dim);
     let km = row.km.map_or(String::new(), |km| format!("{km:.1} km"));
     let km = p.layout_no_wrap(km, theme::mono(11.0), dim);
-    p.galley(Pos2::new(c[1] + WIDTHS[1] - km.size().x, rect.center().y - km.size().y / 2.0), km, dim);
+    p.galley(Pos2::new(c[1] + widths[1] - km.size().x, rect.center().y - km.size().y / 2.0), km, dim);
     match &row.problem {
         Some(problem) => paint_cell(p, rect, c[2], rect.right(), problem, FontId::proportional(12.0), theme::WARN),
         None => {
@@ -1694,6 +1714,51 @@ mod tests {
             .unwrap();
             crate::capture::write_png(&dir.join(format!("stage-browser-{name}.png")), &rgba).unwrap();
         }
+    }
+
+    /// At the window's smallest size the inspector's long facts wrap instead of widening the inspector past
+    /// its panel (which used to slide the list underneath it): nothing overflows.
+    #[test]
+    fn a_narrow_inspector_fits_long_facts() {
+        let maps = vec![
+            Map { number: 54, stages: Vec::new(), origin: Origin::Retail },
+            btb_map(1042, "Les noirs - Thizy", Some(Import::AssettoCorsa)),
+        ];
+        let mut rows = rows_of(&maps);
+        rows[1].added = true;
+        let mut browser = StageBrowser::default();
+        browser.set_rows(rows);
+        browser.start_page(1);
+        let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0))),
+                ..Default::default()
+            };
+            ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root| {
+                    egui::Panel::left("narrow sidebar").exact_size(220.0).show(root, |_| {});
+                    egui::CentralPanel::default().show(root, |ui| {
+                        let facts = |row: &StageRow| {
+                            vec![
+                                ("Weather", "good dry · bad wet".to_owned()),
+                                ("Country", row.country_name().to_owned()),
+                                ("Author", "JCRR and co (boblebric, touno71,wimdes,dude350z)".to_owned()),
+                                ("Source", "Added by you · Assetto Corsa import".to_owned()),
+                            ]
+                        };
+                        let env =
+                            Env { maps: &maps, favourites: &[], recent: &[], previews: &mut previews, facts: &facts };
+                        browser.ui(ui, env);
+                    });
+                });
+            })
+            .textures_delta
+            .clear();
+        }
+        assert!(crate::responsive::scan(&ctx).is_empty());
     }
 
     /// One of every source, the added ones the player's own: what the Source screenshots draw.
