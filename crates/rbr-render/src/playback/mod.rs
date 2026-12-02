@@ -270,15 +270,21 @@ impl Playback {
             chase_fov: CHASE_FOV_DEGREES.to_radians(),
             head: Head::new(true),
             probe: None,
-            shadow: data
-                .resolve(crate::car_shadow::TEXTURE)
-                .and_then(|path| std::fs::read(path).ok())
-                .and_then(|bytes| rbr_formats::tga::parse(&bytes).ok()),
+            shadow: None,
             mirrors: Vec::new(),
             lead: None,
         };
         playback.cracks = Cracks::new(playback.windows());
         Ok(playback)
+    }
+
+    /// Reads the car's shadow decal's texture ([`crate::car_shadow::TEXTURE`]); the viewer asks for it only when the
+    /// decal is drawn (not under `Enhance::contact`, [`Renderer::set_car_shadow`]).
+    pub fn load_shadow(&mut self, data: &Data) {
+        self.shadow = data
+            .resolve(crate::car_shadow::TEXTURE)
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| rbr_formats::tga::parse(&bytes).ok());
     }
 
     /// The interior set's mirrors (`crate::mirrors::find`, marked in its meshes), drawn in the cockpit view.
