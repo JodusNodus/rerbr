@@ -555,8 +555,9 @@ const VOLUME_SLICES: u32 = 64u;
 // weather's near range for the same reason; a depth threshold flip-flops on the pillars.
 const CABIN_MARGIN: f32 = 3.0;
 
-// The volume's slice coordinate (a fraction of the slices) of a view distance `d`: the jittered middle the light
-// pass sampled, unjittered here (the jitter averages out in the history and is below the fog's frequency).
+// The volume's slice coordinate (0 to 1 over the slices) of a view distance `d`: the jittered middle the light
+// pass sampled, unjittered here (the jitter averages out in the history and is below the fog's frequency). As the
+// soft particles' (`volume_slice` in `particles.wgsl`).
 fn volume_slice(d: f32) -> f32 {
     let span = log(VOLUME_FAR / VOLUME_NEAR);
     return clamp(log(max(d, VOLUME_NEAR) / VOLUME_NEAR) / span / f32(VOLUME_SLICES), 0.0, 1.0);
@@ -590,7 +591,31 @@ fn volume_march(uv: vec2<f32>) -> vec4<f32> {
         scatter += transmittance * froxel.rgb * gain;
         transmittance *= segment;
     }
-    return vec4<f32>(scatter, transmittance);
+    // The glass over the stage (the car's panes, and the sun strip and visors printed on them): the march's fog is
+    // for the air the stage is seen through, and the glass dims it as it dims the stage (an opaque print keeps it
+    // out altogether, as without the volume, where the dark glass lies over the fogged stage). The temporal resolve
+    // keeps the glass's opacity in the scene's alpha (`taa.wgsl`, the glass mask: 0 over the opaque draws, which
+    // write no alpha); without it every draw writes its own alpha, so the march leaves the fog whole
+    // (`meter.grade.z` is the sharpening, 0 without the anti-aliasing). Only the mask's opaque end (the printed
+    // glass, the mud: `GLASS` in `taa.wgsl`) skips the march: the precipitation and the spray are lit by the volume
+    // themselves, and the march over them would fog them twice, but they are too thin to hold it out.
+    let alpha = select(
+        0.0, clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0), meter.grade.z > 0.0);
+    // Linear in the opacity: an opaque print keeps the fog out altogether, a clean pane keeps it whole.
+    let glass = alpha;
+    // The opaque glass sits at the eye, not at the depth behind it: the march neither fogs it nor dims it by the
+    // air beyond (`1.0 - glass` above, and no transmittance).
+    return vec4<f32>(scatter * (1.0 - glass), mix(transmittance, 1.0, glass));
+}
+
+// The fogged scene (`volumetrics`, ours): the volume marched into the frame before the metering, the glare
+// and the composite read it, exactly as the analytic fog's frame without it. The composite after it runs without
+// `VOLUMETRICS` (the fog is in the scene already); cabin and sky pixels march to no fog, as there.
+@fragment
+fn fs_pre_fog(v: Out) -> @location(0) vec4<f32> {
+    let scene = textureSampleLevel(source, linear_sampler, v.uv, 0.0).rgb;
+    let fog = volume_march(v.uv);
+    return vec4<f32>(scene * fog.a + fog.rgb, 1.0);
 }
 
 fn tone_map(c: vec3<f32>) -> vec3<f32> {

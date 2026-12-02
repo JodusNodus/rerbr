@@ -862,9 +862,10 @@ impl Renderer {
         let level = self.game_light().1;
         let fog_volume = crate::height_fog::is_volume(&self.atmosphere);
         let mist_sky = crate::light_shafts::MIST_SKY[usize::from(fog_volume)];
-        // Under a fog volume by day the veil scatters the horizon's haze itself (read back from the sky's tables,
-        // bluer than the up-irradiance); in clear air the tables' up-irradiance steps down by `HORIZON`, and at
-        // night the moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
+        // Where the tables hold the day's sky the light pass samples the haze per froxel (`haze_table` in
+        // `volume.wgsl`), and the fitted ambient below is only the fallback for the first frames. At night the
+        // moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
+        let haze_table = f32::from(u8::from(!self.atmosphere.night && self.day_light().is_some()));
         let ambient = match self.day_light() {
             Some(day) if fog_volume && !self.atmosphere.night => {
                 Vec3::new(day.horizon[0], day.horizon[1], day.horizon[2]) * level * mist_sky
@@ -897,6 +898,7 @@ impl Renderer {
             street_light,
             street,
             mist_sky,
+            haze_table,
         }
     }
 

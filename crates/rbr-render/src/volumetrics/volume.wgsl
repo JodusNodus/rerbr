@@ -124,6 +124,24 @@ fn dust_at(world: vec3<f32>, tile: u32) -> f32 {
     return DUST_CAP * (1.0 - exp(-density / DUST_CAP)) * v.dust_extinction;
 }
 
+// The sky tables' coordinates of a stage-space view direction: the azimuth from the sun's, and the elevation
+// squeezed toward the horizon where the sky changes fastest (`sky_table_uv` in `sky_lut.wgsl`).
+fn table_uv(dir: vec3<f32>) -> vec2<f32> {
+    let to_sun = -v.sun.xyz;
+    let flat_sun = normalize(to_sun.xz + vec2<f32>(1e-6, 0.0));
+    let flat = normalize(dir.xz + vec2<f32>(1e-6, 0.0));
+    let azimuth = acos(clamp(dot(flat, flat_sun), -1.0, 1.0));
+    let elevation = asin(clamp(dir.y, -1.0, 1.0));
+    return vec2<f32>(azimuth / 3.14159265, 0.5 + 0.5 * sign(elevation) * sqrt(abs(elevation) / (0.5 * 3.14159265)));
+}
+
+// The haze's display colour along `dir` (`sky_table_light` in `sky_lut.wgsl`): what the analytic fog mixes at
+// the pixel this froxel shades, so the march starts from the same light. The analytic haze adds its own forward
+// lobe over this (`haze_colour` in `shader.wgsl`); the march's shadowed sun lobe stands in for both.
+fn haze_table(dir: vec3<f32>) -> vec3<f32> {
+    return textureSampleLevel(sky_shown_table, linear_sampler, table_uv(dir), 0.0).rgb;
+}
+
 // Henyey-Greenstein's phase at `mu` (the cosine of the scattering angle) with asymmetry `g`.
 fn phase(mu: f32, g: f32) -> f32 {
     let b = 1.0 + g * g - 2.0 * g * mu;
@@ -252,6 +270,10 @@ fn lamp_light(world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
 @group(0) @binding(6) var cloud_map: texture_2d<f32>;
 @group(0) @binding(7) var sun_map: texture_depth_2d_array;
 @group(0) @binding(8) var sun_sampler: sampler_comparison;
+// The sky's shown table (`skylight`, `sky_table_light` in `sky_lut.wgsl`): the haze's display colour along each
+// direction, the same texels the analytic fog mixes in, so the volume scatters the same light per froxel instead
+// of the fitted uniform (`v.haze`, kept where the tables hold no day sky).
+@group(0) @binding(9) var sky_shown_table: texture_2d<f32>;
 
 // Lights one froxel: the height fog's medium and the dust in it, by the sun through its shadows, the sky's ambient
 // and the lamps, blended with the reprojected history against the jittered slices' banding.
@@ -276,13 +298,19 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let mu = dot(ray, -v.sun.xyz);
     let sun_phase = min(phase(mu, SUN_G), SUN_CAP);
     let seen = select(0.0, sun_seen(world), v.sun.w > 0.0);
-    // The ambient already carries the mist's share; the sun's lobe scatters the whole horizon's light. The
-    // dust's scatter rides its extinction, as its transmittance does: raw density is not per metre.
-    let sky = v.haze.rgb;
-    let whole = sky / max(v.mist_sky, 1e-3);
-    let air_sun = whole * (v.sun.w * seen * SUN_SHARE * sun_phase);
-    var scatter = (air_sun + sky) * air
-        + (air_sun + sky) * v.dust_colour.rgb * dust * v.dust_extinction;
+    // The sky's light the air scatters, with the shadowed sun's lobe over it. Where the tables hold the day's sky
+    // (`v.haze.w`) it is the haze's display colour along this froxel's ray at its depth times the mist's and the
+    // sun's shares, to linear light as the analytic fog's graded mix is (`height_fog_light`, then `graded` in
+    // `shader.wgsl`); else the fitted uniform (`v.haze.rgb`), which already carries the mist's share while the lobe
+    // scatters the whole horizon's light. The dust's scatter rides its extinction, as its transmittance does: raw
+    // density is not per metre.
+    let lobe = v.sun.w * seen * SUN_SHARE * sun_phase;
+    let table_sky = pow(haze_table(ray) * (v.mist_sky + lobe), vec3<f32>(2.2));
+    let whole = v.haze.rgb / max(v.mist_sky, 1e-3);
+    let air_sun = whole * lobe;
+    let fitted_sky = air_sun + v.haze.rgb;
+    let sky = select(fitted_sky, table_sky, v.haze.w > 0.5);
+    var scatter = sky * air + sky * v.dust_colour.rgb * dust * v.dust_extinction;
     scatter += lamp_light(world, ray) * extinction;
     // The history, reprojected: the froxel's world point through last frame's view, at its slices.
     var lit = vec4<f32>(scatter, extinction);
