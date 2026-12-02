@@ -33,7 +33,7 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   reads it, not in a function it passes the vertex to (`naga::back::FunctionCtx::is_fixed_function_input`). Read in
   `placed`, the car's parts kept in its model space (instance 1, the live drive) stayed at the stage's origin on
   Windows: no body, only the wheels and the seats (2026-11-03).
-- Highest quality always: the full `PS_*.ini`, the high renderer's LOD and visibility distances.
+- Highest quality always: the high renderer's LOD and visibility distances.
 - The backdrop `(1,3)` comes in two kinds, and both must look right: low terrain with baked vertex light (retail,
   most community stages) and upright photo panorama strips with alpha sky and white vertex colour (many community stages, 462
   Odry; "Panorama backdrops" below). Backdrop code may not take it as flat, facing up or reaching the horizon: the eye
@@ -1023,19 +1023,19 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 
 ## Particles
 
-`particles/` throws the rally's `PS_*.ini` (`rbr_formats::pss`); sprites from `particles.dat`. `--no-particles`.
+`particles/` throws our built-in pools (`builtin.rs`), sprites drawn in code. `--no-particles`.
 
-Each thrower follows its 1.02 source (`particles/*.rs` cite them; `E82F_BlkD0::Emit` 0x5ddba0 emits `rate * frame
+The payload and cadence follow 1.02 (`particles/*.rs` cite it; `E82F_BlkD0::Emit` 0x5ddba0 emits `rate * frame
 dt` a payload, we use 1/60 s). The payload layout is in `rbr_recording::particles` (wheel, edges, velocity, rubber,
-smoke, mass, depth, dirt, splash, surfaces, blend, contact). Ours: the step, pools 4x the file's, sparks (1.02
-throws none), no 3D stones (never loaded in 1.02). Open: the wave's vertex alpha and scroll.
+smoke, mass, depth, dirt, splash, surfaces, blend, contact). Ours: the step, sparks (1.02 throws none), no 3D
+stones, no waves.
 - The emitter's "camera speed modulation factor" (+0x180) scales the car's horizontal velocity, not the camera's:
   `CamHandler` 0x5d8600 on `CSigCarGeneralState` stores k (vx, vy, 0), `GenVel` 0x5d91fb adds it to each new particle.
   Only the weather's one-particle file emitters set it (-0.6, `g_rain*`, `g_snow2/3`); we don't run them, so nothing
   to port. `weather::Fall` (their fall height, forward distance, car velocity flag) is parsed but unused.
 
-Wheel spray (`particles/wheel_spray/`, ours, `--enhance particles`): replaces the tyre handlers, fake smoke, splash
-and wave with dust and water only (no stones, user decision 2026-10-20); dust, powder, mist, drops and splash by
+Wheel spray (`particles/wheel_spray/`, ours): in place of the tyre handlers, fake smoke, splash
+and wave, dust and water only (no stones, user decision 2026-10-20); dust, powder, mist, drops and splash by
 surface, wetness, slip, speed and standing water. The splash payload +0x98 stayed 0 in every drive, so 1.02's own
 splash never shows on a wet stage.
 - Dust light and count (2026-10-27, `fs_soft` in `effects.wgsl`): by day the soft particles take the stage's light,
@@ -1189,18 +1189,7 @@ layer's "nothing reached" test kept per tap: tested on the blended result instea
 0.09 ms more); rain shots RMSE 0.0004-0.0006 (1/255 rounding noise on 7% of the pixels: the frame no longer passes
 through a half float between the resolve and the mist).
 
-Built-in particles are the default (2026-12-02, phase 6b step 2): `Particles::load`/`Drawn::load` take `retail`; without `--retail-particles` the game's `PS_*.ini`, `particles.dat`, `particletextures.ini` and `Tracks.ini`'s particle entry are not read (the retail path stays as the development A/B, byte-identical to before: day Gabiria, golden Odry, rain Luceram, snow Pian RMSE 0). Review against the files (Gabiria, Odry, Luceram rain, Pian, Peklo, Sipirkakim, 532): the wheel spray, rain and snow are already ours, so dust, spray and snow match; the one gap was the exhaust (distinct falling beads behind a chasing camera), closed by a fainter, larger puff. Gaps closed (same day): bush strikes throw built-in leaves and twigs (`Damping::builtin`, every material below 255, by `(penetration + add) * mod`; no image, the autopilot drives hit no bush); water waves on our procedural sprite (`sprites::wave`, `Tyres::feed_waves`) only where retail has them, with `--enhance particles` off (the enhanced spray replaces the file's waves and handlers in both paths); chimney smoke rises (the built-in pools' air friction 10 stopped it, `heavy_smoke`; Mont Blanc's file has 0) and uses the billow sprite; the exhaust puff. Pirttikulma's specks are the spray's own Debris, the same in both paths. The "car-bank sprites" are `particles.dat`'s textures for the car and exhaust pools: ours are the puff, drop and billow sprites, with no visible difference in the exhaust, fire and sparks views. Open: with `--enhance particles` off the built-in look is the dust-only spray, not the 1.02 handlers (stones, handler smoke): the plume is bigger, the rain streaks longer.
-
-Built-in particles (2026-12-02, `particles/builtin.rs`, phase 6b step 1): when no particle file resolves (no
-`Maps/Tracks.ini`, `Maps/PS_*.ini`, `Textures/particles.dat`, `Misc/particletextures.ini`: disc-less; with the install every stage keeps its
-file, BTB tarmac its sky map's), `Particles::load` builds an authored set on the
-existing CPU sim (constants ours, nothing copied from a retail file): 11 pools (dust, stones, exhaust, chimney
-smoke, debris, splash, puddle sheets, rain, snow, bow, wet mist), the measured stage dust and road wetness colours,
-a general skid record (tarmac/gravel on slip, snow always, twin-band procedural texture) and the rain/snow looks
-(thin `RAIN` sprite; was the fat `DROP` bars). The ground and chimney emit from the stage; no waves, no car-bank
-sprites, no `particles.dat` (built-in sprites only). File-present renders byte-identical (day Gabiria, golden
-Odry, rain Luceram, snow Pian RMSE 0); disc-less shots in `/tmp/discless-particles/` (Pirttikulma dust and
-powder, Kaihuavaara powder and CPU snow trails, Bareyo wet spray and tarmac skid twin-bands through the dust);
+Built-in particles are the only particles (2026-12-02, phase 6b; user decision: the retail path and `--enhance particles` are gone). Nothing reads `Maps/PS_*.ini`, `Textures/particles.dat`, `Misc/particletextures.ini` or `Tracks.ini`'s `Particles`; `rbr_formats::pss` and its tests are deleted, as are the 1.02 tyre handlers (stones, handler smoke, file waves), the car-bank sprites and the launcher's "Rain, snow and particles" switch (an old saved `particles =` key is ignored). `Particles::load`/`Drawn::load` build `particles/builtin.rs`'s authored set on the CPU sim (constants ours): pools for dust, stones, exhaust, chimney smoke, debris, leaves and twigs, splash, puddle sheets, rain, snow, bow and wet mist, the measured stage dust and road wetness colours, a general skid record (tarmac/gravel on slip, snow always, twin-band procedural texture) and the thin `RAIN` look. The GPU rain, snow and rings (`Effects`) and the car's dirt are always on. Kept from the review: the fainter, larger exhaust puff, rising chimney smoke (weight 10 against the pools' air friction 10, on the billow sprite), bush-strike leaves and twigs (`Damping`, every material below 255, `(penetration + add) * scale`; the autopilot drives hit no bush, so no image), the dust colour from the stage's road. `--no-particles` stays: `scripts/render-shots.py` `cockpit-clean` uses it.
 
 ## Windscreen and wipers
 
@@ -1418,8 +1407,8 @@ not ported.
 
 ## Skid marks
 
-`skidmarks.rs` (pure, documents the emission, rings and fade), `skidmarks_pass.rs`. Records from the `PS_*.ini`
-"Skidmarks" section and its aliases; `_low` files have none.
+`skidmarks.rs` (pure, documents the emission, rings and fade), `skidmarks_pass.rs`. Records from `particles/builtin.rs`
+(`skidmarks()`, one per surface, its own texture); the 1.02 file's `Skidmarks` section is no longer read.
 
 Measured (ours): the payload edges are 0.20 m apart; records scale them by 2.0-2.2 and the strips fill ~85 %, so 1.02
 marks show ~37 cm, laid along the axle. The payload's velocity +0x50 is not the patch's; rubber is 0-1 in the game's
