@@ -38,9 +38,9 @@ pub(crate) const DUST_EXTINCTION: f32 = 0.08;
 /// The horizon's share of the tables' up-irradiance: the tables hold the sky overhead, the haze scatters the
 /// horizon's light, dimmer once the sun is low. Fitted against the rendered fog (the LUT's horizon texel reads
 /// higher, but the ray's downward half sees darker ground); heavy snow fogs stay darker than they should until
-/// the LUT is sampled per froxel. Under a fog volume the whiteout's multiple scattering stays brighter.
+/// the LUT is sampled per froxel. Under a fog volume the veil takes the horizon's haze itself (read back from
+/// the sky's tables in `SkyLight::day`), not this step-down.
 pub(crate) const HORIZON: f32 = 0.03;
-pub(crate) const HORIZON_FOG: f32 = 0.15;
 /// The trail's wind, metres a second, and its settling (ours: a simple constant wind plus a slight settling, as the
 /// brief asks; no terrain following yet, that is step 4).
 pub(crate) const WIND: [f32; 3] = [0.5, -0.05, 0.2];

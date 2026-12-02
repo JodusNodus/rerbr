@@ -194,13 +194,15 @@ fn lamp_seen(world: vec3<f32>) -> f32 {
 const AIR_NEAR: f32 = 1.0;
 // How far the headlights' beams light the air, metres (their pools and shafts stay near them, out of the sky).
 const BEAM_REACH: f32 = 40.0;
-const AIR_REAR: f32 = 0.1;
+// No tail-lamp halo in the air: even a 12 m one blooms red onto the whole sky (the tail lamps' emissive and
+// bloom carry their glow, as off does).
+const AIR_REAR: f32 = 0.0;
 const AIR_REAR_KNEE: f32 = 0.003;
 // How far the tail lamps' halo reaches, metres (their unshadowed red stays near them, out of the sky).
 const REAR_REACH: f32 = 12.0;
 // The share of a stage lamp's track-light that lights the air (floodlights, not beams): bright in their pools,
 // thin over the far columns (unshared, the whole night city hazed).
-const STREET_GLOW_SHARE: f32 = 0.002;
+const STREET_GLOW_SHARE: f32 = 0.0005;
 
 // The lamps' scattered light at `world` (linear): the car's lamps as `lamps_at` lights the dust (shadowed headlights,
 // unshadowed tail lamps with the soft knee), and the nearest stage lamps as its street part. By day both are dark

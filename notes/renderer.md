@@ -484,7 +484,9 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   headlights' beams and the tail lamps' halo reach 40 m and 12 m (far lamp columns stay dark), fog volumes take
   a brighter horizon (`HORIZON_FOG`). On-vs-off at HEAD: clear 0.002-0.049, night 0.029-0.033, fog 0.12 (denser
   than the analytic, with its rays and trail), snow-whiteout 0.053-0.063 (still darker than it should be). Open:
-  the horizon's ambient from the sky's tables per froxel, the shaded air's dimming of the frame (the shafts
+  the horizon's haze read back from the sky's tables (`SkyLight::day_horizon`, anti-sun, scaled 0.38 to the veil;
+  night fog volumes keep the dim moonlit up-irradiance); no tail-lamp halo (even 12 m blooms red onto the sky);
+  the shaded air's dimming of the frame (the shafts
   subtract it, the march only adds), the launcher's Graphics switch.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's

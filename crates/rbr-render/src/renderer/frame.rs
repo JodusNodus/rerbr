@@ -862,9 +862,14 @@ impl Renderer {
         let level = self.game_light().1;
         let fog_volume = crate::height_fog::is_volume(&self.atmosphere);
         let mist_sky = crate::light_shafts::MIST_SKY[usize::from(fog_volume)];
-        let horizon = if fog_volume { crate::volumetrics::HORIZON_FOG } else { crate::volumetrics::HORIZON };
+        // Under a fog volume by day the veil scatters the horizon's haze itself (read back from the sky's tables,
+        // bluer than the up-irradiance); in clear air the tables' up-irradiance steps down by `HORIZON`, and at
+        // night the moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
         let ambient = match self.day_light() {
-            Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * horizon * mist_sky,
+            Some(day) if fog_volume && !self.atmosphere.night => {
+                Vec3::new(day.horizon[0], day.horizon[1], day.horizon[2]) * level * mist_sky
+            }
+            Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * crate::volumetrics::HORIZON * mist_sky,
             None if self.atmosphere.night => crate::atmosphere::NIGHT_ZENITH * self.atmosphere.night_level(),
             None => self.atmosphere.zenith() * self.game_light().1,
         };
