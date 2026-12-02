@@ -328,6 +328,7 @@ Mechanics in `codriver.rs` (phrase, queue, damage calls, countdown). Word ids: `
 
 ## Custom co-driver
 
+`custom_codriver::Choice` is the one choice (the `--codriver-*` flags `Choice::set`, voice from `PaceNote.ini` when absent); `CustomCoDriver::load` and `load_for_hud` take `(data, stage, choice, callout_time)` and look up the stage's notes themselves. The viewer loads twice (sound and HUD live apart: the player owns its co-driver, the HUD one has no voice) from the same choice and callout time.
 Mechanics in `custom_codriver.rs` (window, spoken call, sticky rules, preview in `preview.rs`, HUD integration);
 pack layout in `rbr_formats::pacenote`.
 

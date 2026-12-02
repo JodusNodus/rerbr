@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use rbr_formats::pacenote::notes::Note;
+use rbr_formats::data::Data;
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::voice::{Command, Speech};
 
@@ -18,14 +18,11 @@ fn pack_dir() -> PathBuf {
 /// The pack's voice folder (`build_pack.py`'s `VOICE_DIR`).
 const VOICE: &str = "kokoro-daniel";
 
-fn choice(notes: Option<PathBuf>) -> Choice {
-    Choice { plugin: pack_dir(), voice: VOICE.into(), style: "Rbr.ini".into(), ranges: "Rbr.ini".into(), notes }
-}
-
-/// Drive the pack with stage keys `notes` (or the note file `file`) at 20 m/s to past the end and count the
+/// Drive the pack with the stage keys of `track-54_E` (or the note file `file`) at 20 m/s to past the end and count the
 /// samples said (first takes only, so the firing is deterministic).
-fn drive(notes: Vec<Note>, file: Option<PathBuf>) -> (BTreeMap<String, usize>, usize) {
-    let mut custom = CustomCoDriver::load(&choice(file), notes, 4.0).unwrap();
+fn drive(data: &Data, file: Option<PathBuf>) -> (BTreeMap<String, usize>, usize) {
+    let choice = Choice { plugin: pack_dir(), voice: Some(VOICE.into()), notes: file, ..Choice::default() };
+    let mut custom = CustomCoDriver::load(data, "track-54_E", &choice, 4.0).unwrap();
     let end = custom.notes().iter().map(|n| n.distance).fold(0.0f32, f32::max);
     let (mut said, mut fired) = (BTreeMap::new(), 0);
     let mut x = 0.0;
@@ -108,15 +105,12 @@ fn builtin_pack_covers_every_plugin_id() {
 
 #[test]
 fn builtin_pack_fires_on_retail_and_btb_notes() {
-    let Some(data) = std::env::var_os("RBR_DATA").map(PathBuf::from) else {
+    let Some(data) = Data::from_env() else {
         eprintln!("RBR_DATA is not set; skipped");
         return;
     };
     // Retail Tanner's own keys.
-    let bytes = std::fs::read(data.join("Maps/track-54_E.dls")).expect("Tanner .dls");
-    let markers = rbr_formats::markers::parse(&bytes).expect("Tanner markers");
-    let notes: Vec<Note> = markers.keys.into_iter().map(Note::from).collect();
-    let (said, fired) = drive(notes, None);
+    let (said, fired) = drive(&data, None);
     let distinct: BTreeSet<_> = said.keys().collect();
     println!("Tanner: {fired} spoken calls, {} distinct takes: {distinct:?}", distinct.len());
     assert_eq!(said.get("finish.ogg"), Some(&1), "the finish says finish once");
@@ -133,7 +127,7 @@ fn builtin_pack_fires_on_retail_and_btb_notes() {
     };
     let file = rsf.join("RX_CONTENT/Tracks/Bareyo/pacenotes.ini");
     // Bareyo's file plays through the pack's choice, not the stage keys.
-    let (said, fired) = drive(Vec::new(), Some(file));
+    let (said, fired) = drive(&data, Some(file));
     let distinct: BTreeSet<_> = said.keys().collect();
     println!("Bareyo: {fired} spoken calls, {} distinct takes: {distinct:?}", distinct.len());
     assert!(fired >= 20, "Bareyo says its corners and crests");
