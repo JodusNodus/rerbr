@@ -468,11 +468,16 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   analytic fog past 800 m. Replaces the height fog's near part and the light shafts when on; off byte-identical
   (6 shots RMSE 0). The height fog feeds the medium, the wheel spray's dry dust a capped world-space trail (2048
   blobs, 12-25 s life, wind drift and settle, mass-conserving dilution as they grow, 4 s fade-in, overlap soft-cap
-  for mutual shadowing); soft particles sample the volume at their depth. On-vs-off RMSE: day 0.023-0.064, golden
-  0.023-0.060, night 0.026-0.029, rain 0.052, heavy fog 0.19-0.34 (real in-scatter and god-rays in fog, the analytic
-  has neither). Cost on this box: the light 0.08 ms at 1080p, 0.12 ms at 1440p, the march inside post +0.11/+0.20
-  ms, the shafts (0.01 ms) off. Open: the horizon's ambient from the sky's tables (the up-irradiance overstates it
-  nearly twice at low sun, scaled back by the sun's elevation meanwhile; dawn warmth missing), the shaded air's
+  0.3 for mutual shadowing, each blob binned into every tile its sphere touches); soft particles sample the volume
+  at their depth. The ambient is the horizon's, not the tables' up-irradiance (fitted `HORIZON` 0.04 times the
+  fog's `MIST_SKY` share, the sun's lobe dividing the share back out; per-froxel sky-LUT sampling would replace
+  the fit), the dust's scatter rides its extinction (raw density is not per metre), the stage lamps light the air
+  at a fraction of their track-light (floodlights, not beams). On-vs-off RMSE at HEAD (47 shots): clear/day/rain
+  0.002-0.036 (day-gabiria 0.024, rain-luceram 0.021, golden-komarov 0.010), golden cockpit 0.056 and night city
+  0.056 (light haze and lamp pools, no whiteout or beige), heavy fog 0.13-0.33 (god-rays and the dust trail, which
+  the analytic has neither; heavy snow fogs stay darker than they should). Cost on this box: the light 0.08 ms
+  at 1080p, 0.12 ms at 1440p, the march inside post +0.11/+0.20 ms, the shafts (0.01 ms) off; off byte-identical
+  (47 shots RMSE 0 vs main). Open: the horizon's ambient from the sky's tables per froxel, the shaded air's
   dimming of the frame (the shafts subtract it, the march only adds), the launcher's Graphics switch.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's

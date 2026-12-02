@@ -35,6 +35,11 @@ pub(crate) const TILE_BLOBS: usize = 8;
 /// The dust's peak extinction, per metre, at a fresh blob's centre (ours, by eye against the road's dust colour;
 /// not measured: no GPU capture exists yet).
 pub(crate) const DUST_EXTINCTION: f32 = 0.08;
+/// The horizon's share of the tables' up-irradiance: the tables hold the sky overhead, the haze scatters the
+/// horizon's light, dimmer once the sun is low. Fitted against the rendered fog (the LUT's horizon texel reads
+/// higher, but the ray's downward half sees darker ground); heavy snow fogs stay darker than they should until
+/// the LUT is sampled per froxel.
+pub(crate) const HORIZON: f32 = 0.04;
 /// The trail's wind, metres a second, and its settling (ours: a simple constant wind plus a slight settling, as the
 /// brief asks; no terrain following yet, that is step 4).
 pub(crate) const WIND: [f32; 3] = [0.5, -0.05, 0.2];
@@ -223,7 +228,7 @@ impl Volume {
             base_air: params.base_air,
             dust_extinction: DUST_EXTINCTION,
             shade: params.shade,
-            pad0: 0.0,
+            mist_sky: params.mist_sky,
             splits: [params.splits[0], params.splits[1], params.splits[2], params.far_reach],
             matrices: params.matrices.map(|m| m.to_cols_array_2d()),
             clouds: params.clouds,
@@ -304,10 +309,13 @@ fn bind_light(
 pub(crate) struct Params {
     pub sun_direction: Vec3,
     pub sun_strength: f32,
-    /// The sky's light (linear) which the air and the dust scatter: the sky's tables following the day's light
-    /// ([`Renderer::day_light`](crate::renderer::Renderer::day_light)), the night sky's own after dark, as the
-    /// analytic fog's (`height_fog_light`'s `sky`). The game's fog colour will not do: a stale daytime value after
-    /// dark, and twice the tables' by day.
+    /// The haze's light (linear) which the air and the dust scatter: the horizon's, not the zenith's. The sky's
+    /// tables hold the up-irradiance ([`Renderer::day_light`](crate::renderer::Renderer::day_light)), which
+    /// overstates the horizon fourfold once the sun is low, so this scales them to the horizon by [`HORIZON`]
+    /// (fitted; sampling the sky LUT per froxel would replace the fit). Times
+    /// the fog's [`MIST_SKY`](crate::light_shafts) share (1 under a fog volume, 0.55 under a clear sky), as the
+    /// analytic fog's (`height_fog_light`'s `sky`). The game's fog colour will not do: a stale daytime value
+    /// after dark, and twice the tables' by day. The night sky's own after dark.
     pub ambient: Vec3,
     /// The height fog's uniform ([`crate::height_fog::uniform`]).
     pub height_fog: [f32; 4],
@@ -320,6 +328,9 @@ pub(crate) struct Params {
     pub matrices: [Mat4; 4],
     /// How much the cascades shade (0: none).
     pub shade: f32,
+    /// The fog's `MIST_SKY` share this frame's ambient already carries (the sun's lobe divides it back out:
+    /// the lobe scatters the whole horizon's light, the ambient only the mist's share of it).
+    pub mist_sky: f32,
     /// The volumetric clouds' shadow map's parameters (zero without them).
     pub clouds: [f32; 4],
     /// The car's lamps as they light the air ([`crate::renderer::Renderer::air_lamps`]).
@@ -337,7 +348,7 @@ crate::shader_check::wgsl_layout!(
     the_volume_keeps_the_shaders_layout, SHADER, "VolumeUniform",
     Uniform {
         inverse_view_projection, previous_view_projection, eye, prev_eye, sun, haze, fog,
-        dust_colour, base_air, dust_extinction, shade, pad0, splits, matrices, clouds, lamps, lamp_matrix,
+        dust_colour, base_air, dust_extinction, shade, mist_sky, splits, matrices, clouds, lamps, lamp_matrix,
         street_light, street, grid, slice
     }
 );
@@ -357,7 +368,7 @@ struct Uniform {
     base_air: f32,
     dust_extinction: f32,
     shade: f32,
-    pad0: f32,
+    mist_sky: f32,
     splits: [f32; 4],
     matrices: [[[f32; 4]; 4]; 4],
     clouds: [f32; 4],

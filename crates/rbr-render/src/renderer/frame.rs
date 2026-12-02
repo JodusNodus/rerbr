@@ -857,12 +857,12 @@ impl Renderer {
         // The sky's light following the day's light, as the analytic fog's sky. After dark the night sky's own:
         // the fog's colour is a stale daytime value then, the moon's light alone some fifteen times too bright.
         // The sky's tables dim with the day's level once the pre-exposure stops, as the stage's light does. They
-        // hold the up-irradiance, which overstates the horizon's haze once the sun is low (nearly twice at a
-        // golden hour): back to the horizon by the sun's elevation, whole overhead while it is high.
+        // hold the up-irradiance; the haze scatters the horizon's light, so back to the horizon by `HORIZON`,
+        // times the fog's `MIST_SKY` share, as the analytic fog's.
         let level = self.game_light().1;
-        let share = 0.55 + 0.45 * ((self.atmosphere.sun_direction.y - 0.1) / 0.25).clamp(0.0, 1.0);
+        let mist_sky = crate::light_shafts::MIST_SKY[usize::from(crate::height_fog::is_volume(&self.atmosphere))];
         let ambient = match self.day_light() {
-            Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * share,
+            Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * crate::volumetrics::HORIZON * mist_sky,
             None if self.atmosphere.night => crate::atmosphere::NIGHT_ZENITH * self.atmosphere.night_level(),
             None => self.atmosphere.zenith() * self.game_light().1,
         };
@@ -889,6 +889,7 @@ impl Renderer {
             lamp_matrix: lamp,
             street_light,
             street,
+            mist_sky,
         }
     }
 

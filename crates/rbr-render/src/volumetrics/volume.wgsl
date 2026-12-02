@@ -39,7 +39,8 @@ struct VolumeUniform {
     base_air: f32,
     dust_extinction: f32,
     shade: f32,
-    pad0: f32,
+    // The fog's `MIST_SKY` share the ambient carries (the sun's lobe divides it back out).
+    mist_sky: f32,
     // Each sun cascade's far distance, then the far layer's reach.
     splits: vec4<f32>,
     matrices: array<mat4x4<f32>, 4>,
@@ -91,7 +92,7 @@ fn dust_fade(age: f32, life: f32) -> f32 {
 // A fresh blob's radius, metres (`dust::RADIUS`; `the_trail_dilutes_as_it_grows` holds the pairing).
 const DUST_R0: f32 = 0.6;
 // Where the summed blobs' density soft-caps (`dust::CAPPED`; `capped_like_the_shader` holds the pairing).
-const DUST_CAP: f32 = 1.0;
+const DUST_CAP: f32 = 0.3;
 
 // The dust's density at `world`, per metre: the tile's blobs as smooth ellipsoids times their fade, scaled by the
 // dust's extinction.
@@ -193,6 +194,9 @@ fn lamp_seen(world: vec3<f32>) -> f32 {
 const AIR_NEAR: f32 = 1.0;
 const AIR_REAR: f32 = 0.3;
 const AIR_REAR_KNEE: f32 = 0.003;
+// The share of a stage lamp's track-light that lights the air (floodlights, not beams): bright in their pools,
+// thin over the far columns (unshared, the whole night city hazed).
+const STREET_GLOW_SHARE: f32 = 0.002;
 
 // The lamps' scattered light at `world` (linear): the car's lamps as `lamps_at` lights the dust (shadowed headlights,
 // unshadowed tail lamps with the soft knee), and the nearest stage lamps as its street part. By day both are dark
@@ -225,7 +229,9 @@ fn lamp_light(world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
         street += street_lamp(lamp, v.street[2 * i + 1].xyz, world, distance(lamp.xyz, v.eye.xyz), v.street_light.w)
             * phase(dot(ray, travel), LAMP_G);
     }
-    sum += v.street_light.rgb * street;
+    // The stage's lamps are floodlights, not beams: a fraction of their track-light lights the air (else the
+    // whole night city hazes), bright still in their pools, where the knee keeps them.
+    sum += v.street_light.rgb * street * STREET_GLOW_SHARE;
     return lamp_glow(sum) + AIR_KNEE * rear / (AIR_KNEE + rear);
 }
 
@@ -262,9 +268,13 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let mu = dot(ray, -v.sun.xyz);
     let sun_phase = min(phase(mu, SUN_G), SUN_CAP);
     let seen = select(0.0, sun_seen(world), v.sun.w > 0.0);
+    // The ambient already carries the mist's share; the sun's lobe scatters the whole horizon's light. The
+    // dust's scatter rides its extinction, as its transmittance does: raw density is not per metre.
     let sky = v.haze.rgb;
-    let air_sun = sky * (v.sun.w * seen * SUN_SHARE * sun_phase);
-    var scatter = (air_sun + sky) * air + (air_sun + sky) * v.dust_colour.rgb * dust;
+    let whole = sky / max(v.mist_sky, 1e-3);
+    let air_sun = whole * (v.sun.w * seen * SUN_SHARE * sun_phase);
+    var scatter = (air_sun + sky) * air
+        + (air_sun + sky) * v.dust_colour.rgb * dust * v.dust_extinction;
     scatter += lamp_light(world, ray) * extinction;
     // The history, reprojected: the froxel's world point through last frame's view, at its slices.
     var lit = vec4<f32>(scatter, extinction);

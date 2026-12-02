@@ -97,9 +97,10 @@ impl DustTrail {
     /// the peak falls with the volume, so the aged trail along the road stays a veil, not a wall. The extinction
     /// rides the light pass's uniform, so the two cannot drift apart.
     /// Where the summed density soft-caps: overlapping blobs shadow each other, so the tile's eight do not stack
-    /// eight deep in the dense core (`DUST_CAP` in `volume.wgsl`).
+    /// eight deep in the dense core (`DUST_CAP` in `volume.wgsl`). Only the dense core feels it: a lone blob peaks
+    /// near 1, the aged veil far below.
     #[cfg(test)]
-    pub(crate) const CAPPED: f32 = 1.0;
+    pub(crate) const CAPPED: f32 = 0.3;
 
     #[cfg(test)]
     pub(crate) fn density_at(&self, world: Vec3) -> f32 {
@@ -122,8 +123,9 @@ impl DustTrail {
         let (tx, ty) = TILES;
         let mut counts = vec![0u32; tx * ty];
         let mut lists = vec![0u32; tx * ty * TILE_BLOBS];
-        // Projected once, binned by tile; the light pass tests the blobs of its tile only. Fully faded blobs
-        // (before their first second or past their life) hold no tile.
+        // Projected once, binned by tile; the light pass tests the blobs of its tile only. A blob joins every
+        // tile its sphere touches, so no hard edge shows where its tile's list ends (the lists still hold the
+        // nearest few: sorted by distance below). Fully faded blobs hold no tile.
         let mut order: Vec<(f32, usize, usize)> = Vec::with_capacity(self.blobs.len());
         for (n, blob) in self.blobs.iter().enumerate() {
             if Self::fade(blob.age, blob.life) <= 0.0 {
@@ -133,9 +135,23 @@ impl DustTrail {
             if ndc.x.abs() > 1.2 || ndc.y.abs() > 1.2 {
                 continue;
             }
-            let tile = (((ndc.y * 0.5 + 0.5) * ty as f32) as usize).min(ty - 1) * tx
-                + (((ndc.x * 0.5 + 0.5) * tx as f32) as usize).min(tx - 1);
-            order.push((blob.centre.distance_squared(eye), tile, n));
+            // The sphere's NDC radius from the projection's scales and the view depth.
+            let w = (view_projection * blob.centre.extend(1.0)).w.max(1e-3);
+            let rx = blob.radius * view_projection.x_axis.x / w;
+            let ry = blob.radius * view_projection.y_axis.y / w;
+            let fx0 = ((ndc.x - rx) * 0.5 + 0.5) * tx as f32;
+            let fx1 = ((ndc.x + rx) * 0.5 + 0.5) * tx as f32;
+            let fy0 = ((ndc.y - ry) * 0.5 + 0.5) * ty as f32;
+            let fy1 = ((ndc.y + ry) * 0.5 + 0.5) * ty as f32;
+            if fx1 < 0.0 || fx0 >= tx as f32 || fy1 < 0.0 || fy0 >= ty as f32 {
+                continue;
+            }
+            let at = blob.centre.distance_squared(eye);
+            for y in (fy0 as usize).min(ty - 1)..=(fy1 as usize).min(ty - 1) {
+                for x in (fx0 as usize).min(tx - 1)..=(fx1 as usize).min(tx - 1) {
+                    order.push((at, y * tx + x, n));
+                }
+            }
         }
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, tile, n) in order {
@@ -228,7 +244,7 @@ mod tests {
         let old = trail.density_at(trail.blobs[0].centre);
         let thin = RADIUS[0] / RADIUS[1];
         assert!((old - thin * thin * thin).abs() < 1e-4, "{old}");
-        assert!(old < young / 50.0, "{old} {young}");
+        assert!(old < young / 30.0, "{old} {young}");
     }
 
     #[test]
