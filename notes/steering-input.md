@@ -17,7 +17,8 @@ in [gameplay.md](gameplay.md) "Input filter" and "Device poll".
   step. That is #6's complaint.
 - The retail `PC_InputFilter.ini`: keys rise 3.0/s, fall 5.0/s, fade 0.5 at 27 m/s; stick parabolic (the identity
   curve: `lin` 1, no terms), fade 0.5 at 27 m/s, no rates; axis inactive, fade 0.3 at 35 m/s. RSF renames the file, and
-  the built-in grid's keys run at a tenth of those rates (0.3/s, 0.5/s): about 3 s to full lock.
+  the built-in grid's keys run at a tenth of those rates (0.3/s, 0.5/s): about 3 s to full lock. Live play always takes
+  the built-in grid (the file is not read, 2026-12-02); the launcher always passes our key and stick rates over it.
 - The fade's speed is `notify_a`'s: forward speed times `1 - min(|sideways| / sin 60, 1)` of the velocity's
   direction, so a slide counts as slower (0 at 60 degrees of slip). That is the original's only grip-like input.
 - The recorded drives store the payload after the filter (FRM1), and `--boot` never runs it: nothing here moves the

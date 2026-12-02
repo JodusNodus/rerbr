@@ -62,8 +62,8 @@ variant (player choice under the RSF root first, `dials`/`rbrhud`), and the NGP 
 Physics/base config (boot, 17 lines):
 `Cars/Cars.ini` (retail slots, `boot/mod.rs:332`); `Root/misc.rbz` → `Misc/prime.lsp` (load list, `boot/mod.rs:341`),
 `Misc/times.ini` (records, `times.rs:102`), `Misc/nice_w.ini` + `bad_w.ini` (weather rows, `gameplay/weather.rs:147`),
-`Misc/ai/ai.ini` + `aidrv.ini` (championship AI field, `season/ai/mod.rs:27`); `Root/PC_InputFilter.ini` (filter
-built-ins, `live/start.rs:284`).
+`Misc/ai/ai.ini` + `aidrv.ini` (championship AI field, `season/ai/mod.rs:27`). `PC_InputFilter.ini` is no longer
+read (2026-12-02: the built-in grid always).
 
 Map 41 stage template: BTB prepare copies the embedded `Maps/track-41_M.fnc` + `.ini`
 (`rbr-btb/src/stage.rs`, no `Data` lookup); the prepared `track-N_M.*` are generated. The sky map's flip scripts come from the patch's
@@ -85,7 +85,7 @@ Sound (rbr-sound probe, bank and `--no-fmod` paths): `Root/audio.dat` (SND1 voic
 fallback); a pack car's `AudioFMOD/<name>.bank` beside it (RSF or player dir, `cars::resolve`, bypass, confirmed by
 the `61 slots, 41 recordings` log line).
 
-Gameplay: the above plus `Misc/times.ini`, `ai.ini`/`aidrv.ini`, the flip scripts, `PC_InputFilter.ini`; the
+Gameplay: the above plus `Misc/times.ini`, `ai.ini`/`aidrv.ini`, the flip scripts; the
 launcher's school page reads `Maps/track-81_M.dls` (`school_page.rs:251`, launcher screenshot only).
 `Root/ghosts.rbz` (school demo, `school_demo.rs:33,58`) is not reached by any scenario run.
 
@@ -170,7 +170,6 @@ The A list (tolerated, skipped with a log line, no error):
   fences draw procedural stand-ins for the missing cloth textures (own red-white tape and wooden post,
   `fences/mod.rs:stand_in`, per-texture `fences: no texture ...; stand-in`, still `2/2 textures`), so a fence
   line is never physical but invisible. The particles are built in (`particles/builtin.rs`), so no file is missing for them.
-- `PC_InputFilter.ini` (`rbr-standalone/src/live/start.rs:install_filter_ini`): the built-ins (silent).
 - `Cars/GhostCarSettings.ini` (`rbr-render/src/ghost.rs:Look::load`): the defaults (silent).
 - The HUD sprite bank (`Generic/PC_Generic_1280.bnk`, `rbr-render/src/stage_picture.rs:Pictures::sprite`): `None` with
   one `stage pictures: ... not found` line (was per-sprite, now once); the HUD logs
