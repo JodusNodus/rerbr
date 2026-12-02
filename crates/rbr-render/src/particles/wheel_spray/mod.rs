@@ -1,5 +1,4 @@
-//! Ours: the dust and water the tyres throw, in place of the game's tyre handlers, fake smoke, splash and wave when
-//! the renderer draws its own particles (`--enhance particles`; not the game's look). Each wheel on the ground throws
+//! Ours: the dust and water the tyres throw, in place of the game's tyre handlers, fake smoke, splash and wave. Each wheel on the ground throws
 //! by its surface ([`ground::material`]: kind, wetness, how loose), its slip, the car's speed and the standing water
 //! under it:
 //!
@@ -30,8 +29,8 @@ use rbr_recording::particles::TyreParticles;
 
 use super::car::Pose;
 use super::sim::{EmitterDef, Look, Rng, Simulation};
+use crate::particles::sim::Shape;
 use ground::{smoothstep, Kind, Material};
-use rbr_formats::pss::Shape;
 
 /// The spray's pools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -843,7 +842,7 @@ mod tests {
 
     #[test]
     fn the_slip_comes_from_the_mass_flow() {
-        use crate::particles::{slip_of_mass, tyres::table_lerp, SLIP_KEYS, SLIP_MASS};
+        use crate::particles::{slip_of_mass, table_lerp, SLIP_KEYS, SLIP_MASS};
         // El Condor live payloads: rubber at most 0.001, mass about 50 spinning off the start and sideways.
         assert!(slip_of_mass(47.0) >= SPIN[1]);
         assert!(slip_of_mass(0.26) < SPIN[0]);
@@ -877,14 +876,6 @@ mod tests {
         assert!(rates.iter().all(|&r| r == 0.0), "{rates:?}");
     }
 
-    const FILE: &str = "version3 1 0 0 1 0 1 0 1 0 0 1 1 1 1 1 1 10 \
-            1 pc 13 1 1 1 1 0 1 1 1 1 1 1 1 1 0.1 0.1 0.1 0.1 0.1 0.1 0 1 2 0.41 0 0 0 0 BLEND_BLEND 0 0 0.5 0 \
-            1 ec 2 0.2 0.2 -3 0.3 0 0 0 0 0 1 pc \
-            1 em ec 500 0 0 1 0 0 -9.81 0 0 0 \
-            10 0 \
-            1 17 em 0 5 0 0 0 0 0.5 0 0 1 0 -10 1 8 \
-            0 1 6 17 0 1 17 0 0 0 0 -7 0.02 0.02 em 0 $";
-
     /// The particles of `sprite` a driver sees through the windscreen after a car on `surface` ran 1.5 s (or braked to
     /// a stop at `brake` m/s² and stood) along -y from `speed` m/s, its tyres in `water` standing water: within `across`
     /// (the tangent: 0.77 the windscreen's 37 degrees, 1.5 the side windows too) and from 14 degrees below to 22 above
@@ -893,7 +884,7 @@ mod tests {
     fn seen_from_the_seat(surface: &str, speed: f32, water: f32, brake: f32, sprite: u32, across: f32) -> usize {
         use crate::particles::cabin::CabinMask;
         use crate::particles::sim::{to_stage, Facing};
-        let mut sim = Simulation::new(&rbr_formats::pss::parse(FILE).unwrap(), 1);
+        let mut sim = Simulation::empty(1);
         let mut spray = WheelSpray::new(&mut sim, NEUTRAL_DUST, false, false);
         let want = ground::by_name(surface);
         let id = (0..256).find(|&id| ground::material(id) == want).unwrap();
@@ -957,7 +948,7 @@ mod tests {
 
     #[test]
     fn a_front_tyre_running_into_a_puddle_splats_the_windscreen() {
-        let mut sim = Simulation::new(&rbr_formats::pss::parse(FILE).unwrap(), 1);
+        let mut sim = Simulation::empty(1);
         let mut spray = WheelSpray::new(&mut sim, NEUTRAL_DUST, false, false);
         let wet = (0..256).find(|&id| ground::material(id) == ground::by_name("Tarmac_Fine_Clean_Wet")).unwrap();
         let pose =
@@ -993,14 +984,7 @@ mod tests {
 
     #[test]
     fn a_wheel_throws_into_its_pools() {
-        let text = "version3 1 0 0 1 0 1 0 1 0 0 1 1 1 1 1 1 10 \
-            1 pc 13 1 1 1 1 0 1 1 1 1 1 1 1 1 0.1 0.1 0.1 0.1 0.1 0.1 0 1 2 0.41 0 0 0 0 BLEND_BLEND 0 0 0.5 0 \
-            1 ec 2 0.2 0.2 -3 0.3 0 0 0 0 0 1 pc \
-            1 em ec 500 0 0 1 0 0 -9.81 0 0 0 \
-            10 0 \
-            1 17 em 0 5 0 0 0 0 0.5 0 0 1 0 -10 1 8 \
-            0 1 6 17 0 1 17 0 0 0 0 -7 0.02 0.02 em 0 $";
-        let mut sim = Simulation::new(&rbr_formats::pss::parse(text).unwrap(), 1);
+        let mut sim = Simulation::empty(1);
         let mut spray = WheelSpray::new(&mut sim, NEUTRAL_DUST, false, false);
         let wet_gravel =
             (0..256).find(|&id| ground::material(id).kind == Kind::Gravel && ground::material(id).wet == 1.0);

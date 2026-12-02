@@ -2,9 +2,8 @@
 //! `Maps/` (`notes/formats.md` "RSF stages"). A folder holds the stage's files (`track-<id>_<letter>.lbs` and the rest,
 //! read as retail ones through [`crate::stage_files`]) and RSF's own files:
 //!
-//! - `Tracks<id>.ini`: one `[Map<id>]` section with `TrackName` (`Maps\<folder>\track-<id>`), `Particles` (a `PS_*`
-//!   file without `.ini`, often a retail one), `StageName`, and on newer stages `Surface`, `Length`, `Author`,
-//!   `CountryCode`, `DefaultWetness`, `AnimationPath`;
+//! - `Tracks<id>.ini`: one `[Map<id>]` section with `TrackName` (`Maps\<folder>\track-<id>`), `StageName`, and on newer stages `Surface`, `Length`,
+//!   `Author`, `CountryCode`, `DefaultWetness`, `AnimationPath`;
 //! - `TrackSettings<id>.ini`: the sky, fog and light sections of the stage, named as the retail
 //!   `Maps/TrackSettings.ini`'s (`101O_E_hazy_partcloud`); the section names are also the weathers RSF offers;
 //! - `TextureFilenameMap<id>.ini`: texture requests remapped, often to another stage's archive
@@ -12,7 +11,6 @@
 //!
 //! `rsfdata/cache/stages_data.json` (RSF's stage list) adds each stage's surface and reference time.
 
-use crate::data::Data;
 use crate::ini;
 use crate::stage_files;
 use crate::stage_textures::FilenameMap;
@@ -124,8 +122,6 @@ pub struct Stage {
     /// The variants with a `.lbs` that are not usable, each with its first problem. The stage still plays its
     /// [`Stage::variants`].
     pub broken: Vec<(char, String)>,
-    /// `Particles` (`Maps\ps_arctic`): a DOS path from the RSF root, without `.ini`.
-    pub particles: Option<String>,
     pub surface: Option<Surface>,
     /// Length in km.
     pub length: Option<f32>,
@@ -214,7 +210,6 @@ impl Stage {
             track,
             variants,
             broken: Vec::new(),
-            particles: value("Particles").filter(|p| !p.is_empty()),
             surface,
             length: value("Length")
                 .and_then(|l| l.parse().ok())
@@ -256,15 +251,6 @@ impl Stage {
     /// The stage's texture remap (`TextureFilenameMap<id>.ini`), empty when it has none. An encrypted one is an error.
     pub fn texture_map(&self) -> Result<FilenameMap, String> {
         texture_map(&self.folder, self.id)
-    }
-
-    /// The stage's particle file: `Particles` with `.ini` (`_LOW.ini` when `low` and the stage has one), from the RSF
-    /// root (the folder's `../..`), else from the game's data.
-    pub fn particle_file(&self, data: &Data, low: bool) -> Option<PathBuf> {
-        let stem = self.particles.as_deref()?;
-        let root = root_of(&self.folder);
-        let find = |file: String| root.and_then(|r| crate::cars::resolve(r, &file)).or_else(|| data.resolve(&file));
-        low.then(|| find(format!("{stem}_LOW.ini"))).flatten().or_else(|| find(format!("{stem}.ini")))
     }
 
     /// Sorts the variants into usable and [`Stage::broken`], and sets the stage's problem: none while one variant
@@ -528,7 +514,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(
             folder.join("Tracks777.ini"),
-            "[Map777]\r\nTrackName=\"Maps\\777-Test Stage\\track-777\"\r\nParticles=\"Maps\\ps_british\"\r\nStageName=\"Test\"\r\nSurface=1\r\n",
+            "[Map777]\r\nTrackName=\"Maps\\777-Test Stage\\track-777\"\r\nStageName=\"Test\"\r\nSurface=1\r\n",
         )
         .unwrap();
         std::fs::write(folder.join("TrackSettings777.ini"), "[777O_E_crisp_clear]   ; a comment\r\nFogEnd = 5\r\n")

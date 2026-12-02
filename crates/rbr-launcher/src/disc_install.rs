@@ -27,7 +27,7 @@ use crate::ngp_install;
 use crate::pages::{GOOD, WARN};
 
 /// A few files per input that show it is what we expect (ignoring case). Other disc releases may differ.
-const RETAIL: [&str; 13] = [
+const RETAIL: [&str; 12] = [
     "physics.rbz",
     "misc.rbz",
     "audio.dat",
@@ -35,7 +35,6 @@ const RETAIL: [&str; 13] = [
     "Cars/Cars.ini",
     "Maps/Tracks.ini",
     "Maps/track-54_E.lbs",
-    "Textures/particles.dat",
     "SGA",
     "SGS",
     "Generic",

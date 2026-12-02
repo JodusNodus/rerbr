@@ -634,10 +634,13 @@ impl Renderer {
             let clouds = cloud_volume.shadow_map();
             crate::light_shafts::LightShafts::new(&device, &post.scene, depth_size, &depth_view, &sun_view, clouds)
         });
-        let effects = enhance.particles.then(|| {
-            let volume = volumetrics.as_ref().map(|volume| volume.lit().clone());
-            Effects::new(&device, format, &depth_view, &sun_view, volume)
-        });
+        let effects = Some(Effects::new(
+            &device,
+            format,
+            &depth_view,
+            &sun_view,
+            volumetrics.as_ref().map(|volume| volume.lit().clone()),
+        ));
         let motion = taa.then(|| motion::Motion::new(&device, &shader, &shadow_layout, buffers.len()));
         let taa = motion.as_ref().map(|m| crate::taa::Taa::new(&device, depth_size, depth_size, &depth_view, m.view()));
         let motion_blur = match (&taa, &motion) {

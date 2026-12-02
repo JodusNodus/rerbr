@@ -9,7 +9,7 @@ builders, `ksh` the collision meshes, `ids` the RSF stage ids, `xfile`/`xform` t
 - One folder per stage under `<root>/RX_CONTENT/Tracks/` (72 locally), opened by `track::scan` when it holds a
   `track.ini` (all do, exact lowercase names, no case variants needed).
 - `track.ini` `[INFO]`: name, physics (`gravel` 40, `tarmac` 19, `snow` 12, one `Gravel`), author, version,
-  splashscreen (69 folders), date (49), comment, length km; `countrycode`/`surface`/`particles` on a few.
+  splashscreen (69 folders), date (49), comment, length km; `countrycode`/`surface` on a few (`particles` too, no longer read).
 - `spawn.ini` `[SPAWN]`: `m00..m11` identity, `m15` 0, `angleY` 0 in every folder, `angleX` 0 but for `Circuit ACCT Ivato` (0.0075); the cache carries only
   `m12/m13/m14`, `angleX` and `angleZ` (the lbs rotation is `(angleX, angleZ, 0)`).
 - `driveline.ini` `[DRIVELINE]`: `count` and that many `K<i>` 8-float points; the eighth value is 0 in every folder.
@@ -268,7 +268,7 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
 - `[ReRbrAir]` keys of a stage's `settings.ini` (`track::Air`, all optional, absent leaves the frame as it was): `fog_color`, `aerosol` (clear rows only), `mist`, `sky_tint`, `north`, and, on top of the weather's own grade, `saturation` (x the
   post saturation, 1 neutral), `exposure` (x the metered exposure's scale, 1 neutral) and `sun_tint` (the sun's colour, a tint of unit luminance, applied to the stage's direct light after the white balance, by day only) and `sun_stops` (stops a fully sunlit day is exposed down under our sun lighting, `post::SUN_EXPOSURE` 1.5 when absent; the cloud share still scales it).
   `grade` (2026-11-24, opt-in; a 32 x 256 RGBA PNG in `Textures.zip`, x green, y blue * 16 + red, 32 x 16 x 16 nodes): a colour look-up table `Atmosphere::grade` that the post pass applies last, to the finished display-coded frame (after the tone curve and the saturation; `post.wgsl` `graded`, one trilinear 3D sample a pixel, only when the key is set: a stage without it draws as before, byte-identical; an HDR display's part past white is kept). The importer writes DiRT Rally's day palette in it (`notes/dirt-rally.md`).
-- Presentation borrows map 41's through one constant, `stage::SKY_MAP` (and `SKY_STAGE`, `track-41_M`): the sky sections, the wind (`TrackWeather`), the particle file when the stage names none (`Tracks.ini [Map41]`, tarmac). The time of day's site is the stage's own (2026-11-20): `track.ini` `latitude`/`longitude`, else `countrycode`'s region (`relight::site`; `rbr_render::stage::btb_track`, the launcher's `time_of_day::site`). 
+- Presentation borrows map 41's through one constant, `stage::SKY_MAP` (and `SKY_STAGE`, `track-41_M`): the sky sections and the wind (`TrackWeather`). The time of day's site is the stage's own (2026-11-20): `track.ini` `latitude`/`longitude`, else `countrycode`'s region (`relight::site`; `rbr_render::stage::btb_track`, the launcher's `time_of_day::site`). 
 - Records and ghosts are the stage's own number's, in the player's normal records folder, like a community stage's (`community-records.ini`, `rb_<number>.gho`, `_NN.ghc`); it has no `times.ini` reference time (a map 41 stage did inherit its 168.00 s). The jump start is armed whatever the number (`Game::with_forced_jump_start`, `rbr-standalone --btb`): a retail or community stage arms it when `number % 10 < 8`, and the plugin's map 41 always was.
 - `.col` is `rbr_btb::col::build`; every folder is offered (a build error shows at Start).
 - `lbs::parse` accepts the stub `(1, 0)` chunk (a zero count, no sky word) so the boot reads the start location; `rbr-standalone --surface gravel|tarmac|snow` is the surface override.
@@ -276,14 +276,7 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
 - Launcher: Start passes `--surface`, `--btb 41` and the usual `--saves`/`--profile`.
 - Own-number stages (2026-11-04, Yaris Rally2): Hokkara Gravel (1055) and Pirttikulma (1103) finish on map 41's good row 98 and its bad row 102 (wet), with the record under `[1055]`/`[1103]` of `community-records.ini` and no inherited time; 24 fence posts (map 41's), 0 missing textures.
 - Autopilot drives (`--autopilot --boot`, NGP car 2, row 98) finish Hokkara Gravel and Pirttikulma snow with their splits (2026-11-03); on Ulu Karagita the autopilot leaves the faint savanna track at 3262 m at some speeds (12, 14, 24 m/s; 18 passes): the collision there is smooth and the `.col` the cache's.
-- Particles (ours, 2026-11-03): map 41's `PS_MontBlanc` handles only tarmac and grass, so a gravel BTB stage threw no
-  dust and the car stayed clean (Kuohu's surfaces 13, 17, 21, 41, 49 have no handler or alias in it). The particle
-  file is the `track.ini` `particles=` (2 folders: `PS_Arctic`, `PS_USA`), else `PS_British` on gravel, `PS_BTBSnow` on snow and map 41's on tarmac (`particles::btb_particles`; all 72 folders read and handle their
-  gravel, test `btb_stages_throw_their_surfaces`). RSF's `PS_BTBTarmac` does not read: 112 material aliases declared,
-  116 listed (4 tab-separated lines added by hand), and nothing in the install names it or `PS_BTBSnow`, so how RSF
-  picks a BTB stage's particles is not known. Until then the skid table was looked up again from the stage folder
-  (`skidmarks::for_stage`, removed), which failed on a BTB folder (`no Tracks<id>.ini`) and dropped every particle
-  of a BTB stage; it is now the chosen file's.
+- Particles (ours, 2026-12-02): a BTB stage's spray, dust and skid marks are the built-in ones, by surface; `track.ini`'s `particles=` and the `PS_*` choice (`btb_particles`) are gone.
 
 ## Drawing
 

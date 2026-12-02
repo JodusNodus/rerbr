@@ -316,7 +316,6 @@ impl Form {
             },
             graphics: Graphics {
                 lighting: settings.lighting.unwrap_or(DEFAULT_GRAPHICS.lighting),
-                particles: settings.particles.unwrap_or(DEFAULT_GRAPHICS.particles),
                 grass: settings.grass.unwrap_or(DEFAULT_GRAPHICS.grass),
                 windscreen: settings.windscreen.unwrap_or(DEFAULT_GRAPHICS.windscreen),
                 motion_blur: settings.motion_blur.unwrap_or(DEFAULT_GRAPHICS.motion_blur),
@@ -452,7 +451,6 @@ impl Form {
             hud_hide: Some(self.hud.parts),
             hud_layout: Some(self.hud.layout),
             lighting: Some(self.graphics.lighting),
-            particles: Some(self.graphics.particles),
             grass: Some(self.graphics.grass),
             windscreen: Some(self.graphics.windscreen),
             motion_blur: Some(self.graphics.motion_blur),

@@ -472,7 +472,6 @@ mod tests {
             track: "track-129".into(),
             variants: vec!['M', 'O'],
             broken: Vec::new(),
-            particles: None,
             surface: None,
             length: None,
             author: None,

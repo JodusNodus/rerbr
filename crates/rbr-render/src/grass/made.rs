@@ -420,8 +420,8 @@ fn source() -> String {
     let constants = format!(
         "const TILE: f32 = {TILE:?};\nconst CELLS: u32 = {CELLS}u;\nconst LIGHTS: u32 = {LIGHTS}u;\n\
          const TILE_WORDS: u32 = {TILE_WORDS}u;\nconst CANDIDATES: u32 = {CANDIDATES}u;\n\
-         const MOST_SUPPORT: f32 = {MOST_SUPPORT:?};\nconst GROW_MARGIN: f32 = {:?};\nconst FADE: f32 = {:?};\n\
-         const WIDEST: f32 = {:?};\nconst HEIGHT: vec2<f32> = vec2<f32>({:?}, {:?});\n\
+         const MOST_SUPPORT: f32 = {MOST_SUPPORT:?};\nconst GROW_MARGIN: f32 = {:?};\n\
+         const HEIGHT: vec2<f32> = vec2<f32>({:?}, {:?});\n\
          const WIDTH: vec2<f32> = vec2<f32>({:?}, {:?});\nconst MAX_HEIGHT: vec2<f32> = vec2<f32>({:?}, {:?});\n\
          const MAX_WIDTH: f32 = {:?};\nconst CELL_VARY: vec2<f32> = vec2<f32>({:?}, {:?});\n\
          const FX_WIDEN: f32 = {:?};\nconst PATCH_RADIUS: f32 = {:?};\nconst SWAY: f32 = {:?};\n\
@@ -429,8 +429,6 @@ fn source() -> String {
          const FX_BRIGHT: vec2<f32> = vec2<f32>({:?}, {:?});\nconst GROUP: u32 = {GROUP}u;\n\
          const COLUMNS: u32 = {}u;\nconst ROWS: u32 = {}u;\nconst PICTURE: vec2<f32> = vec2<f32>({:?}, {:?});\n",
         super::GROW_MARGIN,
-        super::FADE,
-        super::WIDEST,
         super::HEIGHT[0],
         super::HEIGHT[1],
         super::WIDTH[0],
@@ -650,9 +648,9 @@ impl Made {
         }
     }
 
-    /// The field's profile ([`Level::profile`]).
-    pub(crate) fn profile(&self) -> [f32; 4] {
-        Level::uniform(Some(self.field.level))
+    /// The field's profile in a view of `view_projection` ([`Level::in_view`]).
+    pub(crate) fn profile(&self, view_projection: Mat4) -> [f32; 4] {
+        self.field.level.in_view(view_projection)
     }
 
     /// Whether a frame that waits for its tiles ([`Made::waits`]) still misses some.
@@ -754,9 +752,9 @@ impl Made {
     ) {
         let Some(buffers) = self.views.get(view) else { return };
         let eye = crate::camera::eye(view_projection);
-        let profile = self.profile();
+        let profile = self.profile(view_projection);
         let frustum = crate::camera::Frustum::from_view_projection(view_projection);
-        // The cards widen: a tile's box takes the widest and tallest.
+        // A tile's box takes its tallest cards and those overhanging it.
         let pad = Vec3::new(1.0, 2.0, 1.0);
         let walks: Vec<Walk> = self
             .drawn

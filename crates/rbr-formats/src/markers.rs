@@ -27,6 +27,14 @@ pub const TAG_FINISH: u32 = 0x16;
 pub const TAG_SPLIT: u32 = 0x17;
 /// End of stage: the tic emits `CSigEndRace` after the pace note.
 pub const TAG_END: u32 = 0x18;
+/// A distance call ("100", "200"...): the co-driver's value word follows the note before it.
+pub const TAG_DISTANCE: u32 = 0x0d;
+/// Over crest.
+pub const TAG_CREST: u32 = 16;
+/// Jump.
+pub const TAG_JUMP: u32 = 20;
+/// Bridge (spoken with ONTO, not INTO).
+pub const TAG_BRIDGE: u32 = 0x1b;
 /// Most split keys the timekeeper keeps (`CTimeKeeper::Load` stops at 16).
 pub const MAX_SPLITS: usize = 16;
 /// Animation set name the loader selects with `_stricmp` (`FUN_004789b0`).

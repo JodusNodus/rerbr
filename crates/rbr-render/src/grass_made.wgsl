@@ -8,7 +8,7 @@ struct Cull {
     // The view's planes, normalised (a degenerate one 0, 0, 0, 1).
     planes: array<vec4<f32>, 6>,
     eye: vec4<f32>,
-    // The level's profile (`grass::Level::profile`, `frame.grass` in `shader.wgsl`).
+    // The level's profile in this view (`grass::Level::in_view`, `frame.grass` in `shader.wgsl`).
     profile: vec4<f32>,
     // The tiles listed, the most cards, a converted stage (1) and the candidates a tile.
     info: vec4<u32>,
@@ -83,7 +83,7 @@ fn next(state: ptr<function, u32>) -> f32 {
 // `grass::density`.
 fn density(d: f32) -> f32 {
     let p = cull.profile;
-    return p.x * min(p.y / max(d, 1e-3), 1.0) * (1.0 - smoothstep(FADE * p.w, p.w, d));
+    return p.x * min(p.y / max(d, 1e-3), 1.0) * (1.0 - smoothstep(p.z, p.w, d));
 }
 
 // `grass::Kind::pick`.
@@ -276,10 +276,9 @@ fn candidate(tile: Tile, base: u32, offset: vec2<u32>, seed: u32, i: u32) {
     if (held < 0.3 || next(&random) >= smoothstep(0.3, 1.0, held)) {
         return;
     }
-    // In view: a sphere about the clump at its widest.
-    let widen = clamp(d / cull.profile.y, 1.0, cull.profile.z);
+    // In view: a sphere about the clump.
     let middle = at + vec3<f32>(0.0, first.height * 0.5, 0.0);
-    let r = max(first.width, other.width) * 0.5 * widen + first.height * (0.5 + LEAN + SWAY) + 0.05;
+    let r = max(first.width, other.width) * 0.5 + first.height * (0.5 + LEAN + SWAY) + 0.05;
     for (var k = 0u; k < 6u; k++) {
         let plane = cull.planes[k];
         if (dot(plane.xyz, middle) + plane.w < -r) {

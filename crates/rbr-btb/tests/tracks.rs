@@ -55,7 +55,6 @@ fn every_btb_folder_reads() {
         let notes = track.pace_notes().unwrap_or_else(|e| panic!("{}: {e}", track.folder.display()));
         assert_eq!(driveline.points.len(), driveline.count, "{}: driveline count", track.name);
         assert_eq!(maps.maps.len(), maps.count, "{}: surface map count", track.name);
-        assert_eq!(notes.notes.len(), notes.count, "{}: pace note count", track.name);
         eprintln!(
             "{} {:?} {} objects, {} materials, {} maps, {} notes, sun {:?}",
             track.name,
@@ -63,7 +62,7 @@ fn every_btb_folder_reads() {
             objects.len(),
             materials.names.len(),
             maps.count,
-            notes.count,
+            notes.notes.len(),
             settings.sun_direction,
         );
         assert!(settings.sun_direction.is_some(), "{}: no sun direction", track.name);
@@ -119,7 +118,7 @@ fn cached_builds_match_and_parse() {
                 eprintln!(
                     "{}: dls.dls not compared, {file} is newer than the cache ({} notes now, {cached:?} cached; {})",
                     track.name,
-                    notes.count,
+                    notes.notes.len(),
                     first_difference(&built_dls, want_dls.as_deref())
                 )
             }
@@ -132,7 +131,7 @@ fn cached_builds_match_and_parse() {
         }
         dls::parse(&built_dls).unwrap_or_else(|e| panic!("{}: built dls: {e}", track.name));
         let stage_markers = markers::parse(&built_dls).unwrap();
-        assert_eq!(stage_markers.keys.len(), notes.count, "{}: marker keys", track.name);
+        assert_eq!(stage_markers.keys.len(), notes.notes.len(), "{}: marker keys", track.name);
 
         // lbs: the start chunk from the spawn matrix and angle, then the empty `(2, 10)` and `(1, 0)` stubs (the
         // latter's four zero bytes are a count and no sky word: `lbs::parse` accepts it). The game never

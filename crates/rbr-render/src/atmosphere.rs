@@ -230,7 +230,7 @@ impl Rain {
         Some((if preset.starts_with("heavy") { Rain::Heavy } else { Rain::Light }, preset.ends_with("snow")))
     }
 
-    /// Our rain or snow for the road's `weather` (ours, `--enhance particles` without `--precipitation`): the wet
+    /// Our rain or snow for the road's `weather` (ours, without `--precipitation`): the wet
     /// weather's by the section's preset, moderate where it names none; none on a damp road (a drying one) or a dry one.
     pub fn of_weather(section: Option<&str>, weather: Weather) -> Rain {
         match weather {

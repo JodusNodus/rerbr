@@ -78,7 +78,7 @@ impl Display for Error {
 impl std::error::Error for Error {}
 
 /// Splits the text into whitespace-separated tokens, dropping `;` comments and stopping at a `$` word (a `$`
-/// inside a word stays part of it, unlike [`tokens::words`]).
+/// inside a word stays part of it).
 fn tokens(text: &str) -> Vec<&str> {
     text.lines()
         .flat_map(|line| line.split(';').next().unwrap_or("").split_whitespace())

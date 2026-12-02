@@ -46,16 +46,15 @@ Embedded-only readers take the bytes directly (`rbr_formats::embedded::file`), w
 `times::read_data` (reference times), `rbr_season::ai::load_ai` (championship field) and `Atmosphere::load` (the
 complete sky file, after the stage folder's own `TrackSettings<id>.ini`). The Add flow's `content/ui.rs:53` still
 resolves the install's `TrackSettings.ini` (import-time knowledge of the install, byte-identical).
-`Data::member` still serves `strings.rbz` (`english`, install-first), `misc.rbz`'s `particletextures.ini`,
+`Data::member` still serves `strings.rbz` (`english`, install-first),
 `Scripts.rbz` (`handles.rs` flip scripts) and `ghosts.rbz` (`school_demo`). Left as they are: NGP's `physics.rbz`
 reads (`setup.rs`, `catalog.rs`, `install.rs`, `car_pace.rs`), the stage texture archives (index-based reads), and
 `Scripts.rbz`'s bulk read in `characters/load.rs` (whole archive plus community overlay) and `LM_Driver.ini` in
 `characters/incar.rs` (index scan).
 
-Install-first through `Data`'s bytes API: `Cars/Cars.ini` (`Data::read`), `Strings/bstrings.eng` and
-`Misc/particletextures.ini` (`Data::member`). Still `resolve`-only: `Textures/fence.dat` (`fences`), `Textures/particles.dat`
-(`sprite_files`; `skidmarks::texture` already was), `Textures/splashalpha.tga` (particles), `Maps/Tracks.ini` and
-the `Maps/PS_*.ini` entries (`particle_file`, `btb_particles`, `in_maps`).
+Install-first through `Data`'s bytes API: `Cars/Cars.ini` (`Data::read`), `Strings/bstrings.eng`
+(`Data::member`). Still `resolve`-only: `Textures/fence.dat` (`fences`). The particle files (`PS_*.ini`,
+`particles.dat`, `particletextures.ini`, `splashalpha.tga`, `Tracks.ini`'s particle entry) are no longer read at all.
 Still direct, deliberately: a stage's own files from its `Maps` folder (stage content, not fallback), the RBRHUD gauge
 variant (player choice under the RSF root first, `dials`/`rbrhud`), and the NGP DLL (`RBR_NGP_DLL`/game root).
 
@@ -99,15 +98,11 @@ shared); sound probe 19 system lines (7 more are the probe's retail stage, exclu
 ## Bypass list (non-test, non-example; install-rooted; untraced)
 
 `Maps` as a folder (stage files found beside the stage or in it): `viewer/scene.rs:258` (stage load),
-`particles/mod.rs:214,609` (`.pss`, `.mat` ground), `characters/load.rs:232` (`.lbs`), `characters/mod.rs:191`
+`particles/mod.rs` (`.mat` ground), `characters/load.rs:232` (`.lbs`), `characters/mod.rs:191`
 (`.dls`), `roadside.rs:420`, `fences/mod.rs:65` (`.fnc`), `dust.rs:159`, `frames.rs:57` (`Cars` scan),
 `viewer/main.rs:243` + `standalone/main.rs:175` (pad prepare), `btb.rs:148` (BTB prepare),
 `texture-pack.rs:79` (dev tool), `content/ui.rs:53` (`Maps/TrackSettings.ini`, Add flow, not run),
-`content/ui.rs:87` (skin-target root). Direct files: `Textures/particles.dat` (`particles/mod.rs:842`, sprites) and
-`Textures/splashalpha.tga` (`:616`) fire only with a particle file; `Maps/Tracks.ini` +
-`Maps/PS_*.ini` (`particles/mod.rs:727,737`, same condition; BTB gravel would take `PS_British`);
-`Maps/TextureFilenameMap.dat` (`stage/textures.rs:29`, retail/RSF stages only, never here); `Cars/<car>/*.ini` scan
-(`particles/mod.rs:814`, same particle condition); RBRHUD `variant` (`dials/mod.rs:423`, `rbrhud.rs:411`, dials on:
+`content/ui.rs:87` (skin-target root). Direct files: `Maps/TextureFilenameMap.dat` (`stage/textures.rs:29`, retail/RSF stages only, never here); RBRHUD `variant` (`dials/mod.rs:423`, `rbrhud.rs:411`, dials on:
 RSF root first, then the install); `NGP.dll` via `RBR_NGP_DLL` (`ngp/mod.rs:165-178`, else `resolve`) and the
 game-root check (`ngp_dll.rs:41`); BTB archives via untraced helpers (`scene.rs:535,540`, `ksh.rs:73`, `col.rs`,
 `file_names` scans); stage textures by archive index (`stage/textures.rs:360-380`, traced with archive and member).
@@ -167,18 +162,15 @@ The A list (tolerated, skipped with a log line, no error):
 - the retail car shader-file check is removed entirely (`rbr-render/src/car/mod.rs`, `car/files.rs`,
   `bin/viewer/scene.rs`, `tests/car_data.rs`): drawing is our WGSL, the files were only validated. Full-install
   screenshots are byte-identical; the trace loses only the 16 shader resolves.
-- `Maps/Tracks.ini` (`rbr-render/src/particles/mod.rs:particle_file`): no particle file, the built-in particles
-  (`particles/builtin.rs`: authored pools, spray, rain/snow looks, skid table and texture).
 - `Root/Scripts.rbz` members (`rbr-standalone/src/handles.rs:objects_before_car`): no flip spectators when the
   scripts are missing (silent); when the scripts resolve (patch) but the spectator models
   (`SGS/mo_spectator_*.sgs`) do not, each script logs `flip spectators skipped: ...` and contributes nothing
   (`interactive handles 0`). The viewer's characters and crew log `characters: not loaded: Scripts.rbz: not found`
   and `crew: not loaded: ...` and draw without them.
-- `Textures/fence.dat`, `Textures/particles.dat`, `Textures/splashalpha.tga` and the `Maps/PS_*.ini` particle files:
+- `Textures/fence.dat`:
   fences draw procedural stand-ins for the missing cloth textures (own red-white tape and wooden post,
   `fences/mod.rs:stand_in`, per-texture `fences: no texture ...; stand-in`, still `2/2 textures`), so a fence
-  line is never physical but invisible; particles fall back to the built-ins (see `Tracks.ini`), the splash
-  alpha is `None` (`particles/mod.rs:Drawn::load` catches the error and draws nothing).
+  line is never physical but invisible. The particles are built in (`particles/builtin.rs`), so no file is missing for them.
 - `PC_InputFilter.ini` (`rbr-standalone/src/live/start.rs:install_filter_ini`): the built-ins (silent).
 - `Cars/GhostCarSettings.ini` (`rbr-render/src/ghost.rs:Look::load`): the defaults (silent).
 - The HUD sprite bank (`Generic/PC_Generic_1280.bnk`, `rbr-render/src/stage_picture.rs:Pictures::sprite`): `None` with

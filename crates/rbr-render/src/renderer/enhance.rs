@@ -30,11 +30,6 @@ pub struct Enhance {
     /// Our tyre marks in place of the game's skid marks: the tread's width swept along the travel, a rut, rubber,
     /// a groove or flattened grass by the surface, longer trails ([`crate::tyre_marks`]).
     pub marks: bool,
-    /// Rain and snow drawn on the GPU about the eye, rings where rain lands on wet roads, and particles lit by the sun
-    /// and soft where they meet the stage ([`Effects`](crate::effects::Effects);
-    /// [`Renderer::set_precipitation`](super::Renderer::set_precipitation) sets the weather), and the car's dirt by
-    /// what the surfaces threw ([`CarDirt::look`](crate::dirt::CarDirt::look)).
-    pub particles: bool,
     /// The camera-frustum-aligned volumetric fog volume in place of the height fog's near part and the light shafts'
     /// pass ([`crate::volumetrics`]; ours, experimental: not in `all`). Needs [`Enhance::lighting`], whose height fog
     /// and shadow cascades it reads.
@@ -249,7 +244,7 @@ impl DebugView {
 }
 
 impl Enhance {
-    pub const NAMES: [&str; 14] = [
+    pub const NAMES: [&str; 13] = [
         "anisotropy",
         "blur",
         "cabin",
@@ -259,7 +254,6 @@ impl Enhance {
         "grass-light",
         "lighting",
         "marks",
-        "particles",
         "volumetrics",
         "water",
         "wet",
@@ -281,7 +275,6 @@ impl Enhance {
                         grass: enhance.grass,
                         lighting: true,
                         marks: true,
-                        particles: true,
                         volumetrics: enhance.volumetrics,
                         water: true,
                         wet: true,
@@ -304,7 +297,6 @@ impl Enhance {
                 "grass-light" => enhance.grass = Some(crate::grass::Level::Light),
                 "lighting" => enhance.lighting = true,
                 "marks" => enhance.marks = true,
-                "particles" => enhance.particles = true,
                 "volumetrics" => enhance.volumetrics = true,
                 "water" => enhance.water = true,
                 "wet" => enhance.wet = true,
