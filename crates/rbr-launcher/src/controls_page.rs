@@ -28,6 +28,7 @@ use winit::keyboard::KeyCode;
 
 use crate::catalog::Car;
 use crate::kit::{self, Rows};
+use crate::responsive;
 use crate::settings_page::{label_cell, row_tip};
 use crate::theme::{medium, mono, GOOD, INPUT, LINK, PROGRESS, TEXT, TEXT_2, TEXT_3, TEXT_LABEL, WARN};
 
@@ -291,10 +292,31 @@ const DEVICE_HELP: &str = "The wheel the force goes to. First found tries each d
      that takes the force; one picked by name does the same among the devices with that name. Some drivers list a \
      wheel more than once (Logitech Gaming Software lists a G29 three times), and only one of them is the wheel: the \
      line below says which one the last drive used.";
-/// The rows' label column, the input button and the live meter's widths.
+/// The rows' label column, the input button's and the live meter's widths.
 const ROW_LABEL: f32 = 104.0;
 const BUTTON_WIDTH: f32 = 204.0;
+/// The narrowest a binding's input button goes before the column itself stacks.
+const MIN_BUTTON_WIDTH: f32 = 80.0;
 const METER: f32 = 60.0;
+
+/// The narrowest a column of the page goes: the two columns stand side by side from 1280 up (a body of 1012
+/// points holds two of 380 with the gap) and stack at 1024 (756 points).
+const MIN_COLUMN: f32 = 380.0;
+
+/// The page's two column stacks: `content` draws stack `group` (0, then 1), side by side when both fit
+/// ([`MIN_COLUMN`] each with the gap) and stacked otherwise. Unlike [`responsive::flow`], the columns advance the
+/// cursor, so content follows below them.
+fn responsive_columns(ui: &mut Ui, mut content: impl FnMut(&mut Ui, usize)) {
+    if ui.available_width() >= 2.0 * MIN_COLUMN + responsive::GAP {
+        ui.columns(2, |columns| {
+            content(&mut columns[0], 0);
+            content(&mut columns[1], 1);
+        });
+    } else {
+        content(ui, 0);
+        content(ui, 1);
+    }
+}
 
 /// The other actions a wheel button can drive.
 const BUTTONS: [(Action, &str); 10] = [
@@ -561,52 +583,53 @@ impl ControlsPage {
             kit::status_dot(ui, GOOD, &pads.join(" · "));
         }
         ui.add_space(8.0);
-        ui.columns(2, |columns| {
-            let left = &mut columns[0];
-            kit::group_label(left, "Wheel and pedals", None);
-            kit::panel(left, |rows| {
-                self.pad_rows(rows, bindings, WHEEL);
-                invert_ui(rows, bindings);
-                self.rotation_ui(rows, ffb, cars.get(car).map(|c| (c.name.as_str(), car_lock)));
-                rows.switch_row("Rev lights", Some(REV_LIGHTS_HELP), &mut ffb.rev_lights);
-            });
-            left.add_space(14.0);
-            kit::group_label(left, "Wheel buttons", None);
-            kit::panel(left, |rows| self.pad_rows(rows, bindings, BUTTONS));
-            left.add_space(14.0);
-            if kit::group_label(left, "Gamepad stick and keys", Some("Defaults")) {
-                bindings.steering = steering::Settings::default();
+        responsive_columns(ui, |ui, group| match group {
+            0 => {
+                kit::group_label(ui, "Wheel and pedals", None);
+                kit::panel(ui, |rows| {
+                    self.pad_rows(rows, bindings, WHEEL);
+                    invert_ui(rows, bindings);
+                    self.rotation_ui(rows, ffb, cars.get(car).map(|c| (c.name.as_str(), car_lock)));
+                    rows.switch_row("Rev lights", Some(REV_LIGHTS_HELP), &mut ffb.rev_lights);
+                });
+                ui.add_space(14.0);
+                kit::group_label(ui, "Wheel buttons", None);
+                kit::panel(ui, |rows| self.pad_rows(rows, bindings, BUTTONS));
+                ui.add_space(14.0);
+                if kit::group_label(ui, "Gamepad stick and keys", Some("Defaults")) {
+                    bindings.steering = steering::Settings::default();
+                }
+                kit::panel(ui, |rows| steering_ui(rows, &mut bindings.steering));
             }
-            kit::panel(left, |rows| steering_ui(rows, &mut bindings.steering));
-
-            let right = &mut columns[1];
-            kit::group_label(right, "Shifter", None);
-            kit::panel(right, |rows| {
-                self.pad_rows(rows, bindings, SHIFTER);
-                shifter_ui(rows, bindings);
-            });
-            right.add_space(4.0);
-            kit::hint(right, "With gears bound and Neutral not, letting go of the H-shifter selects neutral.");
-            right.add_space(14.0);
-            if kit::group_label(right, "Driver aids", Some("Game defaults")) {
-                *aids = DriverAids::default();
+            _ => {
+                kit::group_label(ui, "Shifter", None);
+                kit::panel(ui, |rows| {
+                    self.pad_rows(rows, bindings, SHIFTER);
+                    shifter_ui(rows, bindings);
+                });
+                ui.add_space(4.0);
+                kit::hint(ui, "With gears bound and Neutral not, letting go of the H-shifter selects neutral.");
+                ui.add_space(14.0);
+                if kit::group_label(ui, "Driver aids", Some("Game defaults")) {
+                    *aids = DriverAids::default();
+                }
+                kit::panel(ui, |rows| aids_ui(rows, aids));
+                ui.add_space(14.0);
+                kit::group_label(ui, "Car", None);
+                kit::panel(ui, |rows| head_gasket_ui(rows, head_gasket));
+                ui.add_space(14.0);
+                kit::group_label(ui, "Force feedback", None);
+                kit::panel(ui, |rows| {
+                    ffb_ui(rows, ffb, settings, read_only);
+                    self.ffb_device_ui(rows, ffb);
+                });
+                let (global, linearity) = (ffb.sensitivity, ffb.linearity());
+                let on = ffb.settings.enabled;
+                let (status, search) = (&mut self.ffb_status, &mut self.ffb_search);
+                ffb_cars_ui(
+                    ui, on, global, linearity, ffb_cars, ffb_load, cars, car, root, settings, read_only, status, search,
+                );
             }
-            kit::panel(right, |rows| aids_ui(rows, aids));
-            right.add_space(14.0);
-            kit::group_label(right, "Car", None);
-            kit::panel(right, |rows| head_gasket_ui(rows, head_gasket));
-            right.add_space(14.0);
-            kit::group_label(right, "Force feedback", None);
-            kit::panel(right, |rows| {
-                ffb_ui(rows, ffb, settings, read_only);
-                self.ffb_device_ui(rows, ffb);
-            });
-            let (global, linearity) = (ffb.sensitivity, ffb.linearity());
-            let on = ffb.settings.enabled;
-            let (status, search) = (&mut self.ffb_status, &mut self.ffb_search);
-            ffb_cars_ui(
-                right, on, global, linearity, ffb_cars, ffb_load, cars, car, root, settings, read_only, status, search,
-            );
         });
         ui.add_space(14.0);
         egui::CollapsingHeader::new(RichText::new("Keyboard").size(12.0).family(medium()).color(TEXT_2))
@@ -649,8 +672,9 @@ impl ControlsPage {
         };
         let bound = text.is_some();
         let live = binding.pad.and_then(|p| self.read(p)).map(|v| live_value(bindings, action, v));
-        let (set, clear) =
-            binding_row(rows, ROW_LABEL, label, text.as_deref(), capturing, |ui| meter(ui, live, steering, bound));
+        let (set, clear) = binding_row(rows, ROW_LABEL, label, text.as_deref(), capturing, METER, |ui| {
+            meter(ui, live, steering, bound)
+        });
         if set {
             self.capture = Some(Capture::Pad(action, self.pad_rest()));
         }
@@ -662,29 +686,26 @@ impl ControlsPage {
         }
     }
 
-    /// Each action's key, and a clear.
+    /// Each action's key, and a clear: two columns from 1280 up, one stacked column at 1024.
     fn keys_ui(&mut self, ui: &mut Ui, bindings: &mut Bindings) {
-        ui.columns(2, |columns| {
-            for (n, column) in columns.iter_mut().enumerate() {
-                kit::panel(column, |rows| {
-                    for (k, action) in Action::ALL.into_iter().enumerate() {
-                        if k * 2 / Action::ALL.len() != n {
-                            continue;
-                        }
-                        let key = bindings.get(action).key;
-                        let capturing = matches!(self.capture, Some(Capture::Key(a)) if a == action);
-                        let text =
-                            if capturing { Some("press a key (Esc cancels)") } else { key.map(bindings::key_name) };
-                        let (set, clear) = binding_row(rows, 150.0, action.name(), text, capturing, |_| {});
-                        if set {
-                            self.capture = Some(Capture::Key(action));
-                        }
-                        if clear {
-                            bindings.actions[action as usize].key = None;
-                        }
+        responsive_columns(ui, |ui, group| {
+            kit::panel(ui, |rows| {
+                for (k, action) in Action::ALL.into_iter().enumerate() {
+                    if k * 2 / Action::ALL.len() != group {
+                        continue;
                     }
-                });
-            }
+                    let key = bindings.get(action).key;
+                    let capturing = matches!(self.capture, Some(Capture::Key(a)) if a == action);
+                    let text = if capturing { Some("press a key (Esc cancels)") } else { key.map(bindings::key_name) };
+                    let (set, clear) = binding_row(rows, 150.0, action.name(), text, capturing, 0.0, |_| {});
+                    if set {
+                        self.capture = Some(Capture::Key(action));
+                    }
+                    if clear {
+                        bindings.actions[action as usize].key = None;
+                    }
+                }
+            });
         });
     }
 
@@ -790,23 +811,28 @@ impl ControlsPage {
 }
 
 /// A binding's input as a button (click it to set the binding): mono on the input fill, accent while being set.
-fn binding_button(ui: &mut Ui, text: &str, capturing: bool) -> egui::Response {
+/// `width` is what the row leaves it (full width when there is room, less in a narrow column, the text with an
+/// ellipsis and the whole on hover).
+fn binding_button(ui: &mut Ui, text: &str, capturing: bool, width: f32) -> egui::Response {
     let color = if capturing { LINK } else { TEXT };
     let button = egui::Button::new(RichText::new(text).font(mono(11.5)).color(color))
         .fill(INPUT)
         .truncate()
-        .min_size(egui::vec2(BUTTON_WIDTH, 24.0));
-    ui.add_sized([BUTTON_WIDTH, 24.0], button).on_hover_text(text)
+        .min_size(egui::vec2(width, 24.0));
+    ui.add_sized([width, 24.0], button).on_hover_text(text)
 }
 
-/// A binding's row: `label`, then `text` as the input button (or "Not set") with `after` beside it unless being set,
-/// and Clear or Bind at the right. Returns whether the binding is to be set and whether to be cleared.
+/// A binding's row: `label`, then `text` as the input button (or "Not set") with `after` beside it unless being
+/// set, and Clear or Bind at the right. The button takes what the row leaves past the label, the links and
+/// `after_width` (the live meter's width, or 0 without one): full width when there is room, narrower with an
+/// ellipsis in a narrow column. Returns whether the binding is to be set and whether to be cleared.
 fn binding_row(
     rows: &mut Rows,
     width: f32,
     label: &str,
     text: Option<&str>,
     capturing: bool,
+    after_width: f32,
     after: impl FnOnce(&mut Ui),
 ) -> (bool, bool) {
     let bound = text.is_some();
@@ -820,7 +846,10 @@ fn binding_row(
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| match text {
                 Some(text) => {
-                    set |= binding_button(ui, text, capturing).clicked();
+                    let reserved = if capturing { 0.0 } else { after_width };
+                    let button = (ui.available_width() - reserved - ui.spacing().item_spacing.x)
+                        .clamp(MIN_BUTTON_WIDTH, BUTTON_WIDTH);
+                    set |= binding_button(ui, text, capturing, button).clicked();
                     if !capturing {
                         after(ui);
                     }
