@@ -99,8 +99,8 @@ impl Form {
         let plays: Vec<(String, String)> = plugins
             .iter()
             .map(|(_, m)| {
-                let style = m.styles.iter().find(|s| s.eq_ignore_ascii_case(&self.codriver_style)).or(m.styles.first());
-                (style.cloned().unwrap_or_default(), m.default_ranges())
+                let style = m.style_for(&self.codriver_style);
+                (style.unwrap_or_default(), m.default_ranges())
             })
             .collect();
         let sources: Vec<Source> = (plugins.iter().zip(&plays))
@@ -209,8 +209,9 @@ impl Form {
             self.codriver_voice = None;
         }
         if !mods.styles.contains(&self.codriver_style) {
-            self.codriver_style =
-                mods.styles.first().cloned().unwrap_or_else(|| rbr_sound::custom_codriver::DEFAULT_STYLE.into());
+            self.codriver_style = mods
+                .style_for(&self.codriver_style)
+                .unwrap_or_else(|| rbr_sound::custom_codriver::DEFAULT_STYLE.into());
         }
     }
 }

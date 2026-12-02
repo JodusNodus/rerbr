@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use rbr_formats::data::Data;
 use rbr_formats::pacenote::{codriver, notes as pacenotes};
-use rbr_sound::custom_codriver::{stage_notes, Choice, CustomCoDriver, DEFAULT_RANGES, DEFAULT_STYLE};
+use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::voice::{Command, Speech};
 
 /// The calls of a drive from 0 to `end` m at 25 m/s, a 7 ms step at a time, as sample names (1.02 words as `#id`).
@@ -35,22 +35,19 @@ fn the_installed_voice_calls_mypacenotes_and_dls_notes() {
         eprintln!("{}: no Plugins/Pacenote; skipped", root.display());
         return;
     };
-    let voice = codriver::settings(&plugin).voice.expect("PaceNote.ini names a voice");
+    let Some(data) = Data::from_env() else {
+        eprintln!("RBR_DATA is not set; skipped");
+        return;
+    };
     let notes = pacenotes::my_pacenotes_dir(&root).and_then(|dir| pacenotes::my_pacenotes(&dir, &["Tanner"]));
-    let choice =
-        Choice { plugin, voice, style: DEFAULT_STYLE.into(), ranges: DEFAULT_RANGES.into(), notes: notes.clone() };
+    let choice = Choice { plugin, notes: notes.clone(), ..Choice::default() };
     if notes.is_some() {
-        let mut custom = CustomCoDriver::load(&choice, Vec::new(), 4.0).unwrap();
+        let mut custom = CustomCoDriver::load(&data, "track-54_O", &choice, 4.0).unwrap();
         let said = drive(&mut custom, 9000.0);
         eprintln!("{} calls: {}", said.len(), said[..said.len().min(60)].join(" "));
         assert!(said.len() > 100 && !said.iter().any(|s| s == "?"));
     }
-    let Some(data) = Data::from_env() else {
-        eprintln!("RBR_DATA is not set; the .dls notes skipped");
-        return;
-    };
-    let dls = stage_notes(&data, "track-54_O").unwrap();
-    let mut custom = CustomCoDriver::load(&Choice { notes: None, ..choice }, dls, 4.0).unwrap();
+    let mut custom = CustomCoDriver::load(&data, "track-54_O", &Choice { notes: None, ..choice }, 4.0).unwrap();
     let said = drive(&mut custom, 9000.0);
     eprintln!("{} calls on the .dls notes: {}", said.len(), said[..said.len().min(60)].join(" "));
     assert!(said.len() > 100);

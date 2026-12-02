@@ -23,6 +23,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use rbr_formats::data::Data;
 use rbr_formats::pacenote::codriver::{self, Call, Calls};
 use rbr_formats::pacenote::notes::{self, id, Note};
 
@@ -57,6 +58,9 @@ pub struct Voice {
     notes: HashMap<u32, Say>,
     named: HashMap<String, Say>,
     ranges: Vec<(u32, Say)>,
+    /// The calls that say another word than their own: no take plays, so 1.02's sample of the name does (warned
+    /// about at load).
+    pub substituted: Vec<String>,
 }
 
 impl Voice {
@@ -68,6 +72,7 @@ impl Voice {
         let calls = codriver::load(dir, style, ranges)?;
         let mut files: HashMap<String, u32> = HashMap::new();
         let (mut samples, mut names) = (Vec::new(), Vec::new());
+        let mut substituted = Vec::new();
         let mut say = |call: &Call, legacy: Option<u32>| {
             let takes: Vec<u32> = call
                 .sounds
@@ -87,23 +92,29 @@ impl Voice {
                 .collect();
             match (takes.is_empty(), legacy) {
                 (false, _) => Say::Takes(takes),
-                (true, Some(word)) => Say::Legacy(word),
+                (true, Some(word)) => {
+                    substituted.push(call.name.clone());
+                    Say::Legacy(word)
+                }
                 (true, None) => Say::Nothing,
             }
         };
         let notes = calls.notes.iter().map(|(&id, call)| (id, say(call, legacy_word(&call.name)))).collect();
         let named = calls.named.iter().map(|(name, call)| (name.clone(), say(call, legacy_word(name)))).collect();
         let ranges = calls.ranges.iter().map(|(&m, call)| (m, say(call, legacy_word(&m.to_string())))).collect();
-        Ok((Voice { samples, names, notes, named, ranges }, calls))
+        if !substituted.is_empty() {
+            eprintln!("co-driver: voice {voice} has no take for {}: 1.02's word plays instead", substituted.join(", "));
+        }
+        Ok((Voice { samples, names, notes, named, ranges, substituted }, calls))
     }
 }
 
-/// Which co-driver mod plays: the plugin's folder (`Plugins/Pacenote`), the voice (a folder under `sounds/`), the
-/// style and range set, and the stage's note file (`None`: the stage's `.dls` keys).
+/// Which co-driver mod plays: the plugin's folder (`Plugins/Pacenote`), the voice (a folder under `sounds/`; `None`:
+/// `PaceNote.ini`'s), the style and range set, and the stage's note file (`None`: the stage's `.dls` keys).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub plugin: PathBuf,
-    pub voice: String,
+    pub voice: Option<String>,
     pub style: String,
     pub ranges: String,
     pub notes: Option<PathBuf>,
@@ -112,6 +123,59 @@ pub struct Choice {
 /// The style and range set when the player names none: what the notes name.
 pub const DEFAULT_STYLE: &str = "Rbr.ini";
 pub const DEFAULT_RANGES: &str = "Rbr.ini";
+
+impl Default for Choice {
+    fn default() -> Choice {
+        Choice {
+            plugin: PathBuf::new(),
+            voice: None,
+            style: DEFAULT_STYLE.into(),
+            ranges: DEFAULT_RANGES.into(),
+            notes: None,
+        }
+    }
+}
+
+impl Choice {
+    /// The command-line flags [`set`](Self::set) takes, for both binaries.
+    pub const FLAGS: [&'static str; 5] =
+        ["--codriver-mod", "--codriver-voice", "--codriver-style", "--codriver-ranges", "--pacenotes"];
+
+    /// Takes the `value` of one of [`FLAGS`](Self::FLAGS).
+    pub fn set(&mut self, flag: &str, value: String) {
+        match flag {
+            "--codriver-mod" => self.plugin = value.into(),
+            "--codriver-voice" => self.voice = Some(value),
+            "--codriver-style" => self.style = value,
+            "--codriver-ranges" => self.ranges = value,
+            "--pacenotes" => self.notes = Some(value.into()),
+            other => unreachable!("{other} is not a co-driver flag"),
+        }
+    }
+
+    /// The choice, if a plugin was named.
+    pub fn named(self) -> Option<Choice> {
+        (!self.plugin.as_os_str().is_empty()).then_some(self)
+    }
+
+    /// The voice: the one named, else `PaceNote.ini`'s.
+    pub fn voice(&self) -> Result<String, String> {
+        self.voice
+            .clone()
+            .or_else(|| rbr_formats::pacenote::codriver::settings(&self.plugin).voice)
+            .ok_or_else(|| "no voice (PaceNote.ini names none)".to_owned())
+    }
+
+    /// The notes: the named note file, else the stage's own `.dls` `Driveline` keys (`stage` a name or path).
+    fn notes(&self, data: &Data, stage: &str) -> Result<Vec<Note>, String> {
+        if let Some(path) = &self.notes {
+            return notes::read(path);
+        }
+        let bytes = rbr_formats::stage_files::read(data, stage, "dls")?;
+        let markers = rbr_formats::markers::parse(&bytes).map_err(|e| format!("{stage}.dls: {e}"))?;
+        Ok(markers.keys.into_iter().map(Note::from).collect())
+    }
+}
 
 /// A fired spoken call for the HUD: what the viewer shows as the pace note while the voice says it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -125,36 +189,26 @@ pub struct HudCall {
 }
 
 impl CustomCoDriver {
-    /// The co-driver `choice` names, on notes `dls` (the stage's keys) unless it names a note file.
-    pub fn load(choice: &Choice, dls: Vec<Note>, callout_time: f32) -> Result<CustomCoDriver, String> {
-        let notes = notes(choice, dls)?;
-        let (voice, calls) = Voice::load(&choice.plugin, &choice.voice, &choice.style, &choice.ranges)?;
+    /// The co-driver `choice` names for the stage `stage` (a name or path), calling out `callout_time` s ahead.
+    pub fn load(data: &Data, stage: &str, choice: &Choice, callout_time: f32) -> Result<CustomCoDriver, String> {
+        let notes = choice.notes(data, stage)?;
+        let (voice, calls) = Voice::load(&choice.plugin, &choice.voice()?, &choice.style, &choice.ranges)?;
         Ok(CustomCoDriver::new(notes, calls, voice, callout_time))
     }
 
     /// The co-driver for the HUD: [`load`](Self::load) without the voice (no samples are read), stepped only for
     /// its fired calls ([`step_hud`](Self::step_hud)). The firing is [`step`](Self::step)'s own code, so the screen
     /// follows the voice without an audio device.
-    pub fn load_for_hud(choice: &Choice, dls: Vec<Note>, callout_time: f32) -> Result<CustomCoDriver, String> {
-        let notes = notes(choice, dls)?;
+    pub fn load_for_hud(
+        data: &Data,
+        stage: &str,
+        choice: &Choice,
+        callout_time: f32,
+    ) -> Result<CustomCoDriver, String> {
+        let notes = choice.notes(data, stage)?;
         let calls = codriver::load(&choice.plugin, &choice.style, &choice.ranges)?;
         Ok(CustomCoDriver::new(notes, calls, Voice::default(), callout_time))
     }
-}
-
-/// The notes `choice` names: `dls` unless it names a note file.
-fn notes(choice: &Choice, dls: Vec<Note>) -> Result<Vec<Note>, String> {
-    match &choice.notes {
-        Some(path) => notes::read(path),
-        None => Ok(dls),
-    }
-}
-
-/// The stage's own notes: its `.dls` `Driveline` keys (`stage` a name or path, `rbr_formats::stage_files`).
-pub fn stage_notes(data: &rbr_formats::data::Data, stage: &str) -> Result<Vec<Note>, String> {
-    let bytes = rbr_formats::stage_files::read(data, stage, "dls")?;
-    let markers = rbr_formats::markers::parse(&bytes).map_err(|e| format!("{stage}.dls: {e}"))?;
-    Ok(markers.keys.into_iter().map(Note::from).collect())
 }
 
 /// The handler's settings notes (`+0x1c` .. `+0x40`): a value and whether it is sticky.
@@ -523,6 +577,22 @@ mod tests {
                 other => panic!("{other:?}"),
             })
             .collect()
+    }
+
+    /// A call whose take is missing plays 1.02's word of its name, and the voice says which (the load warns).
+    #[test]
+    fn a_call_without_a_take_is_listed_as_substituted() {
+        let dir = std::env::temp_dir().join(format!("rbr-sound-substitute-{}", std::process::id()));
+        let write = |path: &str, text: &str| {
+            std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(path), text).unwrap();
+        };
+        write("config/pacenotes/Rbr.ini", "[PACENOTE::HAIRPINLEFT]\nid=0\nSounds=1\nSnd0=gone.ogg\n");
+        write("config/ranges/Rbr.ini", "[RANGE::50]\nSounds=1\nSnd0=gone50.ogg\n");
+        write("sounds/v/readme.txt", "no takes");
+        let (voice, _) = Voice::load(&dir, "v", "Rbr.ini", "Rbr.ini").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(voice.substituted, ["HAIRPINLEFT", "50"]);
     }
 
     #[test]

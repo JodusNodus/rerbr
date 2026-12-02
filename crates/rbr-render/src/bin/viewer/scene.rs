@@ -29,7 +29,7 @@ use rbr_render::stage::{self, Mesh, Stage};
 use rbr_render::stage_probe::StageProbe;
 use rbr_render::upscale;
 use rbr_render::views::Mounts;
-use rbr_sound::custom_codriver::{self, CustomCoDriver};
+use rbr_sound::custom_codriver::CustomCoDriver;
 use std::path::Path;
 
 /// What the viewer shows: a stage, with the car on it when `--car` names one, or the car alone under
@@ -738,14 +738,9 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
 /// without an audio device, so the screen follows the voice even when the sound is off. On an error (on stderr)
 /// the 1.02 notes stay.
 pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, command: &[String]) {
-    let Some(m) = args.codriver_mod.as_ref().filter(|_| args.codriver) else { return };
+    let Some(choice) = args.codriver_mod.as_ref().filter(|_| args.codriver) else { return };
     let Some(stage) = args.stage.as_deref() else { return };
-    let Some(choice) = m.choice() else { return };
-    let load = || {
-        let dls = if choice.notes.is_none() { custom_codriver::stage_notes(data, stage)? } else { Vec::new() };
-        CustomCoDriver::load_for_hud(&choice, dls, crate::args::callout_time(command))
-    };
-    let driver = match load() {
+    let driver = match CustomCoDriver::load_for_hud(data, stage, choice, crate::args::callout_time(command)) {
         Ok(driver) => driver,
         Err(e) => return eprintln!("viewer: custom HUD: {e}"),
     };
@@ -753,7 +748,7 @@ pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, comma
     let keys: Vec<CustomKey> = (0..notes.len())
         .filter_map(|k| Some(CustomKey { distance: notes[k].distance, symbol: pace::custom_symbol_in(notes, k)? }))
         .collect();
-    eprintln!("viewer: custom HUD: {} notes ({})", keys.len(), choice.voice);
+    eprintln!("viewer: custom HUD: {} notes", keys.len());
     process.set_custom(driver, keys);
 }
 

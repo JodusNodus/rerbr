@@ -51,6 +51,7 @@ use rbr_recording::pose::{car_pose, CarPose};
 use rbr_recording::realtime;
 use rbr_recording::sound::Inputs;
 use rbr_recording::{Frames, CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
+use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::Mixer;
 use rbr_sound::reflections::{Roadside, Side};
@@ -106,18 +107,9 @@ struct Args {
     default_bank: bool,
     solo: Option<usize>,
     volumes: rbr_sound::mixer::Volumes,
-    codriver_mod: Option<CodriverMod>,
+    codriver_mod: Option<Choice>,
     poses: Option<PathBuf>,
     roadside: Option<PathBuf>,
-}
-
-/// `--codriver-mod` and its options.
-struct CodriverMod {
-    plugin: PathBuf,
-    voice: Option<String>,
-    style: String,
-    ranges: String,
-    notes: Option<PathBuf>,
 }
 
 fn args() -> Result<Args, String> {
@@ -130,9 +122,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args =
         Args { seconds: 60.0, camera: Camera::Chase, codriver: true, volume: 1.0, fmod: true, ..Args::default() };
     let (mut recording, mut out, mut ngp_physics, mut standalone) = (None, None, None, None);
-    let (mut plugin, mut voice, mut pacenotes) = (None, None, None);
-    let mut style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
-    let mut ranges = rbr_sound::custom_codriver::DEFAULT_RANGES.to_owned();
+    let mut choice = Choice::default();
     while let Some(arg) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -180,11 +170,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 )
             }
             "--from" => args.from = value()?.parse().map_err(|e| format!("--from: {e}"))?,
-            "--codriver-mod" => plugin = Some(PathBuf::from(value()?)),
-            "--codriver-voice" => voice = Some(value()?),
-            "--codriver-style" => style = value()?,
-            "--codriver-ranges" => ranges = value()?,
-            "--pacenotes" => pacenotes = Some(PathBuf::from(value()?)),
+            flag if Choice::FLAGS.contains(&flag) => choice.set(flag, value()?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -206,7 +192,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         args.car = Some(rbr_formats::car_pack::SLOT.to_string());
     }
     args.pack_car.check(args.rsf_car.is_some())?;
-    args.codriver_mod = plugin.map(|plugin| CodriverMod { plugin, voice, style, ranges, notes: pacenotes });
+    args.codriver_mod = choice.named();
     Ok(args)
 }
 
@@ -616,21 +602,11 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let bank = CarBank::load(data, car_index)?;
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
-    if let Some(m) = &args.codriver_mod {
-        let voice = m.voice.clone().or_else(|| rbr_formats::pacenote::codriver::settings(&m.plugin).voice);
-        let choice = rbr_sound::custom_codriver::Choice {
-            plugin: m.plugin.clone(),
-            voice: voice.ok_or("--codriver-mod: no voice (PaceNote.ini names none)")?,
-            style: m.style.clone(),
-            ranges: m.ranges.clone(),
-            notes: m.notes.clone(),
-        };
-        let dls =
-            if choice.notes.is_none() { rbr_sound::custom_codriver::stage_notes(data, &stage)? } else { Vec::new() };
+    if let Some(choice) = &args.codriver_mod {
         let callout_time = rbr_gameplay::markers::MarkerSettings::default().callout_distance;
-        let mut custom = rbr_sound::custom_codriver::CustomCoDriver::load(&choice, dls, callout_time)?;
+        let mut custom = CustomCoDriver::load(data, &stage, choice, callout_time)?;
         custom.muted = !args.codriver;
-        eprintln!("rbr-sound: co-driver {} ({} samples)", choice.voice, custom.samples().len());
+        eprintln!("rbr-sound: co-driver {} ({} samples)", choice.voice()?, custom.samples().len());
         models.custom = Some(custom);
     }
     let mut camera = args.camera;
