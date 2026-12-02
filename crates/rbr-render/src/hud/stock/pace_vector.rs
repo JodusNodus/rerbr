@@ -29,8 +29,8 @@ pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32) {
         center: rect.center(),
         half: rect.width() / 2.0,
         dir: if symbol.left { -1.0 } else { 1.0 },
-        ink: pace_tint(symbol.colour, alpha),
-        shadow: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 160.0) as u8),
+        ink: pace_tint(std::array::from_fn(|i| symbol.colour[i] * base_colour(kind)[i]), alpha),
+        shadow: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 235.0) as u8),
         knock: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 235.0) as u8),
         width: rect.width() * 0.10,
         lines: Vec::new(),
@@ -50,6 +50,23 @@ pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32) {
         Kind::Text(_) => {}
     }
     pen.finish();
+}
+
+/// The icon's own colour, which the symbol's tint multiplies as it does the sprite's texels (the game's sprites carry
+/// the colour in the image). The grade coding drivers know: green easy and flat, yellow the middle grades and most
+/// warnings, red the tight ones, orange caution, blue water. Measured as the brightest texels' mean of each menu-bank
+/// sprite (`GEN_BOX_PACE_VERSION1_*`); the bridge sprite is near black, ours is white so it reads in its tint.
+fn base_colour(kind: Kind) -> [f32; 3] {
+    const GREEN: [f32; 3] = [0.20, 0.80, 0.20];
+    const YELLOW: [f32; 3] = [1.0, 0.83, 0.0];
+    match kind {
+        Kind::Corner(1 | 2) | Kind::Flat | Kind::Straight => GREEN,
+        Kind::Corner(3 | 4) | Kind::Twisty | Kind::Narrow | Kind::Crest => YELLOW,
+        Kind::Corner(_) => [1.0, 0.0, 0.0],
+        Kind::Caution => [1.0, 0.41, 0.0],
+        Kind::Water => [0.38, 0.38, 0.96],
+        Kind::Bridge | Kind::Text(_) => [1.0; 3],
+    }
 }
 
 fn pace_tint(rgb: [f32; 3], alpha: f32) -> Color32 {
