@@ -61,8 +61,8 @@ pub struct Loaded {
 
 /// Reads the stage's `.fnc` and its textures, and adds a mesh per line, at rest, to `stage` (before the car, whose
 /// mesh indices the playback keeps). `None`, reported on stderr, when the stage has no fences.
-/// When `own` is true, our procedural textures are used even when fence.dat has the real ones.
-pub fn load(data: &Data, stage: &mut Stage, own: bool) -> Option<Loaded> {
+/// Our procedural textures are used unless `retail` asks for `Textures/fence.dat`'s (development A/B).
+pub fn load(data: &Data, stage: &mut Stage, retail: bool) -> Option<Loaded> {
     let path = rbr_formats::stage_files::file_in(&data.install().join("Maps"), &stage.name, "fnc");
     let file =
         match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| fnc::parse(&b).map_err(|e| e.to_string())) {
@@ -75,7 +75,7 @@ pub fn load(data: &Data, stage: &mut Stage, own: bool) -> Option<Loaded> {
     if file.groups.is_empty() {
         return None;
     }
-    let textures = textures(data, &file.textures, own);
+    let textures = textures(data, &file.textures, retail);
     let fences = Fences::new(&file);
     let meshes: Vec<Mesh> = fences.lines.iter().map(mesh).collect();
     eprintln!(
@@ -93,11 +93,10 @@ pub fn load(data: &Data, stage: &mut Stage, own: bool) -> Option<Loaded> {
     Some(Loaded { fences, meshes })
 }
 
-/// The `.fnc`'s texture names (fixed width, NUL padded) from `Textures/fence.dat`; a missing one takes our
-/// procedural stand-in ([`stand_in`]), so a fence is never physical but invisible. Textures the archive holds
-/// read as before, so draws with the install are unchanged unless `own` is set.
-fn textures(data: &Data, names: &[Vec<u8>], own: bool) -> Vec<StageTexture> {
-    let path = data.resolve("Textures\\fence.dat");
+/// The `.fnc`'s texture names (fixed width, NUL padded) as our procedural textures ([`stand_in`]). With `retail`
+/// they come from `Textures/fence.dat` (development A/B against ours), a missing one still taking ours.
+fn textures(data: &Data, names: &[Vec<u8>], retail: bool) -> Vec<StageTexture> {
+    let path = if retail { data.resolve("Textures\\fence.dat") } else { None };
     let bytes = path.as_deref().and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
     let entries = dat::parse(&bytes).unwrap_or_default();
     names
@@ -105,29 +104,20 @@ fn textures(data: &Data, names: &[Vec<u8>], own: bool) -> Vec<StageTexture> {
         .map(|name| {
             let name = String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or(&[])).into_owned();
             let file = format!("{name}.dds");
-            let image = if own {
-                None
-            } else {
-                entries
-                    .iter()
-                    .find(|e| {
-                        !e.is_dir && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file))
-                    })
-                    .and_then(|e| dat::file_data(&bytes, e))
-                    .filter(|b| rbr_formats::dds::parse(b).is_ok())
-                    .map(|b| Image::Dds(b.to_vec()))
-            };
-            let image = match image {
-                Some(image) => Some(image),
-                None => {
-                    if !own {
-                        let at = path.as_deref().map(|p| p.display().to_string()).unwrap_or("missing".to_owned());
-                        eprintln!("fences: no texture {file} in {at}; stand-in");
-                    }
-                    Some(stand_in(&name))
-                }
-            };
-            StageTexture { request: format!("Textures\\{file}"), image, glow: None }
+            let image = entries
+                .iter()
+                .find(|e| !e.is_dir && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file)))
+                .and_then(|e| dat::file_data(&bytes, e))
+                .filter(|b| rbr_formats::dds::parse(b).is_ok())
+                .map(|b| Image::Dds(b.to_vec()));
+            if retail && image.is_none() {
+                eprintln!("fences: no texture {file} in fence.dat; ours");
+            }
+            StageTexture {
+                request: format!("Textures\\{file}"),
+                image: image.or_else(|| Some(stand_in(&name))),
+                glow: None,
+            }
         })
         .collect()
 }
@@ -150,8 +140,7 @@ pub fn stand_in(name: &str) -> Image {
     } else if lower == "fence_tile01" || lower == "fence_tile05" {
         net_32x16(&lower)
     } else if lower.starts_with("signs_road") {
-        // Road-sign atlas: not a fence texture, but referenced by some stages. Flat grey placeholder.
-        solid_16x16([160, 160, 160])
+        signs_road_512()
     } else {
         tape_32x16(&lower)
     };
@@ -380,16 +369,27 @@ fn pole_8x8(name: &str) -> Vec<u8> {
     rbr_formats::dds::rgba8_file(width, height, &pixels)
 }
 
-/// 16x16 solid colour (fallback for unknown names).
-fn solid_16x16(color: [u8; 3]) -> Vec<u8> {
-    let (width, height) = (16u32, 16u32);
-    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-    for _ in 0..height {
-        for _ in 0..width {
-            pixels.extend_from_slice(&[color[0], color[1], color[2], 255]);
+/// The road-sign atlas, 512x512 with the retail layout of the part fences use. Fence lines use only the four pole
+/// strips at the right (the `TYPES` rows 5 to 12: x 418..508, y 16..374 of 512; stage fence lines take the grey one,
+/// 0.961..0.992, as their post texture): black, blue, red, grey, each a 16 texel strip across a 25 texel cell, shaded
+/// as a round pole. The sign faces of the retail atlas no fence line reaches, so the rest stays clear.
+fn signs_road_512() -> Vec<u8> {
+    const SIZE: u32 = 512;
+    const STRIPS: [[u8; 3]; 4] = [[44, 44, 52], [64, 56, 150], [172, 52, 50], [130, 134, 126]];
+    let mut pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
+    for (k, color) in STRIPS.iter().enumerate() {
+        let left = 412 + 25 * k as u32;
+        for y in 0..384 {
+            for x in left..left + 25 {
+                let across = ((x - left) as f32 + 0.5) / 25.0;
+                let round = 0.12 * (across * std::f32::consts::PI).sin() - 0.06;
+                let rgb = shade(*color, round + weave(x, y, k as u32 + 1));
+                let at = ((y * SIZE + x) * 4) as usize;
+                pixels[at..at + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
         }
     }
-    rbr_formats::dds::rgba8_file(width, height, &pixels)
+    rbr_formats::dds::rgba8_file(SIZE, SIZE, &pixels)
 }
 
 /// A stage's fences as the viewer draws them.
@@ -748,11 +748,18 @@ mod tests {
             ("fence_tile01", (32, 16)),
             ("fence_tile03", (16, 16)),
             ("something_new", (32, 16)),
+            ("Signs_road", (512, 512)),
         ] {
             let Image::Dds(bytes) = stand_in(name) else { panic!("{name}: no image") };
             let dds = rbr_formats::dds::parse(&bytes).expect("reads");
             assert_eq!((dds.width, dds.height), size, "{name}");
         }
+        // The grey pole strip fence lines use (u 0.961..0.992, v 0.031..0.73) is opaque.
+        let Image::Dds(bytes) = stand_in("signs_road") else { panic!() };
+        let dds = rbr_formats::dds::parse(&bytes).unwrap();
+        let top = &dds.levels()[0].data;
+        let alpha = |u: f32, v: f32| top[((((v * 512.0) as usize) * 512 + (u * 512.0) as usize) * 4) + 3];
+        assert!([0.965, 0.98, 0.99].iter().all(|&u| [0.04, 0.4, 0.72].iter().all(|&v| alpha(u, v) == 255)));
         // Tape has non-zero pixels and some colour variation.
         let Image::Dds(bytes) = stand_in("Mb_fence_tile") else { panic!() };
         let dds = rbr_formats::dds::parse(&bytes).unwrap();
