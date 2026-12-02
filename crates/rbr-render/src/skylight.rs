@@ -68,7 +68,7 @@ const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), rea
 const WET_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.71, 0.76), reach: 4.6, height: 0.2 };
 /// Under the `hazy` sections.
 const HAZY_AIR: Air = Air { aerosol: 0.2, hue: Vec3::new(0.74, 0.74, 0.74), reach: 2.3, height: 0.3 };
-/// The hue of the section's fog (its `FogEnd` its reach), whatever its colour.
+/// The hue of the weather's fog (its visibility its reach), unless an author tints it (`Atmosphere::fog_tint`).
 const FOG_HUE: Vec3 = Vec3::new(0.72, 0.74, 0.77);
 /// The land's albedo under the sky (its light from below the horizon, the multiple scattering's ground): forest,
 /// fields and roads 0.15 to 0.25 (grass 0.25, conifers 0.1, broadleaf 0.18, bare soil 0.17: Oke, "Boundary Layer
@@ -238,7 +238,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
     // off) at its `FogEnd`.
     let fogged = atmosphere.use_fog && atmosphere.fog != Some(crate::atmosphere::Fog::Off);
     let (reach, hue) = if fogged {
-        ((atmosphere.fog_end * 0.001).max(0.05), FOG_HUE)
+        ((atmosphere.fog_end * 0.001).max(0.05), atmosphere.fog_tint.unwrap_or(FOG_HUE))
     } else {
         (atmosphere.haze_reach.unwrap_or(air.reach), atmosphere.haze_hue.filter(|_| clear).unwrap_or(air.hue))
     };

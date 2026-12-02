@@ -17,9 +17,9 @@ const AROUND: f32 = 400.0;
 const BELOW: f32 = 15.0;
 
 /// How far one sees through the mist at its base (cover 95%: optical depth 3), as a share of `FogEnd`, and how fast it
-/// thins with height (the scale height), metres, for each weather word of the section's name (ours). The weather
-/// words' own fog sees exactly its visibility (`Atmosphere::visibility`); the shares are an author's `FogEnd`'s. Under fog the mist
-/// is the whole fog (`fogged` in `shader.wgsl`), the sky included, so the land fades into it with no edge: a fog lying
+/// thins with height (the scale height), metres, for each weather word of the section's name (ours). The weather's fog
+/// sees its visibility (`Atmosphere::visibility`); the shares read an author's `FogEnd` as a visibility. Under fog the
+/// mist is the whole fog (`fogged` in `shader.wgsl`), the sky included, so the land fades into it with no edge: a fog lying
 /// in the valleys that the ridges rise out of, a thicker cloud base, and rain and snow falling through all the air. The
 /// fog sections see half and three quarters as far, as thick next to the road as the linear fog with a mist over it was.
 const HEAVY_FOG: (f32, f32) = (0.5, 150.0);
@@ -60,6 +60,17 @@ pub(crate) fn is_volume(a: &Atmosphere) -> bool {
     }
 }
 
+/// The share of a linear `FogEnd` the mist sees at its base and the mist's scale height, by the section's weather word.
+pub(crate) fn kind(section: &str) -> (f32, f32) {
+    if section.contains("heavyfog") {
+        HEAVY_FOG
+    } else if section.contains("lightfog") {
+        LIGHT_FOG
+    } else {
+        PRECIPITATION
+    }
+}
+
 /// The mist's visibility at its base and its scale height, metres (the constants above).
 fn mist(a: &Atmosphere) -> (f32, f32) {
     match a.fog {
@@ -71,24 +82,8 @@ fn mist(a: &Atmosphere) -> (f32, f32) {
     let section = a.section.as_deref().unwrap_or("");
     let fog_end = a.fog_end.max(100.0);
     if a.use_fog {
-        if let Some(visibility) = a.visibility {
-            let height = if section.contains("heavyfog") {
-                HEAVY_FOG.1
-            } else if section.contains("lightfog") {
-                LIGHT_FOG.1
-            } else {
-                PRECIPITATION.1
-            };
-            return (visibility, height);
-        }
-        let (share, height) = if section.contains("heavyfog") {
-            HEAVY_FOG
-        } else if section.contains("lightfog") {
-            LIGHT_FOG
-        } else {
-            PRECIPITATION
-        };
-        return (share * fog_end, height);
+        let (share, height) = kind(section);
+        return (a.visibility.unwrap_or(share * fog_end), height);
     }
     let elevation = a.sun_elevation.unwrap_or_else(|| (-a.sun_direction.y).asin().to_degrees());
     let [low, high] = if a.solar_hour.is_some_and(|h| h < 12.0) { MORNING } else { EVENING };
