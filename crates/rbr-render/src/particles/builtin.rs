@@ -1,6 +1,6 @@
 //! Our particles: every pool's look and size, authored by eye and physics sense (rates against the speed, colours
-//! against the stage's own ground), on the CPU simulation ([`super::sim`]). Documented per pool; retune with the
-//! reference shots (`notes/renderer.md` "Particles").
+//! against the stage's own ground), emitted by [`super::sim`] and moved on the GPU. Documented per pool; retune with
+//! the reference shots (`notes/renderer.md` "Particles").
 //!
 //! - the wheel spray ([`super::wheel_spray`]), in the dust colour [`Drawn::load`](super::Drawn::load) measures;
 //! - the exhaust, debris, sparks, fire, steam and pops at the car's points;
