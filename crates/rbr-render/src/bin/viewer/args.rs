@@ -161,8 +161,8 @@ pub struct Args {
     pub quit_after: Option<(f32, QuitFrom)>,
     /// `--no-fences` clears it.
     pub fences: bool,
-    /// `--own-fences`: use our procedural fence textures even when fence.dat has them.
-    pub own_fences: bool,
+    /// `--retail-fences`: read the fence textures from fence.dat (development A/B), not ours.
+    pub retail_fences: bool,
     /// The working dials of a community car with RBRHUD gauges (`rbr_render::dials`); `--no-dials` clears it. `--gauge-mode N`:
     /// the gauge mode they start in (1 on; the gauge mode key cycles it).
     pub dials: bool,
@@ -275,7 +275,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky SECTION  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --own-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
@@ -366,7 +366,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut seed = 0;
     let mut quit_after = None;
     let mut fences = true;
-    let mut own_fences = false;
+    let mut retail_fences = false;
     let mut dials = true;
     let mut gauge_mode = 1;
     let mut hide_wheel = false;
@@ -394,7 +394,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--no-particles" => particles = false,
             "--no-fences" => fences = false,
-            "--own-fences" => own_fences = true,
+            "--retail-fences" => retail_fences = true,
             "--no-dials" => dials = false,
             "--hide-wheel" => hide_wheel = true,
             "--no-roadside" => roadside = false,
@@ -923,7 +923,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         seed,
         quit_after,
         fences,
-        own_fences,
+        retail_fences,
         dials,
         gauge_mode,
         hide_wheel,
