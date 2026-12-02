@@ -290,7 +290,8 @@ fn sky(map: u32, preset: u32, btb: Option<u32>, stage: Option<&str>) -> Result<(
 /// own file beside it.
 fn spheres(data: &Data, stage: &str) -> Result<Vec<Sphere>, String> {
     let own = PathBuf::from(format!("{stage}.dls"));
-    let found = if own.is_absolute() { own.is_file().then_some(own) } else { data.resolve(&format!("Maps/{stage}.dls")) };
+    let found =
+        if own.is_absolute() { own.is_file().then_some(own) } else { data.resolve(&format!("Maps/{stage}.dls")) };
     let Some(path) = found else { return Ok(Vec::new()) };
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let dls = rbr_formats::dls::parse(&bytes).map_err(|e| format!("{stage}.dls: {e}"))?;
