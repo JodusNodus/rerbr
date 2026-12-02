@@ -88,7 +88,7 @@ pub struct Args {
     /// without one always does), for A/B renders.
     pub default_bank: bool,
     /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
-    pub codriver_mod: Option<CodriverMod>,
+    pub codriver_mod: Option<rbr_sound::custom_codriver::Choice>,
     /// `--crack`: damage events (code, functor index) that crack the windows.
     pub cracks: Vec<(u32, u32)>,
     /// `--textures`: a texture pack replacing stage and car textures.
@@ -207,31 +207,6 @@ pub fn callout_time(command: &[String]) -> f32 {
         .position(|a| a == "--callout-distance")
         .and_then(|i| command.get(i + 1)?.parse().ok())
         .unwrap_or(rbr_gameplay::markers::MarkerSettings::default().callout_distance)
-}
-
-/// `--codriver-mod DIR` and its options: the plugin folder, `--codriver-voice` (else `PaceNote.ini`'s),
-/// `--codriver-style` and `--codriver-ranges` (else `Rbr.ini`), and the stage's `--pacenotes` file (else its `.dls`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct CodriverMod {
-    pub plugin: PathBuf,
-    pub voice: Option<String>,
-    pub style: String,
-    pub ranges: String,
-    pub notes: Option<PathBuf>,
-}
-
-impl CodriverMod {
-    /// The co-driver it names, with `--codriver-voice` else `PaceNote.ini`'s voice; `None` (on stderr) without one.
-    pub fn choice(&self) -> Option<rbr_sound::custom_codriver::Choice> {
-        let voice = self.voice.clone().or_else(|| rbr_formats::pacenote::codriver::settings(&self.plugin).voice);
-        let Some(voice) = voice else {
-            eprintln!("viewer: co-driver mod: no voice (PaceNote.ini names none)");
-            return None;
-        };
-        let (plugin, style, ranges, notes) =
-            (self.plugin.clone(), self.style.clone(), self.ranges.clone(), self.notes.clone());
-        Some(rbr_sound::custom_codriver::Choice { plugin, voice, style, ranges, notes })
-    }
 }
 
 /// What `--quit-after`'s seconds count from.
@@ -357,9 +332,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let (mut sound, mut volume, mut codriver) = (true, 1.0, true);
     let mut default_bank = false;
     let mut volumes = rbr_sound::mixer::Volumes::default();
-    let (mut codriver_mod, mut codriver_voice, mut pacenotes) = (None, None, None);
-    let mut codriver_style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
-    let mut codriver_ranges = rbr_sound::custom_codriver::DEFAULT_RANGES.to_owned();
+    let mut choice = rbr_sound::custom_codriver::Choice::default();
     let mut frames = 0;
     let mut sequence = 0;
     let mut sequence_step = 1;
@@ -703,11 +676,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--volumes" => volumes = rbr_sound::mixer::Volumes::parse(&args.next().ok_or("--volumes needs E,C,F,T")?)?,
             "--no-codriver" => codriver = false,
             "--default-bank" => default_bank = true,
-            "--codriver-mod" => codriver_mod = Some(PathBuf::from(args.next().ok_or("--codriver-mod needs a folder")?)),
-            "--codriver-voice" => codriver_voice = Some(args.next().ok_or("--codriver-voice needs a name")?),
-            "--codriver-style" => codriver_style = args.next().ok_or("--codriver-style needs a file")?,
-            "--codriver-ranges" => codriver_ranges = args.next().ok_or("--codriver-ranges needs a file")?,
-            "--pacenotes" => pacenotes = Some(PathBuf::from(args.next().ok_or("--pacenotes needs a file")?)),
+            flag if rbr_sound::custom_codriver::Choice::FLAGS.contains(&flag) => {
+                choice.set(flag, args.next().ok_or_else(|| format!("{flag} needs a value"))?)
+            }
             "--retail-pace-icons" => retail_pace_icons = true,
             "--no-hud" => hud.show = false,
             "--mph" => hud.mph = true,
@@ -929,13 +900,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         volumes,
         codriver,
         default_bank,
-        codriver_mod: codriver_mod.map(|plugin| CodriverMod {
-            plugin,
-            voice: codriver_voice,
-            style: codriver_style,
-            ranges: codriver_ranges,
-            notes: pacenotes,
-        }),
+        codriver_mod: choice.named(),
         frames,
         profile,
         perf_log,

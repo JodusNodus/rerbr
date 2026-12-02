@@ -324,13 +324,11 @@ fn start_sound(
             let sky = rbr_render::sound::Sky { rain, precipitation: amount, ..Default::default() };
             let mut player =
                 rbr_render::sound::start(data, car, args.volume, sky, args.codriver, args.volumes, offline);
-            if let (Some(player), Some(m), Some(stage), Some(live)) =
+            if let (Some(player), Some(choice), Some(stage), Some(live)) =
                 (&mut player, &args.codriver_mod, &args.stage, &args.live)
             {
-                if let Some(choice) = m.choice() {
-                    // The distance the standalone's markers call at (the launcher's setting).
-                    rbr_render::sound::use_codriver(player, data, stage, &choice, args::callout_time(live));
-                }
+                // The distance the standalone's markers call at (the launcher's setting).
+                rbr_render::sound::use_codriver(player, data, stage, choice, args::callout_time(live));
             }
             if let (Some(player), Some(car)) = (&mut player, default_bank) {
                 player.use_fmod(car);
