@@ -54,8 +54,6 @@ impl Calls {
 pub struct Settings {
     /// The voice, `sounds` (a path under `sounds/`, `\` or `/`).
     pub voice: Option<String>,
-    /// `muteReplayPacenotes`.
-    pub mute_replay: bool,
     /// The editor's language, `language` (a folder under `language/`).
     pub language: Option<String>,
 }
@@ -71,7 +69,6 @@ pub fn settings(dir: &Path) -> Settings {
     let get = |key: &str| sections.iter().find_map(|s| s.get(key)).map(|v| v.trim().to_owned());
     Settings {
         voice: get("sounds").filter(|v| !v.is_empty()),
-        mute_replay: get("muteReplayPacenotes").is_some_and(|v| v == "1"),
         language: get("language").filter(|v| !v.is_empty()),
     }
 }

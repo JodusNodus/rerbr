@@ -29,11 +29,12 @@ pub const STICKY: u32 = 0x100;
 
 /// The plugin's own call ids (`PaceNoteIds::insertLegacy`).
 pub mod id {
-    pub const DISTANCE_CALL: u32 = 13;
-    pub const START: u32 = 21;
-    pub const FINISH: u32 = 22;
-    pub const SPLIT: u32 = 23;
-    pub const END_OF_TRACK: u32 = 24;
+    use crate::markers;
+    pub const DISTANCE_CALL: u32 = markers::TAG_DISTANCE;
+    pub const START: u32 = markers::TAG_START;
+    pub const FINISH: u32 = markers::TAG_FINISH;
+    pub const SPLIT: u32 = markers::TAG_SPLIT;
+    pub const END_OF_TRACK: u32 = markers::TAG_END;
     pub const CALLOUT_ADJUST: u32 = 0xfea;
     pub const EMPTY_CALL: u32 = 0xfeb;
     pub const PLACEHOLDER: u32 = 0xfec;
@@ -79,17 +80,21 @@ pub const NAMED: [(&str, u32); 19] = [
     ("STANDARD_CALL", id::STANDARD_CALL),
 ];
 
+/// `flag` bits of the 1.02 modifiers the converters set ([`MODIFIERS`]).
+pub const FLAG_TIGHTENS: u32 = 0x4;
+pub const FLAG_LONG: u32 = 0x400;
+
 /// The 1.02 modifier bits of `flag` and the call each says (`CPaceNoteHandler`'s flag map in the plugin: 0x10, 0x800
 /// and 0x1000 name none). The first set bit in this order is said.
 pub const MODIFIERS: [(u32, &str); 11] = [
     (0x1, "NARROWS"),
     (0x2, "WIDEOUT"),
-    (0x4, "TIGHTENS"),
+    (FLAG_TIGHTENS, "TIGHTENS"),
     (0x10, ""),
     (0x20, "DONTCUT"),
     (0x40, "CUT"),
     (0x80, "TIGHTENSBAD"),
-    (0x400, "LONG"),
+    (FLAG_LONG, "LONG"),
     (0x800, ""),
     (0x1000, ""),
     (0x2000, "MAYBE"),
@@ -146,12 +151,14 @@ impl From<crate::markers::MarkerKey> for Note {
     }
 }
 
-/// Parses a note file. Notes come back sorted by distance (the game sorts its list).
-pub fn parse(text: &str) -> Result<Vec<Note>, String> {
-    let sections = ini::parse(text).map_err(|e| e.to_string())?;
-    let count = sections
-        .iter()
-        .find(|s| s.name.eq_ignore_ascii_case("PACENOTES"))
+/// A note's three words as the file holds them: `type`, `flag`, `distance` (not narrowed to `f32`).
+pub type Raw = (u32, u32, f64);
+
+/// The first `count` `[P<k>]` notes of a parsed note file, in file order (surplus `[P<k>]` sections past `count`, as in
+/// some BTB stages' folders, are not notes). Section names match ignoring case.
+pub fn raw(sections: &[ini::Section]) -> Result<Vec<Raw>, String> {
+    let find = |name: &str| sections.iter().find(|s| s.name.eq_ignore_ascii_case(name));
+    let count = find("PACENOTES")
         .and_then(|s| s.get("count"))
         .ok_or("no [PACENOTES] count")?
         .parse::<usize>()
@@ -161,7 +168,7 @@ pub fn parse(text: &str) -> Result<Vec<Note>, String> {
     let mut notes = Vec::new();
     for k in 0..count {
         let name = format!("P{k}");
-        let section = sections.iter().find(|s| s.name == name).ok_or_else(|| format!("no [{name}]"))?;
+        let section = find(&name).ok_or_else(|| format!("no [{name}]"))?;
         let word = |key: &str| -> Result<u32, String> {
             let v = section.get(key).ok_or_else(|| format!("[{name}] has no {key}"))?;
             v.parse::<i64>().map(|n| n as u32).map_err(|e| format!("[{name}] {key}: {e}"))
@@ -171,10 +178,29 @@ pub fn parse(text: &str) -> Result<Vec<Note>, String> {
             .ok_or_else(|| format!("[{name}] has no distance"))?
             .parse::<f64>()
             .map_err(|e| format!("[{name}] distance: {e}"))?;
-        notes.push(Note { kind: word("type")?, flags: word("flag")?, distance: distance as f32 });
+        notes.push((word("type")?, word("flag")?, distance));
     }
+    Ok(notes)
+}
+
+/// Parses a note file. Notes come back sorted by distance (the game sorts its list).
+pub fn parse(text: &str) -> Result<Vec<Note>, String> {
+    let mut notes: Vec<Note> = raw(&ini::parse(text).map_err(|e| e.to_string())?)?
+        .into_iter()
+        .map(|(kind, flags, distance)| Note { kind, flags, distance: distance as f32 })
+        .collect();
     notes.sort_by(|a, b| a.distance.total_cmp(&b.distance));
     Ok(notes)
+}
+
+/// A note file of `notes` in the order given (the order is the `.dls` key order), distances to four decimals.
+pub fn write(notes: &[Raw]) -> String {
+    use std::fmt::Write as _;
+    let mut ini = format!("[PACENOTES]\ncount={}\n", notes.len());
+    for (i, (tag, flag, distance)) in notes.iter().enumerate() {
+        let _ = writeln!(ini, "\n[P{i}]\ntype={tag}\nflag={flag}\ndistance={distance:.4}");
+    }
+    ini
 }
 
 /// Reads and parses a note file.
@@ -280,6 +306,17 @@ mod tests {
         assert!(notes[1].sticky());
         // OVERCREST (16) standing in for OVERCREST_NOLINK (2269).
         assert_eq!(notes[2].kind, 16);
+    }
+
+    #[test]
+    fn raw_keeps_file_order_and_stops_at_count() {
+        // BTB folders (`Kuri Bush 1`) hold more `[P<i>]` sections than `count`: the surplus are not notes.
+        let text = "[PACENOTES]\ncount=2\n[P0]\ntype=22\ndistance=9.5\nflag=0\n[p1]\ntype=21\ndistance=1\nflag=4\n\
+                    [P2]\ntype=13\ndistance=2\nflag=0\n";
+        let notes = raw(&ini::parse(text).unwrap()).unwrap();
+        assert_eq!(notes, [(22, 0, 9.5), (21, 4, 1.0)]);
+        assert_eq!(parse(text).unwrap().iter().map(|n| n.kind).collect::<Vec<_>>(), [21, 22]);
+        assert_eq!(raw(&ini::parse(&write(&notes)).unwrap()).unwrap(), notes);
     }
 
     #[test]
