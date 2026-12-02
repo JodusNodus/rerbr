@@ -404,8 +404,14 @@ dome, not a missing-texture gap).
 
 `atmosphere.rs` takes the weather row's words (`viewer --sky`, the launcher's and the championship's row; without one
 the stage's season row by the weather word, `row_name`) and gives them our values (`Atmosphere::of_words`, phase 6e,
-2026-12-02): per preset the linear fog, `UseFog`, cloud haze and backdrop range, per cloud word the car's shadow and the
-cloud face, the medians of the 387 retail sections (nearly uniform per word; ambient and diffuse 0.5 in 380). No
+2026-12-02): per preset a visibility (meteorological optical range, `Atmosphere::visibility`, which the height fog sees
+at its base and the linear fog ends at), per cloud word the cover in oktas/8 and the cloud face. Real-world values
+(2026-12-02, branch `render/real-weather`, sources in `atmosphere::Look`): light fog 700 m, thick fog 100 m (visibility
+code), light rain 7 km, heavy rain 2 km (Koschmieder over rain extinction at FMH-1 rates), light snow 1.5 km, heavy snow
+300 m (FMH-1), `nosnow` 10 km; `lightcloud` 0.75 (broken, 6 oktas); the sky's diffuse under cover and the car's sun
+shadow from Kasten and Czeplak (`cloud_diffuse` in `skylight.wgsl`, `Atmosphere::sun_shadow`); wet ground albedo 0.65 of
+dry while rain falls. The fog colours stay the retail medians (lighting off only). Before them the medians of the 387
+retail sections (images `/tmp/real-weather/`). No
 `TrackSettings.ini` is read (the embedded table is gone); the sun is the bake fit's moved by the clock; below r 0.35 the
 author's stated sun (`Atmosphere::stated_sun`): a BTB scene's, an RSF section's `SunDir`, or a retail stage's
 `SunDir` read from the install's `Maps/TrackSettings.ini` (`with_retail_sun`; the RBR source's content, its only key
