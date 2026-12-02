@@ -112,6 +112,22 @@ pub struct Tyres {
 }
 
 impl Tyres {
+    /// No handlers and no splash pools: the built-in particles throw the wheel spray instead, so this is never fed.
+    /// Its waves stay empty, and [`super::Particles::waves`] draws nothing without a wave layer.
+    pub fn empty() -> Tyres {
+        Tyres {
+            handlers: Vec::new(),
+            by_surface: HashMap::new(),
+            aliases: HashMap::new(),
+            fake_smoke: Vec::new(),
+            splash: [None, None],
+            water: [0.0; 4],
+            waves: Waves::new(0x5eed_0005),
+            state: Vec::new(),
+            rng: Rng::new(0x5eed_0005),
+        }
+    }
+
     pub fn new(file: &ParticleFile, sim: &Simulation, seed: u32) -> Tyres {
         let mut handlers = Vec::new();
         let mut by_surface: HashMap<u32, Vec<usize>> = HashMap::new();

@@ -30,6 +30,11 @@ pub struct Damping {
 }
 
 impl Damping {
+    /// No handlers: the built-in particles have no damping emitters, so bush strikes throw nothing.
+    pub fn empty() -> Damping {
+        Damping { handlers: Vec::new(), aliases: Vec::new() }
+    }
+
     pub fn new(file: &ParticleFile, sim: &Simulation) -> Damping {
         let handlers = file
             .damping

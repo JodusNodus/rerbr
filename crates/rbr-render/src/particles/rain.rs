@@ -25,7 +25,7 @@
 use glam::Vec3;
 use rbr_formats::pss::ParticleFile;
 
-use super::sim::{Particle, Rng, Simulation};
+use super::sim::{EmitterDef, Particle, Rng, Simulation};
 use super::Precipitation;
 
 /// One `CEmitterRain::Init`'s arguments.
@@ -92,6 +92,47 @@ impl Rain {
             .filter_map(|&kind| {
                 let pool = sim.add_class(file, kind.class, kind.count)?;
                 sim.pools[pool].def.look.life = 1.0;
+                let shown = if weather.snow { kind.count } else { (amount * kind.count as f32 * 0.01) as usize };
+                let positions =
+                    (0..kind.count).map(|_| std::array::from_fn(|_| (rng.unit() * 65535.0) as i32 as i16)).collect();
+                let velocities = (0..kind.count)
+                    .map(|_| {
+                        let x = (rng.unit() - 0.5) * kind.jitter;
+                        let y = (rng.unit() - 0.5) * kind.jitter;
+                        wind * kind.wind + Vec3::new(x, y, -kind.fall)
+                    })
+                    .collect();
+                Some(Emitter { pool, kind, shown, positions, velocities, last: None })
+            })
+            .collect();
+        Rain { emitters }
+    }
+
+    /// The instances of [`Rain::new`]'s shape for `weather` (same counts, falls, jitters, boxes and seed stream),
+    /// with our own looks ([`super::builtin::rain_look`]): streaks for rain, soft flakes for snow. The pools are added
+    /// straight to `sim`, since there is no file whose classes [`Simulation::add_class`] could take.
+    pub fn builtin(sim: &mut Simulation, weather: Precipitation, wind: Vec3, seed: u32) -> Rain {
+        let amount = weather.intensity * 100.0;
+        let kinds: &[Kind] = if weather.snow { &SNOW } else { &RAIN };
+        let mut rng = Rng::new(seed);
+        let emitters = kinds
+            .iter()
+            .filter(|k| k.class != SNOW[1].class || amount > SNOW2_AMOUNT)
+            .filter_map(|&kind| {
+                let look = super::builtin::rain_look(weather.snow);
+                let pool = sim.add_pool(EmitterDef {
+                    name: kind.class.to_owned(),
+                    max: kind.count,
+                    emit_rate: 0.0,
+                    shape: rbr_formats::pss::Shape::Point,
+                    force_variance: 0.0,
+                    look,
+                    acceleration: Vec3::ZERO,
+                    friction: 0.0,
+                    wind: 0.0,
+                    lands: false,
+                    water: false,
+                });
                 let shown = if weather.snow { kind.count } else { (amount * kind.count as f32 * 0.01) as usize };
                 let positions =
                     (0..kind.count).map(|_| std::array::from_fn(|_| (rng.unit() * 65535.0) as i32 as i16)).collect();

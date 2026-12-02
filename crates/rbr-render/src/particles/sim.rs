@@ -271,6 +271,12 @@ const DRAG_SCALE: f32 = 0.01;
 const FLOOR_MARGIN: f32 = 0.05;
 
 impl Simulation {
+    /// No pools, with the generator at `seed`: the built-in particles' [`super::builtin`] adds its own pools.
+    /// The air friction matches the crate's test fixture (10.0); the built-in pools carry their own friction.
+    pub fn empty(seed: u32) -> Simulation {
+        Simulation { pools: Vec::new(), air_friction: 10.0, wind: Vec3::ZERO, rng: Rng::new(seed) }
+    }
+
     /// Pools for every emitter of `file` whose names resolve, empty, with the generator at `seed`.
     pub fn new(file: &ParticleFile, seed: u32) -> Simulation {
         let pools = file
