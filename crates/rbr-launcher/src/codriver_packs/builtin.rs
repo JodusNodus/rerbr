@@ -60,4 +60,48 @@ mod tests {
         assert_eq!(super::super::voice_packs(&home).iter().filter(|p| p.name == BUILTIN_PACK).count(), 1);
         std::fs::remove_dir_all(&home).unwrap();
     }
+
+    /// The pack's styles list as the launcher's scan sees them: the default and four more, each calling the corners
+    /// its own way (the Calls, Said as and Grades the page offers), the default style first to play.
+    #[test]
+    fn the_styles_list_with_their_calls() {
+        use super::super::choices::{choices, Kind, Source};
+        let home = crate::test_dir("builtin-styles");
+        std::fs::create_dir_all(&home).unwrap();
+        install(&home).unwrap();
+        let pack = super::super::voice_packs(&home).into_iter().find(|p| p.name == BUILTIN_PACK).unwrap();
+        assert_eq!(pack.styles.len(), 5, "{:?}", pack.styles);
+        assert!(
+            super::super::call_sets_differ(&pack.dir, &pack.styles, &pack.ranges).0,
+            "the Corner numbers row shows"
+        );
+        let mods = crate::command::CodriverMods::from_dir(pack.dir.clone()).unwrap();
+        assert_eq!(mods.style_for("Rbr.ini").as_deref(), Some("Rbr.ini"));
+        assert_eq!(mods.style_for("Numeric.ini").as_deref(), Some("Rbr.ini"), "an unknown style plays the default");
+        let ladder = |style: &str| {
+            let source =
+                Source { pack: Some(BUILTIN_PACK), dir: &pack.dir, voices: &pack.voices, style, ranges: "Rbr.ini" };
+            let found = choices(&[source]);
+            assert_eq!(found.len(), 1, "{style}");
+            assert!(found[0].complete(), "{style}");
+            found[0].ladder.clone().unwrap()
+        };
+        let default = ladder("Rbr.ini");
+        assert_eq!(
+            (default.text().as_str(), default.said.as_str()),
+            ("Hairpin, One, Two, Three, Four, Five, Six, Flat", "Six left")
+        );
+        assert_eq!(default.kind(), Kind::Numbers);
+        let swapped = ladder("Numeric-Swapped.ini");
+        assert!(swapped.same_grades(&default) && swapped.direction_first(), "{swapped:?}");
+        let descending = ladder("Numeric-Descending.ini");
+        assert_eq!(descending.text(), "Hairpin, Six, Five, Four, Three, Two, One, Flat");
+        assert!(!descending.direction_first());
+        let both = ladder("Numeric-Descending-Swapped.ini");
+        assert!(both.same_grades(&descending) && both.direction_first());
+        let words = ladder("Descriptive.ini");
+        assert_eq!(words.text(), "Hairpin, Bad, Square, K, Medium, Fast, Easy, Flat");
+        assert_eq!(words.kind(), Kind::Words);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 }

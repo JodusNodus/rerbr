@@ -167,6 +167,13 @@ impl CodriverMods {
             .to_owned()
     }
 
+    /// The style that plays when `wanted` is set: it (any case) when the plugin has it, else the default style
+    /// (a pack with several styles starts on its default, whatever sorts first), else the first.
+    pub fn style_for(&self, wanted: &str) -> Option<String> {
+        let named = |name: &str| self.styles.iter().find(|s| s.eq_ignore_ascii_case(name));
+        named(wanted).or_else(|| named(rbr_sound::custom_codriver::DEFAULT_STYLE)).or(self.styles.first()).cloned()
+    }
+
     /// The plugin of the game folder `root`, or `None` without one.
     pub fn scan(root: &str) -> Option<Self> {
         let dir = codriver::plugin_dir(Path::new(root.trim()))?;

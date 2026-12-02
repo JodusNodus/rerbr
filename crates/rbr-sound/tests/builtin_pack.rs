@@ -72,7 +72,61 @@ fn builtin_pack_loads_with_ladder_and_distances() {
     }
 }
 
-/// Every id the Pacenote plugin's English styles define has a call in the pack (`calls.tsv` leaves out these).
+/// The call styles the pack carries: the default and one for each convention (`build_pack.py`'s `STYLES`), each
+/// the same ids as the default with every take a file of the voice, and its own texts for the corners.
+#[test]
+fn builtin_pack_styles_each_cover_the_default_ids() {
+    let dir = pack_dir();
+    let styles = rbr_formats::pacenote::codriver::styles(&dir);
+    assert_eq!(
+        styles,
+        [
+            "Descriptive.ini",
+            "Numeric-Descending-Swapped.ini",
+            "Numeric-Descending.ini",
+            "Numeric-Swapped.ini",
+            "Rbr.ini"
+        ]
+    );
+    let strings = rbr_formats::pacenote::codriver::strings(&dir);
+    let default = rbr_formats::pacenote::codriver::load(&dir, "Rbr.ini", "Rbr.ini").unwrap();
+    let voice = dir.join("sounds").join(VOICE);
+    let said = |calls: &rbr_formats::pacenote::codriver::Calls| -> Vec<String> {
+        rbr_sound::preview::LADDER.iter().map(|id| strings[&calls.notes[id].name.to_uppercase()].clone()).collect()
+    };
+    let mut ladders = BTreeSet::new();
+    for style in &styles {
+        let calls = rbr_formats::pacenote::codriver::load(&dir, style, "Rbr.ini").unwrap();
+        let ids: BTreeSet<_> = calls.notes.keys().collect();
+        assert_eq!(ids, default.notes.keys().collect::<BTreeSet<_>>(), "{style}: another set of ids");
+        assert_eq!(
+            calls.named.keys().collect::<BTreeSet<_>>(),
+            default.named.keys().collect::<BTreeSet<_>>(),
+            "{style}"
+        );
+        for call in calls.notes.values().chain(calls.named.values()).chain(calls.ranges.values()) {
+            assert!(!call.sounds.is_empty(), "{style}: {} has no take", call.name);
+            for file in &call.sounds {
+                assert!(voice.join(file).is_file(), "{style}: {}: no {file}", call.name);
+            }
+        }
+        for call in calls.notes.values().chain(calls.named.values()) {
+            assert!(strings.contains_key(&call.name.to_uppercase()), "{style}: {} has no text", call.name);
+        }
+        ladders.insert(said(&calls));
+    }
+    assert_eq!(ladders.len(), styles.len(), "each style says its corners its own way: {ladders:?}");
+    let default_said = said(&default);
+    assert_eq!(default_said[1], "One left");
+    let words = said(&rbr_formats::pacenote::codriver::load(&dir, "Descriptive.ini", "Rbr.ini").unwrap());
+    assert_eq!(
+        words,
+        ["Hairpin left", "Bad left", "Square left", "K left", "Medium left", "Fast left", "Easy left", "Flat left"]
+    );
+}
+
+/// Every id the Pacenote plugin's English styles define has a call in every style of the pack (`calls.tsv` leaves out
+/// these).
 #[test]
 fn builtin_pack_covers_every_plugin_id() {
     let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
@@ -80,7 +134,10 @@ fn builtin_pack_covers_every_plugin_id() {
         return;
     };
     let plugin = rsf.join("Plugins/Pacenote");
-    let ours = rbr_formats::pacenote::codriver::load(&pack_dir(), "Rbr.ini", "Rbr.ini").unwrap();
+    let ours: Vec<_> = rbr_formats::pacenote::codriver::styles(&pack_dir())
+        .iter()
+        .map(|style| (style.clone(), rbr_formats::pacenote::codriver::load(&pack_dir(), style, "Rbr.ini").unwrap()))
+        .collect();
     let left_out = ["LINE_CHANGE", "NIU_HAE", "NIU_HANG"];
     let mut styles: Vec<String> = std::fs::read_dir(plugin.join("config/pacenotes"))
         .unwrap()
@@ -95,8 +152,10 @@ fn builtin_pack_covers_every_plugin_id() {
         for (id, call) in &theirs.notes {
             // The distance call and the settings ids are never spoken as themselves.
             let spoken = *id != rbr_formats::pacenote::notes::id::DISTANCE_CALL && *id < 0xfea;
-            if spoken && !ours.notes.contains_key(id) && !left_out.contains(&call.name.as_str()) {
-                missing.insert((*id, call.name.clone()));
+            for (ours, calls) in &ours {
+                if spoken && !calls.notes.contains_key(id) && !left_out.contains(&call.name.as_str()) {
+                    missing.insert((ours.clone(), *id, call.name.clone()));
+                }
             }
         }
     }

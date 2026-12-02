@@ -8,7 +8,15 @@ with (an octave drop) faded down (WORLD's F0, pyworld). With --check each clip i
 small.en) and a slower take (1.35, 1.25) replaces one that does not say its phrase; the ones no take fixes are
 listed. Then the radio
 chain (pitch +7 %, 4:1 compression, 300 Hz-3.4 kHz band) and a level of -16 dBFS RMS, peaks under -1 dBFS;
-mono Vorbis OGG. The pack's ini files are written from the same table. The TTS model and tools are dev tools:
+mono Vorbis OGG. The pack's ini files are written from the same table. A clip already in --out is kept (Kokoro is
+deterministic, and a re-render can pick another take for a few clips), so a new style renders only its new phrases;
+--fresh renders everything again.
+
+Call styles: calls.tsv holds the default style's phrases (Rbr.ini). The calls that name a corner grade (corners, their
+plus and minus, "tightens to", "to", the scale grades; `GRADE`) are restyled for the others: the grade words and
+the direction's place, each style its own call names (`<tag>_<name>`, so its texts in strings.ini stay its own), its
+own `config/pacenotes/<style>.ini` and `packages/<style>.ini`; everything else is shared. The style files carry the
+Pacenote plugin's names, which the launcher labels. The TTS model and tools are dev tools:
 never shipped or linked; only the rendered clips are.
 
 Setup (throwaway venv, never inside the repo):
@@ -35,7 +43,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 VOICE, VOICE_DIR, SPEEDS = "bm_daniel", "kokoro-daniel", (1.45, 1.35, 1.25)
 # Whisper's context for the check: the pace-note words it otherwise hears as names ("Titans" for "tightens").
-PROMPT = "Rally pace notes: hairpin, flat, tightens, opens, crest, jump, care, caution, keep left, don't cut."
+PROMPT = "Rally pace notes: hairpin, flat, tightens, opens, crest, jump, care, caution, keep left, don't cut, bad, square, kay."
 CHAIN = (
     "rubberband=pitch=1.07,acompressor=threshold=-20dB:ratio=4:attack=2:release=60:makeup=4,"
     "highpass=f=300,lowpass=f=3400"
@@ -51,6 +59,30 @@ EXTRAS = [
     "The battery's flat", "Steering's broken", "Engine problem", "We've lost the brakes", "Water temperature's high",
     "Suspension's broken", "We've got a fire", "Gearbox is broken",
 ]
+# The grade words of the default (ascending, one tightest) phrases, and what each style says in their place. The
+# words style is the one Janne Laahanen's Descriptive installs say (Hairpin, Bad, Square, K, Medium, Fast, Easy, Flat).
+ASCENDING = {}
+DESCENDING = {
+    "one": "six", "two": "five", "three": "four", "four": "three", "five": "two", "six": "one",
+    "three plus": "four plus", "two plus": "five plus",
+}
+WORDS = {
+    "one": "bad", "two": "square", "three": "k", "four": "medium", "five": "fast", "six": "easy",
+    "three plus": "k plus", "two plus": "square plus",
+}
+# File name -> (call name tag, grade words, direction first). Rbr.ini is the default and keeps its names.
+STYLES = {
+    "Rbr.ini": ("", ASCENDING, False),
+    "Numeric-Swapped.ini": ("NS", ASCENDING, True),
+    "Numeric-Descending.ini": ("ND", DESCENDING, False),
+    "Numeric-Descending-Swapped.ini": ("NDS", DESCENDING, True),
+    "Descriptive.ini": ("DE", WORDS, False),
+}
+# A call that says a corner grade: optional "Tightens to"/"To", the grade, optional direction.
+GRADE = re.compile(
+    r"^(?:(Tightens to|To) )?(Hairpin|Flat minus|Flat|(?:Three|Two) plus|One|Two|Three|Four|Five|Six)(?: (left|right))?$",
+    re.I,
+)
 ONES = "zero one two three four five six seven eight nine".split()
 TENS = "_ ten twenty thirty forty fifty sixty seventy eighty ninety".split()
 
@@ -79,6 +111,23 @@ def read_calls(path):
         name, ident, link, phrase = line.split("\t")
         calls.append((name, ident, link, phrase))
     return calls
+
+
+def restyle(name, phrase, tag, words, first):
+    """The call `name` saying `phrase` in the default style, as another style says it: (name, phrase). None when it
+    names no grade (every style shares it) or is the "flat out" call, which is no grade."""
+    match = GRADE.match(phrase)
+    if not match or name == "FLATOUT":
+        return None
+    prefix, grade, side = match.groups()
+    grade = words.get(grade.lower(), grade.lower())
+    if prefix:
+        text = f"{prefix} {grade}"
+    elif side:
+        text = f"{side.capitalize()} {grade}" if first else f"{grade.capitalize()} {side.lower()}"
+    else:
+        text = grade.capitalize()
+    return (f"{tag}_{name}" if tag else name), text
 
 
 def defry(x, sr):
@@ -174,7 +223,8 @@ def pacenote(name, ident, link, clip):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--models", required=True, type=Path, help="folder with kokoro-v1.0.onnx, voices-v1.0.bin")
-    parser.add_argument("--out", required=True, type=Path, help="the pack's folder (replaced)")
+    parser.add_argument("--out", required=True, type=Path, help="the pack's folder (config and texts replaced, clips kept)")
+    parser.add_argument("--fresh", action="store_true", help="render every clip again (default: keep the ones in --out)")
     parser.add_argument("--check", action="store_true", help="transcribe each clip; retry slower takes")
     args = parser.parse_args()
     warnings.filterwarnings("ignore")
@@ -182,18 +232,32 @@ def main():
 
     kokoro = Kokoro(str(args.models / "kokoro-v1.0.onnx"), str(args.models / "voices-v1.0.bin"))
     calls = read_calls(HERE / "calls.tsv")
-    phrases = {phrase: None for *_, phrase in calls} | {p: None for p in EXTRAS} | {spoken(m): m for m in RANGES}
+    shared = [c for c in calls if restyle(c[0], c[3], "", {}, False) is None]
+    styled = {}  # style file -> its grade calls
+    for file, (tag, words, first) in STYLES.items():
+        styled[file] = [
+            (name, ident, link, phrase)
+            for n, ident, link, base in calls
+            if (hit := restyle(n, base, tag, words, first))
+            for name, phrase in [hit]
+        ]
+    every = shared + [c for rows in styled.values() for c in rows]
+    phrases = {phrase: None for *_, phrase in every} | {p: None for p in EXTRAS} | {spoken(m): m for m in RANGES}
     checker = Checker() if args.check else None
-    if args.out.exists():
-        shutil.rmtree(args.out)
     sounds = args.out / "sounds" / VOICE_DIR
-    sounds.mkdir(parents=True)
+    for part in ("config", "language"):
+        shutil.rmtree(args.out / part, ignore_errors=True)
+    if args.fresh:
+        shutil.rmtree(sounds, ignore_errors=True)
+    sounds.mkdir(parents=True, exist_ok=True)
     unheard = []
-    for k, (phrase, metres) in enumerate(sorted(phrases.items())):
+    todo = [(p, m) for p, m in sorted(phrases.items()) if not (sounds / f"{slug(p)}.ogg").exists()]
+    for k, (phrase, metres) in enumerate(todo):
         heard = render(kokoro, checker, phrase, metres, sounds / f"{slug(phrase)}.ogg")
         if heard is not None:
             unheard.append(f"{phrase} (heard: {heard})")
-        print(f"{k + 1}/{len(phrases)} {phrase}" + (f"  UNHEARD: {heard}" if heard is not None else ""), file=sys.stderr)
+        print(f"{k + 1}/{len(todo)} {phrase}" + (f"  UNHEARD: {heard}" if heard is not None else ""), file=sys.stderr)
+    print(f"{len(todo)} clips rendered, {len(phrases) - len(todo)} kept", file=sys.stderr)
     if unheard:
         print(f"{len(unheard)} clips no take says as written:\n  " + "\n  ".join(unheard), file=sys.stderr)
 
@@ -209,9 +273,14 @@ def main():
     )
     styles = args.out / "config" / "pacenotes"
     (styles / "packages").mkdir(parents=True)
-    (styles / "Rbr.ini").write_text(header + "\n[PACKAGE::CALLS]\nfile=packages/calls.ini\n")
-    body = "\n\n".join(pacenote(n, i, l, f"{slug(p)}.ogg") for n, i, l, p in calls)
+    body = "\n\n".join(pacenote(n, i, l, f"{slug(p)}.ogg") for n, i, l, p in shared)
     (styles / "packages" / "calls.ini").write_text(header + "\n" + body + "\n")
+    for file, rows in styled.items():
+        body = "\n\n".join(pacenote(n, i, l, f"{slug(p)}.ogg") for n, i, l, p in rows)
+        (styles / "packages" / file).write_text(header + "\n" + body + "\n")
+        (styles / file).write_text(
+            header + f"\n[PACKAGE::CALLS]\nfile=packages/calls.ini\n\n[PACKAGE::GRADES]\nfile=packages/{file}\n"
+        )
     ranges = args.out / "config" / "ranges"
     (ranges / "packages").mkdir(parents=True)
     (ranges / "Rbr.ini").write_text(header + "\n[PACKAGE::RANGES]\nfile=packages/ranges.ini\n")
@@ -219,7 +288,7 @@ def main():
     (ranges / "packages" / "ranges.ini").write_text(header + "\n" + body + "\n")
     strings = args.out / "language" / "english" / "calls"
     strings.mkdir(parents=True)
-    body = "\n".join(f"{n}={p}" for n, _, _, p in calls)
+    body = "\n".join(f"{n}={p}" for n, _, _, p in every)
     (strings / "strings.ini").write_text(header + "\n[STRINGS]\n" + body + "\n")
 
 
