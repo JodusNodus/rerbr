@@ -1,6 +1,6 @@
 //! The Drive page: the quick race's car and stage, conditions, race options, the previews and Start.
 
-use egui::{Align, Color32, ComboBox, CornerRadius, Frame, Key, Layout, Margin, Rect, RichText, Sense, Stroke, Ui};
+use egui::{Align, Color32, ComboBox, CornerRadius, Frame, Key, Layout, Margin, RichText, Sense, Stroke, Ui};
 use rbr_gameplay::race_options::{DamageLevel, Skill};
 use rbr_gameplay::weather::{self, Preset, Weather};
 use rbr_render::glass::model::Switch;
@@ -12,6 +12,7 @@ use crate::catalog::{self, TyreChoice};
 use crate::ghosts::{self, GhostChoice};
 use crate::kit::{self, Rows};
 use crate::pages::{combo, Choice, Issue, Page};
+use crate::responsive;
 use crate::settings::{Clouds, Fog, Rain, CLOUDS, FOGS, RAINS, SEQUENTIAL};
 use crate::stage_browser::{self, Action, StageRow};
 use crate::theme::{self, ERROR, LINE, PANEL, TEXT, TEXT_2, TEXT_3, TEXT_LABEL, WARN};
@@ -19,9 +20,12 @@ use crate::time_of_day::{self, StartTime};
 use crate::Form;
 
 /// The gap between a page's columns.
-const GAP: f32 = 24.0;
 /// A dropdown's width in a row of a column.
 pub(crate) const DROPDOWN: f32 = 170.0;
+
+/// The Sky look's dropdown: its names are short, so it is narrower than [`DROPDOWN`], leaving room for
+/// Adjust… beside it.
+const SKY_DROPDOWN: f32 = 120.0;
 
 /// The Weather combo's choice: a game preset, or one season row of the map (its section).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,27 +109,6 @@ pub(crate) fn labelled<R>(rows: &mut Rows, label: &str, tip: &str, control: impl
         ui.label(RichText::new(label).color(TEXT_LABEL)).on_hover_text(tip);
         ui.with_layout(Layout::right_to_left(Align::Center), control).inner
     })
-}
-
-/// `rect` split into `n` columns side by side.
-pub(crate) fn split_columns(rect: Rect, n: usize) -> Vec<Rect> {
-    // Whole points, so the columns come out equally wide on screen and their cards' pictures equally tall.
-    let width = ((rect.width() - GAP * (n - 1) as f32) / n as f32).floor();
-    (0..n)
-        .map(|k| {
-            let left = (rect.left() + k as f32 * (width + GAP)).round();
-            Rect::from_min_max(egui::pos2(left, rect.top()), egui::pos2(left + width, rect.bottom()))
-        })
-        .collect()
-}
-
-/// A column of `rect`, scrolling on its own when it overflows.
-pub(crate) fn column(ui: &mut Ui, rect: Rect, id: &str, content: impl FnOnce(&mut Ui)) {
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
-    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(&mut child, |ui| {
-        ui.spacing_mut().item_spacing.y = 10.0;
-        content(ui)
-    });
 }
 
 /// The text under a card's picture.
@@ -279,14 +262,13 @@ impl Form {
             self.start();
         }
         kit::body(ui, |ui| {
-            let rects = split_columns(ui.available_rect_before_wrap(), 3);
-            column(ui, rects[0], "rally car", |ui| {
-                self.car_column(ui, Target::Drive);
-                self.car_rows(ui);
-            });
-            column(ui, rects[1], "rally stage", |ui| self.stage_column(ui));
-            column(ui, rects[2], "rally conditions", |ui| {
-                self.conditions_column(ui, "Stage's own", false);
+            responsive::flow(ui, "rally", responsive::COLUMN, 3, |ui, group| match group {
+                0 => {
+                    self.car_column(ui, Target::Drive);
+                    self.car_rows(ui);
+                }
+                1 => self.stage_column(ui),
+                _ => self.conditions_column(ui, "Stage's own", false),
             });
         });
     }
@@ -512,17 +494,17 @@ impl Form {
             let looks = self.look();
             labelled(rows, "Sky", &tip, |ui| {
                 let mut picked = None;
-                ComboBox::from_id_salt("sky look").width(DROPDOWN).selected_text(looks.unwrap_or("Own mix")).show_ui(
-                    ui,
-                    |ui| {
+                ComboBox::from_id_salt("sky look")
+                    .width(SKY_DROPDOWN)
+                    .selected_text(looks.unwrap_or("Own mix"))
+                    .show_ui(ui, |ui| {
                         for look in LOOKS {
                             let name = look.name(snowy);
                             if ui.selectable_label(looks == Some(name), name).clicked() {
                                 picked = Some(look);
                             }
                         }
-                    },
-                );
+                    });
                 ui.toggle_value(&mut self.weather_adjust, "Adjust…");
                 if let Some(look) = picked {
                     self.apply_look(look);

@@ -140,6 +140,7 @@ pub struct Settings {
     pub grass: Option<Grass>,
     pub windscreen: Option<bool>,
     pub motion_blur: Option<bool>,
+    pub volumetrics: Option<bool>,
     /// One of [`RENDER_SCALES`].
     pub render_scale: Option<u32>,
     /// The frame's anti-aliasing (`viewer --anti-aliasing`): `taa` or `off`, the latter only with a 100% render
@@ -508,6 +509,7 @@ impl Settings {
             grass: launcher.choice("grass"),
             windscreen: launcher.on_off("windscreen"),
             motion_blur: launcher.on_off("motion_blur"),
+            volumetrics: launcher.on_off("volumetrics"),
             render_scale: launcher.number("render_scale").filter(|v| RENDER_SCALES.contains(v)),
             anti_aliasing: launcher.parsed("anti_aliasing", AntiAliasing::parse),
             wet_roads: launcher.choice("wet_roads"),
@@ -673,6 +675,7 @@ impl Settings {
             ("grass", choice(self.grass)),
             ("windscreen", on_off_text(self.windscreen)),
             ("motion_blur", on_off_text(self.motion_blur)),
+            ("volumetrics", on_off_text(self.volumetrics)),
         ] {
             if let Some(v) = value {
                 out.push_str(&format!("{key} = {v}\n"));
@@ -772,6 +775,7 @@ mod tests {
             grass: Some(Grass::Dense),
             windscreen: Some(false),
             motion_blur: Some(true),
+            volumetrics: Some(true),
             render_scale: Some(75),
             anti_aliasing: Some(AntiAliasing::Off),
             wet_roads: Some(WetRoads::Low),
@@ -941,7 +945,8 @@ mod tests {
         assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
         assert!(
             text.contains(
-                "perf_log = on\nlighting = off\nparticles = off\ngrass = dense\nwindscreen = off\nmotion_blur = on\n"
+                "perf_log = on\nlighting = off\nparticles = off\ngrass = dense\nwindscreen = off\nmotion_blur = on\n\
+                 volumetrics = on\n"
             ),
             "{text}"
         );
@@ -1133,6 +1138,7 @@ mod tests {
                 "grass = dense\n",
                 "windscreen = off\n",
                 "motion_blur = on\n",
+                "volumetrics = on\n",
                 "\n",
                 "[controls]\n",
                 "h-shifter = normal\n",

@@ -167,6 +167,68 @@ impl TimesPage {
     }
 }
 
+/// The list of the shown bests with its header: full height with `max_height` none, else capped to it (the narrow
+/// page's top half). Returns the clicked row's key.
+fn times_list(
+    state: &mut TimesPage,
+    ui: &mut egui::Ui,
+    shown: &[Best],
+    per_car: bool,
+    empty: &str,
+    moved: Option<usize>,
+    max_height: Option<f32>,
+) -> Option<Key> {
+    if shown.is_empty() {
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.add_space(24.0);
+            ui.label(RichText::new(empty).color(TEXT_2));
+        });
+        return None;
+    }
+    if per_car {
+        let titles =
+            [("Car", false), ("Class", false), ("Road", false), ("Time", false), ("Runs", false), ("Age", false)];
+        browser::list_header(ui, "Stage", &CAR_COLUMNS, &titles);
+    } else {
+        let titles = [("Class", false), ("Road", false), ("Time", false), ("Car", false), ("Age", false)];
+        browser::list_header(ui, "Stage", &CLASS_COLUMNS, &titles);
+    }
+    let (offset, visible) = state.scroll;
+    let mut area = egui::ScrollArea::vertical().id_salt("times-list").auto_shrink([false, false]);
+    if let Some(height) = max_height {
+        area = area.max_height(height);
+    }
+    if let Some(to) = moved {
+        let top = to as f32 * browser::ROW;
+        let want = if top < offset {
+            top
+        } else if top + browser::ROW > offset + visible {
+            top + browser::ROW - visible
+        } else {
+            offset
+        };
+        area = area.vertical_scroll_offset(want);
+    }
+    let on_key = state.selected.clone();
+    let mut clicked = None;
+    let output = area.show_rows(ui, browser::ROW, shown.len(), |ui, range| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for best in &shown[range] {
+            let size = egui::vec2(ui.available_width(), browser::ROW);
+            let (line, response) = ui.allocate_exact_size(size, egui::Sense::CLICK);
+            let rect = line.shrink2(egui::vec2(12.0, 1.0));
+            let on = on_key.as_ref() == Some(&best.key);
+            draw_row(ui, rect, best, per_car, (on, response.hovered()));
+            if response.clicked() {
+                clicked = Some(best.key.clone());
+            }
+        }
+    });
+    state.scroll = (output.state.clamped_offset().y, output.inner_rect.height());
+    clicked
+}
+
 /// A row: the stage, then the columns right to left of `widths`.
 fn draw_row(ui: &egui::Ui, rect: egui::Rect, best: &Best, per_car: bool, (selected, hovered): (bool, bool)) {
     browser::paint_selection(ui, rect, selected, hovered);
@@ -290,98 +352,66 @@ impl Form {
         let selected = shown.iter().find(|b| Some(&b.key) == self.times.selected.as_ref());
         let ready = self.child.is_none() && self.readiness().is_none();
         let (mut watch, mut drive) = (None, None);
-        browser::inspector(
-            ui,
-            |ui| {
-                let Some(best) = selected else { return };
-                let history = query::runs_of(&runs, &physics, &best.key);
-                self.times_inspector(ui, best, &history, &physics);
-            },
-            |ui| {
-                let Some(best) = selected else { return };
-                let replay = home.join("replays").join(&best.run.replay);
-                let can_drive = self.drive_target(best.run).is_some();
-                let tip = if can_drive { "Enter" } else { "The car or the stage is not installed" };
-                if browser::drive_button(ui, "Drive again", can_drive, tip).clicked() || (keys.enter && can_drive) {
-                    drive = Some(best.run.clone());
-                }
-                if !best.run.replay.is_empty() && replay.exists() {
-                    ui.add_space(6.0);
-                    let width = ui.available_width();
-                    let button = egui::Button::new("Watch replay").min_size(egui::vec2(width, 30.0));
-                    if ui.add_enabled(ready, button).clicked() {
-                        watch = Some(replay);
-                    }
-                }
-            },
-        );
         let text = format!("{} shown", shown.len());
         // The same profile's runs on another version: where an empty view's times went.
         let earlier = runs.iter().filter(|r| r.physics.profile == physics.profile && r.physics != physics);
         let earlier = earlier
             .max_by_key(|r| r.recorded)
             .map(|r| (r.physics.label(), runs.iter().filter(|o| o.physics == r.physics).count()));
-        let mut clicked = None;
-        browser::hint_bar(ui, &text, &[("↑↓", "Move"), ("↵", "Drive again")], |ui| {
-            if shown.is_empty() {
-                ui.add_space(10.0);
-                let empty = if building {
-                    "Reading your saved drives…".to_owned()
-                } else {
-                    let none = format!("No times under {} yet", physics.label());
-                    match &earlier {
-                        Some((label, count)) => format!("{none}.\n{count} earlier runs are under {label}."),
-                        None => none,
-                    }
-                };
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    ui.label(RichText::new(empty).color(TEXT_2));
-                });
-                return;
+        let empty = if building {
+            "Reading your saved drives…".to_owned()
+        } else {
+            let none = format!("No times under {} yet", physics.label());
+            match &earlier {
+                Some((label, count)) => format!("{none}.\n{count} earlier runs are under {label}."),
+                None => none,
             }
-            if per_car {
-                let titles = [
-                    ("Car", false),
-                    ("Class", false),
-                    ("Road", false),
-                    ("Time", false),
-                    ("Runs", false),
-                    ("Age", false),
-                ];
-                browser::list_header(ui, "Stage", &CAR_COLUMNS, &titles);
-            } else {
-                let titles = [("Class", false), ("Road", false), ("Time", false), ("Car", false), ("Age", false)];
-                browser::list_header(ui, "Stage", &CLASS_COLUMNS, &titles);
+        };
+        let can_drive = selected.is_some_and(|best| self.drive_target(best.run).is_some());
+        let inspected = |form: &Form, ui: &mut egui::Ui| {
+            let Some(best) = selected else { return };
+            let history = query::runs_of(&runs, &physics, &best.key);
+            form.times_inspector(ui, best, &history, &physics);
+        };
+        let mut buttons = |ui: &mut egui::Ui| {
+            let Some(best) = selected else { return };
+            let replay = home.join("replays").join(&best.run.replay);
+            let tip = if can_drive { "Enter" } else { "The car or the stage is not installed" };
+            if browser::drive_button(ui, "Drive again", can_drive, tip).clicked() || (keys.enter && can_drive) {
+                drive = Some(best.run.clone());
             }
-            let (offset, visible) = self.times.scroll;
-            let mut area = egui::ScrollArea::vertical().id_salt("times-list").auto_shrink([false, false]);
-            if let Some(to) = moved {
-                let top = to as f32 * browser::ROW;
-                let want = if top < offset {
-                    top
-                } else if top + browser::ROW > offset + visible {
-                    top + browser::ROW - visible
-                } else {
-                    offset
-                };
-                area = area.vertical_scroll_offset(want);
-            }
-            let output = area.show_rows(ui, browser::ROW, shown.len(), |ui, range| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for best in &shown[range] {
-                    let size = egui::vec2(ui.available_width(), browser::ROW);
-                    let (line, response) = ui.allocate_exact_size(size, egui::Sense::CLICK);
-                    let rect = line.shrink2(egui::vec2(12.0, 1.0));
-                    let on = self.times.selected.as_ref() == Some(&best.key);
-                    draw_row(ui, rect, best, per_car, (on, response.hovered()));
-                    if response.clicked() {
-                        clicked = Some(best.key.clone());
-                    }
+            if !best.run.replay.is_empty() && replay.exists() {
+                ui.add_space(6.0);
+                let width = ui.available_width();
+                let button = egui::Button::new("Watch replay").min_size(egui::vec2(width, 30.0));
+                if ui.add_enabled(ready, button).clicked() {
+                    watch = Some(replay);
                 }
+            }
+        };
+        let mut clicked = None;
+        // The fixed columns leave no room for the stage beside the inspector on a narrow window: the list goes
+        // above the inspector then, each scrolling on its own.
+        if ui.available_width() < 900.0 {
+            browser::hint_bar(ui, &text, &[("↑↓", "Move"), ("↵", "Drive again")], |ui| {
+                let list_h = (ui.available_height() * 0.5).clamp(160.0, 420.0);
+                clicked = times_list(&mut self.times, ui, &shown, per_car, &empty, moved, Some(list_h));
+                if shown.is_empty() {
+                    return;
+                }
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical().id_salt("times-inspector").auto_shrink([false, false]).show(ui, |ui| {
+                    inspected(self, ui);
+                    ui.add_space(12.0);
+                    buttons(ui);
+                });
             });
-            self.times.scroll = (output.state.clamped_offset().y, output.inner_rect.height());
-        });
+        } else {
+            browser::inspector(ui, |ui| inspected(self, ui), buttons);
+            browser::hint_bar(ui, &text, &[("↑↓", "Move"), ("↵", "Drive again")], |ui| {
+                clicked = times_list(&mut self.times, ui, &shown, per_car, &empty, moved, None);
+            });
+        }
         if clicked.is_some() {
             self.times.selected = clicked;
         }

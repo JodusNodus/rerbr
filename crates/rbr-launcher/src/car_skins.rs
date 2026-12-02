@@ -151,7 +151,7 @@ impl Skins {
                     self.start(PathBuf::from(path), &car.key);
                 }
             }
-            combo(ui, "car-skin", 120.0, &mut picked, &options, label);
+            combo(ui, "car-skin", (ui.available_width() - 50.0).clamp(80.0, 120.0), &mut picked, &options, label);
         });
         match picked {
             Some(name) => self.chosen.insert(car.key.clone(), name),

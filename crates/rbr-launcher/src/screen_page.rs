@@ -475,7 +475,7 @@ impl Form {
                             self.screen_radius = radius;
                         }
                     }
-                    ui.spacing_mut().slider_width = 140.0;
+                    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(80.0, 140.0);
                     ui.add(
                         egui::Slider::new(&mut self.screen_radius, SCREEN_RADIUS_RANGE)
                             .step_by(1.0)
@@ -580,7 +580,7 @@ fn distance_slider(
         ScreenUnits::In => {
             let inches = range.start() / CM_PER_IN..=range.end() / CM_PER_IN;
             let mut shown = *value / CM_PER_IN;
-            ui.spacing_mut().slider_width = 140.0;
+            ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(80.0, 140.0);
             ui.add(egui::Slider::new(&mut shown, inches).step_by(0.5).fixed_decimals(1).suffix(" in"))
                 .on_hover_text(tip);
             *value = (shown * CM_PER_IN).clamp(*range.start(), *range.end());

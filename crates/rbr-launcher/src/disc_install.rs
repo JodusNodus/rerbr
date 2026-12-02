@@ -747,7 +747,9 @@ impl DiscSetup {
                     for (label, field, hint, prompt) in rows {
                         ui.label(label);
                         ui.horizontal(|ui| {
-                            ui.add(egui::TextEdit::singleline(field).hint_text(hint).desired_width(420.0));
+                            // The field takes what the grid cell leaves past the Choose button.
+                            let field_width = (ui.available_width() - 90.0).clamp(140.0, 420.0);
+                            ui.add(egui::TextEdit::singleline(field).hint_text(hint).desired_width(field_width));
                             if ui.button("Choose…").clicked() {
                                 if let Some(path) = crate::job::pick_file(prompt) {
                                     *field = path;
@@ -759,7 +761,8 @@ impl DiscSetup {
                     ui.label("Game folder");
                     ui.horizontal(|ui| {
                         let hint = "a new or empty folder";
-                        ui.add(egui::TextEdit::singleline(&mut self.out).hint_text(hint).desired_width(420.0));
+                        let field_width = (ui.available_width() - 90.0).clamp(140.0, 420.0);
+                        ui.add(egui::TextEdit::singleline(&mut self.out).hint_text(hint).desired_width(field_width));
                         if ui.button("Choose…").clicked() {
                             if let Some(dir) = crate::job::pick_folder("The new game folder") {
                                 self.out = dir;
