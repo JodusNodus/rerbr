@@ -63,6 +63,7 @@ impl Gfx {
         let attributes = Window::default_attributes()
             .with_title(concat!("ReRBR ", env!("CARGO_PKG_VERSION")))
             .with_inner_size(LogicalSize::new(1280.0, 760.0))
+            .with_min_inner_size(LogicalSize::new(crate::responsive::MIN_WINDOW.0, crate::responsive::MIN_WINDOW.1))
             .with_window_icon(rbr_render::icon::window_icon());
         #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
         let attributes = winit::platform::wayland::WindowAttributesExtWayland::with_name(

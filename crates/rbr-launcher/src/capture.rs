@@ -9,7 +9,27 @@ use crate::pages::Page;
 use crate::stage_browser::Collection;
 use crate::{preview, Form};
 
-const SIZE: (u32, u32) = (1280, 760);
+const DEFAULT_SIZE: (u32, u32) = (1280, 760);
+
+/// `--screenshot-size WxH`: the captures' size in place of [`DEFAULT_SIZE`] (the whole-page captures keep their height).
+static SIZE_OVERRIDE: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+
+/// Sets the captures' size (`--screenshot-size`).
+pub fn set_size(size: (u32, u32)) {
+    _ = SIZE_OVERRIDE.set(size);
+}
+
+/// `--screenshot-only TEXT`: only the captures whose file name has TEXT in it are drawn.
+static ONLY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Sets the captures to draw (`--screenshot-only`).
+pub fn set_only(text: String) {
+    _ = ONLY.set(text);
+}
+
+fn size() -> (u32, u32) {
+    SIZE_OVERRIDE.get().copied().unwrap_or(DEFAULT_SIZE)
+}
 
 /// Draws the pages to `dir`, and with `rally_damage` (`--screenshot-damage`) the service park on that car.
 pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Result<(), String> {
@@ -209,35 +229,49 @@ fn fresh_previews(form: &mut Form, map: &crate::catalog::Map, car: Option<&crate
 
 /// Draws `ui` to the PNG `path`.
 pub fn shot(path: &Path, ui: impl FnMut(&egui::Context)) -> Result<(), String> {
-    shot_sized(path, SIZE, ui)
+    shot_sized(path, size(), ui)
 }
 
-/// [`shot`] at `size` (a page taller than [`SIZE`], whole).
+/// [`shot`] at `size` (a page taller than the capture's, whole), as wide as the capture.
 pub(crate) fn shot_sized(path: &Path, size: (u32, u32), ui: impl FnMut(&egui::Context)) -> Result<(), String> {
-    let rgba = draw_sized(size, ui, &[])?;
+    if ONLY.get().is_some_and(|only| !path.to_string_lossy().contains(only.as_str())) {
+        return Ok(());
+    }
+    let size = (self::size().0, size.1);
+    let (rgba, overflows) = render(size, ui, &[])?;
     write_png_sized(path, size, &rgba)?;
+    // Content wider than its space (`responsive::check`): fix the page until none is reported at the sizes it
+    // should work at (`responsive::MIN_WINDOW` up).
+    for excess in overflows {
+        eprintln!("launcher: OVERFLOW {excess:.0} px in {}", path.display());
+    }
     eprintln!("launcher: wrote {}", path.display());
     Ok(())
 }
 
-/// Draws `ui` into an RGBA image of [`SIZE`]: a few passes, so the layout settles, and the last one drawn.
+/// Draws `ui` into an RGBA image of the capture's size: a few passes, so the layout settles, and the last one drawn.
 pub fn draw(ui: impl FnMut(&egui::Context)) -> Result<Vec<u8>, String> {
-    draw_sized(SIZE, ui, &[])
+    draw_sized(size(), ui, &[])
 }
 
 /// [`draw`] with `clicks` as a move, a press and a release on their own first passes (test screenshots of open
 /// menus).
 #[cfg(test)]
 pub fn draw_clicking(ui: impl FnMut(&egui::Context), clicks: &[egui::Pos2]) -> Result<Vec<u8>, String> {
-    draw_sized(SIZE, ui, clicks)
+    draw_sized(size(), ui, clicks)
 }
 
 /// [`draw`] at `size`.
-fn draw_sized(
+fn draw_sized(size: (u32, u32), ui: impl FnMut(&egui::Context), clicks: &[egui::Pos2]) -> Result<Vec<u8>, String> {
+    render(size, ui, clicks).map(|(rgba, _)| rgba)
+}
+
+/// [`draw_sized`] and the overflows of its last pass (`responsive::take_overflows`).
+fn render(
     (width, height): (u32, u32),
     mut ui: impl FnMut(&egui::Context),
     clicks: &[egui::Pos2],
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, Vec<f32>), String> {
     let instance = rbr_render::renderer::instance();
     let adapter = block_on(instance.request_adapter(&Default::default())).map_err(|e| e.to_string())?;
     let (device, queue) =
@@ -290,6 +324,7 @@ fn draw_sized(
         // Applied (egui checks that none are dropped unapplied).
         output.textures_delta.clear();
         if pass < 4 {
+            crate::responsive::take_overflows(&context);
             output = context.run_pass(input(f64::from(pass)), &mut ui);
         }
     }
@@ -330,13 +365,16 @@ fn draw_sized(
     readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
     let mapped = readback.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
-    Ok(mapped.chunks(row as usize).flat_map(|r| &r[..4 * width as usize]).copied().collect())
+    let rgba = mapped.chunks(row as usize).flat_map(|r| &r[..4 * width as usize]).copied().collect();
+    let mut overflows = crate::responsive::take_overflows(&context);
+    overflows.extend(crate::responsive::scan(&context));
+    Ok((rgba, overflows))
 }
 
 /// Writes `rgba` (the capture's size) to `path`, making its folder first.
 #[cfg(test)]
 pub fn write_png(path: &Path, rgba: &[u8]) -> Result<(), String> {
-    write_png_sized(path, SIZE, rgba)
+    write_png_sized(path, size(), rgba)
 }
 
 fn write_png_sized(path: &Path, (width, height): (u32, u32), rgba: &[u8]) -> Result<(), String> {
@@ -352,7 +390,7 @@ mod tests {
     fn a_capture_makes_its_folder() {
         let root = crate::test_dir("capture-folder");
         let path = root.join("new").join("page.png");
-        write_png(&path, &vec![0; (4 * SIZE.0 * SIZE.1) as usize]).unwrap();
+        write_png(&path, &vec![0; (4 * size().0 * size().1) as usize]).unwrap();
         assert!(path.is_file());
         std::fs::remove_dir_all(&root).unwrap();
     }
