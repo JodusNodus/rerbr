@@ -67,9 +67,27 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   box-height arrows (straight run, circular bend of 10/28/48/70/95/180 degrees for 6 to H, a small number badge at the
   foot); a smooth-S twisty, narrows with a direction arrow, a hump crest (bump and jump share it), three ford waves, a
   caution triangle, double-chevron flat, an arch bridge and a dashed straight. Same box/tint/alpha and left mirroring
-  as the sprites, a dark outline under each stroke. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are read only
+  as the sprites, a dark outline under each stroke (alpha-scaled like the colour). Each kind has the sprite's own base colour (`base_colour`, measured from the menu bank: green easy 1-2, flat, straight; yellow 3-4, twisty, narrows, crest; red 5-6; orange caution; blue water; bridge white as the sprite is near black) times `symbol.colour`, as the sprite's texels are. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are read only
   by `viewer --retail-pace-icons` (development A/B). Contact sheet: `cargo run -p rbr-render --example pace_sheet`
   (`--sprites`, `--scale N`, `--out FILE`); retail/pass 2/pass 3 in `/tmp/pace-icons/sheet-compare3.png`.
+- Pace card (ours, 2026-12-02; `hud::stock::card`, state in `HudModel` `Card`): the default pace display, replacing the
+  old centre note. One card under the progress bar (the `pace` part, movable and scaled with the HUD): only the
+  call's symbol with its marks and the metres left (snapped as the game's countdown): no bar, no words (simplified
+  2026-12-02 on the user's call). It appears with the call (the same `callout` as
+  the note and the stack, so it follows the audio call time), fades in over 0.25 s and out over 0.5 s from the car
+  passing the note's distance (a note without one holds 4 s); nothing is drawn between calls, a new call replaces it.
+  The "then" chip shows the next key within 120 m of the shown note (distance only: a time rule would need the speed
+  ahead), at any distance when the call is linked (a custom co-driver's fired call ending with an AND, INTO or ONTO,
+  `HudCall::link`, or such a note between it and the next symbol note), with a small arrow between card and chip; the chip is the next symbol alone (no word, distance or marks).
+  The link words and the plugin's modifier calls (CUT, DONTCUT, LONG, TIGHTENS, TIGHTENSBAD, MAYBE) are no notes of
+  their own, on the card or the stack (`pace::custom_symbol` gives none): a modifier marks the corner before it within
+  2 m (LuppisV3's 1110 files write every one 0.1 m after its corner, a second 0.1 m after the first; a few 0.1 m
+  before it, which then mark the next corner), with the 1.02 modifier bits of the key's flags, as bold marks in a column
+  down the corner icon's outer side, at most two, most important first (`Mods::shown`, `pace_vector::marks`:
+  don't cut a barred ring, else cut a chevron; tightens a hook, bad with a dot; long an arc; maybe none); the sprite
+  path (A/B) has none. `viewer --pace-card off|card|then` (default then), `--pace-card-scale 50..200`; the launcher's Pace card row
+  (`pace_card`, `pace_card_scale`). `--pace-stack N` stays the right-edge column (classic, 0 by default); not on the
+  pause menu's HUD page.
 - The game's 3D notes (`AID_MARKER`) are not drawn (dropped 2026-10-27).
 - The minidash and digidash art is not drawn (not in code).
 - Telemetry parts (ours, 2026-11-12; `hud::telemetry`, drawn by `hud::stock::telemetry`), off unless shown: `viewer

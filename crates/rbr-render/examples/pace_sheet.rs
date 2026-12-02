@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use egui::{Align2, ClippedPrimitive, Color32, ColorImage, FontId, Pos2, Rect, TextureId, Vec2};
 use rbr_formats::data::Data;
-use rbr_render::hud::pace::{self, Kind, Symbol};
+use rbr_render::hud::pace::{self, Kind, Mods, Symbol};
 use rbr_render::hud::stock::pace::{paint, Sprites, SIZE};
 
 /// Points per cell and the render scale.
@@ -148,14 +148,37 @@ fn sheet_rows() -> Vec<Row> {
             ],
         });
     }
+    // The corner's marks (the plugin's modifier calls and the 1.02 bits): a right and a left corner, each alone and
+    // together.
+    let marked = [
+        [("cut", Mods::CUT), ("don't cut", Mods::DONT_CUT), ("long", Mods::LONG), ("tightens", Mods::TIGHTENS)],
+        [
+            ("tightens bad", Mods::TIGHTENS_BAD),
+            ("maybe", Mods::MAYBE),
+            ("long+tightens", Mods::LONG | Mods::TIGHTENS),
+            ("cut+long+maybe", Mods::CUT | Mods::LONG | Mods::MAYBE),
+        ],
+    ];
+    for (tag, side) in [(8u32, "R"), (3, "L")] {
+        for row in marked {
+            let base = pace::symbol(tag).unwrap();
+            let cells = row.map(|(name, mods)| cell(&format!("{name} {side}"), Symbol { mods, ..base }, 1.0));
+            rows.push(Row { cells: cells.into() });
+        }
+    }
     rows.push(Row {
         cells: vec![
-            cell("CUT words", Symbol { kind: Kind::Text("CUT"), left: false, colour: [1.0, 1.0, 1.0], tag: 0 }, 1.0),
+            cell(
+                "CUT words",
+                Symbol { kind: Kind::Text("CUT"), left: false, mods: Mods::default(), colour: [1.0, 1.0, 1.0], tag: 0 },
+                1.0,
+            ),
             cell(
                 "long call words",
                 Symbol {
                     kind: Kind::Text("A VERY LONG CUSTOM CALL NAME"),
                     left: true,
+                    mods: Mods::default(),
                     colour: [1.0, 1.0, 1.0],
                     tag: 0,
                 },

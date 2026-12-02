@@ -11,6 +11,7 @@ use rbr_render::ffb;
 use rbr_render::glass::model::Switch;
 use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
+use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
@@ -124,6 +125,9 @@ pub struct Settings {
     pub fps: Option<bool>,
     /// The pace stack's notes (`viewer --pace-stack`, 0 to 8).
     pub pace_stack: Option<u8>,
+    /// The pace card's mode and size (`viewer --pace-card`, `--pace-card-scale`), kept as `pace_card` and
+    /// `pace_card_scale`.
+    pub pace_card: Option<PaceCard>,
     /// The working dials (`viewer --no-dials` when off).
     pub dials: Option<bool>,
     /// The HUD's parts shown (`viewer --hud-hide`, `--hud-show`), kept as the hidden ones' list (`hud_hide`) and the
@@ -489,6 +493,13 @@ impl Settings {
             }),
             fps: launcher.on_off("fps"),
             pace_stack: launcher.number("pace_stack").filter(|n| *n <= STACK_MAX),
+            pace_card: match (launcher.get("pace_card"), launcher.number::<u16>("pace_card_scale")) {
+                (None, None) => None,
+                (mode, scale) => Some(PaceCard {
+                    mode: mode.and_then(|m| CardMode::parse(&m)).unwrap_or_default(),
+                    scale: scale.filter(|s| CARD_SCALES.contains(s)).unwrap_or(100),
+                }),
+            },
             dials: launcher.on_off("dials"),
             hud_hide: match (launcher.get("hud_hide"), launcher.get("hud_show")) {
                 (None, None) => None,
@@ -621,6 +632,8 @@ impl Settings {
             ("units", self.mph.map(|v| if v { "mph" } else { "kmh" }.to_owned())),
             ("fps", on_off_text(self.fps)),
             ("pace_stack", text(self.pace_stack)),
+            ("pace_card", self.pace_card.map(|c| c.mode.name().to_owned())),
+            ("pace_card_scale", self.pace_card.filter(|c| c.scale != 100).map(|c| c.scale.to_string())),
             ("wipers", self.wipers.map(|v| v.name().to_owned())),
             ("dials", on_off_text(self.dials)),
             ("hud_hide", self.hud_hide.and_then(|p| p.hidden())),
@@ -763,6 +776,7 @@ mod tests {
             mph: Some(true),
             fps: Some(true),
             pace_stack: Some(2),
+            pace_card: Some(PaceCard { mode: CardMode::Card, scale: 150 }),
             dials: Some(false),
             hud_hide: Some(Parts::hiding("progress,car").unwrap()),
             hud_layout: Some(Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() }),
@@ -938,7 +952,7 @@ mod tests {
         for key in ["notes_pack", "notes_set", "my_pacenotes", "codriver_ranges", "particles"] {
             assert!(!saved.contains(key), "{key}");
         }
-        assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\nwipers = intermittent\n"));
+        assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
         assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
         assert!(
             text.contains(
@@ -1085,6 +1099,8 @@ mod tests {
                 "units = mph\n",
                 "fps = on\n",
                 "pace_stack = 2\n",
+                "pace_card = card\n",
+                "pace_card_scale = 150\n",
                 "wipers = intermittent\n",
                 "dials = off\n",
                 "hud_hide = progress,car\n",

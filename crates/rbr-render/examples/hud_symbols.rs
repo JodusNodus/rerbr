@@ -50,10 +50,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     write(&out.join("symbols.png"), &pixels)?;
 
-    // The custom co-driver's plugin-only symbols (`pace::custom_symbol`): the water, the short labels, and the game's
+    // The custom co-driver's plugin-only symbols (`pace::custom_symbol`): the water and the game's
     // crest for an extended id's stand-in (OVERCREST_NOLINK, 2269).
     use rbr_formats::pacenote::notes::{id, Note};
-    let custom: Vec<Note> = [id::CAUTION_WATER, id::CUT, id::DONTCUT, id::LONG, id::TIGHTENSBAD, id::MAYBE, id::AND]
+    let custom: Vec<Note> = [id::CAUTION_WATER]
         .map(|kind| Note { kind, flags: 0, distance: 0.0 })
         .into_iter()
         .chain([Note { kind: 16, flags: 2269 << 19 | 0x4000, distance: 0.0 }])

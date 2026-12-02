@@ -139,7 +139,7 @@ pub fn sample(base: Readout) -> Readout {
         }
     });
     let state = HudView {
-        note: pace::symbol(2).map(|symbol| (Note { symbol, flags: 0, called: 60.0, at: None }, 1.0)),
+        note: pace::symbol(2).map(|symbol| (Note { symbol, flags: 0, called: 60.0, at: None, linked: false }, 1.0)),
         note_distance: Some(40.0),
         lamps: Some([Lamp::On, Lamp::Off, Lamp::Off, Lamp::Off, Lamp::Off]),
         flash_on: true,
