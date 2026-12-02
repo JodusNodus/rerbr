@@ -473,23 +473,20 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   blobs, 12-25 s life, wind drift and settle, mass-conserving dilution as they grow, 4 s fade-in, overlap soft-cap
   0.3 for mutual shadowing, each blob binned into every tile its sphere touches); soft particles sample the volume
   at their depth. The ambient is the horizon's, not the tables' up-irradiance (fitted `HORIZON` 0.04 times the
-  fog's `MIST_SKY` share, the sun's lobe dividing the share back out; per-froxel sky-LUT sampling would replace
-  the fit), the dust's scatter rides its extinction (raw density is not per metre), the stage lamps light the air
-  at a fraction of their track-light (floodlights, not beams). On-vs-off RMSE at HEAD (47 shots): clear/day/rain
-  0.002-0.036 (day-gabiria 0.024, rain-luceram 0.021, golden-komarov 0.010), golden cockpit 0.056 and night city
-  0.056 (light haze and lamp pools, no whiteout or beige), heavy fog 0.13-0.33 (god-rays and the dust trail, which
-  the analytic has neither; heavy snow fogs stay darker than they should). Cost on this box: the light 0.08 ms
-  at 1080p, 0.12 ms at 1440p, the march inside post +0.11/+0.20 ms, the shafts (0.01 ms) off; off byte-identical
-  (47 shots RMSE 0 vs main). Nothing nearer than 3 m marches (the cabin's liner and frames, with a margin past
-  the windscreen; a depth threshold flip-flops on the pillars, the analytic fog ramps in world distance too),
-  the
-  headlights' beams and the tail lamps' halo reach 40 m and 12 m (far lamp columns stay dark), fog volumes take
-  a brighter horizon (`HORIZON_FOG`). On-vs-off at HEAD: clear 0.002-0.049, night 0.029-0.033, fog 0.12 (denser
-  than the analytic, with its rays and trail), snow-whiteout 0.053-0.063 (still darker than it should be). Open:
-  the horizon's haze read back from the sky's tables (`SkyLight::day_horizon`, anti-sun, scaled 0.38 to the veil;
-  night fog volumes keep the dim moonlit up-irradiance); no tail-lamp halo (even 12 m blooms red onto the sky);
-  the shaded air's dimming of the frame (the shafts
-  subtract it, the march only adds), the launcher's Graphics switch.
+  fog's `MIST_SKY` share, the sun's lobe dividing the share back out); fog volumes take the horizon's haze read
+  back from the sky's tables (`SkyLight::day_horizon`, anti-sun, scaled 0.38 to the analytic veil), night fog
+  volumes the dim moonlit up-irradiance. The dust's scatter rides its extinction; the stage lamps light the air at
+  a fraction of their track-light (floodlights, not beams); the headlights' beams reach 40 m; the tail lamps light
+  no air (even a 12 m halo bloomed red over the night sky). Nothing nearer than 3 m marches (the cabin, with a
+  margin past the windscreen: a depth threshold flip-flopped on the pillars and dash). Measured at merge
+  (`21b322bb`, off/on region means): Sardian night sky (6,4,4)/(7,5,5), the fog-532 veil (99,121,140)/(109,126,141),
+  golden-532 cockpit roof liner (45,47,49)/(56,59,61): a smooth +11 from the brighter windscreen through the glare
+  (the march leaves the liner alone; the lift shows the liner texture's own mottling, which reads blotchy; open).
+  RMSE on vs off (47 shots): clear/day/rain 0.002-0.049, night 0.024-0.033, fog about 0.12, snow whiteout
+  0.053-0.063 (heavy snow fogs stay darker than they should). Cost: the light 0.08/0.12 ms at 1080p/1440p, the
+  march in post +0.11/+0.20 ms; off byte-identical (47 shots RMSE 0 vs main). Open: the cockpit liner lift,
+  heavy snow (per-froxel sky-LUT sampling would replace the fits), the shaded air's dimming of the frame (the
+  shafts subtract it, the march only adds), the launcher's Graphics switch.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's
   own occlusion is unchanged; load +0.0 to 0.1 s (Semetin 0.2 to 0.3 s).
