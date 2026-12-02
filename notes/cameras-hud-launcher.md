@@ -227,6 +227,17 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's disc setup.
   Geist and Geist Mono are bundled (`assets/fonts`, OFL), egui's fonts stay as fallbacks for
   ★ ⚠ ▼ ↵. Default window 1280×760.
+- Window sizes (`responsive.rs`, 2026-12-02): the window's smallest size is 1024×640 (`MIN_WINDOW`, default 1280×760);
+  the pages are made for that up to 2560×1440, nothing smaller or ultra-wide. Columns follow the width: `flow` puts as
+  many scrolling columns of at least `COLUMN` (300) as fit, the groups in order (Rally and Circuit: 3 at 1280, 2 at
+  1024), and goes last in a body; `stacks` is the two-pane version for pages with content below (Controls, Graphics:
+  side by side from 1280, stacked at 1024). Pages with panes of their own (Cars and Stages browsers, Times,
+  Championship, Car setup) narrow or stack them below ~900 to 1000 points; the browsers' inspector is 380 from a 1000
+  wide body and 0.36 of it below. `rerbr --screenshot DIR --screenshot-size WxH [--screenshot-only TEXT]` draws the
+  pages at a size and prints `OVERFLOW N px in FILE` for content past the window edge, cut at a side or wider than its
+  column; the Championship's sideways-scrolling itinerary strip is reported by design. No overflow line at 1024×640,
+  1280×720, 1366×768 and 1920×1080 outside it (checked), then look at the pictures: the check does not see neighbours
+  overlapping.
 - Rally, Circuit, School (redesign, `drive_page.rs`, `circuit_page.rs`, `school_page.rs`): page header, a pinned footer
   (`Form::launch_footer`: summary, blocker with its fix, experimental note with Change to Settings, Stop while driving,
   Start with the Enter hint), and columns that scroll on their own (`split_columns`, whole points wide, `column`).

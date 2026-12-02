@@ -709,11 +709,13 @@ impl CarBrowser {
         let (idle, confirm) = (self.idle, &mut self.confirm);
         let favourite = selected.as_ref().is_some_and(|(row, _)| env.favourites.contains(&row.name));
         let (previews, skins, root) = (&mut *env.previews, &mut *env.skins, env.root);
+        // The inspector's content width: long values wrap to it instead of widening the inspector.
+        let content = browser::inspector_content(ui.available_width());
         browser::inspector(
             ui,
             |ui| {
                 if let Some((row, car)) = &selected {
-                    if facts(ui, row, car, page, previews, skins, root) {
+                    if facts(ui, content, row, car, page, previews, skins, root) {
                         setups = Some(Action::Setups(row.index));
                     }
                 }
@@ -739,10 +741,12 @@ impl CarBrowser {
         let by_source = self.filter.class.is_some() && !searching;
         let keys = browser::hint_keys(self.page);
         browser::hint_bar(ui, &shown, &keys, |ui| {
+            // A narrow list narrows the columns so the name keeps its room.
+            let widths = if ui.available_width() < browser::NARROW { &COMPACT } else { &WIDTHS };
             browser::list_header(
                 ui,
                 "Name",
-                &WIDTHS,
+                widths,
                 &[(if by_source { "From" } else { "Class" }, false), ("Model", false), ("Drive", false)],
             );
             if count == 0 {
@@ -768,7 +772,7 @@ impl CarBrowser {
                     let row = &self.rows[k];
                     let (rect, response, star) = row_slot(ui, k);
                     let favourite = favourites.contains(&row.name);
-                    draw_row(ui, rect, row, by_source, k == nav.cursor, response.hovered(), favourite);
+                    draw_row(ui, rect, row, widths, by_source, k == nav.cursor, response.hovered(), favourite);
                     let response = match row.problem.as_deref() {
                         Some(problem) => response.on_hover_text(format!("cannot start: {problem}")),
                         None => response,
@@ -805,8 +809,10 @@ fn added_pack(car: &Car) -> Option<String> {
 
 /// The inspector's scrolling part: the car turning, its name and class, and its facts in a panel, with (the page's) a
 /// link to its setups. Whether that link was clicked.
+#[allow(clippy::too_many_arguments)]
 fn facts(
     ui: &mut egui::Ui,
+    content: f32,
     row: &CarRow,
     car: &Car,
     page: bool,
@@ -826,7 +832,7 @@ fn facts(
             });
         }
         rows.row("Drive", |ui| _ = ui.label(row.drive.map_or("unknown", Drive::label)));
-        rows.row("Source", |ui| _ = ui.label(source(car)));
+        rows.row("Source", |ui| browser::fact_value(ui, content, &source(car)));
         rows.row("Model", |ui| {
             match &row.model {
                 Model::Own => ui.label("Own model"),
@@ -840,7 +846,8 @@ fn facts(
                     crate::crash::open(path.as_os_str());
                 }
                 let font = theme::mono(11.0);
-                let text = browser::left_truncated(ui, &path.display().to_string(), &font, ui.available_width() - 8.0);
+                let text =
+                    browser::left_truncated(ui, &path.display().to_string(), &font, browser::folder_width(content));
                 ui.label(RichText::new(text).font(font).color(TEXT_2)).on_hover_text(path.display().to_string());
             }
             None => _ = ui.label("not found"),
@@ -865,7 +872,8 @@ fn actions(
         kit::status_dot(ui, theme::WARN, &format!("Cannot start: {reason}"));
         ui.add_space(8.0);
     }
-    ui.horizontal(|ui| {
+    // The buttons wrap under each other when the inspector is narrow; one row when it fits.
+    ui.horizontal_wrapped(|ui| {
         if favourite_button(ui, favourite).clicked() {
             action = Some(Action::Favourite(row.name.clone()));
         }
@@ -900,17 +908,30 @@ fn actions(
 
 /// The right-aligned columns of the list, widths: class, model, drive.
 const WIDTHS: [f32; 3] = [110.0, 92.0, 36.0];
+/// The same columns for a narrow list: the name keeps the room.
+const COMPACT: [f32; 3] = [84.0, 78.0, 32.0];
 
 /// A car's row: its star, name, class, model and drive; the highlighted one filled.
-fn draw_row(ui: &egui::Ui, rect: Rect, row: &CarRow, by_source: bool, cursor: bool, hovered: bool, favourite: bool) {
+#[allow(clippy::too_many_arguments)]
+fn draw_row(
+    ui: &egui::Ui,
+    rect: Rect,
+    row: &CarRow,
+    widths: &[f32; 3],
+    by_source: bool,
+    cursor: bool,
+    hovered: bool,
+    favourite: bool,
+) {
     let p = ui.painter();
-    let (c, name_right) = browser::columns(rect, &WIDTHS);
+    let (c, name_right) = browser::columns(rect, widths);
     let startable = row.startable();
     paint_selection(ui, rect, cursor, hovered);
     paint_star(p, Pos2::new(rect.left() + 14.0, rect.center().y), favourite, hovered || cursor);
     let (name_colour, dim) = if startable { (TEXT_LIST, TEXT_2) } else { (TEXT_DISABLED, TEXT_3) };
     let font = FontId::proportional(13.0);
-    paint_cell(p, rect, browser::name_x(rect), name_right, &row.title, font.clone(), name_colour);
+    let title = browser::truncated(ui, &row.title, &font, name_right - browser::name_x(rect));
+    paint_cell(p, rect, browser::name_x(rect), name_right, &title, font.clone(), name_colour);
     let third = if by_source { &row.source } else { &row.group };
     paint_cell(p, rect, c[0], c[1] - 8.0, third, font.clone(), dim);
     match (row.reason(), &row.model) {
@@ -926,7 +947,7 @@ fn draw_row(ui: &egui::Ui, rect: Rect, row: &CarRow, by_source: bool, cursor: bo
         }
     }
     let drive = row.drive.map_or("—", Drive::label);
-    paint_cell(p, rect, c[2], c[2] + WIDTHS[2], drive, theme::mono(11.0), dim);
+    paint_cell(p, rect, c[2], c[2] + widths[2], drive, theme::mono(11.0), dim);
 }
 
 #[cfg(test)]

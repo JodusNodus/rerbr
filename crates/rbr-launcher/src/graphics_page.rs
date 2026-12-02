@@ -12,6 +12,7 @@ use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale, Reflections};
 
 use crate::kit;
 use crate::pages::{combo, Choice};
+use crate::responsive;
 use crate::settings_page::{label_cell, row_tip};
 use crate::Form;
 
@@ -28,6 +29,8 @@ pub struct Graphics {
     pub windscreen: bool,
     /// The motion blur (`blur`), which no preset changes: a taste, off unless asked for.
     pub motion_blur: bool,
+    /// The volumetric fog (`volumetrics`, experimental), which no preset changes: off unless asked for.
+    pub volumetrics: bool,
     pub wet_roads: WetRoads,
     pub detail: Detail,
     pub mirrors: bool,
@@ -159,6 +162,7 @@ impl Quality {
             grass: Grass::Light,
             windscreen: true,
             motion_blur: false,
+            volumetrics: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
             mirrors: true,
@@ -195,9 +199,9 @@ impl Quality {
         }
     }
 
-    /// Its choices over `kept`, whose motion blur stays.
+    /// Its choices over `kept`, whose motion blur and volumetric fog stay.
     pub const fn over(self, kept: Graphics) -> Graphics {
-        Graphics { motion_blur: kept.motion_blur, ..self.graphics() }
+        Graphics { motion_blur: kept.motion_blur, volumetrics: kept.volumetrics, ..self.graphics() }
     }
 
     /// The preset `graphics` are, if any.
@@ -293,7 +297,8 @@ fn present_label(present: Present) -> (&'static str, &'static str) {
 /// The frame caps offered, frames a second (`viewer --max-fps`); 0, the first, is none.
 pub const FRAME_CAPS: [u32; 7] = [0, 30, 60, 90, 120, 144, 240];
 
-/// A whole-number slider with its unit `suffix` and hover `tip`.
+/// A whole-number slider with its unit `suffix` and hover `tip`: full width when there is room, narrower in a
+/// narrow column.
 pub(crate) fn slider(
     ui: &mut egui::Ui,
     value: &mut f32,
@@ -301,7 +306,7 @@ pub(crate) fn slider(
     suffix: &str,
     tip: &str,
 ) {
-    ui.spacing_mut().slider_width = 180.0;
+    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(100.0, 180.0);
     ui.add(egui::Slider::new(value, range).step_by(1.0).fixed_decimals(0).suffix(suffix)).on_hover_text(tip);
 }
 
@@ -371,11 +376,13 @@ impl Form {
     pub fn graphics_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("graphics").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
-                ui.columns(2, |columns| {
-                    self.view_fields(&mut columns[0]);
-                    self.quality(&mut columns[1]);
-                    columns[1].add_space(14.0);
-                    self.sound(&mut columns[1]);
+                responsive::stacks(ui, responsive::PANE, |ui, group| match group {
+                    0 => self.view_fields(ui),
+                    _ => {
+                        self.quality(ui);
+                        ui.add_space(14.0);
+                        self.sound(ui);
+                    }
                 });
             })
         });
@@ -614,7 +621,7 @@ impl Form {
             ];
             for (label, tip, value, max) in list {
                 row_tip(rows, label, tip, |ui| {
-                    ui.spacing_mut().slider_width = 220.0;
+                    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(120.0, 220.0);
                     ui.add(egui::Slider::new(value, 0.0..=max).max_decimals(2)).on_hover_text(tip);
                 });
             }
@@ -731,6 +738,14 @@ impl Form {
                 "Needs the temporal anti-aliasing (render scale 100% (TAA)): without its \
                                        history there is nothing to gather",
             );
+
+            let tip = "Experimental: the mist, the dust and the lamps' beams as one lit volume of air, with the sun's \
+                       shafts through the trees, in place of the flat fog near the car. The presets leave it as it is";
+            let lit = g.lighting;
+            rows.disabled_if(!lit, |rows| {
+                rows.switch_row("Volumetric fog (experimental)", None, &mut g.volumetrics).on_hover_text(tip)
+            })
+            .on_disabled_hover_text("Needs the lighting");
         });
         ui.add_space(4.0);
         kit::hint(

@@ -606,8 +606,16 @@ impl Renderer {
         });
         // The froxel volume reads the height fog and the shadow cascades, so it needs the lighting's ground and
         // maps; without them the addition stays off. Where it runs, it replaces the light shafts' pass.
-        let mut volumetrics = (enhance.volumetrics && enhance.lighting)
-            .then(|| crate::volumetrics::Volume::new(&device, depth_size, &sun_view, cloud_volume.shadow_map()));
+        let mut volumetrics = (enhance.volumetrics && enhance.lighting).then(|| {
+            crate::volumetrics::Volume::new(
+                &device,
+                depth_size,
+                &sun_view,
+                cloud_volume.shadow_map(),
+                &skylight.sky_view,
+                &skylight.aerial,
+            )
+        });
         if let Some(volume) = &mut volumetrics {
             volume.bind(&device, depth_size);
         }
