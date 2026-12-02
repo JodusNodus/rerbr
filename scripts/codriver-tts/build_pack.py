@@ -12,6 +12,10 @@ mono Vorbis OGG. The pack's ini files are written from the same table. A clip al
 deterministic, and a re-render can pick another take for a few clips), so a new style renders only its new phrases;
 --fresh renders everything again.
 
+No call says another's words except the twins below (`TWINS`): the plugin's own pack plays one clip for each
+pair, the not-in-use and no-link variants of a call, so the same words are the community's. The build stops on any
+other repeated phrase in a style.
+
 Call styles: calls.tsv holds the default style's phrases (Rbr.ini). The calls that name a corner grade (corners, their
 plus and minus, "tightens to", "to", the scale grades; `GRADE`) are restyled for the others: the grade words and
 the direction's place, each style its own call names (`<tag>_<name>`, so its texts in strings.ini stay its own), its
@@ -64,11 +68,9 @@ EXTRAS = [
 ASCENDING = {}
 DESCENDING = {
     "one": "six", "two": "five", "three": "four", "four": "three", "five": "two", "six": "one",
-    "three plus": "four plus", "two plus": "five plus",
 }
 WORDS = {
     "one": "bad", "two": "square", "three": "k", "four": "medium", "five": "fast", "six": "easy",
-    "three plus": "k plus", "two plus": "square plus",
 }
 # File name -> (call name tag, grade words, direction first). Rbr.ini is the default and keeps its names.
 STYLES = {
@@ -78,11 +80,23 @@ STYLES = {
     "Numeric-Descending-Swapped.ini": ("NDS", DESCENDING, True),
     "Descriptive.ini": ("DE", WORDS, False),
 }
-# A call that says a corner grade: optional "Tightens to"/"To", the grade, optional direction.
+# A call that says a corner grade: optional "Tightens to"/"To", the grade (a half step is "<grade> plus", the plugin's
+# `3 Left+`), optional direction.
 GRADE = re.compile(
-    r"^(?:(Tightens to|To) )?(Hairpin|Flat minus|Flat|(?:Three|Two) plus|One|Two|Three|Four|Five|Six)(?: (left|right))?$",
+    r"^(?:(Tightens to|To) )?(Flat|(?:Hairpin|One|Two|Three|Four|Five|Six)(?: plus)?)(?: (left|right))?$",
     re.I,
 )
+# Calls that say the same words as each other in every community pack (one clip, or the same text, for all of them).
+TWINS = [
+    {"CARE", "CARE_NOLINK"}, {"CAUTION", "CAUTION_NOLINK"}, {"OVERCREST", "OVERCREST_NOLINK"},
+    {"CREST", "NIU_BROW"}, {"SMALL_CREST", "NIU_SMALL_CREST_FABZ"}, {"BRAKE_AND", "NIU_BRAKE_JATKUU"},
+    {"L_FOOT_BRAKING", "NIU_DAB"}, {"DIP", "NIU_COMPRESSION"}, {"DROPS", "NIU_STEEP_DROP"},
+    {"FENCE_IN", "NIU_BARRIER_IN"}, {"FENCE_OUT", "NIU_BARRIER_OUT"}, {"FLATOUT", "FLAT_SCALE"},
+    {"ICY", "NIU_ICE"}, {"INSIDE", "NIU_IN"}, {"LATE", "NIU_LOIVA_ALKU"}, {"NIU_EXACT", "PRECISE", "NIU_WATCH"},
+    # The words style's own grade words are also driving calls (Janne Laahanen's Descriptive installs say them alike).
+    {"EASY", "EASY_SCALE"}, {"FAST", "FAST_SCALE"}, {"BAD", "SLOW_SCALE"},
+    {"NIU_POST", "DONTBLOCK"}, {"20", "DIST21"}, {"NIU_LONGLONG", "VERY_LONG"}, {"NIU_WATER", "NIU_PUDDLE"},
+]
 ONES = "zero one two three four five six seven eight nine".split()
 TENS = "_ ten twenty thirty forty fifty sixty seventy eighty ninety".split()
 
@@ -120,7 +134,8 @@ def restyle(name, phrase, tag, words, first):
     if not match or name == "FLATOUT":
         return None
     prefix, grade, side = match.groups()
-    grade = words.get(grade.lower(), grade.lower())
+    grade, plus = grade.lower().removesuffix(" plus"), grade.lower().endswith(" plus")
+    grade = words.get(grade, grade) + (" plus" if plus else "")
     if prefix:
         text = f"{prefix} {grade}"
     elif side:
@@ -241,6 +256,14 @@ def main():
             if (hit := restyle(n, base, tag, words, first))
             for name, phrase in [hit]
         ]
+    for file, rows in styled.items():
+        tag = STYLES[file][0]
+        said = {}
+        for name, _, _, phrase in shared + rows:
+            said.setdefault(phrase.lower(), set()).add(name.removeprefix(f"{tag}_") if tag else name)
+        aliased = [(p, n) for p, n in said.items() if len(n) > 1 and n not in TWINS]
+        if aliased:
+            sys.exit(f"{file}: calls saying another's words: {aliased}")
     every = shared + [c for rows in styled.values() for c in rows]
     phrases = {phrase: None for *_, phrase in every} | {p: None for p in EXTRAS} | {spoken(m): m for m in RANGES}
     checker = Checker() if args.check else None
@@ -250,6 +273,9 @@ def main():
     if args.fresh:
         shutil.rmtree(sounds, ignore_errors=True)
     sounds.mkdir(parents=True, exist_ok=True)
+    for old in sounds.glob("*.ogg"):  # a phrase no call says any more
+        if old.stem not in {slug(p) for p in phrases}:
+            old.unlink()
     unheard = []
     todo = [(p, m) for p, m in sorted(phrases.items()) if not (sounds / f"{slug(p)}.ogg").exists()]
     for k, (phrase, metres) in enumerate(todo):

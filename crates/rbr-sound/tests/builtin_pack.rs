@@ -125,6 +125,60 @@ fn builtin_pack_styles_each_cover_the_default_ids() {
     );
 }
 
+/// The calls that play one clip between them, in every community pack too (`build_pack.py`'s `TWINS`): the not-in-use
+/// and no-link twins of a call, and the words style's grade words that are also driving calls.
+const TWINS: [&[&str]; 23] = [
+    &["CARE", "CARE_NOLINK"],
+    &["CAUTION", "CAUTION_NOLINK"],
+    &["OVERCREST", "OVERCREST_NOLINK"],
+    &["CREST", "NIU_BROW"],
+    &["SMALL_CREST", "NIU_SMALL_CREST_FABZ"],
+    &["BRAKE_AND", "NIU_BRAKE_JATKUU"],
+    &["L_FOOT_BRAKING", "NIU_DAB"],
+    &["DIP", "NIU_COMPRESSION"],
+    &["DROPS", "NIU_STEEP_DROP"],
+    &["FENCE_IN", "NIU_BARRIER_IN"],
+    &["FENCE_OUT", "NIU_BARRIER_OUT"],
+    &["FLATOUT", "FLAT_SCALE"],
+    &["ICY", "NIU_ICE"],
+    &["INSIDE", "NIU_IN"],
+    &["LATE", "NIU_LOIVA_ALKU"],
+    &["NIU_EXACT", "PRECISE", "NIU_WATCH"],
+    &["EASY", "EASY_SCALE"],
+    &["FAST", "FAST_SCALE"],
+    &["BAD", "SLOW_SCALE"],
+    &["NIU_POST", "DONTBLOCK"],
+    &["20", "DIST21"],
+    &["NIU_LONGLONG", "VERY_LONG"],
+    &["NIU_WATER", "NIU_PUDDLE"],
+];
+
+/// In every style every call plays its own clip: none is left to 1.02's word (`Voice::substituted`), and no two
+/// calls share a clip but the twins.
+#[test]
+fn builtin_pack_calls_play_their_own_clips_in_every_style() {
+    let dir = pack_dir();
+    for style in rbr_formats::pacenote::codriver::styles(&dir) {
+        let (voice, calls) = rbr_sound::custom_codriver::Voice::load(&dir, VOICE, &style, "Rbr.ini").unwrap();
+        assert!(voice.substituted.is_empty(), "{style}: 1.02's word plays for {:?}", voice.substituted);
+        let mut by_clip: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for call in calls.notes.values().chain(calls.named.values()) {
+            assert!(!call.sounds.is_empty(), "{style}: {} has no take", call.name);
+            let name = call.name.split_once('_').filter(|(tag, _)| ["NS", "ND", "NDS", "DE"].contains(tag));
+            by_clip
+                .entry(call.sounds[0].as_str())
+                .or_default()
+                .insert(name.map_or(call.name.as_str(), |(_, rest)| rest).to_owned());
+        }
+        for (clip, names) in by_clip.iter().filter(|(_, names)| names.len() > 1) {
+            assert!(
+                TWINS.iter().any(|twin| twin.iter().all(|t| names.contains(*t)) && twin.len() == names.len()),
+                "{style}: {clip} is said by {names:?}"
+            );
+        }
+    }
+}
+
 /// Every id the Pacenote plugin's English styles define has a call in every style of the pack (`calls.tsv` leaves out
 /// these).
 #[test]

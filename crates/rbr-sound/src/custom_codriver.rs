@@ -58,6 +58,9 @@ pub struct Voice {
     notes: HashMap<u32, Say>,
     named: HashMap<String, Say>,
     ranges: Vec<(u32, Say)>,
+    /// The calls that say another word than their own: no take plays, so 1.02's sample of the name does (each
+    /// warned about at load).
+    pub substituted: Vec<String>,
 }
 
 impl Voice {
@@ -69,6 +72,7 @@ impl Voice {
         let calls = codriver::load(dir, style, ranges)?;
         let mut files: HashMap<String, u32> = HashMap::new();
         let (mut samples, mut names) = (Vec::new(), Vec::new());
+        let mut substituted = Vec::new();
         let mut say = |call: &Call, legacy: Option<u32>| {
             let takes: Vec<u32> = call
                 .sounds
@@ -88,14 +92,22 @@ impl Voice {
                 .collect();
             match (takes.is_empty(), legacy) {
                 (false, _) => Say::Takes(takes),
-                (true, Some(word)) => Say::Legacy(word),
+                (true, Some(word)) => {
+                    eprintln!(
+                        "co-driver: call {} has no take in voice {voice} ({}): 1.02's word plays instead",
+                        call.name,
+                        call.sounds.join(", ")
+                    );
+                    substituted.push(call.name.clone());
+                    Say::Legacy(word)
+                }
                 (true, None) => Say::Nothing,
             }
         };
         let notes = calls.notes.iter().map(|(&id, call)| (id, say(call, legacy_word(&call.name)))).collect();
         let named = calls.named.iter().map(|(name, call)| (name.clone(), say(call, legacy_word(name)))).collect();
         let ranges = calls.ranges.iter().map(|(&m, call)| (m, say(call, legacy_word(&m.to_string())))).collect();
-        Ok((Voice { samples, names, notes, named, ranges }, calls))
+        Ok((Voice { samples, names, notes, named, ranges, substituted }, calls))
     }
 }
 
@@ -567,6 +579,22 @@ mod tests {
                 other => panic!("{other:?}"),
             })
             .collect()
+    }
+
+    /// A call whose take is missing plays 1.02's word of its name, and the voice says which (the load warns).
+    #[test]
+    fn a_call_without_a_take_is_listed_as_substituted() {
+        let dir = std::env::temp_dir().join(format!("rbr-sound-substitute-{}", std::process::id()));
+        let write = |path: &str, text: &str| {
+            std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(path), text).unwrap();
+        };
+        write("config/pacenotes/Rbr.ini", "[PACENOTE::HAIRPINLEFT]\nid=0\nSounds=1\nSnd0=gone.ogg\n");
+        write("config/ranges/Rbr.ini", "[RANGE::50]\nSounds=1\nSnd0=gone50.ogg\n");
+        write("sounds/v/readme.txt", "no takes");
+        let (voice, _) = Voice::load(&dir, "v", "Rbr.ini", "Rbr.ini").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(voice.substituted, ["HAIRPINLEFT", "50"]);
     }
 
     #[test]

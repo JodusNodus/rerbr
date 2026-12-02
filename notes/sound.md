@@ -368,10 +368,18 @@ pack layout in `rbr_formats::pacenote`.
   and minus, "tightens to", "to", scale grades) are restyled per style from `calls.tsv`'s phrases, each style with its own call names
   (`NS_`, `ND_`, `NDS_`, `DE_` plus the plugin's) so `strings.ini` says each style's texts; every other call and the
   ranges are shared (`packages/calls.ini`). Each style defines every id of the default (`tests/builtin_pack.rs`).
-  73 new clips (+0.6 MB, pack 4.2 MB), 14 of them not heard as written by Whisper ("K" is said "kay", "Right two" heard
+  73 new clips (+0.6 MB), 14 of them not heard as written by Whisper ("K" is said "kay", "Right two" heard
   "ride 2"; not checked by ear). Not offered: Simple (a voice folder's name in the model, so a second set of clips)
   and Numeric B (Square among the numbers). A pack with several styles starts on its default, whatever sorts first
   (`CodriverMods::style_for`); `build_pack.py` keeps clips already in `--out` (`--fresh` renders all).
+- No aliasing (2026-12-02, after a drive heard "hairpin" for the half-step corners): every call says its own words;
+  the plugin's `+` grades read as "<grade> plus" as its texts do (`1 Left+` MINUS, `Hairpin Left+` VERYSLOW, `5 Left+`
+  QUICK, `4 Left+` EM, `6 Left+` FLATMINUS; before, hairpin, hairpin, five, four, "flat minus"), and Go straight,
+  Caution water, Deep dip (Finnish "sumppu", guessed), Jump dab, Over jump dab, "extra long" (the plugin's profane
+  text), Scale plus/minus each got theirs. Calls that share words are the community's one-clip twins (`TWINS`, the
+  NIU and NOLINK variants); `build_pack.py` stops on any other repeat. Runtime: the only substitute is 1.02's
+  sample for a call with no take (`Voice::substituted`, warned at load); a note whose id the pack lacks is
+  silent. `tests/builtin_pack.rs` checks every style: no substitution, no shared clip but the twins.
 - With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes
   through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
   `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail
