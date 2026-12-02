@@ -12,6 +12,7 @@ use rbr_render::ghost;
 use rbr_render::glass;
 use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
+use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::pause::Nav;
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
@@ -252,6 +253,8 @@ pub struct HudOptions {
     pub fps: bool,
     /// `--pace-stack N`: the pace stack's notes (`PN_STACK`, 0 to 8 here, 4 in the game; 0, its default, hides it).
     pub stack: u8,
+    /// `--pace-card off|card|then`, `--pace-card-scale PERCENT`: the pace card (ours, `rbr_render::hud::pace`).
+    pub card: PaceCard,
     /// `--hud-hide LIST`, `--hud-show LIST`: the HUD's parts shown (`rbr_render::hud::Part`), all but the telemetry by
     /// default.
     pub parts: Parts,
@@ -281,7 +284,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
-              --retail-pace-icons  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
+              --retail-pace-icons  --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
   events:     --birdstrike  --rescue-at STEP  --seed N
   runs:       --screenshot PNG  --video FILE[.webp]  --video-fps N  --video-span FROM,TO  --frames N  --profile  --perf-log DIR  --sequence N  --sequence-step N  --time S  --quit-after S|go+S|end+S
@@ -380,8 +383,15 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut title = None;
     let mut pause_menu = None;
     let mut retail_pace_icons = false;
-    let mut hud =
-        HudOptions { show: true, mph: false, fps: false, stack: 0, parts: Parts::default(), layout: Layout::default() };
+    let mut hud = HudOptions {
+        show: true,
+        mph: false,
+        fps: false,
+        stack: 0,
+        card: PaceCard::default(),
+        parts: Parts::default(),
+        layout: Layout::default(),
+    };
     let mut at_drive = None;
     let (mut car_gearbox, mut grind_sound, mut car_lock) = (None, None, None);
     let mut debug_view = DebugView::default();
@@ -710,6 +720,16 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     .filter(|n| *n <= STACK_MAX)
                     .ok_or(format!("--pace-stack {value}: 0 to {STACK_MAX}"))?;
             }
+            "--pace-card" => {
+                let value = args.next().ok_or("--pace-card needs off, card or then")?;
+                hud.card.mode = CardMode::parse(&value).ok_or(format!("--pace-card {value}: off, card or then"))?;
+            }
+            "--pace-card-scale" => {
+                let value = args.next().ok_or("--pace-card-scale needs a percentage")?;
+                let wrong =
+                    || format!("--pace-card-scale {value}: {} to {} (percent)", CARD_SCALES.start(), CARD_SCALES.end());
+                hud.card.scale = value.parse().ok().filter(|s| CARD_SCALES.contains(s)).ok_or_else(wrong)?;
+            }
             "--hud-hide" | "--hud-show" => {
                 let list = args.next().ok_or(format!("{arg} needs a list of HUD parts"))?;
                 hud.parts = hud.parts.with(&list, arg == "--hud-show")?;
@@ -996,6 +1016,15 @@ mod tests {
     fn retail_pace_icons_are_an_opt_in_development_choice() {
         assert!(!parse("track-54_E").unwrap().retail_pace_icons);
         assert!(parse("track-54_E --retail-pace-icons").unwrap().retail_pace_icons);
+    }
+
+    #[test]
+    fn the_pace_card_is_on_with_its_then_chip_by_default() {
+        let card = parse("track-54_E").unwrap().hud.card;
+        assert_eq!((card.mode, card.scale), (CardMode::CardThen, 100));
+        let card = parse("track-54_E --pace-card card --pace-card-scale 150").unwrap().hud.card;
+        assert_eq!((card.mode, card.scale), (CardMode::Card, 150));
+        assert!(parse("track-54_E --pace-card big").is_err() && parse("track-54_E --pace-card-scale 20").is_err());
     }
 
     #[test]

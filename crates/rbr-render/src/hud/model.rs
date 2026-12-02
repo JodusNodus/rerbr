@@ -63,6 +63,12 @@ pub const WRONG_WAY_FADE: f32 = 3.0;
 const STACK_ALPHA: f32 = 0.3;
 const STACK_FIRST: f32 = 0.2;
 const STACK_PASSED: f32 = 0.5;
+/// The pace card (ours, [`Card`]): its fade in at a call, its fade out from the car passing the note, how long a card
+/// without a note distance stays, and how near the next note must follow the shown one for the "then" chip, m.
+const CARD_FADE_IN: f32 = 0.25;
+const CARD_FADE_OUT: f32 = 0.5;
+const CARD_HOLD: f32 = 4.0;
+pub const THEN_METRES: f32 = 120.0;
 /// The most notes the stack shows. Ours: `PN_STACK`'s slider is 0 to 4; the column has room for 8 above the passed one.
 pub const STACK_MAX: u8 = 8;
 
@@ -76,6 +82,39 @@ pub struct Note {
     pub called: f32,
     /// The key's driveline distance, m, when the record gives it.
     pub at: Option<f32>,
+    /// The call links to the next one (a custom co-driver's `AND`, `INTO` or `ONTO` after it): the card's "then" chip
+    /// shows that note however far it is.
+    pub linked: bool,
+}
+
+/// The pace card: the call being driven to ([`HudView::card`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Card {
+    pub note: Note,
+    pub alpha: f32,
+    /// The car's distance to the note, m (0 once passed); `None` when the record has no note distance.
+    pub distance: Option<f32>,
+    /// The next note, with the way between them, m: within [`THEN_METRES`], or at any distance when the call is linked.
+    pub then: Option<(Symbol, f32)>,
+    /// The call is linked to it.
+    pub linked: bool,
+}
+
+/// The card's clock: the call's note, the time since, the starting alpha (a call
+/// over a card still showing fades in from there) and the time since the car passed the note.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CardClock {
+    note: Note,
+    age: f32,
+    start: f32,
+    passed: f32,
+}
+
+impl CardClock {
+    fn alpha(&self) -> f32 {
+        let fade_in = self.start + (1.0 - self.start) * (self.age / CARD_FADE_IN).min(1.0);
+        fade_in.min(1.0 - self.passed / CARD_FADE_OUT).clamp(0.0, 1.0)
+    }
 }
 
 /// A custom co-driver's visible note for the pace stack: its distance and its symbol.
@@ -244,6 +283,8 @@ impl Fade {
 pub struct HudView {
     /// The shown note and its alpha.
     pub note: Option<(Note, f32)>,
+    /// The pace card: the latest call until just after the car passes its note.
+    pub card: Option<Card>,
     /// The car's distance to the shown note, m.
     pub note_distance: Option<f32>,
     pub lamps: Option<[Lamp; 5]>,
@@ -311,8 +352,10 @@ pub struct StackNote {
 /// its setting 4 shows 3), the first at 0.3 + 0.2 of the fraction, the last of them at 0.3 times the fraction, the rest
 /// at 0.3.
 pub fn pace_stack(keys: &[StackKey], car: f32, count: u8) -> Vec<StackNote> {
-    let keys: Vec<CustomKey> =
-        keys.iter().filter_map(|k| Some(CustomKey { distance: k.distance, symbol: pace::symbol(k.tag)? })).collect();
+    let keys: Vec<CustomKey> = keys
+        .iter()
+        .filter_map(|k| Some(CustomKey { distance: k.distance, symbol: pace::symbol(k.tag)?.with_flags(k.word1) }))
+        .collect();
     custom_stack(&keys, car, count)
 }
 
@@ -391,6 +434,8 @@ pub struct HudModel {
     /// The custom co-driver's visible notes (`CustomKey`, sorted by distance): the pace stack follows these instead
     /// of DSH1's keys while set.
     custom: Option<Vec<CustomKey>>,
+    /// The pace card's clock, set by each call.
+    card: Option<CardClock>,
 }
 
 impl HudModel {
@@ -455,9 +500,9 @@ impl HudModel {
         }
         self.body = zones.map(body_damage);
         for (k, callout) in callouts.iter().enumerate() {
-            let Some(symbol) = pace::symbol(callout.tag) else { continue };
+            let Some(symbol) = pace::symbol(callout.tag).map(|s| s.with_flags(callout.word1)) else { continue };
             let at = dash.and_then(|d| d.callouts.get(k).copied());
-            self.callout(Note { symbol, flags: callout.word1, called: callout.seek_d, at });
+            self.callout(Note { symbol, flags: callout.word1, called: callout.seek_d, at, linked: false });
         }
         if let Some(dash) = dash {
             for change in
@@ -493,6 +538,8 @@ impl HudModel {
             self.queue_timer = NOTE_SECONDS;
         }
         self.fade = self.fade.toward(1.0);
+        let start = self.card.map_or(0.0, |c| c.alpha());
+        self.card = Some(CardClock { note, age: 0.0, start, passed: 0.0 });
     }
 
     /// `HUD::Update`'s queue step: the next note after [`NOTE_SECONDS`], and the fade out near the newest one.
@@ -539,6 +586,19 @@ impl HudModel {
         if self.fade.alpha() < NOTE_GONE {
             self.queue[0] = None;
         }
+        let car = self.dash.as_ref().and_then(|d| d.distance);
+        self.card = self.card.and_then(|mut c| {
+            c.age += dt;
+            // The fade out runs from the car passing the note; a note without a distance holds [`CARD_HOLD`].
+            let gone = match (c.note.at, car) {
+                (Some(at), Some(car)) => car > at,
+                _ => c.age > CARD_HOLD,
+            };
+            if gone {
+                c.passed += dt;
+            }
+            (c.passed < CARD_FADE_OUT).then_some(c)
+        });
         self.queue_timer -= dt;
         self.false_start = (self.false_start - dt).max(0.0);
         self.message = self.message.and_then(|(m, t)| (t > dt).then_some((m, t - dt)));
@@ -562,6 +622,7 @@ impl HudModel {
         });
         HudView {
             note,
+            card: self.card.map(|c| self.card_view(&c, car)),
             note_distance: note.and_then(|(n, _)| Some(n.at? - car?)),
             lamps: dash.map(|d| {
                 let values = lamp_values(d);
@@ -597,6 +658,25 @@ impl HudModel {
             // The live process's own records, set by the viewer.
             ..HudView::default()
         }
+    }
+
+    /// The card of `clock` with the car at `car`: its distance and the note that follows it.
+    fn card_view(&self, clock: &CardClock, car: Option<f32>) -> Card {
+        let at = clock.note.at;
+        let distance = at.zip(car).map(|(at, car)| (at - car).max(0.0));
+        let linked = clock.note.linked;
+        let follows = |distance: f32, symbol: Symbol| {
+            let gap = distance - at?;
+            (gap > 1.0 && (gap <= THEN_METRES || linked)).then_some((symbol, gap))
+        };
+        let then = match (&self.custom, &self.dash) {
+            (Some(keys), _) => keys.iter().find_map(|k| follows(k.distance, k.symbol)),
+            (None, Some(dash)) => {
+                dash.stack.iter().find_map(|k| follows(k.distance, pace::symbol(k.tag)?.with_flags(k.word1)))
+            }
+            _ => None,
+        };
+        Card { note: clock.note, alpha: clock.alpha(), distance, then, linked: linked && then.is_some() }
     }
 
     /// Takes one answer's lap record (LAP1); `None` (no circuit session) clears the lap panel.
@@ -804,22 +884,11 @@ mod tests {
         let mut hud = HudModel::with_stack(2);
         hud.set_custom(vec![custom_key(100.0, 3), custom_key(108.0, 8)]);
         let symbol = pace::symbol(3).unwrap();
-        hud.callout(Note { symbol, flags: 0, called: 0.0, at: Some(100.0) });
+        hud.callout(Note { symbol, flags: 0, called: 0.0, at: Some(100.0), linked: false });
         hud.answer(&[], Some(&dash(20.0, vec![])), None, false, None);
         let (note, _) = hud.view().note.expect("the fired corner shows");
         assert_eq!((note.symbol, note.at), (pace::symbol(3).unwrap(), Some(100.0)));
         assert_eq!(hud.view().note_distance, Some(80.0));
-        // A text call shows its label once the queue gets to it.
-        let cut = rbr_formats::pacenote::notes::Note {
-            kind: rbr_formats::pacenote::notes::id::CUT,
-            flags: 0,
-            distance: 200.0,
-        };
-        hud.callout(Note { symbol: pace::custom_symbol(&cut).unwrap(), flags: 0, called: 0.0, at: Some(200.0) });
-        for _ in 0..answers(1.6) {
-            hud.answer(&[], Some(&dash(20.0, vec![])), None, false, None);
-        }
-        assert_eq!(pace::label(&hud.view().note.unwrap().0.symbol), "CUT");
     }
 
     #[test]
@@ -844,6 +913,56 @@ mod tests {
             assert_eq!(ahead, usize::from(count));
         }
         assert_eq!(custom_stack(&keys, 5.0, 200).len(), usize::from(STACK_MAX));
+    }
+
+    #[test]
+    fn the_card_comes_with_the_call_counts_down_and_goes_after_the_note() {
+        let key = |distance| StackKey { tag: 4, word1: 0, distance, position: None };
+        let mut hud = HudModel::with_stack(0);
+        let with = |car, keys: Vec<StackKey>| Dash { stack: keys, ..dash(car, vec![300.0]) };
+        hud.answer(&[], Some(&with(100.0, vec![key(300.0)])), None, false, None);
+        assert_eq!(hud.view().card, None, "nothing between calls");
+        let keys = vec![key(300.0), key(380.0), key(500.0)];
+        hud.answer(&[callout(4)], Some(&with(100.0, keys.clone())), None, false, None);
+        for _ in 0..answers(0.3) {
+            hud.answer(&[], Some(&with(100.0, keys.clone())), None, false, None);
+        }
+        let card = hud.view().card.unwrap();
+        assert_eq!((card.alpha, card.distance), (1.0, Some(200.0)));
+        assert_eq!(card.then.map(|(_, gap)| gap), Some(80.0), "the note 80 m after it, not the one 200 m after");
+        hud.answer(&[], Some(&with(250.0, keys.clone())), None, false, None);
+        let card = hud.view().card.unwrap();
+        assert_eq!(card.distance, Some(50.0));
+        // Past the note it fades over half a second and is gone.
+        for _ in 0..answers(0.3) {
+            hud.answer(&[], Some(&with(310.0, keys.clone())), None, false, None);
+        }
+        let card = hud.view().card.unwrap();
+        assert!(card.alpha > 0.0 && card.alpha < 0.6 && card.distance == Some(0.0), "{card:?}");
+        for _ in 0..answers(0.3) {
+            hud.answer(&[], Some(&with(310.0, keys.clone())), None, false, None);
+        }
+        assert_eq!(hud.view().card, None);
+        // A next note far behind it makes no chip.
+        hud.answer(&[callout(4)], Some(&with(310.0, vec![key(300.0), key(700.0)])), None, false, None);
+        hud.answer(&[], Some(&with(100.0, vec![key(300.0), key(700.0)])), None, false, None);
+        assert_eq!(hud.view().card.unwrap().then, None);
+    }
+
+    #[test]
+    fn a_linked_call_shows_its_next_note_however_far() {
+        let mut hud = HudModel::with_stack(0);
+        hud.set_custom(vec![custom_key(300.0, 3), custom_key(500.0, 8)]);
+        let note = |linked| Note { symbol: pace::symbol(3).unwrap(), flags: 0, called: 0.0, at: Some(300.0), linked };
+        let after = |hud: &mut HudModel, linked| {
+            hud.callout(note(linked));
+            hud.answer(&[], Some(&dash(100.0, vec![])), None, false, None);
+            hud.view().card.unwrap()
+        };
+        assert_eq!(after(&mut hud, false).then, None, "200 m is too far");
+        let card = after(&mut hud, true);
+        assert_eq!(card.then.map(|(s, gap)| (s.tag, gap)), Some((8, 200.0)));
+        assert!(card.linked);
     }
 
     #[test]

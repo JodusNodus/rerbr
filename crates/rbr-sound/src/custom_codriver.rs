@@ -120,6 +120,8 @@ pub struct HudCall {
     pub note: usize,
     /// The called distance to the next note, m (0 when the call says none).
     pub called: f32,
+    /// The call ends with a link to the next one (an `AND`, or the next note's `INTO`/`ONTO`).
+    pub link: bool,
 }
 
 impl CustomCoDriver {
@@ -313,7 +315,7 @@ impl CustomCoDriver {
             DistanceCall::Range(metres) => metres as f32,
             _ => 0.0,
         };
-        hud.push(HudCall { note: k, called });
+        hud.push(HudCall { note: k, called, link: matches!(distance_call, DistanceCall::And | DistanceCall::Link(_)) });
         if std::mem::take(&mut self.and) {
             self.say_id(id::AND, self.take.0, out, rand);
         }

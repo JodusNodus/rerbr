@@ -747,10 +747,9 @@ pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, comma
         Ok(driver) => driver,
         Err(e) => return eprintln!("viewer: custom HUD: {e}"),
     };
-    let keys: Vec<CustomKey> = driver
-        .notes()
-        .iter()
-        .filter_map(|note| Some(CustomKey { distance: note.distance, symbol: pace::custom_symbol(note)? }))
+    let notes = driver.notes();
+    let keys: Vec<CustomKey> = (0..notes.len())
+        .filter_map(|k| Some(CustomKey { distance: notes[k].distance, symbol: pace::custom_symbol_in(notes, k)? }))
         .collect();
     eprintln!("viewer: custom HUD: {} notes ({})", keys.len(), choice.voice);
     process.set_custom(driver, keys);

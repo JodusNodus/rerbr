@@ -10,7 +10,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
-use crate::hud::pace::{Kind, Symbol};
+use crate::hud::pace::{Kind, Mods, Symbol};
 
 /// Whether `kind` has a vector icon: everything but a custom co-driver's text calls, which keep their words.
 pub fn draws(kind: Kind) -> bool {
@@ -29,15 +29,25 @@ pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32) {
         center: rect.center(),
         half: rect.width() / 2.0,
         dir: if symbol.left { -1.0 } else { 1.0 },
-        ink: pace_tint(symbol.colour, alpha),
-        shadow: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 160.0) as u8),
+        ink: pace_tint(std::array::from_fn(|i| symbol.colour[i] * base_colour(kind)[i]), alpha),
+        shadow: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 235.0) as u8),
         knock: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 235.0) as u8),
         width: rect.width() * 0.10,
+        fit: 1.0,
+        dx: 0.0,
         lines: Vec::new(),
+        thin: Vec::new(),
         fills: Vec::new(),
         texts: Vec::new(),
     };
     match kind {
+        Kind::Corner(grade) if !symbol.mods.shown().is_empty() => {
+            // Marks stand in a column at the outer edge: the corner makes room, a little smaller.
+            (pen.fit, pen.dx) = (0.84, 0.15);
+            pen.corner(grade.clamp(1, 6));
+            (pen.fit, pen.dx) = (1.0, 0.0);
+            pen.marks(symbol.mods);
+        }
         Kind::Corner(grade) => pen.corner(grade.clamp(1, 6)),
         Kind::Twisty => pen.twisty(),
         Kind::Narrow => pen.narrow(),
@@ -50,6 +60,23 @@ pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32) {
         Kind::Text(_) => {}
     }
     pen.finish();
+}
+
+/// The icon's own colour, which the symbol's tint multiplies as it does the sprite's texels (the game's sprites carry
+/// the colour in the image). The grade coding drivers know: green easy and flat, yellow the middle grades and most
+/// warnings, red the tight ones, orange caution, blue water. Measured as the brightest texels' mean of each menu-bank
+/// sprite (`GEN_BOX_PACE_VERSION1_*`); the bridge sprite is near black, ours is white so it reads in its tint.
+fn base_colour(kind: Kind) -> [f32; 3] {
+    const GREEN: [f32; 3] = [0.20, 0.80, 0.20];
+    const YELLOW: [f32; 3] = [1.0, 0.83, 0.0];
+    match kind {
+        Kind::Corner(1 | 2) | Kind::Flat | Kind::Straight => GREEN,
+        Kind::Corner(3 | 4) | Kind::Twisty | Kind::Narrow | Kind::Crest => YELLOW,
+        Kind::Corner(_) => [1.0, 0.0, 0.0],
+        Kind::Caution => [1.0, 0.41, 0.0],
+        Kind::Water => [0.38, 0.38, 0.96],
+        Kind::Bridge | Kind::Text(_) => [1.0; 3],
+    }
 }
 
 fn pace_tint(rgb: [f32; 3], alpha: f32) -> Color32 {
@@ -73,14 +100,22 @@ struct Pen<'a> {
     /// Colour of a digit knocked out of its badge.
     knock: Color32,
     width: f32,
+    /// The icon's scale and shift in x (normalized), to make room for the marks.
+    fit: f32,
+    dx: f32,
     lines: Vec<Vec<Pos2>>,
+    /// The marks' finer lines.
+    thin: Vec<Vec<Pos2>>,
     fills: Vec<Vec<Pos2>>,
     texts: Vec<(Pos2, FontId, String)>,
 }
 
 impl Pen<'_> {
     fn pt(&self, x: f32, y: f32) -> Pos2 {
-        Pos2::new(self.center.x + x * self.dir * self.half * 2.0, self.center.y + y * self.half * 2.0)
+        Pos2::new(
+            self.center.x + (x * self.fit + self.dx) * self.dir * self.half * 2.0,
+            self.center.y + y * self.fit * self.half * 2.0,
+        )
     }
 
     /// A polyline through the normalized `points`.
@@ -150,14 +185,21 @@ impl Pen<'_> {
     /// Paints the icon: every outline (lines and filled shapes) first, then every colour, then the badge digits.
     fn finish(&self) {
         let outline = self.half * 2.0 * 0.035;
+        let fine = self.width * 0.7;
         for line in &self.lines {
             self.trace(line, Stroke::new(self.width + outline, self.shadow));
+        }
+        for line in &self.thin {
+            self.trace(line, Stroke::new(fine + outline, self.shadow));
         }
         for fill in &self.fills {
             self.painter.add(Shape::convex_polygon(fill.clone(), self.shadow, Stroke::new(outline, self.shadow)));
         }
         for line in &self.lines {
             self.trace(line, Stroke::new(self.width, self.ink));
+        }
+        for line in &self.thin {
+            self.trace(line, Stroke::new(fine, self.ink));
         }
         for fill in &self.fills {
             self.painter.add(Shape::convex_polygon(fill.clone(), self.ink, Stroke::NONE));
@@ -166,6 +208,45 @@ impl Pen<'_> {
             // The default face has no bold: a second, slightly offset draw keeps the small digit legible.
             for dx in [0.0, font.size * 0.04] {
                 self.painter.text(*pos + Vec2::new(dx, 0.0), Align2::CENTER_CENTER, text, font.clone(), self.knock);
+            }
+        }
+    }
+
+    /// The corner's marks ([`Mods::shown`]: at most two) in a column down its outer side, each a simple bold sign in
+    /// a cell of about a third of the box: a chevron to the inside for a cut, a ring with a bar across for don't cut,
+    /// a long shallow arc for long, a tightening hook for tightens (with a dot for bad).
+    fn marks(&mut self, mods: Mods) {
+        use std::f32::consts::PI;
+        let arc = |centre: [f32; 2], r: f32, from: f32, to: f32| -> Vec<[f32; 2]> {
+            (0..=16)
+                .map(|k| {
+                    let a = from + (to - from) * k as f32 / 16.0;
+                    [centre[0] + r * a.cos(), centre[1] + r * a.sin()]
+                })
+                .collect()
+        };
+        for (i, mark) in mods.shown().into_iter().enumerate() {
+            let (cx, cy) = (-0.32, -0.20 + 0.36 * i as f32);
+            let h = 0.15;
+            let at = |x: f32, y: f32| [cx + x, cy + y];
+            let lines: Vec<Vec<[f32; 2]>> = match mark {
+                Mods::CUT => vec![vec![at(-h * 0.7, -h), at(h * 0.7, 0.0), at(-h * 0.7, h)]],
+                Mods::DONT_CUT => {
+                    // Not quite closed: a closed polyline this small spikes at its join.
+                    let ring = arc([cx, cy], h, PI + 0.1, 3.0 * PI - 0.1);
+                    vec![ring, vec![at(-h * 0.7, h * 0.7), at(h * 0.7, -h * 0.7)]]
+                }
+                Mods::LONG => vec![arc(at(0.0, h * 1.1), h * 1.5, -PI * 0.8, -PI * 0.2)],
+                _ => {
+                    if mark == Mods::TIGHTENS_BAD {
+                        self.dot(at(0.0, h), 0.04);
+                    }
+                    let up = if mark == Mods::TIGHTENS_BAD { -0.05 } else { 0.0 };
+                    vec![arc(at(0.0, up), h * 0.9, PI * 0.1, PI * 1.9)]
+                }
+            };
+            for line in lines {
+                self.thin.push(line.iter().map(|[x, y]| self.pt(*x, *y)).collect());
             }
         }
     }
