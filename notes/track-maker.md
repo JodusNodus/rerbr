@@ -485,7 +485,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `treeset::airy` keeps `AIRY_KEEP` 0.4 of a bare scan card's crown texels (solid beige walls before).
 - Conifers: crown radius ≥ `CONIFER_ASPECT` 0.2 h, width `TS_CONIFER_WIDTH` 0.7-2.6 (narrow LiDAR crowns made spires);
   `FILL_CONIFER_BROAD` 0.6 of fill and `OPEN_CONIFER_BROAD` 0.2 of open conifers draw as broadleaves (LiDAR said ~31 % conifer
-  where the video is mixed); trees ≥ `MATURE_CONIFER` 12 m take the broadest family; cards `CONIFER_LIGHT` 1.3 top, 0.65 bottom,
+  where the video is mixed), none in a spruce plantation (`SPRUCE_STAND`: 4+ detected crowns in the 3x3 10 m cells, 70 %+
+  conifer; P16 had 245 of 465 fill conifers among 80 % detected conifers drawn as lime broadleaves where the video has
+  near-black walls; 7637 now a spruce wall both sides, proof PASS 7.45-7.8 km); trees ≥ `MATURE_CONIFER` 12 m take the broadest family; cards `CONIFER_LIGHT` 1.3 top, 0.65 bottom,
   0.7 inner.
 - Crown fit: a model's foliage starts at `crown_base` (2nd percentile of cut-out vertices); trees are enlarged and sunk so it
   starts at `CROWN_START` 0.3 (broadleaf) or 0.12 (conifer) of the height. `crown_fill` measures the foliage share of the card
