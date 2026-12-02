@@ -2532,6 +2532,7 @@ dependencies = [
  "cpal",
  "hound",
  "lewton",
+ "rbr-btb",
  "rbr-engine",
  "rbr-formats",
  "rbr-gameplay",
