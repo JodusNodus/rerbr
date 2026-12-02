@@ -28,7 +28,8 @@
 //! under NGP's physics (`rbr-standalone --ngp-physics`; the viewer's 7 ms frames, so a step of sound is still 7 ms)
 //! and `--car` replaces the `.auto`'s car, for NGP's own cars. `--rsf-car` drives an RSF car under NGP
 //! (`rbr-standalone --rsf-car`) in slot 5 with its FMOD bank's sound (`rbr_sound::fmod`; `RBR_RSF`'s
-//! `AudioFMOD/`), or without one (or with `--no-fmod`) slot 5's retail sound, as the viewer plays it; `--car-pack`
+//! `AudioFMOD/`), or without one the generated default bank (`rbr_sound::default_bank`), as the viewer plays it;
+//! `--no-fmod` plays slot 5's retail sound instead, the 1.02 reference for A/B renders; `--car-pack`
 //! with `--car-model`, `--car-bank` and `--car-key` drives a pack car the launcher resolved.
 //! `--codriver-mod`
 //! calls the notes with a co-driver mod (`rbr_sound::custom_codriver`), its Pacenote plugin folder: the voice (default
@@ -100,9 +101,8 @@ struct Args {
     rsf_car: Option<String>,
     pack_car: rbr_formats::car_pack::Flags,
     fmod: bool,
-    /// `--default-bank`: a car without an FMOD bank plays the generated default bank instead of slot 5's
-    /// retail sound (disc-less it always does); on a car with an FMOD bank it forces the default bank, for A/B
-    /// renders.
+    /// `--default-bank`: a car with an FMOD bank plays the generated default bank instead (a car without one
+    /// always does), for A/B renders.
     default_bank: bool,
     solo: Option<usize>,
     volumes: rbr_sound::mixer::Volumes,
@@ -661,12 +661,11 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
         models.fmod = Some(fmod);
     }
-    // A car without an FMOD bank plays the generated default bank instead of slot 5's retail sound: disc-less
-    // always (no retail `audio.dat` for it), with the install only when opted in (`--default-bank`, which forces
-    // the default bank on a bank car too, for A/B renders).
-    if (models.fmod.is_none() || args.default_bank)
+    // A pack or RSF car without an FMOD bank plays the generated default bank, install or not (`--default-bank`
+    // forces it on a bank car too; `--no-fmod` keeps slot 5's retail sound, the 1.02 reference: both A/B renders).
+    if args.fmod
+        && (models.fmod.is_none() || args.default_bank)
         && (args.rsf_car.is_some() || args.pack_car.pack.is_some())
-        && (data.audio_dat().is_none() || args.default_bank)
     {
         match default_params(args) {
             Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
@@ -919,7 +918,7 @@ mod tests {
         );
         let args = run("--recording R --out O --ngp-physics N --camera trackside --no-fmod").unwrap();
         assert!(matches!(args.camera, Camera::Trackside { .. }) && !args.fmod);
-        // The default engine bank is opt-in (disc-less it needs no flag).
+        // Forcing the default engine bank on a bank car is opt-in.
         assert!(!run("--recording R --out O --ngp-physics N").unwrap().default_bank);
         assert!(run("--recording R --out O --ngp-physics N --default-bank").unwrap().default_bank);
     }

@@ -265,23 +265,20 @@ fn run() -> Result<(), String> {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
     }
-    // A pack car without an FMOD bank plays the generated default bank from its own data: disc-less always (no
-    // retail `audio.dat` for slot 5's sound), with the retail install only when opted in (`--default-bank`, which
-    // forces the default bank on a bank car too, for A/B renders).
+    // A pack car without an FMOD bank plays the generated default bank from its own data, install or not
+    // (`--default-bank` forces it on a bank car too, for A/B renders).
     let mut default_fmod = None;
     if fmod_bank.is_none() || args.default_bank {
         if let (Some(pack), Some(model)) = (&args.pack_car.pack, &args.pack_car.model) {
-            if data.audio_dat().is_none() || args.default_bank {
-                match rbr_sound::default_bank::EngineParams::for_pack_model(pack, model) {
-                    Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
-                        Ok(car) => {
-                            eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());
-                            default_fmod = Some(car);
-                        }
-                        Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
-                    },
+            match rbr_sound::default_bank::EngineParams::for_pack_model(pack, model) {
+                Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
+                    Ok(car) => {
+                        eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());
+                        default_fmod = Some(car);
+                    }
                     Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
-                }
+                },
+                Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
             }
         }
     }
