@@ -59,7 +59,7 @@ NGP's handler (`CarControl::ngp`); a replay entry still goes through the quantiz
 `ControlPath`, the single-step gate and the unread event copies (`generated_control`, `checkpoint`, `marker_fired`,
 `time_card`, `elapsed`, `clock`) are removed.
 
-- RSF renames the install's file to `PC_InputFilter.ini.bak`, leaving the built-in grid, whose digital steering runs at a tenth of the retail file's rates (not in code).
+- RSF renames the install's file to `PC_InputFilter.ini.bak`, leaving the built-in grid, whose digital steering runs at a tenth of the retail file's rates. Live play always takes the built-in grid and never reads the file (user, 2026-12-02); keys and stick get our rates (`--key-steering`, `--stick-steering`, steering-input.md).
 - Live play takes the profile grid from `--saves`/`--profile` on the NGP path only; FRM1 holds the payload after the filter, so `--boot` never runs it.
 
 ## Stage states
