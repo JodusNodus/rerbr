@@ -41,9 +41,9 @@ pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32) {
         texts: Vec::new(),
     };
     match kind {
-        Kind::Corner(grade) if symbol.mods != Mods::default() => {
+        Kind::Corner(grade) if !symbol.mods.shown().is_empty() => {
             // Marks stand in a column at the outer edge: the corner makes room, a little smaller.
-            (pen.fit, pen.dx) = (0.88, 0.12);
+            (pen.fit, pen.dx) = (0.84, 0.15);
             pen.corner(grade.clamp(1, 6));
             (pen.fit, pen.dx) = (1.0, 0.0);
             pen.marks(symbol.mods);
@@ -185,7 +185,7 @@ impl Pen<'_> {
     /// Paints the icon: every outline (lines and filled shapes) first, then every colour, then the badge digits.
     fn finish(&self) {
         let outline = self.half * 2.0 * 0.035;
-        let fine = self.width * 0.55;
+        let fine = self.width * 0.7;
         for line in &self.lines {
             self.trace(line, Stroke::new(self.width + outline, self.shadow));
         }
@@ -212,52 +212,37 @@ impl Pen<'_> {
         }
     }
 
-    /// The corner's marks in a column down its outer side, each in a cell of about a fifth of the box: a chevron
-    /// to the inside for a cut, crossed for don't cut, a long shallow arc for long, a tightening spiral for tightens
-    /// (with a dot for bad) and a question mark for maybe. Thin lines, like the badge's weight.
+    /// The corner's marks ([`Mods::shown`]: at most two) in a column down its outer side, each a simple bold sign in
+    /// a cell of about a third of the box: a chevron to the inside for a cut, a ring with a bar across for don't cut,
+    /// a long shallow arc for long, a tightening hook for tightens (with a dot for bad).
     fn marks(&mut self, mods: Mods) {
         use std::f32::consts::PI;
-        for (i, mark) in Mods::ALL.into_iter().filter(|m| mods.has(*m)).take(4).enumerate() {
-            let (cx, cy) = (-0.36, -0.30 + 0.27 * i as f32);
-            let h = 0.11;
+        let arc = |centre: [f32; 2], r: f32, from: f32, to: f32| -> Vec<[f32; 2]> {
+            (0..=16)
+                .map(|k| {
+                    let a = from + (to - from) * k as f32 / 16.0;
+                    [centre[0] + r * a.cos(), centre[1] + r * a.sin()]
+                })
+                .collect()
+        };
+        for (i, mark) in mods.shown().into_iter().enumerate() {
+            let (cx, cy) = (-0.32, -0.20 + 0.36 * i as f32);
+            let h = 0.15;
             let at = |x: f32, y: f32| [cx + x, cy + y];
-            let spiral = |scale: f32, up: f32| -> Vec<[f32; 2]> {
-                (0..=18)
-                    .map(|k| {
-                        let t = k as f32 / 18.0;
-                        let (a, r) = (t * 1.8 * PI, 0.125 * scale * (1.0 - 0.6 * t));
-                        at(r * a.cos(), up + r * a.sin())
-                    })
-                    .collect()
-            };
             let lines: Vec<Vec<[f32; 2]>> = match mark {
-                Mods::CUT => vec![vec![at(-h, -h), at(h, 0.0), at(-h, h)]],
+                Mods::CUT => vec![vec![at(-h * 0.7, -h), at(h * 0.7, 0.0), at(-h * 0.7, h)]],
                 Mods::DONT_CUT => {
-                    vec![vec![at(-h, -h), at(h, 0.0), at(-h, h)], vec![at(-h * 1.3, h * 1.3), at(h * 1.3, -h * 1.3)]]
+                    // Not quite closed: a closed polyline this small spikes at its join.
+                    let ring = arc([cx, cy], h, PI + 0.1, 3.0 * PI - 0.1);
+                    vec![ring, vec![at(-h * 0.7, h * 0.7), at(h * 0.7, -h * 0.7)]]
                 }
-                Mods::LONG => {
-                    vec![(0..=12)
-                        .map(|k| {
-                            let t = k as f32 / 12.0;
-                            at(-0.16 + 0.32 * t, 0.06 - 0.12 * (PI * t).sin())
-                        })
-                        .collect()]
-                }
-                Mods::TIGHTENS => vec![spiral(1.0, 0.0)],
-                Mods::TIGHTENS_BAD => {
-                    self.dot(at(0.0, 0.12), 0.035);
-                    vec![spiral(0.85, -0.03)]
-                }
+                Mods::LONG => vec![arc(at(0.0, h * 1.1), h * 1.5, -PI * 0.8, -PI * 0.2)],
                 _ => {
-                    self.dot(at(0.0, 0.12), 0.035);
-                    let mut hook: Vec<[f32; 2]> = (0..=14)
-                        .map(|k| {
-                            let a = PI + 1.5 * PI * k as f32 / 14.0;
-                            at(0.075 * a.cos(), -0.05 + 0.075 * a.sin())
-                        })
-                        .collect();
-                    hook.push(at(0.0, 0.05));
-                    vec![hook]
+                    if mark == Mods::TIGHTENS_BAD {
+                        self.dot(at(0.0, h), 0.04);
+                    }
+                    let up = if mark == Mods::TIGHTENS_BAD { -0.05 } else { 0.0 };
+                    vec![arc(at(0.0, up), h * 0.9, PI * 0.1, PI * 1.9)]
                 }
             };
             for line in lines {

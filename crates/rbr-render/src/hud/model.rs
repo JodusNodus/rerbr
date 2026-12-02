@@ -94,20 +94,17 @@ pub struct Card {
     pub alpha: f32,
     /// The car's distance to the note, m (0 once passed); `None` when the record has no note distance.
     pub distance: Option<f32>,
-    /// The way from the call to the note the car has covered, 0 to 1.
-    pub fraction: f32,
     /// The next note, with the way between them, m: within [`THEN_METRES`], or at any distance when the call is linked.
     pub then: Option<(Symbol, f32)>,
     /// The call is linked to it.
     pub linked: bool,
 }
 
-/// The card's clock: the call's note, the car's distance when it came, the time since, the starting alpha (a call
+/// The card's clock: the call's note, the time since, the starting alpha (a call
 /// over a card still showing fades in from there) and the time since the car passed the note.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct CardClock {
     note: Note,
-    from: Option<f32>,
     age: f32,
     start: f32,
     passed: f32,
@@ -542,8 +539,7 @@ impl HudModel {
         }
         self.fade = self.fade.toward(1.0);
         let start = self.card.map_or(0.0, |c| c.alpha());
-        let from = self.dash.as_ref().and_then(|d| d.distance);
-        self.card = Some(CardClock { note, from, age: 0.0, start, passed: 0.0 });
+        self.card = Some(CardClock { note, age: 0.0, start, passed: 0.0 });
     }
 
     /// `HUD::Update`'s queue step: the next note after [`NOTE_SECONDS`], and the fade out near the newest one.
@@ -664,14 +660,10 @@ impl HudModel {
         }
     }
 
-    /// The card of `clock` with the car at `car`: its distance, the way covered and the note that follows it.
+    /// The card of `clock` with the car at `car`: its distance and the note that follows it.
     fn card_view(&self, clock: &CardClock, car: Option<f32>) -> Card {
         let at = clock.note.at;
         let distance = at.zip(car).map(|(at, car)| (at - car).max(0.0));
-        let fraction = match (at, clock.from, car) {
-            (Some(at), Some(from), Some(car)) if at - from > 1.0 => ((car - from) / (at - from)).clamp(0.0, 1.0),
-            _ => 0.0,
-        };
         let linked = clock.note.linked;
         let follows = |distance: f32, symbol: Symbol| {
             let gap = distance - at?;
@@ -684,7 +676,7 @@ impl HudModel {
             }
             _ => None,
         };
-        Card { note: clock.note, alpha: clock.alpha(), distance, fraction, then, linked: linked && then.is_some() }
+        Card { note: clock.note, alpha: clock.alpha(), distance, then, linked: linked && then.is_some() }
     }
 
     /// Takes one answer's lap record (LAP1); `None` (no circuit session) clears the lap panel.
@@ -940,7 +932,7 @@ mod tests {
         assert_eq!(card.then.map(|(_, gap)| gap), Some(80.0), "the note 80 m after it, not the one 200 m after");
         hud.answer(&[], Some(&with(250.0, keys.clone())), None, false, None);
         let card = hud.view().card.unwrap();
-        assert_eq!((card.distance, card.fraction), (Some(50.0), 0.75));
+        assert_eq!(card.distance, Some(50.0));
         // Past the note it fades over half a second and is gone.
         for _ in 0..answers(0.3) {
             hud.answer(&[], Some(&with(310.0, keys.clone())), None, false, None);

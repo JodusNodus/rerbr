@@ -89,8 +89,14 @@ impl Mods {
     pub const TIGHTENS: Mods = Mods(8);
     pub const TIGHTENS_BAD: Mods = Mods(16);
     pub const MAYBE: Mods = Mods(32);
-    /// In the order the icon draws them.
-    pub const ALL: [Mods; 6] = [Mods::CUT, Mods::DONT_CUT, Mods::LONG, Mods::TIGHTENS, Mods::TIGHTENS_BAD, Mods::MAYBE];
+    /// The marks the icon draws, most important first: don't cut (else cut), then tightens (bad, else plain), then
+    /// long, at most two; `MAYBE` has none.
+    pub fn shown(self) -> Vec<Mods> {
+        let pick = |first: Mods, second: Mods| [first, second].into_iter().find(|m| self.has(*m));
+        let list =
+            [pick(Mods::DONT_CUT, Mods::CUT), pick(Mods::TIGHTENS_BAD, Mods::TIGHTENS), pick(Mods::LONG, Mods::LONG)];
+        list.into_iter().flatten().take(2).collect()
+    }
 
     pub fn has(self, mark: Mods) -> bool {
         self.0 & mark.0 != 0
