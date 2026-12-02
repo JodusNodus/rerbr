@@ -1,6 +1,6 @@
-//! The pace-note symbols as the game draws them: its `GEN_BOX_PACE_VERSION1_*` sprites from the menu bank
-//! (`hud::pace::sprite`, the 1280 bank's), mirrored for the left corners and tinted by the symbol's colour. A custom
-//! co-driver's text calls, and every symbol when the bank does not load, are drawn as their words.
+//! The pace-note symbols: our vector icons (`pace_vector`), or for the development A/B (`--retail-pace-icons`) the
+//! game's `GEN_BOX_PACE_VERSION1_*` sprites from the menu bank (`hud::pace::sprite`, the 1280 bank's), mirrored for
+//! the left corners and tinted by the symbol's colour. A custom co-driver's text calls keep their words.
 
 use std::collections::HashMap;
 

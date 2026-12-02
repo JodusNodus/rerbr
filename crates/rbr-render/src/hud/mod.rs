@@ -311,8 +311,7 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    /// The overlay with our HUD ([`stock::Stock`]), its pace notes as words ([`stock::Stock::new`] has the game's
-    /// sprites).
+    /// The overlay with our HUD ([`stock::Stock`]) and its vector pace icons.
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Overlay {
         Overlay::with_hud(device, format, Box::<stock::Stock>::default())
     }
