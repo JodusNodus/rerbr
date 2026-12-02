@@ -229,17 +229,18 @@ impl Renderer {
                 span(&mut profiler, &mut scene_encoder, "dials", t);
             }
             // The large writes so far (the car's moving parts, the grass, the drops, the dials') in a submission of their
-            // own: the sun's maps, the reflection cube and the mirrors read them before the scene.
-            if let Some(uploads) = self.uploads.take() {
-                self.queue.submit([uploads]);
-            }
-            // The particles' steps and the view's billboards, submitted before the mirrors and the frame draw them.
-            if let Some(particles) = &mut self.particles {
+            // own: the sun's maps, the reflection cube and the mirrors read them before the scene. With them the
+            // particles' steps and the view's billboards, which the mirrors and the frame draw.
+            let particles = self.particles.as_mut().map(|particles| {
                 let mut encoder = self.device.create_command_encoder(&Default::default());
                 let t = mark(&mut profiler, &mut encoder);
                 particles.compute(&mut encoder);
                 span(&mut profiler, &mut encoder, "particles, compute", t);
-                self.queue.submit([encoder.finish()]);
+                encoder.finish()
+            });
+            let uploads = self.uploads.take();
+            if uploads.is_some() || particles.is_some() {
+                self.queue.submit(uploads.into_iter().chain(particles));
             }
             if let (Some(casting), true) = (casting(), blocking) {
                 let t = mark(&mut profiler, &mut scene_encoder);
