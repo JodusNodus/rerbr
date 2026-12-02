@@ -9,7 +9,7 @@
 //! - the track emitters' chimney smoke, from the `.dls`.
 
 use glam::Vec3;
-use rbr_formats::skidmarks::{Record, Skidmarks};
+use crate::skidmarks::{Record, Skidmarks};
 
 use super::sim::{EmitterDef, Look, Shape, Simulation};
 use super::wheel_spray::ground::{self, Kind};
