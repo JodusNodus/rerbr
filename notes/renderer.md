@@ -483,14 +483,23 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   a fraction of their track-light (floodlights, not beams); the headlights' beams reach 40 m; the tail lamps light
   no air (even a 12 m halo bloomed red over the night sky). Nothing nearer than 3 m marches (the cabin, with a
   margin past the windscreen: a depth threshold flip-flopped on the pillars and dash). Measured at merge
-  (`21b322bb`, off/on region means): Sardian night sky (6,4,4)/(7,5,5), the fog-532 veil (99,121,140)/(109,126,141),
-  golden-532 cockpit roof liner (45,47,49)/(56,59,61): a smooth +11 from the brighter windscreen through the glare
-  (the march leaves the liner alone; the lift shows the liner texture's own mottling, which reads blotchy; open).
-  RMSE on vs off (47 shots): clear/day/rain 0.002-0.049, night 0.024-0.033, fog about 0.12, snow whiteout
-  0.053-0.063 (heavy snow fogs stay darker than they should). Cost: the light 0.08/0.12 ms at 1080p/1440p, the
-  march in post +0.11/+0.20 ms; off byte-identical (47 shots RMSE 0 vs main). Open: the cockpit liner lift,
-  heavy snow (per-froxel sky-LUT sampling would replace the fits), the shaded air's dimming of the frame (the
-  shafts subtract it, the march only adds), the launcher's Graphics switch.
+  (`21b322bb`) the cockpit liner lifted +11 and heavy snow read dark; fixed since (below).
+  Fog-open-items (branch `render/fog-open-items`): (1) The analytic fog mixes in display units (`graded(mix(c_disp,
+  haze_disp, cover))`); the march added linear scatter over the linear scene, which over dark ground (far forest) is
+  about 2x the fog (pow 2.2 is convex). Now the air's froxels hold display-unit scatter and `fs_pre_fog` computes
+  `pow(pow(scene,1/2.2)*T + air, 2.2) + own`; dust and lamps stay linear in a second half of the lit map (128
+  layers, `volume_half`). With it the slice read is the correct one (`volume_slice` no longer divides by
+  `VOLUME_SLICES`, as `particles.wgsl`). Evidence: pian road -9.3 -> +1.3, komarov mid/near +4.4/-5.0 -> -0.5/-0.1
+  vs off, with the beams out of the off frame. (2) The marched frame is fogged before metering (`fs_pre_fog`), so
+  exposure sees it; the glass alpha (TAA mask) dims the added fog, so the liner stays within 2 of off. (3) Clear air
+  is lit with the aerial table's haze colour as `fogged` does, a fog volume with `sky_view` (per froxel). (4) The
+  volume's lamps and stage lamps light the air only while the beams' pass would draw (no sun march), else the
+  volume added +15 at dusk where off adds +9 (golden-532 windscreen). Pian road's residual +6 is the beams' light
+  (`FOG_NO_BEAMS` probe: volume without lamps lands within 0.7 of off without beams). The launcher's Graphics page
+  has the switch ("Volumetric fog (experimental)", `volumetrics = on` in launcher-settings, only with the lighting;
+  no preset changes it). Tuning knobs: fog density `height_fog.rs` (`mist`, OUR_* constants); haze colour
+  `haze_table`/`haze_aerial` and `MIST_SKY` (`light_shafts.rs`); anisotropy `SUN_G`, `SUN_SHARE`, `LAMP_G`
+  (`volume.wgsl`); dust `DUST_EXTINCTION` (`volumetrics/mod.rs`) and `dust.rs`; beam strength `BEAM_REACH`.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's
   own occlusion is unchanged; load +0.0 to 0.1 s (Semetin 0.2 to 0.3 s).
