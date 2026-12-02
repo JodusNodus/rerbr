@@ -12,10 +12,20 @@ pub const WISP: u32 = 0x1002;
 pub const DUST: u32 = 0x1003;
 /// A thrown stone: the drop's shape, drawn apart so [`super::super::sim`] can cap its size on screen.
 pub const STONE: u32 = 0x1004;
+/// A rain streak: a thin bright core across the billboard's u (the motion's across), fading at its ends, drawn
+/// streaked along the fall by the look's trail. Narrower than the drop, so near-camera streaks stay thin.
+pub const RAIN: u32 = 0x1005;
 
 /// Every sprite of the spray, by id.
-pub fn all() -> [(u32, Vec<u8>); 5] {
-    [(PUFF, draw(puff)), (DROP, draw(drop)), (WISP, draw(wisp)), (DUST, draw(billow)), (STONE, draw(drop))]
+pub fn all() -> [(u32, Vec<u8>); 6] {
+    [
+        (PUFF, draw(puff)),
+        (DROP, draw(drop)),
+        (WISP, draw(wisp)),
+        (DUST, draw(billow)),
+        (STONE, draw(drop)),
+        (RAIN, draw(streak)),
+    ]
 }
 
 /// A sprite of `texel` at each texel centre, `x` and `y` from -1 to 1 (y up).
@@ -80,6 +90,14 @@ fn billow(x: f32, y: f32) -> [f32; 4] {
     let body = smoothstep([0.0, 0.45], 1.0 - r2);
     let alpha = body * smoothstep([0.38, 0.68], lobes + 0.25 * (1.0 - r2));
     let shade = (0.6 + 0.6 * smoothstep([0.35, 0.95], lobes)) * (0.86 + 0.14 * (y * 0.5 + 0.5));
+    [shade, shade, shade, alpha]
+}
+
+/// A rain streak: bright down its middle, fading across and soft at its ends.
+fn streak(x: f32, y: f32) -> [f32; 4] {
+    let core = (1.0 - x.abs()).max(0.0).powi(2);
+    let alpha = core * (1.0 - smoothstep([0.7, 1.0], y.abs()));
+    let shade = 0.8 + 0.2 * core;
     [shade, shade, shade, alpha]
 }
 
