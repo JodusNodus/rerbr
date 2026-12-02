@@ -226,15 +226,17 @@ impl Wear {
     }
 }
 
-/// The edge of a worn road: `e` the plain distance from it as a share of the width, moved in by crumbled bites of up to
-/// 0.12 of it, and the loose gravel and soil (0..1) lying there.
+/// The edge of a worn road: `e` the plain distance from it as a share of the width, moved in by a crumbled fringe of
+/// small bites (at most [`BITE`] of it) on a straight line, and the loose gravel and soil (0..1) lying there. With bites
+/// of 0.05 over metres the edge read as a scalloped wavy line (user: "rough but straighter").
 pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
+    const BITE: f64 = 0.015;
     let s = side as u64 * 11;
     let big = smooth(0.5, 0.82, noise(80 + s, v * 4., side as f64 * 3.1, long * 4, 5));
     let mid = noise(81 + s, v * 24., u * 30., long * 24, 30) - 0.5;
     let fine = noise(82 + s, u * 140., v * 140., 140, long * 140) - 0.5;
-    let shifted = e - 0.05 * big - 0.014 * mid - 0.005 * fine;
-    let gravel = (1. - smooth(0.0, 0.075, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
+    let shifted = e - BITE * big - 0.012 * mid - 0.008 * fine;
+    let gravel = (1. - smooth(0.0, 0.05, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
     (shifted, gravel.clamp(0., 1.))
 }
 

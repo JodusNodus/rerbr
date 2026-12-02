@@ -44,6 +44,9 @@ pub(crate) fn smooth(a: f64, b: f64, x: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
+/// The share of [`wander`] a worn road's edge keeps (`roadwear::edge` roughens it): the whole read as a wavy edge.
+const WORN_WANDER: f64 = 0.35;
+
 /// How far in `u`, per side, the road's edge wanders along the road: sines of whole turns over the texture's height, so
 /// it tiles.
 fn wander(side: usize, v: f64) -> f64 {
@@ -425,7 +428,8 @@ pub fn texture_long_pixels(
             }
             // The edges: darker, warmer, ragged and transparent.
             let side = usize::from(u > 0.5);
-            let e = u.min(1. - u) + wander(side, v);
+            // A worn road's edge keeps [`WORN_WANDER`] of the wander: its crumbled fringe is the roughness.
+            let e = u.min(1. - u) + wander(side, v) * if wear.is_some() { WORN_WANDER } else { 1. };
             let (e, chips) = if edged { broken_edge(side, u, v, e, long) } else { (e, 0.) };
             // Beside a chamfer (`edged`) the alpha edge stays the broken one, but the grit still lies on it.
             let (e, gravel) = match (wear.is_some(), edged) {
