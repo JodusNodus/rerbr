@@ -45,6 +45,7 @@ fn main() {
         "fence_pole_red",
         "fence_pole_black",
         "fence_pole_blue",
+        "signs_road",
     ];
 
     for name in &names {
