@@ -22,6 +22,7 @@ use rbr_sound::mixer::Volumes;
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
 use crate::graphics_page::{Graphics, Grass, HudChoice, WetRoads, ALWAYS_ON};
+use crate::screen_page::Screens;
 use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain};
 use crate::times::Road;
 use crate::{pages::Choice, Form};
@@ -90,6 +91,15 @@ pub fn triple_args(rig: Option<Rig>, monitors: Option<&[String; 3]>, fullscreen:
 /// The viewer's `--curved` arguments for `panel`: none for a flat screen or triple (the viewer refuses both).
 pub fn curved_args(panel: Option<Curved>) -> Vec<String> {
     panel.map_or_else(Vec::new, |panel| vec!["--curved".to_owned(), panel.arg()])
+}
+
+/// The viewer's `--screen-aspect` for `aspect`: none when Auto, or for a single flat screen (a curved panel or
+/// triple screens draw each of their views at it).
+pub fn screen_aspect_args(aspect: Option<(u32, u32)>, curved_or_triple: bool) -> Vec<String> {
+    match (aspect, curved_or_triple) {
+        (Some((w, h)), true) => vec!["--screen-aspect".to_owned(), format!("{w}:{h}")],
+        _ => Vec::new(),
+    }
 }
 
 /// The viewer's `--anti-aliasing` arguments for `anti_aliasing` at `percent`: `--anti-aliasing off` only at full
@@ -218,6 +228,8 @@ pub struct ViewerLaunch {
     pub volume: f32,
     pub volumes: Volumes,
     pub codriver: bool,
+    /// The synthesised engine for cars without their own sound (`viewer --engine-synth`).
+    pub engine_synth: bool,
     pub hud: HudChoice,
     pub graphics: Graphics,
     pub wipers: Switch,
@@ -258,6 +270,7 @@ impl Default for ViewerLaunch {
             volume: 0.0,
             volumes: Volumes::default(),
             codriver: false,
+            engine_synth: false,
             hud: HudChoice::default(),
             graphics: Graphics::default(),
             wipers: Switch::default(),
@@ -287,6 +300,7 @@ impl ViewerLaunch {
             volume,
             volumes,
             codriver,
+            engine_synth,
             hud,
             graphics,
             wipers,
@@ -330,6 +344,9 @@ impl ViewerLaunch {
         ]);
         if !codriver {
             args.push("--no-codriver".into());
+        }
+        if *engine_synth {
+            args.push("--engine-synth".into());
         }
         if !hud.show {
             args.push("--no-hud".into());
@@ -487,7 +504,8 @@ impl Form {
     /// row runs like Random with that row (the chosen wear set after), and the Custom weather's wetness replaces its
     /// base's. A saved ghost brings its own weather, and the launch keeps the user's preset.
     fn selection_from(&self, rand: &mut CrtRand) -> Result<(catalog::Stage, Weather, Preset), String> {
-        let map = self.catalog.maps[self.map].number;
+        let map =
+            self.catalog.maps.get(self.map).map(|m| m.number).ok_or("no stage yet: add one on Library > Stages")?;
         if let Some((stage, weather)) = self.ghost_weather() {
             return Ok((stage, weather, self.options.weather));
         }
@@ -536,8 +554,10 @@ impl Form {
 
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
         match self.tyre {
-            TyreChoice::Auto => weather::tyre_kind(self.catalog.maps[self.map].surface(), weather.wetness)
-                .ok_or_else(|| "the map surface and wetness have no tyre mapping".into()),
+            TyreChoice::Auto => {
+                weather::tyre_kind(self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0), weather.wetness)
+                    .ok_or_else(|| "the map surface and wetness have no tyre mapping".into())
+            }
             TyreChoice::Fixed(id) if id <= 6 => Ok(id),
             TyreChoice::Fixed(id) => Err(format!("tyre {id}: expected 0 through 6")),
         }
@@ -734,6 +754,7 @@ impl Form {
                 tyres: self.tyres_volume,
             },
             codriver,
+            engine_synth: self.engine_synth,
             hud,
             graphics: self.graphics,
             wipers: self.wipers,
@@ -772,6 +793,7 @@ impl Form {
         let fullscreen = self.fullscreen.then(|| "--fullscreen".to_owned());
         let triple = triple_args(self.triple_rig(), self.triple_monitors(), self.fullscreen);
         let curved = curved_args(self.curved_panel());
+        let aspect = screen_aspect_args(self.screen_aspect, self.screens() != Screens::Single);
         let hdr = (self.hdr && rbr_render::present::HDR_OFFERED).then(|| "--hdr".to_owned());
         let perf_log = perf_log_args(self.perf_log, &self.logs_dir());
         let upscale = (self.upscale_textures && self.upscaler)
@@ -801,6 +823,7 @@ impl Form {
             .chain(fullscreen)
             .chain(triple)
             .chain(curved)
+            .chain(aspect)
             .chain(hdr)
             .chain(perf_log)
             .chain(upscale.into_iter().flatten())
@@ -1017,7 +1040,7 @@ mod tests {
     /// Saved settings and the viewer command Start runs for them (`testdata/commands.txt`): the pages may move,
     /// the command stays. Needs `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF` (unsaved, the last two are
     /// the defaults); `{ngp}` and `{rsf}` are theirs. `RBR_LAUNCHER_BLESS=1` writes the file.
-    const COMMAND_CASES: [(&str, &str); 16] = [
+    const COMMAND_CASES: [(&str, &str); 19] = [
         ("defaults", ""),
         (
             "everything changed",
@@ -1060,6 +1083,21 @@ mod tests {
             "curved screen, field of view matched",
             "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\ncurved = on\nscreen_diagonal = 49\n\
              screen_radius = 1800\nscreen_distance = 70\nfov_from_screen = on\nsize = 3840x1080\nfullscreen = off\n",
+        ),
+        (
+            "curved screen with a chosen aspect",
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\ncurved = on\nscreen_diagonal = 49\n\
+             screen_radius = 1800\nscreen_distance = 70\nscreen_aspect = 32:9\nfullscreen = off\n",
+        ),
+        (
+            "triple screens with a chosen aspect",
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\ntriple = on\ntriple_diagonal = 27\n\
+             triple_bezel = 10\ntriple_distance = 70\nscreen_aspect = 16:9\nfullscreen = off\n",
+        ),
+        (
+            "single screen with a chosen aspect",
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nscreen_diagonal = 49\n\
+             screen_distance = 70\nscreen_aspect = 32:9\nfullscreen = off\n",
         ),
         (
             "single screen, field of view matched",
@@ -1213,6 +1251,16 @@ mod tests {
         assert_eq!(value(&dir, "--car-skin").as_deref(), Some("/h/skins/COROLLA/Red"));
         assert_eq!(value(&launch(Some(car_pack::Skin::Original)), "--car-skin").as_deref(), Some("none"));
         assert!(!standalone_part(&dir).contains(&"--car-skin".to_owned()));
+    }
+
+    #[test]
+    fn viewer_args_pass_the_synth_opt_in() {
+        let stage = Stage { name: "track-54_O".into(), map: 54, letter: 'O' };
+        let car = Car { slot: 5, name: "Lancer".into(), key: "rsf-49".into(), ..Car::default() };
+        let args = ViewerLaunch { stage, car, engine_synth: true, ..base() }.args().join(" ");
+        assert!(args.contains("--engine-synth"), "{args}");
+        let args = ViewerLaunch { engine_synth: false, ..base() }.args().join(" ");
+        assert!(!args.contains("--engine-synth"), "{args}");
     }
 
     #[test]
@@ -1580,6 +1628,17 @@ mod tests {
         assert_eq!(curved_args(Some(panel)), ["--curved", &panel.arg()]);
     }
 
+    /// A chosen aspect reaches the viewer as `--screen-aspect` for a curved panel or triple screens; Auto, or a
+    /// single flat screen, nothing.
+    #[test]
+    fn screen_aspect_args_name_the_chosen_aspect_for_curved_or_triple() {
+        assert!(screen_aspect_args(None, true).is_empty());
+        assert!(screen_aspect_args(None, false).is_empty());
+        assert!(screen_aspect_args(Some((32, 9)), false).is_empty());
+        assert_eq!(screen_aspect_args(Some((16, 9)), true), ["--screen-aspect", "16:9"]);
+        assert_eq!(screen_aspect_args(Some((32, 9)), true), ["--screen-aspect", "32:9"]);
+    }
+
     #[test]
     fn the_enhance_list_names_what_the_viewer_takes() {
         assert_eq!(enhance_list(&Quality::Low.graphics()), "anisotropy,contact,decals,marks,water");
@@ -1807,7 +1866,7 @@ mod tests {
     /// The installed voice and Tanner notes reach the viewer; choosing the original voice or disabling calls
     /// removes the mod without changing the stepping process's arguments.
     #[test]
-    fn the_installed_codriver_reaches_the_viewer_on_tanner() {
+    fn the_builtin_codriver_is_the_default_on_tanner() {
         let (Some(data), Some(patch), Some(ngp), Some(rsf)) =
             (env_path("RBR_DATA"), env_path("RBR_PATCH"), env_path("RBR_NGP_PHYSICS"), env_path("RBR_RSF"))
         else {
@@ -1821,13 +1880,25 @@ mod tests {
             Settings { map: Some(54), ngp_physics: Some(ngp.to_string_lossy().into_owned()), ..Settings::default() };
         let mut form = load(&start, settings).unwrap();
         form.read_only = true;
+        // Fresh settings: the built-in pack installs and drives, retail install or not.
+        assert_eq!(form.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
+        let installed = here.join(crate::codriver_packs::VOICES_DIR).join(crate::codriver_packs::BUILTIN_PACK);
+        assert!(installed.join("PaceNote.ini").is_file());
         let defaults = launch(&mut form);
-        assert_eq!(value(&defaults, "--codriver-mod"), Some(mods.dir.display().to_string()));
-        assert_eq!(value(&defaults, "--codriver-voice"), Some(voice.clone()));
+        assert_eq!(value(&defaults, "--codriver-mod"), Some(installed.display().to_string()));
+        assert_eq!(value(&defaults, "--codriver-voice"), Some(crate::codriver_packs::builtin::VOICE.to_owned()));
         // The notes are picked by themselves: the set covering the most stages (LuppisV3 in an RSF install).
         let notes = form.resolve_notes(&["Tanner"]);
         assert_eq!(value(&defaults, "--pacenotes"), notes.map(|p| p.file.display().to_string()));
         let stepping = defaults[defaults.iter().position(|a| a == "--live").unwrap()..].to_vec();
+
+        // An explicitly chosen retail voice drives the install's plugin, as today's default did.
+        form.codriver_pack = None;
+        form.codriver_voice = Some(voice.clone());
+        form.reselect_codriver();
+        let retail = launch(&mut form);
+        assert_eq!(value(&retail, "--codriver-mod"), Some(mods.dir.display().to_string()));
+        assert_eq!(value(&retail, "--codriver-voice"), Some(voice.clone()));
 
         form.codriver_voice = Some(voice.clone());
         form.codriver_style = "Numeric.ini".into();

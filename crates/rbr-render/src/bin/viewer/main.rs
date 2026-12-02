@@ -265,6 +265,22 @@ fn run() -> Result<(), String> {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
     }
+    // A pack car without an FMOD bank plays the synthesised engine from its own data: disc-less always (no
+    // retail `audio.dat` for slot 5's sound), with the retail install only when opted in (`--engine-synth`).
+    // Bank cars keep their bank.
+    if fmod_bank.is_none() {
+        if let (Some(pack), Some(model)) = (&args.pack_car.pack, &args.pack_car.model) {
+            if data.audio_dat().is_none() || args.engine_synth {
+                match rbr_sound::synth_engine::EngineParams::for_pack_model(pack, model) {
+                    Ok(params) => {
+                        eprintln!("viewer: sound: synthesised engine ({} {params:?})", model.display());
+                        args.synth = Some(params);
+                    }
+                    Err(e) => eprintln!("viewer: sound: no synthesised engine: {e}"),
+                }
+            }
+        }
+    }
     args.ffb.rotation = args.ffb.rotation_for(args.car_lock);
     if let Some(dir) = &args.perf_log {
         if let Err(e) = rbr_render::perf_log::start(dir) {
@@ -314,6 +330,8 @@ fn start_sound(
             }
             if let (Some(player), Some(path)) = (&mut player, fmod_bank) {
                 rbr_render::sound::use_fmod(player, path);
+            } else if let (Some(player), Some(params)) = (&mut player, args.synth) {
+                player.use_synth(params);
             }
             if let (Some(player), Some(path)) = (&mut player, &args.grind_sound) {
                 match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| rbr_render::sound::Wave::decode(&b)) {

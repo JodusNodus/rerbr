@@ -226,7 +226,7 @@ impl Particles {
         let has = |name: &str| file.emitter(name).is_some();
         let (has_rain, has_snow) = (has("g_rain_emitter"), has("g_snow_emitter"));
         let precipitation = Precipitation::resolve(chosen, section, has_rain, has_snow);
-        let track_weather = sky_map(stage).map_or_else(TrackWeather::default, |map| TrackWeather::load(data, map));
+        let track_weather = sky_map(stage).map_or_else(TrackWeather::default, TrackWeather::load);
         let rain = precipitation
             .map_or_else(Rain::default, |p| Rain::new(&file, &mut sim, p, track_weather.wind, 0x5eed_0004));
         let points = ["Point_exhaust1", "Point_engine"].map(|name| car.and_then(|car| car_point(data, car, name)));
@@ -729,7 +729,8 @@ fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>,
         }
     }
     let Some(number) = sky_map(stage) else { return Ok(None) };
-    let path = data.resolve("Maps\\Tracks.ini").ok_or("Tracks.ini: not found".to_owned())?;
+    // Without `Maps/Tracks.ini` there are no particles (a disc-less setup).
+    let Some(path) = data.resolve("Maps\\Tracks.ini") else { return Ok(None) };
     let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let sections = ini::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("Tracks.ini: {e}"))?;
     let Some(value) = sections.iter().find(|s| s.name == format!("Map{number}")).and_then(|s| s.get("Particles"))

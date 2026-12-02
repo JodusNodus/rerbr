@@ -540,12 +540,16 @@ struct Form {
     tyres_volume: f32,
     /// The co-driver calls the pace notes.
     codriver: bool,
+    /// The synthesised engine for cars without their own sound (`viewer --engine-synth`), off by default.
+    engine_synth: bool,
     /// The co-driver mod: the active Pacenote plugin (the chosen local pack, else the game folder's; none
     /// without either), the voice chosen (none: the plugin's, `command::ORIGINAL_VOICE`: 1.02's), the style and
     /// range set, and the stage's MyPacenotes notes.
     codriver_mods: Option<command::CodriverMods>,
     /// The locally owned voice pack (`codriver_packs::VOICES_DIR`), or the game folder's plugin when unset.
     codriver_pack: Option<String>,
+    /// The built-in co-driver pack's install record (`Settings::builtin_pack`: set at load, saved with the settings).
+    builtin_pack: Option<String>,
     /// The note files of every notes source (the owned packs, then the game folder's MyPacenotes), re-read by
     /// `rescan_codrivers`: the stage's notes are picked among them.
     note_sources: Vec<codriver_packs::NoteSource>,
@@ -621,6 +625,10 @@ struct Form {
     screen_diagonal: f32,
     screen_radius: f32,
     screen_distance: f32,
+    /// The aspect ratio the field-of-view math uses instead of the pixels' (`screen_page`); none: Auto.
+    screen_aspect: Option<(u32, u32)>,
+    /// The distance sliders' units (`screen_page`); stored centimetres either way.
+    screen_units: screen_page::ScreenUnits,
     /// The in-car views' field of view follows the screen (`screen_page`, `fov_from_screen`); else `fov`.
     fov_from_screen: bool,
     /// The monitor names winit sees now, for the Displays dropdowns (never saved).
@@ -639,6 +647,8 @@ struct Form {
     circuit: circuit_page::CircuitPage,
     /// The RBR install folder's field, and what the form was loaded from (`install`).
     install_folder: String,
+    /// Disc-less mode (phase 7): the player folder is the game folder.
+    no_install: bool,
     folder: install::Folder,
     /// The install folder's "Set up from the disc…" panel.
     disc_setup: disc_install::DiscSetup,
@@ -774,7 +784,7 @@ impl Form {
 
     /// Points the Setup page at the catalog's car `index` and the map's surface.
     fn select_setup_of(&mut self, index: usize) {
-        let surface = setup_page::SURFACES[self.catalog.maps[self.map].surface() as usize];
+        let surface = setup_page::SURFACES[self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0) as usize];
         let here = self.here();
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());

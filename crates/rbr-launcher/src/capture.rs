@@ -16,9 +16,11 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     // The pages change the selection as they are drawn (the Championship page sets the team's car): the file is
     // kept (`read_only`).
     // The previews are made on their own threads: the Drive page waits for them.
-    let (map, car) = (form.catalog.maps[form.map].clone(), form.car().cloned());
-    if let Some(car) = &car {
-        form.previews.wait_for(&map, car, form.skins.choice(car), &form.game_root());
+    // With an empty catalog (no-install with no content yet) there is no map: the pages draw their empty states.
+    let map_opt = form.catalog.maps.get(form.map).cloned();
+    let car = form.car().cloned();
+    if let (Some(map), Some(car)) = (map_opt.as_ref(), car.as_ref()) {
+        form.previews.wait_for(map, car, form.skins.choice(car), &form.game_root());
     }
     let pages = [
         (Page::Drive, "drive"),
@@ -35,6 +37,10 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         (Page::Import, "import"),
     ];
     for (page, name) in pages {
+        // The rally school is retail-only: no School shot disc-less.
+        if form.no_install && page == Page::School {
+            continue;
+        }
         form.page = page;
         if page == Page::Circuit {
             form.wait_for_scan(&egui::Context::default());
@@ -55,8 +61,10 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
                 form.cars_page.browser.show(k);
             }
             draw(|ctx| form.ui(ctx))?;
-            if let Some(car) = form.cars_page.browser.highlighted().and_then(|k| form.catalog.cars.get(k)).cloned() {
-                form.previews.wait_for(&map, &car, form.skins.choice(&car), &form.game_root());
+            if let (Some(map), Some(car)) =
+                (map_opt.as_ref(), form.cars_page.browser.highlighted().and_then(|k| form.catalog.cars.get(k)).cloned())
+            {
+                form.previews.wait_for(map, &car, form.skins.choice(&car), &form.game_root());
             }
         }
         shot(&dir.join(format!("{name}.png")), |ctx| form.ui(ctx))?;
@@ -76,7 +84,9 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     for (name, adjust) in [("drive-weather-custom", false), ("drive-weather-adjust", true)] {
         form.page = Page::Drive;
         form.screenshot_custom_weather(adjust);
-        fresh_previews(form, &map, car.as_ref());
+        if let Some(map) = map_opt.as_ref() {
+            fresh_previews(form, map, car.as_ref());
+        }
         shot(&dir.join(format!("{name}.png")), |ctx| form.ui(ctx))?;
     }
     (form.clouds, form.precipitation, form.fog, form.wetness, form.options.weather, form.weather_row) = saved;
@@ -123,14 +133,18 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     }
     // The Drive page with the car list open on the selection.
     form.page = Page::Drive;
-    fresh_previews(form, &map, car.as_ref());
+    if let Some(map) = map_opt.as_ref() {
+        fresh_previews(form, map, car.as_ref());
+    }
     if form.favourite_cars.is_empty() {
         let startable = form.catalog.cars.iter().filter(|c| c.unavailable().is_none());
         form.favourite_cars = startable.map(|c| c.name.clone()).step_by(9).take(3).collect();
     }
     let classes = ["cars", "favourites"];
     for (name, collection) in classes.into_iter().zip([CarCollection::All, CarCollection::Favourites]) {
-        fresh_previews(form, &map, car.as_ref());
+        if let Some(map) = map_opt.as_ref() {
+            fresh_previews(form, map, car.as_ref());
+        }
         form.car_browser.open = false;
         shot(&dir.join(format!("drive-{name}.png")), |ctx| form.screenshot_cars(ctx, collection.clone()))?;
     }
@@ -138,15 +152,23 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     // The Drive page with some stars, then the stage browser on them and on the country of the selection.
     if form.favourite_maps.is_empty() {
         let startable = (form.catalog.maps.iter()).filter(|m| form.catalog.availability(&form.season, m).is_ok());
-        form.favourite_maps = startable.map(|m| m.number).step_by(7).take(4).chain([map.number]).collect();
+        let mut numbers: Vec<u32> = startable.map(|m| m.number).step_by(7).take(4).collect();
+        if let Some(map) = map_opt.as_ref() {
+            numbers.push(map.number);
+        }
+        form.favourite_maps = numbers;
     }
-    fresh_previews(form, &map, car.as_ref());
+    if let Some(map) = map_opt.as_ref() {
+        fresh_previews(form, map, car.as_ref());
+    }
     shot(&dir.join("drive-stars.png"), |ctx| form.ui(ctx))?;
     let country = form.stage_browser.row(form.map).map(|r| r.country.clone());
     for (name, collection) in
         [("favourites", Collection::Favourites), ("country", Collection::Country(country.flatten()))]
     {
-        fresh_previews(form, &map, car.as_ref());
+        if let Some(map) = map_opt.as_ref() {
+            fresh_previews(form, map, car.as_ref());
+        }
         form.stage_browser.open = false;
         shot(&dir.join(format!("drive-stages-{name}.png")), |ctx| form.screenshot_stages(ctx, collection.clone()))?;
     }

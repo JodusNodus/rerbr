@@ -155,6 +155,10 @@ captions above credit the car models and the community stages shown.
   [kyles](https://freesound.org/people/kyles/sounds/637547/) and worthahep88
   ([1](https://freesound.org/people/worthahep88/sounds/319208/), [2](https://freesound.org/people/worthahep88/sounds/319215/))
   on Freesound (CC0; [`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
+- Built-in co-driver (the default for everyone unless a pack is chosen): the voice bm_daniel of
+  [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad (Apache-2.0), rendered offline by
+  `scripts/codriver-tts/build_pack.py` ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)),
+  installed like a downloaded pack on first run.
 
 ## License
 

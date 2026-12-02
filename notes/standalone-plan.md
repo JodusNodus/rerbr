@@ -1,0 +1,55 @@
+# Standalone and modern systems: plan
+
+Goal (user, 2026-12-01): a player needs only ReRBR, their NGP 7.4.778 download, community car packs and community or
+imported stages; no retail disc. Piece by piece the dependency on the original goes, and an RBR or RSF install
+becomes one content source (stages, cars, co-driver packs) beside the BTB, Assetto Corsa and DiRT imports. Engine data
+is ours or built in; content comes from sources. Measured dependencies and the base layer: [standalone.md](standalone.md).
+
+Rule: the 1.02 behaviour stays wherever it decides results (physics, timing, damage, the weather's grip rows, gameplay
+rules). Presentation tied to old assets is replaced by systems driven by the simulation, not recreated.
+
+## Decisions (user, 2026-12-01)
+
+- Small functional game data (config and number tables, name lists, weather rows, ini settings) may be committed as
+  generated tables, with a generator script and a test against the retail file. Assets (textures, sprites, models,
+  animations, sounds, speech, binaries) may not.
+- `prime.lsp`'s object list is such a table.
+- Disc-less, the game folder is ReRBR's own player folder (the one holding added stages); its layout is ours.
+- Disc-less, there is no rally school.
+- Particles move to a modern system in steps; the 1.02 throwers and `particles.dat` go with the GPU particles.
+- The default co-driver is Kokoro's bm_daniel voice (Apache-2.0) rendered by `scripts/codriver-tts/build_pack.py`,
+  urgent and through a radio band (user's pick by ear, 2026-12-01); it replaced SentientMattress's CC BY pack (5a).
+
+## Phases
+
+| | Work | State |
+| --- | --- | --- |
+| 1 | Audit: `RBR_DATA_TRACE`, inventory, bypass list | done |
+| 2 | Base layer: `base/`, `Data::member`, bypasses routed, packaging | done (compiled in since 3b: no run-time folder, `RERBR_BASE`/`locate_base` gone) |
+| 3a | Disc-less run: optional files skipped when absent, shader-file check removed, `prime.lsp` table, field-level list of what remains | done |
+| 3b | Generated tables: `Cars.ini`, `nice_w`/`bad_w.ini`, `track_w.ini`, `times.ini`, `track-41_M.fnc`/`.ini`, `ai.ini`/`aidrv.ini`, `bstrings.eng`; `TrackSettings.ini` map 41 sky and `PS_*`/`particletextures.ini` only until 6b/6e retire them | done (3b): install-identical files embedded-only (complete; `RBR_RSF` cross-checked, `track-41_M.fnc` included), install-modified files install-first |
+| 4a | Engine sound synthesised from each car's data (cylinders, revs, turbo; `rbr-engine`): research and an offline prototype on 2-3 cars, compared by ear and spectrum with their FMOD banks, then the live mixer. Fixes the 37 RSF cars without a bank (14 installed here) | step 1 done (offline prototype `rbr_sound::synth_engine` + renders in `notes/sound.md`; spectrum-compared, no ear check yet) and step 2 done (live in the viewer and `rbr-sound` as the car's engine voice: disc-less always, with the install opt-in; calibrated beside `fmod::LOUDNESS`, bank cars byte-identical; no ear check yet) |
+| 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | planned |
+| 4c | The rest of `audio.dat` disc-less: wind, ambience, effects | planned |
+| 5a | Co-driver: the SentientMattress pack as a normal Pacenote-format pack (`rbr-sound/sounds/codriver/` + `MAPPING.md`), zipped into the launcher and installed like a download on first run; outside-vocabulary calls skipped, default for everyone unless a pack is chosen | done |
+| 5b | Co-driver, one complete voice: RBR CoPilot's MIT vocabulary (about 3000 call IDs) as the script; text-to-speech with a shippable voice or a contributed CC0 recording. No mixing voices | done: Kokoro bm_daniel, `build_pack.py` + `calls.tsv`, the built-in pack since 2026-12-01 |
+| 6a | Volumetric fog: a froxel volume with the height fog, a lingering dust trail, sun shafts; `--enhance volumetrics` | running (`render/volumetric-fog`) |
+| 6b | GPU particles in compute (emit, simulate, sort, draw; depth-buffer collision); the wheel spray moves onto it; `PS_*`, `particletextures.ini`, `particles.dat` retired | planned |
+| 6c | Six-way lit puffs from our own offline bake, motion-vector flipbooks, drawn at half resolution | planned |
+| 6d | Wind field (base wind, noise, local vortices) and terrain following for dust | planned |
+| 6e | Physical sky and lighting from time of day, the stage's location and the weather's cover, fog and rain, in place of the per-map `TrackSettings.ini` sky sections | planned |
+| 6f | Small: pace-note symbols as vector icons, the car's blob shadow dropped, fence textures made in code | planned |
+| 6g | Disc-less without spectators, flip marshals or the rescue helicopter (no models of our own) | done (3a) |
+| 7 | RBR as a content source: the install optional in `Data` and the launcher (engine data built in plus NGP; content from a list of sources: RBR, RSF, the player folder, the imports); the launcher's catalog by source; a full disc-less drive in CI | revised first batch: `<player>/game` as game (`rbr_btb::player::GAME`), embedded `fnc`, per-car stand-ins, Welcome two paths, Settings add/clear, empty catalog loads (Start blocked by readiness), one `Settings::no_install()`; verified disc-less: `--list`/`--command`, 60k-step autopilot, viewer dry/wet, `--screenshot` with content + empty, install-set `--command` identical to main |
+
+Order: 3a, then 3b and 5a side by side; 4a's research alongside; 6a to 6d in sequence, 6e after 6a.
+
+## References
+
+- Froxel volumes: Wronski (AC4, SIGGRAPH 2014); Hillaire, "Physically Based and Unified Volumetric Rendering in
+  Frostbite" (SIGGRAPH 2015); Kovalovs, "Volumetric Effects of The Last of Us Part II" (SIGGRAPH 2020).
+- GPU particles: Thomas, "Compute-Based GPU Particle Systems" (GDC 2014). Wind: Rockenbeck, "Blowing from the West"
+  (GDC 2021). Six-way lighting: Unity VFX Graph docs. Half-resolution particles: Cantlay, GPU Gems 3 ch. 23.
+- Engine sound: Baldan et al., "Physically informed car engine sound synthesis" (SIVE 2015); engine-sim (MIT).
+- Co-driver: freesound.org/people/SentientMattress/sounds/833028 (CC BY 4.0); github.com/HighPriest/RBR_copilot_base
+  (MIT, vocabulary only).

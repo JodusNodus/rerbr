@@ -35,12 +35,28 @@ pub fn read_settings(path: &Path) -> Settings {
 }
 
 /// The form for the game of `settings` (their install folder, or `start`'s overrides), or why there is none.
+/// With no install set (phase 7) the game folder is a dedicated, otherwise-empty folder inside the player
+/// folder (`<player folder>/game`, [`rbr_btb::player::GAME`]): `Data::new(<player folder>/game, None)` and
+/// `--data`/`RBR_DATA` point at it, so the game's paths can never collide with the player's own `cars/` etc.
 pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
+    let player = start.settings.parent().unwrap_or(Path::new("")).to_path_buf();
+    let no_install = settings.no_install();
+    // The dedicated no-install game folder, created if missing; never anything else in there.
+    let game = player.join(rbr_btb::player::GAME);
+    if no_install {
+        std::fs::create_dir_all(&game).map_err(|e| format!("{}: {e}", game.display()))?;
+    }
     let folder = install::Folder::read(settings.install_folder.as_deref().unwrap_or_default());
-    let data = start.data.clone().or_else(|| folder.game.clone());
+    let data = match no_install {
+        true => start.data.clone().or(Some(game)),
+        false => start.data.clone().or_else(|| folder.game.clone()),
+    };
     let paths = Paths {
         data: data.ok_or("no game: set the RBR install folder on the Settings page (or --data)")?,
-        patch: start.patch.clone().or_else(|| folder.game.clone()),
+        patch: match no_install {
+            true => start.patch.clone(),
+            false => start.patch.clone().or_else(|| folder.game.clone()),
+        },
         viewer: start.viewer.clone(),
         standalone: start.standalone.clone(),
         settings: start.settings.clone(),
@@ -62,9 +78,10 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
     let data = Data::new(&paths.data, paths.patch.clone());
-    let season = Season::load(&data)?;
-    // Without community cars the form still loads: the Settings page and the status line say what is missing.
-    if catalog.maps.is_empty() {
+    let season = Season::load();
+    // Without an install the form loads with an empty catalog (no maps, no cars): Start stays blocked by the
+    // readiness reasons on the pages, as with any missing content. With an install, no maps is still an error.
+    if catalog.maps.is_empty() && !no_install {
         return Err(format!("no maps in {}", paths.data.display()));
     }
     let startable = catalog.startable_maps(&season);
@@ -85,6 +102,43 @@ fn move_renamed_keys(settings: &mut Settings, renamed: &[(String, String)]) {
             settings.camera.cars.entry(now.clone()).or_insert(nudges);
         }
     }
+}
+
+/// The built-in pack's install record, the co-driver pack to use and an install error's text. The pack installs
+/// into the player's folder `home` once (the record keeps a later deletion deleted) and becomes the chosen pack
+/// at that moment unless the settings already choose a co-driver: a pack, a voice (the original 1.02 one
+/// included), a call style other than the default (saved with the plugin's default voice), or the co-driver off.
+/// Afterwards the saved choice stands. A record of an earlier built-in voice replaces that pack where it is still
+/// installed (a deletion stays deleted), keeping the player's choice.
+fn builtin_default(home: &Path, settings: &Settings) -> (Option<String>, Option<String>, Option<String>) {
+    use crate::codriver_packs::builtin::{self, VOICE};
+    use rbr_sound::custom_codriver::DEFAULT_STYLE;
+    let record = Some(VOICE.to_owned());
+    let failed = |e: String| {
+        (settings.builtin_pack.clone(), settings.codriver_pack.clone(), Some(format!("built-in co-driver: {e}")))
+    };
+    match settings.builtin_pack.as_deref() {
+        Some(VOICE) => return (record, settings.codriver_pack.clone(), None),
+        Some(_) if builtin::present(home) => {
+            return match builtin::replace(home) {
+                Ok(_) => (record, settings.codriver_pack.clone(), None),
+                Err(e) => failed(e),
+            };
+        }
+        Some(_) => return (record, settings.codriver_pack.clone(), None),
+        None => {}
+    }
+    if let Err(e) = builtin::install(home) {
+        return failed(e);
+    }
+    let styled = settings.codriver_style.as_deref().is_some_and(|s| !s.eq_ignore_ascii_case(DEFAULT_STYLE));
+    let chosen = settings.codriver_pack.is_some()
+        || settings.codriver_voice.is_some()
+        || styled
+        || settings.codriver == Some(false);
+    let pack =
+        if chosen { settings.codriver_pack.clone() } else { Some(crate::codriver_packs::BUILTIN_PACK.to_owned()) };
+    (record, pack, None)
 }
 
 /// With neither NGP path set, NGP 7.4.778's copy downloaded before, when the player's folder `here` keeps it
@@ -132,11 +186,17 @@ impl Form {
                 WeatherChoice::Preset(preset) => (preset, None),
                 WeatherChoice::Row(section) => (Preset::Random, Some(section)),
             };
-        let map_number = catalog.maps[map].number;
-        if weather_row
-            .as_deref()
-            .is_some_and(|s| catalog::row_by_section(&catalog.maps[map].season(&season), map_number, s).is_none())
-        {
+        // With an empty catalog (no-install with no content yet) there is no map: Good with no row.
+        let map_entry = catalog.maps.get(map);
+        let map_number = map_entry.map(|m| m.number).unwrap_or(0);
+        let row_missing = match (map_entry, &weather_row) {
+            (None, _) => true,
+            (Some(entry), Some(section)) => {
+                catalog::row_by_section(&entry.season(&season), map_number, section).is_none()
+            }
+            _ => false,
+        };
+        if row_missing {
             (preset, weather_row) = (Preset::Good, None);
         }
         let options = RaceOptions {
@@ -165,6 +225,7 @@ impl Form {
         let adding = crate::car_packs::Adding::new(&paths.settings.with_file_name(crate::car_packs::DIR));
         let home = paths.settings.parent().unwrap_or(Path::new(".")).to_path_buf();
         let game_root = paths.game_root();
+        let (builtin_pack, codriver_pack, install_error) = builtin_default(&home, settings);
         let mut form = Form {
             catalog,
             paths,
@@ -218,8 +279,10 @@ impl Form {
             effects_volume: settings.effects_volume.unwrap_or(1.0),
             tyres_volume: settings.tyres_volume.unwrap_or(1.0),
             codriver: settings.codriver.unwrap_or(true),
+            engine_synth: settings.engine_synth.unwrap_or(false),
             codriver_mods: crate::command::CodriverMods::scan(&game_root),
-            codriver_pack: settings.codriver_pack.clone(),
+            codriver_pack,
+            builtin_pack,
             note_sources: Vec::new(),
             rsf_plugin: false,
             rsf_voices: Vec::new(),
@@ -277,6 +340,8 @@ impl Form {
             screen_diagonal: settings.screen_diagonal.unwrap_or(SCREEN_DIAGONAL_DEFAULT),
             screen_radius: settings.screen_radius.unwrap_or(SCREEN_RADIUS_DEFAULT),
             screen_distance: settings.screen_distance.unwrap_or(SCREEN_DISTANCE_DEFAULT),
+            screen_aspect: settings.screen_aspect,
+            screen_units: settings.screen_units.unwrap_or_default(),
             fov_from_screen: settings.fov_from_screen.unwrap_or(false),
             monitors: Vec::new(),
             monitor: None,
@@ -290,6 +355,7 @@ impl Form {
                 settings.circuit_notes,
             ),
             install_folder: settings.install_folder.clone().unwrap_or_default(),
+            no_install: settings.no_install(),
             folder,
             disc_setup: Default::default(),
             dirt: Default::default(),
@@ -316,6 +382,9 @@ impl Form {
             controls: ControlsPage::new(),
             read_only: false,
         };
+        if let Some(error) = install_error {
+            form.codriver_status = Some(Err(error));
+        }
         form.list_cars();
         form.list_maps();
         form.stage_browser.restore(&settings.stage_browser);
@@ -364,9 +433,11 @@ impl Form {
             effects_volume: Some(self.effects_volume),
             tyres_volume: Some(self.tyres_volume),
             codriver: Some(self.codriver),
+            engine_synth: Some(self.engine_synth),
             codriver_voice: self.codriver_voice.clone(),
             codriver_style: Some(self.codriver_style.clone()),
             codriver_pack: self.codriver_pack.clone(),
+            builtin_pack: self.builtin_pack.clone(),
             hud: Some(self.hud.show),
             mph: Some(self.hud.mph),
             fps: Some(self.hud.fps),
@@ -400,6 +471,8 @@ impl Form {
             screen_diagonal: Some(self.screen_diagonal),
             screen_radius: Some(self.screen_radius),
             screen_distance: Some(self.screen_distance),
+            screen_aspect: self.screen_aspect,
+            screen_units: Some(self.screen_units),
             fov_from_screen: Some(self.fov_from_screen),
             hdr: Some(self.hdr),
             perf_log: Some(self.perf_log),
@@ -414,6 +487,7 @@ impl Form {
             clutch_help: Some(self.options.aids.clutch_help),
             ghost: Some(self.ghost.clone()),
             install_folder: Some(self.install_folder.trim().to_owned()).filter(|p| !p.is_empty()),
+            no_install: self.no_install.then_some(true),
             ngp_physics: Some(self.ngp_physics.trim().to_owned()).filter(|p| !p.is_empty()),
             ngp_dll: Some(self.ngp_dll.path.trim().to_owned()),
             head_gasket: Some(self.head_gasket),
@@ -456,6 +530,48 @@ mod tests {
         assert_eq!(settings.camera.cars.keys().collect::<Vec<_>>(), ["pack-a"]);
     }
 
+    /// The built-in pack installs on first run and drives unless the settings choose otherwise.
+    #[test]
+    fn builtin_pack_installs_and_defaults() {
+        use crate::codriver_packs::{builtin, BUILTIN_PACK};
+        let home = crate::test_dir("settings-builtin-default");
+        std::fs::create_dir_all(&home).unwrap();
+        // Fresh settings: the pack installs and is the default.
+        let (installed, pack, error) = builtin_default(&home, &Settings::default());
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(installed.as_deref(), Some(builtin::VOICE));
+        assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
+        assert!(builtin::present(&home));
+        assert!(home.join("codrivers").join(BUILTIN_PACK).join("PaceNote.ini").is_file());
+        // An explicit pack, voice, call style or switch-off keeps the saved source.
+        for settings in [
+            Settings { codriver_pack: Some("luppis".into()), ..Settings::default() },
+            Settings { codriver_voice: Some("Janne Laahanen EnNu A".into()), ..Settings::default() },
+            Settings { codriver_style: Some("Numeric.ini".into()), ..Settings::default() },
+            Settings { codriver: Some(false), ..Settings::default() },
+        ] {
+            let (_, pack, _) = builtin_default(&home, &settings);
+            assert_eq!(pack, settings.codriver_pack, "explicit choice respected");
+        }
+        // A saved default style is no choice: the pack still drives.
+        let plain = Settings { codriver_style: Some("Rbr.ini".into()), ..Settings::default() };
+        let (_, pack, _) = builtin_default(&home, &plain);
+        assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
+        // An earlier built-in voice's record replaces the installed pack and keeps the saved choice.
+        let earlier =
+            Settings { builtin_pack: Some("on".into()), codriver_pack: Some("luppis".into()), ..Settings::default() };
+        assert_eq!(builtin_default(&home, &earlier), (Some(builtin::VOICE.into()), Some("luppis".into()), None));
+        assert!(builtin::present(&home));
+        // Once recorded the saved choice stands, and a deletion stays deleted, whichever voice the record names.
+        crate::codriver_packs::remove_voice(&home, BUILTIN_PACK).unwrap();
+        for record in [builtin::VOICE, "on"] {
+            let recorded = Settings { builtin_pack: Some(record.into()), ..Settings::default() };
+            assert_eq!(builtin_default(&home, &recorded), (Some(builtin::VOICE.into()), None, None));
+            assert!(!builtin::present(&home));
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     /// NGP 7.4.778's kept copy (with the real DLL: `RBR_NGP_DLL`, or the data's) fills both NGP paths while
     /// neither is set.
     #[test]
@@ -478,6 +594,68 @@ mod tests {
         assert_eq!((chosen.ngp_dll, chosen.ngp_physics.as_deref()), (None, Some("/games/ngp/physics.rbz")));
         std::fs::remove_dir_all(&here).unwrap();
     }
+    /// With no install the game folder is `<player>/game`: `load` succeeds with only the player's tracks,
+    /// the retail slots are none, and the patch is none.
+    #[test]
+    fn load_with_no_install_uses_the_player_folder() {
+        let player = crate::test_dir("settings-no-install");
+        let tracks = player.join(rbr_btb::player::TRACKS);
+        let folder = tracks.join("777-Test Stage");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Tracks777.ini"), "[Map777]\r\nTrackName=\"Maps\\777-Test Stage\\track-777\"\r\n")
+            .unwrap();
+        std::fs::write(
+            folder.join("TrackSettings777.ini"),
+            "[777O_E_crisp_clear]\r\nFogEnd = 5\r\n[777M_E_crisp_clear]\r\nFogEnd = 5\r\n",
+        )
+        .unwrap();
+        for letter in ['O', 'M'] {
+            for ext in ["lbs", "col", "trk", "dls", "mat", "ini"] {
+                std::fs::write(folder.join(format!("track-777_{letter}.{ext}")), b"plain").unwrap();
+            }
+        }
+        let settings_file = player.join(crate::SETTINGS_FILE);
+        let settings = Settings { no_install: Some(true), ..Settings::default() };
+        std::fs::write(&settings_file, settings.to_text()).unwrap();
+        let start = crate::test_start(settings_file.clone(), None, None);
+        let form = load(&start, read_settings(&settings_file)).expect("no-install loads");
+        assert!(form.no_install);
+        assert_eq!(form.paths.data, player.join(rbr_btb::player::GAME));
+        assert!(form.paths.data.is_dir(), "the dedicated game folder is created");
+        assert_eq!(form.paths.patch, None);
+        assert!(form.catalog.map(777).is_some());
+        // No retail slots disc-less (only pack cars, if `RBR_RSF` lends any).
+        assert!(form.catalog.all_cars.iter().all(|c| matches!(c.physics, catalog::Physics::Pack(_))));
+        // Without the flag the same folder is no game.
+        let plain = Settings::default();
+        std::fs::write(&settings_file, plain.to_text()).unwrap();
+        let start = crate::test_start(settings_file.clone(), None, None);
+        assert!(load(&start, read_settings(&settings_file)).is_err());
+        std::fs::remove_dir_all(&player).unwrap();
+    }
+
+    /// With no install and no content `load` succeeds: the game folder is `<player>/game`, and an emptied
+    /// catalog (no maps, no cars) stays blocked by the readiness reasons instead of panicking.
+    #[test]
+    fn load_with_no_install_and_no_content_is_empty() {
+        let player = crate::test_dir("settings-no-install-empty");
+        let settings_file = player.join(crate::SETTINGS_FILE);
+        let settings = Settings { no_install: Some(true), ..Settings::default() };
+        std::fs::write(&settings_file, settings.to_text()).unwrap();
+        let start = crate::test_start(settings_file.clone(), None, None);
+        let mut form = load(&start, read_settings(&settings_file)).expect("no-install empty loads");
+        assert!(form.no_install);
+        assert_eq!(form.paths.data, player.join(rbr_btb::player::GAME));
+        assert!(form.paths.data.is_dir(), "the dedicated game folder is created");
+        // Empty the catalog (RSF may lend content under `dev-env`): the guards hold.
+        form.catalog.maps.clear();
+        form.catalog.cars.clear();
+        assert!(form.ghost_weather().is_none());
+        assert!(form.selection().is_err());
+        assert!(form.catalog.startable_maps(&form.season).is_empty());
+        std::fs::remove_dir_all(&player).unwrap();
+    }
+
     /// Saving carries the viewer's `[ffb_cars]`, `[ffb_load]` and strength over from the file as it
     /// is, leaving the form's own alone, earlier car keys moved.
     #[test]

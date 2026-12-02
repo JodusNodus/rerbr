@@ -42,6 +42,8 @@ pub struct EngineNoise {
     pub load: u32,
     /// The cylinder flags `p[8..12]` (`CEngine +0x32cf0`); a cylinder whose flag is 0 misfires.
     pub cylinders: [bool; 4],
+    /// The charge over the air `p[3]` (ours: the synthesised engine's turbo reads it; 1.02's engine voice does not).
+    pub boost: f32,
 }
 
 impl EngineNoise {
@@ -55,6 +57,7 @@ impl EngineNoise {
             stopped: rpm < min_rpm,
             load: (f(1) * 100.0).max(0.0) as u32,
             cylinders: std::array::from_fn(|i| f(8 + i) != 0.0),
+            boost: f(3),
         }
     }
 }
@@ -225,6 +228,8 @@ pub struct Engine {
     pub rpm: u32,
     pub load: u32,
     pub cylinders: [bool; 4],
+    /// The charge over the air (ours: the synthesised engine's turbo reads it).
+    pub boost: f32,
     /// The Doppler factor of the car's motion (1 from inside; ours): the firing period shortens by it.
     pub doppler: f32,
     pub running: bool,
@@ -250,6 +255,7 @@ impl Engine {
             rpm: 1000,
             load: 0,
             cylinders: [true; 4],
+            boost: 1.0,
             doppler: 1.0,
             running: true,
             counters,
@@ -261,11 +267,12 @@ impl Engine {
         }
     }
 
-    /// One `EngineNoise` input: the slew toward its rpm, its load and cylinder flags.
+    /// One `EngineNoise` input: the slew toward its rpm, its load, cylinder flags and boost.
     pub fn input(&mut self, noise: &EngineNoise) {
         self.rpm = slew(self.rpm, noise.target_rpm);
         self.load = noise.load;
         self.cylinders = noise.cylinders;
+        self.boost = noise.boost;
         self.running = !noise.stopped;
     }
 
@@ -358,6 +365,7 @@ mod tests {
         assert_eq!(noise.target_rpm, 1909);
         assert_eq!(noise.load, 55);
         assert_eq!(noise.cylinders, [true, false, false, false]);
+        assert_eq!(noise.boost, 0.0, "p[3] unset");
         assert!(!noise.stopped);
         p[0] = 10f32.to_bits();
         let idle = EngineNoise::from_payload(&p, MIN_RPM);

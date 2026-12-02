@@ -190,6 +190,13 @@ impl Field {
                 any |= likely > 0.0 && support > 0.0;
                 let (tall, dry) = patches(c);
                 let (hue, bright) = self.look(g, t.w, dry);
+                // A cover map's tufts take the ground's hue from its colour map, where it ships one.
+                let hue = self.fx(g).and_then(|fx| fx.cover.as_ref()).map_or(hue, |cover| cover.hue(c));
+                // A cover map's cells keep its class in the byte of the dryness, which its tufts do not use.
+                let dry = match self.fx(g).and_then(|fx| fx.cover.as_ref()) {
+                    Some(cover) => f32::from(cover.at(c)) / 255.0,
+                    None => dry,
+                };
                 let at = (j * CELLS + i) * 4;
                 words[at] = t.y.to_bits();
                 words[at + 1] = snorm8(g.normal.x)
@@ -236,14 +243,16 @@ impl Field {
                 let groups: Vec<_> = atlas.groups.iter().filter(|g| !g.pieces.is_empty()).collect();
                 let total = atlas.base + groups.iter().map(|g| g.chance * super::FX_PIECE_SHARE).sum::<f32>();
                 let mut bound = 0.0;
-                let mut push = |share: f32, rect: [f32; 4], cells: [f32; 2], piece: u32| {
+                let mut push = |share: f32, rect: [f32; 4], cells: [f32; 2], piece: u32, row: u32| {
                     bound += share / total.max(1e-6);
-                    pieces.push(Piece { rect, cells, bound, piece });
+                    // A cover map's pieces below the atlas's first row are its fine sward (`FINE` in `grass_made.wgsl`).
+                    let fine = u32::from(fx.cover.is_some() && row > 0) << 8;
+                    pieces.push(Piece { rect, cells, bound, piece: piece | fine });
                 };
                 let columns = atlas.grid[0];
                 for column in 1..=columns {
                     let rect = super::piece_rect(atlas.grid, [column, 0], [1, 1], *size);
-                    push(atlas.base / columns as f32, rect, [1.0; 2], 0);
+                    push(atlas.base / columns as f32, rect, [1.0; 2], 0, 0);
                 }
                 // A stage with a cover map (DiRT Rally's tufts) has no base grass for its pieces to come in beyond:
                 // they are its grass, drawn from the eye in the atlas's own colours (kind 2: `grass_cards.wgsl`).
@@ -252,7 +261,7 @@ impl Field {
                     let sum = group.pieces.iter().map(|p| p.chance).sum::<f32>().max(1e-6);
                     for p in &group.pieces {
                         let rect = super::piece_rect(atlas.grid, p.cell, p.size, *size);
-                        push(group.chance * super::FX_PIECE_SHARE * p.chance / sum, rect, p.mult, piece);
+                        push(group.chance * super::FX_PIECE_SHARE * p.chance / sum, rect, p.mult, piece, p.cell[1]);
                     }
                 }
                 if let Some(last) = pieces.last_mut() {
@@ -260,7 +269,12 @@ impl Field {
                 }
             }
             let count = pieces.len() as u32 - first;
-            profiles.push(Profile { cell: fx.cell(), first, count, atlas: u32::from(fx.atlas.is_some()) });
+            profiles.push(Profile {
+                cell: fx.cell(),
+                first,
+                count,
+                atlas: u32::from(fx.atlas.is_some()) | u32::from(fx.cover.is_some()) << 1,
+            });
         }
         if profiles.is_empty() {
             profiles.push(Profile::zeroed());
@@ -805,6 +819,36 @@ impl Made {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::grass::Fx;
+    use crate::stage::Cover;
+
+    #[test]
+    fn a_cover_maps_class_goes_to_the_cells_and_its_lower_rows_are_fine() {
+        use rbr_btb::track::{GrassFx, GrassGroup, GrassPiece};
+        let piece = |row| GrassPiece { cell: [1, row], size: [1, 1], chance: 1.0, mult: [1.0; 2] };
+        let settings = GrassFx {
+            texture: None,
+            grid: [8, 2],
+            base: 0.0,
+            size: 4.0,
+            groups: vec![GrassGroup { chance: 1.0, pieces: vec![piece(0), piece(1)] }],
+            luminance: [0.0, 1.0],
+            mask: None,
+            cover: None,
+            tint: None,
+            profiles: Vec::new(),
+        };
+        // Class 200 in the west half of the 4 m square, the default (255) in the east.
+        let cover = Cover { rect: [0.0, 0.0, 4.0, 4.0], size: [2, 1], texels: vec![200, 255], tint: None };
+        let mut field = super::super::tests::field(|_, _| [60, 140, 40]);
+        field.fx = Fx::profiles(&settings, Some(Vec2::new(2048.0, 512.0)), Arc::default(), Some(Arc::new(cover)));
+        let baked = field.bake((0, 0), &[]).expect("grass");
+        let class = |x: f32| baked.words[((2.0 / CELL) as usize * CELLS + (x / CELL) as usize) * 4 + 3] >> 16 & 255;
+        assert_eq!((class(1.0), class(3.0)), (200, 255));
+        let (profiles, pieces) = field.pieces();
+        let fine: Vec<u32> = pieces.iter().skip(8).map(|p| p.piece >> 8).collect();
+        assert_eq!((profiles[0].atlas, fine), (3, vec![0, 1]));
+    }
 
     #[test]
     fn a_tiles_field_holds_its_grassy_ground_and_how_far_it_stays_grassy() {

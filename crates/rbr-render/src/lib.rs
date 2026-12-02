@@ -17,6 +17,7 @@ pub mod characters;
 pub mod console;
 pub mod coords;
 pub mod crack_decal;
+pub mod curved;
 pub mod damage;
 pub mod damage_parts;
 pub mod decals;

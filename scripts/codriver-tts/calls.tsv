@@ -1,0 +1,154 @@
+# The built-in co-driver's calls: Pacenote plugin call name, id (empty: a named plugin call or 1.02 modifier, matched by
+# name), link (the link word said before this call when it follows closely), and the phrase the voice says.
+# Corners follow the Descriptive convention the note sources use (hairpin, one to six, flat; id 1/10, the 90, says
+# "two"). Names and ids are the Pacenote plugin's; build_pack.py renders one clip per distinct phrase.
+# name	id	link	phrase
+HAIRPIN_LEFT	0	INTO	Hairpin left
+HAIRPIN_RIGHT	11	INTO	Hairpin right
+TWO_LEFT	102	INTO	One left
+TWO_RIGHT	112	INTO	One right
+90_LEFT	1	INTO	Two left
+90_RIGHT	10	INTO	Two right
+KLEFT	2	INTO	Three left
+KRIGHT	9	INTO	Three right
+MEDIUMLEFT	3	INTO	Four left
+MEDIUMRIGHT	8	INTO	Four right
+FASTLEFT	4	INTO	Five left
+FASTRIGHT	7	INTO	Five right
+EASYLEFT	5	INTO	Six left
+EASYRIGHT	6	INTO	Six right
+FLATLEFT	26	INTO	Flat left
+FLATRIGHT	25	INTO	Flat right
+FLATLEFTMINUS	2056	INTO	Flat minus left
+FLATRIGHTMINUS	2050	INTO	Flat minus right
+QUICKLEFT	2057	INTO	Five left
+QUICKRIGHT	2051	INTO	Five right
+EMLEFT	2058	INTO	Four left
+EMRIGHT	2052	INTO	Four right
+PLUSLEFT	2059	INTO	Three plus left
+PLUSRIGHT	2053	INTO	Three plus right
+MINUSLEFT	2060	INTO	Hairpin left
+MINUSRIGHT	2054	INTO	Hairpin right
+VERYSLOWLEFT	2061	INTO	Hairpin left
+VERYSLOWRIGHT	2055	INTO	Hairpin right
+ACUTE_LEFT	2040	INTO	Acute left
+ACUTE_RIGHT	2041	INTO	Acute right
+SQUARE_LEFT_PLUS	2263	INTO	Two plus left
+SQUARE_RIGHT_PLUS	2262	INTO	Two plus right
+LEFTISH	2405	INTO	Slight left
+RIGHTISH	2406	INTO	Slight right
+SHORT	264		Short
+SHORT_LEFT	2202	INTO	Short left
+SHORT_RIGHT	2203	INTO	Short right
+TWISTY	12	INTO	Twisty
+NARROWS	14		Narrows
+WIDEOUT	15		Wide out
+CREST	340	INTO	Crest
+OVERCREST	16	INTO	Over crest
+OVERCREST_NOLINK	2269		Over crest
+LONGCREST	2090	INTO	Long crest
+SMALL_CREST	2109	INTO	Small crest
+OVERSMALLCREST	2191	INTO	Over small crest
+OVERLONGCREST	2192	INTO	Over long crest
+OVERTWOCRESTS	2193	INTO	Over two crests
+OVERTHREECRESTS	2194	INTO	Over three crests
+DOUBLECREST	2195	INTO	Double crest
+TO_CREST	2225	INTO	To crest
+CONTINUESOVERCREST	2029	INTO	Continues over crest
+CONTINUESOVERSMALLCREST	2089	INTO	Continues over small crest
+OVER_EARLY_CREST	2257	INTO	Over early crest
+OVER_LATE_CREST	2258	INTO	Over late crest
+CREST_TO_LEFT	2245	INTO	Crest to left
+CREST_TO_RIGHT	2246	INTO	Crest to right
+JUMP	20	INTO	Jump
+SMALL_JUMP	2087	INTO	Small jump
+JUMP_DAB	2107	INTO	Small jump
+DOUBLE_JUMP	2196	INTO	Double jump
+JUMP_MAYBE	2188	INTO	Jump maybe
+BIG_JUMP	2516	INTO	Big jump
+OVER_JUMP	2108	INTO	Over jump
+OVER_JUMP_DAB	2190	INTO	Over small jump
+OVER_SMALL_JUMP	2189	INTO	Over small jump
+OVER_BIG_JUMP	2088	INTO	Over big jump
+BUMP	19	INTO	Bump
+BUMPS	300	INTO	Bumps
+TO_BUMP	2092	INTO	To bump
+BUMPS_OVER	2237	INTO	Over bumps
+OVER_ROCKS	2238	INTO	Over rocks
+SUMPPU	2185	INTO	Dip
+BIG_SUMPPU	2219	INTO	Big dip
+SMALL_SUMPPU	2220	INTO	Small dip
+TIGHTENSSUMPPU	2187		Tightens into dip
+FORD	17	INTO	Ford
+BRIDGE	27	INTO	Bridge
+ONTO_BRIDGE	2210	INTO	Onto bridge
+OVER_BRIDGE	200	INTO	Over bridge
+GOSTRAIGHT	28	INTO	Straight
+KEEPRIGHT	29		Keep right
+KEEPLEFT	30		Keep left
+KEEPMIDDLE	31		Keep middle
+ROUND	250		Round
+HALF_LONG	2103		Half long
+NIU_JATKUU	2025		Continues
+CARE	18	INTO	Care
+CARE_NOLINK	2270		Care
+CAREIN	2021	INTO	Care in
+CAREOUT	2022	INTO	Care out
+FAKES	299	INTO	Fake
+CAUTION	32	INTO	Caution
+CAUTION_NOLINK	2271		Caution
+DOUBLE_CAUTION	303	INTO	Double caution
+TRIPLE_CAUTION	304	INTO	Triple caution
+HIDDEN	301	INTO	Hidden
+BLIND	302	INTO	Blind
+SLIPPERY	268	INTO	Slippery
+NIU_SLIPPY	277	INTO	Slippy
+VERY_SLIPPY	2217	INTO	Very slippy
+BLACK_ICE	2260	INTO	Black ice
+BRAKE	217	INTO	Brake
+CAUTION_WATER		INTO	Water
+DONTCUT			Don't cut
+CUT			Cut
+LIGHT_CUT	218		Cut slightly
+DONTCUTEARLY	2016		Don't cut early
+DONTCUTLATE	2017		Don't cut late
+TIGHTENS			Tightens
+TIGHTENSBAD			Tightens bad
+TIGHTENSLATE	2015		Tightens late
+TIGHTENSLITTLE	2043		Tightens slightly
+TIGHTENSTOFIVE	2002		Tightens to five
+TIGHTENSTOFOUR	2003		Tightens to four
+TIGHTENSTOTHREE	2004		Tightens to three
+TIGHTENSTOTWO	2005		Tightens to two
+TIGHTENSTOONE	2006		Tightens to one
+TIGHTENSTOHP	2007		Tightens to hairpin
+TIGHTENSTOACUTE	2027		Tightens to acute
+TIGHTENSTOPLUS	2065		Tightens to three plus
+TIGHTENSTOMINUS	2066		Tightens to hairpin
+TIGHTENSTOSQUARE_PLUS	2264		Tightens to two plus
+TOFIVE	2009		To five
+TOFOUR	2010		To four
+TOTHREE	2011		To three
+TOTWO	2012		To two
+TOONE	2013		To one
+TOPLUS	2071		To three plus
+TOMINUS	2072		To hairpin
+TOSQUARE_PLUS	2265		To two plus
+OPENSTIGHTENS	2018		Opens then tightens
+TIGHTENSOPENS	2019		Tightens then opens
+TIGHTENSFUCKINGLONG	2250		Tightens very long
+TIGHT	251		Tight
+OPENS	298		Opens
+OPENSLITTLE	2032		Opens slightly
+OPENSLONG	2033		Opens long
+OPENSFUCKINGLONG	2252		Opens very long
+LONG			Long
+MAYBE			Maybe
+AND			And
+INTO			Into
+ONTO			Onto
+ONTO_TARMAC	541		Onto tarmac
+ONTO_SNOW	545		Onto snow
+ONTO_GRAVEL	540		Onto gravel
+FINISH	22		Finish
+TO_FINISH	2105		To finish

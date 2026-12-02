@@ -13,7 +13,7 @@ use super::mesh::{Draw, DrawState, Highlight, Layer, Layers, Light, Lod, Mesh, N
 use super::placed::{self, bounds_and_cell, Instance, AMBIENT};
 use super::{
     Address, Anchor, Cover, Error, GrassFx, GrassOccluder, LoadReport, Pose, Selection, Sky, Stage, StageTexture,
-    TextureName, TextureRef, TextureSet,
+    TextureName, TextureRef, TextureSet, Tint,
 };
 use crate::atmosphere::Atmosphere;
 use glam::{Vec3, Vec3Swizzles};
@@ -84,6 +84,7 @@ fn layered(l: &scene::Layers, texture: &mut impl FnMut(&Option<String>) -> Optio
         world: l.world.is_some(),
         uv: l.uv,
         blend: l.blend,
+        height: l.height,
         magic: l.magic,
         scale: l.scale,
         offset: std::array::from_fn(offset),
@@ -146,7 +147,13 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         let cover = settings.cover.as_ref().and_then(|(file, rect)| {
             let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
             let texels = pixels.chunks_exact(4).map(|p| p[0]).collect();
-            Some(Arc::new(Cover { rect: *rect, size: [width as usize, height as usize], texels }))
+            // Its colour map, where the stage ships one (RGB over the same rectangle).
+            let tint = settings.tint.as_ref().and_then(|(file, mix)| {
+                let (w, h, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
+                let rgb = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+                Some(Tint { size: [w as usize, h as usize], rgb, mix: *mix })
+            });
+            Some(Arc::new(Cover { rect: *rect, size: [width as usize, height as usize], texels, tint }))
         });
         GrassFx { settings, texture, occluders: Vec::new(), cover }
     });
@@ -378,7 +385,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
     // The sky is the sky map's (`rbr_btb::stage::SKY_MAP`): its section by the row's own words, in the retail
     // `TrackSettings.ini`; without a row, its variant M's pick by the weather.
     let sky = selection.sky.and_then(Sky::named);
-    let mut atmosphere = Atmosphere::load(maps, rbr_btb::stage::SKY_STAGE, selection.weather.as_str(), sky.as_deref());
+    let mut atmosphere = Atmosphere::load(rbr_btb::stage::SKY_STAGE, selection.weather.as_str(), sky.as_deref());
     if scene.sun_direction.is_some() {
         atmosphere.sun_direction = sun;
     }
@@ -852,6 +859,7 @@ mod tests {
             world: Some([-231.0, -563.0]),
             uv: false,
             blend: None,
+            height: None,
         };
         let mut next = 0;
         let mut texture = |file: &Option<String>| {

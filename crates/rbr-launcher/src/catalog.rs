@@ -136,6 +136,10 @@ impl Car {
     }
 }
 
+/// Why a model-less added car cannot start without the retail install (D3): it borrows the retail Car05 model
+/// as a stand-in, which a disc-less setup has none of.
+pub(crate) const NO_INSTALL_MODEL_REASON: &str = "needs the RBR install (no model of its own)";
+
 /// The retail entries of the install at `install` (`Cars/Cars.ini`), for the models' retail stand-ins.
 fn retail_entries(install: &Path) -> Result<Vec<cars::CarEntry>, String> {
     let cars_ini = install.join("Cars").join("Cars.ini");
@@ -143,11 +147,25 @@ fn retail_entries(install: &Path) -> Result<Vec<cars::CarEntry>, String> {
     cars::parse(&String::from_utf8_lossy(&text)).map_err(|e| e.to_string())
 }
 
+/// A model lookup's failure when there is no retail install: the stand-in needs `Cars.ini`, which a disc-less
+/// setup has none of. Other failures (encrypted files, unknown models) stay as they are.
+fn no_install_model(error: String, no_retail: bool) -> String {
+    if no_retail && error.starts_with("Cars.ini:") {
+        NO_INSTALL_MODEL_REASON.into()
+    } else {
+        error
+    }
+}
+
 /// The pack cars of RSF's cache at `root` (an RSF install), raced in slot 5, their models checked against the
-/// install's `Cars.ini` (`install`) for the retail stand-ins.
+/// install's `Cars.ini` (`install`) for the retail stand-ins. Without a retail install the stand-in lookup is
+/// per car (a model-less car is unavailable with [`NO_INSTALL_MODEL_REASON`]) instead of dropping every car.
 fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
     let rsf = rsf::Install::open(root)?;
-    let retail = retail_entries(install)?;
+    let (retail, no_retail) = match retail_entries(install) {
+        Ok(retail) => (retail, false),
+        Err(_) => (Vec::new(), true),
+    };
     Ok(rsf
         .cars
         .iter()
@@ -156,7 +174,9 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
             let (path, model) = match rsf.pack(car) {
                 Ok(pack) => {
                     let path = pack.path().to_owned();
-                    let model = pack.read("common.lsp").and_then(|_| rsf.model_entry(car, &retail));
+                    let model = pack
+                        .read("common.lsp")
+                        .and_then(|_| rsf.model_entry(car, &retail).map_err(|e| no_install_model(e, no_retail)));
                     (path, model)
                 }
                 Err(_) => {
@@ -192,8 +212,9 @@ pub fn pack_key(pack: &str) -> String {
 }
 
 /// The pack car the added row `stored` names, raced in slot 5, its model checked against the added cars' folder
-/// (`cars`) for its own model and the install's `Cars.ini` (`retail`) for the retail stand-in.
-fn added_car(cars: &Path, retail: &[cars::CarEntry], stored: &car_packs::StoredCar) -> Car {
+/// (`cars`) for its own model and the install's `Cars.ini` (`retail`) for the retail stand-in. Without a retail
+/// install (`no_retail`) a model-less car is unavailable with [`NO_INSTALL_MODEL_REASON`] instead of failing.
+fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &car_packs::StoredCar) -> Car {
     let root = cars.join("rsfdata").join("cars");
     let found = rbr_formats::cars::resolve(&root, &stored.pack)
         .or_else(|| rbr_formats::cars::resolve(&root, &format!("{}.zip", stored.pack)));
@@ -201,7 +222,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], stored: &car_packs::StoredC
         Some(path) => {
             let model = car_pack::Pack::open(&path)
                 .and_then(|pack| pack.read("common.lsp").map(|_| ()))
-                .and_then(|_| added_model(cars, retail, stored));
+                .and_then(|_| added_model(cars, retail, no_retail, stored));
             (path, model)
         }
         None => (root.join(&stored.pack), Err("not downloaded".into())),
@@ -224,21 +245,28 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], stored: &car_packs::StoredC
 }
 
 /// The model an added car is drawn and collided with: its own folder's entry, or the retail stand-in's with the
-/// reason when its own folder is not installed.
+/// reason when its own folder is not installed. Without a retail install (`no_retail`) the stand-in is
+/// unavailable with [`NO_INSTALL_MODEL_REASON`] (D3).
 fn added_model(
     cars: &Path,
     retail: &[cars::CarEntry],
+    no_retail: bool,
     stored: &car_packs::StoredCar,
 ) -> Result<car_pack::Model, String> {
+    if no_retail && matches!(stored.model, StoredModel::StandIn { .. }) {
+        return Err(NO_INSTALL_MODEL_REASON.into());
+    }
     let (folder, file) = match &stored.model {
         StoredModel::Files { folder, file, .. } => (folder.clone(), file.clone()),
         StoredModel::StandIn { slot } => {
-            return car_pack::stand_in(retail, *slot as usize, format!("retail car {slot}"));
+            return car_pack::stand_in(retail, *slot as usize, format!("retail car {slot}"))
+                .map_err(|e| no_install_model(e, no_retail));
         }
     };
     let entry = car_pack::model_entry(&folder, &file);
     match rbr_formats::cars::resolve(cars, &entry.file_name) {
         Some(_) => Ok(car_pack::Model { entry, fallback: None }),
+        None if no_retail => Err(NO_INSTALL_MODEL_REASON.into()),
         None => car_pack::stand_in(
             retail,
             car_pack::SLOT as usize,
@@ -377,23 +405,28 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// Reads the install's `Cars/Cars.ini` and groups its `Maps/track-NN_X.lbs` files by map number.
+    /// Reads the install's `Cars/Cars.ini` and groups its `Maps/track-NN_X.lbs` files by map number. Without
+    /// `Cars.ini` (a disc-less player folder) the retail slots are simply none, not an error: the embedded
+    /// `[Car05]` is never listed as a retail car.
     pub fn scan(install: &Path) -> Result<Catalog, String> {
         let cars_ini = install.join("Cars").join("Cars.ini");
-        let text = std::fs::read(&cars_ini).map_err(|e| format!("{}: {e}", cars_ini.display()))?;
-        let cars = cars::parse(&String::from_utf8_lossy(&text))
-            .map_err(|e| e.to_string())?
-            .iter()
-            .filter_map(|e| {
-                Some(Car {
-                    name: car_folder(&e.file_name)?.to_uppercase(),
-                    slot: e.index as u32,
-                    model: Ok(car_pack::Model { entry: e.clone(), fallback: None }),
-                    key: car_folder(&e.file_name)?.to_uppercase(),
-                    ..Car::default()
+        let cars = match std::fs::read(&cars_ini) {
+            Ok(text) => cars::parse(&String::from_utf8_lossy(&text))
+                .map_err(|e| e.to_string())?
+                .iter()
+                .filter_map(|e| {
+                    Some(Car {
+                        name: car_folder(&e.file_name)?.to_uppercase(),
+                        slot: e.index as u32,
+                        model: Ok(car_pack::Model { entry: e.clone(), fallback: None }),
+                        key: car_folder(&e.file_name)?.to_uppercase(),
+                        ..Car::default()
+                    })
                 })
-            })
-            .collect();
+                .collect(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(format!("{}: {e}", cars_ini.display())),
+        };
 
         let maps_dir = install.join("Maps");
         let mut maps: BTreeMap<u32, Vec<Stage>> = BTreeMap::new();
@@ -516,20 +549,28 @@ impl Catalog {
                 self.renamed.push((old, pack_key(&car.pack)));
             }
         }
-        match retail_entries(install) {
-            Ok(retail) => {
-                let cars: Vec<Car> = stored.iter().map(|s| added_car(added, &retail, s)).collect();
-                let added: Vec<(Option<String>, String)> =
-                    cars.iter().map(|c| (pack_name(c), c.name.to_lowercase())).collect();
-                let kept = |c: &Car| {
-                    let (pack, name) = (pack_name(c), c.name.to_lowercase());
-                    matches!(c.physics, Physics::Archive)
-                        || !added.iter().any(|(p, n)| (p.is_some() && *p == pack) || *n == name)
-                };
-                self.all_cars.retain(kept);
-                self.all_cars.extend(cars);
+        // Without a retail install the stand-in lookup is per car (D3): a model-less added car is
+        // unavailable, the others still list. A missing `Cars.ini` is expected disc-less, not an error.
+        let (retail, no_retail) = match retail_entries(install) {
+            Ok(retail) => (retail, false),
+            Err(e) => {
+                if install.join("Cars").join("Cars.ini").exists() {
+                    eprintln!("launcher: added cars: {e}");
+                }
+                (Vec::new(), true)
             }
-            Err(e) => eprintln!("launcher: added cars: {e}"),
+        };
+        {
+            let cars: Vec<Car> = stored.iter().map(|s| added_car(added, &retail, no_retail, s)).collect();
+            let added: Vec<(Option<String>, String)> =
+                cars.iter().map(|c| (pack_name(c), c.name.to_lowercase())).collect();
+            let kept = |c: &Car| {
+                let (pack, name) = (pack_name(c), c.name.to_lowercase());
+                matches!(c.physics, Physics::Archive)
+                    || !added.iter().any(|(p, n)| (p.is_some() && *p == pack) || *n == name)
+            };
+            self.all_cars.retain(kept);
+            self.all_cars.extend(cars);
         }
     }
 
@@ -884,8 +925,6 @@ mod tests {
         assert_eq!(names(ngp_offered(&with_rsf, &[2, 4, 5, 6])), ["RETAIL2", "RETAIL4", "RETAIL6", "RSF"]);
     }
 
-    use rbr_formats::data::Data;
-
     /// A car both RSF and the added cars have (by pack folder or by name) is listed once, the added one; the others
     /// are listed with their source. Needs `RBR_DATA` (its `Cars.ini`).
     #[test]
@@ -964,6 +1003,83 @@ mod tests {
         catalog.all_cars.insert(0, retail);
         catalog.offer(&[5]);
         assert_eq!(catalog.cars.len(), 4);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Without `Cars/Cars.ini` the retail slots are none (not an error), and an added car without a model of
+    /// its own is unavailable with the no-install reason while a car with its own model still lists.
+    #[test]
+    fn without_cars_ini_added_cars_keep_their_models() {
+        let dir = crate::test_dir("catalog-no-install");
+        let (install, added) = (dir.join("empty"), dir.join("cars"));
+        std::fs::create_dir_all(&install).unwrap();
+        // A minimal retail install with slot 5, for the with-install comparison.
+        let with_retail = dir.join("retail");
+        std::fs::create_dir_all(with_retail.join("Cars")).unwrap();
+        std::fs::write(
+            with_retail.join("Cars").join("Cars.ini"),
+            "[Car05]\r\nFileName = \"Cars\\xsara\\xsara.sgc\"\r\nIniFile = \"Cars\\xsara\\xsara.ini\"\r\n\
+             ShaderFile = \"Cars\\xsara\\xsara_shaders.ini\"\r\nShaderSettings = \"Cars\\xsara\\xsara_shader_settings\"\r\n\
+             TexturePath = \"Cars\\xsara\\Textures\\\"\r\n",
+        )
+        .unwrap();
+        // Two added packs: one with its own model folder, one standing in the retail slot.
+        for pack in ["Own_Model_ngp6", "Standin_Car_ngp6"] {
+            let folder = added.join("rsfdata").join("cars").join(pack);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("common.lsp"), "x").unwrap();
+        }
+        std::fs::create_dir_all(added.join("Cars").join("own")).unwrap();
+        std::fs::write(added.join("Cars").join("own").join("own.sgc"), b"model").unwrap();
+        crate::car_packs::write_cars(
+            &added,
+            &[
+                crate::car_packs::StoredCar {
+                    id: 1,
+                    name: "Own Model".into(),
+                    pack: "Own_Model_ngp6".into(),
+                    group: None,
+                    drive_train: None,
+                    year: None,
+                    revision: String::new(),
+                    audio: None,
+                    model: crate::car_packs::StoredModel::Files {
+                        folder: "own".into(),
+                        file: "own".into(),
+                        name: "Own".into(),
+                    },
+                },
+                crate::car_packs::StoredCar {
+                    id: 2,
+                    name: "Standin Car".into(),
+                    pack: "Standin_Car_ngp6".into(),
+                    group: None,
+                    drive_train: None,
+                    year: None,
+                    revision: String::new(),
+                    audio: None,
+                    model: crate::car_packs::StoredModel::StandIn { slot: 5 },
+                },
+            ],
+        )
+        .unwrap();
+        // No `Cars.ini`: the retail slots are none, not an error.
+        let catalog = Catalog::scan(&install).unwrap();
+        assert!(catalog.all_cars.is_empty());
+        assert!(catalog.maps.is_empty());
+        let mut catalog = Catalog::default();
+        catalog.set_community_cars(&install, " ", &added);
+        assert_eq!(catalog.all_cars.len(), 2);
+        let own = catalog.all_cars.iter().find(|c| c.name == "Own Model").unwrap();
+        assert!(own.unavailable().is_none(), "own model drives disc-less");
+        let standin = catalog.all_cars.iter().find(|c| c.name == "Standin Car").unwrap();
+        assert_eq!(standin.unavailable().as_deref(), Some(NO_INSTALL_MODEL_REASON));
+        // With the install the stand-in drives on the retail model.
+        let mut catalog = Catalog::default();
+        catalog.set_community_cars(&with_retail, " ", &added);
+        let standin = catalog.all_cars.iter().find(|c| c.name == "Standin Car").unwrap();
+        assert!(standin.unavailable().is_none());
+        assert!(standin.model.as_ref().is_ok_and(|m| m.fallback.is_some()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1067,8 +1183,7 @@ mod tests {
             eprintln!("skipping: RBR_DATA not set");
             return;
         };
-        let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
-        let season = Season::load(&Data::new(&install, patch)).unwrap();
+        let season = Season::load();
         let catalog = Catalog::scan(&install).unwrap();
         let startable = catalog.startable_maps(&season);
         let unavailable: Vec<(u32, String)> = catalog
@@ -1091,8 +1206,7 @@ mod tests {
             eprintln!("skipping: RBR_DATA not set");
             return;
         };
-        let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
-        let season = Season::load(&Data::new(&install, patch)).unwrap();
+        let season = Season::load();
         let catalog = Catalog::scan(&install).unwrap();
         let missing: Vec<String> = catalog
             .startable_maps(&season)

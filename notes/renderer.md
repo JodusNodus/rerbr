@@ -281,30 +281,33 @@ Rally3 Evo, 1280x720: 63.9 fps render, replay 16920 of 16920 frames equal, video
   equal, golden-532-fiesta-chase 4 px by 1/255 (the facing). Not on real triple hardware; side windows of another
   size get the centre's frame scaled.
 
-## Curved panels (ours, 2026-11-23)
+## Curved panels (ours, 2026-12-01)
 
-`viewer --curved DIAGONAL,RADIUS,DISTANCE` (inches, mm, cm); geometry `triple::Curved`, `triple::Screens`. User doc
-`docs/screens.md`.
+`viewer --curved DIAGONAL,RADIUS,DISTANCE` (inches, mm, cm; `--screen-aspect W:H` for the panel's physical aspect);
 
-- Geometry: the panel as three equal-arc chords, run as a frameless triple rig (`Curved::rig`: side angle = segment
-  angle `W / 3R`, chord as the screen width, eye at `d - sagitta`). The cameras' field of view is the whole panel's;
-  `Screens::screens` converts it to the centre segment's (`Dn = sin a + (0.5 + cos a) / tan(F/2)`), the only place.
-  Refused when the diagonal is half the circle or more. 49" 32:9 1800R at 70 cm: true 88.7°, centre 32.3° (tests).
-  The segments take the arc's pixel aspect: 0.2 % short at 1800R, 0.7 % at 1000R; about 0.3° off mid-segment.
-- Window: always the one window in thirds, centred (a width not of three leaves 1-2 black columns at the outer edges,
-  `triple::spanned_at`); HUD, menus and loading screen in the middle, at most 16:9 (`triple::hud_region`). The HUD is
-  drawn after all views (it spans the side segments). Spanned screenshots (curved and triple) draw as the window does,
-  into one target with the HUD over it (`Renderer::offscreen_target`, `read_back`).
+geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens.md`.
+
+- Geometry: the whole panel's edge-to-edge angle is the cameras' field of view; one symmetric flat view covers it
+  (`Curved::flat_screen`: tx = tan(F/2), ty = (H/2) / edge depth) and the warp pass maps each window pixel onto the
+  exact cylinder (P = (R sin φ, y, c + R cos φ), bilinear sample). Pure math in `triple.rs` over plain values
+  (f64 inside, so R = 1e9 keeps its millimetres; the shader takes the middle depth for the same reason). Refused when
+  the diagonal is half the circle or more. 49" 32:9 1800R at 70 cm: true 88.7° (tests).
+- Window and screenshots: the flat view renders once into an offscreen texture (all post effects, TAA, render scale),
+  sized for 1:1 at the centre column and clamped to the device's texture limit (`curved::flat_size`, cached, re-made
+  only on size change), then warped into the window view or the screenshot target in the renderer's output format.
+  HUD, menus and loading screen go after the warp, in the middle at most 16:9 (`triple::hud_region`). Triple screens
+  and video export are unchanged (video stays a single view).
 - `Lens::fov` has no reader but `Lens::views` and the single view's projection. Scripted lenses (start orbit,
   helicam) and `Orbit::framing` take their angle as the whole panel's too.
-- Checked 2026-11-23: single view against main, 37 of 37 reference shots equal. Flat limit (`--curved 49,1e9,70`
-  against one 3840x1080 view at the same 89°, `RBR_METER_EV=12`): geometry 0 px apart (1e6 R rotates the sides about
-  a pixel); per-view effects at the joins: a 2 px line on each view's left edge, -1 to -2.7/255 averaged over rows
-  (not TAA, SSR or contact shadows); the glare chain and the local exposure it feeds, per view, a step of 1-4/255
-  (up to 4 near a bright overcast windscreen, day-621-i20-cockpit); SSR none (rain shot, reflections on and off
-  equal); exposure shared (later views ease over 0 s). No vignette exists. Not fixed: needs the post chain across the
-  views. Headless sway, one 5120x1440 output, bench scene: curved 44.4 fps (1 % low 21.1, CPU render 11.7 ms) against
-  single 58.5 (52.4, 3.7 ms). Not on a real curved panel.
+- Checked 2026-12-01 (debug builds, headless screenshots, everything `--no-hud`): single view new against main
+  bit-identical (3 drive-based reference shots at 1080p: flyby, chase, rain cockpit; one 5120x1440 start view), triple
+  screenshots bit-identical (3840x1080). Flat limit (`--curved 49,1000000000,70` vs the single view at the same 50°,
+  5120x1440): mean 0.55, RMSE 3.1, max 186 at a hard foliage edge (the flat size ceils up to a pixel: a sub-pixel
+  resample scale). Before/after at 5120x1440 (`--curved 49,1800,70`, fov 88.7°): the old joins' 2 px lines read 24.2
+  and 7.8 mean step against a 1.1 background at 5120 wide, the warp 2.1 and 1.0 with no spikes. Captures kept out of
+  git (`/tmp/curved-warp/` on the dev machine). Not re-run: the bench frame rate; not on a real curved panel.
+- The 2026-11-23 per-view measurements that motivated the warp (2 px lines, glare/exposure steps of 1-4/255 at the
+  joins) are superseded: the effects now run once over the flat view.
 
 ## Faithful and ours
 

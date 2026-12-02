@@ -106,23 +106,8 @@ pub(super) fn resolve(data: &Data, dos_path: &str) -> Result<PathBuf, Error> {
     data.resolve(dos_path).ok_or_else(|| Error::Missing(dos_path.to_owned()))
 }
 
-/// Resolves a shader file and checks its version token.
-pub(super) fn shader_file(data: &Data, dos_path: &str, version: u32) -> Result<PathBuf, Error> {
-    let path = resolve(data, dos_path)?;
-    let token = read_bytes(&path)?.first_chunk::<4>().map(|bytes| u32::from_le_bytes(*bytes));
-    if token != Some(version) {
-        return Err(Error::NotShader(path));
-    }
-    Ok(path)
-}
-
 pub(super) fn read_bytes(path: &Path) -> Result<Vec<u8>, Error> {
     fs::read(path).map_err(|source| Error::Io { path: path.to_owned(), source })
-}
-
-pub(super) fn read_text(data: &Data, dos_path: &str) -> Result<String, Error> {
-    let path = resolve(data, dos_path)?;
-    Ok(String::from_utf8_lossy(&read_bytes(&path)?).into_owned())
 }
 
 pub(super) fn read_ini(data: &Data, dos_path: &str) -> Result<Vec<Section>, Error> {

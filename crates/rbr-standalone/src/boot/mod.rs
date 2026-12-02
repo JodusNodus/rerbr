@@ -441,17 +441,15 @@ pub struct Image {
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
-    let at = data.resolve(path).ok_or(format!("{path}: not found"))?;
-    std::fs::read(&at).map_err(|e| format!("{}: {e}", at.display()))
+    data.read(path).ok_or(format!("{path}: not found"))
 }
 
 fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &str) -> Result<Vec<Node>, String> {
     let text = match pack_file(race, &files.dir, name) {
         Some(bytes) => String::from_utf8_lossy(&bytes?).into_owned(),
-        // `prime.lsp` reads through the base layer; NGP's `physics.rbz` stays on its own reads.
-        None if archive == "Root/misc.rbz" => {
-            let bytes = data.member(archive, name).ok_or(format!("{archive}/{name}: not found"))?;
-            String::from_utf8_lossy(&bytes).into_owned()
+        // `prime.lsp` is embedded-only (`rbr_formats::prime_lsp`): the built-in table, never the retail file.
+        None if name == "Misc/prime.lsp" => {
+            return Ok(load::root(&rbr_formats::prime_lsp::nodes()).ok_or(format!("{name}: no root group"))?.to_vec());
         }
         None => {
             let path = race.archive(data, archive)?;

@@ -169,7 +169,7 @@ impl Form {
             self.status = e;
             return;
         }
-        let selected = self.catalog.maps[self.map].number;
+        let selected = self.catalog.maps.get(self.map).map(|m| m.number).unwrap_or(0);
         self.catalog
             .maps
             .retain(|m| m.community().is_none_or(|s| s.folder != folder) && m.btb().is_none_or(|b| b.folder != folder));

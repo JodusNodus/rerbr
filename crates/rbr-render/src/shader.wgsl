@@ -799,6 +799,28 @@ fn layer_uv() -> bool {
     return mode.layer.x > 2.5;
 }
 
+// `ReRbrLayerHeight` (`mode.layer.z` 2): the details are materials, their height maps in the alpha.
+// Each is read again at this multiple of its tile (about 3.7 times as large) to break its repeats, and that read takes
+// this share; the materials' hue wanders by up to `LAYER_HUE` (red up, blue down: drier and fresher patches) over
+// world noise of `LAYER_HUE_METRES`.
+const LAYER_WIDE: f32 = 0.27;
+const LAYER_WIDE_SHARE: f32 = 0.5;
+const LAYER_HUE: f32 = 0.07;
+const LAYER_HUE_METRES: f32 = 17.0;
+fn layer_height() -> bool {
+    return mode.layer.z > 1.5;
+}
+
+// The weight each of four materials shows with by height: each layer's height plus its weight, those within `band` of the
+// tallest showing in proportion to how far they clear it (a layer of no weight never shows). Sums to 1.
+fn height_weights(weights: vec4<f32>, heights: vec4<f32>, band: f32) -> vec4<f32> {
+    let lift = heights + weights;
+    let present = step(vec4<f32>(1e-3), weights);
+    let top = max(max(lift.x * present.x, lift.y * present.y), max(lift.z * present.z, lift.w * present.w));
+    let shown = max(lift - vec4<f32>(top - band), vec4<f32>(0.0)) * present;
+    return shown / max(dot(shown, vec4<f32>(1.0)), 1e-4);
+}
+
 fn layered(v: VertexOut) -> vec3<f32> {
     let diffuse = textureSampleBias(layer_diffuse, texture_sampler, v.uv0, texture_bias()).rgb;
     let world = mode.layer.x < 1.5;
@@ -806,6 +828,8 @@ fn layered(v: VertexOut) -> vec3<f32> {
     let ddx = dpdx(at) * exp2(texture_bias());
     let ddy = dpdy(at) * exp2(texture_bias());
     var texels: array<vec4<f32>, 4>;
+    // Each material's mean colour (its smallest mip), for the tint (`layer_height`).
+    var means: array<vec3<f32>, 4>;
     for (var i = 0u; i < 4u; i++) {
         let scale = select(mode.layer_scale[i / 2u].xy, mode.layer_scale[i / 2u].zw, (i & 1u) == 1u);
         let off = select(mode.layer_offset[i / 2u].xy, mode.layer_offset[i / 2u].zw, (i & 1u) == 1u);
@@ -819,6 +843,34 @@ fn layered(v: VertexOut) -> vec3<f32> {
             case 2u: { texels[i] = textureSampleGrad(layer_detail2, texture_sampler, uv, ddx * scale, ddy * scale); }
             default: { texels[i] = textureSampleGrad(layer_detail3, texture_sampler, uv, ddx * scale, ddy * scale); }
         }
+        if (layer_height()) {
+            // A second read of each material at `LAYER_WIDE` times its tile (offset off the first's lattice) breaks its
+            // repeats: its ratio to the material's mean shades the first by `LAYER_WIDE_SHARE`, and its height joins in.
+            let wide = uv * LAYER_WIDE + vec2<f32>(0.37, 0.61);
+            let gx = ddx * scale * LAYER_WIDE;
+            let gy = ddy * scale * LAYER_WIDE;
+            var far: vec4<f32>;
+            switch (i) {
+                case 0u: {
+                    means[i] = textureSampleLevel(layer_detail0, texture_sampler, uv, 16.0).rgb;
+                    far = textureSampleGrad(layer_detail0, texture_sampler, wide, gx, gy);
+                }
+                case 1u: {
+                    means[i] = textureSampleLevel(layer_detail1, texture_sampler, uv, 16.0).rgb;
+                    far = textureSampleGrad(layer_detail1, texture_sampler, wide, gx, gy);
+                }
+                case 2u: {
+                    means[i] = textureSampleLevel(layer_detail2, texture_sampler, uv, 16.0).rgb;
+                    far = textureSampleGrad(layer_detail2, texture_sampler, wide, gx, gy);
+                }
+                default: {
+                    means[i] = textureSampleLevel(layer_detail3, texture_sampler, uv, 16.0).rgb;
+                    far = textureSampleGrad(layer_detail3, texture_sampler, wide, gx, gy);
+                }
+            }
+            let shade = mix(vec3<f32>(1.0), far.rgb / max(means[i], vec3<f32>(0.02)), LAYER_WIDE_SHARE);
+            texels[i] = vec4<f32>(texels[i].rgb * shade, mix(texels[i].a, far.a, LAYER_WIDE_SHARE));
+        }
     }
     var weights: vec4<f32>;
     if (layer_uv()) {
@@ -827,7 +879,7 @@ fn layered(v: VertexOut) -> vec3<f32> {
         var r = v.specular.x;
         var g = v.specular.y;
         let b = v.specular.z;
-        if (mode.layer.z != 0.0) {
+        if (mode.layer.z > 0.5 && !layer_height()) {
             // DiRT Rally's road (`ReRbrLayerBlend`): the height maps in the alpha of the second and third layers roughen R and
             // G: the second layer wins where its height clears `1 - R`, over a band of `DetailBlendScale`, the third is
             // `h3 * G`.
@@ -840,6 +892,22 @@ fn layered(v: VertexOut) -> vec3<f32> {
         weights = vec4<f32>((1.0 - r) * (1.0 - g) * (1.0 - b), r * (1.0 - g) * (1.0 - b), g * (1.0 - b), b);
     } else {
         weights = textureSampleBias(layer_mask, texture_sampler, v.uv0, texture_bias());
+    }
+    if (layer_height()) {
+        // The materials by height, coloured by themselves: the diffuse (the photo) only tints them by its ratio to what the
+        // smooth weights' mix of the materials averages, to the power `y` (a little, about 0.15, for the ground's
+        // variation; 1 would give the photo's colour on the whole, 0 the materials' own).
+        let shown = height_weights(weights, vec4<f32>(texels[0].a, texels[1].a, texels[2].a, texels[3].a), mode.layer.w);
+        var colour = vec3<f32>(0.0);
+        var mean = vec3<f32>(0.0);
+        for (var i = 0u; i < 4u; i++) {
+            colour += texels[i].rgb * shown[i];
+            mean += means[i] * weights[i];
+        }
+        let tint = clamp(diffuse / max(mean, vec3<f32>(0.02)), vec3<f32>(0.25), vec3<f32>(4.0));
+        let wander = 2.0 * value_noise(v.world * vec3<f32>(1.0, 0.0, 1.0) / LAYER_HUE_METRES) - 1.0;
+        let hue = vec3<f32>(1.0 + LAYER_HUE * wander, 1.0, 1.0 - LAYER_HUE * wander);
+        return clamp(colour * hue * pow(tint, vec3<f32>(mode.layer.y)), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < 4u; i++) {
@@ -933,7 +1001,9 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
         if (is_tuft(v) && v.specular.x > GRASS_MARK && v.specular.z > 3.5) {
             // A cover-map stage's tufts (`grass::made`, kind 4): the atlas's own colours, as the game draws them,
-            // lit like the other converted cards; no ground hue or brightness (`own_light` takes a white hue).
+            // lit like the other converted cards; no ground brightness. `own_light` takes the card's hue (white, or the
+            // colour map's ground hue), the atlas lifted by what that hue takes off its luminance so the mean stays.
+            albedo = albedo / max(dot(pow(baked_hue(v.color.rgb), vec3<f32>(2.2)), vec3<f32>(0.2126, 0.7152, 0.0722)), 0.1);
         } else if (is_tuft(v) && v.specular.x > GRASS_MARK && v.specular.z > 1.5) {
             // A converted stage's atlas cards (`grass::FX_CARD`), as CSP draws them: its bright green blades (red and
             // blue nought) take the ground's colour under them, their green the brightness; its other texels (dry

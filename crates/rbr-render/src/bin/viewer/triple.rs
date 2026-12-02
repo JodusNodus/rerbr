@@ -1,7 +1,7 @@
 //! Triple screens in the window (`--triple`, `rbr_render::triple`): one window split in three (a spanned display, or
 //! windowed), or with `--triple-monitors` a borderless window on each monitor, the main one on the centre's. A curved
-//! panel (`--curved`) is one window split in its three segments. The centre view is drawn first (the exposure follows
-//! it) and carries the HUD.
+//! panel (`--curved`) is one flat view warped onto the panel (`rbr_render::curved`). The centre view is drawn first
+//! (the exposure follows it) and carries the HUD.
 
 use glam::Mat4;
 use rbr_render::camera::Lens;
@@ -12,10 +12,17 @@ use winit::event_loop::ActiveEventLoop;
 use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, Window, WindowAttributes};
 
-/// The frame's views of `lens` on screens of `screen` pixels: one, or of `screens` the left, centre and right; with the
-/// index of the one the HUD goes on.
-pub fn views(lens: &Lens, screens: Option<&Screens>, screen: (u32, u32)) -> (Vec<(Mat4, Mat4)>, usize) {
-    let views = lens.views(screens, screen.0 as f32 / screen.1.max(1) as f32);
+/// The frame's views of `lens` on screens of `screen` pixels: one, of `screens` the left, centre and right, or of a
+/// curved panel the one flat view; with the index of the one the HUD goes on. `screen_aspect` is the screens'
+/// physical aspect for their geometry (`--screen-aspect`), else the pixels' aspect.
+pub fn views(
+    lens: &Lens,
+    screens: Option<&Screens>,
+    screen: (u32, u32),
+    screen_aspect: Option<f32>,
+) -> (Vec<(Mat4, Mat4)>, usize) {
+    let aspect = screen_aspect.unwrap_or(screen.0 as f32 / screen.1.max(1) as f32);
+    let views = lens.views(screens, aspect);
     let centre = views.len() / 2;
     (views, centre)
 }
@@ -31,6 +38,42 @@ pub fn screen(size: (u32, u32), spanned: bool) -> (u32, u32) {
     match spanned {
         true => ((size.0 / 3).max(1), size.1),
         false => size,
+    }
+}
+
+/// A curved panel's warp and flat texture, cached across frames and re-made when the size changes.
+pub struct CurvedCache {
+    warp: rbr_render::curved::Warp,
+    flat: wgpu::Texture,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+}
+
+impl CurvedCache {
+    /// The cache drawing into targets of `format`, with the flat view of `flat_size` pixels.
+    pub fn new(
+        device: &wgpu::Device,
+        renderer: &rbr_render::renderer::Renderer,
+        flat_size: (u32, u32),
+        format: wgpu::TextureFormat,
+    ) -> CurvedCache {
+        let warp = rbr_render::curved::Warp::new(device, format);
+        let flat = renderer.offscreen_target(flat_size);
+        CurvedCache { warp, flat, size: flat_size, format }
+    }
+
+    /// Whether the cache draws `flat_size` into `format` (no re-make needed).
+    pub fn fresh(&self, flat_size: (u32, u32), format: wgpu::TextureFormat) -> bool {
+        self.size == flat_size && self.format == format
+    }
+
+    pub fn warp(&self) -> &rbr_render::curved::Warp {
+        &self.warp
+    }
+
+    /// The flat view's target, drawn into before the warp samples it.
+    pub fn view(&self) -> wgpu::TextureView {
+        self.flat.create_view(&Default::default())
     }
 }
 

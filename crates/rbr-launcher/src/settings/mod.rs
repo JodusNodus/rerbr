@@ -23,8 +23,8 @@ use crate::graphics_page::{Grass, WetRoads, FRAME_CAPS, MAX_GROUP_VOLUME, MAX_VO
 use crate::pages::Choice;
 use crate::physics::PhysicsProfile;
 use crate::screen_page::{
-    SCREEN_DIAGONAL_RANGE, SCREEN_DISTANCE_RANGE, SCREEN_RADIUS_RANGE, TRIPLE_ANGLE_RANGE, TRIPLE_BEZEL_RANGE,
-    TRIPLE_DIAGONAL_RANGE, TRIPLE_DISTANCE_RANGE,
+    parse_aspect, ScreenUnits, SCREEN_DIAGONAL_RANGE, SCREEN_DISTANCE_RANGE, SCREEN_RADIUS_RANGE, TRIPLE_ANGLE_RANGE,
+    TRIPLE_BEZEL_RANGE, TRIPLE_DIAGONAL_RANGE, TRIPLE_DISTANCE_RANGE,
 };
 use crate::time_of_day::StartTime;
 #[cfg(test)]
@@ -106,6 +106,8 @@ pub struct Settings {
     pub tyres_volume: Option<f32>,
     /// The co-driver calls the pace notes (`viewer --no-codriver` when off).
     pub codriver: Option<bool>,
+    /// The synthesised engine for cars without their own sound (`viewer --engine-synth` when on, off by default).
+    pub engine_synth: Option<bool>,
     /// The co-driver mod's voice (`1.02` the original co-driver; none: the plugin's) and its call style
     /// (`viewer --codriver-voice`, `--codriver-style`). The range set is the plugin's default and the stage notes
     /// are picked by themselves, so neither is saved.
@@ -113,6 +115,9 @@ pub struct Settings {
     pub codriver_style: Option<String>,
     /// The locally owned voice pack (`codriver_packs::VOICES_DIR`); none for the game folder's.
     pub codriver_pack: Option<String>,
+    /// The built-in co-driver pack's install record: the voice it carried (`codriver_packs::builtin::VOICE`; `on`
+    /// from before the voice was recorded). Installed once, never again over a deletion.
+    pub builtin_pack: Option<String>,
     /// The HUD shown (`viewer --no-hud` when off).
     pub hud: Option<bool>,
     /// The speed in mph (`viewer --mph`), else km/h.
@@ -181,6 +186,10 @@ pub struct Settings {
     pub screen_radius: Option<f32>,
     /// From the eye to the panel's middle, centimetres (70 by default, 30 to 200).
     pub screen_distance: Option<f32>,
+    /// The aspect ratio the field-of-view math uses (`screen_page`): Auto, or `W:H`.
+    pub screen_aspect: Option<(u32, u32)>,
+    /// The distance sliders' units (`screen_page`); cm unless `in`.
+    pub screen_units: Option<ScreenUnits>,
     /// The in-car views' field of view follows the screen's size and distance (`screen_page`); off by default.
     pub fov_from_screen: Option<bool>,
     /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
@@ -201,6 +210,9 @@ pub struct Settings {
     pub ghost: Option<GhostChoice>,
     /// The RBR install folder (`crate::install`).
     pub install_folder: Option<String>,
+    /// Disc-less mode (phase 7): empty `install_folder` is the player folder as the game folder. Old files
+    /// without the key mean what they did (empty is no game yet).
+    pub no_install: Option<bool>,
     /// NGP's `physics.rbz` (`rbr-standalone --ngp-physics`) when not the install folder's.
     pub ngp_physics: Option<String>,
     /// Selected NGP DLL; empty follows the installed plugin.
@@ -420,6 +432,12 @@ impl Launcher<'_> {
 }
 
 impl Settings {
+    /// Disc-less mode (phase 7): `no_install = on` with an empty install folder. Old files without the key
+    /// mean what they did (empty is no game yet).
+    pub fn no_install(&self) -> bool {
+        self.no_install == Some(true) && self.install_folder.as_deref().is_none_or(|s| s.trim().is_empty())
+    }
+
     pub fn parse(text: &str) -> Settings {
         let sections = ini::parse(text).unwrap_or_default();
         let launcher = Launcher { section: sections.iter().find(|s| s.name == "launcher") };
@@ -461,9 +479,11 @@ impl Settings {
             effects_volume: launcher.ranged("effects_volume", 0.0..=MAX_GROUP_VOLUME),
             tyres_volume: launcher.ranged("tyres_volume", 0.0..=MAX_GROUP_VOLUME),
             codriver: launcher.on_off("codriver"),
+            engine_synth: launcher.on_off("engine_synth"),
             codriver_voice: launcher.word("codriver_voice"),
             codriver_style: launcher.word("codriver_style"),
             codriver_pack: launcher.word("codriver_pack"),
+            builtin_pack: launcher.word("builtin_pack"),
             hud: launcher.on_off("hud"),
             mph: launcher.get("units").and_then(|v| match v.as_str() {
                 "mph" => Some(true),
@@ -522,6 +542,11 @@ impl Settings {
             screen_diagonal: launcher.ranged("screen_diagonal", SCREEN_DIAGONAL_RANGE),
             screen_radius: launcher.ranged("screen_radius", SCREEN_RADIUS_RANGE),
             screen_distance: launcher.ranged("screen_distance", SCREEN_DISTANCE_RANGE),
+            screen_aspect: match launcher.get("screen_aspect").as_deref() {
+                None | Some("auto") => None,
+                Some(text) => parse_aspect(text),
+            },
+            screen_units: launcher.parsed("screen_units", ScreenUnits::parse),
             fov_from_screen: launcher.on_off("fov_from_screen"),
             hdr: launcher.on_off("hdr"),
             perf_log: launcher.on_off("perf_log"),
@@ -535,6 +560,7 @@ impl Settings {
             clutch_help: launcher.on_off("clutch_help"),
             ghost: launcher.get("ghost").map(|v| GhostChoice::parse(&v)),
             install_folder: launcher.word("install_folder"),
+            no_install: launcher.on_off("no_install"),
             ngp_physics: launcher.word("ngp_physics"),
             ngp_dll: launcher.get("ngp_dll"),
             head_gasket: launcher.number("head_gasket").filter(|v| *v >= 1),
@@ -590,9 +616,11 @@ impl Settings {
             ("effects_volume", text(self.effects_volume)),
             ("tyres_volume", text(self.tyres_volume)),
             ("codriver", on_off_text(self.codriver)),
+            ("engine_synth", on_off_text(self.engine_synth)),
             ("codriver_voice", self.codriver_voice.clone()),
             ("codriver_style", self.codriver_style.clone()),
             ("codriver_pack", self.codriver_pack.clone()),
+            ("builtin_pack", self.builtin_pack.clone()),
             ("hud", on_off_text(self.hud)),
             ("units", self.mph.map(|v| if v { "mph" } else { "kmh" }.to_owned())),
             ("fps", on_off_text(self.fps)),
@@ -612,6 +640,7 @@ impl Settings {
             ("clutch_help", on_off_text(self.clutch_help)),
             ("ghost", self.ghost.as_ref().map(GhostChoice::to_text)),
             ("install_folder", self.install_folder.clone()),
+            ("no_install", on_off_text(self.no_install)),
             ("ngp_physics", self.ngp_physics.clone()),
             ("ngp_dll", self.ngp_dll.clone()),
             ("head_gasket", text(self.head_gasket)),
@@ -637,6 +666,8 @@ impl Settings {
             ("screen_diagonal", text(self.screen_diagonal)),
             ("screen_radius", text(self.screen_radius)),
             ("screen_distance", text(self.screen_distance)),
+            ("screen_aspect", self.screen_aspect.map(|(w, h)| format!("{w}:{h}"))),
+            ("screen_units", self.screen_units.map(|units| units.name().to_owned())),
             ("fov_from_screen", on_off_text(self.fov_from_screen)),
             ("hdr", on_off_text(self.hdr)),
             ("start_time", self.start_time.map(StartTime::to_text)),
@@ -685,6 +716,18 @@ mod tests {
         assert_eq!(Settings::default().ngp_dll, None);
     }
 
+    /// Disc-less mode is one flag: old files without it still mean what they did.
+    #[test]
+    fn no_install_round_trips_and_defaults_to_install() {
+        assert_eq!(Settings::default().no_install, None);
+        assert_eq!(Settings::parse("").no_install, None);
+        let on = Settings { no_install: Some(true), ..Settings::default() };
+        let text = on.to_text();
+        assert!(text.contains("no_install = on\n"), "{text}");
+        assert_eq!(Settings::parse(&text).no_install, Some(true));
+        assert_eq!(Settings::parse("[launcher]\nno_install = off\n").no_install, Some(false));
+    }
+
     /// Every field set: `to_text` then `parse` is the identity, and `full_settings_golden` pins the text.
     fn full_settings() -> Settings {
         Settings {
@@ -716,9 +759,11 @@ mod tests {
             effects_volume: Some(0.0),
             tyres_volume: Some(2.0),
             codriver: Some(false),
+            engine_synth: Some(true),
             codriver_voice: Some("Janne Laahanen EnNu A".into()),
             codriver_style: Some("Numeric.ini".into()),
             codriver_pack: Some("luppis".into()),
+            builtin_pack: Some("kokoro-daniel".into()),
             hud: Some(false),
             mph: Some(true),
             fps: Some(true),
@@ -753,6 +798,8 @@ mod tests {
             screen_diagonal: Some(38.0),
             screen_radius: Some(2300.0),
             screen_distance: Some(80.0),
+            screen_aspect: Some((32, 9)),
+            screen_units: Some(ScreenUnits::In),
             fov_from_screen: Some(true),
             hdr: Some(true),
             perf_log: Some(true),
@@ -766,6 +813,7 @@ mod tests {
             clutch_help: Some(false),
             ghost: Some(GhostChoice::File("me_54.ghc".into())),
             install_folder: Some("/games/Richard Burns Rally".into()),
+            no_install: None,
             ngp_physics: Some("/games/rbr-ngp/physics.rbz".into()),
             ngp_dll: Some("/games/ngp/Plugins/NGP.dll".into()),
             head_gasket: Some(10),
@@ -860,6 +908,12 @@ mod tests {
         // Any other word is a season row's section, not a preset.
         assert_eq!(Settings::parse("[launcher]\nweather = dry\n").weather, Some(WeatherChoice::Row("dry".into())));
         assert_eq!(Settings::parse(""), Settings::default());
+        // The built-in pack's install record round-trips.
+        assert_eq!(Settings::parse("[launcher]\nbuiltin_pack = on\n").builtin_pack.as_deref(), Some("on"));
+        let recorded = Settings { builtin_pack: Some("kokoro-daniel".into()), ..Settings::default() };
+        let recorded_text = recorded.to_text();
+        assert!(recorded_text.contains("builtin_pack = kokoro-daniel\n"), "{recorded_text}");
+        assert_eq!(Settings::parse(&recorded_text), recorded);
         assert_eq!(Settings::parse("[launcher]\nchase_fov = 121\n").chase_fov, None);
         assert_eq!(Settings::parse("[launcher]\nchase_fov = 100\n").chase_fov, Some(100.0));
         assert!(text.contains("volume = 0.75\n"));
@@ -871,8 +925,15 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\ncodriver_volume = loud\n").codriver_volume, None);
         assert_eq!(Settings::parse("[launcher]\neffects_volume = -1\n").effects_volume, None);
         assert_eq!(Settings::parse("[launcher]\ntyres_volume = \n").tyres_volume, None);
-        assert!(text.contains("codriver = off\ncodriver_voice = Janne Laahanen EnNu A\ncodriver_style = Numeric.ini\n"));
-        assert!(text.contains("codriver_style = Numeric.ini\ncodriver_pack = luppis\nhud = off\n"), "{text}");
+        assert!(text.contains(
+            "codriver = off\nengine_synth = on\ncodriver_voice = Janne Laahanen EnNu A\ncodriver_style = Numeric.ini\n"
+        ));
+        assert!(
+            text.contains(
+                "codriver_style = Numeric.ini\ncodriver_pack = luppis\nbuiltin_pack = kokoro-daniel\nhud = off\n"
+            ),
+            "{text}"
+        );
         // The old notes and range keys are no longer read, and so not written back.
         let old = Settings::parse(
             "[launcher]\nnotes_pack = tanner-notes\nnotes_set = LuppisV3\nmy_pacenotes = off\ncodriver_ranges = Rbr.ini\n",
@@ -922,6 +983,14 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\ntriple_angle = auto\n").triple_angle, Some(None));
         assert_eq!(Settings::parse("[launcher]\ntriple_angle = 45\n").triple_angle, Some(Some(45.0)));
         assert_eq!(Settings::parse("[launcher]\ntriple_angle = 91\n").triple_angle, None);
+        assert_eq!(Settings::parse("[launcher]\nscreen_aspect = 32:9\n").screen_aspect, Some((32, 9)));
+        assert_eq!(Settings::parse("[launcher]\nscreen_aspect = auto\n").screen_aspect, None);
+        assert_eq!(Settings::parse("[launcher]\nscreen_aspect = wide\n").screen_aspect, None);
+        assert_eq!(Settings::parse("[launcher]\nscreen_aspect = 16:0\n").screen_aspect, None);
+        assert_eq!(Settings::parse("[launcher]\nscreen_units = in\n").screen_units, Some(ScreenUnits::In));
+        assert_eq!(Settings::parse("[launcher]\nscreen_units = cm\n").screen_units, Some(ScreenUnits::Cm));
+        assert_eq!(Settings::parse("[launcher]\nscreen_units = px\n").screen_units, None);
+        assert_eq!(Settings::parse("[launcher]\nscreen_units = \n").screen_units, None);
         assert_eq!(Settings::parse("[launcher]\ntriple_monitors = HDMI-1,DP-1\n").triple_monitors, None);
         assert_eq!(render_scale_args(67), ["--render-scale", "0.67"]);
         assert_eq!(render_scale_args(87), ["--render-scale", "0.87"]);
@@ -1012,9 +1081,11 @@ mod tests {
                 "effects_volume = 0\n",
                 "tyres_volume = 2\n",
                 "codriver = off\n",
+                "engine_synth = on\n",
                 "codriver_voice = Janne Laahanen EnNu A\n",
                 "codriver_style = Numeric.ini\n",
                 "codriver_pack = luppis\n",
+                "builtin_pack = kokoro-daniel\n",
                 "hud = off\n",
                 "units = mph\n",
                 "fps = on\n",
@@ -1058,6 +1129,8 @@ mod tests {
                 "screen_diagonal = 38\n",
                 "screen_radius = 2300\n",
                 "screen_distance = 80\n",
+                "screen_aspect = 32:9\n",
+                "screen_units = in\n",
                 "fov_from_screen = on\n",
                 "hdr = on\n",
                 "start_time = baked\n",

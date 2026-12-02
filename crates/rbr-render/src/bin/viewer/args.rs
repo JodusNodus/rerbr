@@ -83,6 +83,12 @@ pub struct Args {
     pub volumes: rbr_sound::mixer::Volumes,
     /// `--no-codriver`: the pace notes off.
     pub codriver: bool,
+    /// `--engine-synth`: a pack car without an FMOD bank plays the synthesised engine instead of slot 5's
+    /// retail sound while the retail install is present (disc-less it always does).
+    pub engine_synth: bool,
+    /// The synthesised engine's per-car params, set after the car resolves (a pack car without a bank, and no
+    /// retail `audio.dat` or `--engine-synth`); `None` plays the retail or FMOD sound as before.
+    pub synth: Option<rbr_sound::synth_engine::EngineParams>,
     /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
     pub codriver_mod: Option<CodriverMod>,
     /// `--crack`: damage events (code, functor index) that crack the windows.
@@ -125,8 +131,11 @@ pub struct Args {
     pub fullscreen: bool,
     /// `--triple DIAGONAL,BEZEL,DISTANCE[,ANGLE]`: triple screens (`rbr_render::triple`), the window split in three (a
     /// spanned display) unless `--triple-monitors` names a window's monitor each: left, centre and right.
-    /// `--curved DIAGONAL,RADIUS,DISTANCE`: a curved panel, the window split in three segments.
+    /// `--curved DIAGONAL,RADIUS,DISTANCE`: a curved panel, drawn as one flat view warped onto its curve.
+    /// `--screen-aspect W:H`: the physical aspect of one screen (the curved panel's whole image, or each triple
+    /// screen), used wherever the screens' geometry needs it instead of the pixels' aspect.
     pub screens: Option<Screens>,
+    pub screen_aspect: Option<f32>,
     pub triple_monitors: Option<[String; 3]>,
     /// `--hdr`: the window shows the highlights past the display's SDR white where it can (`present::surface_colour`).
     pub hdr: bool,
@@ -262,14 +271,14 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --save-replay FILE (with --live)  --replay FILE [ARGS...] (watches a replay, extras override)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
-              --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)
+              --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
               --title TEXT  --pause-menu MOVES  --debug-view MODE
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky SECTION  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
-  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --no-hud  --mph  --fps
+  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --engine-synth  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
               --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
@@ -277,6 +286,18 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   runs:       --screenshot PNG  --video FILE[.webp]  --video-fps N  --video-span FROM,TO  --frames N  --profile  --perf-log DIR  --sequence N  --sequence-step N  --time S  --quit-after S|go+S|end+S
   -V, --version  print the version
   -h, --help  print this text";
+
+/// Parses `--screen-aspect`'s `W:H` or decimal: the physical aspect of one screen, above 0.
+pub fn parse_aspect(text: &str) -> Option<f32> {
+    let aspect = match text.split_once(':') {
+        Some((w, h)) => {
+            let (w, h) = (w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?);
+            w / h
+        }
+        None => text.trim().parse::<f32>().ok()?,
+    };
+    aspect.is_finite().then_some(aspect).filter(|a| *a > 0.0)
+}
 
 pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut stage = None;
@@ -303,6 +324,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut triple = None;
     let mut triple_monitors = None;
     let mut curved = None;
+    let mut screen_aspect = None;
     let mut cameras = None;
     let mut selection = Selection::default();
     let mut view = None;
@@ -329,6 +351,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let (mut ghost, mut save_ghost, mut best_ghost, mut ghost_weather) = (None, None, None, Default::default());
     let (mut save_replay, mut replay) = (None, None);
     let (mut sound, mut volume, mut codriver) = (true, 1.0, true);
+    let mut engine_synth = false;
     let mut volumes = rbr_sound::mixer::Volumes::default();
     let (mut codriver_mod, mut codriver_voice, mut pacenotes) = (None, None, None);
     let mut codriver_style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
@@ -391,6 +414,13 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 curved = Some(Curved::parse(&value).ok_or_else(|| {
                     format!("--curved {value}: needs inches, mm and cm above 0, the diagonal under half the circle")
                 })?);
+            }
+            "--screen-aspect" => {
+                let value = args.next().ok_or("--screen-aspect needs W:H or a decimal")?;
+                screen_aspect = Some(
+                    parse_aspect(&value)
+                        .ok_or_else(|| format!("--screen-aspect {value}: needs W:H or a decimal above 0"))?,
+                );
             }
             "--triple-monitors" => {
                 let value = args.next().ok_or("--triple-monitors needs LEFT,CENTRE,RIGHT")?;
@@ -658,6 +688,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--volumes" => volumes = rbr_sound::mixer::Volumes::parse(&args.next().ok_or("--volumes needs E,C,F,T")?)?,
             "--no-codriver" => codriver = false,
+            "--engine-synth" => engine_synth = true,
             "--codriver-mod" => codriver_mod = Some(PathBuf::from(args.next().ok_or("--codriver-mod needs a folder")?)),
             "--codriver-voice" => codriver_voice = Some(args.next().ok_or("--codriver-voice needs a name")?),
             "--codriver-style" => codriver_style = args.next().ok_or("--codriver-style needs a file")?,
@@ -863,6 +894,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         pacing,
         fullscreen,
         screens,
+        screen_aspect,
         triple_monitors,
         hdr,
         title,
@@ -871,6 +903,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         volume,
         volumes,
         codriver,
+        engine_synth,
+        synth: None,
         codriver_mod: codriver_mod.map(|plugin| CodriverMod {
             plugin,
             voice: codriver_voice,
@@ -944,6 +978,16 @@ mod tests {
             }
         }
         assert!(parse("--debug-view").is_err());
+    }
+
+    #[test]
+    fn the_synth_is_opt_in_and_unset_after_parse() {
+        let args = parse("track-54_E").unwrap();
+        assert!(!args.engine_synth);
+        assert_eq!(args.synth, None);
+        let args = parse("track-54_E --engine-synth").unwrap();
+        assert!(args.engine_synth);
+        assert_eq!(args.synth, None, "main sets the params after the car resolves");
     }
 
     #[test]
@@ -1076,6 +1120,29 @@ mod tests {
         let args = parse("--present immediate --max-fps 144").unwrap();
         assert_eq!((args.present, args.max_fps), (Present::Immediate, Some(144.0)));
         for bad in ["--present vsync", "--present", "--max-fps 5", "--max-fps NaN", "--max-fps"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn screen_aspect_takes_width_over_height_or_a_decimal() {
+        assert_eq!(parse("track-10_O").unwrap().screen_aspect, None);
+        assert_eq!(parse("--screen-aspect 32:9").unwrap().screen_aspect, Some(32.0 / 9.0));
+        assert_eq!(parse("--screen-aspect 16:9").unwrap().screen_aspect, Some(16.0 / 9.0));
+        assert_eq!(parse("--screen-aspect 2.389").unwrap().screen_aspect, Some(2.389));
+        assert_eq!(parse("--screen-aspect 1").unwrap().screen_aspect, Some(1.0));
+        for bad in [
+            "--screen-aspect 16:9:4",
+            "--screen-aspect 16:0",
+            "--screen-aspect 0:9",
+            "--screen-aspect -16:9",
+            "--screen-aspect wide",
+            "--screen-aspect 0",
+            "--screen-aspect -1",
+            "--screen-aspect NaN",
+            "--screen-aspect inf",
+            "--screen-aspect",
+        ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

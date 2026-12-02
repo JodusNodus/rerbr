@@ -182,6 +182,11 @@ pub struct Layers {
     /// `ReRbrLayerBlend=S` (with `uv`): DiRT Rally's road blend with `DetailBlendScale` `S`. The second and third layers' textures
     /// carry their height maps in the alpha, and the weights R and G are roughened by them (`layered` in the shader).
     pub blend: Option<f32>,
+    /// `ReRbrLayerHeight=D,K` (with `uv`): the details are materials (their colour, their height map in the alpha), mixed
+    /// by height over a band of `D` (the weights' sum plus each height, the tallest within `D` showing), and the diffuse
+    /// tints them by its ratio to the weights' mean colour of the details raised to `K` (1: the diffuse's colour on the
+    /// whole, 0: the materials' own).
+    pub height: Option<[f32; 2]>,
 }
 
 impl Material {
@@ -637,6 +642,12 @@ fn layers(m: &track::Material, textures: &Textures) -> Option<Layers> {
             .and_then(track::decimal_float)
             .filter(|s| uv && s.is_finite() && *s >= 0.0)
             .map(|s| s as f32),
+        height: m.entry("ReRbrLayerHeight").map(track::decimal_floats).and_then(|v| match v.as_slice() {
+            &[d, k] if uv && d.is_finite() && k.is_finite() && d > 0.0 && (0.0..=1.0).contains(&k) => {
+                Some([d as f32, k as f32])
+            }
+            _ => None,
+        }),
         magic: m.entry("ReRbrLayerMagic").and_then(track::decimal_float).map_or(1.0, |v| v as f32),
         world: match world.as_deref() {
             None => None,
@@ -899,5 +910,19 @@ mod tests {
         let layers = material(&own, &no_mask).layers.unwrap();
         assert!(layers.uv && layers.mask == layers.diffuse);
         assert!(!uv.uv);
+        // Materials by height: on the layers' own coordinates only, a band over 0 and a tint power from 0 to 1.
+        let height = |value: &str, uv: bool| {
+            let mut own = section(true, &[("ReRbrLayerHeight", value)]);
+            if uv {
+                own.entries.push(("ReRbrLayerUv".into(), "1".into()));
+            }
+            material(&own, &textures).layers.unwrap().height
+        };
+        assert_eq!(height("0.15,0.5", true), Some([0.15, 0.5]));
+        assert_eq!(height("0.15,0.5", false), None);
+        assert_eq!(height("0.0,0.5", true), None);
+        assert_eq!(height("0.15,1.5", true), None);
+        assert_eq!(height("0.15", true), None);
+        assert_eq!(layers.height, None);
     }
 }
