@@ -265,22 +265,28 @@ fn run() -> Result<(), String> {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
     }
-    // A pack car without an FMOD bank plays the default engine bank from its own data: disc-less always (no
-    // retail `audio.dat` for slot 5's sound), with the retail install only when opted in (`--engine-synth`).
-    // Bank cars keep their bank.
-    if fmod_bank.is_none() {
+    // A pack car without an FMOD bank plays the generated default bank from its own data: disc-less always (no
+    // retail `audio.dat` for slot 5's sound), with the retail install only when opted in (`--default-bank`, which
+    // forces the default bank on a bank car too, for A/B renders).
+    let mut default_fmod = None;
+    if fmod_bank.is_none() || args.default_bank {
         if let (Some(pack), Some(model)) = (&args.pack_car.pack, &args.pack_car.model) {
-            if data.audio_dat().is_none() || args.engine_synth {
-                match rbr_sound::synth_engine::EngineParams::for_pack_model(pack, model) {
-                    Ok(params) => {
-                        eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());
-                        args.synth = Some(params);
-                    }
+            if data.audio_dat().is_none() || args.default_bank {
+                match rbr_sound::default_bank::EngineParams::for_pack_model(pack, model) {
+                    Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
+                        Ok(car) => {
+                            eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());
+                            default_fmod = Some(car);
+                        }
+                        Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
+                    },
                     Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
                 }
             }
         }
     }
+    // The default bank plays instead of the car's own FMOD bank when forced.
+    let fmod_bank = if default_fmod.is_some() { None } else { fmod_bank };
     args.ffb.rotation = args.ffb.rotation_for(args.car_lock);
     if let Some(dir) = &args.perf_log {
         if let Err(e) = rbr_render::perf_log::start(dir) {
@@ -290,13 +296,13 @@ fn run() -> Result<(), String> {
     let result = match (&args.video, &args.screenshot) {
         (Some(path), _) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
-            video::render(&mut scene, &args, &data, fmod_bank.as_deref(), path).map_err(|e| e.to_string())
+            video::render(&mut scene, &args, &data, fmod_bank.as_deref(), default_fmod, path).map_err(|e| e.to_string())
         }
         (None, Some(path)) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
             screenshot::screenshot(&mut scene, &args, &data, path).map_err(|e| e.to_string())
         }
-        (None, None) => window::run_window(args, data, fmod_bank),
+        (None, None) => window::run_window(args, data, fmod_bank, default_fmod),
     };
     rbr_render::perf_log::finish();
     result
@@ -309,6 +315,7 @@ fn start_sound(
     args: &args::Args,
     data: &Data,
     fmod_bank: Option<&Path>,
+    default_bank: Option<rbr_sound::fmod::FmodCar>,
     precipitation: Option<rbr_render::particles::Precipitation>,
     offline: Option<u32>,
 ) -> Option<rbr_render::sound::Player> {
@@ -328,10 +335,10 @@ fn start_sound(
                     rbr_render::sound::use_codriver(player, data, stage, &choice, args::callout_time(live));
                 }
             }
-            if let (Some(player), Some(path)) = (&mut player, fmod_bank) {
+            if let (Some(player), Some(car)) = (&mut player, default_bank) {
+                player.use_fmod(car);
+            } else if let (Some(player), Some(path)) = (&mut player, fmod_bank) {
                 rbr_render::sound::use_fmod(player, path);
-            } else if let (Some(player), Some(params)) = (&mut player, args.synth) {
-                player.use_synth(params);
             }
             if let (Some(player), Some(path)) = (&mut player, &args.grind_sound) {
                 match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| rbr_render::sound::Wave::decode(&b)) {

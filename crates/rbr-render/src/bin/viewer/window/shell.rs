@@ -26,9 +26,15 @@ use winit::window::{Fullscreen, Window, WindowId};
 use super::{App, Running, LOADING_FRAME};
 
 /// Opens the window, shows the loading screen while a thread loads what `args` name, then runs the drive in it.
-pub fn run_window(args: Args, data: Data, fmod_bank: Option<PathBuf>) -> Result<(), String> {
+pub fn run_window(
+    args: Args,
+    data: Data,
+    fmod_bank: Option<PathBuf>,
+    default_bank: Option<rbr_sound::fmod::FmodCar>,
+) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut viewer = Viewer { args: Arc::new(args), data, fmod_bank, phase: Phase::Opening, failed: None };
+    let mut viewer =
+        Viewer { args: Arc::new(args), data, fmod_bank, default_bank, phase: Phase::Opening, failed: None };
     event_loop.run_app(&mut viewer).map_err(|e| e.to_string())?;
     viewer.failed.map_or(Ok(()), Err)
 }
@@ -39,6 +45,8 @@ struct Viewer {
     data: Data,
     /// The community car's FMOD bank, for the sound the load starts.
     fmod_bank: Option<PathBuf>,
+    /// The generated default bank instead, when the car has none (or `--default-bank` forces it).
+    default_bank: Option<rbr_sound::fmod::FmodCar>,
     phase: Phase,
     /// Why the window or the load failed.
     failed: Option<String>,
@@ -90,7 +98,8 @@ impl ApplicationHandler for Viewer {
                 let (args, data, fmod_bank) = (self.args.clone(), self.data.clone(), self.fmod_bank.clone());
                 // The first frame warms up at one screen's size (a third of a window holding the three views).
                 let screen = triple::screen((config.width, config.height), shell.spanned);
-                let loading = Loading::start(args, data, fmod_bank, gpu, config.format, screen);
+                let loading =
+                    Loading::start(args, data, fmod_bank, self.default_bank.take(), gpu, config.format, screen);
                 self.phase = Phase::Loading(Box::new((shell, loading)));
             }
             Err(error) => self.fail(event_loop, error.to_string()),

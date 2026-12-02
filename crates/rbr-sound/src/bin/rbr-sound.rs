@@ -5,7 +5,7 @@
 //!
 //! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|chase|trackside]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
-//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--engine-synth]
+//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
 //!        [--codriver-mod DIR [--codriver-voice V] [--codriver-style S] [--codriver-ranges R] [--pacenotes FILE]]
 //!
@@ -100,9 +100,10 @@ struct Args {
     rsf_car: Option<String>,
     pack_car: rbr_formats::car_pack::Flags,
     fmod: bool,
-    /// `--engine-synth`: a car without an FMOD bank plays the default engine bank instead of slot 5's retail sound
-    /// (disc-less it always does).
-    engine_synth: bool,
+    /// `--default-bank`: a car without an FMOD bank plays the generated default bank instead of slot 5's
+    /// retail sound (disc-less it always does); on a car with an FMOD bank it forces the default bank, for A/B
+    /// renders.
+    default_bank: bool,
     solo: Option<usize>,
     volumes: rbr_sound::mixer::Volumes,
     codriver_mod: Option<CodriverMod>,
@@ -168,7 +169,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 assert!(args.pack_car.take(flag, &v));
             }
             "--no-fmod" => args.fmod = false,
-            "--engine-synth" => args.engine_synth = true,
+            "--default-bank" => args.default_bank = true,
             "--solo" => {
                 let name = value()?;
                 args.solo = Some(
@@ -209,9 +210,9 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     Ok(args)
 }
 
-/// A pack car's synthesised-engine params: an RSF car's from its install, else the `--car-pack` pack and model.
-fn synth_params(args: &Args) -> Result<rbr_sound::synth_engine::EngineParams, String> {
-    use rbr_sound::synth_engine::EngineParams;
+/// A pack car's default-bank params: an RSF car's from its install, else the `--car-pack` pack and model.
+fn default_params(args: &Args) -> Result<rbr_sound::default_bank::EngineParams, String> {
+    use rbr_sound::default_bank::EngineParams;
     if let Some(key) = &args.rsf_car {
         let root = std::env::var_os("RBR_RSF").map(PathBuf::from).ok_or("RBR_RSF is not set")?;
         return EngineParams::for_rsf(&root, key);
@@ -640,14 +641,19 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     if let Some(custom) = &models.custom {
         mixer.set_voice(custom.samples());
     }
-    // The pack car's FMOD bank: `--car-bank`'s, else the RSF install's for `--rsf-car`.
-    let bank = match (&args.pack_car.bank, args.rsf_car.as_deref().filter(|_| args.fmod)) {
-        (Some(bank), _) => Some(bank.clone()),
-        (None, Some(key)) => {
-            let root = std::env::var_os("RBR_RSF").map(PathBuf::from);
-            rbr_formats::rsf::select(data.clone(), key, root.as_deref())?.audio_bank
+    // The pack car's FMOD bank: `--car-bank`'s, else the RSF install's for `--rsf-car` (`--default-bank`
+    // skips it: the generated bank plays instead, for A/B renders).
+    let bank = if args.default_bank {
+        None
+    } else {
+        match (&args.pack_car.bank, args.rsf_car.as_deref().filter(|_| args.fmod)) {
+            (Some(bank), _) => Some(bank.clone()),
+            (None, Some(key)) => {
+                let root = std::env::var_os("RBR_RSF").map(PathBuf::from);
+                rbr_formats::rsf::select(data.clone(), key, root.as_deref())?.audio_bank
+            }
+            (None, None) => None,
         }
-        (None, None) => None,
     };
     if let Some(path) = bank {
         let fmod = rbr_sound::fmod::FmodCar::load(&path)?;
@@ -655,18 +661,22 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
         models.fmod = Some(fmod);
     }
-    // A car without an FMOD bank plays the default engine bank instead of slot 5's retail sound: disc-less always
-    // (no retail `audio.dat` for it), with the install only when opted in (`--engine-synth`).
-    if models.fmod.is_none()
+    // A car without an FMOD bank plays the generated default bank instead of slot 5's retail sound: disc-less
+    // always (no retail `audio.dat` for it), with the install only when opted in (`--default-bank`, which forces
+    // the default bank on a bank car too, for A/B renders).
+    if (models.fmod.is_none() || args.default_bank)
         && (args.rsf_car.is_some() || args.pack_car.pack.is_some())
-        && (data.audio_dat().is_none() || args.engine_synth)
+        && (data.audio_dat().is_none() || args.default_bank)
     {
-        match synth_params(args) {
-            Ok(params) => {
-                eprintln!("rbr-sound: default engine bank ({params:?})");
-                models.synth = true;
-                mixer.set_synth(params);
-            }
+        match default_params(args) {
+            Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
+                Ok(car) => {
+                    eprintln!("rbr-sound: default engine bank ({params:?})");
+                    mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
+                    models.fmod = Some(car);
+                }
+                Err(e) => eprintln!("rbr-sound: no default engine bank: {e}"),
+            },
             Err(e) => eprintln!("rbr-sound: no default engine bank: {e}"),
         }
     }
@@ -910,8 +920,8 @@ mod tests {
         let args = run("--recording R --out O --ngp-physics N --camera trackside --no-fmod").unwrap();
         assert!(matches!(args.camera, Camera::Trackside { .. }) && !args.fmod);
         // The default engine bank is opt-in (disc-less it needs no flag).
-        assert!(!run("--recording R --out O --ngp-physics N").unwrap().engine_synth);
-        assert!(run("--recording R --out O --ngp-physics N --engine-synth").unwrap().engine_synth);
+        assert!(!run("--recording R --out O --ngp-physics N").unwrap().default_bank);
+        assert!(run("--recording R --out O --ngp-physics N --default-bank").unwrap().default_bank);
     }
 
     #[test]
