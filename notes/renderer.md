@@ -1177,8 +1177,8 @@ layer's "nothing reached" test kept per tap: tested on the blended result instea
 through a half float between the resolve and the mist).
 
 Built-in particles (2026-12-02, `particles/builtin.rs`, phase 6b step 1): when no particle file resolves (no
-`Maps/Tracks.ini`, `Maps/PS_*.ini`, `Textures/particles.dat`, `Misc/particletextures.ini`, or a BTB tarmac stage,
-which now takes the built-ins instead of its sky map's file), `Particles::load` builds an authored set on the
+`Maps/Tracks.ini`, `Maps/PS_*.ini`, `Textures/particles.dat`, `Misc/particletextures.ini`: disc-less; with the install every stage keeps its
+file, BTB tarmac its sky map's), `Particles::load` builds an authored set on the
 existing CPU sim (constants ours, nothing copied from a retail file): 11 pools (dust, stones, exhaust, chimney
 smoke, debris, splash, puddle sheets, rain, snow, bow, wet mist), the measured stage dust and road wetness colours,
 a general skid record (tarmac/gravel on slip, snow always, twin-band procedural texture) and the rain/snow looks
@@ -1186,8 +1186,6 @@ a general skid record (tarmac/gravel on slip, snow always, twin-band procedural 
 sprites, no `particles.dat` (built-in sprites only). File-present renders byte-identical (day Gabiria, golden
 Odry, rain Luceram, snow Pian RMSE 0); disc-less shots in `/tmp/discless-particles/` (Pirttikulma dust and
 powder, Kaihuavaara powder and CPU snow trails, Bareyo wet spray and tarmac skid twin-bands through the dust);
-BTB tarmac Panzerplatte with the install MontBlanc's file to built-in, RMSE 0 on clean tarmac at 3500/9000/15000
-(the file's throwers stay quiet there: the splash payload level reads 0 in every drive).
 
 ## Windscreen and wipers
 

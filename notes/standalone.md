@@ -103,7 +103,7 @@ shared); sound probe 19 system lines (7 more are the probe's retail stage, exclu
 `viewer/main.rs:243` + `standalone/main.rs:175` (pad prepare), `btb.rs:148` (BTB prepare),
 `texture-pack.rs:79` (dev tool), `content/ui.rs:53` (`Maps/TrackSettings.ini`, Add flow, not run),
 `content/ui.rs:87` (skin-target root). Direct files: `Textures/particles.dat` (`particles/mod.rs:842`, sprites) and
-`Textures/splashalpha.tga` (`:616`) fire only with a particle file (BTB tarmac takes the built-ins); `Maps/Tracks.ini` +
+`Textures/splashalpha.tga` (`:616`) fire only with a particle file; `Maps/Tracks.ini` +
 `Maps/PS_*.ini` (`particles/mod.rs:727,737`, same condition; BTB gravel would take `PS_British`);
 `Maps/TextureFilenameMap.dat` (`stage/textures.rs:29`, retail/RSF stages only, never here); `Cars/<car>/*.ini` scan
 (`particles/mod.rs:814`, same particle condition); RBRHUD `variant` (`dials/mod.rs:423`, `rbrhud.rs:411`, dials on:
@@ -163,8 +163,7 @@ The A list (tolerated, skipped with a log line, no error):
   `bin/viewer/scene.rs`, `tests/car_data.rs`): drawing is our WGSL, the files were only validated. Full-install
   screenshots are byte-identical; the trace loses only the 16 shader resolves.
 - `Maps/Tracks.ini` (`rbr-render/src/particles/mod.rs:particle_file`): no particle file, the built-in particles
-  (`particles/builtin.rs`: authored pools, spray, rain/snow looks, skid table and texture; BTB tarmac takes them
-  instead of its sky map's file).
+  (`particles/builtin.rs`: authored pools, spray, rain/snow looks, skid table and texture).
 - `Root/Scripts.rbz` members (`rbr-standalone/src/handles.rs:objects_before_car`): no flip spectators when the
   scripts are missing (silent); when the scripts resolve (patch) but the spectator models
   (`SGS/mo_spectator_*.sgs`) do not, each script logs `flip spectators skipped: ...` and contributes nothing

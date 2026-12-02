@@ -671,13 +671,13 @@ impl Particles {
     }
 }
 
-/// A stage's particles with their sprites, as the viewer draws them.
 /// A stage's skid texture: the file's `skidmarks.dds` bytes, or our own generated texels ([`builtin`]).
 enum SkidTexture {
     File(Vec<u8>),
     Builtin(Vec<u8>),
 }
 
+/// A stage's particles with their sprites, as the viewer draws them.
 pub struct Drawn {
     pub particles: Particles,
     pub sprites: gpu::Sprites,
@@ -835,12 +835,15 @@ fn wheel_of_payload(p: &TyreParticles) -> Wheel {
 /// and 0x50 at any quality; `CPC_TrackState`, `RBR_E09_TrackHead.cpp:436`). The name is matched without case.
 fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>, String> {
     // A stage folder's `Tracks<id>.ini` (RallySimFans): the full file (ours: the exe's map-number rule is retail's). A BTB
-    // stage takes its own choice ([`btb_particles`]) and nothing else: tarmac takes none (the built-in particles,
-    // not the sky map's file), gravel the British file and snow the BTB snow file.
+    // stage's own choice ([`btb_particles`]), else its sky map's entry; with neither, the built-in particles.
     if let Some(folder) = stage_files::folder(stage) {
         match rbr_btb::stage::source(folder) {
             None => return Ok(rsf::open(folder)?.particle_file(data, false)),
-            Some(btb) => return btb_particles(data, &btb),
+            Some(btb) => {
+                if let Some(path) = btb_particles(data, &btb)? {
+                    return Ok(Some(path));
+                }
+            }
         }
     }
     let Some(number) = sky_map(stage) else { return Ok(None) };
@@ -856,7 +859,8 @@ fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>,
 }
 
 /// A BTB stage's particle file (ours; `notes/btb.md` "Particles"): its `track.ini` `particles=`, else on gravel the
-/// British one (`PS_British`) and on snow RallySimFans's `PS_BTBSnow`; `None` on tarmac (the built-in particles).
+/// British one (`PS_British`) and on snow RallySimFans's `PS_BTBSnow`; `None` for the sky map's (41, Mont Blanc's), which throws
+/// tarmac's and grass's but nothing on gravel.
 /// RallySimFans's `PS_BTBTarmac` does not read: 112 material aliases declared, 116 listed.
 fn btb_particles(data: &Data, btb: &Path) -> Result<Option<std::path::PathBuf>, String> {
     let Ok(track) = rbr_btb::track::Track::open(btb) else { return Ok(None) };
