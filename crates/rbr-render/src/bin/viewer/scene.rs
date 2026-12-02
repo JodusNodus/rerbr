@@ -454,7 +454,9 @@ fn load_scene<'scope, 'env>(
             }
             progress(Step::Particles);
             let mut particles = match (&playback, car_name) {
-                (Some(_), Some(car)) if args.particles => particles::Drawn::load(data, &stage, Some(car)),
+                (Some(_), Some(car)) if args.particles => {
+                    particles::Drawn::load(args.retail_particles, data, &stage, Some(car))
+                }
                 _ => None,
             };
             if let (Some(drawn), true) = (&mut particles, args.enhance.marks) {

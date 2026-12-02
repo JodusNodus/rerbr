@@ -1189,6 +1189,8 @@ layer's "nothing reached" test kept per tap: tested on the blended result instea
 0.09 ms more); rain shots RMSE 0.0004-0.0006 (1/255 rounding noise on 7% of the pixels: the frame no longer passes
 through a half float between the resolve and the mist).
 
+Built-in particles are the default (2026-12-02, phase 6b step 2): `Particles::load`/`Drawn::load` take `retail`; without `--retail-particles` the game's `PS_*.ini`, `particles.dat`, `particletextures.ini` and `Tracks.ini`'s particle entry are not read (the retail path stays as the development A/B, byte-identical to before: day Gabiria, golden Odry, rain Luceram, snow Pian RMSE 0). Review against the files (Gabiria, Odry, Luceram rain, Pian, Peklo, Sipirkakim, 532): the wheel spray, rain and snow are already ours, so dust, spray and snow match; the one gap was the exhaust (distinct falling beads behind a chasing camera), closed by a fainter, larger puff. Open: no water waves on wet roads, no damping (bush strikes) throw, no car-bank sprites.
+
 Built-in particles (2026-12-02, `particles/builtin.rs`, phase 6b step 1): when no particle file resolves (no
 `Maps/Tracks.ini`, `Maps/PS_*.ini`, `Textures/particles.dat`, `Misc/particletextures.ini`: disc-less; with the install every stage keeps its
 file, BTB tarmac its sky map's), `Particles::load` builds an authored set on the

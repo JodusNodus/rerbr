@@ -72,7 +72,7 @@ fn smoke(sprite: u32, rgb: [f32; 3], alpha: f32, small: f32, big: f32, life: f32
 pub fn simulation() -> Simulation {
     let mut sim = Simulation::empty(0x5eed_0010);
     // Exhaust puffs at the car's point (6 to 30 a second): small grey puffs that grow and thin as they drift back.
-    let mut exhaust = def("g_exhaust_emitter", 160, smoke(sprites::PUFF, [0.5, 0.5, 0.53], 0.3, 0.07, 0.36, 1.4));
+    let mut exhaust = def("g_exhaust_emitter", 160, smoke(sprites::PUFF, [0.5, 0.5, 0.53], 0.12, 0.12, 0.55, 1.1));
     exhaust.acceleration = Vec3::new(0.0, 0.0, 0.6);
     exhaust.friction = 1.0;
     exhaust.wind = 0.5;

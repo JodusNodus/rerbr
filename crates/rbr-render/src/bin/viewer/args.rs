@@ -140,6 +140,8 @@ pub struct Args {
     pub title: Option<String>,
     /// `--no-particles` clears it.
     pub particles: bool,
+    /// `--retail-particles`: read the game's particle files (`PS_*.ini`, `particles.dat`), a development A/B, not ours.
+    pub retail_particles: bool,
     /// `--frames`: frames to time before the screenshot; `--profile`: per stage too.
     pub frames: u32,
     pub profile: bool,
@@ -275,7 +277,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky SECTION  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --retail-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
@@ -347,6 +349,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut max_fps = None;
     let mut pacing = true;
     let mut particles = true;
+    let mut retail_particles = false;
     let (mut ghost, mut save_ghost, mut best_ghost, mut ghost_weather) = (None, None, None, Default::default());
     let (mut save_replay, mut replay) = (None, None);
     let (mut sound, mut volume, mut codriver) = (true, 1.0, true);
@@ -393,6 +396,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 std::process::exit(0);
             }
             "--no-particles" => particles = false,
+            "--retail-particles" => retail_particles = true,
             "--no-fences" => fences = false,
             "--retail-fences" => retail_fences = true,
             "--no-dials" => dials = false,
@@ -900,6 +904,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         hdr,
         title,
         particles,
+        retail_particles,
         sound,
         volume,
         volumes,

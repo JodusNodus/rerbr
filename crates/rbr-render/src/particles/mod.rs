@@ -204,8 +204,11 @@ impl Particles {
     /// The particles of `stage` (`track-54_E`) for `selection`, the `TrackSettings.ini` section `section` and the car
     /// `car` (its `Cars.ini` folder, for the exhaust), on the stage's collision ground `ground` when it is built
     /// ([`Stage::collision`](crate::stage::Stage::collision)). The built-in particles ([`builtin`]) when no particle
-    /// file resolves (no install, or a BTB stage with none); `None` when they do not load.
+    /// file resolves or `retail` is off (the default; `--retail-particles` reads the game's files, a development A/B);
+    /// `None` when they do not load.
+    #[allow(clippy::too_many_arguments)]
     pub fn load(
+        retail: bool,
         data: &Data,
         stage: &str,
         selection: Selection,
@@ -215,7 +218,8 @@ impl Particles {
         ground: Option<Arc<Ground>>,
     ) -> Result<Option<Particles>, String> {
         let maps = data.install().join("Maps");
-        let Some(path) = particle_file(data, stage)? else {
+        let path = if retail { particle_file(data, stage)? } else { None };
+        let Some(path) = path else {
             return Ok(Some(Self::builtin(data, stage, selection, section, car, chosen, ground)));
         };
         let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -688,10 +692,10 @@ pub struct Drawn {
 impl Drawn {
     /// The particles of `stage` for `car` (on its [`Stage::collision`] when built), or `None` (reported on stderr) when
     /// the stage has none or they do not load.
-    pub fn load(data: &Data, stage: &Stage, car: Option<&str>) -> Option<Drawn> {
+    pub fn load(retail: bool, data: &Data, stage: &Stage, car: Option<&str>) -> Option<Drawn> {
         let section = stage.atmosphere.section.as_deref();
         let (chosen, ground) = (stage.atmosphere.rain, stage.collision.clone());
-        let loaded = Particles::load(data, &stage.name, stage.selection, section, car, chosen, ground);
+        let loaded = Particles::load(retail, data, &stage.name, stage.selection, section, car, chosen, ground);
         let loaded = loaded.and_then(|particles| {
             let Some(mut particles) = particles else { return Ok(None) };
             // The dust by the kind of surface, which a weather without its own `.mat` entry takes from the dry one.
@@ -1001,6 +1005,7 @@ mod tests {
         let data = Data::new(&dir, None);
         // Heavy rain on a tarmac stage with the car: spray, rain, exhaust and skid marks.
         let rain = Particles::load(
+            true,
             &data,
             "track-41_M",
             Selection::default(),
@@ -1019,6 +1024,7 @@ mod tests {
         assert_eq!(rain.rain.shown(), 1000 + 20, "heavy rain shows every drop");
         // Snow without a car: flakes and skid marks, no exhaust.
         let snow = Particles::load(
+            true,
             &data,
             "track-41_M",
             Selection::default(),
