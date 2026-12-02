@@ -159,6 +159,16 @@ captions above credit the car models and the community stages shown.
   [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad (Apache-2.0), rendered offline by
   `scripts/codriver-tts/build_pack.py` ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)),
   installed like a downloaded pack on first run.
+- Disc-less world and effects sounds: wind, birds, siren, helicopter, fire, ignition and scream recordings by
+  [craigsmith](https://freesound.org/people/craigsmith/sounds/438886/),
+  [robbertbecker](https://freesound.org/people/robbertbecker/sounds/850223/),
+  [Kimskell](https://freesound.org/people/Kimskell/sounds/628949/), [kyles](https://freesound.org/people/kyles/sounds/451766/),
+  [El_Has](https://freesound.org/people/El_Has/sounds/723542/), [qubodup](https://freesound.org/people/qubodup/sounds/854493/),
+  [florianreichelt](https://freesound.org/people/florianreichelt/sounds/563764/),
+  [bowlingballout](https://freesound.org/people/bowlingballout/sounds/579213/) and
+  [BranndyBottle](https://freesound.org/people/BranndyBottle/sounds/464676/) on Freesound (CC0), and the beeps,
+  whines, clunks, pops, bangs, ticks and creaks synthesised by `scripts/make-discless-world.py`
+  ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
 
 ## License
 
