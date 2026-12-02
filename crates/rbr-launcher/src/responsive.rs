@@ -104,6 +104,8 @@ pub fn check(ui: &Ui) {
 
 /// The widths by which widgets of the last pass stick out of the window or are cut at a side (a clip rect), for the
 /// pages that place things by hand as well as those on [`flow`] and `kit::body`.
+/// A strip that scrolls sideways on purpose (the championship's itinerary) is cut at its side by design, and is
+/// reported: that is expected, not a page to fix.
 pub fn scan(ctx: &egui::Context) -> Overflows {
     let window = ctx.content_rect();
     ctx.viewport(|viewport| {
