@@ -6,6 +6,7 @@
 //! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|chase|trackside]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
 //!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--engine-synth]
+//!        [--btb SKY --stage PATH [--surface NAME]]
 //!        [--codriver-mod DIR [--codriver-voice V] [--codriver-style S] [--codriver-ranges R] [--pacenotes FILE]]
 //!
 //! `--replay` renders a saved replay (`.rrp`) instead: its own stepping command runs it back to back, so it needs
@@ -87,6 +88,10 @@ struct Args {
     from: f32,
     events: Option<PathBuf>,
     car: Option<String>,
+    /// `--btb SKY` and `--surface NAME`: a converted stage's sky map and physics surface, forwarded to the
+    /// stepping command (and its weather row); a `--recording` on one needs `--stage`.
+    btb: Option<u32>,
+    surface: Option<String>,
     ngp_physics: PathBuf,
     rsf_car: Option<String>,
     pack_car: rbr_formats::car_pack::Flags,
@@ -150,6 +155,8 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--poses" => args.poses = Some(PathBuf::from(value()?)),
             "--roadside" => args.roadside = Some(PathBuf::from(value()?)),
             "--car" => args.car = Some(value()?),
+            "--btb" => args.btb = Some(value()?.parse().map_err(|e| format!("--btb: {e}"))?),
+            "--surface" => args.surface = Some(value()?),
             "--ngp-physics" => ngp_physics = Some(PathBuf::from(value()?)),
             "--rsf-car" => args.rsf_car = Some(value()?),
             flag @ ("--car-pack" | "--car-model" | "--car-bank" | "--car-key") => {
@@ -269,9 +276,19 @@ fn auto(recording: &Path) -> Result<[String; 4], String> {
 }
 
 /// The rain and cloud of the season row the standalone picks for weather preset `preset` on `map`, and its stage.
-fn sky(map: u32, preset: u32) -> Result<(Sky, String), String> {
+/// With `--btb SKY` (a converted stage, which has no weather row of its own) the sky map's rows stand in for the
+/// converted map's, its own Good and Bad weathers first, as the standalone's boot does
+/// (`rbr_standalone::race::race_weather`).
+fn sky(map: u32, preset: u32, btb: Option<u32>, stage: Option<&str>) -> Result<(Sky, String), String> {
     let preset = Preset::from_id(preset).ok_or(format!("weather {preset}: 0 good, 1 random or 2 bad"))?;
-    let season = Season::load();
+    let season = match btb {
+        Some(sky_map) => {
+            let stage = stage.ok_or("--btb needs --stage")?;
+            let [good, bad] = rbr_btb::stage::own_weather(stage);
+            Season::of_btb(&Season::load(), map, sky_map).with_own(map, good.as_deref(), bad.as_deref())
+        }
+        None => Season::load(),
+    };
     let draws = Draws { row: None, wear: u32::from(preset == Preset::Random) };
     let weather = weather::quick_race(&season, map, preset, draws)?;
     let sky = weather.row.map(|k| season.rows[k]).map_or(Sky::default(), |r| Sky::from_weather(r.preset, r.cloud));
@@ -484,7 +501,7 @@ fn run() -> Result<(), String> {
     let car_index: u32 = car.parse().map_err(|e| format!("car {car}: {e}"))?;
     let map: u32 = map.parse().map_err(|e| format!("map {map}: {e}"))?;
     let preset: u32 = weather.parse().map_err(|e| format!("weather {weather}: {e}"))?;
-    let (sky, weather_stage) = sky(map, preset)?;
+    let (sky, weather_stage) = sky(map, preset, args.btb, args.stage.as_deref())?;
     let stage = args.stage.clone().unwrap_or(weather_stage);
     eprintln!("rbr-sound: {stage}, rain {}, cloud {}", sky.rain, sky.cloud);
     let bytes = std::fs::read(&args.recording).map_err(|e| format!("{}: {e}", args.recording.display()))?;
@@ -498,6 +515,12 @@ fn run() -> Result<(), String> {
     // An RSF or pack car races slot 5 by construction (`--rsf-car`, `--car-pack`), so the standalone takes no
     // `--car` for it (it rejects the two together); a retail car is named as ever.
     command.args(["--live", "--boot", "--stage", &stage, "--weather", &weather, "--tyre", &tyre]);
+    if let Some(btb) = args.btb {
+        command.args(["--btb", &btb.to_string()]);
+    }
+    if let Some(surface) = &args.surface {
+        command.args(["--surface", surface]);
+    }
     if args.rsf_car.is_none() && args.pack_car.pack.is_none() {
         command.args(["--car", &car]);
     }

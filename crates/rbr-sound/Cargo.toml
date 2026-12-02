@@ -15,6 +15,7 @@ path = "src/lib.rs"
 
 [dependencies]
 # The synthesised engine's cylinder count (`class::classify`, a pure function of the car's metadata).
+rbr-btb = { path = "../rbr-btb" }
 rbr-engine = { path = "../rbr-engine" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
