@@ -236,7 +236,7 @@ pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
     let mid = noise(81 + s, v * 24., u * 30., long * 24, 30) - 0.5;
     let fine = noise(82 + s, u * 140., v * 140., 140, long * 140) - 0.5;
     let shifted = e - BITE * big - 0.012 * mid - 0.008 * fine;
-    let gravel = (1. - smooth(0.0, 0.05, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
+    let gravel = (1. - smooth(0.0, 0.075, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
     (shifted, gravel.clamp(0., 1.))
 }
 
