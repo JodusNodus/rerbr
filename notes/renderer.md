@@ -1457,7 +1457,7 @@ alpha 153): tape 32x16 with vertical bands (Mb red/white 12..21, Au/Ho/Us 8..24)
 streaks; 8x8 `fence_pole_*`; nets `fence_tile01/05` 32x16 frame with chamfered corners and clear middle (alpha 255,
 119 fringe, 0); barbed wire 32x8 one strand with barbs; seeded noise, no new dependency, ~0.1 ms for a stage's
 textures. `viewer --own-fences` uses them even when the archive has the texture (A/B against retail:
-`examples/fence_review`, `fence_where`). All 772 retail + RSF `.fnc` names resolve from the archive except `Untitled` in
+`examples/fence_review`, `fence_where`). Without the flag, 45_O and 22_O shots are byte-identical to the build before (cmp). All 772 retail + RSF `.fnc` names resolve from the archive except `Untitled` in
 Biskupice 424/425 (1 group each), which now draws tape. Install renders are byte-identical (3 reference shots
 RMSE 0: the archive path is untouched). `dials/` (ours): a community car's
 needles and displays from RBRHUD's gauges, drawn into the dial textures from the HUD records.
