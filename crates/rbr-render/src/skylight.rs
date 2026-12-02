@@ -71,8 +71,8 @@ const AEROSOL_HEIGHT: f32 = 1.2;
 const MIE_G: f32 = 0.7;
 
 /// The size of the tables' light (`SkyLight` in `skylight.wgsl`), and of the day's light at its end.
-const LIGHT_SIZE: u64 = 23 * 16;
-const DAY_SIZE: u64 = 2 * 16;
+const LIGHT_SIZE: u64 = 24 * 16;
+const DAY_SIZE: u64 = 3 * 16;
 
 /// The day's light on the stage (`day_light` in `skylight.wgsl`), renderer units (luminance pre-exposed): the sun's
 /// square on, `w` the pre-exposure (renderer units per cd/m2); the sky's above the horizon on up-facing ground, `w` the
@@ -81,6 +81,7 @@ const DAY_SIZE: u64 = 2 * 16;
 pub(crate) struct DayLight {
     pub sun: [f32; 4],
     pub sky: [f32; 4],
+    pub horizon: [f32; 4],
 }
 
 impl DayLight {
@@ -454,9 +455,13 @@ impl SkyLight {
             let slice = self.readback.slice(..);
             slice.map_async(wgpu::MapMode::Read, |_| {});
             device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-            let v: [f32; 8] = bytemuck::pod_read_unaligned(&slice.get_mapped_range().ok()?);
+            let v: [f32; 12] = bytemuck::pod_read_unaligned(&slice.get_mapped_range().ok()?);
             self.readback.unmap();
-            self.day.set(Some(DayLight { sun: v[..4].try_into().unwrap(), sky: v[4..].try_into().unwrap() }));
+            self.day.set(Some(DayLight {
+                sun: v[..4].try_into().unwrap(),
+                sky: v[4..8].try_into().unwrap(),
+                horizon: v[8..].try_into().unwrap(),
+            }));
         }
         self.day.get()
     }

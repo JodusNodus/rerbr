@@ -24,6 +24,7 @@ pub mod front;
 pub mod ground;
 pub mod sprites;
 
+use crate::volumetrics::dust::{DustBirth, BIRTH_SHARE};
 use glam::Vec3;
 use rbr_recording::particles::TyreParticles;
 
@@ -179,6 +180,9 @@ pub const NEUTRAL_DUST: [f32; 3] = [0.7, 0.66, 0.6];
 pub struct WheelSpray {
     pools: [usize; POOLS.len()],
     carry: [[f32; POOLS.len()]; 4],
+    /// The dry-dust emission since the last drain ([`WheelSpray::take_births`]), for the volumetric fog's dust
+    /// trail ([`crate::volumetrics`]): sparse (about one in sixteen of the plume's particles), in world space.
+    births: Vec<DustBirth>,
     /// The air about the car ([`front::wake`]).
     air: Option<Vec3>,
     /// Each wheel's standing water at its last frame, for the burst on entering it.
@@ -192,6 +196,8 @@ pub struct WheelSpray {
     rng: Rng,
     /// The front tyres' throws draw from their own, so the rest of the spray is as without them.
     front_rng: Rng,
+    /// The dust trail's coin flip draws from its own, so the spray's draws are as without it.
+    trail_rng: Rng,
 }
 
 /// A wheel's water for a frame ([`water`]): the standing water under it (0 to 1) and its ground. Shared with the sound
@@ -269,6 +275,7 @@ impl WheelSpray {
         WheelSpray {
             pools,
             carry: [[0.0; POOLS.len()]; 4],
+            births: Vec::new(),
             air: None,
             standing: [0.0; 4],
             water: [Water::default(); 4],
@@ -276,12 +283,16 @@ impl WheelSpray {
             film,
             rng: Rng::new(0x5eed_0006),
             front_rng: Rng::new(0x5eed_0007),
+            // Its own stream, so the trail's coin flip leaves the spray's draws untouched: with the volume off the
+            // frames are byte-identical.
+            trail_rng: Rng::new(0x5eed_0008),
         }
     }
 
     /// Back to nothing carried and dry wheels.
     pub fn clear(&mut self) {
         self.carry = [[0.0; POOLS.len()]; 4];
+        self.births.clear();
         self.air = None;
         self.standing = [0.0; 4];
         self.water = [Water::default(); 4];
@@ -290,6 +301,12 @@ impl WheelSpray {
     /// Each wheel's water at the last frame fed ([`water`]).
     pub fn water(&self) -> [Water; 4] {
         self.water
+    }
+
+    /// The dry-dust emission since the last call, drained, for the volumetric fog's dust trail: the `Dust` plume
+    /// and the `Haze` left hanging, in world space with the particles' velocity. Nothing without the wheel spray.
+    pub(crate) fn take_births(&mut self) -> Vec<DustBirth> {
+        std::mem::take(&mut self.births)
     }
 
     /// Throws `dt` seconds of each wheel's spray from its payload. `game` when the payloads are the game's: their
@@ -372,10 +389,15 @@ impl WheelSpray {
         let n = carry.floor();
         *carry -= n;
         let front = matches!(POOLS[k], Pool::Kick | Pool::Fling | Pool::Flurry | Pool::Bow | Pool::BowMist);
+        // The dry dust feeds the volumetric fog's trail too: one blob stands for many particles.
+        let dust = matches!(POOLS[k], Pool::Dust | Pool::Haze);
         for _ in 0..n as usize {
             let r = if front { &mut self.front_rng } else { &mut self.rng };
             let at = w.edges[0].lerp(w.edges[1], r.unit());
             let (at, launch, floor) = launch(POOLS[k], at, w, r);
+            if dust && self.trail_rng.unit() < BIRTH_SHARE {
+                self.births.push(DustBirth { centre: at, velocity: launch });
+            }
             if front {
                 sim.emit_drawing(self.pools[k], at, launch, floor, &mut self.front_rng);
             } else {

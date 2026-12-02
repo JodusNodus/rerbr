@@ -160,6 +160,9 @@ pub struct Renderer {
     motion_blur: Option<crate::motion_blur::MotionBlur>,
     /// `None` unless [`Enhance::lighting`] ([`crate::light_shafts`]).
     light_shafts: Option<crate::light_shafts::LightShafts>,
+    /// `None` unless [`Enhance::volumetrics`](Enhance::volumetrics) ([`crate::volumetrics`]), in place of the light
+    /// shafts' pass and the height fog's near part.
+    volumetrics: Option<crate::volumetrics::Volume>,
     /// `None` unless [`Enhance::particles`].
     effects: Option<Effects>,
     /// The soft particles' target at half a tall frame's size ([`crate::particle_target`]).
@@ -230,7 +233,18 @@ impl Renderer {
     ) {
         let pass = self.particles.get_or_insert_with(|| {
             let effects = self.effects.as_ref().map(|effects| &effects.layout);
-            particles::gpu::Pass::new(&self.device, &self.queue, SCENE_FORMAT, DEPTH_FORMAT, sprites, effects)
+            // The soft pipelines sample the volume exactly when the effects bind its views (both under
+            // `Enhance::particles` with the volume running).
+            let volumetrics = self.volumetrics.is_some();
+            particles::gpu::Pass::new(
+                &self.device,
+                &self.queue,
+                SCENE_FORMAT,
+                DEPTH_FORMAT,
+                sprites,
+                effects,
+                volumetrics,
+            )
         });
         pass.set(&self.device, &mut self.uploads, billboards);
         pass.set_waves(&self.device, &mut self.uploads, waves);
@@ -500,7 +514,25 @@ impl Renderer {
             taa.reset();
         }
         self.sun_mask.reset_history();
+        if let Some(volume) = &mut self.volumetrics {
+            volume.invalidate();
+        }
         self.reset_parked();
+    }
+
+    /// Drains the wheel spray's dry-dust emission since the last frame into the volumetric fog's dust trail
+    /// ([`Particles::take_dust_births`]): nothing unless [`Enhance::volumetrics`](Enhance::volumetrics).
+    pub fn feed_dust_from(&mut self, particles: &mut particles::Particles) {
+        if let Some(volume) = &mut self.volumetrics {
+            volume.feed(particles.take_dust_births());
+        }
+    }
+
+    /// The dust's colour (linear), from the stage's road, for the volume's dust ([`Particles::dust`]).
+    pub fn set_dust_colour(&mut self, colour: [f32; 3]) {
+        if let Some(volume) = &mut self.volumetrics {
+            volume.set_dust_colour(colour);
+        }
     }
 
     /// Gathers the temporal anti-aliasing's resolve (in [`MotionBlur::target`](crate::motion_blur::MotionBlur::target))

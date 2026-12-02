@@ -101,16 +101,17 @@ fn every_shader_builds_for_vulkan() {
     failures.extend(check(
         "stage",
         crate::renderer::SHADER,
-        &flags(&["ALPHA_TEST", "WATER_PLUS", "CABIN", "LIGHTING", "MIRRORS", "GRASS"]),
+        &flags(&["ALPHA_TEST", "WATER_PLUS", "CABIN", "LIGHTING", "MIRRORS", "GRASS", "VOLUMETRICS"]),
     ));
     let taps = [("SSR_RAYS", 1.0), ("SSR_ITERATIONS", 32.0)];
     failures.extend(check("stage quality", crate::renderer::SHADER, &[taps.to_vec()]));
     failures.extend(check("depth pyramid", crate::renderer::PYRAMID_SHADER, &none()));
     let rain = none().into_iter().map(|c| [c, vec![("NEAR_COUNT", 1.0)]].concat()).collect::<Vec<_>>();
     failures.extend(check("rain", &crate::effects::rain_source(), &rain));
-    failures.extend(check("particles", &crate::particles::gpu::source(), &none()));
+    // The soft particles sample the froxel volume with `VOLUMETRICS`, the rest without it: both override sets.
+    failures.extend(check("particles", &crate::particles::gpu::source(), &[vec![], vec![("VOLUMETRICS", 1.0)]]));
     failures.extend(check("particle target", crate::particle_target::SHADER, &none()));
-    failures.extend(check("post", crate::post::SHADER, &flags(&["SHAFTS"])));
+    failures.extend(check("post", crate::post::SHADER, &flags(&["SHAFTS", "VOLUMETRICS"])));
     failures.extend(check("light shafts", crate::light_shafts::SHADER, &none()));
     failures.extend(check("taa", crate::taa::SHADER, &none()));
     failures.extend(check("motion blur", crate::motion_blur::SHADER, &none()));
@@ -118,6 +119,7 @@ fn every_shader_builds_for_vulkan() {
     failures.extend(check("tyre marks", crate::skidmarks_pass::TYRE_SHADER, &none()));
     failures.extend(check("glass", crate::glass::gpu::SHADER, &none()));
     failures.extend(check("glass sim", crate::glass::sim::SHADER, &none()));
+    failures.extend(check("volumetrics", crate::volumetrics::SHADER, &none()));
     failures.extend(check("sun", crate::sun::SHADER, &none()));
     failures.extend(check("sky occlusion", crate::sky_occlusion::SHADER, &none()));
     failures.extend(check("bounce", crate::bounce::SHADER, &none()));

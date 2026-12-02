@@ -28,7 +28,7 @@ const MARCH_GLOW: f32 = 0.03;
 const GLOW_AIR: f32 = 1.0 / 3000.0;
 /// The share of the sky's light the mist scatters (`MIST_SKY` in `sky_lut.wgsl`): under a clear sky, and as the
 /// whole fog.
-const MIST_SKY: [f32; 2] = [0.55, 1.0];
+pub(crate) const MIST_SKY: [f32; 2] = [0.55, 1.0];
 /// The sun's true elevation, degrees, over which the march fades in after sunrise.
 const RISEN: [f32; 2] = [0.0, 4.0];
 

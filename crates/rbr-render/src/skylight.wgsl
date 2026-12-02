@@ -47,9 +47,12 @@ struct SkyLight {
     // The eye's white balance (`day_light`), by which the sky is drawn as the stage's light.
     balance: vec4<f32>,
     // The day's light on the stage (`day_light`), renderer units: the sun's square on, w the pre-exposure (renderer
-    // units per cd/m2); the sky's above the horizon on up-facing ground, w the gain from the tables' units.
+    // units per cd/m2); the sky's above the horizon on up-facing ground, w the gain from the tables' units; the
+    // horizon's haze itself, w the same gain (the fog's veil, which scatters the horizon's light, not the
+    // up-irradiance).
     day_sun: vec4<f32>,
     day_sky: vec4<f32>,
+    day_horizon: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> sky: Sky;
@@ -590,9 +593,25 @@ fn cs_light(@builtin(local_invocation_index) index: u32) {
     for (var c = 0; c < 9; c++) {
         e_sky += sky_sh[c].rgb * b[c];
     }
-    let day = day_light(e_sky, sun);
+    // The horizon's haze, from the sky-alone harmonics (what the fog's veil scatters, bluer than the
+    // up-irradiance; the whole sky's would catch the sun's disc toward a low sun).
+    var e_horizon = vec3<f32>(0.0);
+    // Unrolled: a loop-indexed local array miscompiles on the software renderer and greys the night sky.
+    let away = normalize(vec3<f32>(-sky.to_sun.x, 0.3, -sky.to_sun.z));
+    let hb = sh_basis(away);
+    e_horizon += sky_sh[0].rgb * hb[0];
+    e_horizon += sky_sh[1].rgb * hb[1];
+    e_horizon += sky_sh[2].rgb * hb[2];
+    e_horizon += sky_sh[3].rgb * hb[3];
+    e_horizon += sky_sh[4].rgb * hb[4];
+    e_horizon += sky_sh[5].rgb * hb[5];
+    e_horizon += sky_sh[6].rgb * hb[6];
+    e_horizon += sky_sh[7].rgb * hb[7];
+    e_horizon += sky_sh[8].rgb * hb[8];
+    let day = day_light(e_sky, e_horizon, sun);
     light_out.day_sun = day[0];
     light_out.day_sky = day[1];
+    light_out.day_horizon = day[2];
     light_out.sun = vec4<f32>(max(sun * light_out.balance.rgb, vec3<f32>(1e-4)), 0.0);
     // The sky drawn at the stage's gain (its light over pi is a white face's under it).
     light_out.scale = vec4<f32>(day[1].w * PI / sky.shape.z, light_out.scale.y, up_luminance, light_out.scale.w);
@@ -637,7 +656,7 @@ const WHITE: vec3<f32> = vec3<f32>(1.06, 0.99, 0.92);
 const WARM_RATIO: vec2<f32> = vec2<f32>(1.0, 1.35);
 const WARM_D: f32 = 0.4;
 
-fn day_light(e_sky: vec3<f32>, sun: vec3<f32>) -> array<vec4<f32>, 2> {
+fn day_light(e_sky: vec3<f32>, e_horizon: vec3<f32>, sun: vec3<f32>) -> array<vec4<f32>, 3> {
     var sky_light = e_sky / sky.shape.z;
     var sun_light = sun * smoothstep(-0.005, 0.005, sky.to_sun.y);
     // Once the sun is down the direct light is the moon's (`sky.moon.w` the sine of its elevation).
@@ -670,7 +689,10 @@ fn day_light(e_sky: vec3<f32>, sun: vec3<f32>) -> array<vec4<f32>, 2> {
     if (sky.sun_tint.w > 0.0 && sky.to_sun.y >= 0.0) {
         sun_out *= sky.sun_tint.rgb;
     }
-    return array<vec4<f32>, 2>(vec4<f32>(sun_out, pre), vec4<f32>(shade, gain));
+    // The horizon's haze under the same gain but its own colour (the up-light's white balance would whiten it),
+    // scaled to the analytic fog's veil by eye (a single anti-sun sample cannot follow the view's direction).
+    let horizon_out = max(e_horizon, vec3<f32>(0.0)) * gain * 0.38;
+    return array<vec4<f32>, 3>(vec4<f32>(sun_out, pre), vec4<f32>(shade, gain), vec4<f32>(horizon_out, gain));
 }
 
 // The tables' light to the renderer's (before `sky_display`): the gain and the white balance.

@@ -291,6 +291,12 @@ impl Particles {
         self.dust
     }
 
+    /// The wheel spray's dry-dust emission since the last call, drained, for the volumetric fog's dust trail
+    /// ([`WheelSpray::take_births`](wheel_spray::WheelSpray::take_births)); empty without the wheel spray.
+    pub(crate) fn take_dust_births(&mut self) -> Vec<crate::volumetrics::dust::DustBirth> {
+        self.wheel_spray.as_mut().map_or(Vec::new(), |spray| spray.take_births())
+    }
+
     /// The weather's rain or snow.
     pub fn precipitation(&self) -> Option<Precipitation> {
         self.precipitation
