@@ -1368,14 +1368,14 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         let low = 1.0 - smoothstep(TYRE_BAND.x, TYRE_BAND.y, world_height(v.world));
         dirt_share = mix(mix(RUBBER_DIRT_HIGH, 1.0, low), 1.0, metal);
     }
-    if (mode.fresnel.w != 0.0 && !(cabin_face && frame.wetness.w != 0.0)) {
+    if (mode.fresnel.w != 0.0 && !cabin_face) {
         let mud = textureSampleBias(specular_texture, texture_sampler, v.uv0, texture_bias());
-        let mask = select(mud.a, sqrt(mud.a), frame.wetness.w != 0.0);
+        let mask = sqrt(mud.a);
         let covered = clamp(mask * frame.wetness.y, 0.0, 1.0) * dirt_share;
         colour = mix(colour, frame.car_dirt.rgb, covered);
         clean = 1.0 - covered * (1.0 - frame.car_dirt.w);
     }
-    if (car_role() == ROLE_WHEEL && frame.wetness.w != 0.0) {
+    if (car_role() == ROLE_WHEEL) {
         // A wheel's or mud flap's spatter by the dirt level (ours, `dirt::spatter`, with the surfaces' dirt), in spots
         // of a value noise over its texels (so of about one size on every car) over a film, on what its dirt map gave.
         let texels = v.uv0 * vec2<f32>(textureDimensions(texture0)) / SPATTER_TEXELS;

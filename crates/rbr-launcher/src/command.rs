@@ -128,7 +128,6 @@ pub fn enhance_list(graphics: &Graphics) -> String {
         "grass-light" => graphics.grass == Grass::Light,
         "windscreen" => graphics.windscreen,
         "cabin" | "lighting" => graphics.lighting,
-        "particles" => graphics.particles,
         "wet" => graphics.wet_roads != WetRoads::Off,
         name => ALWAYS_ON.contains(&name),
     };
@@ -1627,7 +1626,7 @@ mod tests {
         assert_eq!(enhance_list(&Quality::Low.graphics()), "anisotropy,contact,decals,marks,water");
         assert_eq!(
             enhance_list(&DEFAULT_GRAPHICS),
-            "anisotropy,cabin,contact,decals,grass,lighting,marks,particles,water,wet,windscreen"
+            "anisotropy,cabin,contact,decals,grass,lighting,marks,water,wet,windscreen"
         );
         // Ultra is every addition.
         assert_eq!(Enhance::parse(&enhance_list(&Quality::Ultra.graphics())), Enhance::parse("all,grass"));

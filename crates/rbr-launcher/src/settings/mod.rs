@@ -136,7 +136,6 @@ pub struct Settings {
     pub wipers: Option<Switch>,
     /// The Quality section's switches ([`Graphics`]), each kept under its name.
     pub lighting: Option<bool>,
-    pub particles: Option<bool>,
     pub grass: Option<Grass>,
     pub windscreen: Option<bool>,
     pub motion_blur: Option<bool>,
@@ -505,7 +504,6 @@ impl Settings {
             },
             wipers: launcher.parsed("wipers", Switch::parse),
             lighting: launcher.on_off("lighting"),
-            particles: launcher.on_off("particles"),
             grass: launcher.choice("grass"),
             windscreen: launcher.on_off("windscreen"),
             motion_blur: launcher.on_off("motion_blur"),
@@ -671,7 +669,6 @@ impl Settings {
             ("start_time", self.start_time.map(StartTime::to_text)),
             ("perf_log", on_off_text(self.perf_log)),
             ("lighting", on_off_text(self.lighting)),
-            ("particles", on_off_text(self.particles)),
             ("grass", choice(self.grass)),
             ("windscreen", on_off_text(self.windscreen)),
             ("motion_blur", on_off_text(self.motion_blur)),
@@ -771,7 +768,6 @@ mod tests {
             hud_layout: Some(Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() }),
             wipers: Some(Switch::Intermittent),
             lighting: Some(false),
-            particles: Some(false),
             grass: Some(Grass::Dense),
             windscreen: Some(false),
             motion_blur: Some(true),
@@ -932,20 +928,21 @@ mod tests {
             ),
             "{text}"
         );
-        // The old notes and range keys are no longer read, and so not written back.
+        // The old notes, range and particles keys are no longer read, and so not written back.
         let old = Settings::parse(
-            "[launcher]\nnotes_pack = tanner-notes\nnotes_set = LuppisV3\nmy_pacenotes = off\ncodriver_ranges = Rbr.ini\n",
+            "[launcher]\nnotes_pack = tanner-notes\nnotes_set = LuppisV3\nmy_pacenotes = off\ncodriver_ranges = Rbr.ini\n\
+             particles = off\n",
         );
         assert_eq!(old, Settings::default());
         let saved = old.to_text();
-        for key in ["notes_pack", "notes_set", "my_pacenotes", "codriver_ranges"] {
+        for key in ["notes_pack", "notes_set", "my_pacenotes", "codriver_ranges", "particles"] {
             assert!(!saved.contains(key), "{key}");
         }
         assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\nwipers = intermittent\n"));
         assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
         assert!(
             text.contains(
-                "perf_log = on\nlighting = off\nparticles = off\ngrass = dense\nwindscreen = off\nmotion_blur = on\n\
+                "perf_log = on\nlighting = off\ngrass = dense\nwindscreen = off\nmotion_blur = on\n\
                  volumetrics = on\n"
             ),
             "{text}"
@@ -1134,7 +1131,6 @@ mod tests {
                 "start_time = baked\n",
                 "perf_log = on\n",
                 "lighting = off\n",
-                "particles = off\n",
                 "grass = dense\n",
                 "windscreen = off\n",
                 "motion_blur = on\n",

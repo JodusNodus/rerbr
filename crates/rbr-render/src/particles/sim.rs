@@ -1,14 +1,21 @@
-//! The particle simulation: emitter pools built from a `PS_*.ini` file, emission, motion and the billboards to draw.
+//! The particle simulation: emitter pools (ours, [`super::builtin`]), emission, motion and the billboards to draw.
 //! Pure and deterministic for a seed: no GPU, no clock, no global random state. Positions and velocities are in the
 //! game's particle space, the physics frame (z up, gravity `0 0 -9.81`).
 //!
-//! From the data (`notes/renderer.md` "Particles"): each emitter's class, shape, forces and pool size; each particle class's
-//! colours, sizes, life, trail, blend and sprite. Ours (the original's maths is not ported, by the user's decision):
-//! the launch directions, the drag from the air friction and the class weight, the size variance, the ground kill and
-//! the billboard placement.
+//! Each emitter has a shape, forces and a pool size; each particle class colours, sizes, life, trail, blend and sprite
+//! (`notes/renderer.md` "Particles"). The launch directions, the drag from the air friction and the class weight, the
+//! size variance, the ground kill and the billboard placement are ours.
 
 use glam::Vec3;
-use rbr_formats::pss::{self, Blend, Force, ParticleFile, Shape};
+
+/// How an emitter launches its particles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Shape {
+    /// At rest where it is born.
+    Point,
+    /// In a cone about straight down (the files' signs: a negative speed throws up), `diversion` wide.
+    Cone { speed: f32, diversion: f32 },
+}
 
 /// A small deterministic generator (xorshift32).
 #[derive(Debug, Clone)]
@@ -45,7 +52,7 @@ impl Rng {
     }
 }
 
-/// A particle class's look over its life, from the file.
+/// A particle class's look over its life.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Look {
     pub sprite: u32,
@@ -61,7 +68,7 @@ pub struct Look {
     pub attenuation: [f32; 2],
     /// Where the particle's point is on the sprite, from its bottom (0.5: the centre).
     pub offset_height: f32,
-    /// A thrown stone ([`Look::is_stone`]).
+    /// A thrown stone: drawn small and dark ([`STONE_SHADE`]), and flies without the spray's kick.
     pub stone: bool,
     /// A spark (ours, `car::spark_look`): drawn as small as it is.
     pub spark: bool,
@@ -70,34 +77,6 @@ pub struct Look {
 }
 
 impl Look {
-    fn of(class: &pss::ParticleClass) -> Look {
-        Look {
-            sprite: class.sprite,
-            colors: [class.start_color, class.mid_color, class.end_color],
-            color_at: class.mid_color_at,
-            sizes: [class.start_size, class.mid_size, class.end_size],
-            size_at: class.mid_size_at,
-            size_variance: class.size_variance,
-            life: class.life,
-            weight: class.weight,
-            trail: class.trail_length,
-            additive: class.blend == Blend::Add,
-            attenuation: class.camera_attenuation,
-            offset_height: class.offset_height,
-            stone: Look::is_stone(class),
-            spark: false,
-            wisp: false,
-        }
-    }
-
-    /// Whether a class is thrown stones (ours): blended, heavy, without a trail and a few centimetres across, the files'
-    /// pebble classes (weight 0.41, 1.5 to 2.5 cm; the rain's streaks have size 0 and a trail). They are drawn small and dark ([`STONE_SHADE`]), and fly without the spray's kick.
-    fn is_stone(class: &pss::ParticleClass) -> bool {
-        let sizes = [class.start_size, class.mid_size, class.end_size];
-        let small = sizes.iter().flatten().all(|&s| s > 0.0 && s < STONE_SIZE);
-        class.blend != Blend::Add && class.weight >= STONE_WEIGHT && class.trail_length == 0.0 && small
-    }
-
     /// The colour at `t`, the fraction of the life gone: start, to the intermediate colour at `color_at`, to the end.
     pub fn color(&self, t: f32) -> [f32; 4] {
         let [a, b, c] = self.colors;
@@ -126,7 +105,7 @@ fn three_keys<const N: usize>(a: [f32; N], b: [f32; N], c: [f32; N], at: f32, t:
     }
 }
 
-/// An emitter of the file, resolved: its pool size, shape, forces and its particles' look.
+/// An emitter: its pool size, shape, forces and its particles' look.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmitterDef {
     pub name: String,
@@ -141,41 +120,11 @@ pub struct EmitterDef {
     /// The particles stop where they reach their floor and rest there (the debris: `E83System::Update`'s ground test
     /// for emitters 14 to 17) instead of dying.
     pub lands: bool,
-    /// The water's splash (`g_splash*`): it keeps the file's pool and is not smoke-densified (see [`EmitterDef::of`]).
+    /// The water's splash (`g_splash*`).
     pub water: bool,
 }
 
 impl EmitterDef {
-    fn of(file: &ParticleFile, emitter: &pss::Emitter) -> Option<EmitterDef> {
-        let class = file.emitter_class(&emitter.class)?;
-        let look = Look::of(file.emitter_particles(emitter)?);
-        // Stones keep the file's pool: more of them read as a cloud of hail. So does the water's splash (ours: its
-        // counts are the game's table per frame, `tyres.rs`), whose smoke would otherwise cover the road at 0.3 water.
-        let water = emitter.name.starts_with("g_splash");
-        let scale = if look.stone || water { 1 } else { POOL_SCALE };
-        let mut def = EmitterDef {
-            name: emitter.name.clone(),
-            max: emitter.max_particles as usize * scale,
-            emit_rate: emitter.emit_rate,
-            shape: class.shape.clone(),
-            force_variance: class.force_variance,
-            look,
-            acceleration: Vec3::ZERO,
-            friction: 0.0,
-            wind: 0.0,
-            lands: false,
-            water,
-        };
-        for force in &emitter.forces {
-            match *force {
-                Force::Acceleration(a) => def.acceleration += Vec3::from(a),
-                Force::Friction(f) => def.friction += f,
-                Force::Wind(f) => def.wind += f,
-            }
-        }
-        Some(def)
-    }
-
     /// A launch offset and velocity of the shape (ours: the directions spread about straight down, which the files'
     /// signs imply: rain falls with a positive force, spray rises with a negative one).
     fn launch(&self, rng: &mut Rng) -> (Vec3, Vec3) {
@@ -187,12 +136,6 @@ impl EmitterDef {
         match self.shape {
             Shape::Point => (Vec3::ZERO, Vec3::ZERO),
             Shape::Cone { speed, diversion } => (Vec3::ZERO, spread(rng, diversion) * speed * variance),
-            Shape::Box { base, force, deviation, shear } => {
-                let offset = Vec3::new(base[0] * (rng.unit() - 0.5), base[1] * (rng.unit() - 0.5), 0.0);
-                (offset, spread(rng, deviation) * force * variance + Vec3::new(shear[0], shear[1], 0.0))
-            }
-            Shape::Strip { speed, deviation, .. } => (Vec3::ZERO, spread(rng, deviation) * speed * variance),
-            Shape::Kind4 { a, .. } => (Vec3::ZERO, Vec3::new(0.0, 0.0, -a)),
         }
     }
 }
@@ -253,7 +196,7 @@ impl Pool {
     }
 }
 
-/// Every emitter of a file and their particles.
+/// Every emitter and its particles.
 #[derive(Debug, Clone)]
 pub struct Simulation {
     pub pools: Vec<Pool>,
@@ -263,8 +206,6 @@ pub struct Simulation {
     rng: Rng,
 }
 
-/// Ours: each pool holds this many times the file's maximum (the files' pools of 25 to 200 are for 2004 hardware).
-pub const POOL_SCALE: usize = 4;
 /// Ours: the drag per second is the air friction times this, over the class weight.
 const DRAG_SCALE: f32 = 0.01;
 /// Ours: a particle at least this far below its floor dies.
@@ -277,44 +218,12 @@ impl Simulation {
         Simulation { pools: Vec::new(), air_friction: 10.0, wind: Vec3::ZERO, rng: Rng::new(seed) }
     }
 
-    /// Pools for every emitter of `file` whose names resolve, empty, with the generator at `seed`.
-    pub fn new(file: &ParticleFile, seed: u32) -> Simulation {
-        let pools = file
-            .emitters
-            .iter()
-            .filter_map(|e| EmitterDef::of(file, e))
-            .map(|def| Pool { particles: Vec::new(), next: 0, carry: 0.0, def })
-            .collect();
-        Simulation { pools, air_friction: file.air_friction, wind: Vec3::ZERO, rng: Rng::new(seed) }
-    }
-
     /// The pool of the emitter named `name`.
     pub fn find(&self, name: &str) -> Option<usize> {
         self.pools.iter().position(|p| p.def.name.eq_ignore_ascii_case(name))
     }
 
-    /// Adds an empty pool of at most `max` particles of the file's particle class `class`, which its owner moves (no
-    /// shape or force; `CEmitterRain`, [`super::rain`]). `None` when the file has no such class.
-    pub fn add_class(&mut self, file: &ParticleFile, class: &str, max: usize) -> Option<usize> {
-        let look = Look::of(file.class(class)?);
-        let def = EmitterDef {
-            name: class.to_owned(),
-            max,
-            emit_rate: 0.0,
-            shape: Shape::Point,
-            force_variance: 0.0,
-            look,
-            acceleration: Vec3::ZERO,
-            friction: 0.0,
-            wind: 0.0,
-            lands: false,
-            water: false,
-        };
-        self.pools.push(Pool { particles: Vec::new(), next: 0, carry: 0.0, def });
-        Some(self.pools.len() - 1)
-    }
-
-    /// Adds an empty pool of `def` (ours: an emitter the file does not have).
+    /// Adds an empty pool of `def` .
     pub fn add_pool(&mut self, def: EmitterDef) -> usize {
         self.pools.push(Pool { particles: Vec::new(), next: 0, carry: 0.0, def });
         self.pools.len() - 1
@@ -433,10 +342,7 @@ pub fn to_stage(v: Vec3) -> Vec3 {
 const MIN_SIZE: f32 = 0.07;
 const MIN_STONE_SIZE: f32 = 0.035;
 const MIN_SPARK_SIZE: f32 = 0.012;
-/// Ours: the classes that are stones: at least this heavy and every size below this, metres.
-const STONE_WEIGHT: f32 = 0.3;
-const STONE_SIZE: f32 = 0.05;
-/// Ours: a stone's colour is the file's times this. The pebble sprites are mid grey and the files' colours go to
+/// Ours: a stone's colour is the pool's times this. The pebble sprites are mid grey and the colours go to
 /// white, which under the stage light drew them twice as bright as the road; at this shade they read as dark wet
 /// gravel against Tanner's road (the particle light is the stage's ambient and part of its diffuse, `gpu.rs`).
 pub const STONE_SHADE: f32 = 0.4;
@@ -531,37 +437,44 @@ impl Simulation {
 mod tests {
     use super::*;
 
-    fn file() -> ParticleFile {
-        let text = "version3 1 0 0 1 0 1 0 1 0 0 1 1 1 1 1 1 10 \
-            1 pc 13 0 0 0 1 0.5 0.5 0.5 0.5 1 1 1 1 1 0.1 0.1 0.2 0.2 0.4 0.4 0.5 1 2 0.41 0 0 0 0 BLEND_BLEND 0 0 0.5 0 \
-            1 ec 2 0.2 0.2 -3 0.3 0 0 0 0 0 1 pc \
-            1 em ec 50 0 0 1 0 0 -9.81 5 0.01 0 0 \
-            10 0 0 0 0 0 0 0 $";
-        pss::parse(text).unwrap()
-    }
-
-    #[test]
-    fn pebbles_are_stones_and_rain_is_not() {
-        let class = |sizes: &str, weight_and_trail: &str| {
-            let text = format!(
-                "version3 1 0 0 1 0 1 0 1 0 0 1 1 1 1 1 1 10 \
-                 1 pc 13 0 0 0 1 0.5 0.5 0.5 0.5 1 1 1 1 1 {sizes} 0.5 1 2 {weight_and_trail} 0 0 0 BLEND_BLEND 0 0 0.5 0 \
-                 1 ec 2 0.2 0.2 -3 0.3 0 0 0 0 0 1 pc \
-                 1 em ec 50 0 0 1 0 0 -9.81 5 0.01 0 0 \
-                 10 0 0 0 0 0 0 0 $"
-            );
-            Simulation::new(&pss::parse(&text).unwrap(), 1).pools.remove(0).def
-        };
-        let pebble = class("0.025 0.025 0.025 0.025 0.025 0.025", "0.41 0");
-        assert!(pebble.look.stone);
-        assert_eq!(pebble.max, 50, "stones keep the file's pool");
-        assert!(!class("0 0 0 0 0 0", "4 0.035").look.stone, "rain streaks");
-        assert!(!class("0.1 0.1 0.2 0.2 0.4 0.4", "0.41 0").look.stone, "spray");
+    /// A pool of 50 spray particles thrown up, falling back under gravity.
+    fn sim(seed: u32) -> Simulation {
+        let mut sim = Simulation::empty(seed);
+        sim.add_pool(EmitterDef {
+            name: "EM".to_owned(),
+            max: 50,
+            emit_rate: 0.0,
+            shape: Shape::Cone { speed: -5.0, diversion: 0.01 },
+            force_variance: 0.0,
+            look: Look {
+                sprite: 0,
+                colors: [[0.0, 0.0, 0.0, 1.0], [0.5, 0.5, 0.5, 1.0], [1.0, 1.0, 1.0, 1.0]],
+                color_at: 0.5,
+                sizes: [[0.1, 0.1], [0.2, 0.2], [0.4, 0.4]],
+                size_at: 0.5,
+                size_variance: 0.0,
+                life: 1.0,
+                weight: 0.41,
+                trail: 0.0,
+                additive: false,
+                attenuation: [0.0, 0.0],
+                offset_height: 0.5,
+                stone: false,
+                spark: false,
+                wisp: false,
+            },
+            acceleration: Vec3::new(0.0, 0.0, -9.81),
+            friction: 0.0,
+            wind: 0.0,
+            lands: false,
+            water: false,
+        });
+        sim
     }
 
     #[test]
     fn looks_lerp_through_the_intermediate_key() {
-        let sim = Simulation::new(&file(), 1);
+        let sim = sim(1);
         let look = &sim.pools[0].def.look;
         assert_eq!(look.color(0.0), [0.0, 0.0, 0.0, 1.0]);
         assert_eq!(look.color(0.5), [0.5, 0.5, 0.5, 1.0]);
@@ -571,21 +484,21 @@ mod tests {
 
     #[test]
     fn emission_carries_fractions_and_caps_the_pool() {
-        let mut sim = Simulation::new(&file(), 7);
+        let mut sim = sim(7);
         let pool = sim.find("EM").unwrap();
         sim.emit(pool, Vec3::ZERO, Vec3::X, Vec3::ZERO, 0.6, f32::MIN);
         assert_eq!(sim.count(), 0);
         sim.emit(pool, Vec3::ZERO, Vec3::X, Vec3::ZERO, 0.6, f32::MIN);
         assert_eq!(sim.count(), 1);
         sim.emit(pool, Vec3::ZERO, Vec3::X, Vec3::ZERO, 5000.0, f32::MIN);
-        assert_eq!(sim.count(), 50 * POOL_SCALE);
+        assert_eq!(sim.count(), 50);
     }
 
     #[test]
     fn spray_rises_falls_and_dies_at_the_floor() {
-        let mut sim = Simulation::new(&file(), 3);
+        let mut sim = sim(3);
         sim.emit(0, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 20.0, 0.0);
-        assert!(sim.pools[0].particles.iter().all(|p| p.velocity.z > 0.0), "a negative force throws up");
+        assert!(sim.pools[0].particles.iter().all(|p| p.velocity.z > 0.0), "a negative speed throws up");
         for _ in 0..10 {
             sim.step(0.01);
         }
@@ -599,7 +512,7 @@ mod tests {
     #[test]
     fn same_seed_same_particles() {
         let run = |seed| {
-            let mut sim = Simulation::new(&file(), seed);
+            let mut sim = sim(seed);
             sim.emit(0, Vec3::ZERO, Vec3::ONE, Vec3::X, 10.0, f32::MIN);
             sim.step(0.1);
             sim.pools[0].particles.clone()
@@ -610,7 +523,7 @@ mod tests {
 
     #[test]
     fn billboards_are_back_to_front() {
-        let mut sim = Simulation::new(&file(), 2);
+        let mut sim = sim(2);
         sim.emit(0, Vec3::new(0.0, 5.0, 0.0), Vec3::new(0.0, 50.0, 0.0), Vec3::ZERO, 30.0, f32::MIN);
         let facing = Facing { eye: Vec3::ZERO, right: Vec3::X, up: Vec3::Y };
         let quads = sim.billboards(facing, |_| Some(0));

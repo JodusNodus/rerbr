@@ -1,5 +1,5 @@
 //! The skid marks' draw pass: the [`Quad`]s of [`crate::skidmarks`] as alpha-blended triangles on the ground,
-//! textured from `Textures/particles.dat`'s `skidmarks.dds`. The pass tests against the stage's depth without writing
+//! textured from the built-in `skidmarks.dds` look. The pass tests against the stage's depth without writing
 //! it, and biases the depth towards the camera so the marks sit on the surface they were laid on (ours: the original's
 //! bias is not traced). It is drawn inside the stage pass (`renderer::Renderer::draw_scene`).
 //!

@@ -1,6 +1,5 @@
-//! The particle pass: the sprites in one texture array, the water waves as triangles, and the billboards as instanced
-//! quads, drawn after the stage and the car, depth tested against them without writing depth. The waves come first,
-//! then the billboards in the order given (back to front, sorted by [`super::sim::Simulation::billboards`]). Blending
+//! The particle pass: the sprites in one texture array and the billboards as instanced quads, drawn after the stage
+//! and the car, depth tested against them without writing depth, in the order given (back to front, sorted by [`super::sim::Simulation::billboards`]). Blending
 //! is premultiplied: alpha-blended sprites cover what is behind, additive ones (`BLEND_ADD`) add to it. Lit by the
 //! stage's ambient and diffuse light and hazed by its fog (ours).
 
@@ -12,7 +11,6 @@ use rbr_formats::dds;
 use wgpu::util::DeviceExt;
 
 use super::sim::Billboard;
-use super::wave::WaveVertex;
 use crate::atmosphere::Atmosphere;
 use crate::gpu_util;
 use crate::uploads::Uploads;
@@ -27,48 +25,13 @@ pub(crate) fn source() -> String {
 const MIPS: u32 = 7;
 
 /// Decoded sprites: RGBA layers of [`SPRITE_SIZE`] and the layer of each sprite id.
+#[derive(Default)]
 pub struct Sprites {
     layers: Vec<Vec<u8>>,
     of_sprite: HashMap<u32, u32>,
 }
 
 impl Sprites {
-    /// The sprites of `files` (by sprite id: each one's DDS bytes, `None` when missing or undecodable).
-    pub fn decode(files: &[Option<Vec<u8>>]) -> Sprites {
-        let mut layers = Vec::new();
-        let mut of_sprite = HashMap::new();
-        for (id, bytes) in files.iter().enumerate() {
-            let Some(rgba) = bytes.as_deref().and_then(decode_dds) else { continue };
-            of_sprite.insert(id as u32, layers.len() as u32);
-            layers.push(rgba);
-        }
-        Sprites { layers, of_sprite }
-    }
-
-    /// Adds a layer for sprite `id` from a DDS file's colour and an 8-bit grey TGA's alpha (`width` by `height`,
-    /// rows bottom up; the water wave's `SplashColor.dds` and `splashalpha.tga`). Nothing when either does not decode.
-    pub fn add(&mut self, id: u32, dds: &[u8], tga: &[u8]) {
-        let Some(colour) = dds::parse(dds).ok().and_then(|file| {
-            let level = *file.levels().first()?;
-            let rgba = decode_blocks(level.width, level.height, file.format, level.data)?;
-            Some(resample(&rgba, level.width, level.height, SPRITE_SIZE))
-        }) else {
-            return;
-        };
-        let Some((grey, width, height)) = grey_tga(tga) else { return };
-        let mut alpha = Vec::with_capacity(grey.len() * 4);
-        for &g in &grey {
-            alpha.extend_from_slice(&[255, 255, 255, g]);
-        }
-        let alpha = resample(&alpha, width, height, SPRITE_SIZE);
-        let mut layer = colour;
-        for (texel, a) in layer.chunks_exact_mut(4).zip(alpha.chunks_exact(4)) {
-            texel[3] = a[3];
-        }
-        self.of_sprite.insert(id, self.layers.len() as u32);
-        self.layers.push(layer);
-    }
-
     /// Adds a layer for sprite `id` of `rgba`, [`SPRITE_SIZE`] square (ours, drawn in code).
     pub fn insert(&mut self, id: u32, rgba: Vec<u8>) {
         self.of_sprite.insert(id, self.layers.len() as u32);
@@ -92,30 +55,6 @@ impl Sprites {
     pub fn is_empty(&self) -> bool {
         self.layers.is_empty()
     }
-}
-
-/// An uncompressed 8-bit grey TGA (type 3): its texels top row first, width and height.
-fn grey_tga(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
-    let header = bytes.get(..18)?;
-    if header[2] != 3 || header[16] != 8 {
-        return None;
-    }
-    let (width, height) = (u16::from_le_bytes([header[12], header[13]]), u16::from_le_bytes([header[14], header[15]]));
-    let start = 18 + usize::from(header[0]);
-    let texels = bytes.get(start..start + usize::from(width) * usize::from(height))?;
-    let mut rows: Vec<&[u8]> = texels.chunks_exact(usize::from(width)).collect();
-    if header[17] & 0x20 == 0 {
-        rows.reverse();
-    }
-    Some((rows.concat(), u32::from(width), u32::from(height)))
-}
-
-/// A DXT1 or DXT3 file's largest level, decoded and resampled to [`SPRITE_SIZE`] square RGBA.
-fn decode_dds(bytes: &[u8]) -> Option<Vec<u8>> {
-    let file = dds::parse(bytes).ok()?;
-    let level = *file.levels().first()?;
-    let rgba = decode_blocks(level.width, level.height, file.format, level.data)?;
-    Some(resample(&rgba, level.width, level.height, SPRITE_SIZE))
 }
 
 /// Decodes BC1 or BC2 blocks into RGBA rows (BC3 through `texpresso`; plain RGBA as it is).
@@ -185,49 +124,6 @@ pub(crate) fn decode_blocks(width: u32, height: u32, format: dds::Format, data: 
     Some(out)
 }
 
-/// Bilinear resampling of RGBA rows to a square of `size`, with alpha-weighted colour so that the transparent
-/// texels' colour does not bleed into the edges.
-fn resample(rgba: &[u8], width: u32, height: u32, size: u32) -> Vec<u8> {
-    let (w, h) = (width as usize, height as usize);
-    let texel = |x: usize, y: usize| {
-        let at = (y.min(h - 1) * w + x.min(w - 1)) * 4;
-        let a = f32::from(rgba[at + 3]) / 255.0;
-        [f32::from(rgba[at]) * a, f32::from(rgba[at + 1]) * a, f32::from(rgba[at + 2]) * a, a * 255.0]
-    };
-    // Box-average when shrinking: sample the source over the target texel's footprint.
-    let taps = (w / size as usize).max(1);
-    let mut out = vec![0u8; (size * size * 4) as usize];
-    for y in 0..size as usize {
-        for x in 0..size as usize {
-            let mut sum = [0.0f32; 4];
-            for ty in 0..taps {
-                for tx in 0..taps {
-                    let u = ((x * taps + tx) as f32 + 0.5) / (size as usize * taps) as f32 * w as f32 - 0.5;
-                    let v = ((y * taps + ty) as f32 + 0.5) / (size as usize * taps) as f32 * h as f32 - 0.5;
-                    let (u0, v0) = (u.floor().max(0.0), v.floor().max(0.0));
-                    let (fu, fv) = ((u - u0).clamp(0.0, 1.0), (v - v0).clamp(0.0, 1.0));
-                    let (u0, v0) = (u0 as usize, v0 as usize);
-                    let corners = [texel(u0, v0), texel(u0 + 1, v0), texel(u0, v0 + 1), texel(u0 + 1, v0 + 1)];
-                    for k in 0..4 {
-                        let top = corners[0][k] + (corners[1][k] - corners[0][k]) * fu;
-                        let bottom = corners[2][k] + (corners[3][k] - corners[2][k]) * fu;
-                        sum[k] += top + (bottom - top) * fv;
-                    }
-                }
-            }
-            let n = (taps * taps) as f32;
-            let a = sum[3] / n;
-            let at = (y * size as usize + x) * 4;
-            let unweight = if a > 0.0 { 255.0 / a } else { 0.0 };
-            for k in 0..3 {
-                out[at + k] = (sum[k] / n * unweight).round().clamp(0.0, 255.0) as u8;
-            }
-            out[at + 3] = a.round().clamp(0.0, 255.0) as u8;
-        }
-    }
-    out
-}
-
 /// The next mip level of a square RGBA layer (2x2 box, alpha-weighted colour).
 fn halve(rgba: &[u8], size: usize) -> Vec<u8> {
     let half = (size / 2).max(1);
@@ -273,15 +169,6 @@ const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 6] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 44, shader_location: 5 },
 ];
 
-/// The [`WaveVertex`] fields, by offset.
-const WAVE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 12, shader_location: 1 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 20, shader_location: 2 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 28, shader_location: 3 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 44, shader_location: 4 },
-];
-
 /// Ours: a particle takes the stage's ambient light and this much of its diffuse (sprites have no normal).
 const DIFFUSE_SHARE: f32 = 0.2;
 /// Instances the buffer starts with; it grows to the largest frame.
@@ -309,7 +196,7 @@ fn upload<T: bytemuck::Pod>(
     }
 }
 
-/// The particle pipelines, their sprites and the frame's billboards and waves.
+/// The particle pipelines, their sprites and the frame's billboards.
 pub struct Pass {
     pipeline: wgpu::RenderPipeline,
     /// Lit and soft (`fs_soft`), with the effects at group 1 (`Enhance::particles`); `None` without them. The first
@@ -318,7 +205,6 @@ pub struct Pass {
     /// The same into the particles' reduced target (`crate::particle_target`), whose alpha keeps the frame's
     /// transmittance through them.
     soft_reduced: Option<[wgpu::RenderPipeline; 2]>,
-    wave_pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     instances: wgpu::Buffer,
@@ -326,9 +212,6 @@ pub struct Pass {
     count: u32,
     /// The billboards' corners, stage space, for the screen they cover (`crate::particle_target::cover`).
     corners: Vec<Vec3>,
-    waves: wgpu::Buffer,
-    wave_capacity: usize,
-    wave_count: u32,
 }
 
 impl Pass {
@@ -444,7 +327,7 @@ impl Pass {
                 Some(lamps) => vec![("LAMPS", f64::from(u8::from(lamps)))],
                 None => vec![],
             };
-            // Only the soft pipelines sample the volume (the flat draws and the waves keep the analytic fog).
+            // Only the soft pipelines sample the volume (the flat draws keep the analytic fog).
             if fragment == "fs_soft" {
                 constants.push(("VOLUMETRICS", f64::from(u8::from(volumetrics))));
             }
@@ -521,21 +404,6 @@ impl Pass {
             None,
             premultiplied,
         );
-        let wave_pipeline = build(
-            &[&layout],
-            (
-                "vs_wave",
-                wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<WaveVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &WAVE_ATTRIBUTES,
-                },
-            ),
-            "fs_wave",
-            wgpu::PrimitiveTopology::TriangleList,
-            None,
-            premultiplied,
-        );
         let buffer = |label: &str, size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -545,27 +413,22 @@ impl Pass {
             })
         };
         let instances = buffer("particle instances", FIRST_CAPACITY * std::mem::size_of::<Billboard>());
-        let waves = buffer("particle waves", FIRST_CAPACITY * std::mem::size_of::<WaveVertex>());
         Pass {
             pipeline,
             soft,
             soft_reduced,
-            wave_pipeline,
             group,
             uniform,
             instances,
             capacity: FIRST_CAPACITY,
             count: 0,
             corners: Vec::new(),
-            waves,
-            wave_capacity: FIRST_CAPACITY,
-            wave_count: 0,
         }
     }
 
     /// Whether there is nothing to draw.
     pub fn is_empty(&self) -> bool {
-        self.count == 0 && self.wave_count == 0
+        self.count == 0
     }
 
     /// The billboards to draw, back to front.
@@ -584,12 +447,6 @@ impl Pass {
         &self.corners
     }
 
-    /// The water waves' triangles to draw first.
-    pub(crate) fn set_waves(&mut self, device: &wgpu::Device, uploads: &mut Uploads, waves: &[WaveVertex]) {
-        upload(device, uploads, &mut self.waves, &mut self.wave_capacity, waves);
-        self.wave_count = waves.len() as u32;
-    }
-
     /// The frame's camera and light.
     pub fn prepare(&self, queue: &wgpu::Queue, view_projection: Mat4, atmosphere: &Atmosphere) {
         let light = (atmosphere.ambient + atmosphere.diffuse * DIFFUSE_SHARE).min(Vec3::splat(1.2));
@@ -603,9 +460,8 @@ impl Pass {
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
     }
 
-    /// Draws the waves, then the billboards, into `pass`, whose targets match the ones [`Pass::new`] was made for.
+    /// Draws the billboards into `pass`, whose targets match the ones [`Pass::new`] was made for.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_waves(pass);
         if self.count == 0 {
             return;
         }
@@ -615,11 +471,10 @@ impl Pass {
         pass.draw(0..4, 0..self.count);
     }
 
-    /// Draws the waves and the billboards lit and soft with the effects' bind group `effects`, in a pass that reads
+    /// Draws the billboards lit and soft with the effects' bind group `effects`, in a pass that reads
     /// the depth (as [`Pass::draw`] without the soft pipeline), with the lamps' light when `lamps` are lit.
     pub fn draw_soft(&self, pass: &mut wgpu::RenderPass<'_>, effects: &wgpu::BindGroup, lamps: bool) {
         let Some(soft) = &self.soft else { return self.draw(pass) };
-        self.draw_waves(pass);
         if self.count == 0 {
             return;
         }
@@ -636,7 +491,7 @@ impl Pass {
     }
 
     /// The soft billboards alone into the reduced target's `pass` (`crate::particle_target`), with its effects' bind
-    /// group `effects`; the waves go in [`Pass::draw_waves`] at the frame's size before them.
+    /// group `effects`.
     pub(crate) fn draw_soft_reduced(&self, pass: &mut wgpu::RenderPass<'_>, effects: &wgpu::BindGroup, lamps: bool) {
         let Some(soft) = &self.soft_reduced else { return };
         if self.count == 0 {
@@ -647,16 +502,6 @@ impl Pass {
         pass.set_bind_group(1, effects, &[]);
         pass.set_vertex_buffer(0, self.instances.slice(..));
         pass.draw(0..4, 0..self.count);
-    }
-
-    pub(crate) fn draw_waves(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.wave_count == 0 {
-            return;
-        }
-        pass.set_pipeline(&self.wave_pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
-        pass.set_vertex_buffer(0, self.waves.slice(..));
-        pass.draw(0..self.wave_count, 0..1);
     }
 }
 
@@ -676,10 +521,8 @@ mod tests {
     }
 
     #[test]
-    fn resampling_keeps_a_flat_sprite_flat() {
-        let rgba: Vec<u8> = (0..16 * 16).flat_map(|_| [200, 100, 50, 128]).collect();
-        let out = resample(&rgba, 16, 16, 64);
-        assert!(out.chunks_exact(4).all(|p| p == [200, 100, 50, 128]));
+    fn halving_keeps_a_flat_sprite_flat() {
+        let out: Vec<u8> = (0..64 * 64).flat_map(|_| [200, 100, 50, 128]).collect();
         let small = halve(&out, 64);
         assert_eq!(small.len(), 32 * 32 * 4);
         assert!(small.chunks_exact(4).all(|p| p == [200, 100, 50, 128]));

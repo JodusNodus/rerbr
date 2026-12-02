@@ -121,8 +121,7 @@ pub(super) struct FrameUniform {
     reflection: [f32; 4],
     /// `x` how wet the stage is (0 dry, 0.5 damp, 1 wet), for the road shine (`shader.wgsl`); `y` the car's dirt level
     /// ([`Renderer::set_car_dirt`], [`Look`](crate::dirt::Look)); `z` how much sun gets into the cabin
-    /// ([`Renderer::set_cabin_sun`]); `w` 1 when the dirt maps' alpha is raised to its square root (with the surfaces'
-    /// dirt, [`Enhance::particles`](super::Enhance::particles)).
+    /// ([`Renderer::set_cabin_sun`]); `w` unused.
     wetness: [f32; 4],
     /// `x` 1 for [`Enhance::lighting`](super::Enhance::lighting) (the sky's tables, the cascades with the baked light
     /// maps left out, the computed occlusion, the clouds), `y` 1 for [`Enhance::water`](super::Enhance::water), `z` 1
@@ -397,7 +396,7 @@ impl Renderer {
             0.0
         };
         let cloud_height = if cloud_volume { super::cloud_volume::shadow_height(a) } else { 0.0 };
-        let dirt = self.car_dirt.look(self.enhance.particles, self.wetness);
+        let dirt = self.car_dirt.look(self.wetness);
         // Once: a pass over every mesh's draws (0.035 ms on 580), which the frames took six times.
         let car_bounds = self.car_bounds();
         let (street_light, street) = self.street_lamps(eye, MAX_STREET);
@@ -434,7 +433,7 @@ impl Renderer {
                 shadow_box: boxes[0],
                 ground_box: boxes[1],
                 reflection: [reflection, f32::from(u8::from(self.in_car(view))), probes, surroundings],
-                wetness: [self.wetness, dirt.level, cabin_sun, f32::from(self.enhance.particles)],
+                wetness: [self.wetness, dirt.level, cabin_sun, 0.0],
                 enhance: [
                     f32::from(self.enhance.lighting),
                     f32::from(self.enhance.water),

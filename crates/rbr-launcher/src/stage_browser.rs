@@ -1152,7 +1152,6 @@ mod tests {
             track: format!("track-{id}"),
             variants: vec!['M'],
             broken: Vec::new(),
-            particles: None,
             surface: Some(surface),
             length: Some(2.0 + (k % 25) as f32),
             author: Some(format!("author{}", k % 17)),

@@ -121,7 +121,7 @@ fn painted(v: VertexOut) -> Reflector {
     var clean = 1.0;
     if (mode.fresnel.w != 0.0) {
         let mud = textureSampleLevel(specular_texture, texture_sampler, v.uv0, 0.0);
-        let mask = select(mud.a, sqrt(mud.a), frame.wetness.w != 0.0);
+        let mask = sqrt(mud.a);
         clean = 1.0 - clamp(mask * frame.wetness.y, 0.0, 1.0) * (1.0 - frame.car_dirt.w);
     }
     let film = select(0.0, WET_FILM, frame.wind.z > 0.0);

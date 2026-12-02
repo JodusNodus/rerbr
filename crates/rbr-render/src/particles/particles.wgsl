@@ -1,7 +1,6 @@
 // Particle billboards (`particles/gpu.rs`): one instance per particle, a quad from its centre and two half axes,
 // textured from the sprite array, lit by the stage's ambient and sun, hazed like the stage, blended premultiplied so
-// that alpha-blended and additive particles share one sorted draw. The water waves (`vs_wave`) are triangles with
-// their own texture coordinates, drawn flat before the billboards.
+// that alpha-blended and additive particles share one sorted draw.
 
 struct Frame {
     view_projection: mat4x4<f32>,
@@ -49,14 +48,6 @@ struct Instance {
     @location(5) color: vec4<f32>,
 };
 
-struct WaveVertex {
-    @location(0) position: vec3<f32>,
-    @location(1) colour_uv: vec2<f32>,
-    @location(2) alpha_uv: vec2<f32>,
-    @location(3) colour: vec4<f32>,
-    @location(4) layer: f32,
-};
-
 struct Out {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -70,8 +61,6 @@ struct Out {
     @location(7) @interpolate(flat) up: vec3<f32>,
     @location(8) @interpolate(flat) radius: f32,
     @location(9) @interpolate(flat) centre: vec3<f32>,
-    // The water waves' alpha coordinates (`vs_wave`).
-    @location(10) alpha_uv: vec2<f32>,
 };
 
 const TONE_CURVE: f32 = 1.5;
@@ -112,31 +101,9 @@ fn vs_main(@builtin(vertex_index) corner: u32, instance: Instance) -> Out {
     return out;
 }
 
-@vertex
-fn vs_wave(v: WaveVertex) -> Out {
-    var out: Out;
-    out.position = frame.view_projection * vec4<f32>(v.position, 1.0);
-    out.uv = v.colour_uv;
-    out.alpha_uv = v.alpha_uv;
-    out.layer = i32(v.layer);
-    out.color = v.colour;
-    out.haze = haze_at(v.position);
-    out.world = v.position;
-    return out;
-}
-
 @fragment
 fn fs_main(in: Out) -> @location(0) vec4<f32> {
     return flat_colour(in, textureSample(sprites, sprite_sampler, in.uv, in.layer));
-}
-
-// The wave's colour and alpha are two coordinates into one layer (`gpu::Sprites::add`): the colour's rgb, the alpha's
-// alpha. Both wrap, as the texture does; a sheet's length rarely runs past one.
-@fragment
-fn fs_wave(in: Out) -> @location(0) vec4<f32> {
-    let colour = textureSample(sprites, sprite_sampler, fract(in.uv), in.layer).rgb;
-    let alpha = textureSample(sprites, sprite_sampler, fract(in.alpha_uv), in.layer).a;
-    return flat_colour(in, vec4<f32>(colour, alpha));
 }
 
 fn flat_colour(in: Out, texel: vec4<f32>) -> vec4<f32> {

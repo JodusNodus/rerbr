@@ -1,11 +1,11 @@
-//! The spray's sprites, drawn here rather than taken from the game's `particles.dat`: a soft lumpy puff (dust, mist,
+//! The spray's sprites, drawn here: a soft lumpy puff (dust, mist,
 //! snow powder) and a drop (water, drawn streaked along its motion), each white, the pool's colour tinting it. RGBA,
 //! [`SIZE`] square, straight alpha.
 
 use super::ground::smoothstep;
 use crate::particles::gpu::SPRITE_SIZE as SIZE;
 
-/// The sprite ids the pools name, past the game's (`particletextures.ini` has a few dozen).
+/// The sprite ids the pools name.
 pub const PUFF: u32 = 0x1000;
 pub const DROP: u32 = 0x1001;
 pub const WISP: u32 = 0x1002;
