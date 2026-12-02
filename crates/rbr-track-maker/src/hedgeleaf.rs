@@ -93,12 +93,12 @@ pub const HORNBEAM: Hedge = Hedge {
 /// grey-olive mass with a fifth of its leaf turned dull brown, cut twig ends showing through, deep dark pockets (the
 /// video's hedges measure R/G 0.82-1.1, B/G 0.74-0.89 between s 350 and 12900, luma 30-50 in the video match).
 pub const LANE: Hedge = Hedge {
-    leaf: [31., 36., 33.],
+    leaf: [30., 36., 25.],
     tone: 0.14,
-    accent: [37., 33., 27.],
+    accent: [38., 33., 23.],
     accent_share: 0.2,
-    size: 0.006,
-    stretch: 1.6,
+    size: 0.0095,
+    stretch: 1.5,
     lean: 3.2,
     wave: 0.04,
     clump: 0.12,
@@ -110,12 +110,12 @@ pub const LANE: Hedge = Hedge {
 /// A low field hedge flail-cut to a metre or so (hawthorn, blackthorn): grey-brown stems and cut twig ends, a few brown
 /// and olive leaves left, the field showing through toward the foot.
 pub const TWIG: Hedge = Hedge {
-    leaf: [32., 35., 31.],
+    leaf: [32., 35., 26.],
     tone: 0.16,
-    accent: [39., 33., 26.],
+    accent: [39., 33., 23.],
     accent_share: 0.3,
-    size: 0.0055,
-    stretch: 1.6,
+    size: 0.008,
+    stretch: 1.5,
     lean: 3.2,
     wave: 0.04,
     clump: 0.14,
@@ -163,7 +163,7 @@ const KEEP: f32 = 0.35;
 const THIN_AT: f32 = 0.74;
 /// The thin spots' two blotch sizes (cells over the face's width and height), a clipped hedge's and a rough one's.
 const THIN_CELLS: (usize, usize) = (9, 23);
-const THIN_CELLS_ROUGH: (usize, usize) = (26, 60);
+const THIN_CELLS_ROUGH: (usize, usize) = (16, 14);
 
 /// How much of the leaf-edge shading and the dark base a rough hedge's face loses (share, at `shag` 1).
 const ROUGH_CALM: f32 = 0.4;
@@ -244,7 +244,8 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     // Height of the leaf surface a texel shows (0 = the dark base, up to `layers`), for the relief pass.
     let mut height = vec![0f32; w * ht];
     // Thin spots: patches where the upper layers of leaf are mostly missing and the dark stems show. A rough hedge's are
-    // small deep pockets (about 15 by 10 cm): its clipped-hedge size, 20-45 cm, read as a camouflage print at 20 m.
+    // pockets of about 25 by 15 cm: its clipped-hedge size, 20-45 cm, read as a camouflage print at 20 m, and 15 by 3 cm
+    // as static.
     let cells = if h.shag > 0. { THIN_CELLS_ROUGH } else { THIN_CELLS };
     let thin = |x: f32, y: f32| {
         let (u, w) = (x / bigf, y / hf);
@@ -348,6 +349,10 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     wood(out, &mut height, w, ht, seed, h, 2);
     // A rough hedge's leaf-edge shading is calmer: at 5-15 m its fine light and dark read as printed camouflage.
     relief(out, &height, w, ht, layers as f32, 1. - ROUGH_CALM * h.shag);
+    // A rough hedge's leaf grows in billows: domes lit on top, dark gaps between them, and the whole face darker down.
+    if h.shag > 0. && !card {
+        billows(out, w, ht, seed, BILLOW * h.shag);
+    }
     // See-through: where only the base or the deep twigs show, in the thin patches and toward the foot, the picture is clear.
     if h.holes > 0. && !card {
         for y in 0..ht {
@@ -372,6 +377,55 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
                 let k = 0.5 + 0.2 * unit(seed, 400 + i as u64);
                 paint_px(out, (x + dx) % big, y, [34., 26., 18.], k);
             }
+        }
+    }
+}
+
+/// How strongly a rough hedge's billows shade its face (at `shag` 1), how many billows across the face (4 m: about 0.7 m
+/// each) and their height over their width. The video's lane hedges read as rounded masses of leaf, light above and dark in
+/// the gaps; an even fine texture read as a flat wall of static (v49, s 397, 6698, 12777).
+const BILLOW: f32 = 1.;
+const BILLOWS_ACROSS: usize = 6;
+const BILLOW_ASPECT: f32 = 0.65;
+/// How much lighter the face's top is than its foot (share): sky light falls on the top, the foot stands in shade.
+const BILLOW_FALL: f32 = 0.3;
+
+/// Shades a face picture's opaque texels by billows (a jittered grid of domes, tiling sideways) and a fall from top to foot,
+/// at `strength`, the mean lightness kept.
+fn billows(out: &mut [[u8; 4]], w: usize, ht: usize, seed: u64, strength: f32) {
+    let across = BILLOWS_ACROSS as i64;
+    let cw = w as f32 / across as f32;
+    let ch = cw * BILLOW_ASPECT;
+    let jitter =
+        |i: i64, j: i64, k: u64| unit(seed * 7_368_787 + (i.rem_euclid(across) as u64) * 977 + j as u64, k) - 0.5;
+    let factor = |x: usize, y: usize| {
+        let (px, py) = (x as f32, y as f32);
+        let (ix, iy) = ((px / cw).floor() as i64, (py / ch).floor() as i64);
+        // The dome the texel lies most inside, and where in it (dy: -1 its top, 1 its foot).
+        let (mut best, mut dy) = (0f32, 0f32);
+        for i in ix - 1..=ix + 1 {
+            for j in (iy - 1).max(0)..=iy + 1 {
+                let cx = (i as f32 + 0.5 + 0.7 * jitter(i, j, 1)) * cw;
+                let cy = (j as f32 + 0.5 + 0.6 * jitter(i, j, 2)) * ch;
+                let r = 0.8 * cw * (0.85 + 0.3 * (jitter(i, j, 3) + 0.5));
+                let (dx, d_y) = ((px - cx) / r, (py - cy) / r);
+                let f = 1. - dx * dx - d_y * d_y;
+                if f > best {
+                    (best, dy) = (f, d_y);
+                }
+            }
+        }
+        let dome = (0.5 + 0.5 * best.max(0.).powf(0.35)) * (1. - 0.3 * dy.clamp(-1., 1.));
+        dome * (1. + BILLOW_FALL * (0.5 - py / ht as f32))
+    };
+    let k: Vec<f32> = (0..w * ht).map(|i| factor(i % w, i / w)).collect();
+    let opaque = out.iter().zip(&k).filter(|(t, _)| t[3] > 0);
+    let (sum, n) = opaque.fold((0f32, 0f32), |(s, n), (_, &k)| (s + k, n + 1.));
+    let mean = if n > 0. { sum / n } else { 1. };
+    for (t, &k) in out.iter_mut().zip(&k) {
+        let k = 1. + strength * (k / mean - 1.);
+        for c in &mut t[..3] {
+            *c = (f32::from(*c) * k).clamp(1., 255.) as u8;
         }
     }
 }

@@ -23,8 +23,9 @@ const CAP_STEPS: [f32; 5] = [0.3, 0.6, 0.82, 0.94, 1.];
 const END_TAPER: f32 = 0.8;
 /// Share of the section's height the hull itself reaches: the tufts standing on it make the rest of the crown.
 const HULL_TOP: f32 = 0.9;
-/// How far the face bulges and dents (m) and over how many metres.
+/// How far the face bulges and dents (m), and how much more a rough hedge's (at `shag` 1: billows of leaf, not a cut face).
 const LUMP: f32 = 0.07;
+const ROUGH_LUMP: f32 = 1.5;
 /// Bare sprigs and crowns a metre over a rough hedge's top, at least (at `shag` 1).
 const SPRIGS: f32 = 1.2;
 
@@ -60,7 +61,10 @@ impl Shape {
         let rough = 1. + 1. * self.shag;
         let w = |period: f32, p: f32| (along * std::f32::consts::TAU / period + self.phase[p as usize]).sin();
         let step = unit(self.phase[0].to_bits() as u64, (along * 3.).round() as u64 + 900) * 2. - 1.;
-        let fine = self.shag * (0.06 * w(0.9, 6.) + 0.05 * w(1.7, 7.) + 0.22 * step);
+        // Rounded billows (|sin|: domes with sharp gaps) of 0.65-1.85 m over the steps: a flail-cut or grown hedge's top is
+        // masses of leaf, and steps alone read as a cut wall (v49).
+        let billow = (0.5 * w(1.3, 6.).abs() + 0.3 * w(2.3, 7.).abs() + 0.2 * w(3.7, 1.).abs()) * 2. - 1.;
+        let fine = self.shag * (0.04 * w(0.9, 6.) + 0.08 * billow + 0.1 * step);
         (
             1. + e * (rough * (0.06 * w(1.2, 0.) + 0.03 * w(2.1, 1.) + 0.015 * w(3.3, 2.)) + fine),
             1. + e * (0.10 * w(1.6, 3.) + 0.06 * w(0.9, 4.)),
@@ -224,7 +228,7 @@ pub fn part(
             let wave = 0.5 * (along * 7.3 + phase[side] + y * 5.).sin()
                 + 0.3 * (along * 13.1 + phase[side + 1] - y * 9.).sin()
                 + 0.2 * (along * 23. + phase[side + 2] + y * 17.).sin();
-            let lump = LUMP * wave * y.min(0.3) / 0.3 * (0.6 + 0.4 * ny);
+            let lump = LUMP * (1. + ROUGH_LUMP * shag) * wave * y.min(0.3) / 0.3 * (0.6 + 0.4 * ny);
             let yy = y * (1. + (h_mul * f_height * HULL_TOP - 1.) * ((y - 0.3) / 0.4).clamp(0., 1.));
             p.positions.push([
                 x,

@@ -599,6 +599,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   straw bushes were the tree set's grades (shrub_02 [0.4,0.34,0.17]); `bake/tree-set-t15.json` greens and darkens shrub,
   hedge, bramble and scrub grades. Open: long flailed rows still read as flat boxes (6198); the video's 4-5 m wall at 12826
   is loose bank shrubs here.
+- Hedge shape (2 Dec, v49 read as flat walls of fine blue-grey static, P01 397, P14 6598, P26 12777): rough faces
+  (`shag` > 0) get `hedgeleaf::billows` (a jittered grid of domes, 6 across 4 m, lit on top, dark gaps, the top 30 %
+  lighter than the foot, mean kept), rough thin spots 16 x 14 cells (pockets of 25 x 15 cm), `LANE` leaf [30,36,25] size
+  0.0095 (7 cm leaves: 4.7 cm read as static at 10 m), `TWIG` [32,35,26] 0.008; the box's top billows (|sin| of 1.3, 2.3,
+  3.7 m) and its lumps 2.5x deeper at `shag` 1. Clipped hedges unchanged (all of it scales by `shag`). Open: the face is
+  stretched with the instance (sections are 1.6 m, lane rows up to 3.8 m), streaks on tall rows.
 - Hedge shape: a field section's top is `Shape` swells (1.2-3.3 m, x1.6 at shag 1) plus short steps (0.3-1.7 m, `PER_METRE` 4), `FIELD_RAGGED` 0.2; the "pyramids" at 6250 were the long swells (flat `Shape` = a flat box). Trimmed looks come from `buildings::Set::dwellings` (houses of 50 m2+, not sheds or barns) within `NEAT_REACH`; trimmed stubs of 2 shrubs or fewer are dropped (`NEAT_STUB_MIN`: boxes in pastures).
 - Renderer facts found on hedges: a mesh's x and z span half the section length either way; the shader turns a back face's normal,
   so thin triangles need straight-up normals; v reads down the picture from row 0; the writer draws every placement's card quad,
