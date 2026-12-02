@@ -363,62 +363,77 @@ fn volume_slice(d: f32) -> f32 {
     return clamp(log(max(d, VOLUME_NEAR) / VOLUME_NEAR) / span, 0.0, 1.0);
 }
 
-// The volume's in-scattering and transmittance to `world` (linear): the light pass's lit froxels marched from the
-// eye in 8 steps.
-fn volume_march(world: vec3<f32>) -> vec4<f32> {
+// The lit map's depth coordinate of the slice coordinate `s`: the air's half or the volume's own (`volume_half` in
+// `volume.wgsl`).
+fn volume_half(s: f32, own: bool) -> f32 {
+    let c = clamp(s * f32(VOLUME_SLICES), 0.5, f32(VOLUME_SLICES) - 0.5) / f32(VOLUME_SLICES);
+    return 0.5 * (c + select(0.0, 1.0, own));
+}
+
+// A march's result (`Fog` in `post.wgsl`): the air's in-scattering in display units, the dust's and the lamps'
+// linear in-scattering, and the transmittance.
+struct VolumeFog {
+    air: vec3<f32>,
+    own: vec3<f32>,
+    transmittance: f32,
+}
+
+// One march step of `ds` metres through the froxels at `uv` and slice coordinate `s`, onto `fog`.
+fn volume_step(fog: VolumeFog, uv: vec2<f32>, s: f32, ds: f32) -> VolumeFog {
+    let tap = textureSampleLevel(volume_lit, volume_sampler, vec3<f32>(uv, volume_half(s, false)), 0.0);
+    let own = textureSampleLevel(volume_lit, volume_sampler, vec3<f32>(uv, volume_half(s, true)), 0.0).rgb;
+    let segment = exp(-tap.a * ds);
+    let gain = select((1.0 - segment) / max(tap.a, 1e-4), ds, tap.a < 1e-4);
+    return VolumeFog(
+        fog.air + fog.transmittance * tap.rgb * gain, fog.own + fog.transmittance * own * gain,
+        fog.transmittance * segment);
+}
+
+// The volume's in-scattering and transmittance to `world`: the light pass's lit froxels marched from the eye in 8
+// steps.
+fn volume_march(world: vec3<f32>) -> VolumeFog {
     let to = world - effects.eye.xyz;
     let dist = length(to);
     let dir = to / max(dist, 1e-3);
-    var scatter = vec3<f32>(0.0);
-    var transmittance = 1.0;
+    var fog = VolumeFog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
     for (var k = 0; k < 8; k++) {
         let at = effects.eye.xyz + dir * (dist * (f32(k) + 0.5) / 8.0);
         let clip = effects.view_projection * vec4<f32>(at, 1.0);
         let ndc = clip.xy / max(clip.w, 1e-6);
         let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-        let tap = textureSampleLevel(volume_lit, volume_sampler, vec3<f32>(uv, volume_slice(length(at - effects.eye.xyz))), 0.0);
-        let ds = dist / 8.0;
-        let segment = exp(-tap.a * ds);
-        let gain = select((1.0 - segment) / max(tap.a, 1e-4), ds, tap.a < 1e-4);
-        scatter += transmittance * tap.rgb * gain;
-        transmittance *= segment;
+        fog = volume_step(fog, uv, volume_slice(length(at - effects.eye.xyz)), dist / 8.0);
     }
-    return vec4<f32>(scatter, transmittance);
+    return fog;
 }
 
 // The volume's in-scattering and transmittance to whatever the frame shows at `clip` (the post pass's share
 // there): the lit froxels marched to the background's depth, like the composite's march (`volume_march` in
 // `post.wgsl`), or nothing over sky, where the composite applies none either.
-fn volume_share(clip: vec4<f32>) -> vec4<f32> {
+fn volume_share(clip: vec4<f32>) -> VolumeFog {
     // `clip` is the fragment's framebuffer position (`scene_distance`'s convention).
     let depth = textureLoad(effects_depth, clamp(vec2<i32>(clip.xy), vec2<i32>(0), vec2<i32>(textureDimensions(effects_depth)) - 1), 0);
+    var fog = VolumeFog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
     if (depth <= 0.0) {
-        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        return fog;
     }
     let uv = clip.xy * effects.screen.zw;
     let w = effects.inverse_view_projection * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     let dist = min(distance(w.xyz / w.w, effects.eye.xyz), VOLUME_FAR);
-    var scatter = vec3<f32>(0.0);
-    var transmittance = 1.0;
     for (var k = 0; k < 8; k++) {
-        let d = dist * (f32(k) + 0.5) / 8.0;
-        let tap = textureSampleLevel(volume_lit, volume_sampler, vec3<f32>(uv, volume_slice(d)), 0.0);
-        let ds = dist / 8.0;
-        let segment = exp(-tap.a * ds);
-        let gain = select((1.0 - segment) / max(tap.a, 1e-4), ds, tap.a < 1e-4);
-        scatter += transmittance * tap.rgb * gain;
-        transmittance *= segment;
+        fog = volume_step(fog, uv, volume_slice(dist * (f32(k) + 0.5) / 8.0), dist / 8.0);
     }
-    return vec4<f32>(scatter, transmittance);
+    return fog;
 }
 
-// `rgb` at `world` through the volume, pre-compensated for the post pass: the composite applies the background's
-// share over this pixel (`lit * T + S`), so the shader divides it back out for the particle's own share, which the
-// composite then restores exactly (the blend is linear, so the background's part fogs correctly too). `clip` is the
-// fragment's clip position, for the composite's share at its pixel.
+// `rgb` (display) at `world` through the volume, pre-compensated for the post pass: the composite applies the
+// background's share over this pixel (`fs_pre_fog`: the air mixed over the display colour, the dust and the lamps
+// added in linear), so the shader takes it back out for the particle's own share, which the composite then
+// restores (exactly for an opaque particle; the blend of a thin one is linear while the air's mix is not, close
+// enough for the thin ones). `clip` is the fragment's clip position, for the composite's share at its pixel.
 fn volume_lit_rgb(world: vec3<f32>, clip: vec4<f32>, rgb: vec3<f32>) -> vec3<f32> {
     let marched = volume_march(world);
     let fog = volume_share(clip);
-    let want = rgb * marched.a + marched.rgb;
-    return (want - fog.rgb) / max(fog.a, 0.02);
+    let want = linear(rgb * marched.transmittance + marched.air) + marched.own;
+    let shown = pow(max(want - fog.own, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    return (shown - fog.air) / max(fog.transmittance, 0.02);
 }

@@ -62,6 +62,8 @@ pub(crate) struct Volume {
     cloud_map: wgpu::TextureView,
     /// The sky's shown table the light pass samples per froxel (`haze_table` in `volume.wgsl`).
     sky: wgpu::TextureView,
+    /// The sky's aerial table: the clear air's haze colour by distance (`haze_aerial` in `volume.wgsl`).
+    aerial: wgpu::TextureView,
     tiles: wgpu::Buffer,
     blobs: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -87,6 +89,7 @@ impl Volume {
         sun_map: &wgpu::TextureView,
         cloud_map: &wgpu::TextureView,
         sky: &wgpu::TextureView,
+        aerial: &wgpu::TextureView,
     ) -> Volume {
         let uniform = crate::gpu_util::uniform_buffer(device, "volumetrics", size_of::<Uniform>());
         let tiles = device.create_buffer(&wgpu::BufferDescriptor {
@@ -123,6 +126,7 @@ impl Volume {
             sun_map: sun_map.clone(),
             cloud_map: cloud_map.clone(),
             sky: sky.clone(),
+            aerial: aerial.clone(),
             tiles,
             blobs,
             uniform,
@@ -138,8 +142,10 @@ impl Volume {
         }
     }
 
-    /// The latest lit froxels (rgb in-scattering, a extinction) for the composite's and the effects' bind groups:
-    /// they march them front-to-back each to its own pixel's depth.
+    /// The latest lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
+    /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering in the analytic
+    /// fog's display units, a the extinction), the next the dust's and the lamps' linear in-scattering
+    /// (`volume_half` in `volume.wgsl`).
     pub(crate) fn lit(&self) -> &wgpu::TextureView {
         &self.lit[self.read]
     }
@@ -169,7 +175,7 @@ impl Volume {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d { width: nx, height: ny, depth_or_array_layers: SLICES },
+                    size: wgpu::Extent3d { width: nx, height: ny, depth_or_array_layers: 2 * SLICES },
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D3,
@@ -196,6 +202,7 @@ impl Volume {
                 &self.sun_map,
                 &self.sun_sampler,
                 &self.sky,
+                &self.aerial,
             )
         };
         self.sets = Some([set(0), set(1)]);
@@ -294,6 +301,7 @@ fn bind_light(
     sun: &wgpu::TextureView,
     sun_sampler: &wgpu::Sampler,
     sky: &wgpu::TextureView,
+    aerial: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     use wgpu::BindingResource::{Sampler, TextureView};
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -310,6 +318,7 @@ fn bind_light(
             wgpu::BindGroupEntry { binding: 7, resource: TextureView(sun) },
             wgpu::BindGroupEntry { binding: 8, resource: Sampler(sun_sampler) },
             wgpu::BindGroupEntry { binding: 9, resource: TextureView(sky) },
+            wgpu::BindGroupEntry { binding: 10, resource: TextureView(aerial) },
         ],
     })
 }

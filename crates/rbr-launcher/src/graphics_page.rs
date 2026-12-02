@@ -28,6 +28,8 @@ pub struct Graphics {
     pub windscreen: bool,
     /// The motion blur (`blur`), which no preset changes: a taste, off unless asked for.
     pub motion_blur: bool,
+    /// The volumetric fog (`volumetrics`, experimental), which no preset changes: off unless asked for.
+    pub volumetrics: bool,
     pub wet_roads: WetRoads,
     pub detail: Detail,
     pub mirrors: bool,
@@ -159,6 +161,7 @@ impl Quality {
             grass: Grass::Light,
             windscreen: true,
             motion_blur: false,
+            volumetrics: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
             mirrors: true,
@@ -195,9 +198,9 @@ impl Quality {
         }
     }
 
-    /// Its choices over `kept`, whose motion blur stays.
+    /// Its choices over `kept`, whose motion blur and volumetric fog stay.
     pub const fn over(self, kept: Graphics) -> Graphics {
-        Graphics { motion_blur: kept.motion_blur, ..self.graphics() }
+        Graphics { motion_blur: kept.motion_blur, volumetrics: kept.volumetrics, ..self.graphics() }
     }
 
     /// The preset `graphics` are, if any.
@@ -736,6 +739,14 @@ impl Form {
                 "Needs the temporal anti-aliasing (render scale 100% (TAA)): without its \
                                        history there is nothing to gather",
             );
+
+            let tip = "Experimental: the mist, the dust and the lamps' beams as one lit volume of air, with the sun's \
+                       shafts through the trees, in place of the flat fog near the car. The presets leave it as it is";
+            let lit = g.lighting;
+            rows.disabled_if(!lit, |rows| {
+                rows.switch_row("Volumetric fog (experimental)", None, &mut g.volumetrics).on_hover_text(tip)
+            })
+            .on_disabled_hover_text("Needs the lighting");
         });
         ui.add_space(4.0);
         kit::hint(

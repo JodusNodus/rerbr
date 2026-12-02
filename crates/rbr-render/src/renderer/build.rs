@@ -613,6 +613,7 @@ impl Renderer {
                 &sun_view,
                 cloud_volume.shadow_map(),
                 &skylight.sky_view,
+                &skylight.aerial,
             )
         });
         if let Some(volume) = &mut volumetrics {

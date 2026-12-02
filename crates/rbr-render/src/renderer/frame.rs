@@ -879,7 +879,14 @@ impl Renderer {
                 let (m, s) = (c.matrices, crate::sun::SPLITS);
                 ([m[0], m[1], m[2], c.far], [s[0], s[1], s[2], crate::sun::FAR_REACH], 1.0)
             });
-        let (street_light, street) = self.street_lamps(eye, crate::effects::AIR_STREET);
+        // The lamps light the air where the beams' pass would draw them: only while the sun does not march
+        // (`air_sun`; at dusk with the sun up the analytic frame shows the sun's shafts, not the beams).
+        let sun_marches = self.skylight_on() && self.day_light().is_some() && strength > 0.0;
+        let (lamps, (street_light, street)) = if sun_marches {
+            ([super::LampUniform::default(); super::MAX_LAMPS], ([0.0; 4], [[0.0; 4]; 2 * super::MAX_STREET]))
+        } else {
+            (self.air_lamps(), self.street_lamps(eye, crate::effects::AIR_STREET))
+        };
         // Without the shadows the lamps light unshadowed, as the beams did.
         let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting).unwrap_or(Mat4::ZERO);
         crate::volumetrics::Params {
@@ -893,7 +900,7 @@ impl Renderer {
             matrices,
             shade,
             clouds: self.shadow_params.get(),
-            lamps: self.air_lamps(),
+            lamps,
             lamp_matrix: lamp,
             street_light,
             street,

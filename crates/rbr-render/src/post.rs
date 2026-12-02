@@ -32,12 +32,10 @@ pub(crate) struct Post {
     composite: wgpu::RenderPipeline,
     /// Bins the scene's light (`cs_histogram`), then meters the bins into [`Post::exposure`] (`cs_meter`).
     meter: [wgpu::ComputePipeline; 2],
-    /// The fogged scene's pass (`fs_pre_fog`) and the composite without the march, with
-    /// [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics): the fog is marched into the scene before
-    /// the metering, the glare and the composite read it, as the analytic fog's frame without it.
+    /// The fogged scene's pass (`fs_pre_fog`), with [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics):
+    /// the fog is marched into the scene before the metering, the glare and the composite read it, as the analytic
+    /// fog's frame without it.
     pre_fog: Option<wgpu::RenderPipeline>,
-    /// The composite without `VOLUMETRICS` (the fogged scene's), with volumetrics.
-    composite_plain: Option<wgpu::RenderPipeline>,
     /// The exposure the composite applies, kept from frame to frame.
     exposure: wgpu::Buffer,
     /// `cs_histogram`'s bins, which `cs_meter` empties.
@@ -116,7 +114,7 @@ struct Meter {
     inverse: [[f32; 4]; 4],
     clouds: [f32; 4],
     to_sun: [f32; 4],
-    /// [`Sunlit::eye`]: the view's eye in stage space (only read with `VOLUMETRICS`, for the march to the frame's
+    /// [`Sunlit::eye`]: the view's eye in stage space (only read with the volume, for the march to the frame's
     /// depth).
     eye: [f32; 4],
 }
@@ -238,7 +236,7 @@ impl Post {
                         multisampled: false,
                     },
                 ),
-                // The froxel volume's lit froxels (`VOLUMETRICS`), marched to the frame's depth here.
+                // The froxel volume's lit froxels (with the volume), marched to the frame's depth here.
                 texture_entry(
                     7,
                     wgpu::BindingType::Texture {
@@ -292,27 +290,16 @@ impl Post {
         let hdr = f64::from(u8::from(format == crate::present::HDR_FORMAT));
         let constants = [
             ("SHAFTS", f64::from(u8::from(shafts))),
-            ("VOLUMETRICS", f64::from(u8::from(volume.is_some()))),
             ("DEBUG_VIEW", f64::from(debug_view)),
             ("HDR", hdr),
             ("GRADE", f64::from(u8::from(nodes.is_some()))),
         ];
         let composite = pipeline("fs_composite", &[&source_layout, &composite_layout], format.into(), &constants);
-        // With the volume the fog is marched into the scene first (`fs_pre_fog`), and the composite after it runs
-        // without the march, over the fogged scene as without it: the plain composite and the march's pass.
-        let plain_constants = [
-            ("SHAFTS", 0.0),
-            ("VOLUMETRICS", 0.0),
-            ("DEBUG_VIEW", f64::from(debug_view)),
-            ("HDR", hdr),
-            ("GRADE", f64::from(u8::from(nodes.is_some()))),
-        ];
+        // With the volume the fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the
+        // fogged scene as without it.
         let pre_fog = volume
             .is_some()
             .then(|| pipeline("fs_pre_fog", &[&source_layout, &composite_layout], SCENE_FORMAT.into(), &[]));
-        let composite_plain = volume
-            .is_some()
-            .then(|| pipeline("fs_composite", &[&source_layout, &composite_layout], format.into(), &plain_constants));
         let meter = ["cs_histogram", "cs_meter"].map(|entry| gpu_util::compute_pipeline(device, entry, &shader, entry));
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
@@ -360,7 +347,6 @@ impl Post {
             up,
             composite,
             pre_fog,
-            composite_plain,
             meter,
             exposure,
             histogram,
@@ -449,10 +435,8 @@ impl Post {
         queue.write_buffer(&self.meter_settings, 0, bytemuck::bytes_of(&settings));
         let t = &self.targets;
         // With the volume the fog is marched into the scene before anything reads it: the metering, the glare
-        // chain and the composite all see the fogged frame, as without it (the composite after it is the plain one).
-        let composite = if let (Some(pre), Some((fogged, fogged_view)), Some(plain)) =
-            (&self.pre_fog, &self.targets.prefog, &self.composite_plain)
-        {
+        // chain and the composite all see the fogged frame, as without it.
+        if let (Some(pre), Some((fogged, fogged_view))) = (&self.pre_fog, &self.targets.prefog) {
             gpu_util::full_screen_pass(encoder, "post", fogged_view, CLEAR, pre, &[&t.sources[0], &t.composite]);
             encoder.copy_texture_to_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -469,10 +453,8 @@ impl Post {
                 },
                 fogged.size(),
             );
-            plain
-        } else {
-            &self.composite
-        };
+        }
+        let composite = &self.composite;
         {
             let mut pass =
                 encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("meter"), ..Default::default() });
