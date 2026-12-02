@@ -69,7 +69,7 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   an open caution triangle, a speed-ticked flat, an arch bridge and a dashed straight. Same box/tint/alpha and left
   mirroring as the sprites, with a dark outline under each stroke. The redraw widened the strokes and arrowheads,
   opened out the hairpin and simplified the small glyphs after reviewing retail/old/new at 72-point HUD size and 3x
-  (`/tmp/pace-icons/sheet-compare.png`, 2026-12-02). The sprite path still wins by default; `viewer
+  (2026-12-02); a second pass drew the corners as a stem into a fixed-length circular arc (radius = length / turn, so 20/45/70/95/125/175 degrees read apart), centred each arrow in the box, made the caution mark and the ford waves bolder, ended the twisty in a straight run for its head, and joined the triangle and bridge as single outlines. The sprite path still wins by default; `viewer
   --own-pace-icons` is the development A/B, and an install stage-621 chase shot without it is byte-identical to
   main (RMSE 0). Contact sheet: `cargo run -p rbr-render --example pace_sheet` (`--sprites`, `--scale N`, `--out FILE`).
 - The game's 3D notes (`AID_MARKER`) are not drawn (dropped 2026-10-27).
