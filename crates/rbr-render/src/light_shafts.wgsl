@@ -226,8 +226,8 @@ fn fs_blur(v: Out) -> @location(0) vec4<f32> {
 // scattered toward the eye by a Henyey-Greenstein lobe of asymmetry `march_dir.x` (`beam_phase` in `light_shafts.rs`:
 // in fog brightest looking along the light's travel, so that a beam seen from behind its lamp shows most; in rain
 // brightest looking into the lamps, as drops scatter; a quarter of it, as the stage's light leaves out Lambert's 1 / pi
-// and the phase's 1 / (4 pi)), dimmed by the air on the way, at `BEAM_AIR` (the stage's `NIGHT_ALBEDO`; more veiled the
-// road from the bonnet on main beam in fog). The headlights' beams test the shadow map at each step (`lamp_shaft` in
+// and the phase's 1 / (4 pi)), dimmed by the air on the way, at `BEAM_AIR` (`lamps.wgsl`, the stage's `NIGHT_ALBEDO`;
+// more veiled the road from the bonnet on main beam in fog). The headlights' beams test the shadow map at each step (`lamp_shaft` in
 // `lamps.wgsl`), so things in front of the car cut shafts through them; the rear lamps stay unshadowed. Each lamp's
 // light is taken in `BEAM_STEPS` steps spread evenly in the angle the ray sweeps as seen from the lamp (equi-angular
 // sampling, Kulla and Fajardo 2012), so that the metres about the lamp, where its light peaks, get most of them: steps
@@ -238,7 +238,6 @@ fn fs_blur(v: Out) -> @location(0) vec4<f32> {
 const BEAM_REACH: f32 = 120.0;
 const BEAM_STEPS: i32 = 12;
 const REAR_STEPS: i32 = 4;
-const BEAM_AIR: f32 = 0.045;
 const BEAM_NEAR: f32 = 9.0;
 // The most the rear lamps' light in the air adds to a texel (a soft knee on their sum, after the air's scattering): a
 // brake lamp's 100 cd seen from a metre or two behind would otherwise fill the frame with saturated red.
@@ -287,7 +286,7 @@ fn fs_beams(v: Out) -> @location(0) vec4<f32> {
             }
             light += lamp_toward(lamp, p) * (d2 + 0.25) * phase * exp(-air * (sqrt(d2) + t)) * shadow;
         }
-        let lit = light * swept / (wide * f32(steps)) * air * BEAM_AIR * 0.25;
+        let lit = light * swept / (wide * f32(steps)) * air * BEAM_AIR;
         if (beam_lamp) {
             sum += lit;
         } else {
