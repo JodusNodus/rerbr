@@ -470,43 +470,21 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 - `suspension_damage` (56 banks) is never set by the daemon; ours stays 0 (undamaged), which holds 306_maxi_B's
   one wheel bus-vol at -80 dB (inferred).
 
-## Synthesised engine (live, ours, phase 4a step 2)
+## Default engine banks (loop banks, ours)
 
-A firing-pulse harmonic stack (orders 1-8 of rpm/60*cyl/2, tilt 1.7 to 1.05 with the load, half-order lope,
-per-firing jitter, firing-rate combustion hash) through a resonant exhaust (rpm-following low-pass,
-displacement-placed formant), plus intake noise and, on turbo cars, a spool-lagged whistle and a blow-off burst on
-lifts; a 27 Hz sputter past the rev limit. Chosen over engine-sim's waveguide (needs pipe geometry the car files
-do not carry) and over granular `.eng` resynthesis (retail assets, and no recordings exist for the uncovered
-engines). Live since step 2 (`Mixer::set_synth`, `Player::use_synth`): the mixer renders it into the engine scratch
-in the 16-bit range instead of the granular voice, through the same engine filter, gain, reflections, position,
-cabin filter and group volumes; the models drop the retail turbo loop and blow-off while it plays (it carries them
-inside). Inputs per step: the slew's rpm times the Doppler factor, `EngineNoise`'s load (throttle/100) and boost
-(SND1 `p[3]`); no physics writes, no new physics reads. Bank cars never use it (a bank mutes and replaces more).
-
-- When it plays: a car without an FMOD bank and no retail `audio.dat` always (disc-less engine sound; `without_audio_dat`
-  holds the embedded sounds); with the install present only when opted in (viewer and `rbr-sound` `--engine-synth`,
-  the launcher's Graphics & sound switch, default off, passed like the other sound options).
-- Per-car data (no retail assets): `EngineParams::for_pack`/`for_rsf`/`for_pack_model` read the pack's `common.lsp`
-  and first-found surface's `r_<surface>.lsp` through the game's readers (`Pack::read`, the `lsp` parser): cylinders
-  from `rbr_engine::class::classify` (a pure function of the car's metadata; `rbr-sound` depends on `rbr-engine` for
-  it alone), `IdleRPM_NGP`, `RPMLimit`, the `EngineType_NGP` turbo bit, `CylinderVolume_NGP`. The viewers build the
-  params and pass them into `rbr-sound`. Torque curve,
-  bore/stroke, pipes, muffler: not carried, guessed or unused.
-- Level (measured, `synth_engine` tests pin it): `CALIBRATION` 1.2 puts the op-point mean RMS (2000-6500 rpm at 0.2
-  and full load) at the in-car `LOUDNESS` target 0.255 (M3 0.2588, Fiesta 0.2643); the outside follows through the
-  shared path (no second trim). The load floor (0.12) and the idle curve (0.18 past a dead zone to full by a third
-  of the rev range) put the idle 13.7 dB under the mean against the M3 bank's 14.6 dB (the old trim left it 8.5 dB
-  loud); the whistle at 0.01 draws no narrow line (its 3.5-5.5 kHz peak 47 dB under the fundamental at full spool).
-  Bit-deterministic, no NaN, peaks clamped at 1 over 0-20000 rpm.
-- Step-1 pairs (same trace, chase, bank `--solo fmod` vs synth; WAVs+PNGs `/tmp/engine-synth/`, not kept): Fiesta
-  Rally2 (turbo 4-cyl), M3 E30 (NA 4-cyl), Fiesta Rally3 Evo (3-cyl on the shared 4-cyl Rally2 bank). The fundamental
-  and its harmonics land on the bank's; the valleys between harmonics run deeper (too clean).
-- Live check (same tanner drive, WAVs `/tmp/engine-synth-live/`, kept for the batch): the synth car against the
-  bank car in the full mix, -3.5/+2.5 dB by 5 s window while driving (different cars and traces, so not exact); the
-  synth's level-vs-rpm slope matches the retail `.eng`'s (both rise ~4 dB from 3000 to 4500 rpm, the bank stays flat).
-  A bank car renders byte-identical with and without this work. 36 us per 308-sample block (release, `cost` test),
-  the full mixer 5-7 ms per second of audio; no allocation per block (state kept in the mixer, one filter retune a
-  block). No ear check has happened yet. Blow-off and limiter barely occur in the traces, so both are uncompared.
+Steady-rpm loops rendered offline with DasEtwas/enginesound @ `e5fcca5` (MIT, `scripts/engine-banks/render.py`,
+configs `scripts/engine-banks/*.esc` derived from its examples: i4/i5 verbatim, boxer4 with unequal-length
+headers, i6/v6/v8 even-fire derivations) replace the rejected synthesis: the mixer plays the two loops bracketing
+the rpm pitched by rpm/loop_rpm with continuous phases, equal-power crossfaded (`Mixer::set_synth`,
+`Player::use_synth`, `--engine-synth`, same API as before). Six banks (i4, boxer4, i5, i6, v6, v8; 1000-9000 rpm
+every 500, 2.0 s seamless, 44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 2.08 MB), picked by cylinders plus a
+Subaru boxer flag from `rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). Off the throttle the same mix plays
+through a 3 kHz low-pass at 0.56 (-5 dB), blended by the throttle (the Fiesta Rally2 FMOD bank's off-throttle sits
+3-5 dB under its on-throttle at the same rpm; +4.5 dB on-to-off at 4000 in the tests); the turbo stays the retail
+voice's (the loops carry none: the one turbo source). `CALIBRATION` 1.93 puts the op-point mean RMS at the in-car
+`LOUDNESS` target 0.255 (measured 0.2554); the idle sits 3.2 dB under the mean (limited banks run hot: the Fiesta
+Rally2 bank's idle is ~0 dB under its mean on the same drive). Bank cars render byte-identical. The user judges by
+ear (`/tmp/default-engine-banks/` pairs).
 
 ## Open
 
