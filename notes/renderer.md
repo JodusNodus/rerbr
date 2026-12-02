@@ -417,10 +417,13 @@ author's stated sun (`Atmosphere::stated_sun`): a BTB scene's, an RSF section's 
 `SunDir` read from the install's `Maps/TrackSettings.ini` (`with_retail_sun`; the RBR source's content, its only key
 read, no embedded table). On the weak fit alone retail 21O (an overcast bake, r 0.31) put the sun behind the start's
 left tree line, the road in shade. Retail's per-stage quirks go (a stage's own `UseFog` under a clear row: 5 of 41
-`crisp_clear`, 14 of 38 `hazy_partcloud`, 7 of 39 `norain_lightcloud` retail rows). An RSF stage's own section is
-its content (as a BTB dome; decided 2026-12-02): its fog (`UseFog`, range, colour, backdrop range) and `Comment` time
-over the words (`Atmosphere::with_author`, `rsf::settings_section`), and its `SunDir` where the fit is weak; its
-light and cloud face are not read. `viewer --fog off|light|heavy` puts our
+`crisp_clear`, 14 of 38 `hazy_partcloud`, 7 of 39 `norain_lightcloud` retail rows). Authors own the place, the
+weather row how much weather (decided 2026-12-02, `Atmosphere::with_author`, `rsf::settings_section`): an RSF
+section's `Comment` time and its `SunDir` where the fit is weak are kept; under the row's fog, rain or snow its fog
+colour tints the lit fog (`fog_tint`) and its `FogEnd` (read as the height fog's share) is clamped into the weather's
+visibility band (`Look::band`: light fog 500-1000 m, thick fog 50-200, light rain 6.5-19 km, heavy rain 0.9-3.1 km,
+light snow 0.8-3 km, heavy snow 100-400 m, `nosnow` 4-10 km); a clear row ignores its `UseFog`; its backdrop range,
+light and cloud face are not read. Semetin 176M `lightfog_clear` (author 3.3 km) now 1 km. `viewer --fog off|light|heavy` puts our
 height fog over any section; `--clouds` and `--precipitation` put any sky over any row. Haze is the linear fog's
 range, at least 600 m without `UseFog` (retail 69's light fog, stages 71 and 45's rows at 25..215 m hid the stage in a
 white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled clouds and tone curve are ours.
