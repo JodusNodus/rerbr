@@ -223,8 +223,8 @@ pub fn rain_look(snow: bool) -> Look {
         }
     } else {
         Look {
-            sprite: sprites::DROP,
-            colors: [[0.55, 0.62, 0.72, 0.42], [0.55, 0.62, 0.72, 0.35], [0.55, 0.62, 0.72, 0.0]],
+            sprite: sprites::RAIN,
+            colors: [[0.55, 0.62, 0.72, 0.35], [0.55, 0.62, 0.72, 0.3], [0.55, 0.62, 0.72, 0.0]],
             color_at: 0.5,
             sizes: [[0.02, 0.02], [0.02, 0.02], [0.02, 0.02]],
             size_at: 0.5,
@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn the_rain_and_snow_looks_use_our_sprites() {
-        assert_eq!(rain_look(false).sprite, sprites::DROP);
+        assert_eq!(rain_look(false).sprite, sprites::RAIN);
         assert!(rain_look(false).additive, "streaks add");
         assert!(rain_look(false).trail > 0.0, "drawn along the fall");
         assert_eq!(rain_look(true).sprite, sprites::PUFF);
