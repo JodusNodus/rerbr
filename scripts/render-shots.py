@@ -89,10 +89,11 @@ def read_keys(path):
 
 
 def launcher_command(build, home, shot, size):
-    """The launcher's Start command for `shot`'s selection, in a temporary files folder."""
+    """The launcher's Start command for `shot`'s selection, in a temporary files folder. `btb` is its own: the
+    launcher prepares the BTB stage there, naming the temporary folder in its `btb.ini`."""
     tmp = Path(tempfile.mkdtemp(prefix='rerbr-shots-'))
     for entry in home.iterdir():
-        if entry.name != 'launcher-settings.ini':
+        if entry.name not in ('launcher-settings.ini', 'btb'):
             (tmp / entry.name).symlink_to(entry)
     keys = {k: v for k, v in read_keys(home / 'launcher-settings.ini').items() if k in KEEP}
     keys.update(SETTINGS, size=size, car=shot['car'], map=str(shot['stage']), **shot.get('settings', {}))
