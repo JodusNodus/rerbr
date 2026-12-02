@@ -184,6 +184,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `english`, `german`, `JanneLaahanen`). A pick keeps as much of the rest as the new choice has (`choices::closest`).
   The choices are scanned with the packs (load, import, remove: 0.47 s with Janne's 42 English installs, release
   build); switching re-reads only the chosen pack (`reselect_codriver`, 30 ms).
+  The built-in pack carries five styles in one install (default, Numeric-Swapped, Numeric-Descending, its Swapped and
+  Descriptive, [sound.md](sound.md)); a pack with several styles that differ shows the Corner numbers row
+  (`style_label`), and Calls, Said as and Grades show the style playing (the default's label there reads "Original RBR calls").
 - The stage notes are automatic (user decision 2026-11-16, `codriver_packs::pick_notes`): with a custom voice, over
   every owned pack and the RSF MyPacenotes, the set covering the most stages (ties: owned pack, then name), in it the
   highest `_<n>` version,
