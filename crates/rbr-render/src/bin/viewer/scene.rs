@@ -303,7 +303,7 @@ fn load_scene<'scope, 'env>(
             progress(Step::Characters);
             let mut characters = load_characters(data, name, &mut stage, args);
             // Before the car: the playback keeps the car's mesh indices.
-            let fences = if args.fences { fences::load(data, &mut stage) } else { None };
+            let fences = if args.fences { fences::load(data, &mut stage, args.own_fences) } else { None };
             let (mut playback, mut live, mut mounts, mut crew, mut car_bounds, mut ghost, mut dials) =
                 (None, None, None, None, None, None, None);
             let mut needles = None;

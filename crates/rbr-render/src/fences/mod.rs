@@ -61,7 +61,8 @@ pub struct Loaded {
 
 /// Reads the stage's `.fnc` and its textures, and adds a mesh per line, at rest, to `stage` (before the car, whose
 /// mesh indices the playback keeps). `None`, reported on stderr, when the stage has no fences.
-pub fn load(data: &Data, stage: &mut Stage) -> Option<Loaded> {
+/// When `own` is true, our procedural textures are used even when fence.dat has the real ones.
+pub fn load(data: &Data, stage: &mut Stage, own: bool) -> Option<Loaded> {
     let path = rbr_formats::stage_files::file_in(&data.install().join("Maps"), &stage.name, "fnc");
     let file =
         match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| fnc::parse(&b).map_err(|e| e.to_string())) {
@@ -74,7 +75,7 @@ pub fn load(data: &Data, stage: &mut Stage) -> Option<Loaded> {
     if file.groups.is_empty() {
         return None;
     }
-    let textures = textures(data, &file.textures);
+    let textures = textures(data, &file.textures, own);
     let fences = Fences::new(&file);
     let meshes: Vec<Mesh> = fences.lines.iter().map(mesh).collect();
     eprintln!(
@@ -94,8 +95,8 @@ pub fn load(data: &Data, stage: &mut Stage) -> Option<Loaded> {
 
 /// The `.fnc`'s texture names (fixed width, NUL padded) from `Textures/fence.dat`; a missing one takes our
 /// procedural stand-in ([`stand_in`]), so a fence is never physical but invisible. Textures the archive holds
-/// read as before, so draws with the install are unchanged.
-fn textures(data: &Data, names: &[Vec<u8>]) -> Vec<StageTexture> {
+/// read as before, so draws with the install are unchanged unless `own` is set.
+fn textures(data: &Data, names: &[Vec<u8>], own: bool) -> Vec<StageTexture> {
     let path = data.resolve("Textures\\fence.dat");
     let bytes = path.as_deref().and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
     let entries = dat::parse(&bytes).unwrap_or_default();
@@ -104,17 +105,25 @@ fn textures(data: &Data, names: &[Vec<u8>]) -> Vec<StageTexture> {
         .map(|name| {
             let name = String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or(&[])).into_owned();
             let file = format!("{name}.dds");
-            let image = entries
-                .iter()
-                .find(|e| !e.is_dir && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file)))
-                .and_then(|e| dat::file_data(&bytes, e))
-                .filter(|b| rbr_formats::dds::parse(b).is_ok())
-                .map(|b| Image::Dds(b.to_vec()));
+            let image = if own {
+                None
+            } else {
+                entries
+                    .iter()
+                    .find(|e| {
+                        !e.is_dir && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file))
+                    })
+                    .and_then(|e| dat::file_data(&bytes, e))
+                    .filter(|b| rbr_formats::dds::parse(b).is_ok())
+                    .map(|b| Image::Dds(b.to_vec()))
+            };
             let image = match image {
                 Some(image) => Some(image),
                 None => {
-                    let at = path.as_deref().map(|p| p.display().to_string()).unwrap_or("missing".to_owned());
-                    eprintln!("fences: no texture {file} in {at}; stand-in");
+                    if !own {
+                        let at = path.as_deref().map(|p| p.display().to_string()).unwrap_or("missing".to_owned());
+                        eprintln!("fences: no texture {file} in {at}; stand-in");
+                    }
                     Some(stand_in(&name))
                 }
             };
@@ -123,44 +132,264 @@ fn textures(data: &Data, names: &[Vec<u8>]) -> Vec<StageTexture> {
         .collect()
 }
 
-/// A procedural stand-in for a missing fence texture (ours, drawn in code, never a game file): the span's tape
-/// in red and white bands, a post's wood with a red top. Posts are the `stolpe`/`pole`/`post` names, like the
-/// retail `Mb_fencestolpe` and `fence_pole_*`; everything else is the span's cloth, like `Mb_fence_tile`.
-fn stand_in(name: &str) -> Image {
-    const TILE_RED: [u8; 4] = [198, 34, 32, 255];
-    const TILE_WHITE: [u8; 4] = [233, 233, 233, 255];
-    const POST_TOP: [u8; 3] = [124, 112, 98];
-    const POST_FOOT: [u8; 3] = [86, 78, 68];
-    const POST_BAND: [u8; 3] = [198, 34, 32];
+/// A procedural stand-in for a missing fence texture (ours, drawn in code, never a game file).
+///
+/// Matches the retail textures' look: per-country tape colours and patterns, wooden posts with grain and a
+/// coloured band, safety nets with alpha cut-outs, barbed wire strands. All seeded, deterministic, no
+/// dependencies beyond the standard library.
+pub fn stand_in(name: &str) -> Image {
     let lower = name.to_ascii_lowercase();
     let bytes = if ["stolpe", "pole", "post", "pillar", "stake"].iter().any(|k| lower.contains(k)) {
-        // A wooden post, darker toward the ground, with a red band at its top.
-        let (width, height) = (16, 64);
-        let mut pixels = Vec::with_capacity(width * height * 4);
-        for y in 0..height {
-            let t = y as f32 / (height - 1) as f32;
-            let rgb = std::array::from_fn(|k| {
-                (POST_TOP[k] as f32 + (POST_FOOT[k] as f32 - POST_TOP[k] as f32) * t).round() as u8
-            });
-            let rgb = if y < 8 { POST_BAND } else { rgb };
-            for _ in 0..width {
-                pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
-            }
+        if lower.starts_with("fence_pole_") {
+            pole_8x8(&lower)
+        } else {
+            post_16x64(&lower)
         }
-        rbr_formats::dds::rgba8_file(width as u32, height as u32, &pixels)
+    } else if lower.contains("barbed") {
+        barbed_wire_32x8()
+    } else if lower == "fence_tile01" || lower == "fence_tile05" {
+        net_32x16(&lower)
+    } else if lower.starts_with("signs_road") {
+        // Road-sign atlas: not a fence texture, but referenced by some stages. Flat grey placeholder.
+        solid_16x16([160, 160, 160])
     } else {
-        // Barrier tape: red bands about a white middle, one repeat across the span's columns.
-        let (width, height) = (32, 16);
-        let mut pixels = Vec::with_capacity(width * height * 4);
-        for _ in 0..height {
-            for x in 0..width {
-                let band = if !(11..21).contains(&x) { TILE_RED } else { TILE_WHITE };
-                pixels.extend_from_slice(&band);
-            }
-        }
-        rbr_formats::dds::rgba8_file(width as u32, height as u32, &pixels)
+        tape_32x16(&lower)
     };
     Image::Dds(rbr_formats::dds::with_mips(&bytes).unwrap_or(bytes))
+}
+
+/// Seeded pseudo-random in [0, 1), deterministic across platforms.
+fn noise(seed: u32) -> f32 {
+    let x = seed.wrapping_mul(0x2725_1f3d).wrapping_add(0x6c62_2725);
+    let x = x ^ (x >> 15);
+    (x & 0x00ff_ffff) as f32 / 0x0100_0000 as f32
+}
+
+/// Fabric weave: two interleaved sine waves at different frequencies, plus fine grain.
+fn weave(x: u32, y: u32, seed: u32) -> f32 {
+    let fx = x as f32;
+    let fy = y as f32;
+    let w1 = (fx * 0.8 + seed as f32).sin() * 0.03;
+    let w2 = (fy * 1.1 + seed as f32 * 0.7).sin() * 0.025;
+    let grain = noise(seed.wrapping_add(x * 31 + y * 17)) * 0.04 - 0.02;
+    w1 + w2 + grain
+}
+
+/// Slight darkening at edges (wear and dirt), stronger at the bottom.
+fn wear(y: u32, height: u32) -> f32 {
+    let t = y as f32 / height.max(1) as f32;
+    let edge = if y == 0 || y + 1 == height { 0.06 } else { 0.0 };
+    let dirt = t * t * 0.03;
+    edge + dirt
+}
+
+/// Tape with semi-transparent top/bottom rows (alpha 153, as retail).
+fn tape_alpha(y: u32, height: u32) -> u8 {
+    if y == 0 || y + 1 == height {
+        153
+    } else {
+        255
+    }
+}
+
+/// Mix a base colour by a brightness factor, clamped to u8.
+fn shade(base: [u8; 3], factor: f32) -> [u8; 3] {
+    base.map(|c| (c as f32 * (1.0 + factor)).clamp(0.0, 255.0).round() as u8)
+}
+
+/// How a tape's second colour lies over its first, measured on the retail tiles: the band is `width` texels from
+/// `start` along `u = x + slope * y` (period 32), so a vertical band has slope 0 and a diagonal one slope 0.5 to 1.25.
+struct Tape {
+    a: [u8; 3],
+    b: [u8; 3],
+    slope: f32,
+    start: f32,
+    width: f32,
+}
+
+/// Share of `b` at a texel, with a texel-wide soft edge.
+fn coverage(tape: &Tape, x: u32, y: u32) -> f32 {
+    let u = x as f32 + tape.slope * y as f32;
+    let d = (u - tape.start + 0.5).rem_euclid(32.0) - 0.5;
+    ((d + 0.5).clamp(0.0, 1.0) * (tape.width - d + 0.5).clamp(0.0, 1.0)).max(0.0)
+}
+
+/// 32x16 tape (16x16 for the plain colours) with each country's colours and pattern: vertical bands for
+/// Mb/Au/Ho/Us, diagonals for Ar/Br/Rs and `fence_tile02`.
+fn tape_32x16(name: &str) -> Vec<u8> {
+    const YELLOW: [u8; 3] = [255, 245, 8];
+    const RED: [u8; 3] = [226, 56, 28];
+    const WHITE: [u8; 3] = [242, 240, 242];
+    let band = |a, b, start, width| Tape { a, b, slope: 0.0, start, width };
+    let diag = |a, b, slope, start, width| Tape { a, b, slope, start, width };
+    let solid = |c| Tape { a: c, b: c, slope: 0.0, start: 0.0, width: 0.0 };
+    let (tape, plain) = match name {
+        n if n.starts_with("ar_") => (diag(YELLOW, RED, 1.0, 16.0, 16.0), false),
+        n if n.starts_with("au_") => (band(YELLOW, [28, 176, 30], 8.0, 16.0), false),
+        n if n.starts_with("br_") => (diag(WHITE, [60, 160, 62], 1.25, 20.0, 11.0), false),
+        n if n.starts_with("ho_") => (band(YELLOW, [255, 214, 8], 8.0, 16.0), false),
+        n if n.starts_with("rs_") => (diag([230, 230, 230], RED, 0.5, 9.0, 21.0), false),
+        n if n.starts_with("us_") => (band(YELLOW, [58, 58, 60], 8.0, 16.0), false),
+        "fence_tile02" => (diag(WHITE, RED, 1.0, 15.0, 16.0), false),
+        "fence_tile03" => (solid([68, 118, 222]), true),
+        "fence_tile04" => (solid([255, 187, 18]), true),
+        "fence_tile06" => (solid([255, 121, 27]), true),
+        // Mb and anything new: red with a white middle.
+        _ => (band(RED, WHITE, 12.0, 9.0), false),
+    };
+    let (width, height) = if plain { (16u32, 16u32) } else { (32u32, 16u32) };
+    let seed = name.bytes().fold(0u32, |s, b| s.wrapping_mul(31).wrapping_add(b as u32));
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        let alpha = tape_alpha(y, height);
+        let w = wear(y, height);
+        for x in 0..width {
+            let t = coverage(&tape, x, y);
+            let base = std::array::from_fn(|k| (tape.a[k] as f32 + (tape.b[k] as f32 - tape.a[k] as f32) * t) as u8);
+            let rgb = shade(base, weave(x, y, seed) - w);
+            pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
+        }
+    }
+    rbr_formats::dds::rgba8_file(width, height, &pixels)
+}
+
+/// 32x16 safety net, as the retail tile: a frame two texels thick at top and bottom and one at the sides, with
+/// chamfered corners and a half-transparent fringe, round a clear middle (the mesh the span's repeats make).
+fn net_32x16(name: &str) -> Vec<u8> {
+    let (frame, border) = if name == "fence_tile01" {
+        ([231, 101, 41], [189, 73, 8]) // Orange frame, darker border
+    } else {
+        ([82, 117, 222], [66, 56, 189]) // Blue frame, darker border
+    };
+    let (width, height) = (32u32, 16u32);
+    let seed = name.bytes().fold(0u32, |s, b| s.wrapping_mul(31).wrapping_add(b as u32));
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let (dx, dy) = (x.min(width - 1 - x), y.min(height - 1 - y));
+            let solid = dx == 0 || dy < 2 || (dy == 2 && dx < 3) || (dy == 3 && dx < 2);
+            let alpha = if solid {
+                255
+            } else if dx < 3 || dy < 4 {
+                119
+            } else {
+                0
+            };
+            let rgb = shade(if dx == 0 || dy == 0 { border } else { frame }, weave(x, y, seed) * 0.6);
+            pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
+        }
+    }
+    rbr_formats::dds::rgba8_file(width, height, &pixels)
+}
+
+/// 32x8 barbed wire, as the retail tile: one thick rusty strand (two opaque rows, a fringe either side) with a
+/// two-texel barb on each side at x = 7 and 23.
+fn barbed_wire_32x8() -> Vec<u8> {
+    let (width, height) = (32u32, 8u32);
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let barb = matches!(y, 1 | 6) && matches!(x % 16, 7 | 8);
+            let alpha = match y {
+                3 | 4 => 255,
+                2 | 5 => 119,
+                _ if barb => 255,
+                _ => 0,
+            };
+            let base = if y < 4 { [90, 69, 41] } else { [57, 56, 49] };
+            let rgb = shade(base, noise(x * 7 + y * 13) * 0.16 - 0.08);
+            pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
+        }
+    }
+    rbr_formats::dds::rgba8_file(width, height, &pixels)
+}
+
+/// 16x64 wooden post with grain and a coloured band at top.
+fn post_16x64(name: &str) -> Vec<u8> {
+    const RUST: [u8; 3] = [150, 98, 48];
+    let (width, height) = (16u32, 64u32);
+    // Band colour and band position per country.
+    let (band_color, band_start, band_end, wood_top, wood_bottom) = if name.starts_with("ar_") {
+        // Arctic: grey wood, yellow band, white below.
+        ([247, 215, 24], 8, 16, [140, 138, 132], [255, 251, 255])
+    } else if name.starts_with("au_") {
+        ([255, 247, 0], 8, 12, [140, 138, 132], [104, 101, 79])
+    } else if name.starts_with("br_") {
+        ([239, 239, 231], 8, 12, [156, 142, 115], [123, 109, 66])
+    } else if name.starts_with("ho_") {
+        // Finland: red post, yellow band, white below.
+        ([255, 243, 0], 8, 12, [225, 50, 51], [205, 209, 189])
+    } else if name.starts_with("mb_") {
+        ([239, 52, 49], 8, 12, [160, 148, 122], [130, 115, 78])
+    } else if name.starts_with("rs_") {
+        ([231, 231, 231], 8, 12, [156, 142, 115], [123, 109, 66])
+    } else if name.starts_with("us_") {
+        ([255, 247, 0], 8, 12, [156, 142, 115], [123, 109, 66])
+    } else {
+        // Default / barbed_wire: dark wood, no bright band.
+        ([109, 94, 63], 8, 12, [115, 97, 66], [74, 60, 33])
+    };
+    let seed = name.bytes().fold(0u32, |s, b| s.wrapping_mul(31).wrapping_add(b as u32));
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        let t = y as f32 / (height - 1) as f32;
+        let wood = std::array::from_fn(|k| {
+            (wood_top[k] as f32 + (wood_bottom[k] as f32 - wood_top[k] as f32) * t).round() as u8
+        });
+        let in_band = y >= band_start && y < band_end;
+        for x in 0..width {
+            // Wood grain: vertical streaks + fine noise.
+            let grain = (x as f32 * 0.9 + seed as f32 * 0.3).sin() * 0.04
+                + noise(seed.wrapping_add(x * 41 + y * 23)) * 0.06
+                - 0.03;
+            // Each plank column has its own tone, and rust streaks run down the lower half in some of them.
+            let column = noise(seed.wrapping_add(x * 977)) - 0.5;
+            let rust = if t > 0.45 && !in_band { (t - 0.45) * (column + 0.5) * 0.5 } else { 0.0 };
+            let base = if in_band { band_color } else { wood };
+            let base =
+                std::array::from_fn(|k| (base[k] as f32 + (RUST[k] as f32 - base[k] as f32) * rust).round() as u8);
+            let rgb = shade(base, if in_band { grain } else { grain + column * 0.12 });
+            pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+        }
+    }
+    rbr_formats::dds::rgba8_file(width, height, &pixels)
+}
+
+/// 8x8 solid-colour pole.
+fn pole_8x8(name: &str) -> Vec<u8> {
+    let color = if name.contains("red") {
+        [200, 30, 30]
+    } else if name.contains("blue") {
+        [60, 60, 180]
+    } else if name.contains("black") {
+        [30, 30, 30]
+    } else {
+        // Grey (default).
+        [140, 140, 140]
+    };
+    let seed = name.bytes().fold(0u32, |s, b| s.wrapping_mul(31).wrapping_add(b as u32));
+    let (width, height) = (8u32, 8u32);
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let wv = weave(x, y, seed);
+            let rgb = shade(color, wv);
+            pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+        }
+    }
+    rbr_formats::dds::rgba8_file(width, height, &pixels)
+}
+
+/// 16x16 solid colour (fallback for unknown names).
+fn solid_16x16(color: [u8; 3]) -> Vec<u8> {
+    let (width, height) = (16u32, 16u32);
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for _ in 0..height {
+        for _ in 0..width {
+            pixels.extend_from_slice(&[color[0], color[1], color[2], 255]);
+        }
+    }
+    rbr_formats::dds::rgba8_file(width, height, &pixels)
 }
 
 /// A stage's fences as the viewer draws them.
@@ -510,28 +739,39 @@ mod tests {
 
     #[test]
     fn stand_ins_read_as_textures() {
-        // The map-41 names take the span's tape and the post's wood; unknown names the tape.
-        for (name, size, bands) in [
-            ("Mb_fence_tile", (32, 16), true),
-            ("Mb_fencestolpe", (16, 64), false),
-            ("fence_pole_red", (16, 64), false),
-            ("barbed_wire_tile", (32, 16), true),
-            ("something_new", (32, 16), true),
+        // Each kind produces a valid DDS with the right dimensions.
+        for (name, size) in [
+            ("Mb_fence_tile", (32, 16)),
+            ("Mb_fencestolpe", (16, 64)),
+            ("fence_pole_red", (8, 8)),
+            ("barbed_wire_tile", (32, 8)),
+            ("fence_tile01", (32, 16)),
+            ("fence_tile03", (16, 16)),
+            ("something_new", (32, 16)),
         ] {
             let Image::Dds(bytes) = stand_in(name) else { panic!("{name}: no image") };
             let dds = rbr_formats::dds::parse(&bytes).expect("reads");
             assert_eq!((dds.width, dds.height), size, "{name}");
-            let top = &dds.levels()[0].data;
-            // Opaque throughout, so the alpha-tested spans draw whole.
-            assert!(top.chunks_exact(4).all(|p| p[3] == 255), "{name}");
-            let red = top.chunks_exact(4).filter(|p| p[0] > 150 && p[1] < 80).count();
-            let white = top.chunks_exact(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count();
-            assert!(red > 0, "{name}: no red");
-            if bands {
-                assert!(white > 0, "{name}: no white band");
-            } else {
-                assert_eq!(white, 0, "{name}: a post is wood, not white");
-            }
         }
+        // Tape has non-zero pixels and some colour variation.
+        let Image::Dds(bytes) = stand_in("Mb_fence_tile") else { panic!() };
+        let dds = rbr_formats::dds::parse(&bytes).unwrap();
+        let top = &dds.levels()[0].data;
+        let red = top.chunks_exact(4).filter(|p| p[0] > 150 && p[1] < 80).count();
+        let white = top.chunks_exact(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count();
+        assert!(red > 0, "Mb tape has red bands");
+        assert!(white > 0, "Mb tape has white bands");
+        // Net has transparent centre.
+        let Image::Dds(bytes) = stand_in("fence_tile01") else { panic!() };
+        let dds = rbr_formats::dds::parse(&bytes).unwrap();
+        let top = &dds.levels()[0].data;
+        let transparent = top.chunks_exact(4).filter(|p| p[3] == 0).count();
+        assert!(transparent > 0, "net has transparent centre");
+        // Barbed wire has transparent pixels.
+        let Image::Dds(bytes) = stand_in("barbed_wire_tile") else { panic!() };
+        let dds = rbr_formats::dds::parse(&bytes).unwrap();
+        let top = &dds.levels()[0].data;
+        let transparent = top.chunks_exact(4).filter(|p| p[3] == 0).count();
+        assert!(transparent > 0, "barbed wire has transparent gaps");
     }
 }
