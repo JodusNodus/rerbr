@@ -835,15 +835,12 @@ fn wheel_of_payload(p: &TyreParticles) -> Wheel {
 /// and 0x50 at any quality; `CPC_TrackState`, `RBR_E09_TrackHead.cpp:436`). The name is matched without case.
 fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>, String> {
     // A stage folder's `Tracks<id>.ini` (RallySimFans): the full file (ours: the exe's map-number rule is retail's). A BTB
-    // stage's own choice ([`btb_particles`]), else its sky map's entry.
+    // stage takes its own choice ([`btb_particles`]) and nothing else: tarmac takes none (the built-in particles,
+    // not the sky map's file), gravel the British file and snow the BTB snow file.
     if let Some(folder) = stage_files::folder(stage) {
         match rbr_btb::stage::source(folder) {
             None => return Ok(rsf::open(folder)?.particle_file(data, false)),
-            Some(btb) => {
-                if let Some(path) = btb_particles(data, &btb)? {
-                    return Ok(Some(path));
-                }
-            }
+            Some(btb) => return btb_particles(data, &btb),
         }
     }
     let Some(number) = sky_map(stage) else { return Ok(None) };
@@ -859,9 +856,8 @@ fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>,
 }
 
 /// A BTB stage's particle file (ours; `notes/btb.md` "Particles"): its `track.ini` `particles=`, else on gravel the
-/// British one (`PS_British`) and on snow RallySimFans's `PS_BTBSnow`; `None` for the sky map's (41, Mont Blanc's), which throws
-/// tarmac's and grass's but nothing on gravel. RallySimFans's `PS_BTBTarmac` does not read: 112 material aliases
-/// declared, 116 listed.
+/// British one (`PS_British`) and on snow RallySimFans's `PS_BTBSnow`; `None` on tarmac (the built-in particles).
+/// RallySimFans's `PS_BTBTarmac` does not read: 112 material aliases declared, 116 listed.
 fn btb_particles(data: &Data, btb: &Path) -> Result<Option<std::path::PathBuf>, String> {
     let Ok(track) = rbr_btb::track::Track::open(btb) else { return Ok(None) };
     let own = track.info.entries.iter().find(|(k, _)| k.eq_ignore_ascii_case("particles")).map(|(_, v)| v.as_str());
