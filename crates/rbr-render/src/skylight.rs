@@ -64,6 +64,14 @@ const WET_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.71, 0.76), reach
 const HAZY_AIR: Air = Air { aerosol: 0.2, hue: Vec3::new(0.74, 0.74, 0.74), reach: 2.3, height: 0.3 };
 /// The hue of the section's fog (its `FogEnd` its reach), whatever its colour.
 const FOG_HUE: Vec3 = Vec3::new(0.72, 0.74, 0.77);
+/// The land's albedo under the sky (its light from below the horizon, the multiple scattering's ground): forest,
+/// fields and roads 0.15 to 0.25 (grass 0.25, conifers 0.1, broadleaf 0.18, bare soil 0.17: Oke, "Boundary Layer
+/// Climates", table 1.1); a snow stage's, its forest over snow, between snow-covered forest's 0.2 to 0.4 (Betts and Ball
+/// 1997, BOREAS) and open snow's 0.6 to 0.9 (Warren 1982). Wet ground reflects about two thirds of its dry light (a
+/// water film's internal reflection: Lekner and Dorf 1988; Twomey, Bohren and Mergenthaler 1986), while rain falls.
+const GROUND_ALBEDO: f32 = 0.2;
+const SNOW_ALBEDO: f32 = 0.6;
+const WET_DARKENING: f32 = 0.65;
 /// Air (Rayleigh) scattering at sea level per km, and its scale height (Hillaire 2020).
 const RAYLEIGH: [f32; 4] = [5.802e-3, 13.558e-3, 33.1e-3, 8.0];
 /// The aerosol's (Mie) scale height, km, and its anisotropy.
@@ -233,7 +241,13 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
     let hue = hue.max(Vec3::splat(1e-3)).powf(2.2);
     let haze = hue / luminance(hue) * along * (EYE_HEIGHT / haze_height).exp();
     let snow = words.contains("snow") || section_map(&words).is_some_and(|map| (10..20).contains(&map));
-    let albedo = if snow { 0.6 } else { 0.2 };
+    let albedo = if snow {
+        SNOW_ALBEDO
+    } else if atmosphere.precipitation() > 0.0 {
+        GROUND_ALBEDO * WET_DARKENING
+    } else {
+        GROUND_ALBEDO
+    };
     let (moon, night_sky) = moon_light(atmosphere);
     Some(SkyUniform {
         to_sun: to_sun.extend(0.0).to_array(),

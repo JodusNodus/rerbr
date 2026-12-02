@@ -1,8 +1,8 @@
 //! Height fog under the physically based sky (`Enhance::lighting`, ours; `height_fogged` in `shader.wgsl`): a mist
 //! whose density falls off exponentially with the height above the stage's low ground, integrated along the view ray,
-//! lit by the sky's haze colour and the sun's in-scatter. The game has no height fog: the mist's visibility follows the
-//! weather's linear fog (`FogEnd`, `atmosphere::Look`) under fog, and otherwise our constants per weather word and time
-//! of day (dawn and dusk mist).
+//! lit by the sky's haze colour and the sun's in-scatter. The game has no height fog: the mist's visibility is the
+//! weather's under fog, rain or snow (`Atmosphere::visibility`, `atmosphere::Look`), or a share of an author's `FogEnd`,
+//! and otherwise our constants per weather word and time of day (dawn and dusk mist).
 
 use crate::atmosphere::{Atmosphere, Fog};
 use crate::stage::{Anchor, Layer, Mesh};
@@ -17,7 +17,8 @@ const AROUND: f32 = 400.0;
 const BELOW: f32 = 15.0;
 
 /// How far one sees through the mist at its base (cover 95%: optical depth 3), as a share of `FogEnd`, and how fast it
-/// thins with height (the scale height), metres, for each weather word of the section's name (ours). Under fog the mist
+/// thins with height (the scale height), metres, for each weather word of the section's name (ours). The weather
+/// words' own fog sees exactly its visibility (`Atmosphere::visibility`); the shares are an author's `FogEnd`'s. Under fog the mist
 /// is the whole fog (`fogged` in `shader.wgsl`), the sky included, so the land fades into it with no edge: a fog lying
 /// in the valleys that the ridges rise out of, a thicker cloud base, and rain and snow falling through all the air. The
 /// fog sections see half and three quarters as far, as thick next to the road as the linear fog with a mist over it was.
@@ -27,10 +28,10 @@ const PRECIPITATION: (f32, f32) = (1.0, 600.0);
 /// Clear sections: dawn and dusk mist hugging the valleys, and a faint ground haze by day.
 const MIST: (f32, f32) = (900.0, 22.0);
 const DAY_HAZE: (f32, f32) = (33000.0, 60.0);
-/// Our fog over any section (`Atmosphere::fog`): the light and heavy fogs, and with none a far haze that the far land
-/// and the sky still fade into alike.
-const OUR_LIGHT_FOG: (f32, f32) = (600.0, 250.0);
-const OUR_HEAVY_FOG: (f32, f32) = (150.0, 150.0);
+/// Our fog over any section (`Atmosphere::fog`): the light and heavy fogs at the weather words' visibilities, and with
+/// none a far haze that the far land and the sky still fade into alike.
+const OUR_LIGHT_FOG: (f32, f32) = (crate::atmosphere::LIGHT_FOG, 250.0);
+const OUR_HEAVY_FOG: (f32, f32) = (crate::atmosphere::HEAVY_FOG, 150.0);
 const OUR_NO_FOG: (f32, f32) = (12000.0, 1000.0);
 /// `hazy` sections see the day's haze this much nearer.
 const HAZY: f32 = 0.5;
@@ -70,6 +71,16 @@ fn mist(a: &Atmosphere) -> (f32, f32) {
     let section = a.section.as_deref().unwrap_or("");
     let fog_end = a.fog_end.max(100.0);
     if a.use_fog {
+        if let Some(visibility) = a.visibility {
+            let height = if section.contains("heavyfog") {
+                HEAVY_FOG.1
+            } else if section.contains("lightfog") {
+                LIGHT_FOG.1
+            } else {
+                PRECIPITATION.1
+            };
+            return (visibility, height);
+        }
         let (share, height) = if section.contains("heavyfog") {
             HEAVY_FOG
         } else if section.contains("lightfog") {
@@ -231,6 +242,10 @@ mod tests {
         assert!((heavy[0] - 3.0 / 300.0).abs() < 1e-6 && (rain[0] - 3.0 / 600.0).abs() < 1e-6);
         assert!(heavy[0] > light[0] && light[0] > rain[0]);
         assert!(heavy[1] == HEAVY_FOG.1 && heavy[1] < light[1] && light[1] < rain[1]);
+        // The weather words' fog sees its visibility, whatever the share.
+        let words = |name: &str| uniform(&Atmosphere::of_words(name), Some(&ground), Vec3::ZERO);
+        let thick = words("21O_M_heavyfog_heavycloud");
+        assert!((thick[0] - 3.0 / crate::atmosphere::HEAVY_FOG).abs() < 1e-6 && thick[1] == HEAVY_FOG.1);
     }
 
     #[test]
