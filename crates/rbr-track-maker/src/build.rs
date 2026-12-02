@@ -1963,16 +1963,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
         })
         .unwrap_or_default();
-    let fences = input.barriers.map(|_| {
-        barriers::build(
-            &barrier_ways,
-            input.bare.unwrap_or(input.ground),
-            &|e, n| clearance(&road_line, &shift_line, e, n),
-            &|e, n| nearest(&road_line, e, n).0,
-            ground_id,
-            false,
-        )
-    });
+    // (deduped below, after the hand fence lines are stepped out: `fences` is drawn from the deduped ways).
     // Hand-listed rails: one `barriers::build` for the yellow ones and one for the grey.
     let listed = barriers::rail_ways(
         input.rails,
@@ -2029,6 +2020,90 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             None => vec![(f, l)],
         })
         .collect();
+    // Parallel duplicate fence rows: the hand list reads the video's fence while OSM and PICC re-survey it
+    // (the PICC fetch saves its pages' overlap twice). Keep one row per stretch (hand > OSM > PICC, nearer the
+    // road within one source) and clip the other to its overlap; walls, hedges and guard rails are out of scope.
+    // A surveyed way's source is its id's sign (`picc::barrier_ways` numbers PICC ways from -1, OSM keeps its ids).
+    let (fence_lines, barrier_ways) = {
+        let mut runs = Vec::new();
+        let mut hand_run: Vec<Option<usize>> = vec![None; fence_lines.len()];
+        for (i, (_, l)) in fence_lines.iter().enumerate() {
+            hand_run[i] = Some(runs.len());
+            runs.push(barriers::FenceRun { source: barriers::FenceSource::Hand, line: l.clone(), tag: runs.len() });
+        }
+        let mut survey_run: Vec<Option<usize>> = vec![None; barrier_ways.len()];
+        for (i, w) in barrier_ways.iter().enumerate().filter(|(_, w)| w.kind == osm::Barrier::Fence) {
+            survey_run[i] = Some(runs.len());
+            runs.push(barriers::FenceRun {
+                source: if w.id < 0 { barriers::FenceSource::Picc } else { barriers::FenceSource::Osm },
+                line: w.line.clone(),
+                tag: runs.len(),
+            });
+        }
+        let metres = |runs: &[barriers::FenceRun]| {
+            let mut hand = 0.;
+            let mut osm = 0.;
+            let mut picc = 0.;
+            for r in runs {
+                let m: f64 = r.line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+                match r.source {
+                    barriers::FenceSource::Hand => hand += m,
+                    barriers::FenceSource::Osm => osm += m,
+                    barriers::FenceSource::Picc => picc += m,
+                }
+            }
+            [hand, osm, picc]
+        };
+        let before = metres(&runs);
+        let n_runs = runs.len();
+        let kept = barriers::dedupe_fences(runs, &|e, n| nearest(&road_line, e, n).0);
+        let after = metres(&kept);
+        let dropped: f64 = before.iter().sum::<f64>() - after.iter().sum::<f64>();
+        if dropped >= 1. {
+            control.say(&format!(
+                "fences: duplicate rows deduped: {:.0} m of {:.0} m dropped (hand {:.0}, OSM {:.0}, PICC {:.0})",
+                dropped,
+                before.iter().sum::<f64>(),
+                before[0] - after[0],
+                before[1] - after[1],
+                before[2] - after[2]
+            ));
+        }
+        let mut pieces: Vec<Vec<Vec<[f64; 2]>>> = vec![Vec::new(); n_runs];
+        for r in kept {
+            pieces[r.tag].push(r.line);
+        }
+        let fence_lines: Vec<_> = fence_lines
+            .into_iter()
+            .enumerate()
+            .flat_map(|(i, (f, _))| {
+                let r = hand_run[i].expect("every hand run goes through the dedupe");
+                pieces[r].drain(..).map(|l| (f, l)).collect::<Vec<_>>()
+            })
+            .collect();
+        let mut ways: Vec<osm::Way> = Vec::with_capacity(barrier_ways.len());
+        for (i, w) in barrier_ways.into_iter().enumerate() {
+            if w.kind != osm::Barrier::Fence {
+                ways.push(w);
+                continue;
+            }
+            let r = survey_run[i].expect("every surveyed fence goes through the dedupe");
+            for piece in pieces[r].drain(..) {
+                ways.push(osm::Way { line: piece, ..w.clone() });
+            }
+        }
+        (fence_lines, ways)
+    };
+    let fences = input.barriers.map(|_| {
+        barriers::build(
+            &barrier_ways,
+            input.bare.unwrap_or(input.ground),
+            &|e, n| clearance(&road_line, &shift_line, e, n),
+            &|e, n| nearest(&road_line, e, n).0,
+            ground_id,
+            false,
+        )
+    });
     let at_stub = |p: [f64; 2]| {
         input
             .side_roads
