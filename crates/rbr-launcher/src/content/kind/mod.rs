@@ -1,7 +1,7 @@
 //! The kinds of content the Add knows, one module each: how to recognise it in a [`Source`], and how to add it. A new
 //! kind is one module here and one line in the registry (`super::KINDS`).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::source::{Entry, Source};
