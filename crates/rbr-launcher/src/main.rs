@@ -540,7 +540,7 @@ struct Form {
     tyres_volume: f32,
     /// The co-driver calls the pace notes.
     codriver: bool,
-    /// The synthesised engine for cars without their own sound (`viewer --engine-synth`), off by default.
+    /// The default engine bank for cars without their own sound (`viewer --engine-synth`), off by default.
     engine_synth: bool,
     /// The co-driver mod: the active Pacenote plugin (the chosen local pack, else the game folder's; none
     /// without either), the voice chosen (none: the plugin's, `command::ORIGINAL_VOICE`: 1.02's), the style and

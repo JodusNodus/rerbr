@@ -265,7 +265,7 @@ fn run() -> Result<(), String> {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
     }
-    // A pack car without an FMOD bank plays the synthesised engine from its own data: disc-less always (no
+    // A pack car without an FMOD bank plays the default engine bank from its own data: disc-less always (no
     // retail `audio.dat` for slot 5's sound), with the retail install only when opted in (`--engine-synth`).
     // Bank cars keep their bank.
     if fmod_bank.is_none() {
@@ -273,10 +273,10 @@ fn run() -> Result<(), String> {
             if data.audio_dat().is_none() || args.engine_synth {
                 match rbr_sound::synth_engine::EngineParams::for_pack_model(pack, model) {
                     Ok(params) => {
-                        eprintln!("viewer: sound: synthesised engine ({} {params:?})", model.display());
+                        eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());
                         args.synth = Some(params);
                     }
-                    Err(e) => eprintln!("viewer: sound: no synthesised engine: {e}"),
+                    Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
                 }
             }
         }

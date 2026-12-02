@@ -83,10 +83,10 @@ pub struct Args {
     pub volumes: rbr_sound::mixer::Volumes,
     /// `--no-codriver`: the pace notes off.
     pub codriver: bool,
-    /// `--engine-synth`: a pack car without an FMOD bank plays the synthesised engine instead of slot 5's
+    /// `--engine-synth`: a pack car without an FMOD bank plays the default engine bank instead of slot 5's
     /// retail sound while the retail install is present (disc-less it always does).
     pub engine_synth: bool,
-    /// The synthesised engine's per-car params, set after the car resolves (a pack car without a bank, and no
+    /// The default engine bank's per-car params, set after the car resolves (a pack car without a bank, and no
     /// retail `audio.dat` or `--engine-synth`); `None` plays the retail or FMOD sound as before.
     pub synth: Option<rbr_sound::synth_engine::EngineParams>,
     /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).

@@ -342,7 +342,7 @@ pub struct Mixer {
     engine_gain: Gain,
     /// `MixScale`'s gain at the end of the last block.
     mix_gain: f32,
-    /// The synthesised engine's voice (ours, phase 4a step 2): `Some` renders it into the scratch instead of the
+    /// The default engine bank's voice (ours): `Some` renders it into the scratch instead of the
     /// granular retail engine (same engine bus, position, cabin filter and volumes), `None` the retail one.
     synth: Option<SynthEngine>,
     reflections: Reflections,
@@ -873,9 +873,9 @@ impl Mixer {
         self.banks.voice = shared(samples);
     }
 
-    /// Plays the synthesised engine ([`SynthEngine`]) instead of the granular retail engine: the same engine bus,
-    /// position, cabin filter and volumes downstream, only the source differs. No samples to prepare; the voice is
-    /// pure DSP, so setting it takes no audio-thread allocation.
+    /// Plays the default engine bank ([`SynthEngine`]) instead of the granular retail engine: the same engine bus,
+    /// position, cabin filter and volumes downstream, only the source differs. The bank's loops decode once per
+    /// engine type into a shared static, so setting the voice afterwards allocates nothing.
     pub fn set_synth(&mut self, params: EngineParams) {
         self.synth = Some(SynthEngine::new(params, self.rate, 0x5eed));
     }
@@ -990,8 +990,9 @@ impl Mixer {
         layer.resize(out.len(), [0.0; 2]);
         self.scratch.resize(out.len(), 0.0);
         if let Some(synth) = &mut self.synth {
-            // The synth's mono output (±1) in the scratch's 16-bit range, through the same filter, gain and
-            // reflections as the retail engine below. The slew's rpm (times the Doppler factor), load and boost.
+            // The bank's mono output (±1) in the scratch's 16-bit range, through the same filter, gain and
+            // reflections as the retail engine below. The slew's rpm (times the Doppler factor) and load; the boost
+            // is the retail turbo voice's (the loops carry none).
             if self.engine.running {
                 synth.render(
                     self.engine.rpm as f32 * self.engine.doppler,

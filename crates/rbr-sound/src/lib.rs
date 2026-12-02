@@ -112,7 +112,7 @@ pub struct Models {
     pub effects: Effects,
     /// The car's FMOD bank, playing instead of the 1.02 engine, turbo and transmission voices (`fmod`, ours).
     pub fmod: Option<FmodCar>,
-    /// The synthesised engine plays the engine voice instead of the retail granular one (ours, phase 4a step 2):
+    /// The default engine bank plays the engine voice instead of the retail granular one (ours):
     /// cars without an FMOD bank, disc-less always and with `Player::use_synth` when opted in. Bank cars never set it.
     pub synth: bool,
     /// The random numbers the models pick with (ours; the original uses the CRT `rand()`).
@@ -180,17 +180,8 @@ impl Models {
         }
         self.car.gear_click = self.fmod.as_ref().and_then(FmodCar::gear_click);
         out.extend(self.car.step(sound, inside, ngp, frame));
-        // The synth carries the turbo and the blow-off valve inside its voice, so the retail ones stay silent;
-        // the whine, the exhaust pops and the reflections keep playing (ours, phase 4a step 2).
-        if self.synth {
-            out.retain(|c| {
-                !matches!(
-                    c,
-                    Command::Loop { voice: crate::voice::Loop::Turbo, .. }
-                        | Command::Effect { shot: crate::voice::Shot::BlowOff, .. }
-                )
-            });
-        }
+        // The loop bank carries no turbo, so the retail turbo loop and blow-off valve keep playing (the one turbo
+        // source; ours). The whine, the exhaust pops and the reflections keep playing too.
         out.push(Command::Roadside(scene.roadside));
         let car_distance = (0..3).map(|i| (scene.car[i] - scene.listener[i]).powi(2)).sum::<f32>().sqrt();
         out.extend(self.tyres.step(
@@ -425,10 +416,10 @@ impl Player {
         self.models.fmod = Some(car);
     }
 
-    /// Plays the synthesised engine (`synth_engine`) for the car's `params` instead of its 1.02 engine voice.
-    /// For a car without an FMOD bank only: bank cars keep their bank. The voice is pure DSP (no samples), so
-    /// setting it allocates nothing on the audio thread; the models only stop sending the retail turbo and
-    /// blow-off commands the synth carries inside.
+    /// Plays the default engine bank (`synth_engine`) for the car's `params` instead of its 1.02 engine voice.
+    /// For a car without an FMOD bank only: bank cars keep their bank. The bank's loops decode once per engine
+    /// type into a shared static, so setting the voice afterwards allocates nothing; the models keep sending the
+    /// retail turbo and blow-off commands (the loops carry no turbo: the retail voice is the one turbo source).
     pub fn use_synth(&mut self, params: EngineParams) {
         if let Ok(mut fed) = self.mixer.lock() {
             fed.catch_up();
@@ -491,8 +482,9 @@ mod tests {
         assert_eq!([7, 6, 8].map(ngp_call), [6, 7, 8]);
     }
 
-    /// The synth keeps the engine's commands but not the retail turbo or blow-off ones (the synth carries them
-    /// inside), and renders the engine bus itself: a different, audible source from the retail voice.
+    /// The loop bank plays the engine voice instead of the retail granular one (the retail turbo loop and
+    /// blow-off valve keep playing: the one turbo source), and renders the engine bus itself: a different,
+    /// audible source from the retail voice.
     #[test]
     fn the_synth_replaces_the_retail_engine_voice() {
         let Some(data) = Data::from_env() else {
@@ -500,7 +492,14 @@ mod tests {
             return;
         };
         let bank = CarBank::load(&data, 0).unwrap();
-        let params = EngineParams { cylinders: 4, idle_rpm: 1000.0, max_rpm: 7500.0, turbo: true, displacement_l: 2.0 };
+        let params = EngineParams {
+            cylinders: 4,
+            boxer: false,
+            idle_rpm: 1000.0,
+            max_rpm: 7500.0,
+            turbo: true,
+            displacement_l: 2.0,
+        };
         let mut inputs = Inputs::default();
         inputs.sound.engine[0] = (3000.0f32 / 9.549_296).to_bits();
         inputs.sound.engine[1] = 1.0f32.to_bits();
@@ -519,10 +518,9 @@ mod tests {
         let turbo = |c: &[Command]| {
             c.iter().any(|c| matches!(c, Command::Loop { voice: voice::Loop::Turbo, gain, .. } if *gain > 0.0))
         };
-        let valve = |c: &[Command]| c.iter().any(|c| matches!(c, Command::Effect { shot: voice::Shot::BlowOff, .. }));
         let (without, with) = (commands(false), commands(true));
         assert!(engine(&without) && turbo(&without), "retail turbo plays without the synth");
-        assert!(engine(&with) && !turbo(&with) && !valve(&with));
+        assert!(engine(&with) && turbo(&with), "the retail turbo is the one turbo source");
         // Through the mixer: both audible and finite, the synth a different source.
         let render = |synth: bool| {
             let mut mixer = mixer(&bank, 44100, 1.0, Volumes::default());

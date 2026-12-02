@@ -1,13 +1,13 @@
-//! Offline render of the synthesised engine (`rbr_sound::synth_engine`) to a WAV, for the phase 4a comparison:
-//! the same rpm/load trace through the synth and through the car's FMOD bank (`rbr-sound --solo fmod --log`).
+//! Offline render of the default engine bank (`rbr_sound::synth_engine`) to a WAV, for the bank comparison:
+//! the same rpm/load trace through the loop bank and through the car's FMOD bank (`rbr-sound --solo fmod --log`).
 //!
 //! ```sh
-//! cargo run --release -p rbr-sound --example synth_engine_render -- --pack Ford_Fiesta_Rally2_ngp7 --out /tmp/engine-synth/fiesta-synth.wav
-//! cargo run --release -p rbr-sound --example synth_engine_render -- --pack Ford_Fiesta_Rally2_ngp7 --trace /tmp/engine-synth/fiesta-trace.csv --out /tmp/engine-synth/fiesta-synth.wav
+//! cargo run --release -p rbr-sound --example synth_engine_render -- --pack Ford_Fiesta_Rally2_ngp7 --out /tmp/engine-banks/fiesta-bank.wav
+//! cargo run --release -p rbr-sound --example synth_engine_render -- --pack Ford_Fiesta_Rally2_ngp7 --trace /tmp/engine-banks/fiesta-trace.csv --out /tmp/engine-banks/fiesta-bank.wav
 //! ```
 //!
-//! Needs `RBR_RSF` (the car files). The WAV holds no game assets: every sample is synthesised from the car's own
-//! data (`EngineParams::for_pack`).
+//! Needs `RBR_RSF` (the car files). The WAV holds no game assets: the loops are rendered offline by MIT software
+//! from our configs (`scripts/engine-banks/`), picked by the car's own data (`EngineParams::for_pack`).
 
 use std::path::PathBuf;
 
@@ -103,7 +103,7 @@ fn run() -> Result<(), String> {
         Some(path) => read_trace(path)?,
         None => sweep(params),
     };
-    // The boost the live mixer will read from SND1 p[3]; here a first-order spool estimate from the throttle.
+    // The boost the live mixer passes on (the loops carry no turbo; the retail turbo voice plays).
     let mut engine = SynthEngine::new(params, RATE, 7);
     let spec =
         hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };

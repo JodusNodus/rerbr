@@ -228,7 +228,7 @@ pub struct ViewerLaunch {
     pub volume: f32,
     pub volumes: Volumes,
     pub codriver: bool,
-    /// The synthesised engine for cars without their own sound (`viewer --engine-synth`).
+    /// The default engine bank for cars without their own sound (`viewer --engine-synth`).
     pub engine_synth: bool,
     pub hud: HudChoice,
     pub graphics: Graphics,

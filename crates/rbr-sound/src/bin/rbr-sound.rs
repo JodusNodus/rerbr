@@ -100,7 +100,7 @@ struct Args {
     rsf_car: Option<String>,
     pack_car: rbr_formats::car_pack::Flags,
     fmod: bool,
-    /// `--engine-synth`: a car without an FMOD bank plays the synthesised engine instead of slot 5's retail sound
+    /// `--engine-synth`: a car without an FMOD bank plays the default engine bank instead of slot 5's retail sound
     /// (disc-less it always does).
     engine_synth: bool,
     solo: Option<usize>,
@@ -655,7 +655,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
         models.fmod = Some(fmod);
     }
-    // A car without an FMOD bank plays the synthesised engine instead of slot 5's retail sound: disc-less always
+    // A car without an FMOD bank plays the default engine bank instead of slot 5's retail sound: disc-less always
     // (no retail `audio.dat` for it), with the install only when opted in (`--engine-synth`).
     if models.fmod.is_none()
         && (args.rsf_car.is_some() || args.pack_car.pack.is_some())
@@ -663,11 +663,11 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     {
         match synth_params(args) {
             Ok(params) => {
-                eprintln!("rbr-sound: synthesised engine ({params:?})");
+                eprintln!("rbr-sound: default engine bank ({params:?})");
                 models.synth = true;
                 mixer.set_synth(params);
             }
-            Err(e) => eprintln!("rbr-sound: no synthesised engine: {e}"),
+            Err(e) => eprintln!("rbr-sound: no default engine bank: {e}"),
         }
     }
 
@@ -909,7 +909,7 @@ mod tests {
         );
         let args = run("--recording R --out O --ngp-physics N --camera trackside --no-fmod").unwrap();
         assert!(matches!(args.camera, Camera::Trackside { .. }) && !args.fmod);
-        // The synthesised engine is opt-in (disc-less it needs no flag).
+        // The default engine bank is opt-in (disc-less it needs no flag).
         assert!(!run("--recording R --out O --ngp-physics N").unwrap().engine_synth);
         assert!(run("--recording R --out O --ngp-physics N --engine-synth").unwrap().engine_synth);
     }
