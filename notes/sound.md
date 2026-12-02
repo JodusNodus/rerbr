@@ -481,9 +481,11 @@ headers, i6/v8 even-fire derivations) replace the rejected synthesis, laid out a
 bus adds the 1 kHz cabin low-pass. Five banks (i4, boxer4, i5, i6, v8; 1000-9000 rpm every 500, 2.0 s seamless,
 44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 1.82 MB), picked by cylinders plus a Subaru boxer flag from
 `rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). The level comes from `fmod`'s trims like any bank. The bank
-has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Bankless cars
-get it disc-less always and with the install only under `--default-bank` (which forces it on a bank car too, for
-A/B renders); bank cars render byte-identical. The user judges by ear (`/tmp/default-engine-banks/` pairs).
+has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Every pack or
+RSF car without a bank plays it, install or not: approved by ear (user, 2026-12-02), it replaced slot 5's retail
+sound for them, and the launcher switch went. `--default-bank` forces it on a bank car and `rbr-sound --no-fmod` plays
+slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Retail cars keep their own sounds
+(content of the install).
 
 ## Open
 

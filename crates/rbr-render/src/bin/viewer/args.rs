@@ -83,9 +83,8 @@ pub struct Args {
     pub volumes: rbr_sound::mixer::Volumes,
     /// `--no-codriver`: the pace notes off.
     pub codriver: bool,
-    /// `--default-bank`: a pack car without an FMOD bank plays the generated default bank instead of slot 5's
-    /// retail sound while the retail install is present (disc-less it always does); on a pack car with an FMOD
-    /// bank it forces the default bank, for A/B renders.
+    /// `--default-bank`: a pack car with an FMOD bank plays the generated default bank instead (a pack car
+    /// without one always does), for A/B renders.
     pub default_bank: bool,
     /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
     pub codriver_mod: Option<CodriverMod>,
@@ -978,7 +977,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_bank_is_opt_in() {
+    fn forcing_the_default_bank_is_opt_in() {
         assert!(!parse("track-54_E").unwrap().default_bank);
         assert!(parse("track-54_E --default-bank").unwrap().default_bank);
     }
