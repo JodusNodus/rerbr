@@ -113,7 +113,11 @@ fn textures(data: &Data, names: &[Vec<u8>], retail: bool) -> Vec<StageTexture> {
             if retail && image.is_none() {
                 eprintln!("fences: no texture {file} in fence.dat; ours");
             }
-            StageTexture { request: format!("Textures\\{file}"), image: image.or_else(|| Some(stand_in(&name))), glow: None }
+            StageTexture {
+                request: format!("Textures\\{file}"),
+                image: image.or_else(|| Some(stand_in(&name))),
+                glow: None,
+            }
         })
         .collect()
 }

@@ -1457,18 +1457,8 @@ set (`i_drivers`: the RSF Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is n
 car's `c_e_body`. With the own light (ours) the lines carry their normals; fence meshes skip `on_foliage` and
 `with_plants` (the 45_O net was a "plant", glowing in patches). Without the own light they stay facing up;
 additions off equal on 64_O, 45_O, 61_M but 1 to 2 pixels by 1 (shader codegen). Cost: +0.17 ms scene at 1440p with
-a net filling the view. A torn line's rewrite has occlusion 0 (no bake), as before. Disc-less stand-ins (ours,
-2026-12-02): when `Textures/fence.dat` (or the stage folder's own copy) has no entry for a `.fnc` texture name,
-`textures()` builds a procedural stand-in in code (`stand_in`), RGBA8 with mips, so the line still draws (never
-physical but invisible). Per kind, laid out as the retail tiles measured (flat colour, top and bottom texel row at
-alpha 153): tape 32x16 with vertical bands (Mb red/white 12..21, Au/Ho/Us 8..24) or diagonals (Ar, Br, Rs,
-`fence_tile02`), plain 16x16 `fence_tile03/04/06`; posts 16x64 with a per-country band, plank-column grain and rust
-streaks; 8x8 `fence_pole_*`; nets `fence_tile01/05` 32x16 frame with chamfered corners and clear middle (alpha 255,
-119 fringe, 0); barbed wire 32x8 one strand with barbs; seeded noise, no new dependency, ~0.1 ms for a stage's
-textures. `viewer --own-fences` uses them even when the archive has the texture (A/B against retail:
-`examples/fence_review`, `fence_where`). Without the flag, 45_O and 22_O shots are byte-identical to the build before (cmp). All 772 retail + RSF `.fnc` names resolve from the archive except `Untitled` in
-Biskupice 424/425 (1 group each), which now draws tape. Install renders are byte-identical (3 reference shots
-RMSE 0: the archive path is untouched). `dials/` (ours): a community car's
+a net filling the view. A torn line's rewrite has occlusion 0 (no bake), as before. Procedural fence textures (ours, 2026-12-02): `textures()` always builds them in code (`stand_in`), RGBA8 with mips; `Textures/fence.dat` is read only by `viewer --retail-fences` (development A/B against retail, a missing entry still takes ours; `examples/fence_review`, `fence_where`). Per kind, laid out as the retail tiles measured (flat colour, top and bottom texel row at alpha 153): tape 32x16 with vertical bands (Mb red/white 12..21, Au/Ho/Us 8..24) or diagonals (Ar, Br, Rs, `fence_tile02`), plain 16x16 `fence_tile03/04/06`; posts 16x64 with a per-country band, plank-column grain and rust streaks; 8x8 `fence_pole_*`; nets `fence_tile01/05` 32x16 frame with chamfered corners and clear middle (alpha 255, 119 fringe, 0); barbed wire 32x8 one strand with barbs; seeded noise, no dependency. `signs_road` (512x512 atlas, 25 stages): fence lines use only its four pole strips (TYPES rows 5, 7, 9, 11, u .816..992, v .03..73; `.fnc` post types 4/6/10 as the rail texture; no UV reaches the sign faces), so ours draws those strips at the retail layout (black, blue, red, grey, shaded round) and leaves the rest clear (scan of 859 `.fnc`: 421+24 groups post 4, 32+15 post 6, 75 post 10). `Untitled` (Biskupice 424/425) is in the texture list but no group uses it. Cost: 4 textures with the atlas 2.4 ms, against 0.6 ms to read and unpack fence.dat. With `--retail-fences` renders are byte-identical to main (cmp on 220_O, 435_O, 45_O, 22_O shots). Install renders of ours differ from retail in tape/post pixels only.
+`dials/` (ours): a community car's
 needles and displays from RBRHUD's gauges, drawn into the dial textures from the HUD records.
 `needles.rs` (ours): a model's needle meshes turned about their pivots by its gauges file
 (`notes/cameras-hud-launcher.md`).
