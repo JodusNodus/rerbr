@@ -862,9 +862,10 @@ impl Renderer {
         let level = self.game_light().1;
         let fog_volume = crate::height_fog::is_volume(&self.atmosphere);
         let mist_sky = crate::light_shafts::MIST_SKY[usize::from(fog_volume)];
-        // Under a fog volume by day the veil scatters the horizon's haze itself (read back from the sky's tables,
-        // bluer than the up-irradiance); in clear air the tables' up-irradiance steps down by `HORIZON`, and at
-        // night the moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
+        // Where the tables hold the day's sky the light pass samples the haze per froxel (`haze_table` in
+        // `volume.wgsl`), and the fitted ambient below is only the fallback for the first frames. At night the
+        // moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
+        let haze_table = f32::from(u8::from(!self.atmosphere.night && self.day_light().is_some()));
         let ambient = match self.day_light() {
             Some(day) if fog_volume && !self.atmosphere.night => {
                 Vec3::new(day.horizon[0], day.horizon[1], day.horizon[2]) * level * mist_sky
@@ -878,7 +879,14 @@ impl Renderer {
                 let (m, s) = (c.matrices, crate::sun::SPLITS);
                 ([m[0], m[1], m[2], c.far], [s[0], s[1], s[2], crate::sun::FAR_REACH], 1.0)
             });
-        let (street_light, street) = self.street_lamps(eye, crate::effects::AIR_STREET);
+        // The lamps light the air where the beams' pass would draw them: only while the sun does not march
+        // (`air_sun`; at dusk with the sun up the analytic frame shows the sun's shafts, not the beams).
+        let sun_marches = self.skylight_on() && self.day_light().is_some() && strength > 0.0;
+        let (lamps, (street_light, street)) = if sun_marches {
+            ([super::LampUniform::default(); super::MAX_LAMPS], ([0.0; 4], [[0.0; 4]; 2 * super::MAX_STREET]))
+        } else {
+            (self.air_lamps(), self.street_lamps(eye, crate::effects::AIR_STREET))
+        };
         // Without the shadows the lamps light unshadowed, as the beams did.
         let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting).unwrap_or(Mat4::ZERO);
         crate::volumetrics::Params {
@@ -892,11 +900,12 @@ impl Renderer {
             matrices,
             shade,
             clouds: self.shadow_params.get(),
-            lamps: self.air_lamps(),
+            lamps,
             lamp_matrix: lamp,
             street_light,
             street,
             mist_sky,
+            haze_table,
         }
     }
 

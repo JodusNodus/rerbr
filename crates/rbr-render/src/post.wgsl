@@ -41,7 +41,7 @@ struct Meter {
     inverse: mat4x4<f32>,
     clouds: vec4<f32>,
     to_sun: vec4<f32>,
-    // The view's eye in stage space (only read with `VOLUMETRICS`, for the march to the frame's depth).
+    // The view's eye in stage space (only read with the volume, for the march to the frame's depth).
     eye: vec4<f32>,
 }
 
@@ -57,9 +57,6 @@ struct Meter {
 // Whether the stage has a look-up table: a pipeline override, so the composite without one is built as before.
 override GRADE: bool = false;
 override SHAFTS: bool = false;
-// The froxel volume's integrated map (`volumetrics`, ours): a pipeline override, so the composite without it is
-// built as before. Never with `SHAFTS`: the volume replaces the shafts.
-override VOLUMETRICS: bool = false;
 // What `viewer --debug-view` passes through (`renderer::DebugView`, `cabin_debug` in `cabin.wgsl`): 0 the shaded
 // scene, else the cabin's debug grey, already in display grey. A pipeline override, so the composite without it is
 // built as before.
@@ -78,7 +75,7 @@ override HDR: bool = false;
 // The volumetric clouds' shadow map (`renderer::cloud_volume`), for the sunlit share of the view (`cs_histogram`).
 @group(1) @binding(6) var meter_clouds: texture_2d<f32>;
 // The froxel volume's lit froxels (`volumetrics`, ours), which the composite marches front-to-back to the frame's
-// depth here (`volume_march`); a 1x1x1 dummy without it, never read (`VOLUMETRICS` off).
+// depth here (`volume_march`); a 1x1x1 dummy without it, never read without it.
 @group(1) @binding(7) var volume_lit: texture_3d<f32>;
 
 // The glare chain's levels (`post::LEVELS`); `fs_glare_up` sums them.
@@ -555,42 +552,85 @@ const VOLUME_SLICES: u32 = 64u;
 // weather's near range for the same reason; a depth threshold flip-flops on the pillars.
 const CABIN_MARGIN: f32 = 3.0;
 
-// The volume's slice coordinate (a fraction of the slices) of a view distance `d`: the jittered middle the light
-// pass sampled, unjittered here (the jitter averages out in the history and is below the fog's frequency).
+// The volume's slice coordinate (0 to 1 over the slices) of a view distance `d`: the jittered middle the light
+// pass sampled, unjittered here (the jitter averages out in the history and is below the fog's frequency). As the
+// soft particles' (`volume_slice` in `particles.wgsl`).
 fn volume_slice(d: f32) -> f32 {
     let span = log(VOLUME_FAR / VOLUME_NEAR);
-    return clamp(log(max(d, VOLUME_NEAR) / VOLUME_NEAR) / span / f32(VOLUME_SLICES), 0.0, 1.0);
+    return clamp(log(max(d, VOLUME_NEAR) / VOLUME_NEAR) / span, 0.0, 1.0);
 }
 
-// The volume's in-scattering and transmittance to the frame's depth at `uv` (`VOLUMETRICS`): the lit froxels marched
-// front-to-back from the eye in 8 steps, trilinearly sampled (the froxels sit on the frame's own unjittered frustum,
-// so the ray through `uv` marches the slice coordinates straight). Sky pixels (reversed depth 0) take none: the
-// stage keeps their whole analytic mist (`sky_misted`). The march stops at the range either way.
-fn volume_march(uv: vec2<f32>) -> vec4<f32> {
+// The lit map's depth coordinate of the slice coordinate `s`: the air's half or the volume's own (`volume_half` in
+// `volume.wgsl`).
+fn volume_half(s: f32, own: bool) -> f32 {
+    let c = clamp(s * f32(VOLUME_SLICES), 0.5, f32(VOLUME_SLICES) - 0.5) / f32(VOLUME_SLICES);
+    return 0.5 * (c + select(0.0, 1.0, own));
+}
+
+// The march's result: the air's in-scattering in the analytic fog's display units, the dust's and the lamps'
+// linear in-scattering, and the transmittance.
+struct Fog {
+    air: vec3<f32>,
+    own: vec3<f32>,
+    transmittance: f32,
+}
+
+// The volume's in-scattering and transmittance to the frame's depth at `uv`: the lit froxels marched front-to-back
+// from the eye in 8 steps, trilinearly sampled (the froxels sit on the frame's own unjittered frustum, so the ray
+// through `uv` marches the slice coordinates straight). Sky pixels (reversed depth 0) take none: the stage keeps
+// their whole analytic mist (`sky_misted`). The march stops at the range either way.
+fn volume_march(uv: vec2<f32>) -> Fog {
     let size = textureDimensions(composite_depth);
     let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - 1), 0);
     if (depth <= 0.0) {
-        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
     }
     // The cabin holds no air: nothing nearer than the windscreen, with a margin, marches. A depth threshold
     // alone flip-flops along iso-contours on the pillars (their depth straddles it); the analytic fog instead
     // ramps in world distance, so the march skips the near metres outright, where its haze is invisible anyway.
     let dist = min(volume_depth(uv, depth), VOLUME_FAR);
     if (dist < CABIN_MARGIN) {
-        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
     }
-    var scatter = vec3<f32>(0.0);
+    var air = vec3<f32>(0.0);
+    var own = vec3<f32>(0.0);
     var transmittance = 1.0;
     for (var k = 0; k < 8; k++) {
-        let d = dist * (f32(k) + 0.5) / 8.0;
-        let froxel = textureSampleLevel(volume_lit, linear_sampler, vec3<f32>(uv, volume_slice(d)), 0.0);
+        let s = volume_slice(dist * (f32(k) + 0.5) / 8.0);
+        let froxel = textureSampleLevel(volume_lit, linear_sampler, vec3<f32>(uv, volume_half(s, false)), 0.0);
+        let lamps = textureSampleLevel(volume_lit, linear_sampler, vec3<f32>(uv, volume_half(s, true)), 0.0).rgb;
         let ds = dist / 8.0;
         let segment = exp(-froxel.a * ds);
         let gain = select((1.0 - segment) / max(froxel.a, 1e-6), ds, froxel.a < 1e-4);
-        scatter += transmittance * froxel.rgb * gain;
+        air += transmittance * froxel.rgb * gain;
+        own += transmittance * lamps * gain;
         transmittance *= segment;
     }
-    return vec4<f32>(scatter, transmittance);
+    // The glass over the stage (the car's panes, and the sun strip and visors printed on them): the march's fog is
+    // for the air the stage is seen through, and the glass dims it as it dims the stage (an opaque print keeps it
+    // out altogether, as without the volume, where the dark glass lies over the fogged stage). The temporal resolve
+    // keeps the glass's opacity in the scene's alpha (`taa.wgsl`, the glass mask: 0 over the opaque draws, which
+    // write no alpha); without it every draw writes its own alpha, so the march leaves the fog whole
+    // (`meter.grade.z` is the sharpening, 0 without the anti-aliasing). Linear in the opacity: an opaque print
+    // keeps the fog out altogether, a clean pane keeps it whole; the opaque glass sits at the eye, not at the depth
+    // behind it, so the march neither fogs it nor dims it by the air beyond.
+    let glass = select(
+        0.0, clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0), meter.grade.z > 0.0);
+    return Fog(air * (1.0 - glass), own * (1.0 - glass), mix(transmittance, 1.0, glass));
+}
+
+// The fogged scene (`volumetrics`, ours): the volume marched into the frame before the metering, the glare and the
+// composite read it, exactly as the analytic fog's frame without it. The air mixes over the scene's display colour
+// (the stage's colours are display colours graded to linear, `graded` in `shader.wgsl`), as `fogged` mixes the
+// height fog there: adding it to the linear scene instead fogged dark ground about twice as much (the tone curve is
+// convex). The dust and the lamps add their linear light over it, as the beams' pass adds its. Cabin and sky pixels
+// march to no fog, as there.
+@fragment
+fn fs_pre_fog(v: Out) -> @location(0) vec4<f32> {
+    let scene = max(textureSampleLevel(source, linear_sampler, v.uv, 0.0).rgb, vec3<f32>(0.0));
+    let fog = volume_march(v.uv);
+    let shown = pow(scene, vec3<f32>(1.0 / 2.2)) * fog.transmittance + fog.air;
+    return vec4<f32>(pow(shown, vec3<f32>(2.2)) + fog.own, 1.0);
 }
 
 fn tone_map(c: vec3<f32>) -> vec3<f32> {
@@ -639,12 +679,7 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     // The chain's levels carry the glare (exposed) and the frame's luminance; the glare takes its light from the scene
     // (the levels' weights, `glare_weight`, summed: `Exposure::spread`).
     var lit = scene * (1.0 - exposure.spread) + bloomed.rgb / exposure.value;
-    if (VOLUMETRICS) {
-        // The air's in-scattering and transmittance to the frame's depth here, in place of the height fog's near
-        // part and the shafts (the stage keeps the analytic fog past the volume's range).
-        let fog = volume_march(v.uv);
-        lit = lit * fog.a + fog.rgb;
-    } else if (SHAFTS) {
+    if (SHAFTS) {
         lit += shafts_at(v.uv);
     }
     // Rod vision (`rod_vision`) on the light in cd/m2, over what it adds to white at the adapting luminance: the

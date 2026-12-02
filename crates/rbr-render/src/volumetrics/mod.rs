@@ -39,7 +39,8 @@ pub(crate) const DUST_EXTINCTION: f32 = 0.08;
 /// horizon's light, dimmer once the sun is low. Fitted against the rendered fog (the LUT's horizon texel reads
 /// higher, but the ray's downward half sees darker ground); heavy snow fogs stay darker than they should until
 /// the LUT is sampled per froxel. Under a fog volume the veil takes the horizon's haze itself (read back from
-/// the sky's tables in `SkyLight::day`), not this step-down.
+/// the sky's tables in `SkyLight::day`), not this step-down. Where the tables hold the day's sky the light pass
+/// samples the shown table along each froxel's ray instead (`haze_table` in `volume.wgsl`).
 pub(crate) const HORIZON: f32 = 0.03;
 /// The trail's wind, metres a second, and its settling (ours: a simple constant wind plus a slight settling, as the
 /// brief asks; no terrain following yet, that is step 4).
@@ -59,6 +60,10 @@ pub(crate) struct Volume {
     /// The sun's map and the clouds' shadow map the light pass reads (kept for the resize's rebind).
     sun_map: wgpu::TextureView,
     cloud_map: wgpu::TextureView,
+    /// The sky's shown table the light pass samples per froxel (`haze_table` in `volume.wgsl`).
+    sky: wgpu::TextureView,
+    /// The sky's aerial table: the clear air's haze colour by distance (`haze_aerial` in `volume.wgsl`).
+    aerial: wgpu::TextureView,
     tiles: wgpu::Buffer,
     blobs: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -75,13 +80,16 @@ pub(crate) struct Volume {
 
 impl Volume {
     /// The volume for frames of `size` (the frame's render size), reading the sun's `sun_map` (its cascades'
-    /// layers, then the far layer's; the headlights' layer for the lamps) and the volumetric clouds' `cloud_map`.
+    /// layers, then the far layer's; the headlights' layer for the lamps), the volumetric clouds' `cloud_map`
+    /// and the sky's shown table `sky` (the haze's colour per froxel, where it holds the day's sky).
     /// [`Volume::bind`] remakes the grid once the post pass exists, and again of every resize.
     pub(crate) fn new(
         device: &wgpu::Device,
         size: (u32, u32),
         sun_map: &wgpu::TextureView,
         cloud_map: &wgpu::TextureView,
+        sky: &wgpu::TextureView,
+        aerial: &wgpu::TextureView,
     ) -> Volume {
         let uniform = crate::gpu_util::uniform_buffer(device, "volumetrics", size_of::<Uniform>());
         let tiles = device.create_buffer(&wgpu::BufferDescriptor {
@@ -117,6 +125,8 @@ impl Volume {
             read: 0,
             sun_map: sun_map.clone(),
             cloud_map: cloud_map.clone(),
+            sky: sky.clone(),
+            aerial: aerial.clone(),
             tiles,
             blobs,
             uniform,
@@ -132,8 +142,10 @@ impl Volume {
         }
     }
 
-    /// The latest lit froxels (rgb in-scattering, a extinction) for the composite's and the effects' bind groups:
-    /// they march them front-to-back each to its own pixel's depth.
+    /// The latest lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
+    /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering in the analytic
+    /// fog's display units, a the extinction), the next the dust's and the lamps' linear in-scattering
+    /// (`volume_half` in `volume.wgsl`).
     pub(crate) fn lit(&self) -> &wgpu::TextureView {
         &self.lit[self.read]
     }
@@ -163,7 +175,7 @@ impl Volume {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d { width: nx, height: ny, depth_or_array_layers: SLICES },
+                    size: wgpu::Extent3d { width: nx, height: ny, depth_or_array_layers: 2 * SLICES },
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D3,
@@ -189,6 +201,8 @@ impl Volume {
                 &self.cloud_map,
                 &self.sun_map,
                 &self.sun_sampler,
+                &self.sky,
+                &self.aerial,
             )
         };
         self.sets = Some([set(0), set(1)]);
@@ -223,7 +237,7 @@ impl Volume {
             eye: eye.extend(0.0).to_array(),
             prev_eye: prev_eye.extend(0.0).to_array(),
             sun: params.sun_direction.extend(params.sun_strength).to_array(),
-            haze: params.ambient.extend(0.0).to_array(),
+            haze: params.ambient.extend(params.haze_table).to_array(),
             fog: params.height_fog,
             dust_colour: [self.dust_colour[0], self.dust_colour[1], self.dust_colour[2], 0.0],
             base_air: params.base_air,
@@ -286,6 +300,8 @@ fn bind_light(
     clouds: &wgpu::TextureView,
     sun: &wgpu::TextureView,
     sun_sampler: &wgpu::Sampler,
+    sky: &wgpu::TextureView,
+    aerial: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     use wgpu::BindingResource::{Sampler, TextureView};
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -301,6 +317,8 @@ fn bind_light(
             wgpu::BindGroupEntry { binding: 6, resource: TextureView(clouds) },
             wgpu::BindGroupEntry { binding: 7, resource: TextureView(sun) },
             wgpu::BindGroupEntry { binding: 8, resource: Sampler(sun_sampler) },
+            wgpu::BindGroupEntry { binding: 9, resource: TextureView(sky) },
+            wgpu::BindGroupEntry { binding: 10, resource: TextureView(aerial) },
         ],
     })
 }
@@ -313,11 +331,15 @@ pub(crate) struct Params {
     /// The haze's light (linear) which the air and the dust scatter: the horizon's, not the zenith's. The sky's
     /// tables hold the up-irradiance ([`Renderer::day_light`](crate::renderer::Renderer::day_light)), which
     /// overstates the horizon fourfold once the sun is low, so this scales them to the horizon by [`HORIZON`]
-    /// (fitted; sampling the sky LUT per froxel would replace the fit). Times
+    /// (fitted). Where the tables hold the day's sky the light pass samples them per froxel instead
+    /// (`haze_table` in `volume.wgsl`), and `haze_table` (below) carries whether it does. Times
     /// the fog's [`MIST_SKY`](crate::light_shafts) share (1 under a fog volume, 0.55 under a clear sky), as the
     /// analytic fog's (`height_fog_light`'s `sky`). The game's fog colour will not do: a stale daytime value
     /// after dark, and twice the tables' by day. The night sky's own after dark.
     pub ambient: Vec3,
+    /// Whether the light pass samples the sky's tables per froxel (1) or scatters the fitted [`Params::ambient`]
+    /// (0: where the tables hold no day sky, the first frames and at night).
+    pub haze_table: f32,
     /// The height fog's uniform ([`crate::height_fog::uniform`]).
     pub height_fog: [f32; 4],
     /// The air's base density per metre ([`crate::light_shafts::air`]).
