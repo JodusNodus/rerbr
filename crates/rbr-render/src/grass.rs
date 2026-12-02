@@ -1561,8 +1561,8 @@ mod tests {
 
     #[test]
     fn a_view_ends_the_field_where_its_cards_become_specks() {
-        // 60 degrees high: a 0.12 m card spans 1.5 lines of 1080 at 75 m; twice as far zoomed in to half the angle.
-        let view = |fov: f32| Mat4::perspective_rh(fov.to_radians(), 16.0 / 9.0, 0.1, 1000.0);
+        // 60 degrees high: a 0.12 m card spans 1.5 lines of 1080 at 75 m; twice as far at half the angle's tangent.
+        let view = |fov: f32| crate::coords::reversed(fov.to_radians(), 16.0 / 9.0, 0.1);
         let reach = |fov| Level::Dense.in_view(view(fov))[3];
         assert!((reach(60.0) - 74.8).abs() < 0.1, "{}", reach(60.0));
         assert!(reach(32.2) > 2.0 * reach(60.0) - 1.0);
