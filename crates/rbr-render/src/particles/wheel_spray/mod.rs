@@ -1,5 +1,4 @@
-//! Ours: the dust and water the tyres throw, in place of the game's tyre handlers, fake smoke, splash and wave when
-//! the renderer draws its own particles (`--enhance particles`; not the game's look). Each wheel on the ground throws
+//! Ours: the dust and water the tyres throw, in place of the game's tyre handlers, fake smoke, splash and wave. Each wheel on the ground throws
 //! by its surface ([`ground::material`]: kind, wetness, how loose), its slip, the car's speed and the standing water
 //! under it:
 //!

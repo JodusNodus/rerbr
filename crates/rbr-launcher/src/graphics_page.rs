@@ -22,8 +22,6 @@ use crate::Form;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Graphics {
     pub lighting: bool,
-    /// Our rain, snow and particles (`particles`).
-    pub particles: bool,
     pub grass: Grass,
     /// The windscreen as glass from inside, and the dash reflected in it (`windscreen`).
     pub windscreen: bool,
@@ -158,7 +156,6 @@ impl Quality {
     pub const fn graphics(self) -> Graphics {
         let high = Graphics {
             lighting: true,
-            particles: true,
             grass: Grass::Light,
             windscreen: true,
             motion_blur: false,
@@ -172,7 +169,6 @@ impl Quality {
         match self {
             Quality::Low => Graphics {
                 lighting: false,
-                particles: false,
                 grass: Grass::Off,
                 windscreen: false,
                 wet_roads: WetRoads::Off,
@@ -661,11 +657,6 @@ impl Form {
                        on the dash, and the headlights' glow at night. The costliest choice: up to \
                        half the frame time on a dry day, and a few seconds longer to load";
             rows.switch_row("Sky, sun, shadows and cockpit light", None, &mut g.lighting).on_hover_text(tip);
-
-            let tip = "GPU rain and snow around the car, rings on wet roads, sunlit and soft particles, wheel spray \
-                       and smoke, and the car's dirt. Costly in heavy rain (the mirrors draw it too), next to nothing \
-                       in the dry";
-            rows.switch_row("Rain, snow and particles", None, &mut g.particles).on_hover_text(tip);
 
             let tip = "In wet weather, a film of water and puddles on the roads, the ground about them soaked. Low: \
                        they reflect the stage's baked reflections and the sky. Medium and High: also the scenery on \

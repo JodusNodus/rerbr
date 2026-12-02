@@ -8,8 +8,8 @@
 //! - our skid table ([`skidmarks`]) and a procedurally generated skid texture ([`skid_texture`]);
 //! - the track emitters' chimney smoke, from the `.dls`.
 
-use glam::Vec3;
 use crate::skidmarks::{Record, Skidmarks};
+use glam::Vec3;
 
 use super::sim::{EmitterDef, Look, Shape, Simulation};
 use super::wheel_spray::ground::{self, Kind};
