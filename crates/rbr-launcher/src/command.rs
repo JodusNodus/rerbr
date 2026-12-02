@@ -228,8 +228,8 @@ pub struct ViewerLaunch {
     pub volume: f32,
     pub volumes: Volumes,
     pub codriver: bool,
-    /// The synthesised engine for cars without their own sound (`viewer --engine-synth`).
-    pub engine_synth: bool,
+    /// The default engine bank for cars without their own sound (`viewer --default-bank`).
+    pub default_bank: bool,
     pub hud: HudChoice,
     pub graphics: Graphics,
     pub wipers: Switch,
@@ -270,7 +270,7 @@ impl Default for ViewerLaunch {
             volume: 0.0,
             volumes: Volumes::default(),
             codriver: false,
-            engine_synth: false,
+            default_bank: false,
             hud: HudChoice::default(),
             graphics: Graphics::default(),
             wipers: Switch::default(),
@@ -300,7 +300,7 @@ impl ViewerLaunch {
             volume,
             volumes,
             codriver,
-            engine_synth,
+            default_bank,
             hud,
             graphics,
             wipers,
@@ -345,8 +345,8 @@ impl ViewerLaunch {
         if !codriver {
             args.push("--no-codriver".into());
         }
-        if *engine_synth {
-            args.push("--engine-synth".into());
+        if *default_bank {
+            args.push("--default-bank".into());
         }
         if !hud.show {
             args.push("--no-hud".into());
@@ -754,7 +754,7 @@ impl Form {
                 tyres: self.tyres_volume,
             },
             codriver,
-            engine_synth: self.engine_synth,
+            default_bank: self.default_bank,
             hud,
             graphics: self.graphics,
             wipers: self.wipers,
@@ -1254,13 +1254,13 @@ mod tests {
     }
 
     #[test]
-    fn viewer_args_pass_the_synth_opt_in() {
+    fn viewer_args_pass_the_default_bank_opt_in() {
         let stage = Stage { name: "track-54_O".into(), map: 54, letter: 'O' };
         let car = Car { slot: 5, name: "Lancer".into(), key: "rsf-49".into(), ..Car::default() };
-        let args = ViewerLaunch { stage, car, engine_synth: true, ..base() }.args().join(" ");
-        assert!(args.contains("--engine-synth"), "{args}");
-        let args = ViewerLaunch { engine_synth: false, ..base() }.args().join(" ");
-        assert!(!args.contains("--engine-synth"), "{args}");
+        let args = ViewerLaunch { stage, car, default_bank: true, ..base() }.args().join(" ");
+        assert!(args.contains("--default-bank"), "{args}");
+        let args = ViewerLaunch { default_bank: false, ..base() }.args().join(" ");
+        assert!(!args.contains("--default-bank"), "{args}");
     }
 
     #[test]

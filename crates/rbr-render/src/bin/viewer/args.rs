@@ -83,12 +83,10 @@ pub struct Args {
     pub volumes: rbr_sound::mixer::Volumes,
     /// `--no-codriver`: the pace notes off.
     pub codriver: bool,
-    /// `--engine-synth`: a pack car without an FMOD bank plays the synthesised engine instead of slot 5's
-    /// retail sound while the retail install is present (disc-less it always does).
-    pub engine_synth: bool,
-    /// The synthesised engine's per-car params, set after the car resolves (a pack car without a bank, and no
-    /// retail `audio.dat` or `--engine-synth`); `None` plays the retail or FMOD sound as before.
-    pub synth: Option<rbr_sound::synth_engine::EngineParams>,
+    /// `--default-bank`: a pack car without an FMOD bank plays the generated default bank instead of slot 5's
+    /// retail sound while the retail install is present (disc-less it always does); on a pack car with an FMOD
+    /// bank it forces the default bank, for A/B renders.
+    pub default_bank: bool,
     /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
     pub codriver_mod: Option<CodriverMod>,
     /// `--crack`: damage events (code, functor index) that crack the windows.
@@ -278,7 +276,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
-  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --engine-synth  --no-hud  --mph  --fps
+  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
               --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
@@ -351,7 +349,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let (mut ghost, mut save_ghost, mut best_ghost, mut ghost_weather) = (None, None, None, Default::default());
     let (mut save_replay, mut replay) = (None, None);
     let (mut sound, mut volume, mut codriver) = (true, 1.0, true);
-    let mut engine_synth = false;
+    let mut default_bank = false;
     let mut volumes = rbr_sound::mixer::Volumes::default();
     let (mut codriver_mod, mut codriver_voice, mut pacenotes) = (None, None, None);
     let mut codriver_style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
@@ -688,7 +686,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--volumes" => volumes = rbr_sound::mixer::Volumes::parse(&args.next().ok_or("--volumes needs E,C,F,T")?)?,
             "--no-codriver" => codriver = false,
-            "--engine-synth" => engine_synth = true,
+            "--default-bank" => default_bank = true,
             "--codriver-mod" => codriver_mod = Some(PathBuf::from(args.next().ok_or("--codriver-mod needs a folder")?)),
             "--codriver-voice" => codriver_voice = Some(args.next().ok_or("--codriver-voice needs a name")?),
             "--codriver-style" => codriver_style = args.next().ok_or("--codriver-style needs a file")?,
@@ -903,8 +901,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         volume,
         volumes,
         codriver,
-        engine_synth,
-        synth: None,
+        default_bank,
         codriver_mod: codriver_mod.map(|plugin| CodriverMod {
             plugin,
             voice: codriver_voice,
@@ -981,13 +978,9 @@ mod tests {
     }
 
     #[test]
-    fn the_synth_is_opt_in_and_unset_after_parse() {
-        let args = parse("track-54_E").unwrap();
-        assert!(!args.engine_synth);
-        assert_eq!(args.synth, None);
-        let args = parse("track-54_E --engine-synth").unwrap();
-        assert!(args.engine_synth);
-        assert_eq!(args.synth, None, "main sets the params after the car resolves");
+    fn the_default_bank_is_opt_in() {
+        assert!(!parse("track-54_E").unwrap().default_bank);
+        assert!(parse("track-54_E --default-bank").unwrap().default_bank);
     }
 
     #[test]
