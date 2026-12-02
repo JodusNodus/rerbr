@@ -13,6 +13,10 @@ use super::sim::Simulation;
 /// Ours: how far below the contact point the thrown particles die, metres.
 const FLOOR_BELOW: f32 = 1.0;
 
+/// The built-in handlers: pool, penetration add and scale, velocity modifier. Leaves fly with the push, twigs less.
+const BUILTIN: [(&str, f32, f32, f32); 2] =
+    [("g_leaf_emitter", -0.04, 60.0, 0.6), ("g_twig_emitter", -0.08, 20.0, 0.35)];
+
 #[derive(Debug, Clone)]
 struct Handler {
     material: u32,
@@ -30,9 +34,23 @@ pub struct Damping {
 }
 
 impl Damping {
-    /// No handlers: the built-in particles have no damping emitters, so bush strikes throw nothing.
-    pub fn empty() -> Damping {
-        Damping { handlers: Vec::new(), aliases: Vec::new() }
+    /// Ours, for the built-in particles: one leaf and one twig handler on every material the event names (below 255:
+    /// the game sends the event only for soft objects), by the same `(penetration + add) * mod` rule.
+    pub fn builtin(sim: &Simulation) -> Damping {
+        let handlers = (0..0xff)
+            .flat_map(|material| {
+                BUILTIN.iter().filter_map(move |&(name, add, scale, velocity)| {
+                    Some((material, sim.find(name)?, add, scale, velocity))
+                })
+            })
+            .map(|(material, pool, add, scale, velocity)| Handler {
+                material,
+                pool,
+                penetration: [add, scale],
+                velocity,
+            })
+            .collect();
+        Damping { handlers, aliases: Vec::new() }
     }
 
     pub fn new(file: &ParticleFile, sim: &Simulation) -> Damping {
@@ -71,6 +89,18 @@ impl Damping {
 mod tests {
     use super::*;
     use rbr_formats::pss;
+
+    #[test]
+    fn the_built_in_bush_throws_leaves_and_twigs() {
+        let mut sim = super::super::builtin::simulation();
+        let damping = Damping::builtin(&sim);
+        damping.event(&mut sim, 0.03, 12, Vec3::ZERO, Vec3::X);
+        assert_eq!(sim.count(), 0, "a graze throws nothing");
+        damping.event(&mut sim, 0.3, 12, Vec3::ZERO, Vec3::X);
+        assert_eq!(sim.count(), 15 + 4, "(0.3 - 0.04) * 60 leaves and (0.3 - 0.08) * 20 twigs, truncated");
+        damping.event(&mut sim, 0.3, 0xff, Vec3::ZERO, Vec3::X);
+        assert_eq!(sim.count(), 19, "no event for material 255");
+    }
 
     #[test]
     fn a_bush_throws_by_its_penetration() {

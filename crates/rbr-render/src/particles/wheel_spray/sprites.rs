@@ -28,6 +28,20 @@ pub fn all() -> [(u32, Vec<u8>); 6] {
     ]
 }
 
+/// The water wave's texture (ours, the built-in particles' stand-in for `SplashColor.dds` and `splashalpha.tga`):
+/// across `x` the sheet's length (the noise wraps, so it tiles), up `y` the profile from the wheel's edge to the
+/// sheet's top; a pale foam, clear at both profile ends, broken into streaks along the sheet.
+pub fn wave() -> Vec<u8> {
+    draw(|x, y| {
+        let across = y * 0.5 + 0.5;
+        let band = smoothstep([0.0, 0.3], across) * (1.0 - smoothstep([0.65, 1.0], across));
+        let streaks = 0.6 * noise(x, y * 0.3, 8.0) + 0.4 * noise(x, y * 0.6, 16.0);
+        let alpha = band * (0.35 + 0.65 * smoothstep([0.25, 0.75], streaks));
+        let shade = 0.82 + 0.18 * streaks;
+        [shade * 0.96, shade, shade * 1.02, alpha]
+    })
+}
+
 /// A sprite of `texel` at each texel centre, `x` and `y` from -1 to 1 (y up).
 fn draw(texel: fn(f32, f32) -> [f32; 4]) -> Vec<u8> {
     let n = SIZE as usize;
@@ -113,6 +127,15 @@ fn drop(x: f32, y: f32) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wave_is_clear_at_both_profile_ends_and_foamy_between() {
+        let rgba = wave();
+        let n = SIZE as usize;
+        let alpha = |row: usize, col: usize| rgba[(row * n + col) * 4 + 3];
+        assert!((0..n).all(|c| alpha(0, c) == 0 && alpha(n - 1, c) == 0));
+        assert!((0..n).any(|c| alpha(n / 2, c) > 100));
+    }
 
     #[test]
     fn sprites_are_clear_at_their_corners_and_solid_inside() {

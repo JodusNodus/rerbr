@@ -194,10 +194,26 @@ pub struct Particles {
     builtin: bool,
     /// Our wheel spray in place of the file's tyre handlers ([`Particles::use_wheel_spray`]).
     wheel_spray: Option<WheelSpray>,
+    /// The built-in particles with the wheel spray off the 1.02 look (no `--enhance particles`): the wheels also
+    /// leave water waves ([`Tyres::feed_waves`]). Ours; the enhanced spray has its own splash.
+    builtin_waves: bool,
     /// Each wheel's water at the last frame ([`wheel_spray::water`]), for the sound.
     water: [wheel_spray::Water; 4],
     /// Each wheel's share in bushes at the last frame ([`crate::verge::brush`]), for the sound.
     brush: [f32; 4],
+}
+
+/// What [`Particles::load`] builds the particles for: the stage (`track-54_E`) and its `selection`, the
+/// `TrackSettings.ini` section, the car (its `Cars.ini` folder, for the exhaust), the rain chosen, and whether to read
+/// the game's particle files (`retail`, the development A/B) instead of the built-in particles.
+#[derive(Clone, Copy)]
+pub struct Scene<'a> {
+    pub retail: bool,
+    pub stage: &'a str,
+    pub selection: Selection,
+    pub section: Option<&'a str>,
+    pub car: Option<&'a str>,
+    pub chosen: Option<crate::atmosphere::Rain>,
 }
 
 impl Particles {
@@ -206,21 +222,12 @@ impl Particles {
     /// ([`Stage::collision`](crate::stage::Stage::collision)). The built-in particles ([`builtin`]) when no particle
     /// file resolves or `retail` is off (the default; `--retail-particles` reads the game's files, a development A/B);
     /// `None` when they do not load.
-    #[allow(clippy::too_many_arguments)]
-    pub fn load(
-        retail: bool,
-        data: &Data,
-        stage: &str,
-        selection: Selection,
-        section: Option<&str>,
-        car: Option<&str>,
-        chosen: Option<crate::atmosphere::Rain>,
-        ground: Option<Arc<Ground>>,
-    ) -> Result<Option<Particles>, String> {
+    pub fn load(data: &Data, scene: &Scene, ground: Option<Arc<Ground>>) -> Result<Option<Particles>, String> {
+        let Scene { retail, stage, selection, section, car, chosen } = *scene;
         let maps = data.install().join("Maps");
         let path = if retail { particle_file(data, stage)? } else { None };
         let Some(path) = path else {
-            return Ok(Some(Self::builtin(data, stage, selection, section, car, chosen, ground)));
+            return Ok(Some(Self::builtin(data, scene, ground)));
         };
         let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let file = pss::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -283,6 +290,7 @@ impl Particles {
             water: Default::default(),
             brush: [0.0; 4],
             builtin: false,
+            builtin_waves: false,
         }))
     }
 
@@ -290,15 +298,8 @@ impl Particles {
     /// description ([`builtin`]) on the existing CPU simulation. The wheel spray is always on (there are no file
     /// handlers to fall back to); [`Drawn::load`] measures the dust and rebuilds it, and the viewer enables the
     /// puddles and the film with [`Particles::use_wheel_spray`] under `--enhance particles`, as with a file.
-    fn builtin(
-        data: &Data,
-        stage: &str,
-        selection: Selection,
-        section: Option<&str>,
-        car: Option<&str>,
-        chosen: Option<crate::atmosphere::Rain>,
-        ground: Option<Arc<Ground>>,
-    ) -> Particles {
+    fn builtin(data: &Data, scene: &Scene, ground: Option<Arc<Ground>>) -> Particles {
+        let Scene { stage, selection, section, car, chosen, .. } = *scene;
         let mut sim = builtin::simulation();
         let maps = data.install().join("Maps");
         let ground = ground.or_else(|| load_ground(&maps, stage, selection).map(Arc::new));
@@ -312,9 +313,12 @@ impl Particles {
             .ok()
             .and_then(|bytes| rbr_formats::dls::parse(&bytes).ok().map(|dls| TrackEmitters::new(&dls, &sim)))
             .unwrap_or_default();
+        let mut track = track;
+        track.heavy_smoke = true;
         let car_effects = CarEffects::new(&mut sim);
+        let damping = Damping::builtin(&sim);
         eprintln!(
-            "particles: built-in ({} emitters, {:?}), ground {}, no water waves",
+            "particles: built-in ({} emitters, {:?}), ground {}",
             sim.pools.len(),
             precipitation,
             if ground.is_some() { "loaded" } else { "missing" },
@@ -329,7 +333,7 @@ impl Particles {
             exhaust,
             points,
             car: car_effects,
-            damping: Damping::empty(),
+            damping,
             recorded: HashMap::new(),
             sprites: Vec::new(),
             marks: Some(SkidMarks::new(builtin::skidmarks())),
@@ -347,6 +351,7 @@ impl Particles {
             water: Default::default(),
             brush: [0.0; 4],
             builtin: true,
+            builtin_waves: true,
         };
         particles.wheel_spray = Some(WheelSpray::new(&mut particles.sim, particles.dust, false, false));
         particles
@@ -406,6 +411,7 @@ impl Particles {
     /// Throws our wheel spray in place of the file's tyre handlers (ours, the renderer's particles:
     /// [`wheel_spray`]); `puddles` when the renderer draws them, `film` its wet tarmac.
     pub fn use_wheel_spray(&mut self, puddles: bool, film: bool) {
+        self.builtin_waves = false;
         self.wheel_spray = Some(WheelSpray::new(&mut self.sim, self.dust, puddles, film));
     }
 
@@ -536,6 +542,10 @@ impl Particles {
             Some(spray) => {
                 let splats = spray.feed(&mut self.sim, &payloads, &pose, dt, from_game);
                 self.water = spray.water();
+                if self.builtin_waves {
+                    let wheels: Vec<Wheel> = payloads.iter().map(wheel_of_payload).collect();
+                    self.tyres.feed_waves(&wheels, pose.side, dt);
+                }
                 splats
             }
             None => {
@@ -695,7 +705,8 @@ impl Drawn {
     pub fn load(retail: bool, data: &Data, stage: &Stage, car: Option<&str>) -> Option<Drawn> {
         let section = stage.atmosphere.section.as_deref();
         let (chosen, ground) = (stage.atmosphere.rain, stage.collision.clone());
-        let loaded = Particles::load(retail, data, &stage.name, stage.selection, section, car, chosen, ground);
+        let scene = Scene { retail, stage: &stage.name, selection: stage.selection, section, car, chosen };
+        let loaded = Particles::load(data, &scene, ground);
         let loaded = loaded.and_then(|particles| {
             let Some(mut particles) = particles else { return Ok(None) };
             // The dust by the kind of surface, which a weather without its own `.mat` entry takes from the dry one.
@@ -705,9 +716,8 @@ impl Drawn {
                 particles.dust = wheel_spray::dust::of_stage(stage, &ground);
             }
             let mut sprites = if particles.is_builtin() {
-                // No `particles.dat`, `splashcolor.dds` or `splashalpha.tga` disc-less: our own sprites only,
-                // and the waves stay empty (`Particles::waves` draws nothing without their layer).
-                eprintln!("particles: built-in sprites only, no water waves");
+                // No `particles.dat`, `splashcolor.dds` or `splashalpha.tga`: our own sprites only.
+                eprintln!("particles: built-in sprites only");
                 gpu::Sprites::decode(&[])
             } else {
                 let mut sprites = gpu::Sprites::decode(&sprite_files(data, &particles.sprites)?);
@@ -724,6 +734,9 @@ impl Drawn {
             if particles.is_builtin() {
                 // The spray was built neutral; rebuild it in the measured dust (still empty: nothing emitted yet).
                 particles.use_wheel_spray(false, false);
+                // Until the viewer turns the enhanced spray on: the waves the 1.02 look has, on our texture.
+                particles.builtin_waves = true;
+                sprites.insert(wave::SPRITE, wheel_spray::sprites::wave());
             }
             let skid_texture = if particles.is_builtin() {
                 particles.marks.as_ref().map(|_| SkidTexture::Builtin(builtin::skid_texture()))
@@ -1005,13 +1018,15 @@ mod tests {
         let data = Data::new(&dir, None);
         // Heavy rain on a tarmac stage with the car: spray, rain, exhaust and skid marks.
         let rain = Particles::load(
-            true,
             &data,
-            "track-41_M",
-            Selection::default(),
-            Some("41O_M_heavyrain_heavycloud"),
-            Some("TESTCAR"),
-            None,
+            &Scene {
+                retail: true,
+                stage: "track-41_M",
+                selection: Selection::default(),
+                section: Some("41O_M_heavyrain_heavycloud"),
+                car: Some("TESTCAR"),
+                chosen: None,
+            },
             None,
         )
         .unwrap()
@@ -1024,13 +1039,15 @@ mod tests {
         assert_eq!(rain.rain.shown(), 1000 + 20, "heavy rain shows every drop");
         // Snow without a car: flakes and skid marks, no exhaust.
         let snow = Particles::load(
-            true,
             &data,
-            "track-41_M",
-            Selection::default(),
-            Some("13O_E_lightsnow_heavycloud"),
-            None,
-            None,
+            &Scene {
+                retail: true,
+                stage: "track-41_M",
+                selection: Selection::default(),
+                section: Some("13O_E_lightsnow_heavycloud"),
+                car: None,
+                chosen: None,
+            },
             None,
         )
         .unwrap()

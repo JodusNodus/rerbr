@@ -113,7 +113,7 @@ pub struct Tyres {
 
 impl Tyres {
     /// No handlers and no splash pools: the built-in particles throw the wheel spray instead, so this is never fed.
-    /// Its waves stay empty, and [`super::Particles::waves`] draws nothing without a wave layer.
+    /// Its waves only come from [`Tyres::feed_waves`].
     pub fn empty() -> Tyres {
         Tyres {
             handlers: Vec::new(),
@@ -214,18 +214,33 @@ impl Tyres {
         self.waves.clear();
     }
 
-    /// `E82F_Emit::Run`'s splash for wheel `w`: the level follows the payload's water; the splash and its smoke leave
-    /// the patch's edge (the +0x20 edge for the even wheels, the +0x10 for the odd), thrown out of the car's side.
-    fn splash(&mut self, sim: &mut Simulation, w: &Wheel, side: Vec3) {
+    /// `E82F_Emit::Run`'s water for wheel `w`: the level follows the payload's water. `None` out of the water or off
+    /// the ground, else the sheets' emit: the wave leaves the patch's edge (the +0x20 edge for the even wheels, the
+    /// +0x10 for the odd), thrown out of the car's side `out`; returns the level, `out` and the edge it leaves from.
+    fn wave(&mut self, w: &Wheel, side: Vec3) -> Option<(f32, Vec3, Vec3)> {
         let level = &mut self.water[w.wheel];
         *level += (w.splash - *level) * WATER_FOLLOW;
         let level = *level;
         if level <= WATER_LEAST || !w.contact {
-            return;
+            return None;
         }
         let out = if w.wheel.is_multiple_of(2) { side } else { -side };
         let at = w.edges[1 - w.wheel % 2];
         self.waves.emit(w.wheel, level, [at, w.edges[w.wheel % 2]], out);
+        Some((level, out, at))
+    }
+
+    /// Ours, for the built-in particles with the wheel spray off the 1.02 look: the waves alone, with no handlers.
+    pub fn feed_waves(&mut self, wheels: &[Wheel], side: Vec3, dt: f32) {
+        for w in wheels.iter().filter(|w| w.wheel < 4) {
+            self.wave(w, side);
+        }
+        self.waves.step(dt);
+    }
+
+    /// `E82F_Emit::Run`'s splash for wheel `w`: the wave, then the splash and its smoke from the same edge.
+    fn splash(&mut self, sim: &mut Simulation, w: &Wheel, side: Vec3) {
+        let Some((level, out, at)) = self.wave(w, side) else { return };
         let tables = [(SPLASH_COUNT, SPLASH_SIDE, SPLASH_UP), (SPLASH_SMOKE_COUNT, SPLASH_SMOKE_SIDE, SPLASH_SMOKE_UP)];
         for (pool, (count, across, up)) in self.splash.into_iter().zip(tables) {
             let Some(pool) = pool else { continue };

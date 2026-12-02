@@ -38,6 +38,9 @@ pub struct TrackEmitters {
     pub rows: Vec<Row>,
     /// Ours: the rows are switched on by their dummies ([`TrackEmitters::light`]).
     lit: bool,
+    /// Ours, the built-in particles: the smoke is heavy enough that the simulation's air friction (10, which the
+    /// built-in pools were tuned in) does not stop it; the files that carry 0 (Mont Blanc's) let it rise.
+    pub heavy_smoke: bool,
     /// Ours: the pool every row without its own emitter smokes from.
     ours: Option<usize>,
 }
@@ -71,7 +74,7 @@ impl TrackEmitters {
                 })
             })
             .collect();
-        TrackEmitters { rows, lit: false, ours: None }
+        TrackEmitters { rows, lit: false, ours: None, heavy_smoke: false }
     }
 
     /// Turns on our chimney smoke (ours, `--enhance particles`): adds its pool to `sim` when a row needs it.
@@ -81,7 +84,12 @@ impl TrackEmitters {
         }
         let rows = self.rows.iter().filter(|r| r.pool.is_none() && r.active).count();
         if rows > 0 {
-            self.ours = chimney_smoke(sim, rows).map(|def| sim.add_pool(def));
+            self.ours = chimney_smoke(sim, rows).map(|mut def| {
+                if self.heavy_smoke {
+                    def.look.weight = 10.0;
+                }
+                sim.add_pool(def)
+            });
         }
     }
 
@@ -155,7 +163,7 @@ mod tests {
 
     fn rows(active: bool, pool: Option<usize>) -> TrackEmitters {
         let rows = vec![Row { at: Vec3::new(10.0, 0.0, 0.0), reach2: 100.0, active, pool }];
-        TrackEmitters { rows, lit: false, ours: None }
+        TrackEmitters { rows, lit: false, ours: None, heavy_smoke: false }
     }
 
     #[test]

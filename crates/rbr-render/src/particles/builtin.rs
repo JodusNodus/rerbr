@@ -134,7 +134,7 @@ pub fn simulation() -> Simulation {
     fire.friction = 0.5;
     fire.wind = 0.1;
     sim.add_pool(fire);
-    let mut fire_smoke = def("g_firesmoke_emitter", 160, smoke(sprites::PUFF, [0.18, 0.18, 0.19], 0.5, 0.4, 2.8, 3.0));
+    let mut fire_smoke = def("g_firesmoke_emitter", 160, smoke(sprites::DUST, [0.18, 0.18, 0.19], 0.5, 0.4, 2.8, 3.0));
     fire_smoke.emit_rate = FIRE_SMOKE_RATE;
     fire_smoke.acceleration = Vec3::new(0.0, 0.0, 1.2);
     fire_smoke.friction = 0.6;
@@ -186,6 +186,25 @@ pub fn simulation() -> Simulation {
     dust.wind = 0.3;
     dust.lands = true;
     sim.add_pool(dust);
+    // Bush strikes (`damping.rs`): green leaves that flutter down and brown twigs that drop fast, both resting where
+    // they land.
+    for (name, rgb, size, weight, life) in [
+        ("g_leaf_emitter", [0.32, 0.45, 0.14], 0.045, 0.25, 2.2),
+        ("g_twig_emitter", [0.30, 0.22, 0.14], 0.03, 0.7, 1.4),
+    ] {
+        let mut look = smoke(sprites::STONE, rgb, 1.0, size, size * 0.8, life);
+        look.colors = [[rgb[0], rgb[1], rgb[2], 1.0], [rgb[0], rgb[1], rgb[2], 0.9], [rgb[0], rgb[1], rgb[2], 0.0]];
+        look.weight = weight;
+        look.stone = true;
+        let mut pool = def(name, 160, look);
+        pool.shape = Shape::Cone { speed: 1.2, diversion: 0.7 };
+        pool.force_variance = 0.4;
+        pool.acceleration = Vec3::new(0.0, 0.0, -6.0);
+        pool.friction = 1.2;
+        pool.wind = 0.4;
+        pool.lands = true;
+        sim.add_pool(pool);
+    }
     // Impact sparks: the look is replaced by `car.rs`'s own (additive streaks); the sprite stays.
     let spark = def("g_car_sparks_emitter", 160, smoke(sprites::STONE, [0.5, 0.45, 0.4], 1.0, 0.03, 0.02, 0.35));
     sim.add_pool(spark);
