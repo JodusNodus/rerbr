@@ -270,6 +270,47 @@ pub fn dropdown<T: Clone + PartialEq>(
     });
 }
 
+/// Finds a click that opens a filter-bar dropdown around `x` (a test screenshot of an open menu): fresh draws
+/// until one has a popup open, scanning the filter bar's height top to bottom. `draw` draws the browser with its
+/// own fresh state on each attempt, so clicks that land elsewhere change nothing.
+#[cfg(test)]
+pub fn find_popup_click(draw: impl Fn(&egui::Context), x: f32) -> Option<egui::Pos2> {
+    for y in (60..=240).step_by(8) {
+        for dx in [-16.0, -8.0, 0.0, 8.0] {
+            let at = egui::Pos2::new(x + dx, y as f32);
+            let ctx = egui::Context::default();
+            let frame = |pressed: Option<bool>| {
+                let mut events = vec![egui::Event::PointerMoved(at)];
+                if let Some(pressed) = pressed {
+                    events.push(egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                ctx.run_pass(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 760.0))),
+                        events,
+                        ..Default::default()
+                    },
+                    &draw,
+                )
+                .textures_delta
+                .clear();
+            };
+            frame(None);
+            frame(Some(true));
+            frame(Some(false));
+            if egui::Popup::is_any_open(&ctx) {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
 /// A part of a bar drawn with the browser's state.
 type Part<'a, S> = &'a dyn Fn(&mut S, &mut egui::Ui);
 
