@@ -115,9 +115,12 @@ pub const TALL_BROADLEAF: f64 = 20.;
 /// A filler broadleaf under the woods' canopy is a stand's from this height (m): the video's beech stands are straight grey
 /// stems with small high crowns from about 15 m, where a forked low-crowned model reads as a hedgerow tree.
 pub const TALL_FILL: f64 = 14.;
-/// Whether `t` is tall enough to be a stand's stem ([`TALL_BROADLEAF`], [`TALL_FILL`] for a filler).
+/// Whether `t` is tall enough to be a stand's stem ([`TALL_BROADLEAF`], [`TALL_FILL`] for a filler); a lone field giant
+/// ([`crate::solitary`]) is an oak on a short bole however tall.
 fn is_tall(t: &TreePlacement) -> bool {
-    t.kind == Kind::Broadleaf && t.height >= if t.fill { TALL_FILL } else { TALL_BROADLEAF }
+    t.kind == Kind::Broadleaf
+        && t.source != crate::trees::Source::Solitary
+        && t.height >= if t.fill { TALL_FILL } else { TALL_BROADLEAF }
 }
 const TALL_BASE: f64 = 0.4;
 const TALL_START: f64 = 0.5;
@@ -3489,11 +3492,13 @@ impl TreeSet {
         };
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
         let stand = crate::stands::at(t.e, t.n, wood);
-        let follows = (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW;
+        // A lone field giant ([`crate::solitary`]) is the video's dark full oak, whatever its stand.
+        let solitary = t.source == crate::trees::Source::Solitary;
+        let follows = !solitary && (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW;
         // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's:
         // the video's November is about half full crowns, the rest half-leafed and bare twigs, in the open and in the
         // woods alike (sweep-7 drew woods 70 % full, and dense orange at that).
-        let state = if t.kind == Kind::Conifer {
+        let state = if t.kind == Kind::Conifer || solitary {
             TreeState::Full
         } else {
             // The video survey's shares: about 48 % full, 10 % half, 42 % bare, the small crowns of hedgerows and
@@ -3638,12 +3643,17 @@ fn scene_primitive(p: Primitive) -> ScenePrimitive {
 /// any, and over [`TALL_BROADLEAF`] m the models whose crown starts over [`TALL_BASE`]. Indices into `candidates`.
 fn narrow(t: &TreePlacement, candidates: &[Vec<&Entry>], dims: &[(f64, f64)], distant: bool) -> Vec<usize> {
     // A tall broadleaf takes the broadest model ([`BIG_TREE`]), one in [`BIG_OTHER`] any.
-    let broad: Vec<usize> = if t.kind == Kind::Broadleaf && t.height >= BIG_TREE && !hash(t.n, t.e).is_multiple_of(BIG_OTHER) {
-        let widest = candidates.iter().map(|g| g[0].span * g[0].fill).fold(0., f64::max);
-        (0..candidates.len()).filter(|&i| dims[i].1 >= 0.8 * widest).collect()
-    } else {
-        Vec::new()
-    };
+    let solitary = t.source == crate::trees::Source::Solitary;
+    let broad: Vec<usize> =
+        if t.kind == Kind::Broadleaf && t.height >= BIG_TREE && (solitary || !hash(t.n, t.e).is_multiple_of(BIG_OTHER))
+        {
+            // A lone giant takes the broadest model alone.
+            let widest = candidates.iter().map(|g| g[0].span * g[0].fill).fold(0., f64::max);
+            let share = if solitary { 0.95 } else { 0.8 };
+            (0..candidates.len()).filter(|&i| dims[i].1 >= share * widest).collect()
+        } else {
+            Vec::new()
+        };
     let mut allowed = if broad.is_empty() { (0..candidates.len()).collect() } else { broad };
     if t.kind == Kind::Broadleaf && distant {
         // A slope's canopy is crowns that meet: the models with a long bare bole (the forest photo cards, a pole and a small cap)

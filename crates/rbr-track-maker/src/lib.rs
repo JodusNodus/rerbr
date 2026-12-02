@@ -81,6 +81,7 @@ pub mod clearing;
 pub mod crown;
 mod crownmesh;
 pub mod shrubs;
+pub mod solitary;
 pub mod signfaces;
 pub mod stands;
 pub mod sideroads;

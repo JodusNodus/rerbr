@@ -94,6 +94,8 @@ pub enum Source {
     Cover,
     /// The yellow and green stands' mid layer (`stands::understorey`), drawn only.
     Scatter,
+    /// A lone big crown with the canopy fill round it merged in (`solitary::merge`).
+    Solitary,
 }
 
 /// The look of a ground cover shrub; `None` for every shrub that is not one.

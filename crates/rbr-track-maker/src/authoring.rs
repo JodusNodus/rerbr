@@ -267,6 +267,7 @@ pub fn tree_row(t: &crate::trees::TreePlacement) -> serde_json::Value {
         crate::trees::Source::Added => "added",
         crate::trees::Source::Cover => "cover",
         crate::trees::Source::Scatter => "scatter",
+        crate::trees::Source::Solitary => "solitary",
     };
     let cover = match t.cover {
         crate::trees::Cover::None => "",

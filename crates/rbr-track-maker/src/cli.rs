@@ -933,6 +933,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         None => Vec::new(),
     };
+    {
+        let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
+        let side = |e, n| crate::poles::side_of(&plan, e, n);
+        let (merged, clumps, absorbed) = crate::solitary::merge(std::mem::take(&mut placements), &side);
+        say!("solitary crowns: {clumps} lone crowns took {absorbed} fill crowns round them");
+        placements = merged;
+    }
     match a.understorey.as_deref() {
         None | Some("on") => {
             let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();

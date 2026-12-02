@@ -537,6 +537,16 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Roots (`treeset::root_exposure`, in `finish`): a near model's vertices within `ROOT_BAND` 1 m of its lowest and past `ROOT_OUT` 1.3 trunk
   radii from the axis must not stand over the lowest drawn ground below them: the tree sinks by the excess + 0.03 m, ≤ `ROOT_EXTRA_MAX` 0.8 m
   (drawn only; proof.py collision unchanged). On 9.8-10.6 km 17 % of 1245 near trees had roots over the ground (median 0.18 m, max 1.9).
+- Solitary crowns (`solitary::merge`, 2 Dec): the leaf-off LiDAR detects half a field oak's crown and the canopy fill covers
+  the rest with small trees (s 5999: a 14.9 m crown of 5 m and five fill crowns; 13224 three fill crowns, no detected one),
+  so the video's lone giants drew as clumps of slender trees. A clump of touching crowns (discs within `GAP` 0.5 m) of at
+  most 10, all broadleaf, on one side of the road, its tallest detected crown (else tallest fill) ≥ 10 m, at most 2 detected
+  and those no more than the fill (or 2 overlapping within 0.75 of their radii) and reaching ≤ 13 m from it, is one tree:
+  the main crown, the clump's height, radius `min(reach, 0.75 h) / FIELD_CROWN_GAIN`, `Source::Solitary`. The tree set
+  draws it full, outside its stand's mix, on the broadest model alone (0.95 of the widest span), never as a tall stem.
+  Chevron: 169 clumps took 444 fill crowns. Collision changes where a merged clump stands within the trees' collision reach
+  (5.88-6.5 km: 9 trunk colliders out, 8 in). Still missing: 6447, 6896 (no clump the rule takes), 13224 (a third crown
+  13.5 m off).
 - Dead ends: `--species DIR` (generated species trees replacing the tree models): tried, no gain over the Poly Haven and tree-set
   models in the open (blobby, lighter, +94 MB textures), removed; `scripts/track-maker/species-trees.py` stays (it also generates
   the hedge sections and models a tree set can name). Sketchfab rejects: non-native species, wrong season or
