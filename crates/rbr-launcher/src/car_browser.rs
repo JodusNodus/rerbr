@@ -56,11 +56,8 @@ const OTHER: &str = "Other";
 
 /// Where a car comes from, as the Source dropdown and the inspector say it: one label in both places so the
 /// words cannot drift. The inspector adds the detail (the slot, the RSF number) after it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// No source picked: every car.
-    #[default]
-    All,
     Retail,
     RallySimFans,
     Added,
@@ -72,7 +69,6 @@ impl Source {
     /// The word for the filter bar's dropdown and the inspector's Source.
     pub fn label(self) -> &'static str {
         match self {
-            Source::All => "All sources",
             Source::Retail => "RBR 1.02",
             Source::RallySimFans => "RallySimFans",
             Source::Added => "Added by you",
@@ -619,7 +615,7 @@ impl CarBrowser {
         let drives: Vec<(Option<Drive>, String)> = std::iter::once((None, "Any drive".to_owned()))
             .chain(Drive::ALL.map(|d| (Some(d), d.label().to_owned())))
             .collect();
-        let sources: Vec<(Option<Source>, String)> = std::iter::once((None, Source::All.label().to_owned()))
+        let sources: Vec<(Option<Source>, String)> = std::iter::once((None, browser::ALL_SOURCES.to_owned()))
             .chain(sources(&self.rows).into_iter().map(|(s, n)| (Some(s), format!("{}  {n}", s.label()))))
             .collect();
         let sorts: Vec<(Sort, String)> = Sort::ALL.map(|s| (s, s.label().to_owned())).to_vec();
@@ -659,7 +655,7 @@ impl CarBrowser {
     ) {
         let class_text = self.filter.class.clone().unwrap_or_else(|| "All classes".to_owned());
         let drive_text = self.filter.drive.map_or("Any drive", Drive::label).to_owned();
-        let source_text = self.filter.source.map_or(Source::All.label(), Source::label).to_owned();
+        let source_text = self.filter.source.map_or(browser::ALL_SOURCES, Source::label).to_owned();
         let sort_text = format!("Sort: {}", self.sort.label());
         let class = |s: &mut Self, ui: &mut egui::Ui| {
             browser::dropdown(ui, "cars class", widths[0], &class_text, &mut s.filter.class, classes)

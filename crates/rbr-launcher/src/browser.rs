@@ -7,6 +7,9 @@ use egui::{Align2, Color32, FontId, Key, Modifiers, Pos2, Rect, RichText, Sense,
 use crate::kit;
 use crate::theme::{self, TEXT, TEXT_2, TEXT_3};
 
+/// The Source dropdown's first option: no source picked.
+pub const ALL_SOURCES: &str = "All sources";
+
 pub const GREY: Color32 = theme::TEXT_2;
 pub const DIM: Color32 = theme::TEXT_3;
 pub const STAR: Color32 = theme::WARN;
