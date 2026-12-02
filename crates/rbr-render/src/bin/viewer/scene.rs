@@ -670,8 +670,8 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
         "relight: bake sun {:.3}, strength {:.3}, r {:.3}, open {:.3}",
         bake.bake_sun, bake.strength, bake.r, bake.open
     );
-    // A converted stage states its sun in its scene (`stage::btb`); the others have only the bake's.
-    let stated = rbr_render::stage::btb_track(name).is_some().then_some(stage.atmosphere.sun_direction);
+    // A converted stage's scene or an RSF author's section may state the bake's sun; retail stages have the fit's.
+    let stated = stage.atmosphere.stated_sun;
     stage.atmosphere.sun_direction = relight::own_sun(&bake, stated, stage.atmosphere.sun_direction);
     // The clock and the relight anchor on the stage's own sun.
     let bake = relight::Relight { bake_sun: -stage.atmosphere.sun_direction, ..bake };

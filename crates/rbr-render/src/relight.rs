@@ -14,13 +14,15 @@ use crate::atmosphere::{Atmosphere, TimeWord};
 use crate::stage::{Anchor, Layer, Mesh, Stage, Vertex};
 use glam::Vec3;
 
-/// The fit's correlation from which its sun is the bake's even over a sun the stage states (Loch Ard N, 51N, 63N, the
-/// unbaked RSF stages fit below it).
+/// The fit's correlation from which its sun is the bake's even over a sun the stage states (Loch Ard N, 51N, 63N, 21O,
+/// the unbaked RSF stages fit below it).
 pub const FIT_HOLDS: f32 = 0.35;
 
 /// The stage's own sun, as `Atmosphere::sun_direction`: the bake's where the fit holds, so the drawn sun and its
-/// shadows match the baked light; below [`FIT_HOLDS`] the sun the stage states (a converted stage's scene), else
-/// still the fit's while there is one (r above 0; it matched the 1.02 `SunDir` of RSF 532 at r 0.25), else `fallback`.
+/// shadows match the baked light; below [`FIT_HOLDS`] the sun the stage's author states (a converted stage's scene,
+/// an RSF section's `SunDir`; `Atmosphere::stated_sun`), else (retail) still the fit's while there is one (r above 0),
+/// else `fallback`. A retail overcast bake (21O, r 0.31) has no sun to fit: its sun lies where the fit happens to
+/// point, which the 1.02 `SunDir` (no longer read) did not.
 pub fn own_sun(bake: &Relight, stated: Option<Vec3>, fallback: Vec3) -> Vec3 {
     match stated {
         _ if bake.r >= FIT_HOLDS => -bake.bake_sun,

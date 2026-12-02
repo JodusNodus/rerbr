@@ -388,6 +388,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
     let mut atmosphere = Atmosphere::load(rbr_btb::stage::SKY_STAGE, selection.weather.as_str(), sky.as_deref());
     if scene.sun_direction.is_some() {
         atmosphere.sun_direction = sun;
+        atmosphere.stated_sun = Some(sun);
     }
     if let Some(air) = scene.air {
         atmosphere.grade = air.grade.as_ref().and_then(|file| {

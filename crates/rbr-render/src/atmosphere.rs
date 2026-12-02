@@ -19,8 +19,12 @@ pub struct Atmosphere {
     /// The weather row's words (`54O_E_lightrain_heavycloud`, the name of its 1.02 `TrackSettings.ini` section) the
     /// values come from ([`Atmosphere::of_words`]), `None` for the defaults.
     pub section: Option<String>,
-    /// The direction the sunlight travels (`SunDir`, stage space, pointing down).
+    /// The direction the sunlight travels (stage space, pointing down): the bake fit's moved by the clock
+    /// (`relight::own_sun`).
     pub sun_direction: Vec3,
+    /// The sun the stage's author states for its bake, which wins over a weak bake fit (`relight::own_sun`): a converted
+    /// stage's scene sun, an RSF section's `SunDir`.
+    pub stated_sun: Option<Vec3>,
     /// `Ambient{Red,Green,Blue}` and `Diffuse{Red,Green,Blue}`.
     pub ambient: Vec3,
     pub diffuse: Vec3,
@@ -281,6 +285,7 @@ impl Default for Atmosphere {
         Atmosphere {
             section: None,
             sun_direction: Vec3::new(0.6, -0.6, 0.5).normalize(),
+            stated_sun: None,
             ambient: Vec3::splat(0.5),
             diffuse: Vec3::splat(0.5),
             car_ambient: 1.74,
@@ -348,8 +353,9 @@ impl Atmosphere {
     }
 
     /// The weather with a RallySimFans author's own section over it, kept as the stage's content as a BTB stage's dome
-    /// is: its linear fog (`UseFog`, `FogStart`, `FogEnd`, `Fog*`, the backdrop's `SuperbowlFog*`) and the time of day
-    /// its `Comment` states. Its sun, light and cloud face are not read (ours: the bake fit and clock, the cover).
+    /// is: its linear fog (`UseFog`, `FogStart`, `FogEnd`, `Fog*`, the backdrop's `SuperbowlFog*`), the time of day
+    /// its `Comment` states and its `SunDir` (the bake's sun where the fit is weak, `relight::own_sun`). Its light and
+    /// cloud face are not read (ours: the clock's light, the cover).
     fn with_author(self, own: &ini::Section) -> Atmosphere {
         let number = |key: &str, default: f32| own.get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(default);
         let colour = |prefix: &str, d: Vec3| {
@@ -361,7 +367,13 @@ impl Atmosphere {
         };
         let use_fog = own.get("UseFog").map_or(self.use_fog, |v| v.eq_ignore_ascii_case("true"));
         let fog_end = number("FogEnd", self.fog_end);
+        let stated_sun = own
+            .get("SunDir")
+            .map(|v| v.split_whitespace().filter_map(|n| n.parse::<f32>().ok()).collect::<Vec<_>>())
+            .filter(|n| n.len() == 3)
+            .and_then(|n| Vec3::new(n[0], n[1], n[2]).try_normalize());
         Atmosphere {
+            stated_sun: stated_sun.or(self.stated_sun),
             fog_color: colour("Fog", self.fog_color),
             fog_start: number("FogStart", self.fog_start),
             fog_end: if use_fog { fog_end } else { fog_end.max(CLEAR_FOG_END) },
@@ -690,7 +702,8 @@ mod tests {
         let fogged = Atmosphere::of_words("450M_hazy_lightcloud").with_author(&own[0]);
         assert!(fogged.use_fog);
         assert_eq!((fogged.fog_end, fogged.fog_color.x), (2000.0, 1.0));
-        assert_eq!(fogged.sun_direction, Atmosphere::default().sun_direction, "the sun stays ours");
+        assert_eq!(fogged.sun_direction, Atmosphere::default().sun_direction, "the sun stays the fit's");
+        assert_eq!(fogged.stated_sun, Some(Vec3::NEG_Y));
         assert_eq!(fogged.stated_time, Some((TimeWord::Night, TimeSource::Comment)));
         let clear = Atmosphere::of_words("580M_crisp_clear").with_author(&own[1]);
         assert_eq!((clear.fog_start, clear.fog_end, clear.use_fog), (25.0, CLEAR_FOG_END, false));

@@ -406,11 +406,15 @@ dome, not a missing-texture gap).
 the stage's season row by the weather word, `row_name`) and gives them our values (`Atmosphere::of_words`, phase 6e,
 2026-12-02): per preset the linear fog, `UseFog`, cloud haze and backdrop range, per cloud word the car's shadow and the
 cloud face, the medians of the 387 retail sections (nearly uniform per word; ambient and diffuse 0.5 in 380). No
-`TrackSettings.ini` is read (the embedded table is gone); the sun is the bake fit's, also below r 0.35 (a BTB stage's
-stated sun first; on RSF 532 the weak fit lay within 6 degrees of the old `SunDir`), moved by the clock. Retail's per-stage quirks go (a stage's own `UseFog` under a clear row: 5 of 41
+`TrackSettings.ini` is read (the embedded table is gone); the sun is the bake fit's moved by the clock; below r 0.35 the
+author's stated sun (a BTB scene's, an RSF section's `SunDir`; `Atmosphere::stated_sun`), retail the weak fit's.
+Retail 21O (an overcast bake, r 0.31) thus lost its 1.02 `SunDir`: at 12:00 under `--clouds clear` the sun stands
+behind the left tree line and the start's road lies in shade (before: shadows across it; same with the old `SunDir`
+forced on the new code, `/tmp/physical-sky/exp/sheet.png`). Retail's per-stage quirks go (a stage's own `UseFog` under a clear row: 5 of 41
 `crisp_clear`, 14 of 38 `hazy_partcloud`, 7 of 39 `norain_lightcloud` retail rows). An RSF stage's own section is
 its content (as a BTB dome; decided 2026-12-02): its fog (`UseFog`, range, colour, backdrop range) and `Comment` time
-over the words (`Atmosphere::with_author`, `rsf::settings_section`); its sun, light and cloud face are not read. `viewer --fog off|light|heavy` puts our
+over the words (`Atmosphere::with_author`, `rsf::settings_section`), and its `SunDir` where the fit is weak; its
+light and cloud face are not read. `viewer --fog off|light|heavy` puts our
 height fog over any section; `--clouds` and `--precipitation` put any sky over any row. Haze is the linear fog's
 range, at least 600 m without `UseFog` (retail 69's light fog, stages 71 and 45's rows at 25..215 m hid the stage in a
 white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled clouds and tone curve are ours.
@@ -595,7 +599,7 @@ probably fit the wrong hour.
   saturated clothes are not lifted past their texture). No stage paints shadows into its track textures (every
   installed variant, 2026-10-23).
 - The stage's own sun is the fitted bake sun (`relight::own_sun`): 40 variants' old `SunDir` lay over 20 degrees off
-  it; below r 0.35 a BTB stage's stated sun wins (6e: `SunDir` is no longer read).
+  it; below r 0.35 the author's stated sun wins (BTB scene, RSF `SunDir`); retail keeps the weak fit (6e).
 - The eye's white balance (`day_light` in `skylight.wgsl`, with `lighting`): CIECAM02's degree of adaptation `D`
   toward the open ground's light, less toward a warm one (user's call, 2026-11-01): `D` falls to 0.4 of itself as that
   light's red over blue grows to 1.35 times noon's. At full `D` a low sun's warmth was balanced away (Torre Vecchia
