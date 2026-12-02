@@ -4,7 +4,7 @@
 //! calls in the middle (`centre`, `splits`, `countdown`), the dial at the bottom right (`dial`), the car's status at
 //! the bottom left (`car_status`) and the telemetry the player asked for beside the dial and under the status
 //! (`telemetry`). Shapes and the default font, not the minidash or digidash art; the pace notes are the game's
-//! sprites when present, else our vector icons (`pace`).
+//! our vector icons (`pace_vector`); the game's sprites only for the development A/B (`pace`).
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
 
@@ -37,7 +37,7 @@ const ALERT: Color32 = Color32::from_rgb(240, 160, 60);
 /// A sector ahead of the best lap's.
 const AHEAD: Color32 = Color32::from_rgb(90, 210, 110);
 
-/// Our HUD, with the game's pace sprites or our vector icons ([`Stock::new`]).
+/// Our HUD, with our vector pace icons ([`Stock::new`]).
 #[derive(Default)]
 pub struct Stock {
     sprites: pace::Sprites,
@@ -46,9 +46,9 @@ pub struct Stock {
 }
 
 impl Stock {
-    /// The HUD with `data`'s pace sprites, or our vector icons throughout for the development A/B switch.
-    pub fn new(data: &rbr_formats::data::Data, own_pace_icons: bool) -> Stock {
-        if own_pace_icons {
+    /// The HUD with our vector pace icons, or `data`'s pace sprites when `retail_pace_icons` (development A/B).
+    pub fn new(data: &rbr_formats::data::Data, retail_pace_icons: bool) -> Stock {
+        if !retail_pace_icons {
             return Stock::default();
         }
         Stock { sprites: pace::Sprites::load(data), ..Stock::default() }

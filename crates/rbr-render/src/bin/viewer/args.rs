@@ -178,8 +178,8 @@ pub struct Args {
     /// `--pause-menu MOVES`: the screenshot shows the pause menu, opened and then moved through `MOVES` (`u` up, `d`
     /// down, `l` left, `r` right, `e` select, `b` back; `-` none).
     pub pause_menu: Option<Vec<Nav>>,
-    /// `--own-pace-icons`: our vector pace icons even when the install's sprites loaded (development A/B).
-    pub own_pace_icons: bool,
+    /// `--retail-pace-icons`: the install's pace sprites in place of our vector icons (development A/B).
+    pub retail_pace_icons: bool,
     /// `--no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide` and `--hud-show`.
     pub hud: HudOptions,
     /// `--ghost`, `--save-ghost`, `--best-ghost` and `--ghost-weather`.
@@ -281,7 +281,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
-              --own-pace-icons  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
+              --retail-pace-icons  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
   events:     --birdstrike  --rescue-at STEP  --seed N
   runs:       --screenshot PNG  --video FILE[.webp]  --video-fps N  --video-span FROM,TO  --frames N  --profile  --perf-log DIR  --sequence N  --sequence-step N  --time S  --quit-after S|go+S|end+S
@@ -379,7 +379,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut hdr = false;
     let mut title = None;
     let mut pause_menu = None;
-    let mut own_pace_icons = false;
+    let mut retail_pace_icons = false;
     let mut hud =
         HudOptions { show: true, mph: false, fps: false, stack: 0, parts: Parts::default(), layout: Layout::default() };
     let mut at_drive = None;
@@ -698,7 +698,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--codriver-style" => codriver_style = args.next().ok_or("--codriver-style needs a file")?,
             "--codriver-ranges" => codriver_ranges = args.next().ok_or("--codriver-ranges needs a file")?,
             "--pacenotes" => pacenotes = Some(PathBuf::from(args.next().ok_or("--pacenotes needs a file")?)),
-            "--own-pace-icons" => own_pace_icons = true,
+            "--retail-pace-icons" => retail_pace_icons = true,
             "--no-hud" => hud.show = false,
             "--mph" => hud.mph = true,
             "--fps" => hud.fps = true,
@@ -935,7 +935,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         wipers,
         look_back,
         pause_menu,
-        own_pace_icons,
+        retail_pace_icons,
         hud,
         ghost,
         save_ghost,
@@ -993,9 +993,9 @@ mod tests {
     }
 
     #[test]
-    fn own_pace_icons_are_an_opt_in_development_choice() {
-        assert!(!parse("track-54_E").unwrap().own_pace_icons);
-        assert!(parse("track-54_E --own-pace-icons").unwrap().own_pace_icons);
+    fn retail_pace_icons_are_an_opt_in_development_choice() {
+        assert!(!parse("track-54_E").unwrap().retail_pace_icons);
+        assert!(parse("track-54_E --retail-pace-icons").unwrap().retail_pace_icons);
     }
 
     #[test]
