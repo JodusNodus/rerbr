@@ -367,13 +367,8 @@ impl Atmosphere {
         };
         let use_fog = own.get("UseFog").map_or(self.use_fog, |v| v.eq_ignore_ascii_case("true"));
         let fog_end = number("FogEnd", self.fog_end);
-        let stated_sun = own
-            .get("SunDir")
-            .map(|v| v.split_whitespace().filter_map(|n| n.parse::<f32>().ok()).collect::<Vec<_>>())
-            .filter(|n| n.len() == 3)
-            .and_then(|n| Vec3::new(n[0], n[1], n[2]).try_normalize());
         Atmosphere {
-            stated_sun: stated_sun.or(self.stated_sun),
+            stated_sun: sun_dir(own).or(self.stated_sun),
             fog_color: colour("Fog", self.fog_color),
             fog_start: number("FogStart", self.fog_start),
             fog_end: if use_fog { fog_end } else { fog_end.max(CLEAR_FOG_END) },
@@ -386,6 +381,21 @@ impl Atmosphere {
                 .map(|word| (word, TimeSource::Comment)),
             ..self
         }
+    }
+
+    /// A retail stage's (no folder of its own) `SunDir` from its section in the install's `Maps/TrackSettings.ini`
+    /// (`maps`), as [`Atmosphere::stated_sun`]: the RBR source's content, the bake's sun where the fit is weak
+    /// (`relight::own_sun`). Nothing else of the section is read; without the file, nothing changes.
+    pub fn with_retail_sun(self, name: &str, maps: &std::path::Path) -> Atmosphere {
+        if self.stated_sun.is_some() || stage_files::folder(name).is_some() {
+            return self;
+        }
+        let sun = self.section.as_deref().and_then(|section| {
+            let text = std::fs::read(maps.join("TrackSettings.ini")).ok()?;
+            let sections = ini::parse(&String::from_utf8_lossy(&text)).ok()?;
+            sections.iter().find(|s| s.name.eq_ignore_ascii_case(section)).and_then(sun_dir)
+        });
+        Atmosphere { stated_sun: sun, ..self }
     }
 
     /// The light and haze of a weather row's words (`54O_E_lightrain_heavycloud`): ours, the values most retail
@@ -583,6 +593,12 @@ fn row_name(name: &str, weather: &str) -> Option<String> {
         .or_else(|| Some(format!("{number}{letter}_{own}")))
 }
 
+/// A section's `SunDir`, normalised (the direction the sunlight travels).
+fn sun_dir(section: &ini::Section) -> Option<Vec3> {
+    let n: Vec<f32> = section.get("SunDir")?.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+    (n.len() == 3).then(|| Vec3::new(n[0], n[1], n[2]).try_normalize()).flatten()
+}
+
 /// The global cloud face a cover word shows with the lighting off (`stage::cloud_shows`): the face most retail
 /// sections of the word name, the rain's under a falling sky.
 fn cloud_face(cloud: &str, falls: bool) -> &'static str {
@@ -707,6 +723,24 @@ mod tests {
         assert_eq!(fogged.stated_time, Some((TimeWord::Night, TimeSource::Comment)));
         let clear = Atmosphere::of_words("580M_crisp_clear").with_author(&own[1]);
         assert_eq!((clear.fog_start, clear.fog_end, clear.use_fog), (25.0, CLEAR_FOG_END, false));
+    }
+
+    #[test]
+    fn a_retail_stage_takes_only_its_sections_sun() {
+        let maps = std::env::temp_dir().join(format!("rbr-retail-sun-{}", std::process::id()));
+        std::fs::create_dir_all(&maps).unwrap();
+        std::fs::write(maps.join("TrackSettings.ini"), "[21O_M_norain_lightcloud]\nSunDir = 0 -2 0\nUseFog = true\n")
+            .unwrap();
+        let words = Atmosphere::of_words("21O_M_norain_lightcloud");
+        let retail = words.clone().with_retail_sun("track-21_O", &maps);
+        assert_eq!(retail.stated_sun, Some(Vec3::NEG_Y));
+        assert_eq!(Atmosphere { stated_sun: None, ..retail }, words, "nothing else is read");
+        let missing = std::env::temp_dir().join("rbr-retail-sun-none");
+        assert_eq!(
+            Atmosphere::of_words("21O_M_norain_lightcloud").with_retail_sun("track-21_O", &missing).stated_sun,
+            None
+        );
+        let _ = std::fs::remove_dir_all(&maps);
     }
 
     #[test]

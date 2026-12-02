@@ -207,8 +207,9 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
   under RSF (user decision 2026-11-04); `prepare` copies the embedded bytes with no `Data` lookup. The `.ini` is
   never read for a BTB stage, so `prepare` always uses the minimal authored file (`base/Maps/track-41_M.ini`:
   `NumTextures=0`; the generator fails when retail stops holding 34 `Texture` entries).
-- `Maps/TrackSettings.ini` (**gone**, phase 6e 2026-12-02): the sky values are ours from the weather row's words
-  (`Atmosphere::of_words`), no embedded table, no install read. A RallySimFans stage's `TrackSettings<id>.ini` is read
+- `Maps/TrackSettings.ini` (**gone** as a table, phase 6e 2026-12-02): the sky values are ours from the weather row's
+  words (`Atmosphere::of_words`), no embedded table. A retail stage's section gives only its `SunDir` from the install
+  (`with_retail_sun`, used where the bake fit is weak); disc-less there are no retail stages. A RallySimFans stage's `TrackSettings<id>.ini` is read
   for its section names (the season's rows, `Season::of_rsf`: result-deciding, kept) and the chosen row's fog and
   `Comment` (the author's content, `rsf::settings_section`) only.
 - `Misc/ai/ai.ini` + `aidrv.ini` (**table**, embedded-only complete): `rbr_season::ai::load_ai` parses them with
