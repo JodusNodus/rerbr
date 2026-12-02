@@ -73,11 +73,18 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
 - Pace card (ours, 2026-12-02; `hud::stock::card`, state in `HudModel` `Card`): the default pace display, replacing the
   old centre note. One card under the progress bar (the `pace` part, movable and scaled with the HUD): the call's
   symbol, the metres left (snapped as the game's countdown), a thin bar of the way covered since the call and the call's
-  words; a custom co-driver's text call shows its words as the symbol. It appears with the call (the same `callout` as
+  words. It appears with the call (the same `callout` as
   the note and the stack, so it follows the audio call time), fades in over 0.25 s and out over 0.5 s from the car
   passing the note's distance (a note without one holds 4 s); nothing is drawn between calls, a new call replaces it.
   The "then" chip shows the next key within 120 m of the shown note (distance only: a time rule would need the speed
-  ahead). `viewer --pace-card off|card|then` (default then), `--pace-card-scale 50..200`; the launcher's Pace card row
+  ahead), at any distance when the call is linked (a custom co-driver's fired call ending with an AND, INTO or ONTO,
+  `HudCall::link`, or such a note between it and the next symbol note), with a small arrow between card and chip.
+  The link words and the plugin's modifier calls (CUT, DONTCUT, LONG, TIGHTENS, TIGHTENSBAD, MAYBE) are no notes of
+  their own, on the card or the stack (`pace::custom_symbol` gives none): a modifier marks the corner before it within
+  2 m (LuppisV3's 1110 files write every one 0.1 m after its corner, a second 0.1 m after the first; a few 0.1 m
+  before it, which then mark the next corner), with the 1.02 modifier bits of the key's flags, as thin marks in a column
+  down the corner icon's outer side (`Mods`, `pace_vector::marks`: chevron cut, crossed chevron don't cut, arc long,
+  spiral tightens, spiral with a dot bad, ? maybe); the sprite path (A/B) has none. `viewer --pace-card off|card|then` (default then), `--pace-card-scale 50..200`; the launcher's Pace card row
   (`pace_card`, `pace_card_scale`). `--pace-stack N` stays the right-edge column (classic, 0 by default); not on the
   pause menu's HUD page.
 - The game's 3D notes (`AID_MARKER`) are not drawn (dropped 2026-10-27).

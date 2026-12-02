@@ -77,11 +77,60 @@ impl Default for PaceCard {
     }
 }
 
+/// The marks a corner carries (ours): the call's modifier bits (`modifier`) and the Pacenote plugin's modifier calls
+/// (`CUT`, `DONTCUT`, `LONG`, `TIGHTENS`, `TIGHTENSBAD`, `MAYBE`), drawn on its icon rather than as notes of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mods(u8);
+
+impl Mods {
+    pub const CUT: Mods = Mods(1);
+    pub const DONT_CUT: Mods = Mods(2);
+    pub const LONG: Mods = Mods(4);
+    pub const TIGHTENS: Mods = Mods(8);
+    pub const TIGHTENS_BAD: Mods = Mods(16);
+    pub const MAYBE: Mods = Mods(32);
+    /// In the order the icon draws them.
+    pub const ALL: [Mods; 6] = [Mods::CUT, Mods::DONT_CUT, Mods::LONG, Mods::TIGHTENS, Mods::TIGHTENS_BAD, Mods::MAYBE];
+
+    pub fn has(self, mark: Mods) -> bool {
+        self.0 & mark.0 != 0
+    }
+
+    /// The marks of a key's flag word (the 1.02 modifier bits, as `rbr_formats::pacenote::notes::MODIFIERS`).
+    pub fn of_flags(flags: u32) -> Mods {
+        let bits = [(0x40, Mods::CUT), (0x20, Mods::DONT_CUT), (0x400, Mods::LONG), (0x4, Mods::TIGHTENS)];
+        let bits = bits.into_iter().chain([(0x80, Mods::TIGHTENS_BAD), (0x2000, Mods::MAYBE)]);
+        Mods(bits.filter(|(bit, _)| flags & bit != 0).fold(0, |all, (_, m)| all | m.0))
+    }
+
+    /// The mark a plugin modifier call (`id::CUT` and the like) says.
+    fn of_call(call: u32) -> Option<Mods> {
+        Some(match call {
+            id::CUT => Mods::CUT,
+            id::DONTCUT => Mods::DONT_CUT,
+            id::LONG => Mods::LONG,
+            id::TIGHTENS => Mods::TIGHTENS,
+            id::TIGHTENSBAD => Mods::TIGHTENS_BAD,
+            id::MAYBE => Mods::MAYBE,
+            _ => return None,
+        })
+    }
+}
+
+impl std::ops::BitOr for Mods {
+    type Output = Mods;
+    fn bitor(self, other: Mods) -> Mods {
+        Mods(self.0 | other.0)
+    }
+}
+
 /// A symbol: what, which way, and the game's colour.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Symbol {
     pub kind: Kind,
     pub left: bool,
+    /// The marks on a corner's icon.
+    pub mods: Mods,
     /// The sprite's colour as drawn (the table's value times 0.5).
     pub colour: [f32; 3],
     pub tag: u32,
@@ -118,7 +167,15 @@ pub fn symbol(tag: u32) -> Option<Symbol> {
         28 => [1.4, 1.4, 1.4],
         _ => [2.0, 0.0, 0.0],
     };
-    Some(Symbol { kind, left, colour: rgb.map(|c| (c * 0.5f32).min(1.0)), tag })
+    Some(Symbol { kind, left, mods: Mods::default(), colour: rgb.map(|c| (c * 0.5f32).min(1.0)), tag })
+}
+
+impl Symbol {
+    /// The symbol with the marks of `flags` on a corner (the other kinds carry none).
+    pub fn with_flags(self, flags: u32) -> Symbol {
+        let mods = if matches!(self.kind, Kind::Corner(_)) { Mods::of_flags(flags) } else { Mods::default() };
+        Symbol { mods: self.mods | mods, ..self }
+    }
 }
 
 /// The menu bank's pace sprites (`rbr_formats::bnk`, `GEN_BOX_PACE_VERSION1_*`).
@@ -141,24 +198,72 @@ pub fn sprite(kind: Kind) -> Option<usize> {
     })
 }
 
-/// The symbol of a custom co-driver's note: a short label for the plugin-only calls (`CUT`, `DON'T CUT`, ...), the
-/// water for `CAUTION_WATER`, else the game's symbol of its 1.02 stand-in (`type` bits 0-15: the id itself for a game
-/// id); `None` for the calls with nothing to show.
+/// How far a modifier call may stand from the corner it qualifies, m: the plugin writes it 0.1 m after the corner
+/// (`TIGHTENS`, `LONG`, `CUT`, `DONTCUT` and the rest follow their corner in every LuppisV3 file, a second one 0.1 m
+/// after the first), and a few stand 0.1 m before it.
+const MOD_REACH: f32 = 2.0;
+
+/// Whether `call` is a link word (`AND`, `INTO`, `ONTO`) or a modifier call: the notes with no symbol of their own.
+fn is_word(call: u32) -> bool {
+    matches!(call, id::AND | id::INTO | id::ONTO) || Mods::of_call(call).is_some()
+}
+
+/// The symbol of a custom co-driver's note by itself: the water for `CAUTION_WATER`, else the game's symbol of its 1.02
+/// stand-in (`type` bits 0-15: the id itself for a game id); `None` for the calls with nothing to show, which includes
+/// the link words and the modifier calls (they mark their notes instead, [`custom_symbol_in`] and [`link_follows`]).
 pub fn custom_symbol(note: &Note) -> Option<Symbol> {
-    let text = |word| Some(Symbol { kind: Kind::Text(word), left: false, colour: [1.0, 1.0, 1.0], tag: note.id() });
     match note.id() {
         id::CAUTION_WATER => symbol(17),
-        id::CUT => text("CUT"),
-        id::DONTCUT => text("DON'T CUT"),
-        id::LONG => text("LONG"),
-        id::TIGHTENS => text("TIGHTENS"),
-        id::TIGHTENSBAD => text("TIGHTENS BAD"),
-        id::MAYBE => text("MAYBE"),
-        id::AND => text("AND"),
-        id::INTO => text("INTO"),
-        id::ONTO => text("ONTO"),
+        call if is_word(call) => None,
         _ => symbol(note.kind & 0xffff),
     }
+    .map(|s| s.with_flags(note.flags))
+}
+
+/// The symbol of `notes[k]` with the marks that qualify it: its own flag bits and the modifier calls that follow it
+/// within [`MOD_REACH`] (or, for a corner with no note before it so near, precede it).
+pub fn custom_symbol_in(notes: &[Note], k: usize) -> Option<Symbol> {
+    let mut symbol = custom_symbol(&notes[k])?;
+    let at = notes[k].distance;
+    let mut mods = symbol.mods;
+    for note in notes[k + 1..].iter().take_while(|n| n.distance - at <= MOD_REACH) {
+        match Mods::of_call(note.id()) {
+            Some(m) => mods = mods | m,
+            None if custom_symbol(note).is_some() => break,
+            None => {}
+        }
+    }
+    // Modifiers just before it belong to it unless an earlier note so near takes them.
+    let owned = |m: usize| {
+        notes[..m]
+            .iter()
+            .rev()
+            .take_while(|n| notes[m].distance - n.distance <= MOD_REACH)
+            .any(|n| custom_symbol(n).is_some())
+    };
+    for m in (0..k).rev().take_while(|&m| at - notes[m].distance <= MOD_REACH) {
+        match Mods::of_call(notes[m].id()) {
+            Some(call) if !owned(m) => mods = mods | call,
+            None if custom_symbol(&notes[m]).is_some() => break,
+            _ => {}
+        }
+    }
+    symbol.mods = mods;
+    Some(symbol)
+}
+
+/// Whether the call `notes[k]` is linked to the next one with a symbol by an `AND`, `INTO` or `ONTO` note between
+/// them (the plugin's own link calls; the co-driver's gap links come with the fired call).
+pub fn link_follows(notes: &[Note], k: usize) -> bool {
+    for note in &notes[k + 1..] {
+        if matches!(note.id(), id::AND | id::INTO | id::ONTO) {
+            return true;
+        }
+        if custom_symbol(note).is_some() {
+            return false;
+        }
+    }
+    false
 }
 
 /// The symbol's label, as the co-driver calls it (rbr-recomp `notes/sound.md` 10.1).
@@ -276,10 +381,12 @@ mod tests {
         // A game id maps as the game maps it, an extended id (here OVERCREST_NOLINK, 2269) through its stand-in.
         assert_eq!(custom_symbol(&note(3, 0)).map(|s| (s.kind, s.left)), Some((Kind::Corner(3), true)));
         assert_eq!(custom_symbol(&note(16, 2269 << 19 | 0x4000)), symbol(16));
-        // The plugin-only calls get their label; the water its symbol; the rest nothing.
+        // The water has its symbol; the link words and modifier calls none of their own.
         assert_eq!(custom_symbol(&note(id::CAUTION_WATER, 0)), symbol(17));
-        for (call, word) in [(id::CUT, "CUT"), (id::DONTCUT, "DON'T CUT"), (id::TIGHTENSBAD, "TIGHTENS BAD")] {
-            assert_eq!(label(&custom_symbol(&note(call, 0)).unwrap()), word);
+        for call in
+            [id::AND, id::INTO, id::ONTO, id::CUT, id::DONTCUT, id::LONG, id::TIGHTENS, id::TIGHTENSBAD, id::MAYBE]
+        {
+            assert_eq!(custom_symbol(&note(call, 0)), None, "{call:#x}");
         }
         for call in [id::EMPTY_CALL, id::SOUND_FILE, id::PLACEHOLDER] {
             assert_eq!(custom_symbol(&note(call, 0)), None);
@@ -289,5 +396,32 @@ mod tests {
         assert_eq!(modifier(0x20), Some("don't cut"));
         assert_eq!(modifier(0x400), Some("long"));
         assert_eq!(modifier(0x2000), Some("maybe"));
+    }
+
+    #[test]
+    fn modifier_calls_mark_the_corner_before_them_and_links_mark_the_chain() {
+        let at = |kind, distance| Note { kind, flags: 0, distance };
+        // `6 AND 4 LONG TIGHTENS` as the plugin writes it: the modifiers 0.1 m after their corner.
+        let notes = [
+            at(6, 100.0),
+            at(id::AND, 120.0),
+            at(4, 150.0),
+            at(id::LONG, 150.1),
+            at(id::TIGHTENS, 150.2),
+            at(id::CUT, 400.0),
+            at(5, 400.1),
+            at(3, 600.0),
+        ];
+        assert_eq!(custom_symbol_in(&notes, 0).unwrap().mods, Mods::default());
+        let long_tightens = custom_symbol_in(&notes, 2).unwrap().mods;
+        assert!(long_tightens.has(Mods::LONG) && long_tightens.has(Mods::TIGHTENS) && !long_tightens.has(Mods::CUT));
+        // One standing just before its corner belongs to it; the link and the modifiers are no notes of their own.
+        assert!(custom_symbol_in(&notes, 6).unwrap().mods.has(Mods::CUT));
+        assert_eq!(custom_symbol_in(&notes, 7).unwrap().mods, Mods::default());
+        assert_eq!([1, 3, 4, 5].map(|k| custom_symbol_in(&notes, k)), [None; 4]);
+        assert!(link_follows(&notes, 0) && !link_follows(&notes, 2) && !link_follows(&notes, 6));
+        // The 1.02 bits mark a corner too, and only a corner.
+        assert!(symbol(4).unwrap().with_flags(0x400 | 0x20).mods.has(Mods::DONT_CUT));
+        assert_eq!(symbol(25).unwrap().with_flags(0x400).mods, Mods::default());
     }
 }

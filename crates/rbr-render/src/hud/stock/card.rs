@@ -1,7 +1,7 @@
 //! The pace card (ours, [`Part::Pace`]): one card under the progress bar for the call being driven to, from the
 //! co-driver's call until just after the car passes the note. Its symbol, the way left to the note in metres, a thin bar of the way covered, the call's
-//! words under it and, when the next note follows soon, a small "then" chip beside it. A custom co-driver's text call
-//! shows its words as the symbol. Nothing is drawn between calls.
+//! words under it and, when the next note follows soon or is linked to it (the co-driver's AND, INTO or ONTO), a small
+//! "then" chip beside it, with a small arrow between them for a link. Nothing is drawn between calls.
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
 
@@ -18,6 +18,7 @@ const SYMBOL: f32 = 76.0;
 /// The chip's height, its gap to the card and the symbol's size in it.
 const CHIP_HEIGHT: f32 = 50.0;
 const CHIP_GAP: f32 = 8.0;
+const LINK_GAP: f32 = 18.0;
 const CHIP_SYMBOL: f32 = 42.0;
 
 /// The card of the call ([`Part::Pace`]).
@@ -29,7 +30,7 @@ pub fn paint(painter: &Painter, screen: Rect, r: &Readout, sprites: &pace::Sprit
     let panel = Rect::from_min_size(Pos2::new(screen.center().x - CARD.x * k / 2.0, screen.min.y + TOP), CARD * k);
     body(painter, panel, k, &card, sprites);
     if let (CardMode::CardThen, Some((symbol, gap))) = (r.pace.mode, card.then) {
-        chip(painter, panel, k, card.alpha, symbol, gap, sprites);
+        chip(painter, panel, k, &card, (symbol, gap), sprites);
     }
 }
 
@@ -62,9 +63,19 @@ fn body(painter: &Painter, panel: Rect, k: f32, card: &Card, sprites: &pace::Spr
 }
 
 /// "then" and the next note's symbol, beside the card.
-fn chip(painter: &Painter, panel: Rect, k: f32, alpha: f32, symbol: Symbol, gap: f32, sprites: &pace::Sprites) {
+fn chip(painter: &Painter, panel: Rect, k: f32, card: &Card, (symbol, gap): (Symbol, f32), sprites: &pace::Sprites) {
+    let alpha = card.alpha;
     let size = Vec2::new(104.0 * k, CHIP_HEIGHT * k);
-    let chip = Rect::from_min_size(Pos2::new(panel.max.x + CHIP_GAP * k, panel.center().y - size.y / 2.0), size);
+    // A linked call (said with an AND, INTO or ONTO) joins the chip with a small arrow.
+    let gap_width = if card.linked { LINK_GAP } else { CHIP_GAP };
+    let chip = Rect::from_min_size(Pos2::new(panel.max.x + gap_width * k, panel.center().y - size.y / 2.0), size);
+    if card.linked {
+        let mid = Pos2::new(panel.max.x + gap_width * k / 2.0, panel.center().y);
+        let half = Vec2::new(3.0, 5.0) * k;
+        let points =
+            vec![mid + Vec2::new(-half.x, -half.y), mid + Vec2::new(half.x, 0.0), mid + Vec2::new(-half.x, half.y)];
+        painter.add(egui::Shape::convex_polygon(points, ACCENT.gamma_multiply(alpha), egui::Stroke::NONE));
+    }
     painter.rect_filled(chip, size.y / 2.0, PANEL.gamma_multiply(alpha));
     painter.text(
         Pos2::new(chip.min.x + 12.0 * k, chip.center().y - 7.0 * k),

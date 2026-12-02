@@ -10,7 +10,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
-use crate::hud::pace::{Kind, Symbol};
+use crate::hud::pace::{Kind, Mods, Symbol};
 
 /// Whether `kind` has a vector icon: everything but a custom co-driver's text calls, which keep their words.
 pub fn draws(kind: Kind) -> bool {
@@ -33,11 +33,21 @@ pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32) {
         shadow: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 235.0) as u8),
         knock: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 235.0) as u8),
         width: rect.width() * 0.10,
+        fit: 1.0,
+        dx: 0.0,
         lines: Vec::new(),
+        thin: Vec::new(),
         fills: Vec::new(),
         texts: Vec::new(),
     };
     match kind {
+        Kind::Corner(grade) if symbol.mods != Mods::default() => {
+            // Marks stand in a column at the outer edge: the corner makes room, a little smaller.
+            (pen.fit, pen.dx) = (0.88, 0.12);
+            pen.corner(grade.clamp(1, 6));
+            (pen.fit, pen.dx) = (1.0, 0.0);
+            pen.marks(symbol.mods);
+        }
         Kind::Corner(grade) => pen.corner(grade.clamp(1, 6)),
         Kind::Twisty => pen.twisty(),
         Kind::Narrow => pen.narrow(),
@@ -90,14 +100,22 @@ struct Pen<'a> {
     /// Colour of a digit knocked out of its badge.
     knock: Color32,
     width: f32,
+    /// The icon's scale and shift in x (normalized), to make room for the marks.
+    fit: f32,
+    dx: f32,
     lines: Vec<Vec<Pos2>>,
+    /// The marks' finer lines.
+    thin: Vec<Vec<Pos2>>,
     fills: Vec<Vec<Pos2>>,
     texts: Vec<(Pos2, FontId, String)>,
 }
 
 impl Pen<'_> {
     fn pt(&self, x: f32, y: f32) -> Pos2 {
-        Pos2::new(self.center.x + x * self.dir * self.half * 2.0, self.center.y + y * self.half * 2.0)
+        Pos2::new(
+            self.center.x + (x * self.fit + self.dx) * self.dir * self.half * 2.0,
+            self.center.y + y * self.fit * self.half * 2.0,
+        )
     }
 
     /// A polyline through the normalized `points`.
@@ -167,14 +185,21 @@ impl Pen<'_> {
     /// Paints the icon: every outline (lines and filled shapes) first, then every colour, then the badge digits.
     fn finish(&self) {
         let outline = self.half * 2.0 * 0.035;
+        let fine = self.width * 0.55;
         for line in &self.lines {
             self.trace(line, Stroke::new(self.width + outline, self.shadow));
+        }
+        for line in &self.thin {
+            self.trace(line, Stroke::new(fine + outline, self.shadow));
         }
         for fill in &self.fills {
             self.painter.add(Shape::convex_polygon(fill.clone(), self.shadow, Stroke::new(outline, self.shadow)));
         }
         for line in &self.lines {
             self.trace(line, Stroke::new(self.width, self.ink));
+        }
+        for line in &self.thin {
+            self.trace(line, Stroke::new(fine, self.ink));
         }
         for fill in &self.fills {
             self.painter.add(Shape::convex_polygon(fill.clone(), self.ink, Stroke::NONE));
@@ -183,6 +208,60 @@ impl Pen<'_> {
             // The default face has no bold: a second, slightly offset draw keeps the small digit legible.
             for dx in [0.0, font.size * 0.04] {
                 self.painter.text(*pos + Vec2::new(dx, 0.0), Align2::CENTER_CENTER, text, font.clone(), self.knock);
+            }
+        }
+    }
+
+    /// The corner's marks in a column down its outer side, each in a cell of about a fifth of the box: a chevron
+    /// to the inside for a cut, crossed for don't cut, a long shallow arc for long, a tightening spiral for tightens
+    /// (with a dot for bad) and a question mark for maybe. Thin lines, like the badge's weight.
+    fn marks(&mut self, mods: Mods) {
+        use std::f32::consts::PI;
+        for (i, mark) in Mods::ALL.into_iter().filter(|m| mods.has(*m)).take(4).enumerate() {
+            let (cx, cy) = (-0.36, -0.30 + 0.27 * i as f32);
+            let h = 0.11;
+            let at = |x: f32, y: f32| [cx + x, cy + y];
+            let spiral = |scale: f32, up: f32| -> Vec<[f32; 2]> {
+                (0..=18)
+                    .map(|k| {
+                        let t = k as f32 / 18.0;
+                        let (a, r) = (t * 1.8 * PI, 0.125 * scale * (1.0 - 0.6 * t));
+                        at(r * a.cos(), up + r * a.sin())
+                    })
+                    .collect()
+            };
+            let lines: Vec<Vec<[f32; 2]>> = match mark {
+                Mods::CUT => vec![vec![at(-h, -h), at(h, 0.0), at(-h, h)]],
+                Mods::DONT_CUT => {
+                    vec![vec![at(-h, -h), at(h, 0.0), at(-h, h)], vec![at(-h * 1.3, h * 1.3), at(h * 1.3, -h * 1.3)]]
+                }
+                Mods::LONG => {
+                    vec![(0..=12)
+                        .map(|k| {
+                            let t = k as f32 / 12.0;
+                            at(-0.16 + 0.32 * t, 0.06 - 0.12 * (PI * t).sin())
+                        })
+                        .collect()]
+                }
+                Mods::TIGHTENS => vec![spiral(1.0, 0.0)],
+                Mods::TIGHTENS_BAD => {
+                    self.dot(at(0.0, 0.12), 0.035);
+                    vec![spiral(0.85, -0.03)]
+                }
+                _ => {
+                    self.dot(at(0.0, 0.12), 0.035);
+                    let mut hook: Vec<[f32; 2]> = (0..=14)
+                        .map(|k| {
+                            let a = PI + 1.5 * PI * k as f32 / 14.0;
+                            at(0.075 * a.cos(), -0.05 + 0.075 * a.sin())
+                        })
+                        .collect();
+                    hook.push(at(0.0, 0.05));
+                    vec![hook]
+                }
+            };
+            for line in lines {
+                self.thin.push(line.iter().map(|[x, y]| self.pt(*x, *y)).collect());
             }
         }
     }

@@ -82,6 +82,9 @@ pub struct Note {
     pub called: f32,
     /// The key's driveline distance, m, when the record gives it.
     pub at: Option<f32>,
+    /// The call links to the next one (a custom co-driver's `AND`, `INTO` or `ONTO` after it): the card's "then" chip
+    /// shows that note however far it is.
+    pub linked: bool,
 }
 
 /// The pace card: the call being driven to ([`HudView::card`]).
@@ -93,8 +96,10 @@ pub struct Card {
     pub distance: Option<f32>,
     /// The way from the call to the note the car has covered, 0 to 1.
     pub fraction: f32,
-    /// The note that follows within [`THEN_METRES`], with the way between them, m.
+    /// The next note, with the way between them, m: within [`THEN_METRES`], or at any distance when the call is linked.
     pub then: Option<(Symbol, f32)>,
+    /// The call is linked to it.
+    pub linked: bool,
 }
 
 /// The card's clock: the call's note, the car's distance when it came, the time since, the starting alpha (a call
@@ -350,8 +355,10 @@ pub struct StackNote {
 /// its setting 4 shows 3), the first at 0.3 + 0.2 of the fraction, the last of them at 0.3 times the fraction, the rest
 /// at 0.3.
 pub fn pace_stack(keys: &[StackKey], car: f32, count: u8) -> Vec<StackNote> {
-    let keys: Vec<CustomKey> =
-        keys.iter().filter_map(|k| Some(CustomKey { distance: k.distance, symbol: pace::symbol(k.tag)? })).collect();
+    let keys: Vec<CustomKey> = keys
+        .iter()
+        .filter_map(|k| Some(CustomKey { distance: k.distance, symbol: pace::symbol(k.tag)?.with_flags(k.word1) }))
+        .collect();
     custom_stack(&keys, car, count)
 }
 
@@ -496,9 +503,9 @@ impl HudModel {
         }
         self.body = zones.map(body_damage);
         for (k, callout) in callouts.iter().enumerate() {
-            let Some(symbol) = pace::symbol(callout.tag) else { continue };
+            let Some(symbol) = pace::symbol(callout.tag).map(|s| s.with_flags(callout.word1)) else { continue };
             let at = dash.and_then(|d| d.callouts.get(k).copied());
-            self.callout(Note { symbol, flags: callout.word1, called: callout.seek_d, at });
+            self.callout(Note { symbol, flags: callout.word1, called: callout.seek_d, at, linked: false });
         }
         if let Some(dash) = dash {
             for change in
@@ -665,16 +672,19 @@ impl HudModel {
             (Some(at), Some(from), Some(car)) if at - from > 1.0 => ((car - from) / (at - from)).clamp(0.0, 1.0),
             _ => 0.0,
         };
+        let linked = clock.note.linked;
         let follows = |distance: f32, symbol: Symbol| {
             let gap = distance - at?;
-            (gap > 1.0 && gap <= THEN_METRES).then_some((symbol, gap))
+            (gap > 1.0 && (gap <= THEN_METRES || linked)).then_some((symbol, gap))
         };
         let then = match (&self.custom, &self.dash) {
             (Some(keys), _) => keys.iter().find_map(|k| follows(k.distance, k.symbol)),
-            (None, Some(dash)) => dash.stack.iter().find_map(|k| follows(k.distance, pace::symbol(k.tag)?)),
+            (None, Some(dash)) => {
+                dash.stack.iter().find_map(|k| follows(k.distance, pace::symbol(k.tag)?.with_flags(k.word1)))
+            }
             _ => None,
         };
-        Card { note: clock.note, alpha: clock.alpha(), distance, fraction, then }
+        Card { note: clock.note, alpha: clock.alpha(), distance, fraction, then, linked: linked && then.is_some() }
     }
 
     /// Takes one answer's lap record (LAP1); `None` (no circuit session) clears the lap panel.
@@ -882,22 +892,11 @@ mod tests {
         let mut hud = HudModel::with_stack(2);
         hud.set_custom(vec![custom_key(100.0, 3), custom_key(108.0, 8)]);
         let symbol = pace::symbol(3).unwrap();
-        hud.callout(Note { symbol, flags: 0, called: 0.0, at: Some(100.0) });
+        hud.callout(Note { symbol, flags: 0, called: 0.0, at: Some(100.0), linked: false });
         hud.answer(&[], Some(&dash(20.0, vec![])), None, false, None);
         let (note, _) = hud.view().note.expect("the fired corner shows");
         assert_eq!((note.symbol, note.at), (pace::symbol(3).unwrap(), Some(100.0)));
         assert_eq!(hud.view().note_distance, Some(80.0));
-        // A text call shows its label once the queue gets to it.
-        let cut = rbr_formats::pacenote::notes::Note {
-            kind: rbr_formats::pacenote::notes::id::CUT,
-            flags: 0,
-            distance: 200.0,
-        };
-        hud.callout(Note { symbol: pace::custom_symbol(&cut).unwrap(), flags: 0, called: 0.0, at: Some(200.0) });
-        for _ in 0..answers(1.6) {
-            hud.answer(&[], Some(&dash(20.0, vec![])), None, false, None);
-        }
-        assert_eq!(pace::label(&hud.view().note.unwrap().0.symbol), "CUT");
     }
 
     #[test]
@@ -956,6 +955,22 @@ mod tests {
         hud.answer(&[callout(4)], Some(&with(310.0, vec![key(300.0), key(700.0)])), None, false, None);
         hud.answer(&[], Some(&with(100.0, vec![key(300.0), key(700.0)])), None, false, None);
         assert_eq!(hud.view().card.unwrap().then, None);
+    }
+
+    #[test]
+    fn a_linked_call_shows_its_next_note_however_far() {
+        let mut hud = HudModel::with_stack(0);
+        hud.set_custom(vec![custom_key(300.0, 3), custom_key(500.0, 8)]);
+        let note = |linked| Note { symbol: pace::symbol(3).unwrap(), flags: 0, called: 0.0, at: Some(300.0), linked };
+        let after = |hud: &mut HudModel, linked| {
+            hud.callout(note(linked));
+            hud.answer(&[], Some(&dash(100.0, vec![])), None, false, None);
+            hud.view().card.unwrap()
+        };
+        assert_eq!(after(&mut hud, false).then, None, "200 m is too far");
+        let card = after(&mut hud, true);
+        assert_eq!(card.then.map(|(s, gap)| (s.tag, gap)), Some((8, 200.0)));
+        assert!(card.linked);
     }
 
     #[test]

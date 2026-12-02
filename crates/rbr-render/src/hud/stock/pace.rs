@@ -102,7 +102,13 @@ mod tests {
             for (k, kind) in kinds.iter().enumerate() {
                 for (side, left) in [false, true].iter().enumerate() {
                     for alpha in [1.0, 0.5, 0.15] {
-                        let symbol = Symbol { kind: *kind, left: *left, colour: [1.0, 0.5, 0.25], tag: k as u32 };
+                        let symbol = Symbol {
+                            kind: *kind,
+                            left: *left,
+                            mods: Default::default(),
+                            colour: [1.0, 0.5, 0.25],
+                            tag: k as u32,
+                        };
                         let at = Pos2::new(60.0 + 80.0 * k as f32, 60.0 + 90.0 * side as f32 + 30.0 * alpha);
                         paint(&painter, Rect::from_center_size(at, SIZE), &symbol, alpha, &sprites);
                     }

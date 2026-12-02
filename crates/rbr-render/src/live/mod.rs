@@ -479,14 +479,16 @@ impl Live {
             answer.sound.as_ref().map(|s| s.sound.speed),
         ) {
             for call in driver.step_hud(x, speed) {
-                let note = driver.notes()[call.note];
-                if let Some(symbol) = crate::hud::pace::custom_symbol(&note) {
-                    let at = Some(note.distance);
+                let notes = driver.notes();
+                let note = notes[call.note];
+                if let Some(symbol) = crate::hud::pace::custom_symbol_in(notes, call.note) {
+                    let linked = call.link || crate::hud::pace::link_follows(notes, call.note);
                     self.hud_model.callout(crate::hud::model::Note {
                         symbol,
                         flags: note.flags,
                         called: call.called,
-                        at,
+                        at: Some(note.distance),
+                        linked,
                     });
                 }
             }
