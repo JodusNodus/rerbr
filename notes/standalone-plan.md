@@ -38,7 +38,7 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | 6c | Six-way lit puffs from our own offline bake, motion-vector flipbooks, drawn at half resolution | planned |
 | 6d | Wind field (base wind, noise, local vortices) and terrain following for dust | planned |
 | 6e | Physical sky and lighting from time of day, the stage's location and the weather's cover, fog and rain, in place of the per-map `TrackSettings.ini` sky sections | planned |
-| 6f | Small: pace-note symbols as vector icons, the car's blob shadow dropped, fence textures made in code | planned |
+| 6f | Small: pace-note symbols as vector icons, the car's blob shadow dropped, fence textures made in code | pace icons (`hud::stock::pace_vector`) and fence stand-ins (`fences::stand_in`) done 2026-12-02, drawn only when the retail file is missing; blob shadow: already falls back silently |
 | 6g | Disc-less without spectators, flip marshals or the rescue helicopter (no models of our own) | done (3a) |
 | 7 | RBR as a content source: the install optional in `Data` and the launcher (engine data built in plus NGP; content from a list of sources: RBR, RSF, the player folder, the imports); the launcher's catalog by source; a full disc-less drive in CI | revised first batch: `<player>/game` as game (`rbr_btb::player::GAME`), embedded `fnc`, per-car stand-ins, Welcome two paths, Settings add/clear, empty catalog loads (Start blocked by readiness), one `Settings::no_install()`; verified disc-less: `--list`/`--command`, 60k-step autopilot, viewer dry/wet, `--screenshot` with content + empty, install-set `--command` identical to main |
 
