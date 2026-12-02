@@ -129,8 +129,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   fog carries god-rays and the trail; the cockpit liner keeps a +11 glare lift (open). The launcher's Graphics switch waits for the look follow-ups
   (per-froxel sky-LUT ambient, the shaded air's dimming of the frame).
 - 2026-12-01 (user): files identical across installs are read only from the embedded copy, never from disc
-  (embedded-only: `prime.lsp`, `nice_w`/`bad_w`/`track_w`/`times.ini`, `ai/ai.ini`, `aidrv.ini`, the complete
-  `TrackSettings.ini`); files installs modify stay install-first with the embedded copy as fallback
+  (embedded-only: `prime.lsp`, `nice_w`/`bad_w`/`track_w`/`times.ini`, `ai/ai.ini`, `aidrv.ini`; `TrackSettings.ini` until phase 6e, which stopped reading it); files installs modify stay install-first with the embedded copy as fallback
   (`Cars/Cars.ini`, `bstrings.eng`, `track-41_M.fnc`). What the retail file holds decides: used geometry is an
   asset and is never embedded.
 - 2026-12-01 (user): generated tables of small functional game data may be committed, with a generator script and a retail test (`prime_lsp.rs` first, `scripts/gen-prime-lsp.py`); assets (textures, models, animations, sounds, speech, binaries) are never committed.

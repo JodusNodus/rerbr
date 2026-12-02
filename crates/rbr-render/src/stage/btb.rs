@@ -382,12 +382,13 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
     let collision = super::mark_wet_roads(&mut meshes, maps, name, selection, Some(&roads), loaded);
     phases::mark("stage: roads, wet roads");
 
-    // The sky is the sky map's (`rbr_btb::stage::SKY_MAP`): its section by the row's own words, in the retail
-    // `TrackSettings.ini`; without a row, its variant M's pick by the weather.
+    // The weather is the sky map's (`rbr_btb::stage::SKY_MAP`): the row's own words; without a row, its variant M's
+    // pick by the weather.
     let sky = selection.sky.and_then(Sky::named);
     let mut atmosphere = Atmosphere::load(rbr_btb::stage::SKY_STAGE, selection.weather.as_str(), sky.as_deref());
     if scene.sun_direction.is_some() {
         atmosphere.sun_direction = sun;
+        atmosphere.stated_sun = Some(sun);
     }
     if let Some(air) = scene.air {
         atmosphere.grade = air.grade.as_ref().and_then(|file| {

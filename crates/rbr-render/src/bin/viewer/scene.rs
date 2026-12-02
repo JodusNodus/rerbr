@@ -670,8 +670,10 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
         "relight: bake sun {:.3}, strength {:.3}, r {:.3}, open {:.3}",
         bake.bake_sun, bake.strength, bake.r, bake.open
     );
-    stage.atmosphere.sun_direction = relight::own_sun(&bake, stage.atmosphere.sun_direction);
-    // The clock and the relight anchor on the stage's own sun (the section's where the fit does not hold).
+    // A converted stage's scene or an RSF author's section may state the bake's sun; retail stages have the fit's.
+    let stated = stage.atmosphere.stated_sun;
+    stage.atmosphere.sun_direction = relight::own_sun(&bake, stated, stage.atmosphere.sun_direction);
+    // The clock and the relight anchor on the stage's own sun.
     let bake = relight::Relight { bake_sun: -stage.atmosphere.sun_direction, ..bake };
     // Every stage draws through the relight (`relit` in `shader.wgsl`).
     stage.atmosphere.relight = args.relight.then_some(bake);
@@ -909,7 +911,7 @@ fn clock_stage(name: &str) -> (u32, char) {
     (if btb { 0 } else { rbr_render::stage::map_number(name).unwrap_or(0) }, letter)
 }
 
-/// The bake's letter of a `TrackSettings.ini` section: `54E_crisp_clear` is `E`, `54O_E_norain_lightcloud` is `E`.
+/// The bake's letter of a weather row: `54E_crisp_clear` is `E`, `54O_E_norain_lightcloud` is `E`.
 fn section_letter(section: &str) -> char {
     let rest = section.trim_start_matches(|c: char| c.is_ascii_digit());
     let mut chars = rest.chars();
@@ -921,10 +923,7 @@ fn section_letter(section: &str) -> char {
 }
 
 fn report_load(stage: &Stage) {
-    eprintln!(
-        "atmosphere: TrackSettings.ini section {}",
-        stage.atmosphere.section.as_deref().unwrap_or("none (defaults)")
-    );
+    eprintln!("atmosphere: weather row {}", stage.atmosphere.section.as_deref().unwrap_or("none (defaults)"));
     eprintln!(
         "{}: {} meshes, {} draws, {} triangles, {} textures",
         stage.name,
