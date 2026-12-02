@@ -63,10 +63,10 @@ mod tests {
         let mut sim = super::super::builtin::simulation();
         let damping = Damping::new(&sim);
         damping.event(&mut sim, 0.03, 12, Vec3::ZERO, Vec3::X);
-        assert_eq!(sim.count(), 0, "a graze throws nothing");
+        assert_eq!(sim.spawned().len(), 0, "a graze throws nothing");
         damping.event(&mut sim, 0.3, 12, Vec3::ZERO, Vec3::X);
-        assert_eq!(sim.count(), 15 + 4, "(0.3 - 0.04) * 60 leaves and (0.3 - 0.08) * 20 twigs, truncated");
+        assert_eq!(sim.spawned().len(), 15 + 4, "(0.3 - 0.04) * 60 leaves and (0.3 - 0.08) * 20 twigs, truncated");
         damping.event(&mut sim, 0.3, 0xff, Vec3::ZERO, Vec3::X);
-        assert_eq!(sim.count(), 19, "no event for material 255");
+        assert_eq!(sim.spawned().len(), 19, "no event for material 255");
     }
 }

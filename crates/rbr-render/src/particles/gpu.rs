@@ -1,5 +1,6 @@
-//! The particle pass: the sprites in one texture array and the billboards as instanced quads, drawn after the stage
-//! and the car, depth tested against them without writing depth, in the order given (back to front, sorted by [`super::sim::Simulation::billboards`]). Blending
+//! The particle pass: the sprites in one texture array and the billboards the GPU built ([`super::compute`]) as
+//! instanced quads, drawn indirectly after the stage and the car, depth tested against them without writing depth,
+//! back to front in the compute's sorted order. Blending
 //! is premultiplied: alpha-blended sprites cover what is behind, additive ones (`BLEND_ADD`) add to it. Lit by the
 //! stage's ambient and diffuse light and hazed by its fog (ours).
 
@@ -8,9 +9,9 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use rbr_formats::dds;
-use wgpu::util::DeviceExt;
 
-use super::sim::Billboard;
+use super::compute::Compute;
+use super::sim::{Facing, Work};
 use crate::atmosphere::Atmosphere;
 use crate::gpu_util;
 use crate::uploads::Uploads;
@@ -159,43 +160,22 @@ struct FrameUniform {
     light: [f32; 4],
 }
 
-/// The [`Billboard`] fields, by offset.
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 6] = [
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 12, shader_location: 1 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 16, shader_location: 2 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 28, shader_location: 3 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 32, shader_location: 4 },
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 44, shader_location: 5 },
-];
-
-/// Ours: a particle takes the stage's ambient light and this much of its diffuse (sprites have no normal).
-const DIFFUSE_SHARE: f32 = 0.2;
-/// Instances the buffer starts with; it grows to the largest frame.
-const FIRST_CAPACITY: usize = 4096;
-
-/// Writes `items` into `buffer`, which is replaced by a larger one (of `capacity` items) when they do not fit.
-fn upload<T: bytemuck::Pod>(
-    device: &wgpu::Device,
-    uploads: &mut Uploads,
-    buffer: &mut wgpu::Buffer,
-    capacity: &mut usize,
-    items: &[T],
-) {
-    if items.len() > *capacity {
-        *capacity = items.len().next_power_of_two();
-        let mut all = items.to_vec();
-        all.resize(*capacity, T::zeroed());
-        *buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("particle buffer"),
-            contents: bytemuck::cast_slice(&all),
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        });
-    } else if !items.is_empty() {
-        uploads.write(buffer, 0, bytemuck::cast_slice(items));
+/// A draw's read-only storage buffer at `binding`, for the vertex stage.
+fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
     }
 }
 
+/// Ours: a particle takes the stage's ambient light and this much of its diffuse (sprites have no normal).
+const DIFFUSE_SHARE: f32 = 0.2;
 /// The particle pipelines, their sprites and the frame's billboards.
 pub struct Pass {
     pipeline: wgpu::RenderPipeline,
@@ -205,13 +185,13 @@ pub struct Pass {
     /// The same into the particles' reduced target (`crate::particle_target`), whose alpha keeps the frame's
     /// transmittance through them.
     soft_reduced: Option<[wgpu::RenderPipeline; 2]>,
-    group: wgpu::BindGroup,
+    layout: wgpu::BindGroupLayout,
+    /// The draws' bind group over the compute's buffers of its [`Compute::generation`].
+    group: Option<(u64, wgpu::BindGroup)>,
     uniform: wgpu::Buffer,
-    instances: wgpu::Buffer,
-    capacity: usize,
-    count: u32,
-    /// The billboards' corners, stage space, for the screen they cover (`crate::particle_target::cover`).
-    corners: Vec<Vec3>,
+    sprites: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    compute: Compute,
 }
 
 impl Pass {
@@ -303,14 +283,11 @@ impl Pass {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // The billboards and their sorted keys.
+                storage_entry(3),
+                storage_entry(4),
             ],
         });
-        let resources = [
-            uniform.as_entire_binding(),
-            wgpu::BindingResource::TextureView(&view),
-            wgpu::BindingResource::Sampler(&sampler),
-        ];
-        let group = gpu_util::bind_group(device, "particles", &layout, &resources);
         let shader = gpu_util::shader(device, "particles", &source());
         let premultiplied = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
@@ -318,7 +295,7 @@ impl Pass {
             operation: wgpu::BlendOperation::Add,
         };
         let build = |layouts: &[&wgpu::BindGroupLayout],
-                     vertex: (&str, wgpu::VertexBufferLayout),
+                     vertex: &str,
                      fragment: &str,
                      topology: wgpu::PrimitiveTopology,
                      lamps: Option<bool>,
@@ -340,9 +317,9 @@ impl Pass {
                 })),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some(vertex.0),
+                    entry_point: Some(vertex),
                     compilation_options: Default::default(),
-                    buffers: &[Some(vertex.1)],
+                    buffers: &[],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -370,11 +347,6 @@ impl Pass {
                 cache: None,
             })
         };
-        let instance_layout = || wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Billboard>() as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &INSTANCE_ATTRIBUTES,
-        };
         // The reduced target's alpha is the transmittance: each particle takes its share away.
         let transmitted = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
@@ -386,7 +358,7 @@ impl Pass {
                 [false, true].map(|lamps| {
                     build(
                         &[&layout, effects],
-                        ("vs_main", instance_layout()),
+                        "vs_main",
                         "fs_soft",
                         wgpu::PrimitiveTopology::TriangleStrip,
                         Some(lamps),
@@ -396,55 +368,53 @@ impl Pass {
             })
         };
         let (soft, soft_reduced) = (soft_with(premultiplied), soft_with(transmitted));
-        let pipeline = build(
-            &[&layout],
-            ("vs_main", instance_layout()),
-            "fs_main",
-            wgpu::PrimitiveTopology::TriangleStrip,
-            None,
-            premultiplied,
-        );
-        let buffer = |label: &str, size: usize| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: size as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let instances = buffer("particle instances", FIRST_CAPACITY * std::mem::size_of::<Billboard>());
+        let pipeline =
+            build(&[&layout], "vs_main", "fs_main", wgpu::PrimitiveTopology::TriangleStrip, None, premultiplied);
         Pass {
             pipeline,
             soft,
             soft_reduced,
-            group,
+            layout,
+            group: None,
             uniform,
-            instances,
-            capacity: FIRST_CAPACITY,
-            count: 0,
-            corners: Vec::new(),
+            sprites: view,
+            sampler,
+            compute: Compute::new(device),
         }
     }
 
-    /// Whether there is nothing to draw.
+    /// Whether there is nothing to draw: no particle may live.
     pub fn is_empty(&self) -> bool {
-        self.count == 0
+        !self.compute.live()
     }
 
-    /// The billboards to draw, back to front.
-    pub(crate) fn set(&mut self, device: &wgpu::Device, uploads: &mut Uploads, billboards: &[Billboard]) {
-        upload(device, uploads, &mut self.instances, &mut self.capacity, billboards);
-        self.count = billboards.len() as u32;
-        self.corners.clear();
-        for b in billboards {
-            let (centre, u, v) = (Vec3::from(b.centre), Vec3::from(b.axis_u), Vec3::from(b.axis_v));
-            self.corners.extend([centre - u - v, centre + u - v, centre - u + v, centre + u + v]);
+    /// The particles' `work` since the last call and the view's `facing` (a view of its own: no work).
+    pub(crate) fn set(&mut self, device: &wgpu::Device, uploads: &mut Uploads, work: Work, facing: Facing) {
+        self.compute.set(device, uploads, work, facing);
+        let generation = self.compute.generation;
+        if self.group.as_ref().is_some_and(|(g, _)| *g == generation) {
+            return;
         }
+        let Some((billboards, keys, _)) = self.compute.draw_buffers() else { return };
+        let resources = [
+            self.uniform.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&self.sprites),
+            wgpu::BindingResource::Sampler(&self.sampler),
+            billboards.as_entire_binding(),
+            keys.as_entire_binding(),
+        ];
+        self.group = Some((generation, gpu_util::bind_group(device, "particles", &self.layout, &resources)));
     }
 
-    /// The billboards' corners, stage space.
-    pub(crate) fn corners(&self) -> &[Vec3] {
-        &self.corners
+    /// Records the particles' queued steps and the view's billboards and order ([`Compute::encode`]).
+    pub(crate) fn compute(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        self.compute.encode(encoder);
+    }
+
+    /// The draws' bind group and indirect arguments, when anything may be drawn.
+    fn drawn(&self) -> Option<(&wgpu::BindGroup, &wgpu::Buffer)> {
+        let (_, _, args) = self.compute.draw_buffers().filter(|_| self.compute.live())?;
+        Some((&self.group.as_ref()?.1, args))
     }
 
     /// The frame's camera and light.
@@ -462,46 +432,37 @@ impl Pass {
 
     /// Draws the billboards into `pass`, whose targets match the ones [`Pass::new`] was made for.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.count == 0 {
-            return;
-        }
+        let Some((group, args)) = self.drawn() else { return };
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
-        pass.set_vertex_buffer(0, self.instances.slice(..));
-        pass.draw(0..4, 0..self.count);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw_indirect(args, 0);
     }
 
     /// Draws the billboards lit and soft with the effects' bind group `effects`, in a pass that reads
     /// the depth (as [`Pass::draw`] without the soft pipeline), with the lamps' light when `lamps` are lit.
     pub fn draw_soft(&self, pass: &mut wgpu::RenderPass<'_>, effects: &wgpu::BindGroup, lamps: bool) {
         let Some(soft) = &self.soft else { return self.draw(pass) };
-        if self.count == 0 {
-            return;
-        }
+        let Some((group, args)) = self.drawn() else { return };
         pass.set_pipeline(&soft[usize::from(lamps)]);
-        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.set_bind_group(1, effects, &[]);
-        pass.set_vertex_buffer(0, self.instances.slice(..));
-        pass.draw(0..4, 0..self.count);
+        pass.draw_indirect(args, 0);
     }
 
     /// Whether [`Pass::draw_soft`] draws billboards: the lit soft ones, and any.
     pub(crate) fn soft_billboards(&self) -> bool {
-        self.soft.is_some() && self.count > 0
+        self.soft.is_some() && self.drawn().is_some()
     }
 
     /// The soft billboards alone into the reduced target's `pass` (`crate::particle_target`), with its effects' bind
     /// group `effects`.
     pub(crate) fn draw_soft_reduced(&self, pass: &mut wgpu::RenderPass<'_>, effects: &wgpu::BindGroup, lamps: bool) {
         let Some(soft) = &self.soft_reduced else { return };
-        if self.count == 0 {
-            return;
-        }
+        let Some((group, args)) = self.drawn() else { return };
         pass.set_pipeline(&soft[usize::from(lamps)]);
-        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.set_bind_group(1, effects, &[]);
-        pass.set_vertex_buffer(0, self.instances.slice(..));
-        pass.draw(0..4, 0..self.count);
+        pass.draw_indirect(args, 0);
     }
 }
 
