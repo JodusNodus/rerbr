@@ -49,7 +49,8 @@ fn colour(rgb: [f32; 3], alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(c(rgb[0]), c(rgb[1]), c(rgb[2]), c(alpha))
 }
 
-/// Draws `symbol` in `rect` (square) at `alpha`: its sprite when `sprites` has it, else its words.
+/// Draws `symbol` in `rect` (square) at `alpha`: its sprite when `sprites` has it, else our own vector icon
+/// ([`pace_vector`]), else its words.
 pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32, sprites: &Sprites) {
     let tint = colour(symbol.colour, alpha);
     if let Some((texture, size)) = pace::sprite(symbol.kind).and_then(|s| sprites.textures.get(&s)) {
@@ -57,6 +58,10 @@ pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32, sprites
         let (u0, u1) = if symbol.left { (1.0, 0.0) } else { (0.0, 1.0) };
         let uv = Rect::from_min_max(Pos2::new(u0, 0.0), Pos2::new(u1, 1.0));
         painter.image(texture.id(), at, uv, tint);
+        return;
+    }
+    if super::pace_vector::draws(symbol.kind) {
+        super::pace_vector::paint(painter, rect, symbol, alpha);
         return;
     }
     let words = match symbol.kind {
@@ -74,7 +79,9 @@ pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32, sprites
 mod tests {
     use super::*;
 
-    /// Every symbol paints without panicking on a headless context, as a sprite (a stand-in texture) or as words.
+    /// Every symbol paints without panicking on a headless context: as a sprite (a stand-in texture), as our own
+    /// vector icon, or as words. The stand-in covers only `Corner(1)`, so every other vector kind takes the icon
+    /// path and `Text` the words.
     #[test]
     fn every_symbol_paints() {
         let ctx = egui::Context::default();
@@ -82,24 +89,29 @@ mod tests {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
             ..Default::default()
         };
+        let mut kinds = vec![Kind::Twisty, Kind::Text("CUT"), Kind::Text("A VERY LONG CUSTOM CALL NAME")];
+        for grade in 1..=6 {
+            kinds.push(Kind::Corner(grade));
+        }
+        kinds.extend([Kind::Narrow, Kind::Crest, Kind::Water, Kind::Caution, Kind::Flat, Kind::Bridge, Kind::Straight]);
+        assert_eq!(kinds.len(), 3 + 6 + 7);
         let mut sprites = Sprites { pixels: vec![(0x503, (2, 3, vec![255; 24]))], ..Default::default() };
         let mut fullscreen = ctx.run_pass(raw, |ctx| {
             sprites.upload(ctx);
             let painter = ctx.layer_painter(egui::LayerId::background());
-            let symbols = [
-                Kind::Corner(1),
-                Kind::Corner(6),
-                Kind::Twisty,
-                Kind::Water,
-                Kind::Text("CUT"),
-                Kind::Text("A VERY LONG CUSTOM CALL NAME"),
-            ];
-            for (k, kind) in symbols.into_iter().enumerate() {
-                let symbol = Symbol { kind, left: k % 2 == 0, colour: [1.0, 1.0, 1.0], tag: k as u32 };
-                paint(&painter, Rect::from_center_size(Pos2::new(100.0, 100.0), SIZE), &symbol, 1.0, &sprites);
+            for (k, kind) in kinds.iter().enumerate() {
+                for (side, left) in [false, true].iter().enumerate() {
+                    for alpha in [1.0, 0.5, 0.15] {
+                        let symbol = Symbol { kind: *kind, left: *left, colour: [1.0, 0.5, 0.25], tag: k as u32 };
+                        let at = Pos2::new(60.0 + 80.0 * k as f32, 60.0 + 90.0 * side as f32 + 30.0 * alpha);
+                        paint(&painter, Rect::from_center_size(at, SIZE), &symbol, alpha, &sprites);
+                    }
+                }
             }
         });
         assert!(sprites.textures.contains_key(&0x503));
+        // The sprite path still wins where the bank has the sprite.
+        assert!(crate::hud::stock::pace_vector::draws(Kind::Corner(1)));
         let _ = ctx.tessellate(fullscreen.shapes, fullscreen.pixels_per_point);
         fullscreen.textures_delta.clear();
     }

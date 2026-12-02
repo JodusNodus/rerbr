@@ -17,6 +17,7 @@ mod centre;
 mod countdown;
 mod dial;
 pub mod pace;
+mod pace_vector;
 mod splits;
 mod telemetry;
 mod top;
