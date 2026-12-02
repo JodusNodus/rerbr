@@ -260,9 +260,10 @@ fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
         .chunks_exact(4)
         .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
         .collect();
-    let [r, g, b] = [0, 1, 2].map(|k| box_blur(&plane(k), side, CALM_RADIUS));
-    let lb = box_blur(&luma, side, CALM_RADIUS);
-    let wb: Vec<f32> = box_blur(wood, side, CALM_RADIUS + 1).into_iter().map(|w| ramp(w, 0.2, 0.7)).collect();
+    let [r, g, b] = [0, 1, 2].map(|k| box_blur(&plane(k), side, side, CALM_RADIUS));
+    let lb = box_blur(&luma, side, side, CALM_RADIUS);
+    let wb: Vec<f32> =
+        box_blur(wood, side, side, CALM_RADIUS + 1).into_iter().map(|w| ramp(w, 0.2, 0.7)).collect();
     for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
         let bl = (0.2126 * r[i] + 0.7152 * g[i] + 0.0722 * b[i]).max(1.);
         let ratio = [r[i] / bl, g[i] / bl, b[i] / bl];
@@ -280,22 +281,54 @@ fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
     }
 }
 
-/// With the ground's materials (`--ground-material`), the vista and far rings' pastures in the near meadow material's
-/// colour, so the hills behind a green near field are of the same grass: each pasture pixel (green by the far grade's test)
-/// goes [`MEADOW_FAR`] of the way to the material's mean hue at its luminance times the material's over [`FAR_FIELD`] (the
-/// far grade's typical pasture), keeping the photo's field edges and tree lines.
-pub fn far_meadow(rgba: &mut [u8], meadow: [f32; 3]) {
+/// With the ground's materials (`--ground-material`), the vista and far rings' pastures take the near meadow's colour
+/// family, so the hills behind a green near field are of the same grass: each pasture pixel (green by the far grade's
+/// test) goes [`MEADOW_FAR`] of the way to the local pasture mean's hue mixed [`MEADOW_GLOBAL`] of the way to the
+/// material's mean hue, at its luminance times the material's over [`FAR_FIELD`] (the far grade's typical pasture),
+/// keeping the photo's field edges and tree lines. The pasture weight is feathered over [`MEADOW_FEATHER`] metres and the
+/// mean taken pasture-weighted over [`MEADOW_MEAN`], so neighbouring parcels of the same grass read as one field with soft
+/// variation and their borders as hedges and tree lines, not jumps in ground colour. Where no pasture is near, the
+/// material's own mean stands in. The luminance mapping is the old one's, so the fields keep their mean luma.
+pub fn far_meadow(rgba: &mut [u8], w: u32, h: u32, meadow: [f32; 3], per_pixel: f64) {
+    let (w, h) = (w as usize, h as usize);
+    if w * h * 4 != rgba.len() {
+        return;
+    }
     let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let own = luma(meadow).max(1.);
-    for p in rgba.chunks_exact_mut(4) {
-        let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
-        let w = ramp(c[1] / c[0].max(1.), 1.0, 1.1) * ramp(c[1] / c[2].max(1.), 1.1, 1.3) * MEADOW_FAR;
+    let hue = |c: [f32; 3]| {
+        let l = luma(c).max(1.);
+        [c[0] / l, c[1] / l, c[2] / l]
+    };
+    let global = hue(meadow);
+    let crisp: Vec<f32> = rgba
+        .chunks_exact(4)
+        .map(|p| {
+            let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+            ramp(c[1] / c[0].max(1.), 1.0, 1.1) * ramp(c[1] / c[2].max(1.), 1.1, 1.3)
+        })
+        .collect();
+    let feather = ((MEADOW_FEATHER / 2. / per_pixel).round() as usize).max(1);
+    let weight = box_blur(&crisp, w, h, feather);
+    let mean_r = ((MEADOW_MEAN / 2. / per_pixel).round() as usize).max(1);
+    let denom = box_blur(&crisp, w, h, mean_r);
+    let mut local: [Vec<f32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    for k in 0..3 {
+        let num: Vec<f32> = rgba.chunks_exact(4).zip(&crisp).map(|(p, w)| f32::from(p[k]) * w).collect();
+        let blurred = box_blur(&num, w, h, mean_r);
+        local[k] = blurred.into_iter().zip(&denom).map(|(n, d)| n / d.max(1e-3)).collect();
+    }
+    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+        let w = (weight[i] * MEADOW_FAR).min(1.);
         if w <= 0. {
             continue;
         }
+        let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
         let l = luma(c) * own / FAR_FIELD;
+        let near = if denom[i] > 1e-3 { hue([local[0][i], local[1][i], local[2][i]]) } else { global };
         for k in 0..3 {
-            p[k] = (c[k] + (meadow[k] / own * l - c[k]) * w).round().clamp(0., 255.) as u8;
+            let h = near[k] + (global[k] - near[k]) * MEADOW_GLOBAL;
+            p[k] = (c[k] + (h * l - c[k]) * w).round().clamp(0., 255.) as u8;
         }
     }
 }
@@ -303,6 +336,11 @@ pub fn far_meadow(rgba: &mut [u8], meadow: [f32; 3]) {
 /// [`far_meadow`]'s share and the far grade's pasture luminance it maps to the material's.
 const MEADOW_FAR: f32 = 0.9;
 const FAR_FIELD: f32 = 110.;
+/// [`far_meadow`]'s feather of the pasture weight, metres, and the diameter the local pasture mean is taken over.
+const MEADOW_FEATHER: f64 = 16.;
+const MEADOW_MEAN: f64 = 48.;
+/// How far [`far_meadow`]'s local pasture mean goes towards the material's mean hue (the near field's grass).
+const MEADOW_GLOBAL: f32 = 0.5;
 
 const CALM_RADIUS: usize = 3;
 const CALM_FLAT: f32 = 0.75;
@@ -315,14 +353,15 @@ const PLOUGH: [f32; 3] = [1.2, 0.95, 0.65];
 /// How far the far pastures go (strength, per-channel factor at full).
 const FAR_PASTURE: (f32, [f32; 3]) = (1., [0.85, 0.9, 0.75]);
 
-/// Separable box blur of a square plane, edges clamped.
-fn box_blur(src: &[f32], side: usize, r: usize) -> Vec<f32> {
+/// Separable box blur of a `w` x `h` plane, edges clamped.
+pub(crate) fn box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let pass = |src: &[f32], horizontal: bool| -> Vec<f32> {
-        let at = |line: usize, i: usize| if horizontal { line * side + i } else { i * side + line };
+        let (lines, len) = if horizontal { (h, w) } else { (w, h) };
+        let at = |line: usize, i: usize| if horizontal { line * w + i } else { i * w + line };
         let mut out = vec![0.; src.len()];
-        for line in 0..side {
-            for i in 0..side {
-                let (lo, hi) = (i.saturating_sub(r), (i + r).min(side - 1));
+        for line in 0..lines {
+            for i in 0..len {
+                let (lo, hi) = (i.saturating_sub(r), (i + r).min(len - 1));
                 let sum: f32 = (lo..=hi).map(|j| src[at(line, j)]).sum();
                 out[at(line, i)] = sum / (hi - lo + 1) as f32;
             }
