@@ -12,6 +12,9 @@ pub const MIN_WINDOW: (f32, f32) = (1024.0, 640.0);
 /// The narrowest a column of cards and rows goes (the controls of a row take about 170 of it).
 pub const COLUMN: f32 = 300.0;
 
+/// The narrowest a pane of the settings pages goes (their rows hold wider controls than a card column's).
+pub const PANE: f32 = 380.0;
+
 /// The space between columns.
 pub const GAP: f32 = 24.0;
 
@@ -42,7 +45,8 @@ pub(crate) fn column(ui: &mut Ui, rect: Rect, id: &str, content: impl FnOnce(&mu
     note_overflow(ui.ctx(), shown.content_size.x - shown.inner_rect.width());
 }
 
-/// The page's body in as many scrolling columns as fit: each at least `min_column` wide, the `groups` in order and
+/// The page's body in as many scrolling columns as fit (it fills the space left, so it goes last in the body; see
+/// [`stacks`] for content that follows): each at least `min_column` wide, the `groups` in order and
 /// as evenly as whole groups go (3 groups in 2 columns: the first two together). `group` draws group `k`.
 pub(crate) fn flow(ui: &mut Ui, id: &str, min_column: f32, groups: usize, mut group: impl FnMut(&mut Ui, usize)) {
     let rect = ui.available_rect_before_wrap();
@@ -60,6 +64,21 @@ pub(crate) fn flow(ui: &mut Ui, id: &str, min_column: f32, groups: usize, mut gr
             }
         });
         next += count;
+    }
+}
+
+/// Two stacks of a scrolling page, `content` drawing stack 0 and then 1: side by side when both are at least
+/// `min_column` wide, one above the other otherwise. Unlike [`flow`] the columns move the cursor on, so content can
+/// follow them.
+pub(crate) fn stacks(ui: &mut Ui, min_column: f32, mut content: impl FnMut(&mut Ui, usize)) {
+    if ui.available_width() >= 2.0 * min_column + GAP {
+        ui.columns(2, |columns| {
+            content(&mut columns[0], 0);
+            content(&mut columns[1], 1);
+        });
+    } else {
+        content(ui, 0);
+        content(ui, 1);
     }
 }
 

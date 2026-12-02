@@ -367,17 +367,13 @@ pub const MAX_VOLUME: f32 = 4.0;
 /// The loudest each sound group takes (`viewer --volumes`).
 pub const MAX_GROUP_VOLUME: f32 = 2.0;
 
-/// The narrowest a column of the page goes: the two columns (Display with Screen, Camera and HUD; Quality with
-/// Sound) stand side by side from 1280 up and stack at 1024 ([`responsive::flow`]).
-const MIN_COLUMN: f32 = 380.0;
-
 impl Form {
     /// The Graphics & sound page: the window, the camera and the HUD on the left; the renderer's quality and the sound
     /// on the right.
     pub fn graphics_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("graphics").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
-                responsive::flow(ui, "graphics", MIN_COLUMN, 2, |ui, group| match group {
+                responsive::stacks(ui, responsive::PANE, |ui, group| match group {
                     0 => self.view_fields(ui),
                     _ => {
                         self.quality(ui);

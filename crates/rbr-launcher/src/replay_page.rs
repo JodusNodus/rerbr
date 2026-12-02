@@ -330,9 +330,26 @@ fn penalties_text(result: Option<&Splits>) -> String {
     }
 }
 
-/// `text` with its top left at (`x`, `top`), clipped before `right`.
+/// `text` with its top left at (`x`, `top`), clipped before `right`, shortened with an ellipsis when the room
+/// is too narrow for it (a narrow window's lines).
 fn clipped_text(p: &egui::Painter, x: f32, top: f32, right: f32, text: &str, font: egui::FontId, color: egui::Color32) {
-    let galley = p.layout_no_wrap(text.to_owned(), font, color);
+    let room = (right - x).max(0.0);
+    let mut shown = text.to_owned();
+    let mut galley = p.layout_no_wrap(shown.clone(), font.clone(), color);
+    if galley.size().x > room && room > 24.0 {
+        while shown.len() > 1 {
+            shown.pop();
+            let trial = format!("{shown}…");
+            galley = p.layout_no_wrap(trial.clone(), font.clone(), color);
+            if galley.size().x <= room {
+                break;
+            }
+        }
+        if galley.size().x > room {
+            shown = "…".to_owned();
+            galley = p.layout_no_wrap(shown.clone(), font.clone(), color);
+        }
+    }
     let room = egui::Rect::from_min_max(egui::pos2(x, top - 2.0), egui::pos2(right.max(x), top + 20.0));
     p.with_clip_rect(room).galley(egui::pos2(x, top), galley, color);
 }

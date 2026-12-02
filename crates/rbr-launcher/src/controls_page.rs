@@ -299,25 +299,6 @@ const BUTTON_WIDTH: f32 = 204.0;
 const MIN_BUTTON_WIDTH: f32 = 80.0;
 const METER: f32 = 60.0;
 
-/// The narrowest a column of the page goes: the two columns stand side by side from 1280 up (a body of 1012
-/// points holds two of 380 with the gap) and stack at 1024 (756 points).
-const MIN_COLUMN: f32 = 380.0;
-
-/// The page's two column stacks: `content` draws stack `group` (0, then 1), side by side when both fit
-/// ([`MIN_COLUMN`] each with the gap) and stacked otherwise. Unlike [`responsive::flow`], the columns advance the
-/// cursor, so content follows below them.
-fn responsive_columns(ui: &mut Ui, mut content: impl FnMut(&mut Ui, usize)) {
-    if ui.available_width() >= 2.0 * MIN_COLUMN + responsive::GAP {
-        ui.columns(2, |columns| {
-            content(&mut columns[0], 0);
-            content(&mut columns[1], 1);
-        });
-    } else {
-        content(ui, 0);
-        content(ui, 1);
-    }
-}
-
 /// The other actions a wheel button can drive.
 const BUTTONS: [(Action, &str); 10] = [
     (Action::Pause, "Pause"),
@@ -583,7 +564,7 @@ impl ControlsPage {
             kit::status_dot(ui, GOOD, &pads.join(" · "));
         }
         ui.add_space(8.0);
-        responsive_columns(ui, |ui, group| match group {
+        responsive::stacks(ui, responsive::PANE, |ui, group| match group {
             0 => {
                 kit::group_label(ui, "Wheel and pedals", None);
                 kit::panel(ui, |rows| {
@@ -688,7 +669,7 @@ impl ControlsPage {
 
     /// Each action's key, and a clear: two columns from 1280 up, one stacked column at 1024.
     fn keys_ui(&mut self, ui: &mut Ui, bindings: &mut Bindings) {
-        responsive_columns(ui, |ui, group| {
+        responsive::stacks(ui, responsive::PANE, |ui, group| {
             kit::panel(ui, |rows| {
                 for (k, action) in Action::ALL.into_iter().enumerate() {
                     if k * 2 / Action::ALL.len() != group {
