@@ -480,7 +480,9 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   0.056 (light haze and lamp pools, no whiteout or beige), heavy fog 0.13-0.33 (god-rays and the dust trail, which
   the analytic has neither; heavy snow fogs stay darker than they should). Cost on this box: the light 0.08 ms
   at 1080p, 0.12 ms at 1440p, the march inside post +0.11/+0.20 ms, the shafts (0.01 ms) off; off byte-identical
-  (47 shots RMSE 0 vs main). The cabin marches nothing (no air inside; the analytic fog skips it too), the
+  (47 shots RMSE 0 vs main). Nothing nearer than 3 m marches (the cabin's liner and frames, with a margin past
+  the windscreen; a depth threshold flip-flops on the pillars, the analytic fog ramps in world distance too),
+  the
   headlights' beams and the tail lamps' halo reach 40 m and 12 m (far lamp columns stay dark), fog volumes take
   a brighter horizon (`HORIZON_FOG`). On-vs-off at HEAD: clear 0.002-0.049, night 0.029-0.033, fog 0.12 (denser
   than the analytic, with its rays and trail), snow-whiteout 0.053-0.063 (still darker than it should be). Open:

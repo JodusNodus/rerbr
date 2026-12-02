@@ -550,6 +550,10 @@ fn volume_depth(uv: vec2<f32>, depth: f32) -> f32 {
 const VOLUME_NEAR: f32 = 0.5;
 const VOLUME_FAR: f32 = 800.0;
 const VOLUME_SLICES: u32 = 64u;
+// Nothing nearer than this marches, metres: the cabin's liner, frames and glass, with a margin past the
+// windscreen (the bonnet's own metre or two of haze is invisible anyway). The analytic fog ramps in over the
+// weather's near range for the same reason; a depth threshold flip-flops on the pillars.
+const CABIN_MARGIN: f32 = 3.0;
 
 // The volume's slice coordinate (a fraction of the slices) of a view distance `d`: the jittered middle the light
 // pass sampled, unjittered here (the jitter averages out in the history and is below the fog's frequency).
@@ -568,11 +572,13 @@ fn volume_march(uv: vec2<f32>) -> vec4<f32> {
     if (depth <= 0.0) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
-    // The cabin holds no air: its liner and glass frames march nothing (the analytic fog skips them too).
-    if (meter.cabin_depth > 0.0 && depth > meter.cabin_depth) {
+    // The cabin holds no air: nothing nearer than the windscreen, with a margin, marches. A depth threshold
+    // alone flip-flops along iso-contours on the pillars (their depth straddles it); the analytic fog instead
+    // ramps in world distance, so the march skips the near metres outright, where its haze is invisible anyway.
+    let dist = min(volume_depth(uv, depth), VOLUME_FAR);
+    if (dist < CABIN_MARGIN) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
-    let dist = min(volume_depth(uv, depth), VOLUME_FAR);
     var scatter = vec3<f32>(0.0);
     var transmittance = 1.0;
     for (var k = 0; k < 8; k++) {
