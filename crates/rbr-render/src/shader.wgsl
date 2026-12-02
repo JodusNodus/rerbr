@@ -119,8 +119,8 @@ struct Frame {
     // position, w its intensity in the lamps' units (0: none), and the way its light falls (zero for every way).
     street_light: vec4<f32>,
     street: array<vec4<f32>, 32>,
-    // Our grass's profile (`grass::Level::uniform`, `grass_density`): its share near the eye, the metres it stays full
-    // within, the most its cards widen past them, the metres by which it has faded to none.
+    // Our grass's profile in this view (`grass::Level::in_view`, `grass_density`): its share near the eye, the metres it
+    // stays full within, the metres from which it fades out and by which it has faded to none.
     grass: vec4<f32>,
 }
 
@@ -623,16 +623,6 @@ fn vertex(input: VertexIn) -> VertexOut {
     out.uv1 = v.uv1;
     out.uv2 = v.uv2;
     out.world = v.position;
-    if (is_grass_card(v)) {
-        let d = distance(v.position, frame.eye.xyz);
-        // Widened along the ground's plane as much as the field thins there: `wet.y` its half width, `uv1` the way out.
-        let out_way = v.uv1 * (v.wet.y * (grass_widen(d) - 1.0));
-        let n = v.normal;
-        out.world = v.position + vec3<f32>(out_way.x, -(n.x * out_way.x + n.z * out_way.y) / max(n.y, 0.1), out_way.y);
-        // At its full height: past the density where it stands it is dithered out (`grass_dithered`). No sway: the
-        // motion pass does not draw the grass, and the temporal resolve smeared what moved without its motion.
-        out.clip = frame.view_projection * vec4<f32>(out.world, 1.0);
-    }
     // The backdrop's depth: moved along the eye's ray (same pixel, same shading) to `BACKDROP_BEHIND` its distance and at
     // least `frame.haze.w`, so it never covers the stage the game draws over it (`Renderer::draw_scene`).
     if (frame.haze.w > 0.0) {
@@ -663,13 +653,6 @@ fn vertex(input: VertexIn) -> VertexOut {
     return out;
 }
 
-// A corner of one of our grass cards (`grass.rs`: `specular.x` past `GRASS_MARK` by its brightness, marked as a tuft,
-// `wet.y` its half width; `uv2.x` its height at the top; no shadow map on them).
-fn is_grass_card(v: VertexIn) -> bool {
-    return v.specular.x > GRASS_MARK && v.specular.x < GRASS_MARK + 3.0 && v.specular.y > 0.5 && v.specular.y < 1.5
-        && v.specular.z > 0.5 && v.wet.y > 0.0;
-}
-
 // A card of rank `keep` (`grass::Card::keep`) shows whole under the density and is dithered out up to `GRASS_MARGIN`
 // times it (`grass::GROW_MARGIN`).
 const GRASS_MARGIN: f32 = 1.5;
@@ -677,29 +660,20 @@ const GRASS_MARGIN: f32 = 1.5;
 // grass nearer and the pieces from its third generation pass on.
 const FX_PIECE_NEAR: vec2<f32> = vec2<f32>(12.0, 25.0);
 
-// The share of its reach past which the field fades out (`grass::FADE`).
-const GRASS_FADE: f32 = 0.65;
-
 // The grass's density `d` metres from the eye (`grass::density`): `frame.grass.x` within `.y` metres, then as one over
-// the distance, faded out over the last `GRASS_FADE` of its reach `.w`, where drawing ends.
+// the distance, faded out from `.z` metres to its reach `.w`, where drawing ends.
 fn grass_density(d: f32) -> f32 {
     return frame.grass.x * min(frame.grass.y / max(d, 1e-3), 1.0) * grass_fade(d);
 }
 
 fn grass_fade(d: f32) -> f32 {
-    return 1.0 - smoothstep(GRASS_FADE * frame.grass.w, frame.grass.w, d);
+    return 1.0 - smoothstep(frame.grass.z, frame.grass.w, d);
 }
 
-// How much wider than its own a card draws `d` metres from the eye (`grass::widen`): as much as the field thins past
-// its full distance, up to `frame.grass.z`, so the field covers the ground as near.
-fn grass_widen(d: f32) -> f32 {
-    return clamp(d / frame.grass.y, 1.0, frame.grass.z);
-}
-
-// How much of the ground the field covers `d` metres from the eye against near it, 0 to 1: all of it while its cards
-// widen as it thins, less past their most and in its fade.
+// How much of the ground the field covers `d` metres from the eye against near it, 0 to 1: all of it within its full
+// distance, as it thins past it.
 fn grass_cover(d: f32) -> f32 {
-    return min(grass_widen(d) * frame.grass.y / max(d, 1e-3), 1.0) * grass_fade(d);
+    return min(frame.grass.y / max(d, 1e-3), 1.0) * grass_fade(d);
 }
 
 // How much of a card of rank `keep` shows `d` metres from the eye, 0 to 1.

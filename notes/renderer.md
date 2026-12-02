@@ -1596,6 +1596,17 @@ even in the distance" without the cost): replaced the CPU's tile meshes (`Ring`,
   wanted tiles missing (in flight), 2.7 bakes a frame, cards median 440k, most 740k.
 - Not done: Light keeps Dense's card buffers; the pool's 128 MiB (two buffers, or fewer words a cell, would hold more
   tiles).
+- No widening (2026-12-02, user: "no size changes, just gradually fill them in"; every stage, ours and converted):
+  cards keep their size at any distance and only their number changes (the rank dither past the full distance), so
+  the field no longer stretches and shrinks as the eye nears it. The reach is now per view (`Level::in_view`, the
+  view's `frame.grass` and `Cull.profile`): no farther than a 0.12 m card spans 1.5 lines of a 1080-line view
+  (`SPECK`), faded over its last 35%; chase at 65 degrees across 16:9 about 120 m, at most the level's 300 m. The
+  ground's field look takes over as the cards go (`grass_cover` = the density's share). Shots against before
+  (1080p): RSF and DiRT Rally unchanged (580, Gabiria, 621, Odry, Hafren: under 0.001 RMSE; their grass in view is
+  within 60 m), Joux Verte 0.015 (its far slopes finer, no stretched streaks), Sa Calobra 0.0017. Replay videos
+  (580, AC Thizy; before above after): unchanged near, the far verge band past ~80 m now ground; motion judged by the
+  user, not measured. Cards made in the main view (`RERBR_GRASS_STATS`, game 10-16 s): 580 660-690k to 200-220k,
+  Thizy 76-112k to 48-53k. Not done: the tiles still stream to the level's reach (most views stop far short of it).
 
 Converted stages' grass dithered (2026-11-24, user report and pick; `grass_dithered` in `shader.wgsl`, `Level::profile`):
 CSP and DiRT Rally atlas cards (kinds 2 to 4) were squashed as they grew in (height by `grass_grown`, the picture's uv

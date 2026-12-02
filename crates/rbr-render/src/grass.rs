@@ -14,9 +14,8 @@
 //! ([`Lod::Close`]); the GPU makes the cards every frame ([`made`]): the tiles about the eye are baked once into cells
 //! and a compute pass per view grows their clumps, all of them near and a thinning share further out ([`density`]),
 //! as far as its [`Level`] reaches. The shader dithers each card out by its rank against the density where it stands
-//! (`grass_density`, `GRASS_MARGIN`, `grass_dithered`), so the field thins and thickens smoothly rather than popping, and
-//! widens the cards left as much as the field thins ([`Level::profile`]), so it covers the ground as near with fewer
-//! cards. They are cut-out stage draws marked as grass tufts, so the plants' lighting takes them (`own_light` in
+//! (`grass_density`, `GRASS_MARGIN`, `grass_dithered`), so the field thins and thickens smoothly rather than popping;
+//! the cards keep their size at any distance ([`Level::profile`]). They are cut-out stage draws marked as grass tufts, so the plants' lighting takes them (`own_light` in
 //! `shader.wgsl`) and they cast no sun shadow; they take the sky's occlusion and the bounce computed at load for the
 //! ground under them ([`Light`]).
 
@@ -28,7 +27,7 @@ use crate::stage::{
     Address, Anchor, Cover, Draw, DrawState, GrassOccluder, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureName,
     TextureRef, TextureSet, Vertex, OBJECT_ALPHA_REF,
 };
-use glam::{Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
+use glam::{Mat4, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
 use rbr_formats::dds;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -61,17 +60,28 @@ pub enum Level {
 }
 
 impl Level {
-    /// The share of the clumps drawn near the eye, the metres from the eye it stays at that within, the most its cards
-    /// widen past them, and the metres by which it has faded to none ([`density`], [`widen`]; `frame.grass` in
-    /// `shader.wgsl`). Past the full distance the clumps thin as one over the distance and the cards left widen as
-    /// much, so the field covers the ground as near and each card keeps its width on the screen, up to the most; the
-    /// last [`FADE`] of the reach fades it out, and the ground past it takes the field's colour (`thatch`). The same
-    /// for every stage, ours and converted (whose full distance ours took, 2026-11-25).
+    /// The share of the clumps drawn near the eye, the metres from the eye it stays at that within, the metres from
+    /// which it fades out and by which it has faded to none ([`density`]; `frame.grass` in `shader.wgsl`). Past the
+    /// full distance the clumps thin as one over the distance at their own size, dithered out by rank, and the ground
+    /// takes the field's look as they go (`thatch`); the last [`FADE`] of the reach fades them out. The same for every
+    /// stage, ours and converted (whose full distance ours took, 2026-11-25).
     const fn profile(self) -> [f32; 4] {
-        match self {
-            Level::Light => [0.5, 30.0, 2.0, 100.0],
-            Level::Dense => [1.0, 60.0, 5.0, 300.0],
-        }
+        let [share, full, reach] = match self {
+            Level::Light => [0.5, 30.0, 100.0],
+            Level::Dense => [1.0, 60.0, 300.0],
+        };
+        [share, full, (1.0 - FADE) * reach, reach]
+    }
+
+    /// The profile in a view of `view_projection` ([`Level::profile`]): its reach no farther than a card of [`SPECK`]'s
+    /// height stays [`SPECK`]'s lines of a 1080-line view tall, so the field ends as its cards become specks, which only
+    /// flicker, whatever the view's field of view (ours, 2026-12-02).
+    pub(crate) fn in_view(self, view_projection: Mat4) -> [f32; 4] {
+        let [share, full, _, reach] = self.profile();
+        // The view's vertical scale: a metre at a metre spans this much of half the view's height.
+        let scale = view_projection.row(1).truncate().length();
+        let reach = reach.min(SPECK[0] * scale * 540.0 / SPECK[1]);
+        [share, full, (1.0 - FADE) * reach, reach]
     }
 
     /// How far from the eye grass draws, metres: the tiles with their middle within this of the eye stream in and
@@ -82,16 +92,16 @@ impl Level {
 
     /// `frame.grass` in `shader.wgsl`: [`Level::profile`]; with no grass a profile of none whose edges still differ.
     pub(crate) fn uniform(level: Option<Level>) -> [f32; 4] {
-        level.map_or([0.0, 1.0, 1.0, 1.0], Level::profile)
+        level.map_or([0.0, 1.0, 0.0, 1.0], Level::profile)
     }
 }
 
 /// The farthest any [`Level`] draws grass, metres ([`CLOSE_DISTANCE`] covers a tile past it).
 pub(crate) const REACH: f32 = Level::Dense.profile()[3];
-/// The share of a level's reach past which its field fades out (`GRASS_FADE` in `shader.wgsl`).
-const FADE: f32 = 0.65;
-/// The most any [`Level`]'s cards widen ([`widen`]): the tiles' bounds take it.
-const WIDEST: f32 = 5.0;
+/// The share of a level's reach over which its field fades out, at the end.
+const FADE: f32 = 0.35;
+/// A card's height, metres, and the lines of a 1080-line view it spans where the field ends ([`Level::in_view`]).
+const SPECK: [f32; 2] = [0.12, 1.5];
 /// How much farther a tile behind the eye counts, by its distance along the view, when the pool picks the tiles to
 /// hold ([`made::Made::update`]): the pool goes to the field in view (the mirrors show the grass behind the eye).
 const BEHIND: f32 = 3.0;
@@ -816,15 +826,8 @@ fn tile_of(p: Vec3) -> (i32, i32) {
 /// The density of the grass at `level` `distance` metres from the eye: its share within its full distance, then as
 /// one over the distance, faded out over the last [`FADE`] of its reach ([`Level::profile`]; `grass_density` in
 /// `shader.wgsl` is the same).
-fn density([share, full, _, reach]: [f32; 4], distance: f32) -> f32 {
-    share * (full / distance.max(1e-3)).min(1.0) * (1.0 - smoothstep([FADE * reach, reach], distance))
-}
-
-/// How much wider than its own a card of `profile` draws `distance` metres from the eye: as much as its clumps thin
-/// past the full distance, up to the level's most (`grass_widen` in `shader.wgsl`).
-#[cfg(test)]
-fn widen([_, full, most, _]: [f32; 4], distance: f32) -> f32 {
-    (distance / full).clamp(1.0, most)
+fn density([share, full, fade, reach]: [f32; 4], distance: f32) -> f32 {
+    share * (full / distance.max(1e-3)).min(1.0) * (1.0 - smoothstep([fade, reach], distance))
 }
 
 /// The mesh standing for the grass the GPU makes ([`made::is_made`]): one cut-out draw of the grass's `texture`, which
@@ -1545,25 +1548,26 @@ mod tests {
     }
 
     #[test]
-    fn density_is_full_to_its_level_then_thins_as_its_cards_widen() {
+    fn density_is_full_to_its_level_then_thins() {
         let dense = |d| density(Level::Dense.profile(), d);
         assert_eq!((dense(0.0), dense(60.0)), (1.0, 1.0));
         assert!((dense(120.0) - 0.5).abs() < 1e-6, "{}", dense(120.0));
-        assert!(dense(130.0) > dense(150.0) && dense(150.0) > dense(200.0));
+        assert!(dense(130.0) > dense(150.0) && dense(150.0) > dense(200.0) && dense(200.0) > dense(250.0));
         assert_eq!((dense(300.0), dense(340.0)), (0.0, 0.0));
         let light = |d| density(Level::Light.profile(), d);
         assert_eq!((light(0.0), light(30.0), light(120.0)), (0.5, 0.5, 0.0));
         assert!((light(60.0) - 0.25).abs() < 1e-6, "{}", light(60.0));
-        // The field covers the ground as near while its cards widen (to 5 x 60 m and 2 x 30 m) and before it fades,
-        // less past that.
-        for profile in [Level::Light, Level::Dense].map(Level::profile) {
-            let [share, full, most, reach] = profile;
-            let cover = |d| density(profile, d) * widen(profile, d) / share;
-            for d in [0.0, full, full * 2.0, (full * most).min(FADE * reach)] {
-                assert!((cover(d) - 1.0).abs() < 1e-5, "{profile:?} {d} {}", cover(d));
-            }
-            assert!(cover(full * most + 10.0) < 1.0 && cover(reach) == 0.0);
-        }
+    }
+
+    #[test]
+    fn a_view_ends_the_field_where_its_cards_become_specks() {
+        // 60 degrees high: a 0.12 m card spans 1.5 lines of 1080 at 75 m; twice as far at half the angle's tangent.
+        let view = |fov: f32| crate::coords::reversed(fov.to_radians(), 16.0 / 9.0, 0.1);
+        let reach = |fov| Level::Dense.in_view(view(fov))[3];
+        assert!((reach(60.0) - 74.8).abs() < 0.1, "{}", reach(60.0));
+        assert!(reach(32.2) > 2.0 * reach(60.0) - 1.0);
+        assert_eq!(reach(5.0), Level::Dense.profile()[3]);
+        assert_eq!(Level::Dense.in_view(view(60.0))[2], (1.0 - FADE) * reach(60.0));
     }
 
     #[test]
