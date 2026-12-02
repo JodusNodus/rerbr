@@ -72,6 +72,39 @@ const RAIL_REPEAT: f64 = 4.;
 /// The guard rail model's id in the props index (a texture source only; the rails stay procedural lines).
 pub const RAIL_MODEL: &str = "sketchfab/guardrail_and_terminal";
 
+/// The galvanised beam's albedo after grading: mid grey, not the source photo's pale grey that renders white beside
+/// the road (the video's rail is a dull mid grey with darker posts).
+const RAIL_STEEL_MEAN: [f32; 3] = [88., 90., 88.];
+/// The posts' albedo after grading: dark weathered steel against the beam.
+const RAIL_POST_MEAN: [f32; 3] = [64., 61., 57.];
+
+/// Grades a rail atlas crop (`key` `rail_steel` for the beam, `rail_wood` for the posts) so its mean colour is
+/// [`RAIL_STEEL_MEAN`] / [`RAIL_POST_MEAN`]: the source photo's pale grey renders as a white band, the video's is
+/// galvanised steel, a mid grey with a dull sheen. Keeps the photo's variation about the mean; the crop's pixels are
+/// opaque. Any other `key` returns the image untouched.
+pub fn grade_rail_texture(key: &str, texture: (u32, u32, Vec<u8>)) -> (u32, u32, Vec<u8>) {
+    let target = match key {
+        "rail_steel" => RAIL_STEEL_MEAN,
+        "rail_wood" => RAIL_POST_MEAN,
+        _ => return texture,
+    };
+    let (w, h, mut rgba) = texture;
+    let mut mean = [0f64; 3];
+    let n = (w as usize * h as usize).max(1);
+    for p in rgba.chunks_exact(4) {
+        for i in 0..3 {
+            mean[i] += f64::from(p[i]);
+        }
+    }
+    for p in rgba.chunks_exact_mut(4) {
+        for i in 0..3 {
+            let v = target[i] + 0.85 * (f32::from(p[i]) - (mean[i] / n as f64) as f32);
+            p[i] = v.round().clamp(0., 255.) as u8;
+        }
+    }
+    (w, h, rgba)
+}
+
 /// A guard rail read off the video (`--guardrails`): route metres `from` to `to` on one side of the travel direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rail {
@@ -1008,6 +1041,21 @@ mod tests {
         assert!(far.collision.is_empty());
         let road = build(&ways, &flat, &|_, n| if n < 6. { 0. } else { 5. }, &|_, _| 50., 7, false);
         assert!(road.stone.is_empty() && road.post.len() < near.post.len());
+    }
+
+    #[test]
+    fn rail_grading_moves_the_beam_and_posts_to_their_own_means() {
+        let rgba: Vec<u8> = (0..100).flat_map(|i| [140 + (i % 7) as u8, 141, 139, 255]).collect();
+        let (w, h, out) = grade_rail_texture("rail_steel", (10, 10, rgba.clone()));
+        assert_eq!((w, h), (10, 10));
+        let mean = |k: usize| out.chunks_exact(4).map(|p| f64::from(p[k])).sum::<f64>() / 100.;
+        assert!((mean(0) - 88.).abs() < 2., "{}", mean(0));
+        // The photo's variation about the mean is kept (a little damped).
+        assert!(out.iter().step_by(4).min() < out.iter().step_by(4).max());
+        let (_, _, wood) = grade_rail_texture("rail_wood", (10, 10, rgba.clone()));
+        assert!(wood[0] < out[0], "posts darker than the beam");
+        let (_, _, other) = grade_rail_texture("pole_wood", (10, 10, rgba));
+        assert_eq!(other[0], 140, "other textures untouched");
     }
 
     #[test]

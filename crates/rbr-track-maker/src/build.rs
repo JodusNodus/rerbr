@@ -3488,7 +3488,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 (Some(texture), Some(c)) => {
                     tex_pieces.push(propmodel::Piece {
                         key: key.into(),
-                        texture,
+                        texture: barriers::grade_rail_texture(key, texture),
                         alpha: false,
                         triangles: tris.clone(),
                     });

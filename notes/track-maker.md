@@ -700,6 +700,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `{"guardrails":[{from,to,side,yellow}]}` (LiDAR cannot see them: the beam is lost in class-0 grass; Chevron 5.66-5.795 right
   yellow, 8.492-8.527 left grey; `YELLOW_RAIL_COLOUR`), 1.2 m outside the strip, posts every 4 m, beam 0.55-0.85 m; pasture fences
   `{"fences":[{from,to,side,posts}]}` (15 runs read off thumbnails, low confidence), posts every 3.5 m, none within 6 m of a stub.
+  The grey rails' atlas crops are graded (`barriers::grade_rail_texture`) to mid-grey steel (mean 88/90/88, beam) and dark
+  weathered posts (64/61/57): the source photo's pale grey rendered as a white band (the video's is galvanised, a dull mid grey).
 - Poles (`poles`, `lines`): class 15 is only the HV line (one pylon at route 0.9 km); low-voltage poles are 2-10 class 0 returns
   up a 0.3 m column, wires never in the cloud. Pole = ≥ 2 class 0/1 returns within 0.75 m spanning 1.5 m, top ≥ 5.5 m, ≤ 3 other
   non-ground returns above 2.5 m within 3 m, ≤ 2 class 1 within 5 m; drawn top + 0.3, ≥ 7.5 m. `--picc` adds unmatched PICC poles
