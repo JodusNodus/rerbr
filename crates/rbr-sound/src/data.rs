@@ -238,6 +238,13 @@ pub fn legacy_word(name: &str) -> Option<u32> {
     WORDS.iter().chain(&MORE_RANGES).find(|(_, n)| n.eq_ignore_ascii_case(name)).map(|&(id, _)| id)
 }
 
+/// A clip of the built-in co-driver's voice (`sounds/codriver`).
+macro_rules! daniel {
+    ($name:literal) => {
+        include_bytes!(concat!("../sounds/codriver/sounds/kokoro-daniel/", $name, ".ogg"))
+    };
+}
+
 /// The damage calls by code (the table at 0x7c37e0).
 pub const DAMAGE_CALLS: [&str; 9] = [
     "",
@@ -262,7 +269,31 @@ pub struct CoDriverBank {
     pub damage: Vec<Wave>,
 }
 
+/// The built-in co-driver's countdown numbers (one to three) and damage calls by code (`DAMAGE_CALLS`' order), from
+/// the pack's voice (`scripts/codriver-tts/build_pack.py` `EXTRAS`).
+const BUILTIN_NUMBERS: [&[u8]; 3] = [daniel!("one"), daniel!("two"), daniel!("three")];
+const BUILTIN_DAMAGE: [&[u8]; 8] = [
+    daniel!("the_batterys_flat"),
+    daniel!("steerings_broken"),
+    daniel!("engine_problem"),
+    daniel!("weve_lost_the_brakes"),
+    daniel!("water_temperatures_high"),
+    daniel!("suspensions_broken"),
+    daniel!("weve_got_a_fire"),
+    daniel!("gearbox_is_broken"),
+];
+
 impl CoDriverBank {
+    /// The built-in co-driver's countdown and damage calls, with no 1.02 pace-note words (without `audio.dat` the
+    /// built-in pack says the notes).
+    pub fn builtin() -> Result<CoDriverBank, String> {
+        let decode = |bytes: &&[u8]| Wave::decode_ogg(bytes);
+        let numbers = BUILTIN_NUMBERS.iter().map(decode).collect::<Result<_, _>>()?;
+        let damage =
+            std::iter::once(Ok(Wave::default())).chain(BUILTIN_DAMAGE.iter().map(decode)).collect::<Result<_, _>>()?;
+        Ok(CoDriverBank { words: HashMap::new(), numbers, damage })
+    }
+
     pub fn from_dat(dat: &AudioDat) -> Result<CoDriverBank, String> {
         let ogg = |path: String| -> Result<Wave, String> {
             let file = format!("{path}.ogg");
@@ -289,18 +320,9 @@ impl CoDriverBank {
             };
             words.insert(id, bank);
         }
-        let damage =
-            DAMAGE_CALLS
-                .iter()
-                .map(|name| {
-                    if name.is_empty() {
-                        Ok(Wave::default())
-                    } else {
-                        ogg(format!("Audio\\Speech\\Broken\\Eng\\{name}"))
-                    }
-                })
-                .collect::<Result<_, _>>()?;
-        Ok(CoDriverBank { words, numbers: takes(&numbers, "NUMBER::NUMBERS", "Number")?, damage })
+        // The countdown and the damage calls are the built-in co-driver's, install or not (one voice with the default
+        // pack; `notes/standalone-plan.md` "Direction").
+        Ok(CoDriverBank { words, ..CoDriverBank::builtin()? })
     }
 }
 
@@ -457,7 +479,8 @@ impl CarBank {
     /// Without `audio.dat` (a disc-less setup) the retail voices are silent except the tyre/contact voices,
     /// which our embedded sounds fill ([`ROLL_GRAVEL`] et al.): the bank holds our embedded sounds (tyre
     /// loops, rumble, wetness, off-road, stones, splashes, grass, thuds, scrape, skid, glass) with the FMOD
-    /// bank playing the engine, and 1.02's co-driver stays silent.
+    /// bank playing the engine, and the built-in co-driver's countdown and damage calls
+    /// ([`CoDriverBank::builtin`]); 1.02's pace-note words stay silent.
     pub fn load(data: &Data, car: u32) -> Result<CarBank, String> {
         let Some(path) = data.audio_dat() else {
             eprintln!("sound: no Root/audio.dat: retail voices silent, FMOD and embedded sounds still play");
@@ -515,7 +538,7 @@ impl CarBank {
             ranged: Vec::new(),
             screams: Vec::new(),
             go: silent.clone(),
-            codriver: CoDriverBank::default(),
+            codriver: CoDriverBank::builtin()?,
             wind: silent.clone(),
             birds: Vec::new(),
             siren: silent.clone(),
@@ -733,6 +756,18 @@ mod tests {
             + OFFROAD.iter().map(|b| b.len()).sum::<usize>()
             + GRUS.iter().map(|b| b.len()).sum::<usize>();
         assert!(bytes < 3 * 1048576, "contact voices {bytes} bytes over 3 MB");
+    }
+
+    /// Disc-less, the built-in co-driver says the countdown's one to three and every damage call.
+    #[test]
+    fn the_builtin_codriver_bank_has_the_countdown_and_the_damage_calls() {
+        let bank = CoDriverBank::builtin().unwrap();
+        assert_eq!(bank.numbers.len(), 3);
+        assert_eq!(bank.damage.len(), DAMAGE_CALLS.len());
+        assert!(bank.damage[0].samples.is_empty(), "code 0 is no call");
+        for wave in bank.numbers.iter().chain(&bank.damage[1..]) {
+            assert!(wave.rate > 0 && wave.samples.len() > wave.rate as usize / 10, "a clip under 0.1 s");
+        }
     }
 
     #[test]
