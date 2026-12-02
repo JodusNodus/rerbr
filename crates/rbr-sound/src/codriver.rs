@@ -3,6 +3,7 @@
 //! on the HUD's countdown codes (`FUN_00578c30`), and the damage calls of `CCarSound::OnSpeech` (0x4ab940) with
 //! their senders. Pure: speech commands per step.
 
+use rbr_formats::markers::{TAG_BRIDGE, TAG_DISTANCE, TAG_FINISH, TAG_SPLIT};
 use rbr_gameplay::markers::{flag_word_id, slot_word_id};
 use rbr_recording::pacenote::Callout;
 use rbr_recording::sound::Sound;
@@ -16,12 +17,8 @@ pub const ONTO: u32 = 0x30;
 
 /// The tags the handler treats apart: the split (silent), the distance key (clears the pending words), the finish
 /// (no INTO after it) and the bridge (ONTO, not INTO).
-const TAG_DISTANCE: u32 = 0x0d;
-const TAG_FINISH: u32 = 0x16;
-const TAG_SPLIT: u32 = 0x17;
-const TAG_BRIDGE: u32 = 0x1b;
 /// Next tags that take no INTO.
-const NO_INTO: [u32; 8] = [0x16, 0x13, 0x1c, 0x10, 0x14, 0x1e, 0x1d, 0x1f];
+const NO_INTO: [u32; 8] = [TAG_FINISH, 0x13, 0x1c, 0x10, 0x14, 0x1e, 0x1d, 0x1f];
 
 /// `FUN_00572e60`'s distances: a value snaps to the nearer end of the segment it is in (below 10 to 10, above 1000
 /// to 1000).

@@ -27,6 +27,7 @@ pub mod car;
 pub mod codriver;
 pub mod custom_codriver;
 pub mod data;
+pub mod default_bank;
 pub mod device;
 pub mod driveshaft;
 pub mod effects;
@@ -109,6 +110,7 @@ pub struct Models {
     pub scripted: Scripted,
     pub effects: Effects,
     /// The car's FMOD bank, playing instead of the 1.02 engine, turbo and transmission voices (`fmod`, ours).
+    /// A car without its own bank gets the default engine bank here instead (`default_bank`).
     pub fmod: Option<FmodCar>,
     /// The random numbers the models pick with (ours; the original uses the CRT `rand()`).
     rng: Rng,
@@ -174,6 +176,8 @@ impl Models {
         }
         self.car.gear_click = self.fmod.as_ref().and_then(FmodCar::gear_click);
         out.extend(self.car.step(sound, inside, ngp, frame));
+        // The loop bank carries no turbo, so the retail turbo loop and blow-off valve keep playing (the one turbo
+        // source; ours). The whine, the exhaust pops and the reflections keep playing too.
         out.push(Command::Roadside(scene.roadside));
         let car_distance = (0..3).map(|i| (scene.car[i] - scene.listener[i]).powi(2)).sum::<f32>().sqrt();
         out.extend(self.tyres.step(
@@ -460,6 +464,80 @@ mod tests {
     #[test]
     fn the_damper_and_fire_calls_are_swapped_only() {
         assert_eq!([7, 6, 8].map(ngp_call), [6, 7, 8]);
+    }
+
+    /// The default engine bank plays the engine voice instead of the retail granular one (the retail turbo loop
+    /// keeps playing: the one turbo source), like an FMOD-bank car.
+    #[test]
+    fn the_default_bank_replaces_the_retail_engine_voice() {
+        let Some(data) = Data::from_env() else {
+            eprintln!("skipping: RBR_DATA is not set");
+            return;
+        };
+        let bank = CarBank::load(&data, 0).unwrap();
+        let params = crate::default_bank::EngineParams {
+            cylinders: 4,
+            boxer: false,
+            idle_rpm: 1000.0,
+            max_rpm: 7500.0,
+            turbo: true,
+        };
+        let mut inputs = Inputs::default();
+        inputs.sound.engine[0] = (3000.0f32 / 9.549_296).to_bits();
+        inputs.sound.engine[1] = 1.0f32.to_bits();
+        inputs.sound.engine[2] = 500.0f32.to_bits();
+        inputs.sound.engine[3] = 2.0f32.to_bits();
+        inputs.sound.engine[6] = 0.5f32.to_bits();
+        let commands = |default: bool| {
+            let mut models = Models::new(&bank, Sky::default(), Vec::new());
+            if default {
+                models.fmod = Some(FmodCar::new(&crate::default_bank::bank(&params)).unwrap());
+            }
+            (0..12).flat_map(|_| models.step(&inputs, &Scene::default())).collect::<Vec<_>>()
+        };
+        let engine = |c: &[Command]| {
+            c.iter().any(|c| matches!(c, Command::Engine(_)))
+                && c.iter().any(|c| matches!(c, Command::Gain { voice: voice::Loop::Engine, gain } if *gain > 0.0))
+        };
+        let turbo = |c: &[Command]| {
+            c.iter().any(|c| matches!(c, Command::Loop { voice: voice::Loop::Turbo, gain, .. } if *gain > 0.0))
+        };
+        let (without, with) = (commands(false), commands(true));
+        assert!(engine(&without) && turbo(&without), "retail turbo plays without the bank");
+        assert!(!engine(&with) && turbo(&with), "the retail turbo is the one turbo source");
+        // Through the mixer: both audible and finite, the bank a different source.
+        let render = |default: bool| {
+            let mut mixer = mixer(&bank, 44100, 1.0, Volumes::default());
+            let mut models = Models::new(&bank, Sky::default(), Vec::new());
+            if default {
+                let car = FmodCar::new(&crate::default_bank::bank(&params)).unwrap();
+                mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
+                models.fmod = Some(car);
+            }
+            let mut out = vec![[0.0; 2]; 4410];
+            for chunk in out.chunks_mut(308) {
+                mixer.apply(&models.step(&inputs, &Scene::default()));
+                mixer.render(chunk);
+            }
+            out
+        };
+        let (retail, heard) = (render(false), render(true));
+        assert!(retail.iter().any(|s| s != &[0.0; 2]), "the retail engine is audible");
+        assert_ne!(heard, retail, "the default bank replaces the retail source");
+        assert!(heard.iter().all(|s| s.iter().all(|s| s.is_finite())));
+        let peak = heard.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
+        assert!(peak > 0.01, "{peak}");
+        // And through the player's offline path (the viewer's offline renders).
+        let mut player = Player::offline(&data, 0, 44100, 1.0, Sky::default(), true, Volumes::default()).unwrap();
+        player.use_fmod(FmodCar::new(&crate::default_bank::bank(&params)).unwrap());
+        let mut out = vec![[0.0; 2]; 924];
+        for chunk in out.chunks_mut(308) {
+            player.step(&inputs);
+            player.render(chunk);
+        }
+        assert!(out.iter().all(|s| s.iter().all(|s| s.is_finite())));
+        let peak = out.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
+        assert!(peak > 0.01, "{peak}");
     }
 
     /// The verge adds its own voices and leaves the stones' timing, samples, gains and pitches as they were: it takes

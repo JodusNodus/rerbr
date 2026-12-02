@@ -32,12 +32,21 @@ pub fn run_window(
     args: Args,
     data: Data,
     fmod_bank: Option<PathBuf>,
+    default_bank: Option<rbr_sound::fmod::FmodCar>,
     edit: Option<Editor>,
     review: Option<Review>,
 ) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut viewer =
-        Viewer { args: Arc::new(args), data, fmod_bank, edit, review, phase: Phase::Opening, failed: None };
+    let mut viewer = Viewer {
+        args: Arc::new(args),
+        data,
+        fmod_bank,
+        default_bank,
+        edit,
+        review,
+        phase: Phase::Opening,
+        failed: None,
+    };
     event_loop.run_app(&mut viewer).map_err(|e| e.to_string())?;
     viewer.failed.map_or(Ok(()), Err)
 }
@@ -48,6 +57,8 @@ struct Viewer {
     data: Data,
     /// The community car's FMOD bank, for the sound the load starts.
     fmod_bank: Option<PathBuf>,
+    /// The generated default bank instead, when the car has none (or `--default-bank` forces it).
+    default_bank: Option<rbr_sound::fmod::FmodCar>,
     /// The edit mode (`--edit`), handed to the app.
     edit: Option<Editor>,
     /// The review mode (`--review`), handed to the app.
@@ -77,7 +88,20 @@ impl Viewer {
         let (edit, review) = (self.edit.take(), self.review.take());
         let camera = start_camera(&scene.stage, scene.chase);
         let camera = edit.as_ref().map_or(camera, |_| Editor::start(args.camera, camera));
-        let running = Running { window, surface, config, stale, gpu, renderer, camera, overlay, screens, sides };
+        let running = Running {
+            window,
+            surface,
+            config,
+            stale,
+            gpu,
+            renderer,
+            camera,
+            overlay,
+            screens,
+            screen_aspect: args.screen_aspect,
+            curved: None,
+            sides,
+        };
         let mut app = App::new(scene, args, sound, running, self.data.clone(), edit, review);
         if let Some(socket) = &args.serve {
             let watch = args.watch.then(|| crate::serve::stage_folder(args)).flatten();
@@ -107,7 +131,8 @@ impl ApplicationHandler for Viewer {
                 let (args, data, fmod_bank) = (self.args.clone(), self.data.clone(), self.fmod_bank.clone());
                 // The first frame warms up at one screen's size (a third of a window holding the three views).
                 let screen = triple::screen((config.width, config.height), shell.spanned);
-                let loading = Loading::start(args, data, fmod_bank, gpu, config.format, screen);
+                let loading =
+                    Loading::start(args, data, fmod_bank, self.default_bank.take(), gpu, config.format, screen);
                 self.phase = Phase::Loading(Box::new((shell, loading)));
             }
             Err(error) => self.fail(event_loop, error.to_string()),
@@ -258,7 +283,7 @@ impl Shell {
                 eprintln!("viewer: HDR asked for, but the display has no extended-range sRGB: drawing SDR");
             }
         }
-        let overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data)));
+        let overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data, args.retail_pace_icons)));
         let sides = match monitors {
             Some(monitors) => [&monitors[0], &monitors[2]]
                 .into_iter()
@@ -268,7 +293,7 @@ impl Shell {
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
-        let spanned = screens.is_some() && sides.is_empty();
+        let spanned = matches!(screens, Some(Screens::Triple(_))) && sides.is_empty();
         Ok(Shell { window, surface, config, stale, gpu, overlay, screens, sides, spanned })
     }
 
@@ -310,8 +335,8 @@ impl Shell {
             ..Default::default()
         });
         let size = (self.config.width, self.config.height);
-        // Spanned, the loading screen goes where the HUD does.
-        let screens = self.screens.as_ref().filter(|_| self.spanned);
+        // Spanned, the loading screen goes where the HUD does: a triple rig's centre, a curved panel's middle.
+        let screens = self.screens.as_ref().filter(|screens| self.spanned || matches!(screens, Screens::Curved(_)));
         self.overlay.set_region(screens.map(|screens| triple::hud_region(screens, size)));
         self.overlay
             .draw_with(&self.gpu.device, &self.gpu.queue, &mut encoder, &view, size, |ctx, _| loading.paint(ctx));

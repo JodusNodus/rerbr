@@ -2,10 +2,8 @@
 //! `CWeatherDaemon::M97e0` 0x4a97e0; rbr-recomp `notes/weather.md`, sections 4 and 6), and the wind's perturbation
 //! (`CWeatherDaemon::M9a20`). Physics frame, z up.
 
-use std::io::Read;
-
 use glam::Vec3;
-use rbr_formats::{data::Data, ini, rbz};
+use rbr_formats::ini;
 
 use super::sim::Rng;
 
@@ -72,17 +70,10 @@ impl TrackWeather {
         }
     }
 
-    /// The map's values from the install's `Root/misc.rbz`; the defaults when it cannot be read.
-    pub fn load(data: &Data, map: u32) -> TrackWeather {
-        let mut text = String::new();
-        let read = data
-            .resolve("Root/misc.rbz")
-            .and_then(|path| rbz::open(&path).ok())
-            .and_then(|mut zip| zip.by_name("Misc/track_w.ini").ok()?.read_to_string(&mut text).ok());
-        if read.is_none() {
-            return TrackWeather::default();
-        }
-        TrackWeather::parse(&text, map)
+    /// The map's values from the embedded `Misc/track_w.ini`: never read from disc (identical across installs).
+    pub fn load(map: u32) -> TrackWeather {
+        let bytes = rbr_formats::embedded::file("Misc/track_w.ini").expect("embedded base");
+        TrackWeather::parse(&String::from_utf8_lossy(bytes), map)
     }
 }
 
@@ -130,5 +121,14 @@ mod tests {
         let first = wind.step(0.01);
         assert!((first.x - 10.0).abs() <= 2.0 && first.y == 4.0);
         assert_eq!(wind.step(0.5), first, "held until the perturbation time");
+    }
+
+    /// The embedded wind (`RBR_DATA`): map 41's values are equal to the retail member's.
+    #[test]
+    fn embedded_track_weather_matches_retail_map_41() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let retail = data.member("Root/misc.rbz", "Misc/track_w.ini").expect("retail");
+        let retail = TrackWeather::parse(&String::from_utf8_lossy(&retail), 41);
+        assert_eq!(TrackWeather::load(41), retail);
     }
 }

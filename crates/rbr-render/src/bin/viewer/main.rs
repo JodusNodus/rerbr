@@ -243,7 +243,7 @@ fn run() -> Result<(), String> {
     // A pad stage (a positional `pad-<name>`, `rbr_btb::pad`) is prepared here and drawn as the BTB stage it is; the
     // physics program prepares the same name itself (`--stage pad-<name>` in the live command).
     if let Some(material) = args.stage.as_deref().and_then(rbr_btb::pad::material) {
-        let pad = rbr_btb::pad::prepare(material, &data.install().join("Maps")).map_err(|e| format!("pad: {e}"))?;
+        let pad = rbr_btb::pad::prepare(material, &data).map_err(|e| format!("pad: {e}"))?;
         args.stage = Some(pad.stage);
     }
     let mut fmod_bank = None;
@@ -268,6 +268,25 @@ fn run() -> Result<(), String> {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
     }
+    // A pack car without an FMOD bank plays the generated default bank from its own data, install or not
+    // (`--default-bank` forces it on a bank car too, for A/B renders).
+    let mut default_fmod = None;
+    if fmod_bank.is_none() || args.default_bank {
+        if let (Some(pack), Some(model)) = (&args.pack_car.pack, &args.pack_car.model) {
+            match rbr_sound::default_bank::EngineParams::for_pack_model(pack, model) {
+                Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
+                    Ok(car) => {
+                        eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());
+                        default_fmod = Some(car);
+                    }
+                    Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
+                },
+                Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
+            }
+        }
+    }
+    // The default bank plays instead of the car's own FMOD bank when forced.
+    let fmod_bank = if default_fmod.is_some() { None } else { fmod_bank };
     args.ffb.rotation = args.ffb.rotation_for(args.car_lock);
     if let Some(dir) = &args.perf_log {
         if let Err(e) = rbr_render::perf_log::start(dir) {
@@ -282,13 +301,13 @@ fn run() -> Result<(), String> {
     let result = match (&args.video, &args.screenshot) {
         (Some(path), _) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
-            video::render(&mut scene, &args, &data, fmod_bank.as_deref(), path).map_err(|e| e.to_string())
+            video::render(&mut scene, &args, &data, fmod_bank.as_deref(), default_fmod, path).map_err(|e| e.to_string())
         }
         (None, Some(path)) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
             screenshot::screenshot(&mut scene, &args, &data, path, edit, review).map_err(|e| e.to_string())
         }
-        (None, None) => window::run_window(args, data, fmod_bank, edit, review),
+        (None, None) => window::run_window(args, data, fmod_bank, default_fmod, edit, review),
     };
     rbr_render::perf_log::finish();
     result
@@ -301,6 +320,7 @@ fn start_sound(
     args: &args::Args,
     data: &Data,
     fmod_bank: Option<&Path>,
+    default_bank: Option<rbr_sound::fmod::FmodCar>,
     precipitation: Option<rbr_render::particles::Precipitation>,
     offline: Option<u32>,
 ) -> Option<rbr_render::sound::Player> {
@@ -320,7 +340,9 @@ fn start_sound(
                     rbr_render::sound::use_codriver(player, data, stage, &choice, args::callout_time(live));
                 }
             }
-            if let (Some(player), Some(path)) = (&mut player, fmod_bank) {
+            if let (Some(player), Some(car)) = (&mut player, default_bank) {
+                player.use_fmod(car);
+            } else if let (Some(player), Some(path)) = (&mut player, fmod_bank) {
                 rbr_render::sound::use_fmod(player, path);
             }
             if let (Some(player), Some(path)) = (&mut player, &args.grind_sound) {

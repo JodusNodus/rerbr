@@ -413,6 +413,7 @@ impl Form {
                 .show(root, |ui| self.page_ui(ui))
         });
         self.get_more_modal(ctx);
+        self.dirt_modal(ctx);
         self.crash.ui(ctx);
         self.content_drop(ctx);
         // A dropdown's item picked with Enter or Space: egui closes dropdowns only on a mouse click. The focus goes
@@ -500,6 +501,7 @@ impl Form {
         (
             self.graphics,
             self.render_scale,
+            self.anti_aliasing,
             self.upscale_textures,
             self.present,
             self.max_fps,
@@ -589,7 +591,8 @@ impl Form {
         let index = self.setup_car.unwrap_or(self.car);
         self.select_setup_of(index);
         let car = self.catalog.cars.get(index).map_or_else(|| "no car".to_owned(), car_label);
-        let subtitle = format!("{car} · {}", catalog::map_label(&self.catalog.maps[self.map]));
+        let map = self.catalog.maps.get(self.map).map_or_else(|| "no stage".to_owned(), catalog::map_label);
+        let subtitle = format!("{car} · {map}");
         if self.setup.ui(ui, self.setup_from.name(), &subtitle) {
             self.page = self.setup_from;
         }

@@ -1072,13 +1072,9 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     }
     write("settings.ini", settings)?;
     write("driveline.ini", ini::driveline_ini(&line.points, &line.at, origin, input.circuit))?;
-    // The result marker must be within the car's braking run after the finish.
-    // A circuit's start, finish and end keys lie far past the lap so the 1.02 timekeeper never fires them.
-    let splits: Vec<f64> = input.splits.iter().map(|s| s - from).collect();
-    let mut notes = assembly::timing_keys(start, finish, line.length(), &splits, input.circuit);
     let called = pacenotes::notes(&line.points, &line.at, start, finish);
-    notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
-    write("pacenotes.ini", ini::pacenotes_ini(&mut notes))?;
+    let splits = input.splits.iter().map(|s| *s - from);
+    write("pacenotes.ini", ini::stage_notes(input.circuit, (start, finish, line.length()), splits, &called))?;
     let Spawn { position: p, tangent, source: spawn_source, before_start: spawn_before_start_m } = spawn_position;
     write("spawn.ini", ini::spawn_ini(p, tangent, origin))?;
     let mut provenance = serde_json::json!({"source":input.root,"layout":input.layout,"origin":origin,

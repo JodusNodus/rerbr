@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let gpu = renderer::request_gpu(&instance, None)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = Renderer::new(&gpu, format, &stage, Default::default());
-    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(stock::Stock::new(&data)));
+    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(stock::Stock::new(&data, false)));
     let mut shoot = |readout: &Readout, camera: Option<FreeFly>, path: &Path| -> Result<(), Box<dyn Error>> {
         let aspect = SIZE.0 as f32 / SIZE.1 as f32;
         let fov = FOV_DEGREES.to_radians();

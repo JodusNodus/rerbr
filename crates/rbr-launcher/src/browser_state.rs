@@ -10,6 +10,8 @@ pub struct State {
     pub length: String,
     /// The class of the car browser, or the country of the stage browser (`-`: none); empty: any.
     pub class: String,
+    /// The source dropdown's label (`Source::label`); empty: all sources.
+    pub source: String,
     pub selected: Option<String>,
     pub scroll: f32,
 }
@@ -25,6 +27,7 @@ impl State {
             filter: value("filter"),
             length: value("length"),
             class: value("class"),
+            source: value("source"),
             selected: section.get("selected").filter(|s| !s.is_empty()).map(decode),
             scroll: value("scroll").parse::<f32>().ok().filter(|s| s.is_finite() && *s >= 0.0).unwrap_or(0.0),
         }
@@ -40,6 +43,7 @@ impl State {
             ("filter", self.filter.clone()),
             ("length", self.length.clone()),
             ("class", self.class.clone()),
+            ("source", self.source.clone()),
             ("selected", self.selected.clone().unwrap_or_default()),
             ("scroll", self.scroll.to_string()),
         ] {
@@ -85,6 +89,7 @@ mod tests {
             filter: "4WD".into(),
             length: "any".into(),
             class: "Group A".into(),
+            source: "Added by you".into(),
             selected: Some("A car".into()),
             scroll: 123.5,
         };

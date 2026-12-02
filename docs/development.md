@@ -201,7 +201,7 @@ every note as of the split under the same paths. Paths under `src/`, `symbols/` 
 
 ## Reference shots
 
-`scripts/render-shots.py` renders the 36 shots of `data/shots.json` at 1080p with every enhancement on. They are the
+`scripts/render-shots.py` renders the 47 shots of `data/shots.json` at 1080p with every enhancement on. They are the
 README pictures and the reference for graphics changes. The script needs release builds of `rerbr`, `viewer` and
 `rbr-standalone`, an install with NGP and the community stages and cars the shots name, and the upscaler for the
 same textures. Its docstring lists the options.
@@ -250,6 +250,17 @@ stages, `-w` weathers, `-c` car slots, `rsf:ID` RSF cars or pack folders, `-n` s
 car got, how the drive and the race ended, the worst distance off and height under the driveline, NaN lines and the
 error. It is resumable (a drive with a log is skipped) and opens no input device. A stuck or off-road drive is mostly
 the autopilot's (hairpins, props); results: [verification.md](../notes/verification.md#stage-sweep).
+
+## Disc-less smoke
+
+`scripts/discless-smoke.sh` checks that ReRBR runs with no retail install: it assembles a fresh temporary player
+home (no install) from an NGP 7.4.778 download, car packs and BTB stage sources (`-n`/`-c`/`-s`, or
+`RBR_DISCLESS_*`), asks the launcher for the exact commands (`rerbr --command`) and drives every startable stage
+with them: `rbr-standalone --boot` plus the autopilot (default 60000 steps), one viewer `--screenshot` (chase,
+HUD on) and, once, a few seconds of `rbr-sound` from an autopilot replay. All program logs are scanned for
+panic/error/"not found"/"missing" against `data/discless-allowlist.txt`; any new line fails the run with one
+`discless-smoke: PASS/FAIL` line. Needs a display for the screenshots (as for the reference shots); nothing is
+read or written outside the temp dir.
 
 ## Packaging
 

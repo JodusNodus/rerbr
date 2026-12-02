@@ -1,6 +1,6 @@
 [package]
 name = "rbr-launcher"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 edition = "2021"
 description = "Launcher window: pick a car, stage, weather and resolution, then start the viewer in live mode on rbr-standalone"
 license = "GPL-3.0-or-later"
@@ -44,6 +44,10 @@ rars = { version = "0.13", default-features = false, features = ["write"] }
 rbr-ac-tracks = { path = "../rbr-ac-tracks", features = ["fixture"] }
 sevenz-rust2 = { version = "0.24", default-features = false, features = ["compress"] }
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "encoder"] }
+
+[build-dependencies]
+# The built-in co-driver pack, zipped from rbr-sound's sources (stored, the OGGs are already compressed).
+zip = { version = "9.0.1", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }

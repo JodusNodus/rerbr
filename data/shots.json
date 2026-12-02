@@ -67,18 +67,6 @@
   "at": 5917
  },
  {
-  "name": "fog-gabiria-m3-cockpit",
-  "stage": 450,
-  "car": "BMW M3 E30 GrpA",
-  "view": "cockpit-clean",
-  "clock": "07:30",
-  "args": [
-   "--fog",
-   "heavy"
-  ],
-  "at": 5270
- },
- {
   "name": "fog-luceram-gc8-chase",
   "stage": 417,
   "car": "Subaru Impreza GC8 555 GrpA",
@@ -418,5 +406,129 @@
    "none"
   ],
   "at": 105700
+ },
+ {
+  "name": "golden-dr-ouninpohja-quattro-flyby",
+  "stage": 1060170,
+  "car": "Audi quattro A2 GrpB",
+  "view": "flyby",
+  "sun": "golden",
+  "args": [
+   "--fov",
+   "60",
+   "--flyby",
+   "16,4,1.2"
+  ],
+  "at": 4000
+ },
+ {
+  "name": "day-dr-panzerplatte-m3-chase",
+  "stage": 1116154,
+  "car": "BMW M3 E30 GrpA",
+  "view": "chase",
+  "clock": "11:00",
+  "at": 3500
+ },
+ {
+  "name": "golden-dr-turini2-delta-flyby",
+  "stage": 1803961,
+  "car": "Lancia Delta HF 4WD group A",
+  "view": "flyby",
+  "sun": "golden",
+  "args": [
+   "--fov",
+   "60",
+   "--flyby",
+   "16,4,1.2"
+  ],
+  "at": 5000
+ },
+ {
+  "name": "day-dr-ghymno2-escort-flyby",
+  "stage": 1045453,
+  "car": "Ford Escort Mk V RS Cosworth Group A",
+  "view": "flyby",
+  "clock": "11:00",
+  "at": 4800
+ },
+ {
+  "name": "snow-dr-vargasen2-quattro-flyby",
+  "stage": 1091719,
+  "car": "Audi Sport quattro group B",
+  "view": "flyby",
+  "clock": "11:00",
+  "at": 4600
+ },
+ {
+  "name": "snow-dr-vargasen-gc8-cockpit",
+  "stage": 1091719,
+  "car": "Subaru Impreza GC8 555 GrpA",
+  "view": "cockpit-clean",
+  "clock": "12:00",
+  "at": 2500
+ },
+ {
+  "name": "day-dr-hafren-i20r5-flyby",
+  "stage": 1728441,
+  "car": "Hyundai i20 R5",
+  "view": "flyby",
+  "clock": "14:00",
+  "args": [
+   "--fov",
+   "60",
+   "--flyby",
+   "16,4,1.2"
+  ],
+  "at": 6000
+ },
+ {
+  "name": "golden-dr-hafren2-escort-flyby",
+  "stage": 1492452,
+  "car": "Ford Escort Mk II RS Grp4",
+  "view": "flyby",
+  "sun": "golden",
+  "args": [
+   "--fov",
+   "60",
+   "--flyby",
+   "16,4,1.2"
+  ],
+  "at": 4500
+ },
+ {
+  "name": "golden-dr-turini-epic-hairpin",
+  "stage": 1754020,
+  "car": "Hyundai i20 Coupe WRC 2020",
+  "view": "flyby",
+  "sun": "golden",
+  "args": [
+   "--fov",
+   "30",
+   "--flyby",
+   "120,0,18"
+  ],
+  "at": 21002
+ },
+ {
+  "name": "golden-dr-ghymno2-epic-ledge",
+  "stage": 1045453,
+  "car": "Toyota GR Yaris Rally2",
+  "view": "flyby",
+  "sun": "golden",
+  "args": [
+   "--fov",
+   "30",
+   "--flyby",
+   "120,0,18"
+  ],
+  "at": 18000
+ },
+ {
+  "name": "day-dr-hafren2-i20r5-cockpit-clean",
+  "stage": 1492452,
+  "car": "Hyundai i20 R5",
+  "view": "cockpit-clean",
+  "at": 12000,
+  "clock": "13:00"
  }
 ]

@@ -4,7 +4,7 @@
 
 use crate::classic;
 use crate::track::{Physics, Track};
-use rbr_formats::{ini, stage_files};
+use rbr_formats::{data::Data, ini, stage_files};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -22,9 +22,11 @@ pub const SOURCE_FILE: &str = "btb.ini";
 const BUILD: u32 = 3;
 /// The prepared files' extensions.
 const EXTENSIONS: [&str; 7] = ["lbs", "dls", "mat", "trk", "col", "fnc", "ini"];
-/// The files a BTB stage takes from the sky stage's retail ones, as it does under RSF (the plugin keeps map 41's): its
-/// fence posts and stage `.ini`. Its characters come from the sky map too (`rbr_render::stage::sky_map`). Drop an
-/// extension here to leave it out.
+/// The files a BTB stage takes from the sky stage's embedded template, as it does under RSF (the plugin keeps
+/// map 41's): its fence posts and stage `.ini`. Its characters come from the sky map too
+/// (`rbr_render::stage::sky_map`). Both are embedded-only: the `.ini` is never read for a prepared BTB stage,
+/// and the `.fnc`'s fence geometry is identical in the vanilla and RSF installs. Drop an extension here to
+/// leave it out.
 const RETAIL: [&str; 2] = ["fnc", "ini"];
 
 /// The stage name of the BTB stage `number` prepared in `out`: `<out>/track-<number>_M`.
@@ -32,10 +34,11 @@ pub fn stage_name(out: &Path, number: u32) -> String {
     format!("{}/track-{number}_{LETTER}", out.display())
 }
 
-/// Writes `<out>/track-<number>_M.{lbs,dls,mat,trk,col}`, the [`RETAIL`] files copied from `maps` (the install's `Maps`
-/// folder) and `<out>/btb.ini` for `track`, and returns the stage name ([`stage_name`]). The plugin rebuilds the files on every load; we keep them while `btb.ini` holds the same [`stamp`]
-/// of the track folder (half a second to two on each load).
-pub fn prepare(track: &Track, number: u32, maps: &Path, out: &Path) -> Result<String, String> {
+/// Writes `<out>/track-<number>_M.{lbs,dls,mat,trk,col}`, the [`RETAIL`] files copied from the embedded base
+/// and `<out>/btb.ini` for `track`, and returns the stage name ([`stage_name`]). The plugin rebuilds the files
+/// on every load; we keep them while `btb.ini` holds the same [`stamp`] of the track folder (half a second to
+/// two on each load).
+pub fn prepare(track: &Track, number: u32, _data: &Data, out: &Path) -> Result<String, String> {
     let name = stage_name(out, number);
     let source = format!(
         "[BTB]\nfolder={}\nstamp={}\nauto_circuit={}\n",
@@ -58,9 +61,11 @@ pub fn prepare(track: &Track, number: u32, maps: &Path, out: &Path) -> Result<St
     write("trk", classic::trk_from(track, crate::D3dx::Windows)?)?;
     write("col", crate::col::build(track)?)?;
     for ext in RETAIL {
-        let from = stage_files::in_dir(maps, &format!("{SKY_STAGE}.{ext}"))
-            .ok_or_else(|| format!("{}: no {SKY_STAGE}.{ext}", maps.display()))?;
-        write(ext, std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?)?;
+        let name = format!("Maps\\{SKY_STAGE}.{ext}");
+        // Both are always ours: a prepared BTB stage's `.ini` is never read, and the `.fnc`'s fence geometry is
+        // embedded-only (identical in the vanilla and RSF installs).
+        let bytes = rbr_formats::embedded::file(&name).expect("embedded base").to_vec();
+        write(ext, bytes)?;
     }
     // Last: a build cut short is not taken for a finished one.
     std::fs::write(out.join(SOURCE_FILE), source).map_err(|e| format!("{SOURCE_FILE}: {e}"))?;
@@ -151,5 +156,29 @@ mod tests {
         std::fs::write(root.join("track.ini"), "ab").unwrap();
         assert_ne!(stamp(&root), first);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The embedded stage template `.ini` (`RBR_DATA`): minimal and unread (a prepared BTB stage's `.ini` is
+    /// never read; `stage::load`'s `[TextureInfo]` read is the classic path), while the retail file still holds
+    /// its 34 texture entries.
+    #[test]
+    fn embedded_stage_ini_is_minimal_and_retail_has_34_textures() {
+        let embedded = rbr_formats::embedded::file("Maps\\track-41_M.ini").expect("embedded ini");
+        let sections = rbr_formats::ini::parse(&String::from_utf8_lossy(embedded)).unwrap();
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].name, "TextureInfo");
+        assert_eq!(sections[0].get("NumTextures"), Some("0"));
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let retail = data.read("Maps\\track-41_M.ini").expect("retail ini");
+        let retail = String::from_utf8_lossy(&retail);
+        let textures = retail
+            .lines()
+            .filter(|l| {
+                l.split_once('=').is_some_and(|(key, _)| {
+                    key.strip_prefix("Texture").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                })
+            })
+            .count();
+        assert_eq!(textures, 34);
     }
 }

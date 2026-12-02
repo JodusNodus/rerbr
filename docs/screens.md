@@ -4,10 +4,14 @@ ReRBR can draw the stage at its true size for the screen in front of you. Tell t
 how far your eyes are from it, and it works out the field of view that makes a corner 50 m ahead look 50 m ahead. The
 settings are in the Screen section of Settings > Graphics & sound:
 
-1. Pick Single, Curved or Triple.
-2. Enter the screen's size and your distance to it: the curve's radius for Curved, the bezels and side angle for
-   Triple.
-3. Leave Field of view on "Match my screen".
+1. Pick Single or Triple, and for a single screen Flat or Curved.
+2. Pick your screen under Common screens, or enter its size, aspect ratio and, for a curved one, its radius.
+3. Enter your distance to it, in centimetres or inches. For Triple, also the bezels and the side angle.
+4. Leave Field of view on "Match my screen".
+
+The section shows what you get, for example "89° across, 27° high from your seat", and a small drawing of the
+screen and your view seen from above. Aspect ratio stays on Auto unless the monitor's resolution doesn't match the
+screen's shape: Auto reads it from the monitor.
 
 Measure the distance sitting as you drive, from your eyes to the middle of the screen (the centre screen for Triple).
 A tape measure from the bridge of your nose is close enough. Sit with the middle of the screen at eye level if you can:
@@ -38,8 +42,8 @@ The chase view keeps its own slider, 65° by default, because a camera behind th
 
 ## Single screen
 
-This covers any one flat monitor, ultrawides included. Choose Match my screen, then enter its diagonal and your
-distance from it. The field of view covers the whole width.
+This covers any one flat monitor, ultrawides included. Choose Flat and Match my screen, then enter its diagonal and
+your distance from it. The field of view covers the whole width.
 
 A flat ultrawide is where this matters most. At 50° a 49" 32:9 panel at 70 cm looks zoomed in, because the panel
 covers about 81° of your view. Some examples at 70 cm:
@@ -52,15 +56,20 @@ covers about 81° of your view. Some examples at 70 cm:
 
 ## Curved screen
 
-Choose Curved and enter three numbers:
+Choose Single, then Curved, and enter:
 
 - the diagonal, in inches;
-- the curve's radius in millimetres. Makers write it as a number and R, so 1800R is 1800 mm;
-- the distance from your eyes to the middle of the panel, in centimetres.
+- the curve's radius in millimetres. Makers write it as a number and R, so 1800R is 1800 mm. The buttons pick the
+  common ones;
+- the distance from your eyes to the middle of the panel.
 
-A flat image on a curved panel bends straight lines and stretches the edges. ReRBR draws the panel as three flat
-segments that follow its curve, each with its own view from your eye. The road's edge stays straight within each
-segment, and the segments meet without a gap.
+A flat image on a curved panel bends straight lines and stretches the edges. Curved corrects that: ReRBR draws the
+whole panel as one view, then bends it to match your panel's curve, so seen from your seat the road's edges, poles
+and the horizon stay straight and nothing stretches towards the edges. It is like looking through a curved window. A
+screenshot of it looks slightly bowed on a flat screen; the panel's curve straightens it.
+
+The correction is exact for the size, radius and distance you enter, with your eyes level with the panel's middle
+and centred on it. Sitting a little off still looks close.
 
 In this mode the field of view sliders and the Camera page set the angle of the whole panel, edge to edge. The true
 field of view is wider than the same panel flat, because the curve brings the edges towards you:
@@ -73,17 +82,14 @@ field of view is wider than the same panel flat, because the curve brings the ed
 
 The HUD, the menus and the loading screen sit in the middle of the panel, at most 16:9 wide.
 
-Three flat segments are an approximation of the curve. At 1800R the picture is about 0.3° off at the middle of each
-segment and exact where they meet. Each segment is also about 0.2 % too short (0.7 % at 1000R). Neither has been
-checked on a real panel.
-
-From the command line the viewer takes `--curved DIAGONAL,RADIUS,DISTANCE`, for example `--curved 49,1800,70`.
+From the command line the viewer takes `--curved DIAGONAL,RADIUS,DISTANCE`, for example `--curved 49,1800,70`, and
+`--screen-aspect W:H` (for example `32:9`) when the panel's shape differs from the window's pixels.
 
 ## Triple screens
 
-Choose Triple for three like monitors side by side, the outer ones turned towards you. Enter:
+Choose Triple for three like flat monitors side by side, the outer ones turned towards you. Enter:
 
-- each screen's diagonal;
+- each screen's diagonal and aspect ratio;
 - the bezel, the frame around each screen's image in millimetres. Two bezels sit between neighbouring images, and
   the picture continues behind them as it would behind a window frame;
 - the distance from your eyes to the centre screen;
@@ -97,16 +103,16 @@ In triple mode the field of view sliders set the centre screen's angle, and the 
 and bezels. The HUD and menus go on the centre screen. From the command line: `--triple DIAGONAL,BEZEL,DISTANCE[,ANGLE]`
 and `--triple-monitors LEFT,CENTRE,RIGHT`.
 
-If a settings file turns on both Curved and Triple, Triple wins.
+Triple screens are drawn flat; curved triples aren't supported. If a settings file turns on both Curved and Triple,
+Triple wins.
 
 ## Limits
 
-- Some effects are worked out for each view on its own: the glare around bright light, and the local exposure that
-  follows it. Where two views meet they can differ a little. In test shots the step was 1 to 4 levels of 255 on
-  average, larger at the edge of a bright windscreen, plus a line two pixels wide about 2 levels darker. With bezels
-  between the screens this hides behind the frames; on a curved panel it can show.
-- The exposure follows the centre view.
-- Three views cost more than one, mostly on the CPU. On a Radeon RX 9060 XT at 5120x1440, in the benchmark's worst
-  case (heavy rain on Gabiria from the cockpit), Curved averaged 44 frames a second against 58 for a single view,
-  with 1 % lows of 21 against 52.
+- Triple: some effects are worked out for each screen's view on its own, the glare around bright light and the
+  local exposure that follows it. Where two views meet they can differ a little, 1 to 4 levels of 255 on average in
+  test shots. The bezels hide it. The exposure follows the centre view.
+- Triple: three views cost more than one, mostly on the CPU.
+- Curved draws one view, so it has no seams and costs about what a single screen does. The view is drawn about a
+  sixth wider and taller than the window (49" 32:9 1800R at 70 cm), so the middle keeps its full sharpness; that costs
+  some extra GPU time.
 - Replays exported as video stay a single view.

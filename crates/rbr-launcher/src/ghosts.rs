@@ -112,7 +112,8 @@ impl Form {
             return None;
         };
         let words = ghost_words(&self.records(), file)?;
-        self.catalog.ghost_stage_weather(&self.season, self.catalog.maps[self.map].number, &words)
+        let number = self.catalog.maps.get(self.map)?.number;
+        self.catalog.ghost_stage_weather(&self.season, number, &words)
     }
 }
 

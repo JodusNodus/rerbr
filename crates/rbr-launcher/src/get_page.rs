@@ -18,6 +18,8 @@ const AC_RALLY_URL: &str = "https://acrallycentral.com/tracks_all_rally/";
 const AC_CLUB_URL: &str = "https://assettocorsa.club/mods/tracks/";
 /// RBR Czech's stage downloads, in English.
 const RBR_CZ_URL: &str = "https://rbr.onlineracing.cz/index.php?act=download&cat=19&setlng=eng";
+/// Cortomaltese's stages on Ko-fi.
+const KOFI_CORTO_URL: &str = "https://ko-fi.com/cortomaltess";
 const VOICES_URL: &str = "https://luppisrbr.blogspot.com/p/compatible-co-driver-mods-v3.html";
 const SKINS_URL: &str = "http://rbrskinscenter.free.fr/skins.php";
 const NOTES_URL: &str = "https://luppisrbr.blogspot.com/p/how-to-install-pacenotes.html";
@@ -30,7 +32,7 @@ struct Site {
     url: &'static str,
 }
 
-const STAGE_SITES: [Site; 5] = [
+const STAGE_SITES: [Site; 6] = [
     Site {
         title: "RallySimFans",
         host: "rallysimfans.hu",
@@ -63,6 +65,12 @@ const STAGE_SITES: [Site; 5] = [
         what: "Assetto Corsa track mods, roads and race tracks. Download one, then add it on Import: it is converted to a \
                stage, one for each layout.",
         url: AC_CLUB_URL,
+    },
+    Site {
+        title: "Cortomaltese",
+        host: "ko-fi.com",
+        what: "Stages by Cortomaltese on Ko-fi. Download one, then add it on Import.",
+        url: KOFI_CORTO_URL,
     },
 ];
 
@@ -156,7 +164,7 @@ impl Form {
     /// The Get more modal, when open.
     pub fn get_more_modal(&mut self, ctx: &egui::Context) {
         let Some(what) = self.get_more else { return };
-        let (mut close, mut import) = (false, false);
+        let (mut close, mut import, mut dirt) = (false, false, false);
         let result = match what {
             GetMore::Cars => {
                 self.open_car_list();
@@ -192,6 +200,10 @@ impl Form {
                             self.codriver_catalog_ui(ui);
                             ui.add_space(12.0);
                         }
+                        if what == GetMore::Stages {
+                            dirt = self.dirt_card_ui(ui);
+                            ui.add_space(12.0);
+                        }
                         sites_ui(ui, sites)
                     },
                     |ui| {
@@ -207,7 +219,9 @@ impl Form {
         if import {
             self.page = Page::Import;
         }
-        if close || import || result.closed() {
+        // Get more stays open when the folder dialog is cancelled.
+        let dirt = dirt && self.open_dirt();
+        if close || import || dirt || result.closed() {
             self.get_more = None;
             self.codriver_focus.clear();
             if what == GetMore::Cars {
@@ -229,9 +243,18 @@ impl Form {
                 ui.set_max_width(680.0);
                 self.drop_zone_ui(ui);
                 ui.add_space(20.0);
-                self.last_import_ui(ui);
+                // The result of a drop is under the drop zone; the lists are reference.
+                if !self.content.notice.is_empty() {
+                    self.last_import_ui(ui);
+                    ui.add_space(20.0);
+                }
+                self.supported_ui(ui);
+                ui.add_space(20.0);
+                kit::group_label(ui, "From a game you own", None);
+                if self.dirt_card_ui(ui) {
+                    self.open_dirt();
+                }
                 ui.add_space(10.0);
-                kit::hint(ui, "Installers other than RBR Czech's can't be read: extract them first.");
             });
         });
     }

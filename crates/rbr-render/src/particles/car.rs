@@ -154,7 +154,7 @@ impl CarEffects {
             let def = &mut sim.pools[pool].def;
             def.look = spark_look(def.look.sprite);
             def.max = SPARK_POOL;
-            def.shape = rbr_formats::pss::Shape::Point;
+            def.shape = super::sim::Shape::Point;
             def.acceleration = Vec3::new(0.0, 0.0, -9.81);
             def.lands = true;
         }

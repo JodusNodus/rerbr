@@ -15,6 +15,8 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
   layout as a stage, with the road, scenery, trees, surfaces, pacenotes and timing from the AC files. Gravel and tarmac
   rallies from the AC community work, so the library of stages is far bigger than RBR's own
   ([how it works](docs/assetto-tracks.md)).
+- **DiRT Rally stages too.** Own DiRT Rally (2015)? Import converts its rally stages and Pikes Peak from your install,
+  with their scenery, surfaces and the co-driver's pace notes.
 - **A modern look.** A physically based sky and sun, HDR, sun shadows, rain and dust, a lit
   cockpit, windscreen glass and working mirrors.
 
@@ -38,13 +40,17 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 | Alpine A110 Rally RGT (model by DMRally74), Akina Uphill (Assetto Corsa track by Project Kaido) | BMW M3 E30 Group A (model by Atiwrc), Nordschleife (Assetto Corsa track) |
 | ![An Alpine A110 Rally RGT on a Sa Calobra hairpin in the low evening sun, long shadows over the rocks and the mountains hazy behind](docs/shots/golden-sa-calobra-alpine-flyby.jpg) | ![A Toyota GR Yaris Rally2 on Crequy in the morning fog, low sun through the trees](docs/shots/fog-crequy-yaris-chase.jpg) |
 | Alpine A110 Rally RGT (model by DMRally74), Sa Calobra (Assetto Corsa track by SuperStage) | Toyota GR Yaris Rally2 (model by Ha3aP), Crequy (Assetto Corsa track by JCRR) |
+| ![A Lancia Delta HF 4WD Group A in the golden evening light on Col de Turini 2, seen from a fly-by camera](docs/shots/golden-dr-turini2-delta-flyby.jpg) | ![A Ford Escort Mk II RS Group 4 on Hafren 2 in the golden light, seen from a fly-by camera](docs/shots/golden-dr-hafren2-escort-flyby.jpg) |
+| Lancia Delta HF 4WD Group A, Col de Turini 2 (DiRT Rally stage) | Ford Escort Mk II RS Group 4, Hafren 2 (DiRT Rally stage) |
+| ![A Toyota GR Yaris Rally2 on a ledge of Ghymno 2 in the golden light](docs/shots/golden-dr-ghymno2-epic-ledge.jpg) | ![A Hyundai i20 Coupe WRC 2020 at a hairpin on Col de Turini 1 in the golden light](docs/shots/golden-dr-turini-epic-hairpin.jpg) |
+| Toyota GR Yaris Rally2, Ghymno 2 (DiRT Rally stage) | Hyundai i20 Coupe WRC 2020, Col de Turini 1 (DiRT Rally stage) |
 
-The whole set of 37: [docs/shots](docs/shots/README.md).
+The whole set of 47: [docs/shots](docs/shots/README.md).
 
 ## Status
 
-Works today: every retail stage, the community stages (BTB stages experimentally, and Assetto Corsa tracks imported with ReRBR, [docs/assetto-tracks.md](docs/assetto-tracks.md)), the quick race and the championship, the rally school, NGP physics with the
-community cars, the HUD and pace notes, the co-driver, sound, wheels and force feedback. Drives are saved as
+Works today: every retail stage, the community stages (BTB stages experimentally, and Assetto Corsa tracks and DiRT Rally stages imported with ReRBR, [docs/assetto-tracks.md](docs/assetto-tracks.md)), the quick race and the championship, the rally school, NGP physics with the
+community cars, the HUD and pace notes, the co-driver, sound, wheels and force feedback, gamepads and the keyboard. Drives are saved as
 ReRBR replays (`.rrp`), with playback and video export from the Replays tab.
 
 The physics is NGP 7.4.778's; the gameplay (weather draws, race flow, damage, service, season, records) is the game's.
@@ -70,6 +76,9 @@ Ultrawide, curved and triple screens get the field of view of your seat ([docs/s
     tarmac. On a mixed stage, the shorter part is driven on the wrong tyres.
   - *Pacenotes.* AC tracks have none, so ReRBR generates them from the route. Drive the stage once to check them.
   - The Import is experimental, so the occasional stage will need fixing by hand.
+- **DiRT Rally stages** are converted the same way, so the same caveats about grip apply. Choose the game folder on
+  Import; nothing is searched for. Only the Linux (Feral) release has been tested so far, and the rallycross venues
+  aren't offered yet.
 - **RSF-encrypted stages** are not decrypted; they stay in the list, marked unavailable.
 
 ## Install
@@ -146,6 +155,20 @@ captions above credit the car models and the community stages shown.
   [kyles](https://freesound.org/people/kyles/sounds/637547/) and worthahep88
   ([1](https://freesound.org/people/worthahep88/sounds/319208/), [2](https://freesound.org/people/worthahep88/sounds/319215/))
   on Freesound (CC0; [`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
+- Built-in co-driver (the default for everyone unless a pack is chosen): the voice bm_daniel of
+  [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad (Apache-2.0), rendered offline by
+  `scripts/codriver-tts/build_pack.py` ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)),
+  installed like a downloaded pack on first run.
+- Disc-less world and effects sounds: wind, birds, siren, helicopter, fire, ignition and scream recordings by
+  [craigsmith](https://freesound.org/people/craigsmith/sounds/438886/),
+  [robbertbecker](https://freesound.org/people/robbertbecker/sounds/850223/),
+  [Kimskell](https://freesound.org/people/Kimskell/sounds/628949/), [kyles](https://freesound.org/people/kyles/sounds/451766/),
+  [El_Has](https://freesound.org/people/El_Has/sounds/723542/), [qubodup](https://freesound.org/people/qubodup/sounds/854493/),
+  [florianreichelt](https://freesound.org/people/florianreichelt/sounds/563764/),
+  [bowlingballout](https://freesound.org/people/bowlingballout/sounds/579213/) and
+  [BranndyBottle](https://freesound.org/people/BranndyBottle/sounds/464676/) on Freesound (CC0), and the beeps,
+  whines, clunks, pops, bangs, ticks and creaks synthesised by `scripts/make-discless-world.py`
+  ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
 
 ## License
 

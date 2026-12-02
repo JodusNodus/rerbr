@@ -1,6 +1,6 @@
 # Reference shots
 
-JPEGs of the 37 shots of [`data/shots.json`](../../data/shots.json), made by
+JPEGs of the 47 shots of [`data/shots.json`](../../data/shots.json), made by
 `scripts/render-shots.py` (every enhancement on, the autopilot driving). Regenerate them with
 `scripts/render-shots.py --previews docs/shots --gallery docs/shots/README.md`; the graphics workflow is in
 [development.md](../development.md#reference-shots).
@@ -42,6 +42,30 @@ Audi quattro A2 GrpB, Pirttikulma (RSF 590), cockpit view, 17:30
 Toyota Celica 2000GT-FOUR RC (ST185) Group A, Joux Verte SS7 reversed (AC import 1996319), chase view, best
 
 ![day-joux-verte-celica-chase](day-joux-verte-celica-chase.jpg)
+
+### day-dr-panzerplatte-m3-chase
+
+BMW M3 E30 GrpA, Panzerplatte 1 (DiRT Rally import 1116154), chase view, 11:00
+
+![day-dr-panzerplatte-m3-chase](day-dr-panzerplatte-m3-chase.jpg)
+
+### day-dr-ghymno2-escort-flyby
+
+Ford Escort Mk V RS Cosworth Group A, Ghymno 2 (DiRT Rally import 1045453), flyby view, 11:00
+
+![day-dr-ghymno2-escort-flyby](day-dr-ghymno2-escort-flyby.jpg)
+
+### day-dr-hafren-i20r5-flyby
+
+Hyundai i20 R5, Hafren 1 (DiRT Rally import 1728441), flyby view, 14:00
+
+![day-dr-hafren-i20r5-flyby](day-dr-hafren-i20r5-flyby.jpg)
+
+### day-dr-hafren2-i20r5-cockpit-clean
+
+Hyundai i20 R5, Hafren 2 (DiRT Rally import 1492452), cockpit view, 13:00
+
+![day-dr-hafren2-i20r5-cockpit-clean](day-dr-hafren2-i20r5-cockpit-clean.jpg)
 
 ## Golden hour
 
@@ -111,6 +135,36 @@ Alpine A110 Rally RGT, Sa Calobra (AC import 1282190), flyby view, golden
 
 ![golden-sa-calobra-alpine-flyby](golden-sa-calobra-alpine-flyby.jpg)
 
+### golden-dr-ouninpohja-quattro-flyby
+
+Audi quattro A2 GrpB, Ouninpohja 1 (DiRT Rally import 1060170), flyby view, golden
+
+![golden-dr-ouninpohja-quattro-flyby](golden-dr-ouninpohja-quattro-flyby.jpg)
+
+### golden-dr-turini2-delta-flyby
+
+Lancia Delta HF 4WD group A, Col de Turini 2 (DiRT Rally import 1803961), flyby view, golden
+
+![golden-dr-turini2-delta-flyby](golden-dr-turini2-delta-flyby.jpg)
+
+### golden-dr-hafren2-escort-flyby
+
+Ford Escort Mk II RS Grp4, Hafren 2 (DiRT Rally import 1492452), flyby view, golden
+
+![golden-dr-hafren2-escort-flyby](golden-dr-hafren2-escort-flyby.jpg)
+
+### golden-dr-turini-epic-hairpin
+
+Hyundai i20 Coupe WRC 2020, Col de Turini 1 (DiRT Rally import 1754020), flyby view, golden
+
+![golden-dr-turini-epic-hairpin](golden-dr-turini-epic-hairpin.jpg)
+
+### golden-dr-ghymno2-epic-ledge
+
+Toyota GR Yaris Rally2, Ghymno 2 (DiRT Rally import 1045453), flyby view, golden
+
+![golden-dr-ghymno2-epic-ledge](golden-dr-ghymno2-epic-ledge.jpg)
+
 ## Rain
 
 ### rain-sipirkakim-gc8-chase
@@ -156,12 +210,6 @@ Toyota GR Yaris Rally2, Comb I (RSF 621), chase view, 07:00
 Subaru Impreza GC8 555 GrpA, Alpes Rally (RSF 434), cockpit view, 08:00
 
 ![fog-alpes-gc8-cockpit](fog-alpes-gc8-cockpit.jpg)
-
-### fog-gabiria-m3-cockpit
-
-BMW M3 E30 GrpA, Gabiria Legazpi (RSF 450), cockpit view, 07:30
-
-![fog-gabiria-m3-cockpit](fog-gabiria-m3-cockpit.jpg)
 
 ### fog-luceram-gc8-chase
 
@@ -212,6 +260,18 @@ Subaru Impreza GC8 555 GrpA, Peklo Snow (RSF 133), cockpit view
 Ford Fiesta Rally2, Pian del Colle Snow (RSF 420), chase view
 
 ![snow-pian-fiesta-chase](snow-pian-fiesta-chase.jpg)
+
+### snow-dr-vargasen2-quattro-flyby
+
+Audi Sport quattro group B, Vargasen 2 (DiRT Rally import 1091719), flyby view, 11:00
+
+![snow-dr-vargasen2-quattro-flyby](snow-dr-vargasen2-quattro-flyby.jpg)
+
+### snow-dr-vargasen-gc8-cockpit
+
+Subaru Impreza GC8 555 GrpA, Vargasen 2 (DiRT Rally import 1091719), cockpit view, 12:00
+
+![snow-dr-vargasen-gc8-cockpit](snow-dr-vargasen-gc8-cockpit.jpg)
 
 ## Night
 

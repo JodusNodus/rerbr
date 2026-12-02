@@ -8,6 +8,10 @@
 //! A car from outside the install (an RSF car, [`crate::rsf`]) takes one `Cars.ini` slot ([`Data::with_car`]): its
 //! entry replaces the slot's in [`Data::car_slots`], and `Cars\` paths the install lacks resolve under its root. A
 //! car's skin ([`Data::with_skin`], any car's) holds files over its model folder's.
+//!
+//! Our own fallback files come last, after the car root ([`crate::embedded`], `notes/standalone.md` "Standalone
+//! data layer"): the repo's `base/` tree, compiled into the binary. Retail and patch always win, so nothing
+//! changes while an install is present.
 
 use crate::cars;
 use std::path::{Path, PathBuf};
@@ -70,19 +74,93 @@ impl Data {
     }
 
     /// The file for `dos_path`: the car's skin's when it has one, else the patch's when the patch has one, else the
-    /// install's, else the car's root's. The install's `Root\` path (the extracted retail layout's folder of the game
-    /// folder's own files) is also looked up without it, as an installed game holds those files at its top.
+    /// install's, else the car's root's. The embedded base layer ([`crate::embedded`]) is never returned: it has no
+    /// path; [`read`](Self::read) serves its bytes. The install's `Root\` path (the extracted retail layout's folder
+    /// of the game folder's own files) is also looked up without it, as an installed game holds those files at its
+    /// top.
+    ///
+    /// When `RBR_DATA_TRACE` names a file, one line per distinct `dos_path` is appended there (which layer
+    /// answered and what it resolved to; [`crate::trace`]). Nothing changes when it is unset.
     pub fn resolve(&self, dos_path: &str) -> Option<PathBuf> {
+        let (outcome, found) = self.resolve_in(dos_path);
+        crate::trace::resolve(dos_path, outcome, found.as_deref());
+        found
+    }
+
+    /// The file's bytes for `dos_path`: the existing layers' file by path ([`resolve`](Self::resolve)), else the
+    /// embedded base layer's bytes at the path. `None` when neither has it. The readers of base-able files
+    /// (`notes/standalone.md` "Standalone data layer") use this; every other reader keeps [`resolve`](Self::resolve).
+    ///
+    /// Traced like [`resolve`](Self::resolve): the layer that answered (`embedded` for the compiled-in base).
+    pub fn read(&self, dos_path: &str) -> Option<Vec<u8>> {
+        let (outcome, found) = self.resolve_in(dos_path);
+        match found {
+            Some(path) => {
+                let bytes = std::fs::read(&path).ok();
+                crate::trace::resolve(dos_path, outcome, Some(&path));
+                bytes
+            }
+            None => match crate::embedded::file(dos_path) {
+                Some(bytes) => {
+                    crate::trace::resolve(dos_path, "embedded", None);
+                    Some(bytes.to_vec())
+                }
+                None => {
+                    crate::trace::resolve(dos_path, "missing", None);
+                    None
+                }
+            },
+        }
+    }
+
+    /// An archive member's bytes: from the resolved archive (`archive_dos_path`) when it exists and holds it, else
+    /// from the embedded base layer at the member path (e.g. `Misc/prime.lsp`). `None` when neither has it. NGP's
+    /// `physics.rbz` and the stage texture archives stay on their own reads.
+    ///
+    /// Traced like [`rbz::by_name_in`](crate::rbz::by_name_in): the archive's lookup, then the embedded file's when it
+    /// answers (a `resolve` line already says when the archive is missing; the embedded answer traces as `embedded`).
+    pub fn member(&self, archive_dos_path: &str, member: &str) -> Option<Vec<u8>> {
+        if let Some(path) = self.resolve(archive_dos_path) {
+            let bytes = read_member(&path, member).ok();
+            crate::trace::member(&path, member, bytes.is_some());
+            if bytes.is_some() {
+                return bytes;
+            }
+        }
+        let bytes = crate::embedded::file(member)?;
+        crate::trace::resolve(member, "embedded", None);
+        Some(bytes.to_vec())
+    }
+
+    /// [`resolve`](Self::resolve) with which layer answered: `skin`, `patch`, `install`, `install-top` or
+    /// `car-root` (`missing` when none did).
+    fn resolve_in(&self, dos_path: &str) -> (&'static str, Option<PathBuf>) {
+        if let Some(found) = self.skin_file(dos_path) {
+            return ("skin", Some(found));
+        }
+        if let Some(patch) = self.patch.as_deref() {
+            if let Some(found) = cars::resolve(patch, dos_path) {
+                return ("patch", Some(found));
+            }
+        }
+        if let Some(found) = cars::resolve(&self.install, dos_path) {
+            return ("install", Some(found));
+        }
         let top = dos_path.strip_prefix("Root\\").or_else(|| dos_path.strip_prefix("Root/"));
-        self.skin_file(dos_path)
-            .or_else(|| self.patch.as_deref().and_then(|patch| cars::resolve(patch, dos_path)))
-            .or_else(|| cars::resolve(&self.install, dos_path))
-            .or_else(|| cars::resolve(&self.install, top?))
-            .or_else(|| {
-                let (root, _) = self.car.as_ref()?;
-                let first = dos_path.split(['\\', '/']).find(|c| !c.is_empty())?;
-                first.eq_ignore_ascii_case("Cars").then(|| cars::resolve(root, dos_path))?
-            })
+        if let Some(top) = top {
+            if let Some(found) = cars::resolve(&self.install, top) {
+                return ("install-top", Some(found));
+            }
+        }
+        let car = (|| {
+            let (root, _) = self.car.as_ref()?;
+            let first = dos_path.split(['\\', '/']).find(|c| !c.is_empty())?;
+            first.eq_ignore_ascii_case("Cars").then(|| cars::resolve(root, dos_path))?
+        })();
+        match car {
+            Some(found) => ("car-root", Some(found)),
+            None => ("missing", None),
+        }
     }
 
     /// The sound archive `Root\audio.dat`, else `audio.dat.disabled`, as a RallySimFans install renames it (read only;
@@ -104,6 +182,16 @@ impl Data {
 /// A DOS path's components.
 fn components(path: &str) -> Vec<&str> {
     path.split(['\\', '/']).filter(|c| !c.is_empty()).collect()
+}
+
+/// The archive member `member`'s bytes from the archive at `path` (case and separators ignored, as the game reads
+/// them; [`crate::rbz::by_name`]). Untraced: [`Data::member`] traces the lookup.
+fn read_member(path: &Path, member: &str) -> Result<Vec<u8>, String> {
+    let mut zip = crate::rbz::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut entry = crate::rbz::by_name(&mut zip, member).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -198,5 +286,64 @@ mod tests {
         let data = Data::new(&install, None);
         let glass = data.resolve("PixelShaders\\Fog\\CarGlass.pso").expect("glass");
         assert!(glass.starts_with(&install));
+    }
+
+    /// A small `.rbz` holding `member` with `contents`, at `dir/name`.
+    fn zip(dir: &Path, name: &str, member: &str, contents: &[u8]) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        let file = std::fs::File::create(&path).expect("zip");
+        let mut writer = zip::ZipWriter::new(file);
+        writer.start_file(member, zip::write::SimpleFileOptions::default()).expect("entry");
+        use std::io::Write;
+        writer.write_all(contents).expect("write");
+        writer.finish().expect("finish");
+        path
+    }
+
+    /// An embedded file: its DOS path and bytes.
+    fn embedded_file() -> (&'static str, &'static [u8]) {
+        let path = "Strings\\bstrings.eng";
+        (path, crate::embedded::file(path).expect("embedded"))
+    }
+
+    #[test]
+    fn read_serves_the_layers_then_the_embedded() {
+        let install = tree("read-install", &[("Maps/Tracks.ini", "retail")]);
+        let data = Data::new(&install, None);
+        // The filesystem layers win: `resolve` never returns the embedded files.
+        let tracks = data.resolve("Maps\\Tracks.ini").expect("tracks");
+        assert!(tracks.starts_with(&install));
+        assert_eq!(data.resolve_in("Maps\\Tracks.ini").0, "install");
+        assert_eq!(data.read("Maps\\Tracks.ini"), Some(b"retail".to_vec()));
+        assert_eq!(data.read("Maps\\Missing.ini"), None);
+        assert_eq!(data.resolve("Maps\\Missing.ini"), None);
+        assert_eq!(data.resolve_in("Maps\\Missing.ini").0, "missing");
+        // What nothing else has comes from the embedded base (case and separators ignored).
+        let (path, bytes) = embedded_file();
+        let missing = Data::new(tree("read-empty", &[]), None);
+        assert_eq!(missing.resolve(path), None);
+        assert_eq!(missing.read(path), Some(bytes.to_vec()));
+        assert_eq!(missing.read(&path.to_ascii_lowercase().replace('\\', "/")), Some(bytes.to_vec()));
+        // ... but never when a layer has it (as a filesystem path, with separators for the platform).
+        let file = path.replace('\\', "/");
+        let shadowed = Data::new(tree("read-shadow", &[(file.as_str(), "retail")]), None);
+        assert_eq!(shadowed.read(path), Some(b"retail".to_vec()));
+    }
+
+    #[test]
+    fn member_prefers_the_archive_then_the_embedded() {
+        let install = tree("member-install", &[]);
+        zip(&install, "misc.rbz", "Misc/prime.lsp", b"archive");
+        let data = Data::new(&install, None);
+        // The archive holds the member: its bytes win.
+        assert_eq!(data.member("Root\\misc.rbz", "Misc/prime.lsp"), Some(b"archive".to_vec()));
+        // Case and separators are ignored, as the game reads them.
+        assert_eq!(data.member("Root/misc.rbz", "misc\\PRIME.lsp"), Some(b"archive".to_vec()));
+        // The archive lacks the member: the embedded file answers, else nothing.
+        let (path, bytes) = embedded_file();
+        let nowhere = Data::new(tree("member-nowhere", &[]), None);
+        assert_eq!(nowhere.member("Root\\misc.rbz", path), Some(bytes.to_vec()));
+        assert_eq!(nowhere.member("Root\\misc.rbz", "Misc/absent.ini"), None);
     }
 }

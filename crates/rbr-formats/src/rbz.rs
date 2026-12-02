@@ -19,6 +19,9 @@ pub fn open(path: &Path) -> Result<ZipArchive<BufReader<File>>, Error> {
 
 /// The entry `name` (`Physics/physics.lsp`), its case and separators ignored: the game finds its files in archives
 /// stored with `\` too (RallySimFans rewrites `physics.rbz` so).
+///
+/// [`by_name_in`] is the same lookup with the archive for the trace: when `RBR_DATA_TRACE` names a file, one line
+/// per distinct `(archive, member)` pair is appended there ([`crate::trace`]). Nothing changes when it is unset.
 pub fn by_name<'a, R: Read + Seek>(zip: &'a mut ZipArchive<R>, name: &str) -> Result<ZipFile<'a, R>, Error> {
     let same = |entry: &str| {
         entry.len() == name.len()
@@ -31,5 +34,24 @@ pub fn by_name<'a, R: Read + Seek>(zip: &'a mut ZipArchive<R>, name: &str) -> Re
     {
         Some(index) => zip.by_index(index),
         None => Err(Error::FileNotFound),
+    }
+}
+
+/// The entry `name` in the archive at `archive`: [`by_name`], tracing the lookup when `RBR_DATA_TRACE` names a
+/// file (which archive, which member, found or not; [`crate::trace`]). The return value is unchanged.
+pub fn by_name_in<'a, R: Read + Seek>(
+    archive: &Path,
+    zip: &'a mut ZipArchive<R>,
+    name: &str,
+) -> Result<ZipFile<'a, R>, Error> {
+    match by_name(zip, name) {
+        Ok(file) => {
+            crate::trace::member(archive, name, true);
+            Ok(file)
+        }
+        Err(e) => {
+            crate::trace::member(archive, name, false);
+            Err(e)
+        }
     }
 }

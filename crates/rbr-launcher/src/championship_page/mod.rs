@@ -164,7 +164,7 @@ const YARD: u32 = 72;
 impl ChampionshipPage {
     pub fn new(data: &Data) -> ChampionshipPage {
         ChampionshipPage {
-            ai: rbr_season::ai::load_ai(data),
+            ai: rbr_season::ai::load_ai(),
             view: View::Entry,
             builder: None,
             config: None,

@@ -8,10 +8,11 @@ use rbr_render::hud::model::STACK_MAX;
 use rbr_render::hud::{Part, Parts};
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
-use rbr_render::renderer::{Detail, ReflectionScale, Reflections};
+use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale, Reflections};
 
 use crate::kit;
 use crate::pages::{combo, Choice};
+use crate::responsive;
 use crate::settings_page::{label_cell, row_tip};
 use crate::Form;
 
@@ -21,13 +22,13 @@ use crate::Form;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Graphics {
     pub lighting: bool,
-    /// Our rain, snow and particles (`particles`).
-    pub particles: bool,
     pub grass: Grass,
     /// The windscreen as glass from inside, and the dash reflected in it (`windscreen`).
     pub windscreen: bool,
     /// The motion blur (`blur`), which no preset changes: a taste, off unless asked for.
     pub motion_blur: bool,
+    /// The volumetric fog (`volumetrics`, experimental), which no preset changes: off unless asked for.
+    pub volumetrics: bool,
     pub wet_roads: WetRoads,
     pub detail: Detail,
     pub mirrors: bool,
@@ -155,10 +156,10 @@ impl Quality {
     pub const fn graphics(self) -> Graphics {
         let high = Graphics {
             lighting: true,
-            particles: true,
             grass: Grass::Light,
             windscreen: true,
             motion_blur: false,
+            volumetrics: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
             mirrors: true,
@@ -168,7 +169,6 @@ impl Quality {
         match self {
             Quality::Low => Graphics {
                 lighting: false,
-                particles: false,
                 grass: Grass::Off,
                 windscreen: false,
                 wet_roads: WetRoads::Off,
@@ -195,9 +195,9 @@ impl Quality {
         }
     }
 
-    /// Its choices over `kept`, whose motion blur stays.
+    /// Its choices over `kept`, whose motion blur and volumetric fog stay.
     pub const fn over(self, kept: Graphics) -> Graphics {
-        Graphics { motion_blur: kept.motion_blur, ..self.graphics() }
+        Graphics { motion_blur: kept.motion_blur, volumetrics: kept.volumetrics, ..self.graphics() }
     }
 
     /// The preset `graphics` are, if any.
@@ -220,11 +220,24 @@ impl Quality {
 /// high refresh rates at 1440p and above. 100, the first, is the default.
 pub const RENDER_SCALES: [u32; 5] = [100, 87, 75, 67, 50];
 
-/// A render scale's label.
-fn scale_label(percent: u32) -> String {
-    match percent {
-        100 => "100% (native)".into(),
-        percent => format!("{percent}%"),
+/// The render scale dropdown's choices: each scale with its anti-aliasing (`viewer --anti-aliasing`). Below 100
+/// the temporal anti-aliasing must stay on to upscale; at 100 it either resolves the jittered frame or draws each
+/// pixel as it is.
+pub const RENDER_CHOICES: [(u32, AntiAliasing); 6] = [
+    (100, AntiAliasing::Taa),
+    (100, AntiAliasing::Off),
+    (87, AntiAliasing::Taa),
+    (75, AntiAliasing::Taa),
+    (67, AntiAliasing::Taa),
+    (50, AntiAliasing::Taa),
+];
+
+/// A render scale choice's label.
+fn scale_label((percent, anti_aliasing): (u32, AntiAliasing)) -> String {
+    match (percent, anti_aliasing) {
+        (100, AntiAliasing::Taa) => "100% (TAA)".into(),
+        (100, AntiAliasing::Off) => "100% (no TAA)".into(),
+        (percent, _) => format!("{percent}%"),
     }
 }
 
@@ -280,7 +293,8 @@ fn present_label(present: Present) -> (&'static str, &'static str) {
 /// The frame caps offered, frames a second (`viewer --max-fps`); 0, the first, is none.
 pub const FRAME_CAPS: [u32; 7] = [0, 30, 60, 90, 120, 144, 240];
 
-/// A whole-number slider with its unit `suffix` and hover `tip`.
+/// A whole-number slider with its unit `suffix` and hover `tip`: full width when there is room, narrower in a
+/// narrow column.
 pub(crate) fn slider(
     ui: &mut egui::Ui,
     value: &mut f32,
@@ -288,7 +302,7 @@ pub(crate) fn slider(
     suffix: &str,
     tip: &str,
 ) {
-    ui.spacing_mut().slider_width = 180.0;
+    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(100.0, 180.0);
     ui.add(egui::Slider::new(value, range).step_by(1.0).fixed_decimals(0).suffix(suffix)).on_hover_text(tip);
 }
 
@@ -358,11 +372,13 @@ impl Form {
     pub fn graphics_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("graphics").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
-                ui.columns(2, |columns| {
-                    self.view_fields(&mut columns[0]);
-                    self.quality(&mut columns[1]);
-                    columns[1].add_space(14.0);
-                    self.sound(&mut columns[1]);
+                responsive::stacks(ui, responsive::PANE, |ui, group| match group {
+                    0 => self.view_fields(ui),
+                    _ => {
+                        self.quality(ui);
+                        ui.add_space(14.0);
+                        self.sound(ui);
+                    }
                 });
             })
         });
@@ -393,10 +409,13 @@ impl Form {
 
             let tip = "Draws the 3D view at this share of the window's size, which the temporal anti-aliasing \
                        upscales to it over the frames: faster, for high refresh rates at 1440p and above; the lower, \
-                       the softer, and fast-moving edges grow rougher";
+                       the softer, and fast-moving edges grow rougher. 100% (no TAA) draws each pixel as it is: the \
+                       sharpest stills and cheapest frames, but jagged edges, shimmering cut-outs and no motion blur";
+            let mut choice = (self.render_scale, self.anti_aliasing);
             rows.row("Render scale", |ui| {
-                combo(ui, "render scale", None, &mut self.render_scale, &RENDER_SCALES, scale_label).on_hover_text(tip);
+                combo(ui, "render scale", None, &mut choice, &RENDER_CHOICES, scale_label).on_hover_text(tip);
             });
+            (self.render_scale, self.anti_aliasing) = choice;
 
             let tip = if self.upscaler {
                 "Upscales the car's and the stage's textures 4x (to at most 4096 texels a side), so the bonnet, the \
@@ -598,7 +617,7 @@ impl Form {
             ];
             for (label, tip, value, max) in list {
                 row_tip(rows, label, tip, |ui| {
-                    ui.spacing_mut().slider_width = 220.0;
+                    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(120.0, 220.0);
                     ui.add(egui::Slider::new(value, 0.0..=max).max_decimals(2)).on_hover_text(tip);
                 });
             }
@@ -638,11 +657,6 @@ impl Form {
                        on the dash, and the headlights' glow at night. The costliest choice: up to \
                        half the frame time on a dry day, and a few seconds longer to load";
             rows.switch_row("Sky, sun, shadows and cockpit light", None, &mut g.lighting).on_hover_text(tip);
-
-            let tip = "GPU rain and snow around the car, rings on wet roads, sunlit and soft particles, wheel spray \
-                       and smoke, and the car's dirt. Costly in heavy rain (the mirrors draw it too), next to nothing \
-                       in the dry";
-            rows.switch_row("Rain, snow and particles", None, &mut g.particles).on_hover_text(tip);
 
             let tip = "In wet weather, a film of water and puddles on the roads, the ground about them soaked. Low: \
                        they reflect the stage's baked reflections and the sky. Medium and High: also the scenery on \
@@ -707,7 +721,22 @@ impl Form {
             let tip = "Blurs what moves across the screen over a 1/120 s shutter: the road and the verges at speed, \
                        the scenery in a fast turn of the view. The car and the cockpit stay sharp. About 0.1 ms a \
                        frame at 1080p, 0.4 ms at 4K. The presets leave it as it is";
-            rows.switch_row("Motion blur at speed", None, &mut g.motion_blur).on_hover_text(tip);
+            let taa = self.anti_aliasing == AntiAliasing::Taa;
+            rows.disabled_if(!taa, |rows| {
+                rows.switch_row("Motion blur at speed", None, &mut g.motion_blur).on_hover_text(tip)
+            })
+            .on_disabled_hover_text(
+                "Needs the temporal anti-aliasing (render scale 100% (TAA)): without its \
+                                       history there is nothing to gather",
+            );
+
+            let tip = "Experimental: the mist, the dust and the lamps' beams as one lit volume of air, with the sun's \
+                       shafts through the trees, in place of the flat fog near the car. The presets leave it as it is";
+            let lit = g.lighting;
+            rows.disabled_if(!lit, |rows| {
+                rows.switch_row("Volumetric fog (experimental)", None, &mut g.volumetrics).on_hover_text(tip)
+            })
+            .on_disabled_hover_text("Needs the lighting");
         });
         ui.add_space(4.0);
         kit::hint(

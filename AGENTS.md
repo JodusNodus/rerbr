@@ -39,6 +39,8 @@ same paths.
 | Tyre model (brush-v1, in development, not released); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
 | Cameras, HUD, launcher | `notes/cameras-hud-launcher.md` |
 | Steering input (ours): sticks and keys, the steering filter's additions | `notes/steering-input.md` |
+| Standalone install-file audit (ours) | `notes/standalone.md` |
+| Standalone and modern systems plan: phases, decisions, state | `notes/standalone-plan.md` |
 | Harness, recordings, masks | `notes/verification.md`, `harness/README.md` |
 | Third-party references and licences | `notes/references/README.md` |
 
@@ -84,9 +86,10 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
   every retail file it covers (`RBR_DATA`).
 - Physics ports are pure functions over typed values; memory access (`Mem`, raw offsets) only in the subsystem's
   `layout.rs` or `layout/` directory.
-- Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are the
-  generated tables of the 1.02 exe's data words (`exe_data.rs`, `lsp_tables.rs`), which
-  let the game run on the retail disc's files alone.
+- Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are
+  generated tables of small functional game data (`exe_data.rs`, `lsp_tables.rs`, `prime_lsp.rs`), which let the game
+  run on the retail disc's files alone; assets (textures, models, animations, sounds, speech, binaries) are never
+  committed.
 
 ## Git hygiene
 

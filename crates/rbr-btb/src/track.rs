@@ -851,37 +851,18 @@ pub struct PaceNote {
     pub flag: u32,
 }
 
-/// The parsed `pacenotes.ini`: the first `count` notes in file order.
+/// The parsed `pacenotes.ini` ([`rbr_formats::pacenote::notes::raw`]): the first `count` notes in file order.
 #[derive(Debug, Clone)]
 pub struct PaceNotes {
-    pub count: usize,
     pub notes: Vec<PaceNote>,
 }
 
 impl PaceNotes {
     fn parse(sections: &[ini::Section]) -> Result<PaceNotes, String> {
-        let header = find_section(sections, "PACENOTES").ok_or("pacenotes.ini: no [PACENOTES]")?;
-        let count: usize =
-            find_entry(header, "count").and_then(|v| v.parse().ok()).ok_or("pacenotes.ini: bad count")?;
-        let mut notes = Vec::with_capacity(count);
-        for i in 0..count {
-            let section =
-                find_section(sections, &format!("P{i}")).ok_or_else(|| format!("pacenotes.ini: no [P{i}]"))?;
-            let integer = |key: &str| {
-                find_entry(section, key)
-                    .and_then(|v| v.parse::<i64>().ok())
-                    .map(|v| v as u32)
-                    .ok_or_else(|| format!("pacenotes.ini: [P{i}] bad {key}"))
-            };
-            notes.push(PaceNote {
-                tag: integer("type")?,
-                distance: find_entry(section, "distance")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .ok_or_else(|| format!("pacenotes.ini: [P{i}] bad distance"))?,
-                flag: integer("flag")?,
-            });
-        }
-        Ok(PaceNotes { count, notes })
+        let notes = rbr_formats::pacenote::notes::raw(sections).map_err(|e| format!("pacenotes.ini: {e}"))?;
+        Ok(PaceNotes {
+            notes: notes.into_iter().map(|(tag, flag, distance)| PaceNote { tag, distance, flag }).collect(),
+        })
     }
 }
 
@@ -1044,7 +1025,6 @@ mod tests {
         )
         .unwrap();
         let notes = PaceNotes::parse(&sections).unwrap();
-        assert_eq!(notes.count, 1);
         assert_eq!(notes.notes.len(), 1);
         assert_eq!((notes.notes[0].tag, notes.notes[0].flag), (21, 0));
         assert!((notes.notes[0].distance - 204.0017).abs() < 1e-9);

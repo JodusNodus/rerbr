@@ -6,7 +6,7 @@ use super::meshes::mesh_bounds;
 use super::meshes::{transformed_vertices, GpuDraw, GpuMesh, InteractiveGpu, Packing};
 use super::pipelines::{cutout, layouts, prepassed, vertex_entry, Context, DrawPass, PipelineKey, Pool};
 use super::placed as placed_gpu;
-use super::reflection::{reflects, Reflection, ScreenReflection};
+use super::reflection::{paint_reflects, reflects, Reflection, ScreenReflection};
 use super::shadows::shadow_map;
 use super::sun_mask::SunMask;
 use super::textures::dds_texture;
@@ -286,6 +286,7 @@ impl Renderer {
             cabin: enhance.cabin,
             grass: enhance.grass.is_some(),
             lighting: enhance.lighting,
+            volumetrics: enhance.volumetrics && enhance.lighting,
             debug_view: enhance.debug_view.code(),
             cube_shift: reflection::cube_shift(surroundings_side),
             taa,
@@ -590,7 +591,8 @@ impl Renderer {
         );
         let draws = || meshes.iter().flat_map(|mesh| &mesh.draws);
         let wetness = stage.selection.weather.wetness();
-        let rays = enhance.reflections.rays().filter(|_| draws().any(|draw| reflects(draw, wetness)));
+        let rays =
+            enhance.reflections.rays().filter(|_| draws().any(|draw| reflects(draw, wetness) || paint_reflects(draw)));
         let screen_reflection = rays.map(|rays| {
             ScreenReflection::new(
                 &device,
@@ -598,25 +600,47 @@ impl Renderer {
                 [&frame_layout, &texture_layout],
                 format,
                 depth_size,
-                &depth_view,
+                (&depth_view, sun_mask.contact(), sun_mask.on()),
                 enhance.reflection_scale == ReflectionScale::Full,
             )
         });
+        // The froxel volume reads the height fog and the shadow cascades, so it needs the lighting's ground and
+        // maps; without them the addition stays off. Where it runs, it replaces the light shafts' pass.
+        let mut volumetrics = (enhance.volumetrics && enhance.lighting).then(|| {
+            crate::volumetrics::Volume::new(
+                &device,
+                depth_size,
+                &sun_view,
+                cloud_volume.shadow_map(),
+                &skylight.sky_view,
+                &skylight.aerial,
+            )
+        });
+        if let Some(volume) = &mut volumetrics {
+            volume.bind(&device, depth_size);
+        }
         let post = Post::new(
             (&device, &queue),
             output_format,
             depth_size,
             (&depth_view, cloud_volume.shadow_map()),
-            enhance.lighting,
+            enhance.lighting && volumetrics.is_none(),
+            volumetrics.as_ref().map(|volume| volume.lit().clone()),
             taa,
             enhance.debug_view.code(),
             stage.atmosphere.grade.as_deref(),
         );
-        let light_shafts = enhance.lighting.then(|| {
+        let light_shafts = (enhance.lighting && volumetrics.is_none()).then(|| {
             let clouds = cloud_volume.shadow_map();
             crate::light_shafts::LightShafts::new(&device, &post.scene, depth_size, &depth_view, &sun_view, clouds)
         });
-        let effects = enhance.particles.then(|| Effects::new(&device, format, &depth_view, &sun_view));
+        let effects = Some(Effects::new(
+            &device,
+            format,
+            &depth_view,
+            &sun_view,
+            volumetrics.as_ref().map(|volume| volume.lit().clone()),
+        ));
         let motion = taa.then(|| motion::Motion::new(&device, &shader, &shadow_layout, buffers.len()));
         let taa = motion.as_ref().map(|m| crate::taa::Taa::new(&device, depth_size, depth_size, &depth_view, m.view()));
         let motion_blur = match (&taa, &motion) {
@@ -641,6 +665,7 @@ impl Renderer {
             motion,
             motion_blur,
             light_shafts,
+            volumetrics,
             effects,
             particle_target: None,
             sun,

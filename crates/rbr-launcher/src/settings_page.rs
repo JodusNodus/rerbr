@@ -137,7 +137,10 @@ impl Form {
                             set = true;
                         }
                     }
-                    let hint = "the Richard Burns Rally folder, with Cars and Maps";
+                    let hint = match self.no_install {
+                        true => "no RBR install: your files' folder is the game folder",
+                        false => "the Richard Burns Rally folder, with Cars and Maps",
+                    };
                     let edit = ui.add(
                         egui::TextEdit::singleline(&mut self.install_folder)
                             .hint_text(hint)
@@ -147,6 +150,9 @@ impl Form {
                     set |= edit.lost_focus();
                 });
             });
+            if self.no_install {
+                rows.hint("No RBR install: the game folder is your files' folder. Browse… adds the install back; clearing the field goes back to no install.");
+            }
             status_row(
                 rows,
                 "NGP",
@@ -216,6 +222,11 @@ impl Form {
         if let Some(dir) = ui.add_enabled_ui(!running, |ui| self.disc_setup.ui(ui)).inner {
             self.install_folder = dir;
             set = true;
+        }
+        // An empty field is no-install (phase 7: the player folder is the game folder); a folder is the
+        // install. Clearing the field goes back to no install, Browse… adds the install back.
+        if set {
+            self.no_install = self.install_folder.trim().is_empty();
         }
         if set && install::Folder::read(&self.install_folder) != self.folder {
             self.reload = true;

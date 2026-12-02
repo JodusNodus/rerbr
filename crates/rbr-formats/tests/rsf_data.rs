@@ -1,8 +1,7 @@
 //! The RallySimFans stage folders under `RBR_RSF` (an RSF install, or the samples' copy of its `Maps/` and
 //! `rsfdata/cache/`): every folder reads, and every variant of a loadable stage parses. Skipped when `RBR_RSF` is unset.
 
-use rbr_formats::data::Data;
-use rbr_formats::{col, dls, fnc, lbs, markers, mat, pacenote, pss, rbrhud, rsf, stage_files, trk};
+use rbr_formats::{col, dls, fnc, lbs, markers, mat, pacenote, rbrhud, rsf, stage_files, trk};
 use std::path::PathBuf;
 
 fn root() -> Option<PathBuf> {
@@ -32,12 +31,6 @@ fn every_rsf_stage_folder_reads_and_loadable_ones_parse() {
         // takes the first installed variant).
         let empty = rsf::settings_text(&stage.folder, stage.id).is_none();
         assert!(!stage.weathers.is_empty() || empty, "{}: no TrackSettings weathers", stage.id);
-        // The particle file (RSF's own, or the game's when the root has none), plain even on encrypted stages.
-        let data = Data::from_env().unwrap_or_else(|| Data::new(root.join("no-game-data"), None));
-        if let Some(path) = stage.particle_file(&data, false) {
-            let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-            pss::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        }
         if stage.problem.is_some() {
             continue;
         }
@@ -55,36 +48,6 @@ fn every_rsf_stage_folder_reads_and_loadable_ones_parse() {
             check("mat", mat::parse(&read("mat")).map(drop).map_err(|e| e.to_string()));
         }
     }
-}
-
-/// The `PS_*.ini` particle files of the RSF `Maps` folder and its stage folders (RSF ships a particle mod over the
-/// retail ones, and stages ship their own, like 450's `PS_Basque`): the ones that do not parse are listed. A stage's
-/// own file is checked above; `PS_BTBTarmac.ini` lists more material aliases than its count says (116 for 112), so
-/// its later sections read shifted, as they would in the game.
-#[test]
-fn rsf_particle_files_parse() {
-    let Some(root) = root() else {
-        eprintln!("skipping: RBR_RSF not set");
-        return;
-    };
-    let maps = stage_files::in_dir(&root, "Maps").expect("Maps");
-    let folders = std::fs::read_dir(&maps).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir());
-    let (mut files, mut failed) = (0, Vec::new());
-    for dir in std::iter::once(maps.clone()).chain(folders) {
-        for path in std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()) {
-            let name = path.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
-            if name.starts_with("ps_") && name.ends_with(".ini") {
-                let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-                if let Err(e) = pss::parse(&text) {
-                    failed.push(format!("{name}: {e}"));
-                }
-                files += 1;
-            }
-        }
-    }
-    eprintln!("{files} particle files, {} do not parse: {failed:#?}", failed.len());
-    assert!(files > 0);
-    assert!(failed.iter().all(|f| f.starts_with("ps_btb")), "{failed:#?}");
 }
 
 /// Every RBRHUD gauge config (`rbrhud`) under `Plugins/RBRHUD/gauges` reads, with its atlas; the sprites and fonts

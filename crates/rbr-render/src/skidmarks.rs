@@ -15,8 +15,53 @@
 //! mark's width. Ours: the fade is computed from the mark's rank in its ring when drawn; the original stores the same
 //! ramp when a mark starts (1.4).
 
-use rbr_formats::skidmarks::{Record, Skidmarks};
 use rbr_recording::particles::TyreParticles;
+
+/// One `Skidmarks` record: the surface it lays a mark on and how the mark looks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    /// The surface (material) id the record handles.
+    pub material: u32,
+    /// The name the file gives the record in a `; "name"` comment above it (`"Arctic"`, `"British_-_Gravel"`); empty
+    /// when the section does not name every record.
+    pub label: String,
+    /// Row into `skidmarks.dds` (`E82D_Atlas::Row`).
+    pub texture: u32,
+    pub rgb: [f32; 3],
+    /// Size modifier: the mark's width is scaled about its midpoint by this.
+    pub size: f32,
+    /// Flush threshold: the accumulated time after which a new mark starts (`E83System::EmitTire`).
+    pub flush: f32,
+    /// General add: the constant part of the mark's intensity.
+    pub general: f32,
+    pub rubber_reduction: f32,
+    pub rubber_multiplier: f32,
+    pub depth_reduction: f32,
+    pub depth_multiplier: f32,
+    pub dirt_reduction: f32,
+    pub dirt_multiplier: f32,
+}
+
+/// The `Skidmarks` section and its aliases.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Skidmarks {
+    pub records: Vec<Record>,
+    /// `(from, to)`: a surface id that the skid record lookup treats as `to`.
+    pub aliases: Vec<(u32, u32)>,
+}
+
+impl Skidmarks {
+    /// The record for a surface id (the id itself, not its alias).
+    pub fn record(&self, material: u32) -> Option<&Record> {
+        self.records.iter().find(|r| r.material == material)
+    }
+
+    /// The surface id the skid lookup uses for `material`: the last alias of it (the loader writes the pairs in order,
+    /// over an identity map, `E83System::LoadFile`), else itself.
+    pub fn alias(&self, material: u32) -> u32 {
+        self.aliases.iter().rev().find(|&&(from, _)| from == material).map_or(material, |&(_, to)| to)
+    }
+}
 
 /// Wheels with a ring.
 pub const WHEELS: usize = 4;
@@ -125,7 +170,7 @@ pub struct SkidMarks {
 }
 
 impl SkidMarks {
-    /// Marks laid from the stage's skid table (`Skidmarks`, the `PS_*.ini` of the stage).
+    /// Marks laid from the stage's skid table (`builtin::skidmarks`).
     pub fn new(table: Skidmarks) -> SkidMarks {
         SkidMarks { table, rings: (0..WHEELS).map(|_| Ring::new()).collect(), accumulated: [0.0; WHEELS] }
     }

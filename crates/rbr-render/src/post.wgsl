@@ -32,7 +32,8 @@ struct Meter {
     // The weather's grade (`post::Conditions`): `x` the metered exposure's scale, `y` the saturation's; `z` the
     // sharpening (`sharpened`); `w` an HDR display's headroom (`HDR`).
     grade: vec4<f32>,
-    // `x`: the EV100 the scene is taken as metered at (`post::Post::fixed_ev`, for comparisons); 0 metered; `y` unused.
+    // `x`: the EV100 the scene is taken as metered at (`post::Post::fixed_ev`, for comparisons); 0 metered; `y` in the
+    // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`).
     fixed: vec4<f32>,
     // What tells the share of the view the sun lights (`post::Sunlit`): the view's inverse, the clouds' shadow map's
     // parameters (`volume_shadow`; zero without the map), the way to the sun and, in `w`, the sunny day's exposure
@@ -40,6 +41,8 @@ struct Meter {
     inverse: mat4x4<f32>,
     clouds: vec4<f32>,
     to_sun: vec4<f32>,
+    // The view's eye in stage space (only read with the volume, for the march to the frame's depth).
+    eye: vec4<f32>,
 }
 
 @group(1) @binding(1) var<storage, read> exposure: Exposure;
@@ -71,6 +74,9 @@ override HDR: bool = false;
 @group(1) @binding(5) var<storage, read_write> meter_histogram: array<atomic<u32>, METER_SLOTS>;
 // The volumetric clouds' shadow map (`renderer::cloud_volume`), for the sunlit share of the view (`cs_histogram`).
 @group(1) @binding(6) var meter_clouds: texture_2d<f32>;
+// The froxel volume's lit froxels (`volumetrics`, ours), which the composite marches front-to-back to the frame's
+// depth here (`volume_march`); a 1x1x1 dummy without it, never read without it.
+@group(1) @binding(7) var volume_lit: texture_3d<f32>;
 
 // The glare chain's levels (`post::LEVELS`); `fs_glare_up` sums them.
 const LEVELS: f32 = 6.0;
@@ -180,6 +186,9 @@ const PI: f32 = 3.14159265;
 const CHAIN_CAP: f32 = 30000.0;
 const GLARE_WHITE: f32 = 3.65;
 const BROAD_OVER_WHITE: f32 = 8.0;
+// In the in-car view the car's own pixels are left out of the broad light as the sun's height goes from `CAR_SUN.x` to
+// `.y` (by day; at night its lamps' light on the dash and bonnet stays).
+const CAR_SUN: vec2<f32> = vec2<f32>(0.1, 0.3);
 // How fast the exposure follows the frame, per second: faster down into a bright frame than up into a dark one.
 const ADAPT_SPEED: vec2<f32> = vec2<f32>(3.0, 1.2);
 
@@ -299,8 +308,20 @@ fn glare_tap(uv: vec2<f32>, offset: vec2<f32>, first: bool) -> vec4<f32> {
     if (!first) {
         return s;
     }
-    let broad = min(s.rgb, vec3<f32>(BROAD_OVER_WHITE * GLARE_WHITE / exposure.value));
-    return vec4<f32>(clamp(s.rgb, vec3<f32>(0.0), vec3<f32>(CHAIN_CAP)) * exposure.value, luminance(broad));
+    var broad = luminance(min(s.rgb, vec3<f32>(BROAD_OVER_WHITE * GLARE_WHITE / exposure.value)));
+    // In the in-car view the car's own paint (nearer than `Meter::fixed.y`, beyond the cabin's `Meter::cabin_depth`) is
+    // not the scene's broad light: the white bonnet's glare exposed the road above it down by up to a stop (user: a dark
+    // band above the Fiat 131's bonnet; road 104 to 85 of 255 over 100 px, flat now). The cabin keeps it, so its sunlit
+    // parts are held back as the outside's are (left out too, a low sun burnt the dash and cage white).
+    if (meter.cabin_depth > 0.0) {
+        let size = vec2<i32>(textureDimensions(composite_depth));
+        let at = clamp(vec2<i32>((uv + offset * texel) * vec2<f32>(size)), vec2<i32>(0), size - 1);
+        let depth = textureLoad(composite_depth, at, 0);
+        if (depth > meter.fixed.y && depth <= meter.cabin_depth) {
+            broad *= 1.0 - smoothstep(CAR_SUN.x, CAR_SUN.y, meter.to_sun.y);
+        }
+    }
+    return vec4<f32>(clamp(s.rgb, vec3<f32>(0.0), vec3<f32>(CHAIN_CAP)) * exposure.value, broad);
 }
 
 // The glare chain's first level: in `rgb` the exposed light weighted by the level's glare (`glare_weight`; exposed, so
@@ -503,6 +524,113 @@ fn shafts_at(uv: vec2<f32>) -> vec3<f32> {
     }
     let sum = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;
     return sum / max(w.x + w.y + w.z + w.w, 1e-6);
+}
+
+// The view distance of `uv` at reversed depth `depth`, through the meter's inverse view-projection
+// (`Sunlit::inverse`, the frame's unjittered view even without the day's light when the volume runs). Untouched by
+// the volume: the shafts' path keeps whatever it read before.
+fn linear_depth(uv: vec2<f32>, depth: f32) -> f32 {
+    let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let origin = meter.inverse * vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    return distance(clip.xyz / clip.w, origin.xyz / origin.w);
+}
+
+// The view distance of `uv` at reversed depth `depth` from the meter's eye (`Sunlit::eye`): the volume's march
+// length. (Not `linear_depth`, whose origin the shafts' path keeps as it was.)
+fn volume_depth(uv: vec2<f32>, depth: f32) -> f32 {
+    let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    return distance(clip.xyz / clip.w, meter.eye.xyz);
+}
+
+// The froxel volume's range, slices and slice mapping (`volumetrics::grid`; `the_range_matches_the_shader` holds the
+// pairing, with `volume.wgsl`'s and the soft particles' copies).
+const VOLUME_NEAR: f32 = 0.5;
+const VOLUME_FAR: f32 = 800.0;
+const VOLUME_SLICES: u32 = 64u;
+// Nothing nearer than this marches, metres: the cabin's liner, frames and glass, with a margin past the
+// windscreen (the bonnet's own metre or two of haze is invisible anyway). The analytic fog ramps in over the
+// weather's near range for the same reason; a depth threshold flip-flops on the pillars.
+const CABIN_MARGIN: f32 = 3.0;
+
+// The volume's slice coordinate (0 to 1 over the slices) of a view distance `d`: the jittered middle the light
+// pass sampled, unjittered here (the jitter averages out in the history and is below the fog's frequency). As the
+// soft particles' (`volume_slice` in `particles.wgsl`).
+fn volume_slice(d: f32) -> f32 {
+    let span = log(VOLUME_FAR / VOLUME_NEAR);
+    return clamp(log(max(d, VOLUME_NEAR) / VOLUME_NEAR) / span, 0.0, 1.0);
+}
+
+// The lit map's depth coordinate of the slice coordinate `s`: the air's half or the volume's own (`volume_half` in
+// `volume.wgsl`).
+fn volume_half(s: f32, own: bool) -> f32 {
+    let c = clamp(s * f32(VOLUME_SLICES), 0.5, f32(VOLUME_SLICES) - 0.5) / f32(VOLUME_SLICES);
+    return 0.5 * (c + select(0.0, 1.0, own));
+}
+
+// The march's result: the air's in-scattering in the analytic fog's display units, the dust's and the lamps'
+// linear in-scattering, and the transmittance.
+struct Fog {
+    air: vec3<f32>,
+    own: vec3<f32>,
+    transmittance: f32,
+}
+
+// The volume's in-scattering and transmittance to the frame's depth at `uv`: the lit froxels marched front-to-back
+// from the eye in 8 steps, trilinearly sampled (the froxels sit on the frame's own unjittered frustum, so the ray
+// through `uv` marches the slice coordinates straight). Sky pixels (reversed depth 0) take none: the stage keeps
+// their whole analytic mist (`sky_misted`). The march stops at the range either way.
+fn volume_march(uv: vec2<f32>) -> Fog {
+    let size = textureDimensions(composite_depth);
+    let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - 1), 0);
+    if (depth <= 0.0) {
+        return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
+    }
+    // The cabin holds no air: nothing nearer than the windscreen, with a margin, marches. A depth threshold
+    // alone flip-flops along iso-contours on the pillars (their depth straddles it); the analytic fog instead
+    // ramps in world distance, so the march skips the near metres outright, where its haze is invisible anyway.
+    let dist = min(volume_depth(uv, depth), VOLUME_FAR);
+    if (dist < CABIN_MARGIN) {
+        return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
+    }
+    var air = vec3<f32>(0.0);
+    var own = vec3<f32>(0.0);
+    var transmittance = 1.0;
+    for (var k = 0; k < 8; k++) {
+        let s = volume_slice(dist * (f32(k) + 0.5) / 8.0);
+        let froxel = textureSampleLevel(volume_lit, linear_sampler, vec3<f32>(uv, volume_half(s, false)), 0.0);
+        let lamps = textureSampleLevel(volume_lit, linear_sampler, vec3<f32>(uv, volume_half(s, true)), 0.0).rgb;
+        let ds = dist / 8.0;
+        let segment = exp(-froxel.a * ds);
+        let gain = select((1.0 - segment) / max(froxel.a, 1e-6), ds, froxel.a < 1e-4);
+        air += transmittance * froxel.rgb * gain;
+        own += transmittance * lamps * gain;
+        transmittance *= segment;
+    }
+    // The glass over the stage (the car's panes, and the sun strip and visors printed on them): the march's fog is
+    // for the air the stage is seen through, and the glass dims it as it dims the stage (an opaque print keeps it
+    // out altogether, as without the volume, where the dark glass lies over the fogged stage). The temporal resolve
+    // keeps the glass's opacity in the scene's alpha (`taa.wgsl`, the glass mask: 0 over the opaque draws, which
+    // write no alpha); without it every draw writes its own alpha, so the march leaves the fog whole
+    // (`meter.grade.z` is the sharpening, 0 without the anti-aliasing). Linear in the opacity: an opaque print
+    // keeps the fog out altogether, a clean pane keeps it whole; the opaque glass sits at the eye, not at the depth
+    // behind it, so the march neither fogs it nor dims it by the air beyond.
+    let glass = select(
+        0.0, clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0), meter.grade.z > 0.0);
+    return Fog(air * (1.0 - glass), own * (1.0 - glass), mix(transmittance, 1.0, glass));
+}
+
+// The fogged scene (`volumetrics`, ours): the volume marched into the frame before the metering, the glare and the
+// composite read it, exactly as the analytic fog's frame without it. The air mixes over the scene's display colour
+// (the stage's colours are display colours graded to linear, `graded` in `shader.wgsl`), as `fogged` mixes the
+// height fog there: adding it to the linear scene instead fogged dark ground about twice as much (the tone curve is
+// convex). The dust and the lamps add their linear light over it, as the beams' pass adds its. Cabin and sky pixels
+// march to no fog, as there.
+@fragment
+fn fs_pre_fog(v: Out) -> @location(0) vec4<f32> {
+    let scene = max(textureSampleLevel(source, linear_sampler, v.uv, 0.0).rgb, vec3<f32>(0.0));
+    let fog = volume_march(v.uv);
+    let shown = pow(scene, vec3<f32>(1.0 / 2.2)) * fog.transmittance + fog.air;
+    return vec4<f32>(pow(shown, vec3<f32>(2.2)) + fog.own, 1.0);
 }
 
 fn tone_map(c: vec3<f32>) -> vec3<f32> {

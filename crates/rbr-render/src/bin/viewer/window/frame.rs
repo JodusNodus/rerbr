@@ -351,8 +351,8 @@ impl App {
                 running.camera.lens(fov)
             }
         };
-        // The frame's views: the one, or the left, centre and right of a triple rig or a curved panel.
-        let (views, centre) = triple::views(&lens, running.screens.as_ref(), screen);
+        // The frame's views: the one, a triple rig's left, centre and right, or a curved panel's one flat view.
+        let (views, centre) = triple::views(&lens, running.screens.as_ref(), screen, running.screen_aspect);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let view_projection = view_projections[centre];
         if let Some(edit) = &mut self.edit {
@@ -411,81 +411,111 @@ impl App {
             review.capture(&mut running.renderer, running.config.format);
         }
         span.next("render");
-        // Each view into its window, or into its third of the window (cleared first: a width not of three leaves
+        // A curved panel draws one flat view covering it, then warps it onto the panel; anything else draws each
+        // view into its window, or into its third of the window (cleared first: a width not of three leaves
         // columns no view draws); the centre's first, then the others, each submitted before the next.
-        let spanned = running.spanned();
-        if spanned {
-            triple::clear(&mut encoder, &view);
-        }
-        let target = |index: usize| match (spanned, index.cmp(&centre)) {
-            (true, _) => (&view, Some(triple::spanned_at(index, screen, width))),
-            (false, std::cmp::Ordering::Less) => (&side_views[0], None),
-            (false, std::cmp::Ordering::Greater) => (&side_views[1], None),
-            (false, std::cmp::Ordering::Equal) => (&view, None),
+        let curved = match running.screens {
+            Some(rbr_render::triple::Screens::Curved(panel)) => Some(panel),
+            _ => None,
         };
-        let (target_view, at) = target(centre);
-        // Map mode shows the top-down render, not the 3D scene: its image is drawn for the overlay below.
-        let map_mode = self.edit.as_ref().is_some_and(|edit| edit.map_mode());
-        if map_mode {
-            if let Some(edit) = &mut self.edit {
-                edit.render_map_image(&mut running.renderer, running.config.format);
-            }
-        } else {
-            let frame_view = FrameView { views: &views, index: centre, first: true, at };
-            running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
-            // The edit mode's library models over the scene (their files load on first sight).
-            if let Some(edit) = &mut self.edit {
+        match curved {
+            Some(panel) => {
+                let aspect = running.screen_aspect.unwrap_or(width as f32 / height.max(1) as f32);
+                let max = running.gpu.adapter.limits().max_texture_dimension_2d;
+                let flat_size = rbr_render::curved::flat_size(&panel, aspect, lens.fov, (width, height), max);
                 let format = running.config.format;
-                let depth = running.renderer.depth_view().clone();
-                let (device, queue) = (running.gpu.device.clone(), running.gpu.queue.clone());
-                let viewport = at.map(|(x, y)| (x, y, screen.0, screen.1));
-                edit.draw_preview(crate::edit::preview::Draw {
-                    device: &device,
-                    queue: &queue,
-                    encoder: &mut encoder,
-                    target: target_view,
-                    depth: &depth,
-                    format,
-                    view_projection,
-                    viewport,
-                });
-            }
-        }
-        span.next("submit");
-        running.gpu.queue.submit([encoder.finish()]);
-        if !map_mode {
-            for index in triple::order(views.len()).skip(1) {
-                span.next("render");
-                // Each view's particles face it.
-                if let Some(drawn) = &self.scene.particles {
-                    drawn.view(&mut running.renderer, views[index].0);
+                if running.curved.as_ref().is_none_or(|cache| !cache.fresh(flat_size, format)) {
+                    running.curved =
+                        Some(triple::CurvedCache::new(&running.gpu.device, &running.renderer, flat_size, format));
                 }
-                let (target_view, at) = target(index);
+                let cache = running.curved.as_ref().expect("made above");
+                let flat_view = cache.view();
+                let frame_view = FrameView { views: &views, index: 0, first: true, at: None };
+                running.renderer.render_view(&mut encoder, &flat_view, flat_size, frame_view);
+                span.next("submit");
+                running.gpu.queue.submit([encoder.finish()]);
                 let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
-                let frame_view = FrameView { views: &views, index, first: false, at };
-                running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
-                if let Some(edit) = &mut self.edit {
-                    let format = running.config.format;
-                    let depth = running.renderer.depth_view().clone();
-                    let (device, queue) = (running.gpu.device.clone(), running.gpu.queue.clone());
-                    let viewport = at.map(|(x, y)| (x, y, screen.0, screen.1));
-                    edit.draw_preview(crate::edit::preview::Draw {
-                        device: &device,
-                        queue: &queue,
-                        encoder: &mut encoder,
-                        target: target_view,
-                        depth: &depth,
-                        format,
-                        view_projection: views[index].0,
-                        viewport,
-                    });
-                }
+                let params = rbr_render::curved::Params::of(&panel, aspect, lens.fov);
+                cache.warp().draw(&running.gpu.device, &running.gpu.queue, &mut encoder, &flat_view, &view, &params);
                 span.next("submit");
                 running.gpu.queue.submit([encoder.finish()]);
             }
+            None => {
+                let spanned = running.spanned();
+                if spanned {
+                    triple::clear(&mut encoder, &view);
+                }
+                let target = |index: usize| match (spanned, index.cmp(&centre)) {
+                    (true, _) => (&view, Some(triple::spanned_at(index, screen, width))),
+                    (false, std::cmp::Ordering::Less) => (&side_views[0], None),
+                    (false, std::cmp::Ordering::Greater) => (&side_views[1], None),
+                    (false, std::cmp::Ordering::Equal) => (&view, None),
+                };
+                let (target_view, at) = target(centre);
+                // Map mode shows the top-down render, not the 3D scene: its image is drawn for the overlay below.
+                let map_mode = self.edit.as_ref().is_some_and(|edit| edit.map_mode());
+                if map_mode {
+                    if let Some(edit) = &mut self.edit {
+                        edit.render_map_image(&mut running.renderer, running.config.format);
+                    }
+                } else {
+                    let frame_view = FrameView { views: &views, index: centre, first: true, at };
+                    running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
+                    // The edit mode's library models over the scene (their files load on first sight).
+                    if let Some(edit) = &mut self.edit {
+                        let format = running.config.format;
+                        let depth = running.renderer.depth_view().clone();
+                        let (device, queue) = (running.gpu.device.clone(), running.gpu.queue.clone());
+                        let viewport = at.map(|(x, y)| (x, y, screen.0, screen.1));
+                        edit.draw_preview(crate::edit::preview::Draw {
+                            device: &device,
+                            queue: &queue,
+                            encoder: &mut encoder,
+                            target: target_view,
+                            depth: &depth,
+                            format,
+                            view_projection,
+                            viewport,
+                        });
+                    }
+                }
+                span.next("submit");
+                running.gpu.queue.submit([encoder.finish()]);
+                if !map_mode {
+                    for index in triple::order(views.len()).skip(1) {
+                        span.next("render");
+                        // Each view's particles face it.
+                        if let Some(drawn) = &self.scene.particles {
+                            drawn.view(&mut running.renderer, views[index].0);
+                        }
+                        let (target_view, at) = target(index);
+                        let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
+                        let frame_view = FrameView { views: &views, index, first: false, at };
+                        running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
+                        if let Some(edit) = &mut self.edit {
+                            let format = running.config.format;
+                            let depth = running.renderer.depth_view().clone();
+                            let (device, queue) = (running.gpu.device.clone(), running.gpu.queue.clone());
+                            let viewport = at.map(|(x, y)| (x, y, screen.0, screen.1));
+                            edit.draw_preview(crate::edit::preview::Draw {
+                                device: &device,
+                                queue: &queue,
+                                encoder: &mut encoder,
+                                target: target_view,
+                                depth: &depth,
+                                format,
+                                view_projection: views[index].0,
+                                viewport,
+                            });
+                        }
+                        span.next("submit");
+                        running.gpu.queue.submit([encoder.finish()]);
+                    }
+                }
+            }
         }
         span.next("HUD");
-        // Over every view: a curved panel's HUD spans its segments.
+        // Over the frame: a curved panel's warp already mapped its view, the HUD goes in its middle.
         let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
         let readout =
             self.scene.playback.as_ref().filter(|_| self.scene.hud.show && demo_ride.is_none()).map(|playback| {

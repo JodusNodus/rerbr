@@ -190,7 +190,7 @@ pub fn physics_revision(path: &Path) -> Result<Option<u32>, String> {
     use std::io::Read;
     let mut zip = crate::rbz::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut text = String::new();
-    crate::rbz::by_name(&mut zip, "Physics/physics.lsp")
+    crate::rbz::by_name_in(path, &mut zip, "Physics/physics.lsp")
         .map_err(|e| format!("{}: {e}", path.display()))?
         .read_to_string(&mut text)
         .map_err(|e| format!("{}: {e}", path.display()))?;

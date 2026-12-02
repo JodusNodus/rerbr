@@ -220,6 +220,9 @@ pub(super) struct Context {
     /// and the draws after the prepass reading the sun's shadow and the contact shading from their mask (`SUN_MASK`,
     /// `renderer::sun_mask`).
     pub(super) lighting: bool,
+    /// [`Enhance::volumetrics`] (`VOLUMETRICS` in `shader.wgsl`): the height fog's near part cut, for the post pass's
+    /// apply. Without it the shader is built as before.
+    pub(super) volumetrics: bool,
     /// [`DebugView`] (`DEBUG_VIEW` in `cabin.wgsl`): 0 draws the shaded colour, as without the flag.
     pub(super) debug_view: u32,
     /// The surroundings cube's mip levels past [`REFLECTION_SIZE`](super::reflection::REFLECTION_SIZE)'s
@@ -445,6 +448,7 @@ impl Context {
                         ("CABIN", f64::from(u8::from(self.cabin && key.lit != 0))),
                         ("GRASS", f64::from(u8::from(self.grass))),
                         ("LIGHTING", f64::from(u8::from(self.lighting))),
+                        ("VOLUMETRICS", f64::from(u8::from(self.volumetrics))),
                         ("DEBUG_VIEW", f64::from(self.debug_view)),
                         ("MIRRORS", f64::from(u8::from(key.mirror))),
                         ("LAMPS", f64::from(u8::from(key.lamps))),
@@ -510,7 +514,12 @@ impl Context {
                 module: &self.shader,
                 entry_point: Some("fs_sky"),
                 compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[("LIGHTING", f64::from(u8::from(self.lighting)))],
+                    // The sky keeps its analytic mist all the way (`VOLUMETRICS` is off for the sky: the post pass
+                    // skips sky pixels), so the value here changes nothing; set for the harness's override sets.
+                    constants: &[
+                        ("LIGHTING", f64::from(u8::from(self.lighting))),
+                        ("VOLUMETRICS", f64::from(u8::from(self.volumetrics))),
+                    ],
                     ..Default::default()
                 },
                 targets: &[Some(wgpu::ColorTargetState {

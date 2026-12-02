@@ -15,7 +15,7 @@
 //!
 //! Ours: the dirt colour (`shader.wgsl`), the mud on the windscreen ([`crate::glass`]), which takes the spray of each
 //! step by what its surface throws ([`Spray::thrown`], [`thrown`]), and a mud film on the other exterior panes by the
-//! level ([`grime`]). With `Enhance::particles`, the dirt by what the surfaces threw ([`CarDirt::look`]): mud tinted by
+//! level ([`grime`]). The dirt by what the surfaces threw ([`CarDirt::look`]): mud tinted by
 //! the stage's dust, darker and glossier in the wet, packed snow on snow, little on tarmac.
 
 use std::sync::LazyLock;
@@ -108,15 +108,11 @@ pub struct Look {
 }
 
 impl CarDirt {
-    /// The game's look: the level, [`COLOUR`], no reflection. With `surfaces` (ours, `Enhance::particles`) the level
-    /// takes the mud and snow thrown, `WATER_GRIME` of the water and `DRY_GRIME` of the rest; the colour goes from
+    /// The look by what the surfaces threw (ours): the level takes the mud and snow thrown, `WATER_GRIME` of the water and `DRY_GRIME` of the rest; the colour goes from
     /// the stage's dust (`DRY_DUST` of it) when dry to the game's mud tinted by that dust against the neutral one
     /// when wet, by `wetness` (0 dry, 0.5 damp, 1 wet), and to `SNOW` by the snow's share; the wet mud keeps
     /// `WET_SHEEN` of the reflection.
-    pub fn look(self, surfaces: bool, wetness: f32) -> Look {
-        if !surfaces {
-            return Look { level: self.level, colour: COLOUR, sheen: 0.0 };
-        }
+    pub fn look(self, wetness: f32) -> Look {
         let Thrown { mud, snow, water, .. } = self.thrown;
         let rest = (self.mass - mud - snow - water).max(0.0);
         let grime = mud + snow + WATER_GRIME * water + DRY_GRIME * rest;
@@ -323,17 +319,16 @@ mod tests {
         let car = |mass, thrown| CarDirt { level: 0.5, mass, thrown, dust };
         let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
         let gravel = car(1e4, Thrown { mud: 1e4, ..Thrown::default() });
-        assert_eq!(gravel.look(false, 1.0), Look { level: 0.5, colour: COLOUR, sheen: 0.0 }, "the game's");
-        let dry = gravel.look(true, 0.0);
+        let dry = gravel.look(0.0);
         assert!((dry.level - 0.1).abs() < 1e-6 && dry.sheen == 0.0);
         assert_eq!(dry.colour, dust.map(|c| DRY_DUST * c), "dry: the stage's dust");
-        let wet = gravel.look(true, 1.0);
+        let wet = gravel.look(1.0);
         assert!(near(wet.colour, COLOUR) && wet.sheen == WET_SHEEN, "wet: the game's mud, glossy");
-        let snow = car(1e4, Thrown { snow: 1e4, ..Thrown::default() }).look(true, 1.0);
+        let snow = car(1e4, Thrown { snow: 1e4, ..Thrown::default() }).look(1.0);
         assert!(near(snow.colour, SNOW) && snow.sheen == 0.0, "snow: packed snow, matte");
-        let tarmac = car(1e4, Thrown::default()).look(true, 0.0);
+        let tarmac = car(1e4, Thrown::default()).look(0.0);
         assert!((tarmac.level - 0.1 * DRY_GRIME).abs() < 1e-6, "dry tarmac: little");
-        assert_eq!(car(0.0, Thrown::default()).look(true, 0.0).level, 0.0);
+        assert_eq!(car(0.0, Thrown::default()).look(0.0).level, 0.0);
     }
 
     #[test]

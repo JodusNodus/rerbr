@@ -153,7 +153,7 @@ pub struct Renderer {
     shadow_range: shadows::ShadowRange,
     /// The sun's first cascade's depth range per block, redrawn with it (`None` without the cascades).
     sun_range: Option<shadows::ShadowRange>,
-    /// `None` when no draw reflects ([`reflects`]).
+    /// `None` when no draw reflects ([`reflects`]) and the car has no paint that does (`reflection::paint_reflects`).
     screen_reflection: Option<ScreenReflection>,
     post: Post,
     /// `None` unless [`AntiAliasing::Taa`] ([`crate::taa`]).
@@ -164,6 +164,9 @@ pub struct Renderer {
     motion_blur: Option<crate::motion_blur::MotionBlur>,
     /// `None` unless [`Enhance::lighting`] ([`crate::light_shafts`]).
     light_shafts: Option<crate::light_shafts::LightShafts>,
+    /// `None` unless [`Enhance::volumetrics`](Enhance::volumetrics) ([`crate::volumetrics`]), in place of the light
+    /// shafts' pass and the height fog's near part.
+    volumetrics: Option<crate::volumetrics::Volume>,
     /// `None` unless [`Enhance::particles`].
     effects: Option<Effects>,
     /// The soft particles' target at half a tall frame's size ([`crate::particle_target`]).
@@ -224,20 +227,24 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// The particle billboards and the water waves' triangles of the next frames, with `sprites` (the pass is made on
-    /// the first call).
-    pub fn set_particles(
-        &mut self,
-        sprites: &particles::gpu::Sprites,
-        billboards: &[particles::sim::Billboard],
-        waves: &[particles::wave::WaveVertex],
-    ) {
+    /// The particle billboards of the next frames, with `sprites` (the pass is made on the first call).
+    pub fn set_particles(&mut self, sprites: &particles::gpu::Sprites, billboards: &[particles::sim::Billboard]) {
         let pass = self.particles.get_or_insert_with(|| {
             let effects = self.effects.as_ref().map(|effects| &effects.layout);
-            particles::gpu::Pass::new(&self.device, &self.queue, SCENE_FORMAT, DEPTH_FORMAT, sprites, effects)
+            // The soft pipelines sample the volume exactly when the effects bind its views (both under
+            // `Enhance::particles` with the volume running).
+            let volumetrics = self.volumetrics.is_some();
+            particles::gpu::Pass::new(
+                &self.device,
+                &self.queue,
+                SCENE_FORMAT,
+                DEPTH_FORMAT,
+                sprites,
+                effects,
+                volumetrics,
+            )
         });
         pass.set(&self.device, &mut self.uploads, billboards);
-        pass.set_waves(&self.device, &mut self.uploads, waves);
     }
 
     /// The additions drawn.
@@ -514,6 +521,9 @@ impl Renderer {
             taa.reset();
         }
         self.sun_mask.reset_history();
+        if let Some(volume) = &mut self.volumetrics {
+            volume.invalidate();
+        }
         self.reset_parked();
     }
 
@@ -536,6 +546,21 @@ impl Renderer {
     /// The next frame meters the exposure outright, as a first frame does (a cut to another place: a screenshot server's).
     pub fn reset_exposure(&mut self) {
         self.post.reset_exposure();
+    }
+
+    /// Drains the wheel spray's dry-dust emission since the last frame into the volumetric fog's dust trail
+    /// ([`Particles::take_dust_births`]): nothing unless [`Enhance::volumetrics`](Enhance::volumetrics).
+    pub fn feed_dust_from(&mut self, particles: &mut particles::Particles) {
+        if let Some(volume) = &mut self.volumetrics {
+            volume.feed(particles.take_dust_births());
+        }
+    }
+
+    /// The dust's colour (linear), from the stage's road, for the volume's dust ([`Particles::dust`]).
+    pub fn set_dust_colour(&mut self, colour: [f32; 3]) {
+        if let Some(volume) = &mut self.volumetrics {
+            volume.set_dust_colour(colour);
+        }
     }
 
     /// Gathers the temporal anti-aliasing's resolve (in [`MotionBlur::target`](crate::motion_blur::MotionBlur::target))

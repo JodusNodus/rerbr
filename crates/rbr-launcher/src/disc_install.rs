@@ -27,7 +27,7 @@ use crate::ngp_install;
 use crate::pages::{GOOD, WARN};
 
 /// A few files per input that show it is what we expect (ignoring case). Other disc releases may differ.
-const RETAIL: [&str; 13] = [
+const RETAIL: [&str; 12] = [
     "physics.rbz",
     "misc.rbz",
     "audio.dat",
@@ -35,7 +35,6 @@ const RETAIL: [&str; 13] = [
     "Cars/Cars.ini",
     "Maps/Tracks.ini",
     "Maps/track-54_E.lbs",
-    "Textures/particles.dat",
     "SGA",
     "SGS",
     "Generic",
@@ -234,7 +233,7 @@ impl<'a> Reporter<'a> {
     }
 
     fn progress(&self) -> Progress {
-        Progress { step: self.step, done: self.done.load(Ordering::Relaxed), total: self.total }
+        Progress { step: self.step, done: self.done.load(Ordering::Relaxed), total: self.total, ..Progress::default() }
     }
 
     fn stopped(&self) -> bool {
@@ -747,7 +746,9 @@ impl DiscSetup {
                     for (label, field, hint, prompt) in rows {
                         ui.label(label);
                         ui.horizontal(|ui| {
-                            ui.add(egui::TextEdit::singleline(field).hint_text(hint).desired_width(420.0));
+                            // The field takes what the grid cell leaves past the Choose button.
+                            let field_width = (ui.available_width() - 90.0).clamp(140.0, 420.0);
+                            ui.add(egui::TextEdit::singleline(field).hint_text(hint).desired_width(field_width));
                             if ui.button("Choose…").clicked() {
                                 if let Some(path) = crate::job::pick_file(prompt) {
                                     *field = path;
@@ -759,7 +760,8 @@ impl DiscSetup {
                     ui.label("Game folder");
                     ui.horizontal(|ui| {
                         let hint = "a new or empty folder";
-                        ui.add(egui::TextEdit::singleline(&mut self.out).hint_text(hint).desired_width(420.0));
+                        let field_width = (ui.available_width() - 90.0).clamp(140.0, 420.0);
+                        ui.add(egui::TextEdit::singleline(&mut self.out).hint_text(hint).desired_width(field_width));
                         if ui.button("Choose…").clicked() {
                             if let Some(dir) = crate::job::pick_folder("The new game folder") {
                                 self.out = dir;

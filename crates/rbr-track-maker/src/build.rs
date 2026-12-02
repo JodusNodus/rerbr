@@ -39,7 +39,7 @@ use crate::treeset::{self, Models};
 use crate::verge;
 use crate::wear;
 use crate::yards;
-use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Corners, Course};
+use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, Builder, Corners, Course};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
 use rbr_btb_writer::corridor::{ground_near, Corridor};
@@ -3772,10 +3772,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     write("settings.ini", settings)?;
     let at: Vec<f64> = (0..line.points.len()).map(|i| i as f64 * 2.5).collect();
     write("driveline.ini", ini::driveline_ini(&line.points, &at, origin, false))?;
-    let mut notes = timing_keys(start, finish, line.length(), &[], false);
     let called = pacenotes::notes(&line.points, &line.at, start, finish);
-    notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
-    write("pacenotes.ini", ini::pacenotes_ini(&mut notes))?;
+    write("pacenotes.ini", ini::stage_notes(false, (start, finish, line.length()), std::iter::empty(), &called))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
     let mut tree_credit = (trees > 0).then(|| treeset::CREDIT.to_string());
     if let Some(extra) = tree_extra {

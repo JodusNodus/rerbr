@@ -29,6 +29,9 @@ pub fn draw_particles(scene: &mut Scene, renderer: &mut Renderer, view_projectio
             drawn.particles.rescue_smoke(kind, smoke);
         }
         drawn.draw(renderer, playback, scene.live.as_mut(), view_projection);
+        // The wheel spray's dry-dust emission feeds the volumetric fog's trail (nothing without it).
+        renderer.set_dust_colour(drawn.particles.dust());
+        renderer.feed_dust_from(&mut drawn.particles);
     }
 }
 

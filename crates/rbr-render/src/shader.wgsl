@@ -119,8 +119,8 @@ struct Frame {
     // position, w its intensity in the lamps' units (0: none), and the way its light falls (zero for every way).
     street_light: vec4<f32>,
     street: array<vec4<f32>, 32>,
-    // Our grass's profile (`grass::Level::uniform`, `grass_density`): its share near the eye, the metres it stays full
-    // within, the most its cards widen past them, the metres by which it has faded to none.
+    // Our grass's profile in this view (`grass::Level::in_view`, `grass_density`): its share near the eye, the metres it
+    // stays full within, the metres from which it fades out and by which it has faded to none.
     grass: vec4<f32>,
 }
 
@@ -288,6 +288,10 @@ override GRASS: bool = false;
 // The main view's draws after the depth prepass read the sun's shadow from its mask (`sun_mask.wgsl`), at the pixel
 // `fs_main` or `fs_clouded` shades (`renderer::sun_mask`).
 override SUN_MASK: bool = false;
+// The camera-frustum-aligned fog volume holds the air nearer than its range (`VOLUME_FAR` in `sky_lut.wgsl`): the
+// height fog's near part is cut here and applied by the post pass instead (`renderer::Enhance::volumetrics`,
+// `crate::volumetrics`). Without it the shader is built as before: the analytic fog covers the whole way.
+override VOLUMETRICS: bool = false;
 // How many levels finer the surroundings cube is than the 128-texel cube the levels below are counted in (1 at
 // `Detail::Ultra`, 256 texels).
 override CUBE_SHIFT: f32 = 0.0;
@@ -619,18 +623,6 @@ fn vertex(input: VertexIn) -> VertexOut {
     out.uv1 = v.uv1;
     out.uv2 = v.uv2;
     out.world = v.position;
-    if (is_grass_card(v)) {
-        let d = distance(v.position, frame.eye.xyz);
-        // Widened along the ground's plane as much as the field thins there: `wet.y` its half width, `uv1` the way out.
-        let out_way = v.uv1 * (v.wet.y * (grass_widen(d) - 1.0));
-        let n = v.normal;
-        out.world = v.position + vec3<f32>(out_way.x, -(n.x * out_way.x + n.z * out_way.y) / max(n.y, 0.1), out_way.y);
-        // At its full height: past the density where it stands it is dithered out (`grass_dithered`).
-        if (v.uv2.x > 0.0) {
-            out.world = out.world + grass_sway(v.position, v.uv2.x);
-        }
-        out.clip = frame.view_projection * vec4<f32>(out.world, 1.0);
-    }
     // The backdrop's depth: moved along the eye's ray (same pixel, same shading) to `BACKDROP_BEHIND` its distance and at
     // least `frame.haze.w`, so it never covers the stage the game draws over it (`Renderer::draw_scene`).
     if (frame.haze.w > 0.0) {
@@ -661,17 +653,6 @@ fn vertex(input: VertexIn) -> VertexOut {
     return out;
 }
 
-// A corner of one of our grass cards (`grass.rs`: `specular.x` past `GRASS_MARK` by its brightness, marked as a tuft,
-// `wet.y` its half width; `uv2.x` its height at the top; no shadow map on them).
-fn is_grass_card(v: VertexIn) -> bool {
-    return v.specular.x > GRASS_MARK && v.specular.x < GRASS_MARK + 3.0 && v.specular.y > 0.5 && v.specular.y < 1.5
-        && v.specular.z > 0.5 && v.wet.y > 0.0;
-}
-
-// How far the wind moves a grass card's top at `p`, `height` above its foot (ours): a bow along `GRASS_WIND` by
-// `GRASS_SWAY` of its height, in gusts that cross the field as a slow wave (`GRASS_GUST`: its metres per radian and
-// radians a second), with a quicker flutter of its own (`GRASS_FLUTTER`), dipping the top a little as it bows.
-const GRASS_WIND: vec2<f32> = vec2<f32>(0.8, 0.6);
 // A card of rank `keep` (`grass::Card::keep`) shows whole under the density and is dithered out up to `GRASS_MARGIN`
 // times it (`grass::GROW_MARGIN`).
 const GRASS_MARGIN: f32 = 1.5;
@@ -679,29 +660,20 @@ const GRASS_MARGIN: f32 = 1.5;
 // grass nearer and the pieces from its third generation pass on.
 const FX_PIECE_NEAR: vec2<f32> = vec2<f32>(12.0, 25.0);
 
-// The share of its reach past which the field fades out (`grass::FADE`).
-const GRASS_FADE: f32 = 0.65;
-
 // The grass's density `d` metres from the eye (`grass::density`): `frame.grass.x` within `.y` metres, then as one over
-// the distance, faded out over the last `GRASS_FADE` of its reach `.w`, where drawing ends.
+// the distance, faded out from `.z` metres to its reach `.w`, where drawing ends.
 fn grass_density(d: f32) -> f32 {
     return frame.grass.x * min(frame.grass.y / max(d, 1e-3), 1.0) * grass_fade(d);
 }
 
 fn grass_fade(d: f32) -> f32 {
-    return 1.0 - smoothstep(GRASS_FADE * frame.grass.w, frame.grass.w, d);
+    return 1.0 - smoothstep(frame.grass.z, frame.grass.w, d);
 }
 
-// How much wider than its own a card draws `d` metres from the eye (`grass::widen`): as much as the field thins past
-// its full distance, up to `frame.grass.z`, so the field covers the ground as near.
-fn grass_widen(d: f32) -> f32 {
-    return clamp(d / frame.grass.y, 1.0, frame.grass.z);
-}
-
-// How much of the ground the field covers `d` metres from the eye against near it, 0 to 1: all of it while its cards
-// widen as it thins, less past their most and in its fade.
+// How much of the ground the field covers `d` metres from the eye against near it, 0 to 1: all of it within its full
+// distance, as it thins past it.
 fn grass_cover(d: f32) -> f32 {
-    return min(grass_widen(d) * frame.grass.y / max(d, 1e-3), 1.0) * grass_fade(d);
+    return min(frame.grass.y / max(d, 1e-3), 1.0) * grass_fade(d);
 }
 
 // How much of a card of rank `keep` shows `d` metres from the eye, 0 to 1.
@@ -729,17 +701,6 @@ fn grass_dithered(v: VertexOut) -> bool {
     let d = distance(v.world, frame.eye.xyz);
     let piece = select(1.0, smoothstep(FX_PIECE_NEAR.x, FX_PIECE_NEAR.y, d), v.specular.z > 2.5 && v.specular.z < 3.5);
     return dither(v.clip.xy) >= grass_grown(d, v.uv2.y) * piece;
-}
-const GRASS_SWAY: f32 = 0.22;
-const GRASS_GUST: vec2<f32> = vec2<f32>(2.5, 1.4);
-const GRASS_FLUTTER: vec2<f32> = vec2<f32>(0.3, 4.3);
-
-fn grass_sway(p: vec3<f32>, height: f32) -> vec3<f32> {
-    let t = frame.wind.x;
-    let gust = 0.5 + 0.5 * sin(dot(p.xz, GRASS_WIND) / GRASS_GUST.x - t * GRASS_GUST.y);
-    let flutter = sin(dot(p.xz, vec2<f32>(1.0, 1.3)) / GRASS_FLUTTER.x + t * GRASS_FLUTTER.y);
-    let bow = (0.25 + 0.75 * gust * gust + 0.15 * flutter) * GRASS_SWAY * height;
-    return vec3<f32>(GRASS_WIND.x * bow, -0.4 * bow * bow / height, GRASS_WIND.y * bow);
 }
 
 // A colour packed as `bounce.wgsl` packs it: three 10-bit shares of 0 to 2.
@@ -1381,14 +1342,14 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         let low = 1.0 - smoothstep(TYRE_BAND.x, TYRE_BAND.y, world_height(v.world));
         dirt_share = mix(mix(RUBBER_DIRT_HIGH, 1.0, low), 1.0, metal);
     }
-    if (mode.fresnel.w != 0.0 && !(cabin_face && frame.wetness.w != 0.0)) {
+    if (mode.fresnel.w != 0.0 && !cabin_face) {
         let mud = textureSampleBias(specular_texture, texture_sampler, v.uv0, texture_bias());
-        let mask = select(mud.a, sqrt(mud.a), frame.wetness.w != 0.0);
+        let mask = sqrt(mud.a);
         let covered = clamp(mask * frame.wetness.y, 0.0, 1.0) * dirt_share;
         colour = mix(colour, frame.car_dirt.rgb, covered);
         clean = 1.0 - covered * (1.0 - frame.car_dirt.w);
     }
-    if (car_role() == ROLE_WHEEL && frame.wetness.w != 0.0) {
+    if (car_role() == ROLE_WHEEL) {
         // A wheel's or mud flap's spatter by the dirt level (ours, `dirt::spatter`, with the surfaces' dirt), in spots
         // of a value noise over its texels (so of about one size on every car) over a film, on what its dirt map gave.
         let texels = v.uv0 * vec2<f32>(textureDimensions(texture0)) / SPATTER_TEXELS;
@@ -1468,10 +1429,13 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         f = select(0.0, 0.04 + 0.96 * pow(1.0 - nv, 5.0), mode.fresnel.y * mode.fresnel.z > 0.0);
     }
     if (lit_class() == 2u) {
-        // With the day's light the glass mirrors what the paint does (`paint_mirrored`).
+        // With the day's light the glass mirrors what the paint does (`paint_mirrored`). Not seen from inside: the ray
+        // the glass sends back goes into the cabin, which hides the outside the cube holds (sky and trees laid over
+        // the view ahead); the windscreen's pane mirrors the cabin (`glass.wgsl`, with `windscreen`).
         let mirrored = select(reflected(reflect(-view, n), 0.0), paint_mirrored(reflect(-view, n), COAT_ROUGHNESS), physical);
-        colour = shaded + mirrored * f * clean;
-        alpha = clamp(alpha + 0.5 * f * clean, 0.0, 1.0);
+        let mirror_share = select(f * clean, 0.0, physical && inside);
+        colour = shaded + mirrored * mirror_share;
+        alpha = clamp(alpha + 0.5 * mirror_share, 0.0, 1.0);
         if (physical && !inside && car_role() == ROLE_WINDOW) {
             // Seen from outside the pane mirrors the surroundings by their own weight F, not the blend's alpha times F
             // (a tenth of it), and absorbs at least `GLASS_ABSORB` (dry, rain) of the view through it.
@@ -2114,11 +2078,15 @@ fn body_occlusion(n: vec3<f32>, world: vec3<f32>) -> f32 {
 // roughness by the sky's rule (`sky_reflected`: the level over 7), so the coat mirrors the stage around it; with no
 // cube drawn, `reflected`.
 fn paint_mirrored(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
-    let level = roughness * 7.0;
     if (car_look() && lit_class() == 1u) {
-        return mix(paint_surroundings(dir, level), horizon_mirrored(dir), HORIZON_SHARE);
+        return coat_mirrored(dir, roughness);
     }
-    return paint_surroundings(dir, level);
+    return paint_surroundings(dir, roughness * 7.0);
+}
+
+// The paint's mirror with the car's look (`paint_mirrored`): the surroundings and `HORIZON_SHARE` of the far field.
+fn coat_mirrored(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+    return mix(paint_surroundings(dir, roughness * 7.0), horizon_mirrored(dir), HORIZON_SHARE);
 }
 
 // The far field a glossy panel mirrors (ours): the stage's blurred upper band above the horizon and its ground below it, split
@@ -3273,6 +3241,15 @@ fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
         }
         let d = max(distance(world, frame.eye.xyz), 1e-3);
         let dir = (world - frame.eye.xyz) / d;
+        // With the volume, the whole-fog case keeps only the far part too: the cover past the range over the
+        // transmittance to it, as `height_fog_cover_beyond`.
+        if (VOLUMETRICS) {
+            let cover = clamp(height_fog_cover_at(world.y, d), 0.0, 1.0 - 1e-4);
+            let near = clamp(
+                height_fog_cover_at(frame.eye.y + dir.y * VOLUME_FAR, VOLUME_FAR), 0.0, 1.0 - 1e-4);
+            let beyond = select(1.0 - (1.0 - cover) / (1.0 - near), 0.0, d <= VOLUME_FAR);
+            return mix(colour, height_fog_light(dir, haze_colour(dir)), beyond);
+        }
         return mix(colour, height_fog_light(dir, haze_colour(dir)), height_fog_cover_at(world.y, d));
     }
     let range = max(frame.fog_range.y - frame.fog_range.x, 1.0);

@@ -248,6 +248,26 @@ Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-
   maps, 5 or more a km on 52 % and 37 %. The 97 installed BTB stages: grass 20 % or more on 68 %, and not one
   vegetation placement (their objects carry no bush or bendable-tree surface), so there the brush and the branch
   hits never play.
+- Disc-less contact voices (ours, 2026-12-02, `CarBank::without_audio_dat`, branch `sound/discless-contact`): the
+  silent contact fields play our own sounds, driven by the same model and payload as retail (no engine,
+  turbo, co-driver, physics or gameplay changes). Rolling/skid loops per surface, a rumble and a wetness loop, 7
+  off-road rattles and 14 gravel hits (28 files, 2.2 MB), mono 16-bit 44.1 kHz with equal-power loop crossfades
+  (wrap jump 0-3x the mean step, no clicks). Sources CC0 1.0 / CC BY 4.0 Freesound HQ previews only (or
+  synthesis for the rumble); builder `scripts/make-contact-sounds.py` (downloads to a fresh /tmp, never the
+  repo), credits in `sounds/CREDITS.md`. Sources match retail `audio.dat` RMS within ~3 dB (gravel -11.6, tarmac
+  -14.9, snow -12.6, skid tarmac -7.9, rumble -9.5, wetness -9.1, offroad -14.2, grus -17.9 dBFS). With `audio.dat`
+  present the retail voices play: renders byte-identical (3 drives, SHA256). In-game (disc-less BTB autopilot
+  drives, 14-20 m/s SND1 speed): tyres solo -13.6 (tarmac) to -15.5 dB (gravel, snow), rumble inside -19 to -23 dB
+  (silent on tarmac and in dry by design), grus firing (~600 hits/run), off-road on surface 49; full chase mixes
+  -11.6 to -13.6 dB, engine fundamental 135-145 Hz, contact solos peak under 1.0 (no clipping). The model's speed
+  law is linear to 20 m/s then capped (synthetic SND1 sweep), skid/squeal engage with grip/slip as retail.
+  `rbr-sound --recording` re-steps pace each 7 ms frame over the live step (CLK1, 5.04 NGP periods by cumulative
+  rounding; the countdown is ~379 answers again): poses track the recording (map 54 launches within 10 frames of it,
+  163 vs 171 m over the first 17 s of drive; map 44 the same shape). Residual NGP-against-1.02 physics drift (metres
+  over tens of seconds; the car can beach later in the stage) no pacing can close: bit-exactness against a 7 ms
+  recording is impossible at 1/720 s steps, the gate measures it on NGP recordings instead.
+  `rbr-sound --btb SKY --surface NAME` renders converted stages (no weather row of their own); no GPU here, so no
+  viewer replay drives and no ear check yet.
 
 ## Suspension and driveshaft
 
@@ -316,6 +336,48 @@ pack layout in `rbr_formats::pacenote`.
   and range rows when the sets say the same (data observation, not in code).
 - Owned copies: Janne V3 with Tanner LuppisV3 loads 1,154 samples without a game install configured; a 40 s constant-speed
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
+- Built-in pack (2026-12-01, user decisions): Kokoro-82M's (Apache-2.0) voice bm_daniel, rendered offline by
+  `scripts/codriver-tts/build_pack.py` from `scripts/codriver-tts/calls.tsv` (Pacenote call name, id, link, phrase:
+  every id the Pacenote plugin's English styles define but `LINE_CHANGE`, `NIU_HAE` and `NIU_HANG`, 526 calls,
+  corners in the Descriptive convention with each grade its own word, hairpin and
+  one to six and flat, the 90 as "two"; every 1.02 modifier; and/into/onto as links; distances 30-200 in tens, 250
+  to 500 in fifties, then hundreds to 1000). A normal pack in the format `custom_codriver` reads; the launcher's
+  `build.rs` zips it into the binary and `codriver_packs::builtin` installs it through the normal import path on
+  first run, once. `builtin_pack` records the installed voice (`kokoro-daniel`; `on` was SentientMattress's CC BY
+  pack, the default from 5a until this): an earlier voice's pack is replaced where still installed, a deletion
+  stays deleted, and the player's choice stands. At first install it becomes the chosen pack unless the settings
+  already choose one (a saved `codriver_pack`, `codriver_voice`, non-default `codriver_style`, or the co-driver
+  off). Rendering: no punctuation (with "." or "!" Kokoro releases a final consonant into a vowel, "jump" heard as
+  "jumper"), speed 1.45, the creaky voice it ends words with (an octave drop) faded (WORLD F0), then pitch +7 %, 4:1
+  compression, a 300 Hz-3.4 kHz radio band, -16 dBFS RMS. Each clip is transcribed (faster-whisper small.en) and a
+  slower take (1.35, 1.25) replaces one not heard as written: 391 of 481 heard as written; the rest are homophones
+  or near ("brake"/"break", "bale"/"bail", "at" heard as "and"/"a", "black eyes", "one 30"); not checked by ear.
+  The countdown's one to three and the eight damage calls are the same voice (`EXTRAS`, no ini entry), and
+  `CoDriverBank::builtin` plays them install or not (2026-12-02, the plan's Direction). Tanner drives 132 calls,
+  Bareyo 163; every English plugin id has a call (`tests/builtin_pack.rs`, `RBR_RSF`). Over the 185 note files
+  installed here (19177 spoken notes) only ids no installed style defines stay silent: 762 notes in 14 files, 13
+  of them Estonian stages using 1103-1917 (not in code). A re-render gives the same audio for every clip but four,
+  where the Whisper check picks another take (`bumps`, `care`, `one_thousand`, `to_three_plus`); the committed
+  takes were kept.
+- With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes
+  through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
+  `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail
+  bank. The viewer HUD follows the pack's fired calls without an audio device (`use_custom_hud`).
+- TTS co-driver (5b, research; 2026-12-01): one complete voice, no mixing. `scripts/codriver-tts/`
+  holds the generator input (`vocabulary.tsv`: 712 clips ranked by usage from the MyPacenotes
+  census, phrase wording from RBR CoPilot's MIT English with numbers as words, plus pack-only rows for
+  onto-gravel/tarmac/snow) and `render.py` (offline Piper TTS, a dev tool: `rhasspy/piper` is MIT,
+  `piper1-gpl` GPL-3, neither shipped). Licence conclusion: public-domain/CC0 single-speaker Piper
+  voices ship freely (en_US-bryce/norman/john, ljspeech, kristin; en_US-joe/kathleen; Apache-2.0 en_US-sam;
+  Kokoro Apache-2.0 with stated permissive training data), CC BY 4.0 voices with attribution (en_GB-cori,
+  libritts(_r), vctk; jenny_dioco's custom permissive terms); no to NC/SA sets (ryan, hfc, semaine), the
+  research-only Blizzard lessac set, All-Rights-Reserved apope, and share-alike OpenSLR 83 (both en_GB
+  dialect voices); arctic mixed and amy/danny ambiguous stay unclear. Auditioned 26 clips at length_scale
+  0.85 in bryce, norman, ljspeech and cori (`/tmp/codriver-tts/`, not kept): norman rambles on one-word
+  calls ("jump" 3.9 s, "and"/"fifty" 2.4 s), the other three are clean; recommended bryce (public domain
+  US male, single speaker, brisk 20.6 s per 26 clips), radio band-pass tried (300 Hz-3.4 kHz: -6.8 dB RMS,
+  mostly low-end out; unjudged by ear). Full vocabulary renders in 2m17s wall per voice (~10 min audio,
+  35 MB WAV+OGG). Open: which voice ships, grade words (numbers vs Slow/K/..), and the ear check.
 
 ## Countdown
 
@@ -350,6 +412,22 @@ trackside` (the binary has no replay cameras); the wind in every camera, the bir
 ## Scripted and service park
 
 Mechanics in `scripted.rs` (helicopter, bird hit, incident) and `menu.rs` (service park, music).
+
+## Disc-less world and effects (ours, phase 4c, 2026-12-02)
+
+`CarBank::without_audio_dat` fills every non-contact, non-engine voice it left silent with our own embedded
+sounds (`sounds/CREDITS.md`, built by `scripts/make-discless-world.py`): Freesound CC0 previews where the voice
+is acoustic (wind, 7 birds, siren, helicopter hover loop, bonfire fire, VW starter cranking, two grunt screams),
+seeded synthesis where it is tonal or mechanical (go beep, 3 gear clunks, transmission whine and turbo whistle
+loops, blow-off, 13 driveshaft clunks, 8 dog rings, 11 + 11 exhaust pops, 6 bangs, cooler hum loop, 18 squeak
+chirps, bird-hit thump; the gravel hits are 4b's recorded 14); the wiper array reuses the glass recordings (one stroke of the motor
+whir, the two wet strokes). Counts match retail except the gravel hits (14 of 20); each file sits at its retail voice's measured RMS
+(±1 dB). The ranged crashes stay silent (no clean source, ~0.4 MB more); engine, tyre/surface voices and the
+co-driver are other phases'. With `audio.dat` present the retail path is untouched (rbr-sound render of 60 s
+of drive-tanner-damage, chase and cockpit, byte-identical base vs branch). Disc-less tanner-damage (no
+`audio.dat`): base renders digital silence both cameras; branch plays wind/whine outside, cabin wind and gear
+clicks inside, plus the go beep (+31 dB in its 880 Hz band at the countdown's end), 16-18 birds and the gravel
+pops (`/tmp/discless-world/`). Loops wrap at 0.00xRMS (baked crossfades); renders are bit-reproducible.
 
 ## FMOD cars (ours)
 
@@ -391,6 +469,23 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 - Aston's `event:/wind 2` (its only wind) is not played: no daemon slot addresses it (inferred NGP-silent too).
 - `suspension_damage` (56 banks) is never set by the daemon; ours stays 0 (undamaged), which holds 306_maxi_B's
   one wheel bus-vol at -80 dB (inferred).
+
+## Default engine banks (loop banks on the FMOD path, ours)
+
+Steady-rpm loops rendered offline with DasEtwas/enginesound @ `e5fcca5` (MIT, `scripts/engine-banks/render.py`,
+configs `scripts/engine-banks/*.esc` derived from its examples: i4/i5 verbatim, boxer4 with unequal-length
+headers, i6/v8 even-fire derivations) replace the rejected synthesis, laid out as an in-memory FMOD bank
+(`rbr_sound::default_bank::bank`, `FmodCar::new`): an `engine_int`/`engine_ext` event of one looping layer per loop
+(rpm region each, auto-pitch from the loop's rpm, equal-power crossfade over rpm), on buses that dull (3 kHz,
+-5 dB, from the Fiesta Rally2 bank's on/off-throttle spectra at the same rpm) and quieten off the throttle; the int
+bus adds the 1 kHz cabin low-pass. Five banks (i4, boxer4, i5, i6, v8; 1000-9000 rpm every 500, 2.0 s seamless,
+44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 1.82 MB), picked by cylinders plus a Subaru boxer flag from
+`rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). The level comes from `fmod`'s trims like any bank. The bank
+has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Every pack or
+RSF car without a bank plays it, install or not: approved by ear (user, 2026-12-02), it replaced slot 5's retail
+sound for them, and the launcher switch went. `--default-bank` forces it on a bank car and `rbr-sound --no-fmod` plays
+slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Retail cars keep their own sounds
+(content of the install).
 
 ## Open
 

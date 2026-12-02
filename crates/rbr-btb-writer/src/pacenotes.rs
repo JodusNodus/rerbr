@@ -42,11 +42,8 @@ pub const ARM: usize = 4;
 pub const DISTANCE_AFTER: f64 = 0.1;
 pub const ROOM: f64 = 30.0;
 
-pub const TAG_CREST: u32 = 16;
-pub const TAG_JUMP: u32 = 20;
-pub const TAG_DISTANCE: u32 = 13;
-pub const FLAG_TIGHTENS: u32 = 4;
-pub const FLAG_LONG: u32 = 0x400;
+pub use rbr_formats::markers::{TAG_CREST, TAG_DISTANCE, TAG_JUMP};
+pub use rbr_formats::pacenote::notes::{FLAG_LONG, FLAG_TIGHTENS};
 
 /// The rules the corners are called by, fitted against Luppis V3's notes on the RSF stages (`notes/btb.md`).
 #[derive(Debug, Clone)]

@@ -19,11 +19,9 @@
 //! Checked against every name the section map holds in 25 snapshots of the original (`handles_are_the_originals`).
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, Read};
 
 use rbr_formats::data::Data;
-use rbr_formats::{rbz, sgs};
+use rbr_formats::sgs;
 use rbr_physics::mem::Mem;
 
 /// `g_e09CloudTable` (0x7c12e4): the tyre class (0 tarmac, 1 gravel, 2 snow) of each `StartGame` tyre.
@@ -124,65 +122,63 @@ pub fn objects_before_car(data: &Data, mem: &Mem, map: u32) -> Result<u32, Strin
         k if k > RALLY_FOLDER_LAST => String::new(),
         k => c_string(mem, mem.u32(RALLY_FOLDERS + 4 * k)),
     };
-    let mut scripts = Scripts::open(data)?;
+    let scripts = Scripts::open(data);
     let mut objects = DUMMY_OBJECTS;
     for i in 1..=5 {
         // `E01ResolveA` (0x43cdd0): the rally's folder's script, else the common one.
         let file = format!("load_car_flip{i}.lua");
-        let Some(text) =
-            scripts.read(&format!("scripts/{folder}/{file}")).or_else(|| scripts.read(&format!("scripts/{file}")))
+        let Some(text) = scripts
+            .read(data, &format!("scripts/{folder}/{file}"))
+            .or_else(|| scripts.read(data, &format!("scripts/{file}")))
         else {
             continue;
         };
-        objects += flip_objects(data, &text).map_err(|e| format!("{file} ({folder}): {e}"))?;
+        match flip_objects(data, &text).map_err(|e| format!("{file} ({folder}): {e}"))? {
+            Some(count) => objects += count,
+            None => eprintln!("flip spectators skipped: {file} ({folder}): a spectator model is not installed"),
+        }
     }
     Ok(objects)
 }
 
 /// A flip script's objects: its clips (`AddAnimationToCharacter` calls) times its spectator model's objects. The
-/// model is one of its `LoadCharacter` calls by `LuaRandom`, so they must all count the same.
-fn flip_objects(data: &Data, script: &str) -> Result<u32, String> {
+/// model is one of its `LoadCharacter` calls by `LuaRandom`, so they must all count the same. `None` when a model is
+/// not installed (a disc-less setup): no flip spectators.
+fn flip_objects(data: &Data, script: &str) -> Result<Option<u32>, String> {
     let code = script.lines().map(|line| line.split("--").next().unwrap_or_default());
     let (mut models, mut clips) = (Vec::new(), 0);
     for line in code {
         if line.contains("app:LoadCharacter(") {
             let model = line.split('"').nth(1).ok_or(format!("no model in {line:?}"))?;
-            let bytes = std::fs::read(data.resolve(model).ok_or(format!("{model}: not found"))?)
-                .map_err(|e| format!("{model}: {e}"))?;
+            let Some(path) = data.resolve(model) else { return Ok(None) };
+            let bytes = std::fs::read(path).map_err(|e| format!("{model}: {e}"))?;
             let table = sgs::node_table(&bytes).map_err(|e| format!("{model}: {e}"))?;
             models.push(anim_objects(&table)?.0);
         }
         clips += line.matches("app:AddAnimationToCharacter(").count() as u32;
     }
     match models.split_first() {
-        Some((&first, rest)) if rest.iter().all(|&n| n == first) => Ok(clips * first),
+        Some((&first, rest)) if rest.iter().all(|&n| n == first) => Ok(Some(clips * first)),
         Some(_) => Err("its spectator models count different objects".into()),
         None => Err("no spectator model".into()),
     }
 }
 
-/// `Scripts.rbz`: the patch's (the game's root) if it has one, else the install's.
+/// `Scripts.rbz`: the patch's (the game's root) if it has one, else the install's; a member neither holds comes from
+/// the base's loose file at its member path ([`Data::member`]).
 struct Scripts {
-    zip: rbz::ZipArchive<BufReader<File>>,
-    names: HashMap<String, String>,
+    dos: &'static str,
 }
 
 impl Scripts {
-    fn open(data: &Data) -> Result<Scripts, String> {
-        let path =
-            data.resolve("Scripts.rbz").or_else(|| data.resolve("Root/Scripts.rbz")).ok_or("Scripts.rbz: not found")?;
-        let zip = rbz::open(&path).map_err(|e| format!("Scripts.rbz: {e}"))?;
-        let names = zip.file_names().map(|n| n.map(|n| (n.to_ascii_lowercase(), n.into_owned())));
-        let names = names.collect::<Result<_, _>>().map_err(|e| format!("Scripts.rbz: {e}"))?;
-        Ok(Scripts { zip, names })
+    fn open(data: &Data) -> Scripts {
+        let dos = ["Scripts.rbz", "Root/Scripts.rbz"].into_iter().find(|dos| data.resolve(dos).is_some());
+        Scripts { dos: dos.unwrap_or("Scripts.rbz") }
     }
 
     /// The text of `path`, its case ignored.
-    fn read(&mut self, path: &str) -> Option<String> {
-        let name = self.names.get(&path.to_ascii_lowercase())?;
-        let mut text = String::new();
-        self.zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
-        Some(text)
+    fn read(&self, data: &Data, path: &str) -> Option<String> {
+        String::from_utf8(data.member(self.dos, path)?).ok()
     }
 }
 

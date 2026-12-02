@@ -24,9 +24,10 @@ use rbr_school::Lesson;
 
 use crate::browser::{DIM, GREY, STAR};
 use crate::catalog::car_label;
-use crate::drive_page::{column, split_columns, Summary};
+use crate::drive_page::Summary;
 use crate::kit;
 use crate::pages::{Issue, Page};
+use crate::responsive::{column, split_columns};
 use crate::theme::{self, white, GOOD, LINE, PANEL, ROW_SELECTED, TEXT, TEXT_2, TEXT_3, TEXT_LIST};
 use crate::Form;
 
@@ -496,12 +497,12 @@ mod tests {
     #[test]
     fn every_lesson_has_its_stage_on_good_weather() {
         use rbr_gameplay::weather::{Draws, Preset};
-        let Some(data) = Data::from_env() else {
+        if Data::from_env().is_none() {
             eprintln!("skipping: RBR_DATA not set");
             return;
         };
         let install = std::env::var_os("RBR_DATA").map(PathBuf::from).unwrap();
-        let season = rbr_gameplay::weather::Season::load(&data).unwrap();
+        let season = rbr_gameplay::weather::Season::load();
         // As the launcher loads it (`settings::form`): the school maps are not listed.
         let mut catalog = crate::catalog::Catalog::scan(&install).unwrap();
         catalog.hide_unlisted();

@@ -1,8 +1,9 @@
-//! Particles (`notes/renderer.md` "Particles"): the stage's `PS_*.ini` emitters driven by the car's wheels, its exhaust and the
-//! weather, drawn as camera-facing sprites from `Textures/particles.dat`.
+//! Particles (`notes/renderer.md` "Particles"): our own emitters (dust, spray, exhaust, bush strikes, chimney smoke)
+//! driven by the car's wheels, its exhaust and the stage, drawn as camera-facing sprites we generate.
 //!
 //! - [`sim`]: the pure simulation (pools, emission, motion, billboards), deterministic per seed.
-//! - [`tyres`]: the tyre signal handlers and the fake-smoke dust.
+//! - [`builtin`]: the pools' looks, our skid table and texture.
+//! - [`wheel_spray`]: what the wheels throw, by surface, wetness, slip and speed.
 //! - [`ground`]: the surface under a wheel for playback (`.col` and `.mat`).
 //! - [`gpu`]: the billboard pass.
 //!
@@ -13,28 +14,25 @@
 //! ([`Particles::payloads_from_poses`], ours). The same payloads step the skid marks ([`crate::skidmarks`]), so a
 //! drive, a live run and a jump all lay them alike.
 
+pub mod builtin;
 pub mod cabin;
 pub mod car;
 pub mod damping;
 pub mod gpu;
 pub mod ground;
-pub mod rain;
 pub mod sidecar;
 pub mod sim;
 pub mod track;
-pub mod tyres;
-pub mod wave;
 pub mod weather;
 pub mod wheel_spray;
 
 use std::collections::{HashMap, VecDeque};
-use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
-use rbr_formats::{col, dat, ini, mat, pss, rbz, rsf, stage_files};
+use rbr_formats::{col, ini, mat, stage_files};
 use rbr_recording::particles::{self as records, CarDamage, Event, TyreParticles};
 
 use crate::dirt::{self, Spray, Thrown};
@@ -47,10 +45,8 @@ use crate::tyre_marks::TyreMarks;
 use car::CarEffects;
 use damping::Damping;
 use ground::Ground;
-use rain::Rain;
 use sim::{Billboard, Facing, Simulation};
 use track::TrackEmitters;
-use tyres::{Tyres, Wheel};
 use weather::{TrackWeather, Wind};
 use wheel_spray::WheelSpray;
 
@@ -76,7 +72,18 @@ const SLIP_MASS: [f32; 11] = [0.0, 0.1, 0.16, 0.47, 1.7, 2.6, 4.3, 13.0, 22.0, 3
 /// A wheel's slip speed, m/s, from the game's payload's mass flow: [`SLIP_MASS`] read backwards (its rubber is 0 to 1,
 /// not a speed; on El Condor at most 0.001 while the mass reached 50 sliding).
 pub(crate) fn slip_of_mass(mass: f32) -> f32 {
-    tyres::table_lerp(&SLIP_MASS, &SLIP_KEYS, mass)
+    table_lerp(&SLIP_MASS, &SLIP_KEYS, mass)
+}
+
+/// The piecewise-linear value of `vals` at `x` over `keys`, the last value past the last key.
+pub(crate) fn table_lerp<const N: usize>(keys: &[f32; N], vals: &[f32; N], x: f32) -> f32 {
+    for i in 1..N {
+        if x <= keys[i] {
+            let t = ((x - keys[i - 1]) / (keys[i] - keys[i - 1])).max(0.0);
+            return (vals[i] - vals[i - 1]) * t + vals[i - 1];
+        }
+    }
+    vals[N - 1]
 }
 
 /// Ours: half the contact patch's width, m, for the edges of a playback payload (the skid marks' trail width).
@@ -103,48 +110,24 @@ impl Precipitation {
         }
     }
 
-    /// The game's rule: the `TrackSettings.ini` section's weather preset (weather ids 3, 4, 6 and 7:
-    /// `lightrain`, `heavyrain`, `lightsnow`, `heavysnow`) gives rain or snow at amount 50 or 100
-    /// (`E23SndParam::Update`); the stage's particle file must have its emitter (`SetWheelEmitter` finds none
-    /// otherwise). The wetness of the surfaces plays no part.
-    pub fn of(section: Option<&str>, has_rain: bool, has_snow: bool) -> Option<Precipitation> {
+    /// The `TrackSettings.ini` section's weather preset (weather ids 3, 4, 6 and 7: `lightrain`, `heavyrain`,
+    /// `lightsnow`, `heavysnow`) gives rain or snow at amount 50 or 100. The wetness of the surfaces plays no part.
+    pub fn of(section: Option<&str>) -> Option<Precipitation> {
         let (rain, snow) = crate::atmosphere::Rain::preset(section)?;
-        (if snow { has_snow } else { has_rain }).then_some(Precipitation { snow, intensity: rain.intensity() })
+        Some(Precipitation { snow, intensity: rain.intensity() })
     }
 
     /// What falls: `chosen` (`Atmosphere::rain`: `--precipitation`, or our rule by the road's wetness,
-    /// `Rain::of_weather`) where set, else the game's rule ([`Precipitation::of`]).
-    pub fn resolve(
-        chosen: Option<crate::atmosphere::Rain>,
-        section: Option<&str>,
-        has_rain: bool,
-        has_snow: bool,
-    ) -> Option<Precipitation> {
-        match chosen {
-            Some(rain) => Precipitation::chosen(rain, section, has_rain, has_snow),
-            None => Precipitation::of(section, has_rain, has_snow),
-        }
-    }
-
-    /// `rain` over the section's: its intensity, whatever the weather. Snow where the section names it or the file has
-    /// no rain emitter.
-    fn chosen(
-        rain: crate::atmosphere::Rain,
-        section: Option<&str>,
-        has_rain: bool,
-        has_snow: bool,
-    ) -> Option<Precipitation> {
+    /// `Rain::of_weather`) where set, else the section's preset ([`Precipitation::of`]). `chosen` over the section's:
+    /// its intensity, whatever the weather; snow where the section names it.
+    pub fn resolve(chosen: Option<crate::atmosphere::Rain>, section: Option<&str>) -> Option<Precipitation> {
+        let Some(rain) = chosen else { return Precipitation::of(section) };
         if rain == crate::atmosphere::Rain::None {
             return None;
         }
         let section = section.unwrap_or("").to_ascii_lowercase();
-        let names_snow = section.contains("snow") && !section.contains("nosnow");
-        Precipitation::falling(rain.intensity(), names_snow, has_rain, has_snow)
-    }
-
-    fn falling(intensity: f32, names_snow: bool, has_rain: bool, has_snow: bool) -> Option<Precipitation> {
-        let snow = has_snow && (names_snow || !has_rain);
-        (snow || has_rain).then_some(Precipitation { snow, intensity })
+        let snow = section.contains("snow") && !section.contains("nosnow");
+        Some(Precipitation { snow, intensity: rain.intensity() })
     }
 }
 
@@ -154,13 +137,10 @@ pub type Step = (Vec<TyreParticles>, Vec<Event>);
 /// A stage's particles for a car.
 pub struct Particles {
     pub sim: Simulation,
-    tyres: Tyres,
     ground: Option<Arc<Ground>>,
     precipitation: Option<Precipitation>,
     /// The wind of the stage's `track_w.ini`.
     wind: Wind,
-    /// The game's rain or snow about the camera (`CEmitterRain`).
-    rain: Rain,
     exhaust: Option<(usize, Vec3)>,
     /// The car's exhaust and engine points, model space.
     points: [Option<Vec3>; 2],
@@ -168,9 +148,7 @@ pub struct Particles {
     damping: Damping,
     /// The game's own tyre payloads and events by step, for playback ([`sidecar`], [`Particles::set_recorded`]).
     recorded: HashMap<u32, Step>,
-    /// The texture of each sprite id: its `particles.dat` entry name.
-    pub sprites: Vec<String>,
-    /// The skid marks the wheels lay; `None` when the stage's skid table is missing.
+    /// The skid marks the wheels lay; `None` once our tyre marks replace them.
     pub marks: Option<SkidMarks>,
     /// Our tyre marks, in place of the skid marks ([`Particles::lay_tyre_marks`]).
     pub tyre_marks: Option<TyreMarks>,
@@ -190,18 +168,32 @@ pub struct Particles {
     track: TrackEmitters,
     /// The wheel spray's dust colour, which also tints the car's dirt ([`Drawn::load`] measures it).
     dust: [f32; 3],
-    /// Our wheel spray in place of the file's tyre handlers ([`Particles::use_wheel_spray`]).
-    wheel_spray: Option<WheelSpray>,
+    /// Our wheel spray ([`Particles::use_wheel_spray`]).
+    wheel_spray: WheelSpray,
     /// Each wheel's water at the last frame ([`wheel_spray::water`]), for the sound.
     water: [wheel_spray::Water; 4],
     /// Each wheel's share in bushes at the last frame ([`crate::verge::brush`]), for the sound.
     brush: [f32; 4],
 }
 
+/// What [`Particles::load`] builds the particles for: the stage (`track-54_E`) and its `selection`, the
+/// `TrackSettings.ini` section, the car (its `Cars.ini` folder, for the exhaust), the rain chosen, and whether to read
+/// the game's particle files (`retail`, the development A/B) instead of the built-in particles.
+#[derive(Clone, Copy)]
+pub struct Scene<'a> {
+    pub retail: bool,
+    pub stage: &'a str,
+    pub selection: Selection,
+    pub section: Option<&'a str>,
+    pub car: Option<&'a str>,
+    pub chosen: Option<crate::atmosphere::Rain>,
+}
+
 impl Particles {
     /// The particles of `stage` (`track-54_E`) for `selection`, the `TrackSettings.ini` section `section` and the car
     /// `car` (its `Cars.ini` folder, for the exhaust), on the stage's collision ground `ground` when it is built
-    /// ([`Stage::collision`](crate::stage::Stage::collision)). `None` when the stage's map has no particle file.
+    /// ([`Stage::collision`](crate::stage::Stage::collision)). The wheel spray starts in a neutral dust and no
+    /// puddles ([`Particles::use_wheel_spray`]).
     pub fn load(
         data: &Data,
         stage: &str,
@@ -210,56 +202,38 @@ impl Particles {
         car: Option<&str>,
         chosen: Option<crate::atmosphere::Rain>,
         ground: Option<Arc<Ground>>,
-    ) -> Result<Option<Particles>, String> {
+    ) -> Particles {
+        let mut sim = builtin::simulation();
         let maps = data.install().join("Maps");
-        let Some(path) = particle_file(data, &maps, stage)? else { return Ok(None) };
-        let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let file = pss::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut sim = Simulation::new(&file, 0x5eed_0001);
-        let tyres = Tyres::new(&file, &sim, 0x5eed_0002);
-        let car_effects = CarEffects::new(&mut sim);
-        let damping = Damping::new(&file, &sim);
-        // The skid table is the same file's (a BTB stage's too: looked up again from the stage, it was not found).
-        let marks = rbr_formats::skidmarks::parse(&String::from_utf8_lossy(&text))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let marks = Some(SkidMarks::new(marks));
         let ground = ground.or_else(|| load_ground(&maps, stage, selection).map(Arc::new));
-        let has = |name: &str| file.emitter(name).is_some();
-        let (has_rain, has_snow) = (has("g_rain_emitter"), has("g_snow_emitter"));
-        let precipitation = Precipitation::resolve(chosen, section, has_rain, has_snow);
-        let track_weather = sky_map(stage).map_or_else(TrackWeather::default, |map| TrackWeather::load(data, map));
-        let rain = precipitation
-            .map_or_else(Rain::default, |p| Rain::new(&file, &mut sim, p, track_weather.wind, 0x5eed_0004));
+        let precipitation = Precipitation::resolve(chosen, section);
+        let weather = TrackWeather::load(sky_map(stage).unwrap_or(rbr_btb::stage::SKY_MAP));
         let points = ["Point_exhaust1", "Point_engine"].map(|name| car.and_then(|car| car_point(data, car, name)));
-        let exhaust =
-            ["g_exhaust_emitter", "g_exhaust_arctic_emitter"].iter().find_map(|name| sim.find(name)).zip(points[0]);
-        let sprites = sprite_names(data)?;
+        let exhaust = sim.find("g_exhaust_emitter").zip(points[0]);
         let track = std::fs::read(stage_files::file_in(&maps, stage, "dls"))
             .ok()
-            .and_then(|bytes| rbr_formats::dls::parse(&bytes).ok().map(|dls| TrackEmitters::new(&dls, &sim)))
+            .and_then(|bytes| rbr_formats::dls::parse(&bytes).ok().map(|dls| TrackEmitters::new(&dls, &mut sim)))
             .unwrap_or_default();
+        let car_effects = CarEffects::new(&mut sim);
+        let damping = Damping::new(&sim);
         eprintln!(
-            "particles: {} ({} emitters, {} tyre handlers), ground {}, {:?}",
-            path.file_name().unwrap().to_string_lossy(),
+            "particles: {} emitters, {:?}, ground {}",
             sim.pools.len(),
-            file.handlers.len(),
+            precipitation,
             if ground.is_some() { "loaded" } else { "missing" },
-            precipitation
         );
-        Ok(Some(Particles {
+        let wheel_spray = WheelSpray::new(&mut sim, wheel_spray::NEUTRAL_DUST, false, false);
+        Particles {
             sim,
-            tyres,
             ground,
             precipitation,
-            wind: Wind::new(track_weather, 0x5eed_0003),
-            rain,
+            wind: Wind::new(weather, 0x5eed_0013),
             exhaust,
             points,
             car: car_effects,
             damping,
             recorded: HashMap::new(),
-            sprites,
-            marks,
+            marks: Some(SkidMarks::new(builtin::skidmarks())),
             tyre_marks: None,
             last: None,
             spray: Spray::default(),
@@ -270,14 +244,13 @@ impl Particles {
             smoke: VecDeque::new(),
             track,
             dust: wheel_spray::NEUTRAL_DUST,
-            wheel_spray: None,
+            wheel_spray,
             water: Default::default(),
             brush: [0.0; 4],
-        }))
+        }
     }
 
-    /// Each wheel's standing water and ground at the last frame ([`wheel_spray::water`]; without the wheel spray, no
-    /// puddles or film).
+    /// Each wheel's standing water and ground at the last frame ([`wheel_spray::water`]).
     pub fn wheel_water(&self) -> [wheel_spray::Water; 4] {
         self.water
     }
@@ -292,15 +265,15 @@ impl Particles {
         self.dust
     }
 
+    /// The wheel spray's dry-dust emission since the last call, drained, for the volumetric fog's dust trail
+    /// ([`WheelSpray::take_births`](wheel_spray::WheelSpray::take_births)).
+    pub(crate) fn take_dust_births(&mut self) -> Vec<crate::volumetrics::dust::DustBirth> {
+        self.wheel_spray.take_births()
+    }
+
     /// The weather's rain or snow.
     pub fn precipitation(&self) -> Option<Precipitation> {
         self.precipitation
-    }
-
-    /// Stops throwing the weather's particles, for a renderer that draws the rain and snow itself
-    /// (`Enhance::particles`); [`Particles::precipitation`] still names the weather.
-    pub fn drop_weather(&mut self) {
-        self.rain.clear(&mut self.sim);
     }
 
     /// The game's own tyre payloads and events of the drive by step, for playback ([`sidecar::events`]).
@@ -316,15 +289,10 @@ impl Particles {
         self.last = None;
     }
 
-    /// Throws our wheel spray in place of the file's tyre handlers (ours, the renderer's particles:
-    /// [`wheel_spray`]); `puddles` when the renderer draws them, `film` its wet tarmac.
+    /// Rebuilds the wheel spray in the measured dust ([`Particles::dust`]); `puddles` when the renderer draws them,
+    /// `film` its wet tarmac. Nothing was emitted yet.
     pub fn use_wheel_spray(&mut self, puddles: bool, film: bool) {
-        self.wheel_spray = Some(WheelSpray::new(&mut self.sim, self.dust, puddles, film));
-    }
-
-    /// Lights the stage's chimneys (ours, the renderer's particles: [`track`]).
-    pub fn light_chimneys(&mut self) {
-        self.track.light(&mut self.sim);
+        self.wheel_spray = WheelSpray::new(&mut self.sim, self.dust, puddles, film);
     }
 
     /// Queues the live process's tyre payloads and events, one step per frame it sent
@@ -339,28 +307,23 @@ impl Particles {
     /// Follows the drive to its current frame: each frame since the last followed is one game frame of emission and
     /// motion, of its payload periods' time (a late live answer stands for several, as the game's frame takes all the
     /// wall time since the last). A jump back or far ahead starts over [`WARM_UP`] frames before the current one. `eye`
-    /// is the camera and `forward` its view direction, stage space (the precipitation falls about it).
-    pub fn follow(&mut self, playback: &Playback, eye: Vec3, forward: Vec3) {
+    /// is the camera, stage space (the chimneys smoke within reach of it).
+    pub fn follow(&mut self, playback: &Playback, eye: Vec3) {
         let samples = playback.samples();
         let index = playback.index();
         let eye = Vec3::new(eye.x, eye.z, eye.y);
-        let forward = Vec3::new(forward.x, forward.z, forward.y);
         let first = match self.last {
             Some((last, step)) if last <= index && index - last <= WARM_UP && samples[last].step == step => last + 1,
             _ => {
                 self.sim.clear();
                 self.car.reset();
-                self.tyres.clear();
-                if let Some(spray) = &mut self.wheel_spray {
-                    spray.clear();
-                }
+                self.wheel_spray.clear();
                 if let Some(marks) = &mut self.marks {
                     marks.reset();
                 }
                 if let Some(marks) = &mut self.tyre_marks {
                     marks.reset();
                 }
-                self.rain.reset();
                 self.track.warm(&mut self.sim, eye, STEP * 10.0);
                 self.eye = eye;
                 let first = index.saturating_sub(WARM_UP);
@@ -382,7 +345,7 @@ impl Particles {
             self.throw_smoke(i);
             let dt = STEP * playback.periods(i) as f32;
             let model = playback.model_to_physics(&samples[i]);
-            let spray = self.frame(&samples[i], previous, step, model, eye_now, forward, dt);
+            let spray = self.frame(&samples[i], previous, step, model, eye_now, dt);
             self.spray.record(i, samples[i].step, spray);
         }
         self.eye = eye;
@@ -403,10 +366,9 @@ impl Particles {
         }
     }
 
-    /// One frame of `dt` seconds: the tyres, the car's events, the exhaust, the weather, then the motion. `step` is the
+    /// One frame of `dt` seconds: the tyres, the car's events, the exhaust, then the motion. `step` is the
     /// game's own payloads and events (live, or recorded), else they come from the poses. Gives the payloads' summed
     /// mass and what they throw at the windscreen ([`dirt::frame_spray`], with the splats over the bonnet). A frame of several periods has each wheel's last payload (the standalone's), which emits for all of them.
-    #[allow(clippy::too_many_arguments)]
     fn frame(
         &mut self,
         sample: &Sample,
@@ -414,7 +376,6 @@ impl Particles {
         step: Option<Step>,
         model: Mat4,
         eye: Vec3,
-        forward: Vec3,
         dt: f32,
     ) -> (f32, Thrown) {
         let car_velocity = Vec3::from(sample.car.velocity);
@@ -445,19 +406,8 @@ impl Particles {
         if let Some(marks) = &mut self.tyre_marks {
             marks.step(&payloads, from_game);
         }
-        let splats = match &mut self.wheel_spray {
-            Some(spray) => {
-                let splats = spray.feed(&mut self.sim, &payloads, &pose, dt, from_game);
-                self.water = spray.water();
-                splats
-            }
-            None => {
-                let wheels: Vec<Wheel> = payloads.iter().map(wheel_of_payload).collect();
-                self.tyres.feed(&mut self.sim, &wheels, car_velocity, pose.side, dt);
-                self.water = wheel_spray::water(&payloads, &pose, false, false);
-                0.0
-            }
-        };
+        let splats = self.wheel_spray.feed(&mut self.sim, &payloads, &pose, dt, from_game);
+        self.water = self.wheel_spray.water();
         if let (Some((pool, point)), 0) = (self.exhaust, exhausts) {
             let at = model.transform_point3(point);
             let throttle = sample.control[0].clamp(0.0, 1.0);
@@ -468,7 +418,6 @@ impl Particles {
         self.sim.wind = self.wind.step(dt);
         self.track.step(&mut self.sim, eye, dt);
         self.sim.step(dt);
-        self.rain.step(&mut self.sim, eye, forward, dt);
         let (mass, thrown) = dirt::frame_spray(payloads.iter().map(|p| (p.surface(), p.mass)));
         (mass, Thrown { bow: splats, ..thrown })
     }
@@ -567,7 +516,7 @@ impl Particles {
                     edges: [(at - across).to_array(), (at + across).to_array()],
                     velocity: velocity.to_array(),
                     rubber: if contact { slip } else { 0.0 },
-                    mass: if contact { tyres::table_lerp(&SLIP_KEYS, &SLIP_MASS, slip) } else { 0.0 },
+                    mass: if contact { table_lerp(&SLIP_KEYS, &SLIP_MASS, slip) } else { 0.0 },
                     surfaces: [surface, surface],
                     contact,
                     ..TyreParticles::default()
@@ -581,52 +530,35 @@ impl Particles {
     pub fn billboards(&self, view_projection: Mat4, layer: impl Fn(u32) -> Option<u32>) -> Vec<Billboard> {
         self.sim.billboards(facing(view_projection), layer)
     }
-
-    /// The water waves' triangles, with the wave texture's layer ([`gpu::Sprites::layer`]).
-    pub fn waves(&self, layer: impl Fn(u32) -> Option<u32>) -> Vec<wave::WaveVertex> {
-        layer(wave::SPRITE).map_or_else(Vec::new, |l| self.tyres.waves.vertices(l))
-    }
 }
 
 /// A stage's particles with their sprites, as the viewer draws them.
 pub struct Drawn {
     pub particles: Particles,
     pub sprites: gpu::Sprites,
-    /// `skidmarks.dds`, when the stage has skid marks.
-    skid_texture: Option<Vec<u8>>,
+    /// Our skid texture's texels ([`builtin::skid_texture`]).
+    skid_texture: Vec<u8>,
 }
 
 impl Drawn {
-    /// The particles of `stage` for `car` (on its [`Stage::collision`] when built), or `None` (reported on stderr) when
-    /// the stage has none or they do not load.
-    pub fn load(data: &Data, stage: &Stage, car: Option<&str>) -> Option<Drawn> {
+    /// The particles of `stage` for `car` (on its [`Stage::collision`] when built), in the stage's measured dust;
+    /// `puddles` when the renderer draws them (and the wet film on a wet stage).
+    pub fn load(data: &Data, stage: &Stage, car: Option<&str>, puddles: bool) -> Drawn {
         let section = stage.atmosphere.section.as_deref();
         let (chosen, ground) = (stage.atmosphere.rain, stage.collision.clone());
-        let loaded = Particles::load(data, &stage.name, stage.selection, section, car, chosen, ground);
-        let loaded = loaded.and_then(|particles| {
-            let Some(mut particles) = particles else { return Ok(None) };
-            // The dust by the kind of surface, which a weather without its own `.mat` entry takes from the dry one.
-            let maps = data.install().join("Maps");
-            let ground = crate::stage::marking(particles.ground.as_ref(), &maps, &stage.name, stage.selection);
-            if let Some(ground) = ground {
-                particles.dust = wheel_spray::dust::of_stage(stage, &ground);
-            }
-            let mut sprites = gpu::Sprites::decode(&sprite_files(data, &particles.sprites)?);
-            let splash = sprite_files(data, &["splashcolor.dds".to_owned()])?.pop().flatten();
-            let alpha = std::fs::read(data.install().join("Textures").join("splashalpha.tga")).ok();
-            if let (Some(colour), Some(alpha)) = (splash, alpha) {
-                sprites.add(wave::SPRITE, &colour, &alpha);
-            }
-            for (id, rgba) in wheel_spray::sprites::all() {
-                sprites.insert(id, rgba);
-            }
-            let skid_texture = particles.marks.as_ref().map(|_| rbr_formats::skidmarks::texture(data)).transpose()?;
-            Ok(Some(Drawn { particles, sprites, skid_texture }))
-        });
-        loaded.unwrap_or_else(|e| {
-            eprintln!("particles: {e}");
-            None
-        })
+        let mut particles = Particles::load(data, &stage.name, stage.selection, section, car, chosen, ground);
+        // The dust by the kind of surface, which a weather without its own `.mat` entry takes from the dry one.
+        let maps = data.install().join("Maps");
+        let ground = crate::stage::marking(particles.ground.as_ref(), &maps, &stage.name, stage.selection);
+        if let Some(ground) = ground {
+            particles.dust = wheel_spray::dust::of_stage(stage, &ground);
+        }
+        particles.use_wheel_spray(puddles, puddles && matches!(stage.selection.weather, crate::stage::Weather::Wet));
+        let mut sprites = gpu::Sprites::default();
+        for (id, rgba) in wheel_spray::sprites::all() {
+            sprites.insert(id, rgba);
+        }
+        Drawn { particles, sprites, skid_texture: builtin::skid_texture() }
     }
 
     /// Follows the drive to its current frame (with the live process's tyre payloads) and gives `renderer` the
@@ -643,12 +575,16 @@ impl Drawn {
         }
         let started = std::time::Instant::now();
         let from = self.particles.last.map_or(0, |(last, _)| last);
-        let forward = view_projection.row(3).truncate().normalize_or_zero();
-        self.particles.follow(playback, crate::camera::eye(view_projection), forward);
-        if let (Some(marks), Some(texture)) = (&self.particles.marks, &self.skid_texture) {
-            if let Ok(dds) = rbr_formats::dds::parse(texture) {
-                renderer.set_skid_marks(&dds, &marks.quads());
-            }
+        self.particles.follow(playback, crate::camera::eye(view_projection));
+        if let Some(marks) = &self.particles.marks {
+            let dds = rbr_formats::dds::Dds {
+                width: builtin::SKID_WIDTH,
+                height: builtin::SKID_HEIGHT,
+                format: rbr_formats::dds::Format::Rgba8,
+                mip_count: 1,
+                data: &self.skid_texture,
+            };
+            renderer.set_skid_marks(&dds, &marks.quads());
         }
         if let Some(marks) = &self.particles.tyre_marks {
             renderer.set_tyre_marks(&marks.quads());
@@ -675,8 +611,7 @@ impl Drawn {
     /// [`Drawn::draw`] followed the drive); their count.
     pub fn view(&self, renderer: &mut Renderer, view_projection: Mat4) -> usize {
         let billboards = self.particles.billboards(view_projection, |id| self.sprites.layer(id));
-        let waves = self.particles.waves(|id| self.sprites.layer(id));
-        renderer.set_particles(&self.sprites, &billboards, &waves);
+        renderer.set_particles(&self.sprites, &billboards);
         billboards.len()
     }
 }
@@ -690,76 +625,6 @@ pub fn facing(view_projection: Mat4) -> Facing {
         (row - forward * row.dot(forward)).normalize_or_zero()
     };
     Facing { eye: crate::camera::eye(view_projection), right: row(0), up: row(1) }
-}
-
-/// A live payload as the handlers take it.
-fn wheel_of_payload(p: &TyreParticles) -> Wheel {
-    Wheel {
-        wheel: p.wheel as usize,
-        at: Vec3::from(p.centre()),
-        edges: p.edges.map(Vec3::from),
-        velocity: Vec3::from(p.velocity),
-        mass: p.mass,
-        smoke: p.smoke,
-        splash: p.splash,
-        surface: p.surface(),
-        contact: p.contact,
-    }
-}
-
-/// The stage's particle file: `Tracks.ini` `[MapNN] Particles`, always the full file (ours, the highest quality: the
-/// game takes `_LOW` with `ParticleQuality = low`, and for every map from 0x48 but 0x4a, 0x4f and 0x50 at any quality;
-/// `CPC_TrackState`, `RBR_E09_TrackHead.cpp:436`). The name is matched without case.
-fn particle_file(data: &Data, maps: &Path, stage: &str) -> Result<Option<std::path::PathBuf>, String> {
-    // A stage folder's `Tracks<id>.ini` (RallySimFans): the full file (ours: the exe's map-number rule is retail's). A BTB
-    // stage's own choice ([`btb_particles`]), else its sky map's entry.
-    if let Some(folder) = stage_files::folder(stage) {
-        match rbr_btb::stage::source(folder) {
-            None => return Ok(rsf::open(folder)?.particle_file(data, false)),
-            Some(btb) => {
-                if let Some(path) = btb_particles(maps, &btb)? {
-                    return Ok(Some(path));
-                }
-            }
-        }
-    }
-    let Some(number) = sky_map(stage) else { return Ok(None) };
-    let text = std::fs::read(maps.join("Tracks.ini")).map_err(|e| format!("Tracks.ini: {e}"))?;
-    let sections = ini::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("Tracks.ini: {e}"))?;
-    let Some(value) = sections.iter().find(|s| s.name == format!("Map{number}")).and_then(|s| s.get("Particles"))
-    else {
-        return Ok(None);
-    };
-    in_maps(maps, value)
-}
-
-/// A BTB stage's particle file (ours; `notes/btb.md` "Particles"): its `track.ini` `particles=`, else on gravel the
-/// British one (`PS_British`) and on snow RallySimFans's `PS_BTBSnow`; `None` for the sky map's (41, Mont Blanc's), which throws
-/// tarmac's and grass's but nothing on gravel. RallySimFans's `PS_BTBTarmac` does not read: 112 material aliases
-/// declared, 116 listed.
-fn btb_particles(maps: &Path, btb: &Path) -> Result<Option<std::path::PathBuf>, String> {
-    let Ok(track) = rbr_btb::track::Track::open(btb) else { return Ok(None) };
-    let own = track.info.entries.iter().find(|(k, _)| k.eq_ignore_ascii_case("particles")).map(|(_, v)| v.as_str());
-    if let Some(path) = own.map(|own| in_maps(maps, own)).transpose()?.flatten() {
-        return Ok(Some(path));
-    }
-    match track.info.physics() {
-        Some(rbr_btb::track::Physics::Tarmac) => Ok(None),
-        Some(rbr_btb::track::Physics::Snow) => in_maps(maps, "PS_BTBSnow"),
-        _ => in_maps(maps, "PS_British"),
-    }
-}
-
-/// The `Maps` file a `Particles` value names (`"Maps\\ps_montblanc"`, quotes and folder dropped), `.ini` added,
-/// matched without case.
-fn in_maps(maps: &Path, value: &str) -> Result<Option<std::path::PathBuf>, String> {
-    let stem = value.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-    let wanted = format!("{stem}.ini");
-    let entries = std::fs::read_dir(maps).map_err(|e| format!("{}: {e}", maps.display()))?;
-    Ok(entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase() == wanted)))
 }
 
 /// The stage's ground for playback: its `.col` and `.mat` for the selection's wear and weather.
@@ -824,35 +689,6 @@ fn car_point(data: &Data, car: &str, name: &str) -> Option<Vec3> {
     })
 }
 
-/// `Misc/particletextures.ini` (in `Root/misc.rbz`) as `particles.dat` entry names, by sprite id.
-fn sprite_names(data: &Data) -> Result<Vec<String>, String> {
-    let path = data.resolve("Root/misc.rbz").ok_or("misc.rbz: not found")?;
-    let mut zip = rbz::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut text = String::new();
-    zip.by_name("Misc/particletextures.ini")
-        .map_err(|e| format!("particletextures.ini: {e}"))?
-        .read_to_string(&mut text)
-        .map_err(|e| format!("particletextures.ini: {e}"))?;
-    let names = pss::parse_textures(&text).map_err(|e| format!("particletextures.ini: {e}"))?;
-    Ok(names.iter().map(|n| pss::sprite_file(n)).collect())
-}
-
-/// The sprites of `names` from `Textures/particles.dat`: each name's DDS bytes, or `None` when missing.
-pub fn sprite_files(data: &Data, names: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
-    let path = data.install().join("Textures").join("particles.dat");
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let entries = dat::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(names
-        .iter()
-        .map(|name| {
-            let entry = entries
-                .iter()
-                .find(|e| !e.is_dir && e.path.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(name)))?;
-            dat::file_data(&bytes, entry).map(<[u8]>::to_vec)
-        })
-        .collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -861,24 +697,58 @@ mod tests {
     #[test]
     fn precipitation_by_preset() {
         let heavy_rain = Some(Precipitation { snow: false, intensity: 1.0 });
-        assert_eq!(Precipitation::of(Some("41O_M_heavyrain_heavycloud"), true, false), heavy_rain);
-        assert_eq!(Precipitation::of(Some("54E_hazy_clear"), true, false), None);
+        assert_eq!(Precipitation::of(Some("41O_M_heavyrain_heavycloud")), heavy_rain);
+        assert_eq!(Precipitation::of(Some("54E_hazy_clear")), None);
         assert_eq!(
-            Precipitation::of(Some("13O_E_lightsnow_heavycloud"), false, true),
+            Precipitation::of(Some("13O_E_lightsnow_heavycloud")),
             Some(Precipitation { snow: true, intensity: 0.5 })
         );
-        assert_eq!(Precipitation::of(Some("61_lightrain"), true, true).map(|p| p.snow), Some(false));
-        assert_eq!(Precipitation::of(Some("5O_N_norain_lightcloud"), true, false), None);
-        assert_eq!(Precipitation::of(Some("31O_heavyrain"), false, false), None, "no rain emitter (Australia)");
-        assert_eq!(Precipitation::of(None, true, true), None);
+        assert_eq!(Precipitation::of(Some("61_lightrain")).map(|p| p.snow), Some(false));
+        assert_eq!(Precipitation::of(Some("5O_N_norain_lightcloud")), None);
+        assert_eq!(Precipitation::of(None), None);
+    }
+
+    /// The particles load with no install at all: an empty folder as the game data.
+    #[test]
+    fn particles_load_with_no_install() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("rerbr-particles-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Cars").join("TESTCAR")).unwrap();
+        let mut ini = std::fs::File::create(dir.join("Cars").join("TESTCAR").join("testcar.ini")).unwrap();
+        writeln!(ini, "[Point_exhaust1]\nPos = 0.0 0.5 1.0\n[Point_engine]\nPos = 0.0 0.0 0.5").unwrap();
+        let data = Data::new(&dir, None);
+        // Heavy rain on a tarmac stage with the car: exhaust and skid marks.
+        let rain = Particles::load(
+            &data,
+            "track-41_M",
+            Selection::default(),
+            Some("41O_M_heavyrain_heavycloud"),
+            Some("TESTCAR"),
+            None,
+            None,
+        );
+        assert!(rain.marks.is_some(), "our skid table");
+        assert!(rain.exhaust.is_some(), "the car's Point_exhaust1");
+        assert_eq!(rain.precipitation(), Some(Precipitation { snow: false, intensity: 1.0 }));
+        // Snow without a car: no exhaust.
+        let snow = Particles::load(
+            &data,
+            "track-41_M",
+            Selection::default(),
+            Some("13O_E_lightsnow_heavycloud"),
+            None,
+            None,
+            None,
+        );
+        assert!(snow.exhaust.is_none(), "no car, no exhaust point");
+        assert_eq!(snow.precipitation(), Some(Precipitation { snow: true, intensity: 0.5 }));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn precipitation_by_the_road_s_wetness() {
         use crate::atmosphere::Rain;
-        let wet = |section| {
-            Precipitation::resolve(Some(Rain::of_weather(Some(section), Weather::Wet)), Some(section), true, true)
-        };
+        let wet = |section| Precipitation::resolve(Some(Rain::of_weather(Some(section), Weather::Wet)), Some(section));
         let rain = |intensity| Some(Precipitation { snow: false, intensity });
         assert_eq!(wet("41O_M_heavyrain_heavycloud"), rain(1.0));
         assert_eq!(wet("61_lightrain"), rain(0.5));
@@ -886,37 +756,8 @@ mod tests {
         assert_eq!(wet("13O_lightsnow").map(|p| p.snow), Some(true));
         assert_eq!(Rain::of_weather(Some("54E_heavyrain"), Weather::Damp), Rain::None);
         assert_eq!(Rain::of_weather(Some("54E_heavyrain"), Weather::Dry), Rain::None);
-        // `--precipitation` over the game's rule; without it the preset's.
-        assert_eq!(Precipitation::resolve(Some(Rain::None), Some("54E_heavyrain"), true, true), None);
-        assert_eq!(Precipitation::resolve(None, Some("54E_heavyrain"), true, true), rain(1.0));
-    }
-}
-
-#[cfg(test)]
-mod btb_tests {
-    use super::btb_particles;
-    use rbr_formats::pss;
-
-    /// Every BTB folder of `RBR_RSF` but tarmac's takes a particle file that reads, and on gravel one whose spray
-    /// handles its gravel (Mont Blanc's, map 41's, handles none: Kuohu threw no dust, 2026-11-03).
-    #[test]
-    fn btb_stages_throw_their_surfaces() {
-        let Some(root) = std::env::var_os("RBR_RSF").map(std::path::PathBuf::from) else {
-            eprintln!("skipping: RBR_RSF not set");
-            return;
-        };
-        let maps = root.join("Maps");
-        for track in rbr_btb::track::scan(&root).iter().flatten() {
-            let Some(path) = btb_particles(&maps, &track.folder).unwrap() else {
-                assert_eq!(track.info.physics(), Some(rbr_btb::track::Physics::Tarmac), "{}", track.name);
-                continue;
-            };
-            let file = pss::parse(&String::from_utf8_lossy(&std::fs::read(&path).unwrap())).unwrap();
-            if track.info.physics().is_none_or(|p| p == rbr_btb::track::Physics::Gravel) {
-                // Gravel_Coarse_Shallow_Dry, Kuohu's most.
-                let handled = file.handled_material(0x31);
-                assert!(file.handlers.iter().any(|h| h.material == handled), "{}: {}", track.name, path.display());
-            }
-        }
+        // `--precipitation` over the section's preset; without it the preset's.
+        assert_eq!(Precipitation::resolve(Some(Rain::None), Some("54E_heavyrain")), None);
+        assert_eq!(Precipitation::resolve(None, Some("54E_heavyrain")), rain(1.0));
     }
 }

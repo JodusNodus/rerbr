@@ -21,7 +21,7 @@ use crate::roadside::Roadside;
 
 /// The `Cars/Cars.ini` index of the car in folder `name` (`COROLLA`), or `None`.
 pub fn car_index(data: &Data, name: &str) -> Option<u32> {
-    let text = std::fs::read(data.resolve("Cars\\Cars.ini")?).ok()?;
+    let text = data.read("Cars\\Cars.ini")?;
     let entries = data.car_slots(cars::parse(&String::from_utf8_lossy(&text)).ok()?);
     let folder = format!("cars\\{}\\", name.to_ascii_lowercase());
     entries

@@ -735,7 +735,6 @@ pub(crate) mod tests {
             stage.weathers.iter().map(|w| w.section.as_str()).collect::<Vec<_>>(),
             ["8994M_crisp_clear", "8994M_hazy_clear"]
         );
-        assert!(stage.particle_file(&rbr_formats::data::Data::new(&dir, None), false).is_some_and(|p| p.is_file()));
         assert!(folder.join("TextureFilenameMap8994.ini").is_file());
         fs::remove_dir_all(&dir).unwrap();
     }

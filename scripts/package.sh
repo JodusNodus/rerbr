@@ -29,6 +29,7 @@ macos() {
     local macos=$app/Contents/MacOS resources=$app/Contents/Resources
     rm -rf "$app"
     mkdir -p "$macos" "$resources"
+    # The base layer is compiled into the binaries (`rbr_formats::embedded`); nothing to copy.
     for bin in "${bins[@]}"; do
         cp "$target/play/$bin" "$macos/"
         # Only the system's libraries.
@@ -114,7 +115,8 @@ linux() {
     build
     local appdir=$dist/ReRBR.AppDir
     rm -rf "$appdir"
-    mkdir -p "$appdir/usr/bin" "$appdir/usr/lib"
+    mkdir -p "$appdir/usr/bin" "$appdir/usr/lib" "$appdir/usr/share/rerbr"
+    # The base layer is compiled into the binaries (`rbr_formats::embedded`); nothing to copy.
     for bin in "${bins[@]}"; do
         cp "$target/play/$bin" "$appdir/usr/bin/"
     done
@@ -166,6 +168,7 @@ windows() {
     local folder=$dist/ReRBR zip=ReRBR-$version-windows-x86_64.zip
     rm -rf "$folder" "$dist/$zip"
     mkdir -p "$folder"
+    # The base layer is compiled into the binaries (`rbr_formats::embedded`); nothing to copy.
     for bin in "${bins[@]}"; do
         cp "$target/play/$bin.exe" "$folder/"
     done

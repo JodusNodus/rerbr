@@ -65,14 +65,21 @@ impl Btb {
 
     /// Writes the stage `number`'s files into `home/btb/<folder>/`; the stage name that loads them. `as_circuit`
     /// closes a stage that is not a circuit by its files into a ring, in a folder of its own beside the stage's.
-    pub fn prepare(&self, number: u32, maps: &Path, home: &Path, as_circuit: bool) -> Result<String, String> {
+    /// The sky stage's retail files come from the install's `Maps` folder (else the base's).
+    pub fn prepare(
+        &self,
+        number: u32,
+        data: &rbr_formats::data::Data,
+        home: &Path,
+        as_circuit: bool,
+    ) -> Result<String, String> {
         let mut track = track::Track::open(&self.folder)?;
         let mut folder = track.name.clone();
         if as_circuit && !track.info.circuit {
             track = track.into_auto_circuit();
             folder += " (circuit)";
         }
-        stage::prepare(&track, number, maps, &home.join("btb").join(folder))
+        stage::prepare(&track, number, data, &home.join("btb").join(folder))
     }
 }
 
@@ -143,12 +150,7 @@ impl Form {
     /// plays. Other stages pass unchanged. `None`, with the status, when the files cannot be built.
     pub fn btb_launch(&mut self, mut stage: Stage, mut extra: Vec<String>) -> Option<(Stage, Vec<String>)> {
         let Some(btb) = self.catalog.map(stage.map).and_then(Map::btb).cloned() else { return Some((stage, extra)) };
-        match btb.prepare(
-            stage.map,
-            &self.data.install().join("Maps"),
-            &self.here(),
-            self.page == crate::pages::Page::Circuit,
-        ) {
+        match btb.prepare(stage.map, &self.data, &self.here(), self.page == crate::pages::Page::Circuit) {
             Ok(name) => stage.name = name,
             Err(e) => {
                 self.status = format!("{}: {e}", btb.name);

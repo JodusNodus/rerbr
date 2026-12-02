@@ -174,9 +174,9 @@ impl Lens {
         coords::perspective(self.fov, aspect, self.near)
     }
 
-    /// The frame's views, each its world-to-clip and sky matrices: one for a single screen of `aspect`, else the left,
-    /// centre and right of `screens` ([`crate::triple`]), each `aspect` wide per high, at the lens's field of view
-    /// ([`Screens::screens`]: a triple rig's centre screen, a curved panel's whole width).
+    /// The frame's views, each its world-to-clip and sky matrices: one for a single screen of `aspect`, else a triple
+    /// rig's left, centre and right or a curved panel's one flat view ([`crate::triple`]), each `aspect` wide per high,
+    /// at the lens's field of view ([`Screens::screens`]: a triple rig's centre screen, a curved panel's whole width).
     pub fn views(&self, screens: Option<&Screens>, aspect: f32) -> Vec<(Mat4, Mat4)> {
         let Some(screens) = screens else {
             return vec![(self.view_projection(aspect), self.sky_view_projection(aspect))];
@@ -185,7 +185,7 @@ impl Lens {
             let (projection, forward) = (screen.projection(self.near), screen.forward(self.forward, self.up));
             (projection * look_to(self.eye, forward, self.up), projection * look_to(Vec3::ZERO, forward, self.up))
         };
-        screens.screens(self.fov, aspect).map(screen).to_vec()
+        screens.screens(self.fov, aspect).into_iter().map(screen).collect()
     }
 }
 

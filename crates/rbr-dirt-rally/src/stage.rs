@@ -3,7 +3,7 @@
 //! `rbr_ac_tracks`' AC conversion writes, through `rbr_btb_writer`: the mesh, texture and pacenote writers.
 use crate::surface;
 pub use rbr_btb_writer::assembly::Corners;
-use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, timing_keys, Builder, Course};
+use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, Builder, Course};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::corridor::{ground_near, Corridor};
 use rbr_btb_writer::ini;
@@ -398,8 +398,7 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let at: Vec<f64> =
         (0..line.points.len()).map(|i| if input.circuit { line.at[i] } else { i as f64 * 2.5 }).collect();
     write("driveline.ini", ini::driveline_ini(&line.points, &at, origin, input.circuit))?;
-    let splits: Vec<f64> = input.splits.iter().map(|s| if input.circuit { *s } else { s - from }).collect();
-    let mut notes = timing_keys(start, finish, line.length(), &splits, input.circuit);
+    // The corners graded from the line (a circuit has no pacenotes).
     let called = if input.circuit {
         Vec::new()
     } else if input.calls.is_empty() {
@@ -407,8 +406,8 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     } else {
         crate::pacenotes::notes(&input.calls, &line.points, &line.at, start, finish)
     };
-    notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
-    write("pacenotes.ini", ini::pacenotes_ini(&mut notes))?;
+    let splits = input.splits.iter().map(|s| if input.circuit { *s } else { s - from });
+    write("pacenotes.ini", ini::stage_notes(input.circuit, (start, finish, line.length()), splits, &called))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
     let provenance = serde_json::json!({
         "source": input.source, "route": input.route, "origin": origin, "physics": physics,

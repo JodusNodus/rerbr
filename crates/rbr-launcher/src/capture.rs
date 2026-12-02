@@ -9,16 +9,38 @@ use crate::pages::Page;
 use crate::stage_browser::Collection;
 use crate::{preview, Form};
 
-const SIZE: (u32, u32) = (1280, 760);
+const DEFAULT_SIZE: (u32, u32) = (1280, 760);
+
+/// `--screenshot-size WxH`: the captures' size in place of [`DEFAULT_SIZE`] (the whole-page captures keep their height).
+static SIZE_OVERRIDE: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+
+/// Sets the captures' size (`--screenshot-size`).
+pub fn set_size(size: (u32, u32)) {
+    _ = SIZE_OVERRIDE.set(size);
+}
+
+/// `--screenshot-only TEXT`: only the captures whose file name has TEXT in it are drawn.
+static ONLY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Sets the captures to draw (`--screenshot-only`).
+pub fn set_only(text: String) {
+    _ = ONLY.set(text);
+}
+
+fn size() -> (u32, u32) {
+    SIZE_OVERRIDE.get().copied().unwrap_or(DEFAULT_SIZE)
+}
 
 /// Draws the pages to `dir`, and with `rally_damage` (`--screenshot-damage`) the service park on that car.
 pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Result<(), String> {
     // The pages change the selection as they are drawn (the Championship page sets the team's car): the file is
     // kept (`read_only`).
     // The previews are made on their own threads: the Drive page waits for them.
-    let (map, car) = (form.catalog.maps[form.map].clone(), form.car().cloned());
-    if let Some(car) = &car {
-        form.previews.wait_for(&map, car, form.skins.choice(car), &form.game_root());
+    // With an empty catalog (no-install with no content yet) there is no map: the pages draw their empty states.
+    let map_opt = form.catalog.maps.get(form.map).cloned();
+    let car = form.car().cloned();
+    if let (Some(map), Some(car)) = (map_opt.as_ref(), car.as_ref()) {
+        form.previews.wait_for(map, car, form.skins.choice(car), &form.game_root());
     }
     let pages = [
         (Page::Drive, "drive"),
@@ -35,6 +57,10 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         (Page::Import, "import"),
     ];
     for (page, name) in pages {
+        // The rally school is retail-only: no School shot disc-less.
+        if form.no_install && page == Page::School {
+            continue;
+        }
         form.page = page;
         if page == Page::Circuit {
             form.wait_for_scan(&egui::Context::default());
@@ -55,8 +81,10 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
                 form.cars_page.browser.show(k);
             }
             draw(|ctx| form.ui(ctx))?;
-            if let Some(car) = form.cars_page.browser.highlighted().and_then(|k| form.catalog.cars.get(k)).cloned() {
-                form.previews.wait_for(&map, &car, form.skins.choice(&car), &form.game_root());
+            if let (Some(map), Some(car)) =
+                (map_opt.as_ref(), form.cars_page.browser.highlighted().and_then(|k| form.catalog.cars.get(k)).cloned())
+            {
+                form.previews.wait_for(map, &car, form.skins.choice(&car), &form.game_root());
             }
         }
         shot(&dir.join(format!("{name}.png")), |ctx| form.ui(ctx))?;
@@ -76,7 +104,9 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     for (name, adjust) in [("drive-weather-custom", false), ("drive-weather-adjust", true)] {
         form.page = Page::Drive;
         form.screenshot_custom_weather(adjust);
-        fresh_previews(form, &map, car.as_ref());
+        if let Some(map) = map_opt.as_ref() {
+            fresh_previews(form, map, car.as_ref());
+        }
         shot(&dir.join(format!("{name}.png")), |ctx| form.ui(ctx))?;
     }
     (form.clouds, form.precipitation, form.fog, form.wetness, form.options.weather, form.weather_row) = saved;
@@ -97,6 +127,11 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     }
     form.get_more = None;
     form.downloads = Default::default();
+    // The DiRT Rally picker, from a fixed listing, over Import.
+    form.page = Page::Import;
+    form.dirt.screenshot();
+    shot_sized(&dir.join("import-dirt-picker.png"), (1280, 1000), |ctx| form.ui(ctx))?;
+    form.dirt = Default::default();
     // Import with a last import, and the same result as a toast over Cars.
     {
         use crate::content::{Goto, Outcome};
@@ -118,14 +153,18 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     }
     // The Drive page with the car list open on the selection.
     form.page = Page::Drive;
-    fresh_previews(form, &map, car.as_ref());
+    if let Some(map) = map_opt.as_ref() {
+        fresh_previews(form, map, car.as_ref());
+    }
     if form.favourite_cars.is_empty() {
         let startable = form.catalog.cars.iter().filter(|c| c.unavailable().is_none());
         form.favourite_cars = startable.map(|c| c.name.clone()).step_by(9).take(3).collect();
     }
     let classes = ["cars", "favourites"];
     for (name, collection) in classes.into_iter().zip([CarCollection::All, CarCollection::Favourites]) {
-        fresh_previews(form, &map, car.as_ref());
+        if let Some(map) = map_opt.as_ref() {
+            fresh_previews(form, map, car.as_ref());
+        }
         form.car_browser.open = false;
         shot(&dir.join(format!("drive-{name}.png")), |ctx| form.screenshot_cars(ctx, collection.clone()))?;
     }
@@ -133,15 +172,23 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     // The Drive page with some stars, then the stage browser on them and on the country of the selection.
     if form.favourite_maps.is_empty() {
         let startable = (form.catalog.maps.iter()).filter(|m| form.catalog.availability(&form.season, m).is_ok());
-        form.favourite_maps = startable.map(|m| m.number).step_by(7).take(4).chain([map.number]).collect();
+        let mut numbers: Vec<u32> = startable.map(|m| m.number).step_by(7).take(4).collect();
+        if let Some(map) = map_opt.as_ref() {
+            numbers.push(map.number);
+        }
+        form.favourite_maps = numbers;
     }
-    fresh_previews(form, &map, car.as_ref());
+    if let Some(map) = map_opt.as_ref() {
+        fresh_previews(form, map, car.as_ref());
+    }
     shot(&dir.join("drive-stars.png"), |ctx| form.ui(ctx))?;
     let country = form.stage_browser.row(form.map).map(|r| r.country.clone());
     for (name, collection) in
         [("favourites", Collection::Favourites), ("country", Collection::Country(country.flatten()))]
     {
-        fresh_previews(form, &map, car.as_ref());
+        if let Some(map) = map_opt.as_ref() {
+            fresh_previews(form, map, car.as_ref());
+        }
         form.stage_browser.open = false;
         shot(&dir.join(format!("drive-stages-{name}.png")), |ctx| form.screenshot_stages(ctx, collection.clone()))?;
     }
@@ -182,24 +229,49 @@ fn fresh_previews(form: &mut Form, map: &crate::catalog::Map, car: Option<&crate
 
 /// Draws `ui` to the PNG `path`.
 pub fn shot(path: &Path, ui: impl FnMut(&egui::Context)) -> Result<(), String> {
-    shot_sized(path, SIZE, ui)
+    shot_sized(path, size(), ui)
 }
 
-/// [`shot`] at `size` (a page taller than [`SIZE`], whole).
+/// [`shot`] at `size` (a page taller than the capture's, whole), as wide as the capture.
 pub(crate) fn shot_sized(path: &Path, size: (u32, u32), ui: impl FnMut(&egui::Context)) -> Result<(), String> {
-    let rgba = draw_sized(size, ui)?;
+    if ONLY.get().is_some_and(|only| !path.to_string_lossy().contains(only.as_str())) {
+        return Ok(());
+    }
+    let size = (self::size().0, size.1);
+    let (rgba, overflows) = render(size, ui, &[])?;
     write_png_sized(path, size, &rgba)?;
+    // Content wider than its space (`responsive::check`): fix the page until none is reported at the sizes it
+    // should work at (`responsive::MIN_WINDOW` up).
+    for excess in overflows {
+        eprintln!("launcher: OVERFLOW {excess:.0} px in {}", path.display());
+    }
     eprintln!("launcher: wrote {}", path.display());
     Ok(())
 }
 
-/// Draws `ui` into an RGBA image of [`SIZE`]: a few passes, so the layout settles, and the last one drawn.
+/// Draws `ui` into an RGBA image of the capture's size: a few passes, so the layout settles, and the last one drawn.
 pub fn draw(ui: impl FnMut(&egui::Context)) -> Result<Vec<u8>, String> {
-    draw_sized(SIZE, ui)
+    draw_sized(size(), ui, &[])
+}
+
+/// [`draw`] with `clicks` as a move, a press and a release on their own first passes (test screenshots of open
+/// menus).
+#[cfg(test)]
+pub fn draw_clicking(ui: impl FnMut(&egui::Context), clicks: &[egui::Pos2]) -> Result<Vec<u8>, String> {
+    draw_sized(size(), ui, clicks)
 }
 
 /// [`draw`] at `size`.
-fn draw_sized((width, height): (u32, u32), mut ui: impl FnMut(&egui::Context)) -> Result<Vec<u8>, String> {
+fn draw_sized(size: (u32, u32), ui: impl FnMut(&egui::Context), clicks: &[egui::Pos2]) -> Result<Vec<u8>, String> {
+    render(size, ui, clicks).map(|(rgba, _)| rgba)
+}
+
+/// [`draw_sized`] and the overflows of its last pass (`responsive::take_overflows`).
+fn render(
+    (width, height): (u32, u32),
+    mut ui: impl FnMut(&egui::Context),
+    clicks: &[egui::Pos2],
+) -> Result<(Vec<u8>, Vec<f32>), String> {
     let instance = rbr_render::renderer::instance();
     let adapter = block_on(instance.request_adapter(&Default::default())).map_err(|e| e.to_string())?;
     let (device, queue) =
@@ -219,11 +291,28 @@ fn draw_sized((width, height): (u32, u32), mut ui: impl FnMut(&egui::Context)) -
     let context = egui::Context::default();
     let mut renderer = egui_wgpu::Renderer::new(&device, format, Default::default());
     let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [width, height], pixels_per_point: 1.0 };
-    // Time moves a second a pass, so fades (a modal's) are done in the last.
-    let input = |pass: f64| egui::RawInput {
-        time: Some(pass),
-        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32))),
-        ..Default::default()
+    // Time moves a second a pass, so fades (a modal's) are done in the last. A click is a move, a press and a
+    // release on their own passes without a clock: with the clock running the menu under test stays shut.
+    let input = |pass: f64| {
+        let mut input = egui::RawInput {
+            time: if clicks.is_empty() || pass >= 3.0 { Some(pass) } else { None },
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32))),
+            ..Default::default()
+        };
+        if !clicks.is_empty() && pass < 3.0 {
+            for at in clicks {
+                input.events.push(egui::Event::PointerMoved(*at));
+                if pass > 0.0 {
+                    input.events.push(egui::Event::PointerButton {
+                        pos: *at,
+                        button: egui::PointerButton::Primary,
+                        pressed: pass == 1.0,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+            }
+        }
+        input
     };
     let mut output = context.run_pass(input(0.0), &mut ui);
     for pass in 1..=4 {
@@ -235,6 +324,7 @@ fn draw_sized((width, height): (u32, u32), mut ui: impl FnMut(&egui::Context)) -
         // Applied (egui checks that none are dropped unapplied).
         output.textures_delta.clear();
         if pass < 4 {
+            crate::responsive::take_overflows(&context);
             output = context.run_pass(input(f64::from(pass)), &mut ui);
         }
     }
@@ -275,13 +365,16 @@ fn draw_sized((width, height): (u32, u32), mut ui: impl FnMut(&egui::Context)) -
     readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
     let mapped = readback.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
-    Ok(mapped.chunks(row as usize).flat_map(|r| &r[..4 * width as usize]).copied().collect())
+    let rgba = mapped.chunks(row as usize).flat_map(|r| &r[..4 * width as usize]).copied().collect();
+    let mut overflows = crate::responsive::take_overflows(&context);
+    overflows.extend(crate::responsive::scan(&context));
+    Ok((rgba, overflows))
 }
 
 /// Writes `rgba` (the capture's size) to `path`, making its folder first.
 #[cfg(test)]
 pub fn write_png(path: &Path, rgba: &[u8]) -> Result<(), String> {
-    write_png_sized(path, SIZE, rgba)
+    write_png_sized(path, size(), rgba)
 }
 
 fn write_png_sized(path: &Path, (width, height): (u32, u32), rgba: &[u8]) -> Result<(), String> {
@@ -297,7 +390,7 @@ mod tests {
     fn a_capture_makes_its_folder() {
         let root = crate::test_dir("capture-folder");
         let path = root.join("new").join("page.png");
-        write_png(&path, &vec![0; (4 * SIZE.0 * SIZE.1) as usize]).unwrap();
+        write_png(&path, &vec![0; (4 * size().0 * size().1) as usize]).unwrap();
         assert!(path.is_file());
         std::fs::remove_dir_all(&root).unwrap();
     }

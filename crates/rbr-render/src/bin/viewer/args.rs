@@ -103,6 +103,9 @@ pub struct Args {
     pub volumes: rbr_sound::mixer::Volumes,
     /// `--no-codriver`: the pace notes off.
     pub codriver: bool,
+    /// `--default-bank`: a pack car with an FMOD bank plays the generated default bank instead (a pack car
+    /// without one always does), for A/B renders.
+    pub default_bank: bool,
     /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
     pub codriver_mod: Option<CodriverMod>,
     /// `--crack`: damage events (code, functor index) that crack the windows.
@@ -145,8 +148,11 @@ pub struct Args {
     pub fullscreen: bool,
     /// `--triple DIAGONAL,BEZEL,DISTANCE[,ANGLE]`: triple screens (`rbr_render::triple`), the window split in three (a
     /// spanned display) unless `--triple-monitors` names a window's monitor each: left, centre and right.
-    /// `--curved DIAGONAL,RADIUS,DISTANCE`: a curved panel, the window split in three segments.
+    /// `--curved DIAGONAL,RADIUS,DISTANCE`: a curved panel, drawn as one flat view warped onto its curve.
+    /// `--screen-aspect W:H`: the physical aspect of one screen (the curved panel's whole image, or each triple
+    /// screen), used wherever the screens' geometry needs it instead of the pixels' aspect.
     pub screens: Option<Screens>,
+    pub screen_aspect: Option<f32>,
     pub triple_monitors: Option<[String; 3]>,
     /// `--hdr`: the window shows the highlights past the display's SDR white where it can (`present::surface_colour`).
     pub hdr: bool,
@@ -175,6 +181,8 @@ pub struct Args {
     pub quit_after: Option<(f32, QuitFrom)>,
     /// `--no-fences` clears it.
     pub fences: bool,
+    /// `--retail-fences`: read the fence textures from fence.dat (development A/B), not ours.
+    pub retail_fences: bool,
     /// The working dials of a community car with RBRHUD gauges (`rbr_render::dials`); `--no-dials` clears it. `--gauge-mode N`:
     /// the gauge mode they start in (1 on; the gauge mode key cycles it).
     pub dials: bool,
@@ -190,6 +198,8 @@ pub struct Args {
     /// `--pause-menu MOVES`: the screenshot shows the pause menu, opened and then moved through `MOVES` (`u` up, `d`
     /// down, `l` left, `r` right, `e` select, `b` back; `-` none).
     pub pause_menu: Option<Vec<Nav>>,
+    /// `--retail-pace-icons`: the install's pace sprites in place of our vector icons (development A/B).
+    pub retail_pace_icons: bool,
     /// `--no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide` and `--hud-show`.
     pub hud: HudOptions,
     /// `--ghost`, `--save-ghost`, `--best-ghost` and `--ghost-weather`.
@@ -290,21 +300,33 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   serve:      --serve SOCKET [--headless] [--watch]  (JSON-line commands on a Unix socket: goto, camera, shot, reload, load, state, quit)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
-              --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)
+              --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
               --title TEXT  --pause-menu MOVES  --debug-view MODE
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky SECTION  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
-  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --no-hud  --mph  --fps
+  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
-              --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
+              --retail-pace-icons  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
   events:     --birdstrike  --rescue-at STEP  --seed N
   runs:       --screenshot PNG  --video FILE[.webp]  --video-fps N  --video-span FROM,TO  --frames N  --profile  --perf-log DIR  --sequence N  --sequence-step N  --time S  --quit-after S|go+S|end+S
   -V, --version  print the version
   -h, --help  print this text";
+
+/// Parses `--screen-aspect`'s `W:H` or decimal: the physical aspect of one screen, above 0.
+pub fn parse_aspect(text: &str) -> Option<f32> {
+    let aspect = match text.split_once(':') {
+        Some((w, h)) => {
+            let (w, h) = (w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?);
+            w / h
+        }
+        None => text.trim().parse::<f32>().ok()?,
+    };
+    aspect.is_finite().then_some(aspect).filter(|a| *a > 0.0)
+}
 
 pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut stage = None;
@@ -339,6 +361,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut triple = None;
     let mut triple_monitors = None;
     let mut curved = None;
+    let mut screen_aspect = None;
     let mut cameras = None;
     let mut selection = Selection::default();
     let mut view = None;
@@ -365,6 +388,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let (mut ghost, mut save_ghost, mut best_ghost, mut ghost_weather) = (None, None, None, Default::default());
     let (mut save_replay, mut replay) = (None, None);
     let (mut sound, mut volume, mut codriver) = (true, 1.0, true);
+    let mut default_bank = false;
     let mut volumes = rbr_sound::mixer::Volumes::default();
     let (mut codriver_mod, mut codriver_voice, mut pacenotes) = (None, None, None);
     let mut codriver_style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
@@ -380,6 +404,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut seed = 0;
     let mut quit_after = None;
     let mut fences = true;
+    let mut retail_fences = false;
     let mut dials = true;
     let mut gauge_mode = 1;
     let mut hide_wheel = false;
@@ -390,6 +415,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut hdr = false;
     let mut title = None;
     let mut pause_menu = None;
+    let mut retail_pace_icons = false;
     let mut hud =
         HudOptions { show: true, mph: false, fps: false, stack: 0, parts: Parts::default(), layout: Layout::default() };
     let mut at_drive = None;
@@ -407,6 +433,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--no-particles" => particles = false,
             "--no-fences" => fences = false,
+            "--retail-fences" => retail_fences = true,
             "--no-dials" => dials = false,
             "--hide-wheel" => hide_wheel = true,
             "--no-roadside" => roadside = false,
@@ -427,6 +454,13 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 curved = Some(Curved::parse(&value).ok_or_else(|| {
                     format!("--curved {value}: needs inches, mm and cm above 0, the diagonal under half the circle")
                 })?);
+            }
+            "--screen-aspect" => {
+                let value = args.next().ok_or("--screen-aspect needs W:H or a decimal")?;
+                screen_aspect = Some(
+                    parse_aspect(&value)
+                        .ok_or_else(|| format!("--screen-aspect {value}: needs W:H or a decimal above 0"))?,
+                );
             }
             "--triple-monitors" => {
                 let value = args.next().ok_or("--triple-monitors needs LEFT,CENTRE,RIGHT")?;
@@ -704,11 +738,13 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--volumes" => volumes = rbr_sound::mixer::Volumes::parse(&args.next().ok_or("--volumes needs E,C,F,T")?)?,
             "--no-codriver" => codriver = false,
+            "--default-bank" => default_bank = true,
             "--codriver-mod" => codriver_mod = Some(PathBuf::from(args.next().ok_or("--codriver-mod needs a folder")?)),
             "--codriver-voice" => codriver_voice = Some(args.next().ok_or("--codriver-voice needs a name")?),
             "--codriver-style" => codriver_style = args.next().ok_or("--codriver-style needs a file")?,
             "--codriver-ranges" => codriver_ranges = args.next().ok_or("--codriver-ranges needs a file")?,
             "--pacenotes" => pacenotes = Some(PathBuf::from(args.next().ok_or("--pacenotes needs a file")?)),
+            "--retail-pace-icons" => retail_pace_icons = true,
             "--no-hud" => hud.show = false,
             "--mph" => hud.mph = true,
             "--fps" => hud.fps = true,
@@ -938,6 +974,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         pacing,
         fullscreen,
         screens,
+        screen_aspect,
         triple_monitors,
         hdr,
         title,
@@ -946,6 +983,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         volume,
         volumes,
         codriver,
+        default_bank,
         codriver_mod: codriver_mod.map(|plugin| CodriverMod {
             plugin,
             voice: codriver_voice,
@@ -964,6 +1002,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         seed,
         quit_after,
         fences,
+        retail_fences,
         dials,
         gauge_mode,
         hide_wheel,
@@ -971,6 +1010,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         wipers,
         look_back,
         pause_menu,
+        retail_pace_icons,
         hud,
         ghost,
         save_ghost,
@@ -1028,6 +1068,18 @@ mod tests {
             }
         }
         assert!(parse("--debug-view").is_err());
+    }
+
+    #[test]
+    fn forcing_the_default_bank_is_opt_in() {
+        assert!(!parse("track-54_E").unwrap().default_bank);
+        assert!(parse("track-54_E --default-bank").unwrap().default_bank);
+    }
+
+    #[test]
+    fn retail_pace_icons_are_an_opt_in_development_choice() {
+        assert!(!parse("track-54_E").unwrap().retail_pace_icons);
+        assert!(parse("track-54_E --retail-pace-icons").unwrap().retail_pace_icons);
     }
 
     #[test]
@@ -1170,6 +1222,29 @@ mod tests {
         let args = parse("--present immediate --max-fps 144").unwrap();
         assert_eq!((args.present, args.max_fps), (Present::Immediate, Some(144.0)));
         for bad in ["--present vsync", "--present", "--max-fps 5", "--max-fps NaN", "--max-fps"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn screen_aspect_takes_width_over_height_or_a_decimal() {
+        assert_eq!(parse("track-10_O").unwrap().screen_aspect, None);
+        assert_eq!(parse("--screen-aspect 32:9").unwrap().screen_aspect, Some(32.0 / 9.0));
+        assert_eq!(parse("--screen-aspect 16:9").unwrap().screen_aspect, Some(16.0 / 9.0));
+        assert_eq!(parse("--screen-aspect 2.389").unwrap().screen_aspect, Some(2.389));
+        assert_eq!(parse("--screen-aspect 1").unwrap().screen_aspect, Some(1.0));
+        for bad in [
+            "--screen-aspect 16:9:4",
+            "--screen-aspect 16:0",
+            "--screen-aspect 0:9",
+            "--screen-aspect -16:9",
+            "--screen-aspect wide",
+            "--screen-aspect 0",
+            "--screen-aspect -1",
+            "--screen-aspect NaN",
+            "--screen-aspect inf",
+            "--screen-aspect",
+        ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

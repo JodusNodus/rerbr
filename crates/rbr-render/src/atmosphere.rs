@@ -14,8 +14,7 @@
 
 use glam::Vec3;
 use rbr_formats::ini::{self, Section};
-use rbr_formats::{rsf, stage_files};
-use std::path::Path;
+use rbr_formats::{embedded, rsf, stage_files};
 
 use crate::stage::Weather;
 
@@ -231,7 +230,7 @@ impl Rain {
         Some((if preset.starts_with("heavy") { Rain::Heavy } else { Rain::Light }, preset.ends_with("snow")))
     }
 
-    /// Our rain or snow for the road's `weather` (ours, `--enhance particles` without `--precipitation`): the wet
+    /// Our rain or snow for the road's `weather` (ours, without `--precipitation`): the wet
     /// weather's by the section's preset, moderate where it names none; none on a damp road (a drying one) or a dry one.
     pub fn of_weather(section: Option<&str>, weather: Weather) -> Rain {
         match weather {
@@ -259,7 +258,7 @@ impl Clouds {
 const CLEAR_ZENITH: Vec3 = Vec3::new(0.30, 0.46, 0.74);
 
 /// The night sky overhead under a clear sky (`NIGHT_ZENITH` in `night.wgsl`).
-const NIGHT_ZENITH: Vec3 = Vec3::new(0.015, 0.025, 0.06);
+pub(crate) const NIGHT_ZENITH: Vec3 = Vec3::new(0.015, 0.025, 0.06);
 /// The moon's light on the stage under a clear sky, as a share of the day's on open ground: a moonlit night as the eye
 /// adapted to it sees it, the land and the tree lines readable in blue-grey ([`Atmosphere::moonlight`]).
 const MOONLIGHT: Vec3 = Vec3::new(0.275, 0.325, 0.475);
@@ -325,18 +324,18 @@ impl Default for Atmosphere {
 }
 
 impl Atmosphere {
-    /// The section for stage `name` (for example `track-54_E`) and `weather` (`dry`, `damp` or `wet`) in
-    /// `maps/TrackSettings.ini`, or the defaults when the file or a matching section is missing. A stage in a folder of
+    /// The section for stage `name` (for example `track-54_E`) and `weather` (`dry`, `damp` or `wet`) in the
+    /// embedded `Maps/TrackSettings.ini` (complete; never read from disc, identical across installs), or the
+    /// defaults when neither it nor the stage's own file has a matching section. A stage in a folder of
     /// its own (`rbr_formats::stage_files`) looks in its `TrackSettings<id>.ini` first (RallySimFans).
     /// The section `sky` names (the weather row's, `stage::Sky`) when the file has it, else one picked by `weather`.
-    pub fn load(maps: &Path, name: &str, weather: &str, sky: Option<&str>) -> Atmosphere {
+    pub fn load(name: &str, weather: &str, sky: Option<&str>) -> Atmosphere {
         let own = stage_files::folder(name)
             .zip(stage_files::parts(name))
             .and_then(|(folder, (id, _))| rsf::settings_text(folder, id));
-        let retail =
-            || std::fs::read(maps.join("TrackSettings.ini")).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+        let embedded = || embedded::file("Maps\\TrackSettings.ini").map(|b| String::from_utf8_lossy(b).into_owned());
         let track = stage_files::name(name);
-        [own, retail()]
+        [own, embedded()]
             .into_iter()
             .flatten()
             .filter_map(|text| ini::parse(&text).ok())
@@ -758,5 +757,26 @@ mod tests {
             counts[1],
             counts[2]
         );
+    }
+
+    /// The embedded sky (`RBR_DATA`): complete and equal to the retail file, and the BTB sky stage reads its
+    /// sections from it.
+    #[test]
+    fn embedded_sky_matches_retail() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let retail_text =
+            String::from_utf8_lossy(&data.read("Maps\\TrackSettings.ini").expect("retail sky")).into_owned();
+        let embedded_text =
+            String::from_utf8_lossy(rbr_formats::embedded::file("Maps\\TrackSettings.ini").expect("embedded"))
+                .into_owned();
+        let (retail, embedded) = (ini::parse(&retail_text).unwrap(), ini::parse(&embedded_text).unwrap());
+        assert_eq!(embedded, retail);
+        // The skies the BTB sky stage reads come from the embedded sections.
+        for weather in ["dry", "damp", "wet"] {
+            for sky in [None, Some("41M_crisp_clear"), Some("41O_M_heavyrain_heavycloud")] {
+                let atmosphere = Atmosphere::load(rbr_btb::stage::SKY_STAGE, weather, sky);
+                assert!(atmosphere.section.is_some(), "{weather} {sky:?}");
+            }
+        }
     }
 }

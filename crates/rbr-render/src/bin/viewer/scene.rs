@@ -266,15 +266,14 @@ fn load_scene<'scope, 'env>(
             rbr_btb::phases::mark("viewer: stage load + mark surfaces");
             stage.atmosphere.fog = args.fog;
             stage.atmosphere.clouds = args.clouds;
-            // The rain or snow, decided once: `--precipitation`, else with `--enhance particles` ours by the road's
-            // wetness (`Rain::of_weather`), else the game's by the section's preset (`Precipitation::of`). The sky, the
-            // particles, the glass and the sound all take it ([`Scene::precipitation`]). Ours falls from an overcast
-            // sky, whatever the section's (its sun stayed out over it), unless `--clouds` says otherwise.
+            // The rain or snow, decided once: `--precipitation`, else ours by the road's wetness (`Rain::of_weather`).
+            // The sky, the particles, the glass and the sound all take it ([`Scene::precipitation`]). Ours falls from
+            // an overcast sky, whatever the section's (its sun stayed out over it), unless `--clouds` says otherwise.
             stage.atmosphere.rain = args.precipitation.or_else(|| {
                 let section = stage.atmosphere.section.as_deref();
-                args.enhance.particles.then(|| Rain::of_weather(section, stage.selection.weather))
+                Some(Rain::of_weather(section, stage.selection.weather))
             });
-            if args.enhance.particles && stage.atmosphere.rain.is_some_and(|rain| rain != Rain::None) {
+            if stage.atmosphere.rain.is_some_and(|rain| rain != Rain::None) {
                 stage.atmosphere.clouds = args.clouds.or(Some(rbr_render::atmosphere::Clouds::Heavy));
             }
             // The sun's shadows take the light maps' place (`sun_shadow.w` in `shader.wgsl`): not loaded.
@@ -303,7 +302,7 @@ fn load_scene<'scope, 'env>(
             progress(Step::Characters);
             let mut characters = load_characters(data, name, &mut stage, args);
             // Before the car: the playback keeps the car's mesh indices.
-            let fences = if args.fences { fences::load(data, &mut stage) } else { None };
+            let fences = if args.fences { fences::load(data, &mut stage, args.retail_fences) } else { None };
             let (mut playback, mut live, mut mounts, mut crew, mut car_bounds, mut ghost, mut dials) =
                 (None, None, None, None, None, None, None);
             let mut needles = None;
@@ -454,7 +453,9 @@ fn load_scene<'scope, 'env>(
             }
             progress(Step::Particles);
             let mut particles = match (&playback, car_name) {
-                (Some(_), Some(car)) if args.particles => particles::Drawn::load(data, &stage, Some(car)),
+                (Some(_), Some(car)) if args.particles => {
+                    Some(particles::Drawn::load(data, &stage, Some(car), args.enhance.wet))
+                }
                 _ => None,
             };
             if let (Some(drawn), true) = (&mut particles, args.enhance.marks) {
@@ -471,20 +472,7 @@ fn load_scene<'scope, 'env>(
                 }
             }
             let section = stage.atmosphere.section.as_deref();
-            // The particles took it at load, so the file's emitters decide snow or rain.
-            let precipitation = particles.as_ref().map_or_else(
-                || particles::Precipitation::resolve(stage.atmosphere.rain, section, true, true),
-                |p| p.particles.precipitation(),
-            );
-            // The renderer draws the rain and snow itself under `--enhance particles`.
-            if let (Some(drawn), true) = (&mut particles, args.enhance.particles) {
-                drawn.particles.drop_weather();
-                drawn.particles.light_chimneys();
-                drawn.particles.use_wheel_spray(
-                    args.enhance.wet,
-                    args.enhance.wet && matches!(stage.selection.weather, rbr_render::stage::Weather::Wet),
-                );
-            }
+            let precipitation = particles::Precipitation::resolve(stage.atmosphere.rain, section);
             let glass = match (&mut playback, car_name) {
                 (Some(playback), Some(car)) => {
                     let dust = particles.as_ref().map_or(particles::wheel_spray::NEUTRAL_DUST, |p| p.particles.dust());
@@ -901,9 +889,6 @@ fn report_car(report: &CarReport) {
     }
     for (name, reason) in &report.skipped {
         eprintln!("skipped {name}: {reason}");
-    }
-    for (class, files) in &report.shader_files {
-        eprintln!("shader {class}: {} {}", files.vertex.display(), files.pixel.display());
     }
     for request in &report.missing_textures {
         eprintln!("missing texture: {request}");

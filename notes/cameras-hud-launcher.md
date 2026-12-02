@@ -98,6 +98,14 @@ hooks in `window/edit.rs`, `Overlay::set_events` for the panel's pointer.
 Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `hud::stock`, parts in `hud::mod`
 (`viewer --hud-hide`, `--hud-show`); split references in `hud::splits`. A recorded drive shows only speed, gear, rpm and controls.
 
+- Pace symbols (ours; `hud::stock::pace_vector`, for everyone since 2026-12-02, approved by eye): vector icons drawn
+  in code for all six corner grades and the eight other kinds (text calls keep their words). Corners are long
+  box-height arrows (straight run, circular bend of 10/28/48/70/95/180 degrees for 6 to H, a small number badge at the
+  foot); a smooth-S twisty, narrows with a direction arrow, a hump crest (bump and jump share it), three ford waves, a
+  caution triangle, double-chevron flat, an arch bridge and a dashed straight. Same box/tint/alpha and left mirroring
+  as the sprites, a dark outline under each stroke. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are read only
+  by `viewer --retail-pace-icons` (development A/B). Contact sheet: `cargo run -p rbr-render --example pace_sheet`
+  (`--sprites`, `--scale N`, `--out FILE`); retail/pass 2/pass 3 in `/tmp/pace-icons/sheet-compare3.png`.
 - The game's 3D notes (`AID_MARKER`) are not drawn (dropped 2026-10-27).
 - The minidash and digidash art is not drawn (not in code).
 - Telemetry parts (ours, 2026-11-12; `hud::telemetry`, drawn by `hud::stock::telemetry`), off unless shown: `viewer
@@ -251,11 +259,24 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   user 2026-11-18; `gvrc.rs`) or the sites' rows,
   each pointing to Import. A car download is polled in `Form::content_notice` (drawn every frame), not by the modal:
   closing the modal leaves a progress line above the page bottom and a toast with the result. Import (`import_page`:
-  drop zone with Choose files… / Choose folder…, Last import with an Open link per outcome, Clear)
-  takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
+  drop zone with Choose files… / Choose folder… and a line each for what it takes and the containers, Last import with an
+  Open link per outcome, Clear, "What you can add" (`content::SUPPORTED`, `ARCHIVES`, `REFUSED`: a row for each kind in
+  `KINDS`, so a new kind adds one), and the DiRT Rally card (`dirt_page.rs`, also the top row of Get more stages:
+  `notes/dirt-rally.md` "Launcher import")) takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
   Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's disc setup.
   Geist and Geist Mono are bundled (`assets/fonts`, OFL), egui's fonts stay as fallbacks for
   ★ ⚠ ▼ ↵. Default window 1280×760.
+- Window sizes (`responsive.rs`, 2026-12-02): the window's smallest size is 1024×640 (`MIN_WINDOW`, default 1280×760);
+  the pages are made for that up to 2560×1440, nothing smaller or ultra-wide. Columns follow the width: `flow` puts as
+  many scrolling columns of at least `COLUMN` (300) as fit, the groups in order (Rally and Circuit: 3 at 1280, 2 at
+  1024), and goes last in a body; `stacks` is the two-pane version for pages with content below (Controls, Graphics:
+  side by side from 1280, stacked at 1024). Pages with panes of their own (Cars and Stages browsers, Times,
+  Championship, Car setup) narrow or stack them below ~900 to 1000 points; the browsers' inspector is 380 from a 1000
+  wide body and 0.36 of it below. `rerbr --screenshot DIR --screenshot-size WxH [--screenshot-only TEXT]` draws the
+  pages at a size and prints `OVERFLOW N px in FILE` for content past the window edge, cut at a side or wider than its
+  column; the Championship's sideways-scrolling itinerary strip is reported by design. No overflow line at 1024×640,
+  1280×720, 1366×768 and 1920×1080 outside it (checked), then look at the pictures: the check does not see neighbours
+  overlapping.
 - Rally, Circuit, School (redesign, `drive_page.rs`, `circuit_page.rs`, `school_page.rs`): page header, a pinned footer
   (`Form::launch_footer`: summary, blocker with its fix, experimental note with Change to Settings, Stop while driving,
   Start with the Enter hint), and columns that scroll on their own (`split_columns`, whole points wide, `column`).
@@ -336,12 +357,17 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   and car names across rescans; Favourites shortcuts still open that collection explicitly (2026-11-01).
 - Library layout (redesign, 2026-11-18; `browser.rs`): Cars, Stages and Replays are one pattern: `kit::page_header` (count subtitle;
   Random, Get more…), one filter bar (search, the scope segments All / Favourites / Recent / Circuits /
-  Cannot start (no "Added by you": user, 2026-11-18; an older save's `added` opens on All), shown only when they have rows, then class, drive, sort for cars and surface, country, length, sort for
-  stages; they wrap to a second row under ~1060 px), the list (header row, 33 px rows, a hint bar of the keys that work)
+  Cannot start (no "Added by you": user, 2026-11-18; an older save's `added` opens on All), shown only when they have rows, then class, drive, source, sort for cars and surface, country, length,
+  source, sort for stages; they wrap to a second row under ~1100 px), the list (header row, 33 px rows, a hint bar of the keys that work)
   and a 380 px inspector (`browser::inspector`: scrolling facts, pinned Favourite and primary button). A BTB stage is
   marked in the inspector's Source only, not in the list, and not called experimental there (user, 2026-11-18). The class and
   country are filters beside the scope (`Filter::class`, `Filter::country`, saved as `class` in `browser_state`); an older
-  save's `class:`/`country:` collection restores as the filter. The pickers (Drive, Circuit, Championship) are the same
+  save's `class:`/`country:` collection restores as the filter. Source is a filter beside them in both browsers (one
+  `Source` enum each, saved as `source`; "All sources", then only the sources with rows, each with its startable
+  count): stages RBR 1.02, RallySimFans, RallySimFans · BTB, Added by you (an added BTB stage too), the Assetto
+  Corsa and DiRT Rally imports; cars RBR 1.02, RallySimFans, Added by you. The inspector's Source is the same label
+  (an import keeps whose game it was converted from: "Added by you · Assetto Corsa import"); a search keeps the
+  source the way it keeps the surface (2026-12-02). The pickers (Drive, Circuit, Championship) are the same
   browsers with Back, "Choose car/stage" and no Remove. Replays: rows of stage, time, car, conditions, age; the inspector
   has Stage time, Conditions, Recorded (with the stage start), Penalties, Camera (cockpit, bonnet, bumper, chase), Watch, Delete (asks),
   and the export with its MP4 filename.
@@ -593,9 +619,19 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   turn), `triple_monitors` (left,centre,right names: with fullscreen, `--triple-monitors`, a window a monitor;
   unset or windowed: one window split in thirds). The FOV sliders set the centre screen's field of view; the true
   field of view readout takes a third of a spanned display's or the window's aspect.
-- Screen section (Graphics, `screen_page.rs`, Single / Curved / Triple): `curved` (off; triple wins when both are on),
-  `screen_diagonal` (34 in, 24-65), `screen_radius` (1800 mm, 800-4000), `screen_distance` (70 cm, 30-200); curved
-  adds `viewer --curved D,R,DIST`. `fov_from_screen` (off; Match my screen / Manual): on, `--fov` is the screen's true
+- Screen section (Graphics, `screen_page.rs`, Setup Single / Triple, Shape Flat / Curved for Single; modelled on the
+  FOV calculator, 2026-12-01): `curved` (off) and `triple` (off) as before, triple winning when both are on, so an
+  old file's `curved = on` loads as Single + Curved; `screen_diagonal` (34 in, 24-65), `screen_radius` (1800 mm,
+  800-4000), `screen_distance` (70 cm, 30-200); curved adds `viewer --curved D,R,DIST`. `screen_aspect` (unset: Auto,
+  the default, from the monitor's pixels when fullscreen and known, else the window, 16:9 before known; the combo
+  shows what Auto resolved to) or one of 16:9, 16:10, 21:9 (stored 43:18, the 3440x1440 panel's), 24:10, 32:9,
+  32:10, 5:4, 4:3, applying to whichever setup is active; it replaces the pixel aspect in the field-of-view math when not Auto, and a curved panel or triple
+  screens pass `viewer --screen-aspect W:H` (the flag itself lands from the other worker). `screen_units` (cm, or
+  in; always stored in cm). Common screens fill size, aspect and curve (12 generic presets, Triple only the flat
+  16:9 ones in its range; else Custom). Curve radius quick picks 1000/1500/1800/2300/3800R beside the slider. The
+  readout is horizontal and vertical true field of view ("89° across, 25° high"), the viewer clamp, triple side angle
+  and monitor-unknown notes kept; a top-down diagram (eye, screens to scale, field-of-view wedge; pure geometry with
+  a unit test) updates live. `fov_from_screen` (off; Match my screen / Manual): on, `--fov` is the screen's true
   field of view (`Form::screen_fov`: flat whole width, curved whole panel, triple centre screen; to 0.1°, within
   30-120) and `fov` keeps the manual value; picking Curved or Triple turns it on. A `fov` the pause menu's Camera page
   wrote (it differs from the manual value at the reread) turns it off. Modelled on iRacing's monitor setup, Le Mans

@@ -2488,7 +2488,7 @@ dependencies = [
 
 [[package]]
 name = "rbr-launcher"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -2550,6 +2550,7 @@ dependencies = [
  "futures-executor",
  "glam",
  "hound",
+ "image",
  "libc",
  "naga",
  "objc2 0.6.5",
@@ -2611,6 +2612,8 @@ dependencies = [
  "cpal",
  "hound",
  "lewton",
+ "rbr-btb",
+ "rbr-engine",
  "rbr-formats",
  "rbr-gameplay",
  "rbr-recording",

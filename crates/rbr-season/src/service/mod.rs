@@ -99,7 +99,7 @@ pub fn repair_parts_in(archive: &std::path::Path, car: usize) -> Result<Vec<Repa
     let name = format!("{folder}repair.ini");
     let mut text = String::new();
     std::io::Read::read_to_string(
-        &mut rbr_formats::rbz::by_name(&mut zip, &name).map_err(|e| format!("{name}: {e}"))?,
+        &mut rbr_formats::rbz::by_name_in(archive, &mut zip, &name).map_err(|e| format!("{name}: {e}"))?,
         &mut text,
     )
     .map_err(|e| format!("{name}: {e}"))?;

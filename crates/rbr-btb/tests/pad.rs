@@ -4,10 +4,9 @@
 use rbr_btb::pad;
 use std::path::PathBuf;
 
-fn maps() -> Option<PathBuf> {
+fn data() -> Option<rbr_formats::data::Data> {
     let data = rbr_formats::data::Data::from_env()?;
-    let maps = data.install().join("Maps");
-    maps.is_dir().then_some(maps)
+    data.install().join("Maps").is_dir().then_some(data)
 }
 
 /// A fresh pads' folder of the test's own.
@@ -19,13 +18,13 @@ fn base(tag: &str) -> PathBuf {
 
 #[test]
 fn prepare_builds_a_stage_of_its_own() {
-    let Some(maps) = maps() else {
+    let Some(data) = data() else {
         eprintln!("skipping: RBR_DATA not set");
         return;
     };
     let base = base("prepare");
     for material in [37u8, 17, 101] {
-        let prepared = pad::prepare_in(&base, material, &maps).unwrap();
+        let prepared = pad::prepare_in(&base, material, &data).unwrap();
         assert_eq!(prepared.surface, pad::surface(material));
         let (number, letter) = rbr_formats::stage_files::parts(&prepared.stage).unwrap();
         assert_eq!((number, letter), (pad::number(material), 'M'));
@@ -55,7 +54,7 @@ fn prepare_builds_a_stage_of_its_own() {
 
 #[test]
 fn concurrent_prepares_share_one_directory() {
-    let Some(maps) = maps() else {
+    let Some(data) = data() else {
         eprintln!("skipping: RBR_DATA not set");
         return;
     };
@@ -63,7 +62,7 @@ fn concurrent_prepares_share_one_directory() {
     let base = base("concurrent");
     let final_dir = base.join(format!("{}-b{}", pad::dir_name(65), pad::BUILD));
     std::thread::scope(|s| {
-        let handles: Vec<_> = (0..8).map(|_| s.spawn(|| pad::prepare_in(&base, 65, &maps))).collect();
+        let handles: Vec<_> = (0..8).map(|_| s.spawn(|| pad::prepare_in(&base, 65, &data))).collect();
         let mut stages = Vec::new();
         for h in handles {
             stages.push(h.join().unwrap().unwrap().stage);

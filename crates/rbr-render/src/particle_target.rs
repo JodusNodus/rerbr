@@ -236,7 +236,6 @@ impl ParticleTarget {
         }
         let mut pass = effects_pass(encoder, scene, depth);
         effects.draw_drops(&mut pass);
-        particles.inspect(|p| p.draw_waves(&mut pass));
         drop(pass);
         if let (Some(rect), Some(particles)) = (billboards, particles) {
             self.fill(encoder, rect, |pass| particles.draw_soft_reduced(pass, &self.effects, lamps));

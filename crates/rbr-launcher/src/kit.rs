@@ -22,7 +22,14 @@ fn line(color: Color32) -> Stroke {
 /// A page's content with the page's side padding (a restyled page's body; `page_header` and `footer` have their own).
 pub fn body<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     let margin = Margin { left: PAGE_LEFT, right: PAGE_RIGHT, top: 0, bottom: 8 };
-    Frame::new().inner_margin(margin).show(ui, content).inner
+    Frame::new()
+        .inner_margin(margin)
+        .show(ui, |ui| {
+            let shown = content(ui);
+            crate::responsive::check(ui);
+            shown
+        })
+        .inner
 }
 
 /// The page's title (22, semibold), an optional subtitle under it, and `actions` right-aligned (add them in
@@ -30,15 +37,18 @@ pub fn body<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
 pub fn page_header(ui: &mut Ui, title: &str, subtitle: Option<&str>, actions: impl FnOnce(&mut Ui)) {
     let margin = Margin { left: PAGE_LEFT, right: PAGE_RIGHT, top: 22, bottom: 16 };
     Frame::new().inner_margin(margin).show(ui, |ui| {
+        // The actions first, so the title and its subtitle (which wraps) take the width they leave.
         ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(RichText::new(title).font(theme::title()).color(TEXT));
-                if let Some(subtitle) = subtitle {
-                    ui.label(RichText::new(subtitle).color(TEXT_2));
-                }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                actions(ui);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(RichText::new(title).font(theme::title()).color(TEXT));
+                    if let Some(subtitle) = subtitle {
+                        ui.label(RichText::new(subtitle).color(TEXT_2));
+                    }
+                });
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), actions);
         });
     });
 }
@@ -133,11 +143,16 @@ impl Rows<'_> {
     /// A row of the panel's full width: `content` has the row's padding (14 px sides, at least 42 px high), laid out
     /// left to right and centred.
     pub fn full<R>(&mut self, content: impl FnOnce(&mut Ui) -> R) -> R {
+        self.sized(42.0, content)
+    }
+
+    /// [`Rows::full`] at least `height` high, for a denser list.
+    pub fn sized<R>(&mut self, height: f32, content: impl FnOnce(&mut Ui) -> R) -> R {
         self.divider();
         let width = self.ui.available_width();
         self.ui
             .allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::left_to_right(Align::Center), |ui| {
-                ui.set_min_height(42.0);
+                ui.set_min_height(height);
                 ui.set_width(width);
                 Frame::new()
                     .inner_margin(Margin::symmetric(14, 0))

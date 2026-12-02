@@ -146,6 +146,7 @@ mod content;
 mod content_pages;
 mod controls_page;
 mod crash;
+mod dirt_page;
 mod disc_install;
 mod drive_page;
 mod get_page;
@@ -162,6 +163,7 @@ mod pages;
 mod physics;
 mod preview;
 mod replay_page;
+mod responsive;
 mod school_page;
 mod screen_page;
 mod settings;
@@ -192,6 +194,7 @@ use rbr_gameplay::race_options::RaceOptions;
 use rbr_gameplay::weather::Season;
 use rbr_render::bindings::Bindings;
 use rbr_render::glass::model::Switch;
+use rbr_render::renderer::AntiAliasing;
 use rbr_sound::menu::MenuPlayer;
 use school_page::SchoolPage;
 use settings::{load, or_folder, read_settings, Gearboxes};
@@ -234,6 +237,8 @@ them (rsfdata/, Maps/<id>-<name>/, Cars/).
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
                             the program, one argument a line), and exit
   --screenshot DIR          draw the pages to PNGs in DIR, and exit
+  --screenshot-size WxH     with --screenshot: the pictures' size in pixels (default 1280x760)
+  --screenshot-only TEXT    with --screenshot: only the pictures with TEXT in their file name
   --screenshot-damage FILE  with --screenshot: also the service park on this damage file's car
   --install-from-disc DISC NGP|- OUT
                             set up a game folder OUT (new or empty) from the disc (.iso or folder) and the NGP
@@ -444,6 +449,12 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             "--standalone" => standalone = value,
             "--screenshot" => screenshot = Some(value),
             "--screenshot-damage" => rally_damage = Some(value),
+            "--screenshot-only" => capture::set_only(value.to_string_lossy().into_owned()),
+            "--screenshot-size" => {
+                let text = value.to_string_lossy();
+                let size = text.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+                capture::set_size(size.ok_or(format!("--screenshot-size {text}: WIDTHxHEIGHT"))?);
+            }
             "--physics" => {
                 let name = value.to_string_lossy();
                 let wrong = || format!("--physics {name}: ngp, experimental or experimental-brush");
@@ -544,6 +555,8 @@ struct Form {
     codriver_mods: Option<command::CodriverMods>,
     /// The locally owned voice pack (`codriver_packs::VOICES_DIR`), or the game folder's plugin when unset.
     codriver_pack: Option<String>,
+    /// The built-in co-driver pack's install record (`Settings::builtin_pack`: set at load, saved with the settings).
+    builtin_pack: Option<String>,
     /// The note files of every notes source (the owned packs, then the game folder's MyPacenotes), re-read by
     /// `rescan_codrivers`: the stage's notes are picked among them.
     note_sources: Vec<codriver_packs::NoteSource>,
@@ -584,6 +597,9 @@ struct Form {
     graphics: graphics_page::Graphics,
     /// The render scale, percent ([`graphics_page::RENDER_SCALES`]).
     render_scale: u32,
+    /// The frame's anti-aliasing (`viewer --anti-aliasing`): the temporal anti-aliasing, or one sample a pixel at
+    /// 100% (`graphics_page::RENDER_CHOICES`). Below 100% always the former; the Quality presets leave it as it is.
+    anti_aliasing: AntiAliasing,
     /// The car's and the stage's textures upscaled (`viewer --upscale-textures`), when [`Form::upscaler`].
     upscale_textures: bool,
     /// Whether the upscaler is installed ([`rbr_render::upscale::Upscaler::find`]), looked for at the start and after
@@ -616,6 +632,10 @@ struct Form {
     screen_diagonal: f32,
     screen_radius: f32,
     screen_distance: f32,
+    /// The aspect ratio the field-of-view math uses instead of the pixels' (`screen_page`); none: Auto.
+    screen_aspect: Option<(u32, u32)>,
+    /// The distance sliders' units (`screen_page`); stored centimetres either way.
+    screen_units: screen_page::ScreenUnits,
     /// The in-car views' field of view follows the screen (`screen_page`, `fov_from_screen`); else `fov`.
     fov_from_screen: bool,
     /// The monitor names winit sees now, for the Displays dropdowns (never saved).
@@ -634,9 +654,13 @@ struct Form {
     circuit: circuit_page::CircuitPage,
     /// The RBR install folder's field, and what the form was loaded from (`install`).
     install_folder: String,
+    /// Disc-less mode (phase 7): the player folder is the game folder.
+    no_install: bool,
     folder: install::Folder,
     /// The install folder's "Set up from the disc…" panel.
     disc_setup: disc_install::DiscSetup,
+    /// The DiRT Rally picker (`dirt_page`).
+    dirt: dirt_page::Picker,
     /// "Download cars…" and the added cars (`car_packs`).
     adding: car_packs::Adding,
     /// The Settings page's downloads from gvrc.de: NGP and cars (`gvrc`).
@@ -767,7 +791,7 @@ impl Form {
 
     /// Points the Setup page at the catalog's car `index` and the map's surface.
     fn select_setup_of(&mut self, index: usize) {
-        let surface = setup_page::SURFACES[self.catalog.maps[self.map].surface() as usize];
+        let surface = setup_page::SURFACES[self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0) as usize];
         let here = self.here();
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());

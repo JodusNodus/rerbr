@@ -803,7 +803,7 @@ fn all_retail_chelalic_archives_parse() {
         "physics.dat files that differ from physics.rbz"
     );
 
-    for name in ["particles", "splash", "fence"] {
+    for name in ["splash", "fence"] {
         let path = root.join("Textures").join(format!("{name}.dat"));
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         dat::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

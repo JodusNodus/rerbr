@@ -41,13 +41,12 @@ pub fn parse(b: &[u8]) -> Result<Strings, String> {
     Ok(Strings(out))
 }
 
-/// The English table (`Strings/bstrings.eng`) from `Root/strings.rbz`.
+/// The English table (`Strings/bstrings.eng`) from `Root/strings.rbz` (else the base's loose file at its member
+/// path).
 pub fn english(data: &crate::data::Data) -> Result<Strings, String> {
-    let archive = data.resolve("Root/strings.rbz").ok_or("Root/strings.rbz: not found")?;
-    let mut zip = crate::rbz::open(&archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut zip.by_name("Strings/bstrings.eng").map_err(|e| e.to_string())?, &mut bytes)
-        .map_err(|e| e.to_string())?;
+    let bytes = data
+        .member("Root/strings.rbz", "Strings/bstrings.eng")
+        .ok_or("Root/strings.rbz: no Strings/bstrings.eng".to_owned())?;
     parse(&bytes)
 }
 
@@ -77,5 +76,13 @@ mod tests {
         assert_eq!(s.get("MSG_REPAIRS"), Some("All repairs finished!"));
         assert_eq!(s.get("Radiator"), Some("Radiator"));
         assert_eq!(s.get("TopMount_LF"), Some("Damper Mount L.F."));
+    }
+
+    /// The embedded English table (`RBR_DATA`): what the menus read is equal to retail's.
+    #[test]
+    fn embedded_english_table_matches_retail() {
+        let Some(data) = crate::data::Data::from_env() else { return };
+        let embedded = crate::embedded::file("Strings/bstrings.eng").expect("embedded");
+        assert_eq!(parse(embedded).unwrap(), english(&data).unwrap());
     }
 }

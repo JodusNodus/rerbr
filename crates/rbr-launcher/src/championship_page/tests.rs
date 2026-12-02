@@ -239,14 +239,14 @@ fn a_quick_rally_on_the_real_stages_and_ai_plays_through() {
         return;
     };
     let install = std::env::var_os("RBR_DATA").map(PathBuf::from).unwrap();
-    let season = rbr_gameplay::weather::Season::load(&data).unwrap();
+    let season = rbr_gameplay::weather::Season::load();
     let catalog = crate::catalog::Catalog::scan(&install).unwrap();
     let here = crate::test_dir("championship-real");
     let cache = here.join(pool::CACHE);
     let (done, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
     let stages = pool::read(&data, &cache, pool::items(&catalog, &season), &done, &stop);
     assert!(stages.len() >= 20, "{} stages read", stages.len());
-    let (master, roster) = rbr_season::ai::load_ai(&data).unwrap();
+    let (master, roster) = rbr_season::ai::load_ai().unwrap();
     assert!(!rbr_season::team::team_offers(&roster).is_empty());
 
     let config = Preset::QuickRally.config("Rally2", "", 11);

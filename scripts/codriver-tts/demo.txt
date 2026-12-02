@@ -1,0 +1,27 @@
+# ~25-call demo set: one clip each, in speaking order for the concatenated demo.
+hairpin_left
+one_right
+two_left
+three_right
+four_left
+five_right
+six_left
+flat_right
+square_left
+long
+tightens
+don_t_cut
+narrows
+keep_left
+over_crest
+jump
+caution
+double_caution
+bumps
+fifty
+one_hundred
+one_hundred_fifty
+two_hundred
+into
+and
+finish

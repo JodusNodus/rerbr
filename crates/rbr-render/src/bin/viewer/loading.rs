@@ -119,12 +119,13 @@ pub struct Loading {
 }
 
 impl Loading {
-    /// Starts loading what `args` name (`fmod_bank`: the community car's sound), the renderer on `gpu` for frames of
-    /// `format` and `size`.
+    /// Starts loading what `args` name (`fmod_bank`: the community car's sound, `default_bank`: the generated
+    /// default bank instead), the renderer on `gpu` for frames of `format` and `size`.
     pub fn start(
         args: Arc<Args>,
         data: Data,
         fmod_bank: Option<PathBuf>,
+        default_bank: Option<rbr_sound::fmod::FmodCar>,
         gpu: Gpu,
         format: wgpu::TextureFormat,
         size: (u32, u32),
@@ -165,7 +166,8 @@ impl Loading {
                     renderer.bake_probes();
                     send(Message::Step(Step::Sound));
                     span.next("start sound");
-                    let sound = crate::start_sound(&args, &data, fmod_bank.as_deref(), scene.precipitation, None);
+                    let sound =
+                        crate::start_sound(&args, &data, fmod_bank.as_deref(), default_bank, scene.precipitation, None);
                     Box::new(Loaded { scene, renderer, sound })
                 });
                 send(Message::Done(loaded));

@@ -1,0 +1,17 @@
+# The known, accepted disc-less gaps: log lines matching the smoke scan (panic/error/"not found"/"missing",
+# case-insensitive) that do not fail scripts/discless-smoke.sh. One extended regex a line; `#` comments and blank
+# lines are skipped, and a line matches when the pattern matches anywhere in it. A panic always fails, allowlisted
+# or not. Any other matching line not matched here fails the run: annotate the new pattern with its reason (and the
+# note or code that accepts the gap) when extending this file. Keep the patterns tight: a count or a name that must
+# stay zero or fixed is pinned, so a regression that changes it fails.
+#
+# No retail Scripts.rbz disc-less: no spectators, flip marshals or in-car crew (notes/standalone.md, A list).
+characters: not loaded: Scripts\.rbz: not found
+crew: not loaded: Scripts\.rbz: not found
+# No retail fence cloth: the procedural stand-ins draw in its place (notes/standalone.md, A list).
+^fences: no texture \S+ in missing; stand-in$
+# The car and its interior load with nothing missing (the counts are pinned at zero).
+0 missing textures
+^missing textures: 0,
+# No retail menu bank: the HUD draws our own vector pace icons (notes/standalone.md, A list).
+^stage pictures: Generic\\PC_Generic_1280\.bnk: not found$

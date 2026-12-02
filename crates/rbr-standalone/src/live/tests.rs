@@ -31,7 +31,7 @@ fn quick_race(check: impl FnOnce(&Data, &StageData, boot::Race) + Send) {
     on_big_stack(move || {
         let data = Data::new(install, Some(patch));
         let stage = stage_data(&data, "track-11_O", 5).unwrap();
-        let season = Season::load(&data).unwrap();
+        let season = Season::load();
         let weather = weather::quick_race(&season, 11, Preset::Good, Draws::default()).unwrap();
         check(&data, &stage, boot::Race::quick_race(11, 5, 3, weather, ngp))
     })
@@ -284,7 +284,7 @@ fn the_school_record_stands_where_the_lesson_does() {
         let data = Data::new(install, Some(patch));
         let lesson = Lesson::new(2).unwrap();
         let stage = stage_data(&data, "track-83_M", 5).unwrap();
-        let season = Season::load(&data).unwrap();
+        let season = Season::load();
         let weather = weather::quick_race(&season, lesson.map(), Preset::Good, Draws::default()).unwrap();
         let race = boot::Race::quick_race(lesson.map(), 5, 3, weather, ngp.clone()).in_school(lesson);
         let mut live = Live::boot(&data, "track-83_M", &race, &stage, MarkerSettings::default(), true).unwrap();
@@ -364,7 +364,7 @@ fn the_ride_ends_on_the_brief_s_confirm() {
         let data = Data::new(install, Some(patch));
         let lesson = Lesson::new(5).unwrap();
         let stage = stage_data(&data, "track-79_M", 5).unwrap();
-        let season = Season::load(&data).unwrap();
+        let season = Season::load();
         let weather = weather::quick_race(&season, lesson.map(), Preset::Good, Draws::default()).unwrap();
         let race = boot::Race::quick_race(lesson.map(), 5, 3, weather, ngp.clone()).in_school(lesson);
         let mut live = Live::boot(&data, "track-79_M", &race, &stage, MarkerSettings::default(), true).unwrap();
@@ -404,7 +404,7 @@ fn the_autopilot_drives_lessons_to_their_saved_verdicts() {
     };
     on_big_stack(move || {
         let data = Data::new(install, Some(patch));
-        let season = Season::load(&data).unwrap();
+        let season = Season::load();
         for index in [0, 1, 2, 8] {
             let lesson = Lesson::new(index).unwrap();
             let track = format!("track-{}_M", lesson.map());
@@ -632,7 +632,7 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
         let selected = rsf::select(data, &key, Some(&root)).unwrap();
         let data = selected.data;
         let stage = stage_data(&data, "track-54_E", car_pack::SLOT).unwrap();
-        let season = Season::load(&data).unwrap();
+        let season = Season::load();
         let weather = weather::quick_race(&season, 54, Preset::Good, Draws::default()).unwrap();
         let race = boot::Race {
             car_pack: Some(boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand }),
