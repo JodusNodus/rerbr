@@ -32,7 +32,11 @@ deleted. Content stays content: a source's stages, car models and FMOD banks are
 Sound by ear (user, 2026-12-02): the synthesised engine (4a), the disc-less tyre/contact (4b) and world/effects
 (4c) sets are not good enough ("not good at all"): rejected as replacements. They stay as disc-less-only fill until
 redone. Redo: recorded sources only, at full quality (not Freesound's 128 kbit/s previews), the user approving the
-sources before anything is built; the engine as our own loop bank from recordings (option 3), not synthesis.
+sources before anything is built. The engine (user, 2026-12-02): no real-time engine simulation in the game;
+default banks rendered offline by an engine-sound generator (engine-sim, DasEtwas/enginesound) as steady-rpm
+on-load and off-load loops, played like an FMOD bank (crossfaded by rpm and throttle) for cars without one. The
+renders before `989fa44a` drove the car in slow motion on the start line (`rbr-sound` paced one live period per 7 ms
+frame); the verdict is re-taken on `/tmp/fair-ab/`.
 
 ## Phases
 
