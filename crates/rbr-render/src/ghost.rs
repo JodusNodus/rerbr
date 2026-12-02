@@ -56,14 +56,14 @@ use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::ghost::Weather;
 use rbr_formats::ghost::{self as format, Ghost, SavedGhost, Stream};
-use rbr_formats::ini;
 use rbr_gameplay::ghost::{Best, Player, Pose, Recorder};
 use rbr_recording::clock::StepClock;
 use rbr_recording::pose::CarPose;
 use rbr_recording::splits::Splits;
 use std::path::Path;
 
-/// `Cars/GhostCarSettings.ini`, `[Settings]` (`CShaderGhostCar::Load`, HH 0x1007ecb0), with the loader's defaults.
+/// The ghost car's look: the values of retail's `Cars/GhostCarSettings.ini` (`CShaderGhostCar::Load`, HH 0x1007ecb0),
+/// kept as ours; the file is not read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
     pub ambient: [f32; 3],
@@ -73,40 +73,11 @@ pub struct Look {
 
 impl Default for Look {
     fn default() -> Look {
-        Look { ambient: [0.5; 3], fade_distance: 100.0, max_opacity: 0.7 }
+        Look { ambient: [0.5, 0.5, 0.7], fade_distance: 100.0, max_opacity: 0.7 }
     }
 }
 
 impl Look {
-    pub fn parse(text: &str) -> Look {
-        let mut look = Look::default();
-        let Ok(sections) = ini::parse(text) else {
-            return look;
-        };
-        let Some(settings) = sections.iter().find(|s| s.name == "Settings") else {
-            return look;
-        };
-        let numbers = |key| -> Vec<f32> {
-            settings.get(key).map_or(Vec::new(), |v| v.split_whitespace().filter_map(|n| n.parse().ok()).collect())
-        };
-        if let [r, g, b] = numbers("Ambient")[..] {
-            look.ambient = [r, g, b];
-        }
-        if let [d] = numbers("FadeDistance")[..] {
-            look.fade_distance = d;
-        }
-        if let [o] = numbers("MaxOpacity")[..] {
-            look.max_opacity = o;
-        }
-        look
-    }
-
-    pub fn load(data: &Data) -> Look {
-        data.resolve("Cars\\GhostCarSettings.ini")
-            .and_then(|path| std::fs::read(path).ok())
-            .map_or_else(Look::default, |bytes| Look::parse(&String::from_utf8_lossy(&bytes)))
-    }
-
     /// The ghost's opacity with the camera `distance` m from its origin.
     pub fn opacity(&self, distance: f32) -> f32 {
         (distance * distance / self.fade_distance).min(self.max_opacity)
@@ -558,7 +529,7 @@ impl GhostCar {
                 glow: None,
             },
         );
-        let look = Look::load(data);
+        let look = Look::default();
         let colour = look.ambient.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
         let state = DrawState {
             textures: [Some(ramp), None],
@@ -732,10 +703,8 @@ mod tests {
     }
 
     #[test]
-    fn the_look_reads_the_retail_settings() {
-        let look = Look::parse("[Settings]\nAmbient = 0.5 0.5 0.7\nFadeDistance = 100\nMaxOpacity = 0.7\n");
-        assert_eq!(look, Look { ambient: [0.5, 0.5, 0.7], fade_distance: 100.0, max_opacity: 0.7 });
-        assert_eq!(Look::parse("garbage"), Look::default());
+    fn the_look_fades_with_distance() {
+        let look = Look::default();
         assert!((look.opacity(5.0) - 0.25).abs() < 1e-6);
         assert_eq!(look.opacity(9.0), 0.7);
     }

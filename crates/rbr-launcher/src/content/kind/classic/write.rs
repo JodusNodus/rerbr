@@ -106,30 +106,43 @@ pub fn own_weathers(sections: &[Section], old: u32, new: u32) -> Vec<Section> {
         .collect()
 }
 
-/// The weathers of a retail stage of the same surface kind (`catalog::surface_kind`: 0 gravel, 1 tarmac, 2 snow), for
-/// each of the stage's `letters`: the retail stage with most rows of that letter, its sections renamed to `new`.
-pub fn borrowed_weathers(retail: &[Section], kind: u32, letters: &[char], new: u32) -> Vec<Section> {
-    let rows: Vec<(u32, WeatherRow, &Section)> = retail
+/// The weather rows of a stage without its own, by surface kind (`catalog::surface_kind`: 0 gravel, 1 tarmac, 2
+/// snow), after the id: the rows of the retail stage with most rows of each letter (ours; the sky comes from the row's
+/// words, `Atmosphere::of_words`, so the install is not read).
+const BORROWED: [&str; 3] = [
+    "M_crisp_clear M_crisp_partcloud M_hazy_clear M_hazy_lightcloud M_hazy_partcloud N_crisp_clear N_crisp_partcloud \
+     N_hazy_clear N_hazy_partcloud E_crisp_clear E_crisp_partcloud E_hazy_clear E_hazy_partcloud \
+     O_E_hazy_partcloud O_E_heavyfog_heavycloud O_E_heavyrain_heavycloud O_E_heavysnow_heavycloud \
+     O_E_lightfog_heavycloud O_E_lightrain_heavycloud O_E_lightsnow_heavycloud O_E_norain_lightcloud \
+     O_E_nosnow_heavycloud O_E_nosnow_lightcloud O_M_hazy_partcloud O_M_heavyfog_heavycloud \
+     O_M_heavyrain_heavycloud O_M_heavysnow_heavycloud O_M_lightfog_heavycloud O_M_lightrain_heavycloud \
+     O_M_lightsnow_heavycloud O_M_norain_lightcloud O_M_nosnow_heavycloud O_M_nosnow_lightcloud \
+     O_N_hazy_partcloud O_N_heavyfog_heavycloud O_N_heavyrain_heavycloud O_N_heavysnow_heavycloud \
+     O_N_lightfog_heavycloud O_N_lightrain_heavycloud O_N_lightsnow_heavycloud O_N_norain_lightcloud \
+     O_N_nosnow_heavycloud O_N_nosnow_lightcloud S_E_hazy_partcloud S_E_heavyrain_heavycloud \
+     S_E_heavysnow_heavycloud S_E_lightfog_heavycloud S_E_lightrain_heavycloud S_E_lightsnow_heavycloud \
+     S_E_norain_lightcloud S_E_nosnow_heavycloud S_E_nosnow_lightcloud S_M_hazy_partcloud \
+     S_M_heavyrain_heavycloud S_M_heavysnow_heavycloud S_M_lightfog_heavycloud S_M_lightrain_heavycloud \
+     S_M_lightsnow_heavycloud S_M_norain_lightcloud S_M_nosnow_heavycloud S_M_nosnow_lightcloud \
+     S_N_hazy_partcloud S_N_heavyrain_heavycloud S_N_heavysnow_heavycloud S_N_lightfog_heavycloud \
+     S_N_lightrain_heavycloud S_N_lightsnow_heavycloud S_N_norain_lightcloud S_N_nosnow_heavycloud \
+     S_N_nosnow_lightcloud",
+    "M_crisp_clear M_crisp_partcloud M_hazy_clear N_crisp_clear N_crisp_partcloud N_hazy_clear E_crisp_clear \
+     E_crisp_partcloud E_hazy_clear O_M_heavyrain_heavycloud O_M_lightfog_heavycloud O_M_lightrain_heavycloud \
+     O_M_norain_lightcloud",
+    "O_N_hazy_partcloud O_N_heavysnow_heavycloud O_N_lightsnow_heavycloud O_N_nosnow_heavycloud O_N_nosnow_lightcloud",
+];
+
+/// The weathers of a stage without its own, for each of its `letters`: the [`BORROWED`] rows of its surface `kind`,
+/// named for `new`, with no values (the sky is ours from the words).
+pub fn borrowed_weathers(kind: u32, letters: &[char], new: u32) -> Vec<Section> {
+    let rows = BORROWED[(kind as usize).min(2)].split_whitespace();
+    let rows: Vec<(char, String)> = rows.map(|r| (r.chars().next().unwrap_or('?'), format!("{new}{r}"))).collect();
+    letters
         .iter()
-        .filter_map(|s| {
-            let id: u32 = s.name.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
-            Some((id, WeatherRow::parse(id, &s.name)?, s))
-        })
-        .filter(|(id, ..)| crate::catalog::surface_kind(*id) == kind)
-        .collect();
-    let mut out = Vec::new();
-    for &letter in letters {
-        let count = |id: u32| rows.iter().filter(|(i, w, _)| *i == id && w.letter_char() == letter).count();
-        let best = rows.iter().map(|(id, ..)| *id).max_by_key(|&id| (count(id), std::cmp::Reverse(id)));
-        for (id, w, s) in &rows {
-            if Some(*id) == best && w.letter_char() == letter {
-                if let Some(name) = WeatherRow::section_name(new, w.letter, w.cloud_letter, w.preset, w.cloud) {
-                    out.push(Section { name, entries: s.entries.clone() });
-                }
-            }
-        }
-    }
-    out
+        .flat_map(|&l| rows.iter().filter(move |(c, _)| *c == l))
+        .map(|(_, name)| Section { name: name.clone(), entries: Vec::new() })
+        .collect()
 }
 
 /// `TrackSettings<new>.ini`'s text.
@@ -214,22 +227,17 @@ mod tests {
         let own =
             own_weathers(&sections(&["8994O_M_crisp_clear", "8995O_M_crisp_clear", "Evening_Clear"]), 8994, 10_000);
         assert_eq!(own.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["10000O_M_crisp_clear"]);
-        let retail = sections(&[
-            "54E_crisp_clear",
-            "54M_crisp_clear",
-            "54O_E_heavyrain_heavycloud",
-            "41M_crisp_clear",
-            "41M_hazy_clear",
-            "41O_M_lightfog_heavycloud",
-            "11O_N_hazy_partcloud",
-        ]);
         let names = |kind, letters: &[char]| {
-            borrowed_weathers(&retail, kind, letters, 10_001).into_iter().map(|s| s.name).collect::<Vec<_>>()
+            borrowed_weathers(kind, letters, 10_001).into_iter().map(|s| s.name).collect::<Vec<_>>()
         };
-        assert_eq!(names(0, &['E', 'O']), ["10001E_crisp_clear", "10001O_E_heavyrain_heavycloud"]);
-        assert_eq!(names(1, &['M']), ["10001M_crisp_clear", "10001M_hazy_clear"]);
-        assert_eq!(names(2, &['O']), ["10001O_N_hazy_partcloud"]);
-        assert!(names(0, &['S']).is_empty());
+        assert_eq!(
+            names(0, &['E']),
+            ["10001E_crisp_clear", "10001E_crisp_partcloud", "10001E_hazy_clear", "10001E_hazy_partcloud"]
+        );
+        assert_eq!(names(1, &['M']).len(), 3);
+        assert_eq!(names(2, &['O']).len(), 5);
+        assert!(names(2, &['E']).is_empty());
+        assert!(names(0, &['E', 'O']).iter().all(|n| WeatherRow::parse(10_001, n).is_some()));
         assert_eq!(settings_text(&own), "[10000O_M_crisp_clear]\r\nFog = 1\r\n\r\n");
         assert_eq!(surface_kind(Some("0")), 1);
         assert_eq!(surface_kind(Some("\"1\"")), 0);

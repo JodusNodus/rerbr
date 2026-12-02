@@ -170,7 +170,8 @@ The A list (tolerated, skipped with a log line, no error):
   fences draw procedural stand-ins for the missing cloth textures (own red-white tape and wooden post,
   `fences/mod.rs:stand_in`, per-texture `fences: no texture ...; stand-in`, still `2/2 textures`), so a fence
   line is never physical but invisible. The particles are built in (`particles/builtin.rs`), so no file is missing for them.
-- `Cars/GhostCarSettings.ini` (`rbr-render/src/ghost.rs:Look::load`): the defaults (silent).
+- `Cars/GhostCarSettings.ini`: no longer read (2026-12-02); `ghost::Look::default` holds its three values (ambient
+  0.5 0.5 0.7, fade 100, opacity 0.7), so a full install draws the same ghost.
 - The HUD sprite bank (`Generic/PC_Generic_1280.bnk`, `rbr-render/src/stage_picture.rs:Pictures::sprite`): `None` with
   one `stage pictures: ... not found` line (was per-sprite, now once); the HUD logs
   `hud: no pace sprites in the menu bank: drawing our own icons` and draws our vector icons
@@ -183,8 +184,9 @@ The A list (tolerated, skipped with a log line, no error):
   retail voices silent, FMOD and embedded sounds still play`); the bank keeps our embedded sounds (splashes,
   wet road, grass, brush, branches, thuds, scrape, tarmac skid, glass) with default gains/distances and an empty
   engine, the co-driver empty; the FMOD bank plays the engine. `SchoolBank` is untouched (disc-less has no school).
-- The car shadow texture and RBRHUD dials: already silent `None` (no gauges beside the car, the shadow falls back);
-  no change needed.
+- The car shadow texture (`Textures/car_dpshad2.tga`, `playback/mod.rs`): still read with the install, silently no
+  decal without it; no replacement of ours yet (open: a procedural soft rectangle, judged by eye). RBRHUD dials are
+  the car pack's content, not retail.
 
 The B list (embedded-only complete since 3b unless noted; one Rust test per file, gated on
 `RBR_DATA`, checks the embedded bytes against the retail file with the code's own parser):
@@ -216,10 +218,11 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
 - `Strings/bstrings.eng` (**table**; install-first whole): `rbr_formats::strings::english` reads the retail
   archive, else the embedded copy; the menus and panels read it through `Option`, unchanged.
 
-Still missing for a full disc-less drive: the launcher's disc-less mode (phase 7); a `rbr-sound --stage` BTB path that passes
-`--btb`/`--surface` (it currently treats an override stage number as retail, so BTB sound renders only via pad stages);
-fewer than one line per missing flip script (the skip logs once per script, five lines at boot with the patch's scripts).
-The Add flow still resolves the install's `TrackSettings.ini` (import-time, the borrowed weather names).
+Still missing for a full disc-less drive: the car shadow decal (above) and the retail cloud faces
+(`Maps/Clouds_textures.rbz`). `rbr-sound --btb/--surface --stage` renders a converted stage (its siren spheres from its
+own `.dls`); the flip-script skip logs one line per boot. The launcher's Add flow no longer reads the install's
+`TrackSettings.ini`: a classic stage without weathers gets the rows of its surface kind (`write::BORROWED`, names
+only; the sky comes from the words, `Atmosphere::of_words`).
 
 ## No-install launcher (phase 7, first batch, revised)
 
