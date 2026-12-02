@@ -24,6 +24,12 @@ pub struct Hedge {
     /// 0 for a clipped garden hedge, up to 1 for a field hedge cut once a year or let grow: thinner leaf (more bare patches
     /// showing stems), bare twigs standing out of the tufts, and a rougher shape ([`crate::hedgebox`]).
     pub shag: f32,
+    /// How much wood shows (0..1): forking twigs at three depths of the face, the front ones over the leaves (a flail-cut
+    /// hedge is cut twig ends and a few leaves in November).
+    pub twigs: f32,
+    /// How see-through the face is (0..1): in thin patches and toward the foot, where neither leaf nor twig stands, the
+    /// picture is clear (a low field hedge shows the field through its stems).
+    pub holes: f32,
 }
 
 pub const BEECH: Hedge = Hedge {
@@ -37,6 +43,8 @@ pub const BEECH: Hedge = Hedge {
     wave: 0.03,
     clump: 0.24,
     shag: 0.,
+    twigs: 0.,
+    holes: 0.,
 };
 pub const PRIVET: Hedge = Hedge {
     leaf: [27., 38., 21.],
@@ -49,6 +57,8 @@ pub const PRIVET: Hedge = Hedge {
     wave: 0.025,
     clump: 0.16,
     shag: 0.,
+    twigs: 0.,
+    holes: 0.,
 };
 pub const CONIFER: Hedge = Hedge {
     leaf: [18., 27., 18.],
@@ -61,6 +71,8 @@ pub const CONIFER: Hedge = Hedge {
     wave: 0.015,
     clump: 0.16,
     shag: 0.,
+    twigs: 0.,
+    holes: 0.,
 };
 pub const HORNBEAM: Hedge = Hedge {
     leaf: [34., 38., 19.],
@@ -73,21 +85,43 @@ pub const HORNBEAM: Hedge = Hedge {
     wave: 0.03,
     clump: 0.16,
     shag: 0.,
+    twigs: 0.,
+    holes: 0.,
 };
 
-/// A Condroz field hedge in November (hawthorn, hornbeam, hazel, some beech): olive leaf with a third of it turned brown,
-/// thin in places, bare twigs over the top.
-pub const FIELD: Hedge = Hedge {
-    leaf: [52., 52., 36.],
-    tone: 0.1,
-    accent: [56., 48., 35.],
+/// A lane hedge the commune flails once a year (hawthorn, hornbeam, hazel, some beech) in November: a dense, dark
+/// grey-olive mass with a fifth of its leaf turned dull brown, cut twig ends showing through, deep dark pockets (the
+/// video's hedges measure R/G 0.82-1.1, B/G 0.74-0.89 between s 350 and 12900, luma 30-50 in the video match).
+pub const LANE: Hedge = Hedge {
+    leaf: [31., 36., 33.],
+    tone: 0.14,
+    accent: [37., 33., 27.],
     accent_share: 0.2,
-    size: 0.0072,
+    size: 0.006,
     stretch: 1.6,
     lean: 3.2,
     wave: 0.04,
-    clump: 0.1,
+    clump: 0.12,
+    shag: 0.8,
+    twigs: 0.55,
+    holes: 0.,
+};
+
+/// A low field hedge flail-cut to a metre or so (hawthorn, blackthorn): grey-brown stems and cut twig ends, a few brown
+/// and olive leaves left, the field showing through toward the foot.
+pub const TWIG: Hedge = Hedge {
+    leaf: [32., 35., 31.],
+    tone: 0.16,
+    accent: [39., 33., 26.],
+    accent_share: 0.3,
+    size: 0.0055,
+    stretch: 1.6,
+    lean: 3.2,
+    wave: 0.04,
+    clump: 0.14,
     shag: 1.,
+    twigs: 1.,
+    holes: 0.45,
 };
 
 pub fn species(tag: &str) -> Option<Hedge> {
@@ -127,6 +161,9 @@ const KEEP: f32 = 0.35;
 
 /// Share of the picture's noise above which the leaf is thin.
 const THIN_AT: f32 = 0.74;
+/// The thin spots' two blotch sizes (cells over the face's width and height), a clipped hedge's and a rough one's.
+const THIN_CELLS: (usize, usize) = (9, 23);
+const THIN_CELLS_ROUGH: (usize, usize) = (26, 60);
 
 /// How much of the leaf-edge shading and the dark base a rough hedge's face loses (share, at `shag` 1).
 const ROUGH_CALM: f32 = 0.4;
@@ -206,10 +243,13 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     };
     // Height of the leaf surface a texel shows (0 = the dark base, up to `layers`), for the relief pass.
     let mut height = vec![0f32; w * ht];
-    // Thin spots: patches where the upper layers of leaf are mostly missing and the dark stems show.
+    // Thin spots: patches where the upper layers of leaf are mostly missing and the dark stems show. A rough hedge's are
+    // small deep pockets (about 15 by 10 cm): its clipped-hedge size, 20-45 cm, read as a camouflage print at 20 m.
+    let cells = if h.shag > 0. { THIN_CELLS_ROUGH } else { THIN_CELLS };
     let thin = |x: f32, y: f32| {
         let (u, w) = (x / bigf, y / hf);
-        ((blotch(u, w, 9, seed + 31) * 0.6 + blotch(u, w, 23, seed + 37) * 0.4 - THIN_AT + 0.1 * h.shag) / 0.12)
+        ((blotch(u, w, cells.0, seed + 31) * 0.6 + blotch(u, w, cells.1, seed + 37) * 0.4 - THIN_AT + 0.1 * h.shag)
+            / 0.12)
             .clamp(0., 1.)
     };
     // Dark base so nothing shows through between leaves.
@@ -220,6 +260,8 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             }
         }
     }
+    // The hedge's wood, deepest first: twigs under every leaf layer.
+    wood(out, &mut height, w, ht, seed, h, 0);
     // Leaves in layers, back to front, each layer a little lighter. Positions wrap sideways.
     let a = (h.size * bigf).max(2.);
     let b = a / h.stretch;
@@ -234,8 +276,11 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             if card && cy < top(cx) - a * 0.6 {
                 continue;
             }
-            // In a thin spot most of the upper leaves are missing.
+            // In a thin spot most of the upper leaves are missing; a see-through hedge has fewer leaves everywhere.
             if layer >= 1 && unit(seed * 7919 + id, 8) < 0.9 * thin(cx, cy) {
+                continue;
+            }
+            if unit(seed * 7919 + id, 9) < 0.7 * h.holes * (0.6 + 0.4 * (cy / hf)) {
                 continue;
             }
             let angle = if h.lean >= 3. {
@@ -270,6 +315,10 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
                 }
             }
         }
+        // Twigs between the layers, the leaves above partly covering them.
+        if layer == 2 {
+            wood(out, &mut height, w, ht, seed, h, 1);
+        }
         // Twigs in the thin spots, between the layers: dark wood the leaves above partly cover.
         if layer == 1 {
             for i in 0..(90. * (1. + 2. * h.shag)) as u64 {
@@ -295,8 +344,23 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             }
         }
     }
+    // Cut twig ends in front of the leaves (a flail-cut hedge).
+    wood(out, &mut height, w, ht, seed, h, 2);
     // A rough hedge's leaf-edge shading is calmer: at 5-15 m its fine light and dark read as printed camouflage.
     relief(out, &height, w, ht, layers as f32, 1. - ROUGH_CALM * h.shag);
+    // See-through: where only the base or the deep twigs show, in the thin patches and toward the foot, the picture is clear.
+    if h.holes > 0. && !card {
+        for y in 0..ht {
+            for x in 0..w {
+                let (u, v) = (x as f32 / bigf, y as f32 / hf);
+                let patch = blotch(u, v, 7, seed + 41) * 0.6 + blotch(u, v, 19, seed + 43) * 0.4;
+                let want = h.holes * (0.35 + 0.9 * ((v - 0.45) / 0.55).clamp(0., 1.));
+                if height[y * w + x] < 0.5 && patch < want {
+                    out[y * w + x][3] = 0;
+                }
+            }
+        }
+    }
     // Stems at the foot: thin dark verticals, so the base reads as wood under the leaf.
     let stems = 60;
     for i in 0..stems {
@@ -309,6 +373,39 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
                 paint_px(out, (x + dx) % big, y, [34., 26., 18.], k);
             }
         }
+    }
+}
+
+/// Twigs a square metre of face at [`Hedge::twigs`] 1, per depth (deep, between the leaves, in front).
+const WOOD: [f32; 3] = [70., 45., 30.];
+
+/// One depth of a hedge's wood over the face picture (`w` x `ht` texels at 512 a metre, tiling sideways): forking twigs
+/// 10-35 cm long rising up and out (cut ends, in a flail-cut hedge), darker the deeper they stand.
+fn wood(out: &mut [[u8; 4]], height: &mut [f32], w: usize, ht: usize, seed: u64, h: &Hedge, depth: usize) {
+    if h.twigs <= 0. {
+        return;
+    }
+    let per_metre = 512f32;
+    let area = w as f32 * ht as f32 / (per_metre * per_metre);
+    let count = (WOOD[depth] * h.twigs * area) as u64;
+    let (dim, lift) = [(0.45, 0.25), (0.7, 1.6), (0.95, 5.5)][depth];
+    let put = |out: &mut [[u8; 4]], height: &mut [f32], x: i64, y: i64, rgb: [f32; 3], k: f32, _: f32| {
+        if y < 0 || y >= ht as i64 {
+            return;
+        }
+        let at = y as usize * w + x.rem_euclid(w as i64) as usize;
+        let c = [0, 1, 2].map(|i| (rgb[i] * k * dim).clamp(1., 255.) as u8);
+        out[at] = [c[0], c[1], c[2], 255];
+        height[at] = lift;
+    };
+    for i in 0..count {
+        let id = seed * 104_729 + depth as u64 * 1_000_003 + i;
+        let (x, y) = (unit(id, 1) * w as f32, unit(id, 2) * ht as f32);
+        // Up and out, a cut stem leaning either way.
+        let ang = -std::f32::consts::FRAC_PI_2 + (unit(id, 3) - 0.5) * 2.;
+        let len = per_metre * (0.1 + 0.25 * unit(id, 4));
+        let width = 3 + (unit(id, 5) * 4.) as i64;
+        fork(out, height, &put, [x, y], ang, len, 2, width, id, &mut Vec::new());
     }
 }
 

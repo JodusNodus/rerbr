@@ -569,7 +569,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `_end`/`_both`, crown tuft `fringe` 9 a metre, `CLIP_VARIANTS` 3) with a procedural tileable leaf picture (`hedgeleaf.rs`, 2048
   x 1536, `relief`, `THIN_AT`), species beech, privet, hornbeam, conifer (`TRIMMED_CONTRAST` 0.8, `PRIVET_CONTRAST` 0.5).
   `leaves.json` beside `hedges.json` names ambientCG `LeafSet` scans per species (`cut_leaves`; drawn ellipses read as rice
-  grains). Overgrown rows are `ClipField` (olive `FIELD` [50,50,24], copper [58,42,20], 7 % gaps, 30 % height swing over 6 m),
+  grains). Field rows were `ClipField` (now `ClipLane`; olive `FIELD` [50,50,24], copper [58,42,20], 7 % gaps, 30 % height swing over 6 m),
   untrimmed rows of mean 1.7 m or more (`hedgeset::WILD_FROM`) are no sections but a clipped foot (`WILD_FOOT` 0.9 m) under
   tree-set broadleaf crowns on their points (`treeset::hedge_rows`): small trees 1.3x, 3-5 m every 9-17 m, standards 1.5x,
   4.5-7 m every 20-60 m where a point is 3 m+ (5-10 m spacing cost Objects.zip +10.6 %). Where the LiDAR has a row low that the
@@ -578,8 +578,19 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `video-match.py pair` (5500 left looked tall on the unmatched 50 m frame, not on the matched one). The dark stubs right of 5100
   are `neat` by `NEAT_REACH` to a farm's footprint. Privet is a generated section (`species-trees.py --hedges --hedge-species
   privet`); Chevron's `hedge_sections` is `rbr-tracks/assets/species-hedges2` (old sections plus privet).
-- Hedge look (field `FIELD`): camouflage came from the photographed leaves' own green/tan (`KEEP` 0.35 of `own`, texel ratio clamp 0.8-1.25),
+- Hedge look (field `FIELD`, now `LANE`, below): camouflage came from the photographed leaves' own green/tan (`KEEP` 0.35 of `own`, texel ratio clamp 0.8-1.25),
   layer light 0.8+0.05/layer, `relief` 0.55-1.25, dark base 0.58, `THIN_AT` 0.74, leaf [52,52,36] (B/G 0.7, was 0.48), size 0.0058; swatch luma std/mean 0.53 -> 0.34, mean luma kept.
+- Hedge types (2 Dec, user: maintained and unmaintained, big and small): `hedgeset::upkeep` keeps each untrimmed row one way by
+  where it stands, its LiDAR mean and its hash: `Clipped` (garden, by a house), `Flailed` (`ClipLane`, `LANE`; lane 1.5-2.4 m,
+  field 1.3-2.2 m, `kept_height`), `Low` (`ClipTwig`, `TWIG`: 0.9-1.5 m, twigs and see-through foot), `Overgrown` (`ClipWild`
+  body, lane 2.2-3.8 m, under hedgerow trees). Lane rows 50/35/15 % grown/flailed/low, 2.4 m+ always grown, under 1 m never;
+  field rows under `WILD_FROM` 65 % low. Faces: `LANE` leaf [31,36,33], `TWIG` [32,35,31] (R/G 0.92-0.95, B/G 0.75-0.82 in
+  the match, the video's hedges 0.82-1.1 / 0.74-0.89; the old `FIELD` khaki read 1.07 / 0.6), `wood` twigs at three depths,
+  rough thin spots `THIN_CELLS_ROUGH` 26 x 60 (the clipped 9 x 23 read as a camouflage print at 20 m). Hedgerow trees
+  (`Source::Hedge`) are full/half/bare 1/2/6 (`HEDGEROW_STATES`: full crowns that low were tan leaf cards, s 12875). The tan
+  straw bushes were the tree set's grades (shrub_02 [0.4,0.34,0.17]); `bake/tree-set-t15.json` greens and darkens shrub,
+  hedge, bramble and scrub grades. Open: long flailed rows still read as flat boxes (6198); the video's 4-5 m wall at 12826
+  is loose bank shrubs here.
 - Hedge shape: a field section's top is `Shape` swells (1.2-3.3 m, x1.6 at shag 1) plus short steps (0.3-1.7 m, `PER_METRE` 4), `FIELD_RAGGED` 0.2; the "pyramids" at 6250 were the long swells (flat `Shape` = a flat box). Trimmed looks come from `buildings::Set::dwellings` (houses of 50 m2+, not sheds or barns) within `NEAT_REACH`; trimmed stubs of 2 shrubs or fewer are dropped (`NEAT_STUB_MIN`: boxes in pastures).
 - Renderer facts found on hedges: a mesh's x and z span half the section length either way; the shader turns a back face's normal,
   so thin triangles need straight-up normals; v reads down the picture from row 0; the writer draws every placement's card quad,

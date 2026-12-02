@@ -525,9 +525,11 @@ mod tests {
             ("privet", hedgeleaf::PRIVET),
             ("conifer", hedgeleaf::CONIFER),
             ("hornbeam", hedgeleaf::HORNBEAM),
-            ("field", hedgeleaf::FIELD),
+            ("lane", hedgeleaf::LANE),
+            ("twig", hedgeleaf::TWIG),
         ] {
-            let pic = picture(&look, 0, leaves.get(name).map(|(l, _)| l));
+            let photo = if matches!(name, "lane" | "twig") { "field" } else { name };
+            let pic = picture(&look, 0, leaves.get(photo).map(|(l, _)| l));
             // The tufts over a sky grey, brightened as the renderer's gain brightens them, under the face's left half.
             let (cw, ch) = (1024usize, FACE.1 + FRINGE.1);
             let mut crop = Vec::new();

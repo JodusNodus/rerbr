@@ -43,10 +43,66 @@ pub enum Species {
     ClipPrivet,
     ClipConifer,
     ClipHornbeam,
-    /// A field hedge ([`crate::hedgeleaf::FIELD`]) on the same mesh, rougher: the countryside's rows.
-    ClipField,
-    /// A field hedge let grow: the same with bare twig crowns over the top (a row at least [`WILD_FROM`] m high).
-    ClipFieldWild,
+    /// A lane or field hedge flailed once a year ([`crate::hedgeleaf::LANE`]) on the same mesh, rougher: dense and dark.
+    ClipLane,
+    /// A hedge let grow: the lane hedge's picture with bare twig crowns over the top ([`Upkeep::Overgrown`]'s body).
+    ClipWild,
+    /// A low field hedge flailed to a metre or so ([`crate::hedgeleaf::TWIG`]): stems and cut twigs, see-through at the foot.
+    ClipTwig,
+}
+
+/// How a hedge row is kept, which decides its look and height: by where it stands (a house's garden, the lane, a field), how
+/// high the leaf-off LiDAR has it, and its hash (neighbouring rows differ, as their owners do).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Upkeep {
+    /// A garden's clipped hedge (beech, hornbeam, privet, conifer): by a house.
+    Clipped,
+    /// Flailed once a year: a dense dark hedge with a flat, ragged top ([`Species::ClipLane`]).
+    Flailed,
+    /// Flailed low: a field hedge of a metre or so, twiggy and see-through ([`Species::ClipTwig`]).
+    Low,
+    /// Let grow: a body under bare crowns and small trees (`treeset::hedge_rows`).
+    Overgrown,
+}
+
+/// Shares (of 100) of the lane's rows that are let grow, flailed and (the rest) flailed low; a lane row this high (m, its
+/// mean) or more is let grow whatever its hash, one under [`LOW_UNDER`] is never let grow.
+const LANE_SHARES: (u64, u64) = (50, 85);
+const LANE_TALL: f64 = 2.4;
+const LOW_UNDER: f64 = 1.0;
+/// Shares of a field's rows from [`WILD_FROM`]: let grow (the rest flailed); under it: flailed low (the rest flailed).
+const FIELD_TALL_WILD: u64 = 60;
+const FIELD_LOW: u64 = 65;
+
+/// How the row is kept: `neat` by a house, `by_lane` within the lane's reach, `mean` its LiDAR height, `forced` inside a
+/// stage `overgrown` entry, `bits` its hash.
+pub fn upkeep(neat: bool, by_lane: bool, mean: f64, forced: bool, bits: u64) -> Upkeep {
+    let roll = (bits >> 12) % 100;
+    let pick = |share, a, b| if roll < share { a } else { b };
+    match () {
+        _ if neat => Upkeep::Clipped,
+        _ if forced => Upkeep::Overgrown,
+        _ if by_lane && mean >= LANE_TALL => Upkeep::Overgrown,
+        _ if by_lane && mean < LOW_UNDER => pick(50, Upkeep::Low, Upkeep::Flailed),
+        _ if by_lane => match roll {
+            r if r < LANE_SHARES.0 => Upkeep::Overgrown,
+            r if r < LANE_SHARES.1 => Upkeep::Flailed,
+            _ => Upkeep::Low,
+        },
+        _ if mean >= WILD_FROM => pick(FIELD_TALL_WILD, Upkeep::Overgrown, Upkeep::Flailed),
+        _ => pick(FIELD_LOW, Upkeep::Low, Upkeep::Flailed),
+    }
+}
+
+/// The drawn height of a flailed or low row at a point the LiDAR has at `h` m (its leaf-off returns undershoot): a flailed
+/// lane hedge 1.5-2.4 m, a flailed field one 1.3-2.2 m, a low one 0.9-1.5 m.
+pub fn kept_height(upkeep: Upkeep, by_lane: bool, h: f64) -> f64 {
+    match upkeep {
+        Upkeep::Low => (h * 1.1).clamp(0.9, 1.5),
+        Upkeep::Flailed if by_lane => (h * 1.4).clamp(1.5, 2.4),
+        Upkeep::Flailed => (h * 1.2).clamp(1.3, 2.2),
+        _ => h,
+    }
 }
 
 impl Species {
@@ -69,8 +125,9 @@ impl Species {
             | Self::ClipPrivet
             | Self::ClipConifer
             | Self::ClipHornbeam
-            | Self::ClipField
-            | Self::ClipFieldWild => [1.; 3],
+            | Self::ClipLane
+            | Self::ClipWild
+            | Self::ClipTwig => [1.; 3],
             // The generated leaf is yellow (hazel, beech) or tan: pulled toward the olive green of the video's hedges.
             Self::Hazel => tone(GRADE, [0.8, 1., 0.9]),
             Self::Beech => tone(GRADE, [0.62, 0.92, 0.8]),
@@ -92,8 +149,9 @@ impl Species {
             | Self::ClipPrivet
             | Self::ClipConifer
             | Self::ClipHornbeam
-            | Self::ClipField
-            | Self::ClipFieldWild => [1, 0, 0],
+            | Self::ClipLane
+            | Self::ClipWild
+            | Self::ClipTwig => [1, 0, 0],
         }
     }
 }
@@ -164,8 +222,8 @@ const FIELD_RAGGED: f64 = 0.35;
 const FIELD_MIN_SIZE: f64 = 0.5;
 
 /// What an overgrown (field) row is laid as when the field hedge has photographed leaves.
-const OVERGROWN: Species = Species::ClipField;
-/// A field row this high (m, its mean) or more is a hedge let grow ([`Species::ClipFieldWild`]), with this many bare
+const OVERGROWN: Species = Species::ClipLane;
+/// A field row this high (m, its mean) or more is a hedge let grow ([`Species::ClipWild`]), with this many bare
 /// crowns a metre.
 pub const WILD_FROM: f64 = 1.7;
 const WILD_CROWNS: f32 = 0.9;
@@ -563,13 +621,14 @@ impl HedgeSet {
         let (length, height, depth) = (4f32, 1.6f32, 0.8f32);
         // (species, name, look, the picture's leaves and seed (the wild field hedge wears the field's picture), crowns a metre)
         type Entry<'a> = (Species, &'a str, Hedge, (&'a str, usize), f32);
-        let species: [Entry; 6] = [
+        let species: [Entry; 7] = [
             (Species::ClipBeech, "beech", hedgeleaf::BEECH, ("beech", 0), 0.),
             (Species::ClipPrivet, "privet", hedgeleaf::PRIVET, ("privet", 1), 0.),
             (Species::ClipConifer, "conifer", hedgeleaf::CONIFER, ("conifer", 2), 0.),
             (Species::ClipHornbeam, "hornbeam", hedgeleaf::HORNBEAM, ("hornbeam", 3), 0.),
-            (Species::ClipField, "field", hedgeleaf::FIELD, ("field", 4), 0.),
-            (Species::ClipFieldWild, "fieldwild", hedgeleaf::FIELD, ("field", 4), WILD_CROWNS),
+            (Species::ClipLane, "field", hedgeleaf::LANE, ("field", 4), 0.),
+            (Species::ClipWild, "fieldwild", hedgeleaf::LANE, ("field", 4), WILD_CROWNS),
+            (Species::ClipTwig, "twig", hedgeleaf::TWIG, ("field", 5), 0.),
         ];
         // Each species' picture and each variant's sections are independent: made in parallel, inserted in order.
         use rayon::prelude::*;
@@ -612,7 +671,7 @@ impl HedgeSet {
                     cards: format!("clip_{name}/clip_{name}_LOD0~cards"),
                     capped: Some([end, both]),
                     species: *kind,
-                    trimmed: !matches!(kind, Species::ClipField | Species::ClipFieldWild),
+                    trimmed: !matches!(kind, Species::ClipLane | Species::ClipWild | Species::ClipTwig),
                     state: State::Full,
                     length: f64::from(length),
                     height: f64::from(height),
@@ -732,8 +791,11 @@ impl HedgeSet {
         let kind = Self::kind(spec, bits, self.field_photo);
         // A field row as high as a hedge let grow wears the bare crowns.
         let mean = heights.iter().sum::<f64>() / heights.len().max(1) as f64;
-        let kind =
-            if kind.0 == Species::ClipField && mean >= WILD_FROM { (Species::ClipFieldWild, kind.1) } else { kind };
+        let kind = if spec.species.is_none() && kind.0 == Species::ClipLane && mean >= WILD_FROM {
+            (Species::ClipWild, kind.1)
+        } else {
+            kind
+        };
         let total: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
         let height_at = |s: f64| -> f64 {
             let mut left = s;
@@ -760,8 +822,14 @@ impl HedgeSet {
             let step = if remaining < section.length * 1.5 { remaining } else { section.length };
             let (centre, heading) = at(s + step / 2.);
             // An occasional gap (a gateway, a dead stretch): a section left out, never at either end of the row.
-            let field = matches!(section.species, Species::ClipField | Species::ClipFieldWild);
-            let gap_share = if field { FIELD_GAP_SHARE } else { GAP_SHARE };
+            let field = matches!(section.species, Species::ClipLane | Species::ClipWild | Species::ClipTwig);
+            // A flailed hedge is kept: fewer gaps and a calmer top than one let grow or cut low by a field.
+            let kept = section.species == Species::ClipLane;
+            let gap_share = match (field, kept) {
+                (true, true) => GAP_SHARE * 2.,
+                (true, false) => FIELD_GAP_SHARE,
+                _ => GAP_SHARE,
+            };
             let gap = s > 0. && remaining > step * 1.5 && crate::wear::hash(bits, 7000 + index) < gap_share;
             if gap {
                 s += step;
@@ -777,7 +845,7 @@ impl HedgeSet {
                 // sections it stays near level: a step in the top there reads as a box.
                 let calm = if section.trimmed {
                     0.35
-                } else if matches!(section.species, Species::ClipField | Species::ClipFieldWild) {
+                } else if field {
                     // A field hedge's top wanders inside each section; a step between sections reads as a seam.
                     0.55
                 } else {
@@ -786,7 +854,8 @@ impl HedgeSet {
                 let wander = 1. + calm * WANDER * (crate::wear::noise(bits, (s + step / 2.) / 9.) * 2. - 1.);
                 // A field hedge is ragged: cut or grazed low in one stretch, left tall in the next.
                 let ragged = if field {
-                    1. + FIELD_RAGGED * (crate::wear::noise(bits ^ 0x5bd1, (s + step / 2.) / 6.) * 2. - 1.)
+                    let swing = if kept { FIELD_RAGGED * 0.4 } else { FIELD_RAGGED };
+                    1. + swing * (crate::wear::noise(bits ^ 0x5bd1, (s + step / 2.) / 6.) * 2. - 1.)
                 } else {
                     1.
                 };
@@ -972,17 +1041,49 @@ fn clip_from_bytes(bytes: &[u8]) -> Option<Clip> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn rows_are_kept_in_every_way_and_their_heights_follow() {
+        let kinds = |by_lane, mean| {
+            let mut seen = [0usize; 4];
+            for bits in 0..400u64 {
+                seen[upkeep(false, by_lane, mean, false, bits << 12) as usize] += 1;
+            }
+            seen
+        };
+        // The lane's rows of a middling height: every way but the garden's, mostly let grow.
+        let lane = kinds(true, 1.8);
+        assert!(lane[0] == 0 && lane[1] > 0 && lane[2] > 0 && lane[3] > lane[1], "{lane:?}");
+        // Tall lane rows always grow; short ones never do; a field's short rows are mostly low.
+        assert_eq!(kinds(true, 3.)[3], 400);
+        assert_eq!(kinds(true, 0.8)[3], 0);
+        let field = kinds(false, 0.8);
+        assert!(field[2] > field[1] && field[3] == 0, "{field:?}");
+        assert_eq!(upkeep(true, true, 3., true, 0), Upkeep::Clipped);
+        assert_eq!(upkeep(false, false, 0.5, true, 0), Upkeep::Overgrown);
+        // Low under flailed, a lane's flailed hedge taller than a field's, the rest at the LiDAR's height.
+        assert_eq!(kept_height(Upkeep::Low, true, 3.), 1.5);
+        assert_eq!(kept_height(Upkeep::Flailed, true, 0.5), 1.5);
+        assert_eq!(kept_height(Upkeep::Flailed, false, 0.5), 1.3);
+        assert!(kept_height(Upkeep::Flailed, true, 1.6) > kept_height(Upkeep::Flailed, false, 1.6));
+        assert_eq!(kept_height(Upkeep::Overgrown, true, 2.7), 2.7);
+    }
+
     /// `HEDGE_PICS=dir cargo test --release dump_section -- --ignored`: a clipped section drawn from the front and from
     /// 30, 60 and 90 degrees round, over sky grey, as `dir/section-AZ.png`.
     #[test]
     #[ignore]
     fn dump_section() {
         let Some(dir) = std::env::var_os("HEDGE_PICS") else { return };
-        // `HEDGE_WILD=1`: the wild field hedge (with `HEDGE_LEAVES=leaves.json` its photographed leaves) instead of privet.
-        let wild = std::env::var_os("HEDGE_WILD").is_some();
+        // `HEDGE_WILD=1`: the wild lane hedge (`HEDGE_WILD=twig` the gappy twig one; with `HEDGE_LEAVES=leaves.json` its
+        // photographed leaves) instead of privet.
+        let wild_kind = std::env::var("HEDGE_WILD").ok();
+        let wild = wild_kind.is_some();
         let leaves = std::env::var_os("HEDGE_LEAVES").map(|f| load_leaves(Path::new(&f)).unwrap()).unwrap_or_default();
-        let (look, shag, crowns) =
-            if wild { (crate::hedgeleaf::FIELD, 1., WILD_CROWNS) } else { (crate::hedgeleaf::PRIVET, 0., 0.) };
+        let (look, shag, crowns) = if let Some(k) = &wild_kind {
+            (if k == "twig" { crate::hedgeleaf::TWIG } else { crate::hedgeleaf::LANE }, 1., WILD_CROWNS)
+        } else {
+            (crate::hedgeleaf::PRIVET, 0., 0.)
+        };
         let photo = leaves.get(if wild { "field" } else { "privet" }).map(|(l, _)| l);
         let pic = crate::hedgebox::picture(&look, 1, photo);
         let part = crate::hedgebox::part(&pic, 9, 4., 1.6, 0.8, crate::hedgebox::Caps(false, false), shag, crowns);
