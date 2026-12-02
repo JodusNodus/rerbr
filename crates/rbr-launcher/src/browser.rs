@@ -7,6 +7,9 @@ use egui::{Align2, Color32, FontId, Key, Modifiers, Pos2, Rect, RichText, Sense,
 use crate::kit;
 use crate::theme::{self, TEXT, TEXT_2, TEXT_3};
 
+/// The Source dropdown's first option: no source picked.
+pub const ALL_SOURCES: &str = "All sources";
+
 pub const GREY: Color32 = theme::TEXT_2;
 pub const DIM: Color32 = theme::TEXT_3;
 pub const STAR: Color32 = theme::WARN;
@@ -270,6 +273,47 @@ pub fn dropdown<T: Clone + PartialEq>(
     });
 }
 
+/// Finds a click that opens a filter-bar dropdown around `x` (a test screenshot of an open menu): fresh draws
+/// until one has a popup open, scanning the filter bar's height top to bottom. `draw` draws the browser with its
+/// own fresh state on each attempt, so clicks that land elsewhere change nothing.
+#[cfg(test)]
+pub fn find_popup_click(draw: impl Fn(&egui::Context), x: f32) -> Option<egui::Pos2> {
+    for y in (60..=240).step_by(8) {
+        for dx in [-16.0, -8.0, 0.0, 8.0] {
+            let at = egui::Pos2::new(x + dx, y as f32);
+            let ctx = egui::Context::default();
+            let frame = |pressed: Option<bool>| {
+                let mut events = vec![egui::Event::PointerMoved(at)];
+                if let Some(pressed) = pressed {
+                    events.push(egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                ctx.run_pass(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 760.0))),
+                        events,
+                        ..Default::default()
+                    },
+                    &draw,
+                )
+                .textures_delta
+                .clear();
+            };
+            frame(None);
+            frame(Some(true));
+            frame(Some(false));
+            if egui::Popup::is_any_open(&ctx) {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
 /// A part of a bar drawn with the browser's state.
 type Part<'a, S> = &'a dyn Fn(&mut S, &mut egui::Ui);
 
@@ -329,6 +373,45 @@ pub fn search_box(ui: &mut egui::Ui, hint: &str, query: &mut String, focus: &mut
 /// The inspector's width, points.
 pub const INSPECTOR: f32 = 380.0;
 
+/// The list's width below which its columns narrow so the name keeps its room (a wider list keeps its full
+/// columns, as before).
+pub const NARROW: f32 = 560.0;
+
+/// The inspector's width for a page's body `avail` wide: full width when it fits beside the list, narrower below
+/// so the list's name column keeps its room (still wide enough for the fixed controls).
+pub fn inspector_width(avail: f32) -> f32 {
+    if avail >= 1000.0 {
+        INSPECTOR
+    } else {
+        (avail * 0.36).clamp(240.0, 340.0)
+    }
+}
+
+/// The inspector's scrolling content width for a page's body `avail` wide (its side padding off).
+pub fn inspector_content(avail: f32) -> f32 {
+    (inspector_width(avail).min(avail * 0.5) - 40.0).max(0.0)
+}
+
+/// `text` shortened with an ellipsis to fit `width`, unchanged when it fits.
+pub fn truncated(ui: &egui::Ui, text: &str, font: &FontId, width: f32) -> String {
+    let wide = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), font.clone(), TEXT).size().x;
+    if wide(text) <= width {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let candidate: String = chars[..mid].iter().collect::<String>() + "\u{2026}";
+        if wide(&candidate) <= width {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
+    }
+    chars[..lo].iter().collect::<String>() + "\u{2026}"
+}
+
 /// The inspector on the right of the page's body below its filter bar, with a border; call it before drawing the list,
 /// which takes what is left. Its `pinned` part (the buttons) keeps its room at the bottom; `scrolling` scrolls above it.
 pub fn inspector(ui: &mut egui::Ui, scrolling: impl FnOnce(&mut egui::Ui), pinned: impl FnOnce(&mut egui::Ui)) {
@@ -336,7 +419,7 @@ pub fn inspector(ui: &mut egui::Ui, scrolling: impl FnOnce(&mut egui::Ui), pinne
     ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, theme::LINE));
     let margin = egui::Margin { left: 20, right: 20, top: 20, bottom: 18 };
     let frame = egui::Frame::new().fill(theme::PAGE).inner_margin(margin);
-    let width = INSPECTOR.min(rect.width() * 0.5);
+    let width = inspector_content(rect.width()) + 40.0;
     egui::Panel::right(egui::Id::unique("browser inspector")).exact_size(width).frame(frame).show(ui, |ui| {
         let actions = egui::Frame::new().inner_margin(egui::Margin { top: 12, ..Default::default() });
         egui::Panel::bottom(egui::Id::unique("browser inspector actions"))
@@ -365,6 +448,22 @@ pub fn hint_bar(ui: &mut egui::Ui, shown: &str, keys: &[(&str, &str)], list: imp
     let rect = bar.response.rect;
     ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, theme::LINE));
     list(ui);
+}
+
+/// The room a fact row's label takes from the inspector's content width: a value wider than the rest wraps
+/// instead of widening the inspector past its panel (which would slide the list underneath it).
+const LABEL_ROOM: f32 = 64.0;
+
+/// A fact row's value in the inspector: wrapped to fit the content `width`, so a long value never widens the
+/// inspector past its panel.
+pub fn fact_value(ui: &mut egui::Ui, content: f32, text: &str) {
+    ui.set_max_width((content - LABEL_ROOM).max(40.0));
+    ui.add(egui::Label::new(text).wrap());
+}
+
+/// The width to truncate a fact row's folder path to in an inspector of content `width`.
+pub fn folder_width(content: f32) -> f32 {
+    (content - LABEL_ROOM - 8.0).max(40.0)
 }
 
 /// Takes the browser's keys and moves the highlight with the arrow and page keys; the keys.

@@ -43,6 +43,14 @@ CHAIN = (
 RMS_DB, PEAK_DB = -16.0, -1.0
 # Distances, metres: tens to two hundred, then fifties to five hundred, then hundreds to a thousand.
 RANGES = [*range(30, 201, 10), 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000]
+# Not Pacenote calls: the countdown's numbers and the damage calls the game says itself (1.02's `NUMBER::NUMBERS`
+# and `Audio\Speech\Broken\Eng`), voiced by the pack's clips when the install's `audio.dat` is absent
+# (`rbr_sound::data::CoDriverBank::builtin`, which names these files). Rendered with the calls, in no ini file.
+EXTRAS = [
+    "One", "Two", "Three",
+    "The battery's flat", "Steering's broken", "Engine problem", "We've lost the brakes", "Water temperature's high",
+    "Suspension's broken", "We've got a fire", "Gearbox is broken",
+]
 ONES = "zero one two three four five six seven eight nine".split()
 TENS = "_ ten twenty thirty forty fifty sixty seventy eighty ninety".split()
 
@@ -174,7 +182,7 @@ def main():
 
     kokoro = Kokoro(str(args.models / "kokoro-v1.0.onnx"), str(args.models / "voices-v1.0.bin"))
     calls = read_calls(HERE / "calls.tsv")
-    phrases = {phrase: None for *_, phrase in calls} | {spoken(m): m for m in RANGES}
+    phrases = {phrase: None for *_, phrase in calls} | {p: None for p in EXTRAS} | {spoken(m): m for m in RANGES}
     checker = Checker() if args.check else None
     if args.out.exists():
         shutil.rmtree(args.out)

@@ -24,9 +24,10 @@ use rbr_school::Lesson;
 
 use crate::browser::{DIM, GREY, STAR};
 use crate::catalog::car_label;
-use crate::drive_page::{column, split_columns, Summary};
+use crate::drive_page::Summary;
 use crate::kit;
 use crate::pages::{Issue, Page};
+use crate::responsive::{column, split_columns};
 use crate::theme::{self, white, GOOD, LINE, PANEL, ROW_SELECTED, TEXT, TEXT_2, TEXT_3, TEXT_LIST};
 use crate::Form;
 

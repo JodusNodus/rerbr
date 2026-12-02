@@ -163,6 +163,7 @@ mod pages;
 mod physics;
 mod preview;
 mod replay_page;
+mod responsive;
 mod school_page;
 mod screen_page;
 mod settings;
@@ -236,6 +237,8 @@ them (rsfdata/, Maps/<id>-<name>/, Cars/).
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
                             the program, one argument a line), and exit
   --screenshot DIR          draw the pages to PNGs in DIR, and exit
+  --screenshot-size WxH     with --screenshot: the pictures' size in pixels (default 1280x760)
+  --screenshot-only TEXT    with --screenshot: only the pictures with TEXT in their file name
   --screenshot-damage FILE  with --screenshot: also the service park on this damage file's car
   --install-from-disc DISC NGP|- OUT
                             set up a game folder OUT (new or empty) from the disc (.iso or folder) and the NGP
@@ -446,6 +449,12 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             "--standalone" => standalone = value,
             "--screenshot" => screenshot = Some(value),
             "--screenshot-damage" => rally_damage = Some(value),
+            "--screenshot-only" => capture::set_only(value.to_string_lossy().into_owned()),
+            "--screenshot-size" => {
+                let text = value.to_string_lossy();
+                let size = text.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+                capture::set_size(size.ok_or(format!("--screenshot-size {text}: WIDTHxHEIGHT"))?);
+            }
             "--physics" => {
                 let name = value.to_string_lossy();
                 let wrong = || format!("--physics {name}: ngp, experimental or experimental-brush");
@@ -540,8 +549,6 @@ struct Form {
     tyres_volume: f32,
     /// The co-driver calls the pace notes.
     codriver: bool,
-    /// The synthesised engine for cars without their own sound (`viewer --engine-synth`), off by default.
-    engine_synth: bool,
     /// The co-driver mod: the active Pacenote plugin (the chosen local pack, else the game folder's; none
     /// without either), the voice chosen (none: the plugin's, `command::ORIGINAL_VOICE`: 1.02's), the style and
     /// range set, and the stage's MyPacenotes notes.

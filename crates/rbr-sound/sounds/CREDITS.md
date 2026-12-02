@@ -7,9 +7,11 @@ tyre/contact voices (`tyre.rs`, `Rumble`, wetness, off-road, stones: `data.rs` `
 `scripts/make-contact-sounds.py`) and the disc-less world, ambience and effects (`data.rs` `without_audio_dat`:
 wind, birds, the siren, the helicopter, the bird strike, the countdown beep, the ignition, gear changes, the
 transmission and turbo loops, the blow-off valve, drivetrain clunks, dog rings, exhaust pops and bangs, the engine
-fire, the broken cooler and suspension squeaks, built by `scripts/make-discless-world.py`). The ranged crashes and
-1.02's co-driver still come from the player's own `audio.dat`, the engine from the synthesised voice or an FMOD
-bank. All files are mono 16-bit PCM WAV at 44100 Hz, made from the Freesound HQ previews (128 kbit/s MP3; the
+fire, the broken cooler and suspension squeaks, built by `scripts/make-discless-world.py`), and the default
+engine banks (`default_bank.rs` `sounds/engines/`, OGG Vorbis, built by `scripts/engine-banks/render.py`). The
+ranged crashes and 1.02's co-driver still come from the player's own `audio.dat`, the engine from a default bank
+or an FMOD bank. All files are mono 16-bit PCM WAV at 44100 Hz, made from the Freesound HQ previews (128 kbit/s
+MP3; the
 originals need a login) or synthesised (seeded NumPy, no source recording).
 
 | File | Source | Author | Licence | Edits |
@@ -65,3 +67,4 @@ originals need a login) or synthesised (seeded NumPy, no source recording).
 | `bang1.wav` to `bang6.wav` | procedural synthesis (`scripts/make-discless-world.py`, seed `0x4c44`) | none (ours) | n/a | The misfire's bangs (`exhaust.rs` `CAR::BANGS`): a low boom with a rattle tail, 0.38-0.50 s, -11.5 to -9.9 dBFS RMS. |
 | `cooler.wav` | procedural synthesis (`scripts/make-discless-world.py`, seed `0x4c44`) | none (ours) | n/a | The broken cooler's fan loop (`effects.rs`): hum harmonics with noise, 1.09 s seamless, -11.3 dBFS RMS. |
 | `squeak1.wav` to `squeak18.wav` | procedural synthesis (`scripts/make-discless-world.py`, seed `0x4c44`) | none (ours) | n/a | Suspension squeaks (`suspension.rs`): short FM creak chirps, 0.06-0.19 s, -24 to -11.5 dBFS RMS. |
+| `engines/<type>/<rpm>.ogg` (5 types x 17 loops) | [enginesound](https://github.com/DasEtwas/enginesound) @ `e5fcca5` (1.5.3), configs `scripts/engine-banks/*.esc` derived from its MIT examples | DasEtwas | [MIT](https://github.com/DasEtwas/enginesound/blob/master/LICENSE) | The default engine banks (`default_bank.rs`, played through the FMOD path): steady-rpm loops rendered offline by MIT software from our configs (no third-party recordings), i4/boxer4 from upstream `example4.esc` (boxer: exhaust runners x2.3 on cylinders 3+4), i5 from `example5.esc`, i6 from `example5.esc` plus a sixth cylinder, v8 from `example4.esc`'s cylinders cycled to 8 with even crank offsets; 2.0 s seamless loops every 500 rpm (1000-9000), 44.1 kHz mono, each loop -16 dBFS RMS, OGG Vorbis `-q:a 4`, 1.82 MB total. The generator is a dev tool, never shipped. |

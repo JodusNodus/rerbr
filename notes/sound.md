@@ -260,9 +260,12 @@ Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-
   drives, 14-20 m/s SND1 speed): tyres solo -13.6 (tarmac) to -15.5 dB (gravel, snow), rumble inside -19 to -23 dB
   (silent on tarmac and in dry by design), grus firing (~600 hits/run), off-road on surface 49; full chase mixes
   -11.6 to -13.6 dB, engine fundamental 135-145 Hz, contact solos peak under 1.0 (no clipping). The model's speed
-  law is linear to 20 m/s then capped (synthetic SND1 sweep), skid/squeal engage with grip/slip as retail. Blocker
-  for full-speed camera drives, not for sound: `rbr-sound --recording` re-steps hold the body (open-loop start
-  into a diverged countdown; SND1 still drives at 14-20 m/s, so levels/spectra/events are valid, poses are not).
+  law is linear to 20 m/s then capped (synthetic SND1 sweep), skid/squeal engage with grip/slip as retail.
+  `rbr-sound --recording` re-steps pace each 7 ms frame over the live step (CLK1, 5.04 NGP periods by cumulative
+  rounding; the countdown is ~379 answers again): poses track the recording (map 54 launches within 10 frames of it,
+  163 vs 171 m over the first 17 s of drive; map 44 the same shape). Residual NGP-against-1.02 physics drift (metres
+  over tens of seconds; the car can beach later in the stage) no pacing can close: bit-exactness against a 7 ms
+  recording is impossible at 1/720 s steps, the gate measures it on NGP recordings instead.
   `rbr-sound --btb SKY --surface NAME` renders converted stages (no weather row of their own); no GPU here, so no
   viewer replay drives and no ear check yet.
 
@@ -335,7 +338,8 @@ pack layout in `rbr_formats::pacenote`.
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
 - Built-in pack (2026-12-01, user decisions): Kokoro-82M's (Apache-2.0) voice bm_daniel, rendered offline by
   `scripts/codriver-tts/build_pack.py` from `scripts/codriver-tts/calls.tsv` (Pacenote call name, id, link, phrase:
-  every call our note sources use, corners in the Descriptive convention with each grade its own word, hairpin and
+  every id the Pacenote plugin's English styles define but `LINE_CHANGE`, `NIU_HAE` and `NIU_HANG`, 526 calls,
+  corners in the Descriptive convention with each grade its own word, hairpin and
   one to six and flat, the 90 as "two"; every 1.02 modifier; and/into/onto as links; distances 30-200 in tens, 250
   to 500 in fifties, then hundreds to 1000). A normal pack in the format `custom_codriver` reads; the launcher's
   `build.rs` zips it into the binary and `codriver_packs::builtin` installs it through the normal import path on
@@ -346,9 +350,15 @@ pack layout in `rbr_formats::pacenote`.
   off). Rendering: no punctuation (with "." or "!" Kokoro releases a final consonant into a vowel, "jump" heard as
   "jumper"), speed 1.45, the creaky voice it ends words with (an octave drop) faded (WORLD F0), then pitch +7 %, 4:1
   compression, a 300 Hz-3.4 kHz radio band, -16 dBFS RMS. Each clip is transcribed (faster-whisper small.en) and a
-  slower take (1.35, 1.25) replaces one not heard as written: 154 of 164 heard as written; the rest are homophones
-  or near ("brake"/"break", "black eyes", "one 30", "finished", "bump it", "to four"/"to two"/"to hairpin",
-  "open/tighten slightly"); not checked by ear. Tanner drives 132 calls, Bareyo 163 (`tests/builtin_pack.rs`).
+  slower take (1.35, 1.25) replaces one not heard as written: 391 of 481 heard as written; the rest are homophones
+  or near ("brake"/"break", "bale"/"bail", "at" heard as "and"/"a", "black eyes", "one 30"); not checked by ear.
+  The countdown's one to three and the eight damage calls are the same voice (`EXTRAS`, no ini entry), and
+  `CoDriverBank::builtin` plays them install or not (2026-12-02, the plan's Direction). Tanner drives 132 calls,
+  Bareyo 163; every English plugin id has a call (`tests/builtin_pack.rs`, `RBR_RSF`). Over the 185 note files
+  installed here (19177 spoken notes) only ids no installed style defines stay silent: 762 notes in 14 files, 13
+  of them Estonian stages using 1103-1917 (not in code). A re-render gives the same audio for every clip but four,
+  where the Whisper check picks another take (`bumps`, `care`, `one_thousand`, `to_three_plus`); the committed
+  takes were kept.
 - With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes
   through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
   `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail
@@ -460,43 +470,22 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 - `suspension_damage` (56 banks) is never set by the daemon; ours stays 0 (undamaged), which holds 306_maxi_B's
   one wheel bus-vol at -80 dB (inferred).
 
-## Synthesised engine (live, ours, phase 4a step 2)
+## Default engine banks (loop banks on the FMOD path, ours)
 
-A firing-pulse harmonic stack (orders 1-8 of rpm/60*cyl/2, tilt 1.7 to 1.05 with the load, half-order lope,
-per-firing jitter, firing-rate combustion hash) through a resonant exhaust (rpm-following low-pass,
-displacement-placed formant), plus intake noise and, on turbo cars, a spool-lagged whistle and a blow-off burst on
-lifts; a 27 Hz sputter past the rev limit. Chosen over engine-sim's waveguide (needs pipe geometry the car files
-do not carry) and over granular `.eng` resynthesis (retail assets, and no recordings exist for the uncovered
-engines). Live since step 2 (`Mixer::set_synth`, `Player::use_synth`): the mixer renders it into the engine scratch
-in the 16-bit range instead of the granular voice, through the same engine filter, gain, reflections, position,
-cabin filter and group volumes; the models drop the retail turbo loop and blow-off while it plays (it carries them
-inside). Inputs per step: the slew's rpm times the Doppler factor, `EngineNoise`'s load (throttle/100) and boost
-(SND1 `p[3]`); no physics writes, no new physics reads. Bank cars never use it (a bank mutes and replaces more).
-
-- When it plays: a car without an FMOD bank and no retail `audio.dat` always (disc-less engine sound; `without_audio_dat`
-  holds the embedded sounds); with the install present only when opted in (viewer and `rbr-sound` `--engine-synth`,
-  the launcher's Graphics & sound switch, default off, passed like the other sound options).
-- Per-car data (no retail assets): `EngineParams::for_pack`/`for_rsf`/`for_pack_model` read the pack's `common.lsp`
-  and first-found surface's `r_<surface>.lsp` through the game's readers (`Pack::read`, the `lsp` parser): cylinders
-  from `rbr_engine::class::classify` (a pure function of the car's metadata; `rbr-sound` depends on `rbr-engine` for
-  it alone), `IdleRPM_NGP`, `RPMLimit`, the `EngineType_NGP` turbo bit, `CylinderVolume_NGP`. The viewers build the
-  params and pass them into `rbr-sound`. Torque curve,
-  bore/stroke, pipes, muffler: not carried, guessed or unused.
-- Level (measured, `synth_engine` tests pin it): `CALIBRATION` 1.2 puts the op-point mean RMS (2000-6500 rpm at 0.2
-  and full load) at the in-car `LOUDNESS` target 0.255 (M3 0.2588, Fiesta 0.2643); the outside follows through the
-  shared path (no second trim). The load floor (0.12) and the idle curve (0.18 past a dead zone to full by a third
-  of the rev range) put the idle 13.7 dB under the mean against the M3 bank's 14.6 dB (the old trim left it 8.5 dB
-  loud); the whistle at 0.01 draws no narrow line (its 3.5-5.5 kHz peak 47 dB under the fundamental at full spool).
-  Bit-deterministic, no NaN, peaks clamped at 1 over 0-20000 rpm.
-- Step-1 pairs (same trace, chase, bank `--solo fmod` vs synth; WAVs+PNGs `/tmp/engine-synth/`, not kept): Fiesta
-  Rally2 (turbo 4-cyl), M3 E30 (NA 4-cyl), Fiesta Rally3 Evo (3-cyl on the shared 4-cyl Rally2 bank). The fundamental
-  and its harmonics land on the bank's; the valleys between harmonics run deeper (too clean).
-- Live check (same tanner drive, WAVs `/tmp/engine-synth-live/`, kept for the batch): the synth car against the
-  bank car in the full mix, -3.5/+2.5 dB by 5 s window while driving (different cars and traces, so not exact); the
-  synth's level-vs-rpm slope matches the retail `.eng`'s (both rise ~4 dB from 3000 to 4500 rpm, the bank stays flat).
-  A bank car renders byte-identical with and without this work. 36 us per 308-sample block (release, `cost` test),
-  the full mixer 5-7 ms per second of audio; no allocation per block (state kept in the mixer, one filter retune a
-  block). No ear check has happened yet. Blow-off and limiter barely occur in the traces, so both are uncompared.
+Steady-rpm loops rendered offline with DasEtwas/enginesound @ `e5fcca5` (MIT, `scripts/engine-banks/render.py`,
+configs `scripts/engine-banks/*.esc` derived from its examples: i4/i5 verbatim, boxer4 with unequal-length
+headers, i6/v8 even-fire derivations) replace the rejected synthesis, laid out as an in-memory FMOD bank
+(`rbr_sound::default_bank::bank`, `FmodCar::new`): an `engine_int`/`engine_ext` event of one looping layer per loop
+(rpm region each, auto-pitch from the loop's rpm, equal-power crossfade over rpm), on buses that dull (3 kHz,
+-5 dB, from the Fiesta Rally2 bank's on/off-throttle spectra at the same rpm) and quieten off the throttle; the int
+bus adds the 1 kHz cabin low-pass. Five banks (i4, boxer4, i5, i6, v8; 1000-9000 rpm every 500, 2.0 s seamless,
+44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 1.82 MB), picked by cylinders plus a Subaru boxer flag from
+`rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). The level comes from `fmod`'s trims like any bank. The bank
+has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Every pack or
+RSF car without a bank plays it, install or not: approved by ear (user, 2026-12-02), it replaced slot 5's retail
+sound for them, and the launcher switch went. `--default-bank` forces it on a bank car and `rbr-sound --no-fmod` plays
+slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Retail cars keep their own sounds
+(content of the install).
 
 ## Open
 

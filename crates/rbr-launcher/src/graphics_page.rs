@@ -12,6 +12,7 @@ use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale, Reflections};
 
 use crate::kit;
 use crate::pages::{combo, Choice};
+use crate::responsive;
 use crate::settings_page::{label_cell, row_tip};
 use crate::Form;
 
@@ -296,7 +297,8 @@ fn present_label(present: Present) -> (&'static str, &'static str) {
 /// The frame caps offered, frames a second (`viewer --max-fps`); 0, the first, is none.
 pub const FRAME_CAPS: [u32; 7] = [0, 30, 60, 90, 120, 144, 240];
 
-/// A whole-number slider with its unit `suffix` and hover `tip`.
+/// A whole-number slider with its unit `suffix` and hover `tip`: full width when there is room, narrower in a
+/// narrow column.
 pub(crate) fn slider(
     ui: &mut egui::Ui,
     value: &mut f32,
@@ -304,7 +306,7 @@ pub(crate) fn slider(
     suffix: &str,
     tip: &str,
 ) {
-    ui.spacing_mut().slider_width = 180.0;
+    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(100.0, 180.0);
     ui.add(egui::Slider::new(value, range).step_by(1.0).fixed_decimals(0).suffix(suffix)).on_hover_text(tip);
 }
 
@@ -374,11 +376,13 @@ impl Form {
     pub fn graphics_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("graphics").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
-                ui.columns(2, |columns| {
-                    self.view_fields(&mut columns[0]);
-                    self.quality(&mut columns[1]);
-                    columns[1].add_space(14.0);
-                    self.sound(&mut columns[1]);
+                responsive::stacks(ui, responsive::PANE, |ui, group| match group {
+                    0 => self.view_fields(ui),
+                    _ => {
+                        self.quality(ui);
+                        ui.add_space(14.0);
+                        self.sound(ui);
+                    }
                 });
             })
         });
@@ -617,15 +621,10 @@ impl Form {
             ];
             for (label, tip, value, max) in list {
                 row_tip(rows, label, tip, |ui| {
-                    ui.spacing_mut().slider_width = 220.0;
+                    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(120.0, 220.0);
                     ui.add(egui::Slider::new(value, 0.0..=max).max_decimals(2)).on_hover_text(tip);
                 });
             }
-            let tip = "A car without its own sound (no FMOD bank) plays a synthesised engine from its own data \
-                       instead of the Impreza's: without the retail install always, with it only when this is on. \
-                       Cars with a bank keep it. Off by default";
-            rows.switch_row("Synthesised engine for cars without their own sound", None, &mut self.engine_synth)
-                .on_hover_text(tip);
         });
         ui.add_space(4.0);
         kit::hint(ui, "1 is the game's volume. Volume goes up to 4, each group up to 2.");

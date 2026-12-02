@@ -240,6 +240,58 @@ impl Length {
     }
 }
 
+/// Where a stage comes from, as the Source dropdown and the inspector say it: one label in both places so the
+/// words cannot drift. A BTB stage of the player's folder is "Added by you", whether or not it looks like a
+/// BTB stage; an import keeps whose game it was converted from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Retail,
+    RallySimFans,
+    RallySimFansBtb,
+    Added,
+    AssettoCorsa,
+    DirtRally,
+}
+
+impl Source {
+    const ALL: [Source; 6] = [
+        Source::Retail,
+        Source::RallySimFans,
+        Source::RallySimFansBtb,
+        Source::Added,
+        Source::AssettoCorsa,
+        Source::DirtRally,
+    ];
+
+    /// The word for the filter bar's dropdown and the inspector's Source.
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Retail => "RBR 1.02",
+            Source::RallySimFans => "RallySimFans",
+            Source::RallySimFansBtb => "RallySimFans · BTB",
+            Source::Added => "Added by you",
+            Source::AssettoCorsa => "Assetto Corsa import",
+            Source::DirtRally => "DiRT Rally import",
+        }
+    }
+
+    fn from_label(label: &str) -> Option<Source> {
+        Source::ALL.into_iter().find(|s| s.label() == label)
+    }
+
+    /// The source of `row`.
+    pub fn of(row: &StageRow) -> Source {
+        match (row.retail, row.btb, row.added) {
+            (true, ..) => Source::Retail,
+            _ if row.import == Some(Import::AssettoCorsa) => Source::AssettoCorsa,
+            _ if row.import == Some(Import::DirtRally) => Source::DirtRally,
+            (_, _, true) => Source::Added,
+            (_, true, false) => Source::RallySimFansBtb,
+            _ => Source::RallySimFans,
+        }
+    }
+}
+
 /// What the player narrowed the list to.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Filter {
@@ -249,6 +301,8 @@ pub struct Filter {
     pub length: Length,
     /// A country by its code (`Some(None)`: the stages without one).
     pub country: Option<Option<String>>,
+    /// A source picked (`None`: all sources).
+    pub source: Option<Source>,
 }
 
 impl Filter {
@@ -256,6 +310,7 @@ impl Filter {
         self.surface.is_none_or(|s| row.surface == s)
             && self.length.contains(row.km)
             && self.country.as_ref().is_none_or(|c| row.country == *c)
+            && self.source.is_none_or(|s| Source::of(row) == s)
     }
 }
 
@@ -328,7 +383,8 @@ pub fn lines(
 ) -> Vec<Line> {
     let words: Vec<String> = filter.query.to_lowercase().split_whitespace().map(str::to_owned).collect();
     let accepted = |k: &usize| filter.accepts(&rows[*k]);
-    // A search covers every stage whatever the country: only the surface and the length narrow it.
+    // A search covers every stage whatever the country: only the surface, the length and the source narrow it.
+    // The source is a plain filter like the surface, not a scope like the country, so a search keeps it.
     let searched = |k: &usize| Filter { country: None, ..filter.clone() }.accepts(&rows[*k]);
     let sorted = |mut members: Vec<usize>| {
         match sort {
@@ -524,6 +580,7 @@ impl StageBrowser {
                 None => String::new(),
                 Some(code) => code.clone().unwrap_or_else(|| "-".to_owned()),
             },
+            source: self.filter.source.map(|s| s.label().to_owned()).unwrap_or_default(),
             selected: self.rows.get(self.nav.cursor).map(|r| r.number.to_string()),
             scroll: self.nav.offset(),
         }
@@ -546,11 +603,15 @@ impl StageBrowser {
             code => Some(Some(code.to_owned())),
         };
         let country = country.filter(|c| self.rows.iter().any(|r| r.country == *c));
+        let source = state.source.as_str();
+        let source = (!source.is_empty()).then(|| Source::from_label(source)).flatten();
+        let source = source.filter(|s| self.rows.iter().any(|r| Source::of(r) == *s));
         self.filter = Filter {
             query: state.query.clone(),
             surface: state.filter.parse().ok().filter(|n| *n < 3),
             length: state.length.parse::<usize>().ok().and_then(|n| Length::ALL.get(n)).copied().unwrap_or_default(),
             country,
+            source,
         };
         self.sort = Sort::from_word(&state.sort);
         let number = state.selected.as_deref().and_then(|s| s.parse::<u32>().ok());
@@ -719,7 +780,7 @@ impl StageBrowser {
         out
     }
 
-    /// The search, the scopes and the surface, country, length and sort dropdowns.
+    /// The search, the scopes and the surface, country, length, source and sort dropdowns.
     fn filter_bar(&mut self, ui: &mut egui::Ui, noun: &str, favourites: &[u32], recent: &[u32]) {
         let scopes = self.scopes();
         let labels: Vec<&str> = scopes.iter().map(|(_, l)| *l).collect();
@@ -734,9 +795,12 @@ impl StageBrowser {
             }))
             .collect();
         let lengths: Vec<(Length, String)> = Length::ALL.map(|l| (l, l.long_label().to_owned())).to_vec();
+        let sources: Vec<(Option<Source>, String)> = std::iter::once((None, browser::ALL_SOURCES.to_owned()))
+            .chain(sources(&self.rows).into_iter().map(|(s, n)| (Some(s), format!("{}  {n}", s.label()))))
+            .collect();
         let sorts: Vec<(Sort, String)> = Sort::ALL.map(|s| (s, s.label().to_owned())).to_vec();
-        const DROPS: [f32; 4] = [104.0, 124.0, 100.0, 128.0];
-        let sizes = (browser::segmented_width(ui, &labels), DROPS.iter().sum::<f32>() + 4.0 * 8.0, (150.0, 320.0));
+        const DROPS: [f32; 5] = [104.0, 124.0, 100.0, 176.0, 128.0];
+        let sizes = (browser::segmented_width(ui, &labels), DROPS.iter().sum::<f32>() + 5.0 * 8.0, (150.0, 320.0));
         let before = (self.filter.clone(), self.sort, self.collection.clone());
         let hint = format!("Search {noun}s: name, country, author, number");
         let counts = self.scope_counts(favourites, recent);
@@ -752,7 +816,7 @@ impl StageBrowser {
                     s.filter.query.clear();
                 }
             },
-            |s, ui| s.dropdowns(ui, (&surfaces, &countries, &lengths, &sorts), DROPS),
+            |s, ui| s.dropdowns(ui, (&surfaces, &countries, &lengths, &sources, &sorts), DROPS),
         );
         if before != (self.filter.clone(), self.sort, self.collection.clone()) {
             // Back to the search box, where the arrows move through the list.
@@ -760,15 +824,16 @@ impl StageBrowser {
         }
     }
 
-    /// The surface, country, length and sort dropdowns.
-    fn dropdowns(&mut self, ui: &mut egui::Ui, options: Options, widths: [f32; 4]) {
-        let (surfaces, countries, lengths, sorts) = options;
+    /// The surface, country, length, source and sort dropdowns.
+    fn dropdowns(&mut self, ui: &mut egui::Ui, options: Options, widths: [f32; 5]) {
+        let (surfaces, countries, lengths, sources, sorts) = options;
         let surface_text = self.filter.surface.map_or("Any surface", |s| SURFACES[s as usize]).to_owned();
         let country_text = match &self.filter.country {
             None => "All countries".to_owned(),
             Some(code) => code.as_deref().map_or("No country", country_name).to_owned(),
         };
         let length_text = self.filter.length.long_label().to_owned();
+        let source_text = self.filter.source.map_or(browser::ALL_SOURCES, Source::label).to_owned();
         let sort_text = format!("Sort: {}", self.sort.label());
         let surface = |s: &mut Self, ui: &mut egui::Ui| {
             browser::dropdown(ui, "stages surface", widths[0], &surface_text, &mut s.filter.surface, surfaces)
@@ -779,10 +844,13 @@ impl StageBrowser {
         let length = |s: &mut Self, ui: &mut egui::Ui| {
             browser::dropdown(ui, "stages length", widths[2], &length_text, &mut s.filter.length, lengths)
         };
-        let sort = |s: &mut Self, ui: &mut egui::Ui| {
-            browser::dropdown(ui, "stages sort", widths[3], &sort_text, &mut s.sort, sorts)
+        let source = |s: &mut Self, ui: &mut egui::Ui| {
+            browser::dropdown(ui, "stages source", widths[3], &source_text, &mut s.filter.source, sources)
         };
-        browser::in_order(ui, self, &[&surface, &country, &length, &sort]);
+        let sort = |s: &mut Self, ui: &mut egui::Ui| {
+            browser::dropdown(ui, "stages sort", widths[4], &sort_text, &mut s.sort, sorts)
+        };
+        browser::in_order(ui, self, &[&surface, &country, &length, &source, &sort]);
     }
 
     /// The list and the inspector below the filter bar.
@@ -795,11 +863,13 @@ impl StageBrowser {
         let confirm = &mut self.confirm;
         let mut removal = None;
         let (previews, facts) = (&mut *env.previews, env.facts);
+        // The inspector's content width: long values wrap to it instead of widening the inspector.
+        let content = browser::inspector_content(ui.available_width());
         browser::inspector(
             ui,
             |ui| {
                 if let Some((row, map)) = &selected {
-                    inspect(ui, row, map, previews, facts);
+                    inspect(ui, content, row, map, previews, facts);
                 }
             },
             |ui| {
@@ -830,8 +900,10 @@ impl StageBrowser {
         let third = if self.filter.country.is_some() { Column::Author } else { Column::Country };
         let (collection, empty) = (self.collection.clone(), self.filter.query.trim().is_empty());
         browser::hint_bar(ui, &shown, &keys, |ui| {
+            // A narrow list narrows the columns so the name keeps its room.
+            let widths = if ui.available_width() < browser::NARROW { &COMPACT } else { &WIDTHS };
             let titles = [(third.label(), false), ("Length", true), ("Surface", false)];
-            browser::list_header(ui, "Name", &WIDTHS, &titles);
+            browser::list_header(ui, "Name", widths, &titles);
             if count == 0 {
                 let hint = match (&collection, empty) {
                     (Collection::Favourites, true) if favourites.is_empty() => {
@@ -856,7 +928,7 @@ impl StageBrowser {
                     let row = &self.rows[k];
                     let (rect, response, star) = row_slot(ui, k);
                     let favourite = favourites.contains(&row.number);
-                    draw_row(ui, rect, row, third, k == nav.cursor, response.hovered(), favourite);
+                    draw_row(ui, rect, row, widths, third, k == nav.cursor, response.hovered(), favourite);
                     let response = match &row.problem {
                         Some(problem) => response.on_hover_text(format!("cannot start: {problem}")),
                         None => response,
@@ -875,26 +947,42 @@ impl StageBrowser {
     }
 }
 
-/// The dropdowns' options: surface, country, length, sort.
-type Options<'a> =
-    (&'a [(Option<u32>, String)], &'a [(Option<Option<String>>, String)], &'a [(Length, String)], &'a [(Sort, String)]);
+/// The dropdowns' options: surface, country, length, source, sort.
+type Options<'a> = (
+    &'a [(Option<u32>, String)],
+    &'a [(Option<Option<String>>, String)],
+    &'a [(Length, String)],
+    &'a [(Option<Source>, String)],
+    &'a [(Sort, String)],
+);
 
-/// What kind of stage it is, as the inspector says it.
-fn kind(row: &StageRow) -> &'static str {
-    match (row.retail, row.btb, row.added) {
-        (true, ..) => "RBR 1.02",
-        _ if row.import == Some(Import::AssettoCorsa) => "Added by you · Assetto Corsa import",
-        _ if row.import == Some(Import::DirtRally) => "Added by you · DiRT Rally import",
-        (_, true, true) => "Added by you · BTB",
-        (_, false, true) => "Added by you",
-        (_, true, false) => "RallySimFans · BTB",
-        _ => "RallySimFans",
+/// The sources with at least one row, with how many of their stages can start: the Source dropdown's options
+/// after "All sources".
+fn sources(rows: &[StageRow]) -> Vec<(Source, usize)> {
+    Source::ALL
+        .into_iter()
+        .filter(|s| rows.iter().any(|r| Source::of(r) == *s))
+        .map(|s| {
+            let n = rows.iter().filter(|r| r.startable() && Source::of(r) == s).count();
+            (s, n)
+        })
+        .collect()
+}
+
+/// What kind of stage it is, as the inspector says it: the source's label, with whose game an import was converted
+/// from after it (imports are the player's own stages).
+fn kind(row: &StageRow) -> String {
+    let source = Source::of(row);
+    match source {
+        Source::AssettoCorsa | Source::DirtRally => format!("Added by you · {}", source.label()),
+        _ => source.label().to_owned(),
     }
 }
 
 /// The inspector's scrolling part: the picture, the name with its length and surface, and the facts in a panel.
 fn inspect(
     ui: &mut egui::Ui,
+    content: f32,
     row: &StageRow,
     map: &Map,
     previews: &mut Previews,
@@ -908,11 +996,13 @@ fn inspect(
         if !row.btb {
             rows.row("Number", |ui| _ = ui.label(row.number.to_string()));
         }
-        rows.row("Country", |ui| _ = ui.label(row.country_name()));
-        rows.row("Author", |ui| _ = ui.label(row.author.as_deref().unwrap_or("unknown")));
-        rows.row("Source", |ui| _ = ui.label(kind(row)));
+        rows.row("Country", |ui| browser::fact_value(ui, content, row.country_name()));
+        rows.row("Author", |ui| {
+            browser::fact_value(ui, content, row.author.as_deref().unwrap_or("unknown"));
+        });
+        rows.row("Source", |ui| browser::fact_value(ui, content, &kind(row)));
         for (label, value) in facts(row) {
-            rows.row(label, |ui| _ = ui.add(egui::Label::new(value).wrap()));
+            rows.row(label, |ui| browser::fact_value(ui, content, &value));
         }
         if let Some(folder) = &row.folder {
             rows.row("Folder", |ui| {
@@ -921,7 +1011,7 @@ fn inspect(
                 }
                 let name = folder.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                 let font = theme::mono(11.0);
-                let text = browser::left_truncated(ui, &name, &font, ui.available_width() - 8.0);
+                let text = browser::left_truncated(ui, &name, &font, browser::folder_width(content));
                 ui.label(RichText::new(text).font(font).color(TEXT_2)).on_hover_text(folder.display().to_string());
             });
         }
@@ -943,7 +1033,8 @@ fn actions(
         kit::status_dot(ui, theme::WARN, &format!("Cannot start: {problem}"));
         ui.add_space(8.0);
     }
-    ui.horizontal(|ui| {
+    // The buttons wrap under each other when the inspector is narrow; one row when it fits.
+    ui.horizontal_wrapped(|ui| {
         if favourite_button(ui, favourite).clicked() {
             action = Some(Action::Favourite(row.number));
         }
@@ -983,6 +1074,8 @@ fn actions(
 
 /// The right-aligned columns of the list, widths: country or author, length, surface.
 const WIDTHS: [f32; 3] = [130.0, 64.0, 84.0];
+/// The same columns for a narrow list: the name keeps the room.
+const COMPACT: [f32; 3] = [96.0, 54.0, 68.0];
 
 #[derive(Clone, Copy)]
 enum Column {
@@ -1005,19 +1098,30 @@ impl Column {
 }
 
 /// A stage's row: its star, name, country or author, length and surface; the highlighted one filled.
-fn draw_row(ui: &egui::Ui, rect: Rect, row: &StageRow, column: Column, cursor: bool, hovered: bool, favourite: bool) {
+#[allow(clippy::too_many_arguments)]
+fn draw_row(
+    ui: &egui::Ui,
+    rect: Rect,
+    row: &StageRow,
+    widths: &[f32; 3],
+    column: Column,
+    cursor: bool,
+    hovered: bool,
+    favourite: bool,
+) {
     let p = ui.painter();
-    let (c, name_right) = browser::columns(rect, &WIDTHS);
+    let (c, name_right) = browser::columns(rect, widths);
     let startable = row.startable();
     paint_selection(ui, rect, cursor, hovered);
     paint_star(p, Pos2::new(rect.left() + 14.0, rect.center().y), favourite, hovered || cursor);
     let (name_colour, dim) = if startable { (TEXT_LIST, TEXT_2) } else { (TEXT_DISABLED, TEXT_3) };
     let font = FontId::proportional(13.0);
-    paint_cell(p, rect, browser::name_x(rect), name_right, &row.name, font.clone(), name_colour);
+    let name = browser::truncated(ui, &row.name, &font, name_right - browser::name_x(rect));
+    paint_cell(p, rect, browser::name_x(rect), name_right, &name, font.clone(), name_colour);
     paint_cell(p, rect, c[0], c[1] - 8.0, column.text(row), font.clone(), dim);
     let km = row.km.map_or(String::new(), |km| format!("{km:.1} km"));
     let km = p.layout_no_wrap(km, theme::mono(11.0), dim);
-    p.galley(Pos2::new(c[1] + WIDTHS[1] - km.size().x, rect.center().y - km.size().y / 2.0), km, dim);
+    p.galley(Pos2::new(c[1] + widths[1] - km.size().x, rect.center().y - km.size().y / 2.0), km, dim);
     match &row.problem {
         Some(problem) => paint_cell(p, rect, c[2], rect.right(), problem, FontId::proportional(12.0), theme::WARN),
         None => {
@@ -1243,6 +1347,139 @@ mod tests {
         assert_eq!(items(&favourite).collect::<Vec<_>>(), [5, 1, 0]);
     }
 
+    /// A BTB stage: RallySimFans' when it is not added, the player's own (or an import) when it is.
+    fn btb_map(number: u32, name: &str, import: Option<Import>) -> Map {
+        Map {
+            number,
+            stages: vec![Stage { name: name.to_owned(), map: number, letter: 'M' }],
+            origin: Origin::Btb(crate::btb::Btb {
+                folder: format!("/tracks/{name}").into(),
+                name: name.to_owned(),
+                author: Some("author".to_owned()),
+                country: Some("FI".to_owned()),
+                place: None,
+                km: Some(7.0),
+                surface: "gravel",
+                circuit: false,
+                problem: None,
+                import,
+                weather: [None, None],
+            }),
+        }
+    }
+
+    #[test]
+    fn the_source_filter_lists_each_source() {
+        // One of every source: retail, RallySimFans, RallySimFans BTB, an added classic stage, an added BTB
+        // stage (no "Added by you · BTB": it is "Added by you"), and the two imports.
+        let maps = vec![
+            Map { number: 54, stages: Vec::new(), origin: Origin::Retail },
+            rsf_map(5),
+            btb_map(1040, "Hokkara", None),
+            rsf_map(6),
+            btb_map(1041, "Mine", None),
+            btb_map(1042, "Lake", Some(Import::AssettoCorsa)),
+            btb_map(1043, "Hill", Some(Import::DirtRally)),
+            rsf_map(1),
+        ];
+        let mut rows = rows_of(&maps);
+        for k in [3, 4, 5, 6] {
+            rows[k].added = true;
+        }
+        let of: Vec<Source> = rows.iter().map(Source::of).collect();
+        assert_eq!(
+            of,
+            [
+                Source::Retail,
+                Source::RallySimFans,
+                Source::RallySimFansBtb,
+                Source::Added,
+                Source::Added,
+                Source::AssettoCorsa,
+                Source::DirtRally,
+                Source::RallySimFans,
+            ]
+        );
+        for (row, source) in rows.iter().zip(of) {
+            let said = kind(row);
+            assert!(said.contains(source.label()), "{said} says {source:?}");
+        }
+        assert_eq!(
+            [kind(&rows[0]), kind(&rows[2]), kind(&rows[3]), kind(&rows[5]), kind(&rows[6])],
+            [
+                "RBR 1.02",
+                "RallySimFans · BTB",
+                "Added by you",
+                "Added by you · Assetto Corsa import",
+                "Added by you · DiRT Rally import",
+            ]
+            .map(str::to_owned)
+        );
+        // The options list only the sources with a row, each with its startable count.
+        assert_eq!(
+            sources(&rows),
+            [
+                (Source::Retail, 1),
+                (Source::RallySimFans, 1),
+                (Source::RallySimFansBtb, 1),
+                (Source::Added, 2),
+                (Source::AssettoCorsa, 1),
+                (Source::DirtRally, 1),
+            ]
+        );
+        let without_imports: Vec<StageRow> = rows.iter().filter(|r| r.import.is_none()).cloned().collect();
+        assert!(sources(&without_imports).iter().all(|(s, _)| !matches!(s, Source::AssettoCorsa | Source::DirtRally)));
+        // Each source lists its own stages; all sources list everything.
+        let list = |source| {
+            let filter = Filter { source, ..Filter::default() };
+            items(&lines(&rows, &Collection::All, &filter, Sort::Name, &[], &[])).collect::<Vec<_>>()
+        };
+        assert_eq!(list(None), [6, 2, 5, 4, 1, 3, 0]);
+        assert_eq!(list(Some(Source::Retail)), [0]);
+        assert_eq!(list(Some(Source::RallySimFans)), [1]);
+        assert_eq!(list(Some(Source::RallySimFansBtb)), [2]);
+        assert_eq!(list(Some(Source::Added)), [4, 3]);
+        assert_eq!(list(Some(Source::AssettoCorsa)), [5]);
+        assert_eq!(list(Some(Source::DirtRally)), [6]);
+        // The blocked stages have their own collection, narrowed by source too.
+        let blocked = |source| {
+            let filter = Filter { source, ..Filter::default() };
+            items(&lines(&rows, &Collection::CannotStart, &filter, Sort::Name, &[], &[])).collect::<Vec<_>>()
+        };
+        assert_eq!(blocked(None), [7]);
+        assert_eq!(blocked(Some(Source::RallySimFans)), [7]);
+        assert!(blocked(Some(Source::Retail)).is_empty());
+        // A search keeps the source, like the surface and the length: "synthetic" matches the RallySimFans
+        // stages and the added classic one.
+        let found = |source| {
+            let filter = Filter { query: "synthetic".into(), source, ..Filter::default() };
+            items(&lines(&rows, &Collection::All, &filter, Sort::Name, &[], &[])).collect::<Vec<_>>()
+        };
+        assert_eq!(found(None), [3, 1, 7]);
+        assert_eq!(found(Some(Source::Added)), [3]);
+        assert_eq!(found(Some(Source::RallySimFans)), [1, 7]);
+        assert!(found(Some(Source::Retail)).is_empty());
+    }
+
+    #[test]
+    fn restoring_an_unknown_or_missing_source_picks_all_sources() {
+        let mut browser = StageBrowser::default();
+        browser.set_rows(some());
+        browser.open_on(0, &[], None);
+        let mut state = browser.state();
+        state.source = "No such source".into();
+        browser.restore(&state);
+        assert_eq!(browser.filter.source, None);
+        // A known source with no row in this catalogue.
+        state.source = Source::RallySimFansBtb.label().into();
+        browser.restore(&state);
+        assert_eq!(browser.filter.source, None);
+        state.source = Source::RallySimFans.label().into();
+        browser.restore(&state);
+        assert_eq!(browser.filter.source, Some(Source::RallySimFans));
+        assert_eq!(browser.state().source, Source::RallySimFans.label());
+    }
+
     #[test]
     fn reopening_and_restoring_keep_the_stage_picker_state() {
         let mut browser = StageBrowser::default();
@@ -1254,6 +1491,7 @@ mod tests {
             surface: Some(2),
             length: Length::Medium,
             country: Some(Some("ES".into())),
+            source: Some(Source::RallySimFans),
         };
         browser.sort = Sort::Newest;
         browser.nav.restore(1, 140.0);
@@ -1477,5 +1715,139 @@ mod tests {
             .unwrap();
             crate::capture::write_png(&dir.join(format!("stage-browser-{name}.png")), &rgba).unwrap();
         }
+    }
+
+    /// At the window's smallest size the inspector's long facts wrap instead of widening the inspector past
+    /// its panel (which used to slide the list underneath it): nothing overflows.
+    #[test]
+    fn a_narrow_inspector_fits_long_facts() {
+        let maps = vec![
+            Map { number: 54, stages: Vec::new(), origin: Origin::Retail },
+            btb_map(1042, "Les noirs - Thizy", Some(Import::AssettoCorsa)),
+        ];
+        let mut rows = rows_of(&maps);
+        rows[1].added = true;
+        let mut browser = StageBrowser::default();
+        browser.set_rows(rows);
+        browser.start_page(1);
+        let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0))),
+                ..Default::default()
+            };
+            ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root| {
+                    egui::Panel::left("narrow sidebar").exact_size(220.0).show(root, |_| {});
+                    egui::CentralPanel::default().show(root, |ui| {
+                        let facts = |row: &StageRow| {
+                            vec![
+                                ("Weather", "good dry · bad wet".to_owned()),
+                                ("Country", row.country_name().to_owned()),
+                                ("Author", "JCRR and co (boblebric, touno71,wimdes,dude350z)".to_owned()),
+                                ("Source", "Added by you · Assetto Corsa import".to_owned()),
+                            ]
+                        };
+                        let env =
+                            Env { maps: &maps, favourites: &[], recent: &[], previews: &mut previews, facts: &facts };
+                        browser.ui(ui, env);
+                    });
+                });
+            })
+            .textures_delta
+            .clear();
+        }
+        assert!(crate::responsive::scan(&ctx).is_empty());
+    }
+
+    /// One of every source, the added ones the player's own: what the Source screenshots draw.
+    fn source_maps() -> (Vec<Map>, Vec<StageRow>) {
+        let maps = vec![
+            Map { number: 54, stages: Vec::new(), origin: Origin::Retail },
+            rsf_map(5),
+            btb_map(1040, "Hokkara", None),
+            rsf_map(6),
+            btb_map(1041, "Mine", None),
+            btb_map(1042, "Lake", Some(Import::AssettoCorsa)),
+            btb_map(1043, "Hill", Some(Import::DirtRally)),
+        ];
+        let mut rows = rows_of(&maps);
+        for k in [3, 4, 5, 6] {
+            rows[k].added = true;
+        }
+        (maps, rows)
+    }
+
+    /// Draws `browser` with `maps` to an image: the Source screenshots' frame.
+    fn shot_browser(browser: &mut StageBrowser, maps: &[Map], previews: &mut Previews) -> Result<Vec<u8>, String> {
+        let facts = |_: &StageRow| vec![("Weather", "good dry · bad wet".to_owned()), ("Ghost", "none yet".into())];
+        crate::capture::draw(|ctx| {
+            ctx.root_ui(|root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    let env = Env { maps, favourites: &[54], recent: &[], previews: &mut *previews, facts: &facts };
+                    browser.ui(ui, env)
+                })
+            });
+        })
+    }
+
+    /// The Source dropdown closed on "All sources", on the longest label and open: `DIR/stage-source-*.png`
+    /// (`RBR_LAUNCHER_SOURCE_SHOTS`, default `/tmp/catalog-by-source`). Look at them: the dropdown fits its width
+    /// next to the other dropdowns at the default window size.
+    #[test]
+    fn source_screenshots() {
+        let dir = std::env::var_os("RBR_LAUNCHER_SOURCE_SHOTS")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| "/tmp/catalog-by-source".into());
+        let (maps, rows) = source_maps();
+        let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
+        for (name, source) in [("all", None), ("selected", Some(Source::AssettoCorsa))] {
+            let mut browser = StageBrowser::default();
+            browser.set_rows(rows.clone());
+            browser.open_on(1, &[54], Some(Collection::All));
+            browser.filter.source = source;
+            let rgba = shot_browser(&mut browser, &maps, &mut previews).unwrap();
+            crate::capture::write_png(&dir.join(format!("stage-source-{name}.png")), &rgba).unwrap();
+        }
+        // The open menu: a click on the Source dropdown, the filter bar's rightmost one.
+        let click = crate::browser::find_popup_click(
+            |ctx| {
+                let (maps, rows) = source_maps();
+                let mut browser = StageBrowser::default();
+                browser.set_rows(rows);
+                browser.open_on(1, &[54], Some(Collection::All));
+                let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
+                ctx.root_ui(|root| {
+                    egui::CentralPanel::default().show(root, |ui| {
+                        let facts = |_: &StageRow| vec![("Weather", "good dry · bad wet".to_owned())];
+                        let env =
+                            Env { maps: &maps, favourites: &[54], recent: &[], previews: &mut previews, facts: &facts };
+                        browser.ui(ui, env)
+                    })
+                });
+            },
+            1260.0 - 128.0 - 8.0 - 176.0 / 2.0,
+        )
+        .expect("the Source dropdown opens");
+        let mut browser = StageBrowser::default();
+        browser.set_rows(rows);
+        browser.open_on(1, &[54], Some(Collection::All));
+        let facts = |_: &StageRow| vec![("Weather", "good dry · bad wet".to_owned()), ("Ghost", "none yet".into())];
+        let rgba = crate::capture::draw_clicking(
+            |ctx| {
+                ctx.root_ui(|root| {
+                    egui::CentralPanel::default().show(root, |ui| {
+                        let env =
+                            Env { maps: &maps, favourites: &[54], recent: &[], previews: &mut previews, facts: &facts };
+                        browser.ui(ui, env)
+                    })
+                });
+            },
+            &[click],
+        )
+        .unwrap();
+        crate::capture::write_png(&dir.join("stage-source-open.png"), &rgba).unwrap();
     }
 }

@@ -27,6 +27,7 @@ pub mod car;
 pub mod codriver;
 pub mod custom_codriver;
 pub mod data;
+pub mod default_bank;
 pub mod device;
 pub mod driveshaft;
 pub mod effects;
@@ -41,7 +42,6 @@ pub mod preview;
 pub mod reflections;
 pub mod scripted;
 pub mod suspension;
-pub mod synth_engine;
 pub mod tyre;
 pub mod verge;
 pub mod voice;
@@ -68,7 +68,6 @@ use crate::posted::Fed;
 pub use crate::scripted::Events;
 use crate::scripted::Scripted;
 use crate::suspension::Suspension;
-use crate::synth_engine::EngineParams;
 use crate::tyre::Tyres;
 use crate::verge::Verges;
 use crate::voice::Command;
@@ -111,10 +110,8 @@ pub struct Models {
     pub scripted: Scripted,
     pub effects: Effects,
     /// The car's FMOD bank, playing instead of the 1.02 engine, turbo and transmission voices (`fmod`, ours).
+    /// A car without its own bank gets the default engine bank here instead (`default_bank`).
     pub fmod: Option<FmodCar>,
-    /// The synthesised engine plays the engine voice instead of the retail granular one (ours, phase 4a step 2):
-    /// cars without an FMOD bank, disc-less always and with `Player::use_synth` when opted in. Bank cars never set it.
-    pub synth: bool,
     /// The random numbers the models pick with (ours; the original uses the CRT `rand()`).
     rng: Rng,
     /// The part of a game frame ([`tyre::FRAME_RATE`]) not yet run.
@@ -148,7 +145,6 @@ impl Models {
             ),
             codriver: CoDriver::default(),
             custom: None,
-            synth: false,
             world: World::new(bank.world_gains, sky, spheres),
             scripted: Scripted::new(bank.scripted_gains),
             effects: Effects::new(bank.effect_gains, bank.dog_rings.len()),
@@ -180,17 +176,8 @@ impl Models {
         }
         self.car.gear_click = self.fmod.as_ref().and_then(FmodCar::gear_click);
         out.extend(self.car.step(sound, inside, ngp, frame));
-        // The synth carries the turbo and the blow-off valve inside its voice, so the retail ones stay silent;
-        // the whine, the exhaust pops and the reflections keep playing (ours, phase 4a step 2).
-        if self.synth {
-            out.retain(|c| {
-                !matches!(
-                    c,
-                    Command::Loop { voice: crate::voice::Loop::Turbo, .. }
-                        | Command::Effect { shot: crate::voice::Shot::BlowOff, .. }
-                )
-            });
-        }
+        // The loop bank carries no turbo, so the retail turbo loop and blow-off valve keep playing (the one turbo
+        // source; ours). The whine, the exhaust pops and the reflections keep playing too.
         out.push(Command::Roadside(scene.roadside));
         let car_distance = (0..3).map(|i| (scene.car[i] - scene.listener[i]).powi(2)).sum::<f32>().sqrt();
         out.extend(self.tyres.step(
@@ -425,18 +412,6 @@ impl Player {
         self.models.fmod = Some(car);
     }
 
-    /// Plays the synthesised engine (`synth_engine`) for the car's `params` instead of its 1.02 engine voice.
-    /// For a car without an FMOD bank only: bank cars keep their bank. The voice is pure DSP (no samples), so
-    /// setting it allocates nothing on the audio thread; the models only stop sending the retail turbo and
-    /// blow-off commands the synth carries inside.
-    pub fn use_synth(&mut self, params: EngineParams) {
-        if let Ok(mut fed) = self.mixer.lock() {
-            fed.catch_up();
-            fed.mixer.set_synth(params);
-        }
-        self.models.synth = true;
-    }
-
     /// Calls the notes with a co-driver mod instead of 1.02's co-driver, muted as the co-driver switch is. The
     /// samples are copied before taking the mixer lock; only the swap runs under it.
     pub fn use_codriver(&mut self, mut custom: CustomCoDriver) {
@@ -491,46 +466,54 @@ mod tests {
         assert_eq!([7, 6, 8].map(ngp_call), [6, 7, 8]);
     }
 
-    /// The synth keeps the engine's commands but not the retail turbo or blow-off ones (the synth carries them
-    /// inside), and renders the engine bus itself: a different, audible source from the retail voice.
+    /// The default engine bank plays the engine voice instead of the retail granular one (the retail turbo loop
+    /// keeps playing: the one turbo source), like an FMOD-bank car.
     #[test]
-    fn the_synth_replaces_the_retail_engine_voice() {
+    fn the_default_bank_replaces_the_retail_engine_voice() {
         let Some(data) = Data::from_env() else {
             eprintln!("skipping: RBR_DATA is not set");
             return;
         };
         let bank = CarBank::load(&data, 0).unwrap();
-        let params = EngineParams { cylinders: 4, idle_rpm: 1000.0, max_rpm: 7500.0, turbo: true, displacement_l: 2.0 };
+        let params = crate::default_bank::EngineParams {
+            cylinders: 4,
+            boxer: false,
+            idle_rpm: 1000.0,
+            max_rpm: 7500.0,
+            turbo: true,
+        };
         let mut inputs = Inputs::default();
         inputs.sound.engine[0] = (3000.0f32 / 9.549_296).to_bits();
         inputs.sound.engine[1] = 1.0f32.to_bits();
         inputs.sound.engine[2] = 500.0f32.to_bits();
         inputs.sound.engine[3] = 2.0f32.to_bits();
         inputs.sound.engine[6] = 0.5f32.to_bits();
-        let commands = |synth: bool| {
+        let commands = |default: bool| {
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
-            models.synth = synth;
+            if default {
+                models.fmod = Some(FmodCar::new(&crate::default_bank::bank(&params)).unwrap());
+            }
             (0..12).flat_map(|_| models.step(&inputs, &Scene::default())).collect::<Vec<_>>()
         };
         let engine = |c: &[Command]| {
             c.iter().any(|c| matches!(c, Command::Engine(_)))
-                && c.iter().any(|c| matches!(c, Command::Gain { voice: voice::Loop::Engine, .. }))
+                && c.iter().any(|c| matches!(c, Command::Gain { voice: voice::Loop::Engine, gain } if *gain > 0.0))
         };
         let turbo = |c: &[Command]| {
             c.iter().any(|c| matches!(c, Command::Loop { voice: voice::Loop::Turbo, gain, .. } if *gain > 0.0))
         };
-        let valve = |c: &[Command]| c.iter().any(|c| matches!(c, Command::Effect { shot: voice::Shot::BlowOff, .. }));
         let (without, with) = (commands(false), commands(true));
-        assert!(engine(&without) && turbo(&without), "retail turbo plays without the synth");
-        assert!(engine(&with) && !turbo(&with) && !valve(&with));
-        // Through the mixer: both audible and finite, the synth a different source.
-        let render = |synth: bool| {
+        assert!(engine(&without) && turbo(&without), "retail turbo plays without the bank");
+        assert!(!engine(&with) && turbo(&with), "the retail turbo is the one turbo source");
+        // Through the mixer: both audible and finite, the bank a different source.
+        let render = |default: bool| {
             let mut mixer = mixer(&bank, 44100, 1.0, Volumes::default());
-            if synth {
-                mixer.set_synth(params);
-            }
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
-            models.synth = synth;
+            if default {
+                let car = FmodCar::new(&crate::default_bank::bank(&params)).unwrap();
+                mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
+                models.fmod = Some(car);
+            }
             let mut out = vec![[0.0; 2]; 4410];
             for chunk in out.chunks_mut(308) {
                 mixer.apply(&models.step(&inputs, &Scene::default()));
@@ -540,13 +523,13 @@ mod tests {
         };
         let (retail, heard) = (render(false), render(true));
         assert!(retail.iter().any(|s| s != &[0.0; 2]), "the retail engine is audible");
-        assert_ne!(heard, retail, "the synth replaces the retail source");
+        assert_ne!(heard, retail, "the default bank replaces the retail source");
         assert!(heard.iter().all(|s| s.iter().all(|s| s.is_finite())));
         let peak = heard.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
         assert!(peak > 0.01, "{peak}");
         // And through the player's offline path (the viewer's offline renders).
         let mut player = Player::offline(&data, 0, 44100, 1.0, Sky::default(), true, Volumes::default()).unwrap();
-        player.use_synth(params);
+        player.use_fmod(FmodCar::new(&crate::default_bank::bank(&params)).unwrap());
         let mut out = vec![[0.0; 2]; 924];
         for chunk in out.chunks_mut(308) {
             player.step(&inputs);

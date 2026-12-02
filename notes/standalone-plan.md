@@ -29,6 +29,15 @@ renders of the same drive), not a run-time path; the user judges "better" by ear
 deleted. Content stays content: a source's stages, car models and FMOD banks are the source's, not defaults. The
 1.02 behaviour that decides results stays exact (see the rule above).
 
+Sound by ear (user, 2026-12-02): the synthesised engine (4a), the disc-less tyre/contact (4b) and world/effects
+(4c) sets are not good enough ("not good at all"): rejected as replacements. They stay as disc-less-only fill until
+redone. Redo: recorded sources only, at full quality (not Freesound's 128 kbit/s previews), the user approving the
+sources before anything is built. The engine (user, 2026-12-02): no real-time engine simulation in the game;
+default banks rendered offline by an engine-sound generator (engine-sim, DasEtwas/enginesound) as steady-rpm
+on-load and off-load loops, played like an FMOD bank (crossfaded by rpm and throttle) for cars without one. The
+renders before `989fa44a` drove the car in slow motion on the start line (`rbr-sound` paced one live period per 7 ms
+frame); the verdict is re-taken on `/tmp/fair-ab/`.
+
 ## Phases
 
 | | Work | State |
@@ -37,7 +46,7 @@ deleted. Content stays content: a source's stages, car models and FMOD banks are
 | 2 | Base layer: `base/`, `Data::member`, bypasses routed, packaging | done (compiled in since 3b: no run-time folder, `RERBR_BASE`/`locate_base` gone) |
 | 3a | Disc-less run: optional files skipped when absent, shader-file check removed, `prime.lsp` table, field-level list of what remains | done |
 | 3b | Generated tables: `Cars.ini`, `nice_w`/`bad_w.ini`, `track_w.ini`, `times.ini`, `track-41_M.fnc`/`.ini`, `ai.ini`/`aidrv.ini`, `bstrings.eng`; `TrackSettings.ini` map 41 sky and `PS_*`/`particletextures.ini` only until 6b/6e retire them | done (3b): install-identical files embedded-only (complete; `RBR_RSF` cross-checked, `track-41_M.fnc` included), install-modified files install-first |
-| 4a | Engine sound synthesised from each car's data (cylinders, revs, turbo; `rbr-engine`): research and an offline prototype on 2-3 cars, compared by ear and spectrum with their FMOD banks, then the live mixer. Fixes the 37 RSF cars without a bank (14 installed here) | step 1 done (offline prototype `rbr_sound::synth_engine` + renders in `notes/sound.md`; spectrum-compared, no ear check yet) and step 2 done (live in the viewer and `rbr-sound` as the car's engine voice: disc-less always, with the install opt-in; calibrated beside `fmod::LOUDNESS`, bank cars byte-identical; no ear check yet) |
+| 4a | Engine sound synthesised from each car's data (cylinders, revs, turbo; `rbr-engine`): research and an offline prototype on 2-3 cars, compared by ear and spectrum with their FMOD banks, then the live mixer. Fixes the 37 RSF cars without a bank (14 installed here) | done: synthesis rejected by ear, redone as default banks from enginesound loops (approved by ear 2026-12-02); every bankless pack or RSF car plays them, install or not, no retail fallback |
 | 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | done (branch `sound/discless-contact` 2026-12-02: all contact fields filled, sources match retail RMS within ~3 dB, with-install renders byte-identical, in-game levels/spectra/events verified disc-less at 14-20 m/s SND1; full-speed camera drives blocked by the re-step body hold, poses frozen but SND1/sound valid) |
 | 4c | The rest of `audio.dat` disc-less: wind, ambience, effects | done (2026-12-02): `without_audio_dat` fills every non-contact, non-engine voice (Freesound CC0 + seeded synth, `scripts/make-discless-world.py`, counts and levels as retail); ranged crashes stay silent, engine/tyre/co-driver are other phases'; with-install renders byte-identical |
 | 5a | Co-driver: the SentientMattress pack as a normal Pacenote-format pack (`rbr-sound/sounds/codriver/` + `MAPPING.md`), zipped into the launcher and installed like a download on first run; outside-vocabulary calls skipped, default for everyone unless a pack is chosen | done |

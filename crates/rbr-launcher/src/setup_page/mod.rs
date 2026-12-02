@@ -39,6 +39,10 @@ use crate::{kit, theme};
 const LEFT: f32 = 240.0;
 const RIGHT: f32 = 260.0;
 
+/// Below this page width the categories, the editor and the changes stack, each full width, instead of standing
+/// side by side: the panes beside an editor the area's rows still fit in.
+const STACKED_AT: f32 = LEFT + RIGHT + 500.0;
+
 /// How the lists name the car's default setup.
 const DEFAULT: &str = "Default setup";
 
@@ -524,8 +528,10 @@ impl SetupPage {
     }
 
     /// The page: the title with the way back, the setup's header, then the categories (left), the selected one's
-    /// editor and the changes against the compared setup (right). Whether the way back was clicked.
+    /// editor and the changes against the compared setup (right); below [`STACKED_AT`] the three stack, each
+    /// full width. Whether the way back was clicked.
     pub fn ui(&mut self, ui: &mut Ui, back: &str, subtitle: &str) -> bool {
+        let narrow = ui.available_width() < STACKED_AT;
         let margin = Margin { left: kit::PAGE_LEFT, right: kit::PAGE_RIGHT, top: 16, bottom: 12 };
         let mut went = false;
         Frame::new().inner_margin(margin).show(ui, |ui| {
@@ -536,7 +542,7 @@ impl SetupPage {
             ui.label(RichText::new(subtitle).color(theme::TEXT_2));
             ui.add_space(10.0);
             match self.car.clone() {
-                Ok(car) => self.header_ui(ui, &car),
+                Ok(car) => self.header_ui(ui, &car, narrow),
                 Err(e) => {
                     ui.colored_label(WARN, format!("no setup for this car: {e}"));
                 }
@@ -552,6 +558,26 @@ impl SetupPage {
         let differs = board::Differs::of(&self.fields, &base, &now);
         let gear = values::find(&self.fields, "DropGearId").map(|i| self.show(&self.fields[i].spec, now[i]));
         let view = board::View::of(&self.fields, &self.draft, &lines, differs, gear);
+        if narrow {
+            egui::ScrollArea::vertical().id_salt("setup-stacked").auto_shrink([false, false]).show(ui, |ui| {
+                Frame::new().inner_margin(Margin { left: 12, right: 12, top: 12, bottom: 8 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if let Some(area) = board::overview(ui, self.area, &view) {
+                        self.area = area;
+                    }
+                    ui.add_space(6.0);
+                    if let Some(area) = board::list(ui, self.area, &view) {
+                        self.area = area;
+                    }
+                    ui.add_space(14.0);
+                    self.area_ui(ui);
+                    ui.add_space(14.0);
+                    self.changes_ui(ui, &lines);
+                });
+            });
+            crate::responsive::check(ui);
+            return went;
+        }
         let side = |left: i8, right: i8| Frame::new().inner_margin(Margin { left, right, top: 12, bottom: 8 });
         egui::Panel::left("setup-categories").exact_size(LEFT).frame(side(12, 8)).show_separator_line(true).show(
             ui,
@@ -580,8 +606,73 @@ impl SetupPage {
         went
     }
 
-    /// The setup picker (the Drive page's choice) and the buttons.
-    fn header_ui(&mut self, ui: &mut Ui, car: &CarSetup) {
+    /// The header's left side: the setup picker, what the counts name and whether the editor changed.
+    fn header_picker(&mut self, ui: &mut Ui, chosen: &Option<String>, changed: bool) {
+        ui.label(RichText::new("Setup").color(theme::TEXT_LABEL))
+            .on_hover_text("The setup you drive with on the Drive page too");
+        if let Some(name) = self.pick_ui(ui, "setup-open", 220.0, chosen) {
+            self.drive_with(name.as_deref());
+        }
+        ui.label(RichText::new(format!("{} setups", self.surface())).color(theme::TEXT_2));
+        if self.season
+            && ui
+                .button("Open the championship's")
+                .on_hover_text("The values the championship drives with; Save as… keeps them as a setup")
+                .clicked()
+        {
+            self.draft = self.setup;
+        }
+        if changed {
+            ui.colored_label(WARN, "Unsaved changes");
+        }
+    }
+
+    /// The header's buttons (added right to left): Save, Save as…, Revert, Default values and Delete.
+    fn header_buttons(&mut self, ui: &mut Ui, car: &CarSetup, opened: &Option<Profile>, changed: bool) {
+        let overwrite = match opened {
+            Some(p) if p.source == Source::Own && p.away.is_none() => Ok(p.name.clone()),
+            Some(_) => Err("Read only, or another surface's: Save as… keeps a copy as yours"),
+            None => Err("The default can't be overwritten: Save as… keeps it as a setup"),
+        };
+        let label = RichText::new("Save").color(egui::Color32::WHITE).strong();
+        let button = egui::Button::new(label).fill(theme::ACCENT);
+        let save = ui.add_enabled(changed && overwrite.is_ok(), button);
+        let save = match &overwrite {
+            Ok(_) if !changed => save.on_disabled_hover_text("No changes"),
+            Ok(_) => save.on_hover_text("Overwrite this setup"),
+            Err(why) => save.on_disabled_hover_text(*why),
+        };
+        if save.clicked() {
+            if let Ok(name) = overwrite {
+                self.save(&name, true);
+            }
+        }
+        if ui.button("Save as…").on_hover_text("Keep the values as a new setup of yours").clicked() {
+            self.naming = true;
+        }
+        if ui.add_enabled(changed, egui::Button::new("Revert")).on_hover_text("Back to the values as opened").clicked()
+        {
+            self.draft = self.opened_values;
+        }
+        if ui.add_enabled(self.draft != car.default, egui::Button::new("Default values")).clicked() {
+            self.draft = car.default;
+        }
+        if opened.as_ref().is_some_and(|p| p.source == Source::Own) {
+            if self.confirm_delete {
+                if ui.button("Keep").clicked() {
+                    self.confirm_delete = false;
+                }
+                if ui.button(RichText::new("Delete it").color(WARN)).clicked() {
+                    self.delete();
+                }
+            } else if ui.button("Delete…").clicked() {
+                self.confirm_delete = true;
+            }
+        }
+    }
+
+    /// The setup picker (the Drive page's choice) and the buttons (`narrow`: the buttons go under the picker).
+    fn header_ui(&mut self, ui: &mut Ui, car: &CarSetup, narrow: bool) {
         let changed = self.draft != self.opened_values;
         // The editor follows the picked setup, unless it holds unsaved changes: those ask first.
         let chosen = self.chosen().map(str::to_owned);
@@ -592,70 +683,21 @@ impl SetupPage {
             self.status.clear();
         }
         let opened = self.opened.as_ref().and_then(|n| self.profiles.iter().find(|p| p.id == *n)).cloned();
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Setup").color(theme::TEXT_LABEL))
-                .on_hover_text("The setup you drive with on the Drive page too");
-            if let Some(name) = self.pick_ui(ui, "setup-open", 220.0, &chosen) {
-                self.drive_with(name.as_deref());
-            }
-            ui.label(RichText::new(format!("{} setups", self.surface())).color(theme::TEXT_2));
-            if self.season
-                && ui
-                    .button("Open the championship's")
-                    .on_hover_text("The values the championship drives with; Save as… keeps them as a setup")
-                    .clicked()
-            {
-                self.draft = self.setup;
-            }
-            if changed {
-                ui.colored_label(WARN, "Unsaved changes");
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let overwrite = match &opened {
-                    Some(p) if p.source == Source::Own && p.away.is_none() => Ok(p.name.clone()),
-                    Some(_) => Err("Read only, or another surface's: Save as… keeps a copy as yours"),
-                    None => Err("The default can't be overwritten: Save as… keeps it as a setup"),
-                };
-                let label = RichText::new("Save").color(egui::Color32::WHITE).strong();
-                let button = egui::Button::new(label).fill(theme::ACCENT);
-                let save = ui.add_enabled(changed && overwrite.is_ok(), button);
-                let save = match &overwrite {
-                    Ok(_) if !changed => save.on_disabled_hover_text("No changes"),
-                    Ok(_) => save.on_hover_text("Overwrite this setup"),
-                    Err(why) => save.on_disabled_hover_text(*why),
-                };
-                if save.clicked() {
-                    if let Ok(name) = overwrite {
-                        self.save(&name, true);
-                    }
-                }
-                if ui.button("Save as…").on_hover_text("Keep the values as a new setup of yours").clicked() {
-                    self.naming = true;
-                }
-                if ui
-                    .add_enabled(changed, egui::Button::new("Revert"))
-                    .on_hover_text("Back to the values as opened")
-                    .clicked()
-                {
-                    self.draft = self.opened_values;
-                }
-                if ui.add_enabled(self.draft != car.default, egui::Button::new("Default values")).clicked() {
-                    self.draft = car.default;
-                }
-                if opened.as_ref().is_some_and(|p| p.source == Source::Own) {
-                    if self.confirm_delete {
-                        if ui.button("Keep").clicked() {
-                            self.confirm_delete = false;
-                        }
-                        if ui.button(RichText::new("Delete it").color(WARN)).clicked() {
-                            self.delete();
-                        }
-                    } else if ui.button("Delete…").clicked() {
-                        self.confirm_delete = true;
-                    }
-                }
+        if narrow {
+            ui.horizontal(|ui| self.header_picker(ui, &chosen, changed));
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.header_buttons(ui, car, &opened, changed);
+                });
             });
-        });
+        } else {
+            ui.horizontal(|ui| {
+                self.header_picker(ui, &chosen, changed);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.header_buttons(ui, car, &opened, changed);
+                });
+            });
+        }
         if moved && changed {
             ui.horizontal(|ui| {
                 ui.colored_label(WARN, "Unsaved changes to the other setup:");

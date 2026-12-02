@@ -227,6 +227,17 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's disc setup.
   Geist and Geist Mono are bundled (`assets/fonts`, OFL), egui's fonts stay as fallbacks for
   ★ ⚠ ▼ ↵. Default window 1280×760.
+- Window sizes (`responsive.rs`, 2026-12-02): the window's smallest size is 1024×640 (`MIN_WINDOW`, default 1280×760);
+  the pages are made for that up to 2560×1440, nothing smaller or ultra-wide. Columns follow the width: `flow` puts as
+  many scrolling columns of at least `COLUMN` (300) as fit, the groups in order (Rally and Circuit: 3 at 1280, 2 at
+  1024), and goes last in a body; `stacks` is the two-pane version for pages with content below (Controls, Graphics:
+  side by side from 1280, stacked at 1024). Pages with panes of their own (Cars and Stages browsers, Times,
+  Championship, Car setup) narrow or stack them below ~900 to 1000 points; the browsers' inspector is 380 from a 1000
+  wide body and 0.36 of it below. `rerbr --screenshot DIR --screenshot-size WxH [--screenshot-only TEXT]` draws the
+  pages at a size and prints `OVERFLOW N px in FILE` for content past the window edge, cut at a side or wider than its
+  column; the Championship's sideways-scrolling itinerary strip is reported by design. No overflow line at 1024×640,
+  1280×720, 1366×768 and 1920×1080 outside it (checked), then look at the pictures: the check does not see neighbours
+  overlapping.
 - Rally, Circuit, School (redesign, `drive_page.rs`, `circuit_page.rs`, `school_page.rs`): page header, a pinned footer
   (`Form::launch_footer`: summary, blocker with its fix, experimental note with Change to Settings, Stop while driving,
   Start with the Enter hint), and columns that scroll on their own (`split_columns`, whole points wide, `column`).
@@ -307,12 +318,17 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   and car names across rescans; Favourites shortcuts still open that collection explicitly (2026-11-01).
 - Library layout (redesign, 2026-11-18; `browser.rs`): Cars, Stages and Replays are one pattern: `kit::page_header` (count subtitle;
   Random, Get more…), one filter bar (search, the scope segments All / Favourites / Recent / Circuits /
-  Cannot start (no "Added by you": user, 2026-11-18; an older save's `added` opens on All), shown only when they have rows, then class, drive, sort for cars and surface, country, length, sort for
-  stages; they wrap to a second row under ~1060 px), the list (header row, 33 px rows, a hint bar of the keys that work)
+  Cannot start (no "Added by you": user, 2026-11-18; an older save's `added` opens on All), shown only when they have rows, then class, drive, source, sort for cars and surface, country, length,
+  source, sort for stages; they wrap to a second row under ~1100 px), the list (header row, 33 px rows, a hint bar of the keys that work)
   and a 380 px inspector (`browser::inspector`: scrolling facts, pinned Favourite and primary button). A BTB stage is
   marked in the inspector's Source only, not in the list, and not called experimental there (user, 2026-11-18). The class and
   country are filters beside the scope (`Filter::class`, `Filter::country`, saved as `class` in `browser_state`); an older
-  save's `class:`/`country:` collection restores as the filter. The pickers (Drive, Circuit, Championship) are the same
+  save's `class:`/`country:` collection restores as the filter. Source is a filter beside them in both browsers (one
+  `Source` enum each, saved as `source`; "All sources", then only the sources with rows, each with its startable
+  count): stages RBR 1.02, RallySimFans, RallySimFans · BTB, Added by you (an added BTB stage too), the Assetto
+  Corsa and DiRT Rally imports; cars RBR 1.02, RallySimFans, Added by you. The inspector's Source is the same label
+  (an import keeps whose game it was converted from: "Added by you · Assetto Corsa import"); a search keeps the
+  source the way it keeps the surface (2026-12-02). The pickers (Drive, Circuit, Championship) are the same
   browsers with Back, "Choose car/stage" and no Remove. Replays: rows of stage, time, car, conditions, age; the inspector
   has Stage time, Conditions, Recorded (with the stage start), Penalties, Camera (cockpit, bonnet, bumper, chase), Watch, Delete (asks),
   and the export with its MP4 filename.

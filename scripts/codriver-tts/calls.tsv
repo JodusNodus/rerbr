@@ -152,3 +152,384 @@ ONTO_SNOW	545		Onto snow
 ONTO_GRAVEL	540		Onto gravel
 FINISH	22		Finish
 TO_FINISH	2105		To finish
+# The rest of the Pacenote plugin's English ids (config/pacenotes/packages, every style): the extended,
+# numeric-scale, construction, surface and N/A or NIU calls. Phrases are the plugin's English strings without "(N/A)"
+# and "(NIU)", numbers as words, scale grades in the ladder above (QUICK five, EM four, MINUS and VERYSLOW hairpin),
+# DIST<n+1> as n metres, and English for the Finnish NIU strings. Left out: LINE_CHANGE (9999), NIU_HAE, NIU_HANG.
+LEFT	120	INTO	Left
+RIGHT	121	INTO	Right
+RIGHT_INTO	122	INTO	Right into
+LEFT_INTO	123	INTO	Left into
+RIGHT_LEFT	124	INTO	Right left
+LEFT_RIGHT	125	INTO	Left right
+RIGHT_AROUND	126	INTO	Right around
+LEFT_AROUND	127	INTO	Left around
+10	149		Ten
+20	150		Twenty
+NIU_OVER_RAILS	201	INTO	Over rails
+NIU_OVER_RAILWAY	202	INTO	Over railway
+NIU_DEEPCUT	211		Deep cut
+FULLCUT	212		Full cut
+NA_KEEP_CENTRE	213		Keep centre
+GO_FULL	215		Go
+FLATOUT	216		Flat
+HANDBRAKE	219		Handbrake
+KEEP_IN	220		Keep in
+KEEP_OUT	221		Keep out
+CLIP	223		Clip
+MINUS	230		Minus
+NA_MINUSMINUS	231		Minus minus
+PLUS	232		Plus
+NA_PLUSPLUS	233		Plus plus
+EARLY	234		Early
+LATE	235		Late
+EASY	236		Easy
+NA_MUCH	237		Much
+NA_MANY	238		Many
+NA_VERY	239		Very
+HARD	240		Hard
+FAST	241		Fast
+SLOW	242		Slow
+NIU_EXACT	243		Precise
+SLOWING	244		Slowing
+NA_DIRECTLY	245		Directly
+NA_LIGHT	246		Light
+NA_BIG	247		Big
+NA_SMALL	248		Small
+SHARP	249		Sharp
+NA_SLIGHT	252		Slight
+NA_GOOD	253		Good
+BAD	254		Bad
+NARROW	255		Narrow
+WIDE	256		Wide
+NA_STRAIGHT	257		Straight
+UPHILL	260		Up
+DOWNHILL	261		Down
+NIU_LONGLONG	263		Very long
+NA_SHORTSHORT	265		Short short
+NA_GONARROW	266		Go narrow
+GOWIDE	267		Go wide
+SLIDE	269		Slide
+NA_UNDERSTEER	270		Understeer
+SIDEWAYS	271		Rotate
+HOOK	272		Hook
+NA_DRAWS_IN	273		Draws in
+VERY_LONG	274		Very long
+NA_VERY_SHORT	275		Very short
+MUDDY	290		Muddy
+DIRTY	291		Dirty
+BUMPY	292	INTO	Bumpy
+CRAMPED	293		Cramped
+NA_POSITIVE	294		Positive
+NA_NEGATIVE	295		Negative
+DIRT	296		Dirt
+GRAVEL	320		Gravel
+TARMAC	321		Tarmac
+CONCRETE	322		Concrete
+COBBLES	323		Cobbles
+NA_GRIT	324		Grit
+SNOW	325		Snow
+NA_ONSPLIT	326		On split
+ICY	327		Icy
+NA_RUBBLE	328		Rubble
+NIU_ICE	329		Icy
+NA_LOOSE_GRAVEL	330		Loose gravel
+HOLLOW	341		Hollow
+CAMBER	342		Camber
+REVERSE_CAMBER	343		Reverse camber
+HOLE	344	INTO	Hole
+RUTS	345		Ruts
+DEEPRUTS	346		Deep ruts
+NA_BORDER	347		Border
+NA_EDGE	348		Edge
+NA_CURB	349		Curb
+NA_DITCH	350		Ditch
+JUNCTION	351	INTO	Junction
+CURVE	352	INTO	Curve
+TURN	353	INTO	Turn
+NIU_STEEP_DROP	354		Drops
+BADCAMBER	355		Bad camber
+NA_SHOULDER	356		Shoulder
+NA_STEEP_HILL	357		Steep hill
+NA_STEEP_INCLINE	358		Steep incline
+NA_STEEP_SLOPE	359		Steep slope
+DIP	361		Dip
+DROPS	362		Drops
+DROPS_LEFT	363		Drops left
+DROPS_RIGHT	364		Drops right
+FORK_LEFT	365	INTO	Fork left
+FORK_RIGHT	366	INTO	Fork right
+NEGATIVE_CAMBER	367		Negative camber
+POSITIVE_CAMBER	368		Positive camber
+NIU_COMPRESSION	369		Dip
+NA_FENCE	370	INTO	Fence
+NA_WALL	371	INTO	Wall
+NA_HOUSE	372	INTO	House
+NA_TREE	373	INTO	Tree
+NA_STUMP	374	INTO	Stump
+NA_MAST	375	INTO	Mast
+NIU_POST	376	INTO	Post
+NA_ISLAND	377	INTO	Island
+CHICANE	378	INTO	Chicane
+NA_STONE	379	INTO	Stone
+NA_ROCK	380	INTO	Rock
+TUNNEL	381	INTO	Tunnel
+NA_ROAD	382	INTO	Road
+RAILS	384	INTO	Rails
+NA_SIGN	385	INTO	Sign
+NA_BUSH	386	INTO	Bush
+NA_PATH	387	INTO	Path
+NIU_WATER	388	INTO	Water
+NIU_PUDDLE	389	INTO	Water
+NA_NETTING	390	INTO	Netting
+NA_TAPE	391	INTO	Tape
+LEFT_ENTRY_CHICANE	392	INTO	Left entry chicane
+RIGHT_ENTRY_CHICANE	393	INTO	Right entry chicane
+NA_TYRES	394	INTO	Tyres
+NA_SPECTATORS	395	INTO	Spectators
+NA_MARSHALLS	396	INTO	Marshalls
+NA_BARRELS	397	INTO	Barrels
+NA_ROUNDABOUT	399	INTO	Roundabout
+NA_THROUGH	400		Through
+NA_AFTER	401		After
+NA_NEAR	402		Near
+NA_ON	403		On
+NA_UNTIL	404		Until
+NA_AT	405		At
+NA_BEFORE	406		Before
+NA_OVER	407		Over
+NIU_IN	408		In
+NA_BEHIND	409		Behind
+NA_FOR	410		For
+INSIDE	411		In
+OUTSIDE	412		Out
+NA_THEN	413		Then
+NA_OFF	414		Off
+DONE	430		Done
+STOP	431		Stop
+LINE_NOTE	432		Line
+NEXT_LAP	435		Onto next lap
+TAKE_EXIT	436		Onto finish
+NA_WOODEN_FENCE	443	INTO	Wooden fence
+ONTO_CONCRETE	542		Onto concrete
+ONTO_COBBLES	543		Onto cobbles
+NA_ONTO_GRIT	544		Onto grit
+WET	546		Wet
+DRY	547		Dry
+DAMP	548		Damp
+NIU_HOLD	549		Hold
+NA_TAKE_SPEED	550		Take speed
+L_FOOT_BRAKING	551		Dab
+GRIP_OFF	552		Grip off
+GRIP	553		Grip
+GOOD_GRIP	554		Good grip
+NA_TO_SIGHT_DISTANCE	555		To sight distance
+SPLIT_TIME	556		Split time
+ENTRY	557		At entry
+TIGHTENSTOSIX	2001		Tightens to six
+TOSIX	2008		To six
+TOHP	2014		To hairpin
+TODIP	2024		To dip
+FLAT_SCALE	2026	INTO	Flat
+TOACUTE	2028		To acute
+IMMEDIATE	2030		Immediate
+NIPS	2031		Nips
+OPENSVERYLONG	2034		Opens very long
+OPENSEARLY	2035		Opens early
+OPENSATJUNCTION	2036		Opens at junction
+OPENSOVERCREST	2037		Opens over crest
+SCALEPLUS	2038		Plus
+SCALEMINUS	2039		Minus
+TIGHTENSEARLY	2042		Tightens early
+TIGHTENSLONG	2044		Tightens long
+TIGHTENSVERYLONG	2045		Tightens very long
+TIGHTENSATJUNCTION	2046		Tightens at junction
+TIGHTENSOVERCREST	2047		Tightens over crest
+WALK	2048		Walk
+NEAT	2049		Neat
+TIGHTENSTOFLATMINUS	2062		Tightens to flat minus
+TIGHTENSTOQUICK	2063		Tightens to five
+TIGHTENSTOEM	2064		Tightens to four
+TIGHTENSTOVERYSLOW	2067		Tightens to hairpin
+TOFLATMINUS	2068		To flat minus
+TOQUICK	2069		To five
+TOEM	2070		To four
+TOVERYSLOW	2073		To hairpin
+FLATMINUS_SCALE	2074	INTO	Flat minus
+EASY_SCALE	2075	INTO	Six
+QUICK_SCALE	2076	INTO	Five
+FAST_SCALE	2077	INTO	Five
+EM_SCALE	2078	INTO	Four
+PLUS_SCALE	2079	INTO	Three plus
+K_SCALE	2080	INTO	Three
+SQUARE_SCALE	2081	INTO	Two
+MINUS_SCALE	2082	INTO	Hairpin
+SLOW_SCALE	2083	INTO	One
+VERYSLOW_SCALE	2084	INTO	Hairpin
+REMEMBER	2085		Remember
+PATIENT	2086		Patient
+RUT	2091		Rut
+TWISTY_FROMLEFT	2093	INTO	Twisty from left
+TWISTY_FROMRIGHT	2094	INTO	Twisty from right
+DONTBLOCK	2095		Post
+GRIP_MIDDLE	2096		Grip middle
+GRIP_IN	2097		Grip in
+GRIP_OUT	2098		Grip out
+GO_ROUND	2099		Go round
+FROM_LEFT	2100		From left
+FROM_RIGHT	2101		From right
+DOUBLE	2102		Double
+NIU_LOIVA_ALKU	2104		Late
+FLAT_JUMP	2106	INTO	Flat jump
+DIST21	2110		Twenty
+DIST31	2111		Thirty
+DIST41	2112		Forty
+DIST51	2113		Fifty
+DIST61	2114		Sixty
+DIST71	2115		Seventy
+DIST81	2116		Eighty
+DIST101	2117		One hundred
+DIST121	2118		One-twenty
+DIST141	2119		One-forty
+DIST151	2120		One-fifty
+DIST161	2121		One-sixty
+DIST181	2122		One-eighty
+DIST201	2123		Two hundred
+DIST251	2124		Two-fifty
+DIST301	2125		Three hundred
+DIST351	2126		Three-fifty
+DIST401	2127		Four hundred
+DIST451	2128		Four-fifty
+DIST501	2129		Five hundred
+DIST601	2130		Six hundred
+DIST701	2131		Seven hundred
+DIST801	2132		Eight hundred
+DIST901	2133		Nine hundred
+DIST1001	2134		One thousand
+BALE_IN	2135		Bale in
+BALE_OUT	2136		Bale out
+TIRES_IN	2137		Tyres in
+TIRES_OUT	2138		Tyres out
+ROCK_IN	2139		Stone in
+ROCK_OUT	2140		Stone out
+FENCE_IN	2141		Fence in
+FENCE_OUT	2142		Fence out
+TREE_IN	2143		Tree in
+TREE_OUT	2144		Tree out
+DITCH_IN	2145		Ditch in
+DITCH_OUT	2146		Ditch out
+DROP_IN	2147		Drop in
+DROP_OUT	2148		Drop out
+HOUSE_IN	2149		House in
+HOUSE_OUT	2150		House out
+NIU_BARRIER_IN	2151		Fence in
+NIU_BARRIER_OUT	2152		Fence out
+SIGN_IN	2153		Sign in
+SIGN_OUT	2154		Sign out
+POST_IN	2155		Post in
+POST_OUT	2156		Post out
+LOG_IN	2157		Log in
+LOG_OUT	2158		Log out
+CUT_THROUGH	2159		Cut through
+AT_TREE	2160		At tree
+AT_TREES	2161		At trees
+AT_BALE	2162		At bale
+AT_ROCK	2163		At rock
+AT_GUARDRAIL	2164		At guardrail
+AT_BANNER	2165		At banner
+AT_TAPE	2166		At tape
+AT_FENCE	2167		At fence
+AT_FLAG	2168		At flag
+AT_HOUSE	2169		At house
+AT_SIGN	2170		At sign
+AT_POST	2171		At post
+AT_JUNCTION	2172		At junction
+AT_CREST	2173		At crest
+AT_GATE	2174		At gate
+AT_BRIDGE	2175		At bridge
+BRAKE_INTO	2176		Brake into
+BRAKE_AND	2177		Brake and
+BRAKE_20	2178		Brake twenty
+BRAKE_30	2179		Brake thirty
+BRAKE_40	2180		Brake forty
+BRAKE_50	2181		Brake fifty
+SLIPPY_BRAKING	2182		Slippy braking
+SLIPPY_ENTRY	2183		Slippy entry
+SLIPPY_EXIT	2184		Slippy exit
+WIDENS	2186		Widens
+ONTO_STRAIGHT	2197		Onto straight
+AT_EXIT	2198		At exit
+AT_OPENING	2199		At opening
+LOGS_IN	2200		Logs in
+LOGS_OUT	2201		Logs out
+SLIPPERY_MAYBE	2204		Maybe slippy
+DONUT_RIGHT	2205	INTO	Donut right
+DONUT_LEFT	2206	INTO	Donut left
+HP_SCALE	2207	INTO	Hairpin
+ACUTE_SCALE	2208	INTO	Acute
+PAST_JUNCTION	2209		Past junction
+NARROW_BRIDGE	2211	ONTO	Narrow bridge
+ONTO_NARROW_BRIDGE	2212		Onto narrow bridge
+THROUGH_GATE	2213		Through gate
+NARROW_GATE	2214		Narrow gate
+THROUGH_NARROW_GATE	2215		Through narrow gate
+EXTRAEXTRALONG	2216		Very very long
+AT_BUSH	2218		At bush
+ONTO_NARROWER_ROAD	2221		Onto narrower road
+ONTO_WIDER_ROAD	2222		Onto wider road
+LIFT	2223		Lift
+AGAIN	2224		Again
+LEFT_OVER	2226	INTO	Left over
+RIGHT_OVER	2227	INTO	Right over
+PRECISE	2228		Precise
+STAY_OUT	2229		Stay out
+BUMPY_BRAKING	2230		Bumpy braking
+OVER_NARROW_BRIDGE	2231		Over narrow bridge
+GETS_ROUGHER	2232		Gets rougher
+GETS_SMOOTHER	2233		Gets smoother
+GETS_FASTER	2234		Gets faster
+GETS_SLOWER	2235		Gets slower
+SURFACE_CHANGE	2236		Surface change
+ONTO_FIELD	2239		Onto field
+FICKLE	2240		Fickle
+TO_JUMP	2241		To jump
+DOUBLE_DONT	2242		Double don't
+TRIPLE_DONT	2243		Triple don't
+IMPORTANT	2244		Important
+MEDIUM_SCALE	2247	INTO	Four
+FUCKINGLONG	2248		Extra long
+TIGHTENSVERYVERYLONG	2249		Tightens very very long
+OPENSVERYVERYLONG	2251		Opens very very long
+TIGHTENSSHARP	2253		Tightens sharp
+TIGHTENSROUND	2254		Tightens round
+OPENSSHARP	2255		Opens sharp
+OPENSROUND	2256		Opens round
+BRAKE_10	2259		Brake ten
+AT_LOG	2261		At log
+POST_EARLY	2266		Post early
+POST_LATE	2267		Post late
+POSTS	2268		Posts
+SQUARE_PLUS_SCALE	2272	INTO	Two plus
+LATE_CUT	2273		Late cut
+AT_LOGS	2274		At logs
+NIU_BRAKE_JATKUU	2275		Brake and
+DEEP	2276		Deep
+TRUST	2277		Trust
+NIU_SMALL_CREST_FABZ	2501	INTO	Small crest
+NIU_BROW	2503	INTO	Crest
+TWO_BALES	2507		Two bales
+THREE_BALES	2508		Three bales
+FOUR_BALES	2509		Four bales
+LOGS	2512		Logs
+GATE	2515		Gate
+BALES	2521		Bales
+SURFACE_NOTE	2571		Surface
+BE_BRAVE	2600		Be brave
+NIU_WATCH	2604		Precise
+BALE	2611		Bale
+NIU_DAB	2615		Dab
+TWO_PARTS	2622		Two parts
+THREE_PARTS	2623		Three parts
+FOUR_PARTS	2624		Four parts
+FIVE_PARTS	2625		Five parts
+FIVE_BALES	2626		Five bales

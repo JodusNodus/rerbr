@@ -36,6 +36,8 @@ pub struct Class {
     pub intake: Intake,
     pub idle: Idle,
     pub anti_lag: bool,
+    /// A flat (boxer) engine: the Subaru cars (ours, for the default engine banks; `rbr-sound`).
+    pub boxer: bool,
     /// The turbo restrictor's bore, m.
     pub restrictor: Option<f64>,
     /// The boost cap, absolute pressure over the reference atmosphere.
@@ -174,6 +176,7 @@ pub fn classify(car: &Car, turbo: bool) -> Class {
         intake: Intake::Single,
         idle,
         anti_lag: false,
+        boxer: car.folder.to_lowercase().contains("subaru"),
         restrictor: None,
         boost_cap: None,
         cylinders: 4,
@@ -268,6 +271,16 @@ mod tests {
         assert_eq!((r_c("Rally 2", true), r_c("Group R5", true), r_c("WRC 1.6", true)), (10.5, 10.5, 12.5));
         assert_eq!(r_c("Group A8", false), 11.0);
         assert_eq!(classify(&car("Renault_Clio_III_R3_ngp6", "Group R3", 2007), false).actuation, Actuation::Dbw);
+    }
+
+    #[test]
+    fn subarus_are_boxers() {
+        let c = classify(&car("Subaru_Impreza_N14_N4_ngp6", "Group N4", 2011), true);
+        assert!(c.boxer);
+        let c = classify(&car("Subaru_Impreza_GC8_555_GrpA_ngp6", "Group A8", 1998), true);
+        assert!(c.boxer);
+        let c = classify(&car("Ford_Fiesta_Rally2_ngp7", "Rally 2", 2023), true);
+        assert!(!c.boxer);
     }
 
     #[test]
