@@ -25,6 +25,58 @@ pub enum Kind {
     Text(&'static str),
 }
 
+/// How the pace notes show (ours, `--pace-card`): one card at the top centre for the call being driven to, with or
+/// without the chip of the note that follows it, or not at all. The right-edge stack is the separate `--pace-stack`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CardMode {
+    Off,
+    Card,
+    #[default]
+    CardThen,
+}
+
+impl CardMode {
+    pub const ALL: [CardMode; 3] = [CardMode::Off, CardMode::Card, CardMode::CardThen];
+
+    /// The mode's name in `--pace-card` and the launcher's settings.
+    pub const fn name(self) -> &'static str {
+        match self {
+            CardMode::Off => "off",
+            CardMode::Card => "card",
+            CardMode::CardThen => "then",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<CardMode> {
+        CardMode::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// The mode's name for the player.
+    pub const fn label(self) -> &'static str {
+        match self {
+            CardMode::Off => "Off",
+            CardMode::Card => "Card",
+            CardMode::CardThen => "Card + then",
+        }
+    }
+}
+
+/// The card's range of sizes, percent (on top of the HUD's own scale).
+pub const CARD_SCALES: std::ops::RangeInclusive<u16> = 50..=200;
+
+/// The pace card's settings: its mode and size, percent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaceCard {
+    pub mode: CardMode,
+    pub scale: u16,
+}
+
+impl Default for PaceCard {
+    fn default() -> Self {
+        PaceCard { mode: CardMode::default(), scale: 100 }
+    }
+}
+
 /// A symbol: what, which way, and the game's colour.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Symbol {

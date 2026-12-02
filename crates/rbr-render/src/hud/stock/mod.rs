@@ -1,6 +1,6 @@
 //! Our HUD's look (decision 2026-10-17: modern and simple, with every feature of the original; the layout after EA
 //! WRC): the clock at the top left with the gap to the ghost and a passed split under it and the stage's progress
-//! across the top (`top`, `splits`), the frame rate at the top right, the pace note, result panels and the race's
+//! across the top (`top`, `splits`), the frame rate at the top right, the pace card, result panels and the race's
 //! calls in the middle (`centre`, `splits`, `countdown`), the dial at the bottom right (`dial`), the car's status at
 //! the bottom left (`car_status`) and the telemetry the player asked for beside the dial and under the status
 //! (`telemetry`). Shapes and the default font, not the minidash or digidash art; the pace notes are the game's
@@ -13,6 +13,7 @@ use super::layout::Layout;
 use super::{Hud, Part, Readout};
 
 mod car_status;
+mod card;
 mod centre;
 mod countdown;
 mod dial;
@@ -103,7 +104,7 @@ impl Hud for Stock {
             return;
         }
         part(Part::Progress, &mut || top::progress(painter, screen, r));
-        part(Part::Pace, &mut || centre::note(painter, screen, r, sprites));
+        part(Part::Pace, &mut || card::paint(painter, screen, r, sprites));
         part(Part::Messages, &mut || centre::message(painter, screen, r));
         centre::calls(painter, screen, r, sprites);
         // The telemetry's cards stand beside the dial and the car's status over the trace before the layout moves

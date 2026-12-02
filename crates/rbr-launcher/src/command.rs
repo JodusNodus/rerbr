@@ -355,6 +355,10 @@ impl ViewerLaunch {
         if hud.stack > 0 {
             args.extend(["--pace-stack".into(), hud.stack.to_string()]);
         }
+        if hud.card != Default::default() {
+            args.extend(["--pace-card".into(), hud.card.mode.name().into()]);
+            args.extend(["--pace-card-scale".into(), hud.card.scale.to_string()]);
+        }
         if !hud.dials {
             args.push("--no-dials".into());
         }
@@ -971,6 +975,7 @@ mod tests {
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
     use rbr_gameplay::weather::Season;
     use rbr_render::hud::layout::Layout;
+    use rbr_render::hud::pace::{CardMode, PaceCard};
     use rbr_render::hud::Parts;
     use rbr_render::shifter::Engagement;
     use std::path::PathBuf;
@@ -1270,6 +1275,7 @@ mod tests {
                 mph: true,
                 fps: true,
                 stack: 3,
+                card: PaceCard { mode: CardMode::Card, scale: 125 },
                 dials: false,
                 parts: Parts::hiding("inputs,car").unwrap().with("trace", true).unwrap(),
                 layout: Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() },
@@ -1286,7 +1292,7 @@ mod tests {
         assert_eq!(
             args.join(" "),
             "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --no-codriver \
-             --no-hud --mph --wipers continuous --fps --pace-stack 3 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
+             --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
              --cameras /l/launcher-settings.ini --enhance anisotropy,contact,decals,marks,water --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \
              --damage safe --auto-gears off --gear-guard on --neutral-lock off --clutch-help on --setup /l/setup-current.lsp"

@@ -70,6 +70,16 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   as the sprites, a dark outline under each stroke (alpha-scaled like the colour). Each kind has the sprite's own base colour (`base_colour`, measured from the menu bank: green easy 1-2, flat, straight; yellow 3-4, twisty, narrows, crest; red 5-6; orange caution; blue water; bridge white as the sprite is near black) times `symbol.colour`, as the sprite's texels are. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are read only
   by `viewer --retail-pace-icons` (development A/B). Contact sheet: `cargo run -p rbr-render --example pace_sheet`
   (`--sprites`, `--scale N`, `--out FILE`); retail/pass 2/pass 3 in `/tmp/pace-icons/sheet-compare3.png`.
+- Pace card (ours, 2026-12-02; `hud::stock::card`, state in `HudModel` `Card`): the default pace display, replacing the
+  old centre note. One card under the progress bar (the `pace` part, movable and scaled with the HUD): the call's
+  symbol, the metres left (snapped as the game's countdown), a thin bar of the way covered since the call and the call's
+  words; a custom co-driver's text call shows its words as the symbol. It appears with the call (the same `callout` as
+  the note and the stack, so it follows the audio call time), fades in over 0.25 s and out over 0.5 s from the car
+  passing the note's distance (a note without one holds 4 s); nothing is drawn between calls, a new call replaces it.
+  The "then" chip shows the next key within 120 m of the shown note (distance only: a time rule would need the speed
+  ahead). `viewer --pace-card off|card|then` (default then), `--pace-card-scale 50..200`; the launcher's Pace card row
+  (`pace_card`, `pace_card_scale`). `--pace-stack N` stays the right-edge column (classic, 0 by default); not on the
+  pause menu's HUD page.
 - The game's 3D notes (`AID_MARKER`) are not drawn (dropped 2026-10-27).
 - The minidash and digidash art is not drawn (not in code).
 - Telemetry parts (ours, 2026-11-12; `hud::telemetry`, drawn by `hud::stock::telemetry`), off unless shown: `viewer

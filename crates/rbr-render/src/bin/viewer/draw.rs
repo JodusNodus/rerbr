@@ -164,6 +164,7 @@ pub fn readout(
         trace: trace.unwrap_or_default(),
         parts: options.parts,
         layout: options.layout,
+        pace: options.card,
     }
 }
 

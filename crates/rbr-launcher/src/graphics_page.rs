@@ -5,6 +5,7 @@ use rbr_render::camera_prefs;
 use rbr_render::coords;
 use rbr_render::hud::layout::Layout;
 use rbr_render::hud::model::STACK_MAX;
+use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::{Part, Parts};
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
@@ -327,6 +328,8 @@ pub struct HudChoice {
     pub fps: bool,
     /// The pace stack's notes, 0 to 8 (the game's `PN_STACK` stops at 4; 0, its default, hides it).
     pub stack: u8,
+    /// The pace card (`--pace-card`, `--pace-card-scale`).
+    pub card: PaceCard,
     /// The working dials of the RSF cars with RBRHUD gauges in the install (on by default).
     pub dials: bool,
     /// The HUD's parts shown (all but the telemetry by default).
@@ -357,6 +360,7 @@ impl Default for HudChoice {
             mph: false,
             fps: false,
             stack: 0,
+            card: PaceCard::default(),
             dials: true,
             parts: Parts::default(),
             layout: Layout::default(),
@@ -586,8 +590,17 @@ impl Form {
                 kit::segmented(ui, "speed unit", &mut self.hud.mph, &[(false, "km/h"), (true, "mph")]);
             });
 
-            let tip = "The next notes stacked at the right of the screen (0: none)";
-            rows.row("Shown notes", |ui| {
+            let tip =
+                "The call being driven to, in a card under the progress bar for as long as it matters: the way left \
+                       to it, and with Card + then the next note when it follows closely";
+            rows.row("Pace card", |ui| {
+                let modes = CardMode::ALL.map(|m| (m, m.label()));
+                kit::segmented(ui, "pace card", &mut self.hud.card.mode, &modes).on_hover_text(tip);
+                ui.add(DragValue::new(&mut self.hud.card.scale).range(CARD_SCALES).suffix(" %"));
+            });
+
+            let tip = "Classic: the next notes stacked at the right of the screen (0: none)";
+            rows.row("Pace stack", |ui| {
                 ui.add(DragValue::new(&mut self.hud.stack).range(0..=STACK_MAX).prefix("stack ")).on_hover_text(tip);
             });
         });
