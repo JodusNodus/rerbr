@@ -15,7 +15,11 @@ use crate::kit;
 use crate::pages::WARN as WARN_COLOR;
 use crate::theme::*;
 
-/// The left column's share of the body.
+/// Below this body width the step and the standings stack, each full width, instead of standing side by
+/// side.
+const NARROW: f32 = 900.0;
+
+/// The left column's share of the body when it stands beside the standings.
 const LEFT: f32 = 0.46;
 
 impl ChampionshipPage {
@@ -52,44 +56,72 @@ impl ChampionshipPage {
                 totals_ui(ui, &event, rally);
                 ui.add_space(14.0);
                 let width = ui.available_width();
-                let origin = ui.cursor().min;
-                let gutter = 20.0;
-                let left = (width - gutter) * LEFT;
-                let column = |x: f32, w: f32| {
-                    egui::UiBuilder::new()
-                        .max_rect(egui::Rect::from_min_size(egui::pos2(x, origin.y), Vec2::new(w, 100_000.0)))
-                        .layout(Layout::top_down(Align::Min))
-                };
-                let used_left = ui
-                    .scope_builder(column(origin.x, left), |ui| {
+                if width < NARROW {
+                    ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         request =
                             self.left_ui(ui, &env, &event, &standings, points.as_deref(), &news).or(request.take());
-                    })
-                    .response
-                    .rect;
-                let used_right = ui
-                    .scope_builder(column(origin.x + left + gutter, width - left - gutter), |ui| {
+                    });
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
-                        let latest = last_stage(&event);
-                        let stage = picked.or(latest).map(|(_, s)| (s, picked.is_some()));
-                        let mut times = self.stage_times && stage.is_some();
-                        if standings_ui(ui, &event, rally, &standings, env.cars, stage, &mut times) {
-                            self.shown = None;
-                        }
-                        self.stage_times = times;
-                        if let Some(points) = &points {
-                            ui.add_space(12.0);
-                            kit::group_label(ui, "Season points", None);
-                            points_ui(ui, &event, points);
-                        }
-                    })
-                    .response
-                    .rect;
-                ui.allocate_rect(used_left.union(used_right), egui::Sense::hover());
+                        self.right_ui(ui, env.cars, &event, rally, &standings, points.as_deref(), picked);
+                    });
+                } else {
+                    let origin = ui.cursor().min;
+                    let gutter = 20.0;
+                    let left = (width - gutter) * LEFT;
+                    let column = |x: f32, w: f32| {
+                        egui::UiBuilder::new()
+                            .max_rect(egui::Rect::from_min_size(egui::pos2(x, origin.y), Vec2::new(w, 100_000.0)))
+                            .layout(Layout::top_down(Align::Min))
+                    };
+                    let used_left = ui
+                        .scope_builder(column(origin.x, left), |ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            request =
+                                self.left_ui(ui, &env, &event, &standings, points.as_deref(), &news).or(request.take());
+                        })
+                        .response
+                        .rect;
+                    let used_right = ui
+                        .scope_builder(column(origin.x + left + gutter, width - left - gutter), |ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            self.right_ui(ui, env.cars, &event, rally, &standings, points.as_deref(), picked);
+                        })
+                        .response
+                        .rect;
+                    ui.allocate_rect(used_left.union(used_right), egui::Sense::hover());
+                }
             });
         });
         request
+    }
+
+    /// The standings: the stage's result lines and table, then the season's points. `picked` is the stage
+    /// picked on the itinerary, if it is one the standings' times can show.
+    fn right_ui(
+        &mut self,
+        ui: &mut Ui,
+        cars: &[Car],
+        event: &Event,
+        rally: usize,
+        standings: &[Standing],
+        points: Option<&[Standing]>,
+        picked: Option<(usize, usize)>,
+    ) {
+        let latest = last_stage(event);
+        let stage = picked.or(latest).map(|(_, s)| (s, picked.is_some()));
+        let mut times = self.stage_times && stage.is_some();
+        if standings_ui(ui, event, rally, standings, cars, stage, &mut times) {
+            self.shown = None;
+        }
+        self.stage_times = times;
+        if let Some(points) = points {
+            ui.add_space(12.0);
+            kit::group_label(ui, "Season points", None);
+            points_ui(ui, event, points);
+        }
     }
 
     /// The left column: the step's card (welcome, next stage, service, the rally's result, the championship's),
@@ -297,37 +329,87 @@ impl ChampionshipPage {
         }
         kit::footer(ui, "championship-footer", |ui| {
             let width = ui.available_width();
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(Vec2::new(width * 0.5, 0.0), Layout::top_down(Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.y = 3.0;
-                    let (title, line) = self.footer_text(event, rally);
-                    ui.label(RichText::new(title).family(semibold()).color(TEXT));
-                    ui.label(RichText::new(line).size(12.0).color(TEXT_2));
+            // The actions beside the summary need room; below that the summary keeps its row and the
+            // secondary row (the trials and why the step cannot start) goes under it.
+            if width < NARROW {
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(Vec2::new(width * 0.5, 0.0), Layout::top_down(Align::Min), |ui| {
+                        self.footer_summary(ui, event, rally);
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        request = self.footer_primary(ui, env, event, rally);
+                    });
                 });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match event.turn {
-                    Turn::Welcome { .. } => {
-                        if ui.add(kit::primary_button("Start the rally", None)).clicked() {
-                            self.turn_done(env.here, env.profile);
-                        }
-                    }
-                    Turn::Stage { rally, stage } => request = self.drive_footer(ui, env, rally, stage),
-                    Turn::Service { .. } => {
-                        let next = rejoin(event).unwrap_or(0);
-                        if ui.add(kit::primary_button(&format!("Restart on SS{}", next + 1), None)).clicked() {
-                            self.turn_done(env.here, env.profile);
-                        }
-                    }
-                    Turn::RallyOver { rally } => request = self.over_footer(ui, env, event, rally),
-                    Turn::EventOver => {
-                        ui.add_space(0.0);
-                        if ui.add(kit::primary_button("New championship", None)).clicked() {
-                            self.leave_event(env.here, env.profile);
-                        }
-                        ui.label(RichText::new("back to the presets").size(12.0).color(TEXT_3));
-                    }
+                if matches!(event.turn, Turn::Stage { .. } | Turn::RallyOver { .. }) {
+                    ui.horizontal(|ui| {
+                        request = self.footer_extra(ui, env, event, rally).or(request.take());
+                    });
+                }
+            } else {
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(Vec2::new(width * 0.5, 0.0), Layout::top_down(Align::Min), |ui| {
+                        self.footer_summary(ui, event, rally);
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        request = self.footer_actions(ui, env, event, rally);
+                    });
                 });
-            });
+            }
         });
+        request
+    }
+
+    /// The footer's summary: the step's two lines for the turn.
+    fn footer_summary(&self, ui: &mut Ui, event: &Event, rally: usize) {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let (title, line) = self.footer_text(event, rally);
+        ui.label(RichText::new(title).family(semibold()).color(TEXT));
+        ui.label(RichText::new(line).size(12.0).color(TEXT_2));
+    }
+
+    /// The footer's actions for the turn: the primary button, the trials and why the step cannot start.
+    fn footer_actions(&mut self, ui: &mut Ui, env: &Env, event: &Event, rally: usize) -> Option<Request> {
+        let mut request = self.footer_primary(ui, env, event, rally);
+        request = self.footer_extra(ui, env, event, rally).or(request);
+        request
+    }
+
+    /// The footer's primary button for the turn (added right to left): what moves the championship on.
+    fn footer_primary(&mut self, ui: &mut Ui, env: &Env, event: &Event, rally: usize) -> Option<Request> {
+        let mut request = None;
+        match event.turn {
+            Turn::Welcome { .. } => {
+                if ui.add(kit::primary_button("Start the rally", None)).clicked() {
+                    self.turn_done(env.here, env.profile);
+                }
+            }
+            Turn::Stage { stage, .. } => request = self.drive_button(ui, env, stage),
+            Turn::Service { .. } => {
+                let next = rejoin(event).unwrap_or(0);
+                if ui.add(kit::primary_button(&format!("Restart on SS{}", next + 1), None)).clicked() {
+                    self.turn_done(env.here, env.profile);
+                }
+            }
+            Turn::RallyOver { .. } => self.over_next(ui, env, event, rally),
+            Turn::EventOver => {
+                ui.add_space(0.0);
+                if ui.add(kit::primary_button("New championship", None)).clicked() {
+                    self.leave_event(env.here, env.profile);
+                }
+                ui.label(RichText::new("back to the presets").size(12.0).color(TEXT_3));
+            }
+        }
+        request
+    }
+
+    /// The footer's secondary row for the turn: the practice trials and why the step cannot start.
+    fn footer_extra(&mut self, ui: &mut Ui, env: &Env, event: &Event, rally: usize) -> Option<Request> {
+        let mut request = None;
+        match event.turn {
+            Turn::Stage { .. } => self.drive_status(ui, env),
+            Turn::RallyOver { .. } => request = self.over_trials(ui, env, event, rally),
+            _ => {}
+        }
         request
     }
 
@@ -365,8 +447,8 @@ impl ChampionshipPage {
         }
     }
 
-    /// The footer of the next stage: Drive, and why it cannot be (added right to left).
-    fn drive_footer(&mut self, ui: &mut Ui, env: &Env, _rally: usize, stage: usize) -> Option<Request> {
+    /// The footer's primary Drive button for the next stage (added right to left). Whether it was pressed.
+    fn drive_button(&mut self, ui: &mut Ui, env: &Env, stage: usize) -> Option<Request> {
         let mut request = None;
         let refused = env.no_records;
         let enabled = !self.driving && env.blocker.is_none() && !refused;
@@ -379,6 +461,12 @@ impl ChampionshipPage {
                 Err(e) => self.status = e,
             }
         }
+        request
+    }
+
+    /// Why the next stage cannot be driven: the dots beside the Drive button.
+    fn drive_status(&self, ui: &mut Ui, env: &Env) {
+        let refused = env.no_records;
         if self.driving {
             crate::kit::status_dot(ui, TEXT_3, "The stage is being driven.");
         } else if let Some(issue) = env.blocker {
@@ -386,12 +474,10 @@ impl ChampionshipPage {
         } else if refused {
             crate::kit::status_dot(ui, WARN, super::launch::CHAMPIONSHIP_NGP_ONLY);
         }
-        request
     }
 
-    /// The footer of a rally's end: Next rally (or the final result) and the two practice trials.
-    fn over_footer(&mut self, ui: &mut Ui, env: &Env, event: &Event, rally: usize) -> Option<Request> {
-        let mut request = None;
+    /// The footer's primary button at a rally's end: Next rally (or the final result).
+    fn over_next(&mut self, ui: &mut Ui, env: &Env, event: &Event, rally: usize) {
         let next = event.rallies.get(rally + 1);
         let label = match next {
             Some(next) => format!("Next rally: {}", next.name),
@@ -400,6 +486,13 @@ impl ChampionshipPage {
         if ui.add_enabled(!self.driving, kit::primary_button(&label, None)).clicked() {
             self.turn_done(env.here, env.profile);
         }
+    }
+
+    /// The footer's secondary row at a rally's end: the two practice trials and why they cannot start.
+    /// Whether a trial was asked for.
+    fn over_trials(&mut self, ui: &mut Ui, env: &Env, event: &Event, rally: usize) -> Option<Request> {
+        let mut request = None;
+        let next = event.rallies.get(rally + 1);
         if next.is_some() {
             // The game's two trials (`S_YARD_TRIAL`, `S_STAGE_TRIAL`): practice that is not recorded.
             for (label, yard, tip) in [
