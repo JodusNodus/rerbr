@@ -21,19 +21,17 @@ pub struct Enhance {
     /// Motion blur along each pixel's screen motion ([`crate::motion_blur`]; ours, experimental: not in `all`).
     /// Only with the temporal anti-aliasing.
     pub motion_blur: bool,
-    /// Our lighting in place of the game's look: the physically based sky, its haze and fog, sun shafts and volumetric
-    /// clouds with their shadows ([`crate::skylight`], [`crate::renderer::cloud_volume`]), real-time sun shadows near
-    /// the eye and sunlit foliage ([`SunShadow`](crate::sun::SunShadow)), the stage's ambient occlusion computed from
-    /// its geometry at load ([`crate::sky_occlusion`]) with the light the ground bounces, and the reflection probes
-    /// drawn at load along the driveline.
+    /// Our lighting in place of the game's look: the physically based sky, its haze, the volumetric clouds with their
+    /// shadows ([`crate::skylight`], [`crate::renderer::cloud_volume`]), the volumetric fog, its only fog
+    /// ([`crate::volumetrics`]: one camera-frustum froxel volume of the height fog and the sun's and the lamps' light in
+    /// the air, with a lingering dust trail), real-time sun shadows near the eye and sunlit foliage
+    /// ([`SunShadow`](crate::sun::SunShadow)), the stage's ambient occlusion computed from its geometry at load
+    /// ([`crate::sky_occlusion`]) with the light the ground bounces, and the reflection probes drawn at load along the
+    /// driveline.
     pub lighting: bool,
     /// Our tyre marks in place of the game's skid marks: the tread's width swept along the travel, a rut, rubber,
     /// a groove or flattened grass by the surface, longer trails ([`crate::tyre_marks`]).
     pub marks: bool,
-    /// The camera-frustum-aligned volumetric fog volume in place of the height fog's near part and the light shafts'
-    /// pass ([`crate::volumetrics`]; ours, experimental: not in `all`). Needs [`Enhance::lighting`], whose height fog
-    /// and shadow cascades it reads.
-    pub volumetrics: bool,
     /// The stage's rivers and lakes flowing along their texture scroll, rippling with time, shaded by their vertex
     /// light and fading into their banks by their vertex alpha (`water_flowing` in `water.wgsl`; ours).
     pub water: bool,
@@ -244,7 +242,7 @@ impl DebugView {
 }
 
 impl Enhance {
-    pub const NAMES: [&str; 13] = [
+    pub const NAMES: [&str; 12] = [
         "anisotropy",
         "blur",
         "cabin",
@@ -254,7 +252,6 @@ impl Enhance {
         "grass-light",
         "lighting",
         "marks",
-        "volumetrics",
         "water",
         "wet",
         "windscreen",
@@ -275,7 +272,6 @@ impl Enhance {
                         grass: enhance.grass,
                         lighting: true,
                         marks: true,
-                        volumetrics: enhance.volumetrics,
                         water: true,
                         wet: true,
                         windscreen: true,
@@ -297,7 +293,6 @@ impl Enhance {
                 "grass-light" => enhance.grass = Some(crate::grass::Level::Light),
                 "lighting" => enhance.lighting = true,
                 "marks" => enhance.marks = true,
-                "volumetrics" => enhance.volumetrics = true,
                 "water" => enhance.water = true,
                 "wet" => enhance.wet = true,
                 "windscreen" => enhance.windscreen = true,

@@ -123,7 +123,6 @@ pub fn render_scale_args(percent: u32) -> Vec<String> {
 pub fn enhance_list(graphics: &Graphics) -> String {
     let on = |name: &str| match name {
         "blur" => graphics.motion_blur,
-        "volumetrics" => graphics.volumetrics && graphics.lighting,
         "grass" => graphics.grass == Grass::Dense,
         "grass-light" => graphics.grass == Grass::Light,
         "windscreen" => graphics.windscreen,
@@ -1652,14 +1651,6 @@ mod tests {
         assert_eq!(enhance_list(&blurred), "anisotropy,blur,contact,decals,marks,water");
         assert_eq!(Quality::of(blurred), Some(Quality::Low));
         assert!(Quality::High.over(blurred).motion_blur);
-        // The volumetric fog likewise, and only with the lighting.
-        let fogged = Graphics { volumetrics: true, ..DEFAULT_GRAPHICS };
-        assert!(enhance_list(&fogged).contains(",volumetrics,"));
-        assert_eq!(Quality::of(fogged), Some(Quality::Ultra));
-        assert_eq!(
-            enhance_list(&Graphics { volumetrics: true, ..Quality::Low.graphics() }),
-            enhance_list(&Quality::Low.graphics())
-        );
     }
 
     /// The advanced H-shifter takes the car's gearbox and the grind from RBRControls' folder.

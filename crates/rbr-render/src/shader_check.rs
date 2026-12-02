@@ -111,8 +111,7 @@ fn every_shader_builds_for_vulkan() {
     // The soft particles sample the froxel volume with `VOLUMETRICS`, the rest without it: both override sets.
     failures.extend(check("particles", &crate::particles::gpu::source(), &[vec![], vec![("VOLUMETRICS", 1.0)]]));
     failures.extend(check("particle target", crate::particle_target::SHADER, &none()));
-    failures.extend(check("post", crate::post::SHADER, &flags(&["SHAFTS", "VOLUMETRICS"])));
-    failures.extend(check("light shafts", crate::light_shafts::SHADER, &none()));
+    failures.extend(check("post", crate::post::SHADER, &flags(&["VOLUMETRICS"])));
     failures.extend(check("taa", crate::taa::SHADER, &none()));
     failures.extend(check("motion blur", crate::motion_blur::SHADER, &none()));
     failures.extend(check("skid marks", crate::skidmarks_pass::SHADER, &none()));

@@ -158,10 +158,8 @@ pub struct Renderer {
     motion: Option<motion::Motion>,
     /// The motion blur over the temporal anti-aliasing's resolve (`None` unless [`Enhance::motion_blur`]).
     motion_blur: Option<crate::motion_blur::MotionBlur>,
-    /// `None` unless [`Enhance::lighting`] ([`crate::light_shafts`]).
-    light_shafts: Option<crate::light_shafts::LightShafts>,
-    /// `None` unless [`Enhance::volumetrics`](Enhance::volumetrics) ([`crate::volumetrics`]), in place of the light
-    /// shafts' pass and the height fog's near part.
+    /// The volumetric fog, the only fog of our lighting: `None` unless [`Enhance::lighting`]
+    /// ([`crate::volumetrics`]); it takes the height fog's near part and the sun's and the lamps' light in the air.
     volumetrics: Option<crate::volumetrics::Volume>,
     /// `None` unless [`Enhance::particles`].
     effects: Option<Effects>,
@@ -196,8 +194,6 @@ pub struct Renderer {
     glass: Option<glass::gpu::Pass>,
     /// Seconds since the start ([`Renderer::set_time`]).
     time: f32,
-    /// The light shafts' marches drawn (the jitter's frame, [`crate::light_shafts::Sun`]).
-    air_frame: u32,
     /// The car's lit lamps at night ([`Renderer::set_lamps`]).
     lamps: [LampUniform; MAX_LAMPS],
     /// The headlights' shadow map's clip matrix for the frame being drawn, `None` without one.
@@ -514,7 +510,7 @@ impl Renderer {
     }
 
     /// Drains the wheel spray's dry-dust emission since the last frame into the volumetric fog's dust trail
-    /// ([`Particles::take_dust_births`]): nothing unless [`Enhance::volumetrics`](Enhance::volumetrics).
+    /// ([`Particles::take_dust_births`]): nothing unless [`Enhance::lighting`].
     pub fn feed_dust_from(&mut self, particles: &mut particles::Particles) {
         if let Some(volume) = &mut self.volumetrics {
             volume.feed(particles.take_dust_births());
