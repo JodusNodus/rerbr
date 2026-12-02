@@ -496,7 +496,7 @@ impl Renderer {
                 grass: self
                     .grass_made
                     .as_ref()
-                    .map_or(crate::grass::Level::uniform(self.enhance.grass), |made| made.profile()),
+                    .map_or(crate::grass::Level::uniform(self.enhance.grass), |made| made.profile(view_projection)),
             };
             *slot = uniform;
         }
