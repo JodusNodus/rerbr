@@ -47,22 +47,21 @@ def read_seg(name, t0, t1):
     return np.frombuffer(p.stdout, dtype=np.float32).copy()
 
 
-def rms(x):
-    return 20 * np.log10(max(1e-12, np.sqrt((x ** 2).mean()))) - DBFS
+def rms_dbfs(x):
+    """dBFS RMS of -1..1 floats."""
+    return 20 * np.log10(max(1e-12, np.sqrt((x ** 2).mean())))
 
 
 def norm(x, target_dbfs):
+    """Scale to `target_dbfs` RMS in -1..1 floats, taming transients to -1.2 dBFS (retail one-shots
+    peak near 0 dBFS)."""
     m = max(1e-12, np.sqrt((x ** 2).mean()))
-    # Retail one-shots peak near 0 dBFS: tame transients to the same crest so
-    # the final soft-limit (at -1 dBFS) barely engages and the RMS lands.
-    x = np.clip(x, -m * 10 ** ((-1.2 - target_dbfs) / 20), m * 10 ** ((-1.2 - target_dbfs) / 20))
-    m = max(1e-12, np.sqrt((x ** 2).mean()))
-    cur_raw = 20 * np.log10(m)
-    return x * 10 ** ((target_dbfs + DBFS - cur_raw) / 20)
+    x = x / m * 10 ** (target_dbfs / 20)
+    return np.clip(x, -10 ** (-1.2 / 20), 10 ** (-1.2 / 20))
 
 
-def peak_db(x):
-    return 20 * np.log10(max(1e-12, np.abs(x).max())) - DBFS
+def peak_dbfs(x):
+    return 20 * np.log10(max(1e-12, np.abs(x).max()))
 
 
 def softlimit(x, db=-1.0):
@@ -124,8 +123,8 @@ def fft_filter(x, low=None, high=None, order=2.0):
 
 def write(name, x, target):
     x = np.asarray(x, dtype=np.float64)
-    r = 20 * np.log10(max(1e-12, np.sqrt((x ** 2).mean())))
-    p = 20 * np.log10(max(1e-12, np.abs(x).max()))
+    r = rms_dbfs(x)
+    p = peak_dbfs(x)
     x = softlimit(x)
     x = (np.clip(x, -1, 1) * 32767).astype(np.int16)
     import wave

@@ -551,8 +551,8 @@ pub(crate) fn amps(data: &Data) -> Result<Amps, String> {
 impl CarBank {
     /// Car `car`'s (the `Cars.ini` index, 0-7) sounds from `Root/audio.dat` and the amps ([`amps`]).
     /// Without `audio.dat` (a disc-less setup) the retail voices are silent: the bank holds our embedded
-    /// sounds (splashes, grass, thuds, scrape, skid, glass) with the FMOD bank playing the engine, and the
-    /// co-driver stays silent.
+    /// sounds (splashes, grass, thuds, scrape, skid, glass, and the phase-4c world, ambience and effects)
+    /// with the FMOD bank playing the engine, and the co-driver stays silent.
     pub fn load(data: &Data, car: u32) -> Result<CarBank, String> {
         let Some(path) = data.audio_dat() else {
             eprintln!("sound: no Root/audio.dat: retail voices silent, FMOD and embedded sounds still play");

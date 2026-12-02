@@ -386,6 +386,22 @@ trackside` (the binary has no replay cameras); the wind in every camera, the bir
 
 Mechanics in `scripted.rs` (helicopter, bird hit, incident) and `menu.rs` (service park, music).
 
+## Disc-less world and effects (ours, phase 4c, 2026-12-02)
+
+`CarBank::without_audio_dat` fills every non-contact, non-engine voice it left silent with our own embedded
+sounds (`sounds/CREDITS.md`, built by `scripts/make-discless-world.py`): Freesound CC0 previews where the voice
+is acoustic (wind, 7 birds, siren, helicopter hover loop, bonfire fire, VW starter cranking, two grunt screams),
+seeded synthesis where it is tonal or mechanical (go beep, 3 gear clunks, transmission whine and turbo whistle
+loops, blow-off, 13 driveshaft clunks, 8 dog rings, 11 + 11 exhaust pops, 6 bangs, cooler hum loop, 20 gravel
+ticks, 18 squeak chirps, bird-hit thump); the wiper array reuses the glass recordings (one stroke of the motor
+whir, the two wet strokes). Counts match retail everywhere; each file sits at its retail voice's measured RMS
+(±1 dB). The ranged crashes stay silent (no clean source, ~0.4 MB more); engine, tyre/surface voices and the
+co-driver are other phases'. With `audio.dat` present the retail path is untouched (rbr-sound render of 60 s
+of drive-tanner-damage, chase and cockpit, byte-identical base vs branch). Disc-less tanner-damage (no
+`audio.dat`): base renders digital silence both cameras; branch plays wind/whine outside, cabin wind and gear
+clicks inside, plus the go beep (+31 dB in its 880 Hz band at the countdown's end), 16-18 birds and the gravel
+pops (`/tmp/discless-world/`). Loops wrap at 0.00xRMS (baked crossfades); renders are bit-reproducible.
+
 ## FMOD cars (ours)
 
 Mechanics in `fmod.rs` (block, parameters, pauses, bank levels, `LOUDNESS`), `mixer/fmod_mix.rs`, `mixer/dsp.rs`; bank

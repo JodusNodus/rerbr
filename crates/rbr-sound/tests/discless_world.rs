@@ -15,6 +15,12 @@ fn sounding(w: &Wave) -> bool {
     w.rate == 44100 && w.samples.iter().any(|s| *s != 0.0)
 }
 
+/// dBFS RMS of a wave.
+fn dbfs(w: &Wave) -> f32 {
+    20.0 * (w.samples.iter().map(|s| s * s).sum::<f32>() / w.samples.len().max(1) as f32).sqrt().max(1e-9).log10()
+        - 20.0 * 32768.0f32.log10()
+}
+
 #[test]
 fn the_discless_bank_plays_the_world_and_effects() {
     let bank = CarBank::load(&empty_data(), 0).expect("disc-less bank");
@@ -56,6 +62,28 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert_eq!(bank.screams.len(), 2);
     assert!(bank.screams.iter().all(sounding));
     assert!(bank.ranged.is_empty());
+    // Every filled voice sits in a sane level band (retail voices measure -24 to -6 dBFS).
+    let filled: Vec<&Wave> = [&bank.wind, &bank.siren, &bank.helicopter, &bank.bird_hit, &bank.go]
+        .into_iter()
+        .chain(&bank.birds)
+        .chain(&bank.gear_changes)
+        .chain([&bank.transmission, &bank.turbo, &bank.blow_off])
+        .chain(&bank.drive_shafts)
+        .chain(&bank.dog_rings)
+        .chain(&bank.exhaust_pops)
+        .chain(&bank.pops)
+        .chain(&bank.bangs)
+        .chain([&bank.fire, &bank.ignition, &bank.cooler])
+        .chain(&bank.grus)
+        .chain(&bank.squeaks)
+        .chain(&bank.screams)
+        .chain(&bank.wiper)
+        .collect();
+    assert_eq!(filled.len(), 5 + 7 + 3 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 18 + 2 + 3);
+    for w in filled {
+        let level = dbfs(w);
+        assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");
+    }
     // Out of scope (engine synth, 4a; contact sound, 4b) and the co-driver stay silent.
     assert!(bank.engine.banks.is_empty());
     // Only tarmac's skid loop is embedded (since the squeal trial); the rest is 4b.
