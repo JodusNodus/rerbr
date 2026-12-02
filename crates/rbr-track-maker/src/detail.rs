@@ -217,14 +217,14 @@ pub fn load(dir: &Path, woods: Option<&Path>) -> Result<Detail, String> {
 pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
     if pack.height.is_some() {
         let [(grass, _), (rock, _)] = pack.ground_pair();
-        let woods = pack
-            .woods_pair()
-            .map(|[(litter, _), (face, _)]| Ok::<_, String>((material_texture(&litter)?, material_texture(&face)?)));
+        let woods = pack.woods_pair().map(|[(litter, _), (face, _)]| {
+            Ok::<_, String>((material_texture(&litter, false)?, material_texture(&face, false)?))
+        });
         return Ok(Detail {
-            grass: material_texture(&grass)?,
-            rock: material_texture(&rock)?,
+            grass: material_texture(&grass, false)?,
+            rock: material_texture(&rock, false)?,
             woods: woods.transpose()?,
-            bank: pack.bank_photo().map(|b| material_texture(&b)).transpose()?,
+            bank: pack.bank_photo().map(|b| material_texture(&b, false)).transpose()?,
             height: pack.height,
         });
     }
@@ -536,8 +536,10 @@ fn gain(dir: &Path, strength: f32, chroma: f32, warm: Warm) -> Result<Vec<u8>, S
 
 /// A material for `ReRbrLayerHeight` from the folder's photos, a DXT5: the colour (`*diff*`) times the folder's
 /// `material.json` `grade` (red, green and blue factors; none: as it is), and in the alpha the height map (`*height*` or
-/// `*disp*`, the same size) stretched over its 2nd to 98th percentiles; 0.5 without one.
-pub(crate) fn material_texture(dir: &Path) -> Result<Vec<u8>, String> {
+/// `*disp*`, the same size) stretched over its 2nd to 98th percentiles; 0.5 without one. With `flat_height` the alpha is
+/// flat 0.5: for the open field photos, whose per-pixel heights would decide the height mix texel by texel (speckled
+/// borders) instead of blending parcels. Litter, rock, faces and banks keep their relief.
+pub(crate) fn material_texture(dir: &Path, flat_height: bool) -> Result<Vec<u8>, String> {
     let read = |file: &Path| {
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
@@ -562,7 +564,7 @@ pub(crate) fn material_texture(dir: &Path) -> Result<Vec<u8>, String> {
         None => None,
     };
     match heights {
-        Some((_, _, map)) => {
+        Some((_, _, map)) if !flat_height => {
             let values: Vec<u8> = map.chunks_exact(4).map(|p| p[0]).collect();
             let mut sorted = values.clone();
             sorted.sort_unstable();
@@ -571,7 +573,7 @@ pub(crate) fn material_texture(dir: &Path) -> Result<Vec<u8>, String> {
                 t[3] = ((f32::from(v) - lo) / (hi - lo).max(1.) * 255.).clamp(0., 255.).round() as u8;
             }
         }
-        None => rgba.chunks_exact_mut(4).for_each(|t| t[3] = 128),
+        _ => rgba.chunks_exact_mut(4).for_each(|t| t[3] = 128),
     }
     Ok(rbr_btb_writer::textures::encode(true, w, h, rgba))
 }
@@ -654,7 +656,7 @@ impl Pool {
         let mut metres: Vec<f64> = Vec::new();
         let wood_grass = Some(dir.join(WOOD_GRASS_FOLDER)).filter(|d| d.is_dir());
         let photo = |folder: &Path, strength: f32, chroma: f32| match names.height {
-            Some(_) => material_texture(folder),
+            Some(_) => material_texture(folder, true),
             None => class_gain_warm(folder, strength, chroma),
         };
         for (folder, strength, chroma, m) in CLASS_PHOTOS {
@@ -714,7 +716,8 @@ pub struct ClassCorners {
 
 /// The corners' coordinates (as [`corners`]) and pool shares: the slope's rock and the LiDAR face and the woods' litter
 /// as [`corners`] chains them, the rest split by the corners' land-class `open` shares, of which the `wood_grass` weight
-/// (0 to 1, from the trees about) goes to the woods' grass.
+/// (0 to 1, from the trees about) goes to the woods' grass. Past the roadside `open` is the blurred grid
+/// ([`crate::landclass::Map::soften`]), so far parcels blend instead of flipping at their borders.
 #[allow(clippy::too_many_arguments)]
 pub fn class_corners(
     t: &Triangle,
@@ -826,20 +829,24 @@ mod tests {
         write_png(&dir.join("x_diff.png"), 16, 16, &colour);
         let flat = |bytes: &[u8]| rbr_btb_writer::textures::decode(bytes).unwrap().2;
         // No height map: the alpha is the middle.
-        let plain = flat(&material_texture(&dir).unwrap());
+        let plain = flat(&material_texture(&dir, false).unwrap());
         assert!(plain.chunks_exact(4).all(|t| t[3] == 128 && t[1] > t[0] && t[0] > t[2]), "{:?}", &plain[..4]);
         write_png(&dir.join("x_height.png"), 16, 16, &height);
-        let tall = flat(&material_texture(&dir).unwrap());
+        let tall = flat(&material_texture(&dir, false).unwrap());
         let alpha = |x: usize| tall[(5 * 16 + x) * 4 + 3];
         // Stretched to the full range: low on the left, high on the right.
         assert!(alpha(0) < 20 && alpha(15) > 235 && alpha(4) < alpha(11), "{} {} {}", alpha(0), alpha(4), alpha(15));
         assert!((i32::from(tall[1]) - 110).abs() < 6, "{:?}", &tall[..4]);
         // A grade scales the colour.
         std::fs::write(dir.join("material.json"), r#"{"id": "x", "grade": [1.0, 0.5, 1.0]}"#).unwrap();
-        let graded = flat(&material_texture(&dir).unwrap());
+        let graded = flat(&material_texture(&dir, false).unwrap());
         assert!((i32::from(graded[1]) - 55).abs() < 6 && (i32::from(graded[0]) - 60).abs() < 6, "{:?}", &graded[..4]);
         std::fs::write(dir.join("material.json"), r#"{"grade": [1.0, 0.5]}"#).unwrap();
-        assert!(material_texture(&dir).is_err());
+        assert!(material_texture(&dir, false).is_err());
+        // Flat heights: the colour as graded, the alpha the middle whatever the height map says.
+        std::fs::remove_file(dir.join("material.json")).unwrap();
+        let even = flat(&material_texture(&dir, true).unwrap());
+        assert!(even.chunks_exact(4).all(|t| t[3] == 128) && even[1] == tall[1], "{:?}", &even[..4]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
