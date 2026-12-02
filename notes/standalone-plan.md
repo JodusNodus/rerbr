@@ -20,6 +20,15 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 - The default co-driver is Kokoro's bm_daniel voice (Apache-2.0) rendered by `scripts/codriver-tts/build_pack.py`,
   urgent and through a radio band (user's pick by ear, 2026-12-01); it replaced SentientMattress's CC BY pack (5a).
 
+## Direction (user, 2026-12-02)
+
+Fewer fallbacks, better replacements: a presentation system (sound, particles, HUD, sky, co-driver) gets one
+replacement better than the original, which then replaces it for everyone, install or not, with no retail branch.
+A disc-less-only fallback is a step, not the end state. The original stays the A/B reference in development (paired
+renders of the same drive), not a run-time path; the user judges "better" by ear and eye before a retail path is
+deleted. Content stays content: a source's stages, car models and FMOD banks are the source's, not defaults. The
+1.02 behaviour that decides results stays exact (see the rule above).
+
 ## Phases
 
 | | Work | State |
