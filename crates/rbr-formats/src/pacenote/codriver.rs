@@ -67,10 +67,7 @@ pub fn plugin_dir(root: &Path) -> Option<PathBuf> {
 pub fn settings(dir: &Path) -> Settings {
     let sections = read_ini(&dir.join("PaceNote.ini")).unwrap_or_default();
     let get = |key: &str| sections.iter().find_map(|s| s.get(key)).map(|v| v.trim().to_owned());
-    Settings {
-        voice: get("sounds").filter(|v| !v.is_empty()),
-        language: get("language").filter(|v| !v.is_empty()),
-    }
+    Settings { voice: get("sounds").filter(|v| !v.is_empty()), language: get("language").filter(|v| !v.is_empty()) }
 }
 
 /// The plugin's call texts by call name in upper case (`EASYLEFT` = `6 Left`): every `strings.ini` under its language
