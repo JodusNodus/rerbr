@@ -1963,16 +1963,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
         })
         .unwrap_or_default();
-    let fences = input.barriers.map(|_| {
-        barriers::build(
-            &barrier_ways,
-            input.bare.unwrap_or(input.ground),
-            &|e, n| clearance(&road_line, &shift_line, e, n),
-            &|e, n| nearest(&road_line, e, n).0,
-            ground_id,
-            false,
-        )
-    });
+    // (deduped below, after the hand fence lines are stepped out: `fences` is drawn from the deduped ways).
     // Hand-listed rails: one `barriers::build` for the yellow ones and one for the grey.
     let listed = barriers::rail_ways(
         input.rails,
@@ -2029,6 +2020,25 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             None => vec![(f, l)],
         })
         .collect();
+    // Parallel duplicate fence rows (hand list, OSM and PICC surveying one fence): one row kept per stretch.
+    let (fence_lines, barrier_ways, dropped) =
+        barriers::dedupe_fence_rows(fence_lines, barrier_ways, &|e, n| nearest(&road_line, e, n).0);
+    if dropped.iter().sum::<f64>() >= 1. {
+        control.say(&format!(
+            "fences: duplicate rows dropped: hand {:.0} m, OSM {:.0} m, PICC {:.0} m",
+            dropped[0], dropped[1], dropped[2]
+        ));
+    }
+    let fences = input.barriers.map(|_| {
+        barriers::build(
+            &barrier_ways,
+            input.bare.unwrap_or(input.ground),
+            &|e, n| clearance(&road_line, &shift_line, e, n),
+            &|e, n| nearest(&road_line, e, n).0,
+            ground_id,
+            false,
+        )
+    });
     let at_stub = |p: [f64; 2]| {
         input
             .side_roads

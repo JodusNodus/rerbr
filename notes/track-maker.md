@@ -705,6 +705,16 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `{"fences":[{from,to,side,posts}]}` (15 runs read off thumbnails, low confidence), posts every 3.5 m, none within 6 m of a stub.
   The grey rails' atlas crops are graded (`barriers::grade_rail_texture`) to mid-grey steel (mean 88/90/88, beam) and dark
   weathered posts (64/61/57): the source photo's pale grey rendered as a white band (the video's is galvanised, a dull mid grey).
+- Duplicate fence rows (`barriers::dedupe_fences`, pure over the lines, in the generator): the hand list reads the video's
+  fence while OSM and PICC re-survey it, and the PICC fetch saves its pages' overlap twice (790 of 2153 CTR paths exact
+  duplicates, 106 of 260 MUA likewise, out of scope). Where two fences run parallel (undirected headings within 20 degrees)
+  within 4 m for 10 m or more, the lower source's overlapping stretch goes (hand > OSM > PICC; nearer the road within one
+  source), cut a metre past each end of the overlap; crossings, T junctions and continuations are kept, and a stretch on
+  top of a kept one (5 cm or less throughout) goes whatever its length. Whole stage: hand-OSM 0 m, hand-PICC ~1150 m over
+  29 pairs, OSM-PICC ~110 m, PICC-PICC ~500 m (all separations checked against the video: single fences, no real doubles).
+  Survey fences never collide and hand lines are never clipped (nothing outranks them), so collision is byte-identical;
+  drawn-only. 4.5-5.0 km piece: 964 m of 2522 m of fence lines dropped (all PICC), -4808 drawn triangles (-0.38 %),
+  proof PASS with collision and all inis identical.
 - Poles (`poles`, `lines`): class 15 is only the HV line (one pylon at route 0.9 km); low-voltage poles are 2-10 class 0 returns
   up a 0.3 m column, wires never in the cloud. Pole = ≥ 2 class 0/1 returns within 0.75 m spanning 1.5 m, top ≥ 5.5 m, ≤ 3 other
   non-ground returns above 2.5 m within 3 m, ≤ 2 class 1 within 5 m; drawn top + 0.3, ≥ 7.5 m. `--picc` adds unmatched PICC poles
