@@ -1,4 +1,4 @@
-// Particle billboards (`particles/gpu.rs`): one instance per particle, a quad from its centre and two half axes,
+// Particle billboards (`particles/gpu.rs`): one instance per drawn particle, a quad from its centre and two half axes,
 // textured from the sprite array, lit by the stage's ambient and sun, hazed like the stage, blended premultiplied so
 // that alpha-blended and additive particles share one sorted draw.
 
@@ -39,14 +39,16 @@ fn blended_alpha(rgb: vec3<f32>, alpha: f32) -> f32 {
 @group(0) @binding(1) var sprites: texture_2d_array<f32>;
 @group(0) @binding(2) var sprite_sampler: sampler;
 
-struct Instance {
-    @location(0) centre: vec3<f32>,
-    @location(1) layer: f32,
-    @location(2) axis_u: vec3<f32>,
-    @location(3) additive: f32,
-    @location(4) axis_v: vec3<f32>,
-    @location(5) color: vec4<f32>,
+// The billboards the compute built (`particles_sim.wgsl`): centre and layer, axis u and kind, axis v, colour; drawn in
+// the order of the sorted keys' slots.
+struct Billboard {
+    centre: vec4<f32>,
+    axis_u: vec4<f32>,
+    axis_v: vec4<f32>,
+    color: vec4<f32>,
 };
+@group(0) @binding(3) var<storage, read> billboards: array<Billboard>;
+@group(0) @binding(4) var<storage, read> order: array<vec2<u32>>;
 
 struct Out {
     @builtin(position) position: vec4<f32>,
@@ -82,22 +84,23 @@ fn haze_at(world: vec3<f32>) -> f32 {
 }
 
 @vertex
-fn vs_main(@builtin(vertex_index) corner: u32, instance: Instance) -> Out {
+fn vs_main(@builtin(vertex_index) corner: u32, @builtin(instance_index) drawn: u32) -> Out {
+    let instance = billboards[order[drawn].y];
     let x = f32(corner & 1u) * 2.0 - 1.0;
     let y = f32((corner >> 1u) & 1u) * 2.0 - 1.0;
-    let world = instance.centre + instance.axis_u * x + instance.axis_v * y;
+    let world = instance.centre.xyz + instance.axis_u.xyz * x + instance.axis_v.xyz * y;
     var out: Out;
     out.position = frame.view_projection * vec4<f32>(world, 1.0);
     out.uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
-    out.layer = i32(instance.layer);
+    out.layer = i32(instance.centre.w);
     out.color = instance.color;
-    out.additive = instance.additive;
+    out.additive = instance.axis_u.w;
     out.haze = haze_at(world);
     out.world = world;
-    out.across = normalize(instance.axis_u);
-    out.up = normalize(instance.axis_v);
-    out.radius = max(length(instance.axis_u), length(instance.axis_v));
-    out.centre = instance.centre;
+    out.across = normalize(instance.axis_u.xyz);
+    out.up = normalize(instance.axis_v.xyz);
+    out.radius = max(length(instance.axis_u.xyz), length(instance.axis_v.xyz));
+    out.centre = instance.centre.xyz;
     return out;
 }
 

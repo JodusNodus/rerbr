@@ -1194,7 +1194,7 @@ Half-size particles (2026-11-05, `particle_target.rs`): on frames 1800 lines tal
 the soft billboards are drawn at half the width and height, over the depth reduced to its nearest of each 2x2, into
 a target holding their light and the frame's transmittance (alpha `Zero, OneMinusSrcAlpha`), each laid over the
 frame in its turn (mist, then the full-size streaks and waves, then the billboards, as before) by a depth-weighted
-bilinear upsample (`DEPTH_TOLERANCE` 0.05); only the screen rectangle the billboards' corners cover is reduced, drawn
+bilinear upsample (`DEPTH_TOLERANCE` 0.05); only the screen rectangle the billboards' corners cover was reduced, drawn (until 2026-12-02: the GPU particles take the whole frame, no measurable cost at 4K)
 and laid, and the composite discards pixels no particle reached. Diagnosis (user's perf log, Loch Ard 127_N wet
 chase, quattro, 4K, RX 9060 XT radv): the steady ~0.9 ms was mostly the fullscreen mist (1.1 ms at 4K, half of it
 its lamps' light; the streaks 0.1 ms), the 5-9 ms spikes the puddle plume and spray puffs near the eye. 4K medians of
@@ -1213,7 +1213,26 @@ layer's "nothing reached" test kept per tap: tested on the blended result instea
 0.09 ms more); rain shots RMSE 0.0004-0.0006 (1/255 rounding noise on 7% of the pixels: the frame no longer passes
 through a half float between the resolve and the mist).
 
-Built-in particles are the only particles (2026-12-02, phase 6b; user decision: the retail path and `--enhance particles` are gone). Nothing reads `Maps/PS_*.ini`, `Textures/particles.dat`, `Misc/particletextures.ini` or `Tracks.ini`'s `Particles`; `rbr_formats::pss` and its tests are deleted, as are the 1.02 tyre handlers (stones, handler smoke, file waves), the car-bank sprites and the launcher's "Rain, snow and particles" switch (an old saved `particles =` key is ignored). `Particles::load`/`Drawn::load` build `particles/builtin.rs`'s authored set on the CPU sim (constants ours): pools for dust, stones, exhaust, chimney smoke, debris, leaves and twigs, splash, puddle sheets, rain, snow, bow and wet mist, the measured stage dust and road wetness colours, a general skid record (tarmac/gravel on slip, snow always, twin-band procedural texture) and the thin `RAIN` look. The GPU rain, snow and rings (`Effects`) and the car's dirt are always on. Kept from the review: the fainter, larger exhaust puff, rising chimney smoke (weight 10 against the pools' air friction 10, on the billow sprite), bush-strike leaves and twigs (`Damping`, every material below 255, `(penetration + add) * scale`; the autopilot drives hit no bush, so no image), the dust colour from the stage's road. `--no-particles` stays: `scripts/render-shots.py` `cockpit-clean` uses it.
+Built-in particles are the only particles (2026-12-02, phase 6b; user decision: the retail path and `--enhance particles` are gone). Nothing reads `Maps/PS_*.ini`, `Textures/particles.dat`, `Misc/particletextures.ini` or `Tracks.ini`'s `Particles`; `rbr_formats::pss` and its tests are deleted, as are the 1.02 tyre handlers (stones, handler smoke, file waves), the car-bank sprites and the launcher's "Rain, snow and particles" switch (an old saved `particles =` key is ignored). `Particles::load`/`Drawn::load` build `particles/builtin.rs`'s authored set (constants ours; emitted on the CPU, moved and drawn on the GPU since 2026-12-02, below): pools for dust, stones, exhaust, chimney smoke, debris, leaves and twigs, splash, puddle sheets, rain, snow, bow and wet mist, the measured stage dust and road wetness colours, a general skid record (tarmac/gravel on slip, snow always, twin-band procedural texture) and the thin `RAIN` look. The GPU rain, snow and rings (`Effects`) and the car's dirt are always on. Kept from the review: the fainter, larger exhaust puff, rising chimney smoke (weight 10 against the pools' air friction 10, on the billow sprite), bush-strike leaves and twigs (`Damping`, every material below 255, `(penetration + add) * scale`; the autopilot drives hit no bush, so no image), the dust colour from the stage's road. `--no-particles` stays: `scripts/render-shots.py` `cockpit-clean` uses it.
+
+GPU particles (2026-12-02, phase 6b; after Thomas, GDC 2014; `particles/compute.rs`, `particles_sim.wgsl`). Design:
+the CPU keeps the pools, the emitters and every birth's random draws (`sim.rs`: same generators, same order, so the
+same particles as the CPU sim); each pool is a ring of `max` slots in one GPU buffer (a birth takes the ring's next
+slot, the oldest once full; two births into a slot between steps keep the later). `Simulation::take` hands the
+frame's births (each tagged with the step it precedes), the steps (dt, wind, slot range: all, or one pool's for the
+chimney warm-up), the pool table (motion and look, `PoolGpu`) and whether any may live (the longest life left, no
+readback). One `simulate` dispatch takes each slot through all the queued steps (its births found by bisection in
+the births sorted by slot), the motion as the CPU had it: drag, acceleration, wind, landing or dying at the floor
+height given at birth (no depth-buffer collision: the CPU sim had none). Per view `build` writes each slot's billboard
+and a key (inverted distance bits, then slot), a bitonic sort (512-blocks in workgroup memory, longer distances over
+the buffer) orders them far first, and the flat and soft pipelines draw them indirectly (`order[i]`'s slot). Runs
+in the uploads' submission, before the mirrors (a submission of its own cost 2.7 ms of CPU encoding at 4K). The CPU
+sim, its billboards and sort, and the reduced target's billboard rectangle are gone. Measured (RX 9060 XT): 9
+particle shots at 1080p RMSE at most 4.2e-5 against the CPU sim (Luceram rain fly-by; the rest under 7e-6), two 4K
+shots 5e-6, runs byte-identical; GPU tests read back the sorted billboards. Falstone wet fly-by (`--sequence 30
+--sequence-step 12`, ~860 alive): particle CPU per frame 182 to 74 us (median). GPU: build and sort 0.13 ms a frame
+(1080p and 4K alike), the motion about 0.4 us a step (a warm-up's 572 steps 0.25 ms); 4K drawn-only frame (Odry dust
+chase) 11.74 to 11.87 ms, "particles, rain" unchanged (0.64).
 
 ## Windscreen and wipers
 

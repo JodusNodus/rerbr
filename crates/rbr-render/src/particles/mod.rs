@@ -1,7 +1,8 @@
 //! Particles (`notes/renderer.md` "Particles"): our own emitters (dust, spray, exhaust, bush strikes, chimney smoke)
 //! driven by the car's wheels, its exhaust and the stage, drawn as camera-facing sprites we generate.
 //!
-//! - [`sim`]: the pure simulation (pools, emission, motion, billboards), deterministic per seed.
+//! - [`sim`]: the pools and the births, deterministic per seed, and the work queued for the GPU.
+//! - [`compute`]: the particles on the GPU: births, motion, billboards and their order.
 //! - [`builtin`]: the pools' looks, our skid table and texture.
 //! - [`wheel_spray`]: what the wheels throw, by surface, wetness, slip and speed.
 //! - [`ground`]: the surface under a wheel for playback (`.col` and `.mat`).
@@ -17,6 +18,7 @@
 pub mod builtin;
 pub mod cabin;
 pub mod car;
+pub mod compute;
 pub mod damping;
 pub mod gpu;
 pub mod ground;
@@ -45,7 +47,7 @@ use crate::tyre_marks::TyreMarks;
 use car::CarEffects;
 use damping::Damping;
 use ground::Ground;
-use sim::{Billboard, Facing, Simulation};
+use sim::{Facing, Simulation};
 use track::TrackEmitters;
 use weather::{TrackWeather, Wind};
 use wheel_spray::WheelSpray;
@@ -216,13 +218,14 @@ impl Particles {
             .unwrap_or_default();
         let car_effects = CarEffects::new(&mut sim);
         let damping = Damping::new(&sim);
+        let wheel_spray = WheelSpray::new(&mut sim, wheel_spray::NEUTRAL_DUST, false, false);
         eprintln!(
-            "particles: {} emitters, {:?}, ground {}",
+            "particles: {} emitters ({} slots), {:?}, ground {}",
             sim.pools.len(),
+            sim.capacity(),
             precipitation,
             if ground.is_some() { "loaded" } else { "missing" },
         );
-        let wheel_spray = WheelSpray::new(&mut sim, wheel_spray::NEUTRAL_DUST, false, false);
         Particles {
             sim,
             ground,
@@ -524,12 +527,6 @@ impl Particles {
             })
             .collect()
     }
-
-    /// The billboards for a frame seen with `view_projection`, back to front; `layer` maps a sprite id to a texture
-    /// layer ([`gpu::Sprites::layer`]).
-    pub fn billboards(&self, view_projection: Mat4, layer: impl Fn(u32) -> Option<u32>) -> Vec<Billboard> {
-        self.sim.billboards(facing(view_projection), layer)
-    }
 }
 
 /// A stage's particles with their sprites, as the viewer draws them.
@@ -561,8 +558,8 @@ impl Drawn {
         Drawn { particles, sprites, skid_texture: builtin::skid_texture() }
     }
 
-    /// Follows the drive to its current frame (with the live process's tyre payloads) and gives `renderer` the
-    /// billboards seen with `view_projection`.
+    /// Follows the drive to its current frame (with the live process's tyre payloads) and gives `renderer` the work
+    /// queued for the GPU and the view `view_projection` the billboards face.
     pub fn draw(
         &mut self,
         renderer: &mut Renderer,
@@ -590,29 +587,23 @@ impl Drawn {
             renderer.set_tyre_marks(&marks.quads());
         }
         let followed = started.elapsed();
-        let billboards = self.view(renderer, view_projection);
+        let work = self.particles.sim.take(|id| self.sprites.layer(id));
+        let (births, steps) = (work.births.len(), work.steps.len());
+        renderer.set_particles(&self.sprites, work, facing(view_projection));
         if std::env::var_os("RBR_PARTICLES_TIMING").is_some() {
-            let steps = playback.index().abs_diff(from).min(WARM_UP);
+            let frames = playback.index().abs_diff(from).min(WARM_UP);
             eprintln!(
-                "particles: {} alive, {steps} steps followed in {followed:?}, {} billboards built in {:?}",
-                self.particles.sim.count(),
-                billboards,
+                "particles: {frames} frames followed in {followed:?} ({births} births, {steps} steps queued in {:?})",
                 started.elapsed() - followed
             );
-            for pool in self.particles.sim.pools.iter().filter(|p| !p.particles.is_empty()) {
-                let first = pool.particles[0].position;
-                eprintln!("particles:   {} {} alive, first at {first:.2}", pool.def.name, pool.particles.len());
-            }
         }
         renderer.set_car_dirt(self.particles.spray.car(playback.index(), self.particles.dust));
     }
 
-    /// Gives `renderer` the billboards seen with `view_projection` (each of a triple screen's views its own, after
-    /// [`Drawn::draw`] followed the drive); their count.
-    pub fn view(&self, renderer: &mut Renderer, view_projection: Mat4) -> usize {
-        let billboards = self.particles.billboards(view_projection, |id| self.sprites.layer(id));
-        renderer.set_particles(&self.sprites, &billboards);
-        billboards.len()
+    /// Faces the billboards to `view_projection` (each of a triple screen's views its own, after [`Drawn::draw`]
+    /// followed the drive).
+    pub fn view(&self, renderer: &mut Renderer, view_projection: Mat4) {
+        renderer.set_particles(&self.sprites, sim::Work::default(), facing(view_projection));
     }
 }
 
