@@ -3,8 +3,8 @@
 //! across the top (`top`, `splits`), the frame rate at the top right, the pace note, result panels and the race's
 //! calls in the middle (`centre`, `splits`, `countdown`), the dial at the bottom right (`dial`), the car's status at
 //! the bottom left (`car_status`) and the telemetry the player asked for beside the dial and under the status
-//! (`telemetry`). Shapes and the default font, not the minidash or digidash art; the pace notes are the game's sprites
-//! (`pace`).
+//! (`telemetry`). Shapes and the default font, not the minidash or digidash art; the pace notes are the game's
+//! sprites when present, else our vector icons (`pace`).
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
 
@@ -37,7 +37,7 @@ const ALERT: Color32 = Color32::from_rgb(240, 160, 60);
 /// A sector ahead of the best lap's.
 const AHEAD: Color32 = Color32::from_rgb(90, 210, 110);
 
-/// Our HUD, with the game's pace sprites ([`Stock::new`]; without them the notes are words).
+/// Our HUD, with the game's pace sprites or our vector icons ([`Stock::new`]).
 #[derive(Default)]
 pub struct Stock {
     sprites: pace::Sprites,

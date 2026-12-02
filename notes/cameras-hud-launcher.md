@@ -63,10 +63,15 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
 (`viewer --hud-hide`, `--hud-show`); split references in `hud::splits`. A recorded drive shows only speed, gear, rpm and controls.
 
 - Disc-less pace symbols (ours; `hud::stock::pace_vector`, drawn when the menu bank has no sprite): our own vector
-  icons (corner arrows tightening with the grade plus the number the co-driver calls, 6 easy to 2 the 90 and H the hairpin, glyphs for twisty, narrows, crest, ford,
-  caution, flat, bridge, straight; text calls keep their words), same box/tint/alpha and left mirroring as the
-  sprites, dark outline under each stroke. The sprite path still wins with the install: stage-52 chase shots on
-  main vs branch are RMSE 0. Contact sheet: `cargo run -p rbr-render --example pace_sheet`.
+  icons, all six corner grades and the eight other symbol kinds (text calls keep their words). Broad common-stem
+  corner arrows tighten through the called grades 6 easy to 2 the 90 and H the hairpin, with the digit under the
+  arrow; a full-S twisty, narrows with a direction arrow, a solid crest (bump and jump share it), three ford waves,
+  an open caution triangle, a speed-ticked flat, an arch bridge and a dashed straight. Same box/tint/alpha and left
+  mirroring as the sprites, with a dark outline under each stroke. The redraw widened the strokes and arrowheads,
+  opened out the hairpin and simplified the small glyphs after reviewing retail/old/new at 72-point HUD size and 3x
+  (`/tmp/pace-icons/sheet-compare.png`, 2026-12-02). The sprite path still wins by default; `viewer
+  --own-pace-icons` is the development A/B, and an install stage-621 chase shot without it is byte-identical to
+  main (RMSE 0). Contact sheet: `cargo run -p rbr-render --example pace_sheet` (`--sprites`, `--scale N`, `--out FILE`).
 - The game's 3D notes (`AID_MARKER`) are not drawn (dropped 2026-10-27).
 - The minidash and digidash art is not drawn (not in code).
 - Telemetry parts (ours, 2026-11-12; `hud::telemetry`, drawn by `hud::stock::telemetry`), off unless shown: `viewer
