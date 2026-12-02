@@ -229,9 +229,18 @@ impl Renderer {
                 span(&mut profiler, &mut scene_encoder, "dials", t);
             }
             // The large writes so far (the car's moving parts, the grass, the drops, the dials') in a submission of their
-            // own: the sun's maps, the reflection cube and the mirrors read them before the scene.
-            if let Some(uploads) = self.uploads.take() {
-                self.queue.submit([uploads]);
+            // own: the sun's maps, the reflection cube and the mirrors read them before the scene. With them the
+            // particles' steps and the view's billboards, which the mirrors and the frame draw.
+            let particles = self.particles.as_mut().map(|particles| {
+                let mut encoder = self.device.create_command_encoder(&Default::default());
+                let t = mark(&mut profiler, &mut encoder);
+                particles.compute(&mut encoder);
+                span(&mut profiler, &mut encoder, "particles, compute", t);
+                encoder.finish()
+            });
+            let uploads = self.uploads.take();
+            if uploads.is_some() || particles.is_some() {
+                self.queue.submit(uploads.into_iter().chain(particles));
             }
             if let (Some(casting), true) = (casting(), blocking) {
                 let t = mark(&mut profiler, &mut scene_encoder);
@@ -273,7 +282,7 @@ impl Renderer {
             taa.keep(encoder);
             if self.late_effects() {
                 let t = mark(&mut profiler, encoder);
-                self.draw_late_effects(encoder, taa.raw(), view_projection, false);
+                self.draw_late_effects(encoder, taa.raw(), false);
                 span(&mut profiler, encoder, "particles, rain", t);
             }
         }
@@ -304,7 +313,7 @@ impl Renderer {
             }
             if self.late_effects() && !upscaling {
                 let t = mark(&mut profiler, encoder);
-                self.draw_late_effects(encoder, &self.post.scene, view_projection, mist);
+                self.draw_late_effects(encoder, &self.post.scene, mist);
                 span(&mut profiler, encoder, "particles, rain", t);
             }
         }
@@ -497,17 +506,11 @@ impl Renderer {
 
     /// Draws the rain and the particles over the resolved `scene`, in the unjittered view: on a tall frame the mist
     /// and the soft billboards at half its size (`crate::particle_target`).
-    fn draw_late_effects(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        scene: &wgpu::TextureView,
-        view_projection: Mat4,
-        mist_laid: bool,
-    ) {
+    fn draw_late_effects(&self, encoder: &mut wgpu::CommandEncoder, scene: &wgpu::TextureView, mist_laid: bool) {
         let (particles, lamps) = (self.particles.as_ref(), self.lamps_light());
         let reduced = self.particle_target.as_ref().zip(self.effects.as_ref()).is_some_and(|(target, effects)| {
             let [scene, depth] = [scene, &self.depth_view];
-            target.draw((&self.queue, encoder), [scene, depth], effects, particles, lamps, view_projection, mist_laid)
+            target.draw((&self.queue, encoder), [scene, depth], effects, particles, lamps, mist_laid)
         });
         if !reduced {
             self.draw_effects(&mut crate::particle_target::effects_pass(encoder, scene, &self.depth_view));

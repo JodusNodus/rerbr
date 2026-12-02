@@ -11,7 +11,6 @@ use crate::gpu_util;
 use crate::particles::gpu::Pass;
 use crate::post::SCENE_FORMAT;
 use crate::renderer::{depth_binding, DEPTH_FORMAT};
-use glam::{Mat4, Vec3};
 
 /// The frame's height from which the particles are drawn at half its size: 4K and up, where the half is still about
 /// 1080 lines. A smaller frame draws them at its own size, as before.
@@ -41,37 +40,6 @@ pub(crate) fn reduced(size: (u32, u32)) -> Option<(u32, u32)> {
     (size.1 >= REDUCE_FROM).then(|| (size.0.div_ceil(2), size.1.div_ceil(2)))
 }
 
-/// A frame's pixels `[x, y, width, height]`.
-pub(crate) type Rect = [u32; 4];
-
-/// The pixels of a frame of `size` that billboards with `corners` (stage space, four each) cover in
-/// `view_projection`, a few more about them; the whole frame when one reaches behind the eye, `None` when none is in
-/// view. Only those pixels are reduced, drawn and laid over: a few puffs far off cost little.
-pub(crate) fn cover(corners: &[Vec3], view_projection: Mat4, size: (u32, u32)) -> Option<Rect> {
-    const MARGIN: f32 = 4.0;
-    let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
-    for &corner in corners {
-        let clip = view_projection * corner.extend(1.0);
-        if clip.w <= 1e-3 {
-            return Some([0, 0, size.0, size.1]);
-        }
-        let (x, y) = (clip.x / clip.w, clip.y / clip.w);
-        lo = [lo[0].min(x), lo[1].min(-y)];
-        hi = [hi[0].max(x), hi[1].max(-y)];
-    }
-    let pixels = |ndc: f32, side: u32, margin: f32| ((ndc * 0.5 + 0.5) * side as f32 + margin).clamp(0.0, side as f32);
-    let (x0, x1) = (pixels(lo[0], size.0, -MARGIN).floor(), pixels(hi[0], size.0, MARGIN).ceil());
-    let (y0, y1) = (pixels(lo[1], size.1, -MARGIN).floor(), pixels(hi[1], size.1, MARGIN).ceil());
-    (x1 > x0 && y1 > y0).then_some([x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32])
-}
-
-/// `rect` of the frame in the reduced target's pixels, a texel more about it (the composite's taps).
-fn halved([x, y, w, h]: Rect, half: (u32, u32)) -> Rect {
-    let (x0, y0) = ((x / 2).saturating_sub(1), (y / 2).saturating_sub(1));
-    let (x1, y1) = (((x + w).div_ceil(2) + 1).min(half.0), ((y + h).div_ceil(2) + 1).min(half.1));
-    [x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)]
-}
-
 /// A pass over `scene` that reads the frame's `depth`, as the rain and the particles draw in.
 pub(crate) fn effects_pass<'e>(
     encoder: &'e mut wgpu::CommandEncoder,
@@ -95,10 +63,6 @@ pub(crate) fn effects_pass<'e>(
         occlusion_query_set: None,
         multiview_mask: None,
     })
-}
-
-fn scissor(pass: &mut wgpu::RenderPass<'_>, [x, y, w, h]: Rect) {
-    pass.set_scissor_rect(x, y, w, h);
 }
 
 impl ParticleTarget {
@@ -203,11 +167,10 @@ impl ParticleTarget {
         reduced(self.size).unwrap_or(self.size)
     }
 
-    /// Draws the rain and the particles over `scene` (with the frame's `depth`, in `view_projection`): the mist
+    /// Draws the rain and the particles over `scene` (with the frame's `depth`): the mist
     /// and the soft billboards (with the lamps' code when `lamps`) here, each laid over in its turn, the streaks and
     /// the waves at the frame's size between them. `false` when there is neither (nothing drawn: the caller draws
     /// the rest as before).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &self,
         (queue, encoder): (&wgpu::Queue, &mut wgpu::CommandEncoder),
@@ -215,31 +178,29 @@ impl ParticleTarget {
         effects: &Effects,
         particles: Option<&Pass>,
         lamps: bool,
-        view_projection: Mat4,
         mist_laid: bool,
     ) -> bool {
         let mist = effects.rain() > 0.0;
-        // Only the pixels the billboards cover; the mist covers the whole frame.
-        let whole = [0, 0, self.size.0, self.size.1];
-        let billboards =
-            particles.filter(|p| p.soft_billboards()).and_then(|p| cover(p.corners(), view_projection, self.size));
-        let Some(rect) = (if mist { Some(whole) } else { billboards }) else {
+        let billboards = particles.filter(|p| p.soft_billboards());
+        if !mist && billboards.is_none() {
             return false;
-        };
+        }
+        // Over the whole frame: the billboards are the GPU's, so the CPU does not know the pixels they cover (only
+        // those were reduced, drawn and laid before; the whole frame cost no measurable time more at 4K, 2026-12-02).
         if !mist_laid {
             effects.write_reduced(queue, self.half());
-            self.reduce_depth(encoder, rect);
+            self.reduce_depth(encoder);
             if mist {
-                self.fill(encoder, whole, |pass| effects.draw_mist(pass, true, &self.effects));
-                self.lay(encoder, scene, whole);
+                self.fill(encoder, |pass| effects.draw_mist(pass, true, &self.effects));
+                self.lay(encoder, scene);
             }
         }
         let mut pass = effects_pass(encoder, scene, depth);
         effects.draw_drops(&mut pass);
         drop(pass);
-        if let (Some(rect), Some(particles)) = (billboards, particles) {
-            self.fill(encoder, rect, |pass| particles.draw_soft_reduced(pass, &self.effects, lamps));
-            self.lay(encoder, scene, rect);
+        if let Some(particles) = billboards {
+            self.fill(encoder, |pass| particles.draw_soft_reduced(pass, &self.effects, lamps));
+            self.lay(encoder, scene);
         }
         true
     }
@@ -247,10 +208,9 @@ impl ParticleTarget {
     /// Before the temporal resolve, in rain: the depth reduced and the mist's layer drawn, which the resolve lays over
     /// the frame ([`ParticleTarget::layer_views`]); then [`ParticleTarget::draw`] with `mist_laid`.
     pub(crate) fn draw_mist(&self, (queue, encoder): (&wgpu::Queue, &mut wgpu::CommandEncoder), effects: &Effects) {
-        let whole = [0, 0, self.size.0, self.size.1];
         effects.write_reduced(queue, self.half());
-        self.reduce_depth(encoder, whole);
-        self.fill(encoder, whole, |pass| effects.draw_mist(pass, true, &self.effects));
+        self.reduce_depth(encoder);
+        self.fill(encoder, |pass| effects.draw_mist(pass, true, &self.effects));
     }
 
     /// The reduced depth and the layer's colour, for the resolve's bind group (`fs_taa_mist`).
@@ -258,9 +218,8 @@ impl ParticleTarget {
         [&self.depth, &self.colour]
     }
 
-    /// Reduces the frame's depth into the target's within `rect` (of the frame), for the [`ParticleTarget::layer`]s
-    /// after it.
-    fn reduce_depth(&self, encoder: &mut wgpu::CommandEncoder, rect: Rect) {
+    /// Reduces the frame's depth into the target's, for the [`ParticleTarget::fill`]s after it.
+    fn reduce_depth(&self, encoder: &mut wgpu::CommandEncoder) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("particles' depth"),
             color_attachments: &[],
@@ -273,15 +232,14 @@ impl ParticleTarget {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        scissor(&mut pass, halved(rect, self.half()));
         pass.set_pipeline(&self.reduce);
         pass.set_bind_group(0, &self.full, &[]);
         pass.draw(0..3, 0..1);
     }
 
     /// Opens the reduced pass for `draw` (with [`ParticleTarget::effects`] and pipelines that keep the transmittance
-    /// in alpha) within `rect` of the frame (which the depth was reduced over).
-    fn fill(&self, encoder: &mut wgpu::CommandEncoder, rect: Rect, draw: impl FnOnce(&mut wgpu::RenderPass<'_>)) {
+    /// in alpha).
+    fn fill(&self, encoder: &mut wgpu::CommandEncoder, draw: impl FnOnce(&mut wgpu::RenderPass<'_>)) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("particles at half size"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -299,12 +257,11 @@ impl ParticleTarget {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        scissor(&mut pass, halved(rect, self.half()));
         draw(&mut pass);
     }
 
-    /// Lays the layer [`ParticleTarget::fill`] drew over `scene` within `rect`, as drawing it there would.
-    fn lay(&self, encoder: &mut wgpu::CommandEncoder, scene: &wgpu::TextureView, rect: Rect) {
+    /// Lays the layer [`ParticleTarget::fill`] drew over `scene`, as drawing it there would.
+    fn lay(&self, encoder: &mut wgpu::CommandEncoder, scene: &wgpu::TextureView) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("particles' composite"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -318,7 +275,6 @@ impl ParticleTarget {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        scissor(&mut pass, rect);
         pass.set_pipeline(&self.composite);
         pass.set_bind_group(0, &self.group, &[]);
         pass.draw(0..3, 0..1);
@@ -335,24 +291,5 @@ mod tests {
         assert_eq!(reduced((2560, 1440)), None);
         assert_eq!(reduced((3840, 2160)), Some((1920, 1080)));
         assert_eq!(reduced((3841, 2161)), Some((1921, 1081)));
-    }
-
-    #[test]
-    fn the_cover_holds_the_billboards_and_a_margin() {
-        let size = (3840, 2160);
-        let quad =
-            |x: f32, y: f32| [-1.0, 1.0].map(|dx| [-1.0, 1.0].map(|dy| Vec3::new(x + dx * 0.1, y + dy * 0.1, 0.5)));
-        let corners: Vec<Vec3> = quad(0.0, 0.0).into_iter().flatten().collect();
-        // Clip space is the stage's here: x and y -0.1 to 0.1 of NDC.
-        assert_eq!(cover(&corners, Mat4::IDENTITY, size), Some([1724, 968, 392, 224]));
-        assert_eq!(cover(&[], Mat4::IDENTITY, size), None);
-        let behind = [Vec3::ZERO];
-        let flip =
-            Mat4::from_cols_array(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0]);
-        assert_eq!(cover(&behind, flip, size), Some([0, 0, 3840, 2160]));
-        let off = quad(5.0, 0.0).into_iter().flatten().collect::<Vec<_>>();
-        assert_eq!(cover(&off, Mat4::IDENTITY, size), None);
-        assert_eq!(halved([1724, 968, 392, 224], (1920, 1080)), [861, 483, 198, 114]);
-        assert_eq!(halved([0, 0, 3840, 2160], (1920, 1080)), [0, 0, 1920, 1080]);
     }
 }

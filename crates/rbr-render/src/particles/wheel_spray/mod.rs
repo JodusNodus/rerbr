@@ -268,9 +268,10 @@ struct Throw {
 }
 
 impl WheelSpray {
-    /// Adds the spray's pools to `sim`, the dust of `dust` colour; `puddles` when the renderer draws them, `film` its wet tarmac.
+    /// Puts the spray's pools in `sim` (in place of its earlier ones), the dust of `dust` colour; `puddles` when the
+    /// renderer draws them, `film` its wet tarmac.
     pub fn new(sim: &mut Simulation, dust: [f32; 3], puddles: bool, film: bool) -> WheelSpray {
-        let pools = POOLS.map(|pool| sim.add_pool(def(pool, dust)));
+        let pools = POOLS.map(|pool| sim.put_pool(def(pool, dust)));
         WheelSpray {
             pools,
             carry: [[0.0; POOLS.len()]; 4],
@@ -881,7 +882,14 @@ mod tests {
     /// (the tangent: 0.77 the windscreen's 37 degrees, 1.5 the side windows too) and from 14 degrees below to 22 above
     /// the eye's level, outside the body ([`cabin`]'s mask for a
     /// 1.8 by 1.4 by 4 m car, the eye 1.1 m up, 0.35 m left of and 0.1 m behind the middle).
-    fn seen_from_the_seat(surface: &str, speed: f32, water: f32, brake: f32, sprite: u32, across: f32) -> usize {
+    fn seen_from_the_seat(
+        surface: &str,
+        speed: f32,
+        water: f32,
+        brake: f32,
+        sprite: u32,
+        across: f32,
+    ) -> Option<usize> {
         use crate::particles::cabin::CabinMask;
         use crate::particles::sim::{to_stage, Facing};
         let mut sim = Simulation::empty(1);
@@ -923,16 +931,19 @@ mod tests {
             let shown = mask.shown(Vec3::new(p.x, p.z, p.y)) > 0.5;
             shown && ahead > 0.2 && (d.x / ahead).abs() < across && d.z / ahead > -0.25 && d.z / ahead < 0.4
         };
-        sim.billboards(facing, |s| (s == sprite).then_some(0)).iter().filter(|b| seen(b)).count()
+        let drawn = crate::particles::compute::drawn(&mut sim, facing, |s| (s == sprite).then_some(0))?;
+        Some(drawn.iter().filter(|b| seen(b)).count())
     }
 
     #[test]
     fn a_braking_cars_dust_rolls_past_it_into_view() {
-        let seen = seen_from_the_seat("Gravel_Medium_Deep_Dry", 20.0, 0.0, 9.0, sprites::DUST, 0.77);
+        let Some(seen) = seen_from_the_seat("Gravel_Medium_Deep_Dry", 20.0, 0.0, 9.0, sprites::DUST, 0.77) else {
+            return;
+        };
         assert!(seen > 20, "{seen}");
         assert_eq!(
             seen_from_the_seat("Gravel_Medium_Deep_Dry", 20.0, 0.0, 0.0, sprites::DUST, 0.77),
-            0,
+            Some(0),
             "not at speed"
         );
     }
@@ -941,9 +952,9 @@ mod tests {
     fn standing_water_splashes_up_at_the_front_corners() {
         // The plume's clumps rise at the front corners, seen out of the windscreen's edges and the side windows.
         let seen = |water, across| seen_from_the_seat("Tarmac_Fine_Clean_Wet", 20.0, water, 0.0, sprites::PUFF, across);
-        let (wide, ahead) = (seen(0.5, 1.5), seen(0.5, 0.77));
+        let (Some(wide), Some(ahead)) = (seen(0.5, 1.5), seen(0.5, 0.77)) else { return };
         assert!(wide > 5 && ahead < wide, "{wide} {ahead}");
-        assert_eq!(seen(0.0, 1.5), 0, "no standing water");
+        assert_eq!(seen(0.0, 1.5), Some(0), "no standing water");
     }
 
     #[test]
@@ -994,6 +1005,6 @@ mod tests {
         for _ in 0..100 {
             spray.feed(&mut sim, &[payload], &pose, 0.01, false);
         }
-        assert!(sim.count() > 100, "{}", sim.count());
+        assert!(sim.spawned().len() > 100, "{}", sim.spawned().len());
     }
 }

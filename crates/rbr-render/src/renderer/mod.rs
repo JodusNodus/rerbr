@@ -219,8 +219,14 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// The particle billboards of the next frames, with `sprites` (the pass is made on the first call).
-    pub fn set_particles(&mut self, sprites: &particles::gpu::Sprites, billboards: &[particles::sim::Billboard]) {
+    /// The particles' work for the GPU since the last call and the view they face, with `sprites` (the pass is made on
+    /// the first call).
+    pub fn set_particles(
+        &mut self,
+        sprites: &particles::gpu::Sprites,
+        work: particles::sim::Work,
+        facing: particles::sim::Facing,
+    ) {
         let pass = self.particles.get_or_insert_with(|| {
             let effects = self.effects.as_ref().map(|effects| &effects.layout);
             // The soft pipelines sample the volume exactly when the effects bind its views (both under
@@ -236,7 +242,7 @@ impl Renderer {
                 volumetrics,
             )
         });
-        pass.set(&self.device, &mut self.uploads, billboards);
+        pass.set(&self.device, &mut self.uploads, work, facing);
     }
 
     /// The additions drawn.
