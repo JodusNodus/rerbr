@@ -398,6 +398,20 @@ fn trunk_textured(
 /// One bark tile's origin, in tiles.
 type Tile = (u32, u32);
 
+/// A part's albedo with its cut-out map's alpha where the albedo has none (Poly Haven and `species-trees.py` ship the
+/// leaves' alpha apart, the colour map a JPEG): without it the mesh foliage drew its cards as opaque squares.
+fn with_cut(part: &SourcePart) -> Image {
+    let (w, h, mut texels) = part.albedo.clone().unwrap_or((1, 1, vec![90, 70, 50, 255]));
+    if let Some((cw, ch, cut)) = part.cut.as_ref().filter(|_| texels.chunks_exact(4).all(|t| t[3] == 255)) {
+        let (w, h, cw, ch) = (w as usize, h as usize, *cw as usize, *ch as usize);
+        for (at, t) in texels.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((at % w) * cw / w, (at / w) * ch / h);
+            t[3] = cut[(y * cw + x) * 4 + 3];
+        }
+    }
+    (w, h, texels)
+}
+
 /// The `solid` parts' albedos downscaled into tiles of one atlas, in `solid`'s order: every part keeps its bark.
 /// Returns the atlas and one tile origin per part.
 fn bark_atlas(parts: &[SourcePart], solid: &[usize]) -> ((u32, u32, Vec<u8>), Vec<Tile>) {
@@ -407,8 +421,7 @@ fn bark_atlas(parts: &[SourcePart], solid: &[usize]) -> ((u32, u32, Vec<u8>), Ve
     let mut rgba = vec![0u8; (w * h * 4) as usize];
     let mut tiles = Vec::new();
     for (n, &pi) in solid.iter().enumerate() {
-        let (tw, th, texels) =
-            &parts[pi].albedo.clone().unwrap_or((1, 1, vec![90, 70, 50, 255]));
+        let (tw, th, texels) = &with_cut(&parts[pi]);
         let (tw, th) = (*tw as usize, *th as usize);
         let (col, row) = (n as u32 % cols, n as u32 / cols);
         tiles.push((col, row));

@@ -209,7 +209,7 @@ const NEAR_VERSION: u32 = 2;
 /// The detailed near model's version (`--near-detail`): its own key, the default path's cache untouched.
 const NEAR_DETAIL_VERSION: u32 = 3;
 /// The mesh near model's version (`--near-mesh`): its own key, the other paths' caches untouched.
-const NEAR_MESH_VERSION: u32 = 4;
+const NEAR_MESH_VERSION: u32 = 5;
 /// The cards are baked finer than the shared default and shaded by `relief` ([`shared::CardStyle`]).
 pub const CARD_STYLE: shared::CardStyle = shared::CardStyle { view: 512, relief: true, tall: 768 };
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
@@ -1263,7 +1263,7 @@ fn load_shrub(
 }
 
 /// The mesh version of a shrub's near model (`--near-mesh`): its own cache file beside the bush atlas's.
-const SHRUB_MESH_VERSION: u32 = 1;
+const SHRUB_MESH_VERSION: u32 = 2;
 /// A shrub, fern or bramble is its mesh out to this many metres, cards beyond.
 pub const SHRUB_MESH_RANGE: f64 = 60.;
 /// Shrubs are meshes only within this many metres of the paved edge (stand clear of it: the cards stand elsewhere).
