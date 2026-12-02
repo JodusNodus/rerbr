@@ -18,6 +18,8 @@ const AC_RALLY_URL: &str = "https://acrallycentral.com/tracks_all_rally/";
 const AC_CLUB_URL: &str = "https://assettocorsa.club/mods/tracks/";
 /// RBR Czech's stage downloads, in English.
 const RBR_CZ_URL: &str = "https://rbr.onlineracing.cz/index.php?act=download&cat=19&setlng=eng";
+/// Cortomaltese's stages on Ko-fi.
+const KOFI_CORTO_URL: &str = "https://ko-fi.com/cortomaltess";
 const VOICES_URL: &str = "https://luppisrbr.blogspot.com/p/compatible-co-driver-mods-v3.html";
 const SKINS_URL: &str = "http://rbrskinscenter.free.fr/skins.php";
 const NOTES_URL: &str = "https://luppisrbr.blogspot.com/p/how-to-install-pacenotes.html";
@@ -30,7 +32,7 @@ struct Site {
     url: &'static str,
 }
 
-const STAGE_SITES: [Site; 5] = [
+const STAGE_SITES: [Site; 6] = [
     Site {
         title: "RallySimFans",
         host: "rallysimfans.hu",
@@ -63,6 +65,12 @@ const STAGE_SITES: [Site; 5] = [
         what: "Assetto Corsa track mods, roads and race tracks. Download one, then add it on Import: it is converted to a \
                stage, one for each layout.",
         url: AC_CLUB_URL,
+    },
+    Site {
+        title: "Cortomaltese",
+        host: "ko-fi.com",
+        what: "Stages by Cortomaltese on Ko-fi. Download one, then add it on Import.",
+        url: KOFI_CORTO_URL,
     },
 ];
 

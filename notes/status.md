@@ -120,6 +120,14 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-01: the volumetric fog lands as an opt-in experimental first step (`Enhance::volumetrics`, `--enhance
+  volumetrics`, not in `all`, needs `lighting`; [renderer.md](renderer.md)): one lit froxel volume composited per
+  pixel, replacing the height fog's near part and the light shafts when on, byte-identical off. Review fixed the
+  clear-weather whiteout (the tables' up-irradiance overstated the horizon 8x: horizon ambient), the night beige
+  (the stage lamps' share), the red night sky (no tail-lamp halo), the thin fog veil (the horizon read back from
+  the sky's tables) and the dust smear (tile overlap, extinction-scaled scatter); clear on-vs-off is 0.002-0.049,
+  fog carries god-rays and the trail; the cockpit liner keeps a +11 glare lift (open). The launcher's Graphics switch waits for the look follow-ups
+  (per-froxel sky-LUT ambient, the shaded air's dimming of the frame).
 - 2026-12-01 (user): files identical across installs are read only from the embedded copy, never from disc
   (embedded-only: `prime.lsp`, `nice_w`/`bad_w`/`track_w`/`times.ini`, `ai/ai.ini`, `aidrv.ini`, the complete
   `TrackSettings.ini`); files installs modify stay install-first with the embedded copy as fallback

@@ -347,7 +347,78 @@ fn fs_soft(in: Out) -> @location(0) vec4<f32> {
     } else {
         rgb = graded(texel.rgb * in.color.rgb * (effects.ambient.rgb * sky + effects.sun_colour.rgb * sun + lamps));
     }
-    rgb = mix(rgb, frame.fog_color.rgb, in.haze);
+    if (VOLUMETRICS) {
+        rgb = volume_lit_rgb(in.world, in.position, rgb);
+    } else {
+        rgb = mix(rgb, frame.fog_color.rgb, in.haze);
+    }
     let blended = blended_alpha(rgb, alpha);
     return vec4<f32>(linear(rgb) * blended, blended);
+}
+
+// The volume's slice coordinate (a fraction of the slices) of a view distance `d` from the effects' eye: the
+// light pass's unjittered slices (the jitter averages out in the history and is below the fog's frequency here).
+fn volume_slice(d: f32) -> f32 {
+    let span = log(VOLUME_FAR / VOLUME_NEAR);
+    return clamp(log(max(d, VOLUME_NEAR) / VOLUME_NEAR) / span, 0.0, 1.0);
+}
+
+// The volume's in-scattering and transmittance to `world` (linear): the light pass's lit froxels marched from the
+// eye in 8 steps.
+fn volume_march(world: vec3<f32>) -> vec4<f32> {
+    let to = world - effects.eye.xyz;
+    let dist = length(to);
+    let dir = to / max(dist, 1e-3);
+    var scatter = vec3<f32>(0.0);
+    var transmittance = 1.0;
+    for (var k = 0; k < 8; k++) {
+        let at = effects.eye.xyz + dir * (dist * (f32(k) + 0.5) / 8.0);
+        let clip = effects.view_projection * vec4<f32>(at, 1.0);
+        let ndc = clip.xy / max(clip.w, 1e-6);
+        let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+        let tap = textureSampleLevel(volume_lit, volume_sampler, vec3<f32>(uv, volume_slice(length(at - effects.eye.xyz))), 0.0);
+        let ds = dist / 8.0;
+        let segment = exp(-tap.a * ds);
+        let gain = select((1.0 - segment) / max(tap.a, 1e-4), ds, tap.a < 1e-4);
+        scatter += transmittance * tap.rgb * gain;
+        transmittance *= segment;
+    }
+    return vec4<f32>(scatter, transmittance);
+}
+
+// The volume's in-scattering and transmittance to whatever the frame shows at `clip` (the post pass's share
+// there): the lit froxels marched to the background's depth, like the composite's march (`volume_march` in
+// `post.wgsl`), or nothing over sky, where the composite applies none either.
+fn volume_share(clip: vec4<f32>) -> vec4<f32> {
+    // `clip` is the fragment's framebuffer position (`scene_distance`'s convention).
+    let depth = textureLoad(effects_depth, clamp(vec2<i32>(clip.xy), vec2<i32>(0), vec2<i32>(textureDimensions(effects_depth)) - 1), 0);
+    if (depth <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let uv = clip.xy * effects.screen.zw;
+    let w = effects.inverse_view_projection * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let dist = min(distance(w.xyz / w.w, effects.eye.xyz), VOLUME_FAR);
+    var scatter = vec3<f32>(0.0);
+    var transmittance = 1.0;
+    for (var k = 0; k < 8; k++) {
+        let d = dist * (f32(k) + 0.5) / 8.0;
+        let tap = textureSampleLevel(volume_lit, volume_sampler, vec3<f32>(uv, volume_slice(d)), 0.0);
+        let ds = dist / 8.0;
+        let segment = exp(-tap.a * ds);
+        let gain = select((1.0 - segment) / max(tap.a, 1e-4), ds, tap.a < 1e-4);
+        scatter += transmittance * tap.rgb * gain;
+        transmittance *= segment;
+    }
+    return vec4<f32>(scatter, transmittance);
+}
+
+// `rgb` at `world` through the volume, pre-compensated for the post pass: the composite applies the background's
+// share over this pixel (`lit * T + S`), so the shader divides it back out for the particle's own share, which the
+// composite then restores exactly (the blend is linear, so the background's part fogs correctly too). `clip` is the
+// fragment's clip position, for the composite's share at its pixel.
+fn volume_lit_rgb(world: vec3<f32>, clip: vec4<f32>, rgb: vec3<f32>) -> vec3<f32> {
+    let marched = volume_march(world);
+    let fog = volume_share(clip);
+    let want = rgb * marched.a + marched.rgb;
+    return (want - fog.rgb) / max(fog.a, 0.02);
 }

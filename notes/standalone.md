@@ -76,7 +76,8 @@ Rendering (viewer screenshot, 56 lines): the 1.02 patch's car shaders `VertexSha
 `PixelShaders/Fog/*.pso` (version-token check, `car/files.rs:110` via `car/mod.rs:527-528`); the characters add their
 `.ini`, `_shaders.ini`, `SGS/textures/*.dds`, `SGA/anim_flip_car_*.sga`, `anim_ultra_idle_01.sga`, the rescue
 helicopter (`SGS/rescuechopper.*`, `SGA/rescuechopper*.sga`, `characters/load.rs`); `Textures/fence.dat` (fences,
-`fences/mod.rs:97`; bypass, confirmed by the `2/2 textures` log line).
+`fences/mod.rs:97`; bypass reads the archive, else the procedural stand-ins, confirmed by the `2/2 textures`
+log line either way).
 
 HUD/strings: `Root/strings.rbz` → `Strings/bstrings.eng` (`strings.rs:46`, launcher list only);
 `Generic/PC_Generic_1280.bnk` + `PC_1280_01.dds` (HUD sprite bank, `stage_picture.rs:137`).
@@ -103,7 +104,7 @@ shared); sound probe 19 system lines (7 more are the probe's retail stage, exclu
 `viewer/main.rs:243` + `standalone/main.rs:175` (pad prepare), `btb.rs:148` (BTB prepare),
 `texture-pack.rs:79` (dev tool), `content/ui.rs:53` (`Maps/TrackSettings.ini`, Add flow, not run),
 `content/ui.rs:87` (skin-target root). Direct files: `Textures/particles.dat` (`particles/mod.rs:842`, sprites) and
-`Textures/splashalpha.tga` (`:616`) fire only with a particle file (BTB tarmac has none); `Maps/Tracks.ini` +
+`Textures/splashalpha.tga` (`:616`) fire only with a particle file; `Maps/Tracks.ini` +
 `Maps/PS_*.ini` (`particles/mod.rs:727,737`, same condition; BTB gravel would take `PS_British`);
 `Maps/TextureFilenameMap.dat` (`stage/textures.rs:29`, retail/RSF stages only, never here); `Cars/<car>/*.ini` scan
 (`particles/mod.rs:814`, same particle condition); RBRHUD `variant` (`dials/mod.rs:423`, `rbrhud.rs:411`, dials on:
@@ -132,7 +133,11 @@ with the autopilot
 (reference times present, fence posts 24), the viewer draws the dry and wet/heavy screenshots (`--at 10`, chase),
 and `rbr_season::ai::load_ai` loads the embedded tables with no arguments (5 mistake rows, 36 tracks; 14 drivers,
 7 teams, 8 cars). No CLI path loads a full championship disc-less (the season examples need retail `Maps`; the
-launcher's disc-less mode is phase 7).
+launcher's disc-less mode is phase 7). Disc-less audit 2026-12-02 (Bareyo/Pirttikulma/Kaihuavaara, chase + cockpit,
+day + night + rain): the BTB `sky 41M_crisp_clear` blob grid is the author's dome, byte-near-identical with the
+install (sky-region RMSE 0.26, 0 px > 8) — not a disc-less gap; the `.fnc` tape/post stand-ins draw in place
+(pixel-near-identical to retail by design); cockpit shows no crew (empty wheel, no panic); night headlights,
+rain/snow, wipers and wet-road reflections all draw.
 
 With the full install the install-first sources are unchanged (retail wins): scenario (a)'s `RBR_DATA_TRACE` differs
 from main's only in the five removed `member ... found` lines (`Misc/prime.lsp`, `nice_w.ini`, `bad_w.ini`,
@@ -162,22 +167,25 @@ The A list (tolerated, skipped with a log line, no error):
 - the retail car shader-file check is removed entirely (`rbr-render/src/car/mod.rs`, `car/files.rs`,
   `bin/viewer/scene.rs`, `tests/car_data.rs`): drawing is our WGSL, the files were only validated. Full-install
   screenshots are byte-identical; the trace loses only the 16 shader resolves.
-- `Maps/Tracks.ini` (`rbr-render/src/particles/mod.rs:particle_file`): no particle file, no particles (silent when
-  no file; BTB tarmac takes none anyway).
+- `Maps/Tracks.ini` (`rbr-render/src/particles/mod.rs:particle_file`): no particle file, the built-in particles
+  (`particles/builtin.rs`: authored pools, spray, rain/snow looks, skid table and texture).
 - `Root/Scripts.rbz` members (`rbr-standalone/src/handles.rs:objects_before_car`): no flip spectators when the
   scripts are missing (silent); when the scripts resolve (patch) but the spectator models
   (`SGS/mo_spectator_*.sgs`) do not, each script logs `flip spectators skipped: ...` and contributes nothing
   (`interactive handles 0`). The viewer's characters and crew log `characters: not loaded: Scripts.rbz: not found`
   and `crew: not loaded: ...` and draw without them.
 - `Textures/fence.dat`, `Textures/particles.dat`, `Textures/splashalpha.tga` and the `Maps/PS_*.ini` particle files:
-  fences draw without their cloth textures (per-texture `fences: no texture ...` when the stage has fence lines),
-  particles are `None` (see `Tracks.ini`), the splash alpha is `None` (`particles/mod.rs:Drawn::load` catches the
-  error and draws nothing).
+  fences draw procedural stand-ins for the missing cloth textures (own red-white tape and wooden post,
+  `fences/mod.rs:stand_in`, per-texture `fences: no texture ...; stand-in`, still `2/2 textures`), so a fence
+  line is never physical but invisible; particles fall back to the built-ins (see `Tracks.ini`), the splash
+  alpha is `None` (`particles/mod.rs:Drawn::load` catches the error and draws nothing).
 - `PC_InputFilter.ini` (`rbr-standalone/src/live/start.rs:install_filter_ini`): the built-ins (silent).
 - `Cars/GhostCarSettings.ini` (`rbr-render/src/ghost.rs:Look::load`): the defaults (silent).
 - The HUD sprite bank (`Generic/PC_Generic_1280.bnk`, `rbr-render/src/stage_picture.rs:Pictures::sprite`): `None` with
   one `stage pictures: ... not found` line (was per-sprite, now once); the HUD logs
-  `hud: no pace sprites in the menu bank: the notes are drawn as words` and draws text.
+  `hud: no pace sprites in the menu bank: drawing our own icons` and draws our vector icons
+  (`hud::stock::pace_vector`; text calls still words). The stage picture stays `None` disc-less: the loading screen shows the title and bar without one
+  and the launcher falls back to the driveline outline, so nothing visible is wrong and no placeholder was added.
 - `Strings/bstrings.eng` (`rbr-formats/src/strings.rs:english`): callers already take `Option` (launcher pages) or
   log and continue (viewer school reasons `school reasons unavailable`, pause/retire/school panels return without
   strings); no change needed.
@@ -236,4 +244,5 @@ draws the main pages with content and the empty state (fresh home, no content); 
 `Catalog::scan` lists no retail slots and keeps added cars per car, a model-less one unavailable with `needs the
 RBR install (no model of its own)`; Welcome offers `Start without RBR`, Settings adds the install back or clears
 to no install, and the NGP download works with no install. Skipped: retail cars and stages (none listed), the
-rally school (no retail maps), and model-less added cars (listed, not drivable).
+rally school (no retail maps), and model-less added cars (listed, not drivable). `scripts/discless-smoke.sh`
+repeats this end to end on a fresh home (launcher commands, autopilot, screenshot, sound, log scan).

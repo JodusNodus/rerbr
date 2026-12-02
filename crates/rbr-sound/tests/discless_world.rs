@@ -52,7 +52,7 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(bank.bangs.iter().all(sounding));
     assert!(sounding(&bank.fire));
     assert!(sounding(&bank.cooler));
-    assert_eq!(bank.grus.len(), 20);
+    assert_eq!(bank.grus.len(), 14);
     assert!(bank.grus.iter().all(sounding));
     assert_eq!(bank.squeaks.len(), 18);
     assert!(bank.squeaks.iter().all(sounding));
@@ -79,17 +79,13 @@ fn the_discless_bank_plays_the_world_and_effects() {
         .chain(&bank.screams)
         .chain(&bank.wiper)
         .collect();
-    assert_eq!(filled.len(), 5 + 7 + 3 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 18 + 2 + 3);
+    assert_eq!(filled.len(), 5 + 7 + 3 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 14 + 18 + 2 + 3);
     for w in filled {
         let level = dbfs(w);
         assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");
     }
-    // Out of scope (engine synth, 4a; contact sound, 4b) and the co-driver stay silent.
+    // The engine is the synthesised voice's or an FMOD bank's (4a), the pace notes the built-in pack's; the contact
+    // voices (4b) are `data.rs`'s own test.
     assert!(bank.engine.banks.is_empty());
-    // Only tarmac's skid loop is embedded (since the squeal trial); the rest is 4b.
-    for (m, s) in [0, 1, 2].iter().flat_map(|&m| [0, 1].iter().map(move |&s| (m, s))) {
-        assert_eq!(sounding(&bank.surfaces[m][s]), m == 1 && s == 1, "surface {m} skid {s}");
-    }
-    assert!(bank.offroad.is_empty() && !sounding(&bank.rumble) && !sounding(&bank.wetness));
     assert!(bank.codriver.words.is_empty());
 }

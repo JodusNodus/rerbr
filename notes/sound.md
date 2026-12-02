@@ -248,6 +248,23 @@ Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-
   maps, 5 or more a km on 52 % and 37 %. The 97 installed BTB stages: grass 20 % or more on 68 %, and not one
   vegetation placement (their objects carry no bush or bendable-tree surface), so there the brush and the branch
   hits never play.
+- Disc-less contact voices (ours, 2026-12-02, `CarBank::without_audio_dat`, branch `sound/discless-contact`): the
+  silent contact fields play our own sounds, driven by the same model and payload as retail (no engine,
+  turbo, co-driver, physics or gameplay changes). Rolling/skid loops per surface, a rumble and a wetness loop, 7
+  off-road rattles and 14 gravel hits (28 files, 2.2 MB), mono 16-bit 44.1 kHz with equal-power loop crossfades
+  (wrap jump 0-3x the mean step, no clicks). Sources CC0 1.0 / CC BY 4.0 Freesound HQ previews only (or
+  synthesis for the rumble); builder `scripts/make-contact-sounds.py` (downloads to a fresh /tmp, never the
+  repo), credits in `sounds/CREDITS.md`. Sources match retail `audio.dat` RMS within ~3 dB (gravel -11.6, tarmac
+  -14.9, snow -12.6, skid tarmac -7.9, rumble -9.5, wetness -9.1, offroad -14.2, grus -17.9 dBFS). With `audio.dat`
+  present the retail voices play: renders byte-identical (3 drives, SHA256). In-game (disc-less BTB autopilot
+  drives, 14-20 m/s SND1 speed): tyres solo -13.6 (tarmac) to -15.5 dB (gravel, snow), rumble inside -19 to -23 dB
+  (silent on tarmac and in dry by design), grus firing (~600 hits/run), off-road on surface 49; full chase mixes
+  -11.6 to -13.6 dB, engine fundamental 135-145 Hz, contact solos peak under 1.0 (no clipping). The model's speed
+  law is linear to 20 m/s then capped (synthetic SND1 sweep), skid/squeal engage with grip/slip as retail. Blocker
+  for full-speed camera drives, not for sound: `rbr-sound --recording` re-steps hold the body (open-loop start
+  into a diverged countdown; SND1 still drives at 14-20 m/s, so levels/spectra/events are valid, poses are not).
+  `rbr-sound --btb SKY --surface NAME` renders converted stages (no weather row of their own); no GPU here, so no
+  viewer replay drives and no ear check yet.
 
 ## Suspension and driveshaft
 
@@ -392,9 +409,9 @@ Mechanics in `scripted.rs` (helicopter, bird hit, incident) and `menu.rs` (servi
 sounds (`sounds/CREDITS.md`, built by `scripts/make-discless-world.py`): Freesound CC0 previews where the voice
 is acoustic (wind, 7 birds, siren, helicopter hover loop, bonfire fire, VW starter cranking, two grunt screams),
 seeded synthesis where it is tonal or mechanical (go beep, 3 gear clunks, transmission whine and turbo whistle
-loops, blow-off, 13 driveshaft clunks, 8 dog rings, 11 + 11 exhaust pops, 6 bangs, cooler hum loop, 20 gravel
-ticks, 18 squeak chirps, bird-hit thump); the wiper array reuses the glass recordings (one stroke of the motor
-whir, the two wet strokes). Counts match retail everywhere; each file sits at its retail voice's measured RMS
+loops, blow-off, 13 driveshaft clunks, 8 dog rings, 11 + 11 exhaust pops, 6 bangs, cooler hum loop, 18 squeak
+chirps, bird-hit thump; the gravel hits are 4b's recorded 14); the wiper array reuses the glass recordings (one stroke of the motor
+whir, the two wet strokes). Counts match retail except the gravel hits (14 of 20); each file sits at its retail voice's measured RMS
 (±1 dB). The ranged crashes stay silent (no clean source, ~0.4 MB more); engine, tyre/surface voices and the
 co-driver are other phases'. With `audio.dat` present the retail path is untouched (rbr-sound render of 60 s
 of drive-tanner-damage, chase and cockpit, byte-identical base vs branch). Disc-less tanner-damage (no

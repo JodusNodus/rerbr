@@ -20,6 +20,15 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 - The default co-driver is Kokoro's bm_daniel voice (Apache-2.0) rendered by `scripts/codriver-tts/build_pack.py`,
   urgent and through a radio band (user's pick by ear, 2026-12-01); it replaced SentientMattress's CC BY pack (5a).
 
+## Direction (user, 2026-12-02)
+
+Fewer fallbacks, better replacements: a presentation system (sound, particles, HUD, sky, co-driver) gets one
+replacement better than the original, which then replaces it for everyone, install or not, with no retail branch.
+A disc-less-only fallback is a step, not the end state. The original stays the A/B reference in development (paired
+renders of the same drive), not a run-time path; the user judges "better" by ear and eye before a retail path is
+deleted. Content stays content: a source's stages, car models and FMOD banks are the source's, not defaults. The
+1.02 behaviour that decides results stays exact (see the rule above).
+
 ## Phases
 
 | | Work | State |
@@ -29,18 +38,18 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 | 3a | Disc-less run: optional files skipped when absent, shader-file check removed, `prime.lsp` table, field-level list of what remains | done |
 | 3b | Generated tables: `Cars.ini`, `nice_w`/`bad_w.ini`, `track_w.ini`, `times.ini`, `track-41_M.fnc`/`.ini`, `ai.ini`/`aidrv.ini`, `bstrings.eng`; `TrackSettings.ini` map 41 sky and `PS_*`/`particletextures.ini` only until 6b/6e retire them | done (3b): install-identical files embedded-only (complete; `RBR_RSF` cross-checked, `track-41_M.fnc` included), install-modified files install-first |
 | 4a | Engine sound synthesised from each car's data (cylinders, revs, turbo; `rbr-engine`): research and an offline prototype on 2-3 cars, compared by ear and spectrum with their FMOD banks, then the live mixer. Fixes the 37 RSF cars without a bank (14 installed here) | step 1 done (offline prototype `rbr_sound::synth_engine` + renders in `notes/sound.md`; spectrum-compared, no ear check yet) and step 2 done (live in the viewer and `rbr-sound` as the car's engine voice: disc-less always, with the install opt-in; calibrated beside `fmod::LOUDNESS`, bank cars byte-identical; no ear check yet) |
-| 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | planned |
+| 4b | Tyre, gravel and impact sound from the contact payload (slip, speed, surface, loose depth), layered granular over our CC0 recordings | done (branch `sound/discless-contact` 2026-12-02: all contact fields filled, sources match retail RMS within ~3 dB, with-install renders byte-identical, in-game levels/spectra/events verified disc-less at 14-20 m/s SND1; full-speed camera drives blocked by the re-step body hold, poses frozen but SND1/sound valid) |
 | 4c | The rest of `audio.dat` disc-less: wind, ambience, effects | done (2026-12-02): `without_audio_dat` fills every non-contact, non-engine voice (Freesound CC0 + seeded synth, `scripts/make-discless-world.py`, counts and levels as retail); ranged crashes stay silent, engine/tyre/co-driver are other phases'; with-install renders byte-identical |
 | 5a | Co-driver: the SentientMattress pack as a normal Pacenote-format pack (`rbr-sound/sounds/codriver/` + `MAPPING.md`), zipped into the launcher and installed like a download on first run; outside-vocabulary calls skipped, default for everyone unless a pack is chosen | done |
 | 5b | Co-driver, one complete voice: RBR CoPilot's MIT vocabulary (about 3000 call IDs) as the script; text-to-speech with a shippable voice or a contributed CC0 recording. No mixing voices | done: Kokoro bm_daniel, `build_pack.py` + `calls.tsv`, the built-in pack since 2026-12-01 |
-| 6a | Volumetric fog: a froxel volume with the height fog, a lingering dust trail, sun shafts; `--enhance volumetrics` | running (`render/volumetric-fog`) |
-| 6b | GPU particles in compute (emit, simulate, sort, draw; depth-buffer collision); the wheel spray moves onto it; `PS_*`, `particletextures.ini`, `particles.dat` retired | planned |
+| 6a | Volumetric fog: a froxel volume with the height fog, a lingering dust trail, sun shafts; `--enhance volumetrics` | done, opt-in experimental (merged 2026-12-02; open: cockpit liner +11 glare lift, heavy-snow ambient, launcher switch) |
+| 6b | GPU particles in compute (emit, simulate, sort, draw; depth-buffer collision); the wheel spray moves onto it; `PS_*`, `particletextures.ini`, `particles.dat` retired | step 1 done (built-in particles on the CPU sim when no file resolves: authored pools, spray, rain/snow, skid table + texture; file-present byte-identical) |
 | 6c | Six-way lit puffs from our own offline bake, motion-vector flipbooks, drawn at half resolution | planned |
 | 6d | Wind field (base wind, noise, local vortices) and terrain following for dust | planned |
 | 6e | Physical sky and lighting from time of day, the stage's location and the weather's cover, fog and rain, in place of the per-map `TrackSettings.ini` sky sections | planned |
-| 6f | Small: pace-note symbols as vector icons, the car's blob shadow dropped, fence textures made in code | planned |
+| 6f | Small: pace-note symbols as vector icons, the car's blob shadow dropped, fence textures made in code | pace icons (`hud::stock::pace_vector`) and fence stand-ins (`fences::stand_in`) done 2026-12-02, drawn only when the retail file is missing; blob shadow: already falls back silently |
 | 6g | Disc-less without spectators, flip marshals or the rescue helicopter (no models of our own) | done (3a) |
-| 7 | RBR as a content source: the install optional in `Data` and the launcher (engine data built in plus NGP; content from a list of sources: RBR, RSF, the player folder, the imports); the launcher's catalog by source; a full disc-less drive in CI | revised first batch: `<player>/game` as game (`rbr_btb::player::GAME`), embedded `fnc`, per-car stand-ins, Welcome two paths, Settings add/clear, empty catalog loads (Start blocked by readiness), one `Settings::no_install()`; verified disc-less: `--list`/`--command`, 60k-step autopilot, viewer dry/wet, `--screenshot` with content + empty, install-set `--command` identical to main |
+| 7 | RBR as a content source: the install optional in `Data` and the launcher (engine data built in plus NGP; content from a list of sources: RBR, RSF, the player folder, the imports); the launcher's catalog by source; a full disc-less drive in CI | revised first batch: `<player>/game` as game (`rbr_btb::player::GAME`), embedded `fnc`, per-car stand-ins, Welcome two paths, Settings add/clear, empty catalog loads (Start blocked by readiness), one `Settings::no_install()`; verified disc-less: `--list`/`--command`, 60k-step autopilot, viewer dry/wet, `--screenshot` with content + empty, install-set `--command` identical to main; `scripts/discless-smoke.sh` repeats the drive end to end (fresh home, autopilot + screenshot + sound, log scan vs `data/discless-allowlist.txt`) |
 
 Order: 3a, then 3b and 5a side by side; 4a's research alongside; 6a to 6d in sequence, 6e after 6a.
 

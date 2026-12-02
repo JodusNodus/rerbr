@@ -141,14 +141,19 @@ fn builtin_default(home: &Path, settings: &Settings) -> (Option<String>, Option<
     (record, pack, None)
 }
 
-/// With neither NGP path set, NGP 7.4.778's copy downloaded before, when the player's folder `here` keeps it
-/// (`ngp_install::kept`).
+/// Each unset NGP path takes NGP 7.4.778's kept copy in the player's folder `here` when it keeps one
+/// (`ngp_install::kept`): a set DLL with an unset archive (or the other way round) still takes its kept
+/// counterpart, so a half-set environment cannot leave an empty path in the viewer command.
 fn use_kept_ngp(settings: &mut Settings, here: &Path) {
     let unset = |field: &Option<String>| field.as_deref().is_none_or(|f| f.trim().is_empty());
-    if unset(&settings.ngp_dll) && unset(&settings.ngp_physics) {
+    if unset(&settings.ngp_dll) || unset(&settings.ngp_physics) {
         if let Some((dll, physics)) = crate::ngp_install::kept(here) {
-            settings.ngp_dll = Some(dll.display().to_string());
-            settings.ngp_physics = Some(physics.display().to_string());
+            if unset(&settings.ngp_dll) {
+                settings.ngp_dll = Some(dll.display().to_string());
+            }
+            if unset(&settings.ngp_physics) {
+                settings.ngp_physics = Some(physics.display().to_string());
+            }
         }
     }
 }
@@ -572,8 +577,7 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
-    /// NGP 7.4.778's kept copy (with the real DLL: `RBR_NGP_DLL`, or the data's) fills both NGP paths while
-    /// neither is set.
+    /// NGP 7.4.778's kept copy fills each unset NGP path; a chosen path is kept.
     #[test]
     fn a_kept_ngp_fills_unset_paths() {
         let data = Data::from_env().unwrap_or_else(|| Data::new("", None));
@@ -589,9 +593,16 @@ mod tests {
         use_kept_ngp(&mut settings, &here);
         assert_eq!(settings.ngp_dll, Some(kept.join("NGP.dll").display().to_string()));
         assert_eq!(settings.ngp_physics, Some(kept.join("physics.rbz").display().to_string()));
+        // One path set (the smoke's RBR_NGP_DLL with no RBR_NGP_PHYSICS): the other still takes its kept
+        // counterpart, never an empty argument.
+        let mut dll_only =
+            Settings { ngp_dll: Some(kept.join("NGP.dll").display().to_string()), ..Settings::default() };
+        use_kept_ngp(&mut dll_only, &here);
+        assert_eq!(dll_only.ngp_physics, Some(kept.join("physics.rbz").display().to_string()));
         let mut chosen = Settings { ngp_physics: Some("/games/ngp/physics.rbz".into()), ..Settings::default() };
         use_kept_ngp(&mut chosen, &here);
-        assert_eq!((chosen.ngp_dll, chosen.ngp_physics.as_deref()), (None, Some("/games/ngp/physics.rbz")));
+        assert_eq!(chosen.ngp_physics.as_deref(), Some("/games/ngp/physics.rbz"));
+        assert_eq!(chosen.ngp_dll, Some(kept.join("NGP.dll").display().to_string()));
         std::fs::remove_dir_all(&here).unwrap();
     }
     /// With no install the game folder is `<player>/game`: `load` succeeds with only the player's tracks,

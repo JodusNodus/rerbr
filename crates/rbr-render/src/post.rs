@@ -56,6 +56,9 @@ pub(crate) struct Post {
     targets: Targets,
     /// Whether the composite adds [`Post::shafts`] ([`crate::light_shafts`]).
     shafts: bool,
+    /// The froxel volume's lit froxels, when the composite marches them in place of the shafts
+    /// ([`crate::volumetrics`]).
+    volume: Option<wgpu::TextureView>,
 }
 
 /// What depends on the frame's size: the glare levels and the bind groups that read them.
@@ -68,7 +71,9 @@ struct Targets {
     /// The exposure for the chain's levels (their glare's aperture), the frame's depth and the [`Meter`], which tell
     /// the car's pixels from the world's (`glare_tap`).
     glare: wgpu::BindGroup,
-    /// The light shafts the composite adds (linear light, a quarter of the frame's size; 1x1 without them).
+    /// The light shafts the composite adds (linear light, a quarter of the frame's size; the 1x1 dummy without
+    /// them, or with [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics): the volume marches its own
+    /// lit froxels, so the shafts stay off).
     shafts: wgpu::TextureView,
     /// `cs_histogram`'s and `cs_meter`'s: the frame and its sampler (the frame alone for `cs_meter`, its height), then the depth, the
     /// exposure, the settings, the bins and the clouds' shadow map.
@@ -101,6 +106,9 @@ struct Meter {
     inverse: [[f32; 4]; 4],
     clouds: [f32; 4],
     to_sun: [f32; 4],
+    /// [`Sunlit::eye`]: the view's eye in stage space (only read with `VOLUMETRICS`, for the march to the frame's
+    /// depth).
+    eye: [f32; 4],
 }
 
 /// What the meter needs to tell how much of the ground in view the sun lights through the clouds (`cs_histogram`,
@@ -116,6 +124,9 @@ pub(crate) struct Sunlit {
     pub clouds: [f32; 4],
     /// Toward the sun.
     pub to_sun: glam::Vec3,
+    /// The view's eye in stage space, for the froxel volume's march to the frame's depth (only read with
+    /// [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics)).
+    pub eye: glam::Vec3,
 }
 
 /// What the frame's conditions do to the post pass ([`conditions`]).
@@ -183,10 +194,12 @@ pub(crate) fn cabin_depths(view_projection: glam::Mat4) -> [f32; 2] {
 
 impl Post {
     /// The post pass into targets of `format`, for frames of `size`, the frame's `depth` and the clouds' shadow map; with
-    /// `shafts`, the composite adds [`Post::shafts`]; with `sharpen`, it sharpens the scene by [`TAA_SHARPEN`] (the
-    /// temporal resolve's blur); with `debug_view`, the composite passes the cabin's debug grey through (`DEBUG_VIEW`
-    /// in `post.wgsl`). A target of [`HDR_FORMAT`](crate::present::HDR_FORMAT) is an HDR display's (`HDR`). With `grade`
-    /// (a stage's [`GRADE_BYTES`] of colour look-up table), the composite grades the finished frame by it.
+    /// `shafts`, the composite adds [`Post::shafts`]; `fog` (the froxel volume's grid), it applies the volume's
+    /// integrated map there instead (never both: the volume replaces the shafts); with `sharpen`, it sharpens the
+    /// scene by [`TAA_SHARPEN`] (the temporal resolve's blur); with `debug_view`, the composite passes the cabin's
+    /// debug grey through (`DEBUG_VIEW` in `post.wgsl`). A target of [`HDR_FORMAT`](crate::present::HDR_FORMAT) is an
+    /// HDR display's (`HDR`). With `grade` (a stage's [`GRADE_BYTES`] of colour look-up table), the composite grades
+    /// the finished frame by it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         (device, queue): (&wgpu::Device, &wgpu::Queue),
@@ -194,6 +207,7 @@ impl Post {
         size: (u32, u32),
         (depth, clouds): (&wgpu::TextureView, &wgpu::TextureView),
         shafts: bool,
+        volume: Option<wgpu::TextureView>,
         sharpen: bool,
         debug_view: u32,
         grade: Option<&[u8]>,
@@ -208,6 +222,15 @@ impl Post {
                 texture_entry(3, depth_binding()),
                 texture_entry(
                     5,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                ),
+                // The froxel volume's lit froxels (`VOLUMETRICS`), marched to the frame's depth here.
+                texture_entry(
+                    7,
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D3,
@@ -259,6 +282,7 @@ impl Post {
         let hdr = f64::from(u8::from(format == crate::present::HDR_FORMAT));
         let constants = [
             ("SHAFTS", f64::from(u8::from(shafts))),
+            ("VOLUMETRICS", f64::from(u8::from(volume.is_some()))),
             ("DEBUG_VIEW", f64::from(debug_view)),
             ("HDR", hdr),
             ("GRADE", f64::from(u8::from(nodes.is_some()))),
@@ -300,6 +324,7 @@ impl Post {
             (depth, clouds, &grade),
             size,
             shafts,
+            volume.as_ref(),
         );
         Post {
             source_layout,
@@ -322,6 +347,7 @@ impl Post {
             scene,
             targets,
             shafts,
+            volume,
         }
     }
 
@@ -337,6 +363,7 @@ impl Post {
             (depth, &self.clouds, &self.grade),
             size,
             self.shafts,
+            self.volume.as_ref(),
         );
     }
 
@@ -345,9 +372,17 @@ impl Post {
         self.headroom = headroom;
     }
 
-    /// The light shafts the composite adds ([`crate::light_shafts::LightShafts::draw`] draws them).
+    /// The light shafts the composite adds ([`crate::light_shafts::LightShafts::draw`] draws them), or the froxel
+    /// volume's integrated map ([`crate::volumetrics::Volume::draw`] writes it) with
+    /// [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics).
     pub(crate) fn shafts(&self) -> &wgpu::TextureView {
         &self.targets.shafts
+    }
+
+    /// The froxel volume's lit froxels the composite marches (or none without it): set before [`Post::resize`]
+    /// when the render size changes, after [`crate::volumetrics::Volume::bind`] remakes them.
+    pub(crate) fn set_volume(&mut self, volume: Option<wgpu::TextureView>) {
+        self.volume = volume;
     }
 
     /// Writes the frame in [`Post::scene`] into `target`, all of it, or keeping the rest, into its part `viewport` (x,
@@ -381,6 +416,7 @@ impl Post {
             inverse: sunlit.inverse.to_cols_array_2d(),
             clouds: sunlit.clouds,
             to_sun: sunlit.to_sun.extend(sunlit.stops).to_array(),
+            eye: sunlit.eye.extend(0.0).to_array(),
         };
         queue.write_buffer(&self.meter_settings, 0, bytemuck::bytes_of(&settings));
         let t = &self.targets;
@@ -428,6 +464,7 @@ fn targets(
     (depth, clouds, grade): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
     (width, height): (u32, u32),
     shafts: bool,
+    volume: Option<&wgpu::TextureView>,
 ) -> (wgpu::TextureView, Targets) {
     let texture = |label, width, height| {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -485,20 +522,42 @@ fn targets(
             ),
         ],
     ];
-    let shafts = match shafts {
-        true => texture("light shafts", width.div_ceil(4), height.div_ceil(4)),
-        false => texture("no light shafts", 1, 1),
+    // The shafts' map (the 1x1 dummy without them, or with the volume: the composite marches the volume's own
+    // map, and the shafts' pass stays off).
+    let shafts = if shafts {
+        texture("light shafts", width.div_ceil(4), height.div_ceil(4))
+    } else {
+        texture("no light shafts", 1, 1)
     };
+    // The volume's lit froxels the composite marches (or the 1x1x1 dummy without it, never read).
+    let dummy = device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("post"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&Default::default());
     use wgpu::BindingResource::TextureView;
-    let resources = [
-        TextureView(&levels[0]),
-        exposure.as_entire_binding(),
-        TextureView(&shafts),
-        TextureView(depth),
-        meter_settings.as_entire_binding(),
-        TextureView(grade),
-    ];
-    let composite = gpu_util::bind_group(device, "post bloom", composite_layout, &resources);
+    // Explicit bindings (`gpu_util::bind_group` numbers by position, and the volume's map sits at 7 past the
+    // grade's 5, the meter's clouds' 6 being another pipeline's).
+    let composite = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("post bloom"),
+        layout: composite_layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: TextureView(&levels[0]) },
+            wgpu::BindGroupEntry { binding: 1, resource: exposure.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: TextureView(&shafts) },
+            wgpu::BindGroupEntry { binding: 3, resource: TextureView(depth) },
+            wgpu::BindGroupEntry { binding: 4, resource: meter_settings.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: TextureView(grade) },
+            wgpu::BindGroupEntry { binding: 7, resource: TextureView(volume.unwrap_or(&dummy)) },
+        ],
+    });
     let glare = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("post glare"),
         layout: glare_layout,
@@ -553,5 +612,5 @@ crate::shader_check::wgsl_layout!(
     the_meter_keeps_the_shaders_layout,
     SHADER,
     "Meter",
-    Meter { step, snap, cabin_depth, pre_exposure, exposure, fixed, inverse, clouds, to_sun }
+    Meter { step, snap, cabin_depth, pre_exposure, exposure, fixed, inverse, clouds, to_sun, eye }
 );

@@ -92,7 +92,9 @@ pub fn load(data: &Data, stage: &mut Stage) -> Option<Loaded> {
     Some(Loaded { fences, meshes })
 }
 
-/// The `.fnc`'s texture names (fixed width, NUL padded) from `Textures/fence.dat` (else the base's).
+/// The `.fnc`'s texture names (fixed width, NUL padded) from `Textures/fence.dat`; a missing one takes our
+/// procedural stand-in ([`stand_in`]), so a fence is never physical but invisible. Textures the archive holds
+/// read as before, so draws with the install are unchanged.
 fn textures(data: &Data, names: &[Vec<u8>]) -> Vec<StageTexture> {
     let path = data.resolve("Textures\\fence.dat");
     let bytes = path.as_deref().and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
@@ -108,13 +110,57 @@ fn textures(data: &Data, names: &[Vec<u8>]) -> Vec<StageTexture> {
                 .and_then(|e| dat::file_data(&bytes, e))
                 .filter(|b| rbr_formats::dds::parse(b).is_ok())
                 .map(|b| Image::Dds(b.to_vec()));
-            if image.is_none() {
-                let at = path.as_deref().map(|p| p.display().to_string()).unwrap_or("missing".to_owned());
-                eprintln!("fences: no texture {file} in {at}");
-            }
+            let image = match image {
+                Some(image) => Some(image),
+                None => {
+                    let at = path.as_deref().map(|p| p.display().to_string()).unwrap_or("missing".to_owned());
+                    eprintln!("fences: no texture {file} in {at}; stand-in");
+                    Some(stand_in(&name))
+                }
+            };
             StageTexture { request: format!("Textures\\{file}"), image, glow: None }
         })
         .collect()
+}
+
+/// A procedural stand-in for a missing fence texture (ours, drawn in code, never a game file): the span's tape
+/// in red and white bands, a post's wood with a red top. Posts are the `stolpe`/`pole`/`post` names, like the
+/// retail `Mb_fencestolpe` and `fence_pole_*`; everything else is the span's cloth, like `Mb_fence_tile`.
+fn stand_in(name: &str) -> Image {
+    const TILE_RED: [u8; 4] = [198, 34, 32, 255];
+    const TILE_WHITE: [u8; 4] = [233, 233, 233, 255];
+    const POST_TOP: [u8; 3] = [124, 112, 98];
+    const POST_FOOT: [u8; 3] = [86, 78, 68];
+    const POST_BAND: [u8; 3] = [198, 34, 32];
+    let lower = name.to_ascii_lowercase();
+    let bytes = if ["stolpe", "pole", "post", "pillar", "stake"].iter().any(|k| lower.contains(k)) {
+        // A wooden post, darker toward the ground, with a red band at its top.
+        let (width, height) = (16, 64);
+        let mut pixels = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            let t = y as f32 / (height - 1) as f32;
+            let rgb = std::array::from_fn(|k| {
+                (POST_TOP[k] as f32 + (POST_FOOT[k] as f32 - POST_TOP[k] as f32) * t).round() as u8
+            });
+            let rgb = if y < 8 { POST_BAND } else { rgb };
+            for _ in 0..width {
+                pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+        }
+        rbr_formats::dds::rgba8_file(width as u32, height as u32, &pixels)
+    } else {
+        // Barrier tape: red bands about a white middle, one repeat across the span's columns.
+        let (width, height) = (32, 16);
+        let mut pixels = Vec::with_capacity(width * height * 4);
+        for _ in 0..height {
+            for x in 0..width {
+                let band = if !(11..21).contains(&x) { TILE_RED } else { TILE_WHITE };
+                pixels.extend_from_slice(&band);
+            }
+        }
+        rbr_formats::dds::rgba8_file(width as u32, height as u32, &pixels)
+    };
+    Image::Dds(rbr_formats::dds::with_mips(&bytes).unwrap_or(bytes))
 }
 
 /// A stage's fences as the viewer draws them.
@@ -460,5 +506,32 @@ mod tests {
     #[test]
     fn colours_blend() {
         assert_eq!(blend(0xff00_0000, 0xff00_00ff, 0.5), 0xff00_0080);
+    }
+
+    #[test]
+    fn stand_ins_read_as_textures() {
+        // The map-41 names take the span's tape and the post's wood; unknown names the tape.
+        for (name, size, bands) in [
+            ("Mb_fence_tile", (32, 16), true),
+            ("Mb_fencestolpe", (16, 64), false),
+            ("fence_pole_red", (16, 64), false),
+            ("barbed_wire_tile", (32, 16), true),
+            ("something_new", (32, 16), true),
+        ] {
+            let Image::Dds(bytes) = stand_in(name) else { panic!("{name}: no image") };
+            let dds = rbr_formats::dds::parse(&bytes).expect("reads");
+            assert_eq!((dds.width, dds.height), size, "{name}");
+            let top = &dds.levels()[0].data;
+            // Opaque throughout, so the alpha-tested spans draw whole.
+            assert!(top.chunks_exact(4).all(|p| p[3] == 255), "{name}");
+            let red = top.chunks_exact(4).filter(|p| p[0] > 150 && p[1] < 80).count();
+            let white = top.chunks_exact(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count();
+            assert!(red > 0, "{name}: no red");
+            if bands {
+                assert!(white > 0, "{name}: no white band");
+            } else {
+                assert_eq!(white, 0, "{name}: a post is wood, not white");
+            }
+        }
     }
 }

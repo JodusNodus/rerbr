@@ -13,6 +13,7 @@
 //! ([`Particles::payloads_from_poses`], ours). The same payloads step the skid marks ([`crate::skidmarks`]), so a
 //! drive, a live run and a jump all lay them alike.
 
+pub mod builtin;
 pub mod cabin;
 pub mod car;
 pub mod damping;
@@ -189,6 +190,8 @@ pub struct Particles {
     track: TrackEmitters,
     /// The wheel spray's dust colour, which also tints the car's dirt ([`Drawn::load`] measures it).
     dust: [f32; 3],
+    /// The built-in particles ([`builtin`]), not a file's.
+    builtin: bool,
     /// Our wheel spray in place of the file's tyre handlers ([`Particles::use_wheel_spray`]).
     wheel_spray: Option<WheelSpray>,
     /// Each wheel's water at the last frame ([`wheel_spray::water`]), for the sound.
@@ -200,7 +203,8 @@ pub struct Particles {
 impl Particles {
     /// The particles of `stage` (`track-54_E`) for `selection`, the `TrackSettings.ini` section `section` and the car
     /// `car` (its `Cars.ini` folder, for the exhaust), on the stage's collision ground `ground` when it is built
-    /// ([`Stage::collision`](crate::stage::Stage::collision)). `None` when the stage's map has no particle file.
+    /// ([`Stage::collision`](crate::stage::Stage::collision)). The built-in particles ([`builtin`]) when no particle
+    /// file resolves (no install, or a BTB stage with none); `None` when they do not load.
     pub fn load(
         data: &Data,
         stage: &str,
@@ -211,7 +215,9 @@ impl Particles {
         ground: Option<Arc<Ground>>,
     ) -> Result<Option<Particles>, String> {
         let maps = data.install().join("Maps");
-        let Some(path) = particle_file(data, stage)? else { return Ok(None) };
+        let Some(path) = particle_file(data, stage)? else {
+            return Ok(Some(Self::builtin(data, stage, selection, section, car, chosen, ground)));
+        };
         let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let file = pss::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut sim = Simulation::new(&file, 0x5eed_0001);
@@ -272,7 +278,79 @@ impl Particles {
             wheel_spray: None,
             water: Default::default(),
             brush: [0.0; 4],
+            builtin: false,
         }))
+    }
+
+    /// The built-in particles when no particle file resolves (disc-less, or a BTB stage with none): our own
+    /// description ([`builtin`]) on the existing CPU simulation. The wheel spray is always on (there are no file
+    /// handlers to fall back to); [`Drawn::load`] measures the dust and rebuilds it, and the viewer enables the
+    /// puddles and the film with [`Particles::use_wheel_spray`] under `--enhance particles`, as with a file.
+    fn builtin(
+        data: &Data,
+        stage: &str,
+        selection: Selection,
+        section: Option<&str>,
+        car: Option<&str>,
+        chosen: Option<crate::atmosphere::Rain>,
+        ground: Option<Arc<Ground>>,
+    ) -> Particles {
+        let mut sim = builtin::simulation();
+        let maps = data.install().join("Maps");
+        let ground = ground.or_else(|| load_ground(&maps, stage, selection).map(Arc::new));
+        let precipitation = Precipitation::resolve(chosen, section, true, true);
+        let map = sky_map(stage).unwrap_or(rbr_btb::stage::SKY_MAP);
+        let weather = TrackWeather::load(map);
+        let rain = precipitation.map_or_else(Rain::default, |p| Rain::builtin(&mut sim, p, weather.wind, 0x5eed_0014));
+        let points = ["Point_exhaust1", "Point_engine"].map(|name| car.and_then(|car| car_point(data, car, name)));
+        let exhaust = sim.find("g_exhaust_emitter").zip(points[0]);
+        let track = std::fs::read(stage_files::file_in(&maps, stage, "dls"))
+            .ok()
+            .and_then(|bytes| rbr_formats::dls::parse(&bytes).ok().map(|dls| TrackEmitters::new(&dls, &sim)))
+            .unwrap_or_default();
+        let car_effects = CarEffects::new(&mut sim);
+        eprintln!(
+            "particles: built-in ({} emitters, {:?}), ground {}, no water waves",
+            sim.pools.len(),
+            precipitation,
+            if ground.is_some() { "loaded" } else { "missing" },
+        );
+        let mut particles = Particles {
+            sim,
+            tyres: Tyres::empty(),
+            ground,
+            precipitation,
+            wind: Wind::new(weather, 0x5eed_0013),
+            rain,
+            exhaust,
+            points,
+            car: car_effects,
+            damping: Damping::empty(),
+            recorded: HashMap::new(),
+            sprites: Vec::new(),
+            marks: Some(SkidMarks::new(builtin::skidmarks())),
+            tyre_marks: None,
+            last: None,
+            spray: Spray::default(),
+            live: VecDeque::new(),
+            live_tyres: false,
+            eye: Vec3::ZERO,
+            rescue_pools: Default::default(),
+            smoke: VecDeque::new(),
+            track,
+            dust: wheel_spray::NEUTRAL_DUST,
+            wheel_spray: None,
+            water: Default::default(),
+            brush: [0.0; 4],
+            builtin: true,
+        };
+        particles.wheel_spray = Some(WheelSpray::new(&mut particles.sim, particles.dust, false, false));
+        particles
+    }
+
+    /// Whether these are the built-in particles ([`builtin`]): no file sprites or wave textures, our skid texture.
+    pub fn is_builtin(&self) -> bool {
+        self.builtin
     }
 
     /// Each wheel's standing water and ground at the last frame ([`wheel_spray::water`]; without the wheel spray, no
@@ -289,6 +367,12 @@ impl Particles {
     /// The wheel spray's dust colour ([`wheel_spray::dust`]).
     pub fn dust(&self) -> [f32; 3] {
         self.dust
+    }
+
+    /// The wheel spray's dry-dust emission since the last call, drained, for the volumetric fog's dust trail
+    /// ([`WheelSpray::take_births`](wheel_spray::WheelSpray::take_births)); empty without the wheel spray.
+    pub(crate) fn take_dust_births(&mut self) -> Vec<crate::volumetrics::dust::DustBirth> {
+        self.wheel_spray.as_mut().map_or(Vec::new(), |spray| spray.take_births())
     }
 
     /// The weather's rain or snow.
@@ -587,12 +671,18 @@ impl Particles {
     }
 }
 
+/// A stage's skid texture: the file's `skidmarks.dds` bytes, or our own generated texels ([`builtin`]).
+enum SkidTexture {
+    File(Vec<u8>),
+    Builtin(Vec<u8>),
+}
+
 /// A stage's particles with their sprites, as the viewer draws them.
 pub struct Drawn {
     pub particles: Particles,
     pub sprites: gpu::Sprites,
-    /// `skidmarks.dds`, when the stage has skid marks.
-    skid_texture: Option<Vec<u8>>,
+    /// The skid texture, when the stage has skid marks.
+    skid_texture: Option<SkidTexture>,
 }
 
 impl Drawn {
@@ -610,16 +700,36 @@ impl Drawn {
             if let Some(ground) = ground {
                 particles.dust = wheel_spray::dust::of_stage(stage, &ground);
             }
-            let mut sprites = gpu::Sprites::decode(&sprite_files(data, &particles.sprites)?);
-            let splash = sprite_files(data, &["splashcolor.dds".to_owned()])?.pop().flatten();
-            let alpha = data.resolve("Textures\\splashalpha.tga").and_then(|path| std::fs::read(path).ok());
-            if let (Some(colour), Some(alpha)) = (splash, alpha) {
-                sprites.add(wave::SPRITE, &colour, &alpha);
-            }
+            let mut sprites = if particles.is_builtin() {
+                // No `particles.dat`, `splashcolor.dds` or `splashalpha.tga` disc-less: our own sprites only,
+                // and the waves stay empty (`Particles::waves` draws nothing without their layer).
+                eprintln!("particles: built-in sprites only, no water waves");
+                gpu::Sprites::decode(&[])
+            } else {
+                let mut sprites = gpu::Sprites::decode(&sprite_files(data, &particles.sprites)?);
+                let splash = sprite_files(data, &["splashcolor.dds".to_owned()])?.pop().flatten();
+                let alpha = data.resolve("Textures\\splashalpha.tga").and_then(|path| std::fs::read(path).ok());
+                if let (Some(colour), Some(alpha)) = (splash, alpha) {
+                    sprites.add(wave::SPRITE, &colour, &alpha);
+                }
+                sprites
+            };
             for (id, rgba) in wheel_spray::sprites::all() {
                 sprites.insert(id, rgba);
             }
-            let skid_texture = particles.marks.as_ref().map(|_| rbr_formats::skidmarks::texture(data)).transpose()?;
+            if particles.is_builtin() {
+                // The spray was built neutral; rebuild it in the measured dust (still empty: nothing emitted yet).
+                particles.use_wheel_spray(false, false);
+            }
+            let skid_texture = if particles.is_builtin() {
+                particles.marks.as_ref().map(|_| SkidTexture::Builtin(builtin::skid_texture()))
+            } else {
+                particles
+                    .marks
+                    .as_ref()
+                    .map(|_| rbr_formats::skidmarks::texture(data).map(SkidTexture::File))
+                    .transpose()?
+            };
             Ok(Some(Drawn { particles, sprites, skid_texture }))
         });
         loaded.unwrap_or_else(|e| {
@@ -645,8 +755,22 @@ impl Drawn {
         let forward = view_projection.row(3).truncate().normalize_or_zero();
         self.particles.follow(playback, crate::camera::eye(view_projection), forward);
         if let (Some(marks), Some(texture)) = (&self.particles.marks, &self.skid_texture) {
-            if let Ok(dds) = rbr_formats::dds::parse(texture) {
-                renderer.set_skid_marks(&dds, &marks.quads());
+            match texture {
+                SkidTexture::File(bytes) => {
+                    if let Ok(dds) = rbr_formats::dds::parse(bytes) {
+                        renderer.set_skid_marks(&dds, &marks.quads());
+                    }
+                }
+                SkidTexture::Builtin(rgba) => {
+                    let dds = rbr_formats::dds::Dds {
+                        width: builtin::SKID_WIDTH,
+                        height: builtin::SKID_HEIGHT,
+                        format: rbr_formats::dds::Format::Rgba8,
+                        mip_count: 1,
+                        data: rgba,
+                    };
+                    renderer.set_skid_marks(&dds, &marks.quads());
+                }
             }
         }
         if let Some(marks) = &self.particles.tyre_marks {
@@ -711,7 +835,7 @@ fn wheel_of_payload(p: &TyreParticles) -> Wheel {
 /// and 0x50 at any quality; `CPC_TrackState`, `RBR_E09_TrackHead.cpp:436`). The name is matched without case.
 fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>, String> {
     // A stage folder's `Tracks<id>.ini` (RallySimFans): the full file (ours: the exe's map-number rule is retail's). A BTB
-    // stage's own choice ([`btb_particles`]), else its sky map's entry.
+    // stage's own choice ([`btb_particles`]), else its sky map's entry; with neither, the built-in particles.
     if let Some(folder) = stage_files::folder(stage) {
         match rbr_btb::stage::source(folder) {
             None => return Ok(rsf::open(folder)?.particle_file(data, false)),
@@ -736,8 +860,8 @@ fn particle_file(data: &Data, stage: &str) -> Result<Option<std::path::PathBuf>,
 
 /// A BTB stage's particle file (ours; `notes/btb.md` "Particles"): its `track.ini` `particles=`, else on gravel the
 /// British one (`PS_British`) and on snow RallySimFans's `PS_BTBSnow`; `None` for the sky map's (41, Mont Blanc's), which throws
-/// tarmac's and grass's but nothing on gravel. RallySimFans's `PS_BTBTarmac` does not read: 112 material aliases
-/// declared, 116 listed.
+/// tarmac's and grass's but nothing on gravel.
+/// RallySimFans's `PS_BTBTarmac` does not read: 112 material aliases declared, 116 listed.
 fn btb_particles(data: &Data, btb: &Path) -> Result<Option<std::path::PathBuf>, String> {
     let Ok(track) = rbr_btb::track::Track::open(btb) else { return Ok(None) };
     let own = track.info.entries.iter().find(|(k, _)| k.eq_ignore_ascii_case("particles")).map(|(_, v)| v.as_str());
@@ -864,6 +988,51 @@ mod tests {
         assert_eq!(Precipitation::of(Some("5O_N_norain_lightcloud"), true, false), None);
         assert_eq!(Precipitation::of(Some("31O_heavyrain"), false, false), None, "no rain emitter (Australia)");
         assert_eq!(Precipitation::of(None, true, true), None);
+    }
+
+    /// The built-in particles load with no install at all: an empty folder as the game data.
+    #[test]
+    fn builtin_particles_load_with_no_install() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("rerbr-builtin-particles-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Cars").join("TESTCAR")).unwrap();
+        let mut ini = std::fs::File::create(dir.join("Cars").join("TESTCAR").join("testcar.ini")).unwrap();
+        writeln!(ini, "[Point_exhaust1]\nPos = 0.0 0.5 1.0\n[Point_engine]\nPos = 0.0 0.0 0.5").unwrap();
+        let data = Data::new(&dir, None);
+        // Heavy rain on a tarmac stage with the car: spray, rain, exhaust and skid marks.
+        let rain = Particles::load(
+            &data,
+            "track-41_M",
+            Selection::default(),
+            Some("41O_M_heavyrain_heavycloud"),
+            Some("TESTCAR"),
+            None,
+            None,
+        )
+        .unwrap()
+        .expect("built-in particles with no install");
+        assert!(rain.is_builtin());
+        assert!(rain.wheel_spray.is_some(), "the wheel spray is always on");
+        assert!(rain.marks.is_some(), "our skid table");
+        assert!(rain.exhaust.is_some(), "the car's Point_exhaust1");
+        assert_eq!(rain.precipitation(), Some(Precipitation { snow: false, intensity: 1.0 }));
+        assert_eq!(rain.rain.shown(), 1000 + 20, "heavy rain shows every drop");
+        // Snow without a car: flakes and skid marks, no exhaust.
+        let snow = Particles::load(
+            &data,
+            "track-41_M",
+            Selection::default(),
+            Some("13O_E_lightsnow_heavycloud"),
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+        .expect("built-in particles with no install");
+        assert!(snow.exhaust.is_none(), "no car, no exhaust point");
+        assert_eq!(snow.precipitation(), Some(Precipitation { snow: true, intensity: 0.5 }));
+        assert_eq!(snow.rain.shown(), 200 + 100, "light snow shows every flake but the heavy fall's");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

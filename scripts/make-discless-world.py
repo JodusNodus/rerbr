@@ -322,7 +322,8 @@ def main():
                          noise_db=-20, wobble=0.05)
     write("cooler.wav", norm(cool, -11.3), -11.3)
 
-    # Gravel hits: twenty ticks and rattles, quiet to loud.
+    # Gravel hits: not written (the contact voices' recorded `grus01..14.wav`, `make-contact-sounds.py`, are the
+    # embedded ones); still drawn so the seeded voices after them stay the same.
     grus_lens = [0.06, 0.03, 0.04, 0.04, 0.05, 0.06, 0.12, 0.07, 0.07, 0.07,
                  0.11, 0.12, 0.22, 0.23, 0.28, 0.21, 0.28, 0.32, 0.28, 0.24]
     for i, dur in enumerate(grus_lens, 1):
@@ -337,7 +338,6 @@ def main():
                 x[at:at + m] += gravel_tick(m / SR, float(RNG.uniform(0.7, 1.4)), n=m)
         else:
             x = gravel_tick(dur, float(RNG.uniform(0.7, 1.4)))
-        write(f"grus{i}.wav", fade(norm(tame(x, 14), tgt), 1, min(60, dur * 500)), tgt)
 
     # Squeaks: eighteen short FM creak chirps.
     for i in range(1, 19):

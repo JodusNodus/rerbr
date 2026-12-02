@@ -35,6 +35,10 @@ pub struct Enhance {
     /// [`Renderer::set_precipitation`](super::Renderer::set_precipitation) sets the weather), and the car's dirt by
     /// what the surfaces threw ([`CarDirt::look`](crate::dirt::CarDirt::look)).
     pub particles: bool,
+    /// The camera-frustum-aligned volumetric fog volume in place of the height fog's near part and the light shafts'
+    /// pass ([`crate::volumetrics`]; ours, experimental: not in `all`). Needs [`Enhance::lighting`], whose height fog
+    /// and shadow cascades it reads.
+    pub volumetrics: bool,
     /// The stage's rivers and lakes flowing along their texture scroll, rippling with time, shaded by their vertex
     /// light and fading into their banks by their vertex alpha (`water_flowing` in `water.wgsl`; ours).
     pub water: bool,
@@ -245,7 +249,7 @@ impl DebugView {
 }
 
 impl Enhance {
-    pub const NAMES: [&str; 13] = [
+    pub const NAMES: [&str; 14] = [
         "anisotropy",
         "blur",
         "cabin",
@@ -256,6 +260,7 @@ impl Enhance {
         "lighting",
         "marks",
         "particles",
+        "volumetrics",
         "water",
         "wet",
         "windscreen",
@@ -277,6 +282,7 @@ impl Enhance {
                         lighting: true,
                         marks: true,
                         particles: true,
+                        volumetrics: enhance.volumetrics,
                         water: true,
                         wet: true,
                         windscreen: true,
@@ -299,6 +305,7 @@ impl Enhance {
                 "lighting" => enhance.lighting = true,
                 "marks" => enhance.marks = true,
                 "particles" => enhance.particles = true,
+                "volumetrics" => enhance.volumetrics = true,
                 "water" => enhance.water = true,
                 "wet" => enhance.wet = true,
                 "windscreen" => enhance.windscreen = true,

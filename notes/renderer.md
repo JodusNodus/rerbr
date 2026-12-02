@@ -398,6 +398,10 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
 
 ## Atmosphere and sky
 
+BTB author domes are install-identical disc-less (audit 2026-12-02: Bareyo's `sky 41M_crisp_clear`
+blob grid renders the same with the install; sky-region RMSE 0.26, 0 px > 8 — the blobs are the author's
+dome, not a missing-texture gap).
+
 `atmosphere.rs` picks one `Maps/TrackSettings.ini` section by stage and weather preset (`viewer --sky` overrides;
 every retail row of an installed stage but `69S`'s clear ones names one). `viewer --fog off|light|heavy` puts our
 height fog over any section; `--clouds` and `--precipitation` put any sky over any row. Haze is the linear fog's
@@ -463,6 +467,30 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   past the surface), and past the 150 m cascades the air takes the far layer's shade (was all sunlit). Shots RMSE:
   Falstone 0.043, fog Luceram chase 0.0045, the rest under 0.0025, 20 byte-identical; light shafts 0.11 to 0.18 ms
   at 1080p. Tried and dropped: `GLOW_SHADE` 0.1 (a wash over day Luceram cockpit, RMSE 0.015).
+- Volumetric fog, step 1 with `Enhance::lighting` (`Enhance::volumetrics`, `crates/rbr-render/src/volumetrics/`,
+  ours, experimental, opt-in `--enhance volumetrics`, not in `all`): one camera-frustum froxel volume
+  (~160x90x64 at 1080p, 0.5-800 m exponential slices, jittered, temporally reprojected), lit once per froxel (the
+  sun through the cascades times the cloud shadow with an HG lobe, the sky's tables' ambient, the lamps with the
+  headlights' shadow map) and composited per pixel by an 8-step march to the frame's depth; the stage keeps the
+  analytic fog past 800 m. Replaces the height fog's near part and the light shafts when on; off byte-identical
+  (6 shots RMSE 0). The height fog feeds the medium, the wheel spray's dry dust a capped world-space trail (2048
+  blobs, 12-25 s life, wind drift and settle, mass-conserving dilution as they grow, 4 s fade-in, overlap soft-cap
+  0.3 for mutual shadowing, each blob binned into every tile its sphere touches); soft particles sample the volume
+  at their depth. The ambient is the horizon's, not the tables' up-irradiance (fitted `HORIZON` 0.04 times the
+  fog's `MIST_SKY` share, the sun's lobe dividing the share back out); fog volumes take the horizon's haze read
+  back from the sky's tables (`SkyLight::day_horizon`, anti-sun, scaled 0.38 to the analytic veil), night fog
+  volumes the dim moonlit up-irradiance. The dust's scatter rides its extinction; the stage lamps light the air at
+  a fraction of their track-light (floodlights, not beams); the headlights' beams reach 40 m; the tail lamps light
+  no air (even a 12 m halo bloomed red over the night sky). Nothing nearer than 3 m marches (the cabin, with a
+  margin past the windscreen: a depth threshold flip-flopped on the pillars and dash). Measured at merge
+  (`21b322bb`, off/on region means): Sardian night sky (6,4,4)/(7,5,5), the fog-532 veil (99,121,140)/(109,126,141),
+  golden-532 cockpit roof liner (45,47,49)/(56,59,61): a smooth +11 from the brighter windscreen through the glare
+  (the march leaves the liner alone; the lift shows the liner texture's own mottling, which reads blotchy; open).
+  RMSE on vs off (47 shots): clear/day/rain 0.002-0.049, night 0.024-0.033, fog about 0.12, snow whiteout
+  0.053-0.063 (heavy snow fogs stay darker than they should). Cost: the light 0.08/0.12 ms at 1080p/1440p, the
+  march in post +0.11/+0.20 ms; off byte-identical (47 shots RMSE 0 vs main). Open: the cockpit liner lift,
+  heavy snow (per-froxel sky-LUT sampling would replace the fits), the shaded air's dimming of the frame (the
+  shafts subtract it, the march only adds), the launcher's Graphics switch.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's
   own occlusion is unchanged; load +0.0 to 0.1 s (Semetin 0.2 to 0.3 s).
@@ -1152,6 +1180,17 @@ layer's "nothing reached" test kept per tap: tested on the blended result instea
 0.09 ms more); rain shots RMSE 0.0004-0.0006 (1/255 rounding noise on 7% of the pixels: the frame no longer passes
 through a half float between the resolve and the mist).
 
+Built-in particles (2026-12-02, `particles/builtin.rs`, phase 6b step 1): when no particle file resolves (no
+`Maps/Tracks.ini`, `Maps/PS_*.ini`, `Textures/particles.dat`, `Misc/particletextures.ini`: disc-less; with the install every stage keeps its
+file, BTB tarmac its sky map's), `Particles::load` builds an authored set on the
+existing CPU sim (constants ours, nothing copied from a retail file): 11 pools (dust, stones, exhaust, chimney
+smoke, debris, splash, puddle sheets, rain, snow, bow, wet mist), the measured stage dust and road wetness colours,
+a general skid record (tarmac/gravel on slip, snow always, twin-band procedural texture) and the rain/snow looks
+(thin `RAIN` sprite; was the fat `DROP` bars). The ground and chimney emit from the stage; no waves, no car-bank
+sprites, no `particles.dat` (built-in sprites only). File-present renders byte-identical (day Gabiria, golden
+Odry, rain Luceram, snow Pian RMSE 0); disc-less shots in `/tmp/discless-particles/` (Pirttikulma dust and
+powder, Kaihuavaara powder and CPU snow trails, Bareyo wet spray and tarmac skid twin-bands through the dust);
+
 ## Windscreen and wipers
 
 Cost (2026-11-06, 450 heavy rain cockpit, 4K, RX 9060 XT; by leaving kinds out): the film's cells about 1.8 ms (the
@@ -1409,7 +1448,13 @@ set (`i_drivers`: the RSF Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is n
 car's `c_e_body`. With the own light (ours) the lines carry their normals; fence meshes skip `on_foliage` and
 `with_plants` (the 45_O net was a "plant", glowing in patches). Without the own light they stay facing up;
 additions off equal on 64_O, 45_O, 61_M but 1 to 2 pixels by 1 (shader codegen). Cost: +0.17 ms scene at 1440p with
-a net filling the view. A torn line's rewrite has occlusion 0 (no bake), as before. `dials/` (ours): a community car's
+a net filling the view. A torn line's rewrite has occlusion 0 (no bake), as before. Disc-less stand-ins (ours,
+2026-12-02): when `Textures/fence.dat` (or the stage folder's own copy) has no entry for a `.fnc` texture name,
+`textures()` builds a procedural stand-in in code — red-white tape bands for cloth names, a wooden post with a red
+top for `stolpe/pole/post/pillar/stake` names — opaque RGBA8 with mips, so the line still draws (never physical
+but invisible). All 772 retail + RSF `.fnc` names resolve from the archive except `Untitled` in
+Biskupice 424/425 (1 group each), which now draws tape. Install renders are byte-identical (3 reference shots
+RMSE 0: the archive path is untouched). `dials/` (ours): a community car's
 needles and displays from RBRHUD's gauges, drawn into the dial textures from the HUD records.
 `needles.rs` (ours): a model's needle meshes turned about their pivots by its gauges file
 (`notes/cameras-hud-launcher.md`).
