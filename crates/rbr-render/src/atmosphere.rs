@@ -9,7 +9,7 @@
 //! as the game's scattering shader (`c66.x`): [`Atmosphere::superbowl_fog`].
 
 use glam::Vec3;
-use rbr_formats::{rsf, stage_files};
+use rbr_formats::{ini, rsf, stage_files};
 
 use crate::stage::Weather;
 
@@ -262,6 +262,11 @@ const OVERCAST_NIGHT: f32 = 0.4;
 
 /// The most the haze covers when the section has no fog (`UseFog = false`; ours).
 const CLEAR_HAZE: f32 = 0.6;
+/// The nearest an author's section without fog has its haze end, metres (ours): the game draws no linear fog then, so
+/// `FogEnd` is left over, and some RSF ones end at 120 to 215 m (`580M_crisp_clear`, 307, 509) or below zero (568),
+/// which hid the stage in a white wall.
+const CLEAR_FOG_END: f32 = 600.0;
+
 /// `Superbowl_Scale` of 383 of the 387 retail sections.
 const SUPERBOWL_SCALE: f32 = 0.2;
 
@@ -318,23 +323,57 @@ impl Default for Atmosphere {
 impl Atmosphere {
     /// The weather of stage `name` (for example `track-54_E`): the row `sky` names (the weather row's words,
     /// `stage::Sky`), else the stage's season row for `weather` (`dry`, `damp` or `wet`; [`row_name`]). Its light and
-    /// haze come from the words alone ([`Look`]); no `TrackSettings.ini` is read. A stage in a folder of its own
-    /// (RallySimFans) keeps its author's stated time of day: the row's `Comment`, else the folder's name.
+    /// haze come from the words ([`Look`]); the 1.02 `Maps/TrackSettings.ini` is not read. A stage in a folder of its
+    /// own (RallySimFans) keeps its author's section as content ([`Atmosphere::with_author`]), and a time of day its
+    /// folder's name states.
     pub fn load(name: &str, weather: &str, sky: Option<&str>) -> Atmosphere {
         let Some(section) = sky.map(str::to_owned).or_else(|| row_name(stage_files::name(name), weather)) else {
             return Atmosphere::default();
         };
         let folder = stage_files::folder(name);
-        let comment = folder
+        let own = folder
             .zip(stage_files::parts(name))
-            .and_then(|(folder, (id, _))| rsf::section_comment(folder, id, &section))
-            .and_then(|comment| TimeWord::parse(&comment, false))
-            .map(|word| (word, TimeSource::Comment));
+            .and_then(|(folder, (id, _))| rsf::settings_section(folder, id, &section));
+        let words = Atmosphere::of_words(&section);
+        let mut atmosphere = match &own {
+            Some(own) => words.with_author(own),
+            None => words,
+        };
         let named = || {
             let folder = folder?.file_name()?.to_str()?;
             TimeWord::parse(folder, true).map(|word| (word, TimeSource::Name))
         };
-        Atmosphere { stated_time: comment.or_else(named), ..Atmosphere::of_words(&section) }
+        atmosphere.stated_time = atmosphere.stated_time.or_else(named);
+        atmosphere
+    }
+
+    /// The weather with a RallySimFans author's own section over it, kept as the stage's content as a BTB stage's dome
+    /// is: its linear fog (`UseFog`, `FogStart`, `FogEnd`, `Fog*`, the backdrop's `SuperbowlFog*`) and the time of day
+    /// its `Comment` states. Its sun, light and cloud face are not read (ours: the bake fit and clock, the cover).
+    fn with_author(self, own: &ini::Section) -> Atmosphere {
+        let number = |key: &str, default: f32| own.get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(default);
+        let colour = |prefix: &str, d: Vec3| {
+            Vec3::new(
+                number(&format!("{prefix}Red"), d.x),
+                number(&format!("{prefix}Green"), d.y),
+                number(&format!("{prefix}Blue"), d.z),
+            )
+        };
+        let use_fog = own.get("UseFog").map_or(self.use_fog, |v| v.eq_ignore_ascii_case("true"));
+        let fog_end = number("FogEnd", self.fog_end);
+        Atmosphere {
+            fog_color: colour("Fog", self.fog_color),
+            fog_start: number("FogStart", self.fog_start),
+            fog_end: if use_fog { fog_end } else { fog_end.max(CLEAR_FOG_END) },
+            use_fog,
+            superbowl_fog_start: number("SuperbowlFogStart", self.superbowl_fog_start),
+            superbowl_fog_end: number("SuperbowlFogEnd", self.superbowl_fog_end),
+            stated_time: own
+                .get("Comment")
+                .and_then(|comment| TimeWord::parse(comment, false))
+                .map(|word| (word, TimeSource::Comment)),
+            ..self
+        }
     }
 
     /// The light and haze of a weather row's words (`54O_E_lightrain_heavycloud`): ours, the values most retail
@@ -590,7 +629,6 @@ impl Look {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_formats::ini;
     use std::path::PathBuf;
 
     #[test]
@@ -640,6 +678,22 @@ mod tests {
         assert!(night.ambient.max_element() < 0.4 && night.fog_color.max_element() < 0.2);
         let fogged = Atmosphere { use_fog: true, ..day }.night();
         assert_eq!(fogged.zenith(), fogged.fog_color * 0.9);
+    }
+
+    #[test]
+    fn an_authors_section_keeps_its_fog_and_time() {
+        let own = &ini::parse(
+            "[450M_hazy_lightcloud]\nUseFog = true\nFogEnd = 2000\nFogRed = 1\nSunDir = 0 -1 0\nComment = Night\n\
+             [580M_crisp_clear]\nUseFog = false\nFogStart = 25\nFogEnd = 215\n",
+        )
+        .unwrap();
+        let fogged = Atmosphere::of_words("450M_hazy_lightcloud").with_author(&own[0]);
+        assert!(fogged.use_fog);
+        assert_eq!((fogged.fog_end, fogged.fog_color.x), (2000.0, 1.0));
+        assert_eq!(fogged.sun_direction, Atmosphere::default().sun_direction, "the sun stays ours");
+        assert_eq!(fogged.stated_time, Some((TimeWord::Night, TimeSource::Comment)));
+        let clear = Atmosphere::of_words("580M_crisp_clear").with_author(&own[1]);
+        assert_eq!((clear.fog_start, clear.fog_end, clear.use_fog), (25.0, CLEAR_FOG_END, false));
     }
 
     #[test]

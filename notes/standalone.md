@@ -209,8 +209,8 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
   `NumTextures=0`; the generator fails when retail stops holding 34 `Texture` entries).
 - `Maps/TrackSettings.ini` (**gone**, phase 6e 2026-12-02): the sky values are ours from the weather row's words
   (`Atmosphere::of_words`), no embedded table, no install read. A RallySimFans stage's `TrackSettings<id>.ini` is read
-  for its section names (the season's rows, `Season::of_rsf`: result-deciding, kept) and its row's `Comment` (the
-  author's time of day, `rsf::section_comment`) only.
+  for its section names (the season's rows, `Season::of_rsf`: result-deciding, kept) and the chosen row's fog and
+  `Comment` (the author's content, `rsf::settings_section`) only.
 - `Misc/ai/ai.ini` + `aidrv.ini` (**table**, embedded-only complete): `rbr_season::ai::load_ai` parses them with
   no `Data` lookup (not read by a quick-race boot).
 - `Strings/bstrings.eng` (**table**; install-first whole): `rbr_formats::strings::english` reads the retail

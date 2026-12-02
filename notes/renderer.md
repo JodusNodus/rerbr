@@ -407,9 +407,10 @@ the stage's season row by the weather word, `row_name`) and gives them our value
 2026-12-02): per preset the linear fog, `UseFog`, cloud haze and backdrop range, per cloud word the car's shadow and the
 cloud face, the medians of the 387 retail sections (nearly uniform per word; ambient and diffuse 0.5 in 380). No
 `TrackSettings.ini` is read (the embedded table is gone); the sun is the bake fit's, also below r 0.35 (a BTB stage's
-stated sun first; on RSF 532 the weak fit lay within 6 degrees of the old `SunDir`), moved by the clock. Lost by design: a stage's own `UseFog` under a clear row (5 of 41 `crisp_clear`, 14 of
-38 `hazy_partcloud`, 7 of 39 `norain_lightcloud` retail rows) and RSF authors' fog colours and ranges; an RSF row's
-`Comment` still states its time of day (`rsf::section_comment`). `viewer --fog off|light|heavy` puts our
+stated sun first; on RSF 532 the weak fit lay within 6 degrees of the old `SunDir`), moved by the clock. Retail's per-stage quirks go (a stage's own `UseFog` under a clear row: 5 of 41
+`crisp_clear`, 14 of 38 `hazy_partcloud`, 7 of 39 `norain_lightcloud` retail rows). An RSF stage's own section is
+its content (as a BTB dome; decided 2026-12-02): its fog (`UseFog`, range, colour, backdrop range) and `Comment` time
+over the words (`Atmosphere::with_author`, `rsf::settings_section`); its sun, light and cloud face are not read. `viewer --fog off|light|heavy` puts our
 height fog over any section; `--clouds` and `--precipitation` put any sky over any row. Haze is the linear fog's
 range, at least 600 m without `UseFog` (retail 69's light fog, stages 71 and 45's rows at 25..215 m hid the stage in a
 white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled clouds and tone curve are ours.
