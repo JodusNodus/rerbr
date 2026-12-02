@@ -5,7 +5,7 @@
 //!
 //! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|chase|trackside]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
-//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--engine-synth]
+//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
 //!        [--codriver-mod DIR [--codriver-voice V] [--codriver-style S] [--codriver-ranges R] [--pacenotes FILE]]
 //!
@@ -28,7 +28,8 @@
 //! under NGP's physics (`rbr-standalone --ngp-physics`; the viewer's 7 ms frames, so a step of sound is still 7 ms)
 //! and `--car` replaces the `.auto`'s car, for NGP's own cars. `--rsf-car` drives an RSF car under NGP
 //! (`rbr-standalone --rsf-car`) in slot 5 with its FMOD bank's sound (`rbr_sound::fmod`; `RBR_RSF`'s
-//! `AudioFMOD/`), or without one (or with `--no-fmod`) slot 5's retail sound, as the viewer plays it; `--car-pack`
+//! `AudioFMOD/`), or without one the generated default bank (`rbr_sound::default_bank`), as the viewer plays it;
+//! `--no-fmod` plays slot 5's retail sound instead, the 1.02 reference for A/B renders; `--car-pack`
 //! with `--car-model`, `--car-bank` and `--car-key` drives a pack car the launcher resolved.
 //! `--codriver-mod`
 //! calls the notes with a co-driver mod (`rbr_sound::custom_codriver`), its Pacenote plugin folder: the voice (default
@@ -42,6 +43,7 @@ use std::process::{self, Stdio};
 
 use rbr_formats::data::Data;
 use rbr_gameplay::weather::{self, Draws, Preset, Season};
+use rbr_recording::clock::{StepClock, CLK1};
 use rbr_recording::damage::Damage;
 use rbr_recording::hud::Hud;
 use rbr_recording::live::read_records;
@@ -56,9 +58,12 @@ use rbr_sound::voice::{Command, Loop, WheelLoop};
 use rbr_sound::{Events, Models, Scene, Sky, Sphere};
 use std::collections::HashMap;
 
-/// The boot's load settle: the recording's first frames, which `--live --boot` runs before its first payload
-/// (`rbr_gameplay::tick::SETTLE_SUBSTEPS`).
-const SETTLE_FRAMES: usize = 4;
+/// A recording frame's drive time in live periods: the original steps 7 ms (`rbr_recording::STEP_SECONDS`) a
+/// frame, while the live boot steps the image's `MaxTimeStep` (CLK1, 1/720 s under NGP). Cumulative rounding keeps
+/// the sent periods tracking whole 7 ms frames within half a substep, so the game time neither drifts nor jumps.
+fn frame_periods(driven: u64, ratio: f64) -> u32 {
+    ((((driven + 1) as f64) * ratio).round() - (driven as f64 * ratio).round()) as u32
+}
 const RATE: u32 = 44100;
 /// Steps per second of the drive: 1 / `MaxTimeStep`.
 const STEPS_PER_SECOND: f64 = 1.0 / rbr_recording::STEP_SECONDS as f64;
@@ -96,9 +101,9 @@ struct Args {
     rsf_car: Option<String>,
     pack_car: rbr_formats::car_pack::Flags,
     fmod: bool,
-    /// `--engine-synth`: a car without an FMOD bank plays the synthesised engine instead of slot 5's retail sound
-    /// (disc-less it always does).
-    engine_synth: bool,
+    /// `--default-bank`: a car with an FMOD bank plays the generated default bank instead (a car without one
+    /// always does), for A/B renders.
+    default_bank: bool,
     solo: Option<usize>,
     volumes: rbr_sound::mixer::Volumes,
     codriver_mod: Option<CodriverMod>,
@@ -164,7 +169,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 assert!(args.pack_car.take(flag, &v));
             }
             "--no-fmod" => args.fmod = false,
-            "--engine-synth" => args.engine_synth = true,
+            "--default-bank" => args.default_bank = true,
             "--solo" => {
                 let name = value()?;
                 args.solo = Some(
@@ -205,9 +210,9 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     Ok(args)
 }
 
-/// A pack car's synthesised-engine params: an RSF car's from its install, else the `--car-pack` pack and model.
-fn synth_params(args: &Args) -> Result<rbr_sound::synth_engine::EngineParams, String> {
-    use rbr_sound::synth_engine::EngineParams;
+/// A pack car's default-bank params: an RSF car's from its install, else the `--car-pack` pack and model.
+fn default_params(args: &Args) -> Result<rbr_sound::default_bank::EngineParams, String> {
+    use rbr_sound::default_bank::EngineParams;
     if let Some(key) = &args.rsf_car {
         let root = std::env::var_os("RBR_RSF").map(PathBuf::from).ok_or("RBR_RSF is not set")?;
         return EngineParams::for_rsf(&root, key);
@@ -372,8 +377,9 @@ impl Camera {
     }
 }
 
-/// One answer's sound inputs, car pose, physics substeps (0 for a frame of the countdown) and payload periods.
-type Answer = (Option<Inputs>, Option<CarPose>, u32, u32);
+/// One answer's sound inputs, car pose, physics substeps (0 for a frame of the countdown), payload periods and
+/// step clock (CLK1: the image's step and the load settle's steps).
+type Answer = (Option<Inputs>, Option<CarPose>, u32, u32, Option<StepClock>);
 
 /// Reads one answer of the live process and returns its sound inputs, the car's pose and its substeps, or `None` at
 /// the end of the stream.
@@ -405,7 +411,8 @@ fn read_answer(reader: &mut impl Read) -> Result<Option<Answer>, String> {
     let count = u32::from_le_bytes(count) as usize;
     std::io::copy(&mut reader.by_ref().take(32 * count as u64), &mut std::io::sink()).map_err(|e| e.to_string())?;
     let periods = frame[..CONTROL_BYTES].try_into().ok().and_then(|p| rbr_recording::input::Payload::read(p).ok());
-    Ok(Some((Inputs::from_records(&records, &hud), car_pose(car), substeps, periods.map_or(1, |p| p.periods()))))
+    let clock = records.iter().find(|(tag, _)| *tag == CLK1).and_then(|(_, body)| StepClock::read_body(body).ok());
+    Ok(Some((Inputs::from_records(&records, &hud), car_pose(car), substeps, periods.map_or(1, |p| p.periods()), clock)))
 }
 
 /// The load and the loops' and one-shots' columns of a `--log` line.
@@ -505,10 +512,17 @@ fn run() -> Result<(), String> {
     let stage = args.stage.clone().unwrap_or(weather_stage);
     eprintln!("rbr-sound: {stage}, rain {}, cloud {}", sky.rain, sky.cloud);
     let bytes = std::fs::read(&args.recording).map_err(|e| format!("{}: {e}", args.recording.display()))?;
-    let payloads: Vec<[u8; CONTROL_BYTES]> = Frames::new(&bytes)
-        .skip(SETTLE_FRAMES)
-        .map(|frame| frame.map(|f| f.control).map_err(|e| e.to_string()))
-        .collect::<Result<_, _>>()?;
+    // The load settle the live boot runs itself: the recording's leading `StepForward(40)` frames (four under
+    // 1.02, more under NGP) carry no drive.
+    let (mut settled, mut payloads) = (0usize, Vec::new());
+    for frame in Frames::new(&bytes) {
+        let frame = frame.map_err(|e| e.to_string())?;
+        if payloads.is_empty() && frame.substeps != 1 {
+            settled += 1;
+            continue;
+        }
+        payloads.push(frame.control);
+    }
     drop(bytes);
 
     let mut command = process::Command::new(&args.standalone);
@@ -531,7 +545,7 @@ fn run() -> Result<(), String> {
     }
     command.args(args.pack_car.argv());
     let spheres = spheres(&data, &stage)?;
-    render(&args, &data, Drive { car_index, sky, spheres, payloads: Some(payloads), command, stage })
+    render(&args, &data, Drive { car_index, sky, spheres, payloads: Some(payloads), settled, command, stage })
 }
 
 /// What [`render`] drives: the car's sound slot, the weather, the stage's siren spheres and name, the stepping
@@ -541,6 +555,8 @@ struct Drive {
     sky: Sky,
     spheres: Vec<Sphere>,
     payloads: Option<Vec<[u8; CONTROL_BYTES]>>,
+    /// The recording's leading settle frames, skipped from its payloads (0 for a replay).
+    settled: usize,
     command: process::Command,
     stage: String,
 }
@@ -589,12 +605,13 @@ fn replay_drive(
     let mut command = process::Command::new(program);
     command.args(live).arg("--replay").arg(replay).args(["--replay-pace", "free"]);
     let stage = live.windows(2).find(|p| p[0] == "--stage").map(|p| p[1].clone()).unwrap_or_default();
-    Ok(Drive { car_index, sky: Sky::default(), spheres: Vec::new(), payloads: None, command, stage })
+    // No recording payloads: `--events` indices keep their previous origin.
+    Ok(Drive { car_index, sky: Sky::default(), spheres: Vec::new(), payloads: None, settled: 4, command, stage })
 }
 
 /// Steps `drive` and renders its sound.
 fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
-    let Drive { car_index, sky, spheres, payloads, mut command, stage } = drive;
+    let Drive { car_index, sky, spheres, payloads, settled, mut command, stage } = drive;
     let steps = (f64::from(args.seconds) * STEPS_PER_SECOND) as usize;
     let bank = CarBank::load(data, car_index)?;
     let mut models = Models::new(&bank, sky, spheres);
@@ -624,14 +641,19 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     if let Some(custom) = &models.custom {
         mixer.set_voice(custom.samples());
     }
-    // The pack car's FMOD bank: `--car-bank`'s, else the RSF install's for `--rsf-car`.
-    let bank = match (&args.pack_car.bank, args.rsf_car.as_deref().filter(|_| args.fmod)) {
-        (Some(bank), _) => Some(bank.clone()),
-        (None, Some(key)) => {
-            let root = std::env::var_os("RBR_RSF").map(PathBuf::from);
-            rbr_formats::rsf::select(data.clone(), key, root.as_deref())?.audio_bank
+    // The pack car's FMOD bank: `--car-bank`'s, else the RSF install's for `--rsf-car` (`--default-bank`
+    // skips it: the generated bank plays instead, for A/B renders).
+    let bank = if args.default_bank {
+        None
+    } else {
+        match (&args.pack_car.bank, args.rsf_car.as_deref().filter(|_| args.fmod)) {
+            (Some(bank), _) => Some(bank.clone()),
+            (None, Some(key)) => {
+                let root = std::env::var_os("RBR_RSF").map(PathBuf::from);
+                rbr_formats::rsf::select(data.clone(), key, root.as_deref())?.audio_bank
+            }
+            (None, None) => None,
         }
-        (None, None) => None,
     };
     if let Some(path) = bank {
         let fmod = rbr_sound::fmod::FmodCar::load(&path)?;
@@ -639,19 +661,22 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
         models.fmod = Some(fmod);
     }
-    // A car without an FMOD bank plays the synthesised engine instead of slot 5's retail sound: disc-less always
-    // (no retail `audio.dat` for it), with the install only when opted in (`--engine-synth`).
-    if models.fmod.is_none()
+    // A pack or RSF car without an FMOD bank plays the generated default bank, install or not (`--default-bank`
+    // forces it on a bank car too; `--no-fmod` keeps slot 5's retail sound, the 1.02 reference: both A/B renders).
+    if args.fmod
+        && (models.fmod.is_none() || args.default_bank)
         && (args.rsf_car.is_some() || args.pack_car.pack.is_some())
-        && (data.audio_dat().is_none() || args.engine_synth)
     {
-        match synth_params(args) {
-            Ok(params) => {
-                eprintln!("rbr-sound: synthesised engine ({params:?})");
-                models.synth = true;
-                mixer.set_synth(params);
-            }
-            Err(e) => eprintln!("rbr-sound: no synthesised engine: {e}"),
+        match default_params(args) {
+            Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
+                Ok(car) => {
+                    eprintln!("rbr-sound: default engine bank ({params:?})");
+                    mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
+                    models.fmod = Some(car);
+                }
+                Err(e) => eprintln!("rbr-sound: no default engine bank: {e}"),
+            },
+            Err(e) => eprintln!("rbr-sound: no default engine bank: {e}"),
         }
     }
 
@@ -708,24 +733,52 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         }
         None => None,
     };
-    // One frame per answer (`--frames -`, a frame a step): the live boot's countdown frames run no step (`rbr-standalone`'s `live`), so each
-    // recorded frame's control goes to the frame that steps it, as the recording's (its frames step one each).
+    // One recording frame per answer (`--frames -`): the live boot's countdown frames run no step
+    // (`rbr-standalone`'s `live`), so each recorded frame's control goes to the frame that steps it. A frame is 7 ms
+    // of drive, while the boot steps the image's `MaxTimeStep` (CLK1, 1/720 s under NGP), so it stands for several
+    // periods (5 or 6); one period a frame would run the drive in slow motion on the start line. The countdown's
+    // frames re-send the first frame until the go, as the recording's first control holds through it.
     let mut driven = 0;
+    let (mut ratio, mut paced) = (None, None);
     loop {
         if answered == steps {
             break;
         }
         if let Some(payloads) = &payloads {
             let Some(payload) = payloads.get(driven) else { break };
+            let send = match paced {
+                Some((at, periods)) if at == driven => periods,
+                _ => match ratio {
+                    Some(ratio) => {
+                        let periods = frame_periods(driven as u64, ratio).max(1);
+                        paced = Some((driven, periods));
+                        periods
+                    }
+                    // The step clock arrives with the first answer; until then one period still answers.
+                    None => 1,
+                },
+            };
             stdin
-                .write_all(&realtime::Logged::unchecked(*payload, 1).to_bytes())
+                .write_all(&realtime::Logged::unchecked(*payload, send).to_bytes())
                 .and_then(|()| stdin.flush())
                 .map_err(|e| e.to_string())?;
         }
-        let Some((inputs, pose, substeps, periods)) = read_answer(&mut reader)? else { break };
+        let Some((inputs, pose, substeps, periods, clock)) = read_answer(&mut reader)? else { break };
+        // A replay paces itself; only a recording's frames need their period count. The clock is the same in
+        // every answer, so the first one decides.
+        if payloads.is_some() && answered == 0 {
+            ratio = clock
+                .map(|clock| f64::from(rbr_recording::STEP_SECONDS) / f64::from(clock.step))
+                .filter(|ratio| ratio.is_finite());
+            if let Some(ratio) = ratio {
+                eprintln!("rbr-sound: a {} s frame stands for {ratio:.2} live periods", rbr_recording::STEP_SECONDS);
+            } else {
+                eprintln!("rbr-sound: no step clock in the answers, stepping one substep a frame");
+            }
+        }
         // A replay's frame stands for its periods: its records again for each, as the viewer steps the models.
         let periods = if payloads.is_some() { 1 } else { periods };
-        let frame = driven + SETTLE_FRAMES;
+        let frame = driven + settled;
         if substeps > 0 {
             driven += 1;
         }
@@ -796,6 +849,22 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// A 7 ms frame at the live step: 5 or 6 periods, tracking whole frames within half a substep.
+    #[test]
+    fn recording_frames_pace_to_whole_frames() {
+        let ratio = f64::from(rbr_recording::STEP_SECONDS) / f64::from(1.0f32 / 720.0);
+        let mut sent = 0u64;
+        for driven in 0..720u64 {
+            let periods = frame_periods(driven, ratio);
+            assert!(periods == 5 || periods == 6, "frame {driven}: {periods} periods");
+            sent += u64::from(periods);
+            let want = ((driven + 1) as f64 * ratio).round() as u64;
+            assert_eq!(sent, want, "frame {driven}: {sent} periods sent, want {want}");
+        }
+        // A 1.02 step needs no pacing.
+        assert!((0..100u64).all(|driven| frame_periods(driven, 1.0) == 1));
+    }
+
     /// `parse` of a whitespace-separated command line (no value holds a space).
     fn run(argv: &str) -> Result<Args, String> {
         parse(argv.split_whitespace().map(str::to_owned))
@@ -849,9 +918,9 @@ mod tests {
         );
         let args = run("--recording R --out O --ngp-physics N --camera trackside --no-fmod").unwrap();
         assert!(matches!(args.camera, Camera::Trackside { .. }) && !args.fmod);
-        // The synthesised engine is opt-in (disc-less it needs no flag).
-        assert!(!run("--recording R --out O --ngp-physics N").unwrap().engine_synth);
-        assert!(run("--recording R --out O --ngp-physics N --engine-synth").unwrap().engine_synth);
+        // Forcing the default engine bank on a bank car is opt-in.
+        assert!(!run("--recording R --out O --ngp-physics N").unwrap().default_bank);
+        assert!(run("--recording R --out O --ngp-physics N --default-bank").unwrap().default_bank);
     }
 
     #[test]

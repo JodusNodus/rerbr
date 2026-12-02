@@ -42,7 +42,7 @@ pub struct EngineNoise {
     pub load: u32,
     /// The cylinder flags `p[8..12]` (`CEngine +0x32cf0`); a cylinder whose flag is 0 misfires.
     pub cylinders: [bool; 4],
-    /// The charge over the air `p[3]` (ours: the synthesised engine's turbo reads it; 1.02's engine voice does not).
+    /// The charge over the air `p[3]` (ours: the retail turbo voice reads it; 1.02's engine voice does not).
     pub boost: f32,
 }
 
@@ -228,7 +228,7 @@ pub struct Engine {
     pub rpm: u32,
     pub load: u32,
     pub cylinders: [bool; 4],
-    /// The charge over the air (ours: the synthesised engine's turbo reads it).
+    /// The charge over the air (ours: the retail turbo voice reads it).
     pub boost: f32,
     /// The Doppler factor of the car's motion (1 from inside; ours): the firing period shortens by it.
     pub doppler: f32,

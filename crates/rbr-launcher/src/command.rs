@@ -228,8 +228,6 @@ pub struct ViewerLaunch {
     pub volume: f32,
     pub volumes: Volumes,
     pub codriver: bool,
-    /// The synthesised engine for cars without their own sound (`viewer --engine-synth`).
-    pub engine_synth: bool,
     pub hud: HudChoice,
     pub graphics: Graphics,
     pub wipers: Switch,
@@ -270,7 +268,6 @@ impl Default for ViewerLaunch {
             volume: 0.0,
             volumes: Volumes::default(),
             codriver: false,
-            engine_synth: false,
             hud: HudChoice::default(),
             graphics: Graphics::default(),
             wipers: Switch::default(),
@@ -300,7 +297,6 @@ impl ViewerLaunch {
             volume,
             volumes,
             codriver,
-            engine_synth,
             hud,
             graphics,
             wipers,
@@ -344,9 +340,6 @@ impl ViewerLaunch {
         ]);
         if !codriver {
             args.push("--no-codriver".into());
-        }
-        if *engine_synth {
-            args.push("--engine-synth".into());
         }
         if !hud.show {
             args.push("--no-hud".into());
@@ -754,7 +747,6 @@ impl Form {
                 tyres: self.tyres_volume,
             },
             codriver,
-            engine_synth: self.engine_synth,
             hud,
             graphics: self.graphics,
             wipers: self.wipers,
@@ -1251,16 +1243,6 @@ mod tests {
         assert_eq!(value(&dir, "--car-skin").as_deref(), Some("/h/skins/COROLLA/Red"));
         assert_eq!(value(&launch(Some(car_pack::Skin::Original)), "--car-skin").as_deref(), Some("none"));
         assert!(!standalone_part(&dir).contains(&"--car-skin".to_owned()));
-    }
-
-    #[test]
-    fn viewer_args_pass_the_synth_opt_in() {
-        let stage = Stage { name: "track-54_O".into(), map: 54, letter: 'O' };
-        let car = Car { slot: 5, name: "Lancer".into(), key: "rsf-49".into(), ..Car::default() };
-        let args = ViewerLaunch { stage, car, engine_synth: true, ..base() }.args().join(" ");
-        assert!(args.contains("--engine-synth"), "{args}");
-        let args = ViewerLaunch { engine_synth: false, ..base() }.args().join(" ");
-        assert!(!args.contains("--engine-synth"), "{args}");
     }
 
     #[test]

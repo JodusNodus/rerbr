@@ -42,6 +42,7 @@ pub fn render(
     args: &Args,
     data: &Data,
     fmod_bank: Option<&Path>,
+    default_bank: Option<rbr_sound::fmod::FmodCar>,
     path: &Path,
 ) -> Result<(), Box<dyn Error>> {
     if scene.live.is_none() {
@@ -57,8 +58,9 @@ pub fn render(
     // The live drive's sound with no device, rendered into a WAV that is muxed in at the end (`Encoder`); a WebP
     // clip and a `--video-span` carry no sound.
     let silent = is_webp(path) || args.video_span.is_some();
-    let player =
-        (!silent).then(|| crate::start_sound(args, data, fmod_bank, scene.precipitation, Some(RATE))).flatten();
+    let player = (!silent)
+        .then(|| crate::start_sound(args, data, fmod_bank, default_bank, scene.precipitation, Some(RATE)))
+        .flatten();
     let wav_path =
         player.as_ref().map(|_| std::env::temp_dir().join(format!("rerbr-video-{}.wav", std::process::id())));
     let mut audio = match (player, &wav_path) {

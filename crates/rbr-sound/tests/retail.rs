@@ -26,7 +26,8 @@ fn every_car_bank_loads_with_the_codriver() {
         let silent: Vec<u32> = words.iter().filter(|(_, takes)| takes.is_empty()).map(|(&id, _)| id).collect();
         assert_eq!(silent.len(), 2, "car {car}: silent words {silent:x?}");
         assert!(words.len() >= 54);
-        assert_eq!(bank.codriver.numbers.len(), 15);
+        // The built-in co-driver's countdown (one to three), install or not.
+        assert_eq!(bank.codriver.numbers.len(), 3);
         assert!(bank.codriver.damage[1..].iter().all(|w| w.rate > 0 && !w.samples.is_empty()));
         assert!(!bank.helicopter.samples.is_empty() && !bank.bird_hit.samples.is_empty());
     }
@@ -82,7 +83,9 @@ fn the_speech_queue_drops_nothing_past_ten_entries() {
     let one = &bank.codriver.numbers[0];
     let seconds = one.samples.len() as f32 / one.rate as f32;
     mixer.apply(&[Command::Speech(Speech::Number(1)); 12]);
-    let mut block = vec![[0.0f32; 2]; (seconds * 44100.0) as usize];
+    // A little longer than the word: a word resampled to the output rate can end a few frames into the next block,
+    // and the next word starts only at a block after the last ended.
+    let mut block = vec![[0.0f32; 2]; (seconds * 44100.0) as usize + 64];
     // The 12th word plays after eleven others (the original's queue of 10 would be silent here).
     for _ in 0..11 {
         mixer.render(&mut block);
