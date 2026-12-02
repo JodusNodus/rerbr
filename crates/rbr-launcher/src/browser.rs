@@ -401,7 +401,7 @@ pub fn truncated(ui: &egui::Ui, text: &str, font: &FontId, width: f32) -> String
     let chars: Vec<char> = text.chars().collect();
     let (mut lo, mut hi) = (0, chars.len());
     while lo < hi {
-        let mid = (lo + hi + 1) / 2;
+        let mid = (lo + hi).div_ceil(2);
         let candidate: String = chars[..mid].iter().collect::<String>() + "\u{2026}";
         if wide(&candidate) <= width {
             lo = mid

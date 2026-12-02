@@ -100,6 +100,7 @@ impl ChampionshipPage {
 
     /// The standings: the stage's result lines and table, then the season's points. `picked` is the stage
     /// picked on the itinerary, if it is one the standings' times can show.
+    #[allow(clippy::too_many_arguments)]
     fn right_ui(
         &mut self,
         ui: &mut Ui,

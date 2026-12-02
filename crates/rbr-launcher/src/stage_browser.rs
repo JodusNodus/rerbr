@@ -1098,6 +1098,7 @@ impl Column {
 }
 
 /// A stage's row: its star, name, country or author, length and surface; the highlighted one filled.
+#[allow(clippy::too_many_arguments)]
 fn draw_row(
     ui: &egui::Ui,
     rect: Rect,

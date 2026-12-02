@@ -809,6 +809,7 @@ fn added_pack(car: &Car) -> Option<String> {
 
 /// The inspector's scrolling part: the car turning, its name and class, and its facts in a panel, with (the page's) a
 /// link to its setups. Whether that link was clicked.
+#[allow(clippy::too_many_arguments)]
 fn facts(
     ui: &mut egui::Ui,
     content: f32,
@@ -911,6 +912,7 @@ const WIDTHS: [f32; 3] = [110.0, 92.0, 36.0];
 const COMPACT: [f32; 3] = [84.0, 78.0, 32.0];
 
 /// A car's row: its star, name, class, model and drive; the highlighted one filled.
+#[allow(clippy::too_many_arguments)]
 fn draw_row(
     ui: &egui::Ui,
     rect: Rect,
