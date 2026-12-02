@@ -286,9 +286,12 @@ fn sky(map: u32, preset: u32, btb: Option<u32>, stage: Option<&str>) -> Result<(
     Ok((sky, weather.stage()))
 }
 
-/// The stage's `.dls` table-6 spheres (none when the file is missing).
+/// The stage's `.dls` table-6 spheres (none when the file is missing). A converted stage is a path (`--btb`): its
+/// own file beside it.
 fn spheres(data: &Data, stage: &str) -> Result<Vec<Sphere>, String> {
-    let Some(path) = data.resolve(&format!("Maps/{stage}.dls")) else { return Ok(Vec::new()) };
+    let own = PathBuf::from(format!("{stage}.dls"));
+    let found = if own.is_absolute() { own.is_file().then_some(own) } else { data.resolve(&format!("Maps/{stage}.dls")) };
+    let Some(path) = found else { return Ok(Vec::new()) };
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let dls = rbr_formats::dls::parse(&bytes).map_err(|e| format!("{stage}.dls: {e}"))?;
     Ok(dls.spheres.iter().map(|s| Sphere { center: s.center, radius: s.radius }).collect())
