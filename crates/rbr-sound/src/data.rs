@@ -708,7 +708,8 @@ mod tests {
     fn the_discless_bank_fills_every_contact_voice() {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
         let bank = CarBank::without_audio_dat(&data).expect("disc-less bank");
-        let rms_db = |w: &Wave| 10.0 * ((w.samples.iter().map(|s| s * s).sum::<f32>() / w.samples.len() as f32).log10());
+        let rms_db =
+            |w: &Wave| 10.0 * ((w.samples.iter().map(|s| s * s).sum::<f32>() / w.samples.len() as f32).log10());
         for (m, pair) in bank.surfaces.iter().enumerate() {
             for (skid, wave) in pair.iter().enumerate() {
                 assert_eq!(wave.rate, 44100, "surface {m} skid {skid}");
@@ -725,10 +726,12 @@ mod tests {
         for (k, wave) in bank.grus.iter().enumerate() {
             assert!(rms_db(wave) > -60.0, "grus{k} silent");
         }
-        let bytes: usize =
-            [ROLL_GRAVEL, SKID_GRAVEL, ROLL_TARMAC, ROLL_SNOW, SKID_SNOW, RUMBLE, WETNESS].iter().map(|b| b.len()).sum::<usize>()
-                + OFFROAD.iter().map(|b| b.len()).sum::<usize>()
-                + GRUS.iter().map(|b| b.len()).sum::<usize>();
+        let bytes: usize = [ROLL_GRAVEL, SKID_GRAVEL, ROLL_TARMAC, ROLL_SNOW, SKID_SNOW, RUMBLE, WETNESS]
+            .iter()
+            .map(|b| b.len())
+            .sum::<usize>()
+            + OFFROAD.iter().map(|b| b.len()).sum::<usize>()
+            + GRUS.iter().map(|b| b.len()).sum::<usize>();
         assert!(bytes < 3 * 1048576, "contact voices {bytes} bytes over 3 MB");
     }
 
