@@ -118,7 +118,7 @@ impl Rain {
         let emitters = kinds
             .iter()
             .filter(|k| k.class != SNOW[1].class || amount > SNOW2_AMOUNT)
-            .filter_map(|&kind| {
+            .map(|&kind| {
                 let look = super::builtin::rain_look(weather.snow);
                 let pool = sim.add_pool(EmitterDef {
                     name: kind.class.to_owned(),
@@ -143,7 +143,7 @@ impl Rain {
                         wind * kind.wind + Vec3::new(x, y, -kind.fall)
                     })
                     .collect();
-                Some(Emitter { pool, kind, shown, positions, velocities, last: None })
+                Emitter { pool, kind, shown, positions, velocities, last: None }
             })
             .collect();
         Rain { emitters }

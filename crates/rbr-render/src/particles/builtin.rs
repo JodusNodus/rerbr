@@ -51,11 +51,7 @@ fn def(name: &str, max: usize, look: Look) -> EmitterDef {
 fn smoke(sprite: u32, rgb: [f32; 3], alpha: f32, small: f32, big: f32, life: f32) -> Look {
     Look {
         sprite,
-        colors: [
-            [rgb[0], rgb[1], rgb[2], alpha],
-            [rgb[0], rgb[1], rgb[2], alpha * 0.7],
-            [rgb[0], rgb[1], rgb[2], 0.0],
-        ],
+        colors: [[rgb[0], rgb[1], rgb[2], alpha], [rgb[0], rgb[1], rgb[2], alpha * 0.7], [rgb[0], rgb[1], rgb[2], 0.0]],
         color_at: 0.4,
         sizes: [[small, small], [(small + big) * 0.5, (small + big) * 0.5], [big, big]],
         size_at: 0.4,
@@ -82,7 +78,8 @@ pub fn simulation() -> Simulation {
     exhaust.wind = 0.5;
     sim.add_pool(exhaust);
     // A broken engine's oil smoke: darker and denser than the exhaust.
-    let mut broken = def("g_exhaust_broken_emitter", 120, smoke(sprites::PUFF, [0.22, 0.22, 0.25], 0.45, 0.06, 0.3, 1.0));
+    let mut broken =
+        def("g_exhaust_broken_emitter", 120, smoke(sprites::PUFF, [0.22, 0.22, 0.25], 0.45, 0.06, 0.3, 1.0));
     broken.acceleration = Vec3::new(0.0, 0.0, 0.6);
     broken.friction = 1.0;
     broken.wind = 0.5;
@@ -181,11 +178,7 @@ pub fn simulation() -> Simulation {
         chunk.lands = true;
         sim.add_pool(chunk);
     }
-    let mut dust = def(
-        "g_debris_smoke_emitter",
-        200,
-        smoke(sprites::PUFF, [0.62, 0.6, 0.57], 0.4, 0.3, 1.7, 1.6),
-    );
+    let mut dust = def("g_debris_smoke_emitter", 200, smoke(sprites::PUFF, [0.62, 0.6, 0.57], 0.4, 0.3, 1.7, 1.6));
     dust.shape = Shape::Cone { speed: 1.5, diversion: 0.6 };
     dust.force_variance = 0.3;
     dust.acceleration = Vec3::new(0.0, 0.0, 0.4);
@@ -310,7 +303,11 @@ fn skid_alpha(cell: u32, u: f32, v: f32) -> f32 {
         1 | 5 => {
             let centre = 1.0 - (u - 0.5).abs() * 2.0;
             let broken = smoothstep01((centre * (0.45 + 0.55 * lumps) - 0.35) / 0.25);
-            if cell % 8 == 1 { 0.7 * broken } else { 0.85 * smoothstep01((centre * (0.5 + 0.5 * lumps) - 0.25) / 0.25) }
+            if cell % 8 == 1 {
+                0.7 * broken
+            } else {
+                0.85 * smoothstep01((centre * (0.5 + 0.5 * lumps) - 0.25) / 0.25)
+            }
         }
         2 | 6 => 0.32 * band(0.05, 0.95) * (0.6 + 0.4 * lumps),
         _ => 0.5 * band(0.08, 0.92) * (0.8 + 0.2 * lumps) * streaks,
@@ -406,7 +403,7 @@ mod tests {
         let rgba = skid_texture();
         assert_eq!(rgba.len(), (SKID_WIDTH * SKID_HEIGHT * 4) as usize);
         for cell in 0..8 {
-            let edge = |col: usize| rgba[((10 * SKID_WIDTH as usize + cell * 32 + col) * 4 + 3) as usize];
+            let edge = |col: usize| rgba[(10 * SKID_WIDTH as usize + cell * 32 + col) * 4 + 3];
             assert_eq!(edge(0), 0, "cell {cell}'s edges are clear");
             assert_eq!(edge(31), 0, "cell {cell}'s edges are clear");
             let middle: u32 = (4..28).map(|col| edge(col) as u32).sum();
