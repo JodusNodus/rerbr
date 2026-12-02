@@ -133,8 +133,8 @@ pub struct Selection {
     pub sky: Option<Sky>,
 }
 
-/// A season row's sky words (`viewer --sky`, the launcher's weather row): with the stage's map and letter they name its
-/// `TrackSettings.ini` section (`rsf::WeatherRow`), its sun, light, clouds and fog.
+/// A season row's sky words (`viewer --sky`, the launcher's weather row): with the stage's map and letter they name the
+/// weather (`rsf::WeatherRow`) whose words give its light, clouds and fog (`Atmosphere::of_words`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sky {
     /// The map and track letter the section was named by.
@@ -256,7 +256,7 @@ pub struct Stage {
     pub collision: Option<Arc<Ground>>,
     /// The car start location, if the stage has one.
     pub start: Option<Pose>,
-    /// The light and haze (`Maps/TrackSettings.ini`), a renderer choice of section (`atmosphere`).
+    /// The light and haze of the weather row (`atmosphere`).
     pub atmosphere: Atmosphere,
     /// The driveline's points (`.trk`), in stage space; empty without one. Ours: the renderer bakes its reflection
     /// probes along it (`renderer::probes`).
@@ -659,7 +659,7 @@ pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Erro
     // stage, with no depth test, so everything drawn later covers them (`global_clouds`).
     let sky = selection.sky.and_then(|sky| sky.section(name));
     let collision = mark_wet_roads(&mut meshes, maps, name, selection, None, None);
-    let atmosphere = Atmosphere::load(name, selection.weather.as_str(), sky.as_deref());
+    let atmosphere = Atmosphere::load(name, selection.weather.as_str(), sky.as_deref()).with_retail_sun(name, maps);
     meshes.splice(0..0, global_clouds(maps, selection.weather, atmosphere.cloud_name.as_deref(), &mut report)?);
     meshes.sort_by_key(|mesh| mesh.layer);
 
@@ -772,7 +772,7 @@ fn driveline(maps: &Path, name: &str) -> Vec<Vec3> {
     records.unwrap_or_default().iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].z, r.vectors[0].y)).collect()
 }
 
-/// The global cloud faces for `weather` and the section's `CloudName`, camera-anchored (drawn at infinity). Each
+/// The global cloud faces for `weather` and the cover's face (`cloud_name`), camera-anchored (drawn at infinity). Each
 /// face is one item of a `Clouds.lbs` chunk ([`cloud_shows`]). They are in the sky layer: the capture draws the
 /// clouds after the sky dome and before the stage, without depth test or write, so the stage covers them.
 ///
@@ -824,9 +824,9 @@ fn face_stem(name: &[u8]) -> String {
     stage_textures::stem(&name).to_ascii_uppercase()
 }
 
-/// Whether the cloud face `stem` is drawn: the one the stage's `TrackSettings.ini` section names (`CloudName`,
-/// for example `Us_precipitation02_pc` for the face `US_PRECIPITATION02_PC`; the names match, the game's lookup is
-/// not traced), else, with no section, a guess from the face names for `weather`.
+/// Whether the cloud face `stem` is drawn: the one the weather's cover word shows (`Atmosphere::cloud_name`, for
+/// example `Us_precipitation02_pc` for the face `US_PRECIPITATION02_PC`), else, with no weather row, a guess from the
+/// face names for `weather`.
 fn cloud_shows(stem: &str, weather: Weather, cloud_name: Option<&str>) -> bool {
     if let Some(name) = cloud_name {
         return stem.eq_ignore_ascii_case(name);

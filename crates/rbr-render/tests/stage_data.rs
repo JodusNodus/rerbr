@@ -69,7 +69,11 @@ fn track_10_o_loads_with_every_texture_and_index() {
 
     assert_eq!(stage.meshes.len(), 514, "meshes");
     assert_eq!(stage.draw_count(), 1022, "draws");
-    assert_eq!(stage.triangle_count(), 321_300, "triangles in draws (with the US_PARTLY_CLOUDED02 face)");
+    assert_eq!(
+        stage.triangle_count(),
+        321_352,
+        "triangles in draws (with the US_OVERCAST02 face, `nosnow_lightcloud`)"
+    );
     assert!(stage.start.is_some(), "car start location");
     assert_eq!(stage.report.missing_textures, Vec::<String>::new());
     assert_eq!(stage.report.bad_triangles, 0);

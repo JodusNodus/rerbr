@@ -314,7 +314,7 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
 | System | Faithful | Ours |
 | --- | --- | --- |
 | Stage | slots, render states, LOD lists, visibility cells, lanes, props, light maps | LOD 600 m, texture fallback, water surface |
-| Sky | `TrackSettings.ini` values, linear fog, cloud face | section pick, sky, haze caps, tone curve |
+| Sky | linear fog, cloud face | the weather's values from its row's words (6e), sky, haze caps, tone curve |
 | Car | parts, switch states, classes, draw lists | lighting, reflection cubes, sun and contact shadows |
 | Car shadow decal | `RenderShadows` 0x605670 | body pose as its frame |
 | Lights | switching, part predicates | headlight key, night light, no flares |
@@ -402,8 +402,19 @@ BTB author domes are install-identical disc-less (audit 2026-12-02: Bareyo's `sk
 blob grid renders the same with the install; sky-region RMSE 0.26, 0 px > 8 — the blobs are the author's
 dome, not a missing-texture gap).
 
-`atmosphere.rs` picks one `Maps/TrackSettings.ini` section by stage and weather preset (`viewer --sky` overrides;
-every retail row of an installed stage but `69S`'s clear ones names one). `viewer --fog off|light|heavy` puts our
+`atmosphere.rs` takes the weather row's words (`viewer --sky`, the launcher's and the championship's row; without one
+the stage's season row by the weather word, `row_name`) and gives them our values (`Atmosphere::of_words`, phase 6e,
+2026-12-02): per preset the linear fog, `UseFog`, cloud haze and backdrop range, per cloud word the car's shadow and the
+cloud face, the medians of the 387 retail sections (nearly uniform per word; ambient and diffuse 0.5 in 380). No
+`TrackSettings.ini` is read (the embedded table is gone); the sun is the bake fit's moved by the clock; below r 0.35 the
+author's stated sun (`Atmosphere::stated_sun`): a BTB scene's, an RSF section's `SunDir`, or a retail stage's
+`SunDir` read from the install's `Maps/TrackSettings.ini` (`with_retail_sun`; the RBR source's content, its only key
+read, no embedded table). On the weak fit alone retail 21O (an overcast bake, r 0.31) put the sun behind the start's
+left tree line, the road in shade. Retail's per-stage quirks go (a stage's own `UseFog` under a clear row: 5 of 41
+`crisp_clear`, 14 of 38 `hazy_partcloud`, 7 of 39 `norain_lightcloud` retail rows). An RSF stage's own section is
+its content (as a BTB dome; decided 2026-12-02): its fog (`UseFog`, range, colour, backdrop range) and `Comment` time
+over the words (`Atmosphere::with_author`, `rsf::settings_section`), and its `SunDir` where the fit is weak; its
+light and cloud face are not read. `viewer --fog off|light|heavy` puts our
 height fog over any section; `--clouds` and `--precipitation` put any sky over any row. Haze is the linear fog's
 range, at least 600 m without `UseFog` (retail 69's light fog, stages 71 and 45's rows at 25..215 m hid the stage in a
 white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled clouds and tone curve are ours.
@@ -587,8 +598,8 @@ probably fit the wrong hour.
   ambient occlusion, or the computed one with `Enhance::lighting` (the bake then gives only the hue, so the crowds'
   saturated clothes are not lifted past their texture). No stage paints shadows into its track textures (every
   installed variant, 2026-10-23).
-- The stage's own sun is the fitted bake sun where the fit holds (r from 0.35, `relight::own_sun`): 40 variants'
-  `SunDir` lie over 20 degrees off it; weak fits keep `SunDir`.
+- The stage's own sun is the fitted bake sun (`relight::own_sun`): 40 variants' old `SunDir` lay over 20 degrees off
+  it; below r 0.35 the author's stated sun wins (BTB scene, RSF or retail `SunDir`; 6e).
 - The eye's white balance (`day_light` in `skylight.wgsl`, with `lighting`): CIECAM02's degree of adaptation `D`
   toward the open ground's light, less toward a warm one (user's call, 2026-11-01): `D` falls to 0.4 of itself as that
   light's red over blue grows to 1.35 times noon's. At full `D` a low sun's warmth was balanced away (Torre Vecchia

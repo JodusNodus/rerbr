@@ -39,7 +39,7 @@ pub fn clock_args(start: Option<u32>) -> Vec<String> {
     start.map_or_else(Vec::new, |minutes| vec!["--clock".into(), clock_text(minutes)])
 }
 
-/// The Environment's extra arguments: the viewer's `--sky` (the row's exact `TrackSettings.ini` section) and
+/// The Environment's extra arguments: the viewer's `--sky` (the row's words) and
 /// `--fog`, `--clouds` and `--precipitation` (ours, still editable with a ghost), and `rbr-standalone`'s `--wetness` (the override; a ghost keeps its
 /// own wetness). The viewer's `--weather` word and the auto tyre already follow the override through the weather.
 ///
