@@ -184,9 +184,10 @@ The A list (tolerated, skipped with a log line, no error):
   retail voices silent, FMOD and embedded sounds still play`); the bank keeps our embedded sounds (splashes,
   wet road, grass, brush, branches, thuds, scrape, tarmac skid, glass) with default gains/distances and an empty
   engine, the co-driver empty; the FMOD bank plays the engine. `SchoolBank` is untouched (disc-less has no school).
-- The car shadow texture (`Textures/car_dpshad2.tga`, `playback/mod.rs`): still read with the install, silently no
-  decal without it; no replacement of ours yet (open: a procedural soft rectangle, judged by eye). RBRHUD dials are
-  the car pack's content, not retail.
+- The car shadow texture (`Textures/car_dpshad2.tga`, `Playback::load_shadow`) and the cloud faces
+  (`Maps/Clouds_textures.rbz`): read only by the retail look (the decal without `Enhance::contact`, the faces without
+  `Enhance::lighting`, whose volumetric clouds hide them), the development reference; our look reads neither
+  (2026-12-03, traced, shots pixel-identical). RBRHUD dials are the car pack's content, not retail.
 
 The B list (embedded-only complete since 3b unless noted; one Rust test per file, gated on
 `RBR_DATA`, checks the embedded bytes against the retail file with the code's own parser):
@@ -218,8 +219,7 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
 - `Strings/bstrings.eng` (**table**; install-first whole): `rbr_formats::strings::english` reads the retail
   archive, else the embedded copy; the menus and panels read it through `Option`, unchanged.
 
-Still missing for a full disc-less drive: the car shadow decal (above) and the retail cloud faces
-(`Maps/Clouds_textures.rbz`). `rbr-sound --btb/--surface --stage` renders a converted stage (its siren spheres from its
+Still missing for a full disc-less drive: nothing in our look beyond the A list. `rbr-sound --btb/--surface --stage` renders a converted stage (its siren spheres from its
 own `.dls`); the flip-script skip logs one line per boot. The launcher's Add flow no longer reads the install's
 `TrackSettings.ini`: a classic stage without weathers gets the rows of its surface kind (`write::BORROWED`, names
 only; the sky comes from the words, `Atmosphere::of_words`).
