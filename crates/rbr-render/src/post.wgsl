@@ -568,6 +568,10 @@ fn volume_march(uv: vec2<f32>) -> vec4<f32> {
     if (depth <= 0.0) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
+    // The cabin holds no air: its liner and glass frames march nothing (the analytic fog skips them too).
+    if (meter.cabin_depth > 0.0 && depth > meter.cabin_depth) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
     let dist = min(volume_depth(uv, depth), VOLUME_FAR);
     var scatter = vec3<f32>(0.0);
     var transmittance = 1.0;

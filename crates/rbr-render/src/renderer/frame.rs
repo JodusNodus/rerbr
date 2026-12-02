@@ -860,9 +860,11 @@ impl Renderer {
         // hold the up-irradiance; the haze scatters the horizon's light, so back to the horizon by `HORIZON`,
         // times the fog's `MIST_SKY` share, as the analytic fog's.
         let level = self.game_light().1;
-        let mist_sky = crate::light_shafts::MIST_SKY[usize::from(crate::height_fog::is_volume(&self.atmosphere))];
+        let fog_volume = crate::height_fog::is_volume(&self.atmosphere);
+        let mist_sky = crate::light_shafts::MIST_SKY[usize::from(fog_volume)];
+        let horizon = if fog_volume { crate::volumetrics::HORIZON_FOG } else { crate::volumetrics::HORIZON };
         let ambient = match self.day_light() {
-            Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * crate::volumetrics::HORIZON * mist_sky,
+            Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * horizon * mist_sky,
             None if self.atmosphere.night => crate::atmosphere::NIGHT_ZENITH * self.atmosphere.night_level(),
             None => self.atmosphere.zenith() * self.game_light().1,
         };

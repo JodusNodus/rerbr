@@ -192,8 +192,12 @@ fn lamp_seen(world: vec3<f32>) -> f32 {
 // The rear lamps' light in the air (`lamps_at` in `effects.wgsl`): unshadowed, as if from a metre away at the
 // least, at a share of their light, so that the dust right behind the car does not take the tail lamps as a blot.
 const AIR_NEAR: f32 = 1.0;
-const AIR_REAR: f32 = 0.3;
+// How far the headlights' beams light the air, metres (their pools and shafts stay near them, out of the sky).
+const BEAM_REACH: f32 = 40.0;
+const AIR_REAR: f32 = 0.1;
 const AIR_REAR_KNEE: f32 = 0.003;
+// How far the tail lamps' halo reaches, metres (their unshadowed red stays near them, out of the sky).
+const REAR_REACH: f32 = 12.0;
 // The share of a stage lamp's track-light that lights the air (floodlights, not beams): bright in their pools,
 // thin over the far columns (unshared, the whole night city hazed).
 const STREET_GLOW_SHARE: f32 = 0.002;
@@ -211,10 +215,12 @@ fn lamp_light(world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
         }
         if (lamp.forward.w != 0.0) {
             let travel = normalize(world - lamp.position.xyz);
-            sum += lamp_toward(lamp, world) * lamp_seen(world) * phase(dot(ray, travel), LAMP_G);
+            let reach = 1.0 - smoothstep(BEAM_REACH * 0.5, BEAM_REACH, distance(world, lamp.position.xyz));
+            sum += lamp_toward(lamp, world) * lamp_seen(world) * phase(dot(ray, travel), LAMP_G) * reach;
         } else {
             let d2 = dot(lamp.position.xyz - world, lamp.position.xyz - world);
-            rear += lamp_toward(lamp, world) * (d2 + 0.25) / (d2 + AIR_NEAR) * AIR_REAR;
+            let near = 1.0 - smoothstep(REAR_REACH * REAR_REACH * 0.25, REAR_REACH * REAR_REACH, d2);
+            rear += lamp_toward(lamp, world) * (d2 + 0.25) / (d2 + AIR_NEAR) * AIR_REAR * near;
         }
     }
     // The stage's lamps (the nearest `AIR_STREET`, `street_lamp` in `lamps.wgsl`).

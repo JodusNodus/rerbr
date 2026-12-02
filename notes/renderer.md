@@ -480,8 +480,12 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   0.056 (light haze and lamp pools, no whiteout or beige), heavy fog 0.13-0.33 (god-rays and the dust trail, which
   the analytic has neither; heavy snow fogs stay darker than they should). Cost on this box: the light 0.08 ms
   at 1080p, 0.12 ms at 1440p, the march inside post +0.11/+0.20 ms, the shafts (0.01 ms) off; off byte-identical
-  (47 shots RMSE 0 vs main). Open: the horizon's ambient from the sky's tables per froxel, the shaded air's
-  dimming of the frame (the shafts subtract it, the march only adds), the launcher's Graphics switch.
+  (47 shots RMSE 0 vs main). The cabin marches nothing (no air inside; the analytic fog skips it too), the
+  headlights' beams and the tail lamps' halo reach 40 m and 12 m (far lamp columns stay dark), fog volumes take
+  a brighter horizon (`HORIZON_FOG`). On-vs-off at HEAD: clear 0.002-0.049, night 0.029-0.033, fog 0.12 (denser
+  than the analytic, with its rays and trail), snow-whiteout 0.053-0.063 (still darker than it should be). Open:
+  the horizon's ambient from the sky's tables per froxel, the shaded air's dimming of the frame (the shafts
+  subtract it, the march only adds), the launcher's Graphics switch.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's
   own occlusion is unchanged; load +0.0 to 0.1 s (Semetin 0.2 to 0.3 s).
