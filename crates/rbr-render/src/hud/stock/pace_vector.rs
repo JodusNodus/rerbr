@@ -1,15 +1,14 @@
-//! Our own pace-note symbols for a disc-less setup: when the menu bank's sprite for a symbol is missing
-//! ([`super::pace`]), we draw the symbol ourselves with the egui [`Painter`] instead of falling back to words.
-//! This is our own design (drawn in code, no assets): a corner is an arrow whose bend tightens with the grade and
-//! whose grade digit sits under it, the rest are simple glyphs (waves for the ford, a triangle for caution, ...).
-//! Kinds without an obvious glyph (a custom co-driver's text calls) keep the words.
+//! Our pace-note symbols, drawn with the egui [`Painter`] (the game's sprites only for the development A/B,
+//! [`super::pace`]). Our own design, drawn in code, no assets: a corner is a long arrow whose bend tightens with the
+//! grade, its number in a small badge at the foot; the other calls use simple, distinct road and warning glyphs. Kinds without
+//! an obvious glyph (a custom co-driver's text calls) keep the words.
 //!
 //! The icons keep the sprite path's rules: they fill the same box, are drawn in the symbol's colour at its alpha,
 //! and are mirrored for the left corners. Every shape is drawn twice, first wider in a dark translucent outline so
 //! the icon reads over a bright sky, then in the symbol's colour; all outlines go down before any colour, so
 //! no dark line ends up inside the colour.
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 use crate::hud::pace::{Kind, Symbol};
 
@@ -21,17 +20,21 @@ pub fn draws(kind: Kind) -> bool {
 /// Draws `symbol`'s vector icon in `rect` (square) at `alpha`: the caller has already looked for the menu bank's
 /// sprite ([`super::pace::paint`]).
 pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32) {
-    let Some(kind) = Some(symbol.kind).filter(|k| draws(*k)) else { return };
+    if !draws(symbol.kind) {
+        return;
+    }
+    let kind = symbol.kind;
     let mut pen = Pen {
         painter,
         center: rect.center(),
         half: rect.width() / 2.0,
         dir: if symbol.left { -1.0 } else { 1.0 },
         ink: pace_tint(symbol.colour, alpha),
-        shadow: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 150.0) as u8),
-        width: rect.width() * 0.085,
+        shadow: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 160.0) as u8),
+        knock: Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 235.0) as u8),
+        width: rect.width() * 0.10,
         lines: Vec::new(),
-        tris: Vec::new(),
+        fills: Vec::new(),
         texts: Vec::new(),
     };
     match kind {
@@ -54,9 +57,9 @@ fn pace_tint(rgb: [f32; 3], alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(c(rgb[0]), c(rgb[1]), c(rgb[2]), c(alpha))
 }
 
-/// The arrowhead's length (base to tip) and half-width, in box halves.
-const HEAD_LEN: f32 = 0.15;
-const HEAD_HALF: f32 = 0.088;
+/// The arrowhead's length (base to tip) and half-width, in box halves: one head for every arrow.
+const HEAD_LEN: f32 = 0.20;
+const HEAD_HALF: f32 = 0.12;
 
 /// The icon's pen: normalized coordinates (x right, y down, ±0.5 the box's edges), mirrored for the left corners.
 /// The icon methods only collect geometry; [`Pen::finish`] paints every outline first, then every colour.
@@ -67,9 +70,11 @@ struct Pen<'a> {
     dir: f32,
     ink: Color32,
     shadow: Color32,
+    /// Colour of a digit knocked out of its badge.
+    knock: Color32,
     width: f32,
     lines: Vec<Vec<Pos2>>,
-    tris: Vec<[Pos2; 3]>,
+    fills: Vec<Vec<Pos2>>,
     texts: Vec<(Pos2, FontId, String)>,
 }
 
@@ -93,7 +98,7 @@ impl Pen<'_> {
         let dir = [angle.cos(), angle.sin()];
         let base = [tip[0] - HEAD_LEN * dir[0], tip[1] - HEAD_LEN * dir[1]];
         let perp = [-dir[1], dir[0]];
-        self.tris.push([
+        self.fills.push(vec![
             self.pt(tip[0], tip[1]),
             self.pt(base[0] + HEAD_HALF * perp[0], base[1] + HEAD_HALF * perp[1]),
             self.pt(base[0] - HEAD_HALF * perp[0], base[1] - HEAD_HALF * perp[1]),
@@ -101,123 +106,214 @@ impl Pen<'_> {
         base
     }
 
-    /// Centred text with a symmetric dark outline (eight small offsets, so no ghost to one side).
-    fn label(&mut self, at: [f32; 2], size: f32, text: &str) {
-        let font = FontId::proportional(size * self.half * 2.0);
+    /// An arrow along an already sampled path: the head follows the path's end tangent and the shaft stops at its
+    /// base, with every sample inside the head dropped so a kink cannot show.
+    fn arrow(&mut self, mut points: Vec<[f32; 2]>) {
+        let tip = points[points.len() - 1];
+        let back = points[points.len() - 2];
+        let angle = (tip[1] - back[1]).atan2(tip[0] - back[0]);
+        while points.len() > 2 && dist(points[points.len() - 1], tip) < HEAD_LEN {
+            points.pop();
+        }
+        let base = self.head(tip, angle);
+        points.push(base);
+        self.stroke(&points);
+    }
+
+    /// A small round dot of the given normalized radius.
+    fn dot(&mut self, at: [f32; 2], radius: f32) {
+        let ring = (0..20)
+            .map(|k| {
+                let a = k as f32 * std::f32::consts::PI / 10.0;
+                self.pt(at[0] + radius * a.cos(), at[1] + radius * a.sin())
+            })
+            .collect();
+        self.fills.push(ring);
+    }
+
+    /// A round badge with `text` knocked out of it, centred at `at`.
+    fn badge(&mut self, at: [f32; 2], radius: f32, text: &str) {
+        self.dot(at, radius);
+        let font = FontId::proportional(radius * 1.55 * self.half * 2.0);
         self.texts.push((self.pt(at[0], at[1]), font, text.to_owned()));
     }
 
-    /// Paints the icon: every outline (lines, triangles, text rims) first, then every colour.
+    /// Strokes a polyline; one that ends where it starts is a closed outline, so its corner has a proper join.
+    fn trace(&self, line: &[Pos2], stroke: Stroke) {
+        if line.len() > 3 && line[0] == line[line.len() - 1] {
+            self.painter.add(Shape::closed_line(line[..line.len() - 1].to_vec(), stroke));
+        } else {
+            self.painter.line(line.to_vec(), stroke);
+        }
+    }
+
+    /// Paints the icon: every outline (lines and filled shapes) first, then every colour, then the badge digits.
     fn finish(&self) {
-        let outline = self.half * 2.0 * 0.045;
+        let outline = self.half * 2.0 * 0.035;
         for line in &self.lines {
-            self.painter.line(line.clone(), Stroke::new(self.width + outline, self.shadow));
+            self.trace(line, Stroke::new(self.width + outline, self.shadow));
         }
-        for tri in &self.tris {
-            self.painter.add(Shape::convex_polygon(tri.to_vec(), self.shadow, Stroke::new(outline, self.shadow)));
+        for fill in &self.fills {
+            self.painter.add(Shape::convex_polygon(fill.clone(), self.shadow, Stroke::new(outline, self.shadow)));
         }
         for line in &self.lines {
-            self.painter.line(line.clone(), Stroke::new(self.width, self.ink));
+            self.trace(line, Stroke::new(self.width, self.ink));
         }
-        for tri in &self.tris {
-            self.painter.add(Shape::convex_polygon(tri.to_vec(), self.ink, Stroke::NONE));
+        for fill in &self.fills {
+            self.painter.add(Shape::convex_polygon(fill.clone(), self.ink, Stroke::NONE));
         }
         for (pos, font, text) in &self.texts {
-            let r = font.size * 0.09;
-            for k in 0..8 {
-                let a = k as f32 * std::f32::consts::FRAC_PI_4;
-                let off = egui::Vec2::new(a.cos() * r, a.sin() * r);
-                self.painter.text(*pos + off, Align2::CENTER_CENTER, text, font.clone(), self.shadow);
+            // The default face has no bold: a second, slightly offset draw keeps the small digit legible.
+            for dx in [0.0, font.size * 0.04] {
+                self.painter.text(*pos + Vec2::new(dx, 0.0), Align2::CENTER_CENTER, text, font.clone(), self.knock);
             }
-            self.painter.text(*pos, Align2::CENTER_CENTER, text, font.clone(), self.ink);
         }
     }
 
-    /// A corner of `grade` 1 (easy) to 6 (hairpin): an arrow from the bottom whose bend tightens with the grade,
-    /// with the number the co-driver calls under it (the built-in pack's 1-6 ladder, 6 fastest: easy 6 to 90 2,
-    /// the hairpin `H`).
+    /// A corner of `grade` 1 (easy) to 6 (hairpin): a long arrow filling the box height, a straight run in, then
+    /// a circular bend whose turn and tightness carry the grade, then the head. A small badge at the arrow's foot
+    /// holds the number the co-driver calls (the built-in pack's 1-6 ladder, 6 fastest: easy 6 to 90 2, then H).
     fn corner(&mut self, grade: u8) {
-        // How far the arrow turns from straight up, radians: a slight kink for 1, a hook back down for 6.
-        let turn: f32 = [0.0, 0.44, 0.79, 1.22, 1.75, 2.27, 2.79][grade as usize];
-        let dir = [turn.sin(), -turn.cos()];
-        // The tight grades hook back beside the shaft, so the tip clears it.
-        let lateral: f32 = [0.0, 0.0, 0.0, 0.0, 0.03, 0.06, 0.10][grade as usize];
-        let bend = [lateral, -0.10];
-        let tip = [bend[0] + 0.27 * dir[0], bend[1] + 0.27 * dir[1]];
-        let base = self.head(tip, dir[1].atan2(dir[0]));
-        let knee = [bend[0] - 0.24 * dir[0], bend[1] - 0.24 * dir[1]];
-        self.stroke(&cubic([0.0, 0.18], [0.0, -0.02], knee, base, 20));
-        let called = if grade >= 6 { "H".to_owned() } else { (7 - grade).to_string() };
-        self.label([0.0, 0.36], 0.26, &called);
-    }
-
-    /// Winding road: an S-curve with an arrowhead.
-    fn twisty(&mut self) {
-        let end = [-0.16, -0.34];
-        let base = self.head(end, (-0.24f32).atan2(0.18));
-        self.stroke(&cubic([0.16, 0.34], [0.34, 0.10], [-0.34, -0.10], base, 24));
-    }
-
-    /// The road's sides closing in.
-    fn narrow(&mut self) {
-        self.seg([-0.30, 0.36], [-0.10, -0.34]);
-        self.seg([0.30, 0.36], [0.10, -0.34]);
-    }
-
-    /// Over a crest (bump and jump share the sprite): a hump traversed left to right, with an arrowhead.
-    fn crest(&mut self) {
-        let end = [0.36, 0.12];
-        let base = self.head(end, 0.32f32.atan2(0.16));
-        self.stroke(&cubic([-0.36, 0.12], [-0.20, -0.20], [0.20, -0.20], base, 20));
-    }
-
-    /// The ford's waves: three ripples.
-    fn water(&mut self) {
-        for y in [-0.18, -0.02, 0.14] {
-            let mut wave = Vec::with_capacity(25);
-            for i in 0..=24 {
-                let x = -0.32 + 0.64 * i as f32 / 24.0;
-                wave.push([x, y + 0.04 * ((x + 0.32) / 0.64 * 4.0 * std::f32::consts::PI).sin()]);
+        let i = (grade - 1) as usize;
+        let turn = [10.0f32, 28.0, 48.0, 70.0, 95.0, 180.0][i].to_radians();
+        let radius = [1.2f32, 0.62, 0.36, 0.25, 0.16, 0.16][i];
+        let exit = if grade == 6 { 0.08 } else { 0.0 };
+        // Local frame: the foot at the origin heading up, bending right, with the stem still of length 0.
+        let bend = |stem: f32| -> Vec<[f32; 2]> {
+            let mut pts = vec![[0.0f32, 0.0], [0.0, -stem]];
+            for k in 1..=32 {
+                let a = turn * k as f32 / 32.0;
+                pts.push([radius * (1.0 - a.cos()), -stem - radius * a.sin()]);
             }
+            pts
+        };
+        let dir = [turn.sin(), -turn.cos()];
+        let perp = [-dir[1], dir[0]];
+        let corners = |pts: &mut Vec<[f32; 2]>| {
+            let end = pts[pts.len() - 1];
+            let at = [end[0] + exit * dir[0], end[1] + exit * dir[1]];
+            pts.push(at);
+            pts.extend([
+                [at[0] + HEAD_LEN * dir[0], at[1] + HEAD_LEN * dir[1]],
+                [at[0] + HEAD_HALF * perp[0], at[1] + HEAD_HALF * perp[1]],
+                [at[0] - HEAD_HALF * perp[0], at[1] - HEAD_HALF * perp[1]],
+            ]);
+        };
+        let mut probe = bend(0.0);
+        corners(&mut probe);
+        let top = probe.iter().fold(f32::MAX, |m, p| m.min(p[1]));
+        // The stem takes up what the bend leaves of the box height.
+        let stem = (0.88 + top - HEAD_HALF * 0.0).max(0.04);
+        let mut pts = bend(stem);
+        corners(&mut pts);
+        // The head's tip and the shaft's end are the last four samples' first two: split them back out.
+        let n = pts.len();
+        let tip = pts[n - 3];
+        let at = pts[n - 4];
+        let mut shaft = pts[..n - 4].to_vec();
+        shaft.push(at);
+        let head_corners = [pts[n - 2], pts[n - 1]];
+        // Badge: beside the foot, on the inside of the bend.
+        let rb: f32 = 0.125;
+        let badge = [0.05 + 0.08 + rb, 0.0 - rb];
+        let (mut x0, mut x1) = (badge[0] - rb, badge[0] + rb);
+        for p in shaft.iter().chain(&[tip]).chain(&head_corners) {
+            x0 = x0.min(p[0]);
+            x1 = x1.max(p[0]);
+        }
+        let (cx, y0) = ((x0 + x1) / 2.0, 0.44);
+        let map = |p: [f32; 2]| [p[0] - cx, y0 + p[1]];
+        let mut line: Vec<[f32; 2]> = shaft.iter().map(|&p| map(p)).collect();
+        let end = line.pop().unwrap();
+        let tip = map(tip);
+        self.head(tip, dir[1].atan2(dir[0]));
+        line.push(end);
+        self.stroke(&line);
+        let called = if grade >= 6 { "H".to_owned() } else { (7 - grade).to_string() };
+        self.badge(map(badge), rb, &called);
+    }
+
+    /// Winding road: a smooth S of two soft bends, ending straight under its head.
+    fn twisty(&mut self) {
+        let points = (0..=48)
+            .map(|i| {
+                let t = i as f32 / 48.0;
+                let u = (t / 0.72).min(1.0);
+                let pi = std::f32::consts::PI;
+                [0.27 * (2.0 * pi * u).sin() * (pi * u).sin(), 0.44 - 0.88 * t]
+            })
+            .collect();
+        self.arrow(points);
+    }
+
+    /// The road's sides closing in, with the direction of travel between them.
+    fn narrow(&mut self) {
+        self.seg([-0.38, 0.40], [-0.22, -0.40]);
+        self.seg([0.38, 0.40], [0.22, -0.40]);
+        let base = self.head([0.0, -0.40], -std::f32::consts::FRAC_PI_2);
+        self.seg([0.0, 0.30], base);
+    }
+
+    /// Over a crest (bump and jump share the symbol): the road's profile climbing to a hump and falling away,
+    /// the road beyond the crest shown as dashes that shrink out of sight.
+    fn crest(&mut self) {
+        let mut hump = cubic([-0.44, 0.26], [-0.26, 0.26], [-0.22, -0.22], [0.0, -0.22], 16);
+        hump.extend(cubic([0.0, -0.22], [0.16, -0.22], [0.14, -0.02], [0.24, 0.10], 16));
+        self.stroke(&hump);
+        self.seg([0.30, 0.17], [0.36, 0.24]);
+        self.dot([0.43, 0.32], 0.045);
+    }
+
+    /// The ford's waves: three broad ripples.
+    fn water(&mut self) {
+        for y in [-0.24, 0.0, 0.24] {
+            let wave = (0..=24)
+                .map(|i| {
+                    let x = -0.38 + 0.76 * i as f32 / 24.0;
+                    [x, y + 0.07 * ((x + 0.38) / 0.76 * 2.0 * std::f32::consts::PI).sin()]
+                })
+                .collect::<Vec<_>>();
             self.stroke(&wave);
         }
     }
 
-    /// A warning triangle with an exclamation mark.
+    /// A warning triangle with a bold exclamation mark (a stroke and a dot).
     fn caution(&mut self) {
-        self.tris.push([self.pt(0.0, -0.32), self.pt(-0.30, 0.24), self.pt(0.30, 0.24)]);
-        self.stroke(&[[0.0, -0.32], [-0.30, 0.24], [0.30, 0.24], [0.0, -0.32]]);
-        self.label([0.0, 0.04], 0.34, "!");
+        self.stroke(&[[0.0, -0.40], [-0.41, 0.31], [0.41, 0.31], [0.0, -0.40]]);
+        self.seg([0.0, -0.10], [0.0, 0.06]);
+        self.dot([0.0, 0.19], 0.055);
     }
 
-    /// Flat out: a straight arrow with speed ticks.
+    /// Flat out: two chevrons pointing forward.
     fn flat(&mut self) {
-        let base = self.head([0.0, -0.26], -std::f32::consts::FRAC_PI_2);
-        self.seg([0.0, 0.30], base);
-        for y in [0.02, 0.16] {
-            self.seg([-0.28, y], [-0.15, y]);
-            self.seg([0.28, y], [0.15, y]);
+        for y in [-0.15, 0.17] {
+            self.stroke(&[[-0.34, y + 0.14], [0.0, y - 0.14], [0.34, y + 0.14]]);
         }
     }
 
-    /// A bridge seen from the side: deck and rails over an arch on two posts.
+    /// A bridge seen from the side: a solid deck over one round arch.
     fn bridge(&mut self) {
-        self.seg([-0.34, -0.08], [0.34, -0.08]);
-        for x in [-0.20, 0.0, 0.20] {
-            self.seg([x, -0.08], [x, -0.20]);
-        }
-        self.seg([-0.28, -0.08], [-0.28, 0.30]);
-        self.seg([0.28, -0.08], [0.28, 0.30]);
-        self.stroke(&quadratic([-0.28, -0.08], [0.0, 0.26], [0.28, -0.08], 16));
+        self.fills.push(vec![self.pt(-0.43, -0.28), self.pt(0.43, -0.28), self.pt(0.43, -0.12), self.pt(-0.43, -0.12)]);
+        let mut arch = vec![[-0.29, 0.34]];
+        arch.extend((0..=20).map(|i| {
+            let a = std::f32::consts::PI * i as f32 / 20.0;
+            [-0.29 * a.cos(), 0.30 - 0.29 * a.sin() * 1.0]
+        }));
+        arch.push([0.29, 0.34]);
+        self.stroke(&arch);
     }
 
-    /// A straight road: two edges with a dashed centre line (the flat's arrow says speed).
+    /// A straight road ahead: a long dashed arrow (flat out has its chevrons, a called grade 6 its bend).
     fn straight(&mut self) {
-        self.seg([-0.12, -0.32], [-0.12, 0.32]);
-        self.seg([0.12, -0.32], [0.12, 0.32]);
-        self.seg([0.0, -0.22], [0.0, -0.08]);
-        self.seg([0.0, 0.0], [0.0, 0.14]);
+        let base = self.head([0.0, -0.44], -std::f32::consts::FRAC_PI_2);
+        self.seg([0.0, base[1]], [0.0, -0.08]);
+        self.seg([0.0, 0.02], [0.0, 0.18]);
+        self.seg([0.0, 0.28], [0.0, 0.44]);
     }
+}
+
+fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
 /// `n` samples of the cubic Bézier curve through the normalized points.
@@ -230,17 +326,6 @@ fn cubic(p0: [f32; 2], p1: [f32; 2], p2: [f32; 2], p3: [f32; 2], n: usize) -> Ve
                 u * u * u * p0[0] + 3.0 * u * u * t * p1[0] + 3.0 * u * t * t * p2[0] + t * t * t * p3[0],
                 u * u * u * p0[1] + 3.0 * u * u * t * p1[1] + 3.0 * u * t * t * p2[1] + t * t * t * p3[1],
             ]
-        })
-        .collect()
-}
-
-/// `n` samples of the quadratic Bézier curve through the normalized points.
-fn quadratic(p0: [f32; 2], p1: [f32; 2], p2: [f32; 2], n: usize) -> Vec<[f32; 2]> {
-    (0..=n)
-        .map(|i| {
-            let t = i as f32 / n as f32;
-            let u = 1.0 - t;
-            [u * u * p0[0] + 2.0 * u * t * p1[0] + t * t * p2[0], u * u * p0[1] + 2.0 * u * t * p1[1] + t * t * p2[1]]
         })
         .collect()
 }

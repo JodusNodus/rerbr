@@ -3,36 +3,50 @@
 //! egui [`paint`] the HUD uses, tessellated and rasterized here on the CPU.
 //!
 //! Run: `cargo run -p rbr-render --example pace_sheet` (writes `/tmp/discless-pace-icons/sheet.png`).
+//! `--sprites` uses the install's sprites (`RBR_DATA`), `--scale N` renders N pixels per point (1 is HUD size),
+//! and `--out FILE` chooses the PNG.
 
 use std::collections::HashMap;
 
 use egui::{Align2, ClippedPrimitive, Color32, ColorImage, FontId, Pos2, Rect, TextureId, Vec2};
+use rbr_formats::data::Data;
 use rbr_render::hud::pace::{self, Kind, Symbol};
 use rbr_render::hud::stock::pace::{paint, Sprites, SIZE};
 
 /// Points per cell and the render scale.
-const CELL: Vec2 = Vec2::new(190.0, 172.0);
-const PPP: f32 = 2.0;
+const CELL: Vec2 = Vec2::new(120.0, 112.0);
 
 fn main() {
+    let mut scale = 2.0;
+    let mut sprites = Sprites::default();
+    let mut out = "/tmp/discless-pace-icons/sheet.png".to_owned();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--sprites" => {
+                let data = Data::from_env().expect("--sprites needs RBR_DATA");
+                sprites = Sprites::load(&data);
+            }
+            "--scale" => scale = args.next().expect("--scale needs a number").parse().expect("scale"),
+            "--out" => out = args.next().expect("--out needs a file"),
+            _ => panic!("unknown argument {arg}: use --sprites, --scale N or --out FILE"),
+        }
+    }
     let rows = sheet_rows();
     let cols = rows.iter().map(|r| r.cells.len()).max().unwrap_or(1);
     let size = Vec2::new(cols as f32 * CELL.x, rows.len() as f32 * CELL.y);
     let ctx = egui::Context::default();
     let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
-    // No bank sprites: every non-text kind takes the vector path, `Text` the words.
-    let sprites = Sprites::default();
     let full = ctx.run_pass(raw, |ctx| {
+        sprites.upload(ctx);
         let painter = ctx.layer_painter(egui::LayerId::background());
         for (row, r) in rows.iter().enumerate() {
             for (col, cell) in r.cells.iter().enumerate() {
                 let origin = Vec2::new(col as f32 * CELL.x, row as f32 * CELL.y);
                 let bg = if col % 2 == 0 { Color32::from_rgb(16, 20, 28) } else { Color32::from_rgb(154, 193, 230) };
                 painter.rect_filled(Rect::from_min_size(origin.to_pos2(), CELL), 0.0, bg);
-                let rect = Rect::from_center_size(
-                    (origin + Vec2::new(CELL.x / 2.0, CELL.y / 2.0 - 12.0)).to_pos2(),
-                    Vec2::splat(SIZE.x * 1.15),
-                );
+                let rect =
+                    Rect::from_center_size((origin + Vec2::new(CELL.x / 2.0, CELL.y / 2.0 - 12.0)).to_pos2(), SIZE);
                 paint(&painter, rect, &cell.symbol, cell.alpha, &sprites);
                 let ink = if col % 2 == 0 { Color32::from_gray(200) } else { Color32::from_gray(30) };
                 painter.text(
@@ -66,16 +80,16 @@ fn main() {
     }
     // The deltas are rasterized above; mark them handled so the drop guard stays quiet.
     full.textures_delta.clear();
-    let primitives = ctx.tessellate(full.shapes, PPP);
-    let mut sheet = Sheet::new((size.x * PPP) as u32, (size.y * PPP) as u32);
+    let primitives = ctx.tessellate(full.shapes, scale);
+    let mut sheet = Sheet::new((size.x * scale) as u32, (size.y * scale) as u32);
     for ClippedPrimitive { clip_rect, primitive } in &primitives {
         let egui::epaint::Primitive::Mesh(mesh) = primitive else { continue };
         let texture = textures.get(&mesh.texture_id).expect("tessellated texture");
-        sheet.draw_mesh(clip_rect, mesh, texture);
+        sheet.draw_mesh(clip_rect, mesh, texture, scale);
     }
-    std::fs::create_dir_all("/tmp/discless-pace-icons").unwrap();
-    sheet.save("/tmp/discless-pace-icons/sheet.png");
-    eprintln!("wrote /tmp/discless-pace-icons/sheet.png ({} rows)", rows.len());
+    std::fs::create_dir_all(std::path::Path::new(&out).parent().unwrap()).unwrap();
+    sheet.save(&out);
+    eprintln!("wrote {out} ({} rows, scale {scale})", rows.len());
 }
 
 struct Cell {
@@ -164,15 +178,15 @@ impl Sheet {
         Sheet { width, height, pixels: vec![[0.0; 4]; (width * height) as usize] }
     }
 
-    fn draw_mesh(&mut self, clip: &Rect, mesh: &egui::epaint::Mesh, texture: &ColorImage) {
+    fn draw_mesh(&mut self, clip: &Rect, mesh: &egui::epaint::Mesh, texture: &ColorImage, scale: f32) {
         let (tw, th) = (texture.width() as f32, texture.height() as f32);
-        let (x0, y0) = ((clip.min.x * PPP) as i32, (clip.min.y * PPP) as i32);
-        let (x1, y1) = ((clip.max.x * PPP).ceil() as i32, (clip.max.y * PPP).ceil() as i32);
+        let (x0, y0) = ((clip.min.x * scale) as i32, (clip.min.y * scale) as i32);
+        let (x1, y1) = ((clip.max.x * scale).ceil() as i32, (clip.max.y * scale).ceil() as i32);
         for tri in mesh.indices.chunks(3) {
             let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize].map(|i| &mesh.vertices[i]);
-            let pa = [a.pos.x * PPP, a.pos.y * PPP];
-            let pb = [b.pos.x * PPP, b.pos.y * PPP];
-            let pc = [c.pos.x * PPP, c.pos.y * PPP];
+            let pa = [a.pos.x * scale, a.pos.y * scale];
+            let pb = [b.pos.x * scale, b.pos.y * scale];
+            let pc = [c.pos.x * scale, c.pos.y * scale];
             let area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
             if area == 0.0 {
                 continue;

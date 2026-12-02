@@ -54,7 +54,7 @@ pub fn render(
     let gpu = renderer::request_gpu(&instance, None)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = scene.renderer(&gpu, format, args.enhance, args.render_scale, &mut |_| {});
-    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data)));
+    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data, args.retail_pace_icons)));
     // The live drive's sound with no device, rendered into a WAV that is muxed in at the end (`Encoder`); a WebP
     // clip and a `--video-span` carry no sound.
     let silent = is_webp(path) || args.video_span.is_some();

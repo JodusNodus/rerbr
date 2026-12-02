@@ -346,7 +346,7 @@ RBRHUD cockpit dials: [cameras-hud-launcher.md](cameras-hud-launcher.md#rbrhud-g
 ## Pacenote plugin
 
 Read from the plugin's files and `PaceNote.dll` (Ghidra; nothing of it is copied or run). Voices, styles, ranges
-and the note file layout (`[PACENOTES]`, `[P<k>] type distance flag`): `pacenote::codriver`, `pacenote::notes`. Luppis V3
+and the note file layout (`[PACENOTES]`, `[P<k>] type distance flag`): `pacenote::codriver`, `pacenote::notes`. `pacenote::notes` is the one `pacenotes.ini` reader (`raw`, file order, `f64`; `parse`, sorted `f32`) and writer (`write`); BTB's `PaceNotes` and the converters (`rbr_btb_writer::ini::stage_notes`) use it. The 1.02 tag numbers (`TAG_*`) live in `markers`; `notes::id` aliases them. Luppis V3
 notes start with `PACENOTES_FILE`/`RANGES_FILE` notes spelling `Rbr.ini` and set 0x100 on every note. MyPacenotes
 (`Plugins\NGPCarMenu\MyPacenotes` by default): 1038 files of 525 folders parse. The editor's texts,
 `language/<PaceNote.ini language>/**/strings.ini` `[STRINGS]` by call name (`EASYLEFT=6 Left`), say how the installed

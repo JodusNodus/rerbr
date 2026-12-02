@@ -2,7 +2,6 @@
 //! physics/driveline files use `(x,z,y)`, matching the BTB loader's axis swap.
 use crate::assetto::{ai, csp, kn5, material, multilayer, trees};
 use kn5::Matrix;
-use rbr_btb::circuit::FAR;
 use rbr_btb::scene::Grass;
 use rbr_btb_writer::{
     control::Control,
@@ -1318,17 +1317,9 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     }
     write("settings.ini", settings)?;
     write("driveline.ini", ini::driveline_ini(&line.points, &line.at, origin, input.circuit))?;
-    // The result marker must be within the car's braking run after the finish.
-    // A circuit's start, finish and end keys lie far past the lap so the 1.02 timekeeper never fires them.
-    let mut notes = if input.circuit {
-        vec![(0x15, 0, FAR), (0x16, 0, FAR + 10.), (0x18, 0, FAR + 20.)]
-    } else {
-        vec![(0x15, 0, start), (0x16, 0, finish), (0x18, 0, (finish + 15.).min(line.length()))]
-    };
-    notes.extend(input.splits.iter().map(|s| (0x17, 0, *s - from)));
     let called = pacenotes::notes(&line.points, &line.at, start, finish);
-    notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
-    write("pacenotes.ini", ini::pacenotes_ini(&mut notes))?;
+    let splits = input.splits.iter().map(|s| *s - from);
+    write("pacenotes.ini", ini::stage_notes(input.circuit, (start, finish, line.length()), splits, &called))?;
     let Spawn { position: p, tangent, source: spawn_source, before_start: spawn_before_start_m } = spawn_position;
     write("spawn.ini", ini::spawn_ini(p, tangent, origin))?;
     let mut provenance = serde_json::json!({"source":input.root,"layout":input.layout,"origin":origin,

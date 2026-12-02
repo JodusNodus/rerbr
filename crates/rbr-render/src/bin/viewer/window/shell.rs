@@ -250,7 +250,7 @@ impl Shell {
                 eprintln!("viewer: HDR asked for, but the display has no extended-range sRGB: drawing SDR");
             }
         }
-        let overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data)));
+        let overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data, args.retail_pace_icons)));
         let sides = match monitors {
             Some(monitors) => [&monitors[0], &monitors[2]]
                 .into_iter()

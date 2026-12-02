@@ -4,6 +4,7 @@
 //! (`--btb 41`). Findings: `notes/btb.md` "The flat pad".
 
 use crate::{stage, track, xwrite};
+use rbr_formats::markers::{TAG_END, TAG_FINISH, TAG_SPLIT, TAG_START};
 use rbr_formats::{dds, lsp_keys};
 use std::io::Write;
 use std::path::Path;
@@ -195,17 +196,15 @@ fn write_track(dir: &Path, material: u8) -> Result<(), String> {
     }
     write("mat.ini", mat)?;
     // Pace notes: start, two splits, finish, end.
-    let mut notes = "[PACENOTES]\ncount=5\n".to_owned();
-    {
-        use std::fmt::Write as _;
-        for (i, (tag, d)) in
-            [(0x15, NOTE_START), (0x17, NOTE_SPLITS[0]), (0x17, NOTE_SPLITS[1]), (0x16, NOTE_FINISH), (0x18, NOTE_END)]
-                .into_iter()
-                .enumerate()
-        {
-            let _ = writeln!(notes, "\n[P{i}]\ntype={tag}\ndistance={d:.3}\nflag=0");
-        }
-    }
+    let notes = [
+        (TAG_START, NOTE_START),
+        (TAG_SPLIT, NOTE_SPLITS[0]),
+        (TAG_SPLIT, NOTE_SPLITS[1]),
+        (TAG_FINISH, NOTE_FINISH),
+        (TAG_END, NOTE_END),
+    ]
+    .map(|(tag, d)| (tag, 0, f64::from(d)));
+    let notes = rbr_formats::pacenote::notes::write(&notes);
     write("pacenotes.ini", notes)?;
     write_objects(dir)?;
     write_textures(dir, material)?;
@@ -424,9 +423,9 @@ mod tests {
         let dir = write_tmp(37, "notes");
         let t = track::Track::open(&dir).unwrap();
         let notes = t.pace_notes().unwrap();
-        assert_eq!(notes.count, 5);
+        assert_eq!(notes.notes.len(), 5);
         let tags: Vec<u32> = notes.notes.iter().map(|n| n.tag).collect();
-        assert_eq!(tags, [0x15, 0x17, 0x17, 0x16, 0x18]);
+        assert_eq!(tags, [TAG_START, TAG_SPLIT, TAG_SPLIT, TAG_FINISH, TAG_END]);
         let ds: Vec<f32> = notes.notes.iter().map(|n| n.distance as f32).collect();
         assert_eq!(ds, [NOTE_START, NOTE_SPLITS[0], NOTE_SPLITS[1], NOTE_FINISH, NOTE_END]);
         // The driveline runs from 50 m behind the start to 1450 m ahead of it.
