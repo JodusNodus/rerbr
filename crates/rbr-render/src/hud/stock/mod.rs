@@ -46,8 +46,11 @@ pub struct Stock {
 }
 
 impl Stock {
-    /// The HUD with `data`'s pace sprites.
-    pub fn new(data: &rbr_formats::data::Data) -> Stock {
+    /// The HUD with `data`'s pace sprites, or our vector icons throughout for the development A/B switch.
+    pub fn new(data: &rbr_formats::data::Data, own_pace_icons: bool) -> Stock {
+        if own_pace_icons {
+            return Stock::default();
+        }
         Stock { sprites: pace::Sprites::load(data), ..Stock::default() }
     }
 }
