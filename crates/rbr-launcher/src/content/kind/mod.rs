@@ -49,8 +49,6 @@ pub struct Item<'a> {
 pub struct Known {
     /// The numbers of the listed maps: the retail ones, the game folder's stages, the player's BTB and added stages.
     pub numbers: Vec<u32>,
-    /// The game's `Maps/TrackSettings.ini`, whose weathers a stage without its own borrows.
-    pub weather: Option<PathBuf>,
     /// The cars a skin can dress.
     pub cars: Vec<skin::Target>,
 }

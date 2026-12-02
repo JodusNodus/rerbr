@@ -459,10 +459,8 @@ fn build(src: &dyn Source, stage: &find::Found, texts: &Texts, ctx: &Ctx, label:
     let mut weathers = write::own_weathers(&settings_sections(src, texts), old, new);
     weathers.retain(|w| !left_out.iter().any(|l| w.name[new.to_string().len()..].starts_with(*l)));
     if weathers.is_empty() {
-        let retail = ctx.known.weather.as_deref().and_then(|p| fs::read(p).ok()).unwrap_or_default();
-        let kind = write::surface_kind(get("Surface"));
         weathers =
-            write::borrowed_weathers(&write::parse_sections(&retail), kind, &write::letters_in_order(&letters), new);
+            write::borrowed_weathers(write::surface_kind(get("Surface")), &write::letters_in_order(&letters), new);
     }
     if !weathers.is_empty() {
         write_text(format!("TrackSettings{new}.ini"), write::settings_text(&weathers))?;
@@ -758,19 +756,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_stage_without_weathers_borrows_a_retail_stages() {
+    fn a_stage_without_weathers_borrows_the_rows_of_its_surface() {
         let dir = crate::test_dir("classic-weather");
         loose_stage(&dir.join("drop"), 8994, "MO");
         write(&dir.join("drop/Maps/Tracks.ini"), b"[Map8994]\r\nStageName=Dry\r\nSurface=0\r\n");
-        let retail = "[41M_crisp_clear]\r\nFogEnd=1\r\n[41O_M_lightfog_heavycloud]\r\nFogEnd=2\r\n[54M_crisp_clear]\r\nFogEnd=3\r\n[54E_crisp_clear]\r\nFogEnd=3\r\n";
-        write(&dir.join("TrackSettings.ini"), retail.as_bytes());
-        let known = Known { weather: Some(dir.join("TrackSettings.ini")), ..Known::default() };
-        let done = add(&dir.join("home"), source::open(&dir.join("drop")).unwrap(), &known);
+        let done = add(&dir.join("home"), source::open(&dir.join("drop")).unwrap(), &Known::default());
         assert_eq!(lines(&done), ["ok Added Dry (classic stage)"], "{done:?}");
         let stage = rsf::open(&dir.join("home/tracks/8994-Dry")).unwrap();
-        // Tarmac: the tarmac stage 41's rows of the stage's letters.
+        // Tarmac: the stage's letters' rows of the tarmac kind.
         let sections: Vec<&str> = stage.weathers.iter().map(|w| w.section.as_str()).collect();
-        assert_eq!(sections, ["8994M_crisp_clear", "8994O_M_lightfog_heavycloud"]);
+        assert_eq!(sections.len(), 3 + 4);
+        assert_eq!(sections[0], "8994M_crisp_clear");
+        assert_eq!(sections[3], "8994O_M_heavyrain_heavycloud");
         fs::remove_dir_all(&dir).unwrap();
     }
 
