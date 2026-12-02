@@ -417,7 +417,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the woods' litter reaches the edge in the same kind of patches (`VERGE_JITTER` 1.2 m); 25 % of tufts lean 0.12 m over the paved edge
   (`grass::OVERHANG`, `Context::lean`, drawn only), and `grass::fringe` adds two small tufts (0.15-0.38 m, leaning up to 0.12 m over the edge) per 0.5 m
   station and side in noise patches with gaps (half as many under the woods, shade model; none by gutters, bridges, blocked ground); the woods'
-  GPU grass cover comes in from 0.9-2.8 m instead of 1.5-3.5 m (`VERGE_GRASS_NEAR`). Judge the verge with GPU grass on: `segment.sh` sheets use
+  GPU grass cover comes in from 0.9-2.8 m instead of 1.5-3.5 m (`VERGE_GRASS_NEAR`), except on `build::woods_verge_patch` (the same
+  patches, ramp 0.1-0.4), where the crown cover reaches the edge for both the ground's litter and the sward (that sward band was the
+  lime strip along the woods' verges, P16-P24; not the ground class, tufts or shoulder: /tmp/verge/g4.jpg); in the woods the fringe's
+  and the tufts' green blades and weeds take the shade model. Judge the verge with GPU grass on: `segment.sh` sheets use
   `--enhance all` (no grass, a flat material), `shots.sh` and `video-match.py` use `all,grass`. Edge cover: strip + 0.3 m margin + a texel's dilation
   (grass roots from ~0.3-0.5 m), the renderer's support rule drops clumps within 0.3 x radius of the cover edge. Cost about +0.4 % triangles, +0.1 MB Objects.zip per 0.4 km. Cost +3-6 MB Textures.zip (one material). The video's verge luma is at or under ours: the
   fix is hue (olive-straw) and patches, not brightness.

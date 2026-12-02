@@ -328,8 +328,8 @@ pub struct Context<'a> {
     /// Rough (fence, hedge, shrubs) and mown (buildings near) ground.
     pub rough: &'a dyn Fn(f64, f64) -> bool,
     pub mown: &'a dyn Fn(f64, f64) -> bool,
-    /// Under the woods with the ground's materials: the green blades keep the dull olive (the `shade` models) there,
-    /// where the meadow's green would stand out of the litter.
+    /// Under and beside the woods with the ground's materials: the green blades and broad-leaved weeds keep the dull
+    /// olive (the `shade` models) there, where the meadow's green would stand out of the litter.
     pub shaded: &'a dyn Fn(f64, f64) -> bool,
     /// The tufts are photographed clumps ([`photo_atlas`]): square cards, the clump's own shape inside.
     pub photo: bool,
@@ -410,7 +410,7 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             }
             let Some(z) = (cx.ground)(e, n) else { continue };
             out.push(Tuft {
-                model: if model == 0 && (cx.shaded)(e, n) { 3 } else { model },
+                model: if matches!(model, 0 | 2) && (cx.shaded)(e, n) { 3 } else { model },
                 position: [e, n, z - 0.03],
                 height,
                 width,
@@ -463,7 +463,7 @@ fn fringe(stations: &[Station], cx: &Context, out: &mut Vec<Tuft>) {
             let model = match unit(h, 48) {
                 r if r < 0.55 => if woods { 3 } else { 0 },
                 r if r < 0.9 => 1,
-                _ => 2,
+                _ => if woods { 3 } else { 2 },
             };
             out.push(Tuft { model, position: [e, n, z - 0.03], height, width, angle: unit(h, 8) * std::f64::consts::TAU });
         }
@@ -808,6 +808,11 @@ mod tests {
         assert!(photo.iter().all(|t| t.width == t.height));
         let dense = place(&stations, &Context { dense: true, ..cx });
         assert!(dense.len() > drawn.len() * 3 / 2, "{} {}", dense.len(), drawn.len());
+        // In the woods the green blades and broad-leaved weeds take the dull shade model; straw stays.
+        let woods = |_: f64, _: f64| true;
+        let shaded = place(&stations, &Context { shaded: &woods, ..cx });
+        assert!(drawn.iter().any(|t| t.model == 0) && drawn.iter().any(|t| t.model == 2));
+        assert!(shaded.iter().all(|t| matches!(t.model, 1 | 3)));
     }
 
     #[test]

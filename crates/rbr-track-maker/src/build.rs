@@ -110,6 +110,22 @@ fn ramp(x: f64, a: f64, b: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
+/// Where a wooded verge is leaf litter rather than grass, 0 to 1 (lumpy patches): the ground's litter and the GPU sward's
+/// gaps share it.
+fn woods_verge_patch(p: [f64; 3]) -> f64 {
+    ramp(patches(79, p), 0.1, 0.4)
+}
+
+/// How wooded the ground beside the road is at `(e, n)`: crowns within [`WOOD_GRASS_REACH`] or a stand of trunks,
+/// fading out across [`WOOD_VERGE`] so far hillsides and open fields keep their own grass.
+fn woods_beside_road(crowns: &litter::Crowns, along: &detail::Along, e: f64, n: f64) -> f64 {
+    let edge = along.clearance(e, n).unwrap_or(f64::MAX);
+    let beside = 1. - ramp(edge, WOOD_VERGE.0, WOOD_VERGE.1);
+    let stand = f64::from(crowns.stand(e, n, WOOD_STAND.0, WOOD_STAND.1));
+    let coverage = f64::from(crowns.coverage(e, n, WOOD_GRASS_REACH));
+    beside * ramp(coverage, WOOD_GRASS_RAMP.0, WOOD_GRASS_RAMP.1).max(ramp(stand, WOOD_STAND.2, WOOD_STAND.3))
+}
+
 /// The ground's colour by ring (near ground, vista, far ring): the tile's side and the metres per pixel.
 pub(crate) fn rings(near: f64) -> [(f64, f64); 3] {
     [(SCENERY_CELL, near), (SCENERY_CELL * 4., 4.), (SCENERY_CELL * 16., 16.)]
@@ -2278,16 +2294,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let from = if verge_look { VERGE_LITTER_LOOK } else { VERGE_LITTER };
             ramp(edge + jitter, from.0, from.1)
         });
-        let litter = std::array::from_fn(|k| litter[k] * verge[k]);
+        // With the verge look a wooded verge is leaf litter to the edge on the patches ([`woods_verge_patch`]), the same
+        // patches where the GPU sward gives way below.
+        let litter: [f64; 3] = std::array::from_fn(|k| {
+            let patch = if verge_look { woods_verge_patch(t.pos[k]) } else { 0. };
+            litter[k] * verge[k].max(patch)
+        });
         // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
         let wood_grass = t.pos.map(|p| match &crowns {
-            Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => {
-                let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-                let beside = 1. - ramp(edge, WOOD_VERGE.0, WOOD_VERGE.1);
-                let stand = f64::from(c.stand(p[0], p[1], WOOD_STAND.0, WOOD_STAND.1));
-                let crowns = f64::from(c.coverage(p[0], p[1], WOOD_GRASS_REACH));
-                beside * ramp(crowns, WOOD_GRASS_RAMP.0, WOOD_GRASS_RAMP.1).max(ramp(stand, WOOD_STAND.2, WOOD_STAND.3))
-            }
+            Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => woods_beside_road(c, &along, p[0], p[1]),
             _ => 0.,
         });
         // The roadside verge: olive-straw patches beside the paved edge instead of the meadow's lime (see `VERGE_BAND`).
@@ -2762,8 +2777,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 };
                 let wood = cover_wood.as_deref().or(wood.as_deref());
                 // The verge strip's first metres in the woods carry grass: the woods' weight comes in from `VERGE_GRASS`.0
-                // to .1 m outside the paved edge (grass where it stays under [`meadow::WOODS`]: out to about 2.5 m).
-                let grass_from = if verge_look { VERGE_GRASS_NEAR } else { VERGE_GRASS };
+                // to .1 m outside the paved edge (grass where it stays under [`meadow::WOODS`]: out to about 2.5 m). With
+                // the verge look the woods' weight reaches the edge on the ground's litter patches ([`woods_verge_patch`]):
+                // the sward ran as a lime band along the woods' verges, over the litter.
                 let verge_wood = wood.filter(|_| litter_reach > bank::GROW).map(|wood| {
                     let per_pixel = side / f64::from(w);
                     let top = corner[1] + side;
@@ -2776,7 +2792,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             let e = corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel;
                             let n = top - ((i / w as usize) as f64 + 0.5) * per_pixel;
                             let edge = along.clearance(e, n).unwrap_or(f64::MAX);
-                            v * ramp(edge, grass_from.0, grass_from.1) as f32
+                            let patch = if verge_look { woods_verge_patch([e, n, 0.]) } else { 0. };
+                            let from = if verge_look { VERGE_GRASS_NEAR } else { VERGE_GRASS };
+                            v * ramp(edge, from.0, from.1).max(patch) as f32
                         })
                         .collect::<Vec<_>>()
                 });
@@ -3140,7 +3158,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             rough: &|e, n| crate::grass::near(&rough, 2., [e, n], 1),
             mown: &|e, n| crate::grass::near(&built, 8., [e, n], 1),
             shaded: &|e, n| {
-                input.ground_material.is_some() && crowns.as_ref().is_some_and(|c| c.coverage(e, n, litter_reach) > 0.5)
+                input.ground_material.is_some()
+                    && crowns.as_ref().is_some_and(|c| {
+                        c.coverage(e, n, litter_reach) > 0.5 || woods_beside_road(c, &along, e, n) > 0.5
+                    })
             },
             photo: input.tuft_cards.is_some(),
             dense: !input.verge_strips,
