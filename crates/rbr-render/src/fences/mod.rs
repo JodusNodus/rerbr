@@ -111,8 +111,7 @@ fn textures(data: &Data, names: &[Vec<u8>], own: bool) -> Vec<StageTexture> {
                 entries
                     .iter()
                     .find(|e| {
-                        !e.is_dir
-                            && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file))
+                        !e.is_dir && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file))
                     })
                     .and_then(|e| dat::file_data(&bytes, e))
                     .filter(|b| rbr_formats::dds::parse(b).is_ok())
@@ -180,13 +179,17 @@ fn weave(x: u32, y: u32, seed: u32) -> f32 {
 fn wear(y: u32, height: u32) -> f32 {
     let t = y as f32 / height.max(1) as f32;
     let edge = if y == 0 || y + 1 == height { 0.06 } else { 0.0 };
-    let dirt = t * t * 0.05;
+    let dirt = t * t * 0.03;
     edge + dirt
 }
 
 /// Tape with semi-transparent top/bottom rows (alpha 153, as retail).
 fn tape_alpha(y: u32, height: u32) -> u8 {
-    if y == 0 || y + 1 == height { 153 } else { 255 }
+    if y == 0 || y + 1 == height {
+        153
+    } else {
+        255
+    }
 }
 
 /// Mix a base colour by a brightness factor, clamped to u8.
@@ -250,7 +253,8 @@ fn tape_32x16(name: &str) -> Vec<u8> {
     rbr_formats::dds::rgba8_file(width, height, &pixels)
 }
 
-/// 32x16 safety net: coloured frame with transparent centre.
+/// 32x16 safety net, as the retail tile: a frame two texels thick at top and bottom and one at the sides, with
+/// chamfered corners and a half-transparent fringe, round a clear middle (the mesh the span's repeats make).
 fn net_32x16(name: &str) -> Vec<u8> {
     let (frame, border) = if name == "fence_tile01" {
         ([231, 101, 41], [189, 73, 8]) // Orange frame, darker border
@@ -262,40 +266,39 @@ fn net_32x16(name: &str) -> Vec<u8> {
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         for x in 0..width {
-            let is_frame = x < 2 || x >= width - 2 || y < 2 || y >= height - 2;
-            let is_border = x < 1 || x >= width - 1 || y < 1 || y >= height - 1;
-            if is_frame {
-                let base = if is_border { border } else { frame };
-                let wv = weave(x, y, seed);
-                let rgb = shade(base, wv);
-                let alpha = if is_border { 255 } else { 200 };
-                pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
+            let (dx, dy) = (x.min(width - 1 - x), y.min(height - 1 - y));
+            let solid = dx == 0 || dy < 2 || (dy == 2 && dx < 3) || (dy == 3 && dx < 2);
+            let alpha = if solid {
+                255
+            } else if dx < 3 || dy < 4 {
+                119
             } else {
-                pixels.extend_from_slice(&[0, 0, 0, 0]);
-            }
+                0
+            };
+            let rgb = shade(if dx == 0 || dy == 0 { border } else { frame }, weave(x, y, seed) * 0.6);
+            pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
         }
     }
     rbr_formats::dds::rgba8_file(width, height, &pixels)
 }
 
-/// 32x8 barbed wire: thin strands on transparent background.
+/// 32x8 barbed wire, as the retail tile: one thick rusty strand (two opaque rows, a fringe either side) with a
+/// two-texel barb on each side at x = 7 and 23.
 fn barbed_wire_32x8() -> Vec<u8> {
     let (width, height) = (32u32, 8u32);
-    let wire_color = [140, 138, 132];
-    let dark_color = [90, 69, 41];
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         for x in 0..width {
-            // Two horizontal wire strands with barbs.
-            let strand = y == 2 || y == 5;
-            let barb = (y == 1 || y == 3 || y == 4 || y == 6) && x % 6 < 2;
-            if strand || barb {
-                let base = if y % 2 == 0 { wire_color } else { dark_color };
-                let rgb = shade(base, noise(x * 7 + y * 13) * 0.1 - 0.05);
-                pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
-            } else {
-                pixels.extend_from_slice(&[0, 0, 0, 0]);
-            }
+            let barb = matches!(y, 1 | 6) && matches!(x % 16, 7 | 8);
+            let alpha = match y {
+                3 | 4 => 255,
+                2 | 5 => 119,
+                _ if barb => 255,
+                _ => 0,
+            };
+            let base = if y < 4 { [90, 69, 41] } else { [57, 56, 49] };
+            let rgb = shade(base, noise(x * 7 + y * 13) * 0.16 - 0.08);
+            pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
         }
     }
     rbr_formats::dds::rgba8_file(width, height, &pixels)
@@ -343,9 +346,8 @@ fn post_16x64(name: &str) -> Vec<u8> {
             let column = noise(seed.wrapping_add(x * 977)) - 0.5;
             let rust = if t > 0.45 && !in_band { (t - 0.45) * (column + 0.5) * 0.5 } else { 0.0 };
             let base = if in_band { band_color } else { wood };
-            let base = std::array::from_fn(|k| {
-                (base[k] as f32 + (RUST[k] as f32 - base[k] as f32) * rust).round() as u8
-            });
+            let base =
+                std::array::from_fn(|k| (base[k] as f32 + (RUST[k] as f32 - base[k] as f32) * rust).round() as u8);
             let rgb = shade(base, if in_band { grain } else { grain + column * 0.12 });
             pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
         }

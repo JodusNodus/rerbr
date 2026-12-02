@@ -49,9 +49,9 @@ fn main() {
 
     for name in &names {
         let file = format!("{name}.dds");
-        let entry = entries.iter().find(|e| {
-            !e.is_dir && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file))
-        });
+        let entry = entries
+            .iter()
+            .find(|e| !e.is_dir && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file)));
         let retail = entry.and_then(|e| {
             let data = dat::file_data(&bytes, e)?;
             let d = dds::parse(data).ok()?;
@@ -99,7 +99,7 @@ fn main() {
             }
             let mut at = 0;
             for (rgba, w, h) in panels {
-                blit_scaled(&mut combined, total_w, rgba, w, h, scale, at, 0);
+                blit_scaled(&mut combined, total_w, rgba, w, h, scale, at);
                 at += w * scale + gap;
             }
             let cmp_path = cmp_dir.join(format!("{name}.png"));
@@ -107,20 +107,16 @@ fn main() {
         }
     }
 
+    let start = std::time::Instant::now();
+    for name in &names {
+        std::hint::black_box(stand_in(name));
+    }
+    println!("{} stand-ins built in {:?}", names.len(), start.elapsed());
     println!("Saved comparison images to {}/compare/", out.display());
 }
 
 /// Blit a texture scaled up by nearest-neighbour into a target buffer.
-fn blit_scaled(
-    target: &mut [u8],
-    target_w: u32,
-    src: &[u8],
-    src_w: u32,
-    src_h: u32,
-    scale: u32,
-    offset_x: u32,
-    offset_y: u32,
-) {
+fn blit_scaled(target: &mut [u8], target_w: u32, src: &[u8], src_w: u32, src_h: u32, scale: u32, offset_x: u32) {
     for sy in 0..src_h {
         for sx in 0..src_w {
             let si = ((sy * src_w + sx) * 4) as usize;
@@ -128,7 +124,7 @@ fn blit_scaled(
             for dy in 0..scale {
                 for dx in 0..scale {
                     let tx = offset_x + sx * scale + dx;
-                    let ty = offset_y + sy * scale + dy;
+                    let ty = sy * scale + dy;
                     let ti = ((ty * target_w + tx) * 4) as usize;
                     if ti + 3 < target.len() {
                         // Alpha composite over the checkerboard.
@@ -156,7 +152,9 @@ fn old_stand_in(name: &str) -> (u32, u32, Vec<u8>) {
                 let rgb: [u8; 3] = if y < 8 {
                     [198, 34, 32]
                 } else {
-                    std::array::from_fn(|k| ([124u8, 112, 98][k] as f32 + ([86u8, 78, 68][k] as f32 - [124u8, 112, 98][k] as f32) * t) as u8)
+                    std::array::from_fn(|k| {
+                        ([124u8, 112, 98][k] as f32 + ([86u8, 78, 68][k] as f32 - [124u8, 112, 98][k] as f32) * t) as u8
+                    })
                 };
                 px.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
             }
