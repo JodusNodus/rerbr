@@ -86,7 +86,7 @@ fn froxel_ray(xy: vec2<f32>, grid_xy: vec2<f32>) -> vec3<f32> {
 }
 
 // The height fog's density at `world`, per metre: the same medium `height_fog_cover_at` integrates, at least the
-// base air (`light_shafts::air`, the lamps' beams' floor).
+// base air (`air::air`).
 fn fog_density(world: vec3<f32>) -> f32 {
     let over = max(world.y - v.fog.z, 0.0) / max(v.fog.y, 1e-3);
     return max(v.fog.x * exp(-over), v.base_air);

@@ -121,7 +121,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 ## Decisions
 
 - 2026-12-01: the volumetric fog lands as an opt-in experimental first step (`Enhance::volumetrics`, `--enhance
-  volumetrics`, not in `all`, needs `lighting`; [renderer.md](renderer.md)): one lit froxel volume composited per
+  volumetrics`; since 2026-12-02 it is the only fog of `lighting`, the opt-in and the old shafts' pass gone; [renderer.md](renderer.md)): one lit froxel volume composited per
   pixel, replacing the height fog's near part and the light shafts when on, byte-identical off. Review fixed the
   clear-weather whiteout (the tables' up-irradiance overstated the horizon 8x: horizon ambient), the night beige
   (the stage lamps' share), the red night sky (no tail-lamp halo), the thin fog veil (the horizon read back from

@@ -60,10 +60,7 @@ pub(crate) struct Post {
     /// The resolved frame's texture, for the fogged scene's copy back into it (volumetrics).
     scene_texture: wgpu::Texture,
     targets: Targets,
-    /// Whether the composite adds [`Post::shafts`] ([`crate::light_shafts`]).
-    shafts: bool,
-    /// The froxel volume's lit froxels, when the composite marches them in place of the shafts
-    /// ([`crate::volumetrics`]).
+    /// The froxel volume's lit froxels, when the composite marches them ([`crate::volumetrics`]).
     volume: Option<wgpu::TextureView>,
 }
 
@@ -79,10 +76,6 @@ struct Targets {
     /// The exposure for the chain's levels (their glare's aperture), the frame's depth and the [`Meter`], which tell
     /// the car's pixels from the world's (`glare_tap`).
     glare: wgpu::BindGroup,
-    /// The light shafts the composite adds (linear light, a quarter of the frame's size; the 1x1 dummy without
-    /// them, or with [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics): the volume marches its own
-    /// lit froxels, so the shafts stay off).
-    shafts: wgpu::TextureView,
     /// `cs_histogram`'s and `cs_meter`'s: the frame and its sampler (the frame alone for `cs_meter`, its height), then the depth, the
     /// exposure, the settings, the bins and the clouds' shadow map.
     meter: [[wgpu::BindGroup; 2]; 2],
@@ -202,8 +195,7 @@ pub(crate) fn cabin_depths(view_projection: glam::Mat4) -> [f32; 2] {
 
 impl Post {
     /// The post pass into targets of `format`, for frames of `size`, the frame's `depth` and the clouds' shadow map; with
-    /// `shafts`, the composite adds [`Post::shafts`]; `fog` (the froxel volume's grid), it applies the volume's
-    /// integrated map there instead (never both: the volume replaces the shafts); with `sharpen`, it sharpens the
+    /// `volume` (the froxel volume's lit froxels), it marches them into the scene; with `sharpen`, it sharpens the
     /// scene by [`TAA_SHARPEN`] (the temporal resolve's blur); with `debug_view`, the composite passes the cabin's
     /// debug grey through (`DEBUG_VIEW` in `post.wgsl`). A target of [`HDR_FORMAT`](crate::present::HDR_FORMAT) is an
     /// HDR display's (`HDR`). With `grade` (a stage's [`GRADE_BYTES`] of colour look-up table), the composite grades
@@ -214,7 +206,6 @@ impl Post {
         format: wgpu::TextureFormat,
         size: (u32, u32),
         (depth, clouds): (&wgpu::TextureView, &wgpu::TextureView),
-        shafts: bool,
         volume: Option<wgpu::TextureView>,
         sharpen: bool,
         debug_view: u32,
@@ -226,7 +217,6 @@ impl Post {
             entries: &[
                 texture_entry(0, TEXTURE),
                 texture_entry(1, STORAGE),
-                texture_entry(2, TEXTURE),
                 texture_entry(3, depth_binding()),
                 texture_entry(
                     5,
@@ -288,12 +278,8 @@ impl Post {
         );
         let nodes = grade.filter(|nodes| nodes.len() == GRADE_BYTES);
         let hdr = f64::from(u8::from(format == crate::present::HDR_FORMAT));
-        let constants = [
-            ("SHAFTS", f64::from(u8::from(shafts))),
-            ("DEBUG_VIEW", f64::from(debug_view)),
-            ("HDR", hdr),
-            ("GRADE", f64::from(u8::from(nodes.is_some()))),
-        ];
+        let constants =
+            [("DEBUG_VIEW", f64::from(debug_view)), ("HDR", hdr), ("GRADE", f64::from(u8::from(nodes.is_some())))];
         let composite = pipeline("fs_composite", &[&source_layout, &composite_layout], format.into(), &constants);
         // With the volume the fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the
         // fogged scene as without it.
@@ -335,7 +321,6 @@ impl Post {
             &meter,
             (depth, clouds, &grade),
             size,
-            shafts,
             volume.as_ref(),
         );
         Post {
@@ -360,7 +345,6 @@ impl Post {
             scene_texture,
             scene,
             targets,
-            shafts,
             volume,
         }
     }
@@ -376,7 +360,6 @@ impl Post {
             &self.meter,
             (depth, &self.clouds, &self.grade),
             size,
-            self.shafts,
             self.volume.as_ref(),
         );
     }
@@ -384,13 +367,6 @@ impl Post {
     /// An HDR display's headroom, the brightest it shows over its SDR white (1: none), which the tone curve peaks at.
     pub(crate) fn set_headroom(&mut self, headroom: f32) {
         self.headroom = headroom;
-    }
-
-    /// The light shafts the composite adds ([`crate::light_shafts::LightShafts::draw`] draws them), or the froxel
-    /// volume's integrated map ([`crate::volumetrics::Volume::draw`] writes it) with
-    /// [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics).
-    pub(crate) fn shafts(&self) -> &wgpu::TextureView {
-        &self.targets.shafts
     }
 
     /// The froxel volume's lit froxels the composite marches (or none without it): set before [`Post::resize`]
@@ -487,7 +463,7 @@ impl Post {
     }
 }
 
-/// The frame and the bloom levels for `size`, and their bind groups; the light shafts' map with `shafts`.
+/// The frame and the bloom levels for `size`, and their bind groups.
 #[allow(clippy::too_many_arguments)]
 fn targets(
     device: &wgpu::Device,
@@ -497,7 +473,6 @@ fn targets(
     [binning, metering]: &[wgpu::ComputePipeline; 2],
     (depth, clouds, grade): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
     (width, height): (u32, u32),
-    shafts: bool,
     volume: Option<&wgpu::TextureView>,
 ) -> (wgpu::Texture, wgpu::TextureView, Targets) {
     let texture = |label, width, height| {
@@ -586,13 +561,6 @@ fn targets(
             ),
         ],
     ];
-    // The shafts' map (the 1x1 dummy without them, or with the volume: the composite marches the volume's own
-    // map, and the shafts' pass stays off).
-    let shafts = if shafts {
-        texture("light shafts", width.div_ceil(4), height.div_ceil(4))
-    } else {
-        texture("no light shafts", 1, 1)
-    };
     // The volume's lit froxels the composite marches (or the 1x1x1 dummy without it, never read).
     let dummy = device
         .create_texture(&wgpu::TextureDescriptor {
@@ -615,7 +583,6 @@ fn targets(
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: TextureView(&levels[0]) },
             wgpu::BindGroupEntry { binding: 1, resource: exposure.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: TextureView(&shafts) },
             wgpu::BindGroupEntry { binding: 3, resource: TextureView(depth) },
             wgpu::BindGroupEntry { binding: 4, resource: meter_settings.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 5, resource: TextureView(grade) },
@@ -631,7 +598,7 @@ fn targets(
             wgpu::BindGroupEntry { binding: 4, resource: meter_settings.as_entire_binding() },
         ],
     });
-    (scene_texture, scene, Targets { prefog, levels, sources, composite, glare, shafts, meter })
+    (scene_texture, scene, Targets { prefog, levels, sources, composite, glare, meter })
 }
 
 #[cfg(test)]

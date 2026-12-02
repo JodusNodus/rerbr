@@ -6,6 +6,7 @@
 //!
 //! Notes: `notes/formats.md` "Shaders and vertex layouts" (render states, texture roles), `notes/formats.md` "Stage geometry".
 
+mod air;
 pub mod atmosphere;
 pub mod bindings;
 mod bounce;
@@ -38,7 +39,6 @@ pub mod head;
 mod height_fog;
 pub mod hud;
 pub mod icon;
-mod light_shafts;
 pub mod lights;
 pub mod live;
 pub mod mirrors;

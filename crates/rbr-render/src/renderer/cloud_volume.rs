@@ -90,7 +90,7 @@ pub(super) fn shadow_height(a: &Atmosphere) -> f32 {
 
 /// The shadow map's parameters for `eye` (`Params::shadow`, `FrameUniform::cloud_shadow`): its corner's stage x and
 /// z snapped to its texels (so the map does not pop as the eye moves), its side in metres, and the height it is
-/// worked out at (the eye's); 0 when the volume is not shown. Another pass (the light shafts') reads the same map by
+/// worked out at (the eye's); 0 when the volume is not shown. Another pass (the volume's) reads the same map by
 /// these.
 pub(super) fn shadow_params(eye: Vec3, shown: bool) -> [f32; 4] {
     if !shown {
@@ -115,7 +115,7 @@ pub(super) struct CloudVolume {
     /// The sky draw's group 1 layout, and the group bound without the clouds (a texel that leaves the sky as it is).
     sky_layout: wgpu::BindGroupLayout,
     placeholder: wgpu::BindGroup,
-    /// The shadow map's target, for the frame's bind groups and another pass (the light shafts').
+    /// The shadow map's target, for the frame's bind groups and another pass (the volume's).
     shadow_view: wgpu::TextureView,
     passes: Option<Passes>,
 }
@@ -212,7 +212,7 @@ impl CloudVolume {
         CloudVolume { sky_layout, placeholder, shadow_view, passes }
     }
 
-    /// The shadow map's target: another pass (the light shafts') binds it in its own group (with a sampler of its
+    /// The shadow map's target: another pass (the volume's) binds it in its own group (with a sampler of its
     /// own) and reads the map by [`shadow_params`] (`volume_shadow` in `volume_shadow.wgsl`).
     pub(crate) fn shadow_map(&self) -> &wgpu::TextureView {
         &self.shadow_view
