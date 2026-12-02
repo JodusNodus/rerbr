@@ -3,7 +3,7 @@
 
 For cars without an FMOD bank (and disc-less players without retail
 `audio.dat`): steady-rpm loops played back like a bank, crossfaded by rpm.
-No real-time engine simulation runs in the game; `rbr_sound::synth_engine`
+No real-time engine simulation runs in the game; `rbr_sound::default_bank`
 only resamples these loops.
 
 What it does: clones enginesound at the pinned commit below into a fresh
@@ -14,7 +14,7 @@ the crossfade the spike used), normalises each engine type consistently
 (one gain per type: the loudest loop lands at -16 dBFS RMS, the rest keep
 their relative levels), and encodes OGG Vorbis (`-q:a 4`) into
 `crates/rbr-sound/sounds/engines/<type>/<rpm>.ogg`, embedded by
-`rbr_sound::synth_engine` with `include_bytes!`. Total budget: under 4 MB.
+`rbr_sound::default_bank` with `include_bytes!`. Total budget: under 4 MB.
 
 Engine types and their configs (this directory; all derive from
 enginesound's MIT example configs at the pinned commit, none are upstream

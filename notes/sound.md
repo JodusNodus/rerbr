@@ -470,21 +470,20 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 - `suspension_damage` (56 banks) is never set by the daemon; ours stays 0 (undamaged), which holds 306_maxi_B's
   one wheel bus-vol at -80 dB (inferred).
 
-## Default engine banks (loop banks, ours)
+## Default engine banks (loop banks on the FMOD path, ours)
 
 Steady-rpm loops rendered offline with DasEtwas/enginesound @ `e5fcca5` (MIT, `scripts/engine-banks/render.py`,
 configs `scripts/engine-banks/*.esc` derived from its examples: i4/i5 verbatim, boxer4 with unequal-length
-headers, i6/v6/v8 even-fire derivations) replace the rejected synthesis: the mixer plays the two loops bracketing
-the rpm pitched by rpm/loop_rpm with continuous phases, equal-power crossfaded (`Mixer::set_synth`,
-`Player::use_synth`, `--engine-synth`, same API as before). Six banks (i4, boxer4, i5, i6, v6, v8; 1000-9000 rpm
-every 500, 2.0 s seamless, 44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 2.08 MB), picked by cylinders plus a
-Subaru boxer flag from `rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). Off the throttle the same mix plays
-through a 3 kHz low-pass at 0.56 (-5 dB), blended by the throttle (the Fiesta Rally2 FMOD bank's off-throttle sits
-3-5 dB under its on-throttle at the same rpm; +4.5 dB on-to-off at 4000 in the tests); the turbo stays the retail
-voice's (the loops carry none: the one turbo source). `CALIBRATION` 1.93 puts the op-point mean RMS at the in-car
-`LOUDNESS` target 0.255 (measured 0.2554); the idle sits 3.2 dB under the mean (limited banks run hot: the Fiesta
-Rally2 bank's idle is ~0 dB under its mean on the same drive). Bank cars render byte-identical. The user judges by
-ear (`/tmp/default-engine-banks/` pairs).
+headers, i6/v6/v8 even-fire derivations) replace the rejected synthesis, laid out as an in-memory FMOD bank
+(`rbr_sound::default_bank::bank`, `FmodCar::new`): an `engine_int`/`engine_ext` event of one looping layer per loop
+(rpm region each, auto-pitch from the loop's rpm, equal-power crossfade over rpm), on buses that dull (3 kHz,
+-5 dB, from the Fiesta Rally2 bank's on/off-throttle spectra at the same rpm) and quieten off the throttle; the int
+bus adds the 1 kHz cabin low-pass. Six banks (i4, boxer4, i5, i6, v6, v8; 1000-9000 rpm every 500, 2.0 s seamless,
+44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 2.08 MB), picked by cylinders plus a Subaru boxer flag from
+`rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). The level comes from `fmod`'s trims like any bank. The bank
+has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Bankless cars
+get it disc-less always and with the install only under `--default-bank` (which forces it on a bank car too, for
+A/B renders); bank cars render byte-identical. The user judges by ear (`/tmp/default-engine-banks/` pairs).
 
 ## Open
 
