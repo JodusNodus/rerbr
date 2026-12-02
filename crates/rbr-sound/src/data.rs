@@ -457,7 +457,7 @@ impl CarBank {
     /// Without `audio.dat` (a disc-less setup) the retail voices are silent except the tyre/contact voices,
     /// which our embedded sounds fill ([`ROLL_GRAVEL`] et al.): the bank holds our embedded sounds (tyre
     /// loops, rumble, wetness, off-road, stones, splashes, grass, thuds, scrape, skid, glass) with the FMOD
-    /// bank playing the engine, and the co-driver stays silent.
+    /// bank playing the engine, and 1.02's co-driver stays silent.
     pub fn load(data: &Data, car: u32) -> Result<CarBank, String> {
         let Some(path) = data.audio_dat() else {
             eprintln!("sound: no Root/audio.dat: retail voices silent, FMOD and embedded sounds still play");

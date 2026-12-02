@@ -14,8 +14,9 @@ name = "rbr_sound"
 path = "src/lib.rs"
 
 [dependencies]
-# The synthesised engine's cylinder count (`class::classify`, a pure function of the car's metadata).
+# The `rbr-sound` tool's `--btb`: a converted stage's own weathers (`stage::own_weather`).
 rbr-btb = { path = "../rbr-btb" }
+# The synthesised engine's cylinder count (`class::classify`, a pure function of the car's metadata).
 rbr-engine = { path = "../rbr-engine" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
