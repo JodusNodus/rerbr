@@ -508,10 +508,18 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   grown up to 2.2x; bump `REDUCED_VERSION`); `SHRUB`. The renderer culls placements by visibility cell, not each by distance:
   every instance of a visible cell counts, so near reach, not range, bounds the cost.
 - Bands (`--near-mesh`, the user's rule): a tree within `ROADSIDE_BAND` 40 m of the paved edge is its mesh to `MESH_FULL` 100 m,
-  the reduced mesh to `MESH_REDUCED` 300 m, two crossed cards beyond (`treeset::crossed_pair`); every other tree two crossed cards
+  the reduced mesh to `MESH_REDUCED` 200 m (was 300), two crossed cards beyond, packed from `MESH_PACKED` 300 m (`treeset::crossed_pair`); every other tree two crossed cards
   (4 triangles). Writer `write_banded(.., Bands)`, `Prototype.lod`. Cost: GPU scene 1.5-1.8x (woods 4.4 -> 7.8 ms at s 7500),
   frame triangles 2-3x. `crownmesh::toned` gives broadleaf meshes four stacked atlas copies (gain .55-1.5) by place in the crown
   and drops ~20 % of cards in noise hollows (the meshes were the dense blotchy wall at 15-100 m).
+- Woods cost (2 Dec; the user's 1 Dec drive, 3440x1440 x0.87, RX 9060 XT, its perf log and replay re-rendered offscreen over
+  s 7100-7300 against edited object lists): live GPU frame 30 ms in the woods at 7.0-8.5 km against 10-11 open (scene 14.2,
+  sun cascades 6.3, reflection cube 3.9). The reduced meshes ran to 300 m (450 drawn) under the packed cards (from ~300 drawn,
+  their tiles' padding): to 200 scene 14.1 -> 11.2, cube 2.9 -> 2.4, sun 5.1 -> 4.7, frames identical (`MESH_REDUCED` 200,
+  `MESH_PACKED` 300). Banded reduced meshes and cards past the mesh write `SunCascades=0` (sun 5.1 -> 4.3, identical): the
+  renderer ignores `ShadowCaster` (only `SunCascades=0` leaves the cascades), so every object cast, the far trees too
+  (outside the cascades' reach, no cost). No gain: full meshes to 50 m (-0.4 ms), cards to 200 m (-0.2), the far woods out of
+  the cascades. All the tree cards hidden: -0.6 ms; all cards and reduced meshes hidden: scene 9.2.
 - Clearing (`clearing::clear`): placements against the paved edge; shrub cards `SHRUB_GAP` 1 m off (cut, moved ≤ 2.5 m, or
   dropped); trunks ≥ 1 m; crowns starting under 4 m keep 0.5 m; tall broadleaves may overhang; inside bends (radius < 60 m) shrubs
   over 0.9 m within 2 m move back or are cut. `clearing::blocks` (`Roadside::probe`, `BLOCK_LOW/HIGH/SIDE`): a near model with

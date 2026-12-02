@@ -818,6 +818,9 @@ fn write_in(
         placements.entry(tree.model).or_default().push(tree_placement(tree, origin));
         placed += 1;
     }
+    // Banded, what a tree draws past its whole mesh (the reduced mesh, the cards) casts no sun shadow: at that distance the
+    // cascades' texels are metres wide, and the woods' mid-distance foliage cost 0.7 of the shadows' 5.1 ms (s 7100-7300).
+    let far_sun = if matches!(distances, Distances::Banded(_)) { "SunCascades=0\n" } else { "" };
     // The models: one object for each part of each tree file, all placed by the file's `.xform`.
     let (mut model_triangles, mut reduced_triangles) = (0, 0);
     for (n, (model, matrices)) in placements.iter().enumerate() {
@@ -846,7 +849,7 @@ fn write_in(
         // materials (its atlas tiles are fewer).
         if let Distances::Banded(b) = distances {
             let entries = format!(
-                "ReRbrInstanced=1\nLODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
+                "ReRbrInstanced=1\nLODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n{far_sun}",
                 b.full, b.reduced
             );
             let batch: Vec<_> = proto
@@ -876,8 +879,10 @@ fn write_in(
     let mut batch = Vec::new();
     for ((range, material, b), pad) in builders.into_iter().zip(lod_padding(&boxes)) {
         cards += b.triangles.len();
+        // A cards-only tree's cards start at 0 and stand for its mesh: they keep their shadow.
+        let sun = if range > 0. { far_sun } else { "" };
         let entries = format!(
-            "LODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
+            "LODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n{sun}",
             (range - pad).max(0.),
             f64::from(own_to) + f64::from(pad)
         );
@@ -921,7 +926,7 @@ fn write_in(
         for ((start, b), pad) in tiles.into_iter().zip(lod_padding(&boxes)) {
             cards += b.triangles.len();
             let entries = format!(
-                "LODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n",
+                "LODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n{far_sun}",
                 (start - pad).max(0.),
                 f64::from(lod) + f64::from(pad)
             );
@@ -1193,6 +1198,11 @@ mod tests {
             ini.lines().filter_map(|l| l.strip_prefix("LODIn=")).map(|v| v.parse().unwrap()).collect();
         assert_eq!(starts.len(), 4);
         assert!(starts[2] > 250. && starts[2] < 300. && starts[3] == 0., "{starts:?}");
+        // What draws past the whole mesh casts no sun shadow; the mesh and the cards-only tree's cards from 0 do.
+        for object in ini.split("\n\n").filter(|o| o.contains("LODIn=")) {
+            let far = !object.contains("LODIn=0\n");
+            assert_eq!(object.contains("SunCascades=0"), far, "{object}");
+        }
     }
 
     #[test]
@@ -1216,6 +1226,8 @@ mod tests {
         assert_eq!(ranges.len(), 2, "{ranges:?}");
         assert!(ranges[0].0 == 0. && ranges[0].1 > 300. && ranges[0].1 < 350., "{ranges:?}");
         assert!(ranges[1].0 > 250. && ranges[1].0 < 300. && ranges[1].1 > 800., "{ranges:?}");
+        let packed = ini.split("\n\n").filter(|o| o.contains("LODIn=") && !o.contains("LODIn=0\n"));
+        assert!(packed.clone().count() > 0 && packed.into_iter().all(|o| o.contains("SunCascades=0")), "{ini}");
     }
 
     #[test]
