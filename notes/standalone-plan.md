@@ -29,6 +29,11 @@ renders of the same drive), not a run-time path; the user judges "better" by ear
 deleted. Content stays content: a source's stages, car models and FMOD banks are the source's, not defaults. The
 1.02 behaviour that decides results stays exact (see the rule above).
 
+Sound by ear (user, 2026-12-02): the synthesised engine (4a), the disc-less tyre/contact (4b) and world/effects
+(4c) sets are not good enough ("not good at all"): rejected as replacements. They stay as disc-less-only fill until
+redone. Redo: recorded sources only, at full quality (not Freesound's 128 kbit/s previews), the user approving the
+sources before anything is built; the engine as our own loop bank from recordings (option 3), not synthesis.
+
 ## Phases
 
 | | Work | State |
