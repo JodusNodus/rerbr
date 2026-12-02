@@ -244,4 +244,5 @@ draws the main pages with content and the empty state (fresh home, no content); 
 `Catalog::scan` lists no retail slots and keeps added cars per car, a model-less one unavailable with `needs the
 RBR install (no model of its own)`; Welcome offers `Start without RBR`, Settings adds the install back or clears
 to no install, and the NGP download works with no install. Skipped: retail cars and stages (none listed), the
-rally school (no retail maps), and model-less added cars (listed, not drivable).
+rally school (no retail maps), and model-less added cars (listed, not drivable). `scripts/discless-smoke.sh`
+repeats this end to end on a fresh home (launcher commands, autopilot, screenshot, sound, log scan).

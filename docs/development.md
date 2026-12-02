@@ -250,6 +250,17 @@ car got, how the drive and the race ended, the worst distance off and height und
 error. It is resumable (a drive with a log is skipped) and opens no input device. A stuck or off-road drive is mostly
 the autopilot's (hairpins, props); results: [verification.md](../notes/verification.md#stage-sweep).
 
+## Disc-less smoke
+
+`scripts/discless-smoke.sh` checks that ReRBR runs with no retail install: it assembles a fresh temporary player
+home (no install) from an NGP 7.4.778 download, car packs and BTB stage sources (`-n`/`-c`/`-s`, or
+`RBR_DISCLESS_*`), asks the launcher for the exact commands (`rerbr --command`) and drives every startable stage
+with them: `rbr-standalone --boot` plus the autopilot (default 60000 steps), one viewer `--screenshot` (chase,
+HUD on) and, once, a few seconds of `rbr-sound` from an autopilot replay. All program logs are scanned for
+panic/error/"not found"/"missing" against `data/discless-allowlist.txt`; any new line fails the run with one
+`discless-smoke: PASS/FAIL` line. Needs a display for the screenshots (as for the reference shots); nothing is
+read or written outside the temp dir.
+
 ## Packaging
 
 `scripts/package.sh` builds the players' download into `dist/` with `cargo build --profile play`. The version is the
