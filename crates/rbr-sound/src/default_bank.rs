@@ -118,14 +118,12 @@ pub enum EngineType {
     Boxer4,
     I5,
     I6,
-    V6,
     V8,
 }
 
 impl EngineType {
     /// The bank for `cylinders` cylinders with the `boxer` flag: the boxer bank for a flat-four, the i5 for five,
-    /// the i6 for six (every 6-cylinder RSF car is a flat-six Porsche, even-firing as an inline-6; the v6 bank
-    /// stands ready for a V6 once the class carries a V fact), the v8 for seven and up (10/12 round to it), the i4
+    /// the i6 for six (every 6-cylinder RSF car is a flat-six Porsche, even-firing as an inline-6), the v8 for seven and up (10/12 round to it), the i4
     /// for the rest (1-4, so 3 cylinders play the i4 bank).
     pub fn of(cylinders: u32, boxer: bool) -> EngineType {
         match (cylinders, boxer) {
@@ -162,126 +160,20 @@ const OFF_DB: f32 = -5.0;
 /// The int bus's cabin low-pass, Hz (the mixer's cabin cutoff, which filters no FMOD voice itself).
 const CABIN_CUTOFF: f32 = 1000.0;
 
-/// The i4 steady-rpm loops, 1000-9000 rpm in 500 rpm steps (`sounds/engines/i4/`, OGG Vorbis).
-const I4: [&[u8]; N_LOOPS] = [
-    include_bytes!("../sounds/engines/i4/1000.ogg"),
-    include_bytes!("../sounds/engines/i4/1500.ogg"),
-    include_bytes!("../sounds/engines/i4/2000.ogg"),
-    include_bytes!("../sounds/engines/i4/2500.ogg"),
-    include_bytes!("../sounds/engines/i4/3000.ogg"),
-    include_bytes!("../sounds/engines/i4/3500.ogg"),
-    include_bytes!("../sounds/engines/i4/4000.ogg"),
-    include_bytes!("../sounds/engines/i4/4500.ogg"),
-    include_bytes!("../sounds/engines/i4/5000.ogg"),
-    include_bytes!("../sounds/engines/i4/5500.ogg"),
-    include_bytes!("../sounds/engines/i4/6000.ogg"),
-    include_bytes!("../sounds/engines/i4/6500.ogg"),
-    include_bytes!("../sounds/engines/i4/7000.ogg"),
-    include_bytes!("../sounds/engines/i4/7500.ogg"),
-    include_bytes!("../sounds/engines/i4/8000.ogg"),
-    include_bytes!("../sounds/engines/i4/8500.ogg"),
-    include_bytes!("../sounds/engines/i4/9000.ogg"),
-];
-/// The boxer4 steady-rpm loops, 1000-9000 rpm in 500 rpm steps (`sounds/engines/boxer4/`, OGG Vorbis).
-const BOXER4: [&[u8]; N_LOOPS] = [
-    include_bytes!("../sounds/engines/boxer4/1000.ogg"),
-    include_bytes!("../sounds/engines/boxer4/1500.ogg"),
-    include_bytes!("../sounds/engines/boxer4/2000.ogg"),
-    include_bytes!("../sounds/engines/boxer4/2500.ogg"),
-    include_bytes!("../sounds/engines/boxer4/3000.ogg"),
-    include_bytes!("../sounds/engines/boxer4/3500.ogg"),
-    include_bytes!("../sounds/engines/boxer4/4000.ogg"),
-    include_bytes!("../sounds/engines/boxer4/4500.ogg"),
-    include_bytes!("../sounds/engines/boxer4/5000.ogg"),
-    include_bytes!("../sounds/engines/boxer4/5500.ogg"),
-    include_bytes!("../sounds/engines/boxer4/6000.ogg"),
-    include_bytes!("../sounds/engines/boxer4/6500.ogg"),
-    include_bytes!("../sounds/engines/boxer4/7000.ogg"),
-    include_bytes!("../sounds/engines/boxer4/7500.ogg"),
-    include_bytes!("../sounds/engines/boxer4/8000.ogg"),
-    include_bytes!("../sounds/engines/boxer4/8500.ogg"),
-    include_bytes!("../sounds/engines/boxer4/9000.ogg"),
-];
-/// The i5 steady-rpm loops, 1000-9000 rpm in 500 rpm steps (`sounds/engines/i5/`, OGG Vorbis).
-const I5: [&[u8]; N_LOOPS] = [
-    include_bytes!("../sounds/engines/i5/1000.ogg"),
-    include_bytes!("../sounds/engines/i5/1500.ogg"),
-    include_bytes!("../sounds/engines/i5/2000.ogg"),
-    include_bytes!("../sounds/engines/i5/2500.ogg"),
-    include_bytes!("../sounds/engines/i5/3000.ogg"),
-    include_bytes!("../sounds/engines/i5/3500.ogg"),
-    include_bytes!("../sounds/engines/i5/4000.ogg"),
-    include_bytes!("../sounds/engines/i5/4500.ogg"),
-    include_bytes!("../sounds/engines/i5/5000.ogg"),
-    include_bytes!("../sounds/engines/i5/5500.ogg"),
-    include_bytes!("../sounds/engines/i5/6000.ogg"),
-    include_bytes!("../sounds/engines/i5/6500.ogg"),
-    include_bytes!("../sounds/engines/i5/7000.ogg"),
-    include_bytes!("../sounds/engines/i5/7500.ogg"),
-    include_bytes!("../sounds/engines/i5/8000.ogg"),
-    include_bytes!("../sounds/engines/i5/8500.ogg"),
-    include_bytes!("../sounds/engines/i5/9000.ogg"),
-];
-/// The i6 steady-rpm loops, 1000-9000 rpm in 500 rpm steps (`sounds/engines/i6/`, OGG Vorbis).
-const I6: [&[u8]; N_LOOPS] = [
-    include_bytes!("../sounds/engines/i6/1000.ogg"),
-    include_bytes!("../sounds/engines/i6/1500.ogg"),
-    include_bytes!("../sounds/engines/i6/2000.ogg"),
-    include_bytes!("../sounds/engines/i6/2500.ogg"),
-    include_bytes!("../sounds/engines/i6/3000.ogg"),
-    include_bytes!("../sounds/engines/i6/3500.ogg"),
-    include_bytes!("../sounds/engines/i6/4000.ogg"),
-    include_bytes!("../sounds/engines/i6/4500.ogg"),
-    include_bytes!("../sounds/engines/i6/5000.ogg"),
-    include_bytes!("../sounds/engines/i6/5500.ogg"),
-    include_bytes!("../sounds/engines/i6/6000.ogg"),
-    include_bytes!("../sounds/engines/i6/6500.ogg"),
-    include_bytes!("../sounds/engines/i6/7000.ogg"),
-    include_bytes!("../sounds/engines/i6/7500.ogg"),
-    include_bytes!("../sounds/engines/i6/8000.ogg"),
-    include_bytes!("../sounds/engines/i6/8500.ogg"),
-    include_bytes!("../sounds/engines/i6/9000.ogg"),
-];
-/// The v6 steady-rpm loops, 1000-9000 rpm in 500 rpm steps (`sounds/engines/v6/`, OGG Vorbis).
-const V6: [&[u8]; N_LOOPS] = [
-    include_bytes!("../sounds/engines/v6/1000.ogg"),
-    include_bytes!("../sounds/engines/v6/1500.ogg"),
-    include_bytes!("../sounds/engines/v6/2000.ogg"),
-    include_bytes!("../sounds/engines/v6/2500.ogg"),
-    include_bytes!("../sounds/engines/v6/3000.ogg"),
-    include_bytes!("../sounds/engines/v6/3500.ogg"),
-    include_bytes!("../sounds/engines/v6/4000.ogg"),
-    include_bytes!("../sounds/engines/v6/4500.ogg"),
-    include_bytes!("../sounds/engines/v6/5000.ogg"),
-    include_bytes!("../sounds/engines/v6/5500.ogg"),
-    include_bytes!("../sounds/engines/v6/6000.ogg"),
-    include_bytes!("../sounds/engines/v6/6500.ogg"),
-    include_bytes!("../sounds/engines/v6/7000.ogg"),
-    include_bytes!("../sounds/engines/v6/7500.ogg"),
-    include_bytes!("../sounds/engines/v6/8000.ogg"),
-    include_bytes!("../sounds/engines/v6/8500.ogg"),
-    include_bytes!("../sounds/engines/v6/9000.ogg"),
-];
-/// The v8 steady-rpm loops, 1000-9000 rpm in 500 rpm steps (`sounds/engines/v8/`, OGG Vorbis).
-const V8: [&[u8]; N_LOOPS] = [
-    include_bytes!("../sounds/engines/v8/1000.ogg"),
-    include_bytes!("../sounds/engines/v8/1500.ogg"),
-    include_bytes!("../sounds/engines/v8/2000.ogg"),
-    include_bytes!("../sounds/engines/v8/2500.ogg"),
-    include_bytes!("../sounds/engines/v8/3000.ogg"),
-    include_bytes!("../sounds/engines/v8/3500.ogg"),
-    include_bytes!("../sounds/engines/v8/4000.ogg"),
-    include_bytes!("../sounds/engines/v8/4500.ogg"),
-    include_bytes!("../sounds/engines/v8/5000.ogg"),
-    include_bytes!("../sounds/engines/v8/5500.ogg"),
-    include_bytes!("../sounds/engines/v8/6000.ogg"),
-    include_bytes!("../sounds/engines/v8/6500.ogg"),
-    include_bytes!("../sounds/engines/v8/7000.ogg"),
-    include_bytes!("../sounds/engines/v8/7500.ogg"),
-    include_bytes!("../sounds/engines/v8/8000.ogg"),
-    include_bytes!("../sounds/engines/v8/8500.ogg"),
-    include_bytes!("../sounds/engines/v8/9000.ogg"),
-];
+/// A bank's 17 steady-rpm loops, 1000-9000 rpm in 500 rpm steps (`sounds/engines/<type>/`, OGG Vorbis).
+macro_rules! loops {
+    ($kind:literal) => {
+        loops!($kind; 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000)
+    };
+    ($kind:literal; $($rpm:literal)*) => {
+        [$(include_bytes!(concat!("../sounds/engines/", $kind, "/", stringify!($rpm), ".ogg")) as &[u8]),*]
+    };
+}
+const I4: [&[u8]; N_LOOPS] = loops!("i4");
+const BOXER4: [&[u8]; N_LOOPS] = loops!("boxer4");
+const I5: [&[u8]; N_LOOPS] = loops!("i5");
+const I6: [&[u8]; N_LOOPS] = loops!("i6");
+const V8: [&[u8]; N_LOOPS] = loops!("v8");
 
 /// The default bank for `params`: `params.bank()`'s loops as PCM16 samples, an `engine_int` and an `engine_ext`
 /// event of one looping layer per loop (an rpm region each, auto-pitch from the loop's rpm, an equal-power
@@ -297,7 +189,6 @@ fn bank_of(kind: EngineType) -> fmod::Bank {
         EngineType::Boxer4 => &BOXER4,
         EngineType::I5 => &I5,
         EngineType::I6 => &I6,
-        EngineType::V6 => &V6,
         EngineType::V8 => &V8,
     };
     let mut bytes = Vec::new();
@@ -485,8 +376,7 @@ mod tests {
 
     #[test]
     fn every_bank_builds_its_events_and_loops() {
-        for kind in [EngineType::I4, EngineType::Boxer4, EngineType::I5, EngineType::I6, EngineType::V6, EngineType::V8]
-        {
+        for kind in [EngineType::I4, EngineType::Boxer4, EngineType::I5, EngineType::I6, EngineType::V8] {
             let bank = super::bank_of(kind);
             assert_eq!(bank.samples.len(), N_LOOPS, "{kind:?}");
             for (i, sample) in bank.samples.iter().enumerate() {

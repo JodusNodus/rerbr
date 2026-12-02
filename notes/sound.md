@@ -474,12 +474,12 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 
 Steady-rpm loops rendered offline with DasEtwas/enginesound @ `e5fcca5` (MIT, `scripts/engine-banks/render.py`,
 configs `scripts/engine-banks/*.esc` derived from its examples: i4/i5 verbatim, boxer4 with unequal-length
-headers, i6/v6/v8 even-fire derivations) replace the rejected synthesis, laid out as an in-memory FMOD bank
+headers, i6/v8 even-fire derivations) replace the rejected synthesis, laid out as an in-memory FMOD bank
 (`rbr_sound::default_bank::bank`, `FmodCar::new`): an `engine_int`/`engine_ext` event of one looping layer per loop
 (rpm region each, auto-pitch from the loop's rpm, equal-power crossfade over rpm), on buses that dull (3 kHz,
 -5 dB, from the Fiesta Rally2 bank's on/off-throttle spectra at the same rpm) and quieten off the throttle; the int
-bus adds the 1 kHz cabin low-pass. Six banks (i4, boxer4, i5, i6, v6, v8; 1000-9000 rpm every 500, 2.0 s seamless,
-44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 2.08 MB), picked by cylinders plus a Subaru boxer flag from
+bus adds the 1 kHz cabin low-pass. Five banks (i4, boxer4, i5, i6, v8; 1000-9000 rpm every 500, 2.0 s seamless,
+44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 1.82 MB), picked by cylinders plus a Subaru boxer flag from
 `rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). The level comes from `fmod`'s trims like any bank. The bank
 has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Bankless cars
 get it disc-less always and with the install only under `--default-bank` (which forces it on a bank car too, for

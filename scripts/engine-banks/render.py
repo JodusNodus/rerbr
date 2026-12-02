@@ -26,9 +26,6 @@ files unmodified except i4/i5):
 - `i5.esc`: upstream `example5.esc` verbatim (inline-5).
 - `i6.esc`: `example5.esc` plus a sixth cylinder (a copy of its first):
   even-fire inline-6, crank offsets k/6.
-- `v6.esc`: `example4.esc`'s cylinders cycled to six: even-fire V6,
-  crank offsets k/6 (a 60-degree V6 fires every 120 degrees, as the
-  inline-6 does; the banks differ only in the inherited plumbing).
 - `v8.esc`: `example4.esc`'s cylinders cycled to eight: crossplane V8,
   crank offsets k/8 (even 90-degree firing).
 
@@ -53,7 +50,7 @@ import numpy as np
 
 ENGINESOUND_URL = "https://github.com/DasEtwas/enginesound"
 ENGINESOUND_REV = "e5fcca587397c0c8ba9c9d24874b951fed74d260"
-TYPES = ["i4", "boxer4", "i5", "i6", "v6", "v8"]
+TYPES = ["i4", "boxer4", "i5", "i6", "v8"]
 RPMS = list(range(1000, 9001, 500))
 SR = 44100
 VOLUME = 0.35
