@@ -62,16 +62,14 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
 Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `hud::stock`, parts in `hud::mod`
 (`viewer --hud-hide`, `--hud-show`); split references in `hud::splits`. A recorded drive shows only speed, gear, rpm and controls.
 
-- Disc-less pace symbols (ours; `hud::stock::pace_vector`, drawn when the menu bank has no sprite): our own vector
-  icons, all six corner grades and the eight other symbol kinds (text calls keep their words). Broad common-stem
-  corner arrows tighten through the called grades 6 easy to 2 the 90 and H the hairpin, with the digit under the
-  arrow; a full-S twisty, narrows with a direction arrow, a solid crest (bump and jump share it), three ford waves,
-  an open caution triangle, a speed-ticked flat, an arch bridge and a dashed straight. Same box/tint/alpha and left
-  mirroring as the sprites, with a dark outline under each stroke. The redraw widened the strokes and arrowheads,
-  opened out the hairpin and simplified the small glyphs after reviewing retail/old/new at 72-point HUD size and 3x
-  (2026-12-02); a second pass drew the corners as a stem into a fixed-length circular arc (radius = length / turn, so 20/45/70/95/125/175 degrees read apart), centred each arrow in the box, made the caution mark and the ford waves bolder, ended the twisty in a straight run for its head, and joined the triangle and bridge as single outlines. a third pass (2026-12-02) redrew the corners as long box-height arrows (straight run, circular bend of 10/28/48/70/95/180 degrees for the grades 6 to H, small knocked-out number badge at the foot), the twisty as a smooth S, the crest as a hump profile with vanishing dashes, flat as double chevrons, straight as a dashed arrow, and bolded the caution and bridge. The sprite path still wins by default; `viewer
-  --own-pace-icons` is the development A/B, and an install stage-621 chase shot without it is byte-identical to
-  main (RMSE 0). Contact sheet: `cargo run -p rbr-render --example pace_sheet` (`--sprites`, `--scale N`, `--out FILE`).
+- Pace symbols (ours; `hud::stock::pace_vector`, for everyone since 2026-12-02, approved by eye): vector icons drawn
+  in code for all six corner grades and the eight other kinds (text calls keep their words). Corners are long
+  box-height arrows (straight run, circular bend of 10/28/48/70/95/180 degrees for 6 to H, a small number badge at the
+  foot); a smooth-S twisty, narrows with a direction arrow, a hump crest (bump and jump share it), three ford waves, a
+  caution triangle, double-chevron flat, an arch bridge and a dashed straight. Same box/tint/alpha and left mirroring
+  as the sprites, a dark outline under each stroke. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are read only
+  by `viewer --retail-pace-icons` (development A/B). Contact sheet: `cargo run -p rbr-render --example pace_sheet`
+  (`--sprites`, `--scale N`, `--out FILE`); retail/pass 2/pass 3 in `/tmp/pace-icons/sheet-compare3.png`.
 - The game's 3D notes (`AID_MARKER`) are not drawn (dropped 2026-10-27).
 - The minidash and digidash art is not drawn (not in code).
 - Telemetry parts (ours, 2026-11-12; `hud::telemetry`, drawn by `hud::stock::telemetry`), off unless shown: `viewer

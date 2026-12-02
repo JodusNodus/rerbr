@@ -1,7 +1,6 @@
-//! Our own pace-note symbols for a disc-less setup: when the menu bank's sprite for a symbol is missing
-//! ([`super::pace`]), we draw the symbol ourselves with the egui [`Painter`] instead of falling back to words.
-//! This is our own design (drawn in code, no assets): a corner is a broad arrow whose bend tightens with the grade
-//! and whose called grade sits under it; the other calls use simple, distinct road and warning glyphs. Kinds without
+//! Our pace-note symbols, drawn with the egui [`Painter`] (the game's sprites only for the development A/B,
+//! [`super::pace`]). Our own design, drawn in code, no assets: a corner is a long arrow whose bend tightens with the
+//! grade, its number in a small badge at the foot; the other calls use simple, distinct road and warning glyphs. Kinds without
 //! an obvious glyph (a custom co-driver's text calls) keep the words.
 //!
 //! The icons keep the sprite path's rules: they fill the same box, are drawn in the symbol's colour at its alpha,
