@@ -23,6 +23,10 @@ use crate::Form;
 /// A dropdown's width in a row of a column.
 pub(crate) const DROPDOWN: f32 = 170.0;
 
+/// The Sky look's dropdown: its names are short, so it is narrower than [`DROPDOWN`], leaving room for
+/// Adjust… beside it.
+const SKY_DROPDOWN: f32 = 120.0;
+
 /// The Weather combo's choice: a game preset, or one season row of the map (its section).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum WeatherSel {
@@ -490,17 +494,17 @@ impl Form {
             let looks = self.look();
             labelled(rows, "Sky", &tip, |ui| {
                 let mut picked = None;
-                ComboBox::from_id_salt("sky look").width(DROPDOWN).selected_text(looks.unwrap_or("Own mix")).show_ui(
-                    ui,
-                    |ui| {
+                ComboBox::from_id_salt("sky look")
+                    .width(SKY_DROPDOWN)
+                    .selected_text(looks.unwrap_or("Own mix"))
+                    .show_ui(ui, |ui| {
                         for look in LOOKS {
                             let name = look.name(snowy);
                             if ui.selectable_label(looks == Some(name), name).clicked() {
                                 picked = Some(look);
                             }
                         }
-                    },
-                );
+                    });
                 ui.toggle_value(&mut self.weather_adjust, "Adjust…");
                 if let Some(look) = picked {
                     self.apply_look(look);
