@@ -12,6 +12,7 @@ use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale, Reflections};
 
 use crate::kit;
 use crate::pages::{combo, Choice};
+use crate::responsive;
 use crate::settings_page::{label_cell, row_tip};
 use crate::Form;
 
@@ -293,7 +294,8 @@ fn present_label(present: Present) -> (&'static str, &'static str) {
 /// The frame caps offered, frames a second (`viewer --max-fps`); 0, the first, is none.
 pub const FRAME_CAPS: [u32; 7] = [0, 30, 60, 90, 120, 144, 240];
 
-/// A whole-number slider with its unit `suffix` and hover `tip`.
+/// A whole-number slider with its unit `suffix` and hover `tip`: full width when there is room, narrower in a
+/// narrow column.
 pub(crate) fn slider(
     ui: &mut egui::Ui,
     value: &mut f32,
@@ -301,7 +303,7 @@ pub(crate) fn slider(
     suffix: &str,
     tip: &str,
 ) {
-    ui.spacing_mut().slider_width = 180.0;
+    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(100.0, 180.0);
     ui.add(egui::Slider::new(value, range).step_by(1.0).fixed_decimals(0).suffix(suffix)).on_hover_text(tip);
 }
 
@@ -365,17 +367,23 @@ pub const MAX_VOLUME: f32 = 4.0;
 /// The loudest each sound group takes (`viewer --volumes`).
 pub const MAX_GROUP_VOLUME: f32 = 2.0;
 
+/// The narrowest a column of the page goes: the two columns (Display with Screen, Camera and HUD; Quality with
+/// Sound) stand side by side from 1280 up and stack at 1024 ([`responsive::flow`]).
+const MIN_COLUMN: f32 = 380.0;
+
 impl Form {
     /// The Graphics & sound page: the window, the camera and the HUD on the left; the renderer's quality and the sound
     /// on the right.
     pub fn graphics_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("graphics").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
-                ui.columns(2, |columns| {
-                    self.view_fields(&mut columns[0]);
-                    self.quality(&mut columns[1]);
-                    columns[1].add_space(14.0);
-                    self.sound(&mut columns[1]);
+                responsive::flow(ui, "graphics", MIN_COLUMN, 2, |ui, group| match group {
+                    0 => self.view_fields(ui),
+                    _ => {
+                        self.quality(ui);
+                        ui.add_space(14.0);
+                        self.sound(ui);
+                    }
                 });
             })
         });
@@ -614,7 +622,7 @@ impl Form {
             ];
             for (label, tip, value, max) in list {
                 row_tip(rows, label, tip, |ui| {
-                    ui.spacing_mut().slider_width = 220.0;
+                    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(120.0, 220.0);
                     ui.add(egui::Slider::new(value, 0.0..=max).max_decimals(2)).on_hover_text(tip);
                 });
             }
