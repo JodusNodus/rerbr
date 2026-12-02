@@ -29,7 +29,7 @@ impl Sprites {
         let mut pictures = Pictures::new(data.clone());
         let pixels: Vec<_> = pace::SPRITES.filter_map(|s| Some((s, pictures.sprite(s)?))).collect();
         if pixels.is_empty() {
-            eprintln!("hud: no pace sprites in the menu bank: the notes are drawn as words");
+            eprintln!("hud: no pace sprites in the menu bank: drawing our own icons");
         }
         Sprites { pixels, textures: HashMap::new() }
     }

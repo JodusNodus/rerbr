@@ -183,7 +183,9 @@ The A list (tolerated, skipped with a log line, no error):
 - `Cars/GhostCarSettings.ini` (`rbr-render/src/ghost.rs:Look::load`): the defaults (silent).
 - The HUD sprite bank (`Generic/PC_Generic_1280.bnk`, `rbr-render/src/stage_picture.rs:Pictures::sprite`): `None` with
   one `stage pictures: ... not found` line (was per-sprite, now once); the HUD logs
-  `hud: no pace sprites in the menu bank: the notes are drawn as words` and draws text.
+  `hud: no pace sprites in the menu bank: drawing our own icons` and draws our vector icons
+  (`hud::stock::pace_vector`; text calls still words). The stage picture stays `None` disc-less: the loading screen shows the title and bar without one
+  and the launcher falls back to the driveline outline, so nothing visible is wrong and no placeholder was added.
 - `Strings/bstrings.eng` (`rbr-formats/src/strings.rs:english`): callers already take `Option` (launcher pages) or
   log and continue (viewer school reasons `school reasons unavailable`, pause/retire/school panels return without
   strings); no change needed.
