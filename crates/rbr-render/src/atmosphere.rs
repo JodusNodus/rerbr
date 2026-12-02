@@ -658,7 +658,8 @@ pub(crate) const HEAVY_FOG: f32 = 100.0;
 /// - Rain: Koschmieder over the rain's extinction, `0.248 R^0.67` per km (Carbonneau's `1.076 R^0.67` dB/km, the
 ///   free-space optics fit), at the US Federal Meteorological Handbook No. 1's rates: light rain to 2.5 mm/h (at
 ///   2.5 mm/h, 6.5 km; 7000), heavy rain over 7.6 mm/h (at 16 mm/h, 1.9 km; 2000).
-/// - Snow: the Handbook's intensity by visibility: light snow 1 km and more (1500), heavy snow 400 m and less (300).
+/// - Snow: the Handbook's intensity by visibility: light snow over 1/2 mile (800 m; 1500), heavy snow 1/4 mile
+///   (400 m) and less (300).
 /// - `nosnow`, a snow stage's dry overcast: no fog or falling snow, the light haze's 4 to 10 km (10000).
 struct Look {
     visibility: Option<f32>,

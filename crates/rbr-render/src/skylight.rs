@@ -48,6 +48,12 @@ struct Air {
     height: f32,
 }
 
+/// The aerosol depths sit in the measured ranges at 550 nm (Hess, Koepke and Schult 1998, OPAC: clean continental 0.064,
+/// average continental 0.151, polluted 0.327), the humid weathers' grown by the aerosol's swelling with humidity
+/// (Hänel 1976, `(1 - RH)^-0.3`: 1.6 times at 80 %, 2 at 90 %). The reaches put the visibility (95 % hidden, 2.5 times
+/// the reach) in the International Visibility Code's bands: clear 19 km (clear, 10 to 20), hazy 5.7 km (light haze, 4
+/// to 10), rain 11.5 km.
+///
 /// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words (2026-11-21): the clear day
 /// as Joux Verte's mountain against a photograph (`notes/assetto.md`: a warm grey at aerosol 0.2 drew it near white,
 /// this blue-grey within 15 levels of the photograph); the other two as the `crisp` and `hazy` words' were before. A
