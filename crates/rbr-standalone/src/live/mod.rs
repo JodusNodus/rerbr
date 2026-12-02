@@ -71,6 +71,7 @@ use rbr_gameplay::filter::{Grid, Raw};
 use rbr_gameplay::flow::EndPage;
 use rbr_gameplay::flow::FlowEvents;
 use rbr_gameplay::game::{FrameInput, Game};
+use rbr_gameplay::ini::Ini;
 use rbr_gameplay::markers::MarkerEvent;
 #[cfg(test)]
 use rbr_gameplay::markers::MarkerSettings;
@@ -110,7 +111,6 @@ mod record;
 mod start;
 mod telemetry;
 
-use start::install_filter_ini;
 pub use start::RallyNext;
 pub use telemetry::Telemetry;
 
@@ -377,7 +377,7 @@ impl<'a> Live<'a> {
     }
 
     /// The player's stage record and personal best (`--saves`), compared in the split record and written at the end.
-    /// A profile written at the race's end that had no file holds the install's new-profile grid ([`Grid::loaded`],
+    /// A profile written at the race's end that had no file holds the built-in new-profile grid ([`Grid::loaded`],
     /// the wheel without its speed fade).
     /// The profile's input filter grid replaces the settings' as `E20ReadProfile` reads it
     /// ([`Grid::from_profile`]).
@@ -388,7 +388,7 @@ impl<'a> Live<'a> {
                     self.game.set_filter_grid(grid);
                 }
             }
-            None => saves.set_new_filter(Grid::loaded(&install_filter_ini()).without_wheel_fade().to_profile()),
+            None => saves.set_new_filter(Grid::loaded(&Ini::default()).without_wheel_fade().to_profile()),
         }
         // A circuit session beats the profile's best lap on this circuit.
         if let (Some(best), Some(laps)) = (saves.best_lap(), self.laps.as_mut()) {
