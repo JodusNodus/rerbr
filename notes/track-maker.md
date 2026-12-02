@@ -605,6 +605,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   0.0095 (7 cm leaves: 4.7 cm read as static at 10 m), `TWIG` [32,35,26] 0.008; the box's top billows (|sin| of 1.3, 2.3,
   3.7 m) and its lumps 2.5x deeper at `shag` 1. Clipped hedges unchanged (all of it scales by `shag`). Open: the face is
   stretched with the instance (sections are 1.6 m, lane rows up to 3.8 m), streaks on tall rows.
+- Hedges on banks (2 Dec): a box stands on the lower of its two faces' feet (it stood on the centre's ground, the downhill
+  face floating: grey slabs on the cutting at s 9637), and a shrub on ground steeper than `HEDGE_STEEP` 1.0 (45°, over 1.4 m)
+  is no hedge's, it stays a bush (0.7 also took the bank-top lane hedge at 12777). Drawn only (proof PASS, 9.45-9.75 km).
 - Hedge shape: a field section's top is `Shape` swells (1.2-3.3 m, x1.6 at shag 1) plus short steps (0.3-1.7 m, `PER_METRE` 4), `FIELD_RAGGED` 0.2; the "pyramids" at 6250 were the long swells (flat `Shape` = a flat box). Trimmed looks come from `buildings::Set::dwellings` (houses of 50 m2+, not sheds or barns) within `NEAT_REACH`; trimmed stubs of 2 shrubs or fewer are dropped (`NEAT_STUB_MIN`: boxes in pastures).
 - Renderer facts found on hedges: a mesh's x and z span half the section length either way; the shader turns a back face's normal,
   so thin triangles need straight-up normals; v reads down the picture from row 0; the writer draws every placement's card quad,

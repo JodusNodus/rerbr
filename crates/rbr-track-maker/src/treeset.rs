@@ -1984,6 +1984,8 @@ const HEDGE_GAP: f64 = 0.17;
 const HEDGE_FROM: f64 = 1.;
 /// ... trimmed hedges (among houses) from this height.
 const NEAT_FROM: f64 = 0.5;
+/// A shrub on ground steeper than this (rise over run, 45 degrees) is not a hedge's (0.7 took the bank-top hedge at s 12777).
+const HEDGE_STEEP: f64 = 1.;
 
 /// A shrub's ground slope (rise over run, 0 for trees): its card's flat base spans the crown's width, so on a bank the
 /// downhill end floated by the drop across half of it and low cards stacked into the horizontal "slabs" seen on
@@ -2425,8 +2427,9 @@ impl Models {
             }
             let trim = trims.iter().rfind(|x| x.polygon.len() >= 3 && x.contains(t.e, t.n));
             let is_neat = neat(t) || trim.is_some_and(|x| x.trimmed);
-            // A trimmed hedge is drawn at its own level whatever its low returns say.
-            if t.height < if is_neat { NEAT_FROM } else { HEDGE_FROM } {
+            // A trimmed hedge is drawn at its own level whatever its low returns say. A shrub on a steep bank stays a bush:
+            // the video's cuttings carry loose scrub, and a box there stands on one edge.
+            if t.height < if is_neat { NEAT_FROM } else { HEDGE_FROM } || gradient(t, ground) > HEDGE_STEEP {
                 continue;
             }
             // A gap of the shaggy shape is a low stretch here: a row is continuous.

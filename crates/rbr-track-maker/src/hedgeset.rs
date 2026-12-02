@@ -866,6 +866,13 @@ impl HedgeSet {
                     .clamp(if field { FIELD_MIN_SIZE } else { MIN_SIZE }, MAX_SIZE);
                 // ... and stands a few centimetres in or out of the line, so the front is not one plane.
                 let off = STAGGER * (((hash(centre[1], centre[0]) >> 24) & 0xFFFF) as f64 / 65_536. - 0.5) * 2.;
+                // On a bank the box stands on the lower of its two faces' feet: on the centre's ground its downhill face
+                // floated over the slope (a grey slab on the cutting at s 9637).
+                let half = section.depth * size / 2.;
+                let z = [-half, half]
+                    .into_iter()
+                    .filter_map(|k| ground(centre[0] - heading.sin() * k, centre[1] + heading.cos() * k))
+                    .fold(z, f64::min);
                 let position = [centre[0] - heading.sin() * off, centre[1] + heading.cos() * off, z];
                 let model = if near(position) { &section.key } else { &section.cards };
                 let width = step * OVERLAP / (section.length * size);
@@ -1160,6 +1167,13 @@ mod tests {
             placed.iter().map(|p| p.position).collect::<Vec<_>>()
         );
         assert!(again.iter().all(|p| p.model.ends_with("~cards")));
+        // Across a bank falling east at 1 in 2, each box stands on its downhill face's foot.
+        let bank = |e: f64, _: f64| Some(-0.5 * e);
+        let on_bank = set.place_line(&line, &[2., 2.], &spec, &bank, &|_| true);
+        for p in &on_bank {
+            let depth = set.sections.iter().find(|s| s.key == p.model).unwrap().depth * p.size;
+            assert!((p.position[2] + 0.5 * (p.position[0] + depth / 2.)).abs() < STAGGER, "{p:?}");
+        }
     }
 
     #[test]
