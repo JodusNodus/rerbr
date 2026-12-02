@@ -2474,6 +2474,7 @@ dependencies = [
  "futures-executor",
  "glam",
  "hound",
+ "image",
  "libc",
  "naga",
  "objc2 0.6.5",

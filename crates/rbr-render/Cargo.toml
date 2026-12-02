@@ -77,3 +77,5 @@ libc = "0.2"
 
 [dev-dependencies]
 naga = { version = "30.0.1", features = ["wgsl-in", "spv-out"] }
+# The pace-icon contact sheet (`examples/pace_sheet.rs`) rasterizes headless egui output to a PNG.
+image = { version = "0.25", default-features = false, features = ["png"] }
