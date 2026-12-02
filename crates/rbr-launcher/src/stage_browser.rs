@@ -649,7 +649,7 @@ impl StageBrowser {
         let title = if self.page { "Stages".to_owned() } else { format!("Choose a {noun}") };
         let subtitle = Some(self.heading.as_str()).filter(|h| self.page && !h.is_empty());
         let get_more: &[_] = if self.page {
-            &[("Get more stages…", "Stages from RSF, BTBfin, RBR Czech and Assetto Corsa sites")]
+            &[("Get more stages…", "Stages from RSF, BTBfin, RBR Czech, Cortomaltese and Assetto Corsa sites")]
         } else {
             &[]
         };
