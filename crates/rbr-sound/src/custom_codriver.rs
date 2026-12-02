@@ -58,8 +58,8 @@ pub struct Voice {
     notes: HashMap<u32, Say>,
     named: HashMap<String, Say>,
     ranges: Vec<(u32, Say)>,
-    /// The calls that say another word than their own: no take plays, so 1.02's sample of the name does (each
-    /// warned about at load).
+    /// The calls that say another word than their own: no take plays, so 1.02's sample of the name does (warned
+    /// about at load).
     pub substituted: Vec<String>,
 }
 
@@ -93,11 +93,6 @@ impl Voice {
             match (takes.is_empty(), legacy) {
                 (false, _) => Say::Takes(takes),
                 (true, Some(word)) => {
-                    eprintln!(
-                        "co-driver: call {} has no take in voice {voice} ({}): 1.02's word plays instead",
-                        call.name,
-                        call.sounds.join(", ")
-                    );
                     substituted.push(call.name.clone());
                     Say::Legacy(word)
                 }
@@ -107,6 +102,9 @@ impl Voice {
         let notes = calls.notes.iter().map(|(&id, call)| (id, say(call, legacy_word(&call.name)))).collect();
         let named = calls.named.iter().map(|(name, call)| (name.clone(), say(call, legacy_word(name)))).collect();
         let ranges = calls.ranges.iter().map(|(&m, call)| (m, say(call, legacy_word(&m.to_string())))).collect();
+        if !substituted.is_empty() {
+            eprintln!("co-driver: voice {voice} has no take for {}: 1.02's word plays instead", substituted.join(", "));
+        }
         Ok((Voice { samples, names, notes, named, ranges, substituted }, calls))
     }
 }
