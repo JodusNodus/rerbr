@@ -18,7 +18,7 @@ use crate::catalog::Map;
 use crate::drive_page::{card, labelled, CardText, Summary, DROPDOWN};
 use crate::kit;
 use crate::pages::combo;
-use crate::responsive::{column, split_columns};
+use crate::responsive;
 use crate::stage_browser::{self, Action, StageRow};
 use crate::theme::{self, ERROR, TEXT, TEXT_2, TEXT_3};
 use crate::Form;
@@ -233,33 +233,34 @@ impl Form {
             self.start();
         }
         kit::body(ui, |ui| {
-            let rects = split_columns(ui.available_rect_before_wrap(), 3);
-            column(ui, rects[0], "circuit car", |ui| {
-                self.car_column(ui, Target::Circuit);
-                self.car_rows(ui);
-            });
-            column(ui, rects[1], "circuit circuit", |ui| self.circuit_column(ui));
-            column(ui, rects[2], "circuit session", |ui| {
-                kit::group_label(ui, "Session", None);
-                kit::panel(ui, |rows| {
-                    let tip =
-                        "Free practice has no end: drive until you stop. A number of laps ends the session after the \
-                               last, with the total time. Your best lap is kept either way";
-                    labelled(rows, "Length", tip, |ui| {
-                        combo(ui, "circuit laps", DROPDOWN, &mut self.circuit.laps, &LAPS, laps_label)
-                            .on_hover_text(tip);
-                    });
-                    let tip =
-                        "The co-driver's calls and the note symbols. Off by default on a circuit: the notes follow a \
-                               stage's road, and a lap is driven from memory";
-                    labelled(rows, "Pace notes", tip, |ui| {
-                        _ = kit::switch(ui, &mut self.circuit.pace_notes).on_hover_text(tip)
-                    });
-                    self.damage_rows(rows);
-                });
-                self.conditions_column(ui, "Circuit's own", true);
+            responsive::flow(ui, "circuit", responsive::COLUMN, 3, |ui, group| match group {
+                0 => {
+                    self.car_column(ui, Target::Circuit);
+                    self.car_rows(ui);
+                }
+                1 => self.circuit_column(ui),
+                _ => self.session_column(ui),
             });
         });
+    }
+
+    /// The Session column: its length and pace notes, damage, and the Drive page's conditions folded into one row.
+    fn session_column(&mut self, ui: &mut egui::Ui) {
+        kit::group_label(ui, "Session", None);
+        kit::panel(ui, |rows| {
+            let tip = "Free practice has no end: drive until you stop. A number of laps ends the session after the \
+                       last, with the total time. Your best lap is kept either way";
+            labelled(rows, "Length", tip, |ui| {
+                combo(ui, "circuit laps", DROPDOWN, &mut self.circuit.laps, &LAPS, laps_label).on_hover_text(tip);
+            });
+            let tip = "The co-driver's calls and the note symbols. Off by default on a circuit: the notes follow a \
+                       stage's road, and a lap is driven from memory";
+            labelled(rows, "Pace notes", tip, |ui| {
+                _ = kit::switch(ui, &mut self.circuit.pace_notes).on_hover_text(tip)
+            });
+            self.damage_rows(rows);
+        });
+        self.conditions_column(ui, "Circuit's own", true);
     }
 
     /// The Circuit column: its card, the favourites and the best lap.
