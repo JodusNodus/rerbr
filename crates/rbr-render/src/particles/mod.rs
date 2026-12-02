@@ -110,7 +110,7 @@ impl Precipitation {
         }
     }
 
-    /// The `TrackSettings.ini` section's weather preset (weather ids 3, 4, 6 and 7: `lightrain`, `heavyrain`,
+    /// The weather row's preset (weather ids 3, 4, 6 and 7: `lightrain`, `heavyrain`,
     /// `lightsnow`, `heavysnow`) gives rain or snow at amount 50 or 100. The wetness of the surfaces plays no part.
     pub fn of(section: Option<&str>) -> Option<Precipitation> {
         let (rain, snow) = crate::atmosphere::Rain::preset(section)?;
@@ -177,7 +177,7 @@ pub struct Particles {
 }
 
 /// What [`Particles::load`] builds the particles for: the stage (`track-54_E`) and its `selection`, the
-/// `TrackSettings.ini` section, the car (its `Cars.ini` folder, for the exhaust), the rain chosen, and whether to read
+/// weather row, the car (its `Cars.ini` folder, for the exhaust), the rain chosen, and whether to read
 /// the game's particle files (`retail`, the development A/B) instead of the built-in particles.
 #[derive(Clone, Copy)]
 pub struct Scene<'a> {
@@ -190,7 +190,7 @@ pub struct Scene<'a> {
 }
 
 impl Particles {
-    /// The particles of `stage` (`track-54_E`) for `selection`, the `TrackSettings.ini` section `section` and the car
+    /// The particles of `stage` (`track-54_E`) for `selection`, the weather row `section` and the car
     /// `car` (its `Cars.ini` folder, for the exhaust), on the stage's collision ground `ground` when it is built
     /// ([`Stage::collision`](crate::stage::Stage::collision)). The wheel spray starts in a neutral dust and no
     /// puddles ([`Particles::use_wheel_spray`]).

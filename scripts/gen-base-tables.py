@@ -9,8 +9,7 @@ written. Two layers, by who may change the file (notes/standalone.md):
 - Embedded-only: read ONLY from the compiled-in copy, never from disc. These
   hash identical between the vanilla retail install and the RSF install, so no
   install can differ: `Misc/nice_w.ini`, `bad_w.ini`, `track_w.ini`, `times.ini`,
-  `ai/ai.ini`, `aidrv.ini` (all of `Root/misc.rbz`, complete) and the complete
-  `Maps/TrackSettings.ini`. In check mode the script also compares them against
+  `ai/ai.ini`, `aidrv.ini` (all of `Root/misc.rbz`, complete). In check mode the script also compares them against
   `RBR_RSF` (else `--rsf`) when set; any difference is an error naming the file.
 - Install first, embedded fallback (through `Data`'s bytes API): `Cars/Cars.ini`
   (the `[Car05]` section alone: what the boot needs so a pack car in slot 5
@@ -51,7 +50,6 @@ ONLY = [
     "Misc/times.ini",
     "Misc/ai/ai.ini",
     "Misc/ai/aidrv.ini",
-    "Maps/TrackSettings.ini",
 ]
 
 HEADER_SECTIONS = re.compile(rb"^\[(?P<name>[^\]\r\n]+)\]")
@@ -74,11 +72,7 @@ def read_install(data):
     got = {}
     misc = zipfile.ZipFile(os.path.join(data, "Root", "misc.rbz"))
     for member in ONLY:
-        if member.startswith("Maps/"):
-            with open(os.path.join(data, member.replace("/", os.sep)), "rb") as f:
-                got[member] = f.read()
-        else:
-            got[member] = misc.read(member)
+        got[member] = misc.read(member)
     return got
 
 
@@ -87,14 +81,10 @@ def read_rsf(rsf):
     got = {}
     misc = zipfile.ZipFile(os.path.join(rsf, "misc.rbz"))
     for member in ONLY:
-        if member.startswith("Maps/"):
-            path = os.path.join(rsf, member.replace("/", os.sep))
-            got[member] = open(path, "rb").read() if os.path.exists(path) else None
-        else:
-            try:
-                got[member] = misc.read(member)
-            except KeyError:
-                got[member] = None
+        try:
+            got[member] = misc.read(member)
+        except KeyError:
+            got[member] = None
     return got
 
 

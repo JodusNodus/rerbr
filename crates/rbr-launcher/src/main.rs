@@ -27,7 +27,7 @@
 //! folder; map 68's one row is in neither list, so the original stops at its int3 for good and bad; ours gives it that row. Road wetness overrides the row's (the
 //! viewer's road, the auto tyre and `rbr-standalone --wetness` follow); road wear is the `.mat` road wear (random
 //! draws it, a specific row takes the chosen wear); the time of day is ours, not the stage's baked light; fog is ours
-//! over the stage (`viewer --fog`). The viewer draws the row's exact `TrackSettings.ini` section (`viewer --sky`).
+//! over the stage (`viewer --fog`). The viewer draws the row's weather from its words (`viewer --sky`).
 //! Road wear defaults to new, and the tyre
 //! defaults to `E74_WeatherKind` for the map surface and derived wetness. `--list` prints the startable map count and
 //! any unavailable-map reasons without opening a window. The field of view is the horizontal one of the in-car views and

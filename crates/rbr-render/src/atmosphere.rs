@@ -1,27 +1,23 @@
-//! A stage's light and haze from `Maps/TrackSettings.ini`: the sun direction, the ambient and diffuse colours, the
-//! car lighting scales and the fog. The file has sections named `NN[MNEO]_[E_]preset_cloud` (for example
-//! `[54E_crisp_clear]`, `[54O_E_lightrain_heavycloud]`). The game builds the name from the weather daemon's state,
-//! which is not decoded (`notes/formats.md` "Shaders and vertex layouts", Clouds and sky), so the section is picked here by the stage
-//! name and a preference per weather ([`section_name`]): a renderer choice, not the game's rule.
+//! A stage's light and haze from its weather (ours, phase 6e): the weather row's words (`NN[MNEO]_[E_]preset_cloud`,
+//! for example `54E_crisp_clear`, `54O_E_lightrain_heavycloud`; the names of the 1.02 `Maps/TrackSettings.ini`
+//! sections, which are no longer read) give the fog, the cloud cover and the car's light ([`Atmosphere::of_words`]);
+//! the sun comes from the bake's fit and the clock (`relight`), the sky and its haze from `skylight`. Without a row the
+//! stage's season row is picked by a preference per weather ([`row_name`]): a renderer choice, not the game's rule.
 //!
-//! How the values are drawn is also ours. The game's stage colour comes from its scattering shaders (`c55`-`c66`,
-//! not reproduced); the renderer uses the section's linear fog (`FogStart`, `FogEnd`, `Fog*`) as the haze, also when
-//! `UseFog` is false (then the values are a far, sky-blue haze that stands in for the scattering).
-//!
-//! `Superbowl_Scale` (settings `+0x20`) scales the backdrop's view depth in the scattering shader (`c66.x`, set by
-//! the superbowl draw 0x1002f0c0; the stage's draw sets 1): [`Atmosphere::superbowl_fog`]. `LoadSkySettings`
-//! (0x100526f0) copies `CloudName` to `+0x60`, past the scales. `Cloud_Scale` is not used here.
+//! The linear fog (`FogStart`, `FogEnd`, `Fog*`) is the haze with the lighting off, also when `UseFog` is false (then
+//! a far, sky-blue haze that stands in for the game's scattering). `Superbowl_Scale` scales the backdrop's view depth
+//! as the game's scattering shader (`c66.x`): [`Atmosphere::superbowl_fog`].
 
 use glam::Vec3;
-use rbr_formats::ini::{self, Section};
-use rbr_formats::{embedded, rsf, stage_files};
+use rbr_formats::{rsf, stage_files};
 
 use crate::stage::Weather;
 
 /// The light and haze a stage is drawn with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Atmosphere {
-    /// The `TrackSettings.ini` section the values come from, `None` for the defaults.
+    /// The weather row's words (`54O_E_lightrain_heavycloud`, the name of its 1.02 `TrackSettings.ini` section) the
+    /// values come from ([`Atmosphere::of_words`]), `None` for the defaults.
     pub section: Option<String>,
     /// The direction the sunlight travels (`SunDir`, stage space, pointing down).
     pub sun_direction: Vec3,
@@ -37,8 +33,7 @@ pub struct Atmosphere {
     /// game's default, 1, elsewhere).
     pub car_deep_shadow: f32,
     /// `Fog{Red,Green,Blue}`, `FogStart` and `FogEnd`, metres from the eye. `UseFog` picks the sky colour
-    /// ([`Atmosphere::zenith`]): a fogged section's sky is its fog. Without `UseFog`, `FogEnd` no nearer than
-    /// [`CLEAR_FOG_END`].
+    /// ([`Atmosphere::zenith`]): a fogged weather's sky is its fog ([`Look`]).
     pub fog_color: Vec3,
     pub fog_start: f32,
     pub fog_end: f32,
@@ -267,11 +262,8 @@ const OVERCAST_NIGHT: f32 = 0.4;
 
 /// The most the haze covers when the section has no fog (`UseFog = false`; ours).
 const CLEAR_HAZE: f32 = 0.6;
-/// The nearest a section without fog has its haze end, metres (ours). The game draws no linear fog then, so `FogEnd`
-/// is left over: the retail sections end at 645 m or farther but 69's light fog (315) and the Rally School's (71, 195),
-/// and some RSF ones at 120 to 215 m (`580M_crisp_clear`, 307, 509) or below zero (568), which hid the stage in a
-/// white wall.
-const CLEAR_FOG_END: f32 = 600.0;
+/// `Superbowl_Scale` of 383 of the 387 retail sections.
+const SUPERBOWL_SCALE: f32 = 0.2;
 
 /// The most the clouds fade into the sky under `UseFog` (ours). The game's `1 - SkyboxSaturation` is mostly 0.84 to 1
 /// in the rain and snow sections, which leaves an almost plain sky; capped, the overcast keeps a soft structure.
@@ -324,99 +316,57 @@ impl Default for Atmosphere {
 }
 
 impl Atmosphere {
-    /// The section for stage `name` (for example `track-54_E`) and `weather` (`dry`, `damp` or `wet`) in the
-    /// embedded `Maps/TrackSettings.ini` (complete; never read from disc, identical across installs), or the
-    /// defaults when neither it nor the stage's own file has a matching section. A stage in a folder of
-    /// its own (`rbr_formats::stage_files`) looks in its `TrackSettings<id>.ini` first (RallySimFans).
-    /// The section `sky` names (the weather row's, `stage::Sky`) when the file has it, else one picked by `weather`.
+    /// The weather of stage `name` (for example `track-54_E`): the row `sky` names (the weather row's words,
+    /// `stage::Sky`), else the stage's season row for `weather` (`dry`, `damp` or `wet`; [`row_name`]). Its light and
+    /// haze come from the words alone ([`Look`]); no `TrackSettings.ini` is read. A stage in a folder of its own
+    /// (RallySimFans) keeps its author's stated time of day: the row's `Comment`, else the folder's name.
     pub fn load(name: &str, weather: &str, sky: Option<&str>) -> Atmosphere {
-        let own = stage_files::folder(name)
+        let Some(section) = sky.map(str::to_owned).or_else(|| row_name(stage_files::name(name), weather)) else {
+            return Atmosphere::default();
+        };
+        let folder = stage_files::folder(name);
+        let comment = folder
             .zip(stage_files::parts(name))
-            .and_then(|(folder, (id, _))| rsf::settings_text(folder, id));
-        let embedded = || embedded::file("Maps\\TrackSettings.ini").map(|b| String::from_utf8_lossy(b).into_owned());
-        let track = stage_files::name(name);
-        [own, embedded()]
-            .into_iter()
-            .flatten()
-            .filter_map(|text| ini::parse(&text).ok())
-            .find_map(|sections| {
-                let named = sky.filter(|sky| sections.iter().any(|s| s.name == *sky)).map(str::to_owned);
-                let section = named.or_else(|| section_name(&sections, track, weather))?;
-                let section = sections.iter().find(|s| s.name == section)?;
-                let mut atmosphere = Atmosphere::from_section(section);
-                // A section whose comment states no time of day takes the stage's name's (the folder's).
-                if atmosphere.stated_time.is_none() {
-                    atmosphere.stated_time = stage_files::folder(name)
-                        .and_then(|folder| folder.file_name()?.to_str())
-                        .and_then(|folder| TimeWord::parse(folder, true))
-                        .map(|word| (word, TimeSource::Name));
-                }
-                Some(atmosphere)
-            })
-            .unwrap_or_default()
+            .and_then(|(folder, (id, _))| rsf::section_comment(folder, id, &section))
+            .and_then(|comment| TimeWord::parse(&comment, false))
+            .map(|word| (word, TimeSource::Comment));
+        let named = || {
+            let folder = folder?.file_name()?.to_str()?;
+            TimeWord::parse(folder, true).map(|word| (word, TimeSource::Name))
+        };
+        Atmosphere { stated_time: comment.or_else(named), ..Atmosphere::of_words(&section) }
     }
 
-    fn from_section(section: &Section) -> Atmosphere {
+    /// The light and haze of a weather row's words (`54O_E_lightrain_heavycloud`): ours, the values most retail
+    /// sections of the same preset and cloud share ([`Look`]).
+    pub fn of_words(section: &str) -> Atmosphere {
+        let lower = section.to_ascii_lowercase();
+        let mut words = lower.rsplit('_');
+        let (cloud, preset) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+        let look = Look::of(preset);
+        let snow = preset.ends_with("snow");
+        let falls = matches!(preset, "lightrain" | "heavyrain" | "lightsnow" | "heavysnow");
         let base = Atmosphere::default();
-        let number = |key: &str, default: f32| section.get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(default);
-        let colour = |prefix: &str, default: Vec3| {
-            Vec3::new(
-                number(&format!("{prefix}Red"), default.x),
-                number(&format!("{prefix}Green"), default.y),
-                number(&format!("{prefix}Blue"), default.z),
-            )
-        };
-        let sun_direction = section
-            .get("SunDir")
-            .map(|v| v.split_whitespace().filter_map(|n| n.parse().ok()))
-            .map(|n| n.collect::<Vec<f32>>())
-            .filter(|n| n.len() == 3)
-            .map(|n| Vec3::new(n[0], n[1], n[2]).normalize_or_zero())
-            .filter(|d| *d != Vec3::ZERO)
-            .unwrap_or(base.sun_direction);
-        let use_fog = section.get("UseFog").is_some_and(|v| v.eq_ignore_ascii_case("true"));
-        let fog_end = number("FogEnd", base.fog_end);
         Atmosphere {
-            section: Some(section.name.clone()),
-            sun_direction,
-            ambient: colour("Ambient", base.ambient),
-            diffuse: colour("Diffuse", base.diffuse),
-            car_ambient: number("Car_Ambient_Lighting", base.car_ambient),
-            car_diffuse: number("Car_Diffuse_Lighting", base.car_diffuse),
-            car_shadow: number("Car_Shadow_Alpha", base.car_shadow),
-            car_deep_shadow: number("Car_Deep_Shadow_Alpha", base.car_deep_shadow),
-            fog_color: colour("Fog", base.fog_color),
-            fog_start: number("FogStart", base.fog_start),
-            fog_end: if use_fog { fog_end } else { fog_end.max(CLEAR_FOG_END) },
-            use_fog,
-            superbowl_fog_start: number("SuperbowlFogStart", base.superbowl_fog_start),
-            superbowl_fog_end: number("SuperbowlFogEnd", base.superbowl_fog_end),
-            superbowl_scale: number("Superbowl_Scale", base.superbowl_scale),
-            cloud_name: section.get("CloudName").map(str::to_owned),
-            skybox_saturation: number("SkyboxSaturation", base.skybox_saturation),
-            night: false,
-            sun_elevation: None,
-            aerosol: None,
-            haze_hue: None,
-            haze_reach: None,
-            mist: None,
-            sky_tint: None,
-            saturation: None,
-            exposure: None,
-            sun_tint: None,
-            sun_stops: None,
-            grade: None,
-            north: None,
-            moon: None,
-            solar_hour: None,
-            relight: None,
-            fog: None,
-            clouds: None,
-            rain: None,
-            stated_time: section
-                .get("Comment")
-                .and_then(|comment| TimeWord::parse(comment, false))
-                .map(|word| (word, TimeSource::Comment)),
+            section: Some(section.to_owned()),
+            car_ambient: if snow { 1.94 } else { base.car_ambient },
+            car_diffuse: if snow { 1.8 } else { base.car_diffuse },
+            car_shadow: match (look.use_fog, preset, cloud) {
+                (true, ..) | (_, _, "heavycloud") => 0.0,
+                (_, "hazy", _) => 0.13,
+                (_, _, "lightcloud") => 0.15,
+                _ => base.car_shadow,
+            },
+            fog_color: look.fog_color,
+            fog_start: look.fog[0],
+            fog_end: look.fog[1],
+            use_fog: look.use_fog,
+            superbowl_fog_start: look.superbowl_fog[0],
+            superbowl_fog_end: look.superbowl_fog[1],
+            cloud_name: Some(cloud_face(cloud, falls).to_owned()),
+            superbowl_scale: SUPERBOWL_SCALE,
+            skybox_saturation: look.skybox_saturation,
+            ..base
         }
     }
 
@@ -552,33 +502,96 @@ impl Atmosphere {
     }
 }
 
-/// The section for stage `name` and `weather`: the sections of the stage's track number and letter (`54E_` for
-/// `track-54_E`, `54O_` for `track-54_O`), the first whose name holds one of the weather's presets, else the first of
-/// the track's. Ours (see the module docs).
-fn section_name(sections: &[Section], name: &str, weather: &str) -> Option<String> {
-    let (number, letter) = rbr_formats::stage_files::parts(name)?;
-    let prefix = format!("{number}{letter}_");
+/// The section name of stage `name`'s season row for `weather` (ours): of the retail season's rows of its map and
+/// letter (`Season::load`), the first whose words hold one of the weather's presets, else the first; a stage without
+/// rows (RallySimFans, BTB) the weather's own words under the stage's map and letter.
+fn row_name(name: &str, weather: &str) -> Option<String> {
+    let (number, letter) = stage_files::parts(name)?;
     let presets: &[&str] = match weather {
         "damp" => &["lightrain", "lightsnow", "lightfog", "crisp_partcloud"],
         "wet" => &["heavyrain", "heavysnow", "hazy_partcloud", "hazy_clear"],
         _ => &["norain_lightcloud", "nosnow_lightcloud", "crisp_clear"],
     };
-    let ours: Vec<&Section> = sections.iter().filter(|s| s.name.starts_with(&prefix)).collect();
+    let season = rbr_gameplay::weather::Season::load();
+    let letter_id = rsf::LETTERS.iter().position(|&l| l == letter)? as u32;
+    let rows: Vec<String> = season
+        .rows_of(number)
+        .filter_map(|i| season.rows.get(i))
+        .filter(|row| row.letter == letter_id)
+        .filter_map(|row| rsf::WeatherRow::section_name(number, row.letter, row.cloud_letter, row.preset, row.cloud))
+        .collect();
+    let own = match weather {
+        "damp" => "crisp_partcloud",
+        "wet" => "heavyrain_heavycloud",
+        _ => "crisp_clear",
+    };
     presets
         .iter()
-        .find_map(|preset| ours.iter().find(|s| s.name.contains(preset)))
-        .or(ours.first())
-        .map(|s| s.name.clone())
+        .find_map(|preset| rows.iter().find(|r| r.contains(preset)).cloned())
+        .or_else(|| rows.first().cloned())
+        .or_else(|| Some(format!("{number}{letter}_{own}")))
+}
+
+/// The global cloud face a cover word shows with the lighting off (`stage::cloud_shows`): the face most retail
+/// sections of the word name, the rain's under a falling sky.
+fn cloud_face(cloud: &str, falls: bool) -> &'static str {
+    match cloud {
+        "clear" => "Us_clear02",
+        "partcloud" => "Us_clouded02",
+        "heavycloud" if falls => "Us_precipitation02_pc",
+        "lightcloud" | "heavycloud" => "Us_overcast02",
+        _ => "Us_partly_clouded02",
+    }
+}
+
+/// The linear fog and the cloud and backdrop haze of a weather preset (ours): the median of the 387 retail
+/// `TrackSettings.ini` sections of the preset (2026-12-02), the clear presets' alike.
+struct Look {
+    use_fog: bool,
+    /// `FogStart`, `FogEnd`, metres.
+    fog: [f32; 2],
+    fog_color: Vec3,
+    skybox_saturation: f32,
+    superbowl_fog: [f32; 2],
+}
+
+impl Look {
+    fn of(preset: &str) -> Look {
+        let fogged = |fog, fog_color: [f32; 3], skybox_saturation, superbowl_fog| Look {
+            use_fog: true,
+            fog,
+            fog_color: Vec3::from(fog_color),
+            skybox_saturation,
+            superbowl_fog,
+        };
+        match preset {
+            "lightfog" => fogged([25.0, 585.0], [0.68, 0.69, 0.76], 0.16, [-5060.0, 6280.0]),
+            "heavyfog" => fogged([-40.0, 300.0], [0.59, 0.63, 0.72], 0.16, [-6750.0, 400.0]),
+            "lightrain" => fogged([-66.0, 405.0], [0.63, 0.64, 0.70], 0.16, [-6490.0, 2920.0]),
+            "heavyrain" => fogged([-105.0, 315.0], [0.45, 0.48, 0.57], 0.12, [-6880.0, 2200.0]),
+            "nosnow" => fogged([-79.0, 570.0], [0.67, 0.67, 0.73], 0.22, [-5840.0, 10000.0]),
+            "lightsnow" => fogged([-144.0, 285.0], [0.67, 0.67, 0.72], 0.18, [-7660.0, 880.0]),
+            "heavysnow" => fogged([-118.0, 195.0], [0.67, 0.67, 0.70], 0.03, [-7400.0, -1040.0]),
+            // crisp, hazy, norain and any word of a community row.
+            _ => {
+                let base = Atmosphere::default();
+                Look {
+                    use_fog: false,
+                    fog: [base.fog_start, base.fog_end],
+                    fog_color: base.fog_color,
+                    skybox_saturation: base.skybox_saturation,
+                    superbowl_fog: [base.superbowl_fog_start, base.superbowl_fog_end],
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_formats::ini;
     use std::path::PathBuf;
-
-    fn sections(text: &str) -> Vec<Section> {
-        ini::parse(text).unwrap()
-    }
 
     #[test]
     fn overcast_by_the_cloud_word_and_the_fog() {
@@ -592,44 +605,28 @@ mod tests {
     }
 
     #[test]
-    fn the_section_follows_the_stage_and_weather() {
-        let s = sections(
-            "[54E_crisp_clear]\nUseFog = false\n[54E_crisp_partcloud]\n[54O_E_lightrain_heavycloud]\n\
-             [54O_E_norain_lightcloud]\n[541E_crisp_clear]\n[21O_E_lightfog_heavycloud]\n\
-             [21O_E_heavyfog_heavycloud]\n",
-        );
-        assert_eq!(section_name(&s, "track-54_E", "dry").as_deref(), Some("54E_crisp_clear"));
-        assert_eq!(section_name(&s, "track-54_E", "damp").as_deref(), Some("54E_crisp_partcloud"));
-        assert_eq!(section_name(&s, "track-54_O", "damp").as_deref(), Some("54O_E_lightrain_heavycloud"));
-        assert_eq!(section_name(&s, "track-54_O", "dry").as_deref(), Some("54O_E_norain_lightcloud"));
-        assert_eq!(section_name(&s, "track-55_O", "dry"), None);
+    fn the_row_follows_the_stage_and_weather() {
+        // A retail map's season rows; a stage without rows takes the weather's own words.
+        let dry = row_name("track-41_M", "dry").unwrap();
+        assert!(dry.starts_with("41M_"), "{dry}");
+        assert_eq!(row_name("track-777_O", "wet").as_deref(), Some("777O_heavyrain_heavycloud"));
+        assert_eq!(row_name("track-777_E", "dry").as_deref(), Some("777E_crisp_clear"));
+        assert_eq!(row_name("tanner", "dry"), None);
     }
 
     #[test]
-    fn values_are_read_from_the_section() {
-        let s = sections(
-            "[10O_N_x]\nSunDir = 0 -2 0\nFogStart = -40.5\nFogEnd = 165\nFogRed = 0.72\nUseFog = true\n\
-             Car_Diffuse_Lighting = 0.5\nCar_Shadow_Alpha = 0.11\n",
-        );
-        let a = Atmosphere::from_section(&s[0]);
-        assert_eq!(a.sun_direction, Vec3::NEG_Y);
-        assert_eq!((a.fog_start, a.fog_end, a.fog_color.x), (-40.5, 165.0, 0.72));
-        assert!(a.use_fog);
-        assert_eq!(a.car_diffuse, 0.5);
-        assert_eq!(a.car_ambient, Atmosphere::default().car_ambient);
-        assert_eq!((a.car_shadow, a.car_deep_shadow), (0.11, 1.0));
+    fn the_words_give_the_light() {
+        let a = Atmosphere::of_words("10O_N_heavyfog_heavycloud");
+        assert!(a.use_fog && a.overcast());
+        assert_eq!((a.fog_start, a.fog_end, a.car_shadow), (-40.0, 300.0, 0.0));
         assert_eq!(a.zenith(), a.fog_color * 0.9);
-    }
-
-    #[test]
-    fn a_clear_sections_fog_ends_no_nearer_than_the_clear_haze() {
-        let s = sections(
-            "[580M_crisp_clear]\nFogStart = 25\nFogEnd = 215\nUseFog = false\n\
-             [54E_crisp_clear]\nFogStart = 259\nFogEnd = 975\nUseFog = false\n",
-        );
-        let [near, far] = [0, 1].map(|k| Atmosphere::from_section(&s[k]));
-        assert_eq!((near.fog_start, near.fog_end), (25.0, CLEAR_FOG_END));
-        assert_eq!((far.fog_start, far.fog_end), (259.0, 975.0));
+        let clear = Atmosphere::of_words("54E_crisp_clear");
+        assert!(!clear.use_fog && !clear.overcast());
+        assert_eq!((clear.fog_end, clear.car_shadow), (975.0, 0.24));
+        assert_eq!(clear.cloud_name.as_deref(), Some("Us_clear02"));
+        let snow = Atmosphere::of_words("12O_M_heavysnow_heavycloud");
+        assert_eq!((snow.car_ambient, snow.cloud_name.as_deref()), (1.94, Some("Us_precipitation02_pc")));
+        assert_eq!(Atmosphere::of_words("45O_N_norain_lightcloud").car_shadow, 0.15);
     }
 
     #[test]
@@ -647,29 +644,18 @@ mod tests {
 
     #[test]
     fn fog_fades_the_clouds_and_the_backdrop() {
-        let s = sections(
-            "[41O_M_heavyrain_heavycloud]\nUseFog = true\nCloudName = Us_precipitation02_pc\nSkyboxSaturation = 0.12\n\
-             [41O_M_norain_lightcloud]\nUseFog = false\nCloudName = Us_overcast02\nSkyboxSaturation = 0.42\n\
-             [10O_N_heavysnow_heavycloud]\nUseFog = true\nSkyboxSaturation = 0.0\n",
-        );
-        let [rain, clear, snow] = [0, 1, 2].map(|i| Atmosphere::from_section(&s[i]));
-        assert_eq!(rain.cloud_name.as_deref(), Some("Us_precipitation02_pc"));
-        assert_eq!(snow.cloud_name, None);
-        assert_eq!(Atmosphere::default().cloud_name, None);
+        let rain = Atmosphere::of_words("41O_M_heavyrain_heavycloud");
+        let clear = Atmosphere::of_words("41O_M_norain_lightcloud");
         // Under fog the clouds fade by `1 - SkyboxSaturation`, at most `CLOUD_HAZE`; clear, not at all.
         assert!((rain.cloud_haze() - CLOUD_HAZE).abs() < 1e-6);
-        assert_eq!(snow.cloud_haze(), CLOUD_HAZE);
         assert_eq!(clear.cloud_haze(), 0.0);
         let partly = Atmosphere { skybox_saturation: 0.5, ..rain.clone() };
         assert!((partly.cloud_haze() - 0.5).abs() < 1e-6);
-        // The clouds' cover follows the cloud word.
+        // The clouds' cover follows the cloud word, the layer the face.
         assert!(rain.cloud_cover() > clear.cloud_cover());
         assert_eq!(Atmosphere::default().cloud_cover(), 0.35);
-        // The clouds' layer follows the cloud face, else the word.
         assert_eq!((rain.cloud_layer(), clear.cloud_layer()), (0.92, 0.72));
-        assert_eq!(snow.cloud_layer(), snow.cloud_cover());
-        // Its range: the superbowl's under fog, else the stage's at the depth times `Superbowl_Scale`.
-        let rain = Atmosphere { superbowl_fog_start: -6880.0, superbowl_fog_end: 2200.0, ..rain };
+        // The backdrop's range: the superbowl's under fog, else the stage's at the depth times `Superbowl_Scale`.
         assert_eq!(rain.superbowl_fog(), [-6880.0, 2200.0]);
         let clear = Atmosphere { fog_start: 240.0, fog_end: 960.0, superbowl_scale: 0.8, ..clear };
         assert_eq!(clear.superbowl_fog(), [300.0, 1200.0]);
@@ -757,26 +743,5 @@ mod tests {
             counts[1],
             counts[2]
         );
-    }
-
-    /// The embedded sky (`RBR_DATA`): complete and equal to the retail file, and the BTB sky stage reads its
-    /// sections from it.
-    #[test]
-    fn embedded_sky_matches_retail() {
-        let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let retail_text =
-            String::from_utf8_lossy(&data.read("Maps\\TrackSettings.ini").expect("retail sky")).into_owned();
-        let embedded_text =
-            String::from_utf8_lossy(rbr_formats::embedded::file("Maps\\TrackSettings.ini").expect("embedded"))
-                .into_owned();
-        let (retail, embedded) = (ini::parse(&retail_text).unwrap(), ini::parse(&embedded_text).unwrap());
-        assert_eq!(embedded, retail);
-        // The skies the BTB sky stage reads come from the embedded sections.
-        for weather in ["dry", "damp", "wet"] {
-            for sky in [None, Some("41M_crisp_clear"), Some("41O_M_heavyrain_heavycloud")] {
-                let atmosphere = Atmosphere::load(rbr_btb::stage::SKY_STAGE, weather, sky);
-                assert!(atmosphere.section.is_some(), "{weather} {sky:?}");
-            }
-        }
     }
 }

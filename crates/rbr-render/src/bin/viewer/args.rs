@@ -274,7 +274,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
               --title TEXT  --pause-menu MOVES  --debug-view MODE
-  look:       --weather dry|damp|wet  --wear new|normal|worn  --sky SECTION  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
+  look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
@@ -734,7 +734,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     value.parse().ok().filter(|n| *n >= 1).ok_or(format!("--at-periods {value}: 1 or more"))?;
             }
             "--sky" => {
-                let value = args.next().ok_or("--sky needs a TrackSettings.ini section")?;
+                let value = args.next().ok_or("--sky needs a weather row (54O_E_lightrain_heavycloud)")?;
                 selection.sky =
                     Some(Sky::parse(&value).ok_or_else(|| format!("--sky {value}: not a weather section"))?);
             }

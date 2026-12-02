@@ -353,6 +353,14 @@ pub fn settings_text(folder: &Path, id: u32) -> Option<String> {
     (!stage_files::encrypted(&bytes)).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The `Comment` of the section `section` of the stage's `TrackSettings<id>.ini` (case ignored): the author's words
+/// for the weather, where some state its time of day (`night`, `sunset`); the only key read, the rest is the 1.02 sky.
+pub fn section_comment(folder: &Path, id: u32, section: &str) -> Option<String> {
+    let sections = ini::parse(&settings_text(folder, id)?).ok()?;
+    let comment = sections.iter().find(|s| s.name.eq_ignore_ascii_case(section))?.get("Comment")?;
+    (!comment.is_empty()).then(|| comment.to_owned())
+}
+
 /// The folder's `TextureFilenameMap<id>.ini` remap, empty when it has none.
 pub fn texture_map(folder: &Path, id: u32) -> Result<FilenameMap, String> {
     let Some(path) = stage_files::in_dir(folder, &format!("TextureFilenameMap{id}.ini")) else {
@@ -558,6 +566,9 @@ mod tests {
         assert_eq!(open(&folder).unwrap().weathers.len(), 0);
         std::fs::write(root.join("Maps").join("TrackSettings777.ini"), "[777M_E_crisp_clear]\r\n").unwrap();
         assert_eq!(open(&folder).unwrap().weathers.len(), 1);
+        std::fs::write(folder.join("TrackSettings777.ini"), "[777M_E_crisp_clear]\r\nComment=Night\r\n").unwrap();
+        assert_eq!(section_comment(&folder, 777, "777m_e_crisp_clear").as_deref(), Some("Night"));
+        assert_eq!(section_comment(&folder, 777, "777M_E_hazy_clear"), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 
