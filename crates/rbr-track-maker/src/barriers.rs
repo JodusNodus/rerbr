@@ -485,6 +485,215 @@ pub fn fill_hedges(
     added
 }
 
+/// Where a fence line comes from, for [`dedupe_fences`]: a lower variant wins over a higher one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FenceSource {
+    /// Read off the video (`--fences`): the roadside fence stands where the video shows it.
+    Hand,
+    /// OpenStreetMap (`--barriers osm`).
+    Osm,
+    /// The PICC survey (`--barriers osm+picc`), whose fetch pages overlap, so some lines run twice.
+    Picc,
+}
+
+/// A fence line with its source, for [`dedupe_fences`]. `tag` is the caller's index of the run: kept pieces keep
+/// it, so the caller can write them back.
+#[derive(Clone, Debug)]
+pub struct FenceRun {
+    pub source: FenceSource,
+    pub line: Vec<[f64; 2]>,
+    pub tag: usize,
+}
+
+/// Two fence stretches count as the same row when they run parallel (undirected headings within
+/// [`DUPLICATE_ANGLE`] degrees) within [`DUPLICATE_REACH`] m of each other for at least [`DUPLICATE_RUN`] m: the
+/// hand list reads the video's fence while OSM and PICC re-survey it, so the build would draw two rows.
+/// (measured over the whole stage: `notes/track-maker.md`).
+pub const DUPLICATE_REACH: f64 = 4.;
+pub const DUPLICATE_ANGLE: f64 = 20.;
+pub const DUPLICATE_RUN: f64 = 10.;
+/// A dropped overlap is cut this far (m) past each of its ends, so a fence that only partly overlaps keeps its own
+/// stretch; a kept piece shorter than [`DUPLICATE_STUB`] m is a stub of the cut, not a fence, and goes too.
+const DUPLICATE_END: f64 = 1.;
+const DUPLICATE_STUB: f64 = 2.;
+/// A stretch on top of a kept one (this close, m, at its most distant) is its fetch duplicate and goes whatever its
+/// length: the PICC fetch saves the overlap of its pages twice.
+const DUPLICATE_SAME: f64 = 0.05;
+/// A station counts as covered only past this far (m) inside the kept line's ends: a fence and its continuation
+/// (end to end) or two fences meeting at a corner are not each other's overlap.
+const DUPLICATE_INSIDE: f64 = 2.;
+/// Stations about this far (m) apart: the unit the overlap is measured and cut in.
+const DUPLICATE_STEP: f64 = 1.;
+
+/// One kept fence line's stations, for the overlap test.
+struct KeptFence {
+    along: Vec<f64>,
+    total: f64,
+    segs: Vec<([f64; 2], [f64; 2], f64)>,
+    grid: HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl KeptFence {
+    fn of(line: &[[f64; 2]]) -> Self {
+        let pts = stations(line, DUPLICATE_STEP);
+        let mut along = Vec::with_capacity(pts.len());
+        let mut walked = 0.;
+        for (i, p) in pts.iter().enumerate() {
+            if i > 0 {
+                walked += (p[0] - pts[i - 1][0]).hypot(p[1] - pts[i - 1][1]);
+            }
+            along.push(walked);
+        }
+        let mut segs = Vec::new();
+        let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        let cell = |v: f64| (v / DUPLICATE_REACH).floor() as i64;
+        for (i, w) in pts.windows(2).enumerate() {
+            let (a, b) = (w[0], w[1]);
+            let mut h = (b[0] - a[0]).atan2(b[1] - a[1]).to_degrees() % 180.;
+            if h < 0. {
+                h += 180.;
+            }
+            segs.push((a, b, h));
+            for x in cell(a[0].min(b[0]) - DUPLICATE_REACH)..=cell(a[0].max(b[0]) + DUPLICATE_REACH) {
+                for y in cell(a[1].min(b[1]) - DUPLICATE_REACH)..=cell(a[1].max(b[1]) + DUPLICATE_REACH) {
+                    grid.entry((x, y)).or_default().push(i);
+                }
+            }
+        }
+        KeptFence { along, total: walked, segs, grid }
+    }
+
+    /// The distance of `p` to this line and the heading there, with the projection's distance inside its ends.
+    fn cover(&self, p: [f64; 2]) -> Option<(f64, f64, f64)> {
+        let cell = |v: f64| (v / DUPLICATE_REACH).floor() as i64;
+        let mut best: Option<(f64, f64, f64)> = None;
+        if let Some(ids) = self.grid.get(&(cell(p[0]), cell(p[1]))) {
+            for &i in ids {
+                let (a, b, h) = self.segs[i];
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = dx * dx + dy * dy;
+                let t = if l2 > 0. { ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 } else { 0. }.clamp(0., 1.);
+                let d = (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy);
+                let inside = (self.along[i] + t * l2.sqrt()).min(self.total - (self.along[i] + t * l2.sqrt()));
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, h, inside));
+                }
+            }
+        }
+        best
+    }
+}
+
+fn angle_diff(a: f64, b: f64) -> f64 {
+    let d = (a - b).abs() % 180.;
+    d.min(180. - d)
+}
+
+/// Drops every fence stretch that doubles a better one: where two fences run parallel within [`DUPLICATE_REACH`] m
+/// for [`DUPLICATE_RUN`] m or more, the lower-priority source's overlapping stretch goes (hand > OSM > PICC; within
+/// one source the stretch further from the road, by `road(e, n)`, its distance to it). The dropped stretch is cut
+/// [`DUPLICATE_END`] m past each end of the overlap, so a fence that only partly overlaps keeps its own stretch;
+/// crossing fences and a fence with its continuation are kept. A stretch on top of a kept one ([`DUPLICATE_SAME`] m
+/// or less throughout) goes whatever its length.
+pub fn dedupe_fences(runs: Vec<FenceRun>, road: &dyn Fn(f64, f64) -> f64) -> Vec<FenceRun> {
+    let mut order: Vec<usize> = (0..runs.len()).filter(|&i| runs[i].line.len() >= 2).collect();
+    order.sort_by(|&a, &b| {
+        runs[a]
+            .source
+            .cmp(&runs[b].source)
+            .then_with(|| {
+                let mean =
+                    |i: usize| runs[i].line.iter().map(|p| road(p[0], p[1])).sum::<f64>() / runs[i].line.len() as f64;
+                mean(a).total_cmp(&mean(b))
+            })
+            .then_with(|| a.cmp(&b))
+    });
+    let mut kept: Vec<KeptFence> = Vec::new();
+    let mut out = Vec::new();
+    for i in order {
+        let pts = stations(&runs[i].line, DUPLICATE_STEP);
+        let mut heading = Vec::with_capacity(pts.len());
+        for (k, _) in pts.iter().enumerate() {
+            let q = pts[(k + 1).min(pts.len() - 1)];
+            let r = pts[k.saturating_sub(1)];
+            let mut a = (q[0] - r[0]).atan2(q[1] - r[1]).to_degrees() % 180.;
+            if a < 0. {
+                a += 180.;
+            }
+            heading.push(a);
+        }
+        let mut covered = vec![false; pts.len()];
+        let mut sep = vec![f64::INFINITY; pts.len()];
+        for (k, p) in pts.iter().enumerate() {
+            for line in &kept {
+                if let Some((d, h, inside)) = line.cover(*p) {
+                    if d < sep[k] {
+                        sep[k] = d;
+                    }
+                    if d < DUPLICATE_REACH && inside > DUPLICATE_INSIDE && angle_diff(h, heading[k]) < DUPLICATE_ANGLE {
+                        covered[k] = true;
+                        break;
+                    }
+                }
+            }
+        }
+        // Covered runs of DUPLICATE_RUN m or more go, extended a metre past each end; stretches on top of a
+        // kept line go whatever their length.
+        let mut drop = vec![false; pts.len()];
+        let mut k = 0;
+        while k < pts.len() {
+            if !covered[k] {
+                k += 1;
+                continue;
+            }
+            let mut j = k;
+            while j + 1 < pts.len() && covered[j + 1] {
+                j += 1;
+            }
+            let most = (k..=j).map(|t| sep[t]).fold(0f64, f64::max);
+            if j + 1 - k >= DUPLICATE_RUN as usize || most <= DUPLICATE_SAME {
+                let end = (DUPLICATE_END / DUPLICATE_STEP).round().max(1.) as usize;
+                let from = k.saturating_sub(end);
+                let to = (j + end).min(pts.len() - 1);
+                for d in drop.iter_mut().take(to + 1).skip(from) {
+                    *d = true;
+                }
+            }
+            k = j + 1;
+        }
+        // The kept pieces, back to lines; stubs of the cut go too.
+        let mut k = 0;
+        let mut pieces = Vec::new();
+        while k < pts.len() {
+            if drop[k] {
+                k += 1;
+                continue;
+            }
+            let mut j = k;
+            while j + 1 < pts.len() && !drop[j + 1] {
+                j += 1;
+            }
+            let piece: Vec<[f64; 2]> = pts[k..=j].to_vec();
+            let len: f64 = piece.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+            if len >= DUPLICATE_STUB {
+                pieces.push(piece);
+            }
+            k = j + 1;
+        }
+        // An untouched line keeps its own vertices; a cut one is rebuilt from its stations.
+        if pieces.len() == 1 && !drop.iter().any(|&d| d) {
+            kept.push(KeptFence::of(&runs[i].line));
+            out.push(FenceRun { source: runs[i].source, line: runs[i].line.clone(), tag: runs[i].tag });
+        } else {
+            for piece in pieces {
+                kept.push(KeptFence::of(&piece));
+                out.push(FenceRun { source: runs[i].source, line: piece, tag: runs[i].tag });
+            }
+        }
+    }
+    out
+}
+
 /// Points along `line` every `step` metres or a little less, both ends included.
 pub(crate) fn stations(line: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
     stations_with(line, step, None)
@@ -1056,6 +1265,97 @@ mod tests {
         assert!(wood[0] < out[0], "posts darker than the beam");
         let (_, _, other) = grade_rail_texture("pole_wood", (10, 10, rgba));
         assert_eq!(other[0], 140, "other textures untouched");
+    }
+
+    #[test]
+    fn parallel_fence_rows_keep_one_and_clip_the_other_to_its_overlap() {
+        let road = &|_: f64, _: f64| 0.;
+        let run = |s: FenceSource, line: &[[f64; 2]]| FenceRun { source: s, line: line.to_vec(), tag: 0 };
+        // A PICC fence doubling the hand list's fence for 60 m is dropped where they overlap (a metre past each
+        // end) and keeps its own 20 m stretch past the hand fence's end.
+        let out = dedupe_fences(
+            vec![run(FenceSource::Hand, &[[0., 0.], [100., 0.]]), run(FenceSource::Picc, &[[20., 2.], [120., 2.]])],
+            road,
+        );
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].line, vec![[0., 0.], [100., 0.]]);
+        assert_eq!(out[0].source, FenceSource::Hand);
+        let kept = &out[1].line;
+        assert_eq!(out[1].source, FenceSource::Picc);
+        assert!((kept.first().unwrap()[0] - 99.).abs() < 0.02 && kept.first().unwrap()[1] == 2.);
+        assert_eq!(*kept.last().unwrap(), [120., 2.]);
+        assert!((kept.len() as f64 - 22.).abs() < 2., "{}", kept.len());
+        // A short overlap under 10 m stays: pastures keep both sides of a field gate.
+        let out = dedupe_fences(
+            vec![run(FenceSource::Hand, &[[0., 0.], [100., 0.]]), run(FenceSource::Picc, &[[40., 2.], [48., 2.]])],
+            road,
+        );
+        assert_eq!(out.len(), 2, "{out:?}");
+    }
+
+    #[test]
+    fn crossing_fences_and_continuations_are_kept() {
+        let road = &|_: f64, _: f64| 0.;
+        let run = |s: FenceSource, line: &[[f64; 2]]| FenceRun { source: s, line: line.to_vec(), tag: 0 };
+        // A fence crossing the kept one at a right angle stays, whole.
+        let out = dedupe_fences(
+            vec![run(FenceSource::Hand, &[[0., 0.], [100., 0.]]), run(FenceSource::Picc, &[[50., -30.], [50., 30.]])],
+            road,
+        );
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[1].line, vec![[50., -30.], [50., 30.]]);
+        // So does a fence at 25 degrees: past the 20-degree parallel gate.
+        let far = [40. + 60. * 25f64.to_radians().cos(), -20. + 60. * 25f64.to_radians().sin()];
+        let out = dedupe_fences(
+            vec![run(FenceSource::Hand, &[[0., 0.], [100., 0.]]), run(FenceSource::Picc, &[[40., -20.], far])],
+            road,
+        );
+        assert_eq!(out.len(), 2, "{out:?}");
+        // A fence continuing the kept one end to end stays.
+        let out = dedupe_fences(
+            vec![run(FenceSource::Picc, &[[0., 0.], [50., 0.]]), run(FenceSource::Picc, &[[50., 0.], [100., 0.]])],
+            road,
+        );
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[1].line, vec![[50., 0.], [100., 0.]]);
+        // A fence meeting the kept one's middle at a corner (a T junction) stays.
+        let out = dedupe_fences(
+            vec![run(FenceSource::Picc, &[[0., 0.], [100., 0.]]), run(FenceSource::Picc, &[[50., 0.], [50., 40.]])],
+            road,
+        );
+        assert_eq!(out.len(), 2, "{out:?}");
+    }
+
+    #[test]
+    fn lower_sources_go_and_the_nearer_fence_wins_within_one_source() {
+        let road = &|_: f64, _: f64| 0.;
+        let run = |s: FenceSource, line: &[[f64; 2]]| FenceRun { source: s, line: line.to_vec(), tag: 0 };
+        // OSM beats PICC on the same stretch.
+        let out = dedupe_fences(
+            vec![run(FenceSource::Picc, &[[10., 2.], [90., 2.]]), run(FenceSource::Osm, &[[0., 0.], [100., 0.]])],
+            road,
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].source, FenceSource::Osm);
+        // Within one source the stretch nearer the road (n = 1) is kept; the further one keeps only its own
+        // stretch past the kept one's end.
+        let road = &|_: f64, n: f64| (n - 1.).abs();
+        let out = dedupe_fences(
+            vec![run(FenceSource::Picc, &[[0., 5.], [60., 5.]]), run(FenceSource::Picc, &[[10., 2.], [70., 2.]])],
+            road,
+        );
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert!((out[0].line[0][1] - 2.).abs() < 1e-9, "{:?}", out[0].line[0]);
+        assert_eq!(out[0].line, vec![[10., 2.], [70., 2.]]);
+        assert_eq!(*out[1].line.first().unwrap(), [0., 5.]);
+        assert!((out[1].line.last().unwrap()[0] - 11.).abs() < 0.02);
+        // An exact fetch duplicate (the PICC pages overlap) goes whatever its length.
+        let out = dedupe_fences(
+            vec![run(FenceSource::Picc, &[[0., 0.], [50., 0.]]), run(FenceSource::Picc, &[[10., 0.], [15., 0.]])],
+            &|_: f64, _: f64| 0.,
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].line, vec![[0., 0.], [50., 0.]]);
     }
 
     #[test]
