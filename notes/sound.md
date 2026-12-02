@@ -260,9 +260,12 @@ Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-
   drives, 14-20 m/s SND1 speed): tyres solo -13.6 (tarmac) to -15.5 dB (gravel, snow), rumble inside -19 to -23 dB
   (silent on tarmac and in dry by design), grus firing (~600 hits/run), off-road on surface 49; full chase mixes
   -11.6 to -13.6 dB, engine fundamental 135-145 Hz, contact solos peak under 1.0 (no clipping). The model's speed
-  law is linear to 20 m/s then capped (synthetic SND1 sweep), skid/squeal engage with grip/slip as retail. Blocker
-  for full-speed camera drives, not for sound: `rbr-sound --recording` re-steps hold the body (open-loop start
-  into a diverged countdown; SND1 still drives at 14-20 m/s, so levels/spectra/events are valid, poses are not).
+  law is linear to 20 m/s then capped (synthetic SND1 sweep), skid/squeal engage with grip/slip as retail.
+  `rbr-sound --recording` re-steps pace each 7 ms frame over the live step (CLK1, 5.04 NGP periods by cumulative
+  rounding; the countdown is ~379 answers again): poses track the recording (map 54 launches within 10 frames of it,
+  163 vs 171 m over the first 17 s of drive; map 44 the same shape). Residual NGP-against-1.02 physics drift (metres
+  over tens of seconds; the car can beach later in the stage) no pacing can close: bit-exactness against a 7 ms
+  recording is impossible at 1/720 s steps, the gate measures it on NGP recordings instead.
   `rbr-sound --btb SKY --surface NAME` renders converted stages (no weather row of their own); no GPU here, so no
   viewer replay drives and no ear check yet.
 
