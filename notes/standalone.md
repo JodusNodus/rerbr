@@ -27,7 +27,7 @@ walks `base/` skipping `README.md`); nothing is found at run time, so nothing ca
 
 Two layers, by who may change the file. Embedded-only, read only from the compiled-in copy, never from disc:
 `Misc/prime.lsp` (the existing table; the boot always uses it), `Misc/nice_w.ini`, `bad_w.ini`, `track_w.ini`,
-`times.ini`, `Misc/ai/ai.ini`, `aidrv.ini` (all complete), the complete `Maps/TrackSettings.ini` and
+`times.ini`, `Misc/ai/ai.ini`, `aidrv.ini` (all complete) and
 `Maps/track-41_M.fnc` (a BTB `prepare` copies it: 2 fence groups, 24 posts, drawn and physical as under RSF).
 These hash identical between the vanilla retail and the RSF installs; the generator also compares them against
 `RBR_RSF` in check mode. Install-first, with the embedded copy as fallback through `Data`'s bytes API:
@@ -43,9 +43,8 @@ changes while an install is present.
 
 Embedded-only readers take the bytes directly (`rbr_formats::embedded::file`), with no `Data` lookup: the boot's
 `prime.lsp` (always the built-in table), `Season::load` (good/bad lists), `TrackWeather::load` (wind),
-`times::read_data` (reference times), `rbr_season::ai::load_ai` (championship field) and `Atmosphere::load` (the
-complete sky file, after the stage folder's own `TrackSettings<id>.ini`). The Add flow's `content/ui.rs:53` still
-resolves the install's `TrackSettings.ini` (import-time knowledge of the install, byte-identical).
+`times::read_data` (reference times) and `rbr_season::ai::load_ai` (championship field). The Add flow's `content/ui.rs:53` still
+resolves the install's `TrackSettings.ini` (import-time: the weather names a stage without its own borrows).
 `Data::member` still serves `strings.rbz` (`english`, install-first),
 `Scripts.rbz` (`handles.rs` flip scripts) and `ghosts.rbz` (`school_demo`). Left as they are: NGP's `physics.rbz`
 reads (`setup.rs`, `catalog.rs`, `install.rs`, `car_pace.rs`), the stage texture archives (index-based reads), and
@@ -208,8 +207,10 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
   under RSF (user decision 2026-11-04); `prepare` copies the embedded bytes with no `Data` lookup. The `.ini` is
   never read for a BTB stage, so `prepare` always uses the minimal authored file (`base/Maps/track-41_M.ini`:
   `NumTextures=0`; the generator fails when retail stops holding 34 `Texture` entries).
-- `Maps/TrackSettings.ini` (**table**, embedded-only complete): `Atmosphere::load` reads the stage folder's own
-  file, else the embedded sections (no `Maps` read). Interim: phase 6e replaces them with a physical sky.
+- `Maps/TrackSettings.ini` (**gone**, phase 6e 2026-12-02): the sky values are ours from the weather row's words
+  (`Atmosphere::of_words`), no embedded table, no install read. A RallySimFans stage's `TrackSettings<id>.ini` is read
+  for its section names (the season's rows, `Season::of_rsf`: result-deciding, kept) and its row's `Comment` (the
+  author's time of day, `rsf::section_comment`) only.
 - `Misc/ai/ai.ini` + `aidrv.ini` (**table**, embedded-only complete): `rbr_season::ai::load_ai` parses them with
   no `Data` lookup (not read by a quick-race boot).
 - `Strings/bstrings.eng` (**table**; install-first whole): `rbr_formats::strings::english` reads the retail
@@ -218,7 +219,7 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
 Still missing for a full disc-less drive: the launcher's disc-less mode (phase 7); a `rbr-sound --stage` BTB path that passes
 `--btb`/`--surface` (it currently treats an override stage number as retail, so BTB sound renders only via pad stages);
 fewer than one line per missing flip script (the skip logs once per script, five lines at boot with the patch's scripts).
-The Add flow still resolves the install's `TrackSettings.ini` (import-time, byte-identical to embedded).
+The Add flow still resolves the install's `TrackSettings.ini` (import-time, the borrowed weather names).
 
 ## No-install launcher (phase 7, first batch, revised)
 

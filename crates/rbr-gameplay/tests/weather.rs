@@ -103,4 +103,3 @@ fn every_quick_race_stage_has_a_good_and_a_bad_weather() {
         }
     }
 }
-

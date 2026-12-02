@@ -922,10 +922,7 @@ fn section_letter(section: &str) -> char {
 }
 
 fn report_load(stage: &Stage) {
-    eprintln!(
-        "atmosphere: weather row {}",
-        stage.atmosphere.section.as_deref().unwrap_or("none (defaults)")
-    );
+    eprintln!("atmosphere: weather row {}", stage.atmosphere.section.as_deref().unwrap_or("none (defaults)"));
     eprintln!(
         "{}: {} meshes, {} draws, {} triangles, {} textures",
         stage.name,
