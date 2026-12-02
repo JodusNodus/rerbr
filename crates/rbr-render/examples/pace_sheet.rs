@@ -101,12 +101,14 @@ fn sheet_rows() -> Vec<Row> {
         let right = pace::symbol(12 - grade as u32).unwrap();
         assert_eq!((left.kind, right.kind), (Kind::Corner(7 - grade), Kind::Corner(7 - grade)));
         let name = pace::label(&left);
+        // The number the co-driver calls (the built-in pack's 1-6 ladder, 6 fastest; `H` the hairpin).
+        let called = if grade == 1 { "H".to_owned() } else { grade.to_string() };
         rows.push(Row {
             cells: vec![
-                cell(&format!("{name} L"), left, 1.0),
-                cell(&format!("{name} R"), right, 1.0),
-                cell(&format!("{name} L faint"), left, 0.3),
-                cell(&format!("{name} R faint"), right, 0.3),
+                cell(&format!("{name} {called} L"), left, 1.0),
+                cell(&format!("{name} {called} R"), right, 1.0),
+                cell(&format!("{name} {called} L faint"), left, 0.3),
+                cell(&format!("{name} {called} R faint"), right, 0.3),
             ],
         });
     }

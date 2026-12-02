@@ -63,7 +63,7 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
 (`viewer --hud-hide`, `--hud-show`); split references in `hud::splits`. A recorded drive shows only speed, gear, rpm and controls.
 
 - Disc-less pace symbols (ours; `hud::stock::pace_vector`, drawn when the menu bank has no sprite): our own vector
-  icons (corner arrows tightening with the grade plus the grade digit, glyphs for twisty, narrows, crest, ford,
+  icons (corner arrows tightening with the grade plus the number the co-driver calls, 6 easy to 2 the 90 and H the hairpin, glyphs for twisty, narrows, crest, ford,
   caution, flat, bridge, straight; text calls keep their words), same box/tint/alpha and left mirroring as the
   sprites, dark outline under each stroke. The sprite path still wins with the install: stage-52 chase shots on
   main vs branch are RMSE 0. Contact sheet: `cargo run -p rbr-render --example pace_sheet`.
