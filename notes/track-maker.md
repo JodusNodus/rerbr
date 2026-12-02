@@ -395,6 +395,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `MEADOW_FAR` 0.9 to the meadow material's hue at its luma over `FAR_FIELD` 110 (`ortho::far_meadow`).
 - Far hills stay pale: the renderer's overcast haze (`GREY_AIR`, fog 150/152/153) decides; far albedo at black still renders luma
   82 against the video's ~50. Needs a renderer haze change.
+- No hard colour edges on distant fields (track-maker/far-fields): `far_meadow` pulls pasture toward the local mean in two
+  stages (feathered weight over `MEADOW_FEATHER` 16 m, local mean over `MEADOW_MEAN` 48 m, then `MEADOW_GLOBAL` 0.5 to the
+  global mean), so parcels read as one muted green with soft variation; near-layer borders blend over the blurred class grid
+  (`Map::soften`, 2 m cells, ±32 m, sampled past `CLASS_NEAR` 40-65 m) and the open field photos' heights are flat (per-pixel
+  heights would speckle the height-mix borders); litter fades out over `CLASS_NEAR` (no brown halos round far trees). Luma
+  parity vs base within ±0.6 % at s 1415/13301/4811/5377. Residual: grazing views foreshorten any ground blend (a 10 m blend
+  is ~1 px at 300 m), and the meadow photo stays lime against the video's muted green (pack data); needs a renderer
+  distance mix or a pack re-grade.
 - Far trees (`fartrees.rs`): wood, conifer-share and thin-line masks from the vista and far tiles; trees jittered on a grid
   (density by wood x two noises of 40/150 m, none within 9 m of a LiDAR tree) in bands 200-1100 m (6 m grid, x1.25), 1.1-2.6 km
   (11 m, x1.9), 2.6-6 km (22 m, x2.8), drawn to 1.8/3.4/7 km; lines in bands 1-2. `fill` trees via `Models::place_rows`, crossed
