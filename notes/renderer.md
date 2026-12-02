@@ -406,8 +406,8 @@ dome, not a missing-texture gap).
 the stage's season row by the weather word, `row_name`) and gives them our values (`Atmosphere::of_words`, phase 6e,
 2026-12-02): per preset the linear fog, `UseFog`, cloud haze and backdrop range, per cloud word the car's shadow and the
 cloud face, the medians of the 387 retail sections (nearly uniform per word; ambient and diffuse 0.5 in 380). No
-`TrackSettings.ini` is read (the embedded table is gone); the sun is the bake fit's (a weak fit: the default sun, was
-`SunDir`) moved by the clock. Lost by design: a stage's own `UseFog` under a clear row (5 of 41 `crisp_clear`, 14 of
+`TrackSettings.ini` is read (the embedded table is gone); the sun is the bake fit's, also below r 0.35 (a BTB stage's
+stated sun first; on RSF 532 the weak fit lay within 6 degrees of the old `SunDir`), moved by the clock. Lost by design: a stage's own `UseFog` under a clear row (5 of 41 `crisp_clear`, 14 of
 38 `hazy_partcloud`, 7 of 39 `norain_lightcloud` retail rows) and RSF authors' fog colours and ranges; an RSF row's
 `Comment` still states its time of day (`rsf::section_comment`). `viewer --fog off|light|heavy` puts our
 height fog over any section; `--clouds` and `--precipitation` put any sky over any row. Haze is the linear fog's
@@ -593,8 +593,8 @@ probably fit the wrong hour.
   ambient occlusion, or the computed one with `Enhance::lighting` (the bake then gives only the hue, so the crowds'
   saturated clothes are not lifted past their texture). No stage paints shadows into its track textures (every
   installed variant, 2026-10-23).
-- The stage's own sun is the fitted bake sun where the fit holds (r from 0.35, `relight::own_sun`): 40 variants'
-  `SunDir` lie over 20 degrees off it; weak fits keep `SunDir`.
+- The stage's own sun is the fitted bake sun (`relight::own_sun`): 40 variants' old `SunDir` lay over 20 degrees off
+  it; below r 0.35 a BTB stage's stated sun wins (6e: `SunDir` is no longer read).
 - The eye's white balance (`day_light` in `skylight.wgsl`, with `lighting`): CIECAM02's degree of adaptation `D`
   toward the open ground's light, less toward a warm one (user's call, 2026-11-01): `D` falls to 0.4 of itself as that
   light's red over blue grows to 1.35 times noon's. At full `D` a low sun's warmth was balanced away (Torre Vecchia
