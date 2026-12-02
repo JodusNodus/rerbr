@@ -398,6 +398,10 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
 
 ## Atmosphere and sky
 
+BTB author domes are install-identical disc-less (audit 2026-12-02: Bareyo's `sky 41M_crisp_clear`
+blob grid renders the same with the install; sky-region RMSE 0.26, 0 px > 8 — the blobs are the author's
+dome, not a missing-texture gap).
+
 `atmosphere.rs` picks one `Maps/TrackSettings.ini` section by stage and weather preset (`viewer --sky` overrides;
 every retail row of an installed stage but `69S`'s clear ones names one). `viewer --fog off|light|heavy` puts our
 height fog over any section; `--clouds` and `--precipitation` put any sky over any row. Haze is the linear fog's
@@ -1444,7 +1448,13 @@ set (`i_drivers`: the RSF Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is n
 car's `c_e_body`. With the own light (ours) the lines carry their normals; fence meshes skip `on_foliage` and
 `with_plants` (the 45_O net was a "plant", glowing in patches). Without the own light they stay facing up;
 additions off equal on 64_O, 45_O, 61_M but 1 to 2 pixels by 1 (shader codegen). Cost: +0.17 ms scene at 1440p with
-a net filling the view. A torn line's rewrite has occlusion 0 (no bake), as before. `dials/` (ours): a community car's
+a net filling the view. A torn line's rewrite has occlusion 0 (no bake), as before. Disc-less stand-ins (ours,
+2026-12-02): when `Textures/fence.dat` (or the stage folder's own copy) has no entry for a `.fnc` texture name,
+`textures()` builds a procedural stand-in in code — red-white tape bands for cloth names, a wooden post with a red
+top for `stolpe/pole/post/pillar/stake` names — opaque RGBA8 with mips, so the line still draws (never physical
+but invisible). All 772 retail + RSF `.fnc` names resolve from the archive except `Untitled` in
+Biskupice 424/425 (1 group each), which now draws tape. Install renders are byte-identical (3 reference shots
+RMSE 0: the archive path is untouched). `dials/` (ours): a community car's
 needles and displays from RBRHUD's gauges, drawn into the dial textures from the HUD records.
 `needles.rs` (ours): a model's needle meshes turned about their pivots by its gauges file
 (`notes/cameras-hud-launcher.md`).
