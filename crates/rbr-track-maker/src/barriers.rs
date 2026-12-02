@@ -694,6 +694,52 @@ pub fn dedupe_fences(runs: Vec<FenceRun>, road: &dyn Fn(f64, f64) -> f64) -> Vec
     out
 }
 
+/// A hand-listed fence with its line.
+pub type HandFence<F> = (F, Vec<[f64; 2]>);
+
+/// [`dedupe_fences`] over the build's fence lines: the hand list's (`hand`, each with its fence) and the surveyed
+/// ways' fences (PICC ways have negative ids, `picc::barrier_ways`; other barriers pass through). Returns both with
+/// the doubling stretches cut, and the metres dropped per source (hand, OSM, PICC).
+pub fn dedupe_fence_rows<F: Clone>(
+    hand: Vec<HandFence<F>>,
+    ways: Vec<Way>,
+    road: &dyn Fn(f64, f64) -> f64,
+) -> (Vec<HandFence<F>>, Vec<Way>, [f64; 3]) {
+    let source = |w: &Way| if w.id < 0 { FenceSource::Picc } else { FenceSource::Osm };
+    let runs: Vec<FenceRun> = hand
+        .iter()
+        .map(|(_, l)| (FenceSource::Hand, l))
+        .chain(ways.iter().filter(|w| w.kind == Barrier::Fence).map(|w| (source(w), &w.line)))
+        .enumerate()
+        .map(|(tag, (source, line))| FenceRun { source, line: line.clone(), tag })
+        .collect();
+    let length = |l: &[[f64; 2]]| l.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f64>();
+    let mut dropped = [0.; 3];
+    for r in &runs {
+        dropped[r.source as usize] += length(&r.line);
+    }
+    let mut pieces: Vec<Vec<Vec<[f64; 2]>>> = vec![Vec::new(); runs.len()];
+    for r in dedupe_fences(runs, road) {
+        dropped[r.source as usize] -= length(&r.line);
+        pieces[r.tag].push(r.line);
+    }
+    let mut pieces = pieces.into_iter();
+    let hand = hand
+        .into_iter()
+        .flat_map(|(f, _)| pieces.next().unwrap_or_default().into_iter().map(move |l| (f.clone(), l)))
+        .collect();
+    let ways = ways
+        .into_iter()
+        .flat_map(|w| match w.kind {
+            Barrier::Fence => {
+                pieces.next().unwrap_or_default().into_iter().map(|line| Way { line, ..w.clone() }).collect()
+            }
+            _ => vec![w],
+        })
+        .collect();
+    (hand, ways, dropped)
+}
+
 /// Points along `line` every `step` metres or a little less, both ends included.
 pub(crate) fn stations(line: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
     stations_with(line, step, None)
