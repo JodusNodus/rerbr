@@ -2,6 +2,9 @@
 //! `driveline.ini`, `pacenotes.ini`, `spawn.ini`, and the provenance file.
 use crate::bank::TextureZip;
 use crate::materials;
+use crate::pacenotes::Note;
+use rbr_formats::markers::{TAG_END, TAG_FINISH, TAG_SPLIT, TAG_START};
+use rbr_formats::pacenote::notes;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -125,14 +128,25 @@ pub fn driveline_ini(points: &[[f64; 3]], at: &[f64], origin: [f64; 2], ring: bo
     ini
 }
 
-/// `pacenotes.ini`: `notes` as `(tag, flags, distance)`, sorted by distance.
-pub fn pacenotes_ini(notes: &mut [(u32, u32, f64)]) -> String {
+/// `pacenotes.ini` of a stage: the start, the finish and the result marker 15 m past the finish (within the line), the
+/// `splits` (distances along the line) and the `called` notes, sorted by distance. A circuit's start, finish and end keys
+/// lie far past the lap ([`rbr_btb::circuit::FAR`]) so the 1.02 timekeeper never fires them.
+pub fn stage_notes(
+    circuit: bool,
+    (start, finish, line_length): (f64, f64, f64),
+    splits: impl Iterator<Item = f64>,
+    called: &[Note],
+) -> String {
+    let far = rbr_btb::circuit::FAR;
+    let mut notes = if circuit {
+        vec![(TAG_START, 0, far), (TAG_FINISH, 0, far + 10.), (TAG_END, 0, far + 20.)]
+    } else {
+        vec![(TAG_START, 0, start), (TAG_FINISH, 0, finish), (TAG_END, 0, (finish + 15.).min(line_length))]
+    };
+    notes.extend(splits.map(|s| (TAG_SPLIT, 0, s)));
+    notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
     notes.sort_by(|a, b| a.2.total_cmp(&b.2));
-    let mut ini = format!("[PACENOTES]\ncount={}\n", notes.len());
-    for (i, (tag, flag, s)) in notes.iter().enumerate() {
-        let _ = writeln!(ini, "\n[P{i}]\ntype={tag}\nflag={flag}\ndistance={s:.4}");
-    }
-    ini
+    notes::write(&notes)
 }
 
 /// `spawn.ini`: the car at `position`, facing `tangent` (in the stage's frame about `origin`).

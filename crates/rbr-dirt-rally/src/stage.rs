@@ -532,16 +532,7 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let at: Vec<f64> =
         (0..line.points.len()).map(|i| if input.circuit { line.at[i] } else { i as f64 * 2.5 }).collect();
     write("driveline.ini", ini::driveline_ini(&line.points, &at, origin, input.circuit))?;
-    // Start, finish and the result marker 15 m past the finish; the splits; the corners graded from the line.
-    // A circuit's start, finish and end keys lie far past the lap so the 1.02 timekeeper never fires them, and it has no
-    // pacenotes.
-    let far = rbr_btb::circuit::FAR;
-    let mut notes = if input.circuit {
-        vec![(0x15, 0, far), (0x16, 0, far + 10.), (0x18, 0, far + 20.)]
-    } else {
-        vec![(0x15, 0, start), (0x16, 0, finish), (0x18, 0, (finish + 15.).min(line.length()))]
-    };
-    notes.extend(input.splits.iter().map(|s| (0x17, 0, if input.circuit { *s } else { s - from })));
+    // The corners graded from the line (a circuit has no pacenotes).
     let called = if input.circuit {
         Vec::new()
     } else if input.calls.is_empty() {
@@ -549,8 +540,8 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     } else {
         crate::pacenotes::notes(&input.calls, &line.points, &line.at, start, finish)
     };
-    notes.extend(called.iter().map(|n| (n.tag, n.flags, n.distance)));
-    write("pacenotes.ini", ini::pacenotes_ini(&mut notes))?;
+    let splits = input.splits.iter().map(|s| if input.circuit { *s } else { s - from });
+    write("pacenotes.ini", ini::stage_notes(input.circuit, (start, finish, line.length()), splits, &called))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
     let provenance = serde_json::json!({
         "source": input.source, "route": input.route, "origin": origin, "physics": physics,
