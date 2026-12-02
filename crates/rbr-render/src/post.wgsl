@@ -582,13 +582,13 @@ struct Fog {
 fn volume_march(uv: vec2<f32>) -> Fog {
     let size = textureDimensions(composite_depth);
     let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - 1), 0);
-    if (depth <= 0.0) {
-        return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
-    }
+    // The sky carries its own haze, so over it the march adds only the lamps' light in the air before it (as the
+    // beams' pass marches into the sky); without it the lit fog ended at the skyline in a hard edge.
+    let sky = depth <= 0.0;
     // The cabin holds no air: nothing nearer than the windscreen, with a margin, marches. A depth threshold
     // alone flip-flops along iso-contours on the pillars (their depth straddles it); the analytic fog instead
     // ramps in world distance, so the march skips the near metres outright, where its haze is invisible anyway.
-    let dist = min(volume_depth(uv, depth), VOLUME_FAR);
+    let dist = select(min(volume_depth(uv, depth), VOLUME_FAR), VOLUME_FAR, sky);
     if (dist < CABIN_MARGIN) {
         return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
     }
@@ -616,6 +616,9 @@ fn volume_march(uv: vec2<f32>) -> Fog {
     // behind it, so the march neither fogs it nor dims it by the air beyond.
     let glass = select(
         0.0, clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0), meter.grade.z > 0.0);
+    if (sky) {
+        return Fog(vec3<f32>(0.0), own * (1.0 - glass), 1.0);
+    }
     return Fog(air * (1.0 - glass), own * (1.0 - glass), mix(transmittance, 1.0, glass));
 }
 

@@ -508,7 +508,12 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   volume added +15 at dusk where off adds +9 (golden-532 windscreen). Pian road's residual +6 is the beams' light
   (`FOG_NO_BEAMS` probe: volume without lamps lands within 0.7 of off without beams). The launcher's Graphics page
   has the switch ("Volumetric fog (experimental)", `volumetrics = on` in launcher-settings, only with the lighting;
-  no preset changes it). Tuning knobs: fog density `height_fog.rs` (`mist`, OUR_* constants); haze colour
+  no preset changes it). Night fog (2026-12-02): with the slices read right the headlights lit the volume's air at
+  full (no `BEAM_AIR`, no loss on the lamp's path), knee-capped into a flat grey wall over the whole fogged view, cut
+  off at the skyline (sky pixels did not march). Now the air's share scatters at `BEAM_AIR` (shared with `fs_beams`
+  in `lamps.wgsl`; the dust keeps its whole light), dimmed by `exp(-extinction * d)` from the lamp, and the sky's
+  pixels take the lamps' light along 800 m (not the air: the sky holds its haze). Gabiria night chase, heavy fog:
+  mean 52 to 40 (off 56, before the merge 31), Sardian 43 to 35 (off 38). Tuning knobs: fog density `height_fog.rs` (`mist`, OUR_* constants); haze colour
   `haze_table`/`haze_aerial` and `MIST_SKY` (`light_shafts.rs`); anisotropy `SUN_G`, `SUN_SHARE`, `LAMP_G`
   (`volume.wgsl`); dust `DUST_EXTINCTION` (`volumetrics/mod.rs`) and `dust.rs`; beam strength `BEAM_REACH`.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the

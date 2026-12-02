@@ -245,10 +245,13 @@ const REAR_REACH: f32 = 12.0;
 // thin over the far columns (unshared, the whole night city hazed).
 const STREET_GLOW_SHARE: f32 = 0.0005;
 
-// The lamps' scattered light at `world` (linear): the car's lamps as `lamps_at` lights the dust (shadowed headlights,
-// unshadowed tail lamps with the soft knee), and the nearest stage lamps as its street part. By day both are dark
-// (their uniforms carry the dusk's share), so the lamps cost a loop but change nothing.
-fn lamp_light(world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
+// The lamps' scattered light at `world` (linear), per unit of `extinction`: the car's lamps as `lamps_at` lights the
+// dust (shadowed headlights, unshadowed tail lamps with the soft knee), and the nearest stage lamps as its street part.
+// The headlights' light is dimmed by the medium on its way from the lamp, and over the air (`air` of `extinction`)
+// scatters as the beams' pass scatters it (`BEAM_AIR`; at full the night fog was a flat grey wall); the dust keeps its
+// whole light. By day both are dark (their uniforms carry the dusk's share), so the lamps cost a loop but change nothing.
+fn lamp_light(world: vec3<f32>, ray: vec3<f32>, air: f32, extinction: f32) -> vec3<f32> {
+    let beam_share = mix(1.0, BEAM_AIR, air / max(extinction, 1e-6));
     var sum = vec3<f32>(0.0);
     var rear = vec3<f32>(0.0);
     for (var i = 0; i < 8; i++) {
@@ -258,8 +261,10 @@ fn lamp_light(world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
         }
         if (lamp.forward.w != 0.0) {
             let travel = normalize(world - lamp.position.xyz);
-            let reach = 1.0 - smoothstep(BEAM_REACH * 0.5, BEAM_REACH, distance(world, lamp.position.xyz));
-            sum += lamp_toward(lamp, world) * lamp_seen(world) * phase(dot(ray, travel), LAMP_G) * reach;
+            let far = distance(world, lamp.position.xyz);
+            let reach = 1.0 - smoothstep(BEAM_REACH * 0.5, BEAM_REACH, far);
+            sum += lamp_toward(lamp, world) * lamp_seen(world) * phase(dot(ray, travel), LAMP_G) * reach
+                * exp(-extinction * far) * beam_share;
         } else {
             let d2 = dot(lamp.position.xyz - world, lamp.position.xyz - world);
             let near = 1.0 - smoothstep(REAR_REACH * REAR_REACH * 0.25, REAR_REACH * REAR_REACH, d2);
@@ -339,7 +344,7 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     // it over the scene's display colour as `fogged` mixes the height fog (`fs_pre_fog` in `post.wgsl`). The dust
     // and the lamps are the volume's own and keep their linear light, added as the beams' pass adds its.
     var air_lit = vec4<f32>(pow(max(sky, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)) * air, extinction);
-    let own = sky * v.dust_colour.rgb * dust * v.dust_extinction + lamp_light(world, ray) * extinction;
+    let own = sky * v.dust_colour.rgb * dust * v.dust_extinction + lamp_light(world, ray, air, extinction) * extinction;
     var own_lit = vec4<f32>(own, 0.0);
     // The history, reprojected: the froxel's world point through last frame's view, at its slices.
     if (v.slice.y > 0.5) {
