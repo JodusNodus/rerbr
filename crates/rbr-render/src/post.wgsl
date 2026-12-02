@@ -46,17 +46,13 @@ struct Meter {
 }
 
 @group(1) @binding(1) var<storage, read> exposure: Exposure;
-// The light shafts (`light_shafts.wgsl`), added with `SHAFTS` (a pipeline override, so the composite without them is
-// built as before).
-@group(1) @binding(2) var shafts_map: texture_2d<f32>;
-// The frame's depth (reversed), which the shafts' depth (their alpha) is matched against (`shafts_at`).
+// The frame's depth (reversed).
 @group(1) @binding(3) var composite_depth: texture_depth_2d;
 // A stage's colour look-up table (`[ReRbrAir]` `grade`, `Atmosphere::grade`), 32 green x 16 red x 16 blue nodes
 // (`graded`); one white node, never read, without it.
 @group(1) @binding(5) var grade_lut: texture_3d<f32>;
 // Whether the stage has a look-up table: a pipeline override, so the composite without one is built as before.
 override GRADE: bool = false;
-override SHAFTS: bool = false;
 // What `viewer --debug-view` passes through (`renderer::DebugView`, `cabin_debug` in `cabin.wgsl`): 0 the shaded
 // scene, else the cabin's debug grey, already in display grey. A pipeline override, so the composite without it is
 // built as before.
@@ -500,43 +496,8 @@ fn in_cabin(uv: vec2<f32>) -> bool {
     return true;
 }
 
-// The shafts' map (a quarter of the frame's size) at `uv`: its four texels around `uv` weighted bilinearly and by how
-// near their depth (alpha: each texel's, `fs_beams`' and `fs_march`'s) is to the frame's here, so that the lamps' beams
-// and the shaded air stop at the edges of what stands in front of them.
-fn shafts_at(uv: vec2<f32>) -> vec3<f32> {
-    let size = vec2<i32>(textureDimensions(shafts_map));
-    let p = uv * vec2<f32>(size) - 0.5;
-    let base = vec2<i32>(floor(p));
-    let f = fract(p);
-    let a = textureLoad(shafts_map, clamp(base, vec2<i32>(0), size - 1), 0);
-    let b = textureLoad(shafts_map, clamp(base + vec2<i32>(1, 0), vec2<i32>(0), size - 1), 0);
-    let c = textureLoad(shafts_map, clamp(base + vec2<i32>(0, 1), vec2<i32>(0), size - 1), 0);
-    let d = textureLoad(shafts_map, clamp(base + vec2<i32>(1, 1), vec2<i32>(0), size - 1), 0);
-    var w = vec4<f32>((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-    // Four texels of one depth (open sky, a cleared map) share the depth weight, which cancels: the plain
-    // bilinear sum, without the frame's depth, the costly read.
-    let texel_depth = vec4<f32>(a.a, b.a, c.a, d.a);
-    if (any(texel_depth != vec4<f32>(a.a))) {
-        let depth_size = vec2<i32>(textureDimensions(composite_depth));
-        let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(depth_size)), vec2<i32>(0), depth_size - 1), 0);
-        let off = abs(texel_depth - depth) / max(max(texel_depth, vec4<f32>(depth)), vec4<f32>(1e-6));
-        w *= exp(-off * off * 100.0) + 1e-3;
-    }
-    let sum = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;
-    return sum / max(w.x + w.y + w.z + w.w, 1e-6);
-}
-
-// The view distance of `uv` at reversed depth `depth`, through the meter's inverse view-projection
-// (`Sunlit::inverse`, the frame's unjittered view even without the day's light when the volume runs). Untouched by
-// the volume: the shafts' path keeps whatever it read before.
-fn linear_depth(uv: vec2<f32>, depth: f32) -> f32 {
-    let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
-    let origin = meter.inverse * vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    return distance(clip.xyz / clip.w, origin.xyz / origin.w);
-}
-
 // The view distance of `uv` at reversed depth `depth` from the meter's eye (`Sunlit::eye`): the volume's march
-// length. (Not `linear_depth`, whose origin the shafts' path keeps as it was.)
+// length.
 fn volume_depth(uv: vec2<f32>, depth: f32) -> f32 {
     let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     return distance(clip.xyz / clip.w, meter.eye.xyz);
@@ -582,8 +543,8 @@ struct Fog {
 fn volume_march(uv: vec2<f32>) -> Fog {
     let size = textureDimensions(composite_depth);
     let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - 1), 0);
-    // The sky carries its own haze, so over it the march adds only the lamps' light in the air before it (as the
-    // beams' pass marches into the sky); without it the lit fog ended at the skyline in a hard edge.
+    // The sky carries its own haze, so over it the march adds only the lamps' light in the air before it; without it
+    // the lit fog ended at the skyline in a hard edge.
     let sky = depth <= 0.0;
     // The cabin holds no air: nothing nearer than the windscreen, with a margin, marches. A depth threshold
     // alone flip-flops along iso-contours on the pillars (their depth straddles it); the analytic fog instead
@@ -672,7 +633,7 @@ fn graded(shown: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     // The cabin debug view (`viewer --debug-view`): the cabin's pixels carry their debug grey (`cabin_debug` in
-    // `cabin.wgsl`), already in display grey, so they bypass the sharpening, the glare, the shafts, the exposure,
+    // `cabin.wgsl`), already in display grey, so they bypass the sharpening, the glare, the exposure,
     // the rod vision, the local exposure and the tone curve, and read as drawn. Every other pixel draws as normal.
     if (DEBUG_VIEW != 0u && in_cabin(v.uv)) {
         return vec4<f32>(max(textureSampleLevel(source, linear_sampler, v.uv, 0.0).rgb, vec3<f32>(0.0)), 1.0);
@@ -682,9 +643,6 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     // The chain's levels carry the glare (exposed) and the frame's luminance; the glare takes its light from the scene
     // (the levels' weights, `glare_weight`, summed: `Exposure::spread`).
     var lit = scene * (1.0 - exposure.spread) + bloomed.rgb / exposure.value;
-    if (SHAFTS) {
-        lit += shafts_at(v.uv);
-    }
     // Rod vision (`rod_vision`) on the light in cd/m2, over what it adds to white at the adapting luminance: the
     // exposure meters the cones' light, the rods shift the hues and the light between colours.
     let pre = max(meter.pre_exposure, 1e-12);

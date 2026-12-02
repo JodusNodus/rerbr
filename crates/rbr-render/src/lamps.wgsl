@@ -1,5 +1,5 @@
 // The car's lamps at night (renderer addition, `Atmosphere::night` and dusk, `lights::Lamp`), appended to `shader.wgsl` (with
-// `night.wgsl`), to the effects (`effects.wgsl`), the light shafts and the skid marks: a lamp, the shape of a
+// `night.wgsl`), to the effects (`effects.wgsl`), the volume (`volumetrics/volume.wgsl`) and the skid marks: a lamp, the shape of a
 // headlight's beam, and the light it gives a surface.
 
 // One lamp (`LampUniform` in `renderer/uniforms.rs`): xyz its position, w 1 when lit; the way it points, w 1 for a headlight's

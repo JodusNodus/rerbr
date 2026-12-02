@@ -1,9 +1,9 @@
 // The volumetric clouds' shadow map read back (renderer addition, `renderer::cloud_volume`, ours), appended to
-// `shader.wgsl` and `light_shafts.wgsl`.
+// `shader.wgsl` and `volumetrics/volume.wgsl`.
 
 // How much of the sun a cloud takes at stage point `world` (0 none, 1 all) from the shadow map: `map` holds the
 // sun's transmittance through the volume along the sun from the ground at `params` (its corner's stage x and z, its
-// side in metres, the height it was worked out at), `samp` its sampler. Another pass (the light shafts') binds the
+// side in metres, the height it was worked out at), `samp` its sampler. Another pass (the volume's) binds the
 // same map and calls this. Outside the map, none.
 fn volume_shadow(map: texture_2d<f32>, samp: sampler, params: vec4<f32>, world: vec3<f32>, to_sun: vec3<f32>) -> f32 {
     if (params.z <= 0.0) {
