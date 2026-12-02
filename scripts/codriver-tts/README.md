@@ -1,6 +1,7 @@
 # TTS co-driver (phase 5b)
 
-The built-in pack: `build_pack.py` renders `calls.tsv` (every call id the note sources use, with its phrase)
+The built-in pack: `build_pack.py` renders `calls.tsv` (every call id the Pacenote plugin's English styles define,
+with its phrase)
 in Kokoro's bm_daniel voice into `crates/rbr-sound/sounds/codriver/` (see its docstring). The rest of this
 folder is the research that chose it.
 

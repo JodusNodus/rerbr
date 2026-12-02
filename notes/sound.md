@@ -335,7 +335,8 @@ pack layout in `rbr_formats::pacenote`.
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
 - Built-in pack (2026-12-01, user decisions): Kokoro-82M's (Apache-2.0) voice bm_daniel, rendered offline by
   `scripts/codriver-tts/build_pack.py` from `scripts/codriver-tts/calls.tsv` (Pacenote call name, id, link, phrase:
-  every call our note sources use, corners in the Descriptive convention with each grade its own word, hairpin and
+  every id the Pacenote plugin's English styles define but `LINE_CHANGE`, `NIU_HAE` and `NIU_HANG`, 526 calls,
+  corners in the Descriptive convention with each grade its own word, hairpin and
   one to six and flat, the 90 as "two"; every 1.02 modifier; and/into/onto as links; distances 30-200 in tens, 250
   to 500 in fifties, then hundreds to 1000). A normal pack in the format `custom_codriver` reads; the launcher's
   `build.rs` zips it into the binary and `codriver_packs::builtin` installs it through the normal import path on
@@ -346,9 +347,15 @@ pack layout in `rbr_formats::pacenote`.
   off). Rendering: no punctuation (with "." or "!" Kokoro releases a final consonant into a vowel, "jump" heard as
   "jumper"), speed 1.45, the creaky voice it ends words with (an octave drop) faded (WORLD F0), then pitch +7 %, 4:1
   compression, a 300 Hz-3.4 kHz radio band, -16 dBFS RMS. Each clip is transcribed (faster-whisper small.en) and a
-  slower take (1.35, 1.25) replaces one not heard as written: 154 of 164 heard as written; the rest are homophones
-  or near ("brake"/"break", "black eyes", "one 30", "finished", "bump it", "to four"/"to two"/"to hairpin",
-  "open/tighten slightly"); not checked by ear. Tanner drives 132 calls, Bareyo 163 (`tests/builtin_pack.rs`).
+  slower take (1.35, 1.25) replaces one not heard as written: 391 of 481 heard as written; the rest are homophones
+  or near ("brake"/"break", "bale"/"bail", "at" heard as "and"/"a", "black eyes", "one 30"); not checked by ear.
+  The countdown's one to three and the eight damage calls are the same voice (`EXTRAS`, no ini entry), and
+  `CoDriverBank::builtin` plays them install or not (2026-12-02, the plan's Direction). Tanner drives 132 calls,
+  Bareyo 163; every English plugin id has a call (`tests/builtin_pack.rs`, `RBR_RSF`). Over the 185 note files
+  installed here (19177 spoken notes) only ids no installed style defines stay silent: 762 notes in 14 files, 13
+  of them Estonian stages using 1103-1917 (not in code). A re-render gives the same audio for every clip but four,
+  where the Whisper check picks another take (`bumps`, `care`, `one_thousand`, `to_three_plus`); the committed
+  takes were kept.
 - With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes
   through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
   `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail

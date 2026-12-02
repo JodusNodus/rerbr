@@ -75,6 +75,37 @@ fn builtin_pack_loads_with_ladder_and_distances() {
     }
 }
 
+/// Every id the Pacenote plugin's English styles define has a call in the pack (`calls.tsv` leaves out these).
+#[test]
+fn builtin_pack_covers_every_plugin_id() {
+    let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
+        eprintln!("RBR_RSF is not set; skipped");
+        return;
+    };
+    let plugin = rsf.join("Plugins/Pacenote");
+    let ours = rbr_formats::pacenote::codriver::load(&pack_dir(), "Rbr.ini", "Rbr.ini").unwrap();
+    let left_out = ["LINE_CHANGE", "NIU_HAE", "NIU_HANG"];
+    let mut styles: Vec<String> = std::fs::read_dir(plugin.join("config/pacenotes"))
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|f| f.ends_with(".ini") && !["-cz.ini", "-fr.ini", "-hu.ini"].iter().any(|l| f.ends_with(l)))
+        .collect();
+    styles.sort();
+    assert!(styles.len() >= 5, "the plugin's English styles: {styles:?}");
+    let mut missing = BTreeSet::new();
+    for style in &styles {
+        let theirs = rbr_formats::pacenote::codriver::load(&plugin, style, "Rbr.ini").unwrap();
+        for (id, call) in &theirs.notes {
+            // The distance call and the settings ids are never spoken as themselves.
+            let spoken = *id != rbr_formats::pacenote::notes::id::DISTANCE_CALL && *id < 0xfea;
+            if spoken && !ours.notes.contains_key(id) && !left_out.contains(&call.name.as_str()) {
+                missing.insert((*id, call.name.clone()));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{} plugin ids without a call: {missing:?}", missing.len());
+}
+
 #[test]
 fn builtin_pack_fires_on_retail_and_btb_notes() {
     let Some(data) = std::env::var_os("RBR_DATA").map(PathBuf::from) else {
