@@ -223,14 +223,8 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// The particle billboards and the water waves' triangles of the next frames, with `sprites` (the pass is made on
-    /// the first call).
-    pub fn set_particles(
-        &mut self,
-        sprites: &particles::gpu::Sprites,
-        billboards: &[particles::sim::Billboard],
-        waves: &[particles::wave::WaveVertex],
-    ) {
+    /// The particle billboards of the next frames, with `sprites` (the pass is made on the first call).
+    pub fn set_particles(&mut self, sprites: &particles::gpu::Sprites, billboards: &[particles::sim::Billboard]) {
         let pass = self.particles.get_or_insert_with(|| {
             let effects = self.effects.as_ref().map(|effects| &effects.layout);
             // The soft pipelines sample the volume exactly when the effects bind its views (both under
@@ -247,7 +241,6 @@ impl Renderer {
             )
         });
         pass.set(&self.device, &mut self.uploads, billboards);
-        pass.set_waves(&self.device, &mut self.uploads, waves);
     }
 
     /// The additions drawn.

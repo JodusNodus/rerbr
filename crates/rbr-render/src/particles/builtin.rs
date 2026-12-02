@@ -1,27 +1,17 @@
-//! The built-in particles: our own description for stages with no particle file (disc-less, or a BTB stage with
-//! none), on the existing CPU simulation ([`super::sim`]). Nothing is read from the install; every value below is
-//! authored by eye and physics sense (rates against the file-driven throws at the same speed, colours against the
-//! stage's own ground), not measured from any retail `PS_*.ini`, `particletextures.ini` or `particles.dat`. Documented
-//! per pool; retune with the disc-less screenshots (`notes/renderer.md` "Particles", "Built-in particles").
+//! Our particles: every pool's look and size, authored by eye and physics sense (rates against the speed, colours
+//! against the stage's own ground), on the CPU simulation ([`super::sim`]). Documented per pool; retune with the
+//! reference shots (`notes/renderer.md` "Particles").
 //!
-//! What it holds, and what it leaves out:
-//!
-//! - the wheel spray ([`super::wheel_spray`], always on: there are no file handlers to fall back to), in the dust
-//!   colour [`Drawn::load`](super::Drawn::load) measures, or [`NEUTRAL_DUST`](super::wheel_spray::NEUTRAL_DUST);
-//! - rain and snow ([`rain_look`], through [`super::rain::Rain::builtin`]), by the section's preset as with a file;
-//! - the exhaust, debris, sparks, fire, steam and pops at the car's points, as with a file;
+//! - the wheel spray ([`super::wheel_spray`]), in the dust colour [`Drawn::load`](super::Drawn::load) measures;
+//! - the exhaust, debris, sparks, fire, steam and pops at the car's points;
+//! - bush strikes' leaves and twigs ([`super::damping`]);
 //! - our skid table ([`skidmarks`]) and a procedurally generated skid texture ([`skid_texture`]);
-//! - the track emitters' chimney smoke, from the `.dls` as with a file.
-//!
-//! Left out, with the reason [`super::Drawn::load`] logs: the water waves (`splashcolor.dds`/`splashalpha.tga` have no
-//! procedural stand-in yet; the wheel spray's splash covers the visual), and the damping handlers (bush strikes throw
-//! nothing).
+//! - the track emitters' chimney smoke, from the `.dls`.
 
 use glam::Vec3;
-use rbr_formats::pss::Shape;
 use rbr_formats::skidmarks::{Record, Skidmarks};
 
-use super::sim::{EmitterDef, Look, Simulation};
+use super::sim::{EmitterDef, Look, Shape, Simulation};
 use super::wheel_spray::ground::{self, Kind};
 use super::wheel_spray::sprites;
 
@@ -29,7 +19,7 @@ use super::wheel_spray::sprites;
 pub const SKID_WIDTH: u32 = 256;
 pub const SKID_HEIGHT: u32 = 64;
 
-/// A pool of our description: emitted by count from the game's rules (`car.rs`, `tyres.rs`), never by rate, except
+/// A pool of our description: emitted by count from the game's rules (`car.rs`, `wheel_spray`), never by rate, except
 /// the fire and its smoke (level times [`FIRE_RATE`]/[`FIRE_SMOKE_RATE`).
 fn def(name: &str, max: usize, look: Look) -> EmitterDef {
     EmitterDef {
@@ -68,7 +58,7 @@ fn smoke(sprite: u32, rgb: [f32; 3], alpha: f32, small: f32, big: f32, life: f32
     }
 }
 
-/// The simulation with our pools. The rain and snow pools are added by [`super::rain::Rain::builtin`], not here.
+/// The simulation with our pools.
 pub fn simulation() -> Simulation {
     let mut sim = Simulation::empty(0x5eed_0010);
     // Exhaust puffs at the car's point (6 to 30 a second): small grey puffs that grow and thin as they drift back.
@@ -217,48 +207,6 @@ const FIRE_SMOKE_RATE: f32 = 8.0;
 
 fn shade_pad(shade: [f32; 3], alpha: f32) -> [f32; 4] {
     [shade[0], shade[1], shade[2], alpha]
-}
-
-/// The rain's or the snow's look: streaks for rain (thin and additive, drawn along the fall by `trail`), soft flakes
-/// for snow. Sizes are floored at 7 cm by the billboards, as the files' zero-size streaks are.
-pub fn rain_look(snow: bool) -> Look {
-    if snow {
-        Look {
-            sprite: sprites::PUFF,
-            colors: [[0.94, 0.96, 1.0, 0.85], [0.94, 0.96, 1.0, 0.7], [0.94, 0.96, 1.0, 0.0]],
-            color_at: 0.5,
-            sizes: [[0.035, 0.035], [0.05, 0.05], [0.07, 0.07]],
-            size_at: 0.5,
-            size_variance: 0.5,
-            life: 1.0,
-            weight: 1.0,
-            trail: 0.0,
-            additive: false,
-            attenuation: [0.0, 0.0],
-            offset_height: 0.5,
-            stone: false,
-            spark: false,
-            wisp: false,
-        }
-    } else {
-        Look {
-            sprite: sprites::RAIN,
-            colors: [[0.55, 0.62, 0.72, 0.35], [0.55, 0.62, 0.72, 0.3], [0.55, 0.62, 0.72, 0.0]],
-            color_at: 0.5,
-            sizes: [[0.02, 0.02], [0.02, 0.02], [0.02, 0.02]],
-            size_at: 0.5,
-            size_variance: 0.3,
-            life: 1.0,
-            weight: 1.0,
-            trail: 0.03,
-            additive: true,
-            attenuation: [0.0, 0.0],
-            offset_height: 0.5,
-            stone: false,
-            spark: false,
-            wisp: false,
-        }
-    }
 }
 
 /// Our skid table: one record per surface id that lays a mark, from the exe's material table (`ground.rs`). Tarmac
@@ -428,14 +376,5 @@ mod tests {
             let middle: u32 = (4..28).map(|col| edge(col) as u32).sum();
             assert!(middle > 0, "cell {cell} lays a trail");
         }
-    }
-
-    #[test]
-    fn the_rain_and_snow_looks_use_our_sprites() {
-        assert_eq!(rain_look(false).sprite, sprites::RAIN);
-        assert!(rain_look(false).additive, "streaks add");
-        assert!(rain_look(false).trail > 0.0, "drawn along the fall");
-        assert_eq!(rain_look(true).sprite, sprites::PUFF);
-        assert!(!rain_look(true).additive, "flakes cover");
     }
 }
