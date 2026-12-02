@@ -276,9 +276,12 @@ fn load_scene<'scope, 'env>(
             if stage.atmosphere.rain.is_some_and(|rain| rain != Rain::None) {
                 stage.atmosphere.clouds = args.clouds.or(Some(rbr_render::atmosphere::Clouds::Heavy));
             }
-            // The sun's shadows take the light maps' place (`sun_shadow.w` in `shader.wgsl`): not loaded.
+            // The sun's shadows take the light maps' place (`sun_shadow.w` in `shader.wgsl`) and the volumetric clouds
+            // the game's cloud faces (`Renderer::cloud_faces_hidden`): not loaded.
             if args.enhance.lighting {
-                stage.texture_names.retain(|texture, _| texture.set != stage::TextureSet::Shadow);
+                stage
+                    .texture_names
+                    .retain(|texture, _| !matches!(texture.set, stage::TextureSet::Shadow | stage::TextureSet::Clouds));
             }
             stage.load_textures(&maps).map_err(|e| e.to_string())?;
             let day_clock = Some(light(args, &mut stage, name));
@@ -405,6 +408,9 @@ fn load_scene<'scope, 'env>(
                             characters.set_probe(probe.clone());
                         }
                         loaded.set_probe(probe);
+                        if !args.enhance.contact {
+                            loaded.load_shadow(data);
+                        }
                         loaded.chase_fov = args.chase_fov;
                         loaded.add_interior(&stage, &interior, &interior_damage)?;
                         if args.hide_wheel {
