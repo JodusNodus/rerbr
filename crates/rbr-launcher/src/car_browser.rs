@@ -54,14 +54,51 @@ const RETAIL: [(&str, &str, &str, Drive); 8] = [
 /// The class for cars without one: the added cars' packs have none.
 const OTHER: &str = "Other";
 
+/// Where a car comes from, as the Source dropdown and the inspector say it: one label in both places so the
+/// words cannot drift. The inspector adds the detail (the slot, the RSF number) after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Retail,
+    RallySimFans,
+    Added,
+}
+
+impl Source {
+    const ALL: [Source; 3] = [Source::Retail, Source::RallySimFans, Source::Added];
+
+    /// The word for the filter bar's dropdown and the inspector's Source.
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Retail => "RBR 1.02",
+            Source::RallySimFans => "RallySimFans",
+            Source::Added => "Added by you",
+        }
+    }
+
+    fn from_label(label: &str) -> Option<Source> {
+        Source::ALL.into_iter().find(|s| s.label() == label)
+    }
+
+    /// The source of `car`: what [`source`] says before the detail.
+    pub fn of(car: &Car) -> Source {
+        match (&car.physics, car.rsf_id) {
+            (catalog::Physics::Archive, _) => Source::Retail,
+            (_, _) if car.added => Source::Added,
+            _ => Source::RallySimFans,
+        }
+    }
+}
+
 /// Where the car comes from, as the detail panel says it: the same car can be both RSF's and added (one key,
 /// [`catalog::pack_key`]), listed twice.
 pub fn source(car: &Car) -> String {
-    match (&car.physics, car.rsf_id) {
-        (catalog::Physics::Archive, _) => format!("RBR 1.02, slot {}", car.slot),
-        (_, _) if car.added => "Added, in your cars folder".to_owned(),
-        (_, Some(id)) => format!("RallySimFans install, car {id}"),
-        (_, None) => "RallySimFans install".to_owned(),
+    match Source::of(car) {
+        Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
+        Source::Added => format!("{}, in your cars folder", Source::Added.label()),
+        _ => match car.rsf_id {
+            Some(id) => format!("{} install, car {id}", Source::RallySimFans.label()),
+            None => format!("{} install", Source::RallySimFans.label()),
+        },
     }
 }
 
@@ -130,6 +167,8 @@ pub struct CarRow {
     rank: usize,
     /// Where it comes from: `RBR 1.02`, `RSF 94`, `Added`.
     pub source: String,
+    /// Its source for the filter bar: what [`source`] says before the detail.
+    pub kind: Source,
     pub drive: Option<Drive>,
     pub model: Model,
     /// Why it cannot start.
@@ -166,6 +205,7 @@ impl CarRow {
         };
         let (class, rank) = family(group.as_deref());
         let group = group.unwrap_or_else(|| OTHER.to_owned());
+        let kind = Source::of(car);
         let haystack = format!("{title} {} {group} {class} {source}", car.name).to_lowercase();
         CarRow {
             index,
@@ -175,6 +215,7 @@ impl CarRow {
             class,
             rank,
             source,
+            kind,
             drive,
             model,
             problem,
@@ -206,12 +247,29 @@ pub struct Filter {
     pub drive: Option<Drive>,
     /// A class of the filter bar, by name.
     pub class: Option<String>,
+    /// A source picked (`None`: all sources).
+    pub source: Option<Source>,
 }
 
 impl Filter {
     fn accepts(&self, row: &CarRow) -> bool {
-        self.drive.is_none_or(|d| row.drive == Some(d)) && self.class.as_ref().is_none_or(|c| row.class == *c)
+        self.drive.is_none_or(|d| row.drive == Some(d))
+            && self.class.as_ref().is_none_or(|c| row.class == *c)
+            && self.source.is_none_or(|s| row.kind == s)
     }
+}
+
+/// The sources with at least one row, with how many of their cars can start: the Source dropdown's options
+/// after "All sources".
+fn sources(rows: &[CarRow]) -> Vec<(Source, usize)> {
+    Source::ALL
+        .into_iter()
+        .filter(|s| rows.iter().any(|r| r.kind == *s))
+        .map(|s| {
+            let n = rows.iter().filter(|r| r.startable() && r.kind == s).count();
+            (s, n)
+        })
+        .collect()
 }
 
 /// How a list is ordered.
@@ -257,7 +315,8 @@ pub fn lines(
 ) -> Vec<Line> {
     let words: Vec<String> = filter.query.to_lowercase().split_whitespace().map(str::to_owned).collect();
     let accepted = |k: &usize| filter.accepts(&rows[*k]);
-    // A search covers every car whatever the class: only the drive narrows it.
+    // A search covers every car whatever the class: only the drive and the source narrow it.
+    // The source is a plain filter like the drive, not a scope like the class, so a search keeps it.
     let searched = |k: &usize| Filter { class: None, ..filter.clone() }.accepts(&rows[*k]);
     let sorted = |mut members: Vec<usize>| {
         match sort {
@@ -424,6 +483,7 @@ impl CarBrowser {
             filter: self.filter.drive.map(|d| d.label().to_owned()).unwrap_or_default(),
             length: String::new(),
             class: self.filter.class.clone().unwrap_or_default(),
+            source: self.filter.source.map(|s| s.label().to_owned()).unwrap_or_default(),
             selected: self.rows.get(self.nav.cursor).map(|r| r.name.clone()),
             scroll: self.nav.offset(),
         }
@@ -441,7 +501,10 @@ impl CarBrowser {
         });
         let class = Some(state.class.as_str()).filter(|c| !c.is_empty()).or(old_class);
         let class = class.filter(|c| self.rows.iter().any(|r| r.class == *c)).map(str::to_owned);
-        self.filter = Filter { query: state.query.clone(), drive: Drive::parse(&state.filter), class };
+        let source = state.source.as_str();
+        let source = (!source.is_empty()).then(|| Source::from_label(source)).flatten();
+        let source = source.filter(|s| self.rows.iter().any(|r| r.kind == *s));
+        self.filter = Filter { query: state.query.clone(), drive: Drive::parse(&state.filter), class, source };
         self.sort = if state.sort == "recent" { Sort::Recent } else { Sort::Name };
         let cursor = self.rows.iter().position(|r| Some(&r.name) == state.selected.as_ref()).unwrap_or(0);
         self.nav.restore(cursor, state.scroll);
@@ -541,7 +604,7 @@ impl CarBrowser {
         }
     }
 
-    /// The search, the scopes and the class, drive and sort dropdowns.
+    /// The search, the scopes and the class, drive, source and sort dropdowns.
     fn filter_bar(&mut self, ui: &mut egui::Ui, favourites: &[String], recent: &[String]) {
         let scopes = self.scopes();
         let labels: Vec<&str> = scopes.iter().map(|(_, l)| *l).collect();
@@ -552,9 +615,12 @@ impl CarBrowser {
         let drives: Vec<(Option<Drive>, String)> = std::iter::once((None, "Any drive".to_owned()))
             .chain(Drive::ALL.map(|d| (Some(d), d.label().to_owned())))
             .collect();
+        let sources: Vec<(Option<Source>, String)> = std::iter::once((None, browser::ALL_SOURCES.to_owned()))
+            .chain(sources(&self.rows).into_iter().map(|(s, n)| (Some(s), format!("{}  {n}", s.label()))))
+            .collect();
         let sorts: Vec<(Sort, String)> = Sort::ALL.map(|s| (s, s.label().to_owned())).to_vec();
-        const DROPS: [f32; 3] = [112.0, 84.0, 118.0];
-        let sizes = (browser::segmented_width(ui, &labels), DROPS.iter().sum::<f32>() + 3.0 * 8.0, (180.0, 300.0));
+        const DROPS: [f32; 4] = [112.0, 84.0, 118.0, 112.0];
+        let sizes = (browser::segmented_width(ui, &labels), DROPS.iter().sum::<f32>() + 4.0 * 8.0, (180.0, 300.0));
         let before = (self.filter.clone(), self.sort, self.collection.clone());
         let counts = self.scope_counts(favourites, recent);
         browser::filter_bar(
@@ -569,7 +635,7 @@ impl CarBrowser {
                     s.filter.query.clear();
                 }
             },
-            |s, ui| s.dropdowns(ui, &classes, &drives, &sorts, DROPS),
+            |s, ui| s.dropdowns(ui, &classes, &drives, &sources, &sorts, DROPS),
         );
         if before != (self.filter.clone(), self.sort, self.collection.clone()) {
             // Back to the search box, where the arrows move through the list.
@@ -577,17 +643,19 @@ impl CarBrowser {
         }
     }
 
-    /// The class, drive and sort dropdowns.
+    /// The class, drive, source and sort dropdowns.
     fn dropdowns(
         &mut self,
         ui: &mut egui::Ui,
         classes: &[(Option<String>, String)],
         drives: &[(Option<Drive>, String)],
+        sources: &[(Option<Source>, String)],
         sorts: &[(Sort, String)],
-        widths: [f32; 3],
+        widths: [f32; 4],
     ) {
         let class_text = self.filter.class.clone().unwrap_or_else(|| "All classes".to_owned());
         let drive_text = self.filter.drive.map_or("Any drive", Drive::label).to_owned();
+        let source_text = self.filter.source.map_or(browser::ALL_SOURCES, Source::label).to_owned();
         let sort_text = format!("Sort: {}", self.sort.label());
         let class = |s: &mut Self, ui: &mut egui::Ui| {
             browser::dropdown(ui, "cars class", widths[0], &class_text, &mut s.filter.class, classes)
@@ -595,10 +663,13 @@ impl CarBrowser {
         let drive = |s: &mut Self, ui: &mut egui::Ui| {
             browser::dropdown(ui, "cars drive", widths[1], &drive_text, &mut s.filter.drive, drives)
         };
-        let sort = |s: &mut Self, ui: &mut egui::Ui| {
-            browser::dropdown(ui, "cars sort", widths[2], &sort_text, &mut s.sort, sorts)
+        let source = |s: &mut Self, ui: &mut egui::Ui| {
+            browser::dropdown(ui, "cars source", widths[2], &source_text, &mut s.filter.source, sources)
         };
-        browser::in_order(ui, self, &[&class, &drive, &sort]);
+        let sort = |s: &mut Self, ui: &mut egui::Ui| {
+            browser::dropdown(ui, "cars sort", widths[3], &sort_text, &mut s.sort, sorts)
+        };
+        browser::in_order(ui, self, &[&class, &drive, &source, &sort]);
     }
 
     /// The scopes of the filter bar: all cars, the favourites, the recent picks and the cars that cannot start (when
@@ -862,7 +933,7 @@ fn draw_row(ui: &egui::Ui, rect: Rect, row: &CarRow, by_source: bool, cursor: bo
 mod tests {
     use super::*;
 
-    fn row(index: usize, name: &str, group: &str, problem: Option<&str>) -> CarRow {
+    fn row(index: usize, name: &str, group: &str, kind: Source, problem: Option<&str>) -> CarRow {
         let (class, rank) = family(Some(group));
         CarRow {
             index,
@@ -871,22 +942,92 @@ mod tests {
             group: group.into(),
             class,
             rank,
-            source: format!("RSF {index}"),
+            source: match kind {
+                Source::Retail => "RBR 1.02".to_owned(),
+                Source::Added => "Added".to_owned(),
+                _ => format!("RSF {index}"),
+            },
+            kind,
             drive: Some(Drive::Awd),
             model: Model::Own,
             problem: problem.map(str::to_owned),
-            added: false,
+            added: kind == Source::Added,
             haystack: format!("{name} {group}").to_lowercase(),
         }
     }
 
     fn rows() -> Vec<CarRow> {
         vec![
-            row(0, "Zeta", "Group A7", None),
-            row(1, "Alpha", "Group A8", Some("not downloaded in RallySimFans")),
-            row(2, "Beta", "WRC 2.0", None),
-            row(3, "Gamma", "Group A6", None),
+            row(0, "Zeta", "Group A7", Source::RallySimFans, None),
+            row(1, "Alpha", "Group A8", Source::RallySimFans, Some("not downloaded in RallySimFans")),
+            row(2, "Beta", "WRC 2.0", Source::Retail, None),
+            row(3, "Gamma", "Group A6", Source::RallySimFans, None),
+            row(4, "Delta", "WRC 2.0", Source::Added, None),
         ]
+    }
+
+    #[test]
+    fn each_car_maps_to_its_source_and_says_it() {
+        let car =
+            |physics, rsf_id, added| Car { physics, rsf_id, added, slot: 5, name: "Delta".into(), ..Car::default() };
+        let pack = |rsf_id: Option<u32>, added: bool| car(catalog::Physics::Pack("/cars/delta".into()), rsf_id, added);
+        assert_eq!(Source::of(&car(catalog::Physics::Archive, None, false)), Source::Retail);
+        assert_eq!(source(&car(catalog::Physics::Archive, None, false)), "RBR 1.02, slot 5");
+        assert_eq!(Source::of(&pack(Some(94), false)), Source::RallySimFans);
+        assert_eq!(source(&pack(Some(94), false)), "RallySimFans install, car 94");
+        assert_eq!(source(&pack(None, false)), "RallySimFans install");
+        assert_eq!(Source::of(&pack(Some(94), true)), Source::Added);
+        assert_eq!(source(&pack(None, true)), "Added by you, in your cars folder");
+    }
+
+    #[test]
+    fn the_source_filter_lists_each_source() {
+        let rows = rows();
+        assert_eq!(
+            rows.iter().map(|r| r.kind).collect::<Vec<_>>(),
+            [Source::RallySimFans, Source::RallySimFans, Source::Retail, Source::RallySimFans, Source::Added,]
+        );
+        // The options list only the sources with a row, each with its startable count.
+        assert_eq!(sources(&rows), [(Source::Retail, 1), (Source::RallySimFans, 2), (Source::Added, 1)]);
+        let list = |source| {
+            let filter = Filter { source, ..Filter::default() };
+            names(&rows, &lines(&rows, &Collection::All, &filter, Sort::Name, &[], &[]))
+        };
+        assert_eq!(list(None), ["Beta", "Delta", "Gamma", "Zeta"]);
+        assert_eq!(list(Some(Source::Retail)), ["Beta"]);
+        assert_eq!(list(Some(Source::RallySimFans)), ["Gamma", "Zeta"]);
+        assert_eq!(list(Some(Source::Added)), ["Delta"]);
+        // The blocked cars have their own collection, narrowed by source too.
+        let blocked = |source| {
+            let filter = Filter { source, ..Filter::default() };
+            names(&rows, &lines(&rows, &Collection::CannotStart, &filter, Sort::Name, &[], &[]))
+        };
+        assert_eq!(blocked(None), ["Alpha"]);
+        assert_eq!(blocked(Some(Source::RallySimFans)), ["Alpha"]);
+        assert!(blocked(Some(Source::Retail)).is_empty());
+        // A search keeps the source, like the drive: "a" matches every name.
+        let found = |source| {
+            let filter = Filter { query: "a".into(), source, ..Filter::default() };
+            names(&rows, &lines(&rows, &Collection::All, &filter, Sort::Name, &[], &[]))
+        };
+        assert_eq!(found(Some(Source::Retail)), ["#WRC 2.0", "Beta"]);
+        assert_eq!(found(Some(Source::RallySimFans)), ["#Group A", "Gamma", "Zeta", "#Cannot start", "Alpha"]);
+        assert_eq!(found(Some(Source::Added)), ["#WRC 2.0", "Delta"]);
+    }
+
+    #[test]
+    fn restoring_an_unknown_or_missing_source_picks_all_sources() {
+        let mut browser = CarBrowser::default();
+        browser.set_rows(rows());
+        browser.open_on(Target::Drive, 0, &[], None);
+        let mut state = browser.state();
+        state.source = "No such source".into();
+        browser.restore(&state);
+        assert_eq!(browser.filter.source, None);
+        state.source = Source::Added.label().into();
+        browser.restore(&state);
+        assert_eq!(browser.filter.source, Some(Source::Added));
+        assert_eq!(browser.state().source, Source::Added.label());
     }
 
     #[test]
@@ -895,7 +1036,12 @@ mod tests {
         browser.set_rows(rows());
         browser.open_on(Target::Drive, 0, &[], None);
         browser.collection = Some(Collection::Favourites);
-        browser.filter = Filter { query: "gamma".into(), drive: Some(Drive::Awd), class: Some("Group A".into()) };
+        browser.filter = Filter {
+            query: "gamma".into(),
+            drive: Some(Drive::Awd),
+            class: Some("Group A".into()),
+            source: Some(Source::RallySimFans),
+        };
         browser.sort = Sort::Recent;
         browser.nav.restore(3, 90.0);
         browser.refresh(&[], &[]);
@@ -965,5 +1111,106 @@ mod tests {
         assert_eq!(Drive::parse("AWD with torque split"), Some(Drive::Awd));
         assert_eq!(Drive::parse("fwd"), Some(Drive::Fwd));
         assert_eq!(Drive::parse("?"), None);
+    }
+
+    /// A retail car, an RSF one and an added one, each with its own model: what the Source screenshots draw.
+    fn source_cars() -> (Vec<Car>, Vec<CarRow>) {
+        let model =
+            || rbr_formats::car_pack::Model { entry: rbr_formats::car_pack::model_entry("evo", "evo"), fallback: None };
+        let cars = vec![
+            Car {
+                name: "XSARA".into(),
+                physics: catalog::Physics::Archive,
+                model: Ok(model()),
+                group: Some("WRC 2.0".into()),
+                drive_train: Some("AWD".into()),
+                ..Car::default()
+            },
+            Car {
+                name: "Fabia".into(),
+                physics: catalog::Physics::Pack("/cars/fabia".into()),
+                model: Ok(model()),
+                rsf_id: Some(12),
+                group: Some("Rally 2".into()),
+                drive_train: Some("FWD".into()),
+                ..Car::default()
+            },
+            Car {
+                name: "Delta".into(),
+                physics: catalog::Physics::Pack("/cars/delta".into()),
+                model: Ok(model()),
+                added: true,
+                group: Some("Group B".into()),
+                drive_train: Some("RWD".into()),
+                ..Car::default()
+            },
+        ];
+        let rows = cars.iter().enumerate().map(|(index, car)| CarRow::new(index, car)).collect();
+        (cars, rows)
+    }
+
+    /// The Source dropdown closed on "All sources", on the longest label and open: `DIR/car-source-*.png`
+    /// (`RBR_LAUNCHER_SOURCE_SHOTS`, default `/tmp/catalog-by-source`). Look at them: the dropdown fits its width
+    /// next to the other dropdowns at the default window size.
+    #[test]
+    fn source_screenshots() {
+        let dir = std::env::var_os("RBR_LAUNCHER_SOURCE_SHOTS")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| "/tmp/catalog-by-source".into());
+        let draw = |ctx: &egui::Context,
+                    browser: &mut CarBrowser,
+                    cars: &[Car],
+                    previews: &mut Previews,
+                    skins: &mut Skins| {
+            ctx.root_ui(|root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    let env = Env {
+                        heading: format!("{} cars", cars.len()),
+                        cars,
+                        favourites: &[],
+                        recent: &[],
+                        previews: &mut *previews,
+                        skins: &mut *skins,
+                        root: "/nonexistent",
+                    };
+                    browser.ui(ui, env)
+                })
+            });
+        };
+        for (name, source) in [("all", None), ("selected", Some(Source::Added))] {
+            let (cars, rows) = source_cars();
+            let mut browser = CarBrowser::default();
+            browser.set_rows(rows);
+            browser.open_on(Target::Drive, 0, &[], Some(Collection::All));
+            browser.filter.source = source;
+            let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
+            let mut skins = Skins::new(crate::test_dir("car-source"), Default::default());
+            let rgba = crate::capture::draw(|ctx| draw(ctx, &mut browser, &cars, &mut previews, &mut skins)).unwrap();
+            crate::capture::write_png(&dir.join(format!("car-source-{name}.png")), &rgba).unwrap();
+        }
+        // The open menu: a click on the Source dropdown, the filter bar's rightmost one.
+        let click = crate::browser::find_popup_click(
+            |ctx| {
+                let (cars, rows) = source_cars();
+                let mut browser = CarBrowser::default();
+                browser.set_rows(rows);
+                browser.open_on(Target::Drive, 0, &[], Some(Collection::All));
+                let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
+                let mut skins = Skins::new(crate::test_dir("car-source"), Default::default());
+                draw(ctx, &mut browser, &cars, &mut previews, &mut skins)
+            },
+            1260.0 - 118.0 - 8.0 - 112.0 / 2.0,
+        )
+        .expect("the Source dropdown opens");
+        let (cars, rows) = source_cars();
+        let mut browser = CarBrowser::default();
+        browser.set_rows(rows);
+        browser.open_on(Target::Drive, 0, &[], Some(Collection::All));
+        let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
+        let mut skins = Skins::new(crate::test_dir("car-source"), Default::default());
+        let rgba =
+            crate::capture::draw_clicking(|ctx| draw(ctx, &mut browser, &cars, &mut previews, &mut skins), &[click])
+                .unwrap();
+        crate::capture::write_png(&dir.join("car-source-open.png"), &rgba).unwrap();
     }
 }
