@@ -846,6 +846,7 @@ mod tests {
             filter: "2".into(),
             length: "1".into(),
             class: "FI".into(),
+            source: "RallySimFans · BTB".into(),
             selected: Some("621".into()),
             scroll: 720.0,
         };

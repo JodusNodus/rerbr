@@ -307,12 +307,17 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   and car names across rescans; Favourites shortcuts still open that collection explicitly (2026-11-01).
 - Library layout (redesign, 2026-11-18; `browser.rs`): Cars, Stages and Replays are one pattern: `kit::page_header` (count subtitle;
   Random, Get more…), one filter bar (search, the scope segments All / Favourites / Recent / Circuits /
-  Cannot start (no "Added by you": user, 2026-11-18; an older save's `added` opens on All), shown only when they have rows, then class, drive, sort for cars and surface, country, length, sort for
-  stages; they wrap to a second row under ~1060 px), the list (header row, 33 px rows, a hint bar of the keys that work)
+  Cannot start (no "Added by you": user, 2026-11-18; an older save's `added` opens on All), shown only when they have rows, then class, drive, source, sort for cars and surface, country, length,
+  source, sort for stages; they wrap to a second row under ~1100 px), the list (header row, 33 px rows, a hint bar of the keys that work)
   and a 380 px inspector (`browser::inspector`: scrolling facts, pinned Favourite and primary button). A BTB stage is
   marked in the inspector's Source only, not in the list, and not called experimental there (user, 2026-11-18). The class and
   country are filters beside the scope (`Filter::class`, `Filter::country`, saved as `class` in `browser_state`); an older
-  save's `class:`/`country:` collection restores as the filter. The pickers (Drive, Circuit, Championship) are the same
+  save's `class:`/`country:` collection restores as the filter. Source is a filter beside them in both browsers (one
+  `Source` enum each, saved as `source`; "All sources", then only the sources with rows, each with its startable
+  count): stages RBR 1.02, RallySimFans, RallySimFans · BTB, Added by you (an added BTB stage too), the Assetto
+  Corsa and DiRT Rally imports; cars RBR 1.02, RallySimFans, Added by you. The inspector's Source is the same label
+  (an import keeps whose game it was converted from: "Added by you · Assetto Corsa import"); a search keeps the
+  source the way it keeps the surface (2026-12-02). The pickers (Drive, Circuit, Championship) are the same
   browsers with Back, "Choose car/stage" and no Remove. Replays: rows of stage, time, car, conditions, age; the inspector
   has Stage time, Conditions, Recorded (with the stage start), Penalties, Camera (cockpit, bonnet, bumper, chase), Watch, Delete (asks),
   and the export with its MP4 filename.

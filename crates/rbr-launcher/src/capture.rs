@@ -214,7 +214,7 @@ pub fn shot(path: &Path, ui: impl FnMut(&egui::Context)) -> Result<(), String> {
 
 /// [`shot`] at `size` (a page taller than [`SIZE`], whole).
 pub(crate) fn shot_sized(path: &Path, size: (u32, u32), ui: impl FnMut(&egui::Context)) -> Result<(), String> {
-    let rgba = draw_sized(size, ui)?;
+    let rgba = draw_sized(size, ui, &[])?;
     write_png_sized(path, size, &rgba)?;
     eprintln!("launcher: wrote {}", path.display());
     Ok(())
@@ -222,11 +222,22 @@ pub(crate) fn shot_sized(path: &Path, size: (u32, u32), ui: impl FnMut(&egui::Co
 
 /// Draws `ui` into an RGBA image of [`SIZE`]: a few passes, so the layout settles, and the last one drawn.
 pub fn draw(ui: impl FnMut(&egui::Context)) -> Result<Vec<u8>, String> {
-    draw_sized(SIZE, ui)
+    draw_sized(SIZE, ui, &[])
+}
+
+/// [`draw`] with `clicks` as a move, a press and a release on their own first passes (test screenshots of open
+/// menus).
+#[cfg(test)]
+pub fn draw_clicking(ui: impl FnMut(&egui::Context), clicks: &[egui::Pos2]) -> Result<Vec<u8>, String> {
+    draw_sized(SIZE, ui, clicks)
 }
 
 /// [`draw`] at `size`.
-fn draw_sized((width, height): (u32, u32), mut ui: impl FnMut(&egui::Context)) -> Result<Vec<u8>, String> {
+fn draw_sized(
+    (width, height): (u32, u32),
+    mut ui: impl FnMut(&egui::Context),
+    clicks: &[egui::Pos2],
+) -> Result<Vec<u8>, String> {
     let instance = rbr_render::renderer::instance();
     let adapter = block_on(instance.request_adapter(&Default::default())).map_err(|e| e.to_string())?;
     let (device, queue) =
@@ -246,11 +257,28 @@ fn draw_sized((width, height): (u32, u32), mut ui: impl FnMut(&egui::Context)) -
     let context = egui::Context::default();
     let mut renderer = egui_wgpu::Renderer::new(&device, format, Default::default());
     let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [width, height], pixels_per_point: 1.0 };
-    // Time moves a second a pass, so fades (a modal's) are done in the last.
-    let input = |pass: f64| egui::RawInput {
-        time: Some(pass),
-        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32))),
-        ..Default::default()
+    // Time moves a second a pass, so fades (a modal's) are done in the last. A click is a move, a press and a
+    // release on their own passes without a clock: with the clock running the menu under test stays shut.
+    let input = |pass: f64| {
+        let mut input = egui::RawInput {
+            time: if clicks.is_empty() || pass >= 3.0 { Some(pass) } else { None },
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32))),
+            ..Default::default()
+        };
+        if !clicks.is_empty() && pass < 3.0 {
+            for at in clicks {
+                input.events.push(egui::Event::PointerMoved(*at));
+                if pass > 0.0 {
+                    input.events.push(egui::Event::PointerButton {
+                        pos: *at,
+                        button: egui::PointerButton::Primary,
+                        pressed: pass == 1.0,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+            }
+        }
+        input
     };
     let mut output = context.run_pass(input(0.0), &mut ui);
     for pass in 1..=4 {
