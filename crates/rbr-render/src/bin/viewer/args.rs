@@ -1161,6 +1161,13 @@ mod tests {
         }
     }
 
+    /// Old replays' `--enhance` lists name `contact` and `marks`, now always drawn: they still load.
+    #[test]
+    fn the_removed_enhance_names_are_ignored() {
+        let old = parse("track-54_E --enhance anisotropy,contact,decals,marks,water").unwrap().enhance;
+        assert_eq!(old, parse("track-54_E --enhance anisotropy,decals,water").unwrap().enhance);
+    }
+
     #[test]
     fn detail_defaults_to_high() {
         assert_eq!(parse("track-54_E").unwrap().enhance.detail, Detail::High);

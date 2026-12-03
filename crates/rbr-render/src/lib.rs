@@ -13,7 +13,6 @@ mod bounce;
 pub mod camera;
 pub mod camera_prefs;
 pub mod car;
-pub mod car_shadow;
 pub mod characters;
 pub mod console;
 pub mod coords;
@@ -62,7 +61,6 @@ mod sdl;
 #[cfg(test)]
 mod shader_check;
 pub mod shifter;
-pub mod skidmarks;
 pub mod skidmarks_pass;
 mod sky_dome;
 mod sky_occlusion;

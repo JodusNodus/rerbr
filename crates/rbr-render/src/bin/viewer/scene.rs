@@ -417,9 +417,6 @@ fn load_scene<'scope, 'env>(
                             characters.set_probe(probe.clone());
                         }
                         loaded.set_probe(probe);
-                        if !args.enhance.contact {
-                            loaded.load_shadow(data);
-                        }
                         loaded.chase_fov = args.chase_fov;
                         loaded.add_interior(&stage, &interior, &interior_damage)?;
                         if args.hide_wheel {
@@ -473,9 +470,6 @@ fn load_scene<'scope, 'env>(
                 }
                 _ => None,
             };
-            if let (Some(drawn), true) = (&mut particles, args.enhance.marks) {
-                drawn.particles.lay_tyre_marks();
-            }
             // The particles hold the collision ground they use; the stage keeps none.
             stage.collision = None;
             // A recording's lamps and tyre payloads, when given (`particles::sidecar`).

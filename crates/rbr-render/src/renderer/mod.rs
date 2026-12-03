@@ -18,7 +18,6 @@ use crate::start_board::{self, StartBoard, StartLamp};
 use crate::sun::{self, Cascades, SunShadow};
 use crate::uploads::Uploads;
 use glam::{Mat4, Vec3, Vec4};
-use rbr_formats::dds::{self, Format};
 use std::collections::{BTreeMap, HashMap};
 
 mod bounce;
@@ -61,7 +60,6 @@ use reflection::{Reflection, ScreenReflection};
 #[cfg(test)]
 pub(crate) use shadows::RANGE_SHADER;
 use sun_mask::SunMask;
-pub(crate) use textures::dds_texture;
 use uniforms::FrameBinding;
 pub(crate) use uniforms::{LampUniform, MAX_LAMPS, MAX_STREET};
 pub use views::FrameView;
@@ -179,11 +177,8 @@ pub struct Renderer {
     far_drawn: Option<sun::FarDrawn>,
     /// What the second and third cascades hold ([`sun::CascadesDrawn`]).
     cascades_drawn: sun::CascadesDrawn,
-    /// The skid marks ([`crate::skidmarks_pass`]), made by the first [`Renderer::set_skid_marks`] or
-    /// [`Renderer::set_tyre_marks`].
+    /// Our tyre marks ([`crate::skidmarks_pass`]), made by the first [`Renderer::set_tyre_marks`].
     skid_marks: Option<crate::skidmarks_pass::SkidPass>,
-    /// The game's car shadow decal ([`crate::car_shadow`]), made by the first [`Renderer::set_car_shadow`].
-    car_shadow: Option<crate::skidmarks_pass::SkidPass>,
     /// The stage's lamps ([`Renderer::set_stage_lamps`]): they light the stage at night and at dusk, and their bulbs
     /// glow ([`crate::stage_lamps_pass`]).
     stage_lamps: Vec<crate::stage_lamps::StageLamp>,
@@ -265,40 +260,6 @@ impl Renderer {
         }
     }
 
-    /// Lays the car's shadow decal ([`crate::car_shadow::decal`]) on `probe`'s ground for the car's body frame `frame`
-    /// (physics axes) and the section's `Car_Deep_Shadow_Alpha`, with `texture` (`car_dpshad2.tga`) on the first call.
-    /// Under [`Enhance::contact`] the contact shadow stands in for it.
-    pub fn set_car_shadow(
-        &mut self,
-        texture: &rbr_formats::tga::Image,
-        probe: &crate::stage_probe::StageProbe,
-        frame: Mat4,
-    ) {
-        if self.enhance.contact {
-            return;
-        }
-        let corners = crate::car_shadow::decal(probe, frame, self.atmosphere.car_deep_shadow);
-        let shadow = self.car_shadow.get_or_insert_with(|| {
-            let image = dds::Dds {
-                width: texture.width,
-                height: texture.height,
-                format: Format::Rgba8,
-                mip_count: 1,
-                data: &texture.rgba,
-            };
-            crate::skidmarks_pass::SkidPass::decal(&self.device, &self.queue, SCENE_FORMAT, &image)
-        });
-        shadow.set_corners(&self.device, &mut self.uploads, &corners);
-    }
-
-    /// Sets the skid marks to draw from `quads`, with `texture` (`skidmarks.dds`) on the first call.
-    pub fn set_skid_marks(&mut self, texture: &dds::Dds, quads: &[crate::skidmarks::Quad]) {
-        let marks = self.skid_marks.get_or_insert_with(|| {
-            crate::skidmarks_pass::SkidPass::new(&self.device, &self.queue, SCENE_FORMAT, texture)
-        });
-        marks.set_quads(&self.device, &mut self.uploads, quads);
-    }
-
     /// Sets the stage's lamps ([`crate::stage_lamps::take`]): their light and their bulbs.
     pub fn set_stage_lamps(&mut self, lamps: &[crate::stage_lamps::StageLamp]) {
         self.stage_lamps = lamps.to_vec();
@@ -306,11 +267,10 @@ impl Renderer {
             (!lamps.is_empty()).then(|| crate::stage_lamps_pass::BulbPass::new(&self.device, SCENE_FORMAT, lamps));
     }
 
-    /// Sets our tyre marks to draw from `quads` (`Enhance::marks`, in place of the skid marks).
+    /// Sets our tyre marks to draw from `quads`.
     pub fn set_tyre_marks(&mut self, quads: &[crate::tyre_marks::Quad]) {
-        let marks = self
-            .skid_marks
-            .get_or_insert_with(|| crate::skidmarks_pass::SkidPass::tyres(&self.device, &self.queue, SCENE_FORMAT));
+        let marks =
+            self.skid_marks.get_or_insert_with(|| crate::skidmarks_pass::SkidPass::tyres(&self.device, SCENE_FORMAT));
         marks.set_tyre_quads(&self.device, &mut self.uploads, quads);
     }
 
