@@ -1511,17 +1511,34 @@ replays only the 4 s warm-up, so captures show short trails.
 
 `characters/` (documents the spawn, triggers, visibility, crew and scripted events): `.lbs` `(2,14)` items in
 `(2,15)` random groups, Lua 4.0 scripts, `.sga` clips, CPU skinning. Generators: the exe's LCG and msvcr71 `rand()`,
-`--seed`. In-car crew: chase views only in the game, as the High renderer. Ours (2026-11-10, `characters::incar`,
-`CarView::crew`): the cockpit draws the driver's arms (the faces whose vertices each follow a node from the forearm
-down most: the eye is in or behind his head, and his helmet, HANS and body filled the view on the GC8, the quattro,
-the Clio Rally3 and the GR Yaris) and the co-driver whole, in the cabin's light (the interior set's marks, 0.12 of the
-sky seen up through the windscreen, not baked: `--debug-view cabin-light` has the arms at the dash's level; at 0.4
-they glowed). The arms' sleeves are one dark colour there (`SLEEVE`; the team's 128 by 64 suit texture read as a blue
-smear from the upper arm down), the gloves keep their texture; the arms off by default, the co-driver and the car's wheel on, each chosen in `[camera]` (`driver`,
-`codriver`, `wheel`; the pause menu's Camera page, the launcher's Graphics page). A model's own crew in its interior
-set (`i_drivers`: the RSF Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is not drawn (`car::BAKED_CREW`); behind
-`Cam_internal` the cockpit eye saw the driver's helmet from the back (the Fiesta without its `_personal.ini`). Tests: `tests/characters_data.rs`,
+`--seed`. In-car crew: chase views only in the game, as the High renderer. Ours (2026-11-10, `CarView::crew`): the
+cockpit draws the driver's arms (the faces whose vertices each follow a node from the forearm down most: the eye is
+in or behind his head, and his helmet, HANS and body filled the view on the GC8, the quattro, the Clio Rally3 and the
+GR Yaris) and the co-driver whole, in the cabin's light (the interior set's marks, 0.12 of the sky seen up through the
+windscreen, not baked: `--debug-view cabin-light` has the arms at the dash's level; at 0.4 they glowed); the arms off
+by default, the co-driver and the car's wheel on, each chosen in `[camera]` (`driver`, `codriver`, `wheel`; the pause
+menu's Camera page, the launcher's Graphics page). A model's own crew in its interior set (`i_drivers`: the RSF
+Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is not drawn (`car::BAKED_CREW`); behind `Cam_internal` the cockpit
+eye saw the driver's helmet from the back (the Fiesta without its `_personal.ini`). Tests: `tests/characters_data.rs`,
 `scripted_data.rs`, `crew_data.rs`.
+Our crew (ours, 2026-12-03, `characters::incar`; replaces the retail figures, no retail branch): two figures built in
+(`assets/crew/`, Rocketbox MIT, 1.2 MB; `scripts/crew/build.sh`, credits beside them), so every car, with or without
+an install, gets them. Race suits, balaclavas, open-face helmets (2880 triangles), intercom booms, HANS; the
+co-driver holds a pacenote book. The seated pose is the skin's rest pose (no clip). Per car, from its `.sgc` nodes:
+the figures sit at `D_driver_use`/`D_codriver_use`; the driver slides up to 12 cm towards `i_steeringwheel` (80 % of
+the gap ahead and up); his hands hold the rim at quarter to three, level about the wheel's axis and the car's up (the
+node's own roll ignored), backs to the eye, and turn with it up to 50 degrees, then the rim slides under them (at 100
+the top arm hid the dials); elbows down and out, two-bone IK on each arm; sleeves 12 mm fuller and gloves 1.12 times
+a hand (slim, the cockpit saw thin tubes). Gear and handbrake
+moves go to `D_hand R_gear`/`R_handbrake` (and their `p` nodes) with 1.02's move ring (`crew::Ring`, our timings
+`Settings::ours`); the hand on the stick's side makes them (the left in a right-hand-drive car: MAZDA_323_BFMR, the
+one of 108 RSF models here). The spine, neck and upper arms lean by the `CSigIncarShake` vectors as 1.02's (`lean`);
+the driver's head turns with the steering (0.22 rad at full lock); the co-driver reads and looks up for about 1.3 s
+every 5 to 9 s (`glance`), his book below the cockpit eye's view. Hips 18.5 cm above the seat node: the helmet at
+1.02's head height (0.86 m). The arms stay bent in every car (shoulder to grip 0.47 m nominal, 0.505 m at most on
+ds3_WRC, reach 0.557 m). Cost (Corolla, release): 0.19 ms CPU per cockpit frame (8k vertices skinned), 0.31 ms
+outside (13k); 1.02's crew 0.04 ms. Evidence: `/tmp/night/crew/README.md` (not kept). 1.02's crew (its
+`.sgc`/`.sga` figures, `LM_Driver.ini`, the stage characters' crew textures) is no longer read.
 Our crowd (ours, 2026-12-03; replaces the retail people, no retail branch): every stage, with or without an install,
 retail, RSF, BTB, AC and DR alike, gets our spectators, marshals and photographers and the car-flip helpers. The retail
 `.lbs` items whose model is a person (`spectator`, `media`, `marshal` in the file name, or `male*`: the countdown

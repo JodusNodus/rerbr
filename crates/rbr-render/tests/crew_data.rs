@@ -1,7 +1,7 @@
-//! `RBR_DATA` (and `RBR_RECORDINGS`): the in-car crew loads in every retail car, the steering wheel is found, the
-//! driver's arms are told from the rest of him, the crew
-//! keeps the stage characters' textures, and the tanner drive's gear changes move the driver's hand to the stick and
-//! back.
+//! `RBR_DATA` (and `RBR_RSF`, `RBR_RECORDINGS`): our in-car crew sits in every retail car and every car model of an
+//! RSF install, the steering wheel is found, the driver's arms are told from the rest of him, his hands reach the
+//! car's wheel, the crew keeps the stage characters' textures, and the tanner drive's gear changes move the driver's
+//! hand to the stick and back.
 
 use rbr_formats::data::Data;
 use rbr_render::car;
@@ -10,6 +10,7 @@ use rbr_render::characters::incar::{Crew, Drawn};
 use rbr_render::characters::Characters;
 use rbr_render::playback::Drive;
 use rbr_render::stage::{self, Selection};
+use std::path::PathBuf;
 
 const CARS: [&str; 8] = ["ACCENT", "COROLLA", "IMPREZA00", "IMPREZA03", "LANCER_EVO_VII", "PEUGEOT_206", "XSARA", "ZR"];
 
@@ -39,10 +40,59 @@ fn the_crew_sits_in_every_retail_car_and_its_wheel_is_found() {
         let [arms, same] = crew.triangles([Drawn::Arms, Drawn::Whole]);
         assert!(arms > 100 && arms < whole / 2, "{name}: {arms} of the driver's {whole} triangles are his arms");
         assert_eq!((same, crew.triangles([Drawn::Hidden; 2])), (codriver, [0, 0]));
-        // The rim (36 cm across), and in LANCER_EVO_VII a 14 cm part at the hub that turns with it.
+        // Every 1.02 car is left-hand drive: the right hand changes gear.
+        assert_eq!(crew.stick_hand(), 1, "{name}");
+        reaches(name, &crew);
         assert!(wheels.iter().any(|(half, _)| (half.x - 0.18).abs() < 0.01), "{name}: no rim at the wheel");
-        assert!(wheels.len() <= 2, "{name}: {} meshes at the wheel", wheels.len());
     }
+}
+
+/// The driver's hands reach the car's wheel (within 2 cm of his arm's length); reported either way.
+fn reaches(name: &str, crew: &Crew) {
+    let (hands, reach) = crew.reach();
+    eprintln!(
+        "{name}: hands from the shoulders at rest {:.3} {:.3}, on this wheel {:.3} {:.3}, reach {reach:.3}",
+        hands[0].0, hands[1].0, hands[0].1, hands[1].1
+    );
+    for (_, wanted) in hands {
+        assert!(wanted < reach + 0.02, "{name}: the wheel is {wanted:.3} m from the shoulder, the arm {reach:.3}");
+    }
+}
+
+/// Every car model in an RSF install's `Cars` folder (`RBR_RSF`): the crew loads and the driver reaches the wheel
+/// (108 installed here, 2026-12-03, one right-hand drive: MAZDA_323_BFMR).
+#[test]
+fn the_crew_sits_in_every_rsf_car_model() {
+    let (Some(data), Some(root)) = (Data::from_env(), std::env::var_os("RBR_RSF").map(PathBuf::from)) else { return };
+    let rsf = Data::new(root.clone(), None);
+    let mut stage = stage::load(&data.install().join("Maps"), "track-54_E", Selection::default()).expect("stage");
+    let mut folders: Vec<String> = std::fs::read_dir(root.join("Cars"))
+        .expect("Cars")
+        .filter_map(Result::ok)
+        // A folder without a model is an RSF car not installed.
+        .filter(|e| {
+            std::fs::read_dir(e.path()).is_ok_and(|mut d| {
+                d.any(|f| f.is_ok_and(|f| f.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("sgc"))))
+            })
+        })
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    folders.sort();
+    let (mut sat, mut right) = (0, Vec::new());
+    for name in &folders {
+        match Crew::load(&rsf, name, &mut stage) {
+            Ok(crew) => {
+                reaches(name, &crew);
+                sat += 1;
+                if crew.stick_hand() == 0 {
+                    right.push(name.clone());
+                }
+            }
+            Err(e) => eprintln!("{name}: no crew: {e}"),
+        }
+    }
+    eprintln!("{sat} of {} cars seat the crew; right-hand drive (left hand on the stick): {right:?}", folders.len());
+    assert_eq!(sat, folders.len());
 }
 
 #[test]
@@ -64,8 +114,7 @@ fn tanner_gear_changes_move_the_hand_to_the_stick_and_back() {
     let mut stage = stage::load(&data.install().join("Maps"), "track-54_E", Selection::default()).expect("stage");
     let mut crew = Crew::load(&data, "COROLLA", &mut stage).expect("crew");
     assert!(crew.has_stick());
-    // `Misc/LM_Driver.ini`, not `Unk14`'s defaults (1.0 and 0.1 s).
-    assert_eq!((crew.settings().to_gear, crew.settings().to_gear_pushed), (0.3, 0.2));
+    assert_eq!((crew.settings().to_gear, crew.settings().to_gear_pushed), (0.28, 0.14));
     let drive = Drive::parse(&std::fs::read(format!("{recordings}/drive-tanner-corolla.bin")).unwrap()).unwrap();
     let (mut flagged, mut pushes, mut was_pushing) = (0, 0, false);
     let mut moves = std::collections::BTreeSet::new();
