@@ -495,7 +495,7 @@ impl Renderer {
             self.draw_effects(&mut pass);
         }
         if let Some(glass) = &self.glass {
-            glass.draw(&self.device, &mut pass, lens, (&self.mirrors.view, &self.mirrors.uniform));
+            glass.draw(&self.device, &mut pass, lens);
         }
     }
 

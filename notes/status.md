@@ -120,6 +120,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-03 (user): the windscreen's reflection of the cabin is removed (its mirror pass, about 1.2 ms a frame at
+  1080p, and the bulkhead drawn only in it): over a dark dash it barely showed, and the pass mirrored the printed sun
+  strip into itself. A curved-glass proof of concept (depth march, branch `render/windscreen-reflection-bake`) looked
+  the same to the eye ([renderer.md](renderer.md), "Windscreen and wipers").
 - 2026-12-01: the volumetric fog lands as an opt-in experimental first step (`Enhance::volumetrics`, `--enhance
   volumetrics`; since 2026-12-02 it is the only fog of `lighting`, the opt-in and the old shafts' pass gone; [renderer.md](renderer.md)): one lit froxel volume composited per
   pixel, replacing the height fog's near part and the light shafts when on, byte-identical off. Review fixed the

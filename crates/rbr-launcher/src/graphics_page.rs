@@ -24,7 +24,7 @@ use crate::Form;
 pub struct Graphics {
     pub lighting: bool,
     pub grass: Grass,
-    /// The windscreen as glass from inside, and the dash reflected in it (`windscreen`).
+    /// The windscreen as glass from inside (`windscreen`).
     pub windscreen: bool,
     /// The motion blur (`blur`), which no preset changes: a taste, off unless asked for.
     pub motion_blur: bool,
@@ -677,8 +677,7 @@ impl Form {
             });
 
             let tip = "In the cockpit: the windscreen as real glass, a faint dust film and specks the sun lights up, \
-                       wiper scratches and dried water spots, and the dash reflected in it. About 1.5 to 2 ms a frame \
-                       (the reflection draws the cabin and the stage behind it once more)";
+                       wiper scratches and dried water spots. A fraction of a millisecond a frame";
             rows.switch_row("Windscreen glass effects", None, &mut g.windscreen).on_hover_text(tip);
 
             let tip = "A field of grass blades over the grassy ground within 40 m of the road, swaying in the wind, \
@@ -704,15 +703,14 @@ impl Form {
                        sharp: the two choices below";
             rows.switch_row("Mirrors", None, &mut g.mirrors).on_hover_text(tip);
 
-            let tip = "How often the reflections update: the mirrors (each in turn), the windscreen's (at most every \
-                       2nd frame) and the surroundings the car's paint and glass reflect. Every frame is the \
-                       smoothest and costs the most";
+            let tip = "How often the reflections update: the mirrors (each in turn) and the surroundings the car's \
+                       paint and glass reflect. Every frame is the smoothest and costs the most";
             rows.row("Reflection updates", |ui| {
                 combo(ui, "reflection updates", None, &mut g.reflection_rate, &Rate::ALL, rate_label)
                     .on_hover_text(tip);
             });
 
-            let tip = "How sharp the reflections are: the mirrors' and the windscreen's images, the surroundings in \
+            let tip = "How sharp the reflections are: the mirrors' images, the surroundings in \
                        the car's paint and glass (a cube of 128, 192 or 256 texels), and at 100 % the wet roads' \
                        reflections at full size (50 and 75 %: half). At 100 % the cockpit's bonnet and chrome mirror \
                        the surroundings as the outside view does. Costs frame time and video memory";
