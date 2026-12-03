@@ -1,6 +1,6 @@
 //! The car's sound data from the retail files (`notes/formats.md` "Audio"): the engine bank named in `Cars.ini`, the
-//! effect samples of `Effects.ini`, the impact samples of `Impact/Sound.ini`, the co-driver's English words and
-//! numbers (`CoDriver.ini`, `Numbers.ini`) and damage calls, the filter settings and the gains from `audio.ini` and
+//! effect samples of `Effects.ini`, the impact samples of `Impact/Sound.ini` (the co-driver's countdown and damage
+//! calls are the built-in voice's, embedded), the filter settings and the gains from `audio.ini` and
 //! `Ingame.ini`.
 
 use std::collections::HashMap;

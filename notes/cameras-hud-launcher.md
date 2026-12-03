@@ -171,7 +171,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   is ignored and dropped on save.
 - The co-driver is set up on the Co-drivers page, not per drive (user decision 2026-10-29); the drive pages don't show
   or link it (user, 2026-11-18).
-- The player picks the co-driver as they think of one: Co-driver (off, the original, or a language), Calls (how the
+- The player picks the co-driver as they think of one: Co-driver (off or a language; 1.02's voice is gone, `notes/sound.md`), Calls (how the
   corners are said), then Voice (who says them); Said as (`"6 Left"` or `"Left 6"`) and Grades (every grade or
   Simple) only when the calls come both ways (user decision 2026-11-22, over picking the person first;
   `codriver_packs::{choices, catalog}`). Each call style is a V3 install of its own (a pack, or RSF's plugin): its

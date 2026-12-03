@@ -14,7 +14,7 @@
 //! - the editor's texts, `language/<language>/**/strings.ini` `[STRINGS]`, by call name (`EASYLEFT=6 Left`): how the
 //!   installed style says each call (V3 packs install one style each, its corners in `packages/corners/strings.ini`).
 //!
-//! A call without a sound file plays 1.02's sample of its name (`CoDriver.ini`, `Numbers.ini`). The definition files
+//! A call without a sound file is skipped (`rbr_sound::custom_codriver`). The definition files
 //! carry `;` comments after values and section names.
 
 use std::collections::{BTreeMap, HashMap};
