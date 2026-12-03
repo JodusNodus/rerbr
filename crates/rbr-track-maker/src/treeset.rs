@@ -563,10 +563,11 @@ const NEAR_THICK: f32 = 0.7;
 /// A reduced (mid-distance) crown's twigs: wide ribbons read straight and spiky at 10-30 m, so more and finer than 0.4 x 3.
 const REDUCED_TWIGS: f32 = 0.8;
 const REDUCED_THICK: f32 = 2.0;
-/// ... in a tone between the near crown's and the pale one that read as a snag at 25 m.
-const REDUCED_TWIG_TONE: [u8; 3] = [72, 64, 56];
-/// ... and their colour, after the grade, a dark grey-brown: lit as a flank they still read pale against the video's dark grey-brown twig mass.
-const NEAR_TWIG_TONE: [u8; 3] = [52, 47, 42];
+/// ... in a tone a little above the near crown's (a pale one read as a snag at 25 m).
+const REDUCED_TWIG_TONE: [u8; 3] = [40, 36, 32];
+/// ... and their colour, after the grade: lit as a flank, at 52/47/42 they rendered a pale grey-lilac mesh where the video's
+/// twig mass is dark grey-brown (s 10734).
+const NEAR_TWIG_TONE: [u8; 3] = [28, 25, 22];
 
 /// Cell (unit-mesh space) a leaf triangle's clump is by: about a metre on a 8 m crown.
 const CLUMP: f32 = 0.25;
@@ -2866,6 +2867,9 @@ struct TsTree {
     stand: String,
     /// The bark's gain against the leaf grade's (default 1): `"bark": 0.6` darkens white boles.
     bark: f32,
+    /// Only for placements in a wood (`"wood": true`, fill or [`WOOD_NEIGHBOURS`]) or only outside one (`false`); absent:
+    /// both. The woods' crowns and the open country's can take their own colouring of a model.
+    wood: Option<bool>,
 }
 
 /// The gain and hue of each copy of a `"jitter": true` entry: neighbouring trees of one palette differ by a few percent.
@@ -3087,7 +3091,7 @@ impl TreeSet {
             .transpose()?
             .unwrap_or(default);
         for key in o.keys() {
-            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant", "jitter", "stand", "bark"].contains(&key.as_str()) {
+            if !["path", "node", "weight", "state", "grade", "up", "cards_only", "sat", "row", "vertex_colour", "variant", "jitter", "stand", "bark", "wood"].contains(&key.as_str()) {
                 return Err(format!("{name}: {role} {folder}: unknown field {key}"));
             }
         }
@@ -3123,7 +3127,11 @@ impl TreeSet {
             None => 1.,
             Some(v) => v.as_f64().filter(|b| (0.2..=1.5).contains(b)).ok_or_else(|| format!("{name}: {role} {folder}: bark is not a number from 0.2 to 1.5"))? as f32,
         };
-        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour, variant, stand, bark })
+        let wood = o
+            .get("wood")
+            .map(|v| v.as_bool().ok_or_else(|| format!("{name}: {role} {folder}: wood is not a bool")))
+            .transpose()?;
+        Ok(TsTree { folder, node, kind, state, poplar, larch, weight, grade, up_z, cards_only, sat, back, vertex_colour, variant, stand, bark, wood })
     }
 
     fn parse_shrub(
@@ -3541,7 +3549,12 @@ impl TreeSet {
             .trees
             .iter()
             .filter(|e| {
-                e.kind == t.kind && e.state == state && e.larch == larch && e.poplar == poplar && !(first && e.back)
+                e.kind == t.kind
+                    && e.state == state
+                    && e.larch == larch
+                    && e.poplar == poplar
+                    && !(first && e.back)
+                    && e.wood.is_none_or(|w| w == wood)
             })
             .collect();
         if families.is_empty() {
@@ -4737,6 +4750,38 @@ mod tests {
         }
         assert_eq!(back_picks[0], 0);
         assert!(back_picks[1] > 0, "{back_picks:?}");
+    }
+
+    #[test]
+    fn wood_entries_are_drawn_only_in_or_out_of_a_wood() {
+        let dir = std::env::temp_dir().join("rbr-treeset-wood");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (_, mut models) = treeset_models(&dir);
+        let manifest = dir.join("wood.json");
+        std::fs::write(
+            &manifest,
+            r#"{"asset_dir": ".", "conifer": [{"path": "broad"}],
+                "broadleaf": [{"path": "bfull", "wood": false}, {"path": "bhalf", "wood": true, "state": "full"}]}"#,
+        )
+        .unwrap();
+        let set = TreeSet::load(&manifest, Path::new("/nonexistent")).unwrap();
+        let proto = models.prototype("ts:bfull:scene").unwrap().clone();
+        models.add(Kind::Broadleaf, "ts:bhalf:scene", proto);
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        let mut picks = [[0; 2]; 2];
+        for i in 0..200 {
+            let t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 3., Kind::Broadleaf);
+            for (k, fill) in [false, true].into_iter().enumerate() {
+                let t = TreePlacement { fill, ..t };
+                if let Some(p) = set.place(&t, &models, (1, false), false, Reach::Far, &near, &blocks, &ground) {
+                    picks[k][usize::from(p.model == "ts:bhalf:scene")] += 1;
+                }
+            }
+        }
+        assert!(picks[0][0] > 0 && picks[0][1] == 0, "{picks:?}");
+        assert!(picks[1][1] > 0 && picks[1][0] == 0, "{picks:?}");
     }
 
     #[test]
