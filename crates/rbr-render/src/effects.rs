@@ -1,4 +1,4 @@
-//! Weather and particle effects beyond the game's look (`Enhance::particles`): rain and snow drawn on the GPU about
+//! Weather and particle effects beyond the game's look: rain and snow drawn on the GPU about
 //! the eye (`rain.wgsl`), in place of the precipitation particles, and the light and depth the particles read to be
 //! lit by the sun, shaded by its cascades and faded where they meet the stage (`fs_soft` in `particles.wgsl`). Both
 //! share one bind group (`effects.wgsl`): the camera, the sun, its cascades and the frame's depth, so they

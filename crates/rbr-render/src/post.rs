@@ -32,7 +32,7 @@ pub(crate) struct Post {
     composite: wgpu::RenderPipeline,
     /// Bins the scene's light (`cs_histogram`), then meters the bins into [`Post::exposure`] (`cs_meter`).
     meter: [wgpu::ComputePipeline; 2],
-    /// The fogged scene's pass (`fs_pre_fog`), with [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics):
+    /// The fogged scene's pass (`fs_pre_fog`), with the volumetric fog ([`crate::volumetrics`]):
     /// the fog is marched into the scene before the metering, the glare and the composite read it, as the analytic
     /// fog's frame without it.
     pre_fog: Option<wgpu::RenderPipeline>,
@@ -126,7 +126,7 @@ pub(crate) struct Sunlit {
     /// Toward the sun.
     pub to_sun: glam::Vec3,
     /// The view's eye in stage space, for the froxel volume's march to the frame's depth (only read with
-    /// [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics)).
+    /// the volumetric fog, [`crate::volumetrics`]).
     pub eye: glam::Vec3,
 }
 

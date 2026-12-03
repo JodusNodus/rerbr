@@ -82,14 +82,11 @@ impl Renderer {
                 self.post.set_volume(Some(volume.lit().clone()));
             }
             self.post.resize(&self.device, scene, &self.depth_view);
-            if let Some(effects) = &mut self.effects {
-                let volume = self.volumetrics.as_ref().map(|volume| volume.lit().clone());
-                effects.resize(&self.device, &self.depth_view, volume);
-            }
-            self.particle_target = self.effects.as_ref().and_then(|effects| {
-                let reduced = |depth: &wgpu::TextureView| effects.reduced_group(&self.device, depth);
-                crate::particle_target::ParticleTarget::new(&self.device, size, &self.depth_view, reduced)
-            });
+            let volume = self.volumetrics.as_ref().map(|volume| volume.lit().clone());
+            self.effects.resize(&self.device, &self.depth_view, volume);
+            let reduced = |depth: &wgpu::TextureView| self.effects.reduced_group(&self.device, depth);
+            self.particle_target =
+                crate::particle_target::ParticleTarget::new(&self.device, size, &self.depth_view, reduced);
             self.sun_mask.resize(&self.device, &self.depth_view, size);
             // After the mask: the paint's reflections read its contact shading.
             if let Some(ssr) = &mut self.screen_reflection {
@@ -200,15 +197,13 @@ impl Renderer {
             }
             let day = self.day_light();
             let street = self.street_lamps(crate::camera::eye(effects_view), crate::effects::AIR_STREET);
-            if let Some(effects) = &mut self.effects {
-                let cascades = self.cascades.as_ref();
-                effects.set_inside(!self.outside_view);
-                effects.set_cabin_mask(self.cabin_mask.zip(self.car_body));
-                effects.set_street(street);
-                // Without the shadows the lamps light the dust and the snow unshadowed, as before.
-                let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting);
-                effects.update(&self.queue, effects_view, self.time, size, (&lit, level), cascades, lamp, day);
-            }
+            let cascades = self.cascades.as_ref();
+            self.effects.set_inside(!self.outside_view);
+            self.effects.set_cabin_mask(self.cabin_mask.zip(self.car_body));
+            self.effects.set_street(street);
+            // Without the shadows the lamps light the dust and the snow unshadowed, as before.
+            let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting);
+            self.effects.update(&self.queue, effects_view, self.time, size, (&lit, level), cascades, lamp, day);
             // Without the reflections the glass reads the resolved frame from its own target ([`Renderer::draw_frame`]).
             if let (Some(pass), None) = (&mut self.glass, &self.screen_reflection) {
                 if pass.active() {
@@ -298,11 +293,11 @@ impl Renderer {
             }
         }
         // Else in rain on a tall frame the mist's half-size layer is drawn first, and the resolve lays it over the frame.
-        let mist = (self.particle_target.as_ref().zip(self.effects.as_ref()))
-            .filter(|(_, effects)| !upscaling && self.late_effects() && effects.rain() > 0.0)
-            .inspect(|(target, effects)| {
+        let mist = (self.particle_target.as_ref())
+            .filter(|_| !upscaling && self.late_effects() && self.effects.rain() > 0.0)
+            .inspect(|target| {
                 let t = mark(&mut profiler, encoder);
-                target.draw_mist((&self.queue, encoder), effects);
+                target.draw_mist((&self.queue, encoder), &self.effects);
                 span(&mut profiler, encoder, "particles, rain", t);
             })
             .is_some();
@@ -421,9 +416,7 @@ impl Renderer {
         let glass = self.glass.as_ref().is_some_and(|g| g.active());
         // The effects' draws over the kept frame, if any this frame.
         let effects = !self.late_effects()
-            && self.effects.as_ref().is_some_and(|effects| {
-                self.particles.as_ref().is_some_and(|p| !p.is_empty()) || effects.precipitating()
-            });
+            && (self.particles.as_ref().is_some_and(|p| !p.is_empty()) || self.effects.precipitating());
         let stats = match &self.screen_reflection {
             // The glass reads the resolved frame: resolve into its own, then draw it over the kept frame. The effects
             // read the depth, so they go over the kept frame too.
@@ -432,8 +425,7 @@ impl Renderer {
                     true => self.glass.as_ref().and_then(|g| g.own_scene()).expect("made above"),
                     false => resolved,
                 };
-                let (stats, _) =
-                    self.draw_scene(encoder, [scene, &self.depth_view], view_projection, View::Main, [true; 2]);
+                let (stats, _) = self.draw_scene(encoder, [scene, &self.depth_view], view_projection, View::Main, true);
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
                 self.draw_over(encoder, resolved, scene, scene);
@@ -443,13 +435,13 @@ impl Renderer {
             // The post pass reads the depth (the metering and the volume's march).
             None => {
                 let (stats, _) =
-                    self.draw_scene(encoder, [resolved, &self.depth_view], view_projection, View::Main, [false, true]);
+                    self.draw_scene(encoder, [resolved, &self.depth_view], view_projection, View::Main, true);
                 span(profiler, encoder, "scene", t);
                 stats
             }
             Some(ssr) => {
                 let levels = [&ssr.levels[0], &self.depth_view];
-                let (stats, later) = self.draw_scene(encoder, levels, view_projection, View::Main, [true; 2]);
+                let (stats, later) = self.draw_scene(encoder, levels, view_projection, View::Main, true);
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
                 self.draw_reflections(encoder, ssr, resolved, view_projection, &later);
@@ -502,43 +494,32 @@ impl Renderer {
     /// Whether the rain and the particles go over the temporal anti-aliasing's resolve rather than into the frame it
     /// gathers: they write no depth, so the history cannot carry them (they would smear and fade).
     pub(super) fn late_effects(&self) -> bool {
-        self.taa.is_some() && self.effects.is_some()
+        self.taa.is_some()
     }
 
     /// Draws the rain and the particles over the resolved `scene`, in the unjittered view: on a tall frame the mist
     /// and the soft billboards at half its size (`crate::particle_target`).
     fn draw_late_effects(&self, encoder: &mut wgpu::CommandEncoder, scene: &wgpu::TextureView, mist_laid: bool) {
         let (particles, lamps) = (self.particles.as_ref(), self.lamps_light());
-        let reduced = self.particle_target.as_ref().zip(self.effects.as_ref()).is_some_and(|(target, effects)| {
+        let reduced = self.particle_target.as_ref().is_some_and(|target| {
             let [scene, depth] = [scene, &self.depth_view];
-            target.draw((&self.queue, encoder), [scene, depth], effects, particles, lamps, mist_laid)
+            target.draw((&self.queue, encoder), [scene, depth], &self.effects, particles, lamps, mist_laid)
         });
         if !reduced {
             self.draw_effects(&mut crate::particle_target::effects_pass(encoder, scene, &self.depth_view));
         }
     }
 
-    /// Draws the rain and the particles into `pass`, which reads the depth: lit and soft with the effects
-    /// ([`Enhance::particles`](super::Enhance::particles)), else the particles as the game's.
+    /// Draws the rain and the particles, lit and soft, into `pass`, which reads the depth.
     pub(super) fn draw_effects(&self, pass: &mut wgpu::RenderPass<'_>) {
-        match &self.effects {
-            Some(effects) => {
-                effects.draw_rain(pass);
-                if let Some(particles) = &self.particles {
-                    particles.draw_soft(pass, effects.group(), self.lamps_light());
-                }
-            }
-            None => {
-                if let Some(particles) = &self.particles {
-                    particles.draw(pass);
-                }
-            }
+        self.effects.draw_rain(pass);
+        if let Some(particles) = &self.particles {
+            particles.draw_soft(pass, self.effects.group(), self.lamps_light());
         }
     }
 
     /// Draws the sky and the meshes `view` shows of `view_projection` into `[target, depth]`. `keep` is whether
-    /// passes follow that draw over the frame (the particles, then, are theirs), and whether the depth is stored after
-    /// the pass (the reflections, the effects and the post pass read it). Gives the meshes of the car's glass it left
+    /// the depth is stored after the pass (the reflections, the effects and the post pass read it). Gives the meshes of the car's glass it left
     /// for [`Renderer::draw_car_glass`].
     pub(super) fn draw_scene(
         &self,
@@ -546,9 +527,9 @@ impl Renderer {
         [target, depth]: [&wgpu::TextureView; 2],
         view_projection: Mat4,
         view: View,
-        keep: [bool; 2],
+        keep: bool,
     ) -> (FrameStats, Vec<(&GpuMesh, f32)>) {
-        let depth_store = if keep[1] { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
+        let depth_store = if keep { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         // The main frame's glass mask starts clear (`pipelines::alpha_writes`).
         let colour_clear = match view == View::Main {
             true => wgpu::Color { a: 0.0, ..CLEAR_COLOR },
@@ -730,15 +711,6 @@ impl Renderer {
         }
         if let Some(bulbs) = &self.lamp_bulbs {
             bulbs.draw(&mut pass, &self.queue, view_projection, size.height, self.lamp_glow());
-        }
-        // The main view without reflections ends here; with them, the particles go over the reflections. The mirrors
-        // draw the game's particles, unless the effects are on: then theirs go in the soft pass after the scene's
-        // (`Renderer::draw_mirrors`), as the main view's, for the wheel spray's wisps are made for it.
-        let flat_mirror = view.mirror() && self.effects.is_none();
-        if let (Some(particles), true) =
-            (&self.particles, (view == View::Main && !keep[0] && !self.late_effects()) || flat_mirror)
-        {
-            particles.draw(&mut pass);
         }
         let glass =
             shown.into_iter().filter(|&(mesh, _)| glass_later && mesh.draws.iter().any(|draw| car_glass(mesh, draw)));

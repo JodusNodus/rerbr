@@ -1587,6 +1587,10 @@ visibility with a bilateral upsample by view distance (`contact_at`; the texture
 Rg16Float), so a silhouette's far side takes none of the car's. On the sky's and bounce's light only, never the sun's.
 Combined with the bake by `min(baked, screen)` (`combine_ao`): both see the same stage, so a product darkens it twice;
 the min leaves open ground to the bake and shows the screen term only where it is darker (the car, crowd, grass roots).
+Positions are rebuilt as offsets from the eye (`gtao_offset`, by `GtaoRun::relative`, the clip space to the eye's offset
+made in `f64`, 2026-12-03): rebuilt in world `f32` far out on a stage, a near face's millimetre steps rounded into a grid of
+false occlusion (the bonnet view's paint: visibility 0.6-0.78 in a ~20 px dot grid, cut into the coat's reflection by
+`specular_occlusion`; now smooth and lighter, the grid gone; chase shots RMSE <= 0.0017).
 The cabin keeps `contact_light` (0.2 m, strength 2.5, in the same pass). A triple screen's views each keep their own
 history and last clip matrix (`GtaoHistory`, parked in `renderer/views.rs` like the TAA's). Evidence: +0.08-0.15 ms at
 1080p, +0.13-0.27 ms at 1440p over the old contact pass (RX 9060 XT); against it, 10 reference shots RMSE 4.4-15 /255,

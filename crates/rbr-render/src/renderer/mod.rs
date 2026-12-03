@@ -161,8 +161,8 @@ pub struct Renderer {
     /// The volumetric fog, the only fog of our lighting: `None` unless [`Enhance::lighting`]
     /// ([`crate::volumetrics`]); it takes the height fog's near part and the sun's and the lamps' light in the air.
     volumetrics: Option<crate::volumetrics::Volume>,
-    /// `None` unless [`Enhance::particles`].
-    effects: Option<Effects>,
+    /// The rain and snow, and the particles' light and depth ([`crate::effects`]).
+    effects: Effects,
     /// The soft particles' target at half a tall frame's size ([`crate::particle_target`]).
     particle_target: Option<crate::particle_target::ParticleTarget>,
     /// `None` unless [`Enhance::lighting`].
@@ -228,9 +228,7 @@ impl Renderer {
         facing: particles::sim::Facing,
     ) {
         let pass = self.particles.get_or_insert_with(|| {
-            let effects = self.effects.as_ref().map(|effects| &effects.layout);
-            // The soft pipelines sample the volume exactly when the effects bind its views (both under
-            // `Enhance::particles` with the volume running).
+            // The soft pipelines sample the volume exactly when the effects bind its views (with the volume running).
             let volumetrics = self.volumetrics.is_some();
             particles::gpu::Pass::new(
                 &self.device,
@@ -238,7 +236,7 @@ impl Renderer {
                 SCENE_FORMAT,
                 DEPTH_FORMAT,
                 sprites,
-                effects,
+                &self.effects.layout,
                 volumetrics,
             )
         });
@@ -459,9 +457,7 @@ impl Renderer {
             *slot = LampUniform::of(&lamp);
         }
         let air = self.air_lamps();
-        if let Some(effects) = &mut self.effects {
-            effects.set_lamps(air);
-        }
+        self.effects.set_lamps(air);
     }
 
     /// The lamps as they light the air: the dust, the spray, the rain and the fog take them as the stage does, all at
@@ -560,25 +556,20 @@ impl Renderer {
         self.cabin_sun = sun_in;
     }
 
-    /// The rain or snow ([`Enhance::particles`]; `None` for none).
+    /// The rain or snow (`None` for none).
     pub fn set_precipitation(&mut self, precipitation: Option<particles::Precipitation>) {
-        if let Some(effects) = &mut self.effects {
-            effects.set_precipitation(precipitation);
-        }
+        self.effects.set_precipitation(precipitation);
     }
 
     /// The eye's velocity in stage space, metres per second, for the rain's streaks in frames that do not move on in
-    /// time ([`Enhance::particles`]; a screenshot). Moving frames measure it.
+    /// time (a screenshot). Moving frames measure it.
     pub fn set_eye_velocity(&mut self, velocity: Vec3) {
-        if let Some(effects) = &mut self.effects {
-            effects.set_velocity(velocity);
-        }
+        self.effects.set_velocity(velocity);
     }
 
-    /// The wind uniform ([`FrameUniform::wind`]): x the time, z how hard rain lands on the wet roads
-    /// ([`Enhance::particles`]).
+    /// The wind uniform ([`FrameUniform::wind`]): x the time, z how hard rain lands on the wet roads.
     fn wind(&self) -> [f32; 4] {
-        let rain = self.effects.as_ref().map_or(0.0, |effects| effects.rain());
+        let rain = self.effects.rain();
         let landing = if self.wetness >= 1.0 { rain } else { 0.0 };
         let (_, start) = cloud_volume::drift(&self.atmosphere);
         [self.time, start[0], landing, start[1]]

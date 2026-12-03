@@ -104,24 +104,7 @@ fn vs_main(@builtin(vertex_index) corner: u32, @builtin(instance_index) drawn: u
     return out;
 }
 
-@fragment
-fn fs_main(in: Out) -> @location(0) vec4<f32> {
-    return flat_colour(in, textureSample(sprites, sprite_sampler, in.uv, in.layer));
-}
-
-fn flat_colour(in: Out, texel: vec4<f32>) -> vec4<f32> {
-    let alpha = texel.a * in.color.a;
-    var rgb = graded(texel.rgb * in.color.rgb * frame.light.rgb);
-    if (in.additive > 0.5) {
-        // Additive light fades with the haze rather than turning fog-coloured.
-        return vec4<f32>(linear(rgb) * alpha * (1.0 - in.haze), 0.0);
-    }
-    rgb = mix(rgb, frame.fog_color.rgb, in.haze);
-    let blended = blended_alpha(rgb, alpha);
-    return vec4<f32>(linear(rgb) * blended, blended);
-}
-
-// Particles lit and soft (renderer addition, `effects.rs`, `Enhance::particles`; not the game's look). Each sprite
+// Particles lit and soft (renderer addition, `effects.rs`; not the game's look). Each sprite
 // is shaded as a soft ball: a normal from its uv; the sky's light from above and the ground's darker bounce from
 // below (`BOUNCE`); the sun wrapped round (`WRAP`), shaded by its cascades (dust in a tree's shadow is darker), dimmed
 // through the ball's dense middle (`SELF_SHADOW`) and scattered forward toward the eye where it is thin (`SCATTER`,

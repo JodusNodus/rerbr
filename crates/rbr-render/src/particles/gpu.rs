@@ -178,13 +178,12 @@ fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 const DIFFUSE_SHARE: f32 = 0.2;
 /// The particle pipelines, their sprites and the frame's billboards.
 pub struct Pass {
-    pipeline: wgpu::RenderPipeline,
-    /// Lit and soft (`fs_soft`), with the effects at group 1 (`Enhance::particles`); `None` without them. The first
-    /// is without the lamps' code (by day), the second with it.
-    soft: Option<[wgpu::RenderPipeline; 2]>,
+    /// Lit and soft (`fs_soft`), with the effects at group 1. The first is without the lamps' code (by day), the
+    /// second with it.
+    soft: [wgpu::RenderPipeline; 2],
     /// The same into the particles' reduced target (`crate::particle_target`), whose alpha keeps the frame's
     /// transmittance through them.
-    soft_reduced: Option<[wgpu::RenderPipeline; 2]>,
+    soft_reduced: [wgpu::RenderPipeline; 2],
     layout: wgpu::BindGroupLayout,
     /// The draws' bind group over the compute's buffers of its [`Compute::generation`].
     group: Option<(u64, wgpu::BindGroup)>,
@@ -195,8 +194,8 @@ pub struct Pass {
 }
 
 impl Pass {
-    /// The pass for colour targets of `format` and a `depth` attachment, and with
-    /// `effects` (their bind group layout) the lit and soft pipeline too; `volumetrics` when the soft pipelines
+    /// The pass for colour targets of `format` and a `depth` attachment, lit and soft with `effects` (their bind group
+    /// layout); `volumetrics` when the soft pipelines
     /// sample the froxel volume at the billboards' depth ([`crate::volumetrics`], `VOLUMETRICS` in `particles.wgsl`).
     pub fn new(
         device: &wgpu::Device,
@@ -204,7 +203,7 @@ impl Pass {
         format: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
         sprites: &Sprites,
-        effects: Option<&wgpu::BindGroupLayout>,
+        effects: &wgpu::BindGroupLayout,
         volumetrics: bool,
     ) -> Pass {
         let layers = sprites.layers.len().max(1) as u32;
@@ -294,36 +293,24 @@ impl Pass {
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let build = |layouts: &[&wgpu::BindGroupLayout],
-                     vertex: &str,
-                     fragment: &str,
-                     topology: wgpu::PrimitiveTopology,
-                     lamps: Option<bool>,
-                     alpha: wgpu::BlendComponent| {
-            let mut constants = match lamps {
-                Some(lamps) => vec![("LAMPS", f64::from(u8::from(lamps)))],
-                None => vec![],
-            };
-            // Only the soft pipelines sample the volume (the flat draws keep the analytic fog).
-            if fragment == "fs_soft" {
-                constants.push(("VOLUMETRICS", f64::from(u8::from(volumetrics))));
-            }
+        let build = |lamps: bool, alpha: wgpu::BlendComponent| {
+            let constants = [("LAMPS", f64::from(u8::from(lamps))), ("VOLUMETRICS", f64::from(u8::from(volumetrics)))];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("particles"),
                 layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("particles"),
-                    bind_group_layouts: &layouts.iter().copied().map(Some).collect::<Vec<_>>(),
+                    bind_group_layouts: &[Some(&layout), Some(effects)],
                     immediate_size: 0,
                 })),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some(vertex),
+                    entry_point: Some("vs_main"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(fragment),
+                    entry_point: Some("fs_soft"),
                     compilation_options: wgpu::PipelineCompilationOptions {
                         constants: &constants,
                         ..Default::default()
@@ -334,7 +321,10 @@ impl Pass {
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
-                primitive: wgpu::PrimitiveState { topology, ..Default::default() },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth,
                     depth_write_enabled: Some(false),
@@ -353,34 +343,9 @@ impl Pass {
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let soft_with = |alpha| {
-            effects.map(|effects| {
-                [false, true].map(|lamps| {
-                    build(
-                        &[&layout, effects],
-                        "vs_main",
-                        "fs_soft",
-                        wgpu::PrimitiveTopology::TriangleStrip,
-                        Some(lamps),
-                        alpha,
-                    )
-                })
-            })
-        };
+        let soft_with = |alpha| [false, true].map(|lamps| build(lamps, alpha));
         let (soft, soft_reduced) = (soft_with(premultiplied), soft_with(transmitted));
-        let pipeline =
-            build(&[&layout], "vs_main", "fs_main", wgpu::PrimitiveTopology::TriangleStrip, None, premultiplied);
-        Pass {
-            pipeline,
-            soft,
-            soft_reduced,
-            layout,
-            group: None,
-            uniform,
-            sprites: view,
-            sampler,
-            compute: Compute::new(device),
-        }
+        Pass { soft, soft_reduced, layout, group: None, uniform, sprites: view, sampler, compute: Compute::new(device) }
     }
 
     /// Whether there is nothing to draw: no particle may live.
@@ -430,20 +395,11 @@ impl Pass {
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
     }
 
-    /// Draws the billboards into `pass`, whose targets match the ones [`Pass::new`] was made for.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some((group, args)) = self.drawn() else { return };
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, group, &[]);
-        pass.draw_indirect(args, 0);
-    }
-
     /// Draws the billboards lit and soft with the effects' bind group `effects`, in a pass that reads
-    /// the depth (as [`Pass::draw`] without the soft pipeline), with the lamps' light when `lamps` are lit.
+    /// the depth and whose targets match the ones [`Pass::new`] was made for, with the lamps' light when `lamps` are lit.
     pub fn draw_soft(&self, pass: &mut wgpu::RenderPass<'_>, effects: &wgpu::BindGroup, lamps: bool) {
-        let Some(soft) = &self.soft else { return self.draw(pass) };
         let Some((group, args)) = self.drawn() else { return };
-        pass.set_pipeline(&soft[usize::from(lamps)]);
+        pass.set_pipeline(&self.soft[usize::from(lamps)]);
         pass.set_bind_group(0, group, &[]);
         pass.set_bind_group(1, effects, &[]);
         pass.draw_indirect(args, 0);
@@ -451,15 +407,14 @@ impl Pass {
 
     /// Whether [`Pass::draw_soft`] draws billboards: the lit soft ones, and any.
     pub(crate) fn soft_billboards(&self) -> bool {
-        self.soft.is_some() && self.drawn().is_some()
+        self.drawn().is_some()
     }
 
     /// The soft billboards alone into the reduced target's `pass` (`crate::particle_target`), with its effects' bind
     /// group `effects`.
     pub(crate) fn draw_soft_reduced(&self, pass: &mut wgpu::RenderPass<'_>, effects: &wgpu::BindGroup, lamps: bool) {
-        let Some(soft) = &self.soft_reduced else { return };
         let Some((group, args)) = self.drawn() else { return };
-        pass.set_pipeline(&soft[usize::from(lamps)]);
+        pass.set_pipeline(&self.soft_reduced[usize::from(lamps)]);
         pass.set_bind_group(0, group, &[]);
         pass.set_bind_group(1, effects, &[]);
         pass.draw_indirect(args, 0);
