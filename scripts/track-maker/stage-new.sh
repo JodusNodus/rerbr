@@ -46,7 +46,7 @@ src, dst, name, lo, hi, like = sys.argv[1:]
 s = json.load(open(src))
 s.update(name=name, title=name, route="sources/route.geojson", **{"from": float(lo), "to": float(hi)})
 s["reference"] = {}
-s["bake"] = {"trees": "bake/trees.json", "poles": "bake/poles.json", "road_look": "bake/road-look.json"}
+s["bake"] = {"trees": "bake/trees.json", "poles": "bake/poles.json", "props": "osm", "road_look": "bake/road-look.json"}
 if like:
     o = json.load(open(os.path.join(like, "stage.json")))
     def absolute(v):

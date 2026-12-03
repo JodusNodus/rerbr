@@ -9,6 +9,7 @@
     "packs (optional) sets the stage's own folders by key (polyhaven, woods_detail, surf_ground, surf_woods, ground_class; `~` expanded); the environment still wins.",
     "margin (optional, metres) is the road kept before `from` and after `to` (`build --margin`, the full stage only; without it 50 and 40 m):",
     "200 hides the road's ends from the start and past the finish; the route must run that far past both (route-extend.py).",
+    "bake.props is a hand list's file (the OSM furniture stands with it) or \"osm\" for the furniture alone.",
     "Everything under options is `--key-with-dashes value` of `build`.",
     "options.road_source defaults to lidar; set it to picc when sources.picc contains the surveyed VOB road edges.",
     "options.air is an object of [ReRbrAir] keys (saturation, exposure, sun_tint as \"R, G, B\", grade as a 32 x 256 RGBA PNG path),",

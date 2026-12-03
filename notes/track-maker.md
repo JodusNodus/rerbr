@@ -806,6 +806,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   no intermediate pole in PICC or the LiDAR at 4259-4390, the video shows the three wires crossing direct). P03's line
   crosses right at 1600-1700 the same way (the two PICC poles there to MV, the bare one to 11 m; video-only, no OSM way).
 - Props (`--props osm|FILE`): OSM furniture within 40 m (`city_limit` boards with two dark name bars, give way, stop, benches);
+  a FILE stands it too, and stage.json's `"props": "osm"` is the furniture alone (`stage-new.sh` writes it: a new stage has it
+  from its first build);
   hand arrays `chevrons` `{s, turn}`, `signs` `{s, side, off, kind warning|diamond|round|rect, plate white|blue|yellow, symbol
   bend|bar|none, code?}`, `markers` `{from, to, side, spacing, off}`, `lamps`, `logs` `{len}`, `bales` `{count, layout
   row|pyramid, wrap}`. Flat colours, stepped out ≥ 1 m off the strip (up to 8 settle steps: one left posts at 1.1-1.9 m and the

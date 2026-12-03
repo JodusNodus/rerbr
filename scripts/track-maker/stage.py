@@ -56,7 +56,9 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
 
     bake = s.get("bake", {})
     for key in BAKE:
-        if key in bake and present(bake[key], key):
+        if key == "props" and bake.get(key) == "osm":  # the OSM furniture alone, until a hand list takes its place
+            out += ["--props", "osm"]
+        elif key in bake and present(bake[key], key):
             out += ["--" + key.replace("_", "-"), path(d, bake[key])]
     if "--trees" in out:
         out += ["--tree-models", polyhaven]
