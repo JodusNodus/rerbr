@@ -21,7 +21,7 @@ use rbr_sound::mixer::Volumes;
 
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
-use crate::graphics_page::{Graphics, Grass, HudChoice, WetRoads, ALWAYS_ON};
+use crate::graphics_page::{Graphics, Grass, HudChoice, WetRoads};
 use crate::screen_page::Screens;
 use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain};
 use crate::times::Road;
@@ -119,16 +119,15 @@ pub fn render_scale_args(percent: u32) -> Vec<String> {
     }
 }
 
-/// The `viewer --enhance` list of the additions `graphics` turn on, and those always on.
+/// The `viewer --enhance` list of the additions `graphics` turn on (empty with none).
 pub fn enhance_list(graphics: &Graphics) -> String {
     let on = |name: &str| match name {
         "blur" => graphics.motion_blur,
         "grass" => graphics.grass == Grass::Dense,
         "grass-light" => graphics.grass == Grass::Light,
         "windscreen" => graphics.windscreen,
-        "cabin" | "lighting" => graphics.lighting,
         "wet" => graphics.wet_roads != WetRoads::Off,
-        name => ALWAYS_ON.contains(&name),
+        _ => false,
     };
     Enhance::NAMES.into_iter().filter(|name| on(name)).collect::<Vec<_>>().join(",")
 }
@@ -320,7 +319,7 @@ impl ViewerLaunch {
         };
         let mut args: Vec<String> = vec![stage.name.clone(), "--car".into(), folder];
         args.extend(pack_car_args(car, skin.as_ref()));
-        // The year picks the car's headlamp type (the viewer's `Enhance::lighting`).
+        // The year picks the car's headlamp type.
         args.extend(car.year.iter().flat_map(|year| ["--car-year".to_owned(), year.to_string()]));
         args.extend(vec![
             "--weather".into(),
@@ -375,7 +374,10 @@ impl ViewerLaunch {
             let path = path.display().to_string();
             args.extend(["--bindings".into(), path.clone(), "--cameras".into(), path]);
         }
-        args.extend(["--enhance".into(), enhance_list(graphics)]);
+        let enhance = enhance_list(graphics);
+        if !enhance.is_empty() {
+            args.extend(["--enhance".into(), enhance]);
+        }
         args.extend([
             "--live".into(),
             standalone.display().to_string(),
@@ -1290,7 +1292,7 @@ mod tests {
             args.join(" "),
             "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --no-codriver \
              --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
-             --cameras /l/launcher-settings.ini --enhance anisotropy,cabin,decals,lighting,water --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
+             --cameras /l/launcher-settings.ini --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \
              --damage safe --auto-gears off --gear-guard on --neutral-lock off --clutch-help on --setup /l/setup-current.lsp"
         );
@@ -1306,14 +1308,14 @@ mod tests {
             weather,
             tyre: 5,
             volume: 0.5,
-            graphics: Graphics { lighting: false, ..Quality::Low.graphics() },
+            graphics: Graphics { motion_blur: true, ..Quality::Low.graphics() },
             wipers: Switch::Auto,
             ..base()
         }
         .args()
         .join(" ");
         assert!(args.contains("--boot --weather 1 --wear worn"), "{args}");
-        assert!(args.contains("--enhance anisotropy,decals,water --live "), "{args}");
+        assert!(args.contains("--enhance blur --live "), "{args}");
         assert!(
             args.ends_with(
                 "--season-row 167 --damage realistic --auto-gears on --gear-guard off --neutral-lock on --clutch-help off"
@@ -1629,8 +1631,8 @@ mod tests {
 
     #[test]
     fn the_enhance_list_names_what_the_viewer_takes() {
-        assert_eq!(enhance_list(&Quality::Low.graphics()), "anisotropy,cabin,decals,lighting,water");
-        assert_eq!(enhance_list(&DEFAULT_GRAPHICS), "anisotropy,cabin,decals,grass,lighting,water,wet,windscreen");
+        assert_eq!(enhance_list(&Quality::Low.graphics()), "");
+        assert_eq!(enhance_list(&DEFAULT_GRAPHICS), "grass,wet,windscreen");
         // Ultra is every addition.
         assert_eq!(Enhance::parse(&enhance_list(&Quality::Ultra.graphics())), Enhance::parse("all,grass"));
         for preset in Quality::ALL {
@@ -1639,7 +1641,7 @@ mod tests {
         assert_eq!(Quality::of(Graphics { grass: Grass::Off, ..DEFAULT_GRAPHICS }), None);
         // The motion blur is off until asked for, and no preset's business.
         let blurred = Graphics { motion_blur: true, ..Quality::Low.graphics() };
-        assert_eq!(enhance_list(&blurred), "anisotropy,blur,cabin,decals,lighting,water");
+        assert_eq!(enhance_list(&blurred), "blur");
         assert_eq!(Quality::of(blurred), Some(Quality::Low));
         assert!(Quality::High.over(blurred).motion_blur);
     }
