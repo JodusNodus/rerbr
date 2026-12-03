@@ -355,6 +355,11 @@ impl Renderer {
         sky_view_projection: Mat4,
     ) -> FrameStats {
         let shadow_matrices = self.shadow_matrices();
+        // What of the clouds is due, before the frame's uniforms take the shadow map's parameters.
+        if let Some(day) = self.day_light().filter(|_| self.cloud_volume.on()) {
+            let eye = camera::eye(view_projection);
+            self.cloud_volume.update(&self.queue, &self.atmosphere, [day.sun, day.sky], eye);
+        }
         self.write_frames(view_projection, sky_view_projection, shadow_matrices, View::Main);
 
         let t = mark(profiler, encoder);
@@ -525,10 +530,9 @@ impl Renderer {
         // With the sun's mask the main view's prepass is a pass of its own, whose depth the mask is worked out from
         // before the rest is drawn over it.
         let masked = view == View::Main && self.sun_mask.on();
-        // The clouds where they are due ([`CloudVolume::draw`](super::cloud_volume::CloudVolume::draw)).
-        if let Some(day) = self.day_light().filter(|_| view == View::Main && self.cloud_volume.on()) {
-            let frame = (&self.frames[0].bind_group, &self.atmosphere, [day.sun, day.sky]);
-            self.cloud_volume.draw(&self.queue, encoder, frame, camera::eye(view_projection));
+        // The clouds where they are due ([`CloudVolume::update`](super::cloud_volume::CloudVolume::update)).
+        if view == View::Main {
+            self.cloud_volume.draw(encoder, &self.frames[0].bind_group);
         }
         // The grass made on the GPU for this view (the main view's before its frame, `Renderer::draw_frame`).
         let grass_view = match view {

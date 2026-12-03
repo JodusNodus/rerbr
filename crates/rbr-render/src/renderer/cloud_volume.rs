@@ -140,6 +140,16 @@ struct Passes {
     /// The sky's group with each panorama in front.
     sky: [wgpu::BindGroup; 2],
     cache: Cell<Option<Cache>>,
+    /// What [`CloudVolume::update`] found due for [`CloudVolume::draw`].
+    due: Cell<Due>,
+}
+
+/// The passes due this frame: the whole march into a panorama, a band of the next one, the shadow map.
+#[derive(Clone, Copy, Default)]
+struct Due {
+    all: Option<usize>,
+    band: Option<(usize, u32)>,
+    shadow: bool,
 }
 
 /// What the march reads besides the frame's light and its parameters, whose change marches the clouds again: the
@@ -249,17 +259,12 @@ impl CloudVolume {
         self.passes.as_ref().map_or(&self.placeholder, |p| &p.sky[p.cache.get().map_or(0, |c| c.front)])
     }
 
-    /// Marches the clouds of `atmosphere` under the day's light `day` (its sun and sky, `frame.day_sun`, `day_sky`)
-    /// for the eye at `eye` where they are due: all of them the first time and when `day` or the clouds change, a band
-    /// of the next panorama a frame once the eye has gone far from the anchor; and the shadow map when the eye leaves
-    /// its middle. `frame` is the frame's group 0.
-    pub(super) fn draw(
-        &self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        (frame, atmosphere, day): (&wgpu::BindGroup, &Atmosphere, [[f32; 4]; 2]),
-        eye: Vec3,
-    ) {
+    /// Works out what of the clouds of `atmosphere` under the day's light `day` (its sun and sky, `frame.day_sun`,
+    /// `day_sky`) is due for the eye at `eye`, for [`CloudVolume::draw`]: all of them the first time and when `day` or
+    /// the clouds change, a band of the next panorama a frame once the eye has gone far from the anchor; and the
+    /// shadow map when the eye leaves its middle. Before the frame's uniforms, which carry the shadow map's parameters
+    /// ([`CloudVolume::shadow_params`]) as it will be drawn.
+    pub(super) fn update(&self, queue: &wgpu::Queue, atmosphere: &Atmosphere, day: [[f32; 4]; 2], eye: Vec3) {
         let Some(p) = &self.passes else { return };
         let (layer, shape) = layer(atmosphere);
         let sun = atmosphere.sun_direction;
@@ -292,6 +297,31 @@ impl CloudVolume {
             shadow: shadow_params(eye, anchor.y),
         };
         queue.write_buffer(&p.resources.params, 0, bytemuck::bytes_of(&params));
+        let mut due = Due { all: fresh.then_some(cache.front), band: None, shadow: false };
+        if let Some((anchor, ground, band)) = cache.next {
+            due.band = Some((1 - cache.front, band));
+            cache.next = (band + 1 < BANDS).then_some((anchor, ground, band + 1));
+            if cache.next.is_none() {
+                (cache.front, cache.anchor, cache.ground, cache.fade) = (1 - cache.front, anchor, ground, FADE);
+            }
+        }
+        // The shadow map holds the sun's transmittance through the volume: only with the sun out (as `cloud_shadow`
+        // reads it, `frame.sun.w` and the sun above the horizon), else the stale map stays unread.
+        let sunny = !atmosphere.night && !atmosphere.overcast() && -sun.y > 0.05;
+        let middle = Vec2::new(cache.shadow[0], cache.shadow[1]) + SHADOW_REACH * 0.5;
+        let moved = middle.distance(Vec2::new(eye.x, eye.z)) > SHADOW_MOVE;
+        if sunny && (fresh || cache.shadow[2] == 0.0 || moved) {
+            due.shadow = true;
+            cache.shadow = params.shadow;
+        }
+        p.cache.set(Some(cache));
+        p.due.set(due);
+    }
+
+    /// Draws what [`CloudVolume::update`] found due. `frame` is the frame's group 0.
+    pub(super) fn draw(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::BindGroup) {
+        let Some(p) = &self.passes else { return };
+        let due = p.due.take();
         let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
         let groups = [frame, &p.empty, &p.march_group];
         // The weather map and the dome, then the panorama's rows of `band` (all of them without one), into `back`.
@@ -318,27 +348,16 @@ impl CloudVolume {
             pass.set_scissor_rect(0, first, PANORAMA_SIZE, rows);
             pass.draw(0..3, 0..1);
         };
-        if fresh {
-            march(encoder, cache.front, None);
+        if let Some(front) = due.all {
+            march(encoder, front, None);
         }
-        if let Some((anchor, ground, band)) = cache.next {
-            march(encoder, 1 - cache.front, Some(band));
-            cache.next = (band + 1 < BANDS).then_some((anchor, ground, band + 1));
-            if cache.next.is_none() {
-                (cache.front, cache.anchor, cache.ground, cache.fade) = (1 - cache.front, anchor, ground, FADE);
-            }
+        if let Some((back, band)) = due.band {
+            march(encoder, back, Some(band));
         }
-        // The shadow map holds the sun's transmittance through the volume: only with the sun out (as `cloud_shadow`
-        // reads it, `frame.sun.w` and the sun above the horizon), else the stale map stays unread.
-        let sunny = !atmosphere.night && !atmosphere.overcast() && -sun.y > 0.05;
-        let middle = Vec2::new(cache.shadow[0], cache.shadow[1]) + SHADOW_REACH * 0.5;
-        let moved = middle.distance(Vec2::new(eye.x, eye.z)) > SHADOW_MOVE;
-        if sunny && (fresh || cache.shadow[2] == 0.0 || moved) {
+        if due.shadow {
             let groups = [&p.shadow_frame, &p.empty, &p.march_group];
             gpu_util::full_screen_pass(encoder, "cloud shadow", &self.shadow_view, clear, &p.shadow_pass, &groups);
-            cache.shadow = params.shadow;
         }
-        p.cache.set(Some(cache));
     }
 }
 impl Passes {
@@ -466,6 +485,7 @@ impl Passes {
             domes,
             sky,
             cache: Cell::new(None),
+            due: Cell::new(Due::default()),
         }
     }
 }

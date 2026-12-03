@@ -1993,7 +1993,7 @@ Lighting, in pieces (each measured on its own before the merge):
   `volume_density` (2026-11-10): adding the layer base before normalizing had put every clear and light-cloud sample
   above 1, so those presets cast no shadows. Nordschleife at 13:00, light cloud: open ground 0, cloud shade 253 to
   254/255 in the raw shadow diagnostic.
-  Cached panorama (2026-12-03, trial branch `render/static-shadows-clouds`, `CloudVolume::draw`): the clouds are marched
+  Cached panorama (2026-12-03, trial branch `render/static-shadows-clouds`, `CloudVolume::update`, `draw`): the clouds are marched
   once from an anchor (the eye) into a 2048² octahedral panorama of the upper sky (`PANORAMA_SIZE`, about 23 texels a
   degree at the horizon, as the old half-size march at 4K) and the 256² dome, 8 marches a texel (`VOLUME_MARCHES`, the
   starts evenly apart), which every view samples by direction; no history, depth or per-view state. Marched again when
@@ -2002,8 +2002,10 @@ Lighting, in pieces (each measured on its own before the merge):
   rows a frame (16 frames), faded in over 60 frames (`frame.clouds.y`). The layer's base stays over the first anchor's
   ground (the world-fixed layer, so the shadow map stays put) until the eye climbs half the base. The weather map is
   drawn with each march. 1080p: the clouds' passes 0.11-0.50 ms a frame to none. Pictures `/tmp/night/static/`: rain,
-  night and fog within RMSE 0.006 of before; forest 580's sunny chase exposed darker (luma 126 to 100, cause open: the
-  cloud shadow at the eye differs, every input checked equal).
+  night and fog within RMSE 0.006 of before, forest 580's sunny chase within 0.003 of the clouds standing still alone.
+  `update` runs before the main view's uniforms: drawn later in the frame, the first frame's uniforms had no shadow map
+  (`shadow_params` zero), the meter snapped to that sunlit ground, and a still frame (time standing, `step` 0) never
+  adapts again (luma 124 to 100 on 580).
   The 36 reference shots with the probe blend held fixed (2026-11-10): cloud shadows alone leave 24 pixel-identical,
   change seven by more than 1/255 RMS and five by less. Largest: Falstone 27.90, Pengonpohja 27.69, Sipirkakim
   26.88/255; direct warm light and sun shafts fall in cloud shade, with exposure sometimes lifting the sky. All four
