@@ -481,9 +481,12 @@ mod tests {
         assert_eq!(site.z, 0.0);
         assert_eq!(plan_on(&ground, &[], 7), a);
         assert_ne!(plan_on(&ground, &[], 8).flight.site, site);
-        // The eye stands toward the car from the site, the helicopter comes from beyond it.
+        // The eye stands on the road (y = 0), off the car and at a camera's distance from the site; the helicopter
+        // comes from beyond the site, away from the car.
+        let eye = a.eye.truncate();
+        assert!(eye.y.abs() < 1e-3 && eye.length() > EYE_CAR, "{eye}");
+        assert!((EYE[0]..=EYE[1]).contains(&eye.distance(site.truncate())), "{eye}");
         let toward = (Vec3::new(0.0, 0.0, 0.3) - site).truncate().normalize();
-        assert!((a.eye - site).truncate().normalize().dot(toward) > 0.99);
         assert!(a.flight.from.dot(toward) < 0.0);
     }
 
