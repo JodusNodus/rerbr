@@ -82,8 +82,9 @@ impl Gtao {
         });
         let layouts = [frame_layout, &layout, depth_layout];
         let targets = [Some(FORMAT.into())];
-        let pipeline =
-            |entry| gpu_util::full_screen_pipeline(device, entry, shader, ("vs_sky", entry), &layouts, &targets, &constants);
+        let pipeline = |entry| {
+            gpu_util::full_screen_pipeline(device, entry, shader, ("vs_sky", entry), &layouts, &targets, &constants)
+        };
         let uniform = gpu_util::uniform_buffer(device, "gtao", std::mem::size_of::<Run>());
         Gtao {
             raw_pipeline: pipeline("fs_gtao"),
