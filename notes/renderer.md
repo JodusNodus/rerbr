@@ -2390,6 +2390,14 @@ viewer option, `--enhance` without `lighting`, for A/B until the user approves t
 lamp shadow half, clouds -35 %). The rest has no knob: the sun mask's full depth prepass 0.3-0.8, the lit stage shader
 +0.4-0.75, the post pass's froxel march +0.3. Render scale 75 % (not in the preset) leaves +0.3 to +1.9 ms. Medium,
 High and Ultra byte-identical before and after; the retail look by the viewer option byte-identical to the old Low.
+Variants for the user's pick (viewer only, 2026-12-03): `--no-surroundings` (the surroundings cube never drawn; paint and
+glass reflect the baked probes) and `--no-sun-maps` (no cascades, far or world layer, so no sun mask, its prepass or
+GTAO; the mirrors' no-mask path). GPU ms, same 4 scenes, Low / no surroundings / no sun maps / both: 580 6.24 / 6.07 /
+6.12 / 5.87, Luceram cockpit 4.30 / 4.30 / 3.89 / 3.88, Gabiria night 6.08 / 5.85 / 7.05 / 6.85, 621 fog 6.36 / 6.19 /
+6.10 / 5.97. Without the prepass the overdraw's shading comes back (the night scene pass 3.11 to 4.43, the lamps' shading).
+Without the sun's maps the retail stages do not get their baked shadows back: everything counts as sunlit (no tree,
+bank or car sun shadow; the occlusion and sky shading stay), and the cockpit's dash loses the sun through the glass and
+its contact shading.
 
 ### Performance log (2026-10-26)
 
