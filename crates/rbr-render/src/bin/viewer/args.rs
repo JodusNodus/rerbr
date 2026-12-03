@@ -1181,7 +1181,8 @@ mod tests {
     fn detail_defaults_to_high() {
         assert_eq!(parse("track-54_E").unwrap().enhance.detail, Detail::High);
         assert_eq!(parse("--detail ultra --enhance all").unwrap().enhance.detail, Detail::Ultra);
-        for bad in ["--detail low", "--detail"] {
+        assert_eq!(parse("--detail low").unwrap().enhance.detail, Detail::Low);
+        for bad in ["--detail medium", "--detail"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

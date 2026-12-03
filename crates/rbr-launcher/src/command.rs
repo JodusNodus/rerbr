@@ -1298,7 +1298,7 @@ mod tests {
             args.join(" "),
             "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --no-codriver \
              --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
-             --cameras /l/launcher-settings.ini --enhance anisotropy,contact,decals,marks,water --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
+             --cameras /l/launcher-settings.ini --enhance anisotropy,cabin,contact,decals,lighting,marks,water --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \
              --damage safe --auto-gears off --gear-guard on --neutral-lock off --clutch-help on --setup /l/setup-current.lsp"
         );
@@ -1314,14 +1314,14 @@ mod tests {
             weather,
             tyre: 5,
             volume: 0.5,
-            graphics: Graphics { lighting: true, ..Quality::Low.graphics() },
+            graphics: Graphics { lighting: false, ..Quality::Low.graphics() },
             wipers: Switch::Auto,
             ..base()
         }
         .args()
         .join(" ");
         assert!(args.contains("--boot --weather 1 --wear worn"), "{args}");
-        assert!(args.contains("--enhance anisotropy,cabin,contact,decals,lighting,marks,water --live "), "{args}");
+        assert!(args.contains("--enhance anisotropy,contact,decals,marks,water --live "), "{args}");
         assert!(
             args.ends_with(
                 "--season-row 167 --damage realistic --auto-gears on --gear-guard off --neutral-lock on --clutch-help off"
@@ -1635,7 +1635,7 @@ mod tests {
 
     #[test]
     fn the_enhance_list_names_what_the_viewer_takes() {
-        assert_eq!(enhance_list(&Quality::Low.graphics()), "anisotropy,contact,decals,marks,water");
+        assert_eq!(enhance_list(&Quality::Low.graphics()), "anisotropy,cabin,contact,decals,lighting,marks,water");
         assert_eq!(
             enhance_list(&DEFAULT_GRAPHICS),
             "anisotropy,cabin,contact,decals,grass,lighting,marks,water,wet,windscreen"
@@ -1648,7 +1648,7 @@ mod tests {
         assert_eq!(Quality::of(Graphics { grass: Grass::Off, ..DEFAULT_GRAPHICS }), None);
         // The motion blur is off until asked for, and no preset's business.
         let blurred = Graphics { motion_blur: true, ..Quality::Low.graphics() };
-        assert_eq!(enhance_list(&blurred), "anisotropy,blur,contact,decals,marks,water");
+        assert_eq!(enhance_list(&blurred), "anisotropy,blur,cabin,contact,decals,lighting,marks,water");
         assert_eq!(Quality::of(blurred), Some(Quality::Low));
         assert!(Quality::High.over(blurred).motion_blur);
     }
