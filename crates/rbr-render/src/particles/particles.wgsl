@@ -395,9 +395,10 @@ fn volume_share(clip: vec4<f32>) -> VolumeFog {
     return fog;
 }
 
-// `rgb` (display) at `world` through the volume. Over the resolved frame at its size (`effects.volume.y`) the
-// particle's alpha adds its coverage to the frame's glass mask, which keeps the composite's fog off it
-// (`volume_march` in `post.wgsl`): it is fogged to its own depth here, whole. Else the composite applies the
+// `rgb` (display) at `world` through the volume. Under the temporal anti-aliasing (`effects.volume.y`: over its
+// resolve, in the half-size layer laid over it, or in the upscaling's frame) the particle's alpha adds its coverage to
+// the frame's glass mask, which keeps the composite's fog off it (`volume_march` in `post.wgsl`): it is fogged to its
+// own depth here, whole. Else (no anti-aliasing: every draw writes its alpha, so there is no mask) the composite applies the
 // background's share over this pixel (`fs_pre_fog`: the air mixed over the display colour, the dust and the lamps
 // added in linear), so the shader takes it back out for the particle's own share, which the composite then restores
 // (exactly for an opaque particle; the blend of a thin one is linear while the air's mix is not, close enough for the

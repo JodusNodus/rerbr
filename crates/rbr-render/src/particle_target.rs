@@ -133,10 +133,11 @@ impl ParticleTarget {
                 bias: Default::default(),
             }),
         );
-        // The frame times the transmittance plus the particles' light; its alpha is left (nothing after reads it).
+        // The frame times the transmittance plus the particles' light, the coverage added to its alpha (the glass
+        // mask, which keeps the composite's fog off them) as the particles drawn at the frame's size do.
         let over = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::SrcAlpha,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
         let composite = pipeline(
@@ -145,8 +146,8 @@ impl ParticleTarget {
             "fs_composite",
             Some(Some(wgpu::ColorTargetState {
                 format: SCENE_FORMAT,
-                blend: Some(wgpu::BlendState { color: over, alpha: wgpu::BlendComponent::REPLACE }),
-                write_mask: wgpu::ColorWrites::COLOR,
+                blend: Some(wgpu::BlendState { color: over, alpha: over }),
+                write_mask: wgpu::ColorWrites::ALL,
             })),
             None,
         );

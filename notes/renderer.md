@@ -530,8 +530,13 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   (`volume_lit_rgb`) although over the TAA resolve their alpha is in the glass mask, which already keeps that fog
   off them; with a dense fog behind (transmittance to 0.02) the inverse ran to black and orange blotches (532 dust),
   a glowing rim and a cut at the ground line (Komarov snow). Now over the resolve at the frame's size
-  (`effects.volume.y`, `Effects::set_covered`) they fog themselves only; else (no TAA, upscaling, the half-size
-  target, which writes no alpha) the inverse stays, clamped to black..own colour. (3) Sky pixels next to the
+  (`effects.volume.y`, `Effects::set_covered`) they fog themselves only; else (no TAA) the inverse stays, clamped to
+  black..own colour. Under TAA the half-size target (4K) and the upscaling (`--render-scale` < 1) add their coverage
+  to the mask too (2026-12-03, `render/fog-paths-fix`: `fs_composite` blends 1 - transmittance into alpha,
+  `fs_upscale` adds the alpha the effects changed, `fs_taa_mist` the mist's): with the inverse, past a dense fog
+  behind it the dust vanished, cut along the background's depth edge (Komarov snow plume over the far fog; 4K now
+  matches the 1080p TAA shot, 0.75 its mean colour; TAA and no-AA shots byte-identical). Without TAA it still fades
+  there: every draw writes alpha, so there is no mask. (3) Sky pixels next to the
   stage march to the nearest depth about them (3x3): the resolved colour holds far twigs the jittered depth missed,
   unfogged black specks along Komarov's tree line. (4) The volume is lit before the particles over the resolve
   (they read last frame's froxels). Shots vs main (`/tmp/night/volume-fix`): the 4 fixed 0.016-0.12; controls day
