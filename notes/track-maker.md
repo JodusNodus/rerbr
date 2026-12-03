@@ -219,6 +219,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   nothing (bridged: junction mouths), deeper ones up to 0.1; then `limit_curvature`. Pieces: wiggle 1.44 -> 0.02 m rms at
   0.85-1.25 km, hairpin exit at 7.9 km on the road (was 3.1 m inside), 6.75-7.30 km 0.05 m; the line is 0.5 % shorter there.
   Changes the driveline, road collision and pacenotes.
+- Route ends: `build` cuts the stage 60 m before `from` and 50 m after `to`, and a published line runs start to finish
+  exactly. `scripts/track-maker/route-extend.py ROUTE OUT [--before 60 --after 60]` continues both ends along the OSM way
+  they lie on (straightest at junctions, no paths, no turn over 110°); the stage then has `from` 0.06 and `to` the extended
+  length less 0.06 (Spa 2026: 60.0-60.3 m added at all eight ends, `bake/route-extended.geojson`).
 - Start and finish are route metres like the hand lists (`--from`/`--to` through `route_to_arc`); they were the line's arcs
   `from - lo`, `to - lo`, which drift from the route where the line is longer or shorter (Chevron: the fit 13655 m, the
   centred line 13546 m, the route 13608 m; the finish at arc 13550 sat 112 m before the route's 13.55 km). Chevron's finish is

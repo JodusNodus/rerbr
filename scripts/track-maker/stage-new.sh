@@ -80,6 +80,8 @@ cat <<TXT
 By hand, still:
   - LiDAR: tiles missing from the store: python3 -I scripts/lidar-fetch.py fetch $STORE 1000 $DIR/sources/route.geojson
     (streams SPW's province zip, up to hours), then run this again for bake/trees.json and bake/poles.json.
+  - Start and finish on the route's own ends: scripts/track-maker/route-extend.py $DIR/sources/route.geojson
+    $DIR/bake/route-extended.geojson, then "route", "from" 0.06 and "to" (the extended length - 0.06 km) in stage.json.
   - bake/trees.json is the raw \`trees\` output; Chevron's build uses the understorey/hedge variants of it (notes/track-maker.md).
   - Reference: the onboard video and its alignment (scripts/video-align.py) into $DIR/reference, and "reference" in stage.json
     (video, alignment) for segment.sh.
