@@ -3,14 +3,16 @@
 use super::App;
 use crate::args::Args;
 use rbr_gameplay::pause_menu::{Item, Page};
-use rbr_render::bindings::Action;
+use rbr_input::bindings::Action;
+use rbr_input::controls::{self, Controls};
+use rbr_input::nav::Nav;
+use rbr_input::shifter::Shifter;
 use rbr_render::hud::camera_page::{CameraPage, Fov};
 use rbr_render::hud::ffb_page::FfbPage;
 use rbr_render::hud::hud_page::HudPage;
-use rbr_render::hud::pause::{Nav, Outcome, PauseMenu};
-use rbr_render::live::{self, Controls, Live};
+use rbr_render::hud::pause::{Outcome, PauseMenu};
+use rbr_render::live::Live;
 use rbr_render::playback::{ChaseLook, Drive};
-use rbr_render::shifter::Shifter;
 use std::collections::HashSet;
 use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
@@ -78,10 +80,10 @@ impl App {
             return;
         };
         match action {
-            // The poll gives the shifts and the direct gear actions (`rbr_render::devices`).
+            // The poll gives the shifts and the direct gear actions (`rbr_input::devices`).
             Action::GearUp | Action::GearDown => {}
             a if a.gear().is_some() => {}
-            Action::CallForHelp => self.controls.flags |= live::CALL_FOR_HELP,
+            Action::CallForHelp => self.controls.flags |= controls::CALL_FOR_HELP,
             // The game restarts from its pause page 1 only: a championship stage has no restart.
             Action::Restart if Page::of(rbr_gameplay::flow::FlowMode(process.menu.mode)) == Page::Race => {
                 self.restart_live()
@@ -106,7 +108,7 @@ impl App {
             live.hud_model.view().message_box.is_some() || waits
         });
         if up {
-            self.controls.flags |= live::ACCEPT_MESSAGE;
+            self.controls.flags |= controls::ACCEPT_MESSAGE;
         }
         up
     }
@@ -253,8 +255,8 @@ impl App {
     pub fn choose_item(&mut self, item: Item) {
         match item {
             Item::Resume => {}
-            Item::CallForHelp => self.controls.flags |= live::CALL_FOR_HELP,
-            Item::Retire => self.controls.flags |= live::RETIRE,
+            Item::CallForHelp => self.controls.flags |= controls::CALL_FOR_HELP,
+            Item::Retire => self.controls.flags |= controls::RETIRE,
             Item::Restart => self.restart_live(),
             Item::Exit | Item::Continue => self.exit = true,
         }
@@ -306,7 +308,7 @@ impl App {
         let Some(surface) = process.hud.ffb_surface.map(|s| s.min(2) as usize) else { return };
         let paused = self.menu.is_some() || self.results.is_some();
         let racing = process.hud.race.is_some_and(|race| race.running);
-        let kept = !self.replay && !paused && racing && process.hud.speed > rbr_render::ffb::load::MIN_SPEED;
+        let kept = !self.replay && !paused && racing && process.hud.speed > rbr_input::ffb::load::MIN_SPEED;
         let session = &mut self.scene.ffb;
         if let Some(force) = process.hud.force.filter(|_| kept) {
             session.frame(surface, force, dt, true);
@@ -407,7 +409,7 @@ pub fn shifter(args: &Args, live: bool) -> Option<Shifter> {
 
 /// Sends `gear` with the next step (`CDrive::M6840`).
 pub fn select_gear(controls: &mut Controls, gear: u8) {
-    controls.flags |= live::SELECT_GEAR;
+    controls.flags |= controls::SELECT_GEAR;
     controls.gear = gear;
 }
 

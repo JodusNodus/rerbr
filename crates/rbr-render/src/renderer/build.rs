@@ -693,7 +693,6 @@ impl Renderer {
             outside_view: false,
             screen_reflection,
             skid_marks: None,
-            car_shadow: None,
             stage_lamps: Vec::new(),
             lamp_bulbs: None,
             sky,

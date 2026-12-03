@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
+use rbr_input::controls::{Controls, SELECT_GEAR};
 use rbr_recording::camera::MODE_START_ORBIT;
 use rbr_recording::splits::{Mark, Split, Splits, Standing, Verdict};
 use rbr_recording::{pose, Frames};
@@ -23,7 +24,7 @@ use rbr_render::camera::FreeFly;
 use rbr_render::coords::FOV_DEGREES;
 use rbr_render::hud::model::{CarStatus, HudView, Lamp};
 use rbr_render::hud::{hud_page, stock, Overlay, Parts, Readout};
-use rbr_render::live::{Controls, Live, RaceHud, SELECT_GEAR};
+use rbr_render::live::{Live, RaceHud};
 use rbr_render::renderer::{self, Renderer};
 use rbr_render::stage::{self, Selection};
 
@@ -41,7 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let gpu = renderer::request_gpu(&instance, None)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = Renderer::new(&gpu, format, &stage, Default::default());
-    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(stock::Stock::new(&data, false)));
+    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(stock::Stock::default()));
     let mut shoot = |readout: &Readout, camera: Option<FreeFly>, path: &Path| -> Result<(), Box<dyn Error>> {
         let aspect = SIZE.0 as f32 / SIZE.1 as f32;
         let fov = FOV_DEGREES.to_radians();

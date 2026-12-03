@@ -67,9 +67,9 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   box-height arrows (straight run, circular bend of 10/28/48/70/95/180 degrees for 6 to H, a small number badge at the
   foot); a smooth-S twisty, narrows with a direction arrow, a hump crest (bump and jump share it), three ford waves, a
   caution triangle, double-chevron flat, an arch bridge and a dashed straight. Same box/tint/alpha and left mirroring
-  as the sprites, a dark outline under each stroke (alpha-scaled like the colour). Each kind has the sprite's own base colour (`base_colour`, measured from the menu bank: green easy 1-2, flat, straight; yellow 3-4, twisty, narrows, crest; red 5-6; orange caution; blue water; bridge white as the sprite is near black) times `symbol.colour`, as the sprite's texels are. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are read only
-  by `viewer --retail-pace-icons` (development A/B). Contact sheet: `cargo run -p rbr-render --example pace_sheet`
-  (`--sprites`, `--scale N`, `--out FILE`); retail/pass 2/pass 3 in `/tmp/pace-icons/sheet-compare3.png`.
+  as the sprites, a dark outline under each stroke (alpha-scaled like the colour). Each kind has the sprite's own base colour (`base_colour`, measured from the menu bank: green easy 1-2, flat, straight; yellow 3-4, twisty, narrows, crest; red 5-6; orange caution; blue water; bridge white as the sprite is near black) times `symbol.colour`, as the sprite's texels are. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are not read
+  (`viewer --retail-pace-icons`, the A/B, removed 2026-12-03, user decision). Contact sheet: `cargo run -p rbr-render
+  --example pace_sheet` (`--scale N`, `--out FILE`).
 - Pace card (ours, 2026-12-02; `hud::stock::card`, state in `HudModel` `Card`): the default pace display, replacing the
   old centre note. One card under the progress bar (the `pace` part, movable and scaled with the HUD): only the
   call's symbol with its marks and the metres left (snapped as the game's countdown): no bar, no words (simplified
@@ -306,7 +306,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   launcher draws only at 4 Hz (`POLL`: its exit), with no rescan and the car turntable still; otherwise the Drive
   page's turntable redraws at 10 Hz (one turn in 6 s; 20 Hz cost about 6% of a core).
 - Joysticks off Linux (2026-11-12, issue #6; not run on macOS or Windows, the library type-checks for Windows): SDL3's
-  joysticks (`devices::sdl`, `rbr_render::sdl`) in place of gilrs-core, whose macOS layer found no DualSense on macOS
+  joysticks (`devices::sdl`, `rbr_input::sdl`) in place of gilrs-core, whose macOS layer found no DualSense on macOS
   27, wired or over Bluetooth (cause not found; it drops a device without a word when a property read fails). The
   axes and buttons are SDL's, in its order, the hats left out as on Linux; polled, SDL's events off. Bindings saved
   on macOS or Windows before name gilrs's axes and buttons and are set again. On Linux the same code reads what
@@ -316,7 +316,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   plugged in on the thread that first started its joysticks, so the viewer opens the menus' gamepads on the main
   thread before the wheel and the input thread. The viewer looks for a bound joystick missing at the open every
   second and opens everything again in the same context when it shows up (`Input::find_missing`).
-- The menus' gamepad (`rbr_render::gamepads`, 2026-11-12): SDL3's gamepads on every platform in place of gilrs: the
+- The menus' gamepad (`rbr_input::gamepads`, 2026-11-12): SDL3's gamepads on every platform in place of gilrs: the
   d-pad, South and East of each, polled once a frame (18 µs on Linux), a held d-pad repeating after 400 ms every
   80 ms (a uinput pad: Down at the press and again from 400 ms, Select and Back once a press). A wheel SDL has no
   gamepad mapping for moves nothing.
@@ -586,7 +586,7 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
 
 - Quality keys (`graphics_page::Graphics`): `lighting`, `particles`, `grass`, `windscreen`,
   `motion_blur` (`--enhance blur`, user decision 2026-11-11: an option, off by default), `wet_roads`, `detail` (`low`, `high` or `ultra`: "Lighting detail", Low, Normal or Sharper shadows; 2026-12-03), `mirrors` (`on`/`off`), `reflection_updates` (`1`, `2`, `3`: "Reflection updates", every frame, 2nd, 3rd; `viewer --reflection-rate`) and `reflection_resolution` (`50`, `75`, `100`: "Reflection resolution"; `--reflection-res`); unset takes the Ultra preset. Presets: Low our lighting at detail low (user decision 2026-12-03: was the game's look), no grass, wet roads, windscreen or mirrors, every 3rd, 50 %; Medium every 3rd, 50 %; High every 2nd, 75 %; Ultra every frame, 100 % (user decision 2026-11-25; `Quality::graphics`). A file from before: `mirrors = 1|2|3` reads as on at that rate when there is no `reflection_updates`, `off` as off (`settings` tests). The preset box is not stored: it shows the preset the
-  keys match, else Custom; presets leave `motion_blur` and the render scale alone (`Quality::over`). `contact` and `marks` are always on (`ALWAYS_ON`, user decision 2026-11-19); their saved keys are not read. `cabin` (the cockpit light) follows `lighting` (user decision 2026-11-19; the saved key is not read). `lighting` is always on since 2026-12-03 (its switch is gone and its saved key is not read; the game's look stays a viewer option for A/B: `--enhance` without `lighting`). A saved `surfaces` (the removed scanned surfaces) is not read. `grass` is `off`, `light`
+  keys match, else Custom; presets leave `motion_blur` and the render scale alone (`Quality::over`). The soft car shadow and our tyre marks are always drawn (user decision 2026-11-19; the `contact` and `marks` names left `ALWAYS_ON` and the viewer 2026-12-03, `--enhance` still accepting and ignoring them); their saved keys are not read. `cabin` (the cockpit light) follows `lighting` (one switch, "Sky, sun, shadows and cockpit light", user decision 2026-11-19; the saved key is not read). A saved `surfaces` (the removed scanned surfaces) is not read. `grass` is `off`, `light`
   or `dense` (`graphics_page::Grass`; the earlier `on`/`off` switch's `on` is not read, so it takes the default) and draws
   only with `lighting` (`viewer`: the grass level and lighting).
 - `perf_log` defaults off; on, the viewer logs with `viewer --perf-log <files folder>/logs` (`home::LOGS`, shown on the Graphics page).

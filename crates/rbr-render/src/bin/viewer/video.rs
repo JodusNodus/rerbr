@@ -7,7 +7,7 @@
 //! after TO.
 
 use crate::args::Args;
-use crate::draw::{choose_camera, draw_world, readout, scripted_camera, scripted_sound, take_live, update_dials};
+use crate::draw::{choose_camera, draw_world, readout, take_live, update_dials};
 use crate::scene::Scene;
 use crate::screenshot::view_projections;
 use glam::Mat4;
@@ -54,7 +54,7 @@ pub fn render(
     let gpu = renderer::request_gpu(&instance, None)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = scene.renderer(&gpu, format, args.enhance, args.render_scale, &mut |_| {});
-    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data, args.retail_pace_icons)));
+    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::default()));
     // The live drive's sound with no device, rendered into a WAV that is muxed in at the end (`Encoder`); a WebP
     // clip and a `--video-span` carry no sound.
     let silent = is_webp(path) || args.video_span.is_some();
@@ -155,7 +155,7 @@ pub fn render(
                     let verge = rbr_render::sound::verge(particles, scene.roadside.as_ref(), &playback.sample().car);
                     audio.player.set_verge(verge);
                 }
-                audio.step(audio_scene(scene, args, shown), pending, &scripted_sound(scene, &events));
+                audio.step(audio_scene(scene, args, shown), pending, &scene.actors.sound(&events));
                 audio.samples(periods)?;
             }
             let readout =
@@ -307,8 +307,7 @@ impl Audio {
 fn audio_scene(scene: &Scene, args: &Args, shown: Shown) -> AudioScene {
     match (&scene.playback, &scene.mounts) {
         (Some(playback), Some(mounts)) => {
-            let (_, _, scripted) = scripted_camera(scene);
-            let lens = shown.lens(playback, mounts, scripted, ChaseLook::default(), args.fov);
+            let lens = shown.lens(playback, mounts, scene.actors.camera().2, ChaseLook::default(), args.fov);
             rbr_render::sound::scene(
                 &lens,
                 &playback.sample().car,

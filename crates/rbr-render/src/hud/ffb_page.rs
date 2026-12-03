@@ -1,23 +1,23 @@
 //! The pause menu's Force feedback page, ours (`crate::hud::pause`): a panel at the bottom of the screen over the
-//! paused view (`crate::ffb::Session`). Its rows: this car's NGP sensitivity on the drive's surface, the wheel's
+//! paused view (`rbr_input::ffb::Session`). Its rows: this car's NGP sensitivity on the drive's surface, the wheel's
 //! strength and smoothing (every car's), "Use suggested" when there is a suggestion other than the
 //! sensitivity, the force model (NGP's or the tyres', and with the tyres' the steering levers and the road's texture:
-//! `crate::ffb::Model`), Reset ("Use the global sensitivity": the car's own dropped) and Done; a line under them says what the
+//! `rbr_input::ffb::Model`), Reset ("Use the global sensitivity": the car's own dropped) and Done; a line under them says what the
 //! selected one does. Under them a graph of the wheel's force (NGP's curve, or a line with the force from the tyres:
-//! `crate::ffb::shape`)
-//! at the sensitivity shown over the player's steering load with this car on this surface (`crate::ffb::load`), the
+//! `rbr_input::ffb::shape`)
+//! at the sensitivity shown over the player's steering load with this car on this surface (`rbr_input::ffb::load`), the
 //! region where the wheel maxes out shaded, and one line of advice (`load::advice`). Up and Down pick a row, Left and
 //! Right change the value by [`STEP`] (the smoothing by [`SMOOTHING_STEP`]; the model's rows switch); the
 //! select acts on Use suggested, Reset and Done, and the back returns to the menu's first page. A change takes effect
-//! on the paused drive (`crate::ffb::reshape`, `Wheel::set_strength`, `Wheel::set_smoothing`, the model from the next
+//! on the paused drive (`rbr_input::ffb::reshape`, `Wheel::set_strength`, `Wheel::set_smoothing`, the model from the next
 //! frame on: `Live::set_force`, `Wheel::set_linearity`) and is kept; nothing
 //! changes without the player.
 
 use super::camera_page::Moved;
-use super::pause::Nav;
-use crate::ffb::load::{self, Advice, Load};
-use crate::ffb::{Model, Session, SENSITIVITY_RANGE, SMOOTHING_RANGE, SURFACES};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
+use rbr_input::ffb::load::{self, Advice, Load};
+use rbr_input::ffb::{Model, Session, SENSITIVITY_RANGE, SMOOTHING_RANGE, SURFACES};
+use rbr_input::nav::Nav;
 use std::ops::RangeInclusive;
 
 const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 220);
@@ -66,7 +66,7 @@ pub struct FfbPage {
     global: i32,
     /// The wheel's strength, percent.
     pub strength: i32,
-    /// The smoothing, ms (`crate::ffb::smooth`).
+    /// The smoothing, ms (`rbr_input::ffb::smooth`).
     pub smoothing: i32,
     /// The force model; how linear the force is follows it (`Model::linearity`).
     pub model: Model,
@@ -95,7 +95,7 @@ impl FfbPage {
         self.row
     }
 
-    /// How linear the force is, percent (`crate::ffb::shape`).
+    /// How linear the force is, percent (`rbr_input::ffb::shape`).
     fn linearity(&self) -> i32 {
         self.model.linearity()
     }
@@ -388,7 +388,7 @@ pub fn paint(ctx: &egui::Context, page: &FfbPage) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffb::Options;
+    use rbr_input::ffb::Options;
 
     #[test]
     fn the_sensitivity_steps_within_its_range_and_resets() {

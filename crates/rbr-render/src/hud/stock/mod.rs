@@ -3,8 +3,8 @@
 //! across the top (`top`, `splits`), the frame rate at the top right, the pace card, result panels and the race's
 //! calls in the middle (`centre`, `splits`, `countdown`), the dial at the bottom right (`dial`), the car's status at
 //! the bottom left (`car_status`) and the telemetry the player asked for beside the dial and under the status
-//! (`telemetry`). Shapes and the default font, not the minidash or digidash art; the pace notes are the game's
-//! our vector icons (`pace_vector`); the game's sprites only for the development A/B (`pace`).
+//! (`telemetry`). Shapes and the default font, not the minidash or digidash art; the pace notes are our vector icons
+//! (`pace_vector`).
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
 
@@ -38,30 +38,18 @@ const ALERT: Color32 = Color32::from_rgb(240, 160, 60);
 /// A sector ahead of the best lap's.
 const AHEAD: Color32 = Color32::from_rgb(90, 210, 110);
 
-/// Our HUD, with our vector pace icons ([`Stock::new`]).
+/// Our HUD, with our vector pace icons.
 #[derive(Default)]
 pub struct Stock {
-    sprites: pace::Sprites,
     /// Where each part was last drawn, by its index in [`Part::ALL`]; `None` for one that drew nothing.
     bounds: [Option<Rect>; Part::ALL.len()],
-}
-
-impl Stock {
-    /// The HUD with our vector pace icons, or `data`'s pace sprites when `retail_pace_icons` (development A/B).
-    pub fn new(data: &rbr_formats::data::Data, retail_pace_icons: bool) -> Stock {
-        if !retail_pace_icons {
-            return Stock::default();
-        }
-        Stock { sprites: pace::Sprites::load(data), ..Stock::default() }
-    }
 }
 
 impl Hud for Stock {
     /// Each part where its layout puts it ([`Readout::layout`]).
     fn paint(&mut self, ctx: &egui::Context, r: &Readout) {
-        self.sprites.upload(ctx);
         let (painter, screen) = (&ctx.layer_painter(egui::LayerId::background()), ctx.content_rect());
-        let (sprites, bounds) = (&self.sprites, &mut self.bounds);
+        let bounds = &mut self.bounds;
         *bounds = [None; Part::ALL.len()];
         let mut part = |part: Part, paint: &mut dyn FnMut()| {
             bounds[part as usize] = placed(painter, screen, &r.layout, part, paint);
@@ -104,9 +92,9 @@ impl Hud for Stock {
             return;
         }
         part(Part::Progress, &mut || top::progress(painter, screen, r));
-        part(Part::Pace, &mut || card::paint(painter, screen, r, sprites));
+        part(Part::Pace, &mut || card::paint(painter, screen, r));
         part(Part::Messages, &mut || centre::message(painter, screen, r));
-        centre::calls(painter, screen, r, sprites);
+        centre::calls(painter, screen, r);
         // The telemetry's cards stand beside the dial and the car's status over the trace before the layout moves
         // them, whichever of them show.
         let mut dial = screen.max.x;

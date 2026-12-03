@@ -6,6 +6,11 @@ use rbr_render::characters::{load::Options, Characters};
 use rbr_render::playback::Drive;
 use rbr_render::stage::{self, Selection};
 
+/// The stage's collision mesh, for the characters' load.
+fn probe(data: &Data, name: &str) -> Option<std::sync::Arc<rbr_render::stage_probe::StageProbe>> {
+    rbr_render::stage_probe::StageProbe::load(data, name).map(std::sync::Arc::new)
+}
+
 #[test]
 fn tanner_drive_triggers_the_deer() {
     let (Some(data), Ok(recordings)) = (Data::from_env(), std::env::var("RBR_RECORDINGS")) else { return };
@@ -13,7 +18,8 @@ fn tanner_drive_triggers_the_deer() {
     let mut stage = stage::load(&data.install().join("Maps"), name, Selection::default()).expect("stage");
     // A race-start seed whose `PickRand` draws (`rand()`) pick the group holding the deer.
     let options = Options { seed: 2, ..Options::default() };
-    let mut characters = Characters::load_with(&data, name, &mut stage, options).expect("characters");
+    let mut characters =
+        Characters::load_with(&data, name, &mut stage, options, probe(&data, name)).expect("characters");
     characters.locate(&stage);
     let drive = Drive::parse(&std::fs::read(format!("{recordings}/drive-tanner-corolla.bin")).unwrap()).unwrap();
 
@@ -47,7 +53,7 @@ fn track_54_leaves_its_people_to_our_crowd() {
     let name = "track-54_E";
     let mut stage = stage::load(&data.install().join("Maps"), name, Selection::default()).expect("stage");
     let options = Options { seed: 2, ..Options::default() };
-    let characters = Characters::load_with(&data, name, &mut stage, options).expect("characters");
+    let characters = Characters::load_with(&data, name, &mut stage, options, probe(&data, name)).expect("characters");
     assert!(characters.report.people > 0, "{:?}", characters.report);
     let states = characters.states();
     let retail = ["spectator", "media", "marshal", "race01"];
@@ -73,7 +79,8 @@ fn rsf_stages_have_our_crowd() {
         let name = rsf.stage(rsf.default_variant().unwrap());
         let mut stage = stage::load(&data.install().join("Maps"), &name, Selection::default())
             .unwrap_or_else(|e| panic!("RSF {id}: {e:?}"));
-        let characters = Characters::load_with(&data, &name, &mut stage, Options::default()).expect("characters");
+        let characters = Characters::load_with(&data, &name, &mut stage, Options::default(), probe(&data, &name))
+            .expect("characters");
         let states = characters.states();
         assert!(!states.iter().any(|s| s.load.ends_with("load_start_race01c.lua")), "RSF {id}: a retail marshal");
         assert!(states.iter().any(|s| s.load.starts_with("ours:crowd")), "RSF {id}: no crowd");

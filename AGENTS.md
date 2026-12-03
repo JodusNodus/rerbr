@@ -51,6 +51,7 @@ same paths.
 | `crates/rbr-formats` | Game file parsers, one module per format |
 | `crates/rbr-btb` | BTB stages (experimental): their files, the map 41 files built from them, their scene |
 | `crates/rbr-ac-tracks` | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import the launcher's Add calls |
+| `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP); `ports.csv` lists them |
@@ -64,6 +65,7 @@ same paths.
 | `crates/rbr-school` | Rally school: lessons, filter bank, verdict, on `rbr_gameplay::format` |
 | `crates/rbr-standalone` | The physics program (`--boot`, `--live`) |
 | `crates/rbr-render` | wgpu renderer and the driving window (`viewer`) |
+| `crates/rbr-input` | Live input: bindings, joysticks, the control payload (`controls`), force feedback, wheel rotation and rev lights, H-shifter, menu gamepads; `input_check` |
 | `crates/rbr-sound` | Gameplay sound from the SND1 record |
 | `crates/rbr-launcher` | The launcher (binary `rerbr`) |
 | `crates/rbr-recording` | Harness recording and live record readers |

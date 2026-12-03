@@ -18,7 +18,7 @@ launcher in place of the game's menus. Scope and milestones: [rust-plan.md](../n
 You need Rust through rustup (`rust-toolchain.toml` pins the version CI uses), SDL3 and `pkg-config`, plus the ALSA
 and udev development packages on Linux ([README](../README.md#build-from-source) names them). On Windows 10 or 11
 (x86_64), use rustup's MSVC toolchain with the Visual Studio Build Tools ("Desktop development with C++") and cmake
-in place of SDL3 and `pkg-config`, and add `--features rbr-render/sdl-static` to every cargo build, test and clippy.
+in place of SDL3 and `pkg-config`, and add `--features rbr-input/sdl-static` to every cargo build, test and clippy.
 That builds SDL3 from source, as CI does.
 
 ```sh
@@ -111,7 +111,8 @@ physics lives: [physics-map.md](physics-map.md).
 | Crate | What | Note |
 | --- | --- | --- |
 | [`rbr-launcher`](../crates/rbr-launcher) | the launcher `rerbr` (egui): game folder, stage and car pickers, settings, championship, replays | [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
-| [`rbr-render`](../crates/rbr-render) | the wgpu renderer and the driving window `viewer`: stage, car, sky, weather, HUD, cameras, devices, force feedback | [renderer.md](../notes/renderer.md), [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
+| [`rbr-render`](../crates/rbr-render) | the wgpu renderer and the driving window `viewer`: stage, car, sky, weather, HUD, cameras | [renderer.md](../notes/renderer.md), [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
+| [`rbr-input`](../crates/rbr-input) | the live drive's input: key and device bindings, joysticks, the control payload, force feedback, wheel rotation and rev lights, H-shifter, menu gamepads; `input_check` | [steering-input.md](../notes/steering-input.md), [ngp.md](../notes/ngp.md) |
 | [`rbr-sound`](../crates/rbr-sound) | gameplay sound | [sound.md](../notes/sound.md) |
 | [`rbr-gameplay`](../crates/rbr-gameplay) | the gameplay loop: input to car control, frame clock, stage states, timing, race flow, records | [gameplay.md](../notes/gameplay.md) |
 | [`rbr-season`](../crates/rbr-season) | the championship (ours): built rallies and seasons on any installed stage, the 1.02 AI engine, service park, field, standings, event save | [season.md](../notes/season.md) |
@@ -120,6 +121,7 @@ physics lives: [physics-map.md](physics-map.md).
 | [`rbr-formats`](../crates/rbr-formats) | readers for the game's files and the community layouts, one module per format | [formats.md](../notes/formats.md) |
 | [`rbr-btb`](../crates/rbr-btb) | BTB stages (experimental): their folders, meshes, the stage files built from them, and their scene | [btb.md](../notes/btb.md) |
 | [`rbr-ac-tracks`](../crates/rbr-ac-tracks) | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import interface (the launcher's Add) | [assetto.md](../notes/assetto.md) |
+| [`rbr-image`](../crates/rbr-image) | image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters | [formats.md](../notes/formats.md) |
 | [`rbr-btb-writer`](../crates/rbr-btb-writer) | the BTB stage writing the converters share: textures, meshes, road, pacenotes, collision checks, preparation | [btb.md](../notes/btb.md) |
 | [`rbr-standalone`](../crates/rbr-standalone) | the physics process: `--live` steps the car for the viewer, `--boot` checks a recording | [physics.md](../notes/physics.md) |
 | [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) | [engine-model.md](../notes/engine-model.md) |
@@ -264,7 +266,7 @@ read or written outside the temp dir.
 ## Packaging
 
 `scripts/package.sh` builds the players' download into `dist/` with `cargo build --profile play`. The version is the
-launcher's (`crates/rbr-launcher`). SDL3 is built from source and linked in (`rbr-render` feature `sdl-static`, needs
+launcher's (`crates/rbr-launcher`). SDL3 is built from source and linked in (`rbr-input` feature `sdl-static`, needs
 cmake), so players install nothing else. `.github/workflows/release.yml` runs it on a pushed `v*` tag and attaches
 the packages to a draft release; nightly on main and by hand (Actions, "Run workflow") it keeps them as the run's
 artifacts only.

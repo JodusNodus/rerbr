@@ -8,10 +8,6 @@ pub struct Enhance {
     /// The cabin lit by the sky it sees and by the sun through the glass, in the in-car view (`cabin.wgsl`,
     /// [`crate::car::cabin`]; ours), and the car's glass drawn from both sides ([`crate::car::Car::add_inner_glass`]).
     pub cabin: bool,
-    /// The car's soft contact shadow, its own shape seen from above ([`GROUND_REACH`](super::shadows::GROUND_REACH)),
-    /// on the ground and the fences under it, in place of the game's shadow decal
-    /// ([`Renderer::set_car_shadow`](super::Renderer::set_car_shadow)).
-    pub contact: bool,
     /// The stage's soft ground decals (the RSF stages' painted skid marks) alpha blended, as the game's object blend
     /// state, in place of the 60/255 cut that turns them solid ([`crate::decals`]).
     pub decals: bool,
@@ -29,9 +25,6 @@ pub struct Enhance {
     /// ([`crate::sky_occlusion`]) with the light the ground bounces, and the reflection probes drawn at load along the
     /// driveline.
     pub lighting: bool,
-    /// Our tyre marks in place of the game's skid marks: the tread's width swept along the travel, a rut, rubber,
-    /// a groove or flattened grass by the surface, longer trails ([`crate::tyre_marks`]).
-    pub marks: bool,
     /// The stage's rivers and lakes flowing along their texture scroll, rippling with time, shaded by their vertex
     /// light and fading into their banks by their vertex alpha (`water_flowing` in `water.wgsl`; ours).
     pub water: bool,
@@ -249,22 +242,12 @@ impl DebugView {
 }
 
 impl Enhance {
-    pub const NAMES: [&str; 12] = [
-        "anisotropy",
-        "blur",
-        "cabin",
-        "contact",
-        "decals",
-        "grass",
-        "grass-light",
-        "lighting",
-        "marks",
-        "water",
-        "wet",
-        "windscreen",
-    ];
+    pub const NAMES: [&str; 10] =
+        ["anisotropy", "blur", "cabin", "decals", "grass", "grass-light", "lighting", "water", "wet", "windscreen"];
 
-    /// A comma-separated list of [`Enhance::NAMES`], or `all` (every one but `grass` and `blur`).
+    /// A comma-separated list of [`Enhance::NAMES`], or `all` (every one but `grass` and `blur`). `contact` and `marks`,
+    /// once the soft car shadow and our tyre marks, which are always drawn now, are taken and ignored, so that old
+    /// replays' command lines still load.
     pub fn parse(list: &str) -> Option<Enhance> {
         let mut enhance = Enhance::default();
         for name in list.split(',') {
@@ -274,11 +257,9 @@ impl Enhance {
                         anisotropy: true,
                         motion_blur: enhance.motion_blur,
                         cabin: true,
-                        contact: true,
                         decals: true,
                         grass: enhance.grass,
                         lighting: true,
-                        marks: true,
                         water: true,
                         wet: true,
                         windscreen: true,
@@ -294,12 +275,12 @@ impl Enhance {
                 "anisotropy" => enhance.anisotropy = true,
                 "blur" => enhance.motion_blur = true,
                 "cabin" => enhance.cabin = true,
-                "contact" => enhance.contact = true,
                 "decals" => enhance.decals = true,
                 "grass" => enhance.grass = Some(crate::grass::Level::Dense),
                 "grass-light" => enhance.grass = Some(crate::grass::Level::Light),
                 "lighting" => enhance.lighting = true,
-                "marks" => enhance.marks = true,
+                // Removed switches, still in old replays' saved commands.
+                "contact" | "marks" | "particles" | "volumetrics" => {}
                 "water" => enhance.water = true,
                 "wet" => enhance.wet = true,
                 "windscreen" => enhance.windscreen = true,

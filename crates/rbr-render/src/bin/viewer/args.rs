@@ -2,25 +2,25 @@
 
 use glam::Vec3;
 use rbr_formats::car_pack;
+use rbr_input::bindings::Bindings;
+use rbr_input::ffb;
+use rbr_input::nav::Nav;
+use rbr_input::shifter::CarBox;
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
-use rbr_render::bindings::Bindings;
 use rbr_render::camera::FreeFly;
 use rbr_render::coords;
 use rbr_render::damage::{self, Zones};
-use rbr_render::ffb;
 use rbr_render::ghost;
 use rbr_render::glass;
 use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
 use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
-use rbr_render::hud::pause::Nav;
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
 use rbr_render::relight;
 use rbr_render::renderer::{AntiAliasing, DebugView, Detail, Enhance, ReflectionScale, Reflections};
-use rbr_render::shifter::CarBox;
 use rbr_render::stage::{Selection, Sky, Wear, Weather};
 use rbr_render::triple::{Curved, Rig, Screens};
 use rbr_render::views::CarView;
@@ -162,8 +162,6 @@ pub struct Args {
     pub quit_after: Option<(f32, QuitFrom)>,
     /// `--no-fences` clears it.
     pub fences: bool,
-    /// `--retail-fences`: read the fence textures from fence.dat (development A/B), not ours.
-    pub retail_fences: bool,
     /// The working dials of a community car with RBRHUD gauges (`rbr_render::dials`); `--no-dials` clears it. `--gauge-mode N`:
     /// the gauge mode they start in (1 on; the gauge mode key cycles it).
     pub dials: bool,
@@ -179,8 +177,6 @@ pub struct Args {
     /// `--pause-menu MOVES`: the screenshot shows the pause menu, opened and then moved through `MOVES` (`u` up, `d`
     /// down, `l` left, `r` right, `e` select, `b` back; `-` none).
     pub pause_menu: Option<Vec<Nav>>,
-    /// `--retail-pace-icons`: the install's pace sprites in place of our vector icons (development A/B).
-    pub retail_pace_icons: bool,
     /// `--no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide` and `--hud-show`.
     pub hud: HudOptions,
     /// `--ghost`, `--save-ghost`, `--best-ghost` and `--ghost-weather`.
@@ -195,7 +191,7 @@ pub struct Args {
     /// `--car-gearbox`: the car's gearbox for the advanced H-shifter; `--grind-sound`: its grind.
     pub car_gearbox: Option<CarBox>,
     pub grind_sound: Option<PathBuf>,
-    /// `--car-lock DEG`: the car's lock-to-lock rotation (`rbr_render::wheel_rotation::car_degrees` of its setup), the
+    /// `--car-lock DEG`: the car's lock-to-lock rotation (`rbr_input::wheel_rotation::car_degrees` of its setup), the
     /// wheel's when the rotation is per car.
     pub car_lock: Option<u16>,
 }
@@ -259,7 +255,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
-              --retail-pace-icons  --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
+              --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
   events:     --birdstrike  --rescue-at STEP  --seed N
   runs:       --screenshot PNG  --video FILE[.webp]  --video-fps N  --video-span FROM,TO  --frames N  --profile  --perf-log DIR  --sequence N  --sequence-step N  --time S  --quit-after S|go+S|end+S
@@ -344,7 +340,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut seed = 0;
     let mut quit_after = None;
     let mut fences = true;
-    let mut retail_fences = false;
     let mut dials = true;
     let mut gauge_mode = 1;
     let mut hide_wheel = false;
@@ -355,7 +350,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut hdr = false;
     let mut title = None;
     let mut pause_menu = None;
-    let mut retail_pace_icons = false;
     let mut hud = HudOptions {
         show: true,
         mph: false,
@@ -380,7 +374,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--no-particles" => particles = false,
             "--no-fences" => fences = false,
-            "--retail-fences" => retail_fences = true,
             "--no-dials" => dials = false,
             "--hide-wheel" => hide_wheel = true,
             "--no-roadside" => roadside = false,
@@ -679,7 +672,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             flag if rbr_sound::custom_codriver::Choice::FLAGS.contains(&flag) => {
                 choice.set(flag, args.next().ok_or_else(|| format!("{flag} needs a value"))?)
             }
-            "--retail-pace-icons" => retail_pace_icons = true,
             "--no-hud" => hud.show = false,
             "--mph" => hud.mph = true,
             "--fps" => hud.fps = true,
@@ -919,7 +911,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         seed,
         quit_after,
         fences,
-        retail_fences,
         dials,
         gauge_mode,
         hide_wheel,
@@ -927,7 +918,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         wipers,
         look_back,
         pause_menu,
-        retail_pace_icons,
         hud,
         ghost,
         save_ghost,
@@ -982,12 +972,6 @@ mod tests {
     fn forcing_the_default_bank_is_opt_in() {
         assert!(!parse("track-54_E").unwrap().default_bank);
         assert!(parse("track-54_E --default-bank").unwrap().default_bank);
-    }
-
-    #[test]
-    fn retail_pace_icons_are_an_opt_in_development_choice() {
-        assert!(!parse("track-54_E").unwrap().retail_pace_icons);
-        assert!(parse("track-54_E --retail-pace-icons").unwrap().retail_pace_icons);
     }
 
     #[test]
@@ -1175,6 +1159,14 @@ mod tests {
         for bad in ["--reflections on", "--reflections"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
+    }
+
+    /// Old replays' `--enhance` lists name removed switches (`contact`, `marks`, `particles`, `volumetrics`): they still load.
+    #[test]
+    fn the_removed_enhance_names_are_ignored() {
+        let old =
+            parse("track-54_E --enhance anisotropy,contact,decals,marks,particles,volumetrics,water").unwrap().enhance;
+        assert_eq!(old, parse("track-54_E --enhance anisotropy,decals,water").unwrap().enhance);
     }
 
     #[test]

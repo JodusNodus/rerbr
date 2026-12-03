@@ -17,20 +17,21 @@ use crate::triple::{CurvedCache, Side};
 use feed::Feed;
 use input::shifter;
 use rbr_formats::data::Data;
-use rbr_render::bindings::{Action, Bindings};
+use rbr_input::bindings::{Action, Bindings};
+use rbr_input::controls::Controls;
+use rbr_input::ffb;
+use rbr_input::gamepads::Gamepads;
+use rbr_input::nav::Nav;
+use rbr_input::shifter::Shifter;
+use rbr_input::soft_lock::SoftLock;
 use rbr_render::camera::FreeFly;
-use rbr_render::ffb;
-use rbr_render::gamepads::Gamepads;
 use rbr_render::hud::hud_page::Grab;
-use rbr_render::hud::pause::{Nav, PauseMenu};
+use rbr_render::hud::pause::PauseMenu;
 use rbr_render::hud::results::ResultsMenu;
 use rbr_render::hud::Overlay;
-use rbr_render::live::Controls;
 use rbr_render::perf_log;
 use rbr_render::playback::ChaseLook;
 use rbr_render::renderer::{Gpu, Renderer};
-use rbr_render::shifter::Shifter;
-use rbr_render::soft_lock::SoftLock;
 use rbr_render::triple::Screens;
 use rbr_render::views::{CarView, Shown};
 use std::collections::HashSet;
@@ -155,7 +156,7 @@ pub struct App {
     /// The wheel's force feedback (live mode), which the live process's step records set as they come.
     wheel: Option<Arc<ffb::Wheel>>,
     /// The wheel's rev lights (live mode, `[ffb] rev_lights`), set each frame.
-    lights: Option<rbr_render::wheel_lights::Lights>,
+    lights: Option<rbr_input::wheel_lights::Lights>,
     /// Each action's device input in the last frame, for the gear and restart presses.
     pads: [f32; Action::ALL.len()],
     /// The advanced H-shifter (`h-shifter = advanced`), in live mode.
@@ -217,7 +218,7 @@ impl App {
         let replay = args.replay.is_some();
         let shifter = shifter(args, scene.live.is_some() && !replay);
         // Gamepads navigate the menu in live mode only. Opened before the wheel and the input thread: on macOS the
-        // thread that first starts SDL's joysticks hears of the devices plugged in (`rbr_render::sdl`).
+        // thread that first starts SDL's joysticks hears of the devices plugged in (`rbr_input::sdl`).
         let gamepads = scene.live.as_ref().filter(|_| !replay).and_then(|_| match Gamepads::open() {
             Ok(gamepads) => Some(gamepads),
             Err(e) => {
@@ -231,7 +232,7 @@ impl App {
         let rotation = ffb.rotation.filter(|_| scene.live.is_some() && !replay);
         let mut turns = ffb.wheel_rotation;
         if let Some(degrees) = rotation.map(|r| ffb.wheel_rotation.unwrap_or(r)) {
-            match rbr_render::wheel_rotation::set(degrees) {
+            match rbr_input::wheel_rotation::set(degrees) {
                 Ok(wheels) => {
                     wheels.iter().for_each(|w| eprintln!("viewer: {} turns {} degrees", w.name, w.degrees));
                     turns = turns.map(|t| wheels.first().map_or(t, |w| w.degrees));
@@ -245,7 +246,7 @@ impl App {
         }
         // The wheel's rev lights, in live mode when on.
         let lights = scene.live.as_ref().filter(|_| !replay && ffb.rev_lights).and_then(|_| {
-            match rbr_render::wheel_lights::Lights::open() {
+            match rbr_input::wheel_lights::Lights::open() {
                 Ok(lights) => {
                     eprintln!("viewer: rev lights on {}", lights.names.join(", "));
                     Some(lights)
@@ -452,11 +453,7 @@ impl ApplicationHandler for App {
                                 self.running.renderer.reset_history();
                             }
                             // Ours: calls the rescue helicopter, as the game flow does on a retire.
-                            KeyCode::KeyK => {
-                                if let Some(rescue) = &mut self.scene.rescue {
-                                    rescue.call();
-                                }
-                            }
+                            KeyCode::KeyK => self.scene.actors.call_rescue(),
                             _ => {}
                         }
                     }

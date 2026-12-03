@@ -169,9 +169,9 @@ fn texture(image: &gltf::Image<'_>, blob: &[u8]) -> StageTexture {
         return StageTexture { request: "rescue:grey".into(), image: Some(Image::Solid([128; 4])), glow: None };
     };
     let request = format!("rescue:{}", image.name().unwrap_or("texture"));
-    let decoded = blob.get(view.offset()..view.offset() + view.length()).and_then(rbr_btb::scene::decode_image);
+    let decoded = blob.get(view.offset()..view.offset() + view.length()).and_then(rbr_image::decode_image);
     let image = match decoded {
-        Some((width, height, rgba)) => Image::Dds(rbr_btb_writer::textures::encode(false, width, height, rgba)),
+        Some((width, height, rgba)) => Image::Dds(rbr_image::encode(false, width, height, rgba)),
         None => Image::Solid([128; 4]),
     };
     StageTexture { request, image: Some(image), glow: None }

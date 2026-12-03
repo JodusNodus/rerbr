@@ -1108,7 +1108,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // The light on the road: its lit colour's luminance over its albedo's (a white face's, as the splashes take it).
         let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
         let light = dot(graded(colour), luma) / max(dot(albedo, luma), 0.01);
-        colour = wet_plus(colour, v, light, pixel);
+        colour = wet_plus(colour, v, light, pixel, select(-1.0, sun_seen, own));
     }
     // The near ground (`stage::DrawState::ground`) gets fine detail where its textures are blurred.
     if (detail_draw()) {
@@ -2523,22 +2523,27 @@ fn rough_dielectric(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, roughness: f3
     }
     let occlusion = specular_occlusion(seen, nv, roughness);
     let sky = pow(sky_reflected(reflect(-view, n), roughness), vec3<f32>(2.2)) * occlusion;
-    // The sun's highlight.
+    let linear = pow(colour, vec3<f32>(2.2)) * (1.0 - reflectance) + sky * reflectance + ggx_sun(n, view, roughness, sun_seen);
+    return pow(linear, vec3<f32>(1.0 / 2.2));
+}
+
+// The sun's highlight (linear light) on a dielectric (F0 0.04) of `roughness` facing `n`, seen along `view` (toward
+// the eye): GGX, Smith's height-correlated visibility, Schlick's Fresnel, `sun_seen` of it past the shadows.
+fn ggx_sun(n: vec3<f32>, view: vec3<f32>, roughness: f32, sun_seen: f32) -> vec3<f32> {
     let to_sun = -frame.sun.xyz;
     let nl = dot(n, to_sun);
-    var sun = vec3<f32>(0.0);
-    if (nl > 0.0 && sun_seen > 0.0) {
-        let h = normalize(to_sun + view);
-        let nh = max(dot(n, h), 0.0);
-        let a2 = pow(roughness, 4.0);
-        let d = a2 / (SKY_PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
-        let a = roughness * roughness;
-        let vis = 0.5 / (nl * (nv * (1.0 - a) + a) + nv * (nl * (1.0 - a) + a));
-        let f = 0.04 + 0.96 * pow(1.0 - max(dot(view, h), 0.0), 5.0);
-        sun = frame.day_sun.rgb * SKY_PI * d * vis * f * nl * sun_seen;
+    if (nl <= 0.0 || sun_seen <= 0.0) {
+        return vec3<f32>(0.0);
     }
-    let linear = pow(colour, vec3<f32>(2.2)) * (1.0 - reflectance) + sky * reflectance + sun;
-    return pow(linear, vec3<f32>(1.0 / 2.2));
+    let nv = max(dot(n, view), 1e-3);
+    let h = normalize(to_sun + view);
+    let nh = max(dot(n, h), 0.0);
+    let a2 = pow(roughness, 4.0);
+    let d = a2 / (SKY_PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
+    let a = roughness * roughness;
+    let vis = 0.5 / (nl * (nv * (1.0 - a) + a) + nv * (nl * (1.0 - a) + a));
+    let f = 0.04 + 0.96 * pow(1.0 - max(dot(view, h), 0.0), 5.0);
+    return frame.day_sun.rgb * SKY_PI * d * vis * f * nl * sun_seen;
 }
 
 // The stage's specular highlight (slots 6 and 8, `notes/formats.md` "Shaders and vertex layouts"): `4 * sat(t2.rgb * S * strength)` with the specular

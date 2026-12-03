@@ -40,6 +40,7 @@ pub mod scripted;
 use crate::playback::Sample;
 use crate::renderer::{mesh_bounds, Renderer};
 use crate::stage::{Lod, Mesh, Stage, Vertex};
+use crate::stage_probe::StageProbe;
 use glam::{Mat4, Vec3};
 use load::Role;
 use load::{Loaded, Report};
@@ -49,6 +50,7 @@ use rbr_formats::trk::DriveLineRecord;
 use script::{Host, Lua, Value};
 use scripted::{Assist, Event, FlipTimer, HostCall};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// `isStart` of a `CSigTrigger` from `TrigLoop` (ours: the scripts do not read it).
 const IS_START: f64 = 1.0;
@@ -145,8 +147,8 @@ pub struct Characters {
     assist: Option<Assist>,
     /// The car-flip camera (mode 13) while the spectators run: its eye and look point, stage axes.
     flip_camera: Option<(Vec3, Vec3)>,
-    /// The stage's collision mesh, for the flip camera's probes ([`Characters::set_probe`]).
-    probe: Option<std::sync::Arc<crate::stage_probe::StageProbe>>,
+    /// The stage's collision mesh, for the flip camera's probes: without it the camera stands where its offset puts it.
+    probe: Option<Arc<StageProbe>>,
     /// The car's windscreen chart and its model-to-body matrix ([`Characters::set_windscreen`]), the 2D effect
     /// system's LCG and its windscreen point (`RandPair`, chart fractions).
     windscreen: Option<(crate::glass::Windscreen, Mat4)>,
@@ -156,10 +158,6 @@ pub struct Characters {
     car: Option<OnLine>,
     pub report: Report,
 }
-
-/// A particle of the rescue helicopter's dust ([`crate::rescue`]): the playback frame it is thrown on, its point and
-/// velocity (physics axes).
-pub type Thrown = (usize, Vec3, Vec3);
 
 /// Host calls of the run scripts: the bird strike's ([`HostCall`]); the stage characters' run scripts make none.
 #[derive(Default)]
@@ -183,11 +181,19 @@ impl Characters {
     /// Loads stage `name`'s characters and adds their meshes and textures to `stage`. Call [`Characters::locate`]
     /// once every other mesh is in the stage.
     pub fn load(data: &Data, name: &str, stage: &mut Stage) -> Result<Characters, String> {
-        Self::load_with(data, name, stage, load::Options::default())
+        let probe = StageProbe::load(data, name).map(Arc::new);
+        Self::load_with(data, name, stage, load::Options::default(), probe)
     }
 
-    /// [`Characters::load`] with load options.
-    pub fn load_with(data: &Data, name: &str, stage: &mut Stage, options: load::Options) -> Result<Characters, String> {
+    /// [`Characters::load`] with load options and the stage's collision mesh (`probe`: our crowd's ground and the flip
+    /// camera's probes).
+    pub fn load_with(
+        data: &Data,
+        name: &str,
+        stage: &mut Stage,
+        options: load::Options,
+        probe: Option<Arc<StageProbe>>,
+    ) -> Result<Characters, String> {
         // Ours: the 2D effect system's seed (its `+0x44` is not traced).
         let options_seed = options.seed;
         let retail = load::load(data, name, stage, options);
@@ -222,9 +228,8 @@ impl Characters {
             markers.iter().flat_map(|m| m.pace_notes()).filter(|k| crowd::crest(k.tag)).map(|k| k.distance).collect();
         let points: Vec<Vec3> =
             driveline.iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].y, r.vectors[0].z)).collect();
-        let probe = crate::stage_probe::StageProbe::load(data, name);
         let cover = crowd::Cover::of(&stage.meshes);
-        let ground = probe.as_ref().map(|probe| crowd::Ground {
+        let ground = probe.as_deref().map(|probe| crowd::Ground {
             points: &points,
             distances: &values,
             probe,
@@ -295,7 +300,7 @@ impl Characters {
             flip_timer: FlipTimer::default(),
             assist: None,
             flip_camera: None,
-            probe: None,
+            probe,
             windscreen: None,
             strike_lcg: random::Lcg::new(options_seed),
             strike_at: (0.5, 0.5),

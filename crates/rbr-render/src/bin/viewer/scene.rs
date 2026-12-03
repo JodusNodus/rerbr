@@ -3,13 +3,14 @@
 use crate::args::{Args, HudOptions};
 use crate::loading::Step;
 use rbr_formats::data::Data;
+use rbr_input::controls::Controls;
 use rbr_recording::detach::{DoorAngle, PartPose};
+use rbr_render::actors::{self, Actors};
 use rbr_render::atmosphere::Rain;
 use rbr_render::camera::Orbit;
 use rbr_render::camera_prefs;
 use rbr_render::car::{self, CarReport};
-use rbr_render::characters::incar::Crew;
-use rbr_render::characters::{self, Characters};
+use rbr_render::characters::{self, incar::Crew};
 use rbr_render::damage::{Cracks, MeshDamage};
 use rbr_render::dials::Dials;
 use rbr_render::fences;
@@ -18,13 +19,12 @@ use rbr_render::glass;
 use rbr_render::hud::model::{CustomKey, HudModel};
 use rbr_render::hud::pace;
 use rbr_render::hud::school;
-use rbr_render::live::{Controls, Live};
+use rbr_render::live::Live;
 use rbr_render::mirrors;
 use rbr_render::particles;
 use rbr_render::playback::{Drive, Playback};
 use rbr_render::relight;
 use rbr_render::renderer::{Enhance, Gpu, Renderer};
-use rbr_render::rescue::Helicopter;
 use rbr_render::school_demo::{self, Demo};
 use rbr_render::stage::{self, Mesh, Stage};
 use rbr_render::stage_probe::StageProbe;
@@ -49,13 +49,11 @@ pub struct Scene {
     /// The player's camera choices for the car.
     pub cameras: camera_prefs::Session,
     /// The car's force-feedback sensitivities, which the pause menu sets.
-    pub ffb: rbr_render::ffb::Session,
+    pub ffb: rbr_input::ffb::Session,
     /// The particles a drive throws.
     pub particles: Option<particles::Drawn>,
-    /// The stage's characters (`rbr_render::characters`).
-    pub characters: Option<Characters>,
-    /// The rescue helicopter (`rbr_render::rescue`), with a drive.
-    pub rescue: Option<Helicopter>,
+    /// The stage's characters and, with a drive, the rescue helicopter.
+    pub actors: Actors,
     /// The driver and co-driver in the car, with the playback.
     pub crew: Option<Crew>,
     /// The windscreen's water and wipers in the in-car views.
@@ -101,8 +99,7 @@ impl Scene {
             cameras: Default::default(),
             ffb: Default::default(),
             particles: None,
-            characters: None,
-            rescue: None,
+            actors: Actors::default(),
             crew: None,
             glass: None,
             precipitation: None,
@@ -223,8 +220,8 @@ fn load_scene<'scope, 'env>(
 ) -> Result<Scene, String> {
     let error = |e: car::Error| e.to_string();
     let car_key = args.pack_car.key.clone().or_else(|| args.car.as_deref().map(camera_prefs::car_key));
-    let started = args.live.as_deref().map_or([100; 3], rbr_render::ffb::started);
-    let ffb = rbr_render::ffb::Session::load(args.bindings_file.as_deref(), car_key.clone(), &args.ffb, started);
+    let started = args.live.as_deref().map_or([100; 3], rbr_input::ffb::started);
+    let ffb = rbr_input::ffb::Session::load(args.bindings_file.as_deref(), car_key.clone(), &args.ffb, started);
     let cameras = camera_prefs::Session::load(args.cameras.as_deref(), car_key);
     if (args.drive.is_some() || args.live.is_some()) && (args.stage.is_none() || args.car.is_none()) {
         return Err("--drive and --live need a stage and --car".to_owned());
@@ -258,6 +255,8 @@ fn load_scene<'scope, 'env>(
         }
         (stage_name, car_name) => {
             let name = stage_name.as_deref().unwrap_or(stage::DEFAULT_STAGE);
+            // The stage's collision probe, for the actors, the cameras and the roadside, loads meanwhile.
+            let probe = scope.spawn(move || StageProbe::load(data, name).map(std::sync::Arc::new));
             let maps = data.install().join("Maps");
             progress(Step::Stage);
             let mut stage = stage::load(&maps, name, args.selection).map_err(|e| e.to_string())?;
@@ -306,15 +305,18 @@ fn load_scene<'scope, 'env>(
             });
             rbr_btb::phases::mark("viewer: stage lamps, grass field build");
             progress(Step::Characters);
-            let mut characters = load_characters(data, name, &mut stage, args);
+            let probe = probe.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            // With a drive: the roadside the helicopter lands clear of, the engine's reflections follow and the body
+            // brushes.
+            let drive = car_name.is_some() && (args.drive.is_some() || args.live.is_some());
+            let roadside = drive.then(|| rbr_render::roadside::Roadside::load(data, name, probe.clone()));
+            let mut actors = load_actors(data, name, &mut stage, probe.clone(), args, roadside.as_ref());
             // Before the car: the playback keeps the car's mesh indices.
-            let fences = if args.fences { fences::load(data, &mut stage, args.retail_fences) } else { None };
+            let fences = if args.fences { fences::load(data, &mut stage) } else { None };
             let (mut playback, mut live, mut mounts, mut crew, mut car_bounds, mut ghost, mut dials) =
                 (None, None, None, None, None, None, None);
             let mut needles = None;
             let mut school_demo = None;
-            let mut roadside = None;
-            let mut rescue = None;
             let mut cabin_sun = None;
             let mut tints = glass::Tints::default();
             if let Some(car_name) = car_name {
@@ -349,9 +351,6 @@ fn load_scene<'scope, 'env>(
                                 .map(|(process, drive, detached, demo)| (Some(process), drive, detached, demo)),
                             (None, None) => unreachable!(),
                         });
-                        let probe = scope.spawn(|| StageProbe::load(data, name).map(std::sync::Arc::new));
-                        // Before the car, as the characters: adding sorts the stage.
-                        rescue = load_rescue(data, name, &mut stage, args);
                         progress(Step::Car);
                         let mut car =
                             car::load(data, car_name, car::placement_at(None), car::Set::Exterior, lit(&day_clock))
@@ -407,19 +406,7 @@ fn load_scene<'scope, 'env>(
                         live = process;
                         school_demo = demo;
                         let mut loaded = Playback::load(data, car_name, &stage, &model, &damage, drive)?;
-                        let probe = probe.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                        let loaded_roadside = rbr_render::roadside::Roadside::load(data, name, probe.clone());
-                        if let Some(rescue) = &mut rescue {
-                            rescue.set_ground(probe.clone(), loaded_roadside.posts().to_vec());
-                        }
-                        roadside = Some(loaded_roadside);
-                        if let Some(characters) = &mut characters {
-                            characters.set_probe(probe.clone());
-                        }
                         loaded.set_probe(probe);
-                        if !args.enhance.contact {
-                            loaded.load_shadow(data);
-                        }
                         loaded.chase_fov = args.chase_fov;
                         loaded.add_interior(&stage, &interior, &interior_damage)?;
                         if args.hide_wheel {
@@ -473,9 +460,6 @@ fn load_scene<'scope, 'env>(
                 }
                 _ => None,
             };
-            if let (Some(drawn), true) = (&mut particles, args.enhance.marks) {
-                drawn.particles.lay_tyre_marks();
-            }
             // The particles hold the collision ground they use; the stage keeps none.
             stage.collision = None;
             // A recording's lamps and tyre payloads, when given (`particles::sidecar`).
@@ -496,17 +480,12 @@ fn load_scene<'scope, 'env>(
                 }
                 _ => None,
             };
-            if let Some(characters) = &mut characters {
-                characters.locate(&stage);
-                if let (Some(glass), Some(playback)) = (&glass, &playback) {
-                    characters.set_windscreen(glass.windscreen().clone(), playback.model_to_car());
-                }
+            actors.locate(&stage);
+            if let (Some(characters), Some(glass), Some(playback)) = (&mut actors.characters, &glass, &playback) {
+                characters.set_windscreen(glass.windscreen().clone(), playback.model_to_car());
             }
             if let Some(crew) = &mut crew {
                 crew.locate(&stage);
-            }
-            if let Some(rescue) = &mut rescue {
-                rescue.locate(&stage);
             }
             let fences = fences
                 .zip(car_bounds)
@@ -524,8 +503,7 @@ fn load_scene<'scope, 'env>(
                 cameras,
                 ffb,
                 particles,
-                characters,
-                rescue,
+                actors,
                 crew,
                 glass,
                 precipitation,
@@ -772,43 +750,20 @@ pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, comma
     process.set_custom(driver, keys);
 }
 
-/// The stage's characters, with their meshes in `stage`; `None` (reported) when they do not load.
-fn load_characters(data: &Data, name: &str, stage: &mut Stage, args: &Args) -> Option<Characters> {
+/// The stage's characters and, with the drive's `roadside`, the rescue helicopter, with their meshes in `stage`.
+fn load_actors(
+    data: &Data,
+    name: &str,
+    stage: &mut Stage,
+    probe: Option<std::sync::Arc<StageProbe>>,
+    args: &Args,
+    roadside: Option<&rbr_render::roadside::Roadside>,
+) -> Actors {
     // Ours: a snow stage (its folder says so, or its off-road ground is snow) leaves our crowd's summer clothes out.
     let winter = args.stage_place.3 || stage.snow_ground;
     let options = characters::load::Options { birdstrike: args.birdstrike, seed: args.seed, winter };
-    match Characters::load_with(data, name, stage, options) {
-        Ok(characters) => {
-            let r = &characters.report;
-            eprintln!(
-                "characters: {} of {} items placed ({} other group variants, {} declined by Load, {} people left to our \
-                 crowd, {} scripted events), failed {:?}, unmodelled calls {:?}",
-                r.spawned, r.items, r.other_variant, r.declined, r.people, r.scripted, r.failed, r.unknown_calls
-            );
-            Some(characters)
-        }
-        Err(e) => {
-            eprintln!("characters: not loaded: {e}");
-            None
-        }
-    }
-}
-
-/// The rescue helicopter, with its meshes in `stage` (hidden until called); `None` (reported) when its model does not
-/// load.
-fn load_rescue(data: &Data, name: &str, stage: &mut Stage, args: &Args) -> Option<Helicopter> {
-    let started = std::time::Instant::now();
-    match Helicopter::load(data, name, stage, args.seed) {
-        Ok(mut rescue) => {
-            rescue.set_rescue_step(args.rescue_at);
-            eprintln!("rescue: helicopter loaded in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
-            Some(rescue)
-        }
-        Err(e) => {
-            eprintln!("rescue: not loaded: {e}");
-            None
-        }
-    }
+    let rescue = roadside.map(|roadside| actors::Rescue { posts: roadside.posts(), at: args.rescue_at });
+    Actors::load(data, name, stage, probe, options, rescue)
 }
 
 /// The car's driver and co-driver, with their meshes in `stage`; `None` (reported) when they do not load. The wheel

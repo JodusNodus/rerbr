@@ -474,8 +474,8 @@ fn image_texture(
     }
     let gltf::image::Source::View { view, .. } = image.source() else { return None };
     let bytes = blob?.get(view.offset()..view.offset() + view.length())?;
-    let (width, height, rgba) = rbr_btb::scene::decode_image(bytes)?;
-    let dds = rbr_btb_writer::textures::encode(cut, width, height, rgba);
+    let (width, height, rgba) = rbr_image::decode_image(bytes)?;
+    let dds = rbr_image::encode(cut, width, height, rgba);
     let texture = assets.ours(&format!("crowd:{label}#{}", image.index()), crate::stage::Image::Dds(dds));
     images.insert(image.index(), texture);
     Some(texture)

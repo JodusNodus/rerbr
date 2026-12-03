@@ -12,10 +12,10 @@ use rbr_recording::tyre::Tyre;
 use super::camera_page::Moved;
 use super::layout::{Layout, SCALES};
 use super::model::{CarStatus, HudView, Lamp, Message, Note};
-use super::pause::Nav;
 use super::telemetry::TracePoint;
 use super::{pace, Hud, Part, Parts, Readout};
 use crate::live::RaceHud;
+use rbr_input::nav::Nav;
 
 const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 220);
 const TEXT: Color32 = Color32::from_gray(235);

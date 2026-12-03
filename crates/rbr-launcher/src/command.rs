@@ -12,9 +12,9 @@ use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::RaceOptions;
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
+use rbr_input::shifter::CarBox;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, Detail, Enhance, Reflections};
-use rbr_render::shifter::CarBox;
 use rbr_render::triple::{Curved, Rig};
 use rbr_school::Lesson;
 use rbr_sound::mixer::Volumes;
@@ -808,7 +808,7 @@ impl Form {
         };
         let title = ["--title".to_owned(), format!("{map} · {}", car.name)];
         // The car's lock, the wheel's rotation when it is per car.
-        let lock = self.setup.steering_lock().map(rbr_render::wheel_rotation::car_degrees);
+        let lock = self.setup.steering_lock().map(rbr_input::wheel_rotation::car_degrees);
         let car_lock = lock.into_iter().flat_map(|d| ["--car-lock".to_owned(), d.to_string()]);
         // Every live start records a replay next to the player's files (watched again with `viewer --replay`).
         let replay = replay_args(&self.here(), &stage.name);
@@ -979,10 +979,10 @@ mod tests {
     use rbr_formats::data::Data;
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
     use rbr_gameplay::weather::Season;
+    use rbr_input::shifter::Engagement;
     use rbr_render::hud::layout::Layout;
     use rbr_render::hud::pace::{CardMode, PaceCard};
     use rbr_render::hud::Parts;
-    use rbr_render::shifter::Engagement;
     use std::path::PathBuf;
 
     /// A non-empty environment variable.
@@ -1298,7 +1298,7 @@ mod tests {
             args.join(" "),
             "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --no-codriver \
              --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
-             --cameras /l/launcher-settings.ini --enhance anisotropy,cabin,contact,decals,lighting,marks,water --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
+             --cameras /l/launcher-settings.ini --enhance anisotropy,cabin,decals,lighting,water --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \
              --damage safe --auto-gears off --gear-guard on --neutral-lock off --clutch-help on --setup /l/setup-current.lsp"
         );
@@ -1321,7 +1321,7 @@ mod tests {
         .args()
         .join(" ");
         assert!(args.contains("--boot --weather 1 --wear worn"), "{args}");
-        assert!(args.contains("--enhance anisotropy,contact,decals,marks,water --live "), "{args}");
+        assert!(args.contains("--enhance anisotropy,decals,water --live "), "{args}");
         assert!(
             args.ends_with(
                 "--season-row 167 --damage realistic --auto-gears on --gear-guard off --neutral-lock on --clutch-help off"
@@ -1574,7 +1574,7 @@ mod tests {
         assert_eq!(value(&standalone, "--weather").as_deref(), Some("2"));
         assert_eq!(value(&standalone, "--wear").as_deref(), Some("normal"));
         let lock = viewer.iter().position(|a| a == "--car-lock").map(|at| viewer[at + 1].clone());
-        assert_eq!(lock, form.setup.steering_lock().map(|l| rbr_render::wheel_rotation::car_degrees(l).to_string()));
+        assert_eq!(lock, form.setup.steering_lock().map(|l| rbr_input::wheel_rotation::car_degrees(l).to_string()));
         std::fs::remove_dir_all(&here).unwrap();
     }
 
@@ -1635,11 +1635,8 @@ mod tests {
 
     #[test]
     fn the_enhance_list_names_what_the_viewer_takes() {
-        assert_eq!(enhance_list(&Quality::Low.graphics()), "anisotropy,cabin,contact,decals,lighting,marks,water");
-        assert_eq!(
-            enhance_list(&DEFAULT_GRAPHICS),
-            "anisotropy,cabin,contact,decals,grass,lighting,marks,water,wet,windscreen"
-        );
+        assert_eq!(enhance_list(&Quality::Low.graphics()), "anisotropy,cabin,decals,lighting,water");
+        assert_eq!(enhance_list(&DEFAULT_GRAPHICS), "anisotropy,cabin,decals,grass,lighting,water,wet,windscreen");
         // Ultra is every addition.
         assert_eq!(Enhance::parse(&enhance_list(&Quality::Ultra.graphics())), Enhance::parse("all,grass"));
         for preset in Quality::ALL {
@@ -1648,7 +1645,7 @@ mod tests {
         assert_eq!(Quality::of(Graphics { grass: Grass::Off, ..DEFAULT_GRAPHICS }), None);
         // The motion blur is off until asked for, and no preset's business.
         let blurred = Graphics { motion_blur: true, ..Quality::Low.graphics() };
-        assert_eq!(enhance_list(&blurred), "anisotropy,blur,cabin,contact,decals,lighting,marks,water");
+        assert_eq!(enhance_list(&blurred), "anisotropy,blur,cabin,decals,lighting,water");
         assert_eq!(Quality::of(blurred), Some(Quality::Low));
         assert!(Quality::High.over(blurred).motion_blur);
     }

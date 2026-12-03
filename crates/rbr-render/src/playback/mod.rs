@@ -207,10 +207,8 @@ pub struct Playback {
     pub chase_fov: f32,
     /// The in-car view's head, moved by [`Playback::follow_cameras`].
     head: Head,
-    /// The stage's collision mesh for the cameras' probes and the car's shadow ([`Playback::set_probe`]).
+    /// The stage's collision mesh for the cameras' probes ([`Playback::set_probe`]).
     probe: Option<std::sync::Arc<StageProbe>>,
-    /// The car's shadow decal's texture ([`crate::car_shadow::TEXTURE`]), when it reads.
-    shadow: Option<rbr_formats::tga::Image>,
     /// The cockpit's mirrors' glass ([`Playback::set_mirrors`]).
     mirrors: Vec<crate::mirrors::Glass>,
     /// The car drawn at the physics' newest step ([`Playback::lead_to`]): the frame it moves on, the step and the pose.
@@ -270,21 +268,11 @@ impl Playback {
             chase_fov: CHASE_FOV_DEGREES.to_radians(),
             head: Head::new(true),
             probe: None,
-            shadow: None,
             mirrors: Vec::new(),
             lead: None,
         };
         playback.cracks = Cracks::new(playback.windows());
         Ok(playback)
-    }
-
-    /// Reads the car's shadow decal's texture ([`crate::car_shadow::TEXTURE`]); the viewer asks for it only when the
-    /// decal is drawn (not under `Enhance::contact`, [`Renderer::set_car_shadow`]).
-    pub fn load_shadow(&mut self, data: &Data) {
-        self.shadow = data
-            .resolve(crate::car_shadow::TEXTURE)
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| rbr_formats::tga::parse(&bytes).ok());
     }
 
     /// The interior set's mirrors (`crate::mirrors::find`, marked in its meshes), drawn in the cockpit view.
@@ -839,9 +827,6 @@ impl Playback {
         renderer.set_car_body(body);
         let mirrors: Vec<_> = self.mirrors.iter().filter(|_| self.interior).map(|glass| glass.placed(body)).collect();
         renderer.set_mirrors(&mirrors);
-        if let (Some(texture), Some(probe)) = (&self.shadow, &self.probe) {
-            renderer.set_car_shadow(texture, probe, physics_pose(&car));
-        }
     }
     /// Moves every car mesh to `car`'s pose in `renderer` (the school demo's replay sample): every part rigidly
     /// at the demo body, the wheels at their rest pose (the replay holds no wheel samples, and the renderer never
@@ -904,9 +889,6 @@ impl Playback {
         renderer.set_car_body(body);
         let mirrors: Vec<_> = self.mirrors.iter().filter(|_| interior).map(|glass| glass.placed(body)).collect();
         renderer.set_mirrors(&mirrors);
-        if let (Some(texture), Some(probe)) = (&self.shadow, &self.probe) {
-            renderer.set_car_shadow(texture, probe, physics_pose(car));
-        }
     }
 }
 

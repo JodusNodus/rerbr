@@ -11,8 +11,8 @@ use super::hud_page::{self, HudPage};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
 use rbr_gameplay::flow::FlowMode;
 use rbr_gameplay::pause_menu::{self, Item, MenuState};
+use rbr_input::nav::Nav;
 use rbr_recording::menu::Menu as Record;
-use winit::keyboard::KeyCode;
 
 const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 235);
 const TEXT: Color32 = Color32::from_gray(235);
@@ -23,35 +23,6 @@ const SELECTED: Color32 = Color32::from_rgb(200, 60, 40);
 const PAUSE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 140);
 const WIDTH: f32 = 360.0;
 const ROW: f32 = 40.0;
-
-/// A move in the menu: the arrows or the gamepad's d-pad, the select (Enter, the gamepad's South) and the back
-/// (Escape, the pause binding, the gamepad's East).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Nav {
-    Up,
-    Down,
-    /// The Camera page's.
-    Left,
-    Right,
-    Select,
-    Back,
-}
-
-impl Nav {
-    /// A key's move in the open menu: the arrows (and W, S, A, D), Enter or Space, and Backspace (Escape and the
-    /// pause binding go through the pause action).
-    pub fn of_key(key: KeyCode) -> Option<Nav> {
-        match key {
-            KeyCode::ArrowUp | KeyCode::KeyW => Some(Nav::Up),
-            KeyCode::ArrowDown | KeyCode::KeyS => Some(Nav::Down),
-            KeyCode::ArrowLeft | KeyCode::KeyA => Some(Nav::Left),
-            KeyCode::ArrowRight | KeyCode::KeyD => Some(Nav::Right),
-            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => Some(Nav::Select),
-            KeyCode::Backspace => Some(Nav::Back),
-            _ => None,
-        }
-    }
-}
 
 /// A row of the menu's first page: the game's item, or ours, the Camera and Force feedback pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

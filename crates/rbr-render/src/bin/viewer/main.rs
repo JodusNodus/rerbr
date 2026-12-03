@@ -29,12 +29,10 @@
 //! With `--screenshot` and `--frames` it logs the frames drawn only.
 //!
 //! `--enhance LIST` turns on renderer additions beyond the game's look (`renderer::Enhance`): a comma-separated list of
-//! `anisotropy`, `cabin` (the cockpit lit by the sky it sees and the sun through the glass), `contact` (the soft
-//! contact shadow in place of the game's car shadow decal), `decals` (painted skid marks blended), `lighting` (our sky,
-//! haze, volumetric clouds, sun shadows, ambient occlusion and reflection probes), `marks` (our tyre marks),
-//! `particles`, `water` (flowing water) and `wet` (puddles), or `all`; the removed `ao`, `hdr`, `lens`, `msaa`, `taa`
-//! and `wind` are
-//! accepted and ignored.
+//! `anisotropy`, `cabin` (the cockpit lit by the sky it sees and the sun through the glass), `decals` (painted skid
+//! marks blended), `lighting` (our sky, haze, volumetric clouds, sun shadows, ambient occlusion and reflection probes),
+//! `water` (flowing water) and `wet` (puddles), or `all`; the removed `contact` and `marks` (the soft car
+//! shadow and our tyre marks, always drawn) are accepted and ignored.
 //! Night is a time of day: `--clock HH:MM` after dusk (the stage lit by the moon and the car's lamps).
 //! `--anti-aliasing taa|off` is the frame's anti-aliasing: one sample a pixel jittered and gathered over the frames (the
 //! default; `RBR_TAA_DEBUG=motion` or `mask` shows its motion or glass mask), or one sample a pixel, the cut-outs
@@ -86,10 +84,10 @@
 //! and gamepad, with the physics stepped by the command (`rbr-standalone --live`, see `rbr_render::live`). Default keys:
 //! Up throttle, Down brake, Left and Right steer, Space handbrake, A gear up, Z gear down, R starts over from the
 //! first step; no clutch key, no direct gear (an H-shifter's reverse, neutral and gears 1 to 6) and no gamepad inputs. `--bindings <ini>` (before `--live`) reads other keys and gamepad
-//! inputs from the file's `[controls]` section (`rbr_render::bindings`; the launcher passes its
-//! `launcher-settings.ini`), and the wheel's force feedback from its `[ffb]` section (`rbr_render::ffb`; on unless
+//! inputs from the file's `[controls]` section (`rbr_input::bindings`; the launcher passes its
+//! `launcher-settings.ini`), and the wheel's force feedback from its `[ffb]` section (`rbr_input::ffb`; on unless
 //! `enabled = 0`, through the first SDL haptic device with a constant force). With `h-shifter = advanced` in that
-//! section the direct gears need the clutch or matched revs (`rbr_render::shifter`): `--car-gearbox
+//! section the direct gears need the clutch or matched revs (`rbr_input::shifter`): `--car-gearbox
 //! synchro|dog|sequential` is the car's gearbox (synchro without it), a sequential one leaving it off and the direct
 //! gears unused, so the gear up and down actions shift (the launcher's per-car choice), and `--grind-sound WAV` the
 //! grind it plays (RBRControls' `Shifter_Error.wav`; silent without).
@@ -297,7 +295,7 @@ fn run() -> Result<(), String> {
         }
         (None, Some(path)) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
-            screenshot::screenshot(&mut scene, &args, &data, path).map_err(|e| e.to_string())
+            screenshot::screenshot(&mut scene, &args, path).map_err(|e| e.to_string())
         }
         (None, None) => window::run_window(args, data, fmod_bank, default_fmod),
     };
