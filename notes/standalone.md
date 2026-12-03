@@ -52,7 +52,7 @@ reads (`setup.rs`, `catalog.rs`, `install.rs`, `car_pace.rs`), the stage texture
 `Scripts.rbz`'s bulk read in `characters/load.rs` (whole archive plus community overlay) and `LM_Driver.ini` in
 `characters/incar.rs` (index scan).
 
-Install-first through `Data`'s bytes API: `Cars/Cars.ini` (`Data::read`). Still `resolve`-only: `Textures/fence.dat` (`fences`). The particle files (`PS_*.ini`,
+Install-first through `Data`'s bytes API: `Cars/Cars.ini` (`Data::read`). No longer read (2026-12-03): `Textures/fence.dat`, `Textures/car_dpshad2.tga` and the menu bank's pace sprites (their retail A/B paths removed). The particle files (`PS_*.ini`,
 `particles.dat`, `particletextures.ini`, `splashalpha.tga`, `Tracks.ini`'s particle entry) are no longer read at all.
 Still direct, deliberately: a stage's own files from its `Maps` folder (stage content, not fallback), the RBRHUD gauge
 variant (player choice under the RSF root first, `dials`/`rbrhud`), and the NGP DLL (`RBR_NGP_DLL`/game root).
@@ -75,9 +75,7 @@ Rendering (viewer screenshot, 56 lines): the 1.02 patch's car shaders `VertexSha
 `.ini`, `_shaders.ini`, `SGS/textures/*.dds` and `.sga` clips for the animals and birds only (the rescue
 helicopter is ours since 2026-12-03, built in: no `rescuechopper.*` read; the people too, the crowd and the flip
 helpers built in: no spectator, media or marshal model, `anim_flip_car_*` or set-piece clip read, 108 fewer unique lines
-on track-34_E, none added); `Textures/fence.dat` (fences,
-`fences/mod.rs:97`; bypass reads the archive, else the procedural stand-ins, confirmed by the `2/2 textures`
-log line either way).
+on track-34_E, none added). The fences draw ours, made in code.
 
 HUD/strings: `Root/strings.rbz` → `Strings/bstrings.eng` (`strings.rs:46`, launcher list only);
 `Generic/PC_Generic_1280.bnk` + `PC_1280_01.dds` (HUD sprite bank, `stage_picture.rs:137`).
@@ -169,26 +167,22 @@ The A list (tolerated, skipped with a log line, no error):
   (`SGS/mo_spectator_*.sgs`) do not, each script logs `flip spectators skipped: ...` and contributes nothing
   (`interactive handles 0`). The viewer's characters and crew log `characters: not loaded: Scripts.rbz: not found`
   and `crew: not loaded: ...` and draw without them; our crowd and flip helpers (built in) draw either way.
-- `Textures/fence.dat`:
-  fences draw procedural stand-ins for the missing cloth textures (own red-white tape and wooden post,
-  `fences/mod.rs:stand_in`, per-texture `fences: no texture ...; stand-in`, still `2/2 textures`), so a fence
-  line is never physical but invisible. The particles are built in (`particles/builtin.rs`), so no file is missing for them.
+- `Textures/fence.dat`: not read (2026-12-03); the fences always draw our textures made in code
+  (`fences/mod.rs:stand_in`). The particles are built in (`particles/builtin.rs`), so no file is missing for them.
 - `Cars/GhostCarSettings.ini`: no longer read (2026-12-02); `ghost::Look::default` holds its three values (ambient
   0.5 0.5 0.7, fade 100, opacity 0.7), so a full install draws the same ghost.
 - The HUD sprite bank (`Generic/PC_Generic_1280.bnk`, `rbr-render/src/stage_picture.rs:Pictures::sprite`): `None` with
-  one `stage pictures: ... not found` line (was per-sprite, now once); the HUD logs
-  `hud: no pace sprites in the menu bank: drawing our own icons` and draws our vector icons
-  (`hud::stock::pace_vector`; text calls still words). The stage picture stays `None` disc-less: the loading screen shows the title and bar without one
+  one `stage pictures: ... not found` line (was per-sprite, now once). The HUD reads no sprite from it: the pace notes
+  are our vector icons (`hud::stock::pace_vector`; text calls still words). The stage picture stays `None` disc-less: the loading screen shows the title and bar without one
   and the launcher falls back to the driveline outline, so nothing visible is wrong and no placeholder was added.
 - `Strings/bstrings.eng` (`rbr-formats/src/strings.rs:english`): always the embedded table; nothing to miss.
 - `Root/audio.dat` (`rbr-sound/src/data.rs:CarBank::load`): the retail voices are silent (`sound: no Root/audio.dat:
   retail voices silent, FMOD and embedded sounds still play`); the bank keeps our embedded sounds (splashes,
   wet road, grass, brush, branches, thuds, scrape, tarmac skid, glass) with default gains/distances and an empty
   engine, the co-driver empty; the FMOD bank plays the engine. `SchoolBank` is untouched (disc-less has no school).
-- The car shadow texture (`Textures/car_dpshad2.tga`, `Playback::load_shadow`) and the cloud faces
-  (`Maps/Clouds_textures.rbz`): read only by the retail look (the decal without `Enhance::contact`, the faces without
-  `Enhance::lighting`, whose volumetric clouds hide them), the development reference; our look reads neither
-  (2026-12-03, traced, shots pixel-identical). RBRHUD dials are the car pack's content, not retail.
+- The car shadow texture (`Textures/car_dpshad2.tga`): not read (its decal removed 2026-12-03; our contact shadow
+  always). The cloud faces (`Maps/Clouds_textures.rbz`): read only by the retail look (without `Enhance::lighting`,
+  whose volumetric clouds hide them); our look does not read them (2026-12-03, traced, shots pixel-identical). RBRHUD dials are the car pack's content, not retail.
 
 The B list (embedded-only complete since 3b unless noted; one Rust test per file, gated on
 `RBR_DATA`, checks the embedded bytes against the retail file with the code's own parser):

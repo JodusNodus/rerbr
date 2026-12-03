@@ -1,35 +1,22 @@
-//! The skid marks' draw pass: the [`Quad`]s of [`crate::skidmarks`] as alpha-blended triangles on the ground,
-//! textured from the built-in `skidmarks.dds` look. The pass tests against the stage's depth without writing
-//! it, and biases the depth towards the camera so the marks sit on the surface they were laid on (ours: the original's
-//! bias is not traced). It is drawn inside the stage pass (`renderer::Renderer::draw_scene`).
-//!
-//! The car's shadow decal ([`crate::car_shadow`]) draws the same way, with its texture clamped instead of tiled
-//! ([`SkidPass::decal`]), and so do our tyre marks ([`crate::tyre_marks`], [`SkidPass::tyres`]), shaded in
-//! `tyre_marks.wgsl` with no texture.
+//! Our tyre marks' draw pass: the [`Quad`]s of [`crate::tyre_marks`] as blended triangles on the ground, shaded in
+//! `tyre_marks.wgsl` with no texture. The pass tests against the stage's depth without writing it, and biases the
+//! depth towards the camera so the marks sit on the surface they were laid on. It is drawn inside the stage pass
+//! (`renderer::Renderer::draw_scene`).
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
-use rbr_formats::dds::Dds;
 
-use crate::gpu_util::{self, FILTERING};
-use crate::renderer::{LampUniform, DEPTH_FORMAT, MAX_LAMPS, TEXTURE};
-use crate::skidmarks::Quad;
+use crate::gpu_util;
+use crate::renderer::{LampUniform, DEPTH_FORMAT, MAX_LAMPS};
 use crate::tyre_marks;
 use crate::uploads::Uploads;
 
-/// The texture's cells, by the texture index of the skid record: `skidmarks.dds` is 256 by 64 texels, eight 32-texel
-/// strips side by side, each a trail running down the texture (the retail records use indices 0 to 7). An index past
-/// the grid wraps.
-pub(crate) const SHADER: &str = concat!(include_str!("skidmarks.wgsl"), include_str!("lamps.wgsl"));
 /// The shader of [`SkidPass::tyres`].
 pub(crate) const TYRE_SHADER: &str =
     concat!(include_str!("skidmarks.wgsl"), include_str!("tyre_marks.wgsl"), include_str!("lamps.wgsl"));
-const COLUMNS: u32 = 8;
-const ROWS: u32 = 1;
 
-/// One triangle corner: its stage position, the texture coordinates along and across the trail, the texture cell
-/// (`x`, `y`, width, height in texture coordinates) and the colour with its alpha. A tyre mark's corner
-/// ([`tyre_vertices`]) carries its look in the cell and the colour instead.
+/// One triangle corner: its stage position, the coordinates across and along the mark, and its look in `cell` and
+/// `rgba` ([`tyre_vertices`]).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct Vertex {
@@ -51,12 +38,11 @@ struct ViewUniform {
     eye: [f32; 4],
 }
 
-/// The draw state: the pipeline, the view-projection uniform, the texture, and the vertex buffer for the marks.
+/// The draw state: the pipeline, the view-projection uniform and the vertex buffer for the marks.
 pub struct SkidPass {
     pipeline: wgpu::RenderPipeline,
     view: wgpu::Buffer,
     frame: wgpu::BindGroup,
-    texture: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     /// The vertex buffer's capacity, in vertices.
     capacity: u32,
@@ -64,20 +50,9 @@ pub struct SkidPass {
 }
 
 impl SkidPass {
-    /// The pass for `skidmarks.dds`, for colour targets of `format`.
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, texture: &Dds) -> SkidPass {
-        SkidPass::with_fragment(device, queue, format, texture, (SHADER, "fs_skid"), wgpu::BlendState::ALPHA_BLENDING)
-    }
-
-    /// The pass for the car's shadow decal (`car_dpshad2.tga`), its texture clamped at the edges.
-    pub fn decal(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, texture: &Dds) -> SkidPass {
-        SkidPass::with_fragment(device, queue, format, texture, (SHADER, "fs_decal"), wgpu::BlendState::ALPHA_BLENDING)
-    }
-
     /// The pass for our tyre marks ([`crate::tyre_marks`]): each fragment darkens the stage under it by its alpha and
     /// adds its colour (`fs_tyre`), so the marks keep the ground's own colour and light.
-    pub fn tyres(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> SkidPass {
-        let white = Dds { width: 1, height: 1, format: rbr_formats::dds::Format::Rgba8, mip_count: 1, data: &[255; 4] };
+    pub fn tyres(device: &wgpu::Device, format: wgpu::TextureFormat) -> SkidPass {
         let blend = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
@@ -90,18 +65,7 @@ impl SkidPass {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        SkidPass::with_fragment(device, queue, format, &white, (TYRE_SHADER, "fs_tyre"), blend)
-    }
-
-    fn with_fragment(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
-        texture: &Dds,
-        (source, fragment): (&str, &str),
-        blend: wgpu::BlendState,
-    ) -> SkidPass {
-        let shader = gpu_util::shader(device, "skid marks", source);
+        let shader = gpu_util::shader(device, "skid marks", TYRE_SHADER);
         let view = gpu_util::uniform_buffer(device, "skid marks view", size_of::<ViewUniform>());
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("skid marks frame"),
@@ -116,10 +80,9 @@ impl SkidPass {
                 count: None,
             }],
         });
-        let texture_layout = gpu_util::layout(device, "skid marks texture", &[TEXTURE, FILTERING]);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("skid marks"),
-            bind_group_layouts: &[Some(&frame_layout), Some(&texture_layout)],
+            bind_group_layouts: &[Some(&frame_layout)],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -142,7 +105,7 @@ impl SkidPass {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some(fragment),
+                entry_point: Some("fs_tyre"),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
@@ -156,43 +119,14 @@ impl SkidPass {
             cache: None,
         });
         let frame = gpu_util::bind_group(device, "skid marks frame", &frame_layout, &[view.as_entire_binding()]);
-        let sampler = gpu_util::linear_clamp(device, "skid marks");
-        let image = crate::renderer::dds_texture(device, queue, texture).create_view(&Default::default());
-        let texture = gpu_util::bind_group(
-            device,
-            "skid marks texture",
-            &texture_layout,
-            &[wgpu::BindingResource::TextureView(&image), wgpu::BindingResource::Sampler(&sampler)],
-        );
         let capacity = 1024;
         let vertices = vertex_buffer(device, capacity);
-        SkidPass { pipeline, view, frame, texture, vertices, capacity, count: 0 }
-    }
-
-    /// Replaces the marks drawn: each quad is two triangles, in stage coordinates (the physics z-up axes swapped).
-    pub(crate) fn set_quads(&mut self, device: &wgpu::Device, uploads: &mut Uploads, quads: &[Quad]) {
-        let vertices: Vec<Vertex> = quads.iter().flat_map(quad_vertices).collect();
-        self.set_vertices(device, uploads, &vertices);
+        SkidPass { pipeline, view, frame, vertices, capacity, count: 0 }
     }
 
     /// Replaces the tyre marks drawn ([`SkidPass::tyres`]).
     pub(crate) fn set_tyre_quads(&mut self, device: &wgpu::Device, uploads: &mut Uploads, quads: &[tyre_marks::Quad]) {
         let vertices: Vec<Vertex> = quads.iter().flat_map(tyre_vertices).collect();
-        self.set_vertices(device, uploads, &vertices);
-    }
-
-    /// Replaces the shadow triangles drawn ([`SkidPass::decal`]): three corners each, in stage coordinates.
-    pub(crate) fn set_corners(
-        &mut self,
-        device: &wgpu::Device,
-        uploads: &mut Uploads,
-        corners: &[crate::car_shadow::Corner],
-    ) {
-        let cell = [0.0, 0.0, 1.0, 1.0];
-        let vertices: Vec<Vertex> = corners
-            .iter()
-            .map(|c| Vertex { pos: c.position, uv: c.uv, cell, rgba: [1.0, 1.0, 1.0, c.alpha] })
-            .collect();
         self.set_vertices(device, uploads, &vertices);
     }
 
@@ -227,7 +161,6 @@ impl SkidPass {
         queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.frame, &[]);
-        pass.set_bind_group(1, &self.texture, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.draw(0..self.count, 0..1);
     }
@@ -256,28 +189,9 @@ fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {
     }
 }
 
-/// The texture cell of a record's texture index: `(x, y, width, height)` in texture coordinates.
-fn cell(texture: u32) -> [f32; 4] {
-    let index = texture % (COLUMNS * ROWS);
-    let (column, row) = (index % COLUMNS, index / COLUMNS);
-    let (width, height) = (1.0 / COLUMNS as f32, 1.0 / ROWS as f32);
-    [column as f32 * width, row as f32 * height, width, height]
-}
-
 /// The stage position of a physics point: y and z swapped, as [`crate::coords::physics_pose_to_stage`] does.
 fn stage(p: [f32; 3]) -> [f32; 3] {
     [p[0], p[2], p[1]]
-}
-
-/// The two triangles of one quad. `u` runs from edge `a` (0) to edge `b` (1), `v` along the trail.
-fn quad_vertices(q: &Quad) -> [Vertex; 6] {
-    let cell = cell(q.texture);
-    let corner = |p: [f32; 3], u: f32, v: f32, rgba: [f32; 4]| Vertex { pos: stage(p), uv: [u, v], cell, rgba };
-    let a0 = corner(q.a0, 0.0, q.v0, q.rgba0);
-    let b0 = corner(q.b0, 1.0, q.v0, q.rgba0);
-    let a1 = corner(q.a1, 0.0, q.v1, q.rgba1);
-    let b1 = corner(q.b1, 1.0, q.v1, q.rgba1);
-    [a0, b0, a1, b0, b1, a1]
 }
 
 /// The two triangles of one tyre mark quad: `uv` across the quad in half tread widths ([`tyre_marks::Kind::spread`]
@@ -299,41 +213,9 @@ fn tyre_vertices(q: &tyre_marks::Quad) -> [Vertex; 6] {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cells_tile_the_texture_and_wrap() {
-        assert_eq!(cell(0), [0.0, 0.0, 0.125, 1.0]);
-        assert_eq!(cell(5), [0.625, 0.0, 0.125, 1.0]);
-        assert_eq!(cell(COLUMNS * ROWS), cell(0));
-    }
-
-    #[test]
-    fn a_quad_is_two_triangles_in_stage_axes() {
-        let q = Quad {
-            a0: [1.0, 2.0, 3.0],
-            b0: [1.0, 4.0, 3.0],
-            a1: [5.0, 2.0, 3.0],
-            b1: [5.0, 4.0, 3.0],
-            rgba0: [1.0; 4],
-            rgba1: [0.5; 4],
-            v0: 0.0,
-            v1: 1.0,
-            texture: 1,
-        };
-        let v = quad_vertices(&q);
-        assert_eq!(v.len(), 6);
-        assert_eq!(v[0].pos, [1.0, 3.0, 2.0], "y and z swapped");
-        assert_eq!(v[4].uv, [1.0, 1.0]);
-        assert_eq!(v[2].rgba, [0.5; 4]);
-    }
-}
-
-#[cfg(test)]
 crate::shader_check::wgsl_layout!(
     the_skidmarks_view_keeps_the_shaders_layout,
-    SHADER,
+    TYRE_SHADER,
     "View",
     ViewUniform { view_projection, light, lamps, eye }
 );

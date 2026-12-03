@@ -51,7 +51,8 @@ fn fs_reflect(v: VertexOut) -> Traced {
     return Traced(reflect_ray(reflector(v), v.clip.xy), v.clip.z);
 }
 
-// What reflects at a point, its cone by `kind`: the film on a loose road (0), on tarmac (1), a puddle (2) or water (3).
+// What reflects at a point, its cone by `kind`: the film on a loose road (0), on tarmac (1, plus its roughness,
+// `Puddled::rough`), a puddle (2) or water (3).
 struct Reflector {
     world: vec3<f32>,
     normal: vec3<f32>,
@@ -83,7 +84,7 @@ fn reflector(v: VertexOut) -> Reflector {
         let film = puddled(v);
         r.normal = film.normal;
         r.weight = film.reflectance;
-        r.kind = select(select(0.0, KIND_TARMAC, v.wet.x > TARMAC_SHARE.x), KIND_PUDDLE, film.puddle >= 0.5);
+        r.kind = select(select(0.0, KIND_PUDDLE, film.puddle >= 0.5), KIND_TARMAC + film.rough, v.wet.x > TARMAC_SHARE.x);
     }
     return r;
 }
@@ -140,9 +141,14 @@ fn painted(v: VertexOut) -> Reflector {
     return r;
 }
 
-// The cone (gloss, roughness, stretch) of a surface of `kind`.
+// The cone (gloss, roughness, stretch) of a surface of `kind`; tarmac's is the GGX lobe of its roughness (alpha its
+// square), read `TARMAC_GLOSS` of it wide.
+const TARMAC_GLOSS: f32 = 0.5;
+
 fn cone_of(kind: f32) -> vec3<f32> {
-    let film = select(vec3<f32>(GLOSS.x, ROUGHNESS.x, STRETCH.x), TARMAC_CONE, kind == KIND_TARMAC);
+    let alpha = (kind - KIND_TARMAC) * (kind - KIND_TARMAC);
+    let tarmac = vec3<f32>(TARMAC_GLOSS * alpha, alpha / SSR_ALPHA, 1.0);
+    let film = select(vec3<f32>(GLOSS.x, ROUGHNESS.x, STRETCH.x), tarmac, kind >= KIND_TARMAC);
     let wet = select(select(vec3<f32>(GLOSS.y, ROUGHNESS.y, STRETCH.y), film, kind < KIND_PUDDLE), PUDDLE_CONE, kind == KIND_PUDDLE);
     return select(wet, PAINT_CONE, kind == KIND_PAINT);
 }
