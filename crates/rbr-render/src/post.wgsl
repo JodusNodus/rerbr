@@ -541,8 +541,18 @@ struct Fog {
 // through `uv` marches the slice coordinates straight). Sky pixels (reversed depth 0) take none: the stage keeps
 // their whole analytic mist (`sky_misted`). The march stops at the range either way.
 fn volume_march(uv: vec2<f32>) -> Fog {
-    let size = textureDimensions(composite_depth);
-    let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - 1), 0);
+    let size = vec2<i32>(textureDimensions(composite_depth));
+    let pixel = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
+    var depth = textureLoad(composite_depth, pixel, 0);
+    // A sky pixel next to the stage takes the nearest depth about it: the resolved colour holds thin far twigs over
+    // the sky that this frame's (jittered) depth missed, and unfogged they showed as black specks along the tree
+    // line. The sky there is near the haze's colour already, so fogging it too changes little.
+    if (depth <= 0.0) {
+        for (var k = 0; k < 9; k++) {
+            let at = clamp(pixel + vec2<i32>(k % 3 - 1, k / 3 - 1), vec2<i32>(0), size - 1);
+            depth = max(depth, textureLoad(composite_depth, at, 0));
+        }
+    }
     // The sky carries its own haze, so over it the march adds only the lamps' light in the air before it; without it
     // the lit fog ended at the skyline in a hard edge.
     let sky = depth <= 0.0;
