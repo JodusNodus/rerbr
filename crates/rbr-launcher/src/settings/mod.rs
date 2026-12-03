@@ -4,10 +4,11 @@ use std::str::FromStr;
 
 use rbr_formats::ini;
 use rbr_gameplay::race_options::DamageLevel;
-use rbr_render::bindings::Bindings;
+use rbr_input::bindings::Bindings;
+use rbr_input::ffb;
+use rbr_input::shifter::{CarBox, Engagement};
 use rbr_render::camera_prefs::CameraPrefs;
 use rbr_render::coords;
-use rbr_render::ffb;
 use rbr_render::glass::model::Switch;
 use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
@@ -16,7 +17,6 @@ use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
 use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale};
-use rbr_render::shifter::{CarBox, Engagement};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
@@ -225,10 +225,10 @@ pub struct Settings {
     pub physics: Option<PhysicsProfile>,
     pub bindings: Bindings,
     pub ffb: ffb::Options,
-    /// Each car's own force-feedback sensitivity (`[ffb_cars]`, `rbr_render::ffb::CarSensitivity`): the viewer owns
+    /// Each car's own force-feedback sensitivity (`[ffb_cars]`, `rbr_input::ffb::CarSensitivity`): the viewer owns
     /// it while driving, the launcher carries it over and the Controls page edits it.
     pub ffb_cars: ffb::CarSensitivity,
-    /// Each car's steering load per surface (`[ffb_load]`, `rbr_render::ffb::Loads`): the viewer tracks it, the
+    /// Each car's steering load per surface (`[ffb_load]`, `rbr_input::ffb::Loads`): the viewer tracks it, the
     /// launcher carries it over and shows it.
     pub ffb_load: ffb::Loads,
     /// The viewer's camera choices (`[camera]`, `rbr_render::camera_prefs`): the viewer writes them, the launcher

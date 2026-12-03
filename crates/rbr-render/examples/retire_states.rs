@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
+use rbr_input::controls::{Controls, ACCEPT_MESSAGE, CALL_FOR_HELP, SELECT_GEAR};
 use rbr_recording::camera::MODE_START_ORBIT;
 use rbr_recording::flow::MessageBox;
 use rbr_recording::splits::Splits;
@@ -25,7 +26,7 @@ use rbr_render::camera::FreeFly;
 use rbr_render::coords::FOV_DEGREES;
 use rbr_render::hud::model::HudView;
 use rbr_render::hud::{stock, Overlay, Readout};
-use rbr_render::live::{Controls, Live, ACCEPT_MESSAGE, CALL_FOR_HELP, SELECT_GEAR};
+use rbr_render::live::Live;
 use rbr_render::renderer::{self, Renderer};
 use rbr_render::stage::{self, Selection};
 

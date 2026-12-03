@@ -1,0 +1,34 @@
+[package]
+name = "rbr-input"
+version = "0.1.0"
+edition = "2021"
+description = "Live input: key and device bindings, joysticks, the control payload, force feedback, H-shifter, wheel rotation and rev lights, menu gamepads"
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "input_check"
+path = "src/bin/input_check/main.rs"
+
+[lib]
+name = "rbr_input"
+path = "src/lib.rs"
+
+[features]
+# The packages' build (scripts/package.sh) and CI's Ubuntu runner, which has no SDL3 package: SDL3 built from its
+# source (needs cmake) and linked in, so nothing needs SDL3 installed. Only its joystick and haptic parts are used, so
+# it is built without video (no X11 or Wayland).
+sdl-static = ["sdl3-sys/build-from-source-static", "sdl3-sys/no-sdl-video", "sdl3-sys/sdl-unix-console-build"]
+
+[dependencies]
+rbr-formats = { path = "../rbr-formats" }
+rbr-gameplay = { path = "../rbr-gameplay" }
+rbr-recording = { path = "../rbr-recording" }
+sdl3-sys = "0.7"
+winit = "0.30"
+
+[target.'cfg(windows)'.dependencies]
+# `ffb::dinput_probe`: DirectInput's interfaces and its message window (`WNDCLASSW` needs Gdi), the version wgpu-hal uses.
+windows = { version = "0.62", features = ["Win32_Devices_HumanInterfaceDevice", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

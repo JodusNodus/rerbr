@@ -1,19 +1,20 @@
 //! The live drive's input (`rbr_render::live::Sender`): a thread polls the devices at the bindings' input rate (1000
 //! Hz by default), as NGP's input thread does (every 1.1 ms in RSF), and sends the input when it changes, and at least
 //! every [`KEEPALIVE`], so the stepping process steps with the newest input whatever the frame rate. The poll is the
-//! game's (`rbr_render::devices::Input`: the keyboard and the bound joysticks through `Tic`). The frame loop posts the
+//! game's (`rbr_input::devices::Input`: the keyboard and the bound joysticks through `Tic`). The frame loop posts the
 //! held keys and its controls ([`Feed::post`]): their flags go once, their gear and the shifter's choice stand, and the
 //! thread puts the poll's axes, pedals, flags and gear actions over them. It reads back each action's device input
 //! and the last polled controls ([`Feed::polled`]) for its presses and the H-shifter. With a soft lock
-//! (`rbr_render::soft_lock`) the poll scales the steering axis and the thread tells the wheel how far past full lock it
+//! (`rbr_input::soft_lock`) the poll scales the steering axis and the thread tells the wheel how far past full lock it
 //! is, at the poll's rate.
 
 use crate::latency::Script;
-use rbr_render::bindings::{Bindings, ACTIONS};
-use rbr_render::devices::{keyboard_state, Input};
-use rbr_render::ffb::Wheel;
-use rbr_render::live::{Controls, Sender};
-use rbr_render::soft_lock::SoftLock;
+use rbr_input::bindings::{Bindings, ACTIONS};
+use rbr_input::controls::Controls;
+use rbr_input::devices::{keyboard_state, Input};
+use rbr_input::ffb::Wheel;
+use rbr_input::soft_lock::SoftLock;
+use rbr_render::live::Sender;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

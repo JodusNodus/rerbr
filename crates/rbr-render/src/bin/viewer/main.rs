@@ -84,10 +84,10 @@
 //! and gamepad, with the physics stepped by the command (`rbr-standalone --live`, see `rbr_render::live`). Default keys:
 //! Up throttle, Down brake, Left and Right steer, Space handbrake, A gear up, Z gear down, R starts over from the
 //! first step; no clutch key, no direct gear (an H-shifter's reverse, neutral and gears 1 to 6) and no gamepad inputs. `--bindings <ini>` (before `--live`) reads other keys and gamepad
-//! inputs from the file's `[controls]` section (`rbr_render::bindings`; the launcher passes its
-//! `launcher-settings.ini`), and the wheel's force feedback from its `[ffb]` section (`rbr_render::ffb`; on unless
+//! inputs from the file's `[controls]` section (`rbr_input::bindings`; the launcher passes its
+//! `launcher-settings.ini`), and the wheel's force feedback from its `[ffb]` section (`rbr_input::ffb`; on unless
 //! `enabled = 0`, through the first SDL haptic device with a constant force). With `h-shifter = advanced` in that
-//! section the direct gears need the clutch or matched revs (`rbr_render::shifter`): `--car-gearbox
+//! section the direct gears need the clutch or matched revs (`rbr_input::shifter`): `--car-gearbox
 //! synchro|dog|sequential` is the car's gearbox (synchro without it), a sequential one leaving it off and the direct
 //! gears unused, so the gear up and down actions shift (the launcher's per-car choice), and `--grind-sound WAV` the
 //! grind it plays (RBRControls' `Shifter_Error.wav`; silent without).

@@ -34,5 +34,5 @@ original (`play.sh`, `record.sh`, `slots.sh`, `matrix.py`, `apitrace.sh`) need t
 | `session.py` | RSS1 session files of an RSF session (`scripts/rsf-session.sh`): reader and summary; the format is its docstring ([verification.md](../notes/verification.md#rsf-sessions)) |
 | `replay-approx.c` | the CPU's rsqrtss/rcpss tables (`crates/rbr-physics/data/rsqrt.bin`, `rcp.bin`) |
 | `apitrace.sh` | D3D9 capture of a playback run |
-| `ffb_trace.sh`, `.c`, `.py` | the wheel's force feedback at its evdev device locally (LD_PRELOAD, no root): RSF, Proton's dinput replaying NGP's calls (`probes/ffb_replay.c`) and ours (`rbr-render` example `ffb_play`); summary, level comparison, per-step pairing and timing |
+| `ffb_trace.sh`, `.c`, `.py` | the wheel's force feedback at its evdev device locally (LD_PRELOAD, no root): RSF, Proton's dinput replaying NGP's calls (`probes/ffb_replay.c`) and ours (`rbr-input` example `ffb_play`); summary, level comparison, per-step pairing and timing |
 | `probes/` | DirectInput test programs and peek configs |

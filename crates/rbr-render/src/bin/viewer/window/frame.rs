@@ -5,18 +5,19 @@ use super::input::{movement, select_gear};
 use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, take_live, update_dials};
 use crate::shown::{self, Feedback};
 use crate::triple;
+use rbr_input::bindings::{self, Action};
+use rbr_input::controls;
+use rbr_input::nav::Nav;
+use rbr_input::shifter;
 use rbr_recording::pose::CarPose;
-use rbr_render::bindings::{self, Action};
 use rbr_render::hud::hud_page;
-use rbr_render::hud::pause::{self, Nav};
+use rbr_render::hud::pause;
 use rbr_render::hud::results::{self as result_actions};
 use rbr_render::hud::school;
 use rbr_render::hud::{self as hud_overlay};
-use rbr_render::live::{self};
 use rbr_render::perf_log;
 use rbr_render::present::Acquired;
 use rbr_render::renderer::FrameView;
-use rbr_render::shifter;
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
 
@@ -61,7 +62,7 @@ impl App {
         self.running.renderer.reset_history();
         if demo.ride() {
             // The brief's confirm ends the ride with its award.
-            self.controls.flags |= live::ACCEPT_MESSAGE;
+            self.controls.flags |= controls::ACCEPT_MESSAGE;
         }
     }
 
@@ -89,7 +90,7 @@ impl App {
         play.finished = true;
         self.running.renderer.reset_history();
         if ride {
-            self.controls.flags |= live::ACCEPT_MESSAGE;
+            self.controls.flags |= controls::ACCEPT_MESSAGE;
         }
         true
     }

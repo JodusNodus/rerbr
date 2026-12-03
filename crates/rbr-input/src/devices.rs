@@ -13,7 +13,7 @@ use rbr_gameplay::steering;
 use rbr_recording::input::{CELL_AXIS, CELL_BUTTON, CELL_STICK};
 
 use crate::bindings::{dik, Action, Bindings, Device, ACTIONS};
-use crate::live::Controls;
+use crate::controls::Controls;
 use crate::soft_lock::SoftLock;
 use rbr_formats::saves::action_map::Object as Target;
 

@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
+use rbr_input::controls::{Controls, SELECT_GEAR};
 use rbr_recording::camera::MODE_START_ORBIT;
 use rbr_recording::splits::{Mark, Split, Splits, Standing, Verdict};
 use rbr_recording::{pose, Frames};
@@ -23,7 +24,7 @@ use rbr_render::camera::FreeFly;
 use rbr_render::coords::FOV_DEGREES;
 use rbr_render::hud::model::{CarStatus, HudView, Lamp};
 use rbr_render::hud::{hud_page, stock, Overlay, Parts, Readout};
-use rbr_render::live::{Controls, Live, RaceHud, SELECT_GEAR};
+use rbr_render::live::{Live, RaceHud};
 use rbr_render::renderer::{self, Renderer};
 use rbr_render::stage::{self, Selection};
 

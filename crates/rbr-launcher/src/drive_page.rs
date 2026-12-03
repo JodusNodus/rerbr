@@ -3,8 +3,8 @@
 use egui::{Align, Color32, ComboBox, CornerRadius, Frame, Key, Layout, Margin, RichText, Sense, Stroke, Ui};
 use rbr_gameplay::race_options::{DamageLevel, Skill};
 use rbr_gameplay::weather::{self, Preset, Weather};
+use rbr_input::shifter::{CarBox, Engagement};
 use rbr_render::glass::model::Switch;
-use rbr_render::shifter::{CarBox, Engagement};
 
 use crate::browser::{self, STAR};
 use crate::car_browser::{self, Target};

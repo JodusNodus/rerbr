@@ -12,9 +12,9 @@ use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::RaceOptions;
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
+use rbr_input::shifter::CarBox;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, Detail, Enhance, Reflections};
-use rbr_render::shifter::CarBox;
 use rbr_render::triple::{Curved, Rig};
 use rbr_school::Lesson;
 use rbr_sound::mixer::Volumes;
@@ -808,7 +808,7 @@ impl Form {
         };
         let title = ["--title".to_owned(), format!("{map} · {}", car.name)];
         // The car's lock, the wheel's rotation when it is per car.
-        let lock = self.setup.steering_lock().map(rbr_render::wheel_rotation::car_degrees);
+        let lock = self.setup.steering_lock().map(rbr_input::wheel_rotation::car_degrees);
         let car_lock = lock.into_iter().flat_map(|d| ["--car-lock".to_owned(), d.to_string()]);
         // Every live start records a replay next to the player's files (watched again with `viewer --replay`).
         let replay = replay_args(&self.here(), &stage.name);
@@ -979,10 +979,10 @@ mod tests {
     use rbr_formats::data::Data;
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
     use rbr_gameplay::weather::Season;
+    use rbr_input::shifter::Engagement;
     use rbr_render::hud::layout::Layout;
     use rbr_render::hud::pace::{CardMode, PaceCard};
     use rbr_render::hud::Parts;
-    use rbr_render::shifter::Engagement;
     use std::path::PathBuf;
 
     /// A non-empty environment variable.
@@ -1574,7 +1574,7 @@ mod tests {
         assert_eq!(value(&standalone, "--weather").as_deref(), Some("2"));
         assert_eq!(value(&standalone, "--wear").as_deref(), Some("normal"));
         let lock = viewer.iter().position(|a| a == "--car-lock").map(|at| viewer[at + 1].clone());
-        assert_eq!(lock, form.setup.steering_lock().map(|l| rbr_render::wheel_rotation::car_degrees(l).to_string()));
+        assert_eq!(lock, form.setup.steering_lock().map(|l| rbr_input::wheel_rotation::car_degrees(l).to_string()));
         std::fs::remove_dir_all(&here).unwrap();
     }
 

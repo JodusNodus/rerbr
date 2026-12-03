@@ -3,7 +3,7 @@
 //!
 //! The chain: the game's devices (those it polls) from DEV1 and FMT1, ranges from PRP1 (`GetProperty(DIPROP_RANGE)`),
 //! else DirectInput's default; the attempt's `.acm` (FIL1) imported into our bindings
-//! (`rbr_render::bindings::Bindings::import`, the devices by the vendor and product ids of their DEV1 product GUID)
+//! (`rbr_input::bindings::Bindings::import`, the devices by the vendor and product ids of their DEV1 product GUID)
 //! and bound from them ([`Bindings::slots`]), as a live drive binds; each poll group (a POL1 of each game device, in
 //! order) through [`Poll::tic`] and NGP's gears; then [`Filter`] and [`CarControl::ngp`] per CTL1.
 //!
@@ -25,7 +25,7 @@ use rbr_formats::saves::action_map::ActionMap;
 use rbr_gameplay::control::{ngp_direct_gears, CarControl};
 use rbr_gameplay::filter::{Cell, Filter, Filtered, Grid, Raw, CHANNELS};
 use rbr_gameplay::poll::{keyboard, Device, Object, Poll, DEFAULT_RANGE, KEYBOARD};
-use rbr_render::bindings::{self, Bindings};
+use rbr_input::bindings::{self, Bindings};
 
 /// QPC ticks (10 MHz under Wine) between a step's end and the next car control call that keep it in the burst.
 pub const BURST_GAP: u64 = 300;
