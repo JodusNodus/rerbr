@@ -153,14 +153,14 @@ const TWINS: [&[&str]; 23] = [
     &["NIU_WATER", "NIU_PUDDLE"],
 ];
 
-/// In every style every call plays its own clip: none is left to 1.02's word (`Voice::substituted`), and no two
-/// calls share a clip but the twins.
+/// In every style every call plays its own clip: none is skipped (`Voice::skipped`), and no two calls share a clip
+/// but the twins.
 #[test]
 fn builtin_pack_calls_play_their_own_clips_in_every_style() {
     let dir = pack_dir();
     for style in rbr_formats::pacenote::codriver::styles(&dir) {
         let (voice, calls) = rbr_sound::custom_codriver::Voice::load(&dir, VOICE, &style, "Rbr.ini").unwrap();
-        assert!(voice.substituted.is_empty(), "{style}: 1.02's word plays for {:?}", voice.substituted);
+        assert!(voice.skipped.is_empty(), "{style}: no take for {:?}", voice.skipped);
         let mut by_clip: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
         for call in calls.notes.values().chain(calls.named.values()) {
             assert!(!call.sounds.is_empty(), "{style}: {} has no take", call.name);

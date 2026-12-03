@@ -32,8 +32,8 @@
 //! `--no-fmod` plays slot 5's retail sound instead, the 1.02 reference for A/B renders; `--car-pack`
 //! with `--car-model`, `--car-bank` and `--car-key` drives a pack car the launcher resolved.
 //! `--codriver-mod`
-//! calls the notes with a co-driver mod (`rbr_sound::custom_codriver`), its Pacenote plugin folder: the voice (default
-//! `PaceNote.ini`'s), the style and range set when the notes name none (default `Rbr.ini`), and the stage's note file
+//! calls the notes with a co-driver pack (`rbr_sound::custom_codriver`; without it the built-in pack), its Pacenote
+//! plugin folder: the voice (default `PaceNote.ini`'s), the style and range set when the notes name none (default `Rbr.ini`), and the stage's note file
 //! (default the stage's `.dls` keys), at the profile's default callout distance. `RBR_DATA` and `RBR_PATCH` are
 //! passed on.
 
@@ -192,7 +192,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         args.car = Some(rbr_formats::car_pack::SLOT.to_string());
     }
     args.pack_car.check(args.rsf_car.is_some())?;
-    args.codriver_mod = choice.named();
+    args.codriver_mod = choice.resolve();
     Ok(args)
 }
 
@@ -862,7 +862,8 @@ mod tests {
         assert_eq!((args.solo, args.car, args.rsf_car), (None, None, None));
         assert_eq!(args.pack_car, rbr_formats::car_pack::Flags::default());
         assert_eq!(args.volumes, rbr_sound::mixer::Volumes::default());
-        assert!(args.codriver_mod.is_none());
+        let builtin = rbr_sound::custom_codriver::builtin_plugin();
+        assert_eq!(args.codriver_mod.map(|c| c.plugin), builtin, "the built-in pack");
         assert_eq!(
             args.standalone.file_name().unwrap(),
             format!("rbr-standalone{}", std::env::consts::EXE_SUFFIX).as_str()

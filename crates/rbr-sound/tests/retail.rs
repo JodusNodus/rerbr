@@ -1,6 +1,6 @@
 //! The retail sound data every model plays (`RBR_DATA`, and `RBR_PATCH` for the 1.02 `audio.ini`): each car's bank
-//! loads, with the tyre, rumble, wetness, gravel-hit, off-road, impact, suspension, exhaust, fire and countdown samples and the co-driver's English words, numbers and damage
-//! calls decoded; the scripted events' samples; the service park's banks.
+//! loads, with the tyre, rumble, wetness, gravel-hit, off-road, impact, suspension, exhaust, fire and countdown samples and the co-driver's numbers and damage calls (the built-in
+//! voice's) decoded; the scripted events' samples; the service park's banks.
 
 use rbr_formats::data::Data;
 use rbr_sound::data::CarBank;
@@ -21,11 +21,6 @@ fn every_car_bank_loads_with_the_codriver() {
             [&bank.grus, &bank.squeaks, &bank.bottomings, &bank.exhaust_pops, &bank.pops, &bank.bangs].map(Vec::len);
         assert_eq!(counts, [20, 18, 8, 11, 11, 6], "car {car}: effect banks");
         assert!([&bank.rumble, &bank.wetness, &bank.fire].iter().all(|w| !w.samples.is_empty()));
-        let words = &bank.codriver.words;
-        // Every word id but PLUS and MINUS (no takes in the archive) has at least one take.
-        let silent: Vec<u32> = words.iter().filter(|(_, takes)| takes.is_empty()).map(|(&id, _)| id).collect();
-        assert_eq!(silent.len(), 2, "car {car}: silent words {silent:x?}");
-        assert!(words.len() >= 54);
         // The built-in co-driver's countdown (one to three), install or not.
         assert_eq!(bank.codriver.numbers.len(), 3);
         assert!(bank.codriver.damage[1..].iter().all(|w| w.rate > 0 && !w.samples.is_empty()));

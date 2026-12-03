@@ -9,14 +9,13 @@ use rbr_formats::pacenote::{codriver, notes as pacenotes};
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::voice::{Command, Speech};
 
-/// The calls of a drive from 0 to `end` m at 25 m/s, a 7 ms step at a time, as sample names (1.02 words as `#id`).
+/// The calls of a drive from 0 to `end` m at 25 m/s, a 7 ms step at a time, as sample names.
 fn drive(custom: &mut CustomCoDriver, end: f32) -> Vec<String> {
     let (mut x, mut said) = (0.0, Vec::new());
     while x < end {
         for command in custom.step(x, 25.0, || 0) {
             said.push(match command {
                 Command::Speech(Speech::Sample(k)) => custom.sample_name(k).unwrap_or("?").to_owned(),
-                Command::Speech(Speech::Word(w)) => format!("#{w:x}"),
                 other => panic!("{other:?}"),
             });
         }

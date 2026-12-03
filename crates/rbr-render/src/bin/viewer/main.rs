@@ -101,8 +101,8 @@
 //! co-driver, effects and tyre groups (`rbr_sound::mixer::Volumes`), `--rain none|light|heavy` sets the rain (the season row's
 //! weather; the launcher passes it) and `--no-codriver` turns the pace notes off. `--codriver-mod DIR` (a Pacenote
 //! plugin folder, with `--codriver-voice`, `--codriver-style`, `--codriver-ranges` and `--pacenotes FILE`) calls them
-//! with that co-driver instead (`rbr_sound::custom_codriver`), and the HUD shows its fired calls instead of the
-//! stage's notes. `--no-hud` hides the HUD, and
+//! with that co-driver, else the built-in pack does (`rbr_sound::custom_codriver`), and the HUD shows its fired calls
+//! instead of the stage's notes. `--no-hud` hides the HUD, and
 //! `--mph` shows the speed in mph instead of km/h, and `--fps` shows the rendered frames per second
 //! in the top-right corner. `--pace-stack N` (0 to 8, default 0; the game's PN_STACK slider stops at 4) shows the next N pace
 //! notes in a column at the right edge (the game's 3D pace notes, AID_MARKER, are not drawn). `--hud-hide LIST` hides HUD parts by name (`rbr_render::hud::Part`), `--hud-show LIST` shows the telemetry ones, off otherwise (`tyres`, `trace`). `--hud-layout PART:X,Y;...` moves parts from their places and `--hud-scale PERCENT` sizes them (`rbr_render::hud::layout`); the pause menu's HUD page sets all four while driving and writes them to the bindings file's `[launcher]` keys. `--at-drive <recording>` (with `--live`, `--screenshot` and `--at`) feeds the
