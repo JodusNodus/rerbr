@@ -158,7 +158,8 @@ impl Helicopter {
             self.reset();
         }
         for (end, sample) in frames.skip(self.frames).take((shown + 1).saturating_sub(self.frames)) {
-            if self.rescue_step == Some(sample.step) {
+            // On the first frame at or past it: a live drive's frames skip steps.
+            if self.run.is_none() && self.rescue_step.is_some_and(|step| sample.step >= step) {
                 self.called = true;
             }
             if std::mem::take(&mut self.called) {

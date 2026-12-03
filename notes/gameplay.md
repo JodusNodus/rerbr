@@ -105,7 +105,7 @@ byte again).
 ## Scripted events
 
 Gameplay effects in `stage.rs`/`game.rs` (HELPCALL path, `CSigCarProblem`, stuck test) and
-`rbr_render::characters::scripted` (flip spectators, helicopter, bird hit, marshals); randomness in the race clock
+`rbr_render::characters::scripted` (flip spectators, bird hit, marshals) and `rbr_render::rescue` (our helicopter); randomness in the race clock
 path (`--seed` is the viewer's). Evidence drives: `drive-rcv-help-corolla-34`, `-stuck-206-64`,
 `-retire-impreza00-45` (checks in `rbr-gameplay/tests/race_clock_peek.rs`,
 `rbr-render/tests/scripted_data.rs`).
