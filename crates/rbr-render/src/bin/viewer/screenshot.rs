@@ -2,8 +2,7 @@
 
 use crate::args::Args;
 use crate::draw::{
-    apply_scripted, car_lens, demo_hint, dial_values, draw_demo, draw_particles, readout, scripted_camera, show_crew,
-    start_camera, step_scripted,
+    car_lens, choose_camera, demo_hint, draw_world, readout, scripted_camera, start_camera, update_dials,
 };
 use crate::scene::Scene;
 use crate::triple;
@@ -122,22 +121,12 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
                 renderer.set_eye_velocity((here - there) / (now - then) as f32);
             }
         }
-        step_scripted(scene, 0.0, scene.live.as_ref().and_then(|l| l.hud.race));
-        // The game's start orbit replaces the view until the go, and the helicam while the helicopter runs.
-        let camera_record = scene.live.as_ref().and_then(|live| live.hud.camera);
-        let (heli, flip, _) = scripted_camera(scene);
-        let shown = match page {
-            Some(_) => Shown::Player(view),
-            None => Shown::of(view, camera_record, heli, flip),
-        };
-        let (view, look) = (shown.car_view(), ChaseLook::default());
+        let (shown, _) = choose_camera(scene, &mut renderer, view, None, page.is_some(), 0.0, args.look_back);
+        let look = ChaseLook::default();
         let camera = match (args.flyby, &scene.playback) {
             (Some(offset), Some(playback)) => Some(playback.flyby(offset)),
             _ => camera,
         };
-        if let Some(playback) = &mut scene.playback {
-            playback.follow_cameras(shown.swing(), args.look_back);
-        }
         // One screen's size: the image's, or a third of it holding a triple rig's three views side by side.
         let spanned = matches!(args.screens, Some(Screens::Triple(_)));
         let screen = triple::screen(size, spanned);
@@ -152,49 +141,16 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
         let (views, centre) = triple::views(&lens, args.screens.as_ref(), screen, args.screen_aspect);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let (view_projection, sky_view_projection) = views[centre];
-        apply_scripted(scene, &mut renderer, &view_projections);
-        // The particles first: the glass takes their tyre spray.
-        draw_particles(scene, &mut renderer, view_projection);
-        // The school demo draws the player's car at the replay's pose; else the drive draws as usual.
-        let demo_drawn = match &demo {
-            Some((ride, car)) => draw_demo(scene, &mut renderer, *ride, car),
-            None => false,
-        };
-        if !demo_drawn {
-            if let (Some(playback), Some(glass)) = (&mut scene.playback, &mut scene.glass) {
-                glass.draw(
-                    &mut renderer,
-                    playback,
-                    view.interior(),
-                    scene.particles.as_ref().map(|p| &p.particles.spray),
-                );
-            }
-            if let (Some(playback), Some(crew)) = (&mut scene.playback, &mut scene.crew) {
-                show_crew(crew, playback, view, None, &mut renderer);
-            }
-            if let Some(playback) = &mut scene.playback {
-                playback.interior = view.interior();
-                renderer.set_outside_view(!view.interior());
-                playback.reverse = scene.live.as_ref().is_some_and(|live| live.hud.gear == 0);
-                if let Some(lamps) = scene.live.as_ref().and_then(|live| live.lamps) {
-                    playback.set_lamps(lamps);
-                }
-                if let Some(needles) = &scene.needles {
-                    needles.turn(playback, &dial_values(playback, scene.live.as_ref()));
-                }
-                playback.apply(&mut renderer);
+        // The live drive's lamps on the car; the school demo draws the player's car at the replay's pose instead.
+        if let (Some(playback), None) = (&mut scene.playback, &demo) {
+            playback.reverse = scene.live.as_ref().is_some_and(|live| live.hud.gear == 0);
+            if let Some(lamps) = scene.live.as_ref().and_then(|live| live.lamps) {
+                playback.set_lamps(lamps);
             }
         }
-        if let (Some(ghost), Some(playback)) = (&mut scene.ghost, &scene.playback) {
-            let hud = rbr_render::ghost::hud_time(scene.live.as_ref());
-            ghost.apply(&mut renderer, playback, hud, view_projection);
-        }
-        if let (Some(drawn), Some(playback)) = (&mut scene.fences, &scene.playback) {
-            drawn.draw(&mut renderer, playback, &view_projections);
-        }
-        if let (Some(dials), Some(playback)) = (&mut scene.dials, &scene.playback) {
-            dials.update(&dial_values(playback, scene.live.as_ref()), None, &mut renderer);
-        }
+        let demo_car = demo.as_ref().map(|(ride, car)| (car, *ride));
+        draw_world(scene, &mut renderer, &view_projections, centre, shown, demo_car, false);
+        update_dials(scene, &mut renderer, None);
         // The school demo shows no HUD of the player's car, only its hint.
         let readout = scene
             .playback

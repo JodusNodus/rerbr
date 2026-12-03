@@ -249,8 +249,10 @@ a 60 Hz render frame behind that for the picture; the input and the force are RS
 Video: `viewer --replay DRIVE.rrp --video FILE` (`bin/viewer/video.rs`; `--video-fps`, default 60 at 1920x1080;
 ffmpeg `libx264 medium crf 18`, `aac 192k`). A `.webp` path writes an animated WebP (`libwebp_anim`, no sound), and
 `--video-span FROM,TO` encodes only those game seconds (no sound; the second before warms TAA and the probes up).
-The sound renders offline (`Player::offline`); window and video share `draw::draw_car` and `draw::draw_particles`.
-Start-orbit frames vary between repeated exports. Kormoran I + Fiesta
+The sound renders offline (`Player::offline`); the window, the video and the screenshot share `draw::take_live`,
+`draw::choose_camera` and `draw::draw_world`. Start-orbit frames vary between repeated exports, and so does any span
+with TAA or the particles on (PSNR about 49 dB, 2026-12-03); with `--anti-aliasing off --no-particles` and no grass a
+span is byte-identical between exports. Kormoran I + Fiesta
 Rally3 Evo, 1280x720: 63.9 fps render, replay 16920 of 16920 frames equal, video and audio durations match.
 
 ## Triple screens (ours, 2026-11-08)

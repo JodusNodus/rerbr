@@ -18,7 +18,7 @@ use rbr_render::views::Shown;
 use std::path::PathBuf;
 
 use crate::args::Args;
-use crate::draw::dial_values;
+use crate::draw::update_dials;
 use crate::scene::{self, Scene};
 use crate::screenshot::view_projections;
 
@@ -247,9 +247,7 @@ fn warm_up(
     if let Some(playback) = &scene.playback {
         playback.apply(renderer);
     }
-    if let (Some(dials), Some(playback)) = (&mut scene.dials, &scene.playback) {
-        dials.update(&dial_values(playback, scene.live.as_ref()), None, renderer);
-    }
+    update_dials(scene, renderer, None);
     let aspect = size.0 as f32 / size.1 as f32;
     let (view_projection, sky_view_projection) = view_projections(scene, shown, ChaseLook::default(), args.fov, aspect);
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {

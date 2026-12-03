@@ -89,6 +89,38 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// `stage` with nothing on it: no car, drive or camera of its own, the options' HUD and echoes.
+    fn bare(stage: Stage, args: &Args) -> Scene {
+        Scene {
+            stage,
+            orbit: None,
+            chase: false,
+            playback: None,
+            live: None,
+            mounts: None,
+            cameras: Default::default(),
+            ffb: Default::default(),
+            particles: None,
+            characters: None,
+            rescue: None,
+            crew: None,
+            glass: None,
+            precipitation: None,
+            fences: None,
+            dials: None,
+            needles: None,
+            hud: args.hud,
+            ghost: None,
+            school_demo: None,
+            cabin_sun: None,
+            cabin_mask: None,
+            grass: None,
+            roadside: None,
+            echoes: args.roadside,
+            stage_lamps: Default::default(),
+        }
+    }
+
     /// The renderer for the scene: its stage, the car, the weather's rain or snow and the live drive's scenery poses.
     /// `progress` takes the share of the stage's meshes made ([`Renderer::with_progress`]).
     pub fn renderer(
@@ -222,34 +254,7 @@ fn load_scene<'scope, 'env>(
             let orbit = Orbit::framing(lo, hi, args.fov);
             let (stage, report) = car.into_stage(args.selection);
             report_car(&report);
-            Ok(Scene {
-                stage,
-                orbit: Some(orbit),
-                chase: false,
-                playback: None,
-                live: None,
-                mounts: None,
-                cameras: camera_prefs::Session::default(),
-                ffb: Default::default(),
-                particles: None,
-                characters: None,
-                rescue: None,
-                crew: None,
-                glass: None,
-                precipitation: None,
-                fences: None,
-                dials: None,
-                needles: None,
-                hud: args.hud,
-                ghost: None,
-                school_demo: None,
-                cabin_sun: None,
-                cabin_mask: None,
-                grass: None,
-                roadside: None,
-                echoes: args.roadside,
-                stage_lamps: Default::default(),
-            })
+            Ok(Scene { orbit: Some(orbit), ..Scene::bare(stage, args) })
         }
         (stage_name, car_name) => {
             let name = stage_name.as_deref().unwrap_or(stage::DEFAULT_STAGE);
@@ -512,8 +517,6 @@ fn load_scene<'scope, 'env>(
                 .zip(mounts.as_ref())
                 .map(|((lo, hi), m)| rbr_render::particles::cabin::CabinMask::new(lo, hi, m.cockpit.eye));
             Ok(Scene {
-                stage,
-                orbit: None,
                 chase: car_name.is_some(),
                 playback,
                 live,
@@ -529,15 +532,14 @@ fn load_scene<'scope, 'env>(
                 fences,
                 dials,
                 needles,
-                hud: args.hud,
                 ghost,
                 school_demo,
                 cabin_sun,
                 cabin_mask,
                 grass,
                 roadside,
-                echoes: args.roadside,
                 stage_lamps,
+                ..Scene::bare(stage, args)
             })
         }
     }
