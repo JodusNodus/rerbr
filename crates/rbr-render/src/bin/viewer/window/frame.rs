@@ -2,11 +2,7 @@
 
 use super::feed::Feed;
 use super::input::{movement, select_gear};
-use crate::draw::{
-    apply_scripted, car_lens, demo_hint, dial_values, draw_car, draw_demo, draw_particles, readout, scripted_camera,
-    scripted_sound, step_scripted,
-};
-use crate::scene::take_damage;
+use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, scripted_sound, take_live, update_dials};
 use crate::shown::{self, Feedback};
 use crate::triple;
 use rbr_recording::pose::CarPose;
@@ -21,7 +17,6 @@ use rbr_render::perf_log;
 use rbr_render::present::Acquired;
 use rbr_render::renderer::FrameView;
 use rbr_render::shifter;
-use rbr_render::views::Shown;
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
 
@@ -226,13 +221,6 @@ impl App {
             playback.lead_to(process.newest_step().filter(|_| !self.replay).map(|step| step.step));
             span.next("live state and sound");
             running.renderer.set_interactive_poses(&process.interactive_poses);
-            take_damage(playback, process);
-            if !self.replay {
-                if let Some(ghost) = &mut self.scene.ghost {
-                    let penalties = process.hud.race.map_or(0.0, |race| race.penalties);
-                    ghost.observe(process.splits.as_ref(), penalties, playback.sample().step);
-                }
-            }
             if self.went.is_none() && process.hud.race.is_some_and(|race| race.countdown <= 0.0) {
                 self.went = Some(now);
                 perf_log::mark("go");
@@ -243,19 +231,10 @@ impl App {
             if process.splits.as_ref().is_some_and(|s| s.over) {
                 self.ended.get_or_insert(now);
             }
-            playback.reverse = process.hud.gear == 0;
-            if let Some(lamps) = process.lamps {
-                playback.set_lamps(lamps);
-            }
-            // The race flow's retire codes 1 and 2 (and a rally incident with the gate shut) call the helicopter.
-            if process.take_rescue_call() {
-                if let Some(rescue) = &mut self.scene.rescue {
-                    rescue.call();
-                }
-            }
             // The rally school's speech, from the live record's school state.
             let (school_stop, school_ids) = process.take_school_speech();
             heard = Some((process.take_sounds(), school_stop, school_ids, process.hud_view().school));
+            take_live(&mut self.scene, !self.replay);
         } else if let Some(playback) = &mut self.scene.playback {
             playback.advance(dt as f64);
         }
@@ -268,30 +247,15 @@ impl App {
         if self.menu.is_none() {
             self.clock += f64::from(dt);
         }
-        let mut scripted_events = None;
-        if self.scene.characters.is_some() || self.scene.rescue.is_some() {
-            let race = self.scene.live.as_ref().and_then(|l| l.hud.race);
-            let events = step_scripted(&mut self.scene, self.clock, race);
-            scripted_events = Some(scripted_sound(&self.scene, &events));
-        }
-        // The game's start orbit replaces the player's view until the go, and the helicam while the helicopter runs.
-        let camera_record = self.scene.live.as_ref().and_then(|live| live.hud.camera);
-        let (heli, flip, _) = scripted_camera(&self.scene);
-        let before = self.shown;
-        self.shown = Shown::of(self.view, camera_record, heli, flip);
-        // The Camera page shows the view it sets, also over the start orbit and the helicam.
-        if self.menu.as_ref().is_some_and(|menu| menu.camera().is_some()) {
-            self.shown = Shown::Player(self.view);
-        }
-        // A cut to another camera: the temporal anti-aliasing's history is of the last one's view.
-        if !before.same_camera(self.shown) {
-            running.renderer.reset_history();
-        }
+        let scripted = self.scene.characters.is_some() || self.scene.rescue.is_some();
         let looking_back = self.bindings.get(Action::LookBack).key.is_some_and(|k| self.held.contains(&k))
             || self.pads[Action::LookBack as usize] > bindings::PRESS;
-        if let Some(playback) = &mut self.scene.playback {
-            playback.follow_cameras(self.shown.swing(), looking_back);
-        }
+        let page = self.menu.as_ref().is_some_and(|menu| menu.camera().is_some());
+        let renderer = &mut running.renderer;
+        let (shown, events) =
+            choose_camera(&mut self.scene, renderer, self.view, Some(self.shown), page, self.clock, looking_back);
+        self.shown = shown;
+        let scripted_events = scripted.then(|| scripted_sound(&self.scene, &events));
         // The sound hears from this frame's camera, as the video's: set before the last frame's, it lagged a cut.
         if let Some(sound) = &mut self.sound {
             if let (Some((sounds, school_stop, school_ids, school)), Some(playback)) = (heard, &self.scene.playback) {
@@ -340,21 +304,15 @@ impl App {
         // The frame's views: the one, a triple rig's left, centre and right, or a curved panel's one flat view.
         let (views, centre) = triple::views(&lens, running.screens.as_ref(), screen, running.screen_aspect);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
-        let view_projection = view_projections[centre];
-        apply_scripted(&mut self.scene, &mut running.renderer, &view_projections);
-        // The particles before the car: the glass takes their spray (after it, the last frame's).
-        draw_particles(&mut self.scene, &mut running.renderer, view_projection);
-        match &demo {
-            Some((car, ride)) => _ = draw_demo(&mut self.scene, &mut running.renderer, *ride, car),
-            None => draw_car(&mut self.scene, &mut running.renderer, self.shown, !self.replay),
-        }
-        if let (Some(ghost), Some(playback)) = (&mut self.scene.ghost, &self.scene.playback) {
-            let hud = rbr_render::ghost::hud_time(self.scene.live.as_ref());
-            ghost.apply(&mut running.renderer, playback, hud, view_projection);
-        }
-        if let (Some(drawn), Some(playback)) = (&mut self.scene.fences, &self.scene.playback) {
-            drawn.draw(&mut running.renderer, playback, &view_projections);
-        }
+        draw_world(
+            &mut self.scene,
+            &mut running.renderer,
+            &view_projections,
+            centre,
+            self.shown,
+            demo_pose,
+            !self.replay,
+        );
         // The side screens' windows' textures (`--triple-monitors`); without one of them the frame is not drawn.
         let device = &running.gpu.device;
         let sides: Option<Vec<_>> = running.sides.iter_mut().map(|side| side.acquire(device)).collect();
@@ -377,9 +335,7 @@ impl App {
         let live = self.scene.live.as_ref().filter(|_| demo_ride.is_none());
         running.renderer.set_start_clock(live.and_then(|l| l.hud_model.view().start_clock));
         running.renderer.set_start_lamps(live.and_then(|l| l.hud.race.as_ref()));
-        if let (Some(dials), Some(playback)) = (&mut self.scene.dials, &self.scene.playback) {
-            dials.update(&dial_values(playback, self.scene.live.as_ref()), Some(dt), &mut running.renderer);
-        }
+        update_dials(&mut self.scene, &mut running.renderer, Some(dt));
         if let Some(lights) = &self.lights {
             lights.show(self.scene.live.as_ref().and_then(|l| Some((l.hud.rpm(), l.hud.gear, l.hud.shift?))));
         }

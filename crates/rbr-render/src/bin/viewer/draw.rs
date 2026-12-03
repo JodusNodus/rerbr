@@ -1,7 +1,7 @@
 //! Drawing shared by the window, screenshots and replay videos.
 
 use crate::args::HudOptions;
-use crate::scene::Scene;
+use crate::scene::{take_damage, Scene};
 use glam::{Mat4, Vec3};
 use rbr_render::camera::{FreeFly, Lens};
 use rbr_render::characters::incar::Crew;
@@ -22,9 +22,89 @@ use rbr_render::views::{CarView, Shown};
 /// Eye height above the car start position, metres.
 const EYE_HEIGHT: f32 = 1.5;
 
-/// Draws the frame's particles, including the rescue helicopter's dust. Offscreen frames call this before
-/// drawing the glass, which takes their tyre spray.
-pub fn draw_particles(scene: &mut Scene, renderer: &mut Renderer, view_projection: Mat4) {
+/// What the live process's answers since the last frame do to the scene: the car dents and loses parts, the ghost
+/// watches (`ghost`: not in the window's replay), the lamps and the reversing light follow, and the race flow's retire
+/// codes 1 and 2 (and a rally incident with the gate shut) call the helicopter.
+pub fn take_live(scene: &mut Scene, ghost: bool) {
+    let (Some(live), Some(playback)) = (&mut scene.live, &mut scene.playback) else { return };
+    take_damage(playback, live);
+    if let Some(session) = scene.ghost.as_mut().filter(|_| ghost) {
+        let penalties = live.hud.race.map_or(0.0, |race| race.penalties);
+        session.observe(live.splits.as_ref(), penalties, playback.sample().step);
+    }
+    playback.reverse = live.hud.gear == 0;
+    if let Some(lamps) = live.lamps {
+        playback.set_lamps(lamps);
+    }
+    if live.take_rescue_call() {
+        if let Some(rescue) = &mut scene.rescue {
+            rescue.call();
+        }
+    }
+}
+
+/// The frame's camera and the scripted events: steps the characters and the helicopter to the frame shown
+/// ([`step_scripted`], `seconds` of viewer time without a drive), shows the player's `view` under the game's start
+/// orbit until the go and the helicam while the helicopter runs (`fixed`: the Camera page shows the view it sets, over
+/// both), clears the anti-aliasing's history on a cut from the last frame's camera (`before`) and swings the cameras
+/// that follow the car (`looking_back`).
+pub fn choose_camera(
+    scene: &mut Scene,
+    renderer: &mut Renderer,
+    view: CarView,
+    before: Option<Shown>,
+    fixed: bool,
+    seconds: f64,
+    looking_back: bool,
+) -> (Shown, Vec<Event>) {
+    let events = step_scripted(scene, seconds, scene.live.as_ref().and_then(|l| l.hud.race));
+    let camera_record = scene.live.as_ref().and_then(|live| live.hud.camera);
+    let (heli, flip, _) = scripted_camera(scene);
+    let shown = if fixed { Shown::Player(view) } else { Shown::of(view, camera_record, heli, flip) };
+    if before.is_some_and(|before| !before.same_camera(shown)) {
+        renderer.reset_history();
+    }
+    if let Some(playback) = &mut scene.playback {
+        playback.follow_cameras(shown.swing(), looking_back);
+    }
+    (shown, events)
+}
+
+/// Draws the world the frame shows through `views` (`centre` the main one): the characters and the helicopter, the
+/// particles (before the car: the glass takes their spray), the school `demo` car ([`draw_demo`], with whether it is
+/// the ride) or the drive's ([`draw_car`]), the ghost and the fences.
+pub fn draw_world(
+    scene: &mut Scene,
+    renderer: &mut Renderer,
+    views: &[Mat4],
+    centre: usize,
+    shown: Shown,
+    demo: Option<(&rbr_recording::pose::CarPose, bool)>,
+    lead: bool,
+) {
+    apply_scripted(scene, renderer, views);
+    draw_particles(scene, renderer, views[centre]);
+    match demo {
+        Some((car, ride)) => draw_demo(scene, renderer, ride, car),
+        None => draw_car(scene, renderer, shown, lead),
+    }
+    if let (Some(ghost), Some(playback)) = (&mut scene.ghost, &scene.playback) {
+        ghost.apply(renderer, playback, ghost::hud_time(scene.live.as_ref()), views[centre]);
+    }
+    if let (Some(drawn), Some(playback)) = (&mut scene.fences, &scene.playback) {
+        drawn.draw(renderer, playback, views);
+    }
+}
+
+/// Turns the cockpit's dials to the frame shown, `dt` seconds on (none: a still frame).
+pub fn update_dials(scene: &mut Scene, renderer: &mut Renderer, dt: Option<f32>) {
+    if let (Some(dials), Some(playback)) = (&mut scene.dials, &scene.playback) {
+        dials.update(&dial_values(playback, scene.live.as_ref()), dt, renderer);
+    }
+}
+
+/// Draws the frame's particles, including the rescue helicopter's dust, before the glass, which takes their spray.
+fn draw_particles(scene: &mut Scene, renderer: &mut Renderer, view_projection: Mat4) {
     if let (Some(drawn), Some(playback)) = (&mut scene.particles, &scene.playback) {
         if let Some((kind, smoke)) = scene.rescue.as_mut().and_then(Helicopter::take_smoke) {
             drawn.particles.rescue_smoke(kind, smoke);
@@ -57,7 +137,7 @@ pub fn car_lens(
 /// Draws the glass, crew and car ([`car_lens`] is its camera). Live play (`lead`) turns
 /// the wheel to the newest physics step, which can be newer than the displayed frame; a replay turns it with the
 /// frame shown, as it draws the car there (its process runs ahead of what is shown, a video's to the drive's end).
-pub fn draw_car(scene: &mut Scene, renderer: &mut Renderer, shown: Shown, lead: bool) {
+fn draw_car(scene: &mut Scene, renderer: &mut Renderer, shown: Shown, lead: bool) {
     let view = shown.car_view();
     if let (Some(playback), Some(glass)) = (&mut scene.playback, &mut scene.glass) {
         glass.draw(renderer, playback, view.interior(), scene.particles.as_ref().map(|p| &p.particles.spray));
@@ -88,7 +168,7 @@ pub fn scripted_camera(scene: &Scene) -> (bool, bool, Option<Lens>) {
 
 /// Steps the crew to the frame shown, turns the steering wheel (to `steer` when given, a step newer than the frame)
 /// and poses them in the car.
-pub fn show_crew(crew: &mut Crew, playback: &mut Playback, view: CarView, steer: Option<f32>, renderer: &mut Renderer) {
+fn show_crew(crew: &mut Crew, playback: &mut Playback, view: CarView, steer: Option<f32>, renderer: &mut Renderer) {
     crew.follow(playback.frames(), playback.index());
     if let Some(steer) = steer {
         crew.steer_to(steer);
@@ -99,7 +179,7 @@ pub fn show_crew(crew: &mut Crew, playback: &mut Playback, view: CarView, steer:
 
 /// Steps the characters and the rescue helicopter to the frame shown ([`step_characters`]; the helicopter with a drive
 /// only) and returns the scripted events. [`apply_scripted`] poses them once the frame's camera is known.
-pub fn step_scripted(scene: &mut Scene, seconds: f64, race: Option<live::RaceHud>) -> Vec<Event> {
+fn step_scripted(scene: &mut Scene, seconds: f64, race: Option<live::RaceHud>) -> Vec<Event> {
     let mut events = match &mut scene.characters {
         Some(characters) => step_characters(characters, scene.playback.as_ref(), seconds, race),
         None => Vec::new(),
@@ -119,7 +199,7 @@ pub fn step_scripted(scene: &mut Scene, seconds: f64, race: Option<live::RaceHud
 }
 
 /// Poses the characters seen through `views` and places the rescue helicopter.
-pub fn apply_scripted(scene: &mut Scene, renderer: &mut Renderer, views: &[Mat4]) {
+fn apply_scripted(scene: &mut Scene, renderer: &mut Renderer, views: &[Mat4]) {
     if let Some(characters) = &mut scene.characters {
         characters.apply(renderer, views);
     }
@@ -220,7 +300,7 @@ pub fn start_camera(stage: &Stage, chase: bool) -> FreeFly {
 
 /// The values the dials show for the frame shown: the live process's engine speed, gear, race clock and dashboard when
 /// there is one (a recording has the speed only).
-pub fn dial_values(playback: &Playback, live: Option<&Live>) -> dials::Values {
+fn dial_values(playback: &Playback, live: Option<&Live>) -> dials::Values {
     let hud = live.map(|l| l.hud);
     let view = live.map(|l| l.hud_model.view()).unwrap_or_default();
     let lit = |i: usize| view.lamps.is_some_and(|lamps| lamps[i] != Lamp::Off);
@@ -249,7 +329,7 @@ pub fn dial_values(playback: &Playback, live: Option<&Live>) -> dials::Values {
 }
 
 /// Draws the school demo car (viewer-only): the player's own car meshes at the replay's `car` pose, the crew
-/// hidden, returning whether it drew ([`car_lens`] is its camera). `ride` watches from the cockpit, or the bonnet when the car has no cockpit
+/// hidden ([`car_lens`] is its camera). `ride` watches from the cockpit, or the bonnet when the car has no cockpit
 /// mount; a demonstration is watched from the chase camera.
 ///
 /// The glass and the dials are not updated for the demo: the wipers ride rigidly with the car and the dials keep
@@ -257,8 +337,8 @@ pub fn dial_values(playback: &Playback, live: Option<&Live>) -> dials::Values {
 ///
 /// The game's start orbit replaces the view until the go ([`scripted_camera`]); the caller passes the demo lens
 /// instead while the demo plays.
-pub fn draw_demo(scene: &mut Scene, renderer: &mut Renderer, ride: bool, car: &rbr_recording::pose::CarPose) -> bool {
-    let (Some(playback), Some(mounts)) = (&mut scene.playback, &scene.mounts) else { return false };
+fn draw_demo(scene: &mut Scene, renderer: &mut Renderer, ride: bool, car: &rbr_recording::pose::CarPose) {
+    let (Some(playback), Some(mounts)) = (&mut scene.playback, &scene.mounts) else { return };
     let body = playback.model_to_stage(car);
     if ride {
         let view = rbr_render::school_demo::ride_view(mounts);
@@ -276,7 +356,6 @@ pub fn draw_demo(scene: &mut Scene, renderer: &mut Renderer, ride: bool, car: &r
             crew.apply(renderer, body, Default::default());
         }
     }
-    true
 }
 
 /// The demo's hint over the HUD: what plays and that Enter skips it.

@@ -7,10 +7,8 @@
 //! after TO.
 
 use crate::args::Args;
-use crate::draw::{
-    apply_scripted, dial_values, draw_car, draw_particles, readout, scripted_camera, scripted_sound, step_scripted,
-};
-use crate::scene::{take_damage, Scene};
+use crate::draw::{choose_camera, draw_world, readout, scripted_camera, scripted_sound, take_live, update_dials};
+use crate::scene::Scene;
 use crate::screenshot::view_projections;
 use glam::Mat4;
 use rbr_formats::data::Data;
@@ -217,21 +215,8 @@ fn take_answer(scene: &mut Scene, pending: Option<&mut Vec<rbr_sound::Inputs>>, 
     let drive = live.parse(&frame)?;
     let playback = scene.playback.as_mut().ok_or("the live process ended")?;
     playback.push(drive);
-    take_damage(playback, live);
-    if let Some(ghost) = &mut scene.ghost {
-        let penalties = live.hud.race.map_or(0.0, |race| race.penalties);
-        ghost.observe(live.splits.as_ref(), penalties, playback.sample().step);
-    }
-    playback.reverse = live.hud.gear == 0;
-    if let Some(lamps) = live.lamps {
-        playback.set_lamps(lamps);
-    }
-    if live.take_rescue_call() {
-        if let Some(rescue) = &mut scene.rescue {
-            rescue.call();
-        }
-    }
     let sounds = live.take_sounds();
+    take_live(scene, true);
     if let Some(pending) = pending {
         pending.extend(sounds);
     }
@@ -264,41 +249,20 @@ fn draw_frame(
             renderer.set_eye_velocity((here - there) / (now - then) as f32);
         }
     }
-    let race = scene.live.as_ref().and_then(|l| l.hud.race);
-    let events = step_scripted(scene, f64::from(t), race);
-    // The game's start orbit replaces the view until the go, and the helicam while the helicopter runs.
-    let camera_record = scene.live.as_ref().and_then(|live| live.hud.camera);
-    let (heli, flip, _) = scripted_camera(scene);
-    let before = *shown;
-    *shown = Shown::of(scene.cameras.start_view(args.view), camera_record, heli, flip);
-    if !before.same_camera(*shown) {
-        renderer.reset_history();
-    }
+    let view = scene.cameras.start_view(args.view);
+    let (now_shown, events) = choose_camera(scene, renderer, view, Some(*shown), false, f64::from(t), args.look_back);
+    *shown = now_shown;
     let camera = match (args.flyby, &scene.playback) {
         (Some(offset), Some(playback)) => Some(playback.flyby(offset)),
         _ => args.camera,
     };
-    if let Some(playback) = &mut scene.playback {
-        playback.follow_cameras(shown.swing(), args.look_back);
-    }
     let aspect = size.0 as f32 / size.1 as f32;
     let (view_projection, _) = match camera {
         Some(camera) => (camera.view_projection(args.fov, aspect), camera.sky_view_projection(args.fov, aspect)),
         None => views(scene, args, *shown, size),
     };
-    apply_scripted(scene, renderer, &[view_projection]);
-    draw_particles(scene, renderer, view_projection);
-    draw_car(scene, renderer, *shown, false);
-    if let (Some(ghost), Some(playback)) = (&mut scene.ghost, &scene.playback) {
-        let hud = rbr_render::ghost::hud_time(scene.live.as_ref());
-        ghost.apply(renderer, playback, hud, view_projection);
-    }
-    if let (Some(drawn), Some(playback)) = (&mut scene.fences, &scene.playback) {
-        drawn.draw(renderer, playback, &[view_projection]);
-    }
-    if let (Some(dials), Some(playback)) = (&mut scene.dials, &scene.playback) {
-        dials.update(&dial_values(playback, scene.live.as_ref()), Some(1.0 / args.video_fps), renderer);
-    }
+    draw_world(scene, renderer, &[view_projection], 0, *shown, None, false);
+    update_dials(scene, renderer, Some(1.0 / args.video_fps));
     renderer.set_start_clock(scene.live.as_ref().and_then(|l| l.hud_model.view().start_clock));
     renderer.set_start_lamps(scene.live.as_ref().and_then(|l| l.hud.race.as_ref()));
     if let Some(live) = &scene.live {
