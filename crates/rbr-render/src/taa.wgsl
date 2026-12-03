@@ -190,7 +190,7 @@ fn fs_taa_mist(in: Out) -> Resolved {
     let pixel = vec2<i32>(in.position.xy);
     let layer = layer_at(pixel, textureLoad(depth, pixel, 0), layer_depth, layer_colour);
     if (t.params.w < 0.5 && !layer.empty) {
-        r.frame = vec4<f32>(r.frame.rgb * layer.over.a + layer.over.rgb, r.frame.a);
+        r.frame = vec4<f32>(r.frame.rgb * layer.over.a + layer.over.rgb, 1.0 - (1.0 - r.frame.a) * layer.over.a);
     }
     return r;
 }
@@ -342,9 +342,10 @@ fn fs_upscale(in: Out) -> Resolved {
         let c = vec4<f32>(vec3<f32>(mask), mask);
         return Resolved(c, c);
     }
-    // What the rain and the particles changed, added to the frame and not to the history.
-    let o = textureSampleLevel(over, linear_sampler, uv, 0.0).rgb - textureSampleLevel(scene, linear_sampler, uv, 0.0).rgb;
-    let effects = select(o, vec3<f32>(0.0), o != o);
+    // What the rain and the particles changed, added to the frame and not to the history: their light, and their
+    // coverage to the glass mask (which keeps the composite's fog off them, `volume_march` in `post.wgsl`).
+    let o = textureSampleLevel(over, linear_sampler, uv, 0.0) - textureSampleLevel(scene, linear_sampler, uv, 0.0);
+    let effects = select(o, vec4<f32>(0.0), o != o);
     let fresh = vec4<f32>(untone(alone), mask);
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let previous = previous_uv(nearest, uv, vec4<f32>(ndc, near, 1.0));
@@ -376,5 +377,5 @@ fn fs_upscale(in: Out) -> Resolved {
         taken = max(taken, smoothstep(GLASS.x, GLASS.y, max(mask, kept.a)) * (1.0 - previous.z));
         c = vec4<f32>(untone(mix(gathers, alone, taken)), mask);
     }
-    return Resolved(vec4<f32>(max(c.rgb + effects, vec3<f32>(0.0)), mask), c);
+    return Resolved(vec4<f32>(max(c.rgb + effects.rgb, vec3<f32>(0.0)), clamp(mask + effects.a, 0.0, 1.0)), c);
 }

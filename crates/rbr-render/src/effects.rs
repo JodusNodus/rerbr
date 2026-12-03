@@ -356,10 +356,10 @@ impl Effects {
         self.cabin_mask = mask;
     }
 
-    /// Whether the soft particles draw over the temporal anti-aliasing's resolve at the frame's own size: their alpha
-    /// then adds their coverage to the frame's glass mask, which keeps the composite's fog off them
-    /// (`volume_march` in `post.wgsl`), so they fog themselves to their own depth. Else (no resolve, the upscaling's
-    /// frame, the half-size target) the composite fogs them to the background's depth and they take it back out
+    /// Whether the soft particles draw after the temporal anti-aliasing's frame (over its resolve, at half size laid
+    /// over it, or into the upscaling's frame): their alpha then adds their coverage to the frame's glass mask, which
+    /// keeps the composite's fog off them (`volume_march` in `post.wgsl`), so they fog themselves to their own depth.
+    /// Else (no resolve) the composite fogs them to the background's depth and they take it back out
     /// (`volume_lit_rgb` in `particles.wgsl`).
     pub(crate) fn set_covered(&mut self, covered: bool) {
         self.covered = covered;
@@ -459,9 +459,7 @@ impl Effects {
     /// Writes the reduced target's uniform: the frame's, for a target of `size`.
     pub(crate) fn write_reduced(&self, queue: &wgpu::Queue, size: (u32, u32)) {
         let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
-        // The half-size layer writes no alpha (`particle_target.rs`): the composite fogs it as the background.
-        let volume = [self.written.volume[0], 0.0, 0.0, 0.0];
-        let uniform = Uniform { screen: [width, height, 1.0 / width, 1.0 / height], volume, ..self.written };
+        let uniform = Uniform { screen: [width, height, 1.0 / width, 1.0 / height], ..self.written };
         queue.write_buffer(&self.reduced_uniform, 0, bytes_of(&uniform));
     }
 
