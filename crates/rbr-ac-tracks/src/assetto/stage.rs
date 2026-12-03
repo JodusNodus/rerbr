@@ -1361,8 +1361,7 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
 }
 
 /// A converted stage's `settings.ini`: the sun, and its air (`[ReRbrAir]`, read by `rbr_btb::track::Air`): the
-/// renderer's own haze (no `fog_color` or `aerosol`: its clear day is the crisp blue one these keys once set on AC
-/// stages alone), without our dawn and dusk valley mist, which AC does not have. North is the stage's +z: AC's -z
+/// renderer's own haze (the weather's and the country's climate), without our dawn and dusk valley mist, which AC does not have. North is the stage's +z: AC's -z
 /// (`ai::world`), as CSP's compass gives it.
 const SETTINGS_INI: &str =
     "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n";
@@ -1390,7 +1389,7 @@ mod tests {
     #[test]
     fn the_settings_leave_the_haze_to_the_renderer_and_carry_north() {
         let air = rbr_btb::track::Air::from_ini(SETTINGS_INI).unwrap();
-        assert_eq!((air.fog_color, air.aerosol, air.mist), (None, None, Some(0.0)));
+        assert_eq!(air.mist, Some(0.0));
         assert_eq!(air.north, Some([0.0, 0.0, 1.0]));
     }
     #[test]

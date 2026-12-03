@@ -43,12 +43,8 @@ pub struct Atmosphere {
     /// `Car_Deep_Shadow_Alpha`: how much the car's contact shadow darkens the ground under it (the game's default, 1).
     pub car_deep_shadow: f32,
     /// Under the weather's fog, rain or snow, the visibility (meteorological optical range, metres: 95 % of the land
-    /// hidden, optical depth 3) the height fog has at its base (`height_fog.rs`, [`Look`]; an author's within the
-    /// weather's band, [`Atmosphere::with_author`]); `None` in clear weather.
+    /// hidden, optical depth 3) the height fog has at its base (`height_fog.rs`, [`Look`]); `None` in clear weather.
     pub visibility: Option<f32>,
-    /// An author's fog colour under the weather's fog (`Atmosphere::with_author`): the lit fog's hue in place of ours
-    /// (`skylight::FOG_HUE`).
-    pub fog_tint: Option<Vec3>,
     /// `SuperbowlFogStart` and `SuperbowlFogEnd`: the fog range of the far backdrop (the stage's sky faces, `(1,3)`,
     /// named `... SUPERBOWL.KSH`).
     pub superbowl_fog_start: f32,
@@ -64,13 +60,9 @@ pub struct Atmosphere {
     /// The sun's true elevation, degrees, when a clock sets it (`relight::Clock`; `sun_direction` stays at least 2
     /// degrees up): the physically based sky's twilight (`skylight.rs`).
     pub sun_elevation: Option<f32>,
-    /// The clear day's aerosol optical depth and ground haze hue (display colour) in place of ours (a converted
-    /// stage's `[ReRbrAir]`; `skylight::CLEAR_AIR`).
-    pub aerosol: Option<f32>,
-    pub haze_hue: Option<Vec3>,
-    /// The distance at which the ground haze hides `skylight::FOG_COVER` of the land, km, in any weather but fog, in
-    /// place of the weather's (a converted stage's `[ReRbrAir]` `reach`: the day it was made from).
-    pub haze_reach: Option<f32>,
+    /// The place's climate, which picks the clear day's air (`skylight::Climate`; `relight::climate`, from the stage's
+    /// map or country).
+    pub climate: crate::skylight::Climate,
     /// The share of the height fog's dawn and dusk mist (`height_fog.rs`; a converted stage's `[ReRbrAir]`), else all.
     pub mist: Option<f32>,
     /// How much of the sky's colour the stage's ambient keeps, 0 its luminance in grey to 1 ours (a converted stage's
@@ -305,7 +297,6 @@ impl Default for Atmosphere {
             car_shadow: CLEAR_CAR_SHADOW,
             car_deep_shadow: 1.0,
             visibility: None,
-            fog_tint: None,
             superbowl_fog_start: -3760.0,
             superbowl_fog_end: 7960.0,
             superbowl_scale: 0.6,
@@ -313,9 +304,7 @@ impl Default for Atmosphere {
             skybox_saturation: 0.45,
             night: false,
             sun_elevation: None,
-            aerosol: None,
-            haze_hue: None,
-            haze_reach: None,
+            climate: crate::skylight::Climate::default(),
             mist: None,
             sky_tint: None,
             saturation: None,
@@ -362,37 +351,13 @@ impl Atmosphere {
         atmosphere
     }
 
-    /// The weather with a RallySimFans author's own section over it (decided 2026-12-02): the author owns what is about
-    /// the place, the weather row how much weather there is. Kept: the time of day its `Comment` states, its `SunDir`
-    /// (the bake's sun where the fit is weak, `relight::own_sun`) and, under the weather's fog, rain or snow, its fog's
-    /// colour as the fog's tint ([`Atmosphere::fog_tint`]) and its fog's visibility (`FogEnd` read as the height fog
-    /// reads it, `height_fog::kind`) held within the weather's band ([`Look::band`]): a valley author's thicker fog
-    /// takes the band's dense end, never past it. Its `UseFog`, fog ranges under a clear weather, backdrop range,
-    /// light and cloud face are not read.
+    /// The weather with a RallySimFans author's own section over it (decided 2026-12-03): the author owns where and
+    /// when, the weather row how much weather. Kept: the time of day its `Comment` states and its `SunDir` (the bake's
+    /// sun where the fit is weak, `relight::own_sun`). Its `UseFog`, fog range and colour, backdrop range, light and
+    /// cloud face are not read: they were tuned to the game's linear fog, often to hide the draw distance.
     fn with_author(self, own: &ini::Section) -> Atmosphere {
-        let number = |key: &str| own.get(key).and_then(|v| v.parse::<f32>().ok());
-        let fogs = own.get("UseFog").is_some_and(|v| v.eq_ignore_ascii_case("true"));
-        let preset = self.section.as_deref().unwrap_or("").to_ascii_lowercase();
-        let preset = preset.rsplit('_').nth(1).unwrap_or("").to_owned();
-        let band = Look::of(&preset).band;
-        let visibility = match (self.visibility, band, number("FogEnd").filter(|_| fogs)) {
-            (Some(_), Some([dense, thin]), Some(end)) => {
-                let section = self.section.as_deref().unwrap_or("");
-                Some((crate::height_fog::kind(section).0 * end.max(1.0)).clamp(dense, thin))
-            }
-            (visibility, ..) => visibility,
-        };
-        let tint = match (number("FogRed"), number("FogGreen"), number("FogBlue")) {
-            (Some(r), Some(g), Some(b)) if fogs && visibility.is_some() => Some(Vec3::new(r, g, b)),
-            _ => None,
-        };
         Atmosphere {
             stated_sun: sun_dir(own).or(self.stated_sun),
-            fog_tint: tint,
-            fog_color: tint.unwrap_or(self.fog_color),
-            fog_end: visibility.unwrap_or(self.fog_end),
-            superbowl_fog_end: visibility.map_or(self.superbowl_fog_end, |v| v / SUPERBOWL_SCALE),
-            visibility,
             stated_time: own
                 .get("Comment")
                 .and_then(|comment| TimeWord::parse(comment, false))
@@ -660,7 +625,7 @@ pub(crate) const HEAVY_FOG: f32 = 100.0;
 /// retail sections of the preset (2026-12-02). The clear presets (`crisp`, `hazy`, `norain`, any word of a community
 /// row) have none: their air is `skylight::Air`'s.
 ///
-/// Each has a band ([`Look::band`]), an author's fog's limits:
+/// Every stage sees the same visibility under a preset; no author's fog changes it ([`Atmosphere::with_author`]):
 ///
 /// - Fog: the International Visibility Code's bands, at their geometric middle: light fog 500 to 1000 m (700), thick
 ///   fog 50 to 200 m (100).
@@ -672,37 +637,28 @@ pub(crate) const HEAVY_FOG: f32 = 100.0;
 /// - `nosnow`, a snow stage's dry overcast: no fog or falling snow, the light haze's 4 to 10 km (10000).
 struct Look {
     visibility: Option<f32>,
-    /// The weather's band of visibilities, densest first, metres: an author's fog stays within it
-    /// ([`Atmosphere::with_author`]).
-    band: Option<[f32; 2]>,
     fog_color: Vec3,
     skybox_saturation: f32,
 }
 
 impl Look {
     fn of(preset: &str) -> Look {
-        let fogged = |visibility, band, fog_color: [f32; 3], skybox_saturation| Look {
+        let fogged = |visibility, fog_color: [f32; 3], skybox_saturation| Look {
             visibility: Some(visibility),
-            band: Some(band),
             fog_color: Vec3::from(fog_color),
             skybox_saturation,
         };
         match preset {
-            "lightfog" => fogged(LIGHT_FOG, [500.0, 1000.0], [0.68, 0.69, 0.76], 0.16),
-            "heavyfog" => fogged(HEAVY_FOG, [50.0, 200.0], [0.59, 0.63, 0.72], 0.16),
-            "lightrain" => fogged(7000.0, [6500.0, 19000.0], [0.63, 0.64, 0.70], 0.16),
-            "heavyrain" => fogged(2000.0, [900.0, 3100.0], [0.45, 0.48, 0.57], 0.12),
-            "nosnow" => fogged(10000.0, [4000.0, 10000.0], [0.67, 0.67, 0.73], 0.22),
-            "lightsnow" => fogged(1500.0, [800.0, 3000.0], [0.67, 0.67, 0.72], 0.18),
-            "heavysnow" => fogged(300.0, [100.0, 400.0], [0.67, 0.67, 0.70], 0.03),
+            "lightfog" => fogged(LIGHT_FOG, [0.68, 0.69, 0.76], 0.16),
+            "heavyfog" => fogged(HEAVY_FOG, [0.59, 0.63, 0.72], 0.16),
+            "lightrain" => fogged(7000.0, [0.63, 0.64, 0.70], 0.16),
+            "heavyrain" => fogged(2000.0, [0.45, 0.48, 0.57], 0.12),
+            "nosnow" => fogged(10000.0, [0.67, 0.67, 0.73], 0.22),
+            "lightsnow" => fogged(1500.0, [0.67, 0.67, 0.72], 0.18),
+            "heavysnow" => fogged(300.0, [0.67, 0.67, 0.70], 0.03),
             _ => {
                 let base = Atmosphere::default();
-                Look {
-                    visibility: None,
-                    band: None,
-                    fog_color: base.fog_color,
-                    skybox_saturation: base.skybox_saturation,
-                }
+                Look { visibility: None, fog_color: base.fog_color, skybox_saturation: base.skybox_saturation }
             }
         }
     }
@@ -781,39 +737,27 @@ mod tests {
     }
 
     #[test]
-    fn an_authors_fog_stays_within_the_weathers_band() {
+    fn an_authors_section_gives_the_place_never_the_weather() {
         let own = &ini::parse(
             "[176M_hazy_lightcloud]\nUseFog = true\nFogEnd = 2000\nFogRed = 1\nFogGreen = 0.9\nFogBlue = 0.8\n\
              SunDir = 0 -1 0\nComment = Night\n\
              [176M_lightfog_clear]\nUseFog = true\nFogEnd = 4430\nFogRed = 0.4\nFogGreen = 0.5\nFogBlue = 0.6\n\
-             [176M_heavyfog_clear]\nUseFog = true\nFogEnd = 130\n\
-             [176M_heavyrain_heavycloud]\nUseFog = true\nFogEnd = 315\n\
-             [176M_lightsnow_heavycloud]\nUseFog = false\nFogEnd = 100\n",
+             [176M_heavyrain_heavycloud]\nUseFog = true\nFogEnd = 315\n",
         )
         .unwrap();
         let with = |i: usize| Atmosphere::of_words(own[i].name.as_str()).with_author(&own[i]);
-        // A clear weather stays clear: the author's fog does not set density; its place (sun, time) is kept.
+        // The author's sun and time are kept; nothing else of the section.
         let hazy = with(0);
-        assert_eq!(
-            hazy,
-            Atmosphere {
-                stated_sun: hazy.stated_sun,
-                stated_time: hazy.stated_time,
-                ..Atmosphere::of_words("176M_hazy_lightcloud")
-            }
-        );
-        assert!(!hazy.use_fog && hazy.fog_tint.is_none());
         assert_eq!(hazy.stated_sun, Some(Vec3::NEG_Y));
         assert_eq!(hazy.stated_time, Some((TimeWord::Night, TimeSource::Comment)));
-        // A thin author's light fog takes the band's thin end, in the author's tint.
-        let light = with(1);
-        assert_eq!((light.visibility, light.fog_end), (Some(1000.0), 1000.0));
-        assert_eq!(light.fog_tint, Some(Vec3::new(0.4, 0.5, 0.6)));
-        // A valley's thick fog within the band stays (half its `FogEnd`, as the height fog reads it).
-        assert_eq!(with(2).visibility, Some(65.0));
-        // A thick author's heavy rain takes the band's dense end; no fog of the author's leaves the weather's.
-        assert_eq!(with(3).visibility, Some(900.0));
-        assert_eq!(with(4).visibility, Atmosphere::of_words("176M_lightsnow_heavycloud").visibility);
+        assert_eq!(
+            Atmosphere { stated_sun: None, stated_time: None, ..hazy },
+            Atmosphere::of_words("176M_hazy_lightcloud")
+        );
+        // Under the row's fog or rain the visibility and the fog's colour are the row's.
+        for i in [1, 2] {
+            assert_eq!(with(i), Atmosphere::of_words(own[i].name.as_str()), "{}", own[i].name);
+        }
     }
 
     #[test]

@@ -689,9 +689,10 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     stage.atmosphere.relight = args.relight.then_some(bake);
     let (map, letter) = clock_stage(name);
     let letter = stage.atmosphere.section.as_deref().map_or(letter, section_letter);
-    let base = stage.atmosphere.clone();
     let (at, country, stage_name, snow) = &args.stage_place;
     let site = relight::site(map, *at, country.as_deref(), stage_name, *snow);
+    stage.atmosphere.climate = relight::climate(map, country.as_deref(), *snow);
+    let base = stage.atmosphere.clone();
     // `--clock` wins, then `--sun`, then a championship or start-time command's own clock (the bake's, as before), then
     // the time of day the section's comment or the stage's name states, else the bake's hour.
     let own_clock = args.live.as_ref().is_some_and(|c| c.iter().any(|a| a == "--start-time" || a == "--championship"));
