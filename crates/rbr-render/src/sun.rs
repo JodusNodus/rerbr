@@ -400,9 +400,9 @@ pub(crate) fn cascades(views: &[Mat4], sun: Vec3, quality: Quality) -> (Cascades
 const HELD_MARGIN: f32 = 4.0;
 
 /// Each cascade is drawn on the frames whose number is the second modulo the first ([`CascadesDrawn`]): the first
-/// (the car's surroundings, the characters near it) every frame, the second every other frame, the third every fourth
-/// between the second's.
-const TURNS: [(u64, u64); 3] = [(1, 0), (2, 0), (4, 1)];
+/// (the car's surroundings, the characters near it) every frame, the second every fourth frame, the third every eighth
+/// between the second's. Between turns only what moves there (the characters, the helicopter) is late.
+const TURNS: [(u64, u64); 3] = [(1, 0), (4, 0), (8, 2)];
 
 /// What the cascades were last drawn with (ours): each is drawn on its turns ([`TURNS`]), and between them the frame
 /// reads it through the matrix it was drawn with, while that still holds the view's slice.
@@ -588,11 +588,16 @@ mod tests {
         };
         assert_eq!(due(0.0), [true; 3]);
         // Steps of 20 cm: the outer cascades are kept between their turns.
-        assert_eq!(due(0.2), [true, false, true]);
-        assert_eq!(due(0.4), [true, true, false]);
+        assert_eq!(due(0.2), [true, false, false]);
+        assert_eq!(due(0.4), [true, false, true]);
         assert_eq!(due(0.6), [true, false, false]);
         assert_eq!(due(0.8), [true, true, false]);
-        assert_eq!(due(1.0), [true, false, true]);
+        assert_eq!(due(1.0), [true, false, false]);
+        assert_eq!(due(1.2), [true, false, false]);
+        assert_eq!(due(1.4), [true, false, false]);
+        assert_eq!(due(1.6), [true, true, false]);
+        assert_eq!(due(1.8), [true, false, false]);
+        assert_eq!(due(2.0), [true, false, true]);
         // A cut to another place: all of them again.
         assert_eq!(due(300.0), [true; 3]);
     }
