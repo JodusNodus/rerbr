@@ -1,6 +1,6 @@
 //! The launcher's window: winit, wgpu and egui, and the page without a game.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,11 +11,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
-use crate::disc_install::DiscSetup;
 use crate::install;
 use crate::pages::WARN;
 use crate::settings::{load, read_settings};
-use crate::settings_page::folder_row;
+use crate::sources::{self, List, Source};
 use crate::{Form, Start};
 
 /// Window sizes offered besides the monitor's modes, when they fit the monitor.
@@ -192,89 +191,96 @@ impl Gfx {
     }
 }
 
-/// The window: the form, or without a game the install folder's field (`folder`, at first the install found in the
-/// usual places, `found`) and why the last one did not load.
+/// The window: the form, or without a game the page that adds the first source (at first offering the install found in
+/// the usual places, `found`) and why the list did not load.
 pub struct App {
     start: Start,
     form: Option<Form>,
-    folder: String,
-    disc_setup: DiscSetup,
-    found: Option<String>,
+    sources: sources::ui::Panel,
+    found: Option<PathBuf>,
     error: String,
     gfx: Option<Gfx>,
 }
 
 impl App {
-    pub fn new(start: Start, mut form: Option<Form>, folder: Option<String>) -> App {
+    pub fn new(start: Start, mut form: Option<Form>) -> App {
         if let Some(form) = &mut form {
             form.log_missing_programs();
             form.page = form.first_page();
             form.offer_cars();
         }
-        // A saved folder that does not load says why.
-        let error = match (&form, &folder) {
-            (None, Some(folder)) => install::problem(folder),
+        let list = List::load(&App::player(&start), &read_settings(&start.settings));
+        // A saved list that does not load says why; at the first start, the usual install places' first with NGP.
+        let error = match (&form, &list) {
+            (None, Some(list)) => App::problem(list),
             _ => String::new(),
         };
-        // At the first start, the usual install places' first with NGP.
-        let found = folder.is_none().then(install::detect).flatten().map(|dir| dir.display().to_string());
-        let folder = folder.or_else(|| found.clone()).unwrap_or_default();
-        App { start, form, folder, disc_setup: DiscSetup::default(), found, error, gfx: None }
+        let found = list.is_none().then(install::detect).flatten();
+        App { start, form, sources: Default::default(), found, error, gfx: None }
     }
 
-    /// The page without a game: the install folder's field; whether a folder was saved, to load.
+    fn player(start: &Start) -> PathBuf {
+        start.settings.parent().unwrap_or(Path::new("")).to_path_buf()
+    }
+
+    /// Why the list's first folder does not load.
+    fn problem(list: &List) -> String {
+        let first = list.game_folders().first().map(|s| s.path.clone()).unwrap_or_default();
+        sources::problem(&first).unwrap_or_else(|| {
+            format!("ReRBR can't read the game in {}: import the disc, or add another folder.", first.display())
+        })
+    }
+
+    /// The page without a game: adding the first source, or starting without one; whether the list was saved, to load.
     fn choose_folder(&mut self, ctx: &egui::Context) -> bool {
-        let mut saved = false;
-        ctx.root_ui(|root| egui::CentralPanel::default().show(root, |ui| {
-            ui.heading("Welcome to ReRBR");
-            ui.add_space(8.0);
-            ui.label("ReRBR plays rally stages with NGP 7's physics.");
-            ui.add_space(8.0);
-            ui.label("Use your Richard Burns Rally install (RallySimFans or NGP):");
-            ui.label("Browse… to the folder with Cars and Maps; only the disc? Set up from the disc… makes the game folder from the disc and NGP.");
-            ui.add_space(4.0);
-            let set = folder_row(ui, &mut self.folder, &mut self.disc_setup);
-            let found = self.found.as_deref() == Some(self.folder.as_str());
-            if found {
-                ui.colored_label(egui::Color32::GRAY, "Found Richard Burns Rally with NGP there.");
-            }
-            let use_it = found && ui.button("Use this folder").clicked();
-            if (set || use_it) && !self.folder.trim().is_empty() {
-                let mut settings = read_settings(&self.start.settings);
-                settings.install_folder = Some(self.folder.trim().to_owned());
-                settings.no_install = None;
-                if let Err(e) = std::fs::write(&self.start.settings, settings.to_text()) {
-                    self.error = format!("{}: {e}", self.start.settings.display());
-                } else {
-                    saved = true;
+        let player = App::player(&self.start);
+        let mut list = None;
+        ctx.root_ui(|root| {
+            egui::CentralPanel::default().show(root, |ui| {
+                ui.heading("Welcome to ReRBR");
+                ui.add_space(8.0);
+                ui.label("ReRBR plays rally stages with NGP 7's physics.");
+                ui.add_space(8.0);
+                ui.label(
+                    "Add where your stages and cars come from: your Richard Burns Rally or RallySimFans folder (only \
+                      read), or the retail DVD image (what ReRBR uses is copied into your files once).",
+                );
+                ui.add_space(4.0);
+                if let Some(found) = &self.found {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("Found Richard Burns Rally with NGP in {}.", found.display()));
+                        if ui.button("Use this folder").clicked() {
+                            list = Some(List { sources: vec![Source::folder(found.clone())] });
+                        }
+                    });
                 }
-            }
-            ui.add_space(8.0);
-            ui.label("Or start without RBR: community cars and stages you add, NGP 7.4.778 downloaded for you.");
-            if ui.button("Start without RBR").clicked() {
-                let mut settings = read_settings(&self.start.settings);
-                settings.install_folder = None;
-                settings.no_install = Some(true);
-                if let Err(e) = std::fs::write(&self.start.settings, settings.to_text()) {
-                    self.error = format!("{}: {e}", self.start.settings.display());
-                } else {
-                    self.folder.clear();
-                    saved = true;
+                if let Some(source) = self.sources.add_ui(ui, &player, true) {
+                    list = Some(List { sources: vec![source] });
                 }
+                ui.add_space(8.0);
+                ui.label("Or start without RBR: community cars and stages you add, NGP 7.4.778 downloaded for you.");
+                if ui.button("Start without RBR").clicked() {
+                    list = Some(List::default());
+                }
+                if !self.error.is_empty() {
+                    ui.colored_label(WARN, &self.error);
+                }
+            })
+        });
+        let Some(list) = list else { return false };
+        match list.write(&player) {
+            Ok(()) => true,
+            Err(e) => {
+                self.error = e;
+                false
             }
-            if !self.error.is_empty() {
-                ui.colored_label(WARN, &self.error);
-            }
-        }));
-        saved
+        }
     }
 
-    /// `--screenshot` without a game (`error`): the page as it opens, and with the disc setup open.
+    /// `--screenshot` without a game (`error`): the page as it opens.
     pub fn screenshots(mut self, error: &str, dir: &Path) -> Result<(), String> {
         eprintln!("launcher: {error}");
-        crate::capture::shot(&dir.join("first-start.png"), |ctx| _ = self.choose_folder(ctx))?;
-        self.disc_setup.open = true;
-        crate::capture::shot(&dir.join("first-start-disc.png"), |ctx| _ = self.choose_folder(ctx))
+        crate::capture::shot(&dir.join("first-start.png"), |ctx| _ = self.choose_folder(ctx))
     }
 
     fn on_event(&mut self, gfx: &mut Gfx, event_loop: &ActiveEventLoop, event: WindowEvent) {
@@ -338,7 +344,6 @@ impl App {
     /// Loads the form from the settings file.
     pub fn load(&mut self, window: &Window) {
         let settings = read_settings(&self.start.settings);
-        self.folder = settings.install_folder.clone().unwrap_or_default();
         // The Add's notice survives the reload that follows an NGP being added.
         let notice = self.form.as_mut().map(|f| std::mem::take(&mut f.content.notice));
         match load(&self.start, settings) {
@@ -358,7 +363,8 @@ impl App {
             Err(e) => {
                 eprintln!("launcher: {e}");
                 self.form = None;
-                self.error = install::problem(&self.folder);
+                self.error = List::load(&App::player(&self.start), &read_settings(&self.start.settings))
+                    .map_or(e, |list| App::problem(&list));
             }
         }
     }

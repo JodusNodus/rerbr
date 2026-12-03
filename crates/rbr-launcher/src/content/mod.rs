@@ -6,7 +6,7 @@
 //! Where each kind goes (user decision 2026-11-16): BTB stages to `tracks/`; co-drivers and pace notes through
 //! `codriver_packs::import`; NGP car pieces (physics zip, model and sound-bank archives dropped together) as one
 //! `car_packs::Download`; NGP's package to the kept `NGP 7.4.778/` folder, as the Settings download does; a disc image
-//! opens "Set up from the disc…" with the disc filled in; an Assetto Corsa track is converted by `rbr_ac_tracks` into a
+//! is offered for import on the Sources list (`sources::import`); an Assetto Corsa track is converted by `rbr_ac_tracks` into a
 //! stage for each layout in `tracks/` (`kind::ac`); classic-format stages (loose, RSF-shaped or from an NSIS
 //! installer) to `tracks/` too, renumbered when their number is taken; a car skin to the car it fits (`car_skins`).
 //! DiRT Rally stages are the exception: they come from the player's own install, chosen in the picker (`dirt_page`), and
@@ -98,7 +98,7 @@ pub enum Goto {
     Codrivers,
     /// Settings > General.
     Settings,
-    /// Settings > General, with the disc setup open on this disc.
+    /// Settings > General, with the Sources list offering to import this disc image.
     Disc(PathBuf),
 }
 
@@ -109,7 +109,7 @@ impl Goto {
             Goto::Cars | Goto::Skin { .. } => Some((Page::Cars, "Open Cars")),
             Goto::Codrivers => Some((Page::Codrivers, "Open Co-drivers")),
             Goto::Settings => Some((Page::Settings, "Open Settings")),
-            Goto::Disc(_) => Some((Page::Settings, "Open disc setup")),
+            Goto::Disc(_) => Some((Page::Settings, "Open Sources")),
             Goto::Stage(_) => Some((Page::Stages, "Open in Stages")),
         }
     }

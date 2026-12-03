@@ -85,6 +85,8 @@ pub struct Car {
     pub bank: Option<PathBuf>,
     /// An added pack, not RSF's cache (display only).
     pub added: bool,
+    /// The sources that have it, the one it is from first (`crate::sources`; display only, empty when unknown).
+    pub found_in: Vec<String>,
 }
 
 impl Default for Car {
@@ -102,6 +104,7 @@ impl Default for Car {
             drive_train: None,
             bank: None,
             added: false,
+            found_in: Vec::new(),
         }
     }
 }
@@ -197,6 +200,7 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
                 drive_train: car.drive_train.clone(),
                 bank: rsf.audio_bank(car),
                 added: false,
+                found_in: Vec::new(),
             }
         })
         .collect())
@@ -241,6 +245,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         drive_train: stored.drive_train.clone(),
         bank: stored.audio.as_deref().and_then(|a| rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{a}.bank"))),
         added: true,
+        found_in: vec![crate::sources::PLAYER.to_owned()],
     }
 }
 
@@ -402,6 +407,9 @@ pub struct Catalog {
     /// The pack cars' keys before [`pack_key`] (`rsf-<number>`) and theirs now, for the saved settings and
     /// championships: RSF's numbers first; an added car's own count only where no RSF car has that number.
     pub renamed: Vec<(String, String)>,
+    /// The sources that have each map (by number), the one it is from first (`crate::sources`): where two sources
+    /// have the same stage it is listed once, from the first, and is "also in" the others.
+    pub found_in: BTreeMap<u32, Vec<String>>,
 }
 
 impl Catalog {
@@ -446,7 +454,52 @@ impl Catalog {
                 Map { number, stages, origin: Origin::Retail }
             })
             .collect();
-        Ok(Catalog { cars: Vec::new(), all_cars: cars, maps, unlisted: Vec::new(), renamed: Vec::new() })
+        Ok(Catalog { all_cars: cars, maps, ..Catalog::default() })
+    }
+
+    /// [`Catalog::scan`] of each game folder `(name, folder)` in turn: a retail map or car comes from the first
+    /// that has it, and is also in the others ([`Catalog::found_in`], [`Car::found_in`]).
+    pub fn scan_sources(folders: &[(String, PathBuf)]) -> Result<Catalog, String> {
+        let mut catalog = Catalog::default();
+        for (k, (name, folder)) in folders.iter().enumerate() {
+            // A later folder that does not read is left out; the first decides as one folder did.
+            let found = match Catalog::scan(folder) {
+                Ok(found) => found,
+                Err(e) if k > 0 => {
+                    eprintln!("launcher: {name}: {e}");
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            for map in found.maps {
+                catalog.found_in.entry(map.number).or_default().push(name.clone());
+                if catalog.maps.iter().all(|m| m.number != map.number) {
+                    catalog.maps.push(map);
+                }
+            }
+            for mut car in found.all_cars {
+                match catalog.all_cars.iter_mut().find(|c| c.key == car.key) {
+                    Some(have) => have.found_in.push(name.clone()),
+                    None => {
+                        car.found_in = vec![name.clone()];
+                        catalog.all_cars.push(car);
+                    }
+                }
+            }
+        }
+        catalog.maps.sort_by_key(|m| m.number);
+        Ok(catalog)
+    }
+
+    /// The sources other than the one it is from that have map `number` too.
+    fn also_in(&self, number: u32) -> &[String] {
+        self.found_in.get(&number).map_or(&[], |all| all.get(1..).unwrap_or_default())
+    }
+
+    /// The stage browser's "Also in" fact for map `number`, when other sources have it too.
+    pub fn also_in_fact(&self, number: u32) -> Option<(&'static str, String)> {
+        let also = self.also_in(number);
+        (!also.is_empty()).then(|| ("Also in", also.join(", ")))
     }
 
     /// Moves the maps the launcher does not list ([`is_listed`]) out of `maps` into `unlisted`.
@@ -455,38 +508,77 @@ impl Catalog {
         (self.maps, self.unlisted) = (listed, unlisted);
     }
 
-    /// Replaces the RSF stages by the RallySimFans stage folders of `root` (`<root>/Maps/<id>-<name>/`,
-    /// `rbr_formats::rsf`; none when it is empty), after the retail maps; one that does not load stays listed with its
-    /// reason ([`Catalog::availability`]). A folder whose `Tracks<id>.ini` does not read, or whose id a retail map has,
-    /// is reported and left out.
-    pub fn set_community_stages(&mut self, root: &str) {
+    /// Replaces the RSF stages by the RallySimFans stage folders of each game folder `(name, root)` in turn
+    /// (`<root>/Maps/<id>-<name>/`, `rbr_formats::rsf`, and its BTB stages), after the retail maps; one that does not
+    /// load stays listed with its reason ([`Catalog::availability`]). A folder whose `Tracks<id>.ini` does not read, or
+    /// whose id a retail map has, is reported and left out. A stage an earlier folder has (an RSF stage by its id, a
+    /// BTB stage by its folder's name) is listed once, from the first, and is also in the later.
+    pub fn set_community_stages(&mut self, roots: &[(String, PathBuf)]) {
         self.maps.retain(|m| matches!(m.origin, Origin::Retail));
-        if root.trim().is_empty() {
-            return;
-        }
-        for stage in rsf::scan(Path::new(root.trim())) {
-            let stage = match stage {
-                Ok(stage) => stage,
-                Err((folder, e)) => {
-                    eprintln!("launcher: RSF {}: {e}", folder.display());
+        let retail: Vec<u32> = self.maps.iter().chain(&self.unlisted).map(|m| m.number).collect();
+        self.found_in.retain(|number, _| retail.contains(number));
+        for (name, root) in roots.iter().filter(|(_, root)| !root.as_os_str().is_empty()) {
+            for stage in rsf::scan(root) {
+                let stage = match stage {
+                    Ok(stage) => stage,
+                    Err((folder, e)) => {
+                        eprintln!("launcher: RSF {}: {e}", folder.display());
+                        continue;
+                    }
+                };
+                if retail.contains(&stage.id) {
+                    eprintln!("launcher: RSF stage {} has a retail map's number; left out", stage.id);
                     continue;
                 }
-            };
-            if self.maps.iter().chain(&self.unlisted).any(|m| m.number == stage.id) {
-                eprintln!("launcher: RSF stage {} has a retail map's number; left out", stage.id);
-                continue;
+                let found = self.found_in.entry(stage.id).or_default();
+                found.push(name.clone());
+                if found.len() == 1 {
+                    self.maps.push(Map::community_stage(stage));
+                }
             }
-            self.maps.push(Map::community_stage(stage));
+            let taken = self.taken();
+            for map in crate::btb::maps(root, |n| taken.contains(&n)) {
+                self.add_btb(map, name);
+            }
         }
-        let taken = self.taken();
-        self.maps.extend(crate::btb::maps(Path::new(root.trim()), |n| taken.contains(&n)));
+    }
+
+    /// Adds the BTB stage `map` of the source `name`, or notes it in the listed one with its folder's name.
+    fn add_btb(&mut self, map: Map, name: &str) {
+        let folder_name = |m: &Map| m.btb().and_then(|b| b.folder.file_name()).map(|n| n.to_ascii_lowercase());
+        let same = self.maps.iter().find(|m| m.btb().is_some() && folder_name(m) == folder_name(&map));
+        match same.map(|m| m.number) {
+            Some(number) => self.found_in.entry(number).or_default().push(name.to_owned()),
+            None => {
+                self.found_in.insert(map.number, vec![name.to_owned()]);
+                self.maps.push(map);
+            }
+        }
     }
 
     /// Adds the BTB stages in `dir` (`<dir>/<stage>/`): the player's own, in the player's folder
-    /// ([`rbr_btb::player::TRACKS`]).
+    /// ([`rbr_btb::player::TRACKS`]). The player's folder is the first source: a stage a game folder has too is the
+    /// player's, under the number it is listed with.
     pub fn add_tracks_folder(&mut self, dir: &Path) {
         let taken = self.taken();
-        self.maps.extend(crate::btb::folder_maps(dir, |n| taken.contains(&n)));
+        for map in crate::btb::folder_maps(dir, |n| taken.contains(&n)) {
+            let folder_name = |m: &Map| m.btb().and_then(|b| b.folder.file_name()).map(|n| n.to_ascii_lowercase());
+            let same = self.maps.iter_mut().find(|m| m.btb().is_some() && folder_name(m) == folder_name(&map));
+            match same {
+                Some(listed) => {
+                    let number = listed.number;
+                    let folder = map.btb().map(|b| b.folder.clone()).unwrap_or_default();
+                    let name = rbr_btb::stage::stage_name(&folder, number);
+                    listed.stages = vec![Stage { name, map: number, letter: rbr_btb::stage::LETTER }];
+                    listed.origin = map.origin;
+                    self.found_in.entry(number).or_default().insert(0, crate::sources::PLAYER.to_owned());
+                }
+                None => {
+                    self.found_in.insert(map.number, vec![crate::sources::PLAYER.to_owned()]);
+                    self.maps.push(map);
+                }
+            }
+        }
     }
 
     /// Adds the BTB stages of `dir` not listed yet (a stage just added), after the maps listed: every position stays.
@@ -561,15 +653,18 @@ impl Catalog {
             }
         };
         {
-            let cars: Vec<Car> = stored.iter().map(|s| added_car(added, &retail, no_retail, s)).collect();
-            let added: Vec<(Option<String>, String)> =
-                cars.iter().map(|c| (pack_name(c), c.name.to_lowercase())).collect();
-            let kept = |c: &Car| {
-                let (pack, name) = (pack_name(c), c.name.to_lowercase());
-                matches!(c.physics, Physics::Archive)
-                    || !added.iter().any(|(p, n)| (p.is_some() && *p == pack) || *n == name)
+            let mut cars: Vec<Car> = stored.iter().map(|s| added_car(added, &retail, no_retail, s)).collect();
+            let same = |a: &Car, b: &Car| {
+                let pack = pack_name(a);
+                (pack.is_some() && pack == pack_name(b)) || a.name.eq_ignore_ascii_case(&b.name)
             };
-            self.all_cars.retain(kept);
+            // The player's folder is the first source: RSF's copy is "also in".
+            for car in &mut cars {
+                if self.all_cars.iter().any(|c| c.rsf_id.is_some() && same(c, car)) {
+                    car.found_in.push(crate::sources::Kind::Rsf.label().to_owned());
+                }
+            }
+            self.all_cars.retain(|c| matches!(c.physics, Physics::Archive) || !cars.iter().any(|a| same(c, a)));
             self.all_cars.extend(cars);
         }
     }
@@ -1242,7 +1337,7 @@ mod tests {
         let mut catalog = Catalog::default();
         let base = Season { rows: Vec::new(), nice: Vec::new(), bad: Vec::new(), sky: None };
         let check = |catalog: &mut Catalog| {
-            catalog.set_community_stages(root.to_str().unwrap());
+            catalog.set_community_stages(&[("RSF".into(), root.clone())]);
             let map = catalog.map(777).unwrap().clone();
             let rows = environment_rows(&map.season(&base), 777);
             let picks: Vec<_> = [Preset::Good, Preset::Bad, Preset::Random]
@@ -1275,12 +1370,13 @@ mod tests {
         };
         let mut catalog = Catalog::scan(Path::new(&install)).unwrap();
         let retail = catalog.maps.len();
+        let rsf = [("RSF".to_owned(), PathBuf::from(&rsf))];
         catalog.set_community_stages(&rsf);
         let with_rsf = catalog.maps.len();
-        assert!(with_rsf > retail, "no RSF stages in {rsf}");
+        assert!(with_rsf > retail, "no RSF stages in {rsf:?}");
         catalog.set_community_stages(&rsf);
         assert_eq!(catalog.maps.len(), with_rsf);
-        catalog.set_community_stages(" ");
+        catalog.set_community_stages(&[]);
         assert_eq!(catalog.maps.len(), retail);
     }
 }

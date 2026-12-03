@@ -140,8 +140,6 @@ impl Page {
     }
 }
 
-/// The width of the fields' labels, the same on every section.
-const LABEL: f32 = 130.0;
 /// A dropdown choice: every value offered, its settings word and its label; parsing searches the offered words.
 /// (Switch and Present parse case-insensitively, and Rate's word is not a static table, so those three keep
 /// their own parsing and use [`combo`] with an explicit label.)
@@ -188,11 +186,6 @@ pub use crate::theme::{GOOD, WARN};
 /// The page's main action (Start, Drive lesson, Drive SS1): [`kit::primary_button`].
 pub fn start_button(label: &str) -> kit::PrimaryButton<'_> {
     kit::primary_button(label, None)
-}
-
-/// A section's fields: a label and its field a row, the labels lined up across sections.
-pub fn fields<R>(ui: &mut egui::Ui, id: &str, rows: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    egui::Grid::new(id).num_columns(2).spacing([16.0, 8.0]).min_col_width(LABEL).show(ui, rows).inner
 }
 
 /// Why Start cannot run, and what fixes it.
@@ -386,7 +379,6 @@ impl Form {
         let old_telemetry = self.telemetry_udp.clone();
         let old_head_gasket = (self.head_gasket, self.physics);
         let old_car_picks = (self.gearboxes.clone(), self.skins.chosen.clone());
-        let old_folder = self.install_folder.clone();
         let old_recent = (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone());
         let old_codriver =
             (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone(), self.codriver_pack.clone());
@@ -458,7 +450,6 @@ impl Form {
             || old_head_gasket != (self.head_gasket, self.physics)
             || old_car_picks != (self.gearboxes.clone(), self.skins.chosen.clone())
             || old_graphics != self.graphics_key()
-            || old_folder != self.install_folder
             || old_recent != (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone())
             || old_codriver
                 != (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone(), self.codriver_pack.clone())

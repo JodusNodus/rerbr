@@ -122,6 +122,7 @@ impl Form {
             }
             let btb = catalog.maps.get(row.index).and_then(|m| m.btb()).filter(|_| upscaling);
             facts.extend(btb.and_then(|b| textures_fact(sizes.get(&b.folder, &ctx))));
+            facts.extend(catalog.also_in_fact(row.number));
             facts
         };
         let env = stage_browser::Env {

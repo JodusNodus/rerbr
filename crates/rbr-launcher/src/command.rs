@@ -1414,6 +1414,7 @@ mod tests {
             all_cars: Vec::new(),
             unlisted: Vec::new(),
             renamed: Vec::new(),
+            found_in: Default::default(),
             maps: vec![Map {
                 number: 54,
                 stages: vec![Stage { name: "track-54_O".into(), map: 54, letter: 'O' }],
@@ -1426,6 +1427,8 @@ mod tests {
         let paths = || Paths {
             data: here.join("data"),
             patch: None,
+            layers: Vec::new(),
+            rsf: None,
             viewer: PathBuf::from("/bin/viewer"),
             standalone: PathBuf::from("/bin/rbr-standalone"),
             settings: here.join(SETTINGS_FILE),

@@ -1,15 +1,16 @@
-//! Setting up a game folder from the retail disc and the NGP 7 package, without Windows or the installers
-//! (docs/install-from-disc.md): `launcher --install-from-disc DISC NGP OUT`, and the install folder's "Set up from the
-//! disc…" button, which runs it on a thread with a progress line and Cancel.
+//! The retail DVD image as a source (`notes/sources.md` "ISO"): read unpatched, without mounting or the installer
+//! (`rbr_formats::iso9660`, `rbr_formats::installshield`), and only what ReRBR uses copied out, once, into
+//! `<player>/sources/<name>/`, laid out as an installed game: the installer's `Root` files at the top (but its
+//! programs and the retail `physics.rbz`: NGP is its own source) and the content groups ([`CONTENT`]: the stages and
+//! the school's maps, the cars, the HUD bank and stage pictures, the characters, the car shaders) under their own
+//! names. `audio.dat` holds the retail sounds and the original co-driver voice. Folder names are unshield's (spaces and
+//! `<>[]` as `_`). The image is only read, and not needed afterwards.
 //!
-//! OUT gets the disc installer's `Root` group at the top and its other content groups under their own names (its `_`
-//! groups are the installer's own; of the manuals, the English one only), then NGP's files, and last NGP's
-//! `physics.rbz` in place of the retail one. Folder names are unshield's (spaces and `<>[]` as `_`). The 1.02 patch
-//! is only read for the test data (`--extract-test-data`).
+//! Everything is written into a temp folder in `<player>/sources/` and renamed into place at the end; the temp folder
+//! is removed on every exit path but a killed process, so a cancelled or failed import leaves the earlier copy (a
+//! re-run) or nothing. Only the DVD is read: a CD set splits the cabinets over its discs and is refused.
 //!
-//! The NGP package is read first, so a wrong one fails before the disc's 2.7 GB are written. Everything is written
-//! into a temp folder next to OUT and renamed to OUT at the end; the temp folder is removed on every exit path but a
-//! killed process. The inputs are only read.
+//! `--extract-test-data` reads the disc and the 1.02 patch the same way, for the tests' data.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -22,13 +23,12 @@ use std::sync::Mutex;
 use rbr_formats::installshield::Cabinet;
 use rbr_formats::{installshield, iso9660, rbz};
 
-use crate::job::{with_path, Job, Progress, Report, Temp};
-use crate::ngp_install;
-use crate::pages::{GOOD, WARN};
+use super::{Kind, List, Source};
+use crate::job::{with_path, Progress, Report, Temp};
 
-/// A few files per input that show it is what we expect (ignoring case). Other disc releases may differ.
-const RETAIL: [&str; 12] = [
-    "physics.rbz",
+/// A few files that show the image is the retail disc (ignoring case), of those the import copies. Other disc releases
+/// may differ.
+const RETAIL: [&str; 11] = [
     "misc.rbz",
     "audio.dat",
     "RichardBurnsRally.ini",
@@ -51,30 +51,21 @@ const PATCH: [&str; 7] = [
     "VertexShaders/Fog/CarGlass.vso",
 ];
 
-/// The game's 2.7 GB with some room.
+/// The disc installer's groups the import copies besides `Root`'s files.
+const CONTENT: [&str; 9] =
+    ["Maps", "Cars", "Generic", "SGA", "SGS", "Textures", "PixelShaders", "VertexShaders", "sescenes"];
+/// The test data's 2.8 GB with some room.
 const FREE_BYTES: u64 = 3 << 30;
+/// Room kept beside what an import writes.
+const SPARE_BYTES: u64 = 100 << 20;
 /// The patch's group of game files.
 const PATCH_GROUP: &str = "Main group";
-/// Where the settings page's target folder defaults to, under the home folder.
-const DEFAULT_OUT: &str = "Games/Richard Burns Rally";
 
-/// The disc and the new game folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Inputs {
-    /// The disc's `.iso`, or the disc as a folder.
-    pub disc: PathBuf,
-    /// The NGP package's `.7z`, or its folder; none downloads it from gvrc.de.
-    pub ngp: Option<PathBuf>,
-    /// A new or empty folder.
-    pub out: PathBuf,
-}
-
-/// The files written from each input (NGP replaces some retail files).
+/// The files written from the disc and the patch.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
     pub retail: usize,
     pub patch: usize,
-    pub ngp: usize,
 }
 
 /// A failed or cancelled setup's message.
@@ -166,6 +157,7 @@ impl Tree {
     }
 
     /// The lowercase paths written, with their folders.
+    #[cfg(test)]
     fn have(&self) -> HashSet<String> {
         self.names.keys().cloned().collect()
     }
@@ -423,23 +415,6 @@ fn free_bytes(dir: &Path) -> Option<u64> {
     }
 }
 
-/// Sets up `inputs.out`; `report` gets the progress, and `cancel` stops it. On an error OUT is left as it was.
-pub fn install(inputs: &Inputs, report: Report<'_>, cancel: &AtomicBool) -> Result<Counts, Fail> {
-    // NGP's package, downloaded first when none is given, so that a failure comes before the disc is read.
-    let (_download, ngp) = match &inputs.ngp {
-        Some(path) => (None, path.clone()),
-        None => {
-            let out = std::path::absolute(&inputs.out).map_err(with_path(&inputs.out))?;
-            let parent = make_parent(&out)?;
-            let temp = Temp::create(parent, "downloading")?;
-            let package = crate::gvrc::download_ngp_package(&temp.0, report, cancel)?;
-            (Some(temp), package)
-        }
-    };
-    let paths = [&inputs.disc, &ngp];
-    into_new_folder(&paths, &inputs.out, report, cancel, |game, reporter| setup(inputs, &ngp, game, reporter))
-}
-
 /// The folder holding `out`, made.
 fn make_parent(out: &Path) -> Result<&Path, Fail> {
     let parent = out.parent().ok_or_else(|| format!("{} has no parent folder", out.display()))?;
@@ -526,48 +501,8 @@ pub fn extract_test_data(
         disc_cab.extract(&mut install, &retail, reporter)?;
         reporter.step("Writing the 1.02 patch")?;
         patch_cab.extract(&mut main, &patch_files, reporter)?;
-        Ok(Counts { retail: unique(&retail), patch: unique(&patch_files), ngp: 0 })
+        Ok(Counts { retail: unique(&retail), patch: unique(&patch_files) })
     })
-}
-
-/// The setup's steps, writing the game into `game`.
-fn setup(inputs: &Inputs, ngp: &Path, game: &Path, reporter: &mut Reporter) -> Result<Counts, Fail> {
-    // NGP first, so that a wrong one fails before the disc is read.
-    reporter.step("Reading NGP")?;
-    let ngp_install::Package { files: ngp, dirs: ngp_dirs, physics: ngp_physics } = ngp_install::read_ngp(ngp)?;
-    // An unsupported NGP version fails before the disc is read.
-    ngp_install::supported_dll(&ngp)?;
-
-    reporter.step("Reading the retail disc")?;
-    let disc = disc_cabinets(&inputs.disc)?;
-    let retail = retail_files(&disc, &inputs.disc)?;
-
-    let mut tree = Tree::new(game.to_owned()).map_err(with_path(game))?;
-    reporter.total =
-        sizes(&retail, &disc.cab) + ngp.iter().map(|(_, b)| b.len() as u64).sum::<u64>() + ngp_physics.len() as u64;
-    let mut counts = Counts::default();
-    reporter.step("Writing the retail game")?;
-    disc.extract(&mut tree, &retail, reporter)?;
-    counts.retail = unique(&retail);
-    require(&tree.have(), &RETAIL, format!("the retail disc {}", inputs.disc.display()))?;
-    drop(disc);
-
-    reporter.step("Writing NGP")?;
-    for dir in &ngp_dirs {
-        tree.path(dir, true).map_err(|e| format!("{dir}: {e}"))?;
-    }
-    for (rel, bytes) in &ngp {
-        write_bytes(&mut tree, rel, bytes, reporter)?;
-    }
-    // NGP's `physics.rbz` in place of the retail one, as NGP's own install does.
-    write_bytes(&mut tree, "physics.rbz", &ngp_physics, reporter)?;
-    counts.ngp = ngp.len() + 1;
-    Ok(counts)
-}
-
-fn write_bytes(tree: &mut Tree, rel: &str, bytes: &[u8], reporter: &Reporter) -> Result<(), Fail> {
-    let path = tree.path(rel, false).map_err(|e| format!("{rel}: {e}"))?;
-    write_to(&path, bytes, reporter)
 }
 
 /// Writes `bytes` to `path`, making its folder.
@@ -588,33 +523,83 @@ fn unique(files: &[(usize, String)]) -> usize {
     files.iter().map(|(_, p)| p.to_lowercase()).collect::<HashSet<_>>().len()
 }
 
-/// The disc's game files and where they go: the `Root` group at the top, then the other groups but the installer's
-/// (`_...`) by name, each under its name; of the manuals, the English one only.
-fn retail_files(disc: &Cabinets, path: &Path) -> Result<Vec<(usize, String)>, Fail> {
-    let mut groups: Vec<(String, &installshield::Group)> = disc
-        .cab
-        .groups
-        .iter()
-        .map(|g| (unshield_name(&g.name, true), g))
-        .filter(|(name, _)| !name.starts_with('_'))
-        .collect();
-    if !groups.iter().any(|(name, _)| name.eq_ignore_ascii_case("Root")) {
-        return Err(no_root(path));
-    }
-    // Root first, the others by name.
-    groups.sort_by_key(|(name, _)| (!name.eq_ignore_ascii_case("Root"), name.clone()));
-    let mut files = Vec::new();
-    for (name, group) in groups {
-        let root = name.eq_ignore_ascii_case("Root");
-        let manuals = name.eq_ignore_ascii_case("Manuals");
-        for (index, rel) in disc.files(group) {
-            if manuals && !rel.contains('/') && !rel.to_uppercase().ends_with("_ENG.PDF") {
-                continue;
-            }
-            files.push((index, if root { rel } else { format!("{name}/{rel}") }));
+/// The disc's files the import copies and where they go: `Root`'s at the top but its programs and the retail
+/// `physics.rbz`, then each [`CONTENT`] group under its name.
+fn content_files(disc: &Cabinets, path: &Path) -> Result<Vec<(usize, String)>, Fail> {
+    let group = |name: &str| disc.cab.groups.iter().find(|g| unshield_name(&g.name, true).eq_ignore_ascii_case(name));
+    let root = group("Root").ok_or_else(|| no_root(path))?;
+    let skipped = |rel: &str| {
+        let lower = rel.to_ascii_lowercase();
+        [".exe", ".dll"].iter().any(|end| lower.ends_with(end)) || lower == "physics.rbz"
+    };
+    let mut files: Vec<(usize, String)> = disc.files(root).into_iter().filter(|(_, rel)| !skipped(rel)).collect();
+    for name in CONTENT {
+        if let Some(found) = group(name) {
+            let folder = unshield_name(&found.name, true);
+            files.extend(disc.files(found).into_iter().map(|(index, rel)| (index, format!("{folder}/{rel}"))));
         }
     }
     Ok(files)
+}
+
+/// Why the image is refused when its cabinets go on in a volume it does not hold: a CD set's first disc.
+fn whole_set(disc: &Cabinets, files: &[(usize, String)]) -> Result<(), Fail> {
+    let mut volumes: Vec<u16> = files.iter().map(|&(k, _)| disc.cab.files[k].volume()).collect();
+    volumes.sort_unstable();
+    volumes.dedup();
+    for n in volumes {
+        if (disc.open)(n).is_err() {
+            return Err(format!(
+                "data{n}.cab is not on this disc: it is a CD set's, and only the DVD (one disc) can be imported"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The folder an image named `image` is imported into, in `<player>/sources/`: its name without the `.iso`.
+pub fn folder_for(player: &Path, image: &Path) -> PathBuf {
+    let name = image.file_stem().map(|n| unshield_name(&n.to_string_lossy(), false)).unwrap_or_default();
+    let name = name.trim().trim_matches('.');
+    player.join(super::DIR).join(if name.is_empty() { "disc" } else { name })
+}
+
+/// Imports the disc image `image` into the player's folder `player` ([`folder_for`]), replacing an earlier import
+/// of it; the source to list. `report` gets the progress, and `cancel` stops it; on an error or a cancel the folder
+/// is left as it was.
+pub fn import(image: &Path, player: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<Source, Fail> {
+    if !image.exists() {
+        return Err(format!("{} does not exist", image.display()));
+    }
+    let mut reporter = Reporter::new(report, cancel);
+    reporter.step("Reading the disc")?;
+    let disc = disc_cabinets(image)?;
+    let files = content_files(&disc, image)?;
+    require(
+        &with_folders(files.iter().map(|(_, p)| p.as_str())),
+        &RETAIL,
+        format!("the disc image {}", image.display()),
+    )?;
+    whole_set(&disc, &files)?;
+    let out = folder_for(player, image);
+    let parent = make_parent(&out)?;
+    reporter.total = sizes(&files, &disc.cab);
+    let needed = reporter.total + SPARE_BYTES;
+    if free_bytes(parent).is_some_and(|free| free < needed) {
+        let gb = |n: u64| n as f64 / f64::from(1 << 30);
+        return Err(format!("{} needs {:.1} GB free: make room first", parent.display(), gb(needed)));
+    }
+    let temp = Temp::create(parent, "importing")?;
+    let mut tree = Tree::new(temp.0.join("new")).map_err(with_path(&temp.0))?;
+    reporter.step("Copying the disc's stages, cars and sounds")?;
+    disc.extract(&mut tree, &files, &reporter)?;
+    // The earlier import goes into the temp folder (removed with it) only once the new one is complete.
+    if out.exists() {
+        fs::rename(&out, temp.0.join("old")).map_err(with_path(&out))?;
+    }
+    fs::rename(temp.0.join("new"), &out).map_err(with_path(&out))?;
+    let name = image.file_name().map(|n| n.to_string_lossy().into_owned());
+    Ok(Source { kind: Kind::Disc, path: out, image: name })
 }
 
 /// The command line's `--extract-test-data DISC PATCH OUT`: [`extract_test_data`], its steps and its counts.
@@ -631,15 +616,18 @@ pub fn test_data_cli(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The command line's `--install-from-disc DISC NGP OUT`: the setup, its steps and what OUT holds.
-pub fn cli(args: &[String]) -> Result<(), String> {
-    let [disc, ngp, out] = args else {
-        return Err("usage: rerbr --install-from-disc DISC NGP|- OUT".into());
+/// The command line's `--import-disc ISO`: [`import`] into the player's folder `player`, listed last (or in its place
+/// when it was imported before).
+pub fn cli(player: &Path, args: &[String]) -> Result<(), String> {
+    let [image] = args else {
+        return Err("usage: rerbr --import-disc ISO".into());
     };
-    let ngp = (ngp != "-").then(|| ngp.into());
-    let inputs = Inputs { disc: disc.into(), ngp, out: out.into() };
-    let counts = install(&inputs, &print_steps(), &AtomicBool::new(false))?;
-    print!("{}", summary(&inputs.out, counts));
+    let source = import(Path::new(image), player, &print_steps(), &AtomicBool::new(false))?;
+    let settings = crate::settings::read_settings(&player.join(crate::SETTINGS_FILE));
+    let mut list = List::load(player, &settings).unwrap_or_default();
+    list.put(source.clone());
+    list.write(player)?;
+    println!("{}: imported; it is in your sources ({}).", source.path.display(), player.join(super::FILE).display());
     Ok(())
 }
 
@@ -655,169 +643,10 @@ pub(crate) fn print_steps() -> impl Fn(&Progress) + Sync {
     }
 }
 
-/// What OUT holds: the files from each input, and the size and file count of each top-level entry.
-pub fn summary(out: &Path, counts: Counts) -> String {
-    let mut text = format!(
-        "\n{}: {} files from retail, {} from NGP (NGP replaces some retail files)\n",
-        out.display(),
-        counts.retail,
-        counts.ngp
-    );
-    let mut entries: Vec<_> = fs::read_dir(out).into_iter().flatten().filter_map(Result::ok).collect();
-    entries.sort_by_key(|e| e.file_name().to_string_lossy().to_lowercase());
-    for entry in entries {
-        let (files, bytes) = size(&entry.path());
-        let slash = if entry.path().is_dir() { "/" } else { "" };
-        text += &format!("  {:9.1} MB {files:5} {}{slash}\n", bytes as f64 / 1e6, entry.file_name().to_string_lossy());
-    }
-    text + "Choose it as the launcher's game folder (Settings).\n"
-}
-
-/// The files below `path` (or the file) and their bytes.
-fn size(path: &Path) -> (usize, u64) {
-    match fs::read_dir(path) {
-        Ok(entries) => {
-            entries.filter_map(Result::ok).map(|e| size(&e.path())).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
-        }
-        Err(_) => (1, fs::metadata(path).map_or(0, |m| m.len())),
-    }
-}
-
-/// The disc setup of `inputs` as a [`Job`].
-fn setup_job(inputs: Inputs) -> Job<Counts> {
-    Job::start(move |report, cancel| install(&inputs, report, cancel))
-}
-
-/// The "Set up from the disc…" panel under the install folder's field: the disc, the target folder, Set up,
-/// and while it runs the progress line and Cancel.
-#[derive(Default)]
-pub struct DiscSetup {
-    pub open: bool,
-    disc: String,
-    ngp: String,
-    out: String,
-    job: Option<Job<Counts>>,
-    /// The last setup's outcome: what was set up, or why not.
-    status: Option<Result<String, String>>,
-}
-
-impl DiscSetup {
-    /// Opens the panel with `disc` filled in (a dropped `.iso` or folder); nothing is installed until Set up.
-    pub fn set_disc(&mut self, disc: &Path) {
-        self.disc = disc.display().to_string();
-        self.open = true;
-    }
-
-    /// The panel, when open; the new game folder once a setup has finished.
-    pub fn ui(&mut self, ui: &mut egui::Ui) -> Option<String> {
-        if !self.open {
-            return None;
-        }
-        if self.out.is_empty() {
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
-            self.out = home.map(|h| h.join(DEFAULT_OUT).display().to_string()).unwrap_or_default();
-        }
-        let mut done = None;
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.label("Set up the game from the Richard Burns Rally disc, with NGP 7.");
-            ui.colored_label(
-                egui::Color32::GRAY,
-                "NGP (RBR_NGP-7.4.778.507.7z) is downloaded from gvrc.de \
-                 unless you choose a copy. The disc and the files you choose are only read. The game takes about \
-                 2.7 GB.",
-            );
-            let running = self.job.is_some();
-            ui.add_enabled_ui(!running, |ui| {
-                crate::pages::fields(ui, "disc_setup", |ui| {
-                    let rows = [
-                        (
-                            "Disc",
-                            &mut self.disc,
-                            "the disc's .iso, or the disc as a folder",
-                            "The Richard Burns Rally disc image",
-                        ),
-                        (
-                            "NGP (optional)",
-                            &mut self.ngp,
-                            "downloaded from gvrc.de; or choose the NGP package's .7z or folder",
-                            "The NGP 7 package",
-                        ),
-                    ];
-                    for (label, field, hint, prompt) in rows {
-                        ui.label(label);
-                        ui.horizontal(|ui| {
-                            // The field takes what the grid cell leaves past the Choose button.
-                            let field_width = (ui.available_width() - 90.0).clamp(140.0, 420.0);
-                            ui.add(egui::TextEdit::singleline(field).hint_text(hint).desired_width(field_width));
-                            if ui.button("Choose…").clicked() {
-                                if let Some(path) = crate::job::pick_file(prompt) {
-                                    *field = path;
-                                }
-                            }
-                        });
-                        ui.end_row();
-                    }
-                    ui.label("Game folder");
-                    ui.horizontal(|ui| {
-                        let hint = "a new or empty folder";
-                        let field_width = (ui.available_width() - 90.0).clamp(140.0, 420.0);
-                        ui.add(egui::TextEdit::singleline(&mut self.out).hint_text(hint).desired_width(field_width));
-                        if ui.button("Choose…").clicked() {
-                            if let Some(dir) = crate::job::pick_folder("The new game folder") {
-                                self.out = dir;
-                            }
-                        }
-                    });
-                    ui.end_row();
-                });
-            });
-            ui.horizontal(|ui| match &mut self.job {
-                Some(job) => {
-                    if let Some(result) = job.ui(ui) {
-                        self.job = None;
-                        let out = self.out.trim().to_owned();
-                        self.status = Some(match result {
-                            Ok(_) => {
-                                done = Some(out.clone());
-                                Ok(format!("The game is set up in {out}. It is now your game folder."))
-                            }
-                            Err(e) if e.ends_with("cancelled") => Err("Cancelled; nothing was written.".into()),
-                            Err(e) => Err(e),
-                        });
-                    }
-                }
-                None => {
-                    let fields = [&self.disc, &self.out];
-                    let ready = fields.iter().all(|f| !f.trim().is_empty());
-                    if ui.add_enabled(ready, egui::Button::new("Set up")).clicked() {
-                        let path = |f: &String| PathBuf::from(f.trim());
-                        let inputs = Inputs {
-                            disc: path(&self.disc),
-                            ngp: Some(self.ngp.trim()).filter(|n| !n.is_empty()).map(PathBuf::from),
-                            out: path(&self.out),
-                        };
-                        self.status = None;
-                        self.job = Some(setup_job(inputs));
-                    }
-                    if ui.button("Close").clicked() {
-                        self.open = false;
-                    }
-                }
-            });
-            match &self.status {
-                Some(Ok(text)) => ui.colored_label(GOOD, format!("✔ {text}")),
-                Some(Err(text)) => ui.colored_label(WARN, format!("⚠ {text}")),
-                None => ui.label(""),
-            };
-        });
-        done
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ngp_install::NGP;
+    use rbr_formats::{installshield::fixture as cabinet, iso9660::fixture as iso};
 
     #[test]
     fn names_are_unshields() {
@@ -831,8 +660,9 @@ mod tests {
     fn the_checks_name_what_is_missing() {
         let have = with_folders(["Plugins/NGP.dll", "physics.rbz"]);
         assert!(have.contains("plugins"));
-        assert_eq!(missing(&have, &NGP), ["AudioFMOD"]);
-        let err = require(&have, &NGP, "the NGP package x".into()).unwrap_err();
+        let wanted = ["physics.rbz", "Plugins", "AudioFMOD"];
+        assert_eq!(missing(&have, &wanted), ["AudioFMOD"]);
+        let err = require(&have, &wanted, "the NGP package x".into()).unwrap_err();
         assert_eq!(err, "the NGP package x lacks AudioFMOD: is it the right file?");
     }
 
@@ -868,187 +698,156 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn a_bad_input_leaves_nothing_behind() {
-        let dir = crate::test_dir("disc-bad");
-        fs::create_dir_all(dir.join("full")).unwrap();
-        fs::write(dir.join("full/x"), b"x").unwrap();
-        fs::write(dir.join("ngp.7z"), b"not a 7z").unwrap();
-        let inputs = |out: &str| Inputs { disc: dir.clone(), ngp: Some(dir.join("ngp.7z")), out: dir.join(out) };
-        let run = |i: &Inputs| install(i, &|_| {}, &AtomicBool::new(false));
-        assert!(run(&inputs("full")).unwrap_err().contains("is not empty"));
-        assert!(run(&Inputs { disc: dir.join("none"), ..inputs("out") }).unwrap_err().ends_with("does not exist"));
-        // A disk short of FREE_BYTES (a small /tmp) refuses before the inputs are read.
-        let short = free_bytes(&dir).is_some_and(|free| free < FREE_BYTES);
-        let err = run(&inputs("out")).unwrap_err();
-        assert!(err.contains(if short { "GB free" } else { "is not the NGP package" }), "{err}");
-        let left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(left.len(), 2, "{left:?}");
-        fs::remove_dir_all(&dir).unwrap();
+    /// A synthetic retail DVD image: an ISO 9660 image holding `data1.hdr` and `data1.cab` (stored files) with the
+    /// installer's groups, a few files each ([`RETAIL`]'s among them), and what the import leaves out: the programs,
+    /// the retail `physics.rbz`, the videos, the manuals and the installer's own groups. With `cd`, one file starts in
+    /// `data2.cab`, which the image lacks (a CD set's first disc).
+    fn synthetic_dvd(cd: bool) -> Vec<u8> {
+        let root: &[(&str, &str, &[u8])] = &[
+            ("", "misc.rbz", b"misc"),
+            ("", "audio.dat", b"SND1 voices"),
+            ("", "RichardBurnsRally.ini", b"[Settings]"),
+            ("", "physics.rbz", b"retail physics"),
+            ("", "RichardBurnsRally.exe", b"MZ"),
+            ("", "HedgeHog3D.dll", b"MZ"),
+        ];
+        let cars_ini = br#"[Car00]
+FileName = "Cars\xsara\xsara.sgc"
+IniFile = "Cars\xsara\xsara.ini"
+ShaderFile = "Cars\xsara\xsara_shaders.ini"
+ShaderSettings = "Cars\xsara\xsara_shader_settings"
+TexturePath = "Cars\xsara\Textures\"
+"#;
+        let maps: &[(&str, &str, &[u8])] = &[
+            ("", "Tracks.ini", b"[Map54]"),
+            ("", "track-54_E.lbs", b"stage 54"),
+            ("", "track-10_O.lbs", b"stage 10"),
+            ("Textures", "a.dds", b"texture"),
+        ];
+        let (hdr, cab) = cabinet::stored(&[
+            ("Root", root),
+            ("Maps", maps),
+            ("Cars", &[("", "Cars.ini", cars_ini), ("xsara", "xsara.sgc", b"car")]),
+            ("SGA", &[("", "a.sga", b"anim")]),
+            ("SGS", &[("", "a.sgs", b"model")]),
+            ("Generic", &[("", "PC_Generic_1280.bnk", b"bank")]),
+            ("PixelShaders", &[("fog", "a.pso", b"pso")]),
+            ("VertexShaders", &[("fog", "a.vso", b"vso")]),
+            ("Video", &[("", "intro.bik", b"video")]),
+            ("Manuals", &[("", "RBR_ENG.PDF", b"pdf")]),
+            ("_Support_English_Files", &[("", "setup.inx", b"inx")]),
+        ]);
+        let mut hdr = hdr;
+        if cd {
+            // The last file's volume (descriptors from 0x200 + 0x400 + 0x800, 0x57 bytes each, volume at 0x55).
+            let d = 0x200 + 0x400 + 0x800 + 0x57 * 16;
+            hdr[d + 0x55..d + 0x57].copy_from_slice(&2u16.to_le_bytes());
+        }
+        iso::flat(&[("data1.hdr", &hdr), ("data1.cab", &cab)])
     }
 
-    /// The whole setup from the disc and the NGP package (`RBR_DISC`, `RBR_NGP_7Z`), against the extracted
-    /// install (`RBR_DATA`, its groups' folders): the same paths (ignoring
-    /// case) and the same bytes, and NGP's files. A cancelled setup leaves nothing.
-    #[test]
-    fn sets_up_the_game_from_the_downloads() {
-        let env = |key: &str| std::env::var_os(key).map(PathBuf::from);
-        let (Some(disc), Some(ngp), Some(data)) = (env("RBR_DISC"), env("RBR_NGP_7Z"), env("RBR_DATA")) else {
-            eprintln!("skipping: RBR_DISC, RBR_NGP_7Z or RBR_DATA not set");
-            return;
-        };
-        let dir = crate::test_dir("disc-e2e");
-        fs::create_dir_all(&dir).unwrap();
-        let inputs = Inputs { disc, ngp: Some(ngp), out: dir.join("game") };
-
-        // Cancelled once the retail game is being written: no OUT, no temp folder.
-        let cancel = AtomicBool::new(false);
-        let err = install(&inputs, &|p| cancel.store(p.done > 0, Ordering::Relaxed), &cancel).unwrap_err();
-        assert!(err.ends_with("cancelled"), "{err}");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
-
-        let counts = install(&inputs, &|_| {}, &AtomicBool::new(false)).unwrap();
-        assert_eq!(counts, Counts { retail: 1821, patch: 0, ngp: 38 });
-        fn files(root: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
-            for entry in fs::read_dir(root.join(rel)).unwrap() {
-                let entry = entry.unwrap();
+    /// The files below `root`, `/`-separated, sorted.
+    fn listing(root: &Path) -> Vec<String> {
+        fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
+            for entry in fs::read_dir(dir).unwrap().map(Result::unwrap) {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let rel = if rel.is_empty() { name } else { format!("{rel}/{name}") };
                 if entry.path().is_dir() {
-                    files(root, &rel, out);
+                    walk(&entry.path(), &rel, out);
                 } else {
-                    out.push((rel, entry.path()));
+                    out.push(rel);
                 }
             }
         }
-        // The expected files: the install's groups as laid out, then NGP's.
-        let mut expected: HashMap<String, Option<PathBuf>> = HashMap::new();
-        let mut groups: Vec<_> =
-            fs::read_dir(&data).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-        groups.retain(|g| !g.starts_with('_') && data.join(g).is_dir());
-        for group in groups {
-            let mut found = Vec::new();
-            files(&data.join(&group), "", &mut found);
-            for (rel, path) in found {
-                let manual = group == "Manuals" && !rel.to_uppercase().ends_with("_ENG.PDF");
-                if !manual {
-                    let rel = if group == "Root" { rel } else { format!("{group}/{rel}") };
-                    expected.insert(rel.to_lowercase(), Some(path));
-                }
-            }
-        }
-        expected.insert("physics.rbz".into(), None);
-        assert!(crate::ngp_install::is_ngp_archive(&fs::read(inputs.out.join("physics.rbz")).unwrap()));
         let mut out = Vec::new();
-        files(&inputs.out, "", &mut out);
-        // NGP's other files: in Plugins/ and AudioFMOD/, from the package only.
-        for (rel, _) in &out {
-            let lower = rel.to_lowercase();
-            if lower.starts_with("plugins/") || lower.starts_with("audiofmod/") {
-                expected.entry(lower).or_insert(None);
-            }
-        }
-        assert_eq!(out.len(), expected.len());
-        for (rel, path) in &out {
-            let want = expected.get(&rel.to_lowercase()).unwrap_or_else(|| panic!("{rel} is not expected"));
-            if let Some(want) = want {
-                assert!(fs::read(path).unwrap() == fs::read(want).unwrap(), "{rel} differs from {}", want.display());
-            }
-        }
+        walk(root, "", &mut out);
+        out.sort();
+        out
+    }
+
+    /// The import of a synthetic DVD image end to end: only the content is copied, laid out as an installed game; a
+    /// cancelled re-run leaves the earlier copy as it was, a re-run replaces it, and a CD set's disc and an image that
+    /// is not the game are refused with nothing written. No real disc image is read here.
+    #[test]
+    fn imports_a_synthetic_dvd_and_runs_again() {
+        let dir = crate::test_dir("disc-import");
+        let player = dir.join("player");
+        let image = dir.join("Richard Burns Rally.iso");
+        fs::write(&image, synthetic_dvd(false)).unwrap();
+        let run = |report: Report<'_>, cancel: &AtomicBool| import(&image, &player, report, cancel);
+
+        let source = run(&|_| {}, &AtomicBool::new(false)).unwrap();
+        let out = player.join("sources/Richard Burns Rally");
+        assert_eq!(
+            source,
+            Source { kind: Kind::Disc, path: out.clone(), image: Some("Richard Burns Rally.iso".into()) }
+        );
+        let want = [
+            "Cars/Cars.ini",
+            "Cars/xsara/xsara.sgc",
+            "Generic/PC_Generic_1280.bnk",
+            "Maps/Textures/a.dds",
+            "Maps/Tracks.ini",
+            "Maps/track-10_O.lbs",
+            "Maps/track-54_E.lbs",
+            "PixelShaders/fog/a.pso",
+            "RichardBurnsRally.ini",
+            "SGA/a.sga",
+            "SGS/a.sgs",
+            "VertexShaders/fog/a.vso",
+            "audio.dat",
+            "misc.rbz",
+        ];
+        assert_eq!(listing(&out), want);
+        assert_eq!(fs::read(out.join("Maps/track-54_E.lbs")).unwrap(), b"stage 54");
+        // The folder reads as a game folder.
+        assert_eq!(super::super::problem(&out), None);
+        assert_eq!(crate::catalog::Catalog::scan(&out).unwrap().maps.len(), 2);
+
+        // Cancelled while it copies: the earlier import stays, no temp folder is left.
+        fs::write(out.join("misc.rbz"), b"earlier").unwrap();
+        let cancel = AtomicBool::new(false);
+        let err = run(&|p| cancel.store(p.step.starts_with("Copying"), Ordering::Relaxed), &cancel).unwrap_err();
+        assert!(err.ends_with("cancelled"), "{err}");
+        assert_eq!(fs::read(out.join("misc.rbz")).unwrap(), b"earlier");
+        assert_eq!(listing(&player.join("sources")).len(), want.len());
+        // Run again: the copy is replaced.
+        run(&|_| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!(fs::read(out.join("misc.rbz")).unwrap(), b"misc");
+        assert_eq!(listing(&player.join("sources")).len(), want.len());
+
+        // A CD set's disc and a file that is no disc image: refused before anything is written.
+        let cd = dir.join("RBR CD1.iso");
+        fs::write(&cd, synthetic_dvd(true)).unwrap();
+        let err = import(&cd, &player, &|_| {}, &AtomicBool::new(false)).unwrap_err();
+        assert!(err.contains("only the DVD"), "{err}");
+        let junk = dir.join("junk.iso");
+        fs::write(&junk, b"not an image").unwrap();
+        let err = import(&junk, &player, &|_| {}, &AtomicBool::new(false)).unwrap_err();
+        assert!(err.contains("is not the Richard Burns Rally disc"), "{err}");
+        assert!(import(&dir.join("none.iso"), &player, &|_| {}, &AtomicBool::new(false)).is_err());
+        assert_eq!(fs::read_dir(player.join("sources")).unwrap().count(), 1);
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The panel's states drawn offscreen to `RBR_SCREENSHOTS`, with a real setup from the disc and the NGP
-    /// package (`RBR_DISC`, `RBR_NGP_7Z`) run through it: open, running, done, refused, cancelled.
+    /// The import of the real disc (`RBR_DISC`) against the extracted install (`RBR_DATA`, its groups' folders): the
+    /// content's paths (ignoring case) and bytes.
     #[test]
-    fn screenshots_of_the_setup_panel() {
-        let env = |key: &str| std::env::var_os(key).map(|v| v.to_string_lossy().into_owned());
-        let (Some(shots), Some(disc), Some(ngp)) = (env("RBR_SCREENSHOTS"), env("RBR_DISC"), env("RBR_NGP_7Z")) else {
-            eprintln!("skipping: RBR_SCREENSHOTS, RBR_DISC or RBR_NGP_7Z not set");
+    fn imports_the_retail_disc() {
+        let env = |key: &str| std::env::var_os(key).map(PathBuf::from);
+        let (Some(disc), Some(data)) = (env("RBR_DISC"), env("RBR_DATA")) else {
+            eprintln!("skipping: RBR_DISC or RBR_DATA not set");
             return;
         };
-        let dir = crate::test_dir("disc-shots");
-        fs::create_dir_all(&dir).unwrap();
-        let mut folder = String::new();
-        let mut setup = DiscSetup::default();
-        // The first start's page (`window::App::choose_folder`).
-        let page = |folder: &mut String, setup: &mut DiscSetup| {
-            let mut set = None;
-            let rgba = crate::capture::draw(|ctx| {
-                ctx.root_ui(|root| {
-                    egui::CentralPanel::default().show(root, |ui| {
-                        ui.heading("Welcome to ReRBR");
-                        ui.add_space(8.0);
-                        ui.label("ReRBR plays Richard Burns Rally with NGP's physics: choose your game folder.");
-                        ui.add_space(8.0);
-                        if crate::settings_page::folder_row(ui, folder, setup) {
-                            set = Some(folder.clone());
-                        }
-                    })
-                });
-            })
-            .unwrap();
-            (rgba, set)
-        };
-        let shot = |name: &str, rgba: &[u8]| crate::capture::write_png(&Path::new(&shots).join(name), rgba).unwrap();
-        shot("setup-closed.png", &page(&mut folder, &mut setup).0);
-        setup.open = true;
-        (setup.disc, setup.ngp) = (disc, ngp);
-        shot("setup-open.png", &page(&mut folder, &mut setup).0);
-        setup.out = dir.join("Richard Burns Rally").display().to_string();
-        let inputs = |s: &DiscSetup| Inputs {
-            disc: s.disc.clone().into(),
-            ngp: Some(s.ngp.clone().into()),
-            out: s.out.clone().into(),
-        };
-        setup.job = Some(setup_job(inputs(&setup)));
-        let mut running = None;
-        let done = loop {
-            let (rgba, set) = page(&mut folder, &mut setup);
-            let half = setup.job.as_ref().is_some_and(|j| {
-                let p = j.progress.lock().unwrap();
-                p.total > 0 && p.done > p.total / 3
-            });
-            if half && running.is_none() {
-                running = Some(rgba.clone());
-            }
-            if let Some(set) = set {
-                break (rgba, set);
-            }
-        };
-        shot("setup-running.png", &running.expect("no frame while it ran"));
-        shot("setup-done.png", &done.0);
-        assert_eq!(done.1, setup.out);
-        assert_eq!(folder, setup.out);
-        assert!(Path::new(&folder).join("RichardBurnsRally.ini").is_file());
-        // The same folder again: refused, as it is not empty.
-        setup.job = Some(setup_job(inputs(&setup)));
-        let refused = loop {
-            let (rgba, _) = page(&mut folder, &mut setup);
-            if setup.job.is_none() {
-                break rgba;
-            }
-        };
-        shot("setup-refused.png", &refused);
-        assert!(matches!(&setup.status, Some(Err(e)) if e.contains("is not empty")));
-        // Cancelled while it writes: no folder and no temp folder left.
-        setup.out = dir.join("cancelled").display().to_string();
-        setup.job = Some(setup_job(inputs(&setup)));
-        let cancelled = loop {
-            if let Some(job) = &setup.job {
-                if job.progress.lock().unwrap().done > 0 {
-                    job.cancel.store(true, Ordering::Relaxed);
-                }
-            }
-            let (rgba, _) = page(&mut folder, &mut setup);
-            if setup.job.is_none() {
-                break rgba;
-            }
-        };
-        shot("setup-cancelled.png", &cancelled);
-        assert_eq!(setup.status, Some(Err("Cancelled; nothing was written.".into())));
-        let left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(left, ["Richard Burns Rally"]);
-        fs::remove_dir_all(&dir).unwrap();
+        let player = crate::test_dir("disc-import-retail");
+        let source = import(&disc, &player, &|_| {}, &AtomicBool::new(false)).unwrap();
+        for rel in listing(&source.path) {
+            let top = rel.split('/').next().unwrap_or_default();
+            let group =
+                if rel.contains('/') && CONTENT.iter().any(|g| g.eq_ignore_ascii_case(top)) { "" } else { "Root/" };
+            let want = rbr_formats::cars::resolve(&data, &format!("{group}{rel}")).unwrap_or_else(|| panic!("{rel}"));
+            assert!(fs::read(source.path.join(&rel)).unwrap() == fs::read(want).unwrap(), "{rel} differs");
+        }
+        fs::remove_dir_all(&player).unwrap();
     }
 }

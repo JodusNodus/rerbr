@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use super::*;
-use crate::content::source::{names, open as open_source};
+use crate::content::source::{names, open as open_source, read};
 
 #[derive(Clone, Copy, Debug)]
 enum Pack {
@@ -205,8 +205,8 @@ fn a_synthetic_installer_lists_extracts_and_reads_in_every_flavour() {
                 if solid {
                     assert_eq!(entry("Maps/a.txt").size, A.len() as u64, "{what}");
                 }
-                assert_eq!(source.read(&entry("Maps/a.txt")).unwrap(), A, "{what}");
-                assert_eq!(source.read(&entry("Maps/x/y.txt")).unwrap(), b"inner", "{what}");
+                assert_eq!(read(&*source, &entry("Maps/a.txt")).unwrap(), A, "{what}");
+                assert_eq!(read(&*source, &entry("Maps/x/y.txt")).unwrap(), b"inner", "{what}");
                 let out = dir.join("out");
                 let wanted: Vec<_> = source.entries().iter().map(|e| (e.path.clone(), e.path.clone())).collect();
                 let mut bytes = 0;
@@ -288,7 +288,7 @@ fn real_installers() {
             assert!(settings.clone().count() > 0 && settings.into_iter().all(|w| w.section.starts_with("8994O_")));
             // The nested 7z's file reads through the installer.
             let ini_entry = source.entries().iter().find(|e| e.path.join("/") == "Maps/track-8994_O.ini").unwrap();
-            assert!(!source.read(ini_entry).unwrap().is_empty());
+            assert!(!read(&*source, ini_entry).unwrap().is_empty());
         }
         // Every file extracts: an .rbz opens as a zip whose entries read with matching CRCs, any other file is not empty.
         let dest = crate::test_dir("nsis-extract");
