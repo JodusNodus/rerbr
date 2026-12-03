@@ -49,8 +49,8 @@ Embedded-only readers take the bytes directly (`rbr_formats::embedded::file`), w
 resolves the install's `TrackSettings.ini` (import-time: the weather names a stage without its own borrows).
 `Data::member` still serves `misc.rbz` (weather's tests), `Scripts.rbz` (`handles.rs` flip scripts) and `ghosts.rbz` (`school_demo`). Left as they are: NGP's `physics.rbz`
 reads (`setup.rs`, `catalog.rs`, `install.rs`, `car_pace.rs`), the stage texture archives (index-based reads), and
-`Scripts.rbz`'s bulk read in `characters/load.rs` (whole archive plus community overlay) and `LM_Driver.ini` in
-`characters/incar.rs` (index scan).
+`Scripts.rbz`'s bulk read in `characters/load.rs` (whole archive plus community overlay). The in-car crew reads
+nothing from the install since 2026-12-03 (`LM_Driver.ini` and the crew's figures retired; ours built in).
 
 Install-first through `Data`'s bytes API: `Cars/Cars.ini` (`Data::read`). No longer read (2026-12-03): `Textures/fence.dat`, `Textures/car_dpshad2.tga` and the menu bank's pace sprites (their retail A/B paths removed). The particle files (`PS_*.ini`,
 `particles.dat`, `particletextures.ini`, `splashalpha.tga`, `Tracks.ini`'s particle entry) are no longer read at all.
@@ -165,8 +165,8 @@ The A list (tolerated, skipped with a log line, no error):
 - `Root/Scripts.rbz` members (`rbr-standalone/src/handles.rs:objects_before_car`): no flip spectators when the
   scripts are missing (silent); when the scripts resolve (patch) but the spectator models
   (`SGS/mo_spectator_*.sgs`) do not, each script logs `flip spectators skipped: ...` and contributes nothing
-  (`interactive handles 0`). The viewer's characters and crew log `characters: not loaded: Scripts.rbz: not found`
-  and `crew: not loaded: ...` and draw without them; our crowd and flip helpers (built in) draw either way.
+  (`interactive handles 0`). The viewer's characters log `characters: not loaded: Scripts.rbz: not found`
+  and draw without them; our crowd, flip helpers and in-car crew (built in) draw either way.
 - `Textures/fence.dat`: not read (2026-12-03); the fences always draw our textures made in code
   (`fences/mod.rs:stand_in`). The particles are built in (`particles/builtin.rs`), so no file is missing for them.
 - `Cars/GhostCarSettings.ini`: no longer read (2026-12-02); `ghost::Look::default` holds its three values (ambient
@@ -181,8 +181,9 @@ The A list (tolerated, skipped with a log line, no error):
   wet road, grass, brush, branches, thuds, scrape, tarmac skid, glass) with default gains/distances and an empty
   engine, the co-driver empty; the FMOD bank plays the engine. `SchoolBank` is untouched (disc-less has no school).
 - The car shadow texture (`Textures/car_dpshad2.tga`): not read (its decal removed 2026-12-03; our contact shadow
-  always). The cloud faces (`Maps/Clouds_textures.rbz`): read only by the retail look (without `Enhance::lighting`,
-  whose volumetric clouds hide them); our look does not read them (2026-12-03, traced, shots pixel-identical). RBRHUD dials are the car pack's content, not retail.
+  always). The cloud faces (`Maps/Clouds.lbs`, `Maps/Clouds.ini`, `Maps/Clouds_textures.rbz`) and the stages'
+  baked shadow light maps (`ShadowTexture`, `track-*_textures/shadow_*.dat`): not read (the retail look removed
+  2026-12-03; our sky, clouds and sun shadows stand in). RBRHUD dials are the car pack's content, not retail.
 
 The B list (embedded-only complete since 3b unless noted; one Rust test per file, gated on
 `RBR_DATA`, checks the embedded bytes against the retail file with the code's own parser):

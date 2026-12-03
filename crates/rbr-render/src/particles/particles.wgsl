@@ -300,11 +300,7 @@ fn fs_soft(in: Out) -> @location(0) vec4<f32> {
     } else {
         rgb = graded(texel.rgb * in.color.rgb * (effects.ambient.rgb * sky + effects.sun_colour.rgb * sun + lamps));
     }
-    if (VOLUMETRICS) {
-        rgb = volume_lit_rgb(in.world, rgb);
-    } else {
-        rgb = mix(rgb, frame.fog_color.rgb, in.haze);
-    }
+    rgb = volume_lit_rgb(in.world, rgb);
     let blended = blended_alpha(rgb, alpha);
     return vec4<f32>(linear(rgb) * blended, blended);
 }

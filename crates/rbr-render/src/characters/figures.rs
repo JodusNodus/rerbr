@@ -99,10 +99,28 @@ const WALK: &str = "walk_neutral_01";
 const PUSH: &str = "push";
 
 /// A figure read: its tree, rest and model index.
-struct Glb {
-    skeleton: Skeleton,
+pub(super) struct Glb {
+    pub skeleton: Skeleton,
     rest: Rest,
-    model: usize,
+    pub model: usize,
+}
+
+impl Glb {
+    /// Every node's matrix at rest, by tree node, under the root's mirror into stage axes (as a baked clip's).
+    pub(super) fn rest_world(&self) -> Vec<Mat4> {
+        let mut world: Vec<Mat4> = Vec::with_capacity(self.rest.len());
+        for (i, node) in self.skeleton.nodes.iter().enumerate() {
+            let local = match i {
+                0 => Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0)),
+                _ => {
+                    let (t, r, s) = self.rest[i];
+                    Mat4::from_scale_rotation_translation(s, r, t)
+                }
+            };
+            world.push(node.parent.map_or(Mat4::IDENTITY, |p| world[p]) * local);
+        }
+        world
+    }
 }
 
 /// A clip set: its tree's names and rest, and its animations' channels by that tree's node.
@@ -291,7 +309,7 @@ type Rest = Vec<(Vec3, Quat, Vec3)>;
 
 /// Reads a figure's `.glb` (`label` names it in messages): its tree under a root, and the meshes of the nodes
 /// `wanted` takes (by name, with the [`Lod`] they draw at) as a [`Model`] pushed to `models`.
-fn read(
+pub(super) fn read(
     label: &str,
     bytes: &[u8],
     models: &mut Vec<Model>,
@@ -484,7 +502,6 @@ fn image_texture(
 fn draw_state(texture: crate::stage::TextureRef, cut: bool) -> DrawState {
     DrawState {
         textures: [Some(texture), None],
-        shadow: None,
         address: [Address::Wrap; 2],
         second_texture: false,
         alpha_ref: cut.then_some(super::load::ALPHA_REF),

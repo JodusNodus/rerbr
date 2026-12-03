@@ -533,7 +533,6 @@ impl GhostCar {
         let colour = look.ambient.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
         let state = DrawState {
             textures: [Some(ramp), None],
-            shadow: None,
             address: [Address::Clamp; 2],
             second_texture: false,
             alpha_ref: None,

@@ -4,15 +4,13 @@ use super::enhance::{AntiAliasing, Enhance, ReflectionScale};
 use super::gpu::Gpu;
 use super::meshes::mesh_bounds;
 use super::meshes::{transformed_vertices, GpuDraw, GpuMesh, InteractiveGpu, Packing};
-use super::pipelines::{cutout, layouts, prepassed, vertex_entry, Context, DrawPass, PipelineKey, Pool};
+use super::pipelines::{cutout, layouts, prepassed, Context, DrawPass, PipelineKey, Pool, VERTEX_ENTRY};
 use super::placed as placed_gpu;
 use super::reflection::{paint_reflects, reflects, Reflection, ScreenReflection};
 use super::shadows::shadow_map;
 use super::sun_mask::SunMask;
 use super::textures::dds_texture;
-use super::textures::{
-    bind_group, bind_key, depth_view, luminance_texture, solid_texture, Glow, GlowKind, Samplers, Views, CLEAR, WHITE,
-};
+use super::textures::{bind_group, bind_key, depth_view, solid_texture, Glow, GlowKind, Samplers, Views, CLEAR, WHITE};
 use super::uniforms::{frame_index, FrameBinding, FrameUniform};
 use super::uniforms::{LampUniform, MAX_LAMPS};
 use super::Renderer;
@@ -60,18 +58,15 @@ impl Renderer {
         let [frame_layout, shadow_layout, texture_layout] = layouts(&device);
         let (shadow_view, shadow_layers, shadow_sampler) = shadow_map(&device);
 
-        // A stage drawn at a time of day (`relight`, `Atmosphere::night`) needs the normals the baked draws do not
-        // store, and at night the headlights' shadows use the sun's first cascade.
-        let timed = stage.atmosphere.relight.is_some() || stage.atmosphere.night;
         let quality = sun::Quality::of(&enhance);
-        let sun = (enhance.lighting || timed).then(|| SunShadow::new(&device, &texture_layout, quality));
-        let sun_range = sun.as_ref().map(|sun| shadows::ShadowRange::sun(&device, &queue, &sun.view, quality));
-        let sun_view = sun.as_ref().map_or_else(|| sun::placeholder(&device), |sun| sun.view.clone());
+        let sun = SunShadow::new(&device, &texture_layout, quality);
+        let sun_range = shadows::ShadowRange::sun(&device, &queue, &sun.view, quality);
+        let sun_view = sun.view.clone();
         let taa = enhance.anti_aliasing == AntiAliasing::Taa;
         let surroundings_side = reflection::surroundings_side(enhance.reflection_scale);
         let reflection = Reflection::new(&device, format, reflection::REFLECTION_SIZE);
         let surroundings = Reflection::new(&device, format, surroundings_side);
-        let probes = probes::Probes::new(&device, format, &stage.driveline, enhance.lighting, surroundings_side);
+        let probes = probes::Probes::new(&device, format, &stage.driveline, surroundings_side);
         let skylight = SkyLight::new(&device);
         let cube_view = |cube: &Reflection| {
             cube.cube.create_view(&wgpu::TextureViewDescriptor {
@@ -92,7 +87,7 @@ impl Renderer {
             format,
             (enhance.mirrors, enhance.reflection_rate, enhance.reflection_scale),
         );
-        let ground_light = bounce::Ground::new(&device, stage, enhance.lighting);
+        let ground_light = bounce::Ground::new(&device, stage);
         let world_box = (stage.meshes.iter().filter(|m| m.anchor == Anchor::World).flat_map(|m| &m.vertices))
             .map(|v| Vec3::from(v.position))
             .filter(|&p| crate::coords::on_stage(p))
@@ -100,10 +95,8 @@ impl Renderer {
         let shadow_range = shadows::ShadowRange::new(&device, &shadow_view);
         // The volumetric clouds' shadow map ([`cloud_volume::shadow_target`]), read by every draw.
         let (cloud_shadow_view, cloud_shadow_sampler) = cloud_volume::shadow_target(&device);
-        // The stage's vertices are prepared for the lit draws (`prepare`); the instanced ones' records, baked with the
-        // lighting, and crowns are bound with the frame.
-        let lit = enhance.lighting || enhance.wet || timed;
-        let placed_storage = placed_gpu::Storage::new(&device, &stage.placed, enhance.lighting, lit);
+        // The instanced models' records and crowns are bound with the frame.
+        let placed_storage = placed_gpu::Storage::new(&device, &stage.placed);
         let frames = [(); 3].map(|_| {
             let buffer = gpu_util::uniform_buffer(&device, "frame", size_of::<FrameUniform>());
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -160,7 +153,7 @@ impl Renderer {
         let shadow_frame =
             gpu_util::bind_group(&device, "shadow frame", &shadow_layout, &[frames[0].buffer.as_entire_binding()]);
 
-        let samplers = Samplers::new(&device, if enhance.anisotropy { 16 } else { 1 });
+        let samplers = Samplers::new(&device, 16);
         let mut dial_targets = BTreeMap::new();
         let mut dial_bases: Vec<(&str, &[u8], wgpu::TextureView)> = Vec::new();
         let mut glows = BTreeMap::new();
@@ -199,9 +192,6 @@ impl Renderer {
                             dds_texture(&device, &queue, &dds::parse(bytes).ok()?)
                         }
                         Image::Solid(texel) => solid_texture(&device, &queue, *texel),
-                        Image::Shadow { width, height, pixels } => {
-                            luminance_texture(&device, &queue, *width, *height, pixels)
-                        }
                         Image::Dial { base, glow, display, .. } => {
                             let kind = if *display { GlowKind::Display } else { GlowKind::Dial };
                             if let Some(glow) = glow.as_deref().and_then(|b| lit(b, kind)) {
@@ -280,12 +270,7 @@ impl Renderer {
             shader: shader.clone(),
             layout: layout.clone(),
             made_layout: made_layout.clone(),
-            vertex: vertex_entry(enhance),
-            water_plus: enhance.water || enhance.wet,
-            cabin: enhance.cabin,
             grass: enhance.grass.is_some(),
-            lighting: enhance.lighting,
-            volumetrics: enhance.lighting,
             low_detail: enhance.detail.low(),
             debug_view: enhance.debug_view.code(),
             cube_shift: reflection::cube_shift(surroundings_side),
@@ -321,7 +306,7 @@ impl Renderer {
             // A lit draw is only drawn with its views' pipelines: its `main` is the outside one, not a third to compile.
             let main = viewed.as_ref().map_or_else(|| pipeline_in(DrawPass::Main), |[outside, _]| outside.clone());
             // The car's lit draws are shaded after the prepass by their outside view's pipeline.
-            let prepassed = prepassed(&draw.state, context.lighting, pipeline.cabin()).then(|| {
+            let prepassed = prepassed(&draw.state, pipeline.cabin()).then(|| {
                 let lit = pipeline.takes_views();
                 [DrawPass::DepthPrepass, DrawPass::AfterPrepass].map(|pass| {
                     let key = if lit && pass == DrawPass::AfterPrepass {
@@ -358,7 +343,7 @@ impl Renderer {
         };
 
         let mut slots = Vec::with_capacity(stage.meshes.len());
-        let cut_out = if enhance.lighting { foliage::cut_out(stage, cutout) } else { HashMap::new() };
+        let cut_out = foliage::cut_out(stage, cutout);
         let plant = |draw: &Draw| cut_out.get(&draw.state.textures[0]?).filter(|_| cutout(&draw.state));
         let ground = stage.atmosphere.relight.map(|_| crate::relight::Ground::of(stage));
         // The puddles show in wet weather only (`wet_plus`).
@@ -371,29 +356,26 @@ impl Renderer {
         let (solid, blended) = stage.meshes.split_at(first_blended.unwrap_or(stage.meshes.len()));
         let mut interactive_slots = HashMap::with_capacity(stage.interactive.len());
         let over = crate::sky_dome::Over::of(&stage.meshes, &stage.driveline);
-        // A stage mesh's vertices as drawn, when they are not its own: the sun's light needs the normals the baked stage
-        // draws do not store, the sun's shadows the plants.
+        // A stage mesh's vertices as drawn: the sun's light needs the normals the baked stage draws do not store, the
+        // sun's shadows the plants.
         let prepare = |mesh: &Mesh| {
-            lit.then(|| {
-                let mut vertices = sun::with_normals(mesh);
-                // The fences carry their own light (`fences::FENCE`).
-                if mesh.anchor == Anchor::World && !crate::fences::is_fence(mesh) {
-                    if let Some(ground) = &ground {
-                        vertices = ground.on_foliage(vertices, mesh);
-                    }
-                    vertices = foliage::with_plants(vertices, mesh, plant);
-                    if let Some(heights) = &heights {
-                        vertices = puddles::with_lowness(vertices, mesh, heights);
-                    }
+            let mut vertices = sun::with_normals(mesh);
+            // The fences carry their own light (`fences::FENCE`).
+            if mesh.anchor == Anchor::World && !crate::fences::is_fence(mesh) {
+                if let Some(ground) = &ground {
+                    vertices = ground.on_foliage(vertices, mesh);
                 }
-                vertices
-            })
+                vertices = foliage::with_plants(vertices, mesh, plant);
+                if let Some(heights) = &heights {
+                    vertices = puddles::with_lowness(vertices, mesh, heights);
+                }
+            }
+            vertices
         };
         // The instanced models' vertices, as a mesh's but for what is the world's alone (`placed::prepared_model`).
         // Their meshes follow the solid ones (at the props), the blended after the rest.
-        let models = (!stage.placed.groups.is_empty()).then(|| {
-            placed_gpu::Models::new(&device, &queue, &stage.placed, &placed_storage, lit, ground.as_ref(), plant)
-        });
+        let models = (!stage.placed.groups.is_empty())
+            .then(|| placed_gpu::Models::new(&device, &queue, &stage.placed, &placed_storage, ground.as_ref(), plant));
         let mut placed_meshes: Vec<GpuMesh> = stage
             .placed
             .groups
@@ -472,14 +454,13 @@ impl Renderer {
             let drawn = prepared.next().expect("one per stage mesh");
             // Under the physically based sky a sky dome is left out: the sky is ours (`crate::sky_dome`).
             let sky_dome = over.as_ref().is_some_and(|o| o.roofed_by(mesh));
-            if mesh.draws.is_empty() || (sky_dome && enhance.lighting) {
+            if mesh.draws.is_empty() || sky_dome {
                 slots.push(None);
                 continue;
             }
             slots.push(Some(meshes.len()));
             let backdrop = mesh.anchor == Anchor::World && mesh.layer == Layer::Sky;
-            let drawn = drawn.as_deref().unwrap_or(&mesh.vertices);
-            let (slot, first_index) = packing.add(&device, drawn, &mesh.indices, backdrop);
+            let (slot, first_index) = packing.add(&device, &drawn, &mesh.indices, backdrop);
             // A mirror's glass (`mirrors::mark`): a lit draw with a marked corner.
             let mirror = |draw: &Draw| {
                 enhance.mirrors
@@ -541,7 +522,7 @@ impl Renderer {
         let ambient = models.and_then(|m| m.finish(&device, &stage.placed, &mut buffers, &mut meshes, &placed_storage));
         pipelines.finish();
         rbr_btb::phases::mark("gpu: mesh prepare, buffer upload, pipelines");
-        let ground_light = enhance.lighting.then(|| {
+        let ground_light = {
             let start = std::time::Instant::now();
             let tiles = occlusion::bake(&device, &queue, &texture_layout, &meshes, &buffers, &stage.driveline);
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
@@ -554,17 +535,11 @@ impl Renderer {
                 ambient.apply(&device, &queue, &mut buffers);
             }
             ground_light
-        });
+        };
         let depth_size = (1, 1);
         let depth_view = depth_view(&device, depth_size);
-        let cloud_volume = cloud_volume::CloudVolume::new(
-            &context,
-            &queue,
-            &frame_layout,
-            enhance.lighting,
-            &frames[0].buffer,
-            cloud_shadow_view,
-        );
+        let cloud_volume =
+            cloud_volume::CloudVolume::new(&context, &queue, &frame_layout, &frames[0].buffer, cloud_shadow_view);
         let sky = context.sky_pipeline(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sky"),
             bind_group_layouts: &[Some(&frame_layout), Some(cloud_volume.sky_layout())],
@@ -581,7 +556,7 @@ impl Renderer {
             &context,
             (mask_layout, &frame_layout),
             &depth_view,
-            sun_range.as_ref().map(|range| &range.view),
+            Some(&sun_range.view),
             depth_size,
             quality,
         );
@@ -592,7 +567,7 @@ impl Renderer {
         let screen_reflection = rays.map(|rays| {
             ScreenReflection::new(
                 &device,
-                (&shader, vertex_entry(enhance), "fs_reflect", rays),
+                (&shader, VERTEX_ENTRY, "fs_reflect", rays),
                 [&frame_layout, &texture_layout],
                 format,
                 depth_size,
@@ -600,38 +575,27 @@ impl Renderer {
                 enhance.reflection_scale == ReflectionScale::Full,
             )
         });
-        // The froxel volume reads the height fog and the shadow cascades, so it needs the lighting's ground and
-        // maps: it is the fog of our lighting, and off without it.
-        let mut volumetrics = enhance.lighting.then(|| {
-            crate::volumetrics::Volume::new(
-                &device,
-                depth_size,
-                &sun_view,
-                cloud_volume.shadow_map(),
-                &skylight.sky_view,
-                &skylight.aerial,
-            )
-        });
-        if let Some(volume) = &mut volumetrics {
-            volume.bind(&device, depth_size);
-        }
+        // The froxel volume, the fog of our lighting, reads the height fog and the shadow cascades.
+        let mut volumetrics = crate::volumetrics::Volume::new(
+            &device,
+            depth_size,
+            &sun_view,
+            cloud_volume.shadow_map(),
+            &skylight.sky_view,
+            &skylight.aerial,
+        );
+        volumetrics.bind(&device, depth_size);
         let post = Post::new(
             (&device, &queue),
             output_format,
             depth_size,
             (&depth_view, cloud_volume.shadow_map()),
-            volumetrics.as_ref().map(|volume| volume.lit().clone()),
+            volumetrics.lit().clone(),
             taa,
             enhance.debug_view.code(),
             stage.atmosphere.grade.as_deref(),
         );
-        let effects = Effects::new(
-            &device,
-            format,
-            &depth_view,
-            &sun_view,
-            volumetrics.as_ref().map(|volume| volume.lit().clone()),
-        );
+        let effects = Effects::new(&device, format, &depth_view, &sun_view, volumetrics.lit().clone());
         let motion = taa.then(|| motion::Motion::new(&device, &shader, &shadow_layout, buffers.len()));
         let taa = motion.as_ref().map(|m| crate::taa::Taa::new(&device, depth_size, depth_size, &depth_view, m.view()));
         let motion_blur = match (&taa, &motion) {
@@ -710,7 +674,7 @@ impl Renderer {
             surroundings,
             probes,
             skylight,
-            fog_ground: enhance.lighting.then(|| crate::height_fog::Ground::of(&stage.meshes)).flatten(),
+            fog_ground: crate::height_fog::Ground::of(&stage.meshes),
             particles: None,
             glass: None,
             mirrors,

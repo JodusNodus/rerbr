@@ -24,7 +24,7 @@ pub struct Sample {
     pub assist: Option<Assist>,
     /// `CSigIncarShake` as `E45_P3210` (0x523210) builds it from the driver's seat spring: its five vectors (signal
     /// `+0x10` to `+0x50`), body frame, m. [`CAMERA_SHAKE`] is the views' (`crate::views::Mount::shaken`), and
-    /// `characters::crew::lean` leans the driver by all five. Zero when the block is too short.
+    /// `characters::incar::lean` leans the driver by all five. Zero when the block is too short.
     pub shake: [Vec3; 5],
     /// The start hold `CCar+0x1670`: while it is positive the driver ignores the controls (`OnCarControl`'s gate).
     pub hold: f32,

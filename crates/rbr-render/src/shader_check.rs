@@ -98,20 +98,15 @@ fn flags<'a>(names: &[&'a str]) -> Vec<Vec<(&'a str, f64)>> {
 fn every_shader_builds_for_vulkan() {
     let none = || vec![Vec::new()];
     let mut failures = Vec::new();
-    failures.extend(check(
-        "stage",
-        crate::renderer::SHADER,
-        &flags(&["ALPHA_TEST", "WATER_PLUS", "CABIN", "LIGHTING", "MIRRORS", "GRASS", "VOLUMETRICS"]),
-    ));
+    failures.extend(check("stage", crate::renderer::SHADER, &flags(&["ALPHA_TEST", "CABIN", "MIRRORS", "GRASS"])));
     let taps = [("SSR_RAYS", 1.0), ("SSR_ITERATIONS", 32.0)];
     failures.extend(check("stage quality", crate::renderer::SHADER, &[taps.to_vec()]));
     failures.extend(check("depth pyramid", crate::renderer::PYRAMID_SHADER, &none()));
     let rain = none().into_iter().map(|c| [c, vec![("NEAR_COUNT", 1.0)]].concat()).collect::<Vec<_>>();
     failures.extend(check("rain", &crate::effects::rain_source(), &rain));
-    // The soft particles sample the froxel volume with `VOLUMETRICS`, the rest without it: both override sets.
-    failures.extend(check("particles", &crate::particles::gpu::source(), &[vec![], vec![("VOLUMETRICS", 1.0)]]));
+    failures.extend(check("particles", &crate::particles::gpu::source(), &none()));
     failures.extend(check("particle target", crate::particle_target::SHADER, &none()));
-    failures.extend(check("post", crate::post::SHADER, &flags(&["VOLUMETRICS"])));
+    failures.extend(check("post", crate::post::SHADER, &none()));
     failures.extend(check("taa", crate::taa::SHADER, &none()));
     failures.extend(check("motion blur", crate::motion_blur::SHADER, &none()));
     failures.extend(check("tyre marks", crate::skidmarks_pass::TYRE_SHADER, &none()));

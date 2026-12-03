@@ -209,7 +209,6 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
                 .then_some(Surface { normal, highlight, sheen, light, layers });
             let state = |alpha_ref, blend| DrawState {
                 textures: [first, second],
-                shadow: None,
                 address: [Address::Wrap; 2],
                 second_texture: second.is_some(),
                 alpha_ref,
@@ -707,7 +706,6 @@ mod tests {
     fn objects_out_of_the_sun_cascades_get_meshes_of_their_own() {
         let state = DrawState {
             textures: [None; 2],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: Some(CUTOUT_REF),
@@ -738,7 +736,6 @@ mod tests {
     fn state() -> DrawState {
         DrawState {
             textures: [None; 2],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: None,

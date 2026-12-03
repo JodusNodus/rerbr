@@ -1,5 +1,5 @@
-//! Real-time sun shadows on the stage (`sun.wgsl`, sampled by `sun_light` in `shader.wgsl`): a renderer addition
-//! behind [`crate::renderer::Enhance`], not the game's look. The stages' baked light maps hold the sun's shadows on
+//! Real-time sun shadows on the stage (`sun.wgsl`, sampled by `sun_light` in `shader.wgsl`): a renderer addition,
+//! not the game's look. The stages' baked light maps (no longer read) held the sun's shadows on
 //! the ground chunks only, at one atlas per stage, for the bake's sun; these cascades cover the near [`SPLITS`] metres
 //! at full resolution, cast by every opaque and alpha-tested stage draw (so foliage dapples the light) and received by
 //! every stage draw. A fourth layer ([`far`]) holds the stage about the eye out to [`FAR_RADIUS`] at about a metre a
@@ -53,13 +53,13 @@ pub(crate) struct Quality {
 }
 
 impl Quality {
-    /// The maps' quality for `enhance`: [`Detail::Ultra`] and [`Detail::Low`] count with the sun's shadows, Low at
-    /// half the texels (the soft shadows' reach in metres the same).
+    /// The maps' quality for `enhance`'s detail: [`Detail::Low`] at half the texels (the soft shadows' reach in
+    /// metres the same).
     pub(crate) fn of(enhance: &Enhance) -> Quality {
-        match (enhance.lighting, enhance.detail) {
-            (true, Detail::Ultra) => Quality { size: 2 * SIZE, search_texels: 32.0, soft_texels: 8.0 },
-            (true, Detail::Low) => Quality { size: SIZE / 2, search_texels: 8.0, soft_texels: 2.0 },
-            _ => Quality { size: SIZE, search_texels: 16.0, soft_texels: 4.0 },
+        match enhance.detail {
+            Detail::Ultra => Quality { size: 2 * SIZE, search_texels: 32.0, soft_texels: 8.0 },
+            Detail::Low => Quality { size: SIZE / 2, search_texels: 8.0, soft_texels: 2.0 },
+            Detail::High => Quality { size: SIZE, search_texels: 16.0, soft_texels: 4.0 },
         }
     }
 
@@ -322,25 +322,6 @@ impl SunShadow {
             pass.draw(0..3, 0..1);
         }
     }
-}
-
-/// A one-texel cascade array to bind when the sun is off.
-pub(crate) fn placeholder(device: &wgpu::Device) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("sun shadow (off)"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        })
-        .create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        })
 }
 
 /// The points that bound what each cascade holds for the views ([`cascades`]): each view's slice's corners, the near

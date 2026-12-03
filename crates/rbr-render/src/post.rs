@@ -32,10 +32,9 @@ pub(crate) struct Post {
     composite: wgpu::RenderPipeline,
     /// Bins the scene's light (`cs_histogram`), then meters the bins into [`Post::exposure`] (`cs_meter`).
     meter: [wgpu::ComputePipeline; 2],
-    /// The fogged scene's pass (`fs_pre_fog`), with the volumetric fog ([`crate::volumetrics`]):
-    /// the fog is marched into the scene before the metering, the glare and the composite read it, as the analytic
-    /// fog's frame without it.
-    pre_fog: Option<wgpu::RenderPipeline>,
+    /// The fogged scene's pass (`fs_pre_fog`) of the volumetric fog ([`crate::volumetrics`]): the fog is marched into
+    /// the scene before the metering, the glare and the composite read it.
+    pre_fog: wgpu::RenderPipeline,
     /// The exposure the composite applies, kept from frame to frame.
     exposure: wgpu::Buffer,
     /// `cs_histogram`'s bins, which `cs_meter` empties.
@@ -60,14 +59,14 @@ pub(crate) struct Post {
     /// The resolved frame's texture, for the fogged scene's copy back into it (volumetrics).
     scene_texture: wgpu::Texture,
     targets: Targets,
-    /// The froxel volume's lit froxels, when the composite marches them ([`crate::volumetrics`]).
-    volume: Option<wgpu::TextureView>,
+    /// The froxel volume's lit froxels the fogged scene's pass marches ([`crate::volumetrics`]).
+    volume: wgpu::TextureView,
 }
 
 /// What depends on the frame's size: the glare levels and the bind groups that read them.
 struct Targets {
     /// The fogged scene's target (volumetrics): `fs_pre_fog` writes it, a copy brings it back into the scene.
-    prefog: Option<(wgpu::Texture, wgpu::TextureView)>,
+    prefog: (wgpu::Texture, wgpu::TextureView),
     /// Glare levels, the largest (half the frame) first.
     levels: Vec<wgpu::TextureView>,
     /// Reading the frame, then each level, for the next pass.
@@ -148,7 +147,7 @@ pub(crate) struct Conditions {
 const WET_EXPOSURE: f32 = 0.2;
 const OVERCAST_SATURATION: f32 = 0.15;
 
-/// How many stops darker a sunlit day is exposed under our sun lighting (`Enhance::lighting`, ours; times
+/// How many stops darker a sunlit day is exposed under our sun lighting (ours; times
 /// [`DayLight::sun_share`](crate::skylight::DayLight::sun_share), so cloud, twilight and night keep the meter's
 /// exposure, and times the share of the ground in view the clouds leave sunlit, [`Sunlit`]). The metered mean of a forest scene puts sunlit grass at about 195 of 255 on screen, a photo's 120 to 140.
 pub(crate) const SUN_EXPOSURE: f32 = 1.5;
@@ -194,8 +193,8 @@ pub(crate) fn cabin_depths(view_projection: glam::Mat4) -> [f32; 2] {
 }
 
 impl Post {
-    /// The post pass into targets of `format`, for frames of `size`, the frame's `depth` and the clouds' shadow map; with
-    /// `volume` (the froxel volume's lit froxels), it marches them into the scene; with `sharpen`, it sharpens the
+    /// The post pass into targets of `format`, for frames of `size`, the frame's `depth` and the clouds' shadow map; it
+    /// marches `volume` (the froxel volume's lit froxels) into the scene; with `sharpen`, it sharpens the
     /// scene by [`TAA_SHARPEN`] (the temporal resolve's blur); with `debug_view`, the composite passes the cabin's
     /// debug grey through (`DEBUG_VIEW` in `post.wgsl`). A target of [`HDR_FORMAT`](crate::present::HDR_FORMAT) is an
     /// HDR display's (`HDR`). With `grade` (a stage's [`GRADE_BYTES`] of colour look-up table), the composite grades
@@ -206,7 +205,7 @@ impl Post {
         format: wgpu::TextureFormat,
         size: (u32, u32),
         (depth, clouds): (&wgpu::TextureView, &wgpu::TextureView),
-        volume: Option<wgpu::TextureView>,
+        volume: wgpu::TextureView,
         sharpen: bool,
         debug_view: u32,
         grade: Option<&[u8]>,
@@ -281,11 +280,8 @@ impl Post {
         let constants =
             [("DEBUG_VIEW", f64::from(debug_view)), ("HDR", hdr), ("GRADE", f64::from(u8::from(nodes.is_some())))];
         let composite = pipeline("fs_composite", &[&source_layout, &composite_layout], format.into(), &constants);
-        // With the volume the fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the
-        // fogged scene as without it.
-        let pre_fog = volume
-            .is_some()
-            .then(|| pipeline("fs_pre_fog", &[&source_layout, &composite_layout], SCENE_FORMAT.into(), &[]));
+        // The volume's fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the fogged scene.
+        let pre_fog = pipeline("fs_pre_fog", &[&source_layout, &composite_layout], SCENE_FORMAT.into(), &[]);
         let meter = ["cs_histogram", "cs_meter"].map(|entry| gpu_util::compute_pipeline(device, entry, &shader, entry));
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
@@ -321,7 +317,7 @@ impl Post {
             &meter,
             (depth, clouds, &grade),
             size,
-            volume.as_ref(),
+            &volume,
         );
         Post {
             source_layout,
@@ -360,7 +356,7 @@ impl Post {
             &self.meter,
             (depth, &self.clouds, &self.grade),
             size,
-            self.volume.as_ref(),
+            &self.volume,
         );
     }
 
@@ -369,9 +365,9 @@ impl Post {
         self.headroom = headroom;
     }
 
-    /// The froxel volume's lit froxels the composite marches (or none without it): set before [`Post::resize`]
-    /// when the render size changes, after [`crate::volumetrics::Volume::bind`] remakes them.
-    pub(crate) fn set_volume(&mut self, volume: Option<wgpu::TextureView>) {
+    /// The froxel volume's lit froxels the fogged scene's pass marches: set before [`Post::resize`] when the render
+    /// size changes, after [`crate::volumetrics::Volume::bind`] remakes them.
+    pub(crate) fn set_volume(&mut self, volume: wgpu::TextureView) {
         self.volume = volume;
     }
 
@@ -410,26 +406,25 @@ impl Post {
         };
         queue.write_buffer(&self.meter_settings, 0, bytemuck::bytes_of(&settings));
         let t = &self.targets;
-        // With the volume the fog is marched into the scene before anything reads it: the metering, the glare
-        // chain and the composite all see the fogged frame, as without it.
-        if let (Some(pre), Some((fogged, fogged_view))) = (&self.pre_fog, &self.targets.prefog) {
-            gpu_util::full_screen_pass(encoder, "post", fogged_view, CLEAR, pre, &[&t.sources[0], &t.composite]);
-            encoder.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: fogged,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.scene_texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                fogged.size(),
-            );
-        }
+        // The volume's fog is marched into the scene before anything reads it: the metering, the glare chain and the
+        // composite all see the fogged frame.
+        let (fogged, fogged_view) = &self.targets.prefog;
+        gpu_util::full_screen_pass(encoder, "post", fogged_view, CLEAR, &self.pre_fog, &[&t.sources[0], &t.composite]);
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: fogged,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.scene_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            fogged.size(),
+        );
         let composite = &self.composite;
         {
             let mut pass =
@@ -473,7 +468,7 @@ fn targets(
     [binning, metering]: &[wgpu::ComputePipeline; 2],
     (depth, clouds, grade): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
     (width, height): (u32, u32),
-    volume: Option<&wgpu::TextureView>,
+    volume: &wgpu::TextureView,
 ) -> (wgpu::Texture, wgpu::TextureView, Targets) {
     let texture = |label, width, height| {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -496,7 +491,7 @@ fn targets(
     let scene = scene_texture.create_view(&Default::default());
     // The fogged scene's target (volumetrics): `fs_pre_fog` writes it, a copy brings it back into the scene, so
     // the metering, the glare chain and the composite all read the fogged frame.
-    let prefog = volume.is_some().then(|| {
+    let prefog = {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fogged scene"),
             size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
@@ -511,7 +506,7 @@ fn targets(
         });
         let view = texture.create_view(&Default::default());
         (texture, view)
-    });
+    };
     let levels: Vec<_> = (1..=LEVELS).map(|level| texture("bloom", width >> level, height >> level)).collect();
     let source = |view: &wgpu::TextureView| {
         let resources = [wgpu::BindingResource::TextureView(view), wgpu::BindingResource::Sampler(sampler)];
@@ -561,19 +556,6 @@ fn targets(
             ),
         ],
     ];
-    // The volume's lit froxels the composite marches (or the 1x1x1 dummy without it, never read).
-    let dummy = device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("post"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D3,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        })
-        .create_view(&Default::default());
     use wgpu::BindingResource::TextureView;
     // Explicit bindings (`gpu_util::bind_group` numbers by position, and the volume's map sits at 7 past the
     // grade's 5, the meter's clouds' 6 being another pipeline's).
@@ -586,7 +568,7 @@ fn targets(
             wgpu::BindGroupEntry { binding: 3, resource: TextureView(depth) },
             wgpu::BindGroupEntry { binding: 4, resource: meter_settings.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 5, resource: TextureView(grade) },
-            wgpu::BindGroupEntry { binding: 7, resource: TextureView(volume.unwrap_or(&dummy)) },
+            wgpu::BindGroupEntry { binding: 7, resource: TextureView(volume) },
         ],
     });
     let glare = device.create_bind_group(&wgpu::BindGroupDescriptor {

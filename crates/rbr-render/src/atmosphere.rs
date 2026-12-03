@@ -4,9 +4,9 @@
 //! the sun comes from the bake's fit and the clock (`relight`), the sky and its haze from `skylight`. Without a row the
 //! stage's season row is picked by a preference per weather ([`row_name`]): a renderer choice, not the game's rule.
 //!
-//! The linear fog (`FogStart`, `FogEnd`, `Fog*`) is the haze with the lighting off, also when `UseFog` is false (then
-//! a far, sky-blue haze that stands in for the game's scattering). `Superbowl_Scale` scales the backdrop's view depth
-//! as the game's scattering shader (`c66.x`): [`Atmosphere::superbowl_fog`].
+//! The linear fog (`FogStart`, `FogEnd`, `Fog*`) is the particles' and the backdrop's haze, also when `UseFog` is
+//! false (then a far, sky-blue haze). `Superbowl_Scale` scales the backdrop's view depth as the game's scattering
+//! shader (`c66.x`): [`Atmosphere::superbowl_fog`].
 
 use glam::Vec3;
 use rbr_formats::{ini, rsf, stage_files};
@@ -34,11 +34,12 @@ pub struct Atmosphere {
     pub fog_start: f32,
     pub fog_end: f32,
     pub use_fog: bool,
-    /// `Car_Ambient_Lighting` and `Car_Diffuse_Lighting`: scales of the two terms on the car (the lighting off).
+    /// `Car_Ambient_Lighting` and `Car_Diffuse_Lighting`: scales of the frame's ambient and diffuse
+    /// light (`frame.ambient`, `frame.diffuse`).
     pub car_ambient: f32,
     pub car_diffuse: f32,
-    /// `Car_Shadow_Alpha`: how much the car's sun shadow darkens the stage with the lighting off; with it, 0 means the
-    /// car casts no sun shadow (the sun hidden), else the sun's light decides ([`Atmosphere::of_words`]).
+    /// `Car_Shadow_Alpha`: 0 means the car casts no sun shadow (the sun hidden), else the sun's light decides
+    /// ([`Atmosphere::of_words`]).
     pub car_shadow: f32,
     /// `Car_Deep_Shadow_Alpha`: how much the car's contact shadow darkens the ground under it (the game's default, 1).
     pub car_deep_shadow: f32,
@@ -51,11 +52,12 @@ pub struct Atmosphere {
     pub superbowl_fog_end: f32,
     /// `Superbowl_Scale`: the backdrop's view depth scale in the game's scattering ([`Atmosphere::superbowl_fog`]).
     pub superbowl_scale: f32,
-    /// `CloudName`: the global cloud face the section shows (`stage::cloud_shows`), `None` without a section.
+    /// `CloudName`: the global cloud face the section names, for its cover ([`Atmosphere::cloud_layer`]), `None`
+    /// without a section.
     pub cloud_name: Option<String>,
     /// `SkyboxSaturation`: under `UseFog`, how much of the clouds shows through the fog ([`Atmosphere::cloud_haze`]).
     pub skybox_saturation: f32,
-    /// Drawn at night ([`Atmosphere::night`]).
+    /// Drawn at night (`relight::Clock::atmosphere`).
     pub night: bool,
     /// The sun's true elevation, degrees, when a clock sets it (`relight::Clock`; `sun_direction` stays at least 2
     /// degrees up): the physically based sky's twilight (`skylight.rs`).
@@ -403,7 +405,7 @@ impl Atmosphere {
         let Some(visibility) = look.visibility else { return base };
         Atmosphere {
             fog_color: look.fog_color,
-            // The linear fog (the lighting off) from the eye to the visibility, the backdrop's at its view depth's
+            // The linear fog from the eye to the visibility, the backdrop's at its view depth's
             // scale ([`Atmosphere::superbowl_fog`]).
             fog_start: 0.0,
             fog_end: visibility,
@@ -445,7 +447,7 @@ impl Atmosphere {
     /// `SuperbowlFogStart` and `SuperbowlFogEnd`). Else the stage's haze, which stands in for the scattering, at the
     /// view depth times `Superbowl_Scale` as the game's scattering takes it: the stage's range over the scale, so
     /// that the backdrop next to the road is hazed as little as the stage there.
-    /// Under `UseFog` with `Enhance::lighting` the backdrop takes the stage's range instead (`renderer/uniforms.rs`).
+    /// Under `UseFog` the backdrop takes the stage's range instead (`renderer/uniforms.rs`).
     pub fn superbowl_fog(&self) -> [f32; 2] {
         if self.use_fog {
             [self.superbowl_fog_start, self.superbowl_fog_end]
@@ -505,7 +507,7 @@ impl Atmosphere {
         self.rain.or_else(|| Rain::preset(self.section.as_deref()).map(|(rain, _)| rain)).map_or(0.0, Rain::intensity)
     }
 
-    /// How much of the sky the volumetric clouds cover (renderer addition, `Enhance::lighting`; ours), 0 to 1: as much
+    /// How much of the sky the volumetric clouds cover (renderer addition, ours), 0 to 1: as much
     /// as the section's cloud face shows (`CloudName`), else by the cloud word ([`Atmosphere::cloud_cover`]);
     /// [`Atmosphere::clouds`] as the faces of its word, except clear, none (the clear face's 0.15 drew a dozen
     /// fair-weather cumulus over a view: the cirrus' veil alone), heavy, raised to 0.72, which covers about 75% of the
@@ -524,23 +526,6 @@ impl Atmosphere {
             ("us_precipitation", 0.92),
         ];
         covers.iter().find(|(name, _)| face.starts_with(name)).map_or_else(|| self.cloud_cover(), |&(_, cover)| cover)
-    }
-
-    /// The same stage at night (renderer addition, from the time of day: `relight::Daylight::night`; the game has no night): moonlight from where the
-    /// sun was for the lit draws (the car), no sun shadow from the car, and a dark haze the colour of the night sky's
-    /// horizon (`NIGHT_HORIZON` in `night.wgsl`), drawn in a little nearer.
-    pub fn night(&self) -> Atmosphere {
-        let level = self.night_level();
-        Atmosphere {
-            ambient: Vec3::new(0.2, 0.225, 0.325) * level,
-            diffuse: Vec3::new(0.175, 0.213, 0.3) * level,
-            car_shadow: 0.0,
-            fog_color: Vec3::new(0.0875, 0.105, 0.15) * level,
-            fog_start: self.fog_start.min(0.0),
-            fog_end: self.fog_end * 0.7,
-            night: true,
-            ..self.clone()
-        }
     }
 
     /// How light the night is, as a share of a clear night's (ours): 1 under a clear sky to [`OVERCAST_NIGHT`] under
@@ -603,7 +588,7 @@ fn sun_dir(section: &ini::Section) -> Option<Vec3> {
     (n.len() == 3).then(|| Vec3::new(n[0], n[1], n[2]).try_normalize()).flatten()
 }
 
-/// The global cloud face a cover word shows with the lighting off (`stage::cloud_shows`): the face most retail
+/// The global cloud face a cover word names (for its cover, [`Atmosphere::cloud_layer`]): the face most retail
 /// sections of the word name, the rain's under a falling sky.
 fn cloud_face(cloud: &str, falls: bool) -> &'static str {
     match cloud {
@@ -621,7 +606,7 @@ pub(crate) const HEAVY_FOG: f32 = 100.0;
 
 /// A weather preset's fog (ours): its visibility, the meteorological optical range in metres (WMO: the distance at
 /// which 95 % of a black object's contrast is lost, optical depth 3; Koschmieder's relation `V = 3 / extinction`), and
-/// the fog's colour and the clouds' share through it (`SkyboxSaturation`) with the lighting off, the medians of the 387
+/// the fog's colour and the clouds' share through it (`SkyboxSaturation`), the medians of the 387
 /// retail sections of the preset (2026-12-02). The clear presets (`crisp`, `hazy`, `norain`, any word of a community
 /// row) have none: their air is `skylight::Air`'s.
 ///
@@ -722,18 +707,6 @@ mod tests {
         let [light_fog, light_rain, heavy_rain, light_snow] =
             ["lightfog", "lightrain", "heavyrain", "lightsnow"].map(|p| Look::of(p).visibility.unwrap());
         assert!(light_fog < 1000.0 && heavy_rain < light_rain && light_snow < heavy_rain);
-    }
-
-    #[test]
-    fn night_keeps_the_stage_and_darkens_its_light() {
-        let day = Atmosphere::default();
-        let night = day.night();
-        assert!(night.night && !day.night);
-        assert_eq!((night.sun_direction, night.use_fog), (day.sun_direction, day.use_fog));
-        assert_eq!(night.zenith(), NIGHT_ZENITH * night.night_level());
-        assert!(night.ambient.max_element() < 0.4 && night.fog_color.max_element() < 0.2);
-        let fogged = Atmosphere { use_fog: true, ..day }.night();
-        assert_eq!(fogged.zenith(), fogged.fog_color * 0.9);
     }
 
     #[test]

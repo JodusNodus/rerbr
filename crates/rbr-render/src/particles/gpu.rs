@@ -195,8 +195,7 @@ pub struct Pass {
 
 impl Pass {
     /// The pass for colour targets of `format` and a `depth` attachment, lit and soft with `effects` (their bind group
-    /// layout); `volumetrics` when the soft pipelines
-    /// sample the froxel volume at the billboards' depth ([`crate::volumetrics`], `VOLUMETRICS` in `particles.wgsl`).
+    /// layout); the soft pipelines sample the froxel volume at the billboards' depth ([`crate::volumetrics`]).
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -204,7 +203,6 @@ impl Pass {
         depth: wgpu::TextureFormat,
         sprites: &Sprites,
         effects: &wgpu::BindGroupLayout,
-        volumetrics: bool,
     ) -> Pass {
         let layers = sprites.layers.len().max(1) as u32;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -294,7 +292,7 @@ impl Pass {
             operation: wgpu::BlendOperation::Add,
         };
         let build = |lamps: bool, alpha: wgpu::BlendComponent| {
-            let constants = [("LAMPS", f64::from(u8::from(lamps))), ("VOLUMETRICS", f64::from(u8::from(volumetrics)))];
+            let constants = [("LAMPS", f64::from(u8::from(lamps)))];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("particles"),
                 layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

@@ -22,7 +22,6 @@ use crate::Form;
 /// update (`--reflection-rate`, `--reflection-res`). Each is kept under its own key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Graphics {
-    pub lighting: bool,
     pub grass: Grass,
     /// The windscreen as glass from inside (`windscreen`).
     pub windscreen: bool,
@@ -37,10 +36,6 @@ pub struct Graphics {
     pub reflection_scale: ReflectionScale,
 }
 
-/// The additions always on, as they cost next to nothing: 16x anisotropic filtering, the soft decals and the flowing
-/// water (the soft car shadow and our tyre marks are always drawn, with no switch).
-pub const ALWAYS_ON: [&str; 3] = ["anisotropy", "decals", "water"];
-
 /// A new install's choices: the Ultra preset.
 pub const DEFAULT_GRAPHICS: Graphics = Quality::Ultra.graphics();
 
@@ -52,7 +47,7 @@ impl Default for Graphics {
 }
 
 /// Our grass by the road (`--enhance grass-light` or `grass`, [`rbr_render::grass::Level`]): none, light (half the
-/// clumps, to 100 m) or dense (all of them, to 300 m). Drawn only with the lighting.
+/// clumps, to 100 m) or dense (all of them, to 300 m).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grass {
     Off,
@@ -156,7 +151,6 @@ impl Quality {
     /// Its choices.
     pub const fn graphics(self) -> Graphics {
         let high = Graphics {
-            lighting: true,
             grass: Grass::Light,
             windscreen: true,
             motion_blur: false,
@@ -735,8 +729,8 @@ impl Form {
         ui.add_space(4.0);
         kit::hint(
             ui,
-            "Additions beyond the game's look. The stage always draws at its highest quality; sharp distant textures, \
-             soft decals, flowing water, the soft car shadow and realistic tyre marks are always on.",
+            "Our lighting's detail and additions. The stage's own meshes and textures always draw in full; sharp \
+             distant textures, soft decals, flowing water, the soft car shadow and realistic tyre marks are always on.",
         );
     }
 

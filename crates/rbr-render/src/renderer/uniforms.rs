@@ -123,9 +123,7 @@ pub(super) struct FrameUniform {
     /// ([`Renderer::set_car_dirt`], [`Look`](crate::dirt::Look)); `z` how much sun gets into the cabin
     /// ([`Renderer::set_cabin_sun`]); `w` unused.
     wetness: [f32; 4],
-    /// `x` 1 for [`Enhance::lighting`](super::Enhance::lighting) (the sky's tables, the cascades with the baked light
-    /// maps left out, the computed occlusion, the clouds), `y` 1 for [`Enhance::water`](super::Enhance::water), `z` 1
-    /// for [`Enhance::wet`](super::Enhance::wet).
+    /// `x` and `y` unused, `z` 1 for [`Enhance::wet`](super::Enhance::wet), `w` the dither's phase.
     enhance: [f32; 4],
     /// Stage space to the sun's cascades' clip spaces ([`SunShadow`](crate::sun::SunShadow)).
     sun_matrices: [[[f32; 4]; 4]; 4],
@@ -159,8 +157,8 @@ pub(super) struct FrameUniform {
     /// `x` the clouds' cover ([`Atmosphere::cloud_layer`](crate::atmosphere::Atmosphere::cloud_layer)), `y` unused, `z`
     /// and `w` the wind's direction ([`cloud_volume::field`](super::cloud_volume::field)).
     clouds: [f32; 4],
-    /// The physically based sky (`sky_lut.wgsl`): `x` 1 when its tables are drawn ([`crate::skylight`]), `y` the sine
-    /// of the sun's true elevation, `z` 1 in the stage's frame, `w` 1 when the height fog is the whole fog
+    /// The physically based sky (`sky_lut.wgsl`, [`crate::skylight`]): `x` unused, `y` the sine of the sun's true
+    /// elevation, `z` 1 in the stage's frame, `w` 1 when the height fog is the whole fog
     /// ([`crate::height_fog::is_volume`]).
     skylight: [f32; 4],
     /// The height fog ([`crate::height_fog::uniform`]): `x` its density at the base, per metre (0: none), `y` its
@@ -322,7 +320,7 @@ impl Renderer {
         // The haze covers the world-anchored draws only; the camera-anchored clouds are the sky.
         let stage_fog = [a.fog_start, a.fog_end];
         // Under fog with the physically based haze the backdrop takes the stage's range, so that it fades out behind it.
-        let superbowl_fog = if self.enhance.lighting && a.use_fog { stage_fog } else { a.superbowl_fog() };
+        let superbowl_fog = if a.use_fog { stage_fog } else { a.superbowl_fog() };
         // The shadow falls on the world-anchored draws only, not on the clouds or the backdrop.
         let [shadow_matrix, ground_matrix] = shadow_matrices.unwrap_or_default();
         let (shadow, ground) = shadow_matrices.map_or(([0.0; 4], [0.0; 4]), |_| {
@@ -365,8 +363,6 @@ impl Renderer {
             (true, true) => OVERCAST_SHADE,
         };
         let sun_step = if overcast { OVERCAST_BLUR } else { 1.0 } / self.sun_quality().size as f32;
-        // The camera-anchored frame marks its draws (the clouds) to fade toward the horizon and into the sky.
-        let skylight = self.skylight_on();
         let true_sun = a.sun_elevation.map_or(-a.sun_direction.y, |e| e.to_radians().sin());
         let height_fog = crate::height_fog::uniform(a, self.fog_ground.as_ref(), eye);
         let volume = f32::from(u8::from(crate::height_fog::is_volume(a)));
@@ -430,12 +426,7 @@ impl Renderer {
                 ground_box: boxes[1],
                 reflection: [reflection, f32::from(u8::from(self.in_car(view))), probes, surroundings],
                 wetness: [self.wetness, dirt.level, cabin_sun, 0.0],
-                enhance: [
-                    f32::from(self.enhance.lighting),
-                    f32::from(self.enhance.water),
-                    f32::from(self.enhance.wet),
-                    self.dither_phase(view),
-                ],
+                enhance: [0.0, 0.0, f32::from(self.enhance.wet), self.dither_phase(view)],
                 sun_matrices: [cascades.matrices[0], cascades.matrices[1], cascades.matrices[2], cascades.far]
                     .map(|m| m.to_cols_array_2d()),
                 sun_shadow: [sun_strength, sun_step, f32::from(u8::from(overcast)), 0.0],
@@ -456,7 +447,7 @@ impl Renderer {
                 relight_light: a.relight.map_or([1.0; 4], |r| r.sun.extend(r.ambient).to_array()),
                 dusk: a.relight.map_or([1.0, 1.0, 1.0, 0.0], |r| r.tint.extend(r.lamps).to_array()),
                 clouds: [a.cloud_layer(), self.cloud_volume.fade(), wind[0], wind[1]],
-                skylight: [f32::from(u8::from(skylight)), true_sun, f32::from(u8::from(index == 0)), volume],
+                skylight: [0.0, true_sun, f32::from(u8::from(index == 0)), volume],
                 height_fog,
                 car_body: self.car_body.unwrap_or_default().to_cols_array_2d(),
                 moon: a.moonlight().extend(a.night_level()).to_array(),
@@ -466,7 +457,7 @@ impl Renderer {
                     car_bounds.map_or(0.0, |(low, _)| low.y),
                     f32::from(u8::from(car_bounds.is_some())),
                 ],
-                ground_grid: self.ground_light.as_ref().map_or([0.0; 4], |g| g.grid),
+                ground_grid: self.ground_light.grid,
                 day_sun: day.map_or([0.0; 4], |d| d.sun),
                 day_sky: day.map_or([0.0; 4], |d| d.sky),
                 moon_disc: a

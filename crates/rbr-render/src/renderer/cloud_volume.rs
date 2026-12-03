@@ -1,10 +1,8 @@
-//! The volumetric clouds ([`Enhance::lighting`](super::Enhance::lighting);
-//! ours, `cloud_volume.wgsl`): their noise made once (`cloud_noise.wgsl`); the clouds stand still, so they are marched
-//! once into a panorama of the upper sky about a point (the anchor, the eye when it was marched) and a small dome for
-//! the reflections, which the sky's draw lays over the sky (`fs_sky`), and marched again only when what they show
+//! The volumetric clouds (ours, `cloud_volume.wgsl`): their noise made once (`cloud_noise.wgsl`); the clouds stand
+//! still, so they are marched once into a panorama of the upper sky about a point (the anchor, the eye when it was
+//! marched) and a small dome for the reflections, which the sky's draw lays over the sky (`fs_sky`), and marched again only when what they show
 //! changes ([`Key`]) or the eye has gone [`MOVE`] or [`RISE`] from the anchor: then into the other panorama, a band of
 //! rows a frame, faded in over [`FADE`] frames. The shadow map is drawn again only when the eye leaves its middle.
-//! The game's cloud faces are not drawn while they are.
 
 use super::pipelines::{texture_entry, TEXTURE};
 use super::Context;
@@ -175,13 +173,12 @@ struct Resources {
 }
 
 impl CloudVolume {
-    /// The clouds for `context` when `on`, else the placeholder the sky draw binds. `shadow` is the shadow map's target
+    /// The clouds for `context`. `shadow` is the shadow map's target
     /// ([`shadow_target`]), which the volume draws into and the frame's bind groups read.
     pub(super) fn new(
         context: &Context,
         queue: &wgpu::Queue,
         frame_layout: &wgpu::BindGroupLayout,
-        on: bool,
         frame_uniform: &wgpu::Buffer,
         shadow_view: wgpu::TextureView,
     ) -> CloudVolume {
@@ -210,7 +207,7 @@ impl CloudVolume {
         );
         let clear = clear.create_view(&Default::default());
         let placeholder = sky_group(device, &sky_layout, [&clear; 4]);
-        let passes = on.then(|| Passes::new(context, queue, frame_layout, frame_uniform, &sky_layout));
+        let passes = Some(Passes::new(context, queue, frame_layout, frame_uniform, &sky_layout));
         CloudVolume { sky_layout, placeholder, shadow_view, passes }
     }
 
@@ -413,10 +410,7 @@ impl Passes {
                         module: &context.shader,
                         entry_point: Some(entry),
                         compilation_options: wgpu::PipelineCompilationOptions {
-                            constants: &[
-                                ("LIGHTING", f64::from(u8::from(context.lighting))),
-                                ("LOW_DETAIL", context.low_detail),
-                            ],
+                            constants: &[("LOW_DETAIL", context.low_detail)],
                             ..Default::default()
                         },
                         targets: &[Some(format.into())],

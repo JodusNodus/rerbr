@@ -180,7 +180,6 @@ fn texture(image: &gltf::Image<'_>, blob: &[u8]) -> StageTexture {
 fn draw_state(texture: TextureRef, glass: bool) -> DrawState {
     DrawState {
         textures: [Some(texture), None],
-        shadow: None,
         address: [Address::Wrap; 2],
         second_texture: false,
         alpha_ref: None,

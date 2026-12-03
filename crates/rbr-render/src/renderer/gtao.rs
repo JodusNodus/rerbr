@@ -1,5 +1,5 @@
-//! Ground-truth ambient occlusion in place of the old contact shading ([`Enhance::lighting`](super::Enhance::lighting);
-//! ours, `gtao.wgsl`): half the frame's size, from the depth the prepass laid, resolved over its own history
+//! Ground-truth ambient occlusion in place of the old contact shading (ours,
+//! `gtao.wgsl`): half the frame's size, from the depth the prepass laid, resolved over its own history
 //! (reprojected by the previous frame's matrix, kept within the neighbours' range), into the texture the stage's
 //! draws read as their contact shading ([`SunMask`](super::sun_mask::SunMask)): the visibility, and the view distance
 //! it stands at for the stage's bilateral upsample.

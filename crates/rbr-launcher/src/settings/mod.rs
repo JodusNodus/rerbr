@@ -139,7 +139,6 @@ pub struct Settings {
     /// The wiper switch at the start (`viewer --wipers`).
     pub wipers: Option<Switch>,
     /// The Quality section's switches ([`Graphics`]), each kept under its name.
-    pub lighting: Option<bool>,
     pub grass: Option<Grass>,
     pub windscreen: Option<bool>,
     pub motion_blur: Option<bool>,
@@ -520,7 +519,6 @@ impl Settings {
                     .ok(),
             },
             wipers: launcher.parsed("wipers", Switch::parse),
-            lighting: launcher.on_off("lighting"),
             grass: launcher.choice("grass"),
             windscreen: launcher.on_off("windscreen"),
             motion_blur: launcher.on_off("motion_blur"),
@@ -687,7 +685,6 @@ impl Settings {
             ("hdr", on_off_text(self.hdr)),
             ("start_time", self.start_time.map(StartTime::to_text)),
             ("perf_log", on_off_text(self.perf_log)),
-            ("lighting", on_off_text(self.lighting)),
             ("grass", choice(self.grass)),
             ("windscreen", on_off_text(self.windscreen)),
             ("motion_blur", on_off_text(self.motion_blur)),
@@ -786,7 +783,6 @@ mod tests {
             hud_hide: Some(Parts::hiding("progress,car").unwrap()),
             hud_layout: Some(Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() }),
             wipers: Some(Switch::Intermittent),
-            lighting: Some(false),
             grass: Some(Grass::Dense),
             windscreen: Some(false),
             motion_blur: Some(true),
@@ -958,15 +954,15 @@ mod tests {
         }
         assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
         assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
-        assert!(
-            text.contains("perf_log = on\nlighting = off\ngrass = dense\nwindscreen = off\nmotion_blur = on\n"),
-            "{text}"
-        );
-        // The soft car shadow and the tyre marks are always on and the cockpit light follows the lighting: their keys
-        // are no longer read, nor written back.
-        let old = Settings::parse("[launcher]\ncontact = off\nmarks = off\ncabin = off\nvolumetrics = on\n");
+        assert!(text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\n"), "{text}");
+        // The soft car shadow, the tyre marks, the cockpit light and our lighting are always on: their keys are no
+        // longer read, nor written back.
+        let old =
+            Settings::parse("[launcher]\ncontact = off\nmarks = off\ncabin = off\nvolumetrics = on\nlighting = off\n");
         assert_eq!(old, Settings::default());
-        assert!(["contact", "marks", "cabin", "volumetrics"].iter().all(|key| !old.to_text().contains(key)));
+        assert!(["contact", "marks", "cabin", "volumetrics", "lighting"]
+            .iter()
+            .all(|key| !old.to_text().contains(key)));
         assert!(text.contains("start_time = baked\nperf_log = on\n"), "{text}");
         assert_eq!(Settings::parse("[launcher]\nperf_log = maybe\n").perf_log, None);
         assert_eq!(Settings::parse("").perf_log, None);
@@ -1147,7 +1143,6 @@ mod tests {
                 "hdr = on\n",
                 "start_time = baked\n",
                 "perf_log = on\n",
-                "lighting = off\n",
                 "grass = dense\n",
                 "windscreen = off\n",
                 "motion_blur = on\n",

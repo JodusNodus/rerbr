@@ -99,7 +99,7 @@ pub struct Args {
     pub upscale: Option<PathBuf>,
     /// `--cache DIR`: what the load works out and keeps between loads ([`rbr_render::foliage::use_cache`]).
     pub cache: Option<PathBuf>,
-    /// `--enhance`: renderer additions beyond the game's look; `--mirrors` the cockpit's mirrors; `--reflection-rate`
+    /// `--enhance`: the renderer's options ([`Enhance::NAMES`]); `--mirrors` the cockpit's mirrors; `--reflection-rate`
     /// and `--reflection-res` how often the dynamic reflections update and at what resolution (by `--detail` when not
     /// given: high every 3rd frame at 50 %, ultra every frame at 100 %); `--anti-aliasing` the frame's anti-aliasing;
     /// `--reflections` the screen-space reflections; `--detail` the additions' detail.
@@ -112,7 +112,7 @@ pub struct Args {
     /// stage's road, `relight::Clock::best`); `--clock` over it.
     pub sun: Option<relight::Moment>,
     pub relight: bool,
-    /// `--fog off|light|heavy`: our fog over the section's (`Atmosphere::fog`; with `--enhance lighting`).
+    /// `--fog off|light|heavy`: our fog over the section's (`Atmosphere::fog`).
     pub fog: Option<Fog>,
     /// `--clouds clear|partly|light|heavy`: our cloud cover over the section's (`Atmosphere::clouds`).
     pub clouds: Option<Clouds>,
@@ -1165,12 +1165,17 @@ mod tests {
         }
     }
 
-    /// Old replays' `--enhance` lists name removed switches (`contact`, `marks`, `particles`, `volumetrics`): they still load.
+    /// Old replays' `--enhance` lists name removed switches (`lighting`, `cabin`, `anisotropy`, `decals`, `water`,
+    /// `contact`, `marks`, `particles`, `volumetrics`): they still load.
     #[test]
     fn the_removed_enhance_names_are_ignored() {
-        let old =
-            parse("track-54_E --enhance anisotropy,contact,decals,marks,particles,volumetrics,water").unwrap().enhance;
-        assert_eq!(old, parse("track-54_E --enhance anisotropy,decals,water").unwrap().enhance);
+        let old = "anisotropy,cabin,contact,decals,lighting,marks,particles,volumetrics,water";
+        assert_eq!(
+            parse(&format!("track-54_E --enhance {old}")).unwrap().enhance,
+            parse("track-54_E").unwrap().enhance
+        );
+        let wet = parse(&format!("track-54_E --enhance {old},wet")).unwrap().enhance;
+        assert_eq!(wet, parse("track-54_E --enhance wet").unwrap().enhance);
     }
 
     #[test]

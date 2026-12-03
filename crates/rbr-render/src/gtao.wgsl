@@ -1,4 +1,4 @@
-// Ground-truth ambient occlusion in place of the old contact shading (`renderer::gtao`, `Enhance::lighting`, ours),
+// Ground-truth ambient occlusion in place of the old contact shading (`renderer::gtao`, ours),
 // appended to `shader.wgsl`. After Jimenez et al. 2016, "Practical Real-Time Strategies for Accurate Indirect
 // Occlusion", and Intel's XeGTAO (MIT) for the slice set-up: per half-size texel a few slices through the view vector,
 // in each the highest horizon either way from the depth, integrated against the face's cosine. Never the sun's: the

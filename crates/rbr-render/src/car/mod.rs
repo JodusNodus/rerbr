@@ -215,7 +215,7 @@ pub struct Car {
 }
 
 impl Car {
-    /// Gives the car the headlamp type of its `year` (ours, `Enhance::lighting`; [`lights::Headlamp`]): its retail-coloured
+    /// Gives the car the headlamp type of its `year` (ours, [`lights::Headlamp`]): its retail-coloured
     /// headlights and the lit headlamp parts' glow. A car of no year or a halogen one is unchanged.
     pub fn set_headlamp_year(&mut self, year: Option<u32>) {
         let Some(headlamp) = lights::Headlamp::of_year(year) else {
@@ -664,7 +664,7 @@ impl Car {
     }
 
     /// Adds the inner side of its glass ([`Shade::glass`], not the crack overlays) as meshes of their own, wound the
-    /// other way and drawn before any of the glass (ours, [`crate::renderer::Enhance::cabin`]): the far window seen
+    /// other way and drawn before any of the glass (ours): the far window seen
     /// through the near one tints and reflects too, where the game culls its back faces, and the near pane, blended
     /// after it, stays over it.
     pub fn add_inner_glass(&mut self) {
@@ -758,7 +758,7 @@ impl Car {
         };
         for draw in self.meshes.iter_mut().flat_map(|mesh| mesh.draws.iter_mut()) {
             let state = &mut draw.state;
-            for texture in state.textures.iter_mut().chain([&mut state.shadow, &mut state.specular]) {
+            for texture in state.textures.iter_mut().chain([&mut state.specular]) {
                 *texture = texture.map(moved);
             }
             if let Some(normal) = state.surface.as_mut().and_then(|surface| surface.normal.as_mut()) {

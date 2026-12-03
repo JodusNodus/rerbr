@@ -23,7 +23,6 @@ fn mesh(triangles: &[[Vec3; 3]], normal: Vec3, glass: bool) -> Mesh {
             indices: 0..vertices.len(),
             state: DrawState {
                 textures: [None, None],
-                shadow: None,
                 address: [Address::Wrap; 2],
                 second_texture: false,
                 alpha_ref: None,

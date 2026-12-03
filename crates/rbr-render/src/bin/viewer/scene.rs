@@ -242,9 +242,7 @@ fn load_scene<'scope, 'env>(
         (None, Some(name)) => {
             progress(Step::Car);
             let mut car = car::load(data, name, car::placement_at(None), car::Set::Exterior, false).map_err(error)?;
-            if args.enhance.cabin {
-                car.add_inner_glass();
-            }
+            car.add_inner_glass();
             damage_static(&mut car, args);
             let car = car.at_rest();
             let (lo, hi) = car.bounds().ok_or("the car has no geometry")?;
@@ -260,9 +258,9 @@ fn load_scene<'scope, 'env>(
             let maps = data.install().join("Maps");
             progress(Step::Stage);
             let mut stage = stage::load(&maps, name, args.selection).map_err(|e| e.to_string())?;
-            let grass = args.enhance.grass.filter(|_| args.enhance.lighting);
+            let grass = args.enhance.grass;
             // The grass field needs the surfaces marked; so does a converted stage's road sheen (the roads only).
-            if grass.is_some() || (args.enhance.lighting && stage.has_sheen()) {
+            if grass.is_some() || stage.has_sheen() {
                 stage.mark_surfaces(&maps, grass.is_some());
             }
             rbr_btb::phases::mark("viewer: stage load + mark surfaces");
@@ -278,13 +276,6 @@ fn load_scene<'scope, 'env>(
             if stage.atmosphere.rain.is_some_and(|rain| rain != Rain::None) {
                 stage.atmosphere.clouds = args.clouds.or(Some(rbr_render::atmosphere::Clouds::Heavy));
             }
-            // The sun's shadows take the light maps' place (`sun_shadow.w` in `shader.wgsl`) and the volumetric clouds
-            // the game's cloud faces (`Renderer::cloud_faces_hidden`): not loaded.
-            if args.enhance.lighting {
-                stage
-                    .texture_names
-                    .retain(|texture, _| !matches!(texture.set, stage::TextureSet::Shadow | stage::TextureSet::Clouds));
-            }
             stage.load_textures(&maps).map_err(|e| e.to_string())?;
             let day_clock = Some(light(args, &mut stage, name));
             rbr_btb::phases::mark("viewer: day light");
@@ -292,9 +283,7 @@ fn load_scene<'scope, 'env>(
                 let replaced = stage.apply_texture_pack(dir, |_| true);
                 eprintln!("texture pack {}: {replaced} stage textures replaced", dir.display());
             }
-            if args.enhance.decals {
-                rbr_render::decals::blend_ground_decals(&mut stage);
-            }
+            rbr_render::decals::blend_ground_decals(&mut stage);
             let stage_lamps = rbr_render::stage_lamps::take(&mut stage);
             if !stage_lamps.is_empty() {
                 eprintln!("stage lamps: {}", stage_lamps.len());
@@ -331,7 +320,7 @@ fn load_scene<'scope, 'env>(
                             lit(&day_clock),
                         )
                         .map_err(error)?;
-                        car.set_headlamp_year(args.car_year.filter(|_| args.enhance.lighting));
+                        car.set_headlamp_year(args.car_year);
                         damage_static(&mut car, args);
                         report_car(&car.at_rest().add_to_stage(&mut stage));
                     }
@@ -355,18 +344,15 @@ fn load_scene<'scope, 'env>(
                         let mut car =
                             car::load(data, car_name, car::placement_at(None), car::Set::Exterior, lit(&day_clock))
                                 .map_err(error)?;
-                        car.set_headlamp_year(args.car_year.filter(|_| args.enhance.lighting));
-                        if args.enhance.cabin {
-                            car.add_inner_glass();
-                        }
+                        car.set_headlamp_year(args.car_year);
+                        car.add_inner_glass();
                         let (model, damage) = (car.meshes.clone(), car.damage.clone());
                         let (lamp_points, (lo, hi)) =
                             (car.lamp_points.clone(), car.bounds().ok_or("the car has no geometry")?);
                         report_car(&car.add_to_stage(&mut stage));
                         // Both sets are in the stage before the playback looks up their meshes: adding sorts it.
-                        let cabin = args.enhance.cabin.then_some(model.as_slice());
                         let (mut interior, mut interior_damage, sun_in, window_tints) =
-                            add_interior(data, car_name, &mut stage, cabin, lit(&day_clock))?;
+                            add_interior(data, car_name, &mut stage, &model, lit(&day_clock))?;
                         (cabin_sun, tints) = (sun_in, window_tints);
                         car::follow_dents(&interior, &mut interior_damage, &model, &damage);
                         let rsf = args
@@ -383,7 +369,7 @@ fn load_scene<'scope, 'env>(
                         for _ in 1..args.gauge_mode {
                             dials.iter_mut().for_each(Dials::next_mode);
                         }
-                        if let Some(root) = rsf.as_deref().filter(|_| args.enhance.cabin && dials.is_some()) {
+                        if let Some(root) = rsf.as_deref().filter(|_| dials.is_some()) {
                             mark_gauges(root, car_name, &mut stage, &mut interior);
                         }
                         // Before the mirrors are marked: marking copies their vertices where they are, so the views
@@ -687,7 +673,7 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     let stated = base.stated_time.filter(|_| args.clock.is_none() && sun.is_none() && !own_clock);
     let start = args.clock.or(sun.map(|moment| moment.hour(site)));
     let start = start.or(stated.map(|(word, _)| relight::stated_hour(word, site)));
-    let mut clock = relight::Clock::new(base, bake, site, letter, start, args.relight).physical(args.enhance.lighting);
+    let mut clock = relight::Clock::new(base, bake, site, letter, start, args.relight);
     if let Some(moment @ (relight::Moment::Best | relight::Moment::Golden)) = sun {
         let started = std::time::Instant::now();
         let sunlit = rbr_render::sunlit::Sunlit::of(stage);
@@ -803,25 +789,23 @@ fn damage_static(car: &mut car::Car, args: &Args) {
     car.crack(&cracks);
 }
 
-/// The interior set's meshes, what damage does to them, with the cabin light how much sun gets into the cabin, and what
-/// its windows let through.
+/// The interior set's meshes, what damage does to them, how much sun gets into the cabin (none when the cabin's shade
+/// finds no light), and what its windows let through.
 type Interior = (Vec<Mesh>, Vec<MeshDamage>, Option<car::cabin::SunIn>, glass::Tints);
 
 /// Adds the car's interior set, for the in-car views, to `stage` and returns its meshes and what damage does to them.
-/// With the cabin light, `exterior`, the exterior set's meshes, shade it (`car::cabin`), and it returns how much sun
-/// gets into the cabin.
+/// `exterior`, the exterior set's meshes, shade it (`car::cabin`), and it returns how much sun gets into the cabin.
 fn add_interior(
     data: &Data,
     car_name: &str,
     stage: &mut Stage,
-    exterior: Option<&[Mesh]>,
+    exterior: &[Mesh],
     lit: bool,
 ) -> Result<Interior, String> {
     let mut interior = car::load(data, car_name, car::placement_at(None), car::Set::Interior, lit)
         .map_err(|e| e.to_string())?
         .after_textures_of(stage);
-    let sun_in = exterior
-        .and_then(|exterior| car::cabin::bake(&mut interior.meshes, &interior.damage, exterior, &interior.textures));
+    let sun_in = car::cabin::bake(&mut interior.meshes, &interior.damage, exterior, &interior.textures);
     if let Some(sun_in) = &sun_in {
         eprintln!("cabin: mean sky share {:.3}", sun_in.sky);
     }

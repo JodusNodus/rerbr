@@ -589,7 +589,7 @@ pub struct Lamp {
 /// (R7: tail 4 to 17, stop 60 to 185; R23: reversing 80 to 300).
 const CANDELA: [f32; 4] = [20000.0, 8.0, 100.0, 150.0];
 
-/// A headlamp type by car year (ours, `Enhance::lighting`). The retail record's colour ([`RETAIL_HEADLIGHT`]) stays
+/// A headlamp type by car year (ours). The retail record's colour ([`RETAIL_HEADLIGHT`]) stays
 /// the halogen lamp as the eye sees it (it already reads as a white of about 6000 K); the newer types are a tint
 /// against halogen, a black body's colour over a halogen's 3200 K to the power `1 - ADAPTATION` (the eye adapts
 /// partly to the lamp's colour), so xenon reads cooler than halogen and LED cooler still.

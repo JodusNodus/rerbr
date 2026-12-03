@@ -44,11 +44,6 @@ fn grass_corner(index: u32) -> VertexIn {
 }
 
 @vertex
-fn vs_grass(@builtin(vertex_index) index: u32) -> VertexOut {
-    return vertex(grass_corner(index));
-}
-
-@vertex
 fn vs_grass_clouded(@builtin(vertex_index) index: u32) -> CloudedOut {
     let o = vertex(grass_corner(index));
     return CloudedOut(
