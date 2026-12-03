@@ -1966,9 +1966,10 @@ Lighting, in pieces (each measured on its own before the merge):
   snapping the 2048 ones, so the readers are unchanged. 1080p, its turn's pass: Ermita chase 9.5 to 3.7 ms, cockpit
   5.8 to 2.6, Pine chase 4.1 to 2.35; shots RMSE 0.004 at most, the change only 45 m out and not seen. `High` the same
   code path as before.
-- Cascades in turn (2026-11-06, `sun::CascadesDrawn`, `sun::TURNS`): the first every frame, the second every 4th, the
-  third every 8th between the second's (every 2nd and 4th until 2026-12-03, trial branch `render/static-shadows-clouds`:
-  0.04-0.15 ms a frame less at 1080p; the characters' and the helicopter's shadows there are up to 3 and 7 frames late); between turns a cascade is read through the matrix it was drawn with while its
+- Cascades in turn (2026-11-06, `sun::CascadesDrawn`, `sun::TURNS`): the first every frame, the second every 2nd, the
+  third every 4th between the second's (tried every 4th and 8th, 2026-12-03: 0.03-0.15 ms a frame less at 1080p, the
+  first cascade being most of the cost, for the characters' and the helicopter's shadows there 3 and 7 frames late;
+  dropped. A static-caster cache would save at most ~0.3 ms and needs a scrolled clipmap for the first); between turns a cascade is read through the matrix it was drawn with while its
   slice's 12 points (corners, near ones also at the near distance) lie 4 texels inside it, else drawn again (cuts, light
   or size changes). Driving at 60 fps (`--sequence 40 --sequence-step 12`, 127 and 580 chase) every kept frame held.
   4K offscreen Ultra, RX 9060 XT, median of 3: cascades and lamp shadow 127 chase 2.46 to 1.18 ms, 127 cockpit 2.50 to
