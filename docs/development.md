@@ -18,7 +18,7 @@ launcher in place of the game's menus. Scope and milestones: [rust-plan.md](../n
 You need Rust through rustup (`rust-toolchain.toml` pins the version CI uses), SDL3 and `pkg-config`, plus the ALSA
 and udev development packages on Linux ([README](../README.md#build-from-source) names them). On Windows 10 or 11
 (x86_64), use rustup's MSVC toolchain with the Visual Studio Build Tools ("Desktop development with C++") and cmake
-in place of SDL3 and `pkg-config`, and add `--features rbr-render/sdl-static` to every cargo build, test and clippy.
+in place of SDL3 and `pkg-config`, and add `--features rbr-input/sdl-static` to every cargo build, test and clippy.
 That builds SDL3 from source, as CI does.
 
 ```sh
@@ -111,7 +111,8 @@ physics lives: [physics-map.md](physics-map.md).
 | Crate | What | Note |
 | --- | --- | --- |
 | [`rbr-launcher`](../crates/rbr-launcher) | the launcher `rerbr` (egui): game folder, stage and car pickers, settings, championship, replays | [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
-| [`rbr-render`](../crates/rbr-render) | the wgpu renderer and the driving window `viewer`: stage, car, sky, weather, HUD, cameras, devices, force feedback | [renderer.md](../notes/renderer.md), [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
+| [`rbr-render`](../crates/rbr-render) | the wgpu renderer and the driving window `viewer`: stage, car, sky, weather, HUD, cameras | [renderer.md](../notes/renderer.md), [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
+| [`rbr-input`](../crates/rbr-input) | the live drive's input: key and device bindings, joysticks, the control payload, force feedback, wheel rotation and rev lights, H-shifter, menu gamepads; `input_check` | [steering-input.md](../notes/steering-input.md), [ngp.md](../notes/ngp.md) |
 | [`rbr-sound`](../crates/rbr-sound) | gameplay sound | [sound.md](../notes/sound.md) |
 | [`rbr-gameplay`](../crates/rbr-gameplay) | the gameplay loop: input to car control, frame clock, stage states, timing, race flow, records | [gameplay.md](../notes/gameplay.md) |
 | [`rbr-season`](../crates/rbr-season) | the championship (ours): built rallies and seasons on any installed stage, the 1.02 AI engine, service park, field, standings, event save | [season.md](../notes/season.md) |
@@ -265,7 +266,7 @@ read or written outside the temp dir.
 ## Packaging
 
 `scripts/package.sh` builds the players' download into `dist/` with `cargo build --profile play`. The version is the
-launcher's (`crates/rbr-launcher`). SDL3 is built from source and linked in (`rbr-render` feature `sdl-static`, needs
+launcher's (`crates/rbr-launcher`). SDL3 is built from source and linked in (`rbr-input` feature `sdl-static`, needs
 cmake), so players install nothing else. `.github/workflows/release.yml` runs it on a pushed `v*` tag and attaches
 the packages to a draft release; nightly on main and by hand (Actions, "Run workflow") it keeps them as the run's
 artifacts only.
