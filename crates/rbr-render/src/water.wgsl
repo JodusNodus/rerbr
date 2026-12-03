@@ -94,8 +94,8 @@ const PUDDLE_LOW: vec2<f32> = vec2<f32>(0.45, 0.8);
 // A loose road holds water in its hollows only where they are deeper by `LOOSE_LOW` (its edges are low, not ponds).
 const LOOSE_LOW: f32 = 0.35;
 // Tarmac (the road's film share 1, `TARMAC_SHARE`) by the water it holds (`Puddled::wet`, 0 dry to 1 standing), damp
-// and wet alike. Its pores fill first and darken it (`soak`, all of it from `TARMAC_SOAKED`; a dried patch keeps
-// `TARMAC_DRIED`): wet asphalt measures about half its dry albedo (Lekner and Dorf 1988). Then the water rises between
+// and wet alike. Its pores fill first and darken it (`soak`, all of it): wet asphalt measures about half its dry albedo
+// (Lekner and Dorf 1988). Then the water rises between
 // the stones and smooths the surface, from the dry road's roughness to standing water's (`TARMAC_ROUGH`), and it
 // reflects as a dielectric that rough does, in linear light (`environment_reflectance`, the sun's lobe `ggx_sun`):
 // little looked down on, the sky toward the horizon, a streak under a low sun, and no mirror but where water stands.
@@ -103,21 +103,12 @@ const LOOSE_LOW: f32 = 0.35;
 // random puddles, only its hollows hold water (`PUDDLE_LOW`), clear and shallow (`TARMAC_POOL` its darkness).
 const TARMAC_SHARE: vec2<f32> = vec2<f32>(0.6, 0.9);
 const TARMAC_ROUGH: vec2<f32> = vec2<f32>(0.72, 0.1);
-const TARMAC_SOAKED: f32 = 0.3;
-const TARMAC_DRIED: f32 = 0.12;
 const TARMAC_WET: vec2<f32> = vec2<f32>(0.6, 0.8);
 const TARMAC_RAIN: f32 = 0.1;
 const TARMAC_POOL: f32 = 0.7;
-// A damp tarmac road is drying (`drying_tarmac`): where still damp it holds `TARMAC_DAMP`. It stays damp along its
-// edges (the outer `DRY_EDGE` metres), in its hollows and where little sky sees it (trees, banks: `VertexOut::sky`),
-// and dries first in the open, in patches (the film's, and stretches of `DRY_STRETCH` metres) and along its wheel
-// tracks (`DRY_TRACK`: metres from the edge, half-width); the front between is `DRY_FRONT` wide, frayed by `DRY_FRAY`.
+// A damp tarmac road holds `TARMAC_DAMP` all over: even, as its grip is (user decision 2026-12-03; drying patches read
+// as changes of grip).
 const TARMAC_DAMP: f32 = 0.35;
-const DRY_STRETCH: f32 = 14.0;
-const DRY_EDGE: f32 = 0.8;
-const DRY_TRACK: vec2<f32> = vec2<f32>(1.4, 0.3);
-const DRY_FRONT: vec2<f32> = vec2<f32>(0.36, 0.42);
-const DRY_FRAY: f32 = 0.15;
 const DAMP_FILM: f32 = 0.4;
 const FILM_MOST: f32 = 0.95;
 const FILM_BEND: f32 = 3.0;
@@ -240,15 +231,6 @@ struct Puddled {
     rough: f32,
 }
 
-// How damp a drying tarmac road still is at `v`, 0 dried to 1 (`TARMAC_DAMP`, `DRY_*`).
-fn drying_tarmac(v: VertexOut, patches: f32, rim: f32, low: f32) -> f32 {
-    let stretch = value_noise(v.world / DRY_STRETCH + vec3<f32>(61.0));
-    let edge = 1.0 - smoothstep(0.0, DRY_EDGE, v.wet.y);
-    let track = 1.0 - smoothstep(DRY_TRACK.y, 2.0 * DRY_TRACK.y, abs(v.wet.y - DRY_TRACK.x));
-    let held = 0.45 * patches + 0.3 * stretch + 0.35 * edge + 0.5 * low + 0.5 * v.sky.z - 0.15 * track;
-    return smoothstep(DRY_FRONT.x, DRY_FRONT.y, held + DRY_FRAY * (rim - 0.5));
-}
-
 // Three values in [0, 1) for `n` (the rain's `hash3`, which `rain.wgsl` keeps to itself).
 fn puddle_hash(n: u32) -> vec3<f32> {
     let x = n * 747796405u + 2891336453u;
@@ -364,7 +346,7 @@ fn puddled(v: VertexOut) -> Puddled {
         let level = mix(TARMAC_WET.x, TARMAC_WET.y, smoothstep(0.35, 0.65, patches)) + TARMAC_RAIN * frame.wind.z;
         var water = mix(level, 1.0, puddle);
         if (drying) {
-            water = TARMAC_DAMP * drying_tarmac(v, patches, rim, low);
+            water = TARMAC_DAMP;
         }
         wet = mix(wet, water, tarmac);
     }
@@ -395,9 +377,9 @@ fn puddled(v: VertexOut) -> Puddled {
     let rough = mix(TARMAC_ROUGH.x, TARMAC_ROUGH.y, wet);
     if (tarmac > 0.0) {
         let grain = mix(relief.x + FILM_POCK_FLASH * relief.w, 1.0, puddle);
-        let gloss = environment_reflectance(1.0 - grazing, rough) * smoothstep(0.0, 0.5 * TARMAC_SOAKED, wet) * grain;
+        let gloss = environment_reflectance(1.0 - grazing, rough) * grain;
         f = mix(f, gloss, tarmac);
-        soaked = mix(soaked, mix(TARMAC_DRIED, 1.0, smoothstep(0.0, TARMAC_SOAKED, wet)), tarmac);
+        soaked = mix(soaked, 1.0, tarmac);
     }
     f *= mix(1.0, PUDDLE_LOOSE, puddle * loose);
     // Shallow water over stones is no mirror: toward a rim the stones break the reflection (`PUDDLE_STONES`).
@@ -503,7 +485,7 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, light: f32, footprint: f32, sun_see
         // Tarmac reflects in linear light, with the sun's lobe at its roughness in place of the mirror's glint.
         var lit = mix(graded(soaked), graded(around), film.reflectance);
         if (sun_seen >= 0.0) {
-            lit += ggx_sun(film.normal, view, film.rough, sun_seen) * smoothstep(0.0, 0.5 * TARMAC_SOAKED, film.wet) * max(film.edge, film.puddle);
+            lit += ggx_sun(film.normal, view, film.rough, sun_seen) * max(film.edge, film.puddle);
             shine *= 1.0 - tarmac;
         }
         mirror = mix(mirror, ungraded(lit), tarmac);
