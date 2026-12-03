@@ -625,13 +625,13 @@ impl Renderer {
             enhance.debug_view.code(),
             stage.atmosphere.grade.as_deref(),
         );
-        let effects = Some(Effects::new(
+        let effects = Effects::new(
             &device,
             format,
             &depth_view,
             &sun_view,
             volumetrics.as_ref().map(|volume| volume.lit().clone()),
-        ));
+        );
         let motion = taa.then(|| motion::Motion::new(&device, &shader, &shadow_layout, buffers.len()));
         let taa = motion.as_ref().map(|m| crate::taa::Taa::new(&device, depth_size, depth_size, &depth_view, m.view()));
         let motion_blur = match (&taa, &motion) {

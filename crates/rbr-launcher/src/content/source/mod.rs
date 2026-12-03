@@ -83,7 +83,6 @@ pub trait Source {
     }
     /// The INI writes the container makes besides its files (an installer's), in script order; none for plain
     /// containers.
-    #[allow(dead_code)]
     fn ini_writes(&self) -> &[IniWrite] {
         &[]
     }
@@ -93,7 +92,6 @@ pub trait Source {
 /// section, the key and the value, with the installer's variables resolved where they are constants; one it cannot
 /// resolve stays as `${name}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct IniWrite {
     pub file: Vec<String>,
     pub section: String,

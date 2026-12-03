@@ -233,7 +233,7 @@ pub struct Stage {
     /// Sorted by layer: sky, solid, then blended (drawn in this order).
     pub meshes: Vec<Mesh>,
     /// A BTB stage's instanced placements (`ReRbrInstanced`): drawn after the solid meshes, with their own draws
-    /// ([`Stage::draws`] counts them with the meshes').
+    /// ([`Stage::draw_count`] counts them with the meshes').
     pub placed: Placed,
     /// `(1,6)` interactive objects expanded once per visibility record. Their vertices stay in object space so the
     /// viewer can replace the load placement with a live solid pose.
