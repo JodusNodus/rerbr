@@ -170,6 +170,12 @@ captions above credit the car models and the community stages shown.
   whines, clunks, pops, bangs, ticks and creaks synthesised by `scripts/make-discless-world.py`
   ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
 
+- Rescue helicopter: "Cargas fijas y variables sobre un helicóptero" by
+  [Proxecto cREAgal](https://sketchfab.com/3d-models/cargas-fijas-y-variables-sobre-un-helicoptero-6b90476bc7a94847a21c9f852affdc6b)
+  on Sketchfab, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); our converted version is under
+  the same licence ([`crates/rbr-render/assets/helicopter/CREDITS.md`](crates/rbr-render/assets/helicopter/CREDITS.md)).
+  It is non-commercial: ReRBR stays non-commercial while it ships it.
+
 ## License
 
 Copyright (C) the ReRBR authors. This program is free software: you can redistribute it and/or modify it under
