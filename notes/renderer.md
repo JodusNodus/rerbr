@@ -1293,6 +1293,16 @@ within 0.01 ms, heavy rain cockpits): Luceram GC8 1080p 0.48 / 0.45, 1440p 0.77 
 Yaris 0.44 / 0.40, 0.69 / 0.63, 1.43 / 1.30; Sipirkakim GC8 0.52 / 0.49, 0.81 / 0.76, 1.71 / 1.58. Two 1080p runs
 byte-identical; Standard's shots unchanged by it. User 2026-11-26: its sparser beads read better than Standard's. Open: bead size and rate tuned by eye, no film-sheet coupling to the beads, no wet trails
 behind simulated runners.
+Catch-up in parts (2026-12-03, `sim::SUBMITTED_STEPS`): of a frame's substeps past 120 (the first frame after a seek
+holds `MOST_STEPS`, 1100) the earlier go ahead in submissions of 120 of their own, the last 120 at most stay in the
+frame's encoder. In one submission the 1100 ran 2.4 s
+(dry, no beads) in the first frame of `fog-crequy-yaris-chase` (AC Crequy: its load fills the 16 GB VRAM and leaves
+about 1.5 GB of the viewer's buffers in GTT, likely why it is that slow there), past amdgpu's 2 s ring timeout: the GPU reset, then wgpu's "probe frames buffer
+invalid" panic in the probe bake after it (11 of 13 runs). Found with `RBR_PROFILE=wait` marks printed as they
+finished, a `RADV_DEBUG=hang` dump's last pipeline was `sim.wgsl`'s `create`. Frames with 120 or
+fewer substeps are recorded as before; shots byte-identical. Splitting the frame's encoder there instead changed
+`golden-532-fiesta-chase`'s light (RMSE 0.10): something mid-frame reads back a copy still in that encoder (suspect
+`SkyTables::day`'s map; unverified).
 
 `glass/`, ours (`glass/model.rs` documents the chart, inputs and wiper schedule: 1.3823/1.3195 rad, 0.4 s each way,
 `--wipers`, key I). Drops are lenses over the resolved frame; a wet film blurs it. Camera dirt on outside views is

@@ -476,7 +476,7 @@ impl Renderer {
         lens: &wgpu::TextureView,
     ) {
         if let Some(glass) = &self.glass {
-            glass.compute(&self.device, encoder);
+            glass.compute(&self.device, &self.queue, encoder);
         }
         let attachment = self.over_attachment(encoder, target, scene);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

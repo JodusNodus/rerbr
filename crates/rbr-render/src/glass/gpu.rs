@@ -748,9 +748,9 @@ impl Pass {
     }
 
     /// The frame's work before [`Pass::draw`]: the beads' squares, and the simulation's steps with it.
-    pub fn compute(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
+    pub fn compute(&self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder) {
         self.make_squares(device, encoder);
-        self.sim.borrow_mut().encode(encoder);
+        self.sim.borrow_mut().encode(device, queue, encoder);
     }
 
     /// Draws the simulated beads, one instance a slot.
