@@ -181,8 +181,9 @@ The A list (tolerated, skipped with a log line, no error):
   wet road, grass, brush, branches, thuds, scrape, tarmac skid, glass) with default gains/distances and an empty
   engine, the co-driver empty; the FMOD bank plays the engine. `SchoolBank` is untouched (disc-less has no school).
 - The car shadow texture (`Textures/car_dpshad2.tga`): not read (its decal removed 2026-12-03; our contact shadow
-  always). The cloud faces (`Maps/Clouds_textures.rbz`): read only by the retail look (without `Enhance::lighting`,
-  whose volumetric clouds hide them); our look does not read them (2026-12-03, traced, shots pixel-identical). RBRHUD dials are the car pack's content, not retail.
+  always). The cloud faces (`Maps/Clouds.lbs`, `Maps/Clouds.ini`, `Maps/Clouds_textures.rbz`) and the stages'
+  baked shadow light maps (`ShadowTexture`, `track-*_textures/shadow_*.dat`): not read (the retail look removed
+  2026-12-03; our sky, clouds and sun shadows stand in). RBRHUD dials are the car pack's content, not retail.
 
 The B list (embedded-only complete since 3b unless noted; one Rust test per file, gated on
 `RBR_DATA`, checks the embedded bytes against the retail file with the code's own parser):

@@ -77,7 +77,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Tyres, suspension, impacts | done | run the frame finish read-only |
 | Wind, rain, ambient, scripted sounds | done | trace `E25Rain::Render90`; listen live |
 | Music | out | - |
-| Stage, sky, car rendering | done | - |
+| Stage, sky, car rendering (our lighting only; the retail look removed 2026-12-03) | done | - |
 | HUD, messages, dash lamps, pace-note symbols, units | done | result page from a real finish |
 | RBRHUD working dials | done | oil, tyre health fixed; `Damage` unverified |
 | Particles | partial | rates against a capture |
@@ -120,6 +120,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-03 (user): the retail look (the renderer with `lighting` off) is removed: our lighting is the only way the
+  renderer draws. Its passes, shader branches, cloud faces and shadow light maps went; `--enhance lighting,cabin,
+  anisotropy,decals,water` and the saved `lighting` key are accepted and ignored ([renderer.md](renderer.md),
+  "Enhancements"; [standalone.md](standalone.md)).
 - 2026-12-03 (user): the windscreen's reflection of the cabin is removed (its mirror pass, about 1.2 ms a frame at
   1080p, and the bulkhead drawn only in it): over a dark dash it barely showed, and the pass mirrored the printed sun
   strip into itself. A curved-glass proof of concept (depth march, branch `render/windscreen-reflection-bake`) looked
