@@ -318,7 +318,7 @@ fn fs_soft(in: Out) -> @location(0) vec4<f32> {
         rgb = graded(texel.rgb * in.color.rgb * (effects.ambient.rgb * sky + effects.sun_colour.rgb * sun + lamps));
     }
     if (VOLUMETRICS) {
-        rgb = volume_lit_rgb(in.world, in.position, rgb);
+        rgb = volume_lit_rgb(in.world, rgb);
     } else {
         rgb = mix(rgb, frame.fog_color.rgb, in.haze);
     }
@@ -376,42 +376,10 @@ fn volume_march(world: vec3<f32>) -> VolumeFog {
     return fog;
 }
 
-// The volume's in-scattering and transmittance to whatever the frame shows at `clip` (the post pass's share
-// there): the lit froxels marched to the background's depth, like the composite's march (`volume_march` in
-// `post.wgsl`), or nothing over sky, where the composite applies none either.
-fn volume_share(clip: vec4<f32>) -> VolumeFog {
-    // `clip` is the fragment's framebuffer position (`scene_distance`'s convention).
-    let depth = textureLoad(effects_depth, clamp(vec2<i32>(clip.xy), vec2<i32>(0), vec2<i32>(textureDimensions(effects_depth)) - 1), 0);
-    var fog = VolumeFog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
-    if (depth <= 0.0) {
-        return fog;
-    }
-    let uv = clip.xy * effects.screen.zw;
-    let w = effects.inverse_view_projection * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
-    let dist = min(distance(w.xyz / w.w, effects.eye.xyz), VOLUME_FAR);
-    for (var k = 0; k < 8; k++) {
-        fog = volume_step(fog, uv, volume_slice(dist * (f32(k) + 0.5) / 8.0), dist / 8.0);
-    }
-    return fog;
-}
-
-// `rgb` (display) at `world` through the volume. Under the temporal anti-aliasing (`effects.volume.y`: over its
-// resolve, in the half-size layer laid over it, or in the upscaling's frame) the particle's alpha adds its coverage to
-// the frame's glass mask, which keeps the composite's fog off it (`volume_march` in `post.wgsl`): it is fogged to its
-// own depth here, whole. Else (no anti-aliasing: every draw writes its alpha, so there is no mask) the composite applies the
-// background's share over this pixel (`fs_pre_fog`: the air mixed over the display colour, the dust and the lamps
-// added in linear), so the shader takes it back out for the particle's own share, which the composite then restores
-// (exactly for an opaque particle; the blend of a thin one is linear while the air's mix is not, close enough for the
-// thin ones). That inverse is held between black and the particle's own colour: past a dense fog behind it (the
-// background's transmittance near 0) it ran to large negatives and positives, black and orange blotches over the
-// dust. `clip` is the fragment's clip position, for the composite's share at its pixel.
-fn volume_lit_rgb(world: vec3<f32>, clip: vec4<f32>, rgb: vec3<f32>) -> vec3<f32> {
+// `rgb` (display) at `world` through the volume, fogged to its own depth, whole: the particle's alpha adds its coverage
+// to the frame's glass mask (`pipelines::alpha_writes`), which keeps the composite's fog off it (`volume_march` in
+// `post.wgsl`), over the frame, at half size laid over it, or in the upscaling's frame alike.
+fn volume_lit_rgb(world: vec3<f32>, rgb: vec3<f32>) -> vec3<f32> {
     let marched = volume_march(world);
-    let want = linear(rgb * marched.transmittance + marched.air) + marched.own;
-    if (effects.volume.y > 0.5) {
-        return pow(want, vec3<f32>(1.0 / 2.2));
-    }
-    let fog = volume_share(clip);
-    let shown = pow(max(want - fog.own, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
-    return clamp((shown - fog.air) / max(fog.transmittance, 0.02), vec3<f32>(0.0), shown);
+    return pow(linear(rgb * marched.transmittance + marched.air) + marched.own, vec3<f32>(1.0 / 2.2));
 }

@@ -228,17 +228,16 @@ pub(super) struct Context {
     /// The surroundings cube's mip levels past [`REFLECTION_SIZE`](super::reflection::REFLECTION_SIZE)'s
     /// ([`cube_shift`](super::reflection::cube_shift), `CUBE_SHIFT`).
     pub(super) cube_shift: f32,
-    /// The colour targets' alpha the draws write ([`alpha_writes`]).
-    pub(super) taa: bool,
 }
 
-/// The colour a draw writes into the frame: all of it, but under the temporal anti-aliasing only the car's blended
-/// draws (its glass) write the alpha, which the resolve takes as its mask of what moves with the car over what moves
-/// with the stage behind it (`taa.wgsl`); the frame's alpha is otherwise read by nothing.
-pub(super) fn alpha_writes(taa: bool, car_blend: bool) -> wgpu::ColorWrites {
-    match taa && !car_blend {
-        true => wgpu::ColorWrites::COLOR,
-        false => wgpu::ColorWrites::ALL,
+/// The colour a draw writes into the frame: all of it, but only the car's blended draws (its glass) write the alpha,
+/// the glass mask (the frame's clear has alpha 0): the temporal resolve takes it as its mask of what moves with the car
+/// over what moves with the stage behind it (`taa.wgsl`), and the composite keeps the volume's fog off what it covers
+/// (`volume_march` in `post.wgsl`; the soft particles and the rain add their coverage to it).
+pub(super) fn alpha_writes(car_blend: bool) -> wgpu::ColorWrites {
+    match car_blend {
+        false => wgpu::ColorWrites::COLOR,
+        true => wgpu::ColorWrites::ALL,
     }
 }
 
@@ -371,21 +370,21 @@ impl Context {
                 key.depth_write,
                 wgpu::CompareFunction::Greater,
                 key.alpha_test,
-                alpha_writes(self.taa, key.lit != 0 && key.blend),
+                alpha_writes(key.lit != 0 && key.blend),
             ),
             DrawPass::CarMain => (
                 self.shading(),
                 key.depth_write,
                 wgpu::CompareFunction::Greater,
                 key.alpha_test,
-                alpha_writes(self.taa, key.lit != 0 && key.blend),
+                alpha_writes(key.lit != 0 && key.blend),
             ),
             DrawPass::DepthPrepass => {
                 let normals = if self.lighting { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::empty() };
                 ("fs_prepass", true, wgpu::CompareFunction::Greater, key.alpha_test, normals)
             }
             DrawPass::AfterPrepass => {
-                let write_mask = alpha_writes(self.taa, key.lit != 0 && key.blend);
+                let write_mask = alpha_writes(key.lit != 0 && key.blend);
                 (self.shading(), false, wgpu::CompareFunction::Equal, key.alpha_test, write_mask)
             }
         };
@@ -523,7 +522,7 @@ impl Context {
                     ..Default::default()
                 },
                 targets: &[Some(wgpu::ColorTargetState {
-                    write_mask: alpha_writes(self.taa, false),
+                    write_mask: wgpu::ColorWrites::COLOR,
                     ..self.format.into()
                 })],
             }),

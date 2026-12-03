@@ -580,13 +580,12 @@ fn volume_march(uv: vec2<f32>) -> Fog {
     // The glass over the stage (the car's panes, and the sun strip and visors printed on them): the march's fog is
     // for the air the stage is seen through, and the glass dims it as it dims the stage (an opaque print keeps it
     // out altogether, as without the volume, where the dark glass lies over the fogged stage). The temporal resolve
-    // keeps the glass's opacity in the scene's alpha (`taa.wgsl`, the glass mask: 0 over the opaque draws, which
-    // write no alpha); without it every draw writes its own alpha, so the march leaves the fog whole
-    // (`meter.grade.z` is the sharpening, 0 without the anti-aliasing). Linear in the opacity: an opaque print
+    // keeps the glass's opacity in the scene's alpha (`taa.wgsl`; without it the frame holds it alike), the glass
+    // mask: 0 over the opaque draws, which write no alpha (`pipelines::alpha_writes`); the soft particles and the
+    // rain add their coverage, as they fog themselves. Linear in the opacity: an opaque print
     // keeps the fog out altogether, a clean pane keeps it whole; the opaque glass sits at the eye, not at the depth
     // behind it, so the march neither fogs it nor dims it by the air beyond.
-    let glass = select(
-        0.0, clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0), meter.grade.z > 0.0);
+    let glass = clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0);
     if (sky) {
         return Fog(vec3<f32>(0.0), own * (1.0 - glass), 1.0);
     }
