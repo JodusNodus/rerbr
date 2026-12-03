@@ -270,10 +270,6 @@ impl Drawn {
         };
         let cutters = self.sim_cutters();
         renderer.set_glass_sim(self.sim.take(cutters, view));
-
-        // The cabin reflected in the windscreen's pane.
-        let to_stage = playback.body();
-        renderer.set_windscreen_mirror((interior && effects).then(|| self.car.windscreen.mirror(to_stage)));
     }
 
     /// Steps the glass, and the side windows', by the physics steps `p`.

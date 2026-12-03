@@ -75,8 +75,6 @@ pub struct Scene {
     pub school_demo: Option<Demo>,
     /// How much sun gets into the cabin, with the cabin light (`car::cabin::SunIn`).
     pub cabin_sun: Option<car::cabin::SunIn>,
-    /// The bulkhead under the windscreen, drawn only in its reflection (`glass::bulkhead`).
-    pub bulkhead: Option<Mesh>,
     /// The car's shape the in-car view draws no particles in, with the playback.
     pub cabin_mask: Option<rbr_render::particles::cabin::CabinMask>,
     /// The grass streamed about the eye (`--enhance grass`, [`rbr_render::grass`]).
@@ -113,9 +111,6 @@ impl Scene {
         renderer.set_precipitation(self.precipitation);
         renderer.set_cabin_sun(self.cabin_sun.clone());
         renderer.set_cabin_mask(self.cabin_mask);
-        if let Some(index) = self.bulkhead.as_ref().and_then(|b| self.stage.meshes.iter().position(|m| m == b)) {
-            renderer.set_reflected_only(index);
-        }
         if let Some(grass) = &self.grass {
             renderer.set_grass(grass.clone());
         }
@@ -249,7 +244,6 @@ fn load_scene<'scope, 'env>(
                 ghost: None,
                 school_demo: None,
                 cabin_sun: None,
-                bulkhead: None,
                 cabin_mask: None,
                 grass: None,
                 roadside: None,
@@ -318,7 +312,6 @@ fn load_scene<'scope, 'env>(
             let mut rescue = None;
             let mut cabin_sun = None;
             let mut tints = glass::Tints::default();
-            let mut bulkhead = None;
             if let Some(car_name) = car_name {
                 match (&args.drive, &args.live) {
                     (None, None) => {
@@ -368,9 +361,9 @@ fn load_scene<'scope, 'env>(
                         report_car(&car.add_to_stage(&mut stage));
                         // Both sets are in the stage before the playback looks up their meshes: adding sorts it.
                         let cabin = args.enhance.cabin.then_some(model.as_slice());
-                        let (mut interior, mut interior_damage, sun_in, window_tints, under_glass) =
-                            add_interior(data, car_name, &mut stage, cabin, args.enhance.windscreen, lit(&day_clock))?;
-                        (cabin_sun, tints, bulkhead) = (sun_in, window_tints, under_glass);
+                        let (mut interior, mut interior_damage, sun_in, window_tints) =
+                            add_interior(data, car_name, &mut stage, cabin, lit(&day_clock))?;
+                        (cabin_sun, tints) = (sun_in, window_tints);
                         car::follow_dents(&interior, &mut interior_damage, &model, &damage);
                         let rsf = args
                             .pack_car
@@ -540,7 +533,6 @@ fn load_scene<'scope, 'env>(
                 ghost,
                 school_demo,
                 cabin_sun,
-                bulkhead,
                 cabin_mask,
                 grass,
                 roadside,
@@ -844,20 +836,18 @@ fn damage_static(car: &mut car::Car, args: &Args) {
     car.crack(&cracks);
 }
 
-/// The interior set's meshes, what damage does to them, with the cabin light how much sun gets into the cabin, what its
-/// windows let through, and with the windscreen's effects the bulkhead in its reflection.
-type Interior = (Vec<Mesh>, Vec<MeshDamage>, Option<car::cabin::SunIn>, glass::Tints, Option<Mesh>);
+/// The interior set's meshes, what damage does to them, with the cabin light how much sun gets into the cabin, and what
+/// its windows let through.
+type Interior = (Vec<Mesh>, Vec<MeshDamage>, Option<car::cabin::SunIn>, glass::Tints);
 
 /// Adds the car's interior set, for the in-car views, to `stage` and returns its meshes and what damage does to them.
 /// With the cabin light, `exterior`, the exterior set's meshes, shade it (`car::cabin`), and it returns how much sun
-/// gets into the cabin. With the windscreen's effects it adds the bulkhead under the glass after the cabin light's bake,
-/// for the windscreen's reflection only (`glass::bulkhead`).
+/// gets into the cabin.
 fn add_interior(
     data: &Data,
     car_name: &str,
     stage: &mut Stage,
     exterior: Option<&[Mesh]>,
-    windscreen: bool,
     lit: bool,
 ) -> Result<Interior, String> {
     let mut interior = car::load(data, car_name, car::placement_at(None), car::Set::Interior, lit)
@@ -868,13 +858,8 @@ fn add_interior(
     if let Some(sun_in) = &sun_in {
         eprintln!("cabin: mean sky share {:.3}", sun_in.sky);
     }
-    let bulkhead = glass::bulkhead(&interior.meshes, &interior.damage).filter(|_| windscreen);
-    if let Some(bulkhead) = &bulkhead {
-        interior.meshes.push(bulkhead.clone());
-        interior.damage.push(MeshDamage::default());
-    }
     let tints = glass::Tints::measure(&interior.meshes, &interior.damage, &interior.textures);
-    let meshes = (interior.meshes.clone(), interior.damage.clone(), sun_in, tints, bulkhead);
+    let meshes = (interior.meshes.clone(), interior.damage.clone(), sun_in, tints);
     let report = interior.add_to_stage(stage);
     eprintln!(
         "car interior set (in-car views): {} meshes drawn, {} missing textures, {} bad triangles",

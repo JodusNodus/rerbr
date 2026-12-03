@@ -91,7 +91,6 @@ impl Renderer {
             &device,
             format,
             (enhance.mirrors, enhance.reflection_rate, enhance.reflection_scale),
-            enhance.windscreen,
         );
         let ground_light = bounce::Ground::new(&device, stage, enhance.lighting);
         let world_box = (stage.meshes.iter().filter(|m| m.anchor == Anchor::World).flat_map(|m| &m.vertices))
@@ -449,7 +448,6 @@ impl Renderer {
                         cell: instance.cell.map(|b| (b.center, b.half_extent)),
                         visible: true,
                         outside: None,
-                        reflected: false,
                         anchor: Anchor::World,
                         layer: Layer::Solid,
                         slot,
@@ -521,7 +519,6 @@ impl Renderer {
                 cell: mesh.cell.map(|b| (b.center, b.half_extent)),
                 visible: true,
                 outside: None,
-                reflected: false,
                 anchor: mesh.anchor,
                 layer: mesh.layer,
                 slot,
