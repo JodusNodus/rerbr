@@ -7,7 +7,14 @@ use std::path::Path;
 /// The credit line the licence asks for.
 pub const CREDIT: &str = "Buildings, walls and fences: © OpenStreetMap contributors (ODbL)";
 
-const OVERPASS: &str = "https://overpass-api.de/api/interpreter";
+/// Overpass servers, tried in turn: the main one times out or answers 502 for hours at a time, and on 3 Dec the kumi
+/// mirror answered every query with a runtime error page while mail.ru's served the data. `RBR_OVERPASS` (a URL) goes
+/// first when set.
+const OVERPASS: [&str; 3] = [
+    "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+];
 /// Side of a request's square, metres.
 const TILE: f64 = 1000.;
 
@@ -37,9 +44,12 @@ fn encode(s: &str) -> String {
 
 #[cfg(feature = "fetch")]
 fn download(query: &str) -> Result<String, String> {
-    let url = format!("{OVERPASS}?data={}", encode(query));
+    let own = std::env::var("RBR_OVERPASS").ok();
+    let servers: Vec<&str> = own.as_deref().into_iter().chain(OVERPASS).collect();
     let mut last = String::new();
-    for attempt in 1..=5u64 {
+    for attempt in 1..=6u64 {
+        let server = servers[(attempt as usize - 1) % servers.len()];
+        let url = format!("{server}?data={}", encode(query));
         let result = ureq::get(&url).header("User-Agent", "rerbr-track-maker").call();
         match result {
             Ok(mut r) => match r.body_mut().read_to_string() {
@@ -47,9 +57,9 @@ fn download(query: &str) -> Result<String, String> {
                 Ok(text) => last = format!("overpass: {}", &text[..text.len().min(200)]),
                 Err(e) => last = format!("overpass body: {e}"),
             },
-            Err(e) => last = format!("overpass request failed: {e}"),
+            Err(e) => last = format!("overpass request failed ({server}): {e}"),
         }
-        std::thread::sleep(std::time::Duration::from_secs(15 * attempt));
+        std::thread::sleep(std::time::Duration::from_secs(5 * attempt));
     }
     Err(last)
 }
