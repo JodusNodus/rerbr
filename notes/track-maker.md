@@ -277,7 +277,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   on, with Chevron's `albedo`, `surface`, `finish` and `mouths`. Fitted on Chevron 2024's 60 hand sections (r -0.76 of
   log gain with the count; made for Chevron it gives a median ratio 0.99 to the hand gains, rms factor 1.35). Without a
   look the road takes gain 1: near white beside the hand sections' median 0.27 (Chevron 2026's first build, km 0-5).
-  `--keep` fills only what a hand file's sections leave open (Chevron 2026: 31 carried, 63 generated).
+  `--keep` fills only what a hand file's sections leave open (Chevron 2026: 31 carried, 63 generated). `--osm DIR`
+  (the cache's `osm`, after a first build) paints edge lines and a dashed centre line where the route runs 100 m or more
+  on a primary or secondary way, outside the hand sections: Chevron 2024's N645 comes out 8786-11438 (painted by hand
+  from 9685 on; its tertiary roads carry none), Chevron 2026's N-road 7933-10200 as its onboard shows.
 - Raised asphalt (`pavement.rs`, `remesh::Layout`): the carriageway stands `pavement::DROP` 0.03 (the LiDAR's
   drop where it shows one, clamped to 0.02-0.04) over the verge with a chamfer of 0.08 + 1.2 x drop + noise (0.08-0.24 m), collision and
   drawn alike. The user asked for a 3 cm lip ("seems to float on top"); the LiDAR's 6.5 cm median read as a floating slab. Relief

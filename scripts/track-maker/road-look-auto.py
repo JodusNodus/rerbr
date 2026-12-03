@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stage's road look (`build --road-look`) from its trees: the starting layer for stretches nobody has set by hand.
 
-  python3 -I scripts/track-maker/road-look-auto.py ROUTE.geojson TREES.json OUT.json [--keep HAND.json] [--step 125]
+  python3 -I scripts/track-maker/road-look-auto.py ROUTE.geojson TREES.json OUT.json [--keep HAND.json] [--osm DIR] [--step 125]
 
 Without a road look the road is one pale colour in full light. This writes sections over the whole route (route
 metres, every --step m): the light the road takes (`gain`) and the leaves on it (`litter`) from the trees of 6 m and
@@ -9,9 +9,12 @@ more within 15 m of the line (TREES: the `trees` command's file), damp patches w
 detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). The rule is fitted on Chevron 2024's
 60 sections read off the onboard video (r = -0.76 between log gain and the tree count): 0.45 in open country down to
 0.13 in a closed wood, in seven steps so the road keeps few materials; leaves from 5 trees a station on.
+--osm DIR (the stage cache's osm folder, there after a first build) paints the main roads: edge lines and a dashed centre
+line where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND).
 """
+import glob
 import importlib.util
 import json
 import math
@@ -31,6 +34,7 @@ def stations(route):
     spec = importlib.util.spec_from_file_location("lidar_fetch", Path(__file__).resolve().parents[1] / "lidar-fetch.py")
     lidar = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lidar)
+    sys.modules["lidar_fetch"] = lidar
     line, out, s = lidar.route_line(route), [], 0.0
     for a, b in zip(line, line[1:]):
         length = math.hypot(b[0] - a[0], b[1] - a[1])
@@ -67,6 +71,42 @@ def sections(points, counts, length, step):
     return out
 
 
+def painted(points, osm):
+    """Route ranges of 100 m and more on a primary or secondary way (within 9 m, within 30 degrees of the route's heading)."""
+    lidar = sys.modules["lidar_fetch"]
+    segments, seen, cell, grid = [], set(), 40.0, {}
+    for f in glob.glob(str(Path(osm) / "highways_*.json")):
+        for w in json.load(open(f)).get("elements", []):
+            if w["id"] not in seen and "geometry" in w:
+                seen.add(w["id"])
+                line = [lidar.lb08(n["lon"], n["lat"]) for n in w["geometry"]]
+                segments += [(a, b, w["tags"].get("highway") in ("primary", "secondary")) for a, b in zip(line, line[1:])]
+    for i, (a, b, _) in enumerate(segments):
+        for gx in range(int(min(a[0], b[0]) // cell), int(max(a[0], b[0]) // cell) + 1):
+            for gy in range(int(min(a[1], b[1]) // cell), int(max(a[1], b[1]) // cell) + 1):
+                grid.setdefault((gx, gy), []).append(i)
+    runs = []
+    for (x, y, s), (x1, y1, _) in zip(points[::5], points[5::5]):
+        heading, best = math.atan2(y1 - y, x1 - x), (9.0, False)
+        for gx in (-1, 0, 1):
+            for gy in (-1, 0, 1):
+                for i in grid.get((int(x // cell) + gx, int(y // cell) + gy), []):
+                    a, b, main = segments[i]
+                    dx, dy = b[0] - a[0], b[1] - a[1]
+                    if not dx * dx + dy * dy:
+                        continue
+                    u = max(0, min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)))
+                    d = math.hypot(x - a[0] - u * dx, y - a[1] - u * dy)
+                    if d < best[0] and abs((math.atan2(dy, dx) - heading + math.pi / 2) % math.pi - math.pi / 2) < math.radians(30):
+                        best = (d, main)
+        if best[1]:
+            if runs and s - runs[-1][1] <= 25:
+                runs[-1][1] = s
+            else:
+                runs.append([s, s])
+    return [[round(a), round(b)] for a, b in runs if b - a >= 100]
+
+
 def merged(ranges):
     out = []
     for lo, hi in sorted(ranges):
@@ -78,12 +118,14 @@ def merged(ranges):
 
 
 def main(argv):
-    args, keep, step = [], None, 125.0
+    args, keep, osm, step = [], None, None, 125.0
     while argv:
         a = argv.pop(0)
         if a == "--keep":
             keep = json.load(open(argv.pop(0)))
-            keep.update({k: [v for v in keep.get(k, []) if "_trees" not in v] for k in ("sections", "damp")})
+            keep.update({k: [v for v in keep.get(k, []) if "_trees" not in v and "_osm" not in v] for k in ("sections", "damp", "markings")})
+        elif a == "--osm":
+            osm = argv.pop(0)
         elif a == "--step":
             step = float(argv.pop(0))
         else:
@@ -92,7 +134,7 @@ def main(argv):
         sys.exit(__doc__)
     points, length = stations(args[0])
     auto = sections(points, tree_counts(points, json.load(open(args[1]))["trees"]), length, step)
-    look = dict(LOOK, **{k: v for k, v in (keep or {}).items() if k not in ("sections", "damp")})
+    look = dict(LOOK, **{k: v for k, v in (keep or {}).items() if k not in ("sections", "damp", "markings")})
     held = merged([s["from"], s["to"]] for s in (keep or {}).get("sections", []))
     fill = []
     for s in auto:  # what the hand sections leave open of each
@@ -107,11 +149,23 @@ def main(argv):
     damp = merged([s["from"], s["to"]] for s in fill if s["_trees"] >= 7)
     look["damp"] = sorted((keep or {}).get("damp", []) + [{"from": a, "to": b, "strength": 0.4, "_trees": True} for a, b in damp if b - a >= 200],
                           key=lambda d: d["from"])
-    look["_generated"] = "road-look-auto.py: sections with _trees are generated, the others set by hand"
+    paint = []
+    for a, b in painted(points, osm) if osm else []:  # only where no hand section reaches: a hand stretch has its own paint
+        for h0, h1 in held + [[math.inf, math.inf]]:
+            if min(h0, b) - a >= 100:
+                paint.append((a, min(h0, b)))
+            a = max(a, h1)
+            if a >= b:
+                break
+    look["markings"] = sorted((keep or {}).get("markings", []) + [m for a, b in paint for m in (
+        {"kind": "edge", "from": a, "to": b, "side": "both", "_osm": True},
+        {"kind": "centre", "from": a, "to": b, "style": "dashed", "_osm": True})], key=lambda m: m["from"])
+    look["_generated"] = "road-look-auto.py: entries with _trees or _osm are generated, the others set by hand"
     json.dump(look, open(args[2], "w"), indent=1)
     by = {g: sum(s["to"] - s["from"] for s in fill if s["gain"] == g) for g in GAINS}
     print(f"{args[2]}: {len(fill)} generated sections over {sum(by.values())} m of {length:.0f} m"
-          f" ({len(look['sections']) - len(fill)} kept), metres by gain {by}, {len(damp)} damp stretches")
+          f" ({len(look['sections']) - len(fill)} kept), metres by gain {by}, {len(damp)} damp stretches,"
+          f" paint on {sum(b - a for a, b in paint)} m of main road")
 
 
 main(sys.argv[1:])

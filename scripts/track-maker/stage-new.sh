@@ -76,7 +76,7 @@ else
     echo "(no .laz in $DIR/sources/lidar yet: trees and poles wait for it)"
 fi
 if [[ $DRY == 1 || ( -f $DIR/bake/trees.json && ! -f $DIR/bake/road-look.json ) ]]; then
-    run python3 -I "$ROOT/scripts/track-maker/road-look-auto.py" "$DIR/sources/route.geojson" "$DIR/bake/trees.json" "$DIR/bake/road-look.json"
+    run python3 -I "$ROOT/scripts/track-maker/road-look-auto.py" "$DIR/sources/route.geojson" "$DIR/bake/trees.json" "$DIR/bake/road-look.json" --osm "$DIR/cache/osm"
 fi
 
 cat <<TXT
