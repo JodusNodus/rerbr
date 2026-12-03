@@ -822,8 +822,15 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     if let Some(track) = stage.as_deref().and_then(rbr_render::stage::btb_track) {
         let name = Some(track.info.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&track.name).to_owned();
         let snow = rbr_btb::stage::surface(&track) == Some("snow");
-        stage_place =
-            (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), track.info.country.clone(), name, snow);
+        // Without its own `countrycode`, the RSF stage list's country for its number, as the launcher's (`btb::list`).
+        let listed = || {
+            let number = rbr_formats::stage_files::parts(stage.as_deref()?)?.0;
+            let root = std::env::var_os("RBR_RSF")?;
+            rbr_formats::rsf::stage_list(Path::new(&root)).remove(&number)?.remove("short_country")
+        };
+        let country = track.info.country.clone().or_else(listed);
+        let country = country.map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty());
+        stage_place = (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), country, name, snow);
     }
     // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-levers`, `--ffb-surface`): with
     // the tyres' the wheel maps it as a line.
