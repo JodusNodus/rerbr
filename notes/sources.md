@@ -6,6 +6,13 @@ field and templates are built in ([standalone.md](standalone.md) "Standalone dat
 download. A source only adds content: stages, cars, co-driver packs, sound banks, the rally school, pictures. Design
 only; nothing here is implemented beyond "Today". Open questions are marked **Q**.
 
+Decisions (user, 2026-12-03), answering the **Q**s below: Q1 an ISO is imported once (only what we use is extracted
+into the player folder; the image is not needed after), while an RBR or RSF folder is read in place; Q2 `sources.ini`;
+Q3 the player's list order decides duplicates; Q4 the full disc setup (`--install-from-disc`) is retired for the
+importer; Q5 several RBR-family sources may be listed together; Q6 the DVD image first. The import brings stages,
+car models, the school's data, the retail co-driver voice as a pack and, until our sound replaces it, `audio.dat`;
+the disc is read unpatched.
+
 ## Source kinds
 
 | Kind | Detected by | Yields | Kept as |
