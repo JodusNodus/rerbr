@@ -346,8 +346,6 @@ impl Form {
                 layout: settings.hud_layout.unwrap_or_default(),
             },
             graphics: Graphics {
-                // Always on: the game's look is left to `viewer --enhance` for comparing (the saved key is not read).
-                lighting: true,
                 grass: settings.grass.unwrap_or(DEFAULT_GRAPHICS.grass),
                 windscreen: settings.windscreen.unwrap_or(DEFAULT_GRAPHICS.windscreen),
                 motion_blur: settings.motion_blur.unwrap_or(DEFAULT_GRAPHICS.motion_blur),
@@ -491,7 +489,6 @@ impl Form {
             dials: Some(self.hud.dials),
             hud_hide: Some(self.hud.parts),
             hud_layout: Some(self.hud.layout),
-            lighting: Some(self.graphics.lighting),
             grass: Some(self.graphics.grass),
             windscreen: Some(self.graphics.windscreen),
             motion_blur: Some(self.graphics.motion_blur),

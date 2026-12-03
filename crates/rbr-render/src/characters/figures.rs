@@ -502,7 +502,6 @@ fn image_texture(
 fn draw_state(texture: crate::stage::TextureRef, cut: bool) -> DrawState {
     DrawState {
         textures: [Some(texture), None],
-        shadow: None,
         address: [Address::Wrap; 2],
         second_texture: false,
         alpha_ref: cut.then_some(super::load::ALPHA_REF),

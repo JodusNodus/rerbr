@@ -1,4 +1,4 @@
-// The cabin's light in the in-car view (renderer addition, `Enhance::cabin`, ours), appended to `shader.wgsl`. The
+// The cabin's light in the in-car view (renderer addition, ours), appended to `shader.wgsl`. The
 // game lights the interior set with one ambient and the full sun wherever a face turns to it (`INTERIOR_AMBIENT`).
 // Here the interior's ambient follows the share of sky each vertex sees past the car's opaque faces (`car/cabin.rs`,
 // `specular.z` = 1 - that share) and takes the colour and brightness of what lies outside the way it sees out
@@ -11,7 +11,7 @@
 // comes in through the glass. The dial faces keep at least the game's light, so they read under the dash's hood. With
 // the day's light the interior set takes it instead (`cabin_day_lit`).
 
-// True with `Enhance::cabin` (a pipeline override, so that the frame without it is built as before).
+// True for the lit draws (a pipeline override).
 override CABIN: bool = false;
 // `car::cabin_bounce::SUN_SLOPE`.
 const CABIN_SUN_SLOPE: f32 = 2.0;
@@ -188,7 +188,7 @@ const CABIN_GAMMA: f32 = 1.6;
 const CABIN_INWARD: f32 = 0.012;
 
 // One term of the cabin's light (`DEBUG_VIEW`) as a display grey 0..1: the vertex's open sky share (1), its near
-// openness (2), the screen-space contact shading it reads (3; 1 without `LIGHTING`), or its irradiance (4) as a
+// openness (2), the screen-space contact shading it reads (3), or its irradiance (4) as a
 // luminance, mapped so a face lit like open sky reads mid-grey: half of its share of the open sky's light
 // (`frame.day_sky`). `post.wgsl` passes the grey through unexposed and untonemapped, so it reads as drawn.
 fn cabin_debug(v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>) -> f32 {
@@ -199,11 +199,7 @@ fn cabin_debug(v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outs
         return clamp(1.0 - v.sky.z, 0.0, 1.0);
     }
     if (DEBUG_VIEW == 3u) {
-        var contact = 1.0;
-        if (LIGHTING) {
-            contact = cabin_contact();
-        }
-        return clamp(contact, 0.0, 1.0);
+        return clamp(cabin_contact(), 0.0, 1.0);
     }
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     let e = cabin_irradiance(v, n, cabin_sun(v, n, shadowed, under_cloud, outside), shadowed, under_cloud, outside);
@@ -234,10 +230,7 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let window = sky * cabin_window(cabin_seen(v), sky, IBL_TINT, CABIN_DAY_RANGE, cells) * shade.x;
     let sky_through = frame.day_sky.rgb * CABIN_SKY_THROUGH;
     let sun_through = frame.day_sun.rgb * frame.cabin_seen.w;
-    var contact = 1.0;
-    if (LIGHTING) {
-        contact = cabin_contact();
-    }
+    let contact = cabin_contact();
     let luma = dot(v.bounce_sky, vec3<f32>(0.2126, 0.7152, 0.0722));
     let hue = select(vec3<f32>(1.0), v.bounce_sky / max(luma, 1e-6), luma > 1e-6);
     let seen_out = cabin_window(frame.cabin_seen.xyz, frame.cabin.w, IBL_TINT, CABIN_DAY_RANGE, cells);
@@ -430,7 +423,7 @@ fn cabin_outside(dir: vec3<f32>, level: f32, cells: ProbeCells) -> vec3<f32> {
     if (frame.reflection.x != 0.0) {
         return max(surrounding_in(dir, level, cells), vec3<f32>(0.0));
     }
-    return pow(max(open_sky(dir, level / 7.0), vec3<f32>(0.0)), vec3<f32>(2.2));
+    return pow(max(sky_reflected(dir, level / 7.0), vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 
 // A mirror of the cabin (ours): the interior set's opaque faces of the glass class, which the game lights as glass, so

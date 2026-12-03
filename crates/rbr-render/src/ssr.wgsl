@@ -73,13 +73,10 @@ fn reflector(v: VertexOut) -> Reflector {
     }
     let view = normalize(frame.eye.xyz - v.world);
     var r = Reflector(v.world, vec3<f32>(0.0, 1.0, 0.0), 0.0, select(0.0, KIND_WATER, mode.water != 0u));
-    if (mode.water != 0u && frame.enhance.y != 0.0) {
+    if (mode.water != 0u) {
         let flowing = flowing_normal(v);
         r.normal = flowing.xyz;
         r.weight = water_fresnel(r.normal, view) * flowing.w;
-    } else if (mode.water != 0u) {
-        r.normal = water_normal(v.world);
-        r.weight = water_fresnel(r.normal, view);
     } else if (frame.enhance.z != 0.0 && dot(v.normal, v.normal) > 1e-8) {
         let film = puddled(v);
         r.normal = film.normal;

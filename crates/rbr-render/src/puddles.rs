@@ -618,7 +618,6 @@ mod tests {
         };
         let state = crate::stage::DrawState {
             textures: textures.map(|t| t.map(|index| TextureRef { set: crate::stage::TextureSet::Stage, index })),
-            shadow: None,
             address: [crate::stage::Address::Wrap; 2],
             second_texture: textures[1].is_some(),
             alpha_ref: None,

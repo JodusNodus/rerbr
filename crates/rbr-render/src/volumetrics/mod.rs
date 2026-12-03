@@ -1,5 +1,5 @@
-//! The camera-frustum-aligned volumetric fog volume ("froxel volume", ours, a renderer addition under
-//! [`Enhance::lighting`](crate::renderer::Enhance::lighting)): one participating medium for the air, lit once
+//! The camera-frustum-aligned volumetric fog volume ("froxel volume", ours, a renderer
+//! addition): one participating medium for the air, lit once
 //! and sampled by the scene: the only fog of our lighting (the height fog's near part, the sun's shafts and the
 //! lamps' beams all come from it).
 //!

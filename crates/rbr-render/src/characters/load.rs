@@ -702,7 +702,6 @@ impl<'a> Assets<'a> {
 fn draw_state(texture: Option<TextureRef>, opacity: bool) -> DrawState {
     DrawState {
         textures: [texture, None],
-        shadow: None,
         address: [Address::Wrap; 2],
         second_texture: false,
         alpha_ref: opacity.then_some(ALPHA_REF),

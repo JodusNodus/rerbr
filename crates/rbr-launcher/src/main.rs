@@ -50,11 +50,11 @@
 //! road, replaced when a finished drive beats it, as `BeginWrite` keeps the faster run; ours: the game keeps it in
 //! memory and saves on request), or a saved `GhostCars/<name>_<map:02>.ghc` of the stage's map. The old
 //! `GhostCars/Best_<map:02>.ghc` is no longer written and lists as a saved ghost.
-//! The Graphics & sound page's Quality section sets the renderer's additions beyond the game's look (`viewer --enhance`,
-//! `--reflections`, `--detail`, `--mirrors`, `--reflection-rate`, `--reflection-res`; `graphics_page::Graphics`, one
-//! `launcher-settings.ini` key each), by hand
-//! or by preset; the free ones are always on. The game's own quality settings are not offered: the stage always draws
-//! at the highest (user decision).
+//! The Graphics & sound page's Quality section sets our lighting's detail and the renderer's additions
+//! (`viewer --enhance`, `--reflections`, `--detail`, `--mirrors`, `--reflection-rate`, `--reflection-res`;
+//! `graphics_page::Graphics`, one `launcher-settings.ini` key each), by hand or by preset; the free ones are always on.
+//! The game's own quality settings are not offered: the stage's own meshes and textures always draw in full (user
+//! decision).
 //! The Time of day box draws a quick race's stage at a moment of the day on its rally's date (`viewer --sun`,
 //! `start_time` in the settings): the sun, its light and shadows, dusk and night lit by the car's lamps; the viewer
 //! gives the start board its clock (`rbr-standalone --start-time`). The moment is where the sun stands (`time_of_day`,

@@ -776,7 +776,6 @@ mod tests {
                 indices: 0..6,
                 state: DrawState {
                     textures: [None, None],
-                    shadow: None,
                     address: [Address::Wrap; 2],
                     second_texture: false,
                     alpha_ref: None,

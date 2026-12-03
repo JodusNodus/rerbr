@@ -1,5 +1,4 @@
-//! The stage's ground decals blended over the ground: a renderer addition behind
-//! [`crate::renderer::Enhance::decals`].
+//! The stage's ground decals blended over the ground: a renderer addition, always on.
 //!
 //! The game's factory gives object items (flags `0x15`) a blend state: alpha blend `SRCALPHA` / `INVSRCALPHA`, alpha
 //! test `> 0` (`HH_TM2_12E0_Factory` 0x100512e0). The capture at the default quality shows them only cut at 60/255,

@@ -55,8 +55,6 @@ struct Uniform {
     street: [[f32; 4]; 2 * MAX_STREET],
     /// x the share of the billowing dust's alpha a mirror's pass keeps (1 in the main view).
     mirror: [f32; 4],
-    /// x 1 when the soft particles sample the froxel volume at their depth ([`crate::volumetrics`]).
-    volume: [f32; 4],
 }
 
 /// The share of the billowing dust's alpha a mirror's pass keeps: it looks lengthwise along the car's own wake, where
@@ -64,8 +62,8 @@ struct Uniform {
 const MIRROR_DUST: f32 = 0.3;
 
 pub(crate) struct Effects {
-    /// The effects' bind group layout, group 1 of the passes that use them (always with the volume's bindings; the
-    /// pipelines without `VOLUMETRICS` read none of them).
+    /// The effects' bind group layout, group 1 of the passes that use them (with the volume's bindings, which only the
+    /// soft particles read).
     pub(crate) layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     /// The frame's uniform as last written, and the mirrors' passes' own (`Effects::write_mirror`).
@@ -95,22 +93,21 @@ pub(crate) struct Effects {
     cabin: f32,
     /// The car's shape the in-car view draws no particles in, and the car body's model space to stage space.
     cabin_mask: Option<(CabinMask, Mat4)>,
-    /// The froxel volume's lit froxels the soft particles march (or the dummy without it).
+    /// The froxel volume's lit froxels the soft particles march ([`crate::volumetrics`]).
     volume: wgpu::TextureView,
-    /// The volume's sampler, and whether the soft particles sample it ([`crate::volumetrics`]).
+    /// The volume's sampler.
     linear: wgpu::Sampler,
-    volumetric: bool,
 }
 
 impl Effects {
-    /// For colour targets of `format`, reading the `depth` and the sun's cascades `sun_map`; `volume` (the froxel
-    /// volume's lit froxels) when the soft particles march it ([`crate::volumetrics`]).
+    /// For colour targets of `format`, reading the `depth` and the sun's cascades `sun_map`; `volume`, the froxel
+    /// volume's lit froxels, the soft particles march ([`crate::volumetrics`]).
     pub(crate) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         depth: &wgpu::TextureView,
         sun_map: &wgpu::TextureView,
-        volume: Option<wgpu::TextureView>,
+        volume: wgpu::TextureView,
     ) -> Effects {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -137,8 +134,7 @@ impl Effects {
                     },
                 ),
                 entry(3, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
-                // The froxel volume (`volumetrics`; the dummy without it: the pipelines without `VOLUMETRICS`
-                // read none of it).
+                // The froxel volume (`volumetrics`; the soft particles' pipelines read it).
                 entry(4, sampled(wgpu::TextureViewDimension::D3)),
                 entry(5, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
@@ -153,34 +149,13 @@ impl Effects {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
-        // Dummy volume views (1x1x1 and 1x1) without the froxel volume: the rain and the mist read none of them.
-        let dummy = |dimension: wgpu::TextureDimension, format| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("effects"),
-                    size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension,
-                    format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
-        };
-        let dummy = dummy(wgpu::TextureDimension::D3, wgpu::TextureFormat::Rgba16Float);
         let linear = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("effects volume"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        // The soft particles march the volume's lit froxels (or the dummy without it).
-        let (view, volumetric) = match volume {
-            Some(view) => (view, true),
-            None => (dummy, false),
-        };
-        let group = bind_group(device, &layout, &uniform, &sampler, &linear, depth, sun_map, &view);
+        let group = bind_group(device, &layout, &uniform, &sampler, &linear, depth, sun_map, &volume);
         let empty_layout = gpu_util::layout(device, "empty", &[]);
         let empty = gpu_util::bind_group(device, "empty", &empty_layout, &[]);
         let shader = gpu_util::shader(device, "rain", &rain_source());
@@ -194,9 +169,8 @@ impl Effects {
             bind_group_layouts: &[Some(&empty_layout), Some(&layout)],
             immediate_size: 0,
         });
-        // The rain and the mist keep the analytic fog: only the soft particles sample the volume, so their
-        // pipelines carry `VOLUMETRICS` off (the override's default), set explicitly for the harness's sets.
-        let constants = [("NEAR_COUNT", f64::from(NEAR_COUNT)), ("VOLUMETRICS", 0.0)];
+        // The rain and the mist keep the analytic fog: only the soft particles sample the volume.
+        let constants = [("NEAR_COUNT", f64::from(NEAR_COUNT))];
         let rain = {
             let options = wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -281,8 +255,7 @@ impl Effects {
             sampler,
             linear,
             sun_map: sun_map.clone(),
-            volume: view,
-            volumetric,
+            volume,
             group,
             empty,
             rain,
@@ -298,17 +271,9 @@ impl Effects {
         }
     }
 
-    /// Rebinds the frame's depth after a resize, and the froxel volume's lit froxels the soft particles march (or
-    /// the dummy without it).
-    pub(crate) fn resize(
-        &mut self,
-        device: &wgpu::Device,
-        depth: &wgpu::TextureView,
-        volume: Option<wgpu::TextureView>,
-    ) {
-        if let Some(view) = volume {
-            self.volume = view;
-        }
+    /// Rebinds the frame's depth after a resize, and the froxel volume's lit froxels the soft particles march.
+    pub(crate) fn resize(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, volume: wgpu::TextureView) {
+        self.volume = volume;
         self.group = self.bind(device, &self.uniform, depth);
     }
 
@@ -413,7 +378,6 @@ impl Effects {
             street_light: self.street.0,
             street: self.street.1,
             mirror: [1.0, 0.0, 0.0, 0.0],
-            volume: [f32::from(u8::from(self.volumetric)), 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.uniform, 0, bytes_of(&uniform));
         self.written = uniform;
@@ -537,6 +501,6 @@ crate::shader_check::wgsl_layout!(
     Uniform {
         view_projection, inverse_view_projection, eye, motion, sun, sun_colour, ambient, sky, fog, screen,
         sun_matrices, sun_splits, lamps, lamp_matrix, day_sun, day_sky, cabin_from_stage, cabin_box,
-        street_light, street, mirror, volume
+        street_light, street, mirror
     }
 );

@@ -12,10 +12,10 @@
 //! shadow (ours) falls on them as on the ground. The game's `RenderShadows` (0x605670) lays `car_dpshad2.tga` on the
 //! `.col` faces under the car, which hold no fences.
 //!
-//! Ours (with [`crate::renderer::Enhance::lighting`]'s own light): the vertices carry their normals, the cloth's smooth
+//! Ours: the vertices carry their normals, the cloth's smooth
 //! across each span, the posts' round, and [`FENCE`], so that `shader.wgsl` lights the side seen and the light follows
 //! the cloth's folds; a span, thin plastic tape or net or wire strands thinner than a pixel, lets [`THROUGH`] of the
-//! light on its other side through. Without it they are lit as before, as facing up. Not the plants' light
+//! light on its other side through. Not the plants' light
 //! ([`crate::foliage`], `relight::Ground::on_foliage`).
 //!
 //! A drive (`--drive`, `--live`) steps the cloth once per frame (one physics step, its own length) with the car's
@@ -523,7 +523,6 @@ fn mesh(line: &Line) -> Mesh {
         indices: range,
         state: DrawState {
             textures: [Some(TextureRef { set: TextureSet::Fence, index: texture }), None],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: Some(OBJECT_ALPHA_REF),

@@ -2,10 +2,7 @@
 //! archives and loose folders, RSF fallbacks and texture packs.
 
 use super::mesh::{Image, Mesh, StageTexture};
-use super::{
-    ini_sections, read, Error, InteractiveInstance, Stage, TextureName, TextureRef, TextureSet, Weather, CLOUDS_TRACK,
-    WATER_STAND_IN,
-};
+use super::{read, Error, InteractiveInstance, Stage, TextureName, TextureRef, TextureSet, Weather, WATER_STAND_IN};
 use crate::parallel::in_parallel_with;
 use rbr_formats::rbz::{self, ZipArchive};
 use rbr_formats::{cars, dds, ini, rsf, stage_files, stage_textures};
@@ -64,9 +61,6 @@ impl Stage {
         for (&texture, name) in &self.texture_names {
             // The candidate requests with their weather, in the order they are tried.
             let requests: Vec<(Weather, String)> = match texture.set {
-                TextureSet::Shadow => {
-                    vec![(self.selection.weather, stage_textures::shadow_request(&name.track, &name.file_name))]
-                }
                 // The loader tries the wear folder, then the plain form, in each weather folder.
                 TextureSet::Specular => self
                     .selection
@@ -118,7 +112,7 @@ impl Stage {
             // remap's target for `dry\nth_shen.dds`) is tried last in the plain form. Ours: the game's loader asks
             // for the wear folder only, and what RSF's plugin does is not traced.
             let plain: Vec<(Weather, String)> = match texture.set {
-                TextureSet::Shadow | TextureSet::Specular => Vec::new(),
+                TextureSet::Specular => Vec::new(),
                 _ if !name.ground || own.is_none() => Vec::new(),
                 _ => self
                     .selection
@@ -255,11 +249,9 @@ pub(super) fn other_folders(request: &str, own: &str) -> Vec<(Weather, String)> 
         .collect()
 }
 
-/// The image of a texture file's `bytes` if it reads: a `.dds` for stage and cloud textures, the shadow
-/// stream for [`TextureSet::Shadow`].
+/// The image of a texture file's `bytes` if it reads: a `.dds`.
 pub(super) fn decode(set: TextureSet, bytes: Vec<u8>) -> Option<Image> {
     match set {
-        TextureSet::Shadow => shadow_image(bytes),
         TextureSet::WaterStandIn => None,
         _ => {
             let bytes = dds::to_rgba8(&bytes).unwrap_or(bytes);
@@ -272,38 +264,24 @@ pub(super) fn decode(set: TextureSet, bytes: Vec<u8>) -> Option<Image> {
     }
 }
 
-/// A shadow stream: little-endian u32 width and height, then `width * height` `L8` texels.
-fn shadow_image(bytes: Vec<u8>) -> Option<Image> {
-    let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
-    let (width, height) = (word(0)?, word(4)?);
-    let len = (width as usize).checked_mul(height as usize)?;
-    let pixels = bytes.get(8..)?.get(..len)?.to_vec();
-    Some(Image::Shadow { width, height, pixels })
-}
-
-/// The names of the textures the meshes use: stage textures from the stage's `.ini`, cloud textures from
-/// `Clouds.ini`. A name missing from its list is left out, and shows up as a missing texture later.
+/// The names of the textures the meshes use, from the stage's `.ini`. A name missing from its list is left out, and
+/// shows up as a missing texture later.
 pub(super) fn texture_names(
-    maps: &Path,
     stage: &str,
     stage_sections: &[ini::Section],
     meshes: &[Mesh],
     interactive: &[InteractiveInstance],
-) -> Result<BTreeMap<TextureRef, TextureName>, Error> {
+) -> BTreeMap<TextureRef, TextureName> {
     let used: BTreeSet<TextureRef> = meshes
         .iter()
         .chain(interactive.iter().map(|instance| instance.mesh.as_ref()))
         .flat_map(|m| &m.draws)
-        .flat_map(|d| d.state.textures.into_iter().chain([d.state.shadow, d.state.specular]).flatten())
+        .flat_map(|d| d.state.textures.into_iter().chain([d.state.specular]).flatten())
         .collect();
-    let clouds_sections = ini_sections(&maps.join(format!("{CLOUDS_TRACK}.ini")))?;
-    Ok(used
-        .into_iter()
+    used.into_iter()
         .filter_map(|texture| {
             let (sections, track, key) = match texture.set {
                 TextureSet::Stage => (stage_sections, stage, "Texture"),
-                TextureSet::Clouds => (clouds_sections.as_slice(), CLOUDS_TRACK, "Texture"),
-                TextureSet::Shadow => (stage_sections, stage, "ShadowTexture"),
                 TextureSet::Specular => (stage_sections, stage, "SpecularTexture"),
                 // Car, character and fence textures come from their own folders, not a track's archive.
                 TextureSet::Car | TextureSet::Character | TextureSet::Fence => return None,
@@ -311,10 +289,10 @@ pub(super) fn texture_names(
             };
             Some((texture, texture_name(sections, track, key, texture.index)?))
         })
-        .collect())
+        .collect()
 }
 
-/// One `[TextureInfo]` entry (`key` is `Texture` or `ShadowTexture`): its file name and whether its section
+/// One `[TextureInfo]` entry (`key` is `Texture` or `SpecularTexture`): its file name and whether its section
 /// marks it as a ground texture.
 pub(super) fn texture_name(sections: &[ini::Section], track: &str, key: &str, index: u32) -> Option<TextureName> {
     let section = |name: &str| sections.iter().find(|s| s.name.eq_ignore_ascii_case(name));

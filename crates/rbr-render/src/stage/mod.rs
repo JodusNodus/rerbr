@@ -26,9 +26,7 @@ mod mesh;
 pub mod placed;
 mod textures;
 
-use mesh::{
-    block_mesh, camera_mesh, cell_bounds, face_mesh, interactive_mesh, object_mesh, sky_fields, start_pose, water_mesh,
-};
+use mesh::{block_mesh, cell_bounds, face_mesh, interactive_mesh, object_mesh, start_pose, water_mesh};
 use textures::{texture_name, texture_names};
 
 pub use mesh::{
@@ -172,10 +170,7 @@ impl Sky {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TextureSet {
     Stage,
-    Clouds,
     Car,
-    /// A stage shadow stream (`ShadowTexture<N>`), a single-channel light map.
-    Shadow,
     /// The renderer's flat water fill; not a retail texture.
     WaterStandIn,
     /// A stage specular map (`SpecularTexture<N>`), for slots 6 and 8.
@@ -198,14 +193,6 @@ impl TextureRef {
         TextureRef { set: TextureSet::Stage, index }
     }
 
-    fn clouds(index: u32) -> TextureRef {
-        TextureRef { set: TextureSet::Clouds, index }
-    }
-
-    fn shadow(index: u32) -> TextureRef {
-        TextureRef { set: TextureSet::Shadow, index }
-    }
-
     fn specular(index: u32) -> TextureRef {
         TextureRef { set: TextureSet::Specular, index }
     }
@@ -215,8 +202,8 @@ impl TextureRef {
     }
 }
 
-/// Where a mesh is placed: at its stored position, or moved with the camera. The global clouds are drawn
-/// at infinity with the view's rotation only, so they never move with the camera's position.
+/// Where a mesh is placed: at its stored position, or moved with the camera (drawn at infinity with the view's
+/// rotation only; no loaded mesh is since the retail cloud faces went).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Anchor {
     World,
@@ -522,12 +509,9 @@ mod interactive_tests {
     }
 }
 
-/// The global clouds set (`Tracks.ini` `[General]` `CloudsFilename`), in `Maps`.
-const CLOUDS_TRACK: &str = "Clouds";
-
 /// Loads stage `name` (for example `track-10_O`, or a stage folder's path, `rbr_formats::stage_files`) from `maps`
-/// for `selection`: its geometry, object lanes, sky faces and the global clouds, and the names of the textures they
-/// use. Weather picks the clouds and wear picks the ground textures. No texture file is read yet
+/// for `selection`: its geometry, object lanes and sky faces, and the names of the textures they use. Wear picks the
+/// ground textures. No texture file is read yet
 /// ([`Stage::load_textures`]).
 pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Error> {
     if btb::is_btb(name) {
@@ -655,15 +639,12 @@ pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Erro
             _ => {}
         }
     }
-    // The clouds go first: the capture draws them right after the sky dome, before the sky faces and the
-    // stage, with no depth test, so everything drawn later covers them (`global_clouds`).
     let sky = selection.sky.and_then(|sky| sky.section(name));
     let collision = mark_wet_roads(&mut meshes, maps, name, selection, None, None);
     let atmosphere = Atmosphere::load(name, selection.weather.as_str(), sky.as_deref()).with_retail_sun(name, maps);
-    meshes.splice(0..0, global_clouds(maps, selection.weather, atmosphere.cloud_name.as_deref(), &mut report)?);
     meshes.sort_by_key(|mesh| mesh.layer);
 
-    let texture_names = texture_names(maps, track, &sections, &meshes, &interactive_instances)?;
+    let texture_names = texture_names(track, &sections, &meshes, &interactive_instances);
     Ok(Stage {
         name: name.to_owned(),
         selection,
@@ -772,73 +753,6 @@ fn driveline(maps: &Path, name: &str) -> Vec<Vec3> {
     records.unwrap_or_default().iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].z, r.vectors[0].y)).collect()
 }
 
-/// The global cloud faces for `weather` and the cover's face (`cloud_name`), camera-anchored (drawn at infinity). Each
-/// face is one item of a `Clouds.lbs` chunk ([`cloud_shows`]). They are in the sky layer: the capture draws the
-/// clouds after the sky dome and before the stage, without depth test or write, so the stage covers them.
-///
-/// The global sky dome in `skyboxes.lbs` is not drawn: its vertex colour is unused, because `SkyDome`
-/// computes the colour from the scattering constants (`c41`-`c66`), which are not reproduced yet.
-fn global_clouds(
-    maps: &Path,
-    weather: Weather,
-    cloud_name: Option<&str>,
-    report: &mut LoadReport,
-) -> Result<Vec<Mesh>, Error> {
-    let mut meshes = Vec::new();
-    let clouds_bytes = read(&maps.join(format!("{CLOUDS_TRACK}.lbs")))?;
-    let clouds = lbs::parse(&clouds_bytes).map_err(Error::Lbs)?;
-    for chunk in &clouds.chunks {
-        let lbs::Chunk::Clouds(face) = chunk else {
-            continue;
-        };
-        if !cloud_shows(&face_stem(face.name), weather, cloud_name) {
-            continue;
-        }
-        for item in &face.items {
-            let state = DrawState {
-                textures: [item.texture0.map(TextureRef::clouds), item.texture1.map(TextureRef::clouds)],
-                shadow: None,
-                address: [Address::Clamp; 2],
-                second_texture: item.texture1.is_some(),
-                alpha_ref: Some(0),
-                mip_bias: false,
-                ground: false,
-                grass: None,
-                cull_back: false,
-                blend: true,
-                depth_test: false,
-                depth_write: false,
-                shade: None,
-                specular: None,
-                surface: None,
-            };
-            meshes.push(camera_mesh(&item.buffers, sky_fields(item.flags), Layer::Sky, state, report));
-        }
-    }
-    Ok(meshes)
-}
-
-/// The upper-case file stem of a face name: `MAPS/GLOBAL/SKYBOXES NEW TECH/US_CLEAR.KSH` gives `US_CLEAR`.
-fn face_stem(name: &[u8]) -> String {
-    let name = String::from_utf8_lossy(name);
-    stage_textures::stem(&name).to_ascii_uppercase()
-}
-
-/// Whether the cloud face `stem` is drawn: the one the weather's cover word shows (`Atmosphere::cloud_name`, for
-/// example `Us_precipitation02_pc` for the face `US_PRECIPITATION02_PC`), else, with no weather row, a guess from the
-/// face names for `weather`.
-fn cloud_shows(stem: &str, weather: Weather, cloud_name: Option<&str>) -> bool {
-    if let Some(name) = cloud_name {
-        return stem.eq_ignore_ascii_case(name);
-    }
-    let faces: &[&str] = match weather {
-        Weather::Dry => &["US_CLEAR"],
-        Weather::Damp => &["US_CLOUDED", "US_PARTLY_CLOUDED"],
-        Weather::Wet => &["US_OVERCAST", "US_PRECIPITATION"],
-    };
-    faces.contains(&stem)
-}
-
 fn ini_sections(path: &Path) -> Result<Vec<ini::Section>, Error> {
     let bytes = read(path)?;
     ini::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| Error::Ini {
@@ -902,19 +816,6 @@ mod tests {
         assert_eq!(shown(high + 203.0), (false, true, true));
         assert_eq!(shown(high + 428.0), (false, true, true));
         assert_eq!([1, 2, 3].map(Lod::of_list), [Lod::Near, Lod::Always, Lod::Far]);
-    }
-
-    #[test]
-    fn the_section_names_the_cloud_face() {
-        assert!(cloud_shows("US_PRECIPITATION02_PC", Weather::Wet, Some("Us_precipitation02_pc")));
-        assert!(!cloud_shows("US_PRECIPITATION", Weather::Wet, Some("Us_precipitation02_pc")));
-        assert!(!cloud_shows("US_OVERCAST", Weather::Wet, Some("Us_precipitation02_pc")));
-        assert!(cloud_shows("US_CLEAR02", Weather::Wet, Some("Us_clear02")));
-        // No section: the weather's faces.
-        assert!(cloud_shows("US_OVERCAST", Weather::Wet, None));
-        assert!(cloud_shows("US_PRECIPITATION", Weather::Wet, None));
-        assert!(!cloud_shows("US_CLEAR", Weather::Wet, None));
-        assert!(cloud_shows("US_CLEAR", Weather::Dry, None));
     }
 
     #[test]
