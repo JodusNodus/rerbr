@@ -552,7 +552,7 @@ mod tests {
         assert!(skies[1..]
             .iter()
             .all(|s| luminance(Vec3::from_slice(&s.haze[..3])) > luminance(Vec3::from_slice(&skies[0].haze[..3]))));
-        assert!(ARID_AIR.aerosol < HAZY_AIR.aerosol && ARID_AIR.reach > HAZY_AIR.reach);
+        const { assert!(ARID_AIR.aerosol < HAZY_AIR.aerosol && ARID_AIR.reach > HAZY_AIR.reach) };
     }
 
     #[test]
