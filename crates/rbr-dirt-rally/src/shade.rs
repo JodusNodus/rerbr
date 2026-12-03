@@ -16,7 +16,6 @@
 use crate::material::{self, Material};
 use crate::mesh::Mesh;
 use crate::texture::Library;
-use rbr_btb_writer::textures;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -329,7 +328,7 @@ fn finish_diffuse((size, mut image, tinted): (usize, Vec<f32>, bool), atlas: &Co
         }
         rgba.push(255);
     }
-    textures::encode_bc7(false, size as u32, size as u32, rgba)
+    rbr_image::encode_bc7(false, size as u32, size as u32, rgba)
 }
 
 impl Shader {
@@ -357,7 +356,7 @@ impl Shader {
             } else {
                 out.chunks_exact_mut(4).for_each(|o| o[3] = 255);
             }
-            Arc::new(textures::encode_bc7(true, size.0 as u32, size.1 as u32, out))
+            Arc::new(rbr_image::encode_bc7(true, size.0 as u32, size.1 as u32, out))
         });
         self.blended.insert(key, made.clone());
         made

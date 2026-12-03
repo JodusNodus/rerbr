@@ -35,7 +35,7 @@ rbr-recording = { path = "../rbr-recording" }
 rbr-school = { path = "../rbr-school" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-btb = { path = "../rbr-btb" }
-rbr-btb-writer = { path = "../rbr-btb-writer" }
+rbr-image = { path = "../rbr-image" }
 rbr-sound = { path = "../rbr-sound" }
 bytemuck = { version = "1.25", features = ["derive"] }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default
@@ -52,7 +52,6 @@ hound = "3.5"
 sdl3-sys = "0.7"
 rayon = "1"
 texpresso = { version = "2.0.2", features = ["rayon"] }
-bcdec_rs = "0.2.1"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
 # The viewer's `RBR_LATENCY`: the compositor's presentation feedback on winit's Wayland connection.

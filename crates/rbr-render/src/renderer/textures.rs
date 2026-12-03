@@ -419,19 +419,12 @@ pub(super) fn luminance_texture(
 pub(crate) fn dds_texture(device: &wgpu::Device, queue: &wgpu::Queue, dds: &dds::Dds) -> wgpu::Texture {
     let edge = dds.format.block_edge();
     if !dds.width.is_multiple_of(edge) || !dds.height.is_multiple_of(edge) {
-        let (width, height) = (dds.width as usize, dds.height as usize);
-        let bc = match dds.format {
-            Format::Dxt1 => Some(texpresso::Format::Bc1),
-            Format::Dxt3 => Some(texpresso::Format::Bc2),
-            Format::Dxt5 => Some(texpresso::Format::Bc3),
-            Format::Rgba8 => unreachable!("plain texels are whole blocks"),
-            Format::Bc7 => None,
+        let rgba = if dds.format == Format::Bc7 {
+            eprintln!("dds: a {}x{} BC7 texture is not whole blocks, drawn flat", dds.width, dds.height);
+            vec![128; (dds.width * dds.height * 4) as usize]
+        } else {
+            rbr_image::dds_level_rgba(dds.format, dds.levels()[0].data, dds.width, dds.height)
         };
-        let mut rgba = vec![128u8; width * height * 4];
-        match bc {
-            Some(bc) => bc.decompress(dds.levels()[0].data, width, height, &mut rgba),
-            None => eprintln!("dds: a {}x{} BC7 texture is not whole blocks, drawn flat", dds.width, dds.height),
-        }
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("dds rgba"),
             size: wgpu::Extent3d { width: dds.width, height: dds.height, depth_or_array_layers: 1 },

@@ -21,7 +21,7 @@ use rbr_formats::data::Data;
 use rbr_formats::dds::{self, Format};
 use rbr_render::car;
 use rbr_render::stage::{self, Image, Selection, StageTexture, Wear, Weather};
-use rbr_render::upscale::{decompress, encode, read_png, write_png};
+use rbr_render::upscale::{encode, read_png, write_png};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -102,7 +102,7 @@ fn run() -> Result<(), String> {
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let png = dir.join(flat_name(&texture.request));
         if !png.exists() {
-            let rgba = decompress(dds.format, level.data, level.width, level.height);
+            let rgba = rbr_image::dds_level_rgba(dds.format, level.data, level.width, level.height);
             write_png(&png, level.width, level.height, &rgba).map_err(|e| format!("{}: {e}", png.display()))?;
         }
         jobs.push(Job { request: texture.request.clone(), format: dds.format, scale });

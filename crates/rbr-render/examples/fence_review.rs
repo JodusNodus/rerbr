@@ -57,7 +57,7 @@ fn main() {
             let data = dat::file_data(&bytes, e)?;
             let d = dds::parse(data).ok()?;
             let level = d.levels().into_iter().next()?;
-            let rgba = rbr_render::upscale::decompress(d.format, level.data, level.width, level.height);
+            let rgba = rbr_image::dds_level_rgba(d.format, level.data, level.width, level.height);
             Some((level.width, level.height, rgba))
         });
 
@@ -68,8 +68,7 @@ fn main() {
         };
         let new_dds = dds::parse(&new_bytes).expect("stand-in parses");
         let new_level = new_dds.levels().into_iter().next().unwrap();
-        let new_rgba =
-            rbr_render::upscale::decompress(new_dds.format, new_level.data, new_level.width, new_level.height);
+        let new_rgba = rbr_image::dds_level_rgba(new_dds.format, new_level.data, new_level.width, new_level.height);
 
         // Save individual textures.
         if let Some((w, h, ref rgba)) = retail {
