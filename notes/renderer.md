@@ -1301,8 +1301,9 @@ about 1.5 GB of the viewer's buffers in GTT, likely why it is that slow there), 
 invalid" panic in the probe bake after it (11 of 13 runs). Found with `RBR_PROFILE=wait` marks printed as they
 finished, a `RADV_DEBUG=hang` dump's last pipeline was `sim.wgsl`'s `create`. Frames with 120 or
 fewer substeps are recorded as before; shots byte-identical. Splitting the frame's encoder there instead changed
-`golden-532-fiesta-chase`'s light (RMSE 0.10): something mid-frame reads back a copy still in that encoder (suspect
-`SkyTables::day`'s map; unverified).
+`golden-532-fiesta-chase`'s light (RMSE 0.10): the shadow thread's cascades are submitted ahead of the scene's
+encoder, so the split's early part drew with the previous frame's sun cascades (submitting the shadows first made the
+split byte-identical; no readback is involved, `SkyTables::day` and the other mid-frame maps submit their copies first).
 
 `glass/`, ours (`glass/model.rs` documents the chart, inputs and wiper schedule: 1.3823/1.3195 rad, 0.4 s each way,
 `--wipers`, key I). Drops are lenses over the resolved frame; a wet film blurs it. Camera dirt on outside views is
