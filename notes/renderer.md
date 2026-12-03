@@ -415,6 +415,7 @@ The lighting-off linear fog follows the row alone (retail medians under fog rows
 Captures (`/tmp/air-shots`): Hafren (DiRT's own haze to maritime) RMSE 460 of 65535; Odry on `crisp_clear` (CZ,
 continental) 345 (at 0.12 aerosol 1655: the low sun's patches flat, at 0.08 871); Sipirkakim 52 (maritime) 310, far
 hills a touch hazier; Ghymno (GR, arid) 205; hazy rows (most retail and DiRT good rows) unchanged by the climate.
+Reach (2026-12-03): overcast 15 to 8 km (visibility 37 to 20 km, the top of the ordinary clear band), rain/snow air 4.6 to 2.8 km (light rain's 7 km). Visibility is 2.5 times the reach; clear climates sit at 14-19 km.
 Gap: the viewer's `relight::site` still misses an RSF stage's country in live runs (the launcher names the track file);
 the climate reads it from the folder.
 
@@ -1520,6 +1521,36 @@ smear from the upper arm down), the gloves keep their texture; the arms off by d
 set (`i_drivers`: the RSF Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is not drawn (`car::BAKED_CREW`); behind
 `Cam_internal` the cockpit eye saw the driver's helmet from the back (the Fiesta without its `_personal.ini`). Tests: `tests/characters_data.rs`,
 `scripted_data.rs`, `crew_data.rs`.
+Our crowd (ours, 2026-12-03; replaces the retail people, no retail branch): every stage, with or without an install,
+retail, RSF, BTB, AC and DR alike, gets our spectators, marshals and photographers and the car-flip helpers. The retail
+`.lbs` items whose model is a person (`spectator`, `media`, `marshal` in the file name, or `male*`: the countdown
+marshal, the finish walkers, the time card writer) are not placed (`Report::people`); the animals, birds and props stay
+retail; the people modelled in a stage's own meshes stay. The 1.02 flip scripts (`load_car_flip1..5`) are not run in
+the viewer: the flip signal (`FlipTimer`, the gameplay assist's start at 1.0 s and end at 4.5 s) shows three of our
+five helpers (`flip_group`, `Role::Flip`) beside the car on the road's side (`crowd::flip_spot`: 1.6 m from the car's
+centre, 0.85 m apart, on the stage's ground) playing our push, and hides them at the end; `rbr-standalone`'s flip
+handles are untouched (physics).
+Figures (`characters::figures`, `assets/crowd/`, MIT, `CREDITS.md`): 27 Microsoft Rocketbox avatars (18 spectators,
+6 marshals, 3 photographers) built by `scripts/crowd/build.sh` (Blender 5.2, `rb.py`, `pack.py`; specs in
+`specs.json`) and embedded with `include_bytes!` (12.7 MB): colour maps only (body 768 JPEG, head 256, hair mask
+256 PNG), toned `-modulate 92,80` to sit with the stages' materials, weights as bytes, UVs as shorts. Clips are stored
+once per sex (`clips_m.glb`, `clips_f.glb`): one 3ds Max Biped, so a bone's local turn plays on any figure by its name,
+the hips' travel scaled by the figure's hip height; 15 samples a second (walk and run 30), still channels as one key,
+the face's bones left out. Ours on top: a vest from the body's trunk laid on its convex hull 7 mm out (open jackets
+and the bust bridged, V neck, straight hem), a DSLR with a white telephoto lens on the photographer's right hand, a
+push pose over `idle_breathe_01` (lean from the spine, thighs kept off the spine's turn), and a decimated far mesh
+per part (`*_lod`, 0.2-0.35 of the triangles). Snow stages (`stage.snow_ground` or the stage's folder) cast only the
+20 figures dressed for it (`specs.json` `snow`: jackets, hoodies, long sleeves; no short sleeves, shorts or bare
+arms), no hats: fitted beanies (2026-12-03) read as bowls or helmets over the hair and were dropped.
+The construction workers' helmets are removed (marshals). An open cardigan under a vest read as a bib:
+the photographer woman is Female_Adult_08 (a tee).
+Cost (`RERBR_CROWD_DUMP=1` prints `apply` split into choose, pose, skin, upload; 1920x1080, ultra): near figures
+(< `LOD_NEAR` 30 m) draw their full meshes and re-skin every frame, the far ones their LOD, re-skinned one frame in
+`FAR_EVERY` 4 past `NEAR_SKIN` 50 m, none past 250 m; skinning runs on rayon. Akina's hairpin, 20 figures in view
+(55k vertices): pose 0.1-0.2 ms, skin 0.6-0.8 ms, upload 0.1-2.4 ms (the staging belt's first touch of a chunk);
+GPU against main (no crowd there) at the same view: scene pass 2.19 vs 1.98 ms, sun cascades 1.61 vs 1.38 ms, the
+frame within its noise; Bareyo's start (3 near): apply 0.5 ms. Not GPU-skinned: the motion pass takes the CPU
+vertices (`motion::given`). Captures: `/tmp/night/crowd-final/README.md` (not kept).
 
 ## Rescue helicopter (ours, 2026-12-03)
 

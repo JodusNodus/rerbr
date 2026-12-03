@@ -5,8 +5,9 @@
 # note or code that accepts the gap) when extending this file. Keep the patterns tight: a count or a name that must
 # stay zero or fixed is pinned, so a regression that changes it fails.
 #
-# No retail Scripts.rbz disc-less: no spectators, flip marshals or in-car crew (notes/standalone.md, A list).
-characters: not loaded: Scripts\.rbz: not found
+# No retail Scripts.rbz disc-less: no retail animals or birds, no in-car crew; our crowd and flip helpers draw
+# (built in; notes/standalone.md, A list).
+characters: no retail items \(Scripts\.rbz: not found\), our crowd only
 crew: not loaded: Scripts\.rbz: not found
 # No retail fence cloth: the procedural stand-ins draw in its place (notes/standalone.md, A list).
 ^fences: no texture \S+ in missing; stand-in$

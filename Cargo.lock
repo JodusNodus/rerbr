@@ -2524,6 +2524,7 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "png",
+ "rayon",
  "rbr-btb",
  "rbr-btb-writer",
  "rbr-counters",

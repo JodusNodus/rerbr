@@ -176,6 +176,11 @@ captions above credit the car models and the community stages shown.
   the same licence ([`crates/rbr-render/assets/helicopter/CREDITS.md`](crates/rbr-render/assets/helicopter/CREDITS.md)).
   It is non-commercial: ReRBR stays non-commercial while it ships it.
 
+- Crowd, marshals and photographers: avatars and animations from
+  [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) 2020 Microsoft, MIT; our vests,
+  camera, push pose and far level of detail under the same licence
+  ([`crates/rbr-render/assets/crowd/CREDITS.md`](crates/rbr-render/assets/crowd/CREDITS.md)).
+
 ## License
 
 Copyright (C) the ReRBR authors. This program is free software: you can redistribute it and/or modify it under

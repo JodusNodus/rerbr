@@ -24,7 +24,7 @@ const RALLY_FOLDER_LAST: u32 = 7;
 
 /// Lighting of the character faces (ours: the `Texture` shader the models name is not traced). Lit like the car by
 /// the section's ambient and sun, without a highlight.
-const SHADE: Shade = Shade {
+pub(super) const SHADE: Shade = Shade {
     ka: 1.0,
     kd: 0.8,
     ks: 0.0,
@@ -40,7 +40,7 @@ const SHADE: Shade = Shade {
     finish: None,
 };
 /// Alpha test of faces with an opacity map (ours, as the object lanes').
-const ALPHA_REF: u8 = 60;
+pub(super) const ALPHA_REF: u8 = 60;
 
 /// What a load script asked for (`app:LoadCharacter`, `app:LoadAnimation`, `app:AddAnimationToCharacter`).
 #[derive(Debug, Default)]
@@ -104,6 +104,8 @@ pub struct ModelMesh {
     /// The skeleton node named as the mesh's own node (`Driver` for the driver), which unskinned vertices follow.
     pub node: Option<usize>,
     pub template: Mesh,
+    /// When it draws (ours: a crowd figure's near and far meshes, [`super::figures`]); `Always` for the retail ones.
+    pub lod: Lod,
 }
 
 /// One placed character.
@@ -131,7 +133,9 @@ pub struct Report {
     pub other_variant: usize,
     /// Items whose `Load` returned other than 0 (`load_birdstrike` 199 times in 200).
     pub declined: usize,
-    /// Characters of the scripted events: bird strikes and car-flip spectators.
+    /// Items whose person (spectator, photographer, marshal) our crowd stands in for ([`person`]; not loaded).
+    pub people: usize,
+    /// Characters of the scripted events: bird strikes (the car-flip spectators are our crowd's).
     pub scripted: usize,
     /// Items that failed to load, with the reason.
     pub failed: BTreeMap<String, usize>,
@@ -148,6 +152,20 @@ pub struct Loaded {
     pub report: Report,
     /// The stage's visibility cells.
     pub cells: Vec<super::cells::Cell>,
+}
+
+impl Loaded {
+    /// Nothing loaded (ours: our crowd's start where the retail scripts are missing).
+    pub(super) fn empty() -> Loaded {
+        Loaded {
+            models: Vec::new(),
+            clips: Vec::new(),
+            spawns: Vec::new(),
+            runs: HashMap::new(),
+            report: Report::default(),
+            cells: Vec::new(),
+        }
+    }
 }
 
 /// The scripts archive (the 1.02 patch's when present, else the retail one patched as 1.02), by lowercase path.
@@ -222,6 +240,8 @@ pub struct Options {
     pub birdstrike: bool,
     /// The race start's `time(NULL)` that seeds `rand()` and `LuaRandom` ([`random`]; ours: a fixed default).
     pub seed: u32,
+    /// A snow stage: our crowd without the figures in summer clothes (ours, [`super::figures`]).
+    pub winter: bool,
 }
 
 /// Loads the characters of stage `name` and adds their meshes and textures to `stage`: the stage's items, then the
@@ -299,17 +319,17 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
             }
         }
     }
-    // `E03CarFlipInit` (0x445380): five spectators unless the map is in the exe's list.
-    if !no_flip_map(map) {
-        for i in 1..=5 {
-            let load_name = format!("load_car_flip{i}.lua");
-            if loader.spawn(i, &load_name, "run_car_flip.lua", (Vec3::ZERO, Vec3::ZERO), Role::Flip(i as usize - 1)) {
-                loader.loaded.report.scripted += 1;
-            }
-        }
-    }
+    // `E03CarFlipInit` (0x445380)'s five car-flip spectators are our crowd's ([`super::crowd`]).
     stage.textures.extend(loader.assets.textures);
     Ok(loader.loaded)
+}
+
+/// Whether a load script's model is a person our crowd stands in for: a spectator, a photographer or a marshal
+/// (`Sgs\<rally>_spectator_00.sgs`, `_media_`, `_marshal_`, the RSF stages' `male*.sgs`), not an animal, a prop or a
+/// set piece's crashed driver.
+pub(super) fn person(model: &str) -> bool {
+    let file = model.rsplit(['/', '\\']).next().unwrap_or(model).to_ascii_lowercase();
+    ["spectator", "media", "marshal"].iter().any(|k| file.contains(k)) || file.starts_with("male")
 }
 
 /// The run script of the stage's bird-strike items.
@@ -318,7 +338,7 @@ pub const BIRDSTRIKE: &str = "run_birdstrike.lua";
 /// The maps `E03CarFlipInit` loads no flip spectators on: the `i32`s from 0x72ace0 to 0x72ad34 of the exe.
 const NO_FLIP_MAPS: (u32, u32) = (0x0072_ACE0, 0x0072_AD34);
 
-fn no_flip_map(map: u32) -> bool {
+pub(super) fn no_flip_map(map: u32) -> bool {
     (NO_FLIP_MAPS.0..NO_FLIP_MAPS.1).step_by(4).any(|at| exe_data::u32(at) == Some(map))
 }
 
@@ -353,10 +373,7 @@ impl Loader<'_> {
                 self.loaded.report.spawned += 1;
                 true
             }
-            Ok(None) => {
-                self.loaded.report.declined += 1;
-                false
-            }
+            Ok(None) => false,
             Err(reason) => {
                 *self.loaded.report.failed.entry(reason).or_default() += 1;
                 false
@@ -388,6 +405,13 @@ impl Loader<'_> {
         let requests = host.requests;
         self.loaded.report.unknown_calls.extend(requests.unknown.iter().cloned());
         if result != Some(0.0) {
+            self.loaded.report.declined += 1;
+            return Ok(None);
+        }
+        // Ours: the people are our crowd's (its placement, figures and behaviour on every stage); the script has drawn
+        // its numbers, so the other items' picks stay the game's.
+        if role == Role::Stage && requests.model.as_ref().is_some_and(|m| person(&m[0])) {
+            self.loaded.report.people += 1;
             return Ok(None);
         }
         let scale = self.lua.global("scale").and_then(Value::number).unwrap_or(1.0) as f32;
@@ -467,6 +491,7 @@ fn rigid(skeleton: &Skeleton, table: &sgs::Hierarchy, mesh: &sgc::Mesh, template
         skin: Skin { nodes: vec![node], inverse_bind: vec![bind.inverse()], missing: usize::from(node.is_none()) },
         node,
         template,
+        lod: Lod::Always,
     }
 }
 
@@ -535,6 +560,7 @@ impl<'a> Assets<'a> {
                         skin: Skin::bind(&skeleton, &mesh.skin),
                         node: skeleton.find(&mesh.node.name),
                         template,
+                        lod: Lod::Always,
                     });
                 }
                 sgs::Element::StaticMesh(mesh) => {
@@ -658,9 +684,17 @@ impl<'a> Assets<'a> {
 
     /// A texture of one colour under `name` (ours, not a game file), made once.
     pub(super) fn plain(&mut self, name: &str, colour: [u8; 4]) -> TextureRef {
-        let key = self.texture(name);
-        self.textures
-            .insert(key, StageTexture { request: name.to_owned(), image: Some(Image::Solid(colour)), glow: None });
+        self.ours(name, Image::Solid(colour))
+    }
+
+    /// A texture of ours (not a game file) under `name`, made once (no file read): the crowd's images.
+    pub(super) fn ours(&mut self, name: &str, image: Image) -> TextureRef {
+        if let Some(&key) = self.texture_keys.get(&format!("ours:{name}")) {
+            return key;
+        }
+        let key = TextureRef { set: TextureSet::Character, index: self.first_texture + self.texture_keys.len() as u32 };
+        self.texture_keys.insert(format!("ours:{name}"), key);
+        self.textures.insert(key, StageTexture { request: name.to_owned(), image: Some(image), glow: None });
         key
     }
 
