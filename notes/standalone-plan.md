@@ -19,6 +19,10 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
 - Particles move to a modern system in steps; the 1.02 throwers and `particles.dat` are gone (2026-12-02); the GPU compute system remains.
 - The default co-driver is Kokoro's bm_daniel voice (Apache-2.0) rendered by `scripts/codriver-tts/build_pack.py`,
   urgent and through a radio band (user's pick by ear, 2026-12-01); it replaced SentientMattress's CC BY pack (5a).
+- Asset licences (user, 2026-12-03): CC0 and CC BY, and also non-commercial (NC, NC-SA) assets, each keeping its own
+  licence and credit apart from the code's; ReRBR stays non-commercial while it ships an NC asset. First: the rescue
+  helicopter, "Cargas fijas y variables sobre un helicóptero" by Proxecto cREAgal (Sketchfab, CC BY-NC-SA 4.0; our
+  converted version under the same licence).
 
 ## Direction (user, 2026-12-02)
 
