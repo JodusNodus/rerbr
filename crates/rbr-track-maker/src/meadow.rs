@@ -347,13 +347,19 @@ const TINT_RADIUS: usize = 4;
 const TINT_MIX: f32 = 0.2;
 
 /// The cover class byte of a grass texel `from` metres off the paved strip (`lawn`: of the lawn class; `wander`, 0 to 1,
-/// a slow noise): the share of fine short sward, of 254, against meadow tufts (the renderer's atlas rows): mown lawn,
-/// and the verge a few metres off the road, are fine; the field behind is mostly tufts, patchy. Never 255 (the default).
+/// a slow noise): the share of fine short sward, of 254, against meadow tufts (the renderer's atlas rows). The video's
+/// verges are rank, tall and partly dead, for [`RANK`] metres off the road; the grazed field behind is short sward with
+/// patches of tussocks ([`TUSSOCKS`]); mown lawn is fine. Never 255 (the default).
 fn fine_share(from: f32, lawn: bool, wander: f32) -> u8 {
-    let share = if lawn { 0.92 } else { 0.85 - 0.57 * ((from - 1.5) / 10.5).clamp(0., 1.) };
-    let share = (share + (wander - 0.5) * 0.3).clamp(0.04, 0.96);
+    let share = if lawn { 0.92 } else { 0.3 + 0.5 * ((from - RANK.0) / (RANK.1 - RANK.0)).clamp(0., 1.) };
+    let share = (share + (wander - 0.5) * TUSSOCKS).clamp(0.04, 0.96);
     (share * 254.).round() as u8
 }
+
+/// The rank verge: tall tufts to the first metres off the paved strip, short sward from the second.
+const RANK: (f32, f32) = (3., 8.);
+/// How far the slow noise moves the fine share either way (whole): tussock patches in the short field.
+const TUSSOCKS: f32 = 0.5;
 
 /// The sward noise (0 to 1, mean about a half) under which no grass grows, the extra under it in the first metre off the
 /// paved strip, and the band over which the edge of a gap is ragged.
@@ -399,9 +405,10 @@ const KEEP: f32 = 0.5;
 /// The palette's green entries (fresh, olive, yellow-green, grey-green): with the ground's grass material
 /// (`--ground-material`) their blades take its own colours instead ([`atlas_with`]).
 const GREENS: [usize; 4] = [0, 1, 2, 6];
-/// How far a dry blade leans from the material's colour to its palette straw or brown with the ground's grass material
-/// (0.3 drew pale blotches in the sward: piece 5.35-5.65 p90 luma 98 against the lawn's 88).
-const DRY_SHARE: f32 = 0.15;
+/// How far a dry blade leans from the material's colour to its palette straw or brown with the ground's grass material,
+/// in the tall tufts (the rank verge and the field's tussocks: the video's dead stalks) and in the fine sward (0.3 there
+/// drew pale blotches: piece 5.35-5.65 p90 luma 98 against the lawn's 88).
+const DRY_SHARE: (f32, f32) = (0.45, 0.12);
 /// A blade's brightness with the ground's grass material: (back blades' share, its rise to the front) x (the base's,
 /// its rise to the tip by the root of the height), about 0.96 of the material on the whole (the drawn ramp 0.8-1.1 x
 /// 0.5-1.05 made the sward 16 % darker than the bare lawn beside it).
@@ -658,7 +665,11 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize, greens: Optio
             // not as pale tufts on it.
             Some(g) if !g.is_empty() => {
                 let own = g[(random.next() * g.len() as f32) as usize % g.len()].map(|v| v / TONE);
-                let share = if GREENS.contains(&index) { 0. } else { DRY_SHARE };
+                let share = match (GREENS.contains(&index), row) {
+                    (true, _) => 0.,
+                    (false, 0) => DRY_SHARE.0,
+                    _ => DRY_SHARE.1,
+                };
                 [0, 1, 2].map(|k| own[k] + (PALETTE[index][k] - own[k]) * share)
             }
             _ => PALETTE[index],
@@ -752,8 +763,9 @@ fn seed_head(
     width: f32,
 ) {
     let nf = canvas.n as f32;
-    let tan = [random.between(150., 176.), random.between(130., 150.), random.between(88., 110.)];
-    let head = tan.map(|v| v * TONE * 0.6);
+    // November: the heads are dead, grey-brown and thin (pale tan ones read as orange flowers at 10-30 m).
+    let tan = [random.between(118., 136.), random.between(108., 122.), random.between(88., 100.)];
+    let head = tan.map(|v| v * TONE * 0.5);
     let [x, y] = at(0.8);
     let [tx, ty] = at(1.);
     let (dx, dy) = (tx - x, ty - y);
@@ -763,7 +775,7 @@ fn seed_head(
             canvas.stroke(
                 span,
                 &|t| [x + dx * t, y + dy * t],
-                &|t| nf * 0.02 * (1. - (t - 0.5).abs() * 1.4).max(0.3),
+                &|t| nf * 0.012 * (1. - (t - 0.5).abs() * 1.4).max(0.3),
                 &|t| head.map(|v| v * (0.85 + 0.2 * t)),
             );
         }
@@ -772,13 +784,13 @@ fn seed_head(
                 let t = 0.82 + 0.18 * k as f32 / 16.;
                 let [px, py] = at(t);
                 let side = if k % 2 == 0 { 1. } else { -1. };
-                let reach = nf * random.between(0.02, 0.045) * (1.15 - (t - 0.82) / 0.18 * 0.7);
+                let reach = nf * random.between(0.012, 0.028) * (1.15 - (t - 0.82) / 0.18 * 0.7);
                 let (ux, uy) = (dx / span, dy / span);
                 let end = [px + side * reach * uy.abs().max(0.4) + ux * reach * 0.6, py - (-uy).max(0.3) * reach];
                 canvas.stroke(
                     reach,
                     &|s| [px + (end[0] - px) * s, py + (end[1] - py) * s],
-                    &|s| width * (0.7 + s * 0.8),
+                    &|s| width * (0.45 + s * 0.4),
                     &|s| head.map(|v| v * (0.9 + 0.2 * s)),
                 );
             }
@@ -889,6 +901,10 @@ pub fn atlas_with(greens: Option<&[[f32; 3]]>) -> Vec<u8> {
 /// Metres a clump is tall at `size = 1`'s renderer cell scale: the renderer's cell is `0.09 * sqrt(size)` metres
 /// (`CELL_PER_SIZE`), a base clump 0.8 to 1.2 of it times the piece's height multiple.
 const CELL_METRES: f32 = 0.17;
+/// The tall and the fine rows' clumps against [`CELL_METRES`]: the renderer's clump count is set by the cell (at most 48 a
+/// square metre), so bigger clumps are what closes the sward over the ground's material (at 1, 0.2 m tufts left the
+/// lime ground showing between them; P10 4811, /tmp/grass/fx).
+const FULLER: (f32, f32) = (1.4, 1.2);
 /// The renderer widens its cards by this much against their cell (`FX_WIDEN`): the atlas's cells are square, so a piece's
 /// width multiple takes it back.
 const WIDEN: f32 = 1.8;
@@ -911,10 +927,10 @@ pub fn section(texture: &str, cover: &str, tint: Option<&str>, rect: [f64; 4]) -
         for column in 0..COLUMNS {
             let (height, chance) = if row == 1 {
                 // The low things (clover, fallen leaves) are rarer than the sward.
-                (random.between(0.7, 1.0), [1.0, 1.0, 0.6, 0.35, 0.3, 0.35, 0.35, 1.0][column])
+                (random.between(0.7, 1.0) * FULLER.1, [1.0, 1.0, 0.6, 0.25, 0.3, 0.15, 0.25, 1.0][column])
             } else {
-                // Tall tufts: the dry ones (straw, brown, pale) rarer than the green and olive.
-                (random.between(0.9, 1.4), [0.3, 0.25, 0.15, 0.3, 0.15, 0.25, 0.25, 0.15][column])
+                // Tall tufts: the dry ones (straw, brown, pale) and the dock rarer than the green and olive.
+                (random.between(0.9, 1.4) * FULLER.0, [0.3, 0.25, 0.15, 0.3, 0.15, 0.1, 0.25, 0.15][column])
             };
             keys.push((
                 format!("group0_piece{}", row * COLUMNS + column),
@@ -1010,10 +1026,10 @@ mod tests {
     }
 
     #[test]
-    fn the_class_is_fine_by_the_road_and_on_lawns_and_tufted_in_the_field() {
+    fn the_verge_is_rank_the_field_short_and_lawns_fine() {
         let (verge, field, lawn) =
             (fine_share(1.5, false, 0.5), fine_share(40., false, 0.5), fine_share(40., true, 0.5));
-        assert!(verge > 200 && field < 90 && lawn > 200, "{verge} {field} {lawn}");
+        assert!(verge < 90 && field > 190 && lawn > 220, "{verge} {field} {lawn}");
         assert!((0..=20).all(|k| fine_share(k as f32 * 3., k % 2 == 0, k as f32 / 20.) < 255));
     }
 
