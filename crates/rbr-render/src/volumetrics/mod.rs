@@ -156,9 +156,12 @@ impl Volume {
         self.dust_colour = colour;
     }
 
-    /// Newborn dust blobs from the wheel spray's dry-dust emission ([`DustBirth`]).
+    /// Newborn dust blobs from the wheel spray's dry-dust emission ([`DustBirth`]). The spray throws in the physics
+    /// frame (z up); the trail lives in stage space (y up), as the light pass samples it.
     pub(crate) fn feed(&mut self, births: Vec<DustBirth>) {
-        self.trail.push(births);
+        use glam::Vec3Swizzles;
+        let staged = births.into_iter().map(|b| DustBirth { centre: b.centre.xzy(), velocity: b.velocity.xzy() });
+        self.trail.push(staged.collect());
     }
 
     /// The history is stale (a cut, a teleport, a resize): the next frame takes no history.
