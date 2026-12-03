@@ -7,7 +7,7 @@
 use super::pipelines::{texture_entry, TEXTURE};
 use crate::gpu_util::{self, UNIFORM};
 use bytemuck::{bytes_of, Pod, Zeroable};
-use glam::Mat4;
+use glam::{DMat4, Mat4};
 use std::cell::Cell;
 
 pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
@@ -22,6 +22,7 @@ const PHASES: u32 = 16;
 #[repr(C)]
 struct Run {
     previous: [[f32; 4]; 4],
+    relative: [[f32; 4]; 4],
     run: [f32; 4],
 }
 
@@ -136,6 +137,7 @@ impl Gtao {
         self.frame.set(n.wrapping_add(1));
         let run = Run {
             previous: previous.unwrap_or(view_projection).to_cols_array_2d(),
+            relative: relative_inverse(view_projection).to_cols_array_2d(),
             run: [(n % PHASES + 1) as f32, RADIUS, POWER, f32::from(u8::from(previous.is_none()))],
         };
         queue.write_buffer(&self.uniform, 0, bytes_of(&run));
@@ -200,6 +202,14 @@ impl History {
         };
         History { groups: [group(&history), group(raw)], texture }
     }
+}
+
+/// The clip space to the eye's offset (the world's axes, the eye at the origin), worked out in `f64`: rebuilt in the
+/// world's `f32` far out on a stage, a near face's millimetre steps (the bonnet a metre off) round into a grid of false
+/// occlusion.
+fn relative_inverse(view_projection: Mat4) -> Mat4 {
+    let eye = crate::camera::eye(view_projection).as_dvec3();
+    (view_projection.as_dmat4() * DMat4::from_translation(eye)).inverse().as_mat4()
 }
 
 const ATTACHMENT: wgpu::TextureUsages =
