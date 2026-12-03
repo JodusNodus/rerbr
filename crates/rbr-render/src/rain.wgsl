@@ -1,4 +1,4 @@
-// Rain and snow about the eye (renderer addition, `effects.rs`, `Enhance::particles`; not the game's look). Each
+// Rain and snow about the eye (renderer addition, `effects.rs`; not the game's look). Each
 // instance is one drop or flake, placed by a hash of its index in a box that wraps about the eye, so drops keep
 // their stage positions as the eye moves and the view is full at any time. A drop is drawn as the streak it leaves
 // over `SHUTTER` seconds of its motion against the eye's, as a camera sees rain; drops thinner than a pixel are drawn

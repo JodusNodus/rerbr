@@ -1,4 +1,4 @@
-//! Renderer for Richard Burns Rally stages (milestone 1: one stage, free-fly viewer).
+//! Renderer for Richard Burns Rally stages.
 //!
 //! Stage data is read only through `rbr-formats` (see [`stage`]). Conventions for the camera and
 //! the vertex data live in [`coords`]. [`camera`] holds the free-fly camera and the frustum used to

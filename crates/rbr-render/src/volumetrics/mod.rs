@@ -273,7 +273,7 @@ impl Volume {
     }
 }
 
-/// A 1x1x1 placeholder 3D view, until [`Volume::resize`] makes the grid's.
+/// A 1x1x1 placeholder 3D view, until [`Volume::bind`] makes the grid's.
 fn dummy_3d(device: &wgpu::Device) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {

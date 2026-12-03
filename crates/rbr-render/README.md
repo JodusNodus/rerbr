@@ -18,7 +18,8 @@ scripts/launcher.sh   # live drives: the launcher runs viewer --live rbr-standal
 - `renderer/`: wgpu passes, pipelines, `Enhance`
 - `atmosphere`: `TrackSettings.ini` section
 - `relight`: time of day
-- `skylight`, `height_fog`, `light_shafts`: sky and lighting (`lighting`)
+- `skylight`, `height_fog`: sky and lighting (`lighting`)
+- `volumetrics`: volumetric fog, the froxel volume (`lighting`)
 - `sun`, `foliage`: sun cascades, plants
 - `post`: HDR post pass, the composite's sharpening under TAA
 - `taa`: temporal anti-aliasing (the default; upscales below 100 % render scale); `renderer/motion`: its motion pass
@@ -30,7 +31,11 @@ scripts/launcher.sh   # live drives: the launcher runs viewer --live rbr-standal
 - `damage`, `damage_parts`, `crack_decal`, `dirt`: damage visuals
 - `particles/`: particles
 - `glass/`: windscreen and wipers
-- `skidmarks`, `skidmarks_pass`: tyre marks
+- `skidmarks`, `skidmarks_pass`, `tyre_marks`: the 1.02 skid marks and our tyre marks (`marks`)
+- `grass`: grass field near the road (`--enhance grass`)
+- `mirrors`: cockpit mirrors
+- `upscale`: textures upscaled at load
+- `rescue/`: rescue helicopter
 - `ghost`: ghost car
 - `characters/`: stage characters, scripted events, crew
 - `fences/`: fence cloth

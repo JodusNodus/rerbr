@@ -43,14 +43,13 @@ struct Held {
 }
 
 /// A mirror's pass's targets at one size: the image it draws and its depth, the image copied into the mirror's layer,
-/// and the effects reading the depth (with
-/// [`Enhance::particles`](super::Enhance::particles)).
+/// and the effects reading the depth.
 struct Target {
     size: (u32, u32),
     depth: wgpu::TextureView,
     resolved: wgpu::Texture,
     resolved_view: wgpu::TextureView,
-    effects: Option<wgpu::BindGroup>,
+    effects: wgpu::BindGroup,
 }
 
 /// The mirrors' images, their views for the glass, and what each pass needs.
@@ -185,14 +184,11 @@ impl Renderer {
             if let Some(particles) = &self.particles {
                 particles.prepare(&self.queue, view.view_projection, &self.game_light().0);
             }
-            // The rain goes over the scene, reading its depth.
-            // The particles, lit and soft, go with it (the wheel spray's wisps are not made for the flat draw, which
-            // laid them over the glass as a white haze).
+            // The rain goes over the scene, reading its depth, and the particles, lit and soft, with it.
             let soft = self.particles.as_ref().is_some_and(|p| p.soft_billboards());
-            let rain =
-                self.effects.as_ref().filter(|effects| effects.precipitating() || soft).zip(target.effects.as_ref());
+            let rain = (self.effects.precipitating() || soft).then_some((&self.effects, &target.effects));
             let attachments = [&target.resolved_view, &target.depth];
-            self.draw_scene(&mut encoder, attachments, view.view_projection, pass, [rain.is_some(); 2]);
+            self.draw_scene(&mut encoder, attachments, view.view_projection, pass, rain.is_some());
             let reflect = mirrors::reflection(placed.corners.iter().sum::<glam::Vec3>() / 4.0, placed.normal);
             if let Some((effects, group)) = rain {
                 effects.write_mirror(&self.queue, view.view_projection, reflect, view.size);
@@ -275,7 +271,7 @@ impl Renderer {
         let depth = depth_view(&self.device, size);
         Target {
             size,
-            effects: self.effects.as_ref().map(|effects| effects.mirror_group(&self.device, &depth)),
+            effects: self.effects.mirror_group(&self.device, &depth),
             depth,
             resolved_view: resolved.create_view(&Default::default()),
             resolved,

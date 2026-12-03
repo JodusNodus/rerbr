@@ -64,7 +64,7 @@ struct Frame {
     // The world layer (`sun::world`, `world_lit`): stage space to its clip space, and x 1 with it, y its texel, metres.
     world_matrix: mat4x4<f32>,
     world_shadow: vec4<f32>,
-    // x the time in seconds; z how hard rain lands on the wet roads and the water (`rain_rings`, `Enhance::particles`).
+    // x the time in seconds; z how hard rain lands on the wet roads and the water (`rain_rings`).
     wind: vec4<f32>,
     // Night (renderer addition, `night.wgsl`): x 1 at night, y 1 when the headlights' shadow map (`lamp_matrix`, stage
     // space to its clip space) is drawn into its layer of `sun_map` (`LAMP_LAYER`); the car's lamps. z 1 in a mirror's pass
@@ -289,8 +289,8 @@ override GRASS: bool = false;
 // `fs_main` or `fs_clouded` shades (`renderer::sun_mask`).
 override SUN_MASK: bool = false;
 // The camera-frustum-aligned fog volume holds the air nearer than its range (`VOLUME_FAR` in `sky_lut.wgsl`): the
-// height fog's near part is cut here and applied by the post pass instead (`renderer::Enhance::volumetrics`,
-// `crate::volumetrics`). Without it the shader is built as before: the analytic fog covers the whole way.
+// height fog's near part is cut here and applied by the post pass instead (`crate::volumetrics`,
+// with `renderer::Enhance::lighting`). Without it the shader is built as before: the analytic fog covers the whole way.
 override VOLUMETRICS: bool = false;
 // How many levels finer the surroundings cube is than the 128-texel cube the levels below are counted in (1 at
 // `Detail::Ultra`, 256 texels).
@@ -2636,7 +2636,7 @@ fn soak(colour: vec3<f32>, amount: f32) -> vec3<f32> {
     return saturated * mix(1.0, WET_DARKEN, amount);
 }
 
-// Rain landing on standing water (renderer addition, `Enhance::particles`; not the game's look): rings spreading from
+// Rain landing on standing water (renderer addition; not the game's look): rings spreading from
 // where drops land, about `LANDING_RATE` a second in each `LANDING_CELL` square at full rain (fewer in lighter rain),
 // tilting the water's normal by `standing` (0 on the thin film, where drops leave no rings; 1 on puddles and water) so
 // its reflections shiver. Two offset grids, each ring tested in its cell's neighbours; gone where the distance over

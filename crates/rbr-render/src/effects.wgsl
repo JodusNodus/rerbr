@@ -1,4 +1,4 @@
-// The effects' shared light and depth (renderer addition, `effects.rs`, `Enhance::particles`; not the game's look),
+// The effects' shared light and depth (renderer addition, `effects.rs`; not the game's look),
 // appended to `rain.wgsl` and `particles.wgsl`: the camera, the sun, its shadow cascades and the frame's depth, for
 // rain and snow drawn about the eye and for particles that are lit and fade into what they meet.
 
