@@ -3,8 +3,14 @@
 
     python3 -I scripts/video-align.py yaw VIDEO CACHE.npy
     python3 -I scripts/video-align.py align REFERENCE_DIR CACHE.npy DRIVELINE.ini ORIGIN_X ORIGIN_Y [--out FILE]
+    python3 -I scripts/video-align.py icons VIDEO
 
 yaw:   per-frame horizontal shift (px) of the horizon band (phase correlation, numpy only; ffmpeg decodes).
+icons: when the organiser's red icons show in the top left corner (Spa Rally's stage videos: start, finish, anti-cut):
+       seconds from and to and the red share (0.42 the start and finish discs, 0.6 the anti-cut square). The start and
+       finish times are the anchors of a new stage's alignment-landmarks.json ({"video", "route", "anchors": [{"t", "s":
+       route metres, "confidence": "high"}], "map": [[t, route metres], ...]}); --route and --span name its route file
+       and the driven part of the video (defaults: Chevron 2024's).
 align: Viterbi over (time, driveline distance): the camera's heading change per 0.5 s must equal the driveline's heading
        change over the distance covered; a log-speed prior (and standing in the first 30 s), soft high/medium landmark
        anchors (alignment-landmarks.json, sigma 25/100 m) and a tube around its map (default +-800 m, as v2) bound the
@@ -79,15 +85,28 @@ def where_route(binary, stage, route, ds):
     return lambda s: np.interp(s, g, np.maximum.accumulate(np.array(r)))
 
 
-def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.0, 100.0), fixed=None, hand=None, where=None, holdout=None, bias_m=0.0):
+def icons(video):
+    side = 90
+    cmd = ["ffmpeg", "-v", "error", "-i", video, "-vf", f"fps=5,crop=180:180:0:0,scale={side}:{side}",
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    a = np.frombuffer(subprocess.run(cmd, stdout=subprocess.PIPE).stdout, np.uint8).reshape(-1, side, side, 3)
+    red = ((a[..., 0] > 170) & (a[..., 1] < 70) & (a[..., 2] < 70)).mean(axis=(1, 2))
+    on = np.flatnonzero(np.diff(np.r_[0, red > 0.15, 0]))
+    for i, j in zip(on[::2], on[1::2]):
+        print(f"{i / 5:7.1f} {j / 5:7.1f} {red[i:j].max():.2f}")
+
+
+def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.0, 100.0), fixed=None, hand=None, where=None, holdout=None, bias_m=0.0,
+          route=None, span=(9.5, 1012.0), vmax=24.0):
     global _anchors
     ref = Path(ref)
+    route = Path(route) if route else ref.parent / "sources/route-rally-maps.geojson"
     old = json.load(open(ref / "alignment-landmarks.json"))
     # driveline
     D = np.array([[float(v) for v in m.group(1).split(",")] for l in open(driveline) if (m := re.match(r"K\d+=(.*)", l))])
     ds = D[:, 6]
     # route polyline (local metres), arc length, and its projection onto the driveline (route s -> driveline s)
-    g = json.load(open(ref.parent / "sources/route-rally-maps.geojson"))
+    g = json.load(open(route))
     c = np.array(g["features"][0]["geometry"]["coordinates"])
     x, y = lambert08(c[:, 0], c[:, 1])
     P = np.c_[x - origin[0], y - origin[1]]
@@ -103,7 +122,7 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
     psi = np.unwrap(np.arctan2(np.gradient(np.interp(G, ds, py)), np.gradient(np.interp(G, ds, px))))
     # camera heading, 0.5 s grid
     sh = np.load(cache)
-    fps, t0, t1, dt = 30.0, 9.5, 1012.0, 0.5
+    fps, (t0, t1), dt = 30.0, span, 0.5
     T = np.arange(t0, t1 + 1e-9, dt)
     dx = sh[:, 0]
     k, bias = -0.16, 0.0  # deg/px and px/frame, refitted after each pass (first guess from the hairpins at 7.5-8.0 km)
@@ -129,10 +148,10 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
         dth = np.diff(th)
         n = len(G)
         cost = np.full(n, np.inf)
-        j0 = G < 150  # the car starts near the line (route 0, stage start at driveline 50)
+        j0 = np.abs(G - centre[0]) < 150  # the car starts near the map's first point (Chevron 2024: route 0, the start line at driveline 50)
         cost[j0] = 0
         back = np.zeros((len(dth), n), np.int16)
-        dd = np.arange(0, 13)  # 0..12 m per 0.5 s = 0..24 m/s; standing only in the first 30 s (waiting at the line)
+        dd = np.arange(0, int(vmax * dt) + 1)  # 0..12 m per 0.5 s = 0..24 m/s; standing only in the first 30 s (waiting at the line)
         prior = np.r_[0.0, wv * np.log(dd[1:] / dt / v0) ** 2]
         for i, d in enumerate(dth):
             new = np.full(n, np.inf)
@@ -174,7 +193,7 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
     path = viterbi(theta(k, bias), tubes[-1], 13.5, wv)
     path = np.maximum.accumulate(gaussian_filter1d(path, 2)) - bias_m  # the hand anchors were fitted at s + bias_m
     if where:
-        dl2route = where_route(where[0], where[1], str(ref.parent / "sources/route-rally-maps.geojson"), ds)
+        dl2route = where_route(where[0], where[1], str(route), ds)
     route_s = dl2route(path)
     # heading residual over 5 s windows by km: camera heading change minus driveline heading change on the path
     w = int(5 / dt)
@@ -219,7 +238,7 @@ def align(ref, cache, driveline, origin, out, tubes, loo=False, wv=0.5, sig=(25.
             print(f"  HOLDOUT t={a['t']:7.1f} landmark {a['s']:7.0f} path {np.interp(a['t'], T, path):7.0f} diff {np.interp(a['t'], T, path) - a['s']:+5.0f} ({a.get('label', '')[:40]})", file=sys.stderr)
     v = np.diff(route_s) / dt
     print(f"speed m/s: min {v.min():.1f} p5 {np.percentile(v, 5):.1f} median {np.median(v):.1f} p95 {np.percentile(v, 95):.1f} max {v.max():.1f}", file=sys.stderr)
-    tt = np.arange(0, 1013)
+    tt = np.arange(0, int(np.ceil(t1)) + 1)
     m = [[float(t), round(float(np.interp(t, T, route_s)), 1)] for t in tt]
     json.dump({"video": old["video"], "route": old["route"],
                "method": "scripts/video-align.py: camera yaw (phase correlation) matched to driveline heading, Viterbi",
@@ -243,9 +262,16 @@ b.add_argument("--bias", type=float, default=0.0, help="m: the matched path runs
 b.add_argument("--where", nargs=2, metavar=("BIN", "STAGE"), help="rbr-track-maker binary and built stage: write the route metres "
                "as its `where` has them (what segment.sh converts back)")
 b.add_argument("--tubes", default="800,800", help="tube half-widths in m around the landmark map, one per fit pass")
+b.add_argument("--route", help="the route file the landmarks' metres are along (default REFERENCE_DIR/../sources/route-rally-maps.geojson)")
+b.add_argument("--span", default="9.5,1012", help="T0,T1: the video seconds the stage is driven in")
+b.add_argument("--vmax", type=float, default=24.0, help="the fastest the car goes, m/s")
+c = sp.add_parser("icons"); c.add_argument("video")
 o = ap.parse_args()
 if o.cmd == "yaw":
     yaw(o.video, o.cache)
+elif o.cmd == "icons":
+    icons(o.video)
 else:
     align(o.ref, o.cache, o.driveline, (o.ox, o.oy), o.out, [float(v) for v in o.tubes.split(',')], o.loo, o.wv, [float(v) for v in o.sig.split(',')],
-          [float(v) for v in o.fixed.split(',')] if o.fixed else None, o.hand, o.where, o.holdout, o.bias)
+          [float(v) for v in o.fixed.split(',')] if o.fixed else None, o.hand, o.where, o.holdout, o.bias,
+          o.route, tuple(float(v) for v in o.span.split(',')), o.vmax)
