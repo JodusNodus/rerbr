@@ -72,7 +72,7 @@ candidate for a generator rule that detects it.
   `HAI` hedges, `RAB` tree rows, `TAH`/`TAB`/`FOB` bank lines (no height; poor match to the video's banks), layer 11 buildings,
   `SEC` rails, layer 20 `VOB` road edges (not `BVT`). No reprojection: the PICC pylon is 0.8 m from the LiDAR's, 95 of 111 LiDAR
   poles have a PICC pole within 1 m. PICC has 74 fence runs (11.7 km) where the video hand list has 15.
-- OSM (Overpass; kumi mirror when the main server gives 502; User-Agent `rerbr-track-maker`): 6 of ~309 public-road ways carry
+- OSM (Overpass: `osm::OVERPASS` tries the main server, then the kumi and private.coffee mirrors in turn, `RBR_OVERPASS` first when set; User-Agent `rerbr-track-maker`): 6 of ~309 public-road ways carry
   `width`, half lack `surface`; few barriers, no street lamps.
 - Leaf type not fetched: Copernicus HRL DLT 2018 / `FTY` needs a CDSE account (download 401, eodata S3 403).
 - Data years against the video (Nov 2024 onboard): LiDAR and MNT 2021-2022, flown leaf-off (lane hedges read 1.2-1.7 m where the
