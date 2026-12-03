@@ -29,8 +29,8 @@ pub const PITCH: f32 = 0.0015;
 /// The most substeps kept for the next frame: a glass unseen for longer than 9 s starts from the later part.
 const MOST_STEPS: usize = 1100;
 /// The most substeps in one submission: a frame catching up (the first after a seek holds [`MOST_STEPS`]) submits
-/// them in parts, each well inside a GPU's watchdog (amdgpu's 2 s; 1100 in one took 2.4 s on a stage whose load had
-/// filled the VRAM).
+/// the earlier ones ahead in parts, each well inside a GPU's watchdog (amdgpu's 2 s; 1100 in one took 2.4 s on a stage
+/// whose load had filled the VRAM).
 const SUBMITTED_STEPS: usize = 120;
 /// The most running drops cutting through the beads at once.
 const MOST_CUTTERS: usize = 1024;
@@ -457,28 +457,27 @@ impl Gpu {
         }
     }
 
-    /// Records the frame's substeps' passes, then the cutters'. Past [`SUBMITTED_STEPS`] substeps, `encoder` so far
-    /// and each full part are submitted on `queue` before the rest is recorded.
+    /// Records the frame's substeps' passes, then the cutters'. Past [`SUBMITTED_STEPS`] substeps, the earlier ones go
+    /// ahead on `queue` in submissions of their own (the frame's commands before these read none of the sim's buffers),
+    /// the last [`SUBMITTED_STEPS`] at most into `encoder`.
     pub fn encode(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder) {
         let (Some((grid, _, _)), Some(group)) = (&self.grid, &self.group) else { return };
+        let ahead = self.pending.len().saturating_sub(1) / SUBMITTED_STEPS * SUBMITTED_STEPS;
+        let mut own = (ahead > 0).then(|| device.create_command_encoder(&Default::default()));
         if std::mem::take(&mut self.reset) {
-            encoder.clear_buffer(&self.beads, 0, None);
-            encoder.clear_buffer(&self.acc, 0, None);
+            let first = own.as_mut().unwrap_or(encoder);
+            first.clear_buffer(&self.beads, 0, None);
+            first.clear_buffer(&self.acc, 0, None);
         }
         if self.pending.is_empty() {
             return;
         }
         let cells = grid.columns * grid.rows;
-        let parts = self.pending.chunks(SUBMITTED_STEPS).count();
-        for (part, steps) in self.pending.chunks(SUBMITTED_STEPS).enumerate() {
-            if part > 0 {
-                let done = std::mem::replace(encoder, device.create_command_encoder(&Default::default()));
-                queue.submit([done.finish()]);
-            }
-            let mut pass = encoder
-                .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("glass sim"), timestamp_writes: None });
-            for (k, step) in steps.iter().enumerate() {
-                let k = part * SUBMITTED_STEPS + k;
+        fn begin(encoder: &mut wgpu::CommandEncoder) -> wgpu::ComputePass<'_> {
+            encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("glass sim"), timestamp_writes: None })
+        }
+        let record = |pass: &mut wgpu::ComputePass<'_>, from: usize, to: usize| {
+            for (k, step) in self.pending.iter().enumerate().take(to).skip(from) {
                 pass.set_bind_group(0, group, &[(k as u64 * STRIDE) as u32]);
                 for ((_, threads), pipeline) in PASSES.iter().zip(&self.pipelines) {
                     let wanted = match threads {
@@ -490,13 +489,21 @@ impl Gpu {
                     pass.dispatch_workgroups(wanted.div_ceil(GROUP), 1, 1);
                 }
             }
-            if part + 1 == parts && self.cutting > 0 {
-                // After the last substep, over its grid (its block's `grid.z` counts the cutters).
-                pass.set_bind_group(0, group, &[((self.pending.len() - 1) as u64 * STRIDE) as u32]);
-                pass.set_pipeline(&self.cut);
-                pass.dispatch_workgroups(self.cutting.div_ceil(GROUP), 1, 1);
-            }
+        };
+        for from in (0..ahead).step_by(SUBMITTED_STEPS) {
+            let mut part = own.take().unwrap_or_else(|| device.create_command_encoder(&Default::default()));
+            record(&mut begin(&mut part), from, from + SUBMITTED_STEPS);
+            queue.submit([part.finish()]);
         }
+        let mut pass = begin(encoder);
+        record(&mut pass, ahead, self.pending.len());
+        if self.cutting > 0 {
+            // After the last substep, over its grid (its block's `grid.z` counts the cutters).
+            pass.set_bind_group(0, group, &[((self.pending.len() - 1) as u64 * STRIDE) as u32]);
+            pass.set_pipeline(&self.cut);
+            pass.dispatch_workgroups(self.cutting.div_ceil(GROUP), 1, 1);
+        }
+        drop(pass);
         self.pending.clear();
         self.cutting = 0;
     }
