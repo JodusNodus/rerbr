@@ -93,15 +93,31 @@ const PUDDLE_RIM: f32 = 0.7;
 const PUDDLE_LOW: vec2<f32> = vec2<f32>(0.45, 0.8);
 // A loose road holds water in its hollows only where they are deeper by `LOOSE_LOW` (its edges are low, not ponds).
 const LOOSE_LOW: f32 = 0.35;
-// Tarmac (the road's film share 1, `TARMAC_SHARE`) is one even film with no random puddles: only its hollows hold
-// water (`PUDDLE_LOW`, at `TARMAC_HOLLOW` of a puddle's strength), and the film's patches no longer thin it.
+// Tarmac (the road's film share 1, `TARMAC_SHARE`) by the water it holds (`Puddled::wet`, 0 dry to 1 standing), damp
+// and wet alike. Its pores fill first and darken it (`soak`, all of it from `TARMAC_SOAKED`; a dried patch keeps
+// `TARMAC_DRIED`): wet asphalt measures about half its dry albedo (Lekner and Dorf 1988). Then the water rises between
+// the stones and smooths the surface, from the dry road's roughness to standing water's (`TARMAC_ROUGH`), and it
+// reflects as a dielectric that rough does, in linear light (`environment_reflectance`, the sun's lobe `ggx_sun`):
+// little looked down on, the sky toward the horizon, a streak under a low sun, and no mirror but where water stands.
+// A wet road's film lies between `TARMAC_WET` x and y by the film's patches, `TARMAC_RAIN` more while it rains; no
+// random puddles, only its hollows hold water (`PUDDLE_LOW`), clear and shallow (`TARMAC_POOL` its darkness).
 const TARMAC_SHARE: vec2<f32> = vec2<f32>(0.6, 0.9);
-const TARMAC_HOLLOW: f32 = 0.4;
-const TARMAC_SKY: f32 = 0.7;
-const TARMAC_NEAR: f32 = 0.6;
-const TARMAC_CONE: vec3<f32> = vec3<f32>(0.012, 0.008, 10.0);
-const TARMAC_MOST: f32 = 0.55;
-const TARMAC_DARK: f32 = 0.45;
+const TARMAC_ROUGH: vec2<f32> = vec2<f32>(0.72, 0.1);
+const TARMAC_SOAKED: f32 = 0.3;
+const TARMAC_DRIED: f32 = 0.12;
+const TARMAC_WET: vec2<f32> = vec2<f32>(0.6, 0.8);
+const TARMAC_RAIN: f32 = 0.1;
+const TARMAC_POOL: f32 = 0.7;
+// A damp tarmac road is drying (`drying_tarmac`): where still damp it holds `TARMAC_DAMP`. It stays damp along its
+// edges (the outer `DRY_EDGE` metres), in its hollows and where little sky sees it (trees, banks: `VertexOut::sky`),
+// and dries first in the open, in patches (the film's, and stretches of `DRY_STRETCH` metres) and along its wheel
+// tracks (`DRY_TRACK`: metres from the edge, half-width); the front between is `DRY_FRONT` wide, frayed by `DRY_FRAY`.
+const TARMAC_DAMP: f32 = 0.35;
+const DRY_STRETCH: f32 = 14.0;
+const DRY_EDGE: f32 = 0.8;
+const DRY_TRACK: vec2<f32> = vec2<f32>(1.4, 0.3);
+const DRY_FRONT: vec2<f32> = vec2<f32>(0.36, 0.42);
+const DRY_FRAY: f32 = 0.15;
 const DAMP_FILM: f32 = 0.4;
 const FILM_MOST: f32 = 0.95;
 const FILM_BEND: f32 = 3.0;
@@ -123,22 +139,16 @@ const FILM_POCK_REACH: f32 = 0.035;
 const FILM_POCK_TILT: f32 = 0.15;
 const FILM_POCK_FLASH: f32 = 0.2;
 // Wet tarmac's film shows rain as fine splash specks, not rings (`TARMAC_POCK_*` in place of `FILM_POCK_*`: shorter
-// lived, `TARMAC_POCK_RATE` a second, smaller and brighter) and keeps rings only in its hollows' water, at
-// `TARMAC_RINGS` of a puddle's.
+// lived, `TARMAC_POCK_RATE` a second, smaller and brighter) and keeps rings only in its hollows' water.
 const TARMAC_POCK_RATE: f32 = 8.0;
 const TARMAC_POCK_REACH: f32 = 0.03;
 const TARMAC_POCK_FLASH: f32 = 0.8;
-const TARMAC_RINGS: f32 = 0.2;
 // Wet tarmac's normal is roughened at the asphalt's grain, not waved: noise of `TARMAC_TILT_CELL` metres (along the view
-// and across it) tilting by `TARMAC_TILT`, its grain `TARMAC_GRAIN` of the reflection, fading from `TARMAC_FINE_FADE.x`
-// to `.y` metres. Impacts are dots of `TARMAC_DOT` metres.
+// and across it) tilting by `TARMAC_TILT`, its grain the reflection's (stones above the water reflect less), fading
+// from `TARMAC_FINE_FADE.x` to `.y` metres. Impacts are dots of `TARMAC_DOT` metres.
 const TARMAC_TILT_CELL: vec2<f32> = vec2<f32>(0.012, 0.004);
 const TARMAC_TILT: vec2<f32> = vec2<f32>(0.05, 0.025);
-const TARMAC_GRAIN: f32 = 1.0;
 const TARMAC_FINE_FADE: vec2<f32> = vec2<f32>(2.5, 12.0);
-// The albedo's contrast on wet tarmac: its luminance to the power `TARMAC_CONTRAST` about `TARMAC_PIVOT`.
-const TARMAC_CONTRAST: f32 = 0.5;
-const TARMAC_PIVOT: f32 = 0.056;
 const TARMAC_DOT: f32 = 0.012;
 const FILM_FINE_FADE: vec2<f32> = vec2<f32>(4.0, 25.0);
 // In wet weather the film's reflection and glint fade out over the road's last `EDGE_FADE` metres (`Vertex::edge`), from
@@ -224,6 +234,19 @@ struct Puddled {
     margin: f32,
     // How much of the film's reflection the road keeps by its edge (`road_edge`).
     edge: f32,
+    // How much of the wet ground's darkness the road takes (`soak`).
+    soaked: f32,
+    // Tarmac's roughness under its water (`TARMAC_ROUGH`), which its reflection is blurred by.
+    rough: f32,
+}
+
+// How damp a drying tarmac road still is at `v`, 0 dried to 1 (`TARMAC_DAMP`, `DRY_*`).
+fn drying_tarmac(v: VertexOut, patches: f32, rim: f32, low: f32) -> f32 {
+    let stretch = value_noise(v.world / DRY_STRETCH + vec3<f32>(61.0));
+    let edge = 1.0 - smoothstep(0.0, DRY_EDGE, v.wet.y);
+    let track = 1.0 - smoothstep(DRY_TRACK.y, 2.0 * DRY_TRACK.y, abs(v.wet.y - DRY_TRACK.x));
+    let held = 0.45 * patches + 0.3 * stretch + 0.35 * edge + 0.5 * low + 0.5 * v.sky.z - 0.15 * track;
+    return smoothstep(DRY_FRONT.x, DRY_FRONT.y, held + DRY_FRAY * (rim - 0.5));
 }
 
 // Three values in [0, 1) for `n` (the rain's `hash3`, which `rain.wgsl` keeps to itself).
@@ -328,7 +351,7 @@ fn puddled(v: VertexOut) -> Puddled {
         if (loose > 0.0) {
             shape = max(stray, rut_shape(v, patches, rim, low, 1.0) * loose);
         }
-        puddle *= mix(1.0, TARMAC_HOLLOW, tarmac) * max(shape, smoothstep(PUDDLE_LOW.x, PUDDLE_LOW.y, low - LOOSE_LOW * loose + 0.3 * (patches - 0.5) + 2.0 * PUDDLE_RIM * (rim - 0.5)));
+        puddle *= max(shape, smoothstep(PUDDLE_LOW.x, PUDDLE_LOW.y, low - LOOSE_LOW * loose + 0.3 * (patches - 0.5) + 2.0 * PUDDLE_RIM * (rim - 0.5)));
         puddle *= edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray);
     }
     var margin = puddle;
@@ -336,10 +359,18 @@ fn puddled(v: VertexOut) -> Puddled {
         let around = max(puddle_shape(v.world.xz, low, patches, rim, RUT_MARGIN, PUDDLE_SHARE) * (1.0 - tarmac), rut_shape(v, patches, rim, low, RUT_MARGIN)) * loose;
         margin = max(puddle, pooled * level * around * edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray));
     }
-    let wet = mix(film, 1.0, puddle);
+    var wet = mix(film, 1.0, puddle);
+    if (tarmac > 0.0) {
+        let level = mix(TARMAC_WET.x, TARMAC_WET.y, smoothstep(0.35, 0.65, patches)) + TARMAC_RAIN * frame.wind.z;
+        var water = mix(level, 1.0, puddle);
+        if (drying) {
+            water = TARMAC_DAMP * drying_tarmac(v, patches, rim, low);
+        }
+        wet = mix(wet, water, tarmac);
+    }
     // The puddle follows the road as the film does (tilting it level swept the reflections along its rim), rippled by
     // the rain's rings.
-    var n = rain_rings(road, v.world, mix(max(puddle, standing(film)), puddle * TARMAC_RINGS, tarmac));
+    var n = rain_rings(road, v.world, mix(max(puddle, standing(film)), puddle, tarmac));
     let view = normalize(frame.eye.xyz - v.world);
     var relief = vec4<f32>(1.0, 0.0, 0.0, 0.0);
     if (!drying) {
@@ -354,12 +385,19 @@ fn puddled(v: VertexOut) -> Puddled {
     } else {
         // Standing water in a wet film reflects as water does toward a grazing view (`FILM_MOST`, `FILM_BEND`) and
         // covers the road more evenly (`FILM_SHEET`); puddles as before.
-        let most = mix(mix(FILM_MOST, TARMAC_MOST, tarmac), PUDDLE_MOST, puddle);
+        let most = mix(FILM_MOST, PUDDLE_MOST, puddle);
         f = (base + (most - base) * pow(grazing, mix(FILM_BEND, 5.0, puddle))) * mix(wet, 1.0, FILM_SHEET * shines);
         // A loose road's film is a sheen over the stones: its reflection falls with the film's share (`FILM_LOOSE`).
-        f *= mix(pow(shines, FILM_LOOSE) * mix(FILM_SKY, TARMAC_SKY, tarmac), 1.0, puddle);
-        f *= 1.0 + TARMAC_NEAR * tarmac * (1.0 - smoothstep(2.0, 14.0, length(frame.eye.xyz - v.world)));
-        f *= mix(mix(1.0, relief.x, mix(FILM_GRAIN, TARMAC_GRAIN, tarmac)) + FILM_POCK_FLASH * relief.w, 1.0, puddle);
+        f *= mix(pow(shines, FILM_LOOSE) * FILM_SKY, 1.0, puddle);
+        f *= mix(mix(1.0, relief.x, FILM_GRAIN) + FILM_POCK_FLASH * relief.w, 1.0, puddle);
+    }
+    var soaked = mix(GROUND_SOAK * frame.wetness.x, 1.0, clamp(wet * 2.0, 0.0, 1.0));
+    let rough = mix(TARMAC_ROUGH.x, TARMAC_ROUGH.y, wet);
+    if (tarmac > 0.0) {
+        let grain = mix(relief.x + FILM_POCK_FLASH * relief.w, 1.0, puddle);
+        let gloss = environment_reflectance(1.0 - grazing, rough) * smoothstep(0.0, 0.5 * TARMAC_SOAKED, wet) * grain;
+        f = mix(f, gloss, tarmac);
+        soaked = mix(soaked, mix(TARMAC_DRIED, 1.0, smoothstep(0.0, TARMAC_SOAKED, wet)), tarmac);
     }
     f *= mix(1.0, PUDDLE_LOOSE, puddle * loose);
     // Shallow water over stones is no mirror: toward a rim the stones break the reflection (`PUDDLE_STONES`).
@@ -368,7 +406,7 @@ fn puddled(v: VertexOut) -> Puddled {
         f *= 1.0 - PUDDLE_STONES * loose * puddle * shallow * smoothstep(0.35, 0.65, value_noise(v.world / RUT_STONES + vec3<f32>(41.0)));
     }
     let edge = road_edge(v, fray);
-    return Puddled(n, f * max(edge, puddle), puddle, wet, margin, edge);
+    return Puddled(n, f * max(edge, puddle), puddle, wet, margin, edge, soaked, rough);
 }
 
 // Rain splashing on a wet road (ours, with the rain, `frame.wind.z`): each drop that lands throws up a crown of water a
@@ -432,36 +470,44 @@ fn splashes(world: vec3<f32>, view: vec3<f32>, pixel: f32) -> f32 {
 
 // The wet road over `colour`: soaked, reflecting by `puddled`, with the sun's or the lamps' glint, and the rain's
 // splashes (`splashes`) white in the road's `light` (a white face's linear luminance), `footprint` a pixel's size
-// there.
-fn wet_plus(colour: vec3<f32>, v: VertexOut, light: f32, footprint: f32) -> vec3<f32> {
+// there. `sun_seen` is the sun's share past the shadows under our light (`own_light`), negative without it.
+fn wet_plus(colour: vec3<f32>, v: VertexOut, light: f32, footprint: f32, sun_seen: f32) -> vec3<f32> {
     if (dot(v.normal, v.normal) < 1e-8) {
         return colour;
     }
     let film = puddled(v);
-    let soaking = mix(GROUND_SOAK * frame.wetness.x, 1.0, clamp(film.wet * 2.0, 0.0, 1.0));
-    var soaked = soak(colour, soaking) * mix(1.0, PUDDLE_DARK, film.puddle) * mix(1.0, PUDDLE_MARGIN, film.margin * (1.0 - film.puddle));
+    let tarmac = smoothstep(TARMAC_SHARE.x, TARMAC_SHARE.y, v.wet.x);
+    var soaked = soak(colour, film.soaked) * mix(1.0, mix(PUDDLE_DARK, TARMAC_POOL, tarmac), film.puddle) * mix(1.0, PUDDLE_MARGIN, film.margin * (1.0 - film.puddle));
     if (frame.wetness.x >= 1.0) {
-        soaked *= mix(1.0, mix(FILM_DARK, TARMAC_DARK, smoothstep(TARMAC_SHARE.x, TARMAC_SHARE.y, v.wet.x)), clamp(film.wet * 2.0, 0.0, 1.0) * (1.0 - film.puddle));
+        soaked *= mix(1.0, FILM_DARK, clamp(film.wet * 2.0, 0.0, 1.0) * (1.0 - film.puddle) * (1.0 - tarmac));
     }
-    // The asphalt's own texture shows through its film: its contrast raised about `TARMAC_PIVOT`.
-    let tarmac = step(1.0, frame.wetness.x) * smoothstep(TARMAC_SHARE.x, TARMAC_SHARE.y, v.wet.x) * clamp(film.wet * 2.0, 0.0, 1.0) * (1.0 - film.puddle);
-    soaked *= pow(max(dot(soaked, vec3<f32>(0.299, 0.587, 0.114)), 1e-4) / TARMAC_PIVOT, TARMAC_CONTRAST * tarmac);
     let view = normalize(frame.eye.xyz - v.world);
     let mirrored = reflect(-view, film.normal);
     let daylight = frame.ambient.rgb + frame.diffuse.rgb * max(-frame.sun.y, 0.0);
     var around = mirrored_light(mirrored, daylight);
+    // The surroundings as blurred as the surface is rough: the film's and a puddle's levels, tarmac's by its water.
+    let level = mix(mix(2.0, 0.5, film.puddle), 7.0 * film.rough, tarmac);
     if (frame.reflection.x != 0.0) {
-        around = ungraded(surrounding(mirrored, mix(2.0, 0.5, film.puddle), v.world));
+        around = ungraded(surrounding(mirrored, level, v.world));
         // The probes hold the stage (its trees and banks already) but no car: the share of the sky the car over the
         // point hides (Lagarde's specular occlusion) takes the reflection of the open sky off under the car.
         var seen = 1.0 - frame.ground.x * car_contact(v.world);
         if (SUN_MASK) {
             seen = combine_ao(seen, contact_at(pixel, v.world));
         }
-        around = around * specular_occlusion(seen, max(dot(film.normal, view), 1e-3), mix(2.0, 0.5, film.puddle) / 7.0);
+        around = around * specular_occlusion(seen, max(dot(film.normal, view), 1e-3), level / 7.0);
     }
     var shine = glint(mirrored);
     var mirror = mix(soaked, around, film.reflectance);
+    if (tarmac > 0.0) {
+        // Tarmac reflects in linear light, with the sun's lobe at its roughness in place of the mirror's glint.
+        var lit = mix(graded(soaked), graded(around), film.reflectance);
+        if (sun_seen >= 0.0) {
+            lit += ggx_sun(film.normal, view, film.rough, sun_seen) * smoothstep(0.0, 0.5 * TARMAC_SOAKED, film.wet) * max(film.edge, film.puddle);
+            shine *= 1.0 - tarmac;
+        }
+        mirror = mix(mirror, ungraded(lit), tarmac);
+    }
     // The lamps' streaks (`lamp_glint`) whenever they light the stage (at night, and at dusk as `shade_stage` lights it
     // with them, `frame.dusk.w`), added in linear light; at night in place of the sun's glint.
     if (frame.night.x != 0.0 || frame.dusk.w > 0.01) {
