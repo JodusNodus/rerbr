@@ -41,6 +41,24 @@ const LINK_GAP: f32 = 10.0;
 /// The shortest distance call, metres (`0x1021ef9c`).
 const MIN_RANGE: f32 = 30.0;
 
+/// The plugin's control notes, never said: no take is missing for them.
+const CONTROL: [u32; 14] = [
+    id::DISTANCE_CALL,
+    id::START,
+    id::SPLIT,
+    id::END_OF_TRACK,
+    id::CALLOUT_ADJUST,
+    id::EMPTY_CALL,
+    id::PLACEHOLDER,
+    id::SOUND_FILE,
+    id::SOUND_INDEX,
+    id::CALLOUT_TIME,
+    id::CALLOUT_DISTANCE,
+    id::STANDARD_CALL,
+    id::RANGES_FILE,
+    id::PACENOTES_FILE,
+];
+
 /// What a call says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Say {
@@ -73,7 +91,7 @@ impl Voice {
         let mut files: HashMap<String, u32> = HashMap::new();
         let (mut samples, mut names) = (Vec::new(), Vec::new());
         let mut skipped = Vec::new();
-        let mut say = |call: &Call| {
+        let mut say = |call: &Call, spoken: bool| {
             let takes: Vec<u32> = call
                 .sounds
                 .iter()
@@ -91,14 +109,16 @@ impl Voice {
                 })
                 .collect();
             if takes.is_empty() {
-                skipped.push(call.name.clone());
+                if spoken {
+                    skipped.push(call.name.clone());
+                }
                 return Say::Nothing;
             }
             Say::Takes(takes)
         };
-        let notes = calls.notes.iter().map(|(&id, call)| (id, say(call))).collect();
-        let named = calls.named.iter().map(|(name, call)| (name.clone(), say(call))).collect();
-        let ranges = calls.ranges.iter().map(|(&m, call)| (m, say(call))).collect();
+        let notes = calls.notes.iter().map(|(&id, call)| (id, say(call, !CONTROL.contains(&id)))).collect();
+        let named = calls.named.iter().map(|(name, call)| (name.clone(), say(call, true))).collect();
+        let ranges = calls.ranges.iter().map(|(&m, call)| (m, say(call, true))).collect();
         skipped.sort();
         if !skipped.is_empty() {
             eprintln!("co-driver: voice {voice} has no take for {}: skipped", skipped.join(", "));
@@ -618,12 +638,17 @@ mod tests {
             std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
             std::fs::write(dir.join(path), text).unwrap();
         };
-        write("config/pacenotes/Rbr.ini", "[PACENOTE::HAIRPINLEFT]\nid=0\nSounds=1\nSnd0=gone.ogg\n");
+        let control = "[PACENOTE::CALLOUT_TIME]\nid=4085\nSounds=0\n";
+        write(
+            "config/pacenotes/Rbr.ini",
+            &format!("[PACENOTE::HAIRPINLEFT]\nid=0\nSounds=1\nSnd0=gone.ogg\n{control}"),
+        );
         write("config/ranges/Rbr.ini", "[RANGE::50]\nSounds=1\nSnd0=gone50.ogg\n");
         write("sounds/v/readme.txt", "no takes");
         let (voice, calls) = Voice::load(&dir, "v", "Rbr.ini", "Rbr.ini").unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(voice.skipped, ["50", "HAIRPINLEFT"]);
+        assert_eq!(voice.skipped, ["50", "HAIRPINLEFT"], "a control note has no take to miss");
+        assert!(calls.notes.contains_key(&id::CALLOUT_TIME));
         let notes = vec![Note { kind: 0, flags: 0, distance: 100.0 }];
         assert!(CustomCoDriver::new(notes, calls, voice, 4.0).step(100.0, 20.0, || 0).is_empty(), "nothing plays");
     }
