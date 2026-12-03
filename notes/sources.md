@@ -54,8 +54,14 @@ Sources list offers no retail voice; `audio.dat` stays for the other sounds.
   `RBR_DATA_LAYERS`; a synthetic DVD image built in the test: import, cancel, re-run, CD refusal); the commands
   golden; `--command` of a migrated RSF home equal to main's but for the program paths and a `--enhance` change
   already on main; `scripts/discless-smoke.sh` PASS (sound skipped: no display); screenshots of the list
-  (`/tmp/night/sources/`). No real DVD image was imported (none on this machine; `imports_the_retail_disc` runs
-  with `RBR_DISC` + `RBR_DATA`).
+  (`/tmp/night/sources/`). A real image (2026-12-03, sha256 `ce494195…75238`, 1 526 583 296 bytes: the European
+  1.0 DVD layout, `data1.cab` + a 1.4 GB `data2.cab`, readmes in 7 languages, with a third party's `Crack/` folder
+  added, which is not read) imports in 13 min (debug build) to 2.6 GB, 1802 files; every one the reference install
+  has is byte-identical. It gives the 36 retail stages (all startable) and the school's maps, `audio.dat` and
+  `ghosts.rbz`; its 8 retail cars are not offered under NGP (NGP's `physics.rbz` has no NGP data for them, as with
+  any install), so an NGP car pack drives. A pack car on Autiovaara: autopilot boot and screenshot; school lessons
+  0, 1, 8, 15 boot and end by the school. Its sound is unverified (no display for the replay drive).
+  `imports_the_retail_disc` (`RBR_DISC` + `RBR_DATA`) passes on it.
 - Left: item 5 (a source row per Add result: the Add's outputs stay in the player's folder row); mtime rescan on
   start (the list is scanned on every load anyway); CD sets (plan 2); the 1.02 shaders (plan 4); greyed entries of
   a missing source (a missing folder is listed "not found" and gives nothing); RSF cars and plugins from a second RSF
