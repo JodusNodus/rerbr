@@ -205,7 +205,6 @@ impl Renderer {
                 effects.set_inside(!self.outside_view);
                 effects.set_cabin_mask(self.cabin_mask.zip(self.car_body));
                 effects.set_street(street);
-                effects.set_covered(self.taa.is_some());
                 // Without the shadows the lamps light the dust and the snow unshadowed, as before.
                 let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting);
                 effects.update(&self.queue, effects_view, self.time, size, (&lit, level), cascades, lamp, day);
@@ -550,8 +549,8 @@ impl Renderer {
         keep: [bool; 2],
     ) -> (FrameStats, Vec<(&GpuMesh, f32)>) {
         let depth_store = if keep[1] { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
-        // The temporal anti-aliasing's mask starts clear (`pipelines::alpha_writes`).
-        let colour_clear = match view == View::Main && self.taa.is_some() {
+        // The main frame's glass mask starts clear (`pipelines::alpha_writes`).
+        let colour_clear = match view == View::Main {
             true => wgpu::Color { a: 0.0, ..CLEAR_COLOR },
             false => CLEAR_COLOR,
         };
