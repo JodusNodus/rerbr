@@ -1591,7 +1591,8 @@ needles and displays from RBRHUD's gauges, drawn into the dial textures from the
 
 `renderer::Enhance`, `--enhance a,b` or `all`; each off (but for the always-on HDR and TAA) leaves the frame as the
 game draws it. The launcher's Quality section (`graphics_page::Graphics`, user decisions 2026-10-29) sets them by
-preset (Low, Medium, High, Ultra by default) or one by one: `anisotropy`, `contact`, `decals`, `marks` and `water` always on (free or next to it; `contact` and `marks` since 2026-11-19, user decision: no toggle, the old keys are not read), `wet` with `--reflections` as "Wet roads" (off; low: no screen-space rays;
+preset (Low, Medium, High, Ultra by default; Low is our lighting at `--detail low` since 2026-12-03, the lighting
+always on in the launcher, below "Low preset") or one by one: `anisotropy`, `contact`, `decals`, `marks` and `water` always on (free or next to it; `contact` and `marks` since 2026-11-19, user decision: no toggle, the old keys are not read), `wet` with `--reflections` as "Wet roads" (off; low: no screen-space rays;
 medium; high), `grass` as "Grass by the road", Off, Light (`grass-light`) or Dense (`grass`): Light on High, Dense on
 Ultra (user decision 2026-11-21; the 2026-10-30 decision against a middle setting, whose half-density field cost more at
 4K, predates drawing only the grown cards, and Light now measures cheaper, below), `windscreen` as "Windscreen" on High and
@@ -2381,6 +2382,18 @@ Sipirkakim chase in heavy rain. Low 11.3, 7.7, 6.5, 9.0, 6.4 ms; Medium with lig
 13.9, 11.9, 17.5, 10.7; High with dense grass 15.5, 15.2, 12.7, 17.8, 10.7 (not taken: up to 1.3 ms, the mirrors draw
 it too); Ultra 17.0, 16.6, 13.9, 19.6, 12.2. Light grass costs Medium 0.2-0.3 ms, the scenery's reflections it drops
 0.5-0.9 in rain.
+
+Low preset (2026-12-03, user decision: Low becomes a cheaper version of our look; the retail look stays only a
+viewer option, `--enhance` without `lighting`, for A/B until the user approves the new Low by eye). Low is our lighting at
+`Detail::Low` (`--detail low`): the sun maps at 1024 texels (search 8, soft 2: the same reach in metres), the cloud march
+16 steps and 3 toward the sun (32, 5), GTAO 1 slice of 4 steps (2 of 5) (`LOW_DETAIL` in `gtao.wgsl` and
+`cloud_volume.wgsl`); no grass, wet roads, windscreen or mirrors, as before. 1080p RX 9060 XT, GPU passes, best of 2
+(`/tmp/night/low-preset/README.md` on the dev machine), retail-look Low / new Low / Medium: 580 chase 3.85 / 6.24 /
+6.90, Luceram heavy rain cockpit 2.83 / 4.29 / 5.58, Gabiria night chase 4.91 / 6.05 / 7.39, 621 heavy fog chase 3.92 /
+6.36 / 7.13 ms (+23 to +62 % over the retail look). `Detail::Low` saves 0.26-0.87 ms against `high` (cascades and
+lamp shadow half, clouds -35 %). The rest has no knob: the sun mask's full depth prepass 0.3-0.8, the lit stage shader
++0.4-0.75, the post pass's froxel march +0.3. Render scale 75 % (not in the preset) leaves +0.3 to +1.9 ms. Medium,
+High and Ultra byte-identical before and after; the retail look by the viewer option byte-identical to the old Low.
 
 ### Performance log (2026-10-26)
 
