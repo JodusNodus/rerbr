@@ -143,8 +143,16 @@ impl Course {
     /// The stage keeps 50 m before the start and 40 m past the finish, resampled every 2.5 m; a circuit is its lap from
     /// the lap line, a closed ring (its last point repeats the first). `start` and `finish` are arc lengths on `line`.
     pub fn new(line: &Line, start: f64, finish: f64, circuit: bool) -> Course {
-        let (from, to) =
-            if circuit { (start, finish) } else { ((start - 50.).max(0.), (finish + 40.).min(line.length())) };
+        Self::with_margins(line, start, finish, circuit, [50., 40.])
+    }
+
+    /// [`Course::new`] keeping `margins` metres before the start and past the finish (a circuit has none).
+    pub fn with_margins(line: &Line, start: f64, finish: f64, circuit: bool, margins: [f64; 2]) -> Course {
+        let (from, to) = if circuit {
+            (start, finish)
+        } else {
+            ((start - margins[0]).max(0.), (finish + margins[1]).min(line.length()))
+        };
         let mut kept = line.stretch(from, to - from, true, 2.5);
         if circuit {
             let (first, width) = (kept.points[0], kept.width[0]);

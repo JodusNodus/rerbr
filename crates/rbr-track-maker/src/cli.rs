@@ -23,7 +23,8 @@ Usage:
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
-FROM and 40 m after TO. The terrain is Mapterhorn's (Wallonia: SPW MNT 2021-2022, CC BY 4.0), read by byte range from
+FROM and 40 m after TO, or --margin M metres at both ends (as far as the route goes; `trees` and `poles` take it too, to
+cover them). The terrain is Mapterhorn's (Wallonia: SPW MNT 2021-2022, CC BY 4.0), read by byte range from
 --terrain (default the archive that covers eastern Belgium) at zoom Z (default 17) and kept in DIR/dem. The frame is
 Belgian Lambert 2008 (EPSG:3812). The route's repeated points and reversals are dropped and its plan smoothed over
 --smooth M (a Gaussian's sigma, default 2 m), every metre. The line is then moved onto the road the terrain shows (the
@@ -161,6 +162,7 @@ struct BuildArgs {
     smooth: Option<f64>,
     zoom: Option<u8>,
     vista: Option<f64>,
+    margin: Option<f64>,
     terrain: Option<String>,
     ortho: Option<bool>,
     title: Option<String>,
@@ -291,6 +293,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--smooth" => a.smooth = Some(number(&value)?),
             "--zoom" => a.zoom = Some(value.parse().map_err(|_| format!("--zoom: not a zoom: {value}"))?),
             "--vista" => a.vista = Some(number(&value)?),
+            "--margin" => a.margin = Some(number(&value)?),
             "--terrain" => a.terrain = Some(value),
             "--ortho" => {
                 a.ortho = Some(match value.as_str() {
@@ -483,6 +486,13 @@ fn read_route(
     Ok((wgs, full))
 }
 
+/// The stretch FROM..TO km of the route with `--margin` metres more at both ends (as far as the route goes), for the
+/// commands that bake a stage's inputs.
+fn cut_with_margin(full: &Line, from_km: f64, to_km: f64, margin: Option<f64>) -> Line {
+    let m = margin.unwrap_or(0.);
+    cut(full, (from_km * 1000. - m).max(0.), (to_km * 1000. + m).min(full.length()))
+}
+
 /// The route file's polyline as the build uses it (cleaned, smoothed over 2 m, every metre), in map metres.
 pub(crate) fn route_polyline(route: &Path) -> Result<Vec<[f64; 2]>, String> {
     let (_, full) = read_route(route, 0., 0.001, 4.5, 2.)?;
@@ -523,8 +533,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (width, zoom) = (a.width.unwrap_or(4.5), a.zoom.unwrap_or(17));
     let (wgs, full) = read_route(&route, from_km, to_km, width, a.smooth.unwrap_or(2.))?;
     let (from, to) = (from_km * 1000., to_km * 1000.);
-    // The stage keeps 50 m before the start and 40 m after the finish (`Course`); a little more so it is not cut short.
-    let (lo, hi) = ((from - 60.).max(0.), (to + 50.).min(full.length()));
+    // The stage keeps its margins before the start and after the finish (`Course`); 10 m more so it is not cut short.
+    let margins = a.margin.map_or([50., 40.], |m| [m, m]);
+    let (lo, hi) = ((from - margins[0] - 10.).max(0.), (to + margins[1] + 10.).min(full.length()));
     let line = cut(&full, lo, hi);
     if let Some(dir) = a.lidar.clone() {
         prefetch_lidar(&dir, &line);
@@ -1136,7 +1147,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     // The hand lists' ranges on this cut (`input.start`): the build reads them as arcs from its start.
     let list_origin = start;
-    let s_offset = s_lo.map(|s| s + (start - 50.).max(0.));
+    let s_offset = s_lo.map(|s| s + (start - margins[0]).max(0.));
     let mut gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
     let props_input = match a.props.as_deref() {
         None | Some("off") => None,
@@ -1293,6 +1304,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         near_per_pixel: a.near_res.unwrap_or(0.5),
         detail_half_width: if verge_cut { ditch::DETAIL } else { 0. },
         dump_objects: a.objects.is_some(),
+        margins,
         ..Options::new(out, name)
     };
     let report = build::build(&input, &options)?;
@@ -1477,7 +1489,7 @@ fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
     let (half, road_half) = (a.half_width.unwrap_or(150.), a.road_half_width.unwrap_or(4.5));
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
-    let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
+    let line: Vec<[f64; 2]> = cut_with_margin(&full, from_km, to_km, a.margin).points.iter().map(|p| [p[0], p[1]]).collect();
     let tiles = laz_tiles(&dir)?;
     let trees = trees::place(&tiles, &line, half, road_half, a.shrub_reach.unwrap_or(40.), None, &|m| say!("{m}"))?;
     say!("{}", summary(&trees, &line, half));
@@ -1503,7 +1515,7 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
     let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
-    let line: Vec<[f64; 2]> = cut(&full, from_km * 1000., to_km * 1000.).points.iter().map(|p| [p[0], p[1]]).collect();
+    let line: Vec<[f64; 2]> = cut_with_margin(&full, from_km, to_km, a.margin).points.iter().map(|p| [p[0], p[1]]).collect();
     // --picc DIR: the survey's poles stand where the columns found none (`poles::detect`).
     let mut anchors: Vec<[f64; 2]> = match &a.picc {
         Some(dir) => crate::picc::read(dir)?.poles,

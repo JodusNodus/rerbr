@@ -66,11 +66,12 @@ fi
 if [[ ! -x $BIN ]]; then run cargo build --release -p rbr-track-maker; fi
 if [[ ! -d $DIR/sources/picc ]]; then run python3 -I "$ROOT/scripts/picc-fetch.py" "$DIR/sources/route.geojson" "$DIR/sources/picc"; fi
 run python3 -I "$ROOT/scripts/lidar-fetch.py" link "$STORE" "$DIR"
+MARGIN=$([[ -f $DIR/stage.json ]] && python3 -I "$ROOT/scripts/track-maker/stage.py" "$DIR" get margin || echo 200)
 if [[ $DRY == 1 ]] || compgen -G "$DIR/sources/lidar/*.laz" >/dev/null; then
     [[ -f $DIR/bake/trees.json ]] || run "$BIN" trees --route "$DIR/sources/route.geojson" --from "$FROM" --to "$TO" \
-        --lidar "$DIR/sources/lidar" --out "$DIR/bake/trees.json"
+        --margin "$MARGIN" --lidar "$DIR/sources/lidar" --out "$DIR/bake/trees.json"
     [[ -f $DIR/bake/poles.json ]] || run "$BIN" poles --route "$DIR/sources/route.geojson" --from "$FROM" --to "$TO" \
-        --lidar "$DIR/sources/lidar" --picc "$DIR/sources/picc" --out "$DIR/bake/poles.json"
+        --margin "$MARGIN" --lidar "$DIR/sources/lidar" --picc "$DIR/sources/picc" --out "$DIR/bake/poles.json"
 else
     echo "(no .laz in $DIR/sources/lidar yet: trees and poles wait for it)"
 fi
@@ -80,8 +81,9 @@ cat <<TXT
 By hand, still:
   - LiDAR: tiles missing from the store: python3 -I scripts/lidar-fetch.py fetch $STORE 1000 $DIR/sources/route.geojson
     (streams SPW's province zip, up to hours), then run this again for bake/trees.json and bake/poles.json.
-  - Start and finish on the route's own ends: scripts/track-maker/route-extend.py $DIR/sources/route.geojson
-    $DIR/bake/route-extended.geojson, then "route", "from" 0.06 and "to" (the extended length - 0.06 km) in stage.json.
+  - Start and finish on the route's own ends, with the stage's 200 m of road before and after them ("margin"):
+    scripts/track-maker/route-extend.py $DIR/sources/route.geojson $DIR/bake/route-extended.geojson --before 210 --after 210,
+    then "route", "from" 0.21 and "to" (the extended length - 0.21 km) in stage.json, and bake/trees.json and poles.json again.
   - bake/trees.json is the raw \`trees\` output; Chevron's build uses the understorey/hedge variants of it (notes/track-maker.md).
   - Reference: the onboard video and its alignment (scripts/video-align.py) into $DIR/reference, and "reference" in stage.json
     (video, alignment) for segment.sh.

@@ -7,6 +7,8 @@
     "RBR_WOODS_DETAIL (default ~/rerbr-tracks/assets/polyhaven-ground-look), RBR_SURF_GROUND (default ~/rerbr-tracks/assets/surf-ground),",
     "RBR_SURF_WOODS (default ~/rerbr-tracks/assets/surf-woods), RBR_GROUND_CLASS (default ~/rerbr-tracks/assets/ground-class).",
     "packs (optional) sets the stage's own folders by key (polyhaven, woods_detail, surf_ground, surf_woods, ground_class; `~` expanded); the environment still wins.",
+    "margin (optional, metres) is the road kept before `from` and after `to` (`build --margin`, the full stage only; without it 50 and 40 m):",
+    "200 hides the road's ends from the start and past the finish; the route must run that far past both (route-extend.py).",
     "Everything under options is `--key-with-dashes value` of `build`.",
     "options.road_source defaults to lidar; set it to picc when sources.picc contains the surveyed VOB road edges.",
     "options.air is an object of [ReRbrAir] keys (saturation, exposure, sun_tint as \"R, G, B\", grade as a 32 x 256 RGBA PNG path),",
@@ -17,6 +19,7 @@
   "route": "sources/route.geojson",
   "from": 0.0,
   "to": 5.0,
+  "margin": 200,
   "cache": "cache",
   "bake": {
     "trees": "bake/trees.json",

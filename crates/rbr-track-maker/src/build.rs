@@ -216,7 +216,7 @@ pub struct Input<'a> {
     /// The paved strip where the drawn road and the road surface of the collision lie, per point of `line`: its width
     /// and the offset of its middle from the line (left of travel positive); `None` for `line`'s width, centred.
     pub paved: Option<Paved>,
-    /// Arc lengths on `line` of the start and finish (the stage keeps 50 m before and 40 m after, [`Course`]).
+    /// Arc lengths on `line` of the start and finish (the stage keeps `Options::margins` before and after, [`Course`]).
     pub start: f64,
     pub finish: f64,
     /// Terrain height at (x, y), `None` outside the data.
@@ -350,6 +350,8 @@ pub struct Options {
     pub name: String,
     pub replace: bool,
     pub control: Control,
+    /// Road kept before the start and past the finish, metres (default 50 and 40).
+    pub margins: [f64; 2],
     /// Half width of the modelled ground either side of the line, metres.
     pub ground_half_width: f64,
     /// Half width of the 1 m ground that is also collision, metres.
@@ -378,6 +380,7 @@ impl Options {
             name,
             replace: false,
             control: Control::new(|_| {}, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))),
+            margins: [50., 40.],
             ground_half_width: 150.,
             collision_half_width: 60.,
             fine_half_width: 15.,
@@ -1518,7 +1521,7 @@ fn write_class_patch(
 
 fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
     let control = &options.control;
-    let Course { mut line, start, finish, from, origin } = Course::new(&input.line, input.start, input.finish, false);
+    let Course { mut line, start, finish, from, origin } = Course::with_margins(&input.line, input.start, input.finish, false, options.margins);
     for (i, p) in line.points.iter_mut().enumerate() {
         p[2] = (input.ground)(p[0], p[1])
             .ok_or_else(|| format!("no terrain under the line at {:.0} m", line.at[i] + from))?;
@@ -1528,9 +1531,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let (paved_width, paved_shift) = match &input.paved {
         Some(p) => {
             let resample = |v: &[f64]| {
-                Course::new(&Line::new(input.line.points.clone(), v.to_vec()), input.start, input.finish, false)
-                    .line
-                    .width
+                let values = Line::new(input.line.points.clone(), v.to_vec());
+                Course::with_margins(&values, input.start, input.finish, false, options.margins).line.width
             };
             (resample(&p.width), resample(&p.shift))
         }
@@ -1565,9 +1567,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let pavement = input.pavement.filter(|p| p.edge || p.rough.is_some()).map(|spec| {
         let drop = spec.drop.as_ref().map(|d| {
             let resample = |v: &[f64]| {
-                Course::new(&Line::new(input.line.points.clone(), v.to_vec()), input.start, input.finish, false)
-                    .line
-                    .width
+                let values = Line::new(input.line.points.clone(), v.to_vec());
+                Course::with_margins(&values, input.start, input.finish, false, options.margins).line.width
             };
             [resample(&d[0]), resample(&d[1])]
         });

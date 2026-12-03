@@ -2,7 +2,7 @@
 """Reads a track-maker stage folder's stage.json (see stage.example.json): the one source of the build's flag list.
 
   stage.py STAGE_DIR flags [--piece FROM TO] [--no-edits] [--full-stage DIR]   NUL-separated `build` flags
-  stage.py STAGE_DIR get KEY      name, title, route, from, to, cache, lidar, picc, video, alignment: one line, paths absolute
+  stage.py STAGE_DIR get KEY      name, title, route, from, to, margin, cache, lidar, picc, video, alignment: one line, paths absolute
 
 Paths in stage.json are relative to STAGE_DIR; an optional input whose file is missing is left out (a note on stderr).
 Asset folders come from the environment: RBR_POLYHAVEN (default ~/rerbr-tracks/assets/polyhaven; tree models, ground
@@ -43,6 +43,8 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
     out += ["--from", str(lo), "--to", str(hi)]
     if s.get("title") and not piece:
         out += ["--title", s["title"]]
+    if "margin" in s and not piece:
+        out += ["--margin", str(s["margin"])]
     if full_stage:
         out += ["--full-stage", full_stage]
 
@@ -110,6 +112,8 @@ def get(d, s, key):
         return path(d, src[key])
     if key in ("video", "alignment"):
         return path(d, ref[key])
+    if key == "margin":
+        return str(s.get("margin", 0))
     return str(s[key])
 
 
