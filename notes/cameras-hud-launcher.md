@@ -67,9 +67,9 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   box-height arrows (straight run, circular bend of 10/28/48/70/95/180 degrees for 6 to H, a small number badge at the
   foot); a smooth-S twisty, narrows with a direction arrow, a hump crest (bump and jump share it), three ford waves, a
   caution triangle, double-chevron flat, an arch bridge and a dashed straight. Same box/tint/alpha and left mirroring
-  as the sprites, a dark outline under each stroke (alpha-scaled like the colour). Each kind has the sprite's own base colour (`base_colour`, measured from the menu bank: green easy 1-2, flat, straight; yellow 3-4, twisty, narrows, crest; red 5-6; orange caution; blue water; bridge white as the sprite is near black) times `symbol.colour`, as the sprite's texels are. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are read only
-  by `viewer --retail-pace-icons` (development A/B). Contact sheet: `cargo run -p rbr-render --example pace_sheet`
-  (`--sprites`, `--scale N`, `--out FILE`); retail/pass 2/pass 3 in `/tmp/pace-icons/sheet-compare3.png`.
+  as the sprites, a dark outline under each stroke (alpha-scaled like the colour). Each kind has the sprite's own base colour (`base_colour`, measured from the menu bank: green easy 1-2, flat, straight; yellow 3-4, twisty, narrows, crest; red 5-6; orange caution; blue water; bridge white as the sprite is near black) times `symbol.colour`, as the sprite's texels are. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are not read
+  (`viewer --retail-pace-icons`, the A/B, removed 2026-12-03, user decision). Contact sheet: `cargo run -p rbr-render
+  --example pace_sheet` (`--scale N`, `--out FILE`).
 - Pace card (ours, 2026-12-02; `hud::stock::card`, state in `HudModel` `Card`): the default pace display, replacing the
   old centre note. One card under the progress bar (the `pace` part, movable and scaled with the HUD): only the
   call's symbol with its marks and the metres left (snapped as the game's countdown): no bar, no words (simplified
@@ -586,7 +586,7 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
 
 - Quality keys (`graphics_page::Graphics`): `lighting`, `particles`, `grass`, `windscreen`,
   `motion_blur` (`--enhance blur`, user decision 2026-11-11: an option, off by default), `wet_roads`, `detail` (`high`, or `ultra` for the Graphics page's "Sharper shadows" switch), `mirrors` (`on`/`off`), `reflection_updates` (`1`, `2`, `3`: "Reflection updates", every frame, 2nd, 3rd; `viewer --reflection-rate`) and `reflection_resolution` (`50`, `75`, `100`: "Reflection resolution"; `--reflection-res`); unset takes the Ultra preset. Presets: Low mirrors off, every 3rd, 50 %; Medium every 3rd, 50 %; High every 2nd, 75 %; Ultra every frame, 100 % (user decision 2026-11-25; `Quality::graphics`). A file from before: `mirrors = 1|2|3` reads as on at that rate when there is no `reflection_updates`, `off` as off (`settings` tests). The preset box is not stored: it shows the preset the
-  keys match, else Custom; presets leave `motion_blur` and the render scale alone (`Quality::over`). `contact` and `marks` are always on (`ALWAYS_ON`, user decision 2026-11-19); their saved keys are not read. `cabin` (the cockpit light) follows `lighting` (one switch, "Sky, sun, shadows and cockpit light", user decision 2026-11-19; the saved key is not read). A saved `surfaces` (the removed scanned surfaces) is not read. `grass` is `off`, `light`
+  keys match, else Custom; presets leave `motion_blur` and the render scale alone (`Quality::over`). The soft car shadow and our tyre marks are always drawn (user decision 2026-11-19; the `contact` and `marks` names left `ALWAYS_ON` and the viewer 2026-12-03, `--enhance` still accepting and ignoring them); their saved keys are not read. `cabin` (the cockpit light) follows `lighting` (one switch, "Sky, sun, shadows and cockpit light", user decision 2026-11-19; the saved key is not read). A saved `surfaces` (the removed scanned surfaces) is not read. `grass` is `off`, `light`
   or `dense` (`graphics_page::Grass`; the earlier `on`/`off` switch's `on` is not read, so it takes the default) and draws
   only with `lighting` (`viewer`: the grass level and lighting): "Grass by the road" is greyed out while lighting is off,
   its saved value kept.

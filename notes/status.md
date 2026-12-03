@@ -81,7 +81,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | HUD, messages, dash lamps, pace-note symbols, units | done | result page from a real finish |
 | RBRHUD working dials | done | oil, tyre health fixed; `Damage` unverified |
 | Particles | partial | rates against a capture |
-| Skid marks | done | - |
+| Tyre marks (ours; the 1.02 skid marks removed 2026-12-03) | done | - |
 | Car lights | partial | recordings without live data infer brake only (the gear and lamp words are heap; a replay's sidecar covers reverse and damage) |
 | Deformation, cracks, detached parts, dirt | partial | door-detach crash drive (the renderer hangs/detaches doors by DOR1/DET1; no natural detach found yet) |
 | Interactive scenery, fences | done | - |
