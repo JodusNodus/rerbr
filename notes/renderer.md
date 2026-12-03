@@ -2383,14 +2383,16 @@ Low preset (2026-12-03, user decision: Low becomes a cheaper version of our look
 viewer option, `--enhance` without `lighting`, for A/B until the user approves the new Low by eye). Low is our lighting at
 `Detail::Low` (`--detail low`): the sun maps at 1024 texels (search 8, soft 2: the same reach in metres), the cloud march
 16 steps and 3 toward the sun (32, 5), GTAO 1 slice of 4 steps (2 of 5) (`LOW_DETAIL` in `gtao.wgsl` and
-`cloud_volume.wgsl`); no grass, wet roads, windscreen or mirrors, as before. 1080p RX 9060 XT, GPU passes, best of 2
+`cloud_volume.wgsl`); no grass, wet roads, windscreen or mirrors, as before; no live reflections (user, 2026-12-03:
+"Reflection updates" Off, `mirrors::Rate::OFF`, `--reflection-rate off`: the surroundings cube never drawn, so the car's
+paint and glass reflect the probes baked at load, and the mirrors off; 0.15-0.25 ms outside the car, none in it). 1080p RX 9060 XT, GPU passes, best of 2
 (`/tmp/night/low-preset/README.md` on the dev machine), retail-look Low / new Low / Medium: 580 chase 3.85 / 6.24 /
 6.90, Luceram heavy rain cockpit 2.83 / 4.29 / 5.58, Gabiria night chase 4.91 / 6.05 / 7.39, 621 heavy fog chase 3.92 /
 6.36 / 7.13 ms (+23 to +62 % over the retail look). `Detail::Low` saves 0.26-0.87 ms against `high` (cascades and
 lamp shadow half, clouds -35 %). The rest has no knob: the sun mask's full depth prepass 0.3-0.8, the lit stage shader
 +0.4-0.75, the post pass's froxel march +0.3. Render scale 75 % (not in the preset) leaves +0.3 to +1.9 ms. Medium,
 High and Ultra byte-identical before and after; the retail look by the viewer option byte-identical to the old Low.
-Tried and dropped (user, 2026-12-03: Low keeps its shadows and reflections; the trial options removed): Low without
+Trial variants (2026-12-03; the user took the first into Low as Reflection updates Off, dropped the second): Low without
 the surroundings cube (paint and glass reflecting the baked probes) and without the sun's maps (no cascades, far or
 world layer, so no sun mask, its prepass or GTAO; the mirrors' no-mask path). GPU ms, same 4 scenes, Low / no surroundings / no sun maps / both: 580 6.24 / 6.07 /
 6.12 / 5.87, Luceram cockpit 4.30 / 4.30 / 3.89 / 3.88, Gabiria night 6.08 / 5.85 / 7.05 / 6.85, 621 fog 6.36 / 6.19 /
