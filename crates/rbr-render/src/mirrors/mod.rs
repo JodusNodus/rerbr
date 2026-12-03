@@ -18,7 +18,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::HashMap;
 
 /// How often the dynamic reflections are updated (`viewer --reflection-rate`, the launcher's "Reflection updates"):
-/// the mirrors', the windscreen's and the surroundings cube's.
+/// the mirrors', the windscreen's and the surroundings cube's; or [`Rate::OFF`], none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rate(u32);
 
@@ -30,22 +30,33 @@ impl Default for Rate {
 }
 
 impl Rate {
-    /// The rates offered, in the launcher's order: every frame, every 2nd, every 3rd.
-    pub const ALL: [Rate; 3] = [Rate(1), Rate(2), Rate(3)];
+    /// The rates offered, in the launcher's order: every frame, every 2nd, every 3rd, off.
+    pub const ALL: [Rate; 4] = [Rate(1), Rate(2), Rate(3), Rate::OFF];
+    /// No live reflections (the Low preset's): the surroundings cube is never drawn, so the car's paint and glass
+    /// reflect the probes baked at load, and the mirrors are off (they show the sky).
+    pub const OFF: Rate = Rate(0);
 
-    /// `1`, `2` or `3`.
+    /// `1`, `2`, `3` or `off`.
     pub fn parse(text: &str) -> Option<Rate> {
         Rate::ALL.into_iter().find(|rate| rate.name() == text)
     }
 
     /// Its [`Rate::parse`] name.
     pub fn name(self) -> String {
-        self.0.to_string()
+        match self {
+            Rate::OFF => "off".to_owned(),
+            Rate(n) => n.to_string(),
+        }
     }
 
-    /// The frames between one update and the next (1 to 3).
+    /// The frames between one update and the next (1 to 3; 0 when [`Rate::OFF`]).
     pub fn every(self) -> u32 {
         self.0
+    }
+
+    /// Whether it is [`Rate::OFF`].
+    pub fn off(self) -> bool {
+        self == Rate::OFF
     }
 
     /// Whether item `index` is drawn on frame `frame`: the items take turns.

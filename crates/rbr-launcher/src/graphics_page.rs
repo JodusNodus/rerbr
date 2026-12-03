@@ -139,8 +139,8 @@ impl Choice for Detail {
 /// The Quality section's presets (their cost: `notes/renderer.md` "Cost on an M3 Pro").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
-    /// Our lighting at low detail ([`Detail::Low`]), without grass, the wet roads, the windscreen's glass or the
-    /// mirrors; the reflections every third frame at half size.
+    /// Our lighting at low detail ([`Detail::Low`]), without grass, the wet roads, the windscreen's glass, the
+    /// mirrors or the live reflections ([`Rate::OFF`]: the car reflects the probes baked at load).
     Low,
     /// Our lighting, light grass and every addition but the windscreen's glass; the wet roads without the scenery's
     /// reflections, the reflections updated every third frame at half size.
@@ -173,7 +173,7 @@ impl Quality {
                 windscreen: false,
                 wet_roads: WetRoads::Off,
                 mirrors: false,
-                reflection_rate: Rate::ALL[2],
+                reflection_rate: Rate::OFF,
                 reflection_scale: ReflectionScale::Half,
                 ..high
             },
@@ -244,6 +244,7 @@ fn scale_label((percent, anti_aliasing): (u32, AntiAliasing)) -> String {
 /// A reflection rate's label.
 fn rate_label(rate: Rate) -> &'static str {
     match rate.every() {
+        0 => "Off",
         1 => "Every frame",
         2 => "Every 2nd frame",
         _ => "Every 3rd frame",
@@ -643,7 +644,7 @@ impl Form {
         kit::group_label(ui, "Quality", None);
         let g = &mut self.graphics;
         kit::panel(ui, |rows| {
-            let tip = "Sets the choices below. Low: the sky, sun and shadows at low detail, nothing else. Medium: all but Windscreen, with light grass, \
+            let tip = "Sets the choices below. Low: the sky, sun and shadows at low detail, no live reflections, nothing else. Medium: all but Windscreen, with light grass, \
                        wet roads at low, the reflections every third frame at 50 %. High: all but Sharper shadows, \
                        with light grass, the reflections every 2nd frame at 75 %. Ultra: all, with dense grass, \
                        the reflections every frame at 100 %. The render scale and motion blur \
@@ -696,7 +697,8 @@ impl Form {
             rows.switch_row("Mirrors", None, &mut g.mirrors).on_hover_text(tip);
 
             let tip = "How often the reflections update: the mirrors (each in turn) and the surroundings the car's \
-                       paint and glass reflect. Every frame is the smoothest and costs the most";
+                       paint and glass reflect. Every frame is the smoothest and costs the most. Off: no live reflections, \
+                       the car reflects the stage as it was captured at load and the mirrors are off";
             rows.row("Reflection updates", |ui| {
                 combo(ui, "reflection updates", None, &mut g.reflection_rate, &Rate::ALL, rate_label)
                     .on_hover_text(tip);

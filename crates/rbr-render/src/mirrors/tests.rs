@@ -66,6 +66,7 @@ fn rates_parse_name_and_take_turns() {
         assert_eq!(Rate::parse(&rate.name()), Some(rate));
     }
     assert_eq!(Rate::parse("4"), None);
+    assert!(Rate::parse("off").is_some_and(Rate::off));
     assert_eq!(Rate::default().every(), 3);
     let every = |n: u32| Rate::parse(&n.to_string()).unwrap();
     assert!((0..6).all(|frame| every(1).due(1, frame)));
