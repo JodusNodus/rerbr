@@ -3892,7 +3892,10 @@ fn neighbours_in(
     }
     move |t| {
         let (x, y) = (cell(t.e), cell(t.n));
-        (x - span..=x + span).flat_map(|i| (y - span..=y + span).map(move |j| (i, j))).filter_map(|c| count.get(&c)).sum()
+        (x - span..=x + span)
+            .flat_map(|i| (y - span..=y + span).map(move |j| (i, j)))
+            .filter_map(|c| count.get(&c))
+            .sum()
     }
 }
 
@@ -4670,7 +4673,8 @@ mod tests {
         for (height, fill, density) in [(24., false, 11), (24., false, 1), (24., true, 18), (13., false, 3)] {
             let mut t = tree(e, 200., height, 6., Kind::Conifer);
             t.fill = fill;
-            let placed = set.place(&t, &models, (density, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+            let placed =
+                set.place(&t, &models, (density, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
             assert_eq!(placed.model, "ts:broad:scene", "{height} m fill={fill} density={density}");
         }
         // A placement whose larch roll hits takes the larch.
@@ -4709,7 +4713,8 @@ mod tests {
             for (k, fill) in [false, true].into_iter().enumerate() {
                 let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 1.5, Kind::Conifer);
                 t.fill = fill;
-                let placed = set.place(&t, &models, (18, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+                let placed =
+                    set.place(&t, &models, (18, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
                 // The synthetic set's broadleaves are `bfull`, `bbare` and `bhalf`.
                 broad[k] += usize::from(placed.model.starts_with("ts:b") && placed.model != "ts:broad:scene");
             }
@@ -4720,7 +4725,8 @@ mod tests {
         // A tall conifer among woods neighbours keeps its needles: the stand's dark wall.
         for i in 0..100 {
             let t = tree(1000. + f64::from(i) * 3.7, 5000., 24., 1.5, Kind::Conifer);
-            let placed = set.place(&t, &models, (18, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+            let placed =
+                set.place(&t, &models, (18, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
             assert!(!placed.model.starts_with("ts:b") || placed.model == "ts:broad:scene", "{}", placed.model);
         }
         // In a spruce plantation the fill keeps its needles too.
@@ -4789,7 +4795,8 @@ mod tests {
         for i in 0..200 {
             let t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 3., Kind::Broadleaf);
             for (k, closed) in [false, true].into_iter().enumerate() {
-                if let Some(p) = set.place(&t, &models, (1, false, closed), false, Reach::Far, &near, &blocks, &ground) {
+                if let Some(p) = set.place(&t, &models, (1, false, closed), false, Reach::Far, &near, &blocks, &ground)
+                {
                     picks[k][usize::from(p.model == "ts:bhalf:scene")] += 1;
                 }
             }

@@ -524,6 +524,16 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `BARK_HUE` 1.08/0.95/0.75 (lilac at 1.05/0.95/0.85, tan at 1.1/0.95/0.7); `graded_leaves` gives non-leafy texels grey-brown
   (bark went ochre); bare grades G ≥ R (R>G>B bark turned pink under the sky light). Very dark atlases do not render dark: grades
   of 0.035-0.09 came out pale sage, beige or mauve-grey.
+- Woods canopy (3 Dec): the video's big woods are gold and olive crowns with dark twigs; ours were flat pale cream. A tree-set
+  entry's `"wood": true|false` draws it only in a closed wood (`CLOSED_WOOD` 280 trees in the 5 x 5 cells of 30 m, ~125 a
+  hectare) or only outside one; the copies are the same models, so every pick (and collision) stays (proof PASS 10.45-10.95
+  and 1.2-1.6 km). Stand density (fill or 6 neighbours) made wood strips (s 1250-1341: 120-260) and a farm's group (30-40)
+  gold; P22 measures 315-670. Twig haze `NEAR_TWIG_TONE` 28/25/22, `REDUCED_TWIG_TONE` 40/36/32 (52/47/42 rendered a pale
+  grey-lilac mesh at 10734). Chevron t19d: woods copies sat x2.5 (cap 0.85), blue x0.75, bark x0.6, but the green ones
+  (gravel pack, maple yg/olive, ash fg, red oak and field beech halves) x1.5: at x2.5 near big leaves went lime (7637, 11650).
+  video-match canopy sat P22 0.21-0.26 -> 0.30-0.35 (video 0.34-0.55), P24 0.23-0.29 -> 0.33-0.41 (video 0.22-0.35).
+  Cost: Textures.zip +27-39 MB a piece, Objects.zip +0.3-6.5 MB, about +1.5 ms a frame in the woods (noisy). No effect:
+  `crownmesh::GAIN` 0.4/0.72/1.1/1.6 (from 0.55/0.8/1.1/1.5), means and luma spread unchanged at P22 and P24.
 - Cards (`trees::CardStyle`, `treeset::CARD_STYLE`; the shared default stays VIEW 256 square for Assetto): 512 texel views (2x
   supersampled), conifers `tall` 768 (a square view squeezed spruce whorls 2.7x into vertical streaks); `trees::relief` depth
   shading (mean kept); `crown` passes after the cache: `finer`, `shade`, `bleed` (empty texels take leaf colour to 6 texels so
