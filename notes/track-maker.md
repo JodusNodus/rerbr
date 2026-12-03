@@ -458,14 +458,16 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   1.5-3.5 m from the edge.
 - Cover byte = fine-sward share (value/254, 255 default, 0 none; `fine_share`: lawn 0.92, else rank tall tufts by the road, 0.3
   to `RANK` 3 m rising to 0.8 at 8 m (short grazed field), the slow noise moving it by `TUSSOCKS` ±0.25 (tussock patches); before
-  3 Dec the verge was fine and the field tufted, the video's other way round); renderer side `grass_made.wgsl`, `grass/made.rs`, old stages unchanged. `[ReRbrGrass] tint=PNG` (grass pixels' mean colour,
+  3 Dec the verge was fine and the field tufted, the video's other way round); `MARGIN` 1.5 m either side of fences, hedges and
+  walls (not guard rails) is rank too (`Cover::rank_along`); the noise is 0.6 of an 11 m one and 0.4 of a 4 m one, `TUSSOCKS` 0.8; renderer side `grass_made.wgsl`, `grass/made.rs`, old stages unchanged. `[ReRbrGrass] tint=PNG` (grass pixels' mean colour,
   smoothed ±4 m) with `TINT_MIX` 0.2, only without ground materials. With materials the blades take the meadow material's colours
   (`detail::material_samples`, `meadow::atlas_with`, `MATERIAL_RAMP`), `DRY_SHARE` 0.15 (0.3 drew pale blotches).
 - Fuller sward (3 Dec, P10 4711-4868 /tmp/grass/g012.jpg, village /tmp/grass/gv.jpg, banks gb.jpg): the renderer's clump count
   is set by its cell, so the pieces stand `FULLER` 1.4 (tall row) and 1.2 (fine) of their old height and width: at 0.2 m the lime
   material showed between them. Seed heads are November's, thin and grey-brown (`seed_head`; the pale tan panicles read as
-  orange flowers at 10-30 m); dock 0.1, fallen leaves 0.15, clover 0.25 of a piece's pick; `DRY_SHARE` 0.45 in the tall tufts
-  (dead stalks in the rank verge), 0.12 in the sward. Grass luma 0 to -5 % at those spots, no collision change.
+  orange flowers at 10-30 m); dock 0.1, fallen leaves 0.15, clover 0.25 of a piece's pick; the dry tall cells (straw, brown,
+  pale) 0.3 like the green ones; `DRY_SHARE` 0.65 in the tall tufts (dead stalks in the rank verge and tussocks), 0.12 in the
+  sward (/tmp/grass/g34.jpg, g4zoom.jpg). Grass luma 0 to -5 % at those spots, no collision change.
 - Renderer limits: atlas grass is capped at 48 clumps/m² (`Fx::density`), so clump size is set by the cell; its support rule
   leaves about 1.5 m bare at the paved edge.
 - Dead ends: brighter strip palettes (hard boards); a nearer strip row (cleared); smaller `size=` or clumps 0.55-1.2 (sparse under

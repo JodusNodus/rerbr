@@ -55,6 +55,8 @@ pub struct Cover {
     colour: Vec<[u32; 3]>,
     /// Whether `png` writes each grass texel's class ([`fine_share`]) in place of 255 (the renderer's default).
     classed: bool,
+    /// Texels beside a fence, hedge or wall ([`Cover::rank_along`]): rank grass, as the verge.
+    rank: Vec<bool>,
 }
 
 impl Cover {
@@ -82,6 +84,7 @@ impl Cover {
             lawn: vec![0; size[0] * size[1]],
             colour: vec![[0; 3]; size[0] * size[1]],
             classed: true,
+            rank: vec![false; size[0] * size[1]],
         }
     }
 
@@ -102,6 +105,33 @@ impl Cover {
                     self.blocked[ty as usize * self.size[0] + tx as usize] = true;
                 }
                 t += TEXEL * 0.5;
+            }
+        }
+    }
+
+    /// Marks the ground within [`MARGIN`] metres of each line (fences, hedges, walls) as rank: the mower and the stock
+    /// miss it, so the grass there is tall and partly dead, as on the verge.
+    pub fn rank_along<'a>(&mut self, lines: impl IntoIterator<Item = &'a [[f64; 2]]>) {
+        let step = TEXEL * 0.5;
+        for line in lines {
+            for seg in line.windows(2) {
+                let (dx, dy) = (seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]);
+                let length = dx.hypot(dy);
+                if length < 1e-6 {
+                    continue;
+                }
+                let (nx, ny) = (-dy / length, dx / length);
+                for k in 0..=(length / step).ceil() as usize {
+                    let t = (k as f64 * step).min(length) / length;
+                    for j in 0..=(2. * MARGIN / step).round() as usize {
+                        let off = j as f64 * step - MARGIN;
+                        let (e, n) = (seg[0][0] + dx * t + nx * off, seg[0][1] + dy * t + ny * off);
+                        let (tx, ty) = ((e - self.corner[0]) / TEXEL, (n - self.corner[1]) / TEXEL);
+                        if tx >= 0. && ty >= 0. && (tx as usize) < self.size[0] && (ty as usize) < self.size[1] {
+                            self.rank[ty as usize * self.size[0] + tx as usize] = true;
+                        }
+                    }
+                }
             }
         }
     }
@@ -322,7 +352,11 @@ impl Cover {
                     if texels[i] != 0 {
                         let at = [self.corner[0] + (x as f64 + 0.5) * TEXEL, self.corner[1] + (y as f64 + 0.5) * TEXEL];
                         let lawn = 2 * self.lawn[i] >= self.grass[i].max(1);
-                        texels[i] = fine_share(from[i], lawn, noise(at[0] / 11., at[1] / 11., 21));
+                        let from = if self.rank[i] { 0. } else { from[i] };
+                        // Tussock patches of two sizes: a field's broad drift and clumps a few metres across.
+                        let wander =
+                            0.6 * noise(at[0] / 11., at[1] / 11., 21) + 0.4 * noise(at[0] / 4., at[1] / 4., 22);
+                        texels[i] = fine_share(from, lawn, wander);
                     }
                 }
             }
@@ -358,8 +392,10 @@ fn fine_share(from: f32, lawn: bool, wander: f32) -> u8 {
 
 /// The rank verge: tall tufts to the first metres off the paved strip, short sward from the second.
 const RANK: (f32, f32) = (3., 8.);
-/// How far the slow noise moves the fine share either way (whole): tussock patches in the short field.
-const TUSSOCKS: f32 = 0.5;
+/// How far the noise moves the fine share either way (whole): tussock patches in the short field.
+const TUSSOCKS: f32 = 0.8;
+/// Metres either side of a fence, hedge or wall left rank ([`Cover::rank_along`]).
+const MARGIN: f64 = 1.5;
 
 /// The sward noise (0 to 1, mean about a half) under which no grass grows, the extra under it in the first metre off the
 /// paved strip, and the band over which the edge of a gap is ragged.
@@ -408,7 +444,7 @@ const GREENS: [usize; 4] = [0, 1, 2, 6];
 /// How far a dry blade leans from the material's colour to its palette straw or brown with the ground's grass material,
 /// in the tall tufts (the rank verge and the field's tussocks: the video's dead stalks) and in the fine sward (0.3 there
 /// drew pale blotches: piece 5.35-5.65 p90 luma 98 against the lawn's 88).
-const DRY_SHARE: (f32, f32) = (0.45, 0.12);
+const DRY_SHARE: (f32, f32) = (0.65, 0.12);
 /// A blade's brightness with the ground's grass material: (back blades' share, its rise to the front) x (the base's,
 /// its rise to the tip by the root of the height), about 0.96 of the material on the whole (the drawn ramp 0.8-1.1 x
 /// 0.5-1.05 made the sward 16 % darker than the bare lawn beside it).
@@ -929,8 +965,8 @@ pub fn section(texture: &str, cover: &str, tint: Option<&str>, rect: [f64; 4]) -
                 // The low things (clover, fallen leaves) are rarer than the sward.
                 (random.between(0.7, 1.0) * FULLER.1, [1.0, 1.0, 0.6, 0.25, 0.3, 0.15, 0.25, 1.0][column])
             } else {
-                // Tall tufts: the dry ones (straw, brown, pale) and the dock rarer than the green and olive.
-                (random.between(0.9, 1.4) * FULLER.0, [0.3, 0.25, 0.15, 0.3, 0.15, 0.1, 0.25, 0.15][column])
+                // Tall tufts, as many dry ones (straw, brown, pale: the rank grass's dead stalks) as green; the dock rare.
+                (random.between(0.9, 1.4) * FULLER.0, [0.3, 0.25, 0.3, 0.3, 0.3, 0.1, 0.25, 0.3][column])
             };
             keys.push((
                 format!("group0_piece{}", row * COLUMNS + column),
@@ -1023,6 +1059,15 @@ mod tests {
             (rows(102..104) + rows(97..99)) / (rows(2..6) + rows(194..198))
         };
         assert!(edge(&cover) < 0.95, "{}", edge(&cover));
+    }
+
+    #[test]
+    fn grass_along_a_fence_is_rank_for_its_margin_only() {
+        let mut cover = Cover::new([0., 0., 20., 20.]);
+        cover.rank_along([[[0., 10.], [20., 10.]].as_slice()]);
+        let rank = |e: f64, n: f64| cover.rank[(n / TEXEL) as usize * cover.size[0] + (e / TEXEL) as usize];
+        assert!(rank(5., 10.2) && rank(15., 8.8) && rank(15., 11.3));
+        assert!(!rank(5., 12.) && !rank(5., 7.9));
     }
 
     #[test]

@@ -2714,6 +2714,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 meadow.close_sward();
             }
             meadow.block(&verge_stations, 0.3);
+            // Rank grass along the fences, hedges and walls (guard rails stand on the verge, which is rank already).
+            meadow.rank_along(
+                barrier_ways
+                    .iter()
+                    .filter(|w| w.kind != osm::Barrier::GuardRail)
+                    .map(|w| w.line.as_slice())
+                    .chain(fence_lines.iter().map(|(_, l)| l.as_slice())),
+            );
         }
     }
     control.say(&format!("ground pictures: {} tiles", tiles.len()));
