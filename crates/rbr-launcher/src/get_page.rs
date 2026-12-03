@@ -9,6 +9,8 @@ use crate::pages::Page;
 use crate::theme::*;
 use crate::Form;
 
+/// The retail DVD's image on the Internet Archive (a link only: never downloaded for the player, nothing bundled).
+const DISC_URL: &str = "https://archive.org/details/richard-burns-rally-149731fe";
 /// RallySimFans' download of the full set of stages.
 const RSF_URL: &str = "https://www.rallysimfans.hu/rbr/download.php?download=rsfrbr";
 const BTB_URL: &str = "http://btbfin.blogspot.com/";
@@ -32,11 +34,18 @@ struct Site {
     url: &'static str,
 }
 
-const STAGE_SITES: [Site; 6] = [
+const STAGE_SITES: [Site; 7] = [
+    Site {
+        title: "Richard Burns Rally disc",
+        host: "archive.org",
+        what: "The retail stages, cars and rally school, from the game's DVD image. Download the .iso, then drop it \
+               on Import or choose it with Import disc image… under Sources in Settings > General.",
+        url: DISC_URL,
+    },
     Site {
         title: "RallySimFans",
         host: "rallysimfans.hu",
-        what: "The full set of stages. Install it, then choose its folder as your game folder in Settings.",
+        what: "The full set of stages. Install it, then add its folder with Add folder… under Sources in Settings > General.",
         url: RSF_URL,
     },
     Site {

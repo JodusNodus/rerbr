@@ -17,7 +17,7 @@ impl Kind for Disc {
 
     fn add(&self, item: &Item, _: &Ctx) -> Vec<Outcome> {
         let name = item.src.name();
-        let text = format!("Disc image {name}: import it as a source in Settings > General");
+        let text = format!("Disc image {name}: import it under Sources in Settings > General");
         vec![Outcome::said(&name, "disc image", text, Goto::Disc(item.src.path().to_owned()))]
     }
 

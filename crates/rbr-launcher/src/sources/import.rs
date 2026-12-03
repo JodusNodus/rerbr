@@ -3,7 +3,8 @@
 //! `<player>/sources/<name>/`, laid out as an installed game: the installer's `Root` files at the top (but its
 //! programs and the retail `physics.rbz`: NGP is its own source) and the content groups ([`CONTENT`]: the stages and
 //! the school's maps, the cars, the HUD bank and stage pictures, the characters, the car shaders) under their own
-//! names. `audio.dat` holds the retail sounds and the original co-driver voice. Folder names are unshield's (spaces and
+//! names. `audio.dat` holds the retail sounds (its co-driver voice is not offered:
+//! dropped). Folder names are unshield's (spaces and
 //! `<>[]` as `_`). The image is only read, and not needed afterwards.
 //!
 //! Everything is written into a temp folder in `<player>/sources/` and renamed into place at the end; the temp folder

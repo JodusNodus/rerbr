@@ -106,9 +106,10 @@ pub(crate) fn read_ngp(path: &Path) -> Result<Package, Fail> {
 pub fn check_game_folder(game: &Path) -> Result<(), Fail> {
     match game.join("Cars").is_dir() && game.join("Maps").is_dir() {
         true => Ok(()),
-        false => {
-            Err(format!("{} is not a Richard Burns Rally folder: add it first (Settings > Sources)", game.display()))
-        }
+        false => Err(format!(
+            "{} is not a Richard Burns Rally folder: add it first (Sources in Settings > General)",
+            game.display()
+        )),
     }
 }
 

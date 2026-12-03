@@ -102,8 +102,10 @@ ReRBR plays your own copy of Richard Burns Rally with NGP 7. Its stages and cars
 General › Sources), first to last; where two have the same stage or car, the first one's is used:
 - **A RallySimFans or other RBR install.** This is the easiest: it has the game, NGP, and the community's cars and
   stages. It is read in place and never written.
-- **The DVD image, and no Windows at all:** the launcher copies what it uses from the image once
-  ([docs/import-disc.md](docs/import-disc.md)).
+- **The DVD image, and no Windows at all:** the retail stages, cars and rally school come from the game's disc
+  image, such as the one [on the Internet Archive](https://archive.org/details/richard-burns-rally-149731fe). Drop
+  the `.iso` on Import or choose it with **Import disc image…**; the launcher copies what it uses from it once
+  ([docs/import-disc.md](docs/import-disc.md)). ReRBR never downloads it for you and bundles nothing from it.
 - **Nothing:** the cars and stages you add (and NGP, downloaded for you), without the rally school.
 
 ## Contributing

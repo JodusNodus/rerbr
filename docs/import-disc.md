@@ -2,8 +2,8 @@
 
 For players with the Richard Burns Rally DVD and no install. The launcher's **Import disc image…** (Settings ›
 General › Sources, or the first start's page) reads the disc image and copies what ReRBR uses into your files'
-folder, once: the stages and the rally school's maps, the cars, the sounds (`audio.dat`, with the original
-co-driver's voice), the HUD and stage pictures and the other content. The image is only read and can go
+folder, once: the stages and the rally school's maps, the cars, the sounds (`audio.dat`; not the original
+co-driver's voice, which cannot call every pace note), the HUD and stage pictures and the other content. The image is only read and can go
 afterwards. It becomes a source in the list, like an RBR or RallySimFans install. NGP is not on the disc: the
 launcher downloads NGP 7.4.778 for you (Settings › General).
 
