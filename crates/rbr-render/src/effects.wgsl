@@ -43,9 +43,6 @@ struct Effects {
     street: array<vec4<f32>, 32>,
     // x the share of the billowing dust's alpha kept (1 in the main view, less in a mirror's pass).
     mirror: vec4<f32>,
-    // The froxel volume (`volumetrics`, ours): x 1 when the soft particles sample it at their depth instead of the
-    // analytic fog; the rest unused.
-    volume: vec4<f32>,
 }
 
 // The light the car's lamps and the stage's give a point in the air at `world` (0 by day). The headlights' beams past their shadow
@@ -66,9 +63,6 @@ const LAMP_OFFSET: f32 = 0.05;
 // that holds it runs slower even where no lamp is lit. Only the frames with a lamp lit take the pipelines with it.
 override LAMPS: bool = true;
 
-// Whether the soft particles march the froxel volume to their depth (`VOLUMETRICS` as in `shader.wgsl`): with it
-// the effects bind the volume's lit froxels. Without it the pipelines are built as before.
-override VOLUMETRICS: bool = false;
 // The volume's range and depth (`volumetrics::grid`; `grid::the_range_matches_the_shader` holds the pairing with the
 // light pass's).
 const VOLUME_NEAR: f32 = 0.5;

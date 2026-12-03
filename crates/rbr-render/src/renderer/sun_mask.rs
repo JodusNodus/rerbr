@@ -1,4 +1,4 @@
-//! The sun's shadow and the occlusion over the main view ([`Enhance::lighting`](super::Enhance::lighting); ours),
+//! The sun's shadow and the occlusion over the main view (ours),
 //! worked out from the depth and the normals every opaque stage draw laid first (`fs_prepass`) and read back by those
 //! draws' shading (`SUN_MASK`): the sun's share per pixel (`fs_sun_mask`; the soft shadows' search and taps run once
 //! per pixel there, out of the stage's shader), and the ground-truth occlusion per 2x2 pixels ([`Gtao`]).
@@ -82,7 +82,7 @@ impl SunMask {
                 ),
             ],
         });
-        let passes = context.lighting.then(|| {
+        let passes = Some({
             let empty = gpu_util::layout(device, "sun mask", &[]);
             let layouts = [frame_layout, &empty, &depth_layout];
             let constants =

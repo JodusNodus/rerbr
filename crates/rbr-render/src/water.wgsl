@@ -1,6 +1,6 @@
-// Flowing water and puddles (renderer additions, `renderer::Enhance::water` and `wet`; ours, not the game's look).
+// Flowing water and puddles (renderer additions, the wet roads `renderer::Enhance::wet`; ours, not the game's look).
 
-// Flowing water (`Enhance::water`): the stage's water items keep their vertex colour (a grey shade, darker under the
+// Flowing water: the stage's water items keep their vertex colour (a grey shade, darker under the
 // trees, `WATER_SHADE` the grey that leaves the light as it is) and alpha (0 at the banks), their two texture layers'
 // coordinates (`uv0`, `uv1`) and the scroll of each layer (`uv2`, `specular.xy`, texture coordinates a second, as the
 // game's water shaders move them; `stage::water_mesh`). Each layer's scroll is turned into metres a second through the

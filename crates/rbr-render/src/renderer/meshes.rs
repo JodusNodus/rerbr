@@ -383,7 +383,7 @@ impl Renderer {
     pub fn set_grass(&mut self, field: Arc<crate::grass::Field>) {
         // Its one draw holds the pipelines and the texture.
         let Some(mesh) = self.meshes.iter().position(|m| m.draws.iter().any(|d| d.pipeline.made)) else { return };
-        let light = if self.ground_light.is_some() { self.grass_light(&field) } else { Vec::new() };
+        let light = self.grass_light(&field);
         self.grass_made = Some(crate::grass::made::Made::new(&self.device, field, light, mesh, &self.grass_cards));
     }
 

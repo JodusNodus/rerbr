@@ -4,7 +4,7 @@
 
 use rbr_formats::lbs::{self, Chunk};
 use rbr_gameplay::weather::{self, Draws, Preset, Season};
-use rbr_render::stage::{self, Anchor, Layer, Lod, Selection, Stage, TextureRef, TextureSet, Wear, Weather};
+use rbr_render::stage::{self, Layer, Lod, Selection, Stage, TextureRef, TextureSet, Wear, Weather};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -38,13 +38,13 @@ fn unnamed_textures(stage: &Stage) -> usize {
         .meshes
         .iter()
         .flat_map(|m| &m.draws)
-        .flat_map(|d| d.state.textures.into_iter().chain([d.state.shadow]).flatten())
+        .flat_map(|d| d.state.textures.into_iter().flatten())
         .filter(|texture| texture.set != TextureSet::WaterStandIn && !stage.texture_names.contains_key(texture))
         .collect::<BTreeSet<_>>()
         .len()
 }
 
-/// Sky faces (the tree line, the sky dome's strips) and the clouds are sky-layer draws. Their textures must decode.
+/// Sky faces (the tree line, the sky dome's strips) are sky-layer draws. Their textures must decode.
 fn undecoded_sky_textures(stage: &Stage) -> usize {
     stage
         .meshes
@@ -57,43 +57,21 @@ fn undecoded_sky_textures(stage: &Stage) -> usize {
         .len()
 }
 
-fn camera_anchored(stage: &Stage) -> usize {
-    stage.meshes.iter().filter(|m| m.anchor == Anchor::Camera).count()
-}
-
 #[test]
 fn track_10_o_loads_with_every_texture_and_index() {
     let Some(maps) = maps_dir() else { return };
     let mut stage = stage::load(&maps, "track-10_O", Selection::default()).expect("track-10_O loads");
     stage.load_textures(&maps).expect("textures load");
 
-    assert_eq!(stage.meshes.len(), 514, "meshes");
-    assert_eq!(stage.draw_count(), 1022, "draws");
-    assert_eq!(
-        stage.triangle_count(),
-        321_352,
-        "triangles in draws (with the US_OVERCAST02 face, `nosnow_lightcloud`)"
-    );
+    assert_eq!(stage.meshes.len(), 513, "meshes");
+    assert_eq!(stage.draw_count(), 1021, "draws");
+    assert_eq!(stage.triangle_count(), 321_260, "triangles in draws");
     assert!(stage.start.is_some(), "car start location");
     assert_eq!(stage.report.missing_textures, Vec::<String>::new());
     assert_eq!(stage.report.bad_triangles, 0);
     assert_eq!(stage.report.skipped_draws, 0);
-    assert_eq!(stage.textures.len(), 44, "textures including interactive-object stage references");
+    assert_eq!(stage.textures.len(), 43, "textures including interactive-object stage references");
     assert_eq!(unnamed_textures(&stage), 0);
-}
-
-#[test]
-fn weather_picks_the_cloud_faces() {
-    let Some(maps) = maps_dir() else { return };
-    let faces = |weather| {
-        let selection = Selection { weather, wear: Wear::New, sky: None };
-        camera_anchored(&stage::load(&maps, "track-10_O", selection).expect("track-10_O loads"))
-    };
-    // One face each, the section's `CloudName`: `10O_N_nosnow_lightcloud` `Us_partly_clouded02`,
-    // `10O_N_lightsnow_heavycloud` `Us_overcast02`, `10O_N_heavysnow_heavycloud` `Us_overcast`.
-    assert_eq!(faces(Weather::Dry), 1, "dry: partly clouded");
-    assert_eq!(faces(Weather::Damp), 1, "damp: overcast");
-    assert_eq!(faces(Weather::Wet), 1, "wet: overcast");
 }
 
 #[test]
@@ -217,30 +195,6 @@ fn launcher_weathers_read_their_own_texture_folders() {
         }
     }
     assert!(loads > 0, "no launcher weather loaded");
-}
-
-#[test]
-fn slot_eight_shadow_draws_have_their_uv_in_the_light_map() {
-    let Some(maps) = maps_dir() else { return };
-    // Shadow draws from slots 7 and 8 (`notes/formats.md` "Shaders and vertex layouts"): track-20_N has 305 slot-7 and 110
-    // slot-8 flagged chunks. Every shadow uv lies in the light map.
-    let stage = stage::load(&maps, "track-20_N", Selection::default()).expect("track-20_N loads");
-    let mut draws = 0;
-    let mut outside = 0;
-    for mesh in &stage.meshes {
-        for draw in mesh.draws.iter().filter(|d| d.state.shadow.is_some()) {
-            draws += 1;
-            for &i in &mesh.indices[draw.indices.clone()] {
-                let uv = mesh.vertices[i as usize].uv2;
-                if !(-0.01..=1.01).contains(&uv[0]) || !(-0.01..=1.01).contains(&uv[1]) {
-                    outside += 1;
-                }
-            }
-        }
-    }
-    eprintln!("track-20_N shadow draws {draws}");
-    assert_eq!(draws, 415, "shadow draws");
-    assert_eq!(outside, 0, "shadow uv outside the light map");
 }
 
 #[test]

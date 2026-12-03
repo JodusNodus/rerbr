@@ -1,7 +1,6 @@
-//! The volumetric clouds ([`Enhance::lighting`](super::Enhance::lighting);
-//! ours, `cloud_volume.wgsl`): their noise made once (`cloud_noise.wgsl`), and each main-view frame by day the weather
+//! The volumetric clouds (ours, `cloud_volume.wgsl`): their noise made once (`cloud_noise.wgsl`), and each main-view frame by day the weather
 //! map around the eye and the march at half the frame's size, blended into the last frame's, which the sky's draw
-//! lays over the sky (`fs_sky`). The game's cloud faces are not drawn while they are.
+//! lays over the sky (`fs_sky`).
 
 use super::pipelines::{texture_entry, TEXTURE};
 use super::{depth_binding, Context};
@@ -179,7 +178,6 @@ impl CloudVolume {
         queue: &wgpu::Queue,
         frame_layout: &wgpu::BindGroupLayout,
         (depth, size): (&wgpu::TextureView, (u32, u32)),
-        on: bool,
         frame_uniform: &wgpu::Buffer,
         shadow_view: wgpu::TextureView,
     ) -> CloudVolume {
@@ -208,7 +206,7 @@ impl CloudVolume {
         );
         let clear = clear.create_view(&Default::default());
         let placeholder = sky_group(device, &sky_layout, (&clear, &clear));
-        let passes = on.then(|| Passes::new(context, queue, frame_layout, frame_uniform, &sky_layout, (depth, size)));
+        let passes = Some(Passes::new(context, queue, frame_layout, frame_uniform, &sky_layout, (depth, size)));
         CloudVolume { sky_layout, placeholder, shadow_view, passes }
     }
 
@@ -220,10 +218,6 @@ impl CloudVolume {
 
     pub(super) fn sky_layout(&self) -> &wgpu::BindGroupLayout {
         &self.sky_layout
-    }
-
-    pub(super) fn on(&self) -> bool {
-        self.passes.is_some()
     }
 
     /// Whether the clouds have marched into the current images and domes (empty before).
@@ -395,10 +389,7 @@ impl Passes {
                         module: &context.shader,
                         entry_point: Some(entry),
                         compilation_options: wgpu::PipelineCompilationOptions {
-                            constants: &[
-                                ("LIGHTING", f64::from(u8::from(context.lighting))),
-                                ("LOW_DETAIL", context.low_detail),
-                            ],
+                            constants: &[("LOW_DETAIL", context.low_detail)],
                             ..Default::default()
                         },
                         targets: &[Some(format.into())],

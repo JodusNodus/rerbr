@@ -28,11 +28,12 @@
 //! frame times, CPU spans and GPU passes a second, and the last 600 frames as `perf-<time>.trace.json` (ui.perfetto.dev).
 //! With `--screenshot` and `--frames` it logs the frames drawn only.
 //!
-//! `--enhance LIST` turns on renderer additions beyond the game's look (`renderer::Enhance`): a comma-separated list of
-//! `anisotropy`, `cabin` (the cockpit lit by the sky it sees and the sun through the glass), `decals` (painted skid
-//! marks blended), `lighting` (our sky, haze, volumetric clouds, sun shadows, ambient occlusion and reflection probes),
-//! `water` (flowing water) and `wet` (puddles), or `all`; the removed `contact` and `marks` (the soft car
-//! shadow and our tyre marks, always drawn) are accepted and ignored.
+//! The renderer always draws our lighting (our sky, haze, volumetric clouds and fog, sun shadows, ambient occlusion,
+//! reflection probes and the cabin's light). `--enhance LIST` turns on its options (`renderer::Enhance`): a
+//! comma-separated list of `wet` (the wet roads' film and puddles), `windscreen` (the windscreen as glass), `grass` or
+//! `grass-light` and `blur` (motion blur), or `all` (`wet` and `windscreen`); removed names (`lighting`, `cabin`,
+//! `anisotropy`, `decals`, `water`, `contact`, `marks`, `particles`, `volumetrics`: always drawn) are accepted and
+//! ignored.
 //! Night is a time of day: `--clock HH:MM` after dusk (the stage lit by the moon and the car's lamps).
 //! `--anti-aliasing taa|off` is the frame's anti-aliasing: one sample a pixel jittered and gathered over the frames (the
 //! default; `RBR_TAA_DEBUG=motion` or `mask` shows its motion or glass mask), or one sample a pixel, the cut-outs

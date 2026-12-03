@@ -71,7 +71,7 @@ override HDR: bool = false;
 // The volumetric clouds' shadow map (`renderer::cloud_volume`), for the sunlit share of the view (`cs_histogram`).
 @group(1) @binding(6) var meter_clouds: texture_2d<f32>;
 // The froxel volume's lit froxels (`volumetrics`, ours), which the composite marches front-to-back to the frame's
-// depth here (`volume_march`); a 1x1x1 dummy without it, never read without it.
+// depth here (`volume_march`).
 @group(1) @binding(7) var volume_lit: texture_3d<f32>;
 
 // The glare chain's levels (`post::LEVELS`); `fs_glare_up` sums them.

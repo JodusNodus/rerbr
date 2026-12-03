@@ -1,6 +1,5 @@
 //! The stage shader and the render pipelines of the stage draws, the sky and the car's shadow map.
 
-use super::enhance::Enhance;
 use super::sun_mask::NORMALS;
 use super::textures::{lit_class, DrawFeatures};
 use super::uniforms::frame_index;
@@ -184,14 +183,14 @@ impl PipelineKey {
 /// An opaque alpha-tested stage draw that writes depth: the main view lays its depth first ([`DrawPass`]); with the
 /// sun's mask (`sun_mask`) every opaque one, whose depth the mask is worked out from. The lit draws are left out, since
 /// their alpha is not the texture's alone, but for the car's reflecting ones.
-pub(super) fn prepassed(state: &DrawState, lighting: bool, cabin: bool) -> bool {
+pub(super) fn prepassed(state: &DrawState, cabin: bool) -> bool {
     let opaque = state.depth_test && state.depth_write;
     match &state.shade {
         // The car's opaque draws too (not the characters', whose shade reflects nothing), in the outside views
         // (`GpuDraw::prepassed`): the contact shading then sees the car, its arches and the ground under it. In the
         // in-car view the cabin's interior set's ([`PipelineKey::cabin`]), for its own contact shading.
-        Some(shade) => lighting && opaque && !state.blend && (shade.fresnel_max > 0.0 || cabin),
-        None => (cutout(state) || (lighting && !state.blend)) && opaque,
+        Some(shade) => opaque && !state.blend && (shade.fresnel_max > 0.0 || cabin),
+        None => !state.blend && opaque,
     }
 }
 
@@ -208,21 +207,8 @@ pub(super) struct Context {
     pub(super) layout: wgpu::PipelineLayout,
     /// The layout with the grass's cards after the stage's groups ([`PipelineKey::made`]).
     pub(super) made_layout: wgpu::PipelineLayout,
-    /// The stage draws' vertex entry point ([`vertex_entry`]).
-    pub(super) vertex: &'static str,
-    /// [`Enhance::water`] or [`Enhance::wet`] (`WATER_PLUS` in `shader.wgsl`).
-    pub(super) water_plus: bool,
-    /// [`Enhance::cabin`] (`CABIN` in `shader.wgsl`).
-    pub(super) cabin: bool,
     /// [`Enhance::grass`], with the stage's grass field (`GRASS` in `shader.wgsl`).
     pub(super) grass: bool,
-    /// [`Enhance::lighting`] (`LIGHTING` in `sky_lut.wgsl`, `shader.wgsl`): the sky's tables, the reflection probes,
-    /// and the draws after the prepass reading the sun's shadow and the contact shading from their mask (`SUN_MASK`,
-    /// `renderer::sun_mask`).
-    pub(super) lighting: bool,
-    /// The volumetric fog ([`crate::volumetrics`], with [`Enhance::lighting`]; `VOLUMETRICS` in `shader.wgsl`): the
-    /// height fog's near part cut, for the post pass's apply. Without it the shader is built as before.
-    pub(super) volumetrics: bool,
     /// [`Detail::Low`](super::Detail::Low) (`LOW_DETAIL` in `cloud_volume.wgsl` and `gtao.wgsl`): fewer steps.
     pub(super) low_detail: f64,
     /// [`DebugView`] (`DEBUG_VIEW` in `cabin.wgsl`): 0 draws the shaded colour, as without the flag.
@@ -243,15 +229,12 @@ pub(super) fn alpha_writes(car_blend: bool) -> wgpu::ColorWrites {
     }
 }
 
-/// The stage draws' vertex entry point: with our lighting ([`Enhance::lighting`]) the one that also gives the
-/// clouds' shadow. Every pipeline over the stage's vertices takes the same one, so their depths agree.
-pub(super) fn vertex_entry(enhance: Enhance) -> &'static str {
-    if enhance.lighting {
-        "vs_clouded"
-    } else {
-        "vs_main"
-    }
-}
+/// The stage draws' vertex entry point, the one that also gives the clouds' shadow. Every pipeline over the stage's
+/// vertices takes the same one, so their depths agree.
+pub(super) const VERTEX_ENTRY: &str = "vs_clouded";
+
+/// The fragment entry point that shades the stage's draws, taking the clouds' shadow the vertex gives.
+const SHADING: &str = "fs_clouded";
 
 /// A stage pipeline made on a worker thread ([`Pool`]): usable once [`Pool::finish`] has returned.
 #[derive(Clone)]
@@ -349,15 +332,6 @@ impl Pool {
 }
 
 impl Context {
-    /// The fragment entry point that shades the draws, taking the clouds' shadow when the vertex gives it.
-    fn shading(&self) -> &'static str {
-        if self.vertex == "vs_clouded" {
-            "fs_clouded"
-        } else {
-            "fs_main"
-        }
-    }
-
     pub(super) fn pipeline(&self, key: PipelineKey) -> wgpu::RenderPipeline {
         let t = rbr_btb::phases::start();
         let pipeline = self.create_pipeline(key);
@@ -368,26 +342,25 @@ impl Context {
     fn create_pipeline(&self, key: PipelineKey) -> wgpu::RenderPipeline {
         let (entry, depth_write, depth_compare, alpha_test, write_mask) = match key.pass {
             DrawPass::Main => (
-                self.shading(),
+                SHADING,
                 key.depth_write,
                 wgpu::CompareFunction::Greater,
                 key.alpha_test,
                 alpha_writes(key.lit != 0 && key.blend),
             ),
             DrawPass::CarMain => (
-                self.shading(),
+                SHADING,
                 key.depth_write,
                 wgpu::CompareFunction::Greater,
                 key.alpha_test,
                 alpha_writes(key.lit != 0 && key.blend),
             ),
             DrawPass::DepthPrepass => {
-                let normals = if self.lighting { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::empty() };
-                ("fs_prepass", true, wgpu::CompareFunction::Greater, key.alpha_test, normals)
+                ("fs_prepass", true, wgpu::CompareFunction::Greater, key.alpha_test, wgpu::ColorWrites::COLOR)
             }
             DrawPass::AfterPrepass => {
                 let write_mask = alpha_writes(key.lit != 0 && key.blend);
-                (self.shading(), false, wgpu::CompareFunction::Equal, key.alpha_test, write_mask)
+                (SHADING, false, wgpu::CompareFunction::Equal, key.alpha_test, write_mask)
             }
         };
         // The backdrop lays its depth over what lies farther (`Renderer::draw_scene`); a sky dome, drawn at depth 0, where
@@ -403,15 +376,9 @@ impl Context {
         let features = key.features.unwrap_or_default();
         let placed_buffers = [Some(vertex_layout()), Some(placed_layout()), Some(header_layout())];
         let (layout, vertex, buffers) = match (key.made, key.placed) {
-            (true, _) => {
-                (&self.made_layout, if self.vertex == "vs_clouded" { "vs_grass_clouded" } else { "vs_grass" }, &[][..])
-            }
-            (false, true) => (
-                &self.layout,
-                if self.vertex == "vs_clouded" { "vs_clouded_placed" } else { "vs_main_placed" },
-                &placed_buffers[..],
-            ),
-            (false, false) => (&self.layout, self.vertex, &[Some(vertex_layout())][..]),
+            (true, _) => (&self.made_layout, "vs_grass_clouded", &[][..]),
+            (false, true) => (&self.layout, "vs_clouded_placed", &placed_buffers[..]),
+            (false, false) => (&self.layout, VERTEX_ENTRY, &[Some(vertex_layout())][..]),
         };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("stage"),
@@ -445,11 +412,8 @@ impl Context {
                 compilation_options: wgpu::PipelineCompilationOptions {
                     constants: &[
                         ("ALPHA_TEST", f64::from(u8::from(alpha_test))),
-                        ("WATER_PLUS", f64::from(u8::from(self.water_plus))),
-                        ("CABIN", f64::from(u8::from(self.cabin && key.lit != 0))),
+                        ("CABIN", f64::from(u8::from(key.lit != 0))),
                         ("GRASS", f64::from(u8::from(self.grass))),
-                        ("LIGHTING", f64::from(u8::from(self.lighting))),
-                        ("VOLUMETRICS", f64::from(u8::from(self.volumetrics))),
                         ("DEBUG_VIEW", f64::from(self.debug_view)),
                         ("MIRRORS", f64::from(u8::from(key.mirror))),
                         ("LAMPS", f64::from(u8::from(key.lamps))),
@@ -469,9 +433,7 @@ impl Context {
                         (
                             "SUN_MASK",
                             f64::from(u8::from(
-                                self.lighting
-                                    && matches!(key.pass, DrawPass::AfterPrepass | DrawPass::CarMain)
-                                    && !key.sky,
+                                matches!(key.pass, DrawPass::AfterPrepass | DrawPass::CarMain) && !key.sky,
                             )),
                         ),
                         ("CUBE_SHIFT", f64::from(self.cube_shift)),
@@ -480,7 +442,7 @@ impl Context {
                 },
                 targets: &[Some(wgpu::ColorTargetState {
                     // The mask's prepass draws the normals into their own, smaller target.
-                    format: if self.lighting && key.pass == DrawPass::DepthPrepass { NORMALS } else { self.format },
+                    format: if key.pass == DrawPass::DepthPrepass { NORMALS } else { self.format },
                     blend: key.blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask,
                 })],
@@ -514,15 +476,7 @@ impl Context {
             fragment: Some(wgpu::FragmentState {
                 module: &self.shader,
                 entry_point: Some("fs_sky"),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    // The sky keeps its analytic mist all the way (`VOLUMETRICS` is off for the sky: the post pass
-                    // skips sky pixels), so the value here changes nothing; set for the harness's override sets.
-                    constants: &[
-                        ("LIGHTING", f64::from(u8::from(self.lighting))),
-                        ("VOLUMETRICS", f64::from(u8::from(self.volumetrics))),
-                    ],
-                    ..Default::default()
-                },
+                compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { write_mask: wgpu::ColorWrites::COLOR, ..self.format.into() })],
             }),
             multiview_mask: None,

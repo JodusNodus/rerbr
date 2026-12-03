@@ -536,9 +536,6 @@ const CLOUD_SCALE: f32 = 1700.0;
 const CLOUD_SHADE: f32 = 0.38;
 // How much of the sun on the car a cloud takes.
 const CLOUD_CAR_SHADE: f32 = 0.8;
-// How fast the game's cloud faces turn about the vertical, radians a second: about the field's angular drift 30
-// degrees up, a turn in 25 minutes.
-const CLOUD_TURN: f32 = 0.0042;
 
 // A lattice point's value, 0 to 1: Hoskins' hash without sine (all float arithmetic, cheaper than `hash`), good to
 // lattice points in the tens of thousands, beyond any the layer reaches.
@@ -586,19 +583,11 @@ fn cloud_warp(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(cloud_value(p * 0.6 + t), cloud_value(p * 0.6 + vec2<f32>(17.3, -t))) - 0.5;
 }
 
-// A game cloud face's vertex `position` (camera-anchored, a direction) turned about the vertical by the time.
-fn cloud_turn(position: vec3<f32>) -> vec3<f32> {
-    let a = CLOUD_TURN * frame.wind.x;
-    let c = cos(a);
-    let s = sin(a);
-    return vec3<f32>(c * position.x - s * position.z, position.y, s * position.x + c * position.z);
-}
-
 // How much of the sun a cloud takes at `world` (0 none, 1 all), under clear sections by day: the shadow map holds the
 // sun's transmittance through the volume along the sun from the ground (`volume_shadow`). None at night, where the map
 // is not drawn.
 fn cloud_shadow(world: vec3<f32>) -> f32 {
-    if (frame.enhance.x == 0.0 || frame.sun.w == 0.0 || frame.night.x != 0.0 || camera_anchored()
+    if (frame.sun.w == 0.0 || frame.night.x != 0.0 || camera_anchored()
         || frame.occlusion.y <= 0.0) {
         return 0.0;
     }

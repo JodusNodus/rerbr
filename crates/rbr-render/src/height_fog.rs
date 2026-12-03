@@ -1,4 +1,4 @@
-//! Height fog under the physically based sky (`Enhance::lighting`, ours; `height_fogged` in `shader.wgsl`): a mist
+//! Height fog under the physically based sky (ours; `height_fogged` in `shader.wgsl`): a mist
 //! whose density falls off exponentially with the height above the stage's low ground, integrated along the view ray,
 //! lit by the sky's haze colour and the sun's in-scatter. The game has no height fog: the mist's visibility is the
 //! weather's under fog, rain or snow (`Atmosphere::visibility`, `atmosphere::Look`), or a share of an author's `FogEnd`,

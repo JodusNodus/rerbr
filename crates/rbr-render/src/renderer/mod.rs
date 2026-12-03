@@ -96,9 +96,9 @@ pub struct Renderer {
     grass_made: Option<crate::grass::made::Made>,
     grass_cards: wgpu::BindGroupLayout,
     atmosphere: Atmosphere,
-    /// The ground's light seen from above ([`crate::bounce`], with [`Enhance::lighting`]); the stage's light off itself
-    /// is drawn into its vertices at load.
-    ground_light: Option<bounce::Ground>,
+    /// The ground's light seen from above ([`crate::bounce`]); the stage's light off itself is drawn into its vertices
+    /// at load.
+    ground_light: bounce::Ground,
     /// How wet the stage's weather is ([`FrameUniform::wetness`]).
     wetness: f32,
     /// The car's dirt ([`Renderer::set_car_dirt`]).
@@ -120,9 +120,9 @@ pub struct Renderer {
     /// The share of the target's width and height the frame is drawn at (1: all of it).
     render_scale: f32,
     depth_view: wgpu::TextureView,
-    /// The sun's shadow over the main view, from its depth (with [`Enhance::lighting`]).
+    /// The sun's shadow over the main view, from its depth.
     sun_mask: SunMask,
-    /// The volumetric clouds over the main view's sky (with [`Enhance::lighting`]).
+    /// The volumetric clouds over the main view's sky.
     cloud_volume: cloud_volume::CloudVolume,
     /// The shadow map's parameters ([`cloud_volume::shadow_params`]) of the main view's frame being drawn: the map is
     /// drawn for the main eye, so the mirrors and the cubes read these rather than their own eye's. The frames before
@@ -136,17 +136,17 @@ pub struct Renderer {
     reflection: Reflection,
     /// The stage around the car to the old reach, for its light and the wet roads' and the water's reflections.
     surroundings: Reflection,
-    /// The surroundings baked along the driveline in its place ([`Enhance::lighting`]).
+    /// The surroundings baked along the driveline in its place.
     probes: probes::Probes,
-    /// The physically based sky's tables ([`Enhance::lighting`]; bound in every frame, drawn only with it).
+    /// The physically based sky's tables.
     skylight: SkyLight,
-    /// The low ground the height fog settles on (`None` without [`Enhance::lighting`]).
+    /// The low ground the height fog settles on (`None` on a stage without one).
     fog_ground: Option<crate::height_fog::Ground>,
     shadow_frame: wgpu::BindGroup,
     /// The car's shadow map's depth range per block, redrawn with it.
     shadow_range: shadows::ShadowRange,
-    /// The sun's first cascade's depth range per block, redrawn with it (`None` without the cascades).
-    sun_range: Option<shadows::ShadowRange>,
+    /// The sun's first cascade's depth range per block, redrawn with it.
+    sun_range: shadows::ShadowRange,
     /// `None` when no draw reflects ([`reflects`]) and the car has no paint that does (`reflection::paint_reflects`).
     screen_reflection: Option<ScreenReflection>,
     post: Post,
@@ -156,15 +156,14 @@ pub struct Renderer {
     motion: Option<motion::Motion>,
     /// The motion blur over the temporal anti-aliasing's resolve (`None` unless [`Enhance::motion_blur`]).
     motion_blur: Option<crate::motion_blur::MotionBlur>,
-    /// The volumetric fog, the only fog of our lighting: `None` unless [`Enhance::lighting`]
-    /// ([`crate::volumetrics`]); it takes the height fog's near part and the sun's and the lamps' light in the air.
-    volumetrics: Option<crate::volumetrics::Volume>,
+    /// The volumetric fog, the only fog of our lighting ([`crate::volumetrics`]); it takes the height fog's near part
+    /// and the sun's and the lamps' light in the air.
+    volumetrics: crate::volumetrics::Volume,
     /// The rain and snow, and the particles' light and depth ([`crate::effects`]).
     effects: Effects,
     /// The soft particles' target at half a tall frame's size ([`crate::particle_target`]).
     particle_target: Option<crate::particle_target::ParticleTarget>,
-    /// `None` unless [`Enhance::lighting`].
-    sun: Option<SunShadow>,
+    sun: SunShadow,
     /// The sun's cascades for the frame being drawn, `None` when there are none (no sun, or an overcast sky).
     cascades: Option<Cascades>,
     /// The low and high corners of the stage and its backdrop (their vertices [`crate::coords::on_stage`]); the world
@@ -223,8 +222,6 @@ impl Renderer {
         facing: particles::sim::Facing,
     ) {
         let pass = self.particles.get_or_insert_with(|| {
-            // The soft pipelines sample the volume exactly when the effects bind its views (with the volume running).
-            let volumetrics = self.volumetrics.is_some();
             particles::gpu::Pass::new(
                 &self.device,
                 &self.queue,
@@ -232,7 +229,6 @@ impl Renderer {
                 DEPTH_FORMAT,
                 sprites,
                 &self.effects.layout,
-                volumetrics,
             )
         });
         pass.set(&self.device, &mut self.uploads, work, facing);
@@ -245,10 +241,9 @@ impl Renderer {
 
     /// The windscreen's drops of the next frames (the pass is made on the first call).
     pub fn set_glass(&mut self, drops: &[glass::gpu::Drop], wipers: glass::gpu::Wipers) {
-        let pass = self.glass.get_or_insert_with(|| {
-            let sun_map = self.sun.as_ref().map_or_else(|| sun::placeholder(&self.device), |sun| sun.view.clone());
-            glass::gpu::Pass::new(&self.device, SCENE_FORMAT, DEPTH_FORMAT, &sun_map)
-        });
+        let pass = self
+            .glass
+            .get_or_insert_with(|| glass::gpu::Pass::new(&self.device, SCENE_FORMAT, DEPTH_FORMAT, &self.sun.view));
         pass.set(&self.device, &mut self.uploads, drops);
         pass.set_wipers(wipers);
     }
@@ -353,27 +348,15 @@ impl Renderer {
         }
     }
 
-    /// The light and haze from here on (a stage's clock, `relight::Clock`). The renderer's resources for a time of
-    /// day are made with it only when the stage's atmosphere at [`Renderer::new`] had a relight or was night.
-    /// Whether the frame reads the physically based sky's tables ([`Enhance::lighting`]).
-    fn skylight_on(&self) -> bool {
-        self.enhance.lighting
-    }
-
-    /// Whether the sun is hidden: under an overcast sky with the sky's tables ([`Atmosphere::overcast`]), else as the
-    /// game under `UseFog`.
+    /// Whether the sun is hidden: under an overcast sky ([`Atmosphere::overcast`]).
     pub(super) fn sunless(&self) -> bool {
-        if self.skylight_on() {
-            self.atmosphere.overcast()
-        } else {
-            self.atmosphere.use_fog
-        }
+        self.atmosphere.overcast()
     }
 
     /// Draws the sky's tables for the atmosphere when it changed, in a submission of their own, before the reflection
     /// cube's faces read them.
     fn update_skylight(&self, profiler: &mut Option<Profiler>) {
-        let Some(sky) = self.skylight_on().then(|| skylight::sky_uniform(&self.atmosphere)).flatten() else {
+        let Some(sky) = skylight::sky_uniform(&self.atmosphere) else {
             return;
         };
         if self.skylight.holds(&sky) {
@@ -386,21 +369,14 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
     }
 
-    /// The day's light from the sky's tables ([`skylight::DayLight`]), when the frame reads them.
+    /// The day's light from the sky's tables ([`skylight::DayLight`]), once they are drawn.
     fn day_light(&self) -> Option<skylight::DayLight> {
-        self.skylight_on().then(|| self.skylight.day(&self.device)).flatten()
+        self.skylight.day(&self.device)
     }
 
-    /// Whether the volumetric clouds are drawn in place of the game's cloud faces: with the sky's tables, by day and
-    /// night.
+    /// Whether the volumetric clouds are drawn: once the sky's tables are, by day and night.
     pub(super) fn cloud_volume_shown(&self) -> bool {
-        self.cloud_volume.on() && self.day_light().is_some()
-    }
-
-    /// Whether the game's cloud faces are left out: under the volumetric clouds, and with a cover chosen over the
-    /// section's ([`Atmosphere::clouds`]), whose faces would show the section's sky.
-    pub(super) fn cloud_faces_hidden(&self) -> bool {
-        self.cloud_volume_shown() || (self.atmosphere.clouds.is_some() && self.skylight_on())
+        self.day_light().is_some()
     }
 
     /// Sets the time in seconds the moving parts of the frame are drawn at (water, rain, clouds, stars).
@@ -465,25 +441,19 @@ impl Renderer {
             taa.reset();
         }
         self.sun_mask.reset_history();
-        if let Some(volume) = &mut self.volumetrics {
-            volume.invalidate();
-        }
+        self.volumetrics.invalidate();
         self.reset_parked();
     }
 
     /// Drains the wheel spray's dry-dust emission since the last frame into the volumetric fog's dust trail
-    /// ([`Particles::take_dust_births`]): nothing unless [`Enhance::lighting`].
+    /// ([`Particles::take_dust_births`]).
     pub fn feed_dust_from(&mut self, particles: &mut particles::Particles) {
-        if let Some(volume) = &mut self.volumetrics {
-            volume.feed(particles.take_dust_births());
-        }
+        self.volumetrics.feed(particles.take_dust_births());
     }
 
     /// The dust's colour (linear), from the stage's road, for the volume's dust ([`Particles::dust`]).
     pub fn set_dust_colour(&mut self, colour: [f32; 3]) {
-        if let Some(volume) = &mut self.volumetrics {
-            volume.set_dust_colour(colour);
-        }
+        self.volumetrics.set_dust_colour(colour);
     }
 
     /// Gathers the temporal anti-aliasing's resolve (in [`MotionBlur::target`](crate::motion_blur::MotionBlur::target))
@@ -510,7 +480,7 @@ impl Renderer {
         self.cabin_mask = mask;
     }
 
-    /// How much sun gets into the car's cabin by its direction ([`Enhance::cabin`], `crate::car::cabin::SunIn`), which
+    /// How much sun gets into the car's cabin by its direction (`crate::car::cabin::SunIn`), which
     /// the cabin light bounces off its sunlit faces.
     pub fn set_cabin_sun(&mut self, sun_in: Option<crate::car::cabin::SunIn>) {
         self.cabin_sun = sun_in;

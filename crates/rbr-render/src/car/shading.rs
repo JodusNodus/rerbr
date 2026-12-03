@@ -91,7 +91,6 @@ pub(super) fn draw_state(
     let blend = !matches!(pass, Pass::Opaque | Pass::TwoSided);
     DrawState {
         textures: [texture, scrape],
-        shadow: None,
         address: [if pass == Pass::Crack { Address::Clamp } else { Address::Wrap }; 2],
         second_texture: scrape.is_some(),
         alpha_ref: (blend && pass != Pass::Crack).then_some(0),

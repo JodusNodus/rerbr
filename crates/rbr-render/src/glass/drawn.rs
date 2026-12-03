@@ -26,7 +26,7 @@ const CUT_FROM: f32 = 0.0012;
 const CUT_REACH: f32 = 1.0 / 60.0;
 const CUT_WIDTH: f32 = 0.9;
 /// Ours: mud seen from inside shows the side stuck to the glass, in its own shade: its colour times this (the outside
-/// view sees the sunlit side), and with the cabin's light the outside's light through its thin rim (`glass.wgsl`,
+/// view sees the sunlit side), and the outside's light through its thin rim (`glass.wgsl`,
 /// kind 5).
 const MUD_INSIDE: f32 = 0.2;
 /// Ours: thrown snow lets the light through, so seen from inside it keeps more of its colour.
@@ -239,13 +239,12 @@ impl Drawn {
         if let Some((outside, wipers)) = &self.car.exterior {
             turn(outside, wipers, &self.exterior_parts, playback);
         }
-        let lit = renderer.enhance().cabin;
         let effects = renderer.enhance().windscreen;
         let mut drops = std::mem::take(&mut self.instances);
         drops.clear();
         match (interior, &self.car.exterior) {
-            (true, _) => self.drops(&mut drops, playback, None, lit, effects),
-            (false, Some((outside, _))) => self.drops(&mut drops, playback, Some(outside), lit, effects),
+            (true, _) => self.drops(&mut drops, playback, None, effects),
+            (false, Some((outside, _))) => self.drops(&mut drops, playback, Some(outside), effects),
             (false, None) => {}
         }
         // The windscreen's wipers: the pane's swept areas (kind 6), and the strokes that cleared the film (kind 4).
@@ -318,17 +317,9 @@ impl Drawn {
     }
 
     /// Adds to `drops` the drops at the current frame, stage space, on the windscreen inside, or on `outside` (the
-    /// outside one) at the points over the inside one's. `lit` with [`Enhance::cabin`](crate::renderer::Enhance::cabin)
-    /// (`pane_drops`), the panes themselves seen from inside with
+    /// outside one) at the points over the inside one's, the panes themselves seen from inside with
     /// [`Enhance::windscreen`](crate::renderer::Enhance::windscreen) (`effects`).
-    fn drops(
-        &self,
-        drops: &mut Vec<gpu::Drop>,
-        playback: &Playback,
-        outside: Option<&Windscreen>,
-        lit: bool,
-        effects: bool,
-    ) {
+    fn drops(&self, drops: &mut Vec<gpu::Drop>, playback: &Playback, outside: Option<&Windscreen>, effects: bool) {
         let to_stage = playback.body();
         let w = &self.car.windscreen;
         let place = |at: Vec2, lift: f32| match outside {
@@ -340,7 +331,7 @@ impl Drawn {
         let [across, up, _] = outside.unwrap_or(w).axes.map(|a| to_stage.transform_vector3(a));
         // Seen from inside, the mud behind a sun strip or the black band printed on the glass is hidden.
         let inside = |k: usize| outside.is_none().then(|| &self.panes[k].1[..]);
-        pane_drops(drops, &self.glass, w, outside, to_stage, streak, lit, self.mud, inside(0), 0);
+        pane_drops(drops, &self.glass, w, outside, to_stage, streak, self.mud, inside(0), 0);
         for (k, (side, glass)) in self.car.sides.iter().zip(&self.sides).enumerate() {
             // Outside, on the exterior pane over it, when the car has one.
             let on = match outside {
@@ -349,7 +340,7 @@ impl Drawn {
             };
             if let Some(on) = on {
                 let pane = k as u32 + 1;
-                pane_drops(drops, glass, &side.inside, on, to_stage, -streak, lit, self.mud, inside(k + 1), pane);
+                pane_drops(drops, glass, &side.inside, on, to_stage, -streak, self.mud, inside(k + 1), pane);
             }
         }
         // The snow each blade carries, along its edge at its angle.
@@ -406,8 +397,8 @@ fn placed_cell(cell: &gpu::Drop, to_stage: Mat4) -> gpu::Drop {
 
 /// Adds to `drops` the drops, film and mud of one pane's `glass` at the current frame, stage space (`to_stage` from the
 /// car's model), on its chart `w` inside, or on `outside` at the points over `w`'s. `streak` is the film's streak
-/// length, up the pane, or along it when negative. `lit`: the mud seen from inside lets the outside's light through
-/// (kind 5). The mud looks as `mud`; `tints`, inside, what the pane's glass lets through over its film
+/// length, up the pane, or along it when negative. The mud seen from inside lets the outside's light through (kind
+/// 5). The mud looks as `mud`; `tints`, inside, what the pane's glass lets through over its film
 /// ([`Tints::film_tints`]), which hides the mud behind its printed bands. `pane` numbers the pane for its beads' layout
 /// (0 the windscreen).
 #[allow(clippy::too_many_arguments)]
@@ -418,7 +409,6 @@ fn pane_drops(
     outside: Option<&Windscreen>,
     to_stage: Mat4,
     streak: f32,
-    lit: bool,
     mud: Mud,
     tints: Option<&[f32]>,
     pane: u32,
@@ -520,7 +510,7 @@ fn pane_drops(
             Kind::Mud => {
                 let (kind, shade) = match (outside, model::is_snow(d.left)) {
                     (Some(_), _) => (3.0, 1.0),
-                    (None, false) => (if lit { 5.0 } else { 3.0 }, MUD_INSIDE),
+                    (None, false) => (5.0, MUD_INSIDE),
                     (None, true) => (3.0, SNOW_INSIDE),
                 };
                 let [r, g, b] = mud.color(d.left).map(|c| c * shade);

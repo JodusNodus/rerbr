@@ -1,5 +1,5 @@
-//! The stage's plants, for the sun's shadows and the light through their leaves: renderer additions behind
-//! [`crate::renderer::Enhance::lighting`], not the game's look. A plant is a connected piece of an cut-out draw's
+//! The stage's plants, for the sun's shadows and the light through their leaves: renderer additions, not the
+//! game's look. A plant is a connected piece of an cut-out draw's
 //! triangles whose part of the texture is cut out ([`cut_out`]; rocks, fences and trunks are cut-out draws
 //! too, with opaque textures, and the object atlases hold the stage's spectators, rocks and vans next to cut-out
 //! texels). Grass (plants lower than [`GRASS`]) casts no sun shadow: its flat cards' shadows show how flat they are.
@@ -927,7 +927,6 @@ mod tests {
             .collect();
         let state = DrawState {
             textures: [None, None],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: Some(127),

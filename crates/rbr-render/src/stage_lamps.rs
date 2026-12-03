@@ -201,7 +201,7 @@ fn sprite_shape(stage: &Stage, texture: TextureRef) -> Option<Shape> {
 
 /// Whether a draw's state is a light sprite's: an object's alpha-tested draw with one texture (not the ground's).
 fn is_sprite_state(state: &crate::stage::DrawState) -> bool {
-    state.alpha_ref.is_some() && state.textures[1].is_none() && state.shade.is_none() && state.shadow.is_none()
+    state.alpha_ref.is_some() && state.textures[1].is_none() && state.shade.is_none()
 }
 
 /// The lamp of one sprite triangle: the world point at the texture's peak uv when the triangle holds it.

@@ -835,7 +835,6 @@ fn density([share, full, fade, reach]: [f32; 4], distance: f32) -> f32 {
 fn made_mesh(texture: TextureRef) -> Mesh {
     let state = DrawState {
         textures: [Some(texture), None],
-        shadow: None,
         address: [Address::Clamp; 2],
         second_texture: false,
         alpha_ref: Some(OBJECT_ALPHA_REF),
