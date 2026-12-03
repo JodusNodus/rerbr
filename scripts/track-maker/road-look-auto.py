@@ -12,7 +12,8 @@ detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). 
 --osm DIR (the stage cache's osm folder, there after a first build) paints the main roads: edge lines and a dashed centre
 line where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
-(what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND).
+(what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
+HAND has markings of its own, not under every hand section (a section sets the asphalt, not the lines).
 """
 import glob
 import importlib.util
@@ -150,8 +151,9 @@ def main(argv):
     look["damp"] = sorted((keep or {}).get("damp", []) + [{"from": a, "to": b, "strength": 0.4, "_trees": True} for a, b in damp if b - a >= 200],
                           key=lambda d: d["from"])
     paint = []
-    for a, b in painted(points, osm) if osm else []:  # only where no hand section reaches: a hand stretch has its own paint
-        for h0, h1 in held + [[math.inf, math.inf]]:
+    marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))
+    for a, b in painted(points, osm) if osm else []:  # only where no hand marking lies: a marked stretch has its own paint
+        for h0, h1 in marked + [[math.inf, math.inf]]:
             if min(h0, b) - a >= 100:
                 paint.append((a, min(h0, b)))
             a = max(a, h1)
