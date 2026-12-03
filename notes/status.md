@@ -85,7 +85,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Car lights | partial | recordings without live data infer brake only (the gear and lamp words are heap; a replay's sidecar covers reverse and damage) |
 | Deformation, cracks, detached parts, dirt | partial | door-detach crash drive (the renderer hangs/detaches doors by DOR1/DET1; no natural detach found yet) |
 | Interactive scenery, fences | done | - |
-| Stage characters (animals, birds), in-car crew; our crowd, marshals, photographers and flip helpers (ours since 2026-12-03, every stage) | done | animals: original run; crowd: captures |
+| Stage characters (animals, birds); our crowd, marshals, photographers and flip helpers (ours since 2026-12-03, every stage); our in-car crew (ours since 2026-12-03, every car) | done | animals: original run; crowd: captures |
 | Rescue helicopter (ours since 2026-12-03, every stage), bird strike | done | bird strike: original run, clip orientation |
 | Rain and snow particles | done | - |
 | Windscreen, wipers | partial | crack normal map, camera dirt |

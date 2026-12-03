@@ -85,13 +85,15 @@ class Writer:
         return len(self.accessors) - 1
 
 
-def write(path, doc, w):
+COPYRIGHT = ("Microsoft Rocketbox avatars and animations (MIT), Copyright (c) 2020 Microsoft; "
+             "vest, camera, push and far LOD by the ReRBR authors")
+
+
+def write(path, doc, w, copyright=COPYRIGHT):
     doc["buffers"] = [{"byteLength": len(w.blob)}]
     doc["bufferViews"] = w.views
     doc["accessors"] = w.accessors
-    doc["asset"] = {"version": "2.0", "generator": "ReRBR scripts/crowd/pack.py",
-                    "copyright": "Microsoft Rocketbox avatars and animations (MIT), Copyright (c) 2020 Microsoft; "
-                                 "vest, camera, push and far LOD by the ReRBR authors"}
+    doc["asset"] = {"version": "2.0", "generator": "ReRBR scripts/crowd/pack.py", "copyright": copyright}
     js = json.dumps(doc, separators=(",", ":")).encode()
     js += b" " * (-len(js) % 4)
     blob = bytes(w.blob) + b"\0" * (-len(w.blob) % 4)
@@ -112,7 +114,7 @@ def bytes_weights(ws):
     return out
 
 
-def figure(src, dst):
+def figure(src, dst, copyright=COPYRIGHT):
     doc, blob = read(src)
     w = Writer()
     for mesh in doc["meshes"]:
@@ -147,7 +149,7 @@ def figure(src, dst):
     doc.pop("extras", None)
     for node in doc["nodes"]:
         node.pop("extras", None)
-    return write(dst, doc, w)
+    return write(dst, doc, w, copyright)
 
 
 def slerp(a, b, f):
@@ -250,4 +252,5 @@ def main():
     print(f"total: {total / 1e6:.2f} MB")
 
 
-main()
+if __name__ == "__main__":
+    main()

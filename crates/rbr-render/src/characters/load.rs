@@ -697,11 +697,6 @@ impl<'a> Assets<'a> {
         self.textures.insert(key, StageTexture { request: name.to_owned(), image: Some(image), glow: None });
         key
     }
-
-    /// The file a loaded texture was read from.
-    pub(super) fn file(&self, key: TextureRef) -> Option<&str> {
-        self.textures.get(&key).map(|texture| texture.request.as_str())
-    }
 }
 
 fn draw_state(texture: Option<TextureRef>, opacity: bool) -> DrawState {
