@@ -535,8 +535,12 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   to the mask too (2026-12-03, `render/fog-paths-fix`: `fs_composite` blends 1 - transmittance into alpha,
   `fs_upscale` adds the alpha the effects changed, `fs_taa_mist` the mist's): with the inverse, past a dense fog
   behind it the dust vanished, cut along the background's depth edge (Komarov snow plume over the far fog; 4K now
-  matches the 1080p TAA shot, 0.75 its mean colour; TAA and no-AA shots byte-identical). Without TAA it still fades
-  there: every draw writes alpha, so there is no mask. (3) Sky pixels next to the
+  matches the 1080p TAA shot, 0.75 its mean colour; TAA and no-AA shots byte-identical). Without TAA too (2026-12-03, `render/noaa-fog`): `alpha_writes` keeps
+  only the car's blended draws' alpha whatever the anti-aliasing, the main frame clears to alpha 0, the skid marks and
+  the car's shadow decal write no alpha (`ALPHA_BLENDING` put theirs in the mask, also under TAA), `volume_march`
+  reads the mask on every path and the inverse (`volume_share`, `Effects::set_covered`) is gone. No-AA Komarov plume
+  matches TAA; the glass dims the fog as under TAA (Semetin rear window). Shots vs main (`/tmp/night/noaa-fog`): TAA
+  under 1e-5 on 7 shots; no-AA 532 0.020, Semetin 0.017, Komarov 0.010, rest under 0.005. (3) Sky pixels next to the
   stage march to the nearest depth about them (3x3): the resolved colour holds far twigs the jittered depth missed,
   unfogged black specks along Komarov's tree line. (4) The volume is lit before the particles over the resolve
   (they read last frame's froxels). Shots vs main (`/tmp/night/volume-fix`): the 4 fixed 0.016-0.12; controls day
