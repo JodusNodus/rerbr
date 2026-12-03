@@ -56,14 +56,15 @@ struct Air {
 ///
 /// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words (2026-11-21). The clear day's
 /// by [`Climate`] (2026-12-03): the clean air as Joux Verte's mountain against a photograph (`notes/assetto.md`: a
-/// warm grey at aerosol 0.2 drew it near white, this blue-grey within 15 levels of the photograph); the others at
-/// OPAC's clean continental, clean maritime, average continental and desert depths in the clean air's proportion
-/// (0.05 for 0.064), the desert's held under the `hazy` row's, their visibilities (2.5 times the reach) 15, 12.5 and
-/// 11.5 km; humid air greyer, dusty air warmer and deeper.
+/// warm grey at aerosol 0.2 drew it near white, this blue-grey within 15 levels of the photograph); the others ordered
+/// as OPAC's clean maritime, average continental and desert depths but held near the clean air's (0.12 continental
+/// flattened Odry's low sun in its forest, 0.08 still dimmed it), the desert's under the `hazy` row's; their
+/// visibilities (2.5 times the reach) 15, 16 and 14 km; humid air greyer, dusty air warmer and deeper. Not yet set
+/// against photographs as the clean air was.
 const CLEAR_AIR: Air = Air { aerosol: 0.05, hue: Vec3::new(0.55, 0.64, 0.80), reach: 7.7, height: 0.15 };
-const MARITIME_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.60, 0.67, 0.79), reach: 6.0, height: 0.2 };
-const CONTINENTAL_AIR: Air = Air { aerosol: 0.12, hue: Vec3::new(0.60, 0.66, 0.77), reach: 5.0, height: 0.2 };
-const ARID_AIR: Air = Air { aerosol: 0.15, hue: Vec3::new(0.68, 0.67, 0.64), reach: 4.6, height: 0.4 };
+const MARITIME_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.60, 0.67, 0.79), reach: 6.0, height: 0.2 };
+const CONTINENTAL_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.58, 0.65, 0.78), reach: 6.5, height: 0.2 };
+const ARID_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.67, 0.64), reach: 5.5, height: 0.4 };
 
 /// The climate a stage's place has (`relight::climate`), which picks its clear day's air; any other weather's air is
 /// the row's alone.
@@ -547,7 +548,7 @@ mod tests {
                 .unwrap()
         };
         let skies = [Climate::Clean, Climate::Maritime, Climate::Continental, Climate::Arid].map(sky);
-        assert!(skies.windows(2).all(|w| w[0].mie[0] < w[1].mie[0]));
+        assert!(skies.windows(2).all(|w| w[0].mie[0] <= w[1].mie[0]) && skies[0].mie[0] < skies[3].mie[0]);
         assert!(skies[1..]
             .iter()
             .all(|s| luminance(Vec3::from_slice(&s.haze[..3])) > luminance(Vec3::from_slice(&skies[0].haze[..3]))));
