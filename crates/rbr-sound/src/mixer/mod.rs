@@ -182,7 +182,6 @@ struct Banks {
     wiper_dry: Vec<Arc<Wave>>,
     glass_splats: Vec<Arc<Wave>>,
     surfaces: HashMap<(Material, bool), Arc<Wave>>,
-    words: HashMap<u32, Vec<Arc<Wave>>>,
     numbers: Vec<Arc<Wave>>,
     damage: Vec<Arc<Wave>>,
     /// A co-driver mod's voice (`Speech::Sample`).
@@ -452,7 +451,6 @@ impl Mixer {
                     [((m, false), surface(&pair[0])), ((m, true), surface(&pair[1]))]
                 })
                 .collect(),
-            words: bank.codriver.words.iter().map(|(&id, takes)| (id, shared(takes))).collect(),
             numbers: shared(&bank.codriver.numbers),
             damage: shared(&bank.codriver.damage),
             voice: Vec::new(),
@@ -669,12 +667,9 @@ impl Mixer {
                     v.pan = self.car_pan;
                 }
                 Command::Speech(speech) => {
-                    let pick = self.rng.rand() as usize;
+                    // A draw per entry, as 1.02's word takes had (the mixer's variations keep their numbers).
+                    self.rng.rand();
                     let (pri, wave) = match speech {
-                        Speech::Word(id) => (
-                            NOTE_PRIORITY,
-                            self.banks.words.get(&id).filter(|t| !t.is_empty()).map(|t| t[pick % t.len()].clone()),
-                        ),
                         Speech::Number(n) => {
                             (NOTE_PRIORITY, self.banks.numbers.get(n.wrapping_sub(1) as usize).cloned())
                         }

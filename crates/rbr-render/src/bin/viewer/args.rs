@@ -87,7 +87,8 @@ pub struct Args {
     /// `--default-bank`: a pack car with an FMOD bank plays the generated default bank instead (a pack car
     /// without one always does), for A/B renders.
     pub default_bank: bool,
-    /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
+    /// `--codriver-mod`: the Pacenote plugin whose co-driver says the notes (`rbr_sound::custom_codriver`); without it
+    /// the built-in pack.
     pub codriver_mod: Option<rbr_sound::custom_codriver::Choice>,
     /// `--crack`: damage events (code, functor index) that crack the windows.
     pub cracks: Vec<(u32, u32)>,
@@ -899,7 +900,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         volumes,
         codriver,
         default_bank,
-        codriver_mod: choice.named(),
+        codriver_mod: choice.resolve(),
         frames,
         profile,
         perf_log,
@@ -1232,7 +1233,8 @@ mod tests {
 
     #[test]
     fn codriver_mod_takes_its_options() {
-        assert_eq!(parse("track-54_E").unwrap().codriver_mod, None);
+        let builtin = rbr_sound::custom_codriver::builtin_plugin();
+        assert_eq!(parse("track-54_E").unwrap().codriver_mod.map(|c| c.plugin), builtin, "the built-in pack");
         let args = parse("--codriver-mod /p --codriver-voice a/b --codriver-style N.ini --pacenotes /n.ini").unwrap();
         let m = args.codriver_mod.unwrap();
         assert_eq!((m.plugin, m.voice.as_deref(), m.style.as_str()), (PathBuf::from("/p"), Some("a/b"), "N.ini"));

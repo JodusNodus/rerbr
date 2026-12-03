@@ -25,8 +25,9 @@ rules). Presentation tied to old assets is replaced by systems driven by the sim
   converted version under the same licence).
 - The retail co-driver voice is dropped (user, 2026-12-03): it cannot say all the pacenotes. The co-driver is the
   built-in pack or a community pack; a call a pack has no take for is skipped and logged once, never filled from
-  another voice. The ISO importer does not import the retail speech. To do: remove the retail voice reading from
-  `rbr-sound`. The rally school's instructor is not part of this.
+  another voice. The ISO importer does not import the retail speech. Done (2026-12-03): `rbr-sound` reads none of
+  it, the launcher offers no retail choice, and settings or command lines that named it get the built-in pack. The
+  rally school's instructor is not part of this.
 
 ## Direction (user, 2026-12-02)
 

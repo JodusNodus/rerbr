@@ -731,8 +731,8 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     clock
 }
 
-/// The HUD follows the custom co-driver's fired calls instead of the stage's notes when a custom voice calls the
-/// notes (`--codriver-mod` without `--no-codriver`): the choice the sound starts with (`start_sound`), stepped
+/// The HUD follows the co-driver pack's fired calls instead of the stage's notes when it calls the notes (the
+/// `--codriver-mod` pack or the built-in one, without `--no-codriver`): the choice the sound starts with (`start_sound`), stepped
 /// without an audio device, so the screen follows the voice even when the sound is off. On an error (on stderr)
 /// the 1.02 notes stay.
 pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, command: &[String]) {
