@@ -453,8 +453,8 @@ impl ApplicationHandler for App {
                             }
                             // Ours: calls the rescue helicopter, as the game flow does on a retire.
                             KeyCode::KeyK => {
-                                if let Some(characters) = &mut self.scene.characters {
-                                    characters.call_rescue();
+                                if let Some(rescue) = &mut self.scene.rescue {
+                                    rescue.call();
                                 }
                             }
                             _ => {}

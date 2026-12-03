@@ -246,8 +246,8 @@ impl SchoolSpeech {
     }
 }
 
-/// The sound's scripted events from the characters' `events` and the helicopter body at `helicopter` (stage frame,
-/// `Characters::rescue_position`).
+/// The sound's scripted events from the characters' and the rescue helicopter's `events` and its body at `helicopter`
+/// (stage frame, [`crate::rescue::Helicopter::position`]).
 pub fn events(events: &[Event], helicopter: Option<Vec3>) -> Events {
     let physics = |p: Vec3| [p.x, p.z, p.y];
     Events {

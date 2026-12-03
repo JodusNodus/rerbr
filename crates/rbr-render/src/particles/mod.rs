@@ -425,7 +425,7 @@ impl Particles {
         (mass, Thrown { bow: splats, ..thrown })
     }
 
-    /// The rescue helicopter's dust (`CRescueHelicopter::Burst`, [`crate::characters::Characters::take_smoke`]):
+    /// The rescue helicopter's dust (`CRescueHelicopter::Burst`, [`crate::rescue::Helicopter::take_smoke`]):
     /// one particle of `emitter` at each point (physics axes) with its velocity, thrown when [`Particles::follow`]
     /// steps the playback frame given with it. `Activate` cut the emitter's particle life to a fifth
     /// ([`crate::characters::scripted::SMOKE_LIFE`]) and set its intermediate alpha by rally; here on its first throw.

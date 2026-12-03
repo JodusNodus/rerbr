@@ -55,6 +55,7 @@ mod profile;
 mod puddles;
 pub mod relight;
 pub mod renderer;
+pub mod rescue;
 pub mod roadside;
 pub mod school_demo;
 mod sdl;

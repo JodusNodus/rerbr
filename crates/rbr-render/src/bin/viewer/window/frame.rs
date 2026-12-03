@@ -3,7 +3,8 @@
 use super::feed::Feed;
 use super::input::{movement, select_gear};
 use crate::draw::{
-    car_lens, demo_hint, dial_values, draw_car, draw_demo, draw_particles, readout, scripted_camera, step_characters,
+    apply_scripted, car_lens, demo_hint, dial_values, draw_car, draw_demo, draw_particles, readout, scripted_camera,
+    scripted_sound, step_scripted,
 };
 use crate::scene::take_damage;
 use crate::shown::{self, Feedback};
@@ -248,8 +249,8 @@ impl App {
             }
             // The race flow's retire codes 1 and 2 (and a rally incident with the gate shut) call the helicopter.
             if process.take_rescue_call() {
-                if let Some(characters) = &mut self.scene.characters {
-                    characters.call_rescue();
+                if let Some(rescue) = &mut self.scene.rescue {
+                    rescue.call();
                 }
             }
             // The rally school's speech, from the live record's school state.
@@ -268,14 +269,14 @@ impl App {
             self.clock += f64::from(dt);
         }
         let mut scripted_events = None;
-        if let Some(characters) = &mut self.scene.characters {
+        if self.scene.characters.is_some() || self.scene.rescue.is_some() {
             let race = self.scene.live.as_ref().and_then(|l| l.hud.race);
-            let events = step_characters(characters, self.scene.playback.as_ref(), self.clock, race);
-            scripted_events = Some(rbr_render::sound::events(&events, characters.rescue_position()));
+            let events = step_scripted(&mut self.scene, self.clock, race);
+            scripted_events = Some(scripted_sound(&self.scene, &events));
         }
         // The game's start orbit replaces the player's view until the go, and the helicam while the helicopter runs.
         let camera_record = self.scene.live.as_ref().and_then(|live| live.hud.camera);
-        let (heli, flip, _) = scripted_camera(self.scene.characters.as_ref());
+        let (heli, flip, _) = scripted_camera(&self.scene);
         let before = self.shown;
         self.shown = Shown::of(self.view, camera_record, heli, flip);
         // The Camera page shows the view it sets, also over the start orbit and the helicam.
@@ -340,9 +341,7 @@ impl App {
         let (views, centre) = triple::views(&lens, running.screens.as_ref(), screen, running.screen_aspect);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let view_projection = view_projections[centre];
-        if let Some(characters) = &mut self.scene.characters {
-            characters.apply(&mut running.renderer, &view_projections);
-        }
+        apply_scripted(&mut self.scene, &mut running.renderer, &view_projections);
         // The particles before the car: the glass takes their spray (after it, the last frame's).
         draw_particles(&mut self.scene, &mut running.renderer, view_projection);
         match &demo {

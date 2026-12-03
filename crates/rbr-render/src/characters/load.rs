@@ -131,7 +131,7 @@ pub struct Report {
     pub other_variant: usize,
     /// Items whose `Load` returned other than 0 (`load_birdstrike` 199 times in 200).
     pub declined: usize,
-    /// Characters of the scripted events: bird strikes, car-flip spectators and the rescue helicopter.
+    /// Characters of the scripted events: bird strikes and car-flip spectators.
     pub scripted: usize,
     /// Items that failed to load, with the reason.
     pub failed: BTreeMap<String, usize>,
@@ -146,8 +146,6 @@ pub struct Loaded {
     pub spawns: Vec<Spawn>,
     pub runs: HashMap<String, Chunk>,
     pub report: Report,
-    /// `rand()` after the load's draws, for the scripted events.
-    pub crt: random::CrtRand,
     /// The stage's visibility cells.
     pub cells: Vec<super::cells::Cell>,
 }
@@ -227,7 +225,7 @@ pub struct Options {
 }
 
 /// Loads the characters of stage `name` and adds their meshes and textures to `stage`: the stage's items, then the
-/// characters the exe loads itself (the car-flip spectators and the rescue helicopter, [`Role`]).
+/// characters the exe loads itself (the car-flip spectators, [`Role`]; the rescue helicopter is ours, [`crate::rescue`]).
 pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Result<Loaded, String> {
     let lbs_path = rbr_formats::stage_files::file_in(&data.install().join("Maps"), name, "lbs");
     let bytes = std::fs::read(&lbs_path).map_err(|e| format!("{}: {e}", lbs_path.display()))?;
@@ -262,7 +260,6 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
             spawns: Vec::new(),
             runs: HashMap::new(),
             report: Report::default(),
-            crt: random::CrtRand::srand(options.seed),
             cells: super::cells::cells(&parsed),
         },
     };
@@ -311,12 +308,7 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
             }
         }
     }
-    // `CPC_RescueHelicopter::Vf18` (0x452290) loads it when called; here with the stage.
-    if loader.spawn(0, "load_rescuechopper.lua", "run_rescuechopper.lua", (Vec3::ZERO, Vec3::ZERO), Role::Rescue) {
-        loader.loaded.report.scripted += 1;
-    }
     stage.textures.extend(loader.assets.textures);
-    loader.loaded.crt = loader.crt;
     Ok(loader.loaded)
 }
 
@@ -337,8 +329,6 @@ pub enum Role {
     Stage,
     /// Car-flip spectator `n` of five (`load_car_flip<n + 1>.lua`, impl +0xcc + 4n).
     Flip(usize),
-    /// The rescue helicopter.
-    Rescue,
 }
 
 /// The state of one load.
@@ -457,7 +447,7 @@ impl<'m> Geometry<'m> {
     }
 }
 
-/// A static mesh of a character model (the rescue helicopter's parts) as a mesh skinned whole to its node: the rest
+/// A static mesh of a character model as a mesh skinned whole to its node: the rest
 /// vertices are placed as the car loader places a part ([`crate::coords::part_to_car`]) and follow the node's pose
 /// from its bind matrix in the node table. Ours: how LocoMotion moves a static mesh with its node is not traced.
 fn rigid(skeleton: &Skeleton, table: &sgs::Hierarchy, mesh: &sgc::Mesh, template: Mesh) -> ModelMesh {

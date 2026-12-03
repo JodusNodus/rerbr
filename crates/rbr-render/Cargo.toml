@@ -35,12 +35,15 @@ rbr-recording = { path = "../rbr-recording" }
 rbr-school = { path = "../rbr-school" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-btb = { path = "../rbr-btb" }
+rbr-btb-writer = { path = "../rbr-btb-writer" }
 rbr-sound = { path = "../rbr-sound" }
 bytemuck = { version = "1.25", features = ["derive"] }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default
 egui-wgpu = { version = "0.37", default-features = false }
 futures-executor = "0.3"
 glam = "0.33"
+# The rescue helicopter's model (`rescue::model`), a glb in the binary.
+gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
 png = "0.18"
 sha2 = "0.10"
 wgpu = "30"

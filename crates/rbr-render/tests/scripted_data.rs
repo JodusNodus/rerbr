@@ -1,6 +1,6 @@
 //! The scripted events on retail data (`RBR_DATA`) and a recording (`RBR_RECORDINGS`): the car-flip spectators at
-//! `drive-rcv-help-corolla-34`'s recovery, and on `drive-v6-gravel-206-64` the rescue helicopter and forced bird
-//! strikes. The helicopter needs the longer drive: it lands 19.6 s after the call.
+//! `drive-rcv-help-corolla-34`'s recovery, and on `drive-v6-gravel-206-64` our rescue helicopter (`rbr_render::rescue`)
+//! and forced bird strikes. The helicopter needs the longer drive: it lands 19.5 s after the call.
 
 use glam::Vec3;
 use rbr_formats::data::Data;
@@ -21,23 +21,13 @@ fn setup(name: &str, drive: &str, options: Options) -> Option<(Characters, Drive
     Some((characters, Drive::parse(&bytes).expect("drive")))
 }
 
-/// The events of a drive's frames, with the rescue called on step `call`; the helicopter's distance to its landing point
-/// is checked on step `landed`.
-fn events(characters: &mut Characters, drive: &Drive, call: u32, landed: u32) -> Vec<(u32, Event)> {
+/// The events of a drive's frames.
+fn events(characters: &mut Characters, drive: &Drive) -> Vec<(u32, Event)> {
     let mut events = Vec::new();
     for (end, sample) in drive.frames() {
-        if sample.step == call {
-            characters.call_rescue();
-        }
         let car = characters.on_line(sample);
         characters.step(end, car);
         events.extend(characters.take_events().into_iter().map(|e| (sample.step, e)));
-        if sample.step == landed {
-            // Landed by now: its body is at the landing point.
-            let heli = characters.rescue_position().expect("the helicopter runs");
-            let landing = events.iter().find_map(|(_, e)| if let Event::RescueCalled(p) = e { Some(*p) } else { None });
-            assert!(heli.distance(landing.expect("called")) < 1.0, "{heli} {landing:?}");
-        }
     }
     events
 }
@@ -47,12 +37,11 @@ fn the_flip_spectators_follow_the_recovery() {
     let Some((mut characters, drive)) = setup("track-34_E", "drive-rcv-help-corolla-34", Options::default()) else {
         return;
     };
-    let events = events(&mut characters, &drive, 700, u32::MAX);
+    let events = events(&mut characters, &drive);
     let flips: Vec<_> =
         events.iter().filter(|(_, e)| matches!(e, Event::FlipStart(_) | Event::FlipEnd)).copied().collect();
     // The emit is on the frame that ends at post 1957; the HUD time is the drive's (7 ms a step): 1 s later, 3.5 s on.
     assert_eq!(flips, [(2099, Event::FlipStart(1)), (2599, Event::FlipEnd)], "{events:?}");
-    assert!(events.iter().any(|(step, e)| *step == 700 && matches!(e, Event::RescueCalled(_))));
 }
 
 #[test]
@@ -78,17 +67,52 @@ fn the_flip_spectators_play_their_clip_once() {
     assert!(at_start.is_some(), "the spectators started");
 }
 
+/// Our rescue helicopter (`rbr_render::rescue`) called at step 700 of `drive-v6-gravel-206-64`: planned on clear
+/// ground off the road near the car, the same on a second run; the helicam runs for the flow's 24 s; landed on its
+/// site by 20 s after the call.
 #[test]
-fn the_helicopter_lands_and_the_bystanders_follow_it() {
-    let Some((mut characters, drive)) = setup("track-64_E", "drive-v6-gravel-206-64", Options::default()) else {
-        return;
+fn the_rescue_helicopter_lands_on_clear_ground_near_the_car() {
+    use rbr_render::rescue::{site, Helicopter, HELICOPTER_TIME};
+    let (Some(data), Some(recordings)) = (Data::from_env(), std::env::var_os("RBR_RECORDINGS")) else { return };
+    let bytes = std::fs::read(PathBuf::from(recordings).join("drive-v6-gravel-206-64.bin")).expect("the recording");
+    let drive = Drive::parse(&bytes).expect("drive");
+    let frames: Vec<_> = drive.frames().collect();
+    let run = || {
+        let mut stage = stage::load(&data.install().join("Maps"), "track-64_E", Default::default()).expect("stage");
+        let mut rescue = Helicopter::load(&data, "track-64_E", &mut stage, 1).expect("the helicopter");
+        rescue.locate(&stage);
+        let probe = rbr_render::stage_probe::StageProbe::load(&data, "track-64_E").map(std::sync::Arc::new);
+        let posts = rbr_render::roadside::Roadside::load(&data, "track-64_E", probe.clone()).posts().to_vec();
+        rescue.set_ground(probe, posts);
+        rescue.set_rescue_step(Some(700));
+        let mut seen = Vec::new();
+        for (k, &(end, sample)) in frames.iter().enumerate() {
+            rescue.follow(frames.iter().copied(), k, &stage, Vec::new);
+            let called = rescue.take_events().into_iter().find_map(|e| match e {
+                Event::RescueCalled(at) => Some(at),
+                _ => None,
+            });
+            seen.push((end, sample.step, called, rescue.position(), rescue.active()));
+        }
+        (seen, rescue.plan().cloned())
     };
-    // Landed 19.6 s after the call (2795 steps), and the bystanders 24 s after it (f32 sums of 7 ms cross 24 a step
-    // early).
-    let events = events(&mut characters, &drive, 700, 3500);
-    assert!(events.iter().any(|(step, e)| *step == 700 && matches!(e, Event::RescueCalled(_))));
-    assert!(events.contains(&(4128, Event::RetireBystand)), "{events:?}");
-    assert!(characters.rescue().is_none());
+    let (seen, plan) = run();
+    let plan = plan.expect("called");
+    assert_eq!(plan.tier, site::Tier::Clear, "{plan:?}");
+    let call = seen.iter().position(|s| s.2.is_some()).expect("called");
+    assert_eq!(seen[call].1, 700);
+    let at = seen[call].2.unwrap();
+    let car = frames[call].1.car.position;
+    let near = Vec3::new(at.x - car[0], 0.0, at.z - car[1]).length();
+    assert!((15.0..=95.0).contains(&near), "{near}");
+    for &(end, step, _, position, active) in &seen[call..] {
+        let t = (end - seen[call].0) as f32;
+        assert_eq!(active, t < HELICOPTER_TIME, "step {step}");
+        if t > 20.0 {
+            assert!(position.unwrap().distance(at) < 2.0, "step {step}");
+        }
+    }
+    assert_eq!(run().1.unwrap(), plan, "the same plan again");
 }
 
 #[test]
