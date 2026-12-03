@@ -240,6 +240,10 @@ pub const GRADE_BRACKEN: [f32; 3] = lit([0.1, 0.095, 0.058]);
 pub const BRACKEN_BELOW: f64 = 1.5;
 /// Trees with at least this many neighbours (`stand_density`) stand in a wood: the tall narrow forms.
 pub(crate) const WOOD_NEIGHBOURS: usize = 6;
+/// A tree with at least this many trees in the 5 x 5 cells of 30 m about it (about 125 a hectare) stands in a closed wood,
+/// the tree set's `"wood": true` entries: the video's big woods hold gold crowns (P22 315-670), wood strips and edges
+/// along the fields are dull (s 1250-1341: 120-260; a farm's group 30-40).
+pub(crate) const CLOSED_WOOD: usize = 280;
 /// The shrub models drawn again in [`GRADE_BRACKEN`], and the share of low understorey shrubs (out of 4) that use them
 /// (3 of 4 read as an orange mass under the spruce, km 7.4-8.0, where the video's verge is green and grey).
 const BRACKEN_SHARE: u64 = 1;
@@ -2644,6 +2648,7 @@ impl Models {
         let cover_looks = |c: Cover| if c == Cover::Bramble { &brambles } else { &scrubs };
         let low_shrubs: Vec<_> = all_shrubs.iter().filter(|g| bracken(g)).cloned().collect();
         let density = stand_density(trees);
+        let woods = neighbours_in(trees, 30., 2, |t| t.kind != Kind::Shrub);
         let conifer_group = neighbours(trees, |t| t.kind == Kind::Conifer);
         // The detected crowns about a tree (not the fill), and the conifers among them: a spruce plantation's.
         let crowns_about = neighbours(trees, |t| !t.fill && t.kind != Kind::Shrub);
@@ -2704,7 +2709,7 @@ impl Models {
                         } else {
                             t
                         };
-                        let stand = (density(t), spruce_stand(t));
+                        let stand = (density(t), spruce_stand(t), woods(t) >= CLOSED_WOOD);
                         if let Some(placed) = ts.place(t, self, stand, shaded, first_row(t), near, blocks, ground) {
                             self.used_treeset.store(true, std::sync::atomic::Ordering::Relaxed);
                             return Some(placed);
@@ -2867,8 +2872,8 @@ struct TsTree {
     stand: String,
     /// The bark's gain against the leaf grade's (default 1): `"bark": 0.6` darkens white boles.
     bark: f32,
-    /// Only for placements in a wood (`"wood": true`, fill or [`WOOD_NEIGHBOURS`]) or only outside one (`false`); absent:
-    /// both. The woods' crowns and the open country's can take their own colouring of a model.
+    /// Only for placements in a closed wood (`"wood": true`, [`CLOSED_WOOD`]) or only outside one (`false`); absent: both.
+    /// The woods' crowns and the open country's can take their own colouring of a model.
     wood: Option<bool>,
 }
 
@@ -3481,7 +3486,7 @@ impl TreeSet {
         &self,
         t: &TreePlacement,
         models: &'a Models,
-        (density, spruce): (usize, bool),
+        (density, spruce, closed): (usize, bool, bool),
         shaded: bool,
         reach: Reach,
         near: &dyn Fn(&TreePlacement, [f64; 3]) -> bool,
@@ -3554,7 +3559,7 @@ impl TreeSet {
                     && e.larch == larch
                     && e.poplar == poplar
                     && !(first && e.back)
-                    && e.wood.is_none_or(|w| w == wood)
+                    && e.wood.is_none_or(|w| w == closed)
             })
             .collect();
         if families.is_empty() {
@@ -3870,14 +3875,24 @@ fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
 
 /// [`stand_density`] over the trees that pass `keep`.
 fn neighbours(trees: &[TreePlacement], keep: fn(&TreePlacement) -> bool) -> impl Fn(&TreePlacement) -> usize {
-    let cell = |v: f64| (v / 10.).floor() as i64;
+    neighbours_in(trees, 10., 1, keep)
+}
+
+/// The trees that pass `keep` in the cells of `size` m within `span` cells of a tree (itself included).
+fn neighbours_in(
+    trees: &[TreePlacement],
+    size: f64,
+    span: i64,
+    keep: fn(&TreePlacement) -> bool,
+) -> impl Fn(&TreePlacement) -> usize {
+    let cell = move |v: f64| (v / size).floor() as i64;
     let mut count: HashMap<(i64, i64), usize> = HashMap::new();
     for t in trees.iter().filter(|t| keep(t)) {
         *count.entry((cell(t.e), cell(t.n))).or_default() += 1;
     }
     move |t| {
         let (x, y) = (cell(t.e), cell(t.n));
-        (x - 1..=x + 1).flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j))).filter_map(|c| count.get(&c)).sum()
+        (x - span..=x + span).flat_map(|i| (y - span..=y + span).map(move |j| (i, j))).filter_map(|c| count.get(&c)).sum()
     }
 }
 
@@ -4655,7 +4670,7 @@ mod tests {
         for (height, fill, density) in [(24., false, 11), (24., false, 1), (24., true, 18), (13., false, 3)] {
             let mut t = tree(e, 200., height, 6., Kind::Conifer);
             t.fill = fill;
-            let placed = set.place(&t, &models, (density, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+            let placed = set.place(&t, &models, (density, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
             assert_eq!(placed.model, "ts:broad:scene", "{height} m fill={fill} density={density}");
         }
         // A placement whose larch roll hits takes the larch.
@@ -4663,10 +4678,10 @@ mod tests {
             e += 0.37;
         }
         let t = tree(e, 300., 24., 6., Kind::Conifer);
-        let placed = set.place(&t, &models, (3, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+        let placed = set.place(&t, &models, (3, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
         assert_eq!(placed.model, "ts:larch:scene");
         // A stand's wall takes no larch.
-        let placed = set.place(&t, &models, (11, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+        let placed = set.place(&t, &models, (11, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
         assert_ne!(placed.model, "ts:larch:scene");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -4694,7 +4709,7 @@ mod tests {
             for (k, fill) in [false, true].into_iter().enumerate() {
                 let mut t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 1.5, Kind::Conifer);
                 t.fill = fill;
-                let placed = set.place(&t, &models, (18, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+                let placed = set.place(&t, &models, (18, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
                 // The synthetic set's broadleaves are `bfull`, `bbare` and `bhalf`.
                 broad[k] += usize::from(placed.model.starts_with("ts:b") && placed.model != "ts:broad:scene");
             }
@@ -4705,14 +4720,14 @@ mod tests {
         // A tall conifer among woods neighbours keeps its needles: the stand's dark wall.
         for i in 0..100 {
             let t = tree(1000. + f64::from(i) * 3.7, 5000., 24., 1.5, Kind::Conifer);
-            let placed = set.place(&t, &models, (18, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+            let placed = set.place(&t, &models, (18, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
             assert!(!placed.model.starts_with("ts:b") || placed.model == "ts:broad:scene", "{}", placed.model);
         }
         // In a spruce plantation the fill keeps its needles too.
         for i in 0..100 {
             let mut t = tree(1000. + f64::from(i) * 3.7, 5000., 12., 1.5, Kind::Conifer);
             t.fill = true;
-            let placed = set.place(&t, &models, (18, true), false, Reach::Far, &near, &blocks, &ground).unwrap();
+            let placed = set.place(&t, &models, (18, true, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
             assert!(!placed.model.starts_with("ts:b") || placed.model == "ts:broad:scene", "{}", placed.model);
         }
     }
@@ -4744,7 +4759,7 @@ mod tests {
         for i in 0..200 {
             let t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 3., Kind::Broadleaf);
             for (k, first) in [Reach::First, Reach::Far].into_iter().enumerate() {
-                let state_full = set.place(&t, &models, (1, false), false, first, &near, &blocks, &ground);
+                let state_full = set.place(&t, &models, (1, false, false), false, first, &near, &blocks, &ground);
                 back_picks[k] += usize::from(state_full.is_some_and(|p| p.model == "ts:sback:scene"));
             }
         }
@@ -4773,9 +4788,8 @@ mod tests {
         let mut picks = [[0; 2]; 2];
         for i in 0..200 {
             let t = tree(1000. + f64::from(i) * 3.7, 5000. + f64::from(i % 13) * 5.3, 12., 3., Kind::Broadleaf);
-            for (k, fill) in [false, true].into_iter().enumerate() {
-                let t = TreePlacement { fill, ..t };
-                if let Some(p) = set.place(&t, &models, (1, false), false, Reach::Far, &near, &blocks, &ground) {
+            for (k, closed) in [false, true].into_iter().enumerate() {
+                if let Some(p) = set.place(&t, &models, (1, false, closed), false, Reach::Far, &near, &blocks, &ground) {
                     picks[k][usize::from(p.model == "ts:bhalf:scene")] += 1;
                 }
             }
@@ -4797,7 +4811,7 @@ mod tests {
             for i in 0..300 {
                 let mut t = tree(1000. + f64::from(i) * 37., 5000. + f64::from(i % 17) * 5.3, height, 5., Kind::Broadleaf);
                 t.fill = true;
-                let placed = set.place(&t, &models, (18, false), false, reach, &near, &blocks, &ground).unwrap();
+                let placed = set.place(&t, &models, (18, false, false), false, reach, &near, &blocks, &ground).unwrap();
                 counts[["ts:bfull:scene", "ts:bhalf:scene", "ts:bbare:scene"]
                     .iter()
                     .position(|b| *b == placed.model)
