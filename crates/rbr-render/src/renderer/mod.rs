@@ -403,7 +403,7 @@ impl Renderer {
         self.cloud_volume_shown() || (self.atmosphere.clouds.is_some() && self.skylight_on())
     }
 
-    /// Sets the time in seconds the moving parts of the frame are drawn at (water, rain, clouds, stars).
+    /// Sets the time in seconds the moving parts of the frame are drawn at (water, rain, stars).
     pub fn set_time(&mut self, seconds: f32) {
         self.time = seconds;
     }
@@ -531,7 +531,7 @@ impl Renderer {
     fn wind(&self) -> [f32; 4] {
         let rain = self.effects.rain();
         let landing = if self.wetness >= 1.0 { rain } else { 0.0 };
-        let (_, start) = cloud_volume::drift(&self.atmosphere);
+        let (_, start) = cloud_volume::field(&self.atmosphere);
         [self.time, start[0], landing, start[1]]
     }
 }

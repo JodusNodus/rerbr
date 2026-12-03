@@ -112,9 +112,7 @@ fn volume_density(p: vec3<f32>, h: f32, detail: bool) -> f32 {
     // Flat bases, and tops that rise with the cover and round off over their upper half (domes over the thickest).
     let top = mix(cloud_params.shape.y, cloud_params.shape.z, w);
     let profile = volume_remap(h, 0.0, 0.07) * (1.0 - volume_remap(h, top * 0.45, top));
-    let drift = vec3<f32>(frame.clouds.z, 0.0, frame.clouds.w) * frame.wind.x;
-    let q = p - drift + vec3<f32>(0.0, frame.wind.x * 0.5, 0.0);
-    let s = textureSampleLevel(cloud_shape_noise, cloud_sampler, q / cloud_params.shape.x, 0.0);
+    let s = textureSampleLevel(cloud_shape_noise, cloud_sampler, p / cloud_params.shape.x, 0.0);
     let cells = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
     let shape = volume_remap(s.r, cells - 1.0, 1.0) * profile;
     // The cover the shape is cut at: in a cumulus field never all of it, so that the noise carves every cloud (at the
@@ -123,7 +121,7 @@ fn volume_density(p: vec3<f32>, h: f32, detail: bool) -> f32 {
     let cover = select(w, w * VOLUME_COVER, frame.sun.w != 0.0);
     var density = volume_remap(shape, 1.0 - cover, 1.0) * cover;
     if (detail && density > 0.0) {
-        let d = textureSampleLevel(cloud_detail_noise, cloud_sampler, q / VOLUME_DETAIL_TILE, 0.0);
+        let d = textureSampleLevel(cloud_detail_noise, cloud_sampler, p / VOLUME_DETAIL_TILE, 0.0);
         let fine = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
         // Wispy at the base, billowing above.
         let erode = mix(fine, 1.0 - fine, clamp(h * 4.0, 0.0, 1.0)) * 0.55;
@@ -352,11 +350,9 @@ fn dimpled(dir: vec3<f32>, pixel: f32) -> vec4<f32> {
     let t = volume_shell(dir.y, DIMPLE_HEIGHT);
     let fade = 1.0 - smoothstep(DIMPLE_REACH * 0.4, DIMPLE_REACH, t);
     let xz = frame.eye.xz + dir.xz * t;
-    let drift = frame.clouds.zw * frame.wind.x * 1.4;
     let along = normalize(frame.clouds.zw + vec2<f32>(1e-3, 0.0));
     let across = vec2<f32>(-along.y, along.x);
-    let p = xz - drift;
-    var q = vec2<f32>(dot(p, along), dot(p, across)) / DIMPLE_CELL;
+    var q = vec2<f32>(dot(xz, along), dot(xz, across)) / DIMPLE_CELL;
     // A broad warp that bends the rolls, and a finer one that makes each cloudlet irregular.
     q += (vec2<f32>(cloud_value(q * 0.08), cloud_value(q * 0.08 + vec2<f32>(9.1, 4.7))) - 0.5) * 3.0;
     q += (vec2<f32>(cloud_value(q * 0.6 + vec2<f32>(3.3, 1.9)), cloud_value(q * 0.6 + vec2<f32>(7.7, 5.1))) - 0.5) * 0.4;
@@ -528,18 +524,13 @@ fn cloud_volume_over(colour: vec3<f32>, ndc: vec2<f32>) -> vec3<f32> {
 }
 
 // The cloud field the volume's weather map draws and the shadows' map reads: fractal value noise over the stage,
-// drifting with the wind (`frame.clouds.zw`, metres a second) and changing shape slowly, as much cover as the sky's
-// word says (`frame.clouds.x`, `Atmosphere::cloud_layer`).
+// standing still, as much cover as the sky's word says (`frame.clouds.x`, `Atmosphere::cloud_layer`).
 // The size of the largest cloud shapes, metres.
 const CLOUD_SCALE: f32 = 1700.0;
 // How much a cloud's shadow takes from the sunlit stage's light (its baked light holds sun and sky together).
 const CLOUD_SHADE: f32 = 0.38;
 // How much of the sun on the car a cloud takes.
 const CLOUD_CAR_SHADE: f32 = 0.8;
-// How fast the game's cloud faces turn about the vertical, radians a second: about the field's angular drift 30
-// degrees up, a turn in 25 minutes.
-const CLOUD_TURN: f32 = 0.0042;
-
 // A lattice point's value, 0 to 1: Hoskins' hash without sine (all float arithmetic, cheaper than `hash`), good to
 // lattice points in the tens of thousands, beyond any the layer reaches.
 fn cloud_hash(i: vec2<f32>) -> f32 {
@@ -558,40 +549,28 @@ fn cloud_value(p: vec2<f32>) -> f32 {
     return mix(low, high, u.y);
 }
 
-// Fractal value noise over the layer at `p` (in units of `CLOUD_SCALE`), `octaves` of them. Each octave drifts a
-// little against the others, so the shapes change slowly as they go.
+// Fractal value noise over the layer at `p` (in units of `CLOUD_SCALE`), `octaves` of them.
 fn cloud_noise(p: vec2<f32>, octaves: i32) -> f32 {
     var sum = 0.0;
     var amplitude = 0.5;
     var q = p;
-    let t = frame.wind.x * 0.004;
     for (var k = 0; k < octaves; k++) {
-        sum += amplitude * cloud_value(q + vec2<f32>(t, -0.6 * t) * f32(k));
+        sum += amplitude * cloud_value(q);
         q = q * 2.03 + vec2<f32>(1.7, 9.2);
         amplitude *= 0.5;
     }
     return sum / (1.0 - pow(0.5, f32(octaves)));
 }
 
-// The layer's coordinates (units of `CLOUD_SCALE`, drifting with the wind, from the sky's own origin) of stage
-// position `xz`.
+// The layer's coordinates (units of `CLOUD_SCALE`, from the sky's own origin) of stage position `xz`.
 fn cloud_at(xz: vec2<f32>) -> vec2<f32> {
-    return (xz - frame.clouds.zw * frame.wind.x) / CLOUD_SCALE + frame.wind.yw;
+    return xz / CLOUD_SCALE + frame.wind.yw;
 }
 
 // The slow warp that bends the shapes at layer position `p`, so they billow rather than repeat. It changes little
 // over a light lookup's reach, so that lookup takes the same.
 fn cloud_warp(p: vec2<f32>) -> vec2<f32> {
-    let t = frame.wind.x * 0.002;
-    return vec2<f32>(cloud_value(p * 0.6 + t), cloud_value(p * 0.6 + vec2<f32>(17.3, -t))) - 0.5;
-}
-
-// A game cloud face's vertex `position` (camera-anchored, a direction) turned about the vertical by the time.
-fn cloud_turn(position: vec3<f32>) -> vec3<f32> {
-    let a = CLOUD_TURN * frame.wind.x;
-    let c = cos(a);
-    let s = sin(a);
-    return vec3<f32>(c * position.x - s * position.z, position.y, s * position.x + c * position.z);
+    return vec2<f32>(cloud_value(p * 0.6), cloud_value(p * 0.6 + vec2<f32>(17.3, 0.0))) - 0.5;
 }
 
 // How much of the sun a cloud takes at `world` (0 none, 1 all), under clear sections by day: the shadow map holds the

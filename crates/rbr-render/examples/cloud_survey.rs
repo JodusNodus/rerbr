@@ -1,6 +1,6 @@
 //! Full-sky cloud opacity, without game files: cargo run --release -p rbr-render --example cloud_survey -- OUT
-//! Optional following arguments: weather control override (or `preset`), width (multiple of 16, default 256), time
-//! in seconds (default 0). Example: cloud_survey OUT preset 512 900, to check another resolution and wind phase.
+//! Optional following arguments: weather control override (or `preset`), width (multiple of 16, default 256).
+//! Example: cloud_survey OUT preset 512, to check another resolution.
 //! Each PNG is azimuth horizontally and sine of elevation vertically, horizon at the top, zenith at the bottom.
 //! RGB are low cloud, cirrus and combined opacity. CSV reports area above opacity 0.1 and 0.5, and mean opacity.
 
@@ -11,18 +11,17 @@ use std::io::Write;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let out = std::path::Path::new(args.first().ok_or("usage: cloud_survey OUT [CONTROL|preset] [WIDTH] [SECONDS]")?);
+    let out = std::path::Path::new(args.first().ok_or("usage: cloud_survey OUT [CONTROL|preset] [WIDTH]")?);
     let control = args.get(1).filter(|s| s.as_str() != "preset").map(|s| s.parse::<f32>()).transpose()?;
     let width = args.get(2).map(|s| s.parse::<u32>()).transpose()?.unwrap_or(256);
-    let time = args.get(3).map(|s| s.parse::<f32>()).transpose()?.unwrap_or(0.0);
-    if control.is_some_and(|v| !v.is_finite()) || !time.is_finite() {
-        return Err("control and time must be finite".into());
+    if control.is_some_and(|v| !v.is_finite()) {
+        return Err("control must be finite".into());
     }
     std::fs::create_dir_all(out)?;
     let gpu = request_gpu(&instance(), None)?;
     let survey = CloudSurvey::new(&gpu);
     let mut csv = std::fs::File::create(out.join("coverage.csv"))?;
-    writeln!(csv, "preset,section,position,time,control,low_visible,low_opaque,low_mean,cirrus_visible,cirrus_opaque,cirrus_mean,total_visible,total_opaque,total_mean,horizon_opaque")?;
+    writeln!(csv, "preset,section,position,control,low_visible,low_opaque,low_mean,cirrus_visible,cirrus_opaque,cirrus_mean,total_visible,total_opaque,total_mean,horizon_opaque")?;
     for (name, clouds) in [
         ("clear", Clouds::Clear),
         ("dimpled", Clouds::Dimpled),
@@ -46,10 +45,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for (position, eye) in
                 [Vec3::ZERO, Vec3::new(3000.0, 0.0, 5000.0), Vec3::new(-6000.0, 0.0, 2000.0)].into_iter().enumerate()
             {
-                let samples = survey.measure(&atmosphere, eye, time, control, width)?;
+                let samples = survey.measure(&atmosphere, eye, control, width)?;
                 write!(
                     csv,
-                    "{name},{section},{position},{time},{}",
+                    "{name},{section},{position},{}",
                     control.unwrap_or_else(|| atmosphere.cloud_layer())
                 )?;
                 assert!(samples.iter().all(|p| p.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))));

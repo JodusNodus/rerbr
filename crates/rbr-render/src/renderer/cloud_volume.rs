@@ -33,9 +33,6 @@ const WEATHER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
 /// changes the blend.
 const HELD_MOST: u32 = 16;
 
-/// How fast the clouds drift over the stage, metres a second (ours).
-const DRIFT_SPEED: f32 = 11.0;
-
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 struct Params {
@@ -48,14 +45,15 @@ struct Params {
 }
 
 /// The sky's own clouds (ours), from a hash of the section and the cover chosen over it, so that each stage and weather
-/// has its own: the direction they drift in (metres a second) and where their field starts (units of the layer,
-/// `cloud_at` in `cloud_volume.wgsl`).
-pub(super) fn drift(a: &Atmosphere) -> ([f32; 2], [f32; 2]) {
+/// has its own: the wind's direction (a unit vector over the stage's x and z), which the cirrus' streaks and the dimpled
+/// sheet's rolls lie along, and where their field starts (units of the layer, `cloud_at` in `cloud_volume.wgsl`). The
+/// clouds stand still (user decision 2026-12-03).
+pub(super) fn field(a: &Atmosphere) -> ([f32; 2], [f32; 2]) {
     let key = format!("{}/{:?}", a.section.as_deref().unwrap_or(""), a.clouds);
     let hash = key.bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
     let angle = (hash & 0xffff) as f32 / 65536.0 * std::f32::consts::TAU;
     let start = [((hash >> 16) & 0xff) as f32 * 7.3, (hash >> 24) as f32 * 7.3];
-    ([angle.cos() * DRIFT_SPEED, angle.sin() * DRIFT_SPEED], start)
+    ([angle.cos(), angle.sin()], start)
 }
 
 /// The clouds' layer by the sky's cover (ours): its base over the eye and thickness (metres), the cirrus' cover and

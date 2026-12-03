@@ -437,11 +437,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
 
 @vertex
 fn vs_clouded(v: VertexIn) -> CloudedOut {
-    var moved = drawn(v, v.instance);
-    if (camera_anchored()) {
-        moved.position = cloud_turn(v.position);
-    }
-    let o = vertex(moved);
+    let o = vertex(drawn(v, v.instance));
     return CloudedOut(
         o.clip, o.color, o.uv0, o.uv1, o.uv2, o.world, o.normal, o.specular, o.sky, o.bounce_sun, o.bounce_sky, o.wet,
         cloud_shadow(o.world),

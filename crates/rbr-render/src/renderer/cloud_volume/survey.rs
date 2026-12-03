@@ -118,20 +118,19 @@ impl CloudSurvey {
         Self { gpu: gpu.clone(), weather, march, weather_groups, march_groups, frame, params, weather_view }
     }
 
-    /// Measures a fixed field of `atmosphere` at `eye` and `time`. `control` overrides only the weather input, for
+    /// Measures the field of `atmosphere` at `eye`. `control` overrides only the weather input, for
     /// fitting the preset mapping. `width` sets the sample count, width * width/2. Returned RGB are opacity by layer.
     pub fn measure(
         &self,
         atmosphere: &Atmosphere,
         eye: Vec3,
-        time: f32,
         control: Option<f32>,
         width: u32,
     ) -> Result<Vec<[f32; 4]>, ReadbackError> {
         assert!(width >= 16 && width.is_multiple_of(16), "survey width must be a positive multiple of 16");
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         let frame =
-            FrameUniform::cloud_survey(atmosphere, eye, time, control.unwrap_or_else(|| atmosphere.cloud_layer()));
+            FrameUniform::cloud_survey(atmosphere, eye, control.unwrap_or_else(|| atmosphere.cloud_layer()));
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
         let texel = WEATHER_REACH / WEATHER_SIZE as f32;
         let corner = ((Vec2::new(eye.x, eye.z) - WEATHER_REACH * 0.5) / texel).floor() * texel;
