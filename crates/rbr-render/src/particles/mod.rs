@@ -428,16 +428,12 @@ impl Particles {
     /// The rescue helicopter's dust (`CRescueHelicopter::Burst`, [`crate::rescue::Helicopter::take_smoke`]):
     /// one particle of `emitter` at each point (physics axes) with its velocity, thrown when [`Particles::follow`]
     /// steps the playback frame given with it. `Activate` cut the emitter's particle life to a fifth
-    /// ([`crate::characters::scripted::SMOKE_LIFE`]) and set its intermediate alpha by rally; here on its first throw.
-    pub fn rescue_smoke(
-        &mut self,
-        smoke: crate::characters::scripted::Smoke,
-        particles: Vec<crate::characters::Thrown>,
-    ) {
+    /// ([`crate::rescue::dust::SMOKE_LIFE`]) and set its intermediate alpha by rally; here on its first throw.
+    pub fn rescue_smoke(&mut self, smoke: crate::rescue::dust::Smoke, particles: Vec<crate::rescue::dust::Thrown>) {
         let Some(pool) = self.sim.find(smoke.emitter) else { return };
         if self.rescue_pools.insert(pool) {
             let look = &mut self.sim.pools[pool].def.look;
-            look.life *= crate::characters::scripted::SMOKE_LIFE;
+            look.life *= crate::rescue::dust::SMOKE_LIFE;
             look.colors[1][3] = smoke.mid_alpha;
         }
         self.smoke.extend(particles.into_iter().map(|(frame, at, velocity)| (frame, pool, at, velocity)));

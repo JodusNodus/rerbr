@@ -452,11 +452,7 @@ impl ApplicationHandler for App {
                                 self.running.renderer.reset_history();
                             }
                             // Ours: calls the rescue helicopter, as the game flow does on a retire.
-                            KeyCode::KeyK => {
-                                if let Some(rescue) = &mut self.scene.rescue {
-                                    rescue.call();
-                                }
-                            }
+                            KeyCode::KeyK => self.scene.actors.call_rescue(),
                             _ => {}
                         }
                     }

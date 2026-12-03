@@ -1571,7 +1571,9 @@ until 420 m of clear path. `flight` (pure): 35 m/s cruise, flare and descent, to
 wind down from 24.5 s; it stays. Helicam (mode 8) while under `HELICOPTER_TIME`; the retail Burst/Smoke dust fed with
 its position. Cost: 0.9 ms CPU a frame while it moves (44k vertices transformed, 3.9 MB uploaded, like the car's
 parts), none once the rotors stop; helicam frame 1.6 ms GPU (62.8k triangles) on 64_E. Test
-`scripted_data.rs::the_rescue_helicopter_lands_on_clear_ground_near_the_car` (64_E: Clear, 90 m).
+`scripted_data.rs::the_rescue_helicopter_lands_on_clear_ground_near_the_car` (64_E: Clear, 90 m). The viewer drives it
+and the characters as one `actors::Actors` (load, step, camera, apply, sound, dust) on the scene's one collision probe;
+its dust types are `rescue/dust.rs`.
 
 ## Fences and dials
 

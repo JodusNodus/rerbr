@@ -25,7 +25,7 @@ impl Characters {
             Some(Flip::Start(code)) => self.flip_start(car, code),
             Some(Flip::End) => {
                 // The camera's handler goes back to the mode before (ours: also while the helicopter runs, whose
-                // camera comes first, `scripted_camera`).
+                // camera comes first, `crate::actors::Actors::camera`).
                 self.flip_camera = None;
                 // flag 1: every active spectator is released.
                 for actor in &mut self.actors {
@@ -37,11 +37,6 @@ impl Characters {
             }
             None => {}
         }
-    }
-
-    /// Gives the flip camera the stage's collision mesh to probe; without it the camera stands where its offset puts it.
-    pub fn set_probe(&mut self, probe: Option<std::sync::Arc<crate::stage_probe::StageProbe>>) {
-        self.probe = probe;
     }
 
     /// The car-flip camera (mode 13, `FUN_00487980`) while the spectators run, with field of view `fov` (the mode
