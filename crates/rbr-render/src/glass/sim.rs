@@ -474,7 +474,8 @@ impl Gpu {
         }
         let cells = grid.columns * grid.rows;
         fn begin(encoder: &mut wgpu::CommandEncoder) -> wgpu::ComputePass<'_> {
-            encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("glass sim"), timestamp_writes: None })
+            encoder
+                .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("glass sim"), timestamp_writes: None })
         }
         let record = |pass: &mut wgpu::ComputePass<'_>, from: usize, to: usize| {
             for (k, step) in self.pending.iter().enumerate().take(to).skip(from) {
