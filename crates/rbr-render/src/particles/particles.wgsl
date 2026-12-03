@@ -395,15 +395,22 @@ fn volume_share(clip: vec4<f32>) -> VolumeFog {
     return fog;
 }
 
-// `rgb` (display) at `world` through the volume, pre-compensated for the post pass: the composite applies the
+// `rgb` (display) at `world` through the volume. Over the resolved frame at its size (`effects.volume.y`) the
+// particle's alpha adds its coverage to the frame's glass mask, which keeps the composite's fog off it
+// (`volume_march` in `post.wgsl`): it is fogged to its own depth here, whole. Else the composite applies the
 // background's share over this pixel (`fs_pre_fog`: the air mixed over the display colour, the dust and the lamps
-// added in linear), so the shader takes it back out for the particle's own share, which the composite then
-// restores (exactly for an opaque particle; the blend of a thin one is linear while the air's mix is not, close
-// enough for the thin ones). `clip` is the fragment's clip position, for the composite's share at its pixel.
+// added in linear), so the shader takes it back out for the particle's own share, which the composite then restores
+// (exactly for an opaque particle; the blend of a thin one is linear while the air's mix is not, close enough for the
+// thin ones). That inverse is held between black and the particle's own colour: past a dense fog behind it (the
+// background's transmittance near 0) it ran to large negatives and positives, black and orange blotches over the
+// dust. `clip` is the fragment's clip position, for the composite's share at its pixel.
 fn volume_lit_rgb(world: vec3<f32>, clip: vec4<f32>, rgb: vec3<f32>) -> vec3<f32> {
     let marched = volume_march(world);
-    let fog = volume_share(clip);
     let want = linear(rgb * marched.transmittance + marched.air) + marched.own;
+    if (effects.volume.y > 0.5) {
+        return pow(want, vec3<f32>(1.0 / 2.2));
+    }
+    let fog = volume_share(clip);
     let shown = pow(max(want - fog.own, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
-    return (shown - fog.air) / max(fog.transmittance, 0.02);
+    return clamp((shown - fog.air) / max(fog.transmittance, 0.02), vec3<f32>(0.0), shown);
 }

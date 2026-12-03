@@ -524,6 +524,20 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   mean 52 to 40 (off 56, before the merge 31), Sardian 43 to 35 (off 38). Tuning knobs: fog density `height_fog.rs` (`mist`, OUR_* constants); haze colour
   `haze_table`/`haze_aerial` and `MIST_SKY` (`air.rs`); anisotropy `SUN_G`, `SUN_SHARE`, `LAMP_G`
   (`volume.wgsl`); dust `DUST_EXTINCTION` (`volumetrics/mod.rs`) and `dust.rs`; beam strength `BEAM_REACH`.
+  Artifact fixes (2026-12-03, `render/volume-artifacts`): (1) a fog volume's haze read the sky table along the raw
+  froxel ray, below the horizon the table's ground half: cold blue fog under a hard seam at the horizon (Semetin,
+  621 fog); now at `haze_colour`'s elevation (0.02-0.3). (2) The soft particles took the composite's fog back out
+  (`volume_lit_rgb`) although over the TAA resolve their alpha is in the glass mask, which already keeps that fog
+  off them; with a dense fog behind (transmittance to 0.02) the inverse ran to black and orange blotches (532 dust),
+  a glowing rim and a cut at the ground line (Komarov snow). Now over the resolve at the frame's size
+  (`effects.volume.y`, `Effects::set_covered`) they fog themselves only; else (no TAA, upscaling, the half-size
+  target, which writes no alpha) the inverse stays, clamped to black..own colour. (3) Sky pixels next to the
+  stage march to the nearest depth about them (3x3): the resolved colour holds far twigs the jittered depth missed,
+  unfogged black specks along Komarov's tree line. (4) The volume is lit before the particles over the resolve
+  (they read last frame's froxels). Shots vs main (`/tmp/night/volume-fix`): the 4 fixed 0.016-0.12; controls day
+  Gabiria, golden 532, night Sardian under 0.0007; rain Falstone 0.0066 (the haze under the horizon, same fix as 1).
+  With fog off at night the headlights still light the volume's air (`BEAM_AIR`, 40 m), but the clear base air is
+  too thin to show it: the old beams pass's glow in clear air is gone by design.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's
   own occlusion is unchanged; load +0.0 to 0.1 s (Semetin 0.2 to 0.3 s).

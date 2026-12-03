@@ -144,10 +144,13 @@ fn table_uv(dir: vec3<f32>) -> vec2<f32> {
 }
 
 // The haze's display colour along `dir` (`sky_table_light` in `sky_lut.wgsl`): what the analytic fog mixes at
-// the pixel this froxel shades, so the march starts from the same light. The analytic haze adds its own forward
-// lobe over this (`haze_colour` in `shader.wgsl`); the march's shadowed sun lobe stands in for both.
+// the pixel this froxel shades, so the march starts from the same light, at the elevation `haze_colour` takes it
+// (`shader.wgsl`: the sky just over the horizon, never below it; the table's lower half is the ground's light, and
+// read there the fog turned cold blue under the horizon with a hard seam along it). The analytic haze adds its own
+// forward lobe over this; the march's shadowed sun lobe stands in for both.
 fn haze_table(dir: vec3<f32>) -> vec3<f32> {
-    return textureSampleLevel(sky_shown_table, linear_sampler, table_uv(dir), 0.0).rgb;
+    let level = normalize(vec3<f32>(dir.x, clamp(dir.y, 0.02, 0.3), dir.z));
+    return textureSampleLevel(sky_shown_table, linear_sampler, table_uv(level), 0.0).rgb;
 }
 
 // The aerial table's reach, km (`SKY_AERIAL_REACH` in `sky_lut.wgsl`), and the nearest distance read from it,
