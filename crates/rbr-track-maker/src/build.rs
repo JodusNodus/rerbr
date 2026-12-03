@@ -92,8 +92,8 @@ const VERGE_PATCH: f64 = 2.5;
 /// The near picture's class tint and soil variation feather over [`CLASS_FEATHER`] metres once this far from the paved
 /// edge (none within .0 m, whole at .1 m): near the road every pixel keeps its class, further out neighbouring parcels
 /// of field read as one with soft variation instead of jumping in ground colour at their borders. The woods' litter
-/// fades out over the same metres: past the roadside the ground under scattered trees is pasture again, not the woods'
-/// floor (whose brown halos would otherwise read as dark parcels on the far hillsides).
+/// fades out over the same metres where the crown cover is low (scattered trees read as pasture again); closed woods
+/// keep their floor at any distance.
 const CLASS_NEAR: (f64, f64) = (40., 65.);
 const CLASS_FEATHER: f64 = 16.;
 
@@ -2184,6 +2184,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let mut tiles = BTreeMap::<(usize, usize, (i64, i64)), Builder>::new();
     // Leaf litter under the woods' crowns (the photo shows their canopy, not the floor).
     let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
+    // Crown cover averaged over about 20 m for the litter's distance fade (closed woods keep their floor).
+    let cover_grid = crowns.as_ref().map(|c| c.cover_grid());
     let detail = match (input.photo_pack(), input.ground_image) {
         (Some(pack), Some(_)) => Some(detail::load_pack(&pack)?),
         _ => None,
@@ -2308,12 +2310,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ramp(edge + jitter, from.0, from.1)
         });
         // With the verge look a wooded verge is leaf litter to the edge on the patches ([`woods_verge_patch`]), the same
-        // patches where the GPU sward gives way below. Past the roadside the litter fades out (see `CLASS_NEAR`):
-        // no brown halos around the far trees, whose ground is pasture again.
+        // patches where the GPU sward gives way below. Past the roadside the litter fades out (see `CLASS_NEAR`), but
+        // only where the crown cover is low: closed woods keep their floor at any distance, and the roadside keeps its
+        // litter everywhere. `fade` is the cover fade's weight.
         let litter: [f64; 3] = std::array::from_fn(|k| {
             let patch = if verge_look { woods_verge_patch(t.pos[k]) } else { 0. };
             let far = ramp(along.clearance(t.pos[k][0], t.pos[k][1]).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
-            litter[k] * verge[k].max(patch) * far
+            let fade =
+                1. - ramp(f64::from(cover_grid.as_ref().map_or(0., |g| g.at(t.pos[k][0], t.pos[k][1]))), 0.3, 0.6);
+            litter[k] * verge[k].max(patch) * (1. - far * fade)
         });
         // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
         let wood_grass = t.pos.map(|p| match &crowns {
@@ -2412,9 +2417,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
                 let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
                 let litter = if detail.as_ref().is_some_and(|d| d.has_litter()) {
-                    // As in `class_corners`: no litter past the roadside.
+                    // As in `class_corners`: litter fades past the roadside except in closed woods.
                     let far = ramp(along.clearance(at(0), at(1)).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
-                    crowns.as_ref().map_or(0., |c| f64::from(c.coverage(at(0), at(1), bank::GROW))) * far
+                    let fade = 1. - ramp(f64::from(cover_grid.as_ref().map_or(0., |g| g.at(at(0), at(1)))), 0.3, 0.6);
+                    crowns.as_ref().map_or(0., |c| f64::from(c.coverage(at(0), at(1), bank::GROW))) * (1. - far * fade)
                 } else {
                     0.
                 };

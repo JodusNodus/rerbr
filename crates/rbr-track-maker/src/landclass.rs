@@ -405,16 +405,24 @@ impl Map {
     }
 
     /// The blurred open-class shares at `(x, y)` (see [`Map::soften`]), meadow whole off the map. The far blend of the
-    /// layers samples this; near the road the crisp [`Map::shares`] stands.
+    /// layers samples this; near the road the crisp [`Map::shares`] stands. Bilinear over the cells, so borders never
+    /// follow the grid in steps.
     pub fn soft_open(&self, x: f64, y: f64) -> [f32; OPEN] {
-        let (gx, gy) = ((x / SOFT_CELL).floor() as i64, (y / SOFT_CELL).floor() as i64);
-        self.tiles
-            .get(&(gx.div_euclid(SOFT_SIDE as i64), gy.div_euclid(SOFT_SIDE as i64)))
-            .filter(|t| !t.soft.is_empty())
-            .map(|t| {
-                t.soft[gy.rem_euclid(SOFT_SIDE as i64) as usize * SOFT_SIDE + gx.rem_euclid(SOFT_SIDE as i64) as usize]
-            })
-            .unwrap_or([1., 0., 0., 0., 0.])
+        let cell = |gx: i64, gy: i64| {
+            self.tiles
+                .get(&(gx.div_euclid(SOFT_SIDE as i64), gy.div_euclid(SOFT_SIDE as i64)))
+                .filter(|t| !t.soft.is_empty())
+                .map(|t| {
+                    t.soft[gy.rem_euclid(SOFT_SIDE as i64) as usize * SOFT_SIDE
+                        + gx.rem_euclid(SOFT_SIDE as i64) as usize]
+                })
+                .unwrap_or([1., 0., 0., 0., 0.])
+        };
+        let (fx, fy) = (x / SOFT_CELL - 0.5, y / SOFT_CELL - 0.5);
+        let (gx, gy) = (fx.floor() as i64, fy.floor() as i64);
+        let (tx, ty) = ((fx - gx as f64) as f32, (fy - gy as f64) as f32);
+        let (a, b, c, d) = (cell(gx, gy), cell(gx + 1, gy), cell(gx, gy + 1), cell(gx + 1, gy + 1));
+        std::array::from_fn(|k| (a[k] * (1. - tx) + b[k] * tx) * (1. - ty) + (c[k] * (1. - tx) + d[k] * tx) * ty)
     }
 
     /// The field of plough or crop under `(x, y)`.
