@@ -3,33 +3,26 @@
 //! egui [`paint`] the HUD uses, tessellated and rasterized here on the CPU.
 //!
 //! Run: `cargo run -p rbr-render --example pace_sheet` (writes `/tmp/discless-pace-icons/sheet.png`).
-//! `--sprites` uses the install's sprites (`RBR_DATA`), `--scale N` renders N pixels per point (1 is HUD size),
-//! and `--out FILE` chooses the PNG.
+//! `--scale N` renders N pixels per point (1 is HUD size), and `--out FILE` chooses the PNG.
 
 use std::collections::HashMap;
 
 use egui::{Align2, ClippedPrimitive, Color32, ColorImage, FontId, Pos2, Rect, TextureId, Vec2};
-use rbr_formats::data::Data;
 use rbr_render::hud::pace::{self, Kind, Mods, Symbol};
-use rbr_render::hud::stock::pace::{paint, Sprites, SIZE};
+use rbr_render::hud::stock::pace::{paint, SIZE};
 
 /// Points per cell and the render scale.
 const CELL: Vec2 = Vec2::new(120.0, 112.0);
 
 fn main() {
     let mut scale = 2.0;
-    let mut sprites = Sprites::default();
     let mut out = "/tmp/discless-pace-icons/sheet.png".to_owned();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--sprites" => {
-                let data = Data::from_env().expect("--sprites needs RBR_DATA");
-                sprites = Sprites::load(&data);
-            }
             "--scale" => scale = args.next().expect("--scale needs a number").parse().expect("scale"),
             "--out" => out = args.next().expect("--out needs a file"),
-            _ => panic!("unknown argument {arg}: use --sprites, --scale N or --out FILE"),
+            _ => panic!("unknown argument {arg}: use --scale N or --out FILE"),
         }
     }
     let rows = sheet_rows();
@@ -38,7 +31,6 @@ fn main() {
     let ctx = egui::Context::default();
     let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
     let full = ctx.run_pass(raw, |ctx| {
-        sprites.upload(ctx);
         let painter = ctx.layer_painter(egui::LayerId::background());
         for (row, r) in rows.iter().enumerate() {
             for (col, cell) in r.cells.iter().enumerate() {
@@ -47,7 +39,7 @@ fn main() {
                 painter.rect_filled(Rect::from_min_size(origin.to_pos2(), CELL), 0.0, bg);
                 let rect =
                     Rect::from_center_size((origin + Vec2::new(CELL.x / 2.0, CELL.y / 2.0 - 12.0)).to_pos2(), SIZE);
-                paint(&painter, rect, &cell.symbol, cell.alpha, &sprites);
+                paint(&painter, rect, &cell.symbol, cell.alpha);
                 let ink = if col % 2 == 0 { Color32::from_gray(200) } else { Color32::from_gray(30) };
                 painter.text(
                     (origin + Vec2::new(CELL.x / 2.0, CELL.y - 16.0)).to_pos2(),

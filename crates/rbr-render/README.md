@@ -26,12 +26,11 @@ scripts/launcher.sh   # live drives: the launcher runs viewer --live rbr-standal
 - `motion_blur`: opt-in motion blur along each pixel's screen motion (`--enhance blur`, with TAA)
 - `effects`, `puddles`: GPU rain, wet roads
 - `car/`: car loading, parts, cabin bake
-- `car_shadow`: shadow decal
 - `lights`: lamps
 - `damage`, `damage_parts`, `crack_decal`, `dirt`: damage visuals
 - `particles/`: particles
 - `glass/`: windscreen and wipers
-- `skidmarks`, `skidmarks_pass`, `tyre_marks`: the 1.02 skid marks and our tyre marks (`marks`)
+- `skidmarks_pass`, `tyre_marks`: our tyre marks
 - `grass`: grass field near the road (`--enhance grass`)
 - `mirrors`: cockpit mirrors
 - `upscale`: textures upscaled at load

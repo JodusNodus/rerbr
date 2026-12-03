@@ -370,9 +370,7 @@ impl Renderer {
         self.write_frames(view_projection, sky_view_projection, shadow_matrices, View::Main);
 
         let t = mark(profiler, encoder);
-        // The contact layer only under `Enhance::contact`.
-        let layers = 1 + usize::from(self.enhance.contact);
-        for (layer, pipeline) in self.shadow_layers.iter().zip(&self.shadow_pipelines).take(layers) {
+        for (layer, pipeline) in self.shadow_layers.iter().zip(&self.shadow_pipelines) {
             if shadow_matrices.is_none() {
                 break;
             }
@@ -706,9 +704,6 @@ impl Renderer {
         if let Some(marks) = &self.skid_marks {
             marks.draw(&mut pass, &self.queue, view_projection, light, lamps);
         }
-        if let Some(shadow) = &self.car_shadow {
-            shadow.draw(&mut pass, &self.queue, view_projection, light, lamps);
-        }
         if let Some(bulbs) = &self.lamp_bulbs {
             bulbs.draw(&mut pass, &self.queue, view_projection, size.height, self.lamp_glow());
         }
@@ -875,8 +870,7 @@ impl Renderer {
         }
     }
 
-    /// The light on the skid marks and the car's shadow decal, whose colours are the game's for the lit ground (ours):
-    /// at night the moon's (`Atmosphere::moonlight`), at dusk the fading day's.
+    /// The light on our tyre marks (ours): at night the moon's (`Atmosphere::moonlight`), at dusk the fading day's.
     fn mark_light(&self) -> Vec3 {
         if let Some(day) = self.day_light() {
             return Vec3::splat(day.level(self.atmosphere.sun_direction.y));

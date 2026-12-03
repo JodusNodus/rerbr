@@ -29,12 +29,10 @@
 //! With `--screenshot` and `--frames` it logs the frames drawn only.
 //!
 //! `--enhance LIST` turns on renderer additions beyond the game's look (`renderer::Enhance`): a comma-separated list of
-//! `anisotropy`, `cabin` (the cockpit lit by the sky it sees and the sun through the glass), `contact` (the soft
-//! contact shadow in place of the game's car shadow decal), `decals` (painted skid marks blended), `lighting` (our sky,
-//! haze, volumetric clouds, sun shadows, ambient occlusion and reflection probes), `marks` (our tyre marks),
-//! `particles`, `water` (flowing water) and `wet` (puddles), or `all`; the removed `ao`, `hdr`, `lens`, `msaa`, `taa`
-//! and `wind` are
-//! accepted and ignored.
+//! `anisotropy`, `cabin` (the cockpit lit by the sky it sees and the sun through the glass), `decals` (painted skid
+//! marks blended), `lighting` (our sky, haze, volumetric clouds, sun shadows, ambient occlusion and reflection probes),
+//! `water` (flowing water) and `wet` (puddles), or `all`; the removed `contact` and `marks` (the soft car
+//! shadow and our tyre marks, always drawn) are accepted and ignored.
 //! Night is a time of day: `--clock HH:MM` after dusk (the stage lit by the moon and the car's lamps).
 //! `--anti-aliasing taa|off` is the frame's anti-aliasing: one sample a pixel jittered and gathered over the frames (the
 //! default; `RBR_TAA_DEBUG=motion` or `mask` shows its motion or glass mask), or one sample a pixel, the cut-outs
@@ -297,7 +295,7 @@ fn run() -> Result<(), String> {
         }
         (None, Some(path)) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
-            screenshot::screenshot(&mut scene, &args, &data, path).map_err(|e| e.to_string())
+            screenshot::screenshot(&mut scene, &args, path).map_err(|e| e.to_string())
         }
         (None, None) => window::run_window(args, data, fmod_bank, default_fmod),
     };

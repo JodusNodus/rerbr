@@ -5,19 +5,12 @@
 //! - the wheel spray ([`super::wheel_spray`]), in the dust colour [`Drawn::load`](super::Drawn::load) measures;
 //! - the exhaust, debris, sparks, fire, steam and pops at the car's points;
 //! - bush strikes' leaves and twigs ([`super::damping`]);
-//! - our skid table ([`skidmarks`]) and a procedurally generated skid texture ([`skid_texture`]);
 //! - the track emitters' chimney smoke, from the `.dls`.
 
-use crate::skidmarks::{Record, Skidmarks};
 use glam::Vec3;
 
 use super::sim::{EmitterDef, Look, Shape, Simulation};
-use super::wheel_spray::ground::{self, Kind};
 use super::wheel_spray::sprites;
-
-/// The skid texture's size, texels: eight trail strips side by side, as the file's (`skidmarks_pass.rs`).
-pub const SKID_WIDTH: u32 = 256;
-pub const SKID_HEIGHT: u32 = 64;
 
 /// A pool of our description: emitted by count from the game's rules (`car.rs`, `wheel_spray`), never by rate, except
 /// the fire and its smoke (level times [`FIRE_RATE`]/[`FIRE_SMOKE_RATE`).
@@ -209,108 +202,9 @@ fn shade_pad(shade: [f32; 3], alpha: f32) -> [f32; 4] {
     [shade[0], shade[1], shade[2], alpha]
 }
 
-/// Our skid table: one record per surface id that lays a mark, from the exe's material table (`ground.rs`). Tarmac
-/// lays dark rubber with slip only; gravel and dirt a pale loose trail; grass a faint flattened one; snow a soft light
-/// trail even driving straight (general 0.22, as packed snow keeps tracks); water and props lay none.
-pub fn skidmarks() -> Skidmarks {
-    let mut records = Vec::new();
-    for id in 0..256 {
-        let (rgb, texture, flush, general, rubber) = match ground::material(id).kind {
-            Kind::Tarmac => ([0.10, 0.10, 0.105], 0, 0.3, 0.0, 0.6),
-            Kind::Gravel => ([0.45, 0.38, 0.31], 1, 0.45, 0.0, 0.5),
-            Kind::Dirt => ([0.32, 0.26, 0.20], 1, 0.45, 0.0, 0.5),
-            Kind::Grass => ([0.24, 0.32, 0.17], 2, 0.5, 0.0, 0.35),
-            Kind::Snow => ([0.78, 0.81, 0.88], 3, 0.35, 0.22, 0.5),
-            Kind::Water | Kind::None => continue,
-        };
-        records.push(Record {
-            material: id,
-            label: String::new(),
-            texture,
-            rgb,
-            size: 1.0,
-            flush,
-            general,
-            rubber_reduction: 0.0,
-            rubber_multiplier: rubber,
-            depth_reduction: 0.0,
-            depth_multiplier: 0.0,
-            dirt_reduction: 0.0,
-            dirt_multiplier: 0.0,
-        });
-    }
-    Skidmarks { records, aliases: Vec::new() }
-}
-
-/// The skid texture's cells by record texture index: twin tread bands on tarmac, a broken trail on loose ground, a
-/// faint smudge on grass, a soft band on snow, and alternate densities of the same after them.
-pub fn skid_texture() -> Vec<u8> {
-    let (w, h) = (SKID_WIDTH as usize, SKID_HEIGHT as usize);
-    let mut rgba = Vec::with_capacity(w * h * 4);
-    for row in 0..h {
-        for col in 0..w {
-            let (cell, u) = (col / 32, (col % 32) as f32 / 32.0);
-            let v = row as f32 / h as f32;
-            let alpha = skid_alpha(cell as u32, u, v);
-            rgba.extend([255, 255, 255, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8]);
-        }
-    }
-    rgba
-}
-
-/// The texture's alpha at `u` across the mark (0 edge a, 1 edge b) and `v` along it, in cell `cell`.
-fn skid_alpha(cell: u32, u: f32, v: f32) -> f32 {
-    // Tileable value noise over the cell, for the trail's uneven edges (periods divide the cell).
-    let lumps = 0.55 * cell_noise(cell, u, v, 4, 16) + 0.45 * cell_noise(cell, u, v, 8, 32);
-    let band = |from: f32, to: f32| smoothstep01((u - from) / 0.06) * smoothstep01((to - u) / 0.06);
-    let streaks = 0.75 + 0.25 * (v * std::f32::consts::TAU * 6.0 + lumps * 4.0).sin();
-    match cell % 8 {
-        0 => 0.85 * (band(0.16, 0.40) + band(0.60, 0.84)).min(1.0) * (0.7 + 0.3 * lumps) * streaks,
-        4 => 0.8 * band(0.32, 0.68) * (0.7 + 0.3 * lumps) * streaks,
-        1 | 5 => {
-            let centre = 1.0 - (u - 0.5).abs() * 2.0;
-            let broken = smoothstep01((centre * (0.45 + 0.55 * lumps) - 0.35) / 0.25);
-            if cell % 8 == 1 {
-                0.7 * broken
-            } else {
-                0.85 * smoothstep01((centre * (0.5 + 0.5 * lumps) - 0.25) / 0.25)
-            }
-        }
-        2 | 6 => 0.32 * band(0.05, 0.95) * (0.6 + 0.4 * lumps),
-        _ => 0.5 * band(0.08, 0.92) * (0.8 + 0.2 * lumps) * streaks,
-    }
-}
-
-fn smoothstep01(x: f32) -> f32 {
-    let t = x.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-fn cell_hash(cell: u32, x: i32, y: i32) -> f32 {
-    let mut h = (cell.wrapping_mul(0x8da6b343) ^ (x as u32).wrapping_mul(0xd8163841))
-        .wrapping_add((y as u32).wrapping_mul(0x5bd1e995));
-    h ^= h >> 13;
-    h = h.wrapping_mul(0x5bd1e995);
-    h ^= h >> 15;
-    (h & 0xffff) as f32 / 65535.0
-}
-
-/// Tileable value noise over the cell: `px` by `py` periods (both divide the cell's texels).
-fn cell_noise(cell: u32, u: f32, v: f32, px: i32, py: i32) -> f32 {
-    let (x, y) = (u * px as f32, v * py as f32);
-    let (i, j) = (x.floor() as i32, y.floor() as i32);
-    let (fu, fv) = (x - i as f32, y - j as f32);
-    let (su, sv) = (fu * fu * (3.0 - 2.0 * fu), fv * fv * (3.0 - 2.0 * fv));
-    let at = |a: i32, b: i32| cell_hash(cell, a.rem_euclid(px), b.rem_euclid(py));
-    let top = at(i, j) + (at(i + 1, j) - at(i, j)) * su;
-    let bottom = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * su;
-    top + (bottom - top) * sv
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_recording::particles::TyreParticles;
 
     #[test]
     fn the_pools_the_game_looks_up_are_there() {
@@ -329,52 +223,6 @@ mod tests {
             "g_car_sparks_emitter",
         ] {
             assert!(sim.find(name).is_some(), "{name}");
-        }
-    }
-
-    #[test]
-    fn every_loose_and_hard_surface_lays_a_mark_and_props_lay_none() {
-        let table = skidmarks();
-        assert!(!table.records.is_empty());
-        for id in 0..256 {
-            let lays = table.record(id).is_some();
-            assert_eq!(
-                lays,
-                !matches!(ground::material(id).kind, Kind::Water | Kind::None),
-                "surface {id} ({:?})",
-                ground::material(id).kind
-            );
-        }
-    }
-
-    #[test]
-    fn a_sliding_wheel_lays_a_mark_but_a_rolling_one_lays_none() {
-        let tarmac = (0..256).find(|&id| ground::material(id).kind == Kind::Tarmac).unwrap();
-        let payload = |rubber: f32| TyreParticles {
-            wheel: 0,
-            contact: true,
-            edges: [[0.0, -0.1, 0.0], [0.0, 0.1, 0.0]],
-            rubber,
-            surfaces: [tarmac, tarmac],
-            ..TyreParticles::default()
-        };
-        let mut marks = crate::skidmarks::SkidMarks::new(skidmarks());
-        marks.step(&[payload(0.0)], 0.5);
-        assert!(marks.marks(0).is_empty(), "rolling straight lays nothing on tarmac");
-        marks.step(&[payload(6.0)], 0.5);
-        assert!(!marks.marks(0).is_empty(), "a slide lays rubber");
-    }
-
-    #[test]
-    fn the_skid_texture_is_eight_clear_edged_strips() {
-        let rgba = skid_texture();
-        assert_eq!(rgba.len(), (SKID_WIDTH * SKID_HEIGHT * 4) as usize);
-        for cell in 0..8 {
-            let edge = |col: usize| rgba[(10 * SKID_WIDTH as usize + cell * 32 + col) * 4 + 3];
-            assert_eq!(edge(0), 0, "cell {cell}'s edges are clear");
-            assert_eq!(edge(31), 0, "cell {cell}'s edges are clear");
-            let middle: u32 = (4..28).map(|col| edge(col) as u32).sum();
-            assert!(middle > 0, "cell {cell} lays a trail");
         }
     }
 }

@@ -24,27 +24,27 @@ const CHIP_GAP: f32 = 8.0;
 const LINK_GAP: f32 = 18.0;
 
 /// The card of the call ([`Part::Pace`]).
-pub fn paint(painter: &Painter, screen: Rect, r: &Readout, sprites: &pace::Sprites) {
+pub fn paint(painter: &Painter, screen: Rect, r: &Readout) {
     let Some(card) = r.state.card.filter(|_| r.parts.shows(Part::Pace) && r.pace.mode != CardMode::Off) else {
         return;
     };
     let k = f32::from(r.pace.scale) / 100.0;
     let size = Vec2::new(PAD * 3.0 + SYMBOL + DISTANCE_WIDTH, SYMBOL + 2.0 * PAD) * k;
     let panel = Rect::from_min_size(Pos2::new(screen.center().x - size.x / 2.0, screen.min.y + TOP), size);
-    body(painter, panel, k, &card, sprites);
+    body(painter, panel, k, &card);
     if let (CardMode::CardThen, Some((symbol, _))) = (r.pace.mode, card.then) {
-        chip(painter, panel, k, &card, symbol, sprites);
+        chip(painter, panel, k, &card, symbol);
     }
 }
 
-fn body(painter: &Painter, panel: Rect, k: f32, card: &Card, sprites: &pace::Sprites) {
+fn body(painter: &Painter, panel: Rect, k: f32, card: &Card) {
     let alpha = card.alpha;
     painter.rect_filled(panel, RADIUS * k, PANEL.gamma_multiply(alpha));
     let symbol = Rect::from_center_size(
         Pos2::new(panel.min.x + (PAD + SYMBOL / 2.0) * k, panel.center().y),
         Vec2::splat(SYMBOL * k),
     );
-    pace::paint(painter, symbol, &card.note.symbol, alpha, sprites);
+    pace::paint(painter, symbol, &card.note.symbol, alpha);
     if let Some(d) = card.distance {
         let text = format!("{:.0} m", rbr_sound::codriver::snap(d));
         let at = Pos2::new(panel.max.x - PAD * k, panel.center().y);
@@ -61,7 +61,7 @@ fn body(painter: &Painter, panel: Rect, k: f32, card: &Card, sprites: &pace::Spr
 
 /// The next note's symbol, alone, beside the card (marks left off: too small to read), with a small arrow between
 /// them when the call is linked.
-fn chip(painter: &Painter, panel: Rect, k: f32, card: &Card, symbol: Symbol, sprites: &pace::Sprites) {
+fn chip(painter: &Painter, panel: Rect, k: f32, card: &Card, symbol: Symbol) {
     let alpha = card.alpha;
     let gap = if card.linked { LINK_GAP } else { CHIP_GAP };
     let chip = Rect::from_min_size(Pos2::new(panel.max.x + gap * k, panel.center().y - CHIP.y * k / 2.0), CHIP * k);
@@ -74,5 +74,5 @@ fn chip(painter: &Painter, panel: Rect, k: f32, card: &Card, symbol: Symbol, spr
     }
     painter.rect_filled(chip, RADIUS * k, PANEL.gamma_multiply(alpha));
     let symbol = Symbol { mods: Mods::default(), ..symbol };
-    pace::paint(painter, Rect::from_center_size(chip.center(), Vec2::splat(CHIP_SYMBOL * k)), &symbol, alpha, sprites);
+    pace::paint(painter, Rect::from_center_size(chip.center(), Vec2::splat(CHIP_SYMBOL * k)), &symbol, alpha);
 }

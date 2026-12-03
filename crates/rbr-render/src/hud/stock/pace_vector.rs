@@ -1,9 +1,9 @@
-//! Our pace-note symbols, drawn with the egui [`Painter`] (the game's sprites only for the development A/B,
-//! [`super::pace`]). Our own design, drawn in code, no assets: a corner is a long arrow whose bend tightens with the
-//! grade, its number in a small badge at the foot; the other calls use simple, distinct road and warning glyphs. Kinds without
-//! an obvious glyph (a custom co-driver's text calls) keep the words.
+//! Our pace-note symbols, drawn with the egui [`Painter`] ([`super::pace`]). Our own design, drawn in code, no
+//! assets: a corner is a long arrow whose bend tightens with the grade, its number in a small badge at the foot; the
+//! other calls use simple, distinct road and warning glyphs. Kinds without an obvious glyph (a custom co-driver's
+//! text calls) keep the words.
 //!
-//! The icons keep the sprite path's rules: they fill the same box, are drawn in the symbol's colour at its alpha,
+//! The icons keep the game's sprites' rules: they fill the same box, are drawn in the symbol's colour at its alpha,
 //! and are mirrored for the left corners. Every shape is drawn twice, first wider in a dark translucent outline so
 //! the icon reads over a bright sky, then in the symbol's colour; all outlines go down before any colour, so
 //! no dark line ends up inside the colour.
@@ -17,8 +17,7 @@ pub fn draws(kind: Kind) -> bool {
     !matches!(kind, Kind::Text(_))
 }
 
-/// Draws `symbol`'s vector icon in `rect` (square) at `alpha`: the caller has already looked for the menu bank's
-/// sprite ([`super::pace::paint`]).
+/// Draws `symbol`'s vector icon in `rect` (square) at `alpha` ([`super::pace::paint`]).
 pub fn paint(painter: &Painter, rect: Rect, symbol: &Symbol, alpha: f32) {
     if !draws(symbol.kind) {
         return;

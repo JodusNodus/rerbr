@@ -8,7 +8,6 @@ use crate::scene::Scene;
 use crate::triple;
 use glam::Mat4;
 use rbr_counters::{Counts, Mark};
-use rbr_formats::data::Data;
 use rbr_recording::pose::CarPose;
 use rbr_render::camera::Lens;
 use rbr_render::hud::camera_page::{CameraPage, Fov};
@@ -33,7 +32,7 @@ use std::time::{Duration, Instant};
 /// Window and screenshot size, pixels.
 pub const SIZE: (u32, u32) = (1280, 720);
 
-pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> Result<(), Box<dyn Error>> {
+pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box<dyn Error>> {
     let Args { camera, fov, enhance, frames, time, .. } = *args;
     let view = scene.cameras.start_view(args.view);
     let menu = match (&scene.live, &args.pause_menu) {
@@ -158,7 +157,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
             .filter(|_| scene.hud.show && demo_ride.is_none())
             .map(|p| readout(p, scene.live.as_ref(), scene.ghost.as_ref().and_then(|g| g.gap()), scene.hud, None))
             .map(|r| if sampled.is_some() { hud_page::sample(r) } else { r });
-        let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data, args.retail_pace_icons)));
+        let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::default()));
         // The probes show a first frame's sky and shadows (as the window's load draws them).
         if shot == 0 && renderer.has_probes() {
             renderer.render_offscreen(screen, view_projection, sky_view_projection)?;

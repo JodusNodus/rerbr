@@ -16,7 +16,7 @@ fn shadowed(painter: &Painter, at: Pos2, text: String, font: FontId, colour: Col
 
 /// The race's calls, which stay where they are: the countdown, FALSE START, WRONG WAY, the rally's false-start
 /// warning, and the pace stack.
-pub fn calls(painter: &Painter, screen: Rect, r: &Readout, sprites: &pace::Sprites) {
+pub fn calls(painter: &Painter, screen: Rect, r: &Readout) {
     let s = &r.state;
     let font = FontId::proportional;
     let centre = screen.center().x;
@@ -45,7 +45,7 @@ pub fn calls(painter: &Painter, screen: Rect, r: &Readout, sprites: &pace::Sprit
         painter.text(panel.center(), Align2::CENTER_CENTER, text, font(17.0), ink);
     }
     if !s.stack.is_empty() {
-        paint_stack(painter, screen, &s.stack, sprites);
+        paint_stack(painter, screen, &s.stack);
     }
 }
 
@@ -69,7 +69,7 @@ const GAME_POINT: f32 = REFERENCE_HEIGHT / 480.0;
 /// The pace stack (`HUD::Update`, `PN_STACK`): a column of small symbols at the right (x 605 of 640), the next note at
 /// y 190 + 46 times the way covered to it, the passed one 44 below it, the later ones above, 3 apart. The positions
 /// and the symbols are the game's.
-fn paint_stack(painter: &Painter, screen: Rect, stack: &[StackNote], sprites: &pace::Sprites) {
+fn paint_stack(painter: &Painter, screen: Rect, stack: &[StackNote]) {
     let size = pace::SIZE * 0.6;
     let x = screen.max.x - MARGIN - size.x / 2.0;
     let fraction = stack.first().map_or(1.0, |n| n.fraction);
@@ -78,7 +78,7 @@ fn paint_stack(painter: &Painter, screen: Rect, stack: &[StackNote], sprites: &p
         let at = if note.passed { y + 44.0 * GAME_POINT } else { y };
         let rect = Rect::from_center_size(Pos2::new(x, at), size);
         painter.rect_filled(rect.expand(4.0), RADIUS, PANEL.gamma_multiply(note.alpha));
-        pace::paint(painter, rect, &note.symbol, (note.alpha * 2.0).min(1.0), sprites);
+        pace::paint(painter, rect, &note.symbol, (note.alpha * 2.0).min(1.0));
         if !note.passed {
             y -= size.y + 3.0 * GAME_POINT + 8.0;
         }

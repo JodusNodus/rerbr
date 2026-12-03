@@ -37,9 +37,9 @@ pub struct Graphics {
     pub reflection_scale: ReflectionScale,
 }
 
-/// The additions always on, as they cost next to nothing: 16x anisotropic filtering, the soft decals, the flowing
-/// water, the soft car shadow and our tyre marks.
-pub const ALWAYS_ON: [&str; 5] = ["anisotropy", "contact", "decals", "marks", "water"];
+/// The additions always on, as they cost next to nothing: 16x anisotropic filtering, the soft decals and the flowing
+/// water (the soft car shadow and our tyre marks are always drawn, with no switch).
+pub const ALWAYS_ON: [&str; 3] = ["anisotropy", "decals", "water"];
 
 /// A new install's choices: the Ultra preset.
 pub const DEFAULT_GRAPHICS: Graphics = Quality::Ultra.graphics();

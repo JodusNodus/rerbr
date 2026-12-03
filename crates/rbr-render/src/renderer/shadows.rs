@@ -23,10 +23,10 @@ pub(super) const SHADOW_MOST: f32 = 0.45;
 /// The reach of the shadow's filter each side, metres, over 1.5: the widest penumbra (`car_shadow`), and the range's
 /// reach.
 pub(super) const SHADOW_PENUMBRA: f32 = 0.04;
-/// The car's contact shadow (ours, [`Enhance::contact`](super::Enhance::contact), in place of the game's shadow decal,
-/// `crate::car_shadow`): a second layer of the map, the same draws seen from straight above. The ground the car is
-/// over, within `GROUND_REACH` metres below it, darkens by `Car_Deep_Shadow_Alpha` (1 where the section has none, the
-/// game's default) times `GROUND_SCALE`, half as much from the near to the far reach. Filtered 6x6 with `GROUND_BLUR`
+/// The car's contact shadow (ours, in place of the game's shadow decal): a second layer of the map, the same draws
+/// seen from straight above. The ground the car is over, within `GROUND_REACH` metres below it, darkens by
+/// `Car_Deep_Shadow_Alpha` (1 where the section has none, the game's default) times `GROUND_SCALE`, half as much from
+/// the near to the far reach. Filtered 6x6 with `GROUND_BLUR`
 /// metre steps, a soft blob about the car's footprint.
 pub(super) const GROUND_REACH: [f32; 2] = [0.6, 1.4];
 pub(super) const GROUND_SCALE: f32 = 0.7;
