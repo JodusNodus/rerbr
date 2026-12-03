@@ -163,8 +163,20 @@ launcher=$root/target/release/rerbr
 maps=()
 while IFS= read -r line; do maps+=("$line"); done < <(grep -oE '^Startable: [0-9]+' "$logs/list.txt" | awk '{print $2}' | sort -n)
 [[ ${#maps[@]} -gt 0 ]] || fail "no startable stage ($(grep -c Unavailable "$logs/list.txt") unavailable)"
+if [[ -z $car_name && -n $selected_pack ]]; then
+    # A pack folder is named apart from its car ("BMW M3 E36 GrpA" is "BMW M3 E36 Group A"): take the name from the
+    # list's "Added car: NAME (GROUP, added) — PATH" line for that folder.
+    while IFS= read -r line; do
+        [[ $line == "Added car: "*" — "*"/rsfdata/cars/$selected_pack" ]] || continue
+        line=${line#Added car: }
+        line=${line%% — *}
+        car_name=${line% (*}
+        break
+    done <"$logs/list.txt"
+    [[ -n $car_name ]] || fail "car pack $selected_pack not listed as an added car"
+fi
 if [[ -z $car_name ]]; then
-    car_name=${selected_pack:-$(grep -m1 -oP '^Startable car: \K.*(?= \()' "$logs/list.txt" || true)}
+    car_name=$(grep -m1 -oP '^Startable car: \K.*(?= \()' "$logs/list.txt" || true)
 fi
 [[ -n $car_name ]] || fail "no startable car"
 esc_name=$(printf '%s' "$car_name" | sed 's/[][\.*^$/]/\\&/g')
