@@ -395,7 +395,10 @@ impl Passes {
                         module: &context.shader,
                         entry_point: Some(entry),
                         compilation_options: wgpu::PipelineCompilationOptions {
-                            constants: &[("LIGHTING", f64::from(u8::from(context.lighting)))],
+                            constants: &[
+                                ("LIGHTING", f64::from(u8::from(context.lighting))),
+                                ("LOW_DETAIL", context.low_detail),
+                            ],
                             ..Default::default()
                         },
                         targets: &[Some(format.into())],

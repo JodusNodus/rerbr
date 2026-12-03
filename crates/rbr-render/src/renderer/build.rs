@@ -286,6 +286,7 @@ impl Renderer {
             grass: enhance.grass.is_some(),
             lighting: enhance.lighting,
             volumetrics: enhance.lighting,
+            low_detail: enhance.detail.low(),
             debug_view: enhance.debug_view.code(),
             cube_shift: reflection::cube_shift(surroundings_side),
         });

@@ -22,13 +22,14 @@ const VOLUME_FADE: f32 = 20000.0;
 const VOLUME_DETAIL_TILE: f32 = 300.0;
 // Extinction of the densest cloud, per metre (cumulus about 0.05).
 const VOLUME_EXTINCTION: f32 = 0.06;
-const VOLUME_STEPS: i32 = 32;
+// Half as many on `Detail::Low` (`LOW_DETAIL`, `gtao.wgsl`), as the steps toward the sun below.
+override VOLUME_STEPS: i32 = select(32, 16, LOW_DETAIL);
 // The most of a sunlit layer's shape kept where its weather is thickest (`volume_density`); the weather's threshold
 // is lowered to keep the sky's cover (`fs_cloud_weather`).
 const VOLUME_COVER: f32 = 0.65;
 // The steps toward the sun, metres: each this far past the last, doubling.
 const VOLUME_LIGHT_STEP: f32 = 40.0;
-const VOLUME_LIGHT_STEPS: i32 = 5;
+override VOLUME_LIGHT_STEPS: i32 = select(5, 3, LOW_DETAIL);
 // The share of the new frame in the blend, once the history holds enough frames: before, the new frame is one of as
 // many as marched (`volume_blend`), so the march's dither is gone in a few frames, not a few dozen.
 const VOLUME_BLEND: f32 = 0.12;

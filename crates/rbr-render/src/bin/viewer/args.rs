@@ -255,7 +255,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
@@ -588,8 +588,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     Reflections::parse(&value).ok_or(format!("--reflections {value}: high, medium, low or off"))?;
             }
             "--detail" => {
-                let value = args.next().ok_or("--detail needs high or ultra")?;
-                detail = Detail::parse(&value).ok_or(format!("--detail {value}: high or ultra"))?;
+                let value = args.next().ok_or("--detail needs low, high or ultra")?;
+                detail = Detail::parse(&value).ok_or(format!("--detail {value}: low, high or ultra"))?;
             }
             "--enhance" => {
                 let value = args.next().ok_or("--enhance needs a list")?;
@@ -871,7 +871,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         enhance: {
             // Without the flags the reflections update and draw as the detail does.
             let (rate, scale) = match detail {
-                Detail::High => (Rate::default(), ReflectionScale::default()),
+                Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),
                 Detail::Ultra => (Rate::ALL[0], ReflectionScale::Full),
             };
             Enhance {

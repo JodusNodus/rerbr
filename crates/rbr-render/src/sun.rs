@@ -53,12 +53,13 @@ pub(crate) struct Quality {
 }
 
 impl Quality {
-    /// The maps' quality for `enhance`: [`Detail::Ultra`] counts with the sun's shadows.
+    /// The maps' quality for `enhance`: [`Detail::Ultra`] and [`Detail::Low`] count with the sun's shadows, Low at
+    /// half the texels (the soft shadows' reach in metres the same).
     pub(crate) fn of(enhance: &Enhance) -> Quality {
-        if enhance.lighting && enhance.detail == Detail::Ultra {
-            Quality { size: 2 * SIZE, search_texels: 32.0, soft_texels: 8.0 }
-        } else {
-            Quality { size: SIZE, search_texels: 16.0, soft_texels: 4.0 }
+        match (enhance.lighting, enhance.detail) {
+            (true, Detail::Ultra) => Quality { size: 2 * SIZE, search_texels: 32.0, soft_texels: 8.0 },
+            (true, Detail::Low) => Quality { size: SIZE / 2, search_texels: 8.0, soft_texels: 2.0 },
+            _ => Quality { size: SIZE, search_texels: 16.0, soft_texels: 4.0 },
         }
     }
 
