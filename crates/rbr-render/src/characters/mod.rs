@@ -28,7 +28,9 @@
 pub mod anim;
 pub mod cells;
 pub mod crew;
+mod crowd;
 mod events;
+mod figures;
 pub mod incar;
 pub mod load;
 pub mod random;
@@ -37,7 +39,7 @@ pub mod scripted;
 
 use crate::playback::Sample;
 use crate::renderer::{mesh_bounds, Renderer};
-use crate::stage::{Mesh, Stage, Vertex};
+use crate::stage::{Lod, Mesh, Stage, Vertex};
 use glam::{Mat4, Vec3};
 use load::Role;
 use load::{Loaded, Report};
@@ -70,6 +72,11 @@ struct Actor {
     active: bool,
     /// `PlaceCharacterAtCar(a, b, c)` with one set: moved to the car every frame by those flags.
     at_car: Option<HostCall>,
+    /// Ours: a figure of our crowd ([`crowd`]), moved by its own behaviour instead of a run script.
+    mind: Option<crowd::Mind>,
+    /// Ours: whether an eye was within [`crowd::LOD_NEAR`] at the last [`Characters::apply`] (a figure's near meshes
+    /// shown, else its far ones; `None` before the first).
+    near: Option<bool>,
 }
 
 /// The car on the driveline for one frame: its driveline distance `x` and its speed along the driveline `v`, and for
@@ -127,6 +134,12 @@ pub struct Characters {
     /// first: every cell shown).
     cells: Vec<cells::Cell>,
     planes: Option<Vec<[glam::Vec4; 6]>>,
+    /// Ours: the [`Characters::apply`] calls so far (our crowd's far figures take turns).
+    applied: usize,
+    /// Ours: `RERBR_CROWD_DUMP` set (our crowd's moods on stderr).
+    dump: bool,
+    /// The eyes of those views (our crowd's reach, [`crowd::FAR`]).
+    eyes: Vec<Vec3>,
     /// The scripted events' state.
     flip_timer: FlipTimer,
     assist: Option<Assist>,
@@ -177,7 +190,7 @@ impl Characters {
     pub fn load_with(data: &Data, name: &str, stage: &mut Stage, options: load::Options) -> Result<Characters, String> {
         // Ours: the 2D effect system's seed (its `+0x44` is not traced).
         let options_seed = options.seed;
-        let Loaded { models, clips, spawns, runs, report, cells } = load::load(data, name, stage, options)?;
+        let retail = load::load(data, name, stage, options);
         let maps = data.install().join("Maps");
         let dls = std::fs::read(rbr_formats::stage_files::file_in(&maps, name, "dls"))
             .map_err(|e| format!("{name}.dls: {e}"))?;
@@ -188,6 +201,7 @@ impl Characters {
         let trk = std::fs::read(rbr_formats::stage_files::file_in(&maps, name, "trk"))
             .map_err(|e| format!("{name}.trk: {e}"))?;
         let trk = rbr_formats::trk::parse(&trk).map_err(|e| format!("{name}.trk: {e}"))?;
+        let posts = crate::roadside::posts(&trk);
         let driveline = trk
             .chunks
             .into_iter()
@@ -196,7 +210,34 @@ impl Characters {
                 _ => None,
             })
             .unwrap_or_default();
-        let values = driveline.iter().map(|r| r.value).collect();
+        let values: Vec<f32> = driveline.iter().map(|r| r.value).collect();
+        // Ours: the people are our crowd's on every stage (the retail scripts load the rest: animals, props, set
+        // pieces), and without the scripts (no install, a converted stage) the crowd alone.
+        let mut loaded = retail.unwrap_or_else(|e| {
+            eprintln!("characters: no retail items ({e}), our crowd only");
+            Loaded::empty()
+        });
+        let markers = rbr_formats::markers::from_dls(&dls).ok();
+        let crests: Vec<f32> =
+            markers.iter().flat_map(|m| m.pace_notes()).filter(|k| crowd::crest(k.tag)).map(|k| k.distance).collect();
+        let points: Vec<Vec3> =
+            driveline.iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].y, r.vectors[0].z)).collect();
+        let probe = crate::stage_probe::StageProbe::load(data, name);
+        let cover = crowd::Cover::of(&stage.meshes);
+        let ground = probe.as_ref().map(|probe| crowd::Ground {
+            points: &points,
+            distances: &values,
+            probe,
+            posts: &posts,
+            start: markers.as_ref().and_then(|m| m.start()),
+            finish: markers.as_ref().and_then(|m| m.finish()),
+            crests: &crests,
+            cover: &cover,
+        });
+        // `E03CarFlipInit`: the flip helpers unless the map is in the exe's list.
+        let flip = !load::no_flip_map(crate::stage::sky_map(name).unwrap_or(0));
+        let mut minds = crowd::spawn(&mut loaded, data, stage, ground.as_ref(), options_seed, (options.winter, flip));
+        let Loaded { models, clips, spawns, runs, report, cells } = loaded;
         let mut lua_runs = HashMap::new();
         for (path, chunk) in &runs {
             let mut lua = Lua::new();
@@ -216,6 +257,7 @@ impl Characters {
             }
             let active = spawn.role == Role::Stage;
             let cell = cells::cell_of(&cells, spawn.position);
+            let mind = minds.remove(&spawn.id);
             actors.push(Actor {
                 spawn,
                 placement,
@@ -226,6 +268,8 @@ impl Characters {
                 shown: true,
                 active,
                 at_car: None,
+                mind,
+                near: None,
             });
         }
         let characters = Characters {
@@ -245,6 +289,9 @@ impl Characters {
             frames: 0,
             cells,
             planes: None,
+            eyes: Vec::new(),
+            applied: 0,
+            dump: std::env::var_os("RERBR_CROWD_DUMP").is_some(),
             flip_timer: FlipTimer::default(),
             assist: None,
             flip_camera: None,
@@ -341,6 +388,9 @@ impl Characters {
             actor.state = 0.0;
             actor.clip = None;
             actor.at_car = None;
+            if let Some(mind) = &mut actor.mind {
+                mind.reset();
+            }
             if actor.spawn.role != Role::Stage {
                 actor.active = false;
             } else {
@@ -395,6 +445,10 @@ impl Characters {
             self.scripted(car, dt);
         }
         for i in 0..self.actors.len() {
+            if self.actors[i].mind.is_some() {
+                self.think(i, dt);
+                continue;
+            }
             if self.actors[i].at_car.is_some() {
                 self.place_at_car(i);
             }
@@ -501,6 +555,28 @@ impl Characters {
         }
     }
 
+    /// One step of our crowd's figure `i` ([`crowd::Mind`]): its mood picks its clip (restarted on a change, else
+    /// looped at the figure's own phase) and where it stands.
+    fn think(&mut self, i: usize, dt: f32) {
+        let car = self.car.map(|c| c.position);
+        let time = self.time;
+        let actor = &mut self.actors[i];
+        let Some(mind) = &mut actor.mind else { return };
+        let was = mind.mood;
+        mind.step(dt, car);
+        if was != mind.mood && self.dump {
+            eprintln!("crowd: figure {i} {:?} at frame {} ({:.1} s) at {:.1}", mind.mood, self.frames, time, mind.home);
+        }
+        let (clip, phase) = (mind.clip() as usize, f64::from(mind.phase));
+        let (position, yaw) = mind.pose();
+        actor.placement = glam::Mat4::from_translation(position) * glam::Mat4::from_rotation_y(yaw);
+        let length = f64::from(self.clips[actor.spawn.clips[clip]].end).max(0.1);
+        actor.clip = match actor.clip {
+            Some((k, started)) if k == clip => Some((k, started + ((time - started) / length).floor() * length)),
+            _ => Some((clip, time - phase)),
+        };
+    }
+
     /// Applies a run script's host calls for character `i` (`E03AnimImpl::Dispatch`, 0x4462c0, and
     /// `E88ParticleSystem::BirdstrikeCheck`, 0x5f7670).
     fn host_calls(&mut self, i: usize, calls: &[HostCall]) {
@@ -534,8 +610,10 @@ impl Characters {
         let in_view = |centre: Vec3, half: Vec3| {
             self.planes.as_ref().is_none_or(|views| views.iter().any(|p| cells::in_view(p, centre, half)))
         };
+        let far = |p: Vec3| !self.eyes.is_empty() && self.eyes.iter().all(|eye| eye.distance(p) > crowd::FAR);
         match (actor.spawn.role, actor.cell) {
             _ if !actor.active => false,
+            _ if actor.mind.is_some() && far(actor.spawn.position) => false,
             (Role::Stage, Some(cell)) => in_view(self.cells[cell].centre, self.cells[cell].half),
             (Role::Stage, None) => in_view(actor.spawn.position, Vec3::ZERO),
             _ => true,
@@ -546,29 +624,89 @@ impl Characters {
     /// views is in view): the next steps run the scripts of the characters in view.
     pub fn look(&mut self, views: &[Mat4]) {
         self.planes = Some(views.iter().map(|&view_projection| cells::planes(view_projection)).collect());
+        // The eye: the point the view projection sends to w = 0 at the centre.
+        self.eyes = views
+            .iter()
+            .map(|view_projection| view_projection.inverse() * glam::Vec4::Z)
+            .filter(|h| h.w.abs() > 1e-9)
+            .map(|h| h.truncate() / h.w)
+            .collect();
     }
 
     /// [`Characters::look`], then poses and skins every visible character into its stage meshes and hides the rest.
     pub fn apply(&mut self, renderer: &mut Renderer, views: &[Mat4]) {
+        use rayon::prelude::*;
+        let started = std::time::Instant::now();
         self.look(views);
+        self.applied = self.applied.wrapping_add(1);
+        // Which meshes to skin this frame (actor, mesh): the near or the far ones of each visible character.
+        let mut work = Vec::new();
         for i in 0..self.actors.len() {
             let visible = self.visible(i);
-            if visible {
-                let actor = &self.actors[i];
-                let model = &self.models[actor.spawn.model];
-                let world = self.pose(actor);
-                for (mesh, &slot) in model.meshes.iter().zip(&actor.slots) {
-                    let mut vertices = mesh.template.vertices.clone();
-                    skin_into(&mut vertices, mesh, &world, actor.placement);
-                    renderer.set_vertices(slot, &vertices, mesh_bounds(&vertices));
-                }
+            let actor = &self.actors[i];
+            let from_eye =
+                self.eyes.iter().map(|eye| eye.distance(actor.placement.w_axis.truncate())).fold(f32::MAX, f32::min);
+            let near = from_eye < crowd::LOD_NEAR;
+            let changed = visible != actor.shown || actor.near != Some(near);
+            // Ours: a far figure of our crowd is re-skinned one frame in [`crowd::FAR_EVERY`] (its own turn), unless it
+            // has just come into view or changed meshes.
+            let skip = actor.mind.is_some()
+                && !changed
+                && from_eye > crowd::NEAR_SKIN
+                && !(self.applied + i).is_multiple_of(crowd::FAR_EVERY);
+            let model = &self.models[actor.spawn.model];
+            let drawn = |lod: Lod| match lod {
+                Lod::Near => near,
+                Lod::Far => !near,
+                _ => true,
+            };
+            if visible && !skip {
+                work.extend((0..actor.slots.len()).filter(|&k| drawn(model.meshes[k].lod)).map(|k| (i, k)));
             }
-            if visible != self.actors[i].shown {
-                for &slot in &self.actors[i].slots {
-                    renderer.set_visible(slot, visible);
+            if changed {
+                for (k, &slot) in actor.slots.iter().enumerate() {
+                    renderer.set_visible(slot, visible && drawn(model.meshes[k].lod));
                 }
                 self.actors[i].shown = visible;
+                self.actors[i].near = Some(near);
             }
+        }
+        // Posed once per character, skinned in parallel, given to the renderer in order.
+        let chosen = started.elapsed();
+        let mut poses: HashMap<usize, Vec<Mat4>> = HashMap::new();
+        for &(i, _) in &work {
+            poses.entry(i).or_insert_with(|| self.pose(&self.actors[i]));
+        }
+        let posed = started.elapsed();
+        let skinned: Vec<(usize, Vec<Vertex>)> = work
+            .par_iter()
+            .map(|&(i, k)| {
+                let actor = &self.actors[i];
+                let mesh = &self.models[actor.spawn.model].meshes[k];
+                let mut vertices = mesh.template.vertices.clone();
+                skin_into(&mut vertices, mesh, &poses[&i], actor.placement);
+                (actor.slots[k], vertices)
+            })
+            .collect();
+        let skinning = started.elapsed();
+        for (slot, vertices) in &skinned {
+            renderer.set_vertices(*slot, vertices, mesh_bounds(vertices));
+        }
+        if self.dump {
+            let shown = self.actors.iter().filter(|a| a.shown && a.mind.is_some()).count();
+            let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+            let end = started.elapsed();
+            eprintln!(
+                "crowd: apply {:.2} ms (choose {:.2}, pose {:.2}, skin {:.2}, upload {:.2}), {shown} of our figures \
+                 shown, {} meshes skinned, {} vertices",
+                ms(end),
+                ms(chosen),
+                ms(posed - chosen),
+                ms(skinning - posed),
+                ms(end - skinning),
+                skinned.len(),
+                skinned.iter().map(|s| s.1.len()).sum::<usize>()
+            );
         }
     }
 

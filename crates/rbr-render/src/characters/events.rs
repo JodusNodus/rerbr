@@ -57,27 +57,30 @@ impl Characters {
         })
     }
 
-    /// The flip handler's start (0x43d550): the group's spectators at the car's driveline point, turned to the
-    /// driveline's heading, their clip from its start.
+    /// The flip handler's start (0x43d550): the group's spectators shown, their clip from its start. Ours: our helpers
+    /// at the car's side pushing it ([`super::crowd::flip_spot`]), where the retail ones stood at the car's driveline
+    /// point and ran their clip's way.
     fn flip_start(&mut self, car: OnLine, code: u32) {
         let (group, turn) = scripted::flip_group(code);
         let Some(point) = self.track_point(car.track) else { return };
-        let heading = scripted::flip_heading([car.direction.x, car.direction.z, car.direction.y], turn);
         // The camera's handler of the same signal (ours: also while the helicopter runs, whose camera comes first).
         let physics = |v: Vec3| Vec3::new(v.x, v.z, v.y);
         let probe = self.probe.as_deref();
         let segment = |a, b| probe.and_then(|p| p.segment(a, b)).map(|hit| hit.point);
         self.flip_camera = scripted::flip_camera(physics(point), physics(car.direction), code, segment)
             .map(|(eye, look)| (physics(eye), physics(look)));
+        let ground = |at: Vec3| {
+            let p = physics(at);
+            segment(p + Vec3::Z * 3.0, p - Vec3::Z * 4.0).map(|hit| hit.z)
+        };
         for actor in &mut self.actors {
             let Role::Flip(n) = actor.spawn.role else { continue };
             if !group.contains(&n) {
                 continue;
             }
-            actor.placement = Mat4::from_translation(point)
-                * Mat4::from_rotation_y(heading)
-                * Mat4::from_scale(Vec3::splat(actor.spawn.scale));
-            actor.clip = Some((0, self.time));
+            let (at, yaw) = super::crowd::flip_spot(car.position, point, car.direction, turn, n - group.start, ground);
+            actor.placement = Mat4::from_translation(at) * Mat4::from_rotation_y(yaw);
+            actor.clip = Some((super::crowd::Clip::Push as usize, self.time));
             actor.state = 0.0;
             actor.active = true;
         }

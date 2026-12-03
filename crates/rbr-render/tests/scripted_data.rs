@@ -45,13 +45,17 @@ fn the_flip_spectators_follow_the_recovery() {
 }
 
 #[test]
-fn the_flip_spectators_play_their_clip_once() {
+fn the_flip_helpers_push_through_the_flip() {
     let Some((mut characters, drive)) = setup("track-34_E", "drive-rcv-help-corolla-34", Options::default()) else {
         return;
     };
-    // The 3 s clip ends 0.5 s before the end: it holds, the run script (clip 0 again) never runs.
+    // Our three helpers of the flip's group (of five) push from its start to its end, the push clip looping.
     let flip_clips = |c: &Characters| -> Vec<_> {
-        c.states().into_iter().filter(|s| s.load.contains("car_flip")).map(|s| (s.clip, s.started)).collect()
+        c.states()
+            .into_iter()
+            .filter(|s| s.load == "ours:flip" && s.clip.is_some())
+            .map(|s| (s.clip, s.started))
+            .collect()
     };
     let mut at_start = None;
     for (end, sample) in drive.frames() {
@@ -64,7 +68,7 @@ fn the_flip_spectators_play_their_clip_once() {
             _ => {}
         }
     }
-    assert!(at_start.is_some(), "the spectators started");
+    assert_eq!(at_start.map(|c| c.len()), Some(3), "three helpers started");
 }
 
 /// Our rescue helicopter (`rbr_render::rescue`) called at step 700 of `drive-v6-gravel-206-64`: planned on clear

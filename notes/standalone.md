@@ -72,8 +72,10 @@ Map 41 stage template: BTB prepare copies the embedded `Maps/track-41_M.fnc` + `
 
 Rendering (viewer screenshot, 56 lines): the 1.02 patch's car shaders `VertexShaders/Fog/*.vso` +
 `PixelShaders/Fog/*.pso` (version-token check, `car/files.rs:110` via `car/mod.rs:527-528`); the characters add their
-`.ini`, `_shaders.ini`, `SGS/textures/*.dds`, `SGA/anim_flip_car_*.sga`, `anim_ultra_idle_01.sga` (the rescue
-helicopter is ours since 2026-12-03, built in: no `rescuechopper.*` read); `Textures/fence.dat` (fences,
+`.ini`, `_shaders.ini`, `SGS/textures/*.dds` and `.sga` clips for the animals and birds only (the rescue
+helicopter is ours since 2026-12-03, built in: no `rescuechopper.*` read; the people too, the crowd and the flip
+helpers built in: no spectator, media or marshal model, `anim_flip_car_*` or set-piece clip read, 108 fewer unique lines
+on track-34_E, none added); `Textures/fence.dat` (fences,
 `fences/mod.rs:97`; bypass reads the archive, else the procedural stand-ins, confirmed by the `2/2 textures`
 log line either way).
 
@@ -137,7 +139,8 @@ With the full install the install-first sources are unchanged (retail wins): sce
 from main's only in the five removed `member ... found` lines (`Misc/prime.lsp`, `nice_w.ini`, `bad_w.ini`,
 `track_w.ini`, `Misc/times.ini` are never read from disc now); `ai.ini`/`aidrv.ini` leave no lines either way
 (no quick-race read). The dry and wet screenshots are byte-identical. Disc-less screenshots differ slightly
-(RMSE 0.3-1.0%: no characters, crew, flip spectators or fence cloth, as in 3a); the sky and light come from the
+(RMSE 0.3-1.0%: no characters, crew, flip spectators or fence cloth, as in 3a; since 2026-12-03 our crowd and
+flip helpers draw disc-less, built in); the sky and light come from the
 embedded complete sky file.
 
 ## Disc-less run (phase 3a)
@@ -165,7 +168,7 @@ The A list (tolerated, skipped with a log line, no error):
   scripts are missing (silent); when the scripts resolve (patch) but the spectator models
   (`SGS/mo_spectator_*.sgs`) do not, each script logs `flip spectators skipped: ...` and contributes nothing
   (`interactive handles 0`). The viewer's characters and crew log `characters: not loaded: Scripts.rbz: not found`
-  and `crew: not loaded: ...` and draw without them.
+  and `crew: not loaded: ...` and draw without them; our crowd and flip helpers (built in) draw either way.
 - `Textures/fence.dat`:
   fences draw procedural stand-ins for the missing cloth textures (own red-white tape and wooden post,
   `fences/mod.rs:stand_in`, per-texture `fences: no texture ...; stand-in`, still `2/2 textures`), so a fence

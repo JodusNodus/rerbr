@@ -774,14 +774,16 @@ pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, comma
 
 /// The stage's characters, with their meshes in `stage`; `None` (reported) when they do not load.
 fn load_characters(data: &Data, name: &str, stage: &mut Stage, args: &Args) -> Option<Characters> {
-    let options = characters::load::Options { birdstrike: args.birdstrike, seed: args.seed };
+    // Ours: a snow stage (its folder says so, or its off-road ground is snow) leaves our crowd's summer clothes out.
+    let winter = args.stage_place.3 || stage.snow_ground;
+    let options = characters::load::Options { birdstrike: args.birdstrike, seed: args.seed, winter };
     match Characters::load_with(data, name, stage, options) {
         Ok(characters) => {
             let r = &characters.report;
             eprintln!(
-                "characters: {} of {} items placed ({} other group variants, {} declined by Load, {} scripted events), \
-                 failed {:?}, unmodelled calls {:?}",
-                r.spawned, r.items, r.other_variant, r.declined, r.scripted, r.failed, r.unknown_calls
+                "characters: {} of {} items placed ({} other group variants, {} declined by Load, {} people left to our \
+                 crowd, {} scripted events), failed {:?}, unmodelled calls {:?}",
+                r.spawned, r.items, r.other_variant, r.declined, r.people, r.scripted, r.failed, r.unknown_calls
             );
             Some(characters)
         }

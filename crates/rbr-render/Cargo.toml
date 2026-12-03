@@ -50,6 +50,7 @@ wgpu = "30"
 winit = "0.30"
 hound = "3.5"
 sdl3-sys = "0.7"
+rayon = "1"
 texpresso = { version = "2.0.2", features = ["rayon"] }
 bcdec_rs = "0.2.1"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
