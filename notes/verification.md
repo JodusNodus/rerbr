@@ -230,11 +230,11 @@ A word joins the stale lists only with evidence that the original differs from i
 
 ### Input chain check
 
-`target/release/input_check SESSION_DIR [ATTEMPT...]` (`crates/rbr-render/src/bin/input_check`, `cargo build
---release -p rbr-render --bin input_check`; `scripts/rust-check.sh` runs it over every `$RBR_RECORDINGS/rsf/*` session
+`target/release/input_check SESSION_DIR [ATTEMPT...]` (`crates/rbr-input/src/bin/input_check`, `cargo build
+--release -p rbr-input --bin input_check`; `scripts/rust-check.sh` runs it over every `$RBR_RECORDINGS/rsf/*` session
 with CTL1 and an `.acm`): each CTL1 payload against the chain's for polls delivered before it. Chain, delivery rules
 and assumptions for what the session lacks are `session.rs`'s docstring
-(`crates/rbr-render/src/bin/input_check/session.rs`).
+(`crates/rbr-input/src/bin/input_check/session.rs`).
 
 Verdicts: PASS needs DLV1 with every delivery's raw control equal to our poll group's (`deliveries equal D of N`; CTL1
 is no gate there, a playback supplies the steering); without DLV1 every call equal after the delivery search is

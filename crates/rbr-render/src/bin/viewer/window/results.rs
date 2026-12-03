@@ -2,7 +2,7 @@
 
 use super::App;
 use egui::{Pos2, Rect, Vec2};
-use rbr_render::hud::pause::Nav;
+use rbr_input::nav::Nav;
 use rbr_render::hud::results::ResultsMenu;
 use rbr_render::hud::REFERENCE_HEIGHT;
 use winit::keyboard::KeyCode;

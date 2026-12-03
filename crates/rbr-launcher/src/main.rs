@@ -40,7 +40,8 @@
 //! (`viewer --no-codriver`); the sound's rain is the viewer's, by the row's section (`--sky`). The co-driver voice,
 //! call style, distance calls and stage notes come from a co-driver pack copied into the player's folder
 //! (`codriver_packs`: `codrivers/` and `notes/`, `launcher --import-codriver SRC`) or from the RallySimFans
-//! install's Pacenote plugin and MyPacenotes, read in place; without either the original 1.02 voice drives. The
+//! install's Pacenote plugin and MyPacenotes, read in place; without either the built-in pack plays (the viewer's
+//! default, `rbr_sound::custom_codriver::Choice::resolve`); 1.02's voice is gone. The
 //! launcher plays the
 //! service park's ambience, at the sound volume, while a championship is at a service stop (its page and the Setup
 //! page; `rbr_sound::menu`), and nothing while the viewer runs. The game's music is not played (user decision).
@@ -99,13 +100,13 @@
 //! field is shown: the settings file and the viewer command are those of the earlier pages
 //! (`command::tests::the_viewer_command_follows_the_saved_settings`).
 //!
-//! The Controls page (`controls_page`) sets the live mode's bindings (`rbr_render::bindings`), the wheel, pedals and
-//! shifter first, the keyboard's keys collapsed below: a device input (`rbr_render::devices`) and a
+//! The Controls page (`controls_page`) sets the live mode's bindings (`rbr_input::bindings`), the wheel, pedals and
+//! shifter first, the keyboard's keys collapsed below: a device input (`rbr_input::devices`) and a
 //! key for each driving action. Click a binding, then move a wheel axis or press a button, or press a key; Escape cancels.
 //! The launcher opens on it when a gamepad is connected and nothing drives from one yet. They are kept in the same
 //! file's `[controls]` section, saved on every change, and the viewer reads that file (`viewer --bindings`); the
 //! viewer, not the launcher, reads the inputs while driving. The advanced H-shifter
-//! (`rbr_render::shifter`) and the four driver aids are set there too. With it on, the Drive page's Gearbox row picks
+//! (`rbr_input::shifter`) and the four driver aids are set there too. With it on, the Drive page's Gearbox row picks
 //! each car's gearbox (sequential until picked; `[gearbox]` in the settings file): for an H-pattern one the launcher
 //! turns clutch help and the automatic gearbox off and passes the gearbox and the grind sample from RBRControls'
 //! folder in the game folder (`command::shifter_args`); a sequential car keeps its aids and the shifter stays off.
@@ -193,7 +194,7 @@ use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::RaceOptions;
 use rbr_gameplay::weather::Season;
-use rbr_render::bindings::Bindings;
+use rbr_input::bindings::Bindings;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::AntiAliasing;
 use rbr_sound::menu::MenuPlayer;
@@ -330,7 +331,7 @@ fn run() -> Result<(), String> {
         if let Some(form) = &mut form {
             form.crash.report = crash::last_crash(&home.join(home::LOGS));
         }
-        let _joysticks = rbr_render::devices::Started::start();
+        let _joysticks = rbr_input::devices::Started::start();
         let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
         let mut app = App::new(start, form);
         return event_loop.run_app(&mut app).map_err(|e| e.to_string());
@@ -552,7 +553,7 @@ struct Form {
     /// The co-driver calls the pace notes.
     codriver: bool,
     /// The co-driver mod: the active Pacenote plugin (the chosen local pack, else the game folder's; none
-    /// without either), the voice chosen (none: the plugin's, `command::ORIGINAL_VOICE`: 1.02's), the style and
+    /// without either), the voice chosen (none: the plugin's), the style and
     /// range set, and the stage's MyPacenotes notes.
     codriver_mods: Option<command::CodriverMods>,
     /// The locally owned voice pack (`codriver_packs::VOICES_DIR`), or the game folder's plugin when unset.
@@ -686,11 +687,11 @@ struct Form {
     status: String,
     bindings: Bindings,
     /// The wheel's force feedback in live mode (the settings file's `[ffb]` section).
-    ffb: rbr_render::ffb::Options,
+    ffb: rbr_input::ffb::Options,
     /// Each car's own force-feedback sensitivity (the settings file's `[ffb_cars]` section).
-    ffb_cars: rbr_render::ffb::CarSensitivity,
+    ffb_cars: rbr_input::ffb::CarSensitivity,
     /// Each car's steering load per surface (the settings file's `[ffb_load]` section).
-    ffb_load: rbr_render::ffb::Loads,
+    ffb_load: rbr_input::ffb::Loads,
     /// NGP's `headGasketDurability` for every drive (1 leaves the engine as it is).
     head_gasket: i32,
     /// The physics for every drive (`rbr-standalone --physics`), as saved.

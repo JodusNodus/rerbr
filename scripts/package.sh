@@ -18,7 +18,7 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 
 build() {
     (cd "$root" && cargo build --profile play -p rbr-launcher -p rbr-render -p rbr-standalone \
-        --bin rerbr --bin viewer --bin rbr-standalone --features rbr-render/sdl-static)
+        --bin rerbr --bin viewer --bin rbr-standalone --features rbr-input/sdl-static)
 }
 
 macos() {

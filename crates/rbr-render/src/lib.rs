@@ -6,9 +6,9 @@
 //!
 //! Notes: `notes/formats.md` "Shaders and vertex layouts" (render states, texture roles), `notes/formats.md` "Stage geometry".
 
+pub mod actors;
 mod air;
 pub mod atmosphere;
-pub mod bindings;
 mod bounce;
 pub mod camera;
 pub mod camera_prefs;
@@ -21,15 +21,12 @@ pub mod curved;
 pub mod damage;
 pub mod damage_parts;
 pub mod decals;
-pub mod devices;
 pub mod dials;
 pub mod dirt;
 mod effects;
 pub mod fences;
-pub mod ffb;
 pub mod foliage;
 pub mod game_camera;
-pub mod gamepads;
 pub mod ghost;
 pub mod glass;
 mod gpu_util;
@@ -57,15 +54,12 @@ pub mod renderer;
 pub mod rescue;
 pub mod roadside;
 pub mod school_demo;
-mod sdl;
 #[cfg(test)]
 mod shader_check;
-pub mod shifter;
 pub mod skidmarks_pass;
 mod sky_dome;
 mod sky_occlusion;
 mod skylight;
-pub mod soft_lock;
 pub mod sound;
 pub mod stage;
 pub mod stage_lamps;
@@ -85,5 +79,3 @@ pub mod verge;
 pub mod views;
 pub mod visibility;
 mod volumetrics;
-pub mod wheel_lights;
-pub mod wheel_rotation;

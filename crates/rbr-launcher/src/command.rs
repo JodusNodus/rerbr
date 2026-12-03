@@ -12,9 +12,9 @@ use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::RaceOptions;
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
+use rbr_input::shifter::CarBox;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, Detail, Enhance, Reflections};
-use rbr_render::shifter::CarBox;
 use rbr_render::triple::{Curved, Rig};
 use rbr_school::Lesson;
 use rbr_sound::mixer::Volumes;
@@ -195,19 +195,11 @@ impl CodriverMods {
         Some(Self { dir, voices, styles, ranges, default_voice })
     }
 
-    /// The voice `choice` names: the plugin's default when unset, none for the original 1.02 co-driver
-    /// ([`ORIGINAL_VOICE`]).
+    /// The voice `choice` names: the plugin's default when unset.
     pub fn voice(&self, choice: Option<&str>) -> Option<String> {
-        match choice {
-            Some(ORIGINAL_VOICE) => None,
-            Some(voice) => Some(voice.to_owned()),
-            None => self.default_voice.clone().or_else(|| codriver::settings(&self.dir).voice),
-        }
+        choice.map(str::to_owned).or_else(|| self.default_voice.clone()).or_else(|| codriver::settings(&self.dir).voice)
     }
 }
-
-/// The voice choice for the original 1.02 co-driver.
-pub const ORIGINAL_VOICE: &str = "1.02";
 
 /// The viewer's co-driver mod arguments without the stage notes: the plugin with the voice, style and range set.
 pub fn codriver_base_args(mods: &CodriverMods, voice: Option<&str>, style: &str) -> Vec<String> {
@@ -808,7 +800,7 @@ impl Form {
         };
         let title = ["--title".to_owned(), format!("{map} · {}", car.name)];
         // The car's lock, the wheel's rotation when it is per car.
-        let lock = self.setup.steering_lock().map(rbr_render::wheel_rotation::car_degrees);
+        let lock = self.setup.steering_lock().map(rbr_input::wheel_rotation::car_degrees);
         let car_lock = lock.into_iter().flat_map(|d| ["--car-lock".to_owned(), d.to_string()]);
         // Every live start records a replay next to the player's files (watched again with `viewer --replay`).
         let replay = replay_args(&self.here(), &stage.name);
@@ -979,10 +971,10 @@ mod tests {
     use rbr_formats::data::Data;
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
     use rbr_gameplay::weather::Season;
+    use rbr_input::shifter::Engagement;
     use rbr_render::hud::layout::Layout;
     use rbr_render::hud::pace::{CardMode, PaceCard};
     use rbr_render::hud::Parts;
-    use rbr_render::shifter::Engagement;
     use std::path::PathBuf;
 
     /// A non-empty environment variable.
@@ -1577,7 +1569,7 @@ mod tests {
         assert_eq!(value(&standalone, "--weather").as_deref(), Some("2"));
         assert_eq!(value(&standalone, "--wear").as_deref(), Some("normal"));
         let lock = viewer.iter().position(|a| a == "--car-lock").map(|at| viewer[at + 1].clone());
-        assert_eq!(lock, form.setup.steering_lock().map(|l| rbr_render::wheel_rotation::car_degrees(l).to_string()));
+        assert_eq!(lock, form.setup.steering_lock().map(|l| rbr_input::wheel_rotation::car_degrees(l).to_string()));
         std::fs::remove_dir_all(&here).unwrap();
     }
 
@@ -1593,7 +1585,6 @@ mod tests {
         let tail = "--codriver-style Rbr.ini --codriver-ranges Rbr.ini";
         assert_eq!(args(None), format!("{head} english/steve {tail}"));
         assert_eq!(args(Some("Janne")), format!("{head} Janne {tail}"));
-        assert_eq!(args(Some(ORIGINAL_VOICE)), "");
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 
@@ -1857,8 +1848,8 @@ mod tests {
         }
     }
 
-    /// The installed voice and Tanner notes reach the viewer; choosing the original voice or disabling calls
-    /// removes the mod without changing the stepping process's arguments.
+    /// The installed voice and Tanner notes reach the viewer; choosing another voice or disabling calls changes
+    /// the mod's arguments, not the stepping process's.
     #[test]
     fn the_builtin_codriver_is_the_default_on_tanner() {
         let (Some(data), Some(patch), Some(ngp), Some(rsf)) =
@@ -1886,7 +1877,7 @@ mod tests {
         assert_eq!(value(&defaults, "--pacenotes"), notes.map(|p| p.file.display().to_string()));
         let stepping = defaults[defaults.iter().position(|a| a == "--live").unwrap()..].to_vec();
 
-        // An explicitly chosen retail voice drives the install's plugin, as today's default did.
+        // An explicitly chosen voice of the install's plugin drives it.
         form.codriver_pack = None;
         form.codriver_voice = Some(voice.clone());
         form.reselect_codriver();
@@ -1902,11 +1893,8 @@ mod tests {
         assert_eq!(value(&custom, "--codriver-style").as_deref(), Some("Numeric.ini"));
         assert_eq!(value(&custom, "--codriver-ranges").as_deref(), Some("Rbr.ini"));
         assert!(value(&custom, "--pacenotes").is_none());
+        assert_eq!(&custom[custom.iter().position(|a| a == "--live").unwrap()..], stepping);
 
-        form.codriver_voice = Some(ORIGINAL_VOICE.into());
-        let original = launch(&mut form);
-        assert!(value(&original, "--codriver-mod").is_none());
-        assert_eq!(&original[original.iter().position(|a| a == "--live").unwrap()..], stepping);
         form.codriver_voice = None;
         form.codriver = false;
         let muted = launch(&mut form);
@@ -1984,12 +1972,7 @@ mod tests {
         let again = launch(&mut form);
         assert_eq!(value(&again, "--codriver-mod"), Some(pack.display().to_string()));
         assert_eq!(&again[again.iter().position(|a| a == "--live").unwrap()..], stepping);
-        // The original voice and mute keep working with local packs chosen.
-        form.codriver_voice = Some(ORIGINAL_VOICE.into());
-        let original = launch(&mut form);
-        assert!(value(&original, "--codriver-mod").is_none());
-        assert_eq!(&original[original.iter().position(|a| a == "--live").unwrap()..], stepping);
-        form.codriver_voice = None;
+        // Mute keeps working with local packs chosen.
         form.codriver = false;
         let muted = launch(&mut form);
         assert!(muted.iter().any(|a| a == "--no-codriver"));
@@ -2020,10 +2003,6 @@ mod tests {
         assert!(saved.contains("codriver_pack = second\n"), "{saved}");
         assert!(!saved.contains("codriver_voice"), "{saved}");
         assert!(saved.contains("codriver_style = Voice.ini\n"), "{saved}");
-        // The explicit 1.02 choice survives a pack switch.
-        form.codriver_voice = Some(ORIGINAL_VOICE.into());
-        form.normalize_codriver();
-        assert_eq!(form.codriver_voice.as_deref(), Some(ORIGINAL_VOICE));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

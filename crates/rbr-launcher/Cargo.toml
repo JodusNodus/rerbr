@@ -17,6 +17,7 @@ rbr-dirt-rally = { path = "../rbr-dirt-rally" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-season = { path = "../rbr-season" }
 rbr-gameplay = { path = "../rbr-gameplay" }
+rbr-input = { path = "../rbr-input" }
 rbr-render = { path = "../rbr-render" }
 rbr-school = { path = "../rbr-school" }
 rbr-session = { path = "../rbr-session" }

@@ -1,6 +1,6 @@
 //! The car's sound data from the retail files (`notes/formats.md` "Audio"): the engine bank named in `Cars.ini`, the
-//! effect samples of `Effects.ini`, the impact samples of `Impact/Sound.ini`, the co-driver's English words and
-//! numbers (`CoDriver.ini`, `Numbers.ini`) and damage calls, the filter settings and the gains from `audio.ini` and
+//! effect samples of `Effects.ini`, the impact samples of `Impact/Sound.ini` (the co-driver's countdown and damage
+//! calls are the built-in voice's, embedded), the filter settings and the gains from `audio.ini` and
 //! `Ingame.ini`.
 
 use std::collections::HashMap;
@@ -291,67 +291,6 @@ impl Wave {
     }
 }
 
-/// The `PACENOTE` bank of each word id (`Word5880` 0x4b5880; ids 0 to 0xd are `RANGE` banks, 0x2b has none).
-const WORDS: [(u32, &str); 50] = [
-    (0x0e, "90_LEFT"),
-    (0x0f, "90_RIGHT"),
-    (0x10, "AND"),
-    (0x11, "BRIDGE"),
-    (0x12, "BUMP"),
-    (0x13, "CAUTION"),
-    (0x14, "CAUTION_WATER"),
-    (0x15, "CUT"),
-    (0x16, "DONTCUT"),
-    (0x17, "EASYLEFT"),
-    (0x18, "EASYRIGHT"),
-    (0x19, "FASTLEFT"),
-    (0x1a, "FASTRIGHT"),
-    (0x1b, "FINISH"),
-    (0x1c, "FORD"),
-    (0x1d, "HAIRPINLEFT"),
-    (0x1e, "HAIRPINRIGHT"),
-    (0x1f, "INTO"),
-    (0x20, "JUMP"),
-    (0x21, "KLEFT"),
-    (0x22, "KRIGHT"),
-    (0x23, "LONG"),
-    (0x24, "MAYBE"),
-    (0x25, "MEDIUMLEFT"),
-    (0x26, "MEDIUMRIGHT"),
-    (0x27, "NARROWS"),
-    (0x28, "OVERCREST"),
-    (0x29, "TIGHTENSBAD"),
-    (0x2a, "TIGHTENS"),
-    (0x2c, "TWISTY"),
-    (0x2d, "WIDEOUT"),
-    (0x2e, "PLUS"),
-    (0x2f, "MINUS"),
-    (0x30, "ONTO"),
-    (0x31, "FLATRIGHT"),
-    (0x32, "FLATLEFT"),
-    (0x33, "GOSTRAIGHT"),
-    (0x34, "KEEPRIGHT"),
-    (0x35, "KEEPLEFT"),
-    (0x36, "KEEPMIDDLE"),
-    (0, "400"),
-    (1, "500"),
-    (2, "600"),
-    (3, "700"),
-    (4, "800"),
-    (5, "900"),
-    (6, "1000"),
-    (7, "100"),
-    (8, "150"),
-    (9, "200"),
-];
-const MORE_RANGES: [(u32, &str); 4] = [(0xa, "30"), (0xb, "300"), (0xc, "50"), (0xd, "70")];
-
-/// The 1.02 word of a pace-note or range bank name (`EASYLEFT`, `30`), for a co-driver mod's call without a sound
-/// file (`crate::custom_codriver`).
-pub fn legacy_word(name: &str) -> Option<u32> {
-    WORDS.iter().chain(&MORE_RANGES).find(|(_, n)| n.eq_ignore_ascii_case(name)).map(|&(id, _)| id)
-}
-
 /// A clip of the built-in co-driver's voice (`sounds/codriver`).
 macro_rules! daniel {
     ($name:literal) => {
@@ -372,11 +311,10 @@ pub const DAMAGE_CALLS: [&str; 9] = [
     "gearbox_broke",
 ];
 
-/// The co-driver's English samples (`CPaceNoteHandler::M7170` 0x4b7170, language 0).
+/// The co-driver's countdown and damage calls, in the built-in voice (1.02's pace-note words are not read: a pack
+/// says the notes, `crate::custom_codriver`).
 #[derive(Debug, Clone, Default)]
 pub struct CoDriverBank {
-    /// The takes of each word id.
-    pub words: HashMap<u32, Vec<Wave>>,
     /// `NUMBER::NUMBERS`.
     pub numbers: Vec<Wave>,
     /// The damage calls by code (index 0 empty).
@@ -398,45 +336,14 @@ const BUILTIN_DAMAGE: [&[u8]; 8] = [
 ];
 
 impl CoDriverBank {
-    /// The built-in co-driver's countdown and damage calls, with no 1.02 pace-note words (without `audio.dat` the
-    /// built-in pack says the notes).
+    /// The built-in co-driver's countdown and damage calls, install or not (one voice with the default pack;
+    /// `notes/standalone-plan.md` "Direction").
     pub fn builtin() -> Result<CoDriverBank, String> {
         let decode = |bytes: &&[u8]| Wave::decode_ogg(bytes);
         let numbers = BUILTIN_NUMBERS.iter().map(decode).collect::<Result<_, _>>()?;
         let damage =
             std::iter::once(Ok(Wave::default())).chain(BUILTIN_DAMAGE.iter().map(decode)).collect::<Result<_, _>>()?;
-        Ok(CoDriverBank { words: HashMap::new(), numbers, damage })
-    }
-
-    pub fn from_dat(dat: &AudioDat) -> Result<CoDriverBank, String> {
-        let ogg = |path: String| -> Result<Wave, String> {
-            let file = format!("{path}.ogg");
-            Wave::decode_ogg(dat.file(&file).ok_or_else(|| format!("audio.dat has no {file}"))?)
-                .map_err(|e| format!("{file}: {e}"))
-        };
-        let takes = |ini: &[rbr_formats::ini::Section], section: &str, dir: &str| -> Result<Vec<Wave>, String> {
-            let count = audio::float(ini, section, "Sounds").unwrap_or(0.0) as usize;
-            Ok((0..count)
-                .filter_map(|k| audio::text(ini, section, &format!("Snd{k}")))
-                .map(|name| ogg(format!("Audio\\Speech\\{dir}\\{}", name.trim())))
-                // A take the archive lacks (`plus`, `minus` in retail) is left out; its word is then silent.
-                .filter_map(Result::ok)
-                .collect())
-        };
-        let notes = dat.ini("Audio\\CoDriver.ini")?;
-        let numbers = dat.ini("Audio\\Numbers.ini")?;
-        let mut words = HashMap::new();
-        for (id, name) in WORDS.into_iter().chain(MORE_RANGES) {
-            let bank = if id <= 0xd {
-                takes(&numbers, &format!("RANGE::{name}"), "Number")?
-            } else {
-                takes(&notes, &format!("PACENOTE::{name}"), "PaceNote")?
-            };
-            words.insert(id, bank);
-        }
-        // The countdown and the damage calls are the built-in co-driver's, install or not (one voice with the default
-        // pack; `notes/standalone-plan.md` "Direction").
-        Ok(CoDriverBank { words, ..CoDriverBank::builtin()? })
+        Ok(CoDriverBank { numbers, damage })
     }
 }
 
@@ -592,8 +499,7 @@ impl CarBank {
     /// Car `car`'s (the `Cars.ini` index, 0-7) sounds from `Root/audio.dat` and the amps ([`amps`]).
     /// Without `audio.dat` (a disc-less setup) our embedded sounds fill the retail voices (tyre and contact
     /// loops, stones, world, ambience and effects; [`ROLL_GRAVEL`], [`WIND`] et al.) with the FMOD bank playing the
-    /// engine and the built-in co-driver's countdown and damage calls ([`CoDriverBank::builtin`]); 1.02's pace-note
-    /// words stay silent.
+    /// engine and the built-in co-driver's countdown and damage calls ([`CoDriverBank::builtin`]).
     pub fn load(data: &Data, car: u32) -> Result<CarBank, String> {
         let Some(path) = data.audio_dat() else {
             eprintln!("sound: no Root/audio.dat: our embedded sounds play the retail voices");
@@ -789,7 +695,7 @@ impl CarBank {
             ranged: numbered("IMPACT::RANGED")?,
             screams: numbered("IMPACT::SPEECH")?,
             go: sample(&frontend, "SFX::INGAME", "GO")?,
-            codriver: CoDriverBank::from_dat(dat)?,
+            codriver: CoDriverBank::builtin()?,
             wind: ambient_wave("wind")?,
             birds: (1..=crate::world::BIRDS).map(|k| ambient_wave(&format!("bird{k}"))).collect::<Result<_, _>>()?,
             siren: named("Audio\\Ambient\\siren.wav")?,

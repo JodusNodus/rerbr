@@ -11,12 +11,17 @@ use rbr_render::playback::Drive;
 use rbr_render::stage;
 use std::path::PathBuf;
 
+/// The stage's collision mesh, for the characters' load.
+fn probe(data: &Data, name: &str) -> Option<std::sync::Arc<rbr_render::stage_probe::StageProbe>> {
+    rbr_render::stage_probe::StageProbe::load(data, name).map(std::sync::Arc::new)
+}
+
 fn setup(name: &str, drive: &str, options: Options) -> Option<(Characters, Drive)> {
     let data = Data::from_env()?;
     let recordings = PathBuf::from(std::env::var_os("RBR_RECORDINGS")?);
     let maps = data.install().join("Maps");
     let mut stage = stage::load(&maps, name, Default::default()).expect("stage");
-    let characters = Characters::load_with(&data, name, &mut stage, options).expect("characters");
+    let characters = Characters::load_with(&data, name, &mut stage, options, probe(&data, name)).expect("characters");
     let bytes = std::fs::read(recordings.join(format!("{drive}.bin"))).expect("the recording");
     Some((characters, Drive::parse(&bytes).expect("drive")))
 }

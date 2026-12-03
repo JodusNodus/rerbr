@@ -29,9 +29,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let data = Data::from_env().ok_or("RBR_DATA is not set")?;
     let mut stage = stage::load(&data.install().join("Maps"), &name, Default::default())?;
-    let mut characters = Characters::load_with(&data, &name, &mut stage, options)?;
-    let mut rescue = Helicopter::load(&data, &name, &mut stage, options.seed)?;
     let probe = rbr_render::stage_probe::StageProbe::load(&data, &name).map(std::sync::Arc::new);
+    let mut characters = Characters::load_with(&data, &name, &mut stage, options, probe.clone())?;
+    let mut rescue = Helicopter::load(&data, &name, &mut stage, options.seed)?;
     let posts = rbr_render::roadside::Roadside::load(&data, &name, probe.clone()).posts().to_vec();
     rescue.set_ground(probe, posts);
     rescue.set_rescue_step(rescue_at);

@@ -2,25 +2,25 @@
 
 use glam::Vec3;
 use rbr_formats::car_pack;
+use rbr_input::bindings::Bindings;
+use rbr_input::ffb;
+use rbr_input::nav::Nav;
+use rbr_input::shifter::CarBox;
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
-use rbr_render::bindings::Bindings;
 use rbr_render::camera::FreeFly;
 use rbr_render::coords;
 use rbr_render::damage::{self, Zones};
-use rbr_render::ffb;
 use rbr_render::ghost;
 use rbr_render::glass;
 use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
 use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
-use rbr_render::hud::pause::Nav;
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
 use rbr_render::relight;
 use rbr_render::renderer::{AntiAliasing, DebugView, Detail, Enhance, ReflectionScale, Reflections};
-use rbr_render::shifter::CarBox;
 use rbr_render::stage::{Selection, Sky, Wear, Weather};
 use rbr_render::triple::{Curved, Rig, Screens};
 use rbr_render::views::CarView;
@@ -87,7 +87,8 @@ pub struct Args {
     /// `--default-bank`: a pack car with an FMOD bank plays the generated default bank instead (a pack car
     /// without one always does), for A/B renders.
     pub default_bank: bool,
-    /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
+    /// `--codriver-mod`: the Pacenote plugin whose co-driver says the notes (`rbr_sound::custom_codriver`); without it
+    /// the built-in pack.
     pub codriver_mod: Option<rbr_sound::custom_codriver::Choice>,
     /// `--crack`: damage events (code, functor index) that crack the windows.
     pub cracks: Vec<(u32, u32)>,
@@ -191,7 +192,7 @@ pub struct Args {
     /// `--car-gearbox`: the car's gearbox for the advanced H-shifter; `--grind-sound`: its grind.
     pub car_gearbox: Option<CarBox>,
     pub grind_sound: Option<PathBuf>,
-    /// `--car-lock DEG`: the car's lock-to-lock rotation (`rbr_render::wheel_rotation::car_degrees` of its setup), the
+    /// `--car-lock DEG`: the car's lock-to-lock rotation (`rbr_input::wheel_rotation::car_degrees` of its setup), the
     /// wheel's when the rotation is per car.
     pub car_lock: Option<u16>,
 }
@@ -899,7 +900,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         volumes,
         codriver,
         default_bank,
-        codriver_mod: choice.named(),
+        codriver_mod: choice.resolve(),
         frames,
         profile,
         perf_log,
@@ -1232,7 +1233,8 @@ mod tests {
 
     #[test]
     fn codriver_mod_takes_its_options() {
-        assert_eq!(parse("track-54_E").unwrap().codriver_mod, None);
+        let builtin = rbr_sound::custom_codriver::builtin_plugin();
+        assert_eq!(parse("track-54_E").unwrap().codriver_mod.map(|c| c.plugin), builtin, "the built-in pack");
         let args = parse("--codriver-mod /p --codriver-voice a/b --codriver-style N.ini --pacenotes /n.ini").unwrap();
         let m = args.codriver_mod.unwrap();
         assert_eq!((m.plugin, m.voice.as_deref(), m.style.as_str()), (PathBuf::from("/p"), Some("a/b"), "N.ini"));

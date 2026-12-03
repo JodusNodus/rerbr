@@ -34,7 +34,7 @@ and `poll/wine.rs` (Proton path, G923 lattice, rest values); NGP additions in `c
   The game flips a settling axis's 0 to 1 (pedal pinned until touched), and a released button's or the combined
   axis's part too. Settled axes are unchanged. Tests: `an_inverted_pedal_reads_zero_until_it_has_moved_twice`,
   `invert_leaves_a_button_pedal_alone`.
-- Ours, not the game's: the live poll (`rbr_render::devices::Input`) ends an axis's settling at once when its device has
+- Ours, not the game's: the live poll (`rbr_input::devices::Input`) ends an axis's settling at once when its device has
   reported it (`Joysticks::first`: SDL's `SDL_GetJoystickAxisInitialState` off Linux, evdev's changed-or-`actual` on
   it). An unreported axis holds the centre placeholder, which the settling exists to wait out; a device that reports
   only on change used to need two moves before its first press counted. Test: `a_settled_axis_reads_at_once`.

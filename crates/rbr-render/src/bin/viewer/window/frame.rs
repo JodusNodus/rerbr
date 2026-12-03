@@ -2,21 +2,22 @@
 
 use super::feed::Feed;
 use super::input::{movement, select_gear};
-use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, scripted_sound, take_live, update_dials};
+use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, take_live, update_dials};
 use crate::shown::{self, Feedback};
 use crate::triple;
+use rbr_input::bindings::{self, Action};
+use rbr_input::controls;
+use rbr_input::nav::Nav;
+use rbr_input::shifter;
 use rbr_recording::pose::CarPose;
-use rbr_render::bindings::{self, Action};
 use rbr_render::hud::hud_page;
-use rbr_render::hud::pause::{self, Nav};
+use rbr_render::hud::pause;
 use rbr_render::hud::results::{self as result_actions};
 use rbr_render::hud::school;
 use rbr_render::hud::{self as hud_overlay};
-use rbr_render::live::{self};
 use rbr_render::perf_log;
 use rbr_render::present::Acquired;
 use rbr_render::renderer::FrameView;
-use rbr_render::shifter;
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
 
@@ -61,7 +62,7 @@ impl App {
         self.running.renderer.reset_history();
         if demo.ride() {
             // The brief's confirm ends the ride with its award.
-            self.controls.flags |= live::ACCEPT_MESSAGE;
+            self.controls.flags |= controls::ACCEPT_MESSAGE;
         }
     }
 
@@ -89,7 +90,7 @@ impl App {
         play.finished = true;
         self.running.renderer.reset_history();
         if ride {
-            self.controls.flags |= live::ACCEPT_MESSAGE;
+            self.controls.flags |= controls::ACCEPT_MESSAGE;
         }
         true
     }
@@ -247,7 +248,7 @@ impl App {
         if self.menu.is_none() {
             self.clock += f64::from(dt);
         }
-        let scripted = self.scene.characters.is_some() || self.scene.rescue.is_some();
+        let scripted = !self.scene.actors.is_empty();
         let looking_back = self.bindings.get(Action::LookBack).key.is_some_and(|k| self.held.contains(&k))
             || self.pads[Action::LookBack as usize] > bindings::PRESS;
         let page = self.menu.as_ref().is_some_and(|menu| menu.camera().is_some());
@@ -255,7 +256,7 @@ impl App {
         let (shown, events) =
             choose_camera(&mut self.scene, renderer, self.view, Some(self.shown), page, self.clock, looking_back);
         self.shown = shown;
-        let scripted_events = scripted.then(|| scripted_sound(&self.scene, &events));
+        let scripted_events = scripted.then(|| self.scene.actors.sound(&events));
         // The sound hears from this frame's camera, as the video's: set before the last frame's, it lagged a cut.
         if let Some(sound) = &mut self.sound {
             if let (Some((sounds, school_stop, school_ids, school)), Some(playback)) = (heard, &self.scene.playback) {

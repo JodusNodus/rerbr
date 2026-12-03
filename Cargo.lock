@@ -2377,6 +2377,7 @@ dependencies = [
  "rbr-btb",
  "rbr-btb-writer",
  "rbr-formats",
+ "rbr-image",
  "serde_json",
  "zip",
 ]
@@ -2385,23 +2386,19 @@ dependencies = [
 name = "rbr-btb"
 version = "0.1.0"
 dependencies = [
- "png",
  "rbr-formats",
+ "rbr-image",
  "zip",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]
 name = "rbr-btb-writer"
 version = "0.1.0"
 dependencies = [
- "bcdec_rs",
- "intel_tex_2",
  "rbr-btb",
  "rbr-formats",
+ "rbr-image",
  "serde_json",
- "texpresso",
  "zip",
 ]
 
@@ -2421,6 +2418,7 @@ dependencies = [
  "rbr-btb",
  "rbr-btb-writer",
  "rbr-formats",
+ "rbr-image",
  "serde_json",
  "texpresso",
  "zip",
@@ -2454,6 +2452,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-image"
+version = "0.1.0"
+dependencies = [
+ "bcdec_rs",
+ "intel_tex_2",
+ "png",
+ "rbr-formats",
+ "texpresso",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "rbr-input"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rbr-formats",
+ "rbr-gameplay",
+ "rbr-recording",
+ "sdl3-sys",
+ "windows 0.62.2",
+ "winit",
+]
+
+[[package]]
 name = "rbr-launcher"
 version = "0.1.0-alpha.8"
 dependencies = [
@@ -2470,6 +2494,7 @@ dependencies = [
  "rbr-dirt-rally",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-input",
  "rbr-recording",
  "rbr-render",
  "rbr-school",
@@ -2507,7 +2532,6 @@ dependencies = [
 name = "rbr-render"
 version = "0.1.0"
 dependencies = [
- "bcdec_rs",
  "block2 0.6.2",
  "bytemuck",
  "egui",
@@ -2526,21 +2550,20 @@ dependencies = [
  "png",
  "rayon",
  "rbr-btb",
- "rbr-btb-writer",
  "rbr-counters",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-image",
+ "rbr-input",
  "rbr-physics",
  "rbr-recording",
  "rbr-school",
  "rbr-sound",
- "sdl3-sys",
  "sha2",
  "texpresso",
  "wayland-client",
  "wayland-protocols",
  "wgpu",
- "windows 0.62.2",
  "windows-sys 0.61.2",
  "winit",
  "winresource",

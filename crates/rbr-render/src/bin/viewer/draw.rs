@@ -6,16 +6,13 @@ use glam::{Mat4, Vec3};
 use rbr_render::camera::{FreeFly, Lens};
 use rbr_render::characters::incar::Crew;
 use rbr_render::characters::scripted::Event;
-use rbr_render::characters::Characters;
 use rbr_render::dials;
-use rbr_render::game_camera;
 use rbr_render::ghost;
 use rbr_render::hud::model::Lamp;
 use rbr_render::hud::{telemetry, Part, Readout};
-use rbr_render::live::{self, Live};
+use rbr_render::live::Live;
 use rbr_render::playback::{ChaseLook, Playback, CHASE_DISTANCE, CHASE_HEIGHT, CHASE_TARGET_HEIGHT};
 use rbr_render::renderer::Renderer;
-use rbr_render::rescue::Helicopter;
 use rbr_render::stage::Stage;
 use rbr_render::views::{CarView, Shown};
 
@@ -37,14 +34,12 @@ pub fn take_live(scene: &mut Scene, ghost: bool) {
         playback.set_lamps(lamps);
     }
     if live.take_rescue_call() {
-        if let Some(rescue) = &mut scene.rescue {
-            rescue.call();
-        }
+        scene.actors.call_rescue();
     }
 }
 
 /// The frame's camera and the scripted events: steps the characters and the helicopter to the frame shown
-/// ([`step_scripted`], `seconds` of viewer time without a drive), shows the player's `view` under the game's start
+/// ([`rbr_render::actors::Actors::step`], `seconds` of viewer time without a drive), shows the player's `view` under the game's start
 /// orbit until the go and the helicam while the helicopter runs (`fixed`: the Camera page shows the view it sets, over
 /// both), clears the anti-aliasing's history on a cut from the last frame's camera (`before`) and swings the cameras
 /// that follow the car (`looking_back`).
@@ -57,9 +52,10 @@ pub fn choose_camera(
     seconds: f64,
     looking_back: bool,
 ) -> (Shown, Vec<Event>) {
-    let events = step_scripted(scene, seconds, scene.live.as_ref().and_then(|l| l.hud.race));
+    let race = scene.live.as_ref().and_then(|l| l.hud.race);
+    let events = scene.actors.step(scene.playback.as_ref(), &scene.stage, seconds, race);
     let camera_record = scene.live.as_ref().and_then(|live| live.hud.camera);
-    let (heli, flip, _) = scripted_camera(scene);
+    let (heli, flip, _) = scene.actors.camera();
     let shown = if fixed { Shown::Player(view) } else { Shown::of(view, camera_record, heli, flip) };
     if before.is_some_and(|before| !before.same_camera(shown)) {
         renderer.reset_history();
@@ -82,7 +78,7 @@ pub fn draw_world(
     demo: Option<(&rbr_recording::pose::CarPose, bool)>,
     lead: bool,
 ) {
-    apply_scripted(scene, renderer, views);
+    scene.actors.apply(renderer, views);
     draw_particles(scene, renderer, views[centre]);
     match demo {
         Some((car, ride)) => draw_demo(scene, renderer, ride, car),
@@ -106,7 +102,7 @@ pub fn update_dials(scene: &mut Scene, renderer: &mut Renderer, dt: Option<f32>)
 /// Draws the frame's particles, including the rescue helicopter's dust, before the glass, which takes their spray.
 fn draw_particles(scene: &mut Scene, renderer: &mut Renderer, view_projection: Mat4) {
     if let (Some(drawn), Some(playback)) = (&mut scene.particles, &scene.playback) {
-        if let Some((kind, smoke)) = scene.rescue.as_mut().and_then(Helicopter::take_smoke) {
+        if let Some((kind, smoke)) = scene.actors.take_dust() {
             drawn.particles.rescue_smoke(kind, smoke);
         }
         drawn.draw(renderer, playback, scene.live.as_mut(), view_projection);
@@ -130,7 +126,7 @@ pub fn car_lens(
     Some(match demo {
         Some((car, true)) => playback.lens_at(mounts, rbr_render::school_demo::ride_view(mounts), car, fov),
         Some((car, false)) => playback.camera_at(car, look).lens(playback.chase_fov),
-        None => shown.lens(playback, mounts, scripted_camera(scene).2, look, fov),
+        None => shown.lens(playback, mounts, scene.actors.camera().2, look, fov),
     })
 }
 
@@ -156,16 +152,6 @@ fn draw_car(scene: &mut Scene, renderer: &mut Renderer, shown: Shown, lead: bool
     playback.apply(renderer);
 }
 
-/// The camera the scripted events force, and the lens for [`Shown::lens`]: the helicam over the flip camera. The
-/// rescue helicopter's mode 8 sets no field of view and keeps the last mode's, the game's 75 in every mode the player
-/// reaches (`game_camera::fov`); the car-flip camera's mode 13 sets the same 75.
-pub fn scripted_camera(scene: &Scene) -> (bool, bool, Option<Lens>) {
-    let fov = game_camera::fov(game_camera::FOV_DEGREES);
-    let heli = scene.rescue.as_ref().and_then(|r| r.helicam(fov));
-    let flip = scene.characters.as_ref().and_then(|c| c.flipcam(fov));
-    (heli.is_some(), flip.is_some(), heli.or(flip))
-}
-
 /// Steps the crew to the frame shown, turns the steering wheel (to `steer` when given, a step newer than the frame)
 /// and poses them in the car.
 fn show_crew(crew: &mut Crew, playback: &mut Playback, view: CarView, steer: Option<f32>, renderer: &mut Renderer) {
@@ -175,72 +161,6 @@ fn show_crew(crew: &mut Crew, playback: &mut Playback, view: CarView, steer: Opt
     }
     playback.turn = crew.wheel_turn();
     crew.apply(renderer, playback.body(), view.crew(playback.cockpit_crew()));
-}
-
-/// Steps the characters and the rescue helicopter to the frame shown ([`step_characters`]; the helicopter with a drive
-/// only) and returns the scripted events. [`apply_scripted`] poses them once the frame's camera is known.
-fn step_scripted(scene: &mut Scene, seconds: f64, race: Option<live::RaceHud>) -> Vec<Event> {
-    let mut events = match &mut scene.characters {
-        Some(characters) => step_characters(characters, scene.playback.as_ref(), seconds, race),
-        None => Vec::new(),
-    };
-    if let (Some(rescue), Some(playback)) = (&mut scene.rescue, &scene.playback) {
-        // The people standing on the stage, kept from under it.
-        let characters = scene.characters.as_ref();
-        let people = || characters.map_or_else(Vec::new, |c| c.states().iter().map(|s| s.position).collect());
-        rescue.follow(playback.frames(), playback.index(), &scene.stage, people);
-        let called = rescue.take_events();
-        for event in &called {
-            eprintln!("scripted event: {event:?}");
-        }
-        events.extend(called);
-    }
-    events
-}
-
-/// Poses the characters seen through `views` and places the rescue helicopter.
-fn apply_scripted(scene: &mut Scene, renderer: &mut Renderer, views: &[Mat4]) {
-    if let Some(characters) = &mut scene.characters {
-        characters.apply(renderer, views);
-    }
-    if let Some(rescue) = &mut scene.rescue {
-        rescue.apply(renderer);
-    }
-}
-
-/// The scripted events' sound: their `events` and the rescue helicopter's body.
-pub fn scripted_sound(scene: &Scene, events: &[Event]) -> rbr_render::sound::Events {
-    rbr_render::sound::events(events, scene.rescue.as_ref().and_then(Helicopter::position))
-}
-
-/// Steps the characters to the frame shown (the drive's frames, else `seconds` of viewer time), with the start
-/// countdown (live play's HUD2, else the drive's race time from 7 s, ours); returns the scripted events.
-fn step_characters(
-    characters: &mut Characters,
-    playback: Option<&Playback>,
-    seconds: f64,
-    race: Option<live::RaceHud>,
-) -> Vec<Event> {
-    match playback {
-        Some(playback) => {
-            // Live play's HUD is the shown frame's.
-            let shown = playback.sample().step;
-            let countdown = |sample: &rbr_render::playback::Sample| match race {
-                Some(race) => (sample.step == shown).then_some((race.countdown, race.jump_start)),
-                None => {
-                    let time = ghost::race_time(sample, playback.step_clock());
-                    Some((rbr_gameplay::race_clock::COUNTDOWN - time, false))
-                }
-            };
-            characters.follow(playback.frames(), playback.index(), countdown)
-        }
-        None => characters.step(seconds, None),
-    }
-    let events = characters.take_events();
-    for event in &events {
-        eprintln!("scripted event: {event:?}");
-    }
-    events
 }
 
 /// The HUD's values for the frame shown: the live process's gear, engine speed and speed when there is one (the
@@ -335,7 +255,7 @@ fn dial_values(playback: &Playback, live: Option<&Live>) -> dials::Values {
 /// The glass and the dials are not updated for the demo: the wipers ride rigidly with the car and the dials keep
 /// the standing car's values.
 ///
-/// The game's start orbit replaces the view until the go ([`scripted_camera`]); the caller passes the demo lens
+/// The game's start orbit replaces the view until the go ([`rbr_render::actors::Actors::camera`]); the caller passes the demo lens
 /// instead while the demo plays.
 fn draw_demo(scene: &mut Scene, renderer: &mut Renderer, ride: bool, car: &rbr_recording::pose::CarPose) {
     let (Some(playback), Some(mounts)) = (&mut scene.playback, &scene.mounts) else { return };

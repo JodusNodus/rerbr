@@ -143,11 +143,11 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
     let mut grass_fx = scene.grass.clone().map(|settings| {
         let texture = texture(&settings.texture);
         let cover = settings.cover.as_ref().and_then(|(file, rect)| {
-            let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
+            let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_image::decode_image(&b))?;
             let texels = pixels.chunks_exact(4).map(|p| p[0]).collect();
             // Its colour map, where the stage ships one (RGB over the same rectangle).
             let tint = settings.tint.as_ref().and_then(|(file, mix)| {
-                let (w, h, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
+                let (w, h, pixels) = scene.textures.bytes(file).and_then(|b| rbr_image::decode_image(&b))?;
                 let rgb = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
                 Some(Tint { size: [w as usize, h as usize], rgb, mix: *mix })
             });
@@ -390,7 +390,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
     }
     if let Some(air) = scene.air {
         atmosphere.grade = air.grade.as_ref().and_then(|file| {
-            let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
+            let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_image::decode_image(&b))?;
             (pixels.len() == crate::post::GRADE_BYTES && (width, height) == (32, 256)).then(|| pixels.into())
         });
         atmosphere.mist = air.mist;

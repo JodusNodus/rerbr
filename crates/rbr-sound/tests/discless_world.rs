@@ -84,8 +84,6 @@ fn the_discless_bank_plays_the_world_and_effects() {
         let level = dbfs(w);
         assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");
     }
-    // The engine is the synthesised voice's or an FMOD bank's (4a), the pace notes the built-in pack's; the contact
-    // voices (4b) are `data.rs`'s own test.
+    // The engine is the synthesised voice's or an FMOD bank's (4a); the contact voices (4b) are `data.rs`'s own test.
     assert!(bank.engine.banks.is_empty());
-    assert!(bank.codriver.words.is_empty());
 }

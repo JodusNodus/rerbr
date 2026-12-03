@@ -173,7 +173,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   ignored and dropped on save.
 - The co-driver is set up on the Co-drivers page, not per drive (user decision 2026-10-29); the drive pages don't show
   or link it (user, 2026-11-18).
-- The player picks the co-driver as they think of one: Co-driver (off, the original, or a language), Calls (how the
+- The player picks the co-driver as they think of one: Co-driver (off or a language; 1.02's voice is gone, `notes/sound.md`), Calls (how the
   corners are said), then Voice (who says them); Said as (`"6 Left"` or `"Left 6"`) and Grades (every grade or
   Simple) only when the calls come both ways (user decision 2026-11-22, over picking the person first;
   `codriver_packs::{choices, catalog}`). Each call style is a V3 install of its own (a pack, or RSF's plugin): its
@@ -308,7 +308,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   launcher draws only at 4 Hz (`POLL`: its exit), with no rescan and the car turntable still; otherwise the Drive
   page's turntable redraws at 10 Hz (one turn in 6 s; 20 Hz cost about 6% of a core).
 - Joysticks off Linux (2026-11-12, issue #6; not run on macOS or Windows, the library type-checks for Windows): SDL3's
-  joysticks (`devices::sdl`, `rbr_render::sdl`) in place of gilrs-core, whose macOS layer found no DualSense on macOS
+  joysticks (`devices::sdl`, `rbr_input::sdl`) in place of gilrs-core, whose macOS layer found no DualSense on macOS
   27, wired or over Bluetooth (cause not found; it drops a device without a word when a property read fails). The
   axes and buttons are SDL's, in its order, the hats left out as on Linux; polled, SDL's events off. Bindings saved
   on macOS or Windows before name gilrs's axes and buttons and are set again. On Linux the same code reads what
@@ -318,7 +318,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   plugged in on the thread that first started its joysticks, so the viewer opens the menus' gamepads on the main
   thread before the wheel and the input thread. The viewer looks for a bound joystick missing at the open every
   second and opens everything again in the same context when it shows up (`Input::find_missing`).
-- The menus' gamepad (`rbr_render::gamepads`, 2026-11-12): SDL3's gamepads on every platform in place of gilrs: the
+- The menus' gamepad (`rbr_input::gamepads`, 2026-11-12): SDL3's gamepads on every platform in place of gilrs: the
   d-pad, South and East of each, polled once a frame (18 µs on Linux), a held d-pad repeating after 400 ms every
   80 ms (a uinput pad: Down at the press and again from 400 ms, Select and Back once a press). A wheel SDL has no
   gamepad mapping for moves nothing.

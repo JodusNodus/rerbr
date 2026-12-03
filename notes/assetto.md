@@ -242,7 +242,7 @@ triggers terminal AI trimming. Format, clippy and 13 tests pass, including all 1
   316.8 s, through the seam (`cause=Format`, max 1.4 m off the driveline, no false start). The layout's own gates and
   countdown placement were not compared.
 - Gunma's grass (`ksMultilayer`, 47,639 triangles) first rendered as flat white-grey patches on the verges although the report
-  listed no missing textures: its mask is an uncompressed A8R8G8B8 DDS, `textures::decode` could not read it, the bake
+  listed no missing textures: its mask is an uncompressed A8R8G8B8 DDS, `rbr_image::decode` could not read it, the bake
   returned `None` and the near-white diffuse was kept (`base_diffuse_only`). `decode` now falls back to `legacy_dds`
   (moved from `material.rs` to `rbr-btb-writer`'s `textures.rs`); both multilayer shaders bake and the verges are grass. Earlier
   stages whose multilayer masks are legacy DDS fell back the same way and are worth reconverting; the report's
@@ -296,7 +296,7 @@ date are still mirrored until they are converted again.
   `uv * mult` for `_objsp` (a per-axis pair, stored after the property's scalar) and at the world `(x,z) * mult` for the
   others. `multilayer::bake` writes the sum at the larger of the diffuse and mask sizes. World-space detail is
   baked with the mesh's average metres per UV unit (right scale, not exact position), and detail finer than the
-  baked pixel becomes its average. The multilayer, detail and far-tile bakes are BC7 (`textures::encode_bc7`, intel_tex_2
+  baked pixel becomes its average. The multilayer, detail and far-tile bakes are BC7 (`rbr_image::encode_bc7`, intel_tex_2
   `very_fast`): DXT1's 5:6:5 endpoints tinted smooth near-grey ground magenta and green (up to 35 % of a bake's texels
   more than 4/255 off in hue, 0.1 % in BC7). Roure `rbdo`: 28 s to 34 s, Textures.zip 699 MB to 884 MB, same 128
   textures. intel_tex_2's prebuilt library needs the C++ runtime named on Linux and macOS (rbr-ac-tracks build.rs). Materials whose textures exceed 4096 px (Mont Ventoux's, CréQuy's 109 MB
@@ -368,7 +368,7 @@ driveline points (`scripts/btb-shots.py`), against the previous build's stage.
 - `useDetail` 1 in `ksPerPixelMultiMap` and `_NMDetail` shades `diffuse * lerp(detail(uv * detailUVMultiplier), 1,
   diffuse.a)` on all four channels (the compiled `_ps.fxo` of both). `detail::bake` writes one repeat of the diffuse at the
   detail's resolution, at most 4096 px. The diffuse's alpha is the detail mask there: an opaque DXT1 encode turned texels
-  under half alpha into transparent black (Glava Zete's guardrails and walls were black), so `textures::encode` now
+  under half alpha into transparent black (Glava Zete's guardrails and walls were black), so `rbr_image::encode` now
   ignores alpha for DXT1.
 - World-space multilayer ground baked once per material had a texel of metres on Riudecanyes' road: a grey smear. It is
   now baked per drawn tile (`multilayer::bake_tile`): each texel takes the source UV for the diffuse and mask and the world

@@ -502,7 +502,7 @@ impl Bindings {
         Action::ALL.into_iter().filter_map(|a| a.gear().filter(|_| test(a))).fold(0, |bits, g| bits | 1 << g)
     }
 
-    /// The direct gear actions bound, as [`crate::live::Controls::gears_bound`] has them.
+    /// The direct gear actions bound, as [`crate::controls::Controls::gears_bound`] has them.
     pub fn gears_bound(&self) -> u8 {
         self.gear_bits(|a| self.get(a) != Binding::default())
     }

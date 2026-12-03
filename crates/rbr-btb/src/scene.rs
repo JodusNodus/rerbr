@@ -381,72 +381,9 @@ impl TextureFiles {
         if bytes.starts_with(b"DDS ") {
             return Some(dds::to_rgba8(&bytes).unwrap_or(bytes));
         }
-        let (width, height, pixels) = decode_image(&bytes)?;
+        let (width, height, pixels) = rbr_image::decode_image(&bytes)?;
         Some(dds::rgba8_file(width, height, &pixels))
     }
-}
-
-/// A `.jpg`, `.png` or `.bmp` file's width, height and RGBA texels; `None` for another file or one that does not decode.
-pub fn decode_image(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    match bytes.get(..4)? {
-        [0xff, 0xd8, ..] => {
-            let options = zune_core::options::DecoderOptions::default()
-                .jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);
-            let mut decoder =
-                zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(bytes), options);
-            let pixels = decoder.decode().ok()?;
-            let (width, height) = decoder.dimensions()?;
-            Some((width as u32, height as u32, pixels))
-        }
-        [0x89, b'P', b'N', b'G'] => decode_png(bytes).ok(),
-        [b'B', b'M', ..] => bmp(bytes),
-        _ => None,
-    }
-}
-
-/// A PNG's width, height and RGBA texels; an image without alpha reads as opaque.
-pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Box<dyn std::error::Error>> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info()?;
-    let mut buffer = vec![0; reader.output_buffer_size().ok_or("image too large")?];
-    let info = reader.next_frame(&mut buffer)?;
-    let pixels: Vec<u8> = match info.color_type {
-        png::ColorType::Rgba => buffer[..info.buffer_size()].to_vec(),
-        png::ColorType::Rgb => {
-            buffer[..info.buffer_size()].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
-        }
-        png::ColorType::GrayscaleAlpha => {
-            buffer[..info.buffer_size()].chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()
-        }
-        png::ColorType::Grayscale => buffer[..info.buffer_size()].iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        // `normalize_to_color8` expands palettes.
-        png::ColorType::Indexed => return Err("indexed PNG after expansion".into()),
-    };
-    Ok((info.width, info.height, pixels))
-}
-
-/// An uncompressed 24- or 32-bit Windows bitmap's width, height and RGBA texels; `None` for the other layouts.
-fn bmp(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let u16_at = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
-    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
-    let (offset, width, height) = (u32_at(10)? as usize, u32_at(18)? as i32, u32_at(22)? as i32);
-    let (bits, compression) = (u16_at(28)?, u32_at(30)?);
-    if width <= 0 || height == 0 || compression != 0 || !matches!(bits, 24 | 32) {
-        return None;
-    }
-    let (width, rows) = (width as usize, height.unsigned_abs() as usize);
-    let texel = usize::from(bits / 8);
-    let stride = (width * texel).div_ceil(4) * 4;
-    let mut pixels = Vec::with_capacity(width * rows * 4);
-    for y in 0..rows {
-        // Bottom-up unless the height is negative.
-        let row = if height > 0 { rows - 1 - y } else { y };
-        let start = offset + row * stride;
-        let line = bytes.get(start..start + width * texel)?;
-        pixels.extend(line.chunks_exact(texel).flat_map(|p| [p[2], p[1], p[0], 255]));
-    }
-    Some((width as u32, rows as u32, pixels))
 }
 
 /// How a texture's alpha covers it.

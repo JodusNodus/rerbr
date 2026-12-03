@@ -1,11 +1,11 @@
-//! Plays a list of force-feedback magnitudes on the wheel through `rbr_render::ffb::Wheel`, at their times, for
+//! Plays a list of force-feedback magnitudes on the wheel through `rbr_input::ffb::Wheel`, at their times, for
 //! device traces (`harness/ffb_trace.py`): `ffb_play FILE [--device PART] [--rate HZ]`. Each line of FILE is
 //! `seconds magnitude` (seconds from the start, magnitude -10000 to 10000 as the game passes it to DirectInput);
 //! `harness/ffb_trace.py magnitudes` writes it from an RSF session. The force ends at 0 after the last line.
 
 use std::time::{Duration, Instant};
 
-use rbr_render::ffb::{Options, Wheel};
+use rbr_input::ffb::{Options, Wheel};
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);

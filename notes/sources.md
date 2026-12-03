@@ -122,8 +122,8 @@ text.
   no school (decision 2026-12-01).
 - Retail stages and cars: RBR ISO, RBR install or RSF install.
 - RSF stages: an RSF install; encrypted stages (`01 a0` headers, `Key` in `[Map]`) are unsupported and listed as such.
-- FMOD car sounds: the car's own banks (pack or RSF). Retail sounds: `audio.dat` from an RBR-family source (not its co-driver voice, dropped); without
-  one our fill plays (rejected by ear, to be redone; standalone-plan Direction).
+- FMOD car sounds: the car's own banks (pack or RSF). Retail sounds: `audio.dat` from an RBR-family source (not its
+  co-driver voice, dropped); without one our fill plays (rejected by ear, to be redone; standalone-plan Direction).
 - Nothing: BTB/classic/AC/DR stages, packed cars with models, co-driver packs, NGP.
 
 ## Today and the change

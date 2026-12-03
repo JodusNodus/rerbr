@@ -539,7 +539,7 @@ impl Form {
             bindings: self.bindings.clone(),
             // The strength and the smoothing too: the pause menu sets them while driving, the Controls page writes
             // them at once.
-            ffb: rbr_render::ffb::Options {
+            ffb: rbr_input::ffb::Options {
                 settings: rbr_gameplay::ffb::Settings { strength: viewer.ffb.settings.strength, ..self.ffb.settings },
                 smoothing: viewer.ffb.smoothing,
                 ..self.ffb.clone()
@@ -797,7 +797,7 @@ mod tests {
         assert!(text.contains("[ffb_cars]\nrsf-24 = 90,100,110\n"), "{text}");
         assert!(!text.contains("COROLLA"), "{text}");
         // The viewer's steering loads and strength are carried over the same way.
-        let viewer = rbr_render::ffb::Loads::parse("[ffb_load]\nrsf-24 tarmac = 0,12,340\n");
+        let viewer = rbr_input::ffb::Loads::parse("[ffb_load]\nrsf-24 tarmac = 0,12,340\n");
         let file = rbr_formats::ini::set_value(&viewer.replace_in(&text), "ffb", "strength", "0.35");
         let file = rbr_formats::ini::set_value(&file, "ffb", "smoothing", "8");
         std::fs::write(&settings, file).unwrap();

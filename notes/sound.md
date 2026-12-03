@@ -319,7 +319,14 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
 
 ## Co-driver
 
-Mechanics in `codriver.rs` (phrase, queue, damage calls, countdown). Word ids: `rbr_gameplay::markers`.
+Mechanics in `codriver.rs` (damage calls, countdown), in the built-in voice; the pace notes are a pack's (below).
+
+- 1.02's co-driver voice is gone (user, 2026-12-03: it cannot say all the pacenotes): `audio.dat`'s pace-note words
+  (`CoDriver.ini`, `Numbers.ini`, `Speech\PaceNote`, `Speech\Number`) and 1.02's phrasing of PCN1 callouts are not
+  read or played. Gameplay still emits the callouts (PCN1) at 1.02's timing. The built-in pack covers every retail
+  stage: over the 86 retail `.dls` files (9490 keys) every spoken id and modifier has a take; only ids 13, 21, 23
+  and 24 (distance key, start, split, end) have none, and 1.02 said nothing for them either. Every 1.02 range word
+  (30-1000) has a built-in call (scratch check, 2026-12-03, not in code).
 
 - Damage call 8 (`gearbox_broke`) comes from the step's `CSigCarDamageSpeech` emits (SND1 `speech`, a bit per code,
   counted by the pure watch at 0x4ae0d0), not the handler's speech ring: about 24 damage functors step the ring
@@ -328,7 +335,9 @@ Mechanics in `codriver.rs` (phrase, queue, damage calls, countdown). Word ids: `
 
 ## Custom co-driver
 
-`custom_codriver::Choice` is the one choice (the `--codriver-*` flags `Choice::set`, voice from `PaceNote.ini` when absent); `CustomCoDriver::load` and `load_for_hud` take `(data, stage, choice, callout_time)` and look up the stage's notes themselves. The viewer loads twice (sound and HUD live apart: the player owns its co-driver, the HUD one has no voice) from the same choice and callout time.
+`custom_codriver::Choice` is the one choice (the `--codriver-*` flags `Choice::set`, voice from `PaceNote.ini` when absent; no
+`--codriver-mod`, or the voice `1.02` an old command line names, plays the built-in pack: `Choice::resolve`,
+`builtin_plugin`, the player's folder's `codrivers/Built-in`, else the crate's `sounds/codriver`); `CustomCoDriver::load` and `load_for_hud` take `(data, stage, choice, callout_time)` and look up the stage's notes themselves. The viewer loads twice (sound and HUD live apart: the player owns its co-driver, the HUD one has no voice) from the same choice and callout time.
 Mechanics in `custom_codriver.rs` (window, spoken call, sticky rules, preview in `preview.rs`, HUD integration);
 pack layout in `rbr_formats::pacenote`.
 
@@ -377,13 +386,13 @@ pack layout in `rbr_formats::pacenote`.
   QUICK, `4 Left+` EM, `6 Left+` FLATMINUS; before, hairpin, hairpin, five, four, "flat minus"), and Go straight,
   Caution water, Deep dip (Finnish "sumppu", guessed), Jump dab, Over jump dab, "extra long" (the plugin's profane
   text), Scale plus/minus each got theirs. Calls that share words are the community's one-clip twins (`TWINS`, the
-  NIU and NOLINK variants); `build_pack.py` stops on any other repeat. Runtime: the only substitute is 1.02's
-  sample for a call with no take (`Voice::substituted`, warned at load); a note whose id the pack lacks is
-  silent. `tests/builtin_pack.rs` checks every style: no substitution, no shared clip but the twins.
-- With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes
-  through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
-  `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail
-  bank. The viewer HUD follows the pack's fired calls without an audio device (`use_custom_hud`).
+  NIU and NOLINK variants); `build_pack.py` stops on any other repeat. Runtime: a call with no take is skipped,
+  never filled from another voice (`Voice::skipped`, logged once at load: `co-driver: voice V has no take for
+  A, B: skipped`); a note whose id the pack lacks is silent. `tests/builtin_pack.rs` checks every style: nothing
+  skipped, no shared clip but the twins.
+- The countdown and the damage calls are `codriver.rs`'s, in the built-in voice whatever the pack
+  (`CoDriverBank::builtin`, install or not). The viewer HUD follows the pack's fired calls without an audio device
+  (`use_custom_hud`).
 - TTS co-driver (5b, research; 2026-12-01): one complete voice, no mixing. `scripts/codriver-tts/`
   holds the generator input (`vocabulary.tsv`: 712 clips ranked by usage from the MyPacenotes
   census, phrase wording from RBR CoPilot's MIT English with numbers as words, plus pack-only rows for

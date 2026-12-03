@@ -2,7 +2,7 @@
 //! the keyboard's keys last, collapsed. The launcher opens on it when a wheel is connected and nothing drives from one
 //! yet (ours).
 //!
-//! A binding is set by moving the input on a joystick (`rbr_render::devices`, evdev on Linux): the first button
+//! A binding is set by moving the input on a joystick (`rbr_input::devices`, evdev on Linux): the first button
 //! pressed or axis moved from where it was when the capture began (the steering needs a tenth of the axis' range,
 //! the rest a quarter). The steering takes an axis only: turning left binds both steering actions to it. Each input
 //! keeps the device it came from. A pedal or the steering moving the other way from the game's (a pedal resting at
@@ -18,12 +18,12 @@ use rbr_formats::saves::action_map::Object;
 use rbr_gameplay::poll::Invert;
 use rbr_gameplay::race_options::DriverAids;
 use rbr_gameplay::steering;
-use rbr_render::bindings::{self, Action, Bindings, Device, PadInput};
-use rbr_render::devices::{values, Joysticks};
-use rbr_render::ffb;
+use rbr_input::bindings::{self, Action, Bindings, Device, PadInput};
+use rbr_input::devices::{values, Joysticks};
+use rbr_input::ffb;
+use rbr_input::soft_lock::SoftLock;
+use rbr_input::wheel_rotation::{self, Wheel};
 use rbr_render::hud::ffb_page::SMOOTHING_HELP;
-use rbr_render::soft_lock::SoftLock;
-use rbr_render::wheel_rotation::{self, Wheel};
 use winit::keyboard::KeyCode;
 
 use crate::catalog::Car;
@@ -372,7 +372,7 @@ pub struct ControlsPage {
     /// The page was shown at the first start, for a wheel nothing drives from yet.
     offered: bool,
     /// The joysticks connected, and when they were last looked for. Opened at the first [`ControlsPage::poll`], on the
-    /// launcher's main thread (`rbr_render::sdl`): not at the page's making, which tests do on parallel threads.
+    /// launcher's main thread (`rbr_input::sdl`): not at the page's making, which tests do on parallel threads.
     joysticks: Option<Joysticks>,
     scanned: Instant,
     /// The wheels whose rotation can be set, as last read, or why the last set failed.
@@ -444,7 +444,7 @@ impl ControlsPage {
     }
 
     /// Closes the joysticks for the viewer, which has them to itself while it runs: Windows' DirectInput lets one
-    /// open of a force-feedback wheel take it exclusively (`rbr_render::ffb`). [`ControlsPage::poll`] opens them again
+    /// open of a force-feedback wheel take it exclusively (`rbr_input::ffb`). [`ControlsPage::poll`] opens them again
     /// after.
     pub fn release(&mut self) {
         if let Some(joysticks) = &mut self.joysticks {
@@ -1169,7 +1169,7 @@ mod tests {
             "Full lock at your wheel's own end, whatever it is set to."
         );
     }
-    use rbr_render::bindings::Device;
+    use rbr_input::bindings::Device;
 
     const G923: Device = Device { vendor: 0x046d, product: 0xc266, index: 0 };
 

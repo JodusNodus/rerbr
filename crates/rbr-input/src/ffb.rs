@@ -233,7 +233,7 @@ pub fn smooth(was: f32, target: f32, dt: f32, ms: i32) -> f32 {
 
 /// Each car's own NGP sensitivities, in place of [`Options::sensitivity`]: the `[ffb_cars]` section of the launcher's
 /// settings file, by `crate::camera_prefs::car_key`, which the pause menu's Force feedback page
-/// (`crate::hud::ffb_page`) and the launcher's Controls page both write in place, as `[camera]`:
+/// (`rbr_render::hud::ffb_page`) and the launcher's Controls page both write in place, as `[camera]`:
 ///
 /// ```ini
 /// [ffb_cars]
@@ -596,7 +596,7 @@ impl Loads {
     }
 }
 
-/// The pause menu's force-feedback choices for one drive (`crate::hud::ffb_page`), and the steering load it tracks:
+/// The pause menu's force-feedback choices for one drive (`rbr_render::hud::ffb_page`), and the steering load it tracks:
 /// the settings file the car's own choices live in (`viewer --bindings`), the car's key, every car's and the ones
 /// NGP's car started with, the strength, the stored loads and this drive's ([`load`]).
 #[derive(Debug, Clone, Default)]
