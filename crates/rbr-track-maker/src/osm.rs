@@ -42,26 +42,40 @@ fn encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
+/// The server that last answered (an index into the list `download` tries): the next query starts there.
+#[cfg(feature = "fetch")]
+static ANSWERED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A query's answer, from the server that last answered first, then each other in turn, twice round with a growing
+/// pause: the servers fail for minutes at a time (502, 504, error pages) and one mirror's intermittent 504s ended
+/// a 20-minute build on its sixth try.
 #[cfg(feature = "fetch")]
 fn download(query: &str) -> Result<String, String> {
+    use std::sync::atomic::Ordering;
     let own = std::env::var("RBR_OVERPASS").ok();
     let servers: Vec<&str> = own.as_deref().into_iter().chain(OVERPASS).collect();
-    let mut last = String::new();
-    for attempt in 1..=6u64 {
-        let server = servers[(attempt as usize - 1) % servers.len()];
+    let first = ANSWERED.load(Ordering::Relaxed) % servers.len();
+    let mut failures = Vec::new();
+    for attempt in 0..3 * servers.len() {
+        let at = (first + attempt) % servers.len();
+        let server = servers[at];
         let url = format!("{server}?data={}", encode(query));
         let result = ureq::get(&url).header("User-Agent", "rerbr-track-maker").call();
-        match result {
+        let failure = match result {
             Ok(mut r) => match r.body_mut().read_to_string() {
-                Ok(text) if text.trim_start().starts_with('{') => return Ok(text),
-                Ok(text) => last = format!("overpass: {}", &text[..text.len().min(200)]),
-                Err(e) => last = format!("overpass body: {e}"),
+                Ok(text) if text.trim_start().starts_with('{') => {
+                    ANSWERED.store(at, Ordering::Relaxed);
+                    return Ok(text);
+                }
+                Ok(text) => text.chars().filter(|c| !c.is_control()).take(120).collect::<String>(),
+                Err(e) => format!("body: {e}"),
             },
-            Err(e) => last = format!("overpass request failed ({server}): {e}"),
-        }
-        std::thread::sleep(std::time::Duration::from_secs(5 * attempt));
+            Err(e) => e.to_string(),
+        };
+        failures.push(format!("{server}: {failure}"));
+        std::thread::sleep(std::time::Duration::from_secs(3 + 4 * (attempt / servers.len()) as u64));
     }
-    Err(last)
+    Err(format!("overpass: no server answered: {}", failures.join("; ")))
 }
 
 #[cfg(not(feature = "fetch"))]
