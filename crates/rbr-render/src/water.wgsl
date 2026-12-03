@@ -108,7 +108,7 @@ const TARMAC_RAIN: f32 = 0.1;
 const TARMAC_POOL: f32 = 0.7;
 // A damp tarmac road holds `TARMAC_DAMP` all over: even, as its grip is (user decision 2026-12-03; drying patches read
 // as changes of grip).
-const TARMAC_DAMP: f32 = 0.35;
+const TARMAC_DAMP: f32 = 0.48;
 const DAMP_FILM: f32 = 0.4;
 const FILM_MOST: f32 = 0.95;
 const FILM_BEND: f32 = 3.0;
