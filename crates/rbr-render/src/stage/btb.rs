@@ -57,10 +57,8 @@ const SOLID_REF: u8 = 199;
 /// The alpha test of a cut-out texture's one draw (ours): the half-covered contour of the original's blended fringe.
 /// Blended, the fringe wrote no depth, and the temporal anti-aliasing carried it by what lay behind: plants ghosted.
 const CUTOUT_REF: u8 = 127;
-/// How far over the driveline an author's own sky dome passes, metres: a mesh with faces that far over each of
-/// [`DOME_POINTS`] points of it is drawn as the sky ([`Layer::Sky`]).
-const DOME_CLEARANCE: f32 = 50.0;
-/// The driveline points a dome must pass over.
+/// The driveline points a dome must pass over: an author's own sky dome is a mesh with faces
+/// [`crate::sky_dome::CLEARANCE`] over each, drawn as the sky ([`Layer::Sky`]).
 const DOME_POINTS: usize = 5;
 /// How far, metres, a converted stage's drawn triangle may lie off its collision ground and still be on it
 /// ([`on_ground`]).
@@ -544,14 +542,14 @@ fn model_vertices(mesh: &scene::Mesh, plan: &Plan) -> Vec<Vertex> {
         .collect()
 }
 
-/// Whether the triangles pass [`DOME_CLEARANCE`] over each of `points` (stage x and z): an author's sky dome, which,
+/// Whether the triangles pass [`crate::sky_dome::CLEARANCE`] over each of `points` (stage x and z): an author's sky dome, which,
 /// drawn as the stage, roofed it for the sun's shadows and the sky's occlusion (Cueva Santa, Savo).
 fn roofs(vertices: &[Vertex], indices: &[u32], points: &[Vec3]) -> bool {
     let at = |i: u32| Vec3::from(vertices[i as usize].position);
     let over = |p: &Vec3| {
         indices.chunks_exact(3).any(|t| {
             crate::sky_dome::height_over(&[at(t[0]), at(t[1]), at(t[2])], p.xz())
-                .is_some_and(|y| y > p.y + DOME_CLEARANCE)
+                .is_some_and(|y| y > p.y + crate::sky_dome::CLEARANCE)
         })
     };
     !points.is_empty() && points.iter().all(over)

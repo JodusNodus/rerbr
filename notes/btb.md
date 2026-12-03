@@ -317,7 +317,9 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   Santa, Savo, Pirttikulma's `sky16`). A solo placement with faces 50 m over five driveline points is drawn in the sky layer;
   the renderer's dome test (`sky_dome`, here passing over the driveline: the terrain runs past the dome's edge) then
   leaves it out of the shadows, the sky's occlusion and, under `Enhance::lighting`, the frame. Drawn as the stage, it
-  roofed it: the ground went black under `lighting`.
+  roofed it: the ground went black under `lighting`. The renderer's driveline test is the same 50 m over each point
+  (2026-12-03): it had asked for the stage's highest mesh, and Bareyo's `sky14` cap (397 m, a 399 m mesh under it)
+  stayed drawn under `lighting`, its fisheye texture a tile of ovals across the sky.
   Approximated: `MultiplyAdd` draws its diffuse (the multiplier/additive UV sets cannot share a draw's two texture slots);
   `Bump` and `Specular` only under our lighting (below). Not drawn:
   `BTB_Sky` meshes (7 in two tracks; the renderer's sky stays), the 139 meshes whose texture name has no
