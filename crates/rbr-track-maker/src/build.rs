@@ -89,6 +89,13 @@ const VERGE_GRASS_NEAR: (f64, f64) = (0.9, 2.8);
 /// `VERGE_PATCH` m (noise), so the meadow's lime shows between them.
 const VERGE_BAND: (f64, f64) = (2.5, 5.);
 const VERGE_PATCH: f64 = 2.5;
+/// The near picture's class tint and soil variation feather over [`CLASS_FEATHER`] metres once this far from the paved
+/// edge (none within .0 m, whole at .1 m): near the road every pixel keeps its class, further out neighbouring parcels
+/// of field read as one with soft variation instead of jumping in ground colour at their borders. The woods' litter
+/// fades out over the same metres where the crown cover is low (scattered trees read as pasture again); closed woods
+/// keep their floor at any distance.
+const CLASS_NEAR: (f64, f64) = (40., 65.);
+const CLASS_FEATHER: f64 = 16.;
 
 /// Patch noise (0..1) at a ground point: two lumpy fields stretched across each other (1.6 x 4.1 m and 4.7 x 1.9 m)
 /// and a slow one (11 m), so the patches are neither round nor one size.
@@ -2187,6 +2194,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let mut tiles = BTreeMap::<(usize, usize, (i64, i64)), Builder>::new();
     // Leaf litter under the woods' crowns (the photo shows their canopy, not the floor).
     let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
+    // Crown cover averaged over about 20 m for the litter's distance fade (closed woods keep their floor).
+    let cover_grid = crowns.as_ref().map(|c| c.cover_grid());
     let detail = match (input.photo_pack(), input.ground_image) {
         (Some(pack), Some(_)) => Some(detail::load_pack(&pack)?),
         _ => None,
@@ -2296,7 +2305,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
             _ => 0.,
         });
-        let open = t.pos.map(|p| map.shares(p[0], p[1]));
+        // The open classes crisp near the road, the blurred grid past it (see `CLASS_NEAR`): far parcels blend over
+        // a wide band instead of flipping at their borders. Crisp within `CLASS_NEAR`.0, so the roadside is untouched.
+        let open = t.pos.map(|p| {
+            let f = ramp(along.clearance(p[0], p[1]).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1) as f32;
+            let (crisp, soft) = (map.shares(p[0], p[1]), map.soft_open(p[0], p[1]));
+            std::array::from_fn(|c| crisp[c] * (1. - f) + soft[c] * f)
+        });
         // The litter reaches the road in patches and leaves grass between them (`VERGE_JITTER` m either way, 2.2 m patches).
         let verge = t.pos.map(|p| {
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
@@ -2305,10 +2320,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ramp(edge + jitter, from.0, from.1)
         });
         // With the verge look a wooded verge is leaf litter to the edge on the patches ([`woods_verge_patch`]), the same
-        // patches where the GPU sward gives way below.
+        // patches where the GPU sward gives way below. Past the roadside the litter fades out (see `CLASS_NEAR`), but
+        // only where the crown cover is low: closed woods keep their floor at any distance, and the roadside keeps its
+        // litter everywhere. `fade` is the cover fade's weight.
         let litter: [f64; 3] = std::array::from_fn(|k| {
             let patch = if verge_look { woods_verge_patch(t.pos[k]) } else { 0. };
-            litter[k] * verge[k].max(patch)
+            let far = ramp(along.clearance(t.pos[k][0], t.pos[k][1]).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
+            let fade =
+                1. - ramp(f64::from(cover_grid.as_ref().map_or(0., |g| g.at(t.pos[k][0], t.pos[k][1]))), 0.3, 0.6);
+            litter[k] * verge[k].max(patch) * (1. - far * fade)
         });
         // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
         let wood_grass = t.pos.map(|p| match &crowns {
@@ -2369,6 +2389,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             map.zones(rings.into_iter());
         }
         map.settle(&|x, y| strip.level(x, y));
+        map.soften();
         if let Ok(dir) = std::env::var("RBR_CLASS_DUMP") {
             for cell in &cells {
                 if let Some(rgb) = map.picture(*cell) {
@@ -2406,7 +2427,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
                 let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
                 let litter = if detail.as_ref().is_some_and(|d| d.has_litter()) {
-                    crowns.as_ref().map_or(0., |c| f64::from(c.coverage(at(0), at(1), bank::GROW)))
+                    // As in `class_corners`: litter fades past the roadside except in closed woods.
+                    let far = ramp(along.clearance(at(0), at(1)).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
+                    let fade = 1. - ramp(f64::from(cover_grid.as_ref().map_or(0., |g| g.at(at(0), at(1)))), 0.3, 0.6);
+                    crowns.as_ref().map_or(0., |c| f64::from(c.coverage(at(0), at(1), bank::GROW))) * (1. - far * fade)
                 } else {
                     0.
                 };
@@ -2728,7 +2752,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 grade(&mut rgba);
             }
             if let (true, Some(meadow)) = (ring > 0, far_meadow) {
-                crate::ortho::far_meadow(&mut rgba, meadow);
+                let per_pixel = rings(options.near_per_pixel)[ring].1;
+                crate::ortho::far_meadow(&mut rgba, w, h, meadow, per_pixel);
             }
             let mut counted = None;
             if ring == 0 {
@@ -2758,15 +2783,30 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 }
                 if let Some(map) = &classes {
                     let per_pixel = side / f64::from(w);
+                    let (ww, hh) = (w as usize, rgba.len() / 4 / w as usize);
+                    let soil = soil::factors(ww, hh, corner, side, map, &|x, y| (in_ground)(x, y));
+                    let mut sharp = Vec::with_capacity(ww * hh);
+                    let mut feather = Vec::with_capacity(ww * hh);
+                    for (i, s) in soil.iter().enumerate() {
+                        let e = corner[0] + ((i % ww) as f64 + 0.5) * per_pixel;
+                        let n = corner[1] + side - ((i / ww) as f64 + 0.5) * per_pixel;
+                        let t = map.tint(e, n);
+                        sharp.push([
+                            t[0] * s[0].max(0.5),
+                            t[1] * s[1].max(0.5),
+                            t[2] * s[2].max(0.5),
+                        ]);
+                        feather.push(ramp(along.clearance(e, n).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1) as f32);
+                    }
+                    let r = ((CLASS_FEATHER / 2. / per_pixel).round() as usize).max(1);
+                    let blurred: [Vec<f32>; 3] =
+                        [0, 1, 2].map(|k| crate::ortho::box_blur(&sharp.iter().map(|f| f[k]).collect::<Vec<_>>(), ww, hh, r));
                     for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
-                        let e = corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel;
-                        let n = corner[1] + side - ((i / w as usize) as f64 + 0.5) * per_pixel;
-                        let f = map.tint(e, n);
                         for k in 0..3 {
-                            p[k] = (f32::from(p[k]) * f[k]).round().min(255.) as u8;
+                            let f = sharp[i][k] + (blurred[k][i] - sharp[i][k]) * feather[i];
+                            p[k] = (f32::from(p[k]) * f).round().min(255.) as u8;
                         }
                     }
-                    soil::paint(&mut rgba, w as usize, corner, side, map, &|x, y| (in_ground)(x, y));
                 }
                 if let Some(crowns) = &crowns {
                     crowns.paint(&mut rgba, w, h, corner, side);

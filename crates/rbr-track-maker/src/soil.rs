@@ -47,16 +47,16 @@ const GRID: f64 = 1.;
 /// How far a hollow is judged against the ground around it, metres.
 const AROUND: f64 = 7.;
 
-/// Multiplies the tile's picture (`w` x `h` RGBA rows from the north over `side` metres at `corner`, already tinted) by each
-/// class's variation. `ground` is the terrain's height.
-pub fn paint(
-    rgba: &mut [u8],
+/// The tile's picture's factor per pixel (`w` x `h` rows from the north over `side` metres at `corner`): each class's
+/// variation, `[1, 1, 1]` where unclassed. `ground` is the terrain's height.
+pub fn factors(
     w: usize,
+    h: usize,
     corner: [f64; 2],
     side: f64,
     map: &Map,
     ground: &dyn Fn(f64, f64) -> Option<f64>,
-) {
+) -> Vec<[f32; 3]> {
     let per_pixel = side / w as f64;
     let n = (side / GRID).ceil() as usize + 1;
     // Per grid point: how damp (a hollow against the ring of ground around it) and the metres to a field's border.
@@ -85,19 +85,37 @@ pub fn paint(
             }
         }
     }
-    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+    let mut out = vec![[1f32; 3]; w * h];
+    for (i, f) in out.iter_mut().enumerate() {
         let e = corner[0] + ((i % w) as f64 + 0.5) * per_pixel;
         let no = corner[1] + side - ((i / w) as f64 + 0.5) * per_pixel;
         let Some(class) = map.class(e, no) else { continue };
-        let g = (((no - corner[1]) / GRID).round() as usize).min(n - 1) * n + (((e - corner[0]) / GRID).round() as usize).min(n - 1);
+        let g = (((no - corner[1]) / GRID).round() as usize).min(n - 1) * n
+            + (((e - corner[0]) / GRID).round() as usize).min(n - 1);
         let wet = damp[g];
-        let f = match class {
+        *f = match class {
             Class::Meadow => meadow(e, no, wet, border[g]),
             Class::Plough => plough(e, no, wet, map),
             Class::Crop => crop(e, no, wet, map),
             Class::Lawn => lawn(e, no),
             Class::Yard => yard(e, no),
         };
+    }
+    out
+}
+
+/// Multiplies the tile's picture (`w` x `h` RGBA rows from the north over `side` metres at `corner`, already tinted) by each
+/// class's variation. `ground` is the terrain's height.
+pub fn paint(
+    rgba: &mut [u8],
+    w: usize,
+    corner: [f64; 2],
+    side: f64,
+    map: &Map,
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+) {
+    let h = rgba.len() / 4 / w;
+    for (p, f) in rgba.chunks_exact_mut(4).zip(factors(w, h, corner, side, map, ground)) {
         for k in 0..3 {
             // Never darker than half the picture's own colour.
             p[k] = (f32::from(p[k]) * f[k].max(0.5)).round().clamp(0., 255.) as u8;

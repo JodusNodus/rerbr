@@ -2,8 +2,8 @@
 //! canopy, not the floor under it, so a wood's floor came out as green as a pasture; the video's floors are brown litter
 //! (November). Each pixel within [`INNER`] of a crown's radius goes towards [`LITTER`] times its own (clamped)
 //! luminance, fading out to [`OUTER`] of it. Shrubs are left alone (hedges stand on the verge).
-use crate::trees::{Kind, TreePlacement};
 use crate::rock::noise;
+use crate::trees::{Kind, TreePlacement};
 use std::collections::HashMap;
 
 /// Fractions of the crown radius: full litter within the first, none past the second.
@@ -201,6 +201,13 @@ impl Crowns {
         (count as f64 / full).min(1.) as f32
     }
 
+    /// Crown cover averaged over about 20 m, for the litter's distance fade: 4 m cells of [`Crowns::coverage`]
+    /// (crown discs, no widening) blurred over [`COVER_BLUR`] cells, over the crowns' bounds and `0` outside. Closed
+    /// woods read near 1, a lone tree near 0. Build once per stage; sample per corner.
+    pub fn cover_grid(&self) -> CoverGrid {
+        CoverGrid::new(self)
+    }
+
     /// The crowns' coverage at a point (1 under a crown, 0 beyond), each crown taken `grow` metres wider.
     pub fn coverage(&self, e: f64, n: f64, grow: f64) -> f32 {
         let reach = 12. + grow;
@@ -244,6 +251,82 @@ impl Crowns {
             }
         }
         self.paint_bases(rgba, w, h, corner, side);
+    }
+}
+
+/// Metres of a [`CoverGrid`] cell, and the blur radius over it in cells (about 20 m across).
+const COVER_CELL: f64 = 4.;
+const COVER_BLUR: i64 = 2;
+/// Metres past the crowns' bounds the grid reaches (the blur's span and a cell).
+const COVER_MARGIN: f64 = 12.;
+
+/// Crown cover averaged over about 20 m (see [`Crowns::cover_grid`]): bilinear over 4 m cells, `0` outside.
+/// Closed woods read near 1, scattered trees near 0.
+pub struct CoverGrid {
+    origin: [f64; 2],
+    side: [usize; 2],
+    cells: Vec<f32>,
+}
+
+impl CoverGrid {
+    fn new(crowns: &Crowns) -> CoverGrid {
+        let mut bounds: Option<[f64; 4]> = None;
+        for crowns in crowns.cells.values().flatten() {
+            let (c, r) = (crowns.0, crowns.1);
+            bounds = Some(match bounds {
+                None => [c[0] - r, c[1] - r, c[0] + r, c[1] + r],
+                Some([x0, y0, x1, y1]) => [x0.min(c[0] - r), y0.min(c[1] - r), x1.max(c[0] + r), y1.max(c[1] + r)],
+            });
+        }
+        let Some([x0, y0, x1, y1]) = bounds else {
+            return CoverGrid { origin: [0., 0.], side: [0, 0], cells: Vec::new() };
+        };
+        let side = [
+            ((x1 - x0 + 2. * COVER_MARGIN) / COVER_CELL).ceil().max(1.) as usize,
+            ((y1 - y0 + 2. * COVER_MARGIN) / COVER_CELL).ceil().max(1.) as usize,
+        ];
+        let (x0, y0) = (x0 - COVER_MARGIN, y0 - COVER_MARGIN);
+        let centre = |i: usize, j: usize| [x0 + (i as f64 + 0.5) * COVER_CELL, y0 + (j as f64 + 0.5) * COVER_CELL];
+        let mut coarse = vec![0f32; side[0] * side[1]];
+        for (k, v) in coarse.iter_mut().enumerate() {
+            let p = centre(k % side[0], k / side[0]);
+            *v = crowns.coverage(p[0], p[1], 0.);
+        }
+        let mut cells = vec![0f32; side[0] * side[1]];
+        for (k, v) in cells.iter_mut().enumerate() {
+            let (i, j) = (k % side[0], k / side[0]);
+            let (mut total, mut n) = (0f32, 0f32);
+            for dj in -COVER_BLUR..=COVER_BLUR {
+                for di in -COVER_BLUR..=COVER_BLUR {
+                    let (a, b) = (i as i64 + di, j as i64 + dj);
+                    if a >= 0 && b >= 0 && (a as usize) < side[0] && (b as usize) < side[1] {
+                        total += coarse[(b as usize) * side[0] + a as usize];
+                        n += 1.;
+                    }
+                }
+            }
+            *v = if n > 0. { total / n } else { 0. };
+        }
+        CoverGrid { origin: [x0, y0], side, cells }
+    }
+
+    /// The averaged cover at `(e, n)`, `0` outside the grid.
+    pub fn at(&self, e: f64, n: f64) -> f32 {
+        if self.cells.is_empty() {
+            return 0.;
+        }
+        let (fx, fy) = ((e - self.origin[0]) / COVER_CELL - 0.5, (n - self.origin[1]) / COVER_CELL - 0.5);
+        let (i, j) = (fx.floor() as i64, fy.floor() as i64);
+        let (tx, ty) = ((fx - i as f64) as f32, (fy - j as f64) as f32);
+        let cell = |a: i64, b: i64| {
+            if a >= 0 && b >= 0 && (a as usize) < self.side[0] && (b as usize) < self.side[1] {
+                self.cells[(b as usize) * self.side[0] + a as usize]
+            } else {
+                0.
+            }
+        };
+        let (a, b, c, d) = (cell(i, j), cell(i + 1, j), cell(i, j + 1), cell(i + 1, j + 1));
+        (a * (1. - tx) + b * tx) * (1. - ty) + (c * (1. - tx) + d * tx) * ty
     }
 }
 
@@ -291,6 +374,20 @@ mod tests {
         let foot = px(80, 60);
         assert!(foot[1] < 90, "{foot:?}");
         assert_eq!(px(70, 30), [90, 120, 70]);
+    }
+
+    #[test]
+    fn the_cover_grid_reads_high_in_a_stand_and_low_at_a_lone_tree() {
+        let trees: Vec<_> = (0..3)
+            .flat_map(|i| (0..3).map(move |j| tree(10. + 6. * i as f64, 10. + 6. * j as f64, Kind::Broadleaf)))
+            .chain([tree(200., 200., Kind::Broadleaf)])
+            .collect();
+        let grid = Crowns::new(&trees).cover_grid();
+        assert!(grid.at(16., 16.) > 0.6, "{}", grid.at(16., 16.));
+        assert!(grid.at(34., 16.) < 0.3, "{}", grid.at(34., 16.));
+        assert!(grid.at(200., 200.) < 0.3, "{}", grid.at(200., 200.));
+        assert_eq!(grid.at(2000., 2000.), 0.);
+        assert_eq!(Crowns::new(&[]).cover_grid().at(0., 0.), 0.);
     }
 
     #[test]

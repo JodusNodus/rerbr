@@ -395,6 +395,19 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `MEADOW_FAR` 0.9 to the meadow material's hue at its luma over `FAR_FIELD` 110 (`ortho::far_meadow`).
 - Far hills stay pale: the renderer's overcast haze (`GREY_AIR`, fog 150/152/153) decides; far albedo at black still renders luma
   82 against the video's ~50. Needs a renderer haze change.
+- No hard colour edges on distant fields (track-maker/far-fields): `far_meadow` pulls pasture toward the local mean in two
+  stages (feathered weight over `MEADOW_FEATHER` 16 m, local mean over `MEADOW_MEAN` 48 m, then `MEADOW_GLOBAL` 0.5 to the
+  global mean), so parcels read as one muted green with soft variation; near-layer borders blend over the blurred class grid
+  (`Map::soften`, 2 m cells, ±32 m, bilinear, sampled past `CLASS_NEAR` 40-65 m); litter fades past the roadside only where
+  the crown cover is low (`litter::CoverGrid`, 4 m cells blurred ±8 m, litter × (1 - dist-ramp × (1 - cover-ramp 0.3-0.6))):
+  closed woods keep their floor at any distance, scattered far trees lose their brown halos (s 13301 lone-tree halo with
+  stair-stepped edges gone, zoom-proven; litter-off toggle proved the halos are the litter layer). Luma parity vs base
+  within ±0.6 % at s 1415/13301/4811/5377 and ±0.31 % at s 9490/9588/9686/9734 (woods floor stays brown, base vs final diff
+  mean <0.7). Dead ends: flattening the litter photo's heights fixes far halo edges but moves near litter/grass flips, so
+  near banks grow grass patches against the video's brown (reverted: relief is leaf-scale-correct up close). Residual: the
+  dense-stand far edge still steps at 280 m grazing (weights are smooth: 15 m close-up is clean; minification of the
+  high-contrast litter photo), and the meadow photo stays lime against the video's muted green (pack data); needs a
+  renderer distance mix or a pack re-grade.
 - Far trees (`fartrees.rs`): wood, conifer-share and thin-line masks from the vista and far tiles; trees jittered on a grid
   (density by wood x two noises of 40/150 m, none within 9 m of a LiDAR tree) in bands 200-1100 m (6 m grid, x1.25), 1.1-2.6 km
   (11 m, x1.9), 2.6-6 km (22 m, x2.8), drawn to 1.8/3.4/7 km; lines in bands 1-2. `fill` trees via `Models::place_rows`, crossed

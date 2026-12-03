@@ -76,7 +76,16 @@ struct Tile {
     class: Vec<u8>,
     /// The field (plough or crop, 1 + index into [`Map::fields`]) a texel belongs to, 0 for none.
     field: Vec<u32>,
+    /// The open classes' shares on a coarse grid ([`SOFT_CELL`] m), blurred over [`SOFT_BLUR`] m across tiles
+    /// (see [`Map::soften`]): the layers' far blend samples this instead of the crisp texels.
+    soft: Vec<[f32; OPEN]>,
 }
+
+/// Metres a soft-grid cell covers (cells per tile side) and the blur radius over it, in cells: the layers' far blend
+/// runs parcels together over twice this many metres (the height mix shows a sixth of the weights' span).
+const SOFT_CELL: f64 = 2.;
+const SOFT_SIDE: usize = SIDE / SOFT_CELL as usize;
+const SOFT_BLUR: usize = 16;
 
 /// A field of plough or crop: its long axis, how elongated it is and a seed from its centre, the same in any build.
 #[derive(Clone, Copy, Debug)]
@@ -144,6 +153,7 @@ impl Map {
             zone: vec![0; SIDE * SIDE],
             class: vec![NONE; SIDE * SIDE],
             field: vec![0; SIDE * SIDE],
+            soft: Vec::new(),
         });
         for ty in 0..SIDE as i64 {
             for tx in 0..SIDE as i64 {
@@ -305,6 +315,114 @@ impl Map {
                 self.fields.push(Field { angle, seed });
             }
         }
+    }
+
+    /// Blurs every tile's classes onto its soft grid ([`SOFT_CELL`] m cells of open-class shares, box-blurred over
+    /// [`SOFT_BLUR`] cells across tiles): the layers sample this past the roadside instead of the crisp texels, so
+    /// neighbouring parcels blend over a wide band instead of flipping at their borders. Call after [`Map::settle`].
+    pub fn soften(&mut self) {
+        let per = SOFT_CELL as i64;
+        let r = SOFT_BLUR as i64;
+        // First the coarse means: each cell the mean one-hot of its texels (unclassed counts as meadow, as in shares).
+        let mut cells: Vec<(i64, i64)> = self.tiles.keys().copied().collect();
+        cells.sort_unstable();
+        for cell in &cells {
+            let mut soft = vec![[0f32; OPEN]; SOFT_SIDE * SOFT_SIDE];
+            let tile = &self.tiles[cell];
+            for (i, s) in soft.iter_mut().enumerate() {
+                let (cx, cy) = (i % SOFT_SIDE, i / SOFT_SIDE);
+                let mut n = 0.;
+                for dy in 0..per {
+                    for dx in 0..per {
+                        let tx = (cx as i64 * per + dx) as usize;
+                        let ty = (cy as i64 * per + dy) as usize;
+                        if tx < SIDE && ty < SIDE {
+                            s[match tile.class[ty * SIDE + tx] {
+                                NONE => 0,
+                                c => c as usize,
+                            }] += 1.;
+                            n += 1.;
+                        }
+                    }
+                }
+                if n > 0. {
+                    s.iter_mut().for_each(|v| *v /= n);
+                } else {
+                    s[0] = 1.;
+                }
+            }
+            self.tiles.get_mut(cell).expect("tile").soft = soft;
+        }
+        // Then a separable box blur across tiles (a point off the map reads as meadow, as in shares).
+        let at = |grids: &HashMap<(i64, i64), Vec<[f32; OPEN]>>, gx: i64, gy: i64| -> [f32; OPEN] {
+            grids
+                .get(&(gx.div_euclid(SOFT_SIDE as i64), gy.div_euclid(SOFT_SIDE as i64)))
+                .map(|t| {
+                    t[gy.rem_euclid(SOFT_SIDE as i64) as usize * SOFT_SIDE + gx.rem_euclid(SOFT_SIDE as i64) as usize]
+                })
+                .unwrap_or([1., 0., 0., 0., 0.])
+        };
+        // The coarse grids first, so the blur reads across tiles.
+        let mut coarse: HashMap<(i64, i64), Vec<[f32; OPEN]>> = HashMap::new();
+        for cell in &cells {
+            coarse.insert(*cell, self.tiles[cell].soft.clone());
+        }
+        let mut horiz: HashMap<(i64, i64), Vec<[f32; OPEN]>> = HashMap::new();
+        for cell in &cells {
+            let mut out = vec![[0f32; OPEN]; SOFT_SIDE * SOFT_SIDE];
+            for (i, s) in out.iter_mut().enumerate() {
+                let (gx, gy) = (
+                    cell.0 * SOFT_SIDE as i64 + (i % SOFT_SIDE) as i64,
+                    cell.1 * SOFT_SIDE as i64 + (i / SOFT_SIDE) as i64,
+                );
+                for d in -r..=r {
+                    let v = at(&coarse, gx + d, gy);
+                    for k in 0..OPEN {
+                        s[k] += v[k];
+                    }
+                }
+                s.iter_mut().for_each(|v| *v /= (2 * r + 1) as f32);
+            }
+            horiz.insert(*cell, out);
+        }
+        for cell in &cells {
+            let mut out = vec![[0f32; OPEN]; SOFT_SIDE * SOFT_SIDE];
+            for (i, s) in out.iter_mut().enumerate() {
+                let (gx, gy) = (
+                    cell.0 * SOFT_SIDE as i64 + (i % SOFT_SIDE) as i64,
+                    cell.1 * SOFT_SIDE as i64 + (i / SOFT_SIDE) as i64,
+                );
+                for d in -r..=r {
+                    let v = at(&horiz, gx, gy + d);
+                    for k in 0..OPEN {
+                        s[k] += v[k];
+                    }
+                }
+                s.iter_mut().for_each(|v| *v /= (2 * r + 1) as f32);
+            }
+            self.tiles.get_mut(cell).expect("tile").soft = out;
+        }
+    }
+
+    /// The blurred open-class shares at `(x, y)` (see [`Map::soften`]), meadow whole off the map. The far blend of the
+    /// layers samples this; near the road the crisp [`Map::shares`] stands. Bilinear over the cells, so borders never
+    /// follow the grid in steps.
+    pub fn soft_open(&self, x: f64, y: f64) -> [f32; OPEN] {
+        let cell = |gx: i64, gy: i64| {
+            self.tiles
+                .get(&(gx.div_euclid(SOFT_SIDE as i64), gy.div_euclid(SOFT_SIDE as i64)))
+                .filter(|t| !t.soft.is_empty())
+                .map(|t| {
+                    t.soft[gy.rem_euclid(SOFT_SIDE as i64) as usize * SOFT_SIDE
+                        + gx.rem_euclid(SOFT_SIDE as i64) as usize]
+                })
+                .unwrap_or([1., 0., 0., 0., 0.])
+        };
+        let (fx, fy) = (x / SOFT_CELL - 0.5, y / SOFT_CELL - 0.5);
+        let (gx, gy) = (fx.floor() as i64, fy.floor() as i64);
+        let (tx, ty) = ((fx - gx as f64) as f32, (fy - gy as f64) as f32);
+        let (a, b, c, d) = (cell(gx, gy), cell(gx + 1, gy), cell(gx, gy + 1), cell(gx + 1, gy + 1));
+        std::array::from_fn(|k| (a[k] * (1. - tx) + b[k] * tx) * (1. - ty) + (c[k] * (1. - tx) + d[k] * tx) * ty)
     }
 
     /// The field of plough or crop under `(x, y)`.
@@ -581,6 +699,28 @@ mod tests {
         assert_eq!(decide(Some(Zone::Farm), Class::Yard), Class::Crop);
         assert_eq!(decide(Some(Zone::Yard), Class::Meadow), Class::Yard);
         assert_eq!(decide(None, Class::Plough), Class::Plough);
+    }
+
+    #[test]
+    fn the_soft_grid_blends_borders_but_stays_pure_deep_inside() {
+        let mut map = Map::new();
+        // Any picture over tile (0, 0) so the tile exists; the zones below decide the classes.
+        let rgba = [[80u8, 110, 60, 255]; 4 * 4].concat();
+        map.add((0, 0), &rgba, 4, [0., 0.], 128., &|_, _| false);
+        map.add((1, 0), &rgba, 4, [128., 0.], 128., &|_, _| false);
+        let west: &[[f64; 2]] = &[[0., 0.], [64., 0.], [64., 128.], [0., 128.]];
+        let east: &[[f64; 2]] = &[[64., 0.], [192., 0.], [192., 128.], [64., 128.]];
+        map.zones([(west, 2), (east, 4)].into_iter());
+        map.settle(&|_, _| 0);
+        assert_eq!(map.class(10., 64.), Some(Class::Meadow));
+        assert_eq!(map.class(118., 64.), Some(Class::Yard));
+        map.soften();
+        let (w, e) = (map.soft_open(10., 64.), map.soft_open(118., 64.));
+        assert!(w[0] > 0.99 && e[4] > 0.99, "{w:?} {e:?}");
+        let mid = map.soft_open(64., 64.);
+        assert!(mid[0] > 0.3 && mid[4] > 0.3 && (mid[0] - 0.5).abs() < 0.2, "{mid:?}");
+        // Off the map reads as meadow.
+        assert_eq!(map.soft_open(10_000., 64.), [1., 0., 0., 0., 0.]);
     }
 
     #[test]
