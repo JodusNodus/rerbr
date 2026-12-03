@@ -1,5 +1,4 @@
-//! NGP 7.4.778's package: read and checked ([`read_ngp`], for the disc setup, `disc_install`, which writes it into the
-//! new game folder it makes), and its DLL and archive kept in the player's folder ([`KEPT`], [`add_ngp_to`]) for the
+//! NGP 7.4.778's package: read and checked ([`read_ngp`]), and its DLL and archive kept in the player's folder ([`KEPT`], [`add_ngp_to`]) for the
 //! Settings page's download and `rerbr --download-ngp`, which change no game folder.
 
 use std::fs;
@@ -10,9 +9,9 @@ use std::sync::atomic::AtomicBool;
 use rbr_formats::rbz;
 
 use crate::archive::open_seven;
-use crate::disc_install::{require, with_folders, write_to, Reporter};
 use crate::job::with_path;
 use crate::job::Report;
+use crate::sources::import::{require, with_folders, write_to, Reporter};
 
 /// The folder in the player's folder with NGP 7.4.778's `NGP.dll` and `physics.rbz` ([`add_ngp_to`]).
 pub(crate) const KEPT: &str = "NGP 7.4.778";
@@ -82,10 +81,9 @@ fn ngp_files(path: &Path) -> Result<NgpFiles, Fail> {
     Ok((files, dirs))
 }
 
-/// The NGP package's files below the game folder, its folders, and its `physics.rbz` (checked to be NGP's).
+/// The NGP package's files below the game folder, and its `physics.rbz` (checked to be NGP's).
 pub(crate) struct Package {
     pub(crate) files: Vec<(String, Vec<u8>)>,
-    pub(crate) dirs: Vec<String>,
     pub(crate) physics: Vec<u8>,
 }
 
@@ -101,14 +99,17 @@ pub(crate) fn read_ngp(path: &Path) -> Result<Package, Fail> {
         let path = path.display();
         return Err(format!("{path}: its physics.rbz is not NGP's (no PhysicsRevision_NGP in Physics/physics.lsp)"));
     }
-    Ok(Package { files, dirs, physics })
+    Ok(Package { files, physics })
 }
 
 /// Whether `game` is a Richard Burns Rally folder (it has `Cars/` and `Maps/`).
 pub fn check_game_folder(game: &Path) -> Result<(), Fail> {
     match game.join("Cars").is_dir() && game.join("Maps").is_dir() {
         true => Ok(()),
-        false => Err(format!("{} is not a Richard Burns Rally folder: choose it first (Game folder)", game.display())),
+        false => Err(format!(
+            "{} is not a Richard Burns Rally folder: add it first (Sources in Settings > General)",
+            game.display()
+        )),
     }
 }
 

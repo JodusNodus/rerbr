@@ -141,7 +141,7 @@ impl Form {
             _ => None,
         });
         if let Some(disc) = disc {
-            self.disc_setup.set_disc(&disc);
+            self.sources_ui.offer(disc);
             self.page = Page::Settings;
         }
         self.show_import(outcomes);
@@ -172,7 +172,7 @@ impl Form {
                 }
             }
             Goto::Disc(disc) => {
-                self.disc_setup.set_disc(disc);
+                self.sources_ui.offer(disc.clone());
                 self.page = Page::Settings;
             }
             _ => self.page = goto.page().map_or(self.page, |(page, _)| page),

@@ -1,16 +1,15 @@
-//! The Settings section's General page: what the player needs to drive (the game folder, NGP, the cars, the wheel),
-//! the physics, the telemetry, the advanced paths and the programs.
+//! The Settings section's General page: the content sources (`sources::ui`), what the player needs to drive (NGP, the
+//! cars, the wheel), the physics, the telemetry, the advanced paths and the programs.
 
 use std::path::PathBuf;
 
 use egui::{Align, Layout, RichText};
 
-use crate::disc_install::DiscSetup;
 use crate::get_page::GetMore;
 use crate::kit::{self, Rows};
 use crate::pages::{Page, NGP_WHY, NO_NGP};
 use crate::theme::{GOOD, TEXT_2, TEXT_3, WARN};
-use crate::{catalog, controls_page, install, job, settings, Form};
+use crate::{catalog, controls_page, settings, Form};
 
 /// The width of a status row's label.
 const LABEL: f32 = 84.0;
@@ -58,7 +57,7 @@ fn status_row(
 }
 
 impl Form {
-    /// What the player needs to drive, a row each with its next step beside it: the game folder, NGP, the cars and the
+    /// The sources, then what the player needs to drive, a row each with its next step beside it: NGP, the cars and the
     /// wheel; beside them the physics, below the UDP telemetry, the advanced fields (NGP's DLL, the paths that
     /// override the folder's parts) and, pinned, the version and the files' folder.
     pub fn settings_page(&mut self, ui: &mut egui::Ui) {
@@ -90,14 +89,15 @@ impl Form {
         });
     }
 
-    /// The left column: the readiness rows, the telemetry and the advanced fields.
+    /// The left column: the sources, the readiness rows, the telemetry and the advanced fields.
     fn game_column(&mut self, ui: &mut egui::Ui) {
         let running = self.child.is_some();
+        kit::group_label(ui, "Sources", None);
+        self.sources_section(ui);
+        ui.add_space(14.0);
         // What Start needs, a row each: its heading says whether something still blocks it.
         kit::group_label(ui, if self.readiness().is_none() { "Ready to drive" } else { "Before you can drive" }, None);
 
-        // The game folder, and the disc setup under it.
-        let mut set = false;
         let (mut download, mut get_cars, mut to_controls) = (false, false, false);
         let has_ngp = self.ngp_revision.is_some();
         let root = self.game_root();
@@ -124,35 +124,6 @@ impl Form {
         let names = self.controls.pad_names().join(", ");
 
         kit::panel(ui, |rows| {
-            rows.full(|ui| {
-                label_cell(ui, LABEL, "Game folder");
-                ui.label(RichText::new("✔").color(GOOD));
-                if running {
-                    ui.disable();
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Browse…").clicked() {
-                        if let Some(dir) = job::pick_folder("Your Richard Burns Rally folder") {
-                            self.install_folder = dir;
-                            set = true;
-                        }
-                    }
-                    let hint = match self.no_install {
-                        true => "no RBR install: your files' folder is the game folder",
-                        false => "the Richard Burns Rally folder, with Cars and Maps",
-                    };
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(&mut self.install_folder)
-                            .hint_text(hint)
-                            .font(crate::theme::mono(12.0))
-                            .desired_width(ui.available_width()),
-                    );
-                    set |= edit.lost_focus();
-                });
-            });
-            if self.no_install {
-                rows.hint("No RBR install: the game folder is your files' folder. Browse… adds the install back; clearing the field goes back to no install.");
-            }
             status_row(
                 rows,
                 "NGP",
@@ -215,22 +186,6 @@ impl Form {
             self.page = Page::Controls;
         }
         self.ngp_download_ui(ui);
-        ui.add_space(4.0);
-        kit::hint(ui, READ_ONLY);
-        ui.add_space(2.0);
-        ui.add_enabled_ui(!running, |ui| self.disc_setup.open |= kit::link(ui, "Set up from the disc…").clicked());
-        if let Some(dir) = ui.add_enabled_ui(!running, |ui| self.disc_setup.ui(ui)).inner {
-            self.install_folder = dir;
-            set = true;
-        }
-        // An empty field is no-install (phase 7: the player folder is the game folder); a folder is the
-        // install. Clearing the field goes back to no install, Browse… adds the install back.
-        if set {
-            self.no_install = self.install_folder.trim().is_empty();
-        }
-        if set && install::Folder::read(&self.install_folder) != self.folder {
-            self.reload = true;
-        }
 
         // NGP's UDP telemetry, for dashboards and motion rigs.
         ui.add_space(14.0);
@@ -301,26 +256,4 @@ impl Form {
                 );
             });
     }
-}
-
-/// What ReRBR does with the game folder, under its field.
-const READ_ONLY: &str = "ReRBR only reads your game folder and never writes to it: its settings, saves and downloads \
-                         go to your files' folder.";
-
-/// The game folder's field, its Browse button and the disc setup's, and [`READ_ONLY`]; whether a folder was set
-/// (Enter, the field left, picked, or set up from the disc).
-pub fn folder_row(ui: &mut egui::Ui, folder: &mut String, setup: &mut DiscSetup) -> bool {
-    let set = ui
-        .horizontal(|ui| {
-            ui.label("Game folder");
-            let hint = "the Richard Burns Rally folder, with Cars and Maps";
-            let edit = ui.add(egui::TextEdit::singleline(folder).hint_text(hint).desired_width(420.0));
-            let picked = ui.button("Browse…").clicked()
-                && job::pick_folder("Your Richard Burns Rally folder").map(|dir| *folder = dir).is_some();
-            setup.open |= ui.button("Set up from the disc…").clicked();
-            picked || edit.lost_focus()
-        })
-        .inner;
-    ui.weak(READ_ONLY);
-    set | setup.ui(ui).map(|dir| *folder = dir).is_some()
 }

@@ -25,6 +25,11 @@ path = "src/bin/ngp_compat.rs"
 name = "rbr_formats"
 path = "src/lib.rs"
 
+[features]
+# Builders of small disc images and cabinets for tests (`iso9660::fixture`, `installshield::fixture`): this crate's
+# tests and the launcher's.
+fixture = []
+
 [dependencies]
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder"] }

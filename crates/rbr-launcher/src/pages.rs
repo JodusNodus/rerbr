@@ -140,8 +140,6 @@ impl Page {
     }
 }
 
-/// The width of the fields' labels, the same on every section.
-const LABEL: f32 = 130.0;
 /// A dropdown choice: every value offered, its settings word and its label; parsing searches the offered words.
 /// (Switch and Present parse case-insensitively, and Rate's word is not a static table, so those three keep
 /// their own parsing and use [`combo`] with an explicit label.)
@@ -190,11 +188,6 @@ pub fn start_button(label: &str) -> kit::PrimaryButton<'_> {
     kit::primary_button(label, None)
 }
 
-/// A section's fields: a label and its field a row, the labels lined up across sections.
-pub fn fields<R>(ui: &mut egui::Ui, id: &str, rows: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    egui::Grid::new(id).num_columns(2).spacing([16.0, 8.0]).min_col_width(LABEL).show(ui, rows).inner
-}
-
 /// Why Start cannot run, and what fixes it.
 #[derive(Clone, PartialEq)]
 pub struct Issue {
@@ -224,13 +217,13 @@ impl Fix {
 }
 
 /// What the launcher says without NGP's archive.
-pub const NO_NGP: &str = "This game folder has no NGP; ReRBR needs NGP 7.4.778.";
+pub const NO_NGP: &str = "No NGP in your sources; ReRBR needs NGP 7.4.778.";
 /// Why ReRBR needs NGP 7.4.778 and what its download changes, under the Settings page's NGP row.
 pub const NGP_WHY: &str = "ReRBR's physics is verified against NGP 7.4.778 only. Its download keeps NGP.dll and \
                            physics.rbz in ReRBR's folder; nothing installed changes.";
 /// What the launcher says without a car NGP drives.
 pub const NO_CARS: &str = "No cars yet. Download cars from gvrc.de's NGP car packs on Library > Cars, or \
-                          choose a game folder with community cars.";
+                          add a source with community cars (Sources in Settings > General).";
 /// What the player sees when the viewer or `rbr-standalone` is missing; the paths go to the log
 /// ([`Form::log_missing_programs`]).
 const INCOMPLETE: &str = "ReRBR is incomplete: its driving window or physics program is missing. Reinstall ReRBR.";
@@ -386,7 +379,6 @@ impl Form {
         let old_telemetry = self.telemetry_udp.clone();
         let old_head_gasket = (self.head_gasket, self.physics);
         let old_car_picks = (self.gearboxes.clone(), self.skins.chosen.clone());
-        let old_folder = self.install_folder.clone();
         let old_recent = (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone());
         let old_codriver =
             (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone(), self.codriver_pack.clone());
@@ -458,7 +450,6 @@ impl Form {
             || old_head_gasket != (self.head_gasket, self.physics)
             || old_car_picks != (self.gearboxes.clone(), self.skins.chosen.clone())
             || old_graphics != self.graphics_key()
-            || old_folder != self.install_folder
             || old_recent != (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone())
             || old_codriver
                 != (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone(), self.codriver_pack.clone())
