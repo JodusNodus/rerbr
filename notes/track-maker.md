@@ -463,7 +463,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   smoothed ±4 m) with `TINT_MIX` 0.2, only without ground materials. With materials the blades take the meadow material's colours
   (`detail::material_samples`, `meadow::atlas_with`, `MATERIAL_RAMP`), `DRY_SHARE` 0.15 (0.3 drew pale blotches).
 - Fuller sward (3 Dec, P10 4711-4868 /tmp/grass/g012.jpg, village /tmp/grass/gv.jpg, banks gb.jpg): the renderer's clump count
-  is set by its cell, so the pieces stand `FULLER` 1.4 (tall row) and 1.2 (fine) of their old height and width: at 0.2 m the lime
+  is set by its cell, so the pieces stand `FULLER` 2.0 (tall row: rank verges 0.3-0.5 m, /tmp/grass/tall.jpg) and 1.2 (fine) of
+  their old height and width: at 0.2 m the lime
   material showed between them. Seed heads are November's, thin and grey-brown (`seed_head`; the pale tan panicles read as
   orange flowers at 10-30 m); dock 0.1, fallen leaves 0.15, clover 0.25 of a piece's pick; the dry tall cells (straw, brown,
   pale) 0.3 like the green ones; `DRY_SHARE` 0.65 in the tall tufts (dead stalks in the rank verge and tussocks), 0.12 in the

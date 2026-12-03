@@ -940,7 +940,7 @@ const CELL_METRES: f32 = 0.17;
 /// The tall and the fine rows' clumps against [`CELL_METRES`]: the renderer's clump count is set by the cell (at most 48 a
 /// square metre), so bigger clumps are what closes the sward over the ground's material (at 1, 0.2 m tufts left the
 /// lime ground showing between them; P10 4811, /tmp/grass/fx).
-const FULLER: (f32, f32) = (1.4, 1.2);
+const FULLER: (f32, f32) = (2.0, 1.2);
 /// The renderer widens its cards by this much against their cell (`FX_WIDEN`): the atlas's cells are square, so a piece's
 /// width multiple takes it back.
 const WIDEN: f32 = 1.8;
