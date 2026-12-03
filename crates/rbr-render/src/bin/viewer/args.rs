@@ -1161,10 +1161,11 @@ mod tests {
         }
     }
 
-    /// Old replays' `--enhance` lists name `contact` and `marks`, now always drawn: they still load.
+    /// Old replays' `--enhance` lists name removed switches (`contact`, `marks`, `particles`, `volumetrics`): they still load.
     #[test]
     fn the_removed_enhance_names_are_ignored() {
-        let old = parse("track-54_E --enhance anisotropy,contact,decals,marks,water").unwrap().enhance;
+        let old =
+            parse("track-54_E --enhance anisotropy,contact,decals,marks,particles,volumetrics,water").unwrap().enhance;
         assert_eq!(old, parse("track-54_E --enhance anisotropy,decals,water").unwrap().enhance);
     }
 

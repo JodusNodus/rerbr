@@ -271,7 +271,8 @@ impl Enhance {
                 "grass" => enhance.grass = Some(crate::grass::Level::Dense),
                 "grass-light" => enhance.grass = Some(crate::grass::Level::Light),
                 "lighting" => enhance.lighting = true,
-                "contact" | "marks" => {}
+                // Removed switches, still in old replays' saved commands.
+                "contact" | "marks" | "particles" | "volumetrics" => {}
                 "water" => enhance.water = true,
                 "wet" => enhance.wet = true,
                 "windscreen" => enhance.windscreen = true,
