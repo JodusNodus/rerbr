@@ -180,8 +180,8 @@ impl PipelineKey {
     }
 }
 
-/// An opaque alpha-tested stage draw that writes depth: the main view lays its depth first ([`DrawPass`]); with the
-/// sun's mask (`sun_mask`) every opaque one, whose depth the mask is worked out from. The lit draws are left out, since
+/// An opaque stage draw that writes depth: the main view lays its depth first ([`DrawPass`]), and the sun's mask
+/// (`sun_mask`) is worked out from it. The lit draws are left out, since
 /// their alpha is not the texture's alone, but for the car's reflecting ones.
 pub(super) fn prepassed(state: &DrawState, cabin: bool) -> bool {
     let opaque = state.depth_test && state.depth_write;

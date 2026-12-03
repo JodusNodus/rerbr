@@ -1591,7 +1591,11 @@ needles and displays from RBRHUD's gauges, drawn into the dial textures from the
 `renderer::Enhance`, `--enhance a,b` or `all`. Our lighting is the only look (user decision 2026-12-03: the retail
 look, the renderer with `lighting` off, removed with its passes, shader branches, sky and cloud faces, fog, car
 light and baked light maps; `viewer` with no `--enhance` draws our look; `lighting`, `cabin`, `anisotropy`,
-`decals` and `water` are always on, and `--enhance` accepts and ignores their names). Left: `blur`, `grass`,
+`decals` and `water` are always on, and `--enhance` accepts and ignores their names). Checked: 6 scenes (580 day,
+Luceram rain cockpit, Gabiria night, 621 fog, Komarov snow, Pirttikulma mirrors cockpit) at each preset, 24 of 24
+pixel-identical before and after (two baseline runs: one pixel of noise on Gabiria night). The screen-space
+reflections' fallback without the surroundings cube now reads the sky and the probes, as the stage does (it ran the
+retail sky: those pipelines never set `LIGHTING`); unseen at the presets. Left: `blur`, `grass`,
 `grass-light`, `wet`, `windscreen`. The launcher's Quality section (`graphics_page::Graphics`, user decisions
 2026-10-29) sets them by preset (Low, Medium, High, Ultra by default; Low is our lighting at `--detail low`, below "Low
 preset") or one by one: 16x anisotropic filtering, the soft decals and the flowing water always on (free or next to it); the soft contact shadow and our tyre marks always drawn, with no switch (the launcher's toggles went 2026-11-19, the old keys are not read; the retail decal and skid marks and the `contact` and `marks` names 2026-12-03, `--enhance contact,marks` accepted and ignored for old replays), `wet` with `--reflections` as "Wet roads" (off; low: no screen-space rays;
