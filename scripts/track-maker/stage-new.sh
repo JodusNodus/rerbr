@@ -1,36 +1,63 @@
 #!/usr/bin/env bash
 # Starts a track-maker stage in a new folder: layout, stage.json, then the automatic data steps that exist.
 #
-#   scripts/track-maker/stage-new.sh [--dry] STAGE_DIR ROUTE.geojson FROM_KM TO_KM NAME
+#   scripts/track-maker/stage-new.sh [--dry] [--like STAGE_DIR] STAGE_DIR ROUTE.geojson FROM_KM TO_KM NAME
 #
 # Creates STAGE_DIR/{sources,bake,reference,logs}, copies the route to sources/route.geojson and writes stage.json (from
 # stage.example.json: name NAME, e.g. TM_xxx; the hand lists and reference are left to you, the build leaves out what is missing).
-# Then, as far as its inputs exist: scripts/picc-fetch.py (PICC survey, Wallonia only, network) into sources/picc; `trees` and
-# `poles --picc` from the LiDAR in sources/lidar (bake/trees.json, bake/poles.json). No LiDAR tool exists: the point cloud is
-# SPW's "Nuage de points LIDAR" geoportal download (.laz, EPSG:3812), by hand into sources/lidar; run this again after it
-# (existing files are kept). --dry only prints the steps. It prints what is left by hand at the end.
+# --like OTHER takes OTHER's build options and packs (its relative paths made absolute), not its bake files or hand edits.
+# The cache's position-keyed parts (osm, ortho, dem; trees are by model) are links into RBR_SHARED_CACHE (default
+# ~/rerbr-tracks/cache-shared): stages that share roads fetch them once. Then, as far as its inputs exist:
+# scripts/picc-fetch.py (PICC survey, Wallonia only, network) into sources/picc; the LiDAR tiles within 1 km of the route
+# linked from RBR_LIDAR_STORE (default ~/rerbr-tracks/lidar-liege; scripts/lidar-fetch.py fetches missing ones, hours);
+# `trees` and `poles --picc` from them (bake/trees.json, bake/poles.json). Run it again after a fetch (existing files are
+# kept). --dry only prints the steps. It prints what is left by hand at the end.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-DRY=0; [[ ${1:-} == --dry ]] && { DRY=1; shift; }
-[[ $# -eq 5 ]] || { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+DRY=0; LIKE=""
+while [[ ${1:-} == --* ]]; do
+    case $1 in
+        --dry) DRY=1; shift ;;
+        --like) LIKE=$(cd "$2" && pwd); shift 2 ;;
+        *) break ;;
+    esac
+done
+[[ $# -eq 5 ]] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 DIR=$1; ROUTE=$2; FROM=$3; TO=$4; NAME=$5
 BIN=$ROOT/target/release/rbr-track-maker
+SHARED=${RBR_SHARED_CACHE:-$HOME/rerbr-tracks/cache-shared}
+STORE=${RBR_LIDAR_STORE:-$HOME/rerbr-tracks/lidar-liege}
 [[ -f $ROUTE ]] || { echo "stage-new.sh: no route file $ROUTE" >&2; exit 1; }
 
 run() { echo "+ $*"; [[ $DRY == 1 ]] || "$@"; }
 
-run mkdir -p "$DIR"/{sources/lidar,bake,reference,logs}
+run mkdir -p "$DIR"/{sources/lidar,bake,reference,logs,cache}
+for part in osm ortho dem trees; do
+    [[ -e $DIR/cache/$part ]] || { run mkdir -p "$SHARED/$part"; run ln -s "$SHARED/$part" "$DIR/cache/$part"; }
+done
 if [[ ! -f $DIR/sources/route.geojson ]]; then run cp "$ROUTE" "$DIR/sources/route.geojson"; fi
 if [[ ! -f $DIR/stage.json ]]; then
     echo "+ write $DIR/stage.json (name $NAME, route km $FROM-$TO)"
     if [[ $DRY == 0 ]]; then
-        python3 -I - "$ROOT/scripts/track-maker/stage.example.json" "$DIR/stage.json" "$NAME" "$FROM" "$TO" <<'PY'
-import json, sys
-src, dst, name, lo, hi = sys.argv[1:]
+        python3 -I - "$ROOT/scripts/track-maker/stage.example.json" "$DIR/stage.json" "$NAME" "$FROM" "$TO" "$LIKE" <<'PY'
+import json, os, sys
+src, dst, name, lo, hi, like = sys.argv[1:]
 s = json.load(open(src))
 s.update(name=name, title=name, route="sources/route.geojson", **{"from": float(lo), "to": float(hi)})
 s["reference"] = {}
+s["bake"] = {"trees": "bake/trees.json", "poles": "bake/poles.json"}
+if like:
+    o = json.load(open(os.path.join(like, "stage.json")))
+    def absolute(v):
+        if isinstance(v, dict):
+            return {k: absolute(x) for k, x in v.items()}
+        if isinstance(v, str) and v and not v.startswith(("/", "~")) and os.path.exists(os.path.join(like, v)):
+            return os.path.join(like, v)
+        return v
+    s["options"] = absolute(o.get("options", {}))
+    if "packs" in o:
+        s["packs"] = absolute(o["packs"])
 json.dump(s, open(dst, "w"), indent=2); open(dst, "a").write("\n")
 PY
     fi
@@ -38,6 +65,7 @@ fi
 
 if [[ ! -x $BIN ]]; then run cargo build --release -p rbr-track-maker; fi
 if [[ ! -d $DIR/sources/picc ]]; then run python3 -I "$ROOT/scripts/picc-fetch.py" "$DIR/sources/route.geojson" "$DIR/sources/picc"; fi
+run python3 -I "$ROOT/scripts/lidar-fetch.py" link "$STORE" "$DIR"
 if [[ $DRY == 1 ]] || compgen -G "$DIR/sources/lidar/*.laz" >/dev/null; then
     [[ -f $DIR/bake/trees.json ]] || run "$BIN" trees --route "$DIR/sources/route.geojson" --from "$FROM" --to "$TO" \
         --lidar "$DIR/sources/lidar" --out "$DIR/bake/trees.json"
@@ -50,8 +78,8 @@ fi
 cat <<TXT
 
 By hand, still:
-  - LiDAR: SPW geoportal, "Nuage de points LIDAR" custom download for the route's box (.laz, EPSG:3812) into $DIR/sources/lidar,
-    then run this again for bake/trees.json and bake/poles.json.
+  - LiDAR: tiles missing from the store: python3 -I scripts/lidar-fetch.py fetch $STORE 1000 $DIR/sources/route.geojson
+    (streams SPW's province zip, up to hours), then run this again for bake/trees.json and bake/poles.json.
   - bake/trees.json is the raw \`trees\` output; Chevron's build uses the understorey/hedge variants of it (notes/track-maker.md).
   - Reference: the onboard video and its alignment (scripts/video-align.py) into $DIR/reference, and "reference" in stage.json
     (video, alignment) for segment.sh.

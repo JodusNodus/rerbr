@@ -62,7 +62,9 @@ candidate for a generator rule that detects it.
 - Point cloud: SPW "Nuage de points LIDAR 2021-2022", LAZ, EPSG:3812, 6.8 pts/m², 500 m tiles, CC BY 4.0. Classes 0 unclassified
   (cars, fences, wire, low scrub), 1 off-ground/buildings, 2 ground, 4 high vegetation (from about 2 m), 9 water, 10 bridge, 15
   power line; no 3 or 5. Only as province zips (Liège 222.5 GB, no Range) or the geoportal's custom download (by hand, emailed
-  within 48 h): no fetch tool.
+  within 48 h). `scripts/lidar-fetch.py` streams the Liège zip once and keeps the tiles within a buffer of the routes (15 MB/s,
+  stops when it has them; Chevron's came after 65 GB) in a shared store (`~/rerbr-tracks/lidar-liege`), `link` puts a stage's
+  tiles (1 km of its route) in its `sources/lidar`. Its URL is a geoportal download result (`RBR_LIDAR_ZIP` overrides).
 - Orthophotos: SPW "Orthophotos 2023 Été", 25 cm, May-June 2023, CC BY 4.0, `IMAGERIE/ORTHO_2023_ETE/MapServer/export` (bboxSR
   4326, imageSR 3812, at most 4096 px, PNG24, ~1.4 s an image; Wallonia only). The "dernière campagne" service is under SPW's
   web-service terms, not CC BY. Summer and sunlit: shade is blue-green, fields straw, shoulders pale.
@@ -90,8 +92,10 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 - `scripts/track-maker/stage.py` turns `stage.json` into the `build` flags (one source for `stage-build.sh` and `segment.sh`); an
   optional input whose file is missing is left out. Asset defaults from `RBR_POLYHAVEN`, `RBR_WOODS_DETAIL`, `RBR_GROUND_CLASS`,
   `RBR_SURF_GROUND`, `RBR_SURF_WOODS`, `RBR_PROPS_INDEX`.
-- `stage-new.sh [--dry] DIR ROUTE.geojson FROM TO TM_NAME`: layout, `stage.json`, `picc-fetch.py`, then `trees` and `poles --picc`
-  once `.laz` tiles are in `DIR/sources/lidar`; prints what is left by hand. Verified only as `--dry`. Chevron's `trees` file is a
+- `stage-new.sh [--dry] [--like OTHER] DIR ROUTE.geojson FROM TO TM_NAME`: layout, `stage.json` (`--like`: OTHER's options and
+  packs, no bake files or edits), the cache's osm/ortho/dem/trees as links into `RBR_SHARED_CACHE` (they are keyed by map
+  square or model: stages on the same roads fetch once), `picc-fetch.py`, `lidar-fetch.py link`, then `trees` and
+  `poles --picc`; prints what is left by hand. Spa 2026 (4 stages) set up with it by hand first, then this. Chevron's `trees` file is a
   chain of variants (understorey, hedges) of the raw output, not reproduced by the script.
 - `stage-build.sh DIR [--piece FROM TO --name TM_piece] [--print] [flags]`: rebuilds the release binary, builds the stage or a
   piece (with `--full-stage` when the full stage is installed), logs to `DIR/logs/`; `RBR_SCOPE` is a command prefix (memory cap).

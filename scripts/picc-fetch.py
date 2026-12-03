@@ -5,7 +5,7 @@ usage: picc-fetch.py ROUTE.geojson OUTDIR [BUFFER_M]
 Writes OUTDIR/layer-<id>.json (Esri JSON features, attributes + geometry) for the layers the track maker reads.
 No account, no personal data: one User-Agent, polygon-free polyline query with a buffer.
 """
-import json, sys, time, urllib.parse, urllib.request
+import json, os, sys, time, urllib.parse, urllib.request
 
 BASE = "https://geoservices.wallonie.be/arcgis/rest/services/TOPOGRAPHIE/PICC_VDIFF/MapServer"
 LAYERS = [4, 5, 14, 15, 16, 32, 9, 10, 11, 12, 20]
@@ -22,6 +22,7 @@ def post(url, data):
     raise SystemExit("failed " + url)
 
 def main(route_path, out, buffer=300):
+    os.makedirs(out, exist_ok=True)
     pts = json.load(open(route_path))
     coords = []
     for f in pts["features"] if "features" in pts else [pts]:
