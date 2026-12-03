@@ -1941,8 +1941,9 @@ Lighting, in pieces (all with `lighting`; each measured on its own before the me
   snapping the 2048 ones, so the readers are unchanged. 1080p, its turn's pass: Ermita chase 9.5 to 3.7 ms, cockpit
   5.8 to 2.6, Pine chase 4.1 to 2.35; shots RMSE 0.004 at most, the change only 45 m out and not seen. `High` the same
   code path as before.
-- Cascades in turn (2026-11-06, `sun::CascadesDrawn`, `sun::TURNS`): the first every frame, the second every 2nd, the
-  third every 4th between the second's; between turns a cascade is read through the matrix it was drawn with while its
+- Cascades in turn (2026-11-06, `sun::CascadesDrawn`, `sun::TURNS`): the first every frame, the second every 4th, the
+  third every 8th between the second's (every 2nd and 4th until 2026-12-03, trial branch `render/static-shadows-clouds`:
+  0.04-0.15 ms a frame less at 1080p; the characters' and the helicopter's shadows there are up to 3 and 7 frames late); between turns a cascade is read through the matrix it was drawn with while its
   slice's 12 points (corners, near ones also at the near distance) lie 4 texels inside it, else drawn again (cuts, light
   or size changes). Driving at 60 fps (`--sequence 40 --sequence-step 12`, 127 and 580 chase) every kept frame held.
   4K offscreen Ultra, RX 9060 XT, median of 3: cascades and lamp shadow 127 chase 2.46 to 1.18 ms, 127 cockpit 2.50 to
@@ -1957,19 +1958,26 @@ Lighting, in pieces (all with `lighting`; each measured on its own before the me
   moon) and the game's cloud faces are not drawn (2026-10-25). The layer's kind by the cover: clear cumulus 1.2 km up
   under cirrus, partly 2.2 km thick, light stratocumulus 1.1 km up, overcast a closed deck 0.9 km up. A sunlit layer's
   shape is cut at most at 0.65 of its weather, the weather's threshold lowered to keep the cover (cut at the full
-  weather they stood as flat-topped columns, 2026-10-27). Each section has its own field start and drift. About 0.7
-  to 0.8 ms on a 1080p open sky; additions off and all but the clouds unchanged byte for byte. With the volume shown
-  the ground's shadows come from the volume itself (a 512² R8 map over 8 km about the eye, redrawn each frame;
-  `cloud_volume::shadow`, 2026-10-27). Overcast, night, and additions off byte-identical; 1440p scene medians within
+  weather they stood as flat-topped columns, 2026-10-27). Each section has its own field start and wind direction; the
+  clouds stand still (user decision 2026-12-03: no drift, no change of shape over time). About 0.7
+  to 0.8 ms on a 1080p open sky before the cache below; additions off and all but the clouds unchanged byte for byte. With the volume shown
+  the ground's shadows come from the volume itself (a 512² R8 map over 8 km about the eye, `cloud_volume::shadow`,
+  2026-10-27; since 2026-12-03 drawn again only when the eye is 1 km from its middle). Overcast, night, and additions off byte-identical; 1440p scene medians within
   noise of before. The shadow march passes the height within the layer, 0.1 to 0.9 at its five samples, to
   `volume_density` (2026-11-10): adding the layer base before normalizing had put every clear and light-cloud sample
   above 1, so those presets cast no shadows. Nordschleife at 13:00, light cloud: open ground 0, cloud shade 253 to
   254/255 in the raw shadow diagnostic.
-  First frames (2026-11-11, `volume_now`, `volume_blend`): a direction the history does not hold (the first frame, a
-  cut, the sky a turn brings in) is marched four times, the starts a quarter step apart, and a history of n frames
-  takes the new one as 1 / (n + 1) until that is under `VOLUME_BLEND`. One march blended at 0.12 left its dither as
-  a diagonal weave at every cloud edge of a screenshot (one or two frames) and for a few dozen frames after a cut;
-  30 frames in, the image is as before. The steady frame marches once, as before.
+  Cached panorama (2026-12-03, trial branch `render/static-shadows-clouds`, `CloudVolume::draw`): the clouds are marched
+  once from an anchor (the eye) into a 2048² octahedral panorama of the upper sky (`PANORAMA_SIZE`, about 23 texels a
+  degree at the horizon, as the old half-size march at 4K) and the 256² dome, 8 marches a texel (`VOLUME_MARCHES`, the
+  starts evenly apart), which every view samples by direction; no history, depth or per-view state. Marched again when
+  the sun, cover or the day's light change (`Key`: the sun does not move during a drive, the clock is set once), and
+  when the eye has gone 1 km across or 100 m up or down from the anchor: then into the second panorama a band of 128
+  rows a frame (16 frames), faded in over 60 frames (`frame.clouds.y`). The layer's base stays over the first anchor's
+  ground (the world-fixed layer, so the shadow map stays put) until the eye climbs half the base. The weather map is
+  drawn with each march. 1080p: the clouds' passes 0.11-0.50 ms a frame to none. Pictures `/tmp/night/static/`: rain,
+  night and fog within RMSE 0.006 of before; forest 580's sunny chase exposed darker (luma 126 to 100, cause open: the
+  cloud shadow at the eye differs, every input checked equal).
   The 36 reference shots with the probe blend held fixed (2026-11-10): cloud shadows alone leave 24 pixel-identical,
   change seven by more than 1/255 RMS and five by less. Largest: Falstone 27.90, Pengonpohja 27.69, Sipirkakim
   26.88/255; direct warm light and sun shafts fall in cloud shade, with exposure sometimes lifting the sky. All four
@@ -2038,8 +2046,8 @@ Lighting, in pieces (all with `lighting`; each measured on its own before the me
   cloud field's seed and layer shape. Pengonpohja's approved view has cloud opacity above 0.5 on 97.5% of sampled
   visible sky pixels (raw transmittance diagnostic, top 500 rows, 2026-11-10), median opacity 1; all those pixels
   clip near white in the normal render. That is the view, not the preset: see the full-sky survey below.
-  Full-sky cloud survey (2026-11-10, `cargo run --release -p rbr-render --example cloud_survey -- OUT [preset] [WIDTH]
-  [SECONDS]`): opacity > 0.5 over the whole upper hemisphere, equal solid angle, before exposure and terrain, 4 fields
+  Full-sky cloud survey (2026-11-10, `cargo run --release -p rbr-render --example cloud_survey -- OUT [preset] [WIDTH]`):
+  opacity > 0.5 over the whole upper hemisphere, equal solid angle, before exposure and terrain, 4 fields
   x 3 eyes x drift 0/900/1800 s. Clear 12-14% (FEW, 1-2 oktas), Partly 47-51% (SCT; NWS partly cloudy 3/8-5/8),
   Heavy 95-97% (OVC). Light at 0.5 gave 45-57%, no more than Partly; at 0.72 it gives 70-81% (BKN, 5-7 oktas), so
   `Clouds::Light` (now `Broken`) is 0.72. The `us_clouded` face keeps 0.5 (stage defaults unchanged). Light's shots against the RSF
@@ -2382,7 +2390,7 @@ it too); Ultra 17.0, 16.6, 13.9, 19.6, 12.2. Light grass costs Medium 0.2-0.3 ms
 Low preset (2026-12-03, user decision: Low becomes a cheaper version of our look; the retail look stays only a
 viewer option, `--enhance` without `lighting`, for A/B until the user approves the new Low by eye). Low is our lighting at
 `Detail::Low` (`--detail low`): the sun maps at 1024 texels (search 8, soft 2: the same reach in metres), the cloud march
-16 steps and 3 toward the sun (32, 5), GTAO 1 slice of 4 steps (2 of 5) (`LOW_DETAIL` in `gtao.wgsl` and
+16 steps and 3 toward the sun (32, 5; drawn once since the cache), GTAO 1 slice of 4 steps (2 of 5) (`LOW_DETAIL` in `gtao.wgsl` and
 `cloud_volume.wgsl`); no grass, wet roads, windscreen or mirrors, as before; no live reflections (user, 2026-12-03:
 "Reflection updates" Off, `mirrors::Rate::OFF`, `--reflection-rate off`: the surroundings cube never drawn, so the car's
 paint and glass reflect the probes baked at load, and the mirrors off; 0.15-0.25 ms outside the car, none in it). 1080p RX 9060 XT, GPU passes, best of 2
