@@ -130,20 +130,21 @@ impl Form {
         });
     }
 
-    /// The status area: the game folder, the physics, what the install lacks (with its fix), the status text and
+    /// The status area: the sources, the physics, what the install lacks (with its fix), the status text and
     /// the update link.
     fn status_ui(&mut self, ui: &mut Ui, open: &mut Option<Page>) {
         let readiness = self.readiness();
         Frame::new().inner_margin(Margin { left: 10, right: 10, top: 10, bottom: 12 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 7.0;
-            // Disc-less the game folder is ReRBR's own: content comes from it, not from an install.
+            // Without a source the content comes from the player's folder, not from an install.
+            let sources = self.sources.as_ref().map_or(0, |list| list.sources.len());
             if self.no_install {
-                kit::status_dot(ui, GOOD, "No RBR install: cars and stages from your ReRBR folder");
+                kit::status_dot(ui, GOOD, "No RBR source: cars and stages from your files");
             } else if self.game_folder_found(ui.ctx()) {
-                kit::status_dot(ui, GOOD, "Game folder found");
+                kit::status_dot(ui, GOOD, &format!("{sources} source{}", if sources == 1 { "" } else { "s" }));
             } else {
-                kit::status_dot(ui, ERROR, "Game folder not found");
+                kit::status_dot(ui, ERROR, "First source not found");
             }
             if self.drive_physics() != PhysicsProfile::Ngp {
                 kit::status_dot(ui, WARN, "Experimental physics");
@@ -168,7 +169,7 @@ impl Form {
         });
     }
 
-    /// Whether the game folder exists: looked up when the folder setting or the page changes and every
+    /// Whether the first source's game folder exists: looked up when the folder setting or the page changes and every
     /// [`RECHECK_EVERY`] seconds of a frame drawn anyway, not every frame.
     fn game_folder_found(&self, ctx: &egui::Context) -> bool {
         let key = Id::unique("sidebar game folder");

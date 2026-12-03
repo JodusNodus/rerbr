@@ -217,13 +217,13 @@ impl Fix {
 }
 
 /// What the launcher says without NGP's archive.
-pub const NO_NGP: &str = "This game folder has no NGP; ReRBR needs NGP 7.4.778.";
+pub const NO_NGP: &str = "No NGP in your sources; ReRBR needs NGP 7.4.778.";
 /// Why ReRBR needs NGP 7.4.778 and what its download changes, under the Settings page's NGP row.
 pub const NGP_WHY: &str = "ReRBR's physics is verified against NGP 7.4.778 only. Its download keeps NGP.dll and \
                            physics.rbz in ReRBR's folder; nothing installed changes.";
 /// What the launcher says without a car NGP drives.
 pub const NO_CARS: &str = "No cars yet. Download cars from gvrc.de's NGP car packs on Library > Cars, or \
-                          choose a game folder with community cars.";
+                          add a source with community cars (Sources in Settings > General).";
 /// What the player sees when the viewer or `rbr-standalone` is missing; the paths go to the log
 /// ([`Form::log_missing_programs`]).
 const INCOMPLETE: &str = "ReRBR is incomplete: its driving window or physics program is missing. Reinstall ReRBR.";

@@ -114,9 +114,10 @@ fn counts(catalog: &Catalog, name: &str) -> String {
     let maps = catalog.found_in.values().filter(|all| all.first().is_some_and(|n| n == name)).count();
     let also = catalog.found_in.values().filter(|all| all.iter().skip(1).any(|n| n == name)).count();
     let cars = catalog.all_cars.iter().filter(|c| c.found_in.first().is_some_and(|n| n == name)).count();
-    let mut text = format!("{maps} stages, {cars} cars");
+    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let mut text = format!("{}, {}", count(maps, "stage"), count(cars, "car"));
     if also > 0 {
-        text += &format!(" · {also} stages also in an earlier source");
+        text += &format!(" · {} also in an earlier source", count(also, "stage"));
     }
     text
 }
