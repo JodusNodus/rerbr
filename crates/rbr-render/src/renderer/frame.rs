@@ -114,7 +114,8 @@ impl Renderer {
         // with its first.
         let (light, quality, eye) = (self.shadow_light(), self.sun_quality(), camera::eye(view_projection));
         let made =
-            (self.enhance.lighting && first).then(|| sun::cascades(&frame_view.view_projections(), light, quality));
+            (self.enhance.lighting && !self.enhance.no_sun_maps && first)
+                .then(|| sun::cascades(&frame_view.view_projections(), light, quality));
         if first {
             self.cascades = made.as_ref().map(|(cascades, _)| *cascades);
         }

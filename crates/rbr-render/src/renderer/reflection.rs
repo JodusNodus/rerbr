@@ -198,6 +198,7 @@ impl Renderer {
         // cockpit too (the bonnet, the cabin's finishes).
         let paint =
             (self.outside_view || self.enhance.reflection_scale == ReflectionScale::Full) && self.day_light().is_some();
+        let paint = paint && !self.enhance.no_surroundings;
         let Some((low, high)) = self.car_bounds().filter(|_| !self.probes.baked || paint) else {
             return;
         };

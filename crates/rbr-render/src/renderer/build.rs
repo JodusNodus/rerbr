@@ -285,6 +285,7 @@ impl Renderer {
             cabin: enhance.cabin,
             grass: enhance.grass.is_some(),
             lighting: enhance.lighting,
+            sun_mask: enhance.lighting && !enhance.no_sun_maps,
             volumetrics: enhance.lighting,
             low_detail: enhance.detail.low(),
             debug_view: enhance.debug_view.code(),
@@ -321,7 +322,7 @@ impl Renderer {
             // A lit draw is only drawn with its views' pipelines: its `main` is the outside one, not a third to compile.
             let main = viewed.as_ref().map_or_else(|| pipeline_in(DrawPass::Main), |[outside, _]| outside.clone());
             // The car's lit draws are shaded after the prepass by their outside view's pipeline.
-            let prepassed = prepassed(&draw.state, context.lighting, pipeline.cabin()).then(|| {
+            let prepassed = prepassed(&draw.state, context.sun_mask, pipeline.cabin()).then(|| {
                 let lit = pipeline.takes_views();
                 [DrawPass::DepthPrepass, DrawPass::AfterPrepass].map(|pass| {
                     let key = if lit && pass == DrawPass::AfterPrepass {
