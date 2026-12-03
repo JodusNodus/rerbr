@@ -7,12 +7,13 @@
 //!     [--screenshot DIR [--screenshot-damage FILE]]
 //! ```
 //!
-//! The game is the RBR install folder the Settings page sets (`install_folder` in `launcher-settings.ini`, `install`):
-//! RBR with NGP, read in place: its game data, NGP's physics, and its plugins and community content when it has
-//! them (a RallySimFans install has both). Without a folder the window asks for it, offering the first
-//! usual install place with NGP (`install::detect`). `--data` (or `RBR_DATA`) and
-//! `RBR_PATCH` override its game data and 1.02 patch files, the Settings page's Advanced field its NGP archive;
-//! the viewer and `rbr-standalone` get the game folder as `RBR_DATA`, `RBR_PATCH` and `RBR_RSF`.
+//! The game comes from the sources the Settings page lists (`sources`, `sources.ini` in the player's folder): RBR or
+//! RallySimFans installs read in place, and the retail DVD imported once; the first one's game data, NGP's physics,
+//! and its plugins and community content when it has them (a RallySimFans install has both), the others read after
+//! it. Without a list the window asks for a source, offering the first usual install place with NGP
+//! (`install::detect`). `--data` (or `RBR_DATA`) and `RBR_PATCH` override the game data and 1.02 patch files, the
+//! Settings page's Advanced field its NGP archive; the viewer and `rbr-standalone` get the game folder as `RBR_DATA`,
+//! `RBR_PATCH` and `RBR_RSF`, the viewer the other sources' as `RBR_DATA_LAYERS`.
 //!
 //! `--command` prints the viewer command Start runs with the saved selection (`RBR_DATA=` and `RBR_PATCH=`, the
 //! program, then one argument a line) and exits, for starting it unattended. `--list`, `--command` and `--screenshot`
@@ -92,7 +93,7 @@
 //! The tabs follow what the player wants to do (ours, after Content Manager): Drive (car and stage, conditions, race
 //! options, the previews and Start), Circuit (laps on a circuit: `circuit_page`), Championship, School (the rally school's lessons in the Drive page's car), Car
 //! setup, Replays (saved drives, playback and video export), Controls, Graphics & sound (window, camera, HUD and pace
-//! notes, sound, the renderer's additions) and Settings (install folder, advanced paths, about). The status line under
+//! notes, sound, the renderer's additions) and Settings (sources, advanced paths, about). The status line under
 //! every page says what the install lacks (the programs, NGP's archive, a car NGP drives), with its fix
 //! (`Form::readiness`); the Drive page says what else blocks Start (`Form::blocker`). The pages change only where a
 //! field is shown: the settings file and the viewer command are those of the earlier pages
@@ -227,7 +228,7 @@ const USAGE: &str = "usage: rerbr [OPTIONS]
 Add your sources on the Settings page, or at the first start: RBR or RallySimFans installs (only read, first to last:
 the first one's stage or car is used) or the retail DVD image (imported once). From them: the game data, NGP's
 physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>/, Cars/).
-  --data DIR                the game data instead of the install folder's (default $RBR_DATA; $RBR_PATCH: the 1.02
+  --data DIR                the game data instead of the sources' (default $RBR_DATA; $RBR_PATCH: the 1.02
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
@@ -256,7 +257,7 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
 Your files (settings, saves, records, ghosts, setups, added cars) are kept in ~/Library/Application Support/ReRBR on
 macOS, $XDG_DATA_HOME/rerbr (default ~/.local/share/rerbr) on Linux, or $RERBR_HOME; the settings in
 launcher-settings.ini there. --list, --command and --screenshot do not write it.
-The Settings page's Advanced field overrides the install folder's NGP physics.rbz; until saved it comes
+The Settings page's Advanced field overrides the sources' NGP physics.rbz; until saved it comes
 from RBR_NGP_PHYSICS. RBR_RSF is an unsaved developer override: the game folder in use when set, for pairing
 extracted retail data with sample community packs.";
 
@@ -406,7 +407,7 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// The programs, the settings file and the game's overrides of the install folder: `--data` (or `RBR_DATA`) and
+/// The programs, the settings file and the game's overrides of the sources: `--data` (or `RBR_DATA`) and
 /// `RBR_PATCH`.
 #[derive(Clone)]
 struct Start {
@@ -667,9 +668,9 @@ struct Form {
     adding: car_packs::Adding,
     /// The Settings page's downloads from gvrc.de: NGP and cars (`gvrc`).
     downloads: gvrc::Downloads,
-    /// Set when the install folder changed: the window loads the form again.
+    /// Set when the sources changed: the window loads the form again.
     reload: bool,
-    /// NGP's `physics.rbz` field (empty: the install folder's).
+    /// NGP's `physics.rbz` field (empty: the first source's with NGP).
     ngp_physics: String,
     /// Selected DLL override, or a link to the installed plugin.
     ngp_dll: ngp_dll::Choice,
@@ -739,7 +740,7 @@ impl Form {
         self.session_physics.unwrap_or(self.physics)
     }
 
-    /// NGP's `physics.rbz`: the field's, else the install folder's.
+    /// NGP's `physics.rbz`: the field's, else the first source's with NGP.
     fn ngp_archive(&self) -> String {
         or_folder(Some(&self.ngp_physics), &self.folder.ngp_physics)
     }

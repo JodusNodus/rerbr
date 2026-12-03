@@ -623,9 +623,12 @@ impl Catalog {
     pub fn set_community_cars(&mut self, install: &Path, dir: &str, added: &Path) {
         self.all_cars.retain(|c| matches!(c.physics, Physics::Archive));
         let dir = Path::new(dir.trim());
+        let rsf_name = crate::sources::Source::folder(dir.to_owned()).label();
         if dir.join("rsfdata").join("cache").is_dir() {
             match rsf_cars(install, dir) {
-                Ok(cars) => self.all_cars.extend(cars),
+                Ok(cars) => {
+                    self.all_cars.extend(cars.into_iter().map(|c| Car { found_in: vec![rsf_name.clone()], ..c }))
+                }
                 Err(e) => eprintln!("launcher: RSF cars: {e}"),
             }
         }
@@ -661,7 +664,7 @@ impl Catalog {
             // The player's folder is the first source: RSF's copy is "also in".
             for car in &mut cars {
                 if self.all_cars.iter().any(|c| c.rsf_id.is_some() && same(c, car)) {
-                    car.found_in.push(crate::sources::Kind::Rsf.label().to_owned());
+                    car.found_in.push(rsf_name.clone());
                 }
             }
             self.all_cars.retain(|c| matches!(c.physics, Physics::Archive) || !cars.iter().any(|a| same(c, a)));
