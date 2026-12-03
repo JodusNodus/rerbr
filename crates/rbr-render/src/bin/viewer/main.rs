@@ -297,7 +297,7 @@ fn run() -> Result<(), String> {
         }
         (None, Some(path)) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
-            screenshot::screenshot(&mut scene, &args, &data, path).map_err(|e| e.to_string())
+            screenshot::screenshot(&mut scene, &args, path).map_err(|e| e.to_string())
         }
         (None, None) => window::run_window(args, data, fmod_bank, default_fmod),
     };

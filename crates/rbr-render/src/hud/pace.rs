@@ -184,26 +184,6 @@ impl Symbol {
     }
 }
 
-/// The menu bank's pace sprites (`rbr_formats::bnk`, `GEN_BOX_PACE_VERSION1_*`).
-pub const SPRITES: std::ops::RangeInclusive<usize> = 0x4fe..=0x50c;
-
-/// The kind's sprite in the menu bank: `M5721c0`'s second table (0x5723e9), mirrored for the left corners by the
-/// caller; `None` for a custom co-driver's text calls.
-pub fn sprite(kind: Kind) -> Option<usize> {
-    Some(match kind {
-        Kind::Corner(grade) => 0x502 + usize::from(grade),
-        Kind::Bridge => 0x4fe,
-        Kind::Crest => 0x500,
-        Kind::Flat => 0x501,
-        Kind::Narrow => 0x502,
-        Kind::Straight => 0x509,
-        Kind::Twisty => 0x50a,
-        Kind::Caution => 0x50b,
-        Kind::Water => 0x50c,
-        Kind::Text(_) => return None,
-    })
-}
-
 /// How far a modifier call may stand from the corner it qualifies, m: the plugin writes it 0.1 m after the corner
 /// (`TIGHTENS`, `LONG`, `CUT`, `DONTCUT` and the rest follow their corner in every LuppisV3 file, a second one 0.1 m
 /// after the first), and a few stand 0.1 m before it.
@@ -318,6 +298,23 @@ pub fn modifier(flags: u32) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    /// The kind's sprite in the menu bank (`GEN_BOX_PACE_VERSION1_*`, 0x4fe to 0x50c): `M5721c0`'s second table
+    /// (0x5723e9), mirrored for the left corners; `None` for a custom co-driver's text calls.
+    fn sprite(kind: Kind) -> Option<usize> {
+        Some(match kind {
+            Kind::Corner(grade) => 0x502 + usize::from(grade),
+            Kind::Bridge => 0x4fe,
+            Kind::Crest => 0x500,
+            Kind::Flat => 0x501,
+            Kind::Narrow => 0x502,
+            Kind::Straight => 0x509,
+            Kind::Twisty => 0x50a,
+            Kind::Caution => 0x50b,
+            Kind::Water => 0x50c,
+            Kind::Text(_) => return None,
+        })
+    }
+
     /// Each tag's sprite and mirroring are `M5721c0`'s (0x5721c0, its second jump table: tags 0-5 the corners
     /// 0x508 down to 0x503 mirrored, 6-11 the same unmirrored, 26 the flat mirrored).
     #[test]
@@ -351,7 +348,6 @@ mod tests {
         for (tag, sprite_id, left) in game {
             let symbol = symbol(tag).unwrap();
             assert_eq!((sprite(symbol.kind), symbol.left), (Some(sprite_id), left), "tag {tag}");
-            assert!(SPRITES.contains(&sprite_id));
         }
     }
 

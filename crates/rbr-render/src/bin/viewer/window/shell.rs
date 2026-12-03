@@ -92,7 +92,7 @@ impl ApplicationHandler for Viewer {
         if !matches!(self.phase, Phase::Opening) {
             return;
         }
-        match Shell::open(event_loop, &self.args, &self.data) {
+        match Shell::open(event_loop, &self.args) {
             Ok(shell) => {
                 let (gpu, config) = (shell.gpu.clone(), &shell.config);
                 let (args, data, fmod_bank) = (self.args.clone(), self.data.clone(), self.fmod_bank.clone());
@@ -177,7 +177,7 @@ struct Shell {
 }
 
 impl Shell {
-    fn open(event_loop: &ActiveEventLoop, args: &Args, data: &Data) -> Result<Shell, Box<dyn Error>> {
+    fn open(event_loop: &ActiveEventLoop, args: &Args) -> Result<Shell, Box<dyn Error>> {
         let attributes = Window::default_attributes().with_title("ReRBR").with_window_icon(icon::window_icon());
         let attributes = match args.size {
             Some((width, height)) => attributes.with_inner_size(PhysicalSize::new(width, height)),
@@ -250,7 +250,7 @@ impl Shell {
                 eprintln!("viewer: HDR asked for, but the display has no extended-range sRGB: drawing SDR");
             }
         }
-        let overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data, args.retail_pace_icons)));
+        let overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::default()));
         let sides = match monitors {
             Some(monitors) => [&monitors[0], &monitors[2]]
                 .into_iter()
