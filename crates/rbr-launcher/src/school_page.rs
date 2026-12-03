@@ -48,13 +48,8 @@ struct CachedResults {
 }
 
 impl SchoolPage {
-    pub fn new(data: &Data) -> SchoolPage {
-        SchoolPage {
-            strings: rbr_formats::strings::english(data).ok(),
-            selected: 0,
-            times: HashMap::new(),
-            results: None,
-        }
+    pub fn new() -> SchoolPage {
+        SchoolPage { strings: Some(rbr_formats::strings::english()), selected: 0, times: HashMap::new(), results: None }
     }
 
     fn text(&self, key: &str) -> String {
@@ -433,14 +428,10 @@ mod tests {
         assert_eq!(counts, [6, 11]);
     }
 
-    /// The table's "Lesson 1." loses its period (`RBR_DATA`), so the label reads cleanly before the group name.
+    /// The table's "Lesson 1." loses its period, so the label reads cleanly before the group name.
     #[test]
     fn lesson_labels_drop_the_tables_period() {
-        let Some(data) = Data::from_env() else {
-            eprintln!("skipping: RBR_DATA not set");
-            return;
-        };
-        let strings = rbr_formats::strings::english(&data).unwrap();
+        let strings = rbr_formats::strings::english();
         for lesson in Lesson::all() {
             let label = lesson_label(Some(&strings), lesson);
             assert!(label.starts_with("Lesson ") && !label.ends_with('.'), "{lesson:?}: {label:?}");

@@ -48,11 +48,6 @@ impl Rate {
         self.0
     }
 
-    /// This rate, but no more often than every `n`th frame.
-    pub fn at_most_every(self, n: u32) -> Rate {
-        Rate(self.0.max(n))
-    }
-
     /// Whether item `index` is drawn on frame `frame`: the items take turns.
     pub fn due(self, index: usize, frame: u64) -> bool {
         (frame + index as u64).is_multiple_of(u64::from(self.0.max(1)))

@@ -17,15 +17,10 @@ use std::cell::{Cell, RefCell};
 /// How far the mirrors draw the stage, metres (ours: the brief's "far level of detail, capped at about 300 m").
 pub(super) const REACH: f32 = 300.0;
 
-/// The image layers: the mirrors', then the windscreen's (the cabin reflected in it, which the windscreen's pane
-/// samples: `glass.wgsl`).
-const LAYERS: usize = MOST_MIRRORS + 1;
-const WINDSCREEN: usize = MOST_MIRRORS;
-/// The windscreen's image is drawn at the reflection rate but no more often than every this many frames (user's call:
-/// its pass cost 1.2-1.5 ms a frame); between, the glass holds it still with the car as it does the mirrors'.
-const WINDSCREEN_EVERY: u32 = 2;
+/// The image layers, one a mirror.
+const LAYERS: usize = MOST_MIRRORS;
 /// Each layer's span in `--profile`.
-const LABELS: [&str; LAYERS] = ["mirror 1", "mirror 2", "mirror 3", "mirror 4", "windscreen reflection"];
+const LABELS: [&str; LAYERS] = ["mirror 1", "mirror 2", "mirror 3", "mirror 4"];
 
 /// One mirror's view in `mirrors.wgsl`'s `MirrorViews`.
 #[derive(Debug, Clone, Copy, Default, Pod, Zeroable)]
@@ -38,7 +33,7 @@ struct ViewUniform {
 /// The image a mirror's layer holds: stage space to where its glass samples it, its size, the car body's model space
 /// to stage space then, and the layer's draws before it (its jitter's phase). A mirror's glass samples the image where
 /// it lies on screen itself (the view it was drawn with before the reflection: the glass is not in the plane it is
-/// aimed in, `mirrors::Glass::aim`); the windscreen's pane where its point lies in the view as drawn.
+/// aimed in, `mirrors::Glass::aim`).
 #[derive(Debug, Clone, Copy)]
 struct Held {
     view_projection: Mat4,
@@ -63,11 +58,8 @@ pub(super) struct Mirrors {
     /// Whether the mirrors are drawn ([`Enhance::mirrors`](super::Enhance::mirrors)), each every `rate` frames.
     on: bool,
     rate: Rate,
-    /// Their images' and the windscreen's resolution ([`ReflectionScale::fraction`]).
+    /// Their images' resolution ([`ReflectionScale::fraction`]).
     resolution: f32,
-    /// Whether the windscreen's image is drawn ([`Enhance::windscreen`](super::Enhance::windscreen)), at `rate` but
-    /// at most every [`WINDSCREEN_EVERY`]th frame.
-    windscreen_on: bool,
     /// [`LAYERS`] layers of [`MOST`] (one texel without mirrors), and their view.
     images: wgpu::Texture,
     pub(super) view: wgpu::TextureView,
@@ -75,8 +67,6 @@ pub(super) struct Mirrors {
     pub(super) uniform: wgpu::Buffer,
     /// The glass this frame ([`Renderer::set_mirrors`]); none outside the cockpit.
     placed: Vec<Placed>,
-    /// The windscreen's mean plane this frame ([`Renderer::set_windscreen_mirror`]).
-    windscreen: Option<Placed>,
     targets: RefCell<Vec<Option<Target>>>,
     held: RefCell<[Option<Held>; LAYERS]>,
     frame: Cell<u64>,
@@ -87,12 +77,8 @@ impl Mirrors {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         (on, rate, scale): (bool, Rate, ReflectionScale),
-        windscreen_on: bool,
     ) -> Mirrors {
-        let (size, layers) = match (on, windscreen_on) {
-            (false, false) => ((1, 1), 1),
-            _ => (MOST, LAYERS as u32),
-        };
+        let (size, layers) = if on { (MOST, LAYERS as u32) } else { ((1, 1), 1) };
         let images = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mirror images"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: layers },
@@ -112,12 +98,10 @@ impl Mirrors {
             on,
             rate,
             resolution: scale.fraction(),
-            windscreen_on,
             images,
             view,
             uniform,
             placed: Vec::new(),
-            windscreen: None,
             targets: RefCell::new((0..LAYERS).map(|_| None).collect()),
             held: RefCell::new([None; LAYERS]),
             frame: Cell::new(0),
@@ -126,18 +110,9 @@ impl Mirrors {
 }
 
 impl Mirrors {
-    /// The glass drawn this frame with its image layer: the mirrors', then the windscreen's.
+    /// The glass drawn this frame with its image layer.
     fn layers(&self) -> impl Iterator<Item = (usize, Placed)> + '_ {
-        self.placed.iter().copied().enumerate().chain(self.windscreen.map(|placed| (WINDSCREEN, placed)))
-    }
-
-    /// Whether layer `k`'s image is drawn on frame `frame`: the mirrors' at the rate, the windscreen's at most
-    /// every [`WINDSCREEN_EVERY`]th frame.
-    fn due(&self, k: usize, frame: u64) -> bool {
-        match k {
-            WINDSCREEN => self.rate.at_most_every(WINDSCREEN_EVERY).due(k, frame),
-            _ => self.rate.due(k, frame),
-        }
+        self.placed.iter().copied().enumerate()
     }
 }
 
@@ -155,20 +130,6 @@ impl Renderer {
         }
     }
 
-    /// The windscreen's pane seen from inside this frame, its mean plane facing the eye (none: no pass). Drawn as the
-    /// centre mirror's is, the cabin and the stage behind it, at the reflection rate (at most every 2nd frame); only
-    /// with [`Enhance::windscreen`](super::Enhance::windscreen).
-    pub(crate) fn set_windscreen_mirror(&mut self, placed: Option<Placed>) {
-        let mirrors = &mut self.mirrors;
-        if !mirrors.windscreen_on {
-            return;
-        }
-        mirrors.windscreen = placed;
-        if placed.is_none() {
-            mirrors.held.borrow_mut()[WINDSCREEN] = None;
-        }
-    }
-
     /// Draws the due mirrors' passes from the frame's `views` (each a view-projection and the sky's: the main view's,
     /// or a triple screen's three), each in its own submission (the frame uniforms are rewritten per pass), and writes
     /// the views the views' glass samples them by. The particles' uniform is set back to the drawn view's
@@ -182,7 +143,7 @@ impl Renderer {
         before: &mut Option<impl FnOnce() -> wgpu::CommandBuffer>,
     ) {
         let m = &self.mirrors;
-        if !m.on && !m.windscreen_on {
+        if !m.on {
             return;
         }
         let frame = m.frame.get();
@@ -194,7 +155,7 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let t = m.layers().next().is_some().then(|| mark(profiler, &mut encoder));
         for (k, placed) in m.layers() {
-            if held[k].is_some() && !m.due(k, frame) {
+            if held[k].is_some() && !m.rate.due(k, frame) {
                 continue;
             }
             // Of a triple screen's views, the one that shows most of the glass.
@@ -277,8 +238,7 @@ impl Renderer {
                 commands()
             });
             self.queue.submit(before.into_iter().chain([done]));
-            let sampled = if k == WINDSCREEN { view.view_projection } else { view.view_projection * reflect };
-            held[k] = Some(Held { view_projection: sampled, size: view.size, body, draws });
+            held[k] = Some(Held { view_projection: view.view_projection * reflect, size: view.size, body, draws });
             drawn = true;
         }
         if let Some(t) = t {

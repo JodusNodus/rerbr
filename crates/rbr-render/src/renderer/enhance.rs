@@ -40,16 +40,15 @@ pub struct Enhance {
     /// ours); in damp weather a drying road, a thinner film without puddles. Off, the wet stages keep 1.02's look.
     pub wet: bool,
     /// The windscreen seen from inside as glass (ours): its Fresnel loss, a thin dust film and specks lit by the sun,
-    /// wiper scratches and dried water spots (`pane` in `glass.wgsl`), and the cabin reflected in it, a mirror pass of
-    /// its own every frame ([`Renderer::set_windscreen_mirror`](super::Renderer::set_windscreen_mirror)).
+    /// wiper scratches and dried water spots (`pane` in `glass.wgsl`).
     pub windscreen: bool,
     /// The cockpit's mirrors drawn as mirrors ([`crate::mirrors`]; ours, `viewer --mirrors`, not in
     /// [`Enhance::NAMES`]), at [`Enhance::reflection_rate`] and [`Enhance::reflection_scale`].
     pub mirrors: bool,
-    /// How often the dynamic reflections update: the mirrors', the windscreen's (never more often than every 2nd
-    /// frame) and the surroundings cube's face (`viewer --reflection-rate`, not in [`Enhance::NAMES`]).
+    /// How often the dynamic reflections update: the mirrors' and the surroundings cube's face
+    /// (`viewer --reflection-rate`, not in [`Enhance::NAMES`]).
     pub reflection_rate: crate::mirrors::Rate,
-    /// Their resolution: the mirrors' and the windscreen's images, the surroundings cube's side and the wet roads'
+    /// Their resolution: the mirrors' images, the surroundings cube's side and the wet roads'
     /// trace (`viewer --reflection-res`, not in [`Enhance::NAMES`]).
     pub reflection_scale: ReflectionScale,
     /// The frame's anti-aliasing (`viewer --anti-aliasing`, not in [`Enhance::NAMES`]).

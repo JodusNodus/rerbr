@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn retail_lessons_reasons_resolve() {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let strings = rbr_formats::strings::english(&data).expect("bstrings.eng");
+        let strings = rbr_formats::strings::english();
         for key in
             SUB_LIMIT0.iter().chain(SUB_LIMIT1.iter()).chain(SUB_LIMIT2.iter()).copied().chain(["TIMEFAIL", "TIMEBAD"])
         {

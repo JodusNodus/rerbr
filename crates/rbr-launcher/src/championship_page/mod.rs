@@ -162,7 +162,7 @@ pub struct ChampionshipPage {
 const YARD: u32 = 72;
 
 impl ChampionshipPage {
-    pub fn new(data: &Data) -> ChampionshipPage {
+    pub fn new() -> ChampionshipPage {
         ChampionshipPage {
             ai: rbr_season::ai::load_ai(),
             view: View::Entry,
@@ -176,7 +176,7 @@ impl ChampionshipPage {
             pool: None,
             saved: None,
             park: None,
-            strings: rbr_formats::strings::english(data).ok(),
+            strings: Some(rbr_formats::strings::english()),
             rand: CrtRand(1),
             tyre: None,
             setup: SeasonSetup::Current,

@@ -259,28 +259,10 @@ impl Pass {
                     wgpu::ShaderStages::FRAGMENT,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 ),
+                entry(5, wgpu::ShaderStages::FRAGMENT, storage(true)),
+                entry(6, wgpu::ShaderStages::FRAGMENT, storage(true)),
                 entry(
-                    5,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    6,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(7, wgpu::ShaderStages::FRAGMENT, storage(true)),
-                entry(8, wgpu::ShaderStages::FRAGMENT, storage(true)),
-                entry(
-                    9,
+                    7,
                     wgpu::ShaderStages::FRAGMENT,
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -290,7 +272,7 @@ impl Pass {
                 ),
                 // The simulated beads and their view of the glass (`sim_draw.wgsl`).
                 entry(
-                    10,
+                    8,
                     wgpu::ShaderStages::VERTEX,
                     wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
@@ -299,7 +281,7 @@ impl Pass {
                     },
                 ),
                 entry(
-                    11,
+                    9,
                     wgpu::ShaderStages::VERTEX,
                     wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
@@ -425,7 +407,7 @@ impl Pass {
                         min_binding_size: None,
                     },
                 ),
-                entry(7, wgpu::ShaderStages::COMPUTE, storage(true)),
+                entry(5, wgpu::ShaderStages::COMPUTE, storage(true)),
             ],
         });
         let compute_write = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -671,15 +653,8 @@ impl Pass {
         self.scene.as_ref().map(|(_, view)| view)
     }
 
-    /// The pass's bind group over `uniform`, reading the resolved frame `scene`, the mirrors' images and views
-    /// `mirrors`.
-    fn group(
-        &self,
-        device: &wgpu::Device,
-        uniform: &wgpu::Buffer,
-        scene: &wgpu::TextureView,
-        (images, views): (&wgpu::TextureView, &wgpu::Buffer),
-    ) -> wgpu::BindGroup {
+    /// The pass's bind group over `uniform`, reading the resolved frame `scene`.
+    fn group(&self, device: &wgpu::Device, uniform: &wgpu::Buffer, scene: &wgpu::TextureView) -> wgpu::BindGroup {
         use wgpu::BindingResource::{Sampler, TextureView};
         let (beads, view) = self.sim.borrow().resources();
         let resources = [
@@ -688,8 +663,6 @@ impl Pass {
             Sampler(&self.sampler),
             TextureView(&self.sun_map),
             Sampler(&self.sun_sampler),
-            TextureView(images),
-            views.as_entire_binding(),
             self.tables.as_entire_binding(),
             self.squares.as_entire_binding(),
             TextureView(&self.statics),
@@ -729,7 +702,7 @@ impl Pass {
         let read = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("glass bead squares, read"),
             layout: &self.compute_read,
-            entries: &[at(0, &self.uniform), at(7, &self.tables)],
+            entries: &[at(0, &self.uniform), at(5, &self.tables)],
         });
         let write = gpu_util::bind_group(
             device,
@@ -759,19 +732,12 @@ impl Pass {
         pass.draw(0..4, 0..sim::CAPACITY);
     }
 
-    /// Draws the drops into `pass`, reading the resolved frame `scene` and the mirrors' images and views `mirrors`
-    /// (the windscreen's reflection, `renderer::mirrors`).
-    pub fn draw(
-        &self,
-        device: &wgpu::Device,
-        pass: &mut wgpu::RenderPass<'_>,
-        scene: &wgpu::TextureView,
-        mirrors: (&wgpu::TextureView, &wgpu::Buffer),
-    ) {
+    /// Draws the drops into `pass`, reading the resolved frame `scene`.
+    pub fn draw(&self, device: &wgpu::Device, pass: &mut wgpu::RenderPass<'_>, scene: &wgpu::TextureView) {
         if self.count == 0 {
             return;
         }
-        let group = self.group(device, &self.uniform, scene, mirrors);
+        let group = self.group(device, &self.uniform, scene);
         pass.set_bind_group(0, &group, &[]);
         pass.set_vertex_buffer(0, self.instances.slice(..));
         // The simulated beads go over the film's cells and under the drops.
