@@ -88,7 +88,7 @@ RallySimFans install (`RBR_RSF`), failing on a file whose hash differs (a car pa
 other two as child processes. `cargo build --workspace` builds every tool as well. Each program has `--help`.
 
 `scripts/launcher.sh` builds them and starts the launcher with the overrides below, taken from the main checkout's
-`original/` folder where it has them. Without overrides the launcher reads the game folder chosen on its Settings
+`original/` folder where it has them. Without overrides the launcher reads the sources chosen on its Settings
 page.
 
 | Override | Replaces |
@@ -110,7 +110,7 @@ physics lives: [physics-map.md](physics-map.md).
 
 | Crate | What | Note |
 | --- | --- | --- |
-| [`rbr-launcher`](../crates/rbr-launcher) | the launcher `rerbr` (egui): game folder, stage and car pickers, settings, championship, replays | [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
+| [`rbr-launcher`](../crates/rbr-launcher) | the launcher `rerbr` (egui): sources, stage and car pickers, settings, championship, replays | [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
 | [`rbr-render`](../crates/rbr-render) | the wgpu renderer and the driving window `viewer`: stage, car, sky, weather, HUD, cameras, devices, force feedback | [renderer.md](../notes/renderer.md), [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
 | [`rbr-sound`](../crates/rbr-sound) | gameplay sound | [sound.md](../notes/sound.md) |
 | [`rbr-gameplay`](../crates/rbr-gameplay) | the gameplay loop: input to car control, frame clock, stage states, timing, race flow, records | [gameplay.md](../notes/gameplay.md) |

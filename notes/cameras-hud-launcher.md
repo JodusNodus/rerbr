@@ -166,9 +166,11 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).
 
 - The game's quality settings and music are not offered (user decisions).
-- One game folder (user decision 2026-11-04): everything is read from the game folder in use (`Paths::game_root`:
-  `RBR_RSF` when set, else the game data folder), its plugins and community content with it. A saved `rsf_root`
-  is ignored and dropped on save.
+- Sources (user decisions 2026-12-03, [sources.md](sources.md)): Settings › General lists the sources in the
+  player's order (`sources.ini`, the player's folder first); the first game folder is the game data, the others
+  `Data` layers; the plugins and RSF cars come from `Paths::game_root` (`RBR_RSF` when set, else the first RSF
+  source, else the game data folder). Before, one game folder (user decision 2026-11-04); a saved `rsf_root` is
+  ignored and dropped on save.
 - The co-driver is set up on the Co-drivers page, not per drive (user decision 2026-10-29); the drive pages don't show
   or link it (user, 2026-11-18).
 - The player picks the co-driver as they think of one: Co-driver (off, the original, or a language), Calls (how the
@@ -208,7 +210,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   A solid 7z's entries are slices of one stream: `archive::extract_seven` reads through the ones it leaves out, or
   every later one fails its CRC (sevenz-rust2 0.24 does not skip them itself);
   NGP car pieces (physics, model and banks dropped together) as one `car_packs::Download`; NGP's package to
-  `NGP 7.4.778/`; a disc opens the disc setup filled in; a car skin to its car (`content/kind/skin.rs`, below).
+  `NGP 7.4.778/`; a disc image is offered for import on the Sources list; a car skin to its car (`content/kind/skin.rs`, below).
   Refused with the reason: `.rar`, non-NSIS installers, encrypted stages, a lone model or banks, anything else. The
   Downloads folder is not scanned (user, 2026-11-18): only what is dropped or chosen is added. Links: RSF's stage download, BTBfin, RBR Czech's
   stage list (its installers are read, never run).
@@ -229,7 +231,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `physics.rbz` in `<files>/NGP 7.4.778/` and writes no game folder, RSF's 7.5.779 or a plain 1.02 alike; the
   sidebar's status area offers the download from every page, and with both NGP paths unset a kept copy is used
   (`ngp_install::KEPT`; user decision 2026-11-03); `--download-ngp` too. No player path writes an existing game or
-  RSF folder (audit 2026-11-03; the disc setup makes a new one), and the Game folder row says so; with no `HOME`/
+  RSF folder (audit 2026-11-03; the DVD import writes only into `<files>/sources/`), and the Sources list says so; with no `HOME`/
   `APPDATA` the player's folder falls back to the launcher's own folder (`home::dir`).
 - Shell (user decision 2026-11-18, the redesign; `pages.rs`, `sidebar.rs`, `theme.rs`, `kit.rs`): a 220 px sidebar
   in place of the tab rows and the status bar. Drive (Rally, Circuit, Championship, School), Library
@@ -248,7 +250,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   Open link per outcome, Clear, "What you can add" (`content::SUPPORTED`, `ARCHIVES`, `REFUSED`: a row for each kind in
   `KINDS`, so a new kind adds one), and the DiRT Rally card (`dirt_page.rs`, also the top row of Get more stages:
   `notes/dirt-rally.md` "Launcher import")) takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
-  Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's disc setup.
+  Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's Sources list offering its import.
   Geist and Geist Mono are bundled (`assets/fonts`, OFL), egui's fonts stay as fallbacks for
   ★ ⚠ ▼ ↵. Default window 1280×760.
 - Window sizes (`responsive.rs`, 2026-12-02): the window's smallest size is 1024×640 (`MIN_WINDOW`, default 1280×760);

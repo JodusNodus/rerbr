@@ -221,7 +221,8 @@ only; the sky comes from the words, `Atmosphere::of_words`).
 
 ## No-install launcher (phase 7, first batch, revised)
 
-With no install set (`Settings::no_install()`: `no_install = on`, empty `install_folder`) the game folder is a
+With no install set (an empty Sources list, `sources.ini`; before the list `no_install = on` with an empty
+`install_folder`, which migrates to it: [sources.md](sources.md)) the game folder is a
 dedicated, otherwise-empty folder inside the player folder (`<player folder>/game`,
 `rbr_btb::player::GAME`, created if missing): `Data::new(<player>/game, None)`, `RBR_DATA`/`RBR_RSF` point at
 it, so `Cars\Cars.ini` etc. can never collide with the player's own `cars/`/`tracks/`. The form loads with an

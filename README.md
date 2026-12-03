@@ -94,14 +94,17 @@ Development happens mostly on macOS and Linux, so Windows may have more bugs for
      it: press **Done**, then **Open Anyway** in System Settings → Privacy & Security.
    - **Linux** x86_64: `chmod +x` the `.AppImage` and start it. It needs FUSE 2 or 3; without it, add
      `--appimage-extract-and-run`.
-2. **Start it** and choose your game folder ([below](#your-game-with-ngp)). The launcher takes it from there.
+2. **Start it** and add your sources ([below](#your-game)). The launcher takes it from there.
 
 ### Your game
 
-ReRBR plays your own copy of Richard Burns Rally 1.02 with NGP 7. The game folder can be:
-- **A RallySimFans or other RBR install.** This is the easiest: it has the game, NGP, and the community's cars and stages.
-- **Only the disc, and no Windows at all:** the launcher builds the game folder from the disc image
-  ([docs/install-from-disc.md](docs/install-from-disc.md)).
+ReRBR plays your own copy of Richard Burns Rally with NGP 7. Its stages and cars come from your sources (Settings ›
+General › Sources), first to last; where two have the same stage or car, the first one's is used:
+- **A RallySimFans or other RBR install.** This is the easiest: it has the game, NGP, and the community's cars and
+  stages. It is read in place and never written.
+- **The DVD image, and no Windows at all:** the launcher copies what it uses from the image once
+  ([docs/import-disc.md](docs/import-disc.md)).
+- **Nothing:** the cars and stages you add (and NGP, downloaded for you), without the rally school.
 
 ## Contributing
 

@@ -1,10 +1,11 @@
-# Sources (design, 2026-12-03)
+# Sources (2026-12-03: the list, layers and DVD import done)
 
 Direction (user, 2026-12-03): "everything is just a source of material for us, so they could give us the iso, an rsf
 folder, or just individual stages etc." The engine needs no source: physics data, game text, weather rows, AI
 field and templates are built in ([standalone.md](standalone.md) "Standalone data layer"), NGP 7.4.778 is a separate
-download. A source only adds content: stages, cars, co-driver packs, sound banks, the rally school, pictures. Design
-only; nothing here is implemented beyond "Today". Open questions are marked **Q**.
+download. A source only adds content: stages, cars, co-driver packs, sound banks, the rally school, pictures. What is
+built is under "State"; the rest of the note is the design it follows, with the questions (**Q**) the decisions below
+answered.
 
 Decisions (user, 2026-12-03), answering the **Q**s below: Q1 an ISO is imported once (only what we use is extracted
 into the player folder; the image is not needed after), while an RBR or RSF folder is read in place; Q2 `sources.ini`;
@@ -13,11 +14,57 @@ importer; Q5 several RBR-family sources may be listed together; Q6 the DVD image
 car models, the school's data, the retail co-driver voice as a pack and, until our sound replaces it, `audio.dat`;
 the disc is read unpatched.
 
+## State (branch `launcher/sources`, 2026-12-03)
+
+- The list: `<player>/sources.ini`, one `[source]` section each (`kind` rbr/rsf/disc, `path`, `image` for an
+  import), in the player's order (`rbr-launcher` `sources/`). The player's folder is the fixed first row, not in the
+  file. Every listed source is of the RBR family (RBR install, RSF install, imported DVD). Settings › General shows
+  the list (each row: found or not, what it gives first, how many of its stages an earlier source gives, Rescan,
+  Remove, move up), Add folder… (refused with the reason without `Cars`/`Maps`) and Import disc image…; the first
+  start's page offers the same, the install found in the usual places, and Start without RBR. A change writes the
+  file and loads the form again. Remove of an imported source asks whether its files go too.
+- Migration: a player folder without `sources.ini` takes its list from `install_folder` (one source, kind by
+  `rsfdata/`) or `no_install = on` (empty); neither is the first start. The window writes the file at its first
+  save; `--list`, `--command`, `--screenshot` never write it. `install_folder`/`no_install` are still written (the
+  first source, or `on` for an empty list) for the scripts that read them (`render-shots.py`, `sweep-*.py`).
+- "No install" is an empty list: the game folder is `<player>/game` as in phase 7.
+- Layers: the first game folder (first present source) is `RBR_DATA`/`--data` and the patch overlay as before;
+  the others are `Data::with_layers` in list order, after the install and its `Root\` top, before the car root and
+  the embedded base (`rbr_formats::data`, `RBR_DATA_LAYERS`). The launcher passes `RBR_DATA_LAYERS` to the viewer
+  only when there are layers; `rbr-standalone` takes `Data::new(--data, RBR_PATCH)` as before (unchanged), so the
+  physics boot reads one game folder. A stage or car only a later source has would draw but not boot; every
+  RBR-family source holds every retail map, so this does not arise with the kinds listed. `RBR_RSF`/`game_root` is
+  the first RSF source (else the game folder): its plugins and RSF cars. `--data`/`RBR_DATA` stands for the whole
+  list (no layers).
+- Catalog: `Catalog::scan_sources` scans each game folder; a retail map (by number) or car (by key) is listed once,
+  from the first, `Catalog::found_in`/`Car::found_in` name all that have it; `set_community_stages` scans every
+  game folder's RSF stages (by id) and BTB stages (by folder name) the same way; the player's `tracks/` BTB stage
+  that a game folder has too takes that entry's number. Added cars win over RSF's (the player folder is first), RSF's
+  copy "also in". The stage browsers' facts and the car inspector show "Also in".
+- DVD import (`sources::import`, replacing `disc_install` and `--install-from-disc`, whose NGP step, panel, CLI,
+  docs and tests are gone): reads the image (`iso9660`, `installshield`), checks the retail files, refuses a CD set's
+  disc (a needed `data<N>.cab` not on it) and copies `Root` (but `.exe`/`.dll` and the retail `physics.rbz`) and the
+  groups `Maps`, `Cars`, `Generic`, `SGA`, `SGS`, `Textures`, `PixelShaders`, `VertexShaders`, `sescenes` into
+  `<player>/sources/<image name>/` through a temp folder (cancel or failure: the earlier copy stays), then lists it.
+  The retail co-driver voice comes with `audio.dat` (the "original" voice choice), not as a separate pack.
+  `rerbr --import-disc ISO` does the same from the command line. `--extract-test-data` keeps the same reader.
+  `docs/import-disc.md` is the player's doc.
+- Verified: unit tests (list round trip and migration; RSF + imported source with a duplicate map, layers,
+  `RBR_DATA_LAYERS`; a synthetic DVD image built in the test: import, cancel, re-run, CD refusal); the commands
+  golden; `--command` of a migrated RSF home equal to main's but for the program paths and a `--enhance` change
+  already on main; `scripts/discless-smoke.sh` PASS (sound skipped: no display); screenshots of the list
+  (`/tmp/night/sources/`). No real DVD image was imported (none on this machine; `imports_the_retail_disc` runs
+  with `RBR_DISC` + `RBR_DATA`).
+- Left: item 5 (a source row per Add result: the Add's outputs stay in the player's folder row); mtime rescan on
+  start (the list is scanned on every load anyway); CD sets (plan 2); the 1.02 shaders (plan 4); greyed entries of
+  a missing source (a missing folder is listed "not found" and gives nothing); RSF cars and plugins from a second RSF
+  source.
+
 ## Source kinds
 
 | Kind | Detected by | Yields | Kept as |
 | --- | --- | --- | --- |
-| RBR ISO (retail disc image) | ISO 9660 with `data1.hdr` + `data1.cab` (`disc_install::RETAIL`) | retail stages and the school's maps, retail cars, `audio.dat`, HUD bank and stage pictures, spectators/helicopter, ghosts | extract once |
+| RBR ISO (retail disc image) | ISO 9660 with `data1.hdr` + `data1.cab` (`sources::import::RETAIL`) | retail stages and the school's maps, retail cars, `audio.dat`, HUD bank and stage pictures, spectators/helicopter, ghosts | extract once |
 | RBR install (1.0 or 1.02 folder) | `Maps/Tracks.ini` + `misc.rbz` (`install::Folder::read` today; exact checks to define) | as the ISO | reference |
 | RSF install | an RBR install with `RX_CONTENT/` / `rallysimfans.ini` | RSF stages (unencrypted), BTB stages in `RX_CONTENT/Tracks`, RSF cars (`Cars/` + `AudioFMOD/` banks), co-driver plugin packs, MyPacenotes; and the RBR content under it | reference |
 | BTB stage (folder or zip) | `track.ini` + `objectlist.ini` (`content/kind/btb.rs`) | one stage per folder | extract to `tracks/` (today) |
@@ -74,12 +121,12 @@ text.
 
 ## Today and the change
 
-Exists: one game folder (`install_folder`, `Paths::game_root`, `RBR_DATA`/`RBR_RSF` point at it), `no_install`
+Before: one game folder (`install_folder`, `Paths::game_root`, `RBR_DATA`/`RBR_RSF` point at it), `no_install`
 (`<player>/game`, phase 7), the player folder's `tracks/`, `cars/` and co-driver packs, the Add flow (`content/`,
 one job per drop), AC and DR imports into `tracks/`, the disc setup (`disc_install`, `--install-from-disc`) that
-writes a whole game folder from the ISO plus NGP.
+wrote a whole game folder from the ISO plus NGP.
 
-Changes:
+Changes (1-4 done, 5 left; "State" above):
 1. Settings' "Game folder" becomes a Sources list (add, rescan, remove, order) with the player folder as a fixed
    first row. `install_folder` migrates to one RBR/RSF source; `no_install` becomes "the list has no RBR-family
    source".
@@ -107,7 +154,7 @@ the German Ubisoft jewel case reportedly has none. Sources: [Wikipedia](https://
 [LFS forum (SecuROM version)](https://www.lfs.net/forum/thread/19107-Drm---),
 [Internet Archive redump set](https://archive.org/details/richardburnsrally-pc-redump).
 
-Layout (the English/French/German DVD we have, `docs/install-from-disc.md`): ISO 9660 + Joliet, the installer's
+Layout (the English/French/German DVD we have, `docs/import-disc.md`): ISO 9660 + Joliet, the installer's
 InstallShield cabinets (`data1.hdr`, `data1.cab`, `data2.cab`…; header version 7, raw deflate chunks) holding file
 groups (`Root`, `Maps`, `Cars`, ..., the `_` groups are the installer's own). SecuROM changes neither the file system
 nor the cabinets: a plain read of the image works (our reader skips the primary descriptor's non-zero reserved
@@ -128,7 +175,7 @@ and every other data file are 1.0's. What we read of these: the car shaders (ren
 patch is not needed. Other editions (CD sets, Russian, Chinese) are untested: a CD set splits the cabinets over
 discs (`data2.cab` on CD 2), and language editions may name groups or the manual differently.
 
-Plan: (1) the importer reuses `disc_install`'s ISO and cabinet reading and its `RETAIL` checks, writing only the
+Plan ((1) and (3) done, "State"): (1) the importer reuses `disc_install`'s ISO and cabinet reading and its `RETAIL` checks, writing only the
 content groups into `<player>/sources/<name>/` (≈ 0.5 day, mostly moving code); (2) several images for a CD set
 (volumes by `data<N>.cab` across the inputs; 0.5-1 day, needs a CD image to test); (3) library row and rescan (with
 the Sources list, part of that work); (4) the 1.02 shaders: none needed now; if a renderer path ever needs the
