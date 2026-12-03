@@ -55,7 +55,8 @@ struct Uniform {
     street: [[f32; 4]; 2 * MAX_STREET],
     /// x the share of the billowing dust's alpha a mirror's pass keeps (1 in the main view).
     mirror: [f32; 4],
-    /// x 1 when the soft particles sample the froxel volume at their depth ([`crate::volumetrics`]).
+    /// x 1 when the soft particles sample the froxel volume at their depth ([`crate::volumetrics`]); y 1 when the
+    /// composite keeps their coverage out of its fog ([`Effects::set_covered`]).
     volume: [f32; 4],
 }
 
@@ -100,6 +101,8 @@ pub(crate) struct Effects {
     /// The volume's sampler, and whether the soft particles sample it ([`crate::volumetrics`]).
     linear: wgpu::Sampler,
     volumetric: bool,
+    /// Whether the soft particles draw over the resolved frame at its own size ([`Effects::set_covered`]).
+    covered: bool,
 }
 
 impl Effects {
@@ -283,6 +286,7 @@ impl Effects {
             sun_map: sun_map.clone(),
             volume: view,
             volumetric,
+            covered: false,
             group,
             empty,
             rain,
@@ -352,6 +356,15 @@ impl Effects {
         self.cabin_mask = mask;
     }
 
+    /// Whether the soft particles draw over the temporal anti-aliasing's resolve at the frame's own size: their alpha
+    /// then adds their coverage to the frame's glass mask, which keeps the composite's fog off them
+    /// (`volume_march` in `post.wgsl`), so they fog themselves to their own depth. Else (no resolve, the upscaling's
+    /// frame, the half-size target) the composite fogs them to the background's depth and they take it back out
+    /// (`volume_lit_rgb` in `particles.wgsl`).
+    pub(crate) fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
+    }
+
     /// The eye's velocity for the next frame, where the frames do not move it in time (a screenshot).
     pub(crate) fn set_velocity(&mut self, velocity: Vec3) {
         self.velocity = velocity;
@@ -413,7 +426,7 @@ impl Effects {
             street_light: self.street.0,
             street: self.street.1,
             mirror: [1.0, 0.0, 0.0, 0.0],
-            volume: [f32::from(u8::from(self.volumetric)), 0.0, 0.0, 0.0],
+            volume: [f32::from(u8::from(self.volumetric)), f32::from(u8::from(self.covered)), 0.0, 0.0],
         };
         queue.write_buffer(&self.uniform, 0, bytes_of(&uniform));
         self.written = uniform;
@@ -446,7 +459,9 @@ impl Effects {
     /// Writes the reduced target's uniform: the frame's, for a target of `size`.
     pub(crate) fn write_reduced(&self, queue: &wgpu::Queue, size: (u32, u32)) {
         let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
-        let uniform = Uniform { screen: [width, height, 1.0 / width, 1.0 / height], ..self.written };
+        // The half-size layer writes no alpha (`particle_target.rs`): the composite fogs it as the background.
+        let volume = [self.written.volume[0], 0.0, 0.0, 0.0];
+        let uniform = Uniform { screen: [width, height, 1.0 / width, 1.0 / height], volume, ..self.written };
         queue.write_buffer(&self.reduced_uniform, 0, bytes_of(&uniform));
     }
 

@@ -200,11 +200,13 @@ impl Renderer {
             }
             let day = self.day_light();
             let street = self.street_lamps(crate::camera::eye(effects_view), crate::effects::AIR_STREET);
+            let covered = self.late_effects() && !self.taa.as_ref().is_some_and(crate::taa::Taa::upscaling);
             if let Some(effects) = &mut self.effects {
                 let cascades = self.cascades.as_ref();
                 effects.set_inside(!self.outside_view);
                 effects.set_cabin_mask(self.cabin_mask.zip(self.car_body));
                 effects.set_street(street);
+                effects.set_covered(covered);
                 // Without the shadows the lamps light the dust and the snow unshadowed, as before.
                 let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting);
                 effects.update(&self.queue, effects_view, self.time, size, (&lit, level), cascades, lamp, day);
@@ -275,6 +277,17 @@ impl Renderer {
         if let Some(taa) = &mut self.taa {
             taa.prepare(&self.queue, view_projection, self.outside_view);
         }
+        // The froxel volume takes the unjittered view (the temporal anti-aliasing does not smooth it; its own history
+        // and slice jitter do). Lit before the particles over the resolve, which march it: after them they read the
+        // last frame's froxels.
+        if self.volumetrics.is_some() {
+            let t = mark(&mut profiler, encoder);
+            let params = self.volume_params(view_projection);
+            if let Some(volume) = &mut self.volumetrics {
+                volume.draw(&self.queue, encoder, view_projection, self.time, &params);
+            }
+            span(&mut profiler, encoder, "volumetrics", t);
+        }
         // Upscaling, the rain and the particles go into the frame (the depth's size), which the resolve adds over the
         // gathered frame; else over the resolve.
         let upscaling = self.taa.as_ref().is_some_and(crate::taa::Taa::upscaling);
@@ -316,16 +329,6 @@ impl Renderer {
                 self.draw_late_effects(encoder, &self.post.scene, mist);
                 span(&mut profiler, encoder, "particles, rain", t);
             }
-        }
-        // The froxel volume takes the unjittered view (the temporal anti-aliasing resolved above does not smooth it;
-        // its own history and slice jitter do).
-        if self.volumetrics.is_some() {
-            let t = mark(&mut profiler, encoder);
-            let params = self.volume_params(view_projection);
-            if let Some(volume) = &mut self.volumetrics {
-                volume.draw(&self.queue, encoder, view_projection, self.time, &params);
-            }
-            span(&mut profiler, encoder, "volumetrics", t);
         }
         let cabin_depths = if self.outside_view { [0.0; 2] } else { crate::post::cabin_depths(view_projection) };
         let mut conditions = crate::post::conditions(&self.atmosphere);
