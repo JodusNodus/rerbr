@@ -10,6 +10,10 @@ use crate::leaffall::noise;
 pub const EDGE: u32 = 45;
 pub const DAMP: u32 = 53;
 pub const DIRTY: u32 = 85;
+/// An unpaved stretch of the stage road (a hand-set section's `grip`): `Gravel_Fine_Shallow_Dry` and `Dirt_Hard_Dry`,
+/// the ids `--yards` lays on drives and tracks.
+pub const GRAVEL: u32 = 17;
+pub const DIRT: u32 = 133;
 pub const VERGE_OPEN: u32 = 133;
 pub const VERGE_WOOD: u32 = 141;
 /// The ids this adds, for the tally.

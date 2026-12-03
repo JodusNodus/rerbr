@@ -85,6 +85,9 @@ pub enum GripKind {
     Edge,
     Damp,
     Dirty,
+    /// An unpaved stretch of the stage road: the loose ids of `--yards` ([`crate::grip::GRAVEL`], [`crate::grip::DIRT`]).
+    Gravel,
+    Dirt,
 }
 
 impl Section {
@@ -267,7 +270,9 @@ impl Look {
                     Some("edge") => Some(GripKind::Edge),
                     Some("damp") => Some(GripKind::Damp),
                     Some("dirty") => Some(GripKind::Dirty),
-                    other => return Err(format!("grip clean, edge, damp or dirty, not {other:?}")),
+                    Some("gravel") => Some(GripKind::Gravel),
+                    Some("dirt") => Some(GripKind::Dirt),
+                    other => return Err(format!("grip clean, edge, damp, dirty, gravel or dirt, not {other:?}")),
                 },
                 runs: [(from, to); 3],
             });
@@ -753,6 +758,8 @@ mod tests {
         assert!(dirt.len() >= 20 && dirt.iter().all(|m| m.side == -1. && m.cover.is_some()));
         assert!(dirt[0].cover.unwrap().1 < dirt[5].cover.unwrap().1);
         assert!(Look::parse(r#"{ "sections": [{ "from": 0, "to": 5, "grip": "icy" }] }"#).is_err());
+        let unpaved = Look::parse(r#"{ "sections": [{ "from": 0, "to": 50, "grip": "gravel" }, { "from": 60, "to": 90, "grip": "dirt" }] }"#).unwrap();
+        assert_eq!((unpaved.sections[0].grip, unpaved.sections[1].grip), (Some(GripKind::Gravel), Some(GripKind::Dirt)));
     }
 
     #[test]

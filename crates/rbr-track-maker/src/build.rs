@@ -1794,6 +1794,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             look::GripKind::Edge => crate::grip::EDGE,
                             look::GripKind::Damp => crate::grip::DAMP,
                             look::GripKind::Dirty => crate::grip::DIRTY,
+                            look::GripKind::Gravel => crate::grip::GRAVEL,
+                            look::GripKind::Dirt => crate::grip::DIRT,
                         };
                         Some((to_arc(s.runs[look::GRIP].0), to_arc(s.runs[look::GRIP].1), id))
                     })
