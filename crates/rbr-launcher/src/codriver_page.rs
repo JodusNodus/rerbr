@@ -11,7 +11,6 @@ use rbr_sound::preview::{self as codriver_preview, Preview, LADDER};
 use crate::codriver_packs::catalog::{self, Pack};
 use crate::codriver_packs::choices::{self, Kind, Ladder};
 use crate::codriver_packs::{source_name, Choice};
-use crate::command::ORIGINAL_VOICE;
 use crate::get_page::GetMore;
 use crate::kit;
 use crate::pages::combo;
@@ -114,10 +113,9 @@ fn calls_text(c: &Choice) -> String {
     }
 }
 
-/// What a row picked: off, the original voice, a source's voice folder, or packs to get.
+/// What a row picked: off, a source's voice folder, or packs to get.
 enum Pick {
     Off,
-    Original,
     Voice(Option<String>, String),
     Get(Vec<&'static str>),
 }
@@ -128,23 +126,23 @@ impl Pick {
     }
 }
 
-/// The Co-driver dropdown's choice: off, the original 1.02 voice, or a voice by its source pack (none: the
-/// RallySimFans install's plugin).
+/// The Co-driver dropdown's choice: off, the built-in pack when no source has a voice (the viewer's default), or a
+/// voice by its source pack (none: the RallySimFans install's plugin).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum VoiceChoice {
     Off,
-    Original,
+    Builtin,
     Voice { pack: Option<String>, voice: String },
 }
 
 impl VoiceChoice {
     /// The dropdown's choice for the saved fields: an unset voice plays its source's default (`default_voice`:
     /// its `PaceNote.ini`'s, else its first voice), so an old settings file without `codriver_voice` still names
-    /// the voice heard; with no voice source at all the original voice drives.
+    /// the voice heard; with no voice source at all, the built-in pack.
     fn of(codriver: bool, pack: Option<&str>, voice: Option<&str>, default_voice: Option<&str>) -> Self {
         match voice.or(default_voice) {
             _ if !codriver => VoiceChoice::Off,
-            Some(ORIGINAL_VOICE) | None => VoiceChoice::Original,
+            None => VoiceChoice::Builtin,
             Some(voice) => VoiceChoice::Voice { pack: pack.map(str::to_owned), voice: voice.to_owned() },
         }
     }
@@ -161,7 +159,7 @@ impl VoiceChoice {
     fn label(&self) -> String {
         match self {
             VoiceChoice::Off => "Off".into(),
-            VoiceChoice::Original => "Original (1.02)".into(),
+            VoiceChoice::Builtin => "Built-in".into(),
             VoiceChoice::Voice { pack: None, voice } => format!("{voice} (RallySimFans install)"),
             VoiceChoice::Voice { pack: Some(pack), voice } => format!("{voice} ({pack})"),
         }
@@ -219,18 +217,8 @@ impl Form {
                         *value = (*value + if plus { 0.25 } else { 0.0 } - if minus { 0.25 } else { 0.0 })
                             .clamp(0.05, CALLOUT_MAX);
                     });
-
-                    // The custom co-driver fires on its own lookahead and never reads the threshold: only the
-                    // original voice skips notes below it.
-                    if matches!(self.voice_choice(), VoiceChoice::Original) {
-                        let tip = "The original co-driver skips a note while the speed is below this";
-                        row_tip(rows, "Quiet below", tip, |ui| {
-                            ui.add(DragValue::new(&mut self.marker.marker_threshold).suffix(" km/h"))
-                                .on_hover_text(tip);
-                        });
-                    }
                     if let Some(warn) = warn.take() {
-                        note(rows, WARN, &format!("⚠ {warn}: the original voice"));
+                        note(rows, WARN, &format!("⚠ {warn}"));
                     }
                 });
                 ui.add_space(4.0);
@@ -241,18 +229,16 @@ impl Form {
         });
     }
 
-    /// The Co-driver row: off, the original 1.02 co-driver, or one in a language (the catalogue's other languages
-    /// to get), with a preview of the corner ladder and one distance call. An unset voice plays its source's
-    /// default, so an old settings file still names the voice heard. A chosen source that is gone or broke: why the
-    /// original voice drives instead.
+    /// The Co-driver row: off or one in a language (the catalogue's other languages to get), with a preview of the
+    /// corner ladder and one distance call. An unset voice plays its source's default, so an old settings file still
+    /// names the voice heard. A chosen source that is gone or broke: why.
     fn codriver_voice_row(&mut self, rows: &mut kit::Rows) -> Option<String> {
-        let tip = "Who calls the pace notes: off (no pace notes at all), the original 1.02 co-driver, or a co-driver \
-                   in a language, from the RallySimFans install's Pacenote plugin (only read) or a pack you added. \
+        let tip = "Who calls the pace notes: off (no pace notes at all), or a co-driver in a language, from the RallySimFans install's Pacenote plugin (only read) or a pack you added. \
                    Calls and Voice then pick how the corners are said and who says them. A language not added yet \
                    opens Get more.";
         let current = self.voice_choice();
         let now = self.current_choice().cloned();
-        // Off or the original voice: a language picks as close to the saved voice as it has.
+        // Off: a language picks as close to the saved voice as it has.
         let saved = now.clone().or_else(|| {
             let voice = self.codriver_voice.as_deref()?;
             self.codriver_choices.iter().find(|c| c.is(self.codriver_pack.as_deref(), voice)).cloned()
@@ -263,7 +249,7 @@ impl Form {
             // on a thread, so the UI never stalls.
             let idle = self.child.is_none() && !self.content.busy();
             let preview = ui
-                .add_enabled(idle && !matches!(current, VoiceChoice::Off), egui::Button::new("▶ Preview"))
+                .add_enabled(idle && matches!(current, VoiceChoice::Voice { .. }), egui::Button::new("▶ Preview"))
                 .on_hover_text(
                     "Hear the corners, tightest to fastest, and one distance call with this voice and calls",
                 );
@@ -288,17 +274,13 @@ impl Form {
         }
     }
 
-    /// The Co-driver dropdown: off, the original voice, the languages with a voice, then the catalogue's others.
+    /// The Co-driver dropdown: off, the languages with a voice, then the catalogue's others.
     /// `saved` is the voice a language picks closest to (the current one, else the saved one).
     fn language_menu(&self, ui: &mut egui::Ui, current: &VoiceChoice, saved: Option<&Choice>) -> Option<Pick> {
         let all = &self.codriver_choices;
         let mut picked = None;
         if ui.selectable_label(*current == VoiceChoice::Off, "Off").clicked() && *current != VoiceChoice::Off {
             picked = Some(Pick::Off);
-        }
-        let original = *current == VoiceChoice::Original;
-        if ui.selectable_label(original, "Original (1.02)").clicked() && !original {
-            picked = Some(Pick::Original);
         }
         let custom = matches!(current, VoiceChoice::Voice { .. });
         for language in choices::languages(all) {
@@ -325,7 +307,6 @@ impl Form {
         match picked {
             None => {}
             Some(Pick::Off) => self.codriver = false,
-            Some(Pick::Original) => (self.codriver, self.codriver_voice) = (true, Some(ORIGINAL_VOICE.to_owned())),
             Some(Pick::Voice(pack, folder)) => {
                 (self.codriver, self.codriver_pack, self.codriver_voice) = (true, pack, Some(folder));
             }
@@ -475,7 +456,7 @@ impl Form {
             item(ui, c, self.voice_name(c));
         }
         if voices.iter().any(|c| !c.complete()) {
-            heading(ui, "Incomplete: the original voice says the rest");
+            heading(ui, "Incomplete: the calls they lack are skipped");
             for c in voices.iter().filter(|c| !c.complete()) {
                 item(ui, c, format!("{} · {} of {} corners", self.voice_name(c), c.corners, LADDER.len()));
             }
@@ -626,11 +607,7 @@ impl Form {
     /// thread.
     fn preview_codriver(&mut self) {
         let build: Box<dyn FnOnce() -> Result<Preview, String> + Send> = match self.voice_choice() {
-            VoiceChoice::Off => return,
-            VoiceChoice::Original => {
-                let data = self.data.clone();
-                Box::new(move || codriver_preview::original_preview(&data))
-            }
+            VoiceChoice::Off | VoiceChoice::Builtin => return,
             VoiceChoice::Voice { .. } => {
                 let Some(mods) = &self.codriver_mods else { return };
                 let Some(voice) = mods.voice(self.codriver_voice.as_deref()) else { return };
@@ -872,18 +849,16 @@ mod tests {
     }
 
     /// The Co-driver dropdown reads the saved fields: an unset voice names its source's default, and without a
-    /// source the original voice drives. Needs no game data.
+    /// source the built-in pack plays. Needs no game data.
     #[test]
     fn the_dropdowns_read_the_fields() {
         use super::VoiceChoice;
-        use crate::command::ORIGINAL_VOICE;
         let voice =
             |pack: Option<&str>, voice: &str| VoiceChoice::Voice { pack: pack.map(Into::into), voice: voice.into() };
         assert_eq!(VoiceChoice::of(false, Some("pack"), Some("v"), None), VoiceChoice::Off);
-        assert_eq!(VoiceChoice::of(true, Some("pack"), Some(ORIGINAL_VOICE), None), VoiceChoice::Original);
         assert_eq!(VoiceChoice::of(true, None, Some("Janne"), Some("steve")), voice(None, "Janne"));
         assert_eq!(VoiceChoice::of(true, Some("pack"), None, Some("steve")), voice(Some("pack"), "steve"));
-        assert_eq!(VoiceChoice::of(true, Some("pack"), None, None), VoiceChoice::Original);
+        assert_eq!(VoiceChoice::of(true, Some("pack"), None, None), VoiceChoice::Builtin);
         assert_eq!(voice(None, "Janne").label(), "Janne (RallySimFans install)");
     }
 
@@ -892,7 +867,6 @@ mod tests {
     /// own with none, never a stale file. Needs `RBR_DATA`, `RBR_PATCH` and `RBR_NGP_PHYSICS`.
     #[test]
     fn notes_summary_follows_the_voice() {
-        use crate::command::ORIGINAL_VOICE;
         let env = |key: &str| std::env::var_os(key).map(|v| v.to_string_lossy().into_owned());
         let (Some(data), Some(patch), Some(ngp)) = (env("RBR_DATA"), env("RBR_PATCH"), env("RBR_NGP_PHYSICS")) else {
             eprintln!("skipping: RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS not set");
@@ -931,26 +905,22 @@ mod tests {
         // The pack's notes for Tanner play by themselves.
         assert_eq!(summary(&mut form), "english/steve calls notes (2 notes)");
         assert!(form.notes_summary.file.as_ref().is_some_and(|f| f.ends_with("Tanner/tanner.ini")));
-        // A note set never claims to play with the co-driver off or the 1.02 voice.
+        // A note set never claims to play with the co-driver off.
         let before = form.notes_inputs();
         form.codriver = false;
         form.invalidate_notes_cache(&ctx, before);
         assert_eq!(summary(&mut form), "no co-driver, no notes are called");
-        let before = form.notes_inputs();
-        (form.codriver, form.codriver_voice) = (true, Some(ORIGINAL_VOICE.into()));
-        form.invalidate_notes_cache(&ctx, before);
-        assert_eq!(summary(&mut form), "the 1.02 co-driver calls the stage's own notes");
         // No pack has the stage: its own notes, said plainly.
         let before = form.notes_inputs();
-        form.codriver_voice = None;
+        form.codriver = true;
         form.note_sources.clear();
         form.invalidate_notes_cache(&ctx, before);
         assert_eq!(summary(&mut form), "english/steve calls the stage's own notes");
         assert_eq!(form.notes_summary.file, None);
-        // A missing voice pack (rescans dirty the cache): the original voice drives.
+        // A missing voice pack (rescans dirty the cache): the built-in pack drives.
         form.codriver_mods = None;
         form.cached_notes_dirty = true;
-        assert_eq!(summary(&mut form), "the 1.02 co-driver calls the stage's own notes");
+        assert_eq!(summary(&mut form), "the built-in co-driver calls the stage's own notes");
         // Unchanged inputs dirty nothing.
         form.cached_notes_dirty = false;
         form.invalidate_notes_cache(&ctx, form.notes_inputs());

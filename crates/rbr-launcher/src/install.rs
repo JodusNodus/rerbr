@@ -1,5 +1,5 @@
-//! The RBR install folder the Settings page sets (`install_folder`): RBR with NGP, read in place and never
-//! written, but by "Download NGP…" (`gvrc`). At the first start the launcher offers the first usual install place
+//! An RBR install folder (a source, `sources`): RBR with NGP, read in place and never written, but by "Download NGP…"
+//! (`gvrc`). At the first start the launcher offers the first usual install place
 //! whose `physics.rbz` is NGP's ([`detect`]). It looks only at fixed places in the folder:
 //! - the game data: the folder itself (an installed game holds the extracted layout's
 //!   `Root\` files at its top, `rbr_formats::data`);
@@ -34,20 +34,6 @@ impl Folder {
         let archive = dir.join("physics.rbz");
         Folder { ngp_physics: is_ngp_archive(&archive).then_some(archive), game: Some(dir) }
     }
-}
-
-/// Why the game folder `dir` did not load, in the player's words (the error itself goes to the log).
-pub fn problem(dir: &str) -> String {
-    let dir = Path::new(dir.trim());
-    if !dir.is_dir() {
-        return "There is no such folder.".into();
-    }
-    if !dir.join("Cars").is_dir() || !dir.join("Maps").is_dir() {
-        return "This is not a Richard Burns Rally folder. Choose the one with Cars and Maps in it, or \
-                set up the game from the disc."
-            .into();
-    }
-    "ReRBR can't read the game in this folder. Set up the game from the disc, or choose another folder.".into()
 }
 
 /// The folder name RBR and the RallySimFans installer use.
@@ -134,20 +120,6 @@ mod tests {
         assert_eq!(folder.ngp_physics, None);
         assert_eq!(Folder::read(" "), Folder::default());
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A folder that does not load is told apart: missing, not the game, or the game without what ReRBR needs.
-    #[test]
-    fn a_folder_that_does_not_load_says_why() {
-        let root = crate::test_dir("install-problem");
-        let dir = root.join("game");
-        let text = |dir: &Path| problem(&dir.display().to_string());
-        assert!(text(&dir).starts_with("There is no such folder"));
-        std::fs::create_dir_all(dir.join("Cars")).unwrap();
-        assert!(text(&dir).starts_with("This is not a Richard Burns Rally folder"));
-        std::fs::create_dir_all(dir.join("Maps")).unwrap();
-        assert!(text(&dir).contains("Set up the game from the disc"));
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     fn env<'a>(vars: &'a [(&str, &Path)]) -> impl Fn(&str) -> Option<PathBuf> + 'a {

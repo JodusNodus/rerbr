@@ -4,8 +4,6 @@
 
 use std::path::Path;
 
-use rbr_formats::audio::{self, AudioDat};
-use rbr_formats::data::Data;
 use rbr_formats::pacenote::codriver;
 
 use crate::data::Wave;
@@ -13,9 +11,6 @@ use crate::mixer::voices::interpolate;
 
 /// The left-corner ladder, tightest to fastest: the plugin ids `0, 102, 1-5`, then flat (`26`).
 pub const LADDER: [u32; 8] = [0, 102, 1, 2, 3, 4, 5, 26];
-/// 1.02's left corners, tightest to fastest, as `CoDriver.ini` calls.
-const ORIGINAL_LADDER: [&str; 7] =
-    ["HAIRPINLEFT", "90_LEFT", "KLEFT", "MEDIUMLEFT", "FASTLEFT", "EASYLEFT", "FLATLEFT"];
 /// The distance call at the end, metres.
 pub const DISTANCE: u32 = 100;
 /// Silence between calls, seconds.
@@ -56,21 +51,6 @@ pub fn custom_preview(plugin: &Path, voice: &str, style: &str, ranges: &str) -> 
     };
     let ladder = LADDER.iter().filter_map(|id| calls.notes.get(id));
     Ok(join(ladder.chain(calls.ranges.get(&DISTANCE)).filter_map(take).collect()))
-}
-
-/// 1.02's co-driver saying its ladder and [`DISTANCE`] from the retail bank (`CoDriver.ini`, `Numbers.ini`), first
-/// takes only.
-pub fn original_preview(data: &Data) -> Result<Preview, String> {
-    let dat = AudioDat::open(&data.audio_dat().ok_or("no Root/audio.dat")?)?;
-    let (notes, numbers) = (dat.ini("Audio\\CoDriver.ini")?, dat.ini("Audio\\Numbers.ini")?);
-    let take = |ini: &[rbr_formats::ini::Section], section: String, dir: &str, call: String| {
-        let name = audio::text(ini, &section, "Snd0")?;
-        let file = dat.file(&format!("Audio\\Speech\\{dir}\\{}.ogg", name.trim()))?;
-        Some((call, Wave::decode_ogg(file).ok()?))
-    };
-    let ladder = ORIGINAL_LADDER.iter().map(|call| (&notes, format!("PACENOTE::{call}"), "PaceNote", call.to_string()));
-    let distance = (&numbers, format!("RANGE::{DISTANCE}"), "Number", DISTANCE.to_string());
-    Ok(join(ladder.chain([distance]).filter_map(|(ini, section, dir, call)| take(ini, section, dir, call)).collect()))
 }
 
 #[cfg(test)]

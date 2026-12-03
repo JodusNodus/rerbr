@@ -7,12 +7,13 @@
 //!     [--screenshot DIR [--screenshot-damage FILE]]
 //! ```
 //!
-//! The game is the RBR install folder the Settings page sets (`install_folder` in `launcher-settings.ini`, `install`):
-//! RBR with NGP, read in place: its game data, NGP's physics, and its plugins and community content when it has
-//! them (a RallySimFans install has both). Without a folder the window asks for it, offering the first
-//! usual install place with NGP (`install::detect`). `--data` (or `RBR_DATA`) and
-//! `RBR_PATCH` override its game data and 1.02 patch files, the Settings page's Advanced field its NGP archive;
-//! the viewer and `rbr-standalone` get the game folder as `RBR_DATA`, `RBR_PATCH` and `RBR_RSF`.
+//! The game comes from the sources the Settings page lists (`sources`, `sources.ini` in the player's folder): RBR or
+//! RallySimFans installs read in place, and the retail DVD imported once; the first one's game data, NGP's physics,
+//! and its plugins and community content when it has them (a RallySimFans install has both), the others read after
+//! it. Without a list the window asks for a source, offering the first usual install place with NGP
+//! (`install::detect`). `--data` (or `RBR_DATA`) and `RBR_PATCH` override the game data and 1.02 patch files, the
+//! Settings page's Advanced field its NGP archive; the viewer and `rbr-standalone` get the game folder as `RBR_DATA`,
+//! `RBR_PATCH` and `RBR_RSF`, the viewer the other sources' as `RBR_DATA_LAYERS`.
 //!
 //! `--command` prints the viewer command Start runs with the saved selection (`RBR_DATA=` and `RBR_PATCH=`, the
 //! program, then one argument a line) and exits, for starting it unattended. `--list`, `--command` and `--screenshot`
@@ -39,7 +40,8 @@
 //! (`viewer --no-codriver`); the sound's rain is the viewer's, by the row's section (`--sky`). The co-driver voice,
 //! call style, distance calls and stage notes come from a co-driver pack copied into the player's folder
 //! (`codriver_packs`: `codrivers/` and `notes/`, `launcher --import-codriver SRC`) or from the RallySimFans
-//! install's Pacenote plugin and MyPacenotes, read in place; without either the original 1.02 voice drives. The
+//! install's Pacenote plugin and MyPacenotes, read in place; without either the built-in pack plays (the viewer's
+//! default, `rbr_sound::custom_codriver::Choice::resolve`); 1.02's voice is gone. The
 //! launcher plays the
 //! service park's ambience, at the sound volume, while a championship is at a service stop (its page and the Setup
 //! page; `rbr_sound::menu`), and nothing while the viewer runs. The game's music is not played (user decision).
@@ -92,7 +94,7 @@
 //! The tabs follow what the player wants to do (ours, after Content Manager): Drive (car and stage, conditions, race
 //! options, the previews and Start), Circuit (laps on a circuit: `circuit_page`), Championship, School (the rally school's lessons in the Drive page's car), Car
 //! setup, Replays (saved drives, playback and video export), Controls, Graphics & sound (window, camera, HUD and pace
-//! notes, sound, the renderer's additions) and Settings (install folder, advanced paths, about). The status line under
+//! notes, sound, the renderer's additions) and Settings (sources, advanced paths, about). The status line under
 //! every page says what the install lacks (the programs, NGP's archive, a car NGP drives), with its fix
 //! (`Form::readiness`); the Drive page says what else blocks Start (`Form::blocker`). The pages change only where a
 //! field is shown: the settings file and the viewer command are those of the earlier pages
@@ -147,7 +149,6 @@ mod content_pages;
 mod controls_page;
 mod crash;
 mod dirt_page;
-mod disc_install;
 mod drive_page;
 mod get_page;
 mod ghosts;
@@ -170,6 +171,7 @@ mod settings;
 mod settings_page;
 mod setup_page;
 mod sidebar;
+mod sources;
 mod stage_browser;
 mod stages_page;
 mod theme;
@@ -224,10 +226,10 @@ const SETTINGS_FILE: &str = "launcher-settings.ini";
 const NGP_RECORDS: &str = "NGP";
 /// `--help`'s text.
 const USAGE: &str = "usage: rerbr [OPTIONS]
-Set your RBR install folder (with NGP; RallySimFans has both) on the Settings page, or at the first start; it is
-only read. From it: the game data at its top, NGP's physics.rbz, and its plugins and community content when it has
-them (rsfdata/, Maps/<id>-<name>/, Cars/).
-  --data DIR                the game data instead of the install folder's (default $RBR_DATA; $RBR_PATCH: the 1.02
+Add your sources on the Settings page, or at the first start: RBR or RallySimFans installs (only read, first to last:
+the first one's stage or car is used) or the retail DVD image (imported once). From them: the game data, NGP's
+physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>/, Cars/).
+  --data DIR                the game data instead of the sources' (default $RBR_DATA; $RBR_PATCH: the 1.02
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
@@ -240,9 +242,8 @@ them (rsfdata/, Maps/<id>-<name>/, Cars/).
   --screenshot-size WxH     with --screenshot: the pictures' size in pixels (default 1280x760)
   --screenshot-only TEXT    with --screenshot: only the pictures with TEXT in their file name
   --screenshot-damage FILE  with --screenshot: also the service park on this damage file's car
-  --install-from-disc DISC NGP|- OUT
-                            set up a game folder OUT (new or empty) from the disc (.iso or folder) and the NGP
-                            package (.7z or folder; - downloads it from gvrc.de), and exit
+  --import-disc ISO         import the retail DVD image ISO as a source (only read; what ReRBR uses is copied into
+                            your files' sources folder), and exit
   --extract-test-data DISC PATCH OUT
                             write the test data (docs/development.md) to OUT (new or empty) from the disc and the
                             1.02 patch: OUT/retail-install for RBR_DATA and OUT/Main_group for RBR_PATCH, and exit
@@ -257,14 +258,17 @@ them (rsfdata/, Maps/<id>-<name>/, Cars/).
 Your files (settings, saves, records, ghosts, setups, added cars) are kept in ~/Library/Application Support/ReRBR on
 macOS, $XDG_DATA_HOME/rerbr (default ~/.local/share/rerbr) on Linux, or $RERBR_HOME; the settings in
 launcher-settings.ini there. --list, --command and --screenshot do not write it.
-The Settings page's Advanced field overrides the install folder's NGP physics.rbz; until saved it comes
+The Settings page's Advanced field overrides the sources' NGP physics.rbz; until saved it comes
 from RBR_NGP_PHYSICS. RBR_RSF is an unsaved developer override: the game folder in use when set, for pairing
 extracted retail data with sample community packs.";
 
-/// The game's data and 1.02 patch files (`rbr_formats::data`), the programs and the settings file.
+/// The game's data and 1.02 patch files (`rbr_formats::data`), the other game folders read after them and the first
+/// RallySimFans source (`sources`), the programs and the settings file.
 struct Paths {
     data: PathBuf,
     patch: Option<PathBuf>,
+    layers: Vec<PathBuf>,
+    rsf: Option<PathBuf>,
     viewer: PathBuf,
     standalone: PathBuf,
     settings: PathBuf,
@@ -272,13 +276,13 @@ struct Paths {
 
 impl Paths {
     /// The game folder in use: `RBR_RSF` when set (an unsaved developer override pairing the game data with
-    /// sample community packs), else the game data folder (`--data` or `RBR_DATA` when overridden, the install
-    /// folder otherwise). The plugins and the community content are read from it.
+    /// sample community packs), else the first RallySimFans source, else the game data folder (`--data` or `RBR_DATA`
+    /// when overridden, the first source otherwise). The plugins and the RSF cars are read from it.
     pub(crate) fn game_root(&self) -> String {
         std::env::var("RBR_RSF")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| self.data.display().to_string())
+            .unwrap_or_else(|| self.rsf.as_ref().unwrap_or(&self.data).display().to_string())
     }
 }
 
@@ -299,8 +303,7 @@ fn run() -> Result<(), String> {
             println!("rerbr {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
-        Some("--install-from-disc") => return disc_install::cli(&args[1..]),
-        Some("--extract-test-data") => return disc_install::test_data_cli(&args[1..]),
+        Some("--extract-test-data") => return sources::import::test_data_cli(&args[1..]),
         _ => {}
     }
     let here = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
@@ -314,6 +317,7 @@ fn run() -> Result<(), String> {
         Some("--download-ngp") => return gvrc::ngp_cli(&home, &args[1..]),
         Some("--download-cars") => return gvrc::cars_cli(&home.join(car_packs::DIR), &args[1..]),
         Some("--import-codriver") => return codriver_packs::cli(&home, &args[1..]),
+        Some("--import-disc") => return sources::import::cli(&home, &args[1..]),
         _ => {}
     }
     let (start, list, command, screenshot, rally_damage) = parse_args(std::env::args().skip(1), &here, &home)?;
@@ -327,16 +331,15 @@ fn run() -> Result<(), String> {
         if let Some(form) = &mut form {
             form.crash.report = crash::last_crash(&home.join(home::LOGS));
         }
-        let folder = settings.install_folder;
         let _joysticks = rbr_input::devices::Started::start();
         let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-        let mut app = App::new(start, form, folder);
+        let mut app = App::new(start, form);
         return event_loop.run_app(&mut app).map_err(|e| e.to_string());
     }
     let mut form = match (load(&start, settings.clone()), &screenshot) {
         (Ok(form), _) => form,
         // Without a game, the page that asks for it.
-        (Err(e), Some(dir)) => return App::new(start, None, settings.install_folder).screenshots(&e, dir),
+        (Err(e), Some(dir)) => return App::new(start, None).screenshots(&e, dir),
         (Err(e), None) => return Err(e),
     };
     // Only the window writes the settings file.
@@ -405,7 +408,7 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// The programs, the settings file and the game's overrides of the install folder: `--data` (or `RBR_DATA`) and
+/// The programs, the settings file and the game's overrides of the sources: `--data` (or `RBR_DATA`) and
 /// `RBR_PATCH`.
 #[derive(Clone)]
 struct Start {
@@ -550,7 +553,7 @@ struct Form {
     /// The co-driver calls the pace notes.
     codriver: bool,
     /// The co-driver mod: the active Pacenote plugin (the chosen local pack, else the game folder's; none
-    /// without either), the voice chosen (none: the plugin's, `command::ORIGINAL_VOICE`: 1.02's), the style and
+    /// without either), the voice chosen (none: the plugin's), the style and
     /// range set, and the stage's MyPacenotes notes.
     codriver_mods: Option<command::CodriverMods>,
     /// The locally owned voice pack (`codriver_packs::VOICES_DIR`), or the game folder's plugin when unset.
@@ -652,22 +655,23 @@ struct Form {
     wipers: Switch,
     /// The Circuit page's choices and the best laps it shows.
     circuit: circuit_page::CircuitPage,
-    /// The RBR install folder's field, and what the form was loaded from (`install`).
-    install_folder: String,
-    /// Disc-less mode (phase 7): the player folder is the game folder.
+    /// The content sources (`sources.ini`; none before any is set, as with `--data` alone).
+    sources: Option<sources::List>,
+    /// Disc-less mode (phase 7): the list has no source, the player folder is the game folder.
     no_install: bool,
+    /// The first game folder, and the first NGP `physics.rbz` of the sources.
     folder: install::Folder,
-    /// The install folder's "Set up from the disc…" panel.
-    disc_setup: disc_install::DiscSetup,
+    /// The Sources list's import and messages (`sources::ui`).
+    sources_ui: sources::ui::Panel,
     /// The DiRT Rally picker (`dirt_page`).
     dirt: dirt_page::Picker,
     /// "Download cars…" and the added cars (`car_packs`).
     adding: car_packs::Adding,
     /// The Settings page's downloads from gvrc.de: NGP and cars (`gvrc`).
     downloads: gvrc::Downloads,
-    /// Set when the install folder changed: the window loads the form again.
+    /// Set when the sources changed: the window loads the form again.
     reload: bool,
-    /// NGP's `physics.rbz` field (empty: the install folder's).
+    /// NGP's `physics.rbz` field (empty: the first source's with NGP).
     ngp_physics: String,
     /// Selected DLL override, or a link to the installed plugin.
     ngp_dll: ngp_dll::Choice,
@@ -737,7 +741,7 @@ impl Form {
         self.session_physics.unwrap_or(self.physics)
     }
 
-    /// NGP's `physics.rbz`: the field's, else the install folder's.
+    /// NGP's `physics.rbz`: the field's, else the first source's with NGP.
     fn ngp_archive(&self) -> String {
         or_folder(Some(&self.ngp_physics), &self.folder.ngp_physics)
     }
@@ -749,15 +753,19 @@ impl Form {
     }
 
     /// The viewer's and `rbr-standalone`'s game (`rbr_formats::data::Data::from_env`): the game folder in use
-    /// (`RBR_DATA`), the 1.02 patch (`RBR_PATCH`), its plugins and community content (`RBR_RSF`), and the
-    /// NGP DLL (`RBR_NGP_DLL`).
+    /// (`RBR_DATA`), the 1.02 patch (`RBR_PATCH`), the other sources' game folders (`RBR_DATA_LAYERS`, when there are
+    /// any; the viewer reads them, the physics boot only the game folder), its plugins and community content
+    /// (`RBR_RSF`), and the NGP DLL (`RBR_NGP_DLL`).
     fn child_env(&self) -> Vec<(&'static str, PathBuf)> {
         let patch = self.paths.patch.clone().map(|p| ("RBR_PATCH", p));
+        let layers = std::env::join_paths(&self.paths.layers).ok().filter(|l| !l.is_empty());
+        let layers = layers.map(|l| (rbr_formats::data::LAYERS_ENV, PathBuf::from(l)));
         let root = self.game_root();
         let dll = self.ngp_dll.resolved(&self.data, &root).map(|p| ("RBR_NGP_DLL", p));
         [("RBR_DATA", self.paths.data.clone())]
             .into_iter()
             .chain(patch)
+            .chain(layers)
             .chain([("RBR_RSF", PathBuf::from(root))])
             .chain(dll)
             .collect()

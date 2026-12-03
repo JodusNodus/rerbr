@@ -71,9 +71,8 @@ pub fn use_fmod(player: &mut Player, path: &std::path::Path) {
     }
 }
 
-/// Calls the pace notes with the co-driver mod `choice` instead of 1.02's, for the stage `stage` (a name or path, its
-/// `.dls` the notes without a `choice.notes` file) and the call-out distance `callout_time`; on an error (on stderr) the
-/// 1.02 co-driver stays.
+/// Calls the pace notes with the co-driver pack `choice`, for the stage `stage` (a name or path, its `.dls` the notes
+/// without a `choice.notes` file) and the call-out distance `callout_time`; on an error (on stderr) no notes are said.
 pub fn use_codriver(player: &mut Player, data: &Data, stage: &str, choice: &Choice, callout_time: f32) {
     match CustomCoDriver::load(data, stage, choice, callout_time) {
         Ok(custom) => {

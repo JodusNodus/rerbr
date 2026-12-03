@@ -44,7 +44,7 @@ tests.
 | `RBR_NGP_PHYSICS` | an NGP 7.4.778 `physics.rbz` with NGP cars in slots 2, 4, 5 and 6 | below |
 | `RBR_NGP_DLL` | NGP 7.4.778's `Plugins/NGP.dll`, in place of the install's | the NGP package; the reader checks its SHA-256 |
 | `RBR_NGP` | a folder with `7.4.778/physics.rbz` and NGP car `.lsp` files under `cars-rsf/` | the NGP package and the car packs |
-| `RBR_RSF` | the game folder in use when set (an unsaved developer override pairing the game data with sample community packs) | your own install |
+| `RBR_RSF` | the game folder (the first source) in use when set (an unsaved developer override pairing the game data with sample community packs) | your own install |
 | `RBR_SAVES` | the `SavedGames` files 1.02 wrote: `pf<name>.rbr`, `.acm`, `pfresult.rst` | play 1.02 once (a new profile, no records) and copy the folder |
 
 **From your disc.** `DISC` is the retail disc's `.iso` or folder, `PATCH` the official 1.02 patch (`RBR_v102.zip` or
@@ -88,7 +88,7 @@ RallySimFans install (`RBR_RSF`), failing on a file whose hash differs (a car pa
 other two as child processes. `cargo build --workspace` builds every tool as well. Each program has `--help`.
 
 `scripts/launcher.sh` builds them and starts the launcher with the overrides below, taken from the main checkout's
-`original/` folder where it has them. Without overrides the launcher reads the game folder chosen on its Settings
+`original/` folder where it has them. Without overrides the launcher reads the sources chosen on its Settings
 page.
 
 | Override | Replaces |
@@ -97,7 +97,7 @@ page.
 | `RBR_PATCH` | the 1.02 files |
 | Settings field `ngp_dll` (unsaved: `RBR_NGP_DLL`) | NGP's DLL. Empty, it follows the game folder's `Plugins/NGP.dll`; a missing or unsupported DLL blocks Start. With this and `ngp_physics` empty, a downloaded copy in the player's folder (`NGP 7.4.778/`) is used |
 | Settings field `ngp_physics` (unsaved: `RBR_NGP_PHYSICS`) | NGP's archive |
-| `RBR_RSF` (unsaved, never saved) | the game folder in use when set, for pairing the game data with sample community packs |
+| `RBR_RSF` (unsaved, never saved) | the game folder (the first source) in use when set, for pairing the game data with sample community packs |
 | `RBR_CIRCUIT=1` | shows the Circuit page (laps on a circuit), not released yet |
 
 On Windows the launcher and the viewer open no console window. Started from Explorer or `cmd`, they write stderr to
@@ -110,7 +110,7 @@ physics lives: [physics-map.md](physics-map.md).
 
 | Crate | What | Note |
 | --- | --- | --- |
-| [`rbr-launcher`](../crates/rbr-launcher) | the launcher `rerbr` (egui): game folder, stage and car pickers, settings, championship, replays | [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
+| [`rbr-launcher`](../crates/rbr-launcher) | the launcher `rerbr` (egui): sources, stage and car pickers, settings, championship, replays | [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
 | [`rbr-render`](../crates/rbr-render) | the wgpu renderer and the driving window `viewer`: stage, car, sky, weather, HUD, cameras | [renderer.md](../notes/renderer.md), [cameras-hud-launcher.md](../notes/cameras-hud-launcher.md) |
 | [`rbr-input`](../crates/rbr-input) | the live drive's input: key and device bindings, joysticks, the control payload, force feedback, wheel rotation and rev lights, H-shifter, menu gamepads; `input_check` | [steering-input.md](../notes/steering-input.md), [ngp.md](../notes/ngp.md) |
 | [`rbr-sound`](../crates/rbr-sound) | gameplay sound | [sound.md](../notes/sound.md) |

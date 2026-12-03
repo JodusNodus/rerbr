@@ -107,7 +107,7 @@ pub struct Settings {
     pub tyres_volume: Option<f32>,
     /// The co-driver calls the pace notes (`viewer --no-codriver` when off).
     pub codriver: Option<bool>,
-    /// The co-driver mod's voice (`1.02` the original co-driver; none: the plugin's) and its call style
+    /// The co-driver pack's voice (none: the pack's) and its call style
     /// (`viewer --codriver-voice`, `--codriver-style`). The range set is the plugin's default and the stage notes
     /// are picked by themselves, so neither is saved.
     pub codriver_voice: Option<String>,
@@ -442,6 +442,9 @@ impl Settings {
     pub fn parse(text: &str) -> Settings {
         let sections = ini::parse(text).unwrap_or_default();
         let launcher = Launcher { section: sections.iter().find(|s| s.name == "launcher") };
+        // 1.02's co-driver is gone: a file that chose it gets the built-in pack.
+        let voice = launcher.word("codriver_voice");
+        let retail = voice.as_deref() == Some(rbr_sound::custom_codriver::RETAIL_VOICE);
         Settings {
             car: launcher.get("car"),
             map: launcher.number("map"),
@@ -480,9 +483,13 @@ impl Settings {
             effects_volume: launcher.ranged("effects_volume", 0.0..=MAX_GROUP_VOLUME),
             tyres_volume: launcher.ranged("tyres_volume", 0.0..=MAX_GROUP_VOLUME),
             codriver: launcher.on_off("codriver"),
-            codriver_voice: launcher.word("codriver_voice"),
+            codriver_voice: voice.filter(|_| !retail),
             codriver_style: launcher.word("codriver_style"),
-            codriver_pack: launcher.word("codriver_pack"),
+            codriver_pack: if retail {
+                Some(crate::codriver_packs::BUILTIN_PACK.to_owned())
+            } else {
+                launcher.word("codriver_pack")
+            },
             builtin_pack: launcher.word("builtin_pack"),
             hud: launcher.on_off("hud"),
             mph: launcher.get("units").and_then(|v| match v.as_str() {
@@ -1372,6 +1379,10 @@ mod tests {
         );
         // Empty strings are dropped.
         assert_eq!(Settings::parse("[launcher]\ncodriver_voice = \n").codriver_voice, None);
+        // A file that chose 1.02's co-driver, gone, gets the built-in pack.
+        let retail = Settings::parse("[launcher]\ncodriver_voice = 1.02\ncodriver_pack = luppis\n");
+        assert_eq!(retail.codriver_voice, None);
+        assert_eq!(retail.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
         assert_eq!(Settings::parse("[launcher]\ninstall_folder = \n").install_folder, None);
         // Empty lists are empty; blanks and words that do not parse are skipped.
         assert_eq!(Settings::parse("[launcher]\nrecent_cars = \n").recent_cars, Vec::<String>::new());

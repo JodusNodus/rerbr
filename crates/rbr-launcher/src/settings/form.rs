@@ -34,32 +34,42 @@ pub fn read_settings(path: &Path) -> Settings {
     std::fs::read_to_string(path).map(|t| Settings::parse(&t)).unwrap_or_default()
 }
 
-/// The form for the game of `settings` (their install folder, or `start`'s overrides), or why there is none.
-/// With no install set (phase 7) the game folder is a dedicated, otherwise-empty folder inside the player
-/// folder (`<player folder>/game`, [`rbr_btb::player::GAME`]): `Data::new(<player folder>/game, None)` and
-/// `--data`/`RBR_DATA` point at it, so the game's paths can never collide with the player's own `cars/` etc.
+/// The form for the game of `settings`: its sources (`sources.ini`, or the list `install_folder` gives), or
+/// `start`'s overrides; or why there is none. The game folder is the first source's, the others are `Data`'s layers
+/// in list order (`crate::sources`). With an empty list (phase 7) the game folder is a dedicated, otherwise-empty folder
+/// inside the player folder (`<player folder>/game`, [`rbr_btb::player::GAME`]): `Data::new(<player folder>/game, None)`
+/// and `--data`/`RBR_DATA` point at it, so the game's paths can never collide with the player's own `cars/` etc.
 pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     let player = start.settings.parent().unwrap_or(Path::new("")).to_path_buf();
-    let no_install = settings.no_install();
+    let sources = crate::sources::List::load(&player, &settings);
+    let no_install = sources.as_ref().is_some_and(|l| l.sources.is_empty());
     // The dedicated no-install game folder, created if missing; never anything else in there.
     let game = player.join(rbr_btb::player::GAME);
     if no_install {
         std::fs::create_dir_all(&game).map_err(|e| format!("{}: {e}", game.display()))?;
     }
-    let folder = install::Folder::read(settings.install_folder.as_deref().unwrap_or_default());
-    let data = match no_install {
-        true => start.data.clone().or(Some(game)),
-        false => start.data.clone().or_else(|| folder.game.clone()),
-    };
+    let folders = sources.as_ref().map(crate::sources::List::game_folders).unwrap_or_default();
+    let first = folders.first().map(|s| s.path.clone());
+    // `--data` (or `RBR_DATA`) stands for the whole list.
+    let listed = |s: &&crate::sources::Source| start.data.is_none().then(|| s.path.clone());
     let paths = Paths {
-        data: data.ok_or("no game: set the RBR install folder on the Settings page (or --data)")?,
-        patch: match no_install {
-            true => start.patch.clone(),
-            false => start.patch.clone().or_else(|| folder.game.clone()),
-        },
+        data: start
+            .data
+            .clone()
+            .or_else(|| first.clone())
+            .or(no_install.then_some(game))
+            .ok_or("no game: add a source on the Settings page (or --data)")?,
+        patch: start.patch.clone().or_else(|| first.clone()),
+        layers: folders.iter().skip(1).filter_map(listed).collect(),
+        rsf: folders.iter().find(|s| s.kind == crate::sources::Kind::Rsf).and_then(listed),
         viewer: start.viewer.clone(),
         standalone: start.standalone.clone(),
         settings: start.settings.clone(),
+    };
+    // NGP's physics from the first game folder that has NGP's.
+    let folder = install::Folder {
+        game: first,
+        ngp_physics: folders.iter().find_map(|s| install::Folder::read(&s.path.display().to_string()).ngp_physics),
     };
     // Unsaved, the NGP paths come from the environment; and NGP physics is on by default when its archive
     // is there.
@@ -68,16 +78,21 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     settings.ngp_dll = settings.ngp_dll.or_else(|| env("RBR_NGP_DLL"));
     let here = paths.settings.parent().unwrap_or(Path::new(""));
     use_kept_ngp(&mut settings, here);
-    let mut catalog = Catalog::scan(&paths.data)?;
+    // Each game folder in list order, then the player's own: the first that has a stage or car gives it.
+    let labelled: Vec<(String, PathBuf)> = match start.data.is_some() || folders.is_empty() {
+        true => vec![("Game data".to_owned(), paths.data.clone())],
+        false => folders.iter().map(|s| (s.label(), s.path.clone())).collect(),
+    };
+    let mut catalog = Catalog::scan_sources(&labelled)?;
     catalog.hide_unlisted();
     let root = paths.game_root();
-    catalog.set_community_stages(&root);
+    catalog.set_community_stages(&labelled_roots(&labelled, &root));
     catalog.add_tracks_folder(&here.join(rbr_btb::player::TRACKS));
     catalog.add_classic_stages(&here.join(rbr_btb::player::TRACKS));
     catalog.set_community_cars(&paths.data, &root, &here.join(crate::car_packs::DIR));
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
-    let data = Data::new(&paths.data, paths.patch.clone());
+    let data = Data::new(&paths.data, paths.patch.clone()).with_layers(paths.layers.clone());
     let season = Season::load();
     // Without an install the form loads with an empty catalog (no maps, no cars): Start stays blocked by the
     // readiness reasons on the pages, as with any missing content. With an install, no maps is still an error.
@@ -86,8 +101,24 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     }
     let startable = catalog.startable_maps(&season);
     eprintln!("launcher: {} cars, {}/{} maps startable", catalog.cars.len(), startable.len(), catalog.maps.len());
-    let form = Form::new(catalog, &settings, paths, data, season, folder);
+    let mut form = Form::new(catalog, &settings, paths, data, season, folder);
+    form.sources = sources;
+    form.no_install = no_install;
     Ok(Form { session_physics: start.physics, ..form })
+}
+
+/// The folders whose community stages are listed, with their names: the game folders in list order, the game folder
+/// in use (`root`, `RBR_RSF` when set) in place of the first when it is not among them.
+fn labelled_roots(labelled: &[(String, PathBuf)], root: &str) -> Vec<(String, PathBuf)> {
+    let root = PathBuf::from(root.trim());
+    let mut roots = labelled.to_vec();
+    if !root.as_os_str().is_empty() && !roots.iter().any(|(_, p)| *p == root) {
+        match roots.first_mut() {
+            Some(first) => first.1 = root,
+            None => roots.push(("Game data".to_owned(), root)),
+        }
+    }
+    roots
 }
 
 /// The FFB sensitivities and camera nudges saved under a pack car's earlier key (`Catalog::renamed`) go to its key
@@ -359,10 +390,10 @@ impl Form {
                 settings.circuit_laps,
                 settings.circuit_notes,
             ),
-            install_folder: settings.install_folder.clone().unwrap_or_default(),
-            no_install: settings.no_install(),
+            sources: None,
+            no_install: false,
             folder,
-            disc_setup: Default::default(),
+            sources_ui: Default::default(),
             dirt: Default::default(),
             adding,
             downloads: Default::default(),
@@ -406,6 +437,16 @@ impl Form {
         }
         let mut viewer = read_settings(&self.paths.settings);
         move_renamed_keys(&mut viewer, &self.catalog.renamed);
+        // The list decides; the settings keep its first folder for the scripts that read them (`crate::sources`).
+        let (install_folder, no_install) = match &self.sources {
+            Some(list) => {
+                if let Err(e) = list.write(&self.here()) {
+                    eprintln!("launcher: {e}");
+                }
+                list.settings_keys()
+            }
+            None => (viewer.install_folder.clone(), viewer.no_install),
+        };
         let settings = Settings {
             car: self.car().map(|c| c.name.clone()),
             map: Some(self.catalog.maps[self.map].number),
@@ -490,8 +531,8 @@ impl Form {
             neutral_lock: Some(self.options.aids.neutral_lock),
             clutch_help: Some(self.options.aids.clutch_help),
             ghost: Some(self.ghost.clone()),
-            install_folder: Some(self.install_folder.trim().to_owned()).filter(|p| !p.is_empty()),
-            no_install: self.no_install.then_some(true),
+            install_folder,
+            no_install,
             ngp_physics: Some(self.ngp_physics.trim().to_owned()).filter(|p| !p.is_empty()),
             ngp_dll: Some(self.ngp_dll.path.trim().to_owned()),
             head_gasket: Some(self.head_gasket),
@@ -644,6 +685,55 @@ mod tests {
         std::fs::remove_dir_all(&player).unwrap();
     }
 
+    /// Two sources (a RallySimFans install, then an imported disc) both with map 10: it is listed once, from the first,
+    /// and is also in the second; the second's own map is listed from it; `Data` reads the second after the first,
+    /// and the viewer gets it as `RBR_DATA_LAYERS`. The physics' game folder stays the first.
+    #[test]
+    fn two_sources_layer_and_collapse_their_duplicates() {
+        use crate::sources::{Kind, List, Source};
+        let player = crate::test_dir("settings-two-sources");
+        let write = |path: PathBuf, text: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let rsf = player.join("Richard Burns Rally");
+        let disc = player.join(crate::sources::DIR).join("RBR");
+        std::fs::create_dir_all(rsf.join("rsfdata")).unwrap();
+        for (root, maps) in [(&rsf, &[10][..]), (&disc, &[10, 11][..])] {
+            write(root.join("Cars/Cars.ini"), "");
+            for map in maps {
+                write(root.join(format!("Maps/track-{map}_O.lbs")), "stage");
+            }
+        }
+        write(disc.join("audio.dat"), "SND1");
+        let list = List {
+            sources: vec![
+                Source::folder(rsf.clone()),
+                Source { kind: Kind::Disc, path: disc.clone(), image: Some("RBR.iso".into()) },
+            ],
+        };
+        list.write(&player).unwrap();
+        let settings_file = player.join(crate::SETTINGS_FILE);
+        let start = crate::test_start(settings_file.clone(), None, None);
+        let form = load(&start, read_settings(&settings_file)).expect("two sources load");
+        assert!(!form.no_install);
+        assert_eq!((form.paths.data.clone(), form.paths.layers.clone()), (rsf.clone(), vec![disc.clone()]));
+        let names: Vec<String> = list.sources.iter().map(Source::label).collect();
+        assert_eq!(names, ["RallySimFans: Richard Burns Rally", "Imported disc: RBR.iso"]);
+        assert_eq!(form.catalog.found_in.get(&10), Some(&names));
+        assert_eq!(form.catalog.found_in.get(&11), Some(&names[1..].to_vec()));
+        assert_eq!(form.catalog.also_in_fact(10), Some(("Also in", names[1].clone())));
+        assert_eq!(form.catalog.maps.iter().chain(&form.catalog.unlisted).filter(|m| m.number == 10).count(), 1);
+        assert_eq!(form.data.resolve("Root\\audio.dat"), Some(disc.join("audio.dat")));
+        let layers = form.child_env().into_iter().find(|(k, _)| *k == rbr_formats::data::LAYERS_ENV);
+        assert_eq!(layers, Some((rbr_formats::data::LAYERS_ENV, disc.clone())));
+        // The settings keep the first folder for the scripts.
+        assert!(form.save());
+        assert_eq!(read_settings(&settings_file).install_folder, Some(rsf.display().to_string()));
+        assert_eq!(List::load(&player, &Settings::default()), Some(list));
+        std::fs::remove_dir_all(&player).unwrap();
+    }
+
     /// With no install and no content `load` succeeds: the game folder is `<player>/game`, and an emptied
     /// catalog (no maps, no cars) stays blocked by the readiness reasons instead of panicking.
     #[test]
@@ -678,6 +768,7 @@ mod tests {
             all_cars: Vec::new(),
             unlisted: Vec::new(),
             renamed: Vec::new(),
+            found_in: Default::default(),
             maps: vec![catalog::Map {
                 number: 54,
                 stages: vec![catalog::Stage { name: "track-54_O".into(), map: 54, letter: 'O' }],
@@ -687,6 +778,8 @@ mod tests {
         let paths = Paths {
             data: here.join("data"),
             patch: None,
+            layers: Vec::new(),
+            rsf: None,
             viewer: PathBuf::from("/bin/viewer"),
             standalone: PathBuf::from("/bin/rbr-standalone"),
             settings: settings.clone(),

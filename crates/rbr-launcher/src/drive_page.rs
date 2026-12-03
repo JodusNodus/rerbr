@@ -746,7 +746,9 @@ impl Form {
             let weathers = if good == bad { good } else { format!("good {good} · bad {bad}") };
             let ghost =
                 if ghosts::ghost_files(&records, row.number).is_empty() { "none yet" } else { "kept from your drives" };
-            vec![("Weather", weathers), ("Ghost", ghost.to_owned())]
+            let mut facts = vec![("Weather", weathers), ("Ghost", ghost.to_owned())];
+            facts.extend(catalog.also_in_fact(row.number));
+            facts
         };
         let env = stage_browser::Env {
             maps: &self.catalog.maps,

@@ -41,11 +41,11 @@ use crate::command::CodriverMods;
 use crate::Form;
 
 /// The folders in the player's folder with the owned packs.
-pub const VOICES_DIR: &str = "codrivers";
+pub const VOICES_DIR: &str = rbr_sound::custom_codriver::VOICES_DIR;
 pub const NOTES_DIR: &str = "notes";
 /// The built-in co-driver pack's reserved name in `codriver_pack` and the pack lists: Kokoro's bm_daniel voice,
 /// installed like a downloaded pack on first run ([`builtin`]).
-pub const BUILTIN_PACK: &str = "Built-in";
+pub const BUILTIN_PACK: &str = rbr_sound::custom_codriver::BUILTIN_PACK;
 /// The archive suffixes taken as downloads.
 pub(crate) const ZIP: &str = ".zip";
 pub(crate) const SEVEN_Z: &str = ".7z";
@@ -140,7 +140,7 @@ impl Form {
         let mut summary = NotesSummary { stage, ..NotesSummary::default() };
         summary.text = match (self.codriver, voice) {
             (false, _) => "no co-driver, no notes are called".into(),
-            (true, None) => "the 1.02 co-driver calls the stage's own notes".into(),
+            (true, None) => "the built-in co-driver calls the stage's own notes".into(),
             (true, Some(voice)) => {
                 // A catalogued voice by its person's name, others by their folder.
                 let voice = catalog::find(&voice).map_or(voice, |(_, v)| v.person.to_owned());
@@ -197,15 +197,10 @@ impl Form {
     }
 
     /// Aligns the voice and style choices with the newly active plugin after the pack changed: a kept
-    /// choice the new plugin does not offer becomes the plugin's default (an unset voice plays the pack's). The
-    /// explicit 1.02 choice stays.
+    /// choice the new plugin does not offer becomes the plugin's default (an unset voice plays the pack's).
     pub fn normalize_codriver(&mut self) {
         let Some(mods) = self.codriver_mods.clone() else { return };
-        if self
-            .codriver_voice
-            .as_deref()
-            .is_some_and(|v| v != crate::command::ORIGINAL_VOICE && !mods.voices.iter().any(|o| o == v))
-        {
+        if self.codriver_voice.as_deref().is_some_and(|v| !mods.voices.iter().any(|o| o == v)) {
             self.codriver_voice = None;
         }
         if !mods.styles.contains(&self.codriver_style) {

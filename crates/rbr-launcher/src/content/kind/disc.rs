@@ -1,5 +1,5 @@
-//! The retail disc: an `.iso`, or a folder with `data1.hdr`. Not installed silently: the disc setup opens with the
-//! disc filled in.
+//! The retail disc: an `.iso`, or a folder with `data1.hdr`. Not imported silently: the Sources list offers to import
+//! it (`sources::ui`).
 
 use super::{Ctx, Found, Item, Kind};
 use crate::content::source::Source;
@@ -17,7 +17,7 @@ impl Kind for Disc {
 
     fn add(&self, item: &Item, _: &Ctx) -> Vec<Outcome> {
         let name = item.src.name();
-        let text = format!("Disc image {name}: choose where to set it up in Settings > General");
+        let text = format!("Disc image {name}: import it under Sources in Settings > General");
         vec![Outcome::said(&name, "disc image", text, Goto::Disc(item.src.path().to_owned()))]
     }
 

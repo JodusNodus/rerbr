@@ -71,16 +71,6 @@ pub trait Source {
         dest: &Path,
         progress: &mut dyn FnMut(u64) -> Result<(), Fail>,
     ) -> Result<(), Fail>;
-    /// One file's bytes: by default copied out through [`Source::extract`] into a temp folder; a source that reads a
-    /// file directly overrides it.
-    #[allow(dead_code)]
-    fn read(&self, entry: &Entry) -> Result<Vec<u8>, Fail> {
-        let temp = crate::job::Temp::create(&std::env::temp_dir(), "read")?;
-        let wanted = [(entry.path.clone(), entry.path.clone())];
-        self.extract(&wanted, &temp.0, &mut |_| Ok(()))?;
-        let file = crate::archive::join(&temp.0, &entry.path);
-        std::fs::read(&file).map_err(|e| format!("{}: {e}", entry.path.join("/")))
-    }
     /// The INI writes the container makes besides its files (an installer's), in script order; none for plain
     /// containers.
     fn ini_writes(&self) -> &[IniWrite] {
@@ -115,6 +105,16 @@ pub fn open(path: &Path) -> Result<Box<dyn Source>, Fail> {
         return Err("it doesn't exist".into());
     }
     SOURCES.iter().find_map(|source| source(path)).unwrap_or_else(|| Err("not recognised".into()))
+}
+
+/// One file's bytes, copied out through [`Source::extract`] into a temp folder (the containers' tests).
+#[cfg(test)]
+pub fn read(source: &dyn Source, entry: &Entry) -> Result<Vec<u8>, Fail> {
+    let temp = crate::job::Temp::create(&std::env::temp_dir(), "read")?;
+    let wanted = [(entry.path.clone(), entry.path.clone())];
+    source.extract(&wanted, &temp.0, &mut |_| Ok(()))?;
+    let file = crate::archive::join(&temp.0, &entry.path);
+    std::fs::read(&file).map_err(|e| format!("{}: {e}", entry.path.join("/")))
 }
 
 /// A tree of names only, for the kinds' tests.

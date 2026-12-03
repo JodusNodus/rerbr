@@ -16,7 +16,7 @@ impl Kind for Ngp {
             return None;
         }
         let names = names(src);
-        let have = crate::disc_install::with_folders(names.iter().map(String::as_str));
+        let have = crate::sources::import::with_folders(names.iter().map(String::as_str));
         NGP.iter().all(|w| have.contains(&w.to_lowercase())).then(|| Found { only: true, ..Found::new("NGP") })
     }
 
