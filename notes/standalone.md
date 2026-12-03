@@ -27,13 +27,15 @@ walks `base/` skipping `README.md`); nothing is found at run time, so nothing ca
 
 Two layers, by who may change the file. Embedded-only, read only from the compiled-in copy, never from disc:
 `Misc/prime.lsp` (the existing table; the boot always uses it), `Misc/nice_w.ini`, `bad_w.ini`, `track_w.ini`,
-`times.ini`, `Misc/ai/ai.ini`, `aidrv.ini` (all complete) and
+`times.ini`, `Misc/ai/ai.ini`, `aidrv.ini` (all complete), `Strings/bstrings.eng` and
 `Maps/track-41_M.fnc` (a BTB `prepare` copies it: 2 fence groups, 24 posts, drawn and physical as under RSF).
 These hash identical between the vanilla retail and the RSF installs; the generator also compares them against
 `RBR_RSF` in check mode. Install-first, with the embedded copy as fallback through `Data`'s bytes API:
-`Cars/Cars.ini` (`Data::read`), `Strings/bstrings.eng` (`Data::member`) and `track-41_M.ini` (a prepared BTB
-stage's `.ini` is never read, so `prepare` always uses our minimal file); RSF modifies `Cars.ini` and
-`bstrings.eng`, so those two stay install-first.
+`Cars/Cars.ini` (`Data::read`) and `track-41_M.ini` (a prepared BTB stage's `.ini` is never read, so `prepare`
+always uses our minimal file); RSF modifies `Cars.ini`, so it stays install-first. `bstrings.eng` is retail 1.0's
+(1685 keys); the 1.02 patch's `strings.rbz` (RSF's is the same) adds `PATCH_MESSAGE`/`PATCH_ERROR` (its patcher's),
+recases `PC_NEWBUTTON_ESC` (`ESCAPE`) and `DAN_TEST`, none of which we show (2026-12-03), so `strings::english`
+always reads the embedded copy.
 
 `Data::read(dos_path)` serves the install-first files: the existing layers by path, else the embedded bytes,
 traced like `resolve` (outcome `embedded`). `Data::member(archive_dos_path, member)` reads a member from its
@@ -45,14 +47,12 @@ Embedded-only readers take the bytes directly (`rbr_formats::embedded::file`), w
 `prime.lsp` (always the built-in table), `Season::load` (good/bad lists), `TrackWeather::load` (wind),
 `times::read_data` (reference times) and `rbr_season::ai::load_ai` (championship field). The Add flow's `content/ui.rs:53` still
 resolves the install's `TrackSettings.ini` (import-time: the weather names a stage without its own borrows).
-`Data::member` still serves `strings.rbz` (`english`, install-first),
-`Scripts.rbz` (`handles.rs` flip scripts) and `ghosts.rbz` (`school_demo`). Left as they are: NGP's `physics.rbz`
+`Data::member` still serves `misc.rbz` (weather's tests), `Scripts.rbz` (`handles.rs` flip scripts) and `ghosts.rbz` (`school_demo`). Left as they are: NGP's `physics.rbz`
 reads (`setup.rs`, `catalog.rs`, `install.rs`, `car_pace.rs`), the stage texture archives (index-based reads), and
 `Scripts.rbz`'s bulk read in `characters/load.rs` (whole archive plus community overlay) and `LM_Driver.ini` in
 `characters/incar.rs` (index scan).
 
-Install-first through `Data`'s bytes API: `Cars/Cars.ini` (`Data::read`), `Strings/bstrings.eng`
-(`Data::member`). Still `resolve`-only: `Textures/fence.dat` (`fences`). The particle files (`PS_*.ini`,
+Install-first through `Data`'s bytes API: `Cars/Cars.ini` (`Data::read`). Still `resolve`-only: `Textures/fence.dat` (`fences`). The particle files (`PS_*.ini`,
 `particles.dat`, `particletextures.ini`, `splashalpha.tga`, `Tracks.ini`'s particle entry) are no longer read at all.
 Still direct, deliberately: a stage's own files from its `Maps` folder (stage content, not fallback), the RBRHUD gauge
 variant (player choice under the RSF root first, `dials`/`rbrhud`), and the NGP DLL (`RBR_NGP_DLL`/game root).
@@ -177,9 +177,7 @@ The A list (tolerated, skipped with a log line, no error):
   `hud: no pace sprites in the menu bank: drawing our own icons` and draws our vector icons
   (`hud::stock::pace_vector`; text calls still words). The stage picture stays `None` disc-less: the loading screen shows the title and bar without one
   and the launcher falls back to the driveline outline, so nothing visible is wrong and no placeholder was added.
-- `Strings/bstrings.eng` (`rbr-formats/src/strings.rs:english`): callers already take `Option` (launcher pages) or
-  log and continue (viewer school reasons `school reasons unavailable`, pause/retire/school panels return without
-  strings); no change needed.
+- `Strings/bstrings.eng` (`rbr-formats/src/strings.rs:english`): always the embedded table; nothing to miss.
 - `Root/audio.dat` (`rbr-sound/src/data.rs:CarBank::load`): the retail voices are silent (`sound: no Root/audio.dat:
   retail voices silent, FMOD and embedded sounds still play`); the bank keeps our embedded sounds (splashes,
   wet road, grass, brush, branches, thuds, scrape, tarmac skid, glass) with default gains/distances and an empty
@@ -216,8 +214,8 @@ The B list (embedded-only complete since 3b unless noted; one Rust test per file
   `Comment` (the author's content, `rsf::settings_section`) only.
 - `Misc/ai/ai.ini` + `aidrv.ini` (**table**, embedded-only complete): `rbr_season::ai::load_ai` parses them with
   no `Data` lookup (not read by a quick-race boot).
-- `Strings/bstrings.eng` (**table**; install-first whole): `rbr_formats::strings::english` reads the retail
-  archive, else the embedded copy; the menus and panels read it through `Option`, unchanged.
+- `Strings/bstrings.eng` (**table**; embedded-only whole): `rbr_formats::strings::english` reads the embedded copy
+  only; the 1.02/RSF table differs in no key we show.
 
 Still missing for a full disc-less drive: nothing in our look beyond the A list. `rbr-sound --btb/--surface --stage` renders a converted stage (its siren spheres from its
 own `.dls`); the flip-script skip logs one line per boot. The launcher's Add flow no longer reads the install's
