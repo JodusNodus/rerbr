@@ -46,11 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 [Vec3::ZERO, Vec3::new(3000.0, 0.0, 5000.0), Vec3::new(-6000.0, 0.0, 2000.0)].into_iter().enumerate()
             {
                 let samples = survey.measure(&atmosphere, eye, control, width)?;
-                write!(
-                    csv,
-                    "{name},{section},{position},{}",
-                    control.unwrap_or_else(|| atmosphere.cloud_layer())
-                )?;
+                write!(csv, "{name},{section},{position},{}", control.unwrap_or_else(|| atmosphere.cloud_layer()))?;
                 assert!(samples.iter().all(|p| p.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))));
                 for c in 0..3 {
                     let count = samples.len() as f64;

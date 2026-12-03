@@ -121,7 +121,7 @@ pub(crate) struct Sunlit {
     pub stops: f32,
     /// The view's inverse view-projection (reversed depth).
     pub inverse: glam::Mat4,
-    /// The clouds' shadow map's parameters (`cloud_volume::shadow_params`; zero without the map: all sunlit).
+    /// The clouds' shadow map's parameters (`CloudVolume::shadow_params`; zero without the map: all sunlit).
     pub clouds: [f32; 4],
     /// Toward the sun.
     pub to_sun: glam::Vec3,

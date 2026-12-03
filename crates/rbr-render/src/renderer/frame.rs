@@ -92,7 +92,6 @@ impl Renderer {
             if let Some(ssr) = &mut self.screen_reflection {
                 ssr.resize(&self.device, SCENE_FORMAT, size, &self.depth_view, self.sun_mask.contact());
             }
-            self.cloud_volume.resize(&self.device, &self.depth_view, size);
             if let (Some(taa), Some(motion)) = (&mut self.taa, &mut self.motion) {
                 motion.resize(&self.device, size);
                 taa.resize(&self.device, size, output, &self.depth_view, motion.view());
@@ -343,7 +342,7 @@ impl Renderer {
                 sunlit = crate::post::Sunlit {
                     stops: self.atmosphere.sun_stops.unwrap_or(crate::post::SUN_EXPOSURE) * share,
                     inverse: view_projection.inverse(),
-                    clouds: self.shadow_params.get(),
+                    clouds: self.cloud_volume.shadow_params(),
                     to_sun: -self.atmosphere.sun_direction,
                     eye: camera::eye(view_projection),
                 };
@@ -537,19 +536,11 @@ impl Renderer {
         // With the sun's mask the main view's prepass is a pass of its own, whose depth the mask is worked out from
         // before the rest is drawn over it.
         let masked = view == View::Main && self.sun_mask.on();
-        let cloud_volume = self.cloud_volume_shown();
         let faces_hidden = self.cloud_faces_hidden();
-        // The clouds march before the stage is drawn; with the mask after the prepass, whose depth they skip.
-        let draw_clouds = |encoder: &mut wgpu::CommandEncoder, depth_fresh: bool| {
-            if view == View::Main && cloud_volume {
-                let eye = camera::eye(view_projection);
-                let aim = (eye, view_projection * Mat4::from_translation(eye));
-                let frame = (&self.frames[0].bind_group, &self.atmosphere);
-                self.cloud_volume.draw(&self.queue, encoder, frame, aim, depth_fresh);
-            }
-        };
-        if !masked {
-            draw_clouds(encoder, false);
+        // The clouds where they are due ([`CloudVolume::draw`](super::cloud_volume::CloudVolume::draw)).
+        if let Some(day) = self.day_light().filter(|_| view == View::Main && self.cloud_volume.on()) {
+            let frame = (&self.frames[0].bind_group, &self.atmosphere, [day.sun, day.sky]);
+            self.cloud_volume.draw(&self.queue, encoder, frame, camera::eye(view_projection));
         }
         // The grass made on the GPU for this view (the main view's before its frame, `Renderer::draw_frame`).
         let grass_view = match view {
@@ -639,7 +630,6 @@ impl Renderer {
         if masked {
             drop(pass);
             self.sun_mask.draw(encoder, &self.queue, &self.frames[0].bind_group, view_projection);
-            draw_clouds(encoder, true);
             pass = Self::stage_pass(
                 encoder,
                 frame,
@@ -839,7 +829,7 @@ impl Renderer {
             far_reach: splits[3],
             matrices,
             shade,
-            clouds: self.shadow_params.get(),
+            clouds: self.cloud_volume.shadow_params(),
             lamps,
             lamp_matrix: lamp,
             street_light,

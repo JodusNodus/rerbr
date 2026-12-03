@@ -455,7 +455,7 @@ impl Renderer {
                 relight: a.relight.map_or([0.0; 4], |r| r.bake_sun.extend(r.strength).to_array()),
                 relight_light: a.relight.map_or([1.0; 4], |r| r.sun.extend(r.ambient).to_array()),
                 dusk: a.relight.map_or([1.0, 1.0, 1.0, 0.0], |r| r.tint.extend(r.lamps).to_array()),
-                clouds: [a.cloud_layer(), 0.0, wind[0], wind[1]],
+                clouds: [a.cloud_layer(), self.cloud_volume.fade(), wind[0], wind[1]],
                 skylight: [f32::from(u8::from(skylight)), true_sun, f32::from(u8::from(index == 0)), volume],
                 height_fog,
                 car_body: self.car_body.unwrap_or_default().to_cols_array_2d(),
@@ -475,14 +475,7 @@ impl Renderer {
                     .to_array(),
                 // The shadow map is drawn for the main eye: the main view's frames carry its parameters, the
                 // other views the main view's (a frame stale before its own are written).
-                cloud_shadow: match view {
-                    View::Main => {
-                        let params = super::cloud_volume::shadow_params(eye, cloud_volume);
-                        self.shadow_params.set(params);
-                        params
-                    }
-                    _ => self.shadow_params.get(),
-                },
+                cloud_shadow: self.cloud_volume.shadow_params(),
                 car_dirt: [dirt.colour[0], dirt.colour[1], dirt.colour[2], dirt.sheen],
                 cabin: cabin.0,
                 cabin_seen: cabin.1,

@@ -3351,7 +3351,7 @@ fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {
     }
     var colour: vec3<f32>;
     if (frame.haze.x == 1.0) {
-        colour = cloud_volume_over(base, v.ndc);
+        colour = cloud_volume_over(base, dir);
     } else if (frame.haze.x == 2.0) {
         colour = cloud_dome_over(base, dir);
     } else {

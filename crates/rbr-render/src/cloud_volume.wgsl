@@ -1,18 +1,17 @@
 // The volumetric clouds (renderer addition, `renderer::cloud_volume`, ours), appended to `shader.wgsl`: a layer of
 // clouds a few hundred metres to a few kilometres thick above the eye (`cloud_params.layer`, its kind by the sky's
 // cover: fair-weather cumulus, cumulus, broken stratocumulus or the overcast's deck), on the earth's curve, and thin
-// cirrus high above it (`cirrus`), raymarched at
-// half the frame's size before the stage is drawn, and laid over the sky by `fs_sky` (`cloud_volume_over`). Where the
+// cirrus high above it (`cirrus`), raymarched once from an anchor (`cloud_params.eye`) into a panorama of the upper
+// sky (`fs_cloud_dome`), and laid over the sky by `fs_sky` (`cloud_volume_over`). Where the
 // clouds are comes from the cloud field (`cloud_noise`, below),
-// drawn each frame into a map around the eye (`fs_cloud_weather`); their shapes from tiling 3D noise
+// drawn into a map around the anchor (`fs_cloud_weather`); their shapes from tiling 3D noise
 // (`cloud_noise.wgsl`), after Schneider's Horizon Zero Dawn clouds (2015). Lit by the day's sun through the cloud toward
 // it (Beer, with Wrenninge's octaves for the light scattered more than once, as Hillaire's Frostbite clouds, 2016) and a
 // two-lobed Henyey-Greenstein phase, and by the day's sky above, in the renderer's linear light (`frame.day_sun`,
 // `frame.day_sky`); under an overcast sky a closed deck, lit from above through it
-// (`volume_overcast`); then the haze between them and the eye (`sky_aerial`). Each frame marches from a
-// jittered start and blends into the last frame's clouds along the same direction (`cloud_params.previous`), so the
-// noise of the few steps settles over about ten frames. With the sky's tables, by night lit by the moon and the night
-// sky they hold.
+// (`volume_overcast`); then the haze between them and the eye (`sky_aerial`). Each texel averages `VOLUME_MARCHES`
+// marches from starts evenly apart in a step, so the noise of the few steps does not show. With the sky's tables, by
+// night lit by the moon and the night sky they hold.
 
 const VOLUME_EARTH: f32 = 6360000.0;
 // The farthest cloud marched, and where the clouds start fading into the sky's haze, metres.
@@ -30,40 +29,36 @@ const VOLUME_COVER: f32 = 0.65;
 // The steps toward the sun, metres: each this far past the last, doubling.
 const VOLUME_LIGHT_STEP: f32 = 40.0;
 override VOLUME_LIGHT_STEPS: i32 = select(5, 3, LOW_DETAIL);
-// The share of the new frame in the blend, once the history holds enough frames: before, the new frame is one of as
-// many as marched (`volume_blend`), so the march's dither is gone in a few frames, not a few dozen.
-const VOLUME_BLEND: f32 = 0.12;
-// The marches of a direction the history does not hold (the first frame, a cut, the sky a turn brings in), their
-// starts evenly apart in a step: one march's dither would show until the history took it up.
-const VOLUME_FIRST: i32 = 4;
+// The marches of each texel, their starts evenly apart in a step: the march is drawn once, so its dither must not show.
+const VOLUME_MARCHES: i32 = 8;
 
 struct CloudParams {
-    // The last frame's rotation-only clip matrix (`Renderer::sky_view_projection`).
-    previous: mat4x4<f32>,
-    // x the frame's number, y the frames the history holds (0: none), z 1 when the depth is this frame's prepass's.
-    state: vec4<f32>,
+    // The anchor: where the clouds are marched from (stage x, y and z).
+    eye: vec4<f32>,
     // The weather map's corner (stage x and z) and its side, metres.
     weather: vec4<f32>,
-    // The layer (`cloud_volume::Layer`): x its base over the eye and y its thickness, metres, z the cirrus' cover, w the
-    // overcast deck's light.
+    // The layer (`cloud_volume::layer`): x its base over the anchor and y its thickness, metres, z the cirrus' cover, w
+    // the overcast deck's light.
     layer: vec4<f32>,
     // x the shape texture's tile, metres, y and z the clouds' tops (shares of the thickness) where the weather is
     // thinnest and thickest.
     shape: vec4<f32>,
-    // The shadow map's corner (stage x and z), its side in metres, and the height it is worked out at (the eye's).
+    // The shadow map's corner (stage x and z), its side in metres, and the height it is worked out at (the anchor's).
     shadow: vec4<f32>,
 }
 
 @group(2) @binding(5) var cloud_shape_noise: texture_3d<f32>;
 @group(2) @binding(6) var cloud_detail_noise: texture_3d<f32>;
 @group(2) @binding(7) var cloud_weather: texture_2d<f32>;
-@group(2) @binding(8) var cloud_history: texture_2d<f32>;
 @group(2) @binding(9) var<uniform> cloud_params: CloudParams;
 @group(2) @binding(10) var cloud_sampler: sampler;
 // The clouds over the sky (`fs_sky`): their light (display colour, times their cover) and how much of the sky shows,
-// in the main view's image and over the upper hemisphere (`cloud_dome_uv`) for the other views.
-@group(1) @binding(7) var cloud_image: texture_2d<f32>;
+// over the upper hemisphere (`cloud_dome_uv`): the panorama for the main view, the dome for the other views; then the
+// ones the sky fades from (`frame.clouds.y` of them) after a march from another anchor.
+@group(1) @binding(7) var cloud_panorama: texture_2d<f32>;
 @group(1) @binding(8) var cloud_dome: texture_2d<f32>;
+@group(1) @binding(11) var cloud_panorama_before: texture_2d<f32>;
+@group(1) @binding(12) var cloud_dome_before: texture_2d<f32>;
 
 // The weather map: how cloudy the layer's field is about each point, softer than the shadows' edge,
 // and the cirrus' veil above it (`cirrus`).
@@ -159,9 +154,8 @@ fn volume_overcast(depth: f32) -> f32 {
 }
 
 // Interleaved gradient noise (Jimenez 2014), for the march's start.
-fn volume_jitter(p: vec2<f32>, frame_number: f32) -> f32 {
-    let q = p + 5.588238 * (frame_number % 64.0);
-    return fract(52.9829189 * fract(dot(q, vec2<f32>(0.06711056, 0.00583715))));
+fn volume_jitter(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
 
 // The clouds along `dir`: their light (display colour, times their cover) and how much shows through. The march
@@ -185,14 +179,14 @@ fn volume_march(dir: vec3<f32>, pixel: vec2<f32>, shift: f32) -> vec4<f32> {
     let sun = SKY_PI * frame.day_sun.rgb;
     let sky_above = frame.day_sky.rgb;
     let step = (end - start) / f32(VOLUME_STEPS);
-    var t = start + step * fract(volume_jitter(pixel, cloud_params.state.x) + shift);
+    var t = start + step * fract(volume_jitter(pixel) + shift);
     var light = vec3<f32>(0.0);
     var through = 1.0;
     var distance_sum = 0.0;
     var weight_sum = 0.0;
     for (var i = 0; i < VOLUME_STEPS; i++) {
         let h = volume_height(t, dir.y) - base;
-        let p = frame.eye.xyz + dir * t;
+        let p = cloud_params.eye.xyz + dir * t;
         let density = volume_density(p, h / thickness, true);
         if (density > 0.0) {
             let sigma = density * VOLUME_EXTINCTION;
@@ -275,7 +269,7 @@ fn cirrus(dir: vec3<f32>) -> vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
     let t = volume_shell(dir.y, CIRRUS_HEIGHT);
-    let xz = frame.eye.xz + dir.xz * t;
+    let xz = cloud_params.eye.xz + dir.xz * t;
     let veil = textureSampleLevel(cloud_weather, cloud_sampler, (xz - cloud_params.weather.xy) / cloud_params.weather.z, 0.0).g;
     let cover = veil * 0.55 * (1.0 - smoothstep(CIRRUS_REACH * 0.4, CIRRUS_REACH, t));
     if (cover <= 0.0) {
@@ -349,7 +343,7 @@ fn dimpled(dir: vec3<f32>, pixel: f32) -> vec4<f32> {
     }
     let t = volume_shell(dir.y, DIMPLE_HEIGHT);
     let fade = 1.0 - smoothstep(DIMPLE_REACH * 0.4, DIMPLE_REACH, t);
-    let xz = frame.eye.xz + dir.xz * t;
+    let xz = cloud_params.eye.xz + dir.xz * t;
     let along = normalize(frame.clouds.zw + vec2<f32>(1e-3, 0.0));
     let across = vec2<f32>(-along.y, along.x);
     var q = vec2<f32>(dot(xz, along), dot(xz, across)) / DIMPLE_CELL;
@@ -391,60 +385,18 @@ fn sky_display(linear: vec3<f32>) -> vec3<f32> {
     return pow(max(linear, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
 }
 
-// The clouds along `dir` under the cirrus: one march into a history that holds the direction (`held`), else
-// `VOLUME_FIRST`.
-fn volume_now(dir: vec3<f32>, pixel: vec2<f32>, held: bool, angle: f32) -> vec4<f32> {
-    var low = volume_march(dir, pixel, 0.0);
-    if (!held) {
-        for (var k = 1; k < VOLUME_FIRST; k++) {
-            low += volume_march(dir, pixel, f32(k) / f32(VOLUME_FIRST));
-        }
-        low /= f32(VOLUME_FIRST);
+// The clouds along `dir` under the cirrus, averaged over `VOLUME_MARCHES`; `angle` is the angle to the neighbouring
+// texels, for the dimpled layer's detail.
+fn volume_now(dir: vec3<f32>, pixel: vec2<f32>, angle: f32) -> vec4<f32> {
+    var low = vec4<f32>(0.0);
+    for (var k = 0; k < VOLUME_MARCHES; k++) {
+        low += volume_march(dir, pixel, f32(k) / f32(VOLUME_MARCHES));
     }
+    low /= f32(VOLUME_MARCHES);
     let streaks = cirrus(dir);
     let dimples = dimpled(dir, angle);
     let high = vec4<f32>(dimples.rgb + dimples.a * streaks.rgb, dimples.a * streaks.a);
     return vec4<f32>(low.rgb + low.a * high.rgb, low.a * high.a);
-}
-
-// The new frame's share of the blend into a history of `cloud_params.state.y` frames.
-fn volume_blend() -> f32 {
-    return max(VOLUME_BLEND, 1.0 / (cloud_params.state.y + 1.0));
-}
-
-// The march at half the frame's size, blended into the last frame's along the same direction. Where the stage covers
-// the texel (the prepass's depth) it keeps the last frame's, so that the clouds are there when it moves off them.
-@fragment
-fn fs_cloud_march(v: SkyOut) -> @location(0) vec4<f32> {
-    let dir = march_dir(v.ndc);
-    // The angle to the neighbouring texels (the history is the march's size), for the dimpled layer's detail.
-    let step = 2.0 / vec2<f32>(textureDimensions(cloud_history));
-    let angle = max(distance(dir, march_dir(v.ndc + vec2<f32>(step.x, 0.0))), distance(dir, march_dir(v.ndc + vec2<f32>(0.0, step.y))));
-    var history = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    var known = false;
-    if (cloud_params.state.y != 0.0) {
-        let last = cloud_params.previous * vec4<f32>(dir, 1.0);
-        if (last.w > 0.0) {
-            let uv = vec2<f32>(last.x, -last.y) / last.w * 0.5 + 0.5;
-            if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
-                history = textureSampleLevel(cloud_history, reflection_sampler, uv, 0.0);
-                known = true;
-            }
-        }
-    }
-    let full = vec2<i32>(v.clip.xy * 2.0);
-    if (known && cloud_params.state.z != 0.0 && textureLoad(scene_depth, min(full, vec2<i32>(textureDimensions(scene_depth)) - 1), 0) > 0.0) {
-        return history;
-    }
-    let now = volume_now(dir, v.clip.xy, known, angle);
-    return select(now, mix(history, now, volume_blend()), known);
-}
-
-// The view's direction through clip point `ndc`.
-fn march_dir(ndc: vec2<f32>) -> vec3<f32> {
-    let far = frame.inverse_view_projection * vec4<f32>(ndc, 0.0, 1.0);
-    let near = frame.inverse_view_projection * vec4<f32>(ndc, 1.0, 1.0);
-    return normalize(far.xyz / far.w - near.xyz / near.w);
 }
 
 // The dome's texture coordinates (0 to 1) of an upward direction: the upper hemisphere's octahedral map, turned 45
@@ -483,44 +435,47 @@ fn fs_cloud_shadow(v: SkyOut) -> @location(0) f32 {
     for (var i = 0; i < CLOUD_SHADOW_STEPS; i++) {
         let layer_height = (f32(i) + 0.5) / f32(CLOUD_SHADOW_STEPS);
         let h = base + layer_height * thickness;
-        let p = vec3<f32>(xz + to_sun.xz / to_sun.y * h, frame.eye.y + h);
+        let p = vec3<f32>(xz + to_sun.xz / to_sun.y * h, cloud_params.eye.y + h);
         tau += volume_density(p, layer_height, false);
     }
     tau *= CLOUD_SHADOW_EXTINCTION * (thickness / f32(CLOUD_SHADOW_STEPS)) / to_sun.y;
     return 1.0 - exp(-tau);
 }
 
-// The dome (`DOME_SIZE` square in `renderer::cloud_volume`): each texel marched along its direction from the eye,
-// blended into the last frame's.
+// The panorama and the dome (`PANORAMA_SIZE` and `DOME_SIZE` square in `renderer::cloud_volume`): each texel marched
+// along its direction from the anchor.
 @fragment
 fn fs_cloud_dome(v: SkyOut) -> @location(0) vec4<f32> {
-    let q = vec2<f32>(v.ndc.x, -v.ndc.y);
-    let dir = cloud_dome_dir(q);
-    // The angle to the neighbouring texels (the history is the dome's size), for the dimpled layer's detail.
-    let step = 2.0 / vec2<f32>(textureDimensions(cloud_history));
-    let angle = max(distance(dir, cloud_dome_dir(q + vec2<f32>(step.x, 0.0))), distance(dir, cloud_dome_dir(q + vec2<f32>(0.0, step.y))));
-    let held = cloud_params.state.y != 0.0;
-    let now = volume_now(dir, v.clip.xy, held, angle);
-    if (!held) {
-        return now;
-    }
-    return mix(textureLoad(cloud_history, vec2<i32>(v.clip.xy), 0), now, volume_blend());
+    let dir = cloud_dome_dir(vec2<f32>(v.ndc.x, -v.ndc.y));
+    let angle = max(length(dpdx(dir)), length(dpdy(dir)));
+    return volume_now(dir, v.clip.xy, angle);
 }
 
-// The sky `colour` (display) along `dir` with the dome's clouds over it.
+// `colour` (display) under the clouds `now` and, faded from, `before` (`frame.clouds.y` of it).
+fn cloud_over(colour: vec3<f32>, now: vec4<f32>, before: vec4<f32>) -> vec3<f32> {
+    let c = mix(now, before, frame.clouds.y);
+    return colour * c.a + c.rgb;
+}
+
+// The sky `colour` (display) along `dir` with the dome's clouds over it (the reflections and mirrors).
 fn cloud_dome_over(colour: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     if (dir.y <= 0.0) {
         return colour;
     }
-    let c = textureSampleLevel(cloud_dome, reflection_sampler, cloud_dome_uv(dir), 0.0);
-    return colour * c.a + c.rgb;
+    let uv = cloud_dome_uv(dir);
+    let now = textureSampleLevel(cloud_dome, reflection_sampler, uv, 0.0);
+    return cloud_over(colour, now, textureSampleLevel(cloud_dome_before, reflection_sampler, uv, 0.0));
 }
 
-// The sky `colour` (display) along screen point `ndc` with the clouds over it.
-fn cloud_volume_over(colour: vec3<f32>, ndc: vec2<f32>) -> vec3<f32> {
-    let uv = vec2<f32>(ndc.x, -ndc.y) * 0.5 + 0.5;
-    let c = textureSampleLevel(cloud_image, reflection_sampler, uv, 0.0);
-    return colour * c.a + c.rgb;
+// The sky `colour` (display) along `dir` with the panorama's clouds over it (the main view); down to the march's
+// lowest direction, which takes the horizon's texel.
+fn cloud_volume_over(colour: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    if (dir.y < -0.02) {
+        return colour;
+    }
+    let uv = cloud_dome_uv(dir);
+    let now = textureSampleLevel(cloud_panorama, reflection_sampler, uv, 0.0);
+    return cloud_over(colour, now, textureSampleLevel(cloud_panorama_before, reflection_sampler, uv, 0.0));
 }
 
 // The cloud field the volume's weather map draws and the shadows' map reads: fractal value noise over the stage,
