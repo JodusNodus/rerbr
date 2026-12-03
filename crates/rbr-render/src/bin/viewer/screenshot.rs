@@ -1,9 +1,7 @@
 //! `--screenshot`: one frame drawn offscreen into a PNG, after the `--frames` timings.
 
 use crate::args::Args;
-use crate::draw::{
-    car_lens, choose_camera, demo_hint, draw_world, readout, scripted_camera, start_camera, update_dials,
-};
+use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, start_camera, update_dials};
 use crate::scene::Scene;
 use crate::triple;
 use glam::Mat4;
@@ -376,7 +374,7 @@ pub fn view_projections(scene: &Scene, shown: Shown, look: ChaseLook, fov: f32, 
 fn lens(scene: &Scene, shown: Shown, look: ChaseLook, fov: f32) -> Lens {
     match (&scene.orbit, &scene.playback, &scene.mounts) {
         (Some(orbit), _, _) => orbit.lens(fov),
-        (None, Some(playback), Some(mounts)) => shown.lens(playback, mounts, scripted_camera(scene).2, look, fov),
+        (None, Some(playback), Some(mounts)) => shown.lens(playback, mounts, scene.actors.camera().2, look, fov),
         _ => start_camera(&scene.stage, scene.chase).lens(fov),
     }
 }

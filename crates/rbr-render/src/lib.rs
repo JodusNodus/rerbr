@@ -6,6 +6,7 @@
 //!
 //! Notes: `notes/formats.md` "Shaders and vertex layouts" (render states, texture roles), `notes/formats.md` "Stage geometry".
 
+pub mod actors;
 mod air;
 pub mod atmosphere;
 pub mod bindings;

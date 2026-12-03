@@ -279,9 +279,9 @@ fn make(
         let written = dds::parse(bytes).map_err(|e| e.to_string()).and_then(|dds| {
             let level = &dds.levels()[0];
             let (mut width, mut height) = (level.width, level.height);
-            let mut rgba = decompress(dds.format, level.data, width, height);
+            let mut rgba = rbr_image::dds_level_rgba(dds.format, level.data, width, height);
             while width.max(height) > *side {
-                (width, height, rgba) = half(width, height, &rgba);
+                (width, height, rgba) = rbr_image::half(width, height, &rgba);
             }
             write_png(&input.join(name(index)), width, height, &rgba).map_err(|e| e.to_string())
         });
@@ -335,7 +335,7 @@ fn finish(bytes: &[u8], side: u32, max: u32, upscaled: &Path, out: &Path) -> Res
     let (mut width, mut height, mut rgba) = read_png(upscaled).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(upscaled);
     if scale(side, max) == Some(2) {
-        (width, height, rgba) = half(width, height, &rgba);
+        (width, height, rgba) = rbr_image::half(width, height, &rgba);
     }
     if let Some(folder) = out.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
@@ -428,32 +428,9 @@ fn bc(format: Format) -> texpresso::Format {
         Format::Dxt1 => texpresso::Format::Bc1,
         Format::Dxt3 => texpresso::Format::Bc2,
         // Plain RGBA (community stages' and cars') is packed as DXT5, which keeps its alpha. BC7 is never encoded here
-        // ([`larger_side`], [`with_block_mips`] leave it as it is); [`decompress`] decodes it with bcdec.
+        // ([`larger_side`], [`with_block_mips`] leave it as it is); `rbr_image::dds_level_rgba` decodes it with bcdec.
         Format::Dxt5 | Format::Rgba8 | Format::Bc7 => texpresso::Format::Bc3,
     }
-}
-
-/// A `.dds` level's texels as RGBA8.
-pub fn decompress(format: Format, data: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let (w, h) = (width as usize, height as usize);
-    let mut rgba = vec![0; w * h * 4];
-    match format {
-        Format::Rgba8 => return data.to_vec(),
-        Format::Bc7 => {
-            let across = w.div_ceil(4);
-            let mut texels = [0u8; 64];
-            for (k, block) in data.chunks_exact(16).take(across * h.div_ceil(4)).enumerate() {
-                bcdec_rs::bc7(block, &mut texels, 16);
-                let (x, y) = (k % across * 4, k / across * 4);
-                for row in 0..4.min(h - y) {
-                    let n = 4.min(w - x) * 4;
-                    rgba[((y + row) * w + x) * 4..][..n].copy_from_slice(&texels[row * 16..][..n]);
-                }
-            }
-        }
-        _ => bc(format).decompress(data, w, h, &mut rgba),
-    }
-    rgba
 }
 
 /// A DDS file in `format` (DXT1, DXT3, else DXT5) with the full mip chain of `rgba`.
@@ -467,7 +444,7 @@ pub fn encode(format: Format, mut width: u32, mut height: u32, mut rgba: Vec<u8>
         if width == 1 && height == 1 {
             break;
         }
-        (width, height, rgba) = half(width, height, &rgba);
+        (width, height, rgba) = rbr_image::half(width, height, &rgba);
     }
     let (width, height, _) = levels[0];
     let fourcc = match format {
@@ -512,13 +489,13 @@ pub fn with_block_mips(bytes: &[u8]) -> Option<Vec<u8>> {
     }
     let stored: usize = levels.iter().map(|l| l.data.len()).sum();
     let (mut width, mut height) = (last.width, last.height);
-    let mut rgba = decompress(file.format, last.data, width, height);
+    let mut rgba = rbr_image::dds_level_rgba(file.format, last.data, width, height);
     // The header, with a DX10 file's 20-byte extension.
     let header = if bytes[84..88] == *b"DX10" { 148 } else { 128 };
     let mut out = bytes[..header + stored].to_vec();
     let mut count = levels.len() as u32;
     while width > 1 || height > 1 {
-        (width, height, rgba) = half(width, height, &rgba);
+        (width, height, rgba) = rbr_image::half(width, height, &rgba);
         let format = bc(file.format);
         let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
         let params = texpresso::Params { algorithm: texpresso::Algorithm::RangeFit, ..Default::default() };
@@ -528,26 +505,6 @@ pub fn with_block_mips(bytes: &[u8]) -> Option<Vec<u8>> {
     }
     out[28..32].copy_from_slice(&count.to_le_bytes());
     Some(out)
-}
-
-/// The next mip level: each texel the mean of a 2x2 box (edges repeat on a side of 1).
-pub fn half(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
-    let (w, h) = ((width / 2).max(1), (height / 2).max(1));
-    let texel =
-        |x: u32, y: u32, c: usize| rgba[((y.min(height - 1) * width + x.min(width - 1)) * 4) as usize + c] as u32;
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            for c in 0..4 {
-                let sum = texel(2 * x, 2 * y, c)
-                    + texel(2 * x + 1, 2 * y, c)
-                    + texel(2 * x, 2 * y + 1, c)
-                    + texel(2 * x + 1, 2 * y + 1, c);
-                out.push(((sum + 2) / 4) as u8);
-            }
-        }
-    }
-    (w, h, out)
 }
 
 /// Writes `rgba` as an RGBA8 PNG.
@@ -561,28 +518,12 @@ pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<()
 
 /// A PNG as RGBA8. An image without alpha reads as opaque.
 pub fn read_png(path: &Path) -> Result<(u32, u32, Vec<u8>), Box<dyn std::error::Error>> {
-    rbr_btb::scene::decode_png(&std::fs::read(path)?)
+    rbr_image::decode_png(&std::fs::read(path)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_bc7_level_decompresses() {
-        // Mode 6 (bit 6 set), both endpoints (127, 0, 127, 127) with p-bits 1: every texel (255, 1, 255, 255); a 6 by
-        // 5 level takes its 2 by 2 blocks' texels within it.
-        let mut value: u128 = 1 << 6;
-        let mut at = 7;
-        for c in [127u128, 0, 127, 127] {
-            value |= (c | c << 7) << at;
-            at += 14;
-        }
-        value |= 0b11 << at;
-        let data = value.to_le_bytes().repeat(4);
-        let texels = decompress(Format::Bc7, &data, 6, 5);
-        assert!(texels.len() == 6 * 5 * 4 && texels.chunks(4).all(|t| t == [255, 1, 255, 255]));
-    }
 
     /// A grey DXT1 file `side` texels square, as `encode` writes it.
     fn file(side: u32) -> Vec<u8> {

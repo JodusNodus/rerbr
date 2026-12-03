@@ -1,7 +1,7 @@
-//! The scripted events' pure parts (`notes/gameplay.md` "Scripted events"): the car-flip spectators' trigger and placement, the
-//! rescue helicopter's dust, and the bird strike's host calls. [`super::Characters`] runs them on the characters the
-//! exe loads itself (`load_car_flip1..5.lua`) and on the stage's `run_birdstrike` items; [`crate::rescue`] (ours, in
-//! place of `load_rescuechopper.lua`) throws the dust.
+//! The scripted events' pure parts (`notes/gameplay.md` "Scripted events"): the car-flip spectators' trigger and
+//! placement, and the bird strike's host calls. [`super::Characters`] runs them on the characters the exe loads itself
+//! (`load_car_flip1..5.lua`) and on the stage's `run_birdstrike` items; the rescue helicopter's dust is
+//! [`crate::rescue::dust`].
 //!
 //! - **Flip spectators.** `CCar::Assist8DF0` (0x4e8df0) emits `CSigOutsideAssistance` with a code; the HUD restarts
 //!   its assistance timer, and at 1.0 s and 4.5 s of it emits `CSigInitSpectatorFlipAnimation` start and end
@@ -12,8 +12,6 @@
 //!   (30 s on its no-emit path), sets the flip flag +0x9f0 and the override +0x1670 = 4.0.
 //! - **Bird strike.** `run_birdstrike.lua` calls `app:PlaceCharacterAtCar(a, b, c)` and `app:Birdstrike()`
 //!   ([`HostCall`]).
-//! - **The helicopter's dust.** `CRescueHelicopter::Burst` (0x49bf90) throws the map's smoke from the ground under
-//!   the helicopter ([`Burst`], [`smoke`]).
 
 use glam::Vec3;
 use rbr_gameplay::race_clock::{AssistSettings, RaceClock};
@@ -169,80 +167,6 @@ pub fn flip_camera(
     Some((eye, look))
 }
 
-/// The helicopter's dust on a map ([`smoke`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Smoke {
-    pub emitter: &'static str,
-    /// `Activate` writes it into the emitter's particle class at `+0x6c`: the intermediate colour's alpha (the
-    /// class's colours are read from `+0x50` by `E83_Read13`, 0x5dfb50: start RGBA, the set-in at `+0x80`, then the
-    /// intermediate and the end RGBA).
-    pub mid_alpha: f32,
-}
-
-/// `Activate`'s smoke by rally (the map's tens, index `map / 10 - 1` of its two stack tables): Arctic, Pirelli
-/// (British), Canberra, Mont Blanc (the British emitter again), Hokkaido and Ramada; the alphas are 0x72f674,
-/// 0x72f664, 0x730888, 0x730884 and 0x72f428 twice.
-const SMOKES: [Smoke; 6] = [
-    Smoke { emitter: "ar_smoke_b_emitter", mid_alpha: 0.7 },
-    Smoke { emitter: "br2_fakesmoke_a_emitter", mid_alpha: 0.4 },
-    Smoke { emitter: "au_fakesmoke_a_emitter", mid_alpha: 0.25 },
-    Smoke { emitter: "br2_fakesmoke_a_emitter", mid_alpha: 0.075 },
-    Smoke { emitter: "ho_DAMP_fakesmoke_emitter", mid_alpha: 0.2 },
-    Smoke { emitter: "us1_fakesmoke_a_emitter", mid_alpha: 0.2 },
-];
-/// `Activate` scales the emitter's particle class's life (`+0xb0`) by this (0x72f428).
-pub const SMOKE_LIFE: f32 = 0.2;
-/// `Burst`: particles per second of its timer (0x72f5f8), the full rate below this height over the ground (0x730898
-/// = 1/30), the speed they leave at (0x730894) and their upward speed (0x7307f8).
-const BURST_RATE: f32 = 60.0;
-const BURST_HEIGHT: f32 = 30.0;
-const BURST_SPEED: f32 = 15.0;
-const BURST_UP: f32 = 0.5;
-/// The ground probe's hit is lifted by this (0x72b068) before the particles start there.
-pub const BURST_LIFT: f32 = 0.1;
-
-/// The helicopter's smoke on map `map` (`Activate`; none outside the six rallies).
-pub fn smoke(map: u32) -> Option<Smoke> {
-    SMOKES.get((map / 10).checked_sub(1)? as usize).copied()
-}
-
-/// `CRescueHelicopter::Burst` (0x49bf90): the dust the rotor blows off the ground under the helicopter.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Burst {
-    /// +0x64: the time since `Activate`.
-    time: f32,
-    /// +0x68: the time of the last throw.
-    last: f32,
-}
-
-impl Burst {
-    /// One frame of `dt` seconds with the helicopter `height` over the ground under it (`None`: the probe 100 m down
-    /// found none): how many particles to throw. They come in 60 a second, at least two at a time, all of them up to
-    /// 30 m over the ground and fewer above (none from 30.1 m).
-    pub fn tick(&mut self, dt: f32, height: Option<f32>) -> u32 {
-        self.time += dt;
-        let n = ((self.time - self.last) * BURST_RATE) as i32;
-        if n < 2 {
-            return 0;
-        }
-        self.last = self.time;
-        let Some(height) = height else { return 0 };
-        let f = (1.0 - (height - BURST_LIFT) * (1.0 / BURST_HEIGHT)).clamp(0.0, 1.0);
-        ((n as f32 * f) as i32).max(0) as u32
-    }
-}
-
-/// A thrown particle's velocity (physics axes): a random horizontal direction from two `rand()`s, scaled to 15 m/s
-/// over its length with the upward 0.5, then 0.5 up. Ours: the first particle of a throw takes 0.5 for that
-/// upward lane too (the game's is the stack's old value).
-pub fn burst_velocity(crt: &mut super::random::CrtRand) -> Vec3 {
-    let dx = crt.draw() as f32 * (1.0 / 32767.0) - 0.5;
-    let dy = crt.draw() as f32 * (1.0 / 32767.0) - 0.5;
-    let d = Vec3::new(dx, dy, BURST_UP);
-    let scaled = d * (BURST_SPEED / d.length());
-    Vec3::new(scaled.x, scaled.y, BURST_UP)
-}
-
 /// A run script's call to the host (`CPC_Application`'s Lua bindings).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HostCall {
@@ -356,21 +280,5 @@ mod tests {
         let wall = StageProbe::from_triangles(&[face(-3.0, 1.0), face(-3.0, -1.0)].concat());
         let (eye, _) = flip_camera(Vec3::ZERO, Vec3::Y, 1, |a, b| wall.segment(a, b).map(|h| h.point)).unwrap();
         assert!((eye.x + 6.63).abs() < 1e-4, "{eye}");
-    }
-
-    #[test]
-    fn the_burst_throws_sixty_a_second_below_thirty_metres() {
-        let mut burst = Burst::default();
-        let thrown: u32 = (0..1000).map(|_| burst.tick(0.007, Some(0.1))).sum();
-        // 7 s of 7 ms frames: two every fifth frame (35 ms), so 57 a second.
-        assert!((395..=405).contains(&thrown), "{thrown}");
-        let mut high = Burst::default();
-        assert_eq!((0..1000).map(|_| high.tick(0.007, Some(31.0))).sum::<u32>(), 0);
-        assert_eq!(smoke(15), Some(Smoke { emitter: "ar_smoke_b_emitter", mid_alpha: 0.7 }));
-        assert_eq!(smoke(41), Some(Smoke { emitter: "br2_fakesmoke_a_emitter", mid_alpha: 0.075 }));
-        assert_eq!(smoke(5), None);
-        let mut crt = super::super::random::CrtRand::srand(1);
-        let v = burst_velocity(&mut crt);
-        assert!(v.z == 0.5 && v.truncate().length() < 15.0 && v.truncate().length() > 1.0, "{v}");
     }
 }

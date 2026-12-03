@@ -8,7 +8,7 @@
 //! texture index, `u32` index count and `u16` indices, `u32` vertex count and 44-byte vertices (position, normal, UV,
 //! 12 bytes unread), and a 12 byte trailer. Positions are the tree scaled into `x, z` in -1..1 and `y` in 0..1;
 //! `tree.ini` `WIDTH` is its full width and `HEIGHT` its height, in metres at a `size` of 1.
-use rbr_btb_writer::textures::{self, Image};
+use rbr_image::Image;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
@@ -330,7 +330,7 @@ fn render(
 /// The atlas of [`CARDS`] views of `mesh`, [`VIEW`] square each, with the colour of empty texels the tree's mean so a
 /// mipmapped edge does not darken.
 fn bake(mesh: &TreeMesh, files: &BTreeMap<String, Vec<u8>>, extent: (f32, f32, f32), brightness: f32) -> Image {
-    let image = |name: &String| files.get(&name.to_lowercase()).and_then(|b| textures::decode(b));
+    let image = |name: &String| files.get(&name.to_lowercase()).and_then(|b| rbr_image::decode(b));
     let samplers: Vec<_> = mesh
         .parts
         .iter()
@@ -409,7 +409,7 @@ pub fn prototype(path: &Path) -> Result<Prototype, String> {
     let brightness =
         (value("SHADING", "BRIGHTNESS").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.3) / 0.3).clamp(0.5, 4.);
     let atlas = bake(&mesh, &files, (radius, low, high), brightness);
-    let image = |name: &String| files.get(&name.to_lowercase()).and_then(|b| textures::decode(b));
+    let image = |name: &String| files.get(&name.to_lowercase()).and_then(|b| rbr_image::decode(b));
     let parts = mesh
         .parts
         .iter()

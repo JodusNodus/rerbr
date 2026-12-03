@@ -2,7 +2,7 @@
 
 use super::feed::Feed;
 use super::input::{movement, select_gear};
-use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, scripted_sound, take_live, update_dials};
+use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, take_live, update_dials};
 use crate::shown::{self, Feedback};
 use crate::triple;
 use rbr_recording::pose::CarPose;
@@ -247,7 +247,7 @@ impl App {
         if self.menu.is_none() {
             self.clock += f64::from(dt);
         }
-        let scripted = self.scene.characters.is_some() || self.scene.rescue.is_some();
+        let scripted = !self.scene.actors.is_empty();
         let looking_back = self.bindings.get(Action::LookBack).key.is_some_and(|k| self.held.contains(&k))
             || self.pads[Action::LookBack as usize] > bindings::PRESS;
         let page = self.menu.as_ref().is_some_and(|menu| menu.camera().is_some());
@@ -255,7 +255,7 @@ impl App {
         let (shown, events) =
             choose_camera(&mut self.scene, renderer, self.view, Some(self.shown), page, self.clock, looking_back);
         self.shown = shown;
-        let scripted_events = scripted.then(|| scripted_sound(&self.scene, &events));
+        let scripted_events = scripted.then(|| self.scene.actors.sound(&events));
         // The sound hears from this frame's camera, as the video's: set before the last frame's, it lagged a cut.
         if let Some(sound) = &mut self.sound {
             if let (Some((sounds, school_stop, school_ids, school)), Some(playback)) = (heard, &self.scene.playback) {

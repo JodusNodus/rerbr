@@ -7,7 +7,6 @@
 //! colour and the result keeps the colour map's light and dark.
 use crate::material::Material;
 use crate::texture::Library;
-use rbr_btb_writer::textures;
 
 /// The mean colour of an image's RGB, 0 to 1.
 fn mean(px: &[u8]) -> [f32; 3] {
@@ -44,5 +43,5 @@ pub fn diffuse(m: &Material, library: &mut Library) -> Option<Vec<u8>> {
             out.push(255);
         }
     }
-    Some(textures::encode_bc7(false, w as u32, h as u32, out))
+    Some(rbr_image::encode_bc7(false, w as u32, h as u32, out))
 }

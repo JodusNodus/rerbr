@@ -168,17 +168,12 @@ fn texels_at(stage: &Stage, texture: TextureRef, widest: u32) -> Option<(usize, 
     let dds = dds::parse(bytes).ok()?;
     let levels = dds.levels();
     let level = levels.iter().find(|level| level.width <= widest).or(levels.last())?;
-    let bc = match dds.format {
-        Format::Dxt1 => texpresso::Format::Bc1,
-        Format::Dxt3 => texpresso::Format::Bc2,
-        Format::Dxt5 => texpresso::Format::Bc3,
-        Format::Rgba8 => return Some((level.width as usize, level.data.to_vec())),
+    let (width, height) = match dds.format {
         Format::Bc7 => return None,
+        Format::Rgba8 => (level.width, level.height),
+        _ => (level.width.max(4), level.height.max(4)),
     };
-    let (width, height) = (level.width.max(4) as usize, level.height.max(4) as usize);
-    let mut rgba = vec![0; width * height * 4];
-    bc.decompress(level.data, width, height, &mut rgba);
-    Some((width, rgba))
+    Some((width as usize, rbr_image::dds_level_rgba(dds.format, level.data, width, height)))
 }
 
 /// Pieces taller than this, metres, are not tested for structures ([`Marks::structure`]): tree lines and snowy firs

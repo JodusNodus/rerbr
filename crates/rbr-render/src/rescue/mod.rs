@@ -10,20 +10,21 @@
 //!   clear flat ground near the car off the road, seeded by the drive's seed and the call's step.
 //! - **The flight** ([`flight`]): in, slowing down, down onto the site at [`flight::LAND`] s; the rotors wind down
 //!   and it stays (the retail one stayed on the ground). The helicam (mode 8) stands between the site and the car
-//!   and follows it while the flow runs it; its dust is the retail emitter's ([`scripted::Burst`]).
+//!   and follows it while the flow runs it; its dust is the retail emitter's ([`dust`]).
 
+pub mod dust;
 pub mod flight;
 pub mod model;
 pub mod site;
 
 use crate::camera::Lens;
 use crate::characters::random::CrtRand;
-use crate::characters::scripted::{self, Burst, Event, Smoke};
-use crate::characters::Thrown;
+use crate::characters::scripted::Event;
 use crate::playback::Sample;
 use crate::renderer::{mesh_bounds, Renderer};
 use crate::stage::{Stage, TextureSet};
 use crate::stage_probe::StageProbe;
+use dust::{Burst, Smoke, Thrown};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use rbr_formats::trk::DriveLineRecord;
 use std::sync::Arc;
@@ -94,7 +95,7 @@ impl Helicopter {
             frames: 0,
             time: 0.0,
             run: None,
-            smoke_kind: crate::stage::sky_map(name).and_then(scripted::smoke),
+            smoke_kind: crate::stage::sky_map(name).and_then(dust::smoke),
             burst: Burst::default(),
             crt: CrtRand::srand(seed),
             smoke: Vec::new(),
@@ -256,9 +257,9 @@ impl Helicopter {
         let body = flight.position(t);
         let ground = flight.site.z;
         let count = self.burst.tick(dt, Some(body.z - ground));
-        let at = Vec3::new(body.x, body.y, ground + scripted::BURST_LIFT);
+        let at = Vec3::new(body.x, body.y, ground + dust::BURST_LIFT);
         for _ in 0..count {
-            let velocity = scripted::burst_velocity(&mut self.crt);
+            let velocity = dust::burst_velocity(&mut self.crt);
             self.smoke.push((self.frames, at, velocity));
         }
     }

@@ -22,14 +22,10 @@ pub(crate) fn window(dds: &dds::Dds) -> Option<[f32; 4]> {
     if w < 16 || h < 16 {
         return None;
     }
-    let mut rgba = vec![0u8; w * h * 4];
-    match dds.format {
-        Format::Dxt1 => texpresso::Format::Bc1.decompress(level.data, w, h, &mut rgba),
-        Format::Dxt3 => texpresso::Format::Bc2.decompress(level.data, w, h, &mut rgba),
-        Format::Dxt5 => texpresso::Format::Bc3.decompress(level.data, w, h, &mut rgba),
-        Format::Rgba8 => rgba.copy_from_slice(level.data.get(..w * h * 4)?),
-        Format::Bc7 => return None,
+    if dds.format == Format::Bc7 {
+        return None;
     }
+    let rgba = rbr_image::dds_level_rgba(dds.format, level.data, level.width, level.height);
     let luma: Vec<f32> = rgba
         .chunks_exact(4)
         .map(|t| 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]))

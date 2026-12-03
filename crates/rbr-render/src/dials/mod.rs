@@ -657,7 +657,7 @@ fn read_image(bytes: &[u8], name: &str) -> Option<Rgba> {
     if name.to_ascii_lowercase().ends_with(".dds") {
         return dds::parse(bytes).ok().map(|d| Rgba::decode(&d));
     }
-    let (width, height, pixels) = rbr_btb::scene::decode_png(bytes).ok()?;
+    let (width, height, pixels) = rbr_image::decode_png(bytes).ok()?;
     Some(Rgba { width, height, pixels })
 }
 

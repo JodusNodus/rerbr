@@ -12,7 +12,7 @@ use rbr_btb_writer::{
     objects::Objects,
     pacenotes,
     road::{self, Line},
-    stage, textures,
+    stage,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -656,7 +656,7 @@ fn tile_bakes(
                                     triangles: bake.triangles,
                                     ..Builder::default()
                                 };
-                                (textures::encode_bc7(false, w, h, rgba), drawn)
+                                (rbr_image::encode_bc7(false, w, h, rgba), drawn)
                             }),
                         ));
                     }
@@ -784,14 +784,14 @@ fn tree_cards(
                 .and_then(|path| trees::prototype(&path))
                 .and_then(|p| {
                     let (w, h, rgba) = p.atlas.clone();
-                    let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
+                    let texture = bank.put(rbr_image::encode(true, w, h, rgba), "dds")?;
                     let name = format!("ac\\tree_{}", prototypes.len());
                     materials::section(materials, &name, &texture, true);
                     names.push(name.clone());
                     let mut parts = Vec::new();
                     for (i, part) in p.parts.iter().enumerate() {
                         let (w, h, rgba) = part.texture.clone();
-                        let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
+                        let texture = bank.put(rbr_image::encode(true, w, h, rgba), "dds")?;
                         let name = format!("ac\\tree_{}_{i}", prototypes.len());
                         materials::section(materials, &name, &texture, true);
                         names.push(name.clone());
