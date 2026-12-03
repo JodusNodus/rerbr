@@ -51,18 +51,31 @@ The whole set of 47: [docs/shots](docs/shots/README.md).
 
 ## Status
 
-Works today: every retail stage, the community stages (BTB stages experimentally, and Assetto Corsa tracks and DiRT Rally stages imported with ReRBR, [docs/assetto-tracks.md](docs/assetto-tracks.md)), the quick race and the championship, the rally school, NGP physics with the
-community cars, the HUD and pace notes, a built-in co-driver and the community's co-driver packs, sound, wheels and force feedback, gamepads and the keyboard. Drives are saved as
-ReRBR replays (`.rrp`), with playback and video export from the Replays tab.
+Works today:
 
-The physics is NGP 7.4.778's; the gameplay (weather draws, race flow, damage, service, season, records) is the game's.
-Settings > Physics also offers ReRBR experimental physics, opt-in and built on NGP 7: a realistic engine model in
-place of NGP's torque formula, with aero drag, downforce and four-wheel-drive drivetrain loss fitted to World Rally
-Car telemetry ([docs/experimental-physics.md](docs/experimental-physics.md)).
-Ours, not in 1.02: the launcher in place of the game's menus, the season's car (the game drives your team's), the HUD
-and end screens, the force-feedback graph of your steering load per car (pause menu), the wiper switch, the look-back key, the "Best" ghost, night, working mirrors, the crowd, marshals and rescue helicopter on every stage (imported ones too), and the renderer
-additions on the Graphics & sound page, set by a quality preset or one by one. The stage always draws at the game's highest quality.
-Ultrawide, curved and triple screens get the field of view of your seat ([docs/screens.md](docs/screens.md)).
+- Every retail stage, and the community's stages. BTB stages are experimental, as are the Assetto Corsa tracks and
+  DiRT Rally stages that ReRBR imports ([docs/assetto-tracks.md](docs/assetto-tracks.md)).
+- The quick race, the championship and the rally school.
+- NGP physics with the community cars.
+- The HUD and pace notes, a built-in co-driver and the community's co-driver packs, and sound.
+- Wheels with force feedback, gamepads and the keyboard.
+- Replays (`.rrp`) of every drive, with playback and video export from the Replays tab.
+
+The physics is NGP 7.4.778's. The gameplay (weather draws, race flow, damage, service, season, records) is the
+game's. Settings > Physics also offers ReRBR experimental physics, opt-in and built on NGP 7: a realistic engine
+model in place of NGP's torque formula, with aero drag, downforce and four-wheel-drive drivetrain loss fitted to
+World Rally Car telemetry ([docs/experimental-physics.md](docs/experimental-physics.md)).
+
+Ours, not in 1.02:
+
+- The launcher in place of the game's menus, the HUD and the end screens.
+- The season's car (the game drives your team's).
+- The force-feedback graph of your steering load per car, in the pause menu.
+- The wiper switch, the look-back key and the "Best" ghost.
+- Night, working mirrors, and the renderer additions on the Graphics & sound page, set by a quality preset or one by
+  one. The stage always draws at the game's highest quality.
+- The crowd, marshals and rescue helicopter, on every stage, imported ones too.
+- The field of view of your seat on ultrawide, curved and triple screens ([docs/screens.md](docs/screens.md)).
 
 ### Known limitations
 
@@ -150,42 +163,18 @@ captions above credit the car models and the community stages shown.
   formats and shader names.
 - [rbr-setup-extractor](https://github.com/wbsth/rbr-setup-extractor) by wbsth.
 - [openRBRVR](https://github.com/Detegr/openRBRVR) by Detegr.
-- Water sounds: recordings by [EverydaySounds](https://freesound.org/people/EverydaySounds/sounds/268625/) and
-  [Breviceps](https://freesound.org/people/Breviceps/sounds/462862/) on Freesound (CC0;
-  [`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
-- Windscreen sounds: recordings by [domenicodr](https://freesound.org/people/domenicodr/sounds/607129/),
-  [leocb](https://freesound.org/people/leocb/sounds/849916/), [Cinetony](https://freesound.org/people/Cinetony/sounds/672703/)
-  and [Mirandat7](https://freesound.org/people/Mirandat7/sounds/614993/) (CC0), and
-  [tosha73](https://freesound.org/people/tosha73/sounds/547356/) (CC BY 4.0) on Freesound
-  ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
-- Verge sounds: recordings by [Nox_Sound](https://freesound.org/people/Nox_Sound/sounds/559082/),
-  [kyles](https://freesound.org/people/kyles/sounds/637547/) and worthahep88
-  ([1](https://freesound.org/people/worthahep88/sounds/319208/), [2](https://freesound.org/people/worthahep88/sounds/319215/))
-  on Freesound (CC0; [`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
-- Built-in co-driver (the default for everyone unless a pack is chosen): the voice bm_daniel of
-  [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad (Apache-2.0), rendered offline by
-  `scripts/codriver-tts/build_pack.py` ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)),
-  installed like a downloaded pack on first run.
-- Disc-less world and effects sounds: wind, birds, siren, helicopter, fire, ignition and scream recordings by
-  [craigsmith](https://freesound.org/people/craigsmith/sounds/438886/),
-  [robbertbecker](https://freesound.org/people/robbertbecker/sounds/850223/),
-  [Kimskell](https://freesound.org/people/Kimskell/sounds/628949/), [kyles](https://freesound.org/people/kyles/sounds/451766/),
-  [El_Has](https://freesound.org/people/El_Has/sounds/723542/), [qubodup](https://freesound.org/people/qubodup/sounds/854493/),
-  [florianreichelt](https://freesound.org/people/florianreichelt/sounds/563764/),
-  [bowlingballout](https://freesound.org/people/bowlingballout/sounds/579213/) and
-  [BranndyBottle](https://freesound.org/people/BranndyBottle/sounds/464676/) on Freesound (CC0), and the beeps,
-  whines, clunks, pops, bangs, ticks and creaks synthesised by `scripts/make-discless-world.py`
-  ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
 
+**Sounds, voice and models we ship.** Each keeps its own licence. The full credits are in the files linked here.
+- Sounds: recordings by Freesound contributors, CC0 and one CC BY 4.0
+  ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
+- Built-in co-driver: the voice bm_daniel of [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad,
+  Apache-2.0 (same file).
 - Rescue helicopter: "Cargas fijas y variables sobre un helicóptero" by
-  [Proxecto cREAgal](https://sketchfab.com/3d-models/cargas-fijas-y-variables-sobre-un-helicoptero-6b90476bc7a94847a21c9f852affdc6b)
-  on Sketchfab, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); our converted version is under
-  the same licence ([`crates/rbr-render/assets/helicopter/CREDITS.md`](crates/rbr-render/assets/helicopter/CREDITS.md)).
-  It is non-commercial: ReRBR stays non-commercial while it ships it.
-
-- Crowd, marshals and photographers: avatars and animations from
-  [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) 2020 Microsoft, MIT; our vests,
-  camera, push pose and far level of detail under the same licence
+  [Proxecto cREAgal](https://sketchfab.com/3d-models/cargas-fijas-y-variables-sobre-un-helicoptero-6b90476bc7a94847a21c9f852affdc6b),
+  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). ReRBR stays non-commercial while it ships it
+  ([`crates/rbr-render/assets/helicopter/CREDITS.md`](crates/rbr-render/assets/helicopter/CREDITS.md)).
+- Crowd, marshals and photographers: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatars
+  and animations, Copyright (c) 2020 Microsoft, MIT
   ([`crates/rbr-render/assets/crowd/CREDITS.md`](crates/rbr-render/assets/crowd/CREDITS.md)).
 
 ## License
