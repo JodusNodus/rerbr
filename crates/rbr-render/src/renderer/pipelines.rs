@@ -521,10 +521,7 @@ impl Context {
                     ],
                     ..Default::default()
                 },
-                targets: &[Some(wgpu::ColorTargetState {
-                    write_mask: wgpu::ColorWrites::COLOR,
-                    ..self.format.into()
-                })],
+                targets: &[Some(wgpu::ColorTargetState { write_mask: wgpu::ColorWrites::COLOR, ..self.format.into() })],
             }),
             multiview_mask: None,
             cache: None,
