@@ -7,12 +7,13 @@ use std::path::Path;
 /// The credit line the licence asks for.
 pub const CREDIT: &str = "Buildings, walls and fences: © OpenStreetMap contributors (ODbL)";
 
-/// Overpass servers, tried in turn: the main one times out or answers 502 for hours at a time (3 Dec), the mirrors
-/// serve the same data. `RBR_OVERPASS` (a URL) goes first when set.
+/// Overpass servers, tried in turn: the main one times out or answers 502 for hours at a time, and on 3 Dec the kumi
+/// mirror answered every query with a runtime error page while mail.ru's served the data. `RBR_OVERPASS` (a URL) goes
+/// first when set.
 const OVERPASS: [&str; 3] = [
     "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
 ];
 /// Side of a request's square, metres.
 const TILE: f64 = 1000.;
