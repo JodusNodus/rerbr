@@ -410,7 +410,6 @@ impl Models {
             cell: group.cell.map(b),
             visible: true,
             outside: None,
-            reflected: false,
             anchor: Anchor::World,
             layer: group.layer,
             slot: self.at[group.model].0,
