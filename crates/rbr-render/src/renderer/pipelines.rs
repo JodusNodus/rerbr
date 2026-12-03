@@ -385,7 +385,7 @@ impl Context {
                 alpha_writes(key.lit != 0 && key.blend),
             ),
             DrawPass::DepthPrepass => {
-                let normals = if self.lighting { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::empty() };
+                let normals = if self.sun_mask { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::empty() };
                 ("fs_prepass", true, wgpu::CompareFunction::Greater, key.alpha_test, normals)
             }
             DrawPass::AfterPrepass => {
@@ -483,7 +483,7 @@ impl Context {
                 },
                 targets: &[Some(wgpu::ColorTargetState {
                     // The mask's prepass draws the normals into their own, smaller target.
-                    format: if self.lighting && key.pass == DrawPass::DepthPrepass { NORMALS } else { self.format },
+                    format: if self.sun_mask && key.pass == DrawPass::DepthPrepass { NORMALS } else { self.format },
                     blend: key.blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask,
                 })],
