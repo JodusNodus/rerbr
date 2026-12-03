@@ -1,4 +1,4 @@
-//! The soft particles at half the frame's size (renderer addition, `Enhance::particles`): on a frame of
+//! The soft particles at half the frame's size (renderer addition): on a frame of
 //! [`REDUCE_FROM`] lines or more, the lit soft billboards (`fs_soft`) are drawn into a target of half its width and
 //! height and laid over the frame (`particle_target.wgsl`). They are fill-bound: a puff of spray or dust near the eye
 //! covers much of a 4K frame, many deep. Their light and the frame's transmittance through them add up as drawing them

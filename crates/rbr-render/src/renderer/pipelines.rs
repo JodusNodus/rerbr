@@ -220,8 +220,8 @@ pub(super) struct Context {
     /// and the draws after the prepass reading the sun's shadow and the contact shading from their mask (`SUN_MASK`,
     /// `renderer::sun_mask`).
     pub(super) lighting: bool,
-    /// [`Enhance::volumetrics`] (`VOLUMETRICS` in `shader.wgsl`): the height fog's near part cut, for the post pass's
-    /// apply. Without it the shader is built as before.
+    /// The volumetric fog ([`crate::volumetrics`], with [`Enhance::lighting`]; `VOLUMETRICS` in `shader.wgsl`): the
+    /// height fog's near part cut, for the post pass's apply. Without it the shader is built as before.
     pub(super) volumetrics: bool,
     /// [`DebugView`] (`DEBUG_VIEW` in `cabin.wgsl`): 0 draws the shaded colour, as without the flag.
     pub(super) debug_view: u32,

@@ -2,7 +2,7 @@
 name = "rbr-render"
 version = "0.1.0"
 edition = "2021"
-description = "wgpu renderer for Richard Burns Rally stage geometry (milestone 1: one stage, free-fly viewer)"
+description = "wgpu renderer and driving window for Richard Burns Rally stages"
 license = "GPL-3.0-or-later"
 
 [[bin]]
