@@ -91,12 +91,13 @@ impl Climate {
         }
     }
 }
-/// Under an overcast sky: a cloud deck does not thicken the air under it (15-30 km is a common visibility), so the
+/// Under an overcast sky: a cloud deck does not thicken the air under it (8 km reach, 20 km visibility, 2026-12-03; 15 km
+/// reach, 37 km, was above the measured range), so the
 /// far land keeps its shape and darkness, blue-grey (Chevron's video, 2026-11-27: at 4.6 km the ridges 3 km off read
 /// near white once the haze reached the stage).
-const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), reach: 15.0, height: 0.2 };
-/// Under rain or snow.
-const WET_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.71, 0.76), reach: 4.6, height: 0.2 };
+const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), reach: 8.0, height: 0.2 };
+/// Under rain or snow (2.8 km reach: light rain's 7 km visibility over 2.5; the row's own fog replaces it under a fog row).
+const WET_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.71, 0.76), reach: 2.8, height: 0.2 };
 /// Under the `hazy` sections.
 const HAZY_AIR: Air = Air { aerosol: 0.2, hue: Vec3::new(0.74, 0.74, 0.74), reach: 2.3, height: 0.3 };
 /// The hue of the weather's fog (its visibility its reach).
