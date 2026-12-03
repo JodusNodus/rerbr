@@ -485,6 +485,76 @@ pub fn fill_hedges(
     added
 }
 
+/// Stands each surveyed hedge line as an even row: the shrubs within [`ON_HEDGE`] m of it (the LiDAR scatters a hedge's
+/// returns about its line, and loose bushes do not chain into a row) are taken up and one stands every 1.2 m on the
+/// line where `wanted`, as high as the tallest taken within two stations (1.4 m where none stood). Fill and cover
+/// shrubs stay. Returns how many were taken up and how many stand.
+pub fn stand_hedges(
+    placements: &mut Vec<TreePlacement>,
+    lines: &[Vec<[f64; 2]>],
+    ground: &dyn Fn(f64, f64) -> Option<f64>,
+    wanted: &dyn Fn(f64, f64) -> bool,
+) -> (usize, usize) {
+    const GAP: f64 = 1.2;
+    const ON_HEDGE: f64 = 1.6;
+    let cell = |v: f64| (v / 2.).floor() as i64;
+    let around = |p: [f64; 2]| {
+        (cell(p[0]) - 1..=cell(p[0]) + 1).flat_map(move |x| (cell(p[1]) - 1..=cell(p[1]) + 1).map(move |y| (x, y)))
+    };
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, t) in placements.iter().enumerate() {
+        if t.kind == Kind::Shrub && !t.fill && t.cover == Default::default() {
+            grid.entry((cell(t.e), cell(t.n))).or_default().push(i);
+        }
+    }
+    let (mut taken, mut stood) = (vec![false; placements.len()], Vec::new());
+    let mut standing: HashMap<(i64, i64), Vec<[f64; 2]>> = HashMap::new();
+    for line in lines.iter().filter(|l| l.len() >= 2) {
+        let points = stations(line, GAP);
+        let found: Vec<Option<f64>> = points
+            .iter()
+            .map(|&p| {
+                let mut height: Option<f64> = None;
+                for i in around(p).flat_map(|c| grid.get(&c).into_iter().flatten().copied()) {
+                    let t = &placements[i];
+                    if wanted(p[0], p[1]) && (t.e - p[0]).hypot(t.n - p[1]) <= ON_HEDGE {
+                        taken[i] = true;
+                        height = Some(height.map_or(t.height, |h| h.max(t.height)));
+                    }
+                }
+                height
+            })
+            .collect();
+        for (k, &p) in points.iter().enumerate() {
+            // The survey's pages overlap, so a line may run twice: nothing where one already stands.
+            let doubled = around(p)
+                .any(|c| standing.get(&c).into_iter().flatten().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < GAP * 0.8));
+            let Some(z) = ground(p[0], p[1]).filter(|_| wanted(p[0], p[1]) && !doubled) else { continue };
+            let near = found[k.saturating_sub(2)..(k + 3).min(found.len())].iter().flatten();
+            stood.push(TreePlacement {
+                e: p[0],
+                n: p[1],
+                ground_z: z,
+                height: near.fold(None, |m: Option<f64>, &h| Some(m.map_or(h, |m| m.max(h)))).unwrap_or(1.4),
+                crown_radius: 0.9,
+                kind: Kind::Shrub,
+                fill: false,
+                cover: Default::default(),
+                source: crate::trees::Source::Hedge,
+            });
+            standing.entry((cell(p[0]), cell(p[1]))).or_default().push(p);
+        }
+    }
+    let mut index = 0;
+    placements.retain(|_| {
+        index += 1;
+        !taken[index - 1]
+    });
+    let counts = (taken.iter().filter(|&&t| t).count(), stood.len());
+    placements.extend(stood);
+    counts
+}
+
 /// Where a fence line comes from, for [`dedupe_fences`]: a lower variant wins over a higher one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FenceSource {
@@ -1228,6 +1298,20 @@ mod tests {
         let added = fill_hedges(&mut placements, &ways, &flat, &|_, _| true);
         assert!((7..=11).contains(&added), "{added}");
         assert_eq!(fill_hedges(&mut placements, &ways, &flat, &|_, _| false), 0);
+    }
+
+    #[test]
+    fn a_surveyed_hedge_takes_up_the_shrubs_about_its_line_and_stands_as_a_row() {
+        let mut placements = vec![shrub(2., 1.2, 2.2), shrub(12., -1., 1.1), shrub(12., 5., 3.), shrub(25., 0., 2.)];
+        let line = vec![[0., 0.], [24., 0.]];
+        // Twice, as the survey's overlapping pages give it; nothing stands or is taken from 22 m on.
+        let (taken, stood) = stand_hedges(&mut placements, &[line.clone(), line], &flat, &|e, _| e < 22.);
+        assert_eq!((taken, stood), (2, 19));
+        let row: Vec<&TreePlacement> = placements.iter().filter(|t| t.source == crate::trees::Source::Hedge).collect();
+        assert!(row.iter().all(|t| t.n == 0. && t.e < 22.), "{row:?}");
+        let at = |e: f64| row.iter().min_by(|a, b| (a.e - e).abs().total_cmp(&(b.e - e).abs())).unwrap().height;
+        assert_eq!((at(2.4), at(12.), at(19.2)), (2.2, 1.1, 1.4));
+        assert_eq!(placements.iter().filter(|t| t.source == crate::trees::Source::Lidar).count(), 2);
     }
 
     #[test]
