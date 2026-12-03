@@ -13,8 +13,10 @@ written. Two layers, by who may change the file (notes/standalone.md):
   `RBR_RSF` (else `--rsf`) when set; any difference is an error naming the file.
 - Install first, embedded fallback (through `Data`'s bytes API): `Cars/Cars.ini`
   (the `[Car05]` section alone: what the boot needs so a pack car in slot 5
-  boots; the pack's entry replaces the slot's) and `Strings/bstrings.eng`
-  (whole; what `strings` reads). RSF modifies both, so they stay install-first.
+  boots; the pack's entry replaces the slot's). RSF modifies it, so it stays
+  install-first.
+- Embedded-only `Strings/bstrings.eng` (whole; what `strings` reads): retail
+  1.0's. The 1.02 patch's (RSF's) only adds or recases keys we never show.
 - Embedded-only BTB template: `Maps/track-41_M.fnc` (whole; a BTB `prepare`
   copies it). It hashes identical between the vanilla retail and the RSF
   installs, like the other embedded-only files.

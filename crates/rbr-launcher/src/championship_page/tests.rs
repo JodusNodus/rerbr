@@ -67,7 +67,7 @@ fn page(here: &Path) -> ChampionshipPage {
 
 /// A page on the fixture AI with `preset`'s championship started.
 fn page_on(here: &Path, preset: Preset) -> ChampionshipPage {
-    let mut page = ChampionshipPage::new(&Data::new(here.join("data"), None));
+    let mut page = ChampionshipPage::new();
     page.ai = Ok(fixture::ai());
     let cars = [car("rsf-1", "Rally2")];
     page.open_builder(preset, &cars, 0, 3);
@@ -138,7 +138,7 @@ fn a_rally_runs_its_turns_with_service_damage_and_the_late_penalty() {
     page.turn_done(&here, "tester");
     assert_eq!(turn(&page), Turn::EventOver);
     // Continue reads it back with the damage; leaving the finished championship removes its files.
-    let mut again = ChampionshipPage::new(&Data::new(here.join("data"), None));
+    let mut again = ChampionshipPage::new();
     again.ai = Ok(fixture::ai());
     assert!(again.saved_event(&here, "tester").is_some());
     again.continue_event(&here, "tester", &[]);
@@ -302,7 +302,7 @@ fn a_quick_rally_on_the_real_stages_and_ai_plays_through() {
 #[test]
 fn the_players_own_itinerary_and_field_models_start_the_championship() {
     let here = crate::test_dir("championship-own-plan");
-    let mut page = ChampionshipPage::new(&Data::new(here.join("data"), None));
+    let mut page = ChampionshipPage::new();
     page.ai = Ok(fixture::ai());
     let cars = ["rsf-1", "rsf-2", "rsf-3"].map(|key| car(key, "Rally2"));
     page.open_builder(Preset::QuickRally, &cars, 0, 3);

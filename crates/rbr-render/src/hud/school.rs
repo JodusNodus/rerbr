@@ -468,11 +468,10 @@ mod tests {
         (number, lesson.brief_keys())
     }
 
-    /// The texts are the English table's (`RBR_DATA`).
+    /// The texts are the English table's.
     #[test]
     fn the_texts_are_the_games() {
-        let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let Ok(strings) = rbr_formats::strings::english(&data) else { return };
+        let strings = rbr_formats::strings::english();
         let game = |key: &str| strings.get(key).unwrap().trim_end().replace('\n', " ");
         for lesson in Lesson::all() {
             let (number_key, (instruction, cones)) = keys(lesson);
