@@ -64,6 +64,10 @@
   "car": "Subaru Impreza GC8 555 GrpA",
   "view": "cockpit-clean",
   "clock": "08:00",
+  "args": [
+   "--fog",
+   "light"
+  ],
   "at": 5917
  },
  {
