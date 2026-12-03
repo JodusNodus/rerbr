@@ -1,8 +1,8 @@
 //! The volumetric clouds (ours, `cloud_volume.wgsl`): their noise made once (`cloud_noise.wgsl`); the clouds stand
 //! still, so they are marched once into a panorama of the upper sky about a point (the anchor, the eye when it was
-//! marched) and a small dome for the reflections, which the sky's draw lays over the sky (`fs_sky`), and marched again only when what they show
-//! changes ([`Key`]) or the eye has gone [`MOVE`] or [`RISE`] from the anchor: then into the other panorama, a band of
-//! rows a frame, faded in over [`FADE`] frames. The shadow map is drawn again only when the eye leaves its middle.
+//! marched) and a small dome for the reflections, which the sky's draw lays over the sky (`fs_sky`), and marched
+//! again only when what they show changes ([`Key`]) or the eye has gone [`MOVE`] or [`RISE`] from the anchor: then
+//! into the other panorama, a band of rows a frame, faded in over [`FADE`] frames. The shadow map is drawn again only when the eye leaves its middle.
 
 use super::pipelines::{texture_entry, TEXTURE};
 use super::Context;
