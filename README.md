@@ -2,12 +2,14 @@
 
 ![The cockpit of an Audi quattro A2 Group B sliding through the rocks of El Condor past the crowd, the dials lit by the low sun](docs/clips/condor-sideways-cockpit.webp)
 
-Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not a repackage, an actual rewrite from scratch. Everything you know and love, enhanced. Bring your own game files (a RallySimFans install or any RBR + NGP 7 installation).
+Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not a repackage, an actual rewrite from scratch. Everything you know and love, enhanced. It starts on its own and plays the stages and cars you give it: a RallySimFans or other RBR install, the game's disc image, or stages and cars you add one by one.
 
 ## Why
 
 - **Native on Linux, macOS and Windows.** No Wine, no Proton.
-- **NGP 7 physics.** use the latest NGP version (must be provided by you).
+- **NGP 7 physics.** NGP 7.4.778 from your install, or downloaded by the launcher when you have none.
+- **No install needed.** Your stages and cars come from a list of sources. An RBR or RallySimFans folder is read
+  in place and never written. The game's disc image is imported once. With neither, you drive what you add.
 - **The original game around it.** Weather, damage, the service park, the championship and the stage records work
   as in RBR 1.02, checked against recordings of the original.
 - **The community's cars and stages.** Any original file format stage and NGP car works out of the box, and community BTB stages work experimentally.
@@ -50,7 +52,7 @@ The whole set of 47: [docs/shots](docs/shots/README.md).
 ## Status
 
 Works today: every retail stage, the community stages (BTB stages experimentally, and Assetto Corsa tracks and DiRT Rally stages imported with ReRBR, [docs/assetto-tracks.md](docs/assetto-tracks.md)), the quick race and the championship, the rally school, NGP physics with the
-community cars, the HUD and pace notes, the co-driver, sound, wheels and force feedback, gamepads and the keyboard. Drives are saved as
+community cars, the HUD and pace notes, a built-in co-driver and the community's co-driver packs, sound, wheels and force feedback, gamepads and the keyboard. Drives are saved as
 ReRBR replays (`.rrp`), with playback and video export from the Replays tab.
 
 The physics is NGP 7.4.778's; the gameplay (weather draws, race flow, damage, service, season, records) is the game's.
@@ -58,7 +60,7 @@ Settings > Physics also offers ReRBR experimental physics, opt-in and built on N
 place of NGP's torque formula, with aero drag, downforce and four-wheel-drive drivetrain loss fitted to World Rally
 Car telemetry ([docs/experimental-physics.md](docs/experimental-physics.md)).
 Ours, not in 1.02: the launcher in place of the game's menus, the season's car (the game drives your team's), the HUD
-and end screens, the force-feedback graph of your steering load per car (pause menu), the wiper switch, the look-back key, the "Best" ghost, night, working mirrors, and the renderer
+and end screens, the force-feedback graph of your steering load per car (pause menu), the wiper switch, the look-back key, the "Best" ghost, night, working mirrors, the crowd, marshals and rescue helicopter on every stage (imported ones too), and the renderer
 additions on the Graphics & sound page, set by a quality preset or one by one. The stage always draws at the game's highest quality.
 Ultrawide, curved and triple screens get the field of view of your seat ([docs/screens.md](docs/screens.md)).
 
@@ -76,7 +78,7 @@ Ultrawide, curved and triple screens get the field of view of your seat ([docs/s
     tarmac. On a mixed stage, the shorter part is driven on the wrong tyres.
   - *Pacenotes.* AC tracks have none, so ReRBR generates them from the route. Drive the stage once to check them.
   - The Import is experimental, so the occasional stage will need fixing by hand.
-- **DiRT Rally stages** are converted the same way, so the same caveats about grip apply. Choose the game folder on
+- **DiRT Rally stages** are converted the same way, so the same caveats about grip apply. Choose DiRT Rally's own folder on
   Import; nothing is searched for. Only the Linux (Feral) release has been tested so far, and the rallycross venues
   aren't offered yet.
 - **RSF-encrypted stages** are not decrypted; they stay in the list, marked unavailable.
@@ -94,12 +96,12 @@ Development happens mostly on macOS and Linux, so Windows may have more bugs for
      it: press **Done**, then **Open Anyway** in System Settings → Privacy & Security.
    - **Linux** x86_64: `chmod +x` the `.AppImage` and start it. It needs FUSE 2 or 3; without it, add
      `--appimage-extract-and-run`.
-2. **Start it** and add your sources ([below](#your-game)). The launcher takes it from there.
+2. **Start it** and add your sources ([below](#your-sources)). The launcher takes it from there.
 
-### Your game
+### Your sources
 
-ReRBR plays your own copy of Richard Burns Rally with NGP 7. Its stages and cars come from your sources (Settings ›
-General › Sources), first to last; where two have the same stage or car, the first one's is used:
+ReRBR's stages and cars come from your sources (Settings › General › Sources), first to last. Where two have the
+same stage or car, the first one's is used:
 - **A RallySimFans or other RBR install.** This is the easiest: it has the game, NGP, and the community's cars and
   stages. It is read in place and never written.
 - **The DVD image, and no Windows at all:** the retail stages, cars and rally school come from the game's disc
