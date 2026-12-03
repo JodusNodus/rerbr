@@ -82,7 +82,7 @@ impl SunMask {
                 ),
             ],
         });
-        let passes = context.sun_mask.then(|| {
+        let passes = context.lighting.then(|| {
             let empty = gpu_util::layout(device, "sun mask", &[]);
             let layouts = [frame_layout, &empty, &depth_layout];
             let constants =

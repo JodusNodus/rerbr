@@ -252,7 +252,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --no-sun-maps  --no-surroundings  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
@@ -345,7 +345,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut gauge_mode = 1;
     let mut hide_wheel = false;
     let mut roadside = true;
-    let (mut no_sun_maps, mut no_surroundings) = (false, false);
     let mut wipers = glass::model::Switch::default();
     let mut look_back = false;
     let mut fullscreen = false;
@@ -379,8 +378,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--no-dials" => dials = false,
             "--hide-wheel" => hide_wheel = true,
             "--no-roadside" => roadside = false,
-            "--no-sun-maps" => no_sun_maps = true,
-            "--no-surroundings" => no_surroundings = true,
             "--gauge-mode" => {
                 let value = args.next().ok_or("--gauge-mode needs a mode, 1 on")?;
                 gauge_mode = value.parse().ok().filter(|&n| n >= 1).ok_or(format!("--gauge-mode {value}: 1 on"))?;
@@ -877,8 +874,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 anti_aliasing,
                 reflections,
                 detail,
-                no_sun_maps,
-                no_surroundings,
                 debug_view,
                 ..enhance
             }

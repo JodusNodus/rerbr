@@ -184,14 +184,14 @@ impl PipelineKey {
 /// An opaque alpha-tested stage draw that writes depth: the main view lays its depth first ([`DrawPass`]); with the
 /// sun's mask (`sun_mask`) every opaque one, whose depth the mask is worked out from. The lit draws are left out, since
 /// their alpha is not the texture's alone, but for the car's reflecting ones.
-pub(super) fn prepassed(state: &DrawState, sun_mask: bool, cabin: bool) -> bool {
+pub(super) fn prepassed(state: &DrawState, lighting: bool, cabin: bool) -> bool {
     let opaque = state.depth_test && state.depth_write;
     match &state.shade {
         // The car's opaque draws too (not the characters', whose shade reflects nothing), in the outside views
         // (`GpuDraw::prepassed`): the contact shading then sees the car, its arches and the ground under it. In the
         // in-car view the cabin's interior set's ([`PipelineKey::cabin`]), for its own contact shading.
-        Some(shade) => sun_mask && opaque && !state.blend && (shade.fresnel_max > 0.0 || cabin),
-        None => (cutout(state) || (sun_mask && !state.blend)) && opaque,
+        Some(shade) => lighting && opaque && !state.blend && (shade.fresnel_max > 0.0 || cabin),
+        None => (cutout(state) || (lighting && !state.blend)) && opaque,
     }
 }
 
@@ -220,9 +220,6 @@ pub(super) struct Context {
     /// and the draws after the prepass reading the sun's shadow and the contact shading from their mask (`SUN_MASK`,
     /// `renderer::sun_mask`).
     pub(super) lighting: bool,
-    /// The sun's mask and its prepass (`SUN_MASK`, `renderer::sun_mask`): with the lighting, but for
-    /// [`Enhance::no_sun_maps`](super::Enhance::no_sun_maps).
-    pub(super) sun_mask: bool,
     /// The volumetric fog ([`crate::volumetrics`], with [`Enhance::lighting`]; `VOLUMETRICS` in `shader.wgsl`): the
     /// height fog's near part cut, for the post pass's apply. Without it the shader is built as before.
     pub(super) volumetrics: bool,
@@ -385,7 +382,7 @@ impl Context {
                 alpha_writes(key.lit != 0 && key.blend),
             ),
             DrawPass::DepthPrepass => {
-                let normals = if self.sun_mask { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::empty() };
+                let normals = if self.lighting { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::empty() };
                 ("fs_prepass", true, wgpu::CompareFunction::Greater, key.alpha_test, normals)
             }
             DrawPass::AfterPrepass => {
@@ -472,7 +469,7 @@ impl Context {
                         (
                             "SUN_MASK",
                             f64::from(u8::from(
-                                self.sun_mask
+                                self.lighting
                                     && matches!(key.pass, DrawPass::AfterPrepass | DrawPass::CarMain)
                                     && !key.sky,
                             )),
@@ -483,7 +480,7 @@ impl Context {
                 },
                 targets: &[Some(wgpu::ColorTargetState {
                     // The mask's prepass draws the normals into their own, smaller target.
-                    format: if self.sun_mask && key.pass == DrawPass::DepthPrepass { NORMALS } else { self.format },
+                    format: if self.lighting && key.pass == DrawPass::DepthPrepass { NORMALS } else { self.format },
                     blend: key.blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask,
                 })],

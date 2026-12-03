@@ -51,12 +51,6 @@ pub struct Enhance {
     pub reflections: Reflections,
     /// How much detail the additions draw at (`viewer --detail`, not in [`Enhance::NAMES`]).
     pub detail: Detail,
-    /// Variants of the Low preset under evaluation (`viewer --no-sun-maps`, `--no-surroundings`, not in
-    /// [`Enhance::NAMES`]). Without the sun's maps: no cascades, far or world layer, and without them no sun mask, its
-    /// depth prepass or the screen's ambient occlusion (the headlights' map stays). Without the surroundings: the car's
-    /// paint and glass reflect the baked probes alone, the surroundings cube never drawn.
-    pub no_sun_maps: bool,
-    pub no_surroundings: bool,
     /// What `viewer --debug-view` draws on the cabin's interior-set faces in the in-car view
     /// (`cabin.wgsl` `cabin_debug`): one term of the cabin's light instead of the shaded colour, passed through
     /// the post pass unexposed and untonemapped. Presentation only; off by default, not in [`Enhance::NAMES`].
@@ -275,8 +269,6 @@ impl Enhance {
                         anti_aliasing: enhance.anti_aliasing,
                         reflections: enhance.reflections,
                         detail: enhance.detail,
-                        no_sun_maps: enhance.no_sun_maps,
-                        no_surroundings: enhance.no_surroundings,
                         debug_view: enhance.debug_view,
                     }
                 }

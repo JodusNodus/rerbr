@@ -113,8 +113,8 @@ impl Renderer {
         // At night the moon casts them (`sun_direction` is the moon's then), fitted to every view of the frame and drawn
         // with its first.
         let (light, quality, eye) = (self.shadow_light(), self.sun_quality(), camera::eye(view_projection));
-        let made = (self.enhance.lighting && !self.enhance.no_sun_maps && first)
-            .then(|| sun::cascades(&frame_view.view_projections(), light, quality));
+        let made =
+            (self.enhance.lighting && first).then(|| sun::cascades(&frame_view.view_projections(), light, quality));
         if first {
             self.cascades = made.as_ref().map(|(cascades, _)| *cascades);
         }
