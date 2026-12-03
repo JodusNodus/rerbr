@@ -86,7 +86,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Deformation, cracks, detached parts, dirt | partial | door-detach crash drive (the renderer hangs/detaches doors by DOR1/DET1; no natural detach found yet) |
 | Interactive scenery, fences | done | - |
 | Stage characters, in-car crew, car-flip marshals | done | original run: game captures |
-| Rescue helicopter, bird strike | done | original run: clip orientation |
+| Rescue helicopter (ours since 2026-12-03, every stage), bird strike | done | bird strike: original run, clip orientation |
 | Rain and snow particles | done | - |
 | Windscreen, wipers | partial | crack normal map, camera dirt |
 | Night mode, render enhancements | done (ours) | - |

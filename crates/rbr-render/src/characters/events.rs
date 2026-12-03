@@ -1,66 +1,18 @@
-//! The scripted events on the stage's actors (`notes/gameplay.md` "Scripted events"): the rescue helicopter and its cameras and
-//! dust, the car-flip spectators and camera, and the bird strike's windscreen point.
+//! The scripted events on the stage's actors (`notes/gameplay.md` "Scripted events"): the car-flip spectators and
+//! camera, and the bird strike's windscreen point. The rescue helicopter is ours ([`crate::rescue`]).
 
 use super::load::Role;
-use super::scripted::{self, Burst, Event, Flip, HostCall, Rescue};
-use super::{Characters, OnLine, Thrown};
+use super::scripted::{self, Event, Flip, HostCall};
+use super::{Characters, OnLine};
 use glam::{Mat4, Vec3};
 
 impl Characters {
-    /// Calls the rescue helicopter on the next frame with a car (the game flow's retire codes 1 and 2, `M5662c0`).
-    pub fn call_rescue(&mut self) {
-        self.rescue_called = true;
-    }
-
-    /// Calls the rescue helicopter when the drive reaches step counter `step` (ours, for checks and captures).
-    pub fn set_rescue_step(&mut self, step: Option<u32>) {
-        self.rescue_step = step;
-    }
-
-    /// The rescue helicopter while it runs.
-    pub fn rescue(&self) -> Option<Rescue> {
-        self.rescue.filter(|r| r.active)
-    }
-
-    /// The rescue helicopter's body while it runs: its model's `default` node in stage space (the node
-    /// `CPC_RescueHelicopter::Vf20` reads), for the sound and the captures.
-    pub fn rescue_position(&self) -> Option<Vec3> {
-        self.rescue()?;
-        let actor = self.actors.iter().find(|a| a.spawn.role == Role::Rescue)?;
-        let node = self.models[actor.spawn.model].skeleton.find("default")?;
-        let world = self.pose(actor);
-        Some((actor.placement * world[node]).w_axis.truncate())
-    }
-
     /// The scripted events since the last call.
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
     }
 
-    /// The mode-8 camera (`M5010`, 0x485010) while the helicopter runs: on the driveline 30 m short of its landing
-    /// point, 1.8 m up, looking at its flight point (`UpdateHeli`).
-    pub fn helicam(&self, fov: f32) -> Option<crate::camera::Lens> {
-        let rescue = self.rescue()?;
-        let eye = self.stage_point(rescue.camera())? + Vec3::Y * scripted::CAMERA_LIFT;
-        let (along, height) = rescue.flight();
-        let target = self.stage_point(along)? + Vec3::Y * height;
-        Some(crate::camera::Lens {
-            eye,
-            forward: (target - eye).normalize_or(Vec3::Z),
-            up: Vec3::Y,
-            fov,
-            near: crate::coords::NEAR,
-        })
-    }
-
-    /// The driveline's point at stage distance `distance`, in stage axes.
-    fn stage_point(&self, distance: f32) -> Option<Vec3> {
-        let p = scripted::point_at(&self.driveline, &self.values, distance)?;
-        Some(Vec3::new(p.x, p.z, p.y))
-    }
-
-    /// The flip spectators and the rescue helicopter for one frame (the HUD tick and the helicopter's `Tic` follow
-    /// the frame's steps).
+    /// The flip spectators for one frame (the HUD tick follows the frame's steps).
     pub(super) fn scripted(&mut self, car: OnLine, dt: f32) {
         let emitted = match (self.assist, car.assist) {
             (Some(before), Some(now)) => now.emitted(before),
@@ -72,10 +24,9 @@ impl Characters {
         match self.flip_timer.tick(dt, emitted) {
             Some(Flip::Start(code)) => self.flip_start(car, code),
             Some(Flip::End) => {
-                // The camera's handler goes back to the mode before (it does nothing while the helicopter runs).
-                if self.rescue().is_none() {
-                    self.flip_camera = None;
-                }
+                // The camera's handler goes back to the mode before (ours: also while the helicopter runs, whose
+                // camera comes first, `scripted_camera`).
+                self.flip_camera = None;
                 // flag 1: every active spectator is released.
                 for actor in &mut self.actors {
                     if matches!(actor.spawn.role, Role::Flip(_)) {
@@ -86,35 +37,6 @@ impl Characters {
             }
             None => {}
         }
-        if std::mem::take(&mut self.rescue_called) {
-            self.rescue_start(car);
-        }
-        if let Some(rescue) = &mut self.rescue {
-            if rescue.tic(dt) {
-                self.events.push(Event::RetireBystand);
-            }
-        }
-        self.burst(dt);
-    }
-
-    /// `Burst` while the helicopter runs: dust from the ground under its body. Ours: the ground there is the
-    /// driveline's height at its flight point, not the probe's hit, and the throws stop when its run ends.
-    fn burst(&mut self, dt: f32) {
-        let (Some(rescue), Some(body)) = (self.rescue(), self.rescue_position()) else { return };
-        let Some(ground) = self.stage_point(rescue.flight().0) else { return };
-        let count = self.burst.tick(dt, Some(body.y - ground.y));
-        let at = Vec3::new(body.x, body.z, ground.y + scripted::BURST_LIFT);
-        for _ in 0..count {
-            let velocity = scripted::burst_velocity(&mut self.crt);
-            self.smoke.push((self.frames, at, velocity));
-        }
-    }
-
-    /// The helicopter's dust thrown since the last call: the map's smoke and each particle's playback frame, point
-    /// and velocity, physics axes (for [`crate::particles::Particles::rescue_smoke`]).
-    pub fn take_smoke(&mut self) -> Option<(scripted::Smoke, Vec<Thrown>)> {
-        let smoke = std::mem::take(&mut self.smoke);
-        Some((self.smoke_kind?, smoke)).filter(|(_, s)| !s.is_empty())
     }
 
     /// Gives the flip camera the stage's collision mesh to probe; without it the camera stands where its offset puts it.
@@ -141,14 +63,12 @@ impl Characters {
         let (group, turn) = scripted::flip_group(code);
         let Some(point) = self.track_point(car.track) else { return };
         let heading = scripted::flip_heading([car.direction.x, car.direction.z, car.direction.y], turn);
-        // The camera's handler of the same signal; nothing while the helicopter runs.
-        if self.rescue().is_none() {
-            let physics = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-            let probe = self.probe.as_deref();
-            let segment = |a, b| probe.and_then(|p| p.segment(a, b)).map(|hit| hit.point);
-            self.flip_camera = scripted::flip_camera(physics(point), physics(car.direction), code, segment)
-                .map(|(eye, look)| (physics(eye), physics(look)));
-        }
+        // The camera's handler of the same signal (ours: also while the helicopter runs, whose camera comes first).
+        let physics = |v: Vec3| Vec3::new(v.x, v.z, v.y);
+        let probe = self.probe.as_deref();
+        let segment = |a, b| probe.and_then(|p| p.segment(a, b)).map(|hit| hit.point);
+        self.flip_camera = scripted::flip_camera(physics(point), physics(car.direction), code, segment)
+            .map(|(eye, look)| (physics(eye), physics(look)));
         for actor in &mut self.actors {
             let Role::Flip(n) = actor.spawn.role else { continue };
             if !group.contains(&n) {
@@ -172,31 +92,6 @@ impl Characters {
         let t = track - i as f32;
         let p = Vec3::new(a.x, a.y, a.z).lerp(Vec3::new(b.x, b.y, b.z), t.clamp(0.0, 1.0));
         Some(Vec3::new(p.x, p.z, p.y))
-    }
-
-    /// `CPC_RescueHelicopter::Vf18` (0x452290): `Activate`, then the helicopter at the landing point
-    /// (`FillMatrix`) with a random heading (`rand() * 2 pi / 32767`), playing its fly-in.
-    fn rescue_start(&mut self, car: OnLine) {
-        let length = self.values.last().copied().unwrap_or(0.0);
-        let rescue = Rescue::call(car.distance, length, self.crt.draw() as u32);
-        let Some(point) = self.stage_point(rescue.anchor) else { return };
-        let heading = self.crt.draw() as f32 * 0.000_191_753_45;
-        for actor in &mut self.actors {
-            if actor.spawn.role != Role::Rescue {
-                continue;
-            }
-            actor.placement = Mat4::from_translation(point)
-                * Mat4::from_rotation_y(heading)
-                * Mat4::from_scale(Vec3::splat(actor.spawn.scale));
-            actor.clip = Some((0, self.time));
-            actor.state = 0.0;
-            actor.active = true;
-        }
-        self.rescue = Some(rescue);
-        self.burst = Burst::default();
-        // `Activate` sets mode 8 over the flip camera.
-        self.flip_camera = None;
-        self.events.push(Event::RescueCalled(point));
     }
 
     /// `E02AnimUpdate`'s pair loop for a character placed at the car. `c` (the bird strike's only flag) moves it to

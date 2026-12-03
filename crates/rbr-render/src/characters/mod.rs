@@ -18,12 +18,12 @@
 //!   animation channels on `track-54_*` name ids no `.lbs` item has).
 //!
 //! Ours, not traced: the seed and the stream position of `LuaRandom` and `rand()` ([`random`]; the game seeds both
-//! with `time(NULL)`); the lighting of the faces; `isStart` is passed as 1. The scripted events' characters (car-flip
-//! spectators, helicopter) are shown whenever their event places them.
+//! with `time(NULL)`); the lighting of the faces; `isStart` is passed as 1. The car-flip spectators are shown whenever
+//! their event places them.
 //! - The scripted events ([`scripted`], `notes/gameplay.md` "Scripted events") run on the same actors: the car-flip spectators
-//!   and the rescue helicopter are hidden until their event places them, and the bird strike's run script moves its
-//!   bird to the car. Their events ([`scripted::Event`]) are for the sound and particle systems
-//!   ([`Characters::take_events`]).
+//!   are hidden until their event places them, and the bird strike's run script moves its bird to the car. Their
+//!   events ([`scripted::Event`]) are for the sound and particle systems ([`Characters::take_events`]). The rescue
+//!   helicopter is ours ([`crate::rescue`]), not the retail scripts'.
 
 pub mod anim;
 pub mod cells;
@@ -45,7 +45,7 @@ use rbr_formats::data::Data;
 use rbr_formats::markers::{AnimationTrigger, NamedTrigger, PlainTrigger};
 use rbr_formats::trk::DriveLineRecord;
 use script::{Host, Lua, Value};
-use scripted::{Assist, Burst, Event, FlipTimer, HostCall, Rescue};
+use scripted::{Assist, Event, FlipTimer, HostCall};
 use std::collections::HashMap;
 
 /// `isStart` of a `CSigTrigger` from `TrigLoop` (ours: the scripts do not read it).
@@ -123,8 +123,6 @@ pub struct Characters {
     time: f64,
     /// The playback frames already stepped ([`Characters::follow`]).
     frames: usize,
-    /// The step the rescue helicopter is called at ([`Characters::set_rescue_step`]).
-    rescue_step: Option<u32>,
     /// The stage's visibility cells and the clip planes of the last [`Characters::apply`]'s views (none before the
     /// first: every cell shown).
     cells: Vec<cells::Cell>,
@@ -132,19 +130,10 @@ pub struct Characters {
     /// The scripted events' state.
     flip_timer: FlipTimer,
     assist: Option<Assist>,
-    rescue: Option<Rescue>,
-    rescue_called: bool,
-    /// `rand()` (the loader's, continued).
-    crt: random::CrtRand,
     /// The car-flip camera (mode 13) while the spectators run: its eye and look point, stage axes.
     flip_camera: Option<(Vec3, Vec3)>,
     /// The stage's collision mesh, for the flip camera's probes ([`Characters::set_probe`]).
     probe: Option<std::sync::Arc<crate::stage_probe::StageProbe>>,
-    /// The helicopter's dust: its emitter on this map, its timer and the particles thrown since the last
-    /// [`Characters::take_smoke`] (physics axes: where and how fast).
-    smoke_kind: Option<scripted::Smoke>,
-    burst: Burst,
-    smoke: Vec<Thrown>,
     /// The car's windscreen chart and its model-to-body matrix ([`Characters::set_windscreen`]), the 2D effect
     /// system's LCG and its windscreen point (`RandPair`, chart fractions).
     windscreen: Option<(crate::glass::Windscreen, Mat4)>,
@@ -155,7 +144,8 @@ pub struct Characters {
     pub report: Report,
 }
 
-/// A particle of the helicopter's dust: the playback frame it is thrown on, its point and velocity (physics axes).
+/// A particle of the rescue helicopter's dust ([`crate::rescue`]): the playback frame it is thrown on, its point and
+/// velocity (physics axes).
 pub type Thrown = (usize, Vec3, Vec3);
 
 /// Host calls of the run scripts: the bird strike's ([`HostCall`]); the stage characters' run scripts make none.
@@ -187,7 +177,7 @@ impl Characters {
     pub fn load_with(data: &Data, name: &str, stage: &mut Stage, options: load::Options) -> Result<Characters, String> {
         // Ours: the 2D effect system's seed (its `+0x44` is not traced).
         let options_seed = options.seed;
-        let Loaded { models, clips, spawns, runs, report, crt, cells } = load::load(data, name, stage, options)?;
+        let Loaded { models, clips, spawns, runs, report, cells } = load::load(data, name, stage, options)?;
         let maps = data.install().join("Maps");
         let dls = std::fs::read(rbr_formats::stage_files::file_in(&maps, name, "dls"))
             .map_err(|e| format!("{name}.dls: {e}"))?;
@@ -253,19 +243,12 @@ impl Characters {
             values,
             time: 0.0,
             frames: 0,
-            rescue_step: None,
             cells,
             planes: None,
             flip_timer: FlipTimer::default(),
             assist: None,
-            rescue: None,
-            rescue_called: false,
-            crt,
             flip_camera: None,
             probe: None,
-            smoke_kind: crate::stage::sky_map(name).and_then(scripted::smoke),
-            burst: Burst::default(),
-            smoke: Vec::new(),
             windscreen: None,
             strike_lcg: random::Lcg::new(options_seed),
             strike_at: (0.5, 0.5),
@@ -371,11 +354,7 @@ impl Characters {
         self.start_fired = false;
         self.flip_timer = FlipTimer::default();
         self.assist = None;
-        self.rescue = None;
-        self.rescue_called = false;
         self.flip_camera = None;
-        self.burst = Burst::default();
-        self.smoke.clear();
         self.events.clear();
         self.car = None;
     }
@@ -395,9 +374,6 @@ impl Characters {
         }
         for (end, sample) in frames.skip(self.frames).take((shown + 1).saturating_sub(self.frames)) {
             let car = self.on_line(sample);
-            if self.rescue_step == Some(sample.step) {
-                self.call_rescue();
-            }
             if let Some((left, jumped)) = countdown(sample) {
                 self.countdown(left, jumped);
             }

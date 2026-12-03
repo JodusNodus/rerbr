@@ -2,8 +2,8 @@
 
 use crate::args::Args;
 use crate::draw::{
-    car_lens, demo_hint, dial_values, draw_demo, draw_particles, readout, scripted_camera, show_crew, start_camera,
-    step_characters,
+    apply_scripted, car_lens, demo_hint, dial_values, draw_demo, draw_particles, readout, scripted_camera, show_crew,
+    start_camera, step_scripted,
 };
 use crate::scene::Scene;
 use crate::triple;
@@ -122,12 +122,10 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
                 renderer.set_eye_velocity((here - there) / (now - then) as f32);
             }
         }
-        if let Some(characters) = &mut scene.characters {
-            step_characters(characters, scene.playback.as_ref(), 0.0, scene.live.as_ref().and_then(|l| l.hud.race));
-        }
+        step_scripted(scene, 0.0, scene.live.as_ref().and_then(|l| l.hud.race));
         // The game's start orbit replaces the view until the go, and the helicam while the helicopter runs.
         let camera_record = scene.live.as_ref().and_then(|live| live.hud.camera);
-        let (heli, flip, _) = scripted_camera(scene.characters.as_ref());
+        let (heli, flip, _) = scripted_camera(scene);
         let shown = match page {
             Some(_) => Shown::Player(view),
             None => Shown::of(view, camera_record, heli, flip),
@@ -154,9 +152,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> R
         let (views, centre) = triple::views(&lens, args.screens.as_ref(), screen, args.screen_aspect);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let (view_projection, sky_view_projection) = views[centre];
-        if let Some(characters) = &mut scene.characters {
-            characters.apply(&mut renderer, &view_projections);
-        }
+        apply_scripted(scene, &mut renderer, &view_projections);
         // The particles first: the glass takes their tyre spray.
         draw_particles(scene, &mut renderer, view_projection);
         // The school demo draws the player's car at the replay's pose; else the drive draws as usual.
@@ -425,9 +421,7 @@ pub fn view_projections(scene: &Scene, shown: Shown, look: ChaseLook, fov: f32, 
 fn lens(scene: &Scene, shown: Shown, look: ChaseLook, fov: f32) -> Lens {
     match (&scene.orbit, &scene.playback, &scene.mounts) {
         (Some(orbit), _, _) => orbit.lens(fov),
-        (None, Some(playback), Some(mounts)) => {
-            shown.lens(playback, mounts, scripted_camera(scene.characters.as_ref()).2, look, fov)
-        }
+        (None, Some(playback), Some(mounts)) => shown.lens(playback, mounts, scripted_camera(scene).2, look, fov),
         _ => start_camera(&scene.stage, scene.chase).lens(fov),
     }
 }

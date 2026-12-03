@@ -6,7 +6,7 @@ unless stated. Gameplay timing: [gameplay.md](gameplay.md). Detail dropped here:
 ## Cameras
 
 Chase builder, settings and start orbit in `rbr_render::game_camera`; car views in `rbr_render::views` (modes 1, 3,
-4, 5, 8, 10, 13, CH_CAM, seat shake); helicopter and flip cameras in `rbr_render::characters::scripted`; the go in
+4, 5, 8, 10, 13, CH_CAM, seat shake); the helicam in `rbr_render::rescue` (ours), the flip camera in `rbr_render::characters::scripted`; the go in
 [gameplay.md](gameplay.md). Mode numbers are the game's.
 
 - One camera host (`E15CamHost`, app +0x70): mode +0x00, matrix +0xcc, FOV in degrees +0x2c0, near +0x290, far +0x294 (300.0).

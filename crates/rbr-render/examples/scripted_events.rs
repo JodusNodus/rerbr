@@ -1,6 +1,6 @@
 //! Writes the scripted events of a recorded drive as CSV for `rbr-sound --events`: per recording frame, the rescue
-//! helicopter's body while it runs (`heli`), each bird strike (`bird`) and the helicopter call (`call`), in the
-//! physics frame (z up). Usage: `scripted_events STAGE RECORDING OUT [--rescue-at STEP] [--birdstrike]`.
+//! helicopter's body once called (`heli`, `rbr_render::rescue`), each bird strike (`bird`) and the helicopter call
+//! (`call`), in the physics frame (z up). Usage: `scripted_events STAGE RECORDING OUT [--rescue-at STEP] [--birdstrike]`.
 
 use std::error::Error;
 use std::fmt::Write as _;
@@ -11,6 +11,7 @@ use rbr_render::characters::load::Options;
 use rbr_render::characters::scripted::Event;
 use rbr_render::characters::Characters;
 use rbr_render::playback::Drive;
+use rbr_render::rescue::Helicopter;
 use rbr_render::stage;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -29,24 +30,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     let data = Data::from_env().ok_or("RBR_DATA is not set")?;
     let mut stage = stage::load(&data.install().join("Maps"), &name, Default::default())?;
     let mut characters = Characters::load_with(&data, &name, &mut stage, options)?;
+    let mut rescue = Helicopter::load(&data, &name, &mut stage, options.seed)?;
+    let probe = rbr_render::stage_probe::StageProbe::load(&data, &name).map(std::sync::Arc::new);
+    let posts = rbr_render::roadside::Roadside::load(&data, &name, probe.clone()).posts().to_vec();
+    rescue.set_ground(probe, posts);
+    rescue.set_rescue_step(rescue_at);
     let drive = Drive::parse(&std::fs::read(recording)?)?;
     let physics = |p: Vec3| [p.x, p.z, p.y];
     let mut csv = String::from("frame,kind,x,y,z\n");
     let mut line = |frame: usize, kind: &str, [x, y, z]: [f32; 3]| writeln!(csv, "{frame},{kind},{x},{y},{z}");
-    for (frame, (end, sample)) in drive.frames().enumerate() {
-        if Some(sample.step) == rescue_at {
-            characters.call_rescue();
-        }
+    let frames: Vec<_> = drive.frames().collect();
+    for (frame, &(end, sample)) in frames.iter().enumerate() {
         let car = characters.on_line(sample);
         characters.step(end, car);
-        for event in characters.take_events() {
+        rescue.follow(frames.iter().copied(), frame, &stage, Vec::new);
+        for event in characters.take_events().into_iter().chain(rescue.take_events()) {
             match event {
                 Event::RescueCalled(p) => line(frame, "call", physics(p))?,
                 Event::Birdstrike(p) => line(frame, "bird", physics(p))?,
                 _ => {}
             }
         }
-        if let Some(p) = characters.rescue_position() {
+        if let Some(p) = rescue.position() {
             line(frame, "heli", physics(p))?;
         }
     }

@@ -1,7 +1,7 @@
 //! The scripted events' pure parts (`notes/gameplay.md` "Scripted events"): the car-flip spectators' trigger and placement, the
-//! rescue helicopter's flight and its camera (mode 8), and the bird strike's host calls. [`super::Characters`] runs
-//! them on the characters the exe loads itself (`load_car_flip1..5.lua`, `load_rescuechopper.lua`) and on the stage's
-//! `run_birdstrike` items.
+//! rescue helicopter's dust, and the bird strike's host calls. [`super::Characters`] runs them on the characters the
+//! exe loads itself (`load_car_flip1..5.lua`) and on the stage's `run_birdstrike` items; [`crate::rescue`] (ours, in
+//! place of `load_rescuechopper.lua`) throws the dust.
 //!
 //! - **Flip spectators.** `CCar::Assist8DF0` (0x4e8df0) emits `CSigOutsideAssistance` with a code; the HUD restarts
 //!   its assistance timer, and at 1.0 s and 4.5 s of it emits `CSigInitSpectatorFlipAnimation` start and end
@@ -10,20 +10,12 @@
 //!   heading ([`flip_group`], [`flip_heading`]); the end releases them. The recordings carry no signal, so
 //!   [`Assist::emitted`] reads the emit from the car block: `Assist8DF0` arms the countdown +0x15e4 with 0.5 s
 //!   (30 s on its no-emit path), sets the flip flag +0x9f0 and the override +0x1670 = 4.0.
-//! - **Rescue helicopter.** `CRescueHelicopter::Activate` (0x49bc90) picks a side and lands the helicopter on the
-//!   driveline at the car's distance ([`Rescue::call`]); `Tic` (0x49c170) posts `MSG_RETIRE_BYSTAND` after 24 s
-//!   ([`Rescue::tic`]); `UpdateHeli` (0x49c2e0) flies its point in from 100 m along the driveline and 50 m up over 21 s
-//!   ([`Rescue::flight`]); the mode-8 camera `M5010` (0x485010) stands on the driveline 30 m short of the landing
-//!   point, 1.8 m up, and looks at that point ([`Rescue::camera`]). The helicopter lands at the anchor
-//!   (`FillMatrix`).
 //! - **Bird strike.** `run_birdstrike.lua` calls `app:PlaceCharacterAtCar(a, b, c)` and `app:Birdstrike()`
 //!   ([`HostCall`]).
-//!
-//! Ours: the ground probe (`0x7c755c`) is the driveline's own point; `CDriveLine::Sample` by distance
-//! ([`point_at`]) interpolates the records' points between the two records whose distances bracket it.
+//! - **The helicopter's dust.** `CRescueHelicopter::Burst` (0x49bf90) throws the map's smoke from the ground under
+//!   the helicopter ([`Burst`], [`smoke`]).
 
 use glam::Vec3;
-use rbr_formats::trk::DriveLineRecord;
 use rbr_gameplay::race_clock::{AssistSettings, RaceClock};
 use std::f32::consts::PI;
 use std::ops::Range;
@@ -177,95 +169,6 @@ pub fn flip_camera(
     Some((eye, look))
 }
 
-/// The point (physics axes) the driveline has at stage distance `distance`, from its records' points and distances
-/// (`values`), held at either end. Ours, standing in for `CDriveLine::Sample` (0x50b180).
-pub fn point_at(records: &[DriveLineRecord], values: &[f32], distance: f32) -> Option<Vec3> {
-    let point = |r: &DriveLineRecord| Vec3::new(r.vectors[0].x, r.vectors[0].y, r.vectors[0].z);
-    let first = records.first()?;
-    let next = values.iter().position(|&v| v > distance);
-    let (i, fraction) = match next {
-        Some(0) => return Some(point(first)),
-        None => return Some(point(records.last()?)),
-        Some(k) => {
-            let (a, b) = (values[k - 1], values[k]);
-            (k - 1, if b > a { (distance - a) / (b - a) } else { 0.0 })
-        }
-    };
-    let (a, b) = (point(records.get(i)?), point(records.get(i + 1)?));
-    Some(a.lerp(b, fraction))
-}
-
-/// `CRescueHelicopter` (0x49bb10-0x49c5d0): its anchor on the driveline, the side it comes from and its time.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rescue {
-    /// The car's driveline distance when it was called (`Thunk4F0(+0x48)`).
-    pub anchor: f32,
-    /// +0x60: +1 or -1, which way along the driveline it comes from.
-    pub side: f32,
-    /// +0x14: seconds since the call.
-    pub level: f32,
-    /// Flag bit 0: active (the 24 s run).
-    pub active: bool,
-}
-
-/// `Tic` ends the run here (`E20PastLimit`).
-pub const RESCUE_SECONDS: f32 = 24.0;
-/// `UpdateHeli`'s flight time, distance along the driveline and climb.
-const FLIGHT_SECONDS: f32 = 21.0;
-const FLIGHT_DISTANCE: f32 = 100.0;
-const FLIGHT_CLIMB: f32 = 40.0;
-const FLIGHT_FLOOR: f32 = 10.0;
-/// Where the mode-8 camera stands: `Activate` samples the driveline 30 m (`0x72f42c`) back from the anchor, away
-/// from the side the helicopter comes from, and lifts the point by 1.8 m (`0x73088c`). The C++ reconstruction
-/// (`RBR_E20_Heli.cpp`) drops the 30 m; the decompile and the image have it.
-const CAMERA_BACK: f32 = 30.0;
-pub const CAMERA_LIFT: f32 = 1.8;
-
-impl Rescue {
-    /// `Activate`: `anchor` is the car's driveline distance, `length` the driveline's last distance (`Last`), `roll`
-    /// a `rand()` (0..=0x7fff). From 200 m into the stage it comes from behind when the stage ends within 200 m,
-    /// else from either side by the roll; before 200 m from ahead.
-    pub fn call(anchor: f32, length: f32, roll: u32) -> Rescue {
-        let side = if 0.0 <= anchor - 200.0 {
-            if length < anchor + 200.0 || roll > 0x3ffe {
-                -1.0
-            } else {
-                1.0
-            }
-        } else {
-            1.0
-        };
-        Rescue { anchor, side, level: 0.0, active: true }
-    }
-
-    /// `Tic`: the time runs while active; true on the frame it reaches 24 s, which deactivates it and posts
-    /// `MSG_RETIRE_BYSTAND` (`E60_56a120`).
-    pub fn tic(&mut self, dt: f32) -> bool {
-        if !self.active {
-            return false;
-        }
-        self.level += dt;
-        if RESCUE_SECONDS <= self.level {
-            self.active = false;
-            self.level = 0.0;
-            return true;
-        }
-        false
-    }
-
-    /// The mode-8 camera's driveline distance (+0x50, without its lift).
-    pub fn camera(&self) -> f32 {
-        self.anchor - self.side * CAMERA_BACK
-    }
-
-    /// `UpdateHeli`: the flight point as a driveline distance and a height over the ground there. `v` falls from 1 to
-    /// 0 over 21 s: the point comes from 100 m along the driveline (by the side) and 50 m up to 10 m over the anchor.
-    pub fn flight(&self) -> (f32, f32) {
-        let v = if self.active { (1.0 - self.level * (1.0 / FLIGHT_SECONDS)).clamp(0.0, 1.0) } else { 0.0 };
-        (self.side * v * FLIGHT_DISTANCE + self.anchor, v * FLIGHT_CLIMB + FLIGHT_FLOOR)
-    }
-}
-
 /// The helicopter's dust on a map ([`smoke`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Smoke {
@@ -356,10 +259,8 @@ pub enum Event {
     /// `CSigInitSpectatorFlipAnimation` start, with its code.
     FlipStart(u32),
     FlipEnd,
-    /// The rescue helicopter was called, landing at this stage point.
+    /// The rescue helicopter was called, landing at this stage point ([`crate::rescue`]).
     RescueCalled(Vec3),
-    /// 24 s after the call: `MSG_RETIRE_BYSTAND`.
-    RetireBystand,
     /// `CSigBirdstrike` at this stage point (`CCollisionSnd::OnBirdstrike` plays `birdhit.wav`).
     Birdstrike(Vec3),
 }
@@ -411,31 +312,6 @@ mod tests {
         assert!((flip_heading([0.0, 1.0, 0.0], false) + PI / 2.0).abs() < 1e-6);
         assert!((flip_heading([0.0, -1.0, 0.0], false) - PI / 2.0).abs() < 1e-6);
         assert!((flip_heading([-1.0, 0.0, 0.0], true) - PI).abs() < 1e-6);
-    }
-
-    #[test]
-    fn the_helicopter_side_flight_and_retire() {
-        assert_eq!(Rescue::call(150.0, 5000.0, 0x7fff).side, 1.0);
-        assert_eq!(Rescue::call(4900.0, 5000.0, 0).side, -1.0);
-        assert_eq!(Rescue::call(1000.0, 5000.0, 0x3ffe).side, 1.0);
-        assert_eq!(Rescue::call(1000.0, 5000.0, 0x3fff).side, -1.0);
-
-        let mut rescue = Rescue::call(1000.0, 5000.0, 0);
-        assert_eq!(rescue.flight(), (1100.0, 50.0));
-        assert_eq!(rescue.camera(), 970.0);
-        let mut posted = Vec::new();
-        for frame in 1..=1300 {
-            if rescue.tic(0.02) {
-                posted.push(frame);
-            }
-            if frame == 1050 {
-                assert_eq!(rescue.flight(), (1000.0, 10.0));
-            }
-        }
-        // 24 s of 0.02 s frames (f32 sums reach 24 a frame late).
-        assert_eq!(posted.len(), 1);
-        assert!((1200..=1201).contains(&posted[0]), "{posted:?}");
-        assert!(!rescue.active);
     }
 
     #[test]
@@ -496,17 +372,5 @@ mod tests {
         let mut crt = super::super::random::CrtRand::srand(1);
         let v = burst_velocity(&mut crt);
         assert!(v.z == 0.5 && v.truncate().length() < 15.0 && v.truncate().length() > 1.0, "{v}");
-    }
-
-    #[test]
-    fn the_driveline_point_by_distance() {
-        let v = |x, y, z| rbr_formats::trk::Vec3 { x, y, z };
-        let record =
-            |x: f32| DriveLineRecord { vectors: [v(x, 0.0, 1.0), v(1.0, 0.0, 0.0)], value: x, unknown_u16: [0; 2] };
-        let records = [record(0.0), record(10.0), record(30.0)];
-        let values = [0.0, 10.0, 30.0];
-        assert_eq!(point_at(&records, &values, 20.0), Some(Vec3::new(20.0, 0.0, 1.0)));
-        assert_eq!(point_at(&records, &values, -5.0), Some(Vec3::new(0.0, 0.0, 1.0)));
-        assert_eq!(point_at(&records, &values, 99.0), Some(Vec3::new(30.0, 0.0, 1.0)));
     }
 }

@@ -72,8 +72,8 @@ Map 41 stage template: BTB prepare copies the embedded `Maps/track-41_M.fnc` + `
 
 Rendering (viewer screenshot, 56 lines): the 1.02 patch's car shaders `VertexShaders/Fog/*.vso` +
 `PixelShaders/Fog/*.pso` (version-token check, `car/files.rs:110` via `car/mod.rs:527-528`); the characters add their
-`.ini`, `_shaders.ini`, `SGS/textures/*.dds`, `SGA/anim_flip_car_*.sga`, `anim_ultra_idle_01.sga`, the rescue
-helicopter (`SGS/rescuechopper.*`, `SGA/rescuechopper*.sga`, `characters/load.rs`); `Textures/fence.dat` (fences,
+`.ini`, `_shaders.ini`, `SGS/textures/*.dds`, `SGA/anim_flip_car_*.sga`, `anim_ultra_idle_01.sga` (the rescue
+helicopter is ours since 2026-12-03, built in: no `rescuechopper.*` read); `Textures/fence.dat` (fences,
 `fences/mod.rs:97`; bypass reads the archive, else the procedural stand-ins, confirmed by the `2/2 textures`
 log line either way).
 
@@ -89,7 +89,7 @@ Gameplay: the above plus `Misc/times.ini`, `ai.ini`/`aidrv.ini`, the flip script
 launcher's school page reads `Maps/track-81_M.dls` (`school_page.rs:251`, launcher screenshot only).
 `Root/ghosts.rbz` (school demo, `school_demo.rs:33,58`) is not reached by any scenario run.
 
-Counts per group: boot 17 retail lines; screenshot 56 (30 spectator/helicopter, 14 patch shaders, 2 Generic, rest
+Counts per group: boot 17 retail lines; screenshot 56 (30 spectator/helicopter before the helicopter was ours, 2026-12-03; 14 patch shaders, 2 Generic, rest
 shared); sound probe 19 system lines (7 more are the probe's retail stage, excluded); launcher 21 (incl. the school
 `.dls`). `*_glow` texture probes and the absent `PC_InputFilter.ini` at top/`audio.dat.disabled` variants log
 `missing` and read nothing.

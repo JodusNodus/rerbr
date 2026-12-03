@@ -1510,6 +1510,23 @@ set (`i_drivers`: the RSF Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is n
 `Cam_internal` the cockpit eye saw the driver's helmet from the back (the Fiesta without its `_personal.ini`). Tests: `tests/characters_data.rs`,
 `scripted_data.rs`, `crew_data.rs`.
 
+## Rescue helicopter (ours, 2026-12-03)
+
+`rescue/` replaces the retail scripts' helicopter (`load_/run_rescuechopper.lua`, `rescuechopper.*`; no retail branch)
+on every stage, install or not. Model: `assets/helicopter/rescue_ec135.glb` (EC135 by Proxecto cREAgal, CC BY-NC-SA
+4.0, `CREDITS.md`; 4.8 MB, 50k triangles, made by `scripts/helicopter-convert.py` in Blender), built in; nodes `body`,
+`main_rotor`, `tail_rotor`, metres, +Y up, nose +Z; JPEGs to DXT1 at load (~130 ms). Trigger: the flow's retire codes
+1 and 2 (`take_rescue_call`), key K, `--rescue-at STEP` (first frame at or past it). `site::plan` (3–40 ms, seeded by
+`--seed` and the step): rings 20–90 m round the car, a local probe from collision plus drawn solid faces (the retail
+`.col` covers only the road's edge), slope, skids, a 6 m disc, posts, people within 7 m, foliage cover (alpha-tested
+faces, 1 m cells sampled over each face: forest cards are long), 10 m off the driveline; tiers Clear, Road (on the
+road), Fallback (35 m ahead). The way in: the eye on the road nearest the car that sees the site, the approach turned
+until 420 m of clear path. `flight` (pure): 35 m/s cruise, flare and descent, touchdown at 19.5 s (retail 19.6), rotors
+wind down from 24.5 s; it stays. Helicam (mode 8) while under `HELICOPTER_TIME`; the retail Burst/Smoke dust fed with
+its position. Cost: 0.9 ms CPU a frame while it moves (44k vertices transformed, 3.9 MB uploaded, like the car's
+parts), none once the rotors stop; helicam frame 1.6 ms GPU (62.8k triangles) on 64_E. Test
+`scripted_data.rs::the_rescue_helicopter_lands_on_clear_ground_near_the_car` (64_E: Clear, 90 m).
+
 ## Fences and dials
 
 - Car textures' own night glow (ours): `X_glow.dds` beside a car texture `X.dds` is its emissive mask (`StageTexture.glow`, read in `car/files.rs`), lit by `backlit` like an RBRHUD gauge's `emissive_mask` (`views.glows`, alpha unless DXT1, no day term); an `Image::Dial` texture keeps its own mask. Checked on DiRT_131 `dr_int_main` at 22:30 (interior lit) and 14:00 (byte-identical to without). A lit lamp's part (`lit_class` 3) with a glow mask shines by the mask's colour in `lamp_shown` instead (where and in what hue it shines) and takes no backlight; retail cars have no such masks, so they are unchanged.
