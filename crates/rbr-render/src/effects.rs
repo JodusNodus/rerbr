@@ -55,8 +55,7 @@ struct Uniform {
     street: [[f32; 4]; 2 * MAX_STREET],
     /// x the share of the billowing dust's alpha a mirror's pass keeps (1 in the main view).
     mirror: [f32; 4],
-    /// x 1 when the soft particles sample the froxel volume at their depth ([`crate::volumetrics`]); y 1 when the
-    /// composite keeps their coverage out of its fog ([`Effects::set_covered`]).
+    /// x 1 when the soft particles sample the froxel volume at their depth ([`crate::volumetrics`]).
     volume: [f32; 4],
 }
 
@@ -101,8 +100,6 @@ pub(crate) struct Effects {
     /// The volume's sampler, and whether the soft particles sample it ([`crate::volumetrics`]).
     linear: wgpu::Sampler,
     volumetric: bool,
-    /// Whether the soft particles draw over the resolved frame at its own size ([`Effects::set_covered`]).
-    covered: bool,
 }
 
 impl Effects {
@@ -286,7 +283,6 @@ impl Effects {
             sun_map: sun_map.clone(),
             volume: view,
             volumetric,
-            covered: false,
             group,
             empty,
             rain,
@@ -356,15 +352,6 @@ impl Effects {
         self.cabin_mask = mask;
     }
 
-    /// Whether the soft particles draw after the temporal anti-aliasing's frame (over its resolve, at half size laid
-    /// over it, or into the upscaling's frame): their alpha then adds their coverage to the frame's glass mask, which
-    /// keeps the composite's fog off them (`volume_march` in `post.wgsl`), so they fog themselves to their own depth.
-    /// Else (no resolve) the composite fogs them to the background's depth and they take it back out
-    /// (`volume_lit_rgb` in `particles.wgsl`).
-    pub(crate) fn set_covered(&mut self, covered: bool) {
-        self.covered = covered;
-    }
-
     /// The eye's velocity for the next frame, where the frames do not move it in time (a screenshot).
     pub(crate) fn set_velocity(&mut self, velocity: Vec3) {
         self.velocity = velocity;
@@ -426,7 +413,7 @@ impl Effects {
             street_light: self.street.0,
             street: self.street.1,
             mirror: [1.0, 0.0, 0.0, 0.0],
-            volume: [f32::from(u8::from(self.volumetric)), f32::from(u8::from(self.covered)), 0.0, 0.0],
+            volume: [f32::from(u8::from(self.volumetric)), 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.uniform, 0, bytes_of(&uniform));
         self.written = uniform;

@@ -289,7 +289,6 @@ impl Renderer {
             volumetrics: enhance.lighting,
             debug_view: enhance.debug_view.code(),
             cube_shift: reflection::cube_shift(surroundings_side),
-            taa,
         });
         let mut pipelines = Pool::new(context.clone());
         // A draw of a mesh whose indices start at `first_index` in the shared buffer, with its pipelines and bind group.

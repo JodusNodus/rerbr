@@ -147,7 +147,9 @@ impl SkidPass {
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    // The frame's alpha is the glass mask (`renderer::pipelines::alpha_writes`): the marks lie on the
+                    // stage, and write none.
+                    write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             multiview_mask: None,
