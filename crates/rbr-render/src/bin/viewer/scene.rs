@@ -3,6 +3,7 @@
 use crate::args::{Args, HudOptions};
 use crate::loading::Step;
 use rbr_formats::data::Data;
+use rbr_input::controls::Controls;
 use rbr_recording::detach::{DoorAngle, PartPose};
 use rbr_render::actors::{self, Actors};
 use rbr_render::atmosphere::Rain;
@@ -18,7 +19,7 @@ use rbr_render::glass;
 use rbr_render::hud::model::{CustomKey, HudModel};
 use rbr_render::hud::pace;
 use rbr_render::hud::school;
-use rbr_render::live::{Controls, Live};
+use rbr_render::live::Live;
 use rbr_render::mirrors;
 use rbr_render::particles;
 use rbr_render::playback::{Drive, Playback};
@@ -48,7 +49,7 @@ pub struct Scene {
     /// The player's camera choices for the car.
     pub cameras: camera_prefs::Session,
     /// The car's force-feedback sensitivities, which the pause menu sets.
-    pub ffb: rbr_render::ffb::Session,
+    pub ffb: rbr_input::ffb::Session,
     /// The particles a drive throws.
     pub particles: Option<particles::Drawn>,
     /// The stage's characters and, with a drive, the rescue helicopter.
@@ -219,8 +220,8 @@ fn load_scene<'scope, 'env>(
 ) -> Result<Scene, String> {
     let error = |e: car::Error| e.to_string();
     let car_key = args.pack_car.key.clone().or_else(|| args.car.as_deref().map(camera_prefs::car_key));
-    let started = args.live.as_deref().map_or([100; 3], rbr_render::ffb::started);
-    let ffb = rbr_render::ffb::Session::load(args.bindings_file.as_deref(), car_key.clone(), &args.ffb, started);
+    let started = args.live.as_deref().map_or([100; 3], rbr_input::ffb::started);
+    let ffb = rbr_input::ffb::Session::load(args.bindings_file.as_deref(), car_key.clone(), &args.ffb, started);
     let cameras = camera_prefs::Session::load(args.cameras.as_deref(), car_key);
     if (args.drive.is_some() || args.live.is_some()) && (args.stage.is_none() || args.car.is_none()) {
         return Err("--drive and --live need a stage and --car".to_owned());

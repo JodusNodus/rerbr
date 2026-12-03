@@ -7,7 +7,7 @@ use sdl3_sys::gamepad::*;
 use sdl3_sys::init::SDL_INIT_GAMEPAD;
 use sdl3_sys::joystick::SDL_UpdateJoysticks;
 
-use crate::hud::pause::Nav;
+use crate::nav::Nav;
 use crate::sdl::Subsystem;
 
 /// A held button repeats its move after this and then this often.

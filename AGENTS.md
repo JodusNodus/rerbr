@@ -65,6 +65,7 @@ same paths.
 | `crates/rbr-school` | Rally school: lessons, filter bank, verdict, on `rbr_gameplay::format` |
 | `crates/rbr-standalone` | The physics program (`--boot`, `--live`) |
 | `crates/rbr-render` | wgpu renderer and the driving window (`viewer`) |
+| `crates/rbr-input` | Live input: bindings, joysticks, the control payload (`controls`), force feedback, wheel rotation and rev lights, H-shifter, menu gamepads; `input_check` |
 | `crates/rbr-sound` | Gameplay sound from the SND1 record |
 | `crates/rbr-launcher` | The launcher (binary `rerbr`) |
 | `crates/rbr-recording` | Harness recording and live record readers |

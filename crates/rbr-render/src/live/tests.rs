@@ -7,36 +7,11 @@ use rbr_recording::damage::Damage;
 use rbr_recording::detach::{self, PartPose};
 use rbr_recording::hud;
 use rbr_recording::hud::RaceHud;
-use rbr_recording::input::CELL_BUTTON;
 use rbr_recording::live as records;
 use rbr_recording::particles;
 use rbr_recording::sound::{NgpSound, Sound};
 use rbr_recording::splits::Splits;
 use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, MAGIC, WHEELS, WHEEL_BYTES};
-
-/// The eight payload words.
-fn words(p: [u8; CONTROL_BYTES]) -> [u32; 8] {
-    std::array::from_fn(|i| u32::from_le_bytes(p[4 * i..4 * i + 4].try_into().unwrap()))
-}
-
-#[test]
-fn payload_is_the_input_at_full_precision() {
-    use rbr_recording::input::Payload;
-    let controls = Controls {
-        throttle: 0.3,
-        brake: 1.0,
-        steering: -0.123_456,
-        flags: GEAR_UP,
-        keys_steer: true,
-        ..Default::default()
-    };
-    let Ok(Payload::Input(input)) = Payload::read(&controls.payload()) else { panic!("an input payload") };
-    assert_eq!((input.throttle, input.brake, input.steering), (0.3, 1.0, -0.123_456));
-    assert_eq!((input.flags, input.cells), (GEAR_UP as u8, [CELL_BUTTON, 0, 0, 0, 0]));
-    let w = words(Controls { flags: SELECT_GEAR, gear: 3, ..Default::default() }.payload());
-    assert_eq!((w[5], w[6], w[7]), (SELECT_GEAR, 3, rbr_recording::input::INPUT_MAGIC));
-    assert_eq!(Payload::read(&controls.payload()).map(|p| p.periods()), Ok(1));
-}
 
 #[test]
 fn hud_labels_the_gears_and_converts_units() {

@@ -2,7 +2,7 @@
 
 How a gamepad stick and the keys become the steering the car gets, so that both feel good on every surface without
 changing the physics. Issue #6 (gamepads: triggers, a steering filter, vibration). Code: `rbr_gameplay::steering`
-(the shaping and the cells), `rbr_gameplay::filter` (the hook), `rbr_render::devices` (the stick's gate and dead
+(the shaping and the cells), `rbr_gameplay::filter` (the hook), `rbr_input::devices` (the stick's gate and dead
 zone), `rbr-standalone` `--stick-steering`/`--key-steering`, the launcher's Controls page. The 1.02 filter and poll are
 in [gameplay.md](gameplay.md) "Input filter" and "Device poll".
 
@@ -44,7 +44,7 @@ step; the last two need only the input.
 
 Two layers, both ours, both on the input side:
 
-1. The device (viewer, `rbr_render::devices`): a stick is an axis of a device SDL or evdev calls a gamepad (evdev:
+1. The device (viewer, `rbr_input::devices`): a stick is an axis of a device SDL or evdev calls a gamepad (evdev:
    `BTN_SOUTH`; SDL: `SDL_IsGamepad` and its mapping's `leftx`/`lefty`, `rightx`/`righty`) with a partner axis. Its
    value is read as a square gate with the partner, then the dead zone and saturation (`[steering]`
    `stick_dead_zone`, `stick_saturation`, percent); the poll's cell becomes 1 (`CELL_STICK`). The payload carries the

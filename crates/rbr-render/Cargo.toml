@@ -10,22 +10,12 @@ name = "viewer"
 path = "src/bin/viewer/main.rs"
 
 [[bin]]
-name = "input_check"
-path = "src/bin/input_check/main.rs"
-
-[[bin]]
 name = "texture-pack"
 path = "src/bin/texture-pack.rs"
 
 [lib]
 name = "rbr_render"
 path = "src/lib.rs"
-
-[features]
-# The packages' build (scripts/package.sh) and CI's Ubuntu runner, which has no SDL3 package: SDL3 built from its
-# source (needs cmake) and linked in, so nothing needs SDL3 installed. Only its joystick and haptic parts are used, so
-# it is built without video (no X11 or Wayland).
-sdl-static = ["sdl3-sys/build-from-source-static", "sdl3-sys/no-sdl-video", "sdl3-sys/sdl-unix-console-build"]
 
 [dependencies]
 rbr-counters = { path = "../rbr-counters" }
@@ -36,6 +26,7 @@ rbr-school = { path = "../rbr-school" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-btb = { path = "../rbr-btb" }
 rbr-image = { path = "../rbr-image" }
+rbr-input = { path = "../rbr-input" }
 rbr-sound = { path = "../rbr-sound" }
 bytemuck = { version = "1.25", features = ["derive"] }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default
@@ -49,7 +40,6 @@ sha2 = "0.10"
 wgpu = "30"
 winit = "0.30"
 hound = "3.5"
-sdl3-sys = "0.7"
 rayon = "1"
 texpresso = { version = "2.0.2", features = ["rayon"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
@@ -72,11 +62,6 @@ winresource = { version = "0.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
-# `ffb::dinput_probe`: DirectInput's interfaces (the version wgpu-hal uses).
-windows = { version = "0.62", features = ["Win32_Devices_HumanInterfaceDevice", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [dev-dependencies]
 naga = { version = "30.0.1", features = ["wgsl-in", "spv-out"] }

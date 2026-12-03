@@ -30,13 +30,13 @@ use std::time::Instant;
 
 use crate::playback::Drive;
 pub use crate::stage::InteractivePose;
+use rbr_input::controls::Controls;
 use rbr_recording::camera::Camera;
 use rbr_recording::clock::StepClock;
 pub use rbr_recording::damage::Damage;
 use rbr_recording::detach::{DoorAngle, PartPose};
 pub use rbr_recording::gearbox::{Gearbox, GBX1};
 pub use rbr_recording::hud::RaceHud;
-use rbr_recording::input::{Input, CELL_AXIS, CELL_BUTTON};
 pub use rbr_recording::menu::Menu;
 use rbr_recording::particles::{CarDamage, Event as ParticleEvent, TyreParticles};
 pub use rbr_recording::realtime::Step;
@@ -61,65 +61,6 @@ const KEPT_STEPS: usize = 200;
 /// How long a closed live process may take to end on its own (it writes the rally's files at the end of its input)
 /// before it is killed.
 const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-/// Flag bits of the payload's word 5.
-pub const GEAR_UP: u32 = 1;
-pub const GEAR_DOWN: u32 = 2;
-/// Selects `Controls::gear` (`CDrive::M6840`, 0x506840).
-pub const SELECT_GEAR: u32 = 4;
-/// The call for help: flag 0x20 of the input's action bits (the quantized byte 0's, which the car's payload carries
-/// as 0x10).
-pub const CALL_FOR_HELP: u32 = rbr_gameplay::control::CALL_FOR_HELP as u32;
-/// Accepts the race's message box (`rbr_recording::input::ACCEPT_MESSAGE`).
-pub const ACCEPT_MESSAGE: u32 = rbr_recording::input::ACCEPT_MESSAGE as u32;
-/// The pause menu's confirmed retire (`rbr_recording::input::RETIRE`).
-pub const RETIRE: u32 = rbr_recording::input::RETIRE as u32;
-
-/// One step's controls.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Controls {
-    pub brake: f32,
-    pub throttle: f32,
-    pub handbrake: f32,
-    pub clutch: f32,
-    /// -1 (left) to 1 (right).
-    pub steering: f32,
-    pub flags: u32,
-    /// The gear [`SELECT_GEAR`] selects: 0 reverse, 1 neutral, 2 first.
-    pub gear: u8,
-    /// The steering is the keys' (the game filters it through its digital button cell), not an axis.
-    pub keys_steer: bool,
-    /// The ignition is held ([`crate::bindings::Action::Ignition`]): the payload's aux bit.
-    pub ignition: bool,
-    /// The direct gear actions held and bound, bit `k` for reverse, neutral, first to sixth
-    /// (`rbr_recording::input::Input::gears_held`).
-    pub gears_held: u8,
-    pub gears_bound: u8,
-    /// The filter cell per channel when the poll chose them ([`crate::devices::Input`]); else the steering's by
-    /// `keys_steer` and the axis cell for the rest.
-    pub cells: Option<[u8; 5]>,
-}
-
-impl Controls {
-    /// The 32-byte input payload (`rbr_recording::input`).
-    pub fn payload(&self) -> [u8; CONTROL_BYTES] {
-        let steering = if self.keys_steer { CELL_BUTTON } else { CELL_AXIS };
-        Input {
-            throttle: self.throttle,
-            brake: self.brake,
-            handbrake: self.handbrake,
-            clutch: self.clutch,
-            steering: self.steering,
-            flags: self.flags as u8,
-            cells: self.cells.unwrap_or([steering, CELL_AXIS, CELL_AXIS, CELL_AXIS, CELL_AXIS]),
-            aux: self.ignition,
-            gear: self.gear,
-            frames: 0,
-            gears_held: self.gears_held,
-            gears_bound: self.gears_bound,
-        }
-        .to_bytes()
-    }
-}
 
 /// What the live process reports after each frame (its HUD record, `rbr_recording::hud`): the gear, the engine speed
 /// and the car speed, and from `rbr-standalone` the race clock (HUD2) and the steering force (FFB1,

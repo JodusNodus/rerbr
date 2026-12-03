@@ -2465,6 +2465,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-input"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rbr-formats",
+ "rbr-gameplay",
+ "rbr-recording",
+ "sdl3-sys",
+ "windows 0.62.2",
+ "winit",
+]
+
+[[package]]
 name = "rbr-launcher"
 version = "0.1.0-alpha.8"
 dependencies = [
@@ -2481,6 +2494,7 @@ dependencies = [
  "rbr-dirt-rally",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-input",
  "rbr-recording",
  "rbr-render",
  "rbr-school",
@@ -2540,17 +2554,16 @@ dependencies = [
  "rbr-formats",
  "rbr-gameplay",
  "rbr-image",
+ "rbr-input",
  "rbr-physics",
  "rbr-recording",
  "rbr-school",
  "rbr-sound",
- "sdl3-sys",
  "sha2",
  "texpresso",
  "wayland-client",
  "wayland-protocols",
  "wgpu",
- "windows 0.62.2",
  "windows-sys 0.61.2",
  "winit",
  "winresource",
