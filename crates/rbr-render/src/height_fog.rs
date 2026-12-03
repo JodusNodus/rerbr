@@ -61,7 +61,7 @@ pub(crate) fn is_volume(a: &Atmosphere) -> bool {
 }
 
 /// The share of a linear `FogEnd` the mist sees at its base and the mist's scale height, by the section's weather word.
-pub(crate) fn kind(section: &str) -> (f32, f32) {
+fn kind(section: &str) -> (f32, f32) {
     if section.contains("heavyfog") {
         HEAVY_FOG
     } else if section.contains("lightfog") {

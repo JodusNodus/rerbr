@@ -393,9 +393,6 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
             let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
             (pixels.len() == crate::post::GRADE_BYTES && (width, height) == (32, 256)).then(|| pixels.into())
         });
-        atmosphere.haze_hue = air.fog_color.map(Vec3::from);
-        atmosphere.aerosol = air.aerosol;
-        atmosphere.haze_reach = air.reach.filter(|r| *r > 0.0);
         atmosphere.mist = air.mist;
         atmosphere.sky_tint = air.sky_tint;
         atmosphere.saturation = air.saturation;

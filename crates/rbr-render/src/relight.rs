@@ -254,6 +254,31 @@ pub fn site(map: u32, at: Option<(f32, f32)>, country: Option<&str>, name: &str,
     (latitude, longitude, day)
 }
 
+/// The climate of a stage's place (ours), which picks its clear day's air (`skylight::Climate`): the 1.02 rallies by
+/// the map's number as [`site`] places them, any other stage by its `country` (an ISO code); a `snow` stage, and a
+/// place not known, clean air.
+pub fn climate(map: u32, country: Option<&str>, snow: bool) -> crate::skylight::Climate {
+    use crate::skylight::Climate::*;
+    match map {
+        10..=19 | 93..=98 | 41..=49 | 80 | 81 => return Clean, // arctic, Mont Blanc
+        20..=29 | 71..=79 | 82..=89 | 51..=59 => return Maritime, // british, Hokkaido
+        31..=39 => return Arid,                                // Western Australia
+        61..=69 => return Continental,                         // USA
+        _ => {}
+    }
+    if snow {
+        return Clean;
+    }
+    match country.unwrap_or("").to_ascii_uppercase().as_str() {
+        "GB" | "IE" | "PT" | "NL" | "BE" | "JP" | "NZ" => Maritime,
+        "AU" | "AR" | "CY" | "GR" | "KE" | "LB" | "MX" => Arid,
+        "DE" | "ES" | "CZ" | "HU" | "IT" | "LT" | "LV" | "PL" | "RO" | "SK" | "SM" | "UA" | "US" | "CN" | "BR"
+        | "MG" | "EE" => Continental,
+        // FI, SE, NO, CH, AT, SI, MC, CA and the unknown; FR, whose Joux Verte photograph the clean air is set by.
+        _ => Clean,
+    }
+}
+
 /// The rally region of each country RallySimFans gives its stages, by ISO code: latitude and longitude (ours, rounded).
 const COUNTRIES: [(&str, (f32, f32)); 39] = [
     ("AR", (-31.4, -64.2)), // Córdoba
@@ -736,6 +761,20 @@ fn slope(xs: &[f32], ys: &[f32]) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_climate_follows_the_rally_or_the_country() {
+        use crate::skylight::Climate::*;
+        assert_eq!(
+            [10, 21, 33, 45, 54, 65].map(|map| climate(map, None, false)),
+            [Clean, Maritime, Arid, Clean, Maritime, Continental]
+        );
+        assert_eq!(
+            [Some("gb"), Some("GR"), Some("DE"), Some("FR"), Some("FI"), None].map(|c| climate(500, c, false)),
+            [Maritime, Arid, Continental, Clean, Clean, Clean]
+        );
+        assert_eq!(climate(500, Some("DE"), true), Clean, "a snow stage's air is clean");
+    }
 
     #[test]
     fn open_ground_is_the_light_most_vertices_keep_without_the_sun() {

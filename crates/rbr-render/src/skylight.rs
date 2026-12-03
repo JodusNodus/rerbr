@@ -3,10 +3,10 @@
 //! (`sky_lut.wgsl`) for the sky's light, the haze between the eye and the stage, the sunlight's colour, and the sky's
 //! irradiance and blurred reflection for the lit draws (image-based light).
 //!
-//! The air is ours, the same on every stage ([`Air`]): the game's own scattering values (`Rayleigh_Multiplier`,
-//! `Mie_Multiplier`, `Turbidity`) drive shaders that are not reproduced, and most are 0.001 or 0. The section
-//! ([`Atmosphere`]) only picks the weather's air: Rayleigh, ozone, an aerosol and a ground haze that hides
-//! [`FOG_COVER`] of the stage at the air's reach, or under the section's fog at its `FogEnd`. Under an overcast sky ([`Atmosphere::overcast`]) the sky is the cloud
+//! The air is ours ([`Air`]): the game's own scattering values (`Rayleigh_Multiplier`, `Mie_Multiplier`, `Turbidity`)
+//! drive shaders that are not reproduced, and most are 0.001 or 0. The weather row picks the air, and on a clear day the
+//! place's [`Climate`]: Rayleigh, ozone, an aerosol and a ground haze that hides [`FOG_COVER`] of the stage at the air's
+//! reach, or under the row's fog at its visibility. No stage sets an amount or a colour of its own. Under an overcast sky ([`Atmosphere::overcast`]) the sky is the cloud
 //! deck's, the CIE overcast sky letting through a quarter of the clear sky's light. Night keeps the night sky (`night.wgsl`).
 //!
 //! The tables also give the day's light on the stage, and the gain that brings it and the sky to the renderer's light
@@ -54,12 +54,43 @@ struct Air {
 /// the reach) in the International Visibility Code's bands: clear 19 km (clear, 10 to 20), hazy 5.7 km (light haze, 4
 /// to 10), rain 11.5 km.
 ///
-/// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words (2026-11-21): the clear day
-/// as Joux Verte's mountain against a photograph (`notes/assetto.md`: a warm grey at aerosol 0.2 drew it near white,
-/// this blue-grey within 15 levels of the photograph); the other two as the `crisp` and `hazy` words' were before. A
-/// converted stage's `[ReRbrAir]` replaces the clear day's aerosol and hue ([`Atmosphere::aerosol`],
-/// [`Atmosphere::haze_hue`]), and the reach in any weather ([`Atmosphere::haze_reach`]).
+/// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words (2026-11-21). The clear day's
+/// by [`Climate`] (2026-12-03): the clean air as Joux Verte's mountain against a photograph (`notes/assetto.md`: a
+/// warm grey at aerosol 0.2 drew it near white, this blue-grey within 15 levels of the photograph); the others ordered
+/// as OPAC's clean maritime, average continental and desert depths but held near the clean air's (0.12 continental
+/// flattened Odry's low sun in its forest, 0.08 still dimmed it), the desert's under the `hazy` row's; their
+/// visibilities (2.5 times the reach) 15, 16 and 14 km; humid air greyer, dusty air warmer and deeper. Not yet set
+/// against photographs as the clean air was.
 const CLEAR_AIR: Air = Air { aerosol: 0.05, hue: Vec3::new(0.55, 0.64, 0.80), reach: 7.7, height: 0.15 };
+const MARITIME_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.60, 0.67, 0.79), reach: 6.0, height: 0.2 };
+const CONTINENTAL_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.58, 0.65, 0.78), reach: 6.5, height: 0.2 };
+const ARID_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.67, 0.64), reach: 5.5, height: 0.4 };
+
+/// The climate a stage's place has (`relight::climate`), which picks its clear day's air; any other weather's air is
+/// the row's alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Climate {
+    /// Clean air: boreal, alpine and snow stages, and any stage whose place is not known.
+    #[default]
+    Clean,
+    /// Humid sea air: the British Isles, the Atlantic coasts, Japan, New Zealand.
+    Maritime,
+    /// Inland Europe and North America's average air.
+    Continental,
+    /// Dry, dusty air: Australia, the Mediterranean's south, Africa, the Americas' dry interiors.
+    Arid,
+}
+
+impl Climate {
+    fn air(self) -> &'static Air {
+        match self {
+            Climate::Clean => &CLEAR_AIR,
+            Climate::Maritime => &MARITIME_AIR,
+            Climate::Continental => &CONTINENTAL_AIR,
+            Climate::Arid => &ARID_AIR,
+        }
+    }
+}
 /// Under an overcast sky: a cloud deck does not thicken the air under it (15-30 km is a common visibility), so the
 /// far land keeps its shape and darkness, blue-grey (Chevron's video, 2026-11-27: at 4.6 km the ridges 3 km off read
 /// near white once the haze reached the stage).
@@ -68,7 +99,7 @@ const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), rea
 const WET_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.71, 0.76), reach: 4.6, height: 0.2 };
 /// Under the `hazy` sections.
 const HAZY_AIR: Air = Air { aerosol: 0.2, hue: Vec3::new(0.74, 0.74, 0.74), reach: 2.3, height: 0.3 };
-/// The hue of the weather's fog (its visibility its reach), unless an author tints it (`Atmosphere::fog_tint`).
+/// The hue of the weather's fog (its visibility its reach).
 const FOG_HUE: Vec3 = Vec3::new(0.72, 0.74, 0.77);
 /// The land's albedo under the sky (its light from below the horizon, the multiple scattering's ground): forest,
 /// fields and roads 0.15 to 0.25 (grass 0.25, conifers 0.1, broadleaf 0.18, bare soil 0.17: Oke, "Boundary Layer
@@ -224,24 +255,20 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
         .moon
         .map_or(flat * elevation.to_radians().cos() + Vec3::Y * elevation.to_radians().sin(), |m| m.to_sun);
     let words = atmosphere.section.as_deref().unwrap_or("").to_ascii_lowercase();
-    let (air, clear) = if words.contains("hazy") {
-        (&HAZY_AIR, false)
+    let air = if words.contains("hazy") {
+        &HAZY_AIR
     } else if atmosphere.precipitation() > 0.0 {
-        (&WET_AIR, false)
+        &WET_AIR
     } else if atmosphere.overcast() {
-        (&GREY_AIR, false)
+        &GREY_AIR
     } else {
-        (&CLEAR_AIR, true)
+        atmosphere.climate.air()
     };
-    let aerosol = atmosphere.aerosol.filter(|_| clear).unwrap_or(air.aerosol);
-    // The ground haze: what it hides at the air's reach along the ground, or under the section's fog (unless ours is
-    // off) at its `FogEnd`.
+    let aerosol = air.aerosol;
+    // The ground haze: what it hides at the air's reach along the ground, or under the row's fog (unless ours is off)
+    // at its visibility (`FogEnd`).
     let fogged = atmosphere.use_fog && atmosphere.fog != Some(crate::atmosphere::Fog::Off);
-    let (reach, hue) = if fogged {
-        ((atmosphere.fog_end * 0.001).max(0.05), atmosphere.fog_tint.unwrap_or(FOG_HUE))
-    } else {
-        (atmosphere.haze_reach.unwrap_or(air.reach), atmosphere.haze_hue.filter(|_| clear).unwrap_or(air.hue))
-    };
+    let (reach, hue) = if fogged { ((atmosphere.fog_end * 0.001).max(0.05), FOG_HUE) } else { (air.reach, air.hue) };
     let haze_height = air.height;
     let along = (-(1.0 - FOG_COVER).ln() / reach).clamp(0.0, 8.0);
     let hue = hue.max(Vec3::splat(1e-3)).powf(2.2);
@@ -505,17 +532,31 @@ mod tests {
         let fog = sky_uniform(&Atmosphere { use_fog: true, fog_end: 300.0, ..warm.clone() }).unwrap().haze;
         assert!(fog[1] > 10.0 * haze[1]);
         assert!(fog[0] < fog[2]);
-        // `hazy` keeps a thicker, deeper haze and aerosol; a converted stage's air only on a clear day.
+        // `hazy` keeps a thicker, deeper haze and aerosol; the place's climate only on a clear day.
         let hazy = Atmosphere { section: Some("54E_hazy_clear".into()), ..clear.clone() };
         let [hazy_sky, clear_sky] = [&hazy, &clear].map(|a| sky_uniform(a).unwrap());
         assert!(hazy_sky.haze[3] > haze[3] && hazy_sky.mie[0] > clear_sky.mie[0]);
-        let stage = |a: &Atmosphere| Atmosphere { aerosol: Some(0.3), ..a.clone() };
-        assert!(sky_uniform(&stage(&clear)).unwrap().mie[0] > clear_sky.mie[0]);
-        assert_eq!(sky_uniform(&stage(&hazy)).unwrap().mie, hazy_sky.mie);
+        let arid = |a: &Atmosphere| Atmosphere { climate: Climate::Arid, ..a.clone() };
+        assert!(sky_uniform(&arid(&clear)).unwrap().mie[0] > clear_sky.mie[0]);
+        assert_eq!(sky_uniform(&arid(&hazy)).unwrap().mie, hazy_sky.mie);
     }
 
     #[test]
-    fn an_overcast_sky_sees_farther_than_rain_and_a_stage_sets_its_reach() {
+    fn the_climates_thicken_from_clean_to_arid_under_the_hazy_row() {
+        let sky = |climate| {
+            sky_uniform(&Atmosphere { section: Some("54E_crisp_clear".into()), climate, ..Atmosphere::default() })
+                .unwrap()
+        };
+        let skies = [Climate::Clean, Climate::Maritime, Climate::Continental, Climate::Arid].map(sky);
+        assert!(skies.windows(2).all(|w| w[0].mie[0] <= w[1].mie[0]) && skies[0].mie[0] < skies[3].mie[0]);
+        assert!(skies[1..]
+            .iter()
+            .all(|s| luminance(Vec3::from_slice(&s.haze[..3])) > luminance(Vec3::from_slice(&skies[0].haze[..3]))));
+        const { assert!(ARID_AIR.aerosol < HAZY_AIR.aerosol && ARID_AIR.reach > HAZY_AIR.reach) };
+    }
+
+    #[test]
+    fn an_overcast_sky_sees_farther_than_rain_whatever_the_climate() {
         use crate::atmosphere::{Clouds, Rain};
         let grey = Atmosphere {
             section: Some("54E_crisp_clear".into()),
@@ -525,9 +566,8 @@ mod tests {
         let wet = Atmosphere { rain: Some(Rain::Heavy), ..grey.clone() };
         let [grey_haze, wet_haze] = [&grey, &wet].map(|a| sky_uniform(a).unwrap().haze);
         assert!(wet_haze[1] > 2.0 * grey_haze[1]);
-        // A converted stage's reach in any weather: twice as far, half as thick.
-        let far = sky_uniform(&Atmosphere { haze_reach: Some(30.0), ..grey.clone() }).unwrap().haze;
-        assert!((far[1] * 2.0 - grey_haze[1]).abs() < 1e-6);
+        let arid = sky_uniform(&Atmosphere { climate: Climate::Arid, ..grey.clone() }).unwrap().haze;
+        assert_eq!(arid, grey_haze);
     }
 
     #[test]

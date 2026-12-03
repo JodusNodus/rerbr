@@ -402,6 +402,22 @@ BTB author domes are install-identical disc-less (audit 2026-12-02: Bareyo's `sk
 blob grid renders the same with the install; sky-region RMSE 0.26, 0 px > 8 — the blobs are the author's
 dome, not a missing-texture gap).
 
+Who decides the air (2026-12-03, branch `render/air-model`; supersedes the author rules in the entries below):
+
+| Input | Source | Sets |
+| --- | --- | --- |
+| Weather row | launcher, championship, `viewer --sky`, else the season row | visibility (`atmosphere::Look`), cloud cover and face, the air under hazy, overcast, rain and snow rows (`skylight::{HAZY,GREY,WET}_AIR`), the fog's hue (`FOG_HUE`) |
+| Place's climate | `relight::climate`: retail map number, else the stage's country (RSF folder, BTB `countrycode`); snow and unknown are clean | the clear day's air: `skylight::Climate` clean 0.05/7.7 km (Joux Verte photo), maritime 0.06/6 km, continental 0.06/6.5 km, arid 0.1/5.5 km (aerosol/reach; not photo-calibrated yet) |
+| Author (RSF section, BTB scene) | `with_author`, `with_retail_sun`, `[ReRbrAir]` | sun (`SunDir`, scene sun), time (`Comment`, folder name), north, dawn/dusk `mist` share; grade keys (`sky_tint`, `saturation`, `exposure`, `sun_tint`, `sun_stops`, `grade`) |
+| Not read | | `UseFog`, `FogEnd`, `Fog*` colour, backdrop range, light, cloud face; `[ReRbrAir]` `fog_color`, `aerosol`, `reach` (DiRT and AC imports no longer write them) |
+
+The lighting-off linear fog follows the row alone (retail medians under fog rows, the default 259..975 m otherwise).
+Captures (`/tmp/air-shots`): Hafren (DiRT's own haze to maritime) RMSE 460 of 65535; Odry on `crisp_clear` (CZ,
+continental) 345 (at 0.12 aerosol 1655: the low sun's patches flat, at 0.08 871); Sipirkakim 52 (maritime) 310, far
+hills a touch hazier; Ghymno (GR, arid) 205; hazy rows (most retail and DiRT good rows) unchanged by the climate.
+Gap: the viewer's `relight::site` still misses an RSF stage's country in live runs (the launcher names the track file);
+the climate reads it from the folder.
+
 `atmosphere.rs` takes the weather row's words (`viewer --sky`, the launcher's and the championship's row; without one
 the stage's season row by the weather word, `row_name`) and gives them our values (`Atmosphere::of_words`, phase 6e,
 2026-12-02): per preset a visibility (meteorological optical range, `Atmosphere::visibility`, which the height fog sees
@@ -418,12 +434,9 @@ author's stated sun (`Atmosphere::stated_sun`): a BTB scene's, an RSF section's 
 read, no embedded table). On the weak fit alone retail 21O (an overcast bake, r 0.31) put the sun behind the start's
 left tree line, the road in shade. Retail's per-stage quirks go (a stage's own `UseFog` under a clear row: 5 of 41
 `crisp_clear`, 14 of 38 `hazy_partcloud`, 7 of 39 `norain_lightcloud` retail rows). Authors own the place, the
-weather row how much weather (decided 2026-12-02, `Atmosphere::with_author`, `rsf::settings_section`): an RSF
-section's `Comment` time and its `SunDir` where the fit is weak are kept; under the row's fog, rain or snow its fog
-colour tints the lit fog (`fog_tint`) and its `FogEnd` (read as the height fog's share) is clamped into the weather's
-visibility band (`Look::band`: light fog 500-1000 m, thick fog 50-200, light rain 6.5-19 km, heavy rain 0.9-3.1 km,
-light snow 0.8-3 km, heavy snow 100-400 m, `nosnow` 4-10 km); a clear row ignores its `UseFog`; its backdrop range,
-light and cloud face are not read. Semetin 176M `lightfog_clear` (author 3.3 km) now 1 km. `viewer --fog off|light|heavy` puts our
+weather row how much weather (`Atmosphere::with_author`, `rsf::settings_section`): an RSF section's `Comment` time
+and its `SunDir` where the fit is weak are kept, nothing else (2026-12-03; from 2026-12-02 an author's `FogEnd` was
+clamped into the row's band and its fog colour tinted the fog: both dropped). `viewer --fog off|light|heavy` puts our
 height fog over any section; `--clouds` and `--precipitation` put any sky over any row. Haze is the linear fog's
 range, at least 600 m without `UseFog` (retail 69's light fog, stages 71 and 45's rows at 25..215 m hid the stage in a
 white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled clouds and tone curve are ours.

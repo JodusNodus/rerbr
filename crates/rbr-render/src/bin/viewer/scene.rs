@@ -689,9 +689,17 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     stage.atmosphere.relight = args.relight.then_some(bake);
     let (map, letter) = clock_stage(name);
     let letter = stage.atmosphere.section.as_deref().map_or(letter, section_letter);
-    let base = stage.atmosphere.clone();
     let (at, country, stage_name, snow) = &args.stage_place;
     let site = relight::site(map, *at, country.as_deref(), stage_name, *snow);
+    // The launcher names an RSF stage by its track file, so its country is read from the stage's folder.
+    let rsf = || rbr_formats::stage_files::folder(name).and_then(|f| rbr_formats::rsf::open(f).ok());
+    let rsf = rsf().filter(|_| country.is_none() && map != 0);
+    let (place_country, place_snow) = match &rsf {
+        Some(rsf) => (rsf.country.as_deref(), rsf.surface == Some(rbr_formats::rsf::Surface::Snow)),
+        None => (country.as_deref(), *snow),
+    };
+    stage.atmosphere.climate = relight::climate(map, place_country, place_snow);
+    let base = stage.atmosphere.clone();
     // `--clock` wins, then `--sun`, then a championship or start-time command's own clock (the bake's, as before), then
     // the time of day the section's comment or the stage's name states, else the bake's hour.
     let own_clock = args.live.as_ref().is_some_and(|c| c.iter().any(|a| a == "--start-time" || a == "--championship"));
