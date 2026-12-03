@@ -1521,7 +1521,8 @@ fn write_class_patch(
 
 fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
     let control = &options.control;
-    let Course { mut line, start, finish, from, origin } = Course::with_margins(&input.line, input.start, input.finish, false, options.margins);
+    let Course { mut line, start, finish, from, origin } =
+        Course::with_margins(&input.line, input.start, input.finish, false, options.margins);
     for (i, p) in line.points.iter_mut().enumerate() {
         p[2] = (input.ground)(p[0], p[1])
             .ok_or_else(|| format!("no terrain under the line at {:.0} m", line.at[i] + from))?;

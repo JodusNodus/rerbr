@@ -1489,7 +1489,8 @@ fn trees_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
     let (half, road_half) = (a.half_width.unwrap_or(150.), a.road_half_width.unwrap_or(4.5));
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
-    let line: Vec<[f64; 2]> = cut_with_margin(&full, from_km, to_km, a.margin).points.iter().map(|p| [p[0], p[1]]).collect();
+    let line: Vec<[f64; 2]> =
+        cut_with_margin(&full, from_km, to_km, a.margin).points.iter().map(|p| [p[0], p[1]]).collect();
     let tiles = laz_tiles(&dir)?;
     let trees = trees::place(&tiles, &line, half, road_half, a.shrub_reach.unwrap_or(40.), None, &|m| say!("{m}"))?;
     say!("{}", summary(&trees, &line, half));
@@ -1515,7 +1516,8 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
     let (dir, out) = (a.lidar.ok_or("--lidar required")?, a.out.ok_or("--out required")?);
     let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
-    let line: Vec<[f64; 2]> = cut_with_margin(&full, from_km, to_km, a.margin).points.iter().map(|p| [p[0], p[1]]).collect();
+    let line: Vec<[f64; 2]> =
+        cut_with_margin(&full, from_km, to_km, a.margin).points.iter().map(|p| [p[0], p[1]]).collect();
     // --picc DIR: the survey's poles stand where the columns found none (`poles::detect`).
     let mut anchors: Vec<[f64; 2]> = match &a.picc {
         Some(dir) => crate::picc::read(dir)?.poles,
