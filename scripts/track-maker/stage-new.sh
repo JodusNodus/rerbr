@@ -10,8 +10,8 @@
 # ~/rerbr-tracks/cache-shared): stages that share roads fetch them once. Then, as far as its inputs exist:
 # scripts/picc-fetch.py (PICC survey, Wallonia only, network) into sources/picc; the LiDAR tiles within 1 km of the route
 # linked from RBR_LIDAR_STORE (default ~/rerbr-tracks/lidar-liege; scripts/lidar-fetch.py fetches missing ones, hours);
-# `trees` and `poles --picc` from them (bake/trees.json, bake/poles.json). Run it again after a fetch (existing files are
-# kept). --dry only prints the steps. It prints what is left by hand at the end.
+# `trees` and `poles --picc` from them (bake/trees.json, bake/poles.json), and road-look-auto.py's bake/road-look.json
+# from the trees. Run it again after a fetch (existing files are kept). --dry only prints the steps. It prints what is left by hand at the end.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -46,7 +46,7 @@ src, dst, name, lo, hi, like = sys.argv[1:]
 s = json.load(open(src))
 s.update(name=name, title=name, route="sources/route.geojson", **{"from": float(lo), "to": float(hi)})
 s["reference"] = {}
-s["bake"] = {"trees": "bake/trees.json", "poles": "bake/poles.json"}
+s["bake"] = {"trees": "bake/trees.json", "poles": "bake/poles.json", "road_look": "bake/road-look.json"}
 if like:
     o = json.load(open(os.path.join(like, "stage.json")))
     def absolute(v):
@@ -75,6 +75,9 @@ if [[ $DRY == 1 ]] || compgen -G "$DIR/sources/lidar/*.laz" >/dev/null; then
 else
     echo "(no .laz in $DIR/sources/lidar yet: trees and poles wait for it)"
 fi
+if [[ $DRY == 1 || ( -f $DIR/bake/trees.json && ! -f $DIR/bake/road-look.json ) ]]; then
+    run python3 -I "$ROOT/scripts/track-maker/road-look-auto.py" "$DIR/sources/route.geojson" "$DIR/bake/trees.json" "$DIR/bake/road-look.json"
+fi
 
 cat <<TXT
 
@@ -83,7 +86,8 @@ By hand, still:
     (streams SPW's province zip, up to hours), then run this again for bake/trees.json and bake/poles.json.
   - Start and finish on the route's own ends, with the stage's 200 m of road before and after them ("margin"):
     scripts/track-maker/route-extend.py $DIR/sources/route.geojson $DIR/bake/route-extended.geojson --before 210 --after 210,
-    then "route", "from" 0.21 and "to" (the extended length - 0.21 km) in stage.json, and bake/trees.json and poles.json again.
+    then "route", "from" 0.21 and "to" (the extended length - 0.21 km) in stage.json, and bake/trees.json, poles.json and
+    road-look.json again (route metres change with the route).
   - bake/trees.json is the raw \`trees\` output; Chevron's build uses the understorey/hedge variants of it (notes/track-maker.md).
   - Reference: the onboard video and its alignment (scripts/video-align.py) into $DIR/reference, and "reference" in stage.json
     (video, alignment) for segment.sh.
