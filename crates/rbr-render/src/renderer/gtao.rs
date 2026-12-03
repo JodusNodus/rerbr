@@ -4,7 +4,7 @@
 //! draws read as their contact shading ([`SunMask`](super::sun_mask::SunMask)): the visibility, and the view distance
 //! it stands at for the stage's bilateral upsample.
 
-use super::pipelines::{texture_entry, TEXTURE};
+use super::pipelines::{texture_entry, Context, TEXTURE};
 use crate::gpu_util::{self, UNIFORM};
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::{DMat4, Mat4};
@@ -71,18 +71,20 @@ impl Gtao {
     /// The passes over `frame_layout` and the sun mask's depth group `depth_layout`, at half of `size`.
     pub(super) fn new(
         device: &wgpu::Device,
-        shader: &wgpu::ShaderModule,
+        context: &Context,
         [frame_layout, depth_layout]: [&wgpu::BindGroupLayout; 2],
         size: (u32, u32),
     ) -> Gtao {
+        let (shader, constants) = (&context.shader, [("LOW_DETAIL", context.low_detail)]);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gtao"),
             entries: &[texture_entry(14, TEXTURE), texture_entry(15, TEXTURE), texture_entry(16, UNIFORM)],
         });
         let layouts = [frame_layout, &layout, depth_layout];
         let targets = [Some(FORMAT.into())];
-        let pipeline =
-            |entry| gpu_util::full_screen_pipeline(device, entry, shader, ("vs_sky", entry), &layouts, &targets, &[]);
+        let pipeline = |entry| {
+            gpu_util::full_screen_pipeline(device, entry, shader, ("vs_sky", entry), &layouts, &targets, &constants)
+        };
         let uniform = gpu_util::uniform_buffer(device, "gtao", std::mem::size_of::<Run>());
         Gtao {
             raw_pipeline: pipeline("fs_gtao"),

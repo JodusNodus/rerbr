@@ -104,7 +104,7 @@ impl SunMask {
         });
         let size = if passes.is_some() { size } else { (1, 1) };
         let ranges = ranges.cloned().unwrap_or_else(|| no_ranges(device));
-        let gtao = passes.is_some().then(|| Gtao::new(device, &context.shader, [frame_layout, &depth_layout], size));
+        let gtao = passes.is_some().then(|| Gtao::new(device, context, [frame_layout, &depth_layout], size));
         let targets = Targets::new(device, (&layout, &depth_layout), (depth, &ranges), size, gtao.as_ref());
         SunMask { layout, depth_layout, passes, targets, ranges, gtao }
     }

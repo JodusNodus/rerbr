@@ -252,7 +252,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
@@ -564,8 +564,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 };
             }
             "--reflection-rate" => {
-                let value = args.next().ok_or("--reflection-rate needs 1, 2 or 3")?;
-                reflection_rate = Some(Rate::parse(&value).ok_or(format!("--reflection-rate {value}: 1, 2 or 3"))?);
+                let value = args.next().ok_or("--reflection-rate needs 1, 2, 3 or off")?;
+                reflection_rate =
+                    Some(Rate::parse(&value).ok_or(format!("--reflection-rate {value}: 1, 2, 3 or off"))?);
             }
             "--reflection-res" => {
                 let value = args.next().ok_or("--reflection-res needs 50, 75 or 100")?;
@@ -582,8 +583,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     Reflections::parse(&value).ok_or(format!("--reflections {value}: high, medium, low or off"))?;
             }
             "--detail" => {
-                let value = args.next().ok_or("--detail needs high or ultra")?;
-                detail = Detail::parse(&value).ok_or(format!("--detail {value}: high or ultra"))?;
+                let value = args.next().ok_or("--detail needs low, high or ultra")?;
+                detail = Detail::parse(&value).ok_or(format!("--detail {value}: low, high or ultra"))?;
             }
             "--enhance" => {
                 let value = args.next().ok_or("--enhance needs a list")?;
@@ -864,12 +865,14 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         enhance: {
             // Without the flags the reflections update and draw as the detail does.
             let (rate, scale) = match detail {
-                Detail::High => (Rate::default(), ReflectionScale::default()),
+                Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),
                 Detail::Ultra => (Rate::ALL[0], ReflectionScale::Full),
             };
+            let rate = reflection_rate.or(mirrors_rate).unwrap_or(rate);
             Enhance {
-                mirrors,
-                reflection_rate: reflection_rate.or(mirrors_rate).unwrap_or(rate),
+                // The live reflections off take the mirrors with them.
+                mirrors: mirrors && !rate.off(),
+                reflection_rate: rate,
                 reflection_scale: reflection_scale.unwrap_or(scale),
                 anti_aliasing,
                 reflections,
@@ -1174,7 +1177,8 @@ mod tests {
     fn detail_defaults_to_high() {
         assert_eq!(parse("track-54_E").unwrap().enhance.detail, Detail::High);
         assert_eq!(parse("--detail ultra --enhance all").unwrap().enhance.detail, Detail::Ultra);
-        for bad in ["--detail low", "--detail"] {
+        assert_eq!(parse("--detail low").unwrap().enhance.detail, Detail::Low);
+        for bad in ["--detail medium", "--detail"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }
@@ -1188,6 +1192,8 @@ mod tests {
         assert_eq!(of("track-54_E"), (false, 3, "50"));
         assert_eq!(of("--detail ultra"), (false, 1, "100"));
         assert_eq!(of("--mirrors on --reflection-rate 2 --reflection-res 75"), (true, 2, "75"));
+        // Off takes the mirrors with it.
+        assert_eq!(of("--mirrors on --reflection-rate off"), (false, 0, "50"));
         // The old rate word means on, and sets the rate unless the new flag is there.
         assert_eq!(of("--mirrors 2"), (true, 2, "50"));
         assert_eq!(of("--mirrors 1 --reflection-rate 3 --detail ultra"), (true, 3, "100"));

@@ -538,7 +538,8 @@ impl Settings {
             }),
             reflection_rate: launcher
                 .parsed("reflection_updates", Rate::parse)
-                .or_else(|| launcher.parsed("mirrors", Rate::parse)),
+                // The old `mirrors` word's rate; its `off` is the mirrors', not the reflections'.
+                .or_else(|| launcher.parsed("mirrors", Rate::parse).filter(|rate| !rate.off())),
             reflection_scale: launcher.parsed("reflection_resolution", ReflectionScale::parse),
             fullscreen: launcher.on_off("fullscreen"),
             triple: launcher.on_off("triple"),

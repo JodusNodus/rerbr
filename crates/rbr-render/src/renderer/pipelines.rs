@@ -223,6 +223,8 @@ pub(super) struct Context {
     /// The volumetric fog ([`crate::volumetrics`], with [`Enhance::lighting`]; `VOLUMETRICS` in `shader.wgsl`): the
     /// height fog's near part cut, for the post pass's apply. Without it the shader is built as before.
     pub(super) volumetrics: bool,
+    /// [`Detail::Low`](super::Detail::Low) (`LOW_DETAIL` in `cloud_volume.wgsl` and `gtao.wgsl`): fewer steps.
+    pub(super) low_detail: f64,
     /// [`DebugView`] (`DEBUG_VIEW` in `cabin.wgsl`): 0 draws the shaded colour, as without the flag.
     pub(super) debug_view: u32,
     /// The surroundings cube's mip levels past [`REFLECTION_SIZE`](super::reflection::REFLECTION_SIZE)'s

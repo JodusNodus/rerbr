@@ -196,8 +196,11 @@ impl Renderer {
         // Baked probes stand in for both cubes (`super::probes`), but the car's paint seen from outside by day reflects
         // the surroundings cube (`paint_mirrored` in `shader.wgsl`), and at a full-size reflection resolution from the
         // cockpit too (the bonnet, the cabin's finishes).
-        let paint =
-            (self.outside_view || self.enhance.reflection_scale == ReflectionScale::Full) && self.day_light().is_some();
+        // Not at all with the live reflections off ([`Rate::OFF`](crate::mirrors::Rate::OFF)).
+        let off = self.enhance.reflection_rate.off();
+        let paint = !off
+            && (self.outside_view || self.enhance.reflection_scale == ReflectionScale::Full)
+            && self.day_light().is_some();
         let Some((low, high)) = self.car_bounds().filter(|_| !self.probes.baked || paint) else {
             return;
         };
@@ -206,7 +209,7 @@ impl Renderer {
         // One face every `reflection_rate` frames, a full refresh every six times as many (ours: the cube feeds blurred
         // light and far reflections, which change slowly).
         let every = self.enhance.reflection_rate.every();
-        let surroundings = surroundings_due(s.skipped.get(), s.at.get(), eye, every);
+        let surroundings = if off { 0 } else { surroundings_due(s.skipped.get(), s.at.get(), eye, every) };
         s.skipped.set(if surroundings == 0 { s.skipped.get() + 1 } else { 0 });
         if surroundings > 0 {
             s.at.set(Some(eye));

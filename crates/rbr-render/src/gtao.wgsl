@@ -23,8 +23,10 @@ struct GtaoRun {
 @group(1) @binding(15) var gtao_history: texture_2d<f32>;
 @group(1) @binding(16) var<uniform> gtao: GtaoRun;
 
-const GTAO_SLICES: i32 = 2;
-const GTAO_STEPS: i32 = 5;
+// `Detail::Low`: fewer steps here and in the clouds' march (`cloud_volume.wgsl`). Here one slice of 4 steps.
+override LOW_DETAIL: bool = false;
+override GTAO_SLICES: i32 = select(2, 1, LOW_DETAIL);
+override GTAO_STEPS: i32 = select(5, 4, LOW_DETAIL);
 // The most the radius spans in pixels (the taps past it cost cache misses).
 const GTAO_MOST_PIXELS: f32 = 64.0;
 // Where the horizon's weight starts to fall off, as a share of the radius (XeGTAO's 0.615 of it ends at zero).

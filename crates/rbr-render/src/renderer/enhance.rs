@@ -57,10 +57,12 @@ pub struct Enhance {
     pub debug_view: DebugView,
 }
 
-/// How much detail the additions draw at: [`Detail::High`], the frame as tuned, or [`Detail::Ultra`], finer and
-/// costlier for strong GPUs.
+/// How much detail the additions draw at: [`Detail::High`], the frame as tuned, [`Detail::Ultra`], finer and
+/// costlier for strong GPUs, or [`Detail::Low`], the same passes with smaller numbers for weak GPUs (the sun's maps
+/// at half the texels, fewer steps in the clouds' march and the ambient occlusion: [`Detail::low`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Detail {
+    Low,
     #[default]
     High,
     Ultra,
@@ -68,9 +70,14 @@ pub enum Detail {
 
 impl Detail {
     /// The choices offered, in the launcher's order.
-    pub const ALL: [Detail; 2] = [Detail::High, Detail::Ultra];
+    pub const ALL: [Detail; 3] = [Detail::Low, Detail::High, Detail::Ultra];
 
-    /// `high` or `ultra`.
+    /// Whether it is [`Detail::Low`], as the shaders' `LOW_DETAIL` constant.
+    pub(crate) fn low(self) -> f64 {
+        f64::from(u8::from(self == Detail::Low))
+    }
+
+    /// `low`, `high` or `ultra`.
     pub fn parse(text: &str) -> Option<Detail> {
         Detail::ALL.into_iter().find(|d| d.name() == text)
     }
@@ -78,6 +85,7 @@ impl Detail {
     /// Its [`Detail::parse`] name.
     pub fn name(self) -> &'static str {
         match self {
+            Detail::Low => "low",
             Detail::High => "high",
             Detail::Ultra => "ultra",
         }
