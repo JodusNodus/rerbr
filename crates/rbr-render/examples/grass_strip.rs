@@ -18,7 +18,7 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rbr_formats::data::Data;
 use rbr_formats::dds::{self, Format};
-use rbr_render::stage::{self, Anchor, Image, Layer, Selection, TextureRef};
+use rbr_render::stage::{self, Image, Layer, Selection, TextureRef};
 use std::collections::HashMap;
 use std::error::Error;
 use std::path::PathBuf;
@@ -169,7 +169,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             (-r..=r).flat_map(move |x| (-r..=r).map(move |z| (c.x as i32 + x, c.y as i32 + z)))
         })
         .collect();
-    for m in s.meshes.iter().filter(|m| m.anchor == Anchor::World && m.layer == Layer::Solid) {
+    for m in s.meshes.iter().filter(|m| m.layer == Layer::Solid) {
         for d in m.draws.iter().filter(|d| d.state.alpha_ref.is_none() && d.lod != stage::Lod::Far) {
             for t in m.indices[d.indices.clone()].chunks_exact(3) {
                 let v = [0, 1, 2].map(|k| &m.vertices[t[k] as usize]);

@@ -4,9 +4,9 @@
 //! the sun comes from the bake's fit and the clock (`relight`), the sky and its haze from `skylight`. Without a row the
 //! stage's season row is picked by a preference per weather ([`row_name`]): a renderer choice, not the game's rule.
 //!
-//! The linear fog (`FogStart`, `FogEnd`, `Fog*`) is the particles' and the backdrop's haze, also when `UseFog` is
-//! false (then a far, sky-blue haze). `Superbowl_Scale` scales the backdrop's view depth as the game's scattering
-//! shader (`c66.x`): [`Atmosphere::superbowl_fog`].
+//! The linear fog (`FogStart`, `FogEnd`, `Fog*`) is the particles' haze, also when `UseFog` is false (then a far,
+//! sky-blue haze). `Superbowl_Scale` scales the backdrop's view depth in the sky's haze as the game's scattering
+//! shader (`c66.x`).
 
 use glam::Vec3;
 use rbr_formats::{ini, rsf, stage_files};
@@ -46,17 +46,11 @@ pub struct Atmosphere {
     /// Under the weather's fog, rain or snow, the visibility (meteorological optical range, metres: 95 % of the land
     /// hidden, optical depth 3) the height fog has at its base (`height_fog.rs`, [`Look`]); `None` in clear weather.
     pub visibility: Option<f32>,
-    /// `SuperbowlFogStart` and `SuperbowlFogEnd`: the fog range of the far backdrop (the stage's sky faces, `(1,3)`,
-    /// named `... SUPERBOWL.KSH`).
-    pub superbowl_fog_start: f32,
-    pub superbowl_fog_end: f32,
-    /// `Superbowl_Scale`: the backdrop's view depth scale in the game's scattering ([`Atmosphere::superbowl_fog`]).
+    /// `Superbowl_Scale`: the backdrop's view depth scale in the game's scattering (`sky_seen` in `sky_lut.wgsl`).
     pub superbowl_scale: f32,
     /// `CloudName`: the global cloud face the section names, for its cover ([`Atmosphere::cloud_layer`]), `None`
     /// without a section.
     pub cloud_name: Option<String>,
-    /// `SkyboxSaturation`: under `UseFog`, how much of the clouds shows through the fog ([`Atmosphere::cloud_haze`]).
-    pub skybox_saturation: f32,
     /// Drawn at night (`relight::Clock::atmosphere`).
     pub night: bool,
     /// The sun's true elevation, degrees, when a clock sets it (`relight::Clock`; `sun_direction` stays at least 2
@@ -276,10 +270,6 @@ const CLEAR_HAZE: f32 = 0.6;
 /// `Superbowl_Scale` of 383 of the 387 retail sections.
 const SUPERBOWL_SCALE: f32 = 0.2;
 
-/// The most the clouds fade into the sky under `UseFog` (ours). The game's `1 - SkyboxSaturation` is mostly 0.84 to 1
-/// in the rain and snow sections, which leaves an almost plain sky; capped, the overcast keeps a soft structure.
-const CLOUD_HAZE: f32 = 0.7;
-
 impl Default for Atmosphere {
     /// The values most sections share (`[54E_crisp_clear]`), with a sun from the front left. Used for the car shown
     /// alone and when the file or the section is missing.
@@ -299,11 +289,8 @@ impl Default for Atmosphere {
             car_shadow: CLEAR_CAR_SHADOW,
             car_deep_shadow: 1.0,
             visibility: None,
-            superbowl_fog_start: -3760.0,
-            superbowl_fog_end: 7960.0,
             superbowl_scale: 0.6,
             cloud_name: None,
-            skybox_saturation: 0.45,
             night: false,
             sun_elevation: None,
             climate: crate::skylight::Climate::default(),
@@ -405,15 +392,11 @@ impl Atmosphere {
         let Some(visibility) = look.visibility else { return base };
         Atmosphere {
             fog_color: look.fog_color,
-            // The linear fog from the eye to the visibility, the backdrop's at its view depth's
-            // scale ([`Atmosphere::superbowl_fog`]).
+            // The linear fog from the eye to the visibility.
             fog_start: 0.0,
             fog_end: visibility,
             use_fog: true,
             visibility: Some(visibility),
-            superbowl_fog_start: 0.0,
-            superbowl_fog_end: visibility / SUPERBOWL_SCALE,
-            skybox_saturation: look.skybox_saturation,
             ..base
         }
     }
@@ -440,33 +423,6 @@ impl Atmosphere {
             1.0
         } else {
             CLEAR_HAZE
-        }
-    }
-
-    /// The backdrop's fog range, metres from the eye. Under `UseFog` the superbowl's own (the game's linear fog,
-    /// `SuperbowlFogStart` and `SuperbowlFogEnd`). Else the stage's haze, which stands in for the scattering, at the
-    /// view depth times `Superbowl_Scale` as the game's scattering takes it: the stage's range over the scale, so
-    /// that the backdrop next to the road is hazed as little as the stage there.
-    /// Under `UseFog` the backdrop takes the stage's range instead (`renderer/uniforms.rs`).
-    pub fn superbowl_fog(&self) -> [f32; 2] {
-        if self.use_fog {
-            [self.superbowl_fog_start, self.superbowl_fog_end]
-        } else {
-            let scale = self.superbowl_scale.max(0.01);
-            [self.fog_start / scale, self.fog_end / scale]
-        }
-    }
-
-    /// How far the clouds fade into the sky: under `UseFog`, `1 - SkyboxSaturation`, at most [`CLOUD_HAZE`], else
-    /// none. The game draws the clouds with D3D fog on under `UseFog` (`CHH_KClouds::Render`,
-    /// `src/hedgehog3d/HH_KClouds.cpp`) and `CloudsSingleTexture.vso` writes `oFog = c49.w`, which `Render` loads
-    /// with `SkyboxSaturation` (0.12 in `41O_M_heavyrain_heavycloud`; mostly 0 to 0.16 in the rain and snow sections,
-    /// 0.33 to 0.51 in the unfogged ones).
-    pub fn cloud_haze(&self) -> f32 {
-        if self.use_fog {
-            (1.0 - self.skybox_saturation.clamp(0.0, 1.0)).min(CLOUD_HAZE)
-        } else {
-            0.0
         }
     }
 
@@ -606,7 +562,7 @@ pub(crate) const HEAVY_FOG: f32 = 100.0;
 
 /// A weather preset's fog (ours): its visibility, the meteorological optical range in metres (WMO: the distance at
 /// which 95 % of a black object's contrast is lost, optical depth 3; Koschmieder's relation `V = 3 / extinction`), and
-/// the fog's colour and the clouds' share through it (`SkyboxSaturation`), the medians of the 387
+/// the fog's colour, the medians of the 387
 /// retail sections of the preset (2026-12-02). The clear presets (`crisp`, `hazy`, `norain`, any word of a community
 /// row) have none: their air is `skylight::Air`'s.
 ///
@@ -623,28 +579,21 @@ pub(crate) const HEAVY_FOG: f32 = 100.0;
 struct Look {
     visibility: Option<f32>,
     fog_color: Vec3,
-    skybox_saturation: f32,
 }
 
 impl Look {
     fn of(preset: &str) -> Look {
-        let fogged = |visibility, fog_color: [f32; 3], skybox_saturation| Look {
-            visibility: Some(visibility),
-            fog_color: Vec3::from(fog_color),
-            skybox_saturation,
-        };
+        let fogged =
+            |visibility, fog_color: [f32; 3]| Look { visibility: Some(visibility), fog_color: Vec3::from(fog_color) };
         match preset {
-            "lightfog" => fogged(LIGHT_FOG, [0.68, 0.69, 0.76], 0.16),
-            "heavyfog" => fogged(HEAVY_FOG, [0.59, 0.63, 0.72], 0.16),
-            "lightrain" => fogged(7000.0, [0.63, 0.64, 0.70], 0.16),
-            "heavyrain" => fogged(2000.0, [0.45, 0.48, 0.57], 0.12),
-            "nosnow" => fogged(10000.0, [0.67, 0.67, 0.73], 0.22),
-            "lightsnow" => fogged(1500.0, [0.67, 0.67, 0.72], 0.18),
-            "heavysnow" => fogged(300.0, [0.67, 0.67, 0.70], 0.03),
-            _ => {
-                let base = Atmosphere::default();
-                Look { visibility: None, fog_color: base.fog_color, skybox_saturation: base.skybox_saturation }
-            }
+            "lightfog" => fogged(LIGHT_FOG, [0.68, 0.69, 0.76]),
+            "heavyfog" => fogged(HEAVY_FOG, [0.59, 0.63, 0.72]),
+            "lightrain" => fogged(7000.0, [0.63, 0.64, 0.70]),
+            "heavyrain" => fogged(2000.0, [0.45, 0.48, 0.57]),
+            "nosnow" => fogged(10000.0, [0.67, 0.67, 0.73]),
+            "lightsnow" => fogged(1500.0, [0.67, 0.67, 0.72]),
+            "heavysnow" => fogged(300.0, [0.67, 0.67, 0.70]),
+            _ => Look { visibility: None, fog_color: Atmosphere::default().fog_color },
         }
     }
 }
@@ -752,22 +701,13 @@ mod tests {
     }
 
     #[test]
-    fn fog_fades_the_clouds_and_the_backdrop() {
+    fn the_clouds_cover_follows_the_cloud_word() {
         let rain = Atmosphere::of_words("41O_M_heavyrain_heavycloud");
         let clear = Atmosphere::of_words("41O_M_norain_lightcloud");
-        // Under fog the clouds fade by `1 - SkyboxSaturation`, at most `CLOUD_HAZE`; clear, not at all.
-        assert!((rain.cloud_haze() - CLOUD_HAZE).abs() < 1e-6);
-        assert_eq!(clear.cloud_haze(), 0.0);
-        let partly = Atmosphere { skybox_saturation: 0.5, ..rain.clone() };
-        assert!((partly.cloud_haze() - 0.5).abs() < 1e-6);
         // The clouds' cover follows the cloud word, the layer the face.
         assert!(rain.cloud_cover() > clear.cloud_cover());
         assert_eq!(Atmosphere::default().cloud_cover(), 0.35);
         assert_eq!((rain.cloud_layer(), clear.cloud_layer()), (0.92, 0.72));
-        // The backdrop's range: the superbowl's under fog, else the stage's at the depth times `Superbowl_Scale`.
-        assert_eq!(rain.superbowl_fog(), [0.0, 2000.0 / SUPERBOWL_SCALE]);
-        let clear = Atmosphere { fog_start: 240.0, fog_end: 960.0, superbowl_scale: 0.8, ..clear };
-        assert_eq!(clear.superbowl_fog(), [300.0, 1200.0]);
     }
 
     #[test]

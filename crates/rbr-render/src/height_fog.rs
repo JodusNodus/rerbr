@@ -5,7 +5,7 @@
 //! and otherwise our constants per weather word and time of day (dawn and dusk mist).
 
 use crate::atmosphere::{Atmosphere, Fog};
-use crate::stage::{Anchor, Layer, Mesh};
+use crate::stage::{Layer, Mesh};
 use glam::{Vec2, Vec3};
 
 /// The low ground's grid: each cell holds the lowest world-anchored solid vertex in it, metres a side.
@@ -120,7 +120,7 @@ impl Ground {
         let points = || {
             meshes
                 .iter()
-                .filter(|m| m.anchor == Anchor::World && m.layer == Layer::Solid)
+                .filter(|m| m.layer == Layer::Solid)
                 .flat_map(|m| m.vertices.iter().map(|v| Vec3::from(v.position)))
                 .filter(|&p| crate::coords::on_stage(p))
         };
@@ -261,10 +261,9 @@ mod tests {
         // A valley floor at 0 m and a ridge at 100 m (its tree tops at 120 m) 64 m east; a sky face and camera-anchored
         // clouds far below, and stray vertices far off, which do not count.
         let meshes = [
-            mesh(Anchor::World, Layer::Solid, &[[0.0, 0.0, 0.0], [64.0, 100.0, 0.0], [64.0, 120.0, 0.0]]),
-            mesh(Anchor::World, Layer::Solid, &[[-1e7, 0.0, 3e38], [f32::INFINITY, 0.0, 0.0]]),
-            mesh(Anchor::World, Layer::Sky, &[[0.0, -500.0, 0.0]]),
-            mesh(Anchor::Camera, Layer::Solid, &[[64.0, -500.0, 0.0]]),
+            mesh(crate::stage::Anchor::World, Layer::Solid, &[[0.0, 0.0, 0.0], [64.0, 100.0, 0.0], [64.0, 120.0, 0.0]]),
+            mesh(crate::stage::Anchor::World, Layer::Solid, &[[-1e7, 0.0, 3e38], [f32::INFINITY, 0.0, 0.0]]),
+            mesh(crate::stage::Anchor::World, Layer::Sky, &[[0.0, -500.0, 0.0]]),
         ];
         let ground = Ground::of(&meshes).unwrap();
         assert_eq!(ground.columns, 3);

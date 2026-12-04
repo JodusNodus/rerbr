@@ -403,7 +403,6 @@ impl Models {
             cell: group.cell.map(b),
             visible: true,
             outside: None,
-            anchor: Anchor::World,
             layer: group.layer,
             slot: self.at[group.model].0,
             draws,

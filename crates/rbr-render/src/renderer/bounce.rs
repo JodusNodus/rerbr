@@ -10,7 +10,7 @@ use crate::bounce::{self, DIRECTIONS, GROUND, SIZE};
 use crate::camera::Frustum;
 use crate::gpu_util;
 use crate::sky_occlusion::{self, Tiles, BATCH, TILE};
-use crate::stage::{Anchor, Layer, Lod, Stage};
+use crate::stage::{Layer, Lod, Stage};
 use crate::sun::{self, SunShadow};
 use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -41,7 +41,7 @@ impl Ground {
     /// The maps over the tiles of `stage`'s world meshes near its driveline (the sky's occlusion's, [`Tiles`],
     /// [`Tiles::near`]) when the device holds their layers, else a placeholder that the shader skips.
     pub(super) fn new(device: &wgpu::Device, stage: &Stage) -> Ground {
-        let receivers = stage.meshes.iter().filter(|m| m.anchor == Anchor::World && m.layer != Layer::Sky);
+        let receivers = stage.meshes.iter().filter(|m| m.layer != Layer::Sky);
         let tiles = Tiles::of(receivers.filter_map(|m| m.bounds).map(|b| (b.center, b.half_extent)))
             .and_then(|t| t.near(&stage.driveline))
             .filter(|t| 2 * t.touched.len() as u32 <= device.limits().max_texture_array_layers);
@@ -378,7 +378,7 @@ impl Surfaces {
         let frustum = Frustum::from_view_projection(matrix);
         let mut drawn: Vec<(&GpuMesh, &GpuDraw)> = meshes
             .iter()
-            .filter(|mesh| mesh.visible && mesh.anchor == Anchor::World && mesh.in_car.is_none())
+            .filter(|mesh| mesh.visible && mesh.in_car.is_none())
             // The instanced meshes (trees) send no light down: their packs are not baked.
             .filter(|mesh| mesh.layer != Layer::Sky && !mesh.car && mesh.instances.is_none())
             .filter(|mesh| mesh.bounds.is_none_or(|(centre, half)| frustum.intersects_box(centre, half)))

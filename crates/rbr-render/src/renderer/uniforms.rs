@@ -9,7 +9,7 @@ use super::shadows::{
 use super::Renderer;
 use crate::camera;
 use crate::lights::Lamp;
-use crate::stage::{Anchor, Layer};
+use crate::stage::Layer;
 use crate::sun::{self, Cascades};
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Mat4;
@@ -88,12 +88,12 @@ pub(super) struct FrameUniform {
     /// Fog colour, and `w` the most it covers (0 for unfogged draws;
     /// [`Atmosphere::haze`](crate::atmosphere::Atmosphere::haze)).
     fog_color: [f32; 4],
-    /// Fog start and end, metres, and `z` 1 for the camera-anchored draws (the clouds fade toward the horizon).
+    /// `w` the depth scale of the physically based sky's haze (`sky_seen`: `Superbowl_Scale` for the backdrop, else
+    /// 1); `x`, `y` and `z` unused.
     fog_range: [f32; 4],
-    /// `y` how far the camera-anchored draws fade into the sky
-    /// ([`Atmosphere::cloud_haze`](crate::atmosphere::Atmosphere::cloud_haze)); `x` 1 when the sky's draw lays the
-    /// volumetric clouds' image over it, 2 their dome; `w` for the backdrop, how near the eye it is drawn at the least,
-    /// metres ([`BACKDROP_NEAR`]), else 0; `z` unused.
+    /// `x` 1 when the sky's draw lays the volumetric clouds' image over it, 2 their dome; `z` the textures' mip bias
+    /// ([`Renderer::upscale_bias`]); `w` for the backdrop, how near the eye it is drawn at the least, metres
+    /// ([`BACKDROP_NEAR`]), else 0; `y` unused.
     haze: [f32; 4],
     zenith: [f32; 4],
     /// The direction the sunlight travels, and `w` 1 to draw the sun's glow in the sky.
@@ -250,26 +250,24 @@ impl LampUniform {
     }
 }
 
-/// The frame uniform and its bind group: world-anchored stage draws, camera-anchored ones (the clouds), and the
-/// world-anchored sky faces (the superbowl backdrop, hazed over
-/// [`Atmosphere::superbowl_fog`](crate::atmosphere::Atmosphere::superbowl_fog)).
+/// The frame uniform and its bind group: the stage's draws, the sky's own draw (`fs_sky`, the view's rotation only)
+/// and the sky faces (the superbowl backdrop).
 pub(super) struct FrameBinding {
     pub(super) buffer: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
 /// The index of a mesh's [`FrameBinding`] in [`Renderer::frames`].
-pub(super) fn frame_index(anchor: Anchor, layer: Layer) -> usize {
-    match (anchor, layer) {
-        (Anchor::Camera, _) => 1,
-        (Anchor::World, Layer::Sky) => 2,
-        (Anchor::World, _) => 0,
+/// The stage's draws take the first, the sky faces the third; the second is the sky's own draw's (`fs_sky`).
+pub(super) fn frame_index(layer: Layer) -> usize {
+    match layer {
+        Layer::Sky => 2,
+        _ => 0,
     }
 }
 
 impl Renderer {
-    /// Writes the three frame uniforms for `view`: the world-anchored draws, the camera-anchored ones and the
-    /// backdrop. `shadow_matrices` are the car shadow map's (`None`: no shadow); the main view and the mirrors let the
+    /// Writes the three frame uniforms for `view`: the stage's draws, the sky's and the backdrop's. `shadow_matrices` are the car shadow map's (`None`: no shadow); the main view and the mirrors let the
     /// lit draws read the reflection cube once it holds the stage.
     pub(super) fn write_frames(
         &self,
@@ -317,11 +315,7 @@ impl Renderer {
         let a = &lit;
         let (wind, _) = super::cloud_volume::field(a);
         let day = self.day_light();
-        // The haze covers the world-anchored draws only; the camera-anchored clouds are the sky.
-        let stage_fog = [a.fog_start, a.fog_end];
-        // Under fog with the physically based haze the backdrop takes the stage's range, so that it fades out behind it.
-        let superbowl_fog = if a.use_fog { stage_fog } else { a.superbowl_fog() };
-        // The shadow falls on the world-anchored draws only, not on the clouds or the backdrop.
+        // The shadow falls on the stage's draws only, not on the sky or the backdrop.
         let [shadow_matrix, ground_matrix] = shadow_matrices.unwrap_or_default();
         let (shadow, ground) = shadow_matrices.map_or(([0.0; 4], [0.0; 4]), |_| {
             // Both views have the same width; the ground view's depth scale is its z axis.
@@ -393,12 +387,12 @@ impl Renderer {
         let car_bounds = self.car_bounds();
         let (street_light, street) = self.street_lamps(eye, MAX_STREET);
         let mut uniforms = [FrameUniform::zeroed(); 3];
-        for (index, (slot, (matrix, haze, [start, end], (shadow, ground), anchored, depth))) in uniforms
+        for (index, (slot, (matrix, haze, (shadow, ground), depth))) in uniforms
             .iter_mut()
             .zip([
-                (view_projection, a.haze(), stage_fog, (shadow, ground), 0.0, 1.0),
-                (sky_view_projection, 0.0, stage_fog, ([0.0; 4], [0.0; 4]), 1.0, 1.0),
-                (view_projection, a.haze(), superbowl_fog, ([0.0; 4], [0.0; 4]), 0.0, depth_scale),
+                (view_projection, a.haze(), (shadow, ground), 1.0),
+                (sky_view_projection, 0.0, ([0.0; 4], [0.0; 4]), 1.0),
+                (view_projection, a.haze(), ([0.0; 4], [0.0; 4]), depth_scale),
             ])
             .enumerate()
         {
@@ -407,10 +401,10 @@ impl Renderer {
                 inverse_view_projection: matrix.inverse().to_cols_array_2d(),
                 eye: eye.extend(1.0).to_array(),
                 fog_color: a.fog_color.extend(haze).to_array(),
-                fog_range: [start, end, anchored, depth],
+                fog_range: [0.0, 0.0, 0.0, depth],
                 haze: [
                     if index == 1 { cloud_image } else { 0.0 },
-                    a.cloud_haze(),
+                    0.0,
                     self.upscale_bias(view),
                     if index == 2 { BACKDROP_NEAR } else { 0.0 },
                 ],

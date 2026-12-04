@@ -534,9 +534,7 @@ pub fn add(stage: &mut Stage, level: Level) -> Option<Field> {
         return None;
     }
     // A converted stage's marked materials: the grass grows on them alone, drawn from the atlas it ships if it loaded.
-    let marked = |m: &Mesh, d: &Draw| {
-        m.anchor == Anchor::World && m.layer == Layer::Solid && d.state.grass.is_some() && d.state.alpha_ref.is_none()
-    };
+    let marked = |m: &Mesh, d: &Draw| m.layer == Layer::Solid && d.state.grass.is_some() && d.state.alpha_ref.is_none();
     let fx_stage = stage.grass_fx.is_some() && stage.meshes.iter().any(|m| m.draws.iter().any(|d| marked(m, d)));
     let grows = |m: &Mesh, d: &Draw| if fx_stage { marked(m, d) } else { puddles::ground(m, d) };
     let line = Line::new(&stage.driveline);
@@ -593,7 +591,7 @@ pub fn add(stage: &mut Stage, level: Level) -> Option<Field> {
     let mut tiles: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
     // The grass's mesh goes before the first blended mesh, which moves the meshes from there on by one.
     let blended = stage.meshes.iter().position(|m| m.layer == Layer::Blended).unwrap_or(stage.meshes.len());
-    let meshes = stage.meshes.iter().enumerate().filter(|(_, m)| m.anchor == Anchor::World && m.layer == Layer::Solid);
+    let meshes = stage.meshes.iter().enumerate().filter(|(_, m)| m.layer == Layer::Solid);
     for (index, mesh) in meshes {
         let (own, index) = (index, if index < blended { index } else { index + 1 });
         for draw in mesh.draws.iter().filter(|d| d.lod != Lod::Far && grows(mesh, d)) {

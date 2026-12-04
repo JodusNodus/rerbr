@@ -13,12 +13,11 @@ struct Frame {
     eye: vec4<f32>,
     // rgb, and w the most the fog covers (0: not fogged).
     fog_color: vec4<f32>,
-    // x start, y end (metres); z 1 for the camera-anchored draws (the clouds); w the depth scale of the physically
-    // based sky's haze (`sky_seen`: `Superbowl_Scale` for the backdrop, else 1).
+    // x start, y end (metres); z unused; w the depth scale of the physically based sky's haze (`sky_seen`:
+    // `Superbowl_Scale` for the backdrop, else 1).
     fog_range: vec4<f32>,
     // x 1 when the sky's draw lays the volumetric clouds' image over the sky (`cloud_volume_over`, the main view), 2
-    // their dome (`cloud_dome_over`, the reflections and mirrors); y how far the
-    // camera-anchored draws (the clouds) fade into the sky (`Atmosphere::cloud_haze`); z the textures' mip bias when the
+    // their dome (`cloud_dome_over`, the reflections and mirrors); y unused; z the textures' mip bias when the
     // temporal anti-aliasing upscales the frame (`Renderer::upscale_bias`); w for the backdrop, how near the eye it is
     // drawn at the least (`BACKDROP_NEAR`), else 0.
     haze: vec4<f32>,
@@ -246,20 +245,12 @@ fn layers_draw() -> bool {
     return select(mode.layer.x != 0.0, DRAW_LAYERS, KNOWN);
 }
 
-// The draw's frame uniform (`renderer::uniforms::frame_index`): 0 the world's (the stage and the car), 1 the
-// camera-anchored clouds', 2 the sky faces'; past 2 the frame says at run time (`fog_range.z`, `skylight.z`). As with
-// `LIT`, the code of the other frames held registers.
+// The draw's frame uniform (`renderer::uniforms::frame_index`): 0 the world's (the stage and the car), 2 the sky
+// faces' (1, the sky's own draw, draws no mesh); past 2 the frame says at run time (`skylight.z`). As with `LIT`, the
+// code of the other frames held registers.
 override FRAME_KIND: u32 = 3u;
 
-// The camera-anchored draws (the clouds), which fade toward the horizon and into the sky.
-fn camera_anchored() -> bool {
-    if (FRAME_KIND > 2u) {
-        return frame.fog_range.z != 0.0;
-    }
-    return FRAME_KIND == 1u;
-}
-
-// The stage's own frame, not the sky faces' or the clouds'.
+// The stage's own frame, not the sky faces'.
 fn stage_frame() -> bool {
     if (FRAME_KIND > 2u) {
         return frame.skylight.z != 0.0;
@@ -892,7 +883,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         surface = layered(v);
     }
     // The backdrop (the world-anchored sky faces' frame) gets detail its stretched texture lacks.
-    if (!stage_frame() && !camera_anchored()) {
+    if (!stage_frame()) {
         surface = surface * backdrop_detail(v.world);
     }
     // The near ground gets the fine structure its thinly spread texture lacks (`terrain_detail`).
@@ -933,7 +924,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     }
     let night = frame.night.x != 0.0;
     // With the computed occlusion the stage's light is ours (`own_light`), its sun shadowed by what hides the sun.
-    let own = computed_occlusion() && day_on() && !camera_anchored();
+    let own = computed_occlusion() && day_on();
     // The texture's linear albedo, which under our physical light is brought to the measured ranges (`albedo_remap`).
     var albedo = pow(surface, vec3<f32>(2.2));
     if (own) {
@@ -1049,7 +1040,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // The car's lamps (`lamp_sum`) at night and at dusk (`frame.dusk.w`, ours), as at night over the fading daylight:
     // with our light in lux (`lamp_lux`: over pi a white face's luminance, pre-exposed), added in linear light.
     var lamps = vec3<f32>(0.0);
-    if (LAMPS && !camera_anchored() && (night || frame.dusk.w > 0.01)) {
+    if (LAMPS && (night || frame.dusk.w > 0.01)) {
         let has_normal = dot(v.normal, v.normal) > 1e-8;
         let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal) * select(-1.0, 1.0, front), has_normal);
         lamps = lamp_sum(v.world, n, mode.cutout != 0u);
@@ -1526,7 +1517,7 @@ fn computed_occlusion() -> bool {
 fn relit(v: VertexOut) -> vec3<f32> {
     let c = v.color.rgb;
     let computed = computed_occlusion();
-    if ((frame.relight.w == 0.0 && !computed) || camera_anchored()) {
+    if (frame.relight.w == 0.0 && !computed) {
         return c;
     }
     // Draws without a normal (the interactive props: signs, boards) are taken as facing up.
@@ -2830,7 +2821,7 @@ const BACKDROP_LIFT: f32 = 80.0;
 const BACKDROP_REACH: f32 = 400.0;
 
 fn lifted(world: vec3<f32>) -> vec3<f32> {
-    if (stage_frame() || camera_anchored()) {
+    if (stage_frame()) {
         return world;
     }
     let along = min(BACKDROP_LIFT / max(-frame.sun.y, 0.01), BACKDROP_REACH);
@@ -3113,9 +3104,6 @@ fn reflected(dir: vec3<f32>, level: f32) -> vec3<f32> {
 fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let volume = frame.skylight.w != 0.0 && frame.height_fog.x > 0.0;
     if (volume) {
-        if (camera_anchored()) {
-            return sky_misted(colour, normalize(world));
-        }
         let d = max(distance(world, frame.eye.xyz), 1e-3);
         let dir = (world - frame.eye.xyz) / d;
         // The volume holds the near part: the whole-fog case keeps only the far part, the cover past the range over
@@ -3125,23 +3113,16 @@ fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
         let beyond = select(1.0 - (1.0 - cover) / (1.0 - near), 0.0, d <= VOLUME_FAR);
         return mix(colour, height_fog_light(dir, haze_colour(dir)), beyond);
     }
-    let range = max(frame.fog_range.y - frame.fog_range.x, 1.0);
-    var f = vec3<f32>(clamp((distance(world, frame.eye.xyz) - frame.fog_range.x) / range, 0.0, 1.0));
-    var haze = frame.fog_color.rgb;
-    var seen = world;
-    if (!camera_anchored()) {
-        // The physically based sky's haze is the section's own (`skylight::FOG_COVER`), so it replaces the linear fog.
-        // A clear sky's haze takes the backdrop nearer than it lies (`sky_share`); fog takes it where it lies, so that
-        // it fades out behind the stage. The aerial table holds the overcast sky's haze too (lit by the deck,
-        // `cs_aerial`): without the sun the section's linear fog (its `FogEnd`, often under 1 km) veiled the far land
-        // in the horizon's white.
-        seen = sky_seen(world);
-        let h = sky_haze(seen);
-        f = h[0];
-        haze = h[1];
-    }
-    let hazed = mix(colour, haze, frame.fog_color.w * f);
-    if (frame.height_fog.x > 0.0 && !camera_anchored()) {
+    // The physically based sky's haze is the section's own (`skylight::FOG_COVER`), so it replaces the linear fog. A
+    // clear sky's haze takes the backdrop nearer than it lies (`sky_share`); fog takes it where it lies, so that it
+    // fades out behind the stage. The aerial table holds the overcast sky's haze too (lit by the deck, `cs_aerial`):
+    // without the sun the section's linear fog (its `FogEnd`, often under 1 km) veiled the far land in the horizon's
+    // white.
+    let seen = sky_seen(world);
+    let h = sky_haze(seen);
+    let haze = h[1];
+    let hazed = mix(colour, haze, frame.fog_color.w * h[0]);
+    if (frame.height_fog.x > 0.0) {
         return height_fogged(hazed, seen, haze);
     }
     return hazed;
@@ -3190,7 +3171,7 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
     return out;
 }
 
-// The view direction from the rotation-only (camera-anchored) clip matrix: the fog colour at and below the horizon,
+// The view direction from the rotation-only clip matrix: the fog colour at and below the horizon,
 // the zenith colour overhead, and a soft glow toward the sun under a clear sky.
 @fragment
 fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {

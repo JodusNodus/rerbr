@@ -202,12 +202,11 @@ impl TextureRef {
     }
 }
 
-/// Where a mesh is placed: at its stored position, or moved with the camera (drawn at infinity with the view's
-/// rotation only; no loaded mesh is since the retail cloud faces went).
+/// Where a mesh is placed: at its stored position, the only placement since the retail cloud faces (moved with the
+/// camera) went. To remove with [`Mesh::anchor`] once nothing builds a mesh with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Anchor {
     World,
-    Camera,
 }
 
 /// A loaded stage: its meshes, the texture names it uses, and (after [`Stage::load_textures`]) the

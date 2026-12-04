@@ -6,7 +6,7 @@ use super::uniforms::frame_index;
 use super::DEPTH_FORMAT;
 use crate::coords::FRONT_FACE;
 use crate::gpu_util::{FILTERING, UNIFORM};
-use crate::stage::{Anchor, DrawState, Layer, Vertex};
+use crate::stage::{DrawState, Layer, Vertex};
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 
@@ -365,7 +365,7 @@ impl Context {
         };
         // The backdrop lays its depth over what lies farther (`Renderer::draw_scene`); a sky dome, drawn at depth 0, where
         // the depth is still the clear one.
-        let backdrop = key.sky && key.frame == Some(frame_index(Anchor::World, Layer::Sky));
+        let backdrop = key.sky && key.frame == Some(frame_index(Layer::Sky));
         let depth_write = depth_write || backdrop;
         let depth_compare = match key {
             _ if backdrop => wgpu::CompareFunction::GreaterEqual,

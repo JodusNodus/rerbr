@@ -11,7 +11,7 @@
 //! (`crate::sun`) they are not used.
 
 use crate::atmosphere::{Atmosphere, TimeWord};
-use crate::stage::{Anchor, Layer, Mesh, Stage, Vertex};
+use crate::stage::{Layer, Mesh, Stage, Vertex};
 use glam::Vec3;
 
 /// The fit's correlation from which its sun is the bake's even over a sun the stage states (Loch Ard N, 51N, 63N, 21O,
@@ -56,7 +56,7 @@ pub struct Relight {
 /// normals as `sun::with_normals` makes them: the best correlation over directions 5 degrees apart above the horizon.
 pub fn fit(stage: &Stage) -> Relight {
     let (mut faces, mut ys) = (Vec::new(), Vec::new());
-    for mesh in stage.meshes.iter().filter(|m| m.layer == Layer::Solid && m.anchor == Anchor::World) {
+    for mesh in stage.meshes.iter().filter(|m| m.layer == Layer::Solid) {
         let mut normals = vec![Vec3::ZERO; mesh.vertices.len()];
         let mut used = vec![false; mesh.vertices.len()];
         for draw in mesh.draws.iter().filter(|d| d.state.shade.is_none() && d.state.alpha_ref.is_none()) {
@@ -153,7 +153,7 @@ impl Ground {
         let faces: Vec<(Vec3, Vec3)> = stage
             .meshes
             .iter()
-            .filter(|m| m.layer == Layer::Solid && m.anchor == Anchor::World)
+            .filter(|m| m.layer == Layer::Solid)
             .flat_map(|mesh| {
                 mesh.draws
                     .iter()
