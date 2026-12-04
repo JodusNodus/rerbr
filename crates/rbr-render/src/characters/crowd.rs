@@ -5,7 +5,8 @@
 //! with no hand-placed people has no crowd.
 //!
 //! Each figure stands at its item's point, snapped to the collision ground under it, turned as the item (about y
-//! only), and is picked by the item's id, so a stage always looks the same. Two items on one point stand side by side. Motion ([`Mind`]): idle by default (each
+//! only; an item whose load script is missing, toward the road), and is picked by the item's id, so a stage always
+//! looks the same. Two items on one point stand side by side. Motion ([`Mind`]): idle by default (each
 //! figure at its own phase), waving while the car is near, a few steps back (turned away, walking) when it comes close,
 //! then waving again from there. Marshals stay and wave.
 
@@ -67,12 +68,22 @@ fn room(probe: &StageProbe, posts: &[Post], spot: Vec2, h: f32, side: Vec2) -> f
 }
 
 /// Where our figure stands for a hand-placed person (stage axes): the item's point, its height snapped to the
-/// collision ground found from [`SNAP`] above to as far below it (else the item's own), turned as the item about y.
-fn spot(person: &Person, probe: Option<&StageProbe>, posts: &[Post]) -> Spot {
+/// collision ground found from [`SNAP`] above to as far below it (else the item's own), turned as the item about y
+/// or, with [`Person::face_road`], toward the nearest point of the driveline `road`.
+fn spot(person: &Person, probe: Option<&StageProbe>, posts: &[Post], road: &[Vec3]) -> Spot {
     let p = person.position;
     let flat = Vec2::new(p.x, p.z);
     let h = probe.and_then(|probe| ground(probe, flat, p.y, (SNAP, SNAP))).map_or(p.y, |(h, _)| h);
-    let yaw = person.degrees.y * 0.01745;
+    let to = |q: Vec3| Vec3::new(q.x - p.x, 0.0, q.z - p.z);
+    let nearest = road
+        .windows(2)
+        .map(|w| {
+            w[0] + (w[1] - w[0])
+                * ((p - w[0]).dot(w[1] - w[0]) / (w[1] - w[0]).length_squared().max(1e-6)).clamp(0.0, 1.0)
+        })
+        .min_by(|a, b| to(*a).length().total_cmp(&to(*b).length()))
+        .filter(|q| person.face_road && to(*q).length() > 0.1);
+    let yaw = nearest.map_or(person.degrees.y * 0.01745, |q| yaw(to(q)));
     let back = Vec3::new(yaw.sin(), 0.0, yaw.cos());
     let room = probe.map_or(0.0, |probe| room(probe, posts, flat, h, Vec2::new(back.x, back.z)));
     Spot { kind: person.kind, position: Vec3::new(p.x, h, p.z), yaw, back, room }
@@ -108,13 +119,13 @@ fn draw(id: u32, salt: u64) -> u64 {
 
 /// Adds our figures for the stage's hand-placed people ([`Loaded::people`]) to `loaded` (models and clips, textures
 /// to `stage`): each figure's mind by its spawn id. With `flip`, the five car-flip helpers too ([`Role::Flip`], placed
-/// by the event, [`super::Characters`]). `probe` and `posts`: the stage's collision mesh and scenery posts (the
-/// figures' ground and room to step back). `winter`: a snow stage.
+/// by the event, [`super::Characters`]). `probe`, `posts` and `road`: the stage's collision mesh, scenery posts and
+/// driveline points (the figures' ground, room to step back and, unturned, facing). `winter`: a snow stage.
 pub(super) fn spawn(
     loaded: &mut Loaded,
     data: &Data,
     stage: &mut Stage,
-    (probe, posts): (Option<&StageProbe>, &[Post]),
+    (probe, posts, road): (Option<&StageProbe>, &[Post], &[Vec3]),
     (winter, flip): (bool, bool),
 ) -> HashMap<u32, Mind> {
     let mut minds = HashMap::new();
@@ -148,7 +159,7 @@ pub(super) fn spawn(
         }
         taken.push(person.position);
         let person = &person;
-        let spot = spot(person, probe, posts);
+        let spot = spot(person, probe, posts, road);
         let pick = (draw(person.id, 0x6669_6775_7265) % 64) as usize;
         let Some((model, clips)) = cast.figure(spot.kind, pick, &mut loaded.models, &mut loaded.clips, &mut assets)
         else {
@@ -304,23 +315,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_figure_stands_on_the_ground_turned_as_its_item() {
+    fn a_figure_stands_on_the_ground_turned_as_its_item_or_to_the_road() {
         // Flat ground at height 2 (physics z), 50 m about the origin; front faces look up.
         let c = |x: f32, y: f32| Vec3::new(x, y, 2.0);
         let probe = StageProbe::from_triangles(&[
             [c(-50.0, -50.0), c(50.0, 50.0), c(50.0, -50.0)],
             [c(-50.0, -50.0), c(-50.0, 50.0), c(50.0, 50.0)],
         ]);
-        let person = Person {
+        let mut person = Person {
             id: 1,
             kind: Kind::Spectator,
             position: Vec3::new(3.0, 2.6, 4.0),
             degrees: Vec3::new(0.0, 90.0, 0.0),
+            face_road: false,
         };
-        let s = spot(&person, Some(&probe), &[]);
+        // The road runs along stage x = 10.
+        let road = [Vec3::new(10.0, 2.0, -20.0), Vec3::new(10.0, 2.0, 20.0)];
+        let s = spot(&person, Some(&probe), &[], &road);
         assert!((s.position - Vec3::new(3.0, 2.0, 4.0)).length() < 1e-4, "{s:?}");
         assert!((s.yaw - 90.0 * 0.01745).abs() < 1e-4);
         assert_eq!(s.room, STEP_BACK);
+        person.face_road = true;
+        let s = spot(&person, Some(&probe), &[], &road);
+        // Facing +x: its back toward -x.
+        assert!((s.back - Vec3::NEG_X).length() < 1e-4, "{s:?}");
     }
 
     #[test]

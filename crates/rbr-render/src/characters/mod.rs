@@ -225,7 +225,10 @@ impl Characters {
         });
         // `E03CarFlipInit`: the flip helpers unless the map is in the exe's list.
         let flip = !load::no_flip_map(crate::stage::sky_map(name).unwrap_or(0));
-        let mut minds = crowd::spawn(&mut loaded, data, stage, (probe.as_deref(), &posts), (options.winter, flip));
+        let road: Vec<Vec3> =
+            driveline.iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].z, r.vectors[0].y)).collect();
+        let mut minds =
+            crowd::spawn(&mut loaded, data, stage, (probe.as_deref(), &posts, &road), (options.winter, flip));
         let Loaded { models, clips, spawns, runs, report, cells, .. } = loaded;
         let mut lua_runs = HashMap::new();
         for (path, chunk) in &runs {

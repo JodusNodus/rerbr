@@ -1548,10 +1548,12 @@ model, clip or texture is read and their run and trigger scripts do not run. Eac
 to the collision ground within 1.5 m (1.02 items off by up to 0.46 m), turned as the item about y; the `*_flip.sgs`
 models face the other way (within 12 m of the driveline 241 of 242 face away at the item's turn, 1254 of 1279 others
 toward it), so they get 180 degrees. Two items on one point (the finish walkers) stand 0.8 m apart. The figure and
-its clip phase are drawn from the item's id. A stage with no hand-placed people (BTB, AC, DR, the
+its clip phase are drawn from the item's id. An item whose load script is missing but whose script name is a person's
+(125-Sardian's `MAPS/GENERIC OBJECTS/SCRIPTS/load_spectator_standard_NN.lua`, not installed here; its items stand
+unturned) is a figure too, facing the nearest driveline point. A stage with no hand-placed people (BTB, AC, DR, the
 rally school, 1.02's track-4 and 68-89) has no crowd. The 1.02 stages place only marshals and photographers (seed 0:
 0-49 a stage; no spectator item is picked). Counts, before (automatic) and after: track-54_E 9 and 14, track-55_O 31
-and 49, track-34_E 22 and 39, 109-Sipirkakim II 66 and 36, Akina 80 and 0, Bareyo 142 and 0.
+and 49, track-34_E 22 and 39, 109-Sipirkakim II 66 and 36, 125-Sardian 108 and 99, Akina 80 and 0, Bareyo 142 and 0.
 The animals, birds and props stay retail; the people modelled in a stage's own meshes stay. The 1.02 flip scripts (`load_car_flip1..5`) are not run in
 the viewer: the flip signal (`FlipTimer`, the gameplay assist's start at 1.0 s and end at 4.5 s) shows three of our
 five helpers (`flip_group`, `Role::Flip`) beside the car on the road's side (`crowd::flip_spot`: 1.6 m from the car's

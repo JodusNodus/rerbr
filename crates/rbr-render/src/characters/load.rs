@@ -166,6 +166,9 @@ pub(super) struct Person {
     pub kind: Kind,
     pub position: Vec3,
     pub degrees: Vec3,
+    /// Turned toward the road instead of as the item (its load script missing: the items stand unturned, 0 degrees,
+    /// on 125-Sardian).
+    pub face_road: bool,
 }
 
 impl Loaded {
@@ -340,8 +343,8 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
     Ok(loader.loaded)
 }
 
-/// Which of our figures stands in for a load script's model when it is a person: a spectator, a
-/// photographer or a marshal (`Sgs\<rally>_spectator_00.sgs`, `_media_`, `_marshal_`, the RSF stages'
+/// Which of our figures stands in for a load script's model (or a missing script's name) when it is a person: a
+/// spectator, a photographer or a marshal (`Sgs\<rally>_spectator_00.sgs`, `_media_`, `_marshal_`, the RSF stages'
 /// `male*.sgs`: the countdown marshal, the finish walkers, the time card writer); `None` for an animal, a prop or a
 /// set piece's crashed driver. With it, the model's front against the item's turn about y, degrees: the
 /// `*_flip.sgs` models face the other way (of the 1.02 stages' people within 12 m of the driveline, 241 of 242
@@ -417,8 +420,16 @@ impl Loader<'_> {
         (position, degrees): (Vec3, Vec3),
         role: Role,
     ) -> Result<Option<Spawn>, String> {
-        let load_path =
-            self.scripts.resolve(&self.folder, load_name).ok_or_else(|| format!("no load script {load_name}"))?;
+        let Some(load_path) = self.scripts.resolve(&self.folder, load_name) else {
+            // Ours: a missing load script whose own name is a person's (RSF's `Generic Objects` spectators, not
+            // installed with the stage) is our figure too, its `Load` not run.
+            if let Some((kind, _)) = person(load_name).filter(|_| role == Role::Stage) {
+                self.loaded.report.people += 1;
+                self.loaded.people.push(Person { id, kind, position, degrees, face_road: true });
+                return Ok(None);
+            }
+            return Err(format!("no load script {load_name}"));
+        };
         let run_path = self.scripts.resolve(&self.folder, run_name);
         let chunk = self.scripts.chunk(&load_path).ok_or_else(|| format!("{load_path} does not parse"))?;
         let birdstrike = self.options.birdstrike;
@@ -441,7 +452,13 @@ impl Loader<'_> {
         if let Some((kind, front)) = requests.model.as_ref().and_then(|m| person(&m[0])).filter(|_| role == Role::Stage)
         {
             self.loaded.report.people += 1;
-            self.loaded.people.push(Person { id, kind, position, degrees: degrees + Vec3::Y * front });
+            self.loaded.people.push(Person {
+                id,
+                kind,
+                position,
+                degrees: degrees + Vec3::Y * front,
+                face_road: false,
+            });
             return Ok(None);
         }
         let scale = self.lua.global("scale").and_then(Value::number).unwrap_or(1.0) as f32;
@@ -757,6 +774,7 @@ mod tests {
         assert_eq!(person("Sgs\\ho_marshal_02.sgs"), Some((Kind::Marshal, 0.0)));
         assert_eq!(person("Sgs\\us_media_02_flip.sgs"), Some((Kind::Media, 180.0)));
         assert_eq!(person("Sgs\\male_01.sgs"), Some((Kind::Marshal, 0.0)));
+        assert_eq!(person("MAPS/GENERIC OBJECTS/SCRIPTS/load_spectator_standard_01.lua"), Some((Kind::Spectator, 0.0)));
         assert_eq!(person("Sgs\\deer_01.sgs"), None);
         assert_eq!(person("Sgs\\crashdriver_male_0.sgs"), None);
     }
