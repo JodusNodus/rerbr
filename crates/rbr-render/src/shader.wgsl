@@ -318,18 +318,17 @@ struct Probes {
 @group(1) @binding(1) var texture1: texture_2d<f32>;
 @group(1) @binding(2) var texture_sampler: sampler;
 @group(1) @binding(3) var<uniform> mode: Mode;
-// Binding 4 is unused (once the game's shadow light maps).
-@group(1) @binding(5) var specular_texture: texture_2d<f32>;
-@group(1) @binding(6) var glow_texture: texture_2d<f32>;
+@group(1) @binding(4) var specular_texture: texture_2d<f32>;
+@group(1) @binding(5) var glow_texture: texture_2d<f32>;
 // A BTB normal map (`stage::Surface::normal`; 1 white texel elsewhere, unread).
-@group(1) @binding(7) var normal_texture: texture_2d<f32>;
+@group(1) @binding(6) var normal_texture: texture_2d<f32>;
 // A multilayer material's mask, four details and diffuse (`stage::Layers`; 1 white texel elsewhere, unread).
-@group(1) @binding(8) var layer_mask: texture_2d<f32>;
-@group(1) @binding(9) var layer_detail0: texture_2d<f32>;
-@group(1) @binding(10) var layer_detail1: texture_2d<f32>;
-@group(1) @binding(11) var layer_detail2: texture_2d<f32>;
-@group(1) @binding(12) var layer_detail3: texture_2d<f32>;
-@group(1) @binding(13) var layer_diffuse: texture_2d<f32>;
+@group(1) @binding(7) var layer_mask: texture_2d<f32>;
+@group(1) @binding(8) var layer_detail0: texture_2d<f32>;
+@group(1) @binding(9) var layer_detail1: texture_2d<f32>;
+@group(1) @binding(10) var layer_detail2: texture_2d<f32>;
+@group(1) @binding(11) var layer_detail3: texture_2d<f32>;
+@group(1) @binding(12) var layer_diffuse: texture_2d<f32>;
 
 // Textures 0 and 1's mip bias: the draw's, and the upscale's.
 fn texture_bias() -> f32 {

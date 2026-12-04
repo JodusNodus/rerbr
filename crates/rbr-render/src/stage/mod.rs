@@ -177,7 +177,7 @@ pub enum TextureSet {
     Specular,
     /// A stage character's texture (`SGS\textures`, loaded by [`crate::characters`]).
     Character,
-    /// A fence texture (`Textures/fence.dat`, named by the stage's `.fnc`; [`crate::fences`]).
+    /// A fence texture (ours, made in code for the names the stage's `.fnc` gives; [`crate::fences`]).
     Fence,
 }
 
