@@ -145,13 +145,14 @@ def on_ways(points, osm, pick):
 
 
 def dressed(fill, runs, look):
-    """The generated sections cut at the runs' ends, the parts inside a run with `look(values along the run)` over them."""
+    """The generated sections cut at the runs' ends, the parts inside a run with `look(values along the run)` over them:
+    every run over a part, a later one's keys over an earlier one's (a `character` entry added later refines the list)."""
     out = []
     for s in fill:
         cuts = sorted({s["from"], s["to"], *(x for a, b, _ in runs for x in (a, b) if s["from"] < x < s["to"])})
         for lo, hi in zip(cuts, cuts[1:]):
-            run = next((v for a, b, v in runs if a <= lo and hi <= b), None)
-            out.append(dict(s, **{"from": lo, "to": hi}, **(look(run) if run else {})))
+            over = [look(v) for a, b, v in runs if a <= lo and hi <= b]
+            out.append(dict(s, **{"from": lo, "to": hi}, **{k: v for o in over for k, v in o.items()}))
     return out
 
 
