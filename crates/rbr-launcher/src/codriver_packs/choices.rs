@@ -327,6 +327,9 @@ pub fn choices(sources: &[Source]) -> Vec<Choice> {
             };
             let (person, language) = match catalog::find(folder) {
                 Some((pack, voice)) => (voice.person.to_owned(), pack.language.to_owned()),
+                None if source.pack == Some(BUILTIN_PACK) => {
+                    (super::builtin::NAME.to_owned(), language(folder, install.as_deref()))
+                }
                 None => (folder.clone(), language(folder, install.as_deref())),
             };
             let name = folder.rsplit(['/', '\\']).next().unwrap_or(folder);

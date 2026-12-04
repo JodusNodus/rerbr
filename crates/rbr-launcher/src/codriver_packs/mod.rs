@@ -149,8 +149,12 @@ impl Form {
             (false, _) => "no co-driver, no notes are called".into(),
             (true, None) => "the built-in co-driver calls the stage's own notes".into(),
             (true, Some(voice)) => {
-                // A catalogued voice by its person's name, others by their folder.
-                let voice = catalog::find(&voice).map_or(voice, |(_, v)| v.person.to_owned());
+                // The built-in voice and a catalogued one by their names, others by their folder.
+                let voice = match catalog::find(&voice) {
+                    _ if self.codriver_pack.as_deref() == Some(BUILTIN_PACK) => builtin::NAME.to_owned(),
+                    Some((_, v)) => v.person.to_owned(),
+                    None => voice,
+                };
                 let refs: Vec<&str> = names.iter().flatten().map(String::as_str).collect();
                 let pick = pick_notes(&self.note_sources, &refs);
                 let count = pick.as_ref().and_then(|p| notes::read(&p.file).ok()).map(|notes| notes.len());
