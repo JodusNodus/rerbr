@@ -2499,10 +2499,11 @@ impl Models {
                 continue;
             }
             let mean = row.heights.iter().sum::<f64>() / row.heights.len().max(1) as f64;
-            // Most of the row's shrubs inside an `overgrown` entry make it overgrown whatever its mean height.
+            // Most of the row's shrubs inside an `overgrown` entry make it overgrown whatever its mean height. The last
+            // such entry (the latest edits file, as with trims): a later file overrides an earlier one's heights.
             let entry = (n < rows)
                 .then(|| {
-                    overgrown.iter().find(|o| {
+                    overgrown.iter().rfind(|o| {
                         let inside = row.used.iter().filter(|&&k| o.contains(trees[at[k]].e, trees[at[k]].n)).count();
                         inside * 2 > row.used.len()
                     })
