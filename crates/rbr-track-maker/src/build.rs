@@ -2652,27 +2652,40 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let mut normals = HashMap::<usize, Option<String>>::new();
         let sheen = l.finish.sheen.map(|s| s as f32);
         let mut by_level = HashMap::<usize, String>::new();
+        // The long textures and the normal maps are made first, side by side: each is a pure function of its inputs and
+        // seconds of work where the memo has none (a new tint or condition; every one after a change to the wear). The
+        // bank then takes them in the keys' order, as before.
+        let (mut long, mut normal_maps) = {
+            use rayon::prelude::*;
+            let mut seen = HashSet::new();
+            let levels: Vec<(i32, usize)> = variants.keys().copied().filter(|key| seen.insert(key.1)).collect();
+            let mut seen = HashSet::new();
+            let wears: Vec<usize> =
+                variants.keys().map(|key| look::Look::wear_variant(*key)).filter(|w| seen.insert(*w)).collect();
+            let long: HashMap<usize, Result<Vec<u8>, String>> = levels
+                .par_iter()
+                .map(|key| {
+                    let (_, litter) = look::Look::values(*key);
+                    let tune = road::Tune { variant: look::Look::wear_variant(*key), store: f64::from(stored), ..tune };
+                    let tint = std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]);
+                    (key.1, road::texture_long_tuned(dir, tint, litter as f32, edged, &tune))
+                })
+                .collect();
+            let made = |w: &usize| (*w, road::normal_texture(l.finish.normal, l.surface.wear, *w));
+            let maps: HashMap<usize, Vec<u8>> =
+                if l.finish.normal > 0. { wears.par_iter().map(made).collect() } else { HashMap::new() };
+            (long, maps)
+        };
         for (k, key) in variants.keys().enumerate() {
-            let (gain, litter) = look::Look::values(*key);
+            let (gain, _) = look::Look::values(*key);
             let wear = look::Look::wear_variant(*key);
             if let std::collections::hash_map::Entry::Vacant(slot) = by_level.entry(key.1) {
-                let tune = road::Tune { variant: wear, store: f64::from(stored), ..tune };
-                slot.insert(bank.put(
-                    road::texture_long_tuned(
-                        dir,
-                        std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]),
-                        litter as f32,
-                        edged,
-                        &tune,
-                    )?,
-                    "dds",
-                )?);
+                slot.insert(bank.put(long.remove(&key.1).expect("made above")?, "dds")?);
             }
             if let std::collections::hash_map::Entry::Vacant(slot) = normals.entry(wear) {
-                slot.insert(if l.finish.normal > 0. {
-                    Some(bank.put(road::normal_texture(l.finish.normal, l.surface.wear, wear), "dds")?)
-                } else {
-                    None
+                slot.insert(match normal_maps.remove(&wear) {
+                    Some(map) => Some(bank.put(map, "dds")?),
+                    None => None,
                 });
             }
             let normal_tex = normals[&wear].clone();

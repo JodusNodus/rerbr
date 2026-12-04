@@ -993,7 +993,8 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   holds the source text of the modules the step runs (`include_str!`): a step using another module needs it added.
   `RBR_TM_NO_MEMO=1`.
 - Parallel (rayon, results in order; `RAYON_NUM_THREADS`): tree-set entries, hedge prototypes, near ground pictures, far-tree
-  tiles, `place_rows`, the near band pass, the terrain lattice of `ground_triangles` (sampled before the cells ask), the
+  tiles, the road's long textures and normal maps (one per level and wear, banked in the variants' order: a piece's 153 s
+  to 35 s with the memo cold, the files the same bytes), `place_rows`, the near band pass, the terrain lattice of `ground_triangles` (sampled before the cells ask), the
   land-class tiles and `class_corners` (once per triangle, read by the tallies and the meshes), the verge cut's returns
   (`Ditch::new`: the terrain only under those that count), the unpaved tracks. LiDAR tiles decode once per process
   (≤ 10 kept), in the background for builds of ≤ 8 tiles, each on every thread (`las` `laz-parallel`, 500 000 points at a
