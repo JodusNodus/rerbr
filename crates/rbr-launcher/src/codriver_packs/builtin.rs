@@ -79,11 +79,14 @@ mod tests {
         assert_eq!(mods.style_for("Rbr.ini").as_deref(), Some("Rbr.ini"));
         assert_eq!(mods.style_for("Numeric.ini").as_deref(), Some("Rbr.ini"), "an unknown style plays the default");
         let ladder = |style: &str| {
-            let source =
-                Source { pack: Some(BUILTIN_PACK), dir: &pack.dir, voices: &pack.voices, style, ranges: "Rbr.ini" };
+            let (dir, voices, styles) = (&pack.dir, &pack.voices, &pack.styles);
+            let source = Source { pack: Some(BUILTIN_PACK), dir, voices, styles, current: style, ranges: "Rbr.ini" };
             let found = choices(&[source]);
             assert_eq!(found.len(), 1, "{style}");
             assert!(found[0].complete(), "{style}");
+            // Every style has a take for each call: a tie, so the current one plays.
+            assert_eq!(found[0].fit.style, style);
+            assert!(found[0].fits.iter().all(|f| f.good() && f.have == f.total), "{:?}", found[0].fits);
             found[0].ladder.clone().unwrap()
         };
         let default = ladder("Rbr.ini");

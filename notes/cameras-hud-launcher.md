@@ -173,22 +173,23 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   ignored and dropped on save.
 - The co-driver is set up on the Co-drivers page, not per drive (user decision 2026-10-29); the drive pages don't show
   or link it (user, 2026-11-18).
-- The player picks the co-driver as they think of one: Co-driver (off or a language; 1.02's voice is gone, `notes/sound.md`), Calls (how the
-  corners are said), then Voice (who says them); Said as (`"6 Left"` or `"Left 6"`) and Grades (every grade or
-  Simple) only when the calls come both ways (user decision 2026-11-22, over picking the person first;
-  `codriver_packs::{choices, catalog}`). Each call style is a V3 install of its own (a pack, or RSF's plugin): its
-  texts name the preview's 8 corners tightest to fastest (`choices::Ladder`, `HP` read as Hairpin), grouped as
-  Numbers (one word at most among the inner six, as Square or 90), Numbers and words, or Words; numbers in words
-  count (French `un, deux`). `catalog` (Luppis's V3 list, 18 packs) names a folder's person and language, and lists
-  each pack's calls as read from its downloads (13 packs; Czech, Paolo Lombardi, Hrenovalke and SpaCry unread): what
-  no source has is listed in each dropdown as "Not added yet", opening Get more with its packs first. A folder is
-  checked for the corners in its install's style: missing some lists as incomplete, none is left out (RSF's
-  `english`, `german`, `JanneLaahanen`). A pick keeps as much of the rest as the new choice has (`choices::closest`).
-  The choices are scanned with the packs (load, import, remove: 0.47 s with Janne's 42 English installs, release
-  build); switching re-reads only the chosen pack (`reselect_codriver`, 30 ms).
-  The built-in pack carries five styles in one install (default, Numeric-Swapped, Numeric-Descending, its Swapped and
-  Descriptive, [sound.md](sound.md)); a pack with several styles that differ shows the Corner numbers row
-  (`style_label`), and Calls, Said as and Grades show the style playing (the default's label there reads "Original RBR calls").
+- The voice drives the co-driver (user decisions 2026-12-04, over picking the calls first): Co-driver (off or a
+  language; 1.02's voice is gone, `notes/sound.md`), then Voice, the built-in one first. Each voice plays its best
+  style: the largest share of calls with a take (`codriver::coverage`), a tie keeping the current style, then the
+  default (`choices::best`, `Choice::fit`); `PaceNote.ini` names no style. Calls and Said as (`"6 Left"` or
+  `"Left 6"`) show only when the voice speaks (60 % of the calls) several styles that say the corners otherwise (the
+  built-in pack); Corner numbers (`style_label`, every style file) sits in a folded Advanced. A voice under 60 % in
+  every style is listed under a folded "Incomplete voices" with its count ("steve: 139 of 539 calls"); one with no
+  take at all is left out. A missing or incomplete chosen voice is said in the summary with a "Use the built-in
+  voice" button, never switched. At load (and on a pack switch) a saved style the voice does not speak (not its best,
+  under 60 %) becomes its best, with one log line (`Choice::repair`). The coverage of every voice in every style is
+  read with the packs (load, import, remove), never per draw. A style's texts name the preview's 8 corners tightest
+  to fastest (`choices::Ladder`, `HP` read as Hairpin), grouped as Numbers (one word at most among the inner six, as Square or 90), Numbers and words, or Words;
+  numbers in words count (French `un, deux`). `catalog` (Luppis's V3 list, 18 packs) names a folder's person and
+  language, and lists each pack's calls as read from its downloads (13 packs; Czech, Paolo Lombardi, Hrenovalke and
+  SpaCry unread): languages and people no source has are listed as "Not added yet", opening Get more with its packs
+  first. A language pick takes the closest voice (`choices::closest`); switching re-reads only the chosen pack
+  (`reselect_codriver`, 30 ms).
 - The stage notes are automatic (user decision 2026-11-16, `codriver_packs::pick_notes`): with a custom voice, over
   every owned pack and the RSF MyPacenotes, the set covering the most stages (ties: owned pack, then name), in it the
   highest `_<n>` version,
