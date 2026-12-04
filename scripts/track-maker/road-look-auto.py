@@ -14,6 +14,9 @@ line where the route runs 100 m or more on a primary or secondary way (Chevron's
 It also makes the unpaved stretches: 100 m or more on a way whose `surface` is loose (compacted, gravel, ground, dirt...) or
 a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a brown tint and
 the rough condition; and the main roads' sections: `condition` new, few leaves, a darker tint (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
+A kept file's `character` list is the road read off the video in stretches: {from, to, and any of tint, condition, dirt,
+litter, gain, grip}, laid over the sections there (hand and generated), and `edging` left|right|both, a concrete gutter
+strip along the paved edge (a village street's).
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
 HAND has markings of its own, not under every hand section (a section sets the asphalt, not the lines).
@@ -81,6 +84,7 @@ def sections(points, counts, length, step):
 
 GRAVEL = {"compacted", "gravel", "fine_gravel", "pebblestone", "unpaved"}
 DIRT = {"ground", "dirt", "earth", "mud", "grass", "sand", "woodchips"}
+CHARACTER = ("tint", "condition", "dirt", "litter", "gain", "grip")  # what a `character` entry sets on its sections
 UNPAVED = {"tint": [0.85, 0.72, 0.56], "condition": "rough"}  # no mud coat: it is a pale dry film on tarmac, and drew a sand road
 
 
@@ -194,7 +198,10 @@ def main(argv):
     mains = on_ways(points, osm, main_road) if osm else []
     marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))  # a hand-marked stretch is a main road too
     fill = dressed(fill, mains + [[a, b, [True]] for a, b in marked], lambda _: dict(MAIN, _osm="main"))
-    look["sections"] = sorted((keep or {}).get("sections", []) + fill, key=lambda s: s["from"])
+    # The road's character read off the video, over hand and generated sections alike (a generated one stays generated).
+    read = [c for c in (keep or {}).get("character", []) if "_off" not in c]
+    look["sections"] = dressed(sorted((keep or {}).get("sections", []) + fill, key=lambda s: s["from"]),
+                               [[c["from"], c["to"], c] for c in read], lambda c: {k: c[k] for k in CHARACTER if k in c})
     # No damp patches are made (user, 4 Dec 2026: damp is the weather setting's, not baked in; dirt may be): a kept file's own stay.
     look["damp"] = sorted((keep or {}).get("damp", []), key=lambda d: d["from"])
     paint = []
@@ -207,7 +214,9 @@ def main(argv):
                 break
     look["markings"] = sorted((keep or {}).get("markings", []) + [m for a, b in paint for m in (
         {"kind": "edge", "from": a, "to": b, "side": "both", "_osm": True},
-        {"kind": "centre", "from": a, "to": b, "style": "dashed", "_osm": True})], key=lambda m: m["from"])
+        {"kind": "centre", "from": a, "to": b, "style": "dashed", "_osm": True})]
+        + [{"kind": "edging", "from": c["from"], "to": c["to"], "side": c["edging"], "_osm": True} for c in read if "edging" in c],
+        key=lambda m: m["from"])
     look["_generated"] = "road-look-auto.py: entries with _trees or _osm are generated, the others set by hand"
     json.dump(look, open(args[2], "w"), indent=1)
     by = {g: sum(s["to"] - s["from"] for s in fill if s["gain"] == g) for g in GAINS}

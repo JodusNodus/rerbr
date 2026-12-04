@@ -21,7 +21,8 @@
 //! `tint` multiplies the road texture's colour; `albedo` (3 numbers, optional) is the road's colour in the imagery taken in place of the one measured along the route (which differs between a piece and the stage, so the gains below would not carry over); a section's `gain` is the light the road takes there (`ReRbrLight`,
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
-//! centre line (`style` dashed, the default, or solid); `width` in metres overrides the line's width. Drawn only: no collision, no surface ids.
+//! centre line (`style` dashed, the default, or solid); `width` in metres overrides the line's width. Kind `edging` is a
+//! concrete gutter strip along the paved edge (`side` as an edge line's; a village street's), on a road of any width. Drawn only: no collision, no surface ids.
 //!
 //! The damp November detail (all absent: the road as before, byte for byte):
 //! - `mouths` (0..1) draws gravel, mud and wheel-carried dirt where the side roads and unpaved tracks meet the road,
@@ -124,6 +125,8 @@ pub struct Marking {
     pub solid: bool,
     /// Line width in metres, the default of its kind where none.
     pub width: Option<f64>,
+    /// A concrete gutter strip along the paved edge (a village street's) instead of a painted edge line.
+    pub edging: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -308,10 +311,11 @@ impl Look {
         }
         for v in json.get("markings").and_then(Value::as_array).into_iter().flatten() {
             let (from, to) = range(v)?;
-            let centre = match v.get("kind").and_then(Value::as_str) {
-                Some("centre") => true,
-                Some("edge") => false,
-                other => return Err(format!("marking kind centre or edge, not {other:?}")),
+            let (centre, edging) = match v.get("kind").and_then(Value::as_str) {
+                Some("centre") => (true, false),
+                Some("edge") => (false, false),
+                Some("edging") => (false, true),
+                other => return Err(format!("marking kind centre, edge or edging, not {other:?}")),
             };
             let sides = match v.get("side").and_then(Value::as_str) {
                 None | Some("both") => vec![-1., 1.],
@@ -324,7 +328,7 @@ impl Look {
                 Some("solid") => true,
                 other => return Err(format!("marking style dashed or solid, not {other:?}")),
             };
-            look.markings.push(Marking { centre, from, to, sides, solid, width: number(v, "width") });
+            look.markings.push(Marking { centre, from, to, sides, solid, width: number(v, "width"), edging });
         }
         look.mouths = json.get("mouths").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.);
         for v in json.get("damp").and_then(Value::as_array).into_iter().flatten() {
@@ -459,17 +463,23 @@ const DASH: (f64, f64) = (6., 2.);
 const EDGE_WIDTH: f64 = 0.13;
 const CENTRE_WIDTH: f64 = 0.12;
 const EDGE_INSET: f64 = 0.35;
+/// A concrete edging's width (it ends short of an edge line), and the texture's columns the paint and the concrete take
+/// ([`crate::road::paint`]: the line on the left half, the concrete on the right).
+const EDGING_WIDTH: f64 = 0.28;
+const PAINT_U: [f32; 2] = [0., 0.5];
+const EDGING_U: [f32; 2] = [0.53, 0.97];
 /// Metres between a strip's sections, and along the paint texture.
 const STEP: f64 = 0.5;
 const PAINT_PERIOD: f64 = 4.;
 /// Roads narrower than this (paved width, metres) carry no edge lines.
 const EDGE_MIN_WIDTH: f64 = 3.6;
 
-/// One strip of paint from arc `a` to `b` of the course, its middle `offset(s)` left of the road's middle, `width` wide.
+/// One strip of paint from arc `a` to `b` of the course, its middle `offset(s)` left of the road's middle, `width` wide,
+/// over the texture's columns `u`.
 fn strip(
     out: &mut Vec<Triangle>,
     (a, b): (f64, f64),
-    width: f64,
+    (width, u): (f64, [f32; 2]),
     offset: &dyn Fn(f64) -> f64,
     line: &Line,
     grid: &Grid,
@@ -501,7 +511,7 @@ fn strip(
         .collect();
     for (i, pair) in rows.windows(2).enumerate() {
         let v = |k: usize| ((a + (b - a) * (i + k) as f64 / n as f64) / PAINT_PERIOD - v0) as f32;
-        let vertex = |k: usize, c: usize| (pair[k][c].0, [c as f32, v(k)], pair[k][c].1);
+        let vertex = |k: usize, c: usize| (pair[k][c].0, [u[c], v(k)], pair[k][c].1);
         let (p00, p01, p10, p11) = (vertex(0, 0), vertex(0, 1), vertex(1, 0), vertex(1, 1));
         for c in [[p00, p01, p10], [p10, p01, p11]] {
             out.push(Triangle { pos: c.map(|v| v.0), uv: c.map(|v| v.1), normal: c.map(|v| v.2), material: None });
@@ -617,7 +627,7 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
             continue;
         }
         if m.centre {
-            let width = m.width.unwrap_or(CENTRE_WIDTH);
+            let width = (m.width.unwrap_or(CENTRE_WIDTH), PAINT_U);
             let centre = |s| shift.width_along(s);
             if m.solid {
                 strip(&mut out, (a, b), width, &centre, line, grid);
@@ -629,17 +639,23 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
                 }
             }
         } else {
-            // Runs of road wide enough, a side at a time.
+            // Runs of road wide enough, a side at a time; a concrete edging lies along the paved edge of any road.
+            let (width, inset, least) = if m.edging {
+                let w = m.width.unwrap_or(EDGING_WIDTH);
+                ((w, EDGING_U), w / 2., 0.)
+            } else {
+                ((m.width.unwrap_or(EDGE_WIDTH), PAINT_U), EDGE_INSET, EDGE_MIN_WIDTH)
+            };
             for &side in &m.sides {
                 let mut run: Option<f64> = None;
                 let mut s = a;
                 while s <= b + STEP {
-                    let wide = s <= b && line.width_at(s) >= EDGE_MIN_WIDTH;
+                    let wide = s <= b && line.width_at(s) >= least;
                     match (wide, run) {
                         (true, None) => run = Some(s),
                         (false, Some(from)) => {
-                            let offset = |s: f64| shift.width_along(s) + side * (line.width_along(s) / 2. - EDGE_INSET);
-                            strip(&mut out, (from, s - STEP), m.width.unwrap_or(EDGE_WIDTH), &offset, line, grid);
+                            let offset = |s: f64| shift.width_along(s) + side * (line.width_along(s) / 2. - inset);
+                            strip(&mut out, (from, s - STEP), width, &offset, line, grid);
                             run = None;
                         }
                         _ => {}
@@ -717,10 +733,11 @@ mod tests {
             surface: Surface::default(),
             finish: Finish::default(),
             markings: vec![
-                Marking { centre: true, from: 10., to: 40., sides: vec![], solid: false, width: None },
-                Marking { centre: false, from: 50., to: 60., sides: vec![-1., 1.], solid: false, width: None },
-                Marking { centre: true, from: 70., to: 80., sides: vec![], solid: true, width: None },
-                Marking { centre: false, from: 90., to: 100., sides: vec![1.], solid: false, width: Some(0.08) },
+                Marking { centre: true, from: 10., to: 40., sides: vec![], solid: false, width: None, edging: false },
+                Marking { centre: false, from: 50., to: 60., sides: vec![-1., 1.], solid: false, width: None, edging: false },
+                Marking { centre: true, from: 70., to: 80., sides: vec![], solid: true, width: None, edging: false },
+                Marking { centre: false, from: 90., to: 100., sides: vec![1.], solid: false, width: Some(0.08), edging: false },
+                Marking { centre: false, from: 42., to: 48., sides: vec![-1., 1.], solid: false, width: None, edging: true },
             ],
         };
         let triangles = paint(&look, &|r| r, &line, &shift, &grid);
@@ -736,6 +753,13 @@ mod tests {
         // A left edge line only, 8 cm wide, on +y.
         let left: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| p[0] >= 89.9)).collect();
         assert!(!left.is_empty() && left.iter().all(|t| t.pos.iter().all(|p| (p[1] - 2.15).abs() < 0.05)));
+        // A concrete edging lies along the paved edge (2.5 m out), on the concrete half of the texture.
+        let edging: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| (41.9..=48.6).contains(&p[0]))).collect();
+        assert!(!edging.is_empty());
+        for t in &edging {
+            assert!(t.pos.iter().all(|p| (2.2..=2.51).contains(&p[1].abs())) && t.uv.iter().all(|uv| uv[0] > 0.5));
+        }
+        assert!(edges.iter().all(|t| t.uv.iter().all(|uv| uv[0] <= 0.5)));
         for t in &triangles {
             assert!(t.normal()[2] < 0. && t.pos.iter().all(|p| (p[2] - LIFT).abs() < 1e-9));
         }
