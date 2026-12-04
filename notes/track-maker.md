@@ -880,6 +880,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (wood_post_wire, concrete_post_wire, mesh, picket), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`.
   Order: additions, entries' removals, overrides, then discs over all of it. Viewer tools exist for fences, walls, covers,
   patches.
+- Gravel and dirt `patches` are a drawn cover (`edits::patch_cover`): 0.5 m cells 6 cm over the drawn surface (the collision
+  grid's, not the bare LiDAR ground: the band by the road is remeshed and a cover on the bare ground sank under it), their
+  corners on the paved strip moved out to 5 cm of its edge by `Roadside::probe` (the line's nearest point scalloped the edge
+  0.5 m), no GPU grass on them. Their picture is the land-class pack's `yard` photo with its `grade`: a pack with a tan yard
+  draws pale sand (Chevron 3.45 km against Street View's mid-grey chippings; pack g2: Ground032 graded 0.32, 0.322, 0.335).
 - Lawn and pasture `patches` with the land-class photos (`--ground-class`): the ground's own class, not a cover. The patch sets the class
   (`Map::zones`), its corners take no litter, woods' grass or verge look (`build::write` `hand_grass`), and its sward grows under the crowns
   too. Before, a flat-coloured cover of 0.5 m cells lay 3 cm over the ground: staircase edges, the ground poking through, no tufts

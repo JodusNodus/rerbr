@@ -2173,9 +2173,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         )
     });
     let cover = input.edits.map_or_else(Default::default, |a| {
-        crate::edits::patch_cover(a.edits, input.bare.unwrap_or(input.ground), &|e, n| {
-            clearance(&road_line, &shift_line, e, n)
-        })
+        // On the drawn surface: the band by the road is remeshed, and a cover on the bare ground sank under it there
+        // (a gravel apron drew as the ground's own picture with green wedges, Chevron 3.45 km).
+        let bare = input.bare.unwrap_or(input.ground);
+        let surface = |e: f64, n: f64| bare(e, n).map(|z| grid.ground(e, n, z).map_or(z, |(h, _)| h));
+        // Its edge along the road by the segments: the distance to the line's nearest point scallops it between them.
+        let side = Roadside::new(&road_line, &shift_line);
+        crate::edits::patch_cover(a.edits, &surface, &|e, n| side.probe([e, n]).map_or(1e3, |(c, _)| c))
     });
     let no_props = props::Input::default();
     let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty());
@@ -2858,6 +2862,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             for (_, faces) in &gutters.pieces {
                 meadow.block_faces(faces, 0.5);
             }
+            // Nor on a hand patch of gravel or dirt.
+            meadow.block_faces(&cover[0], 0.3);
+            meadow.block_faces(&cover[1], 0.3);
             // Rank grass along the fences, hedges and walls (guard rails stand on the verge, which is rank already).
             meadow.rank_along(
                 barrier_ways

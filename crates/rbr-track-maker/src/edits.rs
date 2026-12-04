@@ -563,8 +563,10 @@ pub fn patch_colour(g: ed::Ground) -> [f32; 4] {
     }
 }
 
-/// The drawn cover of the patches: 0.5 m cells (1 m and coarser beyond 10 000 cells for a very large polygon) whose centre is inside, 3 cm over `ground`,
-/// none on the paved strip (`clear` under 0.2 m). One list per ground kind, in the order gravel, dirt, lawn, pasture.
+/// The drawn cover of the patches: 0.5 m cells (1 m and coarser beyond 10 000 cells for a very large polygon) whose centre is inside, [`COVER_LIFT`] over
+/// `ground`, none on the paved strip: a cell's corners on it (`clear` under [`COVER_EDGE`]) move out to its edge, so the
+/// cover ends along the asphalt and not in half-metre steps. One list per ground kind, in the order gravel, dirt,
+/// lawn, pasture.
 pub fn patch_cover(
     edits: &ed::Edits,
     ground: &dyn Fn(f64, f64) -> Option<f64>,
@@ -587,10 +589,14 @@ pub fn patch_cover(
             for j in 0..ny {
                 let (x0, y0) = (lo[0] + i as f64 * step, lo[1] + j as f64 * step);
                 let c = [x0 + step / 2., y0 + step / 2.];
-                if !p.contains(c[0], c[1]) || clear(c[0], c[1]) < 0.2 {
+                let corners = [[x0, y0 + step], [x0 + step, y0 + step], [x0 + step, y0], [x0, y0]];
+                if !p.contains(c[0], c[1]) || corners.iter().all(|q| clear(q[0], q[1]) < COVER_EDGE) {
                     continue;
                 }
-                let corner = |x: f64, y: f64| ground(x, y).map(|z| [x, y, z + 0.03]);
+                let corner = |x: f64, y: f64| {
+                    let [x, y] = off_the_strip(clear, [x, y]);
+                    ground(x, y).map(|z| [x, y, z + COVER_LIFT])
+                };
                 let (Some(a), Some(b), Some(c2), Some(d)) =
                     (corner(x0, y0 + step), corner(x0 + step, y0 + step), corner(x0 + step, y0), corner(x0, y0))
                 else {
@@ -601,6 +607,25 @@ pub fn patch_cover(
         }
     }
     out
+}
+
+/// A patch cover lies this far over the ground (the ground's triangles between a cell's corners rose through it at 3 cm
+/// on a sloping apron) and ends this far outside the paved strip.
+const COVER_LIFT: f64 = 0.06;
+const COVER_EDGE: f64 = 0.05;
+
+/// `p`, moved out to [`COVER_EDGE`] of the paved strip's edge when it lies nearer or on the strip (`clear`: metres outside it).
+fn off_the_strip(clear: &dyn Fn(f64, f64) -> f64, p: [f64; 2]) -> [f64; 2] {
+    let c = clear(p[0], p[1]);
+    if c >= COVER_EDGE {
+        return p;
+    }
+    let slope = [clear(p[0] + 0.1, p[1]) - clear(p[0] - 0.1, p[1]), clear(p[0], p[1] + 0.1) - clear(p[0], p[1] - 0.1)];
+    let length = slope[0].hypot(slope[1]);
+    if length < 1e-9 {
+        return p;
+    }
+    [p[0] + slope[0] / length * (COVER_EDGE - c), p[1] + slope[1] / length * (COVER_EDGE - c)]
 }
 
 /// The loose surface id the patches give the ground at `p` (the last patch wins), `None` where none does.
@@ -926,9 +951,11 @@ mod tests {
         )
         .unwrap();
         let cover = patch_cover(&edits, &|_, _| Some(3.), &|_, n| n - 4.);
-        // Gravel: cells (0.5 m) of the 10 x 10 polygon with n over 4: 20 x 16 cells, two triangles each.
+        // Gravel: cells (0.5 m) of the 10 x 10 polygon with a corner off the strip (n over 4): 20 x 16 cells, two
+        // triangles each, and the row at the strip's edge begins 5 cm off it.
         assert_eq!((cover[0].len(), cover[2].len(), cover[3].len()), (20 * 16 * 2, 20 * 16 * 2, 0));
-        assert!(cover[0].iter().all(|t| t.pos.iter().all(|p| (p[2] - 3.03).abs() < 1e-9 && p[1] >= 4. - 0.5)));
+        assert!(cover[0].iter().all(|t| t.pos.iter().all(|p| (p[2] - 3.06).abs() < 1e-9 && p[1] >= 4.05 - 1e-9)));
+        assert!(cover[0].iter().any(|t| t.pos.iter().any(|p| (p[1] - 4.05).abs() < 1e-9)));
         assert_eq!(patch_surface(&edits, [1., 3.]), Some(crate::yards::GRAVEL));
         assert_eq!(patch_surface(&edits, [6., 6.]), Some(crate::yards::DIRT));
         assert_eq!(patch_surface(&edits, [25., 5.]), None);
