@@ -294,13 +294,14 @@ impl Crew {
         let mut models = Vec::new();
         let mut people = Vec::new();
         let colours = livery(car);
+        let k = LIVERIES.iter().position(|&l| l == colours).unwrap_or(0);
         for (&(label, bytes), seat) in FIGURES.iter().zip(seats) {
             let paint = |material: &str, rgba: &mut [u8]| {
                 if material.ends_with("_suit") || material.ends_with("_helmet") {
                     paint(colours, rgba);
                 }
             };
-            let named = format!("{label} {colours:?}");
+            let named = format!("{label} (livery {k})");
             let glb = figures::read(&named, bytes, &mut models, &mut assets, |_| Some(Lod::Always), &paint)?;
             for vertex in models[glb.model].meshes.iter_mut().flat_map(|mesh| &mut mesh.template.vertices) {
                 vertex.specular = [0.0, cabin::INTERIOR, 1.0 - CABIN_SKY];
