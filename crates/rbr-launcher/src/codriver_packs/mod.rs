@@ -57,7 +57,7 @@ type Fail = String;
 pub type NotesInputs = (bool, Option<String>, String);
 
 /// Below this share of a style's calls with a file in the voice, the summary says the style is made for another
-/// voice.
+/// voice; a voice under it in every style is incomplete.
 const FEW_CALLS: f32 = 0.6;
 
 pub mod builtin;
@@ -96,20 +96,21 @@ impl Form {
         let root = self.game_root();
         let mods = CodriverMods::scan(&root);
         self.rsf_plugin = mods.is_some();
-        // The choices of every source, the RSF install's and the ready owned packs', each in the style it plays.
+        // The choices of every source, the RSF install's and the ready owned packs', each voice in its best style.
         let owned = self.owned_voices.iter().filter(|p| p.problem.is_none());
         let plugins: Vec<(Option<&str>, CodriverMods)> = (mods.iter().map(|m| (None, m.clone())))
             .chain(owned.filter_map(|p| Some((Some(p.name.as_str()), CodriverMods::from_dir(p.dir.clone())?))))
             .collect();
-        let plays: Vec<(String, String)> = plugins
-            .iter()
-            .map(|(_, m)| {
-                let style = m.style_for(&self.codriver_style);
-                (style.unwrap_or_default(), m.default_ranges())
+        let ranges: Vec<String> = plugins.iter().map(|(_, m)| m.default_ranges()).collect();
+        let sources: Vec<Source> = (plugins.iter().zip(&ranges))
+            .map(|((pack, m), ranges)| Source {
+                pack: *pack,
+                dir: &m.dir,
+                voices: &m.voices,
+                styles: &m.styles,
+                current: &self.codriver_style,
+                ranges,
             })
-            .collect();
-        let sources: Vec<Source> = (plugins.iter().zip(&plays))
-            .map(|((pack, m), (style, ranges))| Source { pack: *pack, dir: &m.dir, voices: &m.voices, style, ranges })
             .collect();
         self.codriver_choices = choices(&sources);
         self.rsf_voices = mods.map(|mods| mods.voices).unwrap_or_default();
@@ -148,8 +149,12 @@ impl Form {
             (false, _) => "no co-driver, no notes are called".into(),
             (true, None) => "the built-in co-driver calls the stage's own notes".into(),
             (true, Some(voice)) => {
-                // A catalogued voice by its person's name, others by their folder.
-                let voice = catalog::find(&voice).map_or(voice, |(_, v)| v.person.to_owned());
+                // The built-in voice and a catalogued one by their names, others by their folder.
+                let voice = match catalog::find(&voice) {
+                    _ if self.codriver_pack.as_deref() == Some(BUILTIN_PACK) => builtin::NAME.to_owned(),
+                    Some((_, v)) => v.person.to_owned(),
+                    None => voice,
+                };
                 let refs: Vec<&str> = names.iter().flatten().map(String::as_str).collect();
                 let pick = pick_notes(&self.note_sources, &refs);
                 let count = pick.as_ref().and_then(|p| notes::read(&p.file).ok()).map(|notes| notes.len());
@@ -163,10 +168,52 @@ impl Form {
                 }
             }
         };
-        if let Some(few) = few {
-            summary.text.push_str(&format!("; {few}"));
+        let lacks = self.voice_lacks();
+        summary.offer_builtin = lacks.is_some();
+        if let Some(lacks) = lacks.or(few) {
+            summary.text.push_str(&format!("; {lacks}"));
         }
         self.notes_summary = summary;
+    }
+
+    /// Why the chosen voice cannot speak the notes: its pack or folder is gone, or it has a take for under
+    /// [`FEW_CALLS`] of every style's calls. `None` with the co-driver off or the built-in pack chosen.
+    fn voice_lacks(&self) -> Option<String> {
+        if !self.codriver || self.codriver_pack.as_deref() == Some(BUILTIN_PACK) {
+            return None;
+        }
+        let Some(mods) = &self.codriver_mods else {
+            return self.codriver_pack.as_ref().map(|pack| format!("{pack} is not installed"));
+        };
+        let voice = mods.voice(self.codriver_voice.as_deref())?;
+        match self.current_choice() {
+            None if mods.voices.contains(&voice) => Some(format!("{voice} has no take for any call")),
+            None => Some(format!("{voice} is not installed")),
+            Some(c) if !c.fit.good() => Some(format!(
+                "this voice has a take for only {} of {} calls: the rest are skipped",
+                c.fit.have, c.fit.total
+            )),
+            Some(_) => None,
+        }
+    }
+
+    /// Plays a style the chosen voice speaks: a saved one it does not (see [`Choice::repair`]) becomes its best,
+    /// with a log line.
+    pub fn repair_codriver_style(&mut self) {
+        let Some(best) = self.current_choice().and_then(|c| c.repair(&self.codriver_style)).map(str::to_owned) else {
+            return;
+        };
+        eprintln!("launcher: co-driver style {} does not fit the voice, playing {best}", self.codriver_style);
+        self.codriver_style = best;
+    }
+
+    /// Chooses the built-in pack's voice, installing the pack first when it is gone.
+    pub fn use_builtin_voice(&mut self) {
+        if !builtin::present(&self.here()) {
+            self.codriver_status = builtin::install(&self.here()).err().map(Err);
+            self.rescan_codrivers();
+        }
+        (self.codriver, self.codriver_pack, self.codriver_voice) = (true, Some(BUILTIN_PACK.to_owned()), None);
     }
 
     /// Marks the summary dirty when the co-driver switch or the voice changed since `before`: it refreshes on the
@@ -217,7 +264,8 @@ impl Form {
     }
 
     /// Aligns the voice and style choices with the newly active plugin after the pack changed: a kept
-    /// choice the new plugin does not offer becomes the plugin's default (an unset voice plays the pack's).
+    /// choice the new plugin does not offer becomes the plugin's default (an unset voice plays the pack's), and a
+    /// style the voice does not speak its best.
     pub fn normalize_codriver(&mut self) {
         let Some(mods) = self.codriver_mods.clone() else { return };
         if self.codriver_voice.as_deref().is_some_and(|v| !mods.voices.iter().any(|o| o == v)) {
@@ -228,6 +276,7 @@ impl Form {
                 .style_for(&self.codriver_style)
                 .unwrap_or_else(|| rbr_sound::custom_codriver::DEFAULT_STYLE.into());
         }
+        self.repair_codriver_style();
     }
 }
 

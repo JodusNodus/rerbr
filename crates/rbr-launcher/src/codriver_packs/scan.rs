@@ -51,6 +51,8 @@ pub struct NotesSummary {
     pub text: String,
     /// The note file played, for the tooltip.
     pub file: Option<PathBuf>,
+    /// Whether the chosen voice is missing or incomplete: the summary offers the built-in voice.
+    pub offer_builtin: bool,
 }
 
 /// Whether the file name has an audio suffix the voices play.

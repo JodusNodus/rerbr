@@ -1,15 +1,16 @@
-//! The Library > Co-drivers page: the co-driver picked as a player thinks of one (`codriver_packs::choices`): a
-//! language, how they call the corners, then who says them, with a preview; what they call on the Drive page's
-//! stage (the notes are picked by themselves, `codriver_packs::pick_notes`), the corner numbers of an older plugin
-//! pack, the call timing, and the owned packs (`codriver_packs`); and Get more's list of the community's voices
+//! The Library > Co-drivers page: the co-driver picked by its voice (`codriver_packs::choices`): a language, then who
+//! says the calls, each voice in the style it speaks best (how it calls the corners only when it speaks several),
+//! with a preview; what they call on the Drive page's stage (the notes are picked by themselves,
+//! `codriver_packs::pick_notes`) and a way back to the built-in voice when the chosen one cannot speak them, the style
+//! files under Advanced, the call timing, and the owned packs (`codriver_packs`); and Get more's list of the community's voices
 //! (`codriver_packs::catalog`). What the catalogue has and no source does is listed as not added yet, opening Get
 //! more with its packs first.
 
 use egui::{ComboBox, DragValue, RichText};
-use rbr_sound::preview::{self as codriver_preview, Preview, LADDER};
+use rbr_sound::preview::{self as codriver_preview, Preview};
 
 use crate::codriver_packs::catalog::{self, Pack};
-use crate::codriver_packs::choices::{self, Kind, Ladder};
+use crate::codriver_packs::choices::{self, Fit, Ladder};
 use crate::codriver_packs::{source_name, Choice};
 use crate::get_page::GetMore;
 use crate::kit;
@@ -91,38 +92,25 @@ fn to_get(ui: &mut egui::Ui, text: &str) -> egui::Response {
         .on_hover_text("Not added yet: opens Get more with its pack first")
 }
 
-/// The people of `packs`, three at most.
-fn people(packs: &[&Pack]) -> String {
-    let mut names: Vec<&str> = Vec::new();
-    for person in packs.iter().flat_map(|p| p.voices.iter().map(|v| v.person)) {
-        if !names.contains(&person) {
-            names.push(person);
-        }
-    }
-    match names.len() {
-        0..=3 => names.join(", "),
-        n => format!("{} and {} more", names[..2].join(", "), n - 2),
-    }
-}
-
-/// A choice's calls as the Calls row names them: their kind and grades, or that the pack does not name them.
-fn calls_text(c: &Choice) -> String {
-    match &c.ladder {
+/// A style's calls as the Calls row names them: their kind and grades, or that the pack does not name them.
+fn calls_text(ladder: Option<&Ladder>) -> String {
+    match ladder {
         Some(ladder) => format!("{}: {}", ladder.kind().name(), ladder.text()),
         None => "Not named by the pack".into(),
     }
 }
 
-/// What a row picked: off, a source's voice folder, or packs to get.
+/// What a row picked: off, a source's voice folder in a style, or packs to get.
 enum Pick {
     Off,
-    Voice(Option<String>, String),
+    Voice(Option<String>, String, String),
     Get(Vec<&'static str>),
 }
 
 impl Pick {
+    /// The voice in its best style.
     fn of(c: &Choice) -> Pick {
-        Pick::Voice(c.pack.clone(), c.folder.clone())
+        Pick::Voice(c.pack.clone(), c.folder.clone(), c.fit.style.clone())
     }
 }
 
@@ -190,20 +178,6 @@ impl Form {
                 kit::panel(ui, |rows| {
                     warn = self.codriver_voice_row(rows);
                     self.codriver_calls_rows(rows);
-                    let custom = matches!(self.voice_choice(), VoiceChoice::Voice { .. });
-                    if let Some(mods) = self.codriver_mods.as_ref().filter(|_| custom) {
-                        if self.codriver_styles_differ {
-                            let tip = "How the voice numbers the corners";
-                            Self::call_file_row(
-                                rows,
-                                "Corner numbers",
-                                tip,
-                                &mods.styles,
-                                &mut self.codriver_style,
-                                style_label,
-                            );
-                        }
-                    }
                     let tip = "How many seconds before a note the co-driver calls it, at your speed";
                     row_tip(rows, "Call ahead", tip, |ui| {
                         let value = &mut self.marker.callout_distance;
@@ -221,6 +195,7 @@ impl Form {
                         note(rows, WARN, &format!("⚠ {warn}"));
                     }
                 });
+                self.codriver_advanced(ui);
                 ui.add_space(4.0);
                 self.codriver_status_row(ui);
                 ui.add_space(14.0);
@@ -307,8 +282,9 @@ impl Form {
         match picked {
             None => {}
             Some(Pick::Off) => self.codriver = false,
-            Some(Pick::Voice(pack, folder)) => {
+            Some(Pick::Voice(pack, folder, style)) => {
                 (self.codriver, self.codriver_pack, self.codriver_voice) = (true, pack, Some(folder));
+                self.codriver_style = style;
             }
             Some(Pick::Get(packs)) => {
                 self.codriver_focus = packs;
@@ -318,69 +294,19 @@ impl Form {
     }
 
     /// The choice of the chosen voice folder, if it is listed.
-    fn current_choice(&self) -> Option<&Choice> {
+    pub(crate) fn current_choice(&self) -> Option<&Choice> {
         let choice = self.voice_choice();
         let (pack, folder) = choice.voice()?;
         self.codriver_choices.iter().find(|c| c.is(pack, folder))
     }
 
-    /// The rows under a language's co-driver: its Calls (with the catalogue's to get), their order and grades when
-    /// they come in several, and the Voice (with the catalogue's to get). Each pick keeps as much of the rest as
-    /// the new choice has.
+    /// The rows under a language's co-driver: the Voice (with the catalogue's to get), then its Calls and their order
+    /// when the voice speaks several styles that say the corners otherwise.
     fn codriver_calls_rows(&mut self, rows: &mut kit::Rows) {
         let Some(now) = self.current_choice().cloned() else { return };
-        let all = &self.codriver_choices;
         let mut picked = None;
-        let calls_tip = "How the corners are said, tightest to fastest, as the pack writes them: numbers, words, or \
-                         numbers and words for the tight ones. Not added yet: a pack on Luppis's list says them.";
-        row_tip(rows, "Calls", calls_tip, |ui| {
-            ComboBox::from_id_salt("codriver calls")
-                .selected_text(calls_text(&now))
-                .show_ui(ui, |ui| picked = self.calls_menu(ui, &now))
-                .response
-                .on_hover_text(calls_tip);
-        });
-        // The same grades in another order, or only the plain ones: their own rows, when there is a choice.
-        let same: Vec<&Choice> = all.iter().filter(|c| c.language == now.language && c.same_grades(&now)).collect();
-        let mut orders: Vec<(Option<bool>, String)> = Vec::new();
-        for c in &same {
-            if !orders.iter().any(|(first, _)| *first == c.direction_first()) {
-                let said = c.ladder.as_ref().map_or_else(String::new, |l| format!("\"{}\"", l.said));
-                orders.push((c.direction_first(), said));
-            }
-        }
-        orders.sort();
-        if orders.len() > 1 {
-            let tip = "Whether the number or the direction comes first";
-            row_tip(rows, "Said as", tip, |ui| {
-                let options: Vec<(Option<bool>, &str)> = orders.iter().map(|(o, s)| (*o, s.as_str())).collect();
-                let mut order = now.direction_first();
-                if kit::segmented(ui, "codriver order", &mut order, &options).on_hover_text(tip).changed() {
-                    let keep =
-                        |c: &Choice| c.language == now.language && c.same_grades(&now) && c.direction_first() == order;
-                    picked = choices::closest(all, Some(&now), keep).map(Pick::of);
-                }
-            });
-        }
-        let ordered = |c: &&&Choice| c.direction_first() == now.direction_first();
-        if same.iter().filter(ordered).any(|c| c.simple) && same.iter().filter(ordered).any(|c| !c.simple) {
-            let tip = "Simple calls only the plain grades, without the ones in between (6+, 5+ …)";
-            row_tip(rows, "Grades", tip, |ui| {
-                let mut simple = now.simple;
-                let options = [(false, "Every grade"), (true, "Simple")];
-                if kit::segmented(ui, "codriver simple", &mut simple, &options).on_hover_text(tip).changed() {
-                    let keep = |c: &Choice| {
-                        c.language == now.language
-                            && c.same_grades(&now)
-                            && c.direction_first() == now.direction_first()
-                            && c.simple == simple
-                    };
-                    picked = choices::closest(all, Some(&now), keep).map(Pick::of);
-                }
-            });
-        }
-        let voice_tip = "Who says the calls: the voices with these calls. Not added yet: a pack on Luppis's list has \
-                         them in this voice.";
+        let voice_tip = "Who says the calls: each voice plays the call style it has the most recordings for. \
+                         Incomplete: voices missing most calls. Not added yet: a pack on Luppis's list has them.";
         row_tip(rows, "Voice", voice_tip, |ui| {
             ComboBox::from_id_salt("codriver person")
                 .selected_text(self.voice_name(&now))
@@ -389,62 +315,80 @@ impl Form {
                 .on_hover_text(voice_tip);
         });
         self.apply_pick(picked);
-    }
-
-    /// The Calls dropdown: the calls said in `now`'s language by kind, most people first, each kind's not added
-    /// after them.
-    fn calls_menu(&self, ui: &mut egui::Ui, now: &Choice) -> Option<Pick> {
-        let all = &self.codriver_choices;
-        let here = choices::calls_in(all, &now.language);
-        let more = choices::calls_to_get(all, &now.language);
-        let mut picked = None;
-        for kind in Kind::ALL.map(Some).into_iter().chain([None]) {
-            let mine: Vec<&&Choice> = here.iter().filter(|c| c.kind() == kind).collect();
-            let get: Vec<&(Ladder, Vec<&Pack>)> = more.iter().filter(|(l, _)| Some(l.kind()) == kind).collect();
-            if mine.is_empty() && get.is_empty() {
-                continue;
-            }
-            heading(ui, kind.map_or("Not named by their packs", Kind::heading));
-            for c in mine {
-                let same: Vec<&Choice> =
-                    all.iter().filter(|o| o.language == now.language && o.same_grades(c)).collect();
-                let mut text = c.ladder.as_ref().map_or_else(|| "Not named by the pack".into(), Ladder::text);
-                if !same.iter().any(|o| o.complete()) {
-                    let best = same.iter().map(|o| o.corners).max().unwrap_or(0);
-                    text = format!("{text} · {best} of {} corners", LADDER.len());
-                }
-                let on = c.same_grades(now);
-                if ui.selectable_label(on, text).clicked() && !on {
-                    let keep = |o: &Choice| o.language == now.language && o.same_grades(c);
-                    picked = choices::closest(all, Some(now), keep).map(Pick::of);
-                }
-            }
-            for (ladder, packs) in get {
-                if to_get(ui, &format!("{} · {}", ladder.text(), people(packs))).clicked() {
-                    picked = Some(Pick::Get(packs.iter().map(|p| p.title).collect()));
-                }
+        // The styles the voice speaks, one for each way of saying the corners.
+        let good: Vec<&Fit> = now.fits.iter().filter(|f| f.good()).collect();
+        let current = now.fits.iter().find(|f| f.style.eq_ignore_ascii_case(&self.codriver_style)).unwrap_or(&now.fit);
+        let mut grades: Vec<&Fit> = Vec::new();
+        for fit in &good {
+            if !grades.iter().any(|g| g.same_grades(fit)) {
+                grades.push(fit);
             }
         }
-        picked
+        grades.sort_by_key(|f| f.ladder.as_ref().map(Ladder::kind));
+        let mut orders: Vec<(Option<bool>, String)> = Vec::new();
+        for fit in good.iter().filter(|f| f.same_grades(current)) {
+            if !orders.iter().any(|(first, _)| *first == fit.direction_first()) {
+                let said = fit.ladder.as_ref().map_or_else(String::new, |l| format!("\"{}\"", l.said));
+                orders.push((fit.direction_first(), said));
+            }
+        }
+        orders.sort();
+        let mut style = None;
+        if grades.len() > 1 {
+            let tip = "How this voice says the corners, tightest to fastest: numbers or words";
+            row_tip(rows, "Calls", tip, |ui| {
+                ComboBox::from_id_salt("codriver calls")
+                    .selected_text(calls_text(current.ladder.as_ref()))
+                    .show_ui(ui, |ui| {
+                        for fit in &grades {
+                            let on = fit.same_grades(current);
+                            if ui.selectable_label(on, calls_text(fit.ladder.as_ref())).clicked() && !on {
+                                let same = good.iter().copied().filter(|f| f.same_grades(fit));
+                                let ordered = same.clone().filter(|f| f.direction_first() == current.direction_first());
+                                style = choices::best(ordered, &self.codriver_style)
+                                    .or_else(|| choices::best(same, &self.codriver_style))
+                                    .map(|f| f.style.clone());
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(tip);
+            });
+        }
+        if orders.len() > 1 {
+            let tip = "Whether the number or the direction comes first";
+            row_tip(rows, "Said as", tip, |ui| {
+                let options: Vec<(Option<bool>, &str)> = orders.iter().map(|(o, s)| (*o, s.as_str())).collect();
+                let mut order = current.direction_first();
+                if kit::segmented(ui, "codriver order", &mut order, &options).on_hover_text(tip).changed() {
+                    let keep = good.iter().copied().filter(|f| f.same_grades(current) && f.direction_first() == order);
+                    style = choices::best(keep, &self.codriver_style).map(|f| f.style.clone());
+                }
+            });
+        }
+        if let Some(style) = style {
+            self.codriver_style = style;
+        }
     }
 
-    /// The voices calling as `now` does, in its language.
-    fn voices_like(&self, now: &Choice) -> Vec<&Choice> {
-        self.codriver_choices.iter().filter(|c| c.language == now.language && c.calls_as(now)).collect()
+    /// The voices in `now`'s language.
+    fn voices_in(&self, now: &Choice) -> Vec<&Choice> {
+        self.codriver_choices.iter().filter(|c| c.language == now.language).collect()
     }
 
     /// A voice as the Voice row names it: the person, with the source when the person is there twice (the same
-    /// download added twice, or a version of it).
+    /// download added twice, a version of it, or another of their packs).
     fn voice_name(&self, c: &Choice) -> String {
-        match self.voices_like(c).iter().filter(|o| o.person == c.person).count() {
+        match self.voices_in(c).iter().filter(|o| o.person == c.person).count() {
             0 | 1 => c.person.clone(),
             _ => format!("{} ({})", c.person, source_name(c.pack.as_deref())),
         }
     }
 
-    /// The Voice dropdown: the complete voices calling as `now`, the incomplete ones, then the catalogue's not added.
+    /// The Voice dropdown: the voices of `now`'s language that speak their best style (the built-in one first), the
+    /// incomplete ones folded with their counts, then the catalogue's not added.
     fn voice_menu(&self, ui: &mut egui::Ui, now: &Choice) -> Option<Pick> {
-        let voices = self.voices_like(now);
+        let voices = self.voices_in(now);
         let mut picked = None;
         let mut item = |ui: &mut egui::Ui, c: &Choice, text: String| {
             let on = c.is(now.pack.as_deref(), &now.folder);
@@ -452,14 +396,22 @@ impl Form {
                 picked = Some(Pick::of(c));
             }
         };
-        for c in voices.iter().filter(|c| c.complete()) {
+        for c in voices.iter().filter(|c| c.fit.good()) {
             item(ui, c, self.voice_name(c));
         }
-        if voices.iter().any(|c| !c.complete()) {
-            heading(ui, "Incomplete: the calls they lack are skipped");
-            for c in voices.iter().filter(|c| !c.complete()) {
-                item(ui, c, format!("{} · {} of {} corners", self.voice_name(c), c.corners, LADDER.len()));
-            }
+        let incomplete: Vec<&&Choice> = voices.iter().filter(|c| !c.fit.good()).collect();
+        if !incomplete.is_empty() {
+            egui::CollapsingHeader::new(format!("Incomplete voices ({})", incomplete.len()))
+                .id_salt("codriver incomplete")
+                .default_open(!now.fit.good())
+                .show(ui, |ui| {
+                    for c in incomplete {
+                        let text = format!("{}: {} of {} calls", self.voice_name(c), c.fit.have, c.fit.total);
+                        item(ui, c, text);
+                    }
+                })
+                .header_response
+                .on_hover_text("They lack most calls of every style: the calls they lack are skipped");
         }
         let more = choices::voices_to_get(&self.codriver_choices, now);
         if !more.is_empty() {
@@ -471,6 +423,29 @@ impl Form {
             }
         }
         picked
+    }
+
+    /// The folded Advanced section: the Corner numbers row (every style of the voice's pack, when they say different
+    /// things), for a pack whose voice the launcher pairs with a style by itself.
+    fn codriver_advanced(&mut self, ui: &mut egui::Ui) {
+        let custom = matches!(self.voice_choice(), VoiceChoice::Voice { .. });
+        let Some(mods) = self.codriver_mods.as_ref().filter(|_| custom && self.codriver_styles_differ) else { return };
+        ui.add_space(4.0);
+        egui::CollapsingHeader::new(RichText::new("Advanced").size(12.0).color(TEXT_2))
+            .id_salt("codriver advanced")
+            .show(ui, |ui| {
+                kit::panel(ui, |rows| {
+                    let tip = "The call style file the voice plays: the voice picks its best by itself";
+                    Self::call_file_row(
+                        rows,
+                        "Corner numbers",
+                        tip,
+                        &mods.styles,
+                        &mut self.codriver_style,
+                        style_label,
+                    );
+                });
+            });
     }
 
     /// A Corner numbers row: the plugin's `files` by `label`, language variants left out unless chosen.
@@ -497,6 +472,9 @@ impl Form {
         let response = ui.add(egui::Label::new(RichText::new(text).size(12.0).color(TEXT_3)).wrap());
         if let Some(file) = &summary.file {
             response.on_hover_text(file.display().to_string());
+        }
+        if summary.offer_builtin && ui.button("Use the built-in voice").clicked() {
+            self.use_builtin_voice();
         }
     }
 
@@ -725,6 +703,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The page and its voice list as a new player meets them, drawn offscreen to `RBR_SCREENSHOTS`: fresh settings
+    /// (the built-in voice), and the RallySimFans install's stock voice saved from before the built-in one. Needs
+    /// `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF`.
+    #[test]
+    fn screenshots_of_the_voice_cases() {
+        let env = |key: &str| std::env::var_os(key).map(|v| v.to_string_lossy().into_owned());
+        let (Some(shots), Some(data), Some(patch), Some(ngp), Some(_)) =
+            (env("RBR_SCREENSHOTS"), env("RBR_DATA"), env("RBR_PATCH"), env("RBR_NGP_PHYSICS"), env("RBR_RSF"))
+        else {
+            eprintln!("skipping: RBR_SCREENSHOTS, RBR_DATA, RBR_PATCH, RBR_NGP_PHYSICS or RBR_RSF not set");
+            return;
+        };
+        let root = crate::test_dir("page-codriver-voices");
+        let fresh = Settings { map: Some(54), ngp_physics: Some(ngp.clone()), ..Settings::default() };
+        let steve = Settings {
+            codriver_voice: Some("english/male/steve".into()),
+            codriver_style: Some("Numeric.ini".into()),
+            ..fresh.clone()
+        };
+        for (name, settings) in [("codriver-fresh", fresh), ("codriver-steve", steve)] {
+            let home = root.join(name);
+            std::fs::create_dir_all(&home).unwrap();
+            let start =
+                crate::test_start(home.join(SETTINGS_FILE), Some(data.clone().into()), Some(patch.clone().into()));
+            let mut form = load(&start, settings).unwrap();
+            form.read_only = true;
+            let page = crate::capture::draw(|ctx| {
+                ctx.root_ui(|root| {
+                    egui::CentralPanel::default().show(root, |ui| form.codriver_section(ui));
+                });
+            })
+            .unwrap();
+            crate::capture::write_png(&Path::new(&shots).join(format!("{name}.png")), &page).unwrap();
+            let Some(now) = form.current_choice().cloned() else { continue };
+            let menu = crate::capture::draw(|ctx| {
+                ctx.root_ui(|root| {
+                    egui::CentralPanel::default().show(root, |ui| {
+                        egui::Frame::menu(ui.style()).show(ui, |ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            ui.set_max_width(560.0);
+                            _ = form.voice_menu(ui, &now);
+                        });
+                    });
+                });
+            })
+            .unwrap();
+            crate::capture::write_png(&Path::new(&shots).join(format!("{name}-voices.png")), &menu).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A V3 install: one call style, its corners recorded in voice folder `folder` and said as `grades` (tightest to
     /// fastest), the direction first or last, under `root/<name>`.
     fn v3_install(root: &Path, name: &str, folder: &str, grades: [&str; 8], direction_first: bool) -> PathBuf {
@@ -790,22 +819,11 @@ mod tests {
         // English, Numeric A by its texts, said number first with every grade, by Janne, Rita and Darren.
         let now = form.current_choice().cloned().unwrap();
         assert_eq!((now.person.as_str(), now.language.as_str()), ("Janne Laahanen", "English"));
-        let calls: Vec<String> = crate::codriver_packs::choices::calls_in(&form.codriver_choices, "English")
-            .iter()
-            .filter(|c| c.pack.is_some())
-            .map(|c| super::calls_text(c))
-            .collect();
-        assert_eq!(
-            calls,
-            [
-                "Numbers: Hairpin, 1, 2, 3, 4, 5, 6, Flat",
-                "Numbers: Hairpin, 1, Square, 2, 3, 4, 5, 6",
-                "Words: Hairpin, Bad, Square, K, Medium, Fast, Easy, Flat"
-            ]
-        );
-        let people: Vec<&str> =
-            form.voices_like(&now).iter().filter(|c| c.pack.is_some()).map(|c| c.person.as_str()).collect();
-        assert_eq!(people, ["Darren", "Janne Laahanen", "Rita Fullon"]);
+        // Every voice of the language is listed, the built-in one first; Janne's three packs by their source.
+        let people: Vec<String> = form.voices_in(&now).iter().map(|c| form.voice_name(c)).collect();
+        assert_eq!(people[0], "Daniel (built-in)");
+        assert!(people.contains(&"Darren".to_owned()) && people.contains(&"Rita Fullon (Rita Fullon A)".to_owned()));
+        assert_eq!(super::calls_text(now.ladder.as_ref()), "Numbers: Hairpin, 1, 2, 3, 4, 5, 6, Flat");
         let shot = |form: &mut Form, name: &str, modal: bool| {
             let rgba = crate::capture::draw(|ctx| {
                 ctx.root_ui(|root| {
@@ -822,9 +840,8 @@ mod tests {
         // Each dropdown's list, as its popup draws it.
         let current = form.voice_choice();
         type Menu<'a> = &'a dyn Fn(&Form, &mut egui::Ui);
-        let menus: [(&str, Menu); 3] = [
+        let menus: [(&str, Menu); 2] = [
             ("codriver-menu-language.png", &|f, ui| _ = f.language_menu(ui, &current, Some(&now))),
-            ("codriver-menu-calls.png", &|f, ui| _ = f.calls_menu(ui, &now)),
             ("codriver-menu-voice.png", &|f, ui| _ = f.voice_menu(ui, &now)),
         ];
         for (name, menu) in menus {
@@ -935,10 +952,12 @@ mod tests {
         form.invalidate_notes_cache(&ctx, before);
         assert_eq!(summary(&mut form), "english/steve calls the stage's own notes");
         assert_eq!(form.notes_summary.file, None);
-        // A missing voice pack (rescans dirty the cache): the built-in pack drives.
+        assert!(!form.notes_summary.offer_builtin);
+        // A missing voice pack (rescans dirty the cache): the built-in pack drives, the summary says so and offers it.
         form.codriver_mods = None;
         form.cached_notes_dirty = true;
-        assert_eq!(summary(&mut form), "the built-in co-driver calls the stage's own notes");
+        assert_eq!(summary(&mut form), "the built-in co-driver calls the stage's own notes; voice is not installed");
+        assert!(form.notes_summary.offer_builtin);
         // Unchanged inputs dirty nothing.
         form.cached_notes_dirty = false;
         form.invalidate_notes_cache(&ctx, form.notes_inputs());
@@ -985,6 +1004,27 @@ mod tests {
             crate::codriver_packs::call_sets_differ(&mods.dir, &mods.styles, &mods.ranges);
         assert!(!styles_differ, "every top-level style points at the same packages");
         assert!(!ranges_differ, "every range set points at the same packages");
+        // The styles were rewritten for Janne's file names: the stock voice is incomplete in every one, Janne fits.
+        let ranges = mods.default_ranges();
+        let source = crate::codriver_packs::Source {
+            pack: None,
+            dir: &mods.dir,
+            voices: &mods.voices,
+            styles: &mods.styles,
+            current: "Numeric.ini",
+            ranges: &ranges,
+        };
+        let found = crate::codriver_packs::choices(&[source]);
+        let voice = |folder: &str| found.iter().find(|c| c.folder == folder);
+        if let (Some(steve), Some(janne)) = (voice("english/male/steve"), voice("Janne Laahanen EnNu A")) {
+            assert!(!steve.fit.good() && steve.fits.iter().all(|f| !f.good()), "{:?}", steve.fit);
+            assert!(janne.fit.good() && janne.repair("Numeric.ini").is_none(), "{:?}", janne.fit);
+            assert_eq!(janne.fit.style, "Numeric.ini", "every style fits alike: the current one stays");
+            eprintln!(
+                "steve {} of {}, Janne {} of {}",
+                steve.fit.have, steve.fit.total, janne.fit.have, janne.fit.total
+            );
+        }
         let Some(voice) = mods.voice(None) else {
             eprintln!("skipping: the install names no voice");
             return;
