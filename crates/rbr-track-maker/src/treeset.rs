@@ -1987,6 +1987,24 @@ const LANE_SMALL_HEIGHT: (f64, f64) = (4.5, 6.5);
 /// The small trees' spacing (m) in a row whose `overgrown` entry gives heights: a height read off the video is a closed
 /// mass that high, so the body takes the lower height (within the lane body's range) and the crowns stand closer.
 const READ_SMALL: (f64, f64) = (5., 9.);
+/// A read row's spread: a wild hedgerow that high is 4 m and more through (Chevron 1.2 km: stems 5.5 m from the lane's
+/// middle, growth to 2 m from its edge), so its body is laid again this far (m) either side, at this share of the height.
+const READ_SPREAD: (f64, f64) = (1.4, 0.8);
+/// A spread row is laid only where it keeps this far (m) from the paved edge (a whole line dropped for one near vertex
+/// took the gain away again at Chevron 1.21 km).
+const READ_CLEAR: f64 = 1.2;
+
+/// `line` moved `by` metres to its left (negative: right), vertex by vertex along the mean of its neighbours' normals.
+fn beside(line: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
+    (0..line.len())
+        .map(|i| {
+            let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let d = dx.hypot(dy).max(1e-9);
+            [line[i][0] - dy / d * by, line[i][1] + dx / d * by]
+        })
+        .collect()
+}
 /// A hedgerow tree's leaf states (full, half, bare): the video's trees over the hedges are mostly bare in November, and a
 /// full tree-set crown that low reads as a mass of tan leaf cards (s 12875).
 const HEDGEROW_STATES: [u64; 3] = [1, 2, 6];
@@ -2519,6 +2537,21 @@ impl Models {
                         .collect();
                 let spec = Spec { species: Some(hedgeset::Species::ClipWild), ..spec };
                 placed.extend(set.place_line(&row.line, &foot, &spec, ground, near));
+                if read.is_some() {
+                    let skirt: Vec<f64> = foot.iter().map(|h| h * READ_SPREAD.1).collect();
+                    for by in [-READ_SPREAD.0, READ_SPREAD.0] {
+                        let line = beside(&row.line, by);
+                        let free: Vec<bool> = line.iter().map(|p| clear(p[0], p[1]) >= READ_CLEAR).collect();
+                        let mut from = 0;
+                        while from < line.len() {
+                            let to = (from..line.len()).find(|&i| !free[i]).unwrap_or(line.len());
+                            if to - from >= 2 {
+                                placed.extend(set.place_line(&line[from..to], &skirt[from..to], &spec, ground, near));
+                            }
+                            from = to + 1;
+                        }
+                    }
+                }
                 let gap =
                     |t: &TreePlacement, salt: f64, (lo, hi): (f64, f64)| lo + (hi - lo) * noise(t.e, t.n, 5., salt);
                 let first = &trees[at[row.used[0]]];
