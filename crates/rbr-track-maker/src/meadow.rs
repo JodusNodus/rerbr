@@ -109,6 +109,33 @@ impl Cover {
         }
     }
 
+    /// Blocks the ground under `faces` (in plan) and `margin` metres about them, as [`Self::block`] the stage road's: the
+    /// side roads' ribbons with their flared mouths. Left open, the sward grew on a junction's fork (Theux route 1850 m).
+    pub fn block_faces(&mut self, faces: &[rbr_btb_writer::geometry::Triangle], margin: f64) {
+        for face in faces {
+            let p = face.pos.map(|v| [v[0], v[1]]);
+            let texel = |v: f64, k: usize| (((v - self.corner[k]) / TEXEL).floor().max(0.) as usize).min(self.size[k]);
+            let low = |k: usize| texel(p.iter().map(|v| v[k]).fold(f64::MAX, f64::min) - margin, k);
+            let high =
+                |k: usize| (texel(p.iter().map(|v| v[k]).fold(f64::MIN, f64::max) + margin, k) + 1).min(self.size[k]);
+            for ty in low(1)..high(1) {
+                for tx in low(0)..high(0) {
+                    let c = [self.corner[0] + (tx as f64 + 0.5) * TEXEL, self.corner[1] + (ty as f64 + 0.5) * TEXEL];
+                    let side = |k: usize| {
+                        let (a, b) = (p[k], p[(k + 1) % 3]);
+                        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+                    };
+                    let sides = [side(0), side(1), side(2)];
+                    let inside = sides.iter().all(|s| *s >= 0.) || sides.iter().all(|s| *s <= 0.);
+                    let ring = [p[0], p[1], p[2], p[0]];
+                    if inside || crate::trees::distance_to(&ring, c[0], c[1]) <= margin {
+                        self.blocked[ty * self.size[0] + tx] = true;
+                    }
+                }
+            }
+        }
+    }
+
     /// Marks the ground within [`MARGIN`] metres of each line (fences, hedges, walls) as rank: the mower and the stock
     /// miss it, so the grass there is tall and partly dead, as on the verge.
     pub fn rank_along<'a>(&mut self, lines: impl IntoIterator<Item = &'a [[f64; 2]]>) {
@@ -1027,6 +1054,21 @@ mod tests {
         reader.next_frame(&mut texels).unwrap();
         assert_eq!(texels, [255, 255, 255, 255, 0, 0, 0, 0].repeat(8));
         assert_eq!(cover.rect(), [0., 0., 4., 4.]);
+    }
+
+    #[test]
+    fn a_side_roads_faces_block_the_ground_under_and_just_about_them() {
+        let mut cover = Cover::new([0., 0., 20., 20.]);
+        let face = rbr_btb_writer::geometry::Triangle {
+            pos: [[2., 2., 0.], [10., 2., 0.], [2., 10., 0.]],
+            uv: [[0.; 2]; 3],
+            normal: [[0., 0., 1.]; 3],
+            material: None,
+        };
+        cover.block_faces(&[face], 0.3);
+        let blocked = |e: f64, n: f64| cover.blocked[(n / TEXEL) as usize * cover.size[0] + (e / TEXEL) as usize];
+        assert!(blocked(3.25, 3.25) && blocked(4.25, 1.75) && blocked(5.75, 5.75));
+        assert!(!blocked(4.25, 1.25) && !blocked(9.25, 9.25) && !blocked(6.75, 6.75));
     }
 
     #[test]

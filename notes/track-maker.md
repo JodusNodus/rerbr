@@ -464,6 +464,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 
 ## Grass
 
+- The sward stays off every paved surface: `meadow::Cover` blocks the stage road's strip (`block`, the verge stations + 0.3 m) and the side
+  roads' drawn faces with their flared mouths (`block_faces`, + 0.3 m). Before, tufts stood on a junction's fork (Theux 1850, against Street View).
 - Roadside verge (user: the verge read lime and uniform): with ground materials the band's colour is the meadow material (R/G 0.74, lime), the
   GPU grass only adds flecks past 0.3 m. With a `verge` folder in the ground-class pack (Grass006 grade [0.62 0.485 0.51]: olive, luma ~58 like
   the meadow's; none: the build is as before, byte for byte) pool entry `detail::VERGE` takes the meadow, crop and lawn share within `VERGE_BAND`

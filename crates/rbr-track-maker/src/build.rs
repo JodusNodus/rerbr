@@ -2810,6 +2810,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 meadow.close_sward();
             }
             meadow.block(&verge_stations, 0.3);
+            meadow.block_faces(&stubs.drawn, 0.3);
             // Rank grass along the fences, hedges and walls (guard rails stand on the verge, which is rank already).
             meadow.rank_along(
                 barrier_ways
