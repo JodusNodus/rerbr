@@ -13,7 +13,7 @@ use crate::coords::DEPTH_CLEAR;
 use crate::perf_log;
 use crate::post::SCENE_FORMAT;
 use crate::profile::Profiler;
-use crate::stage::{Anchor, Layer, Lod};
+use crate::stage::{Layer, Lod};
 use crate::sun;
 use crate::visibility::CELL_REACH;
 use glam::{Mat4, Vec3};
@@ -33,8 +33,8 @@ pub struct FrameStats {
 }
 
 impl Renderer {
-    /// Draws the stage into `target` (`size` pixels). World-anchored meshes use `view_projection`;
-    /// camera-anchored ones use `sky_view_projection` (the same projection with the view's rotation only).
+    /// Draws the stage into `target` (`size` pixels). The meshes use `view_projection`; the sky's draw
+    /// `sky_view_projection` (the same projection with the view's rotation only).
     /// The caller submits `encoder`.
     pub fn render(
         &mut self,
@@ -570,18 +570,14 @@ impl Renderer {
         // depth, not by their order (560 Nechanice's far tree-line strip painted over its near one), and the stage
         // within the game's reach is never covered.
         let (sky, shown): (Vec<_>, Vec<_>) = shown.into_iter().partition(|(mesh, _)| mesh.layer == Layer::Sky);
-        let (backdrop, sky): (Vec<_>, Vec<_>) =
-            sky.into_iter().partition(|(mesh, _)| mesh.anchor == Anchor::World && !mesh.sky_dome);
+        let (backdrop, sky): (Vec<_>, Vec<_>) = sky.into_iter().partition(|(mesh, _)| !mesh.sky_dome);
         let behind = shown
             .iter()
             .position(|(mesh, _)| mesh.draws.iter().any(|draw| draw.pipeline.blend || !draw.pipeline.depth_write))
             .unwrap_or(shown.len());
         // The main view lays the alpha-tested draws' depth first ([`DrawPass`]), within [`PREPASS_REACH`]; with the
-        // sun's mask all the world's opaque draws (the camera-anchored ones are in another frame). Depth only, so in
-        // any order: by pipeline and bind group, for fewer switches.
-        let laid = |mesh: &GpuMesh, distance: f32| {
-            view == View::Main && if masked { mesh.anchor == Anchor::World } else { distance <= PREPASS_REACH }
-        };
+        // sun's mask all the opaque draws. Depth only, so in any order: by pipeline and bind group, for fewer switches.
+        let laid = |distance: f32| view == View::Main && (masked || distance <= PREPASS_REACH);
         let inside = self.in_car(view);
         // In the car with the screen-space reflections the car's glass ([`car_glass`]) goes in once the rays are
         // traced ([`Renderer::draw_car_glass`]): where it covers the stage the frame's depth is the stage's, and a ray
@@ -591,7 +587,7 @@ impl Renderer {
         pass.set_bind_group(2, self.sun_mask.group(), &[]);
         let mut prepass: Vec<_> = shown
             .iter()
-            .filter(|&&(mesh, distance)| laid(mesh, distance))
+            .filter(|&&(_, distance)| laid(distance))
             .flat_map(|&(mesh, distance)| {
                 // The car's lit draws only outside it, but for the cabin's interior set inside it (its contact shading).
                 let draws = mesh.draws.iter().filter(move |draw| {
@@ -602,14 +598,14 @@ impl Renderer {
             .collect();
         prepass.sort_by(|(_, a, a_pipeline), (_, b, b_pipeline)| (a_pipeline, &a.group).cmp(&(b_pipeline, &b.group)));
         for (mesh, draw, pipeline) in prepass {
-            pass.set_bind_group(0, &self.frames[frame_index(mesh.anchor, mesh.layer)].bind_group, &[]);
+            pass.set_bind_group(0, &self.frames[frame_index(mesh.layer)].bind_group, &[]);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &draw.group, &[]);
             bound.draw(&mut pass, mesh, draw);
         }
         if let Some((made, slot, draw)) = grass.filter(|_| view == View::Main) {
             if let Some([pipeline, _]) = &draw.prepassed {
-                pass.set_bind_group(0, &self.frames[frame_index(Anchor::World, Layer::Solid)].bind_group, &[]);
+                pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, &draw.group, &[]);
                 made.draw(&mut pass, slot);
@@ -639,12 +635,12 @@ impl Renderer {
             |pass: &mut wgpu::RenderPass<'_>, bound: &mut Bound<'_>, meshes: &[(&GpuMesh, f32)], lit_first: bool| {
                 for &(mesh, distance) in meshes {
                     stats.meshes_drawn += usize::from(!lit_first);
-                    pass.set_bind_group(0, &self.frames[frame_index(mesh.anchor, mesh.layer)].bind_group, &[]);
+                    pass.set_bind_group(0, &self.frames[frame_index(mesh.layer)].bind_group, &[]);
                     for draw in mesh.draws.iter().filter(|draw| draw.lod.shows(distance)) {
                         if (laid_first && opaque_lit(draw)) != lit_first || (glass_later && car_glass(mesh, draw)) {
                             continue;
                         }
-                        let after_prepass = draw.prepassed.is_some() && laid(mesh, distance);
+                        let after_prepass = draw.prepassed.is_some() && laid(distance);
                         pass.set_pipeline(pipeline_of(draw, inside, lamps_light, after_prepass));
                         pass.set_bind_group(1, &draw.group, &[]);
                         bound.draw(pass, mesh, draw);
@@ -660,7 +656,7 @@ impl Renderer {
         draw_meshes(&mut pass, &mut bound, &shown[..behind], false);
         // The grass made on the GPU, with the opaque stage (in the main view over the depth its prepass laid).
         if let Some((made, slot, draw)) = grass {
-            pass.set_bind_group(0, &self.frames[frame_index(Anchor::World, Layer::Solid)].bind_group, &[]);
+            pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
             pass.set_pipeline(pipeline_of(draw, inside, lamps_light, view == View::Main && draw.prepassed.is_some()));
             pass.set_bind_group(1, &draw.group, &[]);
             made.draw(&mut pass, slot);
@@ -718,7 +714,7 @@ impl Renderer {
         pass.set_bind_group(2, self.sun_mask.group(), &[]);
         let (mut bound, lamps_light) = (Bound::new(&self.buffers), self.lamps_light());
         for &(mesh, distance) in glass {
-            pass.set_bind_group(0, &self.frames[frame_index(mesh.anchor, mesh.layer)].bind_group, &[]);
+            pass.set_bind_group(0, &self.frames[frame_index(mesh.layer)].bind_group, &[]);
             for draw in mesh.draws.iter().filter(|draw| draw.lod.shows(distance) && car_glass(mesh, draw)) {
                 // Not laid by the prepass, which takes only draws that write depth.
                 pass.set_pipeline(pipeline_of(draw, true, lamps_light, false));

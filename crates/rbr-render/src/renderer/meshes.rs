@@ -5,7 +5,7 @@ use super::pipelines::{Pipe, PipelineKey};
 use super::textures::BindKey;
 use super::Renderer;
 use crate::coords::{interactive_pose_matrix, physics_pose_to_stage};
-use crate::stage::{Anchor, Bounds, InteractivePose, Layer, Lod, Mesh, Vertex};
+use crate::stage::{Bounds, InteractivePose, Layer, Lod, Mesh, Vertex};
 use crate::visibility;
 use bytemuck::cast_slice;
 use glam::{Mat4, Quat, Vec3};
@@ -24,7 +24,6 @@ pub(super) struct GpuMesh {
     /// For the car's parts, whether the outside views would draw it ([`Renderer::set_outside_visible`]): the door
     /// mirrors' passes draw those (`View::Mirror`).
     pub(super) outside: Option<bool>,
-    pub(super) anchor: Anchor,
     pub(super) layer: Layer,
     /// Where its vertices and indices are ([`Packing`]); its draws' index ranges are in the shared index buffer.
     pub(super) slot: MeshSlot,

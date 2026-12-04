@@ -53,8 +53,8 @@ impl Actors {
             Ok(characters) => {
                 let r = &characters.report;
                 eprintln!(
-                    "characters: {} of {} items placed ({} other group variants, {} declined by Load, {} people left to \
-                     our crowd, {} scripted events), failed {:?}, unmodelled calls {:?}",
+                    "characters: {} of {} items placed ({} other group variants, {} declined by Load, {} people as our \
+                     figures, {} scripted events), failed {:?}, unmodelled calls {:?}",
                     r.spawned, r.items, r.other_variant, r.declined, r.people, r.scripted, r.failed, r.unknown_calls
                 );
                 Some(characters)

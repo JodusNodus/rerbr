@@ -14,7 +14,7 @@ use super::{Renderer, DEPTH_FORMAT};
 use crate::camera::Frustum;
 use crate::coords::FRONT_FACE;
 use crate::gpu_util;
-use crate::stage::{Anchor, Vertex};
+use crate::stage::Vertex;
 use crate::uploads::Uploads;
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
@@ -155,7 +155,7 @@ impl Motion {
 
     /// Whether the pass draws `mesh`, the mesh at `index`.
     fn moves(&self, index: usize, mesh: &GpuMesh) -> bool {
-        mesh.anchor == Anchor::World && (mesh.in_car.is_some() || self.tracks.contains_key(&index))
+        mesh.in_car.is_some() || self.tracks.contains_key(&index)
     }
 
     /// Puts `last` (the view-projection and the body a view was last drawn with) in place of the drawn view's and gives

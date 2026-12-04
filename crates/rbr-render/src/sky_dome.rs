@@ -10,7 +10,7 @@
 //! leave domes out (`renderer::shadows`), and the renderer leaves them out altogether: the
 //! physically based sky and its clouds take their place, following the weather (user decision 2026-10-27).
 
-use crate::stage::{Anchor, Layer, Mesh};
+use crate::stage::{Layer, Mesh};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 /// How far over the driveline a dome passes, metres.
@@ -29,7 +29,7 @@ impl Over {
     pub(crate) fn of(meshes: &[Mesh], driveline: &[Vec3]) -> Option<Over> {
         let (low, high) = meshes
             .iter()
-            .filter(|m| m.anchor == Anchor::World && m.layer != Layer::Sky)
+            .filter(|m| m.layer != Layer::Sky)
             .filter_map(|m| m.bounds)
             .map(|b| (b.center - b.half_extent, b.center + b.half_extent))
             .reduce(|(l, h), (bl, bh)| (l.min(bl), h.max(bh)))?;
@@ -45,7 +45,7 @@ impl Over {
 
     /// Whether `mesh` is a world-anchored sky face with a triangle over each point, higher than the stage.
     pub(crate) fn roofed_by(&self, mesh: &Mesh) -> bool {
-        if mesh.anchor != Anchor::World || mesh.layer != Layer::Sky {
+        if mesh.layer != Layer::Sky {
             return false;
         }
         let position = |i: u32| Vec3::from(mesh.vertices[i as usize].position);
@@ -82,7 +82,7 @@ mod tests {
             (layer != Layer::Sky).then_some(Bounds { center: Vec3::ZERO, half_extent: Vec3::new(500.0, 20.0, 500.0) });
         Mesh {
             layer,
-            anchor: Anchor::World,
+            anchor: crate::stage::Anchor::World,
             bounds,
             cell: None,
             vertices,

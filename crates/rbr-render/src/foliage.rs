@@ -631,9 +631,7 @@ pub fn plants(stage: &Stage) -> Plants {
     let mut out = Vec::new();
     let mut images = BTreeMap::new();
     for mesh in stage.meshes.iter().filter(|mesh| {
-        mesh.anchor == crate::stage::Anchor::World
-            && !mesh.draws.iter().all(|draw| draw.lod == crate::stage::Lod::Close)
-            && !crate::fences::is_fence(mesh)
+        !mesh.draws.iter().all(|draw| draw.lod == crate::stage::Lod::Close) && !crate::fences::is_fence(mesh)
     }) {
         let trees = trees(mesh, plant);
         // Per tree, its parts by texture, each with its vertices renumbered.

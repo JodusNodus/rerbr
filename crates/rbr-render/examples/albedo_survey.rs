@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut decoded: HashMap<_, Option<Rgba>> = HashMap::new();
     // bins[terrain?][class]
     let mut bins = [[Bin::default(); 3]; 2];
-    for m in s.meshes.iter().filter(|m| m.anchor == stage::Anchor::World && m.layer == stage::Layer::Solid) {
+    for m in s.meshes.iter().filter(|m| m.layer == stage::Layer::Solid) {
         let terrain = usize::from(m.cell.is_some());
         for d in &m.draws {
             let Some(t) = d.state.textures[0] else { continue };

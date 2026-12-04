@@ -2,6 +2,7 @@
 //! clips the scripts name, and the meshes added to the stage (rbr-recomp `notes/stage-characters.md`, sections 1 and 2).
 
 use super::anim::{Clip, Skeleton, Skin};
+use super::figures::Kind;
 use super::random;
 use super::script::{Host, Lua, Value};
 use crate::stage::{
@@ -133,7 +134,8 @@ pub struct Report {
     pub other_variant: usize,
     /// Items whose `Load` returned other than 0 (`load_birdstrike` 199 times in 200).
     pub declined: usize,
-    /// Items whose person (spectator, photographer, marshal) our crowd stands in for ([`person`]; not loaded).
+    /// Items whose person (spectator, photographer, marshal) one of our figures stands in for ([`person`]; the
+    /// retail model not loaded).
     pub people: usize,
     /// Characters of the scripted events: bird strikes (the car-flip spectators are our crowd's).
     pub scripted: usize,
@@ -152,10 +154,25 @@ pub struct Loaded {
     pub report: Report,
     /// The stage's visibility cells.
     pub cells: Vec<super::cells::Cell>,
+    /// The hand-placed people our figures stand in for ([`super::crowd`]).
+    pub(super) people: Vec<Person>,
+}
+
+/// A `(2, 14)` item whose model is a person: where the stage's author put it, its turn (the model's front made ours,
+/// [`person`]) and what it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Person {
+    pub id: u32,
+    pub kind: Kind,
+    pub position: Vec3,
+    pub degrees: Vec3,
+    /// Turned toward the road instead of as the item (its load script missing: the items stand unturned, 0 degrees,
+    /// on 125-Sardian).
+    pub face_road: bool,
 }
 
 impl Loaded {
-    /// Nothing loaded (ours: our crowd's start where the retail scripts are missing).
+    /// Nothing loaded (ours: where the retail scripts are missing).
     pub(super) fn empty() -> Loaded {
         Loaded {
             models: Vec::new(),
@@ -164,6 +181,7 @@ impl Loaded {
             runs: HashMap::new(),
             report: Report::default(),
             cells: Vec::new(),
+            people: Vec::new(),
         }
     }
 }
@@ -281,6 +299,7 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
             runs: HashMap::new(),
             report: Report::default(),
             cells: super::cells::cells(&parsed),
+            people: Vec::new(),
         },
     };
     // `PickRand` (0x445c70): each group's `{id, kind, rand() % count}`.
@@ -324,12 +343,24 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
     Ok(loader.loaded)
 }
 
-/// Whether a load script's model is a person our crowd stands in for: a spectator, a photographer or a marshal
-/// (`Sgs\<rally>_spectator_00.sgs`, `_media_`, `_marshal_`, the RSF stages' `male*.sgs`), not an animal, a prop or a
-/// set piece's crashed driver.
-pub(super) fn person(model: &str) -> bool {
+/// Which of our figures stands in for a load script's model (or a missing script's name) when it is a person: a
+/// spectator, a photographer or a marshal (`Sgs\<rally>_spectator_00.sgs`, `_media_`, `_marshal_`, the RSF stages'
+/// `male*.sgs`: the countdown marshal, the finish walkers, the time card writer); `None` for an animal, a prop or a
+/// set piece's crashed driver. With it, the model's front against the item's turn about y, degrees: the
+/// `*_flip.sgs` models face the other way (of the 1.02 stages' people within 12 m of the driveline, 241 of 242
+/// `_flip` ones face away from it at the item's turn, 1254 of 1279 others toward it).
+pub(super) fn person(model: &str) -> Option<(Kind, f32)> {
     let file = model.rsplit(['/', '\\']).next().unwrap_or(model).to_ascii_lowercase();
-    ["spectator", "media", "marshal"].iter().any(|k| file.contains(k)) || file.starts_with("male")
+    let kind = if file.contains("marshal") || file.starts_with("male") {
+        Kind::Marshal
+    } else if file.contains("media") {
+        Kind::Media
+    } else if file.contains("spectator") {
+        Kind::Spectator
+    } else {
+        return None;
+    };
+    Some((kind, if file.contains("_flip") { 180.0 } else { 0.0 }))
 }
 
 /// The run script of the stage's bird-strike items.
@@ -389,8 +420,16 @@ impl Loader<'_> {
         (position, degrees): (Vec3, Vec3),
         role: Role,
     ) -> Result<Option<Spawn>, String> {
-        let load_path =
-            self.scripts.resolve(&self.folder, load_name).ok_or_else(|| format!("no load script {load_name}"))?;
+        let Some(load_path) = self.scripts.resolve(&self.folder, load_name) else {
+            // Ours: a missing load script whose own name is a person's (RSF's `Generic Objects` spectators, not
+            // installed with the stage) is our figure too, its `Load` not run.
+            if let Some((kind, _)) = person(load_name).filter(|_| role == Role::Stage) {
+                self.loaded.report.people += 1;
+                self.loaded.people.push(Person { id, kind, position, degrees, face_road: true });
+                return Ok(None);
+            }
+            return Err(format!("no load script {load_name}"));
+        };
         let run_path = self.scripts.resolve(&self.folder, run_name);
         let chunk = self.scripts.chunk(&load_path).ok_or_else(|| format!("{load_path} does not parse"))?;
         let birdstrike = self.options.birdstrike;
@@ -408,10 +447,18 @@ impl Loader<'_> {
             self.loaded.report.declined += 1;
             return Ok(None);
         }
-        // Ours: the people are our crowd's (its placement, figures and behaviour on every stage); the script has drawn
-        // its numbers, so the other items' picks stay the game's.
-        if role == Role::Stage && requests.model.as_ref().is_some_and(|m| person(&m[0])) {
+        // Ours: a person is one of our figures where the item stands ([`super::crowd`]); the script has drawn its
+        // numbers, so the other items' picks stay the game's.
+        if let Some((kind, front)) = requests.model.as_ref().and_then(|m| person(&m[0])).filter(|_| role == Role::Stage)
+        {
             self.loaded.report.people += 1;
+            self.loaded.people.push(Person {
+                id,
+                kind,
+                position,
+                degrees: degrees + Vec3::Y * front,
+                face_road: false,
+            });
             return Ok(None);
         }
         let scale = self.lua.global("scale").and_then(Value::number).unwrap_or(1.0) as f32;
@@ -715,5 +762,20 @@ fn draw_state(texture: Option<TextureRef>, opacity: bool) -> DrawState {
         shade: Some(SHADE),
         specular: None,
         surface: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_by_their_model_or_script() {
+        assert_eq!(person("Sgs\\ho_marshal_02.sgs"), Some((Kind::Marshal, 0.0)));
+        assert_eq!(person("Sgs\\us_media_02_flip.sgs"), Some((Kind::Media, 180.0)));
+        assert_eq!(person("Sgs\\male_01.sgs"), Some((Kind::Marshal, 0.0)));
+        assert_eq!(person("MAPS/GENERIC OBJECTS/SCRIPTS/load_spectator_standard_01.lua"), Some((Kind::Spectator, 0.0)));
+        assert_eq!(person("Sgs\\deer_01.sgs"), None);
+        assert_eq!(person("Sgs\\crashdriver_male_0.sgs"), None);
     }
 }
