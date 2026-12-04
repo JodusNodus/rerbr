@@ -1008,14 +1008,23 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Measured (Chevron, 14.2 km, warm memo, 12 threads, 4 Dec): 1400 s at 4 threads before; 582 s with the parallel
   steps and the corridor; 340 s with the shortcuts (CPU 55.6 -> 29.4 min), peak 12 GB (16.2 before the corridor), the
   stage's files the same every time (zip CRCs, ini, json). Piece 6.9-7.7 km: 98 -> 54 -> 47 s.
-- What is left (profile of the 582 s build): the ground closure, `with_cut` -> `profile::level` -> `dem::Dem::height`,
-  was 45 % of the CPU: near the road a height is 19 stations of two lookups, each an inverse Lambert and a Mercator
-  (about 15 libm calls). No exact shortcut found; an interpolated projection would move heights by about 1e-9 m.
-  On one thread: `bankprops::build` 15 s, the bridges' `open` 9 s, the vista's `cells` 12 s, the first 30 s.
+- The terrain's lookup (`dem::Chart`, `cli.rs`'s `ground` and `far_ground`): `dem::Dem::height` is an inverse Lambert
+  (an iteration: `pow`, `atan`, `sin`) and a Mercator a lookup, 45 % of the build's CPU (near the road a height is 19
+  stations of two lookups, `profile::level`). The chart keeps the mosaic's pixel coordinates exact on a 64 m lattice and
+  reads between the nodes by a cubic: heights within 1e-10 m of the exact ones (the driveline's by 2e-11 m). Chevron
+  340 -> 245 s (CPU 29.4 -> 17.5 min), ground pictures 88 -> 34 s, piece 47 -> 38 s. NOT the same files: ground normals
+  and a few heights move by one `f32` step (3099 words of a 4.9 MB tile), one picture by a few bytes. A draw seeded by
+  a height's bits is redrawn by such a change: the houses' blank window bays were (`shape.top.to_bits()`), now seeded
+  by the house's place (`wear::place_seed`). Seed a draw by a place or an id, never by a computed height.
+- What is left (profile at 340 s): 76 of 115 samples have at most 3 busy threads; with the chart no step is over
+  14 s but the pictures (34 s): road line 9, yards 11, vista 14, fences 7, classes 7, edits 10, near band 8, cards 13,
+  verge grass 11, verge strips 8, 83 s of steps under 3.5 s. On one thread: `bankprops::build`, the bridges' `open`,
+  the vista's `cells`, `tracks::select`, the tree set's `graded`, the models' PNG decoding.
 - Profiling without perf (`perf_event_paranoid` 2): the build as gdb's child, a SIGINT every few seconds and
   `thread apply all bt` (binary with `debug = "line-tables-only"`); the stacks of the samples with few busy threads
   name the serial stretches.
-- A change for speed keeps the stage's files the same: build a piece and the full stage before and after and compare.
+- A change for speed keeps the stage's files the same: build a piece and the full stage before and after and compare
+  (zip CRCs, ini, json). The chart is the one exception, compared entry by entry: sizes equal but the houses', bytes by `f32` steps.
 - Cache keys: `VIEW`, `BAKE_VERSION`, `SHRUB_VERSION`, `TS_COMPOSE`, stamps (` flare3`, `reduced1 share0.12`). Grades, `sat`,
   `shade`, `crown` passes, `thinned`, `twighaze` and `foot_sink` run after the cache (no bump); ground pictures are not cached.
 

@@ -551,7 +551,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let terrain = a.terrain.unwrap_or_else(|| TERRAIN.into());
     say!("terrain {terrain} z{zoom}: lon {:.5}..{:.5}, lat {:.5}..{:.5}", lon.0, lon.1, lat.0, lat.1);
     let dem = assemble(&terrain, zoom, lon, lat, &cache.join("dem"))?;
-    let ground = |x: f64, y: f64| dem.height(x, y);
+    let chart = dem.chart();
+    let ground = |x: f64, y: f64| chart.height(x, y);
     let vista = a.vista.unwrap_or(VISTA_DEFAULT);
     if vista < 0. {
         return Err("--vista must be 0 or more".into());
@@ -563,7 +564,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     } else {
         None
     };
-    let far_ground = |x: f64, y: f64| far.as_ref().and_then(|d| d.height(x, y));
+    let far_chart = far.as_ref().map(crate::dem::Dem::chart);
+    let far_ground = |x: f64, y: f64| far_chart.as_ref().and_then(|c| c.height(x, y));
     let line = if a.no_fit {
         line
     } else {
