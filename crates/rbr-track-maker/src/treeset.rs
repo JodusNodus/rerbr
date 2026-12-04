@@ -2011,7 +2011,7 @@ fn beside(line: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
 const HEDGEROW_STATES: [u64; 3] = [1, 2, 6];
 /// A hedge is drawn at most this high (m) (the video's field and lane hedges are 1.5-2.8 m;
 /// the LiDAR's 3-4 m 'shrubs' are small trees on banks, drawn as tall walls of cards).
-const HEDGE_MAX: f64 = 2.8;
+pub(crate) const HEDGE_MAX: f64 = 2.8;
 /// Hedge noise under this opens a gap (about 9 % of a hedge).
 const HEDGE_GAP: f64 = 0.17;
 /// Shrubs this high (m) can be a hedge's: lower ones stay points.

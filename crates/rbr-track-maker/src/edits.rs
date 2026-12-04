@@ -210,6 +210,36 @@ fn nearest_tree(placements: &[TreePlacement], class: ed::TreeClass, e: f64, n: f
         .map(|(i, _)| i)
 }
 
+/// The height trims a hand hedge taller than [`crate::treeset::HEDGE_MAX`] implies: a rectangle a segment, the hedge's width
+/// either side and past each end, at the hedge's height (a clipped one level, one let grow down to 0.85 of it). The cap is
+/// for the LiDAR's tall 'shrubs'; a height set by hand is meant. Laid before the edits' own trims, so those win.
+pub fn tall_hedge_trims(edits: &ed::Edits) -> Vec<ed::Trim> {
+    let tall = edits.hedges.iter().filter(|h| h.height > crate::treeset::HEDGE_MAX);
+    let trims = tall.flat_map(|h| {
+        let w = h.width.max(1.);
+        h.line.windows(2).filter_map(move |s| {
+            let (dx, dy) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+            let len = dx.hypot(dy);
+            (len > 0.).then(|| {
+                let (ux, uy) = (dx / len * w, dy / len * w);
+                let (a, b) = ([s[0][0] - ux, s[0][1] - uy], [s[1][0] + ux, s[1][1] + uy]);
+                ed::Trim {
+                    polygon: vec![
+                        [a[0] + uy, a[1] - ux],
+                        [b[0] + uy, b[1] - ux],
+                        [b[0] - uy, b[1] + ux],
+                        [a[0] - uy, a[1] + ux],
+                    ],
+                    max_height: h.height,
+                    min_height: Some(if h.trimmed { h.height } else { h.height * 0.85 }),
+                    trimmed: h.trimmed,
+                }
+            })
+        })
+    });
+    trims.collect()
+}
+
 /// Applies the version 2 tree entries to the placements: additions first (trees, then hedges' shrubs), so that removals
 /// (discs apart, the caller runs those after this) and entries match every placed tree and shrub whatever its source;
 /// then the shrubs under hedges (not the ones just stood), then overrides. `ground` gives an added tree's ground height.

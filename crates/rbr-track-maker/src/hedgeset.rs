@@ -244,6 +244,12 @@ const STUB_KIN: f64 = 8.;
 const LINE_SHARE: f64 = 0.8;
 /// The most a row's section is scaled up (its depth grows with it: 1.9 m high sections are 1.4 m deep).
 const MAX_SIZE: f64 = 1.5;
+/// A row this much taller than its section at [`MAX_SIZE`] (a hand-set hedge of 3.5-5 m: Street View's clipped conifer
+/// and beech walls, Chevron 2.6 km) gets a second course of the same section over the first, [`TALL_INSET`] of its size so
+/// the two courses' faces do not lie in one plane, its top at the row's height and at most [`TALL_MOST`] of the first's.
+const TALL_FROM: f64 = 1.1;
+const TALL_INSET: f64 = 0.96;
+const TALL_MOST: f64 = 1.9;
 /// The least a row's section is scaled (a 2 m section drawn at 1.5 m): the LiDAR under-reads thin hedges (1.1 m at Chevron s 5300, a trimmed 1.6 m hedge in the video), and a smaller one shows the fence and verge under it.
 const MIN_SIZE: f64 = 0.75;
 
@@ -769,7 +775,7 @@ impl HedgeSet {
         ground: &dyn Fn(f64, f64) -> Option<f64>,
         near: &dyn Fn([f64; 3]) -> bool,
     ) -> Vec<Placed<'a>> {
-        let mut out = Vec::new();
+        let (mut out, mut upper) = (Vec::new(), Vec::new());
         let Some(first) = line.first() else { return out };
         let cell_bits = hash((first[0] / 60.).floor() * 60., (first[1] / 60.).floor() * 60.);
         let bits = hash(first[0], first[1]);
@@ -859,11 +865,11 @@ impl HedgeSet {
                 } else {
                     1.
                 };
-                let size = (height_at(s + step / 2.) / section.height
+                let wanted = height_at(s + step / 2.) / section.height
                     * wander
                     * ragged
-                    * (1. + calm * OVERLAP_JITTER * (own - 0.5) * 2.))
-                    .clamp(if field { FIELD_MIN_SIZE } else { MIN_SIZE }, MAX_SIZE);
+                    * (1. + calm * OVERLAP_JITTER * (own - 0.5) * 2.);
+                let size = wanted.clamp(if field { FIELD_MIN_SIZE } else { MIN_SIZE }, MAX_SIZE);
                 // ... and stands a few centimetres in or out of the line, so the front is not one plane.
                 let off = STAGGER * (((hash(centre[1], centre[0]) >> 24) & 0xFFFF) as f64 / 65_536. - 0.5) * 2.;
                 // On a bank the box stands on the lower of its two faces' feet: on the centre's ground its downhill face
@@ -877,11 +883,19 @@ impl HedgeSet {
                 let model = if near(position) { &section.key } else { &section.cards };
                 let width = step * OVERLAP / (section.length * size);
                 out.push(Placed { model, position, size, width, angle: -heading });
+                // A row taller than a section at its largest: a second course over the first, its top at the row's height.
+                if wanted > size * TALL_FROM {
+                    let over = size * TALL_INSET;
+                    let lift = (wanted.min(size * TALL_MOST) - over) * section.height;
+                    let position = [position[0], position[1], position[2] + lift];
+                    upper.push(Placed { model, position, size: over, width: width / TALL_INSET, angle: -heading });
+                }
             }
             s += step;
             index += 1;
         }
         self.round_ends(&mut out);
+        out.extend(upper);
         out
     }
 
