@@ -1984,6 +1984,9 @@ const LANE_BODY_MIN: f64 = 2.2;
 const LANE_BODY_MAX: f64 = 3.8;
 const LANE_SMALL: (f64, f64) = (9., 16.);
 const LANE_SMALL_HEIGHT: (f64, f64) = (4.5, 6.5);
+/// The small trees' spacing (m) in a row whose `overgrown` entry gives heights: a height read off the video is a closed
+/// mass that high, so the body takes the lower height (within the lane body's range) and the crowns stand closer.
+const READ_SMALL: (f64, f64) = (5., 9.);
 /// A hedgerow tree's leaf states (full, half, bare): the video's trees over the hedges are mostly bare in November, and a
 /// full tree-set crown that low reads as a mass of tan leaf cards (s 12875).
 const HEDGEROW_STATES: [u64; 3] = [1, 2, 6];
@@ -2500,11 +2503,14 @@ impl Models {
                 // 20-60 m where the LiDAR is high enough. Its own shrubs are not drawn.
                 // A lane row keeps a body of its own (1.6 x the LiDAR's height, 1.8-3.2 m): the video's lane hedges are a solid
                 // leafy 3-4 m under the crowns, not a clipped foot.
+                let read = entry.and_then(|o| o.height).map(|[a, b]| a.min(b).clamp(LANE_BODY_MIN, LANE_BODY_MAX));
                 let foot: Vec<f64> =
                     row.heights
                         .iter()
                         .map(|h| {
-                            if by_lane {
+                            if let Some(body) = read {
+                                body
+                            } else if by_lane {
                                 (h * LANE_BODY).clamp(LANE_BODY_MIN, LANE_BODY_MAX)
                             } else {
                                 h.min(WILD_FOOT)
@@ -2516,7 +2522,11 @@ impl Models {
                 let gap =
                     |t: &TreePlacement, salt: f64, (lo, hi): (f64, f64)| lo + (hi - lo) * noise(t.e, t.n, 5., salt);
                 let first = &trees[at[row.used[0]]];
-                let spacing = if by_lane { LANE_SMALL } else { WILD_SMALL };
+                let spacing = match read {
+                    Some(_) => READ_SMALL,
+                    None if by_lane => LANE_SMALL,
+                    None => WILD_SMALL,
+                };
                 let (mut small, mut big) = (gap(first, 9., spacing) / 2., gap(first, 11., WILD_STANDARD));
                 let mut last: Option<[f64; 2]> = None;
                 for &k in &row.used {
