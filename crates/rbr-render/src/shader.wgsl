@@ -843,13 +843,48 @@ fn layered(v: VertexOut) -> vec3<f32> {
         let tint = clamp(diffuse / max(mean, vec3<f32>(0.02)), vec3<f32>(0.25), vec3<f32>(4.0));
         let wander = 2.0 * value_noise(v.world * vec3<f32>(1.0, 0.0, 1.0) / LAYER_HUE_METRES) - 1.0;
         let hue = vec3<f32>(1.0 + LAYER_HUE * wander, 1.0, 1.0 - LAYER_HUE * wander);
-        return clamp(colour * hue * pow(tint, vec3<f32>(mode.layer.y)), vec3<f32>(0.0), vec3<f32>(1.0));
+        return far_field(clamp(colour * hue * pow(tint, vec3<f32>(mode.layer.y)), vec3<f32>(0.0), vec3<f32>(1.0)), v.world);
     }
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < 4u; i++) {
         sum += texels[i].rgb * weights[i];
     }
     return clamp(diffuse * sum * mode.layer.y, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// The material ground where no grass stands over it (ours; user, 4 Dec 2026, driving the Spa 2026 stages: past the grass
+// "the base texture is too neon green and just looks like a green flat"). The field's cards are lit as a dense field and
+// read darker and more olive than the bare ground beside them, which blurs to its material's mean: a flat, brighter,
+// bluer green (Chevron s 7310: field 81,95,50, bare ground past it 113,144,87, display values). So the green ground
+// (`FIELD_GREEN`: by how far its green clears its red and blue, as a share of it) takes the field's look (`FIELD_LOOK`,
+// brightness and hue) from `FIELD_FAR_AT.x` to `.y` metres from the eye, where the field thins out, and everywhere with
+// no grass drawn (so the ground is of one look, the far pictures', `ortho::far_meadow`). Its brightness swings by
+// `FIELD_MOTTLE` over `FIELD_MOTTLE_METRES` (the tussocks' scale, faded out over `FIELD_MOTTLE_TO` where it would
+// shimmer) and by `FIELD_PATCH` over `FIELD_PATCH_METRES`, and the drier patches go up to `FIELD_DRY` of the way to straw
+// (`STRAW`, at the ground's own luminance).
+const FIELD_LOOK: vec3<f32> = vec3<f32>(0.60, 0.66, 0.42);
+const FIELD_FAR_AT: vec2<f32> = vec2<f32>(15.0, 70.0);
+const FIELD_GREEN: vec2<f32> = vec2<f32>(0.04, 0.16);
+const FIELD_MOTTLE: f32 = 0.10;
+const FIELD_MOTTLE_METRES: vec2<f32> = vec2<f32>(4.0, 13.0);
+const FIELD_MOTTLE_TO: vec2<f32> = vec2<f32>(120.0, 300.0);
+const FIELD_PATCH: f32 = 0.08;
+const FIELD_PATCH_METRES: vec2<f32> = vec2<f32>(55.0, 190.0);
+const FIELD_DRY: f32 = 0.3;
+const STRAW: vec3<f32> = vec3<f32>(1.10, 1.0, 0.70);
+
+fn far_field(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let d = distance(world, frame.eye.xyz);
+    let green = smoothstep(FIELD_GREEN.x, FIELD_GREEN.y, (colour.g - max(colour.r, colour.b)) / max(colour.g, 1e-3));
+    let bare = select(1.0, smoothstep(FIELD_FAR_AT.x, FIELD_FAR_AT.y, d), frame.grass.x > 0.0);
+    let plan = world * vec3<f32>(1.0, 0.0, 1.0);
+    let lush = 0.6 * value_noise(plan / FIELD_PATCH_METRES.x) + 0.4 * value_noise(plan / FIELD_PATCH_METRES.y);
+    let fine = 0.6 * value_noise(plan / FIELD_MOTTLE_METRES.x) + 0.4 * value_noise(plan / FIELD_MOTTLE_METRES.y);
+    let mottle = FIELD_MOTTLE * (1.0 - smoothstep(FIELD_MOTTLE_TO.x, FIELD_MOTTLE_TO.y, d));
+    let swing = 1.0 + FIELD_PATCH * (2.0 * lush - 1.0) + mottle * (2.0 * fine - 1.0);
+    let grey = dot(colour, vec3<f32>(0.2126, 0.7152, 0.0722)) * dot(FIELD_LOOK, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let field = mix(colour * FIELD_LOOK, grey * STRAW, FIELD_DRY * smoothstep(0.4, 0.75, lush));
+    return mix(colour, field * swing, green * bare);
 }
 
 // A stage draw's colour (`lit_class` 0: the stage, its props and characters' cards), with `under_cloud` of the sun taken
