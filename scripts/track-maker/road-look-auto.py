@@ -12,8 +12,8 @@ detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). 
 --osm DIR (the stage cache's osm folder, there after a first build) paints the main roads: edge lines and a dashed centre
 line where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
 It also makes the unpaved stretches: 100 m or more on a way whose `surface` is loose (compacted, gravel, ground, dirt...) or
-a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a brown tint, the
-rough condition and the whole-lane mud coat (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
+a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a dark brown tint and
+the rough condition (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
 HAND has markings of its own, not under every hand section (a section sets the asphalt, not the lines).
@@ -77,7 +77,7 @@ def sections(points, counts, length, step):
 
 GRAVEL = {"compacted", "gravel", "fine_gravel", "pebblestone", "unpaved"}
 DIRT = {"ground", "dirt", "earth", "mud", "grass", "sand", "woodchips"}
-UNPAVED = {"tint": [1.0, 0.86, 0.68], "condition": "rough", "dirt": {"kind": "mud", "amount": 1.0, "side": "both"}}
+UNPAVED = {"tint": [0.62, 0.52, 0.42], "condition": "rough"}  # no mud coat: it is a pale dry film on tarmac, and drew a sand road
 
 
 def main_road(tags):
@@ -189,7 +189,7 @@ def main(argv):
     fill = unpaved(fill, tracks)
     look["sections"] = sorted((keep or {}).get("sections", []) + fill, key=lambda s: s["from"])
     damp = merged([s["from"], s["to"]] for s in fill if s["_trees"] >= 7)
-    look["damp"] = sorted((keep or {}).get("damp", []) + [{"from": a, "to": b, "strength": 0.4, "_trees": True} for a, b in damp if b - a >= 200],
+    look["damp"] = sorted((keep or {}).get("damp", []) + [{"from": a, "to": b, "strength": 0.28, "_trees": True} for a, b in damp if b - a >= 200],
                           key=lambda d: d["from"])
     paint = []
     marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))
