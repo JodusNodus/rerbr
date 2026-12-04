@@ -3115,9 +3115,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .copied()
             .collect();
         control.say(&format!("trees: {} placements thinned at the edge", thinned.len()));
-        // The edits' height trims, after the ones a hand hedge taller than the hedges' cap implies (the last over a shrub wins).
+        // The edits' height trims, after the ones a hand hedge implies (trimmed, or over the hedges' cap): the last over a shrub wins.
         let trims: Vec<rbr_stage_edits::Trim> = input.edits.map_or_else(Vec::new, |a| {
-            crate::edits::tall_hedge_trims(&a.edits).into_iter().chain(a.edits.trims.iter().cloned()).collect()
+            crate::edits::hedge_trims(&a.edits).into_iter().chain(a.edits.trims.iter().cloned()).collect()
         });
         // Hedges laid as rows of sections along their lines (`--hedge-sections`); their shrubs are not drawn as points.
         let rows = models.hedge_rows(

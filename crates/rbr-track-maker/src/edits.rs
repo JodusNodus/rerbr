@@ -210,12 +210,14 @@ fn nearest_tree(placements: &[TreePlacement], class: ed::TreeClass, e: f64, n: f
         .map(|(i, _)| i)
 }
 
-/// The height trims a hand hedge taller than [`crate::treeset::HEDGE_MAX`] implies: a rectangle a segment, the hedge's width
-/// either side and past each end, at the hedge's height (a clipped one level, one let grow down to 0.85 of it). The cap is
-/// for the LiDAR's tall 'shrubs'; a height set by hand is meant. Laid before the edits' own trims, so those win.
-pub fn tall_hedge_trims(edits: &ed::Edits) -> Vec<ed::Trim> {
-    let tall = edits.hedges.iter().filter(|h| h.height > crate::treeset::HEDGE_MAX);
-    let trims = tall.flat_map(|h| {
+/// The height trims a hand hedge implies when it is `trimmed` or taller than [`crate::treeset::HEDGE_MAX`]: a rectangle a
+/// segment, the hedge's width either side and past each end, at the hedge's height (a clipped one level, one let grow
+/// down to 0.85 of it). A hand hedge's `trimmed` and height are meant: without a trim over it a clipped hedge away from
+/// houses drew as a flailed field row under twig crowns, and the cap is for the LiDAR's tall 'shrubs'. Laid before the
+/// edits' own trims, so those win.
+pub fn hedge_trims(edits: &ed::Edits) -> Vec<ed::Trim> {
+    let meant = edits.hedges.iter().filter(|h| h.trimmed || h.height > crate::treeset::HEDGE_MAX);
+    let trims = meant.flat_map(|h| {
         let w = h.width.max(1.);
         h.line.windows(2).filter_map(move |s| {
             let (dx, dy) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
