@@ -380,7 +380,9 @@ fn fitted_to_route(route: &Line, fitted: &Line, s: f64) -> f64 {
 
 /// Hand-list `from`/`to` from route metres (read off the video) to arcs of this cut's fitted line, dropping what the cut
 /// does not cover: the guard rails, fences, gutters and the road look's sections, markings and damp (the props' own
-/// conversion is beside it). Every range goes through [`route_to_arc`].
+/// conversion is beside it). Every range goes through [`route_to_arc`], cut to the route metres `lo..hi` the cut covers:
+/// a route point far outside a piece projects onto whatever part of its line lies nearest (a marking from 8.9 to 10.2 km
+/// ended in the middle of the piece 9.0-9.25 km, and began in the middle of 10.0-10.5).
 fn hand_lists_to_arc(
     to_arc: &dyn Fn(f64) -> f64,
     lo: f64,
@@ -391,7 +393,7 @@ fn hand_lists_to_arc(
     look: Option<&mut crate::look::Look>,
 ) {
     let covers = |from: f64, to: f64| from <= hi && to >= lo;
-    let convert = |from: &mut f64, to: &mut f64| (*from, *to) = (to_arc(*from), to_arc(*to));
+    let convert = |from: &mut f64, to: &mut f64| (*from, *to) = (to_arc(from.max(lo)), to_arc(to.min(hi)));
     rails.retain(|r| covers(r.from, r.to));
     rails.iter_mut().for_each(|r| convert(&mut r.from, &mut r.to));
     fences.retain(|f| covers(f.from, f.to));
@@ -2100,6 +2102,15 @@ mod tests {
             assert!((from - to_arc(10.)).abs() < 1e-9 && (to - to_arc(40.)).abs() < 1e-9);
             assert!(to - from < 30., "{from}..{to}");
         }
+        // A piece of a route that comes back beside itself: a range from before the piece begins at the piece's start,
+        // not where the piece's line passes the range's far beginning.
+        let route = Line::new(vec![[0., 0., 0.], [100., 0., 0.], [100., 20., 0.], [0., 20., 0.]], vec![5.; 4]);
+        let piece = Line::new(vec![[100., 20., 0.], [0., 20., 0.]], vec![5.; 2]);
+        let to_arc = |s: f64| route_to_arc(&route, &piece, s);
+        let mut look = crate::look::Look::parse(r#"{"markings":[{"kind":"edge","from":10,"to":150}]}"#).unwrap();
+        hand_lists_to_arc(&to_arc, 120., 220., &mut Vec::new(), &mut Vec::new(), None, Some(&mut look));
+        let m = &look.markings[0];
+        assert!(m.from.abs() < 1e-9 && (m.to - 30.).abs() < 1e-9, "{}..{}", m.from, m.to);
         // A straight cut is the identity.
         let straight = Line::new((0..=10).map(|i| [f64::from(i) * 10., 0., 0.]).collect(), vec![5.; 11]);
         let to_arc = |s: f64| route_to_arc(&straight, &straight, s);
