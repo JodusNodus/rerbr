@@ -78,8 +78,9 @@ const WOODS_REACH: f64 = 6.5;
 /// The woods' litter starts `VERGE_LITTER`.0 m outside the paved edge and is whole at .1 m: the first metres are the verge's
 /// grass (the video's strip beside the asphalt in the woods is green with a few leaves).
 const VERGE_LITTER: (f64, f64) = (0.8, 2.5);
-/// With the verge look the litter starts nearer the edge: the video's strip under the trees is mostly litter with patchy grass.
-const VERGE_LITTER_LOOK: (f64, f64) = (0.3, 1.6);
+/// With the verge look the litter comes in further out and in patches ([`VERGE_JITTER`], [`woods_verge_patch`]): Street View's
+/// lanes under trees and along hedges (Chevron 0.35-1.05 km, every 100 m) have a green grass verge of 1-2 m to the asphalt.
+const VERGE_LITTER_LOOK: (f64, f64) = (1.2, 3.0);
 const VERGE_JITTER: f64 = 1.2;
 /// The GPU grass's cover under the woods comes in over these metres from the paved edge (the strip is grassed to about 2.5).
 const VERGE_GRASS: (f64, f64) = (1.5, 3.5);
@@ -120,7 +121,7 @@ fn ramp(x: f64, a: f64, b: f64) -> f64 {
 /// Where a wooded verge is leaf litter rather than grass, 0 to 1 (lumpy patches): the ground's litter and the GPU sward's
 /// gaps share it.
 fn woods_verge_patch(p: [f64; 3]) -> f64 {
-    ramp(patches(79, p), 0.1, 0.4)
+    ramp(patches(79, p), 0.62, 0.85)
 }
 
 /// How wooded the ground beside the road is at `(e, n)`: crowns within [`WOOD_GRASS_REACH`] or a stand of trunks,

@@ -394,7 +394,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Woods' banks: the video's are orange-brown leaf litter with fine texture and scrub, moss and ivy mostly on the rock cuttings; ours were smooth
   red-brown soil. `bank_soil` = Moss003 (tile 1.5 m) graded warm olive-brown ([0.56 0.325 0.39], luma of L28) gives the texture and keeps the brightness;
   the bank paint's moss patches green it where steep and shaded. Grade [0.46 0.38 0.40] reads all-moss green, [0.66 0.31 0.36] rust; Ground042/072 change
-  little. Under the verge look the woods' litter starts at 0.3-1.6 m from the edge (`VERGE_LITTER_LOOK`) instead of 0.8-2.5 m.
+  little. Under the verge look the woods' litter starts at 1.2-3.0 m from the edge (`VERGE_LITTER_LOOK`) and reaches it only on the patches of `woods_verge_patch` (ramp 0.62-0.85 of the patch noise: a minority; at 0.1-0.4 it was nearly all of the verge, an orange strip with a few tufts along every wooded or hedged lane): Street View's lanes (Chevron 0.35-1.05 km every 100 m, `night-tools/spa26-svpairs`) have 1-2 m of green grass to the asphalt under trees too.
 - Woods (ground materials): under crown coverage over 0.5 at `WOODS_REACH` 6.5 m the litter layer takes over (instead of
   `bank::GROW`), verge cards keep the olive (`shade`, `sshade` models) and GPU grass only comes in past `VERGE_GRASS`.
 - Woods verge: litter ramps from 0 at `VERGE_LITTER` 0.8 m to 1 at 2.5 m outside the paved edge (`Along::clearance`); beside trees
