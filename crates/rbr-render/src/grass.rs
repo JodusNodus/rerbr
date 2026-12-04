@@ -24,7 +24,7 @@ use crate::parallel::in_parallel;
 use crate::particles::wheel_spray::ground::smoothstep;
 use crate::puddles::{self, GROUND_MARK};
 use crate::stage::{
-    Address, Anchor, Cover, Draw, DrawState, GrassOccluder, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureName,
+    Address, Cover, Draw, DrawState, GrassOccluder, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureName,
     TextureRef, TextureSet, Vertex, OBJECT_ALPHA_REF,
 };
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
@@ -849,7 +849,6 @@ fn made_mesh(texture: TextureRef) -> Mesh {
     };
     Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: None,
         cell: None,
         draws: vec![Draw { indices: 0..0, state, lod: Lod::Close }],

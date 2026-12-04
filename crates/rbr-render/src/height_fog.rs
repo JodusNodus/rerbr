@@ -8,7 +8,7 @@ use crate::atmosphere::{Atmosphere, Fog};
 use crate::stage::{Layer, Mesh};
 use glam::{Vec2, Vec3};
 
-/// The low ground's grid: each cell holds the lowest world-anchored solid vertex in it, metres a side.
+/// The low ground's grid: each cell holds the lowest solid vertex in it, metres a side.
 const CELL: f32 = 32.0;
 /// The mist's base is the mean low ground within this distance of the eye, metres (weighted to fade out at it, so it
 /// changes smoothly as the eye moves), less [`BELOW`]: the valleys' floors below the mean lie in the mist, the ridges
@@ -104,7 +104,7 @@ fn smooth(low: f32, high: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The stage's low ground: the lowest world-anchored solid vertex in each [`CELL`] square.
+/// The stage's low ground: the lowest solid vertex in each [`CELL`] square.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Ground {
     /// The first cell's low x and z corner.
@@ -115,7 +115,7 @@ pub(crate) struct Ground {
 }
 
 impl Ground {
-    /// `None` without world-anchored solid meshes. Vertices off the stage ([`crate::coords::on_stage`]) are left out.
+    /// `None` without solid meshes. Vertices off the stage ([`crate::coords::on_stage`]) are left out.
     pub(crate) fn of(meshes: &[Mesh]) -> Option<Ground> {
         let points = || {
             meshes
@@ -245,9 +245,8 @@ mod tests {
 
     #[test]
     fn the_base_is_the_mean_low_ground_about_the_eye() {
-        let mesh = |anchor, layer, points: &[[f32; 3]]| Mesh {
+        let mesh = |layer, points: &[[f32; 3]]| Mesh {
             layer,
-            anchor,
             bounds: None,
             cell: None,
             vertices: points
@@ -261,9 +260,9 @@ mod tests {
         // A valley floor at 0 m and a ridge at 100 m (its tree tops at 120 m) 64 m east; a sky face far below, and stray
         // vertices far off, which do not count.
         let meshes = [
-            mesh(crate::stage::Anchor::World, Layer::Solid, &[[0.0, 0.0, 0.0], [64.0, 100.0, 0.0], [64.0, 120.0, 0.0]]),
-            mesh(crate::stage::Anchor::World, Layer::Solid, &[[-1e7, 0.0, 3e38], [f32::INFINITY, 0.0, 0.0]]),
-            mesh(crate::stage::Anchor::World, Layer::Sky, &[[0.0, -500.0, 0.0]]),
+            mesh(Layer::Solid, &[[0.0, 0.0, 0.0], [64.0, 100.0, 0.0], [64.0, 120.0, 0.0]]),
+            mesh(Layer::Solid, &[[-1e7, 0.0, 3e38], [f32::INFINITY, 0.0, 0.0]]),
+            mesh(Layer::Sky, &[[0.0, -500.0, 0.0]]),
         ];
         let ground = Ground::of(&meshes).unwrap();
         assert_eq!(ground.columns, 3);

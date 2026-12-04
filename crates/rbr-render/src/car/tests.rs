@@ -197,7 +197,6 @@ fn the_glass_gets_an_inner_side_drawn_before_it() {
         let pass = if glass { Pass::Blended } else { Pass::Opaque };
         Mesh {
             layer: Layer::Blended,
-            anchor: crate::stage::Anchor::World,
             bounds: None,
             cell: None,
             vertices: vec![vertex([0.0; 3]), vertex([1.0, 0.0, 0.0]), vertex([0.0, 1.0, 0.0])],
@@ -312,7 +311,6 @@ fn a_second_sets_normal_map_moves_with_its_textures() {
         name: "x".to_owned(),
         meshes: vec![Mesh {
             layer: Layer::Solid,
-            anchor: crate::stage::Anchor::World,
             bounds: None,
             cell: None,
             vertices: vec![vertex([0.0; 3]), vertex([1.0, 0.0, 0.0]), vertex([0.0, 1.0, 0.0])],

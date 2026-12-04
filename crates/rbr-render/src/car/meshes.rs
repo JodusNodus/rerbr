@@ -3,7 +3,7 @@
 use super::shading::{draw_state, FaceStyle, Order};
 use super::UNDAMAGED;
 use crate::damage::{self, Crack, Dents, MeshDamage, Panel};
-use crate::stage::{Anchor, Bounds, Draw, Layer, Lod, Mesh, Vertex};
+use crate::stage::{Bounds, Draw, Layer, Lod, Mesh, Vertex};
 use glam::{Mat3, Mat4, Vec3};
 use rbr_formats::sgc;
 use std::collections::{BTreeMap, HashMap};
@@ -173,7 +173,6 @@ fn placed_mesh(mesh: &sgc::Mesh, matrix: Mat4, indices: Vec<u32>, draws: Vec<Dra
     let layer = if draws.iter().any(|d| d.state.blend) { Layer::Blended } else { Layer::Solid };
     let placed = Mesh {
         layer,
-        anchor: Anchor::World,
         bounds: Some(Bounds { center: (min + max) * 0.5, half_extent: (max - min) * 0.5 }),
         cell: None,
         vertices,

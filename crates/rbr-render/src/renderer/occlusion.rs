@@ -20,7 +20,7 @@ struct Params {
     counts: [u32; 4],
 }
 
-/// Writes each world-anchored stage vertex's [`Vertex::occlusion`](crate::stage::Vertex::occlusion) into `buffers`
+/// Writes each stage vertex's [`Vertex::occlusion`](crate::stage::Vertex::occlusion) into `buffers`
 /// (`meshes`' vertices) in the tiles near the `driveline` ([`Tiles::near`]); the stage textures' bind groups are laid out
 /// by `texture_layout`. Returns the tiles drawn.
 pub(super) fn bake(

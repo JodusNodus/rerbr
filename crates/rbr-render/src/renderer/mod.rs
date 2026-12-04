@@ -125,7 +125,7 @@ pub struct Renderer {
     /// The volumetric clouds over the main view's sky.
     cloud_volume: cloud_volume::CloudVolume,
     /// The car's sun and contact shadows ([`SHADOW_SIZE`](shadows::SHADOW_SIZE), [`GROUND_REACH`](shadows::GROUND_REACH)): the map's two
-    /// layers, the pipelines that draw into them, and the frame binding those read (the world-anchored frame's buffer
+    /// layers, the pipelines that draw into them, and the frame binding those read (the frame's buffer
     /// without the map).
     shadow_layers: [wgpu::TextureView; 2],
     shadow_pipelines: [wgpu::RenderPipeline; 2],

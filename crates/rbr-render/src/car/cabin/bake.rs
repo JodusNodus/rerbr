@@ -471,7 +471,7 @@ pub(crate) fn rgba_at_most(image: &Image, largest: u32) -> Option<(usize, usize,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Address, Anchor, DrawState, Layer, Lod};
+    use crate::stage::{Address, DrawState, Layer, Lod};
     use bytemuck::Zeroable;
 
     /// One opaque draw of `triangles`, each vertex with `normal`.
@@ -483,7 +483,6 @@ mod tests {
             .collect();
         Mesh {
             layer: Layer::Solid,
-            anchor: Anchor::World,
             bounds: None,
             cell: None,
             indices: (0..vertices.len() as u32).collect(),

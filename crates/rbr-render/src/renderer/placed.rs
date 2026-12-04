@@ -16,7 +16,7 @@ use crate::foliage;
 use crate::parallel::in_parallel;
 use crate::relight::Ground;
 use crate::stage::placed::{Group, Instance, Placed};
-use crate::stage::{Anchor, Draw, Lod, Mesh, Vertex};
+use crate::stage::{Draw, Lod, Mesh, Vertex};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec2, Vec3};
 use std::collections::HashMap;
@@ -40,7 +40,6 @@ fn model_meshes(placed: &Placed) -> Vec<Mesh> {
             }
             Mesh {
                 layer: crate::stage::Layer::Solid,
-                anchor: Anchor::World,
                 bounds: None,
                 cell: None,
                 vertices: m.vertices.clone(),

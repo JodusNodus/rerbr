@@ -881,7 +881,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     if (layers_draw()) {
         surface = layered(v);
     }
-    // The backdrop (the world-anchored sky faces' frame) gets detail its stretched texture lacks.
+    // The backdrop (the sky faces' frame) gets detail its stretched texture lacks.
     if (!stage_frame()) {
         surface = surface * backdrop_detail(v.world);
     }

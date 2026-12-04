@@ -1,7 +1,7 @@
 //! The stage's draw data (meshes, vertices, draws and their render state) and how [`super::load`] builds it from the
 //! `.lbs` geometry blocks, object items, interactive objects, sky faces and water.
 
-use super::{Anchor, LoadReport, Pose, TextureRef, OBJECT_ALPHA_REF};
+use super::{LoadReport, Pose, TextureRef, OBJECT_ALPHA_REF};
 use crate::coords::rgba_from_d3dcolor;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -20,7 +20,6 @@ pub enum Layer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
     pub layer: Layer,
-    pub anchor: Anchor,
     /// Bounds for culling. `None` for the sky, which is always drawn.
     pub bounds: Option<Bounds>,
     /// The `.lbs` visibility cell of a geometry block or object item (`crate::visibility`): drawn only while the
@@ -632,7 +631,6 @@ pub(super) fn block_mesh(block: &lbs::GeometryBlock, report: &mut LoadReport) ->
 
     Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: Some(Bounds {
             center: Vec3::from(block.bounds.center),
             half_extent: Vec3::from(block.bounds.half_extent),
@@ -662,7 +660,6 @@ pub(super) fn object_mesh(item: &lbs::ObjectItem, report: &mut LoadReport) -> Me
             report.skipped_draws += 1;
             return Mesh {
                 layer: Layer::Solid,
-                anchor: Anchor::World,
                 bounds: Some(bounds_of(item.bounds)),
                 cell: None,
                 vertices: Vec::new(),
@@ -698,7 +695,6 @@ pub(super) fn object_mesh(item: &lbs::ObjectItem, report: &mut LoadReport) -> Me
 pub(super) fn interactive_mesh(object: &lbs::InteractiveObject<'_>, report: &mut LoadReport) -> Mesh {
     let mut mesh = Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: None,
         cell: None,
         vertices: Vec::new(),
@@ -854,16 +850,7 @@ pub(super) fn water_mesh(item: &lbs::SurfaceItem<'_>, report: &mut LoadReport) -
             lod: Lod::Always,
         }]
     };
-    Mesh {
-        layer: Layer::Blended,
-        anchor: Anchor::World,
-        bounds: None,
-        cell: None,
-        vertices,
-        indices,
-        draws,
-        sun_cascades: true,
-    }
+    Mesh { layer: Layer::Blended, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
 }
 
 /// Vertex fields of a sky item: 24-byte vertices (flags 0x15) have texcoord0 at 16; 32-byte vertices
@@ -900,7 +887,7 @@ fn buffer_mesh(
     }
     let draws =
         if indices.is_empty() { Vec::new() } else { vec![Draw { indices: 0..indices.len(), state, lod: Lod::Always }] };
-    Mesh { layer, anchor: Anchor::World, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
+    Mesh { layer, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
 }
 
 /// A `(2,10)` visibility cell's box: its first vector is the centre, its second the half extent (the game's tests,

@@ -12,8 +12,8 @@
 use super::mesh::{Draw, DrawState, Highlight, Layer, Layers, Light, Lod, Mesh, NormalMap, Sheen, Surface, Vertex};
 use super::placed::{self, bounds_and_cell, Instance, AMBIENT};
 use super::{
-    Address, Anchor, Cover, Error, GrassFx, GrassOccluder, LoadReport, Pose, Selection, Sky, Stage, StageTexture,
-    TextureName, TextureRef, TextureSet, Tint,
+    Address, Cover, Error, GrassFx, GrassOccluder, LoadReport, Pose, Selection, Sky, Stage, StageTexture, TextureName,
+    TextureRef, TextureSet, Tint,
 };
 use crate::atmosphere::Atmosphere;
 use glam::{Vec3, Vec3Swizzles};
@@ -685,7 +685,6 @@ impl Groups {
                 };
                 Mesh {
                     layer: group.layer,
-                    anchor: Anchor::World,
                     bounds,
                     cell,
                     vertices: group.vertices,

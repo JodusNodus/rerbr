@@ -13,7 +13,7 @@
 
 use super::anim::{Clip, Skeleton, Skin, Track};
 use super::load::{Assets, Model, ModelMesh};
-use crate::stage::{Address, Anchor, Bounds, Draw, DrawState, Layer, Lod, Mesh, Vertex};
+use crate::stage::{Address, Bounds, Draw, DrawState, Layer, Lod, Mesh, Vertex};
 use glam::{Mat4, Quat, Vec3};
 use rbr_formats::sgs;
 use std::collections::HashMap;
@@ -413,7 +413,6 @@ pub(super) fn read(
                 .collect();
             let template = Mesh {
                 layer: Layer::Solid,
-                anchor: Anchor::World,
                 bounds: Some(Bounds { center: Vec3::ZERO, half_extent: Vec3::ONE }),
                 cell: None,
                 vertices,

@@ -763,11 +763,10 @@ mod tests {
 
     /// A two-triangle mesh through four corners.
     fn quad(corners: [Vec3; 4]) -> Mesh {
-        use crate::stage::{Address, Anchor, Draw, DrawState, Layer, Lod, Vertex};
+        use crate::stage::{Address, Draw, DrawState, Layer, Lod, Vertex};
         use bytemuck::Zeroable;
         Mesh {
             layer: Layer::Solid,
-            anchor: Anchor::World,
             bounds: None,
             cell: None,
             vertices: corners.map(|p| Vertex { position: p.into(), ..Vertex::zeroed() }).to_vec(),

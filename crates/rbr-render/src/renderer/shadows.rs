@@ -142,7 +142,7 @@ pub(super) struct Layers {
 }
 
 impl Casting<'_> {
-    /// Draws `layers`: into the sun's cascades and far and world layers, the world-anchored stage draws that write
+    /// Draws `layers`: into the sun's cascades and far and world layers, the stage draws that write
     /// depth and do not blend, at the level of detail the view from the eye shows, the characters among them, and not
     /// the car (its own shadow covers it); the same into the headlights' map. Calls `around` with the encoder and each
     /// layer's label before (`true`) and after (`false`) it (`--profile` times them).
@@ -171,7 +171,7 @@ impl Casting<'_> {
         }
     }
 
-    /// Clears layer `index` of the sun's map and draws into it, through `matrix`, the world-anchored stage draws that
+    /// Clears layer `index` of the sun's map and draws into it, through `matrix`, the stage draws that
     /// write depth (or, the backdrop's, are opaque) and do not blend, at the level of detail seen from `eye` (the
     /// nearest without one), the characters' among them, and not the car's; the backdrop's moved by `drop`.
     pub(super) fn draw_layer(

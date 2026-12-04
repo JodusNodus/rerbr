@@ -904,7 +904,7 @@ fn pieces<'a>(
 #[cfg(test)]
 mod tests {
     use super::{green, pieces, read_marks, structure, write_marks, Cut, Marks, DRAWN, GREEN};
-    use crate::stage::{Address, Anchor, Draw, DrawState, Layer, Lod, Mesh, Vertex};
+    use crate::stage::{Address, Draw, DrawState, Layer, Lod, Mesh, Vertex};
     use bytemuck::Zeroable;
     use glam::Vec3;
 
@@ -941,7 +941,6 @@ mod tests {
         };
         let mesh = Mesh {
             layer: Layer::Solid,
-            anchor: Anchor::World,
             bounds: None,
             cell: None,
             indices: vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],

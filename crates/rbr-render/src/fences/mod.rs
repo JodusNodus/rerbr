@@ -35,7 +35,7 @@ use crate::particles::weather::{TrackWeather, Wind};
 use crate::playback::{Playback, Sample};
 use crate::renderer::{mesh_bounds, Renderer};
 use crate::stage::{
-    Address, Anchor, Draw, DrawState, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureRef, TextureSet, Vertex,
+    Address, Draw, DrawState, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureRef, TextureSet, Vertex,
     OBJECT_ALPHA_REF,
 };
 use cloth::{CarShape, Fences, Line, TYPES};
@@ -545,7 +545,6 @@ fn mesh(line: &Line) -> Mesh {
         .collect();
     Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: mesh_bounds(&vertices),
         cell: None,
         vertices,

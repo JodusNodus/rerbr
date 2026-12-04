@@ -158,7 +158,7 @@ impl SunMask {
     }
 
     /// Works the mask and the occlusion out from the depth and normals the main view's prepass stored, with the
-    /// world-anchored `frame`.
+    /// `frame`.
     pub(super) fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,
