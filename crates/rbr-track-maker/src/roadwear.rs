@@ -55,11 +55,14 @@ pub fn variant_at(from: f64) -> usize {
 }
 
 fn profile(variant: usize) -> Profile {
+    // The road look's conditions name these (fresh, worn, patched, rough): each has to read as itself from the driver's
+    // seat. Sound asphalt with a few hairline cracks; an old road crazed and sealed along its wheel tracks; dark new
+    // fills and a cut across; trenches, repairs and cracks all over.
     match variant {
-        0 => Profile { trenches: 0, squares: 2, utility: false, cracks: 14, sealed: 2, faded: true },
-        1 => Profile { trenches: 0, squares: 2, utility: false, cracks: 14, sealed: 2, faded: true },
-        2 => Profile { trenches: 0, squares: 3, utility: true, cracks: 30, sealed: 2, faded: false },
-        3 => Profile { trenches: 1, squares: 2, utility: true, cracks: 26, sealed: 2, faded: false },
+        0 => Profile { trenches: 0, squares: 1, utility: false, cracks: 6, sealed: 0, faded: true },
+        1 => Profile { trenches: 0, squares: 3, utility: false, cracks: 30, sealed: 5, faded: true },
+        2 => Profile { trenches: 0, squares: 5, utility: true, cracks: 30, sealed: 3, faded: false },
+        3 => Profile { trenches: 2, squares: 4, utility: true, cracks: 44, sealed: 5, faded: false },
         _ => Profile { trenches: 0, squares: 0, utility: false, cracks: 0, sealed: 0, faded: true },
     }
 }
@@ -83,7 +86,7 @@ struct Patch {
 }
 
 /// Fresh asphalt fills among the repairs, and the clear space (in road widths) a lane repair keeps from the centre line.
-const FRESH_SHARE: f64 = 0.4;
+const FRESH_SHARE: f64 = 0.5;
 const CENTRE_CLEAR: f64 = 0.05;
 
 fn patches(variant: usize) -> Vec<Patch> {
@@ -111,11 +114,13 @@ fn patches(variant: usize) -> Vec<Patch> {
             hu,
             hv,
             angle,
-            shade: if fresh { 0.9 + 0.04 * r(6) } else if pr.faded {
+            // New asphalt is clearly darker than the road it mends (Street View, Chevron s 1050 and 1300: dark sealed
+            // patches and repair strips on pale old asphalt); at 0.9-0.99 no repair read from the driver's seat.
+            shade: if fresh { 0.74 + 0.08 * r(6) } else if pr.faded {
                 // Old repairs: a shade off the road either way.
-                if r(7) < 0.5 { 0.94 + 0.03 * r(6) } else { 1.03 + 0.03 * r(6) }
+                if r(7) < 0.5 { 0.9 + 0.04 * r(6) } else { 1.05 + 0.05 * r(6) }
             } else {
-                0.96 + 0.03 * r(6)
+                0.86 + 0.06 * r(6)
             },
             smooth: if fresh { 0.85 } else { 0.5 },
             seed: 100 + base + i as u64,
