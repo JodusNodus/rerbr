@@ -37,7 +37,7 @@ pub(super) struct GpuMesh {
     pub(super) car: bool,
     /// A sky dome over the stage ([`crate::sky_dome`]): drawn, but no caster (and left out under `Enhance::sky`).
     pub(super) sky_dome: bool,
-    /// For the backdrop's meshes (world-anchored sky faces, which have no `bounds`: the views draw them at the far
+    /// For the backdrop's meshes (sky faces, which have no `bounds`: the views draw them at the far
     /// plane), the centre and half extents of their vertices, by which the views and the sun's maps cull them.
     pub(super) backdrop_bounds: Option<(Vec3, Vec3)>,
     /// Casts into the sun's near cascades ([`Mesh::sun_cascades`]); the far layer, the lamps' and the bakes take it
@@ -105,7 +105,7 @@ pub(super) struct MeshBuffers {
     pub(super) indices: wgpu::Buffer,
     /// How many vertices `vertices` holds.
     pub(super) vertex_count: u32,
-    /// The vertex ranges of the backdrop's meshes (world-anchored sky faces), which the sky's occlusion weighs against
+    /// The vertex ranges of the backdrop's meshes (sky faces), which the sky's occlusion weighs against
     /// the backdrop alone.
     pub(super) backdrop: Vec<Range<u32>>,
     /// Vertices in world space, which the bakes of the sky's occlusion and the bounce write into: false for the packs of

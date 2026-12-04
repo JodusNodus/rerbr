@@ -1,4 +1,4 @@
-//! Sky domes among the backdrop's meshes (ours): some RSF stages draw their sky as a world-anchored sphere or box
+//! Sky domes among the backdrop's meshes (ours): some RSF stages draw their sky as a sphere or box
 //! kilometres across, a sky face like the backdrop's terrain (519 Bois de Bie, 580 and 592 Helette, 602 and 603,
 //! 450 Gabiria and its versions, 126, 312, 332, 470, 482, 484, 489, 517, 558, 570, 631, 641; 469 and 473, the Longyou
 //! stages 574 to 577: 39 of the 659 readable variants). As a caster it roofs the whole stage: the sky's occlusion found
@@ -25,7 +25,7 @@ pub(crate) struct Over {
 }
 
 impl Over {
-    /// Over the world-anchored meshes with bounds (the stage, not its sky) and the `driveline`; `None` without any.
+    /// Over the meshes with bounds (the stage, not its sky) and the `driveline`; `None` without any.
     pub(crate) fn of(meshes: &[Mesh], driveline: &[Vec3]) -> Option<Over> {
         let (low, high) = meshes
             .iter()
@@ -43,7 +43,7 @@ impl Over {
         })
     }
 
-    /// Whether `mesh` is a world-anchored sky face with a triangle over each point, higher than the stage.
+    /// Whether `mesh` is a sky face with a triangle over each point, higher than the stage.
     pub(crate) fn roofed_by(&self, mesh: &Mesh) -> bool {
         if mesh.layer != Layer::Sky {
             return false;
@@ -80,16 +80,7 @@ mod tests {
         let vertices = positions.iter().map(|&position| Vertex { position, ..Vertex::zeroed() }).collect();
         let bounds =
             (layer != Layer::Sky).then_some(Bounds { center: Vec3::ZERO, half_extent: Vec3::new(500.0, 20.0, 500.0) });
-        Mesh {
-            layer,
-            anchor: crate::stage::Anchor::World,
-            bounds,
-            cell: None,
-            vertices,
-            indices,
-            draws: Vec::new(),
-            sun_cascades: true,
-        }
+        Mesh { layer, bounds, cell: None, vertices, indices, draws: Vec::new(), sun_cascades: true }
     }
 
     #[test]

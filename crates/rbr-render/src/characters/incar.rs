@@ -609,7 +609,6 @@ impl Crew {
                 let t = &model.meshes[part.mesh].template;
                 Mesh {
                     layer: t.layer,
-                    anchor: t.anchor,
                     bounds: part.bounds,
                     cell: t.cell,
                     indices: part.indices.clone(),

@@ -3,7 +3,7 @@
 //! and along the road's lower edges. The game's own puddle quads (`.col` list A) are not used: only 10 of the 43
 //! retail maps have them (gravel stages, none on tarmac).
 //!
-//! The road is every world-anchored, opaque, unlit near ground draw (`DrawState::ground`) with a specular map, over all
+//! The road is every opaque, unlit near ground draw (`DrawState::ground`) with a specular map, over all
 //! meshes, since the stage splits it into chunks; measured against the road only (with the terrain about it, the
 //! whole road lay below its banks). Each vertex is compared with the mean height of the
 //! ground vertices in the 3 x 3 cells about it at two scales ([`CELLS`]), measured from the vertex's tangent plane
@@ -630,7 +630,6 @@ mod tests {
         };
         Mesh {
             layer: Layer::Solid,
-            anchor: crate::stage::Anchor::World,
             bounds: None,
             cell: None,
             vertices: vec![

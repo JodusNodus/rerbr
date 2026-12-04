@@ -565,7 +565,7 @@ impl Renderer {
         // The sky lies behind everything, so it is drawn after the opaque meshes, where they left the clear depth (its
         // pipelines' `Equal` test at the viewport's depth 0): the frame is the same as with the sky first, but the
         // pixels they cover are not shaded. It goes in before the first mesh it could show through, one that blends or
-        // writes no depth. The backdrop (the world-anchored sky faces but a sky dome) goes in last, at its own depth
+        // writes no depth. The backdrop (the sky faces but a sky dome) goes in last, at its own depth
         // (`uniforms::BACKDROP_NEAR` at the least), over the sky and what lies farther: its faces hide each other by their
         // depth, not by their order (560 Nechanice's far tree-line strip painted over its near one), and the stage
         // within the game's reach is never covered.

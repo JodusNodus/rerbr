@@ -8,7 +8,7 @@
 //! material's base colour (JPEG) is block-compressed at load.
 
 use crate::stage::{Address, Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, StageTexture};
-use crate::stage::{Anchor, TextureRef, TextureSet, Vertex};
+use crate::stage::{TextureRef, TextureSet, Vertex};
 use glam::Mat4;
 use std::collections::{BTreeMap, HashMap};
 
@@ -129,7 +129,6 @@ pub fn load(first_texture: u32) -> Result<Model, String> {
             }
             let mesh = Mesh {
                 layer: if k == 1 { Layer::Blended } else { Layer::Solid },
-                anchor: Anchor::World,
                 bounds: crate::renderer::mesh_bounds(&vertices),
                 cell: None,
                 vertices,

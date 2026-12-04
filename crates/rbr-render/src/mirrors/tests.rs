@@ -1,6 +1,6 @@
 use super::*;
 use crate::camera::FreeFly;
-use crate::stage::{Address, Anchor, DrawState, FaceRole, Layer, Lod, Shade, Vertex};
+use crate::stage::{Address, DrawState, FaceRole, Layer, Lod, Shade, Vertex};
 use bytemuck::Zeroable;
 
 /// The cockpit's eye in the tests' model space (the car looks along `-z`).
@@ -15,7 +15,6 @@ fn mesh(triangles: &[[Vec3; 3]], normal: Vec3, glass: bool) -> Mesh {
         .collect();
     Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: None,
         cell: None,
         indices: (0..vertices.len() as u32).collect(),

@@ -6,8 +6,8 @@ use super::figures::Kind;
 use super::random;
 use super::script::{Host, Lua, Value};
 use crate::stage::{
-    Address, Anchor, Bounds, Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, Stage, StageTexture,
-    TextureRef, TextureSet, Vertex,
+    Address, Bounds, Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, Stage, StageTexture, TextureRef,
+    TextureSet, Vertex,
 };
 use glam::Vec3;
 use rbr_formats::data::Data;
@@ -706,7 +706,6 @@ impl<'a> Assets<'a> {
             .collect();
         Mesh {
             layer: Layer::Solid,
-            anchor: Anchor::World,
             bounds: Some(Bounds { center: Vec3::ZERO, half_extent: Vec3::ONE }),
             cell: None,
             vertices,

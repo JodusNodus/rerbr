@@ -60,7 +60,7 @@ pub(super) struct PipelineKey {
     /// stage's, the clouds' or the sky faces'. `None` (the prepass) decides at run time.
     frame: Option<usize>,
     /// A sky draw, drawn behind the rest at depth 0 where the depth is still the clear one (`Renderer::draw_scene`); the
-    /// backdrop's (the world-anchored sky faces') at their own depth.
+    /// backdrop's (the sky faces') at their own depth.
     sky: bool,
     pass: DrawPass,
     /// The car's lamps light the stage's draws (`LAMPS` in `shader.wgsl`): only the frames where they are lit take the
