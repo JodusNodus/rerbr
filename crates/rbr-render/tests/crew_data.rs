@@ -43,8 +43,19 @@ fn the_crew_sits_in_every_retail_car_and_its_wheel_is_found() {
         // Every 1.02 car is left-hand drive: the right hand changes gear.
         assert_eq!(crew.stick_hand(), 1, "{name}");
         reaches(name, &crew);
+        clears(name, crew);
         assert!(wheels.iter().any(|(half, _)| (half.x - 0.18).abs() < 0.01), "{name}: no rim at the wheel");
     }
+}
+
+/// The driver's arms keep clear of the rim (6 cm between the centre lines: the tube and the sleeve) at every turn
+/// of a 540-degree wheel, the hands carried round to 50 degrees and the rim sliding under them past it.
+fn clears(name: &str, mut crew: Crew) {
+    crew.set_wheel_lock(540);
+    let turns = [-1.0, -0.4, -0.185, -0.11, 0.0, 0.11, 0.185, 0.4, 1.0];
+    let least = turns.map(|steer| crew.rim_clearance(steer, 0.06));
+    eprintln!("{name}: arms from the rim at {turns:?} of 270 degrees: {least:.3?} m");
+    assert!(least.iter().all(|&d| d > 0.06), "{name}: an arm meets the rim: {least:?}");
 }
 
 /// The driver's hands reach the car's wheel (within 2 cm of his arm's length); reported either way.

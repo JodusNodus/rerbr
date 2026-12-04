@@ -6,15 +6,17 @@
 //!   (the 1.02 crew's seats), in the car model's axes. The driver slides (up to [`SLIDE`]) towards where the car's
 //!   wheel puts his hands, as the 1.02 driver was moved onto the wheel.
 //! - **Steering.** The car's `i_steeringwheel` turns by the steering times the lock ([`Crew::wheel_turn`]); the
-//!   driver's hands hold the rim where the figure was posed on a nominal wheel ([`WHEEL_CENTRE`]), carried round with
-//!   the car's wheel up to [`GRIP_LIMIT`] (past it the rim slides under them), the arms by two-bone IK
-//!   ([`crew::solve`]) with the elbows bending as at rest.
+//!   driver's hands hold the car's rim (its plane and radius measured from the wheel mesh, [`Rim`]) as the figure was
+//!   posed on a nominal wheel ([`WHEEL_CENTRE`]), a little higher ([`GRIP_RAISE`]), carried round with the car's
+//!   wheel up to [`GRIP_LIMIT`] (past it the rim slides under them), the arms by two-bone IK ([`crew::solve`]) with
+//!   the elbows bending as at rest.
 //! - **Moves.** Gear changes and the handbrake from the frames' control words through the 1.02 move ring
 //!   ([`crew::Ring`]): the hand on the stick's side leaves the wheel along a Hermite curve to the car's `D_hand R_gear`,
 //!   `_gear p`, `_handbrake`, `_handbrake p` nodes and back, turning palm down; cars without the nodes change gear at
 //!   the wheel.
 //! - **Shake.** The frame's `CSigIncarShake` vectors (`Sample::shake`) lean the spine, the head and the upper arms as
 //!   the 1.02 driver's ([`lean`]); ours: the co-driver leans with them too.
+//! - **Colours.** Ours: the suits and helmets in the car's team colours, one of [`LIVERIES`] by its name ([`paint`]).
 //! - **Head.** Ours: the driver looks a little into the turn; the co-driver reads his book and looks up at the road
 //!   now and then ([`glance`]).
 //!
@@ -33,7 +35,7 @@ use crate::car::cabin;
 use crate::coords::affine;
 use crate::playback::Sample;
 use crate::renderer::Renderer;
-use crate::stage::{Draw, Lod, Mesh, Stage};
+use crate::stage::{Bounds, Draw, Lod, Mesh, Stage, Vertex};
 use glam::{Mat4, Quat, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::sgc;
@@ -48,11 +50,19 @@ static FIGURES: [(&str, &[u8]); 2] = [
 /// its plane leant back from upright by this, top away from him (the 1.02 cars' are 10 to 25 degrees).
 pub const WHEEL_CENTRE: Vec3 = Vec3::new(0.0, 0.70, -0.40);
 const WHEEL_LEAN_DEGREES: f32 = 20.0;
+/// The nominal wheel's rim radius and the hands' grip above the horizontal (`crew.py` `RIM`, `GRIP`).
+const RIM: f32 = 0.18;
+const GRIP_DEGREES: f32 = 15.0;
+/// How far up the rim from the pose's grip the hands hold every car's wheel, radians (ours: at the pose's grip the
+/// cockpit eye saw the hands at the bottom of the view, below the dials).
+const GRIP_RAISE: f32 = 0.14;
 /// How far round the hands go with the wheel each way, radians (50 degrees); past it the rim slides under them. At
 /// 100 the top arm crossed the wheel's face and hid the dials from the cockpit eye.
 pub const GRIP_LIMIT: f32 = 0.87;
 /// How far the driver slides from his seat node towards the car's wheel at most, m.
 pub const SLIDE: f32 = 0.12;
+/// Vertices skinned per parallel task.
+const CHUNK: usize = 512;
 /// Seconds per recorded substep.
 const SUBSTEP: f32 = rbr_recording::STEP_SECONDS;
 /// The crew in the cabin's light (`cabin.wgsl`): the share of the sky their faces see and where, in the car's model
@@ -61,6 +71,9 @@ const CABIN_SKY: f32 = 0.12;
 const CABIN_SEEN: Vec3 = Vec3::new(0.0, 0.5, -0.86);
 /// The driver's look into the turn at full lock, radians (ours).
 const LOOK: f32 = 0.22;
+
+/// A skin's bone matrices and the placement of its unskinned vertices ([`super::anim::skin_vertex`]).
+type Palette = (Vec<Mat4>, Mat4);
 
 /// How much of a crew member is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -141,6 +154,8 @@ struct Person {
     rest: Vec<Mat4>,
     /// What is drawn of each model mesh: the arms and the rest.
     parts: Vec<Part>,
+    /// Per model mesh, the first model mesh with the same skin (whose palette it shares).
+    skin_of: Vec<usize>,
 }
 
 /// Some of a model mesh's faces, a stage mesh of their own with only the vertices they use.
@@ -152,6 +167,9 @@ struct Part {
     /// Triangle list indices into `vertices`.
     indices: Vec<u32>,
     draws: Vec<Draw>,
+    /// Its vertices as last posed ([`Crew::skin`]; what does not move is kept from the model's) and their box.
+    posed: Vec<Vertex>,
+    bounds: Option<Bounds>,
     /// The stage mesh ([`Crew::locate`]).
     slot: Option<usize>,
 }
@@ -213,9 +231,10 @@ struct Spots {
 /// The driver's rig: the wheel, the move spots and the hand that makes them.
 struct Rig {
     settings: Settings,
-    /// The nominal wheel's frame to the car's (figure space): a rest hand on the nominal wheel times this is on the
-    /// car's.
-    to_wheel: Mat4,
+    /// The hands on the car's rim at rest (left, right), figure space.
+    grips: [Mat4; 2],
+    /// The rim's circle, figure space: its centre, axis and radius.
+    rim: (Vec3, Vec3, f32),
     /// The car's `i_steeringwheel` node in figure space: the wheel turns by `wheel_axis * rotation_z(a) *
     /// wheel_axis⁻¹`, as its meshes do ([`Crew::wheel_turn`]).
     wheel_axis: Mat4,
@@ -239,6 +258,8 @@ pub struct Crew {
     shake: [Vec3; 5],
     /// What is drawn of the driver and of the co-driver; `None` before the first [`Crew::apply`].
     shown: [Option<Drawn>; 2],
+    /// What the last [`Crew::apply`] drew: the car's placement, the steering, the time and what was shown.
+    applied: Option<(Mat4, f32, f64, [Drawn; 2])>,
     time: f64,
     frames: usize,
 }
@@ -265,15 +286,23 @@ impl Crew {
     /// Loads the crew of car `car` and adds their meshes and textures to `stage` (before the playback looks up its
     /// meshes: adding sorts the stage). Call [`Crew::locate`] once every mesh is in.
     pub fn load(data: &Data, car: &str, stage: &mut Stage) -> Result<Crew, String> {
-        let nodes = car_nodes(data, car)?;
+        let (nodes, rim) = car_nodes(data, car)?;
         let seat = |name: &str| nodes.get(name).map(|m| m.w_axis.truncate()).ok_or_else(|| format!("{car}: no {name}"));
         let seats = [seat("D_driver_use")?, seat("D_codriver_use")?];
         let wheel = nodes.get("i_steeringwheel").copied();
         let mut assets = Assets::new(data, stage);
         let mut models = Vec::new();
         let mut people = Vec::new();
+        let colours = livery(car);
+        let k = LIVERIES.iter().position(|&l| l == colours).unwrap_or(0);
         for (&(label, bytes), seat) in FIGURES.iter().zip(seats) {
-            let glb = figures::read(label, bytes, &mut models, &mut assets, |_| Some(Lod::Always))?;
+            let paint = |material: &str, rgba: &mut [u8]| {
+                if material.ends_with("_suit") || material.ends_with("_helmet") {
+                    paint(colours, rgba);
+                }
+            };
+            let named = format!("{label} (livery {k})");
+            let glb = figures::read(&named, bytes, &mut models, &mut assets, |_| Some(Lod::Always), &paint)?;
             for vertex in models[glb.model].meshes.iter_mut().flat_map(|mesh| &mut mesh.template.vertices) {
                 vertex.specular = [0.0, cabin::INTERIOR, 1.0 - CABIN_SKY];
             }
@@ -289,11 +318,24 @@ impl Crew {
             for (k, mesh) in models[glb.model].meshes.iter().enumerate() {
                 for kept in [false, true] {
                     if let Some((vertices, indices, draws)) = faces(mesh, &arms, kept) {
-                        parts.push(Part { mesh: k, arms: kept, vertices, indices, draws, slot: None });
+                        let posed = vertices.iter().map(|&v| mesh.template.vertices[v as usize]).collect();
+                        parts.push(Part {
+                            mesh: k,
+                            arms: kept,
+                            vertices,
+                            indices,
+                            draws,
+                            posed,
+                            bounds: None,
+                            slot: None,
+                        });
                     }
                 }
             }
+            let meshes = &models[glb.model].meshes;
+            let skin_of = meshes.iter().map(|m| meshes.iter().position(|o| o.skin == m.skin).unwrap_or(0)).collect();
             people.push(Person {
+                skin_of,
                 model: glb.model,
                 placement: Mat4::from_translation(seat),
                 bones,
@@ -302,8 +344,8 @@ impl Crew {
                 parts,
             });
         }
-        let rig = rig(&mut people[0], &nodes, wheel);
-        let crew = Crew {
+        let rig = rig(&mut people[0], &nodes, wheel, rim);
+        let mut crew = Crew {
             models,
             people,
             ring: Ring::new(rig.spots.gear.is_some()),
@@ -312,11 +354,11 @@ impl Crew {
             steer: 0.0,
             shake: [Vec3::ZERO; 5],
             shown: [None; 2],
+            applied: None,
             time: 0.0,
             frames: 0,
         };
-        let meshes: Vec<Mesh> =
-            (0..crew.people.len()).flat_map(|i| crew.meshes(i, Mat4::IDENTITY, |_| true)).flatten().collect();
+        let meshes: Vec<Mesh> = (0..crew.people.len()).flat_map(|i| crew.meshes(i, Mat4::IDENTITY)).collect();
         stage.meshes.extend(meshes);
         stage.meshes.sort_by_key(|mesh| mesh.layer);
         stage.textures.extend(std::mem::take(&mut assets.textures));
@@ -327,9 +369,9 @@ impl Crew {
     pub fn locate(&mut self, stage: &Stage) {
         let mut taken = vec![false; stage.meshes.len()];
         for i in 0..self.people.len() {
-            let meshes = self.meshes(i, Mat4::IDENTITY, |_| true);
+            let meshes = self.meshes(i, Mat4::IDENTITY);
             for (part, mesh) in self.people[i].parts.iter_mut().zip(meshes) {
-                part.slot = stage.meshes.iter().enumerate().position(|(k, m)| !taken[k] && Some(m) == mesh.as_ref());
+                part.slot = stage.meshes.iter().enumerate().position(|(k, m)| !taken[k] && *m == mesh);
                 if let Some(k) = part.slot {
                     taken[k] = true;
                 }
@@ -390,6 +432,34 @@ impl Crew {
         (r, arm.upper_length + arm.lower_length)
     }
 
+    /// How near the driver's arms come to the rim's circle with the wheel turned by `steer` (-1 to 1), m: the least
+    /// distance of a point on either arm, shoulder to wrist, short of the last `grip` m before the wrist (the forearm's
+    /// end, round the rim). For tests.
+    pub fn rim_clearance(&mut self, steer: f32, grip: f32) -> f32 {
+        let saved = self.steer;
+        self.steer = steer;
+        let world = self.pose(0);
+        self.steer = saved;
+        let (centre, axis, radius) = self.rig.rim;
+        let to_circle = |p: Vec3| {
+            let d = p - centre;
+            let h = d.dot(axis);
+            ((d - axis * h).length() - radius).hypot(h)
+        };
+        let at = |i: usize| world[i].w_axis.truncate();
+        let arms = self.people[0].bones.arms;
+        let mut least = f32::MAX;
+        for arm in arms {
+            let (s, e, w) = (at(arm.upper), at(arm.lower), at(arm.hand));
+            let end = 1.0 - grip / arm.lower_length;
+            for k in 0..=40 {
+                let t = k as f32 / 40.0;
+                least = least.min(to_circle(s.lerp(e, t))).min(to_circle(e.lerp(w, t * end)));
+            }
+        }
+        least
+    }
+
     /// Steps through the playback frames up to the one showing. A drive shown from an earlier frame starts over.
     pub fn follow<'a>(&mut self, frames: impl Iterator<Item = (f64, &'a Sample)>, shown: usize) {
         if shown + 1 < self.frames {
@@ -441,6 +511,11 @@ impl Crew {
     /// Poses and skins what is `shown` of the driver and of the co-driver in the car whose model space goes to stage
     /// space by `body`, and hides the rest.
     pub fn apply(&mut self, renderer: &mut Renderer, body: Mat4, shown: [Drawn; 2]) {
+        // Nothing to do when nothing has moved (a paused or still frame).
+        let now = (body, self.steer, self.time, shown);
+        if self.applied == Some(now) {
+            return;
+        }
         for (i, person) in self.people.iter().enumerate() {
             if Some(shown[i]) != self.shown[i] {
                 for part in &person.parts {
@@ -449,72 +524,109 @@ impl Crew {
                     }
                 }
             }
-            if shown[i] == Drawn::Hidden {
-                continue;
-            }
-            for (mesh, part) in self.meshes(i, body, |part| part.shown(shown[i])).iter().zip(&person.parts) {
-                if let (Some(mesh), Some(slot)) = (mesh, part.slot) {
-                    renderer.set_vertices(slot, &mesh.vertices, mesh.bounds);
+        }
+        self.skin(body, |i, part| part.shown(shown[i]));
+        for (i, person) in self.people.iter().enumerate() {
+            for part in person.parts.iter().filter(|part| part.shown(shown[i])) {
+                if let Some(slot) = part.slot {
+                    renderer.set_vertices(slot, &part.posed, part.bounds);
                 }
             }
         }
         self.shown = shown.map(Some);
+        self.applied = Some(now);
     }
 
-    /// Person `i`'s parts that are `shown`, posed now and placed by `body`; `None` for the others. Only the shown
-    /// parts' vertices are skinned.
-    fn meshes(&self, i: usize, body: Mat4, shown: impl Fn(&Part) -> bool) -> Vec<Option<Mesh>> {
+    /// Poses the parts that are `shown` (by person and part) now, placed by `body`, into their [`Part::posed`]
+    /// vertices, skinned in parallel.
+    fn skin(&mut self, body: Mat4, shown: impl Fn(usize, &Part) -> bool) {
+        use rayon::prelude::*;
+        let seen = body.transform_vector3(CABIN_SEEN).normalize_or_zero() * CABIN_SKY;
+        // Each shown person's palette and rigid placement per skin (the meshes of a figure share theirs).
+        let palettes: Vec<Vec<Option<Palette>>> = (0..self.people.len())
+            .map(|i| {
+                let person = &self.people[i];
+                let meshes = &self.models[person.model].meshes;
+                let mut palettes = vec![None; meshes.len()];
+                if person.parts.iter().any(|part| shown(i, part)) {
+                    let world = self.pose(i);
+                    let placement = body * person.placement;
+                    for part in person.parts.iter().filter(|part| shown(i, part)) {
+                        let mesh = &meshes[person.skin_of[part.mesh]];
+                        palettes[person.skin_of[part.mesh]].get_or_insert_with(|| {
+                            (mesh.skin.palette(&world, placement), super::anim::rigid(mesh.node, &world, placement))
+                        });
+                    }
+                }
+                palettes
+            })
+            .collect();
+        let models = &self.models;
+        let mut work = Vec::new();
+        for (i, person) in self.people.iter_mut().enumerate() {
+            let meshes = &models[person.model].meshes;
+            for part in person.parts.iter_mut().filter(|part| shown(i, part)) {
+                if let Some(skin) = &palettes[i][person.skin_of[part.mesh]] {
+                    work.push((&meshes[part.mesh], skin, part));
+                }
+            }
+        }
+        work.into_par_iter().for_each(|(mesh, (palette, rigid), part)| {
+            // Skinned a chunk at a time, each chunk's box with it.
+            let chunks = part.posed.par_chunks_mut(CHUNK).zip(part.vertices.par_chunks(CHUNK));
+            let boxes = chunks.map(|(posed, vertices)| {
+                let mut bounds = (Vec3::MAX, Vec3::MIN);
+                for (vertex, &v) in posed.iter_mut().zip(vertices) {
+                    let v = v as usize;
+                    if let (Some(&p), Some(&n), Some(w)) =
+                        (mesh.positions.get(v), mesh.normals.get(v), mesh.weights.get(v))
+                    {
+                        let (p, n) = super::anim::skin_vertex(palette, *rigid, w, p, n);
+                        vertex.position = p.to_array();
+                        vertex.normal = n.to_array();
+                    }
+                    *vertex = cabin::with_seen(*vertex, seen);
+                    let p = Vec3::from(vertex.position);
+                    bounds = (bounds.0.min(p), bounds.1.max(p));
+                }
+                bounds
+            });
+            let (low, high) = boxes.reduce(|| (Vec3::MAX, Vec3::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+            part.bounds = (!part.posed.is_empty())
+                .then(|| Bounds { center: (low + high) * 0.5, half_extent: (high - low) * 0.5 });
+        });
+    }
+
+    /// Person `i`'s parts posed now and placed by `body`, as stage meshes.
+    fn meshes(&mut self, i: usize, body: Mat4) -> Vec<Mesh> {
+        self.skin(body, |j, _| j == i);
         let person = &self.people[i];
         let model = &self.models[person.model];
-        let world = self.pose(i);
-        let placement = body * person.placement;
-        let seen = body.transform_vector3(CABIN_SEEN).normalize_or_zero() * CABIN_SKY;
-        let mut skins: Vec<Option<(Vec<Mat4>, Mat4)>> = model.meshes.iter().map(|_| None).collect();
-        let parts = person.parts.iter().map(|part| {
-            shown(part).then(|| {
-                let mesh = &model.meshes[part.mesh];
-                let (palette, rigid) = skins[part.mesh].get_or_insert_with(|| {
-                    (mesh.skin.palette(&world, placement), super::anim::rigid(mesh.node, &world, placement))
-                });
-                let vertices: Vec<_> = part
-                    .vertices
-                    .iter()
-                    .map(|&k| {
-                        let k = k as usize;
-                        let mut vertex = mesh.template.vertices[k];
-                        if let (Some(&p), Some(&n), Some(w)) =
-                            (mesh.positions.get(k), mesh.normals.get(k), mesh.weights.get(k))
-                        {
-                            let (p, n) = super::anim::skin_vertex(palette, *rigid, w, p, n);
-                            vertex.position = p.to_array();
-                            vertex.normal = n.to_array();
-                        }
-                        cabin::with_seen(vertex, seen)
-                    })
-                    .collect();
-                let t = &mesh.template;
+        person
+            .parts
+            .iter()
+            .map(|part| {
+                let t = &model.meshes[part.mesh].template;
                 Mesh {
                     layer: t.layer,
                     anchor: t.anchor,
-                    bounds: crate::renderer::mesh_bounds(&vertices),
+                    bounds: part.bounds,
                     cell: t.cell,
                     indices: part.indices.clone(),
                     draws: part.draws.clone(),
-                    vertices,
+                    vertices: part.posed.clone(),
                     sun_cascades: t.sun_cascades,
                 }
             })
-        });
-        parts.collect()
+            .collect()
     }
 
     /// The driver's hands on the car's wheel turned by `angle` (clamped to [`GRIP_LIMIT`]), figure space.
     fn grips(&self, angle: f32) -> [Mat4; 2] {
-        let person = &self.people[0];
         let turn = self.rig.wheel_axis
             * Mat4::from_rotation_z(angle.clamp(-GRIP_LIMIT, GRIP_LIMIT))
             * self.rig.wheel_axis.inverse();
-        person.bones.arms.map(|arm| turn * self.rig.to_wheel * person.rest[arm.hand])
+        self.rig.grips.map(|grip| turn * grip)
     }
 
     /// Person `i`'s node matrices now, figure space: the rest, the shake's lean, the head, the hands and the arm IK.
@@ -589,6 +701,71 @@ impl Crew {
     }
 }
 
+/// The team colours (ours): the suits' and helmets' navy and orange are drawn in one of these pairs, the car's by its
+/// name, so cars differ and a car keeps its crew's; the first is as built.
+const LIVERIES: [([u8; 3], [u8; 3]); 8] = [
+    ([24, 32, 66], [238, 110, 20]),
+    ([150, 16, 22], [246, 200, 20]),
+    ([22, 22, 24], [222, 30, 34]),
+    ([18, 86, 44], [240, 204, 40]),
+    ([226, 226, 230], [24, 84, 200]),
+    ([36, 104, 196], [244, 244, 246]),
+    ([96, 98, 104], [20, 170, 206]),
+    ([84, 24, 108], [236, 236, 238]),
+];
+
+/// The team colours of car `car` ([`LIVERIES`]).
+pub fn livery(car: &str) -> ([u8; 3], [u8; 3]) {
+    let hash =
+        car.to_ascii_lowercase().bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    LIVERIES[hash as usize % LIVERIES.len()]
+}
+
+/// Repaints a suit or helmet texture (RGBA) in `colours`: its navy (blue, saturated) as the first, its orange as the
+/// second, each kept as light or dark as the texel against the colour's own in the built texture (the folds and the
+/// shading stay); white, grey and black stay.
+pub fn paint((main, accent): ([u8; 3], [u8; 3]), rgba: &mut [u8]) {
+    if (main, accent) == LIVERIES[0] {
+        return;
+    }
+    // The built texture's navy and orange, as value (0 to 1).
+    const NAVY: f32 = 0.2;
+    const ORANGE: f32 = 0.95;
+    let smooth = |a: f32, b: f32, x: f32| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    for texel in rgba.chunks_exact_mut(4) {
+        let c = Vec3::new(f32::from(texel[0]), f32::from(texel[1]), f32::from(texel[2])) / 255.0;
+        let (high, low) = (c.max_element(), c.min_element());
+        if high <= 0.0 {
+            continue;
+        }
+        let saturation = (high - low) / high;
+        let hue = if high == low {
+            0.0
+        } else if high == c.x {
+            60.0 * ((c.y - c.z) / (high - low)).rem_euclid(6.0)
+        } else if high == c.y {
+            60.0 * ((c.z - c.x) / (high - low) + 2.0)
+        } else {
+            60.0 * ((c.x - c.y) / (high - low) + 4.0)
+        };
+        let (colour, share, reference) = if (190.0..260.0).contains(&hue) {
+            (main, smooth(0.2, 0.4, saturation), NAVY)
+        } else if (5.0..45.0).contains(&hue) {
+            (accent, smooth(0.45, 0.7, saturation), ORANGE)
+        } else {
+            continue;
+        };
+        let target = Vec3::from(colour.map(f32::from)) / 255.0 * (high / reference);
+        let out = c.lerp(target.min(Vec3::ONE), share);
+        for (k, v) in out.to_array().into_iter().enumerate() {
+            texel[k] = (v * 255.0).round() as u8;
+        }
+    }
+}
+
 /// The co-driver's look up from the book, 0 (reading) to 1 (at the road): up for about 1.3 s in every 5 to 9 s, as a
 /// smooth bump (ours; seeded by nothing, the same every run).
 pub fn glance(time: f64) -> f32 {
@@ -647,18 +824,36 @@ fn reach(parents: &[Option<usize>], world: &mut [Mat4], arm: &Arm, hand: Mat4, p
     crew::edit(parents, world, &[(arm.hand, placed)]);
 }
 
-/// The driver's rig from the car's nodes (`nodes`, model space) and wheel: his slide onto the wheel (which moves his
-/// placement), the move spots, the stick's hand and its knob turn.
-fn rig(driver: &mut Person, nodes: &HashMap<String, Mat4>, wheel: Option<Mat4>) -> Rig {
+/// The driver's rig from the car's nodes (`nodes`, model space), wheel and rim ([`Rim`]): his slide onto the wheel
+/// (which moves his placement), his grips, the move spots, the stick's hand and its knob turn.
+fn rig(driver: &mut Person, nodes: &HashMap<String, Mat4>, wheel: Option<Mat4>, rim: Option<Rim>) -> Rig {
     let seat = driver.placement.w_axis.truncate();
     let nominal = nominal_wheel();
-    // The car's wheel in the driver's frame before he slides; without one, the nominal wheel.
-    let car_wheel = wheel.map_or(nominal, |w| Mat4::from_translation(-seat) * upright(w));
     let at = |m: &Mat4| m.w_axis.truncate();
-    // His hands where the car's wheel puts them, against where they are at rest: he slides part of the way.
-    let to_wheel = car_wheel * nominal.inverse();
-    let gap = driver.bones.arms.iter().map(|arm| at(&(to_wheel * driver.rest[arm.hand])) - at(&driver.rest[arm.hand]));
-    let gap = gap.sum::<Vec3>() / 2.0;
+    // The car's rim in the driver's frame before he slides, its centre on the rim's plane; without a wheel, the
+    // nominal one.
+    let (car_wheel, radius) = match (wheel, rim) {
+        (Some(w), rim) => {
+            let mut frame = Mat4::from_translation(-seat) * upright(w);
+            let rim = rim.unwrap_or(Rim { centre: Vec3::ZERO, radius: RIM });
+            frame.w_axis = (w.transform_point3(rim.centre) - seat).extend(1.0);
+            (frame, rim.radius)
+        }
+        (None, _) => (nominal, RIM),
+    };
+    // Each rest hand in the nominal wheel's frame, turned up the rim by GRIP_RAISE and moved along its radius onto this
+    // rim, then on the car's.
+    let on_car = |k: usize, raise: f32| {
+        let side = if k == 0 { 1.0 } else { -1.0 };
+        let grip = GRIP_DEGREES.to_radians() + raise;
+        let out = Vec3::new(side * grip.cos(), grip.sin(), 0.0) * (radius - RIM);
+        let on_rim = Mat4::from_translation(out) * Mat4::from_rotation_z(side * raise);
+        car_wheel * on_rim * nominal.inverse() * driver.rest[driver.bones.arms[k].hand]
+    };
+    let hands = [0, 1].map(|k| on_car(k, GRIP_RAISE));
+    // His hands where the car's wheel puts them at the pose's grip, against where they are at rest: he slides part of
+    // the way.
+    let gap = (0..2).map(|k| at(&on_car(k, 0.0)) - at(&driver.rest[driver.bones.arms[k].hand])).sum::<Vec3>() / 2.0;
     let slide = (gap * Vec3::new(0.5, 0.8, 0.8)).clamp_length_max(SLIDE);
     driver.placement = Mat4::from_translation(seat + slide);
     let shift = Mat4::from_translation(-slide);
@@ -683,7 +878,8 @@ fn rig(driver: &mut Person, nodes: &HashMap<String, Mat4>, wheel: Option<Mat4>) 
     let ahead = Quat::from_rotation_arc(Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::NEG_Z), Vec3::NEG_Z);
     Rig {
         settings: Settings::ours(),
-        to_wheel: shift * to_wheel,
+        grips: hands.map(|hand| shift * hand),
+        rim: (at(&car_wheel) - slide, car_wheel.z_axis.truncate(), radius),
         wheel_axis: Mat4::from_translation(-seat - slide) * wheel.unwrap_or(Mat4::from_translation(seat) * nominal),
         spots,
         stick_arm,
@@ -712,21 +908,56 @@ fn palm_of(person: &Person, hand: usize) -> Option<Vec3> {
     (across - along * across.dot(along)).try_normalize()
 }
 
-/// The car `.sgc`'s nodes and meshes by name, as model-space matrices (`sgc::chained_worlds`).
-fn car_nodes(data: &Data, car: &str) -> Result<HashMap<String, Mat4>, String> {
+/// The steering wheel's rim in its `i_steeringwheel` node's frame: the ring's centre (on its plane) and radius.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Rim {
+    centre: Vec3,
+    radius: f32,
+}
+
+/// The rim of a wheel mesh whose vertices are `points` in its node's frame (turning about `z`): the vertices beyond
+/// 80 % of the farthest from the axis: their mean distance from the axis (the tube's middle) and their mean height
+/// along it, the centre on the axis (the wheel turns about it).
+fn rim(points: impl Iterator<Item = Vec3>) -> Option<Rim> {
+    let points: Vec<Vec3> = points.collect();
+    let far = points.iter().map(|p| p.truncate().length()).fold(0.0, f32::max);
+    let ring: Vec<Vec3> = points.into_iter().filter(|p| p.truncate().length() > far * 0.8).collect();
+    if far < 0.05 || ring.len() < 8 {
+        return None;
+    }
+    let n = ring.len() as f32;
+    let centre = Vec3::Z * ring.iter().map(|p| p.z).sum::<f32>() / n;
+    let radius = ring.iter().map(|p| p.truncate().length()).sum::<f32>() / n;
+    Some(Rim { centre, radius })
+}
+
+/// The car `.sgc`'s nodes and meshes by name, as model-space matrices (`sgc::chained_worlds`), and the rim of its
+/// `i_steeringwheel` mesh.
+fn car_nodes(data: &Data, car: &str) -> Result<(HashMap<String, Mat4>, Option<Rim>), String> {
     let path = crate::playback::model_path(data, car)?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let model = sgc::parse(&bytes).map_err(|e| format!("{}: {e:?}", path.display()))?;
     let chained = sgc::chained_worlds(&model);
-    Ok(model
+    let world = |n: &sgc::Node| chained.get(&n.id).copied().unwrap_or(n.world);
+    let rim = model.iter().find_map(|e| match e {
+        sgc::Element::Mesh(m) if m.node.name.eq_ignore_ascii_case("i_steeringwheel") => {
+            // The vertices as drawn (`car::load`), in the node's frame.
+            let to_node =
+                affine(world(&m.node)).inverse() * crate::coords::part_to_car(world(&m.node), m.node.transform.words());
+            rim(m.vertices.iter().map(|v| to_node.transform_point3(Vec3::from(v.position))))
+        }
+        _ => None,
+    });
+    let nodes = model
         .iter()
         .filter_map(|e| match e {
             sgc::Element::Mesh(m) => Some(&m.node),
             sgc::Element::Node(n) => Some(n),
             _ => None,
         })
-        .map(|n| (n.name.clone(), affine(chained.get(&n.id).copied().unwrap_or(n.world))))
-        .collect())
+        .map(|n| (n.name.clone(), affine(world(n))))
+        .collect();
+    Ok((nodes, rim))
 }
 
 #[cfg(test)]
@@ -760,6 +991,26 @@ mod tests {
         let up = samples.iter().filter(|&&s| s > 0.5).count() as f32 / samples.len() as f32;
         assert!((0.12..0.35).contains(&up), "{up}");
         assert!(samples.windows(2).all(|w| (w[0] - w[1]).abs() < 0.1), "smooth");
+    }
+
+    #[test]
+    fn a_livery_repaints_the_navy_and_the_orange_and_keeps_the_white() {
+        let built = [20u8, 27, 51, 255, 242, 112, 20, 255, 235, 235, 235, 255, 10, 10, 10, 255];
+        let mut texels = built;
+        paint(LIVERIES[0], &mut texels);
+        assert_eq!(texels, built, "the first livery is the texture as built");
+        paint(LIVERIES[1], &mut texels);
+        let near = |a: &[u8], b: [u8; 3]| a.iter().zip(b).all(|(&x, y)| x.abs_diff(y) < 40);
+        assert!(near(&texels[0..3], LIVERIES[1].0), "{texels:?}");
+        assert!(near(&texels[4..7], LIVERIES[1].1), "{texels:?}");
+        assert_eq!(texels[8..16], built[8..16]);
+        // Each car keeps its colours, and the retail cars do not all share one.
+        assert_eq!(livery("COROLLA"), livery("corolla"));
+        let cars = ["ACCENT", "COROLLA", "IMPREZA00", "IMPREZA03", "LANCER_EVO_VII", "PEUGEOT_206", "XSARA", "ZR"];
+        let mut seen: Vec<_> = cars.iter().map(|car| livery(car)).collect();
+        seen.sort();
+        seen.dedup();
+        assert!(seen.len() >= 6, "{seen:?}");
     }
 
     #[test]
