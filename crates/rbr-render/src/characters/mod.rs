@@ -217,32 +217,19 @@ impl Characters {
             })
             .unwrap_or_default();
         let values: Vec<f32> = driveline.iter().map(|r| r.value).collect();
-        // Ours: the people are our crowd's on every stage (the retail scripts load the rest: animals, props, set
-        // pieces), and without the scripts (no install, a converted stage) the crowd alone.
+        // Ours: the hand-placed people are our figures ([`crowd`]); the retail scripts load the rest (animals, props,
+        // set pieces). Without the scripts (no install) nothing but the flip helpers.
         let mut loaded = retail.unwrap_or_else(|e| {
-            eprintln!("characters: no retail items ({e}), our crowd only");
+            eprintln!("characters: no retail items ({e})");
             Loaded::empty()
-        });
-        let markers = rbr_formats::markers::from_dls(&dls).ok();
-        let crests: Vec<f32> =
-            markers.iter().flat_map(|m| m.pace_notes()).filter(|k| crowd::crest(k.tag)).map(|k| k.distance).collect();
-        let points: Vec<Vec3> =
-            driveline.iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].y, r.vectors[0].z)).collect();
-        let cover = crowd::Cover::of(&stage.meshes);
-        let ground = probe.as_deref().map(|probe| crowd::Ground {
-            points: &points,
-            distances: &values,
-            probe,
-            posts: &posts,
-            start: markers.as_ref().and_then(|m| m.start()),
-            finish: markers.as_ref().and_then(|m| m.finish()),
-            crests: &crests,
-            cover: &cover,
         });
         // `E03CarFlipInit`: the flip helpers unless the map is in the exe's list.
         let flip = !load::no_flip_map(crate::stage::sky_map(name).unwrap_or(0));
-        let mut minds = crowd::spawn(&mut loaded, data, stage, ground.as_ref(), options_seed, (options.winter, flip));
-        let Loaded { models, clips, spawns, runs, report, cells } = loaded;
+        let road: Vec<Vec3> =
+            driveline.iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].z, r.vectors[0].y)).collect();
+        let mut minds =
+            crowd::spawn(&mut loaded, data, stage, (probe.as_deref(), &posts, &road), (options.winter, flip));
+        let Loaded { models, clips, spawns, runs, report, cells, .. } = loaded;
         let mut lua_runs = HashMap::new();
         for (path, chunk) in &runs {
             let mut lua = Lua::new();

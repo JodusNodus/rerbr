@@ -1539,11 +1539,22 @@ every 5 to 9 s (`glance`), his book below the cockpit eye's view. Hips 18.5 cm a
 ds3_WRC, reach 0.557 m). Cost (Corolla, release): 0.19 ms CPU per cockpit frame (8k vertices skinned), 0.31 ms
 outside (13k); 1.02's crew 0.04 ms. Evidence: `/tmp/night/crew/README.md` (not kept). 1.02's crew (its
 `.sgc`/`.sga` figures, `LM_Driver.ini`, the stage characters' crew textures) is no longer read.
-Our crowd (ours, 2026-12-03; replaces the retail people, no retail branch): every stage, with or without an install,
-retail, RSF, BTB, AC and DR alike, gets our spectators, marshals and photographers and the car-flip helpers. The retail
-`.lbs` items whose model is a person (`spectator`, `media`, `marshal` in the file name, or `male*`: the countdown
-marshal, the finish walkers, the time card writer) are not placed (`Report::people`); the animals, birds and props stay
-retail; the people modelled in a stage's own meshes stay. The 1.02 flip scripts (`load_car_flip1..5`) are not run in
+Our crowd (ours, 2026-12-03; by hand since 2026-12-04, user decision; replaces the retail people, no retail branch):
+our figures stand where the stage's author put people, the `.lbs` `(2,14)` items whose model is a person
+(`load::person`: `spectator`, `media`, `marshal` in the file name, or `male*`: the countdown marshal, the finish
+walkers, the time card writer), after their `(2,15)` group and load script pick them as the game does
+(`Report::people`): `marshal`/`male*` a marshal, `media` a photographer, `spectator` a spectator. No retail person
+model, clip or texture is read and their run and trigger scripts do not run. Each stands at its item's point snapped
+to the collision ground within 1.5 m (1.02 items off by up to 0.46 m), turned as the item about y; the `*_flip.sgs`
+models face the other way (within 12 m of the driveline 241 of 242 face away at the item's turn, 1254 of 1279 others
+toward it), so they get 180 degrees. Two items on one point (the finish walkers) stand 0.8 m apart. The figure and
+its clip phase are drawn from the item's id. An item whose load script is missing but whose script name is a person's
+(125-Sardian's `MAPS/GENERIC OBJECTS/SCRIPTS/load_spectator_standard_NN.lua`, not installed here; its items stand
+unturned) is a figure too, facing the nearest driveline point. A stage with no hand-placed people (BTB, AC, DR, the
+rally school, 1.02's track-4 and 68-89) has no crowd. The 1.02 stages place only marshals and photographers (seed 0:
+0-49 a stage; no spectator item is picked). Counts, before (automatic) and after: track-54_E 9 and 14, track-55_O 31
+and 49, track-34_E 22 and 39, 109-Sipirkakim II 66 and 36, 125-Sardian 108 and 99, Akina 80 and 0, Bareyo 142 and 0.
+The animals, birds and props stay retail; the people modelled in a stage's own meshes stay. The 1.02 flip scripts (`load_car_flip1..5`) are not run in
 the viewer: the flip signal (`FlipTimer`, the gameplay assist's start at 1.0 s and end at 4.5 s) shows three of our
 five helpers (`flip_group`, `Role::Flip`) beside the car on the road's side (`crowd::flip_spot`: 1.6 m from the car's
 centre, 0.85 m apart, on the stage's ground) playing our push, and hides them at the end; `rbr-standalone`'s flip
@@ -1564,11 +1575,12 @@ The construction workers' helmets are removed (marshals). An open cardigan under
 the photographer woman is Female_Adult_08 (a tee).
 Cost (`RERBR_CROWD_DUMP=1` prints `apply` split into choose, pose, skin, upload; 1920x1080, ultra): near figures
 (< `LOD_NEAR` 30 m) draw their full meshes and re-skin every frame, the far ones their LOD, re-skinned one frame in
-`FAR_EVERY` 4 past `NEAR_SKIN` 50 m, none past 250 m; skinning runs on rayon. Akina's hairpin, 20 figures in view
+`FAR_EVERY` 4 past `NEAR_SKIN` 50 m, none past 250 m; skinning runs on rayon. Akina's hairpin under the automatic placement, 20 figures in view
 (55k vertices): pose 0.1-0.2 ms, skin 0.6-0.8 ms, upload 0.1-2.4 ms (the staging belt's first touch of a chunk);
 GPU against main (no crowd there) at the same view: scene pass 2.19 vs 1.98 ms, sun cascades 1.61 vs 1.38 ms, the
 frame within its noise; Bareyo's start (3 near): apply 0.5 ms. Not GPU-skinned: the motion pass takes the CPU
-vertices (`motion::given`). Captures: `/tmp/night/crowd-final/README.md` (not kept).
+vertices (`motion::given`). Captures: `/tmp/night/crowd-final/README.md`; by hand, before | after:
+`/tmp/crowd-hand/pair-*.jpg` (not kept).
 
 ## Rescue helicopter (ours, 2026-12-03)
 

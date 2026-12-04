@@ -1,5 +1,5 @@
 //! `RBR_DATA` and `RBR_RECORDINGS`: the stage characters of track-54_E load and react to the tanner drive the way the
-//! original's run scripts and Driveline triggers make them; their people are left to our crowd.
+//! original's run scripts and Driveline triggers make them; their people are our figures, where the items stand.
 
 use rbr_formats::data::Data;
 use rbr_render::characters::{load::Options, Characters};
@@ -45,10 +45,10 @@ fn tanner_drive_triggers_the_deer() {
     assert!((2000..2766).contains(&t), "deer trigger at {t}");
 }
 
-/// The retail people of track-54_E (spectators, media, the countdown marshal `load_start_race01c`, the finish
-/// walkers `load_end_race01a/b`, the time card writer) are left to our crowd: none placed, ours instead.
+/// The retail people of track-54_E (media, the countdown marshal `load_start_race01c`, the finish walkers
+/// `load_end_race01a/b`, the time card writer) are our figures, one per item, where the items stand.
 #[test]
-fn track_54_leaves_its_people_to_our_crowd() {
+fn track_54_people_are_our_figures() {
     let Some(data) = Data::from_env() else { return };
     let name = "track-54_E";
     let mut stage = stage::load(&data.install().join("Maps"), name, Selection::default()).expect("stage");
@@ -63,11 +63,12 @@ fn track_54_leaves_its_people_to_our_crowd() {
         "{:?}",
         people.iter().map(|s| &s.load).collect::<Vec<_>>()
     );
-    assert!(states.iter().any(|s| s.load.starts_with("ours:crowd")), "our crowd placed");
+    let ours = states.iter().filter(|s| s.load.starts_with("ours:crowd")).count();
+    assert_eq!(ours, characters.report.people, "one figure per hand-placed person");
 }
 
 /// The RSF sample stages that name `start_animation2` (101, 138, 140): their retail countdown marshal
-/// (`load_start_race01c`) is left to our crowd, which stands there instead.
+/// (`load_start_race01c`) is our figure, standing there instead.
 #[test]
 fn rsf_stages_have_our_crowd() {
     let (Some(data), Some(root)) = (Data::from_env(), std::env::var_os("RBR_RSF")) else { return };
