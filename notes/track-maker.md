@@ -868,6 +868,10 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (wood_post_wire, concrete_post_wire, mesh, picket), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`.
   Order: additions, entries' removals, overrides, then discs over all of it. Viewer tools exist for fences, walls, covers,
   patches.
+- Lawn and pasture `patches` with the land-class photos (`--ground-class`): the ground's own class, not a cover. The patch sets the class
+  (`Map::zones`), its corners take no litter, woods' grass or verge look (`build::write` `hand_grass`), and its sward grows under the crowns
+  too. Before, a flat-coloured cover of 0.5 m cells lay 3 cm over the ground: staircase edges, the ground poking through, no tufts
+  (Chevron s 14368-14420). Gravel and dirt patches stay covers on their class's photo.
 - Chevron's local files: `bake/edits/` (`hedges.json` trims, `cover.json`, `props-models.json` empty), `bake/props-full.json`,
   `bake/guardrails-chevron.json`, `bake/fences-chevron.json`, `bake/gutters-chevron.json`, `bake/road-look.json`.
 - Editor map: `--objects FILE` dumps every placed object after all filters (13-18 MB/km); `viewer STAGE/track-1_M --edit FILE`, M

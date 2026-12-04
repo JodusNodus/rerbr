@@ -2378,6 +2378,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let litter_reach = if input.ground_material.is_some() { WOODS_REACH } else { bank::GROW };
     // (only the field the shares need: `Input` as a whole is not `Sync`)
     let in_rock = input.rock;
+    // A hand lawn or pasture patch names its ground: the land class it set (`Map::zones` below) shows as it is, without
+    // the woods' litter and grass or the verge's look over it. With their bounds: every near triangle asks.
+    let hand_grass: Vec<([f64; 4], &rbr_stage_edits::Patch)> = input.edits.map_or_else(Vec::new, |a| {
+        let grass = a.edits.patches.iter().filter(|p| p.polygon.len() >= 3 && !p.ground.loose());
+        grass.map(|p| (crate::trees::bounds(&p.polygon), p)).collect()
+    });
+    let on_hand_grass = |p: [f64; 3]| {
+        hand_grass
+            .iter()
+            .any(|(b, q)| p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && q.contains(p[0], p[1]))
+    };
     let class_corners = |t: &Triangle, map: &landclass::Map| {
         let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
         let rock = in_rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
@@ -2426,6 +2437,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patches(77, p), 0.2, 0.55)
         });
         let bank = detail.as_ref().is_some_and(|d| d.has_bank());
+        let hand = t.pos.map(on_hand_grass);
+        let off = |v: [f64; 3]| std::array::from_fn(|k| if hand[k] { 0. } else { v[k] });
+        let (litter, wood_grass, verge_band) = (off(litter), off(wood_grass), off(verge_band));
         detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, verge_band, bank, Some(&along))
     };
     if let (Some(strip), Some((image, _))) = (&class_strip, input.ground_image) {
@@ -2954,6 +2968,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                         .collect::<Vec<_>>()
                 });
                 let wood = verge_wood.as_deref().or(wood);
+                // A hand lawn or pasture patch grows its grass under the crowns too.
+                let hand_wood = wood.filter(|_| !hand_grass.is_empty()).map(|wood| {
+                    let per_pixel = side / f64::from(w);
+                    let top = corner[1] + side;
+                    let at = |i: usize| {
+                        [corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel, top - ((i / w as usize) as f64 + 0.5) * per_pixel, 0.]
+                    };
+                    wood.iter().enumerate().map(|(i, &v)| if v > 0. && on_hand_grass(at(i)) { 0. } else { v }).collect::<Vec<_>>()
+                });
+                let wood = hand_wood.as_deref().or(wood);
                 counted = cover.map(|cover| {
                     cover.count(
                         &rgba,
@@ -3555,16 +3579,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("hlawn", crate::edits::patch_colour(rbr_stage_edits::Ground::Lawn), &lawn[..], 0),
             ("hpasture", crate::edits::patch_colour(rbr_stage_edits::Ground::Pasture), &pasture_cover[..], 0),
         ];
-        // With the land-class photos the loose and grass patches take their class's photo (and, grass ones, GPU grass).
-        let class_patches: [ClassPatch; 4] = [
+        // With the land-class photos the loose patches take their class's photo; the grass ones are the ground itself
+        // (its class, set by the patch: blended edges, the ground's own colour and sward), not a cover over it.
+        let class_patches: [ClassPatch; 2] = [
             ("hgravel", [0.14, 0.13, 0.115, 1.], &gravel[..], 4, false),
             ("hdirt", [0.075, 0.055, 0.04, 1.], &dirt[..], 2, false),
-            ("hlawn", [0.062, 0.082, 0.036, 1.], &lawn[..], 3, true),
-            ("hpasture", [0.07, 0.088, 0.038, 1.], &pasture_cover[..], 0, true),
         ];
         let pieces: Vec<_> = pieces
             .into_iter()
-            .filter(|p| pool.is_none() || !class_patches.iter().any(|c| p.0 == c.0))
+            .filter(|p| pool.is_none() || !matches!(p.0, "hgravel" | "hdirt" | "hlawn" | "hpasture"))
             .collect();
         let mut n = write_flat(
             &pieces,
