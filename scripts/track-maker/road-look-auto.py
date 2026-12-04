@@ -12,8 +12,8 @@ detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). 
 --osm DIR (the stage cache's osm folder, there after a first build) paints the main roads: edge lines and a dashed centre
 line where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
 It also makes the unpaved stretches: 100 m or more on a way whose `surface` is loose (compacted, gravel, ground, dirt...) or
-a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a dark brown tint and
-the rough condition (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
+a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a brown tint and
+the rough condition; and the main roads' sections: `condition` new, few leaves, a darker tint, no damp patches (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
 HAND has markings of its own, not under every hand section (a section sets the asphalt, not the lines).
@@ -26,11 +26,15 @@ import sys
 from pathlib import Path
 
 GAINS = [0.13, 0.16, 0.20, 0.25, 0.31, 0.38, 0.45]
-LOOK = {  # Chevron 2024's settings (damp November asphalt); `albedo` fixes the colour the gains are measured against
-    "tint": [1, 1, 1], "albedo": [0.72, 0.655, 0.59], "mouths": 0.8,
-    "surface": {"tracks": 0.9, "leaves": 0.35, "grain": 0.5, "contrast": 0.3, "wear": 1.0},
-    "finish": {"normal": 1.0, "paint": 0.3},
+LOOK = {  # damp November asphalt; `albedo` fixes the colour the gains are measured against. Tint and contrast are from the
+    # Spa 2026 onboards (road crops against shots, 29 spots on Chevron): untinted the road rendered pale and mottled (luma
+    # 113-178 whatever the gain) where the real lanes are an even mid grey, a touch cool; mouths 0.8 browned whole junctions.
+    "tint": [0.66, 0.68, 0.72], "albedo": [0.72, 0.655, 0.59], "mouths": 0.3,
+    "surface": {"tracks": 0.9, "leaves": 0.35, "grain": 0.5, "contrast": 0.15, "wear": 1.0},
+    "finish": {"normal": 1.0, "paint": 0.7, "paint_fresh": 1.0},
 }
+# A painted main road is a resurfaced one: dark, even, no repairs or cracks, swept clean by traffic, whole white lines.
+MAIN = {"condition": "new", "litter": 0.1, "tint": [0.82, 0.82, 0.84]}
 
 
 def stations(route):
@@ -77,7 +81,7 @@ def sections(points, counts, length, step):
 
 GRAVEL = {"compacted", "gravel", "fine_gravel", "pebblestone", "unpaved"}
 DIRT = {"ground", "dirt", "earth", "mud", "grass", "sand", "woodchips"}
-UNPAVED = {"tint": [0.62, 0.52, 0.42], "condition": "rough"}  # no mud coat: it is a pale dry film on tarmac, and drew a sand road
+UNPAVED = {"tint": [0.85, 0.72, 0.56], "condition": "rough"}  # no mud coat: it is a pale dry film on tarmac, and drew a sand road
 
 
 def main_road(tags):
@@ -136,14 +140,14 @@ def on_ways(points, osm, pick):
     return [[round(a), round(b), values] for a, b, values in runs if b - a >= 100]
 
 
-def unpaved(fill, runs):
-    """The generated sections cut at the loose runs' ends, the parts inside a run with its commonest grip and the unpaved look."""
+def dressed(fill, runs, look):
+    """The generated sections cut at the runs' ends, the parts inside a run with `look(values along the run)` over them."""
     out = []
     for s in fill:
         cuts = sorted({s["from"], s["to"], *(x for a, b, _ in runs for x in (a, b) if s["from"] < x < s["to"])})
         for lo, hi in zip(cuts, cuts[1:]):
-            grip = next((max(set(v), key=v.count) for a, b, v in runs if a <= lo and hi <= b), None)
-            out.append(dict(s, **{"from": lo, "to": hi}, **(dict(UNPAVED, grip=grip, _osm="unpaved") if grip else {})))
+            run = next((v for a, b, v in runs if a <= lo and hi <= b), None)
+            out.append(dict(s, **{"from": lo, "to": hi}, **(look(run) if run else {})))
     return out
 
 
@@ -186,14 +190,16 @@ def main(argv):
             if lo >= s["to"]:
                 break
     tracks = on_ways(points, osm, loose) if osm else []
-    fill = unpaved(fill, tracks)
+    fill = dressed(fill, tracks, lambda v: dict(UNPAVED, grip=max(set(v), key=v.count), _osm="unpaved"))
+    mains = on_ways(points, osm, main_road) if osm else []
+    marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))  # a hand-marked stretch is a main road too
+    fill = dressed(fill, mains + [[a, b, [True]] for a, b in marked], lambda _: dict(MAIN, _osm="main"))
     look["sections"] = sorted((keep or {}).get("sections", []) + fill, key=lambda s: s["from"])
-    damp = merged([s["from"], s["to"]] for s in fill if s["_trees"] >= 7)
+    damp = merged([s["from"], s["to"]] for s in fill if s["_trees"] >= 7 and s.get("_osm") != "main")
     look["damp"] = sorted((keep or {}).get("damp", []) + [{"from": a, "to": b, "strength": 0.28, "_trees": True} for a, b in damp if b - a >= 200],
                           key=lambda d: d["from"])
     paint = []
-    marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))
-    for a, b, _ in on_ways(points, osm, main_road) if osm else []:  # only where no hand marking lies: a marked stretch has its own paint
+    for a, b, _ in mains:  # only where no hand marking lies: a marked stretch has its own paint
         for h0, h1 in marked + [[math.inf, math.inf]]:
             if min(h0, b) - a >= 100:
                 paint.append((a, min(h0, b)))

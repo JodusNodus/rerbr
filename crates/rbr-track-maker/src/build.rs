@@ -2600,7 +2600,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         control.say("textures: shoulder strips done");
         if !marks.is_empty() {
-            let texture = bank.put(road::paint(), "dds")?;
+            let texture = bank.put(road::paint(l.finish.paint_fresh), "dds")?;
             let light = materials::Extras { light: l.finish.paint.map(|g| [g as f32; 2]), ..Default::default() };
             materials::section_with(&mut sections, "tm\\paint", &texture, true, &light);
             names.push("tm\\paint".to_owned());

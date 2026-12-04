@@ -686,8 +686,8 @@ fn normal_texture_made(strength: f64, wear: f64, variant: usize) -> Vec<u8> {
 }
 
 /// The paint's texture, for road markings: a 64 x 512 strip, the line across, 4 m along it, worn and speckled to bare
-/// tarmac, soft at its sides; tiles along. A DXT5 `.dds`.
-pub fn paint() -> Vec<u8> {
+/// tarmac, less so by `fresh` (0: old lines; 1: new, whole and whiter), soft at its sides; tiles along. A DXT5 `.dds`.
+pub fn paint(fresh: f64) -> Vec<u8> {
     const W: u32 = 64;
     const H: u32 = 512;
     let mut rgba = vec![0u8; (W * H * 4) as usize];
@@ -697,8 +697,9 @@ pub fn paint() -> Vec<u8> {
             let across = smooth(0., 0.14, u.min(1. - u));
             let blot = noise(21, u * 3., v * 10., 3, 10) * 0.6 + noise(22, u * 12., v * 40., 12, 40) * 0.4;
             let speck = noise(23, u * 24., v * 128., 24, 128);
-            let alpha = across * smooth(0.22, 0.45, blot) * (1. - 0.5 * smooth(0.65, 0.85, speck)) * 0.9;
-            let tone = 0.62 + 0.14 * noise(24, u * 6., v * 20., 6, 20);
+            let worn = smooth(0.22, 0.45, blot) * (1. - 0.5 * smooth(0.65, 0.85, speck)) * 0.9;
+            let alpha = across * (worn + (0.97 - worn) * fresh);
+            let tone = (0.62 + 0.14 * noise(24, u * 6., v * 20., 6, 20)) * (1. - fresh) + 0.86 * fresh;
             let o = ((y * W + x) * 4) as usize;
             rgba[o..o + 3].copy_from_slice(&[(tone * 255.) as u8, (tone * 252.) as u8, (tone * 238.) as u8]);
             rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round() as u8;

@@ -12,8 +12,9 @@
 //! ```
 //! A section may also be set by hand (all optional; absent: the build is unchanged, byte for byte):
 //! `tint` [r, g, b] multiplies the road's colour there (half of it over the first and last metres of the section: [`RAMP`]);
-//! `condition` is `fresh`, `worn`, `patched` or `rough` (the wear variants 0 to 3 of [`crate::roadwear`]: plain with
-//! old fills and few cracks, plain with other cracks, new patches and a cut across, a trench and more cracks);
+//! `condition` is `fresh`, `worn`, `patched`, `rough` or `new` (the wear variants 0 to 4 of [`crate::roadwear`]: plain with
+//! old fills and few cracks, plain with other cracks, new patches and a cut across, a trench and more cracks, a
+//! resurfaced road without any);
 //! `dirt` {`kind` mud, gravel or leaves, `amount` 0..1, `side` left, right, both or centre} draws a cover along the
 //! section from its aprons' textures (drawn only, no surface ids); `grip` (`clean`, `edge`, `damp` or `dirty`) sets the
 //! collision's surface id on the section's paved strip (the road's own, 45, 53 or 85), thinning out over [`RAMP`] at its ends.
@@ -28,7 +29,7 @@
 //! - `damp` darkens damp patches (under trees, in hollows) and the wheel tracks there, as translucent overlays
 //!   over the ribbon (drawn only, under the paint);
 //! - `surface` tunes the asphalt itself: `tracks` scales the wheel tracks' darkness (1: as before), `leaves`
-//!   scales the leaves on it, `wear` (0: none) adds repaired patches, cracks, damp blotches and a worn gravel edge, `grain` (0: none) adds fine short-wave grain to the diffuse, `contrast` (0..1, default 1) keeps that share of the photo's own stones; `finish.paint` is the markings' light gain;
+//!   scales the leaves on it, `wear` (0: none) adds repaired patches, cracks, damp blotches and a worn gravel edge, `grain` (0: none) adds fine short-wave grain to the diffuse, `contrast` (0..1, default 1) keeps that share of the photo's own stones; `finish.paint` is the markings' light gain, `finish.paint_fresh` (0..1, default 0) how new the paint is (0: worn to bare tarmac in places, 1: whole lines);
 //! - `finish` adds a normal map (`normal` 0: none) and the dry road sheen (`sheen`: roughness, absent: none) to the
 //!   road's materials. The sheen only shows on opaque draws (the ribbon's alpha edge keeps it translucent), so damp
 //!   roads are darkened in the diffuse; a per-pixel wetness needs renderer work.
@@ -163,6 +164,8 @@ pub struct Finish {
     pub sheen: Option<f64>,
     /// The paint's light gain (`None`: unlit by the road's gains, full white).
     pub paint: Option<f64>,
+    /// How fresh the paint is (0, the default: worn, speckled to bare tarmac; 1: new, whole lines).
+    pub paint_fresh: f64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -233,7 +236,8 @@ impl Look {
                         Some("worn") => Some(1),
                         Some("patched") => Some(2),
                         Some("rough") => Some(3),
-                        other => return Err(format!("condition fresh, worn, patched or rough, not {other:?}")),
+                        Some("new") => Some(crate::roadwear::NEW),
+                        other => return Err(format!("condition fresh, worn, patched, rough or new, not {other:?}")),
                     }),
                 tint: match v.get("tint").and_then(Value::as_array) {
                     None => None,
@@ -341,6 +345,7 @@ impl Look {
                 normal: f.get("normal").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
                 sheen: f.get("sheen").and_then(Value::as_f64).map(|s| s.clamp(0.05, 1.)),
                 paint: f.get("paint").and_then(Value::as_f64).map(|s| s.clamp(0.02, 1.)),
+                paint_fresh: f.get("paint_fresh").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
             };
         }
         Ok(look)
@@ -682,7 +687,7 @@ mod tests {
         assert_eq!((detail.mouths, detail.damp.len()), (0.8, 1));
         assert_eq!(detail.damp[0], Damp { from: 0., to: 10., strength: 0.7 });
         assert_eq!(detail.surface, Surface { tracks: 0.5, leaves: 0.5, grain: 0.6, contrast: 1., wear: 0. });
-        assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5), paint: None });
+        assert_eq!(detail.finish, Finish { normal: 1., sheen: Some(0.5), paint: None, paint_fresh: 0. });
         assert!(Look::parse(r#"{"damp":[{"from":5,"to":1}]}"#).is_err());
         let fixed =
             Look::parse(r#"{"albedo":[0.5,0.55,0.6],"surface":{"contrast":0.5},"finish":{"paint":0.3}}"#).unwrap();

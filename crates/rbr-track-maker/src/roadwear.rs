@@ -33,11 +33,13 @@ struct Profile {
 }
 
 /// The number of wear variants ([`Wear::generate`] takes 0..VARIANTS).
-pub const VARIANTS: usize = 4;
+pub const VARIANTS: usize = 5;
+/// The new road's variant: no repairs, no cracks.
+pub const NEW: usize = 4;
 
 /// Shares of the road (in 1/20) that take each variant when a stretch does not name one: plain A, plain B, patched,
-/// trench.
-const SHARES: [usize; VARIANTS] = [7, 6, 4, 3];
+/// trench; the new road (no repairs, no cracks: a resurfaced main road) only where a stretch names it.
+const SHARES: [usize; VARIANTS] = [7, 6, 4, 3, 0];
 
 /// The variant for the stretch starting at route metre `from`: a fixed draw, so a rebuilt piece keeps its roads.
 pub fn variant_at(from: f64) -> usize {
@@ -57,7 +59,8 @@ fn profile(variant: usize) -> Profile {
         0 => Profile { trenches: 0, squares: 2, utility: false, cracks: 14, sealed: 2, faded: true },
         1 => Profile { trenches: 0, squares: 2, utility: false, cracks: 14, sealed: 2, faded: true },
         2 => Profile { trenches: 0, squares: 3, utility: true, cracks: 30, sealed: 2, faded: false },
-        _ => Profile { trenches: 1, squares: 2, utility: true, cracks: 26, sealed: 2, faded: false },
+        3 => Profile { trenches: 1, squares: 2, utility: true, cracks: 26, sealed: 2, faded: false },
+        _ => Profile { trenches: 0, squares: 0, utility: false, cracks: 0, sealed: 0, faded: true },
     }
 }
 
@@ -285,7 +288,7 @@ mod tests {
 
     #[test]
     fn the_wear_has_cracks_patches_and_stays_mostly_plain() {
-        for variant in 0..VARIANTS {
+        for variant in 0..NEW {
             let w = Wear::generate(variant);
             let n = w.texels.len() as f64;
             let cracked = w.texels.iter().filter(|t| t.groove > 0.3).count() as f64 / n;
@@ -293,14 +296,19 @@ mod tests {
             assert!((0.002..0.08).contains(&cracked), "cracks {variant} {cracked}");
             assert!((0.003..0.25).contains(&patched), "patches {variant} {patched}");
         }
+        // The new road keeps only the edge's own crack.
+        let w = Wear::generate(NEW);
+        let cracked = w.texels.iter().filter(|t| t.groove > 0.3).count() as f64 / w.texels.len() as f64;
+        assert!(cracked < 0.004 && w.texels.iter().all(|t| t.shade == 1.), "new {cracked}");
     }
 
     #[test]
     fn only_the_trench_variant_has_a_trench_and_all_variants_are_drawn() {
         let draws: Vec<usize> = (0..400).map(|i| variant_at(f64::from(i) * 250.)).collect();
-        for v in 0..VARIANTS {
+        for v in 0..NEW {
             assert!(draws.contains(&v), "variant {v}");
         }
+        assert!(!draws.contains(&NEW));
         assert!(draws.iter().filter(|v| **v == 3).count() < 100);
     }
 
