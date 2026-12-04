@@ -142,6 +142,8 @@ pub struct Pavement {
     drop: [Vec<f64>; 2],
     edge: bool,
     rough: Option<Rough>,
+    /// The roughness' factor at each point (none: 1, the spec's).
+    uneven: Vec<f64>,
     /// Arc length ranges where neither edge nor roughness lies (bridges, side-road mouths).
     quiet: Vec<[f64; 2]>,
     /// Arc length ranges per side (left, right) where the edge is flush (gutters).
@@ -200,9 +202,16 @@ impl Pavement {
             drop,
             edge: spec.edge,
             rough: spec.rough.map(Rough::new),
+            uneven: Vec::new(),
             quiet,
             flush,
         }
+    }
+
+    /// The same asphalt, its roughness times `uneven` at each point of the line (a worn stretch, an unpaved one).
+    pub fn uneven(mut self, uneven: Vec<f64>) -> Self {
+        self.uneven = uneven;
+        self
     }
 
     /// The chamfer's drop and width on a side (0 left, 1 right) at arc length `s`, and how much of the asphalt's top
@@ -276,7 +285,8 @@ impl Layout for Pavement {
         heights: &[Option<f64>; COLUMNS],
     ) -> [f64; COLUMNS] {
         let mut out = [0.; COLUMNS];
-        let quiet = clear(&self.quiet, s);
+        let uneven = if self.uneven.is_empty() { 1. } else { lerp(&self.at, &self.uneven, s) };
+        let quiet = clear(&self.quiet, s) * uneven;
         let rough = |j: usize, fade: f64| self.rough.map_or(0., |r| r.at(plan[j][0], plan[j][1]) * quiet * fade);
         // The lane's sag at the interior columns (and a share at the centre's neighbours is not needed: it is the interior's).
         let sag = |j: usize| {
@@ -358,6 +368,19 @@ mod tests {
         assert!((iri / 3. - 1.).abs() < 0.3, "{iri}");
         let twice = Rough::new(6.);
         assert!((twice.at(77., 88.) / a.at(77., 88.) - 2.).abs() < 0.05);
+    }
+
+    #[test]
+    fn an_uneven_stretch_is_that_much_rougher_and_the_rest_as_it_was() {
+        let (plain, worn) = (straight(false, Some(1.)), straight(false, Some(1.)).uneven(vec![3.; 101]));
+        let o = plain.offsets(100., 7., 7.);
+        let plan = [[1100., 500.]; COLUMNS];
+        let level = [Some(10.); COLUMNS];
+        let (a, b) = (plain.relief(100., &plan, &o, &level), worn.relief(100., &plan, &o, &level));
+        assert!(a[SIDE] != 0. && (b[SIDE] / a[SIDE] - 3.).abs() < 1e-9, "{a:?} {b:?}");
+        assert!((b[SIDE + 1] / a[SIDE + 1] - 3.).abs() < 1e-9, "{a:?} {b:?}");
+        let same = straight(false, Some(1.)).uneven(vec![1.; 101]);
+        assert_eq!(same.relief(100., &plan, &o, &level), a);
     }
 
     #[test]

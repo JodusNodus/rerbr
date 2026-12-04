@@ -1679,6 +1679,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             quiet,
             flush,
         )
+        .uneven(input.road_look.map_or_else(Vec::new, |(l, origin)| {
+            // As uneven as the road look draws the asphalt there, the mean over the look's ramp either way.
+            let raw: Vec<f64> = line.at.iter().map(|arc| l.uneven(arc + origin - input.start + from)).collect();
+            let before = |arc: f64| line.at.partition_point(|&a| a < arc);
+            let mean = |arc: &f64| {
+                let near = &raw[before(arc - look::RAMP)..before(arc + look::RAMP)];
+                near.iter().sum::<f64>() / near.len() as f64
+            };
+            line.at.iter().map(mean).collect()
+        }))
     });
     let margin = pavement.as_ref().map_or(0., |p| p.margin());
     // The road texture's broken edge goes with the raised edge.
@@ -1878,6 +1888,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     .collect();
                 hand.dedup();
                 hand
+            }),
+            worn: look.map_or_else(Vec::new, |(l, _)| {
+                let id = |s: &look::Section| crate::grip::WORN[look::Look::wear_variant(l.variant(s.from))];
+                l.sections.iter().filter_map(|s| Some((to_arc(s.from), to_arc(s.to), id(s)?))).collect()
             }),
         };
         let mut tally = std::collections::BTreeMap::<u32, (usize, f64)>::new();

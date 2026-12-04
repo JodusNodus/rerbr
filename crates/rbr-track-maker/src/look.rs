@@ -373,6 +373,20 @@ impl Look {
         ((gain / GAIN_STEP).round() as i32, level + LITTER_LEVELS.len() * (wear + crate::roadwear::VARIANTS * tint))
     }
 
+    /// How uneven the road is at fitted arc `route`, a factor on the pavement's roughness: its wear variant's
+    /// ([`crate::roadwear::UNEVEN`]), an unpaved stretch at least the roughest's.
+    pub fn uneven(&self, route: f64) -> f64 {
+        let uneven = crate::roadwear::UNEVEN;
+        let loose =
+            |s: &Section| (s.from..s.to).contains(&route) && matches!(s.grip, Some(GripKind::Gravel | GripKind::Dirt));
+        let wear = uneven[Self::wear_variant(self.variant(route))];
+        if self.sections.iter().any(loose) {
+            wear.max(uneven[3])
+        } else {
+            wear
+        }
+    }
+
     /// A key's hand-set tint (1: none).
     pub fn tint_of(&self, key: (i32, usize)) -> [f32; 3] {
         let i = key.1 / (LITTER_LEVELS.len() * crate::roadwear::VARIANTS);

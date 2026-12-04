@@ -41,6 +41,10 @@ pub const NEW: usize = 4;
 /// trench; the new road (no repairs, no cracks: a resurfaced main road) only where a stretch names it.
 const SHARES: [usize; VARIANTS] = [7, 6, 4, 3, 0];
 
+/// How uneven each variant's asphalt is, a factor on the pavement's roughness (`--road-rough`): the road feels as it looks.
+/// Over the terrain's own 3 m/km that is about 3.2 (worn), 3.8 (patched) and 4.9 m/km (rough) with the field at 1.
+pub const UNEVEN: [f64; VARIANTS] = [1., 1.5, 2.5, 4., 0.8];
+
 /// The variant for the stretch starting at route metre `from`: a fixed draw, so a rebuilt piece keeps its roads.
 pub fn variant_at(from: f64) -> usize {
     let mut k = (rnd(90, from.round() as i64, 0) * 20.) as usize;

@@ -310,6 +310,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Roughness: octave value noise (cells 1.6-12.8 m) calibrated by IRI (`iri.rs`: golden car K1 653, K2 63.3, C 6, MU 0.15, 80 km/h,
   250 mm average, RK4; within 4 % of the analytic transfer); `pavement::ROUGH` 1.0 m/km. `pavement::ALONG` 4 m along-column
   smoothing (`Layout::sigma`, other converters 2.0): LiDAR noise was most of the bumps (IRI 5.0 -> 3.0 m/km).
+  With a road look the field and the lane's sag are scaled along the road by the wear variant drawn there
+  (`roadwear::UNEVEN`: fresh 1, worn 1.5, patched 2.5, rough 4, new 0.8; a hand `grip` of gravel or dirt at least rough's;
+  `Look::uneven`, the mean over `look::RAMP` either way, `Pavement::uneven`): the user asked that a bad road "actually feel
+  rougher". Without a road look the relief is as before, byte for byte. The field's shortest cell is 1.6 m: finer
+  chatter is the surface material's (`BumpAmplitude`, `BumpFrequency`, printed by `rbr-tyre-lab`'s `materials`): NGP's
+  tarmac families differ in it (medium 1.6, coarse 2 times fine's amplitude, at a lower frequency) and in friction, so
+  a patched stretch's lane is `Tarmac_Medium_Clean` 65 (-1.9 %) and a rough one's `Tarmac_Coarse_Clean` 69 (-3.8 %),
+  their paved edge the family's sprinkled id (`grip::WORN`).
 - Texture: Poly Haven `clean_asphalt` 2k (user: `asphalt_02` "isn't right"; the video's tarmac is uniform, fine, mid-dark). u once
   over the width, v every median width. Mean colour: the look's `albedo` (else the ortho's grey road pixels, measured per build,
   so pieces differ) x `road::DAMP` x `ROAD_GAIN` 0.97, desaturated by `build::ROAD_KEEP` 0.65. Long texture `road::texture_long`

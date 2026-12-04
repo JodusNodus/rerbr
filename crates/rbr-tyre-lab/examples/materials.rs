@@ -1,8 +1,9 @@
 //! Prints the surface materials NGP's stage init writes (`rbr_physics::ngp::layout::stage::stage_init`, the 778/779
-//! table) for the given material ids: static and kinetic friction, their soil values, soil thickness, water factor
-//! and rolling resistance. `cargo run -p rbr-tyre-lab --example materials -- NGP_DLL [ID...]` (default: the tarmac
-//! and gravel ids), and each one's surface class (`+0x148`, the index of the tyre type's per-class base friction, wet
-//! slope and wear factor). Values stay on stdout: nothing from the DLL is written to the repository.
+//! table) for the given material ids: the ground's bumps (offset, amplitude, frequency), static and kinetic friction,
+//! their soil values, soil thickness, water factor and rolling resistance, and each one's surface class (`+0x148`, the
+//! index of the tyre type's per-class base friction, wet slope and wear factor).
+//! `cargo run -p rbr-tyre-lab --example materials -- NGP_DLL [ID...]` (default: the tarmac and gravel ids). Values
+//! stay on stdout: nothing from the DLL is written to the repository.
 
 use std::collections::BTreeMap;
 
@@ -10,7 +11,10 @@ use std::collections::BTreeMap;
 /// `0x160` apart, each `CReal`'s value 0xc past its key offset (`data/physics-lsp-fields.md`, `CMaterial`).
 const FIRST_ENTRY: u32 = 0x18 + 0xc;
 const ENTRY: u32 = 0x160;
-const FIELDS: [(&str, u32); 10] = [
+const FIELDS: [(&str, u32); 13] = [
+    ("SolidGroundOffset", 0xc),
+    ("BumpAmplitude", 0xbc),
+    ("BumpFrequency", 0xcc),
     ("myStatic", 0x3c),
     ("myKinetic", 0x4c),
     ("myStaticSoil", 0x5c),
