@@ -179,6 +179,25 @@ pub fn load(dir: &Path, style: &str, ranges: &str) -> Result<Calls, String> {
     Ok(calls)
 }
 
+/// How many of `calls`' calls with takes voice `voice` of the plugin's folder `dir` has a file for, of how many:
+/// a style written for another voice's file names finds few. `None` without the voice's folder.
+pub fn coverage(dir: &Path, voice: &str, calls: &Calls) -> Option<(usize, usize)> {
+    let folder = voice_dir(dir, voice)?;
+    let files: std::collections::HashSet<String> = std::fs::read_dir(&folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    let has = |file: &String| match file.contains(['\\', '/']) {
+        true => stage_files::in_dir(&folder, file).is_some(),
+        false => files.contains(&file.to_ascii_lowercase()),
+    };
+    let spoken: Vec<&Call> = (calls.notes.values().chain(calls.named.values()).chain(calls.ranges.values()))
+        .filter(|c| !c.sounds.is_empty())
+        .collect();
+    Some((spoken.iter().filter(|c| c.sounds.iter().any(has)).count(), spoken.len()))
+}
+
 /// Reads one definition file and the files it names, depth first in file order.
 fn read_tree(path: &Path, calls: &mut Calls, depth: usize) -> Result<(), String> {
     if depth > 8 {
@@ -301,6 +320,37 @@ mod tests {
         assert_eq!(calls.ranges.keys().copied().collect::<Vec<_>>(), [30, 50]);
         assert_eq!(calls.ranges[&50].sounds, ["50_1.ogg"]);
         assert_eq!(styles(&dir), ["Rbr.ini"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A style written for one voice's file names: that voice has every call, a voice with the stock names few.
+    #[test]
+    fn coverage_counts_the_calls_a_voice_has_files_for() {
+        let dir = std::env::temp_dir().join(format!("rbr-codriver-coverage-{}", std::process::id()));
+        write(&dir, "config/pacenotes/Rbr.ini", "[PACKAGE::RBR]\nfile0=packages\\Descriptive.ini\n");
+        write(
+            &dir,
+            "config/pacenotes/packages/Descriptive.ini",
+            "[CATEGORY::CORNERS]\nfile=corners\\Descriptive.ini\n",
+        );
+        write(
+            &dir,
+            "config/pacenotes/packages/corners/Descriptive.ini",
+            "[PACENOTE::HAIRPINLEFT]\nid=0\nSounds=2\nSnd0=hp_left1.ogg\nSnd1=hp_left2.ogg\n\
+             [PACENOTE::CREST]\nid=340\nSounds=1\nSnd0=crest1.ogg\n\
+             [PACENOTE::FASTLEFT] ; legacy sound\nid=4\n",
+        );
+        write(&dir, "config/ranges/Rbr.ini", "[RANGE::100]\nSounds=1\nSnd0=100_1.ogg\n");
+        for file in ["hp_left2.ogg", "crest1.ogg", "100_1.ogg"] {
+            write(&dir, &format!("sounds/Janne/{file}"), "OggS");
+        }
+        for file in ["hairpin_left.ogg", "crest.ogg", "100_1.ogg"] {
+            write(&dir, &format!("sounds/english/male/steve/{file}"), "OggS");
+        }
+        let calls = load(&dir, "Rbr.ini", "Rbr.ini").unwrap();
+        assert_eq!(coverage(&dir, "Janne", &calls), Some((3, 3)));
+        assert_eq!(coverage(&dir, "english/male/steve", &calls), Some((1, 3)));
+        assert_eq!(coverage(&dir, "nobody", &calls), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -344,6 +344,11 @@ pack layout in `rbr_formats::pacenote`.
 - Test install (2026-10-26): all 17 styles and both range sets load the same packages, so the voice decides the words
   (`Janne Laahanen EnNu A`: Descriptive ids on numbered takes, `six_left` for EASYLEFT); the launcher hides the style
   and range rows when the sets say the same (data observation, not in code).
+- A style is written for one voice's file names. On the test install the Janne pack rewrote every style to its own
+  packages, so `english/male/steve` (stock names: `hairpin_left.ogg`, `120.ogg`) has files for 139 of 539 calls and
+  says almost nothing, as the plugin would; Janne has 466. Nothing is filled from other packages: their ids mean other
+  corners per style. The launcher's co-driver summary says so under 60 % (`codriver::coverage`, `Form::few_calls`):
+  "only 139 of 539 calls have a take: this style is made for another voice" (2026-12-04).
 - Owned copies: Janne V3 with Tanner LuppisV3 loads 1,154 samples without a game install configured; a 40 s constant-speed
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
 - Built-in pack (2026-12-01, user decisions): Kokoro-82M's (Apache-2.0) voice bm_daniel, rendered offline by
