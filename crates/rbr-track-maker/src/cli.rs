@@ -701,7 +701,23 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     -lo[i]
                 }
             };
-            side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, Some(&cloud));
+            // The side roads' widths are read off their own returns (the cloud holds the stage road's): each stub's
+            // way from the line, and the 8.5 m its sections reach about the run from the paved edge to it.
+            let beside = match a.lidar.as_deref() {
+                Some(dir) => {
+                    let ways: Vec<Vec<[f64; 2]>> = g
+                        .stubs
+                        .iter()
+                        .map(|st| {
+                            let p = line.sample(st.s).0;
+                            std::iter::once([p[0], p[1]]).chain(st.points.iter().copied()).collect()
+                        })
+                        .collect();
+                    paved::Cloud::within(&laz_tiles(dir)?, cloud.area(), &lidar::Near::new(&ways, 20.))?
+                }
+                None => paved::Cloud::empty(),
+            };
+            side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, Some(&beside));
         }
         if a.lidar.is_some() {
             cut_input = Some((cloud, [lo.clone(), hi.clone()]));
@@ -859,6 +875,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         _ => None,
     };
+    let side_boxes: Vec<[f64; 4]> = side_roads.iter().map(|r| trees::bounds(&r.points)).collect();
     let with_cut = |base: &(dyn Fn(f64, f64) -> Option<f64> + Sync), x: f64, y: f64, deck: bool| {
         let z = base(x, y)?;
         Some(match &cut {
@@ -867,7 +884,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 // A side road's stub rides on the ground: the cut fades in over 2 m from its edge.
                 let gate =
                     |r: &osmroads::SideRoad| ((trees::distance_to(&r.points, x, y) - r.width / 2.) / 2.).clamp(0., 1.);
-                z + if cut == 0. { 0. } else { cut * side_roads.iter().map(gate).fold(1., f64::min) }
+                // (a road whose box lies over its fade's 2 m away gates nothing: not measured)
+                let near = |(r, b): &(&osmroads::SideRoad, &[f64; 4])| !trees::outside(**b, x, y, r.width / 2. + 2.);
+                let gates = side_roads.iter().zip(&side_boxes).filter(near).map(|(r, _)| gate(r));
+                z + if cut == 0. { 0. } else { cut * gates.fold(1., f64::min) }
             }
             _ => z,
         })
@@ -1048,12 +1068,24 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     if !side_roads.is_empty() {
         let before = placements.len();
-        placements.retain(|t| side_roads.iter().all(|r| trees::distance_to(&r.points, t.e, t.n) > r.width / 2. + 1.5));
+        let boxes: Vec<[f64; 4]> = side_roads.iter().map(|r| trees::bounds(&r.points)).collect();
+        placements.retain(|t| {
+            side_roads.iter().zip(&boxes).all(|(r, b)| {
+                let reach = r.width / 2. + 1.5;
+                trees::outside(*b, t.e, t.n, reach) || trees::distance_to(&r.points, t.e, t.n) > reach
+            })
+        });
         say!("{} trees and shrubs on side roads dropped", before - placements.len());
     }
     if !tracks.is_empty() {
         let before = placements.len();
-        placements.retain(|t| tracks.iter().all(|r| trees::distance_to(&r.points, t.e, t.n) > r.width / 2. + 1.));
+        let boxes: Vec<[f64; 4]> = tracks.iter().map(|r| trees::bounds(&r.points)).collect();
+        placements.retain(|t| {
+            tracks.iter().zip(&boxes).all(|(r, b)| {
+                let reach = r.width / 2. + 1.;
+                trees::outside(*b, t.e, t.n, reach) || trees::distance_to(&r.points, t.e, t.n) > reach
+            })
+        });
         say!("{} trees and shrubs on tracks dropped", before - placements.len());
     }
     let barrier_ways = match a.barriers.as_deref() {
@@ -1061,9 +1093,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some(source @ ("osm" | "osm+picc")) => {
             let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
             let mut ways = osm::fetch_barriers(&cache, &plan)?;
-            ways.retain(|w| w.line.iter().any(|p| trees::distance_to(&plan, p[0], p[1]) <= osm::BARRIER_REACH));
+            let road = trees::Nearest::new(&plan);
+            ways.retain(|w| w.line.iter().any(|p| road.distance(p[0], p[1]) <= osm::BARRIER_REACH));
             let count = |k: osm::Barrier| ways.iter().filter(|w| w.kind == k).count();
-            let near = |w: &osm::Way| w.line.iter().any(|p| trees::distance_to(&plan, p[0], p[1]) <= 15.);
+            let near = |w: &osm::Way| w.line.iter().any(|p| road.distance(p[0], p[1]) <= 15.);
             say!(
                 "barriers: {} OSM ways within {:.0} m ({} near the road): {} walls, {} retaining, {} city walls, {} fences, {} hedges, {} guard rails",
                 ways.len(),
@@ -1078,7 +1111,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             );
             let dropped = barriers::drop_shrubs(&mut placements, &mut ways);
             let wanted = |e: f64, n: f64| {
-                let d = trees::distance_to(&plan, e, n);
+                let d = road.distance(e, n);
                 (3. ..=60.).contains(&d)
             };
             let filled = barriers::fill_hedges(&mut placements, &ways, &bare, &wanted);
@@ -1091,8 +1124,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     "barriers: {} PICC hedge lines stand as rows, {stood} shrubs for the {taken} about them",
                     picc.hedges.len()
                 );
-                let surveyed =
-                    crate::picc::barrier_ways(&picc, &ways, &|e, n| trees::distance_to(&plan, e, n), PICC_REACH);
+                let surveyed = crate::picc::barrier_ways(&picc, &ways, &|e, n| road.distance(e, n), PICC_REACH);
                 say!(
                     "barriers: {} PICC fence and wall stretches within {PICC_REACH:.0} m added (their shrubs stay)",
                     surveyed.len()
@@ -1184,7 +1216,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some(source) => {
             let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
             let mut nodes = osm::fetch_furniture(&cache, &plan)?;
-            nodes.retain(|n| trees::distance_to(&plan, n.e, n.n) <= osm::NODE_REACH);
+            let road = trees::Nearest::new(&plan);
+            nodes.retain(|n| road.distance(n.e, n.n) <= osm::NODE_REACH);
             let mut hand = props::Input::default();
             if source != "osm" {
                 let text = std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?;
@@ -1410,11 +1443,12 @@ fn make_buildings(
 ) -> Result<buildings::Set, String> {
     let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
     let (mut footprints, skipped) = osm::fetch(cache, &plan, reach)?;
+    let road = trees::Nearest::new(&plan);
     footprints.retain(|f| {
         let (lo, hi) = f.ring.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
             ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
         });
-        trees::distance_to(&plan, (lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.) <= reach
+        road.distance((lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.) <= reach
     });
     say!("buildings: {} OSM footprints within {reach:.0} m ({skipped} multipolygons skipped)", footprints.len());
     let tiles = laz_tiles(lidar_dir)?;

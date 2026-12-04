@@ -547,18 +547,89 @@ pub fn detect_with_canopy(
     (out, Some(Canopy { grid, chm }))
 }
 
+/// Distance from `(e, n)` to the segment `a`-`b`.
+fn segment(a: [f64; 2], b: [f64; 2], e: f64, n: f64) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0. { (((e - a[0]) * dx + (n - a[1]) * dy) / len2).clamp(0., 1.) } else { 0. };
+    ((e - a[0] - t * dx).powi(2) + (n - a[1] - t * dy).powi(2)).sqrt()
+}
+
 /// Distance from `(e, n)` to the polyline `line`.
 pub fn distance_to(line: &[[f64; 2]], e: f64, n: f64) -> f64 {
-    let segment = |a: [f64; 2], b: [f64; 2]| {
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let len2 = dx * dx + dy * dy;
-        let t = if len2 > 0. { (((e - a[0]) * dx + (n - a[1]) * dy) / len2).clamp(0., 1.) } else { 0. };
-        ((e - a[0] - t * dx).powi(2) + (n - a[1] - t * dy).powi(2)).sqrt()
-    };
     match line {
         [] => f64::INFINITY,
-        [p] => segment(*p, *p),
-        _ => line.windows(2).map(|w| segment(w[0], w[1])).fold(f64::INFINITY, f64::min),
+        [p] => segment(*p, *p, e, n),
+        _ => line.windows(2).map(|w| segment(w[0], w[1], e, n)).fold(f64::INFINITY, f64::min),
+    }
+}
+
+/// A line's box, `[e0, n0, e1, n1]`.
+pub fn bounds(line: &[[f64; 2]]) -> [f64; 4] {
+    line.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+    })
+}
+
+/// Whether `(e, n)` lies outside `bounds` by more than `reach`: [`distance_to`] the line is then over `reach`, without
+/// the scan of its segments.
+pub fn outside(bounds: [f64; 4], e: f64, n: f64, reach: f64) -> bool {
+    let reach = reach + 1e-6;
+    e < bounds[0] - reach || e > bounds[2] + reach || n < bounds[1] - reach || n > bounds[3] + reach
+}
+
+/// The least of many distances without asking them all: the items (points, a line's segments) in runs of [`RUN`], each
+/// inside a circle; a run whose circle lies further than the least found is passed over. The least is the one a scan of
+/// every item finds, to the bit.
+pub(crate) struct Runs {
+    circles: Vec<([f64; 2], f64)>,
+}
+const RUN: usize = 32;
+
+impl Runs {
+    /// `items` of which item `i` lies between the two points `ends(i)`.
+    pub(crate) fn new(items: usize, ends: impl Fn(usize) -> [[f64; 2]; 2]) -> Runs {
+        let circle = |from: usize| {
+            let points: Vec<[f64; 2]> = (from..(from + RUN).min(items)).flat_map(&ends).collect();
+            let mean = |k: usize| points.iter().map(|p| p[k]).sum::<f64>() / points.len() as f64;
+            let centre = [mean(0), mean(1)];
+            (centre, points.iter().map(|p| (p[0] - centre[0]).hypot(p[1] - centre[1])).fold(0., f64::max))
+        };
+        Runs { circles: (0..items).step_by(RUN).map(circle).collect() }
+    }
+
+    /// The least of `distance(i)` over the items and `least`, the items of the nearest circle first.
+    pub(crate) fn least(&self, [e, n]: [f64; 2], items: usize, mut least: f64, distance: impl Fn(usize) -> f64) -> f64 {
+        // A millimetre under the circle's own distance: the rounding of the two never passes over a nearer item.
+        let floor = |(c, r): &([f64; 2], f64)| (c[0] - e).hypot(c[1] - n) - r - 1e-3;
+        let first =
+            (0..self.circles.len()).min_by(|&a, &b| floor(&self.circles[a]).total_cmp(&floor(&self.circles[b])));
+        for run in first.into_iter().chain((0..self.circles.len()).filter(|&k| Some(k) != first)) {
+            if floor(&self.circles[run]) < least {
+                least = (run * RUN..((run + 1) * RUN).min(items)).map(&distance).fold(least, f64::min);
+            }
+        }
+        least
+    }
+}
+
+/// [`distance_to`] a line asked many times.
+pub struct Nearest<'a> {
+    line: &'a [[f64; 2]],
+    runs: Runs,
+}
+
+impl<'a> Nearest<'a> {
+    pub fn new(line: &'a [[f64; 2]]) -> Self {
+        Nearest { line, runs: Runs::new(line.len().saturating_sub(1), |i| [line[i], line[i + 1]]) }
+    }
+
+    pub fn distance(&self, e: f64, n: f64) -> f64 {
+        if self.line.len() < 2 {
+            return distance_to(self.line, e, n);
+        }
+        let line = self.line;
+        self.runs.least([e, n], line.len() - 1, f64::INFINITY, |i| segment(line[i], line[i + 1], e, n))
     }
 }
 
@@ -751,6 +822,21 @@ pub fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nearest_of_a_line_is_the_scans_to_the_bit() {
+        // A winding line of 500 points and queries on it, beside it and far from it.
+        let line: Vec<[f64; 2]> =
+            (0..500).map(f64::from).map(|k| [k * 7.3 + 40. * (k * 0.21).sin(), 300. * (k * 0.05).cos()]).collect();
+        let near = Nearest::new(&line);
+        for k in 0..4000 {
+            let k = f64::from(k);
+            let (e, n) = (k * 1.37 - 800. + 900. * (k * 0.7).sin(), 2500. * (k * 0.013).sin() + (k * 3.1).cos());
+            assert_eq!(near.distance(e, n).to_bits(), distance_to(&line, e, n).to_bits(), "{e} {n}");
+        }
+        assert_eq!(Nearest::new(&line[..1]).distance(3., 4.), distance_to(&line[..1], 3., 4.));
+        assert_eq!(Nearest::new(&[]).distance(3., 4.), f64::INFINITY);
+    }
 
     #[test]
     fn the_corridor_keeps_every_point_within_reach_and_none_far_off() {

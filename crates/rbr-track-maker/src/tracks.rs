@@ -104,42 +104,52 @@ pub fn select(ways: &[Highway], skip: &[i64], line: &Line) -> Vec<Track> {
 
 /// The ribbons of `tracks` on `grid`, one list per kind `(ruts, gravel)`; a track ends where the surface does.
 /// `hint` is a height near the ground at a point, to pick the surface among overlapping ones.
-pub fn build(tracks: &[Track], grid: &Grid, hint: &dyn Fn(f64, f64) -> Option<f64>) -> (Vec<Triangle>, Vec<Triangle>) {
+pub fn build(
+    tracks: &[Track],
+    grid: &Grid,
+    hint: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+) -> (Vec<Triangle>, Vec<Triangle>) {
+    use rayon::prelude::*;
+    // Each track is its own: drawn on every thread, taken in the list's order.
+    let drawn: Vec<Vec<Triangle>> = tracks.par_iter().map(|t| one(t, grid, hint)).collect();
     let (mut ruts, mut gravel) = (Vec::new(), Vec::new());
-    for t in tracks {
-        let mut points = Vec::with_capacity(t.points.len());
-        let mut z = None;
-        for p in &t.points {
-            let guess = z.or_else(|| hint(p[0], p[1]));
-            let Some(g) = guess else { break };
-            match grid.ground(p[0], p[1], g).filter(|(h, _)| (h - g).abs() < 1.5) {
-                Some((h, _)) => {
-                    z = Some(h);
-                    points.push([p[0], p[1], h]);
-                }
-                None => break,
-            }
-        }
-        if (points.len() as f64) < SHORTEST {
-            continue;
-        }
-        let n = points.len();
-        let width = (0..n)
-            .map(|i| {
-                let flare = FLARE * (1. - i as f64 / FLARE_LENGTH).max(0.);
-                let u = (1. - (n - 1 - i) as f64 / TAPER_LENGTH).max(0.);
-                t.width * (1. + flare) * (1. - TAPER * u * u * (3. - 2. * u))
-            })
-            .collect();
-        let centre = Line::new(points, width);
-        let shift = Line { width: vec![0.; centre.points.len()], ..centre.clone() };
-        let drawn = ribbon(&centre, &shift, grid, PERIOD);
+    for (t, drawn) in tracks.iter().zip(drawn) {
         match t.kind {
             Kind::Ruts => ruts.extend(drawn),
             Kind::Gravel => gravel.extend(drawn),
         }
     }
     (ruts, gravel)
+}
+
+fn one(t: &Track, grid: &Grid, hint: &(dyn Fn(f64, f64) -> Option<f64> + Sync)) -> Vec<Triangle> {
+    let mut points = Vec::with_capacity(t.points.len());
+    let mut z = None;
+    for p in &t.points {
+        let guess = z.or_else(|| hint(p[0], p[1]));
+        let Some(g) = guess else { break };
+        match grid.ground(p[0], p[1], g).filter(|(h, _)| (h - g).abs() < 1.5) {
+            Some((h, _)) => {
+                z = Some(h);
+                points.push([p[0], p[1], h]);
+            }
+            None => break,
+        }
+    }
+    if (points.len() as f64) < SHORTEST {
+        return Vec::new();
+    }
+    let n = points.len();
+    let width = (0..n)
+        .map(|i| {
+            let flare = FLARE * (1. - i as f64 / FLARE_LENGTH).max(0.);
+            let u = (1. - (n - 1 - i) as f64 / TAPER_LENGTH).max(0.);
+            t.width * (1. + flare) * (1. - TAPER * u * u * (3. - 2. * u))
+        })
+        .collect();
+    let centre = Line::new(points, width);
+    let shift = Line { width: vec![0.; centre.points.len()], ..centre.clone() };
+    ribbon(&centre, &shift, grid, PERIOD)
 }
 
 fn photo(folder: &Path) -> Result<(u32, u32, Vec<u8>), String> {

@@ -170,6 +170,10 @@ fn clip_start(triangles: &mut [Triangle], start: [f64; 2], d: [f64; 2], line: &L
     for p in triangles.iter_mut().flat_map(|t| t.pos.iter_mut()) {
         let (x, y) = (p[0] - start[0], p[1] - start[1]);
         let (a, o) = (x * d[0] + y * d[1], -x * d[1] + y * d[0]);
+        // Only a vertex behind the start can lie past its flank's reach (each probe of it projects on the whole line).
+        if a >= 0. {
+            continue;
+        }
         let reach = flank_reach(start, d, o, line);
         if -a > reach {
             let q = [start[0] - d[1] * o - d[0] * reach, start[1] + d[0] * o - d[1] * reach];

@@ -171,13 +171,16 @@ impl Cover {
         classes: Option<(&crate::landclass::Map, &crate::landclass::Strip)>,
         keep: &(dyn Fn(f64, f64) -> f32 + Sync),
     ) -> Vec<Counted> {
-        let mut out = Vec::new();
+        use rayon::prelude::*;
         let per_pixel = side / f64::from(w);
         let top = corner[1] + side;
-        for py in 0..h {
+        // A row's pixels are its own: the rows on every thread (a picture's threads idle when the others are done),
+        // taken in order.
+        let row = |py: u32| {
+            let mut out = Vec::new();
             let n = top - (f64::from(py) + 0.5) * per_pixel;
             if n < own[1] || n >= own[3] {
-                continue;
+                return out;
             }
             for px in 0..w {
                 let e = corner[0] + (f64::from(px) + 0.5) * per_pixel;
@@ -190,26 +193,30 @@ impl Cover {
                 }
                 let i = (py * w + px) as usize;
                 let at = ty * self.size[0] + tx;
-                // Steep ground, rock and stubble thin out: a texel keeps its grass with the probability `keep` says.
-                let thin = keep(e, n);
-                let grass = wood.is_none_or(|wood| wood[i] < WOODS) && (thin >= 1. || hash(tx, ty) < thin);
-                let grass = match classes {
+                let grows = match classes {
                     // From the land classes: meadow, lawn, crop and the verge grow grass. A pixel on the strip is not
                     // counted, so a texel the strip half covers is judged on its verge half.
                     Some((map, strip)) => {
                         if strip.road(e, n) {
                             continue;
                         }
-                        grass && map.grows(e, n) && !self.blocked[at]
+                        map.grows(e, n) && !self.blocked[at]
                     }
-                    None => grass && grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && !self.blocked[at],
+                    None => grassy([rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]]) && !self.blocked[at],
+                };
+                // Steep ground, rock and stubble thin out: a texel keeps its grass with the probability `keep` says
+                // (four terrain heights a pixel: asked only where grass can grow).
+                let grass = grows && wood.is_none_or(|wood| wood[i] < WOODS) && {
+                    let thin = keep(e, n);
+                    thin >= 1. || hash(tx, ty) < thin
                 };
                 let lawn =
                     grass && classes.is_some_and(|(map, _)| map.class(e, n) == Some(crate::landclass::Class::Lawn));
                 out.push(Counted { at, grass, lawn, rgb: [rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]] });
             }
-        }
-        out
+            out
+        };
+        (0..h).into_par_iter().flat_map_iter(row).collect()
     }
 
     /// Adds what [`Cover::count`] counted.

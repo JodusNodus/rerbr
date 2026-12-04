@@ -319,8 +319,8 @@ pub fn write(
         &mut Vec<String>,
     ),
 ) -> Result<(usize, usize), String> {
-    let samples = crate::build::line_samples(scene.line);
-    let distance = |e: f64, n: f64| crate::build::distance_to(&samples, e, n);
+    let samples = crate::build::Samples::new(scene.line);
+    let distance = |e: f64, n: f64| samples.distance(e, n);
     let (far, curve) = (scene.far, scene.curve);
     let ground = |e: f64, n: f64| far(e, n).map(|z| z - curve(distance(e, n)) - SINK);
     let mut taken_cells = std::collections::HashSet::new();
@@ -334,7 +334,7 @@ pub fn write(
     // The tiles of each ring within reach of the line, by the build's own grid.
     let (mut wood, mut rows) = (<[Vec<TreePlacement>; BANDS.len()]>::default(), <[Vec<TreePlacement>; LINE_BANDS]>::default());
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-    for p in &samples {
+    for p in samples.points() {
         for k in 0..2 {
             lo[k] = lo[k].min(p[k] - scene.reach);
             hi[k] = hi[k].max(p[k] + scene.reach);
