@@ -2057,26 +2057,3 @@ fn stage_plain_triggers_reach_the_bird_strikes() {
     assert_eq!(stages, 86);
     eprintln!("{keys} plain trigger keys, {strikes} bird strikes");
 }
-
-#[test]
-fn all_retail_tga_parse() {
-    let Some(data_dir) = common::data_dir() else {
-        return;
-    };
-    let files = common::collect_ext(&Path::new(&data_dir).join("Textures"), "tga");
-    assert_eq!(files.len(), 5, "retail 1.0 ships 5 loose .tga files, all in Textures");
-    for path in &files {
-        let bytes = std::fs::read(path).expect("read tga");
-        let image = rbr_formats::tga::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        assert_eq!(image.rgba.len() as u32, image.width * image.height * 4, "{}", path.display());
-    }
-    // The car's shadow decal: black, its alpha clear at the border and about 0.6 inside.
-    let shadow =
-        rbr_formats::tga::parse(&std::fs::read(Path::new(&data_dir).join("Textures/car_dpshad2.tga")).unwrap())
-            .expect("car_dpshad2.tga");
-    assert_eq!((shadow.width, shadow.height), (64, 128));
-    assert_eq!(shadow.rgba[3], 0);
-    let middle = ((64 * 64 + 32) * 4) as usize;
-    assert_eq!(&shadow.rgba[middle..middle + 3], [0, 0, 0]);
-    assert!(shadow.rgba[middle + 3] > 140, "{}", shadow.rgba[middle + 3]);
-}

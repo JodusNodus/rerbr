@@ -24,7 +24,7 @@ use crate::parallel::in_parallel;
 use crate::post::{Post, SCENE_FORMAT};
 use crate::puddles;
 use crate::skylight::SkyLight;
-use crate::stage::{Anchor, Draw, Image, Layer, Mesh, Stage, Weather};
+use crate::stage::{Draw, Image, Layer, Mesh, Stage, Weather};
 use crate::start_board::{self, StartBoard, StartLamp};
 use crate::sun::{self, SunShadow};
 use crate::terrain_detail;
@@ -88,7 +88,7 @@ impl Renderer {
             (enhance.mirrors, enhance.reflection_rate, enhance.reflection_scale),
         );
         let ground_light = bounce::Ground::new(&device, stage);
-        let world_box = (stage.meshes.iter().filter(|m| m.anchor == Anchor::World).flat_map(|m| &m.vertices))
+        let world_box = (stage.meshes.iter().flat_map(|m| &m.vertices))
             .map(|v| Vec3::from(v.position))
             .filter(|&p| crate::coords::on_stage(p))
             .fold(None, |b: Option<(Vec3, Vec3)>, p| Some(b.map_or((p, p), |(low, high)| (low.min(p), high.max(p)))));
@@ -281,7 +281,7 @@ impl Renderer {
                             first_index: u32,
                             casts_shadow: bool,
                             mirror: bool,
-                            (anchor, layer): (Anchor, Layer),
+                            layer: Layer,
                             cabin_set,
                             wet_road: bool,
                             made: bool,
@@ -290,7 +290,7 @@ impl Renderer {
             let pipeline = PipelineKey::of(&draw.state, mirror, layer == Layer::Sky)
                 .drawing(bind.features())
                 .in_cabin(cabin_set)
-                .framed(frame_index(anchor, layer))
+                .framed(frame_index(layer))
                 .made(made)
                 .placed(placed);
             let viewed = pipeline.takes_views().then(|| {
@@ -361,7 +361,7 @@ impl Renderer {
         let prepare = |mesh: &Mesh| {
             let mut vertices = sun::with_normals(mesh);
             // The fences carry their own light (`fences::FENCE`).
-            if mesh.anchor == Anchor::World && !crate::fences::is_fence(mesh) {
+            if !crate::fences::is_fence(mesh) {
                 if let Some(ground) = &ground {
                     vertices = ground.on_foliage(vertices, mesh);
                 }
@@ -385,8 +385,7 @@ impl Renderer {
                 let draw = Draw { indices: 0..m.indices.len(), state: group.state, lod: group.lod };
                 let models = models.as_ref().expect("models for groups");
                 let first = models.first_index(group.model);
-                let place = (Anchor::World, group.layer);
-                let draw = gpu_draw(&draw, first, false, false, place, None, false, false, true);
+                let draw = gpu_draw(&draw, first, false, false, group.layer, None, false, false, true);
                 models.mesh(group, vec![draw])
             })
             .collect();
@@ -411,19 +410,7 @@ impl Renderer {
                     let draws = mesh
                         .draws
                         .iter()
-                        .map(|draw| {
-                            gpu_draw(
-                                draw,
-                                first_index,
-                                false,
-                                false,
-                                (Anchor::World, Layer::Solid),
-                                None,
-                                false,
-                                false,
-                                false,
-                            )
-                        })
+                        .map(|draw| gpu_draw(draw, first_index, false, false, Layer::Solid, None, false, false, false))
                         .collect();
                     interactive_slots.insert(instance.handle, meshes.len());
                     meshes.push(GpuMesh {
@@ -431,7 +418,6 @@ impl Renderer {
                         cell: instance.cell.map(|b| (b.center, b.half_extent)),
                         visible: true,
                         outside: None,
-                        anchor: Anchor::World,
                         layer: Layer::Solid,
                         slot,
                         draws,
@@ -459,7 +445,7 @@ impl Renderer {
                 continue;
             }
             slots.push(Some(meshes.len()));
-            let backdrop = mesh.anchor == Anchor::World && mesh.layer == Layer::Sky;
+            let backdrop = mesh.layer == Layer::Sky;
             let (slot, first_index) = packing.add(&device, &drawn, &mesh.indices, backdrop);
             // A mirror's glass (`mirrors::mark`): a lit draw with a marked corner.
             let mirror = |draw: &Draw| {
@@ -491,9 +477,8 @@ impl Renderer {
                 .iter()
                 .map(|draw| {
                     let casts_shadow = draw.state.shade.is_some() && draw.state.depth_write;
-                    let placed = (mesh.anchor, mesh.layer);
                     let (cabin, wet) = (cabin_set(draw), wet_road(draw));
-                    gpu_draw(draw, first_index, casts_shadow, mirror(draw), placed, cabin, wet, made, false)
+                    gpu_draw(draw, first_index, casts_shadow, mirror(draw), mesh.layer, cabin, wet, made, false)
                 })
                 .collect();
             meshes.push(GpuMesh {
@@ -501,7 +486,6 @@ impl Renderer {
                 cell: mesh.cell.map(|b| (b.center, b.half_extent)),
                 visible: true,
                 outside: None,
-                anchor: mesh.anchor,
                 layer: mesh.layer,
                 slot,
                 draws,

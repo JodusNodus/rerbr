@@ -10,7 +10,7 @@
 use crate::foliage::{self, Cut};
 use crate::parallel::in_parallel;
 use crate::renderer::cutout;
-use crate::stage::{Anchor, Draw, Layer, Lod, Stage, TextureRef, Vertex};
+use crate::stage::{Draw, Layer, Lod, Stage, TextureRef, Vertex};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::HashMap;
 
@@ -60,7 +60,7 @@ impl<'a> Sunlit<'a> {
         let cuts = foliage::cut_out(stage, cutout);
         let over = crate::sky_dome::Over::of(&stage.meshes, &stage.driveline);
         let (mut blockers, mut backdrop) = (Vec::new(), Vec::new());
-        for (m, mesh) in stage.meshes.iter().enumerate().filter(|(_, mesh)| mesh.anchor == Anchor::World) {
+        for (m, mesh) in stage.meshes.iter().enumerate() {
             let back = match mesh.layer {
                 Layer::Solid => false,
                 Layer::Sky if !over.as_ref().is_some_and(|o| o.roofed_by(mesh)) => true,

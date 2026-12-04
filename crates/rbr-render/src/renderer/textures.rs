@@ -327,8 +327,6 @@ pub(super) fn bind_group(
             view(views.get(key.textures[1])),
             wgpu::BindingResource::Sampler(samplers.get(key.address[0], key.address[1])),
             mode_buffer.as_entire_binding(),
-            // Binding 4, once the game's shadow light maps (not used: the sun's shadows take their place).
-            view(views.get(Source::White)),
             view(views.get(key.specular)),
             view(glow),
             view(views.get(key.normal)),

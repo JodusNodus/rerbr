@@ -2,7 +2,7 @@
 
 Overlay entries are: name\0 relpath\0 version\0 size\0 <size bytes>.
 Usage: is_sfx_extract.py <setup.exe> <empty output dir>
-(The launcher has its own port for the disc setup: rbr_formats::installshield::sfx_files.)
+(The launcher has its own port for the DVD import: rbr_formats::installshield::sfx_files.)
 """
 import os
 import struct

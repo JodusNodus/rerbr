@@ -532,8 +532,7 @@ fn cloud_warp(p: vec2<f32>) -> vec2<f32> {
 // sun's transmittance through the volume along the sun from the ground (`volume_shadow`). None at night, where the map
 // is not drawn.
 fn cloud_shadow(world: vec3<f32>) -> f32 {
-    if (frame.sun.w == 0.0 || frame.night.x != 0.0 || camera_anchored()
-        || frame.occlusion.y <= 0.0) {
+    if (frame.sun.w == 0.0 || frame.night.x != 0.0 || frame.occlusion.y <= 0.0) {
         return 0.0;
     }
     let to_sun = -frame.sun.xyz;

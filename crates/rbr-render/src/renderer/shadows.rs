@@ -5,7 +5,7 @@ use super::uniforms::LampUniform;
 use super::{Renderer, DEPTH_FORMAT};
 use crate::camera::Frustum;
 use crate::gpu_util;
-use crate::stage::{Anchor, Layer, Lod};
+use crate::stage::{Layer, Lod};
 use crate::sun::{self, Cascades, SunShadow};
 use glam::camera::lh::{proj::directx, view};
 use glam::{Mat4, Vec3, Vec4};
@@ -197,9 +197,9 @@ impl Casting<'_> {
     ) {
         let frustum = Frustum::from_view_projection(matrix);
         let mut casters = Vec::new();
-        for mesh in self.meshes.iter().filter(|mesh| {
-            mesh.visible && mesh.anchor == Anchor::World && mesh.in_car.is_none() && !mesh.sky_dome && keep(mesh)
-        }) {
+        for mesh in
+            self.meshes.iter().filter(|mesh| mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome && keep(mesh))
+        {
             if mesh.bounds.is_some_and(|(centre, half)| !frustum.intersects_box(centre, half)) {
                 continue;
             }

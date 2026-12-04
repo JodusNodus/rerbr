@@ -11,7 +11,7 @@ use glam::Mat4;
 /// One of a frame's views for [`Renderer::render_view`].
 #[derive(Debug, Clone, Copy)]
 pub struct FrameView<'a> {
-    /// Every view of the frame, each its view-projection and the sky's (the camera-anchored meshes').
+    /// Every view of the frame, each its view-projection and the sky's (the view's rotation only).
     pub views: &'a [(Mat4, Mat4)],
     /// The view drawn, of `views`; each keeps its own history.
     pub index: usize,

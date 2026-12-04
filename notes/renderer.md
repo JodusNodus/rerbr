@@ -474,8 +474,8 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   the wedge is soft rays. Retail stages: 10O, 54E byte-identical in 18 probe frames; 41M, 54E 13:00 differ by RMSE
   0.0003-0.0019.
 - Backdrop `(1,3)` (the superbowl): every item drawn whole with the stage's matrix, its scattering depth by
-  `Superbowl_Scale`; without `UseFog` its haze is the stage's range over the scale (`Atmosphere::superbowl_fog`), so
-  the backdrop next to the road stays clear.
+  `Superbowl_Scale` (`sky_seen`), so the backdrop next to the road stays clear. The frame's linear fog range, the
+  camera-anchored frame's flag and the clouds' haze (`SkyboxSaturation`) went with the cloud faces (2026-12-04).
 - Backdrop depth (ours, 2026-11-16; `draw_scene`, `BACKDROP_NEAR`, `BACKDROP_BEHIND` in `shader.wgsl`): drawn after
   the opaque stage at its own depth, moved along the eye's ray to at least the game's 315 m and 1.3x its distance
   (upright faces) or 3x (terrain, or no normal); sky domes stay at depth 0. Before, its faces had no depth (the last

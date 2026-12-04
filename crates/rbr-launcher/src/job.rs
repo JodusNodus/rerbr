@@ -1,4 +1,4 @@
-//! Work running on a thread with a progress line and Cancel: the disc setup, adding car packs, the co-driver
+//! Work running on a thread with a progress line and Cancel: the source imports, adding car packs, the co-driver
 //! import, and the downloads (`Job`, its `Progress` and its `Counter`, in a `Temp` folder beside the work that is
 //! removed however the work ends), and the platform's file dialog.
 

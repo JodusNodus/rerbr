@@ -6,7 +6,7 @@ use super::uniforms::frame_index;
 use super::DEPTH_FORMAT;
 use crate::coords::FRONT_FACE;
 use crate::gpu_util::{FILTERING, UNIFORM};
-use crate::stage::{Anchor, DrawState, Layer, Vertex};
+use crate::stage::{DrawState, Layer, Vertex};
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 
@@ -365,7 +365,7 @@ impl Context {
         };
         // The backdrop lays its depth over what lies farther (`Renderer::draw_scene`); a sky dome, drawn at depth 0, where
         // the depth is still the clear one.
-        let backdrop = key.sky && key.frame == Some(frame_index(Anchor::World, Layer::Sky));
+        let backdrop = key.sky && key.frame == Some(frame_index(Layer::Sky));
         let depth_write = depth_write || backdrop;
         let depth_compare = match key {
             _ if backdrop => wgpu::CompareFunction::GreaterEqual,
@@ -701,14 +701,13 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
             texture_entry(4, TEXTURE),
             texture_entry(5, TEXTURE),
             texture_entry(6, TEXTURE),
-            texture_entry(7, TEXTURE),
             // A multilayer material's mask, four details and diffuse (`layered` in `shader.wgsl`).
+            texture_entry(7, TEXTURE),
             texture_entry(8, TEXTURE),
             texture_entry(9, TEXTURE),
             texture_entry(10, TEXTURE),
             texture_entry(11, TEXTURE),
             texture_entry(12, TEXTURE),
-            texture_entry(13, TEXTURE),
         ],
     });
     [frame_layout, shadow_layout, texture_layout]
