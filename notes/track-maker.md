@@ -354,8 +354,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the old 0.75 / 0.38-0.62 / 0.48-0.64 and gain 0.2 the right edge line was a broken faint dotted line (the video's is nearly continuous 9850-11250, faint only
   about 10500-10700). Chevron's paved width there: 6.2-6.8 m (PICC edges and LiDAR extents agree), the joint refit says 6.2-7.2.
 - Gutters (`gutters.rs`): concrete "filet d'eau" 0.25-0.5 m out from the paved edge, three columns, narrowing over 4 m at the
-  ends, 3 cm over, road luma x1.2; collision on the road id, middle 1 cm over (no step); `verge::mute` stops the verge paint
-  beside it. Chevron: villages and the cemetery.
+  ends, 3 cm over, road luma x1.1 (`CONCRETE`; at 1.2 it drew 1.75 times the asphalt, near white, where Street View's
+  strips are about 1.4); collision on the road id, middle 1 cm over (no step); `verge::mute` stops the verge paint
+  beside it and the GPU grass's cover is blocked under the strips and 0.5 m about them (`meadow.block_faces`): the sward
+  stood on them in clumps, so they read as broken white blocks from the seat (Chevron 2.55 km). Chevron: villages and
+  the cemetery.
 - Shoulder (`shoulder.rs`, `road::shoulder_texture`): drawn-only 0.4-0.8 m strip outside the chamfer's foot (mud rim, soil with
   stones, olive blades), none under crowns, not drawn with `--ground-material`.
 - `ReRbrSheen` is written but the renderer shades it only on opaque draws; the ribbon is translucent, so damp is diffuse only.

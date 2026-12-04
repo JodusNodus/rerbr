@@ -803,8 +803,9 @@ const GUTTER_VARIANT: usize = 100;
 /// The unpaved tracks' materials: wheel ruts and gravel.
 const TRACK_RUTS: usize = 200;
 const TRACK_GRAVEL: usize = 201;
-/// The gutters' concrete against the road's colour.
-const CONCRETE: f32 = 1.2;
+/// The gutters' concrete against the road's colour: Street View's strips are about 1.4 times the asphalt beside them
+/// (Chevron 2.55 km); at 1.2 they drew 1.75 times it, near white, at 1.0 a dull mid-grey.
+const CONCRETE: f32 = 1.1;
 const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
@@ -2853,6 +2854,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
             meadow.block(&verge_stations, 0.3);
             meadow.block_faces(&stubs.drawn, 0.3);
+            // Nor on a gutter's concrete: the sward stood over the strips in clumps, white blocks from the seat.
+            for (_, faces) in &gutters.pieces {
+                meadow.block_faces(faces, 0.5);
+            }
             // Rank grass along the fences, hedges and walls (guard rails stand on the verge, which is rank already).
             meadow.rank_along(
                 barrier_ways
