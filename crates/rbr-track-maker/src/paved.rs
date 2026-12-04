@@ -8,36 +8,60 @@ const CELL: f64 = 4.;
 pub const REACH: f64 = 8.;
 pub const ACROSS: f64 = 0.25;
 
+/// Returns are kept this far from a stage's line, metres: what its steps look at lies nearer (the sections reach
+/// [`REACH`] from it, the road's line is fitted within that, a paved edge lies 5 m from the road's line at most and the
+/// verge cut and the rock faces look 8 m past it).
+pub const KEPT: f64 = 40.;
+
 /// Ground returns (class 2) near a line: easting, northing, intensity, height, in 4 m cells.
 pub struct Cloud {
     cells: HashMap<(i64, i64), Vec<[f64; 4]>>,
+    area: [f64; 4],
+}
+
+/// The box `margin` about a line, `[e0, n0, e1, n1]`.
+pub(crate) fn area(line: &Line, margin: f64) -> [f64; 4] {
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in &line.points {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k] - margin);
+            hi[k] = hi[k].max(p[k] + margin);
+        }
+    }
+    [lo[0], lo[1], hi[0], hi[1]]
+}
+
+/// The corridor [`KEPT`] about a line.
+pub(crate) fn kept(line: &Line) -> lidar::Near {
+    lidar::Near::new(&[line.points.iter().map(|p| [p[0], p[1]]).collect()], KEPT)
 }
 
 impl Cloud {
+    /// The returns in the box `margin` about `line`, [`KEPT`] from it.
     pub fn load(tiles: &[std::path::PathBuf], line: &Line, margin: f64) -> Result<Cloud, String> {
-        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-        for p in &line.points {
-            for k in 0..2 {
-                lo[k] = lo[k].min(p[k] - margin);
-                hi[k] = hi[k].max(p[k] + margin);
-            }
+        Cloud::within(tiles, area(line, margin), &kept(line))
+    }
+
+    /// The returns of `near` in the box `area`.
+    pub fn within(tiles: &[std::path::PathBuf], area: [f64; 4], near: &lidar::Near) -> Result<Cloud, String> {
+        let mut cloud = Cloud::over(area);
+        for p in lidar::read_near(tiles, area, near, |p| p.class == lidar::GROUND)?.iter().flatten() {
+            cloud.add([p.e, p.n, f64::from(p.intensity), f64::from(p.z)]);
         }
-        let area = [lo[0], lo[1], hi[0], hi[1]];
-        let mut cells: HashMap<(i64, i64), Vec<[f64; 4]>> = HashMap::new();
-        for tile in tiles {
-            let t = lidar::bounds(tile)?;
-            if t[0] < area[2] && t[2] > area[0] && t[1] < area[3] && t[3] > area[1] {
-                for p in lidar::read(tile, area, |p| p.class == lidar::GROUND)? {
-                    let c = ((p.e / CELL).floor() as i64, (p.n / CELL).floor() as i64);
-                    cells.entry(c).or_default().push([p.e, p.n, f64::from(p.intensity), f64::from(p.z)]);
-                }
-            }
-        }
-        Ok(Cloud { cells })
+        Ok(cloud)
+    }
+
+    /// The box its returns were read in.
+    pub fn area(&self) -> [f64; 4] {
+        self.area
     }
 
     pub(crate) fn empty() -> Cloud {
-        Cloud { cells: HashMap::new() }
+        Cloud::over([0.; 4])
+    }
+
+    pub(crate) fn over(area: [f64; 4]) -> Cloud {
+        Cloud { cells: HashMap::new(), area }
     }
 
     pub(crate) fn add(&mut self, p: [f64; 4]) {
@@ -324,7 +348,7 @@ mod tests {
                     .push([e, n, intensity, 0.]);
             }
         }
-        Cloud { cells }
+        Cloud { cells, area: [0.; 4] }
     }
 
     fn straight() -> Line {

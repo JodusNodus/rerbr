@@ -538,35 +538,55 @@ fn ground_triangles(
 ) -> (Vec<Triangle>, Vec<Triangle>) {
     let fine: HashSet<_> = cells(line, fine_half_width.min(collision_half_width), COARSE).into_iter().collect();
     let collides: HashSet<_> = cells(line, collision_half_width, COARSE).into_iter().collect();
-    let mut lattice = Lattice { ground, heights: HashMap::new() };
+    let all = cells(line, half_width, COARSE);
+    let detail: Vec<(i64, i64)> = if detail_half_width > 0. {
+        let near = cells(line, detail_half_width, 1);
+        near.into_iter().filter(|(i, j)| fine.contains(&(i.div_euclid(COARSE), j.div_euclid(COARSE)))).collect()
+    } else {
+        Vec::new()
+    };
+    // The terrain is nearly all of this function's time, and a point's height is its own: the points the cells below
+    // ask for (their corners and the normals' neighbours, the split cells' half metres) are sampled first, on every
+    // thread. One missed here is sampled when asked.
+    let mut wanted: HashSet<(i64, i64)> = HashSet::new();
+    for &(ci, cj) in &all {
+        let (step, last) = if fine.contains(&(ci, cj)) { (1, COARSE + 1) } else { (COARSE, 2) };
+        for (a, b) in (-1..=last).flat_map(|a| (-1..=last).map(move |b| (a, b))) {
+            wanted.insert((2 * (ci * COARSE + a * step), 2 * (cj * COARSE + b * step)));
+        }
+        wanted.insert((2 * ci * COARSE + COARSE, 2 * cj * COARSE + COARSE));
+    }
+    for &(i, j) in &detail {
+        wanted.extend((0..3).flat_map(|dx| (0..3).map(move |dy| (2 * i + dx, 2 * j + dy))));
+    }
+    let heights = {
+        use rayon::prelude::*;
+        wanted.into_par_iter().map(|(x2, y2)| ((x2, y2), ground(x2 as f64 / 2., y2 as f64 / 2.))).collect()
+    };
+    let mut lattice = Lattice { ground, heights };
     // The cells to split (1 m cells by their lower corner), found before any is drawn so a split cell knows its neighbours.
     let mut split: HashSet<(i64, i64)> = HashSet::new();
-    if detail_half_width > 0. {
-        for (i, j) in cells(line, detail_half_width, 1) {
-            if !fine.contains(&(i.div_euclid(COARSE), j.div_euclid(COARSE))) {
-                continue;
-            }
-            let (x, y) = (2 * i, 2 * j);
-            let mut h = |dx: i64, dy: i64| lattice.height2(x + dx, y + dy);
-            let [Some(h00), Some(h01), Some(h10), Some(h11)] = [(0, 0), (0, 2), (2, 0), (2, 2)].map(|(a, b)| h(a, b))
-            else {
-                continue;
-            };
-            // Flat faces: the diagonal runs from (1, 0) to (0, 1) as drawn below.
-            let flat = [
-                (1, 0, (h00 + h10) / 2.),
-                (0, 1, (h00 + h01) / 2.),
-                (2, 1, (h10 + h11) / 2.),
-                (1, 2, (h01 + h11) / 2.),
-                (1, 1, (h10 + h01) / 2.),
-            ];
-            if flat.iter().any(|&(dx, dy, z)| h(dx, dy).is_some_and(|v| (v - z).abs() > SPLIT)) {
-                split.insert((i, j));
-            }
+    for (i, j) in detail {
+        let (x, y) = (2 * i, 2 * j);
+        let mut h = |dx: i64, dy: i64| lattice.height2(x + dx, y + dy);
+        let [Some(h00), Some(h01), Some(h10), Some(h11)] = [(0, 0), (0, 2), (2, 0), (2, 2)].map(|(a, b)| h(a, b))
+        else {
+            continue;
+        };
+        // Flat faces: the diagonal runs from (1, 0) to (0, 1) as drawn below.
+        let flat = [
+            (1, 0, (h00 + h10) / 2.),
+            (0, 1, (h00 + h01) / 2.),
+            (2, 1, (h10 + h11) / 2.),
+            (1, 2, (h01 + h11) / 2.),
+            (1, 1, (h10 + h01) / 2.),
+        ];
+        if flat.iter().any(|&(dx, dy, z)| h(dx, dy).is_some_and(|v| (v - z).abs() > SPLIT)) {
+            split.insert((i, j));
         }
     }
     let (mut near, mut far) = (Vec::new(), Vec::new());
-    for (ci, cj) in cells(line, half_width, COARSE) {
+    for (ci, cj) in all {
         let corner = |lattice: &mut Lattice, i: i64, j: i64, step: i64| {
             let z = lattice.height(i, j)?;
             let uv = [((i as f64 - anchor[0]) / UV_PERIOD) as f32, ((j as f64 - anchor[1]) / UV_PERIOD) as f32];
@@ -1931,8 +1951,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // Unpaved tracks: drawn only, on the same ground.
     let (track_ruts, track_gravel) = match &far_grid {
         Some(g) if draw_tracks => {
-            let hint = |e: f64, n: f64| input.bare.unwrap_or(input.ground)(e, n);
-            crate::tracks::build(input.tracks, g, &hint)
+            crate::tracks::build(input.tracks, g, input.bare.unwrap_or(input.ground))
         }
         _ => (Vec::new(), Vec::new()),
     };
@@ -2300,12 +2319,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     ]);
     let mut classes: Option<landclass::Map> = None;
     let mut class_slots = HashMap::<(i64, i64), [usize; 4]>::new();
+    // The near ground triangles' corner shares, in the drawn order.
+    let mut class_shares: Vec<detail::ClassCorners> = Vec::new();
     // With the ground's materials the woods' floor reaches further out from the crowns ([`WOODS_REACH`]): its litter, not
     // the meadow's grass, runs to the road's edge under the trees (the photo-coloured ground hid the gap in its own shade).
     let litter_reach = if input.ground_material.is_some() { WOODS_REACH } else { bank::GROW };
+    // (only the field the shares need: `Input` as a whole is not `Sync`)
+    let in_rock = input.rock;
     let class_corners = |t: &Triangle, map: &landclass::Map| {
         let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
-        let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
+        let rock = in_rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
         let litter = t.pos.map(|p| match &crowns {
             Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => {
                 f64::from(c.coverage(p[0], p[1], litter_reach))
@@ -2354,6 +2377,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, verge_band, bank, Some(&along))
     };
     if let (Some(strip), Some((image, _))) = (&class_strip, input.ground_image) {
+        use rayon::prelude::*;
         let size = rings(options.near_per_pixel)[0].0;
         let (side, margin) = image_rect(0, options.near_per_pixel);
         let pixels = (side / rings(options.near_per_pixel)[0].1) as u32;
@@ -2367,12 +2391,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
         }
         let mut map = landclass::Map::new();
-        for cell in &cells {
-            let corner = [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
-            if let Some((w, _, rgba)) = image(corner, side, pixels) {
-                map.add(*cell, &rgba, w, corner, side, &|x, y| strip.level(x, y) >= 1);
+        let cells: Vec<(i64, i64)> = cells.into_iter().collect();
+        let corner = |cell: &(i64, i64)| [cell.0 as f64 * size - margin, cell.1 as f64 * size - margin];
+        // The tiles' pictures are read on every thread, a chunk at a time, and added in order.
+        for chunk in cells.chunks(64) {
+            let pictures: Vec<_> = chunk.par_iter().map(|cell| image(corner(cell), side, pixels)).collect();
+            for (cell, picture) in chunk.iter().zip(pictures) {
+                if let Some((w, _, rgba)) = picture {
+                    map.add(*cell, &rgba, w, corner(cell), side, &|x, y| strip.level(x, y) >= 1);
+                }
             }
         }
+        control.say(&format!("ground: {} class tiles read", cells.len()));
         if let Some(land) = input.landuse {
             map.zones(land.rings());
         }
@@ -2404,25 +2434,27 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 }
             }
         }
+        control.say("ground: classes settled");
+        // Each triangle's shares are its own: on every thread, once, for the tiles' photos here and their meshes below.
+        let near: Vec<&Triangle> =
+            drawn.iter().filter(|(m, r, _)| (*m, *r) == (1, 0)).flat_map(|(_, _, it)| it.clone()).collect();
+        class_shares = near.par_iter().map(|t| class_corners(t, &map)).collect();
         // Each tile's four photos from the sum of its corners' shares.
         let mut tallies = HashMap::<(i64, i64), [f32; detail::POOL]>::new();
-        for (material, ring, triangles) in drawn.iter().map(|(m, r, it)| (*m, *r, it.clone())) {
-            if material == 1 && ring == 0 {
-                for t in triangles {
-                    let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
-                    let c = class_corners(t, &map);
-                    let tally = tallies.entry((cell(0), cell(1))).or_insert([0.; detail::POOL]);
-                    for corner in &c.shares {
-                        for (v, s) in tally.iter_mut().zip(corner) {
-                            *v += s;
-                        }
-                    }
+        for (t, c) in near.iter().zip(&class_shares) {
+            let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - aligned[k]) / size).floor() as i64;
+            let tally = tallies.entry((cell(0), cell(1))).or_insert([0.; detail::POOL]);
+            for corner in &c.shares {
+                for (v, s) in tally.iter_mut().zip(corner) {
+                    *v += s;
                 }
             }
         }
         class_slots = tallies.into_iter().map(|(cell, tally)| (cell, detail::slots(&tally))).collect();
         classes = Some(map);
+        control.say(&format!("ground: {} triangles' classes", class_shares.len()));
     }
+    let mut shares = class_shares.iter();
     for (material, ring, triangles) in drawn {
         let size = rings(options.near_per_pixel)[ring].0;
         for t in triangles {
@@ -2430,23 +2462,28 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let cell = (cell(0), cell(1));
             let mut t = *t;
             let mut corners = None;
+            let share = if (material, ring) == (1, 0) { shares.next() } else { None };
             if material == 1 && ring == 0 && detail.is_some() {
-                let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
-                let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
-                let litter = if detail.as_ref().is_some_and(|d| d.has_litter()) {
-                    // As in `class_corners`: litter fades past the roadside except in closed woods.
-                    let far = ramp(along.clearance(at(0), at(1)).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
-                    let fade = 1. - ramp(f64::from(cover_grid.as_ref().map_or(0., |g| g.at(at(0), at(1)))), 0.3, 0.6);
-                    crowns.as_ref().map_or(0., |c| f64::from(c.coverage(at(0), at(1), bank::GROW))) * (1. - far * fade)
-                } else {
-                    0.
-                };
-                corners = Some(match (&classes, class_slots.get(&cell)) {
-                    (Some(map), Some(slots)) => {
-                        let c = class_corners(&t, map);
+                corners = Some(match (share, class_slots.get(&cell)) {
+                    (Some(c), Some(slots)) => {
                         Corners { uv: c.uv, weights: c.shares.map(|s| detail::class_weights(&s, *slots)) }
                     }
-                    _ => detail::corners(&t, detail_origin, rock, litter, Some(&along)),
+                    _ => {
+                        let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
+                        let rock = input.rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
+                        let litter = if detail.as_ref().is_some_and(|d| d.has_litter()) {
+                            // As in `class_corners`: litter fades past the roadside except in closed woods.
+                            let far =
+                                ramp(along.clearance(at(0), at(1)).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
+                            let cover = cover_grid.as_ref().map_or(0., |g| g.at(at(0), at(1)));
+                            let fade = 1. - ramp(f64::from(cover), 0.3, 0.6);
+                            crowns.as_ref().map_or(0., |c| f64::from(c.coverage(at(0), at(1), bank::GROW)))
+                                * (1. - far * fade)
+                        } else {
+                            0.
+                        };
+                        detail::corners(&t, detail_origin, rock, litter, Some(&along))
+                    }
                 });
             }
             // A bridge deck's stone tiles over its own faces' metres.
@@ -2894,16 +2931,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
             Some((w, h, rgba, counted))
         };
-    const PICTURE_CHUNK: usize = 32;
+    // Four entries a thread (some are no picture): fewer leave threads idle at a chunk's end.
+    let chunk = (4 * rayon::current_num_threads()).max(32);
     let mut spent = [0f64; 4];
     let entries: Vec<_> = tiles.iter().collect();
     let mut ready = Vec::new().into_iter();
     for (n, ((ring, material, cell), builder)) in entries.iter().map(|e| (e.0, e.1)).enumerate() {
         control.check()?;
-        if n % PICTURE_CHUNK == 0 {
+        if n % chunk == 0 {
             use rayon::prelude::*;
             let started = std::time::Instant::now();
-            ready = entries[n..(n + PICTURE_CHUNK).min(entries.len())]
+            ready = entries[n..(n + chunk).min(entries.len())]
                 .par_iter()
                 .map(|(k, _)| prepare(k.0, k.1, k.2, meadow.as_ref()))
                 .collect::<Vec<_>>()

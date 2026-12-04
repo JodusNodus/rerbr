@@ -699,7 +699,23 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     -lo[i]
                 }
             };
-            side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, Some(&cloud));
+            // The side roads' widths are read off their own returns (the cloud holds the stage road's): each stub's
+            // way from the line, and the 8.5 m its sections reach about the run from the paved edge to it.
+            let beside = match a.lidar.as_deref() {
+                Some(dir) => {
+                    let ways: Vec<Vec<[f64; 2]>> = g
+                        .stubs
+                        .iter()
+                        .map(|st| {
+                            let p = line.sample(st.s).0;
+                            std::iter::once([p[0], p[1]]).chain(st.points.iter().copied()).collect()
+                        })
+                        .collect();
+                    paved::Cloud::within(&laz_tiles(dir)?, cloud.area(), &lidar::Near::new(&ways, 20.))?
+                }
+                None => paved::Cloud::empty(),
+            };
+            side_roads = osmroads::side_roads(&line, &g.ways, &g.stubs, &edge, Some(&beside));
         }
         if a.lidar.is_some() {
             cut_input = Some((cloud, [lo.clone(), hi.clone()]));

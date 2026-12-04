@@ -970,8 +970,20 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   holds the source text of the modules the step runs (`include_str!`): a step using another module needs it added.
   `RBR_TM_NO_MEMO=1`.
 - Parallel (rayon, results in order; `RAYON_NUM_THREADS`): tree-set entries, hedge prototypes, near ground pictures, far-tree
-  tiles, `place_rows`, the near band pass. LiDAR tiles decode once per process (≤ 10 kept), in the background for builds of ≤ 8
-  tiles.
+  tiles, `place_rows`, the near band pass, the terrain lattice of `ground_triangles` (sampled before the cells ask), the
+  land-class tiles and `class_corners` (once per triangle, read by the tallies and the meshes), the verge cut's returns
+  (`Ditch::new`: the terrain only under those that count), the unpaved tracks. LiDAR tiles decode once per process
+  (≤ 10 kept), in the background for builds of ≤ 8 tiles, each on every thread (`las` `laz-parallel`, 500 000 points at a
+  time: 4x a tile) on a pool of their own (`lidar::DECODERS`): decoded on the global pool inside the tile's lock, a
+  thread waiting on its own chunks took up a task wanting the same tile and the build hung.
+- The road's cloud (`paved::Cloud`, `roadfit::load`) holds the returns `paved::KEPT` 40 m about the line
+  (`lidar::Near`, `lidar::read_near`: tiles in parallel, a tile outside not decoded), not the route's bounding box; the
+  side roads' widths read a cloud of their own, 20 m about each stub (`cli.rs`).
+- Measured (Chevron, 14.2 km, warm memo, 4 Dec): 1400 s at 4 threads before; 582 s at 12 threads with the above, peak
+  12.3 GB (16.2 before the corridor), the stage's files the same (zip CRCs, ini, json). Piece 6.9-7.7 km: 98 s -> 54 s.
+  Still on one thread at 12: the first 30 s, about 60 s around the re-meshing, side roads and fences, 35 s after
+  `place_rows`' parallel part, 25 s at the cards; the ground pictures keep 8 of 12 busy (145 s).
+- A change for speed keeps the stage's files the same: build a piece and the full stage before and after and compare.
 - Cache keys: `VIEW`, `BAKE_VERSION`, `SHRUB_VERSION`, `TS_COMPOSE`, stamps (` flare3`, `reduced1 share0.12`). Grades, `sat`,
   `shade`, `crown` passes, `thinned`, `twighaze` and `foot_sink` run after the cache (no bump); ground pictures are not cached.
 

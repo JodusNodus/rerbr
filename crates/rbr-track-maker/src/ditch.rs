@@ -146,24 +146,34 @@ impl<'a> Ditch<'a> {
         let stations = (line.length() / ALONG).ceil() as usize + 1;
         let across = (REACH / ACROSS).ceil() as usize;
         let mut ditch = Ditch { frame, edges, stations, across, cells: [Vec::new(), Vec::new()] };
-        // (bin, height over the terrain) of the verge's returns, and (station, the same) of the strip's.
+        // (bin, height over the terrain) of the verge's returns, and (station, the same) of the strip's. The terrain
+        // under a return is nearly all of the time here: asked only under those that count, on every thread.
+        let returns: Vec<&[f64; 4]> = cloud.each().collect();
+        let found: Vec<(bool, u32, f32)> = {
+            use rayon::prelude::*;
+            let ditch = &ditch;
+            returns
+                .par_iter()
+                .filter_map(|q| {
+                    let place = ditch.frame.locate(q[0], q[1])?;
+                    let u = ditch.past_edge(&place);
+                    let k = ((place.s / ALONG).floor() as usize).min(stations - 1);
+                    let side = usize::from(place.offset < 0.);
+                    let (on_strip, at) = if u <= -INSIDE {
+                        (true, k)
+                    } else if (0. ..REACH).contains(&u) {
+                        (false, (side * stations + k) * across + ((u / ACROSS).floor() as usize).min(across - 1))
+                    } else {
+                        return None;
+                    };
+                    let r = q[3] - base(q[0], q[1])?;
+                    (r.abs() <= LIMIT).then_some((on_strip, at as u32, r as f32))
+                })
+                .collect()
+        };
         let (mut verge, mut strip) = (Vec::<(u32, f32)>::new(), Vec::<(u32, f32)>::new());
-        for q in cloud.each() {
-            let Some(place) = ditch.frame.locate(q[0], q[1]) else { continue };
-            let u = ditch.past_edge(&place);
-            let Some(z) = base(q[0], q[1]) else { continue };
-            let r = q[3] - z;
-            if r.abs() > LIMIT {
-                continue;
-            }
-            let k = ((place.s / ALONG).floor() as usize).min(stations - 1);
-            let side = usize::from(place.offset < 0.);
-            if u <= -INSIDE {
-                strip.push((k as u32, r as f32));
-            } else if (0. ..REACH).contains(&u) {
-                let j = ((u / ACROSS).floor() as usize).min(across - 1);
-                verge.push((((side * stations + k) * across + j) as u32, r as f32));
-            }
+        for (on_strip, at, r) in found {
+            if on_strip { &mut strip } else { &mut verge }.push((at, r));
         }
         // The datum offset of the terrain against the returns, per station.
         strip.sort_unstable_by_key(|p| p.0);

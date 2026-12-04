@@ -233,25 +233,14 @@ fn edge_pairs(hits: &[f64]) -> Vec<(f64, f64)> {
 
 /// The ground returns (as [`Cloud`]) and the canopy over them near `line`, in one pass over the tiles.
 pub fn load(tiles: &[PathBuf], line: &Line, margin: f64) -> Result<(Cloud, Canopy), String> {
-    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-    for p in &line.points {
-        for k in 0..2 {
-            lo[k] = lo[k].min(p[k] - margin);
-            hi[k] = hi[k].max(p[k] + margin);
-        }
-    }
-    let area = [lo[0], lo[1], hi[0], hi[1]];
-    let (mut ground, mut cells) = (Cloud::empty(), HashMap::new());
-    for tile in tiles {
-        let t = lidar::bounds(tile)?;
-        if t[0] < area[2] && t[2] > area[0] && t[1] < area[3] && t[3] > area[1] {
-            for p in lidar::read(tile, area, |p| p.class == lidar::GROUND || p.class == lidar::HIGH_VEGETATION)? {
-                if p.class == lidar::GROUND {
-                    ground.add([p.e, p.n, f64::from(p.intensity), f64::from(p.z)]);
-                } else {
-                    *cells.entry((p.e.floor() as i64, p.n.floor() as i64)).or_insert(0) += 1;
-                }
-            }
+    let area = crate::paved::area(line, margin);
+    let (mut ground, mut cells) = (Cloud::over(area), HashMap::new());
+    let wanted = |p: &lidar::Point| p.class == lidar::GROUND || p.class == lidar::HIGH_VEGETATION;
+    for p in lidar::read_near(tiles, area, &crate::paved::kept(line), wanted)?.iter().flatten() {
+        if p.class == lidar::GROUND {
+            ground.add([p.e, p.n, f64::from(p.intensity), f64::from(p.z)]);
+        } else {
+            *cells.entry((p.e.floor() as i64, p.n.floor() as i64)).or_insert(0) += 1;
         }
     }
     Ok((ground, Canopy { cells }))
