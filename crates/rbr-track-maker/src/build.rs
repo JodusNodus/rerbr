@@ -721,6 +721,24 @@ impl<'a> Roadside<'a> {
         self.locate(p).map(|(clearance, z, _)| (clearance, z))
     }
 
+    /// The cells a point with a [`Self::probe`] clearance under `reach` lies in: the clearance is the distance to a
+    /// segment less the road's half width and the middle's offset there, so such a point is within `reach` and the
+    /// largest of those of a segment, in its box grown by that much.
+    fn within(&self, reach: f64) -> Within {
+        let widest = self.line.width.iter().fold(0f64, |m, w| m.max(*w)) / 2.;
+        let offset = self.shift.width.iter().fold(0f64, |m, w| m.max(w.abs()));
+        let reach = reach + widest + offset + 1e-6;
+        let mut cells = HashSet::new();
+        for w in self.line.points.windows(2) {
+            for x in Within::cell(w[0][0].min(w[1][0]) - reach)..=Within::cell(w[0][0].max(w[1][0]) + reach) {
+                for y in Within::cell(w[0][1].min(w[1][1]) - reach)..=Within::cell(w[0][1].max(w[1][1]) + reach) {
+                    cells.insert((x, y));
+                }
+            }
+        }
+        Within(cells)
+    }
+
     /// [`Self::probe`] with the arc length of the nearest point of the line.
     fn locate(&self, p: [f64; 2]) -> Option<(f64, f64, f64)> {
         let bin = |v: f64| (v / Self::BIN).floor() as i64;
@@ -749,6 +767,19 @@ impl<'a> Roadside<'a> {
             }
         }
         (best.0 < f64::MAX).then(|| (best.2.abs() - best.1 * 0.5, best.3, best.4))
+    }
+}
+
+/// [`Roadside::within`]'s cells.
+struct Within(HashSet<(i64, i64)>);
+
+impl Within {
+    fn cell(v: f64) -> i64 {
+        (v / 2.).floor() as i64
+    }
+
+    fn has(&self, p: [f64; 2]) -> bool {
+        self.0.contains(&(Self::cell(p[0]), Self::cell(p[1])))
     }
 }
 
@@ -983,8 +1014,28 @@ pub(crate) fn line_samples(line: &Line) -> Vec<[f64; 2]> {
         .collect()
 }
 
-pub(crate) fn distance_to(samples: &[[f64; 2]], x: f64, y: f64) -> f64 {
-    samples.iter().map(|p| (p[0] - x).hypot(p[1] - y)).fold(f64::MAX, f64::min)
+/// The distance to the nearest of a line's samples, asked many times (the far rings and far trees: tens of millions
+/// of times): the least over them all, found without asking each.
+pub(crate) struct Samples {
+    points: Vec<[f64; 2]>,
+    runs: crate::trees::Runs,
+}
+
+impl Samples {
+    pub(crate) fn new(line: &Line) -> Samples {
+        let points = line_samples(line);
+        let runs = crate::trees::Runs::new(points.len(), |i| [points[i], points[i]]);
+        Samples { points, runs }
+    }
+
+    pub(crate) fn points(&self) -> &[[f64; 2]] {
+        &self.points
+    }
+
+    pub(crate) fn distance(&self, x: f64, y: f64) -> f64 {
+        let at = |i: usize| (self.points[i][0] - x).hypot(self.points[i][1] - y);
+        self.runs.least([x, y], self.points.len(), f64::MAX, at)
+    }
 }
 
 /// A drawn-only ring of coarse terrain from `inner` to `outer` metres about `line`: cells of the finest of `sizes`
@@ -1051,10 +1102,10 @@ fn vista_triangles(
     surface: u8,
     anchor: [f64; 2],
 ) -> (Vec<Triangle>, i64) {
-    let samples = line_samples(line);
+    let samples = Samples::new(line);
     let blended = |x: f64, y: f64| {
         let z = far(x, y)?;
-        let d = distance_to(&samples, x, y);
+        let d = samples.distance(x, y);
         let w = ((half_width + VISTA_BLEND - d) / VISTA_BLEND).clamp(0., 1.);
         Some(match near(x, y) {
             Some(n) if w > 0. => z + w * (n - z - VISTA_SINK),
@@ -1073,9 +1124,9 @@ fn far_triangles(
     surface: u8,
     anchor: [f64; 2],
 ) -> (Vec<Triangle>, i64) {
-    let samples = line_samples(line);
+    let samples = Samples::new(line);
     let dropped = |x: f64, y: f64| {
-        let d = distance_to(&samples, x, y);
+        let d = samples.distance(x, y);
         let sink = FAR_SINK * ((VISTA_REACH + FAR_RISE - d) / FAR_RISE).clamp(0., 1.);
         Some(far(x, y)? - curvature(d) - sink)
     };
@@ -1637,6 +1688,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         pavement.as_ref().map(|p| p as &dyn remesh::Layout),
     );
     let side = Roadside::new(&road_line, &shift_line);
+    let kerb = side.within(crate::clearing::BLOCK_SIDE);
     let band = Grid::new(surface.triangles.iter().collect(), 4.);
     let mut ground: Vec<Triangle> = Vec::with_capacity(fine.len());
     // A corner comes down by the most any face on it needs, in every face on it, so the ground keeps no cracks.
@@ -3084,7 +3136,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 }
             },
             &|vertices| {
-                let blocked = crate::clearing::blocks(vertices, |p| side.probe(p));
+                let blocked = crate::clearing::blocks(vertices, |p| kerb.has(p).then(|| side.probe(p)).flatten());
                 bare_near.fetch_add(usize::from(blocked), std::sync::atomic::Ordering::Relaxed);
                 blocked
             },
@@ -3116,7 +3168,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         if input.near_mesh {
             // A real mesh over the road is moved back, not swapped for cards; what stays cards in the near band is counted by rule.
             let ground = input.bare.unwrap_or(input.ground);
-            let blocked = |vertices: &[[f64; 3]]| crate::clearing::blocks(vertices, |p| side.probe(p));
+            let blocked = |vertices: &[[f64; 3]]| {
+                crate::clearing::blocks(vertices, |p| kerb.has(p).then(|| side.probe(p)).flatten())
+            };
             let away = |p: [f64; 2]| {
                 let (d, i) = nearest(&road_line, p[0], p[1]);
                 let q = road_line.points[i];
@@ -4595,9 +4649,11 @@ mod tests {
         let line = hairpin();
         let (ring, size) = far_triangles(&line, &plane, 6000., 113, [X0, Y0]);
         assert!(ring.len() > 1000 && FAR_CELLS.contains(&size));
-        let samples = line_samples(&line);
+        let samples = Samples::new(&line);
         for p in ring.iter().flat_map(|t| t.pos) {
-            let d = super::distance_to(&samples, p[0], p[1]);
+            let d = samples.distance(p[0], p[1]);
+            let scan = samples.points().iter().map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f64::MAX, f64::min);
+            assert_eq!(d.to_bits(), scan.to_bits(), "the nearest sample is the scan's");
             assert!(d >= VISTA_REACH - FAR_OVERLAP - 2. * size as f64 && d <= 6000. + 2. * size as f64, "{d}");
             let sink = FAR_SINK * ((VISTA_REACH + FAR_RISE - d) / FAR_RISE).clamp(0., 1.);
             let under = plane(p[0], p[1]).unwrap() - p[2];

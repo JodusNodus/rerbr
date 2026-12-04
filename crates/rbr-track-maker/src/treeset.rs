@@ -1409,6 +1409,7 @@ fn finish<'a>(
 /// How far the roots of `placed`'s model stand over the lowest ground drawn under each: its vertices within [`ROOT_BAND`] of
 /// the lowest and past [`ROOT_OUT`] trunk radii from the axis (the buttresses and roots; the trunk itself rises from the ground).
 fn root_exposure(placed: &Placed, proto: &Prototype, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 {
+    let ground = &once(ground);
     let v = vertices(placed, proto);
     let lowest = v.iter().map(|q| q[2]).fold(f64::MAX, f64::min);
     let (ce, cn, base) = (placed.position[0], placed.position[1], placed.position[2]);
@@ -2038,6 +2039,13 @@ fn gradient(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 
     let (gx, gn) = ((z(t.e + d, t.n) - z(t.e - d, t.n)) / (2. * d), (z(t.e, t.n + d) - z(t.e, t.n - d)) / (2. * d));
     gx.hypot(gn)
 }
+/// `ground` asked once a point: a model's vertices stand over a few cells of the drawn ground's lattice, whose corners
+/// [`drawn_height`] asks for each of them (the terrain is most of a build's time).
+fn once<'a>(ground: &'a dyn Fn(f64, f64) -> Option<f64>) -> impl Fn(f64, f64) -> Option<f64> + 'a {
+    let asked = std::cell::RefCell::new(HashMap::new());
+    move |e, n| *asked.borrow_mut().entry((e.to_bits(), n.to_bits())).or_insert_with(|| ground(e, n))
+}
+
 /// The ground as drawn at `(e, n)`: the terrain's heights at the corners of the `cell` m lattice cell, as the two triangles
 /// the ground mesh splits it into (diagonal from the cell's lower-right to its upper-left corner).
 fn drawn_height(ground: &dyn Fn(f64, f64) -> Option<f64>, e: f64, n: f64, cell: f64) -> Option<f64> {
@@ -2055,6 +2063,7 @@ fn drawn_height(ground: &dyn Fn(f64, f64) -> Option<f64>, e: f64, n: f64, cell: 
 /// How far the terrain at `t`'s centre stands over the lowest ground drawn under its trunk's footprint (both cell sizes of
 /// the mesh), plus [`FOOT_BURY`]: the sink that keeps a trunk's foot in the drawn ground instead of over it.
 fn foot_sink(t: &TreePlacement, ground: &dyn Fn(f64, f64) -> Option<f64>) -> f64 {
+    let ground = &once(ground);
     let r = FOOT_BASE + FOOT_SHARE * t.height;
     let centre = ground(t.e, t.n).unwrap_or(t.ground_z);
     let rim = (0..8).map(|k| {

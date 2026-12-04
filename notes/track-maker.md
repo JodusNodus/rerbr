@@ -979,10 +979,23 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - The road's cloud (`paved::Cloud`, `roadfit::load`) holds the returns `paved::KEPT` 40 m about the line
   (`lidar::Near`, `lidar::read_near`: tiles in parallel, a tile outside not decoded), not the route's bounding box; the
   side roads' widths read a cloud of their own, 20 m about each stub (`cli.rs`).
-- Measured (Chevron, 14.2 km, warm memo, 4 Dec): 1400 s at 4 threads before; 582 s at 12 threads with the above, peak
-  12.3 GB (16.2 before the corridor), the stage's files the same (zip CRCs, ini, json). Piece 6.9-7.7 km: 98 s -> 54 s.
-  Still on one thread at 12: the first 30 s, about 60 s around the re-meshing, side roads and fences, 35 s after
-  `place_rows`' parallel part, 25 s at the cards; the ground pictures keep 8 of 12 busy (145 s).
+- Exact shortcuts for questions asked millions of times (each gives the scan's answer to the bit): the distance to a
+  line or to its samples by runs of 32 with a circle about each (`trees::Runs`, `trees::Nearest`, `build::Samples`:
+  far rings, far trees, the plan line's callers in `cli.rs`); a line's box before its distance (`trees::bounds`,
+  `outside`: side roads and tracks in `with_cut`'s gate and the trees' `retain`); `Roadside::within` (2 m cells) so
+  `clearing::blocks` probes only a vertex that can block; `treeset`'s `once` (the ground under a model's vertices,
+  asked once a point in `root_exposure` and `foot_sink`); `meadow`'s cover asks the slope only of a pixel that grows
+  (rows in parallel); `sideroads::clip_start` asks the flank's reach only of a vertex behind the start.
+- Measured (Chevron, 14.2 km, warm memo, 12 threads, 4 Dec): 1400 s at 4 threads before; 582 s with the parallel
+  steps and the corridor; 340 s with the shortcuts (CPU 55.6 -> 29.4 min), peak 12 GB (16.2 before the corridor), the
+  stage's files the same every time (zip CRCs, ini, json). Piece 6.9-7.7 km: 98 -> 54 -> 47 s.
+- What is left (profile of the 582 s build): the ground closure, `with_cut` -> `profile::level` -> `dem::Dem::height`,
+  was 45 % of the CPU: near the road a height is 19 stations of two lookups, each an inverse Lambert and a Mercator
+  (about 15 libm calls). No exact shortcut found; an interpolated projection would move heights by about 1e-9 m.
+  On one thread: `bankprops::build` 15 s, the bridges' `open` 9 s, the vista's `cells` 12 s, the first 30 s.
+- Profiling without perf (`perf_event_paranoid` 2): the build as gdb's child, a SIGINT every few seconds and
+  `thread apply all bt` (binary with `debug = "line-tables-only"`); the stacks of the samples with few busy threads
+  name the serial stretches.
 - A change for speed keeps the stage's files the same: build a piece and the full stage before and after and compare.
 - Cache keys: `VIEW`, `BAKE_VERSION`, `SHRUB_VERSION`, `TS_COMPOSE`, stamps (` flare3`, `reduced1 share0.12`). Grades, `sat`,
   `shade`, `crown` passes, `thinned`, `twighaze` and `foot_sink` run after the cache (no bump); ground pictures are not cached.
