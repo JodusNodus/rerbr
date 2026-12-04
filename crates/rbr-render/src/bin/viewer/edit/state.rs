@@ -188,7 +188,7 @@ impl Doc {
         trimmed: bool,
     ) -> Item {
         self.checkpoint();
-        self.edits.trims.push(Trim { polygon, max_height, min_height, trimmed });
+        self.edits.trims.push(Trim { polygon, max_height, min_height, trimmed, kind: String::new() });
         Item::Trim(self.edits.trims.len() - 1)
     }
 

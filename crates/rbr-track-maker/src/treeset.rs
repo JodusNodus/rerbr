@@ -2462,7 +2462,7 @@ impl Models {
     ) -> HedgeRows<'_> {
         use crate::hedgeset::{self, Point, Spec};
         let Some(set) = self.hedges.as_ref() else { return HedgeRows::default() };
-        let (mut at, mut points) = (Vec::new(), Vec::new());
+        let (mut at, mut points, mut named) = (Vec::new(), Vec::new(), Vec::new());
         for (i, t) in trees.iter().enumerate() {
             if t.kind != Kind::Shrub || t.fill || t.cover != Cover::None {
                 continue;
@@ -2483,6 +2483,7 @@ impl Models {
             }
             at.push(i);
             points.push(Point { e: t.e, n: t.n, height, neat: is_neat });
+            named.push(trim.filter(|x| x.trimmed).and_then(|x| hedgeset::Species::clipped(&x.kind)));
         }
         let (mut placed, mut used, mut promoted, mut neat_overgrown) = (Vec::new(), Vec::new(), Vec::new(), 0);
         let found = hedgeset::rows(&points);
@@ -2490,7 +2491,8 @@ impl Models {
         let kins: Vec<_> = stubs.iter().map(|s| Some(hedgeset::stub_species(s, &found, set.field_photo()))).collect();
         let rows = found.len();
         for (n, row) in found.into_iter().chain(stubs).enumerate() {
-            let species = if n >= rows { kins[n - rows] } else { None };
+            // The species a trimmed hand hedge names, else a stub's kin, else by the row's hash.
+            let species = row.used.first().and_then(|&k| named[k]).or(if n >= rows { kins[n - rows] } else { None });
             let spec = Spec { species, trimmed: Some(row.neat) };
             // One or two lone shrubs of a trimmed look stand as a box in a pasture or a yard, not as a hedge: the video shows
             // such places as open fence line, so they are not drawn.
@@ -4551,11 +4553,18 @@ mod tests {
             assert!(drawn(q) > 1.0, "{q:?}");
         }
         let mid = (a + b) / 2.;
+        let trim = |polygon, max_height, min_height| Trim {
+            polygon,
+            max_height,
+            min_height,
+            trimmed: true,
+            kind: String::new(),
+        };
         let trims = vec![
-            Trim { polygon: square(mid, 0., (b - a) / 2. + 3.), max_height: 1., min_height: None, trimmed: true },
+            trim(square(mid, 0., (b - a) / 2. + 3.), 1., None),
             // The last trim over a shrub wins.
-            Trim { polygon: square(b, 0., 2.), max_height: 2., min_height: None, trimmed: true },
-            Trim { polygon: square(low, 0., 2.), max_height: 3., min_height: Some(1.2), trimmed: true },
+            trim(square(b, 0., 2.), 2., None),
+            trim(square(low, 0., 2.), 3., Some(1.2)),
         ];
         let placed = models.place(&trees, ground, &|_, _| true, &|_| false, &|_| false, &trims);
         // The trimmed shrubs draw exactly at the clamp, as neat boxes; the second takes the later trim's 2 m.
@@ -4586,6 +4595,7 @@ mod tests {
             max_height: 1.5,
             min_height: None,
             trimmed: false,
+            kind: String::new(),
         }];
         let capped = models.place(&trees, ground, &|_, _| true, &|_| false, &|_| false, &loose);
         assert!(capped.iter().any(|q| q.model.starts_with("synthetic/shrub")));

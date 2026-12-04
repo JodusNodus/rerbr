@@ -235,6 +235,7 @@ pub fn hedge_trims(edits: &ed::Edits) -> Vec<ed::Trim> {
                     max_height: h.height,
                     min_height: Some(if h.trimmed { h.height } else { h.height * 0.85 }),
                     trimmed: h.trimmed,
+                    kind: h.kind.clone(),
                 }
             })
         })

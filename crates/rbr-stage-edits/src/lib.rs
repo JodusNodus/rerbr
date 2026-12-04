@@ -398,6 +398,9 @@ pub struct Trim {
     /// Whether the shrubs read as a trimmed hedge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trimmed: bool,
+    /// The trimmed hedge's species, free text (beech, hornbeam, conifer, ...); empty: any.
+    #[serde(default, rename = "type", skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 impl Trim {

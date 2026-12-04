@@ -117,6 +117,23 @@ impl Species {
         })
     }
 
+    /// The clipped species a hand hedge's free text names (`conifer (leyland), clipped`, `beech`), if any.
+    pub fn clipped(text: &str) -> Option<Self> {
+        let text = text.to_lowercase();
+        let named = |names: &[&str]| names.iter().any(|n| text.contains(n));
+        if named(&["conifer", "thuja", "leyland", "cypress", "spruce", "yew"]) {
+            Some(Self::ClipConifer)
+        } else if named(&["hornbeam"]) {
+            Some(Self::ClipHornbeam)
+        } else if named(&["beech"]) {
+            Some(Self::ClipBeech)
+        } else if named(&["privet", "laurel", "box"]) {
+            Some(Self::ClipPrivet)
+        } else {
+            None
+        }
+    }
+
     /// The gain on the species' atlas and parts: the broadleaf grade, the privet's dark green evergreen leaf lifted to a clipped hedge's.
     fn grade(self) -> [f32; 3] {
         match self {
@@ -245,11 +262,13 @@ const LINE_SHARE: f64 = 0.8;
 /// The most a row's section is scaled up (its depth grows with it: 1.9 m high sections are 1.4 m deep).
 const MAX_SIZE: f64 = 1.5;
 /// A row this much taller than its section at [`MAX_SIZE`] (a hand-set hedge of 3.5-5 m: Street View's clipped conifer
-/// and beech walls, Chevron 2.6 km) gets a second course of the same section over the first, [`TALL_INSET`] of its size so
-/// the two courses' faces do not lie in one plane, its top at the row's height and at most [`TALL_MOST`] of the first's.
+/// and beech walls, Chevron 2.6 km) gets up to two more courses of the same section over the first, each [`TALL_INSET`]
+/// of the size below so the courses' faces do not lie in one plane, rising at most [`TALL_RISE`] of its size over the
+/// one below (the rest overlaps: at 0.94 the lumpy top of one course and the open foot of the next left gaps to see
+/// through), the last's top at the row's height.
 const TALL_FROM: f64 = 1.1;
 const TALL_INSET: f64 = 0.96;
-const TALL_MOST: f64 = 1.9;
+const TALL_RISE: f64 = 0.7;
 /// The least a row's section is scaled (a 2 m section drawn at 1.5 m): the LiDAR under-reads thin hedges (1.1 m at Chevron s 5300, a trimmed 1.6 m hedge in the video), and a smaller one shows the fence and verge under it.
 const MIN_SIZE: f64 = 0.75;
 
@@ -775,7 +794,7 @@ impl HedgeSet {
         ground: &dyn Fn(f64, f64) -> Option<f64>,
         near: &dyn Fn([f64; 3]) -> bool,
     ) -> Vec<Placed<'a>> {
-        let (mut out, mut upper) = (Vec::new(), Vec::new());
+        let (mut out, mut upper) = (Vec::new(), [Vec::new(), Vec::new()]);
         let Some(first) = line.first() else { return out };
         let cell_bits = hash((first[0] / 60.).floor() * 60., (first[1] / 60.).floor() * 60.);
         let bits = hash(first[0], first[1]);
@@ -883,19 +902,26 @@ impl HedgeSet {
                 let model = if near(position) { &section.key } else { &section.cards };
                 let width = step * OVERLAP / (section.length * size);
                 out.push(Placed { model, position, size, width, angle: -heading });
-                // A row taller than a section at its largest: a second course over the first, its top at the row's height.
-                if wanted > size * TALL_FROM {
-                    let over = size * TALL_INSET;
-                    let lift = (wanted.min(size * TALL_MOST) - over) * section.height;
-                    let position = [position[0], position[1], position[2] + lift];
-                    upper.push(Placed { model, position, size: over, width: width / TALL_INSET, angle: -heading });
+                // A row taller than a section at its largest: further courses over the first, up to the row's height.
+                let (mut top, mut over) = (size, size);
+                for course in &mut upper {
+                    if wanted <= top * TALL_FROM {
+                        break;
+                    }
+                    over *= TALL_INSET;
+                    top = wanted.min(top + over * TALL_RISE);
+                    let position = [position[0], position[1], position[2] + (top - over) * section.height];
+                    course.push(Placed { model, position, size: over, width: width * size / over, angle: -heading });
                 }
             }
             s += step;
             index += 1;
         }
         self.round_ends(&mut out);
-        out.extend(upper);
+        for mut course in upper {
+            self.round_ends(&mut course);
+            out.extend(course);
+        }
         out
     }
 
@@ -1061,6 +1087,14 @@ fn clip_from_bytes(bytes: &[u8]) -> Option<Clip> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hand_hedge_names_its_clipped_species() {
+        assert_eq!(Species::clipped("conifer (leyland/spruce), clipped"), Some(Species::ClipConifer));
+        assert_eq!(Species::clipped("Beech"), Some(Species::ClipBeech));
+        assert_eq!(Species::clipped("laurel"), Some(Species::ClipPrivet));
+        assert_eq!((Species::clipped(""), Species::clipped("hawthorn")), (None, None));
+    }
 
     #[test]
     fn rows_are_kept_in_every_way_and_their_heights_follow() {
