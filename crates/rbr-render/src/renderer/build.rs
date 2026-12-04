@@ -538,14 +538,8 @@ impl Renderer {
         };
         let depth_size = (1, 1);
         let depth_view = depth_view(&device, depth_size);
-        let cloud_volume = cloud_volume::CloudVolume::new(
-            &context,
-            &queue,
-            &frame_layout,
-            (&depth_view, depth_size),
-            &frames[0].buffer,
-            cloud_shadow_view,
-        );
+        let cloud_volume =
+            cloud_volume::CloudVolume::new(&context, &queue, &frame_layout, &frames[0].buffer, cloud_shadow_view);
         let sky = context.sky_pipeline(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sky"),
             bind_group_layouts: &[Some(&frame_layout), Some(cloud_volume.sky_layout())],
@@ -671,7 +665,6 @@ impl Renderer {
             depth_view,
             sun_mask,
             cloud_volume,
-            shadow_params: std::cell::Cell::new([0.0; 4]),
             shadow_layers,
             shadow_pipelines,
             shadow_frame,

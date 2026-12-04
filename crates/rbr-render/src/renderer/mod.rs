@@ -124,10 +124,6 @@ pub struct Renderer {
     sun_mask: SunMask,
     /// The volumetric clouds over the main view's sky.
     cloud_volume: cloud_volume::CloudVolume,
-    /// The shadow map's parameters ([`cloud_volume::shadow_params`]) of the main view's frame being drawn: the map is
-    /// drawn for the main eye, so the mirrors and the cubes read these rather than their own eye's. The frames before
-    /// the main view's read the last frame's.
-    shadow_params: std::cell::Cell<[f32; 4]>,
     /// The car's sun and contact shadows ([`SHADOW_SIZE`](shadows::SHADOW_SIZE), [`GROUND_REACH`](shadows::GROUND_REACH)): the map's two
     /// layers, the pipelines that draw into them, and the frame binding those read (the world-anchored frame's buffer
     /// without the map).
@@ -379,7 +375,7 @@ impl Renderer {
         self.day_light().is_some()
     }
 
-    /// Sets the time in seconds the moving parts of the frame are drawn at (water, rain, clouds, stars).
+    /// Sets the time in seconds the moving parts of the frame are drawn at (water, rain, stars).
     pub fn set_time(&mut self, seconds: f32) {
         self.time = seconds;
     }
@@ -501,7 +497,7 @@ impl Renderer {
     fn wind(&self) -> [f32; 4] {
         let rain = self.effects.rain();
         let landing = if self.wetness >= 1.0 { rain } else { 0.0 };
-        let (_, start) = cloud_volume::drift(&self.atmosphere);
+        let (_, start) = cloud_volume::field(&self.atmosphere);
         [self.time, start[0], landing, start[1]]
     }
 }

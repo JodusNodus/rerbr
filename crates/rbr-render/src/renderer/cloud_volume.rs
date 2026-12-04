@@ -1,13 +1,15 @@
-//! The volumetric clouds (ours, `cloud_volume.wgsl`): their noise made once (`cloud_noise.wgsl`), and each main-view frame by day the weather
-//! map around the eye and the march at half the frame's size, blended into the last frame's, which the sky's draw
-//! lays over the sky (`fs_sky`).
+//! The volumetric clouds (ours, `cloud_volume.wgsl`): their noise made once (`cloud_noise.wgsl`); the clouds stand
+//! still, so they are marched once into a panorama of the upper sky about a point (the anchor, the eye when it was
+//! marched) and a small dome for the reflections, which the sky's draw lays over the sky (`fs_sky`), and marched
+//! again only when what they show changes ([`Key`]) or the eye has gone [`MOVE`] or [`RISE`] from the anchor: then
+//! into the other panorama, a band of rows a frame, faded in over [`FADE`] frames. The shadow map is drawn again only when the eye leaves its middle.
 
 use super::pipelines::{texture_entry, TEXTURE};
-use super::{depth_binding, Context};
+use super::Context;
 use crate::atmosphere::{Atmosphere, Clouds};
 use crate::gpu_util::{self, FILTERING, UNIFORM};
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 use std::cell::Cell;
 
 pub mod survey;
@@ -20,26 +22,31 @@ const WEATHER_SIZE: u32 = 512;
 /// (`fs_cloud_shadow`, `volume_shadow` in `volume_shadow.wgsl`).
 pub(super) const SHADOW_SIZE: u32 = 512;
 pub(super) const SHADOW_REACH: f32 = 8192.0;
+/// How far the eye goes from the shadow map's middle before it is drawn again, metres: the map holds the shadows
+/// [`SHADOW_REACH`] / 2 each side, past the farthest ground a view shows in sun.
+const SHADOW_MOVE: f32 = 1000.0;
 const SHADOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
-/// The dome's side, texels: the clouds over the upper hemisphere for the reflections and mirrors (`fs_cloud_dome`).
+/// The panorama's side, texels: the main view's clouds over the upper hemisphere (`cloud_dome_uv`), about 23 texels a
+/// degree at the horizon and 30 overhead, as the half-size march they replace at 4K (`fs_cloud_dome`).
+const PANORAMA_SIZE: u32 = 2048;
+/// The dome's side, texels: the clouds over the upper hemisphere for the reflections and mirrors.
 const DOME_SIZE: u32 = 256;
+/// The panorama is marched again in this many bands of rows, one a frame.
+const BANDS: u32 = 16;
+/// How far the eye goes from the anchor before the clouds are marched again, metres: across, and up or down. A cloud
+/// a kilometre up overhead shifts by 45 degrees over the first; the change fades over [`FADE`] frames.
+const MOVE: f32 = 1000.0;
+const RISE: f32 = 100.0;
+const FADE: u32 = 60;
 /// The weather map's side, metres: twice the farthest cloud marched (`VOLUME_REACH` in `cloud_volume.wgsl`).
 const WEATHER_REACH: f32 = 120_000.0;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const WEATHER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
 
-/// The most frames the history is counted to hold: past `1 / VOLUME_BLEND` in `cloud_volume.wgsl` the count no longer
-/// changes the blend.
-const HELD_MOST: u32 = 16;
-
-/// How fast the clouds drift over the stage, metres a second (ours).
-const DRIFT_SPEED: f32 = 11.0;
-
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 struct Params {
-    previous: [[f32; 4]; 4],
-    state: [f32; 4],
+    eye: [f32; 4],
     weather: [f32; 4],
     layer: [f32; 4],
     shape: [f32; 4],
@@ -47,14 +54,15 @@ struct Params {
 }
 
 /// The sky's own clouds (ours), from a hash of the section and the cover chosen over it, so that each stage and weather
-/// has its own: the direction they drift in (metres a second) and where their field starts (units of the layer,
-/// `cloud_at` in `cloud_volume.wgsl`).
-pub(super) fn drift(a: &Atmosphere) -> ([f32; 2], [f32; 2]) {
+/// has its own: the wind's direction (a unit vector over the stage's x and z), which the cirrus' streaks and the dimpled
+/// sheet's rolls lie along, and where their field starts (units of the layer, `cloud_at` in `cloud_volume.wgsl`). The
+/// clouds stand still (user decision 2026-12-03).
+pub(super) fn field(a: &Atmosphere) -> ([f32; 2], [f32; 2]) {
     let key = format!("{}/{:?}", a.section.as_deref().unwrap_or(""), a.clouds);
     let hash = key.bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
     let angle = (hash & 0xffff) as f32 / 65536.0 * std::f32::consts::TAU;
     let start = [((hash >> 16) & 0xff) as f32 * 7.3, (hash >> 24) as f32 * 7.3];
-    ([angle.cos() * DRIFT_SPEED, angle.sin() * DRIFT_SPEED], start)
+    ([angle.cos(), angle.sin()], start)
 }
 
 /// The clouds' layer by the sky's cover (ours): its base over the eye and thickness (metres), the cirrus' cover and
@@ -87,17 +95,13 @@ pub(super) fn shadow_height(a: &Atmosphere) -> f32 {
     layer[0] + 0.3 * layer[1]
 }
 
-/// The shadow map's parameters for `eye` (`Params::shadow`, `FrameUniform::cloud_shadow`): its corner's stage x and
-/// z snapped to its texels (so the map does not pop as the eye moves), its side in metres, and the height it is
-/// worked out at (the eye's); 0 when the volume is not shown. Another pass (the volume's) reads the same map by
-/// these.
-pub(super) fn shadow_params(eye: Vec3, shown: bool) -> [f32; 4] {
-    if !shown {
-        return [0.0; 4];
-    }
+/// The shadow map's parameters about `eye` with the clouds marched from a point `height` up: its corner's stage x
+/// and z snapped to its texels, its side in metres, and the height it is worked out at. Another pass (the volume's)
+/// and the metering read the same map by these.
+fn shadow_params(eye: Vec3, height: f32) -> [f32; 4] {
     let texel = SHADOW_REACH / SHADOW_SIZE as f32;
     let corner = ((Vec2::new(eye.x, eye.z) - SHADOW_REACH * 0.5) / texel).floor() * texel;
-    [corner.x, corner.y, SHADOW_REACH, eye.y]
+    [corner.x, corner.y, SHADOW_REACH, height]
 }
 
 /// The shadow map's target and its sampler ([`SHADOW_FORMAT`]): each texel the sun's transmittance through the volume
@@ -120,37 +124,56 @@ pub(super) struct CloudVolume {
 }
 
 struct Passes {
-    march_layout: wgpu::BindGroupLayout,
     march: wgpu::RenderPipeline,
-    dome: wgpu::RenderPipeline,
     weather_pass: wgpu::RenderPipeline,
     shadow_pass: wgpu::RenderPipeline,
     /// The shadow map's pass's group 0: the frame's uniform buffer alone (`Passes::new`).
     shadow_frame: wgpu::BindGroup,
     resources: Resources,
-    /// The weather pass's group 2 (the parameters) and both passes' empty group 1.
+    /// The weather pass's group 2 (the parameters), the march's, and both passes' empty group 1.
     params_group: wgpu::BindGroup,
+    march_group: wgpu::BindGroup,
     empty: wgpu::BindGroup,
-    targets: Targets,
-    /// The frames marched, the image the last one wrote, the last frame's rotation-only clip matrix and the frames
-    /// the history has held since it had none (at most [`HELD_MOST`]).
-    frame: Cell<u32>,
-    current: Cell<usize>,
-    previous: Cell<Option<Mat4>>,
-    held: Cell<u32>,
+    /// Two panoramas and two domes: the shown one and the one marched next (or faded from).
+    panoramas: [wgpu::TextureView; 2],
+    domes: [wgpu::TextureView; 2],
+    /// The sky's group with each panorama in front.
+    sky: [wgpu::BindGroup; 2],
+    cache: Cell<Option<Cache>>,
+    /// What [`CloudVolume::update`] found due for [`CloudVolume::draw`].
+    due: Cell<Due>,
 }
 
-/// A view's march from frame to frame: its images and domes, the frames marched, the image last written, the last
-/// rotation-only clip matrix and the frames held ([`CloudVolume::exchange`]).
-pub(super) struct CloudHistory {
-    targets: Targets,
-    frame: u32,
-    current: usize,
-    previous: Option<Mat4>,
-    held: u32,
+/// The passes due this frame: the whole march into a panorama, a band of the next one, the shadow map.
+#[derive(Clone, Copy, Default)]
+struct Due {
+    all: Option<usize>,
+    band: Option<(usize, u32)>,
+    shadow: bool,
 }
 
-/// What the march reads besides the depth and its history.
+/// What the march reads besides the frame's light and its parameters, whose change marches the clouds again: the
+/// sun's direction, the cover, the layer's and shapes' parameters ([`layer`]) and the day's sun and sky light.
+type Key = [f32; 20];
+
+/// What the panoramas hold.
+#[derive(Clone, Copy)]
+struct Cache {
+    key: Key,
+    /// The front panorama's anchor, and the ground height the layer's base is over ([`layer`]; the first anchor's,
+    /// so the layer and its shadows stay put in the world as the eye climbs or falls, until it climbs half the base).
+    anchor: Vec3,
+    ground: f32,
+    front: usize,
+    /// The panorama being marched into the back one: its anchor and ground, and its next band.
+    next: Option<(Vec3, f32, u32)>,
+    /// Frames left of the fade from the back panorama to the front one.
+    fade: u32,
+    /// The shadow map's parameters as drawn ([`shadow_params`]), zero before.
+    shadow: [f32; 4],
+}
+
+/// What the march reads besides the frame and the parameters.
 struct Resources {
     shape: wgpu::TextureView,
     detail: wgpu::TextureView,
@@ -159,32 +182,20 @@ struct Resources {
     params: wgpu::Buffer,
 }
 
-/// The two images the frames alternate between, at half the frame's size, and the two domes; the march's and the
-/// dome's groups writing each (reading the other as its history) and the sky's group reading both.
-struct Targets {
-    images: [wgpu::TextureView; 2],
-    domes: [wgpu::TextureView; 2],
-    march: [wgpu::BindGroup; 2],
-    dome_march: [wgpu::BindGroup; 2],
-    sky: [wgpu::BindGroup; 2],
-}
-
 impl CloudVolume {
-    /// The clouds for `context` over the main view's `depth` of `size` pixels when `on`, else the placeholder the sky
-    /// draw binds. `shadow` is the shadow map's target ([`shadow_target`]), which the volume draws into and the
-    /// frame's bind groups read.
+    /// The clouds for `context`. `shadow` is the shadow map's target
+    /// ([`shadow_target`]), which the volume draws into and the frame's bind groups read.
     pub(super) fn new(
         context: &Context,
         queue: &wgpu::Queue,
         frame_layout: &wgpu::BindGroupLayout,
-        (depth, size): (&wgpu::TextureView, (u32, u32)),
         frame_uniform: &wgpu::Buffer,
         shadow_view: wgpu::TextureView,
     ) -> CloudVolume {
         let device = &context.device;
         let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud image"),
-            entries: &[texture_entry(7, TEXTURE), texture_entry(8, TEXTURE)],
+            entries: &[7, 8, 11, 12].map(|binding| texture_entry(binding, TEXTURE)),
         });
         let clear = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("no clouds"),
@@ -205,118 +216,150 @@ impl CloudVolume {
             wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
         );
         let clear = clear.create_view(&Default::default());
-        let placeholder = sky_group(device, &sky_layout, (&clear, &clear));
-        let passes = Some(Passes::new(context, queue, frame_layout, frame_uniform, &sky_layout, (depth, size)));
+        let placeholder = sky_group(device, &sky_layout, [&clear; 4]);
+        let passes = Some(Passes::new(context, queue, frame_layout, frame_uniform, &sky_layout));
         CloudVolume { sky_layout, placeholder, shadow_view, passes }
     }
 
     /// The shadow map's target: another pass (the volume's) binds it in its own group (with a sampler of its
-    /// own) and reads the map by [`shadow_params`] (`volume_shadow` in `volume_shadow.wgsl`).
+    /// own) and reads the map by [`CloudVolume::shadow_params`] (`volume_shadow` in `volume_shadow.wgsl`).
     pub(crate) fn shadow_map(&self) -> &wgpu::TextureView {
         &self.shadow_view
+    }
+
+    /// The shadow map's parameters as drawn ([`shadow_params`]); zero before it is (all sunlit).
+    pub(super) fn shadow_params(&self) -> [f32; 4] {
+        self.cache().map_or([0.0; 4], |c| c.shadow)
     }
 
     pub(super) fn sky_layout(&self) -> &wgpu::BindGroupLayout {
         &self.sky_layout
     }
 
-    /// Whether the clouds have marched into the current images and domes (empty before).
+    pub(super) fn on(&self) -> bool {
+        self.passes.is_some()
+    }
+
+    fn cache(&self) -> Option<Cache> {
+        self.passes.as_ref().and_then(|p| p.cache.get())
+    }
+
+    /// Whether the clouds have been marched into the panorama and dome (empty before).
     pub(super) fn marched(&self) -> bool {
-        self.passes.as_ref().is_some_and(|p| p.previous.get().is_some())
+        self.cache().is_some()
     }
 
-    /// The sky draw's group 1: the image the last march wrote.
+    /// The share of the panorama faded from still showing (`frame.clouds.y`).
+    pub(super) fn fade(&self) -> f32 {
+        self.cache().map_or(0.0, |c| c.fade as f32 / FADE as f32)
+    }
+
+    /// The sky draw's group 1: the front panorama and dome, and the ones faded from.
     pub(super) fn sky_group(&self) -> &wgpu::BindGroup {
-        self.passes.as_ref().map_or(&self.placeholder, |p| &p.targets.sky[p.current.get()])
+        self.passes.as_ref().map_or(&self.placeholder, |p| &p.sky[p.cache.get().map_or(0, |c| c.front)])
     }
 
-    /// Puts `history` in place of the drawn view's (a fresh one for the frame's `depth` of `size` when `None`) and
-    /// gives the drawn view's back: a triple screen's views each march their own (`super::views`). `None` without the
-    /// clouds.
-    pub(super) fn exchange(
-        &mut self,
-        device: &wgpu::Device,
-        history: Option<CloudHistory>,
-        (depth, size): (&wgpu::TextureView, (u32, u32)),
-    ) -> Option<CloudHistory> {
-        let p = self.passes.as_mut()?;
-        let history = history.unwrap_or_else(|| CloudHistory {
-            targets: Targets::new(device, (&p.march_layout, &self.sky_layout), &p.resources, depth, size),
-            frame: 0,
-            current: 0,
-            previous: None,
-            held: 0,
-        });
-        Some(CloudHistory {
-            targets: std::mem::replace(&mut p.targets, history.targets),
-            frame: p.frame.replace(history.frame),
-            current: p.current.replace(history.current),
-            previous: p.previous.replace(history.previous),
-            held: p.held.replace(history.held),
-        })
-    }
-
-    pub(super) fn resize(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, size: (u32, u32)) {
-        if let Some(p) = &mut self.passes {
-            p.targets = Targets::new(device, (&p.march_layout, &self.sky_layout), &p.resources, depth, size);
-            p.previous.set(None);
-        }
-    }
-
-    /// Draws the weather map around `eye` and marches the clouds of `atmosphere` with the world-anchored `frame`
-    /// (whose rotation-only clip matrix is `sky_view_projection`), reading the prepass's depth when it is this
-    /// frame's (`depth_fresh`).
-    pub(super) fn draw(
-        &self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        (frame, atmosphere): (&wgpu::BindGroup, &Atmosphere),
-        (eye, sky_view_projection): (Vec3, Mat4),
-        depth_fresh: bool,
-    ) {
+    /// Works out what of the clouds of `atmosphere` under the day's light `day` (its sun and sky, `frame.day_sun`,
+    /// `day_sky`) is due for the eye at `eye`, for [`CloudVolume::draw`]: all of them the first time and when `day` or
+    /// the clouds change, a band of the next panorama a frame once the eye has gone far from the anchor; and the
+    /// shadow map when the eye leaves its middle. Before the frame's uniforms, which carry the shadow map's parameters
+    /// ([`CloudVolume::shadow_params`]) as it will be drawn.
+    pub(super) fn update(&self, queue: &wgpu::Queue, atmosphere: &Atmosphere, day: [[f32; 4]; 2], eye: Vec3) {
         let Some(p) = &self.passes else { return };
-        let texel = WEATHER_REACH / WEATHER_SIZE as f32;
-        let corner = ((Vec2::new(eye.x, eye.z) - WEATHER_REACH * 0.5) / texel).floor() * texel;
-        let previous = p.previous.replace(Some(sky_view_projection));
-        let held = if previous.is_some() { p.held.get() } else { 0 };
-        p.held.set((held + 1).min(HELD_MOST));
         let (layer, shape) = layer(atmosphere);
-        let params = Params {
-            previous: previous.unwrap_or(Mat4::IDENTITY).to_cols_array_2d(),
-            state: [p.frame.get() as f32, held as f32, f32::from(u8::from(depth_fresh)), 0.0],
-            weather: [corner.x, corner.y, WEATHER_REACH, 0.0],
-            layer,
-            shape,
-            shadow: shadow_params(eye, true),
+        let sun = atmosphere.sun_direction;
+        let mut key = [0.0; 20];
+        key[..12].copy_from_slice(&[[sun.x, sun.y, sun.z, atmosphere.cloud_layer()], layer, shape].concat());
+        key[12..].copy_from_slice(&[day[0], day[1]].concat());
+        let fresh = !p.cache.get().is_some_and(|c| c.key == key);
+        let mut cache = match p.cache.get() {
+            Some(cache) if !fresh => cache,
+            _ => Cache { key, anchor: eye, ground: eye.y, front: 0, next: None, fade: 0, shadow: [0.0; 4] },
         };
-        p.frame.set((p.frame.get() + 1) % 64);
+        cache.fade = cache.fade.saturating_sub(1);
+        let far = Vec2::new(eye.x - cache.anchor.x, eye.z - cache.anchor.z).length() > MOVE
+            || (eye.y - cache.anchor.y).abs() > RISE;
+        if cache.next.is_none() && cache.fade == 0 && far {
+            // The layer stays over the first anchor's ground until the eye climbs half its base.
+            let ground = if eye.y - cache.ground > 0.5 * layer[0] { eye.y } else { cache.ground };
+            cache.next = Some((eye, ground, 0));
+        }
+        // The parameters of the panorama marched this frame (the next one, else the front one), which the shadow map
+        // also reads: the layer's base over the anchor, the weather map about it.
+        let (anchor, ground) = cache.next.map_or((cache.anchor, cache.ground), |(anchor, ground, _)| (anchor, ground));
+        let texel = WEATHER_REACH / WEATHER_SIZE as f32;
+        let corner = ((Vec2::new(anchor.x, anchor.z) - WEATHER_REACH * 0.5) / texel).floor() * texel;
+        let params = Params {
+            eye: anchor.extend(0.0).to_array(),
+            weather: [corner.x, corner.y, WEATHER_REACH, 0.0],
+            layer: [layer[0] - (anchor.y - ground), layer[1], layer[2], layer[3]],
+            shape,
+            shadow: shadow_params(eye, anchor.y),
+        };
         queue.write_buffer(&p.resources.params, 0, bytemuck::bytes_of(&params));
-        let current = 1 - p.current.get();
-        p.current.set(current);
+        let mut due = Due { all: fresh.then_some(cache.front), band: None, shadow: false };
+        if let Some((anchor, ground, band)) = cache.next {
+            due.band = Some((1 - cache.front, band));
+            cache.next = (band + 1 < BANDS).then_some((anchor, ground, band + 1));
+            if cache.next.is_none() {
+                (cache.front, cache.anchor, cache.ground, cache.fade) = (1 - cache.front, anchor, ground, FADE);
+            }
+        }
         // The shadow map holds the sun's transmittance through the volume: only with the sun out (as `cloud_shadow`
         // reads it, `frame.sun.w` and the sun above the horizon), else the stale map stays unread.
-        let sunny = !atmosphere.night && !atmosphere.overcast() && -atmosphere.sun_direction.y > 0.05;
-        let shadow = sunny.then_some((
-            "cloud shadow",
-            &self.shadow_view,
-            &p.shadow_pass,
-            &p.shadow_frame,
-            &p.targets.march[current],
-        ));
-        let passes = [
-            ("cloud weather", &p.resources.weather, &p.weather_pass, frame, &p.params_group),
-            ("cloud march", &p.targets.images[current], &p.march, frame, &p.targets.march[current]),
-            ("cloud dome", &p.targets.domes[current], &p.dome, frame, &p.targets.dome_march[current]),
-        ]
-        .into_iter()
-        .chain(shadow);
-        for (label, view, pipeline, first, group) in passes {
-            let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
-            gpu_util::full_screen_pass(encoder, label, view, clear, pipeline, &[first, &p.empty, group]);
+        let sunny = !atmosphere.night && !atmosphere.overcast() && -sun.y > 0.05;
+        let middle = Vec2::new(cache.shadow[0], cache.shadow[1]) + SHADOW_REACH * 0.5;
+        let moved = middle.distance(Vec2::new(eye.x, eye.z)) > SHADOW_MOVE;
+        if sunny && (fresh || cache.shadow[2] == 0.0 || moved) {
+            due.shadow = true;
+            cache.shadow = params.shadow;
+        }
+        p.cache.set(Some(cache));
+        p.due.set(due);
+    }
+
+    /// Draws what [`CloudVolume::update`] found due. `frame` is the frame's group 0.
+    pub(super) fn draw(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::BindGroup) {
+        let Some(p) = &self.passes else { return };
+        let due = p.due.take();
+        let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let groups = [frame, &p.empty, &p.march_group];
+        // The weather map and the dome, then the panorama's rows of `band` (all of them without one), into `back`.
+        let march = |encoder: &mut wgpu::CommandEncoder, back: usize, band: Option<u32>| {
+            if band.is_none_or(|band| band == 0) {
+                let weather = [frame, &p.empty, &p.params_group];
+                gpu_util::full_screen_pass(
+                    encoder,
+                    "cloud weather",
+                    &p.resources.weather,
+                    clear,
+                    &p.weather_pass,
+                    &weather,
+                );
+                gpu_util::full_screen_pass(encoder, "cloud dome", &p.domes[back], clear, &p.march, &groups);
+            }
+            let (first, rows) =
+                band.map_or((0, PANORAMA_SIZE), |band| (band * PANORAMA_SIZE / BANDS, PANORAMA_SIZE / BANDS));
+            let mut pass = gpu_util::colour_pass(encoder, "cloud panorama", &p.panoramas[back], wgpu::LoadOp::Load);
+            pass.set_pipeline(&p.march);
+            for (index, group) in groups.into_iter().enumerate() {
+                pass.set_bind_group(index as u32, group, &[]);
+            }
+            pass.set_scissor_rect(0, first, PANORAMA_SIZE, rows);
+            pass.draw(0..3, 0..1);
+        };
+        if let Some(front) = due.all {
+            march(encoder, front, None);
+        }
+        if let Some((back, band)) = due.band {
+            march(encoder, back, Some(band));
+        }
+        if due.shadow {
+            let groups = [&p.shadow_frame, &p.empty, &p.march_group];
+            gpu_util::full_screen_pass(encoder, "cloud shadow", &self.shadow_view, clear, &p.shadow_pass, &groups);
         }
     }
 }
-
 impl Passes {
     fn new(
         context: &Context,
@@ -324,7 +367,6 @@ impl Passes {
         frame_layout: &wgpu::BindGroupLayout,
         frame_uniform: &wgpu::Buffer,
         sky_layout: &wgpu::BindGroupLayout,
-        (depth, size): (&wgpu::TextureView, (u32, u32)),
     ) -> Passes {
         let device = &context.device;
         let [shape, detail] = [(SHAPE_SIZE, 0), (DETAIL_SIZE, 1)].map(|(side, kind)| noise(device, queue, side, kind));
@@ -351,11 +393,9 @@ impl Passes {
         let march_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud march"),
             entries: &[
-                texture_entry(1, depth_binding()),
                 texture_entry(5, volume),
                 texture_entry(6, volume),
                 texture_entry(7, TEXTURE),
-                texture_entry(8, TEXTURE),
                 texture_entry(9, UNIFORM),
                 texture_entry(10, FILTERING),
             ],
@@ -398,8 +438,7 @@ impl Passes {
                     cache: None,
                 })
             };
-        let march = pipeline(frame_layout, &march_layout, "fs_cloud_march", FORMAT);
-        let dome = pipeline(frame_layout, &march_layout, "fs_cloud_dome", FORMAT);
+        let march = pipeline(frame_layout, &march_layout, "fs_cloud_dome", FORMAT);
         let weather_pass = pipeline(frame_layout, &params_layout, "fs_cloud_weather", WEATHER_FORMAT);
         // The shadow map's pass writes the map, which the frame's group 0 also reads (`binding` 19): its group 0
         // holds the frame's uniform buffer alone, so that the pass never reads and writes the same texture.
@@ -417,73 +456,48 @@ impl Passes {
             layout: &empty_layout,
             entries: &[],
         });
-        let targets = Targets::new(device, (&march_layout, sky_layout), &resources, depth, size);
+        let view = wgpu::BindingResource::TextureView;
+        let march_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud march"),
+            layout: &march_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 5, resource: view(&resources.shape) },
+                wgpu::BindGroupEntry { binding: 6, resource: view(&resources.detail) },
+                wgpu::BindGroupEntry { binding: 7, resource: view(&resources.weather) },
+                wgpu::BindGroupEntry { binding: 9, resource: resources.params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(&resources.sampler) },
+            ],
+        });
+        let panoramas = [(); 2].map(|_| texture(device, FORMAT, (PANORAMA_SIZE, PANORAMA_SIZE)));
+        let domes = [(); 2].map(|_| texture(device, FORMAT, (DOME_SIZE, DOME_SIZE)));
+        let sky =
+            [0, 1].map(|k| sky_group(device, sky_layout, [&panoramas[k], &domes[k], &panoramas[1 - k], &domes[1 - k]]));
         Passes {
-            march_layout,
             march,
-            dome,
             weather_pass,
             shadow_pass,
             shadow_frame,
             resources,
             params_group,
+            march_group,
             empty,
-            targets,
-            frame: Cell::new(0),
-            current: Cell::new(0),
-            previous: Cell::new(None),
-            held: Cell::new(0),
+            panoramas,
+            domes,
+            sky,
+            cache: Cell::new(None),
+            due: Cell::new(Due::default()),
         }
     }
 }
 
-impl Targets {
-    fn new(
-        device: &wgpu::Device,
-        (march_layout, sky_layout): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
-        r: &Resources,
-        depth: &wgpu::TextureView,
-        (width, height): (u32, u32),
-    ) -> Targets {
-        let half = (width.div_ceil(2), height.div_ceil(2));
-        let images = [(); 2].map(|_| texture(device, FORMAT, half));
-        let domes = [(); 2].map(|_| texture(device, FORMAT, (DOME_SIZE, DOME_SIZE)));
-        let group = |history: &wgpu::TextureView| {
-            let view = wgpu::BindingResource::TextureView;
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("cloud march"),
-                layout: march_layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 1, resource: view(depth) },
-                    wgpu::BindGroupEntry { binding: 5, resource: view(&r.shape) },
-                    wgpu::BindGroupEntry { binding: 6, resource: view(&r.detail) },
-                    wgpu::BindGroupEntry { binding: 7, resource: view(&r.weather) },
-                    wgpu::BindGroupEntry { binding: 8, resource: view(history) },
-                    wgpu::BindGroupEntry { binding: 9, resource: r.params.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(&r.sampler) },
-                ],
-            })
-        };
-        let march = [0, 1].map(|k| group(&images[1 - k]));
-        let dome_march = [0, 1].map(|k| group(&domes[1 - k]));
-        let sky = [0, 1].map(|k| sky_group(device, sky_layout, (&images[k], &domes[k])));
-        Targets { images, domes, march, dome_march, sky }
-    }
-}
-
-fn sky_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    (image, dome): (&wgpu::TextureView, &wgpu::TextureView),
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("cloud image"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(image) },
-            wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(dome) },
-        ],
-    })
+/// The sky's group 1: the front panorama and dome, then the ones faded from (`cloud_volume_over`, `cloud_dome_over`).
+fn sky_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, views: [&wgpu::TextureView; 4]) -> wgpu::BindGroup {
+    let entries: Vec<_> = [7, 8, 11, 12]
+        .into_iter()
+        .zip(views)
+        .map(|(binding, view)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) })
+        .collect();
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("cloud image"), layout, entries: &entries })
 }
 
 fn texture(device: &wgpu::Device, format: wgpu::TextureFormat, size: (u32, u32)) -> wgpu::TextureView {
@@ -536,5 +550,5 @@ crate::shader_check::wgsl_layout!(
     the_cloud_params_keeps_the_shaders_layout,
     crate::renderer::SHADER,
     "CloudParams",
-    Params { previous, state, weather, layer, shape, shadow }
+    Params { eye, weather, layer, shape, shadow }
 );

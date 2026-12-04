@@ -155,7 +155,7 @@ pub(super) struct FrameUniform {
     /// ([`crate::relight::Relight`]).
     dusk: [f32; 4],
     /// `x` the clouds' cover ([`Atmosphere::cloud_layer`](crate::atmosphere::Atmosphere::cloud_layer)), `y` unused, `z`
-    /// and `w` their drift, metres a second ([`cloud_volume::drift`](super::cloud_volume::drift)).
+    /// and `w` the wind's direction ([`cloud_volume::field`](super::cloud_volume::field)).
     clouds: [f32; 4],
     /// The physically based sky (`sky_lut.wgsl`, [`crate::skylight`]): `x` unused, `y` the sine of the sun's true
     /// elevation, `z` 1 in the stage's frame, `w` 1 when the height fog is the whole fog
@@ -213,13 +213,13 @@ pub(crate) const MAX_LAMPS: usize = 8;
 impl FrameUniform {
     /// Only the inputs the cloud survey reads. Lighting is neutral: the survey measures transmittance, before
     /// exposure or terrain. `control` can sweep the weather input while holding the cloud type and field fixed.
-    pub(super) fn cloud_survey(a: &crate::atmosphere::Atmosphere, eye: glam::Vec3, time: f32, control: f32) -> Self {
-        let (drift, start) = super::cloud_volume::drift(a);
+    pub(super) fn cloud_survey(a: &crate::atmosphere::Atmosphere, eye: glam::Vec3, control: f32) -> Self {
+        let (wind, start) = super::cloud_volume::field(a);
         Self {
             eye: eye.extend(1.0).to_array(),
             sun: a.sun_direction.extend(f32::from(u8::from(!a.overcast()))).to_array(),
-            wind: [time, start[0], 0.0, start[1]],
-            clouds: [control, 0.0, drift[0], drift[1]],
+            wind: [0.0, start[0], 0.0, start[1]],
+            clouds: [control, 0.0, wind[0], wind[1]],
             day_sun: [1.0; 4],
             day_sky: [1.0; 4],
             ..Self::zeroed()
@@ -315,7 +315,7 @@ impl Renderer {
         // With the physical light the game's light follows the day's (`Renderer::game_light`).
         let (lit, _) = self.game_light();
         let a = &lit;
-        let (drift, _) = super::cloud_volume::drift(a);
+        let (wind, _) = super::cloud_volume::field(a);
         let day = self.day_light();
         // The haze covers the world-anchored draws only; the camera-anchored clouds are the sky.
         let stage_fog = [a.fog_start, a.fog_end];
@@ -446,7 +446,7 @@ impl Renderer {
                 relight: a.relight.map_or([0.0; 4], |r| r.bake_sun.extend(r.strength).to_array()),
                 relight_light: a.relight.map_or([1.0; 4], |r| r.sun.extend(r.ambient).to_array()),
                 dusk: a.relight.map_or([1.0, 1.0, 1.0, 0.0], |r| r.tint.extend(r.lamps).to_array()),
-                clouds: [a.cloud_layer(), 0.0, drift[0], drift[1]],
+                clouds: [a.cloud_layer(), self.cloud_volume.fade(), wind[0], wind[1]],
                 skylight: [0.0, true_sun, f32::from(u8::from(index == 0)), volume],
                 height_fog,
                 car_body: self.car_body.unwrap_or_default().to_cols_array_2d(),
@@ -466,14 +466,7 @@ impl Renderer {
                     .to_array(),
                 // The shadow map is drawn for the main eye: the main view's frames carry its parameters, the
                 // other views the main view's (a frame stale before its own are written).
-                cloud_shadow: match view {
-                    View::Main => {
-                        let params = super::cloud_volume::shadow_params(eye, cloud_volume);
-                        self.shadow_params.set(params);
-                        params
-                    }
-                    _ => self.shadow_params.get(),
-                },
+                cloud_shadow: self.cloud_volume.shadow_params(),
                 car_dirt: [dirt.colour[0], dirt.colour[1], dirt.colour[2], dirt.sheen],
                 cabin: cabin.0,
                 cabin_seen: cabin.1,

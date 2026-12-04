@@ -78,7 +78,7 @@ struct Frame {
     relight_light: vec4<f32>,
     // The ambient light's colour, and w how much the car's lamps light the stage by day (dusk; `relight.rs`).
     dusk: vec4<f32>,
-    // The clouds (`cloud_volume.wgsl`, ours): x their cover (0 to 1), y unused, zw their drift, metres a second.
+    // The clouds (`cloud_volume.wgsl`, ours): x their cover (0 to 1), y the share of the panorama faded from (`cloud_over`), zw the wind's direction.
     clouds: vec4<f32>,
     // The physically based sky (`sky_lut.wgsl`, ours): x 1 when its tables are drawn, y the sine of the sun's true
     // elevation, z 1 in the stage's frame, w 1 when the height fog is the whole fog (`height_fog::is_volume`).
@@ -3206,7 +3206,7 @@ fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {
     }
     var colour: vec3<f32>;
     if (frame.haze.x == 1.0) {
-        colour = cloud_volume_over(base, v.ndc);
+        colour = cloud_volume_over(base, dir);
     } else if (frame.haze.x == 2.0) {
         colour = cloud_dome_over(base, dir);
     } else {
