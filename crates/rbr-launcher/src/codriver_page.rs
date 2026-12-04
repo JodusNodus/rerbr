@@ -821,7 +821,7 @@ mod tests {
         assert_eq!((now.person.as_str(), now.language.as_str()), ("Janne Laahanen", "English"));
         // Every voice of the language is listed, the built-in one first; Janne's three packs by their source.
         let people: Vec<String> = form.voices_in(&now).iter().map(|c| form.voice_name(c)).collect();
-        assert_eq!(people[0], "Daniel (built-in)");
+        assert_eq!(people[0], "Daniel (built in)");
         assert!(people.contains(&"Darren".to_owned()) && people.contains(&"Rita Fullon (Rita Fullon A)".to_owned()));
         assert_eq!(super::calls_text(now.ladder.as_ref()), "Numbers: Hairpin, 1, 2, 3, 4, 5, 6, Flat");
         let shot = |form: &mut Form, name: &str, modal: bool| {
