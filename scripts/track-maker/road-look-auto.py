@@ -11,6 +11,9 @@ detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). 
 0.13 in a closed wood, in seven steps so the road keeps few materials; leaves from 5 trees a station on.
 --osm DIR (the stage cache's osm folder, there after a first build) paints the main roads: edge lines and a dashed centre
 line where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
+It also makes the unpaved stretches: 100 m or more on a way whose `surface` is loose (compacted, gravel, ground, dirt...) or
+a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a brown tint, the
+rough condition and the whole-lane mud coat (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
 HAND has markings of its own, not under every hand section (a section sets the asphalt, not the lines).
@@ -72,8 +75,29 @@ def sections(points, counts, length, step):
     return out
 
 
-def painted(points, osm):
-    """Route ranges of 100 m and more on a primary or secondary way (within 9 m, within 30 degrees of the route's heading)."""
+GRAVEL = {"compacted", "gravel", "fine_gravel", "pebblestone", "unpaved"}
+DIRT = {"ground", "dirt", "earth", "mud", "grass", "sand", "woodchips"}
+UNPAVED = {"tint": [1.0, 0.86, 0.68], "condition": "rough", "dirt": {"kind": "mud", "amount": 1.0, "side": "both"}}
+
+
+def main_road(tags):
+    return tags.get("highway") in ("primary", "secondary")
+
+
+def loose(tags):
+    """The grip of a way's loose surface (gravel or dirt), None where it is paved."""
+    surface = tags.get("surface")
+    if surface in GRAVEL:
+        return "gravel"
+    if surface in DIRT or (surface is None and tags.get("highway") == "track" and tags.get("tracktype") != "grade1"):
+        return "dirt"
+    return False
+
+
+def on_ways(points, osm, pick):
+    """Route ranges of 100 m and more on a way `pick` (of its tags) is true for (the nearest within 9 m and 30 degrees of
+    the route's heading), each with the values `pick` gave along it. A range runs on over up to 150 m without any way (a
+    coarse route strays from a narrow track) and ends at a way `pick` is false for."""
     lidar = sys.modules["lidar_fetch"]
     segments, seen, cell, grid = [], set(), 40.0, {}
     for f in glob.glob(str(Path(osm) / "highways_*.json")):
@@ -81,14 +105,14 @@ def painted(points, osm):
             if w["id"] not in seen and "geometry" in w:
                 seen.add(w["id"])
                 line = [lidar.lb08(n["lon"], n["lat"]) for n in w["geometry"]]
-                segments += [(a, b, w["tags"].get("highway") in ("primary", "secondary")) for a, b in zip(line, line[1:])]
+                segments += [(a, b, pick(w.get("tags", {}))) for a, b in zip(line, line[1:])]
     for i, (a, b, _) in enumerate(segments):
         for gx in range(int(min(a[0], b[0]) // cell), int(max(a[0], b[0]) // cell) + 1):
             for gy in range(int(min(a[1], b[1]) // cell), int(max(a[1], b[1]) // cell) + 1):
                 grid.setdefault((gx, gy), []).append(i)
-    runs = []
+    runs, open_run = [], False
     for (x, y, s), (x1, y1, _) in zip(points[::5], points[5::5]):
-        heading, best = math.atan2(y1 - y, x1 - x), (9.0, False)
+        heading, best = math.atan2(y1 - y, x1 - x), (9.0, None)
         for gx in (-1, 0, 1):
             for gy in (-1, 0, 1):
                 for i in grid.get((int(x // cell) + gx, int(y // cell) + gy), []):
@@ -100,12 +124,27 @@ def painted(points, osm):
                     d = math.hypot(x - a[0] - u * dx, y - a[1] - u * dy)
                     if d < best[0] and abs((math.atan2(dy, dx) - heading + math.pi / 2) % math.pi - math.pi / 2) < math.radians(30):
                         best = (d, main)
-        if best[1]:
-            if runs and s - runs[-1][1] <= 25:
+        if best[1] is not None and not best[1]:
+            open_run = False
+        elif best[1]:
+            if open_run and s - runs[-1][1] <= 150:
                 runs[-1][1] = s
+                runs[-1][2].append(best[1])
             else:
-                runs.append([s, s])
-    return [[round(a), round(b)] for a, b in runs if b - a >= 100]
+                runs.append([s, s, [best[1]]])
+            open_run = True
+    return [[round(a), round(b), values] for a, b, values in runs if b - a >= 100]
+
+
+def unpaved(fill, runs):
+    """The generated sections cut at the loose runs' ends, the parts inside a run with its commonest grip and the unpaved look."""
+    out = []
+    for s in fill:
+        cuts = sorted({s["from"], s["to"], *(x for a, b, _ in runs for x in (a, b) if s["from"] < x < s["to"])})
+        for lo, hi in zip(cuts, cuts[1:]):
+            grip = next((max(set(v), key=v.count) for a, b, v in runs if a <= lo and hi <= b), None)
+            out.append(dict(s, **{"from": lo, "to": hi}, **(dict(UNPAVED, grip=grip, _osm="unpaved") if grip else {})))
+    return out
 
 
 def merged(ranges):
@@ -146,13 +185,15 @@ def main(argv):
             lo = max(lo, b)
             if lo >= s["to"]:
                 break
+    tracks = on_ways(points, osm, loose) if osm else []
+    fill = unpaved(fill, tracks)
     look["sections"] = sorted((keep or {}).get("sections", []) + fill, key=lambda s: s["from"])
     damp = merged([s["from"], s["to"]] for s in fill if s["_trees"] >= 7)
     look["damp"] = sorted((keep or {}).get("damp", []) + [{"from": a, "to": b, "strength": 0.4, "_trees": True} for a, b in damp if b - a >= 200],
                           key=lambda d: d["from"])
     paint = []
     marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))
-    for a, b in painted(points, osm) if osm else []:  # only where no hand marking lies: a marked stretch has its own paint
+    for a, b, _ in on_ways(points, osm, main_road) if osm else []:  # only where no hand marking lies: a marked stretch has its own paint
         for h0, h1 in marked + [[math.inf, math.inf]]:
             if min(h0, b) - a >= 100:
                 paint.append((a, min(h0, b)))
@@ -167,7 +208,8 @@ def main(argv):
     by = {g: sum(s["to"] - s["from"] for s in fill if s["gain"] == g) for g in GAINS}
     print(f"{args[2]}: {len(fill)} generated sections over {sum(by.values())} m of {length:.0f} m"
           f" ({len(look['sections']) - len(fill)} kept), metres by gain {by}, {len(damp)} damp stretches,"
-          f" paint on {sum(b - a for a, b in paint)} m of main road")
+          f" paint on {sum(b - a for a, b in paint)} m of main road,"
+          f" unpaved {[(a, b, max(set(v), key=v.count)) for a, b, v in tracks]}")
 
 
 main(sys.argv[1:])

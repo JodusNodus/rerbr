@@ -260,6 +260,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the median of ±4 stations takes it (shrubs read as ground made 1 m mounds). +40 % collision; 10-20 cm ditches are not reached.
 - Whole stage now: creases p99 1.14/1.10°, steps over 2 mm 1/km (on 25 % grade breaks the chord fit's step is about twice the
   tolerance; accepted), autopilot 901.31 s; converted AC stages about 1°. Collision tolerance 3.5 mm (4 mm gave a 65 k cell).
+- Unpaved stage road (`road-look-auto.py --osm`): 100 m or more on a way with a loose `surface` (compacted, gravel... -> grip gravel 17; ground, dirt... or an untagged `track` not grade 1 -> dirt 133) becomes generated sections with that grip, a brown tint, rough condition and the mud coat; a run carries over up to 150 m with no way in reach (Theux's coarse line) and ends at a paved way. Theux 2026: 346-1268 and 2468-2967 (the onboard's forest tracks); none on Chevron, Wanne, Spa. The same carry joins the main-road paint over short gaps (Chevron 5235 -> 5310 m). Still asphalt geometry and texture under the coat: no ruts, no grass crown.
 - Surface ids: verges `ground_surface` 113 `Grass_Soft_Dry` (mu ~0.63; tarmac 1.26). `--yards osm`: tracks within half their width
   `Dirt_Hard_Dry` 133, drives, farmyards and unpaved ways `Gravel_Fine_Shallow_Dry` 17, a `surface` tag decides; areas cached
   `<cache>/osm/yards_<E>_<N>.json`; dry ids only. Unpaved-surface ways are not `drivable` (they are tracks).
