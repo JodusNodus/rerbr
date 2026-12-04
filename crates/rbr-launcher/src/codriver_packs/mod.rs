@@ -52,8 +52,13 @@ pub(crate) const SEVEN_Z: &str = ".7z";
 
 type Fail = String;
 
-/// What the notes summary follows besides the map and the scanned packs: the co-driver switch and the voice.
-pub type NotesInputs = (bool, Option<String>);
+/// What the notes summary follows besides the map and the scanned packs: the co-driver switch, the voice and the
+/// style.
+pub type NotesInputs = (bool, Option<String>, String);
+
+/// Below this share of a style's calls with a file in the voice, the summary says the style is made for another
+/// voice.
+const FEW_CALLS: f32 = 0.6;
 
 pub mod builtin;
 pub mod catalog;
@@ -137,6 +142,7 @@ impl Form {
         let names = found.and_then(|m| m.stages.first()).map(|stage| self.stage_note_names(stage));
         let stage = found.map(|m| m.name()).unwrap_or_default();
         let voice = self.codriver_mods.as_ref().and_then(|m| m.voice(self.codriver_voice.as_deref()));
+        let few = voice.as_deref().filter(|_| self.codriver).and_then(|v| self.few_calls(v));
         let mut summary = NotesSummary { stage, ..NotesSummary::default() };
         summary.text = match (self.codriver, voice) {
             (false, _) => "no co-driver, no notes are called".into(),
@@ -157,6 +163,9 @@ impl Form {
                 }
             }
         };
+        if let Some(few) = few {
+            summary.text.push_str(&format!("; {few}"));
+        }
         self.notes_summary = summary;
     }
 
@@ -171,7 +180,18 @@ impl Form {
 
     /// What the notes summary depends on besides the map and the scanned packs.
     pub fn notes_inputs(&self) -> NotesInputs {
-        (self.codriver, self.codriver_voice.clone())
+        (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone())
+    }
+
+    /// `only 138 of 912 calls have a take: this style is made for another voice` when the voice has files for under
+    /// [`FEW_CALLS`] of the calls the launch's style and range set define, else `None`.
+    fn few_calls(&self, voice: &str) -> Option<String> {
+        let mods = self.codriver_mods.as_ref()?;
+        let calls =
+            rbr_formats::pacenote::codriver::load(&mods.dir, &self.codriver_style, &mods.default_ranges()).ok()?;
+        let (have, total) = rbr_formats::pacenote::codriver::coverage(&mods.dir, voice, &calls)?;
+        let few = (have as f32) < FEW_CALLS * total as f32;
+        few.then(|| format!("only {have} of {total} calls have a take: this style is made for another voice"))
     }
 
     /// The active co-driver plugin: the chosen local pack's folder (the built-in pack's, once it is

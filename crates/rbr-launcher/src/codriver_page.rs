@@ -634,7 +634,7 @@ mod tests {
         std::fs::write(&path, text).unwrap();
     }
 
-    /// A voice download with one call, one range and one sound under `root`.
+    /// A voice download with one call, one range and their sounds under `root`.
     fn voice_download(root: &Path) -> PathBuf {
         let download = root.join("voice");
         write(download.join("PaceNote.ini"), "[SETTINGS]\nsounds=english/steve\n");
@@ -642,6 +642,7 @@ mod tests {
         write(download.join("config/pacenotes/calls.ini"), "[PACENOTE::ONE_LEFT]\nid=0\nSounds=1\nSnd0=one_left.ogg\n");
         write(download.join("config/ranges/Rbr.ini"), "[RANGE::50]\nSounds=1\nSnd0=50_1.ogg\n");
         write(download.join("sounds/english/steve/one_left.ogg"), "OggS fake");
+        write(download.join("sounds/english/steve/50_1.ogg"), "OggS fake");
         download
     }
 
@@ -905,6 +906,23 @@ mod tests {
         // The pack's notes for Tanner play by themselves.
         assert_eq!(summary(&mut form), "english/steve calls notes (2 notes)");
         assert!(form.notes_summary.file.as_ref().is_some_and(|f| f.ends_with("Tanner/tanner.ini")));
+        // A style written for another voice's files says so; switching the style dirties the cache.
+        write(
+            home.join("codrivers/voice/config/pacenotes/Other.ini"),
+            "[PACENOTE::ONE_LEFT]\nid=0\nSounds=1\nSnd0=one_left.ogg\n\
+             [PACENOTE::TWO_LEFT]\nid=1\nSounds=1\nSnd0=l2.ogg\n[PACENOTE::CREST]\nid=340\nSounds=1\nSnd0=c1.ogg\n",
+        );
+        let before = form.notes_inputs();
+        form.codriver_style = "Other.ini".into();
+        form.invalidate_notes_cache(&ctx, before);
+        assert_eq!(
+            summary(&mut form),
+            "english/steve calls notes (2 notes); only 2 of 4 calls have a take: this style is made for another voice"
+        );
+        let before = form.notes_inputs();
+        form.codriver_style = "Rbr.ini".into();
+        form.invalidate_notes_cache(&ctx, before);
+        assert_eq!(summary(&mut form), "english/steve calls notes (2 notes)");
         // A note set never claims to play with the co-driver off.
         let before = form.notes_inputs();
         form.codriver = false;
