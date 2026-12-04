@@ -5,7 +5,7 @@
 
 Without a road look the road is one pale colour in full light. This writes sections over the whole route (route
 metres, every --step m): the light the road takes (`gain`) and the leaves on it (`litter`) from the trees of 6 m and
-more within 15 m of the line (TREES: the `trees` command's file), damp patches where woods close in, and the asphalt's
+more within 15 m of the line (TREES: the `trees` command's file), and the asphalt's
 detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). The rule is fitted on Chevron 2024's
 60 sections read off the onboard video (r = -0.76 between log gain and the tree count): 0.45 in open country down to
 0.13 in a closed wood, in seven steps so the road keeps few materials; leaves from 5 trees a station on.
@@ -13,7 +13,7 @@ detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). 
 line where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
 It also makes the unpaved stretches: 100 m or more on a way whose `surface` is loose (compacted, gravel, ground, dirt...) or
 a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a brown tint and
-the rough condition; and the main roads' sections: `condition` new, few leaves, a darker tint, no damp patches (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
+the rough condition; and the main roads' sections: `condition` new, few leaves, a darker tint (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
 HAND has markings of its own, not under every hand section (a section sets the asphalt, not the lines).
@@ -195,9 +195,8 @@ def main(argv):
     marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))  # a hand-marked stretch is a main road too
     fill = dressed(fill, mains + [[a, b, [True]] for a, b in marked], lambda _: dict(MAIN, _osm="main"))
     look["sections"] = sorted((keep or {}).get("sections", []) + fill, key=lambda s: s["from"])
-    damp = merged([s["from"], s["to"]] for s in fill if s["_trees"] >= 7 and s.get("_osm") != "main")
-    look["damp"] = sorted((keep or {}).get("damp", []) + [{"from": a, "to": b, "strength": 0.28, "_trees": True} for a, b in damp if b - a >= 200],
-                          key=lambda d: d["from"])
+    # No damp patches are made (user, 4 Dec 2026: damp is the weather setting's, not baked in; dirt may be): a kept file's own stay.
+    look["damp"] = sorted((keep or {}).get("damp", []), key=lambda d: d["from"])
     paint = []
     for a, b, _ in mains:  # only where no hand marking lies: a marked stretch has its own paint
         for h0, h1 in marked + [[math.inf, math.inf]]:
@@ -213,7 +212,7 @@ def main(argv):
     json.dump(look, open(args[2], "w"), indent=1)
     by = {g: sum(s["to"] - s["from"] for s in fill if s["gain"] == g) for g in GAINS}
     print(f"{args[2]}: {len(fill)} generated sections over {sum(by.values())} m of {length:.0f} m"
-          f" ({len(look['sections']) - len(fill)} kept), metres by gain {by}, {len(damp)} damp stretches,"
+          f" ({len(look['sections']) - len(fill)} kept), metres by gain {by}, {len(look['damp'])} kept damp stretches,"
           f" paint on {sum(b - a for a, b in paint)} m of main road,"
           f" unpaved {[(a, b, max(set(v), key=v.count)) for a, b, v in tracks]}")
 

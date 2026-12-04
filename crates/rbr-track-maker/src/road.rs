@@ -317,7 +317,6 @@ pub fn texture_long_pixels(
         (0..7).map(|i| [rnd(4, i, 0) * long as f64, (rnd(4, i, 1) - 0.5) * 0.05, 0.3 + 0.6 * rnd(4, i, 2)]).collect();
     let litter = f64::from(litter.clamp(0., 1.));
     let wear = (tune.wear > 0.).then(|| crate::roadwear::Wear::generate(tune.variant));
-    let wet = smooth(0.3, 0.7, litter);
     let mut out = vec![0u8; (SIDE * SIDE * LONG * 4) as usize];
     for y in 0..SIDE * LONG {
         let (k, row) = ((y / SIDE) as usize, y % SIDE);
@@ -389,10 +388,6 @@ pub fn texture_long_pixels(
                 shade *= 1. + (f64::from(t.shade) - 1.) * tune.wear;
                 smoothing = f64::max(smoothing, f64::from(t.smooth) * tune.wear);
                 groove = f64::from(t.groove) * tune.wear;
-                // Damp blotches in the woods, darker in the wheel tracks where water stands.
-                let blotch = smooth(0.55, 0.72, noise(68, u * 2.5, v * 2., 3, long * 2) * 0.6 + noise(69, u * 8., v * 6., 8, long * 6) * 0.4);
-                let tracks = (-((u - 0.3) / 0.1).powi(2)).exp().max((-((u - 0.7) / 0.1).powi(2)).exp());
-                shade *= 1. - 0.07 * tune.wear * wet * blotch * (0.6 + 0.8 * tracks);
             }
             for i in 0..3 {
                 c[i] = (mean[i] + (c[i] - mean[i]) * (1. - smoothing)) * shade * gain[i];
