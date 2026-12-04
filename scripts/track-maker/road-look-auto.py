@@ -10,7 +10,7 @@ detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). 
 60 sections read off the onboard video (r = -0.76 between log gain and the tree count): 0.45 in open country down to
 0.13 in a closed wood, in seven steps so the road keeps few materials; leaves from 5 trees a station on.
 --osm DIR (the stage cache's osm folder, there after a first build) paints the main roads: edge lines and a centre line
-(dashed, solid on bends tighter than 150 m) where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
+(dashed, solid on bends tighter than 150 m that turn 65 degrees or more) where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
 It also makes the unpaved stretches: 100 m or more on a way whose `surface` is loose (compacted, gravel, ground, dirt...) or
 a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a brown tint and
 the rough condition; and the main roads' sections: `condition` new, few leaves, a darker tint (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
@@ -155,17 +155,22 @@ def dressed(fill, runs, look):
     return out
 
 
-def bends(points, a, b, reach=20.0, radius=150.0):
+def bends(points, a, b, reach=20.0, radius=150.0, least=65.0):
     """The stretches of route a..b on a bend tighter than `radius` m (the heading's change between the chords `reach` m
-    back and ahead), 20 m more at each end, 50 m and more long, bends under 40 m apart as one: where the centre line is solid."""
+    back and ahead), 20 m more at each end, 50 m and more long, bends under 40 m apart as one, that turn `least` degrees
+    or more in all: where the centre line is solid. (Chevron 2026's N-road against its onboard every 125 m: the bends
+    painted solid turn 49-141 degrees, the dashed ones 13-62; at 65 four of the six solid ones are found and no other.)"""
     k, on = int(reach / 2), []
     for i in range(k, len(points) - k):
         (x0, y0, _), (x1, y1, s), (x2, y2, _) = points[i - k], points[i], points[i + k]
-        turn = (math.atan2(y2 - y1, x2 - x1) - math.atan2(y1 - y0, x1 - x0) + math.pi) % (2 * math.pi) - math.pi
-        if a <= s <= b and abs(turn) > reach / radius:
+        t = (math.atan2(y2 - y1, x2 - x1) - math.atan2(y1 - y0, x1 - x0) + math.pi) % (2 * math.pi) - math.pi
+        if a <= s <= b and abs(t) > reach / radius:
             on.append([s - 40, s + 40])
+    heading = [math.atan2(q[1] - p[1], q[0] - p[0]) for p, q in zip(points, points[1:])]
+    turn = [(p[2], (h1 - h0 + math.pi) % (2 * math.pi) - math.pi) for p, h0, h1 in zip(points[1:], heading, heading[1:])]
     runs = [[max(a, lo + 20), min(b, hi - 20)] for lo, hi in merged(on)]
-    return [[round(lo), round(hi)] for lo, hi in runs if hi - lo >= 50]
+    return [[round(lo), round(hi)] for lo, hi in runs
+            if hi - lo >= 50 and abs(sum(t for s, t in turn if lo <= s <= hi)) >= math.radians(least)]
 
 
 def merged(ranges):
