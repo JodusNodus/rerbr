@@ -680,31 +680,22 @@ fn normal_texture_made(strength: f64, wear: f64, variant: usize) -> Vec<u8> {
     rbr_btb_writer::textures::encode(false, w, h, rgba)
 }
 
-/// The paint's texture, for road markings: a 128 x 512 strip, 4 m along it, tiling along. Its left half is the line across,
-/// worn and speckled to bare tarmac, less so by `fresh` (0: old lines; 1: new, whole and whiter), soft at its sides; its
-/// right half a concrete gutter strip (a village street's edging): pale, stained, a joint every 2 m. A DXT5 `.dds`.
+/// The paint's texture, for road markings: a 64 x 512 strip, the line across, 4 m along it, worn and speckled to bare
+/// tarmac, less so by `fresh` (0: old lines; 1: new, whole and whiter), soft at its sides; tiles along. A DXT5 `.dds`.
 pub fn paint(fresh: f64) -> Vec<u8> {
-    const W: u32 = 128;
+    const W: u32 = 64;
     const H: u32 = 512;
     let mut rgba = vec![0u8; (W * H * 4) as usize];
     for y in 0..H {
         for x in 0..W {
-            let (u, v) = ((f64::from(x % (W / 2)) + 0.5) / f64::from(W / 2), (f64::from(y) + 0.5) / f64::from(H));
-            let o = ((y * W + x) * 4) as usize;
-            if x >= W / 2 {
-                let stain = noise(25, u * 2., v * 8., 2, 8) * 0.6 + noise(26, u * 8., v * 64., 8, 64) * 0.4;
-                let joint = 1. - 0.45 * (1. - smooth(0.004, 0.012, (v * 2.).fract().min(1. - (v * 2.).fract())));
-                let tone = (0.5 + 0.2 * stain) * joint;
-                rgba[o..o + 3].copy_from_slice(&[(tone * 255.) as u8, (tone * 250.) as u8, (tone * 236.) as u8]);
-                rgba[o + 3] = 255;
-                continue;
-            }
+            let (u, v) = ((f64::from(x) + 0.5) / f64::from(W), (f64::from(y) + 0.5) / f64::from(H));
             let across = smooth(0., 0.14, u.min(1. - u));
             let blot = noise(21, u * 3., v * 10., 3, 10) * 0.6 + noise(22, u * 12., v * 40., 12, 40) * 0.4;
             let speck = noise(23, u * 24., v * 128., 24, 128);
             let worn = smooth(0.22, 0.45, blot) * (1. - 0.5 * smooth(0.65, 0.85, speck)) * 0.9;
             let alpha = across * (worn + (0.97 - worn) * fresh);
             let tone = (0.62 + 0.14 * noise(24, u * 6., v * 20., 6, 20)) * (1. - fresh) + 0.86 * fresh;
+            let o = ((y * W + x) * 4) as usize;
             rgba[o..o + 3].copy_from_slice(&[(tone * 255.) as u8, (tone * 252.) as u8, (tone * 238.) as u8]);
             rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round() as u8;
         }

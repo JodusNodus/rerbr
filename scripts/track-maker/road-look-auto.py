@@ -9,14 +9,14 @@ more within 15 m of the line (TREES: the `trees` command's file), and the asphal
 detail (wheel tracks, wear, grain, normal map, dirt at the side roads' mouths). The rule is fitted on Chevron 2024's
 60 sections read off the onboard video (r = -0.76 between log gain and the tree count): 0.45 in open country down to
 0.13 in a closed wood, in seven steps so the road keeps few materials; leaves from 5 trees a station on.
---osm DIR (the stage cache's osm folder, there after a first build) paints the main roads: edge lines and a dashed centre
-line where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
+--osm DIR (the stage cache's osm folder, there after a first build) paints the main roads: edge lines and a centre line
+(dashed, solid on bends tighter than 150 m) where the route runs 100 m or more on a primary or secondary way (Chevron's N645 is painted, its tertiary roads are not).
 It also makes the unpaved stretches: 100 m or more on a way whose `surface` is loose (compacted, gravel, ground, dirt...) or
 a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a brown tint and
 the rough condition; and the main roads' sections: `condition` new, few leaves, a darker tint (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
 A kept file's `character` list is the road read off the video in stretches: {from, to, and any of tint, condition, dirt,
-litter, gain, grip}, laid over the sections there (hand and generated), and `edging` left|right|both, a concrete gutter
-strip along the paved edge (a village street's).
+litter, gain, grip}, laid over the sections there (hand and generated). A village street's concrete gutter strips are
+the build's `--gutters` list, not the look's.
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
 HAND has markings of its own, not under every hand section (a section sets the asphalt, not the lines).
@@ -155,6 +155,19 @@ def dressed(fill, runs, look):
     return out
 
 
+def bends(points, a, b, reach=20.0, radius=150.0):
+    """The stretches of route a..b on a bend tighter than `radius` m (the heading's change between the chords `reach` m
+    back and ahead), 20 m more at each end, 50 m and more long, bends under 40 m apart as one: where the centre line is solid."""
+    k, on = int(reach / 2), []
+    for i in range(k, len(points) - k):
+        (x0, y0, _), (x1, y1, s), (x2, y2, _) = points[i - k], points[i], points[i + k]
+        turn = (math.atan2(y2 - y1, x2 - x1) - math.atan2(y1 - y0, x1 - x0) + math.pi) % (2 * math.pi) - math.pi
+        if a <= s <= b and abs(turn) > reach / radius:
+            on.append([s - 40, s + 40])
+    runs = [[max(a, lo + 20), min(b, hi - 20)] for lo, hi in merged(on)]
+    return [[round(lo), round(hi)] for lo, hi in runs if hi - lo >= 50]
+
+
 def merged(ranges):
     out = []
     for lo, hi in sorted(ranges):
@@ -212,11 +225,13 @@ def main(argv):
             a = max(a, h1)
             if a >= b:
                 break
-    look["markings"] = sorted((keep or {}).get("markings", []) + [m for a, b in paint for m in (
-        {"kind": "edge", "from": a, "to": b, "side": "both", "_osm": True},
-        {"kind": "centre", "from": a, "to": b, "style": "dashed", "_osm": True})]
-        + [{"kind": "edging", "from": c["from"], "to": c["to"], "side": c["edging"], "_osm": True} for c in read if "edging" in c],
-        key=lambda m: m["from"])
+    centre = []  # dashed, solid on the bends (Chevron 2026's N-road: solid at 7.96, 8.71, 10.96, 12.21 km, dashes between)
+    for a, b in paint:
+        cuts = [a, *(x for run in bends(points, a, b) for x in run), b]
+        centre += [{"kind": "centre", "from": lo, "to": hi, "style": "solid" if i % 2 else "dashed", "_osm": True}
+                   for i, (lo, hi) in enumerate(zip(cuts, cuts[1:])) if hi - lo >= 10]
+    look["markings"] = sorted((keep or {}).get("markings", []) + centre
+        + [{"kind": "edge", "from": a, "to": b, "side": "both", "_osm": True} for a, b in paint], key=lambda m: m["from"])
     look["_generated"] = "road-look-auto.py: entries with _trees or _osm are generated, the others set by hand"
     json.dump(look, open(args[2], "w"), indent=1)
     by = {g: sum(s["to"] - s["from"] for s in fill if s["gain"] == g) for g in GAINS}
