@@ -179,7 +179,7 @@ impl Cast {
         }
         let figure = &FIGURES[index];
         let wanted = |name: &str| Some(if name.ends_with("_lod") { Lod::Far } else { Lod::Near });
-        let glb = match read(figure.name, figure.bytes, models, assets, wanted) {
+        let glb = match read(figure.name, figure.bytes, models, assets, wanted, &|_, _| {}) {
             Ok(glb) => glb,
             Err(e) => {
                 eprintln!("crowd: {}: {e}", figure.name);
@@ -308,13 +308,15 @@ fn tree(doc: &gltf::Document) -> Result<(Skeleton, Rest, HashMap<usize, usize>),
 type Rest = Vec<(Vec3, Quat, Vec3)>;
 
 /// Reads a figure's `.glb` (`label` names it in messages): its tree under a root, and the meshes of the nodes
-/// `wanted` takes (by name, with the [`Lod`] they draw at) as a [`Model`] pushed to `models`.
+/// `wanted` takes (by name, with the [`Lod`] they draw at) as a [`Model`] pushed to `models`, each texture's texels
+/// given to `paint` with its material's name first.
 pub(super) fn read(
     label: &str,
     bytes: &[u8],
     models: &mut Vec<Model>,
     assets: &mut Assets<'_>,
     wanted: impl Fn(&str) -> Option<Lod>,
+    paint: &dyn Fn(&str, &mut [u8]),
 ) -> Result<Glb, String> {
     let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| e.to_string())?;
     let blob = gltf.blob.as_deref();
@@ -369,7 +371,10 @@ pub(super) fn read(
             let cut = material.alpha_mode() != gltf::material::AlphaMode::Opaque;
             let pbr = material.pbr_metallic_roughness();
             let image = pbr.base_color_texture().map(|info| info.texture().source());
-            let texture = match image.and_then(|image| image_texture(label, &image, cut, blob, &mut images, assets)) {
+            let texture = match image.and_then(|image| {
+                let paint = |rgba: &mut [u8]| paint(material.name().unwrap_or_default(), rgba);
+                image_texture(label, &image, cut, blob, &mut images, assets, &paint)
+            }) {
                 Some(texture) => texture,
                 None => {
                     let colour = pbr.base_color_factor();
@@ -478,7 +483,7 @@ fn animations<'a>(
 }
 
 /// A glTF image (embedded in the `.glb`) as a texture: decoded, block-compressed with its mips (DXT5 for a cut-out
-/// material, else DXT1), once per image.
+/// material, else DXT1), once per image, its texels first given to `paint`.
 fn image_texture(
     label: &str,
     image: &gltf::Image<'_>,
@@ -486,13 +491,15 @@ fn image_texture(
     blob: Option<&[u8]>,
     images: &mut HashMap<usize, crate::stage::TextureRef>,
     assets: &mut Assets<'_>,
+    paint: &dyn Fn(&mut [u8]),
 ) -> Option<crate::stage::TextureRef> {
     if let Some(&texture) = images.get(&image.index()) {
         return Some(texture);
     }
     let gltf::image::Source::View { view, .. } = image.source() else { return None };
     let bytes = blob?.get(view.offset()..view.offset() + view.length())?;
-    let (width, height, rgba) = rbr_image::decode_image(bytes)?;
+    let (width, height, mut rgba) = rbr_image::decode_image(bytes)?;
+    paint(&mut rgba);
     let dds = rbr_image::encode(cut, width, height, rgba);
     let texture = assets.ours(&format!("crowd:{label}#{}", image.index()), crate::stage::Image::Dds(dds));
     images.insert(image.index(), texture);

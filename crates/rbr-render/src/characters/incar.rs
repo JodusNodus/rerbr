@@ -16,6 +16,7 @@
 //!   the wheel.
 //! - **Shake.** The frame's `CSigIncarShake` vectors (`Sample::shake`) lean the spine, the head and the upper arms as
 //!   the 1.02 driver's ([`lean`]); ours: the co-driver leans with them too.
+//! - **Colours.** Ours: the suits and helmets in the car's team colours, one of [`LIVERIES`] by its name ([`paint`]).
 //! - **Head.** Ours: the driver looks a little into the turn; the co-driver reads his book and looks up at the road
 //!   now and then ([`glance`]).
 //!
@@ -292,8 +293,15 @@ impl Crew {
         let mut assets = Assets::new(data, stage);
         let mut models = Vec::new();
         let mut people = Vec::new();
+        let colours = livery(car);
         for (&(label, bytes), seat) in FIGURES.iter().zip(seats) {
-            let glb = figures::read(label, bytes, &mut models, &mut assets, |_| Some(Lod::Always))?;
+            let paint = |material: &str, rgba: &mut [u8]| {
+                if material.ends_with("_suit") || material.ends_with("_helmet") {
+                    paint(colours, rgba);
+                }
+            };
+            let named = format!("{label} {colours:?}");
+            let glb = figures::read(&named, bytes, &mut models, &mut assets, |_| Some(Lod::Always), &paint)?;
             for vertex in models[glb.model].meshes.iter_mut().flat_map(|mesh| &mut mesh.template.vertices) {
                 vertex.specular = [0.0, cabin::INTERIOR, 1.0 - CABIN_SKY];
             }
@@ -692,6 +700,71 @@ impl Crew {
     }
 }
 
+/// The team colours (ours): the suits' and helmets' navy and orange are drawn in one of these pairs, the car's by its
+/// name, so cars differ and a car keeps its crew's; the first is as built.
+const LIVERIES: [([u8; 3], [u8; 3]); 8] = [
+    ([24, 32, 66], [238, 110, 20]),
+    ([150, 16, 22], [246, 200, 20]),
+    ([22, 22, 24], [222, 30, 34]),
+    ([18, 86, 44], [240, 204, 40]),
+    ([226, 226, 230], [24, 84, 200]),
+    ([36, 104, 196], [244, 244, 246]),
+    ([96, 98, 104], [20, 170, 206]),
+    ([84, 24, 108], [236, 236, 238]),
+];
+
+/// The team colours of car `car` ([`LIVERIES`]).
+pub fn livery(car: &str) -> ([u8; 3], [u8; 3]) {
+    let hash =
+        car.to_ascii_lowercase().bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    LIVERIES[hash as usize % LIVERIES.len()]
+}
+
+/// Repaints a suit or helmet texture (RGBA) in `colours`: its navy (blue, saturated) as the first, its orange as the
+/// second, each kept as light or dark as the texel against the colour's own in the built texture (the folds and the
+/// shading stay); white, grey and black stay.
+pub fn paint((main, accent): ([u8; 3], [u8; 3]), rgba: &mut [u8]) {
+    if (main, accent) == LIVERIES[0] {
+        return;
+    }
+    // The built texture's navy and orange, as value (0 to 1).
+    const NAVY: f32 = 0.2;
+    const ORANGE: f32 = 0.95;
+    let smooth = |a: f32, b: f32, x: f32| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    for texel in rgba.chunks_exact_mut(4) {
+        let c = Vec3::new(f32::from(texel[0]), f32::from(texel[1]), f32::from(texel[2])) / 255.0;
+        let (high, low) = (c.max_element(), c.min_element());
+        if high <= 0.0 {
+            continue;
+        }
+        let saturation = (high - low) / high;
+        let hue = if high == low {
+            0.0
+        } else if high == c.x {
+            60.0 * ((c.y - c.z) / (high - low)).rem_euclid(6.0)
+        } else if high == c.y {
+            60.0 * ((c.z - c.x) / (high - low) + 2.0)
+        } else {
+            60.0 * ((c.x - c.y) / (high - low) + 4.0)
+        };
+        let (colour, share, reference) = if (190.0..260.0).contains(&hue) {
+            (main, smooth(0.2, 0.4, saturation), NAVY)
+        } else if (5.0..45.0).contains(&hue) {
+            (accent, smooth(0.45, 0.7, saturation), ORANGE)
+        } else {
+            continue;
+        };
+        let target = Vec3::from(colour.map(f32::from)) / 255.0 * (high / reference);
+        let out = c.lerp(target.min(Vec3::ONE), share);
+        for (k, v) in out.to_array().into_iter().enumerate() {
+            texel[k] = (v * 255.0).round() as u8;
+        }
+    }
+}
+
 /// The co-driver's look up from the book, 0 (reading) to 1 (at the road): up for about 1.3 s in every 5 to 9 s, as a
 /// smooth bump (ours; seeded by nothing, the same every run).
 pub fn glance(time: f64) -> f32 {
@@ -917,6 +990,26 @@ mod tests {
         let up = samples.iter().filter(|&&s| s > 0.5).count() as f32 / samples.len() as f32;
         assert!((0.12..0.35).contains(&up), "{up}");
         assert!(samples.windows(2).all(|w| (w[0] - w[1]).abs() < 0.1), "smooth");
+    }
+
+    #[test]
+    fn a_livery_repaints_the_navy_and_the_orange_and_keeps_the_white() {
+        let built = [20u8, 27, 51, 255, 242, 112, 20, 255, 235, 235, 235, 255, 10, 10, 10, 255];
+        let mut texels = built;
+        paint(LIVERIES[0], &mut texels);
+        assert_eq!(texels, built, "the first livery is the texture as built");
+        paint(LIVERIES[1], &mut texels);
+        let near = |a: &[u8], b: [u8; 3]| a.iter().zip(b).all(|(&x, y)| x.abs_diff(y) < 40);
+        assert!(near(&texels[0..3], LIVERIES[1].0), "{texels:?}");
+        assert!(near(&texels[4..7], LIVERIES[1].1), "{texels:?}");
+        assert_eq!(texels[8..16], built[8..16]);
+        // Each car keeps its colours, and the retail cars do not all share one.
+        assert_eq!(livery("COROLLA"), livery("corolla"));
+        let cars = ["ACCENT", "COROLLA", "IMPREZA00", "IMPREZA03", "LANCER_EVO_VII", "PEUGEOT_206", "XSARA", "ZR"];
+        let mut seen: Vec<_> = cars.iter().map(|car| livery(car)).collect();
+        seen.sort();
+        seen.dedup();
+        assert!(seen.len() >= 6, "{seen:?}");
     }
 
     #[test]
