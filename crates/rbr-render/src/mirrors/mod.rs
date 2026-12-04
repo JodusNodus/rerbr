@@ -508,7 +508,7 @@ pub struct View {
     /// glass's box on screen, flipped left to right (so that the reflection keeps the triangles' winding) and with
     /// its near plane on the glass.
     pub view_projection: Mat4,
-    /// The same for the camera-anchored draws (the main view's turned only).
+    /// The same for the sky's draw (the main view's turned only).
     pub sky_view_projection: Mat4,
     /// The glass's box on the main view's screen, in pixels (at most [`MOST`], and as dense as [`DENSEST`]): its texture's
     /// size.
@@ -526,7 +526,7 @@ const STEP: u32 = 32;
 /// drawn as on this one and magnified (at 4K two thirds of its pixels' side, the passes being mostly fill).
 pub const DENSEST: u32 = 1440;
 
-/// The view of the glass `placed`, from the main view `view_projection` (and its camera-anchored `sky_view_projection`)
+/// The view of the glass `placed`, from the main view `view_projection` (and its sky's `sky_view_projection`)
 /// drawn at `screen` pixels, its image at `resolution` times the screen's density (the reflection resolution,
 /// [`ReflectionScale::fraction`](crate::renderer::ReflectionScale::fraction)): `None` when the glass is behind the eye,
 /// turned away, or off screen.

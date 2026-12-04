@@ -258,8 +258,8 @@ mod tests {
             draws: Vec::new(),
             sun_cascades: true,
         };
-        // A valley floor at 0 m and a ridge at 100 m (its tree tops at 120 m) 64 m east; a sky face and camera-anchored
-        // clouds far below, and stray vertices far off, which do not count.
+        // A valley floor at 0 m and a ridge at 100 m (its tree tops at 120 m) 64 m east; a sky face far below, and stray
+        // vertices far off, which do not count.
         let meshes = [
             mesh(crate::stage::Anchor::World, Layer::Solid, &[[0.0, 0.0, 0.0], [64.0, 100.0, 0.0], [64.0, 120.0, 0.0]]),
             mesh(crate::stage::Anchor::World, Layer::Solid, &[[-1e7, 0.0, 3e38], [f32::INFINITY, 0.0, 0.0]]),

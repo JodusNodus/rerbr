@@ -33,8 +33,8 @@ pub struct FrameStats {
 }
 
 impl Renderer {
-    /// Draws the stage into `target` (`size` pixels). World-anchored meshes use `view_projection`;
-    /// camera-anchored ones use `sky_view_projection` (the same projection with the view's rotation only).
+    /// Draws the stage into `target` (`size` pixels). The meshes use `view_projection`; the sky's draw
+    /// `sky_view_projection` (the same projection with the view's rotation only).
     /// The caller submits `encoder`.
     pub fn render(
         &mut self,

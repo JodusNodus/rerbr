@@ -1189,7 +1189,7 @@ fn rim_layer(metal: f32, nr: vec3<f32>, view: vec3<f32>, mirrored: vec3<f32>, co
 }
 
 // A lit draw's colour (`lit_class` 1 to 4: the car's paint, glass, lit lamps and cracks, the characters), with
-// `under_cloud` of the sun taken by a cloud. Never water, a sky face nor camera-anchored, with no specular map, and no
+// `under_cloud` of the sun taken by a cloud. Never water nor a sky face, with no specular map, and no
 // lamps' light on it (`lamp_sum` is the stage's).
 fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     let first = textureSampleBias(texture0, texture_sampler, v.uv0, texture_bias());
