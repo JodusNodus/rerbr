@@ -283,7 +283,8 @@ pub fn level<'a>(
         .collect();
     let falls: Vec<Option<f64>> = (0..raw.len() as i64)
         .map(|i| {
-            let near = (i - span..=i + span).filter_map(|j| Some((gauss(j - i), (*raw.get(usize::try_from(j).ok()?)?)?)));
+            let near =
+                (i - span..=i + span).filter_map(|j| Some((gauss(j - i), (*raw.get(usize::try_from(j).ok()?)?)?)));
             let (sum, weight) = near.fold((0., 0.), |(s, w), (g, f)| (s + g * f, w + g));
             (weight > 0.).then(|| sum / weight)
         })
@@ -449,7 +450,10 @@ mod tests {
         // The 5 m shelf of `cut` under a road 7 m wide: its edges stood on the 30 % banks, 30 cm off the straight line.
         let line = Line::new((0..=50).map(|i| [f64::from(i) * 4., 3., 0.]).collect(), vec![7.; 51]);
         let level = level(&line, &cut);
-        assert!((level(100., 4.).unwrap() - cut(100., 4.).unwrap()).abs() < 1e-6, "on the shelf the terrain's shape stays");
+        assert!(
+            (level(100., 4.).unwrap() - cut(100., 4.).unwrap()).abs() < 1e-6,
+            "on the shelf the terrain's shape stays"
+        );
         for y in [-0.5, 0.5, 3., 5.5, 6.5] {
             let (road, straight) = (level(100., y).unwrap(), 100. + 0.02 * (y - 3.));
             assert!((road - straight).abs() <= CROWN * LANE + 1e-6, "{y}: {road} against {straight}");

@@ -332,6 +332,23 @@ fn rock_share(cos: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
+/// [`rock_share`] of a face beside a road: none within [`CUT_BANK`].0 m of the paved edge, all of it from .1 m. The
+/// bank a lane is cut into is earth under grass however steep (Street View, Theux route 1840 and 2045 m: grass faces
+/// of 40 degrees and more at the lane's edge); with the slope's rock the cut drew as brown teeth, the two halves of
+/// a cell either side of the rock's slope. The survey's rock faces (`rock`) are not this share's.
+fn slope_rock(t: &Triangle, cos: f64, along: Option<&Along>) -> f64 {
+    let share = rock_share(cos);
+    if share == 0. {
+        return 0.;
+    }
+    let middle = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
+    let from_edge = along.and_then(|a| a.clearance(middle(0), middle(1))).unwrap_or(f64::MAX);
+    share * ((from_edge - CUT_BANK.0) / (CUT_BANK.1 - CUT_BANK.0)).clamp(0., 1.)
+}
+
+/// See [`slope_rock`], metres from the paved edge. The grass's thinning on slopes (`build`) leaves the same band out.
+pub(crate) const CUT_BANK: (f64, f64) = (3., 8.);
+
 /// The share of bank soil on wooded ground of that slope's cosine: from [`SOIL`].0 to .1 degrees.
 fn bank_share(cos: f64) -> f64 {
     let slope = cos.abs().clamp(0., 1.).acos().to_degrees();
@@ -428,7 +445,7 @@ pub fn corners(t: &Triangle, origin: [f64; 2], rock: f64, litter: f64, along: Op
     let n = t.normal();
     let slope = n[2].abs().clamp(0., 1.).acos().to_degrees();
     let face = if slope >= ROCK_MIN { rock } else { 0. };
-    let share = rock_share(n[2]).max(face);
+    let share = slope_rock(t, n[2], along).max(face);
     let litter = litter * (1. - face);
     // A steep face: the vertical plane facing it most (x or y), else the ground plane.
     let steep = share > 0.;
@@ -734,7 +751,7 @@ pub fn class_corners(
     let n = t.normal();
     let slope = n[2].abs().clamp(0., 1.).acos().to_degrees();
     let face = if slope >= ROCK_MIN { rock } else { 0. };
-    let share = rock_share(n[2]).max(face);
+    let share = slope_rock(t, n[2], along).max(face);
     let shares = std::array::from_fn(|k| {
         let w1 = litter[k] * (1. - face);
         let w0 = share * (1. - face);
@@ -928,6 +945,22 @@ mod tests {
         assert_eq!(rock_share(0.), 1.);
         let mid = rock_share(40f64.to_radians().cos());
         assert!(mid > 0.3 && mid < 0.7, "{mid}");
+        // Beside a road (5 m wide along x) the slope alone calls no rock on the cut bank, all of it past 8 m of the edge.
+        let road =
+            rbr_btb_writer::road::Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![5.; 41]);
+        let along = Along::new(&road);
+        let face = |y: f64| Triangle {
+            pos: [[40., y, 0.], [42., y, 0.], [40., y + 1., 1.]],
+            uv: [[0.; 2]; 3],
+            normal: [[0., 0., 1.]; 3],
+            material: None,
+        };
+        let cos = 45f64.to_radians().cos();
+        assert_eq!(slope_rock(&face(3.), cos, Some(&along)), 0.);
+        let half = slope_rock(&face(7.67), cos, Some(&along));
+        assert!((half - rock_share(cos) / 2.).abs() < 0.01, "{half}");
+        assert_eq!(slope_rock(&face(11.), cos, Some(&along)), rock_share(cos));
+        assert_eq!(slope_rock(&face(3.), cos, None), rock_share(cos));
     }
 
     #[test]

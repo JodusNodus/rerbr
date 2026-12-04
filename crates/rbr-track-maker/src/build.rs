@@ -2965,12 +2965,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                         classes.as_ref().zip(class_strip.as_ref()),
                         &|e, n| {
                             // Grass thins on slopes from 25 to 45 degrees, on rock, and grows half as thick on stubble.
+                            // A road's cut bank keeps its grass however steep (`detail::CUT_BANK`: the slope counts
+                            // from .0 m of the paved edge, in full from .1).
+                            let from_edge = along.clearance(e, n).unwrap_or(f64::MAX);
+                            let counts = ((from_edge - detail::CUT_BANK.0) / (detail::CUT_BANK.1 - detail::CUT_BANK.0))
+                                .clamp(0., 1.) as f32;
                             let h = |x: f64, y: f64| (in_ground)(x, y);
-                            let slope = match (h(e + 0.5, n), h(e - 0.5, n), h(e, n + 0.5), h(e, n - 0.5)) {
+                            let slope = || match (h(e + 0.5, n), h(e - 0.5, n), h(e, n + 0.5), h(e, n - 0.5)) {
                                 (Some(a), Some(b), Some(c), Some(d)) => ((a - b).hypot(c - d)).atan().to_degrees(),
                                 _ => 0.,
                             };
-                            let steep = 1. - ((slope - 25.) / 20.).clamp(0., 1.) as f32;
+                            let slope = if counts > 0. { slope() } else { 0. };
+                            let steep = 1. - counts * ((slope - 25.) / 20.).clamp(0., 1.) as f32;
                             let rock = in_rock
                                 .and_then(|r| r.at(e, n))
                                 .map_or(1., |(_, w)| 1. - ((w - 0.4) / 0.4).clamp(0., 1.));

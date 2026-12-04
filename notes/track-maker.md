@@ -202,6 +202,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   every 2 m and stops. Theux, edge off the line before: route 1.79-2.34 km median 18 cm, most 127 (route 1852 m, 7 m
   wide); 3.84-4.34 km 8, most 52; 8.24-8.85 km 28, most 138 (9 m wide). The crossfall
   stays the terrain's (to 24 % in the S-bend at route 3.94-4.00 km, banked on the onboard; no Street View there).
+- A road's cut bank (`detail::CUT_BANK`, 3 to 8 m from the paved edge): the face `BANK` leaves at the road's edge is 40 degrees and
+  more, and the slope's own rules drew it as rock in brown teeth (`rock_share` is the face's: the two halves of a cell
+  either side of 30 degrees) and thinned its grass to a bare flat. Street View's banks there are grass (Theux route 1840,
+  2045 m). Within 3 m of the edge the slope alone calls no rock (`detail::slope_rock`; the survey's rock faces stay)
+  and does not thin the grass (`build`'s cover), both in full from 8 m. Judged on pieces against Street View from its
+  own camera (`spa26-svpairs`: the station found on the driveline by its place; route metres are the driveline's).
 - Bridge openings (`build.rs` `open`) look up the two grounds only inside each `Bridge::bounds` grown by `profile::reach`
   (the levelling's read radius); elsewhere they agree bit for bit. Pieces over both bridges byte-identical; it was 312 s of v44's build.
 - `keep_under_band` (`build.rs`): on a narrow shelf (km 11.6-11.9) ground faces kept across the band's edge rose 1-2 cm over it;
