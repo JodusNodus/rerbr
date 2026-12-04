@@ -1550,7 +1550,8 @@ const WALLS: [[u8; 3]; 24] = [
     [150, 140, 128],
     [128, 118, 104],
     [116, 108, 96],
-    [140, 82, 66],
+    // Brick: the Ardennes' dark red-brown (140, 82, 66 drew orange-pink beside the video's, Chevron 8.6 km).
+    [106, 60, 50],
     [120, 112, 100],
     [135, 128, 116],
     [150, 150, 146],
@@ -1793,7 +1794,8 @@ fn styled(s: &ed::Style, base: Look, extra: &mut Vec<[u8; 3]>) -> Look {
         }
         Some(ed::Walls::Brick) => {
             wall = 15;
-            (house, uv_wall, surfaces.0) = (true, swatch(WALL_BASE + 15), Surface::Brick);
+            let uv = rgb.map_or_else(|| swatch(WALL_BASE + 15), |c| extra_swatch(extra, c));
+            (house, uv_wall, surfaces.0) = (true, uv, Surface::Brick);
         }
         Some(ed::Walls::Cladding) => {
             (house, uv_wall, surfaces.0) = (false, extra_swatch(extra, rgb.unwrap_or([70, 80, 70])), Surface::Metal);

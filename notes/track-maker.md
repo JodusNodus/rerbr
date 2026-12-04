@@ -885,6 +885,9 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   corners on the paved strip moved out to 5 cm of its edge by `Roadside::probe` (the line's nearest point scalloped the edge
   0.5 m), no GPU grass on them. Their picture is the land-class pack's `yard` photo with its `grade`: a pack with a tan yard
   draws pale sand (Chevron 3.45 km against Street View's mid-grey chippings; pack g2: Ground032 graded 0.32, 0.322, 0.335).
+- Wall tones against the video (Chevron 8.6 km): the brick swatch is 106, 60, 50 (140, 82, 66 drew orange-pink, 130, 88, 71
+  on screen beside stone's 96, 96, 87) and `walls: brick` takes a hand `colour` like render and cladding; a hand `concrete`
+  wall is 0.43, 0.43, 0.41 (the posts' 0.66 drew it near white).
 - Lawn and pasture `patches` with the land-class photos (`--ground-class`): the ground's own class, not a cover. The patch sets the class
   (`Map::zones`), its corners take no litter, woods' grass or verge look (`build::write` `hand_grass`), and its sward grows under the crowns
   too. Before, a flat-coloured cover of 0.5 m cells lay 3 cm over the ground: staircase edges, the ground poking through, no tufts

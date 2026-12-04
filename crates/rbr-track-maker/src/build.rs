@@ -1250,6 +1250,8 @@ fn stone_texture() -> Vec<u8> {
 const BARRIER_DRAW: f64 = 150.;
 /// Concrete fence posts, light grey.
 const CONCRETE_POST_COLOUR: [f32; 4] = [0.66, 0.66, 0.64, 1.];
+/// A hand-drawn concrete wall, weathered mid-grey (the posts' light grey drew a wall near white, Chevron 8.63 km).
+const CONCRETE_WALL_COLOUR: [f32; 4] = [0.43, 0.43, 0.41, 1.];
 const WIRE_COLOUR: [f32; 4] = [0.05, 0.05, 0.06, 1.];
 /// Trees are drawn as near models only within this many metres of the line, fill trees (`trees::detect`) within the second.
 const NEAR_REACH: f64 = 20.;
@@ -3616,7 +3618,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("hwood", FENCE_POST_COLOUR, &hand.wood[..], 1),
             ("hcpost", CONCRETE_POST_COLOUR, &hand.concrete_posts[..], 1),
             ("hwire", WIRE_COLOUR, &hand.wire[..], 0),
-            ("hconcrete", CONCRETE_POST_COLOUR, &hand.concrete[..], 1),
+            ("hconcrete", CONCRETE_WALL_COLOUR, &hand.concrete[..], 1),
             ("hrender", [0.62, 0.58, 0.5, 1.], &hand.render[..], 1),
             ("hgravel", crate::edits::patch_colour(rbr_stage_edits::Ground::Gravel), &gravel[..], 0),
             ("hdirt", crate::edits::patch_colour(rbr_stage_edits::Ground::Dirt), &dirt[..], 0),
