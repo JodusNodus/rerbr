@@ -540,7 +540,34 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     // The stage keeps its margins before the start and after the finish (`Course`); 10 m more so it is not cut short.
     let margins = a.margin.map_or([50., 40.], |m| [m, m]);
     let (lo, hi) = ((from - margins[0] - 10.).max(0.), (to + margins[1] + 10.).min(full.length()));
-    let line = cut(&full, lo, hi);
+    let road_source = a.road_source.as_deref().unwrap_or("lidar");
+    if !matches!(road_source, "lidar" | "picc") {
+        return Err(format!("--road-source: lidar or picc, not {road_source}"));
+    }
+    let pave = a.paved_width.unwrap_or(a.lidar.is_some() || road_source == "picc");
+    let picc_edges = if pave && road_source == "picc" {
+        let source = crate::picc::road_edges(a.picc.as_deref().ok_or("--road-source picc needs --picc DIR")?)?;
+        Some((crate::roadfit::RoadEdges::new(&source), source.len()))
+    } else {
+        None
+    };
+    // The line the road is looked for about: the route, moved onto the surveyed road where the published line lies
+    // further off it than the fit reaches. Route metres stay the published line's (`route_to_arc` projects them).
+    let line = match picc_edges.as_ref().filter(|_| !a.no_fit) {
+        Some((edges, _)) => {
+            let (moved, stretches) = edges.onto_survey(&full);
+            for (start, end, most) in &stretches {
+                say!("route {start:.0}-{end:.0} m: the surveyed road lies up to {most:+.1} m beside it (left +), moved onto it");
+            }
+            let on = |s: f64| route_to_arc(&full, &moved, s);
+            if stretches.is_empty() {
+                cut(&full, lo, hi)
+            } else {
+                cut(&moved, on(lo), on(hi))
+            }
+        }
+        None => cut(&full, lo, hi),
+    };
     if let Some(dir) = a.lidar.clone() {
         prefetch_lidar(&dir, &line);
     }
@@ -575,14 +602,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         say!("road found at {:.0} % of stations, width {:.1}..{:.1} m", share * 100., widths.0, widths.1);
         fitted
     };
-    let road_source = a.road_source.as_deref().unwrap_or("lidar");
-    if !matches!(road_source, "lidar" | "picc") {
-        return Err(format!("--road-source: lidar or picc, not {road_source}"));
-    }
-    let pave = a.paved_width.unwrap_or(a.lidar.is_some() || road_source == "picc");
     // PICC's edges, the LiDAR's ground and canopy and the photo, read once for the road's line and its paved strip.
-    let mut picc_road = if pave && road_source == "picc" {
-        let picc_dir = a.picc.as_deref().ok_or("--road-source picc needs --picc DIR")?;
+    let mut picc_road = if let Some((edges, lines)) = picc_edges {
         let (cloud, canopy) = match a.lidar.as_deref() {
             Some(dir) => {
                 let (cloud, canopy) = crate::roadfit::load(&laz_tiles(dir)?, &line, 12.)?;
@@ -590,9 +611,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             }
             None => (paved::Cloud::empty(), None),
         };
-        let source = crate::picc::road_edges(picc_dir)?;
-        let edges = crate::roadfit::RoadEdges::new(&source);
-        Some((cloud, canopy, crate::roadfit::Ortho::new(&cache), edges, source.len()))
+        Some((cloud, canopy, crate::roadfit::Ortho::new(&cache), edges, lines))
     } else {
         None
     };

@@ -60,6 +60,11 @@ const CAP: f64 = 6.;
 /// An edge moves at most [`STEP`] bins between stations, at a cost of [`MOVE`] x bins^2.
 const STEP: i64 = 3;
 const MOVE: f64 = 8.;
+/// How far across [`RoadEdges::onto_survey`] looks for the surveyed road, the offset from which it moves the line (the
+/// fit handles less) and its station spacing, metres.
+const FAR_REACH: f64 = 30.;
+const FAR_FROM: f64 = 5.;
+const FAR_STEP: f64 = 2.;
 const PICC_CELL: f64 = 20.;
 const PICC_REACH: f64 = 9.;
 const PICC_COS: f64 = 0.8660254037844386;
@@ -177,14 +182,20 @@ impl RoadEdges {
     }
 
     fn crossings(&self, line: &Line, s: f64) -> Vec<f64> {
+        self.crossings_within(line, s, PICC_REACH)
+    }
+
+    /// The offsets (left positive, sorted) at which the cross line at arc `s` of `line` meets edges running along it,
+    /// within `reach`.
+    fn crossings_within(&self, line: &Line, s: f64, reach: f64) -> Vec<f64> {
         let (p, tangent) = line.sample(s);
         let len = tangent[0].hypot(tangent[1]).max(1e-9);
         let (dx, dy) = (tangent[0] / len, tangent[1] / len);
         let (nx, ny) = (-dy, dx);
-        let gx0 = ((p[0] - PICC_REACH) / PICC_CELL).floor() as i64;
-        let gx1 = ((p[0] + PICC_REACH) / PICC_CELL).floor() as i64;
-        let gy0 = ((p[1] - PICC_REACH) / PICC_CELL).floor() as i64;
-        let gy1 = ((p[1] + PICC_REACH) / PICC_CELL).floor() as i64;
+        let gx0 = ((p[0] - reach) / PICC_CELL).floor() as i64;
+        let gx1 = ((p[0] + reach) / PICC_CELL).floor() as i64;
+        let gy0 = ((p[1] - reach) / PICC_CELL).floor() as i64;
+        let gy1 = ((p[1] + reach) / PICC_CELL).floor() as i64;
         let mut candidates = HashSet::new();
         for gx in gx0..=gx1 {
             for gy in gy0..=gy1 {
@@ -208,13 +219,125 @@ impl RoadEdges {
             let (ax, ay) = (a[0] - p[0], a[1] - p[1]);
             let offset = (ax * sy - ay * sx) / den;
             let along = (ax * ny - ay * nx) / den;
-            if (0. ..=1.).contains(&along) && offset.abs() <= PICC_REACH {
+            if (0. ..=1.).contains(&along) && offset.abs() <= reach {
                 offsets.push(offset);
             }
         }
         offsets.sort_by(f64::total_cmp);
         offsets.dedup_by(|a, b| (*a - *b).abs() < 0.15);
         offsets
+    }
+    /// `line` (a route: every point kept) moved onto the surveyed road's middle where it lies over [`FAR_FROM`] off it,
+    /// ramping in over the 40 m before, and the moved stretches `(from, to, largest move)` in the line's arcs, left
+    /// positive. Every [`FAR_STEP`]: the middle of the neighbouring edge pair nearest the station before's, so a side
+    /// road's pair does not take the line, and a jump of 6 m or more to a middle 3 m or more off is not followed; the
+    /// offsets are median filtered over 30 m and smoothed (sigma 15 m). A published line can lie further off the road
+    /// than the fit reaches ([`REACH`]): Chevron's ran up to 11 m beside the main road at 9.4-10.4 km and the fit drew
+    /// a narrow strip under the bank there.
+    pub fn onto_survey(&self, line: &Line) -> (Line, Vec<(f64, f64, f64)>) {
+        let count = (line.length() / FAR_STEP) as usize + 1;
+        let mut last = 0.;
+        let found: Vec<Option<f64>> = (0..count)
+            .map(|k| {
+                let hits = self.crossings_within(line, k as f64 * FAR_STEP, FAR_REACH);
+                let middle = hits
+                    .windows(2)
+                    .filter(|w| (NARROWEST..=WIDEST).contains(&(w[1] - w[0])))
+                    .map(|w| (w[0] + w[1]) / 2.)
+                    .min_by(|a, b| (a - last).abs().total_cmp(&(b - last).abs()));
+                match middle {
+                    Some(m) if (m - last).abs() < 6. || m.abs() < 3. => {
+                        last = m;
+                        Some(m)
+                    }
+                    Some(_) => {
+                        last *= 0.9;
+                        None
+                    }
+                    None => {
+                        last *= 0.97;
+                        None
+                    }
+                }
+            })
+            .collect();
+        let known: Vec<usize> = (0..count).filter(|&k| found[k].is_some()).collect();
+        if known.is_empty() {
+            return (line.clone(), Vec::new());
+        }
+        // Stations without a pair take the line between their neighbours' offsets.
+        let filled: Vec<f64> = (0..count)
+            .map(|k| {
+                let after = known.partition_point(|&j| j < k);
+                let (a, b) = (known[after.saturating_sub(1)], known[after.min(known.len() - 1)]);
+                let (fa, fb) = (found[a].unwrap_or(0.), found[b].unwrap_or(0.));
+                if b > a && (a..=b).contains(&k) {
+                    fa + (fb - fa) * (k - a) as f64 / (b - a) as f64
+                } else if k < a {
+                    fa
+                } else {
+                    fb
+                }
+            })
+            .collect();
+        let around = |k: usize, half: usize| k.saturating_sub(half)..(k + half + 1).min(count);
+        let median: Vec<f64> = (0..count)
+            .map(|k| {
+                let mut window = filled[around(k, 7)].to_vec();
+                window.sort_by(f64::total_cmp);
+                window[window.len() / 2]
+            })
+            .collect();
+        let sigma = 15. / FAR_STEP;
+        let smooth: Vec<f64> = (0..count)
+            .map(|k| {
+                let (sum, weight) = around(k, 30).fold((0., 0.), |(sum, weight), j| {
+                    let w = (-0.5 * ((j as f64 - k as f64) / sigma).powi(2)).exp();
+                    (sum + w * median[j], weight + w)
+                });
+                sum / weight
+            })
+            .collect();
+        // 1 from 20 m before a stretch over `FAR_FROM` off, 0 from 60 m before it.
+        let mean =
+            |v: &[f64], k: usize, half: usize| around(k, half).map(|j| v[j]).sum::<f64>() / (2 * half + 1) as f64;
+        let far: Vec<f64> = smooth.iter().map(|m| if m.abs() > FAR_FROM { 1. } else { 0. }).collect();
+        let gate: Vec<f64> = (0..count).map(|k| (3. * mean(&far, k, 30)).min(1.)).collect();
+        let moved: Vec<f64> = (0..count).map(|k| smooth[k] * mean(&gate, k, 10)).collect();
+        let at = |s: f64| {
+            let k = ((s / FAR_STEP) as usize).min(count - 1);
+            let next = (k + 1).min(count - 1);
+            moved[k] + (moved[next] - moved[k]) * (s / FAR_STEP - k as f64).clamp(0., 1.)
+        };
+        let points = line
+            .points
+            .iter()
+            .zip(&line.at)
+            .map(|(p, &s)| {
+                let (a, b) = (line.sample((s - 4.).max(0.)).0, line.sample((s + 4.).min(line.length())).0);
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let length = dx.hypot(dy).max(1e-9);
+                [p[0] - dy / length * at(s), p[1] + dx / length * at(s), p[2]]
+            })
+            .collect();
+        let mut stretches: Vec<(f64, f64, f64)> = Vec::new();
+        let mut open = false;
+        for (k, m) in moved.iter().enumerate() {
+            let s = k as f64 * FAR_STEP;
+            match (m.abs() > 0.5, open) {
+                (true, true) => {
+                    let run = stretches.last_mut().expect("an open stretch");
+                    run.1 = s;
+                    if m.abs() > run.2.abs() {
+                        run.2 = *m;
+                    }
+                }
+                (true, false) => stretches.push((s, s, *m)),
+                _ => {}
+            }
+            open = m.abs() > 0.5;
+        }
+        (Line::new(points, line.width.clone()), stretches)
     }
 }
 
@@ -583,6 +706,34 @@ fn best_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_far_off_the_surveyed_road_moves_onto_it_and_a_near_one_stays() {
+        let route = Line::new((0..=700).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 701]);
+        // The road's middle: on the line, 11 m to its left from 300 to 400 m (ramping over 100 m either side), 3 m to its
+        // right about 600 m; edges 3.4 m either side, and a side road's pair 12 m to the right at 100-140 m.
+        let middle = |x: f64| {
+            11. * ((x - 200.) / 100.).clamp(0., 1.) * ((500. - x) / 100.).clamp(0., 1.)
+                - 3. * (1. - (x - 600.).abs() / 40.).max(0.)
+        };
+        let edge = |side: f64| (0..=700).map(|i| [f64::from(i), middle(f64::from(i)) + side * 3.4]).collect::<Vec<_>>();
+        let side_road = |y: f64| vec![[100., y], [140., y]];
+        let edges = RoadEdges::new(&[edge(1.), edge(-1.), side_road(-10.), side_road(-14.)]);
+        let (moved, stretches) = edges.onto_survey(&route);
+        assert_eq!(moved.points.len(), route.points.len());
+        for (p, q) in route.points.iter().zip(&moved.points) {
+            let off = q[1] - middle(p[0]);
+            match p[0] {
+                x if !(130. ..560.).contains(&x) => assert_eq!(p, q, "a stretch the fit reaches is the published line"),
+                x if (320. ..=380.).contains(&x) => assert!(off.abs() < 0.6, "{x}: {off} m off the road's middle"),
+                x => assert!(off.abs() < 5.5 && (q[0] - x).abs() < 0.5, "{x}: {off}"),
+            }
+        }
+        assert_eq!(stretches.len(), 1);
+        assert!(stretches[0].0 > 130. && stretches[0].1 < 560. && (stretches[0].2 - 11.).abs() < 0.5, "{stretches:?}");
+        // No surveyed edges: the line as it is.
+        assert_eq!(RoadEdges::new(&[]).onto_survey(&route).0.points, route.points);
+    }
 
     fn straight() -> Line {
         Line::new((0..=240).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 241])

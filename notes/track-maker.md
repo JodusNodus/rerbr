@@ -236,6 +236,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   nothing (bridged: junction mouths), deeper ones up to 0.1; then `limit_curvature`. Pieces: wiggle 1.44 -> 0.02 m rms at
   0.85-1.25 km, hairpin exit at 7.9 km on the road (was 3.1 m inside), 6.75-7.30 km 0.05 m; the line is 0.5 % shorter there.
   Changes the driveline, road collision and pacenotes.
+- A published line far off the road (`RoadEdges::onto_survey`, with `--road-source picc`, before the fit): where the route lies
+  over 5 m beside the PICC road's middle the build's line is moved onto it (2 m stations, the neighbouring edge pair nearest
+  the station before's within 30 m, no jump of 6 m or more to a middle 3 m or more off; median 30 m, sigma 15 m, ramp from
+  60 m before). The fits reach 8-9 m: Chevron's route runs +11.0 m beside the N-road at 9362-9678 and -11.2 m at 9846-10474,
+  where the fit drew a 3 m strip under the bank and left the driveline on the bank (now 6.7 m, p10 6.2, as PICC's). Route
+  metres stay the published line's (`route_to_arc` projects), the moved line starts from the whole route so a piece gets the
+  stage's. Other Spa routes with such stretches (python scan of route against PICC): Theux -12.2 m at 3986 and -7.1 at
+  1676, Wanne +6.6 at 7734, Spa -8.1 at 5824 and -6.1 at 3548 and 9816.
 - Route ends: the stage keeps 50 m of road before `from` and 40 m after `to` (`Course::new`), or `build --margin M`
   (stage.json `margin`, the full stage only; `trees` and `poles` take it too) M at both ends, as far as the route goes: 200
   (user, 3 Dec) hides the road's ends from the start line and past the finish. A published line runs start to finish
