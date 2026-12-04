@@ -1,6 +1,6 @@
 //! Terrarium WebP tiles assembled into a sampled elevation mosaic.
 
-use crate::geo::{from_lambert, tile_xy};
+use crate::geo::{from_lambert, tile_xy, to_lambert};
 use image_webp::WebPDecoder;
 use std::fs;
 use std::io::Cursor;
@@ -170,13 +170,25 @@ impl Dem {
         {
             return None;
         }
+        let [local_x, local_y] = self.pixel(lon, lat);
+        self.sample(local_x, local_y)
+    }
+
+    /// The mosaic's pixel coordinates of a WGS84 longitude and latitude.
+    fn pixel(&self, lon: f64, lat: f64) -> [f64; 2] {
         let tile = tile_xy(lon, lat, self.zoom);
         let global_x = tile[0] * f64::from(self.tile_size);
         let global_y = tile[1] * f64::from(self.tile_size);
         let origin_x = f64::from(self.x0) * f64::from(self.tile_size);
         let origin_y = f64::from(self.y0) * f64::from(self.tile_size);
-        let local_x = global_x - origin_x;
-        let local_y = global_y - origin_y;
+        [global_x - origin_x, global_y - origin_y]
+    }
+
+    /// Sample the mosaic bilinearly at its pixel coordinates.
+    fn sample(&self, local_x: f64, local_y: f64) -> Option<f64> {
+        if self.tile_size == 0 || self.width == 0 || self.height == 0 {
+            return None;
+        }
         if local_x < 0.0 || local_y < 0.0 || local_x >= f64::from(self.width) || local_y >= f64::from(self.height) {
             return None;
         }
@@ -200,10 +212,85 @@ impl Dem {
         self.height_lonlat(longitude, latitude)
     }
 
+    /// The mosaic's pixel coordinates by Lambert metres, for [`Chart::height`].
+    pub fn chart(&self) -> Chart<'_> {
+        // The mosaic's box in Lambert metres: its corners and the middles of its sides.
+        let scale = 2.0_f64.powi(i32::from(self.zoom)) * f64::from(self.tile_size);
+        let lon = |x: f64| (f64::from(self.x0) * f64::from(self.tile_size) + x) / scale * 360.0 - 180.0;
+        let lat = |y: f64| {
+            let y = (f64::from(self.y0) * f64::from(self.tile_size) + y) / scale;
+            (std::f64::consts::PI * (1.0 - 2.0 * y)).sinh().atan().to_degrees()
+        };
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for x in [0.0, 0.5, 1.0] {
+            for y in [0.0, 0.5, 1.0] {
+                let p = to_lambert(lon(x * f64::from(self.width)), lat(y * f64::from(self.height)));
+                (lo, hi) = ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]);
+            }
+        }
+        let origin =
+            [(lo[0] / Chart::STEP).floor() - 1.0, (lo[1] / Chart::STEP).floor() - 1.0].map(|v| v * Chart::STEP);
+        let count = |k: usize| (((hi[k] - origin[k]) / Chart::STEP).ceil() as usize + 3).min(4096);
+        let (columns, rows) = (count(0), count(1));
+        let node = |k: usize| {
+            let (e, n) =
+                (origin[0] + (k % columns) as f64 * Chart::STEP, origin[1] + (k / columns) as f64 * Chart::STEP);
+            let [longitude, latitude] = from_lambert(e, n);
+            self.pixel(longitude, latitude)
+        };
+        Chart { dem: self, origin, columns, rows, nodes: (0..columns * rows).map(node).collect() }
+    }
+
     /// Return the approximate ground resolution of one pixel at this latitude.
     pub fn pixel_metres(&self, lat: f64) -> f64 {
         let world_pixels = f64::from(self.tile_size) * 2.0_f64.powi(i32::from(self.zoom));
         (2.0 * std::f64::consts::PI * WEB_MERCATOR_RADIUS / world_pixels) * lat.to_radians().cos()
+    }
+}
+
+/// A mosaic sampled at Lambert metres many times: a height by [`Dem::height`] is an inverse Lambert (an iteration) and
+/// a Mercator, about fifteen `libm` calls, and the build asks hundreds of millions. The pixel coordinates are a smooth
+/// function of the metres: kept exact on a lattice of [`Self::STEP`] m and read between its nodes by a cubic through the
+/// four either way, they are the exact ones to about 1e-8 of a pixel (the rounding of the exact ones), the heights to
+/// about 1e-8 m. Outside the lattice the height is [`Dem::height`]'s.
+pub struct Chart<'a> {
+    dem: &'a Dem,
+    origin: [f64; 2],
+    columns: usize,
+    rows: usize,
+    nodes: Vec<[f64; 2]>,
+}
+
+impl Chart<'_> {
+    const STEP: f64 = 64.0;
+
+    /// Sample at an EPSG:3812 easting and northing in metres.
+    pub fn height(&self, easting: f64, northing: f64) -> Option<f64> {
+        let (u, v) = ((easting - self.origin[0]) / Self::STEP, (northing - self.origin[1]) / Self::STEP);
+        let (i, j) = (u.floor(), v.floor());
+        if !(i >= 1.0 && j >= 1.0 && i + 2.0 < self.columns as f64 && j + 2.0 < self.rows as f64) {
+            return self.dem.height(easting, northing);
+        }
+        // The cubic through the nodes at -1, 0, 1 and 2 of the cell.
+        let weights = |t: f64| {
+            [
+                -t * (t - 1.0) * (t - 2.0) / 6.0,
+                (t + 1.0) * (t - 1.0) * (t - 2.0) / 2.0,
+                -(t + 1.0) * t * (t - 2.0) / 2.0,
+                (t + 1.0) * t * (t - 1.0) / 6.0,
+            ]
+        };
+        let (across, up) = (weights(u - i), weights(v - j));
+        let first = (j as usize - 1) * self.columns + i as usize - 1;
+        let mut pixel = [0.0; 2];
+        for (b, wv) in up.iter().enumerate() {
+            let row = &self.nodes[first + b * self.columns..first + b * self.columns + 4];
+            for (node, wu) in row.iter().zip(&across) {
+                pixel[0] += node[0] * wu * wv;
+                pixel[1] += node[1] * wu * wv;
+            }
+        }
+        self.dem.sample(pixel[0], pixel[1])
     }
 }
 
@@ -224,6 +311,33 @@ mod tests {
         let top_left_centre = lon_lat_at_tile(0.25, 0.25, 1);
         assert!(dem.height_lonlat(top_left_centre[0], top_left_centre[1]).unwrap().abs() < 1.0e-12);
         assert_eq!(dem.height_lonlat(0.0, 0.0), None);
+    }
+
+    #[test]
+    fn the_chart_reads_the_exact_heights() {
+        // A mosaic of 2 x 2 tiles about Chevron at zoom 14, its heights a wave of its pixels.
+        let (width, height) = (1024_u32, 1024_u32);
+        let heights = (0..width * height)
+            .map(|k| 300.0 + 40.0 * ((k % width) as f32 * 0.05).sin() + 25.0 * ((k / width) as f32 * 0.07).cos())
+            .collect();
+        let dem = Dem { zoom: 14, x0: 8453, y0: 5527, width, height, tile_size: 512, heights };
+        let chart = dem.chart();
+        let [e0, n0] = to_lambert(5.753, 50.406);
+        let (mut inside, mut worst) = (0, 0f64);
+        for k in 0..20_000 {
+            let (e, n) = (e0 + (f64::from(k) * 0.618).sin() * 380.0, n0 + (f64::from(k) * 0.377).cos() * 380.0);
+            match (dem.height(e, n), chart.height(e, n)) {
+                (Some(a), Some(b)) => {
+                    inside += 1;
+                    worst = worst.max((a - b).abs());
+                }
+                (a, b) => assert_eq!(a, b, "{e} {n}"),
+            }
+        }
+        assert!(inside > 10_000 && worst < 1.0e-6, "{inside} inside, {worst} m");
+        // Outside the mosaic and far off the lattice: as the exact one.
+        assert_eq!(chart.height(e0 + 50_000.0, n0), None);
+        assert_eq!(chart.height(f64::NAN, n0), None);
     }
 
     #[test]

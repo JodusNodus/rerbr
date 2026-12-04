@@ -1133,8 +1133,10 @@ fn mesh(
                     if bottom + tall + 0.3 >= shape.z(c) || floor >= MAX_ROWS {
                         break;
                     }
-                    // Now and then an upper window is missing (a blank bay), so the rows do not read as a grid.
-                    let bay = wear::hash(shape.top.to_bits(), (i as u64) * 64 + (i0 as u64) * 4 + floor as u64);
+                    // Now and then an upper window is missing (a blank bay), so the rows do not read as a grid. The draw is
+                    // the house's place's (its top's bits drew another row of blanks for a nanometre of terrain).
+                    let seed = wear::place_seed(shape.centre[0], shape.centre[1]);
+                    let bay = wear::hash(seed, (i as u64) * 64 + (i0 as u64) * 4 + floor as u64);
                     if floor > 0 && bay < BLANK_BAY {
                         floor += 1;
                         continue;
