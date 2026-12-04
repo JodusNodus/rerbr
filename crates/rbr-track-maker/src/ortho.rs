@@ -284,8 +284,8 @@ fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
 /// With the ground's materials (`--ground-material`), the vista and far rings' pastures take the near meadow's colour
 /// family, so the hills behind a green near field are of the same grass: each pasture pixel (green by the far grade's
 /// test) goes [`MEADOW_FAR`] of the way to the local pasture mean's hue mixed [`MEADOW_GLOBAL`] of the way to the
-/// material's mean hue, at its luminance times the material's over [`FAR_FIELD`] (the far grade's typical pasture),
-/// keeping the photo's field edges and tree lines. The pasture weight is feathered over [`MEADOW_FEATHER`] metres and the
+/// material's mean hue, at its luminance times the material's over [`FAR_FIELD`] (the far grade's typical pasture), in
+/// the grass field's look ([`FIELD_LOOK`]), keeping the photo's field edges and tree lines. The pasture weight is feathered over [`MEADOW_FEATHER`] metres and the
 /// mean taken pasture-weighted over [`MEADOW_MEAN`], so neighbouring parcels of the same grass read as one field with soft
 /// variation and their borders as hedges and tree lines, not jumps in ground colour. Where no pasture is near, the
 /// material's own mean stands in. The luminance mapping is the old one's, so the fields keep their mean luma.
@@ -328,11 +328,15 @@ pub fn far_meadow(rgba: &mut [u8], w: u32, h: u32, meadow: [f32; 3], per_pixel: 
         let near = if denom[i] > 1e-3 { hue([local[0][i], local[1][i], local[2][i]]) } else { global };
         for k in 0..3 {
             let h = near[k] + (global[k] - near[k]) * MEADOW_GLOBAL;
-            p[k] = (c[k] + (h * l - c[k]) * w).round().clamp(0., 255.) as u8;
+            p[k] = (c[k] + (h * l * FIELD_LOOK[k] - c[k]) * w).round().clamp(0., 255.) as u8;
         }
     }
 }
 
+/// The grass field's look against the bare meadow ground's, which the far pastures take as the near ground does where no
+/// grass stands over it (`far_field` in the renderer's `shader.wgsl`): display values, as its `FIELD_LOOK` reads on screen
+/// (Chevron s 7310: bare ground 111,139,81 to 88,111,65), a little less green for the photo's lime.
+const FIELD_LOOK: [f32; 3] = [0.80, 0.76, 0.80];
 /// [`far_meadow`]'s share and the far grade's pasture luminance it maps to the material's.
 const MEADOW_FAR: f32 = 0.9;
 const FAR_FIELD: f32 = 110.;

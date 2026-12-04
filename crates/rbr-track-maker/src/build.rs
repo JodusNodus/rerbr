@@ -322,6 +322,9 @@ pub struct Input<'a> {
     /// Draw trees by distance ([`crate::treeset`]'s `ROADSIDE_BAND`, `MESH_FULL`, `MESH_REDUCED`; `--near-mesh`); else the writer's
     /// default range.
     pub near_mesh: bool,
+    /// What the distances at which things change their drawing are multiplied by (`--lod-reach`, 1: as built before):
+    /// the trees' mesh bands or model range, the shrubs' mesh range, the verge tufts' and strips' reach.
+    pub lod_reach: f64,
     /// Far woods and tree lines over the vista and far ring ([`crate::fartrees`]; `--far-trees`, needs `trees`, `ground_image`
     /// and a vista): drawn only, written after the collision, so nothing else changes.
     pub far_trees: bool,
@@ -3151,9 +3154,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             placed.len(),
             bare_near.load(std::sync::atomic::Ordering::Relaxed)
         ));
+        let reach = input.lod_reach;
         let load = |key: &str| {
             let p = if input.near_mesh { models.banded_prototype(key) } else { models.prototype(key).cloned() };
-            p.ok_or_else(|| format!("no model {key}"))
+            // A shrub's own mesh range (the trees' is the bands' below).
+            p.map(|mut p| {
+                p.lod.mesh_range *= reach;
+                p
+            })
+            .ok_or_else(|| format!("no model {key}"))
         };
         let output = shared_trees::Output {
             objects: &mut objects,
@@ -3162,9 +3171,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             names: &mut names,
         };
         let written = if input.near_mesh {
-            shared_trees::write_banded(&placed, &draw, origin, TREE_LOD, "tm", control, load, output, treeset::MESH_BANDS)?
+            let b = treeset::MESH_BANDS;
+            let bands = shared_trees::Bands { full: b.full * reach, reduced: b.reduced * reach, packed: b.packed * reach };
+            shared_trees::write_banded(&placed, &draw, origin, TREE_LOD, "tm", control, load, output, bands)?
         } else {
-            let range = shared_trees::TREE_MODEL_RANGE;
+            let range = (shared_trees::TREE_MODEL_RANGE.0 * reach, shared_trees::TREE_MODEL_RANGE.1 * reach);
             shared_trees::write_with_range(&placed, &draw, origin, TREE_LOD, "tm", control, load, output, range)?
         };
         (trees, tree_triangles) = (written.placed, written.card_triangles);
@@ -3249,7 +3260,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &placed,
             &Corridor::new(&line, 10., 5.),
             origin,
-            crate::grass::LOD,
+            crate::grass::LOD * input.lod_reach,
             "tmg",
             control,
             |key| crate::grass::prototype(key, meadow_greens.as_deref(), input.tuft_cards),
@@ -3264,7 +3275,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         control.say(&format!(
             "verge grass: {} tufts drawn as cards out to {} m ({} triangles)",
             written.placed,
-            crate::grass::LOD,
+            crate::grass::LOD * input.lod_reach,
             written.card_triangles
         ));
         let mut strips = crate::grass::strips(&grass_stations, &cx);
@@ -3284,7 +3295,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &placed,
             &Corridor::new(&line, 10., 5.),
             origin,
-            crate::grass::STRIP_LOD,
+            crate::grass::STRIP_LOD * input.lod_reach,
             "tms",
             control,
             |key| Ok(crate::grass::strip_prototype(key, meadow_greens.as_deref())),
@@ -3299,7 +3310,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         control.say(&format!(
             "verge strips: {} drawn as cards out to {} m ({} triangles)",
             written.placed,
-            crate::grass::STRIP_LOD,
+            crate::grass::STRIP_LOD * input.lod_reach,
             written.card_triangles
         ));
     }
@@ -4190,6 +4201,7 @@ mod tests {
             tracks: &[],
             verge_grass: false,
             verge_strips: false,
+            lod_reach: 1.,
             road_texture: None,
             road_look: None,
             gutters: None,
