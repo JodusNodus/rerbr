@@ -103,8 +103,9 @@ def loose(tags):
 
 
 def on_ways(points, osm, pick):
-    """Route ranges of 100 m and more on a way `pick` (of its tags) is true for (the nearest within 9 m and 30 degrees of
-    the route's heading), each with the values `pick` gave along it. A range runs on over up to 150 m without any way (a
+    """Route ranges of 100 m and more on a way `pick` (of its tags) is true for (the nearest within 13 m and 30 degrees of
+    the route's heading: a published line runs up to 12 m beside its road, and at 9 m Chevron's main road lost its paint
+    over 183 m), each with the values `pick` gave along it. A range runs on over up to 150 m without any way (a
     coarse route strays from a narrow track) and ends at a way `pick` is false for."""
     lidar = sys.modules["lidar_fetch"]
     segments, seen, cell, grid = [], set(), 40.0, {}
@@ -120,7 +121,7 @@ def on_ways(points, osm, pick):
                 grid.setdefault((gx, gy), []).append(i)
     runs, open_run = [], False
     for (x, y, s), (x1, y1, _) in zip(points[::5], points[5::5]):
-        heading, best = math.atan2(y1 - y, x1 - x), (9.0, None)
+        heading, best = math.atan2(y1 - y, x1 - x), (13.0, None)
         for gx in (-1, 0, 1):
             for gy in (-1, 0, 1):
                 for i in grid.get((int(x // cell) + gx, int(y // cell) + gy), []):
