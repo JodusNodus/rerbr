@@ -224,6 +224,18 @@ const LEVEL_STEP: f64 = 1.;
 /// The smoothing holds to this far past the road's edge, then fades out over as far again, metres.
 const FADE: f64 = 2.;
 const BIN: f64 = 8.;
+/// The road is straight across: its crossfall is the terrain's over this far either side of the line, metres (the
+/// middle of the bench the line was fitted to).
+const CORE: f64 = 1.;
+/// How far the road may stand off that straight line, a metre from the line, out to the edge of a lane (`LANE` from
+/// the line) and no further beyond it: the terrain's own shape (a crown, a dished lane, sagging edges) up to about half
+/// of this, never more than it. Theux's narrow stations (to 3.2 m wide, the built width about the real lane's) stand a
+/// median 5 cm a metre off the line, a tenth of them over 10; the wide ones (over 6.5 m) a median 27 cm, to 138.
+const CROWN: f64 = 0.08;
+const LANE: f64 = 1.5;
+/// Past the road's edge the ground returns to the terrain's over this far, metres: the bank the road is cut into, or the
+/// shoulder of its fill.
+const BANK: f64 = 1.5;
 
 /// How far from a point `level(line, ground)` reads `ground`, metres: the Gaussian's span along the line, and the
 /// faded offset at both the point and the samples. Where two grounds agree within this of a point, their levelled
@@ -239,7 +251,12 @@ pub fn reach(line: &Line) -> f64 {
 /// (the wheel tracks' lag-1 correlation -0.45, about 40 creases a km over 1°). A point at offset `d` from the line
 /// keeps the terrain's height on the line at its station and takes the Gaussian average, along the line, of the
 /// terrain at `d` over that on the line: the long profile (crests, dips) is the terrain's, the cross-section its
-/// own smoothed. Bridges and anything else sharp are the caller's: apply this after them.
+/// own smoothed. Across its width the road is a straight line at the crossfall of its middle (`CORE`), the terrain's
+/// shape kept up to a lane's natural dish (`CROWN` out to `LANE`), and the ground returns to the terrain's over `BANK` past the edge:
+/// a lane on a hillside is a shelf cut into the slope (Street View, Theux route 2045 m: bank up one side, fill down the
+/// other, the lane flat across), and where the fitted width reached past the shelf the road's edge climbed the bank
+/// (Theux route 1852 m: 1.27 m over the straight line at 7 m wide; the user, 4 Dec 2026: "very concave on side of
+/// tight hilly points"). Bridges and anything else sharp are the caller's: apply this after them.
 pub fn level<'a>(
     line: &'a Line,
     ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
@@ -254,6 +271,23 @@ pub fn level<'a>(
         }
     }
     let span = (3. * LEVEL_SIGMA / LEVEL_STEP).round() as i64;
+    let gauss = |k: i64| (-0.5 * (k as f64 * LEVEL_STEP / LEVEL_SIGMA).powi(2)).exp();
+    // The crossfall of the road's middle every `LEVEL_STEP`, smoothed along the line as the cross-section is.
+    let raw: Vec<Option<f64>> = (0..=(line.length() / LEVEL_STEP) as i64)
+        .map(|i| {
+            let (p, t) = line.sample(i as f64 * LEVEL_STEP);
+            let l = t[0].hypot(t[1]).max(1e-9);
+            let at = |d: f64| ground(p[0] - t[1] / l * d, p[1] + t[0] / l * d);
+            Some((at(CORE)? - at(-CORE)?) / (2. * CORE))
+        })
+        .collect();
+    let falls: Vec<Option<f64>> = (0..raw.len() as i64)
+        .map(|i| {
+            let near = (i - span..=i + span).filter_map(|j| Some((gauss(j - i), (*raw.get(usize::try_from(j).ok()?)?)?)));
+            let (sum, weight) = near.fold((0., 0.), |(s, w), (g, f)| (s + g * f, w + g));
+            (weight > 0.).then(|| sum / weight)
+        })
+        .collect();
     move |x: f64, y: f64| {
         let h = ground(x, y)?;
         // The nearest segment: its distance, the station, the width and the signed offset (left of travel positive).
@@ -293,11 +327,23 @@ pub fn level<'a>(
             else {
                 continue;
             };
-            let w = (-0.5 * (k as f64 * LEVEL_STEP / LEVEL_SIGMA).powi(2)).exp();
+            let w = gauss(k);
             sum += w * (z - zc);
             weight += w;
         }
-        Some(if weight > 0. { h + fade * (z0 + sum / weight - h) } else { h })
+        if weight <= 0. {
+            return Some(h);
+        }
+        let mut shape = sum / weight;
+        let i = (s / LEVEL_STEP).floor() as usize;
+        if let (Some(Some(a)), Some(Some(b))) = (falls.get(i), falls.get(i + 1)) {
+            let straight = (a + (b - a) * (s / LEVEL_STEP - i as f64)) * offset;
+            let (over, most) = (shape - straight, CROWN * d.min(LANE));
+            let kept = if most > 1e-9 { most * (over / most).tanh() } else { 0. };
+            let past = ((d - width / 2.) / BANK).clamp(0., 1.);
+            shape = straight + kept + (over - kept) * past * past * (3. - 2. * past);
+        }
+        Some(h + fade * (z0 + shape - h))
     }
 }
 
@@ -396,5 +442,20 @@ mod tests {
         assert!((edge - straight(100.7)).abs() < 2e-3, "{edge} against {}", straight(100.7));
         assert!((wobble(100.7, 1.8).unwrap() - straight(100.7)).abs() > 5e-3, "the terrain wobbles");
         assert_eq!(far, wobble(100.7, 12.).unwrap(), "beyond the fade it is the terrain's");
+    }
+
+    #[test]
+    fn a_road_wider_than_its_shelf_cuts_into_the_bank() {
+        // The 5 m shelf of `cut` under a road 7 m wide: its edges stood on the 30 % banks, 30 cm off the straight line.
+        let line = Line::new((0..=50).map(|i| [f64::from(i) * 4., 3., 0.]).collect(), vec![7.; 51]);
+        let level = level(&line, &cut);
+        assert!((level(100., 4.).unwrap() - cut(100., 4.).unwrap()).abs() < 1e-6, "on the shelf the terrain's shape stays");
+        for y in [-0.5, 0.5, 3., 5.5, 6.5] {
+            let (road, straight) = (level(100., y).unwrap(), 100. + 0.02 * (y - 3.));
+            assert!((road - straight).abs() <= CROWN * LANE + 1e-6, "{y}: {road} against {straight}");
+        }
+        assert!((cut(100., -0.5).unwrap() - (100. - 0.02 * 3.5)).abs() > 0.2, "the terrain's edge is on the bank");
+        let bank = level(100., 6.5 + BANK).unwrap();
+        assert!((bank - cut(100., 6.5 + BANK).unwrap()).abs() < 1e-6, "past the bank it is the terrain's: {bank}");
     }
 }

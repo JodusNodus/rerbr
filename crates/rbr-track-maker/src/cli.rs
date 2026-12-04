@@ -194,6 +194,7 @@ struct BuildArgs {
     rock: Option<String>,
     rock_bare: Option<String>,
     rock_dump: Option<PathBuf>,
+    section_dump: Option<PathBuf>,
     buildings: Option<String>,
     barriers: Option<String>,
     props: Option<String>,
@@ -286,6 +287,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--rock" => a.rock = Some(value),
             "--rock-bare" => a.rock_bare = Some(value),
             "--rock-dump" => a.rock_dump = Some(value.into()),
+            "--section-dump" => a.section_dump = Some(value.into()),
             "--half-width" => a.half_width = Some(number(&value)?),
             "--road-half-width" => a.road_half_width = Some(number(&value)?),
             "--shrub-reach" => a.shrub_reach = Some(number(&value)?),
@@ -804,6 +806,30 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let road = line.clone();
     let raised = |x: f64, y: f64| ground(x, y).map(|g| bridge::height(&bridges, x, y, g));
     let (raised, bare) = (profile::level(&road, &raised), profile::level(&road, &ground));
+    // `--section-dump FILE` writes the road's cross-section every 2 m and stops: its width, the crossfall over its
+    // middle 2 m (left over right) and each edge's height over that straight line (positive: a dished road).
+    if let Some(out) = &a.section_dump {
+        let mut text = String::from("route,width,crossfall,left,right\n");
+        for k in 0..=(road.length() / 2.) as usize {
+            let s = 2. * k as f64;
+            let (p, t) = road.sample(s);
+            let l = t[0].hypot(t[1]).max(1e-9);
+            let at = |d: f64| bare(p[0] - t[1] / l * d, p[1] + t[0] / l * d);
+            let half = road.width_at(s) / 2.;
+            if let (Some(z), Some(l1), Some(r1), Some(le), Some(ri)) = (at(0.), at(1.), at(-1.), at(half), at(-half)) {
+                let fall = (l1 - r1) / 2.;
+                text += &format!(
+                    "{:.0},{:.2},{fall:.3},{:.3},{:.3}\n",
+                    lo + s,
+                    2. * half,
+                    le - z - fall * half,
+                    ri - z + fall * half
+                );
+            }
+        }
+        std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))?;
+        return Ok(());
+    }
     // The verge cut from the LiDAR's ground returns; under a bridge's deck (the two grounds differ) there is none.
     // Rock faces in the cuttings, from the same returns (on with --lidar, `--rock off` skips; before the paint went dark it read as a smooth pale
     // wall; `--rock-dump FILE` writes the stations and stops).

@@ -191,6 +191,17 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   cross-slope wobbles a few mm a metre and each twisted quad folds along its diagonal (crease pairs every 1.2-1.5 m). It takes ~15
   % off crossfall that changes within 16 m; built road against LiDAR |dz| median 2.3 cm (the cloud's own noise). Did not work: a
   smoothed strip (sigma 2-8 m, line or quadratic fit), a smoothed line height, a smoothed profile alone.
+- Straight across (`profile::level`, `CORE` 1 m, `CROWN` 8 % to `LANE` 1.5 m, `BANK` 1.5 m): across its width the road is a straight
+  line at the crossfall of its middle 2 m plus the terrain's own shape, soft-limited (tanh) to 8 cm a metre from the line out to
+  1.5 m, so 12 cm at most at any width: small shapes pass as surveyed, a bank does not. The ground returns to the terrain's over
+  1.5 m past the edge. The limit is the narrow stations' own shape (to 3.2 m wide: median 5 cm a metre, a tenth over 10); a first
+  limit of 2.5 cm a metre flattened those (the user: "some non flat shape is perfect and normal and expected"). Cause: where the fitted width reached past the real shelf (widening at apexes and
+  junctions, up to the 9 m cap) the edges took the bank's or the fill's height and the road was a dish (the user, 4 Dec 2026:
+  "very concave on side of tight hilly points", Theux most). Street View, Theux route 2045 m: a flat lane cut into the slope, bank
+  up one side, fill down the other. `build --section-dump FILE` writes width, crossfall and each edge's height over that line
+  every 2 m and stops. Theux, edge off the line before: route 1.79-2.34 km median 18 cm, most 127 (route 1852 m, 7 m
+  wide); 3.84-4.34 km 8, most 52; 8.24-8.85 km 28, most 138 (9 m wide). The crossfall
+  stays the terrain's (to 24 % in the S-bend at route 3.94-4.00 km, banked on the onboard; no Street View there).
 - Bridge openings (`build.rs` `open`) look up the two grounds only inside each `Bridge::bounds` grown by `profile::reach`
   (the levelling's read radius); elsewhere they agree bit for bit. Pieces over both bridges byte-identical; it was 312 s of v44's build.
 - `keep_under_band` (`build.rs`): on a narrow shelf (km 11.6-11.9) ground faces kept across the band's edge rose 1-2 cm over it;
