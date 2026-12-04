@@ -226,13 +226,20 @@ pub fn detect(
 /// carry such wedges where the video shows grass (the verge grass draws the tufts).
 pub const LONE_HEIGHT: f64 = 1.0;
 pub const LONE_REACH: f64 = 3.;
-/// A wood's understorey fill within [`BANK_REACH`] m of the line is not seeded on a cut bank steeper than this (rise over
-/// run across 3 m): the video's banks under the woods (route 9.75-11.0 km, right side) are bare leaf litter.
+/// A wood's understorey fill within [`BANK_REACH`] m of the line on a cut bank steeper than [`BANK_SLOPE`] (rise over run
+/// across 3 m): [`BANK_KEEP`] of the seeds stay, by a hash of their place, and stand upright, at least [`BANK_STAND`] m
+/// high and [`BANK_SLIM`] of their radius. A card's flat base sinks into a slope by the drop across its radius, so the
+/// fill's low wide bracken vanished in a bank's face, and with all of it dropped the banks drew as bare litter with a
+/// few trunks where Street View and the video have hazel stems, saplings and bramble from the ditch up (Chevron's left
+/// banks at 9.0-9.2 and 9.4-10.3 km). Denser banks are a stage's `covers`.
 pub const BANK_SLOPE: f64 = 0.6;
 pub const BANK_REACH: f64 = 10.;
+pub const BANK_KEEP: f64 = 0.8;
+pub const BANK_STAND: f64 = 1.2;
+pub const BANK_SLIM: f64 = 0.55;
 
-/// `placements` without the lone low shrubs in the open and the understorey fill on steep banks beside the line
-/// (`ground` is the terrain's height, `line` the route), and how many of each were dropped.
+/// `placements` without the lone low shrubs in the open and with the understorey fill thinned on steep banks beside the
+/// line (`ground` is the terrain's height, `line` the route), and how many of each were dropped.
 pub fn tidy(
     placements: Vec<TreePlacement>,
     line: &[[f64; 2]],
@@ -262,19 +269,24 @@ pub fn tidy(
     let (mut lone, mut bank) = (0, 0);
     let kept = placements
         .into_iter()
-        .filter(|t| {
+        .filter_map(|mut t| {
             if t.kind != Kind::Shrub {
-                return true;
+                return Some(t);
             }
-            if !t.fill && t.height < LONE_HEIGHT && alone(t) {
+            if !t.fill && t.height < LONE_HEIGHT && alone(&t) {
                 lone += 1;
-                return false;
+                return None;
             }
-            if t.fill && crate::trees::distance_to(line, t.e, t.n) <= BANK_REACH && steep(t) {
-                bank += 1;
-                return false;
+            if t.fill && crate::trees::distance_to(line, t.e, t.n) <= BANK_REACH && steep(&t) {
+                let roll = crate::understorey::hash((t.e * 10.).round() as i64, (t.n * 10.).round() as i64);
+                if (roll >> 11) as f64 / (1u64 << 53) as f64 >= BANK_KEEP {
+                    bank += 1;
+                    return None;
+                }
+                t.height = t.height.max(BANK_STAND);
+                t.crown_radius *= BANK_SLIM;
             }
-            true
+            Some(t)
         })
         .collect();
     (kept, lone, bank)
@@ -494,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn tidy_drops_lone_low_shrubs_in_the_open_and_fill_on_steep_banks_beside_the_line() {
+    fn tidy_drops_lone_low_shrubs_in_the_open_and_thins_the_fill_on_steep_banks_beside_the_line() {
         let shrub = |e: f64, n: f64, height: f64, fill: bool| TreePlacement {
             e,
             n,
@@ -514,13 +526,19 @@ mod tests {
             shrub(40., 20., 0.7, false),
             shrub(41., 20., 1.4, false),
             shrub(60., 20., 1.4, false),
-            shrub(70., 7., 1.0, true),
             shrub(70., 3., 1.0, true),
             shrub(70., 30., 1.0, true),
         ];
         let (kept, lone, bank) = tidy(input, &line, &ground);
-        assert_eq!((lone, bank), (1, 1), "{kept:?}");
+        assert_eq!((lone, bank), (1, 0), "{kept:?}");
         assert_eq!(kept.len(), 5);
-        assert!(kept.iter().all(|t| !(t.e == 10. && t.n == 20.) && !(t.e == 70. && t.n == 7.)));
+        assert!(kept.iter().all(|t| !(t.e == 10. && t.n == 20.) && t.height <= 1.4 && t.crown_radius == 1.));
+        // Fill on the bank beside the line: about `BANK_KEEP` of it stays, upright and slim, the same each time.
+        let low = || (0..400).map(|i| shrub(f64::from(i) * 0.25, 7.5, 1.0, true)).collect::<Vec<_>>();
+        let (kept, _, bank) = tidy(low(), &line, &ground);
+        assert_eq!(kept.len() + bank, 400);
+        assert!((290..=350).contains(&kept.len()), "{} of 400 kept", kept.len());
+        assert!(kept.iter().all(|t| t.height == BANK_STAND && t.crown_radius == BANK_SLIM));
+        assert_eq!(tidy(low(), &line, &ground).0.len(), kept.len());
     }
 }

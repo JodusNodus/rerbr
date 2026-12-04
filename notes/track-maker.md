@@ -664,8 +664,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   highest return.
 - Understorey: in a wood (`wood_cells`) class 0 counts from 0.3 m and class 4 to 2.6 m, kept within `UNDERSTOREY_REACH` 28 m
   (`fill: true`). `understorey::fill` seeds more at build time (2.2 m grid under `litter::wood_trees`, 4-28 m out, 55 % kept; half
-  low bracken in `GRADE_BRACKEN` atlases). `shrubs::tidy` drops fill shrubs within 10 m on ground steeper than 0.6 and lone shrubs
-  under 1.0 m.
+  low bracken in `GRADE_BRACKEN` atlases). `shrubs::tidy` drops lone shrubs under 1.0 m; of the fill within 10 m on ground
+  steeper than 0.6 it keeps `BANK_KEEP` 0.8, upright (at least 1.2 m, 0.55 of the radius): a card sinks by the drop across its
+  radius, so low wide bracken vanished in a bank's face, and with all fill dropped the banks were bare litter. Still thin
+  (Chevron 9.0-9.2 km left: a handful of bushes on 100 m of face, the fill seeds under crowns only): a bank's scrub wants its
+  own seeding on `bankprops`' faces, or a stage's `covers`.
 - Cards: 8 triangles, no collision. `treeset::bushy` composes each 512 texel view (`SHRUB_VIEW`) from mirrored copies
   (`shrub_02`'s own card is one thin sapling); `organic`/`clump` cut 3-5 lobes and satellites, ragged outline (`SHRUB_RAGGED`),
   gaps (`SHRUB_HOLES`), lean and spread (`SHRUB_LEAN`, `SHRUB_SPREAD`), 9 twigs. Looks per 12 m cell `#shag`, `#shagyellow`,

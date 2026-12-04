@@ -1035,7 +1035,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     {
         let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
         let (kept, lone, bank) = crate::shrubs::tidy(std::mem::take(&mut placements), &plan, &bare);
-        say!("shrubs: {lone} lone low shrubs in the open and {bank} fill shrubs on steep banks dropped");
+        say!("shrubs: {lone} lone low shrubs in the open dropped, {bank} fill shrubs on steep banks thinned out");
         placements = kept;
     }
     let (verge_grass, verge_strips) = match a.verge_grass.as_deref() {
