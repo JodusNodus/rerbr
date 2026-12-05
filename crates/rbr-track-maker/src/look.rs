@@ -6,6 +6,8 @@
 //!   "markings": [{ "kind": "edge", "from": 9650, "to": 11350, "side": "right", "width": 0.13 },
 //!                { "kind": "centre", "from": 10650, "to": 11350, "style": "solid" }],
 //!   "verges": [{ "from": 7200, "to": 7650, "side": "left", "kind": "grazed" }],
+//!   "rails": [{ "from": 3120, "to": 3190, "side": "right", "yellow": true }],
+//!   "gutters": [{ "from": 4410, "to": 4475, "side": "left", "width": 0.4 }],
 //!   "mouths": 0.8,
 //!   "damp": [{ "from": 7400, "to": 8800, "strength": 0.5 }],
 //!   "surface": { "tracks": 0.5, "leaves": 0.5, "grain": 0.6 },
@@ -27,6 +29,8 @@
 //! `none` (a bare gravel or dirt edge), `mown` (short and even, as by houses), `grazed` (pasture cut or grazed to the
 //! asphalt: short sward, few low tufts), `verge` (left since summer: middling tufts on rank grass) or `rank` (tall and
 //! partly dead, as at a hedge's foot). Without one the build decides by what stands there (`crate::sward`). Drawn only.
+//! `rails` and `gutters` are guard rails and gutters as the `--guardrails` and `--gutters` files give them (the same
+//! fields, read by [`crate::barriers::rails_from_json`] and [`crate::gutters::parse`]), drawn with the files' entries.
 //!
 //! The damp November detail (all absent: the road as before, byte for byte):
 //! - `mouths` (0..1) draws gravel, mud and wheel-carried dirt where the side roads and unpaved tracks meet the road,
@@ -193,6 +197,9 @@ pub struct Look {
     pub markings: Vec<Marking>,
     /// The verges' sward set by hand, by route metres (`crate::sward`).
     pub verges: Vec<Verge>,
+    /// Guard rails and gutters by route metres, joining the `--guardrails` and `--gutters` lists.
+    pub rails: Vec<crate::barriers::Rail>,
+    pub gutters: Vec<crate::gutters::Run>,
     /// Dirt aprons at the side-road and track mouths (0: none), found at build time.
     pub mouths: f64,
     /// Damp patches by route metres.
@@ -369,6 +376,8 @@ impl Look {
                 wear: s.get("wear").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
             };
         }
+        look.rails = crate::barriers::rails_from_json(&serde_json::json!({ "guardrails": json["rails"] }).to_string())?;
+        look.gutters = crate::gutters::parse(&serde_json::json!({ "gutters": json["gutters"] }).to_string())?;
         if let Some(f) = json.get("finish") {
             look.finish = Finish {
                 normal: f.get("normal").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.),
@@ -767,6 +776,24 @@ mod tests {
     }
 
     #[test]
+    fn rails_and_gutters_read_as_their_files_do() {
+        let look = Look::parse(
+            r#"{"_rails": "the video at 3.1 km", "rails":[{"from":10,"to":40,"side":"right","yellow":true,"_note":"bend"}],
+                "gutters":[{"from":5,"to":9,"side":"left"},{"from":20,"to":30,"side":"right","width":0.4}]}"#,
+        )
+        .unwrap();
+        let rail = crate::barriers::Rail { from: 10., to: 40., right: true, yellow: true };
+        assert_eq!(look.rails, vec![rail]);
+        let runs = crate::gutters::parse(
+            r#"{"gutters":[{"from":5,"to":9,"side":"left"},{"from":20,"to":30,"side":"right","width":0.4}]}"#,
+        );
+        assert_eq!(look.gutters, runs.unwrap());
+        assert!(Look::parse(r#"{"rails":[{"from":10,"to":40,"side":"up"}]}"#).is_err());
+        assert!(Look::parse(r#"{"gutters":[{"from":10,"to":4,"side":"left"}]}"#).is_err());
+        assert!(Look::parse(r#"{"tint":[1,1,1]}"#).is_ok_and(|l| l.rails.is_empty() && l.gutters.is_empty()));
+    }
+
+    #[test]
     fn paint_lies_on_the_road_in_dashes_and_edge_lines() {
         let flat = |pos| Triangle { pos, uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
         let floor = [
@@ -786,6 +813,8 @@ mod tests {
             surface: Surface::default(),
             finish: Finish::default(),
             verges: vec![],
+            rails: vec![],
+            gutters: vec![],
             markings: vec![
                 Marking { centre: true, from: 10., to: 40., sides: vec![], solid: false, width: None },
                 Marking { centre: false, from: 50., to: 60., sides: vec![-1., 1.], solid: false, width: None },
@@ -831,6 +860,8 @@ mod tests {
             surface: Surface::default(),
             finish: Finish::default(),
             verges: vec![],
+            rails: vec![],
+            gutters: vec![],
             markings: vec![Marking { centre: false, from: 50., to: 60.3, sides: vec![1.], solid: false, width: None }],
         };
         let triangles = paint(&look, &|r| r, &line, &shift, &grid);
