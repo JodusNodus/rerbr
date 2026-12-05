@@ -76,12 +76,15 @@ pub const RAIL_MODEL: &str = "sketchfab/guardrail_and_terminal";
 /// 60 and 88 both at the light's ceiling, 194-225: a white plank beside a road that draws at 104-119), and the
 /// video's rail is a dull mid grey a little over the road's, with darker posts.
 const RAIL_STEEL_MEAN: [f32; 3] = [38., 39., 38.];
+/// The share of the photo's variation about its mean the grade keeps: at 0.85 its dark streaks drew the beam as a
+/// weathered plank (the stage's light stretches them), galvanised steel is nearly even.
+const RAIL_VARIATION: f32 = 0.4;
 /// The posts' albedo after grading: darker steel against the beam, as neutral as it.
 const RAIL_POST_MEAN: [f32; 3] = [29., 30., 29.];
 
 /// Grades a rail atlas crop (`key` `rail_steel` for the beam, `rail_post` for the posts) so its mean colour is
 /// [`RAIL_STEEL_MEAN`] / [`RAIL_POST_MEAN`]: the source photo's pale grey renders as a white band, the video's is
-/// galvanised steel, a mid grey with a dull sheen. Keeps the photo's variation about the mean; the crop's pixels are
+/// galvanised steel, a mid grey with a dull sheen. Keeps [`RAIL_VARIATION`] of the photo's variation; the crop's pixels are
 /// opaque. Any other `key` returns the image untouched.
 pub fn grade_rail_texture(key: &str, texture: (u32, u32, Vec<u8>)) -> (u32, u32, Vec<u8>) {
     let target = match key {
@@ -99,7 +102,7 @@ pub fn grade_rail_texture(key: &str, texture: (u32, u32, Vec<u8>)) -> (u32, u32,
     }
     for p in rgba.chunks_exact_mut(4) {
         for i in 0..3 {
-            let v = target[i] + 0.85 * (f32::from(p[i]) - (mean[i] / n as f64) as f32);
+            let v = target[i] + RAIL_VARIATION * (f32::from(p[i]) - (mean[i] / n as f64) as f32);
             p[i] = v.round().clamp(0., 255.) as u8;
         }
     }
