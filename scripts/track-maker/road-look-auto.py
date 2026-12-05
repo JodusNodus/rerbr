@@ -15,7 +15,7 @@ It also makes the unpaved stretches: 100 m or more on a way whose `surface` is l
 a `track` without one that is not grade 1 become sections with `grip` gravel or dirt (the surface id), a brown tint and
 the rough condition; and the main roads' sections: `condition` new, few leaves, a darker tint (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
 A kept file's `character` list is the road read off the video in stretches: {from, to, and any of tint, condition, dirt,
-litter, gain, grip}, laid over the sections there (hand and generated). A village street's concrete gutter strips are
+litter, gain, grip, crown}, laid over the sections there (hand and generated). A village street's concrete gutter strips are
 the build's `--gutters` list, not the look's.
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
@@ -84,7 +84,8 @@ def sections(points, counts, length, step):
 
 GRAVEL = {"compacted", "gravel", "fine_gravel", "pebblestone", "unpaved"}
 DIRT = {"ground", "dirt", "earth", "mud", "grass", "sand", "woodchips"}
-CHARACTER = ("tint", "condition", "dirt", "litter", "gain", "grip")  # what a `character` entry sets on its sections
+# what a `character` entry sets on its sections (`crown` only where named: its default is the build's)
+CHARACTER = ("tint", "condition", "dirt", "litter", "gain", "grip", "crown")
 UNPAVED = {"tint": [0.85, 0.72, 0.56], "condition": "rough"}  # no mud coat: it is a pale dry film on tarmac, and drew a sand road
 
 

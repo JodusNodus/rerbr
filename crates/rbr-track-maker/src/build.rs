@@ -2841,6 +2841,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             wear: l.surface.wear,
                             variant: 0,
                             store: 1.,
+                            crown: 0.,
                         };
                         (
                             road::texture_long_tuned(dir, target, look::Look::values((0, 0)).1 as f32, edged, &tune)?,
@@ -2875,6 +2876,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             wear: l.surface.wear,
             variant: 0,
             store: 1.,
+            crown: 0.,
         };
         // With wear the road's diffuse is stored `STORE` times brighter (DXT's 5:6:5 grid is coarse against a dark
         // grey's hue) and the material's light takes it back.
@@ -2899,7 +2901,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .par_iter()
                 .map(|key| {
                     let (_, litter) = look::Look::values(*key);
-                    let tune = road::Tune { variant: look::Look::wear_variant(*key), store: f64::from(stored), ..tune };
+                    let tune = road::Tune {
+                        variant: look::Look::wear_variant(*key),
+                        store: f64::from(stored),
+                        crown: look::Look::crown_of(*key),
+                        ..tune
+                    };
                     let tint = std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]);
                     let photo = gravel.as_deref().filter(|_| tune.variant == crate::roadwear::UNPAVED).unwrap_or(dir);
                     (key.1, road::texture_long_tuned(photo, tint, litter as f32, edged, &tune))
@@ -3084,12 +3091,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .iter()
                 .filter(|w| w.kind != osm::Barrier::GuardRail)
                 .partition(|w| w.kind == osm::Barrier::Fence);
-            meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN);
+            // The roadside's sward first: a mown side's fence takes no band (`rank_along`).
+            meadow.sward_cells(sward.cells());
+            meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN, false);
             meadow.rank_along(
                 fences.iter().map(|w| w.line.as_slice()).chain(fence_lines.iter().map(|(_, l)| l.as_slice())),
                 crate::meadow::WIRE_MARGIN,
+                true,
             );
-            meadow.sward_cells(sward.cells());
         }
     }
     control.say(&format!("ground pictures: {} tiles", tiles.len()));

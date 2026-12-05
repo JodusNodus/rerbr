@@ -20,7 +20,9 @@
 //! resurfaced road without any);
 //! `dirt` {`kind` mud, gravel or leaves, `amount` 0..1, `side` left, right, both or centre} draws a cover along the
 //! section from its aprons' textures (drawn only, no surface ids); `grip` (`clean`, `edge`, `damp` or `dirty`) sets the
-//! collision's surface id on the section's paved strip (the road's own, 45, 53 or 85), thinning out over [`RAMP`] at its ends.
+//! collision's surface id on the section's paved strip (the road's own, 45, 53 or 85), thinning out over [`RAMP`] at its ends;
+//! `crown` (0..1) draws a strip of low grass and moss down the middle, the share of the width it takes at its widest
+//! (default [`CROWN`] on an unpaved stretch, grip gravel or dirt, else 0; drawn only, in the road texture).
 //! `tint` multiplies the road texture's colour; `albedo` (3 numbers, optional) is the road's colour in the imagery taken in place of the one measured along the route (which differs between a piece and the stage, so the gains below would not carry over); a section's `gain` is the light the road takes there (`ReRbrLight`,
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
@@ -62,6 +64,9 @@ pub struct Section {
     pub dirt: Option<Dirt>,
     /// A hand-set grip surface over the paved strip.
     pub grip: Option<GripKind>,
+    /// The grass crown down the middle named there, the share of the width at its widest (`None`: [`Look::crown`]'s
+    /// default).
+    pub crown: Option<f64>,
     /// The run each hand-set value belongs to (tint, dirt, grip): this section with the touching ones of the same value,
     /// as `(from, to)`. Ramps are measured to a run's ends, not to a section's.
     pub runs: [(f64, f64); 3],
@@ -209,6 +214,12 @@ pub struct Look {
     pub finish: Finish,
 }
 
+/// An unpaved stretch's grass crown where its section names none: a quarter of the width at its widest (the onboard's
+/// farm and forest tracks, Theux s 868, s 1133).
+pub const CROWN: f64 = 0.25;
+/// The crown's steps over 0..1 (sections of nearly one crown share a texture).
+pub const CROWN_STEPS: usize = 21;
+
 /// Leaves where no section says.
 pub const LITTER: f64 = 0.1;
 /// The light gain's steps: sections within one step share a material (fine enough for gains of 0.1: a 0.04 step moved them by a fifth).
@@ -302,6 +313,7 @@ impl Look {
                     Some("dirt") => Some(GripKind::Dirt),
                     other => return Err(format!("grip clean, edge, damp, dirty, gravel or dirt, not {other:?}")),
                 },
+                crown: number(v, "crown").map(|c| c.clamp(0., 1.)),
                 runs: [(from, to); 3],
             });
         }
@@ -392,7 +404,8 @@ impl Look {
     }
 
     /// The material key at fitted arc `route`: the light gain in steps, and the texture: the leaf level (an index in
-    /// [`LITTER_LEVELS`]) with the wear variant (`surface.wear` above 0) times the levels over it.
+    /// [`LITTER_LEVELS`]) with the wear variant (`surface.wear` above 0) times the levels over it, the crown's step
+    /// ([`CROWN_STEPS`]) times both over that, the hand tint over all.
     pub fn variant(&self, route: f64) -> (i32, usize) {
         let section = self.sections.iter().find(|s| (s.from..s.to).contains(&route));
         let (gain, litter) = section.map_or((1., LITTER), |s| (s.gain, s.litter));
@@ -414,7 +427,20 @@ impl Look {
             })
             .and_then(|k| self.tints.iter().position(|t| *t == k))
             .map_or(0, |i| i + 1);
-        ((gain / GAIN_STEP).round() as i32, level + LITTER_LEVELS.len() * (wear + crate::roadwear::VARIANTS * tint))
+        let crown = section.map_or(0, |s| (self.crown(s) * (CROWN_STEPS - 1) as f64).round() as usize);
+        let texture = wear + crate::roadwear::VARIANTS * (crown + CROWN_STEPS * tint);
+        ((gain / GAIN_STEP).round() as i32, level + LITTER_LEVELS.len() * texture)
+    }
+
+    /// A section's grass crown: the one it names, else [`CROWN`] on an unpaved stretch (grip gravel or dirt) and none on
+    /// the others.
+    pub fn crown(&self, s: &Section) -> f64 {
+        s.crown.unwrap_or(if matches!(s.grip, Some(GripKind::Gravel | GripKind::Dirt)) { CROWN } else { 0. })
+    }
+
+    /// A key's grass crown, the share of the width.
+    pub fn crown_of(key: (i32, usize)) -> f64 {
+        (key.1 / (LITTER_LEVELS.len() * crate::roadwear::VARIANTS) % CROWN_STEPS) as f64 / (CROWN_STEPS - 1) as f64
     }
 
     /// The unpaved stretches (a section's grip gravel or dirt), as `(from, to)`.
@@ -439,7 +465,7 @@ impl Look {
 
     /// A key's hand-set tint (1: none).
     pub fn tint_of(&self, key: (i32, usize)) -> [f32; 3] {
-        let i = key.1 / (LITTER_LEVELS.len() * crate::roadwear::VARIANTS);
+        let i = key.1 / (LITTER_LEVELS.len() * crate::roadwear::VARIANTS * CROWN_STEPS);
         i.checked_sub(1).and_then(|i| self.tints.get(i)).copied().unwrap_or([1.; 3])
     }
 
@@ -930,6 +956,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!([20., 70.].map(|s| Look::wear_variant(worn.variant(s))), [crate::roadwear::UNPAVED, 3]);
+    }
+
+    #[test]
+    fn a_crown_is_read_and_an_unpaved_stretch_has_one_by_default() {
+        let look = Look::parse(
+            r#"{ "surface": { "wear": 1 }, "sections": [{ "from": 0, "to": 50, "grip": "gravel" },
+                { "from": 50, "to": 90, "grip": "dirt", "crown": 0.4 }, { "from": 90, "to": 120, "condition": "worn" },
+                { "from": 120, "to": 150, "condition": "worn", "crown": 0.15, "tint": [1.1, 1, 1] }] }"#,
+        )
+        .unwrap();
+        let crown = |s: f64| Look::crown_of(look.variant(s));
+        assert_eq!((look.sections[0].crown, look.sections[1].crown), (None, Some(0.4)));
+        assert_eq!([crown(20.), crown(70.), crown(100.), crown(140.)], [CROWN, 0.4, 0., 0.15]);
+        // The crown leaves the wear, the tint and the unevenness as they are.
+        assert_eq!(Look::wear_variant(look.variant(140.)), 1);
+        assert_eq!(look.tint_of(look.variant(140.)), [1.09375, 1., 1.]);
+        assert_eq!(look.uneven(70.), crate::roadwear::UNEVEN[crate::roadwear::UNPAVED]);
+        assert!(
+            Look::parse(r#"{ "sections": [{ "from": 0, "to": 5, "crown": 2 }] }"#).unwrap().sections[0].crown
+                == Some(1.)
+        );
     }
 
     #[test]

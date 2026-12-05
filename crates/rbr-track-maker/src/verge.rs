@@ -9,8 +9,9 @@ use rbr_btb_writer::road::Line;
 /// Metres inside the paved edge (under the road texture's fade) and outside it the verge reaches.
 const INSIDE: f64 = 0.4;
 const OUTSIDE: f64 = 1.2;
-/// The verge's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255).
-const MUD: [f32; 3] = [0.9, 1.0, 0.62];
+/// The verge's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255); also the hue of a
+/// lane's grass crown (`road`).
+pub(crate) const MUD: [f32; 3] = [0.9, 1.0, 0.62];
 const LUMA: (f32, f32) = (8., 52.);
 /// In the open: metres outside the edge the grit reaches, its colour (multiples of the pixel's own colour: warmer, a
 /// little darker), its strength at the edge, and the share of the edge it breaks into patches.
