@@ -1,39 +1,85 @@
 #!/usr/bin/env python3
-"""A converted stage's display-referred level curve as a 32 x 256 RGBA look-up
-table (`[ReRbrAir] grade`: x green 0..31, y blue * 16 + red, blue/red 0..15),
-sampled by the composite as a 32 x 16 x 16 3D table.
+"""A converted stage's colour grade as a 32 x 256 RGBA look-up table (`[ReRbrAir] grade`: x green 0..31, y blue * 16 +
+red, blue/red 0..15, display-coded), the composite's last step.
 
-    grade-lut.py OUT.png     writes TM_chevron's November-overcast curve
+    grade-lut.py OUT.png     writes the Spa Rally 2026 stages' November grade
 
-The curve is one smooth global map (a few control points, linear between them),
-fit to pooled per-channel percentiles of 27 video-compare sheets, not per frame.
-`--air-grade OUT.png` (through `stage.json options.air`) stores it in the
-stage's Textures.zip; without it the stage is unchanged.
+Three steps on each node's colour:
+1. yellow-greens (hue 58-140) 20 degrees toward green, saturation x0.95, value x0.97 (the stages' earlier
+   grade-green-s4, user 2 Dec "greener, but subtler");
+2. chroma around the luma: lit greens (hue 70-170, luma over 0.2) keep 0.6, yellows and olives (hue 35-65) 0.85; dark
+   olives (luma under 0.25, hue 40-85: crowns and hedges in shade) turn 20 degrees toward green with 1.25 their chroma;
+3. luma through a monotone curve (POINTS): mids up about 15 %, the overcast sky and white walls down to light grey
+   (0.816 -> 0.66), so the ground sits at 0.55 of the sky (Street View 0.65, the onboard video 0.44).
+Measured on 49 pose pairs (pieces Chevron 5-6 and 8-9, Theux 6.5-7.5) and 57 pairs of run 42: notes/track-maker.md
+"Lighting, grade and brightness".
 """
 import sys
 
 import numpy as np
 from PIL import Image
 
-# TM_chevron, November overcast (2026-11-28, 27 sweep positions, current viewer
-# and stage): the render crushes the shadows and runs its highlights hot against
-# the video's flat grey light, so the gain lifts the blacks and compresses the
-# top, through matching mids; the overcast deck comes down with the highlights.
-POINTS = [(0.00, 0.015), (0.05, 0.07), (0.10, 0.115), (0.20, 0.195),
-          (0.35, 0.345), (0.55, 0.47), (0.80, 0.715), (1.00, 0.93)]
+POINTS = [(0.0, 0.0), (0.11, 0.118), (0.3, 0.345), (0.42, 0.47), (0.5, 0.555), (0.62, 0.61), (0.75, 0.625),
+          (0.85, 0.68), (0.95, 0.75), (1.0, 1.0)]
+GREEN_KEEP, YELLOW_KEEP, DARK_TURN, DARK_CHROMA = 0.6, 0.85, 20.0, 1.25
+LUMA = np.array([0.299, 0.587, 0.114])
+
+
+def ss(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def hsv(c):
+    mx, mn = c.max(-1), c.min(-1)
+    d = np.maximum(mx - mn, 1e-9)
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    h = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
+    return np.where(mx - mn < 1e-9, 0, h), np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-9), 0), mx
+
+
+def from_hsv(h, s, v):
+    h = (h % 360) / 60
+    i, f = np.floor(h).astype(int) % 6, h - np.floor(h)
+    p, q, t = v * (1 - s), v * (1 - s * f), v * (1 - s * (1 - f))
+    return np.stack([np.choose(i, [v, q, p, p, t, v]), np.choose(i, [t, v, v, q, p, p]), np.choose(i, [p, p, t, v, v, q])], -1)
+
+
+def monotone(xs, ys, x):
+    """Fritsch-Carlson monotone cubic through (xs, ys) at x."""
+    xs, ys = np.asarray(xs, float), np.asarray(ys, float)
+    h, d = np.diff(xs), np.diff(ys) / np.diff(xs)
+    m = np.zeros_like(ys)
+    m[0], m[-1] = d[0], d[-1]
+    for i in range(1, len(xs) - 1):
+        m[i] = 0 if d[i - 1] * d[i] <= 0 else 3 * (h[i - 1] + h[i]) / ((2 * h[i] + h[i - 1]) / d[i - 1] + (h[i] + 2 * h[i - 1]) / d[i])
+    i = np.clip(np.searchsorted(xs, x) - 1, 0, len(xs) - 2)
+    t = (x - xs[i]) / h[i]
+    return ((2 * t**3 - 3 * t**2 + 1) * ys[i] + (t**3 - 2 * t**2 + t) * h[i] * m[i] + (-2 * t**3 + 3 * t**2) * ys[i + 1]
+            + (t**3 - t**2) * h[i] * m[i + 1])
+
+
+def grade(c):
+    h, s, v = hsv(c)
+    w = ss(58, 72, h) * (1 - ss(115, 140, h)) * ss(0.06, 0.2, s)
+    c = from_hsv(h + 20 * w, np.minimum(s * (1 - 0.05 * w), 1.0), v * (1 - 0.03 * w))
+    y = c @ LUMA
+    h, s, v = hsv(c)
+    k = 1 + (GREEN_KEEP - 1) * ss(62, 72, h) * (1 - ss(165, 180, h)) * ss(0.16, 0.28, y)
+    k = k + (YELLOW_KEEP - 1) * ss(30, 40, h) * (1 - ss(62, 72, h))
+    k = 1 + (k - 1) * ss(0.04, 0.15, s)
+    dark = (1 - ss(0.18, 0.35, y)) * ss(30, 45, h) * (1 - ss(75, 95, h)) * ss(0.04, 0.12, s)
+    turned = from_hsv(h + DARK_TURN * dark, s, v)
+    c = turned * (y / np.maximum(turned @ LUMA, 1e-6))[..., None]
+    k = k * (1 + (DARK_CHROMA - 1) * dark)
+    f = monotone([p[0] for p in POINTS], [p[1] for p in POINTS], y)
+    return np.clip((y[..., None] + (c - y[..., None]) * k[..., None]) * (f / np.maximum(y, 1e-6))[..., None], 0, 1)
 
 
 def main(path):
-    xs = [p[0] for p in POINTS]
-    ys = [p[1] for p in POINTS]
-    img = np.zeros((256, 32, 4), np.uint8)
-    for y in range(256):
-        bi, ri = divmod(y, 16)
-        for gi in range(32):
-            c = np.array([ri / 15.0, gi / 31.0, bi / 15.0])
-            img[y, gi, :3] = np.clip(np.round(np.interp(c, xs, ys) * 255), 0, 255)
-    img[:, :, 3] = 255
-    Image.fromarray(img).save(path)
+    b, r, g = np.meshgrid(np.arange(16) / 15, np.arange(16) / 15, np.arange(32) / 31, indexing="ij")
+    rgb = np.round(grade(np.stack([r, g, b], -1).reshape(256, 32, 3)) * 255).astype(np.uint8)
+    Image.fromarray(rgb, "RGB").convert("RGBA").save(path)  # the build wants 8-bit RGBA
     print(f"wrote {path}")
 
 
