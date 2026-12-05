@@ -37,8 +37,12 @@ const RAIL_STEP: f64 = 2.;
 /// A fence wire's ribbon height (m): 3 cm read as white rails from the road (PICC's fences, km 4.3-4.9), the video's are
 /// thin wire on wooden posts, as the pasture fences' 6 mm.
 const WIRE: f64 = 0.008;
-/// A wall's coping: this much (m) taller than the wall and wider each side; a gate pillar's width, rise over the wall and cap.
+/// A wall's coping: this much (m) taller than the wall's body and wider each side; a gate pillar's width, rise over the wall
+/// and cap. A wall's height is its coping's top: heights are read off the road with the coping on (set at 0.9 m a wall
+/// drew to 1.0, its piers to 1.08).
 const COPING: (f64, f64) = (0.1, 0.06);
+/// The least a wall's body stands, m (a kerb wall of 0.35 m is a body of 0.25 under its coping).
+const WALL_LEAST: f64 = 0.2;
 const PILLAR: (f64, f64, f64) = (0.6, 0.5, 0.12);
 /// A wall of at least this length (m) gets a pillar at each end that no other wall meets.
 const PILLAR_WALL: f64 = 6.;
@@ -1191,7 +1195,7 @@ pub fn build(
         }
         if w.kind == Barrier::Wall && w.line.len() >= 2 {
             let length: f64 = w.line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
-            let h = w.height.unwrap_or(WALL);
+            let h = w.height.unwrap_or(WALL) - COPING.0;
             for (k, p) in [(0, points.first()), (1, points.last())] {
                 let Some(Some(p)) = p else { continue };
                 let q = if k == 0 { points[1] } else { points[points.len().saturating_sub(2)] };
@@ -1207,7 +1211,7 @@ pub fn build(
             }
         }
         if w.kind == Barrier::Wall {
-            let h = w.height.unwrap_or(WALL);
+            let h = w.height.unwrap_or(WALL) - COPING.0;
             for i in (PIER_EVERY..points.len().saturating_sub(1)).step_by(PIER_EVERY) {
                 let (Some(p), Some(q)) = (points[i], points[i + 1]) else { continue };
                 let l = (q[0] - p[0]).hypot(q[1] - p[1]).max(1e-9);
@@ -1279,13 +1283,16 @@ pub fn build(
                     };
                     let half = w.half.unwrap_or(half);
                     let h = w.height.unwrap_or(default);
+                    let body = if kind == Barrier::Wall { h - COPING.0 } else { h };
                     let s = [walked, walked + (b2[0] - a2[0]).hypot(b2[1] - a2[1])];
                     // Wear, drawn only: a wall that collides keeps within 7 cm of its height and 1.2 degrees of upright.
                     let near_seg = near(a, b);
                     let top_h = |d: f64| {
                         let amp = if near_seg { 0.07 } else { 0.1 * h + 0.05 };
-                        (h + amp * (noise(seed ^ 3, d / 6.) * 2. - 1.) + 0.025 * (noise(seed ^ 4, d / 1.3) * 2. - 1.))
-                            .max(0.4)
+                        (body
+                            + amp * (noise(seed ^ 3, d / 6.) * 2. - 1.)
+                            + 0.025 * (noise(seed ^ 4, d / 1.3) * 2. - 1.))
+                            .max(WALL_LEAST)
                     };
                     let lean_at = |d: f64| {
                         let max = if near_seg { 1.2 } else { 2.5f64 };
@@ -1466,6 +1473,21 @@ mod tests {
         assert!(far.collision.is_empty());
         let road = build(&ways, &flat, &|_, n| if n < 6. { 0. } else { 5. }, &|_, _| 50., 7, false);
         assert!(road.stone.is_empty() && road.post.len() < near.post.len());
+    }
+
+    #[test]
+    fn a_walls_height_is_its_copings_top() {
+        // Short walls (no pillars, no piers) near the road, each its own wear: the highest stone of each over the ground.
+        let top = |height: f64| {
+            let tops = (1..=20).map(|id| {
+                let wall = Way { id, height: Some(height), ..way(Barrier::Wall, &[[0., 0.], [5., 0.]]) };
+                let drawn = build(&[wall], &flat, &|_, _| 5., &|_, _| 5., 7, false);
+                drawn.stone.iter().flat_map(|t| t.pos).map(|p| p[2] - 10.).fold(f64::MIN, f64::max)
+            });
+            tops.sum::<f64>() / 20.
+        };
+        assert!((0.85..1.0).contains(&top(0.9)), "{}", top(0.9));
+        assert!((0.3..0.45).contains(&top(0.35)), "{}", top(0.35));
     }
 
     #[test]

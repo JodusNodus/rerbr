@@ -812,7 +812,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   default palette byte-identical.
 - Barriers: OSM `barrier=wall|retaining_wall|city_wall|fence|hedge|guard_rail` within 120 m (`barriers_<E>_<N>.json`); `osm+picc`
   adds PICC `CTR`/`MUA` within 30 m, drawn only, ids negative (OSM's shrub drop is not applied: PICC fences run in hedges). Walls
-  tile stone (`bwalls`, coping, piers every 8 m, gate pillars, height wander, lean, `STONE_TONES`, missing capstones); fences
+  tile stone (`bwalls`, coping, piers every 8 m, gate pillars, height wander, lean, `STONE_TONES`, missing capstones); a wall's
+  height is its coping's top (body 0.1 m under it, at least 0.2 m; piers 0.08 over: set at 0.9 it drew to 1.0-1.08); fences
   posts every 5 m, 2.5 cm, `FENCE_POST_COLOUR` 0.15/0.135/0.12, two dark wires (0.55, 1.0 m) as 8 mm ribbons (3 cm read as white
   rails), no post within `FENCE_OFF` 0.5 m of the strip (surveyed fences on the fitted road zigzagged). Walls, rails and posts
   within 15 m collide, wires never. Shrubs within 2.5 m of an OSM wall or fence dropped; hedge ways add a shrub every 1.2 m.
@@ -888,8 +889,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   The yards' tracks, drives and areas are land class zones in the picture too (`Yards::zones`: dirt bare soil, gravel a
   yard; hand patches win): with the surface id alone the painted meadow showed flat and pale where the grass keeps off them
   (Chevron route 13509, the track leaving the hairpin).
-  A gravel strip's stone is graded three quarters to grey (`tracks::gravel_colour`): the packs' gravel photo is brown river
-  stone and drew a drive as soil where Street View has grey crushed limestone (Chevron route 3345).
+  A gravel strip's stone is graded three quarters to grey (`tracks::gravel_colour`): the pack's gravel photo is brown (mean (80,62,44))
+  and drew a drive as soil where Street View has grey crushed limestone (Chevron route 3345).
 - Model props (`propmodel`, `propindex`): `gltf::Gltf::scene` flattens TRS/matrix hierarchies, GLB, embedded and PNG maps,
   `baseColorFactor`, `COLOR_0`. Prop frame x right, y forward, z up, lowest point 0; `yaw` compass degrees of the front; feet 5 cm
   under the mean ground; box collider for `collides` models within 15 m off the strip. Index `--props-index`, `$RBR_PROPS_INDEX`,

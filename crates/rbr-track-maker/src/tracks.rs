@@ -229,7 +229,7 @@ const GRAVEL_GREY: f64 = 0.75;
 const GRAVEL_GAIN: f64 = 0.5;
 
 /// A gravel strip's colour from its photo's: the Ardennes' drives and forest roads are crushed grey limestone (Street
-/// View, Chevron route 3345), the packs' gravel photos brown river stone, which drew as a strip of soil.
+/// View, Chevron route 3345), the pack's gravel photo brown (mean (80,62,44)), which drew as a strip of soil.
 fn gravel_colour(stone: [f64; 3]) -> [f64; 3] {
     let luma = 0.299 * stone[0] + 0.587 * stone[1] + 0.114 * stone[2];
     [0, 1, 2].map(|c| (stone[c] + (luma - stone[c]) * GRAVEL_GREY) * GRAVEL_GAIN + [0.012, 0.011, 0.01][c])
