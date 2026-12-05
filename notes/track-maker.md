@@ -357,7 +357,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   so pieces differ) x `road::DAMP` x `ROAD_GAIN` 0.97, desaturated by `build::ROAD_KEEP` 0.65. Long texture `road::texture_long`
   512 x 4096 (~36 m repeat), two leaf levels (0.1 open, 0.9 forest).
 - Road look JSON (`look`, every field optional): `tint`, `albedo`, `sections` [`from`, `to` route m, `gain` = `ReRbrLight` a,d,
-  `litter`, `road` wear variant], `markings` (`edge`, `centre`; `side`, `style` dashed|solid, `width`), `mouths` (mud or gravel
+  `litter`, `road` wear variant], `markings` (`edge`, `centre`; `side`, `style` dashed|solid|warning, `width`; warning is `look::WARNING_DASH` 1.5 m with 0.75 m dashes, about 4 times the dashes per metre of the normal 6/2 m, measured on Chevron s11933-11950 against s12450; a centre marking's dashes start at its own `from`, so two entries over one stretch draw two offset sets and a split line restarts its phase at the seam), `mouths` (mud or gravel
   fans per side-road and track mouth, `road::dirt_texture`; gravel 0.28/0.26/0.22, 0.50/0.47/0.40 read as sand across the road),
   `damp` ranges, `surface` {`tracks`, `leaves`, `grain`, `contrast`, `wear`}, `finish` {`normal` (`ReRbrEffect=BTB_DiffuseBump`),
   `paint`}. `look::Look::parse` floors gains at 0.02, step 0.01 (0.1 and 0.04 made lowering a no-op). One material per gain step
