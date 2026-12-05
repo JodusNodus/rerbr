@@ -159,7 +159,10 @@ impl Cover {
 
     /// Marks the ground within `margin` metres of each line as rank ([`MARGIN`] by a hedge or a wall, [`WIRE_MARGIN`]
     /// under a fence): the mower and the stock miss it, so the grass there is tall and partly dead, as on the verge.
-    pub fn rank_along<'a>(&mut self, lines: impl IntoIterator<Item = &'a [[f64; 2]]>, margin: f64) {
+    /// With `spare_mown`, where the roadside's sward on the line is mown ([`Cover::sward_cells`], set before) no band is
+    /// laid: the strip between the asphalt and a fence is cut to the posts (Theux route 7575-7820 left, finding 211:
+    /// the band stood as tall tufts 1.5-2 m out over a hand-mown verge).
+    pub fn rank_along<'a>(&mut self, lines: impl IntoIterator<Item = &'a [[f64; 2]]>, margin: f64, spare_mown: bool) {
         let step = TEXEL * 0.5;
         for line in lines {
             for seg in line.windows(2) {
@@ -171,17 +174,26 @@ impl Cover {
                 let (nx, ny) = (-dy / length, dx / length);
                 for k in 0..=(length / step).ceil() as usize {
                     let t = (k as f64 * step).min(length) / length;
+                    let on = self.texel([seg[0][0] + dx * t, seg[0][1] + dy * t]);
+                    if spare_mown && on.is_some_and(|i| self.kinds[i] == Some(crate::sward::Kind::Mown)) {
+                        continue;
+                    }
                     for j in 0..=(2. * margin / step).round() as usize {
                         let off = j as f64 * step - margin;
-                        let (e, n) = (seg[0][0] + dx * t + nx * off, seg[0][1] + dy * t + ny * off);
-                        let (tx, ty) = ((e - self.corner[0]) / TEXEL, (n - self.corner[1]) / TEXEL);
-                        if tx >= 0. && ty >= 0. && (tx as usize) < self.size[0] && (ty as usize) < self.size[1] {
-                            self.rank[ty as usize * self.size[0] + tx as usize] = true;
+                        if let Some(i) = self.texel([seg[0][0] + dx * t + nx * off, seg[0][1] + dy * t + ny * off]) {
+                            self.rank[i] = true;
                         }
                     }
                 }
             }
         }
+    }
+
+    /// The index of the texel at a world point, none outside the map.
+    fn texel(&self, [e, n]: [f64; 2]) -> Option<usize> {
+        let (tx, ty) = ((e - self.corner[0]) / TEXEL, (n - self.corner[1]) / TEXEL);
+        (tx >= 0. && ty >= 0. && (tx as usize) < self.size[0] && (ty as usize) < self.size[1])
+            .then(|| ty as usize * self.size[0] + tx as usize)
     }
 
     /// Takes the `w` x `h` RGBA picture (rows from the north) of the `side` metre square from `corner`, of which only the
@@ -1219,10 +1231,25 @@ mod tests {
     #[test]
     fn grass_along_a_fence_is_rank_for_its_margin_only() {
         let mut cover = Cover::new([0., 0., 20., 20.]);
-        cover.rank_along([[[0., 10.], [20., 10.]].as_slice()], MARGIN);
+        cover.rank_along([[[0., 10.], [20., 10.]].as_slice()], MARGIN, false);
         let rank = |e: f64, n: f64| cover.rank[(n / TEXEL) as usize * cover.size[0] + (e / TEXEL) as usize];
         assert!(rank(5., 10.2) && rank(15., 8.8) && rank(15., 11.3));
         assert!(!rank(5., 12.) && !rank(5., 7.9));
+    }
+
+    #[test]
+    fn a_mown_side_gets_no_rank_band_along_its_fence_and_a_grazed_one_keeps_it() {
+        // A fence along y = 10: mown sward over x 0-10, grazed over x 10-20.
+        let mut cover = Cover::new([0., 0., 20., 20.]);
+        let cells = (0..20).flat_map(|x| {
+            let kind = if x < 10 { crate::sward::Kind::Mown } else { crate::sward::Kind::Grazed };
+            (8..13).map(move |y| ([x as f64, y as f64], 1., kind))
+        });
+        cover.sward_cells(cells);
+        cover.rank_along([[[0., 10.], [20., 10.]].as_slice()], WIRE_MARGIN, true);
+        let rank = |e: f64, n: f64| cover.rank[(n / TEXEL) as usize * cover.size[0] + (e / TEXEL) as usize];
+        assert!((0..18).all(|k| !rank(0.25 + k as f64 * 0.5, 10.2) && !rank(0.25 + k as f64 * 0.5, 9.8)));
+        assert!(rank(12., 10.2) && rank(18., 9.8));
     }
 
     #[test]

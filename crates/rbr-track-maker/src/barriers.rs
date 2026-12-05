@@ -61,6 +61,8 @@ pub struct Drawn {
     pub wire: Vec<Triangle>,
     /// An electric fence's white plastic posts and tapes.
     pub tape: Vec<Triangle>,
+    /// A bar fence's round posts and tubes (galvanised steel).
+    pub bars: Vec<Triangle>,
     pub collision: Vec<Triangle>,
     /// A guard rail's beam and posts with UVs into the rail atlas ([`RAIL_STEEL_UV`], [`RAIL_POST_UV`]), in place of
     /// `steel` and `post` when the build textures the listed rails.
@@ -281,6 +283,9 @@ pub enum Infill {
     /// An electric pasture fence: white plastic posts every [`TAPE_STEP`] m, at most [`TAPE_POST`] m high, and two
     /// white tapes ([`TAPES`]).
     Tape,
+    /// A galvanised tubular field gate or bar fence: round posts every [`BAR_STEP`] m and [`BAR_TUBES`] tubes from
+    /// [`BAR_FOOT`] m to the top.
+    Bars,
 }
 
 const MESH_STEP: f64 = 0.12;
@@ -295,9 +300,17 @@ const TAPE_POST: f64 = 1.05;
 /// The tapes' heights (m) on a [`TAPE_POST`] post, and their width.
 const TAPES: [f64; 2] = [0.55, 0.95];
 const TAPE_WIDTH: f64 = 0.03;
+const BAR_STEP: f64 = 3.;
+/// A bar fence's post and tube radii (m), its tubes' count and the lowest tube's height (m); the top tube's top is the
+/// fence's height.
+const BAR_POST: f64 = 0.035;
+const BAR_TUBE: f64 = 0.02;
+const BAR_TUBES: usize = 5;
+const BAR_FOOT: f64 = 0.25;
 
 /// [`pasture`] with the posts' material `(concrete, height, infill)` chosen: the picket fence's slats and the paddock's boards go
-/// to `post`, the mesh's wires to `steel`, the electric fence's posts and tapes to `tape`.
+/// to `post`, the mesh's wires to `steel`, the electric fence's posts and tapes to `tape`, the bar fence's posts and tubes to
+/// `bars`.
 pub fn pasture_with(
     lines: &[Vec<[f64; 2]>],
     (concrete, height, infill): (bool, f64, Infill),
@@ -309,12 +322,14 @@ pub fn pasture_with(
     let (radius, half) = match infill {
         Infill::Rails => (0.071, 0.05),
         Infill::Tape => (0.021, 0.015),
+        Infill::Bars => (BAR_POST, BAR_POST),
         _ if concrete => (0.071, 0.05),
         _ => (0.064, 0.045),
     };
     let step = match infill {
         Infill::Rails => RAIL_POST_STEP,
         Infill::Tape => TAPE_STEP,
+        Infill::Bars => BAR_STEP,
         _ => POST_STEP,
     };
     let height = if infill == Infill::Tape { height.min(TAPE_POST) } else { height };
@@ -336,7 +351,7 @@ pub fn pasture_with(
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
         // Posts lean and differ in height and tone (drawn only; the collision of those within reach stays upright, so
-        // theirs lean at most 1.5 degrees). Picket, mesh, paddock and tape fences keep straight posts.
+        // theirs lean at most 1.5 degrees). Picket, mesh, paddock, tape and bar fences keep straight posts.
         let wired = infill == Infill::Wires;
         let leans: Vec<Lean2> = posts
             .iter()
@@ -346,8 +361,8 @@ pub fn pasture_with(
                     if !wired {
                         l.per_metre = [0.; 2];
                     }
-                    if matches!(infill, Infill::Rails | Infill::Tape) {
-                        // Boards and tapes are fixed at the posts' tops: the posts stand even.
+                    if matches!(infill, Infill::Rails | Infill::Tape | Infill::Bars) {
+                        // Boards, tapes and tubes are fixed at the posts' tops: the posts stand even.
                         l.height = 1.;
                     }
                     l
@@ -364,6 +379,8 @@ pub fn pasture_with(
             ];
             if infill == Infill::Tape {
                 tube(&mut out.tape, [p[0], p[1], p[2] - 0.15], top, radius, radius, 4, true, None);
+            } else if infill == Infill::Bars {
+                tube(&mut out.bars, [p[0], p[1], p[2] - 0.15], top, radius, radius, 8, true, None);
             } else {
                 tube(&mut out.post, [p[0], p[1], p[2] - 0.15], top, radius, radius, 4, true, None);
                 let tone = if concrete { wear::POST_TONES.len() - 1 } else { l.tone };
@@ -460,6 +477,14 @@ pub fn pasture_with(
                         let sag = 0.01 + 0.03 * hash(seed, 1600 + k * 2 + ti as u64);
                         let (pa, pb) = ([a[0], a[1], a[2] + h], [b[0], b[1], b[2] + h]);
                         sagging_band(&mut out.tape, pa, pb, sag, TAPE_WIDTH);
+                    }
+                }
+                Infill::Bars => {
+                    let gap = (height - BAR_TUBE - BAR_FOOT) / (BAR_TUBES - 1) as f64;
+                    for r in 0..BAR_TUBES {
+                        let h = BAR_FOOT + r as f64 * gap;
+                        let (pa, pb) = ([a[0], a[1], a[2] + h], [b[0], b[1], b[2] + h]);
+                        tube(&mut out.bars, pa, pb, BAR_TUBE, BAR_TUBE, 6, false, None);
                     }
                 }
             }

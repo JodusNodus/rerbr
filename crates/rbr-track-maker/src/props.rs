@@ -93,6 +93,8 @@ pub enum Symbol {
     Bar,
     /// A diagonal stripe (a bend).
     Slash,
+    /// No parking: a red rim and one red stripe from the top left to the bottom right (on a blue round plate).
+    NoParking,
 }
 
 /// A Belgian sign face from `signs-be/` (`--sign-faces`): the SVG's code. The plate keeps its procedural shape and
@@ -595,8 +597,8 @@ fn sign(d: &mut Drawn, s: Sign, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32
         return;
     }
     let white_fill = s.shape == Shape::Triangle || (s.shape == Shape::Round && s.tint == Tint::White);
-    // A blue round plate has a white rim.
-    let rim = if red && white_fill {
+    // A blue round plate has a white rim, a no-parking plate a red one.
+    let rim = if red && (white_fill || s.symbol == Symbol::NoParking) {
         &mut d.red
     } else if red {
         &mut d.white
@@ -626,6 +628,17 @@ fn sign(d: &mut Drawn, s: Sign, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32
                 [q[0] + 0.08, q[1] + 0.12],
             ];
             poly(&mut d.black, p, r, f, &a, 0.06);
+        }
+        Symbol::NoParking => {
+            // Across the plate's fill (radius 0.256 on a round plate), as seen from the front.
+            let (e, w) = (0.17, 0.035);
+            let a = [
+                [q[0] - e - w, q[1] + e - w],
+                [q[0] + e - w, q[1] - e - w],
+                [q[0] + e + w, q[1] - e + w],
+                [q[0] - e + w, q[1] + e + w],
+            ];
+            poly(&mut d.red, p, r, f, &a, 0.06);
         }
     }
 }
@@ -900,6 +913,23 @@ mod tests {
         let spec = [spec(Furniture::CityLimit, 0., 6.)];
         assert!(!build(&spec, &[], &[], &context(&clear, &near)).collision.is_empty());
         assert!(build(&spec, &[], &[], &context(&clear, &far)).collision.is_empty());
+    }
+
+    #[test]
+    fn a_no_parking_sign_is_blue_in_a_red_rim_with_a_red_stripe_down_to_the_right() {
+        let clear = |_: f64, n: f64| n - 3.;
+        let near = |_: f64, n: f64| n;
+        let sign = Sign { shape: Shape::Round, tint: Tint::Blue, symbol: Symbol::NoParking, code: None };
+        // The front looks south at the driver: the viewer's right is east.
+        let spec = Spec { kind: Kind::Sign(sign), e: 0., n: 8., face: Some([0., -1.]), exact: true };
+        let d = build(&[spec], &[], &[], &context(&clear, &near));
+        assert!(d.white.is_empty() && !d.blue.is_empty());
+        // The rim (12 triangles) and the stripe (2) are red; the stripe falls to the east.
+        assert_eq!(d.red.len(), 12, "{}", d.red.len());
+        let stripe: Vec<[f64; 3]> = d.red[10..].iter().flat_map(|t| t.pos).collect();
+        let (west, east) = stripe.iter().partition::<Vec<_>, _>(|p| p[0] < 0.);
+        let mean = |v: &[&[f64; 3]]| v.iter().map(|p| p[2]).sum::<f64>() / v.len() as f64;
+        assert!(mean(&west) > mean(&east));
     }
 
     #[test]

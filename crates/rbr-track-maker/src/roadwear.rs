@@ -3,6 +3,7 @@
 //! long texture's own grid ([`SIDE`] across, [`LONG`] widths along, about 1 cm a texel), so the diffuse and the normal
 //! map read the same cracks.
 use crate::road::{noise, rnd, smooth, LONG, SIDE};
+use std::f64::consts::TAU;
 
 /// What the wear does to one texel.
 #[derive(Clone, Copy, Default)]
@@ -135,7 +136,8 @@ fn profile(variant: usize) -> Profile {
             cracks: 24,
             sealed: 2,
             faded: false,
-            pale: 0.4,
+            // No paler fills on a broken road: a pale fill read as a manhole cover from the driver's seat.
+            pale: 0.,
             seal: 0.3,
             potholes: 3,
             filled: 4,
@@ -293,8 +295,10 @@ impl Wear {
                 2,
             );
         }
+        // The alligator net lies in its own patches, whole where it lies (not thinned by the cracks' calm stretches).
+        let mut net = vec![0f32; w * h];
         if pr.alligator {
-            alligator(&mut groove, base);
+            alligator(&mut net, base);
         }
         let ps = patches(variant);
         let hs = holes(variant);
@@ -307,7 +311,8 @@ impl Wear {
                 let o = y * w + x;
                 // Cracks come in stretches: the road is calm where this is low.
                 let density = smooth(0.4, 0.7, noise(70 + base, v * 1.5, 0., long * 3 / 2, 1));
-                let mut t = Texel { groove: groove[o] * (0.4 + 0.6 * density as f32), shade: 1., smooth: 0., pit: 0. };
+                let groove = (groove[o] * (0.4 + 0.6 * density as f32)).max(net[o]);
+                let mut t = Texel { groove, shade: 1., smooth: 0., pit: 0. };
                 for p in &ps {
                     let dv = (v - p.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
                     let du = u - p.u;
@@ -344,6 +349,8 @@ impl Wear {
                 }
                 if pr.alligator {
                     chippings(&mut t, x, y, u, v);
+                    // The cracked patches hold dirt and water: a little darker than the sound road about them.
+                    t.shade *= 1. - 0.1 * alligator_zone(base, u, v) as f32;
                 }
                 // The edge's own crack, a few centimetres in, broken into runs.
                 let side = usize::from(u > 0.5);
@@ -364,8 +371,10 @@ impl Wear {
     }
 }
 
-/// A pothole, open (dark wet fines in a ravelled rim, sunk in the normal map) or patched (a rounded fill, darker or
-/// paler, its edge sealed), 0.4-0.8 m across, near an edge or in a wheel path (Chevron s 6225, Theux s 7225).
+/// A pothole, open (a dark pit of wet fines and gravel in a ravelled rim, sunk in the normal map) or filled (a darker
+/// bitumen patch with straight cut sides), 0.3-0.8 m across, near an edge or in a wheel path (Chevron s 6225, Theux
+/// s 7225). Both are darker than the road: a pale round fill read as a manhole cover (Theux s 1781, s 7610), and in
+/// Street View the open ones are shadowed pits (Theux s 7575-7625, s 1700-1750).
 struct Hole {
     u: f64,
     v: f64,
@@ -386,20 +395,14 @@ fn holes(variant: usize) -> Vec<Hole> {
             let open = (i as usize) < pr.potholes;
             // Most lie at the edges and in the wheel paths.
             let u = [0.13, 0.3, 0.7, 0.87, 0.5][(r(0) * 4.6) as usize % 5] + (r(1) - 0.5) * 0.08;
-            let size = 0.2 + 0.2 * r(2); // metres, half
+            let size = 0.15 + 0.25 * r(2); // metres, half
             Hole {
                 u,
                 v: r(3) * LONGF,
                 hu: size / 4.5,
                 hv: size * (0.7 + 0.6 * r(4)) / 4.5,
                 open,
-                shade: if open {
-                    0.5 + 0.1 * r(5) as f32
-                } else if r(6) < 0.5 {
-                    1.1 + 0.08 * r(5) as f32
-                } else {
-                    0.74 + 0.08 * r(5) as f32
-                },
+                shade: if open { 0.5 + 0.1 * r(5) as f32 } else { 0.74 + 0.08 * r(5) as f32 },
                 seed: 200 + base + i as u64,
             }
         })
@@ -407,66 +410,85 @@ fn holes(variant: usize) -> Vec<Hole> {
 }
 
 impl Hole {
+    /// How far inside the outline (`a`, `b`) lies, in radii (negative outside). An open pit's outline is lobed (a few
+    /// low harmonics of the direction: never a circle or an ellipse), a filled one a polygon of five to seven cut sides.
+    fn inside(&self, a: f64, b: f64) -> f64 {
+        let r = |j| rnd(self.seed, 0, j);
+        if self.open {
+            let t = b.atan2(a);
+            let lobes = 0.2 * (2. * t + TAU * r(1)).sin()
+                + 0.14 * (3. * t + TAU * r(2)).sin()
+                + 0.07 * (5. * t + TAU * r(3)).sin();
+            1. + lobes - a.hypot(b)
+        } else {
+            let sides = 5 + (r(1) * 3.) as i64;
+            let turn = TAU * r(2);
+            (0..sides)
+                .map(|k| {
+                    let phi = turn + TAU * (k as f64 + 0.35 * (rnd(self.seed, k, 4) - 0.5)) / sides as f64;
+                    0.8 + 0.3 * rnd(self.seed, k, 5) - (a * phi.cos() + b * phi.sin())
+                })
+                .fold(f64::MAX, f64::min)
+        }
+    }
+
     fn lay(&self, t: &mut Texel, u: f64, v: f64) {
         let long = i64::from(LONG);
         let dv = (v - self.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
         let (a, b) = ((u - self.u) / self.hu, dv / self.hv);
-        if a.abs() > 1.6 || b.abs() > 1.6 {
+        if a.abs() > 1.8 || b.abs() > 1.8 {
             return;
         }
-        // An irregular round outline: the radius wanders with the direction and finer still.
-        let r = a.hypot(b);
-        let ragged = 0.18 * (noise(self.seed, u * 30., v * 30., 30, long * 30) - 0.5)
+        // The rim ragged at a few centimetres (an open pit's more).
+        let ragged = 0.1 * (noise(self.seed, u * 30., v * 30., 30, long * 30) - 0.5)
             + if self.open { 0.25 * (noise(self.seed + 3, u * 90., v * 90., 90, long * 90) - 0.5) } else { 0. };
-        let d = 1. + ragged - r; // inside > 0, in radii
+        let d = self.inside(a, b) + ragged;
         let inside = smooth(-0.04, 0.08, d) as f32;
         if self.open {
-            // Wet dark fines in the pit, smoother than the road; a ravelled pale-and-dark rim of loose stone.
-            t.shade *= 1. + (self.shade - 1.) * inside;
-            t.smooth = t.smooth.max(0.7 * inside);
+            // A shadowed pit of wet fines and gravel, mottled but never paler than the road; a ravelled rim of loose
+            // dark stone.
+            let bottom = 1. + 0.12 * (noise(self.seed + 5, u * 60., v * 60., 60, long * 60) as f32 - 0.5);
+            t.shade *= 1. + (self.shade * bottom - 1.) * inside;
+            t.smooth = t.smooth.max(0.5 * inside);
             t.pit = t.pit.max(smooth(0., 0.35, d) as f32);
-            if (-0.12..0.04).contains(&d) {
+            if (-0.15..0.04).contains(&d) {
                 let stone = rnd(self.seed + 7, (u * 1100.) as i64, (v * 1100.) as i64);
-                t.groove = t.groove.max(0.55 * smooth(-0.12, 0.0, d) as f32 * f32::from(u8::from(stone < 0.6)));
-                if stone > 0.85 {
-                    t.shade *= 1.25;
-                }
+                t.groove = t.groove.max(0.55 * smooth(-0.15, 0.0, d) as f32 * f32::from(u8::from(stone < 0.6)));
             }
         } else {
             t.shade *= 1. + (self.shade - 1.) * inside;
             t.smooth = t.smooth.max(0.6 * inside);
-            if (-0.06..0.0).contains(&d) {
+            if (-0.05..0.0).contains(&d) {
                 t.groove = t.groove.max(0.35);
             }
         }
     }
 }
 
-/// Alligator cracking: the cells of a jittered grid about 12 cm wide, their borders cracks, in stretches a few metres
-/// long along the wheel paths and the edges.
+/// Alligator cracking: in irregular patches a metre or a few long along the wheel paths and the edges (at most about
+/// 40 % of the road, [`ALLIGATOR_SHARE`]), a net of angular cells 0.1-0.3 m across: the borders of a Voronoi net over
+/// sites jittered across a whole cell, some borders left out so cells merge. A jittered grid of 13 cm cells over the
+/// lanes read as setts from the driver's seat (Theux s 7610).
 fn alligator(groove: &mut [f32], base: u64) {
-    const CELL: f64 = 13.; // texels
+    const CELL: f64 = 24.; // texels, about 0.17 m on a 3.5 m lane
     let (w, h) = (SIDE as usize, (SIDE * LONG) as usize);
     let (nx, ny) = ((w as f64 / CELL).ceil() as i64, (h as f64 / CELL).round() as i64);
-    let long = i64::from(LONG);
     let along = h as f64 / ny as f64;
     // A cell's site; the rows wrap, so the net tiles along the road.
     let site = |i: i64, j: i64| {
         let k = j.rem_euclid(ny);
-        ((i as f64 + 0.15 + 0.7 * rnd(71 + base, i, k)) * CELL, (j as f64 + 0.15 + 0.7 * rnd(72 + base, i, k)) * along)
+        ((i as f64 + 0.05 + 0.9 * rnd(71 + base, i, k)) * CELL, (j as f64 + 0.05 + 0.9 * rnd(72 + base, i, k)) * along)
     };
     for y in 0..h {
         let v = (y as f64 + 0.5) / f64::from(SIDE);
         for x in 0..w {
             let u = (x as f64 + 0.5) / f64::from(SIDE);
-            // Where the net lies: wheel paths and edges, in runs of a few metres.
-            let lane = [0.1, 0.3, 0.7, 0.9].iter().map(|c| (-((u - c) / 0.09).powi(2)).exp()).fold(0f64, f64::max);
-            let zone = lane * smooth(0.35, 0.55, noise(73 + base, u * 3., v * 1.2, 3, long * 6 / 5));
+            let zone = alligator_zone(base, u, v);
             if zone < 0.05 {
                 continue;
             }
             let (ci, cj) = ((x as f64 / CELL) as i64, (y as f64 / along) as i64);
-            let (mut f1, mut f2) = (f64::MAX, f64::MAX);
+            let (mut f1, mut f2) = ((f64::MAX, 0), (f64::MAX, 0));
             for di in -1..=1 {
                 for dj in -1..=1 {
                     let (i, j) = (ci + di, cj + dj);
@@ -474,20 +496,37 @@ fn alligator(groove: &mut [f32], base: u64) {
                         continue;
                     }
                     let (sx, sy) = site(i, j);
-                    let d = (x as f64 - sx).hypot(y as f64 - sy);
-                    if d < f1 {
+                    let d = ((x as f64 - sx).hypot(y as f64 - sy), i + nx * j.rem_euclid(ny));
+                    if d.0 < f1.0 {
                         f2 = f1;
                         f1 = d;
-                    } else if d < f2 {
+                    } else if d.0 < f2.0 {
                         f2 = d;
                     }
                 }
             }
-            let line = 1. - smooth(0.4, 1.6, f2 - f1);
+            // A quarter of the borders are not cracked: the cells merge into irregular polygons.
+            if rnd(74 + base, f1.1.min(f2.1), f1.1.max(f2.1)) < 0.25 {
+                continue;
+            }
+            let line = 1. - smooth(0.5, 2.2, f2.0 - f1.0);
             let o = y * w + x;
-            groove[o] = groove[o].max((0.75 * zone.min(1.) * line) as f32);
+            groove[o] = groove[o].max((0.65 * zone * line) as f32);
         }
     }
+}
+
+/// The most of the road alligator cracking may cover.
+pub const ALLIGATOR_SHARE: f64 = 0.4;
+
+/// Where the alligator cracking lies, 0..1: wheel paths and edges, in irregular patches with a ragged border.
+fn alligator_zone(base: u64, u: f64, v: f64) -> f64 {
+    let long = i64::from(LONG);
+    let lane = [0.11, 0.3, 0.7, 0.89].iter().map(|c| (-((u - c) / 0.075).powi(2)).exp()).fold(0f64, f64::max);
+    let patch = 0.6 * noise(73 + base, u * 4., v * 1.6, 4, long * 8 / 5)
+        + 0.3 * noise(76 + base, u * 11., v * 5., 11, long * 5)
+        + 0.1 * noise(78 + base, u * 40., v * 40., 40, long * 40);
+    smooth(0.5, 0.56, patch * (0.55 + 0.45 * lane))
 }
 
 /// Loose chippings over a broken lane: single stones a centimetre or three, pale and dark, thickest at the edges and
@@ -497,13 +536,15 @@ fn chippings(t: &mut Texel, x: usize, y: usize, u: f64, v: f64) {
     let e = u.min(1. - u);
     let ravel =
         smooth(0.55, 0.7, noise(77, u * 2.5, v * 1.5, 3, long * 3 / 2)) * (1. - smooth(0.25, 0.4, (u - 0.5).abs()));
-    let density = 0.03 + 0.2 * (-e / 0.08).exp() + 0.22 * ravel;
+    // Sparse over the lane: at 3 % of the stones everywhere and 25 % over the ravelled patches, more than half of them
+    // pale (x1.18), the lane read as a bed of gravel or setts from the driver's seat (Theux s 7610, s 7640).
+    let density = 0.01 + 0.2 * (-e / 0.08).exp() + 0.12 * ravel;
     let (cx, cy) = ((x / 2) as i64, (y / 2) as i64);
     if rnd(75, cx, cy) < density {
-        t.shade *= if rnd(76, cx, cy) < 0.55 { 1.18 } else { 0.78 };
+        t.shade *= if rnd(76, cx, cy) < 0.4 { 1.1 } else { 0.8 };
     }
-    // The bare aggregate itself is paler and coarser than the sealed road.
-    t.shade *= 1. + 0.08 * ravel as f32;
+    // The bare aggregate itself is coarser and a little darker than the sealed road (the binder's film is gone).
+    t.shade *= 1. - 0.04 * ravel as f32;
 }
 
 /// The edge of a worn road: `e` the plain distance from it as a share of the width, moved in by a crumbled fringe of
@@ -605,6 +646,36 @@ mod tests {
         // Some of a patched road's fills are paler than the road, some darker.
         let w = Wear::generate(2);
         assert!(w.texels.iter().any(|t| t.shade > 1.08) && w.texels.iter().any(|t| t.shade < 0.85));
+    }
+
+    #[test]
+    fn a_rough_road_is_broken_in_patches_with_dark_irregular_holes() {
+        // Every hole and fill is darker than the road, every repair at most 15 % paler.
+        assert!(holes(3).iter().all(|h| h.shade < 0.9) && patches(3).iter().all(|p| p.shade <= 1.15));
+        let w = Wear::generate(3);
+        assert!(w.texels.iter().filter(|t| t.pit > 0.2).all(|t| t.shade < 1.), "a pit paler than the road");
+        // No outline is a circle or an ellipse: the radius changes with the direction by a fifth and more.
+        for h in holes(3) {
+            let radius = |t: f64| {
+                let (c, s) = (t.cos(), t.sin());
+                (1..400).map(|k| f64::from(k) * 0.005).find(|r| h.inside(r * c, r * s) <= 0.).unwrap_or(2.)
+            };
+            let rs: Vec<f64> = (0..36).map(|k| f64::from(k) * TAU / 36.).map(radius).collect();
+            let (lo, hi) = rs.iter().fold((f64::MAX, 0f64), |(a, b), r| (a.min(*r), b.max(*r)));
+            assert!(hi / lo > 1.2, "hole {} {lo} {hi}", h.seed);
+        }
+        // The alligator cracking in patches over at most 40 % of the road.
+        let (wi, hi) = (SIDE as usize, (SIDE * LONG) as usize);
+        let at = |x: usize, y: usize| {
+            alligator_zone(3000, (x as f64 + 0.5) / f64::from(SIDE), (y as f64 + 0.5) / f64::from(SIDE))
+        };
+        let share = (0..hi)
+            .step_by(4)
+            .flat_map(|y| (0..wi).step_by(4).map(move |x| (x, y)))
+            .filter(|&(x, y)| at(x, y) > 0.5)
+            .count() as f64
+            / ((wi / 4) * (hi / 4)) as f64;
+        assert!((0.08..ALLIGATOR_SHARE).contains(&share), "alligator {share}");
     }
 
     #[test]

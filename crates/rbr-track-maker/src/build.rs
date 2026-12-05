@@ -296,8 +296,8 @@ pub struct Input<'a> {
     /// (`input.start`, which `cli` also passes as the look's origin after converting its route metres to fitted arcs):
     /// a long texture of wear and leaves, a light gain per section, paint over the marked stretches.
     pub road_look: Option<(&'a crate::look::Look, f64)>,
-    /// Concrete gutters beside the paved edge (as `road_look`'s ranges and origin): drawn flush with the road, road
-    /// surface in the collision, no verge paint beside them.
+    /// Concrete gutters beside the paved edge (as `road_look`'s ranges and origin): flush on the ground or raised kerbs,
+    /// road surface in the collision, no verge paint beside them.
     pub gutters: Option<(&'a [crate::gutters::Run], f64)>,
     /// The asphalt's raised edge and unevenness (`pavement`); `None` leaves the road as the terrain gives it.
     pub pavement: Option<&'a crate::pavement::Spec>,
@@ -829,9 +829,12 @@ const GUTTER_VARIANT: usize = 100_000;
 /// The unpaved tracks' materials: wheel ruts and gravel.
 const TRACK_RUTS: usize = 200_000;
 const TRACK_GRAVEL: usize = 200_001;
-/// The gutters' concrete against the road's colour: Street View's strips are about 1.4 times the asphalt beside them
-/// (Chevron 2.55 km); at 1.2 they drew 1.75 times it, near white, at 1.0 a dull mid-grey.
-const CONCRETE: f32 = 1.1;
+/// The gutters' concrete (its texture's mean colour) against the road's colour: Street View's strips are about 1.4 times
+/// the asphalt beside them in sun (Chevron 2.55 km), the overcast onboard's barely lighter; at 1.1 they drew 1.24 times
+/// it from the seat (lab Chevron s3075), at 1.2 flat 1.75, near white.
+const CONCRETE: f32 = 1.02;
+/// Metres about a gutter's faces kept clear of the GPU grass.
+const GUTTER_GRASS: f64 = 0.05;
 const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
@@ -2072,7 +2075,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             track_gravel.len()
         ));
     }
-    // Gutters: light concrete beside the paved edge, the road's surface id in the collision.
+    // Gutters: weathered concrete beside the paved edge, the road's surface id in the collision.
     let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
     let gutters = input
         .gutters
@@ -2084,7 +2087,28 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         gutter_variants.entry(gain).or_default().extend_from_slice(triangles);
     }
     // Bridges: slabs and parapets; the parapets join the collision.
-    let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
+    // The edits' `parapets` change a bridge's sides (railing, open); the others keep their stone parapets.
+    let parapets = input.edits.map_or(&[][..], |a| &a.edits.parapets[..]);
+    let (sides, unmatched) = deck::sides(input.bridges, parapets);
+    for &k in &unmatched {
+        let p = &parapets[k];
+        control.say(&format!("edits: parapets at {:.1}, {:.1} matched nothing (no bridge within 30 m)", p.e, p.n));
+    }
+    if !parapets.is_empty() {
+        let changed: Vec<String> = input
+            .bridges
+            .iter()
+            .zip(&sides)
+            .filter(|(_, s)| **s != deck::Sides::default())
+            .map(|(b, s)| {
+                let p = b.deck.points[b.deck.points.len() / 2];
+                format!("{:.0}, {:.0} left {:?} right {:?}", p[0], p[1], s.kinds[0], s.kinds[1]).to_lowercase()
+            })
+            .collect();
+        control.say(&format!("edits: parapets changed on {} bridges: {}", changed.len(), changed.join("; ")));
+    }
+    let decks: Vec<deck::Deck> =
+        input.bridges.iter().zip(&sides).map(|(b, s)| deck::build(b, ground_id, UV_PERIOD, s)).collect();
     // The props library, when open, textures the listed guard rails and the wooden poles (the opt-in): without it
     // (or without the asset) the lines stay flat and the build is byte-identical.
     let has_model = |id: &str| input.model_props.map(|(models, _)| models.index().get(id).is_some()).unwrap_or(false);
@@ -2267,7 +2291,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         all.extend(substituted.clone());
         let near: Vec<propmodel::Placed> =
             all.iter().filter(|p| nearest(&road_line, p.e, p.n).0 <= propmodel::DRAW_REACH).cloned().collect();
-        propmodel::draw(
+        let mut drawn = propmodel::draw(
             models,
             &near,
             &propmodel::Context {
@@ -2276,7 +2300,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 reach: &|e, n| nearest(&road_line, e, n).0,
                 wall: ground_id,
             },
-        )
+        );
+        // The edits' model tints recolour every instance of their model (they share its textures).
+        for t in input.edits.map_or(&[][..], |a| &a.edits.model_tints[..]) {
+            let f = t.factors();
+            if propmodel::tint(&mut drawn.pieces, &t.id, f) {
+                control.say(&format!("edits: model tint {} x {:.2}, {:.2}, {:.2}", t.id, f[0], f[1], f[2]));
+            } else {
+                control.say(&format!("edits: model tint {} matched nothing (no such model drawn)", t.id));
+            }
+        }
+        drawn
     });
     let bank_props = input.bank_props.then_some(input.trees).flatten().map(|(placements, _)| {
         let crowns = input.crowns().unwrap_or_else(|| litter::Crowns::new(placements));
@@ -2807,6 +2841,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             wear: l.surface.wear,
                             variant: 0,
                             store: 1.,
+                            crown: 0.,
                         };
                         (
                             road::texture_long_tuned(dir, target, look::Look::values((0, 0)).1 as f32, edged, &tune)?,
@@ -2841,6 +2876,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             wear: l.surface.wear,
             variant: 0,
             store: 1.,
+            crown: 0.,
         };
         // With wear the road's diffuse is stored `STORE` times brighter (DXT's 5:6:5 grid is coarse against a dark
         // grey's hue) and the material's light takes it back.
@@ -2865,7 +2901,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .par_iter()
                 .map(|key| {
                     let (_, litter) = look::Look::values(*key);
-                    let tune = road::Tune { variant: look::Look::wear_variant(*key), store: f64::from(stored), ..tune };
+                    let tune = road::Tune {
+                        variant: look::Look::wear_variant(*key),
+                        store: f64::from(stored),
+                        crown: look::Look::crown_of(*key),
+                        ..tune
+                    };
                     let tint = std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]);
                     let photo = gravel.as_deref().filter(|_| tune.variant == crate::roadwear::UNPAVED).unwrap_or(dir);
                     (key.1, road::texture_long_tuned(photo, tint, litter as f32, edged, &tune))
@@ -2986,7 +3027,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if !gutter_variants.is_empty() {
         let base = road_tint.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
         let luma = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) * CONCRETE;
-        let texture = bank.put(textures::flat([luma, luma * 0.98, luma * 0.9, 1.]), "dds")?;
+        let texture = bank.put(crate::gutters::texture([luma, luma * 0.98, luma * 0.93]), "dds")?;
         for (k, gain) in gutter_variants.keys().enumerate() {
             let name = format!("tm\\g{k}");
             let light = materials::Extras {
@@ -3037,9 +3078,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
             meadow.block(&verge_stations, 0.3);
             meadow.block_faces(&stubs.drawn, 0.3);
-            // Nor on a gutter's concrete: the sward stood over the strips in clumps, white blocks from the seat.
+            // Nor on a gutter's concrete (the sward stood over the strips in clumps, white blocks from the seat), but up to
+            // its outer edge or a kerb's back: at 0.5 m about them a bare band beside the strip read as a kerb.
             for (_, faces) in &gutters.pieces {
-                meadow.block_faces(faces, 0.5);
+                meadow.block_faces(faces, GUTTER_GRASS);
             }
             // Nor on a hand patch of gravel or dirt.
             meadow.block_faces(&cover[0], 0.3);
@@ -3049,12 +3091,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .iter()
                 .filter(|w| w.kind != osm::Barrier::GuardRail)
                 .partition(|w| w.kind == osm::Barrier::Fence);
-            meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN);
+            // The roadside's sward first: a mown side's fence takes no band (`rank_along`).
+            meadow.sward_cells(sward.cells());
+            meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN, false);
             meadow.rank_along(
                 fences.iter().map(|w| w.line.as_slice()).chain(fence_lines.iter().map(|(_, l)| l.as_slice())),
                 crate::meadow::WIRE_MARGIN,
+                true,
             );
-            meadow.sward_cells(sward.cells());
         }
     }
     control.say(&format!("ground pictures: {} tiles", tiles.len()));
@@ -3807,6 +3851,33 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             pasture[0].collision.len() + pasture[1].collision.len()
         ));
     }
+    // The bridges' railings (the edits' `parapets`), a flat material per colour.
+    let mut railings = BTreeMap::<[u8; 3], Vec<Triangle>>::new();
+    for d in decks.iter().filter(|d| !d.railing.is_empty()) {
+        railings.entry(d.colour).or_default().extend_from_slice(&d.railing);
+    }
+    if !railings.is_empty() {
+        let names_of: Vec<String> =
+            railings.keys().map(|c| format!("railing{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
+        let pieces: Vec<(&str, [f32; 4], &[Triangle], u8)> = names_of
+            .iter()
+            .zip(&railings)
+            .map(|(name, (c, t))| (name.as_str(), [c[0], c[1], c[2], 255].map(|v| f32::from(v) / 255.), &t[..], 1))
+            .collect();
+        let n = write_flat(
+            &pieces,
+            BARRIER_DRAW + 100.,
+            size,
+            aligned,
+            origin,
+            &mut objects,
+            &mut bank,
+            &mut sections,
+            &mut names,
+        )?;
+        drawn_triangles += n;
+        control.say(&format!("bridge railings: {n} triangles"));
+    }
     if !hand.is_empty() || cover.iter().any(|c| !c.is_empty()) {
         let [gravel, dirt, lawn, pasture_cover] = &cover;
         let pieces = [
@@ -3814,6 +3885,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("hcpost", CONCRETE_POST_COLOUR, &hand.concrete_posts[..], 1),
             ("hwire", WIRE_COLOUR, &hand.wire[..], 0),
             ("htape", PROP_WHITE, &hand.tape[..], 0),
+            ("hbars", STEEL_COLOUR, &hand.bars[..], 1),
             ("hconcrete", CONCRETE_WALL_COLOUR, &hand.concrete[..], 1),
             ("hrender", [0.62, 0.58, 0.5, 1.], &hand.render[..], 1),
             ("hgravel", crate::edits::patch_colour(rbr_stage_edits::Ground::Gravel), &gravel[..], 0),
@@ -4255,6 +4327,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 rbr_stage_edits::FenceType::Picket => "picket",
                 rbr_stage_edits::FenceType::PostRail => "post and rail",
                 rbr_stage_edits::FenceType::Tape => "electric tape",
+                rbr_stage_edits::FenceType::Bars => "tubular bars",
             };
             let wall_detail = |w: &rbr_stage_edits::Wall| match w.kind {
                 rbr_stage_edits::WallType::Drystone => "drystone",
