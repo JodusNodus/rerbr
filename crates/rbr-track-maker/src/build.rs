@@ -809,7 +809,9 @@ impl Within {
 }
 
 /// Columns across the road ribbon (four intervals) and the metres between its sections.
-/// Material numbers (before they get names) of a road look's variants and its paint.
+/// Material numbers (before they get names) of a road look's variants and its paint. Each kind's numbers run up from
+/// its own base, the bases far enough apart that no count reaches the next: at 100 apart Chevron's 161 road variants ran
+/// into the gutters' numbers and drew as their flat concrete.
 const ROAD_VARIANT: usize = 10;
 /// The road's albedo on top of [`road::DAMP`]: the darker near ground (`ortho` near grade) raised the exposure and the road
 /// read 1.46x the video's luma (1.26 before). Road luma ratio over compare-10 (49 frames): median 1.04, IQR 0.94-1.16 (0.7: 1.14).
@@ -818,15 +820,15 @@ const ROAD_GAIN: f32 = 0.97;
 const ROAD_KEEP: f32 = 0.65;
 const ROAD_PAINT: usize = 9;
 /// The dirt aprons' materials, one per mouth (its own baked fan), and the damp patches' (one per strength and gain).
-const DIRT_VARIANT: usize = 300;
-const DAMP_VARIANT: usize = 400;
+const DIRT_VARIANT: usize = 300_000;
+const DAMP_VARIANT: usize = 400_000;
 /// The shoulders' materials, one per light gain and leaf level of the road variants.
-const SHOULDER_VARIANT: usize = 500;
+const SHOULDER_VARIANT: usize = 500_000;
 /// The gutters' materials, one per light gain.
-const GUTTER_VARIANT: usize = 100;
+const GUTTER_VARIANT: usize = 100_000;
 /// The unpaved tracks' materials: wheel ruts and gravel.
-const TRACK_RUTS: usize = 200;
-const TRACK_GRAVEL: usize = 201;
+const TRACK_RUTS: usize = 200_000;
+const TRACK_GRAVEL: usize = 200_001;
 /// The gutters' concrete against the road's colour: Street View's strips are about 1.4 times the asphalt beside them
 /// (Chevron 2.55 km); at 1.2 they drew 1.75 times it, near white, at 1.0 a dull mid-grey.
 const CONCRETE: f32 = 1.1;
