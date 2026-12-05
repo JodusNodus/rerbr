@@ -55,6 +55,17 @@ pub fn blocks(vertices: &[[f64; 3]], probe: impl Fn([f64; 2]) -> Option<(f64, f6
     })
 }
 
+/// Whether a near model (`vertices`, as [`blocks`] takes them) is a tree a hand `overhang` entry lets stand with its
+/// boughs over the road: the middle of its plan lies within the entry's radius.
+pub fn overhangs(vertices: &[[f64; 3]], entries: &[rbr_stage_edits::Overhang]) -> bool {
+    if entries.is_empty() || vertices.is_empty() {
+        return false;
+    }
+    let span = |i: usize| vertices.iter().fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v[i]), hi.max(v[i])));
+    let ((w, e), (s, n)) = (span(0), span(1));
+    entries.iter().any(|o| o.contains((w + e) / 2., (s + n) / 2.))
+}
+
 /// What [`clear`] did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -237,6 +248,11 @@ mod tests {
         assert!(!blocks(&[[0., 0., 103.5]], probe), "over 3 m");
         assert!(!blocks(&[[0., 0., 98.]], probe), "below the road");
         assert!(!blocks(&[[0., 0., 101.5]], |_| None), "no road near");
+        // A hand entry by the middle of the model's plan lets it stand over the road.
+        let crown = [[-2., -1., 101.], [4., 3., 108.]];
+        let at = |e, n| [rbr_stage_edits::Overhang { e, n, radius: 3. }];
+        assert!(overhangs(&crown, &at(1., 1.)) && overhangs(&crown, &at(3.5, 1.)) && !overhangs(&crown, &at(5., 1.)));
+        assert!(!overhangs(&crown, &[]));
     }
 
     #[test]

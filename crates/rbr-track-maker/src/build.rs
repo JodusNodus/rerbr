@@ -3195,7 +3195,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .copied()
             .collect();
         control.say(&format!("trees: {} placements thinned at the edge", thinned.len()));
-        // The edits' height trims, after the ones a hand hedge implies (trimmed, or over the hedges' cap): the last over a shrub wins.
+        // The trees a hand `overhang` entry lets stand with their boughs over the road.
+        let overhang = input.edits.map_or(&[][..], |a| a.edits.overhang.as_slice());
+        // The edits' height trims, after the ones every hand hedge implies: the last over a shrub wins.
         let trims: Vec<rbr_stage_edits::Trim> = input.edits.map_or_else(Vec::new, |a| {
             crate::edits::hedge_trims(a.edits).into_iter().chain(a.edits.trims.iter().cloned()).collect()
         });
@@ -3268,7 +3270,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 }
             },
             &|vertices| {
-                let blocked = crate::clearing::blocks(vertices, |p| kerb.has(p).then(|| side.probe(p)).flatten());
+                let blocked = !crate::clearing::overhangs(vertices, overhang)
+                    && crate::clearing::blocks(vertices, |p| kerb.has(p).then(|| side.probe(p)).flatten());
                 bare_near.fetch_add(usize::from(blocked), std::sync::atomic::Ordering::Relaxed);
                 blocked
             },
@@ -3301,7 +3304,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             // A real mesh over the road is moved back, not swapped for cards; what stays cards in the near band is counted by rule.
             let ground = input.bare.unwrap_or(input.ground);
             let blocked = |vertices: &[[f64; 3]]| {
-                crate::clearing::blocks(vertices, |p| kerb.has(p).then(|| side.probe(p)).flatten())
+                !crate::clearing::overhangs(vertices, overhang)
+                    && crate::clearing::blocks(vertices, |p| kerb.has(p).then(|| side.probe(p)).flatten())
             };
             let away = |p: [f64; 2]| {
                 let (d, i) = nearest(&road_line, p[0], p[1]);

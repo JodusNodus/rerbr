@@ -43,6 +43,9 @@
 //! - `overgrown`: `{polygon: [[e, n], ...], height?: [lo, hi]}`: an untrimmed hedge row with most of its shrubs inside is drawn
 //!   as an overgrown row (a low foot under small tree crowns and standards) whatever its LiDAR height; `height` (metres)
 //!   replaces the small crowns' range. Trimmed rows inside are left alone (a warning).
+//! - `overhang`: `{e, n, radius?}`: the trees standing within `radius` (default 3 m) of the point keep their boughs over
+//!   the road. Without it the build moves a near tree whose model reaches low over the asphalt back, narrows it, or
+//!   leaves it out.
 //! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket", height?}`: a post
 //!   fence along the polyline (default wood posts and wire, 1.2 m); posts within 15 m of the road collide, wires never.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
@@ -99,6 +102,8 @@ pub struct Edits {
     pub trims: Vec<Trim>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overgrown: Vec<Overgrown>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overhang: Vec<Overhang>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fences: Vec<Fence>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -431,6 +436,25 @@ pub struct Overgrown {
 impl Overgrown {
     pub fn contains(&self, e: f64, n: f64) -> bool {
         polygon_contains(&self.polygon, e, n)
+    }
+}
+
+/// Trees that stand with their boughs over the road: the ones within `radius` of the point.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Overhang {
+    pub e: f64,
+    pub n: f64,
+    #[serde(default = "default_overhang_radius")]
+    pub radius: f64,
+}
+
+fn default_overhang_radius() -> f64 {
+    3.
+}
+
+impl Overhang {
+    pub fn contains(&self, e: f64, n: f64) -> bool {
+        (e - self.e).hypot(n - self.n) <= self.radius
     }
 }
 
@@ -786,6 +810,7 @@ impl Edits {
             out.covers.extend(e.covers);
             out.trims.extend(e.trims);
             out.overgrown.extend(e.overgrown);
+            out.overhang.extend(e.overhang);
             out.fences.extend(e.fences);
             out.walls.extend(e.walls);
         }
@@ -1061,6 +1086,15 @@ mod tests {
         assert_eq!((edits.overgrown[0].height, edits.overgrown[1].height), (None, Some([4., 3.])));
         assert!(edits.overgrown[0].contains(5., 5.) && !edits.overgrown[0].contains(11., 5.));
         assert!(!Edits::new("x").to_json().contains("overgrown"));
+    }
+
+    #[test]
+    fn overhang_parses_and_selects_by_distance() {
+        let text = r#"{"version": 2, "overhang": [{"e": 10, "n": 0}, {"e": 0, "n": 0, "radius": 1}]}"#;
+        let edits = Edits::from_json(text).unwrap();
+        assert!(edits.overhang[0].contains(12.9, 0.) && !edits.overhang[0].contains(13.1, 0.));
+        assert!(!edits.overhang[1].contains(1.1, 0.));
+        assert!(!Edits::new("x").to_json().contains("overhang"));
     }
 
     #[test]
