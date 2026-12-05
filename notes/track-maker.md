@@ -559,7 +559,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Roadside sward (`sward.rs`): each station side has one kind over `REACH` 8 m from the paved edge, read by the tufts, the GPU
   grass's cover and the ground's verge band: `rank` by a hedge, scrub, wall or barrier (tufts `KEEP_DENSE` 0.9, x1.35; cover
   rank from the edge), `mown` by buildings and `grazed` in the open (tufts 0.1, x0.5; cover fine, no olive band), `verge` under
-  the side's own crowns (as before), `none` (no grass). The road look's `verges` (`from`, `to`, `side`, `kind`, route metres)
+  the side's own crowns (as before), `none` (no grass). Closed wood (5 Dec, `sward::default_kind`): a side whose first 8 m are
+  under the woods' crown discs for `CLOSED` 0.7 or more (`crown_share`, 16 points per station) is `none` (litter to the edge),
+  after barriers, scrub rows of non-`fill` shrubs and buildings; the understorey's `fill` shrubs alone made 70-100 % of the
+  closed woods' stations rank (Chevron lab 9.4-10.1 km: none 52 -> 771 station sides, rank 2286 -> 1345). The road look's `verges` (`from`, `to`, `side`, `kind`, route metres)
   override it per stretch (converted to the cut's arcs with the look's other lists, `cli::hand_lists_to_arc`: until ed9543c0's
   successor they were not, and no hand stretch ever matched; Wanne 0.95-1.65 km, 4 mown stretches: mown sides 206 -> 710). The fine sward is 0.08-0.12 m (`meadow::FULLER`.1 0.7, was 1.2: 0.14-0.2 m, which read as a rank
   field in every pasture); a wire fence ranks 0.5 m about it (`WIRE_MARGIN`), a hedge or wall 1.5 m. Evidence: Theux 7.45 and
@@ -715,6 +718,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   renderer ignores `ShadowCaster` (only `SunCascades=0` leaves the cascades), so every object cast, the far trees too
   (outside the cascades' reach, no cost). No gain: full meshes to 50 m (-0.4 ms), cards to 200 m (-0.2), the far woods out of
   the cascades. All the tree cards hidden: -0.6 ms; all cards and reduced meshes hidden: scene 9.2.
+- Edge trees (5 Dec): the bake (`trees::off_road`) dropped every tree within road half + 1 = 5.5 m of the route line, about
+  2.5 m past the paved edge: Chevron 9.0-10.0/3.0-3.2 km lost 100 of 355 LiDAR trees within 8 m of the edge, the 1-3 m trunks
+  (/tmp/spa26/woods/MEASURE.md). It now drops trees as shrubs, within 3 m of the line; stages get them on a rebake of
+  bake/trees.json. In `clearing::clear` a trunk within `BLOCK_SIDE` 0.3 m of the asphalt goes, and a `fill` shrub within
+  `EDGE_REACH` 8 m of the edge under a LiDAR crown of `CANOPY` 4 m+ goes (lab 9.4-10.1 km: 958).
 - Clearing (`clearing::clear`): placements against the paved edge; shrub cards `SHRUB_GAP` 1 m off (cut, moved ≤ 2.5 m, or
   dropped); trunks ≥ 1 m; crowns starting under 4 m keep 0.5 m; tall broadleaves may overhang; inside bends (radius < 60 m) shrubs
   over 0.9 m within 2 m move back or are cut. `clearing::blocks` (`Roadside::probe`, `BLOCK_LOW/HIGH/SIDE`): a near model with
