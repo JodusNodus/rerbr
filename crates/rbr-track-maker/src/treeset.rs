@@ -3777,14 +3777,15 @@ impl TreeSet {
                 })
                 .collect()
         };
-        // A tree a hand entry names takes the manifest's models of that species: in its leaf state where one is,
-        // else in the fullest state that has one; a species the manifest lacks takes any, as an unnamed tree.
-        let named = t.species.word().and_then(|word| {
-            [state, TreeState::Full, TreeState::Half, TreeState::Bare]
-                .into_iter()
-                .map(|s| of(s, Some(word)))
-                .find(|f| !f.is_empty())
-        });
+        // A tree a hand entry names takes the manifest's models of that species: in its leaf state where one is, else
+        // in one with less leaf, never more (an ash the manifest has in leaf only stood in summer leaf in November,
+        // Theux 8.1 km); a species the manifest lacks so takes any, as an unnamed tree.
+        let barer: &[TreeState] = match state {
+            TreeState::Full => &[TreeState::Full, TreeState::Half, TreeState::Bare],
+            TreeState::Half => &[TreeState::Half, TreeState::Bare],
+            TreeState::Bare => &[TreeState::Bare],
+        };
+        let named = t.species.word().and_then(|word| barer.iter().map(|&s| of(s, Some(word))).find(|f| !f.is_empty()));
         let families = named.unwrap_or_else(|| of(state, None));
         if families.is_empty() {
             return None;
@@ -4944,13 +4945,14 @@ mod tests {
             set.place(t, &models, (1, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap().model
         };
         let trees: Vec<_> = (0..40).map(|i| tree(500. + f64::from(i) * 7.3, 900., 14., 4., Kind::Broadleaf)).collect();
-        // Unnamed trees take every leaf state's models; a birch the birch whatever its state rolled (the manifest
-        // has it in leaf only); a species the manifest lacks draws as an unnamed tree.
+        // Unnamed trees take every leaf state's models; a birch the birch where it rolled full leaf (the manifest has
+        // it in leaf only) and never with more leaf than it rolled; a species the manifest lacks draws as an unnamed tree.
         let plain: Vec<_> = trees.iter().map(model).collect();
-        assert!(plain.contains(&"ts:bbare:scene"), "{plain:?}");
+        assert!(plain.contains(&"ts:bbare:scene") && plain.contains(&"ts:bfull:scene"), "{plain:?}");
         for (t, plain) in trees.iter().zip(&plain) {
             let birch = TreePlacement { species: crate::trees::Species::Birch, ..*t };
-            assert_eq!(model(&birch), "ts:five_birch_trees:scene");
+            let full = ["ts:bfull:scene", "ts:five_birch_trees:scene"].contains(plain);
+            assert_eq!(model(&birch), if full { "ts:five_birch_trees:scene" } else { *plain });
             let beech = TreePlacement { species: crate::trees::Species::Beech, ..*t };
             assert_eq!(model(&beech), *plain);
         }

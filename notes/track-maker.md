@@ -929,7 +929,8 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   patches.
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
-  manifest's models with that word in their folder or node, in the season's state or else the nearest one that has them; a
+  manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the
+  manifest has in leaf only stood in summer leaf in November, Theux 8.1 km: such a tree takes the unnamed pick); a
   species no model carries falls back to the kind's pick. It was dropped before: named birches drew as oaks (Theux 0.4 km,
   /tmp/spa26/species/species-124620-0.jpg).
 - Gravel and dirt `patches` are a drawn cover (`edits::patch_cover`): 0.5 m cells 6 cm over the drawn surface (the collision
