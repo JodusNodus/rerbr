@@ -408,8 +408,9 @@ pub struct HandCounts {
 }
 
 /// `set` with the edits' hand poles: a `none` entry removes the surveyed poles within [`ANCHOR_NEAR`] of its points; a
-/// hand pole within `ANCHOR_NEAR` of a surveyed one replaces the nearest (which keeps its spans), any other is added after
-/// the surveyed ones; a line with wires spans its consecutive poles. Without stored spans the surveyed poles' [`link`]
+/// hand pole within `ANCHOR_NEAR` of a surveyed one replaces the nearest (which keeps its spans) and one at an earlier hand
+/// pole's place is that pole (an entry that sets a lamp on one pole of a line), any other is added after the surveyed
+/// ones; a line with wires spans its consecutive poles. Without stored spans the surveyed poles' [`link`]
 /// is stored with the hand spans.
 pub fn with_hand(set: Set, hand: &[rbr_stage_edits::Poles]) -> (Set, HandCounts) {
     use rbr_stage_edits::PoleType;
@@ -436,14 +437,14 @@ pub fn with_hand(set: Set, hand: &[rbr_stage_edits::Poles]) -> (Set, HandCounts)
         let mut line = Vec::new();
         for &q in &h.line {
             let pole = Pole { concrete: Some(h.kind == PoleType::Concrete), ..Pole::new(q[0], q[1], h.height) };
-            let nearest = (0..surveyed)
+            let nearest = (0..poles.len())
                 .map(|i| (near(&poles[i], q), i))
-                .filter(|(d, _)| *d <= ANCHOR_NEAR)
+                .filter(|(d, i)| *d <= if *i < surveyed { ANCHOR_NEAR } else { 0.5 })
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             let i = match nearest {
                 Some((_, i)) => {
+                    counts.replaced += usize::from(i < surveyed);
                     poles[i] = pole;
-                    counts.replaced += 1;
                     i
                 }
                 None => {
@@ -925,6 +926,8 @@ mod tests {
                 hand(vec![[41., 2.], [41., 30.]], PoleType::Concrete, true),
                 hand(vec![[79., 1.]], PoleType::Remove, true),
                 hand(vec![[200., 0.]], PoleType::Wood, false),
+                // The same place again (a lamp set on one pole of a line): no second pole.
+                hand(vec![[41., 30.]], PoleType::Concrete, false),
             ],
         );
         assert_eq!(counts, HandCounts { added: 2, replaced: 1, removed: 1 });
