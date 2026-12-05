@@ -2316,6 +2316,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let verge_look = input.ground_class.is_some_and(|d| d.join("verge").is_dir());
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
     let along = detail::Along::new(&road_line).with_shift(&shift_line);
+    // An unpaved lane under the woods has no grass verge: the video's forest lanes (Theux 0.35-1.3 km) run on earth and
+    // leaf litter to the wheel tracks. `lanes` are the look's unpaved stretches as road arcs.
+    let lanes: Vec<(f64, f64)> =
+        look.map_or_else(Vec::new, |(l, _)| l.loose().into_iter().map(|(a, b)| (to_arc(a), to_arc(b))).collect());
+    let on_lane = |e: f64, n: f64| {
+        !lanes.is_empty() && along.at(e, n).is_some_and(|s| lanes.iter().any(|l| (l.0..l.1).contains(&s)))
+    };
     // The land classes (`--ground-class`): the paved strip's neighbourhood, the class map and the pool of photos.
     let class_strip = input
         .ground_class
@@ -2454,6 +2461,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         });
         // The litter reaches the road in patches and leaves grass between them (`VERGE_JITTER` m either way, 2.2 m patches).
         let verge = t.pos.map(|p| {
+            if on_lane(p[0], p[1]) {
+                return 1.;
+            }
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
             let jitter = if verge_look { VERGE_JITTER * (2. * patches(78, p) - 1.) } else { 0. };
             let from = if verge_look { VERGE_LITTER_LOOK } else { VERGE_LITTER };
@@ -3039,6 +3049,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                         let edge = along.clearance(e, n).unwrap_or(f64::MAX);
                         let patch = if verge_look { woods_verge_patch([e, n, 0.]) } else { 0. };
                         let from = if verge_look { VERGE_GRASS_NEAR } else { VERGE_GRASS };
+                        if on_lane(e, n) {
+                            return v;
+                        }
                         v * ramp(edge, from.0, from.1).max(patch) as f32
                     })
                     .collect::<Vec<_>>()

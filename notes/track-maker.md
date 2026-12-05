@@ -515,6 +515,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `--enhance all` (no grass, a flat material), `shots.sh` and `video-match.py` use `all,grass`. Edge cover: strip + 0.3 m margin + a texel's dilation
   (grass roots from ~0.3-0.5 m), the renderer's support rule drops clumps within 0.3 x radius of the cover edge. Cost about +0.4 % triangles, +0.1 MB Objects.zip per 0.4 km. Cost +3-6 MB Textures.zip (one material). The video's verge luma is at or under ours: the
   fix is hue (olive-straw) and patches, not brightness.
+  On an unpaved stretch (`Look::loose`, `build` `on_lane`) there is no grass verge under the crowns: the litter reaches the
+  lane's edge and the GPU grass keeps the woods' weight there (Theux's forest lanes in the video: earth and leaf litter to
+  the wheel tracks; `verge/verge-121407-0.jpg` trial, pasture frames unchanged).
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 open,
   0.9 rough (near shrubs, fences, barriers; x1.35 taller), 0.1 mown (near buildings, x0.5); width `ASPECT` 0.55-0.9 of height; mix
