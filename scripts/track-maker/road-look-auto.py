@@ -216,8 +216,10 @@ def main(argv):
     tracks = on_ways(points, osm, loose) if osm else []
     fill = dressed(fill, tracks, lambda v: dict(UNPAVED, grip=max(set(v), key=v.count), _osm="unpaved"))
     mains = on_ways(points, osm, main_road) if osm else []
-    marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))  # a hand-marked stretch is a main road too
-    fill = dressed(fill, mains + [[a, b, [True]] for a, b in marked], lambda _: dict(MAIN, _osm="main"))
+    marked = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []))
+    centred = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []) if m["kind"] == "centre")
+    # a stretch with a hand centre line is a main road too (an edge line alone is not: lanes have them at a house or a bend)
+    fill = dressed(fill, mains + [[a, b, [True]] for a, b in centred], lambda _: dict(MAIN, _osm="main"))
     # The road's character read off the video, over hand and generated sections alike (a generated one stays generated).
     read = [c for c in (keep or {}).get("character", []) if "_off" not in c]
     look["sections"] = dressed(sorted((keep or {}).get("sections", []) + fill, key=lambda s: s["from"]),
