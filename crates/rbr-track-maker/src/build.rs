@@ -1457,19 +1457,21 @@ fn street_props(
     let footprints = input.buildings.map_or(&[][..], |b| &b.footprints[..]);
     let reach = |e: f64, n: f64| nearest(road, e, n).0;
     let travel = |e: f64, n: f64| tangent(nearest(road, e, n).1);
-    let mut drawn = props::build(
-        &specs,
-        &lamp_poles,
-        footprints,
-        &props::Context {
-            ground: input.bare.unwrap_or(input.ground),
-            clear: &clear,
-            reach: &reach,
-            travel: &travel,
-            wall,
-            faces: input.sign_faces,
-        },
-    );
+    let ctx = props::Context {
+        ground: input.bare.unwrap_or(input.ground),
+        clear: &clear,
+        reach: &reach,
+        travel: &travel,
+        wall,
+        faces: input.sign_faces,
+    };
+    let mut drawn = props::build(&specs, &lamp_poles, footprints, &ctx);
+    // The edits' poles with a lamp carry its head wherever they stand.
+    let hand_lamps: Vec<poles::Pole> = input.edits.map_or_else(Vec::new, |a| {
+        let lit = a.edits.poles.iter().filter(|p| p.lamp && p.kind != rbr_stage_edits::PoleType::Remove);
+        lit.flat_map(|p| p.line.iter().map(|q| poles::Pole::new(q[0], q[1], p.height))).collect()
+    });
+    props::hand_lamps(&mut drawn, &hand_lamps, &ctx);
     drawn.dropped = dropped;
     (drawn, substituted, warnings)
 }
@@ -2082,8 +2084,25 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // The props library, when open, textures the listed guard rails and the wooden poles (the opt-in): without it
     // (or without the asset) the lines stay flat and the build is byte-identical.
     let has_model = |id: &str| input.model_props.map(|(models, _)| models.index().get(id).is_some()).unwrap_or(false);
+    // The edits' hand poles join the surveyed ones; those on the paved strip are dropped as any pole is.
+    let hand = input.edits.map(|a| &a.edits.poles[..]).filter(|h| !h.is_empty());
+    let hand_set = hand.map(|hand| {
+        let (set, c) = poles::with_hand(input.poles.cloned().unwrap_or_default(), hand);
+        let dropped = hand
+            .iter()
+            .filter(|h| h.kind != rbr_stage_edits::PoleType::Remove)
+            .flat_map(|h| &h.line)
+            .filter(|q| clearance(&road_line, &shift_line, q[0], q[1]) < lines::ROAD_CLEARANCE)
+            .count();
+        control.say(&format!(
+            "edits: hand poles {} added, {} replaced, {} removed, {dropped} on the road dropped",
+            c.added, c.replaced, c.removed
+        ));
+        set
+    });
+    let pole_set = hand_set.as_ref().or(input.poles);
     let overhead =
-        input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id, has_model(lines::POLE_MODEL)));
+        pole_set.map(|set| overhead(set, input, &road_line, &shift_line, ground_id, has_model(lines::POLE_MODEL)));
     // The full placement dump (`--objects`): collected as the build places things, written to `Report::objects`.
     let mut dump = crate::authoring::Dump::default();
     // The drawn OSM and PICC barrier ways (their lines after the edits' discs cut them): the dump reads them too.
@@ -2217,7 +2236,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         crate::edits::patch_cover(a.edits, &surface, &|e, n| side.probe([e, n]).map_or(1e3, |(c, _)| c))
     });
     let no_props = props::Input::default();
-    let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty());
+    let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty() || e.edits.poles.iter().any(|p| p.lamp));
     let (street, substituted): (Option<props::Drawn>, Vec<propmodel::Placed>) = input
         .props
         .or(hand_placed.then_some(&no_props))
@@ -3632,9 +3651,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         )?;
         control.say(&format!(
             "{} poles, {} pylons, {} high-voltage wires: {} triangles, {} collision",
-            input.poles.map_or(0, |s| s.poles.len()),
-            input.poles.map_or(0, |s| s.pylons.len()),
-            input.poles.map_or(0, |s| s.wires.len()),
+            pole_set.map_or(0, |s| s.poles.len()),
+            pole_set.map_or(0, |s| s.pylons.len()),
+            pole_set.map_or(0, |s| s.wires.len()),
             o.pole.len() + o.concrete.len() + o.steel.len() + o.mv_steel.len() + o.porcelain.len() + o.wire.len(),
             o.collision.len()
         ));
@@ -3745,6 +3764,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("hwood", FENCE_POST_COLOUR, &hand.wood[..], 1),
             ("hcpost", CONCRETE_POST_COLOUR, &hand.concrete_posts[..], 1),
             ("hwire", WIRE_COLOUR, &hand.wire[..], 0),
+            ("htape", PROP_WHITE, &hand.tape[..], 0),
             ("hconcrete", CONCRETE_WALL_COLOUR, &hand.concrete[..], 1),
             ("hrender", [0.62, 0.58, 0.5, 1.], &hand.render[..], 1),
             ("hgravel", crate::edits::patch_colour(rbr_stage_edits::Ground::Gravel), &gravel[..], 0),
@@ -4184,6 +4204,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 rbr_stage_edits::FenceType::ConcretePostWire => "concrete posts, wire",
                 rbr_stage_edits::FenceType::Mesh => "mesh",
                 rbr_stage_edits::FenceType::Picket => "picket",
+                rbr_stage_edits::FenceType::PostRail => "post and rail",
+                rbr_stage_edits::FenceType::Tape => "electric tape",
             };
             let wall_detail = |w: &rbr_stage_edits::Wall| match w.kind {
                 rbr_stage_edits::WallType::Drystone => "drystone",
@@ -4211,7 +4233,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             dump.lamps.extend(street.lamp_pos.iter().map(|p| crate::authoring::lamp_row(p[0], p[1])));
         }
         dump.models.extend(substituted.iter().map(|p| crate::authoring::model_row(&p.id, p.e, p.n, p.yaw, p.scale)));
-        if let Some(set) = input.poles {
+        if let Some(set) = pole_set {
             let near = |e: f64, n: f64| nearest(&road_line, e, n).0 <= OVERHEAD_REACH;
             dump.poles.extend(
                 set.poles.iter().filter(|p| near(p.e, p.n)).map(|p| crate::authoring::pole_row(p.e, p.n, p.height)),

@@ -59,6 +59,8 @@ pub struct Drawn {
     pub steel: Vec<Triangle>,
     /// Fence wires: dark and thin, apart from the rails' steel.
     pub wire: Vec<Triangle>,
+    /// An electric fence's white plastic posts and tapes.
+    pub tape: Vec<Triangle>,
     pub collision: Vec<Triangle>,
     /// A guard rail's beam and posts with UVs into the rail atlas ([`RAIL_STEEL_UV`], [`RAIL_POST_UV`]), in place of
     /// `steel` and `post` when the build textures the listed rails.
@@ -274,13 +276,28 @@ pub enum Infill {
     Mesh,
     /// Upright wooden pickets and two rails.
     Pickets,
+    /// A paddock fence: square timber posts every [`RAIL_POST_STEP`] m and three boards.
+    Rails,
+    /// An electric pasture fence: white plastic posts every [`TAPE_STEP`] m, at most [`TAPE_POST`] m high, and two
+    /// white tapes ([`TAPES`]).
+    Tape,
 }
 
 const MESH_STEP: f64 = 0.12;
 const PICKET_STEP: f64 = 0.14;
+const RAIL_POST_STEP: f64 = 2.5;
+/// A paddock board: height and thickness (m); the lowest board's foot stands at [`BOARD_FOOT`] m, the top board's top at
+/// the fence's height.
+const BOARD: (f64, f64) = (0.1, 0.025);
+const BOARD_FOOT: f64 = 0.3;
+const TAPE_STEP: f64 = 4.5;
+const TAPE_POST: f64 = 1.05;
+/// The tapes' heights (m) on a [`TAPE_POST`] post, and their width.
+const TAPES: [f64; 2] = [0.55, 0.95];
+const TAPE_WIDTH: f64 = 0.03;
 
-/// [`pasture`] with the posts' material `(concrete, height, infill)` chosen: the picket fence's slats go to `post`, the mesh's wires
-/// to `steel`.
+/// [`pasture`] with the posts' material `(concrete, height, infill)` chosen: the picket fence's slats and the paddock's boards go
+/// to `post`, the mesh's wires to `steel`, the electric fence's posts and tapes to `tape`.
 pub fn pasture_with(
     lines: &[Vec<[f64; 2]>],
     (concrete, height, infill): (bool, f64, Infill),
@@ -289,15 +306,26 @@ pub fn pasture_with(
     skip: &dyn Fn([f64; 2]) -> bool,
     wall: u32,
 ) -> Drawn {
-    let (radius, half) = if concrete { (0.071, 0.05) } else { (0.064, 0.045) };
+    let (radius, half) = match infill {
+        Infill::Rails => (0.071, 0.05),
+        Infill::Tape => (0.021, 0.015),
+        _ if concrete => (0.071, 0.05),
+        _ => (0.064, 0.045),
+    };
+    let step = match infill {
+        Infill::Rails => RAIL_POST_STEP,
+        Infill::Tape => TAPE_STEP,
+        _ => POST_STEP,
+    };
+    let height = if infill == Infill::Tape { height.min(TAPE_POST) } else { height };
     let wires = if height == POST_HEIGHT { PASTURE_WIRES } else { PASTURE_WIRES.map(|w| w * height / POST_HEIGHT) };
     let mut out = Drawn::default();
     for line in lines {
         let seed = place_seed(line[0][0], line[0][1]);
         // Posts stand a little unevenly spaced, except where they collide: those keep their stations.
-        let posts: Vec<Option<P>> = stations(line, POST_STEP)
+        let posts: Vec<Option<P>> = stations(line, step)
             .into_iter()
-            .zip(stations_with(line, POST_STEP, Some((seed, 0.15))))
+            .zip(stations_with(line, step, Some((seed, 0.15))))
             .map(|(even, uneven)| {
                 if reach(even[0], even[1]) <= COLLIDE_REACH || reach(uneven[0], uneven[1]) <= COLLIDE_REACH {
                     even
@@ -308,7 +336,7 @@ pub fn pasture_with(
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
         // Posts lean and differ in height and tone (drawn only; the collision of those within reach stays upright, so
-        // theirs lean at most 1.5 degrees). Picket and mesh fences keep straight posts.
+        // theirs lean at most 1.5 degrees). Picket, mesh, paddock and tape fences keep straight posts.
         let wired = infill == Infill::Wires;
         let leans: Vec<Lean2> = posts
             .iter()
@@ -317,6 +345,10 @@ pub fn pasture_with(
                     let mut l = Lean2::of(p, reach(p[0], p[1]) <= COLLIDE_REACH);
                     if !wired {
                         l.per_metre = [0.; 2];
+                    }
+                    if matches!(infill, Infill::Rails | Infill::Tape) {
+                        // Boards and tapes are fixed at the posts' tops: the posts stand even.
+                        l.height = 1.;
                     }
                     l
                 })
@@ -330,9 +362,13 @@ pub fn pasture_with(
                 p[1] + l.per_metre[1] * height * l.height,
                 p[2] + height * l.height,
             ];
-            tube(&mut out.post, [p[0], p[1], p[2] - 0.15], top, radius, radius, 4, true, None);
-            let tone = if concrete { wear::POST_TONES.len() - 1 } else { l.tone };
-            wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
+            if infill == Infill::Tape {
+                tube(&mut out.tape, [p[0], p[1], p[2] - 0.15], top, radius, radius, 4, true, None);
+            } else {
+                tube(&mut out.post, [p[0], p[1], p[2] - 0.15], top, radius, radius, 4, true, None);
+                let tone = if concrete { wear::POST_TONES.len() - 1 } else { l.tone };
+                wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
+            }
             if reach(p[0], p[1]) <= COLLIDE_REACH {
                 let (a, b) = ([p[0] - half, p[1]], [p[0] + half, p[1]]);
                 prism(&mut out.collision, a, b, [p[2] - 0.1; 2], [p[2] + height; 2], half, Some(wall));
@@ -402,6 +438,29 @@ pub fn pasture_with(
                     }
                     let tone = if concrete { wear::POST_TONES.len() - 1 } else { leans[span].tone };
                     wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
+                }
+                Infill::Rails => {
+                    // The boards are nailed to the posts' face.
+                    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+                    let off = half + BOARD.1 / 2.;
+                    let side = |p: P| [p[0] - (b[1] - a[1]) / l * off, p[1] + (b[0] - a[0]) / l * off];
+                    let gap = (height - BOARD.0 - BOARD_FOOT) / 2.;
+                    let start = out.post.len();
+                    for r in 0..3 {
+                        let h = BOARD_FOOT + r as f64 * gap;
+                        let (feet, tops) = ([a[2] + h, b[2] + h], [a[2] + h + BOARD.0, b[2] + h + BOARD.0]);
+                        prism(&mut out.post, side(a), side(b), feet, tops, BOARD.1 / 2., None);
+                    }
+                    wear::retone(&mut out.post[start..], leans[span].tone, wear::POST_TONES.len());
+                }
+                Infill::Tape => {
+                    // The tapes sag a little less than the wires.
+                    for (ti, h) in TAPES.into_iter().enumerate() {
+                        let h = h * height / TAPE_POST;
+                        let sag = 0.01 + 0.03 * hash(seed, 1600 + k * 2 + ti as u64);
+                        let (pa, pb) = ([a[0], a[1], a[2] + h], [b[0], b[1], b[2] + h]);
+                        sagging_band(&mut out.tape, pa, pb, sag, TAPE_WIDTH);
+                    }
                 }
             }
         }

@@ -531,6 +531,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   7.63 km left, pasture short to the asphalt in the video (`sward/sward4-theux14.jpg`); thinning the cover instead left blobs and
   a hard edge at 8 m. Chevron 5.5-6.7 km changed little (tufts 9149 to 6357): its verges outside the fences are uncut in the
   video and want `verges` stretches, not a default.
+- The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
   0.9 on rank (x1.35 taller), 0.1 on mown and grazed (x0.5), by the side's sward kind; width `ASPECT` 0.55-0.9 of height; mix
@@ -940,7 +941,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   `pitch`, `roof` slate|terracotta|fibre_cement|metal, `walls` stone|render|brick|cladding, `colour`; adds 10 x 8 m, 2 storeys,
   slate, 35°, stone), `tree_edits`/`tree_adds` (kind, `species` text, `height`, `crown`, `to`, `remove`), `hedges` (line, height,
   width, trimmed), `patches` (gravel|dirt|lawn|pasture; gravel 17 and dirt 133 also set the surface id within 40 m), `fences`
-  (wood_post_wire, concrete_post_wire, mesh, picket), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`.
+  (wood_post_wire, concrete_post_wire, mesh, picket, post_rail: square posts 2.5 m apart and three boards to `height`, tape: white plastic posts 4.5 m apart at most 1.05 m and two white tapes at 0.55 and 0.95 m in `PROP_WHITE`), `poles` (line, wood|concrete|none, height 8, wires, lamp: `props::hand_lamps` puts the pole lamp's head on each, no houses needed; `poles::with_hand` merges them into the poles set: replace within `ANCHOR_NEAR` keeping spans, add after the surveyed, `none` removes within 3 m; a file without spans stores `link` of the surveyed plus the hand spans, so a surveyed pole the build drops leaves its gap unbridged), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`.
   Order: additions, entries' removals, overrides, then discs over all of it. Viewer tools exist for fences, walls, covers,
   patches.
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,

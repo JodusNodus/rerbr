@@ -1270,6 +1270,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let list_origin = start;
     let s_offset = s_lo.map(|s| s + (start - margins[0]).max(0.));
     let mut gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?;
+    // The road look's gutters and guard rails join the files'.
+    if let Some(look) = road_look.as_mut().filter(|l| !l.gutters.is_empty()) {
+        gutters.get_or_insert_with(Vec::new).append(&mut look.gutters);
+    }
     let props_input = match a.props.as_deref() {
         None | Some("off") => None,
         Some(source) => {
@@ -1351,6 +1355,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         None => Vec::new(),
     };
+    if let Some(look) = road_look.as_mut() {
+        rails.append(&mut look.rails);
+    }
     let mut fences = match &a.fences {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
