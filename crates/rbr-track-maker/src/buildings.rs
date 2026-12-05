@@ -1498,14 +1498,20 @@ fn mesh(
 /// Roof colours: 6 tints (rows) of 16 lightnesses (columns) from 30 to 195, then the 24 wall colours, in 16 px swatches
 /// of a 16 x 16 grid.
 pub const SWATCH: u32 = 16;
+/// The red row is the tiles' muted red-brown: the photo's own red ([`PHOTO_TINTS`]) drew bright orange-red beside the
+/// video's November tiles.
 const TINTS: [[f32; 3]; 6] =
-    [[1., 1., 1.], [1., 1., 0.97], [1.4, 0.88, 0.72], [1.2, 0.96, 0.78], [0.88, 1.08, 0.92], [1.08, 1.0, 0.9]];
-/// The hue each tint row is matched by in the photo ([`tone`]): slate reads as a cool blue-grey from the air, drawn neutral.
+    [[1., 1., 1.], [1., 1., 0.97], [1.27, 0.91, 0.8], [1.2, 0.96, 0.78], [0.88, 1.08, 0.92], [1.08, 1.0, 0.9]];
+/// The hue each tint row is matched by in the photo ([`tone`]): slate reads as a cool blue-grey from the air, drawn neutral;
+/// red tiles by their red from the air.
 const PHOTO_TINTS: [[f32; 3]; 6] = {
     let mut t = TINTS;
     t[SLATE_TINT] = [0.94, 0.98, 1.08];
+    t[RED_TINT] = [1.4, 0.88, 0.72];
     t
 };
+/// The red tiles' row of [`TINTS`].
+const RED_TINT: usize = 2;
 const WALL_BASE: usize = 6 * 16;
 /// Swatches after the wall colours: window frames and panes.
 const SWATCH_FRAME: usize = WALL_BASE + 24;
@@ -1545,7 +1551,7 @@ const EXTRA_BASE: usize = SHED_BASE + 10;
 /// A hand edit's terracotta roof: the tiles' muted red-brown, about the photo-classed red roofs' own swatch. A roof
 /// draws at about twice its swatch: 158, 82, 58 drew 238, 171, 138 (bright orange), 108, 60, 48 drew 215, 139, 123 and
 /// 84, 48, 38 drew 184, 118, 102, where the video's sunlit tiles are 164, 102, 88 (Theux 6.3 km).
-const TERRACOTTA: [u8; 3] = [70, 40, 32];
+const TERRACOTTA: [u8; 3] = [64, 43, 37];
 /// A shed's gate: width and height (m).
 const GATE: (f64, f64) = (3.6, 3.2);
 /// An arched barn door: width and straight-side height (m), the half circle over half the width; segments of the fan.
@@ -1629,8 +1635,9 @@ const WALLS: [[u8; 3]; 24] = [
     [150, 140, 128],
     [128, 118, 104],
     [116, 108, 96],
-    // Brick: the Ardennes' dark red-brown (140, 82, 66 drew orange-pink beside the video's, Chevron 8.6 km).
-    [106, 60, 50],
+    // Brick: the Ardennes' dark red-brown, R/G 1.3 as Street View's (Chevron 8.78 km: 154, 118, 99); 140, 82, 66 drew
+    // orange-pink, 106, 60, 50 a saturated red (R/G 1.7).
+    [90, 68, 58],
     [120, 112, 100],
     [135, 128, 116],
     [150, 150, 146],
@@ -1712,9 +1719,9 @@ const DETAIL_SWATCHES: [(usize, [u8; 3]); 15] = [
     (SWATCH_BASE_STONE, [46, 44, 40]),
     (SWATCH_BASE_CONCRETE, [84, 82, 76]),
     (SWATCH_PAVING, [50, 48, 43]),
-    (SWATCH_SURROUND_RED, [96, 50, 38]),
+    (SWATCH_SURROUND_RED, [84, 60, 50]),
     (SWATCH_SHUTTER_GREEN, [64, 74, 60]),
-    (SWATCH_SHUTTER_RED, [110, 56, 44]),
+    (SWATCH_SHUTTER_RED, [96, 60, 52]),
     // Window glass: darker, with a cold sky tint.
     (SWATCH_GLASS, [26, 29, 33]),
 ];
@@ -2661,7 +2668,7 @@ mod tests {
         assert_eq!((w, h), (w2, h2));
         let (x, y) = (SWATCH_SURROUND_RED % 16 * SWATCH as usize, SWATCH_SURROUND_RED / 16 * SWATCH as usize);
         let o = (y * w as usize + x) * 4;
-        assert_eq!(&rgba[o..o + 3], &[96, 50, 38]);
+        assert_eq!(&rgba[o..o + 3], &[84, 60, 50]);
         // Every other swatch is the default's: the default build stays byte-identical.
         let mut changed = 0;
         for i in 0..256usize {

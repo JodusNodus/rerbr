@@ -23,7 +23,7 @@ const S_BANK: (&str, f64) = ("bank_soil", 2.5);
 /// The surf pack's woods photos when it holds `bank_soil` (`surf-woods-2`): coloured gains (leaf litter, bank soil and
 /// moss, schist), tiling over these metres (litter, face), with the gains' strength and the share of the photo's own
 /// colour they keep.
-const CHROMA_LITTER: (f64, f32, f32) = (1.875, 1.5, 0.8);
+const CHROMA_LITTER: (f64, f32, f32) = (1.875, 1.5, 0.6);
 const CHROMA_FACE: (f64, f32, f32) = (2.5, 1.4, 0.5);
 const CHROMA_BANK: (f32, f32) = (1.4, 0.6);
 const S_GRASS: (&str, f64) = ("mud_grass", 2.5);

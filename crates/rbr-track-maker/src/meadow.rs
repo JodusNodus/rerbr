@@ -563,7 +563,7 @@ const PALETTE: [[f32; 3]; 7] = [
     [112., 118., 54.],
     [150., 132., 82.],
     [172., 156., 106.],
-    [104., 82., 54.],
+    [108., 92., 52.],
     [78., 92., 66.],
 ];
 
@@ -572,7 +572,7 @@ const KEEP: f32 = 0.5;
 /// The colour the blades keep with the meadow material (`greens`; luminance unchanged), in the tall tufts and in the fine
 /// sward: at all of it the verges read 1.4 times as saturated as the onboard video's (Spa Rally 2026 run 42, 57 pairs of
 /// shot and frame), lime against its olive. The tall tufts keep more: their straw is the uncut verge's colour.
-const MATERIAL_KEEP: (f32, f32) = (0.5, 0.4);
+const MATERIAL_KEEP: (f32, f32) = (0.8, 0.65);
 
 /// The palette's green entries (fresh, olive, yellow-green, grey-green): with the ground's grass material
 /// (`--ground-material`) their blades take its own colours instead ([`atlas_with`]).
@@ -583,7 +583,10 @@ const GREENS: [usize; 4] = [0, 1, 2, 6];
 const DRY_SHARE: (f32, f32) = (0.75, 0.12);
 /// How far a green blade of the tall tufts leans from the material's colour to its palette's olive: the uncut verge
 /// between the asphalt and the fence is straw to olive in the video (Chevron s 5900-6425), the pasture behind it green.
-const TALL_GREEN: f32 = 0.4;
+const TALL_GREEN: f32 = 0.3;
+/// How far a green blade of the fine sward leans from the material's colour to the palette's fresh green: the pasture and
+/// mown lawn read grey-olive at R = G (Spa Rally 2026 run 48), where November's grass is still clearly, if dully, green.
+const SWARD_GREEN: f32 = 0.6;
 /// A blade's brightness with the ground's grass material: (back blades' share, its rise to the front) x (the base's,
 /// its rise to the tip by the root of the height), about 0.96 of the material on the whole (the drawn ramp 0.8-1.1 x
 /// 0.5-1.05 made the sward 16 % darker than the bare lawn beside it).
@@ -842,12 +845,17 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize, greens: Optio
                 let own = g[(random.next() * g.len() as f32) as usize % g.len()].map(|v| v / TONE);
                 let share = match (GREENS.contains(&index), row) {
                     (true, 0) => TALL_GREEN,
-                    (true, _) => 0.,
+                    (true, _) => SWARD_GREEN,
                     (false, 0) => DRY_SHARE.0,
                     _ => DRY_SHARE.1,
                 };
-                // A green blade leans to the olive (only in the tall tufts), a dry one to its own straw or brown.
-                let to = if GREENS.contains(&index) { PALETTE[1] } else { PALETTE[index] };
+                // A green blade leans to the olive in the tall tufts and to the fresh green in the sward, a dry one to its
+                // own straw or brown.
+                let to = match (GREENS.contains(&index), row) {
+                    (true, 0) => PALETTE[1],
+                    (true, _) => PALETTE[0],
+                    _ => PALETTE[index],
+                };
                 [0, 1, 2].map(|k| own[k] + (to[k] - own[k]) * share)
             }
             _ => PALETTE[index],
@@ -949,7 +957,7 @@ fn seed_head(
 ) {
     let nf = canvas.n as f32;
     // November: the heads are dead, grey-brown and thin (pale tan ones read as orange flowers at 10-30 m).
-    let tan = [random.between(118., 136.), random.between(108., 122.), random.between(88., 100.)];
+    let tan = [random.between(132., 146.), random.between(120., 130.), random.between(62., 72.)];
     let head = tan.map(|v| v * TONE * 0.5);
     let [x, y] = at(0.8);
     let [tx, ty] = at(1.);
@@ -1118,7 +1126,7 @@ pub fn section(texture: &str, cover: &str, tint: Option<&str>, rect: [f64; 4]) -
                 (random.between(0.7, 1.0) * FULLER.1, [1.0, 1.0, 0.6, 0.25, 0.3, 0.15, 0.25, 1.0][column])
             } else {
                 // Tall tufts, mostly dry ones (straw, brown, pale: the rank grass's dead stalks); the dock rare.
-                (random.between(0.9, 1.4) * FULLER.0, [0.15, 0.25, 0.4, 0.15, 0.4, 0.05, 0.25, 0.4][column])
+                (random.between(0.9, 1.4) * FULLER.0, [0.15, 0.25, 0.45, 0.15, 0.2, 0.05, 0.25, 0.45][column])
             };
             keys.push((
                 format!("group0_piece{}", row * COLUMNS + column),
