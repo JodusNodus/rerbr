@@ -168,11 +168,32 @@ fn section(
     }
 }
 
+/// `runs` with each overlap on one side given to the later entry: the earlier run is cut there (the look's entries come
+/// after the `--gutters` file's), so a `kerb` entry replaces a `flush` run over its metres.
+fn owned(runs: &[Run]) -> Vec<Run> {
+    let mut out = Vec::new();
+    for (i, run) in runs.iter().enumerate() {
+        let mut parts = vec![run.clone()];
+        for later in runs[i + 1..].iter().filter(|r| r.left == run.left) {
+            parts = parts
+                .into_iter()
+                .flat_map(|p| {
+                    let before = Run { to: p.to.min(later.from), ..p.clone() };
+                    let after = Run { from: p.from.max(later.to), ..p };
+                    [before, after].into_iter().filter(|r| r.to > r.from)
+                })
+                .collect();
+        }
+        out.extend(parts);
+    }
+    out
+}
+
 /// The gutters of `runs` beside `line` (the paved width) and its middle's `shift`, on the surface `grid`. `to_arc` maps the
 /// runs' arcs (of the cut's fitted line, converted from route metres) to the line's arc lengths; `road_id` is the collision's surface.
 pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid, road_id: u32) -> Drawn {
     let mut out = Drawn::default();
-    for run in runs {
+    for run in &owned(runs) {
         let (a, b) = (to_arc(run.from).max(0.), to_arc(run.to).min(line.length()));
         let sign = if run.left { 1. } else { -1. };
         let pieces = ((b - a) / PIECE).ceil().max(0.) as usize;
@@ -423,5 +444,30 @@ mod tests {
         assert!(drawn.iter().flat_map(|t| t.pos).all(|p| p[2] <= 0.12 + LIFT + 1e-9));
         assert!(drawn.iter().any(|t| t.normal()[1] > 0.5 && t.normal()[2] < 0.));
         assert!(drawn.iter().all(|t| t.normal()[2] < 1e-9));
+    }
+
+    #[test]
+    fn a_later_entry_owns_the_overlap_on_its_side() {
+        let run = |from: f64, to: f64, left: bool, kind: Kind| Run { from, to, left, width: 0.3, kind };
+        let kerb = Kind::Kerb { height: KERB };
+        let runs = [run(0., 100., false, Kind::Flush), run(0., 100., true, Kind::Flush), run(40., 60., false, kerb)];
+        assert_eq!(
+            owned(&runs),
+            vec![
+                run(0., 40., false, Kind::Flush),
+                run(60., 100., false, Kind::Flush),
+                run(0., 100., true, Kind::Flush),
+                run(40., 60., false, kerb)
+            ]
+        );
+        // A later run over all of an earlier one leaves nothing of it; one past its end cuts only its tail.
+        assert_eq!(
+            owned(&[run(10., 20., true, Kind::Flush), run(0., 30., true, kerb)]),
+            vec![run(0., 30., true, kerb)]
+        );
+        assert_eq!(
+            owned(&[run(0., 20., true, Kind::Flush), run(15., 30., true, kerb)])[0],
+            run(0., 15., true, Kind::Flush)
+        );
     }
 }

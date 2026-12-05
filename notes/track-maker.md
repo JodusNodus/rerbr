@@ -415,6 +415,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   verge falls 2.1-2.8 cm (median; p10 3.1-4.7) by its outer edge and 12-16 cm by 1 m, so its edge floated 5-6 cm with
   nothing under it and read as a raised kerb (lab 3.0-3.5 km, both sides). `kerb`: `height` 0.10 (0.05-0.15) over the
   asphalt, `width` the top's, the face to the road chamfered over 5 cm, back down to the ground; collision the same shape.
+  Of two entries overlapping on one side the later owns the overlap (look entries come after the file's): a kerb entry
+  replaces a flush run over its metres.
   Texture `gutters::texture` (no cross joints: Street View 2.5-3.0 km looking down shows cast strips): mottled, a dark
   joint line, soil and moss over the outer part in patches, at `CONCRETE` x the road's luma (1.02: from the seat 1.13-1.25
   times the asphalt beside it; flat at 1.1 it was 1.24-1.50). `verge::mute` stops the verge paint beside it and the GPU
