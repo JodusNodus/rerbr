@@ -371,9 +371,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   five drew the same even grey and gravel 0.2-0.7 drew nothing). Worn: paler (`roadwear::TONE` 1.08), aggregate speckle
   x1.6 (`GRAIN`), wheel paths 7 % paler (`TRACKS` -0.6), 3 cracks and one centre seam (was 30 cracks, 5 sealed). Patched:
   3 strips and 5 squares plus the cut across, 45 % of the fills paler (x1.14-1.24), the rest darker (x0.70-0.86), each
-  cut sealed by a whole dark band (`seal` 0.4), 12 cracks. Rough: 3 open potholes (dark wet fines, ravelled rim, sunk in
-  the normal map: `Texel::pit`) and 4 patched ones per repeat, 0.4-0.8 m, at the edges and wheel paths; alligator nets
-  (13-texel cells) in runs along the wheel paths and edges; ravelled patches with loose chippings; no dark wheel bands
+  cut sealed by a whole dark band (`seal` 0.4), 12 cracks. Rough: 3 open potholes (a dark pit x0.5-0.6 of wet fines and
+  gravel, a lobed outline of 2nd/3rd/5th harmonics, a ragged rim of dark loose stone, sunk in the normal map: `Texel::pit`)
+  and 4 filled ones (darker bitumen x0.74-0.82, a polygon of 5-7 cut sides) per repeat, 0.3-0.8 m, at the edges and wheel
+  paths; no paler fill (`pale` 0); alligator cracking in irregular patches along the wheel paths and edges
+  (`alligator_zone`, under `ALLIGATOR_SHARE` 40 % of the road; Voronoi cells over sites jittered across 24-texel cells,
+  0.1-0.3 m, a quarter of the borders left whole so cells merge), not thinned by the cracks' calm stretches; ravelled
+  patches with loose chippings. Why (finding of 5 Dec, Theux s 7610 and s 1781 at the driver's eye): the 13-texel net
+  over about half the lane read as setts, and a pale round fill (x1.1-1.18, an ellipse) as a manhole cover; Street View
+  (Theux s 7575-7625, 1700-1750) has worn asphalt broken in places, dark pits and dark fills; no dark wheel bands
   (`TRACKS` 0); edge bites x3 (`BITES`). Fresh and new draw byte for byte as before. `variant_at` never draws rough any
   more (a drawn 3 is worn): potholes lie only where a stretch names rough (moves Spa 13, Wanne 11, Theux 4, Chevron 2
   unnamed stretches to worn; they also lose `grip::WORN`'s coarse id 69).
