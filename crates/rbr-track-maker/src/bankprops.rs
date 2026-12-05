@@ -147,7 +147,8 @@ pub fn build(road: &[[f64; 3]], ctx: &Context) -> Drawn {
         if !(face && roll < ON_FACE || foot && roll < AT_FOOT[2]) {
             continue;
         }
-        if ctx.crowns.coverage(e, n, WOOD_GROW) < WOOD {
+        // A face is in the woods as far from the crowns as the bank's paint takes it.
+        if ctx.crowns.coverage(e, n, if face { crate::bank::FACE_GROW } else { WOOD_GROW }) < WOOD {
             continue;
         }
         let cell = (i, j);

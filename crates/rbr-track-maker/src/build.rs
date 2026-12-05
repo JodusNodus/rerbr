@@ -2414,9 +2414,18 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let class_corners = |t: &Triangle, map: &landclass::Map| {
         let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
         let rock = in_rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
+        // A steep face takes the woods' floor further from the crowns ([`bank::on_face`]).
+        let steep = {
+            let [a, b, c] = t.pos;
+            let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+            let up = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            up[0].hypot(up[1]).atan2(up[2].abs()).to_degrees()
+        };
         let litter = t.pos.map(|p| match &crowns {
             Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => {
-                f64::from(c.coverage(p[0], p[1], litter_reach))
+                let near = c.coverage(p[0], p[1], litter_reach);
+                let wide = if steep > bank::FACE.0 { c.coverage(p[0], p[1], bank::FACE_GROW) } else { 0. };
+                f64::from(bank::on_face(near, wide, steep))
             }
             _ => 0.,
         });
@@ -2972,7 +2981,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 if let Some(crowns) = &crowns {
                     crowns.paint(&mut rgba, w, h, corner, side);
                 }
-                let wood = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::GROW));
+                // The woods' weights with the crowns `grow` m wider, steep faces under them further out ([`bank::on_faces`]).
+                let steep = bank::slopes(w, rgba.len() / 4, corner, side, in_ground);
+                let wide = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, bank::FACE_GROW));
+                let woods = |grow: f64| {
+                    let near = crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, grow));
+                    bank::on_faces(near, wide.as_deref(), &steep)
+                };
+                let wood = woods(bank::GROW);
                 bank::paint(&mut rgba, w, corner, side, in_ground, wood.as_deref());
                 if let Some(rock) = in_rock {
                     rock::paint(&mut rgba, w, corner, side, rock, in_ground);
@@ -2983,7 +2999,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 // ground's materials no grass grows where the woods' litter reaches (the photo's verge under the trees
                 // is green, and the tufts would draw the meadow's green there).
                 let cover_wood = match litter_reach > bank::GROW {
-                    true => crowns.as_ref().and_then(|c| c.weights(w, h, corner, side, litter_reach)),
+                    true => woods(litter_reach),
                     false => None,
                 };
                 let wood = cover_wood.as_deref().or(wood.as_deref());

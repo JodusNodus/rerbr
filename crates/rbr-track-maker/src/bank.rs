@@ -49,17 +49,38 @@ fn smooth(t: f64) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-/// Paints the banks into the `w` pixel wide picture of the square `side` metres from `corner` (east, north of its south-west
-/// corner; rows from the north), the slope from `ground` heights a metre either side of each pixel; `wood` is the crowns'
-/// coverage of each pixel (0 to 1).
-pub fn paint(
-    rgba: &mut [u8],
+/// A steep face (its share from [`FACE`].0 to .1 degrees) lies under the woods where their crowns taken [`FACE_GROW`] m
+/// wider cover it: a cut's face runs from the road up to the trees on its top, and its lower part, further than [`GROW`]
+/// from them, drew as a slab of meadow grass below the litter (Chevron route 10.2 km left, 9.09 km left).
+pub const FACE: (f64, f64) = (27., 37.);
+pub const FACE_GROW: f64 = 12.;
+
+/// The woods' weight of a point on a slope of `degrees`: `near` (the crowns' coverage as on flat ground) and, on a steep
+/// face, at least `wide` (their coverage taken [`FACE_GROW`] wider).
+pub fn on_face(near: f32, wide: f32, degrees: f64) -> f32 {
+    near.max(wide * smooth((degrees - FACE.0) / (FACE.1 - FACE.0)))
+}
+
+/// [`on_face`] over a picture: `near` and `wide` are the crowns' weights of its pixels, `slopes` from [`slopes`].
+pub fn on_faces(near: Option<Vec<f32>>, wide: Option<&[f32]>, slopes: &[(f64, f64)]) -> Option<Vec<f32>> {
+    let Some(wide) = wide else { return near };
+    let mut wood = near.unwrap_or_else(|| vec![0.; wide.len()]);
+    for ((k, &far), slope) in wood.iter_mut().zip(wide).zip(slopes) {
+        *k = on_face(*k, far, slope.0);
+    }
+    Some(wood)
+}
+
+/// The slope of each pixel of the `w` pixel wide picture of `pixels` pixels, of the square `side` metres from `corner`
+/// (east, north of its south-west corner; rows from the north): degrees (-1 for no ground) and how far the face looks
+/// north (-1 to 1), from `ground` heights a metre either side.
+pub fn slopes(
     w: u32,
+    pixels: usize,
     corner: [f64; 2],
     side: f64,
     ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
-    wood: Option<&[f32]>,
-) {
+) -> Vec<(f64, f64)> {
     let per_pixel = side / f64::from(w);
     let top = corner[1] + side;
     // Heights on a 1 m lattice, one metre of margin.
@@ -86,7 +107,23 @@ pub fn paint(
         let north = if g > 1e-6 { (c - d) / g } else { 0. };
         Some(((g / 2.).atan().to_degrees(), north))
     };
-    let both: Vec<(f64, f64)> = (0..rgba.len() / 4).map(|i| slope_at(i).unwrap_or((-1., 0.))).collect();
+    (0..pixels).map(|i| slope_at(i).unwrap_or((-1., 0.))).collect()
+}
+
+/// Paints the banks into the `w` pixel wide picture of the square `side` metres from `corner` (east, north of its south-west
+/// corner; rows from the north), the slope from `ground` heights a metre either side of each pixel; `wood` is the crowns'
+/// coverage of each pixel (0 to 1).
+pub fn paint(
+    rgba: &mut [u8],
+    w: u32,
+    corner: [f64; 2],
+    side: f64,
+    ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    wood: Option<&[f32]>,
+) {
+    let per_pixel = side / f64::from(w);
+    let top = corner[1] + side;
+    let both = slopes(w, rgba.len() / 4, corner, side, ground);
     let slopes: Vec<f64> = both.iter().map(|b| b.0).collect();
     // Under the crowns, flat pixels within FOOT metres of a steep one are the bank's foot.
     let reach = (FOOT / per_pixel).ceil() as i64;
@@ -183,5 +220,17 @@ mod tests {
         assert!((1.05..1.4).contains(&warmth), "{warmth} {:?}", &wooded[at..at + 3]);
         assert!(mean(&wooded, 1) < mean(&open, 1) + 14.);
         assert!(shade[at + 1] <= 26, "{}", shade[at + 1]);
+    }
+
+    #[test]
+    fn a_steep_face_takes_the_wider_crowns_and_flat_ground_does_not() {
+        assert_eq!(on_face(0.2, 1., 10.), 0.2);
+        assert_eq!(on_face(0.2, 1., 40.), 1.);
+        assert_eq!(on_face(0.9, 0.5, 40.), 0.9);
+        let ground = |e: f64, _: f64| Some((e - 20.).max(0.));
+        let steep = slopes(40, 40 * 40, [0., 0.], 40., &ground);
+        let wood = on_faces(None, Some(&[1.; 40 * 40]), &steep).unwrap();
+        assert_eq!((wood[5], wood[30]), (0., 1.));
+        assert_eq!(on_faces(Some(vec![0.5; 4]), None, &steep[..4]), Some(vec![0.5; 4]));
     }
 }
