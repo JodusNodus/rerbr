@@ -127,6 +127,9 @@ pub(crate) struct Sunlit {
     /// The view's eye in stage space, for the froxel volume's march to the frame's depth (only read with
     /// the volumetric fog, [`crate::volumetrics`]).
     pub eye: glam::Vec3,
+    /// Stops down under an overcast sky by day ([`CLOUD_EXPOSURE`] times [`daylight`]); it holds where the sunny
+    /// offset is less.
+    pub cloud: f32,
 }
 
 /// What the frame's conditions do to the post pass ([`conditions`]).
@@ -151,6 +154,25 @@ const OVERCAST_SATURATION: f32 = 0.15;
 /// [`DayLight::sun_share`](crate::skylight::DayLight::sun_share), so cloud, twilight and night keep the meter's
 /// exposure, and times the share of the ground in view the clouds leave sunlit, [`Sunlit`]). The metered mean of a forest scene puts sunlit grass at about 195 of 255 on screen, a photo's 120 to 140.
 pub(crate) const SUN_EXPOSURE: f32 = 1.5;
+
+/// How many stops darker an overcast day is exposed (ours, 2026-12-05; [`Sunlit::cloud`]). The meter exposes for the
+/// ground, and in an overcast sky's flat light white paint, a road's lines and the sky itself sit 2.5 to 3.5 stops over
+/// it, at the display's white: a white Delta's roof in a forest drew 249 to 253 of 255, 0.7% of the frame clipped,
+/// against 0.2% and a roof of 240 half a stop down (frame's mean 104 to 91; the same view under a clear sky 78).
+pub(crate) const CLOUD_EXPOSURE: f32 = 0.5;
+
+/// How much brighter a snow stage is exposed by day (ours, 2026-12-05): the meter draws the frame's mean light as a
+/// middle grey, the mean of land that reflects a fifth of its light, so snow drew grey (Pian's at 112 of 255,
+/// Komarov's at 159). The snow stage's land against the others' ([`crate::skylight::SNOW_KEY`]).
+pub(crate) const SNOW_EXPOSURE: f32 = crate::skylight::SNOW_KEY;
+
+/// How far the day's light holds the overcast and snow exposures, 0 to 1, for the day's
+/// [level](crate::skylight::DayLight::level): all of them by day, none once the level has halved in twilight (the
+/// mean white face at about 5 cd/m2), where the car's lamps light the scene and the night's own exposure stands.
+pub(crate) fn daylight(level: f32) -> f32 {
+    let t = ((level - 0.5) / 0.5).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 /// The post pass's [`Conditions`] for `atmosphere`: the exposure lower by [`WET_EXPOSURE`] times the
 /// [precipitation](crate::atmosphere::Atmosphere::precipitation), the saturation higher by [`OVERCAST_SATURATION`]
@@ -398,7 +420,7 @@ impl Post {
             saturation: conditions.saturation,
             sharpen: self.sharpen,
             headroom: self.headroom,
-            fixed: [self.fixed_ev, car_depth, 0.0, 0.0],
+            fixed: [self.fixed_ev, car_depth, sunlit.cloud, 0.0],
             inverse: sunlit.inverse.to_cols_array_2d(),
             clouds: sunlit.clouds,
             to_sun: sunlit.to_sun.extend(sunlit.stops).to_array(),
@@ -600,6 +622,11 @@ mod tests {
         // The fog sections are not darkened, nor the dry overcast.
         assert_eq!(of("54O_E_lightfog_heavycloud").exposure, 1.0);
         assert_eq!(of("54O_E_norain_lightcloud").exposure, 1.0);
+    }
+
+    #[test]
+    fn the_overcast_and_snow_exposures_fade_out_in_twilight() {
+        assert_eq!([1.0, 0.75, 0.5, 0.2].map(daylight), [1.0, 0.5, 0.0, 0.0]);
     }
 
     #[test]

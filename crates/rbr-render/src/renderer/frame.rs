@@ -329,12 +329,18 @@ impl Renderer {
             // A sunlit day under our sun lighting is exposed `SUN_EXPOSURE` stops down, as much as the clouds leave
             // the ground in view sunlit (`cs_meter`).
             let share = day.sun_share(-self.atmosphere.sun_direction.y);
+            // An overcast day is exposed down and a snow stage up, as far as the day's light holds.
+            let daylight = crate::post::daylight(day.level(-self.atmosphere.sun_direction.y));
+            if crate::skylight::snowy(&self.atmosphere) {
+                conditions.exposure *= crate::post::SNOW_EXPOSURE.powf(daylight);
+            }
             sunlit = crate::post::Sunlit {
                 stops: self.atmosphere.sun_stops.unwrap_or(crate::post::SUN_EXPOSURE) * share,
                 inverse: view_projection.inverse(),
                 clouds: self.cloud_volume.shadow_params(),
                 to_sun: -self.atmosphere.sun_direction,
                 eye: camera::eye(view_projection),
+                cloud: if self.atmosphere.overcast() { crate::post::CLOUD_EXPOSURE * daylight } else { 0.0 },
             };
         }
         let t = mark(&mut profiler, encoder);
