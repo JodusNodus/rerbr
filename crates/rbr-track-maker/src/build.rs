@@ -91,6 +91,8 @@ const VERGE_GRASS_NEAR: (f64, f64) = (0.9, 2.8);
 /// `VERGE_PATCH` m (noise), so the meadow's lime shows between them.
 const VERGE_BAND: (f64, f64) = (2.5, 5.);
 const VERGE_PATCH: f64 = 2.5;
+/// Shrubs within a 6 m square about a side's point that make its sward rank (`crate::sward`'s default): a row, not a bush.
+const SHRUB_ROW: usize = 2;
 /// The near picture's class tint and soil variation feather over [`CLASS_FEATHER`] metres once this far from the paved
 /// edge (none within .0 m, whole at .1 m): near the road every pixel keeps its class, further out neighbouring parcels
 /// of field read as one with soft variation instead of jumping in ground colour at their borders. The woods' litter
@@ -2447,31 +2449,41 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // (only the field the shares need: `Input` as a whole is not `Sync`)
     let in_rock = input.rock;
     // The roadside's sward (`crate::sward`), read by the ground's verge band, the GPU grass's cover and the tufts. By
-    // what stands there: rank at the foot of shrubs, a hedge, a wall or a guard rail, mown by a building, the verge
+    // what stands there: rank at the foot of a row of shrubs, a hedge, a wall or a guard rail, mown by a building, the verge
     // left since summer under the woods, else grazed or cut to the asphalt: the video's pasture lanes have short grass
     // to the edge and to the fence's posts (Theux 7.6-7.9 km), where every open verge drew rank. The road look's
     // `verges` set a stretch by hand.
     let sward = {
-        let rough_points = input
-            .trees
-            .into_iter()
-            .flat_map(|(t, _)| t.iter().filter(|t| t.kind == crate::trees::Kind::Shrub).map(|t| [t.e, t.n]))
-            .chain(
-                input
-                    .barriers
-                    .into_iter()
-                    .flatten()
-                    .filter(|w| w.kind != osm::Barrier::Fence)
-                    .flat_map(|w| w.line.iter().copied()),
-            );
-        let rough = crate::grass::cells(rough_points, 2.);
+        let barrier_cells = crate::grass::cells(
+            input
+                .barriers
+                .into_iter()
+                .flatten()
+                .filter(|w| w.kind != osm::Barrier::Fence)
+                .flat_map(|w| w.line.iter().copied()),
+            2.,
+        );
+        // Shrubs a 2 m cell: a row of them (two or more about the point) is a hedge or scrub; one bush beside a crop or a
+        // pasture is not (Theux 7.2-7.3 km right).
+        let mut shrubs = HashMap::<(i64, i64), usize>::new();
+        for t in input.trees.into_iter().flat_map(|(t, _)| t.iter().filter(|t| t.kind == crate::trees::Kind::Shrub)) {
+            *shrubs.entry(((t.e / 2.).floor() as i64, (t.n / 2.).floor() as i64)).or_default() += 1;
+        }
+        let shrub_row = |e: f64, n: f64| {
+            let (x, y) = ((e / 2.).floor() as i64, (n / 2.).floor() as i64);
+            (x - 1..=x + 1)
+                .flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j)))
+                .filter_map(|c| shrubs.get(&c))
+                .sum::<usize>()
+                >= SHRUB_ROW
+        };
         let built = crate::grass::cells(footprints_of(input).iter().flatten().copied(), 8.);
         // (the side's own crowns: a wood across the road does not make a pasture's verge the woods')
         let wooded = |e: f64, n: f64| crowns.as_ref().is_some_and(|c| c.coverage(e, n, litter_reach) > 0.5);
         let default = |_: usize, e: f64, n: f64| {
             use crate::sward::Kind;
             match () {
-                _ if crate::grass::near(&rough, 2., [e, n], 1) => Kind::Rank,
+                _ if crate::grass::near(&barrier_cells, 2., [e, n], 1) || shrub_row(e, n) => Kind::Rank,
                 _ if crate::grass::near(&built, 8., [e, n], 1) => Kind::Mown,
                 _ if wooded(e, n) => Kind::Verge,
                 _ => Kind::Grazed,

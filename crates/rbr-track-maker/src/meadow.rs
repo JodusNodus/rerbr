@@ -28,11 +28,12 @@ pub fn grassy([r, g, b]: [u8; 3]) -> bool {
     most >= 14. && (most - least) / most >= 0.12 && g >= 0.9 * r.max(b) && r <= 1.1 * g && b <= 0.9 * g
 }
 
-/// One pixel [`Cover::count`] counted: its texel, whether it is grass or lawn, and its colour.
+/// One pixel [`Cover::count`] counted: its texel, whether it is grass, lawn or crop, and its colour.
 pub struct Counted {
     at: usize,
     grass: bool,
     lawn: bool,
+    crop: bool,
     rgb: [u8; 3],
 }
 
@@ -51,6 +52,8 @@ pub struct Cover {
     clumped: bool,
     /// Pixels of the lawn class a texel counted, for [`fine_share`].
     lawn: Vec<u8>,
+    /// Pixels of the crop class a texel counted: its grass stays the meadow's, not the pasture's.
+    crop: Vec<u8>,
     /// The sum of the display colours of the grass pixels a texel counted (for [`Cover::tint_png`]).
     colour: Vec<[u32; 3]>,
     /// Whether `png` writes each grass texel's class ([`fine_share`]) in place of 255 (the renderer's default).
@@ -84,6 +87,7 @@ impl Cover {
             least: 1,
             clumped: true,
             lawn: vec![0; size[0] * size[1]],
+            crop: vec![0; size[0] * size[1]],
             colour: vec![[0; 3]; size[0] * size[1]],
             classed: true,
             rank: vec![false; size[0] * size[1]],
@@ -254,9 +258,10 @@ impl Cover {
                     let thin = keep(e, n);
                     thin >= 1. || hash(tx, ty) < thin
                 };
-                let lawn =
-                    grass && classes.is_some_and(|(map, _)| map.class(e, n) == Some(crate::landclass::Class::Lawn));
-                out.push(Counted { at, grass, lawn, rgb: [rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]] });
+                let class = classes.and_then(|(map, _)| map.class(e, n)).filter(|_| grass);
+                let (lawn, crop) =
+                    (class == Some(crate::landclass::Class::Lawn), class == Some(crate::landclass::Class::Crop));
+                out.push(Counted { at, grass, lawn, crop, rgb: [rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]] });
             }
             out
         };
@@ -274,6 +279,7 @@ impl Cover {
                 }
             }
             self.lawn[c.at] = self.lawn[c.at].saturating_add(u8::from(c.lawn));
+            self.crop[c.at] = self.crop[c.at].saturating_add(u8::from(c.crop));
         }
     }
 
@@ -409,16 +415,25 @@ impl Cover {
                     if texels[i] != 0 {
                         let at = [self.corner[0] + (x as f64 + 0.5) * TEXEL, self.corner[1] + (y as f64 + 0.5) * TEXEL];
                         // The sward's kind beside the road, where one is set: mown is the lawn's fine sward, grazed the
-                        // field's whatever the distance, rank the verge's at the strip.
+                        // pasture's whatever the distance, rank the verge's at the strip. Past the roadside a field
+                        // of grass is pasture (grazed or cut by November), a crop keeps the meadow's tussocks.
+                        let rough = self.rank[i] || matches!(kind, Some(Kind::Rank | Kind::Verge));
                         let short = kind.is_some_and(|k| k.short()) && !self.rank[i];
-                        let lawn = 2 * self.lawn[i] >= self.grass[i].max(1) || short;
+                        let sward = if (kind == Some(Kind::Mown) || 2 * self.lawn[i] >= self.grass[i].max(1)) && !rough
+                        {
+                            Sward::Lawn
+                        } else if short || (kind.is_none() && !rough && 2 * self.crop[i] < self.grass[i].max(1)) {
+                            Sward::Pasture
+                        } else {
+                            Sward::Rough
+                        };
                         let from = if self.rank[i] || kind == Some(Kind::Rank) { 0. } else { from[i] };
-                        // Tussock patches of two sizes: a field's broad drift and clumps a few metres across. Short
-                        // ground has none: its sward is fine throughout.
+                        // Tussock patches of two sizes: a field's broad drift and clumps a few metres across. The
+                        // roadside's short sward has none.
                         let wander =
                             0.6 * noise(at[0] / 11., at[1] / 11., 21) + 0.4 * noise(at[0] / 4., at[1] / 4., 22);
                         let wander = if short { 0.5 } else { wander };
-                        texels[i] = fine_share(from, lawn, wander);
+                        texels[i] = fine_share(from, sward, wander);
                     }
                 }
             }
@@ -442,15 +457,41 @@ const TINT_RADIUS: usize = 4;
 /// How much of the ground's hue the grass takes (the renderer's `tint_mix`).
 const TINT_MIX: f32 = 0.2;
 
-/// The cover class byte of a grass texel `from` metres off the paved strip (`lawn`: of the lawn class; `wander`, 0 to 1,
-/// a slow noise): the share of fine short sward, of 254, against meadow tufts (the renderer's atlas rows). The video's
-/// verges are rank, tall and partly dead, for [`RANK`] metres off the road; the grazed field behind is short sward with
-/// patches of tussocks ([`TUSSOCKS`]); mown lawn is fine. Never 255 (the default).
-fn fine_share(from: f32, lawn: bool, wander: f32) -> u8 {
-    let share = if lawn { 0.92 } else { 0.3 + 0.5 * ((from - RANK.0) / (RANK.1 - RANK.0)).clamp(0., 1.) };
-    let share = (share + (wander - 0.5) * TUSSOCKS).clamp(0.04, 0.96);
+/// What a grass texel's sward is, for [`fine_share`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Sward {
+    /// Mown: fine throughout.
+    Lawn,
+    /// Grazed or cut: short and even, with tussock patches in the field ([`PASTURE`]).
+    Pasture,
+    /// The verge, a hedge's foot and a crop's edge: rank near the strip, the meadow's tussocks further out.
+    Rough,
+}
+
+/// The cover class byte of a grass texel `from` metres off the paved strip (`wander`, 0 to 1, a slow noise): the share
+/// of fine short sward, of 254, against meadow tufts (the renderer's atlas rows). The video's verges are rank, tall and
+/// partly dead, for [`RANK`] metres off the road, a crop's field has patches of tussocks ([`TUSSOCKS`]); November's
+/// pastures and hay meadows are short even turf to the asphalt with a tussock patch now and then (Wanne 0.3 and
+/// 0.73-0.88 km, Theux 7.45 and 7.63 km left); mown lawn is fine. Never 255 (the default).
+fn fine_share(from: f32, sward: Sward, wander: f32) -> u8 {
+    let share = match sward {
+        Sward::Lawn => 1.,
+        Sward::Pasture => {
+            let patch = ((wander - PASTURE.2) / 0.06).clamp(0., 1.);
+            PASTURE.0 + (PASTURE.1 - PASTURE.0) * patch
+        }
+        Sward::Rough => {
+            let share = 0.3 + 0.5 * ((from - RANK.0) / (RANK.1 - RANK.0)).clamp(0., 1.);
+            (share + (wander - 0.5) * TUSSOCKS).clamp(0.04, 0.96)
+        }
+    };
     (share * 254.).round() as u8
 }
+
+/// Pasture's fine share, its tussock patches' and the slow noise over which they lie (about a tenth of the field). At
+/// 0.97 a tall tuft stood every metre or so (the renderer keeps a tall pick at twice its row's share, six tries) and the
+/// field read as rough (Theux 7.63 km left): the roadside's low tufts are the verge tufts' (`grass::place`).
+const PASTURE: (f32, f32, f32) = (1., 0.45, 0.68);
 
 /// The rank verge: tall tufts to the first metres off the paved strip, short sward from the second.
 const RANK: (f32, f32) = (3., 8.);
@@ -1166,10 +1207,19 @@ mod tests {
 
     #[test]
     fn the_verge_is_rank_the_field_short_and_lawns_fine() {
-        let (verge, field, lawn) =
-            (fine_share(1.5, false, 0.5), fine_share(40., false, 0.5), fine_share(40., true, 0.5));
-        assert!(verge < 90 && field > 190 && lawn > 220, "{verge} {field} {lawn}");
-        assert!((0..=20).all(|k| fine_share(k as f32 * 3., k % 2 == 0, k as f32 / 20.) < 255));
+        let (verge, crop, pasture, tussock, lawn) = (
+            fine_share(1.5, Sward::Rough, 0.5),
+            fine_share(40., Sward::Rough, 0.5),
+            fine_share(1.5, Sward::Pasture, 0.5),
+            fine_share(40., Sward::Pasture, 0.8),
+            fine_share(40., Sward::Lawn, 0.9),
+        );
+        assert!(
+            verge < 90 && crop > 190 && pasture > 240 && tussock < 120 && lawn == 254,
+            "{verge} {crop} {pasture} {tussock} {lawn}"
+        );
+        let all = [Sward::Lawn, Sward::Pasture, Sward::Rough];
+        assert!((0..=20).all(|k| fine_share(k as f32 * 3., all[k % 3], k as f32 / 20.) < 255));
     }
 
     #[test]
