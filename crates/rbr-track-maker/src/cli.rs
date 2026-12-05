@@ -379,7 +379,7 @@ fn fitted_to_route(route: &Line, fitted: &Line, s: f64) -> f64 {
 }
 
 /// Hand-list `from`/`to` from route metres (read off the video) to arcs of this cut's fitted line, dropping what the cut
-/// does not cover: the guard rails, fences, gutters and the road look's sections, markings and damp (the props' own
+/// does not cover: the guard rails, fences, gutters and the road look's sections, markings, damp and verges (the props' own
 /// conversion is beside it). Every range goes through [`route_to_arc`], cut to the route metres `lo..hi` the cut covers:
 /// a route point far outside a piece projects onto whatever part of its line lies nearest (a marking from 8.9 to 10.2 km
 /// ended in the middle of the piece 9.0-9.25 km, and began in the middle of 10.0-10.5).
@@ -412,6 +412,8 @@ fn hand_lists_to_arc(
         l.markings.iter_mut().for_each(|m| convert(&mut m.from, &mut m.to));
         l.damp.retain(|d| covers(d.from, d.to));
         l.damp.iter_mut().for_each(|d| convert(&mut d.from, &mut d.to));
+        l.verges.retain(|v| covers(v.from, v.to));
+        l.verges.iter_mut().for_each(|v| convert(&mut v.from, &mut v.to));
     }
 }
 
@@ -2111,7 +2113,8 @@ mod tests {
         )
         .unwrap();
         let mut look = crate::look::Look::parse(
-            r#"{"sections":[{"from":10,"to":40,"gain":0.5}],"markings":[{"kind":"edge","from":10,"to":40}],"damp":[{"from":10,"to":40,"strength":0.5}]}"#,
+            r#"{"sections":[{"from":10,"to":40,"gain":0.5}],"markings":[{"kind":"edge","from":10,"to":40}],"damp":[{"from":10,"to":40,"strength":0.5}],
+                "verges":[{"from":10,"to":40,"kind":"mown"},{"from":200,"to":300,"kind":"rank"}]}"#,
         )
         .unwrap();
         hand_lists_to_arc(&to_arc, lo, hi, &mut rails, &mut fences, Some(&mut runs), Some(&mut look));
@@ -2120,6 +2123,10 @@ mod tests {
         assert_eq!(fences.len(), 1);
         assert_eq!(runs.len(), 1);
         assert_eq!((look.sections.len(), look.markings.len(), look.damp.len()), (1, 1, 1));
+        assert_eq!(
+            (look.verges.len(), look.verges[0].from, look.verges[0].to),
+            (1, look.markings[0].from, look.markings[0].to)
+        );
         // Onto the fitted line: shorter than the route metres, in order, at the bend's shortening.
         for (from, to) in [
             (rails[0].from, rails[0].to),
