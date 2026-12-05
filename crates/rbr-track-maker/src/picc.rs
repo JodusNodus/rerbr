@@ -294,7 +294,8 @@ mod tests {
             walls: vec![vec![[0., 9.], [10., 9.]]],
             ..Picc::default()
         };
-        let osm = vec![Way { id: 7, kind: Barrier::Fence, line: vec![[0., -5.], [20., -5.]], height: None, half: None }];
+        let osm =
+            vec![Way { id: 7, kind: Barrier::Fence, line: vec![[0., -5.], [20., -5.]], height: None, half: None }];
         let near = |_: f64, n: f64| n.abs();
         let ways = barrier_ways(&picc, &osm, &near, 30.);
         assert_eq!(ways.len(), 3, "{ways:?}");

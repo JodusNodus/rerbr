@@ -6,9 +6,9 @@
 //! This module only loads and places the sections: [`HedgeSet::place_line`] lays them along any polyline, stretched to fit.
 //! Where hedges go (detection, OSM ways, heights) is the placement's business; a caller takes the prototypes from
 //! `Models::hedges` and draws the `Placed` it returns.
-use rbr_btb_writer::gltf::Gltf;
 use crate::treemodel;
 use crate::treeset::{self, hash};
+use rbr_btb_writer::gltf::Gltf;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, Sampler};
 use std::collections::HashMap;
 use std::path::Path;

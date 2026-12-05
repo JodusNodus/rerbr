@@ -194,7 +194,8 @@ pub fn place(mask: &Mask, own: [f64; 4], site: &Site) -> [Vec<TreePlacement>; BA
                 }
                 let Some(z) = (site.ground)(e, n) else { continue };
                 let conifer = f64::from(mask.conifer(e, n));
-                let kind = if unit(e, n, salt + 3) < (conifer * 1.25).min(0.95) { Kind::Conifer } else { Kind::Broadleaf };
+                let kind =
+                    if unit(e, n, salt + 3) < (conifer * 1.25).min(0.95) { Kind::Conifer } else { Kind::Broadleaf };
                 out[b].push(tree(e, n, z, kind, *band, unit(e, n, salt + 4), noise(e, n, 70., 13)));
             }
         }
@@ -275,7 +276,11 @@ fn russet(rgba: &[u8]) -> [f32; 3] {
         }
         n += 1.;
     }
-    if n > 0. && sum[0] > 0.85 * sum[1] { RUSSET } else { [1.; 3] }
+    if n > 0. && sum[0] > 0.85 * sum[1] {
+        RUSSET
+    } else {
+        [1.; 3]
+    }
 }
 
 /// `(w, h, rgba)` at half its size, the colour weighted by alpha (a card's edge keeps the tree's colour, not the clear's) and
@@ -332,7 +337,8 @@ pub fn write(
         (-1..=1).any(|a| (-1..=1).any(|b| taken_cells.contains(&(i + a, j + b))))
     };
     // The tiles of each ring within reach of the line, by the build's own grid.
-    let (mut wood, mut rows) = (<[Vec<TreePlacement>; BANDS.len()]>::default(), <[Vec<TreePlacement>; LINE_BANDS]>::default());
+    let (mut wood, mut rows) =
+        (<[Vec<TreePlacement>; BANDS.len()]>::default(), <[Vec<TreePlacement>; LINE_BANDS]>::default());
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for p in samples.points() {
         for k in 0..2 {
@@ -404,10 +410,16 @@ pub fn write(
         if let Some(extra) = rows.get_mut(b) {
             list.append(extra);
         }
-        let placed = scene.models.place_rows(&list, &ground, &|_, _| false, &|_| false, &|_| false, &[], &|_| crate::treeset::Reach::Far);
+        let placed = scene
+            .models
+            .place_rows(&list, &ground, &|_, _| false, &|_| false, &|_| false, &[], &|_| crate::treeset::Reach::Far);
         control.say(&format!(
             "far trees band {b} ({}-{} m, every {} m, x{}): {} placed",
-            band.from, band.to, band.spacing, band.gain, placed.len()
+            band.from,
+            band.to,
+            band.spacing,
+            band.gain,
+            placed.len()
         ));
         bands.push(placed);
     }
@@ -432,7 +444,8 @@ pub fn write(
         let mut groups = std::collections::BTreeMap::<(i64, i64, usize), Builder>::new();
         let mut filled = std::collections::HashMap::<(i64, i64), usize>::new();
         for tree in placed {
-            let Some((proto, rect)) = protos.iter().zip(&atlas.rects).find(|(p, _)| p.0 == tree.model).map(|(p, r)| (&p.1, r))
+            let Some((proto, rect)) =
+                protos.iter().zip(&atlas.rects).find(|(p, _)| p.0 == tree.model).map(|(p, r)| (&p.1, r))
             else {
                 continue;
             };
@@ -457,7 +470,13 @@ pub fn write(
             batch.push((builder, material.clone(), entries.clone()));
         }
     }
-    control.say(&format!("far trees: {} objects, atlas {} x {} for {} models", batch.len(), atlas.w, atlas.h, protos.len()));
+    control.say(&format!(
+        "far trees: {} objects, atlas {} x {} for {} models",
+        batch.len(),
+        atlas.w,
+        atlas.h,
+        protos.len()
+    ));
     assembly::meshes(output.0, batch, "identity")?;
     Ok((count, triangles))
 }
@@ -479,7 +498,9 @@ struct Atlas {
 
 impl Atlas {
     fn pack(protos: &[(&str, shared::Prototype)]) -> Self {
-        let cell = protos.iter().fold((0usize, 0usize), |c, (_, p)| (c.0.max(p.atlas.0 as usize), c.1.max(p.atlas.1 as usize)));
+        let cell = protos
+            .iter()
+            .fold((0usize, 0usize), |c, (_, p)| (c.0.max(p.atlas.0 as usize), c.1.max(p.atlas.1 as usize)));
         let (cw, ch) = (cell.0 + 2 * GUTTER, cell.1 + 2 * GUTTER);
         let columns = (4096 / cw.max(1)).clamp(1, 3);
         let rows = protos.len().div_ceil(columns).max(1);
@@ -555,6 +576,10 @@ mod tests {
         let none = |_: f64, _: f64| false;
         let rows = lines(&mask, [0., 0., 256., 256.], &site(&distance, &none));
         assert!(rows[0].len() > 8, "{}", rows[0].len());
-        assert!(rows[0].iter().all(|t| (t.e - 194.).abs() < 12.), "{:?}", rows[0].iter().map(|t| t.e).collect::<Vec<_>>());
+        assert!(
+            rows[0].iter().all(|t| (t.e - 194.).abs() < 12.),
+            "{:?}",
+            rows[0].iter().map(|t| t.e).collect::<Vec<_>>()
+        );
     }
 }

@@ -140,7 +140,12 @@ pub fn paint(
         for dy in -reach..=reach {
             for dx in -reach..=reach {
                 let (qx, qy) = (px + dx, py + dy);
-                if qx >= 0 && qy >= 0 && qx < i64::from(w) && qy < rows && slopes[(qy * i64::from(w) + qx) as usize] >= FOOT_STEEP {
+                if qx >= 0
+                    && qy >= 0
+                    && qx < i64::from(w)
+                    && qy < rows
+                    && slopes[(qy * i64::from(w) + qx) as usize] >= FOOT_STEEP
+                {
                     near = near.min((dx as f64).hypot(dy as f64) * per_pixel);
                 }
             }

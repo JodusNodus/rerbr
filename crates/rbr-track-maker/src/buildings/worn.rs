@@ -70,7 +70,13 @@ impl<'a> Wear<'a> {
         let walls = (0..ring_len)
             .map(|i| {
                 let h = hash(seed, 100 + i as u64);
-                let facade = if h < 0.25 { -1 } else if h > 0.75 { 1 } else { 0 };
+                let facade = if h < 0.25 {
+                    -1
+                } else if h > 0.75 {
+                    1
+                } else {
+                    0
+                };
                 tones.drifted(base, 0.045 * f64::from((house + facade).clamp(-3, 3)), 0.03 * warm)
             })
             .collect();
@@ -167,7 +173,8 @@ pub(super) fn roof_patches(
         let (wt, wd) = (0.7 + 0.9 * h(2), 0.5 + 0.6 * h(3));
         let t = t_lo + 0.5 + wt / 2. + (t_hi - t_lo - 1. - wt) * h(4);
         let d = s * (reach[k] * (0.15 + 0.6 * h(5)) + wd / 2.);
-        let corners = [(-1., -1.), (-1., 1.), (1., 1.), (1., -1.)].map(|(a, b)| plan(t + a * wt / 2., d + b * s * wd / 2.));
+        let corners =
+            [(-1., -1.), (-1., 1.), (1., 1.), (1., -1.)].map(|(a, b)| plan(t + a * wt / 2., d + b * s * wd / 2.));
         if !corners.iter().all(|&p| inside(eave, p) && shape.d(p).abs() <= reach[k]) {
             continue;
         }

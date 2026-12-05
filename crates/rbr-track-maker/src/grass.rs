@@ -429,7 +429,9 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
 /// gutter, on a bridge, where something is built, or where the edge bends in on itself.
 fn fringe(stations: &[Station], cx: &Context, out: &mut Vec<Tuft>) {
     for (i, st) in stations.iter().enumerate() {
-        for ((side, sign, extent), k) in [(0u64, 1., st.left), (1, -1., st.right)].into_iter().flat_map(|e| [(e, 0i64), (e, 1)]) {
+        for ((side, sign, extent), k) in
+            [(0u64, 1., st.left), (1, -1., st.right)].into_iter().flat_map(|e| [(e, 0i64), (e, 1)])
+        {
             if !st.paint[side as usize] {
                 continue;
             }
@@ -461,11 +463,29 @@ fn fringe(stations: &[Station], cx: &Context, out: &mut Vec<Tuft>) {
             }
             let Some(z) = (cx.ground)(e, n) else { continue };
             let model = match unit(h, 48) {
-                r if r < 0.55 => if woods { 3 } else { 0 },
+                r if r < 0.55 => {
+                    if woods {
+                        3
+                    } else {
+                        0
+                    }
+                }
                 r if r < 0.9 => 1,
-                _ => if woods { 3 } else { 2 },
+                _ => {
+                    if woods {
+                        3
+                    } else {
+                        2
+                    }
+                }
             };
-            out.push(Tuft { model, position: [e, n, z - 0.03], height, width, angle: unit(h, 8) * std::f64::consts::TAU });
+            out.push(Tuft {
+                model,
+                position: [e, n, z - 0.03],
+                height,
+                width,
+                angle: unit(h, 8) * std::f64::consts::TAU,
+            });
         }
     }
 }
@@ -543,7 +563,8 @@ fn strip_atlas(main: &Colours, other: &Colours, share: f32, seed: u64) -> Image 
             let x = base[0] + lean * t + bend * t * t;
             let y = base[1] - length * t;
             let r = (half * (1. - t * 0.85)).max(1.);
-            let colour: Vec<f32> = (0..3).map(|i| (dark[i] + (light[i] - dark[i]) * t.sqrt()) * GAIN * STRIP_GAIN).collect();
+            let colour: Vec<f32> =
+                (0..3).map(|i| (dark[i] + (light[i] - dark[i]) * t.sqrt()) * GAIN * STRIP_GAIN).collect();
             for dy in -2i32..=2 {
                 for dx in -(r as i32)..=(r as i32) {
                     let (px, py) = ((x as i32 + dx), (y as i32 + dy));
@@ -603,7 +624,17 @@ pub fn strip_prototype(key: &str, greens: Option<&[[f32; 3]]>) -> Prototype {
         "sshade" => strip_atlas(GREEN, STRAW, 0.95, 0x31),
         _ => strip_atlas(&straw, green, 0.5, 0x47),
     };
-    Prototype { atlas, radius: 1., low: 0., high: 1., width: 1., height: 1., span: 1., parts: Vec::new(), lod: Default::default() }
+    Prototype {
+        atlas,
+        radius: 1.,
+        low: 0.,
+        high: 1.,
+        width: 1.,
+        height: 1.,
+        span: 1.,
+        parts: Vec::new(),
+        lod: Default::default(),
+    }
 }
 
 /// The strips along the stations' two edges: three staggered rows a side at their own offsets and heights, with breaks.

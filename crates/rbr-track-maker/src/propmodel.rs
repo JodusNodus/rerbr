@@ -17,10 +17,10 @@
 //! writer sees a plain textured mesh. Vertex colours are ignored where a colour map exists (rock AO).
 //!
 //! Nothing is decimated here: the library's index points at the `lo/` copies where Poly Haven's originals are heavy.
-use rbr_btb_writer::gltf::{Gltf, ScenePrimitive};
 use rbr_btb_writer::assembly::{mesh, Builder};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::geometry::{Triangle, SCENERY_CELL};
+use rbr_btb_writer::gltf::{Gltf, ScenePrimitive};
 use rbr_btb_writer::materials;
 use rbr_btb_writer::objects::Objects;
 use rbr_btb_writer::textures::{self, Image};
@@ -508,7 +508,10 @@ mod tests {
             credit: "Test".into(),
             url: String::new(),
         };
-        Models::new(Index { version: rbr_stage_edits::INDEX_VERSION, models: vec![model] }, &dir.join("props-index.json"))
+        Models::new(
+            Index { version: rbr_stage_edits::INDEX_VERSION, models: vec![model] },
+            &dir.join("props-index.json"),
+        )
     }
 
     fn at(e: f64, n: f64, yaw: f64) -> Placed {

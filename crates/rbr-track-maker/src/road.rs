@@ -327,13 +327,16 @@ pub fn texture_long_pixels(
         for x in 0..SIDE {
             let u = (f64::from(x) + 0.5) / f64::from(SIDE);
             let (a, b) = (sample(k, x, row), sample((k + 1) % LONG as usize, x, row));
-            let mut c: [f64; 3] =
-                std::array::from_fn(|i| mean[i] + ((1. - wb) * (a[i] - mean[i]) + wb * (b[i] - mean[i])) * norm * tune.contrast);
+            let mut c: [f64; 3] = std::array::from_fn(|i| {
+                mean[i] + ((1. - wb) * (a[i] - mean[i]) + wb * (b[i] - mean[i])) * norm * tune.contrast
+            });
             // Mottling, in light and dark runs along the road.
             let mottle =
                 noise(5, u * 3., v * 1.5, 3, long * 3 / 2) * 0.6 + noise(6, u * 9., v * 5., 9, long * 5) * 0.4 - 0.5;
             // Worn road at driving distance: broad soft drifts, 2-3 m across and 4-8 m along, instead of small blotches.
-            let drift_wide = noise(96, u * 2.5, v * 0.75, 3, long * 3 / 4) * 0.6 + noise(97, u * 4., v * 1.5, 4, long * 3 / 2) * 0.4 - 0.5;
+            let drift_wide = noise(96, u * 2.5, v * 0.75, 3, long * 3 / 4) * 0.6
+                + noise(97, u * 4., v * 1.5, 4, long * 3 / 2) * 0.4
+                - 0.5;
             let mut shade = 1. + if wear.is_some() { 0.05 * mottle + 0.14 * drift_wide } else { 0.14 * mottle };
             let mut track = 0f64;
             let mut smoothing = 0.;
@@ -351,7 +354,11 @@ pub fn texture_long_pixels(
                     - if wear.is_some() { 0.11 } else { 0.24 }
                         * tune.tracks
                         * w
-                        * if wear.is_some() { 0.7 + 0.6 * noise(9, u * 2., v * 0.75, 2, long * 3 / 4) } else { 0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6) };
+                        * if wear.is_some() {
+                            0.7 + 0.6 * noise(9, u * 2., v * 0.75, 2, long * 3 / 4)
+                        } else {
+                            0.75 + 0.5 * noise(9, u * 6., v * 6., 6, long * 6)
+                        };
             }
             if wear.is_none() {
                 shade *= 1. + 0.05 * (-((u - 0.5) / 0.1).powi(2)).exp();
@@ -395,7 +402,8 @@ pub fn texture_long_pixels(
             // Fine short-wave grain: the aggregate's speckle over a few texels (nothing at `grain` 0).
             if tune.grain > 0. {
                 let fine = if wear.is_some() { 1.5 } else { 1. };
-                let g1 = noise(31, u * 128. * fine, v * 128. * fine, (128. * fine) as i64, long * (128. * fine) as i64) - 0.5;
+                let g1 = noise(31, u * 128. * fine, v * 128. * fine, (128. * fine) as i64, long * (128. * fine) as i64)
+                    - 0.5;
                 let g2 = noise(32, u * 340., v * 340., 340, long * 340) - 0.5;
                 let agg = rnd(33, x as i64, y as i64);
                 let fresh = wear.as_ref().map_or(0., |w| f64::from(w.at(x, y).smooth)) * 0.6;
@@ -403,10 +411,22 @@ pub fn texture_long_pixels(
                     // Chip seal seen from a car: a fine, even speckle (one texel, about a centimetre) over a
                     // soft one, a few pale and dark aggregate tips, less where the tyres have polished it.
                     let white = rnd(34, x as i64, y as i64) - 0.5;
-                    let tips = if agg > 0.992 { 0.05 } else if agg < 0.008 { -0.05 } else { 0. };
+                    let tips = if agg > 0.992 {
+                        0.05
+                    } else if agg < 0.008 {
+                        -0.05
+                    } else {
+                        0.
+                    };
                     1. + tune.grain * (1. - fresh) * (1. - 0.5 * smoothing) * (0.22 * g1 + 0.3 * white + tips)
                 } else {
-                    let stones = if agg > 0.986 { 0.11 } else if agg < 0.014 { -0.09 } else { 0. };
+                    let stones = if agg > 0.986 {
+                        0.11
+                    } else if agg < 0.014 {
+                        -0.09
+                    } else {
+                        0.
+                    };
                     1. + tune.grain * (1. - fresh) * (0.45 * g1 + 0.3 * g2 + stones)
                 };
                 for v in c.iter_mut() {
@@ -450,8 +470,14 @@ pub fn texture_long_pixels(
                 c[i] *= 1. - 0.42 * groove;
             }
             if gravel > 0. {
-                c = crate::roadwear::gravel_colour(c.map(|v| v / tune.store), gravel * tune.wear.clamp(0.5, 1.), x, y, e)
-                    .map(|v| v * tune.store);
+                c = crate::roadwear::gravel_colour(
+                    c.map(|v| v / tune.store),
+                    gravel * tune.wear.clamp(0.5, 1.),
+                    x,
+                    y,
+                    e,
+                )
+                .map(|v| v * tune.store);
             }
             // Leaves, in 16-texel cells, thick at the edges and scattered over the road.
             if litter > 0. && tune.leaves > 0. {
@@ -504,7 +530,9 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
             // Soil, going olive outward where the verge's grass roots show through.
             let olive = [0.075, 0.085, 0.04];
             let mut c: [f64; 3] = std::array::from_fn(|i| {
-                ((mud[i] * (1. - toward) + soil[i] * toward) * (1. - 0.6 * moss) + olive[i] * 0.6 * moss) * k * (0.8 + 0.5 * patch)
+                ((mud[i] * (1. - toward) + soil[i] * toward) * (1. - 0.6 * moss) + olive[i] * 0.6 * moss)
+                    * k
+                    * (0.8 + 0.5 * patch)
             });
             // Stones: road-toned, brown or dark, more of them outward.
             if a < 0.03 + 0.07 * u {
@@ -542,11 +570,13 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
                 }
             }
             // Ragged, dithered cut-off; a floor keeps partial texels in the majority (see `dirt_texture`).
-            let t = u + 0.4 * (noise(84, u * 2., f64::from(y) / 32., 1 << 20, i64::from(H / 32)) - 0.5)
+            let t = u
+                + 0.4 * (noise(84, u * 2., f64::from(y) / 32., 1 << 20, i64::from(H / 32)) - 0.5)
                 + 0.3 * (rnd(85, i64::from(x), i64::from(y)) - 0.5);
             // Under crowns the soil goes sooner and leaves stay on to the outer edge.
             let soil_alpha = 1. - smooth(0.2 - 0.1 * wooded, 0.8 - 0.25 * wooded, t);
-            let alpha = 0.05 + 0.95 * if on_leaf { soil_alpha.max(0.9 * (1. - smooth(0.6, 1.05, t))) } else { soil_alpha };
+            let alpha =
+                0.05 + 0.95 * if on_leaf { soil_alpha.max(0.9 * (1. - smooth(0.6, 1.05, t))) } else { soil_alpha };
             let o = ((y * W + x) * 4) as usize;
             (0..3).for_each(|i| rgba[o + i] = ((c[i] * store).clamp(0., 1.) * 255.).round() as u8);
             rgba[o + 3] = (alpha * 255.).round() as u8;
@@ -578,9 +608,10 @@ pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8
             // grain only tones the colour (no flat patch with an outline).
             let fan = (-d / 0.35).exp() * (-t * t / 0.6).exp();
             let tread = 0.82 + 0.18 * (u * 260. + 3. * noise(seed + 9, u * 30., v * 12., 30, 12)).sin();
-            let streaks = [0.30, 0.70].map(|c| (-((u - c) / 0.10).powi(2)).exp() * (-t * t / 1.4).exp()).iter().sum::<f64>()
-                * 0.55
-                * tread;
+            let streaks =
+                [0.30, 0.70].map(|c| (-((u - c) / 0.10).powi(2)).exp() * (-t * t / 1.4).exp()).iter().sum::<f64>()
+                    * 0.55
+                    * tread;
             let middle = (-((u - 0.5) / 0.20).powi(2)).exp() * (-t * t / 1.2).exp() * 0.35;
             let broad = noise(seed, u * 5., v * 9., 5, 9) * 0.6 + noise(seed + 1, u * 11., v * 21., 11, 21) * 0.4;
             let patch = smooth(0.30, 0.62, broad);
@@ -591,7 +622,13 @@ pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8
             let alpha = (0.04 + 0.96 * (cover * 1.15).clamp(0., 1.)).clamp(0., 1.);
             // Stones: pale and dark speckle over the wash.
             let agg = rnd(seed + 2, x as i64, y as i64);
-            let lift = if agg > 0.972 { stone } else if agg < 0.028 { -stone * 0.8 } else { 0. };
+            let lift = if agg > 0.972 {
+                stone
+            } else if agg < 0.028 {
+                -stone * 0.8
+            } else {
+                0.
+            };
             let tone = 0.92 + 0.16 * fine;
             let o = ((y * W + x) * 4) as usize;
             for (dst, m) in rgba[o..o + 3].iter_mut().zip(&mud) {
@@ -616,10 +653,7 @@ pub fn damp_texture(level: usize) -> Vec<u8> {
         for x in 0..W {
             let (u, v) = ((f64::from(x) + 0.5) / f64::from(W), (f64::from(y) + 0.5) / f64::from(H));
             let blotch = noise(41, u * 3., v * 2., 3, 2) * 0.55 + noise(42, u * 9., v * 7., 9, 7) * 0.45;
-            let tracks = [0.30, 0.70]
-                .map(|c| (-((u - c) / 0.13).powi(2)).exp())
-                .iter()
-                .fold(0f64, |a, &b| a.max(b));
+            let tracks = [0.30, 0.70].map(|c| (-((u - c) / 0.13).powi(2)).exp()).iter().fold(0f64, |a, &b| a.max(b));
             let weight = 0.45 + 0.55 * tracks;
             // A floor of a few percent: the whole patch reads damp, and fully-clear texels would tip the material
             // into an alpha-tested cutout whose dark texels render opaque black (see `dirt_texture`).
@@ -731,7 +765,10 @@ mod tests {
 
     #[test]
     fn the_tune_defaults_reproduce_the_plain_texture() {
-        assert_eq!(Tune::default(), Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1. });
+        assert_eq!(
+            Tune::default(),
+            Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1. }
+        );
     }
 
     #[test]
@@ -758,8 +795,7 @@ mod tests {
             let file = damp_texture(level);
             let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
             assert_eq!((w, h), (64, 512));
-            let mean: f64 =
-                rgba.chunks_exact(4).map(|t| f64::from(t[3])).sum::<f64>() / (rgba.len() / 4) as f64 / 255.;
+            let mean: f64 = rgba.chunks_exact(4).map(|t| f64::from(t[3])).sum::<f64>() / (rgba.len() / 4) as f64 / 255.;
             assert!(mean > 0.05 && mean < 0.6, "level {level}: {mean}");
             // Partial texels must outnumber fully-clear ones, else the material becomes an alpha-tested cutout.
             let (mut clear, mut part) = (0, 0);

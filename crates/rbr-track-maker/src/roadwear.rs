@@ -120,9 +120,15 @@ fn patches(variant: usize) -> Vec<Patch> {
             angle,
             // New asphalt is clearly darker than the road it mends (Street View, Chevron s 1050 and 1300: dark sealed
             // patches and repair strips on pale old asphalt); at 0.9-0.99 no repair read from the driver's seat.
-            shade: if fresh { 0.74 + 0.08 * r(6) } else if pr.faded {
+            shade: if fresh {
+                0.74 + 0.08 * r(6)
+            } else if pr.faded {
                 // Old repairs: a shade off the road either way.
-                if r(7) < 0.5 { 0.9 + 0.04 * r(6) } else { 1.05 + 0.05 * r(6) }
+                if r(7) < 0.5 {
+                    0.9 + 0.04 * r(6)
+                } else {
+                    1.05 + 0.05 * r(6)
+                }
             } else {
                 0.86 + 0.06 * r(6)
             },
@@ -150,8 +156,11 @@ fn walk(groove: &mut [f32], seed: u64, from: (f64, f64), angle: f64, len: usize,
         }
         let taper = ((len - step) as f32 / 12.).min(1.) * (step as f32 / 6.).min(1.);
         let (xi, yi) = (x as usize, (y.rem_euclid(h as f64)) as usize);
-        let brush: &[(isize, isize, f32)] =
-            if wide { &[(0, 0, 1.0), (1, 0, 0.8), (-1, 0, 0.6), (0, 1, 0.5)] } else { &[(0, 0, 1.0), (1, 0, 0.3), (0, 1, 0.3)] };
+        let brush: &[(isize, isize, f32)] = if wide {
+            &[(0, 0, 1.0), (1, 0, 0.8), (-1, 0, 0.6), (0, 1, 0.5)]
+        } else {
+            &[(0, 0, 1.0), (1, 0, 0.3), (0, 1, 0.3)]
+        };
         for &(dx, dy, k) in brush {
             let o = ((yi + h).wrapping_add_signed(dy) % h) * w + (xi as isize + dx) as usize;
             groove[o] = groove[o].max(strength * taper * k);
@@ -177,13 +186,29 @@ impl Wear {
             let u = if along { near + (r(1) - 0.5) * 0.14 } else { 0.1 + 0.8 * r(1) };
             let angle = if along { (r(2) - 0.5) * 0.5 } else { std::f64::consts::FRAC_PI_2 + (r(2) - 0.5) * 1.1 };
             let len = if along { 80 + (r(3) * 520.) as usize } else { 50 + (r(3) * 260.) as usize };
-            walk(&mut groove, 700 + base + i as u64, (u * wf, r(4) * h as f64), angle, len, (0.25 + 0.4 * r(5)) as f32, 0);
+            walk(
+                &mut groove,
+                700 + base + i as u64,
+                (u * wf, r(4) * h as f64),
+                angle,
+                len,
+                (0.25 + 0.4 * r(5)) as f32,
+                0,
+            );
         }
         // Sealed cracks: long, nearly along the road, by the wheel tracks and the edges.
         for i in 0..pr.sealed as i64 {
             let r = |j| rnd(63 + base, i, j);
             let u = [0.12, 0.2, 0.5, 0.8, 0.88][(r(0) * 5.) as usize % 5] + (r(1) - 0.5) * 0.08;
-            walk(&mut groove, 800 + base + i as u64, (u * wf, r(4) * h as f64), (r(2) - 0.5) * 0.12, 1200 + (r(3) * 1400.) as usize, 0.55, 2);
+            walk(
+                &mut groove,
+                800 + base + i as u64,
+                (u * wf, r(4) * h as f64),
+                (r(2) - 0.5) * 0.12,
+                1200 + (r(3) * 1400.) as usize,
+                0.55,
+                2,
+            );
         }
         let ps = patches(variant);
         let long = i64::from(LONG);
@@ -287,7 +312,9 @@ pub fn gravel_colour(c: [f64; 3], gravel: f64, x: u32, y: u32, shifted: f64) -> 
         std::array::from_fn(|i| (soil[i] * (1. - toward_mud) + mud[i] * toward_mud) * k)
     };
     // Soil right at the rim, stones scattered on the asphalt a little further in.
-    let mix = (gravel * if is_stone { 0.9 } else { 1.0 } * (1. - 0.3 * smooth(0.04, 0.08, shifted))).max(0.9 * rim).clamp(0., 1.);
+    let mix = (gravel * if is_stone { 0.9 } else { 1.0 } * (1. - 0.3 * smooth(0.04, 0.08, shifted)))
+        .max(0.9 * rim)
+        .clamp(0., 1.);
     std::array::from_fn(|i| c[i] * (1. - mix) + target[i] * dim * mix)
 }
 
@@ -332,7 +359,10 @@ mod tests {
     fn the_edge_grit_darkens_toward_the_rim_but_not_to_black() {
         let asphalt = [0.3, 0.3, 0.3];
         let mean = |shifted: f64| {
-            let sum: f64 = (0..40u32).flat_map(|x| (0..40u32).map(move |y| (x, y))).map(|(x, y)| gravel_colour(asphalt, 0.8, x, y, shifted)[1]).sum();
+            let sum: f64 = (0..40u32)
+                .flat_map(|x| (0..40u32).map(move |y| (x, y)))
+                .map(|(x, y)| gravel_colour(asphalt, 0.8, x, y, shifted)[1])
+                .sum();
             sum / 1600.
         };
         let (rim, mid, inner) = (mean(0.005), mean(0.05), mean(0.07));

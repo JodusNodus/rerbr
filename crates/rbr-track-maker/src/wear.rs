@@ -30,7 +30,8 @@ pub fn id_seed(id: i64) -> u64 {
 
 /// A seed from a place (metres), at a decimetre.
 pub fn place_seed(e: f64, n: f64) -> u64 {
-    ((e * 10.).round() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ ((n * 10.).round() as i64 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+    ((e * 10.).round() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ ((n * 10.).round() as i64 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
 }
 
 /// Smooth value noise in [0, 1) along `x` (a lattice every unit).
@@ -90,7 +91,13 @@ pub fn paint(tones: &Tones, rgba: &mut [u8], side: usize) {
         for r in 0..16usize {
             // Damp foot: darker and cooler; stain: browner and darker; the plain colour in between.
             let (dark, stain) = ([0.6, 0.58, 0.52], [0.74, 0.7, 0.62]);
-            let (mix, to) = if r < 4 { ((4 - r) as f32 / 4., dark) } else if r > 12 { ((r - 12) as f32 / 3., stain) } else { (0., [1.; 3]) };
+            let (mix, to) = if r < 4 {
+                ((4 - r) as f32 / 4., dark)
+            } else if r > 12 {
+                ((r - 12) as f32 / 3., stain)
+            } else {
+                (0., [1.; 3])
+            };
             let c = [0, 1, 2].map(|k| (f32::from(t[k]) * (1. + mix * (to[k] - 1.))).round().clamp(0., 255.) as u8);
             for x in x0..x0 + 8 {
                 let o = ((y0 + r) * side + x) * 4;
@@ -145,11 +152,18 @@ pub fn post_tone(h: f64) -> usize {
 }
 
 /// Wooden utility poles: the base dark creosote, an older darker one, silvered and pale weathered ones.
-pub const POLE_TONES: [[f32; 3]; 6] =
-    [[0.20, 0.18, 0.16], [0.13, 0.115, 0.10], [0.27, 0.25, 0.23], [0.33, 0.31, 0.28], [0.17, 0.15, 0.12], [0.24, 0.20, 0.16]];
+pub const POLE_TONES: [[f32; 3]; 6] = [
+    [0.20, 0.18, 0.16],
+    [0.13, 0.115, 0.10],
+    [0.27, 0.25, 0.23],
+    [0.33, 0.31, 0.28],
+    [0.17, 0.15, 0.12],
+    [0.24, 0.20, 0.16],
+];
 /// Concrete poles: the base grey, a lighter, a darker and a stained one (the video's weathered poles read pale against the
 /// overcast sky; 0.22 drew them as dark sticks).
-pub const CONCRETE_TONES: [[f32; 3]; 4] = [[0.34, 0.34, 0.32], [0.40, 0.40, 0.38], [0.28, 0.28, 0.27], [0.35, 0.34, 0.30]];
+pub const CONCRETE_TONES: [[f32; 3]; 4] =
+    [[0.34, 0.34, 0.32], [0.40, 0.40, 0.38], [0.28, 0.28, 0.27], [0.35, 0.34, 0.30]];
 /// Stone walls: the base, darker, lighter, greenish, ochre, dark and pale tones; the last is moss.
 pub const STONE_TONES: [[f32; 3]; 8] = [
     [0.20, 0.195, 0.18],
@@ -184,8 +198,8 @@ pub fn tones_of(name: &str, colour: [f32; 4]) -> Option<Vec<[f32; 3]>> {
         "bpost" | "fwood" | "hwood" => Some(POST_TONES.to_vec()),
         "pole" => Some(POLE_TONES.to_vec()),
         "cpole" => Some(CONCRETE_TONES.to_vec()),
-        "pwhite" | "pred" | "pblack" | "psteel" | "pwood" | "pblue" | "pyellow" | "plog" | "pend" | "bwhite" | "bgreen"
-        | "bblack" | "bstraw" | "bwhiteend" | "bgreenend" | "bblackend" | "bstrawend" => {
+        "pwhite" | "pred" | "pblack" | "psteel" | "pwood" | "pblue" | "pyellow" | "plog" | "pend" | "bwhite"
+        | "bgreen" | "bblack" | "bstraw" | "bwhiteend" | "bgreenend" | "bblackend" | "bstrawend" => {
             Some(JITTER.iter().map(|(warm, l)| [0, 1, 2].map(|k| colour[k] * warm[k] * l)).collect())
         }
         _ => None,

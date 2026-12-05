@@ -294,7 +294,13 @@ pub fn pasture_with(
         let posts: Vec<Option<P>> = stations(line, POST_STEP)
             .into_iter()
             .zip(stations_with(line, POST_STEP, Some((seed, 0.15))))
-            .map(|(even, uneven)| if reach(even[0], even[1]) <= COLLIDE_REACH || reach(uneven[0], uneven[1]) <= COLLIDE_REACH { even } else { uneven })
+            .map(|(even, uneven)| {
+                if reach(even[0], even[1]) <= COLLIDE_REACH || reach(uneven[0], uneven[1]) <= COLLIDE_REACH {
+                    even
+                } else {
+                    uneven
+                }
+            })
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
         // Posts lean and differ in height and tone (drawn only; the collision of those within reach stays upright, so
@@ -315,7 +321,11 @@ pub fn pasture_with(
         for (p, l) in posts.iter().zip(&leans) {
             let Some(p) = p else { continue };
             let start = out.post.len();
-            let top = [p[0] + l.per_metre[0] * height * l.height, p[1] + l.per_metre[1] * height * l.height, p[2] + height * l.height];
+            let top = [
+                p[0] + l.per_metre[0] * height * l.height,
+                p[1] + l.per_metre[1] * height * l.height,
+                p[2] + height * l.height,
+            ];
             tube(&mut out.post, [p[0], p[1], p[2] - 0.15], top, radius, radius, 4, true, None);
             let tone = if concrete { wear::POST_TONES.len() - 1 } else { l.tone };
             wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
@@ -378,7 +388,11 @@ pub fn pasture_with(
                     }
                     for (r, h) in [0.25, height - 0.3].into_iter().enumerate() {
                         // Now and then a rail has dropped at one end.
-                        let drop = if hash(seed, 1400 + k * 2 + r as u64) < 0.05 { 0.12 + 0.12 * hash(seed, 1500 + k) } else { 0. };
+                        let drop = if hash(seed, 1400 + k * 2 + r as u64) < 0.05 {
+                            0.12 + 0.12 * hash(seed, 1500 + k)
+                        } else {
+                            0.
+                        };
                         let b_low = [b[0], b[1], b[2] - drop];
                         ribbon(&mut out.post, a, b_low, h, h + 0.07);
                     }
@@ -952,7 +966,8 @@ fn block(
     let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
     let (d, n) = ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]);
     let base = 30. * (feet[0].min(feet[1]) / 30.).floor();
-    let at = |p: [f64; 2], k: f64, z: f64, off: f64| [p[0] + n[0] * (half * k + off), p[1] + n[1] * (half * k + off), z];
+    let at =
+        |p: [f64; 2], k: f64, z: f64, off: f64| [p[0] + n[0] * (half * k + off), p[1] + n[1] * (half * k + off), z];
     let up = |z: f64| (z - base) as f32;
     let uv_tone = [wear::strip_uv(tone, wear::STONE_TONES.len()); 4];
     let mut face = |corners: [P; 4], uv: [[f32; 2]; 4], outward: P| {
@@ -967,7 +982,12 @@ fn block(
             [s[0] as f32, up(tops[0])],
         ];
         face(
-            [at(a, k, feet[0], lean.0[0]), at(b, k, feet[1], lean.0[1]), at(b, k, tops[1], lean.1[1]), at(a, k, tops[0], lean.1[0])],
+            [
+                at(a, k, feet[0], lean.0[0]),
+                at(b, k, feet[1], lean.0[1]),
+                at(b, k, tops[1], lean.1[1]),
+                at(a, k, tops[0], lean.1[0]),
+            ],
             uv,
             [n[0] * k, n[1] * k, 0.],
         );
@@ -975,7 +995,12 @@ fn block(
     let w = (2. * half) as f32;
     let uv = [[s[0] as f32, 0.], [s[1] as f32, 0.], [s[1] as f32, w], [s[0] as f32, w]];
     face(
-        [at(a, 1., tops[0], lean.1[0]), at(b, 1., tops[1], lean.1[1]), at(b, -1., tops[1], lean.1[1]), at(a, -1., tops[0], lean.1[0])],
+        [
+            at(a, 1., tops[0], lean.1[0]),
+            at(b, 1., tops[1], lean.1[1]),
+            at(b, -1., tops[1], lean.1[1]),
+            at(a, -1., tops[0], lean.1[0]),
+        ],
         uv,
         [0., 0., 1.],
     );
@@ -1032,7 +1057,11 @@ impl Lean2 {
         let seed = place_seed(p[0], p[1]);
         let deg = if near { 0.4 + 1.1 * hash(seed, 1) } else { 1. + 2. * hash(seed, 1) };
         let (dir, k) = (hash(seed, 2) * std::f64::consts::TAU, deg.to_radians().tan());
-        Lean2 { per_metre: [dir.cos() * k, dir.sin() * k], height: 0.88 + 0.24 * hash(seed, 3), tone: wear::post_tone(hash(seed, 4)) }
+        Lean2 {
+            per_metre: [dir.cos() * k, dir.sin() * k],
+            height: 0.88 + 0.24 * hash(seed, 3),
+            tone: wear::post_tone(hash(seed, 4)),
+        }
     }
 
     /// The point of the post at height `h` over its foot `p`.
@@ -1230,7 +1259,8 @@ pub fn build(
                     let near_seg = near(a, b);
                     let top_h = |d: f64| {
                         let amp = if near_seg { 0.07 } else { 0.1 * h + 0.05 };
-                        (h + amp * (noise(seed ^ 3, d / 6.) * 2. - 1.) + 0.025 * (noise(seed ^ 4, d / 1.3) * 2. - 1.)).max(0.4)
+                        (h + amp * (noise(seed ^ 3, d / 6.) * 2. - 1.) + 0.025 * (noise(seed ^ 4, d / 1.3) * 2. - 1.))
+                            .max(0.4)
                     };
                     let lean_at = |d: f64| {
                         let max = if near_seg { 1.2 } else { 2.5f64 };
@@ -1239,7 +1269,11 @@ pub fn build(
                     let (feet, tops) = ([a[2] - drop, b[2] - drop], [a[2] + top_h(s[0]), b[2] + top_h(s[1])]);
                     let k0 = (hash(seed, 1) * 6.) as usize % 6;
                     let stretch = ((s[0] + s[1]) / 10.) as u64;
-                    let tone = if hash(seed, 100 + stretch) < 0.18 { (k0 + 1 + (hash(seed, 200 + stretch) * 5.) as usize) % 6 } else { k0 };
+                    let tone = if hash(seed, 100 + stretch) < 0.18 {
+                        (k0 + 1 + (hash(seed, 200 + stretch) * 5.) as usize) % 6
+                    } else {
+                        k0
+                    };
                     let lean = ([0.; 2], [lean_at(s[0]), lean_at(s[1])]);
                     block(&mut out, a2, b2, s, feet, tops, half, false, (tone, lean));
                     if w.kind == Barrier::Wall {

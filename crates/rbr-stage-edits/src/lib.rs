@@ -411,7 +411,11 @@ impl Trim {
     /// The drawn height's `[lo, hi]` (metres): the missing minimum is 0, the ends the right way round.
     pub fn range(&self) -> [f64; 2] {
         let (lo, hi) = (self.min_height.unwrap_or(0.), self.max_height);
-        if hi < lo { [hi, lo] } else { [lo, hi] }
+        if hi < lo {
+            [hi, lo]
+        } else {
+            [lo, hi]
+        }
     }
 }
 
@@ -747,9 +751,7 @@ impl Edits {
             mine.extend(
                 e.covers.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("cover", ends(&p.polygon), 1., None)),
             );
-            mine.extend(
-                e.trims.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("trim", ends(&p.polygon), 1., None)),
-            );
+            mine.extend(e.trims.iter().filter(|p| !p.polygon.is_empty()).map(|p| ("trim", ends(&p.polygon), 1., None)));
             for (name, pts, tol, osm) in &mine {
                 for (other, (oname, opts, otol, oosm)) in &seen {
                     let same = *other != file

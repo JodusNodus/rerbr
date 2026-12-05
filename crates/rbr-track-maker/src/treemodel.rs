@@ -78,8 +78,7 @@ impl Method {
     /// The mesh model at [`REDUCED_SHARE`] of its triangles, for the middle distance (100-300 m).
     pub const REDUCED: Self = Self { share: REDUCED_SHARE, grow: true, ..Self::MESH };
     /// A shrub, fern or bramble near the road (`--near-mesh`): the source plant's own geometry, light.
-    pub const SHRUB: Self =
-        Self { trunk_triangles: SHRUB_TRUNK, foliage: SHRUB_FOLIAGE, grow: true, ..Self::MESH };
+    pub const SHRUB: Self = Self { trunk_triangles: SHRUB_TRUNK, foliage: SHRUB_FOLIAGE, grow: true, ..Self::MESH };
 }
 
 /// A shrub's mesh: at most this many triangles of stems and of foliage (about 300-1500 a plant).
@@ -297,13 +296,7 @@ const PART_FLOOR: usize = 64;
 /// The solid parts as one mesh of about `budget` triangles with the source's shape and bark: each part thinned by
 /// vertex clustering on its own (the budget shared by triangle count, so twigs do not coarsen the trunk), its texture
 /// downscaled into one atlas tile whose UVs the merged vertices take. Twigs stay twigs instead of joining one flat lump.
-fn trunk_textured(
-    parts: &[SourcePart],
-    solid: &[usize],
-    scale: V3,
-    budget: usize,
-    reduced: bool,
-) -> Option<ModelPart> {
+fn trunk_textured(parts: &[SourcePart], solid: &[usize], scale: V3, budget: usize, reduced: bool) -> Option<ModelPart> {
     if solid.is_empty() {
         return None;
     }
@@ -430,7 +423,8 @@ fn bark_atlas(parts: &[SourcePart], solid: &[usize]) -> ((u32, u32, Vec<u8>), Ve
             for x in 0..BARK_TILE as usize {
                 let xa = x * tw / BARK_TILE as usize;
                 let ya = y * th / BARK_TILE as usize;
-                let (x1, y1) = (((x + 1) * tw / BARK_TILE as usize).max(xa + 1), ((y + 1) * th / BARK_TILE as usize).max(ya + 1));
+                let (x1, y1) =
+                    (((x + 1) * tw / BARK_TILE as usize).max(xa + 1), ((y + 1) * th / BARK_TILE as usize).max(ya + 1));
                 let (mut sum, mut count) = ([0u32; 4], 0u32);
                 for yy in ya..y1.min(th) {
                     for xx in xa..x1.min(tw) {
@@ -471,7 +465,8 @@ fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize, grow: bo
         }
         // This part's share of the budget, keeping small parts whole.
         let floor = if grow { 8 } else { 128 };
-        let share = ((budget as u64 * tris as u64 / total.max(1) as u64) as usize).clamp(floor, budget.max(floor)).min(tris);
+        let share =
+            ((budget as u64 * tris as u64 / total.max(1) as u64) as usize).clamp(floor, budget.max(floor)).min(tris);
         let fraction = share as f64 / tris as f64;
         // A reduced model's kept quads grow to cover the dropped ones.
         let grow = if grow { (1. / fraction as f32).sqrt().min(REDUCED_GROWTH) } else { 1. };
@@ -516,10 +511,7 @@ fn mesh_foliage(parts: &[SourcePart], foliage: &[usize], budget: usize, grow: bo
                             positions.push(part.positions[i as usize]);
                             normals.push(part.normals[i as usize]);
                             let uv = part.uvs[i as usize];
-                            uvs.push([
-                                (col as f32 + uv[0]) / cols as f32,
-                                (row as f32 + uv[1]) / rows as f32,
-                            ]);
+                            uvs.push([(col as f32 + uv[0]) / cols as f32, (row as f32 + uv[1]) / rows as f32]);
                             (positions.len() - 1) as u16
                         });
                         indices.push(v);

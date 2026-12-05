@@ -282,8 +282,7 @@ pub fn build(
         None => poles::link(&only),
     };
     // Poles lean a little, each its own way, drawn only.
-    let lean: Vec<[f64; 2]> =
-        poles.iter().map(|(p, _)| lean_of(p, reach(p.e, p.n) <= COLLIDE_REACH)).collect();
+    let lean: Vec<[f64; 2]> = poles.iter().map(|(p, _)| lean_of(p, reach(p.e, p.n) <= COLLIDE_REACH)).collect();
     let top = |i: usize| {
         let (p, z) = &poles[i];
         [p.e + lean[i][0] * p.height, p.n + lean[i][1] * p.height, z + p.height]
@@ -314,7 +313,16 @@ pub fn build(
         let flat_wood = textured_poles && !concrete && hash(seed, 13) < 0.2;
         if textured_poles && !concrete && !flat_wood {
             let v0 = hash(seed, 14) * 4.;
-            tube_uv(&mut out.pole_uv, foot, add(foot, [lean_i[0] * h, lean_i[1] * h, h]), FOOT, TOP, 8, POLE_WOOD_UV, v0);
+            tube_uv(
+                &mut out.pole_uv,
+                foot,
+                add(foot, [lean_i[0] * h, lean_i[1] * h, h]),
+                FOOT,
+                TOP,
+                8,
+                POLE_WOOD_UV,
+                v0,
+            );
         } else {
             let list = if concrete { &mut out.concrete } else { &mut out.pole };
             let start = list.len();
@@ -367,7 +375,11 @@ pub fn build(
             );
             continue;
         }
-        let arm = [pole.e + lean_i[0] * (pole.height - DROP), pole.n + lean_i[1] * (pole.height - DROP), z + pole.height - DROP];
+        let arm = [
+            pole.e + lean_i[0] * (pole.height - DROP),
+            pole.n + lean_i[1] * (pole.height - DROP),
+            z + pole.height - DROP,
+        ];
         if textured_poles {
             tube_uv(
                 &mut out.pole_uv,
@@ -430,7 +442,8 @@ pub fn build(
         // One cable between two low-voltage poles, else three wires (gathered at a low-voltage end).
         let wires = if bundled(&poles[*i].0) && bundled(&poles[*j].0) { 1 } else { 3 };
         for k in 0..wires {
-            let sag = (length * length / SAG).min(MAX_SAG) * (0.75 + 0.5 * hash(seed, 20) + 0.16 * (hash(seed, 21 + k as u64) - 0.5));
+            let sag = (length * length / SAG).min(MAX_SAG)
+                * (0.75 + 0.5 * hash(seed, 20) + 0.16 * (hash(seed, 21 + k as u64) - 0.5));
             catenary(&mut out.wire, attach(*i, k), attach(*j, k), sag, WIRE);
         }
     }

@@ -1080,7 +1080,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 &mut v2,
                 &mut building_dump,
                 a.surf_ground.is_some(),
-            a.building_detail,
+                a.building_detail,
             )?;
             let before = placements.len();
             placements.retain(|t| !buildings::covers(&set.footprints, t.e, t.n, 1.5));
@@ -1300,14 +1300,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     // Belgian sign faces: explicit `--sign-faces` DIR or `$RBR_SIGNS_BE` always, else the `signs-be` folder beside
     // the index (so faces stay off without the opt-in and the default build is byte-identical).
-    let faces_dir = a.sign_faces.clone().or_else(|| std::env::var_os("RBR_SIGNS_BE").map(PathBuf::from)).or_else(|| {
-        model_library.as_ref().and(
-            a.tree_models
-                .as_deref()
-                .and_then(Path::parent)
-                .map(|p| p.join("signs-be")),
-        )
-    });
+    let faces_dir =
+        a.sign_faces.clone().or_else(|| std::env::var_os("RBR_SIGNS_BE").map(PathBuf::from)).or_else(|| {
+            model_library.as_ref().and(a.tree_models.as_deref().and_then(Path::parent).map(|p| p.join("signs-be")))
+        });
     let sign_faces = match faces_dir {
         None => None,
         Some(dir) if dir.is_dir() => Some(SignFaces::load(&dir)?),
@@ -1428,11 +1424,8 @@ fn air_grade(a: &BuildArgs) -> Result<Option<build::Air>, String> {
             _ => Err(format!("--air-sun-tint: three floats, not {t}")),
         })
         .transpose()?;
-    let grade = a
-        .air_grade
-        .as_deref()
-        .map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display())))
-        .transpose()?;
+    let grade =
+        a.air_grade.as_deref().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).transpose()?;
     let air = a.air_saturation.is_some() || a.air_exposure.is_some() || sun_tint.is_some() || grade.is_some();
     Ok(air.then(|| build::Air {
         saturation: a.air_saturation.map(|v| v as f32),
@@ -1673,9 +1666,11 @@ fn poles_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let mut drop = vec![false; set.poles.len()];
         for (i, p) in set.poles.iter().enumerate() {
             if at_anchor(p)
-                && set.poles.iter().enumerate().any(|(j, q)| {
-                    j != i && !at_anchor(q) && (q.e - p.e).hypot(q.n - p.n) <= poles::ANCHOR_NEAR
-                })
+                && set
+                    .poles
+                    .iter()
+                    .enumerate()
+                    .any(|(j, q)| j != i && !at_anchor(q) && (q.e - p.e).hypot(q.n - p.n) <= poles::ANCHOR_NEAR)
             {
                 drop[i] = true;
             }

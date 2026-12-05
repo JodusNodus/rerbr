@@ -228,9 +228,8 @@ impl Look {
                 to,
                 gain,
                 litter: number(v, "litter").unwrap_or(LITTER).clamp(0., 1.),
-                road: number(v, "road")
-                    .map(|r| (r as usize).min(crate::roadwear::VARIANTS - 1))
-                    .or(match v.get("condition").and_then(Value::as_str) {
+                road: number(v, "road").map(|r| (r as usize).min(crate::roadwear::VARIANTS - 1)).or(
+                    match v.get("condition").and_then(Value::as_str) {
                         None => None,
                         Some("fresh") => Some(0),
                         Some("worn") => Some(1),
@@ -238,7 +237,8 @@ impl Look {
                         Some("rough") => Some(3),
                         Some("new") => Some(crate::roadwear::NEW),
                         other => return Err(format!("condition fresh, worn, patched, rough or new, not {other:?}")),
-                    }),
+                    },
+                ),
                 tint: match v.get("tint").and_then(Value::as_array) {
                     None => None,
                     Some(t) => {
@@ -435,7 +435,10 @@ impl Look {
 
     /// Whether any damp-November detail is asked for (all absent: the road as before, byte for byte).
     pub fn has_detail(&self) -> bool {
-        self.mouths > 0. || !self.damp.is_empty() || self.surface != Surface::default() || self.finish != Finish::default()
+        self.mouths > 0.
+            || !self.damp.is_empty()
+            || self.surface != Surface::default()
+            || self.finish != Finish::default()
     }
 }
 
@@ -580,12 +583,7 @@ fn cover(
 /// The dirt aprons of `mouths` over the road, in the course's arc lengths: a full-width strip [`MOUTH_LENGTH`] long
 /// about each mouth, its texture's v running 0..1 over it (the fan and the wheel-carried streaks are baked per mouth).
 /// Returns each mouth with its triangles.
-pub fn dirt(
-    mouths: &[Mouth],
-    line: &Line,
-    shift: &Line,
-    grid: &Grid,
-) -> Vec<(Mouth, Vec<Triangle>)> {
+pub fn dirt(mouths: &[Mouth], line: &Line, shift: &Line, grid: &Grid) -> Vec<(Mouth, Vec<Triangle>)> {
     let length = line.length();
     mouths
         .iter()
@@ -604,7 +602,13 @@ pub fn dirt(
 /// The damp patches of `look` over the road, in the course's arc lengths (`to_arc` maps the damp ranges' arcs to them):
 /// full-width strips tiling the damp texture every [`DAMP_PERIOD`] metres. Returns each range's fitted arc with its
 /// triangles.
-pub fn damp(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid) -> Vec<(f64, Vec<Triangle>)> {
+pub fn damp(
+    look: &Look,
+    to_arc: &dyn Fn(f64) -> f64,
+    line: &Line,
+    shift: &Line,
+    grid: &Grid,
+) -> Vec<(f64, Vec<Triangle>)> {
     let length = line.length();
     let mut out = Vec::new();
     for d in &look.damp {
@@ -799,14 +803,23 @@ mod tests {
         assert!(tint(103.)[0] > 1.05 && tint(103.)[0] < 1.15);
         assert_eq!(tint(50.), [1.; 3]);
         assert_eq!(tint(350.), [1.; 3]);
-        assert_eq!(look.variant(350.), Look::parse(r#"{ "sections": [{ "from": 300, "to": 400 }] }"#).unwrap().variant(350.));
+        assert_eq!(
+            look.variant(350.),
+            Look::parse(r#"{ "sections": [{ "from": 300, "to": 400 }] }"#).unwrap().variant(350.)
+        );
         // The dirt: an apron every 9 m, thinner at the ends.
         let dirt = look.hand_dirt(&|r| r, 1000.);
         assert!(dirt.len() >= 20 && dirt.iter().all(|m| m.side == -1. && m.cover.is_some()));
         assert!(dirt[0].cover.unwrap().1 < dirt[5].cover.unwrap().1);
         assert!(Look::parse(r#"{ "sections": [{ "from": 0, "to": 5, "grip": "icy" }] }"#).is_err());
-        let unpaved = Look::parse(r#"{ "sections": [{ "from": 0, "to": 50, "grip": "gravel" }, { "from": 60, "to": 90, "grip": "dirt" }] }"#).unwrap();
-        assert_eq!((unpaved.sections[0].grip, unpaved.sections[1].grip), (Some(GripKind::Gravel), Some(GripKind::Dirt)));
+        let unpaved = Look::parse(
+            r#"{ "sections": [{ "from": 0, "to": 50, "grip": "gravel" }, { "from": 60, "to": 90, "grip": "dirt" }] }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (unpaved.sections[0].grip, unpaved.sections[1].grip),
+            (Some(GripKind::Gravel), Some(GripKind::Dirt))
+        );
     }
 
     #[test]
@@ -848,10 +861,7 @@ mod tests {
             assert!(t.pos.iter().all(|p| (p[2] - DIRT_LIFT).abs() < 1e-9 && p[1].abs() <= 2.51));
             assert!(t.uv.iter().all(|uv| (0. ..=1.).contains(&uv[0]) && (0. ..=1.).contains(&uv[1])));
         }
-        let look = Look {
-            damp: vec![Damp { from: 10., to: 20., strength: 0.6 }],
-            ..Look::default()
-        };
+        let look = Look { damp: vec![Damp { from: 10., to: 20., strength: 0.6 }], ..Look::default() };
         let patches = damp(&look, &|r| r, &line, &shift, &grid);
         assert_eq!(patches.len(), 1);
         assert_eq!(patches[0].1.len(), 20 * 10 * 2);

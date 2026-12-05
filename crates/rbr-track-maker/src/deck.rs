@@ -20,7 +20,8 @@ const THICK: f64 = 0.35;
 /// Whether a drawn deck face is the slab's top (the strip between the road's edge and a parapet, which reads as pale
 /// stone under the stone photo): an up face wider than a coping (`THICK`) across the deck's uv.
 pub(crate) fn is_slab_top(t: &Triangle, period: f64) -> bool {
-    let width = t.uv.iter().map(|uv| uv[0]).fold(f32::MIN, f32::max) - t.uv.iter().map(|uv| uv[0]).fold(f32::MAX, f32::min);
+    let width =
+        t.uv.iter().map(|uv| uv[0]).fold(f32::MIN, f32::max) - t.uv.iter().map(|uv| uv[0]).fold(f32::MAX, f32::min);
     t.normal[0][2] > 0.9 && f64::from(width) > 2. * THICK / period
 }
 

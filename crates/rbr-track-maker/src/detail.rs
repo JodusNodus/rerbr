@@ -786,7 +786,15 @@ pub fn class_corners(
 pub fn slots(tally: &[f32; POOL]) -> [usize; 4] {
     let total: f32 = tally.iter().sum::<f32>().max(1e-6);
     // The woods' grass keeps a slot at a tenth of the others' threshold: without one its share would fall to the first slot.
-    let share = |c: usize| if c == WOOD_GRASS { 0.003 } else if c == VERGE { 0.01 } else { 0.03 };
+    let share = |c: usize| {
+        if c == WOOD_GRASS {
+            0.003
+        } else if c == VERGE {
+            0.01
+        } else {
+            0.03
+        }
+    };
     let mut chosen: Vec<usize> = (crate::landclass::OPEN..POOL).filter(|&c| tally[c] > share(c) * total).collect();
     chosen.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
     let mut open: Vec<usize> = (0..crate::landclass::OPEN).filter(|&c| tally[c] > 0.).collect();
@@ -897,7 +905,8 @@ mod tests {
 
     #[test]
     fn a_steep_face_tiles_along_the_road_whichever_way_it_faces() {
-        let road = rbr_btb_writer::road::Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![5.; 41]);
+        let road =
+            rbr_btb_writer::road::Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![5.; 41]);
         let along = Along::new(&road);
         // Two faces beside a road along x, one tilted towards -y and one towards +y: both take u from x.
         let face = |n: [f32; 3]| Triangle {
@@ -933,7 +942,9 @@ mod tests {
         let half = at(0., 0.25);
         assert!((half[0] - 0.75).abs() < 1e-6 && (half[WOOD_GRASS] - 0.25).abs() < 1e-6);
         // The roadside verge takes the grass classes' share but not the yard's.
-        let beside = class_corners(&flat, [0., 0.], 0., [0.; 3], [[0.5, 0., 0., 0., 0.5]; 3], [0.; 3], [0.4; 3], false, None).shares[0];
+        let beside =
+            class_corners(&flat, [0., 0.], 0., [0.; 3], [[0.5, 0., 0., 0., 0.5]; 3], [0.; 3], [0.4; 3], false, None)
+                .shares[0];
         assert!((beside[VERGE] - 0.2).abs() < 1e-6 && (beside[0] - 0.3).abs() < 1e-6 && (beside[4] - 0.5).abs() < 1e-6);
     }
 

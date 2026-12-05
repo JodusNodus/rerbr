@@ -262,8 +262,7 @@ fn calm(rgba: &mut [u8], wood: &[f32], side: usize) {
         .collect();
     let [r, g, b] = [0, 1, 2].map(|k| box_blur(&plane(k), side, side, CALM_RADIUS));
     let lb = box_blur(&luma, side, side, CALM_RADIUS);
-    let wb: Vec<f32> =
-        box_blur(wood, side, side, CALM_RADIUS + 1).into_iter().map(|w| ramp(w, 0.2, 0.7)).collect();
+    let wb: Vec<f32> = box_blur(wood, side, side, CALM_RADIUS + 1).into_iter().map(|w| ramp(w, 0.2, 0.7)).collect();
     for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
         let bl = (0.2126 * r[i] + 0.7152 * g[i] + 0.0722 * b[i]).max(1.);
         let ratio = [r[i] / bl, g[i] / bl, b[i] / bl];
@@ -389,7 +388,8 @@ const FOREST_STRENGTH: f32 = 1.0;
 pub fn forest_weights(p: &[u8]) -> (f32, f32) {
     let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
     let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let wood = (1. - ramp(luma, 65., 90.)) * ramp(c[1] / c[0].max(1.), 1.05, 1.2) * ramp(c[2] / c[0].max(1.), 0.95, 1.1);
+    let wood =
+        (1. - ramp(luma, 65., 90.)) * ramp(c[1] / c[0].max(1.), 1.05, 1.2) * ramp(c[2] / c[0].max(1.), 0.95, 1.1);
     (wood, 1. - ramp(luma, 35., 50.))
 }
 

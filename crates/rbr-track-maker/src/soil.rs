@@ -33,7 +33,9 @@ fn noise(x: f64, y: f64, wavelength: f64, seed: u32) -> f32 {
 
 /// Three octaves of [`noise`] from `wavelength` down, in 0..1 about 0.5.
 fn fbm(x: f64, y: f64, wavelength: f64, seed: u32) -> f32 {
-    (noise(x, y, wavelength, seed) * 4. + noise(x, y, wavelength / 2.1, seed ^ 0x55) * 2. + noise(x, y, wavelength / 4.3, seed ^ 0xAA))
+    (noise(x, y, wavelength, seed) * 4.
+        + noise(x, y, wavelength / 2.1, seed ^ 0x55) * 2.
+        + noise(x, y, wavelength / 4.3, seed ^ 0xAA))
         / 7.
 }
 

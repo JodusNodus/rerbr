@@ -156,7 +156,10 @@ mod tests {
         for i in 0..400 {
             let r = row(f64::from(i) * 3., 0.);
             let (open, wood) = (width(&r, 1, 0.), width(&r, 1, 1.));
-            assert!((WIDTH.0..=WIDTH.1).contains(&open) && width(&r, 1, 0.5) == 0. && width(&r, 1, 0.4) < open, "{open} {wood}");
+            assert!(
+                (WIDTH.0..=WIDTH.1).contains(&open) && width(&r, 1, 0.5) == 0. && width(&r, 1, 0.4) < open,
+                "{open} {wood}"
+            );
             let bend = row(f64::from(i) * 3., 0.05);
             assert!(width(&bend, 1, 0.) >= open && width(&bend, 0, 0.) == width(&r, 0, 0.));
         }

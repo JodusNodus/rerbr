@@ -150,17 +150,15 @@ impl Gltf {
         let (json, bin) = split(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
         let dir = path.parent().map(Path::to_owned).unwrap_or_default();
         let mut gltf = Self { json, dir, bin, embedded: Vec::new(), materials: Vec::new() };
-        gltf.embedded = gltf.json["buffers"]
-            .as_array()
-            .map_or(Vec::new(), |buffers| {
-                buffers
-                    .iter()
-                    .map(|b| match b.get("uri").and_then(Value::as_str) {
-                        Some(uri) if uri.starts_with("data:") => decode_data_uri(uri).ok(),
-                        _ => None,
-                    })
-                    .collect()
-            });
+        gltf.embedded = gltf.json["buffers"].as_array().map_or(Vec::new(), |buffers| {
+            buffers
+                .iter()
+                .map(|b| match b.get("uri").and_then(Value::as_str) {
+                    Some(uri) if uri.starts_with("data:") => decode_data_uri(uri).ok(),
+                    _ => None,
+                })
+                .collect()
+        });
         let count = gltf.json["materials"].as_array().map_or(0, Vec::len);
         gltf.materials = (0..count).map(|i| gltf.material(i)).collect::<Result<_, _>>()?;
         Ok(gltf)
@@ -430,10 +428,7 @@ impl Gltf {
     /// Groups like a tree pack's named trees bake as one unit this way.
     pub fn subtree(&self, name: &str) -> Result<Vec<ScenePrimitive>, String> {
         let nodes = self.json["nodes"].as_array().ok_or("glTF: no nodes")?;
-        let at = nodes
-            .iter()
-            .position(|n| n["name"] == name)
-            .ok_or_else(|| format!("glTF: no node {name}"))?;
+        let at = nodes.iter().position(|n| n["name"] == name).ok_or_else(|| format!("glTF: no node {name}"))?;
         let mut out = Vec::new();
         self.walk(at, &IDENTITY, 0, &mut out)?;
         Ok(out)

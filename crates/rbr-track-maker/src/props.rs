@@ -7,13 +7,13 @@
 //! A prop stands at least [`CLEARANCE`] m outside the paved strip (one mapped on the road is moved out, one deeper than 2 m
 //! in is dropped); its post, bench, box or basket collides on the ground surface id, a board does not (it is above a bumper).
 use crate::barriers::settle;
-use crate::wear;
 use crate::deck::{quad, P};
 use crate::lines::tube;
 use crate::osm::{Furniture, Node};
 use crate::poles::Pole;
 use crate::propmodel;
 use crate::signfaces::SignFaces;
+use crate::wear;
 use rbr_btb_writer::geometry::Triangle;
 
 /// A prop stands at least this far (m) outside the paved strip.

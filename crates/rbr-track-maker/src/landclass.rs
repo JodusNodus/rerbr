@@ -209,7 +209,8 @@ impl Map {
                         xs.sort_by(|a, b| a.total_cmp(b));
                         for pair in xs.chunks_exact(2) {
                             let t0 = ((pair[0] - origin[0]) / TEXEL - 0.5).ceil().max(0.) as usize;
-                            let t1 = (((pair[1] - origin[0]) / TEXEL - 0.5).floor() + 1.).clamp(0., SIDE as f64) as usize;
+                            let t1 =
+                                (((pair[1] - origin[0]) / TEXEL - 0.5).floor() + 1.).clamp(0., SIDE as f64) as usize;
                             for tx in t0..t1 {
                                 tile.zone[ty * SIDE + tx] = zone;
                             }
@@ -534,7 +535,6 @@ impl Default for Map {
     }
 }
 
-
 /// The ground within a margin of the paved strip, on a grid of 0.25 m: its edge band and its shoulder.
 pub struct Strip {
     cells: HashMap<(i32, i32), u8>,
@@ -556,7 +556,13 @@ impl Strip {
         for st in stations {
             let mut t = -(st.right + SHOULDER);
             while t <= st.left + SHOULDER {
-                let out = if t < -st.right { -st.right - t } else if t > st.left { t - st.left } else { 0. };
+                let out = if t < -st.right {
+                    -st.right - t
+                } else if t > st.left {
+                    t - st.left
+                } else {
+                    0.
+                };
                 let depth = (t + st.right).min(st.left - t);
                 let level = if out <= ON && (out > 0. || depth > RIM) {
                     3
@@ -660,7 +666,9 @@ pub fn broad(
         let (x0, y0) = (fx.floor(), fy.floor());
         let (tx, ty) = ((fx - x0) as f32, (fy - y0) as f32);
         let (mut acc, mut total) = ([0f32; 3], 0f32);
-        for (dx, dy, wgt) in [(0, 0, (1. - tx) * (1. - ty)), (1, 0, tx * (1. - ty)), (0, 1, (1. - tx) * ty), (1, 1, tx * ty)] {
+        for (dx, dy, wgt) in
+            [(0, 0, (1. - tx) * (1. - ty)), (1, 0, tx * (1. - ty)), (0, 1, (1. - tx) * ty), (1, 1, tx * ty)]
+        {
             let (x, y) = (x0 as i64 + dx, y0 as i64 + dy);
             if x < 0 || y < 0 || x >= cw as i64 || y >= ch as i64 {
                 continue;

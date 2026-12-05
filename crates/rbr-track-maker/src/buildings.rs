@@ -11,8 +11,8 @@
 use crate::deck::quad;
 use crate::lidar;
 use crate::osm::{area, Footprint};
-use crate::wear::{self, Tones};
 use crate::trees::{distance_to, Corridor};
+use crate::wear::{self, Tones};
 use rbr_btb_writer::assembly::Corners;
 use rbr_btb_writer::geometry::Triangle;
 use rbr_btb_writer::road::Line;
@@ -483,10 +483,7 @@ pub struct Detail {
 
 /// OSM barn classes: boarded, with an arched door under `--building-detail`.
 fn is_barn_class(class: Option<&str>) -> bool {
-    matches!(
-        class,
-        Some("barn" | "stable" | "cowshed" | "farm_auxiliary" | "riding_hall" | "silo" | "greenhouse")
-    )
+    matches!(class, Some("barn" | "stable" | "cowshed" | "farm_auxiliary" | "riding_hall" | "silo" | "greenhouse"))
 }
 
 /// OSM classes drawn as clad sheds or garages with a rectangular gate.
@@ -494,8 +491,15 @@ fn is_metal_class(class: Option<&str>) -> bool {
     matches!(
         class,
         Some(
-            "garage" | "garages" | "carport" | "hangar" | "warehouse" | "industrial" | "service"
-                | "storage_tank" | "bunker"
+            "garage"
+                | "garages"
+                | "carport"
+                | "hangar"
+                | "warehouse"
+                | "industrial"
+                | "service"
+                | "storage_tank"
+                | "bunker"
         )
     )
 }
@@ -730,12 +734,7 @@ fn tri_outward(pos: [P; 3], uv: [f32; 2], outward: P) -> Triangle {
     let flip = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] > 0.;
     let pos = if flip { [pos[0], pos[2], pos[1]] } else { pos };
     let l = (outward[0] * outward[0] + outward[1] * outward[1] + outward[2] * outward[2]).sqrt().max(1e-12);
-    Triangle {
-        pos,
-        uv: [uv; 3],
-        normal: [outward.map(|v| (v / l) as f32); 3],
-        material: None,
-    }
+    Triangle { pos, uv: [uv; 3], normal: [outward.map(|v| (v / l) as f32); 3], material: None }
 }
 
 /// A stable hash of the footprint in 0..1 (same every build) for dormer sides and velux offsets.
@@ -760,8 +759,7 @@ fn roof_furniture(
 ) {
     let along = [shape.n[1], -shape.n[0]];
     let t_of = |p: V| (p[0] - shape.centre[0]) * along[0] + (p[1] - shape.centre[1]) * along[1];
-    let (t_lo, t_hi) =
-        ring.iter().map(|&p| t_of(p)).fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t), b.max(t)));
+    let (t_lo, t_hi) = ring.iter().map(|&p| t_of(p)).fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t), b.max(t)));
     if t_hi - t_lo < 3. {
         return;
     }
@@ -809,8 +807,13 @@ fn roof_furniture(
             let front = [at(-w, z_base), at(-w, z_top), at(w, z_top), at(w, z_base)];
             windows.extend(quad(front, [swatch(det.frame); 4], outward, None));
             window_layers.extend(quad_layers(front, [[0.; 2]; 4], outward, Surface::Stone));
-            let glass = [at(-w + 0.08, z_base + 0.08), at(-w + 0.08, z_top - 0.08), at(w - 0.08, z_top - 0.08), at(w - 0.08, z_base + 0.08)]
-                .map(|p| [p[0] + outward[0] * 0.02, p[1] + outward[1] * 0.02, p[2]]);
+            let glass = [
+                at(-w + 0.08, z_base + 0.08),
+                at(-w + 0.08, z_top - 0.08),
+                at(w - 0.08, z_top - 0.08),
+                at(w - 0.08, z_base + 0.08),
+            ]
+            .map(|p| [p[0] + outward[0] * 0.02, p[1] + outward[1] * 0.02, p[2]]);
             windows.extend(quad(glass, [swatch(SWATCH_GLASS); 4], outward, None));
             window_layers.extend(quad_layers(glass, [[0.; 2]; 4], outward, Surface::Stone));
             // Cheeks back upslope and a cap sloping down to the roof.
@@ -1021,27 +1024,34 @@ fn mesh(
                         let (p, q) = (w[0].0, w[1].0);
                         let g = g0 + (g1 - g0) * t;
                         let h = worn::foot(wr.seed, i, s0 + (s1 - s0) * t);
-                        (
-                            [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, g],
-                            h,
-                            s0 + (s1 - s0) * t,
-                        )
+                        ([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, g], h, s0 + (s1 - s0) * t)
                     };
                     for j in 0..pieces {
                         let ((p0, h0, m0), (p1, h1, m1)) = (at_t(j), at_t(j + 1));
                         let q = [at(p0, p0[2] - 0.1), at(p0, p0[2] + h0), at(p1, p1[2] + h1), at(p1, p1[2] - 0.1)];
                         let tone = wr.walls[i];
                         let (dark, plain) = (wear::uv(tone, 0.5), wear::uv(tone, 4.5));
-                        let uv = [[m0 as f32, up(q[0])], [m0 as f32, up(q[1])], [m1 as f32, up(q[2])], [m1 as f32, up(q[3])]]
-                            .map(|c| c.map(|v| v * grain));
+                        let uv = [
+                            [m0 as f32, up(q[0])],
+                            [m0 as f32, up(q[1])],
+                            [m1 as f32, up(q[2])],
+                            [m1 as f32, up(q[3])],
+                        ]
+                        .map(|c| c.map(|v| v * grain));
                         windows.extend(quad(q, [dark, plain, plain, dark], out, None));
                         window_layers.extend(quad_layers(q, uv, out, Surface::Stone));
                     }
                 } else {
-                    let q = [at(w[0].0, g0 - 0.1), at(w[0].0, g0 + BASE_COURSE.0), at(w[1].0, g1 + BASE_COURSE.0), at(w[1].0, g1 - 0.1)];
+                    let q = [
+                        at(w[0].0, g0 - 0.1),
+                        at(w[0].0, g0 + BASE_COURSE.0),
+                        at(w[1].0, g1 + BASE_COURSE.0),
+                        at(w[1].0, g1 - 0.1),
+                    ];
                     let sw = if surfaces.0 == Surface::Stone { SWATCH_BASE_STONE } else { SWATCH_BASE_CONCRETE };
-                    let uv = [[s0 as f32, up(q[0])], [s0 as f32, up(q[1])], [s1 as f32, up(q[2])], [s1 as f32, up(q[3])]]
-                        .map(|c| c.map(|v| v * grain));
+                    let uv =
+                        [[s0 as f32, up(q[0])], [s0 as f32, up(q[1])], [s1 as f32, up(q[2])], [s1 as f32, up(q[3])]]
+                            .map(|c| c.map(|v| v * grain));
                     windows.extend(quad(q, [swatch(sw); 4], out, None));
                     window_layers.extend(quad_layers(q, uv, out, Surface::Stone));
                 }
@@ -1056,7 +1066,8 @@ fn mesh(
                 let c = [b[0] - dir[0] * 0.3, b[1] - dir[1] * 0.3];
                 if let Some(g) = ground(c[0], c[1]) {
                     let top = shape.z(c) - 0.1;
-                    let at = |s: f64, o: f64, z: f64| [c[0] + dir[0] * s + nrm[0] * o, c[1] + dir[1] * s + nrm[1] * o, z];
+                    let at =
+                        |s: f64, o: f64, z: f64| [c[0] + dir[0] * s + nrm[0] * o, c[1] + dir[1] * s + nrm[1] * o, z];
                     let (h, o) = (PIPE / 2., 0.05 + PIPE);
                     let faces = [
                         ([at(-h, o, g), at(-h, o, top), at(h, o, top), at(h, o, g)], out),
@@ -1076,13 +1087,22 @@ fn mesh(
                             let base = 30. * ((g - PLINTH) / 30.).floor();
                             [(s_pipe + s) as f32 * grain, (z - base) as f32 * grain]
                         };
-                        worn::streak((&mut windows, &mut window_layers), &place, &photo, out, tone, (0., top, (top - g - 0.4).max(0.3), 0.36), 0.7);
+                        worn::streak(
+                            (&mut windows, &mut window_layers),
+                            &place,
+                            &photo,
+                            out,
+                            tone,
+                            (0., top, (top - g - 0.4).max(0.3), 0.36),
+                            0.7,
+                        );
                     }
                 }
                 if let Some(wr) = wear.as_deref() {
                     // Gutter overflow: streaks from the eave between the windows, away from the corners and the pipe.
                     let tone = wr.walls[i];
-                    let n_win = if with_windows && len >= 4.5 { ((len - 1.5) / WINDOW_PITCH).floor() as usize } else { 0 };
+                    let n_win =
+                        if with_windows && len >= 4.5 { ((len - 1.5) / WINDOW_PITCH).floor() as usize } else { 0 };
                     let first = (len - (n_win as f64 - 1.) * WINDOW_PITCH) / 2.;
                     for j in 0..3u64 {
                         let h = |k: u64| wear::hash(wr.seed, 3000 + i as u64 * 100 + j * 8 + k);
@@ -1096,14 +1116,24 @@ fn mesh(
                         let (x, y) = (a[0] + dir[0] * s, a[1] + dir[1] * s);
                         let Some(g) = ground(x, y) else { continue };
                         let top = shape.z([x, y]) - 0.15;
-                        let at = |s: f64, o: f64, z: f64| [a[0] + dir[0] * s + nrm[0] * o, a[1] + dir[1] * s + nrm[1] * o, z];
+                        let at = |s: f64, o: f64, z: f64| {
+                            [a[0] + dir[0] * s + nrm[0] * o, a[1] + dir[1] * s + nrm[1] * o, z]
+                        };
                         let len_s = (0.9 + 1.3 * h(2)).min(top - g - 1.0);
                         if len_s > 0.4 {
                             let photo = |s: f64, z: f64| {
                                 let base = 30. * ((g - PLINTH) / 30.).floor();
                                 [s as f32 * grain, (z - base) as f32 * grain]
                             };
-                            worn::streak((&mut windows, &mut window_layers), &at, &photo, out, tone, (s, top, len_s, 0.1 + 0.14 * h(3)), 0.4 + 0.4 * h(4));
+                            worn::streak(
+                                (&mut windows, &mut window_layers),
+                                &at,
+                                &photo,
+                                out,
+                                tone,
+                                (s, top, len_s, 0.1 + 0.14 * h(3)),
+                                0.4 + 0.4 * h(4),
+                            );
                         }
                     }
                 }
@@ -1128,7 +1158,13 @@ fn mesh(
                     let (bottom, tall, half) = if ground_door {
                         (g, DOOR.1, DOOR.0 / 2.)
                     } else {
-                        (if g_ref > g && shape.z(c) - g_ref >= PLINTH_WALL { g_ref } else { g } + SILL + FLOOR * floor as f64, win_h, win_w / 2.)
+                        (
+                            if g_ref > g && shape.z(c) - g_ref >= PLINTH_WALL { g_ref } else { g }
+                                + SILL
+                                + FLOOR * floor as f64,
+                            win_h,
+                            win_w / 2.,
+                        )
                     };
                     if bottom + tall + 0.3 >= shape.z(c) || floor >= MAX_ROWS {
                         break;
@@ -1218,14 +1254,23 @@ fn mesh(
                                     continue;
                                 }
                                 let side = if j == 0 { -1. } else { 1. };
-                                let (s_off, len_s) = (side * (0.2 + 0.4 * h(1)), (0.5 + 1.2 * h(2)).min(bottom - g - 0.4));
+                                let (s_off, len_s) =
+                                    (side * (0.2 + 0.4 * h(1)), (0.5 + 1.2 * h(2)).min(bottom - g - 0.4));
                                 if len_s > 0.3 {
                                     let place = |s: f64, o: f64, z: f64| at(s, o, z);
                                     let photo = |s: f64, z: f64| {
                                         let base = 30. * ((g - PLINTH) / 30.).floor();
                                         [(s_c + s) as f32 * grain, (z - base) as f32 * grain]
                                     };
-                                    worn::streak((&mut windows, &mut window_layers), &place, &photo, out, tone, (s_off, bottom - t - 0.01, len_s, 0.07 + 0.1 * h(3)), 0.35 + 0.5 * h(4));
+                                    worn::streak(
+                                        (&mut windows, &mut window_layers),
+                                        &place,
+                                        &photo,
+                                        out,
+                                        tone,
+                                        (s_off, bottom - t - 0.01, len_s, 0.07 + 0.1 * h(3)),
+                                        0.35 + 0.5 * h(4),
+                                    );
                                 }
                             }
                         }
@@ -1236,7 +1281,12 @@ fn mesh(
                             if s - half - w - 0.1 > 0. && s + half + w + 0.1 < len {
                                 for side in [-1., 1.] {
                                     let (s0, s1) = (side * (half + 0.06), side * (half + 0.06 + w));
-                                    let q = [at(s0, 0.035, bottom), at(s0, 0.035, z1), at(s1, 0.035, z1), at(s1, 0.035, bottom)];
+                                    let q = [
+                                        at(s0, 0.035, bottom),
+                                        at(s0, 0.035, z1),
+                                        at(s1, 0.035, z1),
+                                        at(s1, 0.035, bottom),
+                                    ];
                                     windows.extend(quad(q, [swatch(sh); 4], out, None));
                                     window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
                                 }
@@ -1249,8 +1299,10 @@ fn mesh(
                         };
                         let uv = [swatch(SWATCH_SURROUND); 4];
                         let w = half + 0.15;
-                        let slab = [at(-w, 0.03, g + 0.1), at(-w, 0.4, g + 0.1), at(w, 0.4, g + 0.1), at(w, 0.03, g + 0.1)];
-                        let face = [at(-w, 0.4, g - 0.1), at(-w, 0.4, g + 0.1), at(w, 0.4, g + 0.1), at(w, 0.4, g - 0.1)];
+                        let slab =
+                            [at(-w, 0.03, g + 0.1), at(-w, 0.4, g + 0.1), at(w, 0.4, g + 0.1), at(w, 0.03, g + 0.1)];
+                        let face =
+                            [at(-w, 0.4, g - 0.1), at(-w, 0.4, g + 0.1), at(w, 0.4, g + 0.1), at(w, 0.4, g - 0.1)];
                         for (q, outward) in [(slab, [0., 0., 1.]), (face, out)] {
                             windows.extend(quad(q, uv, outward, None));
                             window_layers.extend(quad_layers(q, [[0.; 2]; 4], outward, Surface::Stone));
@@ -1266,23 +1318,31 @@ fn mesh(
         // Two bands: worn paving, then a darker gravel fringe that melts into the ground.
         let mid = offset_ring(ring, APRON.0);
         let far = offset_ring(ring, APRON.0 + APRON_FRINGE);
-        for (inner, outer, swatch_i, lift) in [(ring, &mid, SWATCH_PAVING, APRON.1), (&mid[..], &far, SWATCH_BASE_STONE, APRON.1 - 0.015)] {
-        for i in 0..n {
-            let j = (i + 1) % n;
-            let len = (ring[j][0] - ring[i][0]).hypot(ring[j][1] - ring[i][1]);
-            let steps = (len / SEGMENT).ceil().max(1.) as usize;
-            let lerp = |p: V, q: V, t: f64| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-            for k in 0..steps {
-                let (t0, t1) = (k as f64 / steps as f64, (k + 1) as f64 / steps as f64);
-                let pts = [lerp(inner[i], inner[j], t0), lerp(outer[i], outer[j], t0), lerp(outer[i], outer[j], t1), lerp(inner[i], inner[j], t1)];
-                let q: Option<Vec<P>> = pts.iter().map(|p| ground(p[0], p[1]).map(|g| [p[0], p[1], g + lift])).collect();
-                let Some(q) = q else { continue };
-                let q = [q[0], q[1], q[2], q[3]];
-                let uv = q.map(|p| [p[0] as f32, p[1] as f32]);
-                windows.extend(quad(q, [swatch(swatch_i); 4], [0., 0., 1.], None));
-                window_layers.extend(quad_layers(q, uv, [0., 0., 1.], Surface::Stone));
+        for (inner, outer, swatch_i, lift) in
+            [(ring, &mid, SWATCH_PAVING, APRON.1), (&mid[..], &far, SWATCH_BASE_STONE, APRON.1 - 0.015)]
+        {
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let len = (ring[j][0] - ring[i][0]).hypot(ring[j][1] - ring[i][1]);
+                let steps = (len / SEGMENT).ceil().max(1.) as usize;
+                let lerp = |p: V, q: V, t: f64| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+                for k in 0..steps {
+                    let (t0, t1) = (k as f64 / steps as f64, (k + 1) as f64 / steps as f64);
+                    let pts = [
+                        lerp(inner[i], inner[j], t0),
+                        lerp(outer[i], outer[j], t0),
+                        lerp(outer[i], outer[j], t1),
+                        lerp(inner[i], inner[j], t1),
+                    ];
+                    let q: Option<Vec<P>> =
+                        pts.iter().map(|p| ground(p[0], p[1]).map(|g| [p[0], p[1], g + lift])).collect();
+                    let Some(q) = q else { continue };
+                    let q = [q[0], q[1], q[2], q[3]];
+                    let uv = q.map(|p| [p[0] as f32, p[1] as f32]);
+                    windows.extend(quad(q, [swatch(swatch_i); 4], [0., 0., 1.], None));
+                    window_layers.extend(quad_layers(q, uv, [0., 0., 1.], Surface::Stone));
+                }
             }
-        }
         }
     }
     if gate {
@@ -1301,14 +1361,18 @@ fn mesh(
             // barn is tall enough, else the rectangular leaf.
             if arched && len >= 5. && shape.z(c) > g + ARCH.1 + 0.4 {
                 let half = ARCH.0 / 2.;
-                let at = |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * gate_off, c[1] + dir[1] * t + nrm[1] * gate_off, z];
+                let at =
+                    |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * gate_off, c[1] + dir[1] * t + nrm[1] * gate_off, z];
                 let q = [at(-half, g), at(-half, g + ARCH.1), at(half, g + ARCH.1), at(half, g)];
                 windows.extend(quad(q, [swatch(SWATCH_GATE); 4], out, None));
                 window_layers.extend(quad_layers(q, [[0.; 2]; 4], out, Surface::Stone));
                 let centre = [c[0] + nrm[0] * gate_off, c[1] + nrm[1] * gate_off, g + ARCH.1];
                 let rim = |t: f64| {
-                    [centre[0] + dir[0] * half * t, centre[1] + dir[1] * half * t,
-                        centre[2] + half * (1. - t * t).sqrt().max(0.)]
+                    [
+                        centre[0] + dir[0] * half * t,
+                        centre[1] + dir[1] * half * t,
+                        centre[2] + half * (1. - t * t).sqrt().max(0.),
+                    ]
                 };
                 let mut prev = rim(-1.);
                 for s in 1..=ARCH_SEGMENTS {
@@ -1319,7 +1383,8 @@ fn mesh(
                     prev = next;
                 }
             } else {
-                let at = |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * gate_off, c[1] + dir[1] * t + nrm[1] * gate_off, z];
+                let at =
+                    |t: f64, z: f64| [c[0] + dir[0] * t + nrm[0] * gate_off, c[1] + dir[1] * t + nrm[1] * gate_off, z];
                 let half = GATE.0 / 2.;
                 let q = [at(-half, g), at(-half, g + GATE.1), at(half, g + GATE.1), at(half, g)];
                 windows.extend(quad(q, [swatch(SWATCH_GATE); 4], out, None));
@@ -1400,7 +1465,18 @@ fn mesh(
     }
     if let Some(d) = det {
         if with_windows && shape.k > 0. {
-            roof_furniture(ring, shape, d, uv_wall, uv_roof, surfaces.1, &mut roof, &mut roof_layers, &mut windows, &mut window_layers);
+            roof_furniture(
+                ring,
+                shape,
+                d,
+                uv_wall,
+                uv_roof,
+                surfaces.1,
+                &mut roof,
+                &mut roof_layers,
+                &mut windows,
+                &mut window_layers,
+            );
             verge_trim(ring, shape, &eave, d.frame, &mut windows, &mut window_layers);
             if let Some(w) = wear.as_mut() {
                 worn::roof_patches(ring, &eave, shape, w, (&mut windows, &mut window_layers));
@@ -1734,10 +1810,7 @@ fn extra_swatch(extra: &mut Vec<[u8; 3]>, c: [u8; 3]) -> [f32; 2] {
         extra.push(c);
         extra.len() - 1
     });
-    debug_assert!(
-        EXTRA_BASE + i < wear::BASE,
-        "hand colours reach the detail swatches"
-    );
+    debug_assert!(EXTRA_BASE + i < wear::BASE, "hand colours reach the detail swatches");
     swatch((EXTRA_BASE + i).min(255))
 }
 
@@ -1840,8 +1913,11 @@ fn shape_of(f: &Footprint, cloud: &Cloud, ctx: &Context, offset: f64) -> (Shape,
         return (shape, false);
     }
     // Too few returns: tags, else a house-sized default.
-    let wall =
-        f.height.map(|h| (h - 2.5).max(2.4)).or(f.levels.map(|l| l * 2.8)).unwrap_or(if area < 60. { 3. } else { DEFAULT_WALL });
+    let wall = f.height.map(|h| (h - 2.5).max(2.4)).or(f.levels.map(|l| l * 2.8)).unwrap_or(if area < 60. {
+        3.
+    } else {
+        DEFAULT_WALL
+    });
     let (_, _, half) = min_rect(&f.ring).unwrap_or((centre, u, [1., 1.]));
     let gabled = f.roof_shape.as_deref().map_or(area >= 30. && half[0] >= 1.2 * half[1], |s| s == "gabled");
     let n = [-u[1], u[0]];
@@ -1900,12 +1976,10 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         let offset = if offset.abs() < 1. { offset } else { 0. };
         let (shape, defaulted) = shape_of(f, cloud, ctx, offset);
         let style = ctx.styles.get(&f.id);
-        let shape = style
-            .filter(|s| s.eave.is_some() || s.storeys.is_some() || s.pitch.is_some())
-            .map_or_else(
-                || if is_shed(f) { shape } else { steepen(shape, &f.ring, ctx.ground) },
-                |s| restyle(shape, &f.ring, ctx.ground, s),
-            );
+        let shape = style.filter(|s| s.eave.is_some() || s.storeys.is_some() || s.pitch.is_some()).map_or_else(
+            || if is_shed(f) { shape } else { steepen(shape, &f.ring, ctx.ground) },
+            |s| restyle(shape, &f.ring, ctx.ground, s),
+        );
         let mut wall = (f.id.unsigned_abs().wrapping_mul(2_654_435_761) >> 8) as usize % WALLS.len();
         // The imagery is sunlit and sky-tinted, so it does not choose the colour: slate for houses, fibre-cement for
         // sheds, and sheds' cladding from a hash of the id (green, grey, brown, cream).
@@ -2257,8 +2331,15 @@ mod tests {
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 101]);
         let f = footprint(rect(30., 20., 10., 6.));
         let top = |styles: &HashMap<i64, ed::Style>| {
-            let ctx =
-                Context { line: &line, half: &[], ground: &ground, colour: &|_| None, styles, surf: false, detail: false };
+            let ctx = Context {
+                line: &line,
+                half: &[],
+                ground: &ground,
+                colour: &|_| None,
+                styles,
+                surf: false,
+                detail: false,
+            };
             let set = make(std::slice::from_ref(&f), &Cloud::default(), &ctx);
             let z = set.drawn.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
             (z, set)
@@ -2408,10 +2489,7 @@ mod tests {
         let mut high = 0;
         for t in velux.windows.iter().chain(&velux.roof) {
             if t.uv.iter().all(|&u| u == glass) && t.pos.iter().all(|p| p[2] > 305.) {
-                assert!(
-                    t.pos.iter().all(|p| (p[2] - shape.z([p[0], p[1]])).abs() < 0.15),
-                    "{t:?}"
-                );
+                assert!(t.pos.iter().all(|p| (p[2] - shape.z([p[0], p[1]])).abs() < 0.15), "{t:?}");
                 high += 1;
             }
         }
@@ -2477,11 +2555,20 @@ mod tests {
         assert_eq!(new.walls.len(), old.walls.len());
         assert!(new.walls.iter().zip(&old.walls).all(|(a, b)| a.pos == b.pos));
         let base = swatch(SWATCH_BASE_STONE);
-        assert!(new.windows.iter().any(|t| t.uv[0] == base && t.pos.iter().all(|p| p[2] <= 300. + BASE_COURSE.0 + 1e-6)));
+        assert!(new
+            .windows
+            .iter()
+            .any(|t| t.uv[0] == base && t.pos.iter().all(|p| p[2] <= 300. + BASE_COURSE.0 + 1e-6)));
         // Gutters and downpipes are the dark swatch, the ridge is over the roof's top.
         let dark = swatch(SWATCH_GATE);
-        assert!(new.windows.iter().any(|t| t.uv[0] == dark && t.pos.iter().any(|p| (p[2] - 300.).abs() < 1e-9)), "downpipe");
-        assert!(new.windows.iter().any(|t| t.uv[0] == dark && t.pos.iter().all(|p| p[2] > 305. && p[2] < 306.)), "gutter");
+        assert!(
+            new.windows.iter().any(|t| t.uv[0] == dark && t.pos.iter().any(|p| (p[2] - 300.).abs() < 1e-9)),
+            "downpipe"
+        );
+        assert!(
+            new.windows.iter().any(|t| t.uv[0] == dark && t.pos.iter().all(|p| p[2] > 305. && p[2] < 306.)),
+            "gutter"
+        );
         assert!(new.windows.iter().any(|t| t.pos.iter().any(|p| (p[2] - (shape.top + 0.09)).abs() < 1e-6)));
         // The apron lies on the ground (+3 cm), all outside the walls.
         let pave = swatch(SWATCH_PAVING);
