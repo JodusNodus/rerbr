@@ -1117,6 +1117,12 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (`section` chances). Chevron s 5900-6425 verge RGB before / after / video: (51-71, 64-90, 31-48) / (68-93, 70-99, 51-75) /
   (78-116, 85-118, 63-78). The verge cards' colours (`grass.rs`) and `meadow::KEEP` (without materials) changed nothing on
   these stages.
+- Warm classes (6 Dec): leaf litter `litter::LITTER` [1.12, 0.95, 0.7], `ORANGE` [1.22, 0.92, 0.6] (were [1.18, 0.88, 0.52],
+  [1.38, 0.9, 0.38]: bright orange-tan) and `detail::CHROMA_LITTER` keep 0.6: Theux 0.5-1.1 km litter R/G 1.21 -> 1.15
+  (Street View's wet litter 130, 125, 89 at Chevron 8.05 km, R/G 1.04). Brick `WALLS[15]` 90, 68, 58 (was 106, 60, 50): the
+  Chevron 8.6 km house R/G 1.66 -> 1.28, Street View's 1.30. Red tiles draw `TINTS` [1.27, 0.91, 0.8] but are still matched in
+  the photo by the old red ([`PHOTO_TINTS`]); `TERRACOTTA` 64, 43, 37. The road reads R 6-7 over G and B (mauve) against Street
+  View's neutral asphalt (128, 128, 125); `ROAD_KEEP` 0.35 made it bluer, not neutral (the asphalt photo's own cast).
 - Saturation: the renderer adds post vibrance (+25 % below saturation 0.35, `post.wgsl`) on top of the ortho grade, class tints,
   grass atlas and tint map, tree-set grades and `sat`, the road tint; all are pulled with luminance-preserving keeps
   (`ortho::KEEP`, `OLIVE_KEEP`, `meadow::KEEP`, `ROAD_KEEP`, `desat-tree-set.py`). `air.saturation` scales sky and road too.

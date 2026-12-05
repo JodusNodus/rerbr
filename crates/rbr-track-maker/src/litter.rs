@@ -12,11 +12,12 @@ const OUTER: f64 = 1.15;
 /// The litter's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255).
 /// The floor is brown beech and oak litter ([`LITTER`]) with orange drifts ([`ORANGE`]) and patches of moss and green
 /// ([`MOSS`]) over metres (world noise, so tiles agree), as the video's November floors are; the photos of the detail layers
-/// (`leaf_litter`) carry the leaves themselves.
-const LITTER: [f32; 3] = [1.18, 0.88, 0.52];
-const ORANGE: [f32; 3] = [1.38, 0.9, 0.38];
+/// (`leaf_litter`) carry the leaves themselves. Street View's wet litter is a dull olive-brown (Chevron 8.05 km bank
+/// 130, 125, 89): [1.18, 0.88, 0.52] and orange [1.38, 0.9, 0.38] drew it bright orange-tan.
+const LITTER: [f32; 3] = [1.12, 0.95, 0.7];
+const ORANGE: [f32; 3] = [1.22, 0.92, 0.6];
 const MOSS: [f32; 3] = [0.82, 1.0, 0.5];
-const LUMA: (f32, f32) = (52., 84.);
+const LUMA: (f32, f32) = (56., 90.);
 /// How much of the way to the litter a pixel goes under a crown.
 const STRENGTH: f32 = 0.85;
 /// Bucket size (m) of the crowns' index.
