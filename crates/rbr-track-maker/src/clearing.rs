@@ -37,10 +37,12 @@ pub const LOW_HEIGHT: f64 = 0.9;
 const BEND_ARC: f64 = 30.;
 
 /// A near tree model keeps nothing of itself between these heights (m) over the road's surface, over the asphalt or within
-/// [`BLOCK_SIDE`] m of its edge: eye height and the first reach of a bough, where the driver's view is.
+/// [`BLOCK_SIDE`] m of its edge: eye height and the first reach of a bough, where the driver's view is. At 4 m and 1 m a
+/// verge tree's boughs over the lane, which the video has all along, counted as in the way: Chevron 12.45-13.15 km had 94
+/// trees over the road, 67 moved back and 27 left out, now 61, 51 and 10; Theux 7.95-8.65 km 93, 79, 14, now 74, 69, 5.
 pub const BLOCK_LOW: f64 = 0.3;
-pub const BLOCK_HIGH: f64 = 4.;
-pub const BLOCK_SIDE: f64 = 1.;
+pub const BLOCK_HIGH: f64 = 3.;
+pub const BLOCK_SIDE: f64 = 0.3;
 
 /// Whether any of `vertices` (a near model in the stage's frame, `x, y, z` with `z` up) is in the zone [`BLOCK_LOW`] to
 /// [`BLOCK_HIGH`] over the road and over the asphalt or within [`BLOCK_SIDE`] of it. `probe(x, y)` is the point's clearance
@@ -229,10 +231,10 @@ mod tests {
         // A road along x with its edge at y = 2.5 on both sides, 100 m up a bank to the left (y > 0 rises).
         let probe = |p: [f64; 2]| Some((p[1].abs() - 2.5, 100.));
         assert!(blocks(&[[0., 0., 101.5]], probe), "over the asphalt at 1.5 m");
-        assert!(blocks(&[[0., 3., 101.5]], probe), "0.5 m off the edge");
-        assert!(!blocks(&[[0., 3.6, 101.5]], probe), "1.1 m off the edge");
+        assert!(blocks(&[[0., 2.7, 101.5]], probe), "0.2 m off the edge");
+        assert!(!blocks(&[[0., 3., 101.5]], probe), "0.5 m off the edge");
         assert!(!blocks(&[[0., 0., 100.2]], probe), "under 0.3 m");
-        assert!(!blocks(&[[0., 0., 104.5]], probe), "over 4 m");
+        assert!(!blocks(&[[0., 0., 103.5]], probe), "over 3 m");
         assert!(!blocks(&[[0., 0., 98.]], probe), "below the road");
         assert!(!blocks(&[[0., 0., 101.5]], |_| None), "no road near");
     }

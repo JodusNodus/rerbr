@@ -644,7 +644,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Clearing (`clearing::clear`): placements against the paved edge; shrub cards `SHRUB_GAP` 1 m off (cut, moved ≤ 2.5 m, or
   dropped); trunks ≥ 1 m; crowns starting under 4 m keep 0.5 m; tall broadleaves may overhang; inside bends (radius < 60 m) shrubs
   over 0.9 m within 2 m move back or are cut. `clearing::blocks` (`Roadside::probe`, `BLOCK_LOW/HIGH/SIDE`): a near model with
-  vertices 0.3-4 m over the asphalt or within 1 m of it draws as cards; `Models::unblock` moves the trunk out in 0.5 m steps to 2
+  vertices 0.3-3 m over the asphalt or within 0.3 m of it draws as cards (4 m and 1 m took the verge trees' boughs over the lane
+  for trees in the way: Chevron 12.45-13.15 km left out 27 and moved 67, now 10 and 51; /tmp/spa26/base/base-chevron25.jpg); `Models::unblock` moves the trunk out in 0.5 m steps to 2
   m, then narrows the crown x0.8 up to 3 times, then drops it within `BLOCKED_DROP` 8 m (a 16 m-wide card stood beside the
   driver). `COARSE_EDGE` 0.5: a flat trunk with median edges over 0.5 m at its size draws as cards (0.3 made one card wall);
   `COARSE_TEXTURING` 1.5 m for the petiolate oak's textured trunk.
