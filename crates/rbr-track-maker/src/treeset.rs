@@ -2496,7 +2496,15 @@ impl Models {
                 height = height.clamp(lo, hi);
             }
             at.push(i);
-            points.push(Point { e: t.e, n: t.n, height, neat: is_neat });
+            // The hand hedge the shrub stands in: the first trim that says the same (a hedge's trims are one a segment).
+            let own = trim.filter(|x| x.trimmed || x.min_height.is_some()).map_or(0, |x| {
+                let same = |y: &Trim| {
+                    (y.max_height, y.min_height, y.trimmed) == (x.max_height, x.min_height, x.trimmed)
+                        && y.kind == x.kind
+                };
+                1 + trims.iter().position(same).unwrap_or(0) as u32
+            });
+            points.push(Point { e: t.e, n: t.n, height, neat: is_neat, own });
             named.push(trim.filter(|x| x.trimmed).and_then(|x| hedgeset::Species::clipped(&x.kind)));
         }
         let (mut placed, mut used, mut promoted, mut neat_overgrown) = (Vec::new(), Vec::new(), Vec::new(), 0);

@@ -117,7 +117,10 @@ impl Species {
         })
     }
 
-    /// The clipped species a hand hedge's free text names (`conifer (leyland), clipped`, `beech`), if any.
+    /// The clipped species a hand hedge's free text names (`conifer (leyland), clipped`, `beech`), if any. A field
+    /// species (hawthorn, blackthorn, hazel) cut level is the flailed lane hedge, not a village one by the row's hash:
+    /// a clipped hawthorn row drew privet green (46, 67, 38) where the video's measure 51, 56, 49 and 59, 62, 52 (Theux
+    /// 5.8 km).
     pub fn clipped(text: &str) -> Option<Self> {
         let text = text.to_lowercase();
         let named = |names: &[&str]| names.iter().any(|n| text.contains(n));
@@ -129,6 +132,8 @@ impl Species {
             Some(Self::ClipBeech)
         } else if named(&["privet", "laurel", "box"]) {
             Some(Self::ClipPrivet)
+        } else if named(&["hawthorn", "blackthorn", "hazel"]) {
+            Some(Self::ClipLane)
         } else {
             None
         }
@@ -210,6 +215,9 @@ pub struct Point {
     pub n: f64,
     pub height: f64,
     pub neat: bool,
+    /// The hand hedge it stands in (0: none): points of different ones do not chain, so a hand hedge is a row of its own
+    /// beside a generated one (joined, the two took one upkeep and species between them: Theux 5.7 km).
+    pub own: u32,
 }
 
 /// A hedge as a line: its vertices, the hedge's height at each and whether it is trimmed; `used` are the indices of the
@@ -287,13 +295,9 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
             let mut v = Vec::new();
             for x in cell(p.e) - 1..=cell(p.e) + 1 {
                 for y in cell(p.n) - 1..=cell(p.n) + 1 {
-                    v.extend(
-                        grid.get(&(x, y))
-                            .into_iter()
-                            .flatten()
-                            .copied()
-                            .filter(|&j| j != i && (points[j].e - p.e).hypot(points[j].n - p.n) <= LINK),
-                    );
+                    v.extend(grid.get(&(x, y)).into_iter().flatten().copied().filter(|&j| {
+                        j != i && points[j].own == p.own && (points[j].e - p.e).hypot(points[j].n - p.n) <= LINK
+                    }));
                 }
             }
             v
@@ -1093,7 +1097,7 @@ mod tests {
         assert_eq!(Species::clipped("conifer (leyland/spruce), clipped"), Some(Species::ClipConifer));
         assert_eq!(Species::clipped("Beech"), Some(Species::ClipBeech));
         assert_eq!(Species::clipped("laurel"), Some(Species::ClipPrivet));
-        assert_eq!((Species::clipped(""), Species::clipped("hawthorn")), (None, None));
+        assert_eq!((Species::clipped(""), Species::clipped("hawthorn")), (None, Some(Species::ClipLane)));
     }
 
     #[test]
@@ -1226,7 +1230,7 @@ mod tests {
 
     #[test]
     fn leftover_trimmed_points_become_stubs_and_a_rows_own_points_do_not() {
-        let neat = |e: f64, n: f64| Point { e, n, height: 1.5, neat: true };
+        let neat = |e: f64, n: f64| Point { e, n, height: 1.5, neat: true, own: 0 };
         // A pair of points 2 m apart with a lone one 20 m away, and a row's line along n = 40.
         let points = [neat(0., 0.), neat(2., 0.), neat(20., 0.), neat(10., 41.)];
         let row = Row { line: vec![[0., 40.], [30., 40.]], heights: vec![1.5; 2], neat: true, used: vec![] };
@@ -1249,15 +1253,16 @@ mod tests {
 
     #[test]
     fn a_chain_of_shrubs_is_a_row_and_a_blob_is_not() {
-        let line: Vec<Point> =
-            (0..30).map(|i| Point { e: i as f64, n: 0.3 * (i as f64 / 5.).sin(), height: 1.5, neat: i < 20 }).collect();
+        let line: Vec<Point> = (0..30)
+            .map(|i| Point { e: i as f64, n: 0.3 * (i as f64 / 5.).sin(), height: 1.5, neat: i < 20, own: 0 })
+            .collect();
         let found = rows(&line);
         assert_eq!(found.len(), 1);
         assert!(found[0].neat && found[0].used.len() >= 28 && found[0].line.len() == found[0].heights.len());
         let blob: Vec<Point> =
-            (0..49).map(|i| Point { e: (i % 7) as f64, n: (i / 7) as f64, height: 1.5, neat: false }).collect();
+            (0..49).map(|i| Point { e: (i % 7) as f64, n: (i / 7) as f64, height: 1.5, neat: false, own: 0 }).collect();
         assert!(rows(&blob).is_empty());
-        let short: Vec<Point> = (0..4).map(|i| Point { e: i as f64, n: 0., height: 1., neat: false }).collect();
+        let short: Vec<Point> = (0..4).map(|i| Point { e: i as f64, n: 0., height: 1., neat: false, own: 0 }).collect();
         assert!(rows(&short).is_empty());
     }
 }
