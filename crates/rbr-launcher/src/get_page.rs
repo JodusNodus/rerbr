@@ -159,7 +159,9 @@ fn sites_ui(ui: &mut egui::Ui, sites: &[Site]) {
 impl Form {
     /// Opens the Get more modal over its page (Cars, Stages or Co-drivers).
     pub fn open_get_more(&mut self, what: GetMore) {
+        // Over the first start's last step, it stays.
         self.page = match what {
+            _ if self.page == Page::Welcome => Page::Welcome,
             GetMore::Cars | GetMore::Skins => Page::Cars,
             GetMore::Stages => Page::Stages,
             GetMore::Codrivers => Page::Codrivers,

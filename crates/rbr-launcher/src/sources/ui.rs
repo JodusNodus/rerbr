@@ -47,65 +47,84 @@ impl Panel {
     /// folder that is no game folder is refused with the reason.
     pub fn add_ui(&mut self, ui: &mut egui::Ui, player: &Path, enabled: bool) -> Option<Source> {
         let mut added = None;
-        ui.horizontal_wrapped(|ui| match &mut self.job {
-            Some(job) => {
-                if let Some(result) = job.ui(ui) {
-                    self.job = None;
-                    self.status = Some(match result {
-                        Ok(source) => {
-                            let text = format!("Imported {} into {}", source.label(), source.path.display());
-                            added = Some(source);
-                            Ok(text)
-                        }
-                        Err(e) if e.ends_with("cancelled") => Err("Import cancelled; nothing changed.".into()),
-                        Err(e) => Err(e),
-                    });
-                }
+        ui.horizontal_wrapped(|ui| {
+            if self.busy() {
+                added = self.progress_ui(ui);
+                return;
             }
-            None => {
-                if let Some(image) = self.offered.clone() {
-                    let name = image.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    ui.label(format!("Import the disc image {name}?"));
-                    if ui.add_enabled(enabled, egui::Button::new("Import")).clicked() {
-                        self.offered = None;
-                        self.import(image, player.to_owned());
-                        return;
-                    }
-                    if ui.button("Not now").clicked() {
-                        self.offered = None;
-                    }
+            if let Some(image) = self.offered.clone() {
+                let name = image.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                ui.label(format!("Import the disc image {name}?"));
+                if ui.add_enabled(enabled, egui::Button::new("Import")).clicked() {
+                    self.offered = None;
+                    self.import(image, player.to_owned());
                     return;
                 }
-                ui.add_enabled_ui(enabled, |ui| {
-                    let tip = "An RBR or RallySimFans install: read in place, never written";
-                    if ui.button("Add folder…").on_hover_text(tip).clicked() {
-                        if let Some(dir) = crate::job::pick_folder("A Richard Burns Rally or RallySimFans folder") {
-                            let dir = PathBuf::from(dir);
-                            match problem(&dir) {
-                                Some(why) => self.status = Some(Err(why)),
-                                None => {
-                                    let source = Source::folder(dir);
-                                    self.status = Some(Ok(format!("Added {}", source.label())));
-                                    added = Some(source);
-                                }
-                            }
-                        }
-                    }
-                    let tip = "The retail DVD's .iso: what ReRBR uses is copied into your files once";
-                    if ui.button("Import disc image…").on_hover_text(tip).clicked() {
-                        if let Some(image) = crate::job::pick_file("The Richard Burns Rally DVD image (.iso)") {
-                            self.import(PathBuf::from(image), player.to_owned());
-                        }
-                    }
-                });
+                if ui.button("Not now").clicked() {
+                    self.offered = None;
+                }
+                return;
             }
+            ui.add_enabled_ui(enabled, |ui| {
+                added = self.add_folder_button(ui);
+                self.import_button(ui, player);
+            });
         });
+        self.status_ui(ui);
+        added
+    }
+
+    /// Whether an import runs.
+    pub fn busy(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// The import's progress and Cancel while it runs; the source imported, once it has.
+    pub fn progress_ui(&mut self, ui: &mut egui::Ui) -> Option<Source> {
+        let result = self.job.as_mut()?.ui(ui)?;
+        self.job = None;
+        let (status, added) = match result {
+            Ok(source) => (Ok(format!("Imported {} into {}", source.label(), source.path.display())), Some(source)),
+            Err(e) if e.ends_with("cancelled") => (Err("Import cancelled; nothing changed.".into()), None),
+            Err(e) => (Err(e), None),
+        };
+        self.status = Some(status);
+        added
+    }
+
+    /// Add folder…: the folder chosen as a source, when it is a game folder (else the reason, in the status).
+    pub fn add_folder_button(&mut self, ui: &mut egui::Ui) -> Option<Source> {
+        let tip = "An RBR or RallySimFans install: read in place, never written";
+        if !ui.button("Add folder…").on_hover_text(tip).clicked() {
+            return None;
+        }
+        let dir = PathBuf::from(crate::job::pick_folder("A Richard Burns Rally or RallySimFans folder")?);
+        if let Some(why) = problem(&dir) {
+            self.status = Some(Err(why));
+            return None;
+        }
+        let source = Source::folder(dir);
+        self.status = Some(Ok(format!("Added {}", source.label())));
+        Some(source)
+    }
+
+    /// Import disc image…: the import of the image chosen into the player's folder `player` starts.
+    pub fn import_button(&mut self, ui: &mut egui::Ui, player: &Path) {
+        let tip = "The retail DVD's .iso: what ReRBR uses is copied into your files once";
+        if ui.button("Import disc image…").on_hover_text(tip).clicked() {
+            if let Some(image) = crate::job::pick_file("The Richard Burns Rally DVD image (.iso)") {
+                self.import(PathBuf::from(image), player.to_owned());
+            }
+        }
+    }
+
+    /// The last change's outcome.
+    pub fn status_ui(&self, ui: &mut egui::Ui) {
         match &self.status {
             Some(Ok(text)) => _ = ui.colored_label(GOOD, format!("✔ {text}")),
             Some(Err(text)) => _ = ui.add(egui::Label::new(RichText::new(format!("⚠ {text}")).color(WARN)).wrap()),
             None => {}
         }
-        added
     }
 }
 

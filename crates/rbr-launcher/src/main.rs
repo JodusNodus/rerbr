@@ -181,6 +181,7 @@ mod times;
 mod times_page;
 mod update;
 mod upscaler;
+mod welcome;
 mod window;
 
 use std::path::{Path, PathBuf};

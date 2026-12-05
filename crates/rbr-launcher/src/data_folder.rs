@@ -15,8 +15,8 @@ use egui::RichText;
 use rbr_btb::player;
 
 use crate::job::{with_path, Counter, Job, Progress, Report};
-use crate::theme::{TEXT_2, TEXT_LABEL, WARN};
-use crate::{home, sources, SETTINGS_FILE};
+use crate::theme::{TEXT_LABEL, WARN};
+use crate::{home, kit, sources, welcome, SETTINGS_FILE};
 
 /// What a move leaves behind, built again where needed: the prepared stages and pads (which name the folder they were
 /// built in), the viewer's cache and the running launcher's logs.
@@ -332,6 +332,7 @@ impl Chooser {
     /// The confirmation or the failure over the page; the move's or the missing folder's page in its place
     /// ([`Chooser::covers`]).
     pub fn ui(&mut self, ctx: &egui::Context) {
+        crate::theme::apply(ctx);
         let mut next = None;
         match &self.state {
             State::Idle | State::Ready(_) => {}
@@ -363,7 +364,7 @@ impl Chooser {
                     title,
                     |ui| _ = ui.label(RichText::new(body).color(TEXT_LABEL)),
                     |ui| {
-                        if ui.button(go).clicked() {
+                        if ui.add(kit::primary_button(go, None)).clicked() {
                             next = Some(State::Ready(plan.clone()));
                         }
                         if ui.button("Cancel").clicked() {
@@ -390,23 +391,23 @@ impl Chooser {
                     next = next.or(Some(State::Idle));
                 }
             }
-            State::Moving(job, to) => page(ctx, |ui| {
-                ui.heading("Moving your files");
-                ui.label(RichText::new(format!("To {}", to.display())).color(TEXT_2));
-                ui.add_space(8.0);
+            State::Moving(job, to) => welcome::page(ctx, |ui| {
+                let about = format!("To {}. ReRBR starts again once they have moved.", to.display());
+                welcome::heading(ui, "Moving your files", &about);
                 ui.horizontal(|ui| job.progress_ui(ui));
             }),
-            State::Missing(path, problem) => page(ctx, |ui| {
-                ui.heading("Your files' folder is not there");
-                ui.add_space(8.0);
-                ui.label(format!(
-                    "ReRBR keeps your files in {}, which is not there now. If it is on a drive that is not \
-                     connected, connect it and try again.",
+            State::Missing(path, problem) => welcome::page(ctx, |ui| {
+                let about = format!(
+                    "ReRBR keeps your files in {}, which is not there now. If it is on a drive that is not connected, \
+                     connect it and try again.",
                     path.display()
-                ));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Try again").clicked() {
+                );
+                welcome::heading(ui, "Your files' folder is not there", &about);
+                if !problem.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(problem).color(WARN)).wrap());
+                }
+                welcome::actions(ui, |ui| {
+                    if ui.add(kit::primary_button("Try again", None)).clicked() {
                         next = Some(State::Ready(Plan::Use(path.clone())));
                     }
                     if ui.button("Choose another folder…").clicked() {
@@ -417,14 +418,12 @@ impl Chooser {
                         });
                     }
                     if let Some(default) = player::default_folder() {
-                        if ui.button(format!("Use {}", default.display())).clicked() {
+                        let tip = default.display().to_string();
+                        if ui.button("Use the default folder").on_hover_text(tip).clicked() {
                             next = Some(State::Ready(Plan::Use(default)));
                         }
                     }
                 });
-                if !problem.is_empty() {
-                    ui.colored_label(WARN, problem);
-                }
             }),
         }
         if let Some(next) = next {
@@ -457,27 +456,14 @@ pub fn screenshots(dir: &Path, current: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// A dialog over the page, plain as the crash report's (the first start's page has no theme); whether it was closed.
+/// A dialog over the page with its buttons (added right to left); whether it was closed.
 fn dialog(
     ctx: &egui::Context,
     title: &str,
     body: impl FnOnce(&mut egui::Ui),
     buttons: impl FnOnce(&mut egui::Ui),
 ) -> bool {
-    let modal = egui::Modal::new(egui::Id::unique("data folder")).show(ctx, |ui| {
-        ui.set_width(560.0);
-        ui.heading(title);
-        ui.add_space(6.0);
-        body(ui);
-        ui.add_space(8.0);
-        ui.horizontal(buttons);
-    });
-    modal.should_close()
-}
-
-/// A page of its own in the window.
-fn page(ctx: &egui::Context, body: impl FnOnce(&mut egui::Ui)) {
-    ctx.root_ui(|root| _ = egui::CentralPanel::default().show(root, body));
+    kit::modal(ctx, "data folder", title, None, body, buttons).closed()
 }
 
 #[cfg(test)]
