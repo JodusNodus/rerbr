@@ -18,8 +18,10 @@
 //!   `w` side runs along; `size` replaces the footprint by a `w` x `d` rectangle (metres); `eave` is the wall height to the
 //!   eaves over the highest ground at the walls, `storeys` the same in floors of 2.8 m (`eave` wins); `roof` is `slate`,
 //!   `terracotta`, `fibre_cement` or `metal`; `pitch` the roof's slope in degrees (0 is flat); `walls` is `stone`, `render`,
-//!   `brick` or `cladding`; `colour` (`"#rrggbb"`) the colour of `render`, `cladding` or `brick` walls. Unnamed fields keep what the
-//!   build made (OSM tags, LiDAR roof fit).
+//!   `brick` or `cladding`; `colour` (`"#rrggbb"`) the colour of `render`, `cladding` or `brick` walls, named or the
+//!   building's own (a colour alone tints a brick, rendered or clad building; stone keeps its colours). A hand colour
+//!   draws as typed, where the default brick draws as `#3f241e` (its 106, 60, 50 after the built-in walls' 0.6 gain): type
+//!   the colour as it should look on screen. Unnamed fields keep what the build made (OSM tags, LiDAR roof fit).
 //! - `building_adds`: `{e, n, yaw?, size?: [w, d], eave?, storeys?, roof?, pitch?, walls?, colour?}`: a new building drawn by
 //!   the same code (defaults: 10 x 8 m, 2 storeys, slate, 35 degrees, stone). It collides within 30 m of the road.
 //! - `tree_edits`: `{e, n, class?: "tree" | "shrub", radius?, remove?, to?: [e, n], kind?, species?, height?, crown?}`;
