@@ -1,7 +1,7 @@
 //! The roadside sward: what kind of grass stands on each side of the road, decided once and read by the verge tufts
 //! (`grass`), the GPU grass's cover map (`meadow`) and the ground material's verge band (`build`).
 //!
-//! The build's default is by what stands there ([`Kind`]); the road look's `verges` override it per stretch and side.
+//! The build's default is by what stands there ([`default_kind`]); the road look's `verges` override it per stretch and side.
 
 use crate::verge::Station;
 use std::collections::HashMap;
@@ -45,6 +45,56 @@ pub const REACH: f64 = 8.;
 const CELL: f64 = 1.;
 /// The step (m) at which a side is searched out from its edge for a fence.
 pub const FENCE_STEP: f64 = 0.25;
+/// A side whose first [`REACH`] m are under crowns for this share or more is a closed wood's: no grass ([`Kind::None`]).
+pub const CLOSED: f64 = 0.7;
+
+/// A side's default kind (side 0 left, 1 right) from its point `t` m off the paved edge, as [`Map::new`] asks it.
+pub type SideDefault<'a> = dyn Fn(usize, &dyn Fn(f64) -> [f64; 2]) -> Kind + 'a;
+
+/// What stands about a side, for [`default_kind`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Around {
+    /// A wall, hedge way or guard rail within 2 m of the point 1.5 m off the edge.
+    pub barrier: bool,
+    /// A row of shrubs there that are no understorey (hedge, scrub, hand cover; not `fill`).
+    pub scrub_row: bool,
+    /// A row of any shrubs there, the understorey's `fill` too.
+    pub shrub_row: bool,
+    /// A building within 8 m.
+    pub built: bool,
+    /// The share of the side's first [`REACH`] m under crowns ([`crown_share`]).
+    pub crown_share: f64,
+    /// Under or near the woods' crowns (grown by the litter's reach).
+    pub wooded: bool,
+}
+
+/// A side's default kind: rank at a barrier or a scrub row, mown by a building, none under a closed wood's crowns
+/// ([`CLOSED`]: the video's wooded sides are leaf litter and a brown bank to the asphalt, Chevron 9.0-10.0 km, where every one
+/// drew a green tufted band), rank by a row of understorey bushes, the verge left since summer under lighter woods, else
+/// grazed. The understorey alone made 70-100 % of the closed woods' stations rank (MEASURE.md, /tmp/spa26/woods).
+pub fn default_kind(a: &Around) -> Kind {
+    match () {
+        _ if a.barrier || a.scrub_row => Kind::Rank,
+        _ if a.built => Kind::Mown,
+        _ if a.crown_share >= CLOSED => Kind::None,
+        _ if a.shrub_row => Kind::Rank,
+        _ if a.wooded => Kind::Verge,
+        _ => Kind::Grazed,
+    }
+}
+
+/// The share of a side's first [`REACH`] m under crowns: `at(t)` is the point `t` m out from the paved edge, `covered(e, n)`
+/// whether a crown is over it; sampled every half cell from a quarter cell out.
+pub fn crown_share(at: &dyn Fn(f64) -> [f64; 2], covered: &dyn Fn(f64, f64) -> bool) -> f64 {
+    let samples = (REACH / (CELL / 2.)) as usize;
+    let under = (0..samples)
+        .filter(|&k| {
+            let p = at((k as f64 + 0.5) * CELL / 2.);
+            covered(p[0], p[1])
+        })
+        .count();
+    under as f64 / samples as f64
+}
 
 /// A hand stretch: arcs along the road (m), the sides it holds for (left, right) and its kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,14 +113,14 @@ pub struct Map {
 
 impl Map {
     /// Each station side's kind over the ground from its paved edge to [`REACH`]: the last of `stretches` that holds
-    /// there, else `default(side, e, n)` at a point 1.5 m off the edge. Where that default is grazed or verge and a fence
+    /// there, else `default(side, at)`, `at(t)` the side's point `t` m off the edge. Where that default is grazed or verge and a fence
     /// (`fence(e, n)`, within [`FENCE_STEP`] of one) runs within the reach, the ground between the edge and the fence is
     /// the uncut verge and the ground beyond it is left to the field (no kind). `step` is the stations' spacing.
     pub fn new(
         stations: &[Station],
         step: f64,
         stretches: &[Stretch],
-        default: &dyn Fn(usize, f64, f64) -> Kind,
+        default: &SideDefault,
         fence: &dyn Fn(f64, f64) -> bool,
     ) -> Map {
         let mut cells = HashMap::new();
@@ -82,7 +132,7 @@ impl Map {
                     [st.centre[0] + st.normal[0] * t, st.centre[1] + st.normal[1] * t]
                 };
                 let hand = stretches.iter().rfind(|s| s.sides[side] && (s.from..=s.to).contains(&arc));
-                let kind = hand.map_or_else(|| default(side, at(1.5)[0], at(1.5)[1]), |s| s.kind);
+                let kind = hand.map_or_else(|| default(side, &at), |s| s.kind);
                 // The first fence out from the edge, where the default's grass would run under it.
                 let fenced = (hand.is_none() && matches!(kind, Kind::Grazed | Kind::Verge))
                     .then(|| {
@@ -151,7 +201,7 @@ mod tests {
             .collect();
         let fence = |_: f64, n: f64| (n - 5.).abs() < FENCE_STEP;
         let stretch = Stretch { from: 5., to: 10., sides: [true, false], kind: Kind::Grazed };
-        let map = Map::new(&stations, 0.5, &[stretch], &|_, _, _| Kind::Grazed, &fence);
+        let map = Map::new(&stations, 0.5, &[stretch], &|_, _| Kind::Grazed, &fence);
         // Before the fence the verge, beyond it nothing set; the right side has no fence: grazed.
         assert_eq!(
             (map.at(2.2, 3.5), map.at(2.2, 6.5), map.at(2.2, -6.5)),
@@ -160,7 +210,7 @@ mod tests {
         // A hand stretch holds its whole reach.
         assert_eq!(map.at(7.2, 7.5), Some(Kind::Grazed));
         // Rank by a hedge is not split.
-        let map = Map::new(&stations, 0.5, &[], &|_, _, _| Kind::Rank, &fence);
+        let map = Map::new(&stations, 0.5, &[], &|_, _| Kind::Rank, &fence);
         assert_eq!(map.at(2.2, 6.5), Some(Kind::Rank));
     }
 
@@ -171,7 +221,7 @@ mod tests {
             .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 2., right: 2., paint: [true; 2] })
             .collect();
         let stretch = Stretch { from: 5., to: 10., sides: [true, false], kind: Kind::Rank };
-        let default = |side: usize, _: f64, _: f64| if side == 0 { Kind::Grazed } else { Kind::Verge };
+        let default = |side: usize, _: &dyn Fn(f64) -> [f64; 2]| if side == 0 { Kind::Grazed } else { Kind::Verge };
         let map = Map::new(&stations, 0.5, &[stretch], &default, &|_, _| false);
         assert_eq!(
             (map.at(2.2, 4.), map.at(7.2, 4.), map.at(7.2, 9.7)),
@@ -183,5 +233,38 @@ mod tests {
         // (a cell is the last station's that reaches it, so the stretch's last station reads the next one's kind)
         let tally = map.tally(&stations);
         assert_eq!((tally[Kind::Rank as usize], tally[Kind::Verge as usize]), (10, 41));
+    }
+
+    #[test]
+    fn a_closed_canopy_side_is_bare_unless_a_row_or_a_hand_stretch_says_otherwise() {
+        // A road east along y = 0, 4 m wide; crowns over the left side from y = 2 to 8 (6 of its first 8 m), none on the right.
+        let stations: Vec<Station> = (0..41)
+            .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 2., right: 2., paint: [true; 2] })
+            .collect();
+        let covered = |_: f64, n: f64| (2. ..8.).contains(&n);
+        let default = |_: usize, at: &dyn Fn(f64) -> [f64; 2]| {
+            let wooded = covered(at(1.5)[0], at(1.5)[1]);
+            // The understorey makes a shrub row everywhere in the wood.
+            default_kind(&Around {
+                shrub_row: wooded,
+                crown_share: crown_share(at, &covered),
+                wooded,
+                ..Default::default()
+            })
+        };
+        let stretch = Stretch { from: 5., to: 10., sides: [true, false], kind: Kind::Verge };
+        let map = Map::new(&stations, 0.5, &[stretch], &default, &|_, _| false);
+        assert_eq!(
+            (map.at(2.2, 4.), map.at(7.2, 4.), map.at(2.2, -4.)),
+            (Some(Kind::None), Some(Kind::Verge), Some(Kind::Grazed))
+        );
+        // Under lighter cover (half the reach) the verge stays; a scrub row or a barrier stays rank under any cover.
+        let light = Around { crown_share: 0.5, wooded: true, ..Default::default() };
+        assert_eq!(default_kind(&light), Kind::Verge);
+        let closed = Around { crown_share: 0.75, wooded: true, ..Default::default() };
+        assert_eq!(default_kind(&closed), Kind::None);
+        assert_eq!(default_kind(&Around { scrub_row: true, ..closed }), Kind::Rank);
+        assert_eq!(default_kind(&Around { barrier: true, ..closed }), Kind::Rank);
+        assert_eq!(default_kind(&Around { built: true, ..closed }), Kind::Mown);
     }
 }
