@@ -18,8 +18,10 @@
 //!   `w` side runs along; `size` replaces the footprint by a `w` x `d` rectangle (metres); `eave` is the wall height to the
 //!   eaves over the highest ground at the walls, `storeys` the same in floors of 2.8 m (`eave` wins); `roof` is `slate`,
 //!   `terracotta`, `fibre_cement` or `metal`; `pitch` the roof's slope in degrees (0 is flat); `walls` is `stone`, `render`,
-//!   `brick` or `cladding`; `colour` (`"#rrggbb"`) the colour of `render`, `cladding` or `brick` walls. Unnamed fields keep what the
-//!   build made (OSM tags, LiDAR roof fit).
+//!   `brick` or `cladding`; `colour` (`"#rrggbb"`) the colour of `render`, `cladding` or `brick` walls, named or the
+//!   building's own (a colour alone tints a brick, rendered or clad building; stone keeps its colours). A hand colour
+//!   draws as typed, where the default brick draws as `#3f241e` (its 106, 60, 50 after the built-in walls' 0.6 gain): type
+//!   the colour as it should look on screen. Unnamed fields keep what the build made (OSM tags, LiDAR roof fit).
 //! - `building_adds`: `{e, n, yaw?, size?: [w, d], eave?, storeys?, roof?, pitch?, walls?, colour?}`: a new building drawn by
 //!   the same code (defaults: 10 x 8 m, 2 storeys, slate, 35 degrees, stone). It collides within 30 m of the road.
 //! - `tree_edits`: `{e, n, class?: "tree" | "shrub", radius?, remove?, to?: [e, n], kind?, species?, height?, crown?}`;
@@ -46,10 +48,11 @@
 //! - `overhang`: `{e, n, radius?}`: the trees standing within `radius` (default 3 m) of the point keep their boughs over
 //!   the road. Without it the build moves a near tree whose model reaches low over the asphalt back, narrows it, or
 //!   leaves it out.
-//! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket" | "post_rail" | "tape",
-//!   height?}`: a post fence along the polyline (default wood posts and wire, 1.2 m); `post_rail` is a paddock fence (square
-//!   timber posts, three boards, the top one at `height`), `tape` an electric fence (white plastic posts at most 1.05 m, two
-//!   white tapes); posts within 15 m of the road collide, wires, boards and tapes never.
+//! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket" | "post_rail" | "tape"
+//!   | "bars", height?}`: a post fence along the polyline (default wood posts and wire, 1.2 m); `post_rail` is a paddock fence
+//!   (square timber posts, three boards, the top one at `height`), `tape` an electric fence (white plastic posts at most
+//!   1.05 m, two white tapes), `bars` a galvanised tubular bar fence or field gate (round posts 3 m apart, five tubes from
+//!   0.25 m to `height`); posts within 15 m of the road collide, wires, boards, tapes and tubes never.
 //! - `poles`: `{line: [[e, n], ...], type?: "wood" | "concrete" | "none", height?, wires?, lamp?}`: a utility pole at each
 //!   point (default wood, 8 m), wires between consecutive points unless `wires` is false, a lamp head reaching over the
 //!   road on each with `lamp`. A pole within 3 m of a surveyed one
@@ -57,6 +60,13 @@
 //!   is left out.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
 //!   a wall drawn like the OSM walls (default drystone, 1.2 m high, 0.4 m thick); within 15 m of the road it collides.
+//! - `parapets`: `{e, n, left?: "stone" | "railing" | "none", right?: the same, colour?}`: the bridge whose deck lies within
+//!   30 m of the point takes these parapets, left and right as driven (the route's direction); a side not named keeps the
+//!   stone parapet. `railing` is a steel railing (posts every 2 m, rails at 0.35, 0.68 and 1.0 m) in `colour`
+//!   (`"#rrggbb"`, default a weathered green) that keeps the parapet's collision; `none` leaves the side open, without
+//!   collision.
+//! - `model_tints`: `{id, tint: [r, g, b]}`: every library model `id` in the stage (placed here or substituted by the build)
+//!   draws with its texture's colour multiplied by `tint` (each 0 to 1.5).
 //!
 //! Several files merge ([`Edits::load_many`]): in the order of their names, entries of all files side by side, and a
 //! warning for each pair of entries that address the same thing. Of two files of one name only the later path's is
@@ -118,6 +128,10 @@ pub struct Edits {
     pub poles: Vec<Poles>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub walls: Vec<Wall>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_tints: Vec<ModelTint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parapets: Vec<Parapet>,
 }
 
 /// How far an override's point may be from a generated building, metres.
@@ -171,10 +185,15 @@ impl Style {
 
     /// The wall colour as RGB.
     pub fn rgb(&self) -> Option<[u8; 3]> {
-        let c = self.colour.as_deref()?.strip_prefix('#')?;
-        let v = u32::from_str_radix(c, 16).ok().filter(|_| c.len() == 6)?;
-        Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+        hex_rgb(self.colour.as_deref()?)
     }
+}
+
+/// `"#rrggbb"` as RGB.
+pub fn hex_rgb(text: &str) -> Option<[u8; 3]> {
+    let c = text.strip_prefix('#')?;
+    let v = u32::from_str_radix(c, 16).ok().filter(|_| c.len() == 6)?;
+    Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
 }
 
 /// An override of a generated building, found by `(e, n)` (within `radius`, default [`BUILDING_RADIUS`]) or by its OSM way
@@ -478,6 +497,7 @@ pub enum FenceType {
     Picket,
     PostRail,
     Tape,
+    Bars,
 }
 
 fn default_fence_height() -> f64 {
@@ -555,6 +575,47 @@ pub struct Wall {
     /// Metres.
     #[serde(default = "default_wall_thickness")]
     pub thickness: f64,
+}
+
+/// What stands along one side of a bridge's deck.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParapetType {
+    #[default]
+    Stone,
+    Railing,
+    None,
+}
+
+/// How far (m) a [`Parapet`]'s point may lie from the deck of the bridge it names.
+pub const PARAPET_RADIUS: f64 = 30.;
+
+/// The parapets of the bridge nearest `(e, n)` (within [`PARAPET_RADIUS`] of its deck), left and right as driven.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Parapet {
+    pub e: f64,
+    pub n: f64,
+    #[serde(default)]
+    pub left: ParapetType,
+    #[serde(default)]
+    pub right: ParapetType,
+    /// `"#rrggbb"`, a railing's colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+/// A colour for every drawn library model of one id: its texture times `tint`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModelTint {
+    pub id: String,
+    pub tint: [f64; 3],
+}
+
+impl ModelTint {
+    /// The tint with each component in 0 to 1.5.
+    pub fn factors(&self) -> [f64; 3] {
+        self.tint.map(|c| c.clamp(0., 1.5))
+    }
 }
 
 /// A placed prop: what, where, and the compass heading its front faces (degrees clockwise from north; a sign's plate
@@ -655,6 +716,8 @@ pub enum Symbol {
     Bar,
     Bend,
     None,
+    /// No parking: with a `round` `blue` plate, a red rim and one red stripe.
+    NoParking,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -862,6 +925,8 @@ impl Edits {
             out.fences.extend(e.fences);
             out.poles.extend(e.poles);
             out.walls.extend(e.walls);
+            out.model_tints.extend(e.model_tints);
+            out.parapets.extend(e.parapets);
         }
         (out, warnings)
     }
@@ -949,7 +1014,8 @@ mod tests {
             "props": [
                 {"kind": "sign", "e": 748900.5, "n": 621700.25, "yaw": 90, "shape": "round", "plate": "blue"},
                 {"kind": "bales", "e": 1, "n": 2, "count": 6, "wrap": "green"},
-                {"kind": "marker", "e": 3, "n": 4}
+                {"kind": "marker", "e": 3, "n": 4},
+                {"kind": "sign", "e": 5, "n": 6, "shape": "round", "plate": "blue", "symbol": "no_parking"}
             ],
             "remove": [{"e": 10, "n": 20, "r": 3}, {"e": 0, "n": 0, "r": 1, "what": ["trees"]}]
         }"#;
@@ -957,6 +1023,8 @@ mod tests {
         assert_eq!(edits.props[0].kind, Kind::Sign { shape: Shape::Round, plate: Plate::Blue, symbol: Symbol::Bar });
         assert_eq!(edits.props[1].kind, Kind::Bales { count: 6, pyramid: false, wrap: Wrap::Green });
         assert_eq!(edits.props[2].yaw, 0.);
+        let no_parking = Kind::Sign { shape: Shape::Round, plate: Plate::Blue, symbol: Symbol::NoParking };
+        assert_eq!(edits.props[3].kind, no_parking);
         assert_eq!(edits.remove[0].what, Class::all());
         assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
     }
@@ -1062,7 +1130,8 @@ mod tests {
         let text = r#"{"version": 2,
             "fences": [{"line": [[0, 0], [10, 0]]}, {"line": [[0, 5], [10, 5]], "type": "mesh", "height": 1.8},
                        {"line": [[0, 9], [4, 9]], "type": "concrete_post_wire"}, {"line": [[0, 2], [4, 2]], "type": "picket"},
-                       {"line": [[0, 3], [4, 3]], "type": "post_rail"}, {"line": [[0, 4], [4, 4]], "type": "tape"}],
+                       {"line": [[0, 3], [4, 3]], "type": "post_rail"}, {"line": [[0, 4], [4, 4]], "type": "tape"},
+                       {"line": [[0, 6], [4, 6]], "type": "bars"}],
             "walls": [{"line": [[0, 0], [15, 0]]}, {"line": [[0, 1], [15, 1]], "type": "concrete", "height": 1.8, "thickness": 0.6}],
             "patches": [{"polygon": [[0, 0], [5, 0], [5, 5]], "ground": "dirt"}]}"#;
         let edits = Edits::from_json(text).unwrap();
@@ -1071,6 +1140,7 @@ mod tests {
         assert_eq!(edits.fences[2].kind, FenceType::ConcretePostWire);
         assert_eq!(edits.fences[3].kind, FenceType::Picket);
         assert_eq!((edits.fences[4].kind, edits.fences[5].kind), (FenceType::PostRail, FenceType::Tape));
+        assert_eq!((edits.fences[6].kind, edits.fences[6].height), (FenceType::Bars, 1.2));
         assert_eq!(
             (edits.walls[0].kind, edits.walls[0].height, edits.walls[0].thickness),
             (WallType::Drystone, 1.2, 0.4)
@@ -1153,6 +1223,31 @@ mod tests {
         assert!(edits.overhang[0].contains(12.9, 0.) && !edits.overhang[0].contains(13.1, 0.));
         assert!(!edits.overhang[1].contains(1.1, 0.));
         assert!(!Edits::new("x").to_json().contains("overhang"));
+    }
+
+    #[test]
+    fn parapets_parse_with_stone_where_a_side_is_not_named() {
+        let text = r##"{"version": 2, "parapets": [{"e": 1, "n": 2, "left": "railing", "colour": "#3f6b4a"},
+            {"e": 3, "n": 4, "right": "none"}]}"##;
+        let edits = Edits::from_json(text).unwrap();
+        let p = &edits.parapets;
+        assert_eq!((p[0].left, p[0].right), (ParapetType::Railing, ParapetType::Stone));
+        assert_eq!(p[0].colour.as_deref().and_then(hex_rgb), Some([0x3f, 0x6b, 0x4a]));
+        assert_eq!((p[1].left, p[1].right, p[1].colour.as_deref()), (ParapetType::Stone, ParapetType::None, None));
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+        assert!(!Edits::new("x").to_json().contains("parapets"));
+        assert!(Edits::from_json(r#"{"version": 2, "parapets": [{"e": 1, "n": 2, "left": "glass"}]}"#).is_err());
+    }
+
+    #[test]
+    fn model_tints_parse_and_clamp() {
+        let text = r#"{"version": 2, "model_tints": [{"id": "sketchfab/log_pile", "tint": [0.55, 0.5, 2]}]}"#;
+        let edits = Edits::from_json(text).unwrap();
+        assert_eq!(edits.model_tints[0].id, "sketchfab/log_pile");
+        assert_eq!(edits.model_tints[0].factors(), [0.55, 0.5, 1.5]);
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+        assert!(!Edits::new("x").to_json().contains("model_tints"));
+        assert!(Edits::from_json(r#"{"version": 2, "model_tints": [{"id": "a", "tint": [1, 1]}]}"#).is_err());
     }
 
     #[test]

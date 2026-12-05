@@ -4,9 +4,11 @@
 //!
 //! Chevron's two bridges (the onboard video, 2024): masonry parapets with a coping, about a metre high, a green steel
 //! railing on parts; the deck's returns in the point cloud show no parapet above the road surface (class 10 holds the
-//! whole structure, 0.3 m under the road to its level), so the height is the video's and the tidy standard one.
+//! whole structure, 0.3 m under the road to its level), so the height is the video's and the tidy standard one. The
+//! edits' `parapets` ([`sides`]) put a steel railing on a side instead (it keeps the parapet's collision) or leave it open.
 use crate::bridge::Bridge;
 use rbr_btb_writer::geometry::Triangle;
+use rbr_stage_edits::{self as ed, ParapetType};
 
 /// The slab's top lies this far under the deck's height (the road surface follows it to a centimetre or two, the
 /// ribbon floats 2 cm over that), metres: flat along the edges, not as ragged as the surface's cross-section.
@@ -16,6 +18,51 @@ const SLAB: f64 = 0.6;
 /// The parapet's height over the road surface and its thickness, metres.
 const PARAPET: f64 = 0.9;
 const THICK: f64 = 0.35;
+/// A railing: its square posts' side and the rows (about a metre apart) between two posts, the rails' heights and radius,
+/// and how far its line stands in from the deck's edge, metres.
+const RAIL_POST: f64 = 0.08;
+const RAIL_POST_EVERY: usize = 2;
+const RAILS: [f64; 3] = [0.35, 0.68, 1.0];
+const RAIL_TUBE: f64 = 0.03;
+const RAIL_INSET: f64 = 0.1;
+/// A railing's colour without one named: weathered green steel (the video's, Chevron s7810).
+pub const RAILING_GREEN: [u8; 3] = [0x3f, 0x6b, 0x4a];
+
+/// What a deck carries along its left and right edges (as driven) and a railing's colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sides {
+    pub kinds: [ParapetType; 2],
+    pub colour: [u8; 3],
+}
+
+impl Default for Sides {
+    fn default() -> Self {
+        Sides { kinds: [ParapetType::Stone; 2], colour: RAILING_GREEN }
+    }
+}
+
+/// Each bridge's sides from the edits' `parapets` (an entry names the bridge whose deck point lies nearest its point,
+/// within [`ed::PARAPET_RADIUS`]; a later entry wins), and the entries that named none.
+pub fn sides(bridges: &[Bridge], parapets: &[ed::Parapet]) -> (Vec<Sides>, Vec<usize>) {
+    let mut out = vec![Sides::default(); bridges.len()];
+    let mut unmatched = Vec::new();
+    for (k, p) in parapets.iter().enumerate() {
+        let near = bridges
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (i, b.deck.points.iter().map(|q| (q[0] - p.e).hypot(q[1] - p.n)).fold(f64::MAX, f64::min)))
+            .filter(|(_, d)| *d <= ed::PARAPET_RADIUS)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        match near {
+            Some((i, _)) => {
+                let colour = p.colour.as_deref().and_then(ed::hex_rgb).unwrap_or(RAILING_GREEN);
+                out[i] = Sides { kinds: [p.left, p.right], colour };
+            }
+            None => unmatched.push(k),
+        }
+    }
+    (out, unmatched)
+}
 
 /// Whether a drawn deck face is the slab's top (the strip between the road's edge and a parapet, which reads as pale
 /// stone under the stone photo): an up face wider than a coping (`THICK`) across the deck's uv.
@@ -29,6 +76,9 @@ pub(crate) fn is_slab_top(t: &Triangle, period: f64) -> bool {
 pub struct Deck {
     pub drawn: Vec<Triangle>,
     pub collision: Vec<Triangle>,
+    /// The railings' posts and rails, in `colour`.
+    pub railing: Vec<Triangle>,
+    pub colour: [u8; 3],
 }
 
 pub(crate) type P = [f64; 3];
@@ -54,11 +104,11 @@ pub(crate) fn quad(corners: [P; 4], uv: [[f32; 2]; 4], outward: P, material: Opt
     })
 }
 
-/// The deck of `bridge`: a section every deck-line point (a metre), the parapets' collision on `wall` (a surface id).
-/// UVs repeat every `period` metres.
-pub fn build(bridge: &Bridge, wall: u32, period: f64) -> Deck {
+/// The deck of `bridge`: a section every deck-line point (a metre), the parapets' collision on `wall` (a surface id),
+/// each side as `sides` has it. UVs repeat every `period` metres.
+pub fn build(bridge: &Bridge, wall: u32, period: f64, sides: &Sides) -> Deck {
     let line = &bridge.deck;
-    let (mut drawn, mut collision) = (Vec::new(), Vec::new());
+    let (mut drawn, mut collision, mut railing) = (Vec::new(), Vec::new(), Vec::new());
     // Per section: the left and right edge points and the middle on the slab's top, with the left normal.
     struct Row {
         s: f64,
@@ -116,7 +166,17 @@ pub fn build(bridge: &Bridge, wall: u32, period: f64) -> Deck {
             let deep = |p: P| lift(p, -SLAB);
             let uv_side = [[0., u0], [SLAB as f32 / period as f32, u0], [SLAB as f32 / period as f32, u1], [0., u1]];
             drawn.extend(quad([e0, deep(e0), deep(e1), e1], uv_side, out, None));
-            // Parapet: from the edge `THICK` inward, up to the coping; faces out, in, up, drawn and colliding.
+            let kind = sides.kinds[side];
+            if kind == ParapetType::None {
+                continue;
+            }
+            if kind == ParapetType::Railing {
+                let at = |p: P, h: f64| [p[0] + inward[0] * RAIL_INSET, p[1] + inward[1] * RAIL_INSET, p[2] + h];
+                for h in RAILS {
+                    crate::lines::tube(&mut railing, at(e0, h), at(e1, h), RAIL_TUBE, RAIL_TUBE, 6, false, None);
+                }
+            }
+            // Parapet: from the edge `THICK` inward, up to the coping; faces out, in, up, drawn (stone) and colliding.
             let step = |p: P| [p[0] + inward[0] * THICK, p[1] + inward[1] * THICK, p[2]];
             let (i0, i1) = (step(e0), step(e1));
             let (t0, t1, j0, j1) = (lift(e0, PARAPET), lift(e1, PARAPET), lift(i0, PARAPET), lift(i1, PARAPET));
@@ -124,24 +184,55 @@ pub fn build(bridge: &Bridge, wall: u32, period: f64) -> Deck {
                 [[0., u0], [PARAPET as f32 / period as f32, u0], [PARAPET as f32 / period as f32, u1], [0., u1]];
             let uv_top = [[0., u0], [THICK as f32 / period as f32, u0], [THICK as f32 / period as f32, u1], [0., u1]];
             for (faces, material) in [(&mut drawn, None), (&mut collision, Some(wall))] {
+                if material.is_none() && kind == ParapetType::Railing {
+                    continue;
+                }
                 faces.extend(quad([e0, t0, t1, e1], uv_wall, out, material));
                 faces.extend(quad([i0, j0, j1, i1], uv_wall, inward, material));
                 faces.extend(quad([t0, j0, j1, t1], uv_top, up, material));
             }
         }
     }
+    // A railing's square posts, every [`RAIL_POST_EVERY`] rows and at both ends.
+    let last = rows.len() - 1;
+    for (_, row) in rows.iter().enumerate().filter(|(i, _)| i % RAIL_POST_EVERY == 0 || *i == last) {
+        for (k, (edge, side)) in [(row.left, 1.), (row.right, -1.)].into_iter().enumerate() {
+            if sides.kinds[k] != ParapetType::Railing {
+                continue;
+            }
+            let d = RAIL_INSET * side;
+            let foot = [edge[0] - row.normal[0] * d, edge[1] - row.normal[1] * d, edge[2]];
+            let top = lift(foot, RAILS[2] + RAIL_TUBE);
+            crate::lines::tube(
+                &mut railing,
+                foot,
+                top,
+                RAIL_POST / 2f64.sqrt(),
+                RAIL_POST / 2f64.sqrt(),
+                4,
+                true,
+                None,
+            );
+        }
+    }
     // The ends: a cap on each parapet, so the wall has no open end to catch a wheel's ray.
     for (row, sign) in [(&rows[0], -1.), (&rows[rows.len() - 1], 1.)] {
         let t = [row.normal[1] * sign, -row.normal[0] * sign, 0.];
-        for (edge, side) in [(row.left, 1.), (row.right, -1.)] {
+        for (k, (edge, side)) in [(row.left, 1.), (row.right, -1.)].into_iter().enumerate() {
+            let kind = sides.kinds[k];
+            if kind == ParapetType::None {
+                continue;
+            }
             let inner = [edge[0] - row.normal[0] * side * THICK, edge[1] - row.normal[1] * side * THICK, edge[2]];
             let cap = [edge, lift(edge, PARAPET), lift(inner, PARAPET), inner];
             let uv = [[0., 0.], [0., 1.], [1., 1.], [1., 0.]];
-            drawn.extend(quad(cap, uv, t, None));
+            if kind == ParapetType::Stone {
+                drawn.extend(quad(cap, uv, t, None));
+            }
             collision.extend(quad(cap, uv, t, Some(wall)));
         }
     }
-    Deck { drawn, collision }
+    Deck { drawn, collision, railing, colour: sides.colour }
 }
 
 #[cfg(test)]
@@ -156,7 +247,8 @@ mod tests {
 
     #[test]
     fn the_deck_is_a_slab_with_parapets_that_collide_and_faces_that_look_outward() {
-        let deck = build(&bridge(), 113, 4.);
+        let deck = build(&bridge(), 113, 4., &Sides::default());
+        assert!(deck.railing.is_empty());
         assert!(!deck.drawn.is_empty() && !deck.collision.is_empty());
         assert!(deck.collision.iter().all(|t| t.material == Some(113)));
         // Collision sits only on the parapets: within a metre of the edges and from the surface up to the coping.
@@ -178,5 +270,35 @@ mod tests {
         assert_eq!(tops, 4 * 20);
         // Open underneath: nothing lower than the slab.
         assert!(deck.drawn.iter().flat_map(|t| t.pos).all(|p| p[2] >= 10. - SEAT - SLAB - 1e-9));
+    }
+
+    #[test]
+    fn a_railing_keeps_the_parapets_collision_and_an_open_side_has_none() {
+        let stone = build(&bridge(), 113, 4., &Sides::default());
+        let sides = Sides { kinds: [ParapetType::Railing, ParapetType::None], colour: [1, 2, 3] };
+        let deck = build(&bridge(), 113, 4., &sides);
+        assert_eq!(deck.colour, [1, 2, 3]);
+        // The left (+y) collides as the stone parapet did, the right not at all.
+        let left = |ts: &[Triangle]| ts.iter().filter(|t| t.pos.iter().all(|p| p[1] > 0.)).cloned().collect::<Vec<_>>();
+        assert_eq!(left(&deck.collision), left(&stone.collision));
+        assert!(deck.collision.iter().all(|t| t.pos.iter().all(|p| p[1] > 0.)));
+        // No stone above the slab, and the railing stands on the left: posts every 2 m (11 of them over 20 m) and
+        // three rails, the top one at 1 m.
+        assert!(deck.drawn.iter().flat_map(|t| t.pos).all(|p| p[2] <= 10. - SEAT + 1e-9));
+        assert!(deck.railing.iter().flat_map(|t| t.pos).all(|p| (p[1] - (4. - RAIL_INSET)).abs() < 0.07));
+        let top = deck.railing.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
+        assert!((top - (10. - SEAT + 1.0 + RAIL_TUBE)).abs() < 1e-6, "{top}");
+        assert_eq!(deck.railing.len(), 20 * 3 * 6 * 2 + 11 * 4 * 4);
+    }
+
+    #[test]
+    fn a_parapet_entry_names_the_bridge_within_its_reach() {
+        let far = Bridge { deck: Line::new(vec![[500., 0., 10.], [520., 0., 10.]], vec![8.; 2]), half: 4., depth: 3. };
+        let entry =
+            |e: f64| ed::Parapet { e, n: 5., left: ParapetType::Railing, right: ParapetType::Stone, colour: None };
+        let (sides, unmatched) = sides(&[bridge(), far], &[entry(10.), entry(540.), entry(200.)]);
+        assert_eq!(sides[0].kinds, [ParapetType::Railing, ParapetType::Stone]);
+        assert_eq!((sides[1].kinds[0], sides[1].colour), (ParapetType::Railing, RAILING_GREEN));
+        assert_eq!(unmatched, [2]);
     }
 }

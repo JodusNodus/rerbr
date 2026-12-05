@@ -1876,7 +1876,14 @@ fn styled(s: &ed::Style, base: Look, extra: &mut Vec<[u8; 3]>) -> Look {
         Some(ed::Walls::Cladding) => {
             (house, uv_wall, surfaces.0) = (false, extra_swatch(extra, rgb.unwrap_or([70, 80, 70])), Surface::Metal);
         }
-        None => {}
+        None => {
+            // A colour alone tints the building's own walls: brick, render or a shed's cladding; stone keeps its colours.
+            let own =
+                surfaces.0 == Surface::Brick || !house || (surfaces.0 == Surface::Stone && RENDER.contains(&wall));
+            if let Some(c) = rgb.filter(|_| own) {
+                uv_wall = extra_swatch(extra, c);
+            }
+        }
     }
     match s.roof {
         Some(ed::Roof::Slate) => (uv_roof, surfaces.1) = (swatch(SLATE_TINT * 16 + SLATE_COLUMN), Surface::Slate),
@@ -2373,6 +2380,23 @@ mod tests {
         let by_storeys = ed::Style { storeys: Some(3.), pitch: Some(0.), ..ed::Style::default() };
         let (flat, _) = top(&HashMap::from([(5, by_storeys)]));
         assert!((flat - 108.4).abs() < 0.5, "{flat}");
+    }
+
+    #[test]
+    fn a_colour_alone_tints_brick_render_and_sheds_but_not_stone() {
+        let colour = ed::Style { colour: Some("#6b3a2e".into()), ..ed::Style::default() };
+        let roof = swatch(SLATE_TINT * 16 + SLATE_COLUMN);
+        let look = |wall: usize, house: bool, surface: Surface| {
+            let mut extra = Vec::new();
+            let base = (wall, house, swatch(WALL_BASE + wall), roof, (surface, Surface::Slate));
+            (styled(&colour, base, &mut extra).2, extra)
+        };
+        for (wall, house, surface) in
+            [(15, true, Surface::Brick), (RENDER[0], true, Surface::Stone), (0, false, Surface::Metal)]
+        {
+            assert_eq!(look(wall, house, surface), (swatch(EXTRA_BASE), vec![[0x6b, 0x3a, 0x2e]]));
+        }
+        assert_eq!(look(0, true, Surface::Stone), (swatch(WALL_BASE), vec![]));
     }
 
     #[test]
