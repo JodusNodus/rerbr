@@ -833,6 +833,8 @@ const TRACK_GRAVEL: usize = 200_001;
 /// the asphalt beside them in sun (Chevron 2.55 km), the overcast onboard's barely lighter; at 1.1 they drew 1.24 times
 /// it from the seat (lab Chevron s3075), at 1.2 flat 1.75, near white.
 const CONCRETE: f32 = 1.02;
+/// Metres about a gutter's faces kept clear of the GPU grass.
+const GUTTER_GRASS: f64 = 0.05;
 const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
@@ -3038,9 +3040,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
             meadow.block(&verge_stations, 0.3);
             meadow.block_faces(&stubs.drawn, 0.3);
-            // Nor on a gutter's concrete: the sward stood over the strips in clumps, white blocks from the seat.
+            // Nor on a gutter's concrete (the sward stood over the strips in clumps, white blocks from the seat), but up to
+            // its outer edge or a kerb's back: at 0.5 m about them a bare band beside the strip read as a kerb.
             for (_, faces) in &gutters.pieces {
-                meadow.block_faces(faces, 0.5);
+                meadow.block_faces(faces, GUTTER_GRASS);
             }
             // Nor on a hand patch of gravel or dirt.
             meadow.block_faces(&cover[0], 0.3);

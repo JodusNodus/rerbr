@@ -420,9 +420,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Texture `gutters::texture` (no cross joints: Street View 2.5-3.0 km looking down shows cast strips): mottled, a dark
   joint line, soil and moss over the outer part in patches, at `CONCRETE` x the road's luma (1.02: from the seat 1.13-1.25
   times the asphalt beside it; flat at 1.1 it was 1.24-1.50). `verge::mute` stops the verge paint beside it and the GPU
-  grass's cover is blocked under the strips and 0.5 m about them (`meadow.block_faces`): the sward stood on them in
-  clumps, white blocks from the seat (Chevron 2.55 km); the bare 0.5 m between strip and grass is what the video does not
-  show. Chevron: villages and the cemetery.
+  grass's cover is blocked under the strips and 0.05 m about them (`GUTTER_GRASS`, `meadow.block_faces`): with none the
+  sward stood on them in clumps (Chevron 2.55 km); at 0.5 m a pale bare band lay between strip and grass, read as a kerb
+  (lab 3.0-3.5 km). The verge tufts stay muted beside a gutter (`verge::mute`). Chevron: villages and the cemetery.
 - Shoulder (`shoulder.rs`, `road::shoulder_texture`): drawn-only 0.4-0.8 m strip outside the chamfer's foot (mud rim, soil with
   stones, olive blades), none under crowns, not drawn with `--ground-material`.
 - `ReRbrSheen` is written but the renderer shades it only on opaque draws; the ribbon is translucent, so damp is diffuse only.
