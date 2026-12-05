@@ -242,10 +242,23 @@ impl App {
                 ui.heading("Welcome to ReRBR");
                 ui.add_space(8.0);
                 ui.label("ReRBR plays rally stages with NGP 7's physics.");
-                ui.add_space(8.0);
+                ui.add_space(12.0);
+                ui.strong("1. Where ReRBR keeps your files");
                 ui.label(
-                    "Add where your stages and cars come from: your Richard Burns Rally or RallySimFans folder (only \
-                      read), or the retail DVD image (what ReRBR uses is copied into your files once).",
+                    "Settings, saves, replays, and what you add: cars, stages, an imported disc. These can take tens \
+                     of GB, so choose a drive with room.",
+                );
+                ui.horizontal(|ui| {
+                    ui.monospace(player.display().to_string());
+                    if data_folder::Chooser::offered() && ui.button("Change…").clicked() {
+                        self.folder.change(&player);
+                    }
+                });
+                ui.add_space(12.0);
+                ui.strong("2. Where your stages and cars come from");
+                ui.label(
+                    "Your Richard Burns Rally or RallySimFans folder (only read), or the retail DVD image (what ReRBR \
+                      uses is copied into your files once).",
                 );
                 ui.add_space(4.0);
                 if let Some(found) = &self.found {
@@ -266,18 +279,6 @@ impl App {
                 }
                 if !self.error.is_empty() {
                     ui.colored_label(WARN, &self.error);
-                }
-                if data_folder::Chooser::offered() {
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        ui.label(format!(
-                            "ReRBR keeps your files (settings, saves, what you add) in {}.",
-                            player.display()
-                        ));
-                        if ui.button("Change…").clicked() {
-                            self.folder.change(&player);
-                        }
-                    });
                 }
             })
         });
