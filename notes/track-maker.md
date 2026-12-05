@@ -888,6 +888,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   The yards' tracks, drives and areas are land class zones in the picture too (`Yards::zones`: dirt bare soil, gravel a
   yard; hand patches win): with the surface id alone the painted meadow showed flat and pale where the grass keeps off them
   (Chevron route 13509, the track leaving the hairpin).
+  A gravel strip's stone is graded three quarters to grey (`tracks::gravel_colour`): the packs' gravel photo is brown river
+  stone and drew a drive as soil where Street View has grey crushed limestone (Chevron route 3345).
 - Model props (`propmodel`, `propindex`): `gltf::Gltf::scene` flattens TRS/matrix hierarchies, GLB, embedded and PNG maps,
   `baseColorFactor`, `COLOR_0`. Prop frame x right, y forward, z up, lowest point 0; `yaw` compass degrees of the front; feet 5 cm
   under the mean ground; box collider for `collides` models within 15 m off the strip. Index `--props-index`, `$RBR_PROPS_INDEX`,

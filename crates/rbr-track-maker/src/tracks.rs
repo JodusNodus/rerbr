@@ -213,10 +213,9 @@ pub fn textures_in(grass: &Path, rock: &Path, gravel: Option<&Path>) -> Result<(
             // Gravel: the stone photo (the surf pack's gravel photo when given), paler, the whole width but for
             // a ragged edge.
             let edge = 1. - smooth(0.78 + wander(x.signum(), v), 0.97 + wander(x.signum(), v), a);
-            let stone = grav.as_ref().map(|g| sample(g, sx, sy)).unwrap_or(r);
-            let mix = 0.4;
+            let stone = gravel_colour(grav.as_ref().map(|g| sample(g, sx, sy)).unwrap_or(r));
             for c in 0..3 {
-                gravel[k + c] = ((stone[c] * mix + [0.012, 0.011, 0.01][c]).clamp(0., 1.) * 255.) as u8;
+                gravel[k + c] = (stone[c].clamp(0., 1.) * 255.) as u8;
             }
             gravel[k + 3] = (edge.clamp(0., 1.) * 255.) as u8;
         }
@@ -225,9 +224,28 @@ pub fn textures_in(grass: &Path, rock: &Path, gravel: Option<&Path>) -> Result<(
     Ok((encode(ruts), encode(gravel)))
 }
 
+/// How far a gravel strip's stone goes to the grey of its own brightness, and what it is lit by.
+const GRAVEL_GREY: f64 = 0.75;
+const GRAVEL_GAIN: f64 = 0.5;
+
+/// A gravel strip's colour from its photo's: the Ardennes' drives and forest roads are crushed grey limestone (Street
+/// View, Chevron route 3345), the packs' gravel photos brown river stone, which drew as a strip of soil.
+fn gravel_colour(stone: [f64; 3]) -> [f64; 3] {
+    let luma = 0.299 * stone[0] + 0.587 * stone[1] + 0.114 * stone[2];
+    [0, 1, 2].map(|c| (stone[c] + (luma - stone[c]) * GRAVEL_GREY) * GRAVEL_GAIN + [0.012, 0.011, 0.01][c])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_brown_gravel_photo_draws_as_grey_stone_a_little_warm() {
+        // The pack's gravel photo's mean.
+        let [r, g, b] = gravel_colour([80. / 255., 62. / 255., 44. / 255.]);
+        assert!(r > g && g > b, "{r} {g} {b}");
+        assert!(r - b < 0.03 && (0.11..0.16).contains(&g), "{r} {g} {b}");
+    }
 
     fn way(class: &str, surface: Option<&str>, tracktype: Option<&str>) -> Highway {
         Highway {
