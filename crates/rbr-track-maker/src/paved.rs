@@ -218,9 +218,10 @@ const SIGMA_WIDTH: f64 = 15.;
 const MEDIAN_MIDDLE: usize = 21;
 const SIGMA_MIDDLE: f64 = 8.;
 /// The driveline's wheel tracks (0.75 m either side) stay on the road: it reaches this far each side of the line, and
-/// is at least [`NARROWEST_ROAD`] wide, so a car always fits.
+/// is at least [`NARROWEST_ROAD`] wide, so a car (1.8 m) always fits. At 2.8 the floor raised a third of Theux's
+/// stations; Street View looking down puts Theux's farm lanes at 2.0-2.1 m (s1300, s1875, s8475) and the photo 2.0 m at s9300-9350 (/tmp/spa26/width, 5 Dec).
 const WHEELS: f64 = 1.;
-pub const NARROWEST_ROAD: f64 = 2.8;
+pub const NARROWEST_ROAD: f64 = 2.4;
 
 /// The road's two edges at each station (offsets right and left of the line, negative then positive), smoothed along
 /// the road; where none were found the edges' medians over the whole stretch.
@@ -370,6 +371,16 @@ mod tests {
         assert!(strips.iter().all(|s| s.edges.is_none()));
         let [lo, hi] = extents(&strips);
         assert!(lo.iter().zip(&hi).all(|(l, h)| h - l >= NARROWEST_ROAD && *l <= -WHEELS && *h >= WHEELS));
+    }
+
+    #[test]
+    fn a_2_4_m_lane_keeps_its_width_and_a_2_m_one_is_raised_to_it() {
+        let lane =
+            |half: f64| (0..50).map(|k| Strip { s: f64::from(k) * 2., edges: Some((-half, half)) }).collect::<Vec<_>>();
+        let [lo, hi] = extents_fitted(&lane(1.2));
+        assert!(lo.iter().zip(&hi).all(|(l, h)| (h - l - 2.4).abs() < 1e-9));
+        let [lo, hi] = extents_fitted(&lane(1.));
+        assert!(lo.iter().zip(&hi).all(|(l, h)| (h - l - 2.4).abs() < 1e-9 && (l + h).abs() < 1e-9));
     }
 
     #[test]

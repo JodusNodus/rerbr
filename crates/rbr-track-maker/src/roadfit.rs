@@ -44,8 +44,9 @@ const W_FLAT: f64 = 0.3;
 /// Cross-slope (over 1 m) up to which a bin is flat, and from which it is a bank (-1 x [`W_FLAT`]).
 const FLAT: f64 = 0.08;
 const BANK: f64 = 0.25;
-/// The strip is between these widths, metres.
-const NARROWEST: f64 = 2.5;
+/// The strip is between these widths, metres. At 2.5 the narrowest lanes were drawn wider than they are: Street View looking down puts Theux's farm lanes at 2.0-2.1 m (s1300, s1875, s8475) and the photo 2.0 m at s9300-9350
+/// (/tmp/spa26/width, 5 Dec).
+const NARROWEST: f64 = 2.2;
 const WIDEST: f64 = 9.;
 /// OSM's pull on the strip's middle: `OSM_WEIGHT` x (miss / `OSM_SIGMA`)^2, at most `CAP`; the width's towards
 /// [`USUAL_WIDTH`] and the middle's towards the line likewise.
@@ -59,8 +60,9 @@ const LINE_SIGMA: f64 = 3.;
 const CAP: f64 = 6.;
 /// An unpaved lane's width and how firmly the strip keeps to it (no cap): the cloud's intensity and the photo tell
 /// asphalt from grass, not crushed stone under trees from its verge, so the strip fell to [`USUAL_WIDTH`] (Theux
-/// route 346-1268: 5.0 m found, the onboard's lane about 3 m).
-const LANE_WIDTH: f64 = 3.2;
+/// route 346-1268: 5.0 m found, the onboard's lane about 3 m). At 3.2 the forest lane at Theux s1125 drew 3.25 m
+/// where the photo reads 2.5 m (/tmp/spa26/width, 5 Dec).
+const LANE_WIDTH: f64 = 2.6;
 const LANE_SIGMA: f64 = 0.4;
 /// An edge moves at most [`STEP`] bins between stations, at a cost of [`MOVE`] x bins^2.
 const STEP: i64 = 3;
@@ -736,6 +738,13 @@ fn best_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_surveyed_lane_of_2_2_m_is_a_pair_and_2_1_m_is_not() {
+        assert_eq!(edge_pairs(&[-1.1, 1.1]), vec![(-1.1, 1.1)]);
+        assert!(edge_pairs(&[-1.05, 1.05]).is_empty());
+        assert_eq!((NARROWEST, LANE_WIDTH), (2.2, 2.6));
+    }
 
     #[test]
     fn a_line_far_off_the_surveyed_road_moves_onto_it_and_a_near_one_stays() {
