@@ -480,8 +480,8 @@ pub fn apply_buildings(
 }
 
 /// The edits' hand-drawn fences and walls: wood and concrete posts, wires (steel), pickets and boards (wood), electric fences
-/// (tape), wall faces by material, and the collision of the posts and walls within [`crate::barriers::COLLIDE_REACH`] of the
-/// driveline (wires, pickets, boards and tapes never).
+/// (tape), bar fences (bars), wall faces by material, and the collision of the posts and walls within
+/// [`crate::barriers::COLLIDE_REACH`] of the driveline (wires, pickets, boards, tapes and tubes never).
 #[derive(Default)]
 pub struct Hand {
     pub wood: Vec<Triangle>,
@@ -489,6 +489,8 @@ pub struct Hand {
     pub wire: Vec<Triangle>,
     /// White plastic posts and tapes.
     pub tape: Vec<Triangle>,
+    /// Galvanised bar fences' posts and tubes.
+    pub bars: Vec<Triangle>,
     /// Stone photo faces and their photo coordinates (`drystone`, `mortared_stone`).
     pub stone: Vec<Triangle>,
     pub stone_layers: Vec<Corners>,
@@ -528,6 +530,7 @@ pub fn hand_barriers(
             ed::FenceType::Picket => (false, Infill::Pickets),
             ed::FenceType::PostRail => (false, Infill::Rails),
             ed::FenceType::Tape => (false, Infill::Tape),
+            ed::FenceType::Bars => (false, Infill::Bars),
         };
         let d = barriers::pasture_with(
             std::slice::from_ref(&f.line),
@@ -544,6 +547,7 @@ pub fn hand_barriers(
         }
         out.wire.extend(d.steel);
         out.tape.extend(d.tape);
+        out.bars.extend(d.bars);
         out.collision.extend(d.collision);
         out.fences += 1;
     }
@@ -1009,6 +1013,24 @@ mod tests {
         // Posts collide (within 15 m of the road), boards and tapes never: every collision face is a post's.
         let posts = |n: f64| hand.collision.iter().filter(|t| t.pos.iter().all(|p| (p[1] - n).abs() < 0.1)).count();
         assert!(posts(5.) > 0 && posts(9.) > 0 && posts(5.) + posts(9.) == hand.collision.len());
+    }
+
+    #[test]
+    fn bar_fences_draw_round_posts_and_five_tubes_to_their_height() {
+        let edits =
+            ed::Edits::from_json(r#"{"version": 2, "fences": [{"line": [[0, 5], [9, 5]], "type": "bars"}]}"#).unwrap();
+        let ground = |_: f64, _: f64| Some(10.);
+        let hand = hand_barriers(&edits, &ground, &|_, n| n - 2., &|_, n| n, &|_| false, 7);
+        assert!(hand.wire.is_empty() && hand.wood.is_empty() && !hand.bars.is_empty());
+        let zs = |ts: &[Triangle]| ts.iter().flat_map(|t| t.pos).map(|p| p[2]).collect::<Vec<_>>();
+        // The top tube's top is the default 1.2 m; the lowest tube's foot about 0.25 m (centre less its radius).
+        let top = zs(&hand.bars).into_iter().fold(f64::MIN, f64::max);
+        assert!((top - 11.2).abs() < 0.01, "{top}");
+        // Four capped 8-sided posts (0, 3, 6, 9 m) and three spans of five open 6-sided tubes.
+        assert_eq!(hand.bars.len(), 4 * 8 * 4 + 3 * 5 * 6 * 2, "{}", hand.bars.len());
+        // The posts collide as a wire fence's do, the tubes never: every collision face stands at a post.
+        let at_post = |x: f64| [0., 3., 6., 9.].iter().any(|q| (x - q).abs() <= 0.08);
+        assert!(!hand.collision.is_empty() && hand.collision.iter().all(|t| t.pos.iter().all(|p| at_post(p[0]))));
     }
 
     #[test]

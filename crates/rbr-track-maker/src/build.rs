@@ -3812,6 +3812,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("hcpost", CONCRETE_POST_COLOUR, &hand.concrete_posts[..], 1),
             ("hwire", WIRE_COLOUR, &hand.wire[..], 0),
             ("htape", PROP_WHITE, &hand.tape[..], 0),
+            ("hbars", STEEL_COLOUR, &hand.bars[..], 1),
             ("hconcrete", CONCRETE_WALL_COLOUR, &hand.concrete[..], 1),
             ("hrender", [0.62, 0.58, 0.5, 1.], &hand.render[..], 1),
             ("hgravel", crate::edits::patch_colour(rbr_stage_edits::Ground::Gravel), &gravel[..], 0),
@@ -4253,6 +4254,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 rbr_stage_edits::FenceType::Picket => "picket",
                 rbr_stage_edits::FenceType::PostRail => "post and rail",
                 rbr_stage_edits::FenceType::Tape => "electric tape",
+                rbr_stage_edits::FenceType::Bars => "tubular bars",
             };
             let wall_detail = |w: &rbr_stage_edits::Wall| match w.kind {
                 rbr_stage_edits::WallType::Drystone => "drystone",
