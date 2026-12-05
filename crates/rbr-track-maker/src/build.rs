@@ -2419,7 +2419,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let [a, b, c] = t.pos;
             let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
             let up = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-            up[0].hypot(up[1]).atan2(up[2].abs()).to_degrees()
+            up[0].hypot(up[1]).atan2(up[2].abs()).to_degrees() + bank::CLASS_LEAD
         };
         let litter = t.pos.map(|p| match &crowns {
             Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => {
