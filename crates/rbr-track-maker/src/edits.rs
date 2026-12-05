@@ -81,6 +81,7 @@ pub fn kind(k: &ed::Kind) -> Option<Kind> {
                 ed::Symbol::Bar => Symbol::Bar,
                 ed::Symbol::Bend => Symbol::Slash,
                 ed::Symbol::None => Symbol::None,
+                ed::Symbol::NoParking => Symbol::NoParking,
             },
             code: None,
         }),

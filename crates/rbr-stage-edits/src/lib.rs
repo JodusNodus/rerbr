@@ -657,6 +657,8 @@ pub enum Symbol {
     Bar,
     Bend,
     None,
+    /// No parking: with a `round` `blue` plate, a red rim and one red stripe.
+    NoParking,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -951,7 +953,8 @@ mod tests {
             "props": [
                 {"kind": "sign", "e": 748900.5, "n": 621700.25, "yaw": 90, "shape": "round", "plate": "blue"},
                 {"kind": "bales", "e": 1, "n": 2, "count": 6, "wrap": "green"},
-                {"kind": "marker", "e": 3, "n": 4}
+                {"kind": "marker", "e": 3, "n": 4},
+                {"kind": "sign", "e": 5, "n": 6, "shape": "round", "plate": "blue", "symbol": "no_parking"}
             ],
             "remove": [{"e": 10, "n": 20, "r": 3}, {"e": 0, "n": 0, "r": 1, "what": ["trees"]}]
         }"#;
@@ -959,6 +962,8 @@ mod tests {
         assert_eq!(edits.props[0].kind, Kind::Sign { shape: Shape::Round, plate: Plate::Blue, symbol: Symbol::Bar });
         assert_eq!(edits.props[1].kind, Kind::Bales { count: 6, pyramid: false, wrap: Wrap::Green });
         assert_eq!(edits.props[2].yaw, 0.);
+        let no_parking = Kind::Sign { shape: Shape::Round, plate: Plate::Blue, symbol: Symbol::NoParking };
+        assert_eq!(edits.props[3].kind, no_parking);
         assert_eq!(edits.remove[0].what, Class::all());
         assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
     }
