@@ -817,8 +817,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `{"guardrails":[{from,to,side,yellow}]}` (LiDAR cannot see them: the beam is lost in class-0 grass; Chevron 5.66-5.795 right
   yellow, 8.492-8.527 left grey; `YELLOW_RAIL_COLOUR`), 1.2 m outside the strip, posts every 4 m, beam 0.55-0.85 m; pasture fences
   `{"fences":[{from,to,side,posts}]}` (15 runs read off thumbnails, low confidence), posts every 3.5 m, none within 6 m of a stub.
-  The grey rails' atlas crops are graded (`barriers::grade_rail_texture`) to mid-grey steel (mean 88/90/88, beam) and dark
-  weathered posts (64/61/57): the source photo's pale grey rendered as a white band (the video's is galvanised, a dull mid grey).
+  The grey rails' beam is a folded W profile (`RAIL_PROFILE`: two crowns 8 cm proud, 4 faces) and the posts straight steel
+  sections, both on the atlas's steel crop graded (`barriers::grade_rail_texture`) to albedo 38 (beam) and 29 (posts): a face
+  in the sun draws at about 3.7 times its albedo and clips at 194/210/225 (88 and 60 both drew a white plank, a probe at 10
+  drew 37), one out of the sun at a tenth of that, so the beam's faces are lit mostly from above (`RAIL_FOLD_LIGHT` 0.5 of
+  their own normal: lit by it alone the beam was black with one white stripe). Chevron route 13550, 13360: mid-grey beams.
 - Duplicate fence rows (`barriers::dedupe_fences`, pure over the lines, in the generator): the hand list reads the video's
   fence while OSM and PICC re-survey it, and the PICC fetch saves its pages' overlap twice (790 of 2153 CTR paths exact
   duplicates, 106 of 260 MUA likewise, out of scope). Where two fences run parallel (undirected headings within 20 degrees)

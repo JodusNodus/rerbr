@@ -3594,9 +3594,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         )?;
         drawn_triangles += n;
         control.say(&format!(
-            "{} listed guard rails ({} yellow): {n} triangles, {} collision",
+            "{} listed guard rails ({} yellow): {} triangles, {} collision",
             listed_count,
             listed_yellow,
+            n + grey.beam_uv.len() + grey.post_uv.len(),
             grey.collision.len() + yellow.collision.len()
         ));
     }
@@ -3757,7 +3758,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let grey = &listed_rails[0];
         for (key, tris, rect) in [
             ("rail_steel", &grey.beam_uv, barriers::RAIL_STEEL_UV),
-            ("rail_wood", &grey.post_uv, barriers::RAIL_WOOD_UV),
+            ("rail_post", &grey.post_uv, barriers::RAIL_POST_UV),
         ] {
             if tris.is_empty() {
                 continue;

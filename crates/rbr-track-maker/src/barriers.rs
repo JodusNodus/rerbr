@@ -56,7 +56,7 @@ pub struct Drawn {
     /// Fence wires: dark and thin, apart from the rails' steel.
     pub wire: Vec<Triangle>,
     pub collision: Vec<Triangle>,
-    /// A guard rail's beam and posts with UVs into the rail atlas ([`RAIL_STEEL_UV`], [`RAIL_WOOD_UV`]), in place of
+    /// A guard rail's beam and posts with UVs into the rail atlas ([`RAIL_STEEL_UV`], [`RAIL_POST_UV`]), in place of
     /// `steel` and `post` when the build textures the listed rails.
     pub beam_uv: Vec<Triangle>,
     pub post_uv: Vec<Triangle>,
@@ -65,27 +65,28 @@ pub struct Drawn {
 /// Tarnished galvanised steel in the `guardrail_and_terminal` atlas (its base colour map, v = 0 at the top): the beam's
 /// UVs run in this subrect, repeating every [`RAIL_REPEAT`] m along the rail.
 pub const RAIL_STEEL_UV: [f32; 4] = [0., 0.02, 1., 0.45];
-/// Weathered wood in the same atlas: the rail posts' UVs run in this subrect.
-pub const RAIL_WOOD_UV: [f32; 4] = [0., 0.68, 0.12, 0.78];
+/// The rail posts' UVs run in this subrect of the same steel: the posts are steel sections, not stakes.
+pub const RAIL_POST_UV: [f32; 4] = [0., 0.02, 0.12, 0.45];
 /// The beam's texture repeats every this many metres (about the model's 4.3 m panel).
 const RAIL_REPEAT: f64 = 4.;
 /// The guard rail model's id in the props index (a texture source only; the rails stay procedural lines).
 pub const RAIL_MODEL: &str = "sketchfab/guardrail_and_terminal";
 
-/// The galvanised beam's albedo after grading: mid grey, not the source photo's pale grey that renders white beside
-/// the road (the video's rail is a dull mid grey with darker posts).
-const RAIL_STEEL_MEAN: [f32; 3] = [88., 90., 88.];
-/// The posts' albedo after grading: dark weathered steel against the beam.
-const RAIL_POST_MEAN: [f32; 3] = [64., 61., 57.];
+/// The galvanised beam's albedo after grading. A face in the sun draws at about 3.7 times its albedo (10 drew at 37,
+/// 60 and 88 both at the light's ceiling, 194-225: a white plank beside a road that draws at 104-119), and the
+/// video's rail is a dull mid grey a little over the road's, with darker posts.
+const RAIL_STEEL_MEAN: [f32; 3] = [38., 39., 38.];
+/// The posts' albedo after grading: darker steel against the beam, as neutral as it.
+const RAIL_POST_MEAN: [f32; 3] = [29., 30., 29.];
 
-/// Grades a rail atlas crop (`key` `rail_steel` for the beam, `rail_wood` for the posts) so its mean colour is
+/// Grades a rail atlas crop (`key` `rail_steel` for the beam, `rail_post` for the posts) so its mean colour is
 /// [`RAIL_STEEL_MEAN`] / [`RAIL_POST_MEAN`]: the source photo's pale grey renders as a white band, the video's is
 /// galvanised steel, a mid grey with a dull sheen. Keeps the photo's variation about the mean; the crop's pixels are
 /// opaque. Any other `key` returns the image untouched.
 pub fn grade_rail_texture(key: &str, texture: (u32, u32, Vec<u8>)) -> (u32, u32, Vec<u8>) {
     let target = match key {
         "rail_steel" => RAIL_STEEL_MEAN,
-        "rail_wood" => RAIL_POST_MEAN,
+        "rail_post" => RAIL_POST_MEAN,
         _ => return texture,
     };
     let (w, h, mut rgba) = texture;
@@ -869,31 +870,54 @@ fn ribbon(out: &mut Vec<Triangle>, a: P, b: P, lo: f64, hi: f64) {
     out.extend(quad(corners, UV, n.map(|v| -v), None));
 }
 
-/// A guard rail's beam from `a` to `b` between heights `lo` and `hi`, with UVs into [`RAIL_STEEL_UV`]: u runs in
-/// repeats of [`RAIL_REPEAT`] m from `walked`, v across the beam. `walked` gains the segment's length.
-fn ribbon_uv(out: &mut Vec<Triangle>, a: P, b: P, lo: f64, hi: f64, walked: &mut f64) {
+/// A W-beam's folds, bottom to top: height over the ground (m) and offset across the rail (m). Two crowns stand 8 cm
+/// proud of the edges and the valley (the standard beam is 31 cm high and 8 cm deep), so the rail shades as steel
+/// sections and not as a plank.
+const RAIL_PROFILE: [(f64, f64); 5] = [(0.55, -0.04), (0.625, 0.04), (0.7, -0.04), (0.775, 0.04), (0.85, -0.04)];
+
+/// How much of its own normal a beam face is lit by, the rest straight up: galvanised steel returns the sky, so a rail
+/// is one light grey on both sides whatever the sun, its folds shading a little (lit by the faces' own normals it
+/// drew as a black beam with one white stripe: a face out of the sun gets a tenth of a sunlit one's light).
+const RAIL_FOLD_LIGHT: f64 = 0.5;
+
+/// A guard rail's beam from `a` to `b`: a face between each two folds of [`RAIL_PROFILE`], lit by [`RAIL_FOLD_LIGHT`] and
+/// seen from both sides. `uv` is a corner's texture coordinates from its metres along the segment and its fold.
+fn beam(out: &mut Vec<Triangle>, a: P, b: P, uv: &dyn Fn(f64, usize) -> [f32; 2]) {
     let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
-    let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l, 0.];
-    let [u0, v0, u1, v1] = RAIL_STEEL_UV;
-    let u = |d: f64| u0 + (u1 - u0) * ((*walked + d) / RAIL_REPEAT) as f32;
-    let v = |z: f64| v0 + (v1 - v0) * ((z - lo) / (hi - lo)) as f32;
-    let corners = [[a[0], a[1], a[2] + lo], [b[0], b[1], b[2] + lo], [b[0], b[1], b[2] + hi], [a[0], a[1], a[2] + hi]];
-    let uvs = [[u(0.), v(lo)], [u(l), v(lo)], [u(l), v(hi)], [u(0.), v(hi)]];
-    out.extend(quad(corners, uvs, n, None));
-    out.extend(quad(corners, uvs, n.map(|v| -v), None));
-    *walked += l;
+    let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    let at = |p: P, (z, o): (f64, f64)| [p[0] + n[0] * o, p[1] + n[1] * o, p[2] + z];
+    for (k, f) in RAIL_PROFILE.windows(2).enumerate() {
+        let corners = [at(a, f[0]), at(b, f[0]), at(b, f[1]), at(a, f[1])];
+        let uvs = [uv(0., k), uv(l, k), uv(l, k + 1), uv(0., k + 1)];
+        let (rise, out_by) = (f[1].0 - f[0].0, f[1].1 - f[0].1);
+        let m = rise.hypot(out_by);
+        for side in [1., -1.] {
+            let face = [n[0] * rise / m, n[1] * rise / m, -out_by / m].map(|v| v * side);
+            let lit = [face[0] * RAIL_FOLD_LIGHT, face[1] * RAIL_FOLD_LIGHT, 1. + face[2] * RAIL_FOLD_LIGHT];
+            let l = lit[0].hypot(lit[1]).hypot(lit[2]);
+            let lit = lit.map(|v| (v / l) as f32);
+            out.extend(quad(corners, uvs, face, None).map(|t| Triangle { normal: [lit; 3], ..t }));
+        }
+    }
 }
 
-/// A guard rail's post at `p`: a 4-sided tapered shaft like [`post`] 0.8 m high, with UVs into [`RAIL_WOOD_UV`].
+/// [`beam`] with UVs into [`RAIL_STEEL_UV`]: u runs in repeats of [`RAIL_REPEAT`] m from `walked`, v across the beam.
+/// `walked` gains the segment's length.
+fn beam_uv(out: &mut Vec<Triangle>, a: P, b: P, walked: &mut f64) {
+    let [u0, v0, u1, v1] = RAIL_STEEL_UV;
+    let folds = (RAIL_PROFILE.len() - 1) as f32;
+    beam(out, a, b, &|d, k| [u0 + (u1 - u0) * ((*walked + d) / RAIL_REPEAT) as f32, v0 + (v1 - v0) * k as f32 / folds]);
+    *walked += (b[0] - a[0]).hypot(b[1] - a[1]);
+}
+
+/// A guard rail's post at `p`: a straight square section 0.8 m high, with UVs into [`RAIL_POST_UV`].
 fn post_uv(out: &mut Vec<Triangle>, p: P) {
-    let [u0, v0, u1, v1] = RAIL_WOOD_UV;
+    let [u0, v0, u1, v1] = RAIL_POST_UV;
     let n = 4;
     for k in 0..n {
         let corner = |s: usize, z: f64| {
             let a = std::f64::consts::TAU * s as f64 / n as f64;
-            // The shaft tapers like `post`'s: 0.05 at the foot, 0.04 at the top.
-            let r = 0.05 - 0.01 * ((z + 0.15) / 0.95);
-            [p[0] + r * a.cos(), p[1] + r * a.sin(), p[2] + z]
+            [p[0] + 0.055 * a.cos(), p[1] + 0.055 * a.sin(), p[2] + z]
         };
         let uv = |s: usize, z: f64| [u0 + (u1 - u0) * s as f32 / n as f32, v0 + (v1 - v0) * ((z + 0.15) / 0.95) as f32];
         let c = [corner(k, -0.15), corner(k + 1, -0.15), corner(k + 1, 0.8), corner(k, 0.8)];
@@ -1181,9 +1205,9 @@ pub fn build(
                 }
                 Barrier::GuardRail => {
                     if textured_rails {
-                        ribbon_uv(&mut out.beam_uv, a, b, 0.55, 0.85, &mut rail_walked);
+                        beam_uv(&mut out.beam_uv, a, b, &mut rail_walked);
                     } else {
-                        ribbon(&mut out.steel, a, b, 0.55, 0.85);
+                        beam(&mut out.steel, a, b, &|_, _| UV[0]);
                     }
                     if near(a, b) {
                         let (feet, tops) = ([a[2] - 0.1, b[2] - 0.1], [a[2] + 0.9, b[2] + 0.9]);
@@ -1388,11 +1412,11 @@ mod tests {
         let (w, h, out) = grade_rail_texture("rail_steel", (10, 10, rgba.clone()));
         assert_eq!((w, h), (10, 10));
         let mean = |k: usize| out.chunks_exact(4).map(|p| f64::from(p[k])).sum::<f64>() / 100.;
-        assert!((mean(0) - 88.).abs() < 2., "{}", mean(0));
+        assert!((mean(0) - 38.).abs() < 2., "{}", mean(0));
         // The photo's variation about the mean is kept (a little damped).
         assert!(out.iter().step_by(4).min() < out.iter().step_by(4).max());
-        let (_, _, wood) = grade_rail_texture("rail_wood", (10, 10, rgba.clone()));
-        assert!(wood[0] < out[0], "posts darker than the beam");
+        let (_, _, post) = grade_rail_texture("rail_post", (10, 10, rgba.clone()));
+        assert!(post[0] < out[0], "posts darker than the beam");
         let (_, _, other) = grade_rail_texture("pole_wood", (10, 10, rgba));
         assert_eq!(other[0], 140, "other textures untouched");
     }
@@ -1497,16 +1521,16 @@ mod tests {
         assert!(plain.beam_uv.is_empty() && plain.post_uv.is_empty());
         let tex = build(&ways, &flat, &|_, _| 5., &|_, _| 50., 7, true);
         assert!(tex.steel.is_empty() && tex.post.is_empty());
-        // The beam: two quads per 2 m section, u in repeats of 4 m, v in the steel subrect.
+        // The beam: four folded faces a side per 2 m section, u in repeats of 4 m, v in the steel subrect.
         assert!(!tex.beam_uv.is_empty() && !tex.post_uv.is_empty());
         assert!(tex.beam_uv.len() == plain.steel.len() && tex.post_uv.len() == plain.post.len());
         assert!(tex.beam_uv.iter().all(|t| t
             .uv
             .iter()
             .all(|uv| uv[0] >= RAIL_STEEL_UV[0] && RAIL_STEEL_UV[1] <= uv[1] && uv[1] <= RAIL_STEEL_UV[3])));
-        assert!(tex.post_uv.iter().all(|t| t.uv.iter().all(|uv| RAIL_WOOD_UV[0] <= uv[0]
-            && uv[0] <= RAIL_WOOD_UV[2]
-            && RAIL_WOOD_UV[1] <= uv[1]
-            && uv[1] <= RAIL_WOOD_UV[3])));
+        assert!(tex.post_uv.iter().all(|t| t.uv.iter().all(|uv| RAIL_POST_UV[0] <= uv[0]
+            && uv[0] <= RAIL_POST_UV[2]
+            && RAIL_POST_UV[1] <= uv[1]
+            && uv[1] <= RAIL_POST_UV[3])));
     }
 }
