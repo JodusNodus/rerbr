@@ -24,7 +24,7 @@ pub struct Wear {
 
 /// What a stretch of road carries per repeat of the long texture. Real lanes are mostly plain, then a patched stretch,
 /// now and then a trench: the variants differ in seed and in how many repairs they hold.
-struct Profile {
+pub(crate) struct Profile {
     trenches: usize,
     squares: usize,
     utility: bool,
@@ -44,7 +44,7 @@ struct Profile {
     filled: usize,
     /// Alligator cracking (a net of small polygons) in stretches along the wheel paths and the edges, and loose
     /// chippings scattered over the lane.
-    alligator: bool,
+    pub(crate) alligator: bool,
 }
 
 /// The number of wear variants ([`Wear::generate`] takes 0..VARIANTS).
@@ -96,7 +96,7 @@ pub fn variant_at(from: f64) -> usize {
     }
 }
 
-fn profile(variant: usize) -> Profile {
+pub(crate) fn profile(variant: usize) -> Profile {
     // The road look's conditions name these (fresh, worn, patched, rough): each has to read as itself from the driver's
     // seat. Sound asphalt with a few hairline cracks; an old polished road with its centre seam and hardly a crack
     // (Chevron s 2525-2875, 9475); repair strips and squares with sealed cuts, darker or paler (Chevron s 14075-14225,
@@ -148,29 +148,32 @@ fn profile(variant: usize) -> Profile {
     }
 }
 
-const LONGF: f64 = LONG as f64;
+pub(crate) const LONGF: f64 = LONG as f64;
 
 /// A repair as the Belgian road crews cut it: a rectangle or a trench strip with straight saw-cut sides, a little
 /// off the road's axis, filled with newer asphalt (darker, smoother) or, on old ones, nearly the road's own tone.
-struct Patch {
-    u: f64,
-    v: f64,
-    hu: f64,
-    hv: f64,
+pub(crate) struct Patch {
+    /// Which repair: 0-2 a trench along the road, 3-7 a cut square, 8 the utility cut across it.
+    pub(crate) index: i64,
+    /// Centre across (share of the width) and along (widths), half sizes the same.
+    pub(crate) u: f64,
+    pub(crate) v: f64,
+    pub(crate) hu: f64,
+    pub(crate) hv: f64,
     /// The rectangle's turn off the road's axis, radians.
-    angle: f64,
+    pub(crate) angle: f64,
     /// The fill's brightness (1: the plain road).
     shade: f64,
     /// How much of the road's grain the fill loses.
     smooth: f32,
-    seed: u64,
+    pub(crate) seed: u64,
 }
 
 /// Fresh asphalt fills among the repairs, and the clear space (in road widths) a lane repair keeps from the centre line.
 const FRESH_SHARE: f64 = 0.5;
 const CENTRE_CLEAR: f64 = 0.05;
 
-fn patches(variant: usize) -> Vec<Patch> {
+pub(crate) fn patches(variant: usize) -> Vec<Patch> {
     let mut out = Vec::new();
     let pr = profile(variant);
     let base = 1000 * variant as u64;
@@ -192,6 +195,7 @@ fn patches(variant: usize) -> Vec<Patch> {
             0.5 + side * (hu + CENTRE_CLEAR + r0 * (0.42 - hu - CENTRE_CLEAR).max(0.))
         };
         out.push(Patch {
+            index: i,
             u: if i == 8 { 0.5 } else { lane(r(0), r(8)) },
             v: r(1) * LONGF,
             hu,
@@ -218,6 +222,26 @@ fn patches(variant: usize) -> Vec<Patch> {
         });
     }
     out
+}
+
+impl Patch {
+    /// How far `(u, v)` lies inside the straight saw cut (negative outside), in widths, the hand-cut sides a hair
+    /// uneven; none farther than 0.05 outside its box.
+    pub(crate) fn cut(&self, u: f64, v: f64) -> Option<f64> {
+        let long = i64::from(LONG);
+        let dv = (v - self.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
+        let du = u - self.u;
+        if du.abs() > self.hu + 0.05 || dv.abs() > self.hv + 0.05 {
+            return None;
+        }
+        let (sin, cos) = self.angle.sin_cos();
+        let (pu, pv) = (du * cos + dv * sin, dv * cos - du * sin);
+        Some(
+            (self.hu - pu.abs()).min(self.hv - pv.abs())
+                + 0.0015 * (noise(self.seed, u * 60., v * 60., 60, long * 60) - 0.5)
+                + 0.05 * (noise(self.seed + 5, u * 7., v * 7., 7, long * 7) - 0.5),
+        )
+    }
 }
 
 /// A crack's path, a random walk of texels with branches, drawn into `groove` (`depth` 0 a crack, 1 a branch, 2 a wide
@@ -314,17 +338,7 @@ impl Wear {
                 let groove = (groove[o] * (0.4 + 0.6 * density as f32)).max(net[o]);
                 let mut t = Texel { groove, shade: 1., smooth: 0., pit: 0. };
                 for p in &ps {
-                    let dv = (v - p.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
-                    let du = u - p.u;
-                    if du.abs() > p.hu + 0.05 || dv.abs() > p.hv + 0.05 {
-                        continue;
-                    }
-                    let (sin, cos) = p.angle.sin_cos();
-                    let (pu, pv) = (du * cos + dv * sin, dv * cos - du * sin);
-                    // Distance inside the straight saw cut (negative outside), the hand-cut sides a hair uneven.
-                    let d = (p.hu - pu.abs()).min(p.hv - pv.abs())
-                        + 0.0015 * (noise(p.seed, u * 60., v * 60., 60, long * 60) - 0.5)
-                        + 0.05 * (noise(p.seed + 5, u * 7., v * 7., 7, long * 7) - 0.5);
+                    let Some(d) = p.cut(u, v) else { continue };
                     // The fill's edge is soft (a few centimetres), so no outline reads at driving distance.
                     let w = smooth(-0.012, 0.016, d) as f32;
                     if w > 0. {
@@ -375,18 +389,18 @@ impl Wear {
 /// bitumen patch with straight cut sides), 0.3-0.8 m across, near an edge or in a wheel path (Chevron s 6225, Theux
 /// s 7225). Both are darker than the road: a pale round fill read as a manhole cover (Theux s 1781, s 7610), and in
 /// Street View the open ones are shadowed pits (Theux s 7575-7625, s 1700-1750).
-struct Hole {
-    u: f64,
-    v: f64,
+pub(crate) struct Hole {
+    pub(crate) u: f64,
+    pub(crate) v: f64,
     /// Half sizes across (share of the width) and along (widths).
-    hu: f64,
-    hv: f64,
-    open: bool,
+    pub(crate) hu: f64,
+    pub(crate) hv: f64,
+    pub(crate) open: bool,
     shade: f32,
-    seed: u64,
+    pub(crate) seed: u64,
 }
 
-fn holes(variant: usize) -> Vec<Hole> {
+pub(crate) fn holes(variant: usize) -> Vec<Hole> {
     let pr = profile(variant);
     let base = 1000 * variant as u64;
     (0..(pr.potholes + pr.filled) as i64)
@@ -432,17 +446,28 @@ impl Hole {
         }
     }
 
-    fn lay(&self, t: &mut Texel, u: f64, v: f64) {
+    /// How far `(u, v)` lies inside the drawn outline, in radii (negative outside), its rim ragged at a few
+    /// centimetres (an open pit's more, at a centimetre when `fine`); none outside 1.8 radii.
+    pub(crate) fn depth(&self, u: f64, v: f64, fine: bool) -> Option<f64> {
         let long = i64::from(LONG);
         let dv = (v - self.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
         let (a, b) = ((u - self.u) / self.hu, dv / self.hv);
         if a.abs() > 1.8 || b.abs() > 1.8 {
-            return;
+            return None;
         }
-        // The rim ragged at a few centimetres (an open pit's more).
         let ragged = 0.1 * (noise(self.seed, u * 30., v * 30., 30, long * 30) - 0.5)
-            + if self.open { 0.25 * (noise(self.seed + 3, u * 90., v * 90., 90, long * 90) - 0.5) } else { 0. };
-        let d = self.inside(a, b) + ragged;
+            + if self.open && fine { 0.25 * (noise(self.seed + 3, u * 90., v * 90., 90, long * 90) - 0.5) } else { 0. };
+        Some(self.inside(a, b) + ragged)
+    }
+
+    /// An open pit's drawn depth (the normal map's `pit`) at `d` radii inside its outline, 0..1.
+    pub(crate) fn pit(d: f64) -> f64 {
+        smooth(0., 0.35, d)
+    }
+
+    fn lay(&self, t: &mut Texel, u: f64, v: f64) {
+        let long = i64::from(LONG);
+        let Some(d) = self.depth(u, v, true) else { return };
         let inside = smooth(-0.04, 0.08, d) as f32;
         if self.open {
             // A shadowed pit of wet fines and gravel, mottled but never paler than the road; a ravelled rim of loose
@@ -450,7 +475,7 @@ impl Hole {
             let bottom = 1. + 0.12 * (noise(self.seed + 5, u * 60., v * 60., 60, long * 60) as f32 - 0.5);
             t.shade *= 1. + (self.shade * bottom - 1.) * inside;
             t.smooth = t.smooth.max(0.5 * inside);
-            t.pit = t.pit.max(smooth(0., 0.35, d) as f32);
+            t.pit = t.pit.max(Self::pit(d) as f32);
             if (-0.15..0.04).contains(&d) {
                 let stone = rnd(self.seed + 7, (u * 1100.) as i64, (v * 1100.) as i64);
                 t.groove = t.groove.max(0.55 * smooth(-0.15, 0.0, d) as f32 * f32::from(u8::from(stone < 0.6)));
@@ -520,7 +545,7 @@ fn alligator(groove: &mut [f32], base: u64) {
 pub const ALLIGATOR_SHARE: f64 = 0.4;
 
 /// Where the alligator cracking lies, 0..1: wheel paths and edges, in irregular patches with a ragged border.
-fn alligator_zone(base: u64, u: f64, v: f64) -> f64 {
+pub(crate) fn alligator_zone(base: u64, u: f64, v: f64) -> f64 {
     let long = i64::from(LONG);
     let lane = [0.11, 0.3, 0.7, 0.89].iter().map(|c| (-((u - c) / 0.075).powi(2)).exp()).fold(0f64, f64::max);
     let patch = 0.6 * noise(73 + base, u * 4., v * 1.6, 4, long * 8 / 5)

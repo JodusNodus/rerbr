@@ -12,6 +12,9 @@
 //! so the power falls as the square of the frequency as ISO 8608's roads do) scaled so that its index along a straight
 //! path (`IRI`, `rbr_btb_writer::iri`) is the one asked for; on the strip, fading out over a metre past the chamfer;
 //! plus a shallow sag in each lane (the ruts, carried by the interior columns).
+//!
+//! The wear's own relief (`relief`: potholes, repairs, trenches, short fields where the texture draws them) is added on
+//! the strip, with the band's closer rows and moved columns there.
 use rbr_btb_writer::remesh::{Layout, COLUMNS, SIDE};
 
 /// The chamfer's width is `WIDTH.0 + WIDTH.1 * drop` plus up to `WIDTH_NOISE` either way and `CRUMBLE_WIDTH` where it
@@ -84,7 +87,7 @@ fn hash(ix: i64, iy: i64, seed: u64) -> f64 {
 }
 
 /// Value noise of cell size `cell` at a map point, -1 to 1, the lattice turned by `turn` radians.
-fn noise(x: f64, y: f64, cell: f64, seed: u64, turn: f64) -> f64 {
+pub(crate) fn noise(x: f64, y: f64, cell: f64, seed: u64, turn: f64) -> f64 {
     let (s, c) = turn.sin_cos();
     let (u, v) = ((x * c - y * s) / cell, (x * s + y * c) / cell);
     let (iu, iv) = (u.floor(), v.floor());
@@ -150,6 +153,8 @@ pub struct Pavement {
     quiet: Vec<[f64; 2]>,
     /// Arc length ranges per side (left, right) where the edge is flush (gutters).
     flush: [Vec<[f64; 2]>; 2],
+    /// The relief tied to the drawn wear, if any.
+    tied: Option<crate::relief::Tied>,
 }
 
 fn lerp(at: &[f64], v: &[f64], s: f64) -> f64 {
@@ -207,7 +212,28 @@ impl Pavement {
             uneven: Vec::new(),
             quiet,
             flush,
+            tied: None,
         }
+    }
+
+    /// The same asphalt with the relief of the wear drawn on it: each metre's wear variant and relief factor (none: no
+    /// wear drawn), the long texture's period along, metres.
+    pub fn tied(mut self, metres: Vec<Option<(usize, f64)>>, period: f64) -> Self {
+        let length = self.at.last().copied().unwrap_or(0.);
+        self.tied = crate::relief::Tied::new(metres, period, length, &|s| self.frame(s));
+        self
+    }
+
+    /// The relief tied to the wear, if any.
+    pub fn wear(&self) -> Option<&crate::relief::Tied> {
+        self.tied.as_ref()
+    }
+
+    /// Where the road texture's u starts at `s` (the right chamfer's foot) and the width it spans to the left one.
+    pub fn frame(&self, s: f64) -> crate::relief::Frame {
+        let (lo, hi) = self.edges(s);
+        let [wr, wl] = self.widths(s);
+        [lo - wr, hi + wl - (lo - wr)]
     }
 
     /// The same asphalt, its roughness times `uneven` at each point of the line (a worn stretch, an unpaved one).
@@ -291,19 +317,28 @@ impl Layout for Pavement {
         let quiet = clear(&self.quiet, s) * uneven;
         let sunk = clear(&self.quiet, s) * uneven.min(RUT_MAX);
         let rough = |j: usize, fade: f64| self.rough.map_or(0., |r| r.at(plan[j][0], plan[j][1]) * quiet * fade);
-        // The lane's sag at the interior columns (and a share at the centre's neighbours is not needed: it is the interior's).
-        let sag = |j: usize| {
+        // The lane's sag at the interior columns (and a share at the centre's neighbours is not needed: it is the interior's),
+        // `j` the column at `k`'s side.
+        let sag = |k: usize, j: usize| {
             if self.rough.is_none() {
                 return 0.;
             }
-            let n = noise(plan[j][0], plan[j][1], 9., 0x5A6 + j as u64, 0.7);
+            let n = noise(plan[k][0], plan[k][1], 9., 0x5A6 + j as u64, 0.7);
             -RUT * sunk * (0.5 + 0.5 * n).clamp(0., 1.)
         };
         for (j, o) in out.iter_mut().enumerate().take(SIDE + 4).skip(SIDE - 3) {
             *o = rough(j, 1.);
         }
-        out[SIDE - 1] += sag(SIDE - 1);
-        out[SIDE + 1] += sag(SIDE + 1);
+        // Full half way to the edge, where the interior columns lie, none at the centre and the edge (a column moved onto a
+        // feature of the wear keeps the sag of its place).
+        for k in SIDE - 1..=SIDE + 1 {
+            let j = if offsets[k] > 0. { SIDE + 1 } else { SIDE - 1 };
+            let mid = offsets[if j > SIDE { SIDE + 2 } else { SIDE - 2 }] / 2.;
+            let share = (1. - (offsets[k] - mid).abs() / mid.abs().max(1e-9)).clamp(0., 1.);
+            if share > 0. {
+                out[k] += share * sag(k, j);
+            }
+        }
         for side in 0..2 {
             let k = |n: usize| if side == 0 { SIDE + n } else { SIDE - n };
             let (edge, foot) = (k(2), k(3));
@@ -329,7 +364,17 @@ impl Layout for Pavement {
                 out[j] = delta * fade + rough(j, (1. - beyond / ROUGH_FADE).clamp(0., 1.));
             }
         }
+        if let Some(tied) = &self.tied {
+            let (frame, quiet) = (self.frame(s), clear(&self.quiet, s));
+            for j in SIDE - 2..=SIDE + 2 {
+                out[j] += quiet * tied.height(s, offsets[j], plan[j], frame);
+            }
+        }
         out
+    }
+
+    fn feature(&self, s: f64, offsets: &[f64; COLUMNS]) -> Option<(f64, [f64; COLUMNS])> {
+        self.tied.as_ref()?.feature(s, offsets, self.frame(s))
     }
 
     fn allowance(&self, width: f64, offset: f64) -> f64 {
@@ -386,22 +431,20 @@ mod tests {
         assert_eq!(same.relief(100., &plan, &o, &level), a);
     }
 
-    /// What the collision mesh carries of a factor `uneven` on [`ROUGH`]: the band re-meshed by this layout over flat
-    /// ground on a 240 m straight, a 5 m lane, its two wheel paths (0.75 m either side of the driveline) read every
-    /// 5 cm over the middle 200 m, each with the terrain's own [`TERRAIN`] m/km added (a far part of the same field).
-    /// Returns per path the IRI and the RMS against a 10 m moving mean, then the largest height difference between
-    /// neighbouring lane vertices along a column and across a section and the steepest lane edge (a slope), and the
-    /// mesh's along and across spacing on the lane (mean, metres).
-    pub(crate) fn measure(uneven: f64) -> ([[f64; 2]; 2], [f64; 3], [f64; 2]) {
+    /// The band this layout re-meshes over flat ground (z 100) on a 240 m straight along x from (1000, 500), a 5 m lane:
+    /// with the edge and the field at `uneven` times [`ROUGH`] (none: neither), and the wear variant `tied` drawn on it
+    /// with that relief factor (the texture's period 5 m).
+    pub(crate) fn band(
+        uneven: Option<f64>,
+        tied: Option<(usize, f64)>,
+    ) -> (Pavement, Vec<rbr_btb_writer::geometry::Triangle>) {
         use rbr_btb_writer::geometry::{Grid, Triangle};
-        const TERRAIN: f64 = 3.;
-        let (length, step) = (240., 0.05);
         let at: Vec<f64> = (0..=120).map(|i| f64::from(i) * 2.).collect();
         let points: Vec<[f64; 3]> = at.iter().map(|&s| [1000. + s, 500., 100.]).collect();
         let line = rbr_btb_writer::road::Line::new(points.clone(), vec![5.; at.len()]);
-        let spec = Spec { edge: true, rough: Some(ROUGH), drop: None };
+        let spec = Spec { edge: uneven.is_some(), rough: uneven.map(|_| ROUGH), drop: None };
         let n = at.len();
-        let pave = Pavement::new(
+        let mut pave = Pavement::new(
             &spec,
             &at,
             points.iter().map(|p| [p[0], p[1]]).collect(),
@@ -411,7 +454,10 @@ mod tests {
             Vec::new(),
             [Vec::new(), Vec::new()],
         )
-        .uneven(vec![uneven; n]);
+        .uneven(vec![uneven.unwrap_or(1.); n]);
+        if let Some(t) = tied {
+            pave = pave.tied(vec![Some(t); 241], 5.);
+        }
         let flat = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| Triangle {
             pos: [[a[0], a[1], 100.], [b[0], b[1], 100.], [c[0], c[1], 100.]],
             uv: [[0.; 2]; 3],
@@ -425,7 +471,21 @@ mod tests {
             ground.push(flat([x0, 490.], [x1, 510.], [x0, 510.]));
         }
         let surface = rbr_btb_writer::remesh::build_with(&line, &Grid::new(ground.iter().collect(), 4.), Some(&pave));
-        let band = Grid::new(surface.triangles.iter().collect(), 4.);
+        (pave, surface.triangles)
+    }
+
+    /// What the collision mesh carries of a factor `uneven` on [`ROUGH`] and the wear variant `tied` drawn there (at
+    /// relief 1): the [`band`], its two wheel paths (0.75 m either side of the driveline) read every 5 cm over the middle
+    /// 200 m, each with the terrain's own [`TERRAIN`] m/km added (a far part of the same field). Returns per path the IRI
+    /// and the RMS against a 10 m moving mean, then the largest height difference between neighbouring lane vertices
+    /// along a column and across a section and the steepest lane edge (a slope), and the mesh's along and across
+    /// spacing on the lane (mean, metres).
+    pub(crate) fn measure(uneven: f64, tied: Option<usize>) -> ([[f64; 2]; 2], [f64; 3], [f64; 2]) {
+        use rbr_btb_writer::geometry::{Grid, Triangle};
+        const TERRAIN: f64 = 3.;
+        let (length, step) = (240., 0.05);
+        let (_, triangles) = band(Some(uneven), tied.map(|v| (v, 1.)));
+        let band = Grid::new(triangles.iter().collect(), 4.);
         let terrain = Rough::new(TERRAIN);
         let paths = [0.75, -0.75].map(|y| {
             let profile: Vec<f64> = (0..(200. / step) as usize)
@@ -446,8 +506,7 @@ mod tests {
             [rbr_btb_writer::iri::iri(&profile, step), rms.sqrt()]
         });
         // Lane faces: every corner within the paved strip, over the measured 200 m.
-        let lane: Vec<&Triangle> = surface
-            .triangles
+        let lane: Vec<&Triangle> = triangles
             .iter()
             .filter(|t| t.pos.iter().all(|p| (p[1] - 500.).abs() < 2.55 && (p[0] - 1120.).abs() < 100.))
             .collect();
@@ -497,13 +556,15 @@ mod tests {
 
     /// The conditions' unevenness as the collision carries it (`cargo test roughness -- --nocapture` prints it): the
     /// wheel paths' IRI about the brief's targets, and no neighbouring lane vertices more than 45 mm or a grade of 5 % apart
-    /// (the unpaved lane stops there, short of its 10 m/km).
+    /// (the unpaved lane stops there, short of its 10 m/km); then the same with the relief tied to the drawn wear
+    /// (`crate::relief`), reported, not held to the field's targets.
     #[test]
     fn roughness_per_condition() {
         let targets = [(3.2, "fresh"), (3.5, "worn"), (5., "patched"), (8., "rough"), (3.1, "new"), (8.2, "unpaved")];
         for (v, (target, name)) in targets.iter().enumerate() {
             let k = crate::roadwear::UNEVEN[v];
-            let (paths, jump, spacing) = measure(k);
+            let (paths, jump, spacing) = measure(k, None);
+            let (tied, tied_jump, tied_spacing) = measure(k, Some(v));
             println!(
                 "{name:8} x{k:5.2}: IRI {:5.2} {:5.2} m/km, RMS(10 m) {:5.1} {:5.1} mm, largest step {:4.1} along {:4.1} across mm, slope {:4.1} %, mesh {:.2} m along {:.2} m across",
                 paths[0][0],
@@ -516,9 +577,151 @@ mod tests {
                 spacing[0],
                 spacing[1]
             );
+            println!(
+                "{:8}   tied: IRI {:5.2} {:5.2} m/km, RMS(10 m) {:5.1} {:5.1} mm, largest step {:4.1} along {:4.1} across mm, slope {:4.1} %, mesh {:.2} m along {:.2} m across",
+                "",
+                tied[0][0],
+                tied[1][0],
+                tied[0][1] * 1000.,
+                tied[1][1] * 1000.,
+                tied_jump[0] * 1000.,
+                tied_jump[1] * 1000.,
+                tied_jump[2] * 100.,
+                tied_spacing[0],
+                tied_spacing[1]
+            );
             let iri = (paths[0][0] + paths[1][0]) / 2.;
             assert!((iri / target - 1.).abs() < 0.08, "{name} {iri}");
             assert!(jump[0].max(jump[1]) <= 0.045 && jump[2] < 0.05, "{name} {jump:?}");
+            // Fresh and new asphalt tie nothing.
+            if v == 0 || v == crate::roadwear::NEW {
+                assert_eq!(tied, paths, "{name}");
+            }
+        }
+    }
+
+    /// The lane's neighbouring vertices of the tied relief alone (no field, no edge, no sag): at most 30 mm and a grade
+    /// of 20 % apart.
+    #[test]
+    fn the_tied_relief_keeps_to_its_limits() {
+        for v in [1, 2, 3, crate::roadwear::UNPAVED] {
+            let (_, triangles) = band(None, Some((v, 1.)));
+            let (mut step, mut grade, mut deepest) = (0f64, 0f64, 0f64);
+            for t in triangles.iter().filter(|t| t.pos.iter().all(|p| (p[1] - 500.).abs() < 2.5)) {
+                for k in 0..3 {
+                    let (a, b) = (t.pos[k], t.pos[(k + 1) % 3]);
+                    let dz = (a[2] - b[2]).abs();
+                    step = step.max(dz);
+                    grade = grade.max(dz / (a[0] - b[0]).hypot(a[1] - b[1]));
+                    deepest = deepest.max(100. - a[2]);
+                }
+            }
+            println!(
+                "variant {v}: largest step {:.1} mm, grade {:.1} %, deepest {:.1} mm",
+                step * 1e3,
+                grade * 1e2,
+                deepest * 1e3
+            );
+            assert!(step <= 0.03 + 1e-9 && grade <= 0.2, "variant {v}: {step} {grade}");
+        }
+    }
+
+    /// The band's height under plan point (x, y).
+    fn height(triangles: &[rbr_btb_writer::geometry::Triangle], x: f64, y: f64) -> f64 {
+        triangles.iter().find_map(|t| t.height_at(x, y)).expect("on the band")
+    }
+
+    #[test]
+    fn a_drawn_pothole_is_a_dip_and_a_repair_a_step_where_the_texture_draws_them() {
+        use crate::road::SIDE as TEXELS;
+        // The rough road's open potholes: the texel at the placement's centre is a pit, the band a bowl there.
+        let (pave, triangles) = band(None, Some((3, 1.)));
+        let tied = pave.wear().unwrap();
+        let wear = crate::roadwear::Wear::generate(3);
+        let texel = |s: f64, o: f64| {
+            let f = pave.frame(s);
+            let (u, v) = ((o - f[0]) / f[1], (s / 5.).rem_euclid(crate::roadwear::LONGF));
+            wear.at((u * f64::from(TEXELS)) as u32, (v * f64::from(TEXELS)) as u32)
+        };
+        let ring = |s: f64, o: f64| {
+            (0..16)
+                .map(|k| f64::from(k) * std::f64::consts::TAU / 16.)
+                .map(|a| height(&triangles, 1000. + s + 0.5 * a.cos(), 500. + o + 0.5 * a.sin()))
+                .sum::<f64>()
+                / 16.
+        };
+        let mut pits = 0;
+        for (s, o, _, kind, columns) in
+            tied.centres(&|s| pave.frame(s)).into_iter().filter(|c| (20. ..220.).contains(&c.0))
+        {
+            // Those that share a deeper one's columns are carried as the mesh allows.
+            if kind != "open" || !columns {
+                continue;
+            }
+            assert!(texel(s, o).pit > 0.5, "the texture draws no pit at {s} {o}");
+            let depth = height(&triangles, 1000. + s, 500. + o) - ring(s, o);
+            println!("open pothole at {s:.2} {o:+.2}: centre minus ring {:.1} mm", depth * 1e3);
+            assert!(depth < -0.006, "{s} {o}: {depth}");
+            pits += 1;
+        }
+        assert!(pits >= 3, "{pits}");
+        // A patched road's repairs: the texture's fill at the centre, and where the lane's columns lie on it the band's step
+        // at its end the drawn one.
+        let (pave, triangles) = band(None, Some((2, 1.)));
+        let tied = pave.wear().unwrap();
+        let wear = crate::roadwear::Wear::generate(2);
+        let mut squares = 0;
+        for (s, o, _, kind, columns) in
+            tied.centres(&|s| pave.frame(s)).into_iter().filter(|c| (20. ..220.).contains(&c.0))
+        {
+            if kind != "square" && kind != "trench" {
+                continue;
+            }
+            let f = pave.frame(s);
+            let (u, v) = ((o - f[0]) / f[1], (s / 5.).rem_euclid(crate::roadwear::LONGF));
+            assert!(
+                wear.at((u * f64::from(TEXELS)) as u32, (v * f64::from(TEXELS)) as u32).shade != 1.,
+                "no fill drawn at {s}"
+            );
+            // Along the road from the centre to the cut across the lane (the tied height fallen to nothing): the step the
+            // band's rows carry there is the fill's; across, the cut along the lane (one column on it) for the record.
+            let fill = tied.height(s, o, [1000. + s, 500. + o], f);
+            let at = |q: f64, r: f64| tied.height(q, r, [1000. + q, 500. + r], pave.frame(q));
+            let Some(end) = (1..1000).map(|k| s + f64::from(k) * 0.01).find(|&q| at(q, o).abs() < 1e-5) else {
+                continue;
+            };
+            let step =
+                height(&triangles, 1000. + end - 0.2, 500. + o) - height(&triangles, 1000. + end + 0.1, 500. + o);
+            let side = if o > 0. { -1. } else { 1. };
+            let across = (1..200).map(|k| o + side * f64::from(k) * 0.01).find(|&q| at(s, q).abs() < 1e-5);
+            let lip = across.map_or(f64::NAN, |c| {
+                height(&triangles, 1000. + s, 500. + c - side * 0.15)
+                    - height(&triangles, 1000. + s, 500. + c + side * 0.15)
+            });
+            println!(
+                "{kind} at {s:.2} {o:+.2} (columns {columns}): fill {:+.1} mm, step at its end {end:.2}: {:+.1} mm, across its side: {:+.1} mm",
+                fill * 1e3,
+                step * 1e3,
+                lip * 1e3
+            );
+            // Where its columns went to a deeper feature it is carried as the mesh allows.
+            if columns {
+                let drawn = at(end - 0.2, o) - at(end + 0.1, o);
+                assert!(drawn.abs() > 0.002 && (step - drawn).abs() < 0.0015, "{s}: {step} against {drawn}");
+                squares += 1;
+            }
+        }
+        assert!(squares >= 3, "{squares}");
+    }
+
+    #[test]
+    fn relief_nought_is_the_surface_as_before() {
+        let bits = |t: Vec<rbr_btb_writer::geometry::Triangle>| -> Vec<u64> {
+            t.iter().flat_map(|t| t.pos.into_iter().flatten().map(f64::to_bits)).collect()
+        };
+        for v in [1, 2, 3, crate::roadwear::UNPAVED] {
+            let k = crate::roadwear::UNEVEN[v];
+            assert!(bits(band(Some(k), Some((v, 0.))).1) == bits(band(Some(k), None).1), "variant {v}");
         }
     }
 

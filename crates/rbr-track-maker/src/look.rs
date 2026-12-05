@@ -22,7 +22,10 @@
 //! section from its aprons' textures (drawn only, no surface ids); `grip` (`clean`, `edge`, `damp` or `dirty`) sets the
 //! collision's surface id on the section's paved strip (the road's own, 45, 53 or 85), thinning out over [`RAMP`] at its ends;
 //! `crown` (0..1) draws a strip of low grass and moss down the middle, the share of the width it takes at its widest
-//! (default [`CROWN`] on an unpaved stretch, grip gravel or dirt, else 0; drawn only, in the road texture).
+//! (default [`CROWN`] on an unpaved stretch, grip gravel or dirt, else 0; drawn only, in the road texture);
+//! `relief` (0..2, default 1) scales the driven relief tied to the drawn wear there (`crate::relief`: potholes, repairs,
+//! trenches, the alligator's and the unpaved lane's short fields; 0: the surface as without it, the field and the sag
+//! of the condition stay).
 //! `tint` multiplies the road texture's colour; `albedo` (3 numbers, optional) is the road's colour in the imagery taken in place of the one measured along the route (which differs between a piece and the stage, so the gains below would not carry over); a section's `gain` is the light the road takes there (`ReRbrLight`,
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
@@ -67,6 +70,8 @@ pub struct Section {
     /// The grass crown down the middle named there, the share of the width at its widest (`None`: [`Look::crown`]'s
     /// default).
     pub crown: Option<f64>,
+    /// The factor on the relief tied to the drawn wear there (`None`: 1).
+    pub relief: Option<f64>,
     /// The run each hand-set value belongs to (tint, dirt, grip): this section with the touching ones of the same value,
     /// as `(from, to)`. Ramps are measured to a run's ends, not to a section's.
     pub runs: [(f64, f64); 3],
@@ -314,6 +319,7 @@ impl Look {
                     other => return Err(format!("grip clean, edge, damp, dirty, gravel or dirt, not {other:?}")),
                 },
                 crown: number(v, "crown").map(|c| c.clamp(0., 1.)),
+                relief: number(v, "relief").map(|r| r.clamp(0., 2.)),
                 runs: [(from, to); 3],
             });
         }
@@ -447,6 +453,11 @@ impl Look {
     pub fn loose(&self) -> Vec<(f64, f64)> {
         let loose = |s: &&Section| matches!(s.grip, Some(GripKind::Gravel | GripKind::Dirt));
         self.sections.iter().filter(loose).map(|s| (s.from, s.to)).collect()
+    }
+
+    /// The factor on the relief tied to the drawn wear at fitted arc `route` (1 where no section names one).
+    pub fn relief(&self, route: f64) -> f64 {
+        self.sections.iter().find(|s| (s.from..s.to).contains(&route)).and_then(|s| s.relief).unwrap_or(1.)
     }
 
     /// How uneven the road is at fitted arc `route`, a factor on the pavement's roughness: its wear variant's
@@ -956,6 +967,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!([20., 70.].map(|s| Look::wear_variant(worn.variant(s))), [crate::roadwear::UNPAVED, 3]);
+    }
+
+    #[test]
+    fn a_relief_is_read_held_to_two_and_one_by_default() {
+        let look = Look::parse(
+            r#"{ "sections": [{ "from": 0, "to": 50, "relief": 0 }, { "from": 50, "to": 90, "relief": 3 },
+                { "from": 90, "to": 120, "condition": "rough" }] }"#,
+        )
+        .unwrap();
+        assert_eq!([look.relief(20.), look.relief(70.), look.relief(100.), look.relief(200.)], [0., 2., 1., 1.]);
     }
 
     #[test]
