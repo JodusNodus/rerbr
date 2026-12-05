@@ -42,8 +42,10 @@ const WHEELS_FADE: f64 = 0.4;
 const NEAR_BAND: f64 = 1.8;
 /// The roughness fades out over this far past the chamfer's foot, metres.
 const ROUGH_FADE: f64 = 1.;
-/// The lane's sag: the interior columns sink by up to this, metres.
+/// The lane's sag: the interior columns sink by up to this, metres, times the unevenness up to [`RUT_MAX`] (a rough
+/// road's 9 would sink a column 7 cm against its neighbours 1.25 m away: a step, not a rut).
 const RUT: f64 = 0.008;
+const RUT_MAX: f64 = 2.5;
 /// The unevenness's octaves: cell sizes in metres (the amplitude of each goes with its square root).
 const CELLS: [f64; 4] = [1.6, 3.2, 6.4, 12.8];
 /// Where the edge and the roughness fade out around a bridge, a side road's mouth or a gutter, metres.
@@ -287,6 +289,7 @@ impl Layout for Pavement {
         let mut out = [0.; COLUMNS];
         let uneven = if self.uneven.is_empty() { 1. } else { lerp(&self.at, &self.uneven, s) };
         let quiet = clear(&self.quiet, s) * uneven;
+        let sunk = clear(&self.quiet, s) * uneven.min(RUT_MAX);
         let rough = |j: usize, fade: f64| self.rough.map_or(0., |r| r.at(plan[j][0], plan[j][1]) * quiet * fade);
         // The lane's sag at the interior columns (and a share at the centre's neighbours is not needed: it is the interior's).
         let sag = |j: usize| {
@@ -294,7 +297,7 @@ impl Layout for Pavement {
                 return 0.;
             }
             let n = noise(plan[j][0], plan[j][1], 9., 0x5A6 + j as u64, 0.7);
-            -RUT * quiet * (0.5 + 0.5 * n).clamp(0., 1.)
+            -RUT * sunk * (0.5 + 0.5 * n).clamp(0., 1.)
         };
         for (j, o) in out.iter_mut().enumerate().take(SIDE + 4).skip(SIDE - 3) {
             *o = rough(j, 1.);
@@ -372,15 +375,151 @@ mod tests {
 
     #[test]
     fn an_uneven_stretch_is_that_much_rougher_and_the_rest_as_it_was() {
-        let (plain, worn) = (straight(false, Some(1.)), straight(false, Some(1.)).uneven(vec![3.; 101]));
+        let (plain, worn) = (straight(false, Some(1.)), straight(false, Some(1.)).uneven(vec![2.; 101]));
         let o = plain.offsets(100., 7., 7.);
         let plan = [[1100., 500.]; COLUMNS];
         let level = [Some(10.); COLUMNS];
         let (a, b) = (plain.relief(100., &plan, &o, &level), worn.relief(100., &plan, &o, &level));
-        assert!(a[SIDE] != 0. && (b[SIDE] / a[SIDE] - 3.).abs() < 1e-9, "{a:?} {b:?}");
-        assert!((b[SIDE + 1] / a[SIDE + 1] - 3.).abs() < 1e-9, "{a:?} {b:?}");
+        assert!(a[SIDE] != 0. && (b[SIDE] / a[SIDE] - 2.).abs() < 1e-9, "{a:?} {b:?}");
+        assert!((b[SIDE + 1] / a[SIDE + 1] - 2.).abs() < 1e-9, "{a:?} {b:?}");
         let same = straight(false, Some(1.)).uneven(vec![1.; 101]);
         assert_eq!(same.relief(100., &plan, &o, &level), a);
+    }
+
+    /// What the collision mesh carries of a factor `uneven` on [`ROUGH`]: the band re-meshed by this layout over flat
+    /// ground on a 240 m straight, a 5 m lane, its two wheel paths (0.75 m either side of the driveline) read every
+    /// 5 cm over the middle 200 m, each with the terrain's own [`TERRAIN`] m/km added (a far part of the same field).
+    /// Returns per path the IRI and the RMS against a 10 m moving mean, then the largest height difference between
+    /// neighbouring lane vertices along a column and across a section and the steepest lane edge (a slope), and the
+    /// mesh's along and across spacing on the lane (mean, metres).
+    pub(crate) fn measure(uneven: f64) -> ([[f64; 2]; 2], [f64; 3], [f64; 2]) {
+        use rbr_btb_writer::geometry::{Grid, Triangle};
+        const TERRAIN: f64 = 3.;
+        let (length, step) = (240., 0.05);
+        let at: Vec<f64> = (0..=120).map(|i| f64::from(i) * 2.).collect();
+        let points: Vec<[f64; 3]> = at.iter().map(|&s| [1000. + s, 500., 100.]).collect();
+        let line = rbr_btb_writer::road::Line::new(points.clone(), vec![5.; at.len()]);
+        let spec = Spec { edge: true, rough: Some(ROUGH), drop: None };
+        let n = at.len();
+        let pave = Pavement::new(
+            &spec,
+            &at,
+            points.iter().map(|p| [p[0], p[1]]).collect(),
+            &vec![5.; n],
+            &vec![0.; n],
+            None,
+            Vec::new(),
+            [Vec::new(), Vec::new()],
+        )
+        .uneven(vec![uneven; n]);
+        let flat = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| Triangle {
+            pos: [[a[0], a[1], 100.], [b[0], b[1], 100.], [c[0], c[1], 100.]],
+            uv: [[0.; 2]; 3],
+            normal: [[0., 0., 1.]; 3],
+            material: Some(37),
+        };
+        let mut ground = Vec::new();
+        for i in 0..30 {
+            let (x0, x1) = (990. + f64::from(i) * 9., 999. + f64::from(i) * 9.);
+            ground.push(flat([x0, 490.], [x1, 490.], [x1, 510.]));
+            ground.push(flat([x0, 490.], [x1, 510.], [x0, 510.]));
+        }
+        let surface = rbr_btb_writer::remesh::build_with(&line, &Grid::new(ground.iter().collect(), 4.), Some(&pave));
+        let band = Grid::new(surface.triangles.iter().collect(), 4.);
+        let terrain = Rough::new(TERRAIN);
+        let paths = [0.75, -0.75].map(|y| {
+            let profile: Vec<f64> = (0..(200. / step) as usize)
+                .map(|i| {
+                    let x = 1000. + (length - 200.) / 2. + i as f64 * step;
+                    let h = band.hits(x, 500. + y).first().map_or(f64::NAN, |(h, _)| *h);
+                    h - 100. + terrain.at(x + 40_000., 500. + y + 30_000.)
+                })
+                .collect();
+            let w = (5. / step) as usize;
+            let rms = (w..profile.len() - w)
+                .map(|i| {
+                    let mean = profile[i - w..=i + w].iter().sum::<f64>() / (2 * w + 1) as f64;
+                    (profile[i] - mean).powi(2)
+                })
+                .sum::<f64>()
+                / (profile.len() - 2 * w) as f64;
+            [rbr_btb_writer::iri::iri(&profile, step), rms.sqrt()]
+        });
+        // Lane faces: every corner within the paved strip, over the measured 200 m.
+        let lane: Vec<&Triangle> = surface
+            .triangles
+            .iter()
+            .filter(|t| t.pos.iter().all(|p| (p[1] - 500.).abs() < 2.55 && (p[0] - 1120.).abs() < 100.))
+            .collect();
+        // The largest height difference between neighbours along a column, across a section, and the steepest edge.
+        let mut jump = [0f64; 3];
+        for t in &lane {
+            for k in 0..3 {
+                let (a, b) = (t.pos[k], t.pos[(k + 1) % 3]);
+                let (dx, dy, dz) = ((a[0] - b[0]).abs(), (a[1] - b[1]).abs(), (a[2] - b[2]).abs());
+                if dy < 1e-3 {
+                    jump[0] = jump[0].max(dz);
+                } else if dx < 1e-3 {
+                    jump[1] = jump[1].max(dz);
+                }
+                jump[2] = jump[2].max(dz / dx.hypot(dy));
+            }
+        }
+        let mut xs: Vec<f64> = lane.iter().flat_map(|t| t.pos.iter().map(|p| (p[0] * 1000.).round() / 1000.)).collect();
+        let mut ys: Vec<f64> = lane.iter().flat_map(|t| t.pos.iter().map(|p| (p[1] * 1000.).round() / 1000.)).collect();
+        for v in [&mut xs, &mut ys] {
+            v.sort_by(f64::total_cmp);
+            v.dedup();
+        }
+        let spacing = |v: &[f64]| (v[v.len() - 1] - v[0]) / (v.len() - 1).max(1) as f64;
+        (paths, jump, [spacing(&xs), spacing(&ys)])
+    }
+
+    /// A digest of the relief of every column over a 200 m straight at the fresh and the new road's unevenness.
+    fn digest(uneven: f64) -> u64 {
+        let p = straight(true, Some(ROUGH)).uneven(vec![uneven; 101]);
+        let level = [Some(10.); COLUMNS];
+        (0..800).fold(0u64, |h, i| {
+            let s = f64::from(i) * 0.25;
+            let plan = std::array::from_fn(|j| [1000. + s, 500. + j as f64 * 0.5 - 3.5]);
+            p.relief(s, &plan, &p.offsets(s, 7., 7.), &level)
+                .iter()
+                .fold(h, |h, v| (h ^ v.to_bits()).wrapping_mul(0x100_0000_01B3))
+        })
+    }
+
+    #[test]
+    fn the_fresh_and_the_new_road_keep_their_heights() {
+        // The digests of the heights before the conditions' unevenness was raised (5 Dec 2026).
+        assert_eq!(digest(crate::roadwear::UNEVEN[0]), 0xbcb0c82f88c17f20);
+        assert_eq!(digest(crate::roadwear::UNEVEN[crate::roadwear::NEW]), 0x7dcb969b324ee576);
+    }
+
+    /// The conditions' unevenness as the collision carries it (`cargo test roughness -- --nocapture` prints it): the
+    /// wheel paths' IRI about the brief's targets, and no neighbouring lane vertices more than 45 mm or a grade of 5 % apart
+    /// (the unpaved lane stops there, short of its 10 m/km).
+    #[test]
+    fn roughness_per_condition() {
+        let targets = [(3.2, "fresh"), (3.5, "worn"), (5., "patched"), (8., "rough"), (3.1, "new"), (8.2, "unpaved")];
+        for (v, (target, name)) in targets.iter().enumerate() {
+            let k = crate::roadwear::UNEVEN[v];
+            let (paths, jump, spacing) = measure(k);
+            println!(
+                "{name:8} x{k:5.2}: IRI {:5.2} {:5.2} m/km, RMS(10 m) {:5.1} {:5.1} mm, largest step {:4.1} along {:4.1} across mm, slope {:4.1} %, mesh {:.2} m along {:.2} m across",
+                paths[0][0],
+                paths[1][0],
+                paths[0][1] * 1000.,
+                paths[1][1] * 1000.,
+                jump[0] * 1000.,
+                jump[1] * 1000.,
+                jump[2] * 100.,
+                spacing[0],
+                spacing[1]
+            );
+            let iri = (paths[0][0] + paths[1][0]) / 2.;
+            assert!((iri / target - 1.).abs() < 0.08, "{name} {iri}");
+            assert!(jump[0].max(jump[1]) <= 0.045 && jump[2] < 0.05, "{name} {jump:?}");
+        }
     }
 
     #[test]

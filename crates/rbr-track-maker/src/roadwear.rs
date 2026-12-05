@@ -60,8 +60,10 @@ pub const UNPAVED: usize = 5;
 const SHARES: [usize; VARIANTS] = [7, 6, 4, 3, 0, 0];
 
 /// How uneven each variant's asphalt is, a factor on the pavement's roughness (`--road-rough`): the road feels as it looks.
-/// Over the terrain's own 3 m/km that is about 3.2 (worn), 3.8 (patched) and 4.9 m/km (rough) with the field at 1.
-pub const UNEVEN: [f64; VARIANTS] = [1., 1.5, 2.5, 4., 0.8, 4.];
+/// With the field at 1 m/km and the terrain's own 3, the collision's wheel paths read 3.2 (fresh, new 3.1), 3.5 (worn),
+/// 5.0 (patched), 8.1 (rough) and 8.1 m/km (unpaved: held where neighbouring lane vertices reach 45 mm, short of 10)
+/// (`pavement::tests::measure`; the mesh's 3.5 mm chords lose some of the field, so the factors exceed the targets).
+pub const UNEVEN: [f64; VARIANTS] = [1., 2.5, 5.3, 9.3, 0.8, 9.45];
 
 /// How dark each variant's wheel paths are, a factor on the look's `tracks` (negative: paler). A worn lane's wheel
 /// paths are the same tone or a little paler, polished (Chevron s 2525-2875); a broken chip-sealed lane has no dark
