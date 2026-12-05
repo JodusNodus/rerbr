@@ -148,6 +148,7 @@ mod content;
 mod content_pages;
 mod controls_page;
 mod crash;
+mod data_folder;
 mod dirt_page;
 mod drive_page;
 mod get_page;
@@ -222,6 +223,9 @@ pub(crate) fn test_start(settings: PathBuf, data: Option<PathBuf>, patch: Option
 }
 
 const SETTINGS_FILE: &str = "launcher-settings.ini";
+/// The flags that run without the window (and so without its page for a moved folder that is not there).
+const GUI_LESS: [&str; 7] =
+    ["--list", "--command", "--screenshot", "--download-ngp", "--download-cars", "--import-codriver", "--import-disc"];
 /// The folder in the player's folder with NGP's own `SavedGames/` and `GhostCars/` (ours).
 const NGP_RECORDS: &str = "NGP";
 /// `--help`'s text.
@@ -256,8 +260,9 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
   -V, --version             print the version
   -h, --help                print this text
 Your files (settings, saves, records, ghosts, setups, added cars) are kept in ~/Library/Application Support/ReRBR on
-macOS, $XDG_DATA_HOME/rerbr (default ~/.local/share/rerbr) on Linux, or $RERBR_HOME; the settings in
-launcher-settings.ini there. --list, --command and --screenshot do not write it.
+macOS, %APPDATA%\\ReRBR on Windows, $XDG_DATA_HOME/rerbr (default ~/.local/share/rerbr) on Linux, the folder Settings'
+Change… moved them to, or $RERBR_HOME; the settings in launcher-settings.ini there. --list, --command and --screenshot
+do not write it.
 The Settings page's Advanced field overrides the sources' NGP physics.rbz; until saved it comes
 from RBR_NGP_PHYSICS. RBR_RSF is an unsaved developer override: the game folder in use when set, for pairing
 extracted retail data with sample community packs.";
@@ -308,7 +313,13 @@ fn run() -> Result<(), String> {
     }
     let here = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
     let home = home::dir(&here);
-    let _made = std::fs::create_dir_all(&home).is_ok();
+    // A moved folder that is not there (its drive not connected) is not made anew: the window says so.
+    let missing = data_folder::missing(&home);
+    let gui = !args.iter().any(|a| GUI_LESS.contains(&a.as_str()));
+    if let (Some(path), false) = (&missing, gui) {
+        return Err(format!("your files' folder {} is not there", path.display()));
+    }
+    let _made = missing.is_none() && std::fs::create_dir_all(&home).is_ok();
     #[cfg(windows)]
     if _made {
         rbr_render::console::log_to(&home.join(rbr_render::console::LOG_FILE));
@@ -327,13 +338,19 @@ fn run() -> Result<(), String> {
         crash::hook(home.join(home::LOGS));
         update::start();
         // The window opens without a game too, to choose its folder.
-        let mut form = load(&start, settings.clone()).map_err(|e| eprintln!("launcher: {e}")).ok();
+        let mut form = match missing {
+            Some(_) => None,
+            None => load(&start, settings.clone()).map_err(|e| eprintln!("launcher: {e}")).ok(),
+        };
         if let Some(form) = &mut form {
             form.crash.report = crash::last_crash(&home.join(home::LOGS));
         }
         let _joysticks = rbr_input::devices::Started::start();
         let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
         let mut app = App::new(start, form);
+        if let Some(path) = missing {
+            app.folder.missing(path);
+        }
         return event_loop.run_app(&mut app).map_err(|e| e.to_string());
     }
     let mut form = match (load(&start, settings.clone()), &screenshot) {
@@ -671,6 +688,8 @@ struct Form {
     downloads: gvrc::Downloads,
     /// Set when the sources changed: the window loads the form again.
     reload: bool,
+    /// Set by Settings' Change… of the files' folder: the window asks for it (`data_folder`).
+    change_folder: bool,
     /// NGP's `physics.rbz` field (empty: the first source's with NGP).
     ngp_physics: String,
     /// Selected DLL override, or a link to the installed plugin.

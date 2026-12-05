@@ -216,7 +216,7 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     }
     // The Championship tab: the presets, the builder and an event's turns (with the damage file's car in its service).
     crate::championship_page::shots(form, dir, rally_damage.as_deref())?;
-    Ok(())
+    crate::data_folder::screenshots(dir, &form.here())
 }
 
 /// New previews of `map` and `car`, waited for: each capture has its own textures.

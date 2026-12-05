@@ -72,6 +72,10 @@ impl Form {
                 if kit::link(ui, "Open").clicked() {
                     crate::crash::open(here.as_os_str());
                 }
+                if crate::data_folder::Chooser::offered() {
+                    let change = ui.add_enabled_ui(self.child.is_none(), |ui| kit::link(ui, "Change…")).inner;
+                    self.change_folder |= change.on_hover_text("Move your files to another folder").clicked();
+                }
             });
         });
         egui::ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {

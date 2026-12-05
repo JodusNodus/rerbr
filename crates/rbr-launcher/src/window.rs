@@ -11,10 +11,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
-use crate::install;
 use crate::pages::WARN;
 use crate::settings::{load, read_settings};
 use crate::sources::{self, List, Source};
+use crate::{data_folder, install};
 use crate::{Form, Start};
 
 /// Window sizes offered besides the monitor's modes, when they fit the monitor.
@@ -200,6 +200,8 @@ pub struct App {
     found: Option<PathBuf>,
     error: String,
     gfx: Option<Gfx>,
+    /// Change… of the files' folder, and the move (`data_folder`).
+    pub folder: data_folder::Chooser,
 }
 
 impl App {
@@ -216,7 +218,7 @@ impl App {
             _ => String::new(),
         };
         let found = list.is_none().then(install::detect).flatten();
-        App { start, form, sources: Default::default(), found, error, gfx: None }
+        App { start, form, sources: Default::default(), found, error, gfx: None, folder: Default::default() }
     }
 
     fn player(start: &Start) -> PathBuf {
@@ -265,8 +267,21 @@ impl App {
                 if !self.error.is_empty() {
                     ui.colored_label(WARN, &self.error);
                 }
+                if data_folder::Chooser::offered() {
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        ui.label(format!(
+                            "ReRBR keeps your files (settings, saves, what you add) in {}.",
+                            player.display()
+                        ));
+                        if ui.button("Change…").clicked() {
+                            self.folder.change(&player);
+                        }
+                    });
+                }
             })
         });
+        self.folder.ui(ctx);
         let Some(list) = list else { return false };
         match list.write(&player) {
             Ok(()) => true,
@@ -280,7 +295,8 @@ impl App {
     /// `--screenshot` without a game (`error`): the page as it opens.
     pub fn screenshots(mut self, error: &str, dir: &Path) -> Result<(), String> {
         eprintln!("launcher: {error}");
-        crate::capture::shot(&dir.join("first-start.png"), |ctx| _ = self.choose_folder(ctx))
+        crate::capture::shot(&dir.join("first-start.png"), |ctx| _ = self.choose_folder(ctx))?;
+        data_folder::screenshots(dir, &App::player(&self.start))
     }
 
     fn on_event(&mut self, gfx: &mut Gfx, event_loop: &ActiveEventLoop, event: WindowEvent) {
@@ -308,21 +324,44 @@ impl App {
             }
             WindowEvent::Resized(size) => gfx.resize(size.width, size.height),
             WindowEvent::RedrawRequested => {
-                let delay = match &mut self.form {
-                    Some(form) => {
-                        let delay = gfx.redraw(|ctx| form.ui(ctx));
-                        form.menu_sound();
-                        delay
-                    }
-                    None => {
-                        let mut saved = false;
-                        let delay = gfx.redraw(|ctx| saved = self.choose_folder(ctx));
-                        if saved {
-                            self.load(&gfx.window);
+                let delay = if self.folder.covers() {
+                    gfx.redraw(|ctx| self.folder.ui(ctx))
+                } else if let Some(form) = &mut self.form {
+                    let (folder, home) = (&mut self.folder, App::player(&self.start));
+                    let delay = gfx.redraw(|ctx| {
+                        form.ui(ctx);
+                        if std::mem::take(&mut form.change_folder) {
+                            folder.change(&home);
                         }
-                        delay
+                        folder.ui(ctx);
+                    });
+                    form.menu_sound();
+                    delay
+                } else {
+                    let mut saved = false;
+                    let delay = gfx.redraw(|ctx| saved = self.choose_folder(ctx));
+                    if saved {
+                        self.load(&gfx.window);
                     }
+                    delay
                 };
+                // A confirmed change: the form saved and closed (its work stopped) before the files move.
+                if self.folder.ready() {
+                    if let Some(form) = self.form.take() {
+                        form.save();
+                    }
+                }
+                match self.folder.step() {
+                    data_folder::Step::Restart => {
+                        if let Err(e) = data_folder::restart() {
+                            eprintln!("launcher: {e}");
+                        }
+                        event_loop.exit();
+                        return;
+                    }
+                    data_folder::Step::Reload => self.load(&gfx.window),
+                    data_folder::Step::Stay => {}
+                }
                 // A new install folder: the form is loaded again (once the viewer has closed).
                 if self.form.as_ref().is_some_and(|f| f.reload && f.child.is_none()) {
                     self.load(&gfx.window);
