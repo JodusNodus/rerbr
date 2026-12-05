@@ -2040,24 +2040,22 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         return Err("the road band found no ground to follow".into());
     }
     control.say(&format!("{} road triangles replace {} ground triangles", road.len(), ground.len()));
-    if let (Some(p), Some((_, origin))) = (pavement.as_ref(), input.road_look) {
-        if let Some(tied) = p.wear() {
-            // The relief tied to the drawn wear: its features by route metre, offset (left +) and map position.
-            let centres = tied.centres(&|s| p.frame(s));
-            let (count, shared) = tied.shared();
-            let list: Vec<String> = centres
-                .iter()
-                .map(|(s, o, _, kind, _)| {
-                    let (c, t) = line.sample(*s);
-                    let l = t[0].hypot(t[1]).max(1e-9);
-                    let (x, y) = (c[0] - t[1] / l * o, c[1] + t[0] / l * o);
-                    format!("{kind}@{:.2}:{o:+.2}:{x:.2}:{y:.2}", s + origin - input.start + from)
-                })
-                .collect();
-            control
-                .say(&format!("relief: {count} features tied to the wear, {shared} carried at a deeper one's columns"));
-            control.say(&format!("relief features (kind@route:offset:x:y): {}", list.join(" ")));
-        }
+    if let Some((p, tied)) = pavement.as_ref().and_then(|p| p.wear().map(|t| (p, t))) {
+        // The relief tied to the drawn wear: its features by driveline s, offset (left +) and stage position, `*` those
+        // the lane's columns are moved onto.
+        let (count, shared) = tied.shared();
+        let list: Vec<String> = tied
+            .centres(&|s| p.frame(s))
+            .iter()
+            .map(|(s, o, _, kind, columns)| {
+                let (c, t) = line.sample(*s);
+                let l = t[0].hypot(t[1]).max(1e-9);
+                let (x, y) = (c[0] - t[1] / l * o - origin[0], c[1] + t[0] / l * o - origin[1]);
+                format!("{kind}{}@{:.2}:{o:+.2}:{x:.2}:{y:.2}", if *columns { "*" } else { "" }, s - start)
+            })
+            .collect();
+        control.say(&format!("relief: {count} features tied to the wear, {shared} carried at a deeper one's columns"));
+        control.say(&format!("relief features (kind@s:offset:x:y): {}", list.join(" ")));
     }
     control.check()?;
 
