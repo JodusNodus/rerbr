@@ -1,6 +1,6 @@
 //! One distance for authoring: the driveline's `s` of the full stage (`driveline.ini`, its third column from the right). The
-//! route polyline's metres (`--route`, the file's line smoothed every metre) fall short of it, by up to about 37 m
-//! late in Chevron, because the fitted line the stage is built on wanders past the route's bends.
+//! route polyline's metres (`--route`, the file's line smoothed every metre) run ahead of it, by up to 88 m late in
+//! Spa 2026 Chevron (the route's extension and its wiggles against the fitted line the stage is built on).
 //!
 //! The hand lists (`--fences`, `--guardrails`, `--gutters`, `--props`, `--road-look`) are route metres (read off the
 //! video); the build converts them to arcs of the fitted line (`cli::route_to_arc`), so a piece build converts them on
@@ -151,8 +151,8 @@ impl Route {
         [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
     }
 
-    /// The route metre nearest `(e, n)` among those in `window`.
-    pub fn project(&self, e: f64, n: f64, window: [f64; 2]) -> Option<f64> {
+    /// The route metre nearest `(e, n)` among those in `window`: `(metre, distance)`.
+    pub fn project(&self, e: f64, n: f64, window: [f64; 2]) -> Option<(f64, f64)> {
         let mut best: Option<(f64, f64)> = None;
         for (k, w) in self.points.windows(2).enumerate() {
             if self.at[k + 1] < window[0] || self.at[k] > window[1] {
@@ -166,25 +166,30 @@ impl Route {
                 best = Some((self.at[k] + (self.at[k + 1] - self.at[k]) * t, dist));
             }
         }
-        best.map(|b| b.0)
+        best
     }
 }
 
-/// The route polyline's metres fall short of the driveline's `s` (the fitted line wanders, so it is longer: 21 m at 6.8 km,
-/// 30 m at 13.4 km), never ahead of it by much: a route metre is searched from `s - AHEAD` to `s + BEHIND`.
-const AHEAD: f64 = 80.;
-const BEHIND: f64 = 30.;
+/// Both conversions take the nearest point over the whole line, as the build places the hand lists
+/// (`cli::route_to_arc`). A window about `s` clamped at its edge where route metres ran more than 30 m ahead of `s`
+/// (Chevron 8-14.4 km: 50-88 m), up to 56 m off the route, and folded at the 14.2 km hairpin. Over the whole line
+/// both directions are monotonic on Chevron and Theux (1 m steps).
+const WHOLE: [f64; 2] = [f64::MIN, f64::MAX];
+
+/// A point further than this from the other line lies past its ends (a piece's driveline, the route's): no metre. The two
+/// lines lie at most 14 m apart on Chevron and Theux (Theux 4.8 km).
+const REACH: f64 = 30.;
 
 /// The route metre of the driveline point at full-stage `s`.
 pub fn route_of(line: &Driveline, route: &Route, s: f64) -> Option<f64> {
     let p = line.pose(s);
-    route.project(p.e, p.n, [s - AHEAD, s + BEHIND])
+    route.project(p.e, p.n, WHOLE).filter(|r| r.1 <= REACH).map(|r| r.0)
 }
 
 /// The full-stage `s` of route metre `m`.
 pub fn s_of(line: &Driveline, route: &Route, m: f64) -> Option<f64> {
     let p = route.point(m);
-    line.project(p[0], p[1], [m - BEHIND, m + AHEAD]).map(|r| r.0)
+    line.project(p[0], p[1], WHOLE).filter(|r| r.1 <= REACH).map(|r| r.0)
 }
 
 /// Reads the route file's polyline (the build's: cleaned and smoothed, every metre).
@@ -401,7 +406,7 @@ place in a piece and in the full stage). Prints the map e, n, z (the driveline's
 metres to the right (negative: left); with --route also the route polyline's metre at that point. --route-m M gives the s of
 route metre M (the route polyline is the file's line, cleaned and smoothed as the build does). The second form rewrites an
 alignment.json's map (video second to route metres) as driveline s minus --shift (the piece's s_offset when the sheets are
-made on a piece). The route polyline's metres fall short of s, by about 21 m at 6.8 km and 30 m at 13.4 km.";
+made on a piece). Route metres and s convert as the build places the hand lists (the nearest point of the other line).";
 
 pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let mut args = args.into_iter();
@@ -618,5 +623,73 @@ mod tests {
         assert!((m - 50.).abs() < 0.1, "{m}");
         let back = s_of(&l, &route, m).unwrap();
         assert!((back - s).abs() < 0.05, "{back}");
+    }
+
+    /// A road north 400 m, a hairpin of radius 12 m, south 150 m (the driveline, `s` its arc), and a route that wiggles
+    /// 3 m about it every 20 m, so its metres run over 100 m ahead of `s` by the hairpin (Chevron's 88 m at 13.8 km).
+    fn hairpin() -> (Driveline, Route, rbr_btb_writer::road::Line, rbr_btb_writer::road::Line) {
+        let (r, bend) = (12., 12. * std::f64::consts::PI);
+        let centre = |t: f64| -> ([f64; 2], [f64; 2]) {
+            if t <= 400. {
+                ([0., t], [0., 1.])
+            } else if t <= 400. + bend {
+                let a = (t - 400.) / r;
+                ([r - r * a.cos(), 400. + r * a.sin()], [a.sin(), a.cos()])
+            } else {
+                ([2. * r, 400. - (t - 400. - bend)], [0., -1.])
+            }
+        };
+        let length = 550. + bend;
+        let rows: Vec<[f64; 7]> = (0..=(length / 2.5) as usize)
+            .map(|i| {
+                let s = i as f64 * 2.5;
+                let (p, d) = centre(s);
+                [p[0], p[1], 0., d[0], d[1], 0., s]
+            })
+            .collect();
+        let line = Driveline::new(rows.clone(), [0., 0.], 0.);
+        let route: Vec<[f64; 2]> = (0..=(length * 2.) as usize)
+            .map(|i| {
+                let t = i as f64 * 0.5;
+                let (p, d) = centre(t);
+                let off = 3. * (t * std::f64::consts::TAU / 20.).sin();
+                [p[0] + d[1] * off, p[1] - d[0] * off]
+            })
+            .collect();
+        let as_line = |pts: Vec<[f64; 3]>| rbr_btb_writer::road::Line::new(pts.clone(), vec![4.; pts.len()]);
+        let fitted = as_line(rows.iter().map(|r| [r[0], r[1], 0.]).collect());
+        let route_line = as_line(route.iter().map(|p| [p[0], p[1], 0.]).collect());
+        (line, Route::new(route), route_line, fitted)
+    }
+
+    #[test]
+    fn where_converts_as_the_build_places_the_hand_lists() {
+        let (line, route, route_line, fitted) = hairpin();
+        assert!(route.length() - fitted.length() > 100., "{}", route.length() - fitted.length());
+        for m in (0..route.length() as usize).step_by(5).map(|m| m as f64) {
+            let (ours, build) = (s_of(&line, &route, m).unwrap(), crate::cli::route_to_arc(&route_line, &fitted, m));
+            assert!((ours - build).abs() < 1., "route {m}: where {ours:.1}, build {build:.1}");
+        }
+    }
+
+    #[test]
+    fn route_metres_and_s_are_monotonic_through_a_hairpin_near_the_end() {
+        let (line, route, _, _) = hairpin();
+        let mut last = f64::MIN;
+        for m in (0..route.length() as usize).map(|m| m as f64) {
+            let s = s_of(&line, &route, m).unwrap();
+            assert!(s >= last - 0.5, "route {m}: s {s:.1} after {last:.1}");
+            last = s;
+        }
+        last = f64::MIN;
+        let [lo, hi] = line.range();
+        for s in (lo as usize..hi as usize).map(|s| s as f64) {
+            let m = route_of(&line, &route, s).unwrap();
+            assert!(m >= last - 0.5, "s {s}: route {m:.1} after {last:.1}");
+            last = m;
+        }
+        // Past the driveline's ends a route point has no s (a piece).
+        let short = Driveline::new(line.rows[..40].to_vec(), [0., 0.], 0.);
+        assert!(s_of(&short, &route, 300.).is_none());
     }
 }
