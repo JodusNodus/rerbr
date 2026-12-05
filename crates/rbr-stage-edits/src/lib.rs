@@ -50,6 +50,10 @@
 //!   height?}`: a post fence along the polyline (default wood posts and wire, 1.2 m); `post_rail` is a paddock fence (square
 //!   timber posts, three boards, the top one at `height`), `tape` an electric fence (white plastic posts at most 1.05 m, two
 //!   white tapes); posts within 15 m of the road collide, wires, boards and tapes never.
+//! - `poles`: `{line: [[e, n], ...], type?: "wood" | "concrete" | "none", height?, wires?}`: a utility pole at each point
+//!   (default wood, 8 m), wires between consecutive points unless `wires` is false. A pole within 3 m of a surveyed one
+//!   replaces it (keeping its spans); `none` removes the surveyed poles within 3 m of each point. A pole on the paved road
+//!   is left out.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
 //!   a wall drawn like the OSM walls (default drystone, 1.2 m high, 0.4 m thick); within 15 m of the road it collides.
 //!
@@ -108,6 +112,8 @@ pub struct Edits {
     pub overhang: Vec<Overhang>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fences: Vec<Fence>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub poles: Vec<Poles>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub walls: Vec<Wall>,
 }
@@ -488,6 +494,39 @@ pub struct Fence {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum PoleType {
+    #[default]
+    Wood,
+    Concrete,
+    /// Removes the surveyed poles near each point.
+    #[serde(rename = "none")]
+    Remove,
+}
+
+fn default_pole_height() -> f64 {
+    8.
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Utility poles, one at each point of the line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Poles {
+    pub line: Vec<[f64; 2]>,
+    #[serde(default, rename = "type")]
+    pub kind: PoleType,
+    /// Metres.
+    #[serde(default = "default_pole_height")]
+    pub height: f64,
+    /// Wires between consecutive poles.
+    #[serde(default = "yes")]
+    pub wires: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum WallType {
     #[default]
     Drystone,
@@ -816,6 +855,7 @@ impl Edits {
             out.overgrown.extend(e.overgrown);
             out.overhang.extend(e.overhang);
             out.fences.extend(e.fences);
+            out.poles.extend(e.poles);
             out.walls.extend(e.walls);
         }
         (out, warnings)
@@ -1101,6 +1141,19 @@ mod tests {
         assert!(edits.overhang[0].contains(12.9, 0.) && !edits.overhang[0].contains(13.1, 0.));
         assert!(!edits.overhang[1].contains(1.1, 0.));
         assert!(!Edits::new("x").to_json().contains("overhang"));
+    }
+
+    #[test]
+    fn poles_parse_with_their_defaults() {
+        let text = r#"{"version": 2, "poles": [{"line": [[0, 0], [30, 0]]},
+            {"line": [[5, 5]], "type": "concrete", "height": 10, "wires": false}, {"line": [[9, 9]], "type": "none"}]}"#;
+        let edits = Edits::from_json(text).unwrap();
+        let p = &edits.poles;
+        assert_eq!((p[0].kind, p[0].height, p[0].wires, p[0].line.len()), (PoleType::Wood, 8., true, 2));
+        assert_eq!((p[1].kind, p[1].height, p[1].wires), (PoleType::Concrete, 10., false));
+        assert_eq!(p[2].kind, PoleType::Remove);
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+        assert!(!Edits::new("x").to_json().contains("poles"));
     }
 
     #[test]

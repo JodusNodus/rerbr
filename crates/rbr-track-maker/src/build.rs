@@ -2059,8 +2059,25 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // The props library, when open, textures the listed guard rails and the wooden poles (the opt-in): without it
     // (or without the asset) the lines stay flat and the build is byte-identical.
     let has_model = |id: &str| input.model_props.map(|(models, _)| models.index().get(id).is_some()).unwrap_or(false);
+    // The edits' hand poles join the surveyed ones; those on the paved strip are dropped as any pole is.
+    let hand = input.edits.map(|a| &a.edits.poles[..]).filter(|h| !h.is_empty());
+    let hand_set = hand.map(|hand| {
+        let (set, c) = poles::with_hand(input.poles.cloned().unwrap_or_default(), hand);
+        let dropped = hand
+            .iter()
+            .filter(|h| h.kind != rbr_stage_edits::PoleType::Remove)
+            .flat_map(|h| &h.line)
+            .filter(|q| clearance(&road_line, &shift_line, q[0], q[1]) < lines::ROAD_CLEARANCE)
+            .count();
+        control.say(&format!(
+            "edits: hand poles {} added, {} replaced, {} removed, {dropped} on the road dropped",
+            c.added, c.replaced, c.removed
+        ));
+        set
+    });
+    let pole_set = hand_set.as_ref().or(input.poles);
     let overhead =
-        input.poles.map(|set| overhead(set, input, &road_line, &shift_line, ground_id, has_model(lines::POLE_MODEL)));
+        pole_set.map(|set| overhead(set, input, &road_line, &shift_line, ground_id, has_model(lines::POLE_MODEL)));
     // The full placement dump (`--objects`): collected as the build places things, written to `Report::objects`.
     let mut dump = crate::authoring::Dump::default();
     // The drawn OSM and PICC barrier ways (their lines after the edits' discs cut them): the dump reads them too.
@@ -3609,9 +3626,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         )?;
         control.say(&format!(
             "{} poles, {} pylons, {} high-voltage wires: {} triangles, {} collision",
-            input.poles.map_or(0, |s| s.poles.len()),
-            input.poles.map_or(0, |s| s.pylons.len()),
-            input.poles.map_or(0, |s| s.wires.len()),
+            pole_set.map_or(0, |s| s.poles.len()),
+            pole_set.map_or(0, |s| s.pylons.len()),
+            pole_set.map_or(0, |s| s.wires.len()),
             o.pole.len() + o.concrete.len() + o.steel.len() + o.mv_steel.len() + o.porcelain.len() + o.wire.len(),
             o.collision.len()
         ));
@@ -4191,7 +4208,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             dump.lamps.extend(street.lamp_pos.iter().map(|p| crate::authoring::lamp_row(p[0], p[1])));
         }
         dump.models.extend(substituted.iter().map(|p| crate::authoring::model_row(&p.id, p.e, p.n, p.yaw, p.scale)));
-        if let Some(set) = input.poles {
+        if let Some(set) = pole_set {
             let near = |e: f64, n: f64| nearest(&road_line, e, n).0 <= OVERHEAD_REACH;
             dump.poles.extend(
                 set.poles.iter().filter(|p| near(p.e, p.n)).map(|p| crate::authoring::pole_row(p.e, p.n, p.height)),

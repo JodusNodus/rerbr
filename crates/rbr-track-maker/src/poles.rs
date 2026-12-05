@@ -399,6 +399,72 @@ pub fn remap(spans: &[[usize; 2]], kept: &[Option<usize>]) -> Vec<[usize; 2]> {
         .collect()
 }
 
+/// What [`with_hand`] did: hand poles added, surveyed ones replaced and removed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandCounts {
+    pub added: usize,
+    pub replaced: usize,
+    pub removed: usize,
+}
+
+/// `set` with the edits' hand poles: a `none` entry removes the surveyed poles within [`ANCHOR_NEAR`] of its points; a
+/// hand pole within `ANCHOR_NEAR` of a surveyed one replaces the nearest (which keeps its spans), any other is added after
+/// the surveyed ones; a line with wires spans its consecutive poles. Without stored spans the surveyed poles' [`link`]
+/// is stored with the hand spans.
+pub fn with_hand(set: Set, hand: &[rbr_stage_edits::Poles]) -> (Set, HandCounts) {
+    use rbr_stage_edits::PoleType;
+    let mut counts = HandCounts::default();
+    let near = |p: &Pole, q: [f64; 2]| (p.e - q[0]).hypot(p.n - q[1]);
+    let gone: Vec<bool> = set
+        .poles
+        .iter()
+        .map(|p| {
+            hand.iter().filter(|h| h.kind == PoleType::Remove).flat_map(|h| &h.line).any(|&q| near(p, q) <= ANCHOR_NEAR)
+        })
+        .collect();
+    let spans = set.spans.clone().unwrap_or_else(|| link(&set.poles));
+    let mut kept = vec![None; set.poles.len()];
+    let mut poles = Vec::new();
+    for (k, p) in set.poles.iter().enumerate().filter(|(k, _)| !gone[*k]) {
+        kept[k] = Some(poles.len());
+        poles.push(*p);
+    }
+    counts.removed = set.poles.len() - poles.len();
+    let surveyed = poles.len();
+    let mut spans = remap(&spans, &kept);
+    for h in hand.iter().filter(|h| h.kind != PoleType::Remove) {
+        let mut line = Vec::new();
+        for &q in &h.line {
+            let pole = Pole { concrete: Some(h.kind == PoleType::Concrete), ..Pole::new(q[0], q[1], h.height) };
+            let nearest = (0..surveyed)
+                .map(|i| (near(&poles[i], q), i))
+                .filter(|(d, _)| *d <= ANCHOR_NEAR)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let i = match nearest {
+                Some((_, i)) => {
+                    poles[i] = pole;
+                    counts.replaced += 1;
+                    i
+                }
+                None => {
+                    poles.push(pole);
+                    counts.added += 1;
+                    poles.len() - 1
+                }
+            };
+            line.push(i);
+        }
+        if h.wires {
+            for s in line.windows(2).filter(|s| s[0] != s[1]) {
+                if !spans.iter().any(|t| (t[0] == s[0] && t[1] == s[1]) || (t[0] == s[1] && t[1] == s[0])) {
+                    spans.push([s[0], s[1]]);
+                }
+            }
+        }
+    }
+    (Set { poles, spans: Some(spans), ..set }, counts)
+}
+
 /// Pylons and their wires from the class 15 returns `hv` (`[e, n, height]`).
 pub fn pylons(hv: &[[f64; 3]]) -> (Vec<Pylon>, Vec<Wire>) {
     let xy: Vec<(f64, f64)> = hv.iter().map(|p| (p[0], p[1])).collect();
@@ -844,6 +910,34 @@ mod tests {
             from_json(r#"{"poles":[{"e":0,"n":0,"height":8},{"e":200,"n":0,"height":8}],"pylons":[],"wires":[]}"#)
                 .unwrap();
         assert_eq!(back.spans, None);
+    }
+
+    #[test]
+    fn hand_poles_add_replace_remove_and_span() {
+        use rbr_stage_edits::{PoleType, Poles};
+        let hand = |line: Vec<[f64; 2]>, kind, wires| Poles { line, kind, height: 9., wires };
+        // Three surveyed poles in a line, no stored spans: they link into two.
+        let set = Set { poles: vec![pole(0., 0.), pole(40., 0.), pole(80., 0.)], ..Set::default() };
+        let (out, counts) = with_hand(
+            set.clone(),
+            &[
+                // Replaces the middle one (2 m off) and adds one beside the line, spanning to it.
+                hand(vec![[41., 2.], [41., 30.]], PoleType::Concrete, true),
+                hand(vec![[79., 1.]], PoleType::Remove, true),
+                hand(vec![[200., 0.]], PoleType::Wood, false),
+            ],
+        );
+        assert_eq!(counts, HandCounts { added: 2, replaced: 1, removed: 1 });
+        assert_eq!(out.poles.len(), 4);
+        assert_eq!((out.poles[1].e, out.poles[1].height, out.poles[1].concrete), (41., 9., Some(true)));
+        assert_eq!((out.poles[2].n, out.poles[3].e), (30., 200.));
+        // The surveyed span to the replaced pole stays, the one to the removed pole goes, the hand line's span is added;
+        // the single pole without wires has none.
+        assert_eq!(out.spans, Some(vec![[0, 1], [1, 2]]));
+        // Without hand poles the set and its spans are unchanged (stored spans) or linked as the build would.
+        assert_eq!(with_hand(set.clone(), &[]).0.spans, Some(link(&set.poles)));
+        let stored = Set { spans: Some(vec![[0, 2]]), ..set };
+        assert_eq!(with_hand(stored.clone(), &[]).0, stored);
     }
 
     #[test]
