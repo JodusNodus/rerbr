@@ -2265,7 +2265,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         all.extend(substituted.clone());
         let near: Vec<propmodel::Placed> =
             all.iter().filter(|p| nearest(&road_line, p.e, p.n).0 <= propmodel::DRAW_REACH).cloned().collect();
-        propmodel::draw(
+        let mut drawn = propmodel::draw(
             models,
             &near,
             &propmodel::Context {
@@ -2274,7 +2274,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 reach: &|e, n| nearest(&road_line, e, n).0,
                 wall: ground_id,
             },
-        )
+        );
+        // The edits' model tints recolour every instance of their model (they share its textures).
+        for t in input.edits.map_or(&[][..], |a| &a.edits.model_tints[..]) {
+            let f = t.factors();
+            if propmodel::tint(&mut drawn.pieces, &t.id, f) {
+                control.say(&format!("edits: model tint {} x {:.2}, {:.2}, {:.2}", t.id, f[0], f[1], f[2]));
+            } else {
+                control.say(&format!("edits: model tint {} matched nothing (no such model drawn)", t.id));
+            }
+        }
+        drawn
     });
     let bank_props = input.bank_props.then_some(input.trees).flatten().map(|(placements, _)| {
         let crowns = input.crowns().unwrap_or_else(|| litter::Crowns::new(placements));

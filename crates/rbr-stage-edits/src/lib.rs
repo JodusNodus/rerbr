@@ -58,6 +58,8 @@
 //!   is left out.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
 //!   a wall drawn like the OSM walls (default drystone, 1.2 m high, 0.4 m thick); within 15 m of the road it collides.
+//! - `model_tints`: `{id, tint: [r, g, b]}`: every library model `id` in the stage (placed here or substituted by the build)
+//!   draws with its texture's colour multiplied by `tint` (each 0 to 1.5).
 //!
 //! Several files merge ([`Edits::load_many`]): in the order of their names, entries of all files side by side, and a
 //! warning for each pair of entries that address the same thing. Of two files of one name only the later path's is
@@ -119,6 +121,8 @@ pub struct Edits {
     pub poles: Vec<Poles>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub walls: Vec<Wall>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_tints: Vec<ModelTint>,
 }
 
 /// How far an override's point may be from a generated building, metres.
@@ -559,6 +563,20 @@ pub struct Wall {
     pub thickness: f64,
 }
 
+/// A colour for every drawn library model of one id: its texture times `tint`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModelTint {
+    pub id: String,
+    pub tint: [f64; 3],
+}
+
+impl ModelTint {
+    /// The tint with each component in 0 to 1.5.
+    pub fn factors(&self) -> [f64; 3] {
+        self.tint.map(|c| c.clamp(0., 1.5))
+    }
+}
+
 /// A placed prop: what, where, and the compass heading its front faces (degrees clockwise from north; a sign's plate
 /// faces that way, a stack's long side runs across it).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -866,6 +884,7 @@ impl Edits {
             out.fences.extend(e.fences);
             out.poles.extend(e.poles);
             out.walls.extend(e.walls);
+            out.model_tints.extend(e.model_tints);
         }
         (out, warnings)
     }
@@ -1162,6 +1181,17 @@ mod tests {
         assert!(edits.overhang[0].contains(12.9, 0.) && !edits.overhang[0].contains(13.1, 0.));
         assert!(!edits.overhang[1].contains(1.1, 0.));
         assert!(!Edits::new("x").to_json().contains("overhang"));
+    }
+
+    #[test]
+    fn model_tints_parse_and_clamp() {
+        let text = r#"{"version": 2, "model_tints": [{"id": "sketchfab/log_pile", "tint": [0.55, 0.5, 2]}]}"#;
+        let edits = Edits::from_json(text).unwrap();
+        assert_eq!(edits.model_tints[0].id, "sketchfab/log_pile");
+        assert_eq!(edits.model_tints[0].factors(), [0.55, 0.5, 1.5]);
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+        assert!(!Edits::new("x").to_json().contains("model_tints"));
+        assert!(Edits::from_json(r#"{"version": 2, "model_tints": [{"id": "a", "tint": [1, 1]}]}"#).is_err());
     }
 
     #[test]

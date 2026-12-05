@@ -426,6 +426,22 @@ pub fn draw(models: &Models, placed: &[Placed], ctx: &Context) -> Drawn {
     d
 }
 
+/// Multiplies the textures' colour of the pieces of model `id` (every instance shares them) by `tint`, alpha kept;
+/// whether any piece is that model's.
+pub fn tint(pieces: &mut [Piece], id: &str, tint: [f64; 3]) -> bool {
+    let prefix = format!("{id}#");
+    let mut any = false;
+    for piece in pieces.iter_mut().filter(|p| p.key.starts_with(&prefix)) {
+        for t in piece.texture.2.chunks_exact_mut(4) {
+            for k in 0..3 {
+                t[k] = (f64::from(t[k]) * tint[k]).round().clamp(0., 255.) as u8;
+            }
+        }
+        any = true;
+    }
+    any
+}
+
 /// The texture of `piece` as a DXT `.dds` with mips (a palette's cells are one 4x4 block each, so they stay exact). The
 /// bank props' (`bank-` keys) are dark and smooth: DXT1's 5:6:5 endpoints (steps of 8, 4 and 8 levels) tint them teal and
 /// maroon, so they are BC7.
@@ -613,6 +629,22 @@ mod tests {
         assert!(part.uvs.iter().all(|uv| uv[0] > 0. && uv[0] < 1.));
         assert_eq!(baked.triangles(), 1);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_tint_multiplies_the_colour_of_its_models_pieces_only() {
+        let piece = |key: &str| Piece {
+            key: key.into(),
+            texture: (1, 1, vec![200, 100, 40, 128]),
+            alpha: true,
+            triangles: Vec::new(),
+        };
+        let mut pieces = vec![piece("t/logs#0"), piece("t/logs#1"), piece("t/logs_big#0")];
+        assert!(tint(&mut pieces, "t/logs", [0.5, 1.5, 2.]));
+        assert_eq!(pieces[0].texture.2, [100, 150, 80, 128]);
+        assert_eq!(pieces[1].texture.2, pieces[0].texture.2);
+        assert_eq!(pieces[2].texture.2, [200, 100, 40, 128]);
+        assert!(!tint(&mut pieces, "t/bench", [0.5; 3]));
     }
 
     #[test]
