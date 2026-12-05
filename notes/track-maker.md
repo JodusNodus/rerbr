@@ -408,12 +408,19 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   The paint texture's worn white (alpha 0.9 over a 22-45 % blot threshold, tone 0.62-0.76) with the look's `finish.paint` 0.3 reads as worn paint at 5-30 m; at
   the old 0.75 / 0.38-0.62 / 0.48-0.64 and gain 0.2 the right edge line was a broken faint dotted line (the video's is nearly continuous 9850-11250, faint only
   about 10500-10700). Chevron's paved width there: 6.2-6.8 m (PICC edges and LiDAR extents agree), the joint refit says 6.2-7.2.
-- Gutters (`gutters.rs`): concrete "filet d'eau" 0.25-0.5 m out from the paved edge, three columns, narrowing over 4 m at the
-  ends, 3 cm over, road luma x1.1 (`CONCRETE`; at 1.2 it drew 1.75 times the asphalt, near white, where Street View's
-  strips are about 1.4); collision on the road id, middle 1 cm over (no step); `verge::mute` stops the verge paint
-  beside it and the GPU grass's cover is blocked under the strips and 0.5 m about them (`meadow.block_faces`): the sward
-  stood on them in clumps, so they read as broken white blocks from the seat (Chevron 2.55 km). Chevron: villages and
-  the cemetery.
+- Gutters (`gutters.rs`): concrete "filet d'eau" 0.25-0.5 m out from the paved edge, narrowing over 4 m at the ends; collision
+  on the road id. Per entry `kind`: `flush` (default) lies on the ground from the paved edge out, falling at most 8 % where
+  the ground is lower, the rest closed by a vertical outer skirt (drawn only, the texture's dark side) 5 cm into the ground;
+  collision on the same profile, middle 1 cm over (no step). Why: at `h.max(z0)` the strip lay level while Chevron's
+  verge falls 2.1-2.8 cm (median; p10 3.1-4.7) by its outer edge and 12-16 cm by 1 m, so its edge floated 5-6 cm with
+  nothing under it and read as a raised kerb (lab 3.0-3.5 km, both sides). `kerb`: `height` 0.10 (0.05-0.15) over the
+  asphalt, `width` the top's, the face to the road chamfered over 5 cm, back down to the ground; collision the same shape.
+  Texture `gutters::texture` (no cross joints: Street View 2.5-3.0 km looking down shows cast strips): mottled, a dark
+  joint line, soil and moss over the outer part in patches, at `CONCRETE` x the road's luma (1.02: from the seat 1.13-1.25
+  times the asphalt beside it; flat at 1.1 it was 1.24-1.50). `verge::mute` stops the verge paint beside it and the GPU
+  grass's cover is blocked under the strips and 0.5 m about them (`meadow.block_faces`): the sward stood on them in
+  clumps, white blocks from the seat (Chevron 2.55 km); the bare 0.5 m between strip and grass is what the video does not
+  show. Chevron: villages and the cemetery.
 - Shoulder (`shoulder.rs`, `road::shoulder_texture`): drawn-only 0.4-0.8 m strip outside the chamfer's foot (mud rim, soil with
   stones, olive blades), none under crowns, not drawn with `--ground-material`.
 - `ReRbrSheen` is written but the renderer shades it only on opaque draws; the ribbon is translucent, so damp is diffuse only.

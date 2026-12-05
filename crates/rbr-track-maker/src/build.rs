@@ -829,9 +829,10 @@ const GUTTER_VARIANT: usize = 100_000;
 /// The unpaved tracks' materials: wheel ruts and gravel.
 const TRACK_RUTS: usize = 200_000;
 const TRACK_GRAVEL: usize = 200_001;
-/// The gutters' concrete against the road's colour: Street View's strips are about 1.4 times the asphalt beside them
-/// (Chevron 2.55 km); at 1.2 they drew 1.75 times it, near white, at 1.0 a dull mid-grey.
-const CONCRETE: f32 = 1.1;
+/// The gutters' concrete (its texture's mean colour) against the road's colour: Street View's strips are about 1.4 times
+/// the asphalt beside them in sun (Chevron 2.55 km), the overcast onboard's barely lighter; at 1.1 they drew 1.24 times
+/// it from the seat (lab Chevron s3075), at 1.2 flat 1.75, near white.
+const CONCRETE: f32 = 1.02;
 const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.

@@ -154,9 +154,10 @@ fn section(
             let k = (rise * rise + across * across).sqrt();
             let face = [-side[0] * rise / k, -side[1] * rise / k, across / k];
             let points = vec![
-                point(at(0.), z0, 0., face, Some(0.)),
-                point(at(CHAMFER), top, 0.1, face, Some(0.)),
-                point(at(CHAMFER), top, 0.1, up, Some(0.)),
+                // The face in clean concrete (u past the joint's dirt line): with it, its lower half drew near black.
+                point(at(0.), z0, 0.12, face, Some(0.)),
+                point(at(CHAMFER), top, 0.2, face, Some(0.)),
+                point(at(CHAMFER), top, 0.2, up, Some(0.)),
                 point(rim, top, TOP, up, Some(0.)),
                 // The back down to the ground: in the collision too, a wheel on the top meets the same shape.
                 point(rim, top, SIDE, side, Some(0.)),
@@ -260,10 +261,13 @@ pub fn texture(base: [f32; 3]) -> Vec<u8> {
     for y in 0..H {
         for x in 0..W {
             let (u, v) = ((f64::from(x) + 0.5) / f64::from(W), (f64::from(y) + 0.5) / f64::from(H));
-            // Mottling: broad blotches, a finer grain and dark aggregate specks.
+            // Mottling: stains a metre or so long (what is left of it at 20 m), blotches, a finer grain and dark
+            // aggregate specks.
+            let stain = noise(90, u * 2., v * 5., 2, 5);
             let blotch = noise(91, u * 3., v * 24., 3, 24) * 0.6 + noise(92, u * 8., v * 64., 8, 64) * 0.4;
             let grain = rnd(93, i64::from(x), i64::from(y));
-            let k = (0.84 + 0.3 * blotch + 0.12 * (grain - 0.5)) * if grain > 0.985 { 0.75 } else { 1. };
+            let k =
+                (0.72 + 0.24 * stain + 0.24 * blotch + 0.12 * (grain - 0.5)) * if grain > 0.985 { 0.75 } else { 1. };
             let concrete = base.map(|c| f64::from(c) * k);
             let patch = noise(94, u * 2., v * 16., 2, 16);
             let green = noise(96, u * 6., v * 40., 6, 40);
