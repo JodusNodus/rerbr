@@ -885,6 +885,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   1.5 m over 8 m.
 - Unpaved tracks (`tracks`, with `--yards osm` and `--ground-detail`): ruts with grass between or a stony strip, drawn only, 0.8 m
   past the edge to 80 m, flared 40 % at the mouth.
+  The yards' tracks, drives and areas are land class zones in the picture too (`Yards::zones`: dirt bare soil, gravel a
+  yard; hand patches win): with the surface id alone the painted meadow showed flat and pale where the grass keeps off them
+  (Chevron route 13509, the track leaving the hairpin).
 - Model props (`propmodel`, `propindex`): `gltf::Gltf::scene` flattens TRS/matrix hierarchies, GLB, embedded and PNG maps,
   `baseColorFactor`, `COLOR_0`. Prop frame x right, y forward, z up, lowest point 0; `yaw` compass degrees of the front; feet 5 cm
   under the mean ground; box collider for `collides` models within 15 m off the strip. Index `--props-index`, `$RBR_PROPS_INDEX`,

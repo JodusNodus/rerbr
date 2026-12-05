@@ -2520,6 +2520,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         if let Some(land) = input.landuse {
             map.zones(land.rings());
         }
+        // The tracks, drives and yards are their ground in the picture too: bare soil under a dirt track, a yard under
+        // gravel (with the surface id alone the painted meadow showed flat where the grass keeps off them).
+        if let Some(yards) = input.yards {
+            let zones = yards.zones();
+            map.zones(zones.iter().map(|(ring, zone)| (ring.as_slice(), *zone)));
+        }
         // The hand ground patches name their ground: gravel is a yard, dirt bare soil, lawn and pasture grass.
         if let Some(a) = input.edits {
             let rings: Vec<(&[[f64; 2]], u8)> = a

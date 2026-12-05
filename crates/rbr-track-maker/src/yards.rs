@@ -123,6 +123,31 @@ impl Yards {
         Yards { shapes, cells, strips, areas: polygons }
     }
 
+    /// The shapes as rings with the land class zone of their ground (`landclass`: 5 bare soil for dirt, 4 a yard for
+    /// gravel), the areas before the strips so a strip wins; a strip is a quad a segment, its width across.
+    pub fn zones(&self) -> Vec<(Vec<[f64; 2]>, u8)> {
+        let zone = |id: u8| if id == DIRT { 5 } else { 4 };
+        let mut out = Vec::new();
+        for (shape, id) in &self.shapes {
+            if let Shape::Ring(r) = shape {
+                out.push((r.clone(), zone(*id)));
+            }
+        }
+        for (shape, id) in &self.shapes {
+            let Shape::Strip(line, half) = shape else { continue };
+            for s in line.windows(2) {
+                let (d, l) = ([s[1][0] - s[0][0], s[1][1] - s[0][1]], (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]));
+                if l < 1e-9 {
+                    continue;
+                }
+                let n = [-d[1] / l * half, d[0] / l * half];
+                let at = |p: [f64; 2], k: f64| [p[0] + n[0] * k, p[1] + n[1] * k];
+                out.push((vec![at(s[0], 1.), at(s[1], 1.), at(s[1], -1.), at(s[0], -1.)], zone(*id)));
+            }
+        }
+        out
+    }
+
     /// The surface id at `p`, `None` where no yard, drive or track lies (a strip wins over an area: dirt over gravel).
     pub fn surface(&self, p: [f64; 2]) -> Option<u8> {
         let mut found = None;
@@ -165,6 +190,16 @@ mod tests {
         let l = [[0., 0.], [10., 0.], [10., 10.], [5., 4.], [0., 10.]];
         assert!(inside(&l, [2., 2.]) && inside(&l, [8., 5.]));
         assert!(!inside(&l, [5., 8.]) && !inside(&l, [8., 8.]) && !inside(&l, [-1., 5.]) && !inside(&l, [11., 5.]));
+    }
+
+    #[test]
+    fn a_dirt_tracks_zone_is_soil_across_its_width() {
+        let stage: Vec<[f64; 2]> = (0..40).map(|i| [f64::from(i), 0.]).collect();
+        let y = Yards::new(&[way("track", None, vec![[2., 0.], [12., 0.], [12., 10.]])], &[], &stage);
+        let zones = y.zones();
+        assert_eq!(zones.len(), 2, "a quad a segment");
+        assert!(zones.iter().all(|(_, z)| *z == 5));
+        assert!(inside(&zones[0].0, [7., 1.5]) && !inside(&zones[0].0, [7., 2.]) && inside(&zones[1].0, [11., 5.]));
     }
 
     #[test]
