@@ -218,9 +218,10 @@ const SIGMA_WIDTH: f64 = 15.;
 const MEDIAN_MIDDLE: usize = 21;
 const SIGMA_MIDDLE: f64 = 8.;
 /// The driveline's wheel tracks (0.75 m either side) stay on the road: it reaches this far each side of the line, and
-/// is at least [`NARROWEST_ROAD`] wide, so a car always fits.
+/// is at least [`NARROWEST_ROAD`] wide, so a car (1.8 m) always fits. At 2.8 the floor raised a third of Theux's
+/// stations; Street View looking down puts Theux's farm lanes at 2.0-2.1 m (s1300, s1875, s8475) and the photo 2.0 m at s9300-9350 (/tmp/spa26/width, 5 Dec).
 const WHEELS: f64 = 1.;
-pub const NARROWEST_ROAD: f64 = 2.8;
+pub const NARROWEST_ROAD: f64 = 2.4;
 
 /// The road's two edges at each station (offsets right and left of the line, negative then positive), smoothed along
 /// the road; where none were found the edges' medians over the whole stretch.
@@ -251,6 +252,28 @@ fn extents_with_line_clearance(strips: &[Strip], include_line: bool) -> [Vec<f64
         }
         let grow = ((NARROWEST_ROAD - (*hi - *lo)) / 2.).max(0.);
         (*lo, *hi) = (*lo - grow, *hi + grow);
+    }
+    [right, left]
+}
+
+/// A hand width eases in from the fit's over this many metres beyond each end of its stretch.
+pub const EASE: f64 = 10.;
+
+/// `extents` with the hand `widths` (`(from, to, width)` as arcs of the line, a later entry over an earlier one) taken
+/// about each station's middle: the width in full over the stretch, eased in over [`EASE`] beyond its ends. No floor or
+/// cap applies (the look's entries are clamped to 1.8-12 m as read); the middle stays the fit's.
+pub fn hand_widths(extents: [Vec<f64>; 2], widths: &[(f64, f64, f64)]) -> [Vec<f64>; 2] {
+    let [mut right, mut left] = extents;
+    for (k, (lo, hi)) in right.iter_mut().zip(left.iter_mut()).enumerate() {
+        let s = k as f64 * STATION;
+        for &(a, b, w) in widths {
+            let off = (a - s).max(s - b).max(0.);
+            let t = (1. - off / EASE).clamp(0., 1.);
+            let t = t * t * (3. - 2. * t);
+            let (middle, width) = ((*lo + *hi) / 2., *hi - *lo);
+            let width = width + (w - width) * t;
+            (*lo, *hi) = (middle - width / 2., middle + width / 2.);
+        }
     }
     [right, left]
 }
@@ -370,6 +393,33 @@ mod tests {
         assert!(strips.iter().all(|s| s.edges.is_none()));
         let [lo, hi] = extents(&strips);
         assert!(lo.iter().zip(&hi).all(|(l, h)| h - l >= NARROWEST_ROAD && *l <= -WHEELS && *h >= WHEELS));
+    }
+
+    #[test]
+    fn a_2_4_m_lane_keeps_its_width_and_a_2_m_one_is_raised_to_it() {
+        let lane =
+            |half: f64| (0..50).map(|k| Strip { s: f64::from(k) * 2., edges: Some((-half, half)) }).collect::<Vec<_>>();
+        let [lo, hi] = extents_fitted(&lane(1.2));
+        assert!(lo.iter().zip(&hi).all(|(l, h)| (h - l - 2.4).abs() < 1e-9));
+        let [lo, hi] = extents_fitted(&lane(1.));
+        assert!(lo.iter().zip(&hi).all(|(l, h)| (h - l - 2.4).abs() < 1e-9 && (l + h).abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_hand_width_is_taken_about_the_middle_and_eased_at_its_ends() {
+        // 5 m about a middle 0.5 m left of the line; 3 m by hand over 100-200 m, then 2 m (under the floor) over 300-310 m.
+        let strips: Vec<Strip> = (0..250).map(|k| Strip { s: f64::from(k) * 2., edges: Some((-2., 3.)) }).collect();
+        let [lo, hi] = hand_widths(extents_fitted(&strips), &[(100., 200., 3.), (300., 310., 2.)]);
+        let at = |s: f64| (lo[(s / 2.) as usize], hi[(s / 2.) as usize]);
+        let width = |s: f64| at(s).1 - at(s).0;
+        for s in [100., 150., 200.] {
+            assert!((width(s) - 3.).abs() < 1e-9 && (at(s).0 + at(s).1 - 1.).abs() < 1e-9, "{s}: {:?}", at(s));
+        }
+        assert!((width(305.) - 2.).abs() < 1e-9);
+        assert!((width(50.) - 5.).abs() < 1e-9 && (width(250.) - 5.).abs() < 1e-9);
+        // Eased over the 10 m before it: none at 10 m out, 0.648 of the change at 4 m (a smoothstep), narrowing all along.
+        assert!((width(90.) - 5.).abs() < 1e-9 && (width(96.) - (5. - 2. * 0.648)).abs() < 1e-9);
+        assert!((90..100).step_by(2).all(|s| width(f64::from(s + 2)) < width(f64::from(s))));
     }
 
     #[test]

@@ -16,7 +16,7 @@ a `track` without one that is not grade 1 become sections with `grip` gravel or 
 the rough condition; and the main roads' sections: `condition` new, few leaves, a darker tint (Theux 2026: 0.35-1.27 km and 2.47-2.96 km are forest tracks in the onboard).
 A kept file's `character` list is the road read off the video in stretches: {from, to, and any of tint, condition, dirt,
 litter, gain, grip, crown}, laid over the sections there (hand and generated). A village street's concrete gutter strips are
-the build's `--gutters` list, not the look's.
+the build's `--gutters` list, not the look's. Its other hand lists (`verges`, `widths`, `rails`, `gutters`) are kept as they are.
 --keep HAND.json keeps that file's own sections, markings and settings: only the stretches it leaves open are filled in
 (what an earlier run generated there, marked `_trees`, is made again; OUT may be HAND). The paint is left off only where
 HAND has markings of its own, not under every hand section (a section sets the asphalt, not the lines).

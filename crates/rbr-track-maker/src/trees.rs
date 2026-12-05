@@ -751,20 +751,15 @@ impl Corridor {
     }
 }
 
-/// Drops the trees whose crown centre lies within `road_half_width + 1` m of the line, and the shrubs (hedges and scrub
-/// grow at the road's edge) within [`SHRUB_CLEARANCE`] m.
+/// Drops the trees and shrubs whose centre lies within `road_half_width - `[`SHRUB_CLEARANCE`] m of the line: the build's
+/// clearing (`clearing::clear`) holds them off the paved edge it knows. Trees went at `road_half_width + 1` (5.5 m), about
+/// 2.5 m past the paved edge: Chevron 9.0-10.0 and 3.0-3.2 km lost 100 of the 355 LiDAR trees within 8 m of the edge, the
+/// trunks 1-3 m from the asphalt the video has all along (/tmp/spa26/woods/MEASURE.md).
 pub fn off_road(trees: Vec<TreePlacement>, line: &[[f64; 2]], road_half_width: f64) -> Vec<TreePlacement> {
-    trees
-        .into_iter()
-        .filter(|t| {
-            let clearance =
-                if t.kind == Kind::Shrub { road_half_width - SHRUB_CLEARANCE } else { road_half_width + 1. };
-            distance_to(line, t.e, t.n) > clearance
-        })
-        .collect()
+    trees.into_iter().filter(|t| distance_to(line, t.e, t.n) > road_half_width - SHRUB_CLEARANCE).collect()
 }
 
-/// A shrub's centre lies this many metres inside the road's half width at the least (3 m for 4.5).
+/// A plant's centre lies this many metres inside the road's half width at the least (3 m for 4.5).
 pub const SHRUB_CLEARANCE: f64 = 1.5;
 
 /// Calls `each(points, block)` for each 250 m block within `half_width` of `line` (EPSG:3812 points) with the LAZ
@@ -1008,7 +1003,7 @@ mod tests {
     }
 
     #[test]
-    fn trees_on_the_road_are_dropped() {
+    fn plants_on_the_road_are_dropped_and_a_tree_at_the_edge_stays() {
         let tree = |e, n| TreePlacement {
             e,
             n,
@@ -1022,9 +1017,10 @@ mod tests {
             source: Source::Lidar,
         };
         let line = [[0., 0.], [100., 0.]];
-        let kept = off_road(vec![tree(50., 0.), tree(50., 5.), tree(50., 5.6), tree(150., 0.)], &line, 4.5);
-        assert_eq!(kept.iter().map(|t| (t.e, t.n)).collect::<Vec<_>>(), vec![(50., 5.6), (150., 0.)]);
-        // A hedge grows closer: shrubs are dropped within 3 m of the line, not 5.5.
+        // A tree 3.5 m from the line (about 1 m past the edge of a 5 m road) stays: the build holds it off the edge.
+        let kept = off_road(vec![tree(50., 0.), tree(50., 2.5), tree(50., 3.5), tree(150., 0.)], &line, 4.5);
+        assert_eq!(kept.iter().map(|t| (t.e, t.n)).collect::<Vec<_>>(), vec![(50., 3.5), (150., 0.)]);
+        // Shrubs the same: dropped within 3 m of the line.
         let shrub = |n| TreePlacement { kind: Kind::Shrub, ..tree(50., n) };
         let kept = off_road(vec![shrub(2.5), shrub(3.5), shrub(5.)], &line, 4.5);
         assert_eq!(kept.iter().map(|t| t.n).collect::<Vec<_>>(), vec![3.5, 5.]);

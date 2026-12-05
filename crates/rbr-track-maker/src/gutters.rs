@@ -1,5 +1,9 @@
 //! Concrete gutters ("filets d'eau") along a village road's paved edge (`--gutters FILE`): a weathered concrete strip of
-//! 0.2-0.5 m beside the asphalt, given the road surface in the collision. The runs come from the video:
+//! 0.2-0.5 m over the outer part of the paved surface, given the road surface in the collision; the asphalt ribbon ends
+//! at its inner edge ([`Inset`]). PICC's surveyed road edge already takes the strips in (Chevron route 4975-5200: our
+//! paved 4.6-5.3 m against 3.2-3.5 m of asphalt between the strips on the photo), so a strip laid outside it doubled
+//! them; the paved edge, the collision's extent, the verge and the driveline stay where the survey puts them. The runs
+//! come from the video:
 //!
 //! ```json
 //! { "gutters": [{ "from": 240, "to": 330, "side": "right", "width": 0.5 },
@@ -15,9 +19,9 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
-    /// On the ground from the paved edge outwards: the Chevron village strips (Street View 2.5-3.0 km, looking down).
+    /// On the road from the paved edge inwards: the Chevron village strips (Street View 2.5-3.0 km, looking down).
     Flush,
-    /// A kerb stone, its top this many metres over the asphalt.
+    /// A kerb stone, its top this many metres over the asphalt, its back at the paved edge.
     Kerb { height: f64 },
 }
 
@@ -38,8 +42,8 @@ const KERB: f64 = 0.10;
 const KERB_RANGE: [f64; 2] = [0.05, 0.15];
 /// Across a kerb's chamfered face towards the road, metres.
 const CHAMFER: f64 = 0.05;
-/// The most a flush strip falls across, outwards, where the ground beside the road is lower than the paved edge; what is
-/// left closes the strip's outer skirt. At `h.max(z0)` (level over falling ground) the strips floated as raised kerbs.
+/// The most a flush strip falls across, outwards, where the surface under it is lower than its inner edge; what is left
+/// closes the strip's outer skirt. At `h.max(z0)` (level over falling ground) the strips floated as raised kerbs.
 const CROSS_FALL: f64 = 0.08;
 /// Drawn over the collision surface (the road ribbon's 2 cm and 1 cm more); a flush strip's collision middle column lies
 /// [`MID_LIFT`] over the surface and its edges on it, so a wheel meets no step.
@@ -87,6 +91,34 @@ pub fn parse(text: &str) -> Result<Vec<Run>, String> {
     Ok(runs)
 }
 
+/// How far in from the paved edge a run's strip reaches where it has narrowed to `taper` (0..1) of its width: a kerb's
+/// chamfer comes on top of its width.
+fn band(run: &Run, taper: f64) -> f64 {
+    match run.kind {
+        Kind::Flush => run.width * taper,
+        Kind::Kerb { .. } => CHAMFER + run.width * taper,
+    }
+}
+
+/// The runs on the line's arcs (each overlap the later entry's, as drawn): how far in from each paved edge the asphalt
+/// ribbon stops, `[right, left]` metres at an arc, tapering as the strips do.
+pub struct Inset(Vec<(f64, f64, Run)>);
+
+impl Inset {
+    pub fn new(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, length: f64) -> Inset {
+        Inset(owned(runs).into_iter().map(|r| (to_arc(r.from).max(0.), to_arc(r.to).min(length), r)).collect())
+    }
+
+    pub fn at(&self, s: f64) -> [f64; 2] {
+        let mut out = [0f64; 2];
+        for (a, b, run) in self.0.iter().filter(|(a, b, _)| (*a..=*b).contains(&s)) {
+            let side = usize::from(run.left);
+            out[side] = out[side].max(band(run, smooth(((s - a).min(b - s)) / TAPER)));
+        }
+        out
+    }
+}
+
 /// Gutters as pieces (the route metre of each one's middle, its triangles) and the collision strips (road surface).
 #[derive(Default)]
 pub struct Drawn {
@@ -109,8 +141,8 @@ struct Point {
     collide: Option<f64>,
 }
 
-/// One section across a run, from the paved edge outwards, and the pairs of its points that make faces. `edge` is the
-/// paved edge's point and `z0` its height; `out` the horizontal unit vector away from the road; `ground` the surface
+/// One section across a run, from its inner edge outwards to the paved edge, and the pairs of its points that make
+/// faces. `edge` is the inner edge's point and `z0` its height; `out` the horizontal unit vector away from the road; `ground` the surface
 /// height at a point near a height; `taper` 0..1 at the run's ends.
 fn section(
     run: &Run,
@@ -132,7 +164,7 @@ fn section(
     match run.kind {
         Kind::Flush => {
             let width = run.width * taper;
-            // On the ground where it is higher than the paved edge, else falling to it at most CROSS_FALL.
+            // On the surface where it is higher than the inner edge, else falling to it at most CROSS_FALL.
             let z = |o: f64| ground(at(o), z0).map_or(z0, |h| h.max(z0 - CROSS_FALL * o));
             let rim = at(width);
             let (top, foot) = (z(width), ground(rim, z0).unwrap_or(z0 - CROSS_FALL * width));
@@ -189,7 +221,7 @@ fn owned(runs: &[Run]) -> Vec<Run> {
     out
 }
 
-/// The gutters of `runs` beside `line` (the paved width) and its middle's `shift`, on the surface `grid`. `to_arc` maps the
+/// The gutters of `runs` inside the paved edges of `line` (the paved width) and its middle's `shift`, on the surface `grid`. `to_arc` maps the
 /// runs' arcs (of the cut's fitted line, converted from route metres) to the line's arc lengths; `road_id` is the collision's surface.
 pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid, road_id: u32) -> Drawn {
     let mut out = Drawn::default();
@@ -208,7 +240,8 @@ pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Lin
                     let (p, q) = (line.sample((s - 0.5).max(0.)).0, line.sample((s + 0.5).min(line.length())).0);
                     let heading = (q[1] - p[1]).atan2(q[0] - p[0]);
                     let out = [-heading.sin() * sign, heading.cos() * sign];
-                    let o = shift.width_along(s) * sign + line.width_along(s) / 2.;
+                    let taper = smooth(((s - a).min(b - s)) / TAPER);
+                    let o = shift.width_along(s) * sign + line.width_along(s) / 2. - band(run, taper);
                     let edge = [c[0] + out[0] * o, c[1] + out[1] * o];
                     let surface = |p: [f64; 2], z: f64| grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 0.6);
                     let inner = surface(edge, c[2]);
@@ -221,7 +254,6 @@ pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Lin
                             v
                         }
                     });
-                    let taper = smooth(((s - a).min(b - s)) / TAPER);
                     let (points, pairs) = section(run, edge, z0, out, up, &|p, z| surface(p, z).map(|(h, _)| h), taper);
                     faces = pairs;
                     points
@@ -352,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn a_flush_gutter_lies_beside_the_edge_on_the_ground_with_the_road_id_and_no_step() {
+    fn a_flush_gutter_lies_inside_the_edge_on_the_road_with_the_road_id_and_no_step() {
         let (grid, line, shift) = road(0.);
         let run = Run { from: 20., to: 60., left: false, width: 0.5, kind: Kind::Flush };
         let out = build(&[run], &|r| r, &line, &shift, &grid, 7);
@@ -360,60 +392,49 @@ mod tests {
         assert!(!out.collision.is_empty());
         for t in &out.collision {
             assert_eq!(t.material, Some(7));
-            // To the right of the paved edge (y = -2.5), at most 0.5 m wide; on the surface at the edges, 1 cm over in the middle.
+            // Inside the paved edge (y = -2.5), at most 0.5 m wide; on the surface at the edges, 1 cm over in the middle.
             for (p, uv) in t.pos.iter().zip(&t.uv) {
-                assert!(p[1] <= -2.5 + 1e-9 && p[1] >= -3. - 1e-9, "{p:?}");
+                assert!(p[1] >= -2.5 - 1e-9 && p[1] <= -2. + 1e-9, "{p:?}");
                 let lift = if uv[0] == TOP / 2. { MID_LIFT } else { 0. };
                 assert!((p[2] - lift).abs() < 1e-9, "{p:?}");
             }
             assert!(t.normal()[2] < 1e-12);
         }
-        // The top LIFT over the ground; the skirt from there to under the ground, facing out.
+        // The full width in the run's middle: from 0.5 m in to the paved edge.
+        let ys: Vec<f64> =
+            out.collision.iter().flat_map(|t| t.pos).filter(|p| (p[0] - 40.).abs() < 1e-6).map(|p| p[1]).collect();
+        assert!(ys.iter().any(|y| (y + 2.).abs() < 1e-9) && ys.iter().any(|y| (y + 2.5).abs() < 1e-9), "{ys:?}");
+        // The top LIFT over the road; the skirt at the paved edge from there to under the ground, facing out.
         for t in out.pieces.iter().flat_map(|p| &p.1) {
             if t.uv.iter().all(|uv| uv[0] <= TOP) {
                 assert!(t.pos.iter().all(|p| (p[2] - LIFT).abs() < 1e-9) && t.normal()[2] < 1e-12);
             } else {
-                assert!(t.pos.iter().all(|p| p[2] <= LIFT + 1e-9 && p[2] >= -SINK - 1e-9), "{t:?}");
+                assert!(t.pos.iter().all(|p| p[2] <= LIFT + 1e-9 && p[2] >= -SINK - 1e-9 && (p[1] + 2.5).abs() < 1e-9));
                 assert!(t.normal()[2].abs() < 1e-9 && t.normal()[1] > 0., "{t:?}");
             }
         }
     }
 
     #[test]
-    fn a_flush_gutter_falls_with_the_ground_and_its_skirt_closes_the_rest() {
-        // The verge falls 1 m over 7.5 m: 6.7 cm under the edge 0.5 m out, the strip's 8 % 4 cm.
+    fn the_asphalt_ends_at_a_gutters_inner_edge_and_the_paved_edge_stays() {
+        // The verge falls 1 m over 7.5 m: the strip keeps to the road over it.
         let (grid, line, shift) = road(-1.);
-        let run = Run { from: 20., to: 60., left: false, width: 0.5, kind: Kind::Flush };
-        let out = build(&[run], &|r| r, &line, &shift, &grid, 7);
-        let ground = |y: f64| (y + 2.5) / 7.5;
-        let drawn: Vec<&Triangle> = out.pieces.iter().flat_map(|p| &p.1).collect();
-        // The middle of the run: full width. The outer edge 4 cm under the paved edge, the skirt reaches the ground.
-        let at = |x: f64, y: f64| {
-            drawn.iter().flat_map(|t| t.pos).filter(move |p| (p[0] - x).abs() < 1e-6 && (p[1] - y).abs() < 1e-6)
-        };
-        let rim: Vec<f64> = at(40., -3.).map(|p| p[2]).collect();
-        let top = rim.iter().cloned().fold(f64::MIN, f64::max);
-        let foot = rim.iter().cloned().fold(f64::MAX, f64::min);
-        assert!((top - (LIFT - CROSS_FALL * 0.5)).abs() < 1e-9, "{rim:?}");
-        assert!((foot - (ground(-3.) - SINK)).abs() < 1e-9, "{rim:?}");
-        assert!(at(40., -2.5).all(|p| (p[2] - LIFT).abs() < 1e-9));
-        // Where the verge falls less than 8 %, the strip lies on it.
-        let (grid, line, shift) = road(-0.3);
-        let out = build(
-            &[Run { from: 20., to: 60., left: false, width: 0.5, kind: Kind::Flush }],
-            &|r| r,
-            &line,
-            &shift,
-            &grid,
-            7,
-        );
-        let on = out
-            .pieces
-            .iter()
-            .flat_map(|p| &p.1)
-            .flat_map(|t| t.pos)
-            .filter(|p| (p[0] - 40.).abs() < 1e-6 && (p[1] + 3.).abs() < 1e-6);
-        assert!((on.map(|p| p[2]).fold(f64::MIN, f64::max) - (LIFT - 0.3 * 0.5 / 7.5)).abs() < 1e-9);
+        let runs = [Run { from: 20., to: 60., left: false, width: 0.5, kind: Kind::Flush }];
+        let inset = Inset::new(&runs, &|r| r, line.length());
+        assert_eq!(inset.at(40.), [0.5, 0.]);
+        assert_eq!(inset.at(10.), [0.; 2]);
+        // Tapering as the strip does over its first TAPER metres.
+        assert!(inset.at(21.)[0] > 0. && inset.at(21.)[0] < 0.5);
+        let (ribbon, rows) = crate::build::ribbon_rows(&line, &shift, &grid, 4., None, &|s| inset.at(s));
+        let right = |x: f64| rows.iter().find(|r| (r.s - x).abs() < 1e-9).expect("a row").outer[0].0[1];
+        assert!((right(40.) + 2.).abs() < 1e-9, "{}", right(40.));
+        assert!((right(10.) + 2.5).abs() < 1e-9 && (right(80.) + 2.5).abs() < 1e-9);
+        assert!(ribbon.iter().flat_map(|t| t.pos).filter(|p| (30. ..50.).contains(&p[0])).all(|p| p[1] >= -2. - 1e-9));
+        // The strip reaches the paved edge, on the road all the way.
+        let out = build(&runs, &|r| r, &line, &shift, &grid, 7);
+        let ys = out.collision.iter().flat_map(|t| t.pos).map(|p| p[1]);
+        assert!((ys.fold(f64::MAX, f64::min) + 2.5).abs() < 1e-9);
+        assert!(out.collision.iter().flat_map(|t| t.pos).all(|p| p[2] >= -1e-9 && p[2] <= MID_LIFT + 1e-9));
     }
 
     #[test]
@@ -429,16 +450,17 @@ mod tests {
                 .filter(move |p| (p[0] - 40.).abs() < 1e-6 && (p[1] - y).abs() < 1e-6);
             near.map(|p| p[2]).fold(f64::MIN, f64::max)
         };
-        // The road edge at y = 2.5, the chamfer's top 5 cm out, the top 15 cm wide, the back down to the ground.
-        assert!(at(2.5).abs() < 1e-9);
-        assert!((at(2.5 + CHAMFER) - 0.12).abs() < 1e-9);
-        assert!((at(2.5 + CHAMFER + 0.15) - 0.12).abs() < 1e-9);
+        // The road edge at y = 2.5: the kerb's back there, its top 15 cm wide inside it, the chamfer 5 cm further in.
+        let foot = 2.5 - CHAMFER - 0.15;
+        assert!(at(foot).abs() < 1e-9);
+        assert!((at(foot + CHAMFER) - 0.12).abs() < 1e-9);
+        assert!((at(2.5) - 0.12).abs() < 1e-9);
         assert!(out.collision.iter().all(|t| t.material == Some(7)));
         assert!(out
             .collision
             .iter()
             .flat_map(|t| t.pos)
-            .all(|p| p[2] >= -1e-9 && p[2] <= 0.12 + 1e-9 && p[1] >= 2.5 - 1e-9));
+            .all(|p| p[2] >= -1e-9 && p[2] <= 0.12 + 1e-9 && p[1] >= foot - 1e-9 && p[1] <= 2.5 + 1e-9));
         // Drawn LIFT over it, the face towards the road (its normal leans to -y), none upside down.
         let drawn: Vec<&Triangle> = out.pieces.iter().flat_map(|p| &p.1).collect();
         assert!(drawn.iter().flat_map(|t| t.pos).all(|p| p[2] <= 0.12 + LIFT + 1e-9));
