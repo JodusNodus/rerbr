@@ -59,7 +59,8 @@
 //!   a wall drawn like the OSM walls (default drystone, 1.2 m high, 0.4 m thick); within 15 m of the road it collides.
 //!
 //! Several files merge ([`Edits::load_many`]): in the order of their names, entries of all files side by side, and a
-//! warning for each pair of entries that address the same thing.
+//! warning for each pair of entries that address the same thing. Of two files of one name only the later path's is
+//! read: a draft named as a file the stage holds stands in for it.
 //!
 //! Positions are map metres (`e`, `n`) in the stage's projected frame (EPSG:3812 for the Belgian stages), not route
 //! distances or stage-local metres, so an edit stays where it was put when the route, the origin or the generated objects
@@ -742,23 +743,23 @@ impl Edits {
         Edits::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    /// The files `paths` name: a directory stands for its `*.json` files; all sorted by file name (then path), so the merge
-    /// order is fixed.
+    /// The files `paths` name: a directory stands for its `*.json` files; all sorted by file name, so the merge order is
+    /// fixed. Of two files of one name the later path's stands in for the earlier.
     pub fn files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-        let mut files = Vec::new();
+        let mut files: Vec<PathBuf> = Vec::new();
         for p in paths {
-            if p.is_dir() {
+            let named = if p.is_dir() {
                 let read = std::fs::read_dir(p).map_err(|e| format!("{}: {e}", p.display()))?;
-                files.extend(
-                    read.filter_map(|e| e.ok().map(|e| e.path()))
-                        .filter(|f| f.is_file() && f.extension().is_some_and(|x| x == "json")),
-                );
+                read.filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|f| f.is_file() && f.extension().is_some_and(|x| x == "json"))
+                    .collect()
             } else {
-                files.push(p.clone());
-            }
+                vec![p.clone()]
+            };
+            files.retain(|f| named.iter().all(|n| n.file_name() != f.file_name()));
+            files.extend(named);
         }
-        files.sort_by(|a, b| a.file_name().cmp(&b.file_name()).then_with(|| a.cmp(b)));
-        files.dedup();
+        files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
         Ok(files)
     }
 
@@ -1118,6 +1119,13 @@ mod tests {
             Edits::load_many(&[dir.join("c.json"), dir.join("a.json"), dir.join("b.json"), dir.join("a.json")])
                 .unwrap();
         assert_eq!(again, edits);
+        // A file of a name the folder holds, named after the folder, stands in for the folder's.
+        let draft = dir.join("draft");
+        std::fs::create_dir_all(&draft).unwrap();
+        std::fs::write(draft.join("b.json"), r#"{"version": 2, "tree_adds": [{"e": 1, "n": 1}, {"e": 5, "n": 5}]}"#)
+            .unwrap();
+        let (drafted, _) = Edits::load_many(&[dir.clone(), draft.join("b.json")]).unwrap();
+        assert_eq!((drafted.building_edits.len(), drafted.tree_adds.len()), (2, 2));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
