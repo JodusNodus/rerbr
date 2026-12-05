@@ -589,6 +589,7 @@ pub fn decode_rgba_png(path: &Path) -> Result<Image, String> {
 pub mod tests {
     use super::*;
 
+    #[cfg(test)]
     const ASSETS: &str = "/home/thomas/rerbr-tracks/assets/polyhaven";
 
     #[test]
@@ -681,6 +682,7 @@ pub mod tests {
         dir
     }
 
+    #[cfg(test)]
     const TRI: [[f32; 3]; 3] = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]];
 
     #[test]
