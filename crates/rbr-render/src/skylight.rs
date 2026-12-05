@@ -109,6 +109,8 @@ const FOG_HUE: Vec3 = Vec3::new(0.72, 0.74, 0.77);
 /// water film's internal reflection: Lekner and Dorf 1988; Twomey, Bohren and Mergenthaler 1986), while rain falls.
 const GROUND_ALBEDO: f32 = 0.2;
 const SNOW_ALBEDO: f32 = 0.6;
+/// A snow stage's land against the others', which the exposure draws it brighter by (`post::SNOW_EXPOSURE`).
+pub(crate) const SNOW_KEY: f32 = SNOW_ALBEDO / GROUND_ALBEDO;
 const WET_DARKENING: f32 = 0.65;
 /// Air (Rayleigh) scattering at sea level per km, and its scale height (Hillaire 2020).
 const RAYLEIGH: [f32; 4] = [5.802e-3, 13.558e-3, 33.1e-3, 8.0];
@@ -274,8 +276,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
     let along = (-(1.0 - FOG_COVER).ln() / reach).clamp(0.0, 8.0);
     let hue = hue.max(Vec3::splat(1e-3)).powf(2.2);
     let haze = hue / luminance(hue) * along * (EYE_HEIGHT / haze_height).exp();
-    let snow = words.contains("snow") || section_map(&words).is_some_and(|map| (10..20).contains(&map));
-    let albedo = if snow {
+    let albedo = if snowy(atmosphere) {
         SNOW_ALBEDO
     } else if atmosphere.precipitation() > 0.0 {
         GROUND_ALBEDO * WET_DARKENING
@@ -307,6 +308,12 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
 
 fn luminance(c: Vec3) -> f32 {
     c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-6)
+}
+
+/// Whether the stage's land is snow: the section's row names snow, or its map is one of the arctic's (10 to 19).
+pub(crate) fn snowy(atmosphere: &Atmosphere) -> bool {
+    let words = atmosphere.section.as_deref().unwrap_or("").to_ascii_lowercase();
+    words.contains("snow") || section_map(&words).is_some_and(|map| (10..20).contains(&map))
 }
 
 /// The map number a section's name starts with (`54` in `54e_crisp_clear`).
@@ -518,6 +525,13 @@ impl SkyLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snow_row_or_an_arctic_map_is_snow() {
+        let of = |section: &str| snowy(&Atmosphere { section: Some(section.into()), ..Atmosphere::default() });
+        assert!(of("54O_E_lightsnow_heavycloud") && of("10O_N_nosnow_lightcloud"));
+        assert!(!of("54E_crisp_clear") && !of("54O_E_heavyrain_heavycloud"));
+    }
 
     #[test]
     fn the_air_is_ours_and_the_fog_sets_only_its_reach() {

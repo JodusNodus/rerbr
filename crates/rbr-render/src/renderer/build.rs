@@ -637,7 +637,8 @@ impl Renderer {
             cabin_sun: None,
             car_body: None,
             cabin_mask: None,
-            outside_view: false,
+            // A stage drawn without a car is seen from outside one (the car's draw sets it by its view).
+            outside_view: true,
             screen_reflection,
             skid_marks: None,
             stage_lamps: Vec::new(),

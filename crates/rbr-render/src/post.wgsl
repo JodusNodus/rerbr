@@ -33,7 +33,8 @@ struct Meter {
     // sharpening (`sharpened`); `w` an HDR display's headroom (`HDR`).
     grade: vec4<f32>,
     // `x`: the EV100 the scene is taken as metered at (`post::Post::fixed_ev`, for comparisons); 0 metered; `y` in the
-    // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`).
+    // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`); `z` the overcast
+    // day's exposure offset, stops (`post::cloud_stops`), which holds where the sunny one (`to_sun.w`) is less.
     fixed: vec4<f32>,
     // What tells the share of the view the sun lights (`post::Sunlit`): the view's inverse, the clouds' shadow map's
     // parameters (`volume_shadow`; zero without the map), the way to the sun and, in `w`, the sunny day's exposure
@@ -141,10 +142,18 @@ const ROD_STRENGTH: f32 = 0.5;
 // part of what it sees, a single exposure cannot, and the lamps' beam on the road at night is several stops over the
 // dark the meter exposes for. Where the frame's broad light, the glare chain's sum of blurs, is exposed more than
 // `LOCAL_FROM` stops over `KEY`, `LOCAL_GIVE` of the excess is taken off the exposure there; the detail within it stays.
-// A day's sky seldom reaches it. 0.8 since 2026-11-16 (0.6 before): the night beam's patch and the low sun's sky
+// A sunny day's sky seldom reaches it, an overcast day's does. 0.8 since 2026-11-16 (0.6 before): the night beam's patch and the low sun's sky
 // clipped less (Gabiria night chase 3.5 to 2.3% of the frame, Comb I golden 12 to 3%), the frames' means within 3 levels.
-const LOCAL_FROM: f32 = 2.0;
+// From 2.5 stops by day since 2026-12-05 (2 before): at 2 it began under a white surface's light (white paint, a road's
+// lines and an overcast sky sit 2.5 to 3.5 stops over the metered ground) and greyed it (a white Delta's roof under
+// an overcast sky 228 of 255, 239 at 2.5, 243 at 3); at 3 the view out of a cabin clipped (621 overcast cockpit: 0.1,
+// 0.7 and 2.9% of the frame at 2, 2.5 and 3) and sunlit snow too (Vargasen: 0.3, 0.6, 1.5%).
+// The broad light counts at a pixel no more than `LOCAL_OWN` stops over the pixel's own light (ours, 2026-12-05): a
+// blur knows no edges, so the dark beside a bright thing was exposed down with it (the asphalt along a white line, a
+// white car's glass and trim, the trees before an overcast sky: a dark halo).
+const LOCAL_FROM: f32 = 2.5;
 const LOCAL_GIVE: f32 = 0.8;
+const LOCAL_OWN: f32 = 1.0;
 // Against the night's headlights (ours, 2026-11-19): with the adapting light's EV100 under `LOCAL_NIGHT.x` the local
 // exposure starts at 1 stop and takes 0.9 of the excess, fading to the day's values by `LOCAL_NIGHT.y`. At the day's
 // values the beam's white wall hid the road (Luceram rain and Sardian cockpits, 3.5 and 6.8 % of the windscreen
@@ -456,7 +465,7 @@ fn cs_meter(@builtin(local_invocation_index) index: u32) {
     // clouds' map or ground in view): a view in a cloud's shadow is exposed as the cloud's light, not the sun's.
     let ground = f32(atomicExchange(&meter_histogram[BINS], 0u));
     let sunlit = f32(atomicExchange(&meter_histogram[BINS + 1u], 0u));
-    let sunny = exp2(-meter.to_sun.w * select(1.0, sunlit / ground, ground > 0.0));
+    let sunny = exp2(-max(meter.to_sun.w * select(1.0, sunlit / ground, ground > 0.0), meter.fixed.z));
     let light = select(metered(), log2(exp2(meter.fixed.x) * CALIBRATION / 100.0), meter.fixed.x > 0.0);
     let outside = aimed(light);
     let held = outside.x;
@@ -657,7 +666,8 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     let pre = max(meter.pre_exposure, 1e-12);
     lit = rod_vision(lit / pre) * pre / exposure.white;
     // Local exposure (`LOCAL_FROM`).
-    let broad = log2(max(bloomed.a / LEVELS * exposure.value, 1e-9) / KEY);
+    let own = luminance(lit) * exposure.value * exp2(LOCAL_OWN);
+    let broad = log2(max(min(bloomed.a / LEVELS * exposure.value, own), 1e-9) / KEY);
     let ev100 = log2(max(exposure.adapting, 1e-6) * 100.0 / CALIBRATION);
     let night = 1.0 - smoothstep(LOCAL_NIGHT.x, LOCAL_NIGHT.y, ev100);
     let begin = mix(LOCAL_FROM, LOCAL_NIGHT_FROM, night);
