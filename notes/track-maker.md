@@ -584,6 +584,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   starts at `CROWN_START` 0.3 (broadleaf) or 0.12 (conifer) of the height. `crown_fill` measures the foliage share of the card
   (`tree_small_02` fills 0.5 and drew half-width lollipops); broadleaf width 0.5-2.2; `FIELD_CROWN_GAIN` 1.25 outside woods;
   broadleaves over `BIG_TREE` 9 m take a broad model; ≥ `TALL_BROADLEAF` 20 m take models whose foliage starts at ≥ 0.4.
+  A tree with `WOOD_NEIGHBOURS` 6+ trees in its 3 x 3 cells of 10 m (`stand_density`) takes its stand's mix; a hedgerow's own
+  promoted trees (`Source::Hedge`) count for one another only: a 31.7 m field oak beside a grown-out hazel row drew as a
+  stand's thin leaning stem (Chevron s 11054, with and without the row: `/tmp` sheets, board 87).
 - Colour: `treeset::lit` multiplies the default grades (`GRADE_CONIFER`, `GRADE_BROADLEAF`, `GRADE_SHRUB`, `GRADE_BRACKEN`,
   `GRADE_NEAT`) and `TINTS` by `LIGHT` 3.4 and colour offsets by `LEAF_SAT` 0.45; `SHADE` 0.85 dark twin for fill trees and trees
   with 14+ neighbours in 3 x 3 cells of 10 m (`stand_density`); `TINTS` `bark` 0.25 (0.4 made bare crowns beige sheets);

@@ -3923,9 +3923,13 @@ pub fn vertices(tree: &Placed, proto: &Prototype) -> Vec<[f64; 3]> {
         .collect()
 }
 
-/// Trees (not shrubs) in the 3 x 3 cells of 10 m about a tree, itself included: the stand's density where it stands.
+/// Trees (not shrubs) in the 3 x 3 cells of 10 m about a tree, itself included: the stand's density where it stands. A
+/// hedgerow's own trees ([`crate::trees::Source::Hedge`]) count for one another only: a row grown out beside a field oak
+/// is no wood (Chevron s 11054: a 31.7 m oak beside a hazel row drew as a stand's thin leaning stem).
 fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
-    neighbours(trees, |t| t.kind != Kind::Shrub)
+    let all = neighbours(trees, |t| t.kind != Kind::Shrub);
+    let grown = neighbours(trees, |t| t.kind != Kind::Shrub && t.source != crate::trees::Source::Hedge);
+    move |t| if t.source == crate::trees::Source::Hedge { all(t) } else { grown(t) }
 }
 
 /// [`stand_density`] over the trees that pass `keep`.
@@ -4761,6 +4765,17 @@ mod tests {
         let group = neighbours(&trees, |t| t.kind == Kind::Conifer);
         assert_eq!(group(&trees[0]), 5);
         assert_eq!(group(&trees[6]), 1);
+    }
+
+    #[test]
+    fn a_hedgerows_trees_count_for_one_another_and_not_for_the_field_tree_beside_them() {
+        let mut trees = vec![tree(1000., 2000., 30., 10., Kind::Broadleaf)];
+        trees.extend((0..6).map(|i| TreePlacement {
+            source: Source::Hedge,
+            ..tree(1003., 1990. + f64::from(i) * 3., 6., 2., Kind::Broadleaf)
+        }));
+        let density = stand_density(&trees);
+        assert_eq!((density(&trees[0]), density(&trees[1])), (1, 7));
     }
 
     #[test]
