@@ -865,16 +865,18 @@ pub(crate) fn ribbon_with(
     period: f64,
     pavement: Option<&crate::pavement::Pavement>,
 ) -> Vec<Triangle> {
-    ribbon_rows(line, shift, grid, period, pavement).0
+    ribbon_rows(line, shift, grid, period, pavement, &|_| [0.; 2]).0
 }
 
-/// [`ribbon_with`] and, for each section row, its two outer edges (right, left) for [`crate::shoulder`].
+/// [`ribbon_with`] and, for each section row, its two outer edges (right, left) for [`crate::shoulder`]; `inset` takes
+/// `[right, left]` metres off the ribbon's sides at an arc (a gutter lies there, [`crate::gutters::Inset`]).
 pub(crate) fn ribbon_rows(
     line: &Line,
     shift: &Line,
     grid: &Grid,
     period: f64,
     pavement: Option<&crate::pavement::Pavement>,
+    inset: &dyn Fn(f64) -> [f64; 2],
 ) -> (Vec<Triangle>, Vec<crate::shoulder::Row>) {
     let columns = if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS };
     let length = line.length();
@@ -907,6 +909,8 @@ pub(crate) fn ribbon_rows(
             let (lo, hi) = p.edges(s);
             (left, right) = (hi, -lo);
         }
+        let [inner_right, inner_left] = inset(s);
+        (left, right) = (left - inner_left, right - inner_right);
         for &c in &curvature[i.saturating_sub(4)..=(i + 4).min(n - 1)] {
             if c > 0. {
                 left = left.min(INSIDE / c);
@@ -1996,7 +2000,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (Line { width: paved_width, ..line.clone() }, Line { width: paved_shift, ..line.clone() });
     // The look's road texture spans road::LONG periods; the stubs share it.
     let road_period = road_period * if look.is_some() { f64::from(road::LONG) } else { 1. };
-    let (ribbon, ribbon_edges) = ribbon_rows(&road_line, &shift_line, &grid, road_period, pavement.as_ref());
+    // The asphalt ends at a gutter's inner edge: the strip lies over the outer part of the paved surface.
+    let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
+    let inset = input.gutters.map(|(runs, _)| crate::gutters::Inset::new(runs, &gutter_arc, road_line.length()));
+    let (ribbon, ribbon_edges) = ribbon_rows(&road_line, &shift_line, &grid, road_period, pavement.as_ref(), &|s| {
+        inset.as_ref().map_or([0.; 2], |i| i.at(s))
+    });
     // Each ribbon section's material: (light gain step, leaf level), a section being RIBBON_STEP long.
     let per_section = (if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS } - 1) * 2;
     let keys: Vec<(i32, usize)> = match look {
@@ -2075,8 +2084,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             track_gravel.len()
         ));
     }
-    // Gutters: weathered concrete beside the paved edge, the road's surface id in the collision.
-    let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
+    // Gutters: weathered concrete over the outer part of the paved surface, the road's surface id in the collision.
     let gutters = input
         .gutters
         .map(|(runs, _)| crate::gutters::build(runs, &gutter_arc, &road_line, &shift_line, &grid, road_id))

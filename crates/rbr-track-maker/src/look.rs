@@ -8,6 +8,7 @@
 //!   "verges": [{ "from": 7200, "to": 7650, "side": "left", "kind": "grazed" }],
 //!   "rails": [{ "from": 3120, "to": 3190, "side": "right", "yellow": true }],
 //!   "gutters": [{ "from": 4410, "to": 4475, "side": "left", "width": 0.4 }],
+//!   "widths": [{ "from": 2900, "to": 3000, "width": 4.4, "_why": "street view s2925 looking down" }],
 //!   "mouths": 0.8,
 //!   "damp": [{ "from": 7400, "to": 8800, "strength": 0.5 }],
 //!   "surface": { "tracks": 0.5, "leaves": 0.5, "grain": 0.6 },
@@ -34,6 +35,9 @@
 //! partly dead, as at a hedge's foot). Without one the build decides by what stands there (`crate::sward`). Drawn only.
 //! `rails` and `gutters` are guard rails and gutters as the `--guardrails` and `--gutters` files give them (the same
 //! fields, read by [`crate::barriers::rails_from_json`] and [`crate::gutters::parse`]), drawn with the files' entries.
+//! `widths` set the paved width by hand over a stretch (metres, 1.8-12): about the fitted strip's middle, eased in over
+//! [`crate::paved::EASE`] beyond each end, the floors and caps not applied (`crate::paved::hand_widths`). The paved edge
+//! moves with it: the ribbon, the collision's road surface, the verge and what stands off the edge.
 //!
 //! The damp November detail (all absent: the road as before, byte for byte):
 //! - `mouths` (0..1) draws gravel, mud and wheel-carried dirt where the side roads and unpaved tracks meet the road,
@@ -137,6 +141,14 @@ pub struct Verge {
     pub kind: crate::sward::Kind,
 }
 
+/// A stretch whose paved width is set by hand, metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Width {
+    pub from: f64,
+    pub to: f64,
+    pub width: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Marking {
     pub centre: bool,
@@ -203,6 +215,8 @@ pub struct Look {
     pub markings: Vec<Marking>,
     /// The verges' sward set by hand, by route metres (`crate::sward`).
     pub verges: Vec<Verge>,
+    /// Paved widths set by hand, by route metres.
+    pub widths: Vec<Width>,
     /// Guard rails and gutters by route metres, joining the `--guardrails` and `--gutters` lists.
     pub rails: Vec<crate::barriers::Rail>,
     pub gutters: Vec<crate::gutters::Run>,
@@ -375,6 +389,11 @@ impl Look {
             let kind =
                 kind.ok_or_else(|| format!("verge kind none, mown, grazed, verge or rank, not {:?}", v.get("kind")))?;
             look.verges.push(Verge { from, to, sides, kind });
+        }
+        for v in json.get("widths").and_then(Value::as_array).into_iter().flatten() {
+            let (from, to) = range(v)?;
+            let width = number(v, "width").ok_or_else(|| format!("{v}: needs a width"))?.clamp(1.8, 12.);
+            look.widths.push(Width { from, to, width });
         }
         look.mouths = json.get("mouths").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.);
         for v in json.get("damp").and_then(Value::as_array).into_iter().flatten() {
@@ -848,6 +867,7 @@ mod tests {
             surface: Surface::default(),
             finish: Finish::default(),
             verges: vec![],
+            widths: vec![],
             rails: vec![],
             gutters: vec![],
             markings: vec![
@@ -899,6 +919,7 @@ mod tests {
             surface: Surface::default(),
             finish: Finish::default(),
             verges: vec![],
+            widths: vec![],
             rails: vec![],
             gutters: vec![],
             markings: vec![Marking {
