@@ -296,8 +296,8 @@ pub struct Input<'a> {
     /// (`input.start`, which `cli` also passes as the look's origin after converting its route metres to fitted arcs):
     /// a long texture of wear and leaves, a light gain per section, paint over the marked stretches.
     pub road_look: Option<(&'a crate::look::Look, f64)>,
-    /// Concrete gutters beside the paved edge (as `road_look`'s ranges and origin): drawn flush with the road, road
-    /// surface in the collision, no verge paint beside them.
+    /// Concrete gutters beside the paved edge (as `road_look`'s ranges and origin): flush on the ground or raised kerbs,
+    /// road surface in the collision, no verge paint beside them.
     pub gutters: Option<(&'a [crate::gutters::Run], f64)>,
     /// The asphalt's raised edge and unevenness (`pavement`); `None` leaves the road as the terrain gives it.
     pub pavement: Option<&'a crate::pavement::Spec>,
@@ -829,9 +829,12 @@ const GUTTER_VARIANT: usize = 100_000;
 /// The unpaved tracks' materials: wheel ruts and gravel.
 const TRACK_RUTS: usize = 200_000;
 const TRACK_GRAVEL: usize = 200_001;
-/// The gutters' concrete against the road's colour: Street View's strips are about 1.4 times the asphalt beside them
-/// (Chevron 2.55 km); at 1.2 they drew 1.75 times it, near white, at 1.0 a dull mid-grey.
-const CONCRETE: f32 = 1.1;
+/// The gutters' concrete (its texture's mean colour) against the road's colour: Street View's strips are about 1.4 times
+/// the asphalt beside them in sun (Chevron 2.55 km), the overcast onboard's barely lighter; at 1.1 they drew 1.24 times
+/// it from the seat (lab Chevron s3075), at 1.2 flat 1.75, near white.
+const CONCRETE: f32 = 1.02;
+/// Metres about a gutter's faces kept clear of the GPU grass.
+const GUTTER_GRASS: f64 = 0.05;
 const RIBBON_COLUMNS: usize = 5;
 const RIBBON_STEP: f64 = 1.;
 /// Metres the ribbon floats over the collision surface, so it never z-fights with the faces under it.
@@ -2072,7 +2075,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             track_gravel.len()
         ));
     }
-    // Gutters: light concrete beside the paved edge, the road's surface id in the collision.
+    // Gutters: weathered concrete beside the paved edge, the road's surface id in the collision.
     let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
     let gutters = input
         .gutters
@@ -3017,7 +3020,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if !gutter_variants.is_empty() {
         let base = road_tint.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
         let luma = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) * CONCRETE;
-        let texture = bank.put(textures::flat([luma, luma * 0.98, luma * 0.9, 1.]), "dds")?;
+        let texture = bank.put(crate::gutters::texture([luma, luma * 0.98, luma * 0.93]), "dds")?;
         for (k, gain) in gutter_variants.keys().enumerate() {
             let name = format!("tm\\g{k}");
             let light = materials::Extras {
@@ -3068,9 +3071,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
             meadow.block(&verge_stations, 0.3);
             meadow.block_faces(&stubs.drawn, 0.3);
-            // Nor on a gutter's concrete: the sward stood over the strips in clumps, white blocks from the seat.
+            // Nor on a gutter's concrete (the sward stood over the strips in clumps, white blocks from the seat), but up to
+            // its outer edge or a kerb's back: at 0.5 m about them a bare band beside the strip read as a kerb.
             for (_, faces) in &gutters.pieces {
-                meadow.block_faces(faces, 0.5);
+                meadow.block_faces(faces, GUTTER_GRASS);
             }
             // Nor on a hand patch of gravel or dirt.
             meadow.block_faces(&cover[0], 0.3);
