@@ -142,7 +142,7 @@ const ROD_STRENGTH: f32 = 0.5;
 // part of what it sees, a single exposure cannot, and the lamps' beam on the road at night is several stops over the
 // dark the meter exposes for. Where the frame's broad light, the glare chain's sum of blurs, is exposed more than
 // `LOCAL_FROM` stops over `KEY`, `LOCAL_GIVE` of the excess is taken off the exposure there; the detail within it stays.
-// A day's sky seldom reaches it. 0.8 since 2026-11-16 (0.6 before): the night beam's patch and the low sun's sky
+// A sunny day's sky seldom reaches it, an overcast day's does. 0.8 since 2026-11-16 (0.6 before): the night beam's patch and the low sun's sky
 // clipped less (Gabiria night chase 3.5 to 2.3% of the frame, Comb I golden 12 to 3%), the frames' means within 3 levels.
 // From 2.5 stops by day since 2026-12-05 (2 before): at 2 it began under a white surface's light (white paint, a road's
 // lines and an overcast sky sit 2.5 to 3.5 stops over the metered ground) and greyed it (a white Delta's roof under
