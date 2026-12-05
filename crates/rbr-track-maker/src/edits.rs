@@ -479,13 +479,16 @@ pub fn apply_buildings(
     styles
 }
 
-/// The edits' hand-drawn fences and walls: wood and concrete posts, wires (steel), pickets (wood), wall faces by material, and
-/// the collision of the posts and walls within [`crate::barriers::COLLIDE_REACH`] of the driveline (wires and pickets never).
+/// The edits' hand-drawn fences and walls: wood and concrete posts, wires (steel), pickets and boards (wood), electric fences
+/// (tape), wall faces by material, and the collision of the posts and walls within [`crate::barriers::COLLIDE_REACH`] of the
+/// driveline (wires, pickets, boards and tapes never).
 #[derive(Default)]
 pub struct Hand {
     pub wood: Vec<Triangle>,
     pub concrete_posts: Vec<Triangle>,
     pub wire: Vec<Triangle>,
+    /// White plastic posts and tapes.
+    pub tape: Vec<Triangle>,
     /// Stone photo faces and their photo coordinates (`drystone`, `mortared_stone`).
     pub stone: Vec<Triangle>,
     pub stone_layers: Vec<Corners>,
@@ -523,6 +526,8 @@ pub fn hand_barriers(
             ed::FenceType::ConcretePostWire => (true, Infill::Wires),
             ed::FenceType::Mesh => (false, Infill::Mesh),
             ed::FenceType::Picket => (false, Infill::Pickets),
+            ed::FenceType::PostRail => (false, Infill::Rails),
+            ed::FenceType::Tape => (false, Infill::Tape),
         };
         let d = barriers::pasture_with(
             std::slice::from_ref(&f.line),
@@ -538,6 +543,7 @@ pub fn hand_barriers(
             out.wood.extend(d.post);
         }
         out.wire.extend(d.steel);
+        out.tape.extend(d.tape);
         out.collision.extend(d.collision);
         out.fences += 1;
     }
@@ -984,6 +990,25 @@ mod tests {
         // A post inside the strip's clearance is left out.
         let inside = hand_barriers(&edits, &ground, &|_, n| n - 6., &|_, n| n, &|_| false, 7);
         assert!(inside.wood.len() < hand.wood.len());
+    }
+
+    #[test]
+    fn post_rail_and_tape_fences_draw_their_posts_boards_and_tapes() {
+        let edits = ed::Edits::from_json(
+            r#"{"version": 2, "fences": [{"line": [[0, 5], [20, 5]], "type": "post_rail"},
+                {"line": [[0, 9], [20, 9]], "type": "tape", "height": 1.5}]}"#,
+        )
+        .unwrap();
+        let ground = |_: f64, _: f64| Some(10.);
+        let hand = hand_barriers(&edits, &ground, &|_, n| n - 2., &|_, n| n, &|_| false, 7);
+        assert!(hand.wire.is_empty() && !hand.wood.is_empty() && !hand.tape.is_empty());
+        // The top board's top is the fence's height; the tape posts stand 1.05 m whatever `height` says.
+        let top = |ts: &[Triangle]| ts.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
+        assert!((top(&hand.wood) - 11.2).abs() < 0.05, "{}", top(&hand.wood));
+        assert!(top(&hand.tape) <= 11.06, "{}", top(&hand.tape));
+        // Posts collide (within 15 m of the road), boards and tapes never: every collision face is a post's.
+        let posts = |n: f64| hand.collision.iter().filter(|t| t.pos.iter().all(|p| (p[1] - n).abs() < 0.1)).count();
+        assert!(posts(5.) > 0 && posts(9.) > 0 && posts(5.) + posts(9.) == hand.collision.len());
     }
 
     #[test]

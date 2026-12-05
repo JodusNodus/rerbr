@@ -46,8 +46,10 @@
 //! - `overhang`: `{e, n, radius?}`: the trees standing within `radius` (default 3 m) of the point keep their boughs over
 //!   the road. Without it the build moves a near tree whose model reaches low over the asphalt back, narrows it, or
 //!   leaves it out.
-//! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket", height?}`: a post
-//!   fence along the polyline (default wood posts and wire, 1.2 m); posts within 15 m of the road collide, wires never.
+//! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket" | "post_rail" | "tape",
+//!   height?}`: a post fence along the polyline (default wood posts and wire, 1.2 m); `post_rail` is a paddock fence (square
+//!   timber posts, three boards, the top one at `height`), `tape` an electric fence (white plastic posts at most 1.05 m, two
+//!   white tapes); posts within 15 m of the road collide, wires, boards and tapes never.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
 //!   a wall drawn like the OSM walls (default drystone, 1.2 m high, 0.4 m thick); within 15 m of the road it collides.
 //!
@@ -466,6 +468,8 @@ pub enum FenceType {
     ConcretePostWire,
     Mesh,
     Picket,
+    PostRail,
+    Tape,
 }
 
 fn default_fence_height() -> f64 {
@@ -1012,7 +1016,8 @@ mod tests {
     fn fences_walls_and_loose_patches_round_trip_with_their_defaults() {
         let text = r#"{"version": 2,
             "fences": [{"line": [[0, 0], [10, 0]]}, {"line": [[0, 5], [10, 5]], "type": "mesh", "height": 1.8},
-                       {"line": [[0, 9], [4, 9]], "type": "concrete_post_wire"}, {"line": [[0, 2], [4, 2]], "type": "picket"}],
+                       {"line": [[0, 9], [4, 9]], "type": "concrete_post_wire"}, {"line": [[0, 2], [4, 2]], "type": "picket"},
+                       {"line": [[0, 3], [4, 3]], "type": "post_rail"}, {"line": [[0, 4], [4, 4]], "type": "tape"}],
             "walls": [{"line": [[0, 0], [15, 0]]}, {"line": [[0, 1], [15, 1]], "type": "concrete", "height": 1.8, "thickness": 0.6}],
             "patches": [{"polygon": [[0, 0], [5, 0], [5, 5]], "ground": "dirt"}]}"#;
         let edits = Edits::from_json(text).unwrap();
@@ -1020,6 +1025,7 @@ mod tests {
         assert_eq!((edits.fences[1].kind, edits.fences[1].height), (FenceType::Mesh, 1.8));
         assert_eq!(edits.fences[2].kind, FenceType::ConcretePostWire);
         assert_eq!(edits.fences[3].kind, FenceType::Picket);
+        assert_eq!((edits.fences[4].kind, edits.fences[5].kind), (FenceType::PostRail, FenceType::Tape));
         assert_eq!(
             (edits.walls[0].kind, edits.walls[0].height, edits.walls[0].thickness),
             (WallType::Drystone, 1.2, 0.4)
