@@ -234,6 +234,23 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (`ngp_install::KEPT`; user decision 2026-11-03); `--download-ngp` too. No player path writes an existing game or
   RSF folder (audit 2026-11-03; the DVD import writes only into `<files>/sources/`), and the Sources list says so; with no `HOME`/
   `APPDATA` the player's folder falls back to the launcher's own folder (`home::dir`).
+- First start (user decision 2026-12-05, `welcome.rs`): three steps in the redesign's look, centred, no sidebar:
+  1 Your files (the files' folder with Change…), 2 Your game (the install found as the primary choice, then Add
+  folder, the DVD image, no game; `sources::ui::Panel`'s pieces), 3 Ready to drive (`Page::Welcome` on the form:
+  Settings' `readiness_panel` plus a missing program, which no row covers; Start driving, or Finish later to
+  Settings). A saved list that does not load opens on step 2 with why. Get cars… stays on step 3; the cars offer
+  and the gamepad's Controls offer wait until it is left. Shots: `first-start*.png`.
+- Files' folder moved (issue #11, `data_folder.rs`): Settings' footer and the first start's page have Change… (not
+  with `RERBR_HOME`, nor while a drive runs). The platform's folder keeps `location.txt` naming the new one
+  (`rbr_btb::player::LOCATION`, read by every program through `player_folder`). A folder with ReRBR files is used as
+  it is; an empty one gets the files, else its new `ReRBR` folder; one inside the files' folder is refused. The form
+  is saved and dropped (its jobs stop), each entry is renamed, else copied with progress; `launcher-settings.ini` and
+  `sources.ini` paths into the old folder follow (NGP paths, the imported disc); until `location.txt` is written a
+  failure or Cancel puts it all back; `btb/`, `pad/`, `cache/`, `logs/`, `rerbr.log` stay and are removed (built
+  again; prepared stages name their folder); the launcher starts again (`$APPIMAGE` on Linux). A moved folder that
+  is not there at the start is not made anew: a page offers Try again, another folder or the default; the GUI-less
+  flags fail. Evidence: `data_folder` tests (plan, path follow, move and back, cancelled copy), a cross-filesystem
+  move to `/dev/shm` and back, `--screenshot` `data-folder-*.png`.
 - Shell (user decision 2026-11-18, the redesign; `pages.rs`, `sidebar.rs`, `theme.rs`, `kit.rs`): a 220 px sidebar
   in place of the tab rows and the status bar. Drive (Rally, Circuit, Championship, School), Library
   (Cars and Stages with their counts, Co-drivers, Replays (user, 2026-11-18)), a status area (game folder found, Experimental physics, the

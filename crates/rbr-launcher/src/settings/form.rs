@@ -396,6 +396,7 @@ impl Form {
             adding,
             downloads: Default::default(),
             reload: false,
+            change_folder: false,
             ngp_physics: settings.ngp_physics.clone().unwrap_or_default(),
             ngp_dll: crate::ngp_dll::Choice::new(settings.ngp_dll.clone().unwrap_or_default()),
             // Filled by `list_cars`.

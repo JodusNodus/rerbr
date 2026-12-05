@@ -11,10 +11,11 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
-use crate::install;
-use crate::pages::WARN;
+use crate::pages::Page;
 use crate::settings::{load, read_settings};
-use crate::sources::{self, List, Source};
+use crate::sources::{self, List};
+use crate::welcome::Welcome;
+use crate::{data_folder, install};
 use crate::{Form, Start};
 
 /// Window sizes offered besides the monitor's modes, when they fit the monitor.
@@ -191,15 +192,17 @@ impl Gfx {
     }
 }
 
-/// The window: the form, or without a game the page that adds the first source (at first offering the install found in
-/// the usual places, `found`) and why the list did not load.
+/// The window: the form, or without a game the first start's steps (`welcome`; at first offering the install found in
+/// the usual places, and saying why a saved list did not load).
 pub struct App {
     start: Start,
     form: Option<Form>,
-    sources: sources::ui::Panel,
-    found: Option<PathBuf>,
-    error: String,
+    welcome: Welcome,
+    /// The list was chosen on the first start's steps: the form opens on their last one.
+    welcomed: bool,
     gfx: Option<Gfx>,
+    /// Change… of the files' folder, and the move (`data_folder`).
+    pub folder: data_folder::Chooser,
 }
 
 impl App {
@@ -216,7 +219,8 @@ impl App {
             _ => String::new(),
         };
         let found = list.is_none().then(install::detect).flatten();
-        App { start, form, sources: Default::default(), found, error, gfx: None }
+        let welcome = Welcome::new(found, error);
+        App { start, form, welcome, welcomed: false, gfx: None, folder: Default::default() }
     }
 
     fn player(start: &Start) -> PathBuf {
@@ -231,47 +235,20 @@ impl App {
         })
     }
 
-    /// The page without a game: adding the first source, or starting without one; whether the list was saved, to load.
+    /// The page without a game (`welcome`): the files' folder, then the first source; whether the list was saved, to
+    /// load.
     fn choose_folder(&mut self, ctx: &egui::Context) -> bool {
         let player = App::player(&self.start);
-        let mut list = None;
-        ctx.root_ui(|root| {
-            egui::CentralPanel::default().show(root, |ui| {
-                ui.heading("Welcome to ReRBR");
-                ui.add_space(8.0);
-                ui.label("ReRBR plays rally stages with NGP 7's physics.");
-                ui.add_space(8.0);
-                ui.label(
-                    "Add where your stages and cars come from: your Richard Burns Rally or RallySimFans folder (only \
-                      read), or the retail DVD image (what ReRBR uses is copied into your files once).",
-                );
-                ui.add_space(4.0);
-                if let Some(found) = &self.found {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("Found Richard Burns Rally with NGP in {}.", found.display()));
-                        if ui.button("Use this folder").clicked() {
-                            list = Some(List { sources: vec![Source::folder(found.clone())] });
-                        }
-                    });
-                }
-                if let Some(source) = self.sources.add_ui(ui, &player, true) {
-                    list = Some(List { sources: vec![source] });
-                }
-                ui.add_space(8.0);
-                ui.label("Or start without RBR: community cars and stages you add, NGP 7.4.778 downloaded for you.");
-                if ui.button("Start without RBR").clicked() {
-                    list = Some(List::default());
-                }
-                if !self.error.is_empty() {
-                    ui.colored_label(WARN, &self.error);
-                }
-            })
-        });
+        let list = self.welcome.ui(ctx, &player, &mut self.folder);
+        self.folder.ui(ctx);
         let Some(list) = list else { return false };
         match list.write(&player) {
-            Ok(()) => true,
+            Ok(()) => {
+                self.welcomed = true;
+                true
+            }
             Err(e) => {
-                self.error = e;
+                self.welcome.error = e;
                 false
             }
         }
@@ -280,7 +257,13 @@ impl App {
     /// `--screenshot` without a game (`error`): the page as it opens.
     pub fn screenshots(mut self, error: &str, dir: &Path) -> Result<(), String> {
         eprintln!("launcher: {error}");
-        crate::capture::shot(&dir.join("first-start.png"), |ctx| _ = self.choose_folder(ctx))
+        crate::capture::shot(&dir.join("first-start.png"), |ctx| _ = self.choose_folder(ctx))?;
+        self.welcome.game = true;
+        crate::capture::shot(&dir.join("first-start-game.png"), |ctx| _ = self.choose_folder(ctx))?;
+        let found = if cfg!(windows) { r"C:\Games\Richard Burns Rally" } else { "/mnt/games/Richard Burns Rally" };
+        self.welcome.found = Some(PathBuf::from(found));
+        crate::capture::shot(&dir.join("first-start-found.png"), |ctx| _ = self.choose_folder(ctx))?;
+        data_folder::screenshots(dir, &App::player(&self.start))
     }
 
     fn on_event(&mut self, gfx: &mut Gfx, event_loop: &ActiveEventLoop, event: WindowEvent) {
@@ -308,21 +291,44 @@ impl App {
             }
             WindowEvent::Resized(size) => gfx.resize(size.width, size.height),
             WindowEvent::RedrawRequested => {
-                let delay = match &mut self.form {
-                    Some(form) => {
-                        let delay = gfx.redraw(|ctx| form.ui(ctx));
-                        form.menu_sound();
-                        delay
-                    }
-                    None => {
-                        let mut saved = false;
-                        let delay = gfx.redraw(|ctx| saved = self.choose_folder(ctx));
-                        if saved {
-                            self.load(&gfx.window);
+                let delay = if self.folder.covers() {
+                    gfx.redraw(|ctx| self.folder.ui(ctx))
+                } else if let Some(form) = &mut self.form {
+                    let (folder, home) = (&mut self.folder, App::player(&self.start));
+                    let delay = gfx.redraw(|ctx| {
+                        form.ui(ctx);
+                        if std::mem::take(&mut form.change_folder) {
+                            folder.change(&home);
                         }
-                        delay
+                        folder.ui(ctx);
+                    });
+                    form.menu_sound();
+                    delay
+                } else {
+                    let mut saved = false;
+                    let delay = gfx.redraw(|ctx| saved = self.choose_folder(ctx));
+                    if saved {
+                        self.load(&gfx.window);
                     }
+                    delay
                 };
+                // A confirmed change: the form saved and closed (its work stopped) before the files move.
+                if self.folder.ready() {
+                    if let Some(form) = self.form.take() {
+                        form.save();
+                    }
+                }
+                match self.folder.step() {
+                    data_folder::Step::Restart => {
+                        if let Err(e) = data_folder::restart() {
+                            eprintln!("launcher: {e}");
+                        }
+                        event_loop.exit();
+                        return;
+                    }
+                    data_folder::Step::Reload => self.load(&gfx.window),
+                    data_folder::Step::Stay => {}
+                }
                 // A new install folder: the form is loaded again (once the viewer has closed).
                 if self.form.as_ref().is_some_and(|f| f.reload && f.child.is_none()) {
                     self.load(&gfx.window);
@@ -351,19 +357,24 @@ impl App {
                 form.content.notice = notice.unwrap_or_default();
                 form.set_monitor(window);
                 form.log_missing_programs();
-                form.page = self.form.as_ref().map_or_else(|| form.first_page(), |f| f.page);
+                let first = |form: &Form| if self.welcomed { Page::Welcome } else { form.first_page() };
+                form.page = self.form.as_ref().map_or_else(|| first(&form), |f| f.page);
+                self.welcomed = false;
                 // The rally school is retail-only: a saved School page gives way disc-less.
-                if form.no_install && form.page == crate::pages::Page::School {
+                if form.no_install && form.page == Page::School {
                     form.page = form.first_page();
                 }
-                form.offer_cars();
+                // The first start's last step has its own Get cars….
+                if form.page != Page::Welcome {
+                    form.offer_cars();
+                }
                 self.form = Some(form);
-                self.error.clear();
+                self.welcome.error.clear();
             }
             Err(e) => {
                 eprintln!("launcher: {e}");
                 self.form = None;
-                self.error = List::load(&App::player(&self.start), &read_settings(&self.start.settings))
+                self.welcome.error = List::load(&App::player(&self.start), &read_settings(&self.start.settings))
                     .map_or(e, |list| App::problem(&list));
             }
         }

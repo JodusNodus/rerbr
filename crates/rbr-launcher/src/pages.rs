@@ -91,6 +91,8 @@ pub enum Page {
     Graphics,
     /// The install folder, the physics, the telemetry and the advanced paths.
     Settings,
+    /// The first start's last step (`welcome`): what is still needed to drive; no sidebar, in no group.
+    Welcome,
 }
 
 impl Page {
@@ -238,7 +240,7 @@ impl Form {
     }
 
     /// The viewer and `rbr-standalone`, when missing.
-    fn missing_programs(&self) -> impl Iterator<Item = &Path> {
+    pub(crate) fn missing_programs(&self) -> impl Iterator<Item = &Path> {
         [&self.paths.viewer, &self.paths.standalone].into_iter().map(|p| p.as_path()).filter(|p| !p.is_file())
     }
 
@@ -359,7 +361,7 @@ impl Form {
         self.controls.poll(&mut self.bindings, running);
         // The first start with a gamepad and nothing bound to it: the Controls page is shown, once the game
         // is ready to drive (Settings says what it lacks first).
-        if !running && self.readiness().is_none() && self.controls.offer(&self.bindings) {
+        if !running && self.page != Page::Welcome && self.readiness().is_none() && self.controls.offer(&self.bindings) {
             self.page = Page::Controls;
         }
         // While the viewer runs the window wakes only for its exit (`POLL`): the car turntable stands still and the
@@ -386,7 +388,8 @@ impl Form {
         let browsers_open = (self.stage_browser.open, self.car_browser.open, self.circuit_browser.open);
         let old_circuit = (self.circuit.map, self.circuit.laps);
         let readiness = self.readiness();
-        if let Some(page) = self.nav_ui(ctx) {
+        let nav = if self.page == Page::Welcome { None } else { self.nav_ui(ctx) };
+        if let Some(page) = nav {
             if page == Page::Replays {
                 self.replays.refresh(&self.here());
             }
@@ -518,6 +521,7 @@ impl Form {
             Page::Stages => self.stages_page(ui),
             Page::Codrivers => self.codrivers_page(ui),
             Page::Import => self.import_page(ui),
+            Page::Welcome => self.welcome_page(ui),
             Page::Settings | Page::Controls | Page::Graphics => {
                 if let Some(page) = self.settings_header(ui) {
                     self.page = page;

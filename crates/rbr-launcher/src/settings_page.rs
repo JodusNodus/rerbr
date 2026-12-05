@@ -72,6 +72,10 @@ impl Form {
                 if kit::link(ui, "Open").clicked() {
                     crate::crash::open(here.as_os_str());
                 }
+                if crate::data_folder::Chooser::offered() {
+                    let change = ui.add_enabled_ui(self.child.is_none(), |ui| kit::link(ui, "Change…")).inner;
+                    self.change_folder |= change.on_hover_text("Move your files to another folder").clicked();
+                }
             });
         });
         egui::ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
@@ -89,15 +93,9 @@ impl Form {
         });
     }
 
-    /// The left column: the sources, the readiness rows, the telemetry and the advanced fields.
-    fn game_column(&mut self, ui: &mut egui::Ui) {
-        let running = self.child.is_some();
-        kit::group_label(ui, "Sources", None);
-        self.sources_section(ui);
-        ui.add_space(14.0);
-        // What Start needs, a row each: its heading says whether something still blocks it.
-        kit::group_label(ui, if self.readiness().is_none() { "Ready to drive" } else { "Before you can drive" }, None);
-
+    /// What Start needs, a row each with its next step beside it: NGP (and its download's progress), the cars and the
+    /// wheel. Settings and the first start's last step show it.
+    pub fn readiness_panel(&mut self, ui: &mut egui::Ui) {
         let (mut download, mut get_cars, mut to_controls) = (false, false, false);
         let has_ngp = self.ngp_revision.is_some();
         let root = self.game_root();
@@ -186,6 +184,19 @@ impl Form {
             self.page = Page::Controls;
         }
         self.ngp_download_ui(ui);
+    }
+
+    /// The left column: the sources, the readiness rows, the telemetry and the advanced fields.
+    fn game_column(&mut self, ui: &mut egui::Ui) {
+        let running = self.child.is_some();
+        kit::group_label(ui, "Sources", None);
+        self.sources_section(ui);
+        ui.add_space(14.0);
+        // What Start needs, a row each: its heading says whether something still blocks it.
+        kit::group_label(ui, if self.readiness().is_none() { "Ready to drive" } else { "Before you can drive" }, None);
+
+        self.readiness_panel(ui);
+        let root = self.game_root();
 
         // NGP's UDP telemetry, for dashboards and motion rigs.
         ui.add_space(14.0);
