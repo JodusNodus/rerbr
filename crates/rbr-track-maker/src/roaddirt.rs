@@ -35,14 +35,7 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
             let cover = if kind == DirtKind::Mud {
                 mud_cover(u, v, side, strength, seed, along, broad)
             } else {
-                let d = match side {
-                    s if s > 1.5 => (u - 0.5).abs() * 1.4,
-                    s if s > 0.5 => u,
-                    s if s < -0.5 => 1. - u,
-                    _ => u.min(1. - u),
-                };
-                let fan = (-d / 0.45).exp() * along;
-                1.6 * strength * fan * (0.3 + 0.7 * smooth(0.25, 0.75, broad))
+                1.6 * strength * fan(u, side) * along * (0.3 + 0.7 * smooth(0.25, 0.75, broad))
             };
             // A floor under the wash: fully clear texels would tip the material into an alpha-tested cutout.
             let alpha = (0.04 + 0.96 * (cover * 1.3).clamp(0., 1.)).clamp(0., 1.);
@@ -62,6 +55,22 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
         }
     }
     rbr_btb_writer::textures::encode_fine(true, W, H, rgba)
+}
+
+/// How far in from the edge it lies at (the middle's strip likewise) gravel and leaves reach, a share of the road's
+/// width: the cover falls to a third there. With 0.45 the cover at the far edge was still a tenth and at the middle a
+/// third of the edge's: gravel "on both sides" at 0.3 turned a whole lane beige (Theux route 1525-1625).
+const REACH: f64 = 0.16;
+
+/// Gravel's and leaves' cover across the road, 1 at the side they lie at.
+fn fan(u: f64, side: f64) -> f64 {
+    let d = match side {
+        s if s > 1.5 => (u - 0.5).abs() * 1.4,
+        s if s > 0.5 => u,
+        s if s < -0.5 => 1. - u,
+        _ => u.min(1. - u),
+    };
+    (-d / REACH).exp()
 }
 
 /// Mud's cover 0..~1.4: a light full-width wash, darker bands over the wheel tracks (u 0.30/0.70) with fine
@@ -93,6 +102,8 @@ mod tests {
         // Gravel and leaves fan from the edge; mud sits in the wheel tracks either way.
         assert_ne!(texture(DirtKind::Gravel, 1., 0.8, 3), texture(DirtKind::Gravel, -1., 0.8, 3));
         assert_eq!(texture(DirtKind::Mud, 1., 0.8, 3), texture(DirtKind::Mud, -1., 0.8, 3));
+        // Gravel on both sides leaves the lane's middle clear, on one side the other half.
+        assert!(fan(0.02, 0.) > 0.85 && fan(0.5, 0.) < 0.05 && fan(0.6, 1.) < 0.03 && fan(0.5, 2.) == 1.);
         assert_ne!(
             texture(DirtKind::Mud, 2., 0.8, 3),
             texture(DirtKind::Mud, 0., 0.8, 3),
