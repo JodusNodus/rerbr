@@ -1107,14 +1107,20 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   field 0.87 -> 0.99, sky 1.28 -> 1.02 (208 -> 166); ground / sky 0.40 -> 0.57; hedges 61 -> 71, crowns 46 -> 54 (video
   48); chroma / video: verge 1.32 -> 0.82, field 1.24 -> 0.83. Over the video in the open: non-sky 1.18, road 1.11 (the
   video's road is backlit, Street View's 129).
-- Grade: `scripts/track-maker/grade-lut.py` writes the November LUT (the old green grade, lit greens' chroma 0.5, yellows
-  and straw 0.75, dark olives toward green, mids up ~15 %, sky and white walls down to light grey); it is the composite's
-  last step, so a shot graded offline through it matched the build within 0.2 luma. Left: open p95 133 against the
-  video's 161 (the same curve top holds the sky down), wooded verges 1.31 of Street View (lit grass by dark lanes).
+- Grade: `scripts/track-maker/grade-lut.py` writes the November LUT (the old green grade, lit greens' chroma 0.6, yellows
+  and straw 0.85, dark olives toward green, mids up ~15 %, sky and white walls down to light grey); it is the composite's
+  last step, so a shot graded offline through it matched the build within 0.2 luma. 6 Dec (run 48 read grey, low in
+  contrast): keeps up from 0.5 / 0.75 and a steeper curve below the shoulder, run 47 simulated p95-p5 of non-sky 115 -> 118
+  (Street View 125), p95 141 -> 144, p5 27.3 (video 28.0). Left: p95 against the video's 159 (the same curve top holds the
+  sky down), wooded verges 1.31 of Street View (lit grass by dark lanes).
 - Verge and pasture grass (GPU grass, `meadow.rs`): with the meadow material the tall tufts (rank and verge kinds) keep
-  `MATERIAL_KEEP.0` 0.5 of their chroma, the fine sward (pasture, mown) `.1` 0.4; tall tufts' dry blades lean
-  `DRY_SHARE.0` 0.75 to straw, their green blades `TALL_GREEN` 0.4 to the olive, and the dry pieces are drawn more often
-  (`section` chances). Chevron s 5900-6425 verge RGB before / after / video: (51-71, 64-90, 31-48) / (68-93, 70-99, 51-75) /
+  `MATERIAL_KEEP.0` 0.8 of their chroma, the fine sward (pasture, mown) `.1` 0.65; tall tufts' dry blades lean
+  `DRY_SHARE.0` 0.75 to straw, their green blades `TALL_GREEN` 0.3 to the olive, the sward's `SWARD_GREEN` 0.6 to the fresh
+  green, and the dry pieces are drawn more often (`section` chances). 6 Dec: the tufts read pink-grey; their dry pixels
+  (hue 30-75) had the video's R/G (1.03-1.05 against 0.96-1.03) but B/G 0.72-0.78 against Street View's 0.45-0.57: the
+  seed heads' tan (now 132-146, 120-130, 62-72) and the dead brown (now 108, 92, 52) were grey-pink. Chevron 5-6.5 piece
+  B/G 0.63-0.67 after. The near pasture is mostly the ground material: the sward's keeps moved its chroma 20 -> 23 only
+  (Street View's 47, x0.75 for summer -> November gives a target of 32-35). Chevron s 5900-6425 verge RGB before / after / video: (51-71, 64-90, 31-48) / (68-93, 70-99, 51-75) /
   (78-116, 85-118, 63-78). The verge cards' colours (`grass.rs`) and `meadow::KEEP` (without materials) changed nothing on
   these stages.
 - Warm classes (6 Dec): leaf litter `litter::LITTER` [1.12, 0.95, 0.7], `ORANGE` [1.22, 0.92, 0.6] (were [1.18, 0.88, 0.52],
