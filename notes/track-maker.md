@@ -356,7 +356,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   with `ReRbrLight` / 2^2.2; `textures::encode_fine` is cluster fit and `textures::hue_refit` refits every DXT5 block on its mean
   hue (`HUE_WEIGHT` 12, transparent texels skipped). BC7 is exact but the renderer reads its alpha as opaque (props use it).
 - Paint (`road::paint`): 13 cm edge lines 0.35 m inside the edge on roads ≥ 3.6 m, 12 cm dashed centre (2 m dash, 4 m gap), 4 cm
-  over the collision, drawn only. Chevron has paint only at 9.7-11.3 km (route m ±30): right edge line, a faint thin left line,
+  over the collision, drawn only. An edge line's run reaches its marking's end (it closed a step short: two markings that abut left up
+  to 0.5 m unpainted, Chevron route 11317). Chevron has paint only at 9.7-11.3 km (route m ±30): right edge line, a faint thin left line,
   short dashed centre runs, solid centre 11225-11295.
   The paint texture's worn white (alpha 0.9 over a 22-45 % blot threshold, tone 0.62-0.76) with the look's `finish.paint` 0.3 reads as worn paint at 5-30 m; at
   the old 0.75 / 0.38-0.62 / 0.48-0.64 and gain 0.2 the right edge line was a broken faint dotted line (the video's is nearly continuous 9850-11250, faint only

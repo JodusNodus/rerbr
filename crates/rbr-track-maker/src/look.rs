@@ -643,7 +643,8 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
                 }
             }
         } else {
-            // Runs of road wide enough, a side at a time.
+            // Runs of road wide enough, a side at a time; a run the marking's end closes reaches that end, where
+            // the next marking starts (a run stopped a step short left a gap of up to 0.5 m in the line).
             for &side in &m.sides {
                 let mut run: Option<f64> = None;
                 let mut s = a;
@@ -653,7 +654,8 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
                         (true, None) => run = Some(s),
                         (false, Some(from)) => {
                             let offset = |s: f64| shift.width_along(s) + side * (line.width_along(s) / 2. - EDGE_INSET);
-                            strip(&mut out, (from, s - STEP), m.width.unwrap_or(EDGE_WIDTH), &offset, line, grid);
+                            let to = if s > b { b } else { s - STEP };
+                            strip(&mut out, (from, to), m.width.unwrap_or(EDGE_WIDTH), &offset, line, grid);
                             run = None;
                         }
                         _ => {}
@@ -753,6 +755,32 @@ mod tests {
         for t in &triangles {
             assert!(t.normal()[2] < 0. && t.pos.iter().all(|p| (p[2] - LIFT).abs() < 1e-9));
         }
+    }
+
+    #[test]
+    fn an_edge_line_reaches_its_markings_end_off_the_step() {
+        let flat = |pos| Triangle { pos, uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
+        let floor = [
+            flat([[-10., -10., 0.], [200., -10., 0.], [-10., 10., 0.]]),
+            flat([[200., -10., 0.], [200., 10., 0.], [-10., 10., 0.]]),
+        ];
+        let grid = Grid::new(floor.iter().collect(), 4.);
+        let line = Line::new((0..=40).map(|i| [f64::from(i) * 2.5, 0., 0.]).collect(), vec![5.; 41]);
+        let shift = Line { width: vec![0.; 41], ..line.clone() };
+        let look = Look {
+            tint: [1.; 3],
+            albedo: None,
+            sections: vec![],
+            tints: vec![],
+            mouths: 0.,
+            damp: vec![],
+            surface: Surface::default(),
+            finish: Finish::default(),
+            markings: vec![Marking { centre: false, from: 50., to: 60.3, sides: vec![1.], solid: false, width: None }],
+        };
+        let triangles = paint(&look, &|r| r, &line, &shift, &grid);
+        let end = triangles.iter().flat_map(|t| t.pos).map(|p| p[0]).fold(f64::MIN, f64::max);
+        assert!((end - 60.3).abs() < 1e-9, "{end}");
     }
 
     #[test]
