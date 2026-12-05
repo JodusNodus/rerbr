@@ -2807,6 +2807,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             wear: l.surface.wear,
                             variant: 0,
                             store: 1.,
+                            crown: 0.,
                         };
                         (
                             road::texture_long_tuned(dir, target, look::Look::values((0, 0)).1 as f32, edged, &tune)?,
@@ -2841,6 +2842,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             wear: l.surface.wear,
             variant: 0,
             store: 1.,
+            crown: 0.,
         };
         // With wear the road's diffuse is stored `STORE` times brighter (DXT's 5:6:5 grid is coarse against a dark
         // grey's hue) and the material's light takes it back.
@@ -2865,7 +2867,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .par_iter()
                 .map(|key| {
                     let (_, litter) = look::Look::values(*key);
-                    let tune = road::Tune { variant: look::Look::wear_variant(*key), store: f64::from(stored), ..tune };
+                    let tune = road::Tune {
+                        variant: look::Look::wear_variant(*key),
+                        store: f64::from(stored),
+                        crown: look::Look::crown_of(*key),
+                        ..tune
+                    };
                     let tint = std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]);
                     let photo = gravel.as_deref().filter(|_| tune.variant == crate::roadwear::UNPAVED).unwrap_or(dir);
                     (key.1, road::texture_long_tuned(photo, tint, litter as f32, edged, &tune))

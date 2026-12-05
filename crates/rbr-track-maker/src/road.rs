@@ -225,11 +225,13 @@ pub struct Tune {
     /// How much brighter than lit the diffuse is stored ([`STORE`]; 1: as lit): the constant colours (leaves, soil,
     /// gravel) follow it.
     pub store: f64,
+    /// The grass crown down the middle, the share of the width it takes at its widest ([`crown`]; 0: none).
+    pub crown: f64,
 }
 
 impl Default for Tune {
     fn default() -> Self {
-        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1. }
+        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1., crown: 0. }
     }
 }
 
@@ -324,6 +326,8 @@ pub fn texture_long_pixels(
     let litter = f64::from(litter.clamp(0., 1.));
     let wear = (tune.wear > 0.).then(|| crate::roadwear::Wear::generate(tune.variant));
     let mut out = vec![0u8; (SIDE * SIDE * LONG * 4) as usize];
+    // The road's mean luminance: the grass crown's is a share of it.
+    let luma = [0.2126, 0.7152, 0.0722].iter().enumerate().map(|(i, w)| w * mean[i] * gain[i]).sum::<f64>();
     for y in 0..SIDE * LONG {
         let (k, row) = ((y / SIDE) as usize, y % SIDE);
         let wb = smooth(0., 1., f64::from(row) / f64::from(SIDE));
@@ -362,8 +366,12 @@ pub fn texture_long_pixels(
                 let d = (u - c0) / 0.085;
                 let w = (-d * d).exp();
                 track = track.max(w);
+                // An unpaved lane's wheel tracks are pressed pale and fine; beside a grass crown they are the ruts,
+                // a little darker than the bed (Theux s 868, s 1133).
                 shade *= 1.
-                    - if loose {
+                    - if loose && tune.crown > 0. {
+                        0.06
+                    } else if loose {
                         -0.1
                     } else if wear.is_some() {
                         0.11 * crate::roadwear::TRACKS[tune.variant]
@@ -459,6 +467,9 @@ pub fn texture_long_pixels(
                 let k = l(&c) / l(&tint).max(1e-6);
                 c = tint.map(|t| t * k);
             }
+            if tune.crown > 0. {
+                c = crown_colour(c, crown(tune.crown, u, v, x, y), luma, x, y, u, v);
+            }
             // The edges: darker, warmer, ragged and transparent.
             let side = usize::from(u > 0.5);
             // A worn road's edge keeps [`WORN_WANDER`] of the wander: its crumbled fringe is the roughness.
@@ -521,6 +532,42 @@ pub fn texture_long_pixels(
         }
     }
     Ok(out)
+}
+
+/// How much of a lane's grass crown covers a texel, 0..1: a ragged band about the middle, as wide as `share` of the
+/// width at its widest and half that at its narrowest, wandering a little off the middle and breaking off for a few metres
+/// now and then (the onboard's farm and forest tracks: two wheel tracks of stone and earth, grass and moss between,
+/// Theux s 868, s 1133).
+pub(crate) fn crown(share: f64, u: f64, v: f64, x: u32, y: u32) -> f64 {
+    let long = i64::from(LONG);
+    let half = 0.5 * share * (0.5 + 0.5 * noise(140, v * 1.5, 0., long * 3 / 2, 1));
+    let centre = 0.5 + 0.05 * (noise(141, v * 1.25, 0.5, long * 5 / 4, 1) - 0.5);
+    // A ragged edge: tufts over centimetres, clumps over a decimetre or so.
+    let ragged = half * 0.5 * (noise(142, u * 40., v * 40., 40, long * 40) - 0.5)
+        + 0.008 * (rnd(143, i64::from(x / 2), i64::from(y / 2)) - 0.5);
+    let on = smooth(0.24, 0.32, noise(144, v * 1.25, 0., long * 5 / 4, 1));
+    smooth(-0.01, 0.01, half - (u - centre).abs() + ragged) * on
+}
+
+/// A texel's colour `c` with the grass crown's `cover` of low grass and moss over it: the verge's November hue
+/// ([`crate::verge::MUD`]: olive straw, not lawn green) at 0.7 of the road's luminance `luma`, darker moss in
+/// patches, paler dry blades in streaks along the lane, the bed showing through by 25-70 %.
+fn crown_colour(c: [f64; 3], cover: f64, luma: f64, x: u32, y: u32, u: f64, v: f64) -> [f64; 3] {
+    if cover <= 0. {
+        return c;
+    }
+    let long = i64::from(LONG);
+    let hue = crate::verge::MUD.map(f64::from);
+    let hue_luma = 0.2126 * hue[0] + 0.7152 * hue[1] + 0.0722 * hue[2];
+    let moss = smooth(0.45, 0.65, noise(145, u * 30., v * 12., 30, long * 12));
+    let blades = noise(146, u * 160., v * 25., 160, long * 25);
+    let speck = rnd(147, i64::from(x), i64::from(y)) - 0.5;
+    let level = 0.7 * (1. - 0.22 * moss) * (1. + 0.25 * smooth(0.6, 0.8, blades)) * (1. + 0.2 * speck);
+    // A thin, patchy sward: the bed shows through it everywhere (the onboard's crowns are dull olive over earth; drawn
+    // whole the band read as a green carpet, Theux s 600-950).
+    let tufts = smooth(0.3, 0.7, noise(148, u * 25., v * 8., 25, long * 8));
+    let k = cover * (0.3 + 0.45 * tufts);
+    std::array::from_fn(|i| c[i] * (1. - k) + hue[i] / hue_luma * luma * level * k)
 }
 
 /// The road's shoulder texture ([`crate::shoulder`]): `W` texels from the asphalt's rim (u 0) outwards over the strip's
@@ -775,6 +822,44 @@ mod tests {
     }
 
     #[test]
+    fn a_crown_is_greener_than_its_wheel_tracks_and_breaks_off_now_and_then() {
+        let dir = std::env::temp_dir().join(format!("rbr-crown-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A grey gravel photo with some grain.
+        let rgba: Vec<u8> =
+            (0..64 * 64).flat_map(|i| [(100 + (i * 7) % 30) as u8; 3].into_iter().chain([255])).collect();
+        let mut enc = png::Encoder::new(std::fs::File::create(dir.join("g_diff.png")).unwrap(), 64, 64);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&rgba).unwrap();
+        let tune = Tune { wear: 1., grain: 0.5, variant: crate::roadwear::UNPAVED, crown: 0.25, ..Tune::default() };
+        let out = texture_long_pixels(&dir, [0.3, 0.28, 0.25], 0., false, &tune).unwrap();
+        // Green over red and blue, summed over a column band down the whole texture.
+        let green = |u0: f64, u1: f64| {
+            let (mut g, mut n) = (0., 0.);
+            for y in 0..SIDE * LONG {
+                for x in (u0 * f64::from(SIDE)) as u32..(u1 * f64::from(SIDE)) as u32 {
+                    let o = ((y * SIDE + x) * 4) as usize;
+                    g += f64::from(out[o + 1]) - 0.5 * (f64::from(out[o]) + f64::from(out[o + 2]));
+                    n += 1.;
+                }
+            }
+            g / n
+        };
+        let (middle, tracks) = (green(0.48, 0.52), green(0.27, 0.33));
+        assert!(middle > tracks + 2.5, "middle {middle} tracks {tracks}");
+        // The band covers the middle most of the way, breaks off for some of it, and never reaches the wheel tracks.
+        let along: Vec<f64> = (0..SIDE * LONG)
+            .step_by(8)
+            .map(|y| crown(0.25, 0.5, (f64::from(y) + 0.5) / f64::from(SIDE), 256, y))
+            .collect();
+        let on = along.iter().filter(|c| **c > 0.5).count() as f64 / along.len() as f64;
+        assert!((0.55..0.95).contains(&on), "on {on}");
+        assert!((0..SIDE * LONG).all(|y| crown(0.25, 0.3, (f64::from(y) + 0.5) / f64::from(SIDE), 154, y) == 0.));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn the_edge_wander_tiles() {
         for side in 0..2 {
             assert!((wander(side, 0.) - wander(side, 1.)).abs() < 1e-9);
@@ -785,7 +870,7 @@ mod tests {
     fn the_tune_defaults_reproduce_the_plain_texture() {
         assert_eq!(
             Tune::default(),
-            Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1. }
+            Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1., crown: 0. }
         );
     }
 
