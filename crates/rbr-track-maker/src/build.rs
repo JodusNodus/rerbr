@@ -296,8 +296,8 @@ pub struct Input<'a> {
     /// (`input.start`, which `cli` also passes as the look's origin after converting its route metres to fitted arcs):
     /// a long texture of wear and leaves, a light gain per section, paint over the marked stretches.
     pub road_look: Option<(&'a crate::look::Look, f64)>,
-    /// Concrete gutters beside the paved edge (as `road_look`'s ranges and origin): drawn flush with the road, road
-    /// surface in the collision, no verge paint beside them.
+    /// Concrete gutters beside the paved edge (as `road_look`'s ranges and origin): flush on the ground or raised kerbs,
+    /// road surface in the collision, no verge paint beside them.
     pub gutters: Option<(&'a [crate::gutters::Run], f64)>,
     /// The asphalt's raised edge and unevenness (`pavement`); `None` leaves the road as the terrain gives it.
     pub pavement: Option<&'a crate::pavement::Spec>,
@@ -2072,7 +2072,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             track_gravel.len()
         ));
     }
-    // Gutters: light concrete beside the paved edge, the road's surface id in the collision.
+    // Gutters: weathered concrete beside the paved edge, the road's surface id in the collision.
     let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
     let gutters = input
         .gutters
@@ -2986,7 +2986,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if !gutter_variants.is_empty() {
         let base = road_tint.unwrap_or([ROAD_COLOUR[0], ROAD_COLOUR[1], ROAD_COLOUR[2]]);
         let luma = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) * CONCRETE;
-        let texture = bank.put(textures::flat([luma, luma * 0.98, luma * 0.9, 1.]), "dds")?;
+        let texture = bank.put(crate::gutters::texture([luma, luma * 0.98, luma * 0.93]), "dds")?;
         for (k, gain) in gutter_variants.keys().enumerate() {
             let name = format!("tm\\g{k}");
             let light = materials::Extras {
