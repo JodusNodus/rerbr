@@ -422,14 +422,14 @@ impl Look {
     }
 
     /// How uneven the road is at fitted arc `route`, a factor on the pavement's roughness: its wear variant's
-    /// ([`crate::roadwear::UNEVEN`]), an unpaved stretch at least the roughest's.
+    /// ([`crate::roadwear::UNEVEN`]), an unpaved stretch at least the unpaved lane's.
     pub fn uneven(&self, route: f64) -> f64 {
         let uneven = crate::roadwear::UNEVEN;
         let loose =
             |s: &Section| (s.from..s.to).contains(&route) && matches!(s.grip, Some(GripKind::Gravel | GripKind::Dirt));
         let wear = uneven[Self::wear_variant(self.variant(route))];
         if self.sections.iter().any(loose) {
-            wear.max(uneven[3])
+            wear.max(uneven[crate::roadwear::UNPAVED])
         } else {
             wear
         }
