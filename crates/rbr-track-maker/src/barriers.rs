@@ -927,7 +927,27 @@ fn beam_uv(out: &mut Vec<Triangle>, a: P, b: P, walked: &mut f64) {
     *walked += (b[0] - a[0]).hypot(b[1] - a[1]);
 }
 
-/// A guard rail's post at `p`: a straight square section 0.8 m high, with UVs into [`RAIL_POST_UV`].
+/// Stations ([`RAIL_STEP`] m apart) a rail's height is averaged over to each side.
+const RAIL_GRADE: usize = 3;
+/// A rail post's foot (m, under the rail's graded height): into the ground where the verge dips under the beam.
+const RAIL_FOOT: f64 = -0.5;
+
+/// A guard rail's stations at the ground's height averaged over [`RAIL_GRADE`] stations either way, as many on each
+/// side (a steady slope keeps its heights) and within the run (a missing station ends it): a beam is straight steel
+/// and does not wave with every bump of the verge.
+fn grade(points: &mut [Option<P>]) {
+    let z: Vec<Option<f64>> = points.iter().map(|p| p.map(|p| p[2])).collect();
+    for (i, p) in points.iter_mut().enumerate() {
+        let Some(p) = p else { continue };
+        let reach = |step: &dyn Fn(usize) -> Option<usize>| {
+            (1..=RAIL_GRADE).take_while(|&k| step(k).is_some_and(|j| z.get(j).is_some_and(Option::is_some))).count()
+        };
+        let k = reach(&|k| i.checked_sub(k)).min(reach(&|k| Some(i + k)));
+        p[2] = (i - k..=i + k).filter_map(|j| z[j]).sum::<f64>() / (2 * k + 1) as f64;
+    }
+}
+
+/// A guard rail's post at `p`: a straight square section from [`RAIL_FOOT`] to 0.8 m, with UVs into [`RAIL_POST_UV`].
 fn post_uv(out: &mut Vec<Triangle>, p: P) {
     let [u0, v0, u1, v1] = RAIL_POST_UV;
     let n = 4;
@@ -936,9 +956,11 @@ fn post_uv(out: &mut Vec<Triangle>, p: P) {
             let a = std::f64::consts::TAU * s as f64 / n as f64;
             [p[0] + 0.055 * a.cos(), p[1] + 0.055 * a.sin(), p[2] + z]
         };
-        let uv = |s: usize, z: f64| [u0 + (u1 - u0) * s as f32 / n as f32, v0 + (v1 - v0) * ((z + 0.15) / 0.95) as f32];
-        let c = [corner(k, -0.15), corner(k + 1, -0.15), corner(k + 1, 0.8), corner(k, 0.8)];
-        let u = [uv(k, -0.15), uv(k + 1, -0.15), uv(k + 1, 0.8), uv(k, 0.8)];
+        let uv = |s: usize, z: f64| {
+            [u0 + (u1 - u0) * s as f32 / n as f32, v0 + (v1 - v0) * ((z - RAIL_FOOT) / (0.8 - RAIL_FOOT)) as f32]
+        };
+        let c = [corner(k, RAIL_FOOT), corner(k + 1, RAIL_FOOT), corner(k + 1, 0.8), corner(k, 0.8)];
+        let u = [uv(k, RAIL_FOOT), uv(k + 1, RAIL_FOOT), uv(k + 1, 0.8), uv(k, 0.8)];
         let a = std::f64::consts::TAU * (k as f64 + 0.5) / n as f64;
         out.extend(quad(c, u, [a.cos(), a.sin(), 0.], None));
     }
@@ -1151,7 +1173,7 @@ pub fn build(
         let seed = wear::id_seed(w.id);
         // Fence posts stand a little unevenly spaced.
         let jitter = (w.kind == Barrier::Fence).then_some((seed, 0.18));
-        let points: Vec<Option<P>> = stations_with(&w.line, step, jitter)
+        let mut points: Vec<Option<P>> = stations_with(&w.line, step, jitter)
             .into_iter()
             .map(|p| {
                 // A fence post is not moved: snapped one by one, the posts on the strip stood off the line their
@@ -1164,6 +1186,9 @@ pub fn build(
                 ground(p[0], p[1]).map(|z| [p[0], p[1], z])
             })
             .collect();
+        if w.kind == Barrier::GuardRail {
+            grade(&mut points);
+        }
         if w.kind == Barrier::Wall && w.line.len() >= 2 {
             let length: f64 = w.line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
             let h = w.height.unwrap_or(WALL);
@@ -1547,6 +1572,21 @@ mod tests {
         );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].line, vec![[0., 0.], [50., 0.]]);
+    }
+
+    #[test]
+    fn a_rails_beam_keeps_a_slope_and_levels_a_bump() {
+        let slope: Vec<Option<P>> = (0..10).map(|i| Some([f64::from(i) * 2., 0., f64::from(i) * 0.2])).collect();
+        let mut graded = slope.clone();
+        grade(&mut graded);
+        assert!(graded.iter().zip(&slope).all(|(a, b)| (a.unwrap()[2] - b.unwrap()[2]).abs() < 1e-9));
+        // A 0.6 m mound under one station, and a missing station that ends the run.
+        let mut bump: Vec<Option<P>> =
+            (0..12).map(|i| Some([f64::from(i) * 2., 0., if i == 4 { 0.6 } else { 0. }])).collect();
+        bump[9] = None;
+        grade(&mut bump);
+        assert!(bump.iter().flatten().all(|p| p[2] < 0.21), "{bump:?}");
+        assert!(bump[9].is_none() && bump[8].unwrap()[2] == 0. && bump[10].unwrap()[2] == 0.);
     }
 
     #[test]

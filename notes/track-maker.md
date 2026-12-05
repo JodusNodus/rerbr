@@ -826,6 +826,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   in the sun draws at about 3.7 times its albedo and clips at 194/210/225 (88 and 60 both drew a white plank, a probe at 10
   drew 37), one out of the sun at a tenth of that, so the beam's faces are lit mostly from above (`RAIL_FOLD_LIGHT` 0.5 of
   their own normal: lit by it alone the beam was black with one white stripe). Chevron route 13550, 13360: mid-grey beams.
+  A rail's stations take the ground's height averaged over 3 stations (6 m) either way (`barriers::grade`, symmetric: a slope
+  keeps its heights) and the posts reach `RAIL_FOOT` 0.5 m under it: on each station's own ground the beam waved with every
+  bump of the verge (Chevron route 7660).
 - Duplicate fence rows (`barriers::dedupe_fences`, pure over the lines, in the generator): the hand list reads the video's
   fence while OSM and PICC re-survey it, and the PICC fetch saves its pages' overlap twice (790 of 2153 CTR paths exact
   duplicates, 106 of 260 MUA likewise, out of scope). Where two fences run parallel (undirected headings within 20 degrees)
