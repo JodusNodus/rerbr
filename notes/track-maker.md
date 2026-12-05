@@ -303,7 +303,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (`rbr-tyre-lab` materials): road 37 1.300, paved edge 45 1.268, damp 53 1.235, dirty 85 1.188, open verge 133 0.840, woods verge
   141 0.800, grass 113 0.700. 45 on the band's edge strips; 85 within 5.5 m of a mouth (to 10.5 m) and on leafy road under crowns
   in 30 m patches; 53 in 30 m patches of the look's damp ranges; 133 within 0.9 m of the edge in the open, 141 within 1.2 m under
-  crowns. Weather rows from `surfaces::weathers`. One MAP per mesh: the edge band cannot be finer than a column's wedge.
+  crowns; 85 also where a stretch's hand `dirt` of mud or gravel lies and the stretch names no `grip` (`grip::Dirt`: gravel at
+  the side it lies at by `roaddirt::fan`, mud over the lane, a share of triangles of `DIRT_COVER` 1.6 x amount x the fan's mean over the triangle's reach across, by an
+  even draw per 0.5 m cell; Theux 6.9-7.5 km, gravel 0.2-0.4: dirty 1076 -> 1240 m2, about 100 of them lane triangles, the rest edge strip; user, 5 Dec: "dirt/gravel/bumpy
+  tarmac should all be there. Inconsistent grip level is realistic"; damp stays a weather choice: no default). Weather rows from `surfaces::weathers`. One MAP per mesh: the edge band cannot be finer than a column's wedge.
 
 ## Road surface
 

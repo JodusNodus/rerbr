@@ -63,7 +63,7 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
 const REACH: f64 = 0.16;
 
 /// Gravel's and leaves' cover across the road, 1 at the side they lie at.
-fn fan(u: f64, side: f64) -> f64 {
+pub(crate) fn fan(u: f64, side: f64) -> f64 {
     let d = match side {
         s if s > 1.5 => (u - 0.5).abs() * 1.4,
         s if s > 0.5 => u,

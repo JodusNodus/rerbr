@@ -758,6 +758,12 @@ impl<'a> Roadside<'a> {
 
     /// [`Self::probe`] with the arc length of the nearest point of the line.
     fn locate(&self, p: [f64; 2]) -> Option<(f64, f64, f64)> {
+        self.nearest(p).map(|(across, width, z, arc)| (across.abs() - width * 0.5, z, arc))
+    }
+
+    /// The segment nearest to `p`: how far left of the paved strip's middle `p` lies (negative: right), the strip's
+    /// width, the road's height and the arc length there.
+    fn nearest(&self, p: [f64; 2]) -> Option<(f64, f64, f64, f64)> {
         let bin = |v: f64| (v / Self::BIN).floor() as i64;
         let (bx, by) = (bin(p[0]), bin(p[1]));
         let mut best = (f64::MAX, 0., 0., 0., 0.);
@@ -783,7 +789,7 @@ impl<'a> Roadside<'a> {
                 }
             }
         }
-        (best.0 < f64::MAX).then(|| (best.2.abs() - best.1 * 0.5, best.3, best.4))
+        (best.0 < f64::MAX).then_some((best.2, best.1, best.3, best.4))
     }
 }
 
@@ -1909,13 +1915,30 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let id = |s: &look::Section| crate::grip::WORN[look::Look::wear_variant(l.variant(s.from))];
                 l.sections.iter().filter_map(|s| Some((to_arc(s.from), to_arc(s.to), id(s)?))).collect()
             }),
+            dirt: look.map_or_else(Vec::new, |(l, _)| {
+                let loose = |s: &look::Section| s.dirt.filter(|d| s.grip.is_none() && d.kind != look::DirtKind::Leaves);
+                let lies = |s: &look::Section, d: look::Dirt| crate::grip::Dirt {
+                    arcs: (to_arc(s.from), to_arc(s.to)),
+                    side: d.side,
+                    amount: d.amount,
+                    mud: d.kind == look::DirtKind::Mud,
+                };
+                l.sections.iter().filter_map(|s| loose(s).map(|d| lies(s, d))).collect()
+            }),
         };
         let mut tally = std::collections::BTreeMap::<u32, (usize, f64)>::new();
         for t in ground.iter_mut().chain(road.iter_mut()) {
             let c = centre(t);
-            let Some((clearance, _, arc)) = side.locate(c) else { continue };
+            let Some((across, width, _, arc)) = side.nearest(c) else { continue };
+            let clearance = across.abs() - width * 0.5;
+            // How far across the paved strip the triangle reaches (0 its left edge), for what lies at one side of it.
+            let reach = || {
+                let u = |p: [f64; 2]| side.nearest(p).map_or(0.5, |(across, width, ..)| 0.5 - across / width.max(0.1));
+                let us = if plan.dirt.is_empty() { [u(c); 3] } else { t.pos.map(|p| u([p[0], p[1]])) };
+                [us.iter().fold(f64::MAX, |m, v| m.min(*v)), us.iter().fold(f64::MIN, |m, v| m.max(*v))]
+            };
             let id = match t.material {
-                Some(m) if m == road_id => plan.road(c[0], c[1], arc, -clearance),
+                Some(m) if m == road_id => plan.road(c[0], c[1], arc, -clearance, reach()),
                 Some(m) if m == ground_id && clearance > 0. => plan.verge(c[0], c[1], clearance),
                 _ => None,
             };
