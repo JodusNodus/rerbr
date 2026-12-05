@@ -172,12 +172,12 @@ impl Route {
 
 /// Both conversions take the nearest point over the whole line, as the build places the hand lists
 /// (`cli::route_to_arc`). A window about `s` clamped at its edge where route metres ran more than 30 m ahead of `s`
-/// (Chevron 8-14.4 km: 50-88 m), up to 56 m off the route, and folded at the 14.2 km hairpin. Over the whole line
+/// (Chevron 8-14.4 km: 50-88 m), up to 56 m off the route, and folded at hairpins (13.3, 13.5, 14.25 km). Over the whole line
 /// both directions are monotonic on Chevron and Theux (1 m steps).
 const WHOLE: [f64; 2] = [f64::MIN, f64::MAX];
 
 /// A point further than this from the other line lies past its ends (a piece's driveline, the route's): no metre. The two
-/// lines lie at most 14 m apart on Chevron and Theux (Theux 4.8 km).
+/// lines lie at most 14 m apart on Chevron and Theux.
 const REACH: f64 = 30.;
 
 /// The route metre of the driveline point at full-stage `s`.
