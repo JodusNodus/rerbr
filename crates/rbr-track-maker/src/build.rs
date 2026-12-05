@@ -91,6 +91,8 @@ const VERGE_GRASS_NEAR: (f64, f64) = (0.9, 2.8);
 /// `VERGE_PATCH` m (noise), so the meadow's lime shows between them.
 const VERGE_BAND: (f64, f64) = (2.5, 5.);
 const VERGE_PATCH: f64 = 2.5;
+/// Shrubs within a 6 m square about a side's point that make its sward rank (`crate::sward`'s default): a row, not a bush.
+const SHRUB_ROW: usize = 2;
 /// The near picture's class tint and soil variation feather over [`CLASS_FEATHER`] metres once this far from the paved
 /// edge (none within .0 m, whole at .1 m): near the road every pixel keeps its class, further out neighbouring parcels
 /// of field read as one with soft variation instead of jumping in ground colour at their borders. The woods' litter
@@ -807,7 +809,9 @@ impl Within {
 }
 
 /// Columns across the road ribbon (four intervals) and the metres between its sections.
-/// Material numbers (before they get names) of a road look's variants and its paint.
+/// Material numbers (before they get names) of a road look's variants and its paint. Each kind's numbers run up from
+/// its own base, the bases far enough apart that no count reaches the next: at 100 apart Chevron's 161 road variants ran
+/// into the gutters' numbers and drew as their flat concrete.
 const ROAD_VARIANT: usize = 10;
 /// The road's albedo on top of [`road::DAMP`]: the darker near ground (`ortho` near grade) raised the exposure and the road
 /// read 1.46x the video's luma (1.26 before). Road luma ratio over compare-10 (49 frames): median 1.04, IQR 0.94-1.16 (0.7: 1.14).
@@ -816,15 +820,15 @@ const ROAD_GAIN: f32 = 0.97;
 const ROAD_KEEP: f32 = 0.65;
 const ROAD_PAINT: usize = 9;
 /// The dirt aprons' materials, one per mouth (its own baked fan), and the damp patches' (one per strength and gain).
-const DIRT_VARIANT: usize = 300;
-const DAMP_VARIANT: usize = 400;
+const DIRT_VARIANT: usize = 300_000;
+const DAMP_VARIANT: usize = 400_000;
 /// The shoulders' materials, one per light gain and leaf level of the road variants.
-const SHOULDER_VARIANT: usize = 500;
+const SHOULDER_VARIANT: usize = 500_000;
 /// The gutters' materials, one per light gain.
-const GUTTER_VARIANT: usize = 100;
+const GUTTER_VARIANT: usize = 100_000;
 /// The unpaved tracks' materials: wheel ruts and gravel.
-const TRACK_RUTS: usize = 200;
-const TRACK_GRAVEL: usize = 201;
+const TRACK_RUTS: usize = 200_000;
+const TRACK_GRAVEL: usize = 200_001;
 /// The gutters' concrete against the road's colour: Street View's strips are about 1.4 times the asphalt beside them
 /// (Chevron 2.55 km); at 1.2 they drew 1.75 times it, near white, at 1.0 a dull mid-grey.
 const CONCRETE: f32 = 1.1;
@@ -2466,31 +2470,41 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // (only the field the shares need: `Input` as a whole is not `Sync`)
     let in_rock = input.rock;
     // The roadside's sward (`crate::sward`), read by the ground's verge band, the GPU grass's cover and the tufts. By
-    // what stands there: rank at the foot of shrubs, a hedge, a wall or a guard rail, mown by a building, the verge
+    // what stands there: rank at the foot of a row of shrubs, a hedge, a wall or a guard rail, mown by a building, the verge
     // left since summer under the woods, else grazed or cut to the asphalt: the video's pasture lanes have short grass
     // to the edge and to the fence's posts (Theux 7.6-7.9 km), where every open verge drew rank. The road look's
     // `verges` set a stretch by hand.
     let sward = {
-        let rough_points = input
-            .trees
-            .into_iter()
-            .flat_map(|(t, _)| t.iter().filter(|t| t.kind == crate::trees::Kind::Shrub).map(|t| [t.e, t.n]))
-            .chain(
-                input
-                    .barriers
-                    .into_iter()
-                    .flatten()
-                    .filter(|w| w.kind != osm::Barrier::Fence)
-                    .flat_map(|w| w.line.iter().copied()),
-            );
-        let rough = crate::grass::cells(rough_points, 2.);
+        let barrier_cells = crate::grass::cells(
+            input
+                .barriers
+                .into_iter()
+                .flatten()
+                .filter(|w| w.kind != osm::Barrier::Fence)
+                .flat_map(|w| w.line.iter().copied()),
+            2.,
+        );
+        // Shrubs a 2 m cell: a row of them (two or more about the point) is a hedge or scrub; one bush beside a crop or a
+        // pasture is not (Theux 7.2-7.3 km right).
+        let mut shrubs = HashMap::<(i64, i64), usize>::new();
+        for t in input.trees.into_iter().flat_map(|(t, _)| t.iter().filter(|t| t.kind == crate::trees::Kind::Shrub)) {
+            *shrubs.entry(((t.e / 2.).floor() as i64, (t.n / 2.).floor() as i64)).or_default() += 1;
+        }
+        let shrub_row = |e: f64, n: f64| {
+            let (x, y) = ((e / 2.).floor() as i64, (n / 2.).floor() as i64);
+            (x - 1..=x + 1)
+                .flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j)))
+                .filter_map(|c| shrubs.get(&c))
+                .sum::<usize>()
+                >= SHRUB_ROW
+        };
         let built = crate::grass::cells(footprints_of(input).iter().flatten().copied(), 8.);
         // (the side's own crowns: a wood across the road does not make a pasture's verge the woods')
         let wooded = |e: f64, n: f64| crowns.as_ref().is_some_and(|c| c.coverage(e, n, litter_reach) > 0.5);
         let default = |_: usize, e: f64, n: f64| {
             use crate::sward::Kind;
             match () {
-                _ if crate::grass::near(&rough, 2., [e, n], 1) => Kind::Rank,
+                _ if crate::grass::near(&barrier_cells, 2., [e, n], 1) || shrub_row(e, n) => Kind::Rank,
                 _ if crate::grass::near(&built, 8., [e, n], 1) => Kind::Mown,
                 _ if wooded(e, n) => Kind::Verge,
                 _ => Kind::Grazed,
@@ -2506,7 +2520,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             l.verges.iter().map(stretch).collect()
         });
         let stations = verge::stations(&road_line, &shift_line);
-        let map = crate::sward::Map::new(&stations, verge::STEP, &stretches, &default);
+        // The fences the build draws (surveyed, OSM and hand): the verge runs uncut to them, the field beyond is its own
+        // (Chevron 5.6-6.45 km: tall straw grass between the asphalt and the pasture fence, short pasture behind it).
+        let fences = crate::grass::cells(
+            barrier_ways
+                .iter()
+                .filter(|w| w.kind == osm::Barrier::Fence)
+                .map(|w| w.line.as_slice())
+                .chain(fence_lines.iter().map(|(_, l)| l.as_slice()))
+                .chain(input.edits.into_iter().flat_map(|a| a.edits.fences.iter().map(|f| f.line.as_slice())))
+                .flat_map(|l| barriers::stations(l, crate::sward::FENCE_STEP)),
+            crate::sward::FENCE_STEP,
+        );
+        let fence = |e: f64, n: f64| crate::grass::near(&fences, crate::sward::FENCE_STEP, [e, n], 1);
+        let map = crate::sward::Map::new(&stations, verge::STEP, &stretches, &default, &fence);
         let [none, mown, grazed, left, rank] = map.tally(&stations);
         control.say(&format!(
             "sward: station sides none {none}, mown {mown}, grazed {grazed}, verge {left}, rank {rank}; {} hand stretches",
@@ -2579,13 +2606,34 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // The roadside verge: olive-straw patches beside the paved edge instead of the meadow's lime (see `VERGE_BAND`).
         let verge_band = t.pos.map(|p| {
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            if !verge_look || sward.at(p[0], p[1]).is_some_and(|k| k.short()) {
+            if !verge_look || !sward.at(p[0], p[1]).is_some_and(|k| !k.short()) {
                 return 0.;
             }
             (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patches(77, p), 0.2, 0.55)
         });
         let bank = detail.as_ref().is_some_and(|d| d.has_bank());
         let hand = t.pos.map(on_hand_grass);
+        // A bare roadside (sward `none`) has no grass on the ground either: the woods' litter under and beside the
+        // crowns, else the soil of a dirt edge (the plough class, as a hand soil patch). The meadow's grass there read
+        // as a flat bright-green strip under the woods (Chevron 11.69-11.85 km left).
+        let bare = std::array::from_fn::<_, 3, _>(|k| {
+            !hand[k] && sward.at(t.pos[k][0], t.pos[k][1]) == Some(crate::sward::Kind::None)
+        });
+        let woods = std::array::from_fn::<_, 3, _>(|k| {
+            let crowned = crowns.as_ref().is_some_and(|c| c.coverage(t.pos[k][0], t.pos[k][1], litter_reach) > 0.);
+            detail.as_ref().is_some_and(|d| d.has_litter()) && (crowned || wood_grass[k] > 0.)
+        });
+        let litter = std::array::from_fn(|k| if bare[k] && woods[k] { 1. } else { litter[k] });
+        let wood_grass = std::array::from_fn(|k| if bare[k] { 0. } else { wood_grass[k] });
+        let open = std::array::from_fn(|k| {
+            let mut soil = [0f32; landclass::OPEN];
+            soil[landclass::Class::Plough as usize] = 1.;
+            if bare[k] && !woods[k] {
+                soil
+            } else {
+                open[k]
+            }
+        });
         let off = |v: [f64; 3]| std::array::from_fn(|k| if hand[k] { 0. } else { v[k] });
         let (litter, wood_grass, verge_band) = (off(litter), off(wood_grass), off(verge_band));
         detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, verge_band, bank, Some(&along))
@@ -3545,7 +3593,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ground,
             blocked: &blocked,
             clear: &|e, n| clearance(&road_line, &shift_line, e, n),
-            sward: &|e, n| sward.at(e, n).unwrap_or(crate::sward::Kind::Verge),
+            // (none set: the field beyond a fence near the edge)
+            sward: &|e, n| sward.at(e, n).unwrap_or(crate::sward::Kind::Grazed),
             shaded: &|e, n| {
                 input.ground_material.is_some()
                     && crowns.as_ref().is_some_and(|c| {

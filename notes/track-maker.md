@@ -302,7 +302,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Grip ladder (`grip.rs`, collision ids only, by centroid after yards and patches; `physics=` stays tarmac). NGP static friction
   (`rbr-tyre-lab` materials): road 37 1.300, paved edge 45 1.268, damp 53 1.235, dirty 85 1.188, open verge 133 0.840, woods verge
   141 0.800, grass 113 0.700. 45 on the band's edge strips; 85 within 5.5 m of a mouth (to 10.5 m) and on leafy road under crowns
-  in 30 m patches; 53 in 30 m patches of the look's damp ranges; 133 within 0.9 m of the edge in the open, 141 within 1.2 m under
+  in 30 m patches; 65 and 69 only where a stretch is patched or rough (a drawn rough is worn since 5 Dec: Theux 219 m,
+  Chevron 49 m, Spa 1250 m, Wanne 1344 m of unnamed stretches lost 69); 53 in 30 m patches of the look's damp ranges; 133 within 0.9 m of the edge in the open, 141 within 1.2 m under
   crowns; 85 also where a stretch's hand `dirt` of mud or gravel lies and the stretch names no `grip` (`grip::Dirt`: gravel at
   the side it lies at by `roaddirt::fan`, mud over the lane, a share of triangles of `DIRT_COVER` 1.6 x amount x the fan's mean over the triangle's reach across, by an
   even draw per 0.5 m cell; Theux 6.9-7.5 km, gravel 0.2-0.4: dirty 1076 -> 1240 m2, about 100 of them lane triangles, the rest edge strip; user, 5 Dec: "dirt/gravel/bumpy
@@ -337,6 +338,20 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   tarmac families differ in it (medium 1.6, coarse 2 times fine's amplitude, at a lower frequency) and in friction, so
   a patched stretch's lane is `Tarmac_Medium_Clean` 65 (-1.9 %) and a rough one's `Tarmac_Coarse_Clean` 69 (-3.8 %),
   their paved edge the family's sprinkled id (`grip::WORN`).
+- Felt per condition (5 Dec, `pavement::tests::measure`: the band re-meshed over flat ground on a 240 m straight, wheel
+  paths at +-0.75 m every 5 cm over 200 m, the terrain's own 3 m/km added; `roughness_per_condition` prints and holds it).
+  IRI before -> now: fresh 3.2 -> 3.2, worn 3.3 -> 3.5, patched 3.5 -> 5.0, rough 4.2 -> 8.1, unpaved 4.2 -> 8.1, new 3.1
+  -> 3.1 m/km (`roadwear::UNEVEN` 1, 1.5 -> 2.5, 2.5 -> 5.3, 4 -> 9.3, 0.8, 4 -> 9.45; the old note's 3.2/3.8/4.9 were the
+  field's index before the mesh: its 3.5 mm chords lose part of it). RMS against a 10 m mean 3.1 / 3.5 / 5.1 / 8.5 / 8.6
+  mm. The lane's sag (`RUT`) scales with the unevenness only to `RUT_MAX` 2.5: at 9 it sank columns 7 cm against their
+  neighbours. Largest height difference between neighbouring lane vertices (orchestrator's bound 45 mm): worn 18 / 24,
+  patched 24 / 32, rough 35 / 44.5, unpaved 36 / 44.9 mm along / across (grades 1.9 / 2.6 / 3.6 / 3.6 %, no steps); the
+  unpaved lane stops at the bound (8.1 m/km, 10 asked; 11.8 gave 10.1 at 52 mm). IRI 8 cannot stay under 3 cm a vertex
+  pair on this mesh (five spectra tried: the present one is the best). Fresh and new keep their heights bit for bit
+  (`the_fresh_and_the_new_road_keep_their_heights`). The mesh: 5 lane vertices across (1.25 m apart on a 5 m lane),
+  sampled every 0.25 m along and cut to 1.0-2.4 m by the chord tolerance: a pothole 0.4-0.8 m wide needs about 0.15-0.2 m
+  both ways (about 25 lane columns), so the potholes are drawn only and nowhere driven (the drawn ones repeat with the
+  texture, the field is by map position: not shared).
 - Texture: Poly Haven `clean_asphalt` 2k (user: `asphalt_02` "isn't right"; the video's tarmac is uniform, fine, mid-dark). u once
   over the width, v every median width. Mean colour: the look's `albedo` (else the ortho's grey road pixels, measured per build,
   so pieces differ) x `road::DAMP` x `ROAD_GAIN` 0.97, desaturated by `build::ROAD_KEEP` 0.65. Long texture `road::texture_long`
@@ -350,6 +365,26 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   meshes vanish. Overlays take values through `Look::values` (the gain step key gave 5x light). Chevron: tint [1 1 1],
   contrast 0.35, grain 0.6, tracks 0.9, leaves 0.35, wear 1.0, mouths 0.8, normal 1.0, paint 0.2, gains about 0.15-0.78 (road luma
   ~110).
+- Conditions read apart (5 Dec, brief "road wear"; lab Chevron 5.95-6.55 with `lab-look.json`, 100 m of each condition,
+  sheets reference | before | after /tmp/spa26/wear/sheet-a6.jpg (eye at +5, +35, +65 m and down), down-view strip
+  /tmp/spa26/wear/strip-a3.jpg; before all
+  five drew the same even grey and gravel 0.2-0.7 drew nothing). Worn: paler (`roadwear::TONE` 1.08), aggregate speckle
+  x1.6 (`GRAIN`), wheel paths 7 % paler (`TRACKS` -0.6), 3 cracks and one centre seam (was 30 cracks, 5 sealed). Patched:
+  3 strips and 5 squares plus the cut across, 45 % of the fills paler (x1.14-1.24), the rest darker (x0.70-0.86), each
+  cut sealed by a whole dark band (`seal` 0.4), 12 cracks. Rough: 3 open potholes (dark wet fines, ravelled rim, sunk in
+  the normal map: `Texel::pit`) and 4 patched ones per repeat, 0.4-0.8 m, at the edges and wheel paths; alligator nets
+  (13-texel cells) in runs along the wheel paths and edges; ravelled patches with loose chippings; no dark wheel bands
+  (`TRACKS` 0); edge bites x3 (`BITES`). Fresh and new draw byte for byte as before. `variant_at` never draws rough any
+  more (a drawn 3 is worn): potholes lie only where a stretch names rough (moves Spa 13, Wanne 11, Theux 4, Chevron 2
+  unnamed stretches to worn; they also lose `grip::WORN`'s coarse id 69).
+- Hand gravel (`roaddirt::gravel`, 192 x 512 texels an apron): single grey-brown stones about 2 cm ([0.345 0.33 0.30], about
+  1.2x the road's rendered luma; [0.42 0.40 0.355] as an even band read as a cream kerb) over a faint dusty film, their
+  density 0.15 + 1.1 x amount at the edge falling off over 0.035 + 0.12 x amount of the width, the reach wandering by half
+  and gaps along: 0.2 a sparse scatter at the edge, 0.5 a broken band, 0.7 a dense one (/tmp/spa26/wear/gravel-a6.jpg).
+  The apron's u runs from the road's right edge to its left (`look::cover`): hand gravel and leaves were drawn on the
+  side opposite the one named; both are mirrored right now (the grip's `fan` was right). Side-road mouths share the
+  old convention (`road::dirt_texture` for gravel mouths, `muddetail::mouth_shape` for mud ones): unmeasured, the lab's
+  one track mouth (route 6248, right) draws no visible fan at `mouths` 0.3.
 - Wear (`roadwear.rs`): four variants (`roadwear::Profile`, `variant_at`; plain A 35 %, plain B 30 %, patched 20 %, trench 15 %),
   own seeds, crack walks along edges and wheel tracks in stretches, saw-cut repairs (`roadwear::patches`; fresh x0.66-0.75, old
   x0.83-0.89 or 1.08-1.13, 3.5 cm seam), wheel paths 11 % darker and 40 % smoothed, `road::fine_chip` grain (one hue).
@@ -531,10 +566,35 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   7.63 km left, pasture short to the asphalt in the video (`sward/sward4-theux14.jpg`); thinning the cover instead left blobs and
   a hard edge at 8 m. Chevron 5.5-6.7 km changed little (tufts 9149 to 6357): its verges outside the fences are uncut in the
   video and want `verges` stretches, not a default.
+  What draws a short side, by one layer off at a time (`swardscreen/measure-short.jpg`, `crop-*.jpg`): the GPU cover, not the
+  tufts. (1) The renderer's reach ring: a cell on a zero cover texel beside a grass texel grows (`rbr-render`
+  `Cover::reaches`) with class 0, all tall pieces, so a 0.5 m band of rank tufts runs along every paved edge whatever the
+  kind (set the ring texel fine and the band moved onto the asphalt). The renderer now gives that cell the most of its four
+  neighbours' classes (`Cover::class`, its own commit); the cover sets a rank or verge texel beside the strip to
+  `meadow::RANK_EDGE` 10, so those sides keep their tall edge and short ones have none. (2) The short sides' and the
+  field's fine share capped at 0.96: a tall tuft about every metre (the renderer keeps a tall pick at twice its row's share,
+  six tries). Now `meadow::Sward`: mown and lawn class 1.0, grazed and any field of grass past the roadside that is not crop
+  pasture (`PASTURE` 1.0, tussock patches 0.45 over noise 0.68-0.74, about a tenth), crop, verge, rank and hedge or wire
+  margins as before. Tufts: none on mown (`place`, `strips`, `fringe`), the fringe on grazed 0.3 as often and half as high
+  (`FRINGE_GRAZED`). Default rank needs a barrier point or two shrubs in the 6 m square (`SHRUB_ROW`), not one bush. Pieces
+  (rank sides, tufts) before -> after: Theux 7.2-7.95 1618 -> 1566, 4845 -> 3627; Chevron 5.5-6.7 1445 -> 1180, 6357 -> 3332;
+  Wanne 0.95-1.65 1543 -> 1299, 3571 -> 2328. On Theux 7.2-7.95 the rank the default still calls follows hedges and shrub rows
+  the scene draws (the video agrees but at 7.55 km left, where the scene's shrubs are not in the video). Sheets
+  `swardscreen/sheet-{theux,chevron,wanne,wanne03,wanne04,none}.jpg` (video | before | after; the shots need a viewer with
+  the renderer commit). A `none` side's ground is the woods' litter under or beside crowns, else the plough class's soil
+  (`build` `class_corners`): it drew the meadow's flat bright green (Chevron 11.69-11.85 km left, `sheet-none.jpg`). Still
+  open: the meadow/plough class boundary's texel steps show on even turf (Wanne 0.31-0.44 km left; the tall tufts hid them,
+  a tussock margin on the cover did not change them).
+  A fence the build draws (surveyed, OSM or hand) within `REACH` on a grazed or verge default side splits it
+  (`sward::Map::new`'s `fence`, searched out every `FENCE_STEP` 0.25 m): `verge` from the edge to the fence, the field's own
+  beyond (no kind: pasture unless crop; tufts and the verge band take it as short). Order: hand, rank, mown, fence verge,
+  crowns verge, grazed. Chevron 5.5-6.7 (`sheet-chevron.jpg`, spots 5600-6575): grazed 3895 -> 160 sides, verge 85 -> 3242,
+  tufts 3332 -> 6831 (staging 6357). Theux 7.2-7.95: grazed 1597 -> 484, verge 121 -> 396, tufts 3627 -> 4359; there the
+  rule makes 7.63 and 7.78 km left a tall band to the fence where the video's pasture is short to the asphalt.
 - The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
-  0.9 on rank (x1.35 taller), 0.1 on mown and grazed (x0.5), by the side's sward kind; width `ASPECT` 0.55-0.9 of height; mix
+  0.9 on rank (x1.35 taller), 0.1 on grazed (x0.5), none on mown, by the side's sward kind; width `ASPECT` 0.55-0.9 of height; mix
   grass/straw/weed 78/12/10 %, heights 0.25-0.75 m; `grass::GAIN` 0.58. A tuft clears the edge by half its width + 0.15 m
   (`grass::Context::clear`); none on yards, footprints, stubs; walls and fences block within `WALL_GAP` 0.35 m.
 - `--tuft-cards DIR`: photographed clumps `DIR/<key>-<card>.png` (`grass`, `straw`, `weed`, `shade`; `grass::photo_atlas`); v1 are
