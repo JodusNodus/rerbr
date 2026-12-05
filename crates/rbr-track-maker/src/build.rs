@@ -2504,10 +2504,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // (only the field the shares need: `Input` as a whole is not `Sync`)
     let in_rock = input.rock;
     // The roadside's sward (`crate::sward`), read by the ground's verge band, the GPU grass's cover and the tufts. By
-    // what stands there: rank at the foot of a row of shrubs, a hedge, a wall or a guard rail, mown by a building, the verge
-    // left since summer under the woods, else grazed or cut to the asphalt: the video's pasture lanes have short grass
-    // to the edge and to the fence's posts (Theux 7.6-7.9 km), where every open verge drew rank. The road look's
-    // `verges` set a stretch by hand.
+    // what stands there (`sward::default_kind`): rank at the foot of a row of shrubs, a hedge, a wall or a guard rail, mown
+    // by a building, none (litter) under a closed wood's crowns, the verge left since summer under lighter woods, else
+    // grazed or cut to the asphalt: the video's pasture lanes have short grass to the edge and to the fence's posts (Theux
+    // 7.6-7.9 km), where every open verge drew rank. The road look's `verges` set a stretch by hand.
     let sward = {
         let barrier_cells = crate::grass::cells(
             input
@@ -2520,29 +2520,40 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         );
         // Shrubs a 2 m cell: a row of them (two or more about the point) is a hedge or scrub; one bush beside a crop or a
         // pasture is not (Theux 7.2-7.3 km right).
-        let mut shrubs = HashMap::<(i64, i64), usize>::new();
+        // (the understorey's `fill` shrubs apart: a wood's floor, not a scrub row, `sward::Around`)
+        let mut shrubs = HashMap::<(i64, i64), [usize; 2]>::new();
         for t in input.trees.into_iter().flat_map(|(t, _)| t.iter().filter(|t| t.kind == crate::trees::Kind::Shrub)) {
-            *shrubs.entry(((t.e / 2.).floor() as i64, (t.n / 2.).floor() as i64)).or_default() += 1;
+            shrubs.entry(((t.e / 2.).floor() as i64, (t.n / 2.).floor() as i64)).or_default()[usize::from(t.fill)] += 1;
         }
-        let shrub_row = |e: f64, n: f64| {
+        // The shrubs about a point: [rows of no understorey, all].
+        let shrub_rows = |e: f64, n: f64| {
             let (x, y) = ((e / 2.).floor() as i64, (n / 2.).floor() as i64);
-            (x - 1..=x + 1)
+            let [own, fill] = (x - 1..=x + 1)
                 .flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j)))
                 .filter_map(|c| shrubs.get(&c))
-                .sum::<usize>()
-                >= SHRUB_ROW
+                .fold([0, 0], |a, c| [a[0] + c[0], a[1] + c[1]]);
+            [own >= SHRUB_ROW, own + fill >= SHRUB_ROW]
         };
         let built = crate::grass::cells(footprints_of(input).iter().flatten().copied(), 8.);
         // (the side's own crowns: a wood across the road does not make a pasture's verge the woods')
         let wooded = |e: f64, n: f64| crowns.as_ref().is_some_and(|c| c.coverage(e, n, litter_reach) > 0.5);
-        let default = |_: usize, e: f64, n: f64| {
-            use crate::sward::Kind;
-            match () {
-                _ if crate::grass::near(&barrier_cells, 2., [e, n], 1) || shrub_row(e, n) => Kind::Rank,
-                _ if crate::grass::near(&built, 8., [e, n], 1) => Kind::Mown,
-                _ if wooded(e, n) => Kind::Verge,
-                _ => Kind::Grazed,
-            }
+        // The share of the side's first 8 m under the woods' crowns (the discs, not grown).
+        let covered = |e: f64, n: f64| crowns.as_ref().is_some_and(|c| c.coverage(e, n, 0.) > 0.5);
+        let default = |_: usize, at: &dyn Fn(f64) -> [f64; 2]| {
+            let [e, n] = at(1.5);
+            let [scrub_row, shrub_row] = shrub_rows(e, n);
+            let barrier = crate::grass::near(&barrier_cells, 2., [e, n], 1);
+            let built = crate::grass::near(&built, 8., [e, n], 1);
+            // (only asked where it can decide)
+            let crown_share = if barrier || scrub_row || built { 0. } else { crate::sward::crown_share(at, &covered) };
+            crate::sward::default_kind(&crate::sward::Around {
+                barrier,
+                scrub_row,
+                shrub_row,
+                built,
+                crown_share,
+                wooded: wooded(e, n),
+            })
         };
         let stretches: Vec<crate::sward::Stretch> = look.map_or_else(Vec::new, |(l, _)| {
             let stretch = |v: &look::Verge| crate::sward::Stretch {
