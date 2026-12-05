@@ -127,8 +127,7 @@ pub(crate) struct Sunlit {
     /// The view's eye in stage space, for the froxel volume's march to the frame's depth (only read with
     /// the volumetric fog, [`crate::volumetrics`]).
     pub eye: glam::Vec3,
-    /// Stops down under an overcast sky by day ([`CLOUD_EXPOSURE`] times [`daylight`]); it holds where the sunny
-    /// offset is less.
+    /// Stops down under an overcast sky by day ([`cloud_stops`]); it holds where the sunny offset is less.
     pub cloud: f32,
 }
 
@@ -155,11 +154,22 @@ const OVERCAST_SATURATION: f32 = 0.15;
 /// exposure, and times the share of the ground in view the clouds leave sunlit, [`Sunlit`]). The metered mean of a forest scene puts sunlit grass at about 195 of 255 on screen, a photo's 120 to 140.
 pub(crate) const SUN_EXPOSURE: f32 = 1.5;
 
-/// How many stops darker an overcast day is exposed (ours, 2026-12-05; [`Sunlit::cloud`]). The meter exposes for the
+/// How many stops darker an overcast day is exposed (ours, 2026-12-05; [`cloud_stops`]). The meter exposes for the
 /// ground, and in an overcast sky's flat light white paint, a road's lines and the sky itself sit 2.5 to 3.5 stops over
 /// it, at the display's white: a white Delta's roof in a forest drew 249 to 253 of 255, 0.7% of the frame clipped,
 /// against 0.2% and a roof of 240 half a stop down (frame's mean 104 to 91; the same view under a clear sky 78).
-pub(crate) const CLOUD_EXPOSURE: f32 = 0.5;
+const CLOUD_EXPOSURE: f32 = 0.5;
+
+/// The overcast day's exposure offset for `atmosphere`, stops down ([`Sunlit::cloud`]): [`CLOUD_EXPOSURE`] in all, so
+/// less what its rain or snow already takes ([`WET_EXPOSURE`]; both in full drew the rain half a stop darker than a
+/// dry overcast, Luceram's wet cockpit's median 72 to 61 of 255), as far as the day's light holds ([`daylight`]).
+pub(crate) fn cloud_stops(atmosphere: &crate::atmosphere::Atmosphere, daylight: f32) -> f32 {
+    if !atmosphere.overcast() {
+        return 0.0;
+    }
+    let wet = -(1.0 - WET_EXPOSURE * atmosphere.precipitation()).log2();
+    (CLOUD_EXPOSURE - wet).max(0.0) * daylight
+}
 
 /// How much brighter a snow stage is exposed by day (ours, 2026-12-05): the meter draws the frame's mean light as a
 /// middle grey, the mean of land that reflects a fifth of its light, so snow drew grey (Pian's at 112 of 255,
@@ -625,8 +635,16 @@ mod tests {
     }
 
     #[test]
-    fn the_overcast_and_snow_exposures_fade_out_in_twilight() {
+    fn an_overcast_day_is_half_a_stop_down_with_its_rain_and_none_at_night() {
+        use crate::atmosphere::Atmosphere;
         assert_eq!([1.0, 0.75, 0.5, 0.2].map(daylight), [1.0, 0.5, 0.0, 0.0]);
+        let of = |section: &str| Atmosphere { section: Some(section.into()), ..Atmosphere::default() };
+        assert_eq!(cloud_stops(&of("54O_E_norain_heavycloud"), 1.0), CLOUD_EXPOSURE);
+        assert_eq!(cloud_stops(&of("54O_E_norain_heavycloud"), 0.0), 0.0);
+        assert_eq!(cloud_stops(&of("54E_crisp_clear"), 1.0), 0.0);
+        let rain = of("54O_E_heavyrain_heavycloud");
+        let all = cloud_stops(&rain, 1.0) - conditions(&rain).exposure.log2();
+        assert!((all - CLOUD_EXPOSURE).abs() < 1e-6);
     }
 
     #[test]

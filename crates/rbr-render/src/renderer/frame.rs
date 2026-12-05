@@ -340,7 +340,7 @@ impl Renderer {
                 clouds: self.cloud_volume.shadow_params(),
                 to_sun: -self.atmosphere.sun_direction,
                 eye: camera::eye(view_projection),
-                cloud: if self.atmosphere.overcast() { crate::post::CLOUD_EXPOSURE * daylight } else { 0.0 },
+                cloud: crate::post::cloud_stops(&self.atmosphere, daylight),
             };
         }
         let t = mark(&mut profiler, encoder);

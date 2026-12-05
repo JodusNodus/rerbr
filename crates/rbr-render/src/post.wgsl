@@ -34,7 +34,7 @@ struct Meter {
     grade: vec4<f32>,
     // `x`: the EV100 the scene is taken as metered at (`post::Post::fixed_ev`, for comparisons); 0 metered; `y` in the
     // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`); `z` the overcast
-    // day's exposure offset, stops (`post::CLOUD_EXPOSURE`), which holds where the sunny one (`to_sun.w`) is less.
+    // day's exposure offset, stops (`post::cloud_stops`), which holds where the sunny one (`to_sun.w`) is less.
     fixed: vec4<f32>,
     // What tells the share of the view the sun lights (`post::Sunlit`): the view's inverse, the clouds' shadow map's
     // parameters (`volume_shadow`; zero without the map), the way to the sun and, in `w`, the sunny day's exposure
