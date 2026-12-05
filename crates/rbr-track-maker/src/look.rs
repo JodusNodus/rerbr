@@ -547,15 +547,19 @@ const LIFT: f64 = 0.04;
 /// Metres between a cover's columns across the road (dirt aprons, damp patches): on the ribbon, whose columns lie about
 /// 0.85 m apart, a chord this long sags under its crease by a few millimetres, under the covers' lifts.
 const ACROSS: f64 = 0.5;
-/// Centre dashes: the pattern's length and the dash in it, metres.
-const DASH: (f64, f64) = (6., 2.);
-/// The warning dashes that announce a solid line: about a quarter of [`DASH`]'s length, the dash half of it. Measured on
-/// the video against the same road's normal dashes (Chevron s11933-11950 against s12450, distances from the dashes' rows
-/// on the frame over a horizon both fit): 4.2 to 4.5 times as many dashes per metre, dash and gap alike.
-const WARNING_DASH: (f64, f64) = (1.5, 0.75);
-/// Line widths, and the edge line's distance from the paved edge.
+/// Centre dashes: the pattern's length and the dash in it, metres: the Belgian ordinary line's 2.5 m dash and 10 m gap.
+/// Measured on Street View looking down (Chevron s9300-9875, projected to the ground from the camera's 2.5 m, which puts
+/// the line at its 0.15 m): a period of 12.3 m (12.1-12.7, 5 frames), a dash of 2.7 m (2.4-2.95, 11 dashes).
+const DASH: (f64, f64) = (12.5, 2.5);
+/// The warning dashes that announce a solid line: the Belgian 1.25 m dash and gap. Measured the same way (Chevron
+/// s8625-8675 and s9025-9030: a period of 2.5 m, 2.43-2.56 over 4 frames, the dash about half of it). The former
+/// 1.5/0.75 took the video's ratio (4.2 to 4.5 times as many dashes per metre as the ordinary line, s11933-11950 against
+/// s12450) against the former 6 m ordinary period, which was half the real one.
+const WARNING_DASH: (f64, f64) = (2.5, 1.25);
+/// Line widths, and the edge line's distance from the paved edge. The centre line: 0.15 m, measured 0.12-0.17 (median
+/// 0.15) on the same frames.
 const EDGE_WIDTH: f64 = 0.13;
-const CENTRE_WIDTH: f64 = 0.12;
+const CENTRE_WIDTH: f64 = 0.15;
 const EDGE_INSET: f64 = 0.35;
 /// Metres between a strip's sections, and along the paint texture.
 const STEP: f64 = 0.5;
@@ -875,16 +879,16 @@ mod tests {
         let triangles = paint(&look, &|r| r, &line, &shift, &grid);
         let centre: Vec<_> =
             triangles.iter().filter(|t| t.pos.iter().all(|p| p[1].abs() < 0.1 && p[0] < 45.)).collect();
-        // Dashes at 10, 16, 22, 28, 34: five of 4 sections, 2 triangles each.
-        assert_eq!(centre.len(), 5 * 4 * 2);
+        // Dashes at 12.5, 25, 37.5 (on the route's metres, not from 10): three of 5 sections, 2 triangles each.
+        assert_eq!(centre.len(), 3 * 5 * 2);
         let edges: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| (49.9..=61.).contains(&p[0]))).collect();
         assert!(!edges.is_empty() && edges.iter().all(|t| t.pos.iter().all(|p| (p[1].abs() - 2.15).abs() < 0.1)));
         // A solid centre line is one strip: 20 sections of 0.5 m, 2 triangles each.
         let solid: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| (70. ..=80.).contains(&p[0]))).collect();
         assert_eq!(solid.len(), 20 * 2);
-        // Warning dashes at 62, 63.5: two of 0.75 m (two sections), 2 triangles each.
+        // A warning dash at 62.5 (the one at 65 starts at the marking's end): 1.25 m, three sections of 2 triangles.
         let warning: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| (61.9..=65.).contains(&p[0]))).collect();
-        assert_eq!(warning.len(), 2 * 2 * 2);
+        assert_eq!(warning.len(), 3 * 2);
         // A left edge line only, 8 cm wide, on +y.
         let left: Vec<_> = triangles.iter().filter(|t| t.pos.iter().all(|p| p[0] >= 89.9)).collect();
         assert!(!left.is_empty() && left.iter().all(|t| t.pos.iter().all(|p| (p[1] - 2.15).abs() < 0.05)));
@@ -896,7 +900,7 @@ mod tests {
     #[test]
     fn two_markings_that_meet_keep_one_rhythm_across_the_seam() {
         let whole: Vec<_> = dashes((10., 40.), DASH).collect();
-        let split: Vec<_> = dashes((10., 23.), DASH).chain(dashes((23., 40.), DASH)).collect();
+        let split: Vec<_> = dashes((10., 26.), DASH).chain(dashes((26., 40.), DASH)).collect();
         // The halves end and start at the seam where one dash runs over it; joined, they are the whole line's.
         let mut joined: Vec<(f64, f64)> = Vec::new();
         for (p, q) in split {
@@ -911,6 +915,16 @@ mod tests {
         assert!(whole.iter().skip(1).all(|(p, q)| (p / period).fract() == 0. && q - p <= dash));
         assert_eq!(dashes((period + 0.5, period + 0.7), DASH).collect::<Vec<_>>(), [(period + 0.5, period + 0.7)]);
         assert_eq!(dashes((dash + 0.1, period - 0.1), DASH).count(), 0);
+    }
+
+    #[test]
+    fn the_dash_patterns_are_the_measured_ones() {
+        // Street View, Chevron: the ordinary line's period 12.1-12.7 m and dash 2.4-2.95 m, the warning's period
+        // 2.43-2.56 m with a dash about half of it; the centre line 0.12-0.17 m wide.
+        let ((period, dash), (warning, short)) = (DASH, WARNING_DASH);
+        assert!((12.1..=12.7).contains(&period) && (2.4..=2.95).contains(&dash));
+        assert!((2.43..=2.56).contains(&warning) && short == warning / 2.);
+        assert!((0.12..=0.17).contains(&CENTRE_WIDTH));
     }
 
     #[test]
