@@ -21,7 +21,7 @@ const ASPECT: (f64, f64) = (0.55, 0.9);
 const KEEP: f64 = 0.2;
 const KEEP_ROUGH: f64 = 0.6;
 const KEEP_MOWN: f64 = 0.05;
-/// The shares (open, rough, mown) without the strips.
+/// The shares (open, rough, grazed) without the strips.
 const KEEP_DENSE: (f64, f64, f64) = (0.4, 0.9, 0.1);
 /// Metres a tuft's or a strip's card keeps off the paved edge.
 const CLEAR: f64 = 0.15;
@@ -34,6 +34,8 @@ const FRINGE_HEIGHT: (f64, f64) = (0.15, 0.38);
 const FRINGE_LEAN: f64 = 0.12;
 const FRINGE_OPEN: f64 = 0.95;
 const FRINGE_WOODS: f64 = 0.5;
+/// The fringe on grazed ground: the share of it kept and its height against the others' (Theux 7.45 km left).
+const FRINGE_GRAZED: (f64, f64) = (0.3, 0.5);
 /// The far distance (m) the cards are drawn to: a tuft is a few cm of blade a texel.
 pub const LOD: f64 = 80.;
 /// The far distance (m) the strips are drawn to.
@@ -364,16 +366,17 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             let t = extent + FROM + unit(h, 0) * (TO - FROM);
             let off = sign * t;
             let (e, n) = (st.centre[0] + st.normal[0] * off, st.centre[1] + st.normal[1] * off);
+            // A bare edge has none, a lawn is mown to its edge.
             let kind = (cx.sward)(e, n);
-            if kind == crate::sward::Kind::None {
+            if matches!(kind, crate::sward::Kind::None | crate::sward::Kind::Mown) {
                 continue;
             }
-            let (rough, mown) = (kind == crate::sward::Kind::Rank, kind.short());
-            let (open, rough_keep, mown_keep) = if cx.dense { KEEP_DENSE } else { (KEEP, KEEP_ROUGH, KEEP_MOWN) };
+            let (rough, grazed) = (kind == crate::sward::Kind::Rank, kind == crate::sward::Kind::Grazed);
+            let (open, rough_keep, grazed_keep) = if cx.dense { KEEP_DENSE } else { (KEEP, KEEP_ROUGH, KEEP_MOWN) };
             let keep = if rough {
                 rough_keep
-            } else if mown {
-                mown_keep
+            } else if grazed {
+                grazed_keep
             } else {
                 open
             };
@@ -388,7 +391,7 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             };
             let height = if rough {
                 height * 1.35
-            } else if mown {
+            } else if grazed {
                 height * 0.5
             } else {
                 height
@@ -448,18 +451,21 @@ fn fringe(stations: &[Station], cx: &Context, out: &mut Vec<Tuft>) {
                 ]
             };
             let probe = at(sign * (extent + 0.3));
-            if (cx.sward)(probe[0], probe[1]) == crate::sward::Kind::None {
-                continue;
-            }
+            // None at a bare or a mown edge, low and sparse on grazed ground (a slightly ragged edge).
+            let grazed = match (cx.sward)(probe[0], probe[1]) {
+                crate::sward::Kind::None | crate::sward::Kind::Mown => continue,
+                kind => kind == crate::sward::Kind::Grazed,
+            };
             let woods = (cx.shaded)(probe[0], probe[1]);
             // Patches 1-3 m long with gaps between them (two stretched noises).
             let patch = 0.55 * crate::road::noise(41 + side, probe[0] / 1.3, probe[1] / 3.1, 1 << 24, 1 << 24)
                 + 0.45 * crate::road::noise(43 + side, probe[0] / 2.9, probe[1] / 1.2, 1 << 24, 1 << 24);
-            let share = if woods { FRINGE_WOODS } else { FRINGE_OPEN };
+            let share = if woods { FRINGE_WOODS } else { FRINGE_OPEN } * if grazed { FRINGE_GRAZED.0 } else { 1. };
             if patch < 0.3 || unit(h, 16) >= share * ((patch - 0.3) / 0.15).min(1.) {
                 continue;
             }
-            let height = FRINGE_HEIGHT.0 + unit(h, 32) * (FRINGE_HEIGHT.1 - FRINGE_HEIGHT.0);
+            let height = (FRINGE_HEIGHT.0 + unit(h, 32) * (FRINGE_HEIGHT.1 - FRINGE_HEIGHT.0))
+                * if grazed { FRINGE_GRAZED.1 } else { 1. };
             let width = if cx.photo { height } else { 0.8 * height };
             let lean = 0.03 + unit(h, 40) * (FRINGE_LEAN - 0.03);
             let [e, n] = at(sign * (extent + width / 2. - lean));
@@ -678,7 +684,7 @@ pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
                     continue;
                 }
                 let kind = (cx.sward)(mid[0], mid[1]);
-                if kind == crate::sward::Kind::None {
+                if matches!(kind, crate::sward::Kind::None | crate::sward::Kind::Mown) {
                     continue;
                 }
                 let (rough, mown) = (kind == crate::sward::Kind::Rank, kind.short());

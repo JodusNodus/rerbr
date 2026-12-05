@@ -192,9 +192,10 @@ impl Field {
                 let (hue, bright) = self.look(g, t.w, dry);
                 // A cover map's tufts take the ground's hue from its colour map, where it ships one.
                 let hue = self.fx(g).and_then(|fx| fx.cover.as_ref()).map_or(hue, |cover| cover.hue(c));
-                // A cover map's cells keep its class in the byte of the dryness, which its tufts do not use.
+                // A cover map's cells keep its class in the byte of the dryness, which its tufts do not use (an empty
+                // texel's cell the class of the grass it reaches from).
                 let dry = match self.fx(g).and_then(|fx| fx.cover.as_ref()) {
-                    Some(cover) => f32::from(cover.at(c)) / 255.0,
+                    Some(cover) => f32::from(cover.class(c)) / 255.0,
                     None => dry,
                 };
                 let at = (j * CELLS + i) * 4;
