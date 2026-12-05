@@ -550,6 +550,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (`build` `class_corners`): it drew the meadow's flat bright green (Chevron 11.69-11.85 km left, `sheet-none.jpg`). Still
   open: the meadow/plough class boundary's texel steps show on even turf (Wanne 0.31-0.44 km left; the tall tufts hid them,
   a tussock margin on the cover did not change them).
+  A fence the build draws (surveyed, OSM or hand) within `REACH` on a grazed or verge default side splits it
+  (`sward::Map::new`'s `fence`, searched out every `FENCE_STEP` 0.25 m): `verge` from the edge to the fence, the field's own
+  beyond (no kind: pasture unless crop; tufts and the verge band take it as short). Order: hand, rank, mown, fence verge,
+  crowns verge, grazed. Chevron 5.5-6.7 (`sheet-chevron.jpg`, spots 5600-6575): grazed 3895 -> 160 sides, verge 85 -> 3242,
+  tufts 3332 -> 6831 (staging 6357). Theux 7.2-7.95: grazed 1597 -> 484, verge 121 -> 396, tufts 3627 -> 4359; there the
+  rule makes 7.63 and 7.78 km left a tall band to the fence where the video's pasture is short to the asphalt.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
   0.9 on rank (x1.35 taller), 0.1 on grazed (x0.5), none on mown, by the side's sward kind; width `ASPECT` 0.55-0.9 of height; mix

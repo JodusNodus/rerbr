@@ -2499,7 +2499,20 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             l.verges.iter().map(stretch).collect()
         });
         let stations = verge::stations(&road_line, &shift_line);
-        let map = crate::sward::Map::new(&stations, verge::STEP, &stretches, &default);
+        // The fences the build draws (surveyed, OSM and hand): the verge runs uncut to them, the field beyond is its own
+        // (Chevron 5.6-6.45 km: tall straw grass between the asphalt and the pasture fence, short pasture behind it).
+        let fences = crate::grass::cells(
+            barrier_ways
+                .iter()
+                .filter(|w| w.kind == osm::Barrier::Fence)
+                .map(|w| w.line.as_slice())
+                .chain(fence_lines.iter().map(|(_, l)| l.as_slice()))
+                .chain(input.edits.into_iter().flat_map(|a| a.edits.fences.iter().map(|f| f.line.as_slice())))
+                .flat_map(|l| barriers::stations(l, crate::sward::FENCE_STEP)),
+            crate::sward::FENCE_STEP,
+        );
+        let fence = |e: f64, n: f64| crate::grass::near(&fences, crate::sward::FENCE_STEP, [e, n], 1);
+        let map = crate::sward::Map::new(&stations, verge::STEP, &stretches, &default, &fence);
         let [none, mown, grazed, left, rank] = map.tally(&stations);
         control.say(&format!(
             "sward: station sides none {none}, mown {mown}, grazed {grazed}, verge {left}, rank {rank}; {} hand stretches",
@@ -2572,7 +2585,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // The roadside verge: olive-straw patches beside the paved edge instead of the meadow's lime (see `VERGE_BAND`).
         let verge_band = t.pos.map(|p| {
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            if !verge_look || sward.at(p[0], p[1]).is_some_and(|k| k.short()) {
+            if !verge_look || !sward.at(p[0], p[1]).is_some_and(|k| !k.short()) {
                 return 0.;
             }
             (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patches(77, p), 0.2, 0.55)
@@ -3559,7 +3572,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ground,
             blocked: &blocked,
             clear: &|e, n| clearance(&road_line, &shift_line, e, n),
-            sward: &|e, n| sward.at(e, n).unwrap_or(crate::sward::Kind::Verge),
+            // (none set: the field beyond a fence near the edge)
+            sward: &|e, n| sward.at(e, n).unwrap_or(crate::sward::Kind::Grazed),
             shaded: &|e, n| {
                 input.ground_material.is_some()
                     && crowns.as_ref().is_some_and(|c| {

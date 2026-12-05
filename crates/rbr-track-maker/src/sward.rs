@@ -43,6 +43,8 @@ impl Kind {
 pub const REACH: f64 = 8.;
 /// The map's cell (m).
 const CELL: f64 = 1.;
+/// The step (m) at which a side is searched out from its edge for a fence.
+pub const FENCE_STEP: f64 = 0.25;
 
 /// A hand stretch: arcs along the road (m), the sides it holds for (left, right) and its kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,12 +63,15 @@ pub struct Map {
 
 impl Map {
     /// Each station side's kind over the ground from its paved edge to [`REACH`]: the last of `stretches` that holds
-    /// there, else `default(side, e, n)` at a point 1.5 m off the edge. `step` is the stations' spacing.
+    /// there, else `default(side, e, n)` at a point 1.5 m off the edge. Where that default is grazed or verge and a fence
+    /// (`fence(e, n)`, within [`FENCE_STEP`] of one) runs within the reach, the ground between the edge and the fence is
+    /// the uncut verge and the ground beyond it is left to the field (no kind). `step` is the stations' spacing.
     pub fn new(
         stations: &[Station],
         step: f64,
         stretches: &[Stretch],
         default: &dyn Fn(usize, f64, f64) -> Kind,
+        fence: &dyn Fn(f64, f64) -> bool,
     ) -> Map {
         let mut cells = HashMap::new();
         for (i, st) in stations.iter().enumerate() {
@@ -78,9 +83,27 @@ impl Map {
                 };
                 let hand = stretches.iter().rfind(|s| s.sides[side] && (s.from..=s.to).contains(&arc));
                 let kind = hand.map_or_else(|| default(side, at(1.5)[0], at(1.5)[1]), |s| s.kind);
+                // The first fence out from the edge, where the default's grass would run under it.
+                let fenced = (hand.is_none() && matches!(kind, Kind::Grazed | Kind::Verge))
+                    .then(|| {
+                        (0..=(REACH / FENCE_STEP) as usize).map(|k| k as f64 * FENCE_STEP).find(|&t| {
+                            let p = at(t);
+                            fence(p[0], p[1])
+                        })
+                    })
+                    .flatten();
                 for k in 0..=(REACH / (CELL / 2.)) as usize {
-                    let p = at(k as f64 * CELL / 2.);
-                    cells.insert(cell(p[0], p[1]), kind);
+                    let t = k as f64 * CELL / 2.;
+                    let p = at(t);
+                    match fenced {
+                        Some(f) if t > f => {}
+                        Some(_) => {
+                            cells.insert(cell(p[0], p[1]), Kind::Verge);
+                        }
+                        None => {
+                            cells.insert(cell(p[0], p[1]), kind);
+                        }
+                    }
                 }
             }
         }
@@ -121,6 +144,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_fence_splits_the_default_into_the_verge_before_it_and_the_field_beyond() {
+        // A road east along y = 0, 4 m wide, a fence along y = 5 on the left (2.5 m... 3 m off the edge).
+        let stations: Vec<Station> = (0..41)
+            .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 2., right: 2., paint: [true; 2] })
+            .collect();
+        let fence = |_: f64, n: f64| (n - 5.).abs() < FENCE_STEP;
+        let stretch = Stretch { from: 5., to: 10., sides: [true, false], kind: Kind::Grazed };
+        let map = Map::new(&stations, 0.5, &[stretch], &|_, _, _| Kind::Grazed, &fence);
+        // Before the fence the verge, beyond it nothing set; the right side has no fence: grazed.
+        assert_eq!(
+            (map.at(2.2, 3.5), map.at(2.2, 6.5), map.at(2.2, -6.5)),
+            (Some(Kind::Verge), None, Some(Kind::Grazed))
+        );
+        // A hand stretch holds its whole reach.
+        assert_eq!(map.at(7.2, 7.5), Some(Kind::Grazed));
+        // Rank by a hedge is not split.
+        let map = Map::new(&stations, 0.5, &[], &|_, _, _| Kind::Rank, &fence);
+        assert_eq!(map.at(2.2, 6.5), Some(Kind::Rank));
+    }
+
+    #[test]
     fn a_hand_stretch_overrides_the_default_on_its_side_only() {
         // A road east along y = 0, 4 m wide.
         let stations: Vec<Station> = (0..41)
@@ -128,7 +172,7 @@ mod tests {
             .collect();
         let stretch = Stretch { from: 5., to: 10., sides: [true, false], kind: Kind::Rank };
         let default = |side: usize, _: f64, _: f64| if side == 0 { Kind::Grazed } else { Kind::Verge };
-        let map = Map::new(&stations, 0.5, &[stretch], &default);
+        let map = Map::new(&stations, 0.5, &[stretch], &default, &|_, _| false);
         assert_eq!(
             (map.at(2.2, 4.), map.at(7.2, 4.), map.at(7.2, 9.7)),
             (Some(Kind::Grazed), Some(Kind::Rank), Some(Kind::Rank))
