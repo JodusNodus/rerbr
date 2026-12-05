@@ -5,7 +5,9 @@
 //! up into a face parallel to the road); one that would move more than [`SHRUB_MOVE`] m goes. On the inside of a bend
 //! ([`BEND_RADIUS`]) the first [`SIGHT_ZONE`] m carry only cover under [`LOW_HEIGHT`]: a taller shrub moves back, or is cut low.
 //! Trees keep the trunk [`TRUNK_GAP`] m off the edge and a crown that starts under [`HIGH_CROWN`] m keeps [`GAP`] m too (cut
-//! or moved back); a broadleaf whose crown starts higher may overhang.
+//! or moved back); a broadleaf whose crown starts higher may overhang. A tree whose trunk stands within [`BLOCK_SIDE`] m of the
+//! asphalt goes. Within [`EDGE_REACH`] m of the edge a `fill` shrub under a LiDAR crown of [`CANOPY`] m or more goes: the tree
+//! stands there, not a 2-3 m bush.
 use crate::trees::{Kind, TreePlacement};
 use rbr_btb_writer::road::Line;
 use std::collections::HashMap;
@@ -76,7 +78,14 @@ pub struct Counts {
     pub trees_trimmed: usize,
     pub trees_moved: usize,
     pub trees_dropped: usize,
+    /// `fill` shrubs under a LiDAR crown within [`EDGE_REACH`] m of the edge, left out.
+    pub fill_dropped: usize,
 }
+
+/// Metres from the paved edge over which a `fill` shrub under a LiDAR crown of [`CANOPY`] m or more is left out.
+pub const EDGE_REACH: f64 = 8.;
+/// The height (m) from which the LiDAR's canopy is a tree's: under it the `fill` shrubs are the roadside's own growth.
+pub const CANOPY: f64 = 4.;
 
 /// Signed turn of the line (radians, left positive) over [`BEND_ARC`] m about each point, as a radius (m, infinite when straight).
 fn bend_radii(line: &Line) -> Vec<(f64, f64)> {
@@ -111,6 +120,22 @@ pub fn clear(placements: Vec<TreePlacement>, line: &Line, half: &[f64]) -> (Vec<
         }
     }
     let bends = bend_radii(line);
+    // The LiDAR's crowns of [`CANOPY`] m or more, by cell (a crown is under 2 cells across).
+    let mut crowns = HashMap::<(i64, i64), Vec<([f64; 2], f64)>>::new();
+    for t in placements.iter().filter(|t| {
+        t.kind != Kind::Shrub
+            && t.height >= CANOPY
+            && matches!(t.source, crate::trees::Source::Lidar | crate::trees::Source::Solitary)
+    }) {
+        crowns.entry((cell(t.e), cell(t.n))).or_default().push(([t.e, t.n], t.crown_radius));
+    }
+    let under_crown = |e: f64, n: f64| {
+        (cell(e) - 2..=cell(e) + 2)
+            .flat_map(|i| (cell(n) - 2..=cell(n) + 2).map(move |j| (i, j)))
+            .filter_map(|c| crowns.get(&c))
+            .flatten()
+            .any(|(c, r)| (e - c[0]).hypot(n - c[1]) < *r)
+    };
     let mut counts = Counts::default();
     let kept = placements
         .into_iter()
@@ -142,6 +167,10 @@ pub fn clear(placements: Vec<TreePlacement>, line: &Line, half: &[f64]) -> (Vec<
                 t.n += unit[1] * by;
             };
             if t.kind == Kind::Shrub {
+                if t.fill && c <= EDGE_REACH && under_crown(t.e, t.n) {
+                    counts.fill_dropped += 1;
+                    return None;
+                }
                 let mut to = c;
                 if c - SHRUB_GAP < SHRUB_MIN_RADIUS * CARD_SLACK {
                     to = SHRUB_MOVED_RADIUS * CARD_SLACK + SHRUB_GAP;
@@ -174,6 +203,10 @@ pub fn clear(placements: Vec<TreePlacement>, line: &Line, half: &[f64]) -> (Vec<
                     out(&mut t, to);
                 }
                 return Some(t);
+            }
+            if c < BLOCK_SIDE {
+                counts.trees_dropped += 1;
+                return None;
             }
             let gain = if t.kind == Kind::Broadleaf && !t.fill { crate::treeset::FIELD_CROWN_GAIN } else { 1. };
             let start =
@@ -287,6 +320,26 @@ mod tests {
         assert_eq!((c.trees_trimmed, c.trees_moved, c.trees_dropped), (1, 1, 0), "{c:?} {kept:?}");
         assert!(kept[1].n == 5. && kept[1].crown_radius == 4.);
         assert!(kept[0].n - 2.5 >= TRUNK_GAP);
+    }
+
+    #[test]
+    fn a_tree_at_the_edge_keeps_its_height_and_the_fill_under_it_goes() {
+        let (line, half) = straight();
+        // A 16 m LiDAR beech 1.2 m past the edge (y 3.7), fill shrubs under its crown and beyond it, one on the asphalt's lip.
+        let fill = |n: f64, e: f64| TreePlacement { fill: true, e, ..placed(n, Kind::Shrub, 2.5, 0.8) };
+        let input = vec![
+            placed(3.7, Kind::Broadleaf, 16., 4.),
+            fill(5., 50.),
+            fill(-6., 50.),
+            fill(13., 50.),
+            placed(2.6, Kind::Broadleaf, 16., 4.),
+        ];
+        let (kept, c) = clear(input, &line, &half);
+        assert_eq!(kept[0].height, 16., "{kept:?}");
+        assert!(kept[0].n - 2.5 >= TRUNK_GAP - 1e-9, "the trunk keeps its gap: {kept:?}");
+        // The shrub under the crown goes; the one across the road and the one past 8 m stay; the trunk 0.1 m off the asphalt goes.
+        assert_eq!((c.fill_dropped, c.trees_dropped, kept.len()), (1, 1, 3), "{c:?} {kept:?}");
+        assert!(kept[1..].iter().all(|t| t.kind == Kind::Shrub && t.n != 5.));
     }
 
     #[test]

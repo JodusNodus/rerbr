@@ -1195,9 +1195,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let (kept, c) =
             crate::clearing::clear(std::mem::take(&mut placements), &line, &paved_half(paved.as_ref(), &line));
         say!(
-            "verge: shrubs {} narrowed, {} moved out or back, {} cut low, {} dropped to keep their cards {} m off the paved edge; trees {} crowns cut, {} moved, {} dropped",
+            "verge: shrubs {} narrowed, {} moved out or back, {} cut low, {} dropped to keep their cards {} m off the paved edge; trees {} crowns cut, {} moved, {} dropped; {} fill shrubs under LiDAR crowns within {} m left out",
             c.shrubs_trimmed, c.shrubs_moved, c.shrubs_lowered, c.shrubs_dropped, crate::clearing::SHRUB_GAP,
-            c.trees_trimmed, c.trees_moved, c.trees_dropped
+            c.trees_trimmed, c.trees_moved, c.trees_dropped, c.fill_dropped, crate::clearing::EDGE_REACH
         );
         placements = kept;
     }
