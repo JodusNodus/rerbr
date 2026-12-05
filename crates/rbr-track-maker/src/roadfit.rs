@@ -57,6 +57,11 @@ const WIDTH_SIGMA: f64 = 1.5;
 const LINE_WEIGHT: f64 = 0.3;
 const LINE_SIGMA: f64 = 3.;
 const CAP: f64 = 6.;
+/// An unpaved lane's width and how firmly the strip keeps to it (no cap): the cloud's intensity and the photo tell
+/// asphalt from grass, not crushed stone under trees from its verge, so the strip fell to [`USUAL_WIDTH`] (Theux
+/// route 346-1268: 5.0 m found, the onboard's lane about 3 m).
+const LANE_WIDTH: f64 = 3.2;
+const LANE_SIGMA: f64 = 0.4;
 /// An edge moves at most [`STEP`] bins between stations, at a cost of [`MOVE`] x bins^2.
 const STEP: i64 = 3;
 const MOVE: f64 = 8.;
@@ -535,9 +540,11 @@ pub fn strips_with_edges(
     osm: Option<&[Sample]>,
     picc: Option<&RoadEdges>,
 ) -> (Vec<Strip>, Used) {
-    strips_with_mode(line, cloud, canopy, photo, osm, picc, false)
+    strips_with_mode(line, cloud, canopy, photo, osm, picc, false, &[])
 }
 
+/// As [`strips_with_edges`], the survey's edge pairs kept over the cloud; `lanes` the line's arcs along which the
+/// road is an unpaved lane ([`LANE_WIDTH`]).
 pub fn strips_picc_primary(
     line: &Line,
     cloud: &Cloud,
@@ -545,10 +552,12 @@ pub fn strips_picc_primary(
     photo: Option<&Ortho>,
     osm: Option<&[Sample]>,
     picc: &RoadEdges,
+    lanes: &[(f64, f64)],
 ) -> (Vec<Strip>, Used) {
-    strips_with_mode(line, cloud, canopy, photo, osm, Some(picc), true)
+    strips_with_mode(line, cloud, canopy, photo, osm, Some(picc), true, lanes)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn strips_with_mode(
     line: &Line,
     cloud: &Cloud,
@@ -557,6 +566,7 @@ fn strips_with_mode(
     osm: Option<&[Sample]>,
     picc: Option<&RoadEdges>,
     picc_primary: bool,
+    lanes: &[(f64, f64)],
 ) -> (Vec<Strip>, Used) {
     let length = line.length();
     let count = (length / STATION).ceil() as usize;
@@ -582,8 +592,9 @@ fn strips_with_mode(
         used.picc += usize::from(!station_hits.is_empty());
         used.picc_pairs += usize::from(!edges.is_empty());
     }
-    let path =
-        best_path(&sections.iter().map(|s| s.0.clone()).collect::<Vec<_>>(), &pulls, &hits, &pairs, picc_primary);
+    let lane: Vec<bool> = stations.iter().map(|s| lanes.iter().any(|l| (l.0..l.1).contains(s))).collect();
+    let scores: Vec<Vec<f64>> = sections.iter().map(|s| s.0.clone()).collect();
+    let path = best_path(&scores, &pulls, &hits, &pairs, picc_primary, &lane);
     let strips =
         stations.iter().zip(path).map(|(&s, (lo, hi))| Strip { s, edges: Some((edge_at(lo), edge_at(hi))) }).collect();
     (strips, used)
@@ -597,6 +608,7 @@ fn best_path(
     hits: &[Vec<f64>],
     pairs: &[Vec<(f64, f64)>],
     picc_primary: bool,
+    lane: &[bool],
 ) -> Vec<(usize, usize)> {
     let (narrow, wide) = ((NARROWEST / ACROSS).round() as usize, (WIDEST / ACROSS).round() as usize);
     let edges = BINS + 1;
@@ -610,8 +622,12 @@ fn best_path(
         let gain: f64 = sum[lo..lo + w].iter().sum();
         let (a, b) = (edge_at(lo), edge_at(lo + w));
         let (middle, width) = ((a + b) / 2., b - a);
-        let mut cost = (WIDTH_WEIGHT * ((width - USUAL_WIDTH) / WIDTH_SIGMA).powi(2)).min(CAP)
-            + (LINE_WEIGHT * (middle / LINE_SIGMA).powi(2)).min(CAP);
+        let wide = if lane[k] {
+            ((width - LANE_WIDTH) / LANE_SIGMA).powi(2)
+        } else {
+            (WIDTH_WEIGHT * ((width - USUAL_WIDTH) / WIDTH_SIGMA).powi(2)).min(CAP)
+        };
+        let mut cost = wide + (LINE_WEIGHT * (middle / LINE_SIGMA).powi(2)).min(CAP);
         if let Some(o) = pulls[k] {
             cost += (OSM_WEIGHT * ((middle - o) / OSM_SIGMA).powi(2)).min(CAP);
         }
@@ -767,11 +783,30 @@ mod tests {
     #[test]
     fn picc_primary_keeps_the_surveyed_edges_over_conflicting_lidar() {
         let surveyed = RoadEdges::new(&[vec![[0., -1.], [240., -1.]], vec![[0., 4.], [240., 4.]]]);
-        let (strips, used) =
-            strips_picc_primary(&straight(), &cloud(|_, n| (-2.5..=2.5).contains(&n)), None, None, None, &surveyed);
+        let (strips, used) = strips_picc_primary(
+            &straight(),
+            &cloud(|_, n| (-2.5..=2.5).contains(&n)),
+            None,
+            None,
+            None,
+            &surveyed,
+            &[],
+        );
         assert!(used.picc_pairs > used.stations * 9 / 10);
         let (lo, hi) = edges(&strips, 120.);
         assert!((lo + 1.).abs() < 0.2 && (hi - 4.).abs() < 0.2, "{lo} {hi}");
+    }
+
+    #[test]
+    fn an_unpaved_lane_keeps_its_width_where_the_cloud_reads_wider() {
+        // No survey and no asphalt in the cloud (flat ground all over); the lane runs from 100 to 200 m.
+        let none = RoadEdges::new(&[]);
+        let (strips, _) =
+            strips_picc_primary(&straight(), &cloud(|_, _| false), None, None, None, &none, &[(100., 200.)]);
+        let (lo, hi) = edges(&strips, 40.);
+        assert!(hi - lo > LANE_WIDTH + 1., "the road: {lo} {hi}");
+        let (lo, hi) = edges(&strips, 150.);
+        assert!((hi - lo - LANE_WIDTH).abs() < 0.3 && (lo + hi).abs() < 0.6, "the lane: {lo} {hi}");
     }
 
     #[test]

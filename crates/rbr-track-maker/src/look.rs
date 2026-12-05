@@ -358,6 +358,10 @@ impl Look {
         let (gain, litter) = section.map_or((1., LITTER), |s| (s.gain, s.litter));
         let level = usize::from(litter > (LITTER_LEVELS[0] + LITTER_LEVELS[1]) / 2.);
         let wear = match section {
+            // An unpaved stretch is loose stone whatever condition it names.
+            Some(s) if self.surface.wear > 0. && matches!(s.grip, Some(GripKind::Gravel | GripKind::Dirt)) => {
+                crate::roadwear::UNPAVED
+            }
             Some(s) if self.surface.wear > 0. => s.road.unwrap_or_else(|| crate::roadwear::variant_at(s.from)),
             _ => 0,
         };
@@ -371,6 +375,12 @@ impl Look {
             .and_then(|k| self.tints.iter().position(|t| *t == k))
             .map_or(0, |i| i + 1);
         ((gain / GAIN_STEP).round() as i32, level + LITTER_LEVELS.len() * (wear + crate::roadwear::VARIANTS * tint))
+    }
+
+    /// The unpaved stretches (a section's grip gravel or dirt), as `(from, to)`.
+    pub fn loose(&self) -> Vec<(f64, f64)> {
+        let loose = |s: &&Section| matches!(s.grip, Some(GripKind::Gravel | GripKind::Dirt));
+        self.sections.iter().filter(loose).map(|s| (s.from, s.to)).collect()
     }
 
     /// How uneven the road is at fitted arc `route`, a factor on the pavement's roughness: its wear variant's
@@ -820,6 +830,14 @@ mod tests {
             (unpaved.sections[0].grip, unpaved.sections[1].grip),
             (Some(GripKind::Gravel), Some(GripKind::Dirt))
         );
+        assert_eq!(unpaved.loose(), [(0., 50.), (60., 90.)]);
+        // With the wear on, the stretch draws as loose stone, whatever its condition.
+        let worn = Look::parse(
+            r#"{ "surface": { "wear": 1 }, "sections": [{ "from": 0, "to": 50, "grip": "gravel", "condition": "rough" },
+                { "from": 50, "to": 90, "condition": "rough" }] }"#,
+        )
+        .unwrap();
+        assert_eq!([20., 70.].map(|s| Look::wear_variant(worn.variant(s))), [crate::roadwear::UNPAVED, 3]);
     }
 
     #[test]

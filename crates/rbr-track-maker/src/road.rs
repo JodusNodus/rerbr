@@ -291,11 +291,17 @@ pub fn texture_long_pixels(
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (w, h, mut rgba) =
         rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
-    soften_cracks(&mut rgba);
+    // An unpaved lane ([`crate::roadwear::UNPAVED`], `dir` a gravel photo): the photo's own stones at full contrast,
+    // the wheel paths pressed pale and fine, loose stone and leaves down the middle and along the ragged edges.
+    let loose = tune.wear > 0. && tune.variant == crate::roadwear::UNPAVED;
+    if !loose {
+        soften_cracks(&mut rgba);
+    }
     let mut photo = base(&rgba, w, h);
-    if tune.wear > 0. {
+    if tune.wear > 0. && !loose {
         fine_chip(&mut photo);
     }
+    let contrast = if loose { 1. } else { tune.contrast };
     let mean: [f64; 3] = [0, 1, 2].map(|k| photo.iter().map(|c| c[k]).sum::<f64>() / photo.len() as f64);
     let gain: [f64; 3] = [0, 1, 2].map(|k| (f64::from(target[k]) / mean[k].max(1e-3)).clamp(0.25, 3.));
     let long = i64::from(LONG);
@@ -328,8 +334,14 @@ pub fn texture_long_pixels(
             let u = (f64::from(x) + 0.5) / f64::from(SIDE);
             let (a, b) = (sample(k, x, row), sample((k + 1) % LONG as usize, x, row));
             let mut c: [f64; 3] = std::array::from_fn(|i| {
-                mean[i] + ((1. - wb) * (a[i] - mean[i]) + wb * (b[i] - mean[i])) * norm * tune.contrast
+                mean[i] + ((1. - wb) * (a[i] - mean[i]) + wb * (b[i] - mean[i])) * norm * contrast
             });
+            // An unpaved lane's middle strip, in runs along it.
+            let middle = if loose {
+                (-((u - 0.5) / 0.1).powi(2)).exp() * (0.4 + 0.6 * noise(98, u * 2., v * 1.5, 2, long * 3 / 2))
+            } else {
+                0.
+            };
             // Mottling, in light and dark runs along the road.
             let mottle =
                 noise(5, u * 3., v * 1.5, 3, long * 3 / 2) * 0.6 + noise(6, u * 9., v * 5., 9, long * 5) * 0.4 - 0.5;
@@ -351,8 +363,13 @@ pub fn texture_long_pixels(
                 let w = (-d * d).exp();
                 track = track.max(w);
                 shade *= 1.
-                    - if wear.is_some() { 0.11 } else { 0.24 }
-                        * tune.tracks
+                    - if loose {
+                        -0.1
+                    } else if wear.is_some() {
+                        0.11
+                    } else {
+                        0.24
+                    } * tune.tracks
                         * w
                         * if wear.is_some() {
                             0.7 + 0.6 * noise(9, u * 2., v * 0.75, 2, long * 3 / 4)
@@ -366,8 +383,8 @@ pub fn texture_long_pixels(
                 // The wheel paths are a touch darker and smoother (tyres wear the aggregate's tips down) than the
                 // middle and the edges, where dirt and fines darken the verge side; the tone drifts slowly along
                 // the road (its own phase per wear variant).
-                smoothing = 0.4 * track * tune.tracks;
-                shade *= 1. - 0.07 * smooth(0.2, 0., u.min(1. - u));
+                smoothing = if loose { 0.6 } else { 0.4 } * track * tune.tracks;
+                shade *= 1. - 0.07 * smooth(0.2, 0., u.min(1. - u)) - 0.18 * middle;
                 let drift = noise(95 + tune.variant as u64, u * 1.5, v * 0.5, 2, long / 2) - 0.5;
                 shade *= 1. + 0.09 * drift;
             }
@@ -407,7 +424,7 @@ pub fn texture_long_pixels(
                 let g2 = noise(32, u * 340., v * 340., 340, long * 340) - 0.5;
                 let agg = rnd(33, x as i64, y as i64);
                 let fresh = wear.as_ref().map_or(0., |w| f64::from(w.at(x, y).smooth)) * 0.6;
-                let g = if wear.is_some() {
+                let g = if wear.is_some() && !loose {
                     // Chip seal seen from a car: a fine, even speckle (one texel, about a centimetre) over a
                     // soft one, a few pale and dark aggregate tips, less where the tyres have polished it.
                     let white = rnd(34, x as i64, y as i64) - 0.5;
@@ -444,7 +461,7 @@ pub fn texture_long_pixels(
             // The edges: darker, warmer, ragged and transparent.
             let side = usize::from(u > 0.5);
             // A worn road's edge keeps [`WORN_WANDER`] of the wander: its crumbled fringe is the roughness.
-            let e = u.min(1. - u) + wander(side, v) * if wear.is_some() { WORN_WANDER } else { 1. };
+            let e = u.min(1. - u) + wander(side, v) * if wear.is_some() && !loose { WORN_WANDER } else { 1. };
             let (e, chips) = if edged { broken_edge(side, u, v, e, long) } else { (e, 0.) };
             // Beside a chamfer (`edged`) the alpha edge stays the broken one, but the grit still lies on it.
             let (e, gravel) = match (wear.is_some(), edged) {
@@ -485,7 +502,7 @@ pub fn texture_long_pixels(
                 let lx = f64::from(x % 16) - 7.5 + 6. * (rnd(10, cx, cy) - 0.5);
                 let ly = f64::from(y % 16) - 7.5 + 6. * (rnd(11, cx, cy) - 0.5);
                 let near = 0.12 * (-e / 0.3).exp() * noise(12, u * 4., v * 3., 4, long * 3);
-                let density = litter * tune.leaves * (1.2 * (-e / 0.10).exp() + 0.015 + near);
+                let density = litter * tune.leaves * (1.2 * (-e / 0.10).exp() + 0.015 + near + 0.3 * middle);
                 let size = 3.5 + 4. * rnd(13, cx, cy);
                 let tilt = rnd(14, cx, cy) * TAU;
                 let (ax, ay) = (lx * tilt.cos() + ly * tilt.sin(), -lx * tilt.sin() + ly * tilt.cos());

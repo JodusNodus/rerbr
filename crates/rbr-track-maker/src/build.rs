@@ -2710,13 +2710,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let mut seen = HashSet::new();
             let wears: Vec<usize> =
                 variants.keys().map(|key| look::Look::wear_variant(*key)).filter(|w| seen.insert(*w)).collect();
+            // An unpaved lane's stones are the surf pack's gravel photo's (the asphalt photo without one).
+            let gravel = input.photo_pack().and_then(|pack| pack.gravel_photo());
             let long: HashMap<usize, Result<Vec<u8>, String>> = levels
                 .par_iter()
                 .map(|key| {
                     let (_, litter) = look::Look::values(*key);
                     let tune = road::Tune { variant: look::Look::wear_variant(*key), store: f64::from(stored), ..tune };
                     let tint = std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]);
-                    (key.1, road::texture_long_tuned(dir, tint, litter as f32, edged, &tune))
+                    let photo = gravel.as_deref().filter(|_| tune.variant == crate::roadwear::UNPAVED).unwrap_or(dir);
+                    (key.1, road::texture_long_tuned(photo, tint, litter as f32, edged, &tune))
                 })
                 .collect();
             let made = |w: &usize| (*w, road::normal_texture(l.finish.normal, l.surface.wear, *w));

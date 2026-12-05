@@ -18,7 +18,7 @@ pub const DIRT: u32 = 133;
 /// The lane's id by the road's wear variant (`roadwear`), `None` the road's own: a patched stretch `Tarmac_Medium_Clean`
 /// (-1.9 %), a rough one `Tarmac_Coarse_Clean` (-3.8 %), whose bumps are 1.6 and 2 times the fine tarmac's. Their paved
 /// edge is the same family's sprinkled id, [`SPRINKLED`] over it.
-pub const WORN: [Option<u32>; crate::roadwear::VARIANTS] = [None, None, Some(65), Some(69), None];
+pub const WORN: [Option<u32>; crate::roadwear::VARIANTS] = [None, None, Some(65), Some(69), None, None];
 const SPRINKLED: u32 = 8;
 pub const VERGE_OPEN: u32 = 133;
 pub const VERGE_WOOD: u32 = 141;

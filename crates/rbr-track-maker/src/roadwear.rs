@@ -33,17 +33,21 @@ struct Profile {
 }
 
 /// The number of wear variants ([`Wear::generate`] takes 0..VARIANTS).
-pub const VARIANTS: usize = 5;
+pub const VARIANTS: usize = 6;
 /// The new road's variant: no repairs, no cracks.
 pub const NEW: usize = 4;
+/// An unpaved lane's: loose stone, nothing of asphalt on it ([`crate::road::texture_long_pixels`] draws it apart). The
+/// road look's unpaved stretches (grip gravel or dirt) take it.
+pub const UNPAVED: usize = 5;
 
 /// Shares of the road (in 1/20) that take each variant when a stretch does not name one: plain A, plain B, patched,
-/// trench; the new road (no repairs, no cracks: a resurfaced main road) only where a stretch names it.
-const SHARES: [usize; VARIANTS] = [7, 6, 4, 3, 0];
+/// trench; the new road (no repairs, no cracks: a resurfaced main road) only where a stretch names it, the unpaved
+/// lane where the stretch is one.
+const SHARES: [usize; VARIANTS] = [7, 6, 4, 3, 0, 0];
 
 /// How uneven each variant's asphalt is, a factor on the pavement's roughness (`--road-rough`): the road feels as it looks.
 /// Over the terrain's own 3 m/km that is about 3.2 (worn), 3.8 (patched) and 4.9 m/km (rough) with the field at 1.
-pub const UNEVEN: [f64; VARIANTS] = [1., 1.5, 2.5, 4., 0.8];
+pub const UNEVEN: [f64; VARIANTS] = [1., 1.5, 2.5, 4., 0.8, 4.];
 
 /// The variant for the stretch starting at route metre `from`: a fixed draw, so a rebuilt piece keeps its roads.
 pub fn variant_at(from: f64) -> usize {
@@ -249,7 +253,8 @@ impl Wear {
                 let side = usize::from(u > 0.5);
                 let e = u.min(1. - u);
                 let line = 0.07 + 0.035 * (noise(66 + side as u64, v * 14., 0., long * 14, 1) - 0.5) * 2.;
-                if (e - line).abs() < 0.0022 && noise(67 + side as u64, v * 10., 0., long * 10, 1) > 0.72 {
+                let cracks = variant != UNPAVED && noise(67 + side as u64, v * 10., 0., long * 10, 1) > 0.72;
+                if (e - line).abs() < 0.0022 && cracks {
                     t.groove = t.groove.max(0.5);
                 }
                 texels[o] = t;
@@ -336,6 +341,8 @@ mod tests {
         let w = Wear::generate(NEW);
         let cracked = w.texels.iter().filter(|t| t.groove > 0.3).count() as f64 / w.texels.len() as f64;
         assert!(cracked < 0.004 && w.texels.iter().all(|t| t.shade == 1.), "new {cracked}");
+        // An unpaved lane has nothing of asphalt.
+        assert!(Wear::generate(UNPAVED).texels.iter().all(|t| t.groove == 0. && t.shade == 1. && t.smooth == 0.));
     }
 
     #[test]
@@ -344,7 +351,7 @@ mod tests {
         for v in 0..NEW {
             assert!(draws.contains(&v), "variant {v}");
         }
-        assert!(!draws.contains(&NEW));
+        assert!(!draws.contains(&NEW) && !draws.contains(&UNPAVED));
         assert!(draws.iter().filter(|v| **v == 3).count() < 100);
     }
 

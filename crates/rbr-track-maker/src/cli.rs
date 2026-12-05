@@ -622,10 +622,22 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("fit") => false,
         Some(other) => return Err(format!("--road-line: paved or fit, not {other}")),
     };
+    // The road look's unpaved stretches (route metres) as arcs of a line: the strip keeps to a lane's width along them.
+    let loose = a.road_look.as_deref().map(crate::look::Look::load).transpose()?.map_or_else(Vec::new, |l| l.loose());
+    let lanes = |line: &Line| -> Vec<(f64, f64)> {
+        loose.iter().map(|&(a, b)| (route_to_arc(&full, line, a), route_to_arc(&full, line, b))).collect()
+    };
     let line = match picc_road.as_ref().filter(|_| on_strip) {
         Some((cloud, canopy, photo, edges, _)) => {
-            let (strips, used) =
-                crate::roadfit::strips_picc_primary(&line, cloud, canopy.as_ref(), Some(photo), None, edges);
+            let (strips, used) = crate::roadfit::strips_picc_primary(
+                &line,
+                cloud,
+                canopy.as_ref(),
+                Some(photo),
+                None,
+                edges,
+                &lanes(&line),
+            );
             let centred = crate::centre::line(&line, &strips, &crate::roadfit::picc_coverage(&line, edges));
             say!(
                 "road line on the paved strip's middle: {} of {} stations surveyed; {:.1} m long (fit {:.1} m)",
@@ -673,8 +685,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             "picc" => {
                 let (cloud, canopy, photo, edges, lines) = picc_road.take().expect("read with the road source");
                 let osm = guide.as_ref().map(|g| g.samples.as_slice());
-                let (strips, used) =
-                    crate::roadfit::strips_picc_primary(&line, &cloud, canopy.as_ref(), Some(&photo), osm, &edges);
+                let (strips, used) = crate::roadfit::strips_picc_primary(
+                    &line,
+                    &cloud,
+                    canopy.as_ref(),
+                    Some(&photo),
+                    osm,
+                    &edges,
+                    &lanes(&line),
+                );
                 let mut strips = strips;
                 let mut clamped = 0;
                 if let Some(g) = guide.as_ref().filter(|_| use_stubs) {
@@ -1827,6 +1846,7 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
             Some(&photo),
             Some(&guide.samples),
             survey,
+            &[],
         ),
         ("picc", None) => return Err("--road-source picc needs --picc DIR".into()),
         _ => crate::roadfit::strips_with_edges(
