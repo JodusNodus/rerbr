@@ -220,6 +220,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (`build::Paved`), at least 2.4 m wide (`NARROWEST_ROAD`; the PICC-primary fit's strip at least 2.2 m, `roadfit::NARROWEST`) and 1 m either side of the driveline. Floors were 2.8 and 2.5 until 5 Dec: Street View looking down puts Theux's farm lanes at 2.0-2.1 m (s1300, s1875, s8475; the photo 2.0 m at s9300-9350), and the floor raised a third of Theux's stations (/tmp/spa26/width). `paved::extents` smooths width (median 31, sigma 15
   m) and middle (median 21, sigma 8 m) apart; `paved::trim_bulges` pulls an edge to the 200 m running median where a station is
   over 1 m wider; `paved::wobble` is logged. The driveline's own jitter limits edge straightness.
+- Hand widths (the road look's `widths`, `from`/`to` route metres, `width` m clamped 1.8-12): the paved width over the stretch
+  about the fit's middle, eased over `paved::EASE` 10 m beyond each end, no floor or cap (`paved::hand_widths`, after the
+  extents). For a place where the survey and the fit disagree with the video (Chevron 2900-3000: Street View looking down
+  4.15-4.44 m at s2925, the fit 5.0 m; /tmp/spa26/width).
 - OSM assist (`--osm-roads guide`): a strip over 2.5 m from the mapped way is dropped and a missing one takes the way's centre at
   the median width; across a side road's mouth each edge is held to the line of the edges before and after (+0.4 m). OSM follows
   the asphalt better than the bench (0.32 against 0.62 m median) but the line is never moved onto it (off the road at 2.64, 8.81,

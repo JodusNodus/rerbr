@@ -556,7 +556,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         None
     };
     // The road look's unpaved stretches (route metres), and OSM's unpaved ways about them: the lanes' own lines.
-    let loose = a.road_look.as_deref().map(crate::look::Look::load).transpose()?.map_or_else(Vec::new, |l| l.loose());
+    let hand_look = a.road_look.as_deref().map(crate::look::Look::load).transpose()?;
+    let loose = hand_look.as_ref().map_or_else(Vec::new, crate::look::Look::loose);
+    // The look's hand widths over the route metres this cut covers (as `hand_lists_to_arc` cuts its lists).
+    let hand_widths: Vec<crate::look::Width> =
+        hand_look.map(|l| l.widths.into_iter().filter(|w| w.from <= hi && w.to >= lo).collect()).unwrap_or_default();
     let lane_ways = if loose.is_empty() || matches!(a.osm_roads.as_deref(), None | Some("off")) {
         Vec::new()
     } else {
@@ -732,6 +736,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         let found = strips.iter().filter(|s| s.edges.is_some()).count();
         let extents = if road_source == "picc" { paved::extents_fitted(&strips) } else { paved::extents(&strips) };
+        let by_hand: Vec<(f64, f64, f64)> = hand_widths
+            .iter()
+            .map(|w| (route_to_arc(&full, &line, w.from.max(lo)), route_to_arc(&full, &line, w.to.min(hi)), w.width))
+            .collect();
+        if !by_hand.is_empty() {
+            say!("road look: {} hand widths", by_hand.len());
+        }
+        let extents = paved::hand_widths(extents, &by_hand);
         let [lo, hi] = paved::at_points(&line, &extents);
         say!("paved edges' second difference over 2 m stations, rms {:.4} m", paved::wobble(&extents));
         let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
