@@ -111,7 +111,10 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
   form); `osm-check`; `props-index --assets DIR --out DIR/props-index.json`; `labels` (`labels::project`; `label-sheet.py` draws).
 - `where --stage DIR [--route F] (--s M | --route-m M) [--lateral L] [--json]`: e, n, z, heading and route metre (`hand lists` /
   `list_m`) of a full-stage s (L + right; a piece adds its `s_offset`). `where --alignment IN --out OUT --shift M` rewrites
-  alignment.json (video second to route m) as full s minus the shift.
+  alignment.json (video second to route m) as full s minus the shift. Both directions take the nearest point of the other
+  line, as the build's `cli::route_to_arc` (6 Dec): a window s-80..s+30 clamped where route m ran over 30 m ahead of s (Spa
+  2026 Chevron 8-14.4 km, 50-88 m; Theux past 7.5 km), 18-56 m off the route and folding at hairpins (13.3, 13.5, 14.25
+  km), so lists written with it drew up to ~100 m early (`/tmp/spa26/route/misplaced.json`). No metre past 30 m off.
 - `locate --stage DIR --lidar DIR (--s M | --d M | --t SEC --alignment FILE) (--pixel X,Y | --map E,N[,Z]) [--what --objects FILE]
   [--height] [--yaw]`: the video camera (1.3 m up, 16.5° up, HFOV 100, 1280x720) ray-marched over a 0.5 m grid of the highest
   LiDAR return (not power lines; no LiDAR: the road plane); `--what` names the building prism or tree hit. Linear lens, grazing
