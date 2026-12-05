@@ -27,7 +27,8 @@
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
 //! centre line (`style` dashed, the default, solid, or warning: the short close dashes before a solid line,
-//! [`WARNING_DASH`]); `width` in metres overrides the line's width. Drawn only: no collision, no surface ids.
+//! [`WARNING_DASH`]; dashes lie on the route's metres, so markings that meet keep one rhythm); `width` in metres
+//! overrides the line's width. Drawn only: no collision, no surface ids.
 //! `verges` set the sward beside the road by hand over a stretch (`side` left, right or both, the default): `kind` is
 //! `none` (a bare gravel or dirt edge), `mown` (short and even, as by houses), `grazed` (pasture cut or grazed to the
 //! asphalt: short sward, few low tufts), `verge` (left since summer: middling tufts on rank grass) or `rank` (tall and
@@ -704,6 +705,18 @@ pub fn damp(
     out
 }
 
+/// The dashes of a `(period, dash)` pattern over route metres `from..to`, cut at its ends: dash k starts at route metre
+/// k x period whatever `from`, so two markings of one pattern that meet keep one rhythm (from its own `from`, a line
+/// split in two entries restarted at the seam, a dash cut or doubled there).
+fn dashes((from, to): (f64, f64), (period, dash): (f64, f64)) -> impl Iterator<Item = (f64, f64)> {
+    let first = (from / period).floor() as i64;
+    (first..)
+        .map(move |k| k as f64 * period)
+        .take_while(move |&s| s < to)
+        .map(move |s| (s.max(from), (s + dash).min(to)))
+        .filter(|(p, q)| q > p)
+}
+
 /// The paint of `look`'s markings over the road, in the course's arc lengths: `to_arc` maps the markings' arcs to them.
 /// `line` carries the paved width, `shift` the strip's middle's offset (as the ribbon's).
 pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid) -> Vec<Triangle> {
@@ -719,11 +732,12 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
             let centre = |s| shift.width_along(s);
             match m.dash {
                 None => strip(&mut out, (a, b), width, &centre, line, grid),
-                Some((period, dash)) => {
-                    let mut s = a;
-                    while s + dash <= b {
-                        strip(&mut out, (s, s + dash), width, &centre, line, grid);
-                        s += period;
+                Some(pattern) => {
+                    for (p, q) in dashes((m.from, m.to), pattern) {
+                        let (p, q) = (to_arc(p).max(a), to_arc(q).min(b));
+                        if q > p {
+                            strip(&mut out, (p, q), width, &centre, line, grid);
+                        }
                     }
                 }
             }
@@ -877,6 +891,26 @@ mod tests {
         for t in &triangles {
             assert!(t.normal()[2] < 0. && t.pos.iter().all(|p| (p[2] - LIFT).abs() < 1e-9));
         }
+    }
+
+    #[test]
+    fn two_markings_that_meet_keep_one_rhythm_across_the_seam() {
+        let whole: Vec<_> = dashes((10., 40.), DASH).collect();
+        let split: Vec<_> = dashes((10., 23.), DASH).chain(dashes((23., 40.), DASH)).collect();
+        // The halves end and start at the seam where one dash runs over it; joined, they are the whole line's.
+        let mut joined: Vec<(f64, f64)> = Vec::new();
+        for (p, q) in split {
+            match joined.last_mut() {
+                Some(last) if last.1 == p => last.1 = q,
+                _ => joined.push((p, q)),
+            }
+        }
+        assert_eq!(joined, whole);
+        // Dash k starts at route metre k x period, whatever the marking's `from`; cut at the marking's ends.
+        let (period, dash) = DASH;
+        assert!(whole.iter().skip(1).all(|(p, q)| (p / period).fract() == 0. && q - p <= dash));
+        assert_eq!(dashes((period + 0.5, period + 0.7), DASH).collect::<Vec<_>>(), [(period + 0.5, period + 0.7)]);
+        assert_eq!(dashes((dash + 0.1, period - 0.1), DASH).count(), 0);
     }
 
     #[test]
