@@ -68,13 +68,14 @@ pub struct Around {
     pub wooded: bool,
 }
 
-/// A side's default kind: rank at a barrier or a scrub row, mown by a building, none under a closed wood's crowns
+/// A side's default kind: rank at a barrier or a scrub row (or any shrub row by a building, as before), mown by a building,
+/// none under a closed wood's crowns
 /// ([`CLOSED`]: the video's wooded sides are leaf litter and a brown bank to the asphalt, Chevron 9.0-10.0 km, where every one
 /// drew a green tufted band), rank by a row of understorey bushes, the verge left since summer under lighter woods, else
 /// grazed. The understorey alone made 70-100 % of the closed woods' stations rank (MEASURE.md, /tmp/spa26/woods).
 pub fn default_kind(a: &Around) -> Kind {
     match () {
-        _ if a.barrier || a.scrub_row => Kind::Rank,
+        _ if a.barrier || a.scrub_row || (a.built && a.shrub_row) => Kind::Rank,
         _ if a.built => Kind::Mown,
         _ if a.crown_share >= CLOSED => Kind::None,
         _ if a.shrub_row => Kind::Rank,
@@ -266,5 +267,6 @@ mod tests {
         assert_eq!(default_kind(&Around { scrub_row: true, ..closed }), Kind::Rank);
         assert_eq!(default_kind(&Around { barrier: true, ..closed }), Kind::Rank);
         assert_eq!(default_kind(&Around { built: true, ..closed }), Kind::Mown);
+        assert_eq!(default_kind(&Around { built: true, shrub_row: true, ..closed }), Kind::Rank);
     }
 }
