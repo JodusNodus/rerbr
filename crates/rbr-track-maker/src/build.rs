@@ -1451,19 +1451,21 @@ fn street_props(
     let footprints = input.buildings.map_or(&[][..], |b| &b.footprints[..]);
     let reach = |e: f64, n: f64| nearest(road, e, n).0;
     let travel = |e: f64, n: f64| tangent(nearest(road, e, n).1);
-    let mut drawn = props::build(
-        &specs,
-        &lamp_poles,
-        footprints,
-        &props::Context {
-            ground: input.bare.unwrap_or(input.ground),
-            clear: &clear,
-            reach: &reach,
-            travel: &travel,
-            wall,
-            faces: input.sign_faces,
-        },
-    );
+    let ctx = props::Context {
+        ground: input.bare.unwrap_or(input.ground),
+        clear: &clear,
+        reach: &reach,
+        travel: &travel,
+        wall,
+        faces: input.sign_faces,
+    };
+    let mut drawn = props::build(&specs, &lamp_poles, footprints, &ctx);
+    // The edits' poles with a lamp carry its head wherever they stand.
+    let hand_lamps: Vec<poles::Pole> = input.edits.map_or_else(Vec::new, |a| {
+        let lit = a.edits.poles.iter().filter(|p| p.lamp && p.kind != rbr_stage_edits::PoleType::Remove);
+        lit.flat_map(|p| p.line.iter().map(|q| poles::Pole::new(q[0], q[1], p.height))).collect()
+    });
+    props::hand_lamps(&mut drawn, &hand_lamps, &ctx);
     drawn.dropped = dropped;
     (drawn, substituted, warnings)
 }
@@ -2211,7 +2213,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         crate::edits::patch_cover(a.edits, &surface, &|e, n| side.probe([e, n]).map_or(1e3, |(c, _)| c))
     });
     let no_props = props::Input::default();
-    let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty());
+    let hand_placed = input.edits.is_some_and(|e| !e.edits.props.is_empty() || e.edits.poles.iter().any(|p| p.lamp));
     let (street, substituted): (Option<props::Drawn>, Vec<propmodel::Placed>) = input
         .props
         .or(hand_placed.then_some(&no_props))

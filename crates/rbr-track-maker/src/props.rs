@@ -831,24 +831,37 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
         if houses < BUILDINGS || (ctx.clear)(pole.e, pole.n) < 0.5 {
             continue;
         }
-        // An arm of 1.3 m over the road with a lamp box hanging at its end.
-        let t = (ctx.travel)(pole.e, pole.n);
-        let side = {
-            let g = [
-                (ctx.clear)(pole.e + 0.5, pole.n) - (ctx.clear)(pole.e - 0.5, pole.n),
-                (ctx.clear)(pole.e, pole.n + 0.5) - (ctx.clear)(pole.e, pole.n - 0.5),
-            ];
-            let l = g[0].hypot(g[1]).max(1e-9);
-            [-g[0] / l, -g[1] / l]
-        };
-        let top = z + pole.height + 0.2 - 0.35;
-        let (a, b) = ([pole.e, pole.n, top], [pole.e + side[0] * 1.3, pole.n + side[1] * 1.3, top + 0.15]);
-        d.lamps += 1;
-        d.lamp_pos.push([pole.e, pole.n]);
-        tube(&mut d.steel, a, b, 0.04, 0.03, 4, false, None);
-        cuboid(&mut d.steel, [b[0], b[1], b[2] - 0.12], [t[1], -t[0]], [-t[0], -t[1]], [0.14, 0.3], 0.1, None);
+        lamp_head(&mut d, pole, z, ctx);
     }
     d
+}
+
+/// The edits' lamps: a head on each of `poles` off the paved strip, wherever it stands.
+pub fn hand_lamps(d: &mut Drawn, poles: &[Pole], ctx: &Context) {
+    for pole in poles.iter().filter(|p| (ctx.clear)(p.e, p.n) >= 0.5) {
+        if let Some(z) = (ctx.ground)(pole.e, pole.n) {
+            lamp_head(d, pole, z, ctx);
+        }
+    }
+}
+
+/// An arm of 1.3 m from the top of `pole` (its foot at `z`) towards the road, a lamp box hanging at its end.
+fn lamp_head(d: &mut Drawn, pole: &Pole, z: f64, ctx: &Context) {
+    let t = (ctx.travel)(pole.e, pole.n);
+    let side = {
+        let g = [
+            (ctx.clear)(pole.e + 0.5, pole.n) - (ctx.clear)(pole.e - 0.5, pole.n),
+            (ctx.clear)(pole.e, pole.n + 0.5) - (ctx.clear)(pole.e, pole.n - 0.5),
+        ];
+        let l = g[0].hypot(g[1]).max(1e-9);
+        [-g[0] / l, -g[1] / l]
+    };
+    let top = z + pole.height + 0.2 - 0.35;
+    let (a, b) = ([pole.e, pole.n, top], [pole.e + side[0] * 1.3, pole.n + side[1] * 1.3, top + 0.15]);
+    d.lamps += 1;
+    d.lamp_pos.push([pole.e, pole.n]);
+    tube(&mut d.steel, a, b, 0.04, 0.03, 4, false, None);
+    cuboid(&mut d.steel, [b[0], b[1], b[2] - 0.12], [t[1], -t[0]], [-t[0], -t[1]], [0.14, 0.3], 0.1, None);
 }
 
 #[cfg(test)]
@@ -898,6 +911,10 @@ mod tests {
         let houses: Vec<Vec<[f64; 2]>> = (0..BUILDINGS).map(|i| vec![[i as f64 * 5., 20.]]).collect();
         assert!(!build(&[], &[pole], &houses, &ctx).steel.is_empty());
         assert!(build(&[], &[pole], &houses[..BUILDINGS - 1], &ctx).steel.is_empty());
+        // A hand lamp needs no houses, only to stand off the paved strip.
+        let mut d = Drawn::default();
+        hand_lamps(&mut d, &[pole, Pole::new(0., 0., 8.)], &ctx);
+        assert!(!d.steel.is_empty() && d.lamps == 1);
     }
 
     #[test]

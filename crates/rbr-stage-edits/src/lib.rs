@@ -50,8 +50,9 @@
 //!   height?}`: a post fence along the polyline (default wood posts and wire, 1.2 m); `post_rail` is a paddock fence (square
 //!   timber posts, three boards, the top one at `height`), `tape` an electric fence (white plastic posts at most 1.05 m, two
 //!   white tapes); posts within 15 m of the road collide, wires, boards and tapes never.
-//! - `poles`: `{line: [[e, n], ...], type?: "wood" | "concrete" | "none", height?, wires?}`: a utility pole at each point
-//!   (default wood, 8 m), wires between consecutive points unless `wires` is false. A pole within 3 m of a surveyed one
+//! - `poles`: `{line: [[e, n], ...], type?: "wood" | "concrete" | "none", height?, wires?, lamp?}`: a utility pole at each
+//!   point (default wood, 8 m), wires between consecutive points unless `wires` is false, a lamp head reaching over the
+//!   road on each with `lamp`. A pole within 3 m of a surveyed one
 //!   replaces it (keeping its spans); `none` removes the surveyed poles within 3 m of each point. A pole on the paved road
 //!   is left out.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
@@ -523,6 +524,9 @@ pub struct Poles {
     /// Wires between consecutive poles.
     #[serde(default = "yes")]
     pub wires: bool,
+    /// A lamp head on each pole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lamp: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1146,12 +1150,12 @@ mod tests {
     #[test]
     fn poles_parse_with_their_defaults() {
         let text = r#"{"version": 2, "poles": [{"line": [[0, 0], [30, 0]]},
-            {"line": [[5, 5]], "type": "concrete", "height": 10, "wires": false}, {"line": [[9, 9]], "type": "none"}]}"#;
+            {"line": [[5, 5]], "type": "concrete", "height": 10, "wires": false}, {"line": [[9, 9]], "type": "none", "lamp": true}]}"#;
         let edits = Edits::from_json(text).unwrap();
         let p = &edits.poles;
         assert_eq!((p[0].kind, p[0].height, p[0].wires, p[0].line.len()), (PoleType::Wood, 8., true, 2));
         assert_eq!((p[1].kind, p[1].height, p[1].wires), (PoleType::Concrete, 10., false));
-        assert_eq!(p[2].kind, PoleType::Remove);
+        assert_eq!((p[2].kind, p[0].lamp, p[2].lamp), (PoleType::Remove, false, true));
         assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
         assert!(!Edits::new("x").to_json().contains("poles"));
     }

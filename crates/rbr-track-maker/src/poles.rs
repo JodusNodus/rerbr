@@ -915,7 +915,7 @@ mod tests {
     #[test]
     fn hand_poles_add_replace_remove_and_span() {
         use rbr_stage_edits::{PoleType, Poles};
-        let hand = |line: Vec<[f64; 2]>, kind, wires| Poles { line, kind, height: 9., wires };
+        let hand = |line: Vec<[f64; 2]>, kind, wires| Poles { line, kind, height: 9., wires, lamp: false };
         // Three surveyed poles in a line, no stored spans: they link into two.
         let set = Set { poles: vec![pole(0., 0.), pole(40., 0.), pole(80., 0.)], ..Set::default() };
         let (out, counts) = with_hand(
