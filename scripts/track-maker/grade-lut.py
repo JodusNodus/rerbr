@@ -7,7 +7,7 @@ red, blue/red 0..15, display-coded), the composite's last step.
 Three steps on each node's colour:
 1. yellow-greens (hue 58-140) 20 degrees toward green, saturation x0.95, value x0.97 (the stages' earlier
    grade-green-s4, user 2 Dec "greener, but subtler");
-2. chroma around the luma: lit greens (hue 70-170, luma over 0.2) keep 0.6, yellows and olives (hue 35-65) 0.85; dark
+2. chroma around the luma: lit greens (hue 70-170, luma over 0.2) keep 0.5, yellows, olives and straw (hue 35-65) 0.75; dark
    olives (luma under 0.25, hue 40-85: crowns and hedges in shade) turn 20 degrees toward green with 1.25 their chroma;
 3. luma through a monotone curve (POINTS): mids up about 15 %, the overcast sky and white walls down to light grey
    (0.816 -> 0.66), so the ground sits at 0.55 of the sky (Street View 0.65, the onboard video 0.44).
@@ -21,7 +21,7 @@ from PIL import Image
 
 POINTS = [(0.0, 0.0), (0.11, 0.118), (0.3, 0.345), (0.42, 0.47), (0.5, 0.555), (0.62, 0.61), (0.75, 0.625),
           (0.85, 0.68), (0.95, 0.75), (1.0, 1.0)]
-GREEN_KEEP, YELLOW_KEEP, DARK_TURN, DARK_CHROMA = 0.6, 0.85, 20.0, 1.25
+GREEN_KEEP, YELLOW_KEEP, DARK_TURN, DARK_CHROMA = 0.5, 0.75, 20.0, 1.25
 LUMA = np.array([0.299, 0.587, 0.114])
 
 

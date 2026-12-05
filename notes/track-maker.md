@@ -1083,14 +1083,21 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Reference (5 Dec, Spa Rally 2026): Street View for brightness (diffuse light like ours), the onboard video as the ceiling
   (sunlit, auto-exposed: its class means already matched ours before this pass, its p95 and sky are the sun's). Class means
   on pairs at the same s (shots `--clouds heavy --clock 14:00 --enhance all,grass`), the before shot's masks for both builds,
-  the video's bands from its own horizon, its dashboard cut at y 0.80. Before -> after on 49 piece pairs (Chevron 5-6, 8-9, Theux 6.5-7.5), ours / Street View: non-sky
-  0.80 -> 0.90, road 0.76 -> 0.86, verge 0.82 -> 0.95 (open 0.87), field 0.87 -> 0.98, sky 1.31 -> 1.07 (209 -> 170);
-  ground / sky 0.40 -> 0.55; hedges 61 -> 70, crowns 46 -> 52 (video 47); chroma / video: verge 1.35 -> 0.88, field 1.23 ->
-  0.89. Over the video in the open: non-sky 1.19, road 1.12 (the video's road is backlit, Street View's 134).
-- Grade: `scripts/track-maker/grade-lut.py` writes the November LUT (the old green grade, lit greens' chroma 0.6, yellows
-  0.85, dark olives toward green, mids up ~15 %, sky and white walls down to light grey); it is the composite's last step,
-  so a shot graded offline through it matched the build within 0.2 luma. Left: open p95 133 against the video's 164 (the
-  same curve top holds the sky down), white walls 1.05-1.3 of Street View, wooded verges 1.25 (lit grass by dark lanes).
+  the video's bands from its own horizon, its dashboard cut at y 0.80. Before -> after on 55 piece pairs (Chevron 5-6.5,
+  8-9, Theux 6.5-7.5; 43 open), ours / Street View: non-sky 0.81 -> 0.92, road 0.80 -> 0.88, verge 0.83 -> 0.99 (open 0.92),
+  field 0.87 -> 0.99, sky 1.28 -> 1.02 (208 -> 166); ground / sky 0.40 -> 0.57; hedges 61 -> 71, crowns 46 -> 54 (video
+  48); chroma / video: verge 1.32 -> 0.82, field 1.24 -> 0.83. Over the video in the open: non-sky 1.18, road 1.11 (the
+  video's road is backlit, Street View's 129).
+- Grade: `scripts/track-maker/grade-lut.py` writes the November LUT (the old green grade, lit greens' chroma 0.5, yellows
+  and straw 0.75, dark olives toward green, mids up ~15 %, sky and white walls down to light grey); it is the composite's
+  last step, so a shot graded offline through it matched the build within 0.2 luma. Left: open p95 133 against the
+  video's 161 (the same curve top holds the sky down), wooded verges 1.31 of Street View (lit grass by dark lanes).
+- Verge and pasture grass (GPU grass, `meadow.rs`): with the meadow material the tall tufts (rank and verge kinds) keep
+  `MATERIAL_KEEP.0` 0.5 of their chroma, the fine sward (pasture, mown) `.1` 0.4; tall tufts' dry blades lean
+  `DRY_SHARE.0` 0.75 to straw, their green blades `TALL_GREEN` 0.4 to the olive, and the dry pieces are drawn more often
+  (`section` chances). Chevron s 5900-6425 verge RGB before / after / video: (51-71, 64-90, 31-48) / (68-93, 70-99, 51-75) /
+  (78-116, 85-118, 63-78). The verge cards' colours (`grass.rs`) and `meadow::KEEP` (without materials) changed nothing on
+  these stages.
 - Saturation: the renderer adds post vibrance (+25 % below saturation 0.35, `post.wgsl`) on top of the ortho grade, class tints,
   grass atlas and tint map, tree-set grades and `sat`, the road tint; all are pulled with luminance-preserving keeps
   (`ortho::KEEP`, `OLIVE_KEEP`, `meadow::KEEP`, `ROAD_KEEP`, `desat-tree-set.py`). `air.saturation` scales sky and road too.
@@ -1098,9 +1105,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   rust [0.45,0.28,0.13]; bracken, bramble and scrub russet-olive ([0.52,0.36,0.19], [0.50,0.40,0.24], [0.45,0.40,0.22]), as in the
   video's Spa woods. The pale hedge masses at 11750 and 12150-12200 are not `hedge` tree-set entries (grading them changed nothing).
 - `[ReRbrAir]` keys (`build::Air`, `options.air`): `exposure` 1.04 on both Spa Rally 2026 stages with the November grade,
-  `saturation`, `sun_tint`, `grade` (32 x 256 RGBA LUT stored last in Textures.zip). The verge's lime is the GPU grass:
-  `meadow::MATERIAL_KEEP` 0.4 (the meadow material's chroma the blades keep; verge chroma x0.8 at 0.55); the verge cards'
-  colours (`grass.rs`) and `meadow::KEEP` (without materials) changed nothing on these stages. Under overcast `aerosol`, `fog_color`,
+  `saturation`, `sun_tint`, `grade` (32 x 256 RGBA LUT stored last in Textures.zip). Under overcast `aerosol`, `fog_color`,
   `sky_tint` and `mist` do nothing (`skylight::sky_uniform` uses them only on clear days; overcast uses `GREY_AIR`).
 - Weather: a BTB stage uses map 41's rows by `track.ini` `weather_good`/`weather_bad` (else `41M_crisp_clear`, `notes/btb.md`);
   the build writes `weather_good=41O_M_norain_lightcloud`. Closest to the video is the launcher's Custom Overcast (`--clouds

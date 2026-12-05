@@ -572,7 +572,7 @@ const KEEP: f32 = 0.5;
 /// The colour the blades keep with the meadow material (`greens`; luminance unchanged), in the tall tufts and in the fine
 /// sward: at all of it the verges read 1.4 times as saturated as the onboard video's (Spa Rally 2026 run 42, 57 pairs of
 /// shot and frame), lime against its olive. The tall tufts keep more: their straw is the uncut verge's colour.
-const MATERIAL_KEEP: (f32, f32) = (0.7, 0.4);
+const MATERIAL_KEEP: (f32, f32) = (0.5, 0.4);
 
 /// The palette's green entries (fresh, olive, yellow-green, grey-green): with the ground's grass material
 /// (`--ground-material`) their blades take its own colours instead ([`atlas_with`]).
@@ -580,7 +580,7 @@ const GREENS: [usize; 4] = [0, 1, 2, 6];
 /// How far a dry blade leans from the material's colour to its palette straw or brown with the ground's grass material,
 /// in the tall tufts (the rank verge and the field's tussocks: the video's dead stalks) and in the fine sward (0.3 there
 /// drew pale blotches: piece 5.35-5.65 p90 luma 98 against the lawn's 88).
-const DRY_SHARE: (f32, f32) = (0.9, 0.12);
+const DRY_SHARE: (f32, f32) = (0.75, 0.12);
 /// How far a green blade of the tall tufts leans from the material's colour to its palette's olive: the uncut verge
 /// between the asphalt and the fence is straw to olive in the video (Chevron s 5900-6425), the pasture behind it green.
 const TALL_GREEN: f32 = 0.4;
