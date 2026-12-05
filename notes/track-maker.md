@@ -414,13 +414,17 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   The paint texture's worn white (alpha 0.9 over a 22-45 % blot threshold, tone 0.62-0.76) with the look's `finish.paint` 0.3 reads as worn paint at 5-30 m; at
   the old 0.75 / 0.38-0.62 / 0.48-0.64 and gain 0.2 the right edge line was a broken faint dotted line (the video's is nearly continuous 9850-11250, faint only
   about 10500-10700). Chevron's paved width there: 6.2-6.8 m (PICC edges and LiDAR extents agree), the joint refit says 6.2-7.2.
-- Gutters (`gutters.rs`): concrete "filet d'eau" 0.25-0.5 m out from the paved edge, narrowing over 4 m at the ends; collision
-  on the road id. Per entry `kind`: `flush` (default) lies on the ground from the paved edge out, falling at most 8 % where
-  the ground is lower, the rest closed by a vertical outer skirt (drawn only, the texture's dark side) 5 cm into the ground;
-  collision on the same profile, middle 1 cm over (no step). Why: at `h.max(z0)` the strip lay level while Chevron's
-  verge falls 2.1-2.8 cm (median; p10 3.1-4.7) by its outer edge and 12-16 cm by 1 m, so its edge floated 5-6 cm with
-  nothing under it and read as a raised kerb (lab 3.0-3.5 km, both sides). `kerb`: `height` 0.10 (0.05-0.15) over the
-  asphalt, `width` the top's, the face to the road chamfered over 5 cm, back down to the ground; collision the same shape.
+- Gutters (`gutters.rs`): concrete "filet d'eau" 0.25-0.5 m over the outer part of the paved surface, its outer edge on
+  the paved edge, narrowing over 4 m at the ends; the asphalt ribbon ends at its inner edge (`gutters::Inset`), the paved
+  edge, collision extent, verge, fences and driveline stay. Why: PICC's road edge (the paved strip's source) already takes
+  the strips in; laid outside it they were counted twice (Chevron route 4975-5200: paved 4.6-5.3 m + 0.6 m of gutters
+  against 3.2-3.5 m of asphalt between the strips on the 2023 photo, Street View 4.4-4.6 m; /tmp/spa26/width, 5 Dec).
+  Collision on the road id (concrete counts as road). Per entry `kind`: `flush` (default) lies on the road from its inner
+  edge out, falling at most 8 % where the surface is lower, closed at the paved edge by a vertical skirt (drawn only, the
+  texture's dark side) 5 cm into the ground; collision on the same profile, middle 1 cm over (no step). (Laid outside the
+  edge it once lay level at `h.max(z0)` while Chevron's verge fell 2-3 cm by its outer edge: it read as a raised kerb.)
+  `kerb`: `height` 0.10 (0.05-0.15) over the asphalt, `width` the top's, the face to the road chamfered over 5 cm inside
+  the top, the back at the paved edge down to the ground; collision the same shape.
   Of two entries overlapping on one side the later owns the overlap (look entries come after the file's): a kerb entry
   replaces a flush run over its metres.
   Texture `gutters::texture` (no cross joints: Street View 2.5-3.0 km looking down shows cast strips): mottled, a dark
