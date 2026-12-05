@@ -568,7 +568,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the side's own crowns (as before), `none` (no grass). The road look's `verges` (`from`, `to`, `side`, `kind`, route metres)
   override it per stretch (converted to the cut's arcs with the look's other lists, `cli::hand_lists_to_arc`: until ed9543c0's
   successor they were not, and no hand stretch ever matched; Wanne 0.95-1.65 km, 4 mown stretches: mown sides 206 -> 710). The fine sward is 0.08-0.12 m (`meadow::FULLER`.1 0.7, was 1.2: 0.14-0.2 m, which read as a rank
-  field in every pasture); a wire fence ranks 0.5 m about it (`WIRE_MARGIN`), a hedge or wall 1.5 m. Evidence: Theux 7.45 and
+  field in every pasture); a wire fence ranks 0.5 m about it (`WIRE_MARGIN`), a hedge or wall 1.5 m; no band where the sward on the fence's line is mown (hand or default; `rank_along`'s `spare_mown`, the sward set first): over Theux's hand-mown left verge (route 7575-7820) the band stood as tall tufts 1.5-2 m out (finding 211). Evidence: Theux 7.45 and
   7.63 km left, pasture short to the asphalt in the video (`sward/sward4-theux14.jpg`); thinning the cover instead left blobs and
   a hard edge at 8 m. Chevron 5.5-6.7 km changed little (tufts 9149 to 6357): its verges outside the fences are uncut in the
   video and want `verges` stretches, not a default.

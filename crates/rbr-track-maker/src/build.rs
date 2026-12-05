@@ -3056,12 +3056,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .iter()
                 .filter(|w| w.kind != osm::Barrier::GuardRail)
                 .partition(|w| w.kind == osm::Barrier::Fence);
-            meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN);
+            // The roadside's sward first: a mown side's fence takes no band (`rank_along`).
+            meadow.sward_cells(sward.cells());
+            meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN, false);
             meadow.rank_along(
                 fences.iter().map(|w| w.line.as_slice()).chain(fence_lines.iter().map(|(_, l)| l.as_slice())),
                 crate::meadow::WIRE_MARGIN,
+                true,
             );
-            meadow.sward_cells(sward.cells());
         }
     }
     control.say(&format!("ground pictures: {} tiles", tiles.len()));
