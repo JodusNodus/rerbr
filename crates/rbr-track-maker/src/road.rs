@@ -796,15 +796,55 @@ pub fn paint(fresh: f64) -> Vec<u8> {
             let tone = (0.62 + 0.14 * noise(24, u * 6., v * 20., 6, 20)) * (1. - fresh) + 0.86 * fresh;
             let o = ((y * W + x) * 4) as usize;
             rgba[o..o + 3].copy_from_slice(&[(tone * 255.) as u8, (tone * 252.) as u8, (tone * 238.) as u8]);
-            rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round() as u8;
+            rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round().min(PAINT_ALPHA) as u8;
         }
     }
     rbr_btb_writer::textures::encode(true, W, H, rgba)
 }
 
+/// The paint's most alpha: under the transparent technique's alpha test (`alpha >= 200`, `rbr_btb::scene::Technique`),
+/// so the paint draws in the blended pass only and lays no depth. Its alpha-tested pass laid the paint's top, 2 cm over
+/// the drawn road, in the depth the contact shading reads, which ringed each dash with a dark halo 20 cm wide
+/// (finding 191; Chevron s8523: the asphalt's 108 fell to 73 beside a dash, and stayed flat with `lighting` off).
+/// 192, not 199: the DXT5 encoder's endpoints rounded a block of 199 up to 200.
+const PAINT_ALPHA: f64 = 192.;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paint_never_reaches_the_alpha_test() {
+        for fresh in [0., 1.] {
+            let bytes = paint(fresh);
+            let dds = rbr_formats::dds::parse(&bytes).unwrap();
+            assert_eq!(dds.format, rbr_formats::dds::Format::Dxt5);
+            // Every texel of every level, by its block's DXT5 alpha palette (a level under 4 texels wide pads its
+            // blocks: those texels are not drawn).
+            for level in dds.levels() {
+                let (w, h) = (level.width as usize, level.height as usize);
+                for (n, block) in level.data.chunks_exact(16).enumerate() {
+                    let (a0, a1) = (u32::from(block[0]), u32::from(block[1]));
+                    let palette: [u32; 8] = std::array::from_fn(|i| match i as u32 {
+                        0 => a0,
+                        1 => a1,
+                        i if a0 > a1 => ((8 - i) * a0 + (i - 1) * a1) / 7,
+                        6 => 0,
+                        7 => 255,
+                        i => ((6 - i) * a0 + (i - 1) * a1) / 5,
+                    });
+                    let bits = block[2..8].iter().rev().fold(0u64, |b, &x| b << 8 | u64::from(x));
+                    let (bx, by) = (n % w.div_ceil(4) * 4, n / w.div_ceil(4) * 4);
+                    let most = (0..16)
+                        .filter(|k| bx + k % 4 < w && by + k / 4 < h)
+                        .map(|k| palette[(bits >> (3 * k) & 7) as usize])
+                        .max()
+                        .unwrap();
+                    assert!(most < 200, "{most} at level {w}x{h}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn median_is_per_channel() {
