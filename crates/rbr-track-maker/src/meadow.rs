@@ -501,6 +501,9 @@ const PALETTE: [[f32; 3]; 7] = [
 
 /// The colour the blades keep of the table above (luminance unchanged): the tufts read 50 % more saturated than Crequy's grass.
 const KEEP: f32 = 0.5;
+/// The colour the blades keep of the meadow material's (`greens`; luminance unchanged): at all of it the verges read 1.4
+/// times as saturated as the onboard video's (Spa Rally 2026 run 42, 57 pairs of shot and frame), lime against its olive.
+const MATERIAL_KEEP: f32 = 0.4;
 
 /// The palette's green entries (fresh, olive, yellow-green, grey-green): with the ground's grass material
 /// (`--ground-material`) their blades take its own colours instead ([`atlas_with`]).
@@ -845,7 +848,7 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize, greens: Optio
             }
             let rgb = if a > 0. { c.map(|v| v / a) } else { mean };
             let grey = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-            let rgb = rgb.map(|v| grey + (v - grey) * if greens.is_some() { 1. } else { KEEP });
+            let rgb = rgb.map(|v| grey + (v - grey) * if greens.is_some() { MATERIAL_KEEP } else { KEEP });
             let at = ((row * CELL + y) * stride + column * CELL + x) * 4;
             out[at..at + 3].copy_from_slice(&rgb.map(|v| v.round() as u8));
             out[at + 3] = (a / (SUPER * SUPER) as f32 * 255.).round() as u8;
