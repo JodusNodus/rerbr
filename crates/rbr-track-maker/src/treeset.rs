@@ -2928,6 +2928,15 @@ enum ShrubClass {
     Fern,
 }
 
+impl TsTree {
+    /// Whether the entry's folder or node carries the species `word` as a word of its own ("petiolate_oak_tree" is an
+    /// oak, "ash_forest_full1" an ash).
+    fn named(&self, word: &str) -> bool {
+        let text = format!("{} {}", self.folder, self.node.as_deref().unwrap_or("")).to_lowercase();
+        text.split(|c: char| !c.is_alphabetic()).any(|w| w == word)
+    }
+}
+
 /// One tree of a `--tree-set` manifest: a glTF model for one role.
 #[derive(Clone)]
 struct TsTree {
@@ -3746,18 +3755,29 @@ impl TreeSet {
             && self.trees.iter().any(|e| e.larch)
             && stand.larch_roll < 2. * self.larch_share
             && (hash(t.e, t.n) >> 40) % 100 < 50;
-        let families: Vec<&TsTree> = self
-            .trees
-            .iter()
-            .filter(|e| {
-                e.kind == t.kind
-                    && e.state == state
-                    && e.larch == larch
-                    && e.poplar == poplar
-                    && !(first && e.back)
-                    && e.wood.is_none_or(|w| w == closed)
-            })
-            .collect();
+        let of = |state: TreeState, named: Option<&str>| -> Vec<&TsTree> {
+            self.trees
+                .iter()
+                .filter(|e| {
+                    e.kind == t.kind
+                        && e.state == state
+                        && e.larch == larch
+                        && e.poplar == poplar
+                        && !(first && e.back)
+                        && e.wood.is_none_or(|w| w == closed)
+                        && named.is_none_or(|word| e.named(word))
+                })
+                .collect()
+        };
+        // A tree a hand entry names takes the manifest's models of that species: in its leaf state where one is,
+        // else in the fullest state that has one; a species the manifest lacks takes any, as an unnamed tree.
+        let named = t.species.word().and_then(|word| {
+            [state, TreeState::Full, TreeState::Half, TreeState::Bare]
+                .into_iter()
+                .map(|s| of(s, Some(word)))
+                .find(|f| !f.is_empty())
+        });
+        let families = named.unwrap_or_else(|| of(state, None));
         if families.is_empty() {
             return None;
         }
@@ -4185,6 +4205,7 @@ pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
                 kind,
                 fill: t["fill"].as_bool().unwrap_or(false),
                 cover: Default::default(),
+                species: Default::default(),
                 source: Source::Lidar,
             })
         })
@@ -4273,6 +4294,7 @@ mod tests {
             kind: Kind::Shrub,
             fill,
             cover: Default::default(),
+            species: Default::default(),
             source: Source::Lidar,
         };
         assert_eq!(grown_shrub(&shrub(0.8, false)), 0.8);
@@ -4407,6 +4429,7 @@ mod tests {
             kind: Kind::Shrub,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: Source::Lidar,
         };
         let shapes: Vec<Option<f64>> = (0..400).map(|i| hedge_shape(&hedge(i), false)).collect();
@@ -4480,6 +4503,7 @@ mod tests {
             kind,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: Source::Lidar,
         }
     }
@@ -4840,17 +4864,27 @@ mod tests {
     /// A manifest with a broad and a narrow conifer, a larch and one broadleaf per leaf state, in folders
     /// of `dir` (each with its credit line): the tree-set's picks underneath, without baking anything.
     fn treeset_models(dir: &std::path::Path) -> (TreeSet, Models) {
-        for folder in ["broad", "narrow", "larch", "bfull", "bbare", "bhalf"] {
+        treeset_models_with(dir, "")
+    }
+
+    /// [`treeset_models`] with one more full broadleaf folder (`more`, none when empty).
+    fn treeset_models_with(dir: &std::path::Path, more: &str) -> (TreeSet, Models) {
+        for folder in
+            ["broad", "narrow", "larch", "bfull", "bbare", "bhalf", more].into_iter().filter(|f| !f.is_empty())
+        {
             let d = dir.join(folder);
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join("license.txt"), "This work is based on \"x\" (https://example.com)\n").unwrap();
         }
         let manifest = dir.join("tree-set.json");
+        let extra = if more.is_empty() { String::new() } else { format!(r#", {{"path": "{more}"}}"#) };
         std::fs::write(
             &manifest,
-            r#"{"asset_dir": ".", "larch_share": 0.2,
-                "conifer": [{"path": "broad"}, {"path": "narrow"}], "larch": [{"path": "larch"}],
-                "broadleaf": [{"path": "bfull"}], "bare": [{"path": "bbare"}], "half": [{"path": "bhalf"}]}"#,
+            format!(
+                r#"{{"asset_dir": ".", "larch_share": 0.2,
+                "conifer": [{{"path": "broad"}}, {{"path": "narrow"}}], "larch": [{{"path": "larch"}}],
+                "broadleaf": [{{"path": "bfull"}}{extra}], "bare": [{{"path": "bbare"}}], "half": [{{"path": "bhalf"}}]}}"#
+            ),
         )
         .unwrap();
         let set = TreeSet::load(&manifest, Path::new("/nonexistent")).unwrap();
@@ -4880,11 +4914,44 @@ mod tests {
         models.add(Kind::Broadleaf, "ts:bfull:scene", proto(15., 11.));
         models.add(Kind::Broadleaf, "ts:bbare:scene", proto(13., 6.));
         models.add(Kind::Broadleaf, "ts:bhalf:scene", proto(14., 7.));
+        if !more.is_empty() {
+            models.add(Kind::Broadleaf, &format!("ts:{more}:scene"), proto(15., 6.));
+        }
         // Every crown fills its card alike, so the broad family wins on its span.
         for base in models.fills.keys().cloned().collect::<Vec<_>>() {
             models.fills.insert(base, 1.);
         }
         (set, models)
+    }
+
+    #[test]
+    fn a_tree_a_hand_entry_names_takes_the_manifests_models_of_that_species() {
+        let dir = std::env::temp_dir().join("rbr-treeset-species");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (set, models) = treeset_models_with(&dir, "five_birch_trees");
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        let model = |t: &TreePlacement| {
+            set.place(t, &models, (1, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap().model
+        };
+        let trees: Vec<_> = (0..40).map(|i| tree(500. + f64::from(i) * 7.3, 900., 14., 4., Kind::Broadleaf)).collect();
+        // Unnamed trees take every leaf state's models; a birch the birch whatever its state rolled (the manifest
+        // has it in leaf only); a species the manifest lacks draws as an unnamed tree.
+        let plain: Vec<_> = trees.iter().map(model).collect();
+        assert!(plain.contains(&"ts:bbare:scene"), "{plain:?}");
+        for (t, plain) in trees.iter().zip(&plain) {
+            let birch = TreePlacement { species: crate::trees::Species::Birch, ..*t };
+            assert_eq!(model(&birch), "ts:five_birch_trees:scene");
+            let beech = TreePlacement { species: crate::trees::Species::Beech, ..*t };
+            assert_eq!(model(&beech), *plain);
+        }
+        use crate::trees::Species;
+        assert_eq!(Species::parse("birch/willow sapling"), Species::Birch);
+        assert_eq!(Species::parse("oak / ash"), Species::Oak);
+        assert_eq!(Species::parse("Hazel"), Species::Maple);
+        assert_eq!(Species::parse("young spruce"), Species::Any);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

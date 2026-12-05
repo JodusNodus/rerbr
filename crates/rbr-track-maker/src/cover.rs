@@ -44,6 +44,7 @@ pub fn seed(entries: &[Entry], ground: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<
                     kind: Kind::Shrub,
                     fill: false,
                     cover: look,
+                    species: Default::default(),
                     source: crate::trees::Source::Cover,
                 });
             }

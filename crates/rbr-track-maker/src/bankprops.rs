@@ -577,6 +577,7 @@ mod tests {
                 kind: Kind::Broadleaf,
                 fill: false,
                 cover: crate::trees::Cover::None,
+                species: Default::default(),
                 source: crate::trees::Source::Lidar,
             })
             .collect();

@@ -498,6 +498,7 @@ pub fn fill_hedges(
                 kind: Kind::Shrub,
                 fill: false,
                 cover: Default::default(),
+                species: Default::default(),
                 source: crate::trees::Source::Hedge,
             });
             grid.entry((cell(p[0]), cell(p[1]))).or_default().push(p);
@@ -562,6 +563,7 @@ pub fn stand_hedges(
                 kind: Kind::Shrub,
                 fill: false,
                 cover: Default::default(),
+                species: Default::default(),
                 source: crate::trees::Source::Hedge,
             });
             standing.entry((cell(p[0]), cell(p[1]))).or_default().push(p);
@@ -1369,6 +1371,7 @@ mod tests {
             kind: Kind::Shrub,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Lidar,
         }
     }

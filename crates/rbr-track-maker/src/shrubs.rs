@@ -188,6 +188,7 @@ pub fn detect(
             // `fill` marks the understorey of a wood (drawn in bracken brown when low, `treeset`).
             fill: wood[i],
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Lidar,
         });
     }
@@ -215,6 +216,7 @@ pub fn detect(
             kind: Kind::Shrub,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Lidar,
         });
     }
@@ -516,6 +518,7 @@ mod tests {
             kind: Kind::Shrub,
             fill,
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Lidar,
         };
         let line = [[0., 0.], [100., 0.]];

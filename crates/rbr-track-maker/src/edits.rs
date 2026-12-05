@@ -275,6 +275,7 @@ pub fn apply_trees(
             kind: tree_kind(t.kind),
             fill: false,
             cover: Default::default(),
+            species: t.species.as_deref().map_or_else(Default::default, crate::trees::Species::parse),
             source: crate::trees::Source::Added,
         });
         counts.trees_added += 1;
@@ -297,6 +298,7 @@ pub fn apply_trees(
                 kind: TreeKind::Shrub,
                 fill: false,
                 cover: Default::default(),
+                species: Default::default(),
                 source: crate::trees::Source::Hedge,
             });
             counts.hedge_shrubs += 1;
@@ -337,6 +339,9 @@ pub fn apply_trees(
         let p = &mut placements[i];
         if let Some(k) = t.kind {
             p.kind = tree_kind(k);
+        }
+        if let Some(species) = &t.species {
+            p.species = crate::trees::Species::parse(species);
         }
         p.height = t.height.unwrap_or(p.height);
         p.crown_radius = t.crown.unwrap_or(p.crown_radius);
@@ -716,6 +721,7 @@ mod tests {
             kind,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Lidar,
         };
         let mut placements = vec![
@@ -754,6 +760,7 @@ mod tests {
             kind,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Lidar,
         }
     }

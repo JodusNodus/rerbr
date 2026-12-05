@@ -4484,6 +4484,7 @@ mod tests {
                     kind: if i % 2 == 0 { crate::trees::Kind::Conifer } else { crate::trees::Kind::Broadleaf },
                     fill: false,
                     cover: Default::default(),
+                    species: Default::default(),
                     source: crate::trees::Source::Lidar,
                 }
             })

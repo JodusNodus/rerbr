@@ -73,8 +73,61 @@ pub struct TreePlacement {
     pub fill: bool,
     /// A hand-placed ground cover shrub (the edits' `cover`): drawn in the look of its kind, low and dense.
     pub cover: Cover,
+    /// The species a hand entry names for the tree (the edits' `species`); [`Species::Any`] for every other plant.
+    pub species: Species,
     /// Where the placement came from (the map's `objects.json` dump records it per plant).
     pub source: Source,
+}
+
+/// The species a hand entry names for a tree: the tree set's models of that name are taken for it
+/// (`treeset`), where the manifest has any.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Species {
+    #[default]
+    Any,
+    Birch,
+    Beech,
+    Oak,
+    Ash,
+    Maple,
+    Poplar,
+}
+
+impl Species {
+    /// From an entry's free text: the first species word in it ("birch/willow sapling" is a birch, "oak / ash" an oak).
+    /// Slim pioneers stand in as birch, a hornbeam as beech, hazel and sycamore as the small maple.
+    pub fn parse(text: &str) -> Species {
+        const WORDS: [(&str, Species); 12] = [
+            ("birch", Species::Birch),
+            ("willow", Species::Birch),
+            ("alder", Species::Birch),
+            ("beech", Species::Beech),
+            ("hornbeam", Species::Beech),
+            ("oak", Species::Oak),
+            ("ash", Species::Ash),
+            ("maple", Species::Maple),
+            ("sycamore", Species::Maple),
+            ("hazel", Species::Maple),
+            ("poplar", Species::Poplar),
+            ("aspen", Species::Poplar),
+        ];
+        let text = text.to_lowercase();
+        let words: Vec<&str> = text.split(|c: char| !c.is_alphabetic()).collect();
+        words.iter().find_map(|w| WORDS.iter().find(|(name, _)| name == w).map(|(_, s)| *s)).unwrap_or_default()
+    }
+
+    /// The word a tree-set folder or node of the species carries; none for [`Species::Any`].
+    pub fn word(self) -> Option<&'static str> {
+        Some(match self {
+            Species::Any => return None,
+            Species::Birch => "birch",
+            Species::Beech => "beech",
+            Species::Oak => "oak",
+            Species::Ash => "ash",
+            Species::Maple => "maple",
+            Species::Poplar => "poplar",
+        })
+    }
 }
 
 /// Where a [`TreePlacement`] came from.
@@ -508,6 +561,7 @@ pub fn detect_with_canopy(
             kind,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: Source::Lidar,
         });
     }
@@ -541,6 +595,7 @@ pub fn detect_with_canopy(
             kind,
             fill: true,
             cover: Default::default(),
+            species: Default::default(),
             source: Source::Lidar,
         });
     }
@@ -963,6 +1018,7 @@ mod tests {
             kind: Kind::Conifer,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: Source::Lidar,
         };
         let line = [[0., 0.], [100., 0.]];

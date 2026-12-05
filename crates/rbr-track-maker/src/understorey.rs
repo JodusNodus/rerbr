@@ -145,6 +145,7 @@ pub fn fill(trees: &[TreePlacement], line: &[[f64; 2]]) -> Vec<TreePlacement> {
             kind: Kind::Shrub,
             fill: true,
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Understorey,
         });
     }
@@ -165,6 +166,7 @@ mod tests {
             kind: Kind::Broadleaf,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Lidar,
         }
     }

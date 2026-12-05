@@ -162,6 +162,7 @@ fn tree(e: f64, n: f64, z: f64, kind: Kind, band: Band, seed: f64, low: f64) -> 
         kind,
         fill: true,
         cover: crate::trees::Cover::None,
+        species: Default::default(),
         source: crate::trees::Source::Lidar,
     }
 }

@@ -130,6 +130,7 @@ mod tests {
             kind: Kind::Broadleaf,
             fill,
             cover: Default::default(),
+            species: Default::default(),
             source: Source::Lidar,
         }
     }

@@ -926,6 +926,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (wood_post_wire, concrete_post_wire, mesh, picket), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`.
   Order: additions, entries' removals, overrides, then discs over all of it. Viewer tools exist for fences, walls, covers,
   patches.
+- A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
+  beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
+  manifest's models with that word in their folder or node, in the season's state or else the nearest one that has them; a
+  species no model carries falls back to the kind's pick. It was dropped before: named birches drew as oaks (Theux 0.4 km,
+  /tmp/spa26/species/species-124620-0.jpg).
 - Gravel and dirt `patches` are a drawn cover (`edits::patch_cover`): 0.5 m cells 6 cm over the drawn surface (the collision
   grid's, not the bare LiDAR ground: the band by the road is remeshed and a cover on the bare ground sank under it), their
   corners on the paved strip moved out to 5 cm of its edge by `Roadside::probe` (the line's nearest point scalloped the edge

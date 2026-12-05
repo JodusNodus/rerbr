@@ -153,6 +153,7 @@ pub fn understorey(
                 kind: Kind::Shrub,
                 fill: true,
                 cover: Default::default(),
+                species: Default::default(),
                 source: Source::Scatter,
             });
         }
@@ -237,6 +238,7 @@ mod tests {
             kind: Kind::Broadleaf,
             fill: true,
             cover: Default::default(),
+            species: Default::default(),
             source: Source::Lidar,
         };
         let trees: Vec<TreePlacement> = (0..400).map(|i| tree(f64::from(i))).collect();

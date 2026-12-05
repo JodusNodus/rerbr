@@ -216,6 +216,7 @@ mod tests {
             kind,
             fill: false,
             cover: Default::default(),
+            species: Default::default(),
             source: crate::trees::Source::Lidar,
         }
     }
@@ -293,6 +294,7 @@ mod tests {
                 kind: Kind::Shrub,
                 fill: false,
                 cover: Default::default(),
+                species: Default::default(),
                 source: crate::trees::Source::Lidar,
             }
         };

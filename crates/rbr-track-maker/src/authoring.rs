@@ -510,6 +510,7 @@ mod tests {
             kind: Kind::Broadleaf,
             fill: false,
             cover: Cover::None,
+            species: Default::default(),
             source,
         }
     }
