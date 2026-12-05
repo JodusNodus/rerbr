@@ -1,5 +1,6 @@
 //! `cargo run --release --example roadtex -- DIFFUSE_DIR OUT.png [litter] [wear]`: the road's long texture (the road look
-//! of Chevron's own values) as a PNG, to look at the wear without building a piece.
+//! of Chevron's own values) as a PNG, to look at the wear without building a piece (VARIANT the wear variant, FULL the
+//! whole texture rather than its first two widths).
 use rbr_track_maker::road::{texture_long_tuned, Tune};
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -26,7 +27,8 @@ fn main() {
     )
     .unwrap();
     let (w, h, rgba) = rbr_btb_writer::textures::decode(&dds).unwrap();
-    let rows = (h / 4) as usize; // the first two widths
+    // The first two widths, or with FULL set all of it.
+    let rows = if std::env::var("FULL").is_ok() { h } else { h / 4 } as usize;
     let file = std::fs::File::create(&a[2]).unwrap();
     let mut enc = png::Encoder::new(file, w, rows as u32);
     enc.set_color(png::ColorType::Rgba);

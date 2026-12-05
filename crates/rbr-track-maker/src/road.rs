@@ -366,7 +366,7 @@ pub fn texture_long_pixels(
                     - if loose {
                         -0.1
                     } else if wear.is_some() {
-                        0.11
+                        0.11 * crate::roadwear::TRACKS[tune.variant]
                     } else {
                         0.24
                     } * tune.tracks
@@ -386,7 +386,7 @@ pub fn texture_long_pixels(
                 smoothing = if loose { 0.6 } else { 0.4 } * track * tune.tracks;
                 shade *= 1. - 0.07 * smooth(0.2, 0., u.min(1. - u)) - 0.18 * middle;
                 let drift = noise(95 + tune.variant as u64, u * 1.5, v * 0.5, 2, long / 2) - 0.5;
-                shade *= 1. + 0.09 * drift;
+                shade *= (1. + 0.09 * drift) * crate::roadwear::TONE[tune.variant];
             }
             // Tar patches and joints: smoother, darker, with a crisp ragged outline.
             for p in patches.iter().filter(|_| wear.is_none()) {
@@ -435,7 +435,8 @@ pub fn texture_long_pixels(
                     } else {
                         0.
                     };
-                    1. + tune.grain * (1. - fresh) * (1. - 0.5 * smoothing) * (0.22 * g1 + 0.3 * white + tips)
+                    let grain = tune.grain * crate::roadwear::GRAIN[tune.variant];
+                    1. + grain * (1. - fresh) * (1. - 0.5 * smoothing) * (0.22 * g1 + 0.3 * white + tips)
                 } else {
                     let stones = if agg > 0.986 {
                         0.11
@@ -465,8 +466,8 @@ pub fn texture_long_pixels(
             let (e, chips) = if edged { broken_edge(side, u, v, e, long) } else { (e, 0.) };
             // Beside a chamfer (`edged`) the alpha edge stays the broken one, but the grit still lies on it.
             let (e, gravel) = match (wear.is_some(), edged) {
-                (true, false) => crate::roadwear::edge(side, u, v, e, long),
-                (true, true) => (e, crate::roadwear::edge(side, u, v, e, long).1),
+                (true, false) => crate::roadwear::edge(side, u, v, e, long, crate::roadwear::BITES[tune.variant]),
+                (true, true) => (e, crate::roadwear::edge(side, u, v, e, long, crate::roadwear::BITES[tune.variant]).1),
                 _ => (e, 0.),
             };
             // The chips are pale stones: on a worn road the edge is dark grit, not a bright rim.
@@ -708,7 +709,7 @@ fn normal_texture_made(strength: f64, wear: f64, variant: usize) -> Vec<u8> {
         // Cracks and seams cut in, a repair's smooth top.
         worn.as_ref().map_or(grain, |wr| {
             let t = wr.at(x.clamp(0, i64::from(w) - 1) as u32, y.rem_euclid(i64::from(h)) as u32);
-            grain * (1. - 0.6 * f64::from(t.smooth)) - 0.9 * wear * f64::from(t.groove)
+            grain * (1. - 0.6 * f64::from(t.smooth)) - 0.9 * wear * f64::from(t.groove) - 0.8 * wear * f64::from(t.pit)
         })
     };
     let mut rgba = vec![0u8; (w * h * 4) as usize];

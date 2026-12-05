@@ -13,6 +13,8 @@ pub struct Texel {
     pub shade: f32,
     /// How much the photo's grain is smoothed over (a fresh patch is finer than the old road).
     pub smooth: f32,
+    /// How deep an open pothole is here, 0..1 (the normal map sinks it).
+    pub pit: f32,
 }
 
 pub struct Wear {
@@ -30,6 +32,18 @@ struct Profile {
     sealed: usize,
     /// Old, nearly road-toned fills (no dark new asphalt).
     faded: bool,
+    /// The one sealed crack runs down the middle (an old lane's centre seam).
+    centre: bool,
+    /// The share of fills paler than the road (Street View: often paler, Theux s 9025, Chevron s 14225).
+    pale: f64,
+    /// The bitumen seal along a fill's cut, a continuous dark band of this strength (0: the faint broken seam).
+    seal: f32,
+    /// Open potholes and patched ones per repeat of the long texture.
+    potholes: usize,
+    filled: usize,
+    /// Alligator cracking (a net of small polygons) in stretches along the wheel paths and the edges, and loose
+    /// chippings scattered over the lane.
+    alligator: bool,
 }
 
 /// The number of wear variants ([`Wear::generate`] takes 0..VARIANTS).
@@ -49,29 +63,84 @@ const SHARES: [usize; VARIANTS] = [7, 6, 4, 3, 0, 0];
 /// Over the terrain's own 3 m/km that is about 3.2 (worn), 3.8 (patched) and 4.9 m/km (rough) with the field at 1.
 pub const UNEVEN: [f64; VARIANTS] = [1., 1.5, 2.5, 4., 0.8, 4.];
 
-/// The variant for the stretch starting at route metre `from`: a fixed draw, so a rebuilt piece keeps its roads.
+/// How dark each variant's wheel paths are, a factor on the look's `tracks` (negative: paler). A worn lane's wheel
+/// paths are the same tone or a little paler, polished (Chevron s 2525-2875); a broken chip-sealed lane has no dark
+/// bands (Chevron s 3475, Theux s 3025-3290). The unpaved lane draws its own.
+pub const TRACKS: [f64; VARIANTS] = [1., -0.6, 0.6, 0., 1., 1.];
+/// Each variant's brightness, and its aggregate's speckle (a factor on the look's `grain`): worn asphalt is paler with
+/// its fine aggregate showing, a broken one ravelled.
+pub const TONE: [f64; VARIANTS] = [1., 1.08, 1., 1.03, 1., 1.];
+pub const GRAIN: [f64; VARIANTS] = [1., 1.6, 1.1, 1.5, 1., 1.];
+/// How far each variant's edge crumbles in, a factor on [`edge`]'s bites: a broken lane's edge is ravelled.
+pub const BITES: [f64; VARIANTS] = [1., 1., 1., 3., 1., 1.];
+
+/// The variant for the stretch starting at route metre `from`: a fixed draw, so a rebuilt piece keeps its roads. A
+/// drawn trench (the rough variant) is worn: potholes and broken edges lie only where a stretch names them.
 pub fn variant_at(from: f64) -> usize {
     let mut k = (rnd(90, from.round() as i64, 0) * 20.) as usize;
-    SHARES
+    let drawn = SHARES
         .iter()
         .position(|n| {
             let hit = k < *n;
             k = k.saturating_sub(*n);
             hit
         })
-        .unwrap_or(0)
+        .unwrap_or(0);
+    if drawn == 3 {
+        1
+    } else {
+        drawn
+    }
 }
 
 fn profile(variant: usize) -> Profile {
     // The road look's conditions name these (fresh, worn, patched, rough): each has to read as itself from the driver's
-    // seat. Sound asphalt with a few hairline cracks; an old road crazed and sealed along its wheel tracks; dark new
-    // fills and a cut across; trenches, repairs and cracks all over.
+    // seat. Sound asphalt with a few hairline cracks; an old polished road with its centre seam and hardly a crack
+    // (Chevron s 2525-2875, 9475); repair strips and squares with sealed cuts, darker or paler (Chevron s 14075-14225,
+    // Theux s 9025); a broken lane with potholes, patched ones, alligator cracking and loose chippings (Chevron
+    // s 6225, Theux s 7225).
+    let plain = Profile {
+        trenches: 0,
+        squares: 0,
+        utility: false,
+        cracks: 0,
+        sealed: 0,
+        faded: true,
+        centre: false,
+        pale: 0.,
+        seal: 0.,
+        potholes: 0,
+        filled: 0,
+        alligator: false,
+    };
     match variant {
-        0 => Profile { trenches: 0, squares: 1, utility: false, cracks: 6, sealed: 0, faded: true },
-        1 => Profile { trenches: 0, squares: 3, utility: false, cracks: 30, sealed: 5, faded: true },
-        2 => Profile { trenches: 0, squares: 5, utility: true, cracks: 30, sealed: 3, faded: false },
-        3 => Profile { trenches: 2, squares: 4, utility: true, cracks: 44, sealed: 5, faded: false },
-        _ => Profile { trenches: 0, squares: 0, utility: false, cracks: 0, sealed: 0, faded: true },
+        0 => Profile { squares: 1, cracks: 6, ..plain },
+        1 => Profile { squares: 1, cracks: 3, sealed: 1, centre: true, ..plain },
+        2 => Profile {
+            trenches: 3,
+            squares: 5,
+            utility: true,
+            cracks: 12,
+            sealed: 4,
+            faded: false,
+            pale: 0.45,
+            seal: 0.4,
+            ..plain
+        },
+        3 => Profile {
+            trenches: 1,
+            squares: 2,
+            cracks: 24,
+            sealed: 2,
+            faded: false,
+            pale: 0.4,
+            seal: 0.3,
+            potholes: 3,
+            filled: 4,
+            alligator: true,
+            ..plain
+        },
+        _ => plain,
     }
 }
 
@@ -110,6 +179,8 @@ fn patches(variant: usize) -> Vec<Patch> {
             _ => (0.42 + 0.06 * r(2), 0.035 + 0.01 * r(3), (r(4) - 0.5) * 0.06),
         };
         let fresh = r(5) < FRESH_SHARE && !pr.faded;
+        // A paler fill (cold mix, a dressing gone pale) instead of a darker one.
+        let pale = !pr.faded && rnd(64 + base, i, 0) < pr.pale;
         // Along-road repairs sit in one lane, off the centre line (the paint is drawn over the whole road): only the cut
         // across the road spans it.
         let lane = |r0: f64, r1: f64| {
@@ -124,8 +195,10 @@ fn patches(variant: usize) -> Vec<Patch> {
             angle,
             // New asphalt is clearly darker than the road it mends (Street View, Chevron s 1050 and 1300: dark sealed
             // patches and repair strips on pale old asphalt); at 0.9-0.99 no repair read from the driver's seat.
-            shade: if fresh {
-                0.74 + 0.08 * r(6)
+            shade: if pale {
+                1.14 + 0.1 * r(6)
+            } else if fresh {
+                0.7 + 0.08 * r(6)
             } else if pr.faded {
                 // Old repairs: a shade off the road either way.
                 if r(7) < 0.5 {
@@ -134,9 +207,9 @@ fn patches(variant: usize) -> Vec<Patch> {
                     1.05 + 0.05 * r(6)
                 }
             } else {
-                0.86 + 0.06 * r(6)
+                0.8 + 0.06 * r(6)
             },
-            smooth: if fresh { 0.85 } else { 0.5 },
+            smooth: if fresh && !pale { 0.85 } else { 0.5 },
             seed: 100 + base + i as u64,
         });
     }
@@ -203,7 +276,11 @@ impl Wear {
         // Sealed cracks: long, nearly along the road, by the wheel tracks and the edges.
         for i in 0..pr.sealed as i64 {
             let r = |j| rnd(63 + base, i, j);
-            let u = [0.12, 0.2, 0.5, 0.8, 0.88][(r(0) * 5.) as usize % 5] + (r(1) - 0.5) * 0.08;
+            let u = if pr.centre {
+                0.5 + (r(1) - 0.5) * 0.02
+            } else {
+                [0.12, 0.2, 0.5, 0.8, 0.88][(r(0) * 5.) as usize % 5] + (r(1) - 0.5) * 0.08
+            };
             walk(
                 &mut groove,
                 800 + base + i as u64,
@@ -214,9 +291,13 @@ impl Wear {
                 2,
             );
         }
+        if pr.alligator {
+            alligator(&mut groove, base);
+        }
         let ps = patches(variant);
+        let hs = holes(variant);
         let long = i64::from(LONG);
-        let mut texels = vec![Texel { groove: 0., shade: 1., smooth: 0. }; w * h];
+        let mut texels = vec![Texel { groove: 0., shade: 1., smooth: 0., pit: 0. }; w * h];
         for y in 0..h {
             let v = (y as f64 + 0.5) / wf;
             for x in 0..w {
@@ -224,7 +305,7 @@ impl Wear {
                 let o = y * w + x;
                 // Cracks come in stretches: the road is calm where this is low.
                 let density = smooth(0.4, 0.7, noise(70 + base, v * 1.5, 0., long * 3 / 2, 1));
-                let mut t = Texel { groove: groove[o] * (0.4 + 0.6 * density as f32), shade: 1., smooth: 0. };
+                let mut t = Texel { groove: groove[o] * (0.4 + 0.6 * density as f32), shade: 1., smooth: 0., pit: 0. };
                 for p in &ps {
                     let dv = (v - p.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
                     let du = u - p.u;
@@ -243,11 +324,24 @@ impl Wear {
                         t.shade *= 1. + (p.shade as f32 - 1.) * w;
                         t.smooth = t.smooth.max(p.smooth * w);
                     }
-                    // The bitumen seam: a faint dark line just outside the cut, in short broken runs.
-                    let run = noise(p.seed + 9, u * 25., v * 25., 25, long * 25) > 0.35;
-                    if (-0.006..0.0).contains(&d) && run {
-                        t.groove = t.groove.max(0.2);
+                    if pr.seal > 0. {
+                        // The cut sealed with bitumen: a dark band a few centimetres wide along it, whole.
+                        if (-0.01..0.002).contains(&d) {
+                            t.groove = t.groove.max(pr.seal * (0.8 + 0.2 * smooth(-0.01, -0.004, d) as f32));
+                        }
+                    } else {
+                        // The bitumen seam: a faint dark line just outside the cut, in short broken runs.
+                        let run = noise(p.seed + 9, u * 25., v * 25., 25, long * 25) > 0.35;
+                        if (-0.006..0.0).contains(&d) && run {
+                            t.groove = t.groove.max(0.2);
+                        }
                     }
+                }
+                for hole in &hs {
+                    hole.lay(&mut t, u, v);
+                }
+                if pr.alligator {
+                    chippings(&mut t, x, y, u, v);
                 }
                 // The edge's own crack, a few centimetres in, broken into runs.
                 let side = usize::from(u > 0.5);
@@ -268,16 +362,158 @@ impl Wear {
     }
 }
 
+/// A pothole, open (dark wet fines in a ravelled rim, sunk in the normal map) or patched (a rounded fill, darker or
+/// paler, its edge sealed), 0.4-0.8 m across, near an edge or in a wheel path (Chevron s 6225, Theux s 7225).
+struct Hole {
+    u: f64,
+    v: f64,
+    /// Half sizes across (share of the width) and along (widths).
+    hu: f64,
+    hv: f64,
+    open: bool,
+    shade: f32,
+    seed: u64,
+}
+
+fn holes(variant: usize) -> Vec<Hole> {
+    let pr = profile(variant);
+    let base = 1000 * variant as u64;
+    (0..(pr.potholes + pr.filled) as i64)
+        .map(|i| {
+            let r = |j| rnd(65 + base, i, j);
+            let open = (i as usize) < pr.potholes;
+            // Most lie at the edges and in the wheel paths.
+            let u = [0.13, 0.3, 0.7, 0.87, 0.5][(r(0) * 4.6) as usize % 5] + (r(1) - 0.5) * 0.08;
+            let size = 0.2 + 0.2 * r(2); // metres, half
+            Hole {
+                u,
+                v: r(3) * LONGF,
+                hu: size / 4.5,
+                hv: size * (0.7 + 0.6 * r(4)) / 4.5,
+                open,
+                shade: if open {
+                    0.5 + 0.1 * r(5) as f32
+                } else if r(6) < 0.5 {
+                    1.1 + 0.08 * r(5) as f32
+                } else {
+                    0.74 + 0.08 * r(5) as f32
+                },
+                seed: 200 + base + i as u64,
+            }
+        })
+        .collect()
+}
+
+impl Hole {
+    fn lay(&self, t: &mut Texel, u: f64, v: f64) {
+        let long = i64::from(LONG);
+        let dv = (v - self.v + LONGF / 2.).rem_euclid(LONGF) - LONGF / 2.;
+        let (a, b) = ((u - self.u) / self.hu, dv / self.hv);
+        if a.abs() > 1.6 || b.abs() > 1.6 {
+            return;
+        }
+        // An irregular round outline: the radius wanders with the direction and finer still.
+        let r = a.hypot(b);
+        let ragged = 0.18 * (noise(self.seed, u * 30., v * 30., 30, long * 30) - 0.5)
+            + if self.open { 0.25 * (noise(self.seed + 3, u * 90., v * 90., 90, long * 90) - 0.5) } else { 0. };
+        let d = 1. + ragged - r; // inside > 0, in radii
+        let inside = smooth(-0.04, 0.08, d) as f32;
+        if self.open {
+            // Wet dark fines in the pit, smoother than the road; a ravelled pale-and-dark rim of loose stone.
+            t.shade *= 1. + (self.shade - 1.) * inside;
+            t.smooth = t.smooth.max(0.7 * inside);
+            t.pit = t.pit.max(smooth(0., 0.35, d) as f32);
+            if (-0.12..0.04).contains(&d) {
+                let stone = rnd(self.seed + 7, (u * 1100.) as i64, (v * 1100.) as i64);
+                t.groove = t.groove.max(0.55 * smooth(-0.12, 0.0, d) as f32 * f32::from(u8::from(stone < 0.6)));
+                if stone > 0.85 {
+                    t.shade *= 1.25;
+                }
+            }
+        } else {
+            t.shade *= 1. + (self.shade - 1.) * inside;
+            t.smooth = t.smooth.max(0.6 * inside);
+            if (-0.06..0.0).contains(&d) {
+                t.groove = t.groove.max(0.35);
+            }
+        }
+    }
+}
+
+/// Alligator cracking: the cells of a jittered grid about 12 cm wide, their borders cracks, in stretches a few metres
+/// long along the wheel paths and the edges.
+fn alligator(groove: &mut [f32], base: u64) {
+    const CELL: f64 = 13.; // texels
+    let (w, h) = (SIDE as usize, (SIDE * LONG) as usize);
+    let (nx, ny) = ((w as f64 / CELL).ceil() as i64, (h as f64 / CELL).round() as i64);
+    let long = i64::from(LONG);
+    let along = h as f64 / ny as f64;
+    // A cell's site; the rows wrap, so the net tiles along the road.
+    let site = |i: i64, j: i64| {
+        let k = j.rem_euclid(ny);
+        ((i as f64 + 0.15 + 0.7 * rnd(71 + base, i, k)) * CELL, (j as f64 + 0.15 + 0.7 * rnd(72 + base, i, k)) * along)
+    };
+    for y in 0..h {
+        let v = (y as f64 + 0.5) / f64::from(SIDE);
+        for x in 0..w {
+            let u = (x as f64 + 0.5) / f64::from(SIDE);
+            // Where the net lies: wheel paths and edges, in runs of a few metres.
+            let lane = [0.1, 0.3, 0.7, 0.9].iter().map(|c| (-((u - c) / 0.09).powi(2)).exp()).fold(0f64, f64::max);
+            let zone = lane * smooth(0.35, 0.55, noise(73 + base, u * 3., v * 1.2, 3, long * 6 / 5));
+            if zone < 0.05 {
+                continue;
+            }
+            let (ci, cj) = ((x as f64 / CELL) as i64, (y as f64 / along) as i64);
+            let (mut f1, mut f2) = (f64::MAX, f64::MAX);
+            for di in -1..=1 {
+                for dj in -1..=1 {
+                    let (i, j) = (ci + di, cj + dj);
+                    if !(0..nx).contains(&i) {
+                        continue;
+                    }
+                    let (sx, sy) = site(i, j);
+                    let d = (x as f64 - sx).hypot(y as f64 - sy);
+                    if d < f1 {
+                        f2 = f1;
+                        f1 = d;
+                    } else if d < f2 {
+                        f2 = d;
+                    }
+                }
+            }
+            let line = 1. - smooth(0.4, 1.6, f2 - f1);
+            let o = y * w + x;
+            groove[o] = groove[o].max((0.75 * zone.min(1.) * line) as f32);
+        }
+    }
+}
+
+/// Loose chippings over a broken lane: single stones a centimetre or three, pale and dark, thickest at the edges and
+/// over ravelled patches where the binder is gone and the aggregate lies bare (Chevron s 6175-6325).
+fn chippings(t: &mut Texel, x: usize, y: usize, u: f64, v: f64) {
+    let long = i64::from(LONG);
+    let e = u.min(1. - u);
+    let ravel =
+        smooth(0.55, 0.7, noise(77, u * 2.5, v * 1.5, 3, long * 3 / 2)) * (1. - smooth(0.25, 0.4, (u - 0.5).abs()));
+    let density = 0.03 + 0.2 * (-e / 0.08).exp() + 0.22 * ravel;
+    let (cx, cy) = ((x / 2) as i64, (y / 2) as i64);
+    if rnd(75, cx, cy) < density {
+        t.shade *= if rnd(76, cx, cy) < 0.55 { 1.18 } else { 0.78 };
+    }
+    // The bare aggregate itself is paler and coarser than the sealed road.
+    t.shade *= 1. + 0.08 * ravel as f32;
+}
+
 /// The edge of a worn road: `e` the plain distance from it as a share of the width, moved in by a crumbled fringe of
 /// small bites (at most [`BITE`] of it) on a straight line, and the loose gravel and soil (0..1) lying there. With bites
 /// of 0.05 over metres the edge read as a scalloped wavy line (user: "rough but straighter").
-pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64) -> (f64, f64) {
+pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64, bite: f64) -> (f64, f64) {
     const BITE: f64 = 0.015;
     let s = side as u64 * 11;
     let big = smooth(0.5, 0.82, noise(80 + s, v * 4., side as f64 * 3.1, long * 4, 5));
     let mid = noise(81 + s, v * 24., u * 30., long * 24, 30) - 0.5;
     let fine = noise(82 + s, u * 140., v * 140., 140, long * 140) - 0.5;
-    let shifted = e - BITE * big - 0.012 * mid - 0.008 * fine;
+    let shifted = e - BITE * bite * big - 0.012 * mid - 0.008 * fine;
     let gravel = (1. - smooth(0.0, 0.075, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
     (shifted, gravel.clamp(0., 1.))
 }
@@ -335,7 +571,9 @@ mod tests {
             let cracked = w.texels.iter().filter(|t| t.groove > 0.3).count() as f64 / n;
             let patched = w.texels.iter().filter(|t| t.shade != 1.).count() as f64 / n;
             assert!((0.002..0.08).contains(&cracked), "cracks {variant} {cracked}");
-            assert!((0.003..0.25).contains(&patched), "patches {variant} {patched}");
+            // A broken road's ravelled patches and loose chippings tone much of it.
+            let most = if variant == 3 { 0.6 } else { 0.25 };
+            assert!((0.003..most).contains(&patched), "patches {variant} {patched}");
         }
         // The new road keeps only the edge's own crack.
         let w = Wear::generate(NEW);
@@ -346,20 +584,32 @@ mod tests {
     }
 
     #[test]
-    fn only_the_trench_variant_has_a_trench_and_all_variants_are_drawn() {
+    fn the_draw_gives_fresh_worn_and_patched_never_rough() {
         let draws: Vec<usize> = (0..400).map(|i| variant_at(f64::from(i) * 250.)).collect();
-        for v in 0..NEW {
+        for v in 0..3 {
             assert!(draws.contains(&v), "variant {v}");
         }
-        assert!(!draws.contains(&NEW) && !draws.contains(&UNPAVED));
-        assert!(draws.iter().filter(|v| **v == 3).count() < 100);
+        assert!(!draws.contains(&3) && !draws.contains(&NEW) && !draws.contains(&UNPAVED));
+    }
+
+    #[test]
+    fn only_a_rough_road_has_potholes_and_a_worn_one_hardly_a_crack() {
+        let pits = |v: usize| Wear::generate(v).texels.iter().filter(|t| t.pit > 0.5).count();
+        assert!(pits(3) > 0, "rough");
+        assert!((0..VARIANTS).filter(|v| *v != 3).all(|v| pits(v) == 0));
+        let cracked = |v: usize| Wear::generate(v).texels.iter().filter(|t| t.groove > 0.3).count();
+        let (worn, patched, rough) = (cracked(1), cracked(2), cracked(3));
+        assert!(worn * 3 < patched && worn * 3 < rough, "{worn} {patched} {rough}");
+        // Some of a patched road's fills are paler than the road, some darker.
+        let w = Wear::generate(2);
+        assert!(w.texels.iter().any(|t| t.shade > 1.08) && w.texels.iter().any(|t| t.shade < 0.85));
     }
 
     #[test]
     fn the_edge_loses_ground_and_collects_gravel() {
-        let (e, gravel) = edge(0, 0.01, 0.3, 0.01, 8);
+        let (e, gravel) = edge(0, 0.01, 0.3, 0.01, 8, 1.);
         assert!(e < 0.01 && gravel > 0.3, "{e} {gravel}");
-        assert!(edge(0, 0.3, 0.3, 0.3, 8).1 == 0.);
+        assert!(edge(0, 0.3, 0.3, 0.3, 8, 1.).1 == 0.);
     }
 
     #[test]

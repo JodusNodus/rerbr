@@ -350,6 +350,22 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   meshes vanish. Overlays take values through `Look::values` (the gain step key gave 5x light). Chevron: tint [1 1 1],
   contrast 0.35, grain 0.6, tracks 0.9, leaves 0.35, wear 1.0, mouths 0.8, normal 1.0, paint 0.2, gains about 0.15-0.78 (road luma
   ~110).
+- Conditions read apart (5 Dec, brief "road wear"; lab Chevron 5.95-6.55 with `lab-look.json`, 100 m of each condition,
+  sheets reference | before | after /tmp/spa26/wear/sheet-a2.jpg, down-view strip /tmp/spa26/wear/strip-a3.jpg; before all
+  five drew the same even grey and gravel 0.2-0.7 drew nothing). Worn: paler (`roadwear::TONE` 1.06), aggregate speckle
+  x1.6 (`GRAIN`), wheel paths 4 % paler (`TRACKS` -0.4), 3 cracks and one centre seam (was 30 cracks, 5 sealed). Patched:
+  2 strips and 5 squares plus the cut across, 45 % of the fills paler (x1.10-1.18), the rest darker (x0.74-0.86), each
+  cut sealed by a whole dark band (`seal` 0.4), 12 cracks. Rough: 3 open potholes (dark wet fines, ravelled rim, sunk in
+  the normal map: `Texel::pit`) and 4 patched ones per repeat, 0.4-0.8 m, at the edges and wheel paths; alligator nets
+  (13-texel cells) in runs along the wheel paths and edges; ravelled patches with loose chippings; no dark wheel bands
+  (`TRACKS` 0); edge bites x3 (`BITES`). Fresh and new draw byte for byte as before. `variant_at` never draws rough any
+  more (a drawn 3 is worn): potholes lie only where a stretch names rough (moves Spa 13, Wanne 11, Theux 4, Chevron 2
+  unnamed stretches to worn; they also lose `grip::WORN`'s coarse id 69).
+- Hand gravel (`roaddirt::gravel`): a band at the named side, [0.42 0.40 0.355] (about 1.3x the road's rendered luma),
+  stones in pale and dark 2-texel clumps, reach 0.07 + 0.12 x amount of the width, flat along the apron to ragged ends.
+  The apron's u runs from the road's right edge to its left (`look::cover`): hand gravel and leaves were drawn on the
+  side opposite the one named; both are mirrored right now (the grip's `fan` was right). Side-road mouths
+  (`road::dirt_texture`) share the old convention: unchecked.
 - Wear (`roadwear.rs`): four variants (`roadwear::Profile`, `variant_at`; plain A 35 %, plain B 30 %, patched 20 %, trench 15 %),
   own seeds, crack walks along edges and wheel tracks in stretches, saw-cut repairs (`roadwear::patches`; fresh x0.66-0.75, old
   x0.83-0.89 or 1.08-1.13, 3.5 cm seam), wheel paths 11 % darker and 40 % smoothed, `road::fine_chip` grain (one hue).
