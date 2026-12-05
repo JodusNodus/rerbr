@@ -557,9 +557,10 @@ const PALETTE: [[f32; 3]; 7] = [
 
 /// The colour the blades keep of the table above (luminance unchanged): the tufts read 50 % more saturated than Crequy's grass.
 const KEEP: f32 = 0.5;
-/// The colour the blades keep of the meadow material's (`greens`; luminance unchanged): at all of it the verges read 1.4
-/// times as saturated as the onboard video's (Spa Rally 2026 run 42, 57 pairs of shot and frame), lime against its olive.
-const MATERIAL_KEEP: f32 = 0.4;
+/// The colour the blades keep with the meadow material (`greens`; luminance unchanged), in the tall tufts and in the fine
+/// sward: at all of it the verges read 1.4 times as saturated as the onboard video's (Spa Rally 2026 run 42, 57 pairs of
+/// shot and frame), lime against its olive. The tall tufts keep more: their straw is the uncut verge's colour.
+const MATERIAL_KEEP: (f32, f32) = (0.7, 0.4);
 
 /// The palette's green entries (fresh, olive, yellow-green, grey-green): with the ground's grass material
 /// (`--ground-material`) their blades take its own colours instead ([`atlas_with`]).
@@ -567,7 +568,10 @@ const GREENS: [usize; 4] = [0, 1, 2, 6];
 /// How far a dry blade leans from the material's colour to its palette straw or brown with the ground's grass material,
 /// in the tall tufts (the rank verge and the field's tussocks: the video's dead stalks) and in the fine sward (0.3 there
 /// drew pale blotches: piece 5.35-5.65 p90 luma 98 against the lawn's 88).
-const DRY_SHARE: (f32, f32) = (0.65, 0.12);
+const DRY_SHARE: (f32, f32) = (0.9, 0.12);
+/// How far a green blade of the tall tufts leans from the material's colour to its palette's olive: the uncut verge
+/// between the asphalt and the fence is straw to olive in the video (Chevron s 5900-6425), the pasture behind it green.
+const TALL_GREEN: f32 = 0.4;
 /// A blade's brightness with the ground's grass material: (back blades' share, its rise to the front) x (the base's,
 /// its rise to the tip by the root of the height), about 0.96 of the material on the whole (the drawn ramp 0.8-1.1 x
 /// 0.5-1.05 made the sward 16 % darker than the bare lawn beside it).
@@ -825,11 +829,14 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize, greens: Optio
             Some(g) if !g.is_empty() => {
                 let own = g[(random.next() * g.len() as f32) as usize % g.len()].map(|v| v / TONE);
                 let share = match (GREENS.contains(&index), row) {
+                    (true, 0) => TALL_GREEN,
                     (true, _) => 0.,
                     (false, 0) => DRY_SHARE.0,
                     _ => DRY_SHARE.1,
                 };
-                [0, 1, 2].map(|k| own[k] + (PALETTE[index][k] - own[k]) * share)
+                // A green blade leans to the olive (only in the tall tufts), a dry one to its own straw or brown.
+                let to = if GREENS.contains(&index) { PALETTE[1] } else { PALETTE[index] };
+                [0, 1, 2].map(|k| own[k] + (to[k] - own[k]) * share)
             }
             _ => PALETTE[index],
         };
@@ -904,7 +911,14 @@ fn clump(column: usize, row: usize, out: &mut [u8], stride: usize, greens: Optio
             }
             let rgb = if a > 0. { c.map(|v| v / a) } else { mean };
             let grey = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-            let rgb = rgb.map(|v| grey + (v - grey) * if greens.is_some() { MATERIAL_KEEP } else { KEEP });
+            let rgb = rgb.map(|v| {
+                grey + (v - grey)
+                    * match (greens.is_some(), row) {
+                        (true, 0) => MATERIAL_KEEP.0,
+                        (true, _) => MATERIAL_KEEP.1,
+                        _ => KEEP,
+                    }
+            });
             let at = ((row * CELL + y) * stride + column * CELL + x) * 4;
             out[at..at + 3].copy_from_slice(&rgb.map(|v| v.round() as u8));
             out[at + 3] = (a / (SUPER * SUPER) as f32 * 255.).round() as u8;
@@ -1091,8 +1105,8 @@ pub fn section(texture: &str, cover: &str, tint: Option<&str>, rect: [f64; 4]) -
                 // The low things (clover, fallen leaves) are rarer than the sward.
                 (random.between(0.7, 1.0) * FULLER.1, [1.0, 1.0, 0.6, 0.25, 0.3, 0.15, 0.25, 1.0][column])
             } else {
-                // Tall tufts, as many dry ones (straw, brown, pale: the rank grass's dead stalks) as green; the dock rare.
-                (random.between(0.9, 1.4) * FULLER.0, [0.3, 0.25, 0.3, 0.3, 0.3, 0.1, 0.25, 0.3][column])
+                // Tall tufts, mostly dry ones (straw, brown, pale: the rank grass's dead stalks); the dock rare.
+                (random.between(0.9, 1.4) * FULLER.0, [0.15, 0.25, 0.4, 0.15, 0.4, 0.05, 0.25, 0.4][column])
             };
             keys.push((
                 format!("group0_piece{}", row * COLUMNS + column),
