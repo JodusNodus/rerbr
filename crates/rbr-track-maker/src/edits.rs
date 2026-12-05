@@ -190,6 +190,14 @@ pub fn drop_trees(placements: &mut Vec<TreePlacement>, edits: &ed::Edits) -> (us
     (trees, shrubs)
 }
 
+/// The trees of `before` that stand nowhere in `after` (by place): the ones the edits took away, for the ground they
+/// leave (`build::Input::felled`). Shrubs are not trees here.
+pub fn felled(before: Vec<TreePlacement>, after: &[TreePlacement]) -> Vec<TreePlacement> {
+    let place = |t: &TreePlacement| (t.e.to_bits(), t.n.to_bits());
+    let standing: std::collections::HashSet<_> = after.iter().map(place).collect();
+    before.into_iter().filter(|t| t.kind != TreeKind::Shrub && !standing.contains(&place(t))).collect()
+}
+
 fn tree_kind(k: ed::TreeKind) -> TreeKind {
     match k {
         ed::TreeKind::Conifer => TreeKind::Conifer,
@@ -748,6 +756,18 @@ mod tests {
             cover: Default::default(),
             source: crate::trees::Source::Lidar,
         }
+    }
+
+    #[test]
+    fn the_felled_are_the_trees_that_stand_no_more_and_no_shrubs() {
+        let before = vec![
+            placement(0., 0., TreeKind::Broadleaf),
+            placement(10., 0., TreeKind::Conifer),
+            placement(20., 0., TreeKind::Shrub),
+        ];
+        let after = vec![placement(0., 0., TreeKind::Broadleaf), placement(30., 0., TreeKind::Broadleaf)];
+        let felled = felled(before, &after);
+        assert_eq!(felled.iter().map(|t| t.e).collect::<Vec<_>>(), vec![10.]);
     }
 
     #[test]

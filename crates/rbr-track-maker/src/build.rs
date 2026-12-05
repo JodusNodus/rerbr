@@ -248,6 +248,9 @@ pub struct Input<'a> {
     pub landuse: Option<&'a crate::osm::Landuse>,
     /// LiDAR trees and the models they are drawn from (cards only), `None` for none.
     pub trees: Option<(&'a [TreePlacement], &'a Models)>,
+    /// The trees the hand edits took away (`edits::felled`): not drawn, but where they stood in a wood the ground stays
+    /// the wood's floor (a clear-fell is brash and stumps on litter, not meadow).
+    pub felled: &'a [TreePlacement],
     /// Utility poles, pylons and their wires from the LiDAR, `None` for none.
     pub poles: Option<&'a poles::Set>,
     /// Buildings (walls and roofs) beside the road, `None` for none.
@@ -336,6 +339,16 @@ pub struct Input<'a> {
 }
 
 impl<'a> Input<'a> {
+    /// The woods' crowns over the ground: the standing trees' and the felled ones' ([`Input::felled`]).
+    fn crowns(&self) -> Option<litter::Crowns> {
+        let (placements, _) = self.trees?;
+        Some(if self.felled.is_empty() {
+            litter::Crowns::new(placements)
+        } else {
+            litter::Crowns::new(&[placements, self.felled].concat())
+        })
+    }
+
     /// The photo folders the build reads: the base packs (`ground_detail`, `woods_detail`) overridden slot by
     /// slot by the surf packs (`surf_ground`, `surf_woods`); `None` without `ground_detail`.
     pub fn photo_pack(&self) -> Option<detail::Pack<'a>> {
@@ -1840,7 +1853,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if input.road_texture.is_some() {
         // Grip across and along the road: the ids of the paved edge, dirty stretches and the verge (`grip`), by centroid,
         // only the material changes. Mouths: the side roads', the tracks' and the yards' (loose ground by the road).
-        let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
+        let crowns = input.crowns();
         let centre = |t: &Triangle| [0, 1].map(|k| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.);
         let mut arcs: Vec<f64> = mouths.iter().map(|m| m.arc).collect();
         if input.yards.is_some() || input.edits.is_some() {
@@ -1965,7 +1978,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // slab floating on the verge (user, 2026-11-30).
     let mut shoulders = BTreeMap::<(i32, usize), Vec<Triangle>>::new();
     if look.is_some() && pavement.is_some() && input.road_texture.is_some() && input.ground_material.is_none() {
-        let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
+        let crowns = input.crowns();
         let wood = |e: f64, n: f64| {
             crowns.as_ref().map_or(0., |c| f64::from(c.coverage(e, n, bank::GROW)).clamp(0., 1.))
         };
@@ -2223,7 +2236,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         )
     });
     let bank_props = input.bank_props.then_some(input.trees).flatten().map(|(placements, _)| {
-        let crowns = litter::Crowns::new(placements);
+        let crowns = input.crowns().unwrap_or_else(|| litter::Crowns::new(placements));
         bankprops::build(
             &road_line.points,
             &bankprops::Context {
@@ -2293,7 +2306,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let aligned = if input.ground_image.is_some() { [0., 0.] } else { origin };
     let mut tiles = BTreeMap::<(usize, usize, (i64, i64)), Builder>::new();
     // Leaf litter under the woods' crowns (the photo shows their canopy, not the floor).
-    let crowns = input.trees.map(|(placements, _)| litter::Crowns::new(placements));
+    let crowns = input.crowns();
     // Crown cover averaged over about 20 m for the litter's distance fade (closed woods keep their floor).
     let cover_grid = crowns.as_ref().map(|c| c.cover_grid());
     let detail = match (input.photo_pack(), input.ground_image) {
@@ -4370,6 +4383,7 @@ mod tests {
             far_ground: None,
             ground_image: None,
             trees: None,
+            felled: &[],
             poles: None,
             buildings: None,
             building_dump: None,

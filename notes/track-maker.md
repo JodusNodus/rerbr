@@ -430,6 +430,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   class corners' litter and `bankprops`' faces: a cut's lower face, further from the trees on its top, drew as a slab
   of meadow grass below the litter (Chevron 10.2 km left; at 20-30 degrees a low bump by a hedge lost its grass, 4.65 km). The
   class corners turn `CLASS_LEAD` 6 degrees earlier: lawn triangles were left bare at the rule's edge.
+  The trees the hand edits take away (`edits::felled`, `Input::felled`) still count for the ground's crowns (`Input::crowns`:
+  floor, paint, grip, shoulders, bank props): a clear-fell is the wood's floor with its logs and stumps, not meadow (Chevron
+  13.3 km); a lone field tree taken away is no wood and leaves grass.
 - Litter (`litter.rs`): under crowns of trees with 3+ others within 12 m, `LITTER` 1.12/0.92/0.6 x luma held to 32-58, 0.7-1.15 of
   the crown radius; `litter::floor_hue` drifts over 3-8 m. `Crowns::paint_bases` darkens a soft apron round every non-shrub tree ≥
   4 m (radius 1 + 0.03 h, to 2.2x, 70 % to a dark brown).

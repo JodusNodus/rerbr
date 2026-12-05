@@ -1187,9 +1187,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     // Hand edits: additions (trees, hedges' shrubs) first so the entries and the removal discs match every placed
     // tree and shrub whatever its source; the ground cover is seeded after the discs, as before.
     let (mut trees_dropped, mut shrubs_dropped) = (0, 0);
+    let mut felled = Vec::new();
     if let Some((_, e)) = &edits {
+        let before = placements.clone();
         crate::edits::apply_trees(&mut placements, e, &|e, n| bare(e, n), &mut v2);
         (trees_dropped, shrubs_dropped) = crate::edits::drop_trees(&mut placements, e);
+        felled = crate::edits::felled(before, &placements);
+        say!("edits: {} trees taken away; where they stood in a wood the ground stays its floor", felled.len());
         if !e.covers.is_empty() {
             // Ground cover keeps the shrubs' clearances from the line and the paved edge.
             let seeded = crate::cover::seed(&e.covers, &|e, n| bare(e, n));
@@ -1357,6 +1361,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         mud_detail: a.mud_detail.as_deref(),
         rock: rock.as_ref(),
         trees: models.as_ref().map(|m| (placements.as_slice(), m)),
+        felled: &felled,
         poles: overhead.as_ref(),
         buildings: building_set.as_ref(),
         building_dump: Some(&building_dump),
