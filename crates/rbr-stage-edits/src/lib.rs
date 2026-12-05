@@ -58,6 +58,11 @@
 //!   is left out.
 //! - `walls`: `{line: [[e, n], ...], type?: "drystone" | "mortared_stone" | "concrete" | "rendered", height?, thickness?}`:
 //!   a wall drawn like the OSM walls (default drystone, 1.2 m high, 0.4 m thick); within 15 m of the road it collides.
+//! - `parapets`: `{e, n, left?: "stone" | "railing" | "none", right?: the same, colour?}`: the bridge whose deck lies within
+//!   30 m of the point takes these parapets, left and right as driven (the route's direction); a side not named keeps the
+//!   stone parapet. `railing` is a steel railing (posts every 2 m, rails at 0.35, 0.68 and 1.0 m) in `colour`
+//!   (`"#rrggbb"`, default a weathered green) that keeps the parapet's collision; `none` leaves the side open, without
+//!   collision.
 //! - `model_tints`: `{id, tint: [r, g, b]}`: every library model `id` in the stage (placed here or substituted by the build)
 //!   draws with its texture's colour multiplied by `tint` (each 0 to 1.5).
 //!
@@ -123,6 +128,8 @@ pub struct Edits {
     pub walls: Vec<Wall>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_tints: Vec<ModelTint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parapets: Vec<Parapet>,
 }
 
 /// How far an override's point may be from a generated building, metres.
@@ -176,10 +183,15 @@ impl Style {
 
     /// The wall colour as RGB.
     pub fn rgb(&self) -> Option<[u8; 3]> {
-        let c = self.colour.as_deref()?.strip_prefix('#')?;
-        let v = u32::from_str_radix(c, 16).ok().filter(|_| c.len() == 6)?;
-        Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+        hex_rgb(self.colour.as_deref()?)
     }
+}
+
+/// `"#rrggbb"` as RGB.
+pub fn hex_rgb(text: &str) -> Option<[u8; 3]> {
+    let c = text.strip_prefix('#')?;
+    let v = u32::from_str_radix(c, 16).ok().filter(|_| c.len() == 6)?;
+    Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
 }
 
 /// An override of a generated building, found by `(e, n)` (within `radius`, default [`BUILDING_RADIUS`]) or by its OSM way
@@ -563,6 +575,33 @@ pub struct Wall {
     pub thickness: f64,
 }
 
+/// What stands along one side of a bridge's deck.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParapetType {
+    #[default]
+    Stone,
+    Railing,
+    None,
+}
+
+/// How far (m) a [`Parapet`]'s point may lie from the deck of the bridge it names.
+pub const PARAPET_RADIUS: f64 = 30.;
+
+/// The parapets of the bridge nearest `(e, n)` (within [`PARAPET_RADIUS`] of its deck), left and right as driven.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Parapet {
+    pub e: f64,
+    pub n: f64,
+    #[serde(default)]
+    pub left: ParapetType,
+    #[serde(default)]
+    pub right: ParapetType,
+    /// `"#rrggbb"`, a railing's colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
 /// A colour for every drawn library model of one id: its texture times `tint`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelTint {
@@ -885,6 +924,7 @@ impl Edits {
             out.poles.extend(e.poles);
             out.walls.extend(e.walls);
             out.model_tints.extend(e.model_tints);
+            out.parapets.extend(e.parapets);
         }
         (out, warnings)
     }
@@ -1181,6 +1221,20 @@ mod tests {
         assert!(edits.overhang[0].contains(12.9, 0.) && !edits.overhang[0].contains(13.1, 0.));
         assert!(!edits.overhang[1].contains(1.1, 0.));
         assert!(!Edits::new("x").to_json().contains("overhang"));
+    }
+
+    #[test]
+    fn parapets_parse_with_stone_where_a_side_is_not_named() {
+        let text = r##"{"version": 2, "parapets": [{"e": 1, "n": 2, "left": "railing", "colour": "#3f6b4a"},
+            {"e": 3, "n": 4, "right": "none"}]}"##;
+        let edits = Edits::from_json(text).unwrap();
+        let p = &edits.parapets;
+        assert_eq!((p[0].left, p[0].right), (ParapetType::Railing, ParapetType::Stone));
+        assert_eq!(p[0].colour.as_deref().and_then(hex_rgb), Some([0x3f, 0x6b, 0x4a]));
+        assert_eq!((p[1].left, p[1].right, p[1].colour.as_deref()), (ParapetType::Stone, ParapetType::None, None));
+        assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
+        assert!(!Edits::new("x").to_json().contains("parapets"));
+        assert!(Edits::from_json(r#"{"version": 2, "parapets": [{"e": 1, "n": 2, "left": "glass"}]}"#).is_err());
     }
 
     #[test]

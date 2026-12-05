@@ -2082,7 +2082,28 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         gutter_variants.entry(gain).or_default().extend_from_slice(triangles);
     }
     // Bridges: slabs and parapets; the parapets join the collision.
-    let decks: Vec<deck::Deck> = input.bridges.iter().map(|b| deck::build(b, ground_id, UV_PERIOD)).collect();
+    // The edits' `parapets` change a bridge's sides (railing, open); the others keep their stone parapets.
+    let parapets = input.edits.map_or(&[][..], |a| &a.edits.parapets[..]);
+    let (sides, unmatched) = deck::sides(input.bridges, parapets);
+    for &k in &unmatched {
+        let p = &parapets[k];
+        control.say(&format!("edits: parapets at {:.1}, {:.1} matched nothing (no bridge within 30 m)", p.e, p.n));
+    }
+    if !parapets.is_empty() {
+        let changed: Vec<String> = input
+            .bridges
+            .iter()
+            .zip(&sides)
+            .filter(|(_, s)| **s != deck::Sides::default())
+            .map(|(b, s)| {
+                let p = b.deck.points[b.deck.points.len() / 2];
+                format!("{:.0}, {:.0} left {:?} right {:?}", p[0], p[1], s.kinds[0], s.kinds[1]).to_lowercase()
+            })
+            .collect();
+        control.say(&format!("edits: parapets changed on {} bridges: {}", changed.len(), changed.join("; ")));
+    }
+    let decks: Vec<deck::Deck> =
+        input.bridges.iter().zip(&sides).map(|(b, s)| deck::build(b, ground_id, UV_PERIOD, s)).collect();
     // The props library, when open, textures the listed guard rails and the wooden poles (the opt-in): without it
     // (or without the asset) the lines stay flat and the build is byte-identical.
     let has_model = |id: &str| input.model_props.map(|(models, _)| models.index().get(id).is_some()).unwrap_or(false);
@@ -3814,6 +3835,33 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             fence_lines.len(),
             pasture[0].collision.len() + pasture[1].collision.len()
         ));
+    }
+    // The bridges' railings (the edits' `parapets`), a flat material per colour.
+    let mut railings = BTreeMap::<[u8; 3], Vec<Triangle>>::new();
+    for d in decks.iter().filter(|d| !d.railing.is_empty()) {
+        railings.entry(d.colour).or_default().extend_from_slice(&d.railing);
+    }
+    if !railings.is_empty() {
+        let names_of: Vec<String> =
+            railings.keys().map(|c| format!("railing{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
+        let pieces: Vec<(&str, [f32; 4], &[Triangle], u8)> = names_of
+            .iter()
+            .zip(&railings)
+            .map(|(name, (c, t))| (name.as_str(), [c[0], c[1], c[2], 255].map(|v| f32::from(v) / 255.), &t[..], 1))
+            .collect();
+        let n = write_flat(
+            &pieces,
+            BARRIER_DRAW + 100.,
+            size,
+            aligned,
+            origin,
+            &mut objects,
+            &mut bank,
+            &mut sections,
+            &mut names,
+        )?;
+        drawn_triangles += n;
+        control.say(&format!("bridge railings: {n} triangles"));
     }
     if !hand.is_empty() || cover.iter().any(|c| !c.is_empty()) {
         let [gravel, dirt, lawn, pasture_cover] = &cover;
