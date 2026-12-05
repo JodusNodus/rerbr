@@ -65,8 +65,9 @@ const UV_PERIOD: f64 = 4.;
 /// Flat colours of the road and the ground, until textures come.
 const ROAD_COLOUR: [f32; 4] = [0.32, 0.32, 0.33, 1.];
 const GROUND_COLOUR: [f32; 4] = [0.30, 0.38, 0.20, 1.];
-/// A bridge's slab and parapets: weathered stone.
-const DECK_COLOUR: [f32; 4] = [0.42, 0.40, 0.37, 1.];
+/// A bridge's slab and parapets: weathered stone, a roadside wall's tone (`wear::STONE_TONES`). At 0.42 the parapets
+/// drew white in the light, where the bridges' sides are dark stone and green railings (Street View, Chevron route 12390).
+const DECK_COLOUR: [f32; 4] = [0.20, 0.195, 0.18, 1.];
 /// A drawn ground corner this far over the open ground (`Input::bare`) is under a bridge's causeway: it is opened.
 const CAUSEWAY: f64 = 0.02;
 

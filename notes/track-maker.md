@@ -261,7 +261,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (width + 0.5 m, 1:1 sides); `bridge::refine` takes extent, height and width from class 10 (12+ returns a metre): 2.7 km deck 33
   m, 9.4 km 31 m (OSM ways 916773019, 342138355); ends rise at 3 %. `deck`: ground opened to the bare valley, slab 0.6 m, parapets
   0.9 m (the video's estimate) x 0.35 m colliding on the ground id; the slab top (`deck::is_slab_top`) is drawn with the near
-  ground (it read white). No water (a footprint patch ends abruptly). Culverts under 2 m are driven as dips.
+  ground (it read white). The parapets' stone is a roadside wall's tone (`DECK_COLOUR` 0.20; at 0.42 they drew white, Street
+  View's are dark stone and green railings, Chevron route 12390). No water (a footprint patch ends abruptly). Culverts under 2 m
+  are driven as dips.
 
 ## Ground mesh and collision
 
