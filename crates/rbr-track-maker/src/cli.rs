@@ -553,13 +553,25 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     } else {
         None
     };
-    // The line the road is looked for about: the route, moved onto the surveyed road where the published line lies
-    // further off it than the fit reaches. Route metres stay the published line's (`route_to_arc` projects them).
+    // The road look's unpaved stretches (route metres), and OSM's unpaved ways about them: the lanes' own lines.
+    let loose = a.road_look.as_deref().map(crate::look::Look::load).transpose()?.map_or_else(Vec::new, |l| l.loose());
+    let lane_ways = if loose.is_empty() || matches!(a.osm_roads.as_deref(), None | Some("off")) {
+        Vec::new()
+    } else {
+        let on_lane = |s: &f64| loose.iter().any(|l| (l.0 - 50. ..l.1 + 50.).contains(s));
+        let about: Vec<[f64; 2]> =
+            full.points.iter().zip(&full.at).filter(|(_, s)| on_lane(s)).map(|(p, _)| [p[0], p[1]]).collect();
+        let ways = if about.is_empty() { Vec::new() } else { crate::osm::fetch_highways(&cache, &about)? };
+        ways.into_iter().filter(osmroads::unpaved).map(|w| w.line).collect()
+    };
+    // The line the road is looked for about: the route, moved onto the surveyed road (an unpaved lane's way where the
+    // survey holds none) where the published line lies further off it than the fit reaches. Route metres stay the
+    // published line's (`route_to_arc` projects them).
     let line = match picc_edges.as_ref().filter(|_| !a.no_fit) {
         Some((edges, _)) => {
-            let (moved, stretches) = edges.onto_survey(&full);
+            let (moved, stretches) = edges.onto_survey(&full, &crate::roadfit::RoadEdges::new(&lane_ways), &loose);
             for (start, end, most) in &stretches {
-                say!("route {start:.0}-{end:.0} m: the surveyed road lies up to {most:+.1} m beside it (left +), moved onto it");
+                say!("route {start:.0}-{end:.0} m: the surveyed road or the lane's way lies up to {most:+.1} m beside it (left +), moved onto it");
             }
             let on = |s: f64| route_to_arc(&full, &moved, s);
             if stretches.is_empty() {
@@ -622,8 +634,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("fit") => false,
         Some(other) => return Err(format!("--road-line: paved or fit, not {other}")),
     };
-    // The road look's unpaved stretches (route metres) as arcs of a line: the strip keeps to a lane's width along them.
-    let loose = a.road_look.as_deref().map(crate::look::Look::load).transpose()?.map_or_else(Vec::new, |l| l.loose());
+    // As arcs of a line: the strip keeps to a lane's width along them.
     let lanes = |line: &Line| -> Vec<(f64, f64)> {
         loose.iter().map(|&(a, b)| (route_to_arc(&full, line, a), route_to_arc(&full, line, b))).collect()
     };

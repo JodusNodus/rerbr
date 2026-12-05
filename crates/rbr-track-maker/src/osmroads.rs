@@ -115,6 +115,17 @@ pub fn drivable(h: &Highway) -> bool {
     }
 }
 
+/// Whether a way is an unpaved road or track a car follows, not a path: a loose `surface`, or a `track` without one
+/// that is not grade 1 (as the road look's unpaved stretches, `road-look-auto.py`).
+pub fn unpaved(h: &Highway) -> bool {
+    let path = matches!(h.class.as_str(), "path" | "footway" | "cycleway" | "bridleway" | "steps" | "pedestrian");
+    !path
+        && match h.surface.as_deref() {
+            Some(s) => crate::yards::tagged(s).is_some(),
+            None => h.class == "track" && h.tracktype.as_deref() != Some("grade1"),
+        }
+}
+
 /// The width of a way's road, metres: the tag, else what its class usually is.
 pub fn default_width(h: &Highway) -> f64 {
     h.width.unwrap_or(match h.class.as_str() {

@@ -70,6 +70,9 @@ const MOVE: f64 = 8.;
 const FAR_REACH: f64 = 30.;
 const FAR_FROM: f64 = 5.;
 const FAR_STEP: f64 = 2.;
+/// The offset from which the line moves onto an unpaved lane's own way: nothing in the cloud or the survey finds the
+/// lane for the fit, so less is left to it.
+const LANE_FROM: f64 = 1.5;
 const PICC_CELL: f64 = 20.;
 const PICC_REACH: f64 = 9.;
 const PICC_COS: f64 = 0.8660254037844386;
@@ -239,33 +242,43 @@ impl RoadEdges {
     /// offsets are median filtered over 30 m and smoothed (sigma 15 m). A published line can lie further off the road
     /// than the fit reaches ([`REACH`]): Chevron's ran up to 11 m beside the main road at 9.4-10.4 km and the fit drew
     /// a narrow strip under the bank there.
-    pub fn onto_survey(&self, line: &Line) -> (Line, Vec<(f64, f64, f64)>) {
+    ///
+    /// Along `loose` (the line's arcs where the stage road is unpaved) a station without a surveyed pair takes the
+    /// crossing of `lanes` (the unpaved ways' own lines, OSM's) as the middle, and the line moves from [`LANE_FROM`]
+    /// off it: the survey holds no forest lane, and Theux's published line ran up to 11.5 m beside its lane at
+    /// 0.35-1.27 km, through the trees (the LiDAR's ground shows the lane on OSM's way).
+    pub fn onto_survey(&self, line: &Line, lanes: &RoadEdges, loose: &[(f64, f64)]) -> (Line, Vec<(f64, f64, f64)>) {
         let count = (line.length() / FAR_STEP) as usize + 1;
         let mut last = 0.;
-        let found: Vec<Option<f64>> = (0..count)
+        let (found, on_lane): (Vec<Option<f64>>, Vec<bool>) = (0..count)
             .map(|k| {
-                let hits = self.crossings_within(line, k as f64 * FAR_STEP, FAR_REACH);
-                let middle = hits
+                let (s, near) = (k as f64 * FAR_STEP, last);
+                let nearest = |a: &f64, b: &f64| (a - near).abs().total_cmp(&(b - near).abs());
+                let hits = self.crossings_within(line, s, FAR_REACH);
+                let pair = hits
                     .windows(2)
                     .filter(|w| (NARROWEST..=WIDEST).contains(&(w[1] - w[0])))
                     .map(|w| (w[0] + w[1]) / 2.)
-                    .min_by(|a, b| (a - last).abs().total_cmp(&(b - last).abs()));
+                    .min_by(nearest);
+                let lane = pair.is_none() && loose.iter().any(|l| (l.0..l.1).contains(&s));
+                let middle =
+                    if lane { lanes.crossings_within(line, s, FAR_REACH).into_iter().min_by(nearest) } else { pair };
                 match middle {
                     Some(m) if (m - last).abs() < 6. || m.abs() < 3. => {
                         last = m;
-                        Some(m)
+                        (Some(m), lane)
                     }
                     Some(_) => {
                         last *= 0.9;
-                        None
+                        (None, false)
                     }
                     None => {
                         last *= 0.97;
-                        None
+                        (None, false)
                     }
                 }
             })
-            .collect();
+            .unzip();
         let known: Vec<usize> = (0..count).filter(|&k| found[k].is_some()).collect();
         if known.is_empty() {
             return (line.clone(), Vec::new());
@@ -306,7 +319,8 @@ impl RoadEdges {
         // 1 from 20 m before a stretch over `FAR_FROM` off, 0 from 60 m before it.
         let mean =
             |v: &[f64], k: usize, half: usize| around(k, half).map(|j| v[j]).sum::<f64>() / (2 * half + 1) as f64;
-        let far: Vec<f64> = smooth.iter().map(|m| if m.abs() > FAR_FROM { 1. } else { 0. }).collect();
+        let from = |k: usize| if on_lane[k] { LANE_FROM } else { FAR_FROM };
+        let far: Vec<f64> = (0..count).map(|k| if smooth[k].abs() > from(k) { 1. } else { 0. }).collect();
         let gate: Vec<f64> = (0..count).map(|k| (3. * mean(&far, k, 30)).min(1.)).collect();
         let moved: Vec<f64> = (0..count).map(|k| smooth[k] * mean(&gate, k, 10)).collect();
         let at = |s: f64| {
@@ -735,7 +749,8 @@ mod tests {
         let edge = |side: f64| (0..=700).map(|i| [f64::from(i), middle(f64::from(i)) + side * 3.4]).collect::<Vec<_>>();
         let side_road = |y: f64| vec![[100., y], [140., y]];
         let edges = RoadEdges::new(&[edge(1.), edge(-1.), side_road(-10.), side_road(-14.)]);
-        let (moved, stretches) = edges.onto_survey(&route);
+        let none = RoadEdges::new(&[]);
+        let (moved, stretches) = edges.onto_survey(&route, &none, &[]);
         assert_eq!(moved.points.len(), route.points.len());
         for (p, q) in route.points.iter().zip(&moved.points) {
             let off = q[1] - middle(p[0]);
@@ -748,7 +763,28 @@ mod tests {
         assert_eq!(stretches.len(), 1);
         assert!(stretches[0].0 > 130. && stretches[0].1 < 560. && (stretches[0].2 - 11.).abs() < 0.5, "{stretches:?}");
         // No surveyed edges: the line as it is.
-        assert_eq!(RoadEdges::new(&[]).onto_survey(&route).0.points, route.points);
+        assert_eq!(none.onto_survey(&route, &none, &[]).0.points, route.points);
+    }
+
+    #[test]
+    fn a_line_beside_an_unpaved_lane_moves_onto_its_way_where_the_road_is_unpaved() {
+        let route = Line::new((0..=700).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 701]);
+        // The survey holds the road to 200 m, on the line; from there a lane's way runs 3 m to the right, and a path's
+        // 4 m to the left from 500 m on, where the road is no longer unpaved.
+        let edge = |y: f64| vec![[0., y], [200., y]];
+        let survey = RoadEdges::new(&[edge(2.5), edge(-2.5)]);
+        let lanes = RoadEdges::new(&[vec![[200., 0.], [240., -3.], [700., -3.]], vec![[500., 4.], [700., 4.]]]);
+        let (moved, stretches) = survey.onto_survey(&route, &lanes, &[(200., 480.)]);
+        for (p, q) in route.points.iter().zip(&moved.points) {
+            match p[0] {
+                x if !(120. ..570.).contains(&x) => assert_eq!(p, q, "{x}"),
+                x if (280. ..=420.).contains(&x) => assert!((q[1] + 3.).abs() < 0.4, "{x}: {} m", q[1]),
+                x => assert!((-3.3..0.1).contains(&q[1]), "{x}: {} m", q[1]),
+            }
+        }
+        assert_eq!(stretches.len(), 1, "{stretches:?}");
+        // Without the unpaved stretch the way is not followed.
+        assert_eq!(survey.onto_survey(&route, &lanes, &[]).0.points, route.points);
     }
 
     fn straight() -> Line {

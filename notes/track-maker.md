@@ -244,6 +244,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   metres stay the published line's (`route_to_arc` projects), the moved line starts from the whole route so a piece gets the
   stage's. Other Spa routes with such stretches (python scan of route against PICC): Theux -12.2 m at 3986 and -7.1 at
   1676, Wanne +6.6 at 7734, Spa -8.1 at 5824 and -6.1 at 3548 and 9816.
+  An unpaved lane (5 Dec): the survey holds no forest lane, so along the road look's unpaved stretches a station without a
+  surveyed pair takes the crossing of OSM's unpaved ways (`osmroads::unpaved`: a loose `surface`, or a `track` not grade 1;
+  no paths) as the middle, and the line moves from 1.5 m off it (`LANE_FROM`). Theux's route (vertices 110-164 m apart in
+  the forest) ran up to 11.5 m beside its lane at 346-1268, through the trees, and the lane drew as a parallel gravel
+  track strip with its trees dropped (LiDAR backdrop with the route and OSM's way over it: the lane is on the way); now
+  moved at 302-824 (-11.2 m), 874-1312 (-13.5 m), 2444-2798 (+4.5 m), 2858-3024 (+5.4 m).
 - Route ends: the stage keeps 50 m of road before `from` and 40 m after `to` (`Course::new`), or `build --margin M`
   (stage.json `margin`, the full stage only; `trees` and `poles` take it too) M at both ends, as far as the route goes: 200
   (user, 3 Dec) hides the road's ends from the start line and past the finish. A published line runs start to finish
