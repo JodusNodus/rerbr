@@ -518,9 +518,18 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   On an unpaved stretch (`Look::loose`, `build` `on_lane`) there is no grass verge under the crowns: the litter reaches the
   lane's edge and the GPU grass keeps the woods' weight there (Theux's forest lanes in the video: earth and leaf litter to
   the wheel tracks; `verge/verge-121407-0.jpg` trial, pasture frames unchanged).
+- Roadside sward (`sward.rs`): each station side has one kind over `REACH` 8 m from the paved edge, read by the tufts, the GPU
+  grass's cover and the ground's verge band: `rank` by a hedge, scrub, wall or barrier (tufts `KEEP_DENSE` 0.9, x1.35; cover
+  rank from the edge), `mown` by buildings and `grazed` in the open (tufts 0.1, x0.5; cover fine, no olive band), `verge` under
+  the side's own crowns (as before), `none` (no grass). The road look's `verges` (`from`, `to`, `side`, `kind`, route metres)
+  override it per stretch. The fine sward is 0.08-0.12 m (`meadow::FULLER`.1 0.7, was 1.2: 0.14-0.2 m, which read as a rank
+  field in every pasture); a wire fence ranks 0.5 m about it (`WIRE_MARGIN`), a hedge or wall 1.5 m. Evidence: Theux 7.45 and
+  7.63 km left, pasture short to the asphalt in the video (`sward/sward4-theux14.jpg`); thinning the cover instead left blobs and
+  a hard edge at 8 m. Chevron 5.5-6.7 km changed little (tufts 9149 to 6357): its verges outside the fences are uncut in the
+  video and want `verges` stretches, not a default.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
-  (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 open,
-  0.9 rough (near shrubs, fences, barriers; x1.35 taller), 0.1 mown (near buildings, x0.5); width `ASPECT` 0.55-0.9 of height; mix
+  (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
+  0.9 on rank (x1.35 taller), 0.1 on mown and grazed (x0.5), by the side's sward kind; width `ASPECT` 0.55-0.9 of height; mix
   grass/straw/weed 78/12/10 %, heights 0.25-0.75 m; `grass::GAIN` 0.58. A tuft clears the edge by half its width + 0.15 m
   (`grass::Context::clear`); none on yards, footprints, stubs; walls and fences block within `WALL_GAP` 0.35 m.
 - `--tuft-cards DIR`: photographed clumps `DIR/<key>-<card>.png` (`grass`, `straw`, `weed`, `shade`; `grass::photo_atlas`); v1 are

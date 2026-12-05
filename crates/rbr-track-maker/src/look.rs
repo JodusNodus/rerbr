@@ -5,6 +5,7 @@
 //!   "sections": [{ "from": 0, "to": 250, "gain": 0.45, "litter": 0.1 }],
 //!   "markings": [{ "kind": "edge", "from": 9650, "to": 11350, "side": "right", "width": 0.13 },
 //!                { "kind": "centre", "from": 10650, "to": 11350, "style": "solid" }],
+//!   "verges": [{ "from": 7200, "to": 7650, "side": "left", "kind": "grazed" }],
 //!   "mouths": 0.8,
 //!   "damp": [{ "from": 7400, "to": 8800, "strength": 0.5 }],
 //!   "surface": { "tracks": 0.5, "leaves": 0.5, "grain": 0.6 },
@@ -22,6 +23,10 @@
 //! default 1) and `litter` how many leaves lie on it (0..1, 0.1 where no section reaches); markings are the paint
 //! drawn over the road: edge lines (`side` left, right or both, the default; as seen driving the stage's direction) and a
 //! centre line (`style` dashed, the default, or solid); `width` in metres overrides the line's width. Drawn only: no collision, no surface ids.
+//! `verges` set the sward beside the road by hand over a stretch (`side` left, right or both, the default): `kind` is
+//! `none` (a bare gravel or dirt edge), `mown` (short and even, as by houses), `grazed` (pasture cut or grazed to the
+//! asphalt: short sward, few low tufts), `verge` (left since summer: middling tufts on rank grass) or `rank` (tall and
+//! partly dead, as at a hedge's foot). Without one the build decides by what stands there (`crate::sward`). Drawn only.
 //!
 //! The damp November detail (all absent: the road as before, byte for byte):
 //! - `mouths` (0..1) draws gravel, mud and wheel-carried dirt where the side roads and unpaved tracks meet the road,
@@ -113,6 +118,15 @@ fn quantised(t: [f32; 3]) -> [f32; 3] {
     t.map(|c| (c * 32.).round() / 32.)
 }
 
+/// A stretch of verge whose sward is set by hand: the sides it holds for (left, right) and the kind.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Verge {
+    pub from: f64,
+    pub to: f64,
+    pub sides: [bool; 2],
+    pub kind: crate::sward::Kind,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Marking {
     pub centre: bool,
@@ -177,6 +191,8 @@ pub struct Look {
     /// The distinct hand-set tints sections take (the half tint of a ramp and the full one), by index + 1 in a material key.
     pub tints: Vec<[f32; 3]>,
     pub markings: Vec<Marking>,
+    /// The verges' sward set by hand, by route metres (`crate::sward`).
+    pub verges: Vec<Verge>,
     /// Dirt aprons at the side-road and track mouths (0: none), found at build time.
     pub mouths: f64,
     /// Damp patches by route metres.
@@ -325,6 +341,19 @@ impl Look {
                 other => return Err(format!("marking style dashed or solid, not {other:?}")),
             };
             look.markings.push(Marking { centre, from, to, sides, solid, width: number(v, "width") });
+        }
+        for v in json.get("verges").and_then(Value::as_array).into_iter().flatten() {
+            let (from, to) = range(v)?;
+            let sides = match v.get("side").and_then(Value::as_str) {
+                None | Some("both") => [true, true],
+                Some("left") => [true, false],
+                Some("right") => [false, true],
+                other => return Err(format!("verge side left, right or both, not {other:?}")),
+            };
+            let kind = v.get("kind").and_then(Value::as_str).and_then(crate::sward::Kind::parse);
+            let kind =
+                kind.ok_or_else(|| format!("verge kind none, mown, grazed, verge or rank, not {:?}", v.get("kind")))?;
+            look.verges.push(Verge { from, to, sides, kind });
         }
         look.mouths = json.get("mouths").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 1.);
         for v in json.get("damp").and_then(Value::as_array).into_iter().flatten() {
@@ -703,6 +732,16 @@ mod tests {
         assert!(Look::parse(r#"{"markings":[{"kind":"zebra","from":0,"to":1}]}"#).is_err());
         assert!(Look::parse(r#"{"markings":[{"kind":"edge","side":"up","from":0,"to":1}]}"#).is_err());
         assert!(Look::parse(r#"{"markings":[{"kind":"centre","style":"wavy","from":0,"to":1}]}"#).is_err());
+        assert!(Look::parse(r#"{"verges":[{"kind":"lawn","from":0,"to":1}]}"#).is_err());
+        let verges = Look::parse(
+            r#"{"verges":[{"kind":"grazed","side":"left","from":5,"to":9},{"kind":"rank","from":0,"to":1}]}"#,
+        )
+        .unwrap()
+        .verges;
+        assert_eq!(
+            (verges[0].sides, verges[0].kind, verges[1].sides),
+            ([true, false], crate::sward::Kind::Grazed, [true, true])
+        );
         let m = Look::parse(
             r#"{"markings":[{"kind":"edge","side":"left","from":0,"to":1,"width":0.08},{"kind":"centre","style":"solid","from":0,"to":1}]}"#,
         )
@@ -746,6 +785,7 @@ mod tests {
             damp: vec![],
             surface: Surface::default(),
             finish: Finish::default(),
+            verges: vec![],
             markings: vec![
                 Marking { centre: true, from: 10., to: 40., sides: vec![], solid: false, width: None },
                 Marking { centre: false, from: 50., to: 60., sides: vec![-1., 1.], solid: false, width: None },
@@ -790,6 +830,7 @@ mod tests {
             damp: vec![],
             surface: Surface::default(),
             finish: Finish::default(),
+            verges: vec![],
             markings: vec![Marking { centre: false, from: 50., to: 60.3, sides: vec![1.], solid: false, width: None }],
         };
         let triangles = paint(&look, &|r| r, &line, &shift, &grid);

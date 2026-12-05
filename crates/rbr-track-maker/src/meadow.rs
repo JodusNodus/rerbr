@@ -57,6 +57,8 @@ pub struct Cover {
     classed: bool,
     /// Texels beside a fence, hedge or wall ([`Cover::rank_along`]): rank grass, as the verge.
     rank: Vec<bool>,
+    /// The roadside's sward where it is set ([`Cover::sward_cells`]).
+    kinds: Vec<Option<crate::sward::Kind>>,
 }
 
 impl Cover {
@@ -85,6 +87,7 @@ impl Cover {
             colour: vec![[0; 3]; size[0] * size[1]],
             classed: true,
             rank: vec![false; size[0] * size[1]],
+            kinds: vec![None; size[0] * size[1]],
         }
     }
 
@@ -136,9 +139,23 @@ impl Cover {
         }
     }
 
-    /// Marks the ground within [`MARGIN`] metres of each line (fences, hedges, walls) as rank: the mower and the stock
-    /// miss it, so the grass there is tall and partly dead, as on the verge.
-    pub fn rank_along<'a>(&mut self, lines: impl IntoIterator<Item = &'a [[f64; 2]]>) {
+    /// Sets the roadside's sward from `cells` (south-west corner, size in metres, kind), as `crate::sward::Map::cells`
+    /// gives them: [`Cover::png`] classes the grass there by the kind in place of the distance off the strip.
+    pub fn sward_cells(&mut self, cells: impl Iterator<Item = ([f64; 2], f64, crate::sward::Kind)>) {
+        let (origin, [w, h]) = (self.corner, self.size);
+        let texel = |v: f64, k: usize| ((v - origin[k]) / TEXEL).round().max(0.) as usize;
+        for (corner, size, kind) in cells {
+            for y in texel(corner[1], 1)..texel(corner[1] + size, 1).min(h) {
+                for x in texel(corner[0], 0)..texel(corner[0] + size, 0).min(w) {
+                    self.kinds[y * w + x] = Some(kind);
+                }
+            }
+        }
+    }
+
+    /// Marks the ground within `margin` metres of each line as rank ([`MARGIN`] by a hedge or a wall, [`WIRE_MARGIN`]
+    /// under a fence): the mower and the stock miss it, so the grass there is tall and partly dead, as on the verge.
+    pub fn rank_along<'a>(&mut self, lines: impl IntoIterator<Item = &'a [[f64; 2]]>, margin: f64) {
         let step = TEXEL * 0.5;
         for line in lines {
             for seg in line.windows(2) {
@@ -150,8 +167,8 @@ impl Cover {
                 let (nx, ny) = (-dy / length, dx / length);
                 for k in 0..=(length / step).ceil() as usize {
                     let t = (k as f64 * step).min(length) / length;
-                    for j in 0..=(2. * MARGIN / step).round() as usize {
-                        let off = j as f64 * step - MARGIN;
+                    for j in 0..=(2. * margin / step).round() as usize {
+                        let off = j as f64 * step - margin;
                         let (e, n) = (seg[0][0] + dx * t + nx * off, seg[0][1] + dy * t + ny * off);
                         let (tx, ty) = ((e - self.corner[0]) / TEXEL, (n - self.corner[1]) / TEXEL);
                         if tx >= 0. && ty >= 0. && (tx as usize) < self.size[0] && (ty as usize) < self.size[1] {
@@ -383,13 +400,24 @@ impl Cover {
             for y in 0..h {
                 for x in 0..w {
                     let i = y * w + x;
+                    // A bare edge takes no grass.
+                    use crate::sward::Kind;
+                    let kind = self.kinds[i];
+                    if kind == Some(Kind::None) {
+                        texels[i] = 0;
+                    }
                     if texels[i] != 0 {
                         let at = [self.corner[0] + (x as f64 + 0.5) * TEXEL, self.corner[1] + (y as f64 + 0.5) * TEXEL];
-                        let lawn = 2 * self.lawn[i] >= self.grass[i].max(1);
-                        let from = if self.rank[i] { 0. } else { from[i] };
-                        // Tussock patches of two sizes: a field's broad drift and clumps a few metres across.
+                        // The sward's kind beside the road, where one is set: mown is the lawn's fine sward, grazed the
+                        // field's whatever the distance, rank the verge's at the strip.
+                        let short = kind.is_some_and(|k| k.short()) && !self.rank[i];
+                        let lawn = 2 * self.lawn[i] >= self.grass[i].max(1) || short;
+                        let from = if self.rank[i] || kind == Some(Kind::Rank) { 0. } else { from[i] };
+                        // Tussock patches of two sizes: a field's broad drift and clumps a few metres across. Short
+                        // ground has none: its sward is fine throughout.
                         let wander =
                             0.6 * noise(at[0] / 11., at[1] / 11., 21) + 0.4 * noise(at[0] / 4., at[1] / 4., 22);
+                        let wander = if short { 0.5 } else { wander };
                         texels[i] = fine_share(from, lawn, wander);
                     }
                 }
@@ -428,8 +456,10 @@ fn fine_share(from: f32, lawn: bool, wander: f32) -> u8 {
 const RANK: (f32, f32) = (3., 8.);
 /// How far the noise moves the fine share either way (whole): tussock patches in the short field.
 const TUSSOCKS: f32 = 0.8;
-/// Metres either side of a fence, hedge or wall left rank ([`Cover::rank_along`]).
-const MARGIN: f64 = 1.5;
+/// Metres either side of a hedge or wall left rank ([`Cover::rank_along`]), and either side of a fence's wire: the
+/// video's pastures are grazed to the posts, the grass a little longer under the wire only (Theux 7.6-7.9 km).
+pub const MARGIN: f64 = 1.5;
+pub const WIRE_MARGIN: f64 = 0.5;
 
 /// The sward noise (0 to 1, mean about a half) under which no grass grows, the extra under it in the first metre off the
 /// paved strip, and the band over which the edge of a gap is ragged.
@@ -973,16 +1003,19 @@ pub fn atlas_with(greens: Option<&[[f32; 3]]>) -> Vec<u8> {
 const CELL_METRES: f32 = 0.17;
 /// The tall and the fine rows' clumps against [`CELL_METRES`]: the renderer's clump count is set by the cell (at most 48 a
 /// square metre), so bigger clumps are what closes the sward over the ground's material (at 1, 0.2 m tufts left the
-/// lime ground showing between them; P10 4811, /tmp/grass/fx).
-const FULLER: (f32, f32) = (2.0, 1.2);
+/// lime ground showing between them; P10 4811, /tmp/grass/fx). The fine row's are smaller than the cell: grazed and cut
+/// grass 0.08 to 0.12 m high with the ground's own grass between the clumps (at 1.2 the 0.14 to 0.2 m sward stood as a
+/// rough meadow on every pasture and lawn, where the video's are cropped: Theux 7.6-7.9 km,
+/// /tmp/spa26/sward/sward3-theux14.jpg).
+const FULLER: (f32, f32) = (2.0, 0.7);
 /// The renderer widens its cards by this much against their cell (`FX_WIDEN`): the atlas's cells are square, so a piece's
 /// width multiple takes it back.
 const WIDEN: f32 = 1.8;
 
 /// The `[ReRbrGrass]` keys (`key`, `value`) for the atlas `texture` and the cover map `cover` over the
 /// stage rectangle `rect` (`xmin, ymin, xmax, ymax`, metres in the stage's frame): every clump a piece of one group, no
-/// base grass, no luminance or colour test (the cover decides where). Meadow tufts stand 1 to 1.6 of a cell, the fine
-/// short grass 0.8 to 1.15, and each has its own width.
+/// base grass, no luminance or colour test (the cover decides where). Meadow tufts stand 1.8 to 2.8 of a cell, the fine
+/// short grass 0.5 to 0.7 ([`FULLER`]), and each has its own width.
 pub fn section(texture: &str, cover: &str, tint: Option<&str>, rect: [f64; 4]) -> Vec<(String, String)> {
     let mut keys: Vec<(String, String)> = vec![
         ("texture".into(), texture.into()),
@@ -1113,10 +1146,22 @@ mod tests {
     #[test]
     fn grass_along_a_fence_is_rank_for_its_margin_only() {
         let mut cover = Cover::new([0., 0., 20., 20.]);
-        cover.rank_along([[[0., 10.], [20., 10.]].as_slice()]);
+        cover.rank_along([[[0., 10.], [20., 10.]].as_slice()], MARGIN);
         let rank = |e: f64, n: f64| cover.rank[(n / TEXEL) as usize * cover.size[0] + (e / TEXEL) as usize];
         assert!(rank(5., 10.2) && rank(15., 8.8) && rank(15., 11.3));
         assert!(!rank(5., 12.) && !rank(5., 7.9));
+    }
+
+    #[test]
+    fn the_roadsides_sward_sets_its_cells_texels() {
+        let mut cover = Cover::new([0., 0., 20., 20.]);
+        cover.sward_cells([([4., 6.], 1., crate::sward::Kind::Grazed)].into_iter());
+        let kind = |e: f64, n: f64| cover.kinds[(n / TEXEL) as usize * cover.size[0] + (e / TEXEL) as usize];
+        assert_eq!(
+            (kind(4.2, 6.2), kind(4.8, 6.8)),
+            (Some(crate::sward::Kind::Grazed), Some(crate::sward::Kind::Grazed))
+        );
+        assert_eq!((kind(3.8, 6.2), kind(5.2, 6.2), kind(4.2, 7.2)), (None, None, None));
     }
 
     #[test]

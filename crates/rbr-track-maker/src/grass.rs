@@ -325,9 +325,8 @@ pub struct Context<'a> {
     /// Metres from the stage road's paved edge, negative on it (the nearest of the road anywhere, so the inside of a tight
     /// bend and the road's other leg count too).
     pub clear: &'a dyn Fn(f64, f64) -> f64,
-    /// Rough (fence, hedge, shrubs) and mown (buildings near) ground.
-    pub rough: &'a dyn Fn(f64, f64) -> bool,
-    pub mown: &'a dyn Fn(f64, f64) -> bool,
+    /// The sward's kind there (`crate::sward`): rank at a hedge's foot, short where mown or grazed, none on a bare edge.
+    pub sward: &'a dyn Fn(f64, f64) -> crate::sward::Kind,
     /// Under and beside the woods with the ground's materials: the green blades and broad-leaved weeds keep the dull
     /// olive (the `shade` models) there, where the meadow's green would stand out of the litter.
     pub shaded: &'a dyn Fn(f64, f64) -> bool,
@@ -365,7 +364,11 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             let t = extent + FROM + unit(h, 0) * (TO - FROM);
             let off = sign * t;
             let (e, n) = (st.centre[0] + st.normal[0] * off, st.centre[1] + st.normal[1] * off);
-            let (rough, mown) = ((cx.rough)(e, n), (cx.mown)(e, n));
+            let kind = (cx.sward)(e, n);
+            if kind == crate::sward::Kind::None {
+                continue;
+            }
+            let (rough, mown) = (kind == crate::sward::Kind::Rank, kind.short());
             let (open, rough_keep, mown_keep) = if cx.dense { KEEP_DENSE } else { (KEEP, KEEP_ROUGH, KEEP_MOWN) };
             let keep = if rough {
                 rough_keep
@@ -445,6 +448,9 @@ fn fringe(stations: &[Station], cx: &Context, out: &mut Vec<Tuft>) {
                 ]
             };
             let probe = at(sign * (extent + 0.3));
+            if (cx.sward)(probe[0], probe[1]) == crate::sward::Kind::None {
+                continue;
+            }
             let woods = (cx.shaded)(probe[0], probe[1]);
             // Patches 1-3 m long with gaps between them (two stretched noises).
             let patch = 0.55 * crate::road::noise(41 + side, probe[0] / 1.3, probe[1] / 3.1, 1 << 24, 1 << 24)
@@ -671,7 +677,11 @@ pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
                 if chord < 0.8 {
                     continue;
                 }
-                let (rough, mown) = ((cx.rough)(mid[0], mid[1]), (cx.mown)(mid[0], mid[1]));
+                let kind = (cx.sward)(mid[0], mid[1]);
+                if kind == crate::sward::Kind::None {
+                    continue;
+                }
+                let (rough, mown) = (kind == crate::sward::Kind::Rank, kind.short());
                 let keep = if mown {
                     STRIP_KEEP_MOWN
                 } else if rough {
@@ -781,8 +791,7 @@ mod tests {
             ground: &ground,
             blocked: &blocked,
             clear: &clear,
-            rough: &open,
-            mown: &open,
+            sward: &|_, _| crate::sward::Kind::Verge,
             shaded: &open,
             photo: false,
             dense: false,
@@ -825,8 +834,7 @@ mod tests {
             ground: &ground,
             blocked: &open,
             clear: &clear,
-            rough: &open,
-            mown: &open,
+            sward: &|_, _| crate::sward::Kind::Verge,
             shaded: &open,
             photo: false,
             dense: false,
@@ -900,8 +908,7 @@ mod tests {
             ground: &ground,
             blocked: &open,
             clear: &clear,
-            rough: &open,
-            mown: &open,
+            sward: &|_, _| crate::sward::Kind::Verge,
             shaded: &open,
             photo: false,
             dense: false,
