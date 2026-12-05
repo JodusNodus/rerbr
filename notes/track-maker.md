@@ -534,7 +534,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   What draws a short side, by one layer off at a time (`swardscreen/measure-short.jpg`, `crop-*.jpg`): the GPU cover, not the
   tufts. (1) The renderer's reach ring: a cell on a zero cover texel beside a grass texel grows (`rbr-render`
   `Cover::reaches`) with class 0, all tall pieces, so a 0.5 m band of rank tufts runs along every paved edge whatever the
-  kind (set the ring texel fine and the band moved onto the asphalt); open, needs the renderer. (2) The short sides' and the
+  kind (set the ring texel fine and the band moved onto the asphalt). The renderer now gives that cell the most of its four
+  neighbours' classes (`Cover::class`, its own commit); the cover sets a rank or verge texel beside the strip to
+  `meadow::RANK_EDGE` 10, so those sides keep their tall edge and short ones have none. (2) The short sides' and the
   field's fine share capped at 0.96: a tall tuft about every metre (the renderer keeps a tall pick at twice its row's share,
   six tries). Now `meadow::Sward`: mown and lawn class 1.0, grazed and any field of grass past the roadside that is not crop
   pasture (`PASTURE` 1.0, tussock patches 0.45 over noise 0.68-0.74, about a tenth), crop, verge, rank and hedge or wire
@@ -543,7 +545,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (rank sides, tufts) before -> after: Theux 7.2-7.95 1618 -> 1566, 4845 -> 3627; Chevron 5.5-6.7 1445 -> 1180, 6357 -> 3332;
   Wanne 0.95-1.65 1543 -> 1299, 3571 -> 2328. On Theux 7.2-7.95 the rank the default still calls follows hedges and shrub rows
   the scene draws (the video agrees but at 7.55 km left, where the scene's shrubs are not in the video). Sheets
-  `swardscreen/sheet-{theux,chevron,wanne,wanne03,wanne04}.jpg` (video | before | after).
+  `swardscreen/sheet-{theux,chevron,wanne,wanne03,wanne04,none}.jpg` (video | before | after; the shots need a viewer with
+  the renderer commit). A `none` side's ground is the woods' litter under or beside crowns, else the plough class's soil
+  (`build` `class_corners`): it drew the meadow's flat bright green (Chevron 11.69-11.85 km left, `sheet-none.jpg`). Still
+  open: the meadow/plough class boundary's texel steps show on even turf (Wanne 0.31-0.44 km left; the tall tufts hid them,
+  a tussock margin on the cover did not change them).
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
   0.9 on rank (x1.35 taller), 0.1 on grazed (x0.5), none on mown, by the side's sward kind; width `ASPECT` 0.55-0.9 of height; mix

@@ -2579,6 +2579,27 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         });
         let bank = detail.as_ref().is_some_and(|d| d.has_bank());
         let hand = t.pos.map(on_hand_grass);
+        // A bare roadside (sward `none`) has no grass on the ground either: the woods' litter under and beside the
+        // crowns, else the soil of a dirt edge (the plough class, as a hand soil patch). The meadow's grass there read
+        // as a flat bright-green strip under the woods (Chevron 11.69-11.85 km left).
+        let bare = std::array::from_fn::<_, 3, _>(|k| {
+            !hand[k] && sward.at(t.pos[k][0], t.pos[k][1]) == Some(crate::sward::Kind::None)
+        });
+        let woods = std::array::from_fn::<_, 3, _>(|k| {
+            let crowned = crowns.as_ref().is_some_and(|c| c.coverage(t.pos[k][0], t.pos[k][1], litter_reach) > 0.);
+            detail.as_ref().is_some_and(|d| d.has_litter()) && (crowned || wood_grass[k] > 0.)
+        });
+        let litter = std::array::from_fn(|k| if bare[k] && woods[k] { 1. } else { litter[k] });
+        let wood_grass = std::array::from_fn(|k| if bare[k] { 0. } else { wood_grass[k] });
+        let open = std::array::from_fn(|k| {
+            let mut soil = [0f32; landclass::OPEN];
+            soil[landclass::Class::Plough as usize] = 1.;
+            if bare[k] && !woods[k] {
+                soil
+            } else {
+                open[k]
+            }
+        });
         let off = |v: [f64; 3]| std::array::from_fn(|k| if hand[k] { 0. } else { v[k] });
         let (litter, wood_grass, verge_band) = (off(litter), off(wood_grass), off(verge_band));
         detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, verge_band, bank, Some(&along))

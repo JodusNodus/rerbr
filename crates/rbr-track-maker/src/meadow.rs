@@ -402,12 +402,19 @@ impl Cover {
             }
         }
         if self.classed {
-            let from = self.strip_distance();
+            let strip = self.strip_distance();
+            use crate::sward::Kind;
+            // Whether a four-way neighbour of texel (x, y) is one `of`.
+            let beside = |x: usize, y: usize, of: &dyn Fn(usize) -> bool| {
+                (x > 0 && of(y * w + x - 1))
+                    || (x + 1 < w && of(y * w + x + 1))
+                    || (y > 0 && of((y - 1) * w + x))
+                    || (y + 1 < h && of((y + 1) * w + x))
+            };
             for y in 0..h {
                 for x in 0..w {
                     let i = y * w + x;
                     // A bare edge takes no grass.
-                    use crate::sward::Kind;
                     let kind = self.kinds[i];
                     if kind == Some(Kind::None) {
                         texels[i] = 0;
@@ -427,13 +434,18 @@ impl Cover {
                         } else {
                             Sward::Rough
                         };
-                        let from = if self.rank[i] || kind == Some(Kind::Rank) { 0. } else { from[i] };
+                        let from = if self.rank[i] || kind == Some(Kind::Rank) { 0. } else { strip[i] };
                         // Tussock patches of two sizes: a field's broad drift and clumps a few metres across. The
                         // roadside's short sward has none.
                         let wander =
                             0.6 * noise(at[0] / 11., at[1] / 11., 21) + 0.4 * noise(at[0] / 4., at[1] / 4., 22);
                         let wander = if short { 0.5 } else { wander };
                         texels[i] = fine_share(from, sward, wander);
+                        // The renderer grows the grass a texel onto the strip with the class of the grass beside it:
+                        // a rank or verge side keeps its tall edge there (the video's verges), a short one none.
+                        if rough && beside(x, y, &|j| self.blocked[j]) {
+                            texels[i] = texels[i].min(RANK_EDGE);
+                        }
                     }
                 }
             }
@@ -488,6 +500,9 @@ fn fine_share(from: f32, sward: Sward, wander: f32) -> u8 {
     (share * 254.).round() as u8
 }
 
+/// The class of a rank or verge texel beside the paved strip, which the renderer's grass on the strip's edge takes: all
+/// but tall tufts, as the empty texel's 0 drew before the renderer took the neighbour's class.
+const RANK_EDGE: u8 = 10;
 /// Pasture's fine share, its tussock patches' and the slow noise over which they lie (about a tenth of the field). At
 /// 0.97 a tall tuft stood every metre or so (the renderer keeps a tall pick at twice its row's share, six tries) and the
 /// field read as rough (Theux 7.63 km left): the roadside's low tufts are the verge tufts' (`grass::place`).
@@ -1203,6 +1218,40 @@ mod tests {
             (Some(crate::sward::Kind::Grazed), Some(crate::sward::Kind::Grazed))
         );
         assert_eq!((kind(3.8, 6.2), kind(5.2, 6.2), kind(4.2, 7.2)), (None, None, None));
+    }
+
+    #[test]
+    fn a_rank_side_is_tall_beside_the_strip_and_a_grazed_side_fine() {
+        // A strip along y = 10, rank to its north, grazed to its south.
+        let mut cover = Cover::new([0., 0., 20., 20.]);
+        cover.close_sward();
+        let stations: Vec<_> = (0..40)
+            .map(|i| crate::verge::Station {
+                centre: [i as f64 * 0.5, 10.],
+                normal: [0., 1.],
+                left: 0.5,
+                right: 0.5,
+                paint: [true; 2],
+            })
+            .collect();
+        cover.block(&stations, 0.);
+        let green = [90u8, 104, 60, 255].repeat(40 * 40);
+        cover.paint(&green, 40, 40, [0., 0.], 20., [0., 0., 20., 20.], None, None, &|_, _| 1.);
+        let cells = (0..20).flat_map(|x| {
+            (0..20).map(move |y| {
+                let kind = if y >= 10 { crate::sward::Kind::Rank } else { crate::sward::Kind::Grazed };
+                ([x as f64, y as f64], 1., kind)
+            })
+        });
+        cover.sward_cells(cells);
+        let png = cover.png().unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
+        let mut texels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut texels).unwrap();
+        let column: Vec<u8> = (0..40).map(|row| texels[row * 40 + 20]).collect();
+        let north = column[20..].iter().copied().find(|&t| t != 0).unwrap();
+        let south = column[..20].iter().rev().copied().find(|&t| t != 0).unwrap();
+        assert!(north <= RANK_EDGE && south == 254, "{north} {south}");
     }
 
     #[test]
