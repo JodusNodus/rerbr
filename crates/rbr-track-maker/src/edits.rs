@@ -218,14 +218,13 @@ fn nearest_tree(placements: &[TreePlacement], class: ed::TreeClass, e: f64, n: f
         .map(|(i, _)| i)
 }
 
-/// The height trims a hand hedge implies when it is `trimmed` or taller than [`crate::treeset::HEDGE_MAX`]: a rectangle a
-/// segment, the hedge's width either side and past each end, at the hedge's height (a clipped one level, one let grow
-/// down to 0.85 of it). A hand hedge's `trimmed` and height are meant: without a trim over it a clipped hedge away from
-/// houses drew as a flailed field row under twig crowns, and the cap is for the LiDAR's tall 'shrubs'. Laid before the
-/// edits' own trims, so those win.
+/// The height trims a hand hedge implies: a rectangle a segment, the hedge's width either side and past each end, at the
+/// hedge's height (a clipped one level, one let grow down to 0.85 of it). A hand hedge's `trimmed` and height are meant:
+/// without a trim over it a clipped hedge away from houses drew as a flailed field row under twig crowns, one taller
+/// than [`crate::treeset::HEDGE_MAX`] at that cap (it is for the LiDAR's tall 'shrubs'), and one let grow at 1.3-2.2 m
+/// by the lane at about twice its height under crowns (Theux 7.3 km). Laid before the edits' own trims, so those win.
 pub fn hedge_trims(edits: &ed::Edits) -> Vec<ed::Trim> {
-    let meant = edits.hedges.iter().filter(|h| h.trimmed || h.height > crate::treeset::HEDGE_MAX);
-    let trims = meant.flat_map(|h| {
+    let trims = edits.hedges.iter().flat_map(|h| {
         let w = h.width.max(1.);
         h.line.windows(2).filter_map(move |s| {
             let (dx, dy) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
@@ -679,6 +678,25 @@ pub fn warnings(specs: &[Spec], clear: &dyn Fn(f64, f64) -> f64) -> Vec<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_hand_hedge_implies_its_height() {
+        let hedge = |height, trimmed| ed::Hedge {
+            line: vec![[0., 0.], [10., 0.], [10., 5.]],
+            kind: String::new(),
+            height,
+            width: 1.2,
+            trimmed,
+        };
+        let edits = ed::Edits { hedges: vec![hedge(1.5, false), hedge(1.2, true)], ..Default::default() };
+        let trims = hedge_trims(&edits);
+        // A trim a segment: a hedge let grow down to 0.85 of its height, a clipped one level.
+        assert_eq!(trims.len(), 4);
+        let [lo, hi] = trims[0].range();
+        assert!((lo - 1.275).abs() < 1e-9 && hi == 1.5 && !trims[0].trimmed, "{:?}", trims[0]);
+        assert_eq!((trims[2].range(), trims[2].trimmed), ([1.2, 1.2], true));
+        assert!(trims[0].contains(5., 1.) && !trims[0].contains(5., 2.));
+    }
 
     #[test]
     fn yaw_is_a_compass_heading() {

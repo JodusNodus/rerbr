@@ -68,7 +68,7 @@ pub enum Upkeep {
 /// Shares (of 100) of the lane's rows that are let grow, flailed and (the rest) flailed low; a lane row this high (m, its
 /// mean) or more is let grow whatever its hash, one under [`LOW_UNDER`] is never let grow.
 const LANE_SHARES: (u64, u64) = (50, 85);
-const LANE_TALL: f64 = 2.4;
+pub const LANE_TALL: f64 = 2.4;
 const LOW_UNDER: f64 = 1.0;
 /// Shares of a field's rows from [`WILD_FROM`]: let grow (the rest flailed); under it: flailed low (the rest flailed).
 const FIELD_TALL_WILD: u64 = 60;
@@ -215,8 +215,8 @@ pub struct Point {
     pub n: f64,
     pub height: f64,
     pub neat: bool,
-    /// The hand hedge it stands in (0: none): points of different ones do not chain, so a hand hedge is a row of its own
-    /// beside a generated one (joined, the two took one upkeep and species between them: Theux 5.7 km).
+    /// The hand hedge or trim it stands in (0: none): points of different ones do not chain, so a hand hedge is a row of
+    /// its own beside a generated one (joined, the two took one upkeep and species between them: Theux 5.7 km).
     pub own: u32,
 }
 

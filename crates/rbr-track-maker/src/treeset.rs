@@ -1990,6 +1990,8 @@ const LANE_BODY_MIN: f64 = 2.2;
 const LANE_BODY_MAX: f64 = 3.8;
 const LANE_SMALL: (f64, f64) = (9., 16.);
 const LANE_SMALL_HEIGHT: (f64, f64) = (4.5, 6.5);
+/// The shoots over a row whose height is said (a hand hedge let grow, a trim's row) reach this share of it.
+const SAID_SHOOTS: f64 = 1.3;
 /// The small trees' spacing (m) in a row whose `overgrown` entry gives heights: a height read off the video is a closed
 /// mass that high, so the body takes the lower height (within the lane body's range) and the crowns stand closer.
 const READ_SMALL: (f64, f64) = (5., 9.);
@@ -2496,8 +2498,9 @@ impl Models {
                 height = height.clamp(lo, hi);
             }
             at.push(i);
-            // The hand hedge the shrub stands in: the first trim that says the same (a hedge's trims are one a segment).
-            let own = trim.filter(|x| x.trimmed || x.min_height.is_some()).map_or(0, |x| {
+            // The hand hedge or trim the shrub stands in: the first trim that says the same (a hedge's trims are one a
+            // segment).
+            let own = trim.map_or(0, |x| {
                 let same = |y: &Trim| {
                     (y.max_height, y.min_height, y.trimmed) == (x.max_height, x.min_height, x.trimmed)
                         && y.kind == x.kind
@@ -2541,15 +2544,26 @@ impl Models {
             let from_road =
                 row.used.get(row.used.len() / 2).map_or(f64::MAX, |&k| clear(trees[at[k]].e, trees[at[k]].n));
             let by_lane = n < rows && from_road <= LANE_REACH;
+            // A hand hedge let grow, or a trim's row, says its height: under the lane's tall rows it grows out at that
+            // height, a loose body under shoots, whatever its hash (by the hash a 1.3-2.2 m entry drew flailed, low, or a
+            // 3 m body under 5 m crowns: Theux 7.3 km).
+            let said = n < rows
+                && !row.neat
+                && entry.is_none()
+                && mean < hedgeset::LANE_TALL
+                && row.used.first().is_some_and(|&k| points[k].own != 0);
             // How the row is kept (a stub keeps its neighbour's species and the old rule).
             let upkeep = (n < rows).then(|| {
                 let first = row.line[0];
-                hedgeset::upkeep(row.neat, by_lane, mean, entry.is_some(), hash(first[0], first[1]))
+                hedgeset::upkeep(row.neat, by_lane, mean, entry.is_some() || said, hash(first[0], first[1]))
             });
             if upkeep == Some(hedgeset::Upkeep::Overgrown) {
-                let small_height = entry
-                    .and_then(|o| o.height)
-                    .map_or(if by_lane { LANE_SMALL_HEIGHT } else { WILD_SMALL_HEIGHT }, |[a, b]| (a.min(b), a.max(b)));
+                let small_height = match entry.and_then(|o| o.height) {
+                    Some([a, b]) => (a.min(b), a.max(b)),
+                    None if said => (mean, mean * SAID_SHOOTS),
+                    None if by_lane => LANE_SMALL_HEIGHT,
+                    None => WILD_SMALL_HEIGHT,
+                };
                 // An overgrown row is small trees and bushes, not a box: a low clipped foot under a line of small
                 // broadleaf crowns every 9-17 m (the tree set's twiggy half and bare states), a taller standard every
                 // 20-60 m where the LiDAR is high enough. Its own shrubs are not drawn.
@@ -2562,6 +2576,8 @@ impl Models {
                     .map(|h| {
                         if let Some(body) = read {
                             body
+                        } else if said {
+                            *h
                         } else if by_lane {
                             (h * LANE_BODY).clamp(LANE_BODY_MIN, LANE_BODY_MAX)
                         } else {
@@ -2603,7 +2619,7 @@ impl Models {
                         (small, big) = (small - d, big - d);
                     }
                     last = Some([t.e, t.n]);
-                    let standard = big <= 0. && t.height >= WILD_STANDARD_FROM;
+                    let standard = big <= 0. && t.height >= WILD_STANDARD_FROM && !said;
                     if standard || small <= 0. {
                         let height = if standard {
                             big = gap(t, 11., WILD_STANDARD);
