@@ -939,6 +939,9 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Wall tones against the video (Chevron 8.6 km): the brick swatch is 106, 60, 50 (140, 82, 66 drew orange-pink, 130, 88, 71
   on screen beside stone's 96, 96, 87) and `walls: brick` takes a hand `colour` like render and cladding; a hand `concrete`
   wall is 0.43, 0.43, 0.41 (the posts' 0.66 drew it near white).
+- A hand edit's terracotta roof (`buildings::TERRACOTTA`) is 70, 40, 32: a roof draws at about twice its swatch, so
+  158, 82, 58 drew 238, 171, 138 (bright orange) where the video's sunlit tiles are 164, 102, 88; now 161, 103, 90
+  (Theux 6.3 km, /tmp/spa26/roof/roof-close.jpg). The photo-classed red roofs take the tint row and were not at fault.
 - Lawn and pasture `patches` with the land-class photos (`--ground-class`): the ground's own class, not a cover. The patch sets the class
   (`Map::zones`), its corners take no litter, woods' grass or verge look (`build::write` `hand_grass`), and its sward grows under the crowns
   too. Before, a flat-coloured cover of 0.5 m cells lay 3 cm over the ground: staircase edges, the ground poking through, no tufts

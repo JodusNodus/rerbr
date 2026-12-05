@@ -1542,7 +1542,10 @@ const SWATCH_SHUTTER_RED: usize = 252;
 const SURROUND: f64 = 0.18;
 /// Swatches for the colours hand edits ask for (`Set::extra`), after the fixed ones.
 const EXTRA_BASE: usize = SHED_BASE + 10;
-const TERRACOTTA: [u8; 3] = [158, 82, 58];
+/// A hand edit's terracotta roof: the tiles' muted red-brown, about the photo-classed red roofs' own swatch. A roof
+/// draws at about twice its swatch: 158, 82, 58 drew 238, 171, 138 (bright orange), 108, 60, 48 drew 215, 139, 123 and
+/// 84, 48, 38 drew 184, 118, 102, where the video's sunlit tiles are 164, 102, 88 (Theux 6.3 km).
+const TERRACOTTA: [u8; 3] = [70, 40, 32];
 /// A shed's gate: width and height (m).
 const GATE: (f64, f64) = (3.6, 3.2);
 /// An arched barn door: width and straight-side height (m), the half circle over half the width; segments of the fan.
