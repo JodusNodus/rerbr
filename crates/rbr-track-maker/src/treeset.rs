@@ -2006,9 +2006,11 @@ const LANE_SMALL: (f64, f64) = (9., 16.);
 const LANE_SMALL_HEIGHT: (f64, f64) = (4.5, 6.5);
 /// The shoots over a row whose height is said (a hand hedge let grow, a trim's row) reach this share of it.
 const SAID_SHOOTS: f64 = 1.3;
-/// The small trees' spacing (m) in a row whose `overgrown` entry gives heights: a height read off the video is a closed
-/// mass that high, so the body takes the lower height (within the lane body's range) and the crowns stand closer.
+/// The small trees' spacing (m) in a row whose `overgrown` entry gives heights: the body takes the lower height, up to
+/// [`READ_BODY_MAX`], the crowns stand closer and take heights all over the entry's range. A 5-8.5 m entry drew a 3.8 m wall
+/// with its crowns at its lower height (Chevron 5.7-5.86 km, where the video has a tree hedge to 8-10 m over a 3 m mass).
 const READ_SMALL: (f64, f64) = (5., 9.);
+const READ_BODY_MAX: f64 = 3.;
 /// A read row's spread: a wild hedgerow that high is 4 m and more through (Chevron 1.2 km: stems 5.5 m from the lane's
 /// middle, growth to 2 m from its edge), so its body is laid again this far (m) either side, at this share of the height.
 const READ_SPREAD: (f64, f64) = (1.4, 0.8);
@@ -2492,7 +2494,7 @@ impl Models {
     ) -> HedgeRows<'_> {
         use crate::hedgeset::{self, Point, Spec};
         let Some(set) = self.hedges.as_ref() else { return HedgeRows::default() };
-        let (mut at, mut points, mut named) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut at, mut points, mut named, mut hand) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (i, t) in trees.iter().enumerate() {
             if t.kind != Kind::Shrub || t.fill || t.cover != Cover::None {
                 continue;
@@ -2523,6 +2525,7 @@ impl Models {
             });
             points.push(Point { e: t.e, n: t.n, height, neat: is_neat, own });
             named.push(trim.filter(|x| x.trimmed).and_then(|x| hedgeset::Species::clipped(&x.kind)));
+            hand.push(trim.is_some_and(|x| x.trimmed));
         }
         let (mut placed, mut used, mut promoted, mut neat_overgrown) = (Vec::new(), Vec::new(), Vec::new(), 0);
         let mut untyped = [0; 2];
@@ -2531,20 +2534,6 @@ impl Models {
         let kins: Vec<_> = stubs.iter().map(|s| Some(hedgeset::stub_species(s, &found, set.field_photo()))).collect();
         let rows = found.len();
         for (n, row) in found.into_iter().chain(stubs).enumerate() {
-            // The species a trimmed hand hedge names, else a stub's kin, else by the row's hash.
-            let species = row.used.first().and_then(|&k| named[k]).or(if n >= rows { kins[n - rows] } else { None });
-            let spec = Spec { species, trimmed: Some(row.neat) };
-            if n < rows && species.is_none() && row.neat {
-                untyped[0] += 1;
-                untyped[1] += usize::from(!hedgeset::kept_kind(hash(row.line[0][0], row.line[0][1])));
-            }
-            // One or two lone shrubs of a trimmed look stand as a box in a pasture or a yard, not as a hedge: the video shows
-            // such places as open fence line, so they are not drawn.
-            if n >= rows && row.neat && row.used.len() <= NEAT_STUB_MIN {
-                used.extend(row.used.iter().map(|&k| at[k]));
-                continue;
-            }
-            let mean = row.heights.iter().sum::<f64>() / row.heights.len().max(1) as f64;
             // Most of the row's shrubs inside an `overgrown` entry make it overgrown whatever its mean height. The last
             // such entry (the latest edits file, as with trims): a later file overrides an earlier one's heights.
             let entry = (n < rows)
@@ -2555,9 +2544,26 @@ impl Models {
                     })
                 })
                 .flatten();
-            if entry.is_some() && row.neat {
+            // An entry overrides the trimmed look the build gave shrubs by a house; a hand trim saying `trimmed` stays. A
+            // 5-9 m entry by a yard drew as a 3 m clipped wall (Chevron 5.7-5.86 km, chevron11 finding 1).
+            let neat = row.neat && (entry.is_none() || row.used.iter().any(|&k| hand[k]));
+            if entry.is_some() && neat {
                 neat_overgrown += 1;
             }
+            // The species a trimmed hand hedge names, else a stub's kin, else by the row's hash.
+            let species = row.used.first().and_then(|&k| named[k]).or(if n >= rows { kins[n - rows] } else { None });
+            let spec = Spec { species, trimmed: Some(neat) };
+            if n < rows && species.is_none() && neat {
+                untyped[0] += 1;
+                untyped[1] += usize::from(!hedgeset::kept_kind(hash(row.line[0][0], row.line[0][1])));
+            }
+            // One or two lone shrubs of a trimmed look stand as a box in a pasture or a yard, not as a hedge: the video shows
+            // such places as open fence line, so they are not drawn.
+            if n >= rows && neat && row.used.len() <= NEAT_STUB_MIN {
+                used.extend(row.used.iter().map(|&k| at[k]));
+                continue;
+            }
+            let mean = row.heights.iter().sum::<f64>() / row.heights.len().max(1) as f64;
             // A hedge by the lane grows out: the video's lanes are lined by 3-5 m loose hedgerows whatever the leaf-off LiDAR's
             // 1.2-1.7 m says, so a lane row wears the crowns from a lower height, and denser.
             let from_road =
@@ -2567,14 +2573,14 @@ impl Models {
             // height, a loose body under shoots, whatever its hash (by the hash a 1.3-2.2 m entry drew flailed, low, or a
             // 3 m body under 5 m crowns: Theux 7.3 km).
             let said = n < rows
-                && !row.neat
+                && !neat
                 && entry.is_none()
                 && mean < hedgeset::LANE_TALL
                 && row.used.first().is_some_and(|&k| points[k].own != 0);
             // How the row is kept (a stub keeps its neighbour's species and the old rule).
             let upkeep = (n < rows).then(|| {
                 let first = row.line[0];
-                hedgeset::upkeep(row.neat, by_lane, mean, entry.is_some() || said, hash(first[0], first[1]))
+                hedgeset::upkeep(neat, by_lane, mean, entry.is_some() || said, hash(first[0], first[1]))
             });
             if upkeep == Some(hedgeset::Upkeep::Overgrown) {
                 let small_height = match entry.and_then(|o| o.height) {
@@ -2588,7 +2594,7 @@ impl Models {
                 // 20-60 m where the LiDAR is high enough. Its own shrubs are not drawn.
                 // A lane row keeps a body of its own (1.6 x the LiDAR's height, 1.8-3.2 m): the video's lane hedges are a solid
                 // leafy 3-4 m under the crowns, not a clipped foot.
-                let read = entry.and_then(|o| o.height).map(|[a, b]| a.min(b).clamp(LANE_BODY_MIN, LANE_BODY_MAX));
+                let read = entry.and_then(|o| o.height).map(|[a, b]| a.min(b).clamp(LANE_BODY_MIN, READ_BODY_MAX));
                 let foot: Vec<f64> = row
                     .heights
                     .iter()
@@ -2640,11 +2646,13 @@ impl Models {
                     last = Some([t.e, t.n]);
                     let standard = big <= 0. && t.height >= WILD_STANDARD_FROM && !said;
                     if standard || small <= 0. {
-                        let height = if standard {
+                        if standard {
                             big = gap(t, 11., WILD_STANDARD);
-                            (t.height * 1.5).clamp(WILD_STANDARD_HEIGHT, WILD_STANDARD_MAX)
-                        } else {
-                            (t.height * 1.3).clamp(small_height.0, small_height.1)
+                        }
+                        let height = match (read, standard) {
+                            (Some(_), _) => gap(t, 13., small_height),
+                            (None, true) => (t.height * 1.5).clamp(WILD_STANDARD_HEIGHT, WILD_STANDARD_MAX),
+                            (None, false) => (t.height * 1.3).clamp(small_height.0, small_height.1),
                         };
                         small = gap(t, 9., spacing);
                         promoted.push(TreePlacement {
@@ -5151,6 +5159,37 @@ mod tests {
         }));
         let density = stand_density(&trees);
         assert_eq!((density(&trees[0]), density(&trees[1])), (1, 7));
+    }
+
+    #[test]
+    fn an_overgrown_entry_draws_its_height_over_a_rough_mass_by_a_house_too() {
+        use crate::hedgeset::Species;
+        let dir = std::env::temp_dir().join("rbr-treeset-overgrown");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (_, mut models) = treeset_models(&dir);
+        models.use_hedges(crate::hedgeset::plain_set(&[
+            (Species::ClipWild, 0.8, false),
+            (Species::ClipWild, 0.8, true),
+            (Species::ClipHornbeam, 0., false),
+            (Species::ClipHornbeam, 0., true),
+        ]));
+        // A 60 m line of 3 m shrubs a metre apart, the build's trimmed look on them (by a house), inside a 5-8.5 m entry.
+        let trees: Vec<TreePlacement> = (0..60).map(|i| tree(f64::from(i), 0., 3., 1., Kind::Shrub)).collect();
+        let entry = Overgrown { polygon: vec![[-5., -5.], [65., -5.], [65., 5.], [-5., 5.]], height: Some([5., 8.5]) };
+        let ground = |_: f64, _: f64| Some(0.);
+        let rows = models.hedge_rows(&trees, &ground, &|_| true, &|_| true, &|_, _| 6., &[], &[entry]);
+        assert!(!rows.placed.is_empty() && rows.neat_overgrown == 0);
+        // The mass is the wild hedge's (no clipped hornbeam), to about 3 m, its shoots a few decimetres over (it was 3.8 m).
+        for p in &rows.placed {
+            assert!(p.model.starts_with("clip_t0") || p.model.starts_with("clip_t1"), "{}", p.model);
+            let proto = models.prototype(p.model).unwrap();
+            let top = p.position[2] + p.size * proto.height * f64::from(proto.high);
+            assert!(top < 3.6, "{}: {top:.2}", p.model);
+        }
+        // Over it the crowns take heights over the whole entry.
+        let heights: Vec<f64> = rows.standards.iter().map(|t| t.height).collect();
+        let (lo, hi) = heights.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+        assert!(heights.len() >= 5 && lo >= 5. && hi <= 8.5 && hi - lo > 1.5, "{heights:?}");
     }
 
     #[test]

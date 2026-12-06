@@ -3572,7 +3572,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
         if neat_overgrown > 0 {
             control.say(&format!(
-                "warning: {neat_overgrown} trimmed hedge rows inside `overgrown` entries left as trimmed"
+                "warning: {neat_overgrown} trimmed hedge rows inside `overgrown` entries left as trimmed (a hand trim says so)"
             ));
         }
         let thinned: Vec<TreePlacement> = if replaced.is_empty() {
