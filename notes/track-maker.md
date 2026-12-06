@@ -224,7 +224,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   m) and middle (median 21, sigma 8 m) apart; `paved::trim_bulges` pulls an edge to the 200 m running median where a station is
   over 1 m wider; `paved::wobble` is logged. The driveline's own jitter limits edge straightness.
 - Lanes inside PICC's pair (`paved::lanes_inside`, the paved pass only; the line pass keeps the pair): off the look's
-  centre-marked stretches, where the pair is under `LANE_WIDEST` 6 m, the strip is the pair less `LANE_MARGIN` 0.15 m. Road
+  centre-marked stretches, where the pair is under `LANE_WIDEST` 6 m, the strip is the pair less `LANE_MARGIN` 0.15 m (only on
+  a stage whose look paints centre lines at all: Wanne and Spa unchanged until theirs are read; the build logs `lane widths`). Road
   check stations (6 Dec, /tmp/spa26/lanes/REPORT.md): PICC is 0.48 m wider than Street View looking down but 0.06-0.16
   wider than the photo (its widths are whole 0.25 m pixels); margins 0.10-0.15 put the most stations within 0.2 m of the
   footage (48 -> 67 of 141, rule alone), 0.3 m and more put 7-34 stations 0.3 m further off; the LiDAR intensity edge as
