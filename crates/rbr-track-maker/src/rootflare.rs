@@ -69,39 +69,73 @@ impl Flare {
     }
 }
 
-/// Swells the base of the unit-fit `parts` (a `width` by `height` m tree, axis at x = z = 0) in place, if it is a straight
-/// pole there. Run after the broadleaves' pinch.
-pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &dyn Fn(&SourcePart) -> bool) {
-    let points = || parts.iter().flat_map(|p| p.positions.iter());
-    let across = points().fold(1e-6f32, |r, p| r.max(p[0].abs()).max(p[2].abs()));
-    let (y0, y1) = points().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
-    let side = width as f32 / (2. * across);
-    let up = height as f32 / (y1 - y0).max(1e-6);
-    let solid: Vec<usize> = (0..parts.len()).filter(|&i| !cut_out(&parts[i])).collect();
-    // Heights are from the lowest solid vertex: a model's lowest point can be a twig or a ground disc under the trunk.
-    let y0 = solid.iter().flat_map(|&i| parts[i].positions.iter()).fold(f32::MAX, |l, p| l.min(p[1]));
-    if y0 == f32::MAX {
-        return;
-    }
-    let low = |hi: f32| -> Vec<V3> {
-        solid.iter().flat_map(|&i| parts[i].positions.iter()).filter(|p| ((p[1] - y0) * up) < hi).copied().collect()
-    };
-    // The trunk's own axis: the models of a pack do not all stand on their node's origin.
-    let mut foot = low(0.5);
-    if foot.len() < 4 {
-        foot = low(1.0);
-    }
-    if foot.len() < 4 {
-        return;
-    }
-    // The middle of the foot's extent (its 10th to 90th percentile: roots and twigs do not pull it).
+/// The middle of the points' extent across (its 10th to 90th percentile: roots and twigs do not pull it).
+fn middle<'a>(points: impl IntoIterator<Item = &'a V3> + Clone) -> [f32; 2] {
     let mid = |k: usize| {
-        let mut v: Vec<f32> = foot.iter().map(|p| p[k]).collect();
+        let mut v: Vec<f32> = points.clone().into_iter().map(|p| p[k]).collect();
         v.sort_unstable_by(f32::total_cmp);
         let at = |q: f32| v[((v.len() - 1) as f32 * q) as usize];
         (at(0.1) + at(0.9)) / 2.
     };
-    let centre = [mid(0), mid(2)];
+    [mid(0), mid(2)]
+}
+
+/// Where a model's base is measured: its solid parts, the lowest solid vertex's height, metres per unit across and up,
+/// and the trunk's axis at the foot.
+struct Frame {
+    solid: Vec<usize>,
+    y0: f32,
+    side: f32,
+    up: f32,
+    centre: [f32; 2],
+}
+
+impl Frame {
+    fn of(parts: &[SourcePart], width: f64, height: f64, cut_out: &dyn Fn(&SourcePart) -> bool) -> Option<Frame> {
+        let points = || parts.iter().flat_map(|p| p.positions.iter());
+        let across = points().fold(1e-6f32, |r, p| r.max(p[0].abs()).max(p[2].abs()));
+        let (y0, y1) = points().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+        let side = width as f32 / (2. * across);
+        let up = height as f32 / (y1 - y0).max(1e-6);
+        let solid: Vec<usize> = (0..parts.len()).filter(|&i| !cut_out(&parts[i])).collect();
+        // Heights are from the lowest solid vertex: a model's lowest point can be a twig or a ground disc under the trunk.
+        let y0 = solid.iter().flat_map(|&i| parts[i].positions.iter()).fold(f32::MAX, |l, p| l.min(p[1]));
+        if y0 == f32::MAX {
+            return None;
+        }
+        let low = |hi: f32| -> Vec<V3> {
+            solid.iter().flat_map(|&i| parts[i].positions.iter()).filter(|p| ((p[1] - y0) * up) < hi).copied().collect()
+        };
+        // The trunk's own axis: the models of a pack do not all stand on their node's origin.
+        let mut foot = low(0.5);
+        if foot.len() < 4 {
+            foot = low(1.0);
+        }
+        if foot.len() < 4 {
+            return None;
+        }
+        Some(Frame { solid, y0, side, up, centre: middle(&foot) })
+    }
+
+    /// Metres from the axis, and up from the lowest solid vertex.
+    fn radius(&self, p: &V3) -> f32 {
+        (p[0] - self.centre[0]).hypot(p[2] - self.centre[1]) * self.side
+    }
+    fn y(&self, p: &V3) -> f32 {
+        (p[1] - self.y0) * self.up
+    }
+
+    /// The solid vertices between `lo` and `hi` m up.
+    fn band<'a>(&'a self, parts: &'a [SourcePart], lo: f32, hi: f32) -> impl Iterator<Item = &'a V3> + 'a {
+        self.solid.iter().flat_map(move |&i| parts[i].positions.iter()).filter(move |p| (lo..hi).contains(&self.y(p)))
+    }
+}
+
+/// Swells the base of the unit-fit `parts` (a `width` by `height` m tree, axis at x = z = 0) in place, if it is a straight
+/// pole there. Run after the broadleaves' pinch.
+pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &dyn Fn(&SourcePart) -> bool) {
+    let Some(frame) = Frame::of(parts, width, height, cut_out) else { return };
+    let Frame { solid, y0, side, up, centre } = frame;
     let radius = |p: &V3| (p[0] - centre[0]).hypot(p[2] - centre[1]) * side;
     let rows = |lo: f32, hi: f32| -> Vec<f32> {
         solid
@@ -150,6 +184,63 @@ pub fn root_flare(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &d
             p[2] = centre[1] + (p[2] - centre[1]) * k;
         }
     }
+}
+
+/// Stilt roots: a base whose roots stand out as separate legs far past the trunk, with ground showing between them (the
+/// petiolate oak's: about its foot the trunk is 1.4 m at 2-4 m up, its roots 4.0 m at 0.3-1.2 m, in 13 of 24 directions;
+/// it drew as a trunk on claws at Theux s570 and s4475). Measured: the base's median radius over [`STILT_SPREAD`] trunk
+/// radii and its vertices in fewer than [`STILT_SECTORS`] of 24 directions. Of the Chevron tree set's 17 broadleaf models
+/// only the petiolate oak is one; the scanned flares (black poplar, red oaks: 2.7-3.4 radii) are closed, in all 24.
+const STILT_SPREAD: f32 = 2.;
+const STILT_SECTORS: usize = 20;
+/// Heights (m) of the base and the trunk the test measures.
+const STILT_BASE: (f32, f32) = (0.3, 1.2);
+const STILT_TRUNK: (f32, f32) = (2., 4.);
+/// The pull: whole up to the trunk band, fading out across it; a root ends at most this many trunk radii past the trunk.
+const STILT_REACH: f32 = 0.25;
+
+/// Pulls stilt roots (see [`STILT_SPREAD`]) in towards the trunk of the unit-fit `parts` (a `width` by `height` m tree) so
+/// the trunk meets the ground as a flared trunk: a vertex `d` past the trunk's radius `t` moves to `t + 0.25 t tanh(d /
+/// 0.25 t)` (order kept, at most 1.25 t) about the trunk's axis at 2-4 m (the petiolate's stands 1.7 m off its foot's
+/// middle), fully below 2 m, not at all from 4 m. Whether the base was such; nothing moves
+/// otherwise. Run instead of the pinch and the flare.
+pub fn pull_stilts(parts: &mut [SourcePart], width: f64, height: f64, cut_out: &dyn Fn(&SourcePart) -> bool) -> bool {
+    let Some(mut frame) = Frame::of(parts, width, height, cut_out) else { return false };
+    let trunk = |frame: &Frame| {
+        let mut r: Vec<f32> = frame.band(parts, STILT_TRUNK.0, STILT_TRUNK.1).map(|p| frame.radius(p)).collect();
+        quantile(&mut r, 0.25, 8)
+    };
+    let Some(about_foot) = trunk(&frame) else { return false };
+    let base: Vec<&V3> = frame.band(parts, STILT_BASE.0, STILT_BASE.1).collect();
+    let mut radii: Vec<f32> = base.iter().map(|p| frame.radius(p)).collect();
+    let Some(spread) = quantile(&mut radii, 0.5, 8) else { return false };
+    let mut sectors = [false; 24];
+    for p in &base {
+        let a = (p[2] - frame.centre[1]).atan2(p[0] - frame.centre[0]);
+        sectors[(((a + std::f32::consts::PI) / std::f32::consts::TAU * 24.) as usize).min(23)] = true;
+    }
+    if spread <= STILT_SPREAD * about_foot || sectors.iter().filter(|&&s| s).count() >= STILT_SECTORS {
+        return false;
+    }
+    // The pull is about the trunk's own axis: a foot on legs has no middle of its own.
+    frame.centre = middle(&frame.band(parts, STILT_TRUNK.0, STILT_TRUNK.1).copied().collect::<Vec<_>>());
+    let Some(trunk) = trunk(&frame) else { return false };
+    let reach = STILT_REACH * trunk;
+    for &i in &frame.solid {
+        for p in parts[i].positions.iter_mut() {
+            let (r, y) = (frame.radius(p), frame.y(p));
+            if r <= trunk || y >= STILT_TRUNK.1 {
+                continue;
+            }
+            let t = ((y - STILT_TRUNK.0) / (STILT_TRUNK.1 - STILT_TRUNK.0)).clamp(0., 1.);
+            let w = 1. - t * t * (3. - 2. * t);
+            let pulled = trunk + reach * ((r - trunk) / reach).tanh();
+            let k = (r + w * (pulled - r)) / r;
+            p[0] = frame.centre[0] + (p[0] - frame.centre[0]) * k;
+            p[2] = frame.centre[1] + (p[2] - frame.centre[1]) * k;
+        }
+    }
+    true
 }
 
 /// Splits the triangles' edges longer than [`EDGE`] m that start under `ceiling` m (and whose ends are within `reach`):
@@ -221,7 +312,11 @@ mod tests {
 
     /// A tube of radius 0.3 m, 6 m tall, 12 sides, in a unit space of 0.6 m width (its widest point is x = 0.15).
     fn tube() -> SourcePart {
-        let (sides, rings) = (12usize, 13usize);
+        tube_of(12)
+    }
+
+    fn tube_of(sides: usize) -> SourcePart {
+        let rings = 13usize;
         let mut part =
             SourcePart { positions: vec![], normals: vec![], uvs: vec![], indices: vec![], albedo: None, cut: None };
         for r in 0..rings {
@@ -260,6 +355,40 @@ mod tests {
         assert!(p.indices.iter().all(|&i| (i as usize) < p.positions.len()));
         // No degenerate triangles from the splits.
         assert!(p.indices.chunks(3).all(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]));
+    }
+
+    #[test]
+    fn stilt_roots_are_pulled_in_and_a_closed_flare_is_not() {
+        // The tube (0.3 m, rings 0.5 m apart) on eight legs splayed out from its lowest metre, in 12 directions.
+        let mut part = tube();
+        for (k, v) in part.positions.iter_mut().enumerate() {
+            let (ring, side) = (k / 12, k % 12);
+            if ring < 3 {
+                let out = if side % 3 != 2 { 1. + 6. * (3 - ring) as f32 / 3. } else { 1. };
+                v[0] *= out;
+                v[2] *= out;
+            }
+        }
+        // The model's width is its widest extent's: still 2 m to the unit.
+        let width =
+            |p: &SourcePart| 4. * f64::from(p.positions.iter().fold(0f32, |m, v| m.max(v[0].abs()).max(v[2].abs())));
+        let mut parts = [part.clone()];
+        assert!(pull_stilts(&mut parts, width(&part), 6., &|_| false));
+        // Every root ends within 1.25 trunk radii (0.375 m), the trunk above 2 m is as it was.
+        let r = |v: &V3| v[0].hypot(v[2]) * 2.;
+        let widest = parts[0].positions.iter().map(r).fold(0f32, f32::max);
+        assert!(widest <= 0.375 + 1e-3, "{widest}");
+        let high = |p: &SourcePart| p.positions.iter().filter(|v| v[1] * 6. >= 2.).copied().collect::<Vec<_>>();
+        assert_eq!(high(&parts[0]), high(&part));
+        assert_eq!(parts[0].indices, part.indices);
+        // A closed flare (the base three times the trunk all round, 24 sides) and a straight pole stay as they are.
+        let mut closed = tube_of(24);
+        closed.positions.iter_mut().filter(|v| v[1] < 0.2).for_each(|v| (v[0], v[2]) = (v[0] * 3., v[2] * 3.));
+        for p in [closed, tube_of(24)] {
+            let mut parts = [p.clone()];
+            assert!(!pull_stilts(&mut parts, width(&p), 6., &|_| false));
+            assert_eq!(parts[0].positions, p.positions);
+        }
     }
 
     #[test]

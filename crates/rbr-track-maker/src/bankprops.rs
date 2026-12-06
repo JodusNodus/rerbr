@@ -579,6 +579,7 @@ mod tests {
                 cover: crate::trees::Cover::None,
                 species: Default::default(),
                 source: crate::trees::Source::Lidar,
+                hand_kind: false,
             })
             .collect();
         let crowns = Crowns::new(&trees);

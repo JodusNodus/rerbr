@@ -290,6 +290,7 @@ pub fn apply_trees(
             cover: Default::default(),
             species: t.species.as_deref().map_or_else(Default::default, crate::trees::Species::parse),
             source: crate::trees::Source::Added,
+            hand_kind: true,
         });
         counts.trees_added += 1;
     }
@@ -313,6 +314,7 @@ pub fn apply_trees(
                 cover: Default::default(),
                 species: Default::default(),
                 source: crate::trees::Source::Hedge,
+                hand_kind: false,
             });
             counts.hedge_shrubs += 1;
         }
@@ -352,6 +354,7 @@ pub fn apply_trees(
         let p = &mut placements[i];
         if let Some(k) = t.kind {
             p.kind = tree_kind(k);
+            p.hand_kind = true;
         }
         if let Some(species) = &t.species {
             p.species = crate::trees::Species::parse(species);
@@ -794,6 +797,7 @@ mod tests {
             cover: Default::default(),
             species: Default::default(),
             source: crate::trees::Source::Lidar,
+            hand_kind: false,
         };
         let mut placements = vec![
             at(0., 0., TreeKind::Conifer),
@@ -833,6 +837,7 @@ mod tests {
             cover: Default::default(),
             species: Default::default(),
             source: crate::trees::Source::Lidar,
+            hand_kind: false,
         }
     }
 
@@ -924,6 +929,9 @@ mod tests {
         );
         let added = placements.iter().find(|t| t.e == 5.).unwrap();
         assert_eq!((added.kind, added.height, added.ground_z), (TreeKind::Conifer, 18., 7.));
+        // A kind from a hand entry is marked as such (the draw's re-kinding leaves it); a move alone or a hedge is not.
+        assert!(first.hand_kind && added.hand_kind);
+        assert!(!placements[1].hand_kind && hedge.iter().all(|t| !t.hand_kind));
     }
 
     fn footprint(id: i64, x: f64, y: f64, w: f64, d: f64) -> Footprint {
