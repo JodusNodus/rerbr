@@ -256,17 +256,50 @@ fn extents_with_line_clearance(strips: &[Strip], include_line: bool) -> [Vec<f64
     [right, left]
 }
 
+/// On a lane PICC's edge pair is an outer bound of the asphalt: it takes in gutter strips, gravel and concrete
+/// shoulders. The paved strip there is the pair less this much, metres (half off each edge). Road check of 6 Dec at its
+/// lane stations (/tmp/spa26/lanes/tables.md): PICC is 0.48 m wider than Street View looking down (61 Chevron, 10 Theux)
+/// and 0.06-0.16 m wider than the photo (103); margins 0-0.5 m by 0.05, 0.10-0.15 put the most stations within 0.2 m of
+/// the footage (48 -> 67 of 141) and none 0.3 m further off, from 0.3 m on 7-34 stations went that much further off.
+/// The LiDAR's intensity edge in place of the margin where it is found (the inner of it and the pair) did worse
+/// (50 of 141, 9 further off).
+pub const LANE_MARGIN: f64 = 0.15;
+/// A station is on a lane where the road look has no centre line there and its pair is narrower than this, metres:
+/// the village lanes with gutters (Chevron s2425-3375, PICC 4.7-5.8 m) are lanes; at 4.5 m the rule took 4 fewer
+/// stations within 0.2 m of the footage.
+pub const LANE_WIDEST: f64 = 6.;
+
+/// `strips` (the survey's pairs, as arcs of the line) with each lane station's edges moved in by half of
+/// [`LANE_MARGIN`]: stations off the `centred` arcs (where the road has a centre line) narrower than [`LANE_WIDEST`].
+pub fn lanes_inside(strips: &[Strip], centred: &[(f64, f64)]) -> Vec<Strip> {
+    let half = LANE_MARGIN / 2.;
+    strips
+        .iter()
+        .map(|st| {
+            let lane = !centred.iter().any(|c| (c.0..c.1).contains(&st.s));
+            let edges =
+                st.edges.map(|(lo, hi)| if lane && hi - lo < LANE_WIDEST { (lo + half, hi - half) } else { (lo, hi) });
+            Strip { s: st.s, edges }
+        })
+        .collect()
+}
+
 /// A hand width eases in from the fit's over this many metres beyond each end of its stretch.
 pub const EASE: f64 = 10.;
 
 /// `extents` with the hand `widths` (`(from, to, width)` as arcs of the line, a later entry over an earlier one) taken
 /// about each station's middle: the width in full over the stretch, eased in over [`EASE`] beyond its ends. No floor or
-/// cap applies (the look's entries are clamped to 1.8-12 m as read); the middle stays the fit's.
-pub fn hand_widths(extents: [Vec<f64>; 2], widths: &[(f64, f64, f64)]) -> [Vec<f64>; 2] {
+/// cap applies (the look's entries are clamped to 1.8-12 m as read); the middle stays the fit's. A hand width is the
+/// asphalt's: `gutters(s)` (the strips' widths at arc `s`, both sides) is added, since the gutters lie inside the paved
+/// edge. Street View looking down measures the asphalt between the pale strips (Chevron s2800, s3300), so an entry of
+/// 4.6 drew 4.0 m of asphalt there.
+pub fn hand_widths(extents: [Vec<f64>; 2], widths: &[(f64, f64, f64)], gutters: &dyn Fn(f64) -> f64) -> [Vec<f64>; 2] {
     let [mut right, mut left] = extents;
     for (k, (lo, hi)) in right.iter_mut().zip(left.iter_mut()).enumerate() {
         let s = k as f64 * STATION;
+        let inset = gutters(s);
         for &(a, b, w) in widths {
+            let w = w + inset;
             let off = (a - s).max(s - b).max(0.);
             let t = (1. - off / EASE).clamp(0., 1.);
             let t = t * t * (3. - 2. * t);
@@ -409,7 +442,7 @@ mod tests {
     fn a_hand_width_is_taken_about_the_middle_and_eased_at_its_ends() {
         // 5 m about a middle 0.5 m left of the line; 3 m by hand over 100-200 m, then 2 m (under the floor) over 300-310 m.
         let strips: Vec<Strip> = (0..250).map(|k| Strip { s: f64::from(k) * 2., edges: Some((-2., 3.)) }).collect();
-        let [lo, hi] = hand_widths(extents_fitted(&strips), &[(100., 200., 3.), (300., 310., 2.)]);
+        let [lo, hi] = hand_widths(extents_fitted(&strips), &[(100., 200., 3.), (300., 310., 2.)], &|_| 0.);
         let at = |s: f64| (lo[(s / 2.) as usize], hi[(s / 2.) as usize]);
         let width = |s: f64| at(s).1 - at(s).0;
         for s in [100., 150., 200.] {
@@ -453,5 +486,24 @@ mod tests {
         assert!((l + 3.).abs() < 1e-6 && (h - 3.).abs() < 1e-6, "{l} {h}");
         let (_, l, h) = at(700.);
         assert!((l + 1.).abs() < 1e-6 && (h - 5.).abs() < 1e-6, "{l} {h}");
+    }
+    #[test]
+    fn a_hand_width_over_gutters_is_the_asphalt_between_them() {
+        // 0.3 m strips each side over 100-200 m: the paved width is the entry and the strips.
+        let strips: Vec<Strip> = (0..150).map(|k| Strip { s: f64::from(k) * 2., edges: Some((-2.5, 2.5)) }).collect();
+        let gutters = |s: f64| if (100. ..=200.).contains(&s) { 0.6 } else { 0. };
+        let [lo, hi] = hand_widths(extents_fitted(&strips), &[(100., 200., 4.)], &gutters);
+        assert!((hi[75] - lo[75] - 4.6).abs() < 1e-9 && (hi[25] - lo[25] - 5.).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_lane_without_a_centre_line_is_its_pair_less_the_margin_and_a_centred_or_wide_road_is_not() {
+        let strip = |s: f64, half: f64| Strip { s, edges: Some((-half, half)) };
+        let strips = vec![strip(0., 2.), strip(2., 2.), strip(4., 3.5), Strip { s: 6., edges: None }];
+        let out = lanes_inside(&strips, &[(1., 3.)]);
+        assert_eq!(out[0].edges, Some((-2. + LANE_MARGIN / 2., 2. - LANE_MARGIN / 2.)));
+        assert_eq!(out[1], strips[1], "a centre line");
+        assert_eq!(out[2], strips[2], "7 m: no lane");
+        assert_eq!(out[3], strips[3]);
     }
 }

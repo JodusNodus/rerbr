@@ -478,6 +478,11 @@ impl Look {
         (key.1 / (LITTER_LEVELS.len() * crate::roadwear::VARIANTS) % CROWN_STEPS) as f64 / (CROWN_STEPS - 1) as f64
     }
 
+    /// The stretches with a centre line painted, as `(from, to)`: the road is no lane there ([`crate::paved::lanes_inside`]).
+    pub fn centred(&self) -> Vec<(f64, f64)> {
+        self.markings.iter().filter(|m| m.centre).map(|m| (m.from, m.to)).collect()
+    }
+
     /// The unpaved stretches (a section's grip gravel or dirt), as `(from, to)`.
     pub fn loose(&self) -> Vec<(f64, f64)> {
         let loose = |s: &&Section| matches!(s.grip, Some(GripKind::Gravel | GripKind::Dirt));
