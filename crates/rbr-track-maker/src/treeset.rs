@@ -3510,12 +3510,18 @@ impl TreeSet {
                             self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour)?;
                         let vc = if e.vertex_colour { " vcol" } else { "" };
                         // The broadleaves' root flares are drawn pulled in towards the trunk (see [`pinch_flare`]): its own cache key.
+                        // A base on stilt roots is pulled in instead (`rootflare::pull_stilts`): its own cache key.
+                        let stilts = e.kind == Kind::Broadleaf
+                            && crate::rootflare::pull_stilts(&mut parts, width, height, &|p| {
+                                shared::Sampler::new(p).cut_out()
+                            });
                         let flare = if e.kind == Kind::Broadleaf {
-                            format!(" flare{FLARE_VERSION}.{}", crate::rootflare::VERSION)
+                            let stilts = if stilts { " stilts1" } else { "" };
+                            format!(" flare{FLARE_VERSION}.{}{stilts}", crate::rootflare::VERSION)
                         } else {
                             String::new()
                         };
-                        if e.kind == Kind::Broadleaf {
+                        if e.kind == Kind::Broadleaf && !stilts {
                             pinch_flare(&mut parts, width, height);
                             crate::rootflare::root_flare(&mut parts, width, height, &|p| {
                                 shared::Sampler::new(p).cut_out()
