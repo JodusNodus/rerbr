@@ -49,6 +49,13 @@ const PILLAR_WALL: f64 = 6.;
 /// A wall's piers stand every this many stations ([`RAIL_STEP`] m apart).
 const PIER_EVERY: usize = 4;
 
+/// A run of a rally tape's or net's stakes (`net`), their feet `(e, n, ground)`: a line of the stage's `.fnc`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RallyLine {
+    pub net: bool,
+    pub feet: Vec<P>,
+}
+
 /// The drawn faces by material and the collision faces.
 #[derive(Default)]
 pub struct Drawn {
@@ -63,6 +70,8 @@ pub struct Drawn {
     pub tape: Vec<Triangle>,
     /// A bar fence's round posts and tubes (galvanised steel).
     pub bars: Vec<Triangle>,
+    /// A rally's tapes and nets: runs of stakes' feet, drawn by the renderer from the stage's `.fnc` ([`RallyLine`]).
+    pub rally: Vec<RallyLine>,
     pub collision: Vec<Triangle>,
     /// A guard rail's beam and posts with UVs into the rail atlas ([`RAIL_STEEL_UV`], [`RAIL_POST_UV`]), in place of
     /// `steel` and `post` when the build textures the listed rails.
@@ -286,6 +295,11 @@ pub enum Infill {
     /// A galvanised tubular field gate or bar fence: round posts every [`BAR_STEP`] m and [`BAR_TUBES`] tubes from
     /// [`BAR_FOOT`] m to the top.
     Bars,
+    /// A rally's red and white barrier tape on stakes every [`RALLY_STEP`] m: only their feet ([`Drawn::rally`]), the
+    /// renderer draws the line from the stage's `.fnc`; nothing collides (made to give way).
+    RallyTape,
+    /// A rally's orange safety net on stakes every [`NET_STEP`] m, as [`Infill::RallyTape`].
+    Net,
 }
 
 const MESH_STEP: f64 = 0.12;
@@ -307,6 +321,9 @@ const BAR_POST: f64 = 0.035;
 const BAR_TUBE: f64 = 0.02;
 const BAR_TUBES: usize = 5;
 const BAR_FOOT: f64 = 0.25;
+/// Rally tape stakes stand 4-6 m apart (spectator areas in the Spa Rally's photos), a net's closer.
+pub const RALLY_STEP: f64 = 5.;
+pub const NET_STEP: f64 = 2.5;
 
 /// [`pasture`] with the posts' material `(concrete, height, infill)` chosen: the picket fence's slats and the paddock's boards go
 /// to `post`, the mesh's wires to `steel`, the electric fence's posts and tapes to `tape`, the bar fence's posts and tubes to
@@ -330,9 +347,15 @@ pub fn pasture_with(
         Infill::Rails => RAIL_POST_STEP,
         Infill::Tape => TAPE_STEP,
         Infill::Bars => BAR_STEP,
+        Infill::RallyTape => RALLY_STEP,
+        Infill::Net => NET_STEP,
         _ => POST_STEP,
     };
-    let height = if infill == Infill::Tape { height.min(TAPE_POST) } else { height };
+    let rally = matches!(infill, Infill::RallyTape | Infill::Net);
+    let height = match infill {
+        Infill::Tape => height.min(TAPE_POST),
+        _ => height,
+    };
     let wires = if height == POST_HEIGHT { PASTURE_WIRES } else { PASTURE_WIRES.map(|w| w * height / POST_HEIGHT) };
     let mut out = Drawn::default();
     for line in lines {
@@ -350,6 +373,14 @@ pub fn pasture_with(
             })
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
+        if rally {
+            // The runs of stakes between missing ones, for the `.fnc`.
+            let net = infill == Infill::Net;
+            for run in posts.split(Option::is_none).filter(|r| r.len() > 1) {
+                out.rally.push(RallyLine { net, feet: run.iter().flatten().copied().collect() });
+            }
+            continue;
+        }
         // Posts lean and differ in height and tone (drawn only; the collision of those within reach stays upright, so
         // theirs lean at most 1.5 degrees). Picket, mesh, paddock, tape and bar fences keep straight posts.
         let wired = infill == Infill::Wires;
@@ -479,6 +510,8 @@ pub fn pasture_with(
                         sagging_band(&mut out.tape, pa, pb, sag, TAPE_WIDTH);
                     }
                 }
+                // Their lines went to `out.rally` above.
+                Infill::RallyTape | Infill::Net => {}
                 Infill::Bars => {
                     let gap = (height - BAR_TUBE - BAR_FOOT) / (BAR_TUBES - 1) as f64;
                     for r in 0..BAR_TUBES {

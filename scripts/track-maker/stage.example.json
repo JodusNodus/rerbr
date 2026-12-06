@@ -13,7 +13,8 @@
     "Everything under options is `--key-with-dashes value` of `build`.",
     "options.road_source defaults to lidar; set it to picc when sources.picc contains the surveyed VOB road edges.",
     "options.air is an object of [ReRbrAir] keys (saturation, exposure, sun_tint as \"R, G, B\", grade as a 32 x 256 RGBA PNG path),",
-    "one --air-<key> flag each; without it the stage is unchanged."
+    "one --air-<key> flag each; without it the stage is unchanged.",
+    "options.rally_people is mesh (default: the edits' marshals, photographers and crowds of up to 5 drawn) or figures (written to crowd.json for the renderer's figures)."
   ],
   "name": "TM_example",
   "title": "Example stage (Spa Rally 2024)",

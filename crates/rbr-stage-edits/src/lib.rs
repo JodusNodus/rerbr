@@ -49,10 +49,12 @@
 //!   the road. Without it the build moves a near tree whose model reaches low over the asphalt back, narrows it, or
 //!   leaves it out.
 //! - `fences`: `{line: [[e, n], ...], type?: "wood_post_wire" | "concrete_post_wire" | "mesh" | "picket" | "post_rail" | "tape"
-//!   | "bars", height?}`: a post fence along the polyline (default wood posts and wire, 1.2 m); `post_rail` is a paddock fence
+//!   | "bars" | "rally_tape" | "net", height?}`: a post fence along the polyline (default wood posts and wire, 1.2 m); `post_rail` is a paddock fence
 //!   (square timber posts, three boards, the top one at `height`), `tape` an electric fence (white plastic posts at most
 //!   1.05 m, two white tapes), `bars` a galvanised tubular bar fence or field gate (round posts 3 m apart, five tubes from
-//!   0.25 m to `height`); posts within 15 m of the road collide, wires, boards, tapes and tubes never.
+//!   0.25 m to `height`), `rally_tape` a rally's red and white barrier tape on wooden stakes and `net` its orange safety
+//!   net (at most 1.2 m, both: `height` is the stakes'); posts within 15 m of the road collide (a rally's stakes never),
+//!   wires, boards, tapes, nets and tubes never.
 //! - `poles`: `{line: [[e, n], ...], type?: "wood" | "concrete" | "none", height?, wires?, lamp?}`: a utility pole at each
 //!   point (default wood, 8 m), wires between consecutive points unless `wires` is false, a lamp head reaching over the
 //!   road on each with `lamp`. A pole within 3 m of a surveyed one
@@ -498,6 +500,10 @@ pub enum FenceType {
     PostRail,
     Tape,
     Bars,
+    /// A rally's red and white barrier tape on stakes.
+    RallyTape,
+    /// A rally's orange plastic safety net on stakes.
+    Net,
 }
 
 fn default_fence_height() -> f64 {
@@ -1131,7 +1137,8 @@ mod tests {
             "fences": [{"line": [[0, 0], [10, 0]]}, {"line": [[0, 5], [10, 5]], "type": "mesh", "height": 1.8},
                        {"line": [[0, 9], [4, 9]], "type": "concrete_post_wire"}, {"line": [[0, 2], [4, 2]], "type": "picket"},
                        {"line": [[0, 3], [4, 3]], "type": "post_rail"}, {"line": [[0, 4], [4, 4]], "type": "tape"},
-                       {"line": [[0, 6], [4, 6]], "type": "bars"}],
+                       {"line": [[0, 6], [4, 6]], "type": "bars"}, {"line": [[0, 7], [4, 7]], "type": "rally_tape"},
+                       {"line": [[0, 8], [4, 8]], "type": "net", "height": 1.0}],
             "walls": [{"line": [[0, 0], [15, 0]]}, {"line": [[0, 1], [15, 1]], "type": "concrete", "height": 1.8, "thickness": 0.6}],
             "patches": [{"polygon": [[0, 0], [5, 0], [5, 5]], "ground": "dirt"}]}"#;
         let edits = Edits::from_json(text).unwrap();
@@ -1141,6 +1148,7 @@ mod tests {
         assert_eq!(edits.fences[3].kind, FenceType::Picket);
         assert_eq!((edits.fences[4].kind, edits.fences[5].kind), (FenceType::PostRail, FenceType::Tape));
         assert_eq!((edits.fences[6].kind, edits.fences[6].height), (FenceType::Bars, 1.2));
+        assert_eq!((edits.fences[7].kind, edits.fences[8].kind), (FenceType::RallyTape, FenceType::Net));
         assert_eq!(
             (edits.walls[0].kind, edits.walls[0].height, edits.walls[0].thickness),
             (WallType::Drystone, 1.2, 0.4)
