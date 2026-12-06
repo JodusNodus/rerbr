@@ -972,10 +972,16 @@ pub(crate) fn ribbon_rows(
             (None, Some(pavement)) => {
                 let [wr, wl] = pavement.widths(s);
                 let (lo, hi) = (-right, left);
+                // Beside a gutter the chamfer reaches only the strip's joint under it, and u keeps the paved edges, so
+                // the texture's dark frayed edge lies under the strip: beside it, it read as a kerb's shadow (Chevron
+                // s3575, lab before/after).
+                let (cr, cl) =
+                    ((wr - inner_right).max(crate::gutters::JOINT), (wl - inner_left).max(crate::gutters::JOINT));
                 let offsets =
-                    vec![lo - wr, lo, lo + (shifted - lo) / 2., shifted, shifted + (hi - shifted) / 2., hi, hi + wl];
-                let total = (offsets[6] - offsets[0]).max(1e-9);
-                let us = offsets.iter().map(|o| ((o - offsets[0]) / total) as f32).collect();
+                    vec![lo - cr, lo, lo + (shifted - lo) / 2., shifted, shifted + (hi - shifted) / 2., hi, hi + cl];
+                let (u0, u1) = (lo - inner_right - wr, hi + inner_left + wl);
+                let total = (u1 - u0).max(1e-9);
+                let us = offsets.iter().map(|o| ((o - u0) / total) as f32).collect();
                 (offsets, us)
             }
         };
