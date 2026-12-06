@@ -445,10 +445,10 @@ impl Cover {
             for y in 0..h {
                 for x in 0..w {
                     let i = y * w + x;
-                    // A bare edge takes no grass.
+                    // A bare edge and the forest floor take no grass (the floor's short strip is the ground's).
                     let side = self.sides[i];
                     let kind = side.map(|s| s.kind);
-                    if kind == Some(Kind::None) {
+                    if kind == Some(Kind::None) || side.is_some_and(|s| s.floor.is_some()) {
                         texels[i] = 0;
                     }
                     if texels[i] != 0 {
@@ -1358,12 +1358,16 @@ mod tests {
         // The texel beside the strip fine on both sides, the rank's next ones mostly tall, the grazed all fine.
         assert!(rank[first] == 254 && rank[first + 2] < 128, "{rank:?}");
         assert!(rank[..20].iter().all(|&t| t == 0 || t == 254), "{rank:?}");
-        let hand = column(Side { kind: Kind::Verge, hand: true, height: Some(0.6) });
+        let hand = column(Side { kind: Kind::Verge, hand: true, height: Some(0.6), floor: None });
         let first = 20 + hand[20..].iter().position(|&t| t != 0).unwrap();
         assert!(hand[first] <= RANK_EDGE, "{hand:?}");
         // A verge without a hand height is the fine sward: its tufts are the cards'.
         let verge = column(Side::of(Kind::Verge));
         assert!(verge[20..].iter().all(|&t| t == 0 || t == 254), "{verge:?}");
+        assert!(verge[20..].contains(&254));
+        // The forest floor has none, its short strip beside the asphalt too (that is the ground's); the open side keeps its own.
+        let floor = column(Side { floor: Some(0.4), ..Side::of(Kind::Verge) });
+        assert!(floor[20..].iter().all(|&t| t == 0) && floor[..20] == verge[..20], "{floor:?}");
     }
 
     #[test]
