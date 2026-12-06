@@ -271,7 +271,11 @@ pub const LANE_WIDEST: f64 = 6.;
 
 /// `strips` (the survey's pairs, as arcs of the line) with each lane station's edges moved in by half of
 /// [`LANE_MARGIN`]: stations off the `centred` arcs (where the road has a centre line) narrower than [`LANE_WIDEST`].
+/// With no centre line at all (a look not yet read for paint: Wanne, Spa) no road is known to be a lane: unchanged.
 pub fn lanes_inside(strips: &[Strip], centred: &[(f64, f64)]) -> Vec<Strip> {
+    if centred.is_empty() {
+        return strips.to_vec();
+    }
     let half = LANE_MARGIN / 2.;
     strips
         .iter()
@@ -505,5 +509,6 @@ mod tests {
         assert_eq!(out[1], strips[1], "a centre line");
         assert_eq!(out[2], strips[2], "7 m: no lane");
         assert_eq!(out[3], strips[3]);
+        assert_eq!(lanes_inside(&strips, &[]), strips, "a look without centre lines");
     }
 }

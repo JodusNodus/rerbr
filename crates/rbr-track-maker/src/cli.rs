@@ -720,7 +720,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     .iter()
                     .map(|&(a, b)| (route_to_arc(&full, &line, a), route_to_arc(&full, &line, b)))
                     .collect();
-                let mut strips = paved::lanes_inside(&strips, &centred);
+                let inside = paved::lanes_inside(&strips, &centred);
+                let narrowed = inside.iter().zip(&strips).filter(|(a, b)| a != b).count();
+                let mut strips = inside;
+                say!(
+                    "lane widths: {narrowed} of {} stations off the look's centre lines take PICC's pair less {} m \
+                     (none without centre lines)",
+                    strips.len(),
+                    paved::LANE_MARGIN
+                );
                 let mut clamped = 0;
                 if let Some(g) = guide.as_ref().filter(|_| use_stubs) {
                     (strips, clamped) = osmroads::clamp_mouths(&strips, &g.ways, &g.stubs);
